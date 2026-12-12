@@ -1095,20 +1095,47 @@ fn armor(config: &ModConfig, frame: &HudFrame, p: &mut Painter) -> Option<()> {
     if stacks.is_empty() {
         return None;
     }
-    let durability = config.flag(mako_mods::ARMOR_STATUS, "durability");
+    let durability = config.choice(mako_mods::ARMOR_STATUS, "durability");
+    let colored_durability = config.flag(mako_mods::ARMOR_STATUS, "durability_color");
     for (row, stack) in stacks.into_iter().enumerate() {
         let y = row as f32 * 17.0;
         p.item(0.0, y, stack);
         let max = max_damage(stack.item);
-        if durability && max > 0 {
+        if max > 0 && durability != 4 {
             let left = i32::from(max) - i32::from(stack.damage);
-            let fraction = f64::from(left.max(0)) / f64::from(max);
-            p.text(
-                19.0,
-                y + 4.0,
-                &left.max(0).to_string(),
-                durability_color(fraction),
-            );
+            let fraction = (f64::from(left.max(0)) / f64::from(max)).clamp(0.0, 1.0);
+            let left = left.max(0);
+            if durability == 3 {
+                let filled = (13.0 * fraction).round() as f32;
+                let health = (255.0 * fraction).round() as i32;
+                let dark = [
+                    ((255 - health) / 4).clamp(0, 255) as f32 / 255.0,
+                    0.25,
+                    0.0,
+                    1.0,
+                ];
+                let bar = [
+                    (255 - health).clamp(0, 255) as f32 / 255.0,
+                    health.clamp(0, 255) as f32 / 255.0,
+                    0.0,
+                    1.0,
+                ];
+                p.rect(Rect::new(2.0, y + 13.0, 13.0, 2.0), rgb(0), 0.0);
+                p.rect(Rect::new(2.0, y + 13.0, 12.0, 1.0), dark, 0.0);
+                p.rect(Rect::new(2.0, y + 13.0, filled, 1.0), bar, 0.0);
+            } else {
+                let text = match durability {
+                    1 => format!("{left}/{max}"),
+                    2 => format!("{:.0}%", fraction * 100.0),
+                    _ => left.to_string(),
+                };
+                let color = if colored_durability {
+                    durability_color(fraction)
+                } else {
+                    p.ink
+                };
+                p.text(19.0, y + 4.0, &text, color);
+            }
         } else if stack.count > 1 {
             p.text(19.0, y + 4.0, &stack.count.to_string(), p.ink);
         }
