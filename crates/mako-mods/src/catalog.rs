@@ -298,7 +298,7 @@ pub const BUILTIN: &[ModInfo] = &[
                 "durability",
                 "Durability",
                 "Choose how each items durability is displayed.",
-                &["Damage", "Damage + Max", "Percentage", "Bar", "None"],
+                &["Remaining", "Remaining + Max", "Percentage", "Bar", "None"],
             ),
             toggle(
                 "durability_color",

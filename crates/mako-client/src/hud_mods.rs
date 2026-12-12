@@ -34,7 +34,7 @@ use crate::boss::BossBar;
 use crate::chat::{Span, Translations};
 use crate::debug_screen::MEGABYTE;
 use crate::font::{BitmapFont, Format};
-use crate::items::ItemIcons;
+use crate::items::{ItemIcons, draw_durability_bar};
 use crate::scoreboard_ui::Sidebar;
 use crate::server_ui::ServerUi;
 use crate::text::{draw_spans, spans_width};
@@ -299,6 +299,13 @@ impl Painter<'_, '_> {
         if let Some(ui) = self.ui.as_deref_mut() {
             self.items
                 .draw(ui, self.origin.0 + x, self.origin.1 + y, stack);
+        }
+    }
+
+    fn durability_bar(&mut self, x: f32, y: f32, worn: f64) {
+        self.grow(x + 15.0, y + 15.0);
+        if let Some(ui) = self.ui.as_deref_mut() {
+            draw_durability_bar(ui, self.origin.0 + x, self.origin.1 + y, worn);
         }
     }
 
@@ -1106,29 +1113,43 @@ fn armor(config: &ModConfig, frame: &HudFrame, p: &mut Painter) -> Option<()> {
             let fraction = (f64::from(left.max(0)) / f64::from(max)).clamp(0.0, 1.0);
             let left = left.max(0);
             if durability == 3 {
-                let filled = (13.0 * fraction).round() as f32;
-                let health = (255.0 * fraction).round() as i32;
-                let dark = [
-                    ((255 - health) / 4).clamp(0, 255) as f32 / 255.0,
-                    0.25,
-                    0.0,
-                    1.0,
-                ];
-                let bar = [
-                    (255 - health).clamp(0, 255) as f32 / 255.0,
-                    health.clamp(0, 255) as f32 / 255.0,
-                    0.0,
-                    1.0,
-                ];
-                p.rect(Rect::new(2.0, y + 13.0, 13.0, 2.0), rgb(0), 0.0);
-                p.rect(Rect::new(2.0, y + 13.0, 12.0, 1.0), dark, 0.0);
-                p.rect(Rect::new(2.0, y + 13.0, filled, 1.0), bar, 0.0);
+                if stack.damage > 0 {
+                    p.durability_bar(0.0, y, f64::from(stack.damage) / f64::from(max));
+                }
             } else {
-                let text = match durability {
-                    1 => format!("{left}/{max}"),
-                    2 => format!("{:.0}%", fraction * 100.0),
-                    _ => left.to_string(),
+                let mut bytes = [0u8; 24];
+                let len = if durability == 1 {
+                    let mut len = 0;
+                    let mut left_buf = itoa::Buffer::new();
+                    let left_text = left_buf.format(left);
+                    bytes[..left_text.len()].copy_from_slice(left_text.as_bytes());
+                    len = left_text.len();
+                    bytes[len] = b'/';
+                    len += 1;
+                    let mut max_buf = itoa::Buffer::new();
+                    let max_text = max_buf.format(max);
+                    bytes[len..len + max_text.len()].copy_from_slice(max_text.as_bytes());
+                    len += max_text.len();
+                    len
+                } else if durability == 2 {
+                    let percent = if left > 0 {
+                        (left * 100 + i32::from(max) - 1) / i32::from(max)
+                    } else {
+                        0
+                    };
+                    let mut percent_buf = itoa::Buffer::new();
+                    let percent_text = percent_buf.format(percent);
+                    bytes[..percent_text.len()].copy_from_slice(percent_text.as_bytes());
+                    let len = percent_text.len();
+                    bytes[len] = b'%';
+                    len + 1
+                } else {
+                    let mut left_buf = itoa::Buffer::new();
+                    let left_text = left_buf.format(left);
+                    bytes[..left_text.len()].copy_from_slice(left_text.as_bytes());
+                    left_text.len()
                 };
+                let text = std::str::from_utf8(&bytes[..len]).unwrap_or("");
                 let color = if colored_durability {
                     durability_color(fraction)
                 } else {
@@ -1137,7 +1158,7 @@ fn armor(config: &ModConfig, frame: &HudFrame, p: &mut Painter) -> Option<()> {
                 p.text(19.0, y + 4.0, &text, color);
             }
         } else if stack.count > 1 {
-            p.text(19.0, y + 4.0, &stack.count.to_string(), p.ink);
+            p.text(19.0, y + 4.0, itoa::Buffer::new().format(i32::from(stack.count)), p.ink);
         }
     }
     Some(())
