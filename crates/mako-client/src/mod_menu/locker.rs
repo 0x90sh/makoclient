@@ -95,7 +95,7 @@ pub(super) fn count(tab: usize) -> usize {
 
 fn items(tab: usize) -> Arc<[CapeChoice]> {
     match tab {
-        0 => CapeChoice::listed(),
+        0 => CapeChoice::visible(),
         _ => Arc::from([]),
     }
 }

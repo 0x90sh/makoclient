@@ -86,6 +86,7 @@ mod needles;
 mod net;
 mod options;
 mod options_menu;
+mod owner_badge;
 mod pack_browser;
 mod pack_cache;
 mod pack_menu;

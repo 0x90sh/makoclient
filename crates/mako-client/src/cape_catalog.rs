@@ -299,12 +299,15 @@ fn source(cape: &Cape) -> Option<Source> {
         None | Some("code") => Source::Code,
         Some("coins") => Source::Coins,
         Some("free") => Source::Free,
+        Some("private") => Source::Private,
         Some(_) => return None,
     };
     let priced = cape.price_coins.is_some_and(|price| price <= MAX_PRICE);
     match source {
         Source::Coins => priced.then_some(source),
-        Source::Code | Source::Free => cape.price_coins.is_none().then_some(source),
+        Source::Code | Source::Free | Source::Private => {
+            cape.price_coins.is_none().then_some(source)
+        }
     }
 }
 
