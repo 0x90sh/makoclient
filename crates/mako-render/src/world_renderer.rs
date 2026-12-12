@@ -33,7 +33,7 @@ const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 const SECTION_EXTENT: f32 = 16.0;
 const INDIRECT_STRIDE: u64 = std::mem::size_of::<DrawIndexedIndirect>() as u64;
 const REGION_CHUNKS: i32 = 8;
-const TURN_COS: f32 = 0.966;
+const TURN_COS: f32 = 0.996;
 
 const fn id_layout(
     attribute: &'static [wgpu::VertexAttribute; 1],
@@ -317,7 +317,7 @@ pub struct WorldRenderer {
     stats: WorldStats,
     generation: u64,
     prepared: Option<(Mat4, Vec3, u64)>,
-    view: Option<Frustum>,
+    view: Option<(Frustum, Vec3)>,
     ranked_forward: Vec3,
     view_turns: u64,
     cull: Option<GpuCull>,
@@ -1234,9 +1234,14 @@ impl WorldRenderer {
         self.culling_now && self.cull.as_ref().is_some_and(GpuCull::runs)
     }
 
-    pub fn cull_early(&self, encoder: &mut wgpu::CommandEncoder) {
-        if let (true, Some(cull)) = (self.culling_now, &self.cull) {
-            cull.cull_early(encoder);
+    pub fn cull_splits(&self) -> bool {
+        self.cull.as_ref().is_some_and(GpuCull::splits)
+    }
+
+    pub fn cull_early(&mut self, encoder: &mut wgpu::CommandEncoder) -> Option<Readback> {
+        match (self.culling_now, &mut self.cull) {
+            (true, Some(cull)) => cull.cull_early(encoder),
+            _ => None,
         }
     }
 
@@ -1379,7 +1384,8 @@ impl WorldRenderer {
             eye: relative.eye.extend(0.0).to_array(),
         };
         uniforms.set(Slot::World, bytemuck::bytes_of(&uniform));
-        let frustum = Frustum::from_view_proj(view_proj);
+        let frustum = Frustum::from_view_proj(&relative.view_proj);
+        let shift = relative.origin.as_vec3();
         self.culling_now = gpu_culling_for(self.gpu_culling, self.integrated, self.render_distance)
             && self.cull.as_ref().is_some_and(GpuCull::has_depth);
         if let (false, Some(cull)) = (self.culling_now, &mut self.cull) {
@@ -1389,9 +1395,11 @@ impl WorldRenderer {
             cull.prepare(
                 &self.queue,
                 uniforms,
-                view_proj,
+                &relative.view_proj,
                 frustum.planes(),
                 eye,
+                relative.origin,
+                relative.eye,
                 self.render_distance,
                 self.slots.len() as u32,
                 self.pages.len() as u32,
@@ -1406,13 +1414,16 @@ impl WorldRenderer {
             return;
         }
         self.prepared = Some(key);
-        self.view = Some(frustum);
+        self.view = Some((frustum, shift));
         if frustum.forward().dot(self.ranked_forward) < TURN_COS {
             self.ranked_forward = frustum.forward();
             self.view_turns += 1;
         }
         self.visible.clear();
-        let reached = if self.occlusion_enabled && !self.eye_in_solid {
+        let reached = if self.occlusion_enabled
+            && !self.eye_in_solid
+            && (!self.culling_now || !self.translucent.is_empty())
+        {
             self.occlusion.flood(eye)
         } else {
             None
@@ -1428,7 +1439,7 @@ impl WorldRenderer {
                 };
                 let (lo, hi) = s.tight_box();
                 if !within_render_distance(s.pos, eye, self.render_distance)
-                    || !frustum.intersects_aabb(lo, hi)
+                    || !frustum.intersects_aabb(lo - shift, hi - shift)
                     || reached.is_some_and(|r| !r.contains(s.pos))
                 {
                     continue;
@@ -1458,7 +1469,7 @@ impl WorldRenderer {
                 (region.max_y + 1) as f32 * SECTION_EXTENT,
                 min.z + extent,
             );
-            if !frustum.intersects_aabb(min, max) {
+            if !frustum.intersects_aabb(min - shift, max - shift) {
                 continue;
             }
             for &slot in &region.slots {
@@ -1471,7 +1482,7 @@ impl WorldRenderer {
                     continue;
                 }
                 let (lo, hi) = s.tight_box();
-                if !frustum.intersects_aabb(lo, hi) {
+                if !frustum.intersects_aabb(lo - shift, hi - shift) {
                     continue;
                 }
                 if reached.is_some_and(|r| !r.contains(s.pos)) {
@@ -1533,7 +1544,7 @@ impl WorldRenderer {
             visible_sections: gpu.visible,
             culled_sections: sections.saturating_sub(gpu.visible + gpu.occluded),
             occluded_sections: gpu.occluded,
-            occlusion_active: self.occlusion_enabled,
+            occlusion_active: cull.splits(),
             draw_calls: gpu.draws + translucent_draws,
             draw_api_calls: culled_api_calls as u32 + translucent_draws,
             drawn_quads: u64::from(gpu.quads) + translucent_quads,
@@ -1764,7 +1775,7 @@ impl WorldRenderer {
     }
 
     pub fn sees(&self, pos: SectionPos) -> bool {
-        let Some(frustum) = &self.view else {
+        let Some((frustum, shift)) = &self.view else {
             return true;
         };
         let min = Vec3::new(
@@ -1772,7 +1783,7 @@ impl WorldRenderer {
             (pos.y * 16) as f32,
             (pos.z * 16) as f32,
         );
-        frustum.intersects_aabb(min, min + Vec3::splat(SECTION_EXTENT))
+        frustum.intersects_aabb(min - *shift, min + Vec3::splat(SECTION_EXTENT) - *shift)
             && !(self.occlusion_enabled && self.occlusion.known_hidden(pos))
     }
 
@@ -1987,7 +1998,7 @@ mod tests {
         r.prepare(&mut uniforms, &view, eye);
         assert!(r.culls_on_gpu());
         let mut encoder = r.device.create_command_encoder(&Default::default());
-        r.cull_early(&mut encoder);
+        let _ = r.cull_early(&mut encoder);
         let _ = r.cull_late(&mut encoder);
         r.queue.raw().submit([encoder.finish()]);
         r.prepare(&mut uniforms, &view, eye);

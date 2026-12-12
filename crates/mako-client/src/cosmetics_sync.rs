@@ -14,6 +14,7 @@ use crate::coins::{self, Buy};
 use crate::cosmetics::{CapeChoice, Claim, Owned, item_label, unlocked_in, valid_item};
 
 const FRESH_FOR: Duration = Duration::from_secs(5 * 60);
+const MAKO_FRESH_FOR: Duration = Duration::from_secs(30);
 const RETRY_AFTER: Duration = Duration::from_secs(60);
 const SCAN_EVERY: Duration = Duration::from_secs(2);
 const TOKEN_REUSE: Duration = Duration::from_secs(50 * 60);
@@ -36,7 +37,7 @@ fn next_badge_generation() -> u64 {
 }
 
 enum Job {
-    Equip(CapeChoice),
+    Equip(CapeChoice, Option<Arc<str>>),
     Lookup(Vec<u128>),
     Refresh,
     Redeem(String),
@@ -52,6 +53,7 @@ enum Answer {
     Claim(Claim),
     Bought,
     Flushed,
+    EquipFailed,
 }
 
 impl From<Found> for Answer {
@@ -78,6 +80,7 @@ pub struct CosmeticsSync {
     pending: HashSet<u128>,
     sent: Option<CapeChoice>,
     sent_hat: Option<Option<Arc<str>>>,
+    equip_retry: Option<Instant>,
     next_scan: Option<Instant>,
     next_refresh: Option<Instant>,
     owned: Option<Owned>,
@@ -96,6 +99,7 @@ impl CosmeticsSync {
             pending: HashSet::new(),
             sent: None,
             sent_hat: None,
+            equip_retry: None,
             next_scan: None,
             next_refresh: None,
             owned: None,
@@ -237,7 +241,8 @@ impl CosmeticsSync {
             };
             let hat = crate::model_cosmetics::effective_hat();
             let changed = self.sent != Some(own) || self.sent_hat.as_ref() != Some(&hat);
-            if changed && jobs.send(Job::Equip(own)).is_ok() {
+            let due = self.equip_retry.is_none_or(|at| now >= at);
+            if changed && due && jobs.send(Job::Equip(own, hat.clone())).is_ok() {
                 self.sent = Some(own);
                 self.sent_hat = Some(hat);
             }
@@ -297,6 +302,11 @@ impl CosmeticsSync {
                 }
                 Ok(Answer::Bought) => self.next_refresh = Some(now),
                 Ok(Answer::Flushed) => {}
+                Ok(Answer::EquipFailed) => {
+                    self.sent = None;
+                    self.sent_hat = None;
+                    self.equip_retry = Some(now + RETRY_AFTER);
+                }
                 Ok(Answer::Claim(claim)) => {
                     if matches!(claim, Claim::Done(_)) {
                         self.next_refresh = Some(now);
@@ -331,7 +341,7 @@ impl CosmeticsSync {
                     let entry = Entry {
                         mako,
                         cape: found.flatten(),
-                        until: now + FRESH_FOR,
+                        until: now + if mako { MAKO_FRESH_FOR } else { FRESH_FOR },
                     };
                     let was = self.known.insert(uuid, entry).is_some_and(|old| old.mako);
                     if was != mako {
@@ -380,12 +390,14 @@ fn worker(
     let mut token: Option<(Secret, Instant)> = None;
     while let Ok(job) = inbox.recv() {
         match job {
-            Job::Equip(cape) => {
-                let hat = crate::model_cosmetics::effective_hat();
+            Job::Equip(cape, hat) => {
                 if let Err(error) = signed_in(&auth, &session, &mut token, |secret| {
                     auth.backend_equip(secret, cape.item().as_deref(), hat.as_deref())
                 }) {
                     log::info!("cannot save the equipped cosmetics: {error}");
+                    if outbox.send(Answer::EquipFailed).is_err() {
+                        return;
+                    }
                 }
             }
             Job::Refresh => {
@@ -646,7 +658,7 @@ mod tests {
         let equips: Vec<CapeChoice> = inbox
             .try_iter()
             .filter_map(|job| match job {
-                Job::Equip(cape) => Some(cape),
+                Job::Equip(cape, _) => Some(cape),
                 _ => None,
             })
             .collect();
@@ -663,11 +675,56 @@ mod tests {
         let equips: Vec<CapeChoice> = inbox
             .try_iter()
             .filter_map(|job| match job {
-                Job::Equip(cape) => Some(cape),
+                Job::Equip(cape, _) => Some(cape),
                 _ => None,
             })
             .collect();
         assert_eq!(equips, [CapeChoice::MAKO_BETA, CapeChoice::NONE]);
+    }
+
+    fn equips(inbox: &Receiver<Job>) -> Vec<CapeChoice> {
+        inbox
+            .try_iter()
+            .filter_map(|job| match job {
+                Job::Equip(cape, _) => Some(cape),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_failed_equip_is_sent_again_after_a_pause() {
+        let (mut sync, inbox, outbox) = sync();
+        let now = Instant::now();
+        sync.tick(now, CapeChoice::MAKO_BETA, None, std::iter::empty());
+        assert_eq!(equips(&inbox), [CapeChoice::MAKO_BETA]);
+        outbox.send(Answer::EquipFailed).unwrap();
+        sync.tick(now, CapeChoice::MAKO_BETA, None, std::iter::empty());
+        assert!(equips(&inbox).is_empty());
+        let later = now + RETRY_AFTER;
+        sync.tick(later, CapeChoice::MAKO_BETA, None, std::iter::empty());
+        assert_eq!(equips(&inbox), [CapeChoice::MAKO_BETA]);
+        sync.tick(later, CapeChoice::MAKO_BETA, None, std::iter::empty());
+        assert!(equips(&inbox).is_empty());
+    }
+
+    #[test]
+    fn mako_players_are_looked_up_again_sooner_than_others() {
+        let (mut sync, inbox, outbox) = sync();
+        let now = Instant::now();
+        sync.tick(now, CapeChoice::NONE, None, [1, 2].into_iter());
+        assert_eq!(lookups(&inbox), [vec![1, 2]]);
+        outbox
+            .send(Answer::Capes(Found {
+                asked: vec![1, 2],
+                players: Some(vec![(1, Some(CapeChoice::MAKO_BETA))]),
+            }))
+            .unwrap();
+        sync.tick(now + SCAN_EVERY, CapeChoice::NONE, None, [1, 2].into_iter());
+        assert!(lookups(&inbox).is_empty());
+        let soon = now + SCAN_EVERY + MAKO_FRESH_FOR;
+        sync.tick(soon, CapeChoice::NONE, None, [1, 2].into_iter());
+        assert_eq!(lookups(&inbox), [vec![1]]);
     }
 
     #[test]

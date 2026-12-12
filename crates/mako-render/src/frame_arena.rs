@@ -85,7 +85,8 @@ impl FrameArena {
     pub fn flush(&mut self, device: &wgpu::Device, queue: &GatedQueue) {
         if !self.bytes.is_empty() {
             self.bytes.resize(self.bytes.len().next_multiple_of(4), 0);
-            queue.write_buffer(&self.buffer, 0, &self.bytes);
+            queue.write_buffer_owned(&self.buffer, 0, &mut self.bytes);
+            self.bytes.clear();
         }
         if self.wanted > self.capacity {
             let capacity = (self.wanted.next_power_of_two()).min(device.limits().max_buffer_size);

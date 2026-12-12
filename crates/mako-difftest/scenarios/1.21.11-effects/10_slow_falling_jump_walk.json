@@ -1,0 +1,41 @@
+{
+ "name": "slow_falling_jump_walk",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "effects": [
+  {
+   "effect": "minecraft:slow_falling",
+   "amplifier": 0
+  }
+ ],
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    80
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": "WJ"
+  },
+  {
+   "ticks": 15,
+   "keys": ""
+  }
+ ]
+}

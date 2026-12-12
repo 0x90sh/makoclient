@@ -5,7 +5,7 @@ mod spec;
 
 use mako_physics::{Aabb, collision_boxes};
 use mako_render::{ParticleBatch, ParticleInstance};
-use mako_world::World;
+use mako_world::{BlockState, Column, ColumnPos, SECTIONS_PER_COLUMN, WORLD_HEIGHT, World};
 
 pub use effects::{
     ambient, break_block, critical_wave, death_puff, explosion, hit_block, item_crack,
@@ -247,13 +247,24 @@ impl ParticleSystem {
     }
 
     pub fn tick(&mut self, world: &World) {
+        self.run(world, None);
+    }
+
+    pub fn tick_with_light(&mut self, world: &World, light: impl Fn(i32, i32, i32) -> [u8; 2]) {
+        self.run(world, Some(&light));
+    }
+
+    fn run(&mut self, world: &World, light: Option<&dyn Fn(i32, i32, i32) -> [u8; 2]>) {
         profiling::scope!("particles tick");
         self.tick_emitters();
         let mut i = 0;
         while i < self.items.len() {
-            let mut p = self.items[i];
-            if step(&mut p, world, &mut self.boxes, &mut self.rng) {
-                self.items[i] = p;
+            if step(&mut self.items[i], world, &mut self.boxes, &mut self.rng) {
+                if let Some(light) = light {
+                    let p = &mut self.items[i];
+                    let [x, y, z] = p.pos.map(|v| v.floor() as i32);
+                    p.light = light(x, y, z);
+                }
                 i += 1;
             } else {
                 self.items.swap_remove(i);
@@ -268,12 +279,13 @@ impl ParticleSystem {
         profiling::scope!("particles fill");
         batch.clear();
         let t = partial.clamp(0.0, 1.0);
+        // Relative to the batch's origin in f64, so particles keep their
+        // precision far from 0,0.
+        let origin = batch.origin.as_dvec3().to_array();
         for p in &self.items {
-            let position = [
-                (p.prev[0] + (p.pos[0] - p.prev[0]) * t) as f32,
-                (p.prev[1] + (p.pos[1] - p.prev[1]) * t) as f32,
-                (p.prev[2] + (p.pos[2] - p.prev[2]) * t) as f32,
-            ];
+            let position: [f32; 3] = std::array::from_fn(|i| {
+                (p.prev[i] + (p.pos[i] - p.prev[i]) * t - origin[i]) as f32
+            });
             let mut light = if p.full_bright {
                 ParticleInstance::FULL_BRIGHT
             } else {
@@ -325,6 +337,9 @@ pub fn step(p: &mut Particle, world: &World, boxes: &mut Vec<Aabb>, rng: &mut Rn
 }
 
 fn refresh_light(p: &mut Particle, world: &World) {
+    if p.full_bright {
+        return;
+    }
     let cell = [
         p.pos[0].floor() as i32,
         p.pos[1].floor() as i32,
@@ -332,11 +347,29 @@ fn refresh_light(p: &mut Particle, world: &World) {
     ];
     if cell != p.light_cell {
         p.light_cell = cell;
-        p.light = [
-            world.sky_light_at(cell[0], cell[1], cell[2]),
-            world.block_light_at(cell[0], cell[1], cell[2]),
-        ];
+        let (sky, block) = world.entity_light(cell[0], cell[1], cell[2]);
+        p.light = [sky, block];
     }
+}
+
+fn column_block(column: Option<&Column>, bx: i32, by: i32, bz: i32) -> BlockState {
+    if !(0..WORLD_HEIGHT).contains(&by) {
+        return BlockState::AIR;
+    }
+    let Some(column) = column else {
+        return BlockState::AIR;
+    };
+    let sy = (by >> 4) as usize;
+    if sy >= SECTIONS_PER_COLUMN {
+        return BlockState::AIR;
+    }
+    let Some(section) = &column.sections[sy] else {
+        return BlockState::AIR;
+    };
+    if section.is_empty() {
+        return BlockState::AIR;
+    }
+    section.get((bx & 15) as usize, (by & 15) as usize, (bz & 15) as usize)
 }
 
 fn move_by(p: &mut Particle, world: &World, boxes: &mut Vec<Aabb>) {
@@ -351,18 +384,34 @@ fn move_by(p: &mut Particle, world: &World, boxes: &mut Vec<Aabb>) {
             (sweep.max_x + 1.0).floor() as i32,
         );
         let (y0, y1) = (
-            sweep.min_y.floor() as i32 - 1,
-            (sweep.max_y + 1.0).floor() as i32,
+            (sweep.min_y.floor() as i32 - 1).max(0),
+            ((sweep.max_y + 1.0).floor() as i32).min(WORLD_HEIGHT),
         );
         let (z0, z1) = (
             sweep.min_z.floor() as i32,
             (sweep.max_z + 1.0).floor() as i32,
         );
+        let mut cached_pos = ColumnPos {
+            x: i32::MIN,
+            z: i32::MIN,
+        };
+        let mut cached_col = None;
         for bx in x0..x1 {
+            let cx = bx >> 4;
             for bz in z0..z1 {
+                let cz = bz >> 4;
+                if cx != cached_pos.x || cz != cached_pos.z {
+                    cached_pos = ColumnPos { x: cx, z: cz };
+                    cached_col = world.column(cached_pos);
+                }
+                let Some(col) = cached_col else {
+                    continue;
+                };
                 for by in y0..y1 {
-                    let state = world.block(bx, by, bz);
-                    collision_boxes(world, bx, by, bz, state, &sweep, boxes);
+                    let state = column_block(Some(col), bx, by, bz);
+                    if !state.is_air() {
+                        collision_boxes(world, bx, by, bz, state, &sweep, boxes);
+                    }
                 }
             }
         }

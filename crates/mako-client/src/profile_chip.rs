@@ -70,13 +70,14 @@ pub fn draw(ui: &mut Ui, font: &BitmapFont, rect: Rect, profile: &Profile, curso
     ui.rect(pill_x, rect.y, pill_w, HEIGHT, fill, radius);
     ui.stroke(pill_x, rect.y, pill_w, HEIGHT, edge, radius, 1.0);
     let head_y = rect.y + (HEIGHT - HEAD) / 2.0;
-    heads::draw_sized(
+    heads::draw_sized_rounded(
         ui,
         pill_x + PAD_LEFT,
         head_y,
         HEAD,
         profile.model,
         profile.face,
+        3.0,
     );
     let chevron_x = right - PAD_RIGHT - CHEVRON_W;
     let text_x = (chevron_x - GAP - text_w).floor();

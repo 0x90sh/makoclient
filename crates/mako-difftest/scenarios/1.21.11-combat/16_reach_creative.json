@@ -1,0 +1,49 @@
+{
+ "name": "reach_creative",
+ "start": {
+  "x": 0.5,
+  "y": 4,
+  "z": 0.5,
+  "yaw": 0,
+  "pitch": 0
+ },
+ "settle": 20,
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    30
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "entities": [
+  {
+   "type": "player",
+   "x": 0.5,
+   "y": 4,
+   "z": 5.6
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 5,
+   "keys": ""
+  },
+  {
+   "ticks": 1,
+   "keys": "L"
+  },
+  {
+   "ticks": 20,
+   "keys": ""
+  }
+ ],
+ "creative": true
+}

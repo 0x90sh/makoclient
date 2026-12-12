@@ -73,7 +73,7 @@ pub struct Catalog {
     events: HashMap<String, Event>,
 }
 
-fn bare(name: &str) -> &str {
+pub(crate) fn bare(name: &str) -> &str {
     name.strip_prefix("minecraft:").unwrap_or(name)
 }
 
@@ -309,6 +309,37 @@ mod tests {
     fn rejects_garbage() {
         assert!(Catalog::parse(b"[]").is_err());
         assert!(Catalog::parse(b"{\"a\": 3}").is_err());
+    }
+
+    #[test]
+    fn parses_the_modern_shape_without_categories() {
+        let catalog = Catalog::parse(
+            br#"{
+            "block.stone.break": {"sounds": ["dig/stone1", "dig/stone2"],
+                "subtitle": "subtitles.block.generic.break"},
+            "entity.creeper.death": {"sounds": [{"name": "mob/creeper/death", "weight": 2},
+                {"name": "mob/creeper/say", "weight": 1, "volume": 4.0, "pitch": 0.5}]},
+            "block.chest.open": {"sounds": [{"name": "block/chest/open", "attenuation_distance": 12}]},
+            "music.game": {"sounds": [{"name": "music/game/hal1", "stream": true}]}
+        }"#,
+        )
+        .unwrap();
+        let stone = catalog.pick("block.stone.break", 0.9).unwrap();
+        assert_eq!(stone.file, "dig/stone2");
+        assert_eq!(stone.category, Category::Master);
+        assert_eq!((stone.volume, stone.pitch), (1.0, 1.0));
+        let heavy = catalog.pick("entity.creeper.death", 0.99).unwrap();
+        assert_eq!(heavy.file, "mob/creeper/say");
+        assert_eq!((heavy.volume, heavy.pitch), (4.0, 0.5));
+        assert!(catalog.pick("music.game", 0.0).unwrap().stream);
+        assert!(catalog.event("block.chest.open").is_some());
+    }
+
+    #[test]
+    fn malformed_entries_fail_cleanly() {
+        assert!(Catalog::parse(br#"{"x": {"sounds": [{"volume": 1.0}]}}"#).is_err());
+        assert!(Catalog::parse(br#"{"x": {"sounds": [3]}}"#).is_err());
+        assert!(Catalog::parse(br#"{"x": {"sounds": [{"name": "a", "weight": -1}]}}"#).is_err());
     }
     #[test]
     fn resource_packs_append_replace_and_disable_events() {

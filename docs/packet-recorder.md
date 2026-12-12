@@ -1,6 +1,6 @@
 # Packet recorder
 
-Use it when something looks wrong on a real server (holograms, maps, scoreboards, chunks). The client saves what the server sent. A developer plays it back on a PC, so the bug shows up again and can be fixed fast.
+Use it when something looks wrong on a real server (holograms, maps, scoreboards, chunks, kicks). The client saves what the server sent and what your client sent in the game. A developer plays it back on a PC, so the bug shows up again and can be fixed fast.
 
 ## Record (3 steps)
 
@@ -27,8 +27,10 @@ Send the `.makorec` file to the Mako team (chat message or file share). Say what
 
 ## What is inside
 
-- Only what the server sent to you after the join finished (Play packets). This includes chat, player names and the world.
-- Not inside: login, encryption, your Microsoft or Minecraft token, anything your client sent, anything you typed.
+- What the server sent to you after the join finished (Play packets). This includes chat, player names and the world.
+- What your client sent in the game (Play packets): your position, look, held slot, clicks, and the other game actions. It helps when the server reacts to something your client did, for example a kick.
+- Not inside: login, encryption, your Microsoft or Minecraft token, and the text you type. Chat you type and commands are not saved. Neither are tab-complete text, sign text, or the book and anvil-rename plugin messages (channels `MC|BEdit`, `MC|BSign`, `MC|ItemName`), because they hold typed text. The client drops these packets before they are written.
+- Other plugin messages from your client are saved with their payload, for example the brand (`MC|Brand`) and channel registration (`REGISTER`). Anti-cheat plugins read these, so they help when a kick is about the client.
 
 The file shows what the server showed you. Do not send a file from a private server unless the owner is fine with it.
 
@@ -41,10 +43,13 @@ cargo run -p mako-client -- --connect 127.0.0.1:25599
 
 - The server binds `127.0.0.1` only. It accepts an offline login with any name.
 - It sends the packets with the original timing. `--fast` sends them without waiting. `--port <n>` changes the port.
-- It skips Keep Alive, Set Compression, Resource Pack Send and Disconnect. After the last packet it keeps the client connected with its own Keep Alive.
+- It skips Keep Alive, Set Compression, Resource Pack Send and Disconnect. It also skips what your client sent, because the replay server only sends what the server sent. After the last packet it keeps the client connected with its own Keep Alive.
+- It reads both file versions (`MAKOREC1` and `MAKOREC2`).
 - Your own entity id is the one from the recording. The server prints it at start.
 - The login UUID comes from the offline name, so the own entry in the recorded player list can differ from it.
 
 ## File format
 
-`MAKOREC1`, then one zlib stream. In the stream: protocol number (i32, little endian), then records of `time_ms` (u32), `length` (u32), `length` bytes. The bytes are one decompressed and decrypted packet: packet id as var int, then the body. `time_ms` counts from the end of the login. A file that was cut off (crash) still reads up to the cut. Readers check every length (1 to 8 MiB). Code: `crates/mako-protocol/src/recording.rs`.
+`MAKOREC2`, then one zlib stream. In the stream: protocol number (i32, little endian), then records of `time_ms` (u32), `direction` (u8: 0 = server to client, 1 = client to server), `length` (u32), `length` bytes. The bytes are one decompressed and decrypted packet: packet id as var int, then the body. `time_ms` counts from the end of the login, and both directions use the same clock. A file that was cut off (crash) still reads up to the cut. Readers check every length (1 to 8 MiB) and every direction byte.
+
+Older files start with `MAKOREC1`. They have no direction byte and every record is a server packet. Readers still accept them. Code: `crates/mako-protocol/src/recording.rs`.

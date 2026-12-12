@@ -365,8 +365,13 @@ impl Accounts {
         }
         let uuid = account.profile.uuid.clone();
         let listed = self
-            .with(|inner| inner.roster.add(&uuid, &account.profile.name))
-            .unwrap_or(false);
+            .with(|inner| {
+                (inner.attempt == attempt).then(|| inner.roster.add(&uuid, &account.profile.name))
+            })
+            .flatten();
+        let Some(listed) = listed else {
+            return;
+        };
         if !listed {
             self.with(|inner| {
                 if inner.attempt == attempt {
@@ -586,17 +591,20 @@ impl Accounts {
 
     pub fn switch_account(self: &Arc<Self>, uuid: &str) -> Result<(), String> {
         let switched = self
-            .with(|inner| inner.roster.switch(uuid))
+            .with(|inner| {
+                let switched = inner.roster.switch(uuid);
+                if switched {
+                    inner.account = None;
+                    inner.warning = None;
+                }
+                switched
+            })
             .unwrap_or(false);
         if !switched {
             return Err(NOT_LISTED.into());
         }
         self.persist_roster();
         self.beta.forget();
-        self.with(|inner| {
-            inner.account = None;
-            inner.warning = None;
-        });
         self.restore();
         Ok(())
     }
@@ -607,7 +615,14 @@ impl Accounts {
         }
         if self.active_id().as_deref() != Some(uuid) {
             let switched = self
-                .with(|inner| inner.roster.switch(uuid))
+                .with(|inner| {
+                    let switched = inner.roster.switch(uuid);
+                    if switched {
+                        inner.account = None;
+                        inner.warning = None;
+                    }
+                    switched
+                })
                 .unwrap_or(false);
             if !switched {
                 return Err(NOT_LISTED.into());
@@ -615,10 +630,6 @@ impl Accounts {
             self.persist_roster();
             self.beta.forget();
             self.next_attempt(Phase::SignedOut);
-            self.with(|inner| {
-                inner.account = None;
-                inner.warning = None;
-            });
         }
         let session = self.session_for_launch()?;
         if !self.dev_build {
@@ -723,6 +734,11 @@ impl Accounts {
             .with(|inner| (inner.attempt, inner.account.clone(), inner.verified))
             .ok_or("Sign-in state is unavailable.")?;
         let active = self.active_id();
+        let current = current.filter(|account| {
+            active
+                .as_deref()
+                .is_none_or(|id| id.eq_ignore_ascii_case(&account.profile.uuid))
+        });
         let result = (|| -> Result<(Account, bool), AuthError> {
             match current {
                 Some(account) if !account.expires_within(REFRESH_MARGIN) => {
@@ -1515,6 +1531,196 @@ mod tests {
         assert!(Provider::accounts(&accounts)[0].active);
         assert_eq!(accounts.session_for_game(NOTCH).unwrap().name, "Notch");
         assert!(!format!("{session:?}").contains(session.access_token.expose()));
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
+    fn the_game_always_gets_the_session_of_the_selected_account() {
+        use crate::link::Provider;
+        const JEB: &str = "853c80ef3c3749fdaa49938b674adae6";
+        let mock = mock(true);
+        let items = MemoryItems::default();
+        let path = temp_roster("selected-session");
+        let mut roster = Roster::default();
+        roster.add(NOTCH, "Notch");
+        roster.add(JEB, "jeb_");
+        roster.save(&path).unwrap();
+        items
+            .0
+            .lock()
+            .unwrap()
+            .insert(format!("microsoft-refresh-token.{NOTCH}"), b"R1".to_vec());
+        let accounts = Arc::new(Accounts::new(
+            Some(DEFAULT_CLIENT_ID.into()),
+            true,
+            Endpoints::local(&mock.base),
+            TokenStore::new(Box::new(items.clone())),
+            None,
+            Some(path.clone()),
+            None,
+        ));
+        let jeb = || Account {
+            profile: mako_auth::Profile {
+                uuid: JEB.into(),
+                name: "jeb_".into(),
+                skin_url: None,
+            },
+            minecraft_token: mako_auth::Secret::new("OTHER-SECRET".into()),
+            expires_at: Instant::now() + Duration::from_secs(24 * 60 * 60),
+            refresh_token: mako_auth::Secret::new("OTHER-REFRESH".into()),
+        };
+        let selected = |session: &GameSession| {
+            session.name == "Notch"
+                && session.uuid == NOTCH
+                && session.access_token.expose() == "MC"
+        };
+
+        let stale = accounts
+            .with(|inner| {
+                inner.account = Some(jeb());
+                inner.verified = Some(Instant::now());
+                assert!(inner.roster.switch(NOTCH));
+                inner.attempt
+            })
+            .unwrap();
+        let session = accounts.session_for_launch().unwrap();
+        assert!(selected(&session), "Play used the previous account");
+
+        accounts.with(|inner| inner.attempt += 1);
+        accounts.signed_in(stale, jeb(), false);
+        assert_eq!(accounts.active_id().as_deref(), Some(NOTCH));
+        assert_eq!(Roster::load(&path).active(), Some(NOTCH));
+        assert_eq!(
+            token_keys(&items),
+            vec![format!("microsoft-refresh-token.{NOTCH}")]
+        );
+
+        accounts.with(|inner| {
+            inner.account = Some(jeb());
+            inner.verified = Some(Instant::now());
+        });
+        let session = Provider::session(&accounts, NOTCH).unwrap();
+        assert!(selected(&session), "the game got the previous account");
+        let session = accounts.launch_session().unwrap().unwrap();
+        assert!(selected(&session), "Play used the previous account");
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    fn two_account_mock() -> String {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        std::thread::spawn(move || {
+            use std::io::{BufRead, BufReader, Read, Write};
+            for stream in listener.incoming() {
+                let Ok(mut stream) = stream else { break };
+                let mut reader = BufReader::new(stream.try_clone().unwrap());
+                let mut line = String::new();
+                reader.read_line(&mut line).unwrap();
+                let path = line.split_whitespace().nth(1).unwrap_or("").to_string();
+                let (mut length, mut jeb) = (0, false);
+                loop {
+                    let mut header = String::new();
+                    reader.read_line(&mut header).unwrap();
+                    if header.trim().is_empty() {
+                        break;
+                    }
+                    let header = header.to_ascii_lowercase();
+                    jeb |= header.starts_with("authorization:") && header.contains("jeb");
+                    if let Some(value) = header.strip_prefix("content-length:") {
+                        length = value.trim().parse().unwrap();
+                    }
+                }
+                let mut body = vec![0; length];
+                reader.read_exact(&mut body).unwrap();
+                jeb |= String::from_utf8_lossy(&body).contains("JEB");
+                let tag = if jeb { "JEB" } else { "NOTCH" };
+                let reply = match path.as_str() {
+                    "/oauth2/v2.0/token" => {
+                        json!({"access_token": format!("MS{tag}"), "refresh_token": format!("R{tag}")})
+                    }
+                    "/user/authenticate" | "/xsts/authorize" => {
+                        json!({"Token": format!("X{tag}"), "DisplayClaims": {"xui": [{"uhs": "U"}]}})
+                    }
+                    "/authentication/login_with_xbox" => {
+                        json!({"access_token": format!("MC{tag}"), "expires_in": 86400})
+                    }
+                    "/entitlements/mcstore" => json!({"items": [{"name": "game_minecraft"}]}),
+                    _ if jeb => json!({"id": JEB, "name": "jeb_", "skins": []}),
+                    _ => json!({"id": NOTCH, "name": "Notch", "skins": []}),
+                };
+                let body = reply.to_string().into_bytes();
+                let _ = write!(
+                    stream,
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    body.len()
+                );
+                let _ = stream.write_all(&body);
+            }
+        });
+        base
+    }
+
+    const JEB: &str = "853c80ef3c3749fdaa49938b674adae6";
+
+    #[test]
+    fn switching_in_game_hands_the_game_the_picked_account() {
+        use mako_auth::channel::{Reply, Request};
+        let base = two_account_mock();
+        let items = MemoryItems::default();
+        let path = temp_roster("in-game-switch");
+        let mut roster = Roster::default();
+        roster.add(JEB, "jeb_");
+        roster.add(NOTCH, "Notch");
+        roster.save(&path).unwrap();
+        for (id, token) in [(NOTCH, "RNOTCH"), (JEB, "RJEB")] {
+            items.0.lock().unwrap().insert(
+                format!("microsoft-refresh-token.{id}"),
+                token.as_bytes().to_vec(),
+            );
+        }
+        let accounts = Arc::new(Accounts::new(
+            Some(DEFAULT_CLIENT_ID.into()),
+            false,
+            Endpoints::local(&base),
+            TokenStore::new(Box::new(items.clone())),
+            None,
+            Some(path.clone()),
+            None,
+        ));
+        let played = accounts.launch_session().unwrap().unwrap();
+        assert!(
+            played.uuid == NOTCH && played.access_token.expose() == "MCNOTCH",
+            "Play did not start with the selected account"
+        );
+
+        for (id, uuid, name, token) in [
+            (1, JEB, "jeb_", "MCJEB"),
+            (2, NOTCH, "Notch", "MCNOTCH"),
+            (3, JEB, "jeb_", "MCJEB"),
+        ] {
+            let reply = crate::link::answer(
+                &accounts,
+                Request::Switch {
+                    id,
+                    uuid: uuid.into(),
+                },
+            );
+            let Reply::Session {
+                id: answered,
+                session,
+            } = reply
+            else {
+                panic!("switch {id} to {name} did not return a session");
+            };
+            assert_eq!(answered, id);
+            assert!(
+                session.uuid == uuid
+                    && session.name == name
+                    && session.access_token.expose() == token,
+                "switch {id} to {name} returned another account"
+            );
+            assert_eq!(Roster::load(&path).active(), Some(uuid));
+        }
         let _ = std::fs::remove_dir_all(path.parent().unwrap());
     }
 }

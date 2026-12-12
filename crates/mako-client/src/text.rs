@@ -53,6 +53,65 @@ pub fn draw_spans_scaled(
     pen - x
 }
 
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct LabelLayout {
+    pub width: f32,
+    pub glyphs: Vec<(u8, f32, Color, bool)>,
+    pub lines: Vec<LabelLine>,
+    pub obfuscated: bool,
+}
+
+impl LabelLayout {
+    pub fn from_spans(font: &BitmapFont, spans: &[Span]) -> Self {
+        let mut layout = Self::default();
+        layout.fill_from_spans(font, spans);
+        layout
+    }
+
+    pub fn fill_from_spans(&mut self, font: &BitmapFont, spans: &[Span]) {
+        self.glyphs.clear();
+        self.lines.clear();
+        self.obfuscated = false;
+        let mut offset = 0.0f32;
+        for span in spans {
+            if span.format.obfuscated {
+                self.obfuscated = true;
+            }
+            let start = offset;
+            let mut pen = 0.0f32;
+            for c in span.text.chars() {
+                let x = pen;
+                let (code, advance, echo) = font.label_char(c, span.format);
+                pen += advance;
+                self.glyphs
+                    .push((code, start + x, span.color, span.format.italic));
+                if let Some(dx) = echo {
+                    self.glyphs
+                        .push((code, start + x + dx, span.color, span.format.italic));
+                }
+            }
+            offset += pen;
+            if span.format.strike {
+                self.lines.push(LabelLine {
+                    from: start,
+                    to: offset,
+                    y: 3.0,
+                    color: span.color,
+                });
+            }
+            if span.format.underline {
+                self.lines.push(LabelLine {
+                    from: start - 1.0,
+                    to: offset,
+                    y: 8.0,
+                    color: span.color,
+                });
+            }
+        }
+        self.width = offset;
+    }
+}
+
 pub fn colored_glyphs<'a>(
     font: &'a BitmapFont,
     spans: &'a [Span],
@@ -332,5 +391,34 @@ mod tests {
             .map(|l| l.iter().map(|p| p.span.text.chars().count()).sum::<usize>())
             .sum();
         assert!(chars <= MAX_WRAPPED_CHARS);
+    }
+
+    #[test]
+    fn label_layout_matches_multi_pass_helpers() {
+        let font = font();
+        let mut bold_italic = span("Hi ", 0x55ff55);
+        bold_italic.format.bold = true;
+        bold_italic.format.italic = true;
+        bold_italic.format.strike = true;
+        let mut under = span("World!", 0xffaa00);
+        under.format.underline = true;
+        let cases: [&[Span]; 3] = [
+            &[],
+            &[span("Plain", 0xffffff)],
+            &[bold_italic, span("mid", 0xaaaaaa), under],
+        ];
+        for spans in cases {
+            let layout = LabelLayout::from_spans(&font, spans);
+            assert_eq!(layout.width, spans_width(&font, spans));
+            assert_eq!(
+                layout.glyphs,
+                colored_glyphs(&font, spans).collect::<Vec<_>>()
+            );
+            assert_eq!(layout.lines, span_lines(&font, spans).collect::<Vec<_>>());
+            assert!(!layout.obfuscated);
+        }
+        let mut obf = span("secret", 0xffffff);
+        obf.format.obfuscated = true;
+        assert!(LabelLayout::from_spans(&font, &[obf]).obfuscated);
     }
 }

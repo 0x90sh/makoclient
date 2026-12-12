@@ -1403,12 +1403,12 @@ mod tests {
         let mut p = instance(MobKind::Slime);
         p.look.size = 2;
         mesh.mob(&p);
-        let quads = |layer: Layer| mesh.batches[layer as usize].indices.len() / 6;
+        let quads = |layer: Layer| mesh.batches[layer as usize].quad_count();
         assert_eq!(quads(Layer::Translucent), 6);
         assert_eq!(quads(Layer::Model), 4 * 6);
         let mut magma = EntityMesh::default();
         magma.mob(&instance(MobKind::MagmaCube));
-        assert_eq!(magma.batches[Layer::Translucent as usize].indices.len(), 0);
+        assert!(magma.batches[Layer::Translucent as usize].is_empty());
     }
 
     #[test]

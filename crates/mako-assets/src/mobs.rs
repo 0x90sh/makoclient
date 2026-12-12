@@ -1,3 +1,5 @@
+use rayon::prelude::*;
+
 use crate::{Image, VersionJar, decode_png};
 
 pub const MOB_AREA_WIDTH: u32 = 1024;
@@ -210,10 +212,13 @@ impl VersionJar {
     }
 
     pub fn mob_textures(&mut self) -> Vec<Option<Image>> {
-        MOB_TEXTURES
+        let raw: Vec<_> = MOB_TEXTURES
             .iter()
-            .map(|spec| {
-                let image = match self.read(spec.path).and_then(|bytes| decode_png(&bytes)) {
+            .map(|spec| (spec, self.read(spec.path)))
+            .collect();
+        raw.into_par_iter()
+            .map(|(spec, bytes)| {
+                let image = match bytes.and_then(|bytes| decode_png(&bytes)) {
                     Ok(image) => image,
                     Err(e) => {
                         log::warn!("cannot load mob texture {}: {e}", spec.path);

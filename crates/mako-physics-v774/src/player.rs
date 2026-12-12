@@ -8,6 +8,7 @@ use mako_protocol::v774::play::serverbound::{
 use crate::aabb::Aabb;
 use crate::attributes::{Abilities, PlayerAttributes, PlayerEffects};
 use crate::collision::{BlockKind, CollisionWorld, collide_swept, has_collision};
+use crate::item_use::UseEffects;
 use crate::math::{cos, floor_double, sin, sqrt_float, wrap_degrees_f32};
 use crate::pose::Pose;
 
@@ -86,6 +87,18 @@ pub enum MovePacket {
     StatusOnly(MovePlayerStatusOnly),
 }
 
+/// An entity that pushes the player: its feet centre and its box.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Pusher {
+    pub x: f64,
+    pub z: f64,
+    pub bounds: Aabb,
+}
+
+// A float 0.05 widened to double: the recordings match it to the last bit.
+const PUSH_STRENGTH: f64 = 0.05f32 as f64;
+const PUSH_MIN_OFFSET: f64 = 0.01;
+
 pub fn movement_flags(on_ground: bool, horizontal_collision: bool) -> u8 {
     let mut flags = 0u8;
     if on_ground {
@@ -157,6 +170,8 @@ pub struct Player {
     pub attributes: PlayerAttributes,
     pub effects: PlayerEffects,
     pub abilities: Abilities,
+    /// The `use_effects` of the item in use; read while `Input::using_item`.
+    pub use_effects: UseEffects,
     pub sent: SentState,
 }
 
@@ -187,7 +202,47 @@ impl Player {
             attributes: PlayerAttributes::default(),
             effects: PlayerEffects::default(),
             abilities: Abilities::default(),
+            use_effects: UseEffects::DEFAULT,
             sent: SentState::at(x, y, z, yaw, pitch),
+        }
+    }
+
+    /// After a hit that knocks the target back: horizontal motion times 0.6 and the sprint
+    /// ends. The next tick starts sprinting again if the sprint key is still held, so no
+    /// sprint packets go out (pinned by the `sprint_hit` trace).
+    pub fn slow_after_hit(&mut self) {
+        self.velocity[0] *= 0.6;
+        self.velocity[2] *= 0.6;
+        self.sprinting = false;
+    }
+
+    /// Entity pushing, fitted to the 1.21.11 recordings in
+    /// `crates/mako-difftest/traces/1.21.11-push`: after the move, every
+    /// overlapping entity adds `0.05 * offset / sqrt(d)` to the velocity, where
+    /// `d` is the larger of the x and z offsets and the factor is capped at
+    /// `1 / sqrt(d)` once `d` is above one block. Offsets under 0.01 push
+    /// nothing; the height plays no part beyond the boxes overlapping.
+    pub fn push_apart(&mut self, pushers: &[Pusher]) {
+        if pushers.is_empty() {
+            return;
+        }
+        let bounds = self.aabb();
+        for pusher in pushers {
+            if !bounds.intersects(&pusher.bounds) {
+                continue;
+            }
+            let mut dx = self.position[0] - pusher.x;
+            let mut dz = self.position[2] - pusher.z;
+            let largest = dx.abs().max(dz.abs());
+            if largest < PUSH_MIN_OFFSET {
+                continue;
+            }
+            let root = largest.sqrt();
+            dx /= root;
+            dz /= root;
+            let scale = (1.0 / root).min(1.0);
+            self.velocity[0] += dx * scale * PUSH_STRENGTH;
+            self.velocity[2] += dz * scale * PUSH_STRENGTH;
         }
     }
 
@@ -268,6 +323,17 @@ impl Player {
     }
 
     pub fn tick(&mut self, input: Input, world: &impl CollisionWorld) -> TickOutput {
+        self.tick_pushed(input, world, &[])
+    }
+
+    /// One tick with `pushers`, the entities that push the player apart when
+    /// their boxes overlap after the move (players, mobs, boats, minecarts).
+    pub fn tick_pushed(
+        &mut self,
+        input: Input,
+        world: &impl CollisionWorld,
+        pushers: &[Pusher],
+    ) -> TickOutput {
         let chunk_x = floor_double(self.position[0]) >> 4;
         let chunk_z = floor_double(self.position[2]) >> 4;
         let wire_bits = input.to_wire_bits();
@@ -327,8 +393,8 @@ impl Player {
             forward *= 0.98;
             strafe *= 0.98;
             if input.using_item {
-                forward *= 0.2;
-                strafe *= 0.2;
+                forward *= self.use_effects.speed_multiplier;
+                strafe *= self.use_effects.speed_multiplier;
             }
             if prev_pose == Pose::Crouching {
                 let factor = self.attributes.sneaking_speed as f32;
@@ -354,12 +420,23 @@ impl Player {
 
         self.handle_jump(input, world);
 
+        // Slow falling while moving down resets the fall distance each tick
+        // (`slow_falling_drop`), so only this tick's drop counts on landing.
+        if self.effects.slow_falling > 0 && self.velocity[1] <= 0.0 {
+            self.fall_distance = 0.0;
+        }
         let pre_fall_y = self.position[1];
         let mut fall_damage = 0.0f32;
         let collided_block = self.step_travel(input, forward, strafe, world);
+        self.push_apart(pushers);
 
-        if self.on_ground && self.fall_distance > 0.0 {
-            if collided_block != BlockKind::Slime && !self.in_water && !self.in_cobweb {
+        // Vanilla `checkFallDamage`: on the ground the distance always resets.
+        if self.on_ground {
+            if self.fall_distance > 0.0
+                && collided_block != BlockKind::Slime
+                && !self.in_water
+                && !self.in_cobweb
+            {
                 fall_damage = self.compute_fall_damage(collided_block);
             }
             self.fall_distance = 0.0;
@@ -393,15 +470,18 @@ impl Player {
         }
     }
 
-    fn using_item_blocks_sprint(&self, input: Input) -> bool {
-        input.using_item || self.crouching
+    /// Using an item keeps a sprint from starting (unless its `use_effects`
+    /// allow sprinting), but a running sprint goes on: the 1.21.11 traces
+    /// `eat_sprint` and `shield_sprint` keep sprinting through the use.
+    fn blocks_sprint_start(&self, input: Input) -> bool {
+        (input.using_item && !self.use_effects.can_sprint) || self.crouching
     }
 
     fn update_sprinting(&mut self, input: Input) {
         let has_food = self.food_level > 6 || self.abilities.may_fly;
         if input.sprint
             && input.has_forward_impulse()
-            && !self.using_item_blocks_sprint(input)
+            && !self.blocks_sprint_start(input)
             && has_food
             && !self.prev_horizontal_collision
             && self.effects.blindness == 0
@@ -410,7 +490,7 @@ impl Player {
         }
         if self.sprinting
             && (!input.has_forward_impulse()
-                || self.using_item_blocks_sprint(input)
+                || self.crouching
                 || !has_food
                 || self.prev_horizontal_collision
                 || self.effects.blindness > 0)
@@ -671,12 +751,8 @@ impl Player {
         if self.sprinting {
             base *= 1.0 + SPRINT_SPEED_MODIFIER;
         }
-        if self.effects.speed > 0 {
-            base *= 1.0 + 0.2 * f64::from(self.effects.speed);
-        }
-        if self.effects.slowness > 0 {
-            base *= (1.0 - 0.15 * f64::from(self.effects.slowness)).max(0.0);
-        }
+        // Speed and slowness arrive as `movement_speed` modifiers in Update
+        // Attributes (`effect.speed`, `effect.slowness`), already in `base`.
         base as f32
     }
 

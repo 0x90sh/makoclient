@@ -447,11 +447,11 @@ fn scene_ping(
     let json = serde_json::json!({ "text": motd }).to_string();
     crate::menu::Ping::Online {
         motd: crate::chat::parse(&json, lang),
-        online,
-        max,
-        millis,
-        version: "1.8.9".into(),
-        protocol: mako_protocol::PROTOCOL_VERSION,
+        online: Some(online),
+        max: Some(max),
+        millis: Some(millis),
+        version: Some("1.8.9".into()),
+        protocol: Some(mako_protocol::PROTOCOL_VERSION),
         favicon: None,
     }
 }
@@ -500,8 +500,8 @@ fn servers_scene(
                     online,
                     max,
                     millis,
-                    version: version.into(),
-                    protocol,
+                    version: Some(version.into()),
+                    protocol: Some(protocol),
                     favicon,
                 },
                 other => other,
@@ -764,16 +764,19 @@ const SCENE_POTIONS: [PotionLine; 3] = [
         id: 1,
         amplifier: 1,
         ticks: 1780,
+        sprite: None,
     },
     PotionLine {
         id: 5,
         amplifier: 0,
         ticks: 610,
+        sprite: None,
     },
     PotionLine {
         id: 12,
         amplifier: 0,
         ticks: 5200,
+        sprite: None,
     },
 ];
 
@@ -979,8 +982,8 @@ fn mods_scene(scene: &Scene) -> Option<(Mods, Option<ModMenu>)> {
     let page = match name {
         "mods-hud" | "inventory-hud" | "mods-glass" => None,
         "peakstone-catalog" => Some(ModPage::Peakstone),
-        "mods-hub" | "mods-menu" | "mods-menu-icons" | "mods-mixed" | "mods-server"
-        | "mods-sakura" | "mods-sidebar" | "mods-profiles" => Some(ModPage::Mods),
+        "mods-hub" | "mods-menu" | "mods-menu-icons" | "mods-mixed" | "mods-hover"
+        | "mods-server" | "mods-sakura" | "mods-sidebar" | "mods-profiles" => Some(ModPage::Mods),
         section if section.starts_with("settings-") => Some(ModPage::Settings),
         "crosshair-editor" | "crosshair-settings" => Some(ModPage::Mod(
             mako_mods::BUILTIN
@@ -1860,6 +1863,40 @@ fn banner_players_scene(renderer: &mut Renderer, icons: &ItemIcons, textured: bo
         let mut player = snapshot_player(
             Vec3::new(x + dx, y, z + 3.2),
             165.0 + 10.0 * index as f32,
+            SkinModel::Classic,
+            (None, None),
+            textured,
+        );
+        player.pose.arm = gear::arm_pose(Some(&worn), false);
+        let held = icons.held(&worn);
+        mesh.player_held(&player, held.as_ref());
+    }
+}
+
+fn chest_players_scene(renderer: &mut Renderer, icons: &ItemIcons, textured: bool, old: bool) {
+    let (x, y, z) = (SPAWN.0 as f32, SPAWN.1 as f32, SPAWN.2 as f32);
+    let mesh = renderer.entities_mut();
+    mesh.clear();
+    mesh.set_old_look(old, true);
+    let items = [
+        Worn::plain(54),
+        Worn::plain(146),
+        Worn::plain(130),
+        Worn {
+            damage: 3,
+            ..Worn::plain(397)
+        },
+        Worn {
+            damage: 1,
+            ..Worn::plain(425)
+        },
+        Worn::plain(276),
+    ];
+    for (index, worn) in items.into_iter().enumerate() {
+        let dx = 0.95 * (index as f32 - 2.5);
+        let mut player = snapshot_player(
+            Vec3::new(x + dx, y, z + 3.4),
+            165.0 + 6.0 * index as f32,
             SkinModel::Classic,
             (None, None),
             textured,
@@ -3121,7 +3158,7 @@ fn own_nametag_scene(renderer: &mut Renderer, font: &BitmapFont, textured: bool)
         },
     ]));
     let mut tags = crate::server_ui::NameTags::default();
-    tags.sync(&world, "Mako", None);
+    tags.sync(&world, "Mako", None, font);
     let Some(tag) = tags.get(0) else {
         return;
     };
@@ -3766,6 +3803,8 @@ pub fn run(path: &Path, width: u32, height: u32, scene: &Scene) -> Result<()> {
         scene.name,
         Some(
             "players-banner"
+                | "players-chests"
+                | "players-chests-old"
                 | "hand-banner"
                 | "hand-banner-pattern"
                 | "objects-banners"
@@ -3841,6 +3880,9 @@ pub fn run(path: &Path, width: u32, height: u32, scene: &Scene) -> Result<()> {
     if scene.name == Some("players-banner") {
         banner_players_scene(&mut renderer, &icons, textured);
     }
+    if let Some(name @ ("players-chests" | "players-chests-old")) = scene.name {
+        chest_players_scene(&mut renderer, &icons, textured, name.ends_with("old"));
+    }
     if let Some(
         name @ ("hand-empty"
         | "hand-sword"
@@ -3882,7 +3924,12 @@ pub fn run(path: &Path, width: u32, height: u32, scene: &Scene) -> Result<()> {
     }
     if tiles_scene {
         let mut view = crate::tile_view::TileView::load(&atlas, &renderer);
-        view.sync(&world, &mut renderer, 0.5, camera.position.to_array());
+        view.sync(
+            &world,
+            &mut renderer,
+            0.5,
+            (camera.position.to_array(), glam::IVec3::ZERO),
+        );
         let reader = camera.position.to_array();
         let start = std::time::Instant::now();
         for tick in 0..=20 {
@@ -3936,6 +3983,7 @@ pub fn run(path: &Path, width: u32, height: u32, scene: &Scene) -> Result<()> {
         ender_pearl: None,
         golden_apple: None,
         server: Some("play.example.net:25565"),
+        server_icon: None,
         memory: Some(412 << 20),
         cps: (9, 3),
         keys: Keys {
@@ -4032,6 +4080,8 @@ pub fn run(path: &Path, width: u32, height: u32, scene: &Scene) -> Result<()> {
         }
         if let Some((x, y)) = scene.cursor {
             menu.cursor(x * scale, y * scale, view, mods, &frame);
+        } else if scene.name == Some("mods-hover") {
+            menu.cursor(width as f32 * 0.5, height as f32 * 0.5, view, mods, &frame);
         }
         if scene.name == Some("hud-editor-sakura") {
             let editing = HudFrame {

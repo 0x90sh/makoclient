@@ -1,6 +1,5 @@
 export const CLIENT_ICONS = {
   lunar: "moon",
-  feather: "quill",
   dawn: "sunrise",
   badlion: "shield",
   labymod: "blocks",
@@ -26,9 +25,7 @@ export function changedIds(plan) {
     .map((item) => item.id);
 }
 
-export function offerText(label, source = "") {
-  if (source === "vanilla")
-    return "Use your Minecraft settings? Keep your keybinds and video settings, with better FPS.";
+export function offerText(label) {
   return `Coming from ${label}? Import your settings and play like you always do, with better FPS.`;
 }
 
@@ -85,7 +82,7 @@ export function rowModel(source, entry) {
         state: "importing",
         icon,
         image: logoUrl(source.icon),
-        text: offerText(source.label, source.source),
+        text: offerText(source.label),
         summary: "",
         actions: [{ id: "busy", label: "Importing…", button: true }],
       };
@@ -114,7 +111,7 @@ export function rowModel(source, entry) {
         state: "offer",
         icon,
         image: logoUrl(source.icon),
-        text: offerText(source.label, source.source),
+        text: offerText(source.label),
         summary: "",
         actions: [
           { id: "import", label: "Import settings", button: true },

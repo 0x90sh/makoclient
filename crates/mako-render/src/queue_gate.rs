@@ -69,6 +69,11 @@ enum Write {
         offset: wgpu::BufferAddress,
         bytes: Range<usize>,
     },
+    OwnedBuffer {
+        buffer: wgpu::Buffer,
+        offset: wgpu::BufferAddress,
+        data: Vec<u8>,
+    },
     Texture {
         texture: wgpu::Texture,
         mip_level: u32,
@@ -80,10 +85,20 @@ enum Write {
     },
 }
 
+const MAX_OWNED_SPARES: usize = 4;
+
 #[derive(Default)]
 pub struct Writes {
     bytes: Vec<u8>,
     writes: Vec<Write>,
+    owned_spares: Vec<Vec<u8>>,
+}
+
+fn recycle_owned(spares: &mut Vec<Vec<u8>>, mut data: Vec<u8>) {
+    data.clear();
+    if spares.len() < MAX_OWNED_SPARES {
+        spares.push(data);
+    }
 }
 
 impl Writes {
@@ -97,6 +112,11 @@ impl Writes {
         self.writes.is_empty()
     }
 
+    fn swap_owned(&mut self, data: &mut Vec<u8>) -> Vec<u8> {
+        let spare = self.owned_spares.pop().unwrap_or_default();
+        std::mem::replace(data, spare)
+    }
+
     pub fn apply(&mut self, queue: &wgpu::Queue) {
         for write in self.writes.drain(..) {
             match write {
@@ -105,6 +125,14 @@ impl Writes {
                     offset,
                     bytes,
                 } => queue.write_buffer(&buffer, offset, &self.bytes[bytes]),
+                Write::OwnedBuffer {
+                    buffer,
+                    offset,
+                    data,
+                } => {
+                    queue.write_buffer(&buffer, offset, &data);
+                    recycle_owned(&mut self.owned_spares, data);
+                }
                 Write::Texture {
                     texture,
                     mip_level,
@@ -188,6 +216,27 @@ impl GatedQueue {
         self.queue.write_buffer(buffer, offset, data);
     }
 
+    pub fn write_buffer_owned(
+        &self,
+        buffer: &wgpu::Buffer,
+        offset: wgpu::BufferAddress,
+        data: &mut Vec<u8>,
+    ) {
+        if self.defer.load(Ordering::Acquire) {
+            let mut deferred = self.deferred.lock().unwrap_or_else(PoisonError::into_inner);
+            let owned = deferred.swap_owned(data);
+            deferred.writes.push(Write::OwnedBuffer {
+                buffer: buffer.clone(),
+                offset,
+                data: owned,
+            });
+            return;
+        }
+        self.gate.wait_idle();
+        self.queue.write_buffer(buffer, offset, data);
+        data.clear();
+    }
+
     pub fn write_texture(
         &self,
         texture: wgpu::TexelCopyTextureInfo<'_>,
@@ -245,5 +294,28 @@ mod tests {
         gate.finish();
         gate.wait_idle();
         assert!(!gate.busy());
+    }
+
+    #[test]
+    fn owned_write_buffers_swap_and_recycle_with_cap() {
+        let mut writes = Writes::default();
+        let mut pending = Vec::new();
+        for _ in 0..(MAX_OWNED_SPARES + 2) {
+            let mut buf = Vec::with_capacity(128);
+            buf.extend_from_slice(&[1, 2, 3, 4]);
+            let owned = writes.swap_owned(&mut buf);
+            assert!(buf.is_empty());
+            assert_eq!(owned, [1, 2, 3, 4]);
+            pending.push(owned);
+        }
+        for owned in pending {
+            recycle_owned(&mut writes.owned_spares, owned);
+        }
+        assert_eq!(writes.owned_spares.len(), MAX_OWNED_SPARES);
+        let mut fresh = Vec::new();
+        let owned = writes.swap_owned(&mut fresh);
+        assert!(owned.is_empty());
+        assert!(fresh.capacity() >= 128);
+        assert_eq!(writes.owned_spares.len(), MAX_OWNED_SPARES - 1);
     }
 }

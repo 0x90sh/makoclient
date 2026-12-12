@@ -63,7 +63,9 @@ fn main() -> ExitCode {
                 "position {:?} yaw {} pitch {} (teleport {})",
                 p.position, p.yaw, p.pitch, p.teleport_id
             ),
-            Ok(PlayEvent::Chat { text, action_bar }) => {
+            Ok(PlayEvent::Chat {
+                text, action_bar, ..
+            }) => {
                 println!("{}: {text}", if action_bar { "action bar" } else { "chat" });
             }
             Ok(PlayEvent::PlayerChat(c)) => println!("player chat: {}", c.plain_text()),
@@ -109,8 +111,12 @@ fn main() -> ExitCode {
                 | PlayEvent::PlayerInfoUpdate(_)
                 | PlayEvent::PlayerInfoRemove(_)
                 | PlayEvent::OpenScreen(_)
+                | PlayEvent::OpenHorseScreen(_)
                 | PlayEvent::CloseContainer(_)
                 | PlayEvent::AcknowledgeBlockChange(_)
+                | PlayEvent::AttachEntity(_)
+                | PlayEvent::VehicleMove(_)
+                | PlayEvent::MoveMinecart(_)
                 | PlayEvent::Animate(_)
                 | PlayEvent::BlockDestruction(_)
                 | PlayEvent::BlockEvent(_)
@@ -143,6 +149,10 @@ fn main() -> ExitCode {
                 | PlayEvent::Sound(_)
                 | PlayEvent::SoundEntity(_)
                 | PlayEvent::StopSound(_)
+                | PlayEvent::Statistics(_)
+                | PlayEvent::CommandCompletions(_)
+                | PlayEvent::ChatSuggestions(_)
+                | PlayEvent::UpdateTags(_)
                 | PlayEvent::TabList(_)
                 | PlayEvent::TakeItemEntity(_)
                 | PlayEvent::TickingState(_)
@@ -169,7 +179,8 @@ fn main() -> ExitCode {
                 | PlayEvent::PlayerCombatEnd(_)
                 | PlayEvent::PlayerLookAt(_)
                 | PlayEvent::TrackedWaypoint(_)
-                | PlayEvent::MapItemData(_),
+                | PlayEvent::MapItemData(_)
+                | PlayEvent::DeclareRecipes(_),
             ) => {}
             Ok(PlayEvent::Other(id)) => *other.entry(id).or_default() += 1,
             Err(e) => {

@@ -104,7 +104,11 @@ impl ResourcePack {
             let root = path.canonicalize()?;
             let mut names = HashSet::new();
             for entry in [META, ICON] {
-                if root.join(entry).is_file() {
+                let candidate = root.join(entry);
+                if candidate
+                    .symlink_metadata()
+                    .is_ok_and(|meta| meta.is_file())
+                {
                     names.insert(entry.to_string());
                 }
             }
@@ -121,7 +125,11 @@ impl ResourcePack {
             )
         } else if is_zip(path) {
             let file = File::open(path)?;
-            Self::open_archive(name, file.metadata()?.len(), BufReader::new(file))
+            Self::open_archive(
+                name,
+                file.metadata()?.len(),
+                BufReader::with_capacity(64 * 1024, file),
+            )
         } else {
             Err(Error::InvalidResourcePack(
                 "expected a ZIP archive or folder",
@@ -194,15 +202,13 @@ impl PackFiles {
         }
         match &self.source {
             Source::Folder(root) => {
-                let path = root.join(name).canonicalize()?;
-                if !path.starts_with(root) {
-                    return Err(Error::InvalidResourcePack("asset path escapes pack"));
-                }
-                let meta = path.metadata()?;
+                let path = root.join(name);
+                let file = File::open(&path)?;
+                let meta = file.metadata()?;
                 if !meta.is_file() {
                     return Err(Error::MissingFile(name.to_string()));
                 }
-                read_entry(File::open(path)?, meta.len(), max, name)
+                read_entry(file, meta.len(), max, name)
             }
             Source::Zip(archive) => {
                 let mut archive = archive

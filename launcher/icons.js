@@ -27,7 +27,6 @@ const paths = {
   layout:
     '<rect x="3" y="4" width="18" height="16" rx="1.5"/><path d="M6.5 7.5h4M14.5 16.5h3M6.5 16.5h2"/>',
   moon: '<path d="M19.5 14.5A8 8 0 1 1 9.5 4.5a6.5 6.5 0 0 0 10 10Z"/>',
-  quill: '<path d="M19 5C11 5 7 10 7 17M19 5c0 8-5 12-12 12M5 19l2-2M10 14h4"/>',
   sunrise:
     '<path d="M3 18h18M7 18a5 5 0 0 1 10 0M12 6v3M5.6 10.6l1.8 1.8M18.4 10.6l-1.8 1.8"/>',
   shield: '<path d="M12 3 5 6v5c0 4.5 3 8 7 10 4-2 7-5.5 7-10V6Z"/>',

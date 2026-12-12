@@ -290,31 +290,53 @@ pub struct Entities {
     by_id: FxHashMap<i32, Entity>,
     trails: FxHashMap<i32, DragonTrail>,
     names: FxHashMap<i32, String>,
+    riders: FxHashMap<i32, i32>,
     driven: Option<i32>,
 }
 
 impl Entities {
+    fn clear_rider_link(&mut self, rider_id: i32, vehicle: Option<i32>) {
+        if let Some(old_v) = vehicle
+            && self.riders.get(&old_v) == Some(&rider_id)
+        {
+            self.riders.remove(&old_v);
+            if let Some((&other, _)) = self.by_id.iter().find(|(_, e)| e.vehicle == Some(old_v)) {
+                self.riders.insert(old_v, other);
+            }
+        }
+    }
+
     pub fn spawn(&mut self, id: i32, mut entity: Entity) -> bool {
         if self.by_id.len() >= MAX_ENTITIES && !self.by_id.contains_key(&id) {
             return false;
         }
         entity.smooth = Smoothed::at(entity.pos, entity.yaw, entity.pitch);
         entity.smooth.driven = self.driven == Some(id);
+        let new_vehicle = entity.vehicle;
         self.trails.remove(&id);
         self.names.remove(&id);
-        self.by_id.insert(id, entity);
+        let replaced = self.by_id.insert(id, entity);
+        if let Some(old) = replaced {
+            self.clear_rider_link(id, old.vehicle);
+        }
+        if let Some(v) = new_vehicle {
+            self.riders.insert(v, id);
+        }
         true
     }
 
     pub fn remove(&mut self, id: i32) -> Option<Entity> {
         self.trails.remove(&id);
         self.names.remove(&id);
-        self.by_id.remove(&id)
+        let removed = self.by_id.remove(&id)?;
+        self.clear_rider_link(id, removed.vehicle);
+        Some(removed)
     }
 
     pub fn clear(&mut self) {
         self.trails.clear();
         self.names.clear();
+        self.riders.clear();
         self.by_id.clear();
         self.driven = None;
     }
@@ -328,10 +350,11 @@ impl Entities {
     }
 
     pub fn rider_of(&self, vehicle: i32) -> Option<(i32, &Entity)> {
+        let &rider = self.riders.get(&vehicle)?;
         self.by_id
-            .iter()
-            .find(|(_, e)| e.vehicle == Some(vehicle))
-            .map(|(id, e)| (*id, e))
+            .get(&rider)
+            .filter(|e| e.vehicle == Some(vehicle))
+            .map(|e| (rider, e))
     }
 
     pub fn iter(&self) -> impl Iterator<Item = (&i32, &Entity)> {
@@ -530,8 +553,18 @@ impl Entities {
     }
 
     pub fn set_vehicle(&mut self, id: i32, vehicle: i32) {
-        if let Some(e) = self.by_id.get_mut(&id) {
-            e.vehicle = (vehicle >= 0).then_some(vehicle);
+        let Some(e) = self.by_id.get_mut(&id) else {
+            return;
+        };
+        let old_v = e.vehicle;
+        let new_v = (vehicle >= 0).then_some(vehicle);
+        if old_v == new_v {
+            return;
+        }
+        e.vehicle = new_v;
+        self.clear_rider_link(id, old_v);
+        if let Some(new_v) = new_v {
+            self.riders.insert(new_v, id);
         }
     }
 
@@ -874,10 +907,17 @@ mod meta_tests {
         let mut entities = Entities::default();
         entities.spawn(1, at(EntityKind::Mob { kind: 54 }));
         entities.spawn(2, at(EntityKind::Object { kind: 10, data: 0 }));
+        entities.spawn(3, at(EntityKind::Object { kind: 10, data: 0 }));
         assert!(entities.rider_of(2).is_none());
         entities.set_vehicle(1, 2);
         assert_eq!(entities.rider_of(2).map(|(id, _)| id), Some(1));
+        entities.set_vehicle(1, 3);
+        assert!(entities.rider_of(2).is_none());
+        assert_eq!(entities.rider_of(3).map(|(id, _)| id), Some(1));
         entities.set_vehicle(1, -1);
+        assert!(entities.rider_of(3).is_none());
+        entities.set_vehicle(1, 2);
+        entities.remove(1);
         assert!(entities.rider_of(2).is_none());
     }
 

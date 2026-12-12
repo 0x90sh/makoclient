@@ -1,0 +1,47 @@
+{
+ "name": "levitation_removed",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "effects": [
+  {
+   "effect": "minecraft:levitation",
+   "amplifier": 1
+  }
+ ],
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    80
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 15,
+   "keys": ""
+  },
+  {
+   "ticks": 40,
+   "keys": ""
+  }
+ ],
+ "events": [
+  {
+   "tick": 15,
+   "remove_effect": "minecraft:levitation"
+  }
+ ]
+}

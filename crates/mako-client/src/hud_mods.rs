@@ -1,5 +1,25 @@
+use std::cell::Cell;
 use std::io::Write;
-use std::time::Duration;
+use std::time::{Duration, Instant};
+
+fn cached_hms() -> (u8, u8, u8) {
+    type HmsCache = Cell<Option<(Instant, (u8, u8, u8))>>;
+    thread_local! {
+        static CACHE: HmsCache = const { Cell::new(None) };
+    }
+    CACHE.with(|cell| {
+        let now = Instant::now();
+        if let Some((at, hms)) = cell.get()
+            && now.duration_since(at) < Duration::from_millis(250)
+        {
+            return hms;
+        }
+        let time = jiff::Zoned::now().time();
+        let hms = (time.hour() as u8, time.minute() as u8, time.second() as u8);
+        cell.set(Some((now, hms)));
+        hms
+    })
+}
 
 use mako_assets::GUI_INVENTORY;
 use mako_mods::{
@@ -64,11 +84,13 @@ pub enum SprintState {
     Sneaking,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct PotionLine {
     pub id: u8,
     pub amplifier: i8,
     pub ticks: i32,
+    /// An 18x18 icon in the UI atlas that replaces the 1.8.9 one (1.21.11).
+    pub sprite: Option<[f32; 4]>,
 }
 
 #[derive(Clone, Copy)]
@@ -88,6 +110,7 @@ pub struct HudFrame<'a> {
     pub ender_pearl: Option<u32>,
     pub golden_apple: Option<u32>,
     pub server: Option<&'a str>,
+    pub server_icon: Option<u16>,
     pub memory: Option<u64>,
     pub cps: (usize, usize),
     pub keys: Keys,
@@ -169,11 +192,13 @@ const SAMPLE_POTIONS: [PotionLine; 2] = [
         id: 1,
         amplifier: 1,
         ticks: 1800,
+        sprite: None,
     },
     PotionLine {
         id: 12,
         amplifier: 0,
         ticks: 3600,
+        sprite: None,
     },
 ];
 
@@ -316,6 +341,21 @@ impl Painter<'_, '_> {
                 rgb(WHITE),
             );
         }
+    }
+
+    fn server_icon(&mut self, x: f32, y: f32, size: f32, slot: u16) -> f32 {
+        self.grow(x + size, y + size);
+        if let Some(ui) = self.ui.as_deref_mut() {
+            ui.icon(
+                self.origin.0 + x,
+                self.origin.1 + y,
+                size,
+                size,
+                slot,
+                rgb(WHITE),
+            );
+        }
+        size
     }
 }
 
@@ -639,11 +679,10 @@ fn content(id: &str, config: &ModConfig, frame: &HudFrame, p: &mut Painter) -> O
             }
         }
         mako_mods::CLOCK => {
-            let now = jiff::Zoned::now().time();
             let mut buffer = [0; 16];
             let time = clock_text(
                 &mut buffer,
-                (now.hour() as u8, now.minute() as u8, now.second() as u8),
+                cached_hms(),
                 config.choice(id, "format") == 1,
                 config.flag(id, "seconds"),
             )?;
@@ -693,8 +732,9 @@ fn content(id: &str, config: &ModConfig, frame: &HudFrame, p: &mut Painter) -> O
                 _ => 5,
             };
             let server = frame.server_pack.filter(|_| config.flag(id, "server_pack"));
-            let sample = [String::from("My PvP pack")];
+            let sample;
             let packs = if frame.sample && frame.packs.is_empty() {
+                sample = [String::from("My PvP pack")];
                 &sample[..]
             } else {
                 frame.packs
@@ -709,13 +749,32 @@ fn content(id: &str, config: &ModConfig, frame: &HudFrame, p: &mut Painter) -> O
             }
         }
         mako_mods::SERVER_ADDRESS => {
-            let text = match frame.server {
+            let server = match frame.server {
                 Some(server) => server,
                 None if config.flag(id, "singleplayer") => "Singleplayer",
                 None if frame.sample => "example.com:25565",
                 None => return None,
             };
-            p.text(0.0, 0.0, text, p.ink);
+            let text = if config.flag(id, "hide_port") {
+                server_without_port(server)
+            } else {
+                server
+            };
+            let x = if config.flag(id, "show_logo") {
+                if let Some(slot) = frame.server_icon {
+                    p.server_icon(0.0, 0.0, 12.0, slot) + 3.0
+                } else if frame.sample {
+                    p.rect(Rect::new(0.0, 0.0, 12.0, 12.0), rgba(0x243447, 1.0), 1.5);
+                    p.rect(Rect::new(3.0, 3.0, 6.0, 6.0), rgb(0x55aaff), 0.0);
+                    15.0
+                } else {
+                    0.0
+                }
+            } else {
+                0.0
+            };
+            let y = if x > 0.0 { (12.0 - TEXT_H) / 2.0 } else { 0.0 };
+            p.text(x, y, text, p.ink);
         }
         mako_mods::MEMORY => {
             let mut buffer = itoa::Buffer::new();
@@ -1069,11 +1128,17 @@ fn potions(config: &ModConfig, frame: &HudFrame, p: &mut Painter) -> Option<()> 
     let icons = config.flag(mako_mods::POTION_STATUS, "icons");
     let mut y = 0.0;
     for line in list {
-        let Some(kind) = POTIONS.iter().find(|k| k.id == line.id) else {
+        let Some(kind) = usize::from(line.id)
+            .checked_sub(1)
+            .and_then(|idx| POTIONS.get(idx))
+            .filter(|k| k.id == line.id)
+        else {
             continue;
         };
         let x = if icons { 21.0 } else { 0.0 };
-        if icons && let Some(icon) = kind.icon {
+        if icons && let Some(src) = line.sprite {
+            p.sprite(0.0, y, 18.0, src);
+        } else if icons && let Some(icon) = kind.icon {
             let src = [
                 (GUI_INVENTORY.x + u32::from(icon % 8) * 18) as f32,
                 (GUI_INVENTORY.y + 198 + u32::from(icon / 8) * 18) as f32,
@@ -1101,6 +1166,17 @@ pub fn pack_lines<'a>(
         .chain(packs.iter().map(String::as_str))
         .chain(std::iter::once("Default"))
         .take(rows.max(1))
+}
+
+pub fn server_without_port(address: &str) -> &str {
+    let Some((host, port)) = address.rsplit_once(':') else {
+        return address;
+    };
+    if !port.is_empty() && port.bytes().all(|byte| byte.is_ascii_digit()) {
+        host
+    } else {
+        address
+    }
 }
 
 pub fn hud_ids() -> impl Iterator<Item = &'static str> {
@@ -1293,6 +1369,18 @@ pub fn draw_scaled(
     let Some(size) = element_size(id, config, frame) else {
         return;
     };
+    draw_scaled_sized(ui, id, config, frame, rect, scale, size);
+}
+
+fn draw_scaled_sized(
+    ui: &mut Ui,
+    id: &str,
+    config: &ModConfig,
+    frame: &HudFrame,
+    rect: Rect,
+    scale: f32,
+    size: (f32, f32),
+) {
     let base = ui.scale();
     ui.set_scale(base * scale);
     paint(
@@ -1515,8 +1603,9 @@ pub fn draw_all(
 ) {
     layout(config, active, frame, (ui.size(), ui.scale()), scratch);
     for &(id, rect, scale) in scratch.iter() {
-        if !is_server_widget(id) {
-            draw_scaled(ui, id, config, frame, rect, scale);
+        if !is_server_widget(id) && scale > 0.0 {
+            let size = ((rect.w / scale).round(), (rect.h / scale).round());
+            draw_scaled_sized(ui, id, config, frame, rect, scale, size);
         }
     }
 }
@@ -1548,6 +1637,7 @@ mod tests {
             ender_pearl: None,
             golden_apple: None,
             server: None,
+            server_icon: None,
             memory: None,
             cps: (3, 1),
             keys: Keys::default(),

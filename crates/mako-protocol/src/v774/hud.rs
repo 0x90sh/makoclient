@@ -21,6 +21,9 @@ pub const MAX_CHAT_PARAMS: usize = 16;
 pub const MAX_SERVER_ICON_BYTES: usize = 1 << 20;
 pub const MAX_CHAT_KEY_BYTES: usize = 4096;
 pub const MAX_CHAT_MESSAGE_CHARS: usize = 256;
+pub const MAX_CHAT_SUGGESTIONS: usize = 4096;
+pub const MAX_COMPLETION_MATCHES: usize = 4096;
+pub const MAX_STATISTICS: usize = 65_536;
 
 pub(super) fn bounded_count(r: &mut &[u8], max: usize) -> Result<usize> {
     let n = read_var_int(r)?;
@@ -621,6 +624,105 @@ pub mod clientbound {
             whole_body(r, |s| {
                 Ok(Self {
                     reset_times: read_bool(s)?,
+                })
+            })
+        }
+    }
+
+    pub const CHAT_SUGGESTION_ADD: i32 = 0;
+    pub const CHAT_SUGGESTION_REMOVE: i32 = 1;
+    pub const CHAT_SUGGESTION_SET: i32 = 2;
+
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub struct ChatSuggestions {
+        pub action: i32,
+        pub entries: Vec<String>,
+    }
+
+    impl Packet for ChatSuggestions {
+        const ID: i32 = 0x17;
+
+        fn encode_body(&self, out: &mut Vec<u8>) -> Result<()> {
+            if !(CHAT_SUGGESTION_ADD..=CHAT_SUGGESTION_SET).contains(&self.action) {
+                return Err(Error::InvalidAction {
+                    what: "chat suggestion action",
+                    value: self.action,
+                });
+            }
+            write_var_int(out, self.action);
+            write_var_int(out, check_len(self.entries.len(), MAX_CHAT_SUGGESTIONS)?);
+            for entry in &self.entries {
+                write_string(out, entry, MAX_STRING_CHARS)?;
+            }
+            Ok(())
+        }
+
+        fn decode_body<R: Read>(r: &mut R) -> Result<Self> {
+            whole_body(r, |s| {
+                let action = read_var_int(s)?;
+                if !(CHAT_SUGGESTION_ADD..=CHAT_SUGGESTION_SET).contains(&action) {
+                    return Err(Error::InvalidAction {
+                        what: "chat suggestion action",
+                        value: action,
+                    });
+                }
+                let count = bounded_count(s, MAX_CHAT_SUGGESTIONS)?;
+                let mut entries = Vec::with_capacity(count.min(256));
+                for _ in 0..count {
+                    entries.push(read_string(s, MAX_STRING_CHARS)?);
+                }
+                Ok(Self { action, entries })
+            })
+        }
+    }
+
+    #[derive(Debug, Clone, PartialEq)]
+    pub struct CompletionMatch {
+        pub text: String,
+        pub tooltip: Option<Nbt>,
+    }
+
+    #[derive(Debug, Clone, PartialEq)]
+    pub struct CommandCompletions {
+        pub transaction_id: i32,
+        pub start: i32,
+        pub length: i32,
+        pub matches: Vec<CompletionMatch>,
+    }
+
+    impl Packet for CommandCompletions {
+        const ID: i32 = 0x0f;
+
+        fn encode_body(&self, out: &mut Vec<u8>) -> Result<()> {
+            write_var_int(out, self.transaction_id);
+            write_var_int(out, self.start);
+            write_var_int(out, self.length);
+            write_var_int(out, check_len(self.matches.len(), MAX_COMPLETION_MATCHES)?);
+            for completion in &self.matches {
+                write_string(out, &completion.text, MAX_STRING_CHARS)?;
+                write_opt_nbt(out, completion.tooltip.as_ref())?;
+            }
+            Ok(())
+        }
+
+        fn decode_body<R: Read>(r: &mut R) -> Result<Self> {
+            whole_body(r, |s| {
+                let transaction_id = read_var_int(s)?;
+                let start = read_var_int(s)?;
+                let length = read_var_int(s)?;
+                let count = bounded_count(s, MAX_COMPLETION_MATCHES)?;
+                let mut matches = Vec::with_capacity(count.min(256));
+                for _ in 0..count {
+                    matches.push(CompletionMatch {
+                        text: read_string(s, MAX_STRING_CHARS)?,
+                        tooltip: read_opt_nbt(s)?,
+                    });
+                }
+                Ok(Self {
+                    transaction_id,
+                    start,
+                    length,
+                    matches,
                 })
             })
         }
@@ -1589,6 +1691,47 @@ pub mod clientbound {
         }
     }
 
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub struct StatisticEntry {
+        pub category_id: i32,
+        pub statistic_id: i32,
+        pub value: i32,
+    }
+
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub struct Statistics {
+        pub entries: Vec<StatisticEntry>,
+    }
+
+    impl Packet for Statistics {
+        const ID: i32 = 0x03;
+
+        fn encode_body(&self, out: &mut Vec<u8>) -> Result<()> {
+            write_var_int(out, check_len(self.entries.len(), MAX_STATISTICS)?);
+            for entry in &self.entries {
+                write_var_int(out, entry.category_id);
+                write_var_int(out, entry.statistic_id);
+                write_var_int(out, entry.value);
+            }
+            Ok(())
+        }
+
+        fn decode_body<R: Read>(r: &mut R) -> Result<Self> {
+            whole_body(r, |s| {
+                let count = bounded_count(s, MAX_STATISTICS)?;
+                let mut entries = Vec::with_capacity(count.min(1024));
+                for _ in 0..count {
+                    entries.push(StatisticEntry {
+                        category_id: read_var_int(s)?,
+                        statistic_id: read_var_int(s)?,
+                        value: read_var_int(s)?,
+                    });
+                }
+                Ok(Self { entries })
+            })
+        }
+    }
+
     #[derive(Debug, Clone, PartialEq, Eq)]
     pub struct StopSound {
         pub source: Option<i32>,
@@ -1749,6 +1892,31 @@ pub mod serverbound {
             whole_body(r, |s| {
                 Ok(Self {
                     offset: read_var_int(s)?,
+                })
+            })
+        }
+    }
+
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub struct TabComplete {
+        pub transaction_id: i32,
+        pub text: String,
+    }
+
+    impl Packet for TabComplete {
+        const ID: i32 = 0x0e;
+
+        fn encode_body(&self, out: &mut Vec<u8>) -> Result<()> {
+            write_var_int(out, self.transaction_id);
+            write_string(out, &self.text, MAX_STRING_CHARS)?;
+            Ok(())
+        }
+
+        fn decode_body<R: Read>(r: &mut R) -> Result<Self> {
+            whole_body(r, |s| {
+                Ok(Self {
+                    transaction_id: read_var_int(s)?,
+                    text: read_string(s, MAX_STRING_CHARS)?,
                 })
             })
         }
@@ -2398,5 +2566,130 @@ mod tests {
             bad_damage.encode(),
             Err(Error::NegativeLength(-2))
         ));
+    }
+
+    #[test]
+    fn statistics_decodes_byte_exact() {
+        // count 1, entry: category 7, statistic 3, value 42
+        let bytes = [0x03, 0x01, 0x07, 0x03, 0x2a];
+        let decoded = cb::Statistics::decode(&bytes).unwrap();
+        assert_eq!(
+            decoded.entries,
+            vec![cb::StatisticEntry {
+                category_id: 7,
+                statistic_id: 3,
+                value: 42,
+            }]
+        );
+        assert_eq!(decoded.encode().unwrap(), bytes);
+
+        let empty = cb::Statistics { entries: vec![] };
+        assert_eq!(
+            cb::Statistics::decode(&empty.encode().unwrap()).unwrap(),
+            empty
+        );
+
+        let mut over = vec![0x03];
+        write_var_int(&mut over, (MAX_STATISTICS + 1) as i32);
+        assert!(matches!(
+            cb::Statistics::decode(&over),
+            Err(Error::TooManyEntries { .. })
+        ));
+
+        assert!(cb::Statistics::decode(&bytes[..bytes.len() - 1]).is_err());
+    }
+
+    #[test]
+    fn command_completions_decodes_byte_exact() {
+        // transaction 5, start 6, length 10, two matches
+        let mut bytes = vec![0x0f, 0x05, 0x06, 0x0a, 0x02];
+        bytes.push(0x05);
+        bytes.extend(b"spawn");
+        bytes.push(0x00); // no tooltip
+        bytes.push(0x0a);
+        bytes.extend(b"spawnpoint");
+        bytes.push(0x01); // tooltip present
+        bytes.extend([
+            0x0a, 0x08, 0x00, 0x04, b't', b'e', b'x', b't', 0x00, 0x03, b't', b'i', b'p', 0x00,
+        ]);
+        let decoded = cb::CommandCompletions::decode(&bytes).unwrap();
+        assert_eq!(decoded.transaction_id, 5);
+        assert_eq!(decoded.start, 6);
+        assert_eq!(decoded.length, 10);
+        assert_eq!(decoded.matches.len(), 2);
+        assert_eq!(decoded.matches[0].text, "spawn");
+        assert_eq!(decoded.matches[0].tooltip, None);
+        assert_eq!(decoded.matches[1].text, "spawnpoint");
+        assert_eq!(
+            decoded.matches[1].tooltip,
+            Some(Nbt::Compound(vec![(
+                "text".into(),
+                Nbt::String("tip".into())
+            )]))
+        );
+        assert_eq!(decoded.encode().unwrap(), bytes);
+
+        let mut over = vec![0x0f, 0x05, 0x06, 0x0a];
+        write_var_int(&mut over, (MAX_COMPLETION_MATCHES + 1) as i32);
+        assert!(matches!(
+            cb::CommandCompletions::decode(&over),
+            Err(Error::TooManyEntries { .. })
+        ));
+
+        assert!(cb::CommandCompletions::decode(&bytes[..bytes.len() - 1]).is_err());
+    }
+
+    #[test]
+    fn chat_suggestions_decodes_byte_exact() {
+        // action 2 (set), entries "a" and "bb"
+        let bytes = [0x17, 0x02, 0x02, 0x01, b'a', 0x02, b'b', b'b'];
+        let decoded = cb::ChatSuggestions::decode(&bytes).unwrap();
+        assert_eq!(decoded.action, cb::CHAT_SUGGESTION_SET);
+        assert_eq!(decoded.entries, vec!["a".to_string(), "bb".to_string()]);
+        assert_eq!(decoded.encode().unwrap(), bytes);
+
+        for action in [cb::CHAT_SUGGESTION_ADD, cb::CHAT_SUGGESTION_REMOVE] {
+            let packet = cb::ChatSuggestions {
+                action,
+                entries: vec!["x".into()],
+            };
+            assert_eq!(
+                cb::ChatSuggestions::decode(&packet.encode().unwrap()).unwrap(),
+                packet
+            );
+        }
+
+        let mut bad_action = vec![0x17, 0x05, 0x00];
+        assert!(cb::ChatSuggestions::decode(&bad_action).is_err());
+        let bad_encode = cb::ChatSuggestions {
+            action: 7,
+            entries: vec![],
+        };
+        assert!(bad_encode.encode().is_err());
+
+        let mut over = vec![0x17, 0x00];
+        write_var_int(&mut over, (MAX_CHAT_SUGGESTIONS + 1) as i32);
+        assert!(matches!(
+            cb::ChatSuggestions::decode(&over),
+            Err(Error::TooManyEntries { .. })
+        ));
+
+        bad_action.pop();
+        assert!(cb::ChatSuggestions::decode(&bad_action).is_err());
+    }
+
+    #[test]
+    fn tab_complete_round_trip() {
+        let packet = sb::TabComplete {
+            transaction_id: 5,
+            text: "/give @a minecraft:di".into(),
+        };
+        let encoded = packet.encode().unwrap();
+        let mut expected = vec![0x0e, 0x05, 0x15];
+        expected.extend(b"/give @a minecraft:di");
+        assert_eq!(encoded, expected);
+        assert_eq!(sb::TabComplete::decode(&encoded).unwrap(), packet);
+
+        assert!(sb::TabComplete::decode(&encoded[..encoded.len() - 1]).is_err());
     }
 }

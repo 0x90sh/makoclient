@@ -196,6 +196,7 @@ pub struct OptionsMenu {
     difficulty_editable: bool,
     entries: Vec<Entry>,
     languages: Vec<(String, String)>,
+    languages_loaded: bool,
 }
 
 impl Default for OptionsMenu {
@@ -247,6 +248,7 @@ impl OptionsMenu {
             difficulty_editable: false,
             entries: key_entries(),
             languages: default_languages(),
+            languages_loaded: false,
         }
     }
 
@@ -255,6 +257,11 @@ impl OptionsMenu {
         if self.languages.is_empty() {
             self.languages = default_languages();
         }
+        self.languages_loaded = true;
+    }
+
+    pub fn needs_languages(&self) -> bool {
+        self.page == Some(Page::Language) && !self.languages_loaded
     }
 
     pub fn is_open(&self) -> bool {

@@ -1,6 +1,6 @@
 use mako_physics::blocks_movement;
-use mako_world::World;
 use mako_world::biome::{Precipitation, precipitation};
+use mako_world::{Column, ColumnPos, WORLD_HEIGHT, World};
 
 const RAIN_SAMPLES: f32 = 100.0;
 const RAIN_SPREAD: i32 = 10;
@@ -119,11 +119,35 @@ fn portal(
     rng: &mut dyn FnMut() -> f32,
     out: &mut Vec<AmbientSound>,
 ) {
+    let min_cx = (cell[0] - (PORTAL_SPREAD - 1)) >> 4;
+    let min_cz = (cell[2] - (PORTAL_SPREAD - 1)) >> 4;
+    let mut cols: [[Option<&Column>; 3]; 3] = [[None; 3]; 3];
+    for (ix, row) in cols.iter_mut().enumerate() {
+        for (iz, slot) in row.iter_mut().enumerate() {
+            *slot = world.column(ColumnPos {
+                x: min_cx + ix as i32,
+                z: min_cz + iz as i32,
+            });
+        }
+    }
     for _ in 0..PORTAL_SAMPLES {
         let x = cell[0] + below(rng, PORTAL_SPREAD) - below(rng, PORTAL_SPREAD);
         let y = cell[1] + below(rng, PORTAL_SPREAD) - below(rng, PORTAL_SPREAD);
         let z = cell[2] + below(rng, PORTAL_SPREAD) - below(rng, PORTAL_SPREAD);
-        if world.block(x, y, z).id() != PORTAL_BLOCK || below(rng, 100) != 0 {
+        let hit = (0..WORLD_HEIGHT).contains(&y)
+            && cols
+                .get(((x >> 4) - min_cx) as usize)
+                .and_then(|row| row.get(((z >> 4) - min_cz) as usize))
+                .and_then(|c| *c)
+                .and_then(|col| col.sections.get((y >> 4) as usize).and_then(|s| s.as_ref()))
+                .filter(|section| !section.is_empty())
+                .is_some_and(|section| {
+                    section
+                        .get((x & 15) as usize, (y & 15) as usize, (z & 15) as usize)
+                        .id()
+                        == PORTAL_BLOCK
+                });
+        if !hit || below(rng, 100) != 0 {
             continue;
         }
         out.push(AmbientSound {

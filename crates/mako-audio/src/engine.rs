@@ -8,9 +8,9 @@ use cpal::{FromSample, SampleFormat, SizedSample, Stream, StreamConfig};
 use crossbeam_queue::ArrayQueue;
 
 use crate::catalog::Catalog;
-use crate::category::Volumes;
-use crate::core::{Core, PlayRequest, SoundFiles};
-use crate::mixer::{Listener, MAX_VOICES, Mixer, Voice};
+use crate::category::{Category, Volumes};
+use crate::core::{Command, Core, PlayRequest, SoundFiles};
+use crate::mixer::{Listener, MAX_VOICES, Mixer};
 use crate::music::MusicContext;
 
 const CATALOG_PATH: &str = "minecraft/sounds.json";
@@ -20,9 +20,16 @@ const SCRATCH_VALUES: usize = 16_384;
 enum Request {
     Play(PlayRequest),
     Music(Option<MusicContext>),
-    Record { event: String, at: [i32; 3] },
+    Record {
+        event: String,
+        at: [i32; 3],
+    },
     StopRecord([i32; 3]),
     StopAllRecords,
+    StopSound {
+        category: Option<Category>,
+        name: Option<String>,
+    },
 }
 
 #[derive(Default)]
@@ -127,7 +134,21 @@ impl Audio {
             at,
             volume,
             pitch,
+            category: None,
+            seed: None,
+            range: None,
         }));
+    }
+
+    pub fn play_request(&self, request: PlayRequest) {
+        self.send(Request::Play(request));
+    }
+
+    pub fn stop_sound(&self, category: Option<Category>, name: Option<&str>) {
+        self.send(Request::StopSound {
+            category,
+            name: name.map(|name| name.to_string()),
+        });
     }
 
     pub fn play_record(&self, event: &str, at: [i32; 3]) {
@@ -162,7 +183,7 @@ struct Output {
 }
 
 fn open_output(
-    commands: Arc<ArrayQueue<Voice>>,
+    commands: Arc<ArrayQueue<Command>>,
     volumes: Arc<Volumes>,
     listener: Arc<SharedListener>,
 ) -> Result<Output, String> {
@@ -188,7 +209,7 @@ fn open_output(
 fn build<T>(
     device: &cpal::Device,
     config: StreamConfig,
-    commands: Arc<ArrayQueue<Voice>>,
+    commands: Arc<ArrayQueue<Command>>,
     volumes: Arc<Volumes>,
     listener: Arc<SharedListener>,
 ) -> Result<Stream, String>
@@ -202,8 +223,15 @@ where
         .build_output_stream(
             config,
             move |data: &mut [T], _| {
-                while let Some(voice) = commands.pop() {
-                    mixer.add(voice);
+                while let Some(command) = commands.pop() {
+                    match command {
+                        Command::Play(voice) => {
+                            mixer.add(voice);
+                        }
+                        Command::Stop(category, name) => {
+                            mixer.stop_matching(category, name.as_deref());
+                        }
+                    }
                 }
                 mixer.set_listener(listener.load());
                 for chunk in data.chunks_mut(scratch.len()) {
@@ -252,6 +280,9 @@ fn worker<F: SoundFiles>(
             Ok(Request::Record { event, at }) => core.play_record(&event, at),
             Ok(Request::StopRecord(at)) => core.stop_record(at),
             Ok(Request::StopAllRecords) => core.stop_all_records(),
+            Ok(Request::StopSound { category, name }) => {
+                core.stop_sound(category, name.as_deref());
+            }
             Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => break,
         }

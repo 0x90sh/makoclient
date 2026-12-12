@@ -1,0 +1,54 @@
+{
+ "name": "sprint_hit",
+ "start": {
+  "x": 0.5,
+  "y": 4,
+  "z": 0.5,
+  "yaw": 0,
+  "pitch": 0
+ },
+ "settle": 20,
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    30
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "entities": [
+  {
+   "type": "player",
+   "x": 0.5,
+   "y": 4,
+   "z": 6.2
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 12,
+   "keys": "WR"
+  },
+  {
+   "ticks": 1,
+   "keys": "WRL"
+  },
+  {
+   "ticks": 20,
+   "keys": ""
+  }
+ ],
+ "hotbar": [
+  {
+   "slot": 0,
+   "item": "minecraft:diamond_sword"
+  }
+ ]
+}

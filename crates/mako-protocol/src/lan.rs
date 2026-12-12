@@ -31,6 +31,19 @@ fn tag(text: &str, name: &str) -> Option<String> {
     Some(text[start..end].to_string())
 }
 
+pub fn build(motd: &str, port: u16) -> Option<Vec<u8>> {
+    if port == 0 {
+        return None;
+    }
+    let clean: String = motd
+        .chars()
+        .filter(|c| !matches!(c, '\r' | '\n' | '[' | ']'))
+        .take(MAX_MOTD)
+        .collect();
+    let packet = format!("[MOTD]{clean}[/MOTD][AD]{port}[/AD]");
+    (packet.len() <= MAX_PACKET).then(|| packet.into_bytes())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -89,5 +102,31 @@ mod tests {
         let game = parse(packet.as_bytes()).unwrap();
         assert_eq!(game.motd.chars().count(), MAX_MOTD);
         assert!(game.motd.starts_with('\u{1f30d}'));
+    }
+
+    #[test]
+    fn build_round_trips_through_parse() {
+        let packet = build("My World", 25565).unwrap();
+        let game = parse(&packet).unwrap();
+        assert_eq!(game.motd, "My World");
+        assert_eq!(game.port, 25565);
+    }
+
+    #[test]
+    fn build_strips_tag_breaking_and_control_characters() {
+        let packet = build("a[/MOTD]\r\nb[x]c", 25565).unwrap();
+        let game = parse(&packet).unwrap();
+        assert_eq!(game.motd, "a/MOTDbxc");
+    }
+
+    #[test]
+    fn build_rejects_a_zero_port_and_truncates_long_motds() {
+        assert!(build("World", 0).is_none());
+        let long: String = "x".repeat(MAX_PACKET);
+        let packet = build(&long, 25565).unwrap();
+        assert!(packet.len() <= MAX_PACKET);
+        assert_eq!(parse(&packet).unwrap().motd.chars().count(), MAX_MOTD);
+        let multibyte: String = "\u{1f30d}".repeat(MAX_MOTD);
+        assert!(build(&multibyte, 25565).is_some());
     }
 }

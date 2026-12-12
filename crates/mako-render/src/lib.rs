@@ -38,6 +38,7 @@ pub mod pacing;
 pub mod panorama;
 pub mod particles;
 pub mod player_model;
+mod quad_indices;
 pub mod queue_gate;
 mod render_scale;
 pub mod screen_overlay;

@@ -1,6 +1,8 @@
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
-use std::time::Duration;
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
+use std::sync::mpsc::{self, Sender};
+use std::time::{Duration, Instant};
 
 use reqwest::header::CONTENT_TYPE;
 use serde::Serialize;
@@ -18,6 +20,8 @@ const MARKER: &str = "running";
 /// Written by the launcher when the game process ends: `exit=<code>`, `exit=signal <n>` or `exit=stopped`.
 const LAST_EXIT: &str = "last-exit";
 const NOTE_EVERY: Duration = Duration::from_secs(30);
+/// How often a running game says it is still open, for the "playing now" count.
+const ONLINE_EVERY: Duration = Duration::from_secs(5 * 60);
 const INSTALL_ID: &str = "install-id";
 const OUTBOX: &str = "outbox";
 /// The daily player count's state: the last day it was sent, and the seconds in a world on the day it counts.
@@ -46,6 +50,45 @@ pub struct Gpu {
 static CONSENT: OnceLock<Consent> = OnceLock::new();
 static GPU: OnceLock<Gpu> = OnceLock::new();
 static RUN: std::sync::Mutex<Option<Run>> = std::sync::Mutex::new(None);
+static HAS_RUN: AtomicBool = AtomicBool::new(false);
+static HEARTBEAT_STATE: AtomicU8 = AtomicU8::new(2);
+static HEARTBEAT_LAST_SECS: AtomicU64 = AtomicU64::new(0);
+static START_INSTANT: OnceLock<Instant> = OnceLock::new();
+static MARKER_WRITER: OnceLock<Sender<MarkerWrite>> = OnceLock::new();
+
+enum MarkerWrite {
+    Write(PathBuf, String),
+    Remove(PathBuf),
+}
+
+fn monotonic_secs() -> u64 {
+    START_INSTANT.get_or_init(Instant::now).elapsed().as_secs()
+}
+
+fn marker_writer() -> Option<&'static Sender<MarkerWrite>> {
+    if MARKER_WRITER.get().is_none() {
+        let (tx, rx) = mpsc::channel::<MarkerWrite>();
+        if std::thread::Builder::new()
+            .name("mako-telemetry-marker".into())
+            .spawn(move || {
+                while let Ok(msg) = rx.recv() {
+                    match msg {
+                        MarkerWrite::Write(path, text) => {
+                            let _ = std::fs::write(path, text);
+                        }
+                        MarkerWrite::Remove(path) => {
+                            let _ = std::fs::remove_file(path);
+                        }
+                    }
+                }
+            })
+            .is_ok()
+        {
+            let _ = MARKER_WRITER.set(tx);
+        }
+    }
+    MARKER_WRITER.get()
+}
 
 /// What the running marker says about this run, so a report after a hard crash can say how far the game got.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -127,6 +170,18 @@ pub fn set_gpu(info: &wgpu::AdapterInfo) {
 
 /// Called every frame. Rewrites the running marker when the player enters or leaves a world, and every 30 seconds.
 pub fn heartbeat(in_game: bool) {
+    if !HAS_RUN.load(Ordering::Relaxed) {
+        return;
+    }
+    let state = u8::from(in_game);
+    let now_secs = monotonic_secs();
+    let prev = HEARTBEAT_STATE.load(Ordering::Relaxed);
+    let last = HEARTBEAT_LAST_SECS.load(Ordering::Relaxed);
+    if prev == state && now_secs.saturating_sub(last) < NOTE_EVERY.as_secs() {
+        return;
+    }
+    HEARTBEAT_STATE.store(state, Ordering::Relaxed);
+    HEARTBEAT_LAST_SECS.store(now_secs, Ordering::Relaxed);
     update_note(|note| note.in_game = in_game, false);
 }
 
@@ -137,14 +192,26 @@ fn update_note(change: impl FnOnce(&mut Note), force: bool) {
     let Some(run) = run.as_mut() else {
         return;
     };
-    let before = run.note.clone();
-    change(&mut run.note);
-    if !force && run.note == before && run.written.elapsed() < NOTE_EVERY {
+    let was_in_game = run.note.in_game;
+    let changed = if force {
+        change(&mut run.note);
+        true
+    } else {
+        change(&mut run.note);
+        run.note.in_game != was_in_game
+    };
+    if !force && !changed && run.written.elapsed() < NOTE_EVERY {
         return;
     }
     run.note.alive = unix_now();
     run.written = std::time::Instant::now();
-    let _ = std::fs::write(&run.marker, run.note.text());
+    let path = run.marker.clone();
+    let text = run.note.text();
+    if let Some(writer) = marker_writer() {
+        let _ = writer.send(MarkerWrite::Write(path, text));
+    } else {
+        let _ = std::fs::write(&path, text);
+    }
 }
 
 pub fn gpu() -> Gpu {
@@ -166,6 +233,54 @@ pub fn start(consent: Consent) {
             .name("mako-telemetry".into())
             .spawn(move || send_outbox(&outbox, ENDPOINT));
     }
+    if consent.daily_count {
+        let _ = std::thread::Builder::new()
+            .name("mako-online".into())
+            .spawn(|| online_loop(ENDPOINT));
+    }
+}
+
+/// The "playing now" count: while the game is open it says so every 5 minutes, under the same setting as
+/// the daily count. The id is random for each start of the game and is never stored, so two starts, or this
+/// and the daily count, cannot be linked. The server forgets it 10 minutes after the last message.
+fn online_loop(endpoint: &str) {
+    let Some(session) = random_hex() else {
+        return;
+    };
+    let Some(client) = http_client() else {
+        return;
+    };
+    let url = format!("{endpoint}/v1/online");
+    loop {
+        let _ = client
+            .post(&url)
+            .header(CONTENT_TYPE, "application/json")
+            .body(online_body(&session, in_game()))
+            .send();
+        std::thread::sleep(ONLINE_EVERY);
+    }
+}
+
+fn online_body(session: &str, in_game: bool) -> Vec<u8> {
+    serde_json::to_vec(&serde_json::json!({
+        "v": 1,
+        "session": session,
+        "in_game": in_game,
+    }))
+    .unwrap_or_default()
+}
+
+fn in_game() -> bool {
+    RUN.lock()
+        .ok()
+        .and_then(|run| run.as_ref().map(|run| run.note.in_game))
+        .unwrap_or(false)
+}
+
+fn random_hex() -> Option<String> {
+    let mut bytes = [0u8; 16];
+    getrandom::fill(&mut bytes).ok()?;
+    Some(bytes.iter().map(|b| format!("{b:02x}")).collect())
 }
 
 fn prepare(dir: &Path, consent: Consent) {
@@ -215,6 +330,9 @@ fn prepare(dir: &Path, consent: Consent) {
                     note,
                     written: std::time::Instant::now(),
                 });
+                HEARTBEAT_STATE.store(0, Ordering::Relaxed);
+                HEARTBEAT_LAST_SECS.store(monotonic_secs(), Ordering::Relaxed);
+                HAS_RUN.store(true, Ordering::Release);
             }
         } else {
             // No marker for a run without crash reports, so nothing about it is sent if reports are turned on
@@ -246,7 +364,11 @@ pub fn clean_exit(stats: &SessionStats, view: SessionView) {
         return;
     }
     end_run();
-    let _ = std::fs::remove_file(dir.join(MARKER));
+    let marker = dir.join(MARKER);
+    if let Some(writer) = MARKER_WRITER.get() {
+        let _ = writer.send(MarkerWrite::Remove(marker.clone()));
+    }
+    let _ = std::fs::remove_file(marker);
     if CONSENT.get().is_some_and(|consent| consent.daily_count) {
         add_played(&dir, &utc_day(unix_now()), stats.in_game as u64);
     }
@@ -270,11 +392,16 @@ pub fn record_panic(message: &str, location: &str, thread: &str, backtrace: &str
         &CrashBody::panic(message, location, thread, backtrace),
     );
     end_run();
-    let _ = std::fs::remove_file(dir.join(MARKER));
+    let marker = dir.join(MARKER);
+    if let Some(writer) = MARKER_WRITER.get() {
+        let _ = writer.send(MarkerWrite::Remove(marker.clone()));
+    }
+    let _ = std::fs::remove_file(marker);
 }
 
 /// Stops heartbeats from writing the marker again after it was removed.
 fn end_run() {
+    HAS_RUN.store(false, Ordering::Release);
     if let Ok(mut run) = RUN.lock() {
         *run = None;
     }
@@ -574,9 +701,7 @@ fn install_id(dir: &Path) -> Option<String> {
             return Some(text.to_owned());
         }
     }
-    let mut bytes = [0u8; 16];
-    getrandom::fill(&mut bytes).ok()?;
-    let id: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
+    let id = random_hex()?;
     std::fs::create_dir_all(dir).ok()?;
     std::fs::write(&path, &id).ok()?;
     Some(id)
@@ -1039,6 +1164,19 @@ mod tests {
         add_played(dir.path(), "2026-12-01", 59);
         count_day(dir.path(), "2026-12-02");
         assert!(read(&entries(&outbox)[0])["played"].is_null());
+    }
+
+    #[test]
+    fn the_online_message_holds_only_a_random_id_and_the_world_flag() {
+        let a = random_hex().unwrap();
+        let b = random_hex().unwrap();
+        assert_eq!(a.len(), 32);
+        assert_ne!(a, b);
+        let body: serde_json::Value = serde_json::from_slice(&online_body(&a, true)).unwrap();
+        assert_eq!(
+            body,
+            serde_json::json!({"v": 1, "session": a, "in_game": true})
+        );
     }
 
     #[test]

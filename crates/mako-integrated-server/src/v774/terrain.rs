@@ -1,0 +1,944 @@
+use std::collections::{HashMap, HashSet};
+
+use mako_protocol::v774::chunk::{ChunkData, SECTION_BLOCKS};
+use mako_world_v774::{AIR, BlockRegistry, BlockState, Dimension, Section};
+
+use super::world::{LightOpacity, encode_chunk, opacity_of};
+
+pub const SEA_LEVEL: i32 = 62;
+const STONE_LINE: i32 = 90;
+const BEACH_LINE: i32 = SEA_LEVEL + 2;
+const BASE_HEIGHT: f64 = 66.0;
+const CONTINENT_SCALE: f64 = 160.0;
+const CONTINENT_AMPLITUDE: f64 = 26.0;
+const DETAIL_SCALE: f64 = 24.0;
+const DETAIL_AMPLITUDE: f64 = 5.0;
+const PATCH_SCALE: f64 = 14.0;
+const PATCH_GRAVEL: f64 = 0.45;
+const BEDROCK_LAYERS: i32 = 5;
+const TREE_MARGIN: i32 = 2;
+const TREE_SPACING: i32 = 5;
+const ORE_DEPTH: i32 = 4;
+const FALLBACK_BEDROCK: BlockState = 85;
+const FALLBACK_DIRT: BlockState = 10;
+const FALLBACK_GRASS: BlockState = 9;
+const FALLBACK_STONE: BlockState = 1;
+const FALLBACK_SAND: BlockState = 12;
+
+fn mix64(mut h: u64) -> u64 {
+    h ^= h >> 30;
+    h = h.wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    h ^= h >> 27;
+    h = h.wrapping_mul(0x94D0_49BB_1331_11EB);
+    h ^ (h >> 31)
+}
+
+struct Noise {
+    salt: u64,
+}
+
+impl Noise {
+    fn new(seed: u64, layer: u64) -> Self {
+        Self {
+            salt: mix64(seed ^ layer.wrapping_mul(0x9E37_79B9_7F4A_7C15)),
+        }
+    }
+
+    fn lattice(&self, x: i32, z: i32) -> f64 {
+        let h = mix64(
+            self.salt ^ (x as u64).wrapping_mul(0x85EB_CA77) ^ (z as u64).wrapping_mul(0xC2B2_AE3D),
+        );
+        (h >> 11) as f64 / 9_007_199_254_740_992.0
+    }
+
+    fn at(&self, x: f64, z: f64) -> f64 {
+        let xf = x.floor();
+        let zf = z.floor();
+        let (xi, zi) = (xf as i32, zf as i32);
+        let (fx, fz) = (x - xf, z - zf);
+        let ux = fx * fx * (3.0 - 2.0 * fx);
+        let uz = fz * fz * (3.0 - 2.0 * fz);
+        let a = self.lattice(xi, zi);
+        let b = self.lattice(xi + 1, zi);
+        let c = self.lattice(xi, zi + 1);
+        let d = self.lattice(xi + 1, zi + 1);
+        let top = a + (b - a) * ux;
+        let bottom = c + (d - c) * ux;
+        (top + (bottom - top) * uz) * 2.0 - 1.0
+    }
+
+    fn fbm(&self, x: f64, z: f64, octaves: u32) -> f64 {
+        let (mut amplitude, mut frequency, mut sum, mut norm) = (1.0, 1.0, 0.0, 0.0);
+        for octave in 0..octaves {
+            let shift = 17.31 * octave as f64;
+            sum += self.at(x * frequency + shift, z * frequency - shift) * amplitude;
+            norm += amplitude;
+            amplitude *= 0.5;
+            frequency *= 2.0;
+        }
+        sum / norm
+    }
+}
+
+struct Rng(u64);
+
+impl Rng {
+    fn at(seed: u64, cx: i32, cz: i32, layer: u64) -> Self {
+        let h = mix64(
+            seed ^ (cx as u64).wrapping_mul(0x9E37_79B9)
+                ^ (cz as u64).wrapping_mul(0x85EB_CA77)
+                ^ layer.wrapping_mul(0xC2B2_AE3D),
+        );
+        let mut rng = Self(h);
+        rng.next_u64();
+        rng
+    }
+
+    fn next_u64(&mut self) -> u64 {
+        self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        mix64(self.0)
+    }
+
+    fn below(&mut self, n: u32) -> u32 {
+        if n <= 1 {
+            return 0;
+        }
+        (((self.next_u64() >> 32) * u64::from(n)) >> 32) as u32
+    }
+
+    fn range(&mut self, lo: i32, hi: i32) -> i32 {
+        lo + self.below((hi - lo).max(1) as u32) as i32
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TerrainBlocks {
+    pub bedrock: BlockState,
+    pub stone: BlockState,
+    pub dirt: BlockState,
+    pub grass: BlockState,
+    pub sand: BlockState,
+    pub gravel: Option<BlockState>,
+    pub water: Option<BlockState>,
+    pub oak_log: Option<BlockState>,
+    pub oak_leaves: Option<BlockState>,
+    pub coal_ore: Option<BlockState>,
+    pub iron_ore: Option<BlockState>,
+}
+
+impl Default for TerrainBlocks {
+    fn default() -> Self {
+        Self {
+            bedrock: FALLBACK_BEDROCK,
+            stone: FALLBACK_STONE,
+            dirt: FALLBACK_DIRT,
+            grass: FALLBACK_GRASS,
+            sand: FALLBACK_SAND,
+            gravel: None,
+            water: None,
+            oak_log: None,
+            oak_leaves: None,
+            coal_ore: None,
+            iron_ore: None,
+        }
+    }
+}
+
+impl TerrainBlocks {
+    pub fn from_registry(registry: &BlockRegistry) -> Self {
+        let fallback = Self::default();
+        let core = |name: &str, fallback: BlockState| {
+            let state = registry.default_state(name);
+            if state.is_none() {
+                log::warn!("block {name} is missing from the registry; using a fallback state");
+            }
+            state.unwrap_or(fallback)
+        };
+        let optional = |name: &str| {
+            let state = registry.default_state(name);
+            if state.is_none() {
+                log::warn!("block {name} is missing from the registry; the feature is skipped");
+            }
+            state
+        };
+        Self {
+            bedrock: core("minecraft:bedrock", fallback.bedrock),
+            stone: core("minecraft:stone", fallback.stone),
+            dirt: core("minecraft:dirt", fallback.dirt),
+            grass: core("minecraft:grass_block", fallback.grass),
+            sand: core("minecraft:sand", fallback.sand),
+            gravel: optional("minecraft:gravel"),
+            water: optional("minecraft:water"),
+            oak_log: optional("minecraft:oak_log"),
+            oak_leaves: optional("minecraft:oak_leaves"),
+            coal_ore: optional("minecraft:coal_ore"),
+            iron_ore: optional("minecraft:iron_ore"),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Cap {
+    Grass,
+    Sand,
+    Gravel,
+    Stone,
+}
+
+pub struct TerrainWorld {
+    dimension: Dimension,
+    seed: i64,
+    blocks: TerrainBlocks,
+    chunks: HashMap<(i32, i32), Vec<Section>>,
+    dirty: HashSet<(i32, i32)>,
+    opacity: Option<LightOpacity>,
+    continental: Noise,
+    detail: Noise,
+    patch: Noise,
+}
+
+impl TerrainWorld {
+    pub fn new(dimension: Dimension, blocks: TerrainBlocks, seed: i64) -> Self {
+        Self {
+            dimension,
+            seed,
+            blocks,
+            chunks: HashMap::new(),
+            dirty: HashSet::new(),
+            opacity: None,
+            continental: Noise::new(seed as u64, 1),
+            detail: Noise::new(seed as u64, 2),
+            patch: Noise::new(seed as u64, 3),
+        }
+    }
+
+    pub fn seed(&self) -> i64 {
+        self.seed
+    }
+
+    pub fn dimension(&self) -> Dimension {
+        self.dimension
+    }
+
+    fn max_y(&self) -> i32 {
+        self.dimension.min_y + self.dimension.height as i32 - 1
+    }
+
+    pub fn height_at(&self, x: i32, z: i32) -> i32 {
+        let (x, z) = (f64::from(x), f64::from(z));
+        let continents = self
+            .continental
+            .fbm(x / CONTINENT_SCALE, z / CONTINENT_SCALE, 4);
+        let detail = self.detail.fbm(x / DETAIL_SCALE, z / DETAIL_SCALE, 2);
+        let height = BASE_HEIGHT + continents * CONTINENT_AMPLITUDE + detail * DETAIL_AMPLITUDE;
+        (height.round() as i32).clamp(self.dimension.min_y + BEDROCK_LAYERS + 1, self.max_y() - 8)
+    }
+
+    fn gravel_patch(&self, x: i32, z: i32) -> bool {
+        if self.blocks.gravel.is_none() {
+            return false;
+        }
+        let (x, z) = (f64::from(x), f64::from(z));
+        self.patch.fbm(x / PATCH_SCALE, z / PATCH_SCALE, 2) > PATCH_GRAVEL
+    }
+
+    fn cap(&self, x: i32, z: i32, height: i32) -> Cap {
+        if height >= STONE_LINE {
+            if self.gravel_patch(x, z) {
+                Cap::Gravel
+            } else {
+                Cap::Stone
+            }
+        } else if height < SEA_LEVEL {
+            if self.gravel_patch(x, z) {
+                Cap::Gravel
+            } else {
+                Cap::Sand
+            }
+        } else if height <= BEACH_LINE {
+            Cap::Sand
+        } else {
+            Cap::Grass
+        }
+    }
+
+    fn bedrock_at(&self, x: i32, y: i32, z: i32) -> bool {
+        let depth = y - self.dimension.min_y;
+        if depth == 0 {
+            return true;
+        }
+        if depth >= BEDROCK_LAYERS {
+            return false;
+        }
+        let h = mix64(
+            self.continental.salt
+                ^ (x as u64).wrapping_mul(0x8DA6_B343)
+                ^ (y as u64).wrapping_mul(0xD816_3841)
+                ^ (z as u64).wrapping_mul(0xCB1A_B31F),
+        );
+        (h >> 11) as f64 / 9_007_199_254_740_992.0
+            < f64::from(BEDROCK_LAYERS - depth) / f64::from(BEDROCK_LAYERS)
+    }
+
+    fn underground_state(&self, x: i32, y: i32, z: i32, height: i32) -> BlockState {
+        if self.bedrock_at(x, y, z) {
+            return self.blocks.bedrock;
+        }
+        if y == height {
+            return match self.cap(x, z, height) {
+                Cap::Grass => self.blocks.grass,
+                Cap::Sand => self.blocks.sand,
+                Cap::Gravel => self.blocks.gravel.unwrap_or(self.blocks.sand),
+                Cap::Stone => self.blocks.stone,
+            };
+        }
+        if y > height - 4 {
+            match self.cap(x, z, height) {
+                Cap::Grass => self.blocks.dirt,
+                Cap::Sand => self.blocks.sand,
+                Cap::Gravel => self.blocks.gravel.unwrap_or(self.blocks.sand),
+                Cap::Stone => self.blocks.stone,
+            }
+        } else {
+            self.blocks.stone
+        }
+    }
+
+    fn set_cell(
+        cells: &mut [Box<[BlockState; SECTION_BLOCKS]>],
+        dimension: Dimension,
+        x: i32,
+        y: i32,
+        z: i32,
+        state: BlockState,
+    ) -> bool {
+        let offset = match u32::try_from(y - dimension.min_y) {
+            Ok(offset) if offset < dimension.height => offset as usize,
+            _ => return false,
+        };
+        let section = offset / 16;
+        let local_y = offset & 15;
+        let lx = (x & 15) as usize;
+        let lz = (z & 15) as usize;
+        cells[section][(local_y << 8) | (lz << 4) | lx] = state;
+        true
+    }
+
+    fn cell(
+        cells: &[Box<[BlockState; SECTION_BLOCKS]>],
+        dimension: Dimension,
+        x: i32,
+        y: i32,
+        z: i32,
+    ) -> Option<BlockState> {
+        let offset = u32::try_from(y - dimension.min_y).ok()?;
+        if offset >= dimension.height {
+            return None;
+        }
+        let section = (offset / 16) as usize;
+        let local_y = (offset & 15) as usize;
+        let lx = (x & 15) as usize;
+        let lz = (z & 15) as usize;
+        Some(cells[section][(local_y << 8) | (lz << 4) | lx])
+    }
+
+    fn grow_ores(
+        &self,
+        cells: &mut [Box<[BlockState; SECTION_BLOCKS]>],
+        cx: i32,
+        cz: i32,
+        rng: &mut Rng,
+    ) {
+        let ores = [
+            (self.blocks.coal_ore, 10, SEA_LEVEL + 18, 3, 6),
+            (self.blocks.iron_ore, 6, SEA_LEVEL - 14, 3, 4),
+        ];
+        for (ore, attempts, top, min_size, span) in ores {
+            let Some(ore) = ore else { continue };
+            for _ in 0..attempts {
+                let lx = rng.below(16) as i32;
+                let lz = rng.below(16) as i32;
+                let x = cx * 16 + lx;
+                let z = cz * 16 + lz;
+                let y = rng.range(self.dimension.min_y + BEDROCK_LAYERS, top);
+                if y >= self.height_at(x, z) - ORE_DEPTH {
+                    continue;
+                }
+                let size = min_size + rng.below(span) as i32;
+                let mut cursor = [x, y, z];
+                for _ in 0..size {
+                    let [bx, by, bz] = cursor;
+                    if bx >> 4 == cx
+                        && bz >> 4 == cz
+                        && by < self.height_at(bx, bz) - ORE_DEPTH
+                        && Self::cell(cells, self.dimension, bx, by, bz) == Some(self.blocks.stone)
+                    {
+                        Self::set_cell(cells, self.dimension, bx, by, bz, ore);
+                    }
+                    cursor = [
+                        bx + rng.range(-1, 2),
+                        by + rng.range(-1, 2),
+                        bz + rng.range(-1, 2),
+                    ];
+                }
+            }
+        }
+    }
+
+    fn grow_trees(
+        &self,
+        cells: &mut [Box<[BlockState; SECTION_BLOCKS]>],
+        cx: i32,
+        cz: i32,
+        rng: &mut Rng,
+    ) {
+        let (Some(log), Some(leaves)) = (self.blocks.oak_log, self.blocks.oak_leaves) else {
+            return;
+        };
+        let mut trunks: Vec<(i32, i32)> = Vec::new();
+        for _ in 0..rng.below(3) {
+            let lx = TREE_MARGIN + rng.below((16 - 2 * TREE_MARGIN) as u32) as i32;
+            let lz = TREE_MARGIN + rng.below((16 - 2 * TREE_MARGIN) as u32) as i32;
+            let x = cx * 16 + lx;
+            let z = cz * 16 + lz;
+            let height = self.height_at(x, z);
+            if self.cap(x, z, height) != Cap::Grass {
+                continue;
+            }
+            if trunks
+                .iter()
+                .any(|&(tx, tz)| (tx - x).abs().max((tz - z).abs()) < TREE_SPACING)
+            {
+                continue;
+            }
+            let trunk = 4 + rng.below(3) as i32;
+            let top = height + trunk;
+            if top + 2 > self.max_y() {
+                continue;
+            }
+            trunks.push((x, z));
+            for y in height + 1..=top {
+                Self::set_cell(cells, self.dimension, x, y, z, log);
+            }
+            for dy in -2..=1i32 {
+                let radius: i32 = if dy <= -1 { 2 } else { 1 };
+                for dx in -radius..=radius {
+                    for dz in -radius..=radius {
+                        if dx == 0 && dz == 0 && dy <= 0 {
+                            continue;
+                        }
+                        if dx.abs() == 2 && dz.abs() == 2 && rng.below(2) == 0 {
+                            continue;
+                        }
+                        let (lx, ly, lz) = (x + dx, top + dy, z + dz);
+                        if Self::cell(cells, self.dimension, lx, ly, lz) == Some(AIR) {
+                            Self::set_cell(cells, self.dimension, lx, ly, lz, leaves);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fn generate(&self, cx: i32, cz: i32) -> Vec<Section> {
+        let mut cells: Vec<Box<[BlockState; SECTION_BLOCKS]>> = (0..self.dimension.sections())
+            .map(|_| Box::new([AIR; SECTION_BLOCKS]))
+            .collect();
+        for lz in 0..16 {
+            for lx in 0..16 {
+                let x = cx * 16 + lx;
+                let z = cz * 16 + lz;
+                let height = self.height_at(x, z);
+                let mut y = self.dimension.min_y;
+                while y <= height {
+                    let state = self.underground_state(x, y, z, height);
+                    Self::set_cell(&mut cells, self.dimension, x, y, z, state);
+                    y += 1;
+                }
+                if let Some(water) = self.blocks.water {
+                    let mut y = height + 1;
+                    while y <= SEA_LEVEL {
+                        Self::set_cell(&mut cells, self.dimension, x, y, z, water);
+                        y += 1;
+                    }
+                }
+            }
+        }
+        let mut rng = Rng::at(self.seed as u64, cx, cz, 1);
+        self.grow_ores(&mut cells, cx, cz, &mut rng);
+        self.grow_trees(&mut cells, cx, cz, &mut rng);
+        cells
+            .iter()
+            .map(|cell| Section::from_states(cell))
+            .collect()
+    }
+
+    pub fn surface_y(&self) -> i32 {
+        let height = self.height_at(0, 0);
+        if height >= SEA_LEVEL {
+            height + 1
+        } else {
+            SEA_LEVEL + 1
+        }
+    }
+
+    /// The first dry land on a square spiral around the origin, so a new
+    /// player does not start at the bottom of a lake. Falls back to the
+    /// water surface above the origin.
+    pub fn spawn_block(&self) -> (i32, i32, i32) {
+        const STEP: i32 = 8;
+        const RINGS: i32 = 64;
+        for ring in 0..=RINGS {
+            let r = ring * STEP;
+            for i in -ring..=ring {
+                let d = i * STEP;
+                for (x, z) in [(d, -r), (d, r), (-r, d), (r, d)] {
+                    let height = self.height_at(x, z);
+                    if height > SEA_LEVEL {
+                        return (x, height + 1, z);
+                    }
+                }
+            }
+        }
+        (0, self.surface_y(), 0)
+    }
+
+    pub fn loaded_chunks(&self) -> usize {
+        self.chunks.len()
+    }
+
+    fn column_mut(&mut self, cx: i32, cz: i32) -> &mut Vec<Section> {
+        if !self.chunks.contains_key(&(cx, cz)) {
+            let sections = self.generate(cx, cz);
+            self.chunks.insert((cx, cz), sections);
+        }
+        self.chunks.entry((cx, cz)).or_default()
+    }
+
+    fn section_index(&self, y: i32) -> Option<usize> {
+        let offset = u32::try_from(y.checked_sub(self.dimension.min_y)?).ok()?;
+        (offset < self.dimension.height).then_some((offset / 16) as usize)
+    }
+
+    pub fn block(&mut self, x: i32, y: i32, z: i32) -> Option<BlockState> {
+        let index = self.section_index(y)?;
+        let local_y = (y - self.dimension.min_y) as usize & 15;
+        let column = self.column_mut(x >> 4, z >> 4);
+        Some(
+            column
+                .get(index)?
+                .get((x & 15) as usize, local_y, (z & 15) as usize),
+        )
+    }
+
+    pub fn set_block(&mut self, x: i32, y: i32, z: i32, state: BlockState) -> bool {
+        let Some(index) = self.section_index(y) else {
+            return false;
+        };
+        let local_y = (y - self.dimension.min_y) as usize & 15;
+        let key = (x >> 4, z >> 4);
+        let column = self.column_mut(key.0, key.1);
+        match column.get_mut(index) {
+            Some(section) => {
+                section.set((x & 15) as usize, local_y, (z & 15) as usize, state);
+                self.dirty.insert(key);
+                true
+            }
+            None => false,
+        }
+    }
+
+    pub fn chunk_packet(&mut self, cx: i32, cz: i32) -> ChunkData {
+        let dimension = self.dimension;
+        let sections = self.column_mut(cx, cz).clone();
+        let table = self.opacity.as_ref();
+        let filters: Vec<BlockState> = [self.blocks.water, self.blocks.oak_leaves]
+            .into_iter()
+            .flatten()
+            .collect();
+        encode_chunk(dimension, cx, cz, &sections, &|state| {
+            opacity_of(table, &filters, state)
+        })
+    }
+
+    pub fn set_light_opacity(&mut self, opacity: LightOpacity) {
+        self.opacity = Some(opacity);
+    }
+
+    pub fn chunk_positions(&self) -> impl Iterator<Item = (i32, i32)> + '_ {
+        self.chunks.keys().copied()
+    }
+
+    pub fn chunk_diff(&self, cx: i32, cz: i32) -> Option<Vec<(u8, Section)>> {
+        if !self.dirty.contains(&(cx, cz)) {
+            return None;
+        }
+        let column = self.chunks.get(&(cx, cz))?;
+        let pristine = self.generate(cx, cz);
+        let mut sections = Vec::new();
+        for (y, (actual, generated)) in column.iter().zip(pristine.iter()).enumerate() {
+            if actual != generated {
+                sections.push((y as u8, actual.clone()));
+            }
+        }
+        Some(sections)
+    }
+
+    pub fn apply_chunk(&mut self, cx: i32, cz: i32, sections: &[(u8, Section)]) -> bool {
+        if sections
+            .iter()
+            .any(|&(y, _)| usize::from(y) >= self.dimension.sections())
+        {
+            return false;
+        }
+        let column = self.column_mut(cx, cz);
+        for &(y, ref section) in sections {
+            column[usize::from(y)] = section.clone();
+        }
+        if !sections.is_empty() {
+            self.dirty.insert((cx, cz));
+        }
+        true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::{Duration, Instant};
+
+    const BLOCKS_REPORT: &[u8] = br#"{
+        "minecraft:air": {"states": [{"id": 0, "default": true}]},
+        "minecraft:stone": {"states": [{"id": 1, "default": true}]},
+        "minecraft:dirt": {"states": [{"id": 3, "default": true}]},
+        "minecraft:grass_block": {"states": [{"id": 2, "default": true}]},
+        "minecraft:bedrock": {"states": [{"id": 4, "default": true}]},
+        "minecraft:sand": {"states": [{"id": 12, "default": true}]},
+        "minecraft:gravel": {"states": [{"id": 13, "default": true}]},
+        "minecraft:water": {"states": [{"id": 90, "default": true, "properties": {"level": "0"}}]},
+        "minecraft:oak_log": {"states": [{"id": 100, "default": true, "properties": {"axis": "y"}}]},
+        "minecraft:oak_leaves": {"states": [{"id": 101, "default": true, "properties": {"persistent": "false", "waterlogged": "false"}}]},
+        "minecraft:coal_ore": {"states": [{"id": 110, "default": true}]},
+        "minecraft:iron_ore": {"states": [{"id": 111, "default": true}]}
+    }"#;
+
+    fn registry() -> BlockRegistry {
+        BlockRegistry::from_blocks_report(BLOCKS_REPORT).expect("registry")
+    }
+
+    fn world(seed: i64) -> TerrainWorld {
+        TerrainWorld::new(
+            Dimension::OVERWORLD,
+            TerrainBlocks::from_registry(&registry()),
+            seed,
+        )
+    }
+
+    fn column(world: &mut TerrainWorld, cx: i32, cz: i32) -> Vec<Section> {
+        let _ = world.chunk_packet(cx, cz);
+        world.chunks.get(&(cx, cz)).expect("chunk").clone()
+    }
+
+    fn block_at(column: &[Section], x: i32, y: i32, z: i32) -> BlockState {
+        let offset = (y - Dimension::OVERWORLD.min_y) as usize;
+        column[offset / 16].get((x & 15) as usize, offset & 15, (z & 15) as usize)
+    }
+
+    #[test]
+    fn the_same_seed_generates_identical_chunks() {
+        let mut first = world(42);
+        let mut second = world(42);
+        for (cx, cz) in [(0, 0), (-3, 5), (12, -7)] {
+            let a = first.chunk_packet(cx, cz);
+            let b = second.chunk_packet(cx, cz);
+            assert_eq!(a.data, b.data, "chunk {cx},{cz}");
+            assert_eq!(a.heightmaps, b.heightmaps);
+        }
+    }
+
+    #[test]
+    fn a_different_seed_generates_different_terrain() {
+        let mut first = world(42);
+        let mut second = world(43);
+        let mut identical = 0;
+        for (cx, cz) in [(0, 0), (1, 0), (0, 1), (-1, -1), (5, 5)] {
+            if first.chunk_packet(cx, cz).data == second.chunk_packet(cx, cz).data {
+                identical += 1;
+            }
+        }
+        assert!(identical <= 1, "{identical} chunks identical across seeds");
+    }
+
+    #[test]
+    fn players_spawn_on_dry_land() {
+        for seed in [1, 7, 774, 1_796_890_499_091_746_897] {
+            let mut world = world(seed);
+            let (x, y, z) = world.spawn_block();
+            assert!(y > SEA_LEVEL, "seed {seed}: spawn y {y} is in the sea");
+            assert_eq!(
+                world.block(x, y, z),
+                Some(AIR),
+                "seed {seed}: feet in a block"
+            );
+            let ground = world.block(x, y - 1, z).unwrap();
+            assert_ne!(ground, AIR, "seed {seed}: nothing to stand on");
+            assert_ne!(
+                Some(ground),
+                world.blocks.water,
+                "seed {seed}: standing on water"
+            );
+        }
+    }
+
+    #[test]
+    fn water_fills_every_column_below_sea_level() {
+        let blocks = TerrainBlocks::from_registry(&registry());
+        let mut world = world(7);
+        let mut checked = 0;
+        'outer: for cz in -4..=4 {
+            for cx in -4..=4 {
+                let column = column(&mut world, cx, cz);
+                for lz in 0..16i32 {
+                    for lx in 0..16i32 {
+                        let (x, z) = (cx * 16 + lx, cz * 16 + lz);
+                        let height = world.height_at(x, z);
+                        if height < SEA_LEVEL - 2 {
+                            assert_eq!(
+                                block_at(&column, x, SEA_LEVEL, z),
+                                blocks.water.expect("water"),
+                                "sea-level cell above a deep floor at {x},{z}"
+                            );
+                            assert_eq!(
+                                block_at(&column, x, height + 1, z),
+                                blocks.water.expect("water"),
+                                "the water starts right above the floor"
+                            );
+                            assert_eq!(
+                                block_at(&column, x, SEA_LEVEL + 1, z),
+                                AIR,
+                                "the sea surface is open to the sky"
+                            );
+                            let floor = block_at(&column, x, height, z);
+                            assert!(
+                                floor == blocks.sand || Some(floor) == blocks.gravel,
+                                "the ocean floor is sand or gravel, got {floor}"
+                            );
+                            checked += 1;
+                            if checked >= 24 {
+                                break 'outer;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        assert!(checked >= 8, "seed 7 must produce deep water somewhere");
+    }
+
+    #[test]
+    fn trees_stand_on_grass_and_never_touch() {
+        let blocks = TerrainBlocks::from_registry(&registry());
+        let log = blocks.oak_log.expect("log");
+        let mut world = world(11);
+        let mut trunks: Vec<(i32, i32, i32)> = Vec::new();
+        for cz in -3..=3 {
+            for cx in -3..=3 {
+                let column = column(&mut world, cx, cz);
+                for lz in 0..16i32 {
+                    for lx in 0..16i32 {
+                        let (x, z) = (cx * 16 + lx, cz * 16 + lz);
+                        let height = world.height_at(x, z);
+                        if block_at(&column, x, height + 1, z) == log {
+                            assert_eq!(
+                                block_at(&column, x, height, z),
+                                blocks.grass,
+                                "the trunk at {x},{z} stands on grass"
+                            );
+                            assert!(
+                                (TREE_MARGIN..16 - TREE_MARGIN).contains(&lx)
+                                    && (TREE_MARGIN..16 - TREE_MARGIN).contains(&lz),
+                                "the trunk at {lx},{lz} leaves room for the canopy"
+                            );
+                            trunks.push((x, z, height));
+                        }
+                    }
+                }
+            }
+        }
+        assert!(!trunks.is_empty(), "seed 11 must grow trees somewhere");
+        for (i, &(ax, az, _)) in trunks.iter().enumerate() {
+            for &(bx, bz, _) in &trunks[i + 1..] {
+                let distance = (ax - bx).abs().max((az - bz).abs());
+                assert!(
+                    distance >= TREE_SPACING,
+                    "trunks at {ax},{az} and {bx},{bz} are {distance} apart"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn every_leaf_belongs_to_a_trunk_in_the_same_chunk() {
+        let blocks = TerrainBlocks::from_registry(&registry());
+        let (log, leaves) = (
+            blocks.oak_log.expect("log"),
+            blocks.oak_leaves.expect("leaves"),
+        );
+        let mut world = world(11);
+        let mut checked = 0;
+        for cz in -2..=2 {
+            for cx in -2..=2 {
+                let column = column(&mut world, cx, cz);
+                let mut logs = Vec::new();
+                let mut leaf_cells = Vec::new();
+                for lz in 0..16i32 {
+                    for lx in 0..16i32 {
+                        let height = world.height_at(cx * 16 + lx, cz * 16 + lz);
+                        for y in height + 1..=height + 8 {
+                            let state = block_at(&column, cx * 16 + lx, y, cz * 16 + lz);
+                            if state == log {
+                                logs.push((lx, lz));
+                            } else if state == leaves {
+                                leaf_cells.push((lx, lz));
+                            }
+                        }
+                    }
+                }
+                for cell in &leaf_cells {
+                    assert!(
+                        logs.iter()
+                            .any(|&(tx, tz)| (tx - cell.0).abs().max((tz - cell.1).abs()) <= 2),
+                        "the leaf at {},{} belongs to no trunk in this chunk",
+                        cx * 16 + cell.0,
+                        cz * 16 + cell.1
+                    );
+                }
+                checked += leaf_cells.len();
+            }
+        }
+        assert!(checked > 0, "seed 11 must grow leaves somewhere");
+    }
+
+    #[test]
+    fn ores_only_hide_underground_in_stone() {
+        let blocks = TerrainBlocks::from_registry(&registry());
+        let ores = [
+            blocks.coal_ore.expect("coal"),
+            blocks.iron_ore.expect("iron"),
+        ];
+        let mut world = world(13);
+        let mut found = 0;
+        for cz in -2..=2 {
+            for cx in -2..=2 {
+                let column = column(&mut world, cx, cz);
+                for lz in 0..16i32 {
+                    for lx in 0..16i32 {
+                        let (x, z) = (cx * 16 + lx, cz * 16 + lz);
+                        let height = world.height_at(x, z);
+                        for y in Dimension::OVERWORLD.min_y..height {
+                            if ores.contains(&block_at(&column, x, y, z)) {
+                                assert!(
+                                    y < height - ORE_DEPTH,
+                                    "ore at {x},{y},{z} is too close to the surface {height}"
+                                );
+                                assert!(!world.bedrock_at(x, y, z), "ore never replaces bedrock");
+                                found += 1;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        assert!(found > 0, "seed 13 must place ore somewhere");
+    }
+
+    #[test]
+    fn the_terrain_varies_between_columns() {
+        let world = world(5);
+        let mut heights = HashSet::new();
+        for z in -100..100 {
+            for x in -100..100 {
+                heights.insert(world.height_at(x, z));
+            }
+        }
+        assert!(
+            heights.len() >= 20,
+            "only {} distinct heights over 40000 columns",
+            heights.len()
+        );
+        assert!(heights.iter().any(|&h| h < SEA_LEVEL - 2));
+        assert!(heights.iter().any(|&h| h > SEA_LEVEL + 8));
+    }
+
+    #[test]
+    fn missing_block_names_skip_their_features() {
+        let report: &[u8] = br#"{
+            "minecraft:air": {"states": [{"id": 0, "default": true}]},
+            "minecraft:stone": {"states": [{"id": 1, "default": true}]},
+            "minecraft:dirt": {"states": [{"id": 3, "default": true}]},
+            "minecraft:grass_block": {"states": [{"id": 2, "default": true}]},
+            "minecraft:bedrock": {"states": [{"id": 4, "default": true}]},
+            "minecraft:sand": {"states": [{"id": 12, "default": true}]}
+        }"#;
+        let registry = BlockRegistry::from_blocks_report(report).expect("registry");
+        let blocks = TerrainBlocks::from_registry(&registry);
+        assert!(blocks.water.is_none());
+        assert!(blocks.oak_log.is_none());
+        assert!(blocks.coal_ore.is_none());
+        let mut world = TerrainWorld::new(Dimension::OVERWORLD, blocks, 17);
+        let column = column(&mut world, 0, 0);
+        for y in Dimension::OVERWORLD.min_y..SEA_LEVEL + 1 {
+            for lz in 0..16i32 {
+                for lx in 0..16i32 {
+                    let state = block_at(&column, lx, y, lz);
+                    assert!(state == AIR || (1..=12).contains(&state), "state {state}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn edits_make_chunks_dirty_and_reverting_cleans_the_diff() {
+        let mut world = world(23);
+        assert!(
+            world.chunk_diff(0, 0).is_none(),
+            "pristine chunks skip the diff"
+        );
+        let height = world.height_at(3, 5);
+        let top = world.block(3, height, 5).expect("top block");
+        assert!(world.set_block(3, height, 5, AIR));
+        let diff = world.chunk_diff(0, 0).expect("diff");
+        assert!(!diff.is_empty());
+        assert!(world.set_block(3, height, 5, top));
+        let diff = world.chunk_diff(0, 0).expect("diff");
+        assert!(diff.is_empty(), "a reverted chunk matches the generator");
+    }
+
+    #[test]
+    fn a_chunk_generates_well_under_the_time_budget() {
+        // Budget: 25 ms per chunk including packet encoding. Measured runs land
+        // around 1-3 ms in the dev profile; the budget is an order-of-magnitude
+        // guard so interactive play never stalls on generation.
+        let mut world = world(29);
+        let budget = Duration::from_millis(25);
+        let chunks = [
+            (0, 0),
+            (1, 0),
+            (0, 1),
+            (-1, 0),
+            (0, -1),
+            (4, -3),
+            (-6, 2),
+            (7, 7),
+        ];
+        let start = Instant::now();
+        for &(cx, cz) in &chunks {
+            world.chunk_packet(cx, cz);
+        }
+        let average = start.elapsed() / chunks.len() as u32;
+        assert!(
+            average < budget,
+            "a chunk takes {average:?}, the budget is {budget:?}"
+        );
+    }
+}

@@ -8,6 +8,7 @@ const LINE_WIDTH: f32 = 2.0;
 const COLOR: [f32; 4] = [0.0, 0.0, 0.0, 0.4];
 const EDGE_VERTICES: u32 = 12 * 6;
 const FACE_VERTICES: u32 = 6 * 6;
+pub const MAX_OUTLINE_BOXES: usize = 8;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct OutlineStyle {
@@ -30,18 +31,17 @@ impl Default for OutlineStyle {
 #[derive(Clone, Copy, Pod, Zeroable)]
 struct OutlineUniform {
     view_proj: [[f32; 4]; 4],
-    min: [f32; 4],
-    max: [f32; 4],
     viewport: [f32; 4],
     color: [f32; 4],
     fill: [f32; 4],
+    boxes: [[f32; 4]; MAX_OUTLINE_BOXES * 2],
 }
 
 pub struct OutlineRenderer {
     pipeline: wgpu::RenderPipeline,
     faces: wgpu::RenderPipeline,
     bind_group: wgpu::BindGroup,
-    visible: bool,
+    boxes: u32,
     style: OutlineStyle,
 }
 
@@ -100,7 +100,7 @@ impl OutlineRenderer {
             pipeline,
             faces,
             bind_group,
-            visible: false,
+            boxes: 0,
             style: OutlineStyle::default(),
         }
     }
@@ -155,20 +155,26 @@ impl OutlineRenderer {
         uniforms: &mut FrameUniforms,
         view_proj: &Mat4,
         viewport: (u32, u32),
-        target: Option<(Vec3, Vec3)>,
+        target: &[(Vec3, Vec3)],
     ) {
-        self.visible = false;
-        let Some((min, max)) =
-            target.filter(|(min, max)| min.is_finite() && max.is_finite() && min.cmple(*max).all())
-        else {
-            return;
-        };
+        self.boxes = 0;
         let grow = Vec3::splat(OUTLINE_GROW);
         let origin = uniforms.origin();
+        let mut boxes = [[0.0; 4]; MAX_OUTLINE_BOXES * 2];
+        let usable = target
+            .iter()
+            .filter(|(min, max)| min.is_finite() && max.is_finite() && min.cmple(*max).all())
+            .take(MAX_OUTLINE_BOXES);
+        for (slot, (min, max)) in usable.enumerate() {
+            boxes[slot * 2] = (*min - origin - grow).extend(0.0).to_array();
+            boxes[slot * 2 + 1] = (*max - origin + grow).extend(0.0).to_array();
+            self.boxes += 1;
+        }
+        if self.boxes == 0 {
+            return;
+        }
         let uniform = OutlineUniform {
             view_proj: view_proj.to_cols_array_2d(),
-            min: (min - origin - grow).extend(0.0).to_array(),
-            max: (max - origin + grow).extend(0.0).to_array(),
             viewport: [
                 viewport.0.max(1) as f32,
                 viewport.1.max(1) as f32,
@@ -177,21 +183,36 @@ impl OutlineRenderer {
             ],
             color: self.style.color,
             fill: self.style.fill.unwrap_or([0.0; 4]),
+            boxes,
         };
         uniforms.set(Slot::Outline, bytemuck::bytes_of(&uniform));
-        self.visible = true;
     }
 
     pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>) {
-        if !self.visible {
+        if self.boxes == 0 {
             return;
         }
         pass.set_bind_group(0, &self.bind_group, &[]);
         if self.style.fill.is_some() {
             pass.set_pipeline(&self.faces);
-            pass.draw(0..FACE_VERTICES, 0..1);
+            pass.draw(0..FACE_VERTICES, 0..self.boxes);
         }
         pass.set_pipeline(&self.pipeline);
-        pass.draw(0..EDGE_VERTICES, 0..1);
+        pass.draw(0..EDGE_VERTICES, 0..self.boxes);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shader_validates_and_the_uniform_fits_its_slot() -> Result<(), Box<dyn std::error::Error>> {
+        use wgpu::naga::valid::{Capabilities, ValidationFlags, Validator};
+        let module = wgpu::naga::front::wgsl::parse_str(include_str!("outline.wgsl"))?;
+        Validator::new(ValidationFlags::all(), Capabilities::all()).validate(&module)?;
+        assert_eq!(std::mem::size_of::<OutlineUniform>(), 64 + 3 * 16 + 16 * 16);
+        assert!(std::mem::size_of::<OutlineUniform>() <= 512);
+        Ok(())
     }
 }

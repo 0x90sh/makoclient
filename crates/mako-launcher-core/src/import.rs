@@ -1,4 +1,5 @@
 use std::path::PathBuf;
+use std::sync::OnceLock;
 
 use base64::Engine;
 use mako_import::{
@@ -20,6 +21,18 @@ fn config_dir() -> Result<PathBuf, String> {
     mako_mods::config_dir().ok_or_else(|| "Could not find the Mako settings folder.".to_string())
 }
 
+static LAUNCHER_MINECRAFT_DIR: OnceLock<PathBuf> = OnceLock::new();
+
+pub fn set_launcher_minecraft_dir(dir: PathBuf) {
+    let _ = LAUNCHER_MINECRAFT_DIR.set(dir);
+}
+
+fn env() -> Env {
+    let mut env = Env::from_process();
+    env.launcher_minecraft_dir = LAUNCHER_MINECRAFT_DIR.get().cloned();
+    env
+}
+
 fn icon_data_url(png: &[u8]) -> String {
     format!(
         "data:image/png;base64,{}",
@@ -30,7 +43,7 @@ fn icon_data_url(png: &[u8]) -> String {
 pub fn detect() -> Vec<Source> {
     let search = IconSearch::from_process();
     let cache = config_dir().ok().map(|dir| dir.join("client-icons"));
-    mako_import::detect(&Env::from_process())
+    mako_import::detect(&env())
         .iter()
         .map(|install| {
             let supported = install.support == Support::Supported;
@@ -54,7 +67,7 @@ pub fn detect() -> Vec<Source> {
 
 fn find(source: &str) -> Result<Install, String> {
     let client = Client::from_id(source).ok_or("That client is not known.")?;
-    mako_import::detect(&Env::from_process())
+    mako_import::detect(&env())
         .into_iter()
         .find(|install| install.client == client && install.support == Support::Supported)
         .ok_or_else(|| format!("{} was not found on this computer.", client.name()))

@@ -19,11 +19,12 @@ use mako_peakstone::store::write_atomic;
 use mako_render::{Ui, rgba};
 use mako_world::inventory::{ARMOR_SLOTS, ARMOR_START, HOTBAR_SIZE, HOTBAR_START, MAIN_START};
 use mako_world::item_data::max_damage;
-use mako_world::{Effects, Inventory};
+use mako_world::{ColumnPos, Effects, Inventory, World};
 use peakstone_host::{
-    ArmorPiece, ArmorSlot, Bind, Button, CallError, Clicks, Color, Durability, Effect, Event,
-    ExperienceBar, FoodBar, HealthBar, Host, ItemStack, Mod, Permission, Rotation, Runtime, Size,
-    Vec3,
+    ArmorPiece, ArmorSlot, Bind, Button, CallError, CameraMoveInput, CameraOverride, Clicks, Color,
+    ColumnSample, Durability, Effect, Event, ExperienceBar, FoodBar, HealthBar, Host, HudImage,
+    ItemStack, Mod, Permission, RadarEntity, Rotation, Runtime, Size, Vec3, WaypointInfo,
+    WorldInfo,
 };
 use winit::event::{ElementState, MouseButton, WindowEvent};
 use winit::keyboard::{KeyCode, PhysicalKey};
@@ -70,6 +71,16 @@ pub struct Frame {
     pub carried: BTreeMap<u16, u32>,
     pub down: HashSet<Button>,
     pub typing: bool,
+    pub own_entity: Option<i32>,
+    pub world_info: WorldInfo,
+    pub waypoints: Vec<WaypointInfo>,
+    /// Look and scroll the player made while a mod drives the camera, in degrees and notches, until the mod reads
+    /// them.
+    pub look: (f32, f32),
+    pub scroll: f32,
+    pub movement: CameraMoveInput,
+    /// The loaded world, only while the game lends it for a call into the mods.
+    world: Option<World>,
 }
 
 impl Frame {
@@ -105,11 +116,13 @@ enum Draw {
         x: i32,
         y: i32,
     },
+    Image(HudImage),
 }
 
 /// The game side of one mod. The library calls it only for the permissions the mod declared.
 pub struct GameHost {
     frame: Rc<RefCell<Frame>>,
+    camera: Option<CameraOverride>,
     font: BitmapFont,
     area: Size,
     draws: Vec<Draw>,
@@ -265,6 +278,77 @@ impl Host for GameHost {
 
     fn config_keys(&mut self) -> Vec<String> {
         self.settings.keys().cloned().collect()
+    }
+
+    fn draw_rgba(&mut self, image: HudImage) {
+        self.draws.push(Draw::Image(image));
+    }
+
+    fn chunk_revision(&mut self, cx: i32, cz: i32) -> u32 {
+        self.frame
+            .borrow()
+            .world
+            .as_ref()
+            .map_or(0, |world| world.column_revision(ColumnPos { x: cx, z: cz }))
+    }
+
+    fn sample_columns(
+        &mut self,
+        origin_x: i32,
+        origin_z: i32,
+        width: u32,
+        height: u32,
+        cave_y: Option<i32>,
+        out: &mut [ColumnSample],
+    ) -> bool {
+        let frame = self.frame.borrow();
+        let Some(world) = frame.world.as_ref().filter(|_| frame.position.is_some()) else {
+            return false;
+        };
+        crate::peakstone_world::sample_columns(
+            world, origin_x, origin_z, width, height, cave_y, out,
+        )
+    }
+
+    fn world_info(&mut self) -> WorldInfo {
+        self.frame.borrow().world_info.clone()
+    }
+
+    fn waypoints(&mut self) -> Vec<WaypointInfo> {
+        self.frame.borrow().waypoints.clone()
+    }
+
+    fn nearby_entities(&mut self, max_distance: f32) -> Vec<RadarEntity> {
+        let frame = self.frame.borrow();
+        let (Some(world), Some(position)) = (frame.world.as_ref(), frame.position) else {
+            return Vec::new();
+        };
+        crate::peakstone_world::nearby(
+            world,
+            frame.own_entity,
+            (position.x, position.y, position.z),
+            max_distance,
+        )
+    }
+
+    fn camera_mouse_delta(&mut self) -> (f32, f32) {
+        std::mem::take(&mut self.frame.borrow_mut().look)
+    }
+
+    fn camera_scroll_delta(&mut self) -> f32 {
+        std::mem::take(&mut self.frame.borrow_mut().scroll)
+    }
+
+    fn camera_move_input(&mut self) -> CameraMoveInput {
+        self.frame.borrow().movement
+    }
+
+    fn camera_set_override(&mut self, camera: CameraOverride) {
+        self.camera = Some(camera);
+    }
+
+    fn camera_clear_override(&mut self) {
+        self.camera = None;
     }
 }
 
@@ -525,6 +609,7 @@ impl PeakstoneMods {
         let settings_file = folders.settings.join(format!("{}.json", manifest.id));
         let host = GameHost {
             frame: Rc::clone(&self.frame),
+            camera: None,
             font: font.clone(),
             area: DEFAULT_AREA,
             draws: Vec::new(),
@@ -729,13 +814,36 @@ impl PeakstoneMods {
         }
         self.in_world = false;
         self.frame.borrow_mut().leave_world();
+        self.clear_cameras();
         self.broadcast(Event::WorldLeft);
     }
 
-    pub fn tick(&mut self, ticks: u32, allows: &dyn Fn(&str) -> bool) {
-        for _ in 0..ticks.min(10) {
-            self.each_running(allows, |slot| slot.call(Mod::tick));
+    /// Whether any running mod reads the world, which is the only reason to lend it.
+    fn reads_world(&self) -> bool {
+        self.slots.iter().any(|s| {
+            s.running() && (s.has(Permission::WorldMap) || s.has(Permission::WorldEntities))
+        })
+    }
+
+    /// Hands the loaded world to the mods for the length of `run`, then takes it back untouched.
+    fn lend<R>(&mut self, world: &mut World, run: impl FnOnce(&mut Self) -> R) -> R {
+        if !self.reads_world() {
+            return run(self);
         }
+        self.frame.borrow_mut().world = Some(std::mem::take(world));
+        let result = run(self);
+        if let Some(lent) = self.frame.borrow_mut().world.take() {
+            *world = lent;
+        }
+        result
+    }
+
+    pub fn tick(&mut self, ticks: u32, world: &mut World, allows: &dyn Fn(&str) -> bool) {
+        self.lend(world, |mods| {
+            for _ in 0..ticks.min(10) {
+                mods.each_running(allows, |slot| slot.call(Mod::tick));
+            }
+        });
     }
 
     /// A key or mouse button changed. Mods with `input` get the event and their key binds fire.
@@ -787,42 +895,45 @@ impl PeakstoneMods {
         }
     }
 
-    /// Runs `render` for every mod with `hud` and draws what it asked for in its area, where the player placed it
-    /// in the HUD editor or else stacked down the right edge.
-    pub fn draw(
-        &mut self,
-        ui: &mut Ui,
-        font: &BitmapFont,
-        items: &ItemIcons,
-        allows: &dyn Fn(&str) -> bool,
-        config: &ModConfig,
-    ) {
+    /// Runs `render` for every mod with `hud` and keeps what each asked for in its area.
+    pub fn render(&mut self, world: &mut World, allows: &dyn Fn(&str) -> bool) {
         self.areas.clear();
         self.drawn.clear();
         let mut messages = Vec::new();
-        for (index, slot) in self.slots.iter_mut().enumerate() {
-            if !slot.running() || !slot.has(Permission::Hud) || !allows(slot.element) {
-                continue;
+        let mut areas = Vec::new();
+        let mut drawn = Vec::new();
+        self.lend(world, |mods| {
+            for (index, slot) in mods.slots.iter_mut().enumerate() {
+                if !slot.running() || !slot.has(Permission::Hud) || !allows(slot.element) {
+                    continue;
+                }
+                if let Some(module) = slot.module.as_mut() {
+                    module.host_mut().draws.clear();
+                }
+                if let Some(message) = slot.call(Mod::render) {
+                    messages.push(message);
+                    continue;
+                }
+                let Some(module) = slot.module.as_mut() else {
+                    continue;
+                };
+                let area = module.host_mut().area;
+                areas.push(Area {
+                    id: slot.element,
+                    name: slot.label,
+                    size: (area.width as f32, area.height as f32),
+                });
+                drawn.push(index);
             }
-            if let Some(module) = slot.module.as_mut() {
-                module.host_mut().draws.clear();
-            }
-            if let Some(message) = slot.call(Mod::render) {
-                messages.push(message);
-                continue;
-            }
-            let Some(module) = slot.module.as_mut() else {
-                continue;
-            };
-            let area = module.host_mut().area;
-            self.areas.push(Area {
-                id: slot.element,
-                name: slot.label,
-                size: (area.width as f32, area.height as f32),
-            });
-            self.drawn.push(index);
-        }
+        });
+        self.areas = areas;
+        self.drawn = drawn;
         self.messages.extend(messages);
+    }
+
+    /// Draws what `render` collected, each mod in its area: where the player placed it in the HUD editor, or else
+    /// stacked down the right edge.
+    pub fn paint(&mut self, ui: &mut Ui, font: &BitmapFont, items: &ItemIcons, config: &ModConfig) {
         self.rects.clear();
         layout(
             config,
@@ -841,6 +952,58 @@ impl PeakstoneMods {
             paint(ui, font, items, origin, size, &module.host_mut().draws);
             ui.set_scale(base);
         }
+    }
+
+    fn clear_cameras(&mut self) {
+        for slot in &mut self.slots {
+            if let Some(module) = slot.module.as_mut() {
+                module.host_mut().camera = None;
+            }
+        }
+    }
+
+    /// Runs `update-camera` of every running, allowed mod with `camera`. A mod that a server or the player turned
+    /// off gives the camera back to the player.
+    pub fn update_cameras(&mut self, dt: f32, world: &mut World, allows: &dyn Fn(&str) -> bool) {
+        let mut messages = Vec::new();
+        self.lend(world, |mods| {
+            for slot in &mut mods.slots {
+                if !slot.module.as_ref().is_some_and(Mod::controls_camera) {
+                    continue;
+                }
+                if !slot.running() || !allows(slot.element) {
+                    if let Some(module) = slot.module.as_mut() {
+                        module.host_mut().camera = None;
+                    }
+                    continue;
+                }
+                messages.extend(slot.call(|m| m.update_camera(dt)));
+            }
+        });
+        self.messages.extend(messages);
+    }
+
+    /// The detached camera a mod asked for, if one is running and allowed.
+    pub fn camera_override(&self, allows: &dyn Fn(&str) -> bool) -> Option<CameraOverride> {
+        self.slots
+            .iter()
+            .filter(|s| s.running() && allows(s.element))
+            .find_map(|s| s.module.as_ref()?.host().camera)
+    }
+
+    /// The player looked while a mod drives the camera: degrees, as the mod reads them.
+    pub fn add_look(&self, dx: f32, dy: f32) {
+        let mut frame = self.frame.borrow_mut();
+        frame.look.0 += dx;
+        frame.look.1 += dy;
+    }
+
+    pub fn add_scroll(&self, notches: f32) {
+        self.frame.borrow_mut().scroll += notches;
+    }
+
+    pub fn set_movement(&self, movement: CameraMoveInput) {
+        self.frame.borrow_mut().movement = movement;
     }
 
     /// The areas drawn in the last frame, for the HUD editor.
@@ -931,9 +1094,78 @@ fn paint(
                 let stack = mako_world::ItemStack::new(*item, 1, 0);
                 items.draw(ui, ox + *x as f32, oy + *y as f32, &stack);
             }
+            Draw::Image(image) => paint_image(ui, (ox, oy), image),
         }
     }
     ui.set_clip(None);
+}
+
+/// Most rectangles one image may spend; a larger image is dropped.
+const IMAGE_RECT_BUDGET: u32 = 24_000;
+
+fn in_rounded(x: f32, y: f32, (w, h): (f32, f32), radius: f32) -> bool {
+    let r = radius.min(w / 2.0).min(h / 2.0);
+    if r <= 0.0 {
+        return true;
+    }
+    let cx = x.clamp(r, w - r);
+    let cy = y.clamp(r, h - r);
+    (x - cx).hypot(y - cy) <= r
+}
+
+/// Draws an RGBA texture as runs of flat rectangles, so it needs no texture of its own. A cell is one texture
+/// pixel when the texture is smaller than the target, else one target pixel.
+fn paint_image(ui: &mut Ui, (ox, oy): (f32, f32), image: &HudImage) {
+    let (dw, dh) = (image.dst_width as f32, image.dst_height as f32);
+    let (tw, th) = (image.tex_width, image.tex_height);
+    if tw == 0 || th == 0 || image.dst_width == 0 || image.dst_height == 0 {
+        return;
+    }
+    let cols = tw.min(image.dst_width);
+    let rows = th.min(image.dst_height);
+    if cols.saturating_mul(rows) > IMAGE_RECT_BUDGET {
+        return;
+    }
+    let edge_x = |i: u32| dw * i as f32 / cols as f32;
+    let edge_y = |i: u32| dh * i as f32 / rows as f32;
+    let (left, top) = (ox + image.x as f32, oy + image.y as f32);
+    let radius = image.radius as f32;
+    for row in 0..rows {
+        let src_y = (u64::from(row) * u64::from(th) / u64::from(rows)) as usize;
+        let (y0, y1) = (edge_y(row), edge_y(row + 1));
+        let mut run: Option<(u32, [u8; 4])> = None;
+        for col in 0..=cols {
+            let pixel = (col < cols).then(|| {
+                let src_x = (u64::from(col) * u64::from(tw) / u64::from(cols)) as usize;
+                let at = (src_y * tw as usize + src_x) * 4;
+                let mid = ((edge_x(col) + edge_x(col + 1)) / 2.0, (y0 + y1) / 2.0);
+                match image.rgba.get(at..at + 4) {
+                    Some(&[r, g, b, a]) if in_rounded(mid.0, mid.1, (dw, dh), radius) => {
+                        [r, g, b, a]
+                    }
+                    _ => [0, 0, 0, 0],
+                }
+            });
+            if let Some((start, previous)) = run
+                && pixel != Some(previous)
+            {
+                if previous[3] != 0 {
+                    ui.rect(
+                        left + edge_x(start),
+                        top + y0,
+                        edge_x(col) - edge_x(start),
+                        y1 - y0,
+                        color(u32::from_be_bytes(previous)),
+                        0.0,
+                    );
+                }
+                run = None;
+            }
+            if run.is_none() {
+                run = pixel.map(|pixel| (col, pixel));
+            }
+        }
+    }
 }
 
 const ARMOR_ORDER: [ArmorSlot; ARMOR_SLOTS] = [
@@ -1264,7 +1496,7 @@ mod tests {
         assert!(mods.is_empty());
         assert!(mods.take_messages().is_empty());
         mods.world_joined();
-        mods.tick(3, &|_| true);
+        mods.tick(3, &mut World::new(), &|_| true);
         mods.world_left();
     }
 
@@ -1451,10 +1683,12 @@ mod tests {
         ui.begin(1280, 720, 2.0);
         let (font, items) = (BitmapFont::from_atlas(&[]), ItemIcons::default());
         let config = ModConfig::default();
-        mods.draw(&mut ui, &font, &items, &|_| false, &config);
+        mods.render(&mut World::new(), &|_| false);
+        mods.paint(&mut ui, &font, &items, &config);
         assert!(mods.areas().is_empty());
         let before = ui.vertex_count();
-        mods.draw(&mut ui, &font, &items, &|_| true, &config);
+        mods.render(&mut World::new(), &|_| true);
+        mods.paint(&mut ui, &font, &items, &config);
         assert_eq!(
             mods.areas(),
             [Area {
@@ -1653,6 +1887,7 @@ mod tests {
         }));
         let mut host = GameHost {
             frame: Rc::clone(&frame),
+            camera: None,
             font: BitmapFont::from_atlas(&[]),
             area: DEFAULT_AREA,
             draws: Vec::new(),

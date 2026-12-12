@@ -12,6 +12,10 @@ use rustc_hash::FxHashMap;
 pub const DISPLAY_SLOT_LIST: i32 = 0;
 pub const DISPLAY_SLOT_SIDEBAR: i32 = 1;
 pub const DISPLAY_SLOT_BELOW_NAME: i32 = 2;
+/// Slots 3 to 18 show the sidebar only to members of the team with that
+/// colour (Minecraft Wiki, Scoreboard: display slots `sidebar.team.<color>`).
+pub const DISPLAY_SLOT_TEAM_FIRST: i32 = 3;
+const TEAM_COLOURS: i32 = 16;
 
 const DEFAULT_BORDER_DIAMETER: f64 = 59_999_968.0;
 const DEFAULT_BORDER_PORTAL: i32 = 29_999_984;
@@ -89,10 +93,22 @@ pub struct Scoreboard {
     objectives: FxHashMap<String, Objective>,
     display_slots: FxHashMap<i32, String>,
     teams: FxHashMap<String, Team>,
+    generation: u64,
 }
 
 impl Scoreboard {
+    /// Changes with every packet that touches objectives, scores, display
+    /// slots or teams, so drawn layouts can be cached until it moves.
+    pub fn generation(&self) -> u64 {
+        self.generation
+    }
+
+    fn touch(&mut self) {
+        self.generation = self.generation.wrapping_add(1);
+    }
+
     pub fn apply_objective(&mut self, p: &SetObjective) {
+        self.touch();
         match &p.action {
             ObjectiveAction::Create {
                 display_name,
@@ -129,6 +145,7 @@ impl Scoreboard {
     }
 
     pub fn apply_display(&mut self, p: &SetDisplayObjective) {
+        self.touch();
         if p.objective.is_empty() {
             self.display_slots.remove(&p.slot);
         } else {
@@ -137,6 +154,7 @@ impl Scoreboard {
     }
 
     pub fn apply_score(&mut self, p: &SetScore) -> bool {
+        self.touch();
         let Some(obj) = self.objectives.get_mut(&p.objective) else {
             return false;
         };
@@ -152,6 +170,7 @@ impl Scoreboard {
     }
 
     pub fn reset_score(&mut self, p: &ResetScore) {
+        self.touch();
         match &p.objective {
             Some(name) => {
                 if let Some(obj) = self.objectives.get_mut(name) {
@@ -167,6 +186,7 @@ impl Scoreboard {
     }
 
     pub fn apply_team(&mut self, p: &SetPlayerTeam) {
+        self.touch();
         match &p.action {
             TeamAction::Create {
                 parameters,
@@ -240,6 +260,15 @@ impl Scoreboard {
         self.display_objective(DISPLAY_SLOT_SIDEBAR)
     }
 
+    /// The sidebar `member` sees: the slot of their team's colour wins over
+    /// the shared sidebar slot.
+    pub fn sidebar_for(&self, member: &str) -> Option<&Objective> {
+        self.team_of(member)
+            .filter(|team| (0..TEAM_COLOURS).contains(&team.color))
+            .and_then(|team| self.display_objective(DISPLAY_SLOT_TEAM_FIRST + team.color))
+            .or_else(|| self.sidebar())
+    }
+
     pub fn team(&self, name: &str) -> Option<&Team> {
         self.teams.get(name)
     }
@@ -251,6 +280,7 @@ impl Scoreboard {
     }
 
     pub fn clear(&mut self) {
+        self.touch();
         self.objectives.clear();
         self.display_slots.clear();
         self.teams.clear();
@@ -399,10 +429,15 @@ pub struct UiState {
     pub ticking: TickingState,
     pub server_motd: Option<Nbt>,
     pub server_icon: Option<Vec<u8>>,
+    /// Moves with every boss bar packet.
+    pub boss_generation: u64,
+    /// Moves with every tab list header and footer packet.
+    pub tab_generation: u64,
 }
 
 impl UiState {
     pub fn apply_boss_event(&mut self, p: &BossEvent) {
+        self.boss_generation = self.boss_generation.wrapping_add(1);
         match &p.action {
             BossBarAction::Add {
                 title,
@@ -484,6 +519,7 @@ impl UiState {
     }
 
     pub fn apply_tab_list(&mut self, p: &TabList) {
+        self.tab_generation = self.tab_generation.wrapping_add(1);
         self.tab_header = Some(p.header.clone());
         self.tab_footer = Some(p.footer.clone());
     }
@@ -772,5 +808,96 @@ mod tests {
         assert_eq!(ui.tab_footer, Some(text("Bottom")));
         assert_eq!(ui.server_motd, Some(text("Mako")));
         assert_eq!(ui.server_icon.as_deref(), Some(&[1, 2, 3][..]));
+    }
+
+    fn objective(sb: &mut Scoreboard, name: &str) {
+        sb.apply_objective(&SetObjective {
+            name: name.into(),
+            action: ObjectiveAction::Create {
+                display_name: text(name),
+                render_type: 0,
+                number_format: None,
+            },
+        });
+    }
+
+    fn team(sb: &mut Scoreboard, name: &str, color: i32, players: &[&str]) {
+        sb.apply_team(&SetPlayerTeam {
+            name: name.into(),
+            action: TeamAction::Create {
+                parameters: Box::new(TeamParameters {
+                    display_name: text(name),
+                    flags: 0,
+                    name_tag_visibility: 0,
+                    collision_rule: 0,
+                    color,
+                    prefix: text(""),
+                    suffix: text(""),
+                }),
+                players: players.iter().map(|p| (*p).to_string()).collect(),
+            },
+        });
+    }
+
+    #[test]
+    fn a_team_colour_sidebar_wins_for_its_members_only() {
+        let mut sb = Scoreboard::default();
+        objective(&mut sb, "all");
+        objective(&mut sb, "reds");
+        sb.apply_display(&SetDisplayObjective {
+            slot: DISPLAY_SLOT_SIDEBAR,
+            objective: "all".into(),
+        });
+        sb.apply_display(&SetDisplayObjective {
+            slot: DISPLAY_SLOT_TEAM_FIRST + 12,
+            objective: "reds".into(),
+        });
+        team(&mut sb, "red", 12, &["Steve"]);
+        team(&mut sb, "plain", 21, &["Alex"]);
+        assert_eq!(sb.sidebar_for("Steve").unwrap().name, "reds");
+        assert_eq!(sb.sidebar_for("Alex").unwrap().name, "all");
+        assert_eq!(sb.sidebar_for("Nobody").unwrap().name, "all");
+    }
+
+    #[test]
+    fn every_change_moves_the_generations() {
+        let mut sb = Scoreboard::default();
+        let mut seen = sb.generation();
+        let mut moved = |sb: &Scoreboard| {
+            let changed = sb.generation() != seen;
+            seen = sb.generation();
+            changed
+        };
+        objective(&mut sb, "kills");
+        assert!(moved(&sb));
+        sb.apply_score(&SetScore {
+            owner: "Steve".into(),
+            objective: "kills".into(),
+            score: 1,
+            display: None,
+            number_format: None,
+        });
+        assert!(moved(&sb));
+        team(&mut sb, "red", 12, &["Steve"]);
+        assert!(moved(&sb));
+        sb.reset_score(&ResetScore {
+            owner: "Steve".into(),
+            objective: None,
+        });
+        assert!(moved(&sb));
+        assert!(!moved(&sb));
+
+        let mut ui = UiState::default();
+        let (boss, tab) = (ui.boss_generation, ui.tab_generation);
+        ui.apply_boss_event(&BossEvent {
+            uuid: 1,
+            action: BossBarAction::Remove,
+        });
+        ui.apply_tab_list(&TabList {
+            header: text("a"),
+            footer: text("b"),
+        });
+        assert_ne!(ui.boss_generation, boss);
+        assert_ne!(ui.tab_generation, tab);
     }
 }

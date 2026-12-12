@@ -1,0 +1,46 @@
+{
+ "name": "trident_walk",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "food": 20,
+ "hotbar": [
+  {
+   "slot": 0,
+   "item": "minecraft:trident"
+  }
+ ],
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    60
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 6,
+   "keys": "W"
+  },
+  {
+   "ticks": 15,
+   "keys": "WU"
+  },
+  {
+   "ticks": 10,
+   "keys": "W"
+  }
+ ]
+}

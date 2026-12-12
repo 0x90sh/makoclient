@@ -41,6 +41,7 @@ impl TempDir {
             home: Some(self.0.clone()),
             appdata: Some(self.0.clone()),
             minecraft_dir: None,
+            launcher_minecraft_dir: None,
         }
     }
 }

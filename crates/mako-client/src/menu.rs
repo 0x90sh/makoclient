@@ -1,8 +1,9 @@
 use std::borrow::Cow;
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use mako_assets::{Image, MinecraftDir};
@@ -207,11 +208,11 @@ pub enum Ping {
     Pending,
     Online {
         motd: Vec<Span>,
-        online: i32,
-        max: i32,
-        millis: u128,
-        version: String,
-        protocol: i32,
+        online: Option<i32>,
+        max: Option<i32>,
+        millis: Option<u128>,
+        version: Option<String>,
+        protocol: Option<i32>,
         favicon: Option<String>,
     },
     Failed(String),
@@ -330,6 +331,7 @@ pub struct Menu {
     generation: u64,
     results: Receiver<(u64, u64, Ping)>,
     sender: Sender<(u64, u64, Ping)>,
+    live_generation: Arc<AtomicU64>,
     path: Option<PathBuf>,
     username: String,
     profile: Profile,
@@ -481,21 +483,56 @@ enum Action {
     KeepAccount,
 }
 
+const PING_WORKERS: usize = 4;
+
+fn run_pings(
+    jobs: VecDeque<(u64, ServerEntry)>,
+    workers: usize,
+    generation: u64,
+    live: Arc<AtomicU64>,
+    sender: Sender<(u64, u64, Ping)>,
+    ping: impl Fn(&ServerEntry) -> Ping + Send + Sync + 'static,
+) {
+    let count = workers.min(jobs.len());
+    let queue = Arc::new(Mutex::new(jobs));
+    let ping = Arc::new(ping);
+    for _ in 0..count {
+        let queue = Arc::clone(&queue);
+        let live = Arc::clone(&live);
+        let sender = sender.clone();
+        let ping = Arc::clone(&ping);
+        std::thread::spawn(move || {
+            while live.load(Ordering::Acquire) == generation {
+                let job = queue
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .pop_front();
+                let Some((id, entry)) = job else { break };
+                if sender.send((generation, id, ping(&entry))).is_err() {
+                    break;
+                }
+            }
+        });
+    }
+}
+
 fn ping_entry(entry: &ServerEntry, lang: &Translations) -> Ping {
     let target = match Target::parse(&entry.address, "") {
         Ok(t) => t,
         Err(_) => return Ping::Failed("Can't resolve hostname".into()),
     };
-    match mako_protocol::status::ping(&target.host, target.port, PING_TIMEOUT) {
+    let endpoint =
+        mako_protocol::resolve::resolve(&target.host, target.explicit_port.then_some(target.port));
+    match mako_protocol::status::ping(&endpoint.host, endpoint.port, PING_TIMEOUT) {
         Ok(status) => {
             let json = serde_json::to_string(&status.description).unwrap_or_default();
             Ping::Online {
                 motd: chat::parse(&json, lang),
-                online: status.players.online,
-                max: status.players.max,
-                millis: status.latency.as_millis(),
-                version: status.version.name,
-                protocol: status.version.protocol,
+                online: status.players.as_ref().map(|p| p.online),
+                max: status.players.as_ref().map(|p| p.max),
+                millis: status.latency.map(|latency| latency.as_millis()),
+                version: status.version.as_ref().map(|v| v.name.clone()),
+                protocol: status.version.as_ref().map(|v| v.protocol),
                 favicon: status.favicon.filter(|url| favicon::decode(url).is_some()),
             }
         }
@@ -526,6 +563,7 @@ impl Menu {
             generation: 0,
             results,
             sender,
+            live_generation: Arc::new(AtomicU64::new(0)),
             path,
             username: username.to_string(),
             profile: Profile::default(),
@@ -615,6 +653,18 @@ impl Menu {
 
     pub fn reconnect_shown(&self) -> bool {
         self.reconnect_allowed && self.last_server.is_some()
+    }
+
+    pub fn connected_icon_slot(&mut self) -> Option<u16> {
+        let address = self.last_server.as_deref()?;
+        let target = crate::net::Target::parse(address, "").ok()?;
+        let icon = self.servers.iter().find_map(|entry| {
+            let saved = crate::net::Target::parse(&entry.address, "").ok()?;
+            (saved.host.eq_ignore_ascii_case(&target.host) && saved.port == target.port)
+                .then(|| entry.icon.clone())
+                .flatten()
+        })?;
+        self.icons.resolve(&icon)
     }
 
     fn connect_to(&mut self, address: String) -> Option<MenuEvent> {
@@ -756,15 +806,24 @@ impl Menu {
         for slot in &mut self.pings {
             slot.ping = Ping::Pending;
         }
-        for (index, entry) in self.servers.iter().cloned().enumerate() {
-            let sender = self.sender.clone();
-            let generation = self.generation;
-            let id = self.pings[index].id;
-            let lang = Arc::clone(lang);
-            std::thread::spawn(move || {
-                let _ = sender.send((generation, id, ping_entry(&entry, &lang)));
-            });
-        }
+        self.live_generation
+            .store(self.generation, Ordering::Release);
+        let jobs = self
+            .servers
+            .iter()
+            .cloned()
+            .enumerate()
+            .map(|(index, entry)| (self.pings[index].id, entry))
+            .collect();
+        let lang = Arc::clone(lang);
+        run_pings(
+            jobs,
+            PING_WORKERS,
+            self.generation,
+            Arc::clone(&self.live_generation),
+            self.sender.clone(),
+            move |entry| ping_entry(entry, &lang),
+        );
     }
 
     pub fn poll(&mut self, now: Instant) {
@@ -885,14 +944,14 @@ impl Menu {
             bottom: area.y + area.h,
             slot: ROW_H,
             rows: self.slot_count(),
-            bar_x: area.x + area.w + 1.5,
+            bar_x: area.x + area.w + 5.5,
         }
     }
 
     fn rows_area(&self, size: (f32, f32)) -> Rect {
         let area = Self::list_area(size);
         let scroll = self.list(size).clamp(self.scroll).trunc();
-        Rect::new(area.x, area.y - scroll, area.w, area.h)
+        Rect::new(area.x, area.y + 4.0 - scroll, area.w - 4.0, area.h)
     }
 
     fn clamp_scroll(&mut self, size: (f32, f32)) {
@@ -2585,17 +2644,19 @@ impl Menu {
                         true,
                     );
                 }
-                let mismatch = *protocol != mako_protocol::PROTOCOL_VERSION;
+                let mismatch = protocol.is_some_and(|p| p != mako_protocol::PROTOCOL_VERSION);
                 if mismatch {
-                    let width = font.rendered_width(ui, version);
-                    font.draw(
-                        ui,
-                        row.x + row.w - width - COUNT_GAP,
-                        y + 1.0,
-                        version,
-                        rgb(DARK_RED),
-                    );
-                } else {
+                    if let Some(version) = version {
+                        let width = font.rendered_width(ui, version);
+                        font.draw(
+                            ui,
+                            row.x + row.w - width - COUNT_GAP,
+                            y + 1.0,
+                            version,
+                            rgb(DARK_RED),
+                        );
+                    }
+                } else if let (Some(online), Some(max)) = (online, max) {
                     let (online, max) = (online.to_string(), max.to_string());
                     let width = font.rendered_width(ui, &online)
                         + font.rendered_width(ui, "/")
@@ -2609,11 +2670,12 @@ impl Menu {
                     (0, RED)
                 } else {
                     match millis {
-                        m if *m < 150 => (5, 0x55ff55),
-                        m if *m < 300 => (4, 0x55ff55),
-                        m if *m < 600 => (3, 0xffff55),
-                        m if *m < 1000 => (2, 0xffaa00),
-                        _ => (1, RED),
+                        Some(m) if *m < 150 => (5, 0x55ff55),
+                        Some(m) if *m < 300 => (4, 0x55ff55),
+                        Some(m) if *m < 600 => (3, 0xffff55),
+                        Some(m) if *m < 1000 => (2, 0xffaa00),
+                        Some(_) => (1, RED),
+                        None => (0, GRAY),
                     }
                 };
                 self.draw_bars(ui, row, bars, color);
@@ -2777,10 +2839,10 @@ fn ping_hover(ping: &Ping) -> String {
         Ping::Failed(_) => "No connection".into(),
         Ping::Online {
             protocol, millis, ..
-        } => match protocol.cmp(&mako_protocol::PROTOCOL_VERSION) {
-            std::cmp::Ordering::Greater => "Client out of date!".into(),
-            std::cmp::Ordering::Less => "Server out of date!".into(),
-            std::cmp::Ordering::Equal => format!("{millis}ms"),
+        } => match protocol.map(|p| p.cmp(&mako_protocol::PROTOCOL_VERSION)) {
+            Some(std::cmp::Ordering::Greater) => "Client out of date!".into(),
+            Some(std::cmp::Ordering::Less) => "Server out of date!".into(),
+            _ => millis.map_or_else(|| "Latency unknown".into(), |ms| format!("{ms}ms")),
         },
     }
 }
@@ -3714,6 +3776,65 @@ mod tests {
         assert!(matches!(&m.pings[0].ping, Ping::Failed(r) if r == "b"));
     }
 
+    fn pool_entries(n: u64) -> VecDeque<(u64, ServerEntry)> {
+        (0..n)
+            .map(|id| {
+                (
+                    id,
+                    ServerEntry {
+                        name: format!("s{id}"),
+                        address: format!("127.0.0.1:{}", 20000 + id),
+                        icon: None,
+                        packs: PackMode::default(),
+                    },
+                )
+            })
+            .collect()
+    }
+
+    #[test]
+    fn server_pings_run_in_a_small_pool() {
+        use std::sync::atomic::AtomicUsize;
+        let (sender, results) = channel();
+        let running = Arc::new(AtomicUsize::new(0));
+        let peak = Arc::new(AtomicUsize::new(0));
+        let (r, k) = (Arc::clone(&running), Arc::clone(&peak));
+        run_pings(
+            pool_entries(20),
+            PING_WORKERS,
+            1,
+            Arc::new(AtomicU64::new(1)),
+            sender,
+            move |_| {
+                let now = r.fetch_add(1, Ordering::SeqCst) + 1;
+                k.fetch_max(now, Ordering::SeqCst);
+                std::thread::sleep(Duration::from_millis(5));
+                r.fetch_sub(1, Ordering::SeqCst);
+                Ping::Failed("test".into())
+            },
+        );
+        let mut ids: Vec<u64> = (0..20)
+            .map(|_| results.recv_timeout(Duration::from_secs(5)).unwrap().1)
+            .collect();
+        ids.sort_unstable();
+        assert_eq!(ids, (0..20).collect::<Vec<_>>());
+        assert!(peak.load(Ordering::SeqCst) <= PING_WORKERS);
+    }
+
+    #[test]
+    fn a_new_refresh_stops_the_old_ping_round() {
+        let (sender, results) = channel();
+        let live = Arc::new(AtomicU64::new(1));
+        let stop = Arc::clone(&live);
+        run_pings(pool_entries(50), 1, 1, live, sender, move |_| {
+            stop.store(2, Ordering::Release);
+            Ping::Failed("test".into())
+        });
+        let first = results.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert_eq!(first.0, 1);
+        assert!(results.recv_timeout(Duration::from_millis(200)).is_err());
+    }
+
     #[test]
     fn results_from_an_old_generation_are_dropped() {
         let mut m = list_menu(&["A"]);
@@ -3914,11 +4035,11 @@ mod tests {
     fn the_ping_icon_tooltip_names_the_out_of_date_side() {
         let online = |protocol| Ping::Online {
             motd: Vec::new(),
-            online: 1,
-            max: 2,
-            millis: 23,
-            version: "x".into(),
-            protocol,
+            online: Some(1),
+            max: Some(2),
+            millis: Some(23),
+            version: Some("x".into()),
+            protocol: Some(protocol),
             favicon: None,
         };
         let ours = mako_protocol::PROTOCOL_VERSION;
@@ -3941,11 +4062,11 @@ mod tests {
                 id,
                 Ping::Online {
                     motd: Vec::new(),
-                    online: 1,
-                    max: 20,
-                    millis: 12,
-                    version: "1.8.9".into(),
-                    protocol: mako_protocol::PROTOCOL_VERSION,
+                    online: Some(1),
+                    max: Some(20),
+                    millis: Some(12),
+                    version: Some("1.8.9".into()),
+                    protocol: Some(mako_protocol::PROTOCOL_VERSION),
                     favicon: Some(url.clone()),
                 },
             ))

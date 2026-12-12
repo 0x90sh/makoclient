@@ -1,5 +1,7 @@
 use thiserror::Error;
 
+use crate::save::SaveError;
+
 #[derive(Debug, Error)]
 pub enum ServerError {
     #[error("integrated server channel disconnected")]
@@ -14,4 +16,6 @@ pub enum ServerError {
     Archive,
     #[error("arena archive decompress failed")]
     Decompress,
+    #[error("save error: {0}")]
+    Save(#[from] SaveError),
 }

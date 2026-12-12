@@ -1,0 +1,46 @@
+{
+ "name": "knockback_sneaking",
+ "start": {
+  "x": 0.5,
+  "y": 4,
+  "z": 0.5,
+  "yaw": 0,
+  "pitch": 0
+ },
+ "settle": 20,
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    30
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "entities": [],
+ "steps": [
+  {
+   "ticks": 5,
+   "keys": "N"
+  },
+  {
+   "ticks": 1,
+   "keys": "N",
+   "velocity": [
+    0.3,
+    0.36,
+    0.0
+   ]
+  },
+  {
+   "ticks": 25,
+   "keys": "N"
+  }
+ ]
+}

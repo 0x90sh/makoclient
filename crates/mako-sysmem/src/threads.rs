@@ -27,6 +27,7 @@ impl FrameThread {
     }
 }
 
+#[repr(align(128))]
 struct Trace {
     ticks: AtomicU32,
     last: AtomicU32,

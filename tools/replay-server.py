@@ -10,6 +10,8 @@ and then sends the recorded Play packets with their original timing.
 Then run: cargo run -p mako-client -- --connect 127.0.0.1:<port>
 
 Not replayed: Keep Alive, Set Compression, Resource Pack Send and Disconnect.
+Packets the client sent (MAKOREC2 records with direction 1) are read and skipped.
+Both MAKOREC1 and MAKOREC2 files are read.
 The server sends its own Keep Alive every 5 seconds after the recording ends.
 """
 import hashlib
@@ -23,7 +25,10 @@ import uuid
 import zlib
 
 HOST = "127.0.0.1"
-MAGIC = b"MAKOREC1"
+MAGIC_V1 = b"MAKOREC1"
+MAGIC_V2 = b"MAKOREC2"
+SERVER = 0
+CLIENT = 1
 PROTOCOL = 47
 MAX_PACKET = 8 * 1024 * 1024
 MAX_TOTAL = 1 << 30
@@ -95,11 +100,15 @@ def read_frame(sock):
 def load_recording(path):
     with open(path, "rb") as handle:
         raw = handle.read()
-    if raw[: len(MAGIC)] != MAGIC:
+    if raw[:8] == MAGIC_V1:
+        header = 8
+    elif raw[:8] == MAGIC_V2:
+        header = 9
+    else:
         raise SystemExit(f"{path} is not a Mako packet recording")
     inflater = zlib.decompressobj()
     data = bytearray()
-    pending = raw[len(MAGIC):]
+    pending = raw[8:]
     try:
         while len(data) <= MAX_TOTAL and not inflater.eof:
             chunk = inflater.decompress(pending, 1 << 20)
@@ -116,20 +125,26 @@ def load_recording(path):
         raise SystemExit(f"recording is for protocol {protocol}, this tool replays {PROTOCOL}")
     records = []
     pos = 4
-    while pos + 8 <= len(data):
-        time_ms, length = struct.unpack_from("<II", data, pos)
-        pos += 8
+    while pos + header <= len(data):
+        if header == 9:
+            time_ms, direction, length = struct.unpack_from("<IBI", data, pos)
+        else:
+            time_ms, length = struct.unpack_from("<II", data, pos)
+            direction = SERVER
+        pos += header
+        if direction not in (SERVER, CLIENT):
+            raise SystemExit(f"recording has an unknown direction {direction} at offset {pos}")
         if length == 0 or length > MAX_PACKET:
             raise SystemExit(f"recording has a packet of {length} bytes at offset {pos}")
         if pos + length > len(data):
             break
-        records.append((time_ms, bytes(data[pos : pos + length])))
+        records.append((time_ms, direction, bytes(data[pos : pos + length])))
         pos += length
     return records
 
 
 def own_entity_id(records):
-    for _, payload in records:
+    for _, _, payload in records:
         packet_id, pos = parse_varint(payload, 0)
         if packet_id == JOIN_GAME and len(payload) >= pos + 4:
             return struct.unpack_from(">i", payload, pos)[0]
@@ -171,7 +186,7 @@ def play(sock, records, fast):
     threading.Thread(target=drain, args=(sock,), daemon=True).start()
     start = time.monotonic()
     sent = 0
-    for time_ms, payload in records:
+    for time_ms, _, payload in records:
         packet_id, _ = parse_varint(payload, 0)
         if packet_id in SKIPPED:
             continue
@@ -219,7 +234,7 @@ def main():
     files = [a for i, a in enumerate(args) if not a.startswith("--") and (i == 0 or args[i - 1] != "--port")]
     if len(files) != 1:
         raise SystemExit(__doc__)
-    records = load_recording(files[0])
+    records = [record for record in load_recording(files[0]) if record[1] == SERVER]
     if not records:
         raise SystemExit("recording has no packets")
     entity = own_entity_id(records)

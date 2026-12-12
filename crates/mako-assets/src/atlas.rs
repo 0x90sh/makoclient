@@ -37,7 +37,10 @@ fn pack_with_limit(mut tiles: Vec<(String, Image)>, max_size: u32) -> Result<Blo
             continue;
         }
         let opaque_name = format!("{name}_opaque");
-        if frames.iter().any(|(n, _)| *n == opaque_name) {
+        if frames
+            .binary_search_by(|(n, _)| n.as_str().cmp(opaque_name.as_str()))
+            .is_ok()
+        {
             continue;
         }
         let mut image = frame.clone();
@@ -116,6 +119,17 @@ fn first_frame(image: Image) -> Option<Image> {
 }
 
 fn blit_scaled(dst: &mut [u8], dst_width: u32, src: &Image, tile_size: u32, x0: u32, y0: u32) {
+    if src.width == tile_size && src.height >= tile_size {
+        let row_bytes = tile_size as usize * 4;
+        let dst_stride = dst_width as usize * 4;
+        let x_bytes = x0 as usize * 4;
+        for y in 0..tile_size as usize {
+            let s = y * row_bytes;
+            let d = (y0 as usize + y) * dst_stride + x_bytes;
+            dst[d..d + row_bytes].copy_from_slice(&src.rgba[s..s + row_bytes]);
+        }
+        return;
+    }
     let sw = u64::from(src.width);
     let ts = u64::from(tile_size);
     for y in 0..tile_size {

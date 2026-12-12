@@ -117,6 +117,38 @@ impl Aabb {
             && z <= self.max_z
     }
 
+    /// Where the segment from `from` to `to` first enters the box, as a fraction of the
+    /// segment from 0 to 1. A start inside the box is not a hit; callers test that with
+    /// `contains_point` first.
+    pub fn clip(&self, from: [f64; 3], to: [f64; 3]) -> Option<f64> {
+        let mut enter = 0.0_f64;
+        let mut leave = 1.0_f64;
+        let lows = [self.min_x, self.min_y, self.min_z];
+        let highs = [self.max_x, self.max_y, self.max_z];
+        for axis in 0..3 {
+            let delta = to[axis] - from[axis];
+            if delta.abs() < 1.0e-12 {
+                if from[axis] < lows[axis] || from[axis] > highs[axis] {
+                    return None;
+                }
+                continue;
+            }
+            let near = (lows[axis] - from[axis]) / delta;
+            let far = (highs[axis] - from[axis]) / delta;
+            let (near, far) = if near <= far {
+                (near, far)
+            } else {
+                (far, near)
+            };
+            enter = enter.max(near);
+            leave = leave.min(far);
+            if enter > leave {
+                return None;
+            }
+        }
+        Some(enter)
+    }
+
     pub fn closest_point(&self, x: f64, y: f64, z: f64) -> [f64; 3] {
         [
             x.clamp(self.min_x, self.max_x),

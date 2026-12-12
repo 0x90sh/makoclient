@@ -1,0 +1,49 @@
+{
+ "name": "reach_mob_chicken_down",
+ "start": {
+  "x": 0.5,
+  "y": 4,
+  "z": 0.5,
+  "yaw": 0,
+  "pitch": 35.0
+ },
+ "settle": 20,
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    30
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "entities": [
+  {
+   "type": "mob",
+   "x": 0.5,
+   "y": 4,
+   "z": 2.6,
+   "name": "minecraft:chicken"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 5,
+   "keys": ""
+  },
+  {
+   "ticks": 1,
+   "keys": "L"
+  },
+  {
+   "ticks": 20,
+   "keys": ""
+  }
+ ]
+}

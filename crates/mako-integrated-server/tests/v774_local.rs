@@ -10,6 +10,7 @@ use mako_protocol::v774::configuration::clientbound as cfg_cb;
 use mako_protocol::v774::configuration::serverbound as cfg_sb;
 use mako_protocol::v774::entities::clientbound::AcknowledgeBlockChange;
 use mako_protocol::v774::entities::serverbound::PlayerAction;
+use mako_protocol::v774::hud::clientbound as hud_cb;
 use mako_protocol::v774::login::{LoginAcknowledged, LoginStart, LoginSuccess};
 use mako_protocol::v774::play::BlockPos;
 use mako_protocol::v774::play::clientbound as play_cb;
@@ -116,6 +117,15 @@ impl Client {
         self.send(&play_sb::PlayerLoaded);
     }
 
+    fn expect_level_event(&mut self) -> hud_cb::LevelEvent {
+        loop {
+            let payload = self.next();
+            if packet_id(&payload).unwrap() == hud_cb::LevelEvent::ID {
+                return hud_cb::LevelEvent::decode(&payload).unwrap();
+            }
+        }
+    }
+
     fn pump_until_block(&mut self, pos: BlockPos, state: u32) {
         loop {
             let payload = self.next();
@@ -172,6 +182,13 @@ fn breaking_a_block_reaches_the_client_and_a_second_player() {
         first.world.block(2, -61, 1),
         Some(FlatBlocks::default().grass)
     );
+    for client in [&mut first, &mut second] {
+        let event = client.expect_level_event();
+        assert_eq!(event.event, 2001);
+        assert_eq!(event.location, BlockPos { x: 1, y: -61, z: 1 });
+        assert_eq!(event.data, FlatBlocks::default().grass as i32);
+        assert!(!event.global);
+    }
     loop {
         if first.acknowledged.contains(&5) {
             break;

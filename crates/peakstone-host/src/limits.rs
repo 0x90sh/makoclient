@@ -43,6 +43,12 @@ pub struct Limits {
     pub skin_mesh_fuel: u64,
     /// Boxes one `build-skin-mesh` may add; more are dropped. Default 4096.
     pub skin_boxes: u32,
+    /// RGBA canvas draws in one `render`; more are dropped. Default 4.
+    pub rgba_draws_per_render: u32,
+    /// Largest width or height of one `hud.draw-rgba` texture, in pixels. Default 256.
+    pub max_rgba_side: u32,
+    /// Fuel for each `update-camera`. Default 500 000.
+    pub camera_fuel: u64,
 }
 
 impl Default for Limits {
@@ -60,6 +66,9 @@ impl Default for Limits {
             draws_per_render: 1000,
             skin_mesh_fuel: 30_000_000,
             skin_boxes: 4096,
+            rgba_draws_per_render: 4,
+            max_rgba_side: 256,
+            camera_fuel: 500_000,
         }
     }
 }

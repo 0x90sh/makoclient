@@ -88,6 +88,8 @@ import net.minecraft.network.packet.c2s.play.PlayerInputC2SPacket;
 import net.minecraft.network.packet.c2s.play.PlayerMoveC2SPacket;
 import net.minecraft.network.packet.c2s.play.UpdatePlayerAbilitiesC2SPacket;
 import net.minecraft.network.packet.s2c.play.BlockUpdateS2CPacket;
+import net.minecraft.network.packet.s2c.play.EntityPositionS2CPacket;
+import net.minecraft.network.packet.s2c.play.EntityS2CPacket;
 import net.minecraft.network.packet.s2c.play.ChatMessageS2CPacket;
 import net.minecraft.network.packet.s2c.play.ChunkDeltaUpdateS2CPacket;
 import net.minecraft.network.packet.s2c.play.CloseScreenS2CPacket;
@@ -154,6 +156,7 @@ public final class Oracle {
 	private boolean capturing;
 	private final List<Entity> targets = new ArrayList<>();
 	private Entity mounted;
+	private Map<String, Object> attachRecord;
 	private final List<Integer> spawnedEntities = new ArrayList<>();
 	private List<Map<String, Object>> boxes;
 	private boolean combat;
@@ -885,6 +888,9 @@ public final class Oracle {
 					player.startRiding(boat);
 				});
 			}
+			if (event.dismount != null) {
+				server.submit(() -> serverPlayer(mc).startRiding(null));
+			}
 			if (event.gamemode != null) {
 				LevelInfo.GameMode mode = LevelInfo.GameMode.byName(event.gamemode);
 				abilitiesTouched = true;
@@ -929,6 +935,40 @@ public final class Oracle {
 					throw new IllegalStateException(e);
 				}
 				mc.getNetworkHandler().onEntityTrackerUpdate(packet);
+			}
+			if (event.selfMove != null) {
+				Scenario.SelfMove spec = event.selfMove;
+				PacketByteBuf buf = new PacketByteBuf(Unpooled.buffer());
+				writeVarInt(buf, mc.player.getEntityId());
+				Map<String, Object> before = positionBits(mc.player);
+				try {
+					if (spec.teleport != null) {
+						buf.writeInt(spec.teleport[0]);
+						buf.writeInt(spec.teleport[1]);
+						buf.writeInt(spec.teleport[2]);
+						buf.writeByte(spec.yaw);
+						buf.writeByte(spec.pitch);
+						buf.writeBoolean(spec.onGround);
+						EntityPositionS2CPacket packet = new EntityPositionS2CPacket();
+						packet.read(buf);
+						packet.apply(mc.getNetworkHandler());
+					} else {
+						buf.writeByte(spec.delta[0]);
+						buf.writeByte(spec.delta[1]);
+						buf.writeByte(spec.delta[2]);
+						buf.writeBoolean(spec.onGround);
+						EntityS2CPacket.MoveRelative packet = new EntityS2CPacket.MoveRelative();
+						packet.read(buf);
+						packet.apply(mc.getNetworkHandler());
+					}
+				} catch (IOException e) {
+					throw new IllegalStateException(e);
+				}
+				Map<String, Object> r = new LinkedHashMap<>();
+				r.put("type", "self_move");
+				r.put("player_before", before);
+				r.put("player_after", positionBits(mc.player));
+				received.add(r);
 			}
 			if (event.serverSpeed != null) {
 				Scenario.ServerSpeed spec = event.serverSpeed;
@@ -1444,6 +1484,46 @@ public final class Oracle {
 		r.put("id", id);
 		r.put("wire", packetWire(packet));
 		received.add(r);
+	}
+
+	public void receivedAttach(Packet<?> packet) {
+		int before = received.size();
+		receivedWire(0x1B, packet);
+		if (received.size() == before) {
+			return;
+		}
+		MinecraftClient mc = MinecraftClient.getInstance();
+		if (mc.player == null) {
+			return;
+		}
+		attachRecord = received.get(before);
+		attachRecord.put("player_before", positionBits(mc.player));
+		Entity vehicle = mc.player.vehicle;
+		if (vehicle != null) {
+			Map<String, Object> v = positionBits(vehicle);
+			v.put("min_y", bits(vehicle.getBoundingBox().minY));
+			v.put("height", Integer.toHexString(Float.floatToRawIntBits(vehicle.height)));
+			attachRecord.put("vehicle", v);
+		}
+	}
+
+	public void afterAttach() {
+		if (attachRecord == null) {
+			return;
+		}
+		MinecraftClient mc = MinecraftClient.getInstance();
+		if (mc.player != null) {
+			attachRecord.put("player_after", positionBits(mc.player));
+		}
+		attachRecord = null;
+	}
+
+	private static Map<String, Object> positionBits(Entity e) {
+		Map<String, Object> p = new LinkedHashMap<>();
+		p.put("x", bits(e.x));
+		p.put("y", bits(e.y));
+		p.put("z", bits(e.z));
+		return p;
 	}
 
 	public void afterTeleport() {

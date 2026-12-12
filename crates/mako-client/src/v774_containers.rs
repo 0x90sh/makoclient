@@ -1,0 +1,2364 @@
+//! The 1.21.11 block container screens: chests and barrels (9xN), ender
+//! chests, shulker boxes, hoppers, dispensers and droppers, the crafter, the
+//! furnace family, anvil, enchanting table, brewing stand, beacon,
+//! grindstone, stonecutter, loom, cartography and smithing tables.
+//!
+//! Layouts follow the vanilla screens slot for slot; the backgrounds and
+//! sprites are read from the player's own 1.21.11 jar into a band of the GUI
+//! atlas the HUD does not use. Clicks on plain storage are applied at once
+//! (shared math in `InventoryState`); everything else waits for the server.
+
+use std::collections::HashMap;
+use std::time::Instant;
+
+use mako_assets::{Image, VersionJar, decode_png};
+use mako_protocol::v774::PlaySender;
+use mako_protocol::v774::containers::clientbound::DeclareRecipes;
+use mako_protocol::v774::containers::serverbound::SetBeaconEffect;
+use mako_protocol::v774::entities::serverbound::{CloseContainer, ContainerClick};
+use mako_protocol::v774::play::serverbound::{
+    ContainerButtonClick, ContainerSlotStateChanged, NameItem,
+};
+use mako_protocol::v774::slot::{DataComponent, HolderSet, Slot};
+use mako_render::{Renderer, Ui, Weight, rgb, rgba};
+use mako_world_v774::{InventoryState, ItemRegistry, MenuKind, RegistryLookups, ReportNames};
+use winit::keyboard::KeyCode;
+
+use crate::v774_game::hashed;
+use crate::v774_hud::{IconResolver, SlotIcon, effect_icon, effect_src, item_icon, slot_icon};
+
+const SHEET: u32 = 256;
+const SHEET_TOP: u32 = 256;
+const SHEET_COLUMNS: u32 = 4;
+const SPRITE_TOP: u32 = 1536;
+const SPRITE_BOTTOM: u32 = 1792;
+const ATLAS_WIDTH: u32 = 1024;
+
+const CELL: f32 = 16.0;
+const TEXT_SIZE: f32 = 10.0;
+const TEXT: u32 = 0x404040;
+const WHITE: u32 = 0xffffff;
+const COUNT_RIGHT: f32 = 17.0;
+const COUNT_CENTER_Y: f32 = 12.5;
+const COUNT_SHADOW: u32 = 0x3f3f3f;
+const MODE_PICKUP: i32 = 0;
+const MODE_QUICK_MOVE: i32 = 1;
+const MODE_SWAP: i32 = 2;
+const MODE_THROW: i32 = 4;
+const OUTSIDE: i16 = -999;
+const OFFHAND_BUTTON: i8 = 40;
+const MAX_NAME_CHARS: usize = 50;
+const MAX_ANVIL_COST: i32 = 40;
+const INVENTORY_LABEL_FROM_BOTTOM: f32 = 94.0;
+const STONECUTTER_COLUMNS: usize = 4;
+const STONECUTTER_ROWS: usize = 3;
+const STONECUTTER_VISIBLE: usize = STONECUTTER_COLUMNS * STONECUTTER_ROWS;
+const STONECUTTER_TRACK: f32 = 41.0;
+const BUBBLES: [u32; 7] = [29, 24, 20, 16, 11, 6, 0];
+const BEACON_PAYMENT: [(&str, f32); 5] = [
+    ("minecraft:netherite_ingot", 20.0),
+    ("minecraft:emerald", 41.0),
+    ("minecraft:diamond", 63.0),
+    ("minecraft:gold_ingot", 86.0),
+    ("minecraft:iron_ingot", 108.0),
+];
+const BEACON_EFFECTS: [&str; 6] = [
+    "minecraft:speed",
+    "minecraft:haste",
+    "minecraft:resistance",
+    "minecraft:jump_boost",
+    "minecraft:strength",
+    "minecraft:regeneration",
+];
+/// Primary beacon buttons per pyramid tier, as indexes into `BEACON_EFFECTS`.
+const BEACON_TIERS: [&[usize]; 3] = [&[0, 1], &[2, 3], &[4]];
+const REGENERATION: usize = 5;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Background {
+    Generic54,
+    ShulkerBox,
+    Dispenser,
+    Crafter,
+    Hopper,
+    Furnace,
+    BlastFurnace,
+    Smoker,
+    Anvil,
+    Beacon,
+    BrewingStand,
+    EnchantingTable,
+    Grindstone,
+    Loom,
+    Smithing,
+    CartographyTable,
+    Stonecutter,
+}
+
+const BACKGROUNDS: [&str; 17] = [
+    "generic_54",
+    "shulker_box",
+    "dispenser",
+    "crafter",
+    "hopper",
+    "furnace",
+    "blast_furnace",
+    "smoker",
+    "anvil",
+    "beacon",
+    "brewing_stand",
+    "enchanting_table",
+    "grindstone",
+    "loom",
+    "smithing",
+    "cartography_table",
+    "stonecutter",
+];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Sprite {
+    FurnaceLit,
+    FurnaceBurn,
+    BlastFurnaceLit,
+    BlastFurnaceBurn,
+    SmokerLit,
+    SmokerBurn,
+    BrewFuel,
+    BrewProgress,
+    BrewBubbles,
+    AnvilField,
+    AnvilFieldDisabled,
+    AnvilError,
+    GrindstoneError,
+    SmithingError,
+    EnchantSlot,
+    EnchantSlotDisabled,
+    EnchantSlotHighlighted,
+    Level1,
+    Level2,
+    Level3,
+    Level1Disabled,
+    Level2Disabled,
+    Level3Disabled,
+    Recipe,
+    RecipeSelected,
+    RecipeHighlighted,
+    StonecutterScroller,
+    StonecutterScrollerDisabled,
+    LoomScrollerDisabled,
+    CrafterDisabled,
+    CrafterPowered,
+    CrafterUnpowered,
+    BeaconButton,
+    BeaconButtonSelected,
+    BeaconButtonHighlighted,
+    BeaconButtonDisabled,
+    BeaconConfirm,
+    BeaconCancel,
+    HighlightBack,
+    HighlightFront,
+}
+
+const SPRITES: [(&str, u32, u32); 40] = [
+    ("furnace/lit_progress", 14, 14),
+    ("furnace/burn_progress", 24, 16),
+    ("blast_furnace/lit_progress", 14, 14),
+    ("blast_furnace/burn_progress", 24, 16),
+    ("smoker/lit_progress", 14, 14),
+    ("smoker/burn_progress", 24, 16),
+    ("brewing_stand/fuel_length", 18, 4),
+    ("brewing_stand/brew_progress", 9, 28),
+    ("brewing_stand/bubbles", 12, 29),
+    ("anvil/text_field", 110, 16),
+    ("anvil/text_field_disabled", 110, 16),
+    ("anvil/error", 28, 21),
+    ("grindstone/error", 28, 21),
+    ("smithing/error", 28, 21),
+    ("enchanting_table/enchantment_slot", 108, 19),
+    ("enchanting_table/enchantment_slot_disabled", 108, 19),
+    ("enchanting_table/enchantment_slot_highlighted", 108, 19),
+    ("enchanting_table/level_1", 16, 16),
+    ("enchanting_table/level_2", 16, 16),
+    ("enchanting_table/level_3", 16, 16),
+    ("enchanting_table/level_1_disabled", 16, 16),
+    ("enchanting_table/level_2_disabled", 16, 16),
+    ("enchanting_table/level_3_disabled", 16, 16),
+    ("stonecutter/recipe", 16, 18),
+    ("stonecutter/recipe_selected", 16, 18),
+    ("stonecutter/recipe_highlighted", 16, 18),
+    ("stonecutter/scroller", 12, 15),
+    ("stonecutter/scroller_disabled", 12, 15),
+    ("loom/scroller_disabled", 12, 15),
+    ("crafter/disabled_slot", 18, 18),
+    ("crafter/powered_redstone", 16, 16),
+    ("crafter/unpowered_redstone", 16, 16),
+    ("beacon/button", 22, 22),
+    ("beacon/button_selected", 22, 22),
+    ("beacon/button_highlighted", 22, 22),
+    ("beacon/button_disabled", 22, 22),
+    ("beacon/confirm", 18, 18),
+    ("beacon/cancel", 18, 18),
+    ("slot_highlight_back", 24, 24),
+    ("slot_highlight_front", 24, 24),
+];
+
+const CONTAINER_TEXTURES: &str = "assets/minecraft/textures/gui/container/";
+const CONTAINER_SPRITES: &str = "assets/minecraft/textures/gui/sprites/container/";
+
+/// The atlas cell of every background sheet, left to right, four per row.
+fn sheet_origin(index: usize) -> (u32, u32) {
+    let index = index as u32;
+    (
+        (index % SHEET_COLUMNS) * SHEET,
+        SHEET_TOP + (index / SHEET_COLUMNS) * SHEET,
+    )
+}
+
+/// Shelf-packs the container sprites into the band below the sheets.
+fn sprite_origins() -> [Option<(u32, u32)>; SPRITES.len()] {
+    let mut origins = [None; SPRITES.len()];
+    let (mut x, mut y, mut shelf) = (0, SPRITE_TOP, 0);
+    for (origin, &(_, w, h)) in origins.iter_mut().zip(SPRITES.iter()) {
+        if x + w > ATLAS_WIDTH {
+            x = 0;
+            y += shelf + 1;
+            shelf = 0;
+        }
+        if y + h > SPRITE_BOTTOM {
+            break;
+        }
+        *origin = Some((x, y));
+        x += w + 1;
+        shelf = shelf.max(h);
+    }
+    origins
+}
+
+/// Container backgrounds and sprites from the player's jar, with the
+/// `minecraft:mob_effect` ids the beacon sends.
+pub struct ContainerTextures {
+    sheets: [Option<[f32; 4]>; BACKGROUNDS.len()],
+    sprites: [Option<[f32; 4]>; SPRITES.len()],
+    uploads: Vec<(u32, u32, Image)>,
+    beacon_effects: [Option<i32>; BEACON_EFFECTS.len()],
+}
+
+impl ContainerTextures {
+    pub fn empty() -> Self {
+        Self {
+            sheets: [None; BACKGROUNDS.len()],
+            sprites: [None; SPRITES.len()],
+            uploads: Vec::new(),
+            beacon_effects: [None; BEACON_EFFECTS.len()],
+        }
+    }
+
+    pub fn load(jar: &mut VersionJar, effects: Option<&ReportNames>) -> Self {
+        let mut textures = Self::empty();
+        let mut read = |path: &str, w: u32, h: u32| -> Option<Image> {
+            match jar.read(path).and_then(|bytes| decode_png(&bytes)) {
+                Ok(image) if image.width == w && image.height == h => Some(image),
+                Ok(image) => {
+                    log::warn!(
+                        "container texture {path} is {}x{}, expected {w}x{h}",
+                        image.width,
+                        image.height
+                    );
+                    None
+                }
+                Err(error) => {
+                    log::warn!("cannot read the container texture {path}: {error}");
+                    None
+                }
+            }
+        };
+        for (index, name) in BACKGROUNDS.iter().enumerate() {
+            let path = format!("{CONTAINER_TEXTURES}{name}.png");
+            if let Some(image) = read(&path, SHEET, SHEET) {
+                let (x, y) = sheet_origin(index);
+                textures.sheets[index] = Some([x as f32, y as f32, 0.0, 0.0]);
+                textures.uploads.push((x, y, image));
+            }
+        }
+        for (index, origin) in sprite_origins().into_iter().enumerate() {
+            let (name, w, h) = SPRITES[index];
+            let Some((x, y)) = origin else {
+                continue;
+            };
+            let path = format!("{CONTAINER_SPRITES}{name}.png");
+            if let Some(image) = read(&path, w, h) {
+                textures.sprites[index] = Some([x as f32, y as f32, w as f32, h as f32]);
+                textures.uploads.push((x, y, image));
+            }
+        }
+        if let Some(effects) = effects {
+            for (id, name) in textures.beacon_effects.iter_mut().zip(BEACON_EFFECTS) {
+                *id = (0..effects.len() as i32).find(|&i| effects.name(i) == Some(name));
+            }
+        }
+        textures
+    }
+
+    pub fn upload(&self, renderer: &Renderer) {
+        for (x, y, image) in &self.uploads {
+            if !renderer.set_gui_region(*x, *y, image) {
+                log::warn!("cannot upload a container texture at {x},{y}");
+            }
+        }
+    }
+
+    fn sheet(&self, background: Background) -> Option<[f32; 4]> {
+        self.sheets[background as usize]
+    }
+
+    fn sprite(&self, sprite: Sprite) -> Option<[f32; 4]> {
+        self.sprites[sprite as usize]
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Title {
+    At(f32, f32),
+    Centered(f32),
+    Hidden,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Frame {
+    background: Background,
+    width: f32,
+    height: f32,
+    title: Title,
+    /// The first main inventory slot; the hotbar sits 58 lower.
+    inventory: (f32, f32),
+    inventory_label: bool,
+}
+
+const fn frame(background: Background, title: Title) -> Frame {
+    Frame {
+        background,
+        width: 176.0,
+        height: 166.0,
+        title,
+        inventory: (8.0, 84.0),
+        inventory_label: true,
+    }
+}
+
+const LEFT: Title = Title::At(8.0, 6.0);
+const CENTERED: Title = Title::Centered(6.0);
+
+/// The vanilla frame of a menu; `None` for menus this screen does not draw
+/// (the crafting table, lectern and merchant have their own screens).
+fn frame_of(kind: MenuKind) -> Option<Frame> {
+    Some(match kind {
+        MenuKind::Generic { rows } => {
+            let rows = f32::from(rows);
+            Frame {
+                height: 114.0 + rows * 18.0,
+                inventory: (8.0, rows * 18.0 + 31.0),
+                ..frame(Background::Generic54, LEFT)
+            }
+        }
+        MenuKind::ShulkerBox => frame(Background::ShulkerBox, LEFT),
+        MenuKind::Generic3x3 => frame(Background::Dispenser, CENTERED),
+        MenuKind::Crafter => frame(Background::Crafter, CENTERED),
+        MenuKind::Hopper => Frame {
+            height: 133.0,
+            inventory: (8.0, 51.0),
+            ..frame(Background::Hopper, LEFT)
+        },
+        MenuKind::Furnace => frame(Background::Furnace, CENTERED),
+        MenuKind::BlastFurnace => frame(Background::BlastFurnace, CENTERED),
+        MenuKind::Smoker => frame(Background::Smoker, CENTERED),
+        MenuKind::Anvil => frame(Background::Anvil, Title::At(60.0, 6.0)),
+        MenuKind::Beacon => Frame {
+            width: 230.0,
+            height: 219.0,
+            inventory: (36.0, 137.0),
+            inventory_label: false,
+            ..frame(Background::Beacon, Title::Hidden)
+        },
+        MenuKind::BrewingStand => frame(Background::BrewingStand, CENTERED),
+        MenuKind::Enchantment => frame(Background::EnchantingTable, LEFT),
+        MenuKind::Grindstone => frame(Background::Grindstone, LEFT),
+        MenuKind::Loom => frame(Background::Loom, Title::At(8.0, 4.0)),
+        MenuKind::Smithing => frame(Background::Smithing, Title::At(44.0, 15.0)),
+        MenuKind::CartographyTable => frame(Background::CartographyTable, LEFT),
+        MenuKind::Stonecutter => frame(Background::Stonecutter, Title::At(8.0, 5.0)),
+        MenuKind::Crafting | MenuKind::Lectern | MenuKind::Merchant => return None,
+    })
+}
+
+/// The item position of `menu` slot inside the panel.
+fn slot_pos(kind: MenuKind, frame: &Frame, menu: usize) -> Option<(f32, f32)> {
+    if menu >= kind.total_slots() {
+        return None;
+    }
+    if let Some(storage) = kind.player_storage()
+        && storage.contains(&menu)
+    {
+        let i = menu - storage.start;
+        let (x, y) = frame.inventory;
+        return Some(if i < 27 {
+            (x + (i % 9) as f32 * 18.0, y + (i / 9) as f32 * 18.0)
+        } else {
+            (x + (i - 27) as f32 * 18.0, y + 58.0)
+        });
+    }
+    let grid = |x: f32, y: f32, columns: usize| {
+        Some((
+            x + (menu % columns) as f32 * 18.0,
+            y + (menu / columns) as f32 * 18.0,
+        ))
+    };
+    let fixed = |table: &[(f32, f32)]| table.get(menu).copied();
+    match kind {
+        MenuKind::Generic { .. } | MenuKind::ShulkerBox => grid(8.0, 18.0, 9),
+        MenuKind::Generic3x3 => grid(62.0, 17.0, 3),
+        MenuKind::Crafter if menu < 9 => grid(26.0, 17.0, 3),
+        MenuKind::Crafter => (Some(menu) == kind.result_slot()).then_some((134.0, 35.0)),
+        MenuKind::Hopper => grid(44.0, 20.0, 5),
+        MenuKind::Furnace | MenuKind::BlastFurnace | MenuKind::Smoker => {
+            fixed(&[(56.0, 17.0), (56.0, 53.0), (116.0, 35.0)])
+        }
+        MenuKind::Anvil => fixed(&[(27.0, 47.0), (76.0, 47.0), (134.0, 47.0)]),
+        MenuKind::Beacon => fixed(&[(136.0, 110.0)]),
+        MenuKind::BrewingStand => fixed(&[
+            (56.0, 51.0),
+            (79.0, 58.0),
+            (102.0, 51.0),
+            (79.0, 17.0),
+            (17.0, 17.0),
+        ]),
+        MenuKind::Enchantment => fixed(&[(15.0, 47.0), (35.0, 47.0)]),
+        MenuKind::Grindstone => fixed(&[(49.0, 19.0), (49.0, 40.0), (129.0, 34.0)]),
+        MenuKind::Loom => fixed(&[(13.0, 26.0), (33.0, 26.0), (23.0, 45.0), (143.0, 57.0)]),
+        MenuKind::Smithing => fixed(&[(8.0, 48.0), (26.0, 48.0), (44.0, 48.0), (98.0, 48.0)]),
+        MenuKind::CartographyTable => fixed(&[(15.0, 15.0), (15.0, 52.0), (145.0, 39.0)]),
+        MenuKind::Stonecutter => fixed(&[(20.0, 33.0), (143.0, 33.0)]),
+        MenuKind::Crafting | MenuKind::Lectern | MenuKind::Merchant => None,
+    }
+}
+
+fn origin(frame: &Frame, size: (f32, f32)) -> (f32, f32) {
+    (
+        ((size.0 - frame.width) / 2.0).floor(),
+        ((size.1 - frame.height) / 2.0).floor(),
+    )
+}
+
+fn inside(point: (f32, f32), x: f32, y: f32, w: f32, h: f32) -> bool {
+    point.0 >= x && point.0 < x + w && point.1 >= y && point.1 < y + h
+}
+
+/// The slot under `point` (panel coordinates). Vanilla's hover box reaches
+/// one pixel around the 16x16 item.
+fn slot_at(kind: MenuKind, frame: &Frame, point: (f32, f32)) -> Option<usize> {
+    (0..kind.total_slots()).find(|&menu| {
+        slot_pos(kind, frame, menu)
+            .is_some_and(|(x, y)| inside(point, x - 1.0, y - 1.0, 18.0, 18.0))
+    })
+}
+
+/// A packet a container screen wants sent; `Close` also leaves the screen.
+#[derive(Debug, Clone, PartialEq)]
+pub enum ContainerPacket {
+    Click(ContainerClick),
+    Button(ContainerButtonClick),
+    Rename(NameItem),
+    Beacon(SetBeaconEffect),
+    SlotState(ContainerSlotStateChanged),
+    Close(CloseContainer),
+}
+
+impl ContainerPacket {
+    pub fn send(&self, sender: &PlaySender) -> mako_protocol::Result<()> {
+        match self {
+            Self::Click(p) => sender.send(p),
+            Self::Button(p) => sender.send(p),
+            Self::Rename(p) => sender.send(p),
+            Self::Beacon(p) => sender.send(p),
+            Self::SlotState(p) => sender.send(p),
+            Self::Close(p) => sender.send(p),
+        }
+    }
+}
+
+/// A number written once and redrawn every frame without formatting.
+#[derive(Debug, Default)]
+struct NumberText {
+    value: Option<i32>,
+    text: String,
+}
+
+impl NumberText {
+    fn get(&mut self, value: i32, pattern: &str) -> &str {
+        if self.value != Some(value) {
+            self.value = Some(value);
+            self.text.clear();
+            let number = value.to_string();
+            if pattern.is_empty() {
+                self.text.push_str(&number);
+            } else {
+                self.text
+                    .push_str(&pattern.replace("%1$s", &number).replace("%s", &number));
+            }
+        }
+        &self.text
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PlayerView {
+    pub xp_level: i32,
+    pub creative: bool,
+}
+
+pub struct ContainerScreen {
+    open: Option<(i32, MenuKind)>,
+    title: String,
+    inventory_label: String,
+    cost_pattern: String,
+    too_expensive: String,
+    primary_label: String,
+    secondary_label: String,
+    icons: Vec<SlotIcon>,
+    recipe_icons: [SlotIcon; STONECUTTER_VISIBLE],
+    payment_icons: [SlotIcon; BEACON_PAYMENT.len()],
+    mouse: (f32, f32),
+    size: (f32, f32),
+    started: Instant,
+    name: String,
+    default_name: String,
+    name_focused: bool,
+    anvil_input: Option<Slot>,
+    anvil_cost: NumberText,
+    enchant_costs: [NumberText; 3],
+    stonecutter: Vec<(HolderSet, Option<(i32, i32)>)>,
+    stonecutter_input: Option<i32>,
+    stonecutter_list: Vec<(i32, i32)>,
+    stonecutter_row: usize,
+    scrolling: bool,
+    beacon_seen: (i16, i16),
+    beacon_primary: Option<i32>,
+    beacon_secondary: Option<i32>,
+}
+
+impl Default for ContainerScreen {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+fn translate(language: &HashMap<String, String>, key: &str, fallback: &str) -> String {
+    language
+        .get(key)
+        .cloned()
+        .unwrap_or_else(|| fallback.to_string())
+}
+
+fn item_label(
+    item_id: i32,
+    lookups: &RegistryLookups,
+    items: &ItemRegistry,
+    language: &HashMap<String, String>,
+) -> String {
+    let name = lookups
+        .item_name(item_id)
+        .or_else(|| u16::try_from(item_id).ok().and_then(|id| items.name(id)))
+        .unwrap_or("");
+    let path = name.trim_start_matches("minecraft:");
+    ["item", "block"]
+        .iter()
+        .find_map(|kind| language.get(&format!("{kind}.minecraft.{path}")))
+        .cloned()
+        .unwrap_or_else(|| path.to_string())
+}
+
+fn flat_text(tag: &mako_protocol::v774::nbt::Nbt, language: &HashMap<String, String>) -> String {
+    crate::v774_chat::flatten(tag, language)
+        .into_iter()
+        .map(|span| span.text)
+        .collect()
+}
+
+fn custom_name(slot: &Slot, language: &HashMap<String, String>) -> Option<String> {
+    slot.added.iter().find_map(|component| match component {
+        DataComponent::CustomName(name) => Some(flat_text(name, language)),
+        _ => None,
+    })
+}
+
+impl ContainerScreen {
+    pub fn new() -> Self {
+        Self {
+            open: None,
+            title: String::new(),
+            inventory_label: String::new(),
+            cost_pattern: String::new(),
+            too_expensive: String::new(),
+            primary_label: String::new(),
+            secondary_label: String::new(),
+            icons: Vec::with_capacity(MenuKind::Generic { rows: 6 }.total_slots()),
+            recipe_icons: [SlotIcon::EMPTY; STONECUTTER_VISIBLE],
+            payment_icons: [SlotIcon::EMPTY; BEACON_PAYMENT.len()],
+            mouse: (0.0, 0.0),
+            size: (0.0, 0.0),
+            started: Instant::now(),
+            name: String::new(),
+            default_name: String::new(),
+            name_focused: false,
+            anvil_input: None,
+            anvil_cost: NumberText::default(),
+            enchant_costs: Default::default(),
+            stonecutter: Vec::new(),
+            stonecutter_input: None,
+            stonecutter_list: Vec::new(),
+            stonecutter_row: 0,
+            scrolling: false,
+            beacon_seen: (0, 0),
+            beacon_primary: None,
+            beacon_secondary: None,
+        }
+    }
+
+    /// Takes over the screen the server just opened. Returns false for menus
+    /// another screen draws.
+    pub fn open(&mut self, inventory: &InventoryState, language: &HashMap<String, String>) -> bool {
+        self.close();
+        let Some(open) = &inventory.open_container else {
+            return false;
+        };
+        let Some(kind) = MenuKind::from_id(open.kind).filter(|&kind| frame_of(kind).is_some())
+        else {
+            return false;
+        };
+        self.open = Some((open.id, kind));
+        self.title = flat_text(&open.title, language);
+        self.inventory_label = translate(language, "container.inventory", "Inventory");
+        self.cost_pattern = translate(language, "container.repair.cost", "Enchantment Cost: %1$s");
+        self.too_expensive = translate(language, "container.repair.expensive", "Too Expensive!");
+        self.primary_label = translate(language, "block.minecraft.beacon.primary", "Primary Power");
+        self.secondary_label = translate(
+            language,
+            "block.minecraft.beacon.secondary",
+            "Secondary Power",
+        );
+        true
+    }
+
+    pub fn close(&mut self) {
+        self.open = None;
+        self.name.clear();
+        self.default_name.clear();
+        self.name_focused = false;
+        self.anvil_input = None;
+        self.stonecutter_input = None;
+        self.stonecutter_list.clear();
+        self.stonecutter_row = 0;
+        self.scrolling = false;
+        self.beacon_seen = (0, 0);
+        self.beacon_primary = None;
+        self.beacon_secondary = None;
+    }
+
+    /// Whether this screen shows the open container.
+    pub fn is_open(&self, inventory: &InventoryState) -> bool {
+        match (self.open, &inventory.open_container) {
+            (Some((id, kind)), Some(open)) => id == open.id && kind.id() == open.kind,
+            _ => false,
+        }
+    }
+
+    /// Whether the anvil name field takes the keyboard.
+    pub fn typing(&self) -> bool {
+        self.name_focused && matches!(self.open, Some((_, MenuKind::Anvil)))
+    }
+
+    pub fn set_recipes(&mut self, recipes: &DeclareRecipes) {
+        self.stonecutter = recipes
+            .stonecutter
+            .iter()
+            .map(|recipe| (recipe.input.clone(), recipe.result.shown_item()))
+            .collect();
+        self.stonecutter_input = None;
+    }
+
+    /// Follows the menu after a content or slot packet: the anvil name field
+    /// takes the new item's name (and tells the server), the stonecutter
+    /// lists the recipes of its input.
+    pub fn sync(
+        &mut self,
+        inventory: &InventoryState,
+        lookups: &RegistryLookups,
+        items: &ItemRegistry,
+        language: &HashMap<String, String>,
+    ) -> Option<ContainerPacket> {
+        if !self.is_open(inventory) {
+            return None;
+        }
+        let (_, kind) = self.open?;
+        let first = inventory.menu_slot(0).cloned().unwrap_or_default();
+        match kind {
+            MenuKind::Anvil => {
+                if self.anvil_input.as_ref() == Some(&first) {
+                    return None;
+                }
+                self.anvil_input = Some(first.clone());
+                if first.is_empty() {
+                    self.name.clear();
+                    self.default_name.clear();
+                    self.name_focused = false;
+                    return None;
+                }
+                self.default_name = item_label(first.item_id, lookups, items, language);
+                self.name =
+                    custom_name(&first, language).unwrap_or_else(|| self.default_name.clone());
+                self.name_focused = true;
+                Some(self.rename())
+            }
+            MenuKind::Stonecutter => {
+                let input = (!first.is_empty()).then_some(first.item_id);
+                if input != self.stonecutter_input {
+                    self.stonecutter_input = input;
+                    self.refresh_stonecutter(lookups);
+                }
+                None
+            }
+            _ => None,
+        }
+    }
+
+    fn rename(&self) -> ContainerPacket {
+        let renamed = self.anvil_input.as_ref().is_some_and(|slot| {
+            slot.added
+                .iter()
+                .any(|c| matches!(c, DataComponent::CustomName(_)))
+        });
+        let name = if !renamed && self.name == self.default_name {
+            String::new()
+        } else {
+            self.name.clone()
+        };
+        ContainerPacket::Rename(NameItem { name })
+    }
+
+    fn refresh_stonecutter(&mut self, lookups: &RegistryLookups) {
+        self.stonecutter_list.clear();
+        self.stonecutter_row = 0;
+        let Some(input) = self.stonecutter_input else {
+            return;
+        };
+        for (set, shown) in &self.stonecutter {
+            let matches = match set {
+                HolderSet::Ids(ids) => ids.contains(&input),
+                HolderSet::Tag(tag) => lookups.item_in_tag(tag, input),
+            };
+            if matches && let Some(shown) = shown {
+                self.stonecutter_list.push(*shown);
+            }
+        }
+    }
+
+    fn frame(&self) -> Option<(MenuKind, Frame)> {
+        let (_, kind) = self.open?;
+        Some((kind, frame_of(kind)?))
+    }
+
+    /// Fills the icon buffers for the next draw; reuses their storage.
+    pub fn prepare(
+        &mut self,
+        inventory: &InventoryState,
+        lookups: &RegistryLookups,
+        items: &ItemRegistry,
+        resolve: IconResolver,
+    ) {
+        let Some((kind, _)) = self.frame() else {
+            return;
+        };
+        self.icons.clear();
+        for menu in 0..kind.total_slots() {
+            let icon = match inventory.menu_slot(menu) {
+                Some(slot) => slot_icon(slot, lookups, items, &mut *resolve),
+                None => SlotIcon::EMPTY,
+            };
+            self.icons.push(icon);
+        }
+        match kind {
+            MenuKind::Stonecutter => {
+                let first = self.stonecutter_row * STONECUTTER_COLUMNS;
+                for (index, icon) in self.recipe_icons.iter_mut().enumerate() {
+                    *icon = match self.stonecutter_list.get(first + index) {
+                        Some(&(item, count)) => {
+                            item_icon(item, count, lookups, items, &mut *resolve)
+                        }
+                        None => SlotIcon::EMPTY,
+                    };
+                }
+            }
+            MenuKind::Beacon => {
+                for (icon, (name, _)) in self.payment_icons.iter_mut().zip(BEACON_PAYMENT) {
+                    *icon = match lookups
+                        .item_id(name)
+                        .map(|id| id as i32)
+                        .or_else(|| items.index(name).map(i32::from))
+                    {
+                        Some(id) => item_icon(id, 1, lookups, items, &mut *resolve),
+                        None => SlotIcon::EMPTY,
+                    };
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn property(inventory: &InventoryState, index: i16) -> i32 {
+        inventory
+            .open_container
+            .as_ref()
+            .and_then(|open| open.properties.get(&index))
+            .map_or(0, |&value| i32::from(value))
+    }
+
+    fn sync_beacon(&mut self, inventory: &InventoryState) {
+        let seen = (
+            Self::property(inventory, 1) as i16,
+            Self::property(inventory, 2) as i16,
+        );
+        if seen != self.beacon_seen {
+            self.beacon_seen = seen;
+            self.beacon_primary = (seen.0 > 0).then(|| i32::from(seen.0) - 1);
+            self.beacon_secondary = (seen.1 > 0).then(|| i32::from(seen.1) - 1);
+        }
+    }
+
+    pub fn draw(
+        &mut self,
+        ui: &mut Ui,
+        inventory: &InventoryState,
+        textures: &ContainerTextures,
+        mouse: (f32, f32),
+        carried: SlotIcon,
+        player: PlayerView,
+    ) {
+        let Some((kind, frame)) = self.frame() else {
+            return;
+        };
+        let size = ui.size();
+        self.mouse = mouse;
+        self.size = size;
+        let (left, top) = origin(&frame, size);
+        let local = (mouse.0 - left, mouse.1 - top);
+        ui.rect(0.0, 0.0, size.0, size.1, rgba(0x101010, 0.75), 0.0);
+        draw_background(ui, textures, kind, &frame, (left, top));
+        if kind == MenuKind::Beacon {
+            self.sync_beacon(inventory);
+        }
+        self.draw_widgets(
+            ui,
+            inventory,
+            textures,
+            kind,
+            &frame,
+            (left, top),
+            local,
+            player,
+        );
+        let hovered = slot_at(kind, &frame, local);
+        for (menu, icon) in self.icons.iter().enumerate() {
+            let Some((x, y)) = slot_pos(kind, &frame, menu) else {
+                continue;
+            };
+            let (x, y) = (left + x, top + y);
+            let hover = hovered == Some(menu);
+            if hover && let Some(src) = textures.sprite(Sprite::HighlightBack) {
+                ui.sprite(x - 4.0, y - 4.0, 24.0, 24.0, src, rgb(WHITE));
+            }
+            draw_item(ui, x, y, *icon);
+            if hover {
+                match textures.sprite(Sprite::HighlightFront) {
+                    Some(src) => ui.sprite(x - 4.0, y - 4.0, 24.0, 24.0, src, rgb(WHITE)),
+                    None => ui.rect(x, y, CELL, CELL, rgba(WHITE, 0.5), 0.0),
+                }
+            }
+        }
+        self.draw_labels(ui, kind, &frame, (left, top));
+        if !carried.is_empty() {
+            draw_item(ui, mouse.0 - 8.0, mouse.1 - 8.0, carried);
+        }
+    }
+
+    fn draw_labels(&self, ui: &mut Ui, kind: MenuKind, frame: &Frame, (left, top): (f32, f32)) {
+        match frame.title {
+            Title::At(x, y) => label(ui, left + x, top + y, &self.title, TEXT, false),
+            Title::Centered(y) => {
+                let width = ui.text_width(&self.title, TEXT_SIZE, Weight::Regular);
+                let x = ((frame.width - width) / 2.0).floor();
+                label(ui, left + x, top + y, &self.title, TEXT, false);
+            }
+            Title::Hidden => {}
+        }
+        if frame.inventory_label {
+            label(
+                ui,
+                left + 8.0,
+                top + frame.height - INVENTORY_LABEL_FROM_BOTTOM,
+                &self.inventory_label,
+                TEXT,
+                false,
+            );
+        }
+        if kind == MenuKind::Beacon {
+            for (text, x) in [(&self.primary_label, 62.0), (&self.secondary_label, 169.0)] {
+                let width = ui.text_width(text, TEXT_SIZE, Weight::Regular);
+                label(
+                    ui,
+                    left + x - (width / 2.0).floor(),
+                    top + 10.0,
+                    text,
+                    0xe0e0e0,
+                    true,
+                );
+            }
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn draw_widgets(
+        &mut self,
+        ui: &mut Ui,
+        inventory: &InventoryState,
+        textures: &ContainerTextures,
+        kind: MenuKind,
+        frame: &Frame,
+        (left, top): (f32, f32),
+        local: (f32, f32),
+        player: PlayerView,
+    ) {
+        let has = |menu: usize| {
+            inventory
+                .menu_slot(menu)
+                .is_some_and(|slot| !slot.is_empty())
+        };
+        let sprite = |ui: &mut Ui, sprite: Sprite, x: f32, y: f32| {
+            if let Some(src) = textures.sprite(sprite) {
+                ui.sprite(left + x, top + y, src[2], src[3], src, rgb(WHITE));
+            }
+        };
+        match kind {
+            MenuKind::Furnace | MenuKind::BlastFurnace | MenuKind::Smoker => {
+                let (lit, burn) = match kind {
+                    MenuKind::BlastFurnace => (Sprite::BlastFurnaceLit, Sprite::BlastFurnaceBurn),
+                    MenuKind::Smoker => (Sprite::SmokerLit, Sprite::SmokerBurn),
+                    _ => (Sprite::FurnaceLit, Sprite::FurnaceBurn),
+                };
+                let (flame, arrow) = furnace_progress(
+                    Self::property(inventory, 0),
+                    Self::property(inventory, 1),
+                    Self::property(inventory, 2),
+                    Self::property(inventory, 3),
+                );
+                if flame > 0
+                    && let Some(src) = textures.sprite(lit)
+                {
+                    let h = flame as f32;
+                    let cut = [src[0], src[1] + 14.0 - h, 14.0, h];
+                    ui.sprite(left + 56.0, top + 36.0 + 14.0 - h, 14.0, h, cut, rgb(WHITE));
+                }
+                if arrow > 0
+                    && let Some(src) = textures.sprite(burn)
+                {
+                    let w = arrow as f32;
+                    let cut = [src[0], src[1], w, 16.0];
+                    ui.sprite(left + 79.0, top + 34.0, w, 16.0, cut, rgb(WHITE));
+                }
+            }
+            MenuKind::BrewingStand => {
+                let (fuel, progress, bubbles) =
+                    brewing_progress(Self::property(inventory, 0), Self::property(inventory, 1));
+                if fuel > 0
+                    && let Some(src) = textures.sprite(Sprite::BrewFuel)
+                {
+                    let w = fuel as f32;
+                    ui.sprite(
+                        left + 60.0,
+                        top + 44.0,
+                        w,
+                        4.0,
+                        [src[0], src[1], w, 4.0],
+                        rgb(WHITE),
+                    );
+                }
+                if progress > 0
+                    && let Some(src) = textures.sprite(Sprite::BrewProgress)
+                {
+                    let h = progress as f32;
+                    ui.sprite(
+                        left + 97.0,
+                        top + 16.0,
+                        9.0,
+                        h,
+                        [src[0], src[1], 9.0, h],
+                        rgb(WHITE),
+                    );
+                }
+                if bubbles > 0
+                    && let Some(src) = textures.sprite(Sprite::BrewBubbles)
+                {
+                    let h = bubbles as f32;
+                    let cut = [src[0], src[1] + 29.0 - h, 12.0, h];
+                    ui.sprite(left + 63.0, top + 14.0 + 29.0 - h, 12.0, h, cut, rgb(WHITE));
+                }
+            }
+            MenuKind::Crafter => {
+                for menu in 0..9 {
+                    if Self::property(inventory, menu as i16) == 1
+                        && let Some((x, y)) = slot_pos(kind, frame, menu)
+                    {
+                        sprite(ui, Sprite::CrafterDisabled, x - 1.0, y - 1.0);
+                    }
+                }
+                let redstone = if Self::property(inventory, 9) == 1 {
+                    Sprite::CrafterPowered
+                } else {
+                    Sprite::CrafterUnpowered
+                };
+                sprite(ui, redstone, 97.0, 35.0);
+            }
+            MenuKind::Anvil => {
+                let editable = has(0);
+                let field = if editable {
+                    Sprite::AnvilField
+                } else {
+                    Sprite::AnvilFieldDisabled
+                };
+                sprite(ui, field, 59.0, 20.0);
+                if editable {
+                    label(ui, left + 62.0, top + 24.0, &self.name, 0xe0e0e0, true);
+                    let blink = (self.started.elapsed().as_millis() / 300).is_multiple_of(2);
+                    if self.name_focused && blink {
+                        let x = ui.text_width(&self.name, TEXT_SIZE, Weight::Regular);
+                        label(ui, left + 62.0 + x, top + 24.0, "_", 0xe0e0e0, true);
+                    }
+                }
+                if (has(0) || has(1)) && !has(2) {
+                    sprite(ui, Sprite::AnvilError, 99.0, 45.0);
+                }
+                let cost = Self::property(inventory, 0);
+                if cost > 0 {
+                    let too_expensive = cost >= MAX_ANVIL_COST && !player.creative;
+                    let (text, color) = if too_expensive {
+                        (Some(self.too_expensive.as_str()), 0xff6060)
+                    } else if !has(2) {
+                        (None, 0)
+                    } else {
+                        let afford = player.creative || player.xp_level >= cost;
+                        let text = self.anvil_cost.get(cost, &self.cost_pattern);
+                        (Some(text), if afford { 0x80ff20 } else { 0xff6060 })
+                    };
+                    if let Some(text) = text {
+                        let width = ui.text_width(text, TEXT_SIZE, Weight::Regular).ceil();
+                        let x = 176.0 - 8.0 - width - 2.0;
+                        ui.rect(
+                            left + x - 2.0,
+                            top + 67.0,
+                            176.0 - 8.0 - (x - 2.0),
+                            12.0,
+                            rgba(0, 0.31),
+                            0.0,
+                        );
+                        label(ui, left + x, top + 69.0, text, color, true);
+                    }
+                }
+            }
+            MenuKind::Grindstone => {
+                if (has(0) || has(1)) && !has(2) {
+                    sprite(ui, Sprite::GrindstoneError, 92.0, 31.0);
+                }
+            }
+            MenuKind::Smithing => {
+                if has(0) && has(1) && has(2) && !has(3) {
+                    sprite(ui, Sprite::SmithingError, 65.0, 46.0);
+                }
+            }
+            MenuKind::Loom => sprite(ui, Sprite::LoomScrollerDisabled, 119.0, 13.0),
+            MenuKind::Enchantment => {
+                let lapis = inventory.menu_slot(1).map_or(0, |slot| slot.count);
+                for row in 0..3 {
+                    let cost = Self::property(inventory, row as i16);
+                    let (x, y) = (60.0, 14.0 + 19.0 * row as f32);
+                    if cost <= 0 {
+                        sprite(ui, Sprite::EnchantSlotDisabled, x, y);
+                        continue;
+                    }
+                    let usable = enchant_usable(cost, row, lapis, player);
+                    let hovered = inside(local, x, y, 108.0, 19.0);
+                    let (slot, level, color) = match (usable, hovered) {
+                        (false, _) => (
+                            Sprite::EnchantSlotDisabled,
+                            [
+                                Sprite::Level1Disabled,
+                                Sprite::Level2Disabled,
+                                Sprite::Level3Disabled,
+                            ][row],
+                            0x407f10,
+                        ),
+                        (true, true) => (
+                            Sprite::EnchantSlotHighlighted,
+                            [Sprite::Level1, Sprite::Level2, Sprite::Level3][row],
+                            0x80ff20,
+                        ),
+                        (true, false) => (
+                            Sprite::EnchantSlot,
+                            [Sprite::Level1, Sprite::Level2, Sprite::Level3][row],
+                            0x80ff20,
+                        ),
+                    };
+                    sprite(ui, slot, x, y);
+                    sprite(ui, level, x + 1.0, y + 1.0);
+                    let text = self.enchant_costs[row].get(cost, "");
+                    let width = ui.text_width(text, TEXT_SIZE, Weight::Regular).ceil();
+                    label(
+                        ui,
+                        left + x + 20.0 + 86.0 - width,
+                        top + y + 9.0,
+                        text,
+                        color,
+                        true,
+                    );
+                }
+            }
+            MenuKind::Stonecutter => {
+                let selected = Self::property(inventory, 0);
+                let first = self.stonecutter_row * STONECUTTER_COLUMNS;
+                for (index, icon) in self.recipe_icons.iter().enumerate() {
+                    let recipe = first + index;
+                    if recipe >= self.stonecutter_list.len() {
+                        break;
+                    }
+                    let (x, y) = stonecutter_cell(index);
+                    let cell = if selected == recipe as i32 {
+                        Sprite::RecipeSelected
+                    } else if inside(local, x, y, 16.0, 18.0) {
+                        Sprite::RecipeHighlighted
+                    } else {
+                        Sprite::Recipe
+                    };
+                    sprite(ui, cell, x, y);
+                    draw_item(ui, left + x, top + y + 1.0, *icon);
+                }
+                let scrollable = self.stonecutter_list.len() > STONECUTTER_VISIBLE;
+                let offset = (STONECUTTER_TRACK * self.scroll_fraction()).floor();
+                let scroller = if scrollable {
+                    Sprite::StonecutterScroller
+                } else {
+                    Sprite::StonecutterScrollerDisabled
+                };
+                sprite(ui, scroller, 119.0, 15.0 + offset);
+            }
+            MenuKind::Beacon => {
+                for (icon, (_, x)) in self.payment_icons.iter().zip(BEACON_PAYMENT) {
+                    draw_item(ui, left + x, top + 109.0, *icon);
+                }
+                let levels = Self::property(inventory, 0);
+                for button in beacon_buttons() {
+                    let state = self.beacon_state(button, levels, has(0), textures);
+                    let (x, y) = button.pos();
+                    let hovered = inside(local, x, y, 22.0, 22.0);
+                    let background = if !state.active {
+                        Sprite::BeaconButtonDisabled
+                    } else if state.selected {
+                        Sprite::BeaconButtonSelected
+                    } else if hovered {
+                        Sprite::BeaconButtonHighlighted
+                    } else {
+                        Sprite::BeaconButton
+                    };
+                    sprite(ui, background, x, y);
+                    match button {
+                        BeaconButton::Confirm => {
+                            sprite(ui, Sprite::BeaconConfirm, x + 2.0, y + 2.0)
+                        }
+                        BeaconButton::Cancel => sprite(ui, Sprite::BeaconCancel, x + 2.0, y + 2.0),
+                        _ => {
+                            if let Some(icon) = state.icon {
+                                ui.sprite(
+                                    left + x + 2.0,
+                                    top + y + 2.0,
+                                    18.0,
+                                    18.0,
+                                    effect_src(icon),
+                                    rgb(WHITE),
+                                );
+                            }
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn scroll_fraction(&self) -> f32 {
+        let max = self.max_stonecutter_row();
+        if max == 0 {
+            0.0
+        } else {
+            self.stonecutter_row as f32 / max as f32
+        }
+    }
+
+    fn max_stonecutter_row(&self) -> usize {
+        self.stonecutter_list
+            .len()
+            .div_ceil(STONECUTTER_COLUMNS)
+            .saturating_sub(STONECUTTER_ROWS)
+    }
+
+    fn effect_id(&self, textures: &ContainerTextures, effect: usize) -> Option<i32> {
+        textures.beacon_effects.get(effect).copied().flatten()
+    }
+
+    fn beacon_state(
+        &self,
+        button: BeaconButton,
+        levels: i32,
+        paid: bool,
+        textures: &ContainerTextures,
+    ) -> ButtonState {
+        let icon_of = |id: Option<i32>| {
+            let id = id?;
+            let effect =
+                (0..BEACON_EFFECTS.len()).find(|&e| self.effect_id(textures, e) == Some(id))?;
+            effect_icon(BEACON_EFFECTS[effect]).map(|(slot, _)| slot)
+        };
+        match button {
+            BeaconButton::Primary { tier, effect } => {
+                let id = self.effect_id(textures, effect);
+                ButtonState {
+                    active: levels > tier as i32 && id.is_some(),
+                    selected: id.is_some() && self.beacon_primary == id,
+                    icon: icon_of(id),
+                }
+            }
+            BeaconButton::Regeneration => {
+                let id = self.effect_id(textures, REGENERATION);
+                ButtonState {
+                    active: levels >= 4 && self.beacon_primary.is_some() && id.is_some(),
+                    selected: id.is_some() && self.beacon_secondary == id,
+                    icon: icon_of(id),
+                }
+            }
+            BeaconButton::Upgrade => ButtonState {
+                active: levels >= 4 && self.beacon_primary.is_some(),
+                selected: self.beacon_primary.is_some()
+                    && self.beacon_secondary == self.beacon_primary,
+                icon: icon_of(self.beacon_primary),
+            },
+            BeaconButton::Confirm => ButtonState {
+                active: paid && self.beacon_primary.is_some(),
+                selected: false,
+                icon: None,
+            },
+            BeaconButton::Cancel => ButtonState {
+                active: true,
+                selected: false,
+                icon: None,
+            },
+        }
+    }
+
+    /// A mouse press. Returns the packets to send; a `Close` packet means the
+    /// screen ends.
+    #[allow(clippy::too_many_arguments)]
+    pub fn press(
+        &mut self,
+        inventory: &mut InventoryState,
+        items: &ItemRegistry,
+        textures: &ContainerTextures,
+        point: (f32, f32),
+        size: (f32, f32),
+        button: i8,
+        shift: bool,
+        player: PlayerView,
+    ) -> Vec<ContainerPacket> {
+        let mut out = Vec::new();
+        let Some((kind, frame)) = self.frame() else {
+            return out;
+        };
+        self.mouse = point;
+        self.size = size;
+        let (left, top) = origin(&frame, size);
+        let local = (point.0 - left, point.1 - top);
+        let container_id = self.open.map_or(0, |(id, _)| id);
+        if kind == MenuKind::Anvil {
+            self.name_focused = inside(local, 59.0, 20.0, 110.0, 16.0)
+                && inventory.menu_slot(0).is_some_and(|slot| !slot.is_empty());
+        }
+        if button == 0 && self.press_widget(inventory, textures, kind, local, player, &mut out) {
+            return out;
+        }
+        let outside = !inside(local, 0.0, 0.0, frame.width, frame.height);
+        let slot = match slot_at(kind, &frame, local) {
+            Some(menu) => menu as i16,
+            None if outside => OUTSIDE,
+            None => return out,
+        };
+        if kind == MenuKind::Crafter
+            && (0..9).contains(&slot)
+            && inventory
+                .menu_slot(slot as usize)
+                .is_some_and(Slot::is_empty)
+        {
+            let disabled = Self::property(inventory, slot) == 1;
+            if disabled || inventory.cursor.is_empty() {
+                if let Some(open) = &mut inventory.open_container {
+                    open.properties.insert(slot, i16::from(!disabled));
+                }
+                out.push(ContainerPacket::SlotState(ContainerSlotStateChanged {
+                    slot_id: i32::from(slot),
+                    container_id,
+                    state: disabled,
+                }));
+                return out;
+            }
+        }
+        let mode = if shift && slot != OUTSIDE {
+            MODE_QUICK_MOVE
+        } else {
+            MODE_PICKUP
+        };
+        out.push(ContainerPacket::Click(click(
+            inventory, items, slot, button, mode,
+        )));
+        out
+    }
+
+    fn press_widget(
+        &mut self,
+        inventory: &mut InventoryState,
+        textures: &ContainerTextures,
+        kind: MenuKind,
+        local: (f32, f32),
+        player: PlayerView,
+        out: &mut Vec<ContainerPacket>,
+    ) -> bool {
+        let container_id = self.open.map_or(0, |(id, _)| id);
+        match kind {
+            MenuKind::Enchantment => {
+                let lapis = inventory.menu_slot(1).map_or(0, |slot| slot.count);
+                for row in 0..3 {
+                    let cost = Self::property(inventory, row as i16);
+                    if inside(local, 60.0, 14.0 + 19.0 * row as f32, 108.0, 19.0) {
+                        if cost > 0 && enchant_usable(cost, row, lapis, player) {
+                            out.push(ContainerPacket::Button(ContainerButtonClick {
+                                container_id,
+                                button: row as i8,
+                            }));
+                        }
+                        return true;
+                    }
+                }
+                false
+            }
+            MenuKind::Stonecutter => {
+                if self.stonecutter_list.len() > STONECUTTER_VISIBLE
+                    && inside(local, 119.0, 15.0, 12.0, 54.0)
+                {
+                    self.scrolling = true;
+                    self.drag_scroller(local.1);
+                    return true;
+                }
+                let first = self.stonecutter_row * STONECUTTER_COLUMNS;
+                for index in 0..STONECUTTER_VISIBLE {
+                    let (x, y) = stonecutter_cell(index);
+                    let recipe = first + index;
+                    if recipe < self.stonecutter_list.len() && inside(local, x, y, 16.0, 18.0) {
+                        if let Some(open) = &mut inventory.open_container {
+                            open.properties.insert(0, recipe as i16);
+                        }
+                        out.push(ContainerPacket::Button(ContainerButtonClick {
+                            container_id,
+                            button: recipe as i8,
+                        }));
+                        return true;
+                    }
+                }
+                false
+            }
+            MenuKind::Beacon => {
+                self.sync_beacon(inventory);
+                let levels = Self::property(inventory, 0);
+                let paid = inventory.menu_slot(0).is_some_and(|slot| !slot.is_empty());
+                for button in beacon_buttons() {
+                    let (x, y) = button.pos();
+                    if !inside(local, x, y, 22.0, 22.0) {
+                        continue;
+                    }
+                    if !self.beacon_state(button, levels, paid, textures).active {
+                        return true;
+                    }
+                    match button {
+                        BeaconButton::Primary { effect, .. } => {
+                            self.beacon_primary = self.effect_id(textures, effect);
+                        }
+                        BeaconButton::Regeneration => {
+                            self.beacon_secondary = self.effect_id(textures, REGENERATION);
+                        }
+                        BeaconButton::Upgrade => self.beacon_secondary = self.beacon_primary,
+                        BeaconButton::Confirm => {
+                            out.push(ContainerPacket::Beacon(SetBeaconEffect {
+                                primary: self.beacon_primary,
+                                secondary: self.beacon_secondary,
+                            }));
+                            out.push(ContainerPacket::Close(CloseContainer { container_id }));
+                        }
+                        BeaconButton::Cancel => {
+                            out.push(ContainerPacket::Close(CloseContainer { container_id }));
+                        }
+                    }
+                    return true;
+                }
+                false
+            }
+            _ => false,
+        }
+    }
+
+    fn drag_scroller(&mut self, y: f32) {
+        let fraction = ((y - 14.0 - 7.5) / (54.0 - 15.0)).clamp(0.0, 1.0);
+        self.stonecutter_row = (fraction * self.max_stonecutter_row() as f32).round() as usize;
+    }
+
+    pub fn drag(&mut self, point: (f32, f32), size: (f32, f32)) {
+        self.mouse = point;
+        self.size = size;
+        if !self.scrolling {
+            return;
+        }
+        if let Some((_, frame)) = self.frame() {
+            let (_, top) = origin(&frame, size);
+            self.drag_scroller(point.1 - top);
+        }
+    }
+
+    pub fn release(&mut self) {
+        self.scrolling = false;
+    }
+
+    pub fn scroll(&mut self, notches: i32) {
+        if !matches!(self.open, Some((_, MenuKind::Stonecutter))) {
+            return;
+        }
+        let row = self.stonecutter_row as i32 - notches;
+        self.stonecutter_row = row.clamp(0, self.max_stonecutter_row() as i32) as usize;
+    }
+
+    fn hovered(&self) -> Option<i16> {
+        let (kind, frame) = self.frame()?;
+        let (left, top) = origin(&frame, self.size);
+        slot_at(kind, &frame, (self.mouse.0 - left, self.mouse.1 - top)).map(|menu| menu as i16)
+    }
+
+    /// A key press while the screen is open. Returns `None` when the key is
+    /// not the screen's (the inventory key then closes it).
+    pub fn key(
+        &mut self,
+        inventory: &mut InventoryState,
+        items: &ItemRegistry,
+        code: KeyCode,
+        text: Option<&str>,
+        ctrl: bool,
+    ) -> Option<Vec<ContainerPacket>> {
+        if self.typing() {
+            let before = self.name.len();
+            match code {
+                KeyCode::Backspace => {
+                    self.name.pop();
+                }
+                KeyCode::Enter | KeyCode::NumpadEnter | KeyCode::Tab => {
+                    self.name_focused = false;
+                    return Some(Vec::new());
+                }
+                _ => {
+                    for ch in text.unwrap_or("").chars().filter(|c| !c.is_control()) {
+                        if self.name.chars().count() >= MAX_NAME_CHARS {
+                            break;
+                        }
+                        self.name.push(ch);
+                    }
+                }
+            }
+            if self.name.len() == before && code != KeyCode::Backspace {
+                return Some(Vec::new());
+            }
+            return Some(vec![self.rename()]);
+        }
+        let slot = self.hovered()?;
+        let swap = match code {
+            KeyCode::Digit1 => Some(0),
+            KeyCode::Digit2 => Some(1),
+            KeyCode::Digit3 => Some(2),
+            KeyCode::Digit4 => Some(3),
+            KeyCode::Digit5 => Some(4),
+            KeyCode::Digit6 => Some(5),
+            KeyCode::Digit7 => Some(6),
+            KeyCode::Digit8 => Some(7),
+            KeyCode::Digit9 => Some(8),
+            KeyCode::KeyF => Some(OFFHAND_BUTTON),
+            _ => None,
+        };
+        if let Some(button) = swap {
+            return Some(vec![ContainerPacket::Click(click(
+                inventory, items, slot, button, MODE_SWAP,
+            ))]);
+        }
+        if code == KeyCode::KeyQ && inventory.cursor.is_empty() {
+            let button = i8::from(ctrl);
+            return Some(vec![ContainerPacket::Click(click(
+                inventory, items, slot, button, MODE_THROW,
+            ))]);
+        }
+        None
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum BeaconButton {
+    Primary { tier: usize, effect: usize },
+    Regeneration,
+    Upgrade,
+    Confirm,
+    Cancel,
+}
+
+impl BeaconButton {
+    fn pos(self) -> (f32, f32) {
+        match self {
+            Self::Primary { tier, effect } => {
+                let row = BEACON_TIERS[tier];
+                let index = row.iter().position(|&e| e == effect).unwrap_or(0);
+                (
+                    76.0 + index as f32 * 24.0 - row.len() as f32 * 12.0,
+                    22.0 + tier as f32 * 25.0,
+                )
+            }
+            Self::Regeneration => (167.0 - 24.0, 47.0),
+            Self::Upgrade => (167.0, 47.0),
+            Self::Confirm => (164.0, 107.0),
+            Self::Cancel => (190.0, 107.0),
+        }
+    }
+}
+
+struct ButtonState {
+    active: bool,
+    selected: bool,
+    icon: Option<u16>,
+}
+
+fn beacon_buttons() -> impl Iterator<Item = BeaconButton> {
+    BEACON_TIERS
+        .iter()
+        .enumerate()
+        .flat_map(|(tier, row)| {
+            row.iter()
+                .map(move |&effect| BeaconButton::Primary { tier, effect })
+        })
+        .chain([
+            BeaconButton::Regeneration,
+            BeaconButton::Upgrade,
+            BeaconButton::Confirm,
+            BeaconButton::Cancel,
+        ])
+}
+
+fn stonecutter_cell(index: usize) -> (f32, f32) {
+    (
+        52.0 + (index % STONECUTTER_COLUMNS) as f32 * 16.0,
+        14.0 + (index / STONECUTTER_COLUMNS) as f32 * 18.0,
+    )
+}
+
+fn enchant_usable(cost: i32, row: usize, lapis: i32, player: PlayerView) -> bool {
+    player.creative || (lapis > row as i32 && player.xp_level >= cost)
+}
+
+/// The flame height (0 to 14) and arrow width (0 to 24) from the furnace
+/// properties: fuel left, fuel total, cook progress, cook total.
+fn furnace_progress(lit: i32, lit_total: i32, cook: i32, cook_total: i32) -> (u32, u32) {
+    let flame = if lit > 0 {
+        let total = if lit_total == 0 { 200 } else { lit_total };
+        let fraction = (lit as f32 / total as f32).clamp(0.0, 1.0);
+        (fraction * 13.0).ceil() as u32 + 1
+    } else {
+        0
+    };
+    let arrow = if cook != 0 && cook_total != 0 {
+        ((cook as f32 / cook_total as f32).clamp(0.0, 1.0) * 24.0).ceil() as u32
+    } else {
+        0
+    };
+    (flame, arrow)
+}
+
+/// The fuel bar width, brew arrow height and bubble height of a brewing
+/// stand from its brew time (counting down from 400) and fuel (0 to 20).
+fn brewing_progress(brew_time: i32, fuel: i32) -> (u32, u32, u32) {
+    let fuel = ((18 * fuel + 20 - 1) / 20).clamp(0, 18) as u32;
+    if brew_time <= 0 {
+        return (fuel, 0, 0);
+    }
+    let progress = (28.0 * (1.0 - brew_time as f32 / 400.0)) as i32;
+    let bubbles = BUBBLES[(brew_time / 2 % 7) as usize];
+    (fuel, progress.clamp(0, 28) as u32, bubbles)
+}
+
+fn click(
+    inventory: &mut InventoryState,
+    items: &ItemRegistry,
+    slot: i16,
+    button: i8,
+    mode: i32,
+) -> ContainerClick {
+    let (container_id, state_id) = inventory
+        .open_container
+        .as_ref()
+        .map_or((0, 0), |open| (open.id, open.state_id));
+    let changed = match mode {
+        MODE_PICKUP => inventory.container_click(slot, button, items),
+        MODE_QUICK_MOVE => inventory.container_quick_move(slot, items),
+        _ => None,
+    }
+    .unwrap_or_default();
+    let changed_slots = changed
+        .into_iter()
+        .map(|menu| {
+            let item = usize::try_from(menu)
+                .ok()
+                .and_then(|index| inventory.menu_slot(index))
+                .and_then(hashed);
+            (menu, item)
+        })
+        .collect();
+    ContainerClick {
+        container_id,
+        state_id,
+        slot,
+        button,
+        mode,
+        changed_slots,
+        cursor: hashed(&inventory.cursor),
+    }
+}
+
+fn draw_background(
+    ui: &mut Ui,
+    textures: &ContainerTextures,
+    kind: MenuKind,
+    frame: &Frame,
+    (left, top): (f32, f32),
+) {
+    let Some([u, v, _, _]) = textures.sheet(frame.background) else {
+        ui.rect(
+            left,
+            top,
+            frame.width,
+            frame.height,
+            rgba(0xc6c6c6, 1.0),
+            4.0,
+        );
+        return;
+    };
+    if let MenuKind::Generic { rows } = kind {
+        let top_height = f32::from(rows) * 18.0 + 17.0;
+        ui.sprite(
+            left,
+            top,
+            frame.width,
+            top_height,
+            [u, v, frame.width, top_height],
+            rgb(WHITE),
+        );
+        ui.sprite(
+            left,
+            top + top_height,
+            frame.width,
+            96.0,
+            [u, v + 126.0, frame.width, 96.0],
+            rgb(WHITE),
+        );
+        return;
+    }
+    ui.sprite(
+        left,
+        top,
+        frame.width,
+        frame.height,
+        [u, v, frame.width, frame.height],
+        rgb(WHITE),
+    );
+}
+
+/// Writes `value` into `buf` without allocating.
+fn digits(value: i32, buf: &mut [u8; 12]) -> &str {
+    let mut n = value.unsigned_abs();
+    let mut i = buf.len();
+    loop {
+        i -= 1;
+        buf[i] = b'0' + (n % 10) as u8;
+        n /= 10;
+        if n == 0 {
+            break;
+        }
+    }
+    if value < 0 {
+        i -= 1;
+        buf[i] = b'-';
+    }
+    std::str::from_utf8(&buf[i..]).unwrap_or("")
+}
+
+fn draw_item(ui: &mut Ui, x: f32, y: f32, icon: SlotIcon) {
+    if icon.is_empty() {
+        return;
+    }
+    match icon.slot {
+        Some(slot) => ui.icon(x, y, CELL, CELL, slot, rgb(WHITE)),
+        None => ui.rect(x, y, CELL, CELL, rgb(icon.rgb), 0.0),
+    }
+    if icon.count > 1 {
+        let mut buf = [0u8; 12];
+        let text = digits(icon.count, &mut buf);
+        let advance = ui.text_width(text, TEXT_SIZE, Weight::Regular);
+        let top = y + COUNT_CENTER_Y - ui.cap_middle(0.0, TEXT_SIZE, Weight::Regular);
+        let left = x + COUNT_RIGHT - advance;
+        for (offset, color) in [(1.0, COUNT_SHADOW), (0.0, WHITE)] {
+            ui.text(
+                left + offset,
+                top + offset,
+                text,
+                TEXT_SIZE,
+                Weight::Regular,
+                rgb(color),
+            );
+        }
+    }
+}
+
+/// Text placed like the vanilla font: `y` is the top of a 7 pixel cap.
+fn label(ui: &mut Ui, x: f32, y: f32, text: &str, color: u32, shadow: bool) {
+    let top = y + 3.5 - ui.cap_middle(0.0, TEXT_SIZE, Weight::Regular);
+    if shadow {
+        let dark = (color & 0xfcfcfc) >> 2;
+        ui.text(
+            x + 1.0,
+            top + 1.0,
+            text,
+            TEXT_SIZE,
+            Weight::Regular,
+            rgb(dark),
+        );
+    }
+    ui.text(x, top, text, TEXT_SIZE, Weight::Regular, rgb(color));
+}
+
+#[cfg(test)]
+mod tests {
+    use mako_protocol::v774::configuration::{RegistryTags, TagSet};
+    use mako_protocol::v774::containers::{SlotDisplay, StonecutterRecipe};
+    use mako_protocol::v774::entities::clientbound::OpenScreen;
+    use mako_protocol::v774::nbt::Nbt;
+    use mako_protocol::v774::slot::clientbound::ContainerSetData;
+
+    use super::*;
+
+    const SIZE: (f32, f32) = (427.0, 240.0);
+    const SURVIVAL: PlayerView = PlayerView {
+        xp_level: 30,
+        creative: false,
+    };
+
+    fn stack(item_id: i32, count: i32) -> Slot {
+        Slot {
+            count,
+            item_id,
+            ..Slot::empty()
+        }
+    }
+
+    fn opened(kind: i32) -> (ContainerScreen, InventoryState) {
+        let mut inventory = InventoryState::default();
+        inventory.open_screen(&OpenScreen {
+            container_id: 3,
+            kind,
+            title: Nbt::String("Box".into()),
+        });
+        if let Some(open) = &mut inventory.open_container {
+            open.state_id = 8;
+        }
+        let mut screen = ContainerScreen::new();
+        assert!(screen.open(&inventory, &HashMap::new()), "kind {kind}");
+        (screen, inventory)
+    }
+
+    fn set_property(inventory: &mut InventoryState, property: i16, value: i16) {
+        inventory.apply_data(&ContainerSetData {
+            container_id: 3,
+            property,
+            value,
+        });
+    }
+
+    /// The screen point of `menu` slot, one pixel inside the item.
+    fn point_of(kind: MenuKind, menu: usize) -> (f32, f32) {
+        let frame = frame_of(kind).unwrap();
+        let (left, top) = origin(&frame, SIZE);
+        let (x, y) = slot_pos(kind, &frame, menu).unwrap();
+        (left + x + 1.0, top + y + 1.0)
+    }
+
+    fn widget_point(kind: MenuKind, x: f32, y: f32) -> (f32, f32) {
+        let frame = frame_of(kind).unwrap();
+        let (left, top) = origin(&frame, SIZE);
+        (left + x, top + y)
+    }
+
+    fn press(
+        screen: &mut ContainerScreen,
+        inventory: &mut InventoryState,
+        point: (f32, f32),
+        button: i8,
+        shift: bool,
+    ) -> Vec<ContainerPacket> {
+        screen.press(
+            inventory,
+            &ItemRegistry::empty(),
+            &ContainerTextures::empty(),
+            point,
+            SIZE,
+            button,
+            shift,
+            SURVIVAL,
+        )
+    }
+
+    fn handled_kinds() -> impl Iterator<Item = MenuKind> {
+        (0..=24)
+            .filter_map(MenuKind::from_id)
+            .filter(|&kind| frame_of(kind).is_some())
+    }
+
+    #[test]
+    fn only_the_screens_of_other_modules_are_left_out() {
+        let skipped: Vec<_> = (0..=24)
+            .filter_map(MenuKind::from_id)
+            .filter(|&kind| frame_of(kind).is_none())
+            .collect();
+        assert_eq!(
+            skipped,
+            vec![MenuKind::Crafting, MenuKind::Lectern, MenuKind::Merchant]
+        );
+    }
+
+    #[test]
+    fn every_slot_has_a_place_inside_its_panel_and_hit_testing_inverts_it() {
+        for kind in handled_kinds() {
+            let frame = frame_of(kind).unwrap();
+            for menu in 0..kind.total_slots() {
+                let (x, y) = slot_pos(kind, &frame, menu)
+                    .unwrap_or_else(|| panic!("{kind:?} slot {menu} has no place"));
+                assert!(
+                    x >= 7.0 && y >= 7.0 && x + 17.0 <= frame.width && y + 17.0 <= frame.height,
+                    "{kind:?} slot {menu} at {x},{y}"
+                );
+                for corner in [(-1.0, -1.0), (16.0, 16.0)] {
+                    assert_eq!(
+                        slot_at(kind, &frame, (x + corner.0, y + corner.1)),
+                        Some(menu),
+                        "{kind:?} slot {menu}"
+                    );
+                }
+            }
+            assert_eq!(slot_pos(kind, &frame, kind.total_slots()), None);
+        }
+    }
+
+    #[test]
+    fn chest_rows_move_the_inventory_like_vanilla() {
+        let six = MenuKind::Generic { rows: 6 };
+        let frame = frame_of(six).unwrap();
+        assert_eq!(frame.height, 222.0);
+        assert_eq!(slot_pos(six, &frame, 0), Some((8.0, 18.0)));
+        assert_eq!(slot_pos(six, &frame, 53), Some((152.0, 108.0)));
+        assert_eq!(slot_pos(six, &frame, 54), Some((8.0, 139.0)));
+        assert_eq!(slot_pos(six, &frame, 81), Some((8.0, 197.0)));
+        let three = MenuKind::Generic { rows: 3 };
+        let frame = frame_of(three).unwrap();
+        assert_eq!(frame.height, 168.0);
+        assert_eq!(slot_pos(three, &frame, 27), Some((8.0, 85.0)));
+        assert_eq!(slot_pos(three, &frame, 62), Some((152.0, 143.0)));
+        let hopper = frame_of(MenuKind::Hopper).unwrap();
+        assert_eq!(slot_pos(MenuKind::Hopper, &hopper, 4), Some((116.0, 20.0)));
+        assert_eq!(slot_pos(MenuKind::Hopper, &hopper, 5), Some((8.0, 51.0)));
+        let crafter = frame_of(MenuKind::Crafter).unwrap();
+        assert_eq!(
+            slot_pos(MenuKind::Crafter, &crafter, 45),
+            Some((134.0, 35.0))
+        );
+        let beacon = frame_of(MenuKind::Beacon).unwrap();
+        assert_eq!(slot_pos(MenuKind::Beacon, &beacon, 1), Some((36.0, 137.0)));
+    }
+
+    #[test]
+    fn the_atlas_band_holds_every_sheet_and_sprite_without_overlap() {
+        let mut rects: Vec<(u32, u32, u32, u32)> = (0..BACKGROUNDS.len())
+            .map(|index| {
+                let (x, y) = sheet_origin(index);
+                (x, y, SHEET, SHEET)
+            })
+            .collect();
+        for (origin, &(_, w, h)) in sprite_origins().iter().zip(SPRITES.iter()) {
+            let (x, y) = origin.expect("every sprite fits");
+            assert!(y >= SPRITE_TOP && y + h <= SPRITE_BOTTOM);
+            rects.push((x, y, w, h));
+        }
+        for &(x, y, w, h) in &rects {
+            assert!(x + w <= ATLAS_WIDTH && y >= SHEET_TOP && y + h <= SPRITE_BOTTOM);
+        }
+        for (i, a) in rects.iter().enumerate() {
+            for b in &rects[i + 1..] {
+                let apart =
+                    a.0 + a.2 <= b.0 || b.0 + b.2 <= a.0 || a.1 + a.3 <= b.1 || b.1 + b.3 <= a.1;
+                assert!(apart, "{a:?} overlaps {b:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn furnace_and_brewing_progress_follow_the_properties() {
+        assert_eq!(furnace_progress(0, 0, 0, 0), (0, 0));
+        assert_eq!(furnace_progress(1600, 1600, 100, 200), (14, 12));
+        assert_eq!(furnace_progress(1, 0, 200, 200), (2, 24));
+        assert_eq!(furnace_progress(800, 1600, 1, 200), (8, 1));
+        assert_eq!(brewing_progress(0, 20), (18, 0, 0));
+        assert_eq!(brewing_progress(400, 1), (1, 0, 11));
+        assert_eq!(brewing_progress(14, 1), (1, 27, 29));
+        assert_eq!(brewing_progress(200, 0), (0, 14, 20));
+        assert_eq!(brewing_progress(2, 10), (9, 27, 24));
+    }
+
+    #[test]
+    fn chest_clicks_are_predicted_and_carry_the_state_id() {
+        let (mut screen, mut inventory) = opened(2);
+        inventory.player_slots[36] = stack(5, 10);
+        let kind = MenuKind::Generic { rows: 3 };
+        let packets = press(&mut screen, &mut inventory, point_of(kind, 54), 0, false);
+        let [ContainerPacket::Click(click)] = &packets[..] else {
+            panic!("one click: {packets:?}");
+        };
+        assert_eq!((click.container_id, click.state_id), (3, 8));
+        assert_eq!((click.slot, click.button, click.mode), (54, 0, MODE_PICKUP));
+        assert_eq!(click.changed_slots.len(), 1);
+        assert_eq!(click.changed_slots[0].0, 54);
+        assert!(click.changed_slots[0].1.is_none());
+        assert_eq!(click.cursor.as_ref().map(|c| c.item_count), Some(10));
+        assert_eq!(inventory.cursor, stack(5, 10));
+
+        let packets = press(&mut screen, &mut inventory, point_of(kind, 0), 1, false);
+        let [ContainerPacket::Click(click)] = &packets[..] else {
+            panic!("one click");
+        };
+        assert_eq!(
+            click.changed_slots[0].1.as_ref().map(|s| s.item_count),
+            Some(1)
+        );
+        assert_eq!(inventory.menu_slot(0), Some(&stack(5, 1)));
+
+        let outside = press(&mut screen, &mut inventory, (1.0, 1.0), 0, false);
+        let [ContainerPacket::Click(drop)] = &outside[..] else {
+            panic!("outside click");
+        };
+        assert_eq!(drop.slot, OUTSIDE);
+        assert!(drop.cursor.is_none());
+        let frame = frame_of(kind).unwrap();
+        let (left, top) = origin(&frame, SIZE);
+        assert!(
+            press(
+                &mut screen,
+                &mut inventory,
+                (left + 2.0, top + 2.0),
+                0,
+                false
+            )
+            .is_empty()
+        );
+    }
+
+    #[test]
+    fn furnace_slots_wait_for_the_server() {
+        let (mut screen, mut inventory) = opened(14);
+        inventory.cursor = stack(5, 3);
+        let packets = press(
+            &mut screen,
+            &mut inventory,
+            point_of(MenuKind::Furnace, 1),
+            0,
+            true,
+        );
+        let [ContainerPacket::Click(click)] = &packets[..] else {
+            panic!("one click");
+        };
+        assert_eq!((click.slot, click.mode), (1, MODE_QUICK_MOVE));
+        assert!(click.changed_slots.is_empty());
+        assert_eq!(inventory.cursor, stack(5, 3));
+    }
+
+    #[test]
+    fn enchanting_rows_send_their_button_when_affordable() {
+        let (mut screen, mut inventory) = opened(13);
+        set_property(&mut inventory, 0, 3);
+        set_property(&mut inventory, 1, 40);
+        if let Some(open) = &mut inventory.open_container {
+            open.slots = vec![Slot::empty(); 38];
+            open.slots[1] = stack(9, 2);
+        }
+        let row = |n: f32| widget_point(MenuKind::Enchantment, 70.0, 20.0 + 19.0 * n);
+        let packets = press(&mut screen, &mut inventory, row(0.0), 0, false);
+        assert_eq!(
+            packets,
+            vec![ContainerPacket::Button(ContainerButtonClick {
+                container_id: 3,
+                button: 0
+            })]
+        );
+        assert!(
+            press(&mut screen, &mut inventory, row(1.0), 0, false).is_empty(),
+            "level 40 is too expensive"
+        );
+        assert!(press(&mut screen, &mut inventory, row(2.0), 0, false).is_empty());
+    }
+
+    #[test]
+    fn the_stonecutter_lists_matching_recipes_and_selects_by_button() {
+        let (mut screen, mut inventory) = opened(24);
+        screen.set_recipes(&DeclareRecipes {
+            property_sets: Vec::new(),
+            stonecutter: vec![
+                StonecutterRecipe {
+                    input: HolderSet::Ids(vec![1]),
+                    result: SlotDisplay::ItemStack(stack(4, 2)),
+                },
+                StonecutterRecipe {
+                    input: HolderSet::Ids(vec![2]),
+                    result: SlotDisplay::Item(5),
+                },
+                StonecutterRecipe {
+                    input: HolderSet::Tag("minecraft:stones".into()),
+                    result: SlotDisplay::Item(6),
+                },
+            ],
+        });
+        let lookups = RegistryLookups::from_registries(
+            &[],
+            &[RegistryTags {
+                registry: "minecraft:item".into(),
+                tags: vec![TagSet {
+                    name: "minecraft:stones".into(),
+                    entries: vec![1],
+                }],
+            }],
+        )
+        .unwrap();
+        if let Some(open) = &mut inventory.open_container {
+            open.slots = vec![Slot::empty(); 38];
+            open.slots[0] = stack(1, 1);
+        }
+        let sync = screen.sync(
+            &inventory,
+            &lookups,
+            &ItemRegistry::empty(),
+            &HashMap::new(),
+        );
+        assert!(sync.is_none());
+        assert_eq!(screen.stonecutter_list, vec![(4, 2), (6, 1)]);
+
+        let (x, y) = stonecutter_cell(1);
+        let packets = press(
+            &mut screen,
+            &mut inventory,
+            widget_point(MenuKind::Stonecutter, x + 2.0, y + 2.0),
+            0,
+            false,
+        );
+        assert_eq!(
+            packets,
+            vec![ContainerPacket::Button(ContainerButtonClick {
+                container_id: 3,
+                button: 1
+            })]
+        );
+        assert_eq!(ContainerScreen::property(&inventory, 0), 1);
+        let (x, y) = stonecutter_cell(2);
+        assert!(
+            press(
+                &mut screen,
+                &mut inventory,
+                widget_point(MenuKind::Stonecutter, x + 2.0, y + 2.0),
+                0,
+                false
+            )
+            .is_empty(),
+            "an empty cell does nothing"
+        );
+    }
+
+    #[test]
+    fn stonecutter_scrolling_stays_inside_the_list() {
+        let (mut screen, _) = opened(24);
+        screen.stonecutter_list = vec![(1, 1); 21];
+        assert_eq!(screen.max_stonecutter_row(), 3);
+        screen.scroll(-10);
+        assert_eq!(screen.stonecutter_row, 3);
+        screen.scroll(1);
+        assert_eq!(screen.stonecutter_row, 2);
+        screen.scroll(10);
+        assert_eq!(screen.stonecutter_row, 0);
+    }
+
+    #[test]
+    fn crafter_slots_toggle_when_empty() {
+        let (mut screen, mut inventory) = opened(7);
+        let point = point_of(MenuKind::Crafter, 4);
+        let packets = press(&mut screen, &mut inventory, point, 0, false);
+        assert_eq!(
+            packets,
+            vec![ContainerPacket::SlotState(ContainerSlotStateChanged {
+                slot_id: 4,
+                container_id: 3,
+                state: false,
+            })]
+        );
+        assert_eq!(ContainerScreen::property(&inventory, 4), 1);
+        inventory.cursor = stack(2, 1);
+        let packets = press(&mut screen, &mut inventory, point, 0, false);
+        assert_eq!(
+            packets,
+            vec![ContainerPacket::SlotState(ContainerSlotStateChanged {
+                slot_id: 4,
+                container_id: 3,
+                state: true,
+            })]
+        );
+        let packets = press(&mut screen, &mut inventory, point, 0, false);
+        assert!(matches!(&packets[..], [ContainerPacket::Click(_)]));
+    }
+
+    #[test]
+    fn the_anvil_names_the_item_and_sends_only_real_renames() {
+        let (mut screen, mut inventory) = opened(8);
+        let language = HashMap::from([("item.minecraft.stick".to_string(), "Stick".to_string())]);
+        let items = ItemRegistry::from_items_report(br#"{"minecraft:stick": {}}"#).unwrap();
+        let stick = items.index("minecraft:stick").unwrap() as i32;
+        if let Some(open) = &mut inventory.open_container {
+            open.slots = vec![Slot::empty(); 39];
+            open.slots[0] = stack(stick, 1);
+        }
+        let lookups = RegistryLookups::empty();
+        let sync = screen.sync(&inventory, &lookups, &items, &language);
+        assert_eq!(
+            sync,
+            Some(ContainerPacket::Rename(NameItem {
+                name: String::new()
+            }))
+        );
+        assert_eq!(screen.name, "Stick");
+        assert!(screen.typing());
+        assert!(
+            screen
+                .sync(&inventory, &lookups, &items, &language)
+                .is_none()
+        );
+        let typed = screen.key(&mut inventory, &items, KeyCode::KeyX, Some("x"), false);
+        assert_eq!(
+            typed,
+            Some(vec![ContainerPacket::Rename(NameItem {
+                name: "Stickx".into()
+            })])
+        );
+        let erased = screen.key(&mut inventory, &items, KeyCode::Backspace, None, false);
+        assert_eq!(
+            erased,
+            Some(vec![ContainerPacket::Rename(NameItem {
+                name: String::new()
+            })])
+        );
+        screen.name = "a".repeat(MAX_NAME_CHARS);
+        let full = screen.key(&mut inventory, &items, KeyCode::KeyY, Some("y"), false);
+        assert_eq!(full, Some(Vec::new()));
+    }
+
+    #[test]
+    fn number_keys_swap_the_hovered_slot_with_the_hotbar() {
+        let (mut screen, mut inventory) = opened(0);
+        let kind = MenuKind::Generic { rows: 1 };
+        screen.mouse = point_of(kind, 2);
+        screen.size = SIZE;
+        let packets = screen
+            .key(
+                &mut inventory,
+                &ItemRegistry::empty(),
+                KeyCode::Digit3,
+                None,
+                false,
+            )
+            .unwrap();
+        let [ContainerPacket::Click(click)] = &packets[..] else {
+            panic!("one click");
+        };
+        assert_eq!((click.slot, click.button, click.mode), (2, 2, MODE_SWAP));
+        let packets = screen
+            .key(
+                &mut inventory,
+                &ItemRegistry::empty(),
+                KeyCode::KeyQ,
+                None,
+                true,
+            )
+            .unwrap();
+        let [ContainerPacket::Click(click)] = &packets[..] else {
+            panic!("one click");
+        };
+        assert_eq!((click.slot, click.button, click.mode), (2, 1, MODE_THROW));
+        assert!(
+            screen
+                .key(
+                    &mut inventory,
+                    &ItemRegistry::empty(),
+                    KeyCode::KeyE,
+                    None,
+                    false
+                )
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn the_beacon_confirms_its_choice_and_closes() {
+        let (mut screen, mut inventory) = opened(9);
+        let mut textures = ContainerTextures::empty();
+        textures.beacon_effects = [Some(1), Some(3), Some(11), Some(8), Some(5), Some(10)];
+        set_property(&mut inventory, 0, 4);
+        if let Some(open) = &mut inventory.open_container {
+            open.slots = vec![Slot::empty(); 37];
+            open.slots[0] = stack(7, 1);
+        }
+        let mut press_at = |button: BeaconButton, inventory: &mut InventoryState| {
+            let (x, y) = button.pos();
+            screen.press(
+                inventory,
+                &ItemRegistry::empty(),
+                &textures,
+                widget_point(MenuKind::Beacon, x + 3.0, y + 3.0),
+                SIZE,
+                0,
+                false,
+                SURVIVAL,
+            )
+        };
+        assert!(press_at(BeaconButton::Confirm, &mut inventory).is_empty());
+        assert!(press_at(BeaconButton::Primary { tier: 2, effect: 4 }, &mut inventory).is_empty());
+        assert!(press_at(BeaconButton::Upgrade, &mut inventory).is_empty());
+        let packets = press_at(BeaconButton::Confirm, &mut inventory);
+        assert_eq!(
+            packets,
+            vec![
+                ContainerPacket::Beacon(SetBeaconEffect {
+                    primary: Some(5),
+                    secondary: Some(5)
+                }),
+                ContainerPacket::Close(CloseContainer { container_id: 3 })
+            ]
+        );
+        assert_eq!(
+            press_at(BeaconButton::Cancel, &mut inventory),
+            vec![ContainerPacket::Close(CloseContainer { container_id: 3 })]
+        );
+    }
+
+    #[test]
+    fn beacon_buttons_sit_inside_the_panel_without_overlap() {
+        let buttons: Vec<_> = beacon_buttons().collect();
+        assert_eq!(buttons.len(), 9);
+        for (i, a) in buttons.iter().enumerate() {
+            let (ax, ay) = a.pos();
+            assert!(ax >= 0.0 && ay >= 0.0 && ax + 22.0 <= 230.0 && ay + 22.0 <= 219.0);
+            for b in &buttons[i + 1..] {
+                let (bx, by) = b.pos();
+                assert!(
+                    ax + 22.0 <= bx || bx + 22.0 <= ax || ay + 22.0 <= by || by + 22.0 <= ay,
+                    "{a:?} overlaps {b:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn drawing_every_screen_adds_quads_without_textures() {
+        for kind in handled_kinds() {
+            let (mut screen, mut inventory) = opened(kind.id());
+            inventory.player_slots[9] = stack(3, 12);
+            set_property(&mut inventory, 0, 10);
+            screen.prepare(
+                &inventory,
+                &RegistryLookups::empty(),
+                &ItemRegistry::empty(),
+                &mut |_| None,
+            );
+            assert_eq!(screen.icons.len(), kind.total_slots());
+            let mut ui = Ui::new();
+            ui.begin(1280, 720, 3.0);
+            screen.draw(
+                &mut ui,
+                &inventory,
+                &ContainerTextures::empty(),
+                (0.0, 0.0),
+                SlotIcon::EMPTY,
+                SURVIVAL,
+            );
+            assert!(ui.vertex_count() / 4 >= 3, "{kind:?}");
+        }
+    }
+
+    #[test]
+    fn numbers_are_written_without_allocating() {
+        let mut buf = [0u8; 12];
+        assert_eq!(digits(0, &mut buf), "0");
+        assert_eq!(digits(64, &mut buf), "64");
+        assert_eq!(digits(-12, &mut buf), "-12");
+        assert_eq!(digits(i32::MIN, &mut buf), "-2147483648");
+        let mut cost = NumberText::default();
+        assert_eq!(cost.get(5, "Enchantment Cost: %1$s"), "Enchantment Cost: 5");
+        assert_eq!(cost.get(5, "ignored once cached"), "Enchantment Cost: 5");
+        assert_eq!(cost.get(7, ""), "7");
+    }
+
+    #[test]
+    fn titles_come_from_the_open_screen_packet() {
+        let (screen, inventory) = opened(20);
+        assert_eq!(screen.title, "Box");
+        assert_eq!(screen.inventory_label, "Inventory");
+        assert!(screen.is_open(&inventory));
+        let mut other = inventory.clone();
+        other.open_container.as_mut().unwrap().id = 4;
+        assert!(!screen.is_open(&other));
+        let mut crafting = InventoryState::default();
+        crafting.open_screen(&OpenScreen {
+            container_id: 1,
+            kind: 12,
+            title: Nbt::String("Crafting".into()),
+        });
+        assert!(!ContainerScreen::new().open(&crafting, &HashMap::new()));
+    }
+}

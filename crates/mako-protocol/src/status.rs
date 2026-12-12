@@ -1,5 +1,5 @@
 use std::io::{BufReader, Write};
-use std::net::{TcpStream, ToSocketAddrs};
+use std::net::{SocketAddr, TcpStream, ToSocketAddrs};
 use std::time::{Duration, Instant};
 
 use serde::Deserialize;
@@ -24,8 +24,10 @@ pub struct Players {
 
 #[derive(Debug, Clone, Deserialize, PartialEq)]
 pub struct StatusInfo {
-    pub version: Version,
-    pub players: Players,
+    #[serde(default)]
+    pub version: Option<Version>,
+    #[serde(default)]
+    pub players: Option<Players>,
     #[serde(default)]
     pub description: Value,
     #[serde(default)]
@@ -34,11 +36,11 @@ pub struct StatusInfo {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Status {
-    pub version: Version,
-    pub players: Players,
+    pub version: Option<Version>,
+    pub players: Option<Players>,
     pub description: Value,
     pub favicon: Option<String>,
-    pub latency: Duration,
+    pub latency: Option<Duration>,
 }
 
 impl Status {
@@ -109,12 +111,18 @@ pub(crate) fn send<P: Packet, W: Write>(
     Ok(())
 }
 
+fn ipv4_first(addrs: impl Iterator<Item = SocketAddr>) -> Vec<SocketAddr> {
+    let mut addrs: Vec<SocketAddr> = addrs.collect();
+    addrs.sort_by_key(SocketAddr::is_ipv6);
+    addrs
+}
+
 pub(crate) fn connect(host: &str, port: u16, timeout: Duration) -> Result<TcpStream> {
     let addrs = (host, port)
         .to_socket_addrs()
         .map_err(|_| Error::Connect(format!("{host}:{port}")))?;
     let mut last_error = None;
-    for addr in addrs {
+    for addr in ipv4_first(addrs) {
         match TcpStream::connect_timeout(&addr, timeout) {
             Ok(stream) => return Ok(stream),
             Err(e) => last_error = Some(e),
@@ -157,21 +165,7 @@ pub fn ping_version(
     let mut reader = BufReader::new(stream.try_clone()?);
     let response = StatusResponse::decode(&codec.read_frame(&mut reader)?)?;
     let info = parse_status(&response.json)?;
-
-    let token = i64::try_from(
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_millis())
-            .unwrap_or(0),
-    )
-    .unwrap_or(0);
-    let started = Instant::now();
-    send(&mut stream, &codec, &Ping { payload: token })?;
-    let pong = Pong::decode(&codec.read_frame(&mut reader)?)?;
-    let latency = started.elapsed();
-    if pong.payload != token {
-        return Err(Error::PongMismatch);
-    }
+    let latency = measure_latency(&mut stream, &mut reader, &codec).ok();
 
     Ok(Status {
         version: info.version,
@@ -182,9 +176,43 @@ pub fn ping_version(
     })
 }
 
+fn measure_latency(
+    stream: &mut TcpStream,
+    reader: &mut BufReader<TcpStream>,
+    codec: &FrameCodec,
+) -> Result<Duration> {
+    let token = i64::try_from(
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis())
+            .unwrap_or(0),
+    )
+    .unwrap_or(0);
+    let started = Instant::now();
+    send(stream, codec, &Ping { payload: token })?;
+    let pong = Pong::decode(&codec.read_frame(reader)?)?;
+    let latency = started.elapsed();
+    if pong.payload != token {
+        return Err(Error::PongMismatch);
+    }
+    Ok(latency)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ipv4_addresses_are_tried_first_in_resolver_order() {
+        let v6a: SocketAddr = "[2001:db8::1]:25565".parse().unwrap();
+        let v4a: SocketAddr = "192.0.2.1:25565".parse().unwrap();
+        let v6b: SocketAddr = "[2001:db8::2]:25565".parse().unwrap();
+        let v4b: SocketAddr = "192.0.2.2:25565".parse().unwrap();
+        assert_eq!(
+            ipv4_first([v6a, v4a, v6b, v4b].into_iter()),
+            vec![v4a, v4b, v6a, v6b]
+        );
+    }
     use serde_json::json;
 
     #[test]
@@ -225,10 +253,12 @@ mod tests {
             "favicon": "data:image/png;base64,AAAA"
         }"#;
         let info = parse_status(json).unwrap();
-        assert_eq!(info.version.name, "1.8.9");
-        assert_eq!(info.version.protocol, 47);
-        assert_eq!(info.players.online, 5);
-        assert_eq!(info.players.max, 100);
+        let version = info.version.unwrap();
+        assert_eq!(version.name, "1.8.9");
+        assert_eq!(version.protocol, 47);
+        let players = info.players.unwrap();
+        assert_eq!(players.online, 5);
+        assert_eq!(players.max, 100);
         assert_eq!(info.description, json!({"text": "hi"}));
         assert!(info.favicon.is_some());
 
@@ -236,6 +266,76 @@ mod tests {
         let info = parse_status(minimal).unwrap();
         assert!(info.favicon.is_none());
         assert!(parse_status("not json").is_err());
+    }
+
+    #[test]
+    fn status_without_version_or_players_is_accepted() {
+        let info = parse_status(r#"{"description":"hi"}"#).unwrap();
+        assert!(info.version.is_none());
+        assert!(info.players.is_none());
+        assert_eq!(info.description, json!("hi"));
+    }
+
+    #[derive(Clone, Copy)]
+    enum PongReply {
+        Matching,
+        Mismatched,
+        Missing,
+    }
+
+    fn serve_status(json: &'static str, reply: PongReply) -> u16 {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let codec = FrameCodec::new();
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            codec.read_frame(&mut reader).unwrap();
+            StatusRequest::decode(&codec.read_frame(&mut reader).unwrap()).unwrap();
+            send(&mut stream, &codec, &StatusResponse { json: json.into() }).unwrap();
+            if let PongReply::Missing = reply {
+                return;
+            }
+            let ping = Ping::decode(&codec.read_frame(&mut reader).unwrap()).unwrap();
+            let payload = match reply {
+                PongReply::Mismatched => ping.payload.wrapping_add(1),
+                _ => ping.payload,
+            };
+            send(&mut stream, &codec, &Pong { payload }).unwrap();
+        });
+        port
+    }
+
+    #[test]
+    fn pong_problems_still_return_the_status() {
+        let json = r#"{"version":{"name":"x","protocol":47},"players":{"max":1,"online":0}}"#;
+        for reply in [PongReply::Missing, PongReply::Mismatched] {
+            let port = serve_status(json, reply);
+            let status = ping_version(
+                "127.0.0.1",
+                port,
+                Duration::from_secs(5),
+                ProtocolVersion::V1_8_9,
+            )
+            .unwrap();
+            assert_eq!(status.version.map(|v| v.protocol), Some(47));
+            assert!(status.latency.is_none());
+        }
+    }
+
+    #[test]
+    fn status_without_version_or_players_pings_fine() {
+        let port = serve_status(r#"{"description":"hi"}"#, PongReply::Matching);
+        let status = ping_version(
+            "127.0.0.1",
+            port,
+            Duration::from_secs(5),
+            ProtocolVersion::V1_8_9,
+        )
+        .unwrap();
+        assert!(status.version.is_none());
+        assert!(status.players.is_none());
+        assert!(status.latency.is_some());
     }
 
     #[test]
@@ -271,7 +371,7 @@ mod tests {
                 handshake
             });
             let status = ping_version("127.0.0.1", port, Duration::from_secs(5), version).unwrap();
-            assert_eq!(status.version.protocol, 774);
+            assert_eq!(status.version.map(|v| v.protocol), Some(774));
             let handshake = server.join().unwrap();
             assert_eq!(handshake.protocol_version, version.number());
             assert_eq!(handshake.next_state, NextState::Status);

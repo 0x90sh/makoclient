@@ -18,6 +18,7 @@ pub const MAX_PLAYER_PROPERTIES: usize = 64;
 pub const MAX_CHAT_KEY_BYTES: usize = 4096;
 pub const MAX_REMOVE_ENTITIES: usize = 65_536;
 pub const MAX_PASSENGERS: usize = 1024;
+pub const MAX_MINECART_STEPS: usize = 1024;
 pub const MAX_ATTRIBUTES: usize = 256;
 pub const MAX_ATTRIBUTE_MODIFIERS: usize = 256;
 pub const MAX_CHANGED_SLOTS: usize = 128;
@@ -183,6 +184,31 @@ pub mod clientbound {
             whole_body(r, |s| {
                 Ok(Self {
                     sequence: read_var_int(s)?,
+                })
+            })
+        }
+    }
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub struct AttachEntity {
+        pub entity_id: i32,
+        pub holder_id: i32,
+    }
+
+    impl Packet for AttachEntity {
+        const ID: i32 = 0x62;
+
+        fn encode_body(&self, out: &mut Vec<u8>) -> Result<()> {
+            write_i32(out, self.entity_id);
+            write_i32(out, self.holder_id);
+            Ok(())
+        }
+
+        fn decode_body<R: Read>(r: &mut R) -> Result<Self> {
+            whole_body(r, |s| {
+                Ok(Self {
+                    entity_id: read_i32(s)?,
+                    holder_id: read_i32(s)?,
                 })
             })
         }
@@ -398,6 +424,85 @@ pub mod clientbound {
                     yaw: read_i8(s)?,
                     pitch: read_i8(s)?,
                     on_ground: read_bool(s)?,
+                })
+            })
+        }
+    }
+
+    #[derive(Debug, Clone, PartialEq)]
+    pub struct MinecartStep {
+        pub position: [f32; 3],
+        pub velocity: [f32; 3],
+        pub yaw: f32,
+        pub pitch: f32,
+        pub weight: f32,
+    }
+
+    #[derive(Debug, Clone, PartialEq)]
+    pub struct MoveMinecart {
+        pub entity_id: i32,
+        pub steps: Vec<MinecartStep>,
+    }
+
+    impl Packet for MoveMinecart {
+        const ID: i32 = 0x35;
+
+        fn encode_body(&self, out: &mut Vec<u8>) -> Result<()> {
+            write_var_int(out, self.entity_id);
+            write_var_int(out, check_len(self.steps.len(), MAX_MINECART_STEPS)?);
+            for step in &self.steps {
+                for v in step.position.into_iter().chain(step.velocity) {
+                    write_f32(out, v);
+                }
+                write_f32(out, step.yaw);
+                write_f32(out, step.pitch);
+                write_f32(out, step.weight);
+            }
+            Ok(())
+        }
+
+        fn decode_body<R: Read>(r: &mut R) -> Result<Self> {
+            whole_body(r, |s| {
+                let entity_id = read_var_int(s)?;
+                let count = bounded_count(s, MAX_MINECART_STEPS)?;
+                let mut steps = Vec::with_capacity(count.min(64));
+                for _ in 0..count {
+                    steps.push(MinecartStep {
+                        position: [read_f32(s)?, read_f32(s)?, read_f32(s)?],
+                        velocity: [read_f32(s)?, read_f32(s)?, read_f32(s)?],
+                        yaw: read_f32(s)?,
+                        pitch: read_f32(s)?,
+                        weight: read_f32(s)?,
+                    });
+                }
+                Ok(Self { entity_id, steps })
+            })
+        }
+    }
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub struct OpenHorseScreen {
+        pub container_id: i32,
+        pub columns: i32,
+        pub entity_id: i32,
+    }
+
+    impl Packet for OpenHorseScreen {
+        const ID: i32 = 0x28;
+
+        fn encode_body(&self, out: &mut Vec<u8>) -> Result<()> {
+            write_var_int(out, self.container_id);
+            write_var_int(out, self.columns);
+            write_i32(out, self.entity_id);
+            Ok(())
+        }
+
+        fn decode_body<R: Read>(r: &mut R) -> Result<Self> {
+            whole_body(r, |s| {
+                Ok(Self {
+                    container_id: read_var_int(s)?,
+                    columns: read_var_int(s)?,
+                    entity_id: read_i32(s)?,
                 })
             })
         }
@@ -871,6 +976,36 @@ pub mod clientbound {
                     amplifier: read_var_int(s)?,
                     duration: read_var_int(s)?,
                     flags: read_u8(s)?,
+                })
+            })
+        }
+    }
+
+    #[derive(Debug, Clone, Copy, PartialEq)]
+    pub struct VehicleMove {
+        pub position: [f64; 3],
+        pub yaw: f32,
+        pub pitch: f32,
+    }
+
+    impl Packet for VehicleMove {
+        const ID: i32 = 0x37;
+
+        fn encode_body(&self, out: &mut Vec<u8>) -> Result<()> {
+            for v in self.position {
+                write_f64(out, v);
+            }
+            write_f32(out, self.yaw);
+            write_f32(out, self.pitch);
+            Ok(())
+        }
+
+        fn decode_body<R: Read>(r: &mut R) -> Result<Self> {
+            whole_body(r, |s| {
+                Ok(Self {
+                    position: [read_f64(s)?, read_f64(s)?, read_f64(s)?],
+                    yaw: read_f32(s)?,
+                    pitch: read_f32(s)?,
                 })
             })
         }
@@ -1599,5 +1734,102 @@ mod tests {
             decode(&too_many),
             Err(Error::TooManyEntries { .. })
         ));
+    }
+
+    #[test]
+    fn attach_entity_decodes_byte_exact() {
+        // entityId 42, holder -1 (detached)
+        let bytes = [0x62, 0x00, 0x00, 0x00, 0x2a, 0xff, 0xff, 0xff, 0xff];
+        let decoded = decode(&bytes).unwrap();
+        assert!(
+            matches!(decoded, PlayPacket::AttachEntity(a) if a.entity_id == 42 && a.holder_id == -1)
+        );
+
+        let packet = cb::AttachEntity {
+            entity_id: 7,
+            holder_id: 3,
+        };
+        assert_eq!(
+            cb::AttachEntity::decode(&packet.encode().unwrap()).unwrap(),
+            packet
+        );
+
+        assert!(decode(&bytes[..6]).is_err());
+        let mut trailing = bytes.to_vec();
+        trailing.push(0);
+        assert!(decode(&trailing).is_err());
+    }
+
+    #[test]
+    fn move_minecart_decodes_byte_exact() {
+        let mut bytes = vec![0x35, 0x2a, 0x01];
+        for f in [1.5f32, -2.0, 64.25, 0.0, 0.5, -1.0, 90.0, -45.0, 0.75] {
+            bytes.extend(f.to_be_bytes());
+        }
+        let decoded = decode(&bytes).unwrap();
+        assert!(matches!(
+            decoded,
+            PlayPacket::MoveMinecart(ref m)
+                if m.entity_id == 42
+                    && m.steps.len() == 1
+                    && m.steps[0].position == [1.5, -2.0, 64.25]
+                    && m.steps[0].velocity == [0.0, 0.5, -1.0]
+                    && m.steps[0].yaw == 90.0
+                    && m.steps[0].pitch == -45.0
+                    && m.steps[0].weight == 0.75
+        ));
+        if let PlayPacket::MoveMinecart(m) = decoded {
+            assert_eq!(m.encode().unwrap(), bytes);
+        }
+
+        let empty = vec![0x35, 0x2a, 0x00];
+        assert!(matches!(
+            decode(&empty).unwrap(),
+            PlayPacket::MoveMinecart(ref m) if m.steps.is_empty()
+        ));
+
+        let mut over = vec![0x35, 0x2a];
+        write_var_int(&mut over, (MAX_MINECART_STEPS + 1) as i32);
+        assert!(matches!(decode(&over), Err(Error::TooManyEntries { .. })));
+
+        assert!(decode(&bytes[..bytes.len() - 1]).is_err());
+    }
+
+    #[test]
+    fn open_horse_screen_decodes_byte_exact() {
+        // containerId 5, columns 3, entityId 1000
+        let bytes = [0x28, 0x05, 0x03, 0x00, 0x00, 0x03, 0xe8];
+        let decoded = decode(&bytes).unwrap();
+        assert!(
+            matches!(decoded, PlayPacket::OpenHorseScreen(s) if s.container_id == 5 && s.columns == 3 && s.entity_id == 1000)
+        );
+
+        assert!(decode(&bytes[..4]).is_err());
+    }
+
+    #[test]
+    fn vehicle_move_decodes_byte_exact() {
+        let mut bytes = vec![0x37];
+        for d in [1.5f64, 64.0, -2.5] {
+            bytes.extend(d.to_be_bytes());
+        }
+        bytes.extend(90.0f32.to_be_bytes());
+        bytes.extend((-45.0f32).to_be_bytes());
+        let decoded = decode(&bytes).unwrap();
+        assert!(
+            matches!(decoded, PlayPacket::VehicleMove(v) if v.position == [1.5, 64.0, -2.5] && v.yaw == 90.0 && v.pitch == -45.0)
+        );
+
+        let packet = cb::VehicleMove {
+            position: [0.25, -8.0, 128.5],
+            yaw: -179.0,
+            pitch: 12.5,
+        };
+        assert_eq!(
+            cb::VehicleMove::decode(&packet.encode().unwrap()).unwrap(),
+            packet
+        );
+
+        assert!(decode(&bytes[..bytes.len() - 3]).is_err());
     }
 }

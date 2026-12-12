@@ -1,0 +1,48 @@
+{
+ "name": "walk_hit",
+ "start": {
+  "x": 0.5,
+  "y": 4,
+  "z": 0.5,
+  "yaw": 0,
+  "pitch": 0
+ },
+ "settle": 20,
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    30
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "entities": [
+  {
+   "type": "player",
+   "x": 0.5,
+   "y": 4,
+   "z": 4.5
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 10,
+   "keys": "W"
+  },
+  {
+   "ticks": 1,
+   "keys": "WL"
+  },
+  {
+   "ticks": 20,
+   "keys": ""
+  }
+ ]
+}

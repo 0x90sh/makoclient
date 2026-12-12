@@ -401,7 +401,7 @@ pub(crate) fn flat_look_tinted(look: &FaceLook, tinted: [u8; 3]) -> [f32; 3] {
     }
 }
 
-pub(crate) fn fallback_color(block: u16, data: u8, biome: u8) -> [u8; 3] {
+pub fn fallback_color(block: u16, data: u8, biome: u8) -> [u8; 3] {
     let colors = biome_colors::installed();
     match block {
         1 => [125, 125, 125],
@@ -584,23 +584,45 @@ fn ground_bands(solid: &mut Solid, sample: &SurfaceSample, cell: i32, painter: &
     solid.band(f32::NEG_INFINITY, deep);
 }
 
+#[derive(Default)]
+struct ColumnScratch {
+    group: Vec<usize>,
+    crowns: Vec<(usize, Canopy)>,
+}
+
+#[cfg(test)]
 fn build_column(samples: &[SurfaceSample], cell: i32, painter: &Painter<'_>) -> Option<Column> {
+    build_column_with(samples, cell, painter, &mut ColumnScratch::default())
+}
+
+fn build_column_with(
+    samples: &[SurfaceSample],
+    cell: i32,
+    painter: &Painter<'_>,
+    scratch: &mut ColumnScratch,
+) -> Option<Column> {
     let n = samples.len();
     let wet = samples.iter().filter(|s| s.water_level.is_some()).count();
     let water = wet * 2 > n;
-    let group: Vec<&SurfaceSample> = samples
-        .iter()
-        .filter(|s| s.water_level.is_some() == water)
-        .collect();
+    scratch.group.clear();
+    scratch.group.extend(
+        samples
+            .iter()
+            .enumerate()
+            .filter(|(_, s)| s.water_level.is_some() == water)
+            .map(|(i, _)| i),
+    );
+    let group = &scratch.group;
     let count = group.len().max(1) as f32;
     let mut ground = if water {
         let level = group
             .iter()
-            .filter_map(|s| s.water_level)
+            .filter_map(|&i| samples[i].water_level)
             .map(|level| level as f32)
             .sum::<f32>()
             / count;
-        let paint = Paint::flat(average(group.iter().map(|s| {
+        let paint = Paint::flat(average(group.iter().map(|&i| {
+            let s = &samples[i];
             let level = s.water_level.unwrap_or(s.height);
             water_color(s.biome, (level - s.height) as f32)
         })));
@@ -608,29 +630,30 @@ fn build_column(samples: &[SurfaceSample], cell: i32, painter: &Painter<'_>) -> 
         solid.band(f32::NEG_INFINITY, paint);
         solid
     } else {
-        let mean = group.iter().map(|s| s.height as f32).sum::<f32>() / count;
-        let rep = closest(group.iter().copied(), mean, |s| s.height as f32)?;
+        let mean = group.iter().map(|&i| samples[i].height as f32).sum::<f32>() / count;
+        let rep_idx = *closest(group.iter(), mean, |&i| samples[i].height as f32)?;
+        let rep = &samples[rep_idx];
         let top = if painter.textured {
             painter.paint((rep.block, rep.data), false, rep.biome)
         } else {
-            Paint::flat(average(
-                group
-                    .iter()
-                    .map(|s| painter.flat(s.block, s.data, false, s.biome)),
-            ))
+            Paint::flat(average(group.iter().map(|&i| {
+                let s = &samples[i];
+                painter.flat(s.block, s.data, false, s.biome)
+            })))
         };
         let mut solid = Solid::new(f32::NEG_INFINITY, mean.round() + 1.0, top, top);
         ground_bands(&mut solid, rep, cell, painter);
         solid
     };
-    let crowns: Vec<(&SurfaceSample, Canopy)> = samples
-        .iter()
-        .filter_map(|s| {
+    scratch.crowns.clear();
+    scratch
+        .crowns
+        .extend(samples.iter().enumerate().filter_map(|(i, s)| {
             s.canopy
                 .filter(|c| c.top > s.water_level.unwrap_or(s.height))
-                .map(|c| (s, c))
-        })
-        .collect();
+                .map(|c| (i, c))
+        }));
+    let crowns = &scratch.crowns;
     if crowns.is_empty() || crowns.len() * 2 < n {
         return Some(Column {
             ground,
@@ -640,7 +663,8 @@ fn build_column(samples: &[SurfaceSample], cell: i32, painter: &Painter<'_>) -> 
     let k = crowns.len() as f32;
     let mean_top = crowns.iter().map(|(_, c)| c.top as f32).sum::<f32>() / k;
     let mean_bottom = crowns.iter().map(|(_, c)| c.bottom as f32).sum::<f32>() / k;
-    let (sample, canopy) = *closest(crowns.iter(), mean_top, |(_, c)| c.top as f32)?;
+    let &(sample_idx, canopy) = closest(crowns.iter(), mean_top, |(_, c)| c.top as f32)?;
+    let sample = &samples[sample_idx];
     let high = (mean_top.round() + 1.0).max(ground.high + 1.0);
     let low = mean_bottom.round().min(high - 1.0);
     let leaves = (canopy.block, canopy.data);
@@ -655,9 +679,9 @@ fn build_column(samples: &[SurfaceSample], cell: i32, painter: &Painter<'_>) -> 
     let top = if painter.textured {
         painter.paint(top_block(&canopy), false, sample.biome)
     } else {
-        Paint::flat(average(crowns.iter().map(|(s, c)| {
+        Paint::flat(average(crowns.iter().map(|&(i, ref c)| {
             let (block, data) = top_block(c);
-            painter.flat(block, data, false, s.biome)
+            painter.flat(block, data, false, samples[i].biome)
         })))
     };
     let trunk = if cell == 1 {
@@ -796,10 +820,14 @@ pub(crate) fn merge_runs(quads: &mut Vec<LodQuad>) {
             q.cell[3], q.cell[1], q.y, q.material, q.color, q.light, q.cell[0],
         )
     });
-    let mut out: Vec<LodQuad> = Vec::with_capacity(quads.len());
-    for quad in quads.drain(..) {
-        if let Some(last) = out.last_mut()
-            && quad.cell[3] < face::CROSS_A
+    if quads.is_empty() {
+        return;
+    }
+    let mut write = 0usize;
+    for read in 1..quads.len() {
+        let quad = quads[read];
+        let last = &mut quads[write];
+        if quad.cell[3] < face::CROSS_A
             && last.cell[3] == quad.cell[3]
             && last.cell[1] == quad.cell[1]
             && last.y == quad.y
@@ -810,11 +838,12 @@ pub(crate) fn merge_runs(quads: &mut Vec<LodQuad>) {
             && u16::from(last.cell[0]) + u16::from(last.cell[2]) == u16::from(quad.cell[0])
         {
             last.cell[2] += quad.cell[2];
-            continue;
+        } else {
+            write += 1;
+            quads[write] = quad;
         }
-        out.push(quad);
     }
-    *quads = out;
+    quads.truncate(write + 1);
 }
 
 fn grid_index(i: i32, j: i32) -> usize {
@@ -850,6 +879,10 @@ pub fn build_tile(
     let is_included = |i: i32, j: i32| inside(i, j) && included[grid_index(i, j)];
     let mut columns: Vec<Option<Column>> = vec![None; (GRID * GRID) as usize];
     let mut samples = Vec::with_capacity((n * n) as usize);
+    let mut col_scratch = ColumnScratch {
+        group: Vec::with_capacity((n * n) as usize),
+        crowns: Vec::with_capacity((n * n) as usize),
+    };
     for j in -1..=TILE_CELLS {
         for i in -1..=TILE_CELLS {
             let needed = is_included(i, j)
@@ -868,7 +901,8 @@ pub fn build_tile(
                     samples.push(source.sample_area(x + offset(sx), z + offset(sz), footprint));
                 }
             }
-            columns[grid_index(i, j)] = build_column(&samples, cell, &painter);
+            columns[grid_index(i, j)] =
+                build_column_with(&samples, cell, &painter, &mut col_scratch);
         }
     }
     let skirt = skirt_drop(key.ring);

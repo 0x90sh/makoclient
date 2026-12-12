@@ -1,0 +1,41 @@
+{
+ "name": "jump_boost2_jump",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "effects": [
+  {
+   "effect": "minecraft:jump_boost",
+   "amplifier": 1
+  }
+ ],
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    80
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 40,
+   "keys": "J"
+  },
+  {
+   "ticks": 10,
+   "keys": ""
+  }
+ ]
+}

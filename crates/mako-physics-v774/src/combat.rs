@@ -192,9 +192,174 @@ pub fn can_reach_entity(eye_pos: [f64; 3], target: &Aabb, range: f64) -> bool {
     target.distance_to_point_sq(eye_pos[0], eye_pos[1], eye_pos[2]) <= range * range
 }
 
+/// Whether a hit knocks the target back: the attack knockback attribute, or a sprinting hit at
+/// more than 90 % charge. Such a hit also slows the attacker (see `Player::slow_after_hit`).
+pub fn attack_knocks_back(attack_knockback: f64, sprinting: bool, strength: f32) -> bool {
+    attack_knockback > 0.0 || (sprinting && AttackCooldown::is_full_charge(strength))
+}
+
+/// An entity the crosshair can target: its id and its box in the world.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PickTarget {
+    pub id: i32,
+    pub bounds: Aabb,
+}
+
+/// The entity under the crosshair and its squared distance from the eye.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct EntityHit {
+    pub id: i32,
+    pub distance_sq: f64,
+}
+
+/// The nearest entity on the look ray within `range` of the eye. An eye inside a box
+/// hits that entity at distance 0. `block_distance` is the distance to the block under the
+/// crosshair, if any: an entity behind that block is not picked.
+pub fn pick_entity(
+    eye: [f64; 3],
+    look: [f64; 3],
+    range: f64,
+    block_distance: Option<f64>,
+    targets: impl IntoIterator<Item = PickTarget>,
+) -> Option<EntityHit> {
+    let reach = block_distance.map_or(range, |block| block.min(range));
+    let end = [
+        eye[0] + look[0] * reach,
+        eye[1] + look[1] * reach,
+        eye[2] + look[2] * reach,
+    ];
+    let mut best: Option<EntityHit> = None;
+    for target in targets {
+        let distance_sq = if target.bounds.contains_point(eye[0], eye[1], eye[2]) {
+            0.0
+        } else {
+            let Some(t) = target.bounds.clip(eye, end) else {
+                continue;
+            };
+            let along = t * reach;
+            along * along
+        };
+        if best.is_none_or(|hit| distance_sq < hit.distance_sq) {
+            best = Some(EntityHit {
+                id: target.id,
+                distance_sq,
+            });
+        }
+    }
+    best.filter(|hit| hit.distance_sq <= range * range)
+}
+
+/// Where the look ray from `eye` meets `bounds`, with the ray as long as vanilla's pick:
+/// the block under the crosshair's distance, else the larger of the block and entity ranges.
+/// An eye inside the box hits at the eye.
+pub fn entity_hit_point(eye: [f64; 3], look: [f64; 3], length: f64, bounds: &Aabb) -> [f64; 3] {
+    if bounds.contains_point(eye[0], eye[1], eye[2]) {
+        return eye;
+    }
+    let end = [
+        eye[0] + look[0] * length,
+        eye[1] + look[1] * length,
+        eye[2] + look[2] * length,
+    ];
+    let t = bounds.clip(eye, end).unwrap_or(0.0);
+    [
+        eye[0] + t * (end[0] - eye[0]),
+        eye[1] + t * (end[1] - eye[1]),
+        eye[2] + t * (end[2] - eye[2]),
+    ]
+}
+
+/// What a right click on an entity does on the client before the server answers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EntityUse {
+    /// Nothing: the click goes on to the held item and the other hand.
+    Pass,
+    /// An armor stand takes the Interact At and nothing else is sent.
+    ConsumeAt,
+    /// A villager takes the Interact and the arm swings.
+    ConsumeSwing,
+}
+
+impl EntityUse {
+    /// By entity type, from the `1.21.11-interact` traces. Other types are treated as
+    /// `Pass` until a trace shows otherwise.
+    pub fn of(name: &str) -> Self {
+        match name.strip_prefix("minecraft:").unwrap_or(name) {
+            "armor_stand" => Self::ConsumeAt,
+            "villager" | "wandering_trader" => Self::ConsumeSwing,
+            _ => Self::Pass,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_hit_point_is_on_the_box_face() {
+        let bounds = Aabb::from_feet(0.5, 4.0, 2.5, 0.6, 1.95);
+        let eye = [0.5, 4.0 + f64::from(1.62f32), 0.5];
+        let point = entity_hit_point(eye, NORTH_TO_SOUTH, 4.5, &bounds);
+        assert_eq!((point[2] - 2.5) as f32, -0.3);
+        assert_eq!((point[1] - 4.0) as f32, 1.62);
+        let inside = [0.5, 5.0, 2.5];
+        assert_eq!(
+            entity_hit_point(inside, NORTH_TO_SOUTH, 4.5, &bounds),
+            inside
+        );
+    }
+
+    #[test]
+    fn entity_use_by_type() {
+        assert_eq!(EntityUse::of("minecraft:zombie"), EntityUse::Pass);
+        assert_eq!(EntityUse::of("minecraft:armor_stand"), EntityUse::ConsumeAt);
+        assert_eq!(EntityUse::of("minecraft:villager"), EntityUse::ConsumeSwing);
+    }
+
+    fn target(id: i32, z: f64) -> PickTarget {
+        PickTarget {
+            id,
+            bounds: Aabb::from_feet(0.5, 4.0, z, 0.6, 1.8),
+        }
+    }
+
+    const EYE: [f64; 3] = [0.5, 5.62, 0.5];
+    const NORTH_TO_SOUTH: [f64; 3] = [0.0, 0.0, 1.0];
+
+    #[test]
+    fn picks_the_nearest_entity_in_reach() {
+        let hit = pick_entity(
+            EYE,
+            NORTH_TO_SOUTH,
+            3.0,
+            None,
+            [target(7, 3.0), target(8, 2.0)],
+        );
+        assert_eq!(hit.map(|h| h.id), Some(8));
+        let distance = hit.unwrap().distance_sq.sqrt();
+        // Entity widths are floats, so the box edge is 0.3f widened to a double.
+        assert!((distance - 1.2).abs() < 1.0e-6, "{distance}");
+    }
+
+    #[test]
+    fn an_entity_past_the_reach_or_behind_a_block_is_not_picked() {
+        assert_eq!(
+            pick_entity(EYE, NORTH_TO_SOUTH, 3.0, None, [target(1, 3.95)]),
+            None
+        );
+        assert!(pick_entity(EYE, NORTH_TO_SOUTH, 3.0, None, [target(1, 3.75)]).is_some());
+        assert_eq!(
+            pick_entity(EYE, NORTH_TO_SOUTH, 3.0, Some(1.0), [target(1, 2.0)]),
+            None
+        );
+    }
+
+    #[test]
+    fn an_eye_inside_the_box_hits_at_distance_zero() {
+        let hit = pick_entity(EYE, NORTH_TO_SOUTH, 3.0, None, [target(3, 0.5)]).unwrap();
+        assert_eq!((hit.id, hit.distance_sq), (3, 0.0));
+    }
 
     fn base_input(weapon: WeaponKind) -> AttackInput {
         AttackInput {

@@ -106,13 +106,13 @@ pub fn download(
         hash.as_ref().is_none_or(|hash| valid_hash(&bytes, hash)),
         "resource pack SHA-1 does not match"
     );
-    let pack = ResourcePack::from_zip("Server Resource Pack".into(), bytes.clone())
-        .context("cannot open downloaded resource pack")?;
     if let Some((cache, hash)) = &cached
         && let Err(error) = cache.store(hash, &bytes)
     {
         log::warn!("cannot cache resource pack: {error:#}");
     }
+    let pack = ResourcePack::from_zip("Server Resource Pack".into(), bytes)
+        .context("cannot open downloaded resource pack")?;
     Ok(pack)
 }
 

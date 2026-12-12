@@ -1,5 +1,5 @@
 use bytemuck::{Pod, Zeroable};
-use glam::Mat4;
+use glam::{IVec3, Mat4};
 use mako_assets::{Image, SheetRect, TILE_SHEET_HEIGHT, TILE_SHEET_WIDTH};
 
 use crate::daylight::FogUniform;
@@ -79,6 +79,8 @@ pub struct TileRenderer {
     statics: Stream,
     dynamics: Stream,
     beams: Stream,
+    /// The integer block all tile vertices are relative to (`StaticMesh::origin`).
+    origin: IVec3,
 }
 
 impl TileRenderer {
@@ -177,13 +179,13 @@ impl TileRenderer {
             immediate_size: 0,
         });
         let shader = device.create_shader_module(wgpu::include_wgsl!("tiles.wgsl"));
-        let make = |label, fragment, blend, depth_write| {
+        let make = |label, vertex, fragment, blend, depth_write| {
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some(label),
                 layout: Some(&pipeline_layout),
                 vertex: wgpu::VertexState {
                     module: &shader,
-                    entry_point: Some("vs_main"),
+                    entry_point: Some(vertex),
                     compilation_options: Default::default(),
                     buffers: &[Some(wgpu::VertexBufferLayout {
                         array_stride: VERTEX_SIZE,
@@ -216,9 +218,10 @@ impl TileRenderer {
                 cache: None,
             })
         };
-        let opaque_pipeline = make("tile entities", "fs_main", None, true);
+        let opaque_pipeline = make("tile entities", "vs_main", "fs_main", None, true);
         let beam_pipeline = make(
             "beacon beams",
+            "vs_beam",
             "fs_beam",
             Some(wgpu::BlendState::ALPHA_BLENDING),
             false,
@@ -232,6 +235,7 @@ impl TileRenderer {
             statics: Stream::new(),
             dynamics: Stream::new(),
             beams: Stream::new(),
+            origin: IVec3::ZERO,
         }
     }
 
@@ -303,13 +307,16 @@ impl TileRenderer {
         queue.write_buffer(&self.fog, 0, bytemuck::bytes_of(fog));
     }
 
+    /// Uploads the static tile mesh. Its vertices, and those of every
+    /// dynamic upload after it, are relative to `origin`.
     pub fn upload_static(
         &mut self,
         device: &wgpu::Device,
         queue: &GatedQueue,
-        opaque: &[TileVertex],
-        beams: &[TileVertex],
+        (opaque, beams): (&[TileVertex], &[TileVertex]),
+        origin: IVec3,
     ) {
+        self.origin = origin;
         self.statics.upload(device, queue, "tile entities", opaque);
         self.beams.upload(device, queue, "beacon beams", beams);
     }
@@ -338,7 +345,7 @@ impl TileRenderer {
             view_proj: view_proj.to_cols_array_2d(),
             light,
             extra,
-            origin: uniforms.origin().extend(0.0).to_array(),
+            origin: uniforms.offset(self.origin).extend(0.0).to_array(),
         };
         uniforms.set(Slot::Tiles, bytemuck::bytes_of(&uniform));
     }

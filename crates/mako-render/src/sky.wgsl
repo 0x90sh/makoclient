@@ -46,9 +46,10 @@ fn vs_flat(v: VertexIn) -> VertexOut {
 fn vs_plane(v: VertexIn) -> VertexOut {
     var out: VertexOut;
     out.clip = vec4<f32>(v.pos.xy, SKY_DEPTH, 1.0);
-    out.pos = v.pos;
+    let origin = unproject(v.pos.xy, 0.0);
+    out.pos = origin;
     out.uv = v.uv;
-    out.color = v.color;
+    out.color = vec4<f32>(unproject(v.pos.xy, 1.0) - origin, 1.0);
     return out;
 }
 
@@ -69,8 +70,8 @@ fn vs_celestial(v: VertexIn) -> VertexOut {
 
 @fragment
 fn fs_plane(v: VertexOut) -> @location(0) vec4<f32> {
-    let origin = unproject(v.pos.xy, 0.0);
-    let dir = unproject(v.pos.xy, 1.0) - origin;
+    let origin = v.pos;
+    let dir = v.color.xyz;
     let up = dir.y > 0.0;
     let height = select(-PLANE_HEIGHT, PLANE_HEIGHT, up);
     let t = select(1.0e9, (height - origin.y) / dir.y, abs(dir.y) > 1.0e-9);
@@ -138,8 +139,7 @@ fn cube_uv(d: vec3<f32>, size: vec2<f32>) -> vec2<f32> {
 
 @fragment
 fn fs_layer(v: VertexOut) -> @location(0) vec4<f32> {
-    let origin = unproject(v.pos.xy, 0.0);
-    let dir = unproject(v.pos.xy, 1.0) - origin;
+    let dir = v.color.xyz;
     let local = (layer.rotation * vec4<f32>(dir, 0.0)).xyz;
     let size = vec2<f32>(textureDimensions(body));
     let texel = textureSampleLevel(body, body_sampler, cube_uv(local, size), 0.0);

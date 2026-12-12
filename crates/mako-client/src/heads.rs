@@ -49,6 +49,43 @@ pub fn face(skin: &Image) -> Option<[u8; FACE_BYTES]> {
     Some(out)
 }
 
+/// The face and the hat layer of a skin as two 8x8 images: the face opaque,
+/// the hat with its own alpha, for lists that draw the hat on its own.
+pub fn face_layers(skin: &Image) -> Option<(Image, Image)> {
+    if skin.width < HAT_U + HEAD_SIZE
+        || skin.height < FACE_V + HEAD_SIZE
+        || skin.rgba.len() != (skin.width * skin.height * 4) as usize
+    {
+        return None;
+    }
+    let mut face = vec![0u8; FACE_BYTES];
+    let mut hat = vec![0u8; FACE_BYTES];
+    for y in 0..HEAD_SIZE {
+        let row = (HEAD_SIZE * 4) as usize;
+        let dst = (y * HEAD_SIZE * 4) as usize;
+        let at = |u: u32| (((FACE_V + y) * skin.width + u) * 4) as usize;
+        face[dst..dst + row].copy_from_slice(&skin.rgba[at(FACE_U)..at(FACE_U) + row]);
+        hat[dst..dst + row].copy_from_slice(&skin.rgba[at(HAT_U)..at(HAT_U) + row]);
+    }
+    for alpha in face.iter_mut().skip(3).step_by(4) {
+        *alpha = 255;
+    }
+    let image = |rgba| Image {
+        width: HEAD_SIZE,
+        height: HEAD_SIZE,
+        rgba,
+    };
+    Some((image(face), image(hat)))
+}
+
+/// Where the default Steve or Alex face sits in the atlas.
+pub const fn default_origin(model: SkinModel) -> (u32, u32) {
+    cell_origin(match model {
+        SkinModel::Classic => STEVE_CELL,
+        SkinModel::Slim => ALEX_CELL,
+    })
+}
+
 pub fn paste(gui: &mut [u8], steve: &Image, alex: &Image) -> bool {
     let size = GUI_ATLAS_SIZE as usize;
     if gui.len() != size * GUI_ATLAS_HEIGHT as usize * 4 {
@@ -74,19 +111,32 @@ pub fn draw(ui: &mut Ui, x: f32, y: f32, model: SkinModel, slot: Option<u16>) {
 }
 
 pub fn draw_sized(ui: &mut Ui, x: f32, y: f32, size: f32, model: SkinModel, slot: Option<u16>) {
+    draw_sized_rounded(ui, x, y, size, model, slot, 0.0);
+}
+
+pub fn draw_sized_rounded(
+    ui: &mut Ui,
+    x: f32,
+    y: f32,
+    size: f32,
+    model: SkinModel,
+    slot: Option<u16>,
+    radius: f32,
+) {
     let (u, v) = slot
         .and_then(slot_origin)
         .unwrap_or(cell_origin(match model {
             SkinModel::Classic => STEVE_CELL,
             SkinModel::Slim => ALEX_CELL,
         }));
-    ui.sprite(
+    ui.rounded_sprite(
         x,
         y,
         size,
         size,
         [u as f32, v as f32, HEAD_SIZE as f32, HEAD_SIZE as f32],
         rgb(0xffffff),
+        radius,
     );
 }
 
@@ -128,6 +178,27 @@ mod tests {
         let face = face(&image).unwrap();
         assert_eq!(&face[0..4], &[200, 0, 0, 255]);
         assert_eq!(&face[4..8], &[100, 100, 100, 255]);
+    }
+
+    #[test]
+    fn face_layers_keep_the_hat_apart() {
+        let mut image = skin(0);
+        set(&mut image, 8, 8, [100, 100, 100, 7]);
+        set(&mut image, 40, 8, [200, 0, 0, 128]);
+        let (face, hat) = face_layers(&image).unwrap();
+        assert_eq!((face.width, face.height), (8, 8));
+        assert_eq!(&face.rgba[0..4], &[100, 100, 100, 255]);
+        assert_eq!(&hat.rgba[0..4], &[200, 0, 0, 128]);
+        assert!(
+            face_layers(&Image {
+                width: 16,
+                height: 16,
+                rgba: vec![0; 16 * 16 * 4],
+            })
+            .is_none()
+        );
+        assert_eq!(default_origin(SkinModel::Classic), (384, 1024));
+        assert_eq!(default_origin(SkinModel::Slim), (392, 1024));
     }
 
     #[test]

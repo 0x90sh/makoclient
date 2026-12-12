@@ -266,10 +266,10 @@ mod tests {
     fn faces_are_sorted_by_direction_within_each_pass() {
         let world = terrain_world();
         let mesh = Mesher::new().mesh_section(&world, SectionPos { x: 0, y: 0, z: 0 });
-        for pass in 0..3 {
+        for (pass, order) in PASS_SLOT_ORDER.iter().enumerate() {
             let start: usize = mesh.counts[..pass].iter().sum::<u32>() as usize;
             let mut at = start;
-            for (position, &slot) in PASS_SLOT_ORDER[pass].iter().enumerate() {
+            for (position, &slot) in order.iter().enumerate() {
                 let n = mesh.face_counts[pass][position] as usize;
                 // The cross slot is always drawn and also holds faces that must show from both
                 // sides (shared leaf faces, uneven liquid tops), so any direction may be there.

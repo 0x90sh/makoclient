@@ -11,8 +11,8 @@ use crate::abi::module_name;
 use crate::error::Phase;
 use crate::host::Host;
 use crate::types::{
-    ArmorSlot, Bind, BindError, BodyPart, Button, ConfigError, Permission, Size, Skin, SkinBox,
-    Vec3,
+    ArmorSlot, Bind, BindError, BodyPart, Button, CameraOverride, ColumnSample, ConfigError,
+    HudImage, Permission, Size, Skin, SkinBox, Vec3,
 };
 
 /// What the store keeps for one mod.
@@ -33,6 +33,9 @@ pub(crate) struct State<H> {
     /// Boxes added during the running `build-skin-mesh`.
     pub skin_boxes: Vec<SkinBox>,
     pub skin_box_cap: u32,
+    pub rgba_draws: u32,
+    pub rgba_draw_cap: u32,
+    pub max_rgba_side: u32,
 }
 
 /// The mod broke the canonical ABI. It stops the mod with [`crate::StopReason::Abi`].
@@ -61,6 +64,9 @@ pub(crate) const MAX_CONFIG_KEYS: usize = 256;
 pub(crate) const MAX_CONFIG_VALUE: usize = 4096;
 pub(crate) const MAX_CONFIG_TOTAL: usize = 64 * 1024;
 const ITEM_SIZE: i64 = 16;
+const MAX_WAYPOINTS: usize = 256;
+const MAX_RADAR_ENTITIES: usize = 256;
+const MAX_SAMPLE_GRID_SIDE: u32 = 64;
 
 /// The first `max` characters of `s`.
 pub(crate) fn cut(s: &str, max: usize) -> &str {
@@ -192,6 +198,9 @@ impl Buf {
     }
     fn u8(&mut self, at: usize, v: u8) {
         self.put(at, &[v]);
+    }
+    fn i32(&mut self, at: usize, v: i32) {
+        self.put(at, &v.to_le_bytes());
     }
     fn u32(&mut self, at: usize, v: u32) {
         self.put(at, &v.to_le_bytes());
@@ -352,6 +361,68 @@ fn hud_draw_item<H: Host>(
     Ok(())
 }
 
+#[allow(clippy::too_many_arguments)]
+fn hud_draw_rgba<H: Host>(
+    mut c: Cx<'_, H>,
+    x: i32,
+    y: i32,
+    dst_w: i32,
+    dst_h: i32,
+    tex_w: i32,
+    tex_h: i32,
+    radius: i32,
+    ptr: i32,
+    len: i32,
+) -> Result<(), Error> {
+    let Ok(tex_w) = u32::try_from(tex_w) else {
+        return Ok(());
+    };
+    let Ok(tex_h) = u32::try_from(tex_h) else {
+        return Ok(());
+    };
+    let Ok(dst_w) = u32::try_from(dst_w) else {
+        return Ok(());
+    };
+    let Ok(dst_h) = u32::try_from(dst_h) else {
+        return Ok(());
+    };
+    let max_side = c.data().max_rgba_side;
+    if dst_w == 0 || dst_h == 0 || tex_w == 0 || tex_h == 0 || tex_w > max_side || tex_h > max_side
+    {
+        return Ok(());
+    }
+    let expected = usize::try_from(tex_w)
+        .ok()
+        .and_then(|w| w.checked_mul(usize::try_from(tex_h).ok()?))
+        .and_then(|px| px.checked_mul(4));
+    if expected != usize::try_from(len).ok() {
+        return Err(abi(
+            "draw-rgba pixel buffer length does not match tex_w * tex_h * 4",
+        ));
+    }
+    let rgba = read_bytes(&c, ptr, len)?;
+    if !take_draw(&mut c) {
+        return Ok(());
+    }
+    let s = c.data_mut();
+    if s.rgba_draws >= s.rgba_draw_cap || !visible(s.area, x, y, i64::from(dst_w), i64::from(dst_h))
+    {
+        return Ok(());
+    }
+    s.rgba_draws += 1;
+    s.host.draw_rgba(HudImage {
+        x,
+        y,
+        dst_width: dst_w,
+        dst_height: dst_h,
+        tex_width: tex_w,
+        tex_height: tex_h,
+        radius: radius.max(0) as u32,
+        rgba,
+    });
+    Ok(())
+}
+
 // ---- input
 
 fn input_is_down<H: Host>(mut c: Cx<'_, H>, case: i32, payload: i32) -> Result<i32, Error> {
@@ -445,28 +516,41 @@ fn ps_cps<H: Host>(mut c: Cx<'_, H>, ret: i32) -> Result<(), Error> {
     write_at(&mut c, ret_ptr(ret), 4, &b.0)
 }
 
-/// Lowers a list: allocates `elem_size * n` bytes aligned to 4, fills it with `fill`, writes `(ptr, len)` at `ret`.
-fn store_list<H, T>(
+/// Lowers a list: allocates `elem_size * n` bytes aligned to `align`, fills it with `fill`, writes `(ptr, len)`
+/// at `ret`.
+fn store_list_aligned<H, T>(
     c: &mut Cx<'_, H>,
     ret: i32,
     items: &[T],
     elem_size: usize,
+    align: u32,
     mut fill: impl FnMut(&mut Cx<'_, H>, &T, &mut Buf, usize) -> Result<(), Error>,
 ) -> Result<(), Error> {
     let total = items
         .len()
         .checked_mul(elem_size)
         .ok_or_else(|| abi("a list is too long"))?;
-    let ptr = alloc(c, 4, total)?;
+    let ptr = alloc(c, align, total)?;
     let mut buf = Buf::new(total);
     for (i, item) in items.iter().enumerate() {
         fill(c, item, &mut buf, i * elem_size)?;
     }
-    write_at(c, ptr, 4, &buf.0)?;
+    write_at(c, ptr, align, &buf.0)?;
     let mut b = Buf::new(8);
     b.u32(0, ptr);
     b.u32(4, items.len() as u32);
     write_at(c, ret_ptr(ret), 4, &b.0)
+}
+
+/// Lowers a list with 4-byte alignment.
+fn store_list<H, T>(
+    c: &mut Cx<'_, H>,
+    ret: i32,
+    items: &[T],
+    elem_size: usize,
+    fill: impl FnMut(&mut Cx<'_, H>, &T, &mut Buf, usize) -> Result<(), Error>,
+) -> Result<(), Error> {
+    store_list_aligned(c, ret, items, elem_size, 4, fill)
 }
 
 fn ps_armor<H: Host>(mut c: Cx<'_, H>, ret: i32) -> Result<(), Error> {
@@ -782,6 +866,170 @@ fn skin_add_box<H: Host>(
     Ok(())
 }
 
+// ---- world-map
+
+fn wm_chunk_revision<H: Host>(mut c: Cx<'_, H>, cx: i32, cz: i32) -> Result<i32, Error> {
+    Ok(c.data_mut().host.chunk_revision(cx, cz) as i32)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn wm_sample_columns<H: Host>(
+    mut c: Cx<'_, H>,
+    origin_x: i32,
+    origin_z: i32,
+    width: i32,
+    height: i32,
+    cave_y: i32,
+    dst_ptr: i32,
+    dst_len: i32,
+) -> Result<i32, Error> {
+    let Ok(width) = u32::try_from(width) else {
+        return Ok(0);
+    };
+    let Ok(height) = u32::try_from(height) else {
+        return Ok(0);
+    };
+    if width == 0 || height == 0 || width > MAX_SAMPLE_GRID_SIDE || height > MAX_SAMPLE_GRID_SIDE {
+        return Ok(0);
+    }
+    let count = width as usize * height as usize;
+    let expected = count * ColumnSample::BYTES;
+    if usize::try_from(dst_len).ok() != Some(expected) {
+        return Err(abi(
+            "sample-columns buffer length does not match width * height * 8",
+        ));
+    }
+    let cave_y = (cave_y >= 0).then_some(cave_y);
+    let mut samples = vec![ColumnSample::default(); count];
+    let ok =
+        c.data_mut()
+            .host
+            .sample_columns(origin_x, origin_z, width, height, cave_y, &mut samples);
+    if !ok {
+        return Ok(0);
+    }
+    let mut bytes = vec![0u8; expected];
+    let (chunks, _) = bytes.as_chunks_mut::<{ ColumnSample::BYTES }>();
+    for (sample, chunk) in samples.iter().zip(chunks) {
+        *chunk = sample.to_le_bytes();
+    }
+    write_at(&mut c, ret_ptr(dst_ptr), 1, &bytes)?;
+    Ok(1)
+}
+
+fn wm_world_info<H: Host>(mut c: Cx<'_, H>, ret: i32) -> Result<(), Error> {
+    let info = c.data_mut().host.world_info();
+    let (p, l) = store_string(&mut c, cut(&info.biome_name, MAX_TEXT_CHARS))?;
+    // world-info: dimension @0, time_of_day @4, under_roof @8, biome @9, biome_name (ptr @12, len @16); 20 bytes.
+    let mut b = Buf::new(20);
+    b.i32(0, info.dimension);
+    b.u32(4, info.time_of_day);
+    b.u8(8, u8::from(info.under_roof));
+    b.u8(9, info.biome);
+    b.u32(12, p);
+    b.u32(16, l);
+    write_at(&mut c, ret_ptr(ret), 4, &b.0)
+}
+
+fn wm_waypoints<H: Host>(mut c: Cx<'_, H>, ret: i32) -> Result<(), Error> {
+    let mut waypoints = c.data_mut().host.waypoints();
+    waypoints.truncate(MAX_WAYPOINTS);
+    // waypoint: name (ptr @0, len @4), x @8, y @12, z @16, color @20, enabled @24; 28 bytes.
+    store_list(&mut c, ret, &waypoints, 28, |c, wp, b, at| {
+        let (p, l) = store_string(c, cut(&wp.name, MAX_TEXT_CHARS))?;
+        b.u32(at, p);
+        b.u32(at + 4, l);
+        b.i32(at + 8, wp.x);
+        b.i32(at + 12, wp.y);
+        b.i32(at + 16, wp.z);
+        b.u32(at + 20, wp.color);
+        b.u8(at + 24, u8::from(wp.enabled));
+        Ok(())
+    })
+}
+
+// ---- world-entities
+
+fn we_nearby<H: Host>(mut c: Cx<'_, H>, max_distance: f32, ret: i32) -> Result<(), Error> {
+    let dist = if max_distance.is_finite() {
+        max_distance.clamp(1.0, 128.0)
+    } else {
+        0.0
+    };
+    let mut entities = if dist > 0.0 {
+        c.data_mut().host.nearby_entities(dist)
+    } else {
+        Vec::new()
+    };
+    entities.truncate(MAX_RADAR_ENTITIES);
+    // radar-entity: x @0 (f64), y @8, z @16, id @24, yaw @28, name (ptr @32, len @36), kind @40, invisible @41; 48 bytes.
+    store_list_aligned(&mut c, ret, &entities, 48, 8, |c, e, b, at| {
+        b.f64(at, e.x);
+        b.f64(at + 8, e.y);
+        b.f64(at + 16, e.z);
+        b.i32(at + 24, e.id);
+        b.f32(at + 28, e.yaw);
+        let (p, l) = store_string(c, cut(&e.name, MAX_TEXT_CHARS))?;
+        b.u32(at + 32, p);
+        b.u32(at + 36, l);
+        b.u8(at + 40, e.kind as u8);
+        b.u8(at + 41, u8::from(e.invisible));
+        Ok(())
+    })
+}
+
+// ---- camera
+
+fn cam_mouse_delta<H: Host>(mut c: Cx<'_, H>, ret: i32) -> Result<(), Error> {
+    let (dx, dy) = c.data_mut().host.camera_mouse_delta();
+    let mut b = Buf::new(8);
+    b.f32(0, dx);
+    b.f32(4, dy);
+    write_at(&mut c, ret_ptr(ret), 4, &b.0)
+}
+
+fn cam_scroll_delta<H: Host>(mut c: Cx<'_, H>) -> Result<f32, Error> {
+    Ok(c.data_mut().host.camera_scroll_delta())
+}
+
+fn cam_move_input<H: Host>(mut c: Cx<'_, H>, ret: i32) -> Result<(), Error> {
+    let input = c.data_mut().host.camera_move_input();
+    let mut b = Buf::new(16);
+    b.f32(0, input.forward);
+    b.f32(4, input.right);
+    b.f32(8, input.up);
+    b.u8(12, u8::from(input.sprint));
+    write_at(&mut c, ret_ptr(ret), 4, &b.0)
+}
+
+fn cam_set_override<H: Host>(
+    mut c: Cx<'_, H>,
+    x: f64,
+    y: f64,
+    z: f64,
+    yaw: f32,
+    pitch: f32,
+    capture_input: i32,
+) -> Result<(), Error> {
+    if !(x.is_finite() && y.is_finite() && z.is_finite() && yaw.is_finite() && pitch.is_finite()) {
+        return Ok(());
+    }
+    c.data_mut().host.camera_set_override(CameraOverride {
+        x,
+        y,
+        z,
+        yaw,
+        pitch: pitch.clamp(-90.0, 90.0),
+        capture_input: capture_input != 0,
+    });
+    Ok(())
+}
+
+fn cam_clear_override<H: Host>(mut c: Cx<'_, H>) -> Result<(), Error> {
+    c.data_mut().host.camera_clear_override();
+    Ok(())
+}
+
 /// Defines the functions of the declared permissions, and nothing else.
 pub(crate) fn link<H: Host + 'static>(
     linker: &mut Linker<State<H>>,
@@ -799,6 +1047,7 @@ pub(crate) fn link<H: Host + 'static>(
                 linker.func_wrap(m, "text-width", hud_text_width::<H>)?;
                 linker.func_wrap(m, "line-height", hud_line_height::<H>)?;
                 linker.func_wrap(m, "draw-item", hud_draw_item::<H>)?;
+                linker.func_wrap(m, "draw-rgba", hud_draw_rgba::<H>)?;
             }
             Permission::Input => {
                 linker.func_wrap(m, "is-down", input_is_down::<H>)?;
@@ -825,6 +1074,22 @@ pub(crate) fn link<H: Host + 'static>(
             }
             Permission::PlayerSkinMesh => {
                 linker.func_wrap(m, "add-box", skin_add_box::<H>)?;
+            }
+            Permission::WorldMap => {
+                linker.func_wrap(m, "chunk-revision", wm_chunk_revision::<H>)?;
+                linker.func_wrap(m, "sample-columns", wm_sample_columns::<H>)?;
+                linker.func_wrap(m, "world-info", wm_world_info::<H>)?;
+                linker.func_wrap(m, "waypoints", wm_waypoints::<H>)?;
+            }
+            Permission::WorldEntities => {
+                linker.func_wrap(m, "nearby", we_nearby::<H>)?;
+            }
+            Permission::Camera => {
+                linker.func_wrap(m, "mouse-delta", cam_mouse_delta::<H>)?;
+                linker.func_wrap(m, "scroll-delta", cam_scroll_delta::<H>)?;
+                linker.func_wrap(m, "move-input", cam_move_input::<H>)?;
+                linker.func_wrap(m, "set-override", cam_set_override::<H>)?;
+                linker.func_wrap(m, "clear-override", cam_clear_override::<H>)?;
             }
         }
     }
@@ -884,6 +1149,25 @@ mod tests {
         assert_eq!(
             clip_rect(area, i32::MIN, i32::MIN, u32::MAX, u32::MAX),
             Some((0, 0, 80, 10))
+        );
+    }
+
+    #[test]
+    fn column_sample_packs_little_endian() {
+        let sample = ColumnSample {
+            r: 0x12,
+            g: 0x34,
+            b: 0x56,
+            flags: ColumnSample::FLAG_LOADED
+                | ColumnSample::FLAG_WATER
+                | (12 << ColumnSample::LIGHT_SHIFT),
+            height: -5,
+            water_depth: 7,
+            biome: 24,
+        };
+        assert_eq!(
+            sample.to_le_bytes(),
+            [0x12, 0x34, 0x56, 0xC3, 0xFB, 0xFF, 7, 24]
         );
     }
 }

@@ -676,12 +676,20 @@ fn sign_in(
     via_link: Option<bool>,
 ) -> CommandResult {
     with_launcher(state, |launcher| {
+        account_change_allowed(launcher)?;
         launcher
             .accounts
             .sign_in(via_link.unwrap_or(false), move || bring_to_front(&app))
             .map_err(anyhow::Error::msg)?;
         launcher.snapshot()
     })
+}
+
+fn account_change_allowed(launcher: &mut Launcher) -> Result<()> {
+    if launcher.launch_in_progress || launcher.process.status()?.running {
+        anyhow::bail!("Close the game first, or change the account in its Accounts screen.");
+    }
+    Ok(())
 }
 
 fn bring_to_front(app: &tauri::AppHandle) {
@@ -704,6 +712,7 @@ fn cancel_sign_in(state: State<'_, Mutex<Launcher>>) -> CommandResult {
 #[tauri::command]
 fn sign_out(state: State<'_, Mutex<Launcher>>) -> CommandResult {
     with_launcher(state, |launcher| {
+        account_change_allowed(launcher)?;
         launcher.accounts.sign_out().map_err(anyhow::Error::msg)?;
         launcher.snapshot()
     })
@@ -712,6 +721,7 @@ fn sign_out(state: State<'_, Mutex<Launcher>>) -> CommandResult {
 #[tauri::command]
 fn switch_account(state: State<'_, Mutex<Launcher>>, uuid: String) -> CommandResult {
     with_launcher(state, |launcher| {
+        account_change_allowed(launcher)?;
         launcher
             .accounts
             .switch_account(&uuid)
@@ -723,6 +733,7 @@ fn switch_account(state: State<'_, Mutex<Launcher>>, uuid: String) -> CommandRes
 #[tauri::command]
 fn remove_account(state: State<'_, Mutex<Launcher>>, uuid: String) -> CommandResult {
     with_launcher(state, |launcher| {
+        account_change_allowed(launcher)?;
         launcher
             .accounts
             .remove_account(&uuid)
@@ -1069,6 +1080,7 @@ fn main() -> Result<()> {
                 }
             };
             let minecraft_dir = config_path.with_file_name("minecraft");
+            import::set_launcher_minecraft_dir(minecraft_dir.clone());
             let settings = update_settings(app);
             let current_version = app.package_info().version.to_string();
             let updated_to = update::take_install_confirmation(

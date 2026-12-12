@@ -1,6 +1,6 @@
 # Plan: import settings and mods from other clients (#332)
 
-Founder decision (2026-11-20): import from Lunar, Feather, Dawn and Badlion, not only vanilla. Keybinds, video settings, enabled mods mapped to Mako mods, and HUD positions.
+Founder decision (2026-11-20): import from Lunar, Dawn and Badlion, not only vanilla. Keybinds, video settings, enabled mods mapped to Mako mods, and HUD positions.
 
 ## Rules
 
@@ -8,7 +8,7 @@ Founder decision (2026-11-20): import from Lunar, Feather, Dawn and Badlion, not
 - Open only the exact files listed below. Never open account or token files (`accounts.json`, `account.txt`, `accounts.local.json`, `launcher_accounts*.json`, `*credentials*`, `_IAS_ACCOUNTS*`). Use an allowlist of paths, not a folder scan.
 - Nothing leaves the machine. No network.
 - Skip files over 1 MiB. No `unwrap()` on file data. Unknown keys and bad values are skipped, never an error.
-- Imported mods still obey `mako:control`. Mods we do not allow are never turned on (reach display and similar). Lunar and Feather hitbox mods are listed as "needs a check" and point to Mako's Hitbox mod (colors only).
+- Imported mods still obey `mako:control`. Mods we do not allow are never turned on (reach display and similar). Lunar and Dawn hitbox mods are listed as "needs a check" and point to Mako's Hitbox mod (colors only).
 - Show a summary before writing. Back up our files first, so Undo is one click.
 
 ## Where each client stores settings
@@ -30,20 +30,10 @@ Checked on the founder's Windows PC on 2026-11-20. Linux paths are the same fold
   - A 1.8 file (no `version:` line, or a version below 1519) uses LWJGL 2 key codes (`key_key.forward:17`). A modern file uses names (`key_key.forward:key.keyboard.w`). Names are converted to LWJGL 2 codes. Numbers are trusted only in 1.8-style files.
   - Lunar's own mod keys are also in the profile `mods.json` as `options` (`FREELOOK.freelook`, `ZOOM.zoomKeybind`) in LWJGL names such as `KEY_R`. The profile `controls.json` holds Lunar-only keys (emote wheel and so on), which are only listed as not imported.
 
-### Feather Client
-
-- Launcher: `%APPDATA%\.feather\settings.json` holds `mcPath`, the game folder Feather uses (default `%APPDATA%\.minecraft`).
-- Mods: `<mcPath>/feather/configuration/current.profile` holds the profile name (`default`). Settings are in `<mcPath>/feather/configuration/profiles/<name>.json`.
-  - One object per mod ID (`fps`, `cps`, `keystrokes`, `toggleSprint`, ...). All values are strings: `"enabled": "true"`.
-  - HUD: `hudAnchor` (`top_left`, `top_right`, ...), `hudRelativeX`, `hudRelativeY`, `hudScale`.
-  - Colours: `"r/g/b/a"`, or `"chroma/r/g/b/a"` with a leading `true`/`false`.
-  - Keys: numbers such as `"keyOpenGui": "74"`. Not yet known if these are LWJGL 2 or GLFW codes. Check with a 1.8.9 Feather install before mapping keys.
-- Video settings: `<mcPath>/feather/mc_options_v2.txt` (vanilla format, modern key names).
-
-### Dawn (Feather's new launcher)
+### Dawn
 
 - `%APPDATA%\.dawn\profiles\<id>\profile.json` lists the profile (`minecraftVersion`, `loader`).
-- Each profile has its own game folder: `%APPDATA%\.dawn\profiles\<id>\.minecraft\`. Inside it are the same Feather files as above (`feather/configuration/...`, `feather/mc_options_v2.txt`, `options.txt`).
+- Each profile has its own game folder: `%APPDATA%\.dawn\profiles\<id>\.minecraft\`. Inside it are Dawn's files (`feather/configuration/current.profile` names the profile, `feather/configuration/profiles/<name>.json` holds one object per mod with string values such as `"enabled": "true"`, `hudAnchor`, `hudRelativeX`, `hudRelativeY`, `hudScale`; `feather/mc_options_v2.txt`; `options.txt`; `servers.dat`).
 - Prefer a 1.8.9 profile. Otherwise use the newest one and import only video settings and mods, not version-specific keys.
 
 ### Badlion Client
@@ -68,9 +58,9 @@ Badlion and LabyMod paths are their default folders; they still need a check on 
 
 ## Mod mapping
 
-Lunar and Feather IDs on the left, Mako IDs on the right. "check" means the meaning must be confirmed before mapping.
+Lunar and Dawn IDs on the left, Mako IDs on the right. "check" means the meaning must be confirmed before mapping.
 
-| Mako | Lunar | Feather |
+| Mako | Lunar | Dawn |
 | --- | --- | --- |
 | `fps` | `FPS` | `fps` |
 | `cps` | `CPS` | `cps` |
@@ -112,7 +102,7 @@ Never imported: `REACH_DISPLAY` / `reachDisplay`, `MINIMAP` radar parts, and any
 
 ## HUD positions
 
-Mako stores a `Placement` with `x`, `y` in 0..1 and `scale` in 0.5..3. Lunar and Feather store an anchor plus an offset in scaled GUI pixels. Convert on a reference scaled screen of 480 × 270 (1920 × 1080 at GUI scale 4): anchor point + offset, divided by the screen size, then `Placement::clamped`. Positions are best effort; the summary says so and the player can fix them in the HUD editor.
+Mako stores a `Placement` with `x`, `y` in 0..1 and `scale` in 0.5..3. Lunar and Dawn store an anchor plus an offset in scaled GUI pixels. Convert on a reference scaled screen of 480 × 270 (1920 × 1080 at GUI scale 4): anchor point + offset, divided by the screen size, then `Placement::clamped`. Positions are best effort; the summary says so and the player can fix them in the HUD editor.
 
 ## Steps
 
@@ -127,4 +117,4 @@ Mako stores a `Placement` with `x`, `y` in 0..1 and `scale` in 0.5..3. Lunar and
 3. **Launcher UI** (done, slimmed after the first founder test: one click only). An "Import from another client" section on the Settings page and a first-start hint on the Play page. Each client with changes has "Import settings" and "Not now"; after an import there is one result line with Undo. Choosing items, the not imported list and past imports are only in the game (step 4). Before this slim-down the launcher card rendered unstyled because of a missing closing brace in `launcher/style.css`. Details: [launcher.md](../launcher.md#settings-import-ui-2026-11-20).
 4. **In game** (#332 follow-up). The mod menu has an Import section (Settings, Import): each client has Import settings (one click) and Choose what to import (the full plan with groups, switches, `current → imported`, unchanged and not imported). Detect and the source reading run on a worker thread. Apply is live through `apply_live` (in-memory `options.txt` text and `ModConfig`), with the same backups, so Undo works from the launcher and the game; in game, Undo restores the files and reloads them (`undo_live`). HUD positions apply at once, and the result has Open HUD editor and Undo. The title screen shows the offer at most once, above the logo, with Import settings and Not now; it shares `import-hint.txt` with the launcher.
 5. **Sounds, servers, resource packs, Badlion and LabyMod** (done). See the sections above. In game, imported volumes apply at once and are saved with the other settings; new servers are written to `servers.json` and the server list reloads; a new resource pack order reloads the packs. Undo restores all three.
-6. **Later.** Badlion and LabyMod mod settings (need sample files), Feather key codes after the check, an import card in quick setup (#333), and all Lunar profiles once Mako has profiles ([15-in-game-ui.md](../15-in-game-ui.md)).
+6. **Later.** Badlion and LabyMod mod settings (need sample files), an import card in quick setup (#333), and all Lunar profiles once Mako has profiles ([15-in-game-ui.md](../15-in-game-ui.md)).

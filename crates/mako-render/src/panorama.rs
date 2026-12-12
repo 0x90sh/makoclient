@@ -371,7 +371,7 @@ impl PanoramaRenderer {
                 pass.draw(start..start + VERTICES_PER_FACE, 0..1);
             }
         }
-        blur.draw(encoder, output, true);
+        blur.draw(encoder, output, true, false);
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("panorama overlay"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {

@@ -37,12 +37,12 @@ test("changedIds keeps only selected items that change", () => {
 test("offerSources hides unsupported clients and clients with no changes", () => {
   const plans = new Map([
     ["lunar", plan(item("a"))],
-    ["feather", plan(item("a", true))],
+    ["badlion", plan(item("a", true))],
   ]);
   const sources = [
     source("lunar"),
-    source("feather"),
-    source("badlion", false),
+    source("badlion"),
+    source("labymod", false),
     source("dawn"),
   ];
   assert.deepEqual(
@@ -57,19 +57,19 @@ test("offer and result lines match the product text", () => {
     "Coming from Lunar Client? Import your settings and play like you always do, with better FPS.",
   );
   assert.equal(
-    offerText("Minecraft", "vanilla"),
-    "Use your Minecraft settings? Keep your keybinds and video settings, with better FPS.",
+    offerText("Minecraft"),
+    "Coming from Minecraft? Import your settings and play like you always do, with better FPS.",
   );
   assert.equal(
     rowModel({ source: "vanilla", label: "Minecraft" }, undefined).text,
-    "Use your Minecraft settings? Keep your keybinds and video settings, with better FPS.",
+    "Coming from Minecraft? Import your settings and play like you always do, with better FPS.",
   );
   assert.equal(
     rowModel(lunar, undefined).text,
     offerText("Lunar Client", "lunar"),
   );
   assert.equal(importedMessage("Lunar Client", 26), "Imported 26 settings from Lunar Client");
-  assert.equal(importedMessage("Feather", 1), "Imported 1 setting from Feather");
+  assert.equal(importedMessage("Minecraft", 1), "Imported 1 setting from Minecraft");
   assert.equal(plural(0, "setting"), "0 settings");
 });
 

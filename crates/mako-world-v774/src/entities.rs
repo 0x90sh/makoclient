@@ -1,9 +1,9 @@
 use mako_protocol::v774::entities::clientbound::{
     ACTION_ADD_PLAYER, ACTION_UPDATE_DISPLAY_NAME, ACTION_UPDATE_GAME_MODE, ACTION_UPDATE_HAT,
     ACTION_UPDATE_LATENCY, ACTION_UPDATE_LIST_ORDER, ACTION_UPDATE_LISTED, MoveEntityPos,
-    MoveEntityPosRot, MoveEntityRot, PlayerInfoRemove, PlayerInfoUpdate, RemoveEntities,
-    RemoveMobEffect, RotateHead, SetEntityMotion, SetPassengers, SpawnEntity, SyncEntityPosition,
-    TeleportEntity, UpdateAttributes, UpdateMobEffect,
+    MoveEntityPosRot, MoveEntityRot, MoveMinecart, PlayerInfoRemove, PlayerInfoUpdate,
+    RemoveEntities, RemoveMobEffect, RotateHead, SetEntityMotion, SetPassengers, SpawnEntity,
+    SyncEntityPosition, TeleportEntity, UpdateAttributes, UpdateMobEffect,
 };
 use mako_protocol::v774::login::ProfileProperty;
 use mako_protocol::v774::metadata::EntityDataValue;
@@ -81,6 +81,12 @@ pub struct Entity {
     pub effects: FxHashMap<i32, MobEffect>,
     pub metadata: FxHashMap<u8, EntityDataValue>,
     pub equipment: FxHashMap<u8, Slot>,
+}
+
+impl Entity {
+    pub fn is_invisible(&self) -> bool {
+        matches!(self.metadata.get(&0), Some(EntityDataValue::Byte(flags)) if flags & 0x20 != 0)
+    }
 }
 
 #[derive(Debug, Clone, Default)]
@@ -212,6 +218,28 @@ impl EntityStore {
             p.pitch
         };
         e.on_ground = p.on_ground;
+        true
+    }
+
+    pub fn move_minecart(&mut self, p: &MoveMinecart) -> bool {
+        let Some(e) = self.entities.get_mut(&p.entity_id) else {
+            return false;
+        };
+        let Some(step) = p.steps.last() else {
+            return true;
+        };
+        e.position = [
+            f64::from(step.position[0]),
+            f64::from(step.position[1]),
+            f64::from(step.position[2]),
+        ];
+        e.velocity = [
+            f64::from(step.velocity[0]),
+            f64::from(step.velocity[1]),
+            f64::from(step.velocity[2]),
+        ];
+        e.yaw = step.yaw;
+        e.pitch = step.pitch;
         true
     }
 
@@ -350,6 +378,7 @@ impl PlayerInfo {
 #[derive(Debug, Clone, Default)]
 pub struct PlayerList {
     players: FxHashMap<u128, PlayerInfo>,
+    generation: u64,
 }
 
 impl PlayerList {
@@ -357,7 +386,14 @@ impl PlayerList {
         Self::default()
     }
 
+    /// Changes with every add, update or remove, so the tab list can keep its
+    /// layout until the list really changes.
+    pub fn generation(&self) -> u64 {
+        self.generation
+    }
+
     pub fn apply_update(&mut self, p: &PlayerInfoUpdate) {
+        self.generation = self.generation.wrapping_add(1);
         for entry in &p.entries {
             let info = if p.actions & ACTION_ADD_PLAYER != 0 {
                 self.players
@@ -409,6 +445,7 @@ impl PlayerList {
     }
 
     pub fn apply_remove(&mut self, p: &PlayerInfoRemove) -> usize {
+        self.generation = self.generation.wrapping_add(1);
         let mut removed = 0;
         for uuid in &p.players {
             if self.players.remove(uuid).is_some() {
@@ -435,6 +472,7 @@ impl PlayerList {
     }
 
     pub fn clear(&mut self) {
+        self.generation = self.generation.wrapping_add(1);
         self.players.clear();
     }
 }
@@ -443,7 +481,7 @@ impl PlayerList {
 mod tests {
     use mako_protocol::v774::entities::LpVec3;
     use mako_protocol::v774::entities::clientbound::{
-        AttributeModifier, EntityAttribute, PlayerInfoEntry,
+        AttributeModifier, EntityAttribute, MinecartStep, PlayerInfoEntry,
     };
 
     use crate::{Dimension, World};
@@ -578,6 +616,38 @@ mod tests {
             slots: vec![(0, Slot::empty())],
         }));
 
+        assert!(store.move_minecart(&MoveMinecart {
+            entity_id: 10,
+            steps: vec![
+                MinecartStep {
+                    position: [0.0, 64.0, 0.0],
+                    velocity: [0.0; 3],
+                    yaw: 0.0,
+                    pitch: 0.0,
+                    weight: 1.0,
+                },
+                MinecartStep {
+                    position: [4.0, 64.0, -1.0],
+                    velocity: [1.0, 0.0, 0.0],
+                    yaw: 90.0,
+                    pitch: -5.0,
+                    weight: 0.5,
+                },
+            ],
+        }));
+        let cart = store.get(10).unwrap();
+        assert_eq!(cart.position, [4.0, 64.0, -1.0]);
+        assert_eq!(cart.velocity, [1.0, 0.0, 0.0]);
+        assert_eq!(cart.yaw, 90.0);
+        assert!(store.move_minecart(&MoveMinecart {
+            entity_id: 10,
+            steps: Vec::new(),
+        }));
+        assert!(!store.move_minecart(&MoveMinecart {
+            entity_id: 999,
+            steps: Vec::new(),
+        }));
+
         assert_eq!(
             store.remove(&RemoveEntities {
                 entity_ids: vec![10, 99]
@@ -633,6 +703,8 @@ mod tests {
             ],
         });
         assert_eq!(world.players.len(), 1);
+        let before_remove = world.players.generation();
+        assert_ne!(before_remove, 0);
         let steve = world.players.get(100).unwrap();
         assert_eq!(steve.name, "Steve");
         assert!(steve.listed);
@@ -651,5 +723,6 @@ mod tests {
             1
         );
         assert!(world.players.is_empty());
+        assert_ne!(world.players.generation(), before_remove);
     }
 }

@@ -220,17 +220,14 @@ impl BackgroundBlur {
         &self.blurred
     }
 
-    pub fn draw(&self, encoder: &mut wgpu::CommandEncoder, output: &wgpu::TextureView, full: bool) {
-        let shown = if full {
-            &self.blurred_input
-        } else {
-            &self.scene_input
-        };
-        for (view, pipeline, input) in [
-            (&self.horizontal_view, &self.horizontal, &self.scene_input),
-            (&self.blurred, &self.vertical, &self.vertical_input),
-            (output, &self.copy, shown),
-        ] {
+    pub fn draw(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        output: &wgpu::TextureView,
+        full: bool,
+        keep_backdrop: bool,
+    ) {
+        let mut run_pass = |view, pipeline, input| {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("menu blur"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -247,7 +244,19 @@ impl BackgroundBlur {
             pass.set_pipeline(pipeline);
             pass.set_bind_group(0, input, &[]);
             pass.draw(0..3, 0..1);
+        };
+        run_pass(&self.horizontal_view, &self.horizontal, &self.scene_input);
+        if full && !keep_backdrop {
+            run_pass(output, &self.vertical, &self.vertical_input);
+            return;
         }
+        run_pass(&self.blurred, &self.vertical, &self.vertical_input);
+        let shown = if full {
+            &self.blurred_input
+        } else {
+            &self.scene_input
+        };
+        run_pass(output, &self.copy, shown);
     }
 }
 

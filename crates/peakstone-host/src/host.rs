@@ -3,8 +3,9 @@
 //! The trait a launcher implements to give mods real drawing, input, player state and settings.
 
 use crate::types::{
-    ArmorPiece, Bind, Button, Clicks, Color, Effect, ExperienceBar, FoodBar, HealthBar, ItemStack,
-    Rotation, Size, Vec3,
+    ArmorPiece, Bind, Button, CameraMoveInput, CameraOverride, Clicks, Color, ColumnSample, Effect,
+    ExperienceBar, FoodBar, HealthBar, HudImage, ItemStack, RadarEntity, Rotation, Size, Vec3,
+    WaypointInfo, WorldInfo,
 };
 
 /// What a launcher provides to one mod. Make one value per loaded mod, so each mod has its own HUD area and its own
@@ -141,4 +142,63 @@ pub trait Host {
 
     /// Every stored key, in any order (the library sorts them).
     fn config_keys(&mut self) -> Vec<String>;
+
+    // Optional extensions for hud.draw-rgba, world_map, world_entities and camera.
+
+    /// Draw a mod-provided RGBA texture inside the HUD area, clipped to the area.
+    fn draw_rgba(&mut self, _image: HudImage) {}
+
+    /// Monotonically changing non-zero revision for a loaded chunk column, or 0 if unloaded.
+    fn chunk_revision(&mut self, _cx: i32, _cz: i32) -> u32 {
+        0
+    }
+
+    /// Sample a grid of `width * height` columns starting at `(origin_x, origin_z)` into `out`.
+    fn sample_columns(
+        &mut self,
+        _origin_x: i32,
+        _origin_z: i32,
+        _width: u32,
+        _height: u32,
+        _cave_y: Option<i32>,
+        _out: &mut [ColumnSample],
+    ) -> bool {
+        false
+    }
+
+    /// Current dimension, time of day, roof check and biome under the player.
+    fn world_info(&mut self) -> WorldInfo {
+        WorldInfo::default()
+    }
+
+    /// Player-configured waypoints for the current server and world.
+    fn waypoints(&mut self) -> Vec<WaypointInfo> {
+        Vec::new()
+    }
+
+    /// Nearby entities within `max_distance` blocks, excluding the local player.
+    fn nearby_entities(&mut self, _max_distance: f32) -> Vec<RadarEntity> {
+        Vec::new()
+    }
+
+    /// Accumulated look delta in degrees `(dyaw, dpitch)` since the previous read.
+    fn camera_mouse_delta(&mut self) -> (f32, f32) {
+        (0.0, 0.0)
+    }
+
+    /// Accumulated scroll notches since the previous read.
+    fn camera_scroll_delta(&mut self) -> f32 {
+        0.0
+    }
+
+    /// Current movement input axes for camera flight.
+    fn camera_move_input(&mut self) -> CameraMoveInput {
+        CameraMoveInput::default()
+    }
+
+    /// Detach or update the rendered camera.
+    fn camera_set_override(&mut self, _override_cam: CameraOverride) {}
+
+    /// Return the camera to the player.
+    fn camera_clear_override(&mut self) {}
 }

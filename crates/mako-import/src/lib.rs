@@ -1,8 +1,8 @@
 mod apply;
 mod crosshair;
+mod dawn;
 mod detect;
 mod env;
-mod feather;
 mod hint;
 mod hud;
 mod icon;
@@ -60,7 +60,7 @@ pub fn import(install: &Install) -> ImportReport {
     }
     match install.client {
         Client::Lunar => lunar::import(install, &mut report),
-        Client::Feather | Client::Dawn => feather::import(install, &mut report),
+        Client::Dawn => dawn::import(install, &mut report),
         Client::Vanilla | Client::Badlion | Client::Labymod => import_vanilla(install, &mut report),
     }
     report

@@ -35,3 +35,7 @@ The Rust logo on the home page is from the same Simple Icons release (CC0-1.0); 
 ## tauri-plugin-updater
 
 `mako-launcher-core::update_feed` follows the behaviour of `tauri-plugin-updater` 2.14 (MIT OR Apache-2.0, https://github.com/tauri-apps/plugins-workspace): the manifest shape, the platform key order, the NSIS arguments for the passive install mode and the quoting of the restart arguments (adapted from the Rust standard library, MIT OR Apache-2.0). The code is our own rewrite on `reqwest` and `minisign-verify`. Copyright (c) 2019-present Tauri Programme within The Commons Conservancy; the license texts are retained in `launcher/licenses/TAURI-MIT.txt` and `launcher/licenses/TAURI-APACHE-2.0.txt`.
+
+## minecraft-data
+
+Packet ids and field layouts for the 1.21.11 (protocol 774) codecs in `mako-protocol::v774` are checked against minecraft-data `pc/1.21.11/protocol.json` (MIT License, https://github.com/PrismarineJS/minecraft-data). The file is data-only reference material read outside the repository. One table is incorporated: the entity hitbox widths and heights in `crates/mako-world-v774/src/sizes.rs` come from minecraft-data `pc/1.21.11/entities.json` (Copyright (c) 2015 PrismarineJS, MIT License). No minecraft-data code is incorporated. Field semantics that the data leaves ambiguous are cross-checked against the public Minecraft Wiki protocol documentation.

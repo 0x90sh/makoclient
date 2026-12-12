@@ -264,8 +264,11 @@ struct Tinter {
     biomes: Box<[u8; BIOME_PAD * BIOME_PAD]>,
     noise: Box<[ColumnNoise; BIOME_PAD * BIOME_PAD]>,
     layers: Box<[[[u32; COLUMNS]; 3]; SECTION_SIZE + 1]>,
-    ready: u32,
-    noise_ready: bool,
+    ready: [u32; 3],
+    swamp_ready: bool,
+    temp_ready: bool,
+    uniform_biome: Option<u8>,
+    has_swamp: bool,
     origin: [i32; 3],
     colors: Option<&'static BiomeColors>,
     palette: [u32; PALETTE_SIZE],
@@ -284,8 +287,11 @@ impl Tinter {
                 }; BIOME_PAD * BIOME_PAD],
             ),
             layers: Box::new([[[WHITE_TINT; COLUMNS]; 3]; SECTION_SIZE + 1]),
-            ready: 0,
-            noise_ready: false,
+            ready: [0; 3],
+            swamp_ready: false,
+            temp_ready: false,
+            uniform_biome: None,
+            has_swamp: false,
             origin: [0; 3],
             colors: None,
             palette: [WHITE_TINT; PALETTE_SIZE],
@@ -302,13 +308,23 @@ impl Tinter {
 
     fn begin(&mut self, biomes: &[u8; BIOME_PAD * BIOME_PAD], pos: SectionPos) {
         self.biomes.copy_from_slice(biomes);
+        let first = biomes[0];
+        let mut uniform = true;
+        let mut has_swamp = false;
+        for &b in biomes {
+            uniform &= b == first;
+            has_swamp |= BiomeColors::is_swamp(b);
+        }
+        self.uniform_biome = uniform.then_some(first);
+        self.has_swamp = has_swamp;
         self.origin = [
             pos.x * SECTION_SIZE as i32,
             pos.y * SECTION_SIZE as i32,
             pos.z * SECTION_SIZE as i32,
         ];
-        self.ready = 0;
-        self.noise_ready = false;
+        self.ready = [0; 3];
+        self.swamp_ready = false;
+        self.temp_ready = false;
         self.palette = [WHITE_TINT; PALETTE_SIZE];
         self.lookup = Self::empty_lookup();
         self.len = 1;
@@ -322,45 +338,81 @@ impl Tinter {
         }
     }
 
-    fn average(&mut self, colors: &BiomeColors, layer: usize) {
-        if !self.noise_ready {
+    fn average(&mut self, colors: &BiomeColors, layer: usize, kind: Kind) {
+        let kind_index = kind as usize;
+        if let Some(biome) = self.uniform_biome
+            && (!self.has_swamp
+                && (layer == FLAT_LAYER || kind == Kind::Water || BiomeColors::is_mesa(biome)))
+        {
+            self.layers[layer][kind_index].fill(pack_rgb(colors.color(kind, biome)));
+            self.ready[kind_index] |= 1 << layer;
+            return;
+        }
+        if self.has_swamp && kind == Kind::Grass && !self.swamp_ready {
             for pz in 0..BIOME_PAD {
                 for px in 0..BIOME_PAD {
-                    self.noise[pz * BIOME_PAD + px] = colors.column_noise(
-                        self.origin[0] + px as i32 - 1,
-                        self.origin[2] + pz as i32 - 1,
-                    );
+                    let cell = pz * BIOME_PAD + px;
+                    if BiomeColors::is_swamp(self.biomes[cell]) {
+                        self.noise[cell].swamp = colors.swamp_noise(
+                            self.origin[0] + px as i32 - 1,
+                            self.origin[2] + pz as i32 - 1,
+                        );
+                    }
                 }
             }
-            self.noise_ready = true;
+            self.swamp_ready = true;
+        }
+        if layer != FLAT_LAYER && kind != Kind::Water && !self.temp_ready {
+            for pz in 0..BIOME_PAD {
+                for px in 0..BIOME_PAD {
+                    let cell = pz * BIOME_PAD + px;
+                    let biome = self.biomes[cell];
+                    if !BiomeColors::is_swamp(biome) && !BiomeColors::is_mesa(biome) {
+                        self.noise[cell].temperature = colors.temperature_noise_at(
+                            self.origin[0] + px as i32 - 1,
+                            self.origin[2] + pz as i32 - 1,
+                        );
+                    }
+                }
+            }
+            self.temp_ready = true;
         }
         let y = if layer == FLAT_LAYER {
             COOLING_START
         } else {
             self.origin[1] + layer as i32
         };
-        for (index, kind) in [Kind::Grass, Kind::Foliage, Kind::Water]
-            .into_iter()
-            .enumerate()
-        {
-            for z in 0..SECTION_SIZE {
-                for x in 0..SECTION_SIZE {
-                    let mut sum = [0u32; 3];
-                    for dz in 0..3 {
-                        for dx in 0..3 {
-                            let cell = (z + dz) * BIOME_PAD + x + dx;
-                            let c = colors.color_at(kind, self.biomes[cell], y, self.noise[cell]);
-                            for (s, c) in sum.iter_mut().zip(c) {
-                                *s += u32::from(c);
-                            }
-                        }
-                    }
-                    self.layers[layer][index][z * SECTION_SIZE + x] =
-                        pack_rgb(sum.map(|s| (s / 9) as u8));
-                }
+        let mut raw = [[0u8; 3]; BIOME_PAD * BIOME_PAD];
+        for (cell, out) in raw.iter_mut().enumerate() {
+            *out = colors.color_at(kind, self.biomes[cell], y, self.noise[cell]);
+        }
+        let mut row_sums = [[0u16; 3]; SECTION_SIZE * BIOME_PAD];
+        for z in 0..BIOME_PAD {
+            let row = &raw[z * BIOME_PAD..(z + 1) * BIOME_PAD];
+            for x in 0..SECTION_SIZE {
+                let (a, b, c) = (row[x], row[x + 1], row[x + 2]);
+                row_sums[z * SECTION_SIZE + x] = [
+                    u16::from(a[0]) + u16::from(b[0]) + u16::from(c[0]),
+                    u16::from(a[1]) + u16::from(b[1]) + u16::from(c[1]),
+                    u16::from(a[2]) + u16::from(b[2]) + u16::from(c[2]),
+                ];
             }
         }
-        self.ready |= 1 << layer;
+        let dst = &mut self.layers[layer][kind_index];
+        for z in 0..SECTION_SIZE {
+            let r0 = &row_sums[z * SECTION_SIZE..(z + 1) * SECTION_SIZE];
+            let r1 = &row_sums[(z + 1) * SECTION_SIZE..(z + 2) * SECTION_SIZE];
+            let r2 = &row_sums[(z + 2) * SECTION_SIZE..(z + 3) * SECTION_SIZE];
+            for x in 0..SECTION_SIZE {
+                let sum = [
+                    u32::from(r0[x][0]) + u32::from(r1[x][0]) + u32::from(r2[x][0]),
+                    u32::from(r0[x][1]) + u32::from(r1[x][1]) + u32::from(r2[x][1]),
+                    u32::from(r0[x][2]) + u32::from(r1[x][2]) + u32::from(r2[x][2]),
+                ];
+                dst[z * SECTION_SIZE + x] = pack_rgb(sum.map(|s| (s / 9) as u8));
+            }
+        }
+        self.ready[kind_index] |= 1 << layer;
     }
     fn intern(&mut self, color: u32) -> u32 {
         let mut probe = lookup_start(color);
@@ -393,8 +445,8 @@ impl Tinter {
             return self.intern(pack_rgb(tint::color(kind)));
         };
         let layer = self.layer(y);
-        if self.ready & (1 << layer) == 0 {
-            self.average(colors, layer);
+        if self.ready[biome_kind as usize] & (1 << layer) == 0 {
+            self.average(colors, layer, biome_kind);
         }
         let color = self.layers[layer][biome_kind as usize][z as usize * SECTION_SIZE + x as usize];
         self.intern(color)
@@ -2438,5 +2490,94 @@ mod tests {
         assert_ne!(position_random(1, 2, 3), position_random(3, 2, 1));
         let _ = position_random(i32::MAX, i32::MIN, i32::MAX);
         let _ = position_random(-1, -1, -1);
+    }
+
+    #[test]
+    fn tinter_average_matches_biome_colors_blended_across_mixed_and_uniform_biomes() {
+        let map = |salt: u8| {
+            let mut rgba = Vec::with_capacity(256 * 256 * 4);
+            for y in 0..256u32 {
+                for x in 0..256u32 {
+                    rgba.extend_from_slice(&[
+                        ((x + u32::from(salt)) & 255) as u8,
+                        ((y * 3 + x) & 255) as u8,
+                        ((x ^ y) & 255) as u8,
+                        255,
+                    ]);
+                }
+            }
+            mako_assets::Image {
+                width: 256,
+                height: 256,
+                rgba,
+            }
+        };
+        let colors = BiomeColors::from_images(&map(17), &map(91)).unwrap();
+        let mut tinter = Tinter::new();
+
+        // Mixed biomes: plains(1), swamp(6), roofed forest(29), mesa(37), extreme hills(3), taiga(5)
+        let palette = [1u8, 6, 29, 37, 3, 5, 134, 157];
+        let mut mixed = [1u8; BIOME_PAD * BIOME_PAD];
+        for (i, slot) in mixed.iter_mut().enumerate() {
+            *slot = palette[(i * 7 + i / 5) % palette.len()];
+        }
+        for sy in [3i32, 4, 7] {
+            let pos = SectionPos { x: -2, y: sy, z: 5 };
+            tinter.begin(&mixed, pos);
+            for kind in [Kind::Grass, Kind::Foliage, Kind::Water] {
+                for ly in [0usize, 5, 15] {
+                    let layer = tinter.layer(ly as u32);
+                    if tinter.ready[kind as usize] & (1 << layer) == 0 {
+                        tinter.average(&colors, layer, kind);
+                    }
+                    let world_y = if layer == FLAT_LAYER {
+                        COOLING_START
+                    } else {
+                        pos.y * SECTION_SIZE as i32 + ly as i32
+                    };
+                    for z in 0..SECTION_SIZE {
+                        for x in 0..SECTION_SIZE {
+                            let expected = pack_rgb(colors.blended(
+                                kind,
+                                [
+                                    pos.x * SECTION_SIZE as i32 + x as i32,
+                                    world_y,
+                                    pos.z * SECTION_SIZE as i32 + z as i32,
+                                ],
+                                |wx, wz| {
+                                    let lx = (wx - pos.x * SECTION_SIZE as i32 + 1) as usize;
+                                    let lz = (wz - pos.z * SECTION_SIZE as i32 + 1) as usize;
+                                    mixed[lz * BIOME_PAD + lx]
+                                },
+                            ));
+                            assert_eq!(
+                                tinter.layers[layer][kind as usize][z * SECTION_SIZE + x],
+                                expected,
+                                "mismatch at sy={sy} kind={kind:?} ly={ly} x={x} z={z}"
+                            );
+                        }
+                    }
+                }
+            }
+        }
+
+        // Uniform biome fast path
+        for biome in [1u8, 6, 37] {
+            let uniform = [biome; BIOME_PAD * BIOME_PAD];
+            let pos = SectionPos { x: 0, y: 4, z: 0 };
+            tinter.begin(&uniform, pos);
+            for kind in [Kind::Grass, Kind::Foliage, Kind::Water] {
+                let layer = tinter.layer(0);
+                tinter.average(&colors, layer, kind);
+                let expect = |x: i32, z: i32| {
+                    pack_rgb(colors.blended(kind, [x, COOLING_START, z], |_, _| biome))
+                };
+                assert_eq!(tinter.layers[layer][kind as usize][0], expect(0, 0));
+                assert_eq!(
+                    tinter.layers[layer][kind as usize][COLUMNS - 1],
+                    expect(15, 15)
+                );
+            }
+        }
     }
 }

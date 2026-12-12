@@ -303,9 +303,9 @@ fn a_bad_profile_name_never_leaves_the_game_folder() {
     assert!(report.mod_changes.is_empty());
 }
 
-fn feather_fixture(tmp: &TempDir, game: &str) {
-    let settings = json!({ "mcPath": tmp.0.join(game).to_str().unwrap() }).to_string();
-    tmp.write(".feather/settings.json", &settings);
+fn dawn_fixture(tmp: &TempDir, id: &str) {
+    dawn_profile(tmp, id, "1.8.9");
+    let game = format!(".dawn/profiles/{id}/.minecraft");
     tmp.write(
         &format!("{game}/feather/configuration/current.profile"),
         "fight\n",
@@ -330,13 +330,12 @@ fn feather_fixture(tmp: &TempDir, game: &str) {
 }
 
 #[test]
-fn feather_reads_string_values_from_the_selected_profile() {
+fn dawn_reads_string_values_from_the_selected_profile() {
     let tmp = TempDir::new();
-    feather_fixture(&tmp, "game");
-    let install = find(&tmp, Client::Feather);
-    assert_eq!(install.game_dir, tmp.0.join("game"));
+    dawn_fixture(&tmp, "p1");
+    let install = find(&tmp, Client::Dawn);
+    assert_eq!(install.game_dir, tmp.0.join(".dawn/profiles/p1/.minecraft"));
     let report = import(&install);
-    assert_eq!(report.profile.as_deref(), Some("fight"));
     let fps = change(&report, mako_mods::FPS).unwrap();
     assert_eq!(fps.enabled, Some(true));
     let placement = fps.placement.unwrap();
@@ -377,17 +376,14 @@ fn feather_reads_string_values_from_the_selected_profile() {
 }
 
 #[test]
-fn feather_without_a_current_profile_uses_default_and_the_standard_folder() {
+fn dawn_without_a_current_profile_uses_default() {
     let tmp = TempDir::new();
-    tmp.write(".feather/launcher.log", "");
+    dawn_profile(&tmp, "p1", "1.8.9");
     tmp.write(
-        ".minecraft/feather/configuration/profiles/default.json",
+        ".dawn/profiles/p1/.minecraft/feather/configuration/profiles/default.json",
         r#"{"ping":{"enabled":"true"}}"#,
     );
-    let install = find(&tmp, Client::Feather);
-    assert_eq!(install.game_dir, tmp.0.join(".minecraft"));
-    let report = import(&install);
-    assert_eq!(report.profile.as_deref(), Some("default"));
+    let report = run(&tmp, Client::Dawn);
     assert_eq!(
         change(&report, mako_mods::PING).unwrap().enabled,
         Some(true)
@@ -599,15 +595,18 @@ fn lunar_servers_come_from_its_profile_then_the_shared_folder() {
 }
 
 #[test]
-fn feather_reads_sounds_and_servers_from_its_game_folder() {
+fn dawn_reads_sounds_and_servers_from_its_game_folder() {
     let tmp = TempDir::new();
-    tmp.write(".feather/settings.json", "{}");
+    dawn_profile(&tmp, "p1", "1.8.9");
     tmp.write(
-        ".minecraft/feather/mc_options_v2.txt",
+        ".dawn/profiles/p1/.minecraft/feather/mc_options_v2.txt",
         "soundCategory_hostile:0.6\nresourcePacks:[\"vanilla\",\"file/Pack.zip\"]\n",
     );
-    tmp.write_bytes(".minecraft/servers.dat", &hypixel_servers());
-    let report = run(&tmp, Client::Feather);
+    tmp.write_bytes(
+        ".dawn/profiles/p1/.minecraft/servers.dat",
+        &hypixel_servers(),
+    );
+    let report = run(&tmp, Client::Dawn);
     assert_eq!(report.option_lines, ["resourcePacks:[\"Pack.zip\"]"]);
     assert_eq!(report.sounds, [("hostile".to_string(), 0.6)]);
     assert_eq!(report.servers.len(), 2);
@@ -640,7 +639,6 @@ fn detect_finds_every_client_in_a_fixed_order() {
     assert!(detect(&tmp.env()).is_empty());
     assert!(detect(&Env::default()).is_empty());
     tmp.write(".lunarclient/settings/game/profile_manager.json", "[]");
-    tmp.write(".feather/settings.json", "{}");
     dawn_profile(&tmp, "p1", "1.8.9");
     tmp.write(".minecraft/bac/x.txt", "");
     tmp.write(".minecraft/LabyMod/x.txt", "");
@@ -653,7 +651,6 @@ fn detect_finds_every_client_in_a_fixed_order() {
         clients,
         [
             Client::Lunar,
-            Client::Feather,
             Client::Dawn,
             Client::Badlion,
             Client::Labymod,
@@ -670,10 +667,30 @@ fn the_vanilla_folder_can_be_overridden() {
         home: None,
         appdata: None,
         minecraft_dir: Some(tmp.0.join("custom")),
+        launcher_minecraft_dir: None,
     };
     let found = detect(&env);
     assert_eq!(found.len(), 1);
     assert_eq!(found[0].client, Client::Vanilla);
+}
+
+#[test]
+fn the_vanilla_folder_is_the_first_one_with_an_options_file() {
+    let tmp = TempDir::new();
+    tmp.write("empty/x.txt", "");
+    tmp.write("launcher/options.txt", "fov:70\n");
+    let env = Env {
+        home: Some(tmp.0.join("appdata")),
+        appdata: Some(tmp.0.join("appdata")),
+        minecraft_dir: Some(tmp.0.join("empty")),
+        launcher_minecraft_dir: Some(tmp.0.join("launcher")),
+    };
+    let found = detect(&env);
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].game_dir, tmp.0.join("launcher"));
+    tmp.write("appdata/.minecraft/options.txt", "fov:80\n");
+    let found = detect(&env);
+    assert_eq!(found[0].game_dir, tmp.0.join("appdata/.minecraft"));
 }
 
 #[test]
@@ -700,14 +717,13 @@ fn account_files_are_never_opened() {
         r#"{"FPS":{"enabled":true,"x":1.0,"y":1.0,"position":"topLeft"}}"#,
     );
     tmp.write(".lunarclient/profiles/1.8/options.txt", "fov:80\n");
-    feather_fixture(&tmp, "game");
-    dawn_profile(&tmp, "p1", "1.8.9");
+    dawn_fixture(&tmp, "p1");
     tmp.write(".minecraft/options.txt", "fov:70\n");
 
     let collect =
         |tmp: &TempDir| -> Vec<ImportReport> { detect(&tmp.env()).iter().map(import).collect() };
     let before = collect(&tmp);
-    assert_eq!(before.len(), 4);
+    assert_eq!(before.len(), 3);
 
     let huge = "x".repeat(3 << 20);
     for path in [
@@ -715,9 +731,7 @@ fn account_files_are_never_opened() {
         ".lunarclient/settings/game/pvp/accounts.local.json",
         ".lunarclient/accounts.json",
         ".lunarclient/creds/credentials.json",
-        ".feather/accounts.json",
-        ".feather/account.txt",
-        "game/feather/accounts.json",
+        ".dawn/profiles/p1/.minecraft/feather/accounts.json",
         ".dawn/accounts.json",
         ".dawn/profiles/p1/accounts.json",
         ".minecraft/launcher_accounts.json",
@@ -974,26 +988,32 @@ fn lunar_hud_scale_comes_from_the_mod_options() {
 }
 
 #[test]
-fn feather_reads_the_freshest_of_its_options_file_and_the_game_options() {
+fn dawn_reads_the_freshest_of_its_options_file_and_the_game_options() {
     let tmp = TempDir::new();
-    tmp.write(".feather/settings.json", "{}");
+    dawn_profile(&tmp, "p1", "1.8.9");
     tmp.write(
-        ".minecraft/feather/mc_options_v2.txt",
+        ".dawn/profiles/p1/.minecraft/feather/mc_options_v2.txt",
         "version:4671\nguiScale:1\ntoggleSprint:true\n",
     );
-    tmp.write(".minecraft/options.txt", "guiScale:2\nkey_key.jump:57\n");
+    tmp.write(
+        ".dawn/profiles/p1/.minecraft/options.txt",
+        "guiScale:2\nkey_key.jump:57\n",
+    );
     let old = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
     let new = old + Duration::from_secs(1000);
-    tmp.set_modified(".minecraft/feather/mc_options_v2.txt", old);
-    tmp.set_modified(".minecraft/options.txt", new);
-    let report = run(&tmp, Client::Feather);
+    tmp.set_modified(
+        ".dawn/profiles/p1/.minecraft/feather/mc_options_v2.txt",
+        old,
+    );
+    tmp.set_modified(".dawn/profiles/p1/.minecraft/options.txt", new);
+    let report = run(&tmp, Client::Dawn);
     assert_eq!(report.option_lines, ["guiScale:2", "key_key.jump:57"]);
     assert!(change(&report, mako_mods::TOGGLE_SPRINT).is_none());
     tmp.set_modified(
-        ".minecraft/feather/mc_options_v2.txt",
+        ".dawn/profiles/p1/.minecraft/feather/mc_options_v2.txt",
         new + Duration::from_secs(1000),
     );
-    let report = run(&tmp, Client::Feather);
+    let report = run(&tmp, Client::Dawn);
     assert_eq!(report.option_lines, ["guiScale:1"]);
     assert_eq!(
         change(&report, mako_mods::TOGGLE_SPRINT).unwrap().enabled,

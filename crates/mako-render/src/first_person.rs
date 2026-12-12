@@ -267,6 +267,21 @@ impl HandPose {
             * shift(5.6, 0.0, 0.0)
     }
 
+    /// The held item's matrix in the 1.9 and later style: the arm's swing
+    /// offset and turns without the 1.8 scale of 0.4, because the item's own
+    /// display transform carries the scale.
+    pub fn item_modern(&self) -> Mat4 {
+        let (curve, arc, wave) = swing_terms(self.swing);
+        self.bob()
+            * shift(-arc * 0.4, wave * 0.2, -sin(self.swing * PI) * 0.2)
+            * shift(0.56, -0.52, -0.72)
+            * shift(0.0, self.lowered * -0.6, 0.0)
+            * rot_y(45.0 + curve * -20.0)
+            * rot_z(arc * -20.0)
+            * rot_x(arc * -80.0)
+            * rot_y(-45.0)
+    }
+
     fn map_hold(&self) -> Mat4 {
         let (_, arc, wave) = swing_terms(self.swing);
         let tilt = map_tilt(self.pitch);
@@ -343,6 +358,20 @@ impl HandPose {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn modern_item_rests_at_the_hand_anchor_and_swings_toward_the_center() {
+        let rest = HandPose::default().item_modern();
+        let anchor = Vec3::new(0.56, -0.52, -0.72);
+        assert!((rest.transform_point3(Vec3::ZERO) - anchor).length() < 1e-5);
+        assert!((rest.transform_vector3(Vec3::X) - Vec3::X).length() < 1e-5);
+        let swung = HandPose {
+            swing: 0.5,
+            ..HandPose::default()
+        }
+        .item_modern();
+        assert!(swung.transform_point3(Vec3::ZERO).x < anchor.x - 0.1);
+    }
 
     #[test]
     fn hand_light_tracks_the_camera_turn_and_walk() {

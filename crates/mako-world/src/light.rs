@@ -1,3 +1,4 @@
+use std::collections::VecDeque;
 use std::sync::{Arc, OnceLock};
 
 use rustc_hash::FxHashMap;
@@ -322,9 +323,25 @@ impl World {
     }
 
     pub fn entity_light(&self, x: i32, y: i32, z: i32) -> (u8, u8) {
-        let sky = self.light_cell(Layer::Sky, [x, y, z]);
-        let block = self.light_cell(Layer::Block, [x, y, z]);
-        (sky.unwrap_or(15), block.unwrap_or(0))
+        if y < 0 {
+            return (MAX_LIGHT, 0);
+        }
+        if y >= WORLD_HEIGHT {
+            return (self.default_sky_light(), 0);
+        }
+        let Some(column) = self.columns.get(&ColumnPos {
+            x: x >> 4,
+            z: z >> 4,
+        }) else {
+            return (MAX_LIGHT, 0);
+        };
+        match &column.sections[(y >> 4) as usize] {
+            Some(section) => {
+                let index = Section::index((x & 15) as usize, (y & 15) as usize, (z & 15) as usize);
+                (section.sky_light.get(index), section.block_light.get(index))
+            }
+            None => (self.default_sky_light(), 0),
+        }
     }
 
     pub fn set_block_lit(
@@ -343,14 +360,31 @@ impl World {
     }
 
     pub fn relight_block(&mut self, x: i32, y: i32, z: i32, dirty: &mut Vec<SectionPos>) {
+        self.relight_blocks(&[[x, y, z]], dirty);
+    }
+
+    pub fn relight_blocks(&mut self, positions: &[[i32; 3]], dirty: &mut Vec<SectionPos>) {
+        if positions.is_empty() {
+            return;
+        }
         let start = dirty.len();
-        affected_sections(x, y, z, dirty);
+        for &[x, y, z] in positions {
+            affected_sections(x, y, z, dirty);
+        }
         let mut relight = Relight::new(self, Some(dirty));
-        relight.cell([x, y, z]);
-        let mut touched: Vec<SectionPos> = dirty.drain(start..).collect();
+        for &pos in positions {
+            relight.cell(pos);
+        }
+        let touched = &mut dirty[start..];
         touched.sort_unstable_by_key(|p| (p.x, p.y, p.z));
-        touched.dedup();
-        dirty.extend(touched);
+        let mut unique = 0usize;
+        for i in 0..touched.len() {
+            if unique == 0 || touched[i] != touched[unique - 1] {
+                touched[unique] = touched[i];
+                unique += 1;
+            }
+        }
+        dirty.truncate(start + unique);
     }
 
     pub fn insert_lit_column(
@@ -417,9 +451,9 @@ impl World {
                             let a = relight.world.light_cell(layer, inside).unwrap_or(0);
                             let b = relight.world.light_cell(layer, outside).unwrap_or(0);
                             if a > b + 1 {
-                                relight.queue.push(inside);
+                                relight.queue.push_back(inside);
                             } else if b > a + 1 {
-                                relight.queue.push(outside);
+                                relight.queue.push_back(outside);
                             }
                         }
                     }
@@ -433,8 +467,8 @@ impl World {
         let sky_enabled = !self.skyless;
         let default_sky = self.default_sky_light();
         let tables = light_tables();
-        let mut sky_seeds: Vec<[i32; 3]> = Vec::new();
-        let mut block_seeds: Vec<[i32; 3]> = Vec::new();
+        let mut sky_seeds: VecDeque<[i32; 3]> = VecDeque::new();
+        let mut block_seeds: VecDeque<[i32; 3]> = VecDeque::new();
         let mut tops: FxHashMap<ColumnPos, Box<[i16; 256]>> = FxHashMap::default();
         for (pos, column) in &mut self.columns {
             for section in column.sections.iter_mut().flatten() {
@@ -466,7 +500,7 @@ impl World {
                         };
                         let own = top[(lz * 16 + lx) as usize];
                         for y in (own + 1)..=their {
-                            sky_seeds.push([pos.x * 16 + lx, i32::from(y), pos.z * 16 + lz]);
+                            sky_seeds.push_back([pos.x * 16 + lx, i32::from(y), pos.z * 16 + lz]);
                         }
                     }
                 }
@@ -498,7 +532,7 @@ fn scan_block_light(
     column: &mut Column,
     pos: ColumnPos,
     tables: &LightTables,
-    seeds: &mut Vec<[i32; 3]>,
+    seeds: &mut VecDeque<[i32; 3]>,
 ) {
     for (sy, section) in column.sections.iter_mut().enumerate() {
         let Some(section) = section else { continue };
@@ -509,7 +543,7 @@ fn scan_block_light(
             let level = tables.emission(*state);
             if level > 0 {
                 section.block_light.set(index, level);
-                seeds.push([
+                seeds.push_back([
                     pos.x * 16 + (index & 15) as i32,
                     sy as i32 * 16 + (index >> 8) as i32,
                     pos.z * 16 + ((index >> 4) & 15) as i32,
@@ -523,7 +557,7 @@ fn scan_sky_light(
     column: &mut Column,
     pos: ColumnPos,
     tables: &LightTables,
-    seeds: &mut Vec<[i32; 3]>,
+    seeds: &mut VecDeque<[i32; 3]>,
 ) -> Box<[i16; 256]> {
     let mut tops = Box::new([-1i16; 256]);
     for lz in 0..SECTION_SIZE {
@@ -550,7 +584,7 @@ fn scan_sky_light(
                     None => {}
                 }
                 if level < MAX_LIGHT {
-                    seeds.push([pos.x * 16 + lx as i32, y, pos.z * 16 + lz as i32]);
+                    seeds.push_back([pos.x * 16 + lx as i32, y, pos.z * 16 + lz as i32]);
                 }
             }
         }
@@ -567,8 +601,8 @@ struct Relight<'a> {
     tables: &'static LightTables,
     dirty: Option<&'a mut Vec<SectionPos>>,
     last: Option<SectionPos>,
-    queue: Vec<[i32; 3]>,
-    removal: Vec<([i32; 3], u8)>,
+    queue: VecDeque<[i32; 3]>,
+    removal: VecDeque<([i32; 3], u8)>,
 }
 
 impl<'a> Relight<'a> {
@@ -578,8 +612,8 @@ impl<'a> Relight<'a> {
             tables: light_tables(),
             dirty,
             last: None,
-            queue: Vec::new(),
-            removal: Vec::new(),
+            queue: VecDeque::new(),
+            removal: VecDeque::new(),
         }
     }
 
@@ -645,7 +679,7 @@ impl<'a> Relight<'a> {
             self.queue.clear();
             if old < required {
                 self.world.put_light(layer, p, required);
-                self.queue.push(p);
+                self.queue.push_back(p);
                 self.spread(layer);
                 continue;
             }
@@ -654,7 +688,7 @@ impl<'a> Relight<'a> {
             let own = self.own(layer, p);
             if own > 0 {
                 self.world.put_light(layer, p, own);
-                self.queue.push(p);
+                self.queue.push_back(p);
             }
             self.spread(layer);
         }
@@ -673,8 +707,8 @@ impl<'a> Relight<'a> {
 
     fn unspread(&mut self, layer: Layer, origin: [i32; 3], old: u8) {
         self.removal.clear();
-        self.removal.push((origin, old));
-        while let Some((p, level)) = self.removal.pop() {
+        self.removal.push_back((origin, old));
+        while let Some((p, level)) = self.removal.pop_front() {
             for (i, d) in DIRS.iter().enumerate() {
                 let n = offset(p, *d);
                 if n[1] >= WORLD_HEIGHT {
@@ -688,7 +722,7 @@ impl<'a> Relight<'a> {
                 }
                 let derived = current < level || (layer == Layer::Sky && i == DOWN && level == 15);
                 if !derived {
-                    self.queue.push(n);
+                    self.queue.push_back(n);
                     continue;
                 }
                 self.world.put_light(layer, n, 0);
@@ -697,19 +731,16 @@ impl<'a> Relight<'a> {
                     let emission = self.tables.emission(self.world.block(n[0], n[1], n[2]));
                     if emission > 0 {
                         self.world.put_light(layer, n, emission);
-                        self.queue.push(n);
+                        self.queue.push_back(n);
                     }
                 }
-                self.removal.push((n, current));
+                self.removal.push_back((n, current));
             }
         }
     }
 
     fn spread(&mut self, layer: Layer) {
-        let mut head = 0;
-        while head < self.queue.len() {
-            let p = self.queue[head];
-            head += 1;
+        while let Some(p) = self.queue.pop_front() {
             let Some(level) = self.world.light_cell(layer, p) else {
                 continue;
             };
@@ -724,6 +755,9 @@ impl<'a> Relight<'a> {
                 let Some(current) = self.world.light_cell(layer, n) else {
                     continue;
                 };
+                if current + 1 >= level {
+                    continue;
+                }
                 let cost = step_cost(layer, i == DOWN, level, self.opacity(n));
                 if level <= cost {
                     continue;
@@ -731,11 +765,10 @@ impl<'a> Relight<'a> {
                 let next = level - cost;
                 if next > current && self.world.put_light(layer, n, next) {
                     self.note(n);
-                    self.queue.push(n);
+                    self.queue.push_back(n);
                 }
             }
         }
-        self.queue.clear();
     }
 }
 

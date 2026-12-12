@@ -115,6 +115,9 @@ impl Runtime {
             realloc: None,
             skin_boxes: Vec::new(),
             skin_box_cap: self.limits.skin_boxes,
+            rgba_draws: 0,
+            rgba_draw_cap: self.limits.rgba_draws_per_render,
+            max_rgba_side: self.limits.max_rgba_side,
         };
         let mut store = Store::new(&self.engine, state);
         store.limiter(|s| &mut s.limits);
@@ -162,6 +165,7 @@ impl Runtime {
                 render: self.limits.render_fuel,
                 event: self.limits.event_fuel,
                 skin_mesh: self.limits.skin_mesh_fuel,
+                camera: self.limits.camera_fuel,
             },
             last_fuel: 0,
         })
@@ -176,6 +180,7 @@ struct Exports {
     on_event: TypedFunc<(i32, i32, i32), ()>,
     post_init: Option<TypedFunc<i32, ()>>,
     build_skin_mesh: Option<TypedFunc<(i32, i32, i32), ()>>,
+    update_camera: Option<TypedFunc<f32, ()>>,
 }
 
 impl Exports {
@@ -197,6 +202,10 @@ impl Exports {
                 None => None,
             },
             build_skin_mesh: match i.get_func(store, "build-skin-mesh") {
+                Some(f) => Some(f.typed(store)?),
+                None => None,
+            },
+            update_camera: match i.get_func(store, "update-camera") {
                 Some(f) => Some(f.typed(store)?),
                 None => None,
             },
@@ -269,6 +278,7 @@ impl<H: Host + 'static> Mod<H> {
         self.active()?;
         let s = self.store.data_mut();
         s.draws = 0;
+        s.rgba_draws = 0;
         s.area = s.host.area();
         let (f, fuel) = (self.exports.render, self.fuel.render);
         self.run(Phase::Render, fuel, |store| f.call(store, ()))
@@ -346,6 +356,31 @@ impl<H: Host + 'static> Mod<H> {
             f.call(&mut *store, (slim, ptr, len))
         })?;
         Ok(std::mem::take(&mut self.store.data_mut().skin_boxes))
+    }
+
+    /// Whether [`update_camera`](Mod::update_camera) runs for this mod: it declares `camera` and exports
+    /// `update-camera`.
+    pub fn controls_camera(&self) -> bool {
+        self.permissions.contains(&Permission::Camera) && self.exports.update_camera.is_some()
+    }
+
+    /// Runs `update-camera` once per rendered frame while active.
+    pub fn update_camera(&mut self, dt: f32) -> Result<(), CallError> {
+        self.active()?;
+        let Some(f) = self
+            .exports
+            .update_camera
+            .filter(|_| self.permissions.contains(&Permission::Camera))
+        else {
+            return Ok(());
+        };
+        let dt = if dt.is_finite() {
+            dt.clamp(0.0, 0.25)
+        } else {
+            0.0
+        };
+        let fuel = self.fuel.camera;
+        self.run(Phase::Camera, fuel, |store| f.call(store, dt))
     }
 
     fn active(&self) -> Result<(), CallError> {
@@ -427,6 +462,7 @@ struct Fuel {
     render: u64,
     event: u64,
     skin_mesh: u64,
+    camera: u64,
 }
 
 /// `init` returns a pointer to a `result<_, string>`: case byte at 0, string pointer at 4, length at 8.

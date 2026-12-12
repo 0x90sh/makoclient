@@ -546,7 +546,7 @@ pub struct TrimPatternData {
 }
 
 impl TrimPatternData {
-    fn read(r: &mut &[u8]) -> Result<Self> {
+    pub(crate) fn read(r: &mut &[u8]) -> Result<Self> {
         Ok(Self {
             asset_id: read_string(r, MAX_STRING_CHARS)?,
             description: read_network_nbt(r)?,
@@ -554,7 +554,7 @@ impl TrimPatternData {
         })
     }
 
-    fn write(&self, out: &mut Vec<u8>) -> Result<()> {
+    pub(crate) fn write(&self, out: &mut Vec<u8>) -> Result<()> {
         write_string(out, &self.asset_id, MAX_STRING_CHARS)?;
         write_network_nbt(out, &self.description)?;
         write_bool(out, self.decal);
@@ -2277,6 +2277,31 @@ pub mod clientbound {
 pub mod serverbound {
     use super::*;
 
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub struct SelectBundleItem {
+        pub slot_id: i32,
+        pub selected_item_index: i32,
+    }
+
+    impl Packet for SelectBundleItem {
+        const ID: i32 = 0x02;
+
+        fn encode_body(&self, out: &mut Vec<u8>) -> Result<()> {
+            write_var_int(out, self.slot_id);
+            write_var_int(out, self.selected_item_index);
+            Ok(())
+        }
+
+        fn decode_body<R: Read>(r: &mut R) -> Result<Self> {
+            whole_body(r, |s| {
+                Ok(Self {
+                    slot_id: read_var_int(s)?,
+                    selected_item_index: read_var_int(s)?,
+                })
+            })
+        }
+    }
+
     #[derive(Debug, Clone, PartialEq)]
     pub struct SetCreativeModeSlot {
         pub slot: i16,
@@ -2872,5 +2897,88 @@ mod tests {
                 value: 999
             })
         ));
+    }
+
+    #[test]
+    fn hostile_slot_encodings_are_rejected() {
+        let bees = DataComponent::Bees(vec![BeehiveOccupant {
+            entity_data: Nbt::Compound(Vec::new()),
+            ticks_in_hive: 1,
+            min_ticks_in_hive: 2,
+        }]);
+        let slot = Slot {
+            count: 3,
+            item_id: 37,
+            added: vec![bees],
+            removed: vec![9],
+        };
+        let mut out = Vec::new();
+        slot.write(&mut out).unwrap();
+        assert_eq!(
+            out,
+            [3, 37, 1, 1, 75, 1, 10, 0, 1, 2, 9],
+            "count first, then item id, then the component patch"
+        );
+        assert_eq!(Slot::read(&mut &out[..]).unwrap(), slot);
+
+        let negative_count = [0xFF, 0xFF, 0xFF, 0xFF, 0x0F];
+        assert!(matches!(
+            Slot::read(&mut &negative_count[..]),
+            Err(Error::NegativeLength(-1))
+        ));
+
+        assert!(matches!(
+            Slot::read(&mut &[1][..]),
+            Err(Error::UnexpectedEof)
+        ));
+
+        let mut huge_added = vec![1u8, 1];
+        write_var_int(&mut huge_added, MAX_COMPONENTS as i32 + 1);
+        write_var_int(&mut huge_added, 0);
+        assert!(Slot::read(&mut &huge_added[..]).is_err());
+
+        let mut negative_removed = vec![1u8, 1, 0];
+        write_var_int(&mut negative_removed, -1);
+        assert!(Slot::read(&mut &negative_removed[..]).is_err());
+
+        let mut deep = Vec::new();
+        for _ in 0..MAX_SLOT_DEPTH {
+            deep.extend_from_slice(&[1, 1, 1, 0, 25]);
+        }
+        deep.push(1);
+        assert!(matches!(
+            Slot::read(&mut &deep[..]),
+            Err(Error::SlotTooDeep)
+        ));
+
+        let mut content = vec![0x12u8, 0, 0];
+        write_var_int(&mut content, MAX_CONTAINER_SLOTS as i32 + 1);
+        assert!(cb::ContainerSetContent::decode(&content).is_err());
+
+        let mut content = vec![0x12u8, 0, 0];
+        write_var_int(&mut content, -1);
+        assert!(cb::ContainerSetContent::decode(&content).is_err());
+    }
+
+    #[test]
+    fn select_bundle_item_round_trip() {
+        let packet = sb::SelectBundleItem {
+            slot_id: 5,
+            selected_item_index: 2,
+        };
+        let encoded = packet.encode().unwrap();
+        assert_eq!(encoded, vec![0x02, 0x05, 0x02]);
+        assert_eq!(sb::SelectBundleItem::decode(&encoded).unwrap(), packet);
+
+        let deselect = sb::SelectBundleItem {
+            slot_id: -1,
+            selected_item_index: -1,
+        };
+        assert_eq!(
+            sb::SelectBundleItem::decode(&deselect.encode().unwrap()).unwrap(),
+            deselect
+        );
+
+        assert!(sb::SelectBundleItem::decode(&[0x02, 0x05]).is_err());
     }
 }

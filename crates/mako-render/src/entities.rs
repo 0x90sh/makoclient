@@ -1,5 +1,5 @@
 use bytemuck::{Pod, Zeroable};
-use glam::{Mat3, Mat4, Vec3};
+use glam::{IVec3, Mat3, Mat4, Vec3};
 use mako_assets::{
     ARMOUR_HEIGHT, ARMOUR_TEXTURES, ARMOUR_WIDTH, GLINT_SIZE, GUI_ATLAS_HEIGHT, GUI_ATLAS_SIZE,
     GUI_FONT, GUI_GALACTIC, GUI_ICONS, GUI_SKULL_TOP, GUI_WINDOWS_TOP, HeldModel, Image,
@@ -22,6 +22,7 @@ use crate::player_model::{
     display_matrix, entity_shade, hand_matrix, inventory_light, inventory_matrix, old_held_matrix,
     render_feet, root_matrix, skin_boxes, sleep_root_matrix,
 };
+use crate::quad_indices::{ENTITY_QUAD_WINDING, QuadIndices};
 use crate::queue_gate::GatedQueue;
 use crate::ui::Color;
 
@@ -197,6 +198,7 @@ pub(crate) enum Layer {
 }
 
 const LAYERS: usize = 8;
+const INITIAL_ENTITY_QUADS: u32 = 16_384;
 const GLINT_SCALE: f32 = 3.0;
 const GLINT_VANILLA_TINT: [f32; 3] = [0.5, 0.25, 0.8];
 const GLINT_SCROLL: [f32; 2] = [0.07, 0.025];
@@ -204,7 +206,20 @@ const GLINT_SCROLL: [f32; 2] = [0.07, 0.025];
 #[derive(Debug, Default)]
 pub(crate) struct Batch {
     pub(crate) vertices: Vec<EntityVertex>,
-    pub(crate) indices: Vec<u32>,
+}
+
+impl Batch {
+    pub(crate) fn is_empty(&self) -> bool {
+        self.vertices.is_empty()
+    }
+
+    pub(crate) fn quad_count(&self) -> usize {
+        self.vertices.len() / 4
+    }
+
+    pub(crate) fn index_count(&self) -> usize {
+        self.quad_count() * 6
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -372,6 +387,9 @@ pub struct EntityMesh {
     eye: Option<Vec3>,
     /// Whether the player drawn now is close enough for its skin mesh.
     mesh_here: bool,
+    /// The integer block world positions in this mesh are relative to; zero
+    /// means absolute positions.
+    origin: IVec3,
 }
 
 impl Default for EntityMesh {
@@ -391,6 +409,7 @@ impl Default for EntityMesh {
             skin_meshes: std::collections::HashMap::new(),
             eye: None,
             mesh_here: true,
+            origin: IVec3::ZERO,
         }
     }
 }
@@ -432,6 +451,18 @@ impl EntityMesh {
         self.skin_meshes.clear();
     }
 
+    /// Sets the integer block the positions pushed into this mesh are
+    /// relative to. Callers far from 0,0 subtract it in f64 before handing
+    /// positions over, so vertices keep their precision; zero (the default)
+    /// means absolute world positions.
+    pub fn set_origin(&mut self, origin: IVec3) {
+        self.origin = origin;
+    }
+
+    pub fn origin(&self) -> IVec3 {
+        self.origin
+    }
+
     /// The camera position this frame, so far players show the flat outer layer.
     pub fn set_eye(&mut self, eye: Vec3) {
         self.eye = Some(eye);
@@ -465,7 +496,6 @@ impl EntityMesh {
         let t = self.glint_time;
         let [tr, tg, tb] = self.glint_tint;
         let batch = &mut self.batches[Layer::Glint as usize];
-        let first = batch.vertices.len() as u32;
         for ((pos, l), base) in corners.iter().zip(local).zip(base) {
             let u = (l.x + l.z * 0.5) * GLINT_SCALE + t * GLINT_SCROLL[0];
             let v = (l.y - l.x * 0.3 + l.z * 0.7) * GLINT_SCALE + t * GLINT_SCROLL[1];
@@ -476,14 +506,6 @@ impl EntityMesh {
                 extra: base,
             });
         }
-        batch.indices.extend_from_slice(&[
-            first,
-            first + 3,
-            first + 2,
-            first,
-            first + 2,
-            first + 1,
-        ]);
     }
 
     pub fn set_lamp(&mut self, lamp: [f32; 3]) {
@@ -497,12 +519,11 @@ impl EntityMesh {
         self.worn.clear();
         for batch in &mut self.batches {
             batch.vertices.clear();
-            batch.indices.clear();
         }
     }
 
     pub fn is_empty(&self) -> bool {
-        self.batches.iter().all(|b| b.indices.is_empty())
+        self.batches.iter().all(Batch::is_empty)
     }
 
     /// Adds a model cosmetic to the next player drawn; the player draw uses it once and forgets it.
@@ -591,7 +612,7 @@ impl EntityMesh {
     }
 
     pub fn quad_count(&self) -> usize {
-        self.batches.iter().map(|b| b.indices.len() / 6).sum()
+        self.batches.iter().map(Batch::quad_count).sum()
     }
 
     pub(crate) fn quad(
@@ -606,7 +627,6 @@ impl EntityMesh {
             return;
         }
         let batch = &mut self.batches[layer as usize];
-        let base = batch.vertices.len() as u32;
         for (pos, uv) in corners.iter().zip(uv) {
             batch.vertices.push(EntityVertex {
                 pos: pos.to_array(),
@@ -615,9 +635,6 @@ impl EntityMesh {
                 extra,
             });
         }
-        batch
-            .indices
-            .extend_from_slice(&[base, base + 3, base + 2, base, base + 2, base + 1]);
     }
 
     pub fn border_wall(&mut self, corners: [Vec3; 4], tile: [[f32; 2]; 4], color: Color) {
@@ -1646,6 +1663,14 @@ impl Default for LabelStyle {
     }
 }
 
+/// How far `label_styled` moves a label along the camera's up axis from the
+/// anchor it is given: down when sneaking, and with the scale so the text's
+/// bottom stays put. Callers that place labels exactly subtract it.
+pub fn label_lift(sneaking: bool, style: LabelStyle) -> f32 {
+    let sneak = if sneaking { -SNEAK_LABEL_SHIFT } else { 0.0 };
+    (sneak + LABEL_BASELINE * (style.scale() - 1.0)) * NAME_TAG_SCALE
+}
+
 impl LabelStyle {
     fn scale(&self) -> f32 {
         if self.scale.is_finite() {
@@ -1667,7 +1692,6 @@ pub struct LabelLine {
 #[derive(Debug, Clone, Copy, Default)]
 struct Range {
     base_vertex: i32,
-    first_index: u32,
     count: u32,
 }
 
@@ -1676,7 +1700,6 @@ struct Stream {
     slot: Slot,
     fog: wgpu::Buffer,
     vertices: Option<ArenaSlice>,
-    indices: Option<ArenaSlice>,
     ranges: [Range; LAYERS],
 }
 
@@ -1722,7 +1745,6 @@ impl Stream {
             slot,
             fog,
             vertices: None,
-            indices: None,
             ranges: [Range::default(); LAYERS],
         }
     }
@@ -1737,29 +1759,27 @@ impl Stream {
         arena: &mut FrameArena,
         (view_proj, origin): (&Mat4, Vec3),
         mesh: &EntityMesh,
-    ) {
+    ) -> u32 {
         self.ranges = [Range::default(); LAYERS];
         self.vertices = None;
-        self.indices = None;
         if mesh.is_empty() {
-            return;
+            return 0;
         }
         uniforms.set_view(self.slot, view_proj, origin);
         let vertex_count: usize = mesh.batches.iter().map(|b| b.vertices.len()).sum();
-        let index_count: usize = mesh.batches.iter().map(|b| b.indices.len()).sum();
-        let vertices = arena.reserve((vertex_count * VERTEX_SIZE) as u64);
-        let indices = arena.reserve((index_count * 4) as u64);
-        let (Some(vertices), Some(indices)) = (vertices, indices) else {
-            return;
+        let Some(vertices) = arena.reserve((vertex_count * VERTEX_SIZE) as u64) else {
+            return 0;
         };
-        let (mut vertex_at, mut index_at) = (0usize, 0usize);
+        let mut vertex_at = 0usize;
+        let mut max_quads = 0u32;
         for (range, batch) in self.ranges.iter_mut().zip(&mesh.batches) {
+            let quads = batch.quad_count() as u32;
+            max_quads = max_quads.max(quads);
             *range = Range {
                 base_vertex: vertex_at as i32,
-                first_index: index_at as u32,
-                count: batch.indices.len() as u32,
+                count: batch.index_count() as u32,
             };
-            if batch.indices.is_empty() {
+            if batch.is_empty() {
                 continue;
             }
             arena.write(
@@ -1767,38 +1787,33 @@ impl Stream {
                 (vertex_at * VERTEX_SIZE) as u64,
                 bytemuck::cast_slice(&batch.vertices),
             );
-            arena.write(
-                &indices,
-                (index_at * 4) as u64,
-                bytemuck::cast_slice(&batch.indices),
-            );
             vertex_at += batch.vertices.len();
-            index_at += batch.indices.len();
         }
         self.vertices = Some(vertices);
-        self.indices = Some(indices);
+        max_quads
     }
 
-    fn draw(&self, pipelines: &[wgpu::RenderPipeline; LAYERS], pass: &mut wgpu::RenderPass<'_>) {
+    fn draw(
+        &self,
+        pipelines: &[wgpu::RenderPipeline; LAYERS],
+        indices: &wgpu::Buffer,
+        pass: &mut wgpu::RenderPass<'_>,
+    ) {
         if self.is_empty() {
             return;
         }
-        let (Some(vertices), Some(indices)) = (&self.vertices, &self.indices) else {
+        let Some(vertices) = &self.vertices else {
             return;
         };
         pass.set_bind_group(0, &self.bind_group, &[]);
         pass.set_vertex_buffer(0, vertices.slice());
-        pass.set_index_buffer(indices.slice(), wgpu::IndexFormat::Uint32);
+        pass.set_index_buffer(indices.slice(..), wgpu::IndexFormat::Uint32);
         for (pipeline, range) in pipelines.iter().zip(&self.ranges) {
             if range.count == 0 {
                 continue;
             }
             pass.set_pipeline(pipeline);
-            pass.draw_indexed(
-                range.first_index..range.first_index + range.count,
-                range.base_vertex,
-                0..1,
-            );
+            pass.draw_indexed(0..range.count, range.base_vertex, 0..1);
         }
     }
 }
@@ -1807,6 +1822,7 @@ pub struct EntityRenderer {
     pipelines: [wgpu::RenderPipeline; LAYERS],
     depth_reset: wgpu::RenderPipeline,
     sheet: wgpu::Texture,
+    quad_indices: QuadIndices,
     world: Stream,
     gui: Stream,
     hand: Stream,
@@ -2075,10 +2091,17 @@ impl EntityRenderer {
                 cache: None,
             })
         };
+        let quad_indices = QuadIndices::new(
+            device,
+            "entity quad indices",
+            INITIAL_ENTITY_QUADS,
+            ENTITY_QUAD_WINDING,
+        );
         Self {
             pipelines,
             depth_reset,
             sheet,
+            quad_indices,
             world,
             gui,
             hand,
@@ -2171,6 +2194,23 @@ impl EntityRenderer {
             let (x, y) = hd_cape_origin(index);
             let origin = (x + HD_CAPE_SCALE, y + HD_CAPE_SCALE);
             self.write_region(queue, face, origin, Region::image(w, h));
+        }
+        fits
+    }
+
+    /// Writes a 128x128 glyph sheet (`font/ascii.png`) where world labels
+    /// read their glyphs, for clients that bring their own font image.
+    pub fn set_label_font(&self, queue: &GatedQueue, sheet: &Image) -> bool {
+        let fits = sheet.width == GUI_FONT.size
+            && sheet.height == GUI_FONT.size
+            && sheet.rgba.len() == (sheet.width * sheet.height * 4) as usize;
+        if fits {
+            self.write_region(
+                queue,
+                &sheet.rgba,
+                FONT_ORIGIN,
+                Region::image(sheet.width, sheet.height),
+            );
         }
         fits
     }
@@ -2291,36 +2331,51 @@ impl EntityRenderer {
 
     pub fn prepare(
         &mut self,
+        device: &wgpu::Device,
         uniforms: &mut FrameUniforms,
         arena: &mut FrameArena,
         view_proj: &Mat4,
         mesh: &EntityMesh,
     ) {
-        let origin = uniforms.origin();
-        self.world
+        let origin = uniforms.offset(mesh.origin());
+        let quads = self
+            .world
             .prepare(uniforms, arena, (view_proj, origin), mesh);
+        if quads > 0 {
+            self.quad_indices.ensure(device, quads);
+        }
     }
 
     pub fn prepare_gui(
         &mut self,
+        device: &wgpu::Device,
         uniforms: &mut FrameUniforms,
         arena: &mut FrameArena,
         projection: &Mat4,
         mesh: &EntityMesh,
     ) {
-        self.gui
+        let quads = self
+            .gui
             .prepare(uniforms, arena, (projection, Vec3::ZERO), mesh);
+        if quads > 0 {
+            self.quad_indices.ensure(device, quads);
+        }
     }
 
     pub fn prepare_hand(
         &mut self,
+        device: &wgpu::Device,
         uniforms: &mut FrameUniforms,
         arena: &mut FrameArena,
         projection: &Mat4,
         mesh: &EntityMesh,
     ) {
-        self.hand
+        let quads = self
+            .hand
             .prepare(uniforms, arena, (projection, Vec3::ZERO), mesh);
+        if quads > 0 {
+            self.quad_indices.ensure(device, quads);
+        }
     }
 
     pub fn has_hand(&self) -> bool {
@@ -2333,7 +2388,8 @@ impl EntityRenderer {
     }
 
     pub fn draw_hand(&self, pass: &mut wgpu::RenderPass<'_>) {
-        self.hand.draw(&self.pipelines, pass);
+        self.hand
+            .draw(&self.pipelines, self.quad_indices.buffer(), pass);
     }
 
     pub fn has_gui(&self) -> bool {
@@ -2341,11 +2397,13 @@ impl EntityRenderer {
     }
 
     pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>) {
-        self.world.draw(&self.pipelines, pass);
+        self.world
+            .draw(&self.pipelines, self.quad_indices.buffer(), pass);
     }
 
     pub fn draw_gui(&self, pass: &mut wgpu::RenderPass<'_>) {
-        self.gui.draw(&self.pipelines, pass);
+        self.gui
+            .draw(&self.pipelines, self.quad_indices.buffer(), pass);
     }
 }
 
@@ -3168,10 +3226,10 @@ mod tests {
             );
             for (index, batch) in mesh.batches.iter().enumerate() {
                 let allowed = index == Layer::DepthOnly as usize || index == Layer::Label as usize;
-                assert!(allowed || batch.indices.is_empty(), "layer {index}");
+                assert!(allowed || batch.is_empty(), "layer {index}");
             }
-            assert!(!mesh.batches[Layer::DepthOnly as usize].indices.is_empty());
-            assert!(!mesh.batches[Layer::Label as usize].indices.is_empty());
+            assert!(!mesh.batches[Layer::DepthOnly as usize].is_empty());
+            assert!(!mesh.batches[Layer::Label as usize].is_empty());
         }
     }
 
@@ -3206,6 +3264,55 @@ mod tests {
         );
     }
 
+    /// A practice arena far from 0,0 (eu.minemen.club arenas sit here).
+    const FAR_FEET: glam::DVec3 = glam::DVec3::new(898_700.3, 93.0, 898_745.7);
+    const NEAR_FEET: glam::DVec3 = glam::DVec3::new(0.3, 93.0, 0.7);
+
+    /// Builds a name tag over a player at `feet` the way the client does:
+    /// relative to the render origin of a camera a few blocks away, with the
+    /// subtraction done in f64. Returns the text vertices as offsets from the
+    /// player's feet.
+    fn tag_offsets(feet: glam::DVec3) -> Vec<Vec3> {
+        let eye = feet + glam::DVec3::new(2.4, 1.62, -3.1);
+        let origin = eye.floor().as_ivec3();
+        let mut mesh = EntityMesh::default();
+        mesh.set_origin(origin);
+        let anchor = (feet + glam::DVec3::Y * 2.3 - origin.as_dvec3()).as_vec3();
+        let glyphs = [(b'M', 0.0), (b'a', 6.0), (b'k', 12.0), (b'o', 17.0)];
+        mesh.label(anchor, Vec3::X, Vec3::Y, 23.0, glyphs.into_iter(), false);
+        let feet = (feet - origin.as_dvec3()).as_vec3();
+        mesh.batches[Layer::Label as usize]
+            .vertices
+            .iter()
+            .map(|v| Vec3::from(v.pos) - feet)
+            .collect()
+    }
+
+    #[test]
+    fn far_name_tags_keep_the_glyph_spacing_they_have_at_zero() {
+        let near = tag_offsets(NEAR_FEET);
+        let far = tag_offsets(FAR_FEET);
+        assert_eq!(near.len(), 4 * 4);
+        assert_eq!(near.len(), far.len());
+        for (a, b) in near.iter().zip(&far) {
+            assert!((*a - *b).abs().max_element() < 1e-3, "{a} vs {b}");
+        }
+        // The same tag in absolute f32 world positions, as before: a glyph
+        // pixel (~0.026 blocks) is below the 1/16 block f32 step out there.
+        let mut absolute = EntityMesh::default();
+        let glyphs = [(b'M', 0.0), (b'a', 6.0), (b'k', 12.0), (b'o', 17.0)];
+        let anchor = (FAR_FEET + glam::DVec3::Y * 2.3).as_vec3();
+        absolute.label(anchor, Vec3::X, Vec3::Y, 23.0, glyphs.into_iter(), false);
+        let feet = FAR_FEET.as_vec3();
+        let worst = absolute.batches[Layer::Label as usize]
+            .vertices
+            .iter()
+            .zip(&near)
+            .map(|(v, n)| ((Vec3::from(v.pos) - feet) - *n).abs().max_element())
+            .fold(0.0, f32::max);
+        assert!(worst > 1e-3, "absolute positions lost {worst}");
+    }
+
     #[test]
     fn labels_use_vanilla_layers() {
         let glyphs = [(b'H', 0.0), (b' ', 6.0), (b'i', 10.0)];
@@ -3219,11 +3326,11 @@ mod tests {
             false,
         );
         assert_eq!(
-            mesh.batches[Layer::SeeThrough as usize].indices.len(),
+            mesh.batches[Layer::SeeThrough as usize].index_count(),
             3 * 6
         );
-        assert_eq!(mesh.batches[Layer::Label as usize].indices.len(), 2 * 6);
-        assert!(mesh.batches[Layer::DepthOnly as usize].indices.is_empty());
+        assert_eq!(mesh.batches[Layer::Label as usize].index_count(), 2 * 6);
+        assert!(mesh.batches[Layer::DepthOnly as usize].is_empty());
         let bg = &mesh.batches[Layer::SeeThrough as usize].vertices[0..4];
         let s = NAME_TAG_SCALE;
         assert!((bg[0].pos[0] + 7.0 * s).abs() < 1e-6);
@@ -3232,9 +3339,9 @@ mod tests {
 
         mesh.clear();
         mesh.label(Vec3::ZERO, Vec3::X, Vec3::Y, 12.0, glyphs.into_iter(), true);
-        assert!(mesh.batches[Layer::SeeThrough as usize].indices.is_empty());
-        assert_eq!(mesh.batches[Layer::DepthOnly as usize].indices.len(), 6);
-        assert_eq!(mesh.batches[Layer::Label as usize].indices.len(), 2 * 6);
+        assert!(mesh.batches[Layer::SeeThrough as usize].is_empty());
+        assert_eq!(mesh.batches[Layer::DepthOnly as usize].index_count(), 6);
+        assert_eq!(mesh.batches[Layer::Label as usize].index_count(), 2 * 6);
         let text = mesh.batches[Layer::Label as usize].vertices[0];
         assert_eq!(text.color, [1.0, 1.0, 1.0, LABEL_FAINT_ALPHA]);
         assert!((text.pos[1] + SNEAK_LABEL_SHIFT * s).abs() < 1e-6);
@@ -3288,8 +3395,8 @@ mod tests {
             background: false,
             ..LabelStyle::default()
         });
-        assert_eq!(mesh.batches[Layer::SeeThrough as usize].indices.len(), 6);
-        assert_eq!(mesh.batches[Layer::Label as usize].indices.len(), 6);
+        assert_eq!(mesh.batches[Layer::SeeThrough as usize].index_count(), 6);
+        assert_eq!(mesh.batches[Layer::Label as usize].index_count(), 6);
     }
 
     #[test]

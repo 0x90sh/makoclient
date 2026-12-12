@@ -1,0 +1,38 @@
+{
+ "name": "slow_falling_drop",
+ "start": {
+  "x": 0.5,
+  "y": 12.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "effects": [
+  {
+   "effect": "minecraft:slow_falling",
+   "amplifier": 0
+  }
+ ],
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    80
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 70,
+   "keys": ""
+  }
+ ],
+ "fall": true
+}

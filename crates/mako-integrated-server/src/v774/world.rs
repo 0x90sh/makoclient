@@ -1,9 +1,10 @@
 use std::collections::HashMap;
 use std::collections::hash_map::Entry;
+use std::sync::Arc;
 
 use mako_protocol::codec::{write_i16, write_i64, write_u8, write_var_int};
 use mako_protocol::v774::chunk::{ChunkData, LIGHT_ARRAY_BYTES, LightData, SECTION_BLOCKS};
-use mako_world_v774::{AIR, BlockRegistry, BlockState, Dimension, Section};
+use mako_world_v774::{AIR, BlockRegistry, BlockRenderClass, BlockState, Dimension, Section};
 
 const DIRECT_BITS: u8 = 15;
 const MAX_INDIRECT_PALETTE: usize = 256;
@@ -56,6 +57,7 @@ pub struct FlatWorld {
     dimension: Dimension,
     layers: Vec<(BlockState, u32)>,
     chunks: HashMap<(i32, i32), Vec<Section>>,
+    opacity: Option<LightOpacity>,
 }
 
 impl FlatWorld {
@@ -64,6 +66,7 @@ impl FlatWorld {
             dimension,
             layers,
             chunks: HashMap::new(),
+            opacity: None,
         }
     }
 
@@ -153,7 +156,44 @@ impl FlatWorld {
     pub fn chunk_packet(&mut self, cx: i32, cz: i32) -> ChunkData {
         let dimension = self.dimension;
         let sections = self.column_mut(cx, cz).clone();
-        encode_chunk(dimension, cx, cz, &sections)
+        let table = self.opacity.as_ref();
+        encode_chunk(dimension, cx, cz, &sections, &|state| {
+            opacity_of(table, &[], state)
+        })
+    }
+
+    pub fn set_light_opacity(&mut self, opacity: LightOpacity) {
+        self.opacity = Some(opacity);
+    }
+
+    pub fn chunk_positions(&self) -> impl Iterator<Item = (i32, i32)> + '_ {
+        self.chunks.keys().copied()
+    }
+
+    pub fn chunk_diff(&self, cx: i32, cz: i32) -> Option<Vec<(u8, Section)>> {
+        let column = self.chunks.get(&(cx, cz))?;
+        let pristine = self.generate();
+        let mut sections = Vec::new();
+        for (y, (actual, generated)) in column.iter().zip(pristine.iter()).enumerate() {
+            if actual != generated {
+                sections.push((y as u8, actual.clone()));
+            }
+        }
+        Some(sections)
+    }
+
+    pub fn apply_chunk(&mut self, cx: i32, cz: i32, sections: &[(u8, Section)]) -> bool {
+        if sections
+            .iter()
+            .any(|&(y, _)| usize::from(y) >= self.dimension.sections())
+        {
+            return false;
+        }
+        let column = self.column_mut(cx, cz);
+        for &(y, ref section) in sections {
+            column[usize::from(y)] = section.clone();
+        }
+        true
     }
 }
 
@@ -276,22 +316,70 @@ fn heightmap(dimension: Dimension, tops: &[i32; COLUMN_CELLS]) -> Vec<i64> {
         COLUMN_CELLS,
     )
 }
-fn sky_array(base: i32, tops: &[i32; COLUMN_CELLS]) -> Vec<u8> {
-    let mut array = vec![0u8; LIGHT_ARRAY_BYTES];
-    for y in 0..16usize {
-        for z in 0..16usize {
-            for x in 0..16usize {
-                if base + y as i32 > tops[(z << 4) | x] {
+/// How much sky light a block state takes away, from 0 (air) to 15 (solid).
+pub type LightOpacity = Arc<[u8]>;
+
+/// Opacity per block state: air and cutout blocks (plants, glass, torches)
+/// let sky light through, leaves, liquids and translucent blocks take one
+/// level per block as the Minecraft Wiki describes, everything else stops it.
+pub fn light_opacity(registry: &BlockRegistry) -> LightOpacity {
+    (0..registry.state_count() as BlockState)
+        .map(|state| match registry.render_class(state) {
+            BlockRenderClass::Air => 0,
+            BlockRenderClass::Cutout => {
+                if registry
+                    .short_name(state)
+                    .is_some_and(|name| name.ends_with("_leaves"))
+                {
+                    1
+                } else {
+                    0
+                }
+            }
+            BlockRenderClass::Liquid | BlockRenderClass::Translucent => 1,
+            BlockRenderClass::Opaque => 15,
+        })
+        .collect()
+}
+
+pub(super) fn opacity_of(
+    table: Option<&LightOpacity>,
+    extra: &[BlockState],
+    state: BlockState,
+) -> u8 {
+    match table.and_then(|table| table.get(state as usize)) {
+        Some(&opacity) => opacity,
+        None if state == AIR => 0,
+        None if extra.contains(&state) => 1,
+        None => 15,
+    }
+}
+
+/// Sky light straight down each column; no sideways spread yet.
+fn sky_arrays(sections: &[Section], opacity: &dyn Fn(BlockState) -> u8) -> Vec<Vec<u8>> {
+    let mut arrays = vec![vec![0u8; LIGHT_ARRAY_BYTES]; sections.len()];
+    for z in 0..16usize {
+        for x in 0..16usize {
+            let mut level = 15u8;
+            'column: for (index, section) in sections.iter().enumerate().rev() {
+                let all_air = matches!(section, Section::Uniform(AIR));
+                for y in (0..16usize).rev() {
+                    if !all_air {
+                        level = level.saturating_sub(opacity(section.get(x, y, z)));
+                    }
+                    if level == 0 {
+                        break 'column;
+                    }
                     let i = (y << 8) | (z << 4) | x;
-                    array[i >> 1] |= 15 << ((i & 1) * 4);
+                    arrays[index][i >> 1] |= level << ((i & 1) * 4);
                 }
             }
         }
     }
-    array
+    arrays
 }
 
-fn light_data(dimension: Dimension, tops: &[i32; COLUMN_CELLS]) -> LightData {
+fn light_data(dimension: Dimension, mut sky: Vec<Vec<u8>>) -> LightData {
     let light_sections = dimension.light_sections();
     let all_bits = if light_sections >= 64 {
         -1
@@ -299,10 +387,6 @@ fn light_data(dimension: Dimension, tops: &[i32; COLUMN_CELLS]) -> LightData {
         ((1u64 << light_sections) - 1) as i64
     };
     let sky_mask = all_bits & !1;
-    let mut sky = Vec::with_capacity(light_sections - 1);
-    for index in 0..dimension.sections() {
-        sky.push(sky_array(dimension.min_y + (index as i32) * 16, tops));
-    }
     sky.push(vec![0xff; LIGHT_ARRAY_BYTES]);
     LightData {
         sky_mask: vec![sky_mask],
@@ -314,7 +398,129 @@ fn light_data(dimension: Dimension, tops: &[i32; COLUMN_CELLS]) -> LightData {
     }
 }
 
-pub fn encode_chunk(dimension: Dimension, cx: i32, cz: i32, sections: &[Section]) -> ChunkData {
+pub enum ServerWorld {
+    Flat(FlatWorld),
+    Generated(super::terrain::TerrainWorld),
+}
+
+impl ServerWorld {
+    pub fn flat(dimension: Dimension, blocks: FlatBlocks) -> Self {
+        Self::Flat(FlatWorld::new(dimension, blocks.classic_layers()))
+    }
+
+    pub fn generated(
+        dimension: Dimension,
+        blocks: super::terrain::TerrainBlocks,
+        seed: i64,
+    ) -> Self {
+        Self::Generated(super::terrain::TerrainWorld::new(dimension, blocks, seed))
+    }
+
+    pub fn is_flat(&self) -> bool {
+        matches!(self, Self::Flat(_))
+    }
+
+    /// Fresh sky light for one chunk column, sent after a block change.
+    pub fn light_update(
+        &mut self,
+        cx: i32,
+        cz: i32,
+    ) -> mako_protocol::v774::play::clientbound::UpdateLight {
+        let chunk = self.chunk_packet(cx, cz);
+        mako_protocol::v774::play::clientbound::UpdateLight {
+            chunk_x: cx,
+            chunk_z: cz,
+            light: chunk.light,
+        }
+    }
+
+    pub fn set_light_opacity(&mut self, opacity: LightOpacity) {
+        match self {
+            Self::Flat(world) => world.set_light_opacity(opacity),
+            Self::Generated(world) => world.set_light_opacity(opacity),
+        }
+    }
+
+    pub fn dimension(&self) -> Dimension {
+        match self {
+            Self::Flat(world) => world.dimension(),
+            Self::Generated(world) => world.dimension(),
+        }
+    }
+
+    pub fn surface_y(&self) -> i32 {
+        match self {
+            Self::Flat(world) => world.surface_y(),
+            Self::Generated(world) => world.surface_y(),
+        }
+    }
+
+    /// Where players appear: feet position in the middle of the spawn block.
+    pub fn spawn_point(&self) -> [f64; 3] {
+        let (x, y, z) = match self {
+            Self::Flat(world) => (0, world.surface_y(), 0),
+            Self::Generated(world) => world.spawn_block(),
+        };
+        [f64::from(x) + 0.5, f64::from(y), f64::from(z) + 0.5]
+    }
+
+    pub fn loaded_chunks(&self) -> usize {
+        match self {
+            Self::Flat(world) => world.loaded_chunks(),
+            Self::Generated(world) => world.loaded_chunks(),
+        }
+    }
+
+    pub fn block(&mut self, x: i32, y: i32, z: i32) -> Option<BlockState> {
+        match self {
+            Self::Flat(world) => world.block(x, y, z),
+            Self::Generated(world) => world.block(x, y, z),
+        }
+    }
+
+    pub fn set_block(&mut self, x: i32, y: i32, z: i32, state: BlockState) -> bool {
+        match self {
+            Self::Flat(world) => world.set_block(x, y, z, state),
+            Self::Generated(world) => world.set_block(x, y, z, state),
+        }
+    }
+
+    pub fn chunk_packet(&mut self, cx: i32, cz: i32) -> ChunkData {
+        match self {
+            Self::Flat(world) => world.chunk_packet(cx, cz),
+            Self::Generated(world) => world.chunk_packet(cx, cz),
+        }
+    }
+
+    pub fn chunk_positions(&self) -> Vec<(i32, i32)> {
+        match self {
+            Self::Flat(world) => world.chunk_positions().collect(),
+            Self::Generated(world) => world.chunk_positions().collect(),
+        }
+    }
+
+    pub fn chunk_diff(&self, cx: i32, cz: i32) -> Option<Vec<(u8, Section)>> {
+        match self {
+            Self::Flat(world) => world.chunk_diff(cx, cz),
+            Self::Generated(world) => world.chunk_diff(cx, cz),
+        }
+    }
+
+    pub fn apply_chunk(&mut self, cx: i32, cz: i32, sections: &[(u8, Section)]) -> bool {
+        match self {
+            Self::Flat(world) => world.apply_chunk(cx, cz, sections),
+            Self::Generated(world) => world.apply_chunk(cx, cz, sections),
+        }
+    }
+}
+
+pub fn encode_chunk(
+    dimension: Dimension,
+    cx: i32,
+    cz: i32,
+    sections: &[Section],
+    opacity: &dyn Fn(BlockState) -> u8,
+) -> ChunkData {
     let mut data = Vec::new();
     for section in sections {
         let mut blocks = Vec::new();
@@ -335,7 +541,7 @@ pub fn encode_chunk(dimension: Dimension, cx: i32, cz: i32, sections: &[Section]
         ],
         data,
         block_entities: Vec::new(),
-        light: light_data(dimension, &tops),
+        light: light_data(dimension, sky_arrays(sections, opacity)),
     }
 }
 
@@ -374,6 +580,69 @@ mod tests {
         assert_eq!(world.block(1, -61, 1), Some(AIR));
         assert_eq!(world.block(2, -61, 1), Some(blocks.grass));
         assert!(!world.set_block(1, 400, 1, AIR));
+    }
+
+    fn sky_at(arrays: &[Vec<u8>], section: usize, x: usize, y: usize, z: usize) -> u8 {
+        let i = (y << 8) | (z << 4) | x;
+        (arrays[section][i >> 1] >> ((i & 1) * 4)) & 15
+    }
+
+    #[test]
+    fn sky_light_passes_plants_and_dims_through_water_and_leaves() {
+        const STONE: BlockState = 1;
+        const FLOWER: BlockState = 2;
+        const WATER: BlockState = 3;
+        const LEAVES: BlockState = 4;
+        let opacity = |state: BlockState| match state {
+            AIR | FLOWER => 0,
+            WATER | LEAVES => 1,
+            _ => 15,
+        };
+        let mut section = Section::Uniform(AIR);
+        section.set(0, 4, 0, STONE);
+        section.set(0, 5, 0, FLOWER);
+        section.set(1, 4, 0, STONE);
+        for y in 5..8 {
+            section.set(1, y, 0, WATER);
+        }
+        section.set(2, 4, 0, STONE);
+        section.set(2, 9, 0, LEAVES);
+        let arrays = sky_arrays(&[section], &opacity);
+        assert_eq!(
+            sky_at(&arrays, 0, 0, 5, 0),
+            15,
+            "a flower lets the sun through"
+        );
+        assert_eq!(sky_at(&arrays, 0, 0, 4, 0), 0);
+        assert_eq!(sky_at(&arrays, 0, 1, 7, 0), 14);
+        assert_eq!(
+            sky_at(&arrays, 0, 1, 5, 0),
+            12,
+            "three blocks of water take three levels"
+        );
+        assert_eq!(sky_at(&arrays, 0, 2, 8, 0), 14, "under leaves");
+        assert_eq!(sky_at(&arrays, 0, 2, 5, 0), 14);
+        assert_eq!(
+            sky_at(&arrays, 0, 3, 0, 0),
+            15,
+            "an empty column is lit to the bottom"
+        );
+    }
+
+    #[test]
+    fn light_opacity_follows_the_render_class() {
+        let registry = BlockRegistry::from_blocks_report(
+            br#"{
+            "minecraft:air": {"states": [{"id": 0, "default": true}]},
+            "minecraft:stone": {"states": [{"id": 1, "default": true}]},
+            "minecraft:poppy": {"states": [{"id": 2, "default": true}]},
+            "minecraft:water": {"states": [{"id": 3, "default": true}]},
+            "minecraft:oak_leaves": {"states": [{"id": 4, "default": true}]},
+            "minecraft:ice": {"states": [{"id": 5, "default": true}]}
+        }"#,
+        )
+        .unwrap();
+        assert_eq!(&*light_opacity(&registry), &[0, 15, 0, 1, 1, 1]);
     }
 
     #[test]

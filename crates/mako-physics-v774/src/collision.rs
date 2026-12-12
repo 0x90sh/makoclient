@@ -244,6 +244,31 @@ pub fn classify_block(registry: &BlockRegistry, state: BlockState) -> BlockPhysi
     }
 }
 
+/// `classify_block` for every state of one registry, worked out once so a
+/// collision probe is a table read instead of block name matching.
+#[derive(Debug, Clone, Default)]
+pub struct BlockPhysicsTable {
+    states: Vec<BlockPhysics>,
+}
+
+impl BlockPhysicsTable {
+    pub fn new(registry: &BlockRegistry) -> Self {
+        let states = (0..registry.state_count())
+            .map(|state| classify_block(registry, state as BlockState))
+            .collect();
+        Self { states }
+    }
+
+    /// The physics of `state`; `registry` must be the one the table was
+    /// built from, and answers for states past the table.
+    pub fn get(&self, registry: &BlockRegistry, state: BlockState) -> BlockPhysics {
+        match self.states.get(state as usize) {
+            Some(&physics) => physics,
+            None => classify_block(registry, state),
+        }
+    }
+}
+
 pub fn push_block_boxes(physics: BlockPhysics, x: i32, y: i32, z: i32, out: &mut Vec<Aabb>) {
     let bx = f64::from(x);
     let by = f64::from(y);
@@ -293,16 +318,36 @@ pub trait CollisionWorld {
     fn block_boxes(&self, x: i32, y: i32, z: i32, out: &mut Vec<Aabb>);
 
     fn is_loaded(&self, chunk_x: i32, chunk_z: i32) -> bool;
+
+    /// The real world behind this view, for block names, tags and the held
+    /// item. Test worlds have none.
+    fn dig_world(&self) -> Option<WorldCollider<'_>> {
+        None
+    }
 }
 
+#[derive(Clone, Copy)]
 pub struct WorldCollider<'a> {
     pub world: &'a World,
     pub registry: &'a BlockRegistry,
+    table: Option<&'a BlockPhysicsTable>,
 }
 
 impl<'a> WorldCollider<'a> {
     pub fn new(world: &'a World, registry: &'a BlockRegistry) -> Self {
-        Self { world, registry }
+        Self {
+            world,
+            registry,
+            table: None,
+        }
+    }
+
+    /// Reads block physics from `table`, built from this collider's registry.
+    pub fn with_table(self, table: &'a BlockPhysicsTable) -> Self {
+        Self {
+            table: Some(table),
+            ..self
+        }
     }
 }
 
@@ -310,8 +355,9 @@ impl CollisionWorld for WorldCollider<'_> {
     fn block_physics(&self, x: i32, y: i32, z: i32) -> BlockPhysics {
         self.world
             .block(x, y, z)
-            .map_or(BlockPhysics::AIR, |state| {
-                classify_block(self.registry, state)
+            .map_or(BlockPhysics::AIR, |state| match self.table {
+                Some(table) => table.get(self.registry, state),
+                None => classify_block(self.registry, state),
             })
     }
 
@@ -322,6 +368,10 @@ impl CollisionWorld for WorldCollider<'_> {
 
     fn is_loaded(&self, chunk_x: i32, chunk_z: i32) -> bool {
         self.world.column(chunk_x, chunk_z).is_some()
+    }
+
+    fn dig_world(&self) -> Option<WorldCollider<'_>> {
+        Some(*self)
     }
 }
 
@@ -573,5 +623,21 @@ mod tests {
         assert_eq!(classify_block(&reg, 5).kind, BlockKind::SlabBottom);
         assert_eq!(classify_block(&reg, 6).kind, BlockKind::Solid);
         assert_eq!(classify_block(&reg, 7).kind, BlockKind::Passable);
+
+        let table = BlockPhysicsTable::new(&reg);
+        for state in 0..12 {
+            assert_eq!(
+                table.get(&reg, state),
+                classify_block(&reg, state),
+                "state {state}"
+            );
+        }
+        let mut world = World::new(mako_world_v774::Dimension::OVERWORLD);
+        world.set_block(0, 0, 0, 1);
+        let plain = WorldCollider::new(&world, &reg);
+        let tabled = plain.with_table(&table);
+        for y in -1..2 {
+            assert_eq!(plain.block_physics(0, y, 0), tabled.block_physics(0, y, 0));
+        }
     }
 }

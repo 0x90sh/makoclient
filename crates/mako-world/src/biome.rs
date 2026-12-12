@@ -85,6 +85,9 @@ impl World {
             let Some(section) = section else {
                 continue;
             };
+            if section.is_empty() {
+                continue;
+            }
             for ly in (0..SECTION_SIZE).rev() {
                 if blocks(section.get(lx, ly, lz).id()) {
                     return Some((index * SECTION_SIZE + ly) as i32 + 1);

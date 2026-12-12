@@ -7,7 +7,16 @@ pub const MAX_SNAPSHOT_BYTES: usize = 32 * 1024 * 1024;
 pub const MAX_PACKAGE_BYTES: u64 = 25 * 1024 * 1024;
 /// Highest Mako mod API this launcher can run.
 pub const MAKO_API: u32 = 1;
-pub const PERMISSIONS: &[&str] = &["hud", "input", "player_state", "config", "player_skin_mesh"];
+pub const PERMISSIONS: &[&str] = &[
+    "hud",
+    "input",
+    "player_state",
+    "config",
+    "player_skin_mesh",
+    "world_map",
+    "world_entities",
+    "camera",
+];
 
 #[derive(Debug, Error)]
 pub enum CatalogError {

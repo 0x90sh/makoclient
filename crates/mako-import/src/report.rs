@@ -7,7 +7,6 @@ use serde::Serialize;
 #[serde(rename_all = "lowercase")]
 pub enum Client {
     Lunar,
-    Feather,
     Dawn,
     Badlion,
     Labymod,
@@ -15,9 +14,8 @@ pub enum Client {
 }
 
 impl Client {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 5] = [
         Self::Lunar,
-        Self::Feather,
         Self::Dawn,
         Self::Badlion,
         Self::Labymod,
@@ -27,7 +25,6 @@ impl Client {
     pub const fn name(self) -> &'static str {
         match self {
             Self::Lunar => "Lunar Client",
-            Self::Feather => "Feather Client",
             Self::Dawn => "Dawn",
             Self::Badlion => "Badlion Client",
             Self::Labymod => "LabyMod",
@@ -38,7 +35,6 @@ impl Client {
     pub const fn id(self) -> &'static str {
         match self {
             Self::Lunar => "lunar",
-            Self::Feather => "feather",
             Self::Dawn => "dawn",
             Self::Badlion => "badlion",
             Self::Labymod => "labymod",

@@ -1273,6 +1273,21 @@ pub mod clientbound {
         }
     }
 
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub struct UpdateTags(pub config_cb::UpdateTags);
+
+    impl Packet for UpdateTags {
+        const ID: i32 = 0x84;
+
+        fn encode_body(&self, out: &mut Vec<u8>) -> Result<()> {
+            self.0.encode_body(out)
+        }
+
+        fn decode_body<R: Read>(r: &mut R) -> Result<Self> {
+            config_cb::UpdateTags::decode_body(r).map(Self)
+        }
+    }
+
     #[derive(Debug, Clone, PartialEq)]
     pub struct LevelParticles {
         pub long_distance: bool,
@@ -1806,6 +1821,7 @@ pub mod clientbound {
     }
 
     use super::super::configuration::clientbound as config_cb;
+    use super::super::containers::clientbound as containers_cb;
     use super::super::entities::clientbound as entity_cb;
     use super::super::hud::clientbound as hud_cb;
     use super::super::metadata::clientbound as meta_cb;
@@ -1816,18 +1832,21 @@ pub mod clientbound {
         BundleDelimiter,
         AcknowledgeBlockChange(entity_cb::AcknowledgeBlockChange),
         Animate(hud_cb::Animate),
+        AttachEntity(entity_cb::AttachEntity),
         BlockDestruction(hud_cb::BlockDestruction),
         BlockEntityData(Box<BlockEntityData>),
         BlockEvent(hud_cb::BlockEvent),
         BlockUpdate(BlockUpdate),
         BossEvent(Box<hud_cb::BossEvent>),
         ChangeDifficulty(hud_cb::ChangeDifficulty),
+        ChatSuggestions(hud_cb::ChatSuggestions),
         ChunkBatchStart,
         ChunkBatchFinished(ChunkBatchFinished),
         ChunkBiomes(Box<ChunkBiomes>),
         ChunkData(Box<ChunkData>),
         ClearTitles(hud_cb::ClearTitles),
         CloseContainer(entity_cb::CloseContainer),
+        CommandCompletions(hud_cb::CommandCompletions),
         Commands(Box<Commands>),
         ContainerSetContent(Box<slot_cb::ContainerSetContent>),
         ContainerSetData(slot_cb::ContainerSetData),
@@ -1835,6 +1854,7 @@ pub mod clientbound {
         CookieRequest(CookieRequest),
         Cooldown(slot_cb::Cooldown),
         DamageEvent(Box<hud_cb::DamageEvent>),
+        DeclareRecipes(Box<containers_cb::DeclareRecipes>),
         DeleteChat(hud_cb::DeleteChat),
         Disconnect(Disconnect),
         DisguisedChat(Box<hud_cb::DisguisedChat>),
@@ -1851,6 +1871,8 @@ pub mod clientbound {
         MoveEntityPos(entity_cb::MoveEntityPos),
         MoveEntityPosRot(entity_cb::MoveEntityPosRot),
         MoveEntityRot(entity_cb::MoveEntityRot),
+        MoveMinecart(entity_cb::MoveMinecart),
+        OpenHorseScreen(entity_cb::OpenHorseScreen),
         OpenScreen(entity_cb::OpenScreen),
         Ping(Ping),
         PongResponse(hud_cb::PongResponse),
@@ -1904,6 +1926,7 @@ pub mod clientbound {
         SoundEntity(Box<hud_cb::SoundEntity>),
         SpawnEntity(Box<entity_cb::SpawnEntity>),
         StartConfiguration,
+        Statistics(hud_cb::Statistics),
         StopSound(hud_cb::StopSound),
         StoreCookie(StoreCookie),
         SyncEntityPosition(entity_cb::SyncEntityPosition),
@@ -1920,7 +1943,9 @@ pub mod clientbound {
         UpdateAttributes(entity_cb::UpdateAttributes),
         UpdateLight(Box<UpdateLight>),
         UpdateMobEffect(entity_cb::UpdateMobEffect),
+        UpdateTags(UpdateTags),
         UpdateTime(UpdateTime),
+        VehicleMove(entity_cb::VehicleMove),
         Other(i32),
     }
 
@@ -1931,6 +1956,9 @@ pub mod clientbound {
                 entity_cb::AcknowledgeBlockChange::decode(payload)?,
             ),
             hud_cb::Animate::ID => PlayPacket::Animate(hud_cb::Animate::decode(payload)?),
+            entity_cb::AttachEntity::ID => {
+                PlayPacket::AttachEntity(entity_cb::AttachEntity::decode(payload)?)
+            }
             hud_cb::BlockDestruction::ID => {
                 PlayPacket::BlockDestruction(hud_cb::BlockDestruction::decode(payload)?)
             }
@@ -1944,6 +1972,9 @@ pub mod clientbound {
             }
             hud_cb::ChangeDifficulty::ID => {
                 PlayPacket::ChangeDifficulty(hud_cb::ChangeDifficulty::decode(payload)?)
+            }
+            hud_cb::ChatSuggestions::ID => {
+                PlayPacket::ChatSuggestions(hud_cb::ChatSuggestions::decode(payload)?)
             }
             ChunkBatchStart::ID => {
                 ChunkBatchStart::decode(payload)?;
@@ -1960,6 +1991,9 @@ pub mod clientbound {
             entity_cb::CloseContainer::ID => {
                 PlayPacket::CloseContainer(entity_cb::CloseContainer::decode(payload)?)
             }
+            hud_cb::CommandCompletions::ID => {
+                PlayPacket::CommandCompletions(hud_cb::CommandCompletions::decode(payload)?)
+            }
             Commands::ID => PlayPacket::Commands(Box::new(Commands::decode(payload)?)),
             slot_cb::ContainerSetContent::ID => PlayPacket::ContainerSetContent(Box::new(
                 slot_cb::ContainerSetContent::decode(payload)?,
@@ -1974,6 +2008,14 @@ pub mod clientbound {
             slot_cb::Cooldown::ID => PlayPacket::Cooldown(slot_cb::Cooldown::decode(payload)?),
             hud_cb::DamageEvent::ID => {
                 PlayPacket::DamageEvent(Box::new(hud_cb::DamageEvent::decode(payload)?))
+            }
+            // A recipe list we cannot read only costs the stonecutter its
+            // choices, never the connection.
+            containers_cb::DeclareRecipes::ID => {
+                match containers_cb::DeclareRecipes::decode(payload) {
+                    Ok(recipes) => PlayPacket::DeclareRecipes(Box::new(recipes)),
+                    Err(_) => PlayPacket::Other(containers_cb::DeclareRecipes::ID),
+                }
             }
             hud_cb::DeleteChat::ID => PlayPacket::DeleteChat(hud_cb::DeleteChat::decode(payload)?),
             Disconnect::ID => PlayPacket::Disconnect(Disconnect::decode(payload)?),
@@ -2006,6 +2048,12 @@ pub mod clientbound {
             }
             entity_cb::MoveEntityRot::ID => {
                 PlayPacket::MoveEntityRot(entity_cb::MoveEntityRot::decode(payload)?)
+            }
+            entity_cb::MoveMinecart::ID => {
+                PlayPacket::MoveMinecart(entity_cb::MoveMinecart::decode(payload)?)
+            }
+            entity_cb::OpenHorseScreen::ID => {
+                PlayPacket::OpenHorseScreen(entity_cb::OpenHorseScreen::decode(payload)?)
             }
             entity_cb::OpenScreen::ID => {
                 PlayPacket::OpenScreen(entity_cb::OpenScreen::decode(payload)?)
@@ -2144,6 +2192,7 @@ pub mod clientbound {
                 StartConfiguration::decode(payload)?;
                 PlayPacket::StartConfiguration
             }
+            hud_cb::Statistics::ID => PlayPacket::Statistics(hud_cb::Statistics::decode(payload)?),
             hud_cb::StopSound::ID => PlayPacket::StopSound(hud_cb::StopSound::decode(payload)?),
             StoreCookie::ID => PlayPacket::StoreCookie(StoreCookie::decode(payload)?),
             entity_cb::SyncEntityPosition::ID => {
@@ -2176,7 +2225,11 @@ pub mod clientbound {
             entity_cb::UpdateMobEffect::ID => {
                 PlayPacket::UpdateMobEffect(entity_cb::UpdateMobEffect::decode(payload)?)
             }
+            UpdateTags::ID => PlayPacket::UpdateTags(UpdateTags::decode(payload)?),
             UpdateTime::ID => PlayPacket::UpdateTime(UpdateTime::decode(payload)?),
+            entity_cb::VehicleMove::ID => {
+                PlayPacket::VehicleMove(entity_cb::VehicleMove::decode(payload)?)
+            }
             id => PlayPacket::Other(id),
         })
     }
@@ -2603,6 +2656,32 @@ pub mod serverbound {
         }
     }
 
+    /// Custom Payload: a message on a plugin channel.
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub struct PluginMessage {
+        pub channel: String,
+        pub data: Vec<u8>,
+    }
+
+    impl Packet for PluginMessage {
+        const ID: i32 = 0x15;
+
+        fn encode_body(&self, out: &mut Vec<u8>) -> Result<()> {
+            write_string(out, &self.channel, MAX_STRING_CHARS)?;
+            out.extend_from_slice(&self.data);
+            Ok(())
+        }
+
+        fn decode_body<R: Read>(r: &mut R) -> Result<Self> {
+            whole_body(r, |s| {
+                Ok(Self {
+                    channel: read_string(s, MAX_STRING_CHARS)?,
+                    data: read_remaining(s, MAX_PLUGIN_MESSAGE_BYTES)?,
+                })
+            })
+        }
+    }
+
     #[derive(Debug, Clone, PartialEq, Eq)]
     pub struct EditBook {
         pub hand: i32,
@@ -2672,6 +2751,31 @@ pub mod serverbound {
                     yaw: read_f32(s)?,
                     pitch: read_f32(s)?,
                     on_ground: read_bool(s)?,
+                })
+            })
+        }
+    }
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub struct SteerBoat {
+        pub left_paddle: bool,
+        pub right_paddle: bool,
+    }
+
+    impl Packet for SteerBoat {
+        const ID: i32 = 0x22;
+
+        fn encode_body(&self, out: &mut Vec<u8>) -> Result<()> {
+            write_bool(out, self.left_paddle);
+            write_bool(out, self.right_paddle);
+            Ok(())
+        }
+
+        fn decode_body<R: Read>(r: &mut R) -> Result<Self> {
+            whole_body(r, |s| {
+                Ok(Self {
+                    left_paddle: read_bool(s)?,
+                    right_paddle: read_bool(s)?,
                 })
             })
         }
@@ -3605,6 +3709,14 @@ pub(crate) mod tests {
             Err(Error::ArrayTooLong { .. })
         ));
 
+        let outgoing = sb::PluginMessage {
+            channel: "mako:control".into(),
+            data: b"{\"v\":1}".to_vec(),
+        };
+        let bytes = outgoing.encode().unwrap();
+        assert_eq!(bytes[0], 0x15);
+        assert_eq!(sb::PluginMessage::decode(&bytes).unwrap(), outgoing);
+
         let response = sb::CookieResponse(CookieResponse {
             key: "mako:test".into(),
             value: Some(vec![9, 9]),
@@ -4078,5 +4190,50 @@ pub(crate) mod tests {
             sb::TeleportToEntity::decode(&tp.encode().unwrap()).unwrap(),
             tp
         );
+    }
+
+    #[test]
+    fn steer_boat_round_trip() {
+        let packet = sb::SteerBoat {
+            left_paddle: true,
+            right_paddle: false,
+        };
+        let encoded = packet.encode().unwrap();
+        assert_eq!(encoded, vec![0x22, 0x01, 0x00]);
+        assert_eq!(sb::SteerBoat::decode(&encoded).unwrap(), packet);
+
+        assert!(sb::SteerBoat::decode(&[0x22, 0x01]).is_err());
+    }
+
+    #[test]
+    fn update_tags_decodes_byte_exact() {
+        let mut bytes = vec![0x84, 0x01, 0x01, 0x0f];
+        bytes.extend(b"minecraft:block");
+        bytes.push(0x01);
+        bytes.push(0x1a);
+        bytes.extend(b"minecraft:mineable/pickaxe");
+        bytes.extend([0x02, 0x01, 0x02]);
+        let decoded = cb::decode(&bytes).unwrap();
+        assert!(matches!(
+            decoded,
+            PlayPacket::UpdateTags(ref t)
+                if t.0.registries.len() == 1
+                    && t.0.registries[0].registry == "minecraft:block"
+                    && t.0.registries[0].tags.len() == 1
+                    && t.0.registries[0].tags[0].name == "minecraft:mineable/pickaxe"
+                    && t.0.registries[0].tags[0].entries == vec![1, 2]
+        ));
+        if let PlayPacket::UpdateTags(t) = decoded {
+            assert_eq!(t.encode().unwrap(), bytes);
+        }
+
+        let mut over = vec![0x84, 0x01];
+        write_var_int(
+            &mut over,
+            (super::super::configuration::MAX_REGISTRIES + 1) as i32,
+        );
+        assert!(cb::decode(&over).is_err());
+
+        assert!(cb::decode(&bytes[..bytes.len() - 1]).is_err());
     }
 }

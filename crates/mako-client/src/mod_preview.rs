@@ -6,7 +6,7 @@ use mako_render::{
     ARMOUR_SLOTS, CAPE_SEGMENTS, Cape, CapeSwing, Color, EntityMesh, HealthLabel, MobInstance,
     MobKind, MobLook, PlayerInstance, PlayerPose, Ui, rgb, rgba,
 };
-use mako_world::{Enchantment, ItemStack, SKIN_PARTS_ALL};
+use mako_world::{Enchantment, ItemStack, SKIN_PARTS_ALL, SkinModel};
 
 use crate::border_view;
 use crate::cosmetics::CapeChoice;
@@ -902,8 +902,14 @@ fn tab_list(p: &mut Painter, mods: &Mods) {
     p.rect(0.0, 0.0, w, h, rgb(PANEL));
     let k = number(mods, id, "scale", 100.0) / 100.0;
     let numbers = mods.config.flag(id, "ping_numbers");
+    let heads = mods.config.flag(id, "heads");
     let back = back_alpha(mods, id, 0.5);
-    let players = [("Steve", 23), ("Alex", 61), ("Jeb", 148), ("Notch", 310)];
+    let players = [
+        ("Steve", 23, SkinModel::Classic),
+        ("Alex", 61, SkinModel::Slim),
+        ("Jeb", 148, SkinModel::Classic),
+        ("Notch", 310, SkinModel::Classic),
+    ];
     let header = mods.config.flag(id, "header").then_some("Mako Network");
     let footer = mods.config.flag(id, "footer").then_some("makoclient.com");
     let ping_w = if numbers {
@@ -913,9 +919,11 @@ fn tab_list(p: &mut Painter, mods: &Mods) {
     };
     let name_w = players
         .iter()
-        .map(|(name, _)| p.width(name))
+        .map(|(name, _, _)| p.width(name))
         .fold(0.0, f32::max);
-    let list_w = ((name_w + ping_w + 6.0) * k).max(header.map_or(0.0, |t| p.width(t) * k) + 4.0);
+    let head_w = if heads { 10.0 } else { 0.0 };
+    let list_w =
+        ((name_w + ping_w + head_w + 6.0) * k).max(header.map_or(0.0, |t| p.width(t) * k) + 4.0);
     let row_h = 9.0 * k;
     let extra = |text: Option<&str>| if text.is_some() { row_h + 2.0 } else { 0.0 };
     let total = extra(header) + row_h * players.len() as f32 + extra(footer) + 2.0;
@@ -927,9 +935,16 @@ fn tab_list(p: &mut Painter, mods: &Mods) {
         p.text(w / 2.0, y, text, rgb(WHITE), k, true);
         y += row_h + 2.0;
     }
-    for (name, ping) in players {
+    for (name, ping, model) in players {
         p.rect(x + 1.0, y, list_w, row_h - 1.0, rgba(WHITE, 0.125));
-        p.text_at(x + 2.0 * k, y, name, rgb(WHITE), k, true);
+        let name_x = x + 2.0 * k;
+        if heads {
+            let base = p.ui.scale();
+            p.ui.set_scale(base * k);
+            crate::heads::draw(p.ui, (p.ox + name_x) / k, (p.oy + y) / k, model, None);
+            p.ui.set_scale(base);
+        }
+        p.text_at(name_x + head_w * k, y, name, rgb(WHITE), k, true);
         let right = x + 1.0 + list_w;
         if numbers {
             let value = format!("{ping}ms");

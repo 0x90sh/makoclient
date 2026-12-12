@@ -14,21 +14,24 @@ mod tile_items;
 mod tiles;
 mod unicode_font;
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::ffi::OsString;
 use std::io::{BufReader, Cursor, Read};
 use std::path::{Path, PathBuf};
 
+use rayon::prelude::*;
+use rustc_hash::{FxHashMap, FxHashSet};
+
 pub use animation::{Animator, TileAnimation, TileUpdate};
 pub use atlas::{MAX_ATLAS_SIZE, pack_atlas};
 pub use block_models::{
-    BakedModel, BakedQuad, Blockstate, Dir, MultipartCase, Variant, When, bake, bake_variants,
-    blockstate_path,
+    BakedModel, BakedQuad, Blockstate, Dir, ModelJsonCache, MultipartCase, Variant, When, bake,
+    bake_cached, bake_variants, bake_variants_cached, blockstate_path,
 };
 pub use install::{ASSET_INDEX, GAME_VERSION, MISSING_FILES_EXIT_CODE};
 pub use items::{
-    GuiQuad, HeldModel, HeldQuad, ICON, ItemDisplay, ItemModel, ItemModels, Layer, TINT_NONE,
-    frame_key,
+    GuiQuad, HELD_ATLAS, HeldModel, HeldQuad, HeldSprite, ICON, ItemDisplay, ItemModel, ItemModels,
+    Layer, TINT_NONE, frame_key,
 };
 pub use lang::{LanguageInfo, languages, read_language, read_language_json};
 pub use mobs::{
@@ -56,6 +59,9 @@ const FOOTPRINT_TEXTURE: &str = "assets/minecraft/textures/particle/footprint.pn
 pub const MAX_IMAGE_SIZE: u32 = 4096;
 const MAX_ENTRY_BYTES: u64 = 64 * 1024 * 1024;
 const MAX_VERSION_META_BYTES: u64 = 4 * 1024 * 1024;
+/// Entity texture folders whose files join the 1.21.11 block atlas.
+const ENTITY_TILE_DIRS: [&str; 2] = ["entity/chest/", "entity/bed/"];
+
 const BLOCK_TEXTURE_DIRS: [&str; 2] = [
     "assets/minecraft/textures/blocks/",
     "assets/minecraft/textures/block/",
@@ -119,9 +125,15 @@ pub struct MinecraftDir {
     root: PathBuf,
 }
 
+pub struct DecodedBlocks {
+    pub(crate) dir: &'static str,
+    pub(crate) tiles: Vec<(String, Image)>,
+}
+
 pub struct VersionJar {
     archive: zip::ZipArchive<BufReader<std::fs::File>>,
     packs: Vec<ResourcePack>,
+    cached_names: Option<Vec<String>>,
 }
 
 impl MinecraftDir {
@@ -218,6 +230,14 @@ impl MinecraftDir {
     }
 
     pub fn blocks_report_path(&self, id: &str) -> Option<PathBuf> {
+        self.report_path(id, "blocks.json")
+    }
+
+    pub fn items_report_path(&self, id: &str) -> Option<PathBuf> {
+        self.report_path(id, "items.json")
+    }
+
+    fn report_path(&self, id: &str, name: &str) -> Option<PathBuf> {
         if !valid_id(id) {
             return None;
         }
@@ -225,11 +245,27 @@ impl MinecraftDir {
             .root
             .join("versions")
             .join(id)
-            .join("reports/blocks.json");
+            .join(format!("reports/{name}"));
         if versioned.is_file() {
             return Some(versioned);
         }
-        let shared = self.root.join("reports/blocks.json");
+        let shared = self.root.join(format!("reports/{name}"));
+        shared.is_file().then_some(shared)
+    }
+
+    pub fn registries_report_path(&self, id: &str) -> Option<PathBuf> {
+        if !valid_id(id) {
+            return None;
+        }
+        let versioned = self
+            .root
+            .join("versions")
+            .join(id)
+            .join("reports/registries.json");
+        if versioned.is_file() {
+            return Some(versioned);
+        }
+        let shared = self.root.join("reports/registries.json");
         shared.is_file().then_some(shared)
     }
 
@@ -239,10 +275,11 @@ impl MinecraftDir {
             return Err(Error::VersionNotInstalled(id.to_string()));
         }
         let file = std::fs::File::open(path)?;
-        let archive = zip::ZipArchive::new(BufReader::new(file))?;
+        let archive = zip::ZipArchive::new(BufReader::with_capacity(64 * 1024, file))?;
         Ok(VersionJar {
             archive,
             packs: Vec::new(),
+            cached_names: None,
         })
     }
 }
@@ -269,6 +306,7 @@ fn default_dir(env: &impl Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
 impl VersionJar {
     pub fn with_packs(mut self, packs: Vec<ResourcePack>) -> Self {
         self.packs = packs;
+        self.cached_names = None;
         self
     }
 
@@ -291,19 +329,34 @@ impl VersionJar {
         Ok(layers)
     }
 
-    fn entry_names(&self) -> Vec<String> {
-        let names: HashSet<String> = self
-            .archive
-            .file_names()
-            .filter_map(|name| name.ok().map(|name| name.into_owned()))
-            .chain(
-                self.packs
-                    .iter()
-                    .flat_map(ResourcePack::names)
-                    .map(str::to_owned),
-            )
+    /// Sorted entry names that start with `prefix` and end with `suffix`.
+    pub fn names_with(&mut self, prefix: &str, suffix: &str) -> Vec<String> {
+        let mut names: Vec<String> = self
+            .entry_names()
+            .iter()
+            .filter(|name| name.starts_with(prefix) && name.ends_with(suffix))
+            .cloned()
             .collect();
-        names.into_iter().collect()
+        names.sort_unstable();
+        names
+    }
+
+    fn entry_names(&mut self) -> &[String] {
+        if self.cached_names.is_none() {
+            let names: FxHashSet<String> = self
+                .archive
+                .file_names()
+                .filter_map(|name| name.ok().map(|name| name.into_owned()))
+                .chain(
+                    self.packs
+                        .iter()
+                        .flat_map(ResourcePack::names)
+                        .map(str::to_owned),
+                )
+                .collect();
+            self.cached_names = Some(names.into_iter().collect());
+        }
+        self.cached_names.as_deref().unwrap_or(&[])
     }
 
     fn read_base(&mut self, path: &str) -> Result<Vec<u8>> {
@@ -318,21 +371,30 @@ impl VersionJar {
         pack::read_entry(entry, size, MAX_ENTRY_BYTES, path)
     }
 
-    pub fn block_atlas(&mut self) -> Result<BlockAtlas> {
-        let names = self.entry_names();
+    pub fn decode_block_textures(&mut self) -> Result<DecodedBlocks> {
+        let names = self.entry_names().to_vec();
         let dir = BLOCK_TEXTURE_DIRS
             .iter()
+            .copied()
             .find(|dir| names.iter().any(|n| texture_stem(n, dir).is_some()))
             .ok_or_else(|| Error::MissingFile(BLOCK_TEXTURE_DIRS[0].to_string()))?;
 
-        let mut tiles = Vec::new();
-        let mut texture_bytes = 0;
+        let mut raw = Vec::new();
         for name in &names {
             let Some(stem) = texture_stem(name, dir) else {
                 continue;
             };
             let bytes = self.read(name)?;
-            match decode_png(&bytes) {
+            raw.push((name.clone(), stem.to_string(), bytes));
+        }
+        let decoded: Vec<(String, String, Result<Image>)> = raw
+            .into_par_iter()
+            .map(|(name, stem, bytes)| (name, stem, decode_png(&bytes)))
+            .collect();
+        let mut tiles = Vec::with_capacity(decoded.len());
+        let mut texture_bytes = 0;
+        for (name, stem, res) in decoded {
+            match res {
                 Ok(image) => {
                     texture_bytes += image.rgba.len();
                     if texture_bytes > 256 * 1024 * 1024 {
@@ -340,15 +402,63 @@ impl VersionJar {
                             "terrain texture budget exceeded",
                         ));
                     }
-                    tiles.push((stem.to_string(), image));
+                    tiles.push((stem, image));
                 }
+                Err(e) => log::warn!("skipping texture {name}: {e}"),
+            }
+        }
+        Ok(DecodedBlocks { dir, tiles })
+    }
+
+    pub fn block_atlas_from(&self, decoded: &DecodedBlocks) -> Result<BlockAtlas> {
+        let tiles = decoded
+            .tiles
+            .iter()
+            .map(|(stem, image)| (stem.clone(), image.clone()))
+            .collect();
+        pack_atlas(tiles)
+    }
+
+    pub fn block_atlas(&mut self) -> Result<BlockAtlas> {
+        let decoded = self.decode_block_textures()?;
+        self.block_atlas_from(&decoded)
+    }
+
+    /// The block atlas with the chest and bed entity textures added as tiles
+    /// named `entity/chest/normal`, `entity/bed/red` and so on: 1.21.11
+    /// draws those blocks from entity models, which the client rebuilds as
+    /// block quads.
+    pub fn block_atlas_with_entities(&mut self) -> Result<BlockAtlas> {
+        let decoded = self.decode_block_textures()?;
+        let mut tiles: Vec<(String, Image)> = decoded.tiles;
+        let names = self.entry_names().to_vec();
+        for name in &names {
+            let Some(tile) = ENTITY_TILE_DIRS.iter().find_map(|dir| {
+                let stem = name
+                    .strip_prefix("assets/minecraft/textures/")?
+                    .strip_prefix(dir)?
+                    .strip_suffix(".png")?;
+                (!stem.is_empty() && !stem.contains('/')).then(|| format!("{dir}{stem}"))
+            }) else {
+                continue;
+            };
+            match decode_png(&self.read(name)?) {
+                Ok(image) => tiles.push((tile, image)),
                 Err(e) => log::warn!("skipping texture {name}: {e}"),
             }
         }
         pack_atlas(tiles)
     }
 
-    pub fn block_animations(&mut self, atlas: &BlockAtlas) -> Vec<TileAnimation> {
+    pub fn block_animations_from(
+        &mut self,
+        atlas: &BlockAtlas,
+        decoded: Option<&DecodedBlocks>,
+    ) -> Vec<TileAnimation> {
+        let by_stem: FxHashMap<&str, &Image> = decoded
+            .map(|d| d.tiles.iter().map(|(s, img)| (s.as_str(), img)).collect())
+            .unwrap_or_default();
+        let decoded_dir = decoded.map(|d| d.dir);
         let names: Vec<String> = self
             .archive
             .file_names()
@@ -367,6 +477,14 @@ impl VersionJar {
                 let Ok(meta) = self.read(name) else {
                     continue;
                 };
+                if decoded_dir == Some(dir)
+                    && let Some(&strip) = by_stem.get(stem)
+                {
+                    if let Some(animation) = animation::build(atlas, stem, strip, &meta) {
+                        animations.push(animation);
+                    }
+                    continue;
+                }
                 let Ok(bytes) = self.read(&format!("{dir}{stem}.png")) else {
                     continue;
                 };
@@ -380,6 +498,10 @@ impl VersionJar {
         }
         animations.sort_by(|a, b| a.name.cmp(&b.name));
         animations
+    }
+
+    pub fn block_animations(&mut self, atlas: &BlockAtlas) -> Vec<TileAnimation> {
+        self.block_animations_from(atlas, None)
     }
 }
 
@@ -583,6 +705,15 @@ pub const GUI_SHEETS: [GuiSheet; 23] = [
     GUI_BEACON,
 ];
 
+fn colormap_center_of(image: &Image, fallback: u32) -> u32 {
+    let (x, y) = (127 * image.width / 256, 127 * image.height / 256);
+    let i = ((y * image.width + x) * 4) as usize;
+    match image.rgba.get(i..i + 3) {
+        Some(&[r, g, b]) => (u32::from(r) << 16) | (u32::from(g) << 8) | u32::from(b),
+        _ => fallback,
+    }
+}
+
 fn colormap_center(jar: &mut VersionJar, path: &str, fallback: u32) -> u32 {
     let image = match jar.read(path).and_then(|bytes| decode_png(&bytes)) {
         Ok(image) => image,
@@ -591,12 +722,7 @@ fn colormap_center(jar: &mut VersionJar, path: &str, fallback: u32) -> u32 {
             return fallback;
         }
     };
-    let (x, y) = (127 * image.width / 256, 127 * image.height / 256);
-    let i = ((y * image.width + x) * 4) as usize;
-    match image.rgba.get(i..i + 3) {
-        Some(&[r, g, b]) => (u32::from(r) << 16) | (u32::from(g) << 8) | u32::from(b),
-        _ => fallback,
-    }
+    colormap_center_of(&image, fallback)
 }
 
 impl VersionJar {
@@ -607,30 +733,70 @@ impl VersionJar {
     }
 
     pub fn gui_atlas(&mut self) -> Result<GuiAtlas> {
+        self.gui_atlas_with(None, None, None)
+    }
+
+    pub fn gui_atlas_with(
+        &mut self,
+        decoded_blocks: Option<&DecodedBlocks>,
+        grass_map: Option<&Image>,
+        foliage_map: Option<&Image>,
+    ) -> Result<GuiAtlas> {
         let mut image = self.gui_sheets()?;
-        let icons = items::place_icons(self, &mut image.rgba, GUI_ATLAS_SIZE, GUI_ICONS_TOP)?;
+        let icons = items::place_icons_with_blocks(
+            self,
+            &mut image.rgba,
+            GUI_ATLAS_SIZE,
+            GUI_ICONS_TOP,
+            decoded_blocks,
+        )?;
+        let grass = grass_map.map_or_else(
+            || colormap_center(self, GRASS_COLORMAP, 0x79c05a),
+            |img| colormap_center_of(img, 0x79c05a),
+        );
+        let foliage = foliage_map.map_or_else(
+            || colormap_center(self, FOLIAGE_COLORMAP, 0x59ae30),
+            |img| colormap_center_of(img, 0x59ae30),
+        );
         Ok(GuiAtlas {
             image,
             icons,
-            grass: colormap_center(self, GRASS_COLORMAP, 0x79c05a),
-            foliage: colormap_center(self, FOLIAGE_COLORMAP, 0x59ae30),
+            grass,
+            foliage,
         })
     }
 
     fn gui_sheets(&mut self) -> Result<Image> {
         let size = GUI_ATLAS_SIZE as usize;
         let mut rgba = vec![0u8; size * GUI_ATLAS_HEIGHT as usize * 4];
+        let mut raw = Vec::with_capacity(GUI_SHEETS.len());
         for sheet in GUI_SHEETS {
-            let image = decode_png(&self.read(sheet.path)?)?;
+            raw.push((sheet, self.read(sheet.path)?));
+        }
+        let decoded: Vec<(GuiSheet, Result<Image>)> = raw
+            .into_par_iter()
+            .map(|(sheet, bytes)| (sheet, decode_png(&bytes)))
+            .collect();
+        for (sheet, image) in decoded {
+            let image = image?;
             let scale = image.width / sheet.size;
             if scale == 0 || image.width != image.height || image.width % sheet.size != 0 {
                 return Err(Error::MissingFile(sheet.path.to_string()));
             }
-            for y in 0..sheet.size {
-                for x in 0..sheet.size {
-                    let src = (((y * scale) * image.width + x * scale) * 4) as usize;
-                    let dst = (((sheet.y + y) as usize) * size + (sheet.x + x) as usize) * 4;
-                    rgba[dst..dst + 4].copy_from_slice(&image.rgba[src..src + 4]);
+            if scale == 1 {
+                let row_bytes = sheet.size as usize * 4;
+                for y in 0..sheet.size as usize {
+                    let src = y * row_bytes;
+                    let dst = (((sheet.y as usize + y) * size) + sheet.x as usize) * 4;
+                    rgba[dst..dst + row_bytes].copy_from_slice(&image.rgba[src..src + row_bytes]);
+                }
+            } else {
+                for y in 0..sheet.size {
+                    for x in 0..sheet.size {
+                        let src = (((y * scale) * image.width + x * scale) * 4) as usize;
+                        let dst = (((sheet.y + y) as usize) * size + (sheet.x + x) as usize) * 4;
+                        rgba[dst..dst + 4].copy_from_slice(&image.rgba[src..src + 4]);
+                    }
                 }
             }
         }
@@ -705,6 +871,41 @@ impl VersionJar {
     pub fn footprint_texture(&mut self) -> Result<Image> {
         decode_png(&self.read(FOOTPRINT_TEXTURE)?)
     }
+
+    /// Builds a 16 x 16 cell sheet from single particle textures
+    /// (`textures/particle/<name>.png`), each scaled to its cell. A missing
+    /// texture leaves its cell empty.
+    pub fn particle_sprite_sheet(&mut self, cells: &[(usize, String)]) -> Image {
+        const CELL: usize = 32;
+        const SIDE: usize = CELL * 16;
+        let mut rgba = vec![0u8; SIDE * SIDE * 4];
+        for (cell, name) in cells {
+            let Ok(bytes) = self.read(&format!("assets/minecraft/textures/particle/{name}.png"))
+            else {
+                continue;
+            };
+            let Ok(image) = decode_png(&bytes) else {
+                continue;
+            };
+            let (width, height) = (image.width as usize, image.height as usize);
+            if *cell >= 256 || image.rgba.len() != width * height * 4 {
+                continue;
+            }
+            let (left, top) = (cell % 16 * CELL, cell / 16 * CELL);
+            for y in 0..CELL {
+                for x in 0..CELL {
+                    let from = ((y * height / CELL) * width + x * width / CELL) * 4;
+                    let to = ((top + y) * SIDE + left + x) * 4;
+                    rgba[to..to + 4].copy_from_slice(&image.rgba[from..from + 4]);
+                }
+            }
+        }
+        Image {
+            width: SIDE as u32,
+            height: SIDE as u32,
+            rgba,
+        }
+    }
 }
 
 pub const CLOUDS_TEXTURE: &str = "assets/minecraft/textures/environment/clouds.png";
@@ -736,6 +937,19 @@ impl VersionJar {
 
     pub fn shadow_texture(&mut self) -> Result<Image> {
         decode_png(&self.read(SHADOW_TEXTURE)?)
+    }
+
+    pub fn panorama_textures(&mut self) -> Result<[Image; 6]> {
+        let mut raw = Vec::with_capacity(6);
+        for index in 0..6 {
+            let path =
+                format!("assets/minecraft/textures/gui/title/background/panorama_{index}.png");
+            raw.push(self.read(&path)?);
+        }
+        let images: Result<Vec<Image>> = raw.into_par_iter().map(|b| decode_png(&b)).collect();
+        images?
+            .try_into()
+            .map_err(|_| Error::UnsupportedImage("panorama face count mismatch".to_string()))
     }
 }
 
@@ -813,26 +1027,35 @@ fn decode_png_limited(bytes: &[u8], max_edge: u32) -> Result<Image> {
         .ok_or_else(|| Error::UnsupportedImage("image too large".to_string()))?;
     let mut buf = vec![0u8; size];
     let frame = reader.next_frame(&mut buf)?;
-    let data = &buf[..frame.buffer_size()];
+    let len = frame.buffer_size();
     let pixels = width as usize * height as usize;
 
     let rgba = match (frame.color_type, frame.bit_depth) {
-        (png::ColorType::Rgba, png::BitDepth::Eight) => data.to_vec(),
-        (png::ColorType::Rgb, png::BitDepth::Eight) => data
-            .as_chunks::<3>()
-            .0
-            .iter()
-            .flat_map(|&[r, g, b]| [r, g, b, 255])
-            .collect(),
-        (png::ColorType::Grayscale, png::BitDepth::Eight) => {
-            data.iter().flat_map(|&g| [g, g, g, 255]).collect()
+        (png::ColorType::Rgba, png::BitDepth::Eight) => {
+            buf.truncate(len);
+            buf
         }
-        (png::ColorType::GrayscaleAlpha, png::BitDepth::Eight) => data
-            .as_chunks::<2>()
-            .0
-            .iter()
-            .flat_map(|&[g, a]| [g, g, g, a])
-            .collect(),
+        (png::ColorType::Rgb, png::BitDepth::Eight) => {
+            let mut out = Vec::with_capacity(pixels * 4);
+            for &[r, g, b] in buf[..len].as_chunks::<3>().0 {
+                out.extend_from_slice(&[r, g, b, 255]);
+            }
+            out
+        }
+        (png::ColorType::Grayscale, png::BitDepth::Eight) => {
+            let mut out = Vec::with_capacity(pixels * 4);
+            for &g in &buf[..len] {
+                out.extend_from_slice(&[g, g, g, 255]);
+            }
+            out
+        }
+        (png::ColorType::GrayscaleAlpha, png::BitDepth::Eight) => {
+            let mut out = Vec::with_capacity(pixels * 4);
+            for &[g, a] in buf[..len].as_chunks::<2>().0 {
+                out.extend_from_slice(&[g, g, g, a]);
+            }
+            out
+        }
         (color, depth) => {
             return Err(Error::UnsupportedImage(format!(
                 "unexpected decoded format {color:?} {depth:?}"
@@ -1125,6 +1348,12 @@ mod tests {
         std::fs::create_dir_all(versioned.parent().unwrap()).unwrap();
         std::fs::write(&versioned, b"{}").unwrap();
         assert_eq!(dir.blocks_report_path("1.21.11"), Some(versioned));
+
+        assert_eq!(dir.registries_report_path("1.21.11"), None);
+        assert_eq!(dir.registries_report_path("../1.21.11"), None);
+        let registries = tmp.0.join("versions/1.21.11/reports/registries.json");
+        std::fs::write(&registries, b"{}").unwrap();
+        assert_eq!(dir.registries_report_path("1.21.11"), Some(registries));
     }
 
     #[test]

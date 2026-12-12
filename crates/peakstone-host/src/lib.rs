@@ -34,7 +34,8 @@ pub use host::Host;
 pub use limits::Limits;
 pub use runtime::{Mod, Runtime};
 pub use types::{
-    ArmorPiece, ArmorSlot, Bind, BindError, BodyPart, Button, Clicks, Color, ConfigError,
-    Durability, Effect, Event, ExperienceBar, FoodBar, HealthBar, ItemStack, Permission, Rotation,
-    Size, Skin, SkinBox, Vec3,
+    ArmorPiece, ArmorSlot, Bind, BindError, BodyPart, Button, CameraMoveInput, CameraOverride,
+    Clicks, Color, ColumnSample, ConfigError, Durability, Effect, Event, ExperienceBar, FoodBar,
+    HealthBar, HudImage, ItemStack, Permission, RadarEntity, RadarEntityKind, Rotation, Size, Skin,
+    SkinBox, Vec3, WaypointInfo, WorldInfo,
 };

@@ -32,6 +32,7 @@ pub struct TitleStyle {
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct TabStyle {
+    pub heads: bool,
     pub header: bool,
     pub footer: bool,
     pub ping_numbers: bool,
@@ -102,6 +103,7 @@ impl Default for UiStyle {
                 offset: 0.0,
             },
             tab: TabStyle {
+                heads: true,
                 header: true,
                 footer: true,
                 ping_numbers: false,
@@ -156,6 +158,7 @@ impl UiStyle {
         style.action_bar_moved = active(ACTION_BAR);
         if active(TAB_LIST) {
             style.tab = TabStyle {
+                heads: flag(TAB_LIST, "heads"),
                 header: flag(TAB_LIST, "header"),
                 footer: flag(TAB_LIST, "footer"),
                 ping_numbers: flag(TAB_LIST, "ping_numbers"),

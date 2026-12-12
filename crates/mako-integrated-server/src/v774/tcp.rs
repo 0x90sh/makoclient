@@ -81,6 +81,10 @@ impl TcpHost {
         self.local_addr
     }
 
+    pub fn announce_on_lan(&self, motd: &str) -> Option<super::announce::LanAnnouncement> {
+        super::announce::LanAnnouncement::start(motd, self.local_addr.port())
+    }
+
     pub fn server(&self) -> Option<&LocalServer> {
         self.server.as_deref()
     }

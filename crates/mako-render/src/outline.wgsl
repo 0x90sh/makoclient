@@ -1,19 +1,18 @@
 struct Outline {
     view_proj: mat4x4<f32>,
-    min: vec4<f32>,
-    max: vec4<f32>,
     viewport: vec4<f32>,
     color: vec4<f32>,
     fill: vec4<f32>,
+    boxes: array<vec4<f32>, 16>,
 };
 
 @group(0) @binding(0) var<uniform> outline: Outline;
 
 const NEAR_W: f32 = 0.051;
 
-fn corner(index: u32) -> vec4<f32> {
-    let lo = outline.min.xyz;
-    let hi = outline.max.xyz;
+fn corner(box_index: u32, index: u32) -> vec4<f32> {
+    let lo = outline.boxes[box_index * 2u].xyz;
+    let hi = outline.boxes[box_index * 2u + 1u].xyz;
     let pick = vec3<bool>((index & 1u) != 0u, (index & 2u) != 0u, (index & 4u) != 0u);
     return outline.view_proj * vec4<f32>(select(lo, hi, pick), 1.0);
 }
@@ -37,12 +36,12 @@ fn clip_to_near(p: vec4<f32>, q: vec4<f32>) -> vec4<f32> {
 }
 
 @vertex
-fn vs_main(@builtin(vertex_index) index: u32) -> @builtin(position) vec4<f32> {
+fn vs_main(@builtin(vertex_index) index: u32, @builtin(instance_index) instance: u32) -> @builtin(position) vec4<f32> {
     let edge = index / 6u;
     let vertex = index % 6u;
     let ends = edge_ends(edge);
-    let a0 = corner(ends.x);
-    let b0 = corner(ends.y);
+    let a0 = corner(instance, ends.x);
+    let b0 = corner(instance, ends.y);
     if a0.w < NEAR_W && b0.w < NEAR_W {
         return vec4<f32>(2.0, 2.0, 2.0, 1.0);
     }
@@ -69,7 +68,7 @@ fn fs_main() -> @location(0) vec4<f32> {
 }
 
 @vertex
-fn vs_face(@builtin(vertex_index) index: u32) -> @builtin(position) vec4<f32> {
+fn vs_face(@builtin(vertex_index) index: u32, @builtin(instance_index) instance: u32) -> @builtin(position) vec4<f32> {
     let face = index / 6u;
     let vertex = index % 6u;
     let axis = face / 2u;
@@ -77,7 +76,7 @@ fn vs_face(@builtin(vertex_index) index: u32) -> @builtin(position) vec4<f32> {
     let u = select(0u, 1u, vertex == 1u || vertex == 4u || vertex == 5u);
     let v = select(0u, 1u, vertex == 2u || vertex == 3u || vertex == 5u);
     let bits = (side << axis) | (u << ((axis + 1u) % 3u)) | (v << ((axis + 2u) % 3u));
-    let p = corner(bits);
+    let p = corner(instance, bits);
     if p.w < NEAR_W {
         return vec4<f32>(2.0, 2.0, 2.0, 1.0);
     }

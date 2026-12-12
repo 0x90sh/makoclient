@@ -18,7 +18,6 @@ struct DawnProfile {
 pub fn detect(env: &Env) -> Vec<Install> {
     let mut found = Vec::new();
     found.extend(lunar(env));
-    found.extend(feather(env));
     found.extend(dawn(env));
     found.extend(badlion(env));
     found.extend(labymod(env));
@@ -45,22 +44,6 @@ fn lunar(env: &Env) -> Option<Install> {
     let mut found = install(Client::Lunar, root);
     found.shared_dir = env.vanilla_minecraft();
     Some(found)
-}
-
-fn feather_mc_path(root: &Path) -> Option<PathBuf> {
-    let text = read_text(&root.join("settings.json")).ok()?;
-    let value: Value = serde_json::from_str(&text).ok()?;
-    let path = value.get("mcPath")?.as_str()?.trim();
-    (!path.is_empty()).then(|| PathBuf::from(path))
-}
-
-fn feather(env: &Env) -> Option<Install> {
-    let root = env.config_base()?.join(".feather");
-    if !root.is_dir() {
-        return None;
-    }
-    let game_dir = feather_mc_path(&root).or_else(|| env.standard_minecraft())?;
-    Some(install(Client::Feather, game_dir))
 }
 
 fn dawn_profiles(profiles: &Path) -> Vec<DawnProfile> {

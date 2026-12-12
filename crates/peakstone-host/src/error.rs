@@ -57,6 +57,8 @@ pub enum Phase {
     Event,
     /// `build-skin-mesh`, for the `player_skin_mesh` permission.
     SkinMesh,
+    /// `update-camera`, for the `camera` permission.
+    Camera,
 }
 
 impl Phase {
@@ -68,6 +70,7 @@ impl Phase {
             Phase::Render => "render",
             Phase::Event => "on-event",
             Phase::SkinMesh => "build-skin-mesh",
+            Phase::Camera => "update-camera",
         }
     }
 }

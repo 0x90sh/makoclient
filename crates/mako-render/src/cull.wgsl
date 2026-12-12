@@ -2,6 +2,7 @@ struct Params {
     view_proj: mat4x4<f32>,
     planes: array<vec4<f32>, 6>,
     eye: vec4<f32>,
+    origin: vec4<f32>,
     eye_chunk: vec4<i32>,
     hiz: vec4<u32>,
     pages: vec4<u32>,
@@ -80,13 +81,22 @@ fn occluded(mn: vec3<f32>, mx: vec3<f32>) -> bool {
     var hi = vec2<f32>(-1e30);
     var nearest = 1.0;
     var behind = false;
+    let d = mx - mn;
+    let c000 = params.view_proj * vec4<f32>(mn, 1.0);
+    let dx = params.view_proj[0] * d.x;
+    let dy = params.view_proj[1] * d.y;
+    let dz = params.view_proj[2] * d.z;
     for (var i = 0u; i < 8u; i++) {
-        let corner = vec3<f32>(
-            select(mn.x, mx.x, (i & 1u) != 0u),
-            select(mn.y, mx.y, (i & 2u) != 0u),
-            select(mn.z, mx.z, (i & 4u) != 0u),
-        );
-        let clip = params.view_proj * vec4<f32>(corner, 1.0);
+        var clip = c000;
+        if (i & 1u) != 0u {
+            clip += dx;
+        }
+        if (i & 2u) != 0u {
+            clip += dy;
+        }
+        if (i & 4u) != 0u {
+            clip += dz;
+        }
         behind = behind || clip.w <= 1e-4;
         let ndc = clip.xyz / max(clip.w, 1e-4);
         lo = min(lo, ndc.xy);
@@ -133,11 +143,11 @@ fn facing(eye: vec3<f32>, mn: vec3<f32>, mx: vec3<f32>) -> u32 {
 fn bound(slot: u32, side: u32) -> vec3<f32> {
     let word = records[slot].bounds[side];
     let local = vec3<u32>(word & 0xFFu, (word >> 8u) & 0xFFu, (word >> 16u) & 0xFFu);
-    return records[slot].min + vec3<f32>(local) - vec3<f32>(16.0);
+    return records[slot].min - params.origin.xyz + vec3<f32>(local) - vec3<f32>(16.0);
 }
 
 fn masks(slot: u32) -> vec2<u32> {
-    let mn = records[slot].min;
+    let mn = records[slot].min - params.origin.xyz;
     let eye = params.eye.xyz;
     let tight = facing(eye, bound(slot, 0u), bound(slot, 1u));
     return vec2<u32>(tight, facing(eye, mn, mn + vec3<f32>(16.0)));
@@ -224,12 +234,17 @@ fn test(@builtin(workgroup_id) group: vec3<u32>, @builtin(local_invocation_index
             var draw = false;
             if phase == 0u {
                 draw = inside && visible[slot] != 0u;
+            } else if phase == 2u {
+                draw = inside;
+                visible[slot] = select(0u, 1u, inside);
             } else {
                 var seen = inside;
                 if seen && (params.hiz.w & 1u) != 0u
                     && occluded(mn - vec3<f32>(1.0), mx + vec3<f32>(1.0)) {
                     seen = false;
-                    atomicAdd(&counts[STAT_OCCLUDED], 1u);
+                    if (params.hiz.w & 2u) != 0u {
+                        atomicAdd(&counts[STAT_OCCLUDED], 1u);
+                    }
                 }
                 draw = seen && visible[slot] == 0u;
                 visible[slot] = select(0u, 1u, seen);
@@ -277,8 +292,9 @@ fn scan_pages(@builtin(global_invocation_id) id: vec3<u32>) {
         total += vec2<u32>(sum & 0xFFFFu, sum >> 16u);
     }
     let cap = params.pages.y;
-    atomicStore(&counts[FIRST_COUNT + (phase * 2u) * cap + page], min(total.x, info.commands.y));
-    atomicStore(&counts[FIRST_COUNT + (phase * 2u + 1u) * cap + page], min(total.y, info.commands.w));
+    let count_set = phase & 1u;
+    atomicStore(&counts[FIRST_COUNT + (count_set * 2u) * cap + page], min(total.x, info.commands.y));
+    atomicStore(&counts[FIRST_COUNT + (count_set * 2u + 1u) * cap + page], min(total.y, info.commands.w));
 }
 @compute @workgroup_size(256)
 fn write(@builtin(workgroup_id) group: vec3<u32>, @builtin(local_invocation_index) lane: u32) {
@@ -294,7 +310,7 @@ fn write(@builtin(workgroup_id) group: vec3<u32>, @builtin(local_invocation_inde
     }
     let slot = entry.x;
     let info = pages[page];
-    let base = phase * params.pages.z;
+    let base = (phase & 1u) * params.pages.z;
     let mask = masks(slot);
     let start0 = base + info.commands.x;
     let start1 = base + info.commands.z;
@@ -302,7 +318,9 @@ fn write(@builtin(workgroup_id) group: vec3<u32>, @builtin(local_invocation_inde
     let local = vec2<u32>(entry.z & 0xFFFFu, entry.z >> 16u);
     var quads = write_runs(slot, 0u, mask.x, start0 + entries[run].w + local.x, start0 + info.commands.y);
     quads += write_runs(slot, 1u, mask.y, start1 + entries[run + 1u].w + local.y, start1 + info.commands.w);
-    atomicAdd(&counts[STAT_VISIBLE], 1u);
-    atomicAdd(&counts[STAT_DRAWS], (entry.y & 0xFFFFu) + ((entry.y >> 16u) & 0x7FFFu));
-    atomicAdd(&counts[STAT_QUADS], quads);
+    if (params.hiz.w & 2u) != 0u {
+        atomicAdd(&counts[STAT_VISIBLE], 1u);
+        atomicAdd(&counts[STAT_DRAWS], (entry.y & 0xFFFFu) + ((entry.y >> 16u) & 0x7FFFu));
+        atomicAdd(&counts[STAT_QUADS], quads);
+    }
 }

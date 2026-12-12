@@ -1,4 +1,9 @@
+use std::sync::Arc;
+
+use rustc_hash::FxHashMap;
 use serde_json::Value;
+
+pub type ModelJsonCache = FxHashMap<String, Option<Arc<Value>>>;
 
 const MAX_PARENTS: usize = 16;
 const MAX_WHEN_DEPTH: usize = 8;
@@ -130,6 +135,9 @@ pub struct BakedQuad {
 #[derive(Debug, Clone, PartialEq)]
 pub struct BakedModel {
     pub quads: Vec<BakedQuad>,
+    /// Each element's bounding box as `[min, max]` in sixteenths of a block,
+    /// after the element's own rotation and the variant's turns.
+    pub boxes: Vec<[[f32; 3]; 2]>,
     pub ambient_occlusion: bool,
     pub particle: Option<String>,
 }
@@ -349,11 +357,27 @@ pub fn bake(
     read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
     variant: &Variant,
 ) -> Option<BakedModel> {
-    let mut chain: Vec<Value> = Vec::new();
+    let mut cache = ModelJsonCache::default();
+    bake_cached(read, variant, &mut cache)
+}
+
+pub fn bake_cached(
+    read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
+    variant: &Variant,
+    cache: &mut ModelJsonCache,
+) -> Option<BakedModel> {
+    let mut chain: Vec<Arc<Value>> = Vec::new();
     let mut path = normalize_model_path(&variant.model, true)?;
     while chain.len() < MAX_PARENTS {
-        let bytes = read(&model_path(&path))?;
-        let json: Value = serde_json::from_slice(&bytes).ok()?;
+        let json = if let Some(cached) = cache.get(&path) {
+            cached.as_ref()?.clone()
+        } else {
+            let parsed = read(&model_path(&path))
+                .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+                .map(Arc::new);
+            cache.insert(path.clone(), parsed.clone());
+            parsed?
+        };
         let parent = json
             .get("parent")
             .and_then(Value::as_str)
@@ -385,12 +409,15 @@ pub fn bake(
         None
     };
     let mut quads = Vec::new();
+    let mut boxes = Vec::new();
     for element in elements {
         bake_element(element, &lookup, variant, &mut quads);
+        boxes.extend(element_box(element, variant));
     }
     let particle = lookup("#particle").map(|path| texture_name(&path));
     Some(BakedModel {
         quads,
+        boxes,
         ambient_occlusion,
         particle,
     })
@@ -400,12 +427,22 @@ pub fn bake_variants(
     read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
     variants: &[&Variant],
 ) -> Option<BakedModel> {
+    let mut cache = ModelJsonCache::default();
+    bake_variants_cached(read, variants, &mut cache)
+}
+
+pub fn bake_variants_cached(
+    read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
+    variants: &[&Variant],
+    cache: &mut ModelJsonCache,
+) -> Option<BakedModel> {
     let mut quads = Vec::new();
+    let mut boxes = Vec::new();
     let mut ambient_occlusion = None;
     let mut particle = None;
     let mut any = false;
     for variant in variants {
-        let Some(baked) = bake(read, variant) else {
+        let Some(baked) = bake_cached(read, variant, cache) else {
             continue;
         };
         any = true;
@@ -414,9 +451,11 @@ pub fn bake_variants(
             particle = baked.particle;
         }
         quads.extend(baked.quads);
+        boxes.extend(baked.boxes);
     }
     any.then(|| BakedModel {
         quads,
+        boxes,
         ambient_occlusion: ambient_occlusion.unwrap_or(true),
         particle,
     })
@@ -525,6 +564,66 @@ fn turn_model(p: [f32; 3], x: usize, y: usize, about: f32) -> [f32; 3] {
     [r[0] + about, r[1] + about, r[2] + about]
 }
 
+fn rotate_element_point(rot: &ElementRotation, point: [f32; 3]) -> [f32; 3] {
+    let mut rel = [
+        point[0] - rot.origin[0],
+        point[1] - rot.origin[1],
+        point[2] - rot.origin[2],
+    ];
+    match rot.angles {
+        RotationAngles::Single { axis, angle } => {
+            rel = rotate_about(axis, angle, rel);
+            if rot.rescale {
+                let scale = 1.0 / angle.to_radians().cos().abs().max(0.01);
+                for (i, value) in rel.iter_mut().enumerate() {
+                    if i != axis {
+                        *value *= scale;
+                    }
+                }
+            }
+        }
+        RotationAngles::Euler(angles) => {
+            for (axis, &angle) in angles.iter().enumerate() {
+                if angle != 0.0 {
+                    rel = rotate_about(axis, angle, rel);
+                }
+            }
+        }
+    }
+    [
+        rel[0] + rot.origin[0],
+        rel[1] + rot.origin[1],
+        rel[2] + rot.origin[2],
+    ]
+}
+
+fn element_box(element: &Value, variant: &Variant) -> Option<[[f32; 3]; 2]> {
+    let (from, to) = (vec3(element.get("from"))?, vec3(element.get("to"))?);
+    element.get("faces")?.as_object()?;
+    let rotation = element_rotation(element);
+    let (turns_x, turns_y) = (quarter_turns(variant.x), quarter_turns(variant.y));
+    let mut lo = [f32::MAX; 3];
+    let mut hi = [f32::MIN; 3];
+    for corner in 0..8usize {
+        let mut point = [0, 1, 2].map(|axis| {
+            if corner >> axis & 1 == 1 {
+                to[axis]
+            } else {
+                from[axis]
+            }
+        });
+        if let Some(rot) = &rotation {
+            point = rotate_element_point(rot, point);
+        }
+        point = turn_model(point, turns_x, turns_y, 8.0);
+        for axis in 0..3 {
+            lo[axis] = lo[axis].min(point[axis]);
+            hi[axis] = hi[axis].max(point[axis]);
+        }
+    }
+    Some([lo, hi])
+}
+
 fn bake_element(
     element: &Value,
     lookup: &dyn Fn(&str) -> Option<String>,
@@ -588,50 +687,14 @@ fn bake_element(
         if let Some(rot) = &rotation {
             match rot.angles {
                 RotationAngles::Single { axis, angle } => {
-                    let scale = if rot.rescale {
-                        1.0 / angle.to_radians().cos().abs().max(0.01)
-                    } else {
-                        1.0
-                    };
                     for corner in &mut corners {
-                        let rel = [
-                            corner[0] - rot.origin[0],
-                            corner[1] - rot.origin[1],
-                            corner[2] - rot.origin[2],
-                        ];
-                        let mut r = rotate_about(axis, angle, rel);
-                        if rot.rescale {
-                            for (i, value) in r.iter_mut().enumerate() {
-                                if i != axis {
-                                    *value *= scale;
-                                }
-                            }
-                        }
-                        *corner = [
-                            r[0] + rot.origin[0],
-                            r[1] + rot.origin[1],
-                            r[2] + rot.origin[2],
-                        ];
+                        *corner = rotate_element_point(rot, *corner);
                     }
                     normal = rotate_about(axis, angle, normal);
                 }
                 RotationAngles::Euler(angles) => {
                     for corner in &mut corners {
-                        let mut rel = [
-                            corner[0] - rot.origin[0],
-                            corner[1] - rot.origin[1],
-                            corner[2] - rot.origin[2],
-                        ];
-                        for (axis, &angle) in angles.iter().enumerate() {
-                            if angle != 0.0 {
-                                rel = rotate_about(axis, angle, rel);
-                            }
-                        }
-                        *corner = [
-                            rel[0] + rot.origin[0],
-                            rel[1] + rot.origin[1],
-                            rel[2] + rot.origin[2],
-                        ];
+                        *corner = rotate_element_point(rot, *corner);
                     }
                     for (axis, &angle) in angles.iter().enumerate() {
                         if angle != 0.0 {
@@ -769,6 +832,34 @@ mod tests {
         assert_eq!(up.cull, None);
         let down = model.quads.iter().find(|q| q.normal == Dir::Down).unwrap();
         assert_eq!(down.cull, Some(Dir::Down));
+    }
+
+    #[test]
+    fn element_boxes_follow_turns_and_element_rotation() {
+        let stairs = r##"{"textures": {"t": "blocks/x"}, "elements": [
+            {"from": [0, 0, 0], "to": [16, 8, 16], "faces": {"up": {"texture": "#t"}}},
+            {"from": [8, 8, 0], "to": [16, 16, 16], "faces": {"up": {"texture": "#t"}}}
+        ]}"##;
+        let cross = r##"{"textures": {"t": "blocks/x"}, "elements": [
+            {"from": [0, 0, 8], "to": [16, 16, 8], "rotation": {"origin": [8, 8, 8], "axis": "y", "angle": 45},
+             "faces": {"north": {"texture": "#t"}}}
+        ]}"##;
+        let files = [("block/stairs", stairs), ("block/cross", cross)];
+        let model = bake(&mut reader(&files), &variant("stairs", 0, 0, false)).unwrap();
+        assert_eq!(
+            model.boxes,
+            vec![
+                [[0.0, 0.0, 0.0], [16.0, 8.0, 16.0]],
+                [[8.0, 8.0, 0.0], [16.0, 16.0, 16.0]]
+            ]
+        );
+        let turned = bake(&mut reader(&files), &variant("stairs", 0, 180, false)).unwrap();
+        assert!(close(turned.boxes[1][0], [0.0, 8.0, 0.0]));
+        assert!(close(turned.boxes[1][1], [8.0, 16.0, 16.0]));
+        let plane = bake(&mut reader(&files), &variant("cross", 0, 0, false)).unwrap();
+        let half = 8.0 * std::f32::consts::FRAC_1_SQRT_2;
+        assert!(close(plane.boxes[0][0], [8.0 - half, 0.0, 8.0 - half]));
+        assert!(close(plane.boxes[0][1], [8.0 + half, 16.0, 8.0 + half]));
     }
 
     #[test]

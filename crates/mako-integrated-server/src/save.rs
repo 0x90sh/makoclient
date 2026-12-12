@@ -55,14 +55,16 @@ pub enum SaveError {
     InvalidFolder,
     #[error("there is no folder for new worlds")]
     NoRoot,
+    #[error("the world is already open")]
+    Locked,
 }
 
 impl SaveError {
-    fn io(what: &'static str) -> impl FnOnce(io::Error) -> Self {
+    pub(crate) fn io(what: &'static str) -> impl FnOnce(io::Error) -> Self {
         move |source| Self::Io { what, source }
     }
 
-    fn damaged(what: &'static str, reason: &'static str) -> Self {
+    pub(crate) fn damaged(what: &'static str, reason: &'static str) -> Self {
         Self::Damaged { what, reason }
     }
 }
@@ -198,7 +200,7 @@ pub struct PlayerState {
 }
 
 impl PlayerState {
-    fn is_valid(&self) -> bool {
+    pub(crate) fn is_valid(&self) -> bool {
         [self.x, self.y, self.z]
             .iter()
             .all(|v| v.is_finite() && v.abs() <= MAX_COORD)
@@ -477,7 +479,7 @@ fn yes() -> bool {
     true
 }
 
-fn clean_name(name: &str) -> Result<String, SaveError> {
+pub(crate) fn clean_name(name: &str) -> Result<String, SaveError> {
     let name: String = name.chars().filter(|c| !c.is_control()).collect();
     let name = name.trim();
     if name.is_empty() || name.chars().count() > MAX_NAME_CHARS {
@@ -794,7 +796,7 @@ impl Saves {
     }
 }
 
-fn valid_folder(folder: &str) -> bool {
+pub(crate) fn valid_folder(folder: &str) -> bool {
     !folder.is_empty()
         && folder.chars().count() <= 64
         && folder != "."
@@ -805,7 +807,7 @@ fn valid_folder(folder: &str) -> bool {
         })
 }
 
-fn folder_name(name: &str) -> String {
+pub(crate) fn folder_name(name: &str) -> String {
     let mut folder: String = name
         .chars()
         .map(|c| {
@@ -962,7 +964,7 @@ pub fn write_chunks(dir: &Path, store: &ChunkStore) -> Result<(), SaveError> {
     write_atomic(&path, &store.encode(), "chunk file")
 }
 
-fn write_atomic(path: &Path, bytes: &[u8], what: &'static str) -> Result<(), SaveError> {
+pub(crate) fn write_atomic(path: &Path, bytes: &[u8], what: &'static str) -> Result<(), SaveError> {
     let mut temp = path.as_os_str().to_owned();
     temp.push(".tmp");
     let temp = PathBuf::from(temp);

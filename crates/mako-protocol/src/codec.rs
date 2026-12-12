@@ -125,7 +125,7 @@ pub fn read_string<R: Read>(r: &mut R, max_chars: usize) -> Result<String> {
         });
     }
     let bytes = read_exact_vec(r, len)?;
-    let s = String::from_utf8(bytes).map_err(|_| Error::InvalidUtf8)?;
+    let s = String::from_utf8_lossy(&bytes).into_owned();
     let units = s.encode_utf16().count();
     if units > max_chars {
         return Err(Error::StringTooLong {
@@ -415,17 +415,27 @@ mod tests {
     }
 
     #[test]
-    fn string_negative_length_and_bad_utf8() {
+    fn string_negative_length() {
         let mut out = Vec::new();
         write_var_int(&mut out, -1);
         assert!(matches!(
             read_string(&mut &out[..], 10),
             Err(Error::NegativeLength(-1))
         ));
-        let bytes = [2u8, 0xff, 0xfe];
+    }
+
+    #[test]
+    fn string_invalid_utf8_is_replaced() {
+        let bytes = [3u8, b'a', 0xff, b'b'];
+        assert_eq!(read_string(&mut &bytes[..], 10).unwrap(), "a\u{fffd}b");
+    }
+
+    #[test]
+    fn string_invalid_utf8_still_counts_length_limit() {
+        let bytes = [4u8, 0xff, 0xff, 0xff, 0xff];
         assert!(matches!(
-            read_string(&mut &bytes[..], 10),
-            Err(Error::InvalidUtf8)
+            read_string(&mut &bytes[..], 3),
+            Err(Error::StringTooLong { len: 4, max: 3 })
         ));
     }
 

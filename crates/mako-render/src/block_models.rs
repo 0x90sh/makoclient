@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
-use mako_assets::{Blockstate, VersionJar, bake, blockstate_path};
+use mako_assets::{Blockstate, ModelJsonCache, VersionJar, bake_cached, blockstate_path};
 use mako_world::BlockState;
 use mako_world::blocks::render_tables;
 use mako_world::model_state::{self, Dynamic};
@@ -70,6 +70,7 @@ impl ModelSet {
             states: HashMap::new(),
             baked: HashMap::new(),
             tiles: HashMap::new(),
+            json_cache: ModelJsonCache::default(),
         };
         for id in 0..(STATE_COUNT / 16) as u16 {
             let Some(kind) = model_state::dynamic(id) else {
@@ -158,6 +159,7 @@ struct Builder {
     states: HashMap<String, Option<Blockstate>>,
     baked: HashMap<(String, String), Option<u32>>,
     tiles: HashMap<String, Option<u16>>,
+    json_cache: ModelJsonCache,
 }
 
 impl Builder {
@@ -201,7 +203,7 @@ impl Builder {
             log::warn!("block model: {file} has no variant {key}");
             return None;
         };
-        let Some(baked) = bake(read, variant) else {
+        let Some(baked) = bake_cached(read, variant, &mut self.json_cache) else {
             log::warn!("block model: cannot bake {file} {key}");
             return None;
         };

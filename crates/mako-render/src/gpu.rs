@@ -10,7 +10,7 @@ use crate::blur::{BackgroundBlur, BlurLook};
 use crate::boxes::{BoxRenderer, Boxes};
 use crate::camera::{Camera, world_far};
 use crate::clouds::{CloudRenderer, CloudSettings, Weather};
-use crate::crack::{Crack, CrackRenderer};
+use crate::crack::{Crack, CrackRenderer, FaceCrack};
 use crate::daylight::{
     Dimension, Environment, FogUniform, SkyState, VANILLA_HURT_FLASH, WeatherView, celestial_angle,
     weathered_sun_brightness,
@@ -34,6 +34,12 @@ use crate::panorama::{self, PanoramaRenderer};
 use crate::particles::{ParticleBatch, ParticleRenderer};
 use crate::queue_gate::{Gate, GatedQueue, SPIN, Writes};
 use crate::render_scale::{self, ScaledScene};
+
+pub const POST_MOTION_BLUR: u8 = 1;
+pub const POST_PANORAMA: u8 = 2;
+pub const POST_MENU_BLUR: u8 = 4;
+pub const POST_HUD_BLUR: u8 = 8;
+pub const POST_RENDER_SCALE: u8 = 16;
 use crate::screen_overlay::{OverlayView, ScreenOverlay};
 use crate::shadows::{ShadowRenderer, Shadows};
 use crate::sky::SkyRenderer;
@@ -153,12 +159,15 @@ pub struct Renderer {
     boxes: Boxes,
     box_renderer: BoxRenderer,
     entities: EntityMesh,
+    entities_v774: crate::v774::EntityMeshV774,
+    hand_v774: crate::v774::EntityMeshV774,
     hd_capes: Vec<(u16, HdCape)>,
     gui_entities: EntityMesh,
     hand_entities: EntityMesh,
     entity_renderer: EntityRenderer,
+    entities_v774_renderer: crate::v774::EntitiesV774,
     outline: OutlineRenderer,
-    outline_target: Option<(Vec3, Vec3)>,
+    outline_target: Vec<(Vec3, Vec3)>,
     sky: SkyRenderer,
     water_overlay: WaterOverlay,
     screen_overlay: ScreenOverlay,
@@ -186,6 +195,7 @@ pub struct Renderer {
     panorama_time: f64,
     cracks: Option<CrackRenderer>,
     crack_list: Vec<Crack>,
+    face_crack_list: Vec<FaceCrack>,
     tiles: TileRenderer,
     lod: LodRenderer,
     started: Instant,
@@ -871,6 +881,7 @@ impl Renderer {
             ui_renderer,
             box_renderer,
             entity_renderer,
+            entities_v774_renderer,
             outline,
             sky,
             water_overlay,
@@ -902,6 +913,9 @@ impl Renderer {
                 scope.spawn(|| BoxRenderer::new(&device, &frame_uniforms, format, DEPTH_FORMAT));
             let entity_renderer =
                 scope.spawn(|| EntityRenderer::new(&device, &frame_uniforms, format, DEPTH_FORMAT));
+            let entities_v774_renderer = scope.spawn(|| {
+                crate::v774::EntitiesV774::new(&device, &frame_uniforms, format, DEPTH_FORMAT)
+            });
             let outline = scope
                 .spawn(|| OutlineRenderer::new(&device, &frame_uniforms, format, DEPTH_FORMAT));
             let sky = scope
@@ -936,6 +950,7 @@ impl Renderer {
                 joined(ui_renderer),
                 joined(box_renderer),
                 joined(entity_renderer),
+                joined(entities_v774_renderer),
                 joined(outline),
                 joined(sky),
                 joined(water_overlay),
@@ -976,12 +991,15 @@ impl Renderer {
             boxes: Boxes::default(),
             box_renderer,
             entities: EntityMesh::default(),
+            entities_v774: crate::v774::EntityMeshV774::default(),
+            hand_v774: crate::v774::EntityMeshV774::default(),
             hd_capes: Vec::new(),
             gui_entities: EntityMesh::default(),
             hand_entities: EntityMesh::default(),
             entity_renderer,
+            entities_v774_renderer,
             outline,
-            outline_target: None,
+            outline_target: Vec::new(),
             sky,
             water_overlay,
             screen_overlay,
@@ -1009,6 +1027,7 @@ impl Renderer {
             panorama_time: 0.0,
             cracks,
             crack_list: Vec::new(),
+            face_crack_list: Vec::new(),
             tiles,
             lod,
             started: Instant::now(),
@@ -1304,6 +1323,11 @@ impl Renderer {
             .set_theme_image(&self.device, &self.queue, size, rgba)
     }
 
+    /// The glyph sheet world labels (name tags) are drawn from.
+    pub fn set_label_font(&self, sheet: &Image) -> bool {
+        self.entity_renderer.set_label_font(&self.queue, sheet)
+    }
+
     pub fn set_gui_atlas(&self, rgba: &[u8]) -> bool {
         self.entity_renderer.set_font(&self.queue, rgba);
         self.ui_renderer.set_gui(&self.queue, rgba)
@@ -1548,6 +1572,19 @@ impl Renderer {
         &mut self.entities
     }
 
+    pub fn entities_v774_mut(&mut self) -> &mut crate::v774::EntityMeshV774 {
+        &mut self.entities_v774
+    }
+
+    pub fn hand_v774_mut(&mut self) -> &mut crate::v774::EntityMeshV774 {
+        &mut self.hand_v774
+    }
+
+    pub fn write_entity_v774_texture(&self, slot: u16, tex_size: [u32; 2], rgba: &[u8]) -> bool {
+        self.entities_v774_renderer
+            .write_texture(&self.queue, slot, tex_size, rgba)
+    }
+
     pub fn gui_entities_mut(&mut self) -> &mut EntityMesh {
         &mut self.gui_entities
     }
@@ -1578,7 +1615,14 @@ impl Renderer {
     }
 
     pub fn set_outline(&mut self, target: Option<(Vec3, Vec3)>) {
-        self.outline_target = target;
+        self.outline_target.clear();
+        self.outline_target.extend(target);
+    }
+
+    /// Outlines several boxes at once, at most `MAX_OUTLINE_BOXES`.
+    pub fn set_outline_boxes(&mut self, boxes: &[(Vec3, Vec3)]) {
+        self.outline_target.clear();
+        self.outline_target.extend_from_slice(boxes);
     }
 
     pub fn set_outline_style(&mut self, style: OutlineStyle) {
@@ -1594,6 +1638,11 @@ impl Renderer {
         self.crack_list.extend_from_slice(cracks);
     }
 
+    pub fn set_face_cracks(&mut self, cracks: &[FaceCrack]) {
+        self.face_crack_list.clear();
+        self.face_crack_list.extend_from_slice(cracks);
+    }
+
     pub fn set_tile_sheet(&self, image: &Image) -> bool {
         self.tiles.set_sheet(&self.queue, image)
     }
@@ -1602,9 +1651,16 @@ impl Renderer {
         self.tiles.set_region(&self.queue, rect, image)
     }
 
-    pub fn set_tiles_static(&mut self, opaque: &[TileVertex], beams: &[TileVertex]) {
+    /// `origin` is the integer block the tile vertices (static and the
+    /// dynamic ones that follow) are relative to; zero for absolute positions.
+    pub fn set_tiles_static(
+        &mut self,
+        opaque: &[TileVertex],
+        beams: &[TileVertex],
+        origin: glam::IVec3,
+    ) {
         self.tiles
-            .upload_static(&self.device, &self.queue, opaque, beams);
+            .upload_static(&self.device, &self.queue, (opaque, beams), origin);
     }
 
     pub fn set_tiles_dynamic(&mut self, vertices: &[TileVertex]) {
@@ -1736,6 +1792,27 @@ impl Renderer {
         self.rebuild_scene_targets();
     }
 
+    /// Which full-screen post passes would run this frame, as `POST_*` bits, for frame recordings.
+    pub fn post_parts(&self) -> u8 {
+        let mut parts = 0;
+        if self.motion_weight.is_some() {
+            parts |= POST_MOTION_BLUR;
+        }
+        if self.panorama_active {
+            parts |= POST_PANORAMA;
+        }
+        if self.blur_background {
+            parts |= POST_MENU_BLUR;
+        }
+        if self.blur_regions && self.ui.has_blur() {
+            parts |= POST_HUD_BLUR;
+        }
+        if self.render_scale < render_scale::FULL_PERCENT {
+            parts |= POST_RENDER_SCALE;
+        }
+        parts
+    }
+
     pub fn render_scale(&self) -> u8 {
         self.render_scale
     }
@@ -1748,6 +1825,7 @@ impl Renderer {
 
     fn rebuild_scene_targets(&mut self) {
         self.scaled = None;
+        self.motion_blur = None;
         if self.render_scale < render_scale::FULL_PERCENT {
             let size = render_scale::scaled_size(self.size(), self.render_scale);
             let depth = create_depth_view(&self.device, size.0, size.1);
@@ -1809,19 +1887,22 @@ impl Renderer {
         match motion {
             Some(_) => {
                 let size = self.size();
-                if self
-                    .motion_blur
-                    .as_ref()
-                    .is_none_or(|motion| motion.size() != size)
-                {
-                    self.motion_blur =
-                        Some(MotionBlur::new(&self.device, self.config.format, size));
+                let source = self.scaled.as_ref().map(|scaled| &scaled.color);
+                if self.motion_blur.as_ref().is_none_or(|motion| {
+                    motion.size() != size || motion.reads_source() != source.is_some()
+                }) {
+                    self.motion_blur = Some(MotionBlur::new(
+                        &self.device,
+                        self.config.format,
+                        size,
+                        source,
+                    ));
                 }
             }
             None => self.motion_blur = None,
         }
         let scene_view = match (&self.motion_blur, blur) {
-            (Some(motion), _) => &motion.scene,
+            (Some(motion), _) => motion.scene.as_ref().unwrap_or(view),
             (None, Some(blur)) => &blur.scene,
             (None, None) => view,
         };
@@ -1839,7 +1920,7 @@ impl Renderer {
         let cull_view_proj = camera.view_proj_reaching(aspect, bob, far);
         let view_proj = camera.relative_view_proj_reaching(aspect, bob, far);
         let origin = camera.render_origin();
-        self.frame_uniforms.set_origin(origin.as_vec3());
+        self.frame_uniforms.set_origin(origin);
         self.world.set_relative_view(Some(RelativeView {
             view_proj,
             origin,
@@ -1862,9 +1943,12 @@ impl Renderer {
         );
         let sun = weathered_sun_brightness(environment.angle, environment.weather);
         self.world.set_sun_brightness(sun);
+        // The fog eye is relative to the render origin, like every world
+        // position the shaders compare it with.
+        let fog_eye = camera.eye_offset();
         let fog = match far_chunks {
-            Some(chunks) => environment.fog_uniform_to(camera.position, chunks as f32 * 16.0),
-            None => environment.fog_uniform(camera.position),
+            Some(chunks) => environment.fog_uniform_to(fog_eye, chunks as f32 * 16.0),
+            None => environment.fog_uniform(fog_eye),
         }
         .with_hit(self.hit_colour.0, self.hit_colour.1);
         if self
@@ -1875,6 +1959,7 @@ impl Renderer {
             self.world.set_fog(&fog);
             self.box_renderer.set_fog(&self.queue, &fog);
             self.entity_renderer.set_fog(&self.queue, &fog);
+            self.entities_v774_renderer.set_fog(&self.queue, &fog);
             self.tiles.set_fog(&self.queue, &fog);
             self.lod.set_fog(&self.queue, &fog);
         }
@@ -1914,7 +1999,7 @@ impl Renderer {
         );
         self.weather_renderer.prepare(
             &view_proj,
-            (camera.position, origin.as_vec3()),
+            (camera.eye_offset(), origin.as_vec3()),
             environment.weather,
             sun,
             self.sky_state.dimension == Dimension::Overworld,
@@ -1953,16 +2038,30 @@ impl Renderer {
             None => false,
         };
         self.box_renderer.prepare(
+            &self.device,
             &mut self.frame_uniforms,
             &mut self.frame_arena,
             &view_proj,
             &self.boxes,
         );
         self.entity_renderer.prepare(
+            &self.device,
             &mut self.frame_uniforms,
             &mut self.frame_arena,
             &view_proj,
             &self.entities,
+        );
+        self.entities_v774_renderer.prepare(
+            &mut self.frame_uniforms,
+            &mut self.frame_arena,
+            &view_proj,
+            &self.entities_v774,
+        );
+        self.entities_v774_renderer.prepare_hand(
+            &mut self.frame_uniforms,
+            &mut self.frame_arena,
+            &hand_projection_fov(aspect, HAND_FOV_DEGREES * self.hand_fov_scale),
+            &self.hand_v774,
         );
         self.particles.prepare(
             &mut self.frame_uniforms,
@@ -1979,13 +2078,14 @@ impl Renderer {
                 &mut self.frame_arena,
                 &view_proj,
                 &self.crack_list,
+                &self.face_crack_list,
             );
         }
         self.outline.prepare(
             &mut self.frame_uniforms,
             &view_proj,
             scene_size,
-            self.outline_target,
+            &self.outline_target,
         );
         let (gui_width, gui_height) = self.ui.size();
         let gui_projection = Mat4::orthographic_rh(
@@ -1997,12 +2097,14 @@ impl Renderer {
             GUI_DEPTH_RANGE,
         );
         self.entity_renderer.prepare_gui(
+            &self.device,
             &mut self.frame_uniforms,
             &mut self.frame_arena,
             &gui_projection,
             &self.gui_entities,
         );
         self.entity_renderer.prepare_hand(
+            &self.device,
             &mut self.frame_uniforms,
             &mut self.frame_arena,
             &(hand_projection_fov(aspect, HAND_FOV_DEGREES * self.hand_fov_scale)
@@ -2018,6 +2120,7 @@ impl Renderer {
             && scaled.is_none()
             && !(self.panorama_active && gui_layer);
         self.ui_renderer.prepare(
+            &self.device,
             &self.queue,
             &mut self.frame_uniforms,
             &mut self.frame_arena,
@@ -2037,9 +2140,9 @@ impl Renderer {
             a: 1.0,
         };
         let gpu_culled = self.world.culls_on_gpu();
-        let split = self.world.culls_this_frame();
-        if split {
-            self.world.cull_early(&mut encoder);
+        let split = self.world.culls_this_frame() && self.world.cull_splits();
+        if self.world.culls_this_frame() {
+            self.cull_readback = self.world.cull_early(&mut encoder);
             timer.mark_encoder(&mut encoder, Section::Cull);
         }
         {
@@ -2124,6 +2227,9 @@ impl Renderer {
             if self.entity_shadows {
                 self.shadow_renderer.draw(&mut pass);
             }
+            // 1.21.11 bodies first: its name tags live in the shared entity
+            // pass and their see-through layer has to land on top of them.
+            self.entities_v774_renderer.draw(&mut pass);
             self.entity_renderer.draw(&mut pass);
             timer.mark(&mut pass, Section::Entities);
             self.tiles.draw_opaque(&mut pass);
@@ -2142,9 +2248,10 @@ impl Renderer {
             self.tiles.draw_beams(&mut pass);
             timer.mark(&mut pass, Section::Particles);
             if merge_overlay {
-                if self.entity_renderer.has_hand() {
+                if self.entity_renderer.has_hand() || self.entities_v774_renderer.has_hand() {
                     self.entity_renderer.reset_depth(&mut pass);
                     self.entity_renderer.draw_hand(&mut pass);
+                    self.entities_v774_renderer.draw_hand(&mut pass);
                 }
                 self.water_overlay.draw(&mut pass);
                 self.screen_overlay.draw(&mut pass);
@@ -2165,6 +2272,7 @@ impl Renderer {
             return encoder;
         }
         if self.entity_renderer.has_hand()
+            || self.entities_v774_renderer.has_hand()
             || self.water_overlay.is_active()
             || self.screen_overlay.is_active()
         {
@@ -2193,11 +2301,19 @@ impl Renderer {
             if self.entity_renderer.has_hand() {
                 self.entity_renderer.draw_hand(&mut pass);
             }
+            self.entities_v774_renderer.draw_hand(&mut pass);
             self.water_overlay.draw(&mut pass);
             self.screen_overlay.draw(&mut pass);
             timer.mark(&mut pass, Section::Hand);
         }
-        if let Some(scaled) = scaled {
+        let motion_reads_scaled = motion.is_some()
+            && self
+                .motion_blur
+                .as_ref()
+                .is_some_and(MotionBlur::reads_source);
+        if let Some(scaled) = scaled
+            && !motion_reads_scaled
+        {
             scaled.draw(&mut encoder, scene_view);
         }
         let post = motion.is_some() || self.panorama_active || blur.is_some() || scaled.is_some();
@@ -2213,7 +2329,12 @@ impl Renderer {
             );
         }
         if let Some(blur) = blur {
-            blur.draw(&mut encoder, view, full_blur);
+            blur.draw(
+                &mut encoder,
+                view,
+                full_blur,
+                self.blur_regions && self.ui.has_blur(),
+            );
         }
         let timer = &self.gpu_timer;
         if post {

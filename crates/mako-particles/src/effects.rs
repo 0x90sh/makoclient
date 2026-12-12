@@ -1,4 +1,4 @@
-use mako_world::{BlockState, World};
+use mako_world::{BlockState, Column, ColumnPos, SECTIONS_PER_COLUMN, WORLD_HEIGHT, World};
 
 use mako_physics::Aabb;
 use mako_world::biome::{Precipitation, precipitation};
@@ -507,13 +507,46 @@ fn potion_colour(data: i32) -> [f32; 3] {
 }
 
 pub fn ambient(system: &mut ParticleSystem, world: &World, centre: [i32; 3]) {
+    if system.setting == Setting::Minimal {
+        return;
+    }
+    let min_cx = (centre[0] - RANDOM_RADIUS) >> 4;
+    let min_cz = (centre[2] - RANDOM_RADIUS) >> 4;
+    let mut cols: [[Option<&Column>; 3]; 3] = [[None; 3]; 3];
+    for (ix, row) in cols.iter_mut().enumerate() {
+        for (iz, slot) in row.iter_mut().enumerate() {
+            *slot = world.column(ColumnPos {
+                x: min_cx + ix as i32,
+                z: min_cz + iz as i32,
+            });
+        }
+    }
     for _ in 0..RANDOM_TICKS {
         let rng = &mut system.rng;
         let x = centre[0] + rng.below(2 * RANDOM_RADIUS as u32 + 1) as i32 - RANDOM_RADIUS;
         let y = centre[1] + rng.below(2 * RANDOM_RADIUS as u32 + 1) as i32 - RANDOM_RADIUS;
         let z = centre[2] + rng.below(2 * RANDOM_RADIUS as u32 + 1) as i32 - RANDOM_RADIUS;
-        let state = world.block(x, y, z);
-        display(system, state, [x, y, z], world);
+        if !(0..WORLD_HEIGHT).contains(&y) {
+            continue;
+        }
+        let Some(col) = cols[((x >> 4) - min_cx) as usize][((z >> 4) - min_cz) as usize] else {
+            continue;
+        };
+        let sy = (y >> 4) as usize;
+        let Some(section) = sy
+            .checked_sub(0)
+            .filter(|&s| s < SECTIONS_PER_COLUMN)
+            .and_then(|s| col.sections[s].as_ref())
+        else {
+            continue;
+        };
+        if section.is_empty() {
+            continue;
+        }
+        let state = section.get((x & 15) as usize, (y & 15) as usize, (z & 15) as usize);
+        if !state.is_air() {
+            display(system, state, [x, y, z], world);
+        }
     }
 }
 

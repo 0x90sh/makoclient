@@ -1,0 +1,2050 @@
+// The 1.21.11 Options screens: Options, Video Settings, Controls with Mouse
+// Settings and Key Binds, Music & Sounds, Chat Settings, Language with Font
+// Settings, Skin Customization, Online Options and Accessibility Settings.
+//
+// Option names, value texts and order follow vanilla 1.21.11; every visible
+// string is looked up in the player's 1.21.11 language file at runtime (with an
+// English fallback when the file is missing). Screens are a header with the
+// title, a scrolling list of rows (two 150-wide widgets or one 310-wide one,
+// 25 units apart) and a footer with Done, like the vanilla options lists.
+//
+// Drawing does not allocate: labels are written into buffers the screen owns.
+
+use std::collections::HashMap;
+use std::fmt::Write as _;
+
+use mako_assets::MinecraftDir;
+use mako_render::{Ui, Weight, rgb, rgba};
+use winit::event::MouseButton;
+use winit::keyboard::KeyCode;
+
+use crate::game_options::{
+    ChatVisibility, Clouds, GameOptions, Particles, SkinPart, Slider, SmoothLighting, UNLIMITED_FPS,
+};
+use crate::keybinds::{Action, Bind, write_key_label};
+use crate::v774_settings::{self, BindCategory, Kind, MAX_DISTANCE, ModernBind, Setting};
+use crate::widgets::Rect;
+
+pub type Lang = HashMap<String, String>;
+
+const TEXT_SIZE: f32 = 8.0;
+const HEADER: f32 = 33.0;
+const FOOTER: f32 = 33.0;
+const ROW: f32 = 25.0;
+const LANGUAGE_ROW: f32 = 18.0;
+const LIST_PAD: f32 = 4.0;
+const BUTTON_H: f32 = 20.0;
+const HALF_W: f32 = 150.0;
+const WIDE_W: f32 = 310.0;
+const DONE_W: f32 = 200.0;
+const KNOB_W: f32 = 8.0;
+const SCROLL_STEP: f32 = ROW / 2.0;
+
+const WHITE: u32 = 0xffffff;
+const TEXT: u32 = 0xe0e0e0;
+const HOVER: u32 = 0xffffa0;
+const DISABLED: u32 = 0xa0a0a0;
+const CONFLICT: u32 = 0xff5555;
+const CAPTURE: u32 = 0xffff55;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Page {
+    Options,
+    Online,
+    Skin,
+    Sounds,
+    Video,
+    Controls,
+    Mouse,
+    KeyBinds,
+    Language,
+    Font,
+    Chat,
+    Accessibility,
+}
+
+impl Page {
+    fn title(self) -> (&'static str, &'static str) {
+        match self {
+            Self::Options => ("options.title", "Options"),
+            Self::Online => ("options.online.title", "Online Options"),
+            Self::Skin => ("options.skinCustomisation.title", "Skin Customization"),
+            Self::Sounds => ("options.sounds.title", "Music & Sound Options"),
+            Self::Video => ("options.videoTitle", "Video Settings"),
+            Self::Controls => ("controls.title", "Controls"),
+            Self::Mouse => ("options.mouse_settings.title", "Mouse Settings"),
+            Self::KeyBinds => ("controls.keybinds.title", "Key Binds"),
+            Self::Language => ("options.language.title", "Language"),
+            Self::Font => ("options.font.title", "Font Settings"),
+            Self::Chat => ("options.chat.title", "Chat Settings"),
+            Self::Accessibility => ("options.accessibility.title", "Accessibility Settings"),
+        }
+    }
+
+    /// The button text that opens this page.
+    fn link(self) -> (&'static str, &'static str) {
+        match self {
+            Self::Options => ("menu.options", "Options..."),
+            Self::Online => ("options.online", "Online..."),
+            Self::Skin => ("options.skinCustomisation", "Skin Customization..."),
+            Self::Sounds => ("options.sounds", "Music & Sounds..."),
+            Self::Video => ("options.video", "Video Settings..."),
+            Self::Controls => ("options.controls", "Controls..."),
+            Self::Mouse => ("options.mouse_settings", "Mouse Settings..."),
+            Self::KeyBinds => ("controls.keybinds", "Key Binds..."),
+            Self::Language => ("options.language", "Language..."),
+            Self::Font => ("options.font", "Font Settings..."),
+            Self::Chat => ("options.chat", "Chat Settings..."),
+            Self::Accessibility => ("options.accessibility", "Accessibility Settings..."),
+        }
+    }
+
+    fn parent(self) -> Option<Self> {
+        match self {
+            Self::Options => None,
+            Self::Mouse | Self::KeyBinds => Some(Self::Controls),
+            Self::Font => Some(Self::Language),
+            _ => Some(Self::Options),
+        }
+    }
+
+    fn rows(self) -> &'static [Row] {
+        match self {
+            Self::Options => MAIN,
+            Self::Online => ONLINE,
+            Self::Skin => SKIN,
+            Self::Sounds => SOUNDS,
+            Self::Video => VIDEO,
+            Self::Controls => CONTROLS,
+            Self::Mouse => MOUSE,
+            Self::Font => FONT,
+            Self::Chat => CHAT,
+            Self::Accessibility => ACCESSIBILITY,
+            Self::KeyBinds | Self::Language => &[],
+        }
+    }
+}
+
+/// One option on a screen: a shared `GameOptions` field or a 1.21.11 setting.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Opt {
+    Fov,
+    RenderDistance,
+    MaxFps,
+    Vsync,
+    GuiScale,
+    Fullscreen,
+    Gamma,
+    SmoothLighting,
+    Clouds,
+    Particles,
+    Mipmap,
+    EntityShadows,
+    ViewBobbing,
+    Sensitivity,
+    InvertY,
+    ChatVisibility,
+    ChatColors,
+    ChatLinks,
+    ChatLinksPrompt,
+    ChatOpacity,
+    ChatScale,
+    ChatWidth,
+    ChatHeightFocused,
+    ChatHeightUnfocused,
+    ReducedDebugInfo,
+    ForceUnicode,
+    Skin(SkinPart),
+    M(Setting),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Item {
+    Opt(Opt),
+    Link(Page),
+    /// A button for a screen this client does not have yet.
+    Off(&'static str, &'static str),
+    /// Music & Sounds "Device": the system default output is always used.
+    Device,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Row {
+    Pair(Item, Item),
+    Left(Item),
+    Wide(Item),
+    Header(&'static str, &'static str),
+}
+
+const fn o(opt: Opt) -> Item {
+    Item::Opt(opt)
+}
+
+const fn m(setting: Setting) -> Item {
+    Item::Opt(Opt::M(setting))
+}
+
+const fn pair(left: Item, right: Item) -> Row {
+    Row::Pair(left, right)
+}
+
+const MAIN: &[Row] = &[
+    pair(o(Opt::Fov), Item::Link(Page::Online)),
+    pair(Item::Link(Page::Skin), Item::Link(Page::Sounds)),
+    pair(Item::Link(Page::Video), Item::Link(Page::Controls)),
+    pair(Item::Link(Page::Language), Item::Link(Page::Chat)),
+    pair(
+        Item::Off("options.resourcepack", "Resource Packs..."),
+        Item::Link(Page::Accessibility),
+    ),
+    pair(
+        Item::Off("options.telemetry", "Telemetry Data..."),
+        Item::Off(
+            "options.credits_and_attribution",
+            "Credits & Attribution...",
+        ),
+    ),
+];
+
+const ONLINE: &[Row] = &[pair(
+    m(Setting::RealmsNotifications),
+    m(Setting::AllowServerListing),
+)];
+
+const SKIN: &[Row] = &[
+    pair(o(Opt::Skin(SkinPart::Cape)), o(Opt::Skin(SkinPart::Jacket))),
+    pair(
+        o(Opt::Skin(SkinPart::LeftSleeve)),
+        o(Opt::Skin(SkinPart::RightSleeve)),
+    ),
+    pair(
+        o(Opt::Skin(SkinPart::LeftPantsLeg)),
+        o(Opt::Skin(SkinPart::RightPantsLeg)),
+    ),
+    pair(o(Opt::Skin(SkinPart::Hat)), m(Setting::MainHand)),
+];
+
+const SOUNDS: &[Row] = &[
+    Row::Wide(m(Setting::VolumeMaster)),
+    pair(m(Setting::VolumeMusic), m(Setting::VolumeRecord)),
+    pair(m(Setting::VolumeWeather), m(Setting::VolumeBlock)),
+    pair(m(Setting::VolumeHostile), m(Setting::VolumeNeutral)),
+    pair(m(Setting::VolumePlayer), m(Setting::VolumeAmbient)),
+    pair(m(Setting::VolumeVoice), m(Setting::VolumeUi)),
+    Row::Wide(Item::Device),
+    pair(m(Setting::ShowSubtitles), m(Setting::DirectionalAudio)),
+    pair(m(Setting::MusicFrequency), m(Setting::MusicToast)),
+];
+
+const VIDEO: &[Row] = &[
+    Row::Header("options.video.display.header", "Display"),
+    pair(o(Opt::MaxFps), o(Opt::Vsync)),
+    pair(m(Setting::InactivityFpsLimit), o(Opt::GuiScale)),
+    pair(o(Opt::Fullscreen), o(Opt::Gamma)),
+    Row::Header("options.video.quality.header", "Quality & Performance"),
+    Row::Wide(m(Setting::GraphicsPreset)),
+    pair(m(Setting::BiomeBlend), o(Opt::RenderDistance)),
+    pair(m(Setting::ChunkBuilder), m(Setting::SimulationDistance)),
+    pair(o(Opt::SmoothLighting), o(Opt::Clouds)),
+    pair(o(Opt::Particles), o(Opt::Mipmap)),
+    pair(o(Opt::EntityShadows), m(Setting::EntityDistance)),
+    pair(m(Setting::CloudRange), m(Setting::CutoutLeaves)),
+    pair(m(Setting::WeatherRadius), m(Setting::TextureFiltering)),
+    pair(m(Setting::Anisotropy), m(Setting::ImprovedTransparency)),
+    Row::Header("options.video.preferences.header", "Preferences"),
+    pair(m(Setting::AutosaveIndicator), m(Setting::Vignette)),
+    pair(m(Setting::AttackIndicator), m(Setting::ChunkFade)),
+];
+
+const CONTROLS: &[Row] = &[
+    pair(Item::Link(Page::Mouse), Item::Link(Page::KeyBinds)),
+    pair(m(Setting::ToggleCrouch), m(Setting::ToggleSprint)),
+    pair(m(Setting::ToggleAttack), m(Setting::ToggleUse)),
+    pair(m(Setting::AutoJump), m(Setting::SprintWindow)),
+    Row::Left(m(Setting::OperatorItemsTab)),
+];
+
+const MOUSE: &[Row] = &[
+    pair(o(Opt::Sensitivity), m(Setting::ScrollSensitivity)),
+    pair(m(Setting::DiscreteScroll), m(Setting::InvertMouseX)),
+    pair(o(Opt::InvertY), m(Setting::AllowCursorChanges)),
+    pair(m(Setting::RawInput), m(Setting::Touchscreen)),
+];
+
+const FONT: &[Row] = &[pair(
+    o(Opt::ForceUnicode),
+    m(Setting::JapaneseGlyphVariants),
+)];
+
+const CHAT: &[Row] = &[
+    pair(o(Opt::ChatVisibility), o(Opt::ChatColors)),
+    pair(o(Opt::ChatLinks), o(Opt::ChatLinksPrompt)),
+    pair(o(Opt::ChatOpacity), m(Setting::TextBackgroundOpacity)),
+    pair(o(Opt::ChatScale), m(Setting::ChatLineSpacing)),
+    pair(m(Setting::ChatDelay), o(Opt::ChatWidth)),
+    pair(o(Opt::ChatHeightFocused), o(Opt::ChatHeightUnfocused)),
+    pair(m(Setting::Narrator), m(Setting::AutoSuggestions)),
+    pair(m(Setting::HideMatchedNames), o(Opt::ReducedDebugInfo)),
+    pair(m(Setting::OnlyShowSecureChat), m(Setting::SaveChatDrafts)),
+];
+
+const ACCESSIBILITY: &[Row] = &[
+    pair(m(Setting::Narrator), m(Setting::ShowSubtitles)),
+    pair(m(Setting::HighContrast), m(Setting::MenuBlur)),
+    pair(
+        m(Setting::TextBackgroundOpacity),
+        m(Setting::BackgroundForChatOnly),
+    ),
+    pair(o(Opt::ChatOpacity), m(Setting::ChatLineSpacing)),
+    pair(m(Setting::ChatDelay), m(Setting::NotificationTime)),
+    pair(o(Opt::ViewBobbing), m(Setting::ScreenEffectScale)),
+    pair(m(Setting::FovEffectScale), m(Setting::DarknessEffectScale)),
+    pair(m(Setting::DamageTilt), m(Setting::GlintSpeed)),
+    pair(m(Setting::GlintStrength), m(Setting::HideLightningFlashes)),
+    pair(m(Setting::MonochromeLogo), m(Setting::PanoramaSpeed)),
+    pair(m(Setting::HideSplashTexts), m(Setting::NarratorHotkey)),
+    pair(
+        m(Setting::RotateWithMinecart),
+        m(Setting::HighContrastBlockOutline),
+    ),
+];
+
+/// Integer settings that vanilla shows as a button cycling its values.
+fn cycles(setting: Setting) -> bool {
+    matches!(
+        setting,
+        Setting::ChunkBuilder
+            | Setting::TextureFiltering
+            | Setting::AttackIndicator
+            | Setting::Narrator
+            | Setting::Anisotropy
+    )
+}
+
+impl Opt {
+    fn name(self) -> (&'static str, &'static str) {
+        match self {
+            Self::Fov => ("options.fov", "FOV"),
+            Self::RenderDistance => ("options.renderDistance", "Render Distance"),
+            Self::MaxFps => ("options.framerateLimit", "Max Framerate"),
+            Self::Vsync => ("options.vsync", "VSync"),
+            Self::GuiScale => ("options.guiScale", "GUI Scale"),
+            Self::Fullscreen => ("options.fullscreen", "Fullscreen"),
+            Self::Gamma => ("options.gamma", "Brightness"),
+            Self::SmoothLighting => ("options.ao", "Smooth Lighting"),
+            Self::Clouds => ("options.renderClouds", "Clouds"),
+            Self::Particles => ("options.particles", "Particles"),
+            Self::Mipmap => ("options.mipmapLevels", "Mipmap Levels"),
+            Self::EntityShadows => ("options.entityShadows", "Entity Shadows"),
+            Self::ViewBobbing => ("options.viewBobbing", "View Bobbing"),
+            Self::Sensitivity => ("options.sensitivity", "Sensitivity"),
+            Self::InvertY => ("options.invertMouseY", "Invert Mouse Y"),
+            Self::ChatVisibility => ("options.chat.visibility", "Chat"),
+            Self::ChatColors => ("options.chat.color", "Colors"),
+            Self::ChatLinks => ("options.chat.links", "Web Links"),
+            Self::ChatLinksPrompt => ("options.chat.links.prompt", "Prompt on Links"),
+            Self::ChatOpacity => ("options.chat.opacity", "Chat Text Opacity"),
+            Self::ChatScale => ("options.chat.scale", "Chat Text Size"),
+            Self::ChatWidth => ("options.chat.width", "Width"),
+            Self::ChatHeightFocused => ("options.chat.height.focused", "Focused Height"),
+            Self::ChatHeightUnfocused => ("options.chat.height.unfocused", "Unfocused Height"),
+            Self::ReducedDebugInfo => ("options.reducedDebugInfo", "Reduced Debug Info"),
+            Self::ForceUnicode => ("options.forceUnicodeFont", "Force Unicode Font"),
+            Self::Skin(part) => match part {
+                SkinPart::Cape => ("options.modelPart.cape", "Cape"),
+                SkinPart::Jacket => ("options.modelPart.jacket", "Jacket"),
+                SkinPart::LeftSleeve => ("options.modelPart.left_sleeve", "Left Sleeve"),
+                SkinPart::RightSleeve => ("options.modelPart.right_sleeve", "Right Sleeve"),
+                SkinPart::LeftPantsLeg => ("options.modelPart.left_pants_leg", "Left Pant Leg"),
+                SkinPart::RightPantsLeg => ("options.modelPart.right_pants_leg", "Right Pant Leg"),
+                SkinPart::Hat => ("options.modelPart.hat", "Hat"),
+            },
+            Self::M(setting) => setting_name(setting),
+        }
+    }
+
+    /// Slider position, or `None` for a button.
+    fn slider(self, options: &GameOptions) -> Option<f32> {
+        let shared = |slider: Slider, value: f32| Some(slider.normalize(value));
+        match self {
+            Self::Fov => shared(Slider::Fov, options.fov),
+            Self::RenderDistance => {
+                let chunks = v774_settings::render_distance(options);
+                Some(f32::from(chunks - 2) / f32::from(MAX_DISTANCE - 2))
+            }
+            Self::MaxFps => shared(Slider::MaxFps, options.max_fps as f32),
+            Self::Gamma => shared(Slider::Gamma, options.gamma),
+            Self::Mipmap => shared(Slider::Mipmap, f32::from(options.mipmap_levels)),
+            Self::Sensitivity => shared(Slider::Sensitivity, options.sensitivity),
+            Self::ChatOpacity => shared(Slider::ChatOpacity, options.chat_opacity),
+            Self::ChatScale => shared(Slider::ChatScale, options.chat_scale),
+            Self::ChatWidth => shared(Slider::ChatWidth, options.chat_width),
+            Self::ChatHeightFocused => {
+                shared(Slider::ChatHeightFocused, options.chat_height_focused)
+            }
+            Self::ChatHeightUnfocused => {
+                shared(Slider::ChatHeightUnfocused, options.chat_height_unfocused)
+            }
+            Self::M(setting) if setting.kind().is_slider() && !cycles(setting) => {
+                Some(setting.kind().normalize(options.modern.get(setting)))
+            }
+            _ => None,
+        }
+    }
+
+    fn set_slider(self, options: &mut GameOptions, t: f32) {
+        let shared = |options: &mut GameOptions, slider: Slider| {
+            options.set(slider, slider.denormalize(t));
+        };
+        match self {
+            Self::Fov => shared(options, Slider::Fov),
+            Self::RenderDistance => {
+                let span = f32::from(MAX_DISTANCE - 2);
+                options.render_distance = 2 + (t.clamp(0.0, 1.0) * span).round() as u8;
+            }
+            Self::MaxFps => shared(options, Slider::MaxFps),
+            Self::Gamma => shared(options, Slider::Gamma),
+            Self::Mipmap => shared(options, Slider::Mipmap),
+            Self::Sensitivity => shared(options, Slider::Sensitivity),
+            Self::ChatOpacity => shared(options, Slider::ChatOpacity),
+            Self::ChatScale => shared(options, Slider::ChatScale),
+            Self::ChatWidth => shared(options, Slider::ChatWidth),
+            Self::ChatHeightFocused => shared(options, Slider::ChatHeightFocused),
+            Self::ChatHeightUnfocused => shared(options, Slider::ChatHeightUnfocused),
+            Self::M(setting) => {
+                let value = setting.kind().denormalize(t);
+                options.modern.set(setting, value);
+            }
+            _ => {}
+        }
+    }
+
+    /// A click on a button option.
+    fn press(self, options: &mut GameOptions) {
+        match self {
+            Self::Vsync => options.vsync = !options.vsync,
+            Self::GuiScale => options.cycle_gui_scale(),
+            Self::Fullscreen => options.fullscreen = !options.fullscreen,
+            Self::SmoothLighting => {
+                options.smooth_lighting = match options.smooth_lighting {
+                    SmoothLighting::Off => SmoothLighting::Maximum,
+                    _ => SmoothLighting::Off,
+                };
+            }
+            Self::Clouds => {
+                options.clouds = match options.clouds {
+                    Clouds::Off => Clouds::Fast,
+                    Clouds::Fast => Clouds::Fancy,
+                    Clouds::Fancy => Clouds::Off,
+                };
+            }
+            Self::Particles => options.cycle_particles(),
+            Self::EntityShadows => options.toggle_entity_shadows(),
+            Self::ViewBobbing => options.toggle_view_bobbing(),
+            Self::InvertY => options.invert_mouse = !options.invert_mouse,
+            Self::ChatVisibility => options.cycle_chat_visibility(),
+            Self::ChatColors => options.toggle_chat_colors(),
+            Self::ChatLinks => options.toggle_chat_links(),
+            Self::ChatLinksPrompt => options.toggle_chat_links_prompt(),
+            Self::ReducedDebugInfo => options.toggle_reduced_debug_info(),
+            Self::ForceUnicode => options.toggle_force_unicode_font(),
+            Self::Skin(part) => options.toggle_skin_part(part),
+            Self::M(Setting::GraphicsPreset) => {
+                // Fast, Fancy, Fabulous!; Custom moves on to Fast.
+                let next = match options.modern.int(Setting::GraphicsPreset) {
+                    current @ 0..=1 => current + 1,
+                    _ => 0,
+                };
+                let mut distance = options.render_distance;
+                options.modern.apply_preset(next as u8, &mut distance);
+                options.render_distance = distance;
+            }
+            Self::M(setting) => options.modern.cycle(setting),
+            _ => {}
+        }
+    }
+
+    /// Options of the Quality & Performance section: changing one makes the
+    /// graphics preset Custom.
+    fn in_quality_section(self) -> bool {
+        match self {
+            Self::RenderDistance
+            | Self::SmoothLighting
+            | Self::Clouds
+            | Self::Particles
+            | Self::Mipmap
+            | Self::EntityShadows => true,
+            Self::M(setting) => setting.in_quality_section(),
+            _ => false,
+        }
+    }
+}
+
+fn setting_name(setting: Setting) -> (&'static str, &'static str) {
+    use Setting as S;
+    match setting {
+        S::InactivityFpsLimit => ("options.inactivityFpsLimit", "Reduce FPS when"),
+        S::GraphicsPreset => ("options.graphics.preset", "Preset"),
+        S::BiomeBlend => ("options.biomeBlendRadius", "Biome Blend"),
+        S::ChunkBuilder => ("options.prioritizeChunkUpdates", "Chunk Builder"),
+        S::SimulationDistance => ("options.simulationDistance", "Simulation Distance"),
+        S::EntityDistance => ("options.entityDistanceScaling", "Entity Distance"),
+        S::CloudRange => ("options.renderCloudsDistance", "Cloud Distance"),
+        S::CutoutLeaves => ("options.cutoutLeaves", "See-Through Leaves"),
+        S::WeatherRadius => ("options.weatherRadius", "Weather Effect Radius"),
+        S::TextureFiltering => ("options.textureFiltering", "Texture Filtering"),
+        S::Anisotropy => ("options.maxAnisotropy", "Anisotropic Filtering"),
+        S::ImprovedTransparency => ("options.improvedTransparency", "Improved Transparency"),
+        S::AutosaveIndicator => ("options.autosaveIndicator", "Autosave Indicator"),
+        S::Vignette => ("options.vignette", "Show Vignette"),
+        S::AttackIndicator => ("options.attackIndicator", "Attack Indicator"),
+        S::ChunkFade => ("options.chunkFade", "Chunk Fade Time"),
+        S::ToggleCrouch => ("key.sneak", "Sneak"),
+        S::ToggleSprint => ("key.sprint", "Sprint"),
+        S::ToggleAttack => ("key.attack", "Attack/Destroy"),
+        S::ToggleUse => ("key.use", "Use Item/Place Block"),
+        S::AutoJump => ("options.autoJump", "Auto-Jump"),
+        S::SprintWindow => ("options.sprintWindow", "Sprint Window"),
+        S::OperatorItemsTab => ("options.operatorItemsTab", "Operator Items Tab"),
+        S::ScrollSensitivity => ("options.mouseWheelSensitivity", "Scroll Sensitivity"),
+        S::DiscreteScroll => ("options.discrete_mouse_scroll", "Discrete Scrolling"),
+        S::InvertMouseX => ("options.invertMouseX", "Invert Mouse X"),
+        S::AllowCursorChanges => ("options.allowCursorChanges", "Allow Cursor Changes"),
+        S::RawInput => ("options.rawMouseInput", "Raw Input"),
+        S::Touchscreen => ("options.touchscreen", "Touchscreen Mode"),
+        S::VolumeMaster => ("soundCategory.master", "Master Volume"),
+        S::VolumeMusic => ("soundCategory.music", "Music"),
+        S::VolumeRecord => ("soundCategory.record", "Jukebox/Note Blocks"),
+        S::VolumeWeather => ("soundCategory.weather", "Weather"),
+        S::VolumeBlock => ("soundCategory.block", "Blocks"),
+        S::VolumeHostile => ("soundCategory.hostile", "Hostile Mobs"),
+        S::VolumeNeutral => ("soundCategory.neutral", "Friendly Mobs"),
+        S::VolumePlayer => ("soundCategory.player", "Players"),
+        S::VolumeAmbient => ("soundCategory.ambient", "Ambient/Environment"),
+        S::VolumeVoice => ("soundCategory.voice", "Narrator/Voice"),
+        S::VolumeUi => ("soundCategory.ui", "UI"),
+        S::ShowSubtitles => ("options.showSubtitles", "Closed Captions"),
+        S::DirectionalAudio => ("options.directionalAudio", "Directional Audio"),
+        S::MusicFrequency => ("options.music_frequency", "Music Frequency"),
+        S::MusicToast => ("options.musicToast", "Music Toast"),
+        S::TextBackgroundOpacity => (
+            "options.accessibility.text_background_opacity",
+            "Text Background Opacity",
+        ),
+        S::ChatLineSpacing => ("options.chat.line_spacing", "Line Spacing"),
+        S::ChatDelay => ("options.chat.delay_none", "Chat Delay"),
+        S::Narrator => ("options.narrator", "Narrator"),
+        S::AutoSuggestions => ("options.autoSuggestCommands", "Command Suggestions"),
+        S::HideMatchedNames => ("options.hideMatchedNames", "Hide Matched Names"),
+        S::OnlyShowSecureChat => ("options.onlyShowSecureChat", "Only Show Secure Chat"),
+        S::SaveChatDrafts => ("options.chat.drafts", "Save Unsent Chats"),
+        S::MainHand => ("options.mainHand", "Main Hand"),
+        S::RealmsNotifications => ("options.realmsNotifications", "Realms News & Invites"),
+        S::AllowServerListing => ("options.allowServerListing", "Allow Server Listings"),
+        S::JapaneseGlyphVariants => ("options.japaneseGlyphVariants", "Japanese Glyph Variants"),
+        S::HighContrast => ("options.accessibility.high_contrast", "High Contrast"),
+        S::MenuBlur => (
+            "options.accessibility.menu_background_blurriness",
+            "Menu Background Blur",
+        ),
+        S::BackgroundForChatOnly => ("options.accessibility.text_background", "Text Background"),
+        S::NotificationTime => ("options.notifications.display_time", "Notification Time"),
+        S::ScreenEffectScale => ("options.screenEffectScale", "Distortion Effects"),
+        S::FovEffectScale => ("options.fovEffectScale", "FOV Effects"),
+        S::DarknessEffectScale => ("options.darknessEffectScale", "Darkness Pulsing"),
+        S::DamageTilt => ("options.damageTiltStrength", "Damage Tilt"),
+        S::GlintSpeed => ("options.glintSpeed", "Glint Speed"),
+        S::GlintStrength => ("options.glintStrength", "Glint Strength"),
+        S::HideLightningFlashes => ("options.hideLightningFlashes", "Hide Sky Flashes"),
+        S::MonochromeLogo => (
+            "options.darkMojangStudiosBackgroundColor",
+            "Monochrome Logo",
+        ),
+        S::PanoramaSpeed => (
+            "options.accessibility.panorama_speed",
+            "Panorama Scroll Speed",
+        ),
+        S::HideSplashTexts => ("options.hideSplashTexts", "Hide Splash Texts"),
+        S::NarratorHotkey => ("options.accessibility.narrator_hotkey", "Narrator Hotkey"),
+        S::RotateWithMinecart => ("options.rotateWithMinecart", "Rotate with Minecarts"),
+        S::HighContrastBlockOutline => (
+            "options.accessibility.high_contrast_block_outline",
+            "High Contrast Block Outlines",
+        ),
+    }
+}
+
+/// Translation keys and English texts of a choice setting's values.
+fn choice_values(setting: Setting) -> &'static [(&'static str, &'static str)] {
+    use Setting as S;
+    match setting {
+        S::InactivityFpsLimit => &[
+            ("options.inactivityFpsLimit.minimized", "Minimized"),
+            ("options.inactivityFpsLimit.afk", "AFK"),
+        ],
+        S::GraphicsPreset => &[
+            ("options.graphics.fast", "Fast"),
+            ("options.graphics.fancy", "Fancy"),
+            ("options.graphics.fabulous", "Fabulous!"),
+            ("options.graphics.custom", "Custom"),
+        ],
+        S::BiomeBlend => &[
+            ("options.biomeBlendRadius.1", "OFF (Fastest)"),
+            ("options.biomeBlendRadius.3", "3x3 (Fast)"),
+            ("options.biomeBlendRadius.5", "5x5 (Normal)"),
+            ("options.biomeBlendRadius.7", "7x7 (High)"),
+            ("options.biomeBlendRadius.9", "9x9 (Very High)"),
+            ("options.biomeBlendRadius.11", "11x11 (Extreme)"),
+            ("options.biomeBlendRadius.13", "13x13 (Showoff)"),
+            ("options.biomeBlendRadius.15", "15x15 (Maximum)"),
+        ],
+        S::ChunkBuilder => &[
+            ("options.prioritizeChunkUpdates.none", "Threaded"),
+            ("options.prioritizeChunkUpdates.byPlayer", "Semi Blocking"),
+            ("options.prioritizeChunkUpdates.nearby", "Fully Blocking"),
+        ],
+        S::TextureFiltering => &[
+            ("options.textureFiltering.none", "None"),
+            ("options.textureFiltering.rgss", "RGSS"),
+            ("options.textureFiltering.anisotropic", "Anisotropic"),
+        ],
+        S::AttackIndicator => &[
+            ("options.off", "OFF"),
+            ("options.attack.crosshair", "Crosshair"),
+            ("options.attack.hotbar", "Hotbar"),
+        ],
+        S::MusicFrequency => &[
+            ("options.music_frequency.default", "Default"),
+            ("options.music_frequency.frequent", "Frequent"),
+            ("options.music_frequency.constant", "Constant"),
+        ],
+        S::MusicToast => &[
+            ("options.musicToast.never", "Never"),
+            ("options.musicToast.pauseMenu", "Pause Menu"),
+            (
+                "options.musicToast.pauseMenuAndToast",
+                "Pause Menu and Toast",
+            ),
+        ],
+        S::Narrator => &[
+            ("options.narrator.off", "OFF"),
+            ("options.narrator.all", "Narrates All"),
+            ("options.narrator.chat", "Narrates Chat"),
+            ("options.narrator.system", "Narrates System"),
+        ],
+        S::MainHand => &[
+            ("options.mainHand.left", "Left"),
+            ("options.mainHand.right", "Right"),
+        ],
+        S::BackgroundForChatOnly => &[
+            (
+                "options.accessibility.text_background.everywhere",
+                "Everywhere",
+            ),
+            ("options.accessibility.text_background.chat", "Chat"),
+        ],
+        S::ToggleCrouch | S::ToggleSprint | S::ToggleAttack | S::ToggleUse => &[
+            ("options.key.hold", "Hold"),
+            ("options.key.toggle", "Toggle"),
+        ],
+        _ => &[],
+    }
+}
+
+fn tr<'a>(lang: &'a Lang, key: &str, fallback: &'a str) -> &'a str {
+    lang.get(key).map_or(fallback, String::as_str)
+}
+
+/// Fills a vanilla format string: `%s` and `%1$s` take the arguments,
+/// `%%` is a percent sign.
+fn compose(out: &mut String, pattern: &str, args: &[&str]) {
+    let mut next = 0;
+    let mut chars = pattern.char_indices().peekable();
+    while let Some((_, c)) = chars.next() {
+        if c != '%' {
+            out.push(c);
+            continue;
+        }
+        match chars.peek().map(|(_, c)| *c) {
+            Some('%') => {
+                chars.next();
+                out.push('%');
+            }
+            Some('s') => {
+                chars.next();
+                out.push_str(args.get(next).copied().unwrap_or(""));
+                next += 1;
+            }
+            Some(d) if d.is_ascii_digit() => {
+                let index = d.to_digit(10).unwrap_or(1) as usize;
+                chars.next();
+                if chars.peek().map(|(_, c)| *c) == Some('$') {
+                    chars.next();
+                }
+                if chars.peek().map(|(_, c)| *c) == Some('s') {
+                    chars.next();
+                }
+                out.push_str(args.get(index.saturating_sub(1)).copied().unwrap_or(""));
+            }
+            _ => out.push('%'),
+        }
+    }
+}
+
+#[derive(Debug, Default)]
+struct Texts {
+    out: String,
+    a: String,
+    b: String,
+}
+
+fn generic(out: &mut String, lang: &Lang, name: &str, value: &str) {
+    compose(
+        out,
+        tr(lang, "options.generic_value", "%s: %s"),
+        &[name, value],
+    );
+}
+
+fn on_off(out: &mut String, lang: &Lang, name: &str, on: bool) {
+    let pattern = if on {
+        tr(lang, "options.on.composed", "%s: ON")
+    } else {
+        tr(lang, "options.off.composed", "%s: OFF")
+    };
+    compose(out, pattern, &[name]);
+}
+
+fn percent(out: &mut String, number: &mut String, lang: &Lang, name: &str, value: f32) {
+    number.clear();
+    let _ = write!(number, "{}", (value * 100.0).round() as i32);
+    compose(
+        out,
+        tr(lang, "options.percent_value", "%s: %s%%"),
+        &[name, number],
+    );
+}
+
+/// Percent, or "Name: OFF" at zero (volumes, chat text size).
+fn percent_or_off(out: &mut String, number: &mut String, lang: &Lang, name: &str, value: f32) {
+    if value <= 0.0 {
+        on_off(out, lang, name, false);
+    } else {
+        percent(out, number, lang, name, value);
+    }
+}
+
+fn number_with(
+    out: &mut String,
+    texts: (&mut String, &mut String),
+    lang: &Lang,
+    name: &str,
+    unit: (&str, &str),
+    value: impl std::fmt::Display,
+) {
+    let (number, composed) = texts;
+    number.clear();
+    let _ = write!(number, "{value}");
+    composed.clear();
+    compose(composed, tr(lang, unit.0, unit.1), &[number]);
+    generic(out, lang, name, composed);
+}
+
+/// Writes the widget text of an option into `texts.out`.
+fn write_label(opt: Opt, options: &GameOptions, lang: &Lang, texts: &mut Texts) {
+    let Texts { out, a, b } = texts;
+    out.clear();
+    let (key, fallback) = opt.name();
+    let name = tr(lang, key, fallback);
+    let chunks = ("options.chunks", "%s Chunks");
+    match opt {
+        Opt::Fov => {
+            let fov = options.fov.round() as i32;
+            let value = match fov {
+                70 => tr(lang, "options.fov.min", "Normal"),
+                110 => tr(lang, "options.fov.max", "Quake Pro"),
+                _ => {
+                    a.clear();
+                    let _ = write!(a, "{fov}");
+                    a.as_str()
+                }
+            };
+            generic(out, lang, name, value);
+        }
+        Opt::RenderDistance => number_with(
+            out,
+            (a, b),
+            lang,
+            name,
+            chunks,
+            v774_settings::render_distance(options),
+        ),
+        Opt::MaxFps if options.max_fps >= UNLIMITED_FPS => {
+            generic(
+                out,
+                lang,
+                name,
+                tr(lang, "options.framerateLimit.max", "Unlimited"),
+            );
+        }
+        Opt::MaxFps => number_with(
+            out,
+            (a, b),
+            lang,
+            name,
+            ("options.framerate", "%s fps"),
+            options.max_fps,
+        ),
+        Opt::Vsync => on_off(out, lang, name, options.vsync),
+        Opt::GuiScale => {
+            let value = match options.gui_scale {
+                0 => tr(lang, "options.guiScale.auto", "Auto"),
+                scale => {
+                    a.clear();
+                    let _ = write!(a, "{scale}");
+                    a.as_str()
+                }
+            };
+            generic(out, lang, name, value);
+        }
+        Opt::Fullscreen => on_off(out, lang, name, options.fullscreen),
+        Opt::Gamma => {
+            let value = (options.gamma * 100.0).round() as i32;
+            match value {
+                0 => generic(out, lang, name, tr(lang, "options.gamma.min", "Moody")),
+                50 => generic(
+                    out,
+                    lang,
+                    name,
+                    tr(lang, "options.gamma.default", "Default"),
+                ),
+                100 => generic(out, lang, name, tr(lang, "options.gamma.max", "Bright")),
+                _ => {
+                    a.clear();
+                    let _ = write!(a, "{value}");
+                    compose(
+                        out,
+                        tr(lang, "options.percent_add_value", "%s: +%s%%"),
+                        &[name, a],
+                    );
+                }
+            }
+        }
+        Opt::SmoothLighting => on_off(
+            out,
+            lang,
+            name,
+            options.smooth_lighting != SmoothLighting::Off,
+        ),
+        Opt::Clouds => {
+            let value = match options.clouds {
+                Clouds::Off => tr(lang, "options.off", "OFF"),
+                Clouds::Fast => tr(lang, "options.clouds.fast", "Fast"),
+                Clouds::Fancy => tr(lang, "options.clouds.fancy", "Fancy"),
+            };
+            generic(out, lang, name, value);
+        }
+        Opt::Particles => {
+            let value = match options.particles {
+                Particles::All => tr(lang, "options.particles.all", "All"),
+                Particles::Decreased => tr(lang, "options.particles.decreased", "Decreased"),
+                Particles::Minimal => tr(lang, "options.particles.minimal", "Minimal"),
+            };
+            generic(out, lang, name, value);
+        }
+        Opt::Mipmap if options.mipmap_levels == 0 => on_off(out, lang, name, false),
+        Opt::Mipmap => {
+            a.clear();
+            let _ = write!(a, "{}", options.mipmap_levels);
+            generic(out, lang, name, a);
+        }
+        Opt::EntityShadows => on_off(out, lang, name, options.entity_shadows),
+        Opt::ViewBobbing => on_off(out, lang, name, options.view_bobbing),
+        Opt::Sensitivity => match (options.sensitivity * 200.0).round() as i32 {
+            0 => generic(
+                out,
+                lang,
+                name,
+                tr(lang, "options.sensitivity.min", "*yawn*"),
+            ),
+            200 => generic(
+                out,
+                lang,
+                name,
+                tr(lang, "options.sensitivity.max", "HYPERSPEED!!!"),
+            ),
+            _ => percent(out, a, lang, name, options.sensitivity * 2.0),
+        },
+        Opt::InvertY => on_off(out, lang, name, options.invert_mouse),
+        Opt::ChatVisibility => {
+            let value = match options.chat_visibility {
+                ChatVisibility::Shown => tr(lang, "options.chat.visibility.full", "Shown"),
+                ChatVisibility::CommandsOnly => {
+                    tr(lang, "options.chat.visibility.system", "Commands Only")
+                }
+                ChatVisibility::Hidden => tr(lang, "options.chat.visibility.hidden", "Hidden"),
+            };
+            generic(out, lang, name, value);
+        }
+        Opt::ChatColors => on_off(out, lang, name, options.chat_colors),
+        Opt::ChatLinks => on_off(out, lang, name, options.chat_links),
+        Opt::ChatLinksPrompt => on_off(out, lang, name, options.chat_links_prompt),
+        Opt::ChatOpacity => percent(out, a, lang, name, options.chat_opacity * 0.9 + 0.1),
+        Opt::ChatScale => percent_or_off(out, a, lang, name, options.chat_scale),
+        Opt::ChatWidth | Opt::ChatHeightFocused | Opt::ChatHeightUnfocused => {
+            let pixels = match opt {
+                Opt::ChatWidth => options.chat_width * 280.0 + 40.0,
+                Opt::ChatHeightFocused => options.chat_height_focused * 160.0 + 20.0,
+                _ => options.chat_height_unfocused * 160.0 + 20.0,
+            };
+            a.clear();
+            let _ = write!(a, "{}", pixels.floor() as i32);
+            compose(out, tr(lang, "options.pixel_value", "%s: %spx"), &[name, a]);
+        }
+        Opt::ReducedDebugInfo => on_off(out, lang, name, options.reduced_debug_info),
+        Opt::ForceUnicode => on_off(out, lang, name, options.force_unicode_font),
+        Opt::Skin(part) => on_off(out, lang, name, options.skin_part_enabled(part)),
+        Opt::M(setting) => write_setting(setting, name, options, lang, (out, a, b)),
+    }
+}
+
+fn write_setting(
+    setting: Setting,
+    name: &str,
+    options: &GameOptions,
+    lang: &Lang,
+    (out, a, b): (&mut String, &mut String, &mut String),
+) {
+    use Setting as S;
+    let value = options.modern.get(setting);
+    let values = choice_values(setting);
+    if !values.is_empty() {
+        let index = value.round() as i32;
+        let (key, fallback) = values[(index.max(0) as usize).min(values.len() - 1)];
+        generic(out, lang, name, tr(lang, key, fallback));
+        return;
+    }
+    match setting {
+        S::SimulationDistance | S::CloudRange => number_with(
+            out,
+            (a, b),
+            lang,
+            name,
+            ("options.chunks", "%s Chunks"),
+            value as i32,
+        ),
+        S::WeatherRadius => number_with(
+            out,
+            (a, b),
+            lang,
+            name,
+            ("options.blocks", "%s Blocks"),
+            value as i32,
+        ),
+        S::Anisotropy => number_with(
+            out,
+            (a, b),
+            lang,
+            name,
+            ("options.multiplier", "%sx"),
+            1 << options.modern.int(setting).clamp(1, 3),
+        ),
+        S::ScrollSensitivity => number_with(
+            out,
+            (a, b),
+            lang,
+            name,
+            ("options.multiplier", "%sx"),
+            format_args!("{value:.2}"),
+        ),
+        S::NotificationTime => number_with(
+            out,
+            (a, b),
+            lang,
+            name,
+            ("options.multiplier", "%sx"),
+            format_args!("{value:.1}"),
+        ),
+        S::ChunkFade if value <= 0.0 => {
+            out.push_str(tr(lang, "options.chunkFade.none", "Chunk Fade: None"));
+        }
+        S::ChunkFade => {
+            a.clear();
+            let _ = write!(a, "{value:.2}");
+            compose(
+                out,
+                tr(
+                    lang,
+                    "options.chunkFade.seconds",
+                    "Chunk Fade: %s second(s)",
+                ),
+                &[a],
+            );
+        }
+        S::ChatDelay if value <= 0.0 => {
+            out.push_str(tr(lang, "options.chat.delay_none", "Chat Delay: None"));
+        }
+        S::ChatDelay => {
+            a.clear();
+            let _ = write!(a, "{value:.1}");
+            compose(
+                out,
+                tr(lang, "options.chat.delay", "Chat Delay: %s second(s)"),
+                &[a],
+            );
+        }
+        S::SprintWindow => {
+            a.clear();
+            let _ = write!(a, "{}", value as i32);
+            generic(out, lang, name, a);
+        }
+        S::MenuBlur => percent(out, a, lang, name, value / 10.0),
+        S::EntityDistance
+        | S::TextBackgroundOpacity
+        | S::ChatLineSpacing
+        | S::ScreenEffectScale
+        | S::FovEffectScale
+        | S::DarknessEffectScale
+        | S::DamageTilt
+        | S::GlintSpeed
+        | S::GlintStrength
+        | S::PanoramaSpeed => percent(out, a, lang, name, value),
+        S::VolumeMaster
+        | S::VolumeMusic
+        | S::VolumeRecord
+        | S::VolumeWeather
+        | S::VolumeBlock
+        | S::VolumeHostile
+        | S::VolumeNeutral
+        | S::VolumePlayer
+        | S::VolumeAmbient
+        | S::VolumeVoice
+        | S::VolumeUi => percent_or_off(out, a, lang, name, value),
+        _ => match setting.kind() {
+            Kind::Toggle(_) => on_off(out, lang, name, value >= 0.5),
+            _ => {
+                a.clear();
+                let _ = write!(a, "{value}");
+                generic(out, lang, name, a);
+            }
+        },
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BindRef {
+    Shared(Action),
+    Modern(ModernBind),
+}
+
+impl BindRef {
+    fn get(self, options: &GameOptions) -> Bind {
+        match self {
+            Self::Shared(action) => options.keys.get(action),
+            Self::Modern(which) => options.modern.bind(which),
+        }
+    }
+
+    fn set(self, options: &mut GameOptions, bind: Bind) {
+        match self {
+            Self::Shared(action) => {
+                let _ = options.keys.set(action, bind);
+            }
+            Self::Modern(which) => options.modern.set_bind(which, bind),
+        }
+    }
+
+    fn default_bind(self) -> Bind {
+        match self {
+            Self::Shared(action) => action.default_bind(),
+            Self::Modern(which) => which.default_bind(),
+        }
+    }
+
+    fn category(self) -> BindCategory {
+        match self {
+            Self::Shared(action) => {
+                v774_settings::shared_category(action).unwrap_or(BindCategory::Misc)
+            }
+            Self::Modern(which) => which.category(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum BindRow {
+    Header(BindCategory),
+    Bind {
+        which: BindRef,
+        key: String,
+        fallback: String,
+    },
+}
+
+/// Every 1.21.11 bind: category order of the Key Binds screen, names sorted
+/// within a category by their translated text.
+fn bind_rows(lang: &Lang) -> Vec<BindRow> {
+    let mut entries: Vec<(BindCategory, String, BindRow)> = Vec::new();
+    for action in Action::ALL {
+        let Some(category) = v774_settings::shared_category(action) else {
+            continue;
+        };
+        let (key, fallback) = v774_settings::shared_name(action);
+        let shown = tr(lang, &key, &fallback).to_string();
+        let which = BindRef::Shared(action);
+        entries.push((
+            category,
+            shown,
+            BindRow::Bind {
+                which,
+                key,
+                fallback,
+            },
+        ));
+    }
+    for which in ModernBind::ALL {
+        let shown = tr(lang, which.id(), which.fallback()).to_string();
+        entries.push((
+            which.category(),
+            shown,
+            BindRow::Bind {
+                which: BindRef::Modern(*which),
+                key: which.id().to_string(),
+                fallback: which.fallback().to_string(),
+            },
+        ));
+    }
+    let order = |c: BindCategory| BindCategory::ALL.iter().position(|x| *x == c);
+    entries.sort_by(|x, y| order(x.0).cmp(&order(y.0)).then_with(|| x.1.cmp(&y.1)));
+    let mut rows = Vec::with_capacity(entries.len() + BindCategory::ALL.len());
+    let mut last = None;
+    for (category, _, row) in entries {
+        if last != Some(category) {
+            rows.push(BindRow::Header(category));
+            last = Some(category);
+        }
+        rows.push(row);
+    }
+    rows
+}
+
+fn bind_conflicts(which: BindRef, options: &GameOptions) -> bool {
+    let bind = which.get(options);
+    if bind == Bind::None || which.category() == BindCategory::Debug {
+        return false;
+    }
+    let shared = Action::ALL.iter().any(|a| {
+        BindRef::Shared(*a) != which
+            && v774_settings::shared_category(*a).is_some()
+            && options.keys.get(*a) == bind
+    });
+    shared
+        || ModernBind::ALL.iter().any(|b| {
+            BindRef::Modern(*b) != which
+                && b.category() != BindCategory::Debug
+                && options.modern.bind(*b) == bind
+        })
+}
+
+fn write_bind(bind: Bind, lang: &Lang, out: &mut String, number: &mut String) {
+    match bind {
+        Bind::None => out.push_str(tr(lang, "key.keyboard.unknown", "Not Bound")),
+        Bind::Mouse(0) => out.push_str(tr(lang, "key.mouse.left", "Left Button")),
+        Bind::Mouse(1) => out.push_str(tr(lang, "key.mouse.right", "Right Button")),
+        Bind::Mouse(2) => out.push_str(tr(lang, "key.mouse.middle", "Middle Button")),
+        Bind::Mouse(index) => {
+            number.clear();
+            let _ = write!(number, "{}", u32::from(index) + 1);
+            compose(out, tr(lang, "key.mouse", "Button %1$s"), &[number]);
+        }
+        Bind::Key(code) => write_key_label(out, code),
+    }
+}
+
+/// What a click or key did, for the pause menu to apply and save.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Outcome {
+    None,
+    /// An option changed; apply it.
+    Changed,
+    /// A page closed; apply and save.
+    Saved,
+    /// The Options page closed: back to the game menu, apply and save.
+    Exit,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Hit {
+    Item(Item, Rect),
+    BindKey(BindRef),
+    BindReset(BindRef),
+    Language(usize),
+    Done,
+    ResetKeys,
+    FontSettings,
+}
+
+#[derive(Debug)]
+pub struct OptionsScreen {
+    page: Page,
+    scroll: f32,
+    dragging: Option<Opt>,
+    capture: Option<BindRef>,
+    binds: Vec<BindRow>,
+    languages: Vec<(String, String)>,
+    selected_language: Option<usize>,
+    lang: Lang,
+    texts: Texts,
+}
+
+impl Default for OptionsScreen {
+    fn default() -> Self {
+        Self {
+            page: Page::Options,
+            scroll: 0.0,
+            dragging: None,
+            capture: None,
+            binds: Vec::new(),
+            languages: Vec::new(),
+            selected_language: None,
+            lang: Lang::new(),
+            texts: Texts::default(),
+        }
+    }
+}
+
+fn list_bounds(height: f32) -> (f32, f32) {
+    (HEADER, (height - FOOTER).max(HEADER))
+}
+
+fn column(row: Row, which: usize, x: f32, y: f32) -> Option<(Item, Rect)> {
+    let left = |item| Some((item, Rect::new(x - 155.0, y, HALF_W, BUTTON_H)));
+    let right = |item| Some((item, Rect::new(x + 5.0, y, HALF_W, BUTTON_H)));
+    match (row, which) {
+        (Row::Pair(item, _), 0) | (Row::Left(item), 0) => left(item),
+        (Row::Pair(_, item), 1) => right(item),
+        (Row::Wide(item), 0) => Some((item, Rect::new(x - 155.0, y, WIDE_W, BUTTON_H))),
+        _ => None,
+    }
+}
+
+impl OptionsScreen {
+    pub fn set_language(&mut self, lang: Lang) {
+        self.lang = lang;
+    }
+
+    pub fn tr<'a>(&'a self, key: &str, fallback: &'a str) -> &'a str {
+        tr(&self.lang, key, fallback)
+    }
+
+    /// Opens a page from the start of its list.
+    pub fn open(&mut self, page: Page, options: &GameOptions) {
+        self.page = page;
+        self.scroll = 0.0;
+        self.dragging = None;
+        self.capture = None;
+        match page {
+            Page::KeyBinds => self.binds = bind_rows(&self.lang),
+            Page::Language => {
+                self.languages = available_languages();
+                let current = v774_settings::locale(options);
+                self.selected_language = self
+                    .languages
+                    .iter()
+                    .position(|(code, _)| code.eq_ignore_ascii_case(&current));
+            }
+            _ => {}
+        }
+    }
+
+    fn row_height(&self) -> f32 {
+        if self.page == Page::Language {
+            LANGUAGE_ROW
+        } else {
+            ROW
+        }
+    }
+
+    fn row_count(&self) -> usize {
+        match self.page {
+            Page::KeyBinds => self.binds.len(),
+            Page::Language => self.languages.len(),
+            page => page.rows().len(),
+        }
+    }
+
+    fn max_scroll(&self, height: f32) -> f32 {
+        let (top, bottom) = list_bounds(height);
+        let content = self.row_count() as f32 * self.row_height() + LIST_PAD * 2.0;
+        (content - (bottom - top)).max(0.0)
+    }
+
+    fn row_y(&self, index: usize) -> f32 {
+        HEADER + LIST_PAD + index as f32 * self.row_height() - self.scroll
+    }
+
+    pub fn scroll(&mut self, notches: i32, size: (f32, f32)) {
+        let max = self.max_scroll(size.1);
+        self.scroll = (self.scroll - notches as f32 * SCROLL_STEP).clamp(0.0, max);
+    }
+
+    fn footer(&self, (w, h): (f32, f32)) -> [Option<(Hit, Rect)>; 2] {
+        let x = (w / 2.0).floor();
+        let y = h - FOOTER + ((FOOTER - BUTTON_H) / 2.0).floor();
+        let left = Rect::new(x - 155.0, y, HALF_W, BUTTON_H);
+        let right = Rect::new(x + 5.0, y, HALF_W, BUTTON_H);
+        match self.page {
+            Page::KeyBinds => [Some((Hit::ResetKeys, left)), Some((Hit::Done, right))],
+            Page::Language => [Some((Hit::FontSettings, left)), Some((Hit::Done, right))],
+            _ => [
+                Some((Hit::Done, Rect::new(x - DONE_W / 2.0, y, DONE_W, BUTTON_H))),
+                None,
+            ],
+        }
+    }
+
+    fn hit(&self, cursor: (f32, f32), size: (f32, f32)) -> Option<Hit> {
+        for (hit, rect) in self.footer(size).into_iter().flatten() {
+            if rect.contains(cursor) {
+                return Some(hit);
+            }
+        }
+        let (top, bottom) = list_bounds(size.1);
+        if cursor.1 < top || cursor.1 >= bottom {
+            return None;
+        }
+        let x = (size.0 / 2.0).floor();
+        for index in 0..self.row_count() {
+            let y = self.row_y(index);
+            match self.page {
+                Page::KeyBinds => {
+                    let BindRow::Bind { which, .. } = &self.binds[index] else {
+                        continue;
+                    };
+                    let (key, reset) = bind_rects(x, y);
+                    if key.contains(cursor) {
+                        return Some(Hit::BindKey(*which));
+                    }
+                    if reset.contains(cursor) {
+                        return Some(Hit::BindReset(*which));
+                    }
+                }
+                Page::Language => {
+                    if language_rect(x, y).contains(cursor) {
+                        return Some(Hit::Language(index));
+                    }
+                }
+                page => {
+                    let row = page.rows()[index];
+                    for which in 0..2 {
+                        if let Some((item, rect)) = column(row, which, x, y)
+                            && rect.contains(cursor)
+                        {
+                            return Some(Hit::Item(item, rect));
+                        }
+                    }
+                }
+            }
+        }
+        None
+    }
+
+    fn after_change(opt: Opt, options: &mut GameOptions) {
+        if opt.in_quality_section() {
+            options.modern.set(Setting::GraphicsPreset, 3.0);
+        }
+    }
+
+    /// Left (or other) mouse button press at `cursor` (GUI units).
+    pub fn press(
+        &mut self,
+        button: MouseButton,
+        cursor: (f32, f32),
+        size: (f32, f32),
+        options: &mut GameOptions,
+    ) -> Outcome {
+        if let Some(which) = self.capture.take() {
+            if let Some(bind) = Bind::mouse(button) {
+                which.set(options, bind);
+            }
+            return Outcome::Changed;
+        }
+        if button != MouseButton::Left {
+            return Outcome::None;
+        }
+        let Some(hit) = self.hit(cursor, size) else {
+            return Outcome::None;
+        };
+        match hit {
+            Hit::Done => self.back(options),
+            Hit::ResetKeys => {
+                options.keys.reset_all();
+                options.modern.reset_binds();
+                Outcome::Changed
+            }
+            Hit::FontSettings => {
+                let outcome = self.apply_language(options);
+                self.open(Page::Font, options);
+                outcome
+            }
+            Hit::BindKey(which) => {
+                self.capture = Some(which);
+                Outcome::None
+            }
+            Hit::BindReset(which) => {
+                which.set(options, which.default_bind());
+                Outcome::Changed
+            }
+            Hit::Language(index) => {
+                self.selected_language = Some(index);
+                Outcome::None
+            }
+            Hit::Item(Item::Link(page), _) => {
+                self.open(page, options);
+                Outcome::None
+            }
+            Hit::Item(Item::Off(..) | Item::Device, _) => Outcome::None,
+            Hit::Item(Item::Opt(opt), rect) => {
+                if opt.slider(options).is_some() {
+                    self.dragging = Some(opt);
+                    opt.set_slider(options, slider_t(rect, cursor.0));
+                } else {
+                    opt.press(options);
+                }
+                Self::after_change(opt, options);
+                Outcome::Changed
+            }
+        }
+    }
+
+    pub fn drag(
+        &mut self,
+        cursor: (f32, f32),
+        size: (f32, f32),
+        options: &mut GameOptions,
+    ) -> Outcome {
+        let Some(opt) = self.dragging else {
+            return Outcome::None;
+        };
+        let x = (size.0 / 2.0).floor();
+        let rows = self.page.rows();
+        for (index, row) in rows.iter().enumerate() {
+            for which in 0..2 {
+                if let Some((Item::Opt(found), rect)) = column(*row, which, x, self.row_y(index))
+                    && found == opt
+                {
+                    let before = opt.slider(options);
+                    opt.set_slider(options, slider_t(rect, cursor.0));
+                    if opt.slider(options) == before {
+                        return Outcome::None;
+                    }
+                    Self::after_change(opt, options);
+                    return Outcome::Changed;
+                }
+            }
+        }
+        Outcome::None
+    }
+
+    pub fn release(&mut self) {
+        self.dragging = None;
+    }
+
+    /// A key press while the screen is open. Esc goes back a page (or, while
+    /// a bind waits for a key, clears that bind).
+    pub fn key(&mut self, code: KeyCode, options: &mut GameOptions) -> Outcome {
+        if let Some(which) = self.capture.take() {
+            let bind = if code == KeyCode::Escape {
+                Some(Bind::None)
+            } else {
+                Bind::key(code)
+            };
+            if let Some(bind) = bind {
+                which.set(options, bind);
+            }
+            return Outcome::Changed;
+        }
+        if code == KeyCode::Escape {
+            return self.back(options);
+        }
+        Outcome::None
+    }
+
+    fn apply_language(&mut self, options: &mut GameOptions) -> Outcome {
+        let Some((code, _)) = self
+            .selected_language
+            .and_then(|index| self.languages.get(index))
+        else {
+            return Outcome::None;
+        };
+        if code.eq_ignore_ascii_case(&options.lang) {
+            return Outcome::None;
+        }
+        options.lang = v774_settings::shared_lang(code);
+        Outcome::Saved
+    }
+
+    fn back(&mut self, options: &mut GameOptions) -> Outcome {
+        self.dragging = None;
+        self.capture = None;
+        if self.page == Page::Language {
+            self.apply_language(options);
+        }
+        match self.page.parent() {
+            Some(parent) => {
+                self.open(parent, options);
+                Outcome::Saved
+            }
+            None => Outcome::Exit,
+        }
+    }
+
+    pub fn draw(&mut self, ui: &mut Ui, cursor: (f32, f32), options: &GameOptions) {
+        let (w, h) = ui.size();
+        let x = (w / 2.0).floor();
+        let (top, bottom) = list_bounds(h);
+        let max = self.max_scroll(h);
+        self.scroll = self.scroll.clamp(0.0, max);
+        let in_list = cursor.1 >= top && cursor.1 < bottom;
+        let (key, fallback) = self.page.title();
+        let title = tr(&self.lang, key, fallback);
+        centred(ui, w, ((HEADER - 9.0) / 2.0).floor(), title, WHITE);
+        ui.rect(0.0, top - 1.0, w, 1.0, rgba(0x000000, 0.5), 0.0);
+        ui.rect(0.0, top, w, 1.0, rgba(0xffffff, 0.15), 0.0);
+        ui.rect(0.0, bottom - 1.0, w, 1.0, rgba(0x000000, 0.5), 0.0);
+        ui.rect(0.0, bottom, w, 1.0, rgba(0xffffff, 0.15), 0.0);
+        ui.set_clip(Some((0.0, top, w, bottom - top)));
+        let row_h = self.row_height();
+        for index in 0..self.row_count() {
+            let y = self.row_y(index);
+            if y + row_h < top || y > bottom {
+                continue;
+            }
+            match self.page {
+                Page::KeyBinds => self.draw_bind_row(ui, index, x, y, cursor, in_list, options),
+                Page::Language => self.draw_language_row(ui, index, x, y, cursor, in_list),
+                page => self.draw_row(ui, page.rows()[index], x, y, cursor, in_list, options),
+            }
+        }
+        ui.set_clip(None);
+        if max > 0.0 {
+            let track = bottom - top;
+            let thumb = (track * track / (track + max)).clamp(32.0, track);
+            let thumb_y = top + (track - thumb) * self.scroll / max;
+            let bar_x = x + 160.0;
+            ui.rect(bar_x, top, 6.0, track, rgba(0x000000, 0.6), 0.0);
+            ui.rect(bar_x, thumb_y, 6.0, thumb, rgba(0x808080, 1.0), 0.0);
+            ui.rect(bar_x, thumb_y, 5.0, thumb - 1.0, rgba(0xc0c0c0, 1.0), 0.0);
+        }
+        for (hit, rect) in self.footer((w, h)).into_iter().flatten() {
+            let (key, fallback) = match hit {
+                Hit::ResetKeys => ("controls.resetAll", "Reset Keys"),
+                Hit::FontSettings => Page::Font.link(),
+                _ => ("gui.done", "Done"),
+            };
+            let label = tr(&self.lang, key, fallback);
+            draw_button(ui, rect, label, true, rect.contains(cursor), TEXT);
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn draw_row(
+        &mut self,
+        ui: &mut Ui,
+        row: Row,
+        x: f32,
+        y: f32,
+        cursor: (f32, f32),
+        in_list: bool,
+        options: &GameOptions,
+    ) {
+        if let Row::Header(key, fallback) = row {
+            let text = tr(&self.lang, key, fallback);
+            centred(ui, ui.size().0, y + 6.0, text, WHITE);
+            return;
+        }
+        for which in 0..2 {
+            let Some((item, rect)) = column(row, which, x, y) else {
+                continue;
+            };
+            let hover = in_list && rect.contains(cursor);
+            match item {
+                Item::Link(page) => {
+                    let (key, fallback) = page.link();
+                    draw_button(ui, rect, tr(&self.lang, key, fallback), true, hover, TEXT);
+                }
+                Item::Off(key, fallback) => {
+                    draw_button(ui, rect, tr(&self.lang, key, fallback), false, false, TEXT);
+                }
+                Item::Device => {
+                    let Texts { out, .. } = &mut self.texts;
+                    out.clear();
+                    generic(
+                        out,
+                        &self.lang,
+                        tr(&self.lang, "options.audioDevice", "Device"),
+                        tr(&self.lang, "options.audioDevice.default", "System Default"),
+                    );
+                    draw_button(ui, rect, out, false, false, TEXT);
+                }
+                Item::Opt(opt) => {
+                    write_label(opt, options, &self.lang, &mut self.texts);
+                    let label = self.texts.out.as_str();
+                    match opt.slider(options) {
+                        Some(t) => {
+                            let active = hover || self.dragging == Some(opt);
+                            draw_frame(ui, rect, false, true);
+                            let knob =
+                                Rect::new(rect.x + t * (rect.w - KNOB_W), rect.y, KNOB_W, rect.h);
+                            draw_frame(ui, knob, active, true);
+                            draw_label(ui, rect, label, active, true, TEXT);
+                        }
+                        None => draw_button(ui, rect, label, true, hover, TEXT),
+                    }
+                }
+            }
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn draw_bind_row(
+        &mut self,
+        ui: &mut Ui,
+        index: usize,
+        x: f32,
+        y: f32,
+        cursor: (f32, f32),
+        in_list: bool,
+        options: &GameOptions,
+    ) {
+        match &self.binds[index] {
+            BindRow::Header(category) => {
+                let (key, fallback) = category.translation();
+                let text = tr(&self.lang, key, fallback);
+                centred(ui, ui.size().0, y + 6.0, text, WHITE);
+            }
+            BindRow::Bind {
+                which,
+                key,
+                fallback,
+            } => {
+                let which = *which;
+                let name = tr(&self.lang, key, fallback);
+                let text_y = y + ((BUTTON_H - ui.line_height(TEXT_SIZE)) / 2.0).floor();
+                ui.text(
+                    x - 155.0,
+                    text_y,
+                    name,
+                    TEXT_SIZE,
+                    Weight::Regular,
+                    rgb(WHITE),
+                );
+                let (key_rect, reset_rect) = bind_rects(x, y);
+                let Texts { out, a, .. } = &mut self.texts;
+                out.clear();
+                let capturing = self.capture == Some(which);
+                if capturing {
+                    out.push_str("> ");
+                }
+                write_bind(which.get(options), &self.lang, out, a);
+                if capturing {
+                    out.push_str(" <");
+                }
+                let color = if capturing {
+                    CAPTURE
+                } else if bind_conflicts(which, options) {
+                    CONFLICT
+                } else {
+                    TEXT
+                };
+                let hover = in_list && key_rect.contains(cursor);
+                draw_button(ui, key_rect, out, true, hover, color);
+                let changed = which.get(options) != which.default_bind();
+                let reset = tr(&self.lang, "controls.reset", "Reset");
+                let hover = in_list && reset_rect.contains(cursor);
+                draw_button(ui, reset_rect, reset, changed, hover && changed, TEXT);
+            }
+        }
+    }
+
+    fn draw_language_row(
+        &mut self,
+        ui: &mut Ui,
+        index: usize,
+        x: f32,
+        y: f32,
+        cursor: (f32, f32),
+        in_list: bool,
+    ) {
+        let rect = language_rect(x, y);
+        if self.selected_language == Some(index) {
+            ui.stroke(rect.x, rect.y, rect.w, rect.h, rgb(WHITE), 0.0, 1.0);
+            ui.rect(
+                rect.x + 1.0,
+                rect.y + 1.0,
+                rect.w - 2.0,
+                rect.h - 2.0,
+                rgba(0x000000, 1.0),
+                0.0,
+            );
+        } else if in_list && rect.contains(cursor) {
+            ui.stroke(rect.x, rect.y, rect.w, rect.h, rgb(0x808080), 0.0, 1.0);
+        }
+        let name = &self.languages[index].1;
+        centred(ui, ui.size().0, y + 4.0, name, WHITE);
+    }
+}
+
+fn bind_rects(x: f32, y: f32) -> (Rect, Rect) {
+    (
+        Rect::new(x + 5.0, y, 95.0, BUTTON_H),
+        Rect::new(x + 105.0, y, 50.0, BUTTON_H),
+    )
+}
+
+fn language_rect(x: f32, y: f32) -> Rect {
+    Rect::new(x - 110.0, y, 220.0, LANGUAGE_ROW - 2.0)
+}
+
+fn slider_t(rect: Rect, x: f32) -> f32 {
+    ((x - rect.x - KNOB_W / 2.0) / (rect.w - KNOB_W)).clamp(0.0, 1.0)
+}
+
+fn centred(ui: &mut Ui, width: f32, y: f32, text: &str, color: u32) {
+    let w = ui.text_width(text, TEXT_SIZE, Weight::Regular);
+    ui.text(
+        (width / 2.0 - w / 2.0).floor(),
+        y,
+        text,
+        TEXT_SIZE,
+        Weight::Regular,
+        rgb(color),
+    );
+}
+
+pub fn draw_frame(ui: &mut Ui, rect: Rect, hover: bool, enabled: bool) {
+    ui.stroke(
+        rect.x - 1.0,
+        rect.y - 1.0,
+        rect.w + 2.0,
+        rect.h + 2.0,
+        rgba(0, 0.5),
+        0.0,
+        1.0,
+    );
+    let fill = match (enabled, hover) {
+        (false, _) => rgba(0x2a2a2a, 0.6),
+        (true, false) => rgba(0x3a3a3a, 0.8),
+        (true, true) => rgba(0x4a4a4a, 0.9),
+    };
+    ui.rect(rect.x, rect.y, rect.w, rect.h, fill, 0.0);
+}
+
+pub fn draw_label(ui: &mut Ui, rect: Rect, label: &str, hover: bool, enabled: bool, color: u32) {
+    let width = ui.text_width(label, TEXT_SIZE, Weight::Regular);
+    let x = rect.x + ((rect.w - width) / 2.0).floor();
+    let y = rect.y + ((rect.h - ui.line_height(TEXT_SIZE)) / 2.0).floor();
+    let color = match (enabled, hover) {
+        (false, _) => DISABLED,
+        (true, true) if color == TEXT => HOVER,
+        _ => color,
+    };
+    ui.text(x, y, label, TEXT_SIZE, Weight::Regular, rgb(color));
+}
+
+pub fn draw_button(ui: &mut Ui, rect: Rect, label: &str, enabled: bool, hover: bool, color: u32) {
+    draw_frame(ui, rect, hover, enabled);
+    draw_label(ui, rect, label, hover, enabled, color);
+}
+
+/// The languages of the player's 1.21.11 assets as (locale code, shown name),
+/// sorted by code; English only when the assets cannot be read.
+fn available_languages() -> Vec<(String, String)> {
+    let load = || -> mako_assets::Result<Vec<mako_assets::LanguageInfo>> {
+        let dir = MinecraftDir::locate()?;
+        let mut jar = dir.version(crate::v774_game::VERSION_ID)?;
+        let index = dir.asset_index_for_version(crate::v774_game::VERSION_ID)?;
+        let store = dir.asset_store(&index)?;
+        mako_assets::languages(&mut jar, &store)
+    };
+    let infos = match load() {
+        Ok(list) => list,
+        Err(error) => {
+            log::warn!("cannot list the 1.21.11 languages, only English is offered: {error}");
+            vec![mako_assets::LanguageInfo::english()]
+        }
+    };
+    let mut list: Vec<(String, String)> = Vec::with_capacity(infos.len());
+    for info in infos {
+        let code = info.code.to_ascii_lowercase();
+        if list.iter().any(|(c, _)| *c == code) {
+            continue;
+        }
+        list.push((code, info.display()));
+    }
+    list.sort_by(|a, b| a.0.cmp(&b.0));
+    list
+}
+
+/// The 1.21.11 translations for a locale: English with the locale on top.
+pub fn load_translations(code: &str) -> Lang {
+    let code = code.to_ascii_lowercase();
+    let load = || -> mako_assets::Result<Lang> {
+        let dir = MinecraftDir::locate()?;
+        let mut jar = dir.version(crate::v774_game::VERSION_ID)?;
+        let index = dir.asset_index_for_version(crate::v774_game::VERSION_ID)?;
+        let store = dir.asset_store(&index)?;
+        let mut lang = mako_assets::read_language_json(&mut jar, &store, "en_us")?;
+        if code != "en_us" {
+            match mako_assets::read_language_json(&mut jar, &store, &code) {
+                Ok(overlay) => lang.extend(overlay),
+                Err(error) => log::warn!("cannot load language {code}, using English: {error}"),
+            }
+        }
+        Ok(lang)
+    };
+    load().unwrap_or_else(|error| {
+        log::warn!("1.21.11 translations unavailable: {error}");
+        Lang::new()
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SIZE: (f32, f32) = (427.0, 240.0);
+
+    fn screen(page: Page) -> OptionsScreen {
+        let mut screen = OptionsScreen {
+            page,
+            ..OptionsScreen::default()
+        };
+        if page == Page::KeyBinds {
+            screen.binds = bind_rows(&screen.lang);
+        }
+        screen
+    }
+
+    fn rect_of(screen: &OptionsScreen, wanted: Item) -> Rect {
+        let x = (SIZE.0 / 2.0).floor();
+        for (index, row) in screen.page.rows().iter().enumerate() {
+            for which in 0..2 {
+                if let Some((item, rect)) = column(*row, which, x, screen.row_y(index))
+                    && item == wanted
+                {
+                    return rect;
+                }
+            }
+        }
+        panic!("{wanted:?} is not on {:?}", screen.page);
+    }
+
+    fn click(screen: &mut OptionsScreen, item: Item, options: &mut GameOptions) -> Outcome {
+        // Scroll the row into view first, as a player would.
+        let rect = rect_of(screen, item);
+        let max = screen.max_scroll(SIZE.1);
+        screen.scroll = (screen.scroll + rect.y - HEADER - LIST_PAD).clamp(0.0, max);
+        let rect = rect_of(screen, item);
+        let at = (rect.x + rect.w / 2.0, rect.y + rect.h / 2.0);
+        screen.press(MouseButton::Left, at, SIZE, options)
+    }
+
+    fn label(opt: Opt, options: &GameOptions) -> String {
+        let mut texts = Texts::default();
+        write_label(opt, options, &Lang::new(), &mut texts);
+        texts.out
+    }
+
+    #[test]
+    fn compose_fills_vanilla_patterns() {
+        let mut out = String::new();
+        compose(&mut out, "%s: %s%%", &["Music", "40"]);
+        assert_eq!(out, "Music: 40%");
+        out.clear();
+        compose(&mut out, "Button %1$s", &["4"]);
+        assert_eq!(out, "Button 4");
+    }
+
+    #[test]
+    fn labels_match_vanilla_texts() {
+        let mut options = GameOptions::default();
+        assert_eq!(label(Opt::Fov, &options), "FOV: Normal");
+        assert_eq!(
+            label(Opt::RenderDistance, &options),
+            "Render Distance: 12 Chunks"
+        );
+        assert_eq!(label(Opt::MaxFps, &options), "Max Framerate: 120 fps");
+        assert_eq!(label(Opt::Vsync, &options), "VSync: ON");
+        assert_eq!(label(Opt::SmoothLighting, &options), "Smooth Lighting: ON");
+        assert_eq!(label(Opt::Sensitivity, &options), "Sensitivity: 100%");
+        assert_eq!(
+            label(Opt::M(Setting::BiomeBlend), &options),
+            "Biome Blend: 5x5 (Normal)"
+        );
+        assert_eq!(
+            label(Opt::M(Setting::SimulationDistance), &options),
+            "Simulation Distance: 12 Chunks"
+        );
+        assert_eq!(
+            label(Opt::M(Setting::EntityDistance), &options),
+            "Entity Distance: 100%"
+        );
+        assert_eq!(
+            label(Opt::M(Setting::ChunkFade), &options),
+            "Chunk Fade: 0.75 second(s)"
+        );
+        assert_eq!(
+            label(Opt::M(Setting::ToggleCrouch), &options),
+            "Sneak: Hold"
+        );
+        assert_eq!(label(Opt::ChatWidth, &options), "Width: 320px");
+        assert_eq!(
+            label(Opt::M(Setting::VolumeMaster), &options),
+            "Master Volume: 100%"
+        );
+        options.modern.set(Setting::VolumeMusic, 0.0);
+        assert_eq!(label(Opt::M(Setting::VolumeMusic), &options), "Music: OFF");
+        options.max_fps = UNLIMITED_FPS;
+        assert_eq!(label(Opt::MaxFps, &options), "Max Framerate: Unlimited");
+        options.render_distance = 48;
+        assert_eq!(
+            label(Opt::RenderDistance, &options),
+            "Render Distance: 32 Chunks"
+        );
+        assert_eq!(
+            label(Opt::M(Setting::GraphicsPreset), &options),
+            "Preset: Fancy"
+        );
+    }
+
+    #[test]
+    fn links_open_pages_and_done_goes_back_then_exits() {
+        let mut options = GameOptions::default();
+        let mut screen = OptionsScreen::default();
+        assert_eq!(
+            click(&mut screen, Item::Link(Page::Video), &mut options),
+            Outcome::None
+        );
+        assert_eq!(screen.page, Page::Video);
+        assert_eq!(screen.key(KeyCode::Escape, &mut options), Outcome::Saved);
+        assert_eq!(screen.page, Page::Options);
+        click(&mut screen, Item::Link(Page::Controls), &mut options);
+        click(&mut screen, Item::Link(Page::Mouse), &mut options);
+        assert_eq!(screen.key(KeyCode::Escape, &mut options), Outcome::Saved);
+        assert_eq!(screen.page, Page::Controls);
+        screen.key(KeyCode::Escape, &mut options);
+        assert_eq!(screen.key(KeyCode::Escape, &mut options), Outcome::Exit);
+    }
+
+    #[test]
+    fn buttons_change_options_and_quality_changes_make_the_preset_custom() {
+        let mut options = GameOptions::default();
+        let mut screen = screen(Page::Video);
+        let outcome = click(&mut screen, o(Opt::Vsync), &mut options);
+        assert_eq!(outcome, Outcome::Changed);
+        assert!(!options.vsync);
+        click(&mut screen, o(Opt::SmoothLighting), &mut options);
+        assert_eq!(options.smooth_lighting, SmoothLighting::Off);
+        assert_eq!(options.modern.int(Setting::GraphicsPreset), 3);
+        click(&mut screen, m(Setting::GraphicsPreset), &mut options);
+        assert_eq!(options.modern.int(Setting::GraphicsPreset), 0);
+        assert_eq!(options.render_distance, 8);
+    }
+
+    #[test]
+    fn sliders_follow_the_mouse() {
+        let mut options = GameOptions::default();
+        let mut screen = screen(Page::Video);
+        screen.scroll = 0.0;
+        let rect = rect_of(&screen, o(Opt::RenderDistance));
+        let y = rect.y + 5.0;
+        screen.press(
+            MouseButton::Left,
+            (rect.x + rect.w - 1.0, y),
+            SIZE,
+            &mut options,
+        );
+        assert_eq!(options.render_distance, 32);
+        screen.drag((rect.x, y), SIZE, &mut options);
+        assert_eq!(options.render_distance, 2);
+        screen.release();
+        screen.drag((rect.x + rect.w, y), SIZE, &mut options);
+        assert_eq!(options.render_distance, 2, "no drag after release");
+    }
+
+    #[test]
+    fn key_binds_capture_keys_and_esc_unbinds() {
+        let mut options = GameOptions::default();
+        let mut screen = screen(Page::KeyBinds);
+        screen.capture = Some(BindRef::Modern(ModernBind::SwapOffhand));
+        assert_eq!(screen.key(KeyCode::KeyR, &mut options), Outcome::Changed);
+        assert_eq!(
+            options.modern.bind(ModernBind::SwapOffhand),
+            Bind::Key(KeyCode::KeyR)
+        );
+        screen.capture = Some(BindRef::Shared(Action::Jump));
+        screen.key(KeyCode::Escape, &mut options);
+        assert_eq!(options.keys.get(Action::Jump), Bind::None);
+        assert_eq!(screen.page, Page::KeyBinds, "Esc only cleared the bind");
+        screen.capture = Some(BindRef::Shared(Action::Attack));
+        screen.press(MouseButton::Back, (0.0, 0.0), SIZE, &mut options);
+        assert_eq!(options.keys.get(Action::Attack), Bind::Mouse(3));
+    }
+
+    #[test]
+    fn bind_list_has_every_category_in_vanilla_order_and_no_stream_binds() {
+        let rows = bind_rows(&Lang::new());
+        let headers: Vec<BindCategory> = rows
+            .iter()
+            .filter_map(|row| match row {
+                BindRow::Header(category) => Some(*category),
+                BindRow::Bind { .. } => None,
+            })
+            .collect();
+        assert_eq!(headers, BindCategory::ALL.to_vec());
+        assert!(!rows.iter().any(|row| matches!(
+            row,
+            BindRow::Bind {
+                which: BindRef::Shared(Action::StreamStartStop),
+                ..
+            }
+        )));
+        let options = GameOptions::default();
+        assert!(!bind_conflicts(BindRef::Shared(Action::Forward), &options));
+    }
+
+    #[test]
+    fn scrolling_stays_inside_the_list() {
+        let mut screen = screen(Page::Video);
+        screen.scroll(-100, SIZE);
+        let max = screen.max_scroll(SIZE.1);
+        assert!(max > 0.0);
+        assert_eq!(screen.scroll, max);
+        screen.scroll(100, SIZE);
+        assert_eq!(screen.scroll, 0.0);
+    }
+
+    #[test]
+    fn drawing_every_page_works() {
+        let options = GameOptions::default();
+        let mut ui = Ui::new();
+        for page in [
+            Page::Options,
+            Page::Online,
+            Page::Skin,
+            Page::Sounds,
+            Page::Video,
+            Page::Controls,
+            Page::Mouse,
+            Page::KeyBinds,
+            Page::Font,
+            Page::Chat,
+            Page::Accessibility,
+        ] {
+            let mut screen = screen(page);
+            ui.begin(1280, 720, 3.0);
+            screen.draw(&mut ui, (10.0, 10.0), &options);
+        }
+    }
+}

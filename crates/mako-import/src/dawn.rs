@@ -7,7 +7,7 @@ use crate::hud::Screen;
 use crate::mods::{Column, RawMod, map_mods};
 use crate::options::{self, KeyMode};
 use crate::reader::{Scan, read_text, valid_name};
-use crate::report::{Client, ImportReport, Install, Reason, Unmapped, enable_all, note};
+use crate::report::{ImportReport, Install, Reason, Unmapped, enable_all, note};
 use crate::servers;
 
 const DEFAULT_PROFILE: &str = "default";
@@ -23,16 +23,12 @@ pub(crate) fn import(install: &Install, report: &mut ImportReport) {
     let file = config.join("profiles").join(format!("{name}.json"));
     if let Some(Value::Object(mods)) = scan.json(&file, &label) {
         let raws = raw_mods(&mods, &mut scan.unmapped);
-        let (changes, unmapped) = map_mods(&raws, Column::Feather, Screen::default());
+        let (changes, unmapped) = map_mods(&raws, Column::Dawn, Screen::default());
         report.mod_changes = changes;
         scan.unmapped.extend(unmapped);
     }
-    if install.client == Client::Feather {
-        report.profile = Some(name);
-    }
 
-    let dawn = install.client == Client::Dawn;
-    let keys_allowed = !dawn || install.minecraft_version.as_deref() == Some(LEGACY_VERSION);
+    let keys_allowed = install.minecraft_version.as_deref() == Some(LEGACY_VERSION);
     let mut files: Vec<&str> = OPTION_FILES
         .iter()
         .copied()

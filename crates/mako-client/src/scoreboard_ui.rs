@@ -8,7 +8,7 @@ use mako_world::scoreboard::{
     ObjectiveKind, ObjectiveMode, SLOT_LIST, SLOT_SIDEBAR, SLOT_TEAM_FIRST, Scoreboard,
 };
 use mako_world::{PlayerInfo, PlayerList, SkinModel};
-use rustc_hash::FxHashSet;
+use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::chat::{self, Format, Span};
 use crate::font::{BitmapFont, LINE};
@@ -337,7 +337,7 @@ fn fitted(wanted: f32, room: f32) -> f32 {
     }
 }
 
-fn ping_text(ping: i32) -> String {
+pub(crate) fn ping_text(ping: i32) -> String {
     if ping < 0 {
         "--".to_string()
     } else {
@@ -345,7 +345,7 @@ fn ping_text(ping: i32) -> String {
     }
 }
 
-fn ping_color(ping: i32) -> u32 {
+pub(crate) fn ping_color(ping: i32) -> u32 {
     match ping {
         0..=99 => 0x55ff55,
         100..=199 => YELLOW,
@@ -416,6 +416,11 @@ impl TabList {
             return;
         }
         self.key = Some(key);
+        let previous_faces: FxHashMap<_, _> = self
+            .entries
+            .iter()
+            .filter_map(|entry| Some((entry.skin_url.as_ref()?.clone(), entry.face?)))
+            .collect();
         let objective = board.objective_in_slot(SLOT_LIST);
         self.hearts = objective.map(|(_, o)| o.kind == ObjectiveKind::Hearts);
         let mut sorted: Vec<&PlayerInfo> = players.iter().collect();
@@ -440,6 +445,10 @@ impl TabList {
                 self.max_score = self.max_score.max(shown);
             }
             if index < TAB_MAX_PLAYERS {
+                let skin_url = info.textures.as_ref().and_then(|t| t.skin_url.clone());
+                let face = skin_url
+                    .as_ref()
+                    .and_then(|url| previous_faces.get(url).copied());
                 self.entries.push(TabEntry {
                     name,
                     badge,
@@ -447,8 +456,8 @@ impl TabList {
                     ping: info.ping,
                     score,
                     model: info.skin_model(),
-                    skin_url: info.textures.as_ref().and_then(|t| t.skin_url.clone()),
-                    face: None,
+                    skin_url,
+                    face,
                 });
             }
         }
@@ -507,7 +516,9 @@ impl TabList {
             return;
         }
         for entry in &mut self.entries {
-            entry.face = entry.skin_url.as_deref().and_then(&mut slot_of);
+            if let Some(slot) = entry.skin_url.as_deref().and_then(&mut slot_of) {
+                entry.face = Some(slot);
+            }
         }
     }
 

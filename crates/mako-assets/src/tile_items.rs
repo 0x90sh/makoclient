@@ -248,8 +248,23 @@ fn banner_parts() -> Vec<Part> {
     ]
 }
 
-fn block_display() -> Value {
-    json!({})
+fn merged_display(models: &[Value]) -> Value {
+    let mut display = serde_json::Map::new();
+    for key in ["gui", "thirdperson", "firstperson"] {
+        let found = models
+            .iter()
+            .find_map(|model| model.get("display")?.get(key));
+        if let Some(found) = found {
+            display.insert(key.to_string(), found.clone());
+        }
+    }
+    display
+        .entry("thirdperson")
+        .or_insert_with(|| json!({"rotation": [10, -45, 170], "translation": [0, 1.5, -2.75], "scale": [0.375, 0.375, 0.375]}));
+    display.entry("firstperson").or_insert_with(
+        || json!({"rotation": [0, -135, 25], "translation": [0, 4, 2], "scale": [0.4, 0.4, 0.4]}),
+    );
+    Value::Object(display)
 }
 
 fn bake(
@@ -285,21 +300,33 @@ fn bake(
 
 impl VersionJar {
     fn item_display(&mut self, name: &str) -> Value {
-        let path = format!("assets/minecraft/models/item/{name}.json");
-        self.read(&path)
-            .ok()
-            .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
-            .and_then(|json| json.get("display").cloned())
-            .filter(|display| display.get("gui").is_some())
-            .map(|mut display| {
-                if name.starts_with("skull_") {
-                    let scale = SKULL_GUI_SCALE;
-                    display["gui"]["scale"] = json!([scale, scale, scale]);
-                    display["gui"]["translation"] = json!([0.0, -4.0 * scale, 0.0]);
-                }
-                display
-            })
-            .unwrap_or_else(block_display)
+        let mut models = Vec::new();
+        let mut path = format!("item/{name}");
+        while models.len() < 4 {
+            let Some(model) = self
+                .read(&format!("assets/minecraft/models/{path}.json"))
+                .ok()
+                .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+            else {
+                break;
+            };
+            let parent = model
+                .get("parent")
+                .and_then(Value::as_str)
+                .map(|parent| parent.trim_start_matches("minecraft:").to_string());
+            models.push(model);
+            match parent {
+                Some(parent) if !parent.contains("..") => path = parent,
+                _ => break,
+            }
+        }
+        let mut display = merged_display(&models);
+        if name.starts_with("skull_") && display.get("gui").is_some() {
+            let scale = SKULL_GUI_SCALE;
+            display["gui"]["scale"] = json!([scale, scale, scale]);
+            display["gui"]["translation"] = json!([0.0, -4.0 * scale, 0.0]);
+        }
+        display
     }
 
     pub fn tile_item_models(&mut self, atlas: &mut [u8], models: &mut ItemModels) -> usize {
@@ -367,7 +394,8 @@ mod tests {
 
     #[test]
     fn chest_bakes_for_gui_and_hand_with_uvs_inside_its_slot() {
-        let (model, held) = bake(&chest_parts("tile_chest"), &block_display(), &icons()).unwrap();
+        let (model, held) =
+            bake(&chest_parts("tile_chest"), &merged_display(&[]), &icons()).unwrap();
         let ItemModel::Block(quads) = model else {
             panic!("expected a block model");
         };
@@ -382,8 +410,21 @@ mod tests {
     }
 
     #[test]
+    fn display_comes_from_the_parent_and_falls_back_to_a_block_in_hand() {
+        let item =
+            json!({"parent": "builtin/entity", "display": {"gui": {"scale": [0.5, 0.5, 0.5]}}});
+        let parent = json!({"display": {"thirdperson": {"scale": [0.2, 0.2, 0.2]}}});
+        let both = merged_display(&[item.clone(), parent]);
+        assert_eq!(both["thirdperson"]["scale"][0], 0.2);
+        assert_eq!(both["gui"]["scale"][0], 0.5);
+        let bare = merged_display(&[item]);
+        let held = ItemDisplay::from_json(bare.get("thirdperson"));
+        assert_eq!(held.scale, [0.375; 3]);
+    }
+
+    #[test]
     fn banner_flag_is_tinted_and_bar_is_not() {
-        let (_, held) = bake(&banner_parts(), &block_display(), &icons()).unwrap();
+        let (_, held) = bake(&banner_parts(), &merged_display(&[]), &icons()).unwrap();
         assert_eq!(held.quads.iter().filter(|q| q.tint != 255).count(), 6);
         assert_eq!(held.quads.len(), 18);
         assert!(held.frame_turned);
@@ -391,7 +432,7 @@ mod tests {
 
     #[test]
     fn banner_item_stands_on_its_pole_with_the_cloth_in_front() {
-        let (model, held) = bake(&banner_parts(), &block_display(), &icons()).unwrap();
+        let (model, held) = bake(&banner_parts(), &merged_display(&[]), &icons()).unwrap();
         let corners = || held.quads.iter().flat_map(|q| q.corners);
         let low = corners().map(|c| c[1]).fold(f32::INFINITY, f32::min);
         let high = corners().map(|c| c[1]).fold(f32::NEG_INFINITY, f32::max);
@@ -406,11 +447,16 @@ mod tests {
     fn human_skull_has_a_hat_layer() {
         let plain = bake(
             &skull_parts("tile_skeleton", false),
-            &block_display(),
+            &merged_display(&[]),
             &icons(),
         )
         .unwrap();
-        let human = bake(&skull_parts("tile_char", true), &block_display(), &icons()).unwrap();
+        let human = bake(
+            &skull_parts("tile_char", true),
+            &merged_display(&[]),
+            &icons(),
+        )
+        .unwrap();
         assert_eq!(plain.1.quads.len(), 6);
         assert_eq!(human.1.quads.len(), 12);
     }

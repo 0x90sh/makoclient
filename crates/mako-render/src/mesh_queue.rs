@@ -744,6 +744,72 @@ mod tests {
     }
 
     #[test]
+    fn sections_ahead_stay_visible_far_from_the_world_centre() {
+        // A practice server arena 900,000 blocks out: the absolute f32 frustum
+        // threw every section away for one frame in about a fifth of views.
+        let mut renderer = noop_renderer();
+        let mut uniforms = crate::frame_uniforms::FrameUniforms::new(&renderer.device_for_tests());
+        let eye = glam::DVec3::new(898_699.591, 93.62, 898_745.565);
+        let origin = eye.floor().as_ivec3();
+        let offset = (eye - origin.as_dvec3()).as_vec3();
+        let projection = glam::Mat4::perspective_rh(1.22, 1.4, 0.05, 1200.0);
+        for step in 0..360 {
+            let yaw = (step as f32).to_radians();
+            let dir = Vec3::new(-yaw.sin(), -0.1, yaw.cos()).normalize();
+            let relative = projection * glam::Mat4::look_to_rh(offset, dir, Vec3::Y);
+            let absolute = projection * glam::Mat4::look_to_rh(eye.as_vec3(), dir, Vec3::Y);
+            renderer.set_relative_view(Some(crate::world_renderer::RelativeView {
+                view_proj: relative,
+                origin,
+                eye: offset,
+            }));
+            renderer.prepare(&mut uniforms, &absolute, eye.as_vec3());
+            let ahead = eye + dir.as_dvec3() * 20.0;
+            let section = SectionPos {
+                x: (ahead.x / 16.0).floor() as i32,
+                y: (ahead.y / 16.0).floor() as i32,
+                z: (ahead.z / 16.0).floor() as i32,
+            };
+            assert!(renderer.sees(section), "yaw {step}: {section:?} culled");
+        }
+    }
+
+    #[test]
+    fn a_small_turn_ranks_the_newly_visible_sections_first() {
+        let mut renderer = noop_renderer();
+        let mut uniforms = crate::frame_uniforms::FrameUniforms::new(&renderer.device_for_tests());
+        let eye = Vec3::new(8.0, 8.0, 8.0);
+        let look = |dir: Vec3| {
+            glam::Mat4::perspective_rh(1.22, 16.0 / 9.0, 0.05, 2000.0)
+                * glam::Mat4::look_to_rh(eye, dir, Vec3::Y)
+        };
+        renderer.prepare(&mut uniforms, &look(Vec3::NEG_Z), eye);
+        let side = SectionPos {
+            x: 17,
+            y: 0,
+            z: -10,
+        };
+        let ahead = SectionPos { x: 0, y: 0, z: -30 };
+        let later = SectionPos { x: 0, y: 0, z: -31 };
+        let mut queue = MeshQueue::default();
+        queue.follow(eye, renderer.view_turns());
+        queue.push(&[side, ahead]);
+        assert_eq!(queue.pop(Some(&renderer)).map(|(pos, _)| pos), Some(ahead));
+        assert!(!renderer.sees(side));
+        let turn = 9f32.to_radians();
+        renderer.prepare(
+            &mut uniforms,
+            &look(Vec3::new(turn.sin(), 0.0, -turn.cos())),
+            eye,
+        );
+        assert!(renderer.sees(side));
+        queue.follow(eye, renderer.view_turns());
+        queue.push(&[later]);
+        assert_eq!(queue.pop(Some(&renderer)).map(|(pos, _)| pos), Some(side));
+        assert_eq!(queue.pop(Some(&renderer)).map(|(pos, _)| pos), Some(later));
+    }
+
+    #[test]
     fn mipmap_only_change_does_not_remesh() {
         let world = stone_world();
         let mut renderer = noop_renderer();

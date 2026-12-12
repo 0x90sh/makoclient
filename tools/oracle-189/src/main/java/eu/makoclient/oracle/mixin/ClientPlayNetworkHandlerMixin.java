@@ -173,7 +173,12 @@ public abstract class ClientPlayNetworkHandlerMixin {
 
 	@Inject(method = "onEntityAttach", at = @At("HEAD"))
 	private void makoOracleAttach(EntityAttachS2CPacket packet, CallbackInfo ci) {
-		Oracle.get().receivedWire(0x1B, packet);
+		Oracle.get().receivedAttach(packet);
+	}
+
+	@Inject(method = "onEntityAttach", at = @At("RETURN"))
+	private void makoOracleAfterAttach(EntityAttachS2CPacket packet, CallbackInfo ci) {
+		Oracle.get().afterAttach();
 	}
 
 	@Inject(method = "onGameStateChange", at = @At("HEAD"))

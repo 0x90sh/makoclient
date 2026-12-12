@@ -1,11 +1,15 @@
 pub mod entities;
 pub mod inventory;
+pub mod menus;
+pub mod motion;
 pub mod registry;
+pub mod sizes;
+pub mod tool;
 pub mod ui_state;
 
 use mako_protocol::v774::ConfiguredSession;
 use mako_protocol::v774::chunk::{
-    ChunkData, ChunkSection, LIGHT_ARRAY_BYTES, MAX_SECTIONS, Palette, SECTION_BIOMES,
+    ChunkData, ChunkSection, LIGHT_ARRAY_BYTES, LightData, MAX_SECTIONS, Palette, SECTION_BIOMES,
     SECTION_BLOCKS,
 };
 use mako_protocol::v774::nbt::Nbt;
@@ -16,15 +20,21 @@ use rustc_hash::FxHashMap;
 
 pub use entities::{AttributeInstance, Entity, EntityStore, MobEffect, PlayerInfo, PlayerList};
 pub use inventory::{
-    InventoryState, OpenContainer, PLAYER_MENU_SLOTS, player_inventory_slot_to_menu_index,
+    CLICK_LEFT, CLICK_RIGHT, DEFAULT_MAX_STACK, InventoryState, OpenContainer, PLAYER_MENU_SLOTS,
+    max_stack_size, menu_index_to_player_inventory_slot, player_inventory_slot_to_menu_index,
 };
+pub use menus::{MenuKind, PLAYER_STORAGE_SLOTS};
+pub use motion::{EntityPose, Motion, MotionEvent, Motions, TICK_SECONDS, wrap_degrees};
 pub use registry::{
     BlockEntry, BlockRegistry, BlockRenderClass, BlockStateInfo, EntityTypeEntry,
-    EntityTypeRegistry, ItemEntry, ItemRegistry, RegistryError, RegistryLookups,
+    EntityTypeRegistry, ItemEntry, ItemRegistry, RegistryError, RegistryLookups, ReportNames,
+    SoundEventRegistry,
 };
+pub use tool::{BlockSet, Tool, ToolRule};
 pub use ui_state::{
-    BossBar, DISPLAY_SLOT_BELOW_NAME, DISPLAY_SLOT_LIST, DISPLAY_SLOT_SIDEBAR, Objective,
-    ScoreEntry, Scoreboard, Team, TickingState, TitleState, UiState, WorldBorder,
+    BossBar, DISPLAY_SLOT_BELOW_NAME, DISPLAY_SLOT_LIST, DISPLAY_SLOT_SIDEBAR,
+    DISPLAY_SLOT_TEAM_FIRST, Objective, ScoreEntry, Scoreboard, Team, TickingState, TitleState,
+    UiState, WorldBorder,
 };
 
 pub type BlockState = u32;
@@ -84,6 +94,22 @@ impl Dimension {
             .map(|o| (o / 16) as usize)
     }
 
+    /// The section y of every light section a light update's masks name
+    /// (sky, block, and both empty masks), lowest first. Light sections run
+    /// from one below the world to one above it.
+    pub fn light_update_section_ys(self, light: &LightData) -> impl Iterator<Item = i32> {
+        let first = self.min_section_y() - 1;
+        let masks = [
+            &light.sky_mask,
+            &light.block_mask,
+            &light.empty_sky_mask,
+            &light.empty_block_mask,
+        ];
+        (0..self.light_sections())
+            .filter(move |&bit| masks.iter().any(|mask| mask_bit(mask, bit)))
+            .map(move |bit| first + bit as i32)
+    }
+
     pub fn light_section_index(self, y: i32) -> Option<(usize, usize)> {
         let base = self.min_y.checked_sub(16)?;
         let offset = y.checked_sub(base)?;
@@ -95,7 +121,10 @@ impl Dimension {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// A section's blocks. `Uniform` is used whenever all cells hold one state
+/// and a palette never keeps a state no cell uses, but the palette order may
+/// differ between equal sections: equality compares the blocks.
+#[derive(Debug, Clone)]
 pub enum Section {
     Uniform(BlockState),
     Palette {
@@ -161,6 +190,53 @@ impl Section {
         if self.get(x, y, z) == state {
             return;
         }
+        match self {
+            Self::Uniform(old) => {
+                let old = *old;
+                let mut indices = Box::new([0u8; SECTION_BLOCKS]);
+                let palette = if i == 0 {
+                    indices[1..].fill(1);
+                    vec![state, old]
+                } else {
+                    indices[i] = 1;
+                    vec![old, state]
+                };
+                *self = Self::Palette { palette, indices };
+                return;
+            }
+            Self::Palette { palette, indices } => {
+                let old = indices[i];
+                let still_used = indices[..i].contains(&old) || indices[i + 1..].contains(&old);
+                match palette.iter().position(|&s| s == state) {
+                    Some(new) => {
+                        indices[i] = new as u8;
+                        if !still_used {
+                            palette.remove(usize::from(old));
+                            for index in indices.iter_mut() {
+                                if *index > old {
+                                    *index -= 1;
+                                }
+                            }
+                            if let [only] = palette[..] {
+                                *self = Self::Uniform(only);
+                            }
+                        }
+                        return;
+                    }
+                    None if !still_used => {
+                        palette[usize::from(old)] = state;
+                        return;
+                    }
+                    None if palette.len() < SMALL_PALETTE => {
+                        indices[i] = palette.len() as u8;
+                        palette.push(state);
+                        return;
+                    }
+                    None => {}
+                }
+            }
+            Self::Direct(_) => {}
+        }
         let mut states = Box::new([AIR; SECTION_BLOCKS]);
         for yy in 0..16 {
             for zz in 0..16 {
@@ -173,6 +249,18 @@ impl Section {
         *self = Self::from_states(&states);
     }
 }
+
+impl PartialEq for Section {
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Uniform(a), Self::Uniform(b)) => a == b,
+            _ => (0..16)
+                .all(|y| (0..16).all(|z| (0..16).all(|x| self.get(x, y, z) == other.get(x, y, z)))),
+        }
+    }
+}
+
+impl Eq for Section {}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BiomeSection {
@@ -263,6 +351,13 @@ pub enum WorldError {
 fn mask_bit(mask: &[i64], bit: usize) -> bool {
     mask.get(bit / 64)
         .is_some_and(|&w| ((w as u64) & (1u64 << (bit % 64))) != 0)
+}
+
+/// Whether `apply_light_layer` would accept these arrays: one per mask bit,
+/// each a full light array.
+fn light_layer_valid(mask: &[i64], arrays: &[Vec<u8>]) -> bool {
+    let set_bits: usize = mask.iter().map(|&w| (w as u64).count_ones() as usize).sum();
+    set_bits == arrays.len() && arrays.iter().all(|a| a.len() == LIGHT_ARRAY_BYTES)
 }
 
 fn apply_light_layer(
@@ -421,6 +516,11 @@ impl World {
         self.columns.len()
     }
 
+    /// The chunk positions of every loaded column.
+    pub fn column_positions(&self) -> impl Iterator<Item = (i32, i32)> + '_ {
+        self.columns.keys().copied()
+    }
+
     pub fn is_empty(&self) -> bool {
         self.columns.is_empty()
     }
@@ -548,22 +648,26 @@ impl World {
         let Some(column) = self.columns.get_mut(&(update.chunk_x, update.chunk_z)) else {
             return Ok(false);
         };
-        let mut next_sky = column.sky_light.clone();
-        let mut next_block = column.block_light.clone();
+        let light = &update.light;
+        // Checked up front so a bad packet leaves the column untouched while
+        // the good path writes in place.
+        if !light_layer_valid(&light.sky_mask, &light.sky)
+            || !light_layer_valid(&light.block_mask, &light.block)
+        {
+            return Err(WorldError::BadLight);
+        }
         apply_light_layer(
-            &mut next_sky,
-            &update.light.sky_mask,
-            &update.light.empty_sky_mask,
-            &update.light.sky,
+            &mut column.sky_light,
+            &light.sky_mask,
+            &light.empty_sky_mask,
+            &light.sky,
         )?;
         apply_light_layer(
-            &mut next_block,
-            &update.light.block_mask,
-            &update.light.empty_block_mask,
-            &update.light.block,
+            &mut column.block_light,
+            &light.block_mask,
+            &light.empty_block_mask,
+            &light.block,
         )?;
-        column.sky_light = next_sky;
-        column.block_light = next_block;
         Ok(true)
     }
 }
@@ -713,6 +817,77 @@ mod tests {
         );
     }
 
+    /// The storage a section must use for these cells: the same variant and
+    /// palette contents `from_states` picks, whatever order writes came in.
+    fn assert_canonical(section: &Section, cells: &[BlockState; SECTION_BLOCKS]) {
+        for (i, &want) in cells.iter().enumerate() {
+            assert_eq!(section.get(i & 15, i >> 8, (i >> 4) & 15), want, "cell {i}");
+        }
+        let mut distinct: Vec<BlockState> = cells.to_vec();
+        distinct.sort_unstable();
+        distinct.dedup();
+        match section {
+            Section::Uniform(state) => assert_eq!(distinct, vec![*state]),
+            Section::Palette { palette, indices } => {
+                let mut sorted = palette.clone();
+                sorted.sort_unstable();
+                assert_eq!(sorted, distinct, "no missing or unused palette entries");
+                assert!(indices.iter().all(|&i| usize::from(i) < palette.len()));
+            }
+            Section::Direct(_) => assert!(distinct.len() > SMALL_PALETTE),
+        }
+        assert_eq!(*section, Section::from_states(cells));
+    }
+
+    #[test]
+    fn section_writes_keep_the_palette_exact() {
+        let mut cells = [AIR; SECTION_BLOCKS];
+        let mut section = Section::Uniform(AIR);
+        let mut checks = 0u32;
+        let mut put = |section: &mut Section, i: usize, state: BlockState| {
+            section.set(i & 15, i >> 8, (i >> 4) & 15, state);
+            cells[i] = state;
+            // Every write early on, then a sample: a full check is slow.
+            checks += 1;
+            if checks < 64 || checks.is_multiple_of(97) || cells.iter().all(|&c| c == state) {
+                assert_canonical(section, &cells);
+            }
+        };
+        // Uniform to a two-entry palette, at the first cell and elsewhere.
+        put(&mut section, 0, 5);
+        put(&mut section, 0, AIR);
+        assert!(matches!(section, Section::Uniform(AIR)));
+        put(&mut section, 300, 5);
+        // A state already in the palette; then the last use of a state goes.
+        put(&mut section, 301, 5);
+        put(&mut section, 300, AIR);
+        put(&mut section, 301, AIR);
+        assert!(matches!(section, Section::Uniform(AIR)));
+        // A new state replacing the last use of another reuses its entry.
+        put(&mut section, 7, 9);
+        put(&mut section, 8, 10);
+        put(&mut section, 7, 11);
+        // Removing a middle entry renumbers the ones above it.
+        put(&mut section, 9, 12);
+        put(&mut section, 8, AIR);
+        assert_eq!(section.get(9, 0, 0), 12);
+        // A pseudo-random walk through many states, past the palette limit
+        // and back.
+        let mut seed = 0x2545_f491_u32;
+        for step in 0..6_000u32 {
+            seed ^= seed << 13;
+            seed ^= seed >> 17;
+            seed ^= seed << 5;
+            let i = (seed as usize) % SECTION_BLOCKS;
+            let state = if step < 4_000 { seed % 400 } else { seed % 3 };
+            put(&mut section, i, state);
+        }
+        for i in 0..SECTION_BLOCKS {
+            put(&mut section, i, 4);
+        }
+        assert!(matches!(section, Section::Uniform(4)));
+    }
+
     #[test]
     fn a_chunk_with_the_wrong_height_is_refused() {
         let mut world = World::new(Dimension::NETHER);
@@ -727,6 +902,53 @@ mod tests {
         );
         assert_eq!(Dimension::from_min_y_height(-3, 256), None);
         assert_eq!(Dimension::from_min_y_height(0, 0), None);
+    }
+
+    #[test]
+    fn a_bad_light_update_leaves_the_column_unchanged() {
+        let mut world = World::new(Dimension::OVERWORLD);
+        world.load_chunk(&flat_chunk(0, 0)).unwrap();
+        let before = (world.sky_light(0, -64, 0), world.block_light(0, -64, 0));
+        // A valid sky layer next to a block layer with a short array.
+        let result = world.apply_light_update(&UpdateLight {
+            chunk_x: 0,
+            chunk_z: 0,
+            light: LightData {
+                sky_mask: vec![1i64 << 1],
+                block_mask: vec![1i64 << 1],
+                sky: vec![vec![0xFF; LIGHT_ARRAY_BYTES]],
+                block: vec![vec![0xFF; 16]],
+                ..LightData::default()
+            },
+        });
+        assert!(matches!(result, Err(WorldError::BadLight)));
+        assert_eq!(
+            (world.sky_light(0, -64, 0), world.block_light(0, -64, 0)),
+            before
+        );
+    }
+
+    #[test]
+    fn light_update_section_ys_follow_all_four_masks() {
+        let light = LightData {
+            sky_mask: vec![1i64 << 1],
+            block_mask: vec![1i64 << 5],
+            empty_sky_mask: vec![1i64 << 25 | 1],
+            empty_block_mask: vec![1i64 << 5 | 1i64 << 40],
+            ..LightData::default()
+        };
+        let ys: Vec<i32> = Dimension::OVERWORLD
+            .light_update_section_ys(&light)
+            .collect();
+        // Bit 0 is the light section below the world (-5), bit 25 the one
+        // above it (20); bit 40 lies past the column and is ignored.
+        assert_eq!(ys, vec![-5, -4, 0, 20]);
+        assert_eq!(
+            Dimension::OVERWORLD
+                .light_update_section_ys(&LightData::default())
+                .count(),
+            0
+        );
     }
 
     #[test]

@@ -130,7 +130,7 @@ mod tests {
         let mut mesh = EntityMesh::default();
         mesh.gui_book((100.0, 100.0), 40.0, &pose(1.0));
         let batch = &mesh.batches[Layer::Model as usize];
-        assert_eq!(batch.indices.len(), 7 * 6 * 6);
+        assert_eq!(batch.index_count(), 7 * 6 * 6);
         assert_eq!(batch.vertices.len(), 7 * 6 * 4);
     }
 

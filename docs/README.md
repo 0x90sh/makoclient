@@ -26,7 +26,7 @@ Status (2026-11-23): The 1.8.9 client is playable online. Real-account sign-in a
 | [server-control-features.md](server-control-features.md) | Public list of every feature a server can turn off, generated from the mod registry |
 | [17-minecraft-1-21-11.md](17-minecraft-1-21-11.md) | Minecraft 1.21.11: what it needs, how versions are separated, slices |
 | [wishlist.md](wishlist.md) | What players ask for, with sources and priority |
-| [plans/2026-11-20-client-importer.md](plans/2026-11-20-client-importer.md) | Plan: import settings, sounds, servers, resource packs, mods and HUD positions from Lunar, Feather, Dawn, Badlion, LabyMod and vanilla |
+| [plans/2026-11-20-client-importer.md](plans/2026-11-20-client-importer.md) | Plan: import settings, sounds, servers, resource packs, mods and HUD positions from Lunar, Dawn, Badlion, LabyMod and vanilla |
 | [plans/vulkan-backend.md](plans/vulkan-backend.md) | Plan: wgpu-side FPS wins first, then a go/no-go for an opt-in raw Vulkan backend |
 | [decisions.md](decisions.md) | Every decision, with date |
 

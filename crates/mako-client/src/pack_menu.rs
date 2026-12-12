@@ -20,6 +20,7 @@ const ICON: f32 = 32.0;
 const ROW: f32 = 36.0;
 const LIST_TOP: f32 = 32.0;
 const ENTRY_TOP: f32 = 44.0;
+const DOWNLOAD_W: f32 = 104.0;
 const WHITE: u32 = 0xffffff;
 const GRAY: u32 = 0x808080;
 
@@ -46,6 +47,7 @@ pub enum PackAction {
     None,
     Click,
     OpenFolder,
+    Download,
     Done,
 }
 
@@ -174,6 +176,31 @@ impl PackMenu {
         first.max(0) as usize..end.min(list.rows)
     }
 
+    fn download_button((w, _): (f32, f32)) -> Rect {
+        Rect::new(
+            (w.floor() - DOWNLOAD_W - 6.0).max(0.0),
+            6.0,
+            DOWNLOAD_W,
+            BUTTON_H,
+        )
+    }
+
+    pub fn refresh(&mut self, entries: Vec<PackEntry>, enable: &str) {
+        let mut selected = self.selected();
+        if !selected.iter().any(|name| name == enable)
+            && entries.iter().any(|e| e.name == enable && e.format == 1)
+        {
+            selected.insert(0, enable.to_string());
+        }
+        let fresh = Self::new(entries, &selected);
+        self.entries = fresh.entries;
+        self.descriptions = fresh.descriptions;
+        self.columns = fresh.columns;
+        self.scroll[1] = 0.0;
+        self.confirm = None;
+        self.error = None;
+    }
+
     fn buttons((w, h): (f32, f32)) -> [Rect; 2] {
         buttons(w, h.floor() - 48.0)
     }
@@ -215,6 +242,9 @@ impl PackMenu {
                 return PackAction::Click;
             }
             return PackAction::None;
+        }
+        if Self::download_button(size).contains(self.cursor) {
+            return PackAction::Download;
         }
         let [folder, done] = Self::buttons(size);
         if folder.contains(self.cursor) {
@@ -429,7 +459,10 @@ impl PackMenu {
         };
         let x = rect.x + ICON + 2.0;
         let max = (rect.w - ICON - 2.0).max(1.0);
-        font.draw(ui, x, rect.y + 1.0, fitted(font, name, max), rgb(WHITE));
+        let name = chat::legacy(name, rgb(WHITE));
+        if let Some(line) = wrap_spans(font, &name, max).first() {
+            draw_spans(font, ui, (x, rect.y + 1.0), line, 1.0, true);
+        }
         let fallback;
         let description = if let Some(description) = description {
             fallback = chat::legacy(limit_text(description), rgb(GRAY));
@@ -539,9 +572,18 @@ impl PackMenu {
             fitted(
                 font,
                 translated(lang, "resourcePack.title", "Select Resource Packs"),
-                size.0 - 8.0,
+                (size.0 - 2.0 * (DOWNLOAD_W + 8.0)).clamp(60.0, size.0 - 8.0),
             ),
             rgb(WHITE),
+        );
+        let download = Self::download_button(size);
+        widgets::button(
+            ui,
+            font,
+            download,
+            fitted(font, "Download packs", download.w - 4.0),
+            true,
+            self.cursor,
         );
         let [folder, done] = Self::buttons(size);
         widgets::button(
@@ -693,7 +735,7 @@ fn draw_arrow(
     }
 }
 
-fn fitted<'a>(font: &BitmapFont, text: &'a str, max: f32) -> &'a str {
+pub(crate) fn fitted<'a>(font: &BitmapFont, text: &'a str, max: f32) -> &'a str {
     let mut width = 0.0;
     let end = text.char_indices().find_map(|(i, c)| {
         width += font.char_advance(c);
@@ -906,6 +948,24 @@ mod tests {
         assert_eq!(click(&mut menu, 225.0, 88.0), PackAction::None);
         assert_eq!(click(&mut menu, 270.0, 202.0), PackAction::Done);
         assert_eq!(click(&mut menu, 100.0, 202.0), PackAction::OpenFolder);
+    }
+
+    #[test]
+    fn download_button_opens_the_browser_and_refresh_enables_the_new_pack() {
+        let mut menu = PackMenu::new(vec![entry("A", [255; 4])], &["A".into()]);
+        assert_eq!(click(&mut menu, 330.0, 14.0), PackAction::Download);
+        let mut old = entry("Old", [255; 4]);
+        old.format = 2;
+        menu.refresh(
+            vec![entry("A", [255; 4]), entry("New.zip", [255; 4]), old],
+            "New.zip",
+        );
+        assert_eq!(menu.selected(), ["New.zip", "A"]);
+        menu.refresh(
+            vec![entry("A", [255; 4]), entry("New.zip", [255; 4])],
+            "Missing.zip",
+        );
+        assert_eq!(menu.selected(), ["New.zip", "A"]);
     }
 
     #[test]

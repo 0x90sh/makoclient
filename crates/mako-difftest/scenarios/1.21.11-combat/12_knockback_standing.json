@@ -1,0 +1,46 @@
+{
+ "name": "knockback_standing",
+ "start": {
+  "x": 0.5,
+  "y": 4,
+  "z": 0.5,
+  "yaw": 0,
+  "pitch": 0
+ },
+ "settle": 20,
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    30
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "entities": [],
+ "steps": [
+  {
+   "ticks": 5,
+   "keys": ""
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "velocity": [
+    0.0,
+    0.4,
+    -0.4
+   ]
+  },
+  {
+   "ticks": 30,
+   "keys": ""
+  }
+ ]
+}

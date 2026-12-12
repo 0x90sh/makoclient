@@ -89,7 +89,7 @@ impl CatalogIcons {
     }
 }
 
-fn decode(bytes: &[u8]) -> Option<Image> {
+pub(crate) fn decode(bytes: &[u8]) -> Option<Image> {
     if mods::image_mime(bytes)? == "image/webp" {
         decode_webp(bytes)
     } else {

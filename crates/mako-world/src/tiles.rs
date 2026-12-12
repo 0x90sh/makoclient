@@ -163,8 +163,16 @@ fn sound_origin(tiles: &FxHashMap<[i32; 3], Tile>, at: [i32; 3]) -> Option<[f64;
 pub struct Tiles {
     tiles: FxHashMap<[i32; 3], Tile>,
     lids: FxHashMap<[i32; 3], Lid>,
+    by_column: FxHashMap<ColumnPos, Vec<[i32; 3]>>,
     sounds: Vec<ChestSound>,
     version: u64,
+}
+
+const fn tile_column(at: [i32; 3]) -> ColumnPos {
+    ColumnPos {
+        x: at[0] >> 4,
+        z: at[2] >> 4,
+    }
 }
 
 impl Tiles {
@@ -225,7 +233,9 @@ impl Tiles {
                 if self.tiles.get(&at) == Some(&tile) {
                     return false;
                 }
-                self.tiles.insert(at, tile);
+                if self.tiles.insert(at, tile).is_none() {
+                    self.by_column.entry(tile_column(at)).or_default().push(at);
+                }
                 if !has_lid(kind) {
                     self.lids.remove(&at);
                 }
@@ -240,6 +250,15 @@ impl Tiles {
         self.lids.remove(&at);
         let removed = self.tiles.remove(&at).is_some();
         if removed {
+            let col = tile_column(at);
+            if let Some(positions) = self.by_column.get_mut(&col) {
+                if let Some(idx) = positions.iter().position(|&p| p == at) {
+                    positions.swap_remove(idx);
+                }
+                if positions.is_empty() {
+                    self.by_column.remove(&col);
+                }
+            }
             self.version += 1;
         }
         removed
@@ -332,23 +351,29 @@ impl Tiles {
     }
 
     pub fn remove_column(&mut self, pos: ColumnPos) {
-        let before = self.tiles.len();
-        self.tiles
-            .retain(|at, _| at[0] >> 4 != pos.x || at[2] >> 4 != pos.z);
-        self.lids
-            .retain(|at, _| at[0] >> 4 != pos.x || at[2] >> 4 != pos.z);
-        if self.tiles.len() != before {
+        let Some(positions) = self.by_column.remove(&pos) else {
+            return;
+        };
+        let mut any = false;
+        for at in positions {
+            any |= self.tiles.remove(&at).is_some();
+            self.lids.remove(&at);
+        }
+        if any {
             self.version += 1;
         }
     }
 
     pub fn column_data(&self, pos: ColumnPos) -> Vec<([i32; 3], u16, TileData)> {
-        self.tiles
+        let Some(positions) = self.by_column.get(&pos) else {
+            return Vec::new();
+        };
+        positions
             .iter()
-            .filter(|(at, tile)| {
-                at[0] >> 4 == pos.x && at[2] >> 4 == pos.z && tile.data != TileData::None
+            .filter_map(|at| {
+                let tile = self.tiles.get(at)?;
+                (tile.data != TileData::None).then(|| (*at, tile.block.id(), tile.data.clone()))
             })
-            .map(|(at, tile)| (*at, tile.block.id(), tile.data.clone()))
             .collect()
     }
 
@@ -370,6 +395,7 @@ impl Tiles {
         }
         self.tiles.clear();
         self.lids.clear();
+        self.by_column.clear();
     }
 }
 
@@ -567,5 +593,46 @@ mod tests {
         assert_eq!(tiles.len(), 1);
         tiles.remove_column(ColumnPos { x: -1, z: 2 });
         assert!(tiles.is_empty());
+    }
+
+    #[test]
+    fn column_index_stays_consistent_across_updates_and_clear() {
+        let mut tiles = Tiles::default();
+        let a = [17, 64, -3];
+        let b = [18, 64, -3];
+        let c = [-1, 64, 0];
+        tiles.set_block(a, BlockState::new(STANDING_SIGN, 0));
+        tiles.set_block(b, BlockState::new(CHEST, 2));
+        tiles.set_block(c, BlockState::new(STANDING_SIGN, 1));
+        let lines = [
+            "hi".to_string(),
+            String::new(),
+            String::new(),
+            String::new(),
+        ];
+        assert!(tiles.set_data(
+            a,
+            TileData::Sign {
+                lines: lines.clone()
+            }
+        ));
+        let col = ColumnPos { x: 1, z: -1 };
+        let data = tiles.column_data(col);
+        assert_eq!(data.len(), 1);
+        assert_eq!(data[0].0, a);
+
+        tiles.set_block(b, BlockState::AIR);
+        assert_eq!(tiles.len(), 2);
+        assert!(tiles.set_block(a, BlockState::new(STANDING_SIGN, 2)));
+        assert_eq!(tiles.column_data(col).len(), 1);
+
+        tiles.remove_column(col);
+        assert_eq!(tiles.len(), 1);
+        assert!(tiles.column_data(col).is_empty());
+        assert!(tiles.get(c).is_some());
+
+        tiles.clear();
+        assert!(tiles.is_empty());
+        assert!(tiles.column_data(ColumnPos { x: -1, z: 0 }).is_empty());
     }
 }

@@ -1,4 +1,4 @@
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use rustc_hash::{FxHashMap, FxHashSet};
 
@@ -100,8 +100,11 @@ impl Section {
     }
 
     pub fn empty_lit(sky_light: u8) -> Self {
+        static EMPTY_BLOCKS: OnceLock<Arc<[BlockState; SECTION_VOLUME]>> = OnceLock::new();
+        let blocks =
+            Arc::clone(EMPTY_BLOCKS.get_or_init(|| Arc::new([BlockState::AIR; SECTION_VOLUME])));
         Self {
-            blocks: Arc::new([BlockState::AIR; SECTION_VOLUME]),
+            blocks,
             non_air: 0,
             block_light: LightData::Uniform(0),
             sky_light: LightData::Uniform(sky_light),
@@ -201,6 +204,8 @@ pub struct World {
     pub border: Border,
     edited: FxHashSet<ColumnPos>,
     changes: Option<Vec<[i32; 3]>>,
+    revisions: FxHashMap<ColumnPos, u32>,
+    revision_clock: u32,
 }
 
 impl World {
@@ -218,15 +223,31 @@ impl World {
         }
         self.tiles.restore_data(kept);
         self.columns.insert(pos, column);
+        self.bump_revision(pos);
+    }
+
+    fn bump_revision(&mut self, pos: ColumnPos) {
+        self.revision_clock = self.revision_clock.checked_add(1).unwrap_or(1);
+        self.revisions.insert(pos, self.revision_clock);
+    }
+
+    pub fn column_revision(&self, pos: ColumnPos) -> u32 {
+        if self.columns.contains_key(&pos) {
+            self.revisions.get(&pos).copied().unwrap_or(1)
+        } else {
+            0
+        }
     }
 
     pub fn take_column(&mut self, pos: ColumnPos) -> Option<Column> {
+        self.revisions.remove(&pos);
         self.columns.remove(&pos)
     }
 
     pub fn remove_column(&mut self, pos: ColumnPos) -> Option<Column> {
         self.edited.remove(&pos);
         self.tiles.remove_column(pos);
+        self.revisions.remove(&pos);
         self.columns.remove(&pos)
     }
 
@@ -291,17 +312,20 @@ impl World {
         })?;
         let section =
             column.sections[(y >> 4) as usize].get_or_insert_with(|| Section::empty_lit(sky));
-        section.set(
-            (x & 15) as usize,
-            (y & 15) as usize,
-            (z & 15) as usize,
-            state,
-        );
-        self.tiles.set_block([x, y, z], state);
+        let (lx, ly, lz) = ((x & 15) as usize, (y & 15) as usize, (z & 15) as usize);
+        let old = section.get(lx, ly, lz);
+        section.set(lx, ly, lz, state);
+        if tiles::kind_of(old.id()).is_some() || tiles::kind_of(state.id()).is_some() {
+            self.tiles.set_block([x, y, z], state);
+        }
         if let Some(changes) = &mut self.changes {
             changes.push([x, y, z]);
         }
         self.edited.insert(ColumnPos {
+            x: x >> 4,
+            z: z >> 4,
+        });
+        self.bump_revision(ColumnPos {
             x: x >> 4,
             z: z >> 4,
         });
@@ -316,6 +340,23 @@ impl World {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn column_revisions_change_with_edits_and_vanish_with_the_column() {
+        let pos = ColumnPos { x: 0, z: 0 };
+        let mut world = World::new();
+        assert_eq!(world.column_revision(pos), 0);
+        world.insert_column(pos, Column::empty());
+        let first = world.column_revision(pos);
+        assert_ne!(first, 0);
+        world.set_block(1, 2, 3, BlockState::new(1, 0));
+        let second = world.column_revision(pos);
+        assert!(second != 0 && second != first);
+        world.insert_column(pos, Column::empty());
+        assert_ne!(world.column_revision(pos), second);
+        world.remove_column(pos);
+        assert_eq!(world.column_revision(pos), 0);
+    }
 
     #[test]
     fn block_state_packs_id_and_meta() {

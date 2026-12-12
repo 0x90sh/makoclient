@@ -71,6 +71,16 @@ Right Shift opens the HUD editor and moves the cursor to the middle of the windo
 - **Local only.** The actions are a separate chat click kind (`Click::Screenshot`) that only the client builds; a server cannot send one in a chat component. Handling a click never calls `send_chat` and never touches the network connection. The only network use is the explicit Upload click. Code: `crates/mako-client/src/screenshot_actions.rs` (line building, action runner), `chat_view.rs` (`replace_where`).
 - **Checked** in unit tests (state and timeout, button rectangles, names, errors; the clipboard is replaced by a test sink) and in the offscreen picture only. Not tested in the running game; Copy and Open are not tested on Linux.
 
+## Download packs (2026-12-09)
+
+- **Where.** The resource pack menu has a **Download packs** button at the top right. It opens a screen on top of the menu; Back or Esc returns to the menu.
+- **What you see.** A search field (Enter or Search runs it), a Sort button (Relevance, Downloads, Newest), and a plain list of packs for the current game version (1.8.9 now; the version id is passed in, so 1.21.11 can reuse the screen). Each row shows the icon, name, author and a one-line description; the details show the download count. Ten packs per page with Prev and Next. No card grid.
+- **Details.** Click a row. The right side shows the icon, name, author, download count, the license id from Modrinth if there is one, the description and the project page as text (`modrinth.com/resourcepack/<slug>`; nothing is opened). Install downloads the pack into the `resourcepacks` folder; while it runs the button is Cancel and a bar shows the percent and size. After it, the pack is in the menu list and, if it matches the game's pack format, already selected. Packs are applied on Done, like any other change.
+- **Network.** Only this screen talks to Modrinth, on worker threads, and only after a click (opening the screen runs the first search). Nothing runs at startup. User agent `makoclient/<version> (resource pack browser)`; no name, account, token or machine id. Listed in [data-we-send.md](data-we-send.md) as row 18c.
+- **Safety.** https only, hosts under `modrinth.com`. The file is written to a `.part` temp file in the folder and renamed only when the SHA-512 and the size match Modrinth's version file and the size is at most 200 MB. The name must be a plain `.zip` name (no path separators, no reserved Windows names). An existing pack is never overwritten (a new file gets ` (2)`). The result must open as a resource pack or it is deleted. Errors are shown in one line: offline, too many requests, error code, damaged download, too large.
+- **Code.** `crates/mako-client/src/modrinth.rs` (URLs, JSON, checks, download) and `pack_browser.rs` (screen). Icons use the same GUI region as the pack menu icons.
+- **Not done.** The license is only the id (for example MIT); the full text is on the project page. No screenshots yet; no live test against Modrinth.
+
 ## Order
 
 1. Mod menu with the built-in PvP mods (keystrokes, CPS, FPS, armor status, potion status, coordinates, toggle sprint, toggle sneak, freelook).

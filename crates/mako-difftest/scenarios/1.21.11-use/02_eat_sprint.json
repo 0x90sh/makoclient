@@ -1,0 +1,47 @@
+{
+ "name": "eat_sprint",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "food": 10,
+ "hotbar": [
+  {
+   "slot": 0,
+   "item": "minecraft:cooked_beef",
+   "count": 16
+  }
+ ],
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    60
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 10,
+   "keys": "WR"
+  },
+  {
+   "ticks": 14,
+   "keys": "WRU"
+  },
+  {
+   "ticks": 20,
+   "keys": "WR"
+  }
+ ]
+}

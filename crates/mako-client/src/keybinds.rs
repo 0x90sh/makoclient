@@ -182,6 +182,14 @@ impl Bind {
 }
 
 pub(crate) fn key_label(key: KeyCode) -> String {
+    let mut out = String::new();
+    write_key_label(&mut out, key);
+    out
+}
+
+/// Appends the shown name of a key without allocating once `out` has room.
+pub(crate) fn write_key_label(out: &mut String, key: KeyCode) {
+    use std::fmt::Write as _;
     let fixed = match key {
         KeyCode::AltLeft => "Left Alt",
         KeyCode::AltRight => "Right Alt",
@@ -208,18 +216,20 @@ pub(crate) fn key_label(key: KeyCode) -> String {
         _ => "",
     };
     if !fixed.is_empty() {
-        return fixed.to_string();
+        out.push_str(fixed);
+        return;
     }
-    let name = format!("{key:?}");
+    let start = out.len();
+    let _ = write!(out, "{key:?}");
     for prefix in ["Key", "Digit", "Arrow"] {
-        if let Some(rest) = name.strip_prefix(prefix) {
-            return rest.to_string();
+        if out[start..].starts_with(prefix) {
+            out.replace_range(start..start + prefix.len(), "");
+            return;
         }
     }
-    if let Some(rest) = name.strip_prefix("Numpad") {
-        return format!("Numpad {rest}");
+    if out[start..].starts_with("Numpad") {
+        out.insert(start + "Numpad".len(), ' ');
     }
-    name
 }
 
 pub fn code_label(code: i32) -> String {

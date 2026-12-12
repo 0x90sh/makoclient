@@ -13,7 +13,7 @@ pub const STANDARD_VERSION: &str = "1.0.0";
 /// The WIT package, without the version.
 pub const PACKAGE: &str = "peakstone:mods";
 
-use ValType::I32;
+use ValType::{F32, F64, I32};
 
 /// One host function a mod may import: interface, name, core params, core results.
 pub(crate) struct HostFunc {
@@ -46,6 +46,12 @@ pub(crate) const HOST_FUNCS: &[HostFunc] = &[
     f("hud", "text-width", &[I32, I32], &[I32]),
     f("hud", "line-height", &[], &[I32]),
     f("hud", "draw-item", &[I32, I32, I32, I32], &[]),
+    f(
+        "hud",
+        "draw-rgba",
+        &[I32, I32, I32, I32, I32, I32, I32, I32, I32],
+        &[],
+    ),
     f("input", "is-down", &[I32, I32], &[I32]),
     f(
         "input",
@@ -74,6 +80,26 @@ pub(crate) const HOST_FUNCS: &[HostFunc] = &[
         &[I32, I32, I32, I32, I32, I32, I32, I32, I32],
         &[],
     ),
+    f("world-map", "chunk-revision", &[I32, I32], &[I32]),
+    f(
+        "world-map",
+        "sample-columns",
+        &[I32, I32, I32, I32, I32, I32, I32],
+        &[I32],
+    ),
+    f("world-map", "world-info", &[I32], &[]),
+    f("world-map", "waypoints", &[I32], &[]),
+    f("world-entities", "nearby", &[F32, I32], &[]),
+    f("camera", "mouse-delta", &[I32], &[]),
+    f("camera", "scroll-delta", &[], &[F32]),
+    f("camera", "move-input", &[I32], &[]),
+    f(
+        "camera",
+        "set-override",
+        &[F64, F64, F64, F32, F32, I32],
+        &[],
+    ),
+    f("camera", "clear-override", &[], &[]),
 ];
 
 /// The exports the host calls: name, core params, core results, required.
@@ -85,6 +111,7 @@ const GUEST_FUNCS: &[(&str, &[ValType], &[ValType], bool)] = &[
     ("cabi_realloc", &[I32, I32, I32, I32], &[I32], true),
     ("cabi_post_init", &[I32], &[], false),
     ("build-skin-mesh", &[I32, I32, I32], &[], false),
+    ("update-camera", &[F32], &[], false),
 ];
 
 /// `peakstone:mods/hud@1.0.0` -> `hud`.
@@ -132,7 +159,7 @@ where
             return Err(LoadError::new(
                 "permission-unknown",
                 format!(
-                    "manifest.json declares the permission `{id}`, which peakstone:mods@{STANDARD_VERSION} does not define. Fix: use only hud, input, player_state, config and player_skin_mesh"
+                    "manifest.json declares the permission `{id}`, which peakstone:mods@{STANDARD_VERSION} does not define. Fix: use only hud, input, player_state, config, player_skin_mesh, world_map, world_entities and camera"
                 ),
             ));
         };
@@ -343,6 +370,24 @@ mod tests {
         for h in HOST_FUNCS {
             assert!(Permission::of_interface(h.interface).is_some());
         }
+    }
+
+    #[test]
+    fn new_permissions_and_interfaces_round_trip() {
+        assert_eq!(Permission::ALL.len(), 8);
+        for p in Permission::ALL {
+            assert_eq!(Permission::parse(p.id()), Some(p));
+            assert_eq!(Permission::of_interface(p.interface()), Some(p));
+        }
+        assert_eq!(
+            interface_of("peakstone:mods/world-map@1.0.0"),
+            Some("world-map")
+        );
+        assert_eq!(
+            interface_of("peakstone:mods/world-entities@1.0.0"),
+            Some("world-entities")
+        );
+        assert_eq!(interface_of("peakstone:mods/camera@1.0.0"), Some("camera"));
     }
 
     #[test]

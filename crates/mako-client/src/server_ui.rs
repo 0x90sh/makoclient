@@ -9,6 +9,7 @@ use crate::chat::{self, Span, Styled, Translations};
 use crate::font::BitmapFont;
 use crate::net::UiEvent;
 use crate::scoreboard_ui::{Sidebar, TabList, formatted_name};
+use crate::text::LabelLayout;
 use crate::titles::{ActionBar, ActionLine, TitleState};
 use crate::ui_style::UiStyle;
 
@@ -17,7 +18,9 @@ const WHITE: u32 = 0xffffff;
 #[derive(Debug, Clone, PartialEq)]
 pub struct TagSpans {
     pub name: Vec<Span>,
+    pub name_layout: LabelLayout,
     pub below: Option<Vec<Span>>,
+    pub below_layout: Option<LabelLayout>,
 }
 
 fn push_text(out: &mut Vec<Span>, span: &Span, range: std::ops::Range<usize>) {
@@ -58,21 +61,21 @@ pub fn mask_spans(spans: &mut Vec<Span>, local: &str, nick: Option<&str>) {
 
 #[derive(Debug, Default)]
 pub struct NameTags {
-    key: Option<(u64, u64, Option<String>)>,
+    key: Option<(u64, u64, u64, Option<String>)>,
     by_uuid: FxHashMap<u128, TagSpans>,
 }
 
 impl NameTags {
-    pub fn sync(&mut self, world: &World, local: &str, nick: Option<&str>) {
-        let key = (
-            world.players.generation(),
-            world.scoreboard.generation(),
-            nick.map(str::to_owned),
-        );
-        if self.key.as_ref() == Some(&key) {
+    pub fn sync(&mut self, world: &World, local: &str, nick: Option<&str>, font: &BitmapFont) {
+        let players_gen = world.players.generation();
+        let board_gen = world.scoreboard.generation();
+        let font_gen = font.generation();
+        if self.key.as_ref().is_some_and(|(pg, sg, fg, n)| {
+            *pg == players_gen && *sg == board_gen && *fg == font_gen && n.as_deref() == nick
+        }) {
             return;
         }
-        self.key = Some(key);
+        self.key = Some((players_gen, board_gen, font_gen, nick.map(str::to_owned)));
         self.by_uuid.clear();
         let board = &world.scoreboard;
         let below = board.objective_in_slot(SLOT_BELOW_NAME);
@@ -81,11 +84,23 @@ impl NameTags {
             if info.name == local {
                 mask_spans(&mut name, local, nick);
             }
+            let name_layout = LabelLayout::from_spans(font, &name);
             let below = below.map(|(objective, definition)| {
                 let score = board.score(&info.name, objective).unwrap_or(0);
                 chat::legacy(&format!("{score} {}", definition.display_name), rgb(WHITE))
             });
-            self.by_uuid.insert(info.uuid, TagSpans { name, below });
+            let below_layout = below
+                .as_deref()
+                .map(|spans| LabelLayout::from_spans(font, spans));
+            self.by_uuid.insert(
+                info.uuid,
+                TagSpans {
+                    name,
+                    name_layout,
+                    below,
+                    below_layout,
+                },
+            );
         }
     }
 
@@ -165,6 +180,9 @@ impl ServerUi {
     }
 
     pub fn set_nick(&mut self, text: Option<&str>) {
+        if self.nick.as_deref() == text {
+            return;
+        }
         self.nick = text.map(str::to_owned);
     }
 
@@ -188,6 +206,7 @@ impl ServerUi {
     }
 
     pub fn set_style(&mut self, style: UiStyle) {
+        self.tab.heads = style.tab.heads;
         self.style = style;
     }
 
@@ -236,7 +255,7 @@ impl ServerUi {
         let nick = self.nick.as_deref();
         self.sidebar
             .sync(&world.scoreboard, &self.local_name, nick, font);
-        self.tags.sync(world, &self.local_name, nick);
+        self.tags.sync(world, &self.local_name, nick, font);
         if self.tab_down {
             self.tab.sync(
                 &world.players,
@@ -351,8 +370,9 @@ mod tests {
             display_name: None,
             textures: None,
         }]));
+        let font = BitmapFont::from_atlas(&[]);
         let mut tags = NameTags::default();
-        tags.sync(&world, "", None);
+        tags.sync(&world, "", None, &font);
         assert!(tags.get(9).unwrap().below.is_none());
         world.scoreboard.apply_objective(
             "hp",
@@ -363,7 +383,7 @@ mod tests {
         );
         world.scoreboard.set_display(SLOT_BELOW_NAME, "hp");
         world.scoreboard.set_score("Ally", "hp", 17);
-        tags.sync(&world, "", None);
+        tags.sync(&world, "", None, &font);
         let below = tags.get(9).unwrap().below.as_ref().unwrap();
         assert_eq!(chat::plain(below), "17 HP");
         assert!(tags.get(10).is_none());

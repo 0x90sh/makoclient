@@ -180,7 +180,7 @@ struct Inner {
     frame: u64,
     profile: Option<Receiver<Option<SkinTextures>>>,
     own: Option<SkinTextures>,
-    profile_requested: bool,
+    profile_for: Option<String>,
     skull_profiles: SkullProfiles,
     others: FxHashMap<String, Other>,
     /// Slots written since the last [`Skins::take_uploads`]: the 64 x 64 skin, or `None` for anything else.
@@ -331,7 +331,7 @@ impl Skins {
                 frame: 0,
                 profile: None,
                 own: None,
-                profile_requested: false,
+                profile_for: None,
                 skull_profiles: SkullProfiles::default(),
                 others: FxHashMap::default(),
                 uploads: Vec::new(),
@@ -434,7 +434,37 @@ impl Skins {
     }
 
     pub fn own_profile(&self, session_uuid: &str) -> Option<SkinTextures> {
+        self.own_profile_with(session_uuid, |uuid| {
+            Auth::new(Endpoints::default())
+                .and_then(|auth| auth.profile_textures(&uuid))
+                .map_err(|error| log::debug!("cannot read the own profile: {error}"))
+                .ok()
+                .flatten()
+                .and_then(|value| parse_textures(&value))
+        })
+    }
+
+    fn own_profile_with(
+        &self,
+        session_uuid: &str,
+        fetch: impl FnOnce(String) -> Option<SkinTextures> + Send + 'static,
+    ) -> Option<SkinTextures> {
         let inner = &mut *self.inner.lock().ok()?;
+        if inner.profile_for.as_deref() != Some(session_uuid) {
+            inner.profile_for = Some(session_uuid.to_string());
+            inner.own = None;
+            inner.profile = None;
+            let (sender, receiver) = channel();
+            let uuid = session_uuid.to_string();
+            let spawned = std::thread::Builder::new()
+                .name("mako-profile".into())
+                .spawn(move || {
+                    let _ = sender.send(fetch(uuid));
+                });
+            if spawned.is_ok() {
+                inner.profile = Some(receiver);
+            }
+        }
         if let Some(receiver) = &inner.profile {
             match receiver.try_recv() {
                 Ok(textures) => {
@@ -443,25 +473,6 @@ impl Skins {
                 }
                 Err(TryRecvError::Disconnected) => inner.profile = None,
                 Err(TryRecvError::Empty) => {}
-            }
-        }
-        if !inner.profile_requested {
-            inner.profile_requested = true;
-            let (sender, receiver) = channel();
-            let uuid = session_uuid.to_string();
-            let spawned = std::thread::Builder::new()
-                .name("mako-profile".into())
-                .spawn(move || {
-                    let textures = Auth::new(Endpoints::default())
-                        .and_then(|auth| auth.profile_textures(&uuid))
-                        .map_err(|error| log::debug!("cannot read the own profile: {error}"))
-                        .ok()
-                        .flatten()
-                        .and_then(|value| parse_textures(&value));
-                    let _ = sender.send(textures);
-                });
-            if spawned.is_ok() {
-                inner.profile = Some(receiver);
             }
         }
         inner.own.clone()
@@ -633,6 +644,37 @@ mod tests {
             model,
             cape_url: cape.map(str::to_owned),
         }
+    }
+
+    #[test]
+    fn the_own_skin_follows_an_account_switch() {
+        use std::time::{Duration, Instant};
+        const MAIN: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+        const ALT: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+        let skins = Skins::new(None);
+        let fetch = |uuid: String| {
+            Some(textures(
+                Some(&format!("https://textures.minecraft.net/texture/{uuid}")),
+                SkinModel::Slim,
+                None,
+            ))
+        };
+        let own = |uuid: &str| {
+            let deadline = Instant::now() + Duration::from_secs(5);
+            loop {
+                if let Some(found) = skins.own_profile_with(uuid, fetch) {
+                    return found.skin_url;
+                }
+                if Instant::now() > deadline {
+                    return None;
+                }
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        };
+        let skin_of = |uuid: &str| Some(format!("https://textures.minecraft.net/texture/{uuid}"));
+        assert_eq!(own(MAIN), skin_of(MAIN));
+        assert_eq!(own(ALT), skin_of(ALT));
+        assert_eq!(own(MAIN), skin_of(MAIN));
     }
 
     #[test]

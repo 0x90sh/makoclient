@@ -6,6 +6,7 @@ pub struct Env {
     pub home: Option<PathBuf>,
     pub appdata: Option<PathBuf>,
     pub minecraft_dir: Option<PathBuf>,
+    pub launcher_minecraft_dir: Option<PathBuf>,
 }
 
 impl Env {
@@ -24,6 +25,7 @@ impl Env {
             home,
             appdata: path("APPDATA"),
             minecraft_dir: path("MAKO_MINECRAFT_DIR"),
+            launcher_minecraft_dir: None,
         }
     }
 
@@ -40,8 +42,16 @@ impl Env {
     }
 
     pub(crate) fn vanilla_minecraft(&self) -> Option<PathBuf> {
-        self.minecraft_dir
-            .clone()
-            .or_else(|| self.standard_minecraft())
+        let candidates = [
+            self.minecraft_dir.clone(),
+            self.standard_minecraft(),
+            self.launcher_minecraft_dir.clone(),
+        ];
+        candidates
+            .iter()
+            .flatten()
+            .find(|dir| dir.join("options.txt").is_file())
+            .cloned()
+            .or_else(|| candidates.into_iter().flatten().next())
     }
 }

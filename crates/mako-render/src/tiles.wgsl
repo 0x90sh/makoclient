@@ -75,9 +75,20 @@ fn vs_main(v: VertexIn) -> VertexOut {
     var out: VertexOut;
     out.clip = frame.view_proj * vec4<f32>(v.pos - frame.origin.xyz, 1.0);
     out.uv = v.uv;
+    out.color = vec4<f32>(v.color.rgb * lightmap(v.light.x, v.light.y), v.color.a);
+    out.light = v.light;
+    out.rel = v.pos - frame.origin.xyz - fog.eye_start.xyz;
+    return out;
+}
+
+@vertex
+fn vs_beam(v: VertexIn) -> VertexOut {
+    var out: VertexOut;
+    out.clip = frame.view_proj * vec4<f32>(v.pos - frame.origin.xyz, 1.0);
+    out.uv = v.uv;
     out.color = v.color;
     out.light = v.light;
-    out.rel = v.pos - fog.eye_start.xyz;
+    out.rel = v.pos - frame.origin.xyz - fog.eye_start.xyz;
     return out;
 }
 
@@ -87,8 +98,7 @@ fn fs_main(v: VertexOut) -> @location(0) vec4<f32> {
     if texel.a * v.color.a < 0.1 {
         discard;
     }
-    let lit = texel.rgb * v.color.rgb * lightmap(v.light.x, v.light.y);
-    return vec4<f32>(apply_fog(lit, v.rel), 1.0);
+    return vec4<f32>(apply_fog(texel.rgb * v.color.rgb, v.rel), 1.0);
 }
 
 @fragment

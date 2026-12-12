@@ -140,6 +140,25 @@ fn a_signed_matching_package_verifies_and_installs() {
 }
 
 #[test]
+fn every_standard_permission_verifies() {
+    let s = Signer::new();
+    let all = [
+        "hud",
+        "input",
+        "player_state",
+        "config",
+        "player_skin_mesh",
+        "world_map",
+        "world_entities",
+        "camera",
+    ];
+    let bytes = package(&manifest("keystrokes", "1.0.0", &all));
+    let (project, mut version) = entry(&bytes, s.sign(&bytes));
+    version.permissions = all.iter().map(|p| (*p).to_owned()).collect();
+    verify_package(bytes, &project, &version, &[s.key("ps1")]).unwrap();
+}
+
+#[test]
 fn every_mismatch_is_rejected() {
     let s = Signer::new();
     let other = Signer::new();

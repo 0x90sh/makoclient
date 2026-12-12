@@ -20,6 +20,16 @@ const GRASS_TINT: u32 = 0x7C_BD6B;
 const FOLIAGE_TINT: u32 = 0x48_B518;
 const WATER_TINT: u32 = 0x3F_76E4;
 
+/// The flat colour the mesher paints tinted faces of this kind, as `0xRRGGBB`.
+pub fn tint_rgb(kind: TintKind) -> u32 {
+    match kind {
+        TintKind::None => WHITE_TINT,
+        TintKind::Grass => GRASS_TINT,
+        TintKind::Foliage => FOLIAGE_TINT,
+        TintKind::Water => WATER_TINT,
+    }
+}
+
 const FACE_OFFSETS: [isize; 6] = [
     PAD_LAYER as isize,
     -(PAD_LAYER as isize),

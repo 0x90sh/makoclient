@@ -31,13 +31,21 @@ fn main() -> ExitCode {
 
     match mako_protocol::status::ping_version(&host, port, Duration::from_secs(5), version) {
         Ok(status) => {
-            println!(
-                "version: {} (protocol {})",
-                status.version.name, status.version.protocol
-            );
-            println!("players: {}/{}", status.players.online, status.players.max);
+            match &status.version {
+                Some(version) => {
+                    println!("version: {} (protocol {})", version.name, version.protocol)
+                }
+                None => println!("version: unknown"),
+            }
+            match &status.players {
+                Some(players) => println!("players: {}/{}", players.online, players.max),
+                None => println!("players: unknown"),
+            }
             println!("motd: {}", status.motd());
-            println!("latency: {} ms", status.latency.as_millis());
+            match status.latency {
+                Some(latency) => println!("latency: {} ms", latency.as_millis()),
+                None => println!("latency: unknown"),
+            }
             ExitCode::SUCCESS
         }
         Err(e) => {

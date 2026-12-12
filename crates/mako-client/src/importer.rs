@@ -492,12 +492,20 @@ impl Importer {
             return None;
         }
         let saved = self.live_saved();
-        self.sources.iter().position(|source| {
-            source.client != Client::Vanilla
-                && source.report.as_ref().is_some_and(|report| {
-                    let plan = mako_import::preview_live(report, options, config, &saved);
-                    !changed_ids(&plan).is_empty()
-                })
+        let changes = |source: &Source| {
+            source.report.as_ref().is_some_and(|report| {
+                let plan = mako_import::preview_live(report, options, config, &saved);
+                !changed_ids(&plan).is_empty()
+            })
+        };
+        let other = self
+            .sources
+            .iter()
+            .position(|source| source.client != Client::Vanilla && changes(source));
+        other.or_else(|| {
+            self.sources
+                .iter()
+                .position(|source| source.client == Client::Vanilla && changes(source))
         })
     }
 

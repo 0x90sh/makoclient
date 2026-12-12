@@ -22,25 +22,21 @@ pub(crate) struct RawMod {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Column {
     Lunar,
-    Feather,
+    Dawn,
 }
 
 struct Row {
     mako: &'static str,
     lunar: &'static [&'static str],
-    feather: &'static [&'static str],
+    dawn: &'static [&'static str],
 }
 
 const fn row(
     mako: &'static str,
     lunar: &'static [&'static str],
-    feather: &'static [&'static str],
+    dawn: &'static [&'static str],
 ) -> Row {
-    Row {
-        mako,
-        lunar,
-        feather,
-    }
+    Row { mako, lunar, dawn }
 }
 
 const ARMOR_BOOTS: &str = "ARMORSTATUS_BOOTS_CHILD";
@@ -162,14 +158,14 @@ const ROWS: &[Row] = &[
 ];
 
 const FORBIDDEN_LUNAR: &[&str] = &["REACH_DISPLAY", "MINIMAP"];
-const FORBIDDEN_FEATHER: &[&str] = &["reachDisplay", "minimap"];
+const FORBIDDEN_DAWN: &[&str] = &["reachDisplay", "minimap"];
 
 const CHECK_LUNAR: &[(&str, &str)] = &[
     ("LIGHTING", mako_mods::FULLBRIGHT),
     ("NAMETAG", mako_mods::HEALTH_INDICATOR),
     ("HITBOX", mako_mods::HITBOX),
 ];
-const CHECK_FEATHER: &[(&str, &str)] = &[
+const CHECK_DAWN: &[(&str, &str)] = &[
     ("toggleSprint", mako_mods::TOGGLE_SNEAK),
     ("perspective", mako_mods::FREELOOK),
     ("systemresources", mako_mods::MEMORY),
@@ -291,7 +287,7 @@ pub(crate) fn map_mods(
     for row in ROWS {
         let ids = match column {
             Column::Lunar => row.lunar,
-            Column::Feather => row.feather,
+            Column::Dawn => row.dawn,
         };
         let mut matched = Vec::new();
         for (index, raw) in raws.iter().enumerate() {
@@ -343,7 +339,7 @@ pub(crate) fn map_mods(
     }
     let (forbidden, check) = match column {
         Column::Lunar => (FORBIDDEN_LUNAR, CHECK_LUNAR),
-        Column::Feather => (FORBIDDEN_FEATHER, CHECK_FEATHER),
+        Column::Dawn => (FORBIDDEN_DAWN, CHECK_DAWN),
     };
     for (index, raw) in raws.iter().enumerate() {
         if raw.enabled != Some(true) {
@@ -379,7 +375,7 @@ mod tests {
     #[test]
     fn dangerous_mods_have_no_row() {
         for row in ROWS {
-            for id in row.lunar.iter().chain(row.feather) {
+            for id in row.lunar.iter().chain(row.dawn) {
                 let lower = id.to_ascii_lowercase();
                 assert!(
                     !lower.contains("reach")

@@ -4,6 +4,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use crossbeam_queue::ArrayQueue;
 
+use crate::catalog::bare;
 use crate::category::{Category, Volumes};
 use crate::decode::Sample;
 
@@ -79,6 +80,7 @@ pub struct Voice {
     volume: f32,
     category: Category,
     spatial: Option<Spatial>,
+    event: Option<Box<str>>,
     last_gains: Option<[f32; 2]>,
 }
 
@@ -106,6 +108,7 @@ impl Voice {
             volume,
             category,
             spatial,
+            event: None,
             last_gains: None,
         }
     }
@@ -140,12 +143,33 @@ impl Voice {
             volume,
             category,
             spatial,
+            event: None,
             last_gains: None,
         }
     }
 
+    pub fn named(mut self, event: &str) -> Self {
+        self.event = Some(Box::from(event));
+        self
+    }
+
     pub fn is_stream(&self) -> bool {
         matches!(self.source, Source::Stream { .. })
+    }
+
+    fn matches_stop(&self, category: Option<Category>, name: Option<&str>) -> bool {
+        if let Some(category) = category
+            && self.category != category
+        {
+            return false;
+        }
+        match name {
+            None => true,
+            Some(want) => self
+                .event
+                .as_deref()
+                .is_some_and(|have| bare(want) == bare(have)),
+        }
     }
 }
 
@@ -255,6 +279,11 @@ impl Mixer {
 
     pub fn clear_streams(&mut self) {
         self.voices.retain(|v| !v.is_stream());
+    }
+
+    pub fn stop_matching(&mut self, category: Option<Category>, name: Option<&str>) {
+        self.voices
+            .retain(|voice| !voice.matches_stop(category, name));
     }
 
     fn target_gains(&self, voice: &Voice) -> [f32; 2] {
@@ -547,6 +576,29 @@ mod tests {
         assert!((out[10] - 0.5).abs() < 1e-3 && (out[11] + 0.5).abs() < 1e-3);
         buffer.finished.store(true, Ordering::Release);
         run(&mut m, 64);
+        assert_eq!(m.active(), 0);
+    }
+
+    #[test]
+    fn stop_matching_drops_only_matching_voices() {
+        let mut m = mixer();
+        let sample = constant(48_000, 1, 4_000, 8_000);
+        m.add(plain(sample.clone(), 1.0, Category::Block).named("block.stone.break"));
+        m.add(plain(sample.clone(), 1.0, Category::Hostile).named("entity.zombie.hurt"));
+        m.add(plain(sample.clone(), 1.0, Category::Block).named("minecraft:block.gravel.break"));
+        m.add(plain(sample.clone(), 1.0, Category::Block));
+        assert_eq!(m.active(), 4);
+        m.stop_matching(Some(Category::Hostile), Some("entity.zombie.hurt"));
+        assert_eq!(m.active(), 3);
+        m.stop_matching(None, Some("minecraft:block.stone.break"));
+        assert_eq!(m.active(), 2);
+        m.stop_matching(None, Some("block.gravel.break"));
+        assert_eq!(m.active(), 1);
+        m.stop_matching(Some(Category::Music), None);
+        assert_eq!(m.active(), 1);
+        m.stop_matching(Some(Category::Block), Some("missing.event"));
+        assert_eq!(m.active(), 1);
+        m.stop_matching(None, None);
         assert_eq!(m.active(), 0);
     }
 

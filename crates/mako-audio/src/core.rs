@@ -44,6 +44,14 @@ pub struct PlayRequest {
     pub at: Option<[f64; 3]>,
     pub volume: f32,
     pub pitch: f32,
+    pub category: Option<Category>,
+    pub seed: Option<i64>,
+    pub range: Option<f32>,
+}
+
+pub enum Command {
+    Play(Voice),
+    Stop(Option<Category>, Option<Box<str>>),
 }
 
 struct Rng(u64);
@@ -55,6 +63,17 @@ impl Rng {
         self.0 ^= self.0 << 17;
         (self.0 >> 40) as f32 / (1u64 << 24) as f32
     }
+}
+
+// splitmix64 finalizer on the packet seed; the top 24 bits are a uniform
+// roll in [0, 1), so every client that sees the same seed picks the same
+// sound variant.
+fn seeded_roll(seed: i64) -> f32 {
+    let mut x = seed as u64;
+    x = (x ^ (x >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    x = (x ^ (x >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    x ^= x >> 31;
+    (x >> 40) as f32 / (1u64 << 24) as f32
 }
 
 struct Playing {
@@ -110,7 +129,7 @@ pub struct Core<F: SoundFiles> {
     files: F,
     catalog: Catalog,
     volumes: Arc<Volumes>,
-    commands: Arc<ArrayQueue<Voice>>,
+    commands: Arc<ArrayQueue<Command>>,
     out_rate: u32,
     cache: HashMap<String, Arc<Sample>>,
     cached_values: usize,
@@ -126,7 +145,7 @@ impl<F: SoundFiles> Core<F> {
         files: F,
         catalog: Catalog,
         volumes: Arc<Volumes>,
-        commands: Arc<ArrayQueue<Voice>>,
+        commands: Arc<ArrayQueue<Command>>,
         out_rate: u32,
         seed: u64,
     ) -> Self {
@@ -179,13 +198,18 @@ impl<F: SoundFiles> Core<F> {
     }
 
     pub fn play(&mut self, request: &PlayRequest) {
-        let Some(picked) = self.catalog.pick(&request.event, self.rng.next_f32()) else {
+        let roll = match request.seed {
+            Some(seed) => seeded_roll(seed),
+            None => self.rng.next_f32(),
+        };
+        let Some(picked) = self.catalog.pick(&request.event, roll) else {
             return;
         };
         if picked.stream {
             return;
         }
-        if self.volumes.get(Category::Master) <= 0.0 || self.volumes.get(picked.category) <= 0.0 {
+        let category = request.category.unwrap_or(picked.category);
+        if self.volumes.get(Category::Master) <= 0.0 || self.volumes.get(category) <= 0.0 {
             return;
         }
         let Some(sample) = self.sample(&picked.file) else {
@@ -198,16 +222,23 @@ impl<F: SoundFiles> Core<F> {
         };
         let volume = (requested.min(1.0) * picked.volume).clamp(0.0, 1.0);
         let pitch = clamp_pitch(request.pitch * picked.pitch);
-        let spatial = request.at.map(|pos| Spatial::new(pos, requested));
-        let voice = Voice::sample(
-            sample,
-            self.out_rate,
-            pitch,
-            volume,
-            picked.category,
-            spatial,
-        );
-        if self.commands.push(voice).is_err() {
+        let spatial = request.at.map(|pos| match request.range {
+            Some(range) if range.is_finite() && range > 0.0 => Spatial { pos, range },
+            _ => Spatial::new(pos, requested),
+        });
+        let voice = Voice::sample(sample, self.out_rate, pitch, volume, category, spatial)
+            .named(&request.event);
+        if self.commands.push(Command::Play(voice)).is_err() {
+            log::debug!("sound queue is full");
+        }
+    }
+
+    pub fn stop_sound(&mut self, category: Option<Category>, name: Option<&str>) {
+        if self
+            .commands
+            .push(Command::Stop(category, name.map(Box::from)))
+            .is_err()
+        {
             log::debug!("sound queue is full");
         }
     }
@@ -279,8 +310,9 @@ impl<F: SoundFiles> Core<F> {
             self.out_rate,
             volume,
             picked.category,
-        );
-        if self.commands.push(voice).is_err() {
+        )
+        .named(context.event());
+        if self.commands.push(Command::Play(voice)).is_err() {
             return;
         }
         self.music = Some(Playing {
@@ -342,8 +374,9 @@ impl<F: SoundFiles> Core<F> {
             picked.volume.clamp(0.0, 1.0),
             picked.category,
             Some(Spatial::new(centre, RECORD_VOLUME)),
-        );
-        if self.commands.push(voice).is_err() {
+        )
+        .named(event);
+        if self.commands.push(Command::Play(voice)).is_err() {
             return;
         }
         self.records.push(Record {
@@ -416,7 +449,7 @@ mod tests {
         "records.t": {"category": "record", "sounds": [{"name": "test/tune", "stream": true}]}
     }"#;
 
-    fn core() -> (Core<Files>, Arc<Volumes>, Arc<ArrayQueue<Voice>>) {
+    fn core() -> (Core<Files>, Arc<Volumes>, Arc<ArrayQueue<Command>>) {
         let volumes = Arc::new(Volumes::default());
         let queue = Arc::new(ArrayQueue::new(16));
         let catalog = Catalog::parse(CATALOG.as_bytes()).unwrap();
@@ -433,6 +466,9 @@ mod tests {
             at,
             volume,
             pitch,
+            category: None,
+            seed: None,
+            range: None,
         }
     }
 
@@ -442,9 +478,16 @@ mod tests {
         out.iter().fold(0.0f32, |a, v| a.max(v.abs()))
     }
 
-    fn drain(queue: &ArrayQueue<Voice>, mixer: &mut Mixer) {
-        while let Some(voice) = queue.pop() {
-            mixer.add(voice);
+    fn drain(queue: &ArrayQueue<Command>, mixer: &mut Mixer) {
+        while let Some(command) = queue.pop() {
+            match command {
+                Command::Play(voice) => {
+                    mixer.add(voice);
+                }
+                Command::Stop(category, name) => {
+                    mixer.stop_matching(category, name.as_deref());
+                }
+            }
         }
     }
 
@@ -519,6 +562,72 @@ mod tests {
         let far = Some([30.0, 0.0, 0.0]);
         assert!(alone("t.mono", far, 4.0, 1.0).0 > 0.01);
         assert!(alone("t.mono", far, 1.0, 1.0).0 < 1e-4);
+    }
+
+    #[test]
+    fn packet_category_overrides_the_catalog() {
+        let (mut core, volumes, queue) = core();
+        volumes.set(Category::Hostile, 0.0);
+        let mut hostile = request("t.mono", None, 1.0, 1.0);
+        hostile.category = Some(Category::Hostile);
+        core.play(&hostile);
+        assert!(queue.is_empty());
+        volumes.set(Category::Hostile, 1.0);
+        core.play(&hostile);
+        assert_eq!(queue.len(), 1);
+    }
+
+    #[test]
+    fn seeded_picks_are_deterministic() {
+        let catalog = Catalog::parse(
+            br#"{"t.two": {"category": "block", "sounds": [
+                {"name": "test/mono", "weight": 1},
+                {"name": "test/tune", "weight": 1}]}}"#,
+        )
+        .unwrap();
+        let first = catalog.pick("t.two", seeded_roll(42)).unwrap();
+        let again = catalog.pick("t.two", seeded_roll(42)).unwrap();
+        assert_eq!(first, again);
+        let rolls: Vec<f32> = (0..64).map(seeded_roll).collect();
+        assert!(rolls.iter().all(|r| *r >= 0.0 && *r < 1.0));
+        let mut seen = std::collections::HashSet::new();
+        assert!(rolls.iter().all(|r| seen.insert(r.to_bits())));
+    }
+
+    #[test]
+    fn fixed_range_overrides_volume_scaling() {
+        let (mut core, volumes, queue) = core();
+        let mut mixer = Mixer::new(48_000, volumes);
+        mixer.set_listener(crate::mixer::Listener::default());
+        let mut fixed = request("t.mono", Some([8.0, 0.0, 0.0]), 4.0, 1.0);
+        fixed.range = Some(8.0);
+        core.play(&fixed);
+        drain(&queue, &mut mixer);
+        assert!(loudest(&mut mixer, 2_000) < 1e-4);
+        let mut scaled = request("t.mono", Some([8.0, 0.0, 0.0]), 4.0, 1.0);
+        scaled.range = Some(f32::NAN);
+        core.play(&scaled);
+        drain(&queue, &mut mixer);
+        assert!(loudest(&mut mixer, 2_000) > 0.01);
+    }
+
+    #[test]
+    fn stop_sound_travels_the_command_queue() {
+        let (mut core, volumes, queue) = core();
+        let mut mixer = Mixer::new(48_000, volumes);
+        core.play(&request("t.mono", None, 1.0, 1.0));
+        drain(&queue, &mut mixer);
+        assert_eq!(mixer.active(), 1);
+        core.stop_sound(None, Some("minecraft:t.mono"));
+        drain(&queue, &mut mixer);
+        assert_eq!(mixer.active(), 0);
+        core.play(&request("t.mono", None, 1.0, 1.0));
+        core.stop_sound(Some(Category::Player), None);
+        drain(&queue, &mut mixer);
+        assert_eq!(mixer.active(), 1);
+        core.stop_sound(Some(Category::Block), None);
+        drain(&queue, &mut mixer);
+        assert_eq!(mixer.active(), 0);
     }
 
     #[test]

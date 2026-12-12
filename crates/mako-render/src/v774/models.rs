@@ -3,8 +3,9 @@ use std::collections::HashMap;
 use mako_assets::{BlockAtlas, Blockstate, Dir, Variant, bake_variants, blockstate_path};
 use mako_world_v774::{BlockRegistry, BlockRenderClass, BlockState};
 
+use super::block_entities;
 use crate::mesher::{PASS_CUTOUT, PASS_OPAQUE, PASS_TRANSLUCENT};
-use crate::vertex::{MODEL_BIAS, MODEL_NO_SHADE};
+use crate::vertex::{MODEL_BIAS, MODEL_FRACTION_BITS, MODEL_NO_SHADE, POS_SCALE};
 
 pub const MAX_V774_TILES: usize = 4096;
 pub const NO_CULL: u8 = 6;
@@ -12,6 +13,7 @@ const NO_MODEL: u32 = u32::MAX;
 const UNITS_PER_STEP: f32 = 8.0;
 const UV_STEPS: f32 = 4.0;
 const MAX_UV: f32 = 16.0;
+const BLOCK_UNITS: f32 = 16.0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TintKind {
@@ -36,6 +38,8 @@ pub struct V774Quad {
 pub struct V774Model {
     start: u32,
     len: u32,
+    box_start: u32,
+    box_len: u32,
     pub ambient_occlusion: bool,
     pub pass: u8,
     pub occludes: bool,
@@ -49,6 +53,7 @@ pub struct V774Model {
 #[derive(Debug)]
 pub struct ModelSetV774 {
     quads: Vec<V774Quad>,
+    boxes: Vec<[[f32; 3]; 2]>,
     models: Vec<V774Model>,
     state_to_model: Vec<u32>,
     textures: Vec<String>,
@@ -64,6 +69,7 @@ impl ModelSetV774 {
     pub fn empty() -> Self {
         Self {
             quads: Vec::new(),
+            boxes: Vec::new(),
             models: Vec::new(),
             state_to_model: Vec::new(),
             textures: vec!["stone".to_string()],
@@ -73,6 +79,7 @@ impl ModelSetV774 {
     pub fn build(registry: &BlockRegistry, read: &mut dyn FnMut(&str) -> Option<Vec<u8>>) -> Self {
         let mut set = Self {
             quads: Vec::new(),
+            boxes: Vec::new(),
             models: Vec::new(),
             state_to_model: vec![NO_MODEL; registry.state_count()],
             textures: vec!["stone".to_string()],
@@ -81,6 +88,7 @@ impl ModelSetV774 {
             states: HashMap::new(),
             baked: HashMap::new(),
             tile_map: HashMap::from([("stone".to_string(), 0u16)]),
+            entity_models: HashMap::new(),
         };
 
         for state_id in 0..registry.state_count() as u32 {
@@ -100,6 +108,10 @@ impl ModelSetV774 {
                     .find(|(k, _)| k.as_ref() == "level")
                     .map_or("0", |(_, v)| v.as_ref());
                 builder.liquid(&mut set, &entry.short_name, level)
+            } else if let Some(shape) =
+                block_entities::shape_of(&entry.short_name, &info.properties)
+            {
+                builder.entity_model(&mut set, &entry.short_name, &info.properties, shape)
             } else {
                 builder.block_model(
                     &mut set,
@@ -123,6 +135,21 @@ impl ModelSetV774 {
 
     pub fn quads(&self, model: &V774Model) -> &[V774Quad] {
         &self.quads[model.start as usize..(model.start + model.len) as usize]
+    }
+
+    /// The model's element boxes as `[min, max]` in block units, empty for
+    /// liquids.
+    pub fn boxes(&self, model: &V774Model) -> &[[[f32; 3]; 2]] {
+        &self.boxes[model.box_start as usize..(model.box_start + model.box_len) as usize]
+    }
+
+    /// The model's faces as four corners in block units.
+    pub fn faces(&self, model: &V774Model) -> impl Iterator<Item = [[f32; 3]; 4]> + '_ {
+        let scale = (POS_SCALE << MODEL_FRACTION_BITS) as f32;
+        self.quads(model).iter().map(move |quad| {
+            quad.corners
+                .map(|c| c.map(|v| (f32::from(v) - MODEL_BIAS as f32) / scale))
+        })
     }
 
     pub fn textures(&self) -> &[String] {
@@ -174,9 +201,65 @@ struct Builder {
     states: HashMap<String, Option<Blockstate>>,
     baked: HashMap<BakeKey, Option<u32>>,
     tile_map: HashMap<String, u16>,
+    entity_models: HashMap<String, u32>,
 }
 
 impl Builder {
+    /// A chest or bed, built in code because the game draws it as a block
+    /// entity.
+    fn entity_model(
+        &mut self,
+        set: &mut ModelSetV774,
+        short_name: &str,
+        properties: &[(Box<str>, Box<str>)],
+        shape: block_entities::Shape,
+    ) -> Option<u32> {
+        let key = format!("{short_name}{properties:?}");
+        if let Some(&found) = self.entity_models.get(&key) {
+            return Some(found);
+        }
+        let tile = self.tile(set, &shape.texture)?;
+        let start = set.quads.len() as u32;
+        let texture_units = block_entities::TEXTURE_SIZE / MAX_UV;
+        for quad in &shape.quads {
+            set.quads.push(V774Quad {
+                corners: quad.corners.map(|p| p.map(quantise_position)),
+                uvs: quad
+                    .uvs
+                    .map(|uv| uv.map(|v| quantise_uv(v / texture_units))),
+                tile,
+                tint_index: -1,
+                cull: NO_CULL,
+                shade: quad.direction,
+                normal: quad.direction,
+            });
+        }
+        let box_start = set.boxes.len() as u32;
+        set.boxes.extend(
+            shape
+                .boxes
+                .iter()
+                .map(|[lo, hi]| [lo.map(|v| v / BLOCK_UNITS), hi.map(|v| v / BLOCK_UNITS)]),
+        );
+        let index = set.models.len() as u32;
+        set.models.push(V774Model {
+            start,
+            len: set.quads.len() as u32 - start,
+            box_start,
+            box_len: set.boxes.len() as u32 - box_start,
+            ambient_occlusion: false,
+            pass: PASS_CUTOUT as u8,
+            occludes: false,
+            is_leaves: false,
+            is_liquid: false,
+            is_translucent: false,
+            tint_kind: TintKind::None,
+            particle: tile,
+        });
+        self.entity_models.insert(key, index);
+        Some(index)
+    }
+
     fn tile(&mut self, set: &mut ModelSetV774, name: &str) -> Option<u16> {
         if let Some(&id) = self.tile_map.get(name) {
             return Some(id);
@@ -266,6 +349,8 @@ impl Builder {
         set.models.push(V774Model {
             start,
             len: set.quads.len() as u32 - start,
+            box_start: set.boxes.len() as u32,
+            box_len: 0,
             ambient_occlusion: false,
             pass: if is_water {
                 PASS_TRANSLUCENT as u8
@@ -344,12 +429,27 @@ impl Builder {
                     normal: quad.normal.index() as u8,
                 });
             }
+            let box_start = set.boxes.len() as u32;
+            set.boxes.extend(
+                baked_model
+                    .boxes
+                    .iter()
+                    .map(|[lo, hi]| [lo.map(|v| v / BLOCK_UNITS), hi.map(|v| v / BLOCK_UNITS)]),
+            );
             let particle = baked_model
                 .particle
                 .as_deref()
                 .and_then(|name| self.tile(set, name))
                 .unwrap_or(0);
+            // A solid block with an overlay layer on its faces (the grass block
+            // side) needs alpha testing, or the overlay's clear pixels draw black
+            // over the face under it.
+            let overlay = baked_model
+                .quads
+                .iter()
+                .any(|quad| quad.texture.ends_with("_overlay"));
             let pass = match render_class {
+                BlockRenderClass::Opaque | BlockRenderClass::Air if overlay => PASS_CUTOUT as u8,
                 BlockRenderClass::Opaque | BlockRenderClass::Air => PASS_OPAQUE as u8,
                 BlockRenderClass::Cutout => PASS_CUTOUT as u8,
                 BlockRenderClass::Translucent | BlockRenderClass::Liquid => PASS_TRANSLUCENT as u8,
@@ -360,6 +460,8 @@ impl Builder {
             set.models.push(V774Model {
                 start,
                 len: set.quads.len() as u32 - start,
+                box_start,
+                box_len: set.boxes.len() as u32 - box_start,
                 ambient_occlusion: baked_model.ambient_occlusion,
                 pass,
                 occludes,
@@ -582,6 +684,136 @@ mod tests {
         assert_eq!(water.pass, PASS_TRANSLUCENT as u8);
         assert_eq!(water.tint_kind, TintKind::Water);
         assert_eq!(set.quads(water).len(), 6);
+    }
+
+    #[test]
+    fn boxes_and_faces_come_from_the_baked_elements() {
+        let reg = BlockRegistry::from_blocks_report(
+            br#"{
+            "minecraft:air": {"states": [{"id": 0, "default": true}]},
+            "minecraft:stone": {"states": [{"id": 1, "default": true}]},
+            "minecraft:oak_stairs": {"states": [{"id": 2, "default": true}]},
+            "minecraft:dandelion": {"states": [{"id": 3, "default": true}]},
+            "minecraft:water": {"states": [{"id": 4, "default": true, "properties": {"level": "0"}}]}
+        }"#,
+        )
+        .unwrap();
+        let mut assets = sample_assets();
+        let mut put = |k: &str, v: &str| {
+            assets.insert(k.to_string(), v.as_bytes().to_vec());
+        };
+        put(
+            "assets/minecraft/blockstates/oak_stairs.json",
+            r#"{"variants": {"": {"model": "minecraft:block/two_boxes"}}}"#,
+        );
+        put(
+            "assets/minecraft/models/block/two_boxes.json",
+            r##"{"textures": {"t": "minecraft:block/oak_planks"}, "elements": [
+                {"from": [0, 0, 0], "to": [16, 8, 16], "faces": {"up": {"texture": "#t"}}},
+                {"from": [8, 8, 0], "to": [16, 16, 16], "faces": {"up": {"texture": "#t"}}}
+            ]}"##,
+        );
+        put(
+            "assets/minecraft/blockstates/dandelion.json",
+            r#"{"variants": {"": {"model": "minecraft:block/cross"}}}"#,
+        );
+        put(
+            "assets/minecraft/models/block/cross.json",
+            r##"{"textures": {"t": "minecraft:block/dandelion"}, "elements": [
+                {"from": [0.8, 0, 8], "to": [15.2, 16, 8],
+                 "rotation": {"origin": [8, 8, 8], "axis": "y", "angle": 45},
+                 "faces": {"north": {"texture": "#t"}, "south": {"texture": "#t"}}}
+            ]}"##,
+        );
+        let set = ModelSetV774::build(&reg, &mut |p| assets.get(p).cloned());
+
+        let stone = set.model(1).unwrap();
+        assert_eq!(set.boxes(stone), [[[0.0; 3], [1.0; 3]]]);
+
+        let stairs = set.model(2).unwrap();
+        assert_eq!(
+            set.boxes(stairs),
+            [
+                [[0.0, 0.0, 0.0], [1.0, 0.5, 1.0]],
+                [[0.5, 0.5, 0.0], [1.0, 1.0, 1.0]]
+            ]
+        );
+        let top = set.faces(stairs).next().unwrap();
+        assert!(top.iter().all(|corner| corner[1] == 0.5));
+
+        let flower = set.model(3).unwrap();
+        let [[min_x, min_y, _], [max_x, max_y, _]] = set.boxes(flower)[0];
+        assert!(min_x > 0.1 && max_x < 0.9 && min_x < 0.3);
+        assert_eq!((min_y, max_y), (0.0, 1.0));
+
+        assert!(set.boxes(set.model(4).unwrap()).is_empty());
+    }
+
+    #[test]
+    fn a_solid_block_with_an_overlay_is_drawn_with_alpha_testing() {
+        let reg = BlockRegistry::from_blocks_report(
+            br#"{
+            "minecraft:air": {"states": [{"id": 0, "default": true}]},
+            "minecraft:grass_block": {"states": [{"id": 1, "default": true}]}
+        }"#,
+        )
+        .unwrap();
+        let mut assets = sample_assets();
+        assets.insert(
+            "assets/minecraft/blockstates/grass_block.json".into(),
+            br#"{"variants": {"": {"model": "minecraft:block/grass_block"}}}"#.to_vec(),
+        );
+        assets.insert(
+            "assets/minecraft/models/block/grass_block.json".into(),
+            br##"{"textures": {"side": "minecraft:block/grass_block_side", "overlay": "minecraft:block/grass_block_side_overlay"},
+                "elements": [
+                    {"from": [0, 0, 0], "to": [16, 16, 16], "faces": {"north": {"texture": "#side", "cullface": "north"}}},
+                    {"from": [0, 0, 0], "to": [16, 16, 16], "faces": {"north": {"texture": "#overlay", "tintindex": 0, "cullface": "north"}}}
+                ]}"##
+                .to_vec(),
+        );
+        let set = ModelSetV774::build(&reg, &mut |p| assets.get(p).cloned());
+        let grass = set.model(1).unwrap();
+        assert_eq!(grass.pass, PASS_CUTOUT as u8);
+        assert_eq!(set.quads(grass).len(), 2);
+    }
+
+    #[test]
+    fn chests_and_beds_are_built_in_code_without_any_model_file() {
+        let reg = BlockRegistry::from_blocks_report(
+            br#"{
+            "minecraft:air": {"states": [{"id": 0, "default": true}]},
+            "minecraft:chest": {"states": [
+                {"id": 1, "default": true, "properties": {"facing": "north"}},
+                {"id": 2, "properties": {"facing": "east"}}]},
+            "minecraft:red_bed": {"states": [
+                {"id": 3, "default": true, "properties": {"part": "foot"}},
+                {"id": 4, "properties": {"part": "head"}}]}
+        }"#,
+        )
+        .unwrap();
+        let set = ModelSetV774::build(&reg, &mut |_| None);
+        for state in 1..=4 {
+            let model = set.model(state).unwrap_or_else(|| panic!("state {state}"));
+            assert_eq!(model.pass, PASS_CUTOUT as u8);
+            assert!(!model.occludes);
+            assert!(!set.boxes(model).is_empty(), "{state} has an outline");
+        }
+        let chest = set.model(1).unwrap();
+        assert_eq!(set.quads(chest).len(), 18);
+        assert_eq!(set.quads(set.model(3).unwrap()).len(), 18);
+        assert_ne!(
+            set.quads(chest)[0].corners,
+            set.quads(set.model(2).unwrap())[0].corners,
+            "the facing turns the chest"
+        );
+        let names = set.textures();
+        assert!(names.iter().any(|n| n == "entity/chest/normal"));
+        assert!(names.iter().any(|n| n == "entity/bed/red"));
+        let tile = set.quads(chest)[0].tile;
+        assert_eq!(names[usize::from(tile)], "entity/chest/normal");
+        let top = set.quads(chest).iter().find(|q| q.normal == 0).unwrap();
+        assert!(top.uvs.iter().all(|uv| uv[0] <= 64 && uv[1] <= 64));
     }
 
     #[test]

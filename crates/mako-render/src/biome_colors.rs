@@ -263,13 +263,29 @@ impl BiomeColors {
         self.table[kind as usize][usize::from(biome)]
     }
 
+    pub(crate) fn is_swamp(biome: u8) -> bool {
+        SWAMP.contains(&biome)
+    }
+
+    pub(crate) fn is_mesa(biome: u8) -> bool {
+        MESA.contains(&biome)
+    }
+
+    pub(crate) fn swamp_noise(&self, x: i32, z: i32) -> f64 {
+        self.grass_noise.value(
+            f64::from(x) * SWAMP_NOISE_SCALE,
+            f64::from(z) * SWAMP_NOISE_SCALE,
+        )
+    }
+
+    pub(crate) fn temperature_noise_at(&self, x: i32, z: i32) -> f32 {
+        temperature_noise(&self.temperature_noise, x, z)
+    }
+
     pub fn column_noise(&self, x: i32, z: i32) -> ColumnNoise {
         ColumnNoise {
-            swamp: self.grass_noise.value(
-                f64::from(x) * SWAMP_NOISE_SCALE,
-                f64::from(z) * SWAMP_NOISE_SCALE,
-            ),
-            temperature: temperature_noise(&self.temperature_noise, x, z),
+            swamp: self.swamp_noise(x, z),
+            temperature: self.temperature_noise_at(x, z),
         }
     }
 
@@ -335,17 +351,24 @@ pub fn install(colors: BiomeColors) -> bool {
     COLORS.set(colors).is_ok()
 }
 
+pub fn install_from_images(grass: &Image, foliage: &Image) {
+    if COLORS.get().is_some() {
+        return;
+    }
+    match BiomeColors::from_images(grass, foliage) {
+        Some(colors) => {
+            install(colors);
+        }
+        None => log::warn!("the biome colour maps are not square, plains colours are used"),
+    }
+}
+
 pub fn install_from_jar(jar: &mut VersionJar) {
     if COLORS.get().is_some() {
         return;
     }
     match jar.biome_colormaps() {
-        Ok((grass, foliage)) => match BiomeColors::from_images(&grass, &foliage) {
-            Some(colors) => {
-                install(colors);
-            }
-            None => log::warn!("the biome colour maps are not square, plains colours are used"),
-        },
+        Ok((grass, foliage)) => install_from_images(&grass, &foliage),
         Err(error) => {
             log::warn!("cannot load the biome colour maps, plains colours are used: {error}")
         }

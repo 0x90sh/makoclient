@@ -57,11 +57,12 @@ These go straight from your computer to the company. We are not in the middle.
 
 ## What goes to Modrinth
 
-Resource packs on the launcher's Packs page come from Modrinth's public API. The launcher's own Rust code sends these requests; the launcher page never contacts Modrinth.
+Resource packs on the launcher's Packs page and in the game's Download packs screen come from Modrinth's public API. The launcher's and the client's own Rust code send these requests; the launcher page never contacts Modrinth.
 
 | # | What | Host | What is sent | When | Your choice | Code |
 | --- | --- | --- | --- | --- | --- | --- |
 | 18b | Resource pack search, downloads and icons | `api.modrinth.com` (`/v2/search`, `/v2/project/<id>/version`), `cdn.modrinth.com` | The search words you type, the sort order and page, the pack you install. User agent `MakoLauncher/<version> (+https://makoclient.com)`. No account data, no name, no install ID. Modrinth sees your IP address, like any web host. | Only while the Packs page is open: when it loads, when you search, sort or page, and when you press Install. | You choose. Nothing is sent unless you open the Packs page. | `crates/mako-launcher/src/packs.rs` |
+| 18c | In-game resource pack browser | `api.modrinth.com` (`/v2/search`, `/v2/project/<id>/version`), `cdn.modrinth.com` | The search words you type, the sort order and page, the pack you install and the game version (for example 1.8.9). User agent `makoclient/<version> (resource pack browser)`. No account data, no name, no install ID, no token. Modrinth sees your IP address, like any web host. | Only while the Download packs screen is open: when it opens, when you search, sort or page, and when you press Install. | You choose. Nothing is sent unless you press Download packs in the resource pack menu. | `crates/mako-client/src/modrinth.rs`, `crates/mako-client/src/pack_browser.rs` |
 
 ## What goes to servers you choose
 

@@ -2432,7 +2432,7 @@ impl ModMenu {
 
     fn search_editor(&mut self) -> Option<&mut TextEdit> {
         match self.page {
-            Page::Mods => Some(&mut self.search),
+            Page::Mods | Page::Peakstone => Some(&mut self.search),
             Page::Settings if !self.themes_only => Some(&mut self.settings_search.edit),
             _ => None,
         }
@@ -3730,8 +3730,10 @@ impl ModMenu {
         select: bool,
         clipboard: &mut dyn Clipboard,
     ) -> bool {
-        if !matches!(self.page, Page::Mods | Page::Store | Page::Settings)
-            || self.nick_edit.is_some()
+        if !matches!(
+            self.page,
+            Page::Mods | Page::Peakstone | Page::Store | Page::Settings
+        ) || self.nick_edit.is_some()
             || self.profiles.editing()
             || self.capture.is_some()
         {
@@ -5071,10 +5073,12 @@ impl ModMenu {
         });
         let enabled = locked.is_none() && mods.config.enabled(info.id);
         let Rect { x, y, w, h } = card;
-        ui.rect(x, y, w, h, locker::glass(hovered), CARD_RADIUS);
-        ui.stroke(x, y, w, h, self.palette.card_edge, CARD_RADIUS, 0.5);
-        if hovered || enabled {
-            shop::corner_accents(ui, card, self.palette.accent);
+        if hovered {
+            ui.rect(x, y, w, h, locker::glass(true), CARD_RADIUS);
+            ui.stroke(x, y, w, h, self.palette.card_edge, CARD_RADIUS, 0.5);
+        } else {
+            ui.rect(x, y, w, h, alpha(locker::glass(false), 0.22), CARD_RADIUS);
+            shop::faint_corner_edge(ui, card, self.palette.card_edge, CARD_RADIUS);
         }
         self.push(card, Hit::Card(index));
 
@@ -5785,7 +5789,7 @@ impl ModMenu {
                 let right = Self::import_right(ui, rect, &buttons);
                 let text = (
                     "No other client found on this computer",
-                    "Lunar Client, Feather Client and Dawn are found by themselves",
+                    "Lunar Client, Dawn and Minecraft are found by themselves",
                 );
                 self.import_text(ui, rect, right, text, white);
                 self.import_buttons(ui, rect, &buttons);
@@ -6920,6 +6924,7 @@ mod tests {
                 ender_pearl: None,
                 golden_apple: None,
                 server: None,
+                server_icon: None,
                 memory: None,
                 cps: (0, 0),
                 keys: Keys::default(),

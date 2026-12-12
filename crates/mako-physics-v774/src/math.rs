@@ -17,6 +17,22 @@ pub fn cos(value: f32) -> f32 {
     SIN_TABLE[((value * 10430.378f32 + 16384.0f32) as i32 & 65535) as usize]
 }
 
+const DEG_TO_RAD: f32 = std::f32::consts::PI / 180.0;
+
+pub fn view_vector(yaw: f32, pitch: f32) -> [f64; 3] {
+    let yaw_rad = -yaw * DEG_TO_RAD;
+    let pitch_rad = pitch * DEG_TO_RAD;
+    let cos_yaw = cos(yaw_rad);
+    let sin_yaw = sin(yaw_rad);
+    let cos_pitch = cos(pitch_rad);
+    let sin_pitch = sin(pitch_rad);
+    [
+        f64::from(sin_yaw * cos_pitch),
+        f64::from(-sin_pitch),
+        f64::from(cos_yaw * cos_pitch),
+    ]
+}
+
 pub fn floor_double(value: f64) -> i32 {
     let i = value as i32;
     if value < f64::from(i) {

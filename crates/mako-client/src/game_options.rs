@@ -3,7 +3,7 @@ use std::path::Path;
 
 use mako_render::FarDetail;
 
-use crate::keybinds::{Action, Bind, KeyBinds};
+use crate::keybinds::{Action, KeyBinds};
 use crate::limiter::InactivityFps;
 
 const MAX_FILE_BYTES: u64 = 1 << 20;
@@ -439,6 +439,8 @@ pub struct GameOptions {
     pub skin_parts: u8,
     pub keys: KeyBinds,
     pub last_server: String,
+    /// Options only the 1.21.11 client has, under their vanilla keys.
+    pub modern: crate::v774_settings::ModernOptions,
     extra: Vec<(String, String)>,
 }
 
@@ -493,6 +495,7 @@ impl Default for GameOptions {
             skin_parts: 0x7f,
             keys: KeyBinds::default(),
             last_server: String::new(),
+            modern: crate::v774_settings::ModernOptions::default(),
             extra: Vec::new(),
         }
     }
@@ -1120,12 +1123,13 @@ impl GameOptions {
                 }
             }
             "ao" => {
-                if let Some(v) = value
-                    .trim()
-                    .parse::<u8>()
-                    .ok()
-                    .and_then(SmoothLighting::from_u8)
-                {
+                // 1.21.11 writes the option as a boolean.
+                let parsed = match value.trim() {
+                    "true" => Some(SmoothLighting::Maximum),
+                    "false" => Some(SmoothLighting::Off),
+                    other => other.parse::<u8>().ok().and_then(SmoothLighting::from_u8),
+                };
+                if let Some(v) = parsed {
                     self.smooth_lighting = v;
                 }
             }
@@ -1266,6 +1270,9 @@ impl GameOptions {
                 }
             }
             _ => {
+                if self.modern.apply(key, value) {
+                    return true;
+                }
                 if let Some(part) = SkinPart::ALL.iter().copied().find(|p| p.key() == key) {
                     if let Some(on) = parse_bool(value) {
                         self.set_skin_part(part, on);
@@ -1278,7 +1285,7 @@ impl GameOptions {
                 let Some(action) = Action::ALL.iter().find(|a| a.id() == id) else {
                     return false;
                 };
-                if let Some(bind) = value.trim().parse::<i32>().ok().and_then(Bind::from_code) {
+                if let Some(bind) = crate::v774_settings::parse_bind(value) {
                     let _ = self.keys.set(*action, bind);
                 }
             }
@@ -1364,6 +1371,7 @@ impl GameOptions {
                 self.keys.get(action).code().to_string(),
             );
         }
+        self.modern.write(&mut line);
         for (key, value) in &self.extra {
             line(key, value.clone());
         }
@@ -1410,6 +1418,7 @@ mod tests {
     use winit::keyboard::KeyCode;
 
     use super::*;
+    use crate::keybinds::Bind;
 
     #[test]
     fn safe_mode_restores_default_graphics_and_keeps_the_rest() {

@@ -228,16 +228,25 @@ pub enum Permission {
     Config,
     /// `player_skin_mesh`: build 3D geometry from a player skin's pixels, once per skin.
     PlayerSkinMesh,
+    /// `world_map`: read loaded terrain surface/cave columns, world info and waypoints.
+    WorldMap,
+    /// `world_entities`: read nearby entities for radar overlays.
+    WorldEntities,
+    /// `camera`: detach and drive the rendered camera without changing player state or packets.
+    Camera,
 }
 
 impl Permission {
     /// Every permission of `peakstone:mods@1.0.0`, in manifest order.
-    pub const ALL: [Permission; 5] = [
+    pub const ALL: [Permission; 8] = [
         Permission::Hud,
         Permission::Input,
         Permission::PlayerState,
         Permission::Config,
         Permission::PlayerSkinMesh,
+        Permission::WorldMap,
+        Permission::WorldEntities,
+        Permission::Camera,
     ];
 
     /// The manifest id. Example: `Permission::PlayerState.id()` is `"player_state"`.
@@ -248,6 +257,9 @@ impl Permission {
             Permission::PlayerState => "player_state",
             Permission::Config => "config",
             Permission::PlayerSkinMesh => "player_skin_mesh",
+            Permission::WorldMap => "world_map",
+            Permission::WorldEntities => "world_entities",
+            Permission::Camera => "camera",
         }
     }
 
@@ -259,6 +271,9 @@ impl Permission {
             Permission::PlayerState => "player-state",
             Permission::Config => "config",
             Permission::PlayerSkinMesh => "skin-mesh",
+            Permission::WorldMap => "world-map",
+            Permission::WorldEntities => "world-entities",
+            Permission::Camera => "camera",
         }
     }
 
@@ -352,4 +367,120 @@ impl Skin {
     pub const SIZE: usize = 64;
     /// Bytes in [`Skin::pixels`].
     pub const BYTES: usize = Self::SIZE * Self::SIZE * 4;
+}
+
+/// An RGBA pixel buffer drawn inside a mod's HUD area via `hud.draw-rgba`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HudImage {
+    pub x: i32,
+    pub y: i32,
+    pub dst_width: u32,
+    pub dst_height: u32,
+    pub tex_width: u32,
+    pub tex_height: u32,
+    pub radius: u32,
+    pub rgba: Vec<u8>,
+}
+
+/// Packed terrain column sample returned by `world-map.sample-columns`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct ColumnSample {
+    pub r: u8,
+    pub g: u8,
+    pub b: u8,
+    /// Bit 0 = loaded, bit 1 = water, bit 2 = lava, bit 3 = foliage, bits 4..7 = light level (0..15).
+    pub flags: u8,
+    pub height: i16,
+    pub water_depth: u8,
+    pub biome: u8,
+}
+
+impl ColumnSample {
+    pub const BYTES: usize = 8;
+    pub const FLAG_LOADED: u8 = 1 << 0;
+    pub const FLAG_WATER: u8 = 1 << 1;
+    pub const FLAG_LAVA: u8 = 1 << 2;
+    pub const FLAG_FOLIAGE: u8 = 1 << 3;
+    pub const LIGHT_SHIFT: u8 = 4;
+
+    pub fn to_le_bytes(self) -> [u8; Self::BYTES] {
+        let [h0, h1] = self.height.to_le_bytes();
+        [
+            self.r,
+            self.g,
+            self.b,
+            self.flags,
+            h0,
+            h1,
+            self.water_depth,
+            self.biome,
+        ]
+    }
+}
+
+/// Basic world metadata returned by `world-map.world-info`.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct WorldInfo {
+    /// 0 = Overworld, -1 = Nether, 1 = End.
+    pub dimension: i32,
+    pub time_of_day: u32,
+    pub under_roof: bool,
+    pub biome: u8,
+    pub biome_name: String,
+}
+
+/// A saved waypoint returned by `world-map.waypoints`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WaypointInfo {
+    pub name: String,
+    pub x: i32,
+    pub y: i32,
+    pub z: i32,
+    pub color: u32,
+    pub enabled: bool,
+}
+
+/// Coarse entity category for radar display.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[repr(u8)]
+pub enum RadarEntityKind {
+    Player = 0,
+    Hostile = 1,
+    Passive = 2,
+    Neutral = 3,
+    Item = 4,
+    Other = 5,
+}
+
+/// One nearby entity returned by `world-entities.nearby`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RadarEntity {
+    pub id: i32,
+    pub kind: RadarEntityKind,
+    pub x: f64,
+    pub y: f64,
+    pub z: f64,
+    pub yaw: f32,
+    pub name: String,
+    pub invisible: bool,
+}
+
+/// Movement input axes read by `camera.move-input`.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct CameraMoveInput {
+    pub forward: f32,
+    pub right: f32,
+    pub up: f32,
+    pub sprint: bool,
+}
+
+/// Detached camera state set by `camera.set-override`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct CameraOverride {
+    pub x: f64,
+    pub y: f64,
+    pub z: f64,
+    pub yaw: f32,
+    pub pitch: f32,
+    pub capture_input: bool,
 }

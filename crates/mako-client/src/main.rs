@@ -80,17 +80,20 @@ mod mod_menu;
 mod mod_preview;
 mod mod_profiles;
 mod model_cosmetics;
+mod modrinth;
 mod mods;
 mod nametag;
 mod needles;
 mod net;
 mod options;
 mod options_menu;
+mod pack_browser;
 mod pack_cache;
 mod pack_menu;
 mod packs;
 mod particles;
 mod peakstone_mods;
+mod peakstone_world;
 mod perfrec;
 mod pickup;
 mod plugin_channels;
@@ -132,10 +135,33 @@ mod trade_ui;
 mod turn_trace;
 mod ui_style;
 mod unicode_font;
+mod v774_chat;
+mod v774_containers;
+mod v774_controls;
+mod v774_crafting;
+mod v774_creative;
+mod v774_death;
+mod v774_debug;
+mod v774_effects;
 mod v774_game;
+mod v774_hand;
 mod v774_host;
+mod v774_hud;
+mod v774_hud_mods;
+mod v774_icons;
+mod v774_item_name;
+mod v774_item_use;
 mod v774_join;
+mod v774_options;
+mod v774_overlay;
+mod v774_particles;
+mod v774_pause;
 mod v774_player;
+mod v774_server_hud;
+mod v774_settings;
+mod v774_sounds;
+mod v774_weather;
+mod v774_worlds;
 mod view;
 mod view_bob;
 mod view_hurt;
@@ -268,6 +294,10 @@ fn main() -> Result<()> {
         if connect.is_none() && has("--headless") {
             bail!("--game-version 1.21.11 --headless needs --connect <host[:port]>");
         }
+        if connect.is_none() && !hosting && !has("--headless") {
+            let player = Target::parse("127.0.0.1", name)?.with_session(session.clone());
+            return v774_game::run(v774_game::Start::Singleplayer(player), has("--freecam"));
+        }
         let mut hosted = None;
         let target = match connect {
             Some(target) => target,
@@ -294,7 +324,7 @@ fn main() -> Result<()> {
         };
         let _hosted = hosted;
         if !has("--headless") {
-            return v774_game::run(&target, has("--freecam"));
+            return v774_game::run(v774_game::Start::Connect(target), has("--freecam"));
         }
         let seconds = value("--seconds")
             .map(str::parse)

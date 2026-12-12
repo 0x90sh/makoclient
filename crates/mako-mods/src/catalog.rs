@@ -335,6 +335,12 @@ pub const BUILTIN: &[ModInfo] = &[
                 "Shows the effect icon next to its name.",
                 true,
             ),
+            toggle(
+                "center_inventory",
+                "Center inventory",
+                "Keeps the player inventory centered when potion effects are active.",
+                false,
+            ),
             NO_BACKGROUND,
             BLUR,
             BACKGROUND_COLOR,
@@ -947,6 +953,18 @@ pub const BUILTIN: &[ModInfo] = &[
         new: true,
         hud: Some((0.0, 0.93)),
         settings: &[
+            toggle(
+                "show_logo",
+                "Show Logo",
+                "Shows the server logo from the address.",
+                false,
+            ),
+            toggle(
+                "hide_port",
+                "Hide Port",
+                "Hides the port number from the address.",
+                false,
+            ),
             toggle(
                 "singleplayer",
                 "Show Singleplayer",
@@ -1608,6 +1626,7 @@ pub const BUILTIN: &[ModInfo] = &[
                 "Shows the text below the list.",
                 true,
             ),
+            toggle("heads", "Show heads", "Shows the player skin heads.", true),
             range(
                 "scale",
                 "Size",
