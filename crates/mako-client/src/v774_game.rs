@@ -950,6 +950,7 @@ impl Game {
                 self.dirty.clear();
                 self.particles.clear();
                 self.effects.clear();
+                self.weather.clear();
                 let entity_id = self.local.entity_id();
                 let hardcore = self.local.hardcore();
                 self.local

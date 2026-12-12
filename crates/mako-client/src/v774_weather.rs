@@ -56,9 +56,7 @@ fn biome_climate(name: &str) -> Climate {
         | "eroded_badlands" | "wooded_badlands" | "the_void" | "nether_wastes"
         | "soul_sand_valley" | "crimson_forest" | "warped_forest" | "basalt_deltas" | "the_end"
         | "small_end_islands" | "end_midlands" | "end_highlands" | "end_barrens" => DRY,
-        "snowy_plains" | "ice_spikes" | "frozen_river" | "frozen_ocean" | "deep_frozen_ocean" => {
-            climate(0.0)
-        }
+        "snowy_plains" | "ice_spikes" | "frozen_river" | "frozen_ocean" => climate(0.0),
         "snowy_taiga" => climate(-0.5),
         "grove" => climate(-0.2),
         "snowy_slopes" => climate(-0.3),
@@ -78,6 +76,7 @@ fn biome_climate(name: &str) -> Climate {
         | "ocean"
         | "deep_ocean"
         | "cold_ocean"
+        | "deep_frozen_ocean"
         | "deep_cold_ocean"
         | "lush_caves" => climate(0.5),
         "birch_forest" | "old_growth_birch_forest" => climate(0.6),
@@ -479,6 +478,8 @@ mod tests {
         assert!(biome_climate("minecraft:plains").temperature >= SNOW_BELOW);
         assert!(biome_climate("minecraft:snowy_plains").temperature < SNOW_BELOW);
         assert!(biome_climate("minecraft:frozen_peaks").temperature < SNOW_BELOW);
+        // deep_frozen_ocean is 0.5 in the biome data (only the frozen modifier makes ice), so it rains.
+        assert!(biome_climate("minecraft:deep_frozen_ocean").temperature >= SNOW_BELOW);
         assert!(biome_climate("some_mod:odd").temperature >= SNOW_BELOW);
     }
 
