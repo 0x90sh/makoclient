@@ -472,6 +472,11 @@ fn settings_path() -> Option<std::path::PathBuf> {
     config_dir().map(|dir| dir.join("settings.json"))
 }
 
+/// A server swing of the player's own arm, which vanilla answers with a swing packet.
+fn is_own_swing(id: i32, event: EntityEvent, own: Option<i32>) -> bool {
+    event == EntityEvent::Swing && own == Some(id)
+}
+
 /// Where a rider stands after leaving `vehicle`: its centre, on top of its box.
 fn vehicle_top(entities: &mako_world::Entities, vehicle: i32) -> Option<[f64; 3]> {
     let entity = entities.get(vehicle)?;
@@ -2673,6 +2678,12 @@ impl App {
         let own = net.own_entity_id();
         for &(id, event) in &changes.entity_events {
             self.animator.event(id, event);
+            if is_own_swing(id, event, own) {
+                // A server swing of our own arm is a real swing: it plays and goes back to the
+                // server like a click would (StrafePvP's join check waits for it).
+                self.self_model.swing();
+                net.send_swing()?;
+            }
             if event == EntityEvent::Hurt {
                 if own == Some(id) {
                     self.view_hurt.hurt();
@@ -10240,6 +10251,14 @@ mod tests {
     use crate::demo::SPAWN;
     use mako_mods::{ModConfig, SettingValue};
     use mako_render::first_person::hand_projection;
+
+    #[test]
+    fn only_a_swing_of_our_own_arm_is_echoed() {
+        assert!(is_own_swing(5, EntityEvent::Swing, Some(5)));
+        assert!(!is_own_swing(6, EntityEvent::Swing, Some(5)));
+        assert!(!is_own_swing(5, EntityEvent::Hurt, Some(5)));
+        assert!(!is_own_swing(5, EntityEvent::Swing, None));
+    }
 
     #[test]
     fn leaving_a_vehicle_stands_the_rider_on_top_of_it() {
