@@ -14,7 +14,7 @@ First filled in on 2026-12-10 from main at #229.
 | --- | --- | --- |
 | 1. Movement and physics | 96 % | 50 % |
 | 2. Combat | 86 % | 59 % |
-| 3. World and blocks | 65 % | 62 % |
+| 3. World and blocks | 65 % | 65 % |
 | 4. Entities | 97 % | 50 % |
 | 5. Inventory and items | 82 % | 50 % |
 | 6. HUD | 85 % | 70 % |
@@ -78,7 +78,7 @@ Update the score when a row changes.
 | Smooth lighting, ambient occlusion, sky and block light | 🟡 | | |
 | Biome colours (grass, foliage, water) | 🟡 | | |
 | Sky colour and fog from the biome | 🟡 | | |
-| Weather (rain, snow, lightning) | ⬜ | | |
+| Weather: Game Event rain and thunder levels (ramp, sky, fog and cloud darkening), rain and snow streaks by biome name and height (temperature from a table of the 1.21.11 biome names, no noise), splashes, rain sounds, lightning bolt flash and thunder on the Add Entity packet, Weather Effect Radius and Hide Sky Flashes options. Bolt shape and flash are the 1.8.9 ones. Not done: no frozen-ocean temperature noise, modded biomes count as plains | 🟡 | | |
 | Block breaking (progress, crack overlay, dig packets) | 🟡 | | |
 | Block placing | 🟡 | | |
 | Block outline (follows the block shape) | ✅ | | |
