@@ -371,6 +371,14 @@ fn load_assets() -> Result<Assets> {
             log::warn!("missing entity texture {path}");
         }
     }
+    for (slot, path) in entities::projectile_textures() {
+        let [w, h] = mako_render::v774::PROJECTILE_TEX_SIZE;
+        if let Some(image) = jar.entity_texture(path, w, h) {
+            entity_textures.push((slot, [w, h], image.rgba));
+        } else {
+            log::warn!("missing projectile texture {path}");
+        }
+    }
     for (slot, path) in entities::armour_textures() {
         let [w, h] = mako_render::v774::ARMOUR_TEX_SIZE;
         if let Some(image) = jar.entity_texture(&path, w, h) {
@@ -1420,6 +1428,11 @@ impl Game {
             }
             let size = gfx.window.inner_size();
             let aspect = size.width as f32 / (size.height.max(1) as f32);
+            let blocks = WorldCollider::new(&self.world, &self.assets.registry)
+                .with_table(&self.assets.physics);
+            let local = (self.local.entity_id(), self.local.eye().to_array());
+            self.entities
+                .advance_projectiles(dt, &self.world, &blocks, local);
             let scene = entities::EntityScene {
                 world: &self.world,
                 camera: &self.camera,

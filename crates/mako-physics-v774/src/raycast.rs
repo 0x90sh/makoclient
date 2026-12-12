@@ -120,6 +120,18 @@ pub fn raycast_block(
     direction: [f64; 3],
     max_distance: f64,
 ) -> Option<BlockHit> {
+    raycast_block_in(world, origin, direction, max_distance, &mut Vec::new())
+}
+
+/// [`raycast_block`] with a caller-owned scratch list for the block boxes, for
+/// callers that trace every tick (projectiles).
+pub fn raycast_block_in(
+    world: &impl CollisionWorld,
+    origin: [f64; 3],
+    direction: [f64; 3],
+    max_distance: f64,
+    boxes: &mut Vec<Aabb>,
+) -> Option<BlockHit> {
     if direction.iter().all(|&d| d == 0.0) || max_distance <= 0.0 {
         return None;
     }
@@ -129,14 +141,13 @@ pub fn raycast_block(
         floor_double(origin[2]),
     ];
     let mut best: Option<Candidate> = None;
-    let mut boxes = Vec::new();
     probe(
         world,
         origin,
         direction,
         max_distance,
         start,
-        &mut boxes,
+        boxes,
         &mut best,
     );
 
@@ -175,7 +186,7 @@ pub fn raycast_block(
             direction,
             max_distance,
             block,
-            &mut boxes,
+            boxes,
             &mut best,
         );
     }
