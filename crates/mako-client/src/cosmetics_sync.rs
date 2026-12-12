@@ -32,7 +32,7 @@ const NO_BUY_SESSION: &str = "Sign in with your Minecraft account to use the Sto
 
 static BADGE_GENERATIONS: AtomicU64 = AtomicU64::new(0);
 
-fn next_badge_generation() -> u64 {
+pub(crate) fn next_badge_generation() -> u64 {
     BADGE_GENERATIONS.fetch_add(1, Ordering::Relaxed) + 1
 }
 
@@ -158,7 +158,7 @@ impl CosmeticsSync {
     }
 
     pub fn badge_generation(&self) -> u64 {
-        self.badge_generation
+        self.badge_generation.max(crate::owner_badge::generation())
     }
 
     fn bump_badges(&mut self) {
@@ -406,7 +406,11 @@ fn worker(
                 }) {
                     Ok(me) => {
                         let items = me.entitlements.iter().chain(&me.cosmetics);
-                        let owned = Owned::from_items(items.map(String::as_str));
+                        let everything = me.owner.then_some(crate::cosmetics::EVERYTHING);
+                        let owned = Owned::from_items(items.map(String::as_str).chain(everything));
+                        if let Ok(uuid) = u128::from_str_radix(&me.uuid, 16) {
+                            crate::owner_badge::remember(&[uuid], &[(uuid, me.owner)]);
+                        }
                         coins::set_balance(me.coins);
                         if outbox.send(Answer::Owned(owned)).is_err() {
                             return;
@@ -564,6 +568,11 @@ fn lookup(auth: &Auth, asked: &[u128]) -> Option<Vec<(u128, Option<CapeChoice>)>
     let uuids: Vec<String> = asked.iter().map(|uuid| format!("{uuid:032x}")).collect();
     match auth.backend_lookup(&uuids) {
         Ok(players) => {
+            let owners: Vec<(u128, bool)> = players
+                .iter()
+                .filter_map(|p| Some((u128::from_str_radix(&p.uuid, 16).ok()?, p.owner)))
+                .collect();
+            crate::owner_badge::remember(asked, &owners);
             crate::model_cosmetics::remember(asked, players.iter().filter_map(remote_hat));
             Some(players.iter().filter_map(remote_player).collect())
         }
@@ -839,6 +848,7 @@ mod tests {
             uuid: uuid.into(),
             cape: cape.map(Into::into),
             hat: None,
+            owner: false,
         };
         let uuid = "069a79f444e94726a5befca90e38aaf5";
         let id = 0x069a79f444e94726a5befca90e38aaf5;
@@ -864,6 +874,7 @@ mod tests {
             uuid: uuid.into(),
             cape: None,
             hat: hat.map(Into::into),
+            owner: false,
         };
         let uuid = "069a79f444e94726a5befca90e38aaf5";
         let id = 0x069a79f444e94726a5befca90e38aaf5;
