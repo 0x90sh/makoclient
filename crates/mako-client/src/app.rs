@@ -8875,6 +8875,7 @@ impl App {
                     now,
                     !self.grabbed,
                 );
+                self.hud.draw_chat_overlay(ui, now);
             }
         } else {
             self.menu
