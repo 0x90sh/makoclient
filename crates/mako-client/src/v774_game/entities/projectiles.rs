@@ -232,7 +232,9 @@ impl Projectiles {
                 trident_quads(position, rotation, &mut self.quads);
                 TRIDENT_CELL
             }
-            ProjectileKind::Thrown => return,
+            ProjectileKind::Thrown | ProjectileKind::Potion | ProjectileKind::ExperienceBottle => {
+                return;
+            }
         };
         mesh.push(
             &self.quads,
@@ -301,9 +303,8 @@ mod tests {
             "experience_bottle",
             "splash_potion",
         ] {
-            assert_eq!(
-                ProjectileKind::of_entity(name),
-                Some(ProjectileKind::Thrown),
+            assert!(
+                ProjectileKind::of_entity(name).is_some_and(ProjectileKind::is_item),
                 "{name}"
             );
             assert!(default_item(name).is_some(), "{name}");

@@ -152,7 +152,7 @@ impl DroppedItems {
             };
             let item = if kind == ITEM_ENTITY {
                 stack_of(entity).and_then(|stack| world.item_name(stack.item_id))
-            } else if ProjectileKind::of_entity(kind) == Some(ProjectileKind::Thrown) {
+            } else if ProjectileKind::of_entity(kind).is_some_and(ProjectileKind::is_item) {
                 thrown_item(world, entity, kind)
             } else {
                 None

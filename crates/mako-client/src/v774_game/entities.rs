@@ -27,7 +27,7 @@ use crate::skins::cache_dir;
 
 pub use armour::armour_textures;
 use dropped::{DroppedItems, ITEM_ENTITY, ItemLook, MAIN_HAND, OFF_HAND, stack_of};
-use mako_physics_v774::{CollisionWorld, ProjectileKind};
+use mako_physics_v774::CollisionWorld;
 use projectiles::{PROJECTILE_TEXTURES, Projectiles, thrown_item, thrown_matrix};
 
 pub const SKIN_RING_SLOTS: usize = 32;
@@ -526,7 +526,7 @@ impl EntitiesV774Client {
                     continue;
                 }
                 let brightness = Self::brightness(world, absolute.as_vec3());
-                if kind == ProjectileKind::Thrown {
+                if kind.is_item() {
                     if let Some(item) = thrown_item(world, entity, name) {
                         let matrix = thrown_matrix(position, eye);
                         self.dropped.draw_sprite(item, matrix, brightness, mesh);
@@ -1014,7 +1014,7 @@ mod tests {
             client.advance_projectiles(0.05, &world, &OpenAir, local);
         }
         let (kind, pose) = client.projectiles.sample(1).expect("the arrow is tracked");
-        assert_eq!(kind, ProjectileKind::Arrow);
+        assert_eq!(kind, mako_physics_v774::ProjectileKind::Arrow);
         assert!(pose.position[0] > 6.9, "it flew on: {:?}", pose.position);
         assert!(pose.position[1] < 64.0, "and fell");
         client.fill(

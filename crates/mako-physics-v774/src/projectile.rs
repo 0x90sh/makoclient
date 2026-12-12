@@ -27,6 +27,9 @@ use crate::raycast::raycast_block_in;
 
 const ARROW_GRAVITY: f64 = 0.05;
 const THROWN_GRAVITY: f64 = 0.03;
+/// Minecraft Wiki "Entity", motion table: thrown potions 0.05, bottle o' enchanting 0.07.
+const POTION_GRAVITY: f64 = 0.05;
+const EXPERIENCE_BOTTLE_GRAVITY: f64 = 0.07;
 const DRAG: f32 = 0.99;
 const ARROW_WATER_DRAG: f32 = 0.6;
 /// Thrown items in water: the 1.8.9 recordings (`1.8.9-projectiles`,
@@ -47,9 +50,12 @@ pub enum ProjectileKind {
     /// Arrows and spectral arrows.
     Arrow,
     Trident,
-    /// Snowballs, eggs, ender pearls, bottles o' enchanting, splash and
-    /// lingering potions: drawn as their item.
+    /// Snowballs, eggs and ender pearls: drawn as their item.
     Thrown,
+    /// Splash and lingering potions (gravity 0.05).
+    Potion,
+    /// Bottle o' enchanting (gravity 0.07).
+    ExperienceBottle,
 }
 
 impl ProjectileKind {
@@ -58,16 +64,24 @@ impl ProjectileKind {
         Some(match name.strip_prefix("minecraft:").unwrap_or(name) {
             "arrow" | "spectral_arrow" => Self::Arrow,
             "trident" => Self::Trident,
-            "snowball" | "egg" | "ender_pearl" | "experience_bottle" | "splash_potion"
-            | "lingering_potion" => Self::Thrown,
+            "snowball" | "egg" | "ender_pearl" => Self::Thrown,
+            "splash_potion" | "lingering_potion" => Self::Potion,
+            "experience_bottle" => Self::ExperienceBottle,
             _ => return None,
         })
+    }
+
+    /// Drawn as its item sprite rather than a model.
+    pub fn is_item(self) -> bool {
+        matches!(self, Self::Thrown | Self::Potion | Self::ExperienceBottle)
     }
 
     fn gravity(self) -> f64 {
         match self {
             Self::Arrow | Self::Trident => ARROW_GRAVITY,
             Self::Thrown => THROWN_GRAVITY,
+            Self::Potion => POTION_GRAVITY,
+            Self::ExperienceBottle => EXPERIENCE_BOTTLE_GRAVITY,
         }
     }
 
@@ -75,7 +89,7 @@ impl ProjectileKind {
         match self {
             Self::Arrow => ARROW_WATER_DRAG,
             Self::Trident => DRAG,
-            Self::Thrown => THROWN_WATER_DRAG,
+            Self::Thrown | Self::Potion | Self::ExperienceBottle => THROWN_WATER_DRAG,
         }
     }
 
@@ -95,6 +109,15 @@ pub struct ServerState {
     pub in_ground: bool,
     /// Entity metadata no-clip flag (a returning loyalty trident).
     pub no_clip: bool,
+}
+
+impl ServerState {
+    fn is_finite(&self) -> bool {
+        self.position
+            .iter()
+            .chain(&self.velocity)
+            .all(|v| v.is_finite())
+    }
 }
 
 /// One projectile's interpolated pose for a frame.
@@ -215,10 +238,17 @@ impl Projectile {
     /// Takes in what the server says now; only changes since the last call
     /// act. Call once per tick before [`Self::tick`].
     pub fn sync(&mut self, server: ServerState) {
+        if !server.is_finite() {
+            return;
+        }
         let seen = self.seen;
         self.seen = server;
         if server.velocity != seen.velocity {
             self.velocity = server.velocity;
+            if !server.in_ground && length_sq(server.velocity) > 1e-12 {
+                self.stuck = false;
+                self.stopped = false;
+            }
         }
         if server.position != seen.position {
             let gap = [0, 1, 2].map(|i| server.position[i] - self.pos[i]);
@@ -233,7 +263,7 @@ impl Projectile {
         }
         if server.in_ground != seen.in_ground {
             if server.in_ground {
-                if !self.stuck {
+                if !self.stuck && length_sq(self.velocity) > 1e-12 {
                     self.shake = SHAKE_TICKS;
                 }
                 self.stuck = true;
@@ -285,7 +315,9 @@ impl Projectile {
         }
         match self.kind {
             ProjectileKind::Arrow | ProjectileKind::Trident => self.tick_arrow(world, scratch),
-            ProjectileKind::Thrown => self.tick_thrown(world, scratch),
+            ProjectileKind::Thrown | ProjectileKind::Potion | ProjectileKind::ExperienceBottle => {
+                self.tick_thrown(world, scratch)
+            }
         }
     }
 
@@ -480,6 +512,40 @@ mod tests {
         }
         // Gravity before drag: 0.03 * 0.99 / 0.01 = 2.97.
         assert!((p.velocity()[1] + 2.97).abs() < 1e-3, "{:?}", p.velocity());
+    }
+
+    #[test]
+    fn potions_and_bottles_fall_towards_their_wiki_terminal_velocities() {
+        for (kind, terminal) in [
+            (ProjectileKind::Potion, 4.95),
+            (ProjectileKind::ExperienceBottle, 6.93),
+        ] {
+            let mut p = Projectile::new(kind, server([0.5, 100_000.0, 0.5], [0.0; 3]), 0.0, 0.0);
+            let mut scratch = Vec::new();
+            for _ in 0..3000 {
+                p.tick(&OPEN, None, &mut scratch);
+            }
+            assert!(
+                (p.velocity()[1] + terminal).abs() < 1e-3,
+                "{kind:?} {:?}",
+                p.velocity()
+            );
+        }
+    }
+
+    #[test]
+    fn non_finite_server_state_is_ignored() {
+        let mut p = Projectile::new(
+            ProjectileKind::Arrow,
+            server([0.5, 100.0, 0.5], [0.0, 0.0, 1.0]),
+            0.0,
+            0.0,
+        );
+        p.sync(server([f64::NAN, 100.0, 0.5], [f64::INFINITY, 1.0, 1.0]));
+        assert_eq!(p.position(), [0.5, 100.0, 0.5]);
+        let mut scratch = Vec::new();
+        p.tick(&OPEN, None, &mut scratch);
+        assert!(p.position().iter().all(|v| v.is_finite()));
     }
 
     #[test]
