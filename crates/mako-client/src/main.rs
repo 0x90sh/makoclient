@@ -159,6 +159,7 @@ mod v774_player;
 mod v774_server_hud;
 mod v774_settings;
 mod v774_sounds;
+mod v774_weather;
 mod v774_worlds;
 mod view;
 mod view_bob;
