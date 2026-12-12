@@ -472,6 +472,14 @@ fn settings_path() -> Option<std::path::PathBuf> {
     config_dir().map(|dir| dir.join("settings.json"))
 }
 
+/// Where a rider stands after leaving `vehicle`: its centre, on top of its box.
+fn vehicle_top(entities: &mako_world::Entities, vehicle: i32) -> Option<[f64; 3]> {
+    let entity = entities.get(vehicle)?;
+    let (x, y, z) = entity.smoothed_position();
+    let (_, height) = crate::debug_screen::hitbox_size(entity);
+    Some([x, y + f64::from(height), z])
+}
+
 pub(crate) fn options_path() -> Option<std::path::PathBuf> {
     config_dir().map(|dir| dir.join("options.txt"))
 }
@@ -2780,7 +2788,17 @@ impl App {
             self.max_health = max_health;
         }
         if let Some(vehicle) = changes.vehicle {
-            self.vehicle = (vehicle >= 0).then_some(vehicle);
+            let next = (vehicle >= 0).then_some(vehicle);
+            if next.is_none()
+                && let Some(top) = self
+                    .vehicle
+                    .and_then(|old| vehicle_top(&self.world.entities, old))
+            {
+                // Getting off puts the rider on top of the vehicle, not at its seat; servers
+                // check the fall that follows (AstralMC's join check rides you on an item).
+                self.sim.player.set_position(top[0], top[1], top[2]);
+            }
+            self.vehicle = next;
         }
         if let Some(bed) = changes.bed {
             self.sleeping = bed;
@@ -10222,6 +10240,21 @@ mod tests {
     use crate::demo::SPAWN;
     use mako_mods::{ModConfig, SettingValue};
     use mako_render::first_person::hand_projection;
+
+    #[test]
+    fn leaving_a_vehicle_stands_the_rider_on_top_of_it() {
+        // AstralMC's join check: the player rides a dropped item at y 7.625 and is dismounted.
+        let mut entities = mako_world::Entities::default();
+        let item = mako_world::EntityKind::Object { kind: 2, data: 1 };
+        let pos = mako_world::FixedPos {
+            x: 3 * 32,
+            y: 244,
+            z: 3 * 32,
+        };
+        entities.spawn(7, mako_world::Entity::new(item, pos, 0, 0));
+        assert_eq!(vehicle_top(&entities, 7), Some([3.0, 7.875, 3.0]));
+        assert_eq!(vehicle_top(&entities, 8), None);
+    }
 
     #[test]
     fn chat_is_trimmed_and_blank_chat_is_not_sent() {
