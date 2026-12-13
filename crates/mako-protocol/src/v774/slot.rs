@@ -62,6 +62,25 @@ pub(super) fn read_vec<T>(
     Ok(items)
 }
 
+/// Reads a list the protocol leaves unbounded: its length is limited only by
+/// the bytes left in the packet.
+pub(super) fn read_list<T>(
+    r: &mut &[u8],
+    f: impl FnMut(&mut &[u8]) -> Result<T>,
+) -> Result<Vec<T>> {
+    // Every element takes at least one byte.
+    let fits = r.len();
+    read_vec(r, fits, f)
+}
+
+pub(super) fn write_list<T>(
+    out: &mut Vec<u8>,
+    items: &[T],
+    f: impl FnMut(&T, &mut Vec<u8>) -> Result<()>,
+) -> Result<()> {
+    write_vec(out, items, i32::MAX as usize, f)
+}
+
 pub(super) fn write_vec<T>(
     out: &mut Vec<u8>,
     items: &[T],

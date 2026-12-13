@@ -20,8 +20,6 @@ pub const MAX_WORLD_NAMES: usize = 1024;
 pub const MAX_SECTION_BLOCK_CHANGES: usize = 4096;
 pub const MAX_CHAT_COMMAND_CHARS: usize = 256;
 pub const MAX_PLUGIN_MESSAGE_BYTES: usize = 1 << 20;
-pub const MAX_PARTICLE_COUNT: i32 = 1 << 16;
-pub const MAX_EXPLOSION_PARTICLES: usize = 1024;
 pub const MAX_MAP_ICONS: usize = 256;
 pub const MAX_MAP_COLORS: usize = 128 * 128;
 pub const MAX_BOOK_PAGES: usize = 100;
@@ -1312,9 +1310,6 @@ pub mod clientbound {
                 write_f32(out, v);
             }
             write_f32(out, self.speed);
-            if self.count < 0 {
-                return Err(Error::NegativeLength(i64::from(self.count)));
-            }
             write_i32(out, self.count);
             self.particle.write(out)
         }
@@ -1326,16 +1321,10 @@ pub mod clientbound {
                 let position = [read_f64(s)?, read_f64(s)?, read_f64(s)?];
                 let offset = [read_f32(s)?, read_f32(s)?, read_f32(s)?];
                 let speed = read_f32(s)?;
+                // The count is a plain Int with no limit. It is not an array
+                // length, so it allocates nothing here; the client decides how
+                // many particles to spawn for zero, negative or huge counts.
                 let count = read_i32(s)?;
-                if count < 0 {
-                    return Err(Error::NegativeLength(i64::from(count)));
-                }
-                if count > MAX_PARTICLE_COUNT {
-                    return Err(Error::TooManyEntries {
-                        len: count as usize,
-                        max: MAX_PARTICLE_COUNT as usize,
-                    });
-                }
                 Ok(Self {
                     long_distance,
                     always_show,
@@ -1385,10 +1374,7 @@ pub mod clientbound {
             }
             self.particle.write(out)?;
             self.sound.write(out)?;
-            write_var_int(
-                out,
-                check_len(self.block_particles.len(), MAX_EXPLOSION_PARTICLES)?,
-            );
+            write_count(out, self.block_particles.len())?;
             for entry in &self.block_particles {
                 entry.particle.write(out)?;
                 write_f32(out, entry.scaling);
@@ -1410,7 +1396,8 @@ pub mod clientbound {
                 };
                 let particle = Particle::read(s)?;
                 let sound = SoundHolder::read(s)?;
-                let count = bounded_count(s, MAX_EXPLOSION_PARTICLES)?;
+                // Each entry is at least a particle id, two floats and a weight.
+                let count = read_count(s, 10)?;
                 let mut block_particles = Vec::with_capacity(count.min(64));
                 for _ in 0..count {
                     block_particles.push(ExplosionParticle {
@@ -3794,35 +3781,25 @@ pub(crate) mod tests {
             cb::decode(&particles.encode().unwrap()).unwrap(),
             PlayPacket::LevelParticles(Box::new(particles))
         );
-        let mut too_many_particles = vec![cb::LevelParticles::ID as u8];
-        write_bool(&mut too_many_particles, false);
-        write_bool(&mut too_many_particles, false);
-        for _ in 0..3 {
-            write_f64(&mut too_many_particles, 0.0);
+        for count in [i32::MAX, 1 << 20, -1, i32::MIN] {
+            let packet = cb::LevelParticles {
+                long_distance: false,
+                always_show: false,
+                position: [0.0; 3],
+                offset: [0.0; 3],
+                speed: 0.0,
+                count,
+                particle: Particle {
+                    id: 0,
+                    data: ParticleData::None,
+                },
+            };
+            assert_eq!(
+                cb::decode(&packet.encode().unwrap()).unwrap(),
+                PlayPacket::LevelParticles(Box::new(packet)),
+                "a particle count of {count} must not disconnect"
+            );
         }
-        for _ in 0..4 {
-            write_f32(&mut too_many_particles, 0.0);
-        }
-        write_i32(&mut too_many_particles, MAX_PARTICLE_COUNT + 1);
-        write_var_int(&mut too_many_particles, 0);
-        assert!(matches!(
-            cb::decode(&too_many_particles),
-            Err(Error::TooManyEntries { .. })
-        ));
-        let mut negative_particles = vec![cb::LevelParticles::ID as u8];
-        write_bool(&mut negative_particles, false);
-        write_bool(&mut negative_particles, false);
-        for _ in 0..3 {
-            write_f64(&mut negative_particles, 0.0);
-        }
-        for _ in 0..4 {
-            write_f32(&mut negative_particles, 0.0);
-        }
-        write_i32(&mut negative_particles, -1);
-        assert!(matches!(
-            cb::decode(&negative_particles),
-            Err(Error::NegativeLength(_))
-        ));
 
         let explosion = cb::Explosion {
             center: [10.0, 62.5, -4.0],
@@ -3854,7 +3831,7 @@ pub(crate) mod tests {
         };
         assert_eq!(
             cb::decode(&explosion.encode().unwrap()).unwrap(),
-            PlayPacket::Explosion(Box::new(explosion))
+            PlayPacket::Explosion(Box::new(explosion.clone()))
         );
         let mut too_many_ep = vec![cb::Explosion::ID as u8];
         for _ in 0..3 {
@@ -3865,11 +3842,29 @@ pub(crate) mod tests {
         write_bool(&mut too_many_ep, false);
         write_var_int(&mut too_many_ep, 0);
         write_var_int(&mut too_many_ep, 1);
-        write_var_int(&mut too_many_ep, (MAX_EXPLOSION_PARTICLES + 1) as i32);
+        write_var_int(&mut too_many_ep, i32::MAX);
         assert!(matches!(
             cb::decode(&too_many_ep),
             Err(Error::TooManyEntries { .. })
         ));
+        let big_explosion = cb::Explosion {
+            block_particles: (0..2000)
+                .map(|weight| cb::ExplosionParticle {
+                    particle: Particle {
+                        id: 0,
+                        data: ParticleData::None,
+                    },
+                    scaling: 1.0,
+                    speed: 1.0,
+                    weight,
+                })
+                .collect(),
+            ..explosion
+        };
+        assert_eq!(
+            cb::decode(&big_explosion.encode().unwrap()).unwrap(),
+            PlayPacket::Explosion(Box::new(big_explosion))
+        );
 
         assert_eq!(
             cb::decode(&cb::PlayerCombatEnter.encode().unwrap()).unwrap(),

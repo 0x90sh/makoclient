@@ -245,7 +245,10 @@ impl Effects {
             return;
         }
         let always = packet.always_show;
-        if packet.count == 0 {
+        // The count is a plain Int. Zero means one particle that uses the
+        // offset as its velocity; a negative count gets the same treatment
+        // instead of nothing, and a huge one is capped below.
+        if packet.count <= 0 {
             let vel = [0, 1, 2].map(|axis| f64::from(packet.offset[axis] * packet.speed));
             if always || self.system.allowed() {
                 self.spawn(kind, at, vel, sprite);
@@ -253,7 +256,7 @@ impl Effects {
             return;
         }
         let speed = f64::from(packet.speed);
-        let count = packet.count.clamp(0, MAX_PER_PACKET) as usize;
+        let count = packet.count.min(MAX_PER_PACKET) as usize;
         for _ in 0..count {
             if !always && !self.system.allowed() {
                 continue;
@@ -460,6 +463,18 @@ mod tests {
         let mut effects = Effects::new(1);
         effects.on_packet(&packet(ID_SMOKE, 100_000, [0.0; 3]), [0.0; 3], no_block);
         assert_eq!(effects.system.len(), MAX_PER_PACKET as usize);
+        let mut effects = Effects::new(1);
+        effects.on_packet(&packet(ID_SMOKE, i32::MAX, [0.0; 3]), [0.0; 3], no_block);
+        assert_eq!(effects.system.len(), MAX_PER_PACKET as usize);
+    }
+
+    #[test]
+    fn a_negative_count_spawns_one_particle_like_zero() {
+        let mut effects = Effects::new(1);
+        for count in [-1, -50, i32::MIN] {
+            effects.on_packet(&packet(ID_CRIT, count, [0.0; 3]), [0.0; 3], no_block);
+        }
+        assert_eq!(effects.system.len(), 3);
     }
 
     #[test]
