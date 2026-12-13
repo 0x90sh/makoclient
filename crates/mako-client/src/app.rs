@@ -2799,7 +2799,7 @@ impl App {
             self.max_health = max_health;
         }
         if let Some(vehicle) = changes.vehicle {
-            let next = (vehicle >= 0).then_some(vehicle);
+            let next = (vehicle != mako_world::NO_ENTITY).then_some(vehicle);
             if next.is_none()
                 && let Some(top) = self
                     .vehicle
