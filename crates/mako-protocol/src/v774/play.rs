@@ -16,7 +16,6 @@ use crate::codec::{
 use crate::error::{Error, Result};
 use crate::packet::{Packet, packet_id};
 
-pub const MAX_SECTION_BLOCK_CHANGES: usize = 4096;
 pub const MAX_CHAT_COMMAND_CHARS: usize = 256;
 pub const MAX_PLUGIN_MESSAGE_BYTES: usize = 1 << 20;
 pub const MAX_MAP_COLORS: usize = 128 * 128;
@@ -875,14 +874,8 @@ pub mod clientbound {
         const ID: i32 = 0x52;
 
         fn encode_body(&self, out: &mut Vec<u8>) -> Result<()> {
-            if self.records.len() > MAX_SECTION_BLOCK_CHANGES {
-                return Err(Error::TooManyEntries {
-                    len: self.records.len(),
-                    max: MAX_SECTION_BLOCK_CHANGES,
-                });
-            }
             write_i64(out, self.section.to_packed());
-            write_var_int(out, self.records.len() as i32);
+            write_count(out, self.records.len())?;
             for record in &self.records {
                 record.write(out);
             }
@@ -892,15 +885,10 @@ pub mod clientbound {
         fn decode_body<R: Read>(r: &mut R) -> Result<Self> {
             whole_body(r, |s| {
                 let section = SectionPos::from_packed(read_i64(s)?);
-                let count = read_var_int(s)?;
-                let count = usize::try_from(count)
-                    .ok()
-                    .filter(|&n| n <= MAX_SECTION_BLOCK_CHANGES)
-                    .ok_or(Error::TooManyEntries {
-                        len: count.max(0) as usize,
-                        max: MAX_SECTION_BLOCK_CHANGES,
-                    })?;
-                let mut records = Vec::with_capacity(count);
+                // A section has 4096 blocks, but nothing stops a server from
+                // repeating a position, so only the packet bytes bound this.
+                let count = read_count(s, 1)?;
+                let mut records = Vec::with_capacity(count.min(4096));
                 for _ in 0..count {
                     records.push(SectionBlockChange::read(s)?);
                 }
@@ -3380,10 +3368,27 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn section_blocks_update_rejects_oversized_counts() {
+    fn section_blocks_update_takes_repeats_and_rejects_lying_counts() {
+        let section = SectionPos { x: 0, y: 0, z: 0 };
+        let repeated = cb::SectionBlocksUpdate {
+            section,
+            records: (0..5000u32)
+                .map(|i| SectionBlockChange {
+                    x: 1,
+                    y: 2,
+                    z: 3,
+                    state: i,
+                })
+                .collect(),
+        };
+        assert_eq!(
+            cb::decode(&repeated.encode().unwrap()).unwrap(),
+            PlayPacket::SectionBlocksUpdate(repeated)
+        );
+
         let mut raw = vec![cb::SectionBlocksUpdate::ID as u8];
-        write_i64(&mut raw, SectionPos { x: 0, y: 0, z: 0 }.to_packed());
-        write_var_int(&mut raw, (MAX_SECTION_BLOCK_CHANGES + 1) as i32);
+        write_i64(&mut raw, section.to_packed());
+        write_var_int(&mut raw, i32::MAX);
         assert!(matches!(
             cb::decode(&raw),
             Err(Error::TooManyEntries { .. })
