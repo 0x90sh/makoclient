@@ -9,7 +9,7 @@ use crate::codec::{
     write_i32, write_i64, write_string, write_u8, write_uuid, write_var_int,
 };
 use crate::error::{Error, Result};
-use crate::frame::MAX_FRAME_LEN;
+use crate::frame::MAX_DECOMPRESSED_LEN;
 use crate::packet::{Packet, packet_id};
 
 pub const MAX_REGISTRIES: usize = 512;
@@ -45,7 +45,9 @@ pub(super) fn whole_body<R: Read, T>(
     r: &mut R,
     f: impl FnOnce(&mut &[u8]) -> Result<T>,
 ) -> Result<T> {
-    let body = read_remaining(r, MAX_FRAME_LEN)?;
+    // A compressed packet can unpack to more than one frame holds; the
+    // decompressed limit is the real bound on a packet body.
+    let body = read_remaining(r, MAX_DECOMPRESSED_LEN)?;
     let mut slice = body.as_slice();
     let value = f(&mut slice)?;
     if !slice.is_empty() {
@@ -1007,6 +1009,16 @@ mod tests {
             packs: vec![pack; MAX_KNOWN_PACKS + 1],
         };
         assert!(too_many.encode().is_err());
+    }
+
+    #[test]
+    fn a_body_bigger_than_one_frame_decodes() {
+        let flags = clientbound::FeatureFlags {
+            features: vec!["x".repeat(30_000); 100],
+        };
+        let bytes = flags.encode().unwrap();
+        assert!(bytes.len() > crate::frame::MAX_FRAME_LEN);
+        assert_eq!(clientbound::FeatureFlags::decode(&bytes).unwrap(), flags);
     }
 
     #[test]
