@@ -1578,6 +1578,7 @@ fn replay(scenario_path: &Path, mode: Mode) -> Result<Vec<String>> {
                 yaw: player.yaw,
                 pitch: player.pitch,
                 adventure,
+                spectator: player.spectator,
                 local: false,
                 own_id: Some(1_000_000),
                 own_uuid: None,
