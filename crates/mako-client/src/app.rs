@@ -8534,18 +8534,19 @@ impl App {
                 .sync(&self.world, &self.font, &self.lang, dt, gui_width, visible);
         }
         self.glint_clock = (self.glint_clock + dt * self.mods.visual.glint.speed) % 3600.0;
+        if let Some(gfx) = &mut self.gfx {
+            gfx.renderer.set_glint_time(self.glint_clock);
+        }
         self.item_icons
             .set_needles(self.needles.compass_turn(), self.needles.clock_turn());
         let origin = render_camera.render_origin();
         figures.set_origin(origin);
         boxes.set_origin(origin);
         shadows.set_origin(origin);
-        figures.set_glint_time(self.glint_clock);
         figures.set_eye(rel(self.camera.eye(), origin));
         figures.set_glint_tint(self.mods.visual.glint.tint);
         let old = self.mods.visual.old;
         figures.set_old_look(old.third_person_item, old.armour_tint);
-        hand.set_glint_time(self.glint_clock);
         hand.set_glint_tint(self.mods.visual.glint.tint);
         self.item_icons
             .set_shiny_potions(self.mods.visual.glint.shiny_potions);

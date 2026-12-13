@@ -13,7 +13,7 @@ use crate::cosmetic_model::{Attach, CosmeticModel};
 use crate::daylight::FogUniform;
 use crate::first_person::MapArms;
 use crate::frame_arena::{ArenaSlice, FrameArena};
-use crate::frame_uniforms::{FrameUniforms, Slot, VIEW_UNIFORM_SIZE};
+use crate::frame_uniforms::{FrameUniforms, Slot, ViewUniform};
 use crate::hearts::{self, HeartBar};
 use crate::player_model::{
     ARMOUR_OVERLAY_GROW, ARMOUR_SLOTS, ArmPose, CAPE_BOX, CAPE_SEGMENTS, CapeShape,
@@ -199,9 +199,33 @@ pub(crate) enum Layer {
 
 const LAYERS: usize = 8;
 const INITIAL_ENTITY_QUADS: u32 = 16_384;
-const GLINT_SCALE: f32 = 3.0;
+/// Glint tiles per block of model space: an item model is one block wide, so
+/// it shows one tile like its 16 pixel inventory icon (`ui.wgsl` `GLINT_TILE`).
+const GLINT_SCALE: f32 = 1.0;
 const GLINT_VANILLA_TINT: [f32; 3] = [0.5, 0.25, 0.8];
-const GLINT_SCROLL: [f32; 2] = [0.07, 0.025];
+/// Seconds per tile of the two glint layers, the same as `ui.wgsl`
+/// `glint_color`; the second layer runs the other way.
+const GLINT_LAYER_PERIODS: [f32; 2] = [3.0, -4.873];
+
+/// The scroll of the two glint layers in tiles at `seconds` on the glint clock:
+/// first layer in `x, y`, second in `z, w`. Wrapped to one tile so the shader
+/// keeps its precision however long the clock runs.
+pub(crate) fn glint_offsets(seconds: f32) -> [f32; 4] {
+    let t = if seconds.is_finite() { seconds } else { 0.0 };
+    let [a, b] = GLINT_LAYER_PERIODS.map(|period| (t / period).rem_euclid(1.0));
+    [a, 0.0, b, 0.0]
+}
+
+/// What the entity shader sees in its frame uniform: the shared view and the
+/// glint scroll, which the shader adds to the static glint coordinates.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+struct EntityFrame {
+    view: ViewUniform,
+    glint: [f32; 4],
+}
+
+const ENTITY_FRAME_SIZE: u64 = std::mem::size_of::<EntityFrame>() as u64;
 
 #[derive(Debug, Default)]
 pub(crate) struct Batch {
@@ -372,7 +396,6 @@ pub struct EntityMesh {
     pub(crate) batches: [Batch; LAYERS],
     lamp: [f32; 3],
     glint_on: bool,
-    glint_time: f32,
     glint_tint: [f32; 3],
     old_held: bool,
     armour_hurt: bool,
@@ -398,7 +421,6 @@ impl Default for EntityMesh {
             batches: Default::default(),
             lamp: [1.0; 3],
             glint_on: false,
-            glint_time: 0.0,
             glint_tint: GLINT_VANILLA_TINT,
             old_held: false,
             armour_hurt: false,
@@ -468,10 +490,6 @@ impl EntityMesh {
         self.eye = Some(eye);
     }
 
-    pub fn set_glint_time(&mut self, seconds: f32) {
-        self.glint_time = seconds;
-    }
-
     pub fn set_ghost(&mut self, ghost: bool) {
         self.ghost = ghost;
     }
@@ -493,12 +511,15 @@ impl EntityMesh {
         if !corners.iter().all(|c| c.is_finite()) {
             return;
         }
-        let t = self.glint_time;
         let [tr, tg, tb] = self.glint_tint;
         let batch = &mut self.batches[Layer::Glint as usize];
         for ((pos, l), base) in corners.iter().zip(local).zip(base) {
-            let u = (l.x + l.z * 0.5) * GLINT_SCALE + t * GLINT_SCROLL[0];
-            let v = (l.y - l.x * 0.3 + l.z * 0.7) * GLINT_SCALE + t * GLINT_SCROLL[1];
+            // Static coordinates; `fs_glint` turns and scrolls them by the
+            // frame's glint clock. A front face (x right, y up) maps like the
+            // inventory icon (x right, y down); z shears in so side and top
+            // faces of boxes never collapse to a line.
+            let u = (l.x + l.z) * GLINT_SCALE;
+            let v = (l.z * 0.5 - l.y) * GLINT_SCALE;
             batch.vertices.push(EntityVertex {
                 pos: pos.to_array(),
                 uv: [u, v],
@@ -1724,7 +1745,7 @@ impl Stream {
             entries: &[
                 wgpu::BindGroupEntry {
                     binding: 0,
-                    resource: uniforms.binding(slot, VIEW_UNIFORM_SIZE),
+                    resource: uniforms.binding(slot, ENTITY_FRAME_SIZE),
                 },
                 wgpu::BindGroupEntry {
                     binding: 3,
@@ -1759,13 +1780,18 @@ impl Stream {
         arena: &mut FrameArena,
         (view_proj, origin): (&Mat4, Vec3),
         mesh: &EntityMesh,
+        glint_time: f32,
     ) -> u32 {
         self.ranges = [Range::default(); LAYERS];
         self.vertices = None;
         if mesh.is_empty() {
             return 0;
         }
-        uniforms.set_view(self.slot, view_proj, origin);
+        let frame = EntityFrame {
+            view: ViewUniform::new(view_proj, origin),
+            glint: glint_offsets(glint_time),
+        };
+        uniforms.set(self.slot, bytemuck::bytes_of(&frame));
         let vertex_count: usize = mesh.batches.iter().map(|b| b.vertices.len()).sum();
         let Some(vertices) = arena.reserve((vertex_count * VERTEX_SIZE) as u64) else {
             return 0;
@@ -1826,6 +1852,8 @@ pub struct EntityRenderer {
     world: Stream,
     gui: Stream,
     hand: Stream,
+    /// The glint clock in seconds, shared by the world, GUI and hand streams.
+    glint_time: f32,
 }
 
 const VERTEX_SIZE: usize = std::mem::size_of::<EntityVertex>();
@@ -1867,7 +1895,7 @@ impl EntityRenderer {
             entries: &[
                 wgpu::BindGroupLayoutEntry {
                     binding: 0,
-                    visibility: wgpu::ShaderStages::VERTEX,
+                    visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
                     ty: wgpu::BindingType::Buffer {
                         ty: wgpu::BufferBindingType::Uniform,
                         has_dynamic_offset: false,
@@ -2105,7 +2133,15 @@ impl EntityRenderer {
             world,
             gui,
             hand,
+            glint_time: 0.0,
         }
+    }
+
+    /// Sets the glint clock (seconds, already scaled by the Glint colour
+    /// mod's speed). Read at prepare, so every glint drawn this frame moves,
+    /// whatever mesh it comes from.
+    pub fn set_glint_time(&mut self, seconds: f32) {
+        self.glint_time = if seconds.is_finite() { seconds } else { 0.0 };
     }
 
     fn write_region(&self, queue: &GatedQueue, data: &[u8], origin: (u32, u32), layout: Region) {
@@ -2340,7 +2376,7 @@ impl EntityRenderer {
         let origin = uniforms.offset(mesh.origin());
         let quads = self
             .world
-            .prepare(uniforms, arena, (view_proj, origin), mesh);
+            .prepare(uniforms, arena, (view_proj, origin), mesh, self.glint_time);
         if quads > 0 {
             self.quad_indices.ensure(device, quads);
         }
@@ -2354,9 +2390,13 @@ impl EntityRenderer {
         projection: &Mat4,
         mesh: &EntityMesh,
     ) {
-        let quads = self
-            .gui
-            .prepare(uniforms, arena, (projection, Vec3::ZERO), mesh);
+        let quads = self.gui.prepare(
+            uniforms,
+            arena,
+            (projection, Vec3::ZERO),
+            mesh,
+            self.glint_time,
+        );
         if quads > 0 {
             self.quad_indices.ensure(device, quads);
         }
@@ -2370,9 +2410,13 @@ impl EntityRenderer {
         projection: &Mat4,
         mesh: &EntityMesh,
     ) {
-        let quads = self
-            .hand
-            .prepare(uniforms, arena, (projection, Vec3::ZERO), mesh);
+        let quads = self.hand.prepare(
+            uniforms,
+            arena,
+            (projection, Vec3::ZERO),
+            mesh,
+            self.glint_time,
+        );
         if quads > 0 {
             self.quad_indices.ensure(device, quads);
         }
@@ -3039,6 +3083,43 @@ mod tests {
         assert!(vertices.iter().all(|v| v.color == [0.1, 0.9, 0.3, 1.0]));
         mesh.set_glint_tint([f32::NAN, 0.0, 0.0]);
         assert_eq!(mesh.glint_tint, GLINT_VANILLA_TINT);
+    }
+
+    #[test]
+    fn glint_offsets_move_with_time_like_the_inventory_glint() {
+        let still = glint_offsets(0.0);
+        assert_eq!(still, [0.0; 4]);
+        let later = glint_offsets(1.0);
+        assert_ne!(later, still);
+        // ui.wgsl: first layer t / 3, second -t / 4.873, in tiles.
+        assert!((later[0] - 1.0 / 3.0).abs() < 1e-6);
+        assert!((later[2] - (1.0 - 1.0 / 4.873)).abs() < 1e-6);
+        assert_ne!(glint_offsets(1.5), later);
+        // Wrapped to one tile, also deep into the clock, and safe on bad input.
+        for t in [0.25, 59.9, 3599.0] {
+            assert!(glint_offsets(t).iter().all(|o| (0.0..1.0).contains(o)));
+        }
+        assert_eq!(glint_offsets(f32::NAN), [0.0; 4]);
+    }
+
+    #[test]
+    fn glint_quads_are_static_and_the_shader_scrolls_them() {
+        let corners = [Vec3::ZERO, Vec3::X, Vec3::X + Vec3::Y, Vec3::Y];
+        let mut mesh = EntityMesh::default();
+        mesh.glint_quad(corners, corners, [[0.0; 2]; 4]);
+        let uv: Vec<_> = mesh.batches[Layer::Glint as usize]
+            .vertices
+            .iter()
+            .map(|v| v.uv)
+            .collect();
+        assert_eq!(uv, [[0.0, 0.0], [1.0, 0.0], [1.0, -1.0], [0.0, -1.0]]);
+        assert_eq!(
+            ENTITY_FRAME_SIZE,
+            crate::frame_uniforms::VIEW_UNIFORM_SIZE + 16
+        );
+        let wgsl = include_str!("entities.wgsl");
+        let glint = &wgsl[wgsl.find("fn fs_glint").unwrap()..];
+        assert!(glint.contains("frame.glint.xy") && glint.contains("frame.glint.zw"));
     }
 
     fn in_cell(vertices: &[EntityVertex], origin: (u32, u32), width: f32, height: f32) -> bool {
