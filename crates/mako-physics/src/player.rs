@@ -1063,7 +1063,11 @@ impl<R: Ruleset> Player<R> {
     fn block_effect(&mut self, effect: BlockEffect) {
         match effect {
             BlockEffect::None => {}
-            BlockEffect::Web => self.in_web = true,
+            BlockEffect::Web => {
+                // Touching cobweb clears the fall distance in the same tick, so a fall into web never hurts.
+                self.in_web = true;
+                self.fall_distance = 0.0;
+            }
             BlockEffect::SoulSand => {
                 self.motion_x *= 0.4;
                 self.motion_z *= 0.4;
