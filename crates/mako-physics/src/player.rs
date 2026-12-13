@@ -491,7 +491,7 @@ impl<R: Ruleset> Player<R> {
         self.prev_y = self.y;
         self.prev_z = self.z;
         self.handle_water_movement(world);
-        self.living_update(world, input);
+        self.living_update(world, input, false);
         self.walking_update()
     }
 
@@ -563,7 +563,9 @@ impl<R: Ruleset> Player<R> {
         liquid::lava_in(world, &probe)
     }
 
-    pub(crate) fn living_update(&mut self, world: &World, input: &Input) {
+    /// `riding` keeps the full movement input while an item is in use: the real client only slows a player
+    /// that uses an item on foot, so the Steer Vehicle forward value does not drop while eating in a boat.
+    pub(crate) fn living_update(&mut self, world: &World, input: &Input, riding: bool) {
         if self.sprint_toggle_timer > 0 {
             self.sprint_toggle_timer -= 1;
         }
@@ -594,7 +596,7 @@ impl<R: Ruleset> Player<R> {
             self.move_strafe *= 0.3f32;
             self.move_forward *= 0.3f32;
         }
-        if input.using_item {
+        if input.using_item && !riding {
             self.move_strafe *= 0.2f32;
             self.move_forward *= 0.2f32;
             self.sprint_toggle_timer = 0;
