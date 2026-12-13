@@ -1,6 +1,6 @@
 use std::marker::PhantomData;
 
-use mako_world::{ColumnPos, World};
+use mako_world::{ColumnPos, ItemStack, World};
 
 use crate::aabb::Aabb;
 use crate::attribute::{Attribute, Modifier, OP_MULTIPLY, SPRINT_UUID};
@@ -20,6 +20,7 @@ const LIQUID_HOP: f64 = 0.30000001192092896;
 const LIQUID_HOP_LIFT: f64 = 0.6000000238418579;
 const PI_F32: f32 = std::f32::consts::PI;
 const ENCHANTMENT_DEPTH_STRIDER: i16 = 8;
+const ENCHANTMENT_KNOCKBACK: i16 = 19;
 const DEPTH_STRIDER_MAX: i16 = 3;
 /// The ground drag Depth Strider moves the water drag toward, 0.6 times 0.91 in float.
 const DEPTH_STRIDER_DRAG: f32 = 0.546_000_06;
@@ -406,8 +407,11 @@ impl<R: Ruleset> Player<R> {
         [self.x, self.y + f64::from(self.eye_height()), self.z]
     }
 
-    pub fn attack(&mut self, target_is_player: bool) {
-        if target_is_player && self.sprinting {
+    /// Slows the attacker after a hit on another player that knocks back: a sprint hit or a held item with
+    /// Knockback. Hits on other entities never land on the client, so they change nothing.
+    pub fn attack(&mut self, target_is_player: bool, held: Option<&ItemStack>) {
+        let knockback = held.map_or(0, |stack| stack.enchantment_level(ENCHANTMENT_KNOCKBACK));
+        if target_is_player && (self.sprinting || knockback > 0) {
             self.motion_x *= 0.6;
             self.motion_z *= 0.6;
             self.set_sprinting(false);

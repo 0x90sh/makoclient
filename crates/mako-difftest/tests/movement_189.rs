@@ -1589,7 +1589,7 @@ fn replay(scenario_path: &Path, mode: Mode) -> Result<Vec<String>> {
                     ClickAction::Swing => ours.push("swing".to_string()),
                     ClickAction::Attack { id, player: other } => {
                         ours.push(format!("use_entity ATTACK {id}"));
-                        player.attack(*other);
+                        player.attack(*other, world.inventory.held());
                     }
                     ClickAction::Dig {
                         status,

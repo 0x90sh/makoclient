@@ -187,7 +187,7 @@ fn route_tick(
                 if let Some(net) = net {
                     net.send_attack(id)?;
                 }
-                sim.player.attack(other);
+                sim.player.attack(other, world.inventory.held());
             }
             ClickAction::Dig {
                 status,

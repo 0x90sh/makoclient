@@ -3755,7 +3755,7 @@ impl App {
                                         survival.wear_held(world, mobs::attack_wear(held.as_ref()));
                                     }
                                 }
-                                player.attack(other);
+                                player.attack(other, world.inventory.held());
                                 if let Some(survival) = survival {
                                     survival.attacked();
                                 }
