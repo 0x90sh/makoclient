@@ -11531,7 +11531,11 @@ mod tests {
     fn a_player_far_from_the_origin_is_drawn() {
         let mut app = zoom_app();
         let eye = DVec3::new(900_000.37, 70.62, 900_000.71);
-        for (yaw, pitch, drawn) in [(0.0, 0.0, true), (1.3, -0.4, true), (0.0, 0.0, false)] {
+        for (id, yaw, pitch, drawn) in [
+            (9, 0.0, 0.0, true),
+            (10, 1.3, -0.4, true),
+            (11, 0.0, 0.0, false),
+        ] {
             let camera = cull_camera(eye, yaw, pitch);
             let distance = if drawn { 3.0 } else { -8.0 };
             let feet = player_feet_along(&camera, distance);
@@ -11543,7 +11547,7 @@ mod tests {
             };
             app.world
                 .entities
-                .spawn(9, Entity::new(EntityKind::Player { uuid: 9 }, at, 0, 0));
+                .spawn(id, Entity::new(EntityKind::Player { uuid: 9 }, at, 0, 0));
             app.animator.track(&app.world.entities);
             let frustum = app.view_frustum(&camera);
             let forward = camera.forward();
