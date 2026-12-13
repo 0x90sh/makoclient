@@ -7520,6 +7520,7 @@ impl App {
             .set_look(self.sim.player.yaw, self.sim.player.pitch);
         if self.view_perspective().is_third()
             || self.mods.freelook.is_active()
+            || (self.mods.zoom.is_held() && self.mods.config.flag(mako_mods::ZOOM, "hide_hand"))
             || self.hud.hidden
             || self.free_fly
             || self.camera_entity.is_some()
