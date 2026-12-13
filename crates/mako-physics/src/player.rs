@@ -1,6 +1,6 @@
 use std::marker::PhantomData;
 
-use mako_world::{ColumnPos, World};
+use mako_world::{ColumnPos, EntityKind, ItemStack, World, object_size};
 
 use crate::aabb::Aabb;
 use crate::attribute::{Attribute, Modifier, OP_MULTIPLY, SPRINT_UUID};
@@ -19,6 +19,12 @@ const WATER_JUMP: f64 = 0.03999999910593033;
 const LIQUID_HOP: f64 = 0.30000001192092896;
 const LIQUID_HOP_LIFT: f64 = 0.6000000238418579;
 const PI_F32: f32 = std::f32::consts::PI;
+const ENCHANTMENT_DEPTH_STRIDER: i16 = 8;
+const ENCHANTMENT_KNOCKBACK: i16 = 19;
+const OBJECT_BOAT: u8 = 1;
+const DEPTH_STRIDER_MAX: i16 = 3;
+/// The ground drag Depth Strider moves the water drag toward, 0.6 times 0.91 in float.
+const DEPTH_STRIDER_DRAG: f32 = 0.546_000_06;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct Input {
@@ -219,6 +225,36 @@ fn collect<R: Ruleset>(world: &World, bb: &Aabb, out: &mut Vec<Aabb>) {
             }
         }
     }
+    boat_boxes(world, bb, out);
+}
+
+/// Boats are solid for a walking player: their boxes block like blocks, so a player walking into a boat on
+/// the ground steps up onto it. Minecarts are left out until a trace shows how they collide.
+fn boat_boxes(world: &World, bb: &Aabb, out: &mut Vec<Aabb>) {
+    for (_, entity) in world.entities.iter() {
+        let EntityKind::Object { kind, .. } = entity.kind else {
+            continue;
+        };
+        if kind != OBJECT_BOAT {
+            continue;
+        }
+        let Some(size) = object_size(kind) else {
+            continue;
+        };
+        let (x, y, z) = entity.smoothed_position();
+        let half = f64::from(size.width / 2.0);
+        let solid = Aabb::new(
+            x - half,
+            y,
+            z - half,
+            x + half,
+            y + f64::from(size.height),
+            z + half,
+        );
+        if solid.intersects(bb) {
+            out.push(solid);
+        }
+    }
 }
 
 fn blocked<R: Ruleset>(world: &World, bb: &Aabb, scratch: &mut Vec<Aabb>) -> bool {
@@ -402,8 +438,11 @@ impl<R: Ruleset> Player<R> {
         [self.x, self.y + f64::from(self.eye_height()), self.z]
     }
 
-    pub fn attack(&mut self, target_is_player: bool) {
-        if target_is_player && self.sprinting {
+    /// Slows the attacker after a hit on another player that knocks back: a sprint hit or a held item with
+    /// Knockback. Hits on other entities never land on the client, so they change nothing.
+    pub fn attack(&mut self, target_is_player: bool, held: Option<&ItemStack>) {
+        let knockback = held.map_or(0, |stack| stack.enchantment_level(ENCHANTMENT_KNOCKBACK));
+        if target_is_player && (self.sprinting || knockback > 0) {
             self.motion_x *= 0.6;
             self.motion_z *= 0.6;
             self.set_sprinting(false);
@@ -487,7 +526,7 @@ impl<R: Ruleset> Player<R> {
         self.prev_y = self.y;
         self.prev_z = self.z;
         self.handle_water_movement(world);
-        self.living_update(world, input);
+        self.living_update(world, input, false);
         self.walking_update()
     }
 
@@ -559,7 +598,9 @@ impl<R: Ruleset> Player<R> {
         liquid::lava_in(world, &probe)
     }
 
-    pub(crate) fn living_update(&mut self, world: &World, input: &Input) {
+    /// `riding` keeps the full movement input while an item is in use: the real client only slows a player
+    /// that uses an item on foot, so the Steer Vehicle forward value does not drop while eating in a boat.
+    pub(crate) fn living_update(&mut self, world: &World, input: &Input, riding: bool) {
         if self.sprint_toggle_timer > 0 {
             self.sprint_toggle_timer -= 1;
         }
@@ -590,7 +631,7 @@ impl<R: Ruleset> Player<R> {
             self.move_strafe *= 0.3f32;
             self.move_forward *= 0.3f32;
         }
-        if input.using_item {
+        if input.using_item && !riding {
             self.move_strafe *= 0.2f32;
             self.move_forward *= 0.2f32;
             self.sprint_toggle_timer = 0;
@@ -834,8 +875,21 @@ impl<R: Ruleset> Player<R> {
             }
         } else {
             let start_y = self.y;
-            let drag = 0.8f32;
-            self.move_flying(strafe, forward, 0.02f32);
+            let mut drag = 0.8f32;
+            let mut speed = 0.02f32;
+            let level = world
+                .inventory
+                .max_armor_enchantment_level(ENCHANTMENT_DEPTH_STRIDER)
+                .min(DEPTH_STRIDER_MAX);
+            let mut strider = f32::from(level);
+            if !self.on_ground {
+                strider *= 0.5f32;
+            }
+            if strider > 0.0 {
+                drag += (DEPTH_STRIDER_DRAG - drag) * strider / 3.0f32;
+                speed += (self.ai_move_speed - speed) * strider / 3.0f32;
+            }
+            self.move_flying(strafe, forward, speed);
             self.move_entity(world, self.motion_x, self.motion_y, self.motion_z);
             self.motion_x *= f64::from(drag);
             self.motion_y *= 0.800000011920929;
@@ -1063,7 +1117,11 @@ impl<R: Ruleset> Player<R> {
     fn block_effect(&mut self, effect: BlockEffect) {
         match effect {
             BlockEffect::None => {}
-            BlockEffect::Web => self.in_web = true,
+            BlockEffect::Web => {
+                // Touching cobweb clears the fall distance in the same tick, so a fall into web never hurts.
+                self.in_web = true;
+                self.fall_distance = 0.0;
+            }
             BlockEffect::SoulSand => {
                 self.motion_x *= 0.4;
                 self.motion_z *= 0.4;
