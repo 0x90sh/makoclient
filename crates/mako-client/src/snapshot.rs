@@ -3677,8 +3677,7 @@ pub fn run(path: &Path, width: u32, height: u32, scene: &Scene) -> Result<()> {
         hud.debug = true;
         renderer.capture(&camera)?;
         let player = &sim.player;
-        let frustum =
-            mako_render::Frustum::from_view_proj(&camera.view_proj(width as f32 / height as f32));
+        let frustum = camera.origin_frustum(width as f32 / height as f32, glam::Mat4::IDENTITY);
         let adapter = renderer.adapter_info();
         info.fps = 144;
         info.fps_shown = 120;

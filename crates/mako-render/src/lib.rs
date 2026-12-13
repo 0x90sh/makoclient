@@ -69,7 +69,7 @@ pub use entities::{
     HealthLabel, HeldItem, LEATHER_DEFAULT, LabelLine, LabelStyle, MAP_PIXELS, MAP_SLOTS, MapCard,
     MapCardIcon, PlayerInstance, SKIN_SLOTS, WornModel, hd_cape_slot, skull_gui_uv_shift,
 };
-pub use frustum::Frustum;
+pub use frustum::{Frustum, OriginFrustum};
 pub use gpu::{
     OpenedGpu, Presented, RenderError, RenderTimings, Renderer, Screenshot, backend_candidates,
     backend_candidates_preferring, gpu_timing_requested, instance_flags, request_gpu_timing,

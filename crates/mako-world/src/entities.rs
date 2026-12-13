@@ -137,6 +137,10 @@ pub struct Entity {
     pub bed: Option<[i32; 3]>,
     pub owner: Option<u128>,
     pub smooth: Smoothed,
+    /// Which spawn put this entity in the world; every `Entities::spawn`
+    /// gets a new number, also when the id is reused. Lets the client start
+    /// fresh animation state for a respawned entity.
+    pub spawn: u32,
 }
 
 impl Entity {
@@ -167,6 +171,7 @@ impl Entity {
             bed: None,
             owner: None,
             smooth: Smoothed::at(pos, yaw, pitch),
+            spawn: 0,
         }
     }
 
@@ -296,6 +301,7 @@ pub struct Entities {
     names: FxHashMap<i32, String>,
     riders: FxHashMap<i32, i32>,
     driven: Option<i32>,
+    spawns: u32,
 }
 
 impl Entities {
@@ -316,6 +322,8 @@ impl Entities {
         }
         entity.smooth = Smoothed::at(entity.pos, entity.yaw, entity.pitch);
         entity.smooth.driven = self.driven == Some(id);
+        self.spawns = self.spawns.wrapping_add(1);
+        entity.spawn = self.spawns;
         let new_vehicle = entity.vehicle;
         self.trails.remove(&id);
         self.names.remove(&id);
