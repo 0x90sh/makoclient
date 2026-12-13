@@ -12,6 +12,8 @@ use crate::shapes::{self, Kind};
 const WALK_SPEED: f32 = 0.1;
 const SPEED_IN_AIR: f32 = 0.02;
 const SPRINT_MODIFIER: f64 = 0.30000001192092896;
+/// The 1.8.9 sprint ends on its own this many ticks after it started (the gate_sprint_double_tap_long trace).
+const SPRINT_TICKS_LIMIT: i32 = 600;
 const PUSH_SIDE: f64 = 0.35;
 const PUSH_HEIGHT: f64 = 0.5;
 const PUSH_SPEED: f32 = 0.1;
@@ -189,6 +191,8 @@ pub struct Player<R: Ruleset = V189> {
     pub(crate) move_forward: f32,
     jump_ticks: i32,
     sprint_toggle_timer: i32,
+    /// Ticks left before a 1.8.9 sprint ends on its own; 0 means no limit is running.
+    sprint_ticks_left: i32,
     jump_movement_factor: f32,
     fly_boost: f32,
     ai_move_speed: f32,
@@ -312,6 +316,7 @@ impl<R: Ruleset> Player<R> {
             server_pos: None,
             server_glide: None,
             sprint_toggle_timer: 0,
+            sprint_ticks_left: 0,
             jump_movement_factor: SPEED_IN_AIR,
             fly_boost: 1.0,
             ai_move_speed: WALK_SPEED,
@@ -601,6 +606,12 @@ impl<R: Ruleset> Player<R> {
     /// `riding` keeps the full movement input while an item is in use: the real client only slows a player
     /// that uses an item on foot, so the Steer Vehicle forward value does not drop while eating in a boat.
     pub(crate) fn living_update(&mut self, world: &World, input: &Input, riding: bool) {
+        if self.sprint_ticks_left > 0 {
+            self.sprint_ticks_left -= 1;
+            if self.sprint_ticks_left == 0 {
+                self.set_sprinting(false);
+            }
+        }
         if self.sprint_toggle_timer > 0 {
             self.sprint_toggle_timer -= 1;
         }
@@ -738,8 +749,15 @@ impl<R: Ruleset> Player<R> {
         self.movement_speed.value()
     }
 
+    /// Every 1.8.9 sprint start arms a 600 tick limit. A held sprint key starts the sprint again in the
+    /// same tick the limit runs out, so only a double-tap sprint visibly ends after 30 seconds.
     pub fn set_sprinting(&mut self, sprinting: bool) {
         self.sprinting = sprinting;
+        self.sprint_ticks_left = if sprinting && R::VERSION == crate::Version::V1_8_9 {
+            SPRINT_TICKS_LIMIT
+        } else {
+            0
+        };
         self.movement_speed.remove(SPRINT_UUID);
         if sprinting {
             self.movement_speed.apply(Modifier {

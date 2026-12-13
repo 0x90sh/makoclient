@@ -1464,6 +1464,7 @@ fn interaction_world() -> Result<World> {
         yaw,
         pitch,
         adventure: false,
+        spectator: false,
         local: false,
         own_id: None,
         own_uuid: None,
@@ -3366,6 +3367,13 @@ pub fn run(path: &Path, width: u32, height: u32, scene: &Scene) -> Result<()> {
         wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle().with_env());
     let mut renderer = pollster::block_on(Renderer::offscreen(&instance, (width, height), &atlas))?;
     crate::cosmetics::install_hd(&mut renderer);
+    // `MAKO_SNAPSHOT_GLINT_TIME=<seconds>` sets the glint clock for world glints, to compare two shots of one scene.
+    if let Some(seconds) = std::env::var("MAKO_SNAPSHOT_GLINT_TIME")
+        .ok()
+        .and_then(|v| v.parse::<f32>().ok())
+    {
+        renderer.set_glint_time(seconds);
+    }
     let mut font = BitmapFont::from_atlas(&[]);
     let mut hud = Hud::new(font.clone());
     let head_scene = matches!(

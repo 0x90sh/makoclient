@@ -3612,10 +3612,6 @@ impl App {
                             }
                         }
                     }
-                    if spectator {
-                        world.entities.tick_smoothing();
-                        return Ok(());
-                    }
                     let picked = pick(
                         world,
                         player.eye_position(),
@@ -3647,6 +3643,7 @@ impl App {
                         yaw: player.yaw,
                         pitch: player.pitch,
                         adventure: self.gamemode == 2,
+                        spectator,
                         local,
                         own_id: net.as_ref().and_then(|net| net.own_entity_id()),
                         own_uuid: net.as_ref().and_then(|net| net.uuid()),
@@ -3735,6 +3732,9 @@ impl App {
                                 if let Some(net) = net {
                                     net.send_attack(id)?;
                                 }
+                                if spectator {
+                                    continue;
+                                }
                                 if other {
                                     combo.attack(id, Instant::now());
                                 }
@@ -3781,7 +3781,10 @@ impl App {
                                 if let Some(net) = net {
                                     net.send_interact(id, None)?;
                                 }
-                                if local && let Some(survival) = survival {
+                                if local
+                                    && !spectator
+                                    && let Some(survival) = survival
+                                {
                                     mobs::use_on_mob(mobs, survival, world, id, adventure_mode);
                                 }
                             }
@@ -3794,7 +3797,7 @@ impl App {
                                 if let Some(stack) = &stack {
                                     cooldowns.use_item(stack.item, Instant::now());
                                 }
-                                if local {
+                                if local && !spectator {
                                     *local_use =
                                         Some((block, face, player.sneaking && stack.is_some()));
                                 }
@@ -8534,18 +8537,19 @@ impl App {
                 .sync(&self.world, &self.font, &self.lang, dt, gui_width, visible);
         }
         self.glint_clock = (self.glint_clock + dt * self.mods.visual.glint.speed) % 3600.0;
+        if let Some(gfx) = &mut self.gfx {
+            gfx.renderer.set_glint_time(self.glint_clock);
+        }
         self.item_icons
             .set_needles(self.needles.compass_turn(), self.needles.clock_turn());
         let origin = render_camera.render_origin();
         figures.set_origin(origin);
         boxes.set_origin(origin);
         shadows.set_origin(origin);
-        figures.set_glint_time(self.glint_clock);
         figures.set_eye(rel(self.camera.eye(), origin));
         figures.set_glint_tint(self.mods.visual.glint.tint);
         let old = self.mods.visual.old;
         figures.set_old_look(old.third_person_item, old.armour_tint);
-        hand.set_glint_time(self.glint_clock);
         hand.set_glint_tint(self.mods.visual.glint.tint);
         self.item_icons
             .set_shiny_potions(self.mods.visual.glint.shiny_potions);

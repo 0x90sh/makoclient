@@ -1470,6 +1470,12 @@ impl Renderer {
         self.entity_renderer.set_mob_textures(&self.queue, textures);
     }
 
+    /// Sets the glint clock for enchanted items, armour and other glints drawn
+    /// in the world, the hand and GUI entities.
+    pub fn set_glint_time(&mut self, seconds: f32) {
+        self.entity_renderer.set_glint_time(seconds);
+    }
+
     pub fn set_glint_texture(&self, image: &Image) -> bool {
         let ui = self.ui_renderer.set_glint(&self.queue, &image.rgba);
         self.entity_renderer.set_glint(&self.queue, image) && ui
