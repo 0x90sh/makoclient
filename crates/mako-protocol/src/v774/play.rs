@@ -6,6 +6,7 @@ use super::hud::{SoundHolder, read_opt_nbt, write_opt_nbt};
 use super::login;
 use super::metadata::Particle;
 use super::nbt::{Nbt, read_network_nbt, read_optional_network_nbt, write_network_nbt};
+use super::{read_count, write_count};
 use crate::codec::{
     MAX_STRING_CHARS, read_bool, read_f32, read_f64, read_i8, read_i16, read_i32, read_i64,
     read_remaining, read_string, read_u8, read_uuid, read_var_int, read_var_long, write_bool,
@@ -18,8 +19,6 @@ use crate::packet::{Packet, packet_id};
 pub const MAX_WORLD_NAMES: usize = 1024;
 pub const MAX_SECTION_BLOCK_CHANGES: usize = 4096;
 pub const MAX_CHAT_COMMAND_CHARS: usize = 256;
-pub const MAX_COMMAND_NODES: usize = 1 << 16;
-pub const MAX_COMMAND_CHILDREN: usize = 1024;
 pub const MAX_PLUGIN_MESSAGE_BYTES: usize = 1 << 20;
 pub const MAX_PARTICLE_COUNT: i32 = 1 << 16;
 pub const MAX_EXPLOSION_PARTICLES: usize = 1024;
@@ -386,7 +385,7 @@ impl CommandNode {
                 value: i32::from(kind),
             });
         }
-        let count = bounded_count(r, MAX_COMMAND_CHILDREN)?;
+        let count = read_count(r, 1)?;
         let mut children = Vec::with_capacity(count.min(64));
         for _ in 0..count {
             children.push(read_var_int(r)?);
@@ -446,7 +445,7 @@ impl CommandNode {
             flags |= 32;
         }
         write_u8(out, flags);
-        write_var_int(out, check_len(self.children.len(), MAX_COMMAND_CHILDREN)?);
+        write_count(out, self.children.len())?;
         for &child in &self.children {
             write_var_int(out, child);
         }
@@ -1134,7 +1133,7 @@ pub mod clientbound {
         const ID: i32 = 0x10;
 
         fn encode_body(&self, out: &mut Vec<u8>) -> Result<()> {
-            write_var_int(out, check_len(self.nodes.len(), MAX_COMMAND_NODES)?);
+            write_count(out, self.nodes.len())?;
             for node in &self.nodes {
                 node.write(out)?;
             }
@@ -1144,7 +1143,8 @@ pub mod clientbound {
 
         fn decode_body<R: Read>(r: &mut R) -> Result<Self> {
             whole_body(r, |s| {
-                let count = bounded_count(s, MAX_COMMAND_NODES)?;
+                // Each node is at least a flags byte and a child count.
+                let count = read_count(s, 2)?;
                 let mut nodes = Vec::with_capacity(count.min(1024));
                 for _ in 0..count {
                     nodes.push(CommandNode::read(s)?);
@@ -3534,7 +3534,7 @@ pub(crate) mod tests {
         }
 
         let mut too_many = vec![cb::Commands::ID as u8];
-        write_var_int(&mut too_many, (MAX_COMMAND_NODES + 1) as i32);
+        write_var_int(&mut too_many, i32::MAX);
         assert!(matches!(
             cb::decode(&too_many),
             Err(Error::TooManyEntries { .. })
@@ -3570,7 +3570,7 @@ pub(crate) mod tests {
         let mut too_many_children = vec![cb::Commands::ID as u8];
         write_var_int(&mut too_many_children, 1);
         too_many_children.push(COMMAND_NODE_ROOT);
-        write_var_int(&mut too_many_children, (MAX_COMMAND_CHILDREN + 1) as i32);
+        write_var_int(&mut too_many_children, i32::MAX);
         assert!(matches!(
             cb::decode(&too_many_children),
             Err(Error::TooManyEntries { .. })
@@ -4235,5 +4235,61 @@ pub(crate) mod tests {
         assert!(cb::decode(&over).is_err());
 
         assert!(cb::decode(&bytes[..bytes.len() - 1]).is_err());
+    }
+
+    #[test]
+    fn command_tree_with_thousands_of_root_commands_decodes() {
+        let literals = 3000;
+        let mut nodes = vec![CommandNode {
+            kind: COMMAND_NODE_ROOT,
+            executable: false,
+            restricted: false,
+            children: (1..=literals).collect(),
+            redirect: None,
+            name: None,
+            parser: None,
+            properties: CommandProperties::None,
+            suggestion: None,
+        }];
+        for i in 0..literals {
+            nodes.push(CommandNode {
+                kind: COMMAND_NODE_LITERAL,
+                executable: true,
+                restricted: false,
+                children: Vec::new(),
+                redirect: None,
+                name: Some(format!("plugin{i}")),
+                parser: None,
+                properties: CommandProperties::None,
+                suggestion: None,
+            });
+        }
+        let packet = cb::Commands { nodes, root: 0 };
+        let PlayPacket::Commands(decoded) = cb::decode(&packet.encode().unwrap()).unwrap() else {
+            panic!("not a command tree");
+        };
+        assert_eq!(decoded.nodes[0].children.len(), 3000);
+        assert_eq!(*decoded, packet);
+    }
+
+    #[test]
+    fn command_tree_with_a_lying_length_fails_cleanly() {
+        let mut raw = vec![cb::Commands::ID as u8];
+        write_var_int(&mut raw, i32::MAX);
+        raw.extend_from_slice(&[0; 8]);
+        assert!(matches!(
+            cb::decode(&raw),
+            Err(Error::TooManyEntries { max: 4, .. })
+        ));
+
+        let mut raw = vec![cb::Commands::ID as u8];
+        write_var_int(&mut raw, 1);
+        write_u8(&mut raw, COMMAND_NODE_ROOT);
+        write_var_int(&mut raw, i32::MAX);
+        write_var_int(&mut raw, 0);
+        assert!(matches!(
+            cb::decode(&raw),
+            Err(Error::TooManyEntries { .. })
+        ));
     }
 }
