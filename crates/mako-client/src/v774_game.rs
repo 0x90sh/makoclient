@@ -20,7 +20,7 @@ use mako_protocol::v774::slot::Slot;
 use mako_protocol::v774::slot::serverbound::SetCreativeModeSlot;
 use mako_protocol::v774::{ConnectOptions, PlayEvent, PlaySender, PlaySession};
 use mako_render::v774::{MesherV774, ModelSetV774, TintKind, tint_rgb};
-use mako_render::{Camera, DayClock, Renderer, SkyState, TerrainSettings};
+use mako_render::{Camera, DayClock, Renderer, SkyState, TerrainSettings, WeatherView};
 use mako_world::SectionPos;
 use mako_world_v774::{
     BlockRegistry, BlockState, Dimension, ItemRegistry, MotionEvent, RegistryLookups, World,
@@ -60,6 +60,7 @@ use crate::v774_player::{LocalPlayer, Outgoing, pick_targets};
 use crate::v774_server_hud::{ServerHud, TabList, TabSource, TagScene};
 use crate::v774_settings::{self, ModernBind, Setting};
 use crate::v774_sounds::Sounds;
+use crate::v774_weather::Weather;
 use crate::v774_worlds::{WorldAction, WorldScreen};
 
 mod dirty;
@@ -108,6 +109,7 @@ struct Assets {
     language: std::collections::HashMap<String, String>,
     entity_textures: Vec<(u16, [u32; 2], Vec<u8>)>,
     particle_sheet: mako_assets::Image,
+    weather_textures: Option<(mako_assets::Image, mako_assets::Image)>,
     label_font: Option<mako_assets::Image>,
 }
 
@@ -173,6 +175,7 @@ struct Game {
     effects: Effects,
     particles: BlockParticles,
     particle_clock: f32,
+    weather: Weather,
     server_hud: ServerHud,
     ui_style: crate::ui_style::UiStyle,
     /// Mako's HUD mods (keystrokes, CPS, FPS, coordinates).
@@ -280,6 +283,7 @@ pub fn run(start: Start, freecam: bool) -> Result<()> {
         effects: Effects::new(particle_seed()),
         particles: BlockParticles::new(particle_seed()),
         particle_clock: 0.0,
+        weather: Weather::default(),
         server_hud: ServerHud::default(),
         ui_style,
         mod_hud,
@@ -371,6 +375,14 @@ fn load_assets() -> Result<Assets> {
             log::warn!("missing entity texture {path}");
         }
     }
+    for (slot, path) in entities::projectile_textures() {
+        let [w, h] = mako_render::v774::PROJECTILE_TEX_SIZE;
+        if let Some(image) = jar.entity_texture(path, w, h) {
+            entity_textures.push((slot, [w, h], image.rgba));
+        } else {
+            log::warn!("missing projectile texture {path}");
+        }
+    }
     for (slot, path) in entities::armour_textures() {
         let [w, h] = mako_render::v774::ARMOUR_TEX_SIZE;
         if let Some(image) = jar.entity_texture(&path, w, h) {
@@ -394,6 +406,13 @@ fn load_assets() -> Result<Assets> {
         }
     };
     let particle_sheet = jar.particle_sprite_sheet(&v774_effects::sheet_cells());
+    let weather_textures = match jar.weather_textures() {
+        Ok(textures) => Some(textures),
+        Err(error) => {
+            log::warn!("cannot read the rain and snow textures, weather is not drawn: {error}");
+            None
+        }
+    };
     let icons = ItemIcons::new(move |path| jar.read(path).ok());
     Ok(Assets {
         physics: BlockPhysicsTable::new(&registry),
@@ -408,6 +427,7 @@ fn load_assets() -> Result<Assets> {
         language,
         entity_textures,
         particle_sheet,
+        weather_textures,
         label_font,
     })
 }
@@ -582,6 +602,11 @@ impl Game {
         self.assets.containers.upload(&renderer);
         if !renderer.set_particle_sheet(&self.assets.particle_sheet) {
             log::warn!("the particle sheet was rejected, effect particles are hidden");
+        }
+        if let Some((rain, snow)) = &self.assets.weather_textures
+            && !renderer.set_weather_textures(rain, snow)
+        {
+            log::warn!("the rain and snow textures were rejected, weather is not drawn");
         }
         for (slot, tex_size, rgba) in &self.assets.entity_textures {
             if !renderer.write_entity_v774_texture(*slot, *tex_size, rgba) {
@@ -781,7 +806,10 @@ impl Game {
             match net.rx.try_recv() {
                 Ok(NetMessage::Event(event)) => self.apply(*event),
                 Ok(NetMessage::Dimension(dimension)) => self.reset_world(dimension),
-                Ok(NetMessage::Registries(lookups)) => self.world.registries = *lookups,
+                Ok(NetMessage::Registries(lookups)) => {
+                    self.world.registries = *lookups;
+                    self.weather.forget_biomes();
+                }
                 Ok(NetMessage::ChatTypes(formats)) => self.chat.set_chat_formats(formats),
                 Ok(NetMessage::Closed(reason)) => {
                     if self.singleplayer {
@@ -812,7 +840,10 @@ impl Game {
         self.world.reset(dimension);
         self.entities.clear();
         self.dirty.clear();
+        self.weather.clear();
         if let Some(gfx) = &mut self.gfx {
+            gfx.renderer.set_rain_columns(&[], 0);
+            gfx.renderer.set_bolts(&[]);
             gfx.renderer.world_mut().clear();
         }
     }
@@ -927,6 +958,7 @@ impl Game {
                 self.dirty.clear();
                 self.particles.clear();
                 self.effects.clear();
+                self.weather.clear();
                 let entity_id = self.local.entity_id();
                 let hardcore = self.local.hardcore();
                 self.local
@@ -984,7 +1016,16 @@ impl Game {
             PlayEvent::ActionBar(bar) => self.chat.set_action_bar(&bar.text, Instant::now()),
             PlayEvent::CommandCompletions(completions) => self.chat.completions(&completions),
             PlayEvent::ChatSuggestions(suggestions) => self.chat.chat_suggestions(&suggestions),
-            PlayEvent::SpawnEntity(spawn) => self.world.entities.spawn(&spawn),
+            PlayEvent::GameEvent(event) => {
+                self.weather.on_game_event(event.reason, event.value);
+            }
+            PlayEvent::SpawnEntity(spawn) => {
+                if Weather::is_lightning(self.world.entity_kind_name(spawn.kind)) {
+                    self.weather.strike(spawn.position.map(|v| v as f32));
+                    self.sounds.thunder(spawn.position);
+                }
+                self.world.entities.spawn(&spawn);
+            }
             PlayEvent::RemoveEntities(remove) => {
                 self.world.entities.remove(&remove);
             }
@@ -1341,6 +1382,7 @@ impl Game {
             .set_listener(eye, 180.0 - self.camera.yaw.to_degrees());
         self.mesh_dirty();
         self.day.advance(dt);
+        self.weather.advance(dt);
         self.debug.frames.advance(dt);
         self.hand.advance(dt);
         let hand_visible = self.in_world_view() && !self.hud_hidden;
@@ -1358,6 +1400,15 @@ impl Game {
                 flat: self.flat_world,
                 ..SkyState::default()
             });
+            Self::update_weather(
+                gfx,
+                &mut self.weather,
+                &self.world,
+                &self.assets,
+                &self.options,
+                [eye.x as f32, eye.y as f32, eye.z as f32],
+                dt,
+            );
             let batch = gfx.renderer.particle_batch_mut();
             batch.clear();
             batch.origin = self.camera.render_origin();
@@ -1420,6 +1471,11 @@ impl Game {
             }
             let size = gfx.window.inner_size();
             let aspect = size.width as f32 / (size.height.max(1) as f32);
+            let blocks = WorldCollider::new(&self.world, &self.assets.registry)
+                .with_table(&self.assets.physics);
+            let local = (self.local.entity_id(), self.local.eye().to_array());
+            self.entities
+                .advance_projectiles(dt, &self.world, &blocks, local);
             let scene = entities::EntityScene {
                 world: &self.world,
                 camera: &self.camera,
@@ -1722,6 +1778,61 @@ impl Game {
 
     /// Runs the particles at 20 ticks a second and, while a block is being
     /// mined, adds a speck on the face under the crosshair each tick.
+    /// Hands the weather to the renderer: the levels (sky, fog, clouds), new
+    /// bolts, and the rain and snow columns around the camera.
+    fn update_weather(
+        gfx: &mut Gfx,
+        weather: &mut Weather,
+        world: &World,
+        assets: &Assets,
+        options: &GameOptions,
+        eye: [f32; 3],
+        dt: f32,
+    ) {
+        let mut view = weather.state().view();
+        let follows = Weather::sky_follows(world, eye);
+        if !follows {
+            view = WeatherView::default();
+        } else if options.modern.on(Setting::HideLightningFlashes) {
+            view.flash = 0.0;
+        }
+        gfx.renderer.set_cloud_weather(view.rain, view.thunder);
+        gfx.renderer.set_weather(view);
+        if weather.take_bolts_dirty() {
+            gfx.renderer.set_bolts(weather.state().bolts());
+        }
+        let radius = options.modern.int(Setting::WeatherRadius).clamp(3, 10);
+        let raining = follows && view.rain > 0.0;
+        if weather.refresh(
+            world,
+            &assets.registry,
+            &assets.physics,
+            eye,
+            radius,
+            raining,
+            dt,
+        ) {
+            gfx.renderer.set_rain_columns(weather.columns(), radius);
+        }
+    }
+
+    /// One game tick of rain around the player: the splashes and the sound.
+    fn tick_rain(&mut self) {
+        let rain = self.weather.state().view().rain;
+        if rain <= 0.0 || !self.in_world_view() {
+            return;
+        }
+        let eye = self.camera.eye();
+        let feet = [eye.x, eye.y - EYE_HEIGHT, eye.z];
+        let effects = &mut self.effects;
+        self.weather
+            .splashes(feet, rain, self.terrain.fancy, |at| effects.rain_drop(at));
+        if let Some(sound) = self.weather.rain_sound(feet, rain) {
+            self.sounds
+                .play_weather(sound.event, sound.at, sound.volume, sound.pitch);
+        }
+    }
+
     fn tick_particles(&mut self, dt: f32, hit: Option<BlockHit>) {
         self.particle_clock += dt;
         let mut ticks = 0;
@@ -1734,6 +1845,9 @@ impl Game {
             .dig_progress()
             .filter(|_| self.in_world_view())
             .and_then(|(pos, _)| hit.filter(|hit| hit.pos == [pos.x, pos.y, pos.z]));
+        for _ in 0..ticks {
+            self.tick_rain();
+        }
         let collider =
             WorldCollider::new(&self.world, &self.assets.registry).with_table(&self.assets.physics);
         let light = |x, y, z| {

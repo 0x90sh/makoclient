@@ -4615,6 +4615,7 @@ dependencies = [
  "mako-protocol",
  "mako-render",
  "mako-world",
+ "mako-world-v774",
  "serde_json",
 ]
 

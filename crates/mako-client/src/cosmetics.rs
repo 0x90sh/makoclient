@@ -49,6 +49,9 @@ pub enum Source {
     Code,
     Coins,
     Free,
+    /// Made for one person: only a claim code or a grant gives it, and it is
+    /// neither in the Store nor in the Locker until the player owns it.
+    Private,
 }
 
 #[allow(
@@ -138,9 +141,10 @@ struct Builtin {
     key: &'static str,
     png: &'static [u8],
     hd: Option<&'static [u8]>,
+    private: bool,
 }
 
-static BUILTIN: [Builtin; 3] = [
+static BUILTIN: [Builtin; 4] = [
     Builtin {
         item: "mako_beta",
         label: "Mako Beta",
@@ -150,6 +154,7 @@ static BUILTIN: [Builtin; 3] = [
         key: "mako-beta",
         png: include_bytes!("../assets/capes/mako-beta.png"),
         hd: Some(include_bytes!("../assets/capes/mako-beta-hd.png")),
+        private: false,
     },
     Builtin {
         item: "mako_contributor",
@@ -160,6 +165,7 @@ static BUILTIN: [Builtin; 3] = [
         key: "contributor",
         png: include_bytes!("../assets/capes/contributor.png"),
         hd: Some(include_bytes!("../assets/capes/contributor-hd.png")),
+        private: false,
     },
     Builtin {
         item: "pizza_orbit",
@@ -170,6 +176,18 @@ static BUILTIN: [Builtin; 3] = [
         key: "pizza-orbit",
         png: include_bytes!("../assets/capes/pizza-orbit.png"),
         hd: Some(include_bytes!("../assets/capes/pizza-orbit-hd.png")),
+        private: false,
+    },
+    Builtin {
+        item: "ember_crown",
+        label: "Ember Crown",
+        hint: "Made for one player",
+        locked: "Made for one player",
+        about: "A crowned figure in gold and orange over a dark cape with a red hem. Made for one player.",
+        key: "ember-crown",
+        png: include_bytes!("../assets/capes/ember-crown.png"),
+        hd: None,
+        private: true,
     },
 ];
 
@@ -187,7 +205,14 @@ impl Builtin {
                 frames: frames.into(),
                 frame: BUILTIN_FRAME,
             }),
-            meta: ItemMeta::default(),
+            meta: ItemMeta {
+                source: if self.private {
+                    Source::Private
+                } else {
+                    Source::Code
+                },
+                ..ItemMeta::default()
+            },
         }
     }
 }
@@ -323,6 +348,9 @@ impl Registry {
             .filter_map(|&(_, choice)| {
                 let entry = self.entry(choice)?;
                 let art = entry.art.as_ref()?;
+                if art.meta.source == Source::Private {
+                    return None;
+                }
                 Some(Item {
                     name: format!("{} cape", art.label).into(),
                     about: art.about.clone(),
@@ -351,6 +379,9 @@ fn read() -> RwLockReadGuard<'static, Registry> {
 fn write() -> RwLockWriteGuard<'static, Registry> {
     registry().write().unwrap_or_else(PoisonError::into_inner)
 }
+
+/// The owner's account carries this item: it unlocks every cosmetic, present and future.
+pub const EVERYTHING: &str = "*";
 
 pub fn valid_item(item: &str) -> bool {
     (1..=MAX_ITEM_LEN).contains(&item.len())
@@ -416,6 +447,24 @@ impl CapeChoice {
 
     pub fn listed() -> Arc<[Self]> {
         read().listed.clone()
+    }
+
+    /// The capes the Locker shows: private ones only for players who own them.
+    pub fn visible() -> Arc<[Self]> {
+        let owned = owned();
+        let registry = read();
+        registry
+            .listed
+            .iter()
+            .copied()
+            .filter(|&choice| {
+                let private = registry
+                    .entry(choice)
+                    .and_then(|entry| entry.art.as_ref())
+                    .is_some_and(|art| art.meta.source == Source::Private);
+                !private || unlocked_in(choice, owned.as_ref())
+            })
+            .collect()
     }
 
     fn art(self) -> Option<Arc<CapeArt>> {
@@ -830,7 +879,7 @@ impl Owned {
     }
 
     pub fn has(&self, item: &str) -> bool {
-        self.0.contains(item)
+        self.0.contains(item) || self.0.contains(EVERYTHING)
     }
 }
 
@@ -987,7 +1036,7 @@ mod tests {
     #[test]
     fn every_builtin_hd_cape_has_whole_front_faces() {
         let (front_w, front_h) = mako_render::HD_CAPE_FRONT;
-        for builtin in &BUILTIN {
+        for builtin in BUILTIN.iter().filter(|builtin| builtin.hd.is_some()) {
             let hd = CapeChoice::from_item(builtin.item).unwrap().hd().unwrap();
             let frames = mako_assets::decode_png(&hd.frames).unwrap();
             assert_eq!(frames.width % front_w, 0);
@@ -1082,7 +1131,8 @@ mod tests {
         let new = *registry.index.get("test_new").unwrap();
         assert_eq!(registry.listed.len(), builtins + 1);
         assert_eq!(registry.listed.get(1), Some(&new));
-        assert_eq!(registry.store.len(), builtins);
+        // the private cape is not in the Store
+        assert_eq!(registry.store.len(), builtins - 1);
         assert_eq!(&*registry.store[0].name, "New cape");
         let beta = registry.entry(CapeChoice::MAKO_BETA).unwrap();
         assert_eq!(&*beta.art.as_ref().unwrap().label, "Beta Two");
@@ -1175,5 +1225,25 @@ mod tests {
         assert!(hd.slots.iter().all(Option::is_none));
         hd.revoke_all();
         assert!(hd.broken.is_empty());
+    }
+
+    #[test]
+    fn the_owner_item_unlocks_everything_and_a_private_cape_stays_hidden_until_owned() {
+        let owner = Owned::from_items([EVERYTHING]);
+        assert!(owner.has("anything_future") && owner.has("ember_crown"));
+        assert!(!Owned::from_items(["mako_beta"]).has("ember_crown"));
+        let choice = CapeChoice::intern("ember_crown").unwrap();
+        assert!(choice.meta().is_some_and(|m| m.source == Source::Private));
+        assert!(
+            !store_items()
+                .iter()
+                .any(|item| &*item.grant == "ember_crown")
+        );
+        assert!(CapeChoice::listed().contains(&choice));
+        assert!(!unlocked_in(
+            choice,
+            Some(&Owned::from_items(["mako_beta"]))
+        ));
+        assert!(unlocked_in(choice, Some(&owner)));
     }
 }

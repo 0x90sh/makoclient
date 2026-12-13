@@ -670,6 +670,12 @@ pub const BUILTIN: &[ModInfo] = &[
                 "Eases into the zoom instead of jumping.",
                 true,
             ),
+            toggle(
+                "hide_hand",
+                "Hide hand",
+                "Hides your hand while you are zooming.",
+                false,
+            ),
         ],
     },
     ModInfo {

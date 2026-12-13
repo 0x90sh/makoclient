@@ -1,7 +1,7 @@
 use std::sync::OnceLock;
 
 use glam::Vec3;
-use mako_render::Frustum;
+use mako_render::OriginFrustum;
 use mako_render::world_renderer::WorldStats;
 use mako_world::blocks::block_def;
 use mako_world::{BlockState, Entity, EntityKind, OBJECT_ITEM, World, mob_size, object_size};
@@ -68,7 +68,7 @@ pub struct DebugSample<'a> {
     pub feet: [f64; 3],
     pub eye: [f64; 3],
     pub look: (f32, f32),
-    pub frustum: &'a Frustum,
+    pub frustum: &'a OriginFrustum,
     pub stats: WorldStats,
     pub particles: usize,
     pub chunk_updates: usize,
@@ -142,8 +142,8 @@ fn world_info(sample: &DebugSample) -> WorldInfo {
         if matches!(entity.kind, EntityKind::Object { kind, .. } if kind == OBJECT_ITEM) {
             counts.items += 1;
         }
-        let (min, max) = hitbox_bounds(entity, glam::IVec3::ZERO);
-        if sample.frustum.intersects_aabb(min, max) {
+        let (min, max) = hitbox_bounds(entity, sample.frustum.origin());
+        if sample.frustum.intersects_relative(min, max) {
             counts.entities_rendered += 1;
         }
     }
