@@ -1464,6 +1464,7 @@ fn interaction_world() -> Result<World> {
         yaw,
         pitch,
         adventure: false,
+        spectator: false,
         local: false,
         own_id: None,
         own_uuid: None,
