@@ -1,6 +1,6 @@
 use std::marker::PhantomData;
 
-use mako_world::{ColumnPos, ItemStack, World};
+use mako_world::{ColumnPos, EntityKind, ItemStack, World, object_size};
 
 use crate::aabb::Aabb;
 use crate::attribute::{Attribute, Modifier, OP_MULTIPLY, SPRINT_UUID};
@@ -21,6 +21,7 @@ const LIQUID_HOP_LIFT: f64 = 0.6000000238418579;
 const PI_F32: f32 = std::f32::consts::PI;
 const ENCHANTMENT_DEPTH_STRIDER: i16 = 8;
 const ENCHANTMENT_KNOCKBACK: i16 = 19;
+const OBJECT_BOAT: u8 = 1;
 const DEPTH_STRIDER_MAX: i16 = 3;
 /// The ground drag Depth Strider moves the water drag toward, 0.6 times 0.91 in float.
 const DEPTH_STRIDER_DRAG: f32 = 0.546_000_06;
@@ -222,6 +223,36 @@ fn collect<R: Ruleset>(world: &World, bb: &Aabb, out: &mut Vec<Aabb>) {
                     R::collision_boxes(world, x, y, z, state, bb, out);
                 }
             }
+        }
+    }
+    boat_boxes(world, bb, out);
+}
+
+/// Boats are solid for a walking player: their boxes block like blocks, so a player walking into a boat on
+/// the ground steps up onto it. Minecarts are left out until a trace shows how they collide.
+fn boat_boxes(world: &World, bb: &Aabb, out: &mut Vec<Aabb>) {
+    for (_, entity) in world.entities.iter() {
+        let EntityKind::Object { kind, .. } = entity.kind else {
+            continue;
+        };
+        if kind != OBJECT_BOAT {
+            continue;
+        }
+        let Some(size) = object_size(kind) else {
+            continue;
+        };
+        let (x, y, z) = entity.smoothed_position();
+        let half = f64::from(size.width / 2.0);
+        let solid = Aabb::new(
+            x - half,
+            y,
+            z - half,
+            x + half,
+            y + f64::from(size.height),
+            z + half,
+        );
+        if solid.intersects(bb) {
+            out.push(solid);
         }
     }
 }
