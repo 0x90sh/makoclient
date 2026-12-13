@@ -16,11 +16,9 @@ use crate::codec::{
 use crate::error::{Error, Result};
 use crate::packet::{Packet, packet_id};
 
-pub const MAX_WORLD_NAMES: usize = 1024;
 pub const MAX_SECTION_BLOCK_CHANGES: usize = 4096;
 pub const MAX_CHAT_COMMAND_CHARS: usize = 256;
 pub const MAX_PLUGIN_MESSAGE_BYTES: usize = 1 << 20;
-pub const MAX_MAP_ICONS: usize = 256;
 pub const MAX_MAP_COLORS: usize = 128 * 128;
 pub const MAX_BOOK_PAGES: usize = 100;
 pub const MAX_BOOK_PAGE_CHARS: usize = 8191;
@@ -522,7 +520,7 @@ pub mod clientbound {
         fn encode_body(&self, out: &mut Vec<u8>) -> Result<()> {
             write_i32(out, self.entity_id);
             write_bool(out, self.hardcore);
-            write_var_int(out, self.world_names.len() as i32);
+            write_count(out, self.world_names.len())?;
             for name in &self.world_names {
                 write_string(out, name, MAX_STRING_CHARS)?;
             }
@@ -541,15 +539,8 @@ pub mod clientbound {
             whole_body(r, |s| {
                 let entity_id = read_i32(s)?;
                 let hardcore = read_bool(s)?;
-                let count = read_var_int(s)?;
-                let count = usize::try_from(count)
-                    .ok()
-                    .filter(|&n| n <= MAX_WORLD_NAMES)
-                    .ok_or(Error::TooManyEntries {
-                        len: count.max(0) as usize,
-                        max: MAX_WORLD_NAMES,
-                    })?;
-                let mut world_names = Vec::with_capacity(count);
+                let count = read_count(s, 1)?;
+                let mut world_names = Vec::with_capacity(count.min(64));
                 for _ in 0..count {
                     world_names.push(read_string(s, MAX_STRING_CHARS)?);
                 }
@@ -1708,7 +1699,7 @@ pub mod clientbound {
             match &self.icons {
                 Some(icons) => {
                     write_bool(out, true);
-                    write_var_int(out, check_len(icons.len(), MAX_MAP_ICONS)?);
+                    write_count(out, icons.len())?;
                     for icon in icons {
                         write_var_int(out, icon.kind);
                         write_i8(out, icon.x);
@@ -1752,7 +1743,8 @@ pub mod clientbound {
                 let scale = read_i8(s)?;
                 let locked = read_bool(s)?;
                 let icons = if read_bool(s)? {
-                    let count = bounded_count(s, MAX_MAP_ICONS)?;
+                    // An icon is at least a type, x, z, direction and name flag.
+                    let count = read_count(s, 5)?;
                     let mut icons = Vec::with_capacity(count.min(64));
                     for _ in 0..count {
                         icons.push(MapIcon {
@@ -4023,7 +4015,7 @@ pub(crate) mod tests {
         write_i8(&mut too_many_icons, 0);
         write_bool(&mut too_many_icons, false);
         write_bool(&mut too_many_icons, true);
-        write_var_int(&mut too_many_icons, (MAX_MAP_ICONS + 1) as i32);
+        write_var_int(&mut too_many_icons, i32::MAX);
         assert!(matches!(
             cb::decode(&too_many_icons),
             Err(Error::TooManyEntries { .. })
@@ -4284,6 +4276,47 @@ pub(crate) mod tests {
         write_var_int(&mut raw, 0);
         assert!(matches!(
             cb::decode(&raw),
+            Err(Error::TooManyEntries { .. })
+        ));
+    }
+
+    #[test]
+    fn many_world_names_and_map_icons_decode() {
+        let mut join = login();
+        join.world_names = (0..3000).map(|i| format!("plugin:world_{i}")).collect();
+        assert_eq!(
+            cb::decode(&join.encode().unwrap()).unwrap(),
+            PlayPacket::Login(Box::new(join))
+        );
+
+        let map = cb::MapItemData {
+            map_id: 1,
+            scale: 0,
+            locked: false,
+            icons: Some(
+                (0..1000)
+                    .map(|i| cb::MapIcon {
+                        kind: 0,
+                        x: i as i8,
+                        z: 0,
+                        direction: 0,
+                        name: None,
+                    })
+                    .collect(),
+            ),
+            patch: None,
+        };
+        assert_eq!(
+            cb::decode(&map.encode().unwrap()).unwrap(),
+            PlayPacket::MapItemData(Box::new(map))
+        );
+
+        let mut lying = vec![cb::Login::ID as u8];
+        write_i32(&mut lying, 1);
+        write_bool(&mut lying, false);
+        write_var_int(&mut lying, i32::MAX);
+        assert!(matches!(
+            cb::decode(&lying),
             Err(Error::TooManyEntries { .. })
         ));
     }
