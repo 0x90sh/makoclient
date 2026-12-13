@@ -866,7 +866,8 @@ impl Mesher {
                     } else {
                         ([[FULL; 2]; 2], (0, 0))
                     };
-                    let liquid_top_visible = info.liquid && tops.iter().flatten().any(|&height| height < FULL);
+                    let liquid_top_visible =
+                        info.liquid && tops.iter().flatten().any(|&height| height < FULL);
                     for (face, offset) in FACE_OFFSETS.iter().enumerate() {
                         let n = i.wrapping_add_signed(*offset);
                         let neighbour = padded[n];
