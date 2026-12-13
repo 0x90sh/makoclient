@@ -1,0 +1,1 @@
+{"name": "probe_sprint_long", "start": {"x": -120.5, "y": 4.0, "z": 0.5, "yaw": -90.0, "pitch": 0.0}, "food": 20, "blocks": [{"from": [-126, 3, -2], "to": [140, 3, 2], "id": 1, "meta": 0}], "steps": [{"ticks": 3, "keys": ""}, {"ticks": 650, "keys": "WR"}, {"ticks": 3, "keys": ""}]}

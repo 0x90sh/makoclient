@@ -1,0 +1,1 @@
+{"name": "probe_fall_lava", "start": {"x": 0.5, "y": 14.5, "z": 0.5, "yaw": 0.0, "pitch": 0.0}, "settle": 1, "food": 17, "fall": true, "blocks": [{"from": [-2, 3, -2], "to": [2, 3, 2], "id": 1, "meta": 0}, {"from": [-2, 4, -2], "to": [2, 4, 2], "id": 11, "meta": 0}], "steps": [{"ticks": 36, "keys": ""}]}
