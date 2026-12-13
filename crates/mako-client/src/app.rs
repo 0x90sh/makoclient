@@ -1105,6 +1105,23 @@ impl EntityView<'_> {
     }
 }
 
+/// Brings the animator up to date with a network batch: new and respawned
+/// entities, then their events. Events of an entity that a spawn later in the
+/// batch replaced are skipped, so a death status before Destroy and Spawn
+/// Player does not kill the respawned player.
+fn animate_batch(
+    animator: &mut crate::animation::Animator,
+    entities: &mako_world::entities::Entities,
+    changes: &crate::net::Changes,
+) {
+    animator.track(entities);
+    for (index, &(id, event)) in changes.entity_events.iter().enumerate() {
+        if !changes.event_replaced(index, id) {
+            animator.event(id, event);
+        }
+    }
+}
+
 /// Whether a player whose feet are at `feet` (world, f64) may be in view.
 fn player_in_view(frustum: &OriginFrustum, feet: DVec3) -> bool {
     frustum.intersects_around(feet, -PLAYER_CULL_BELOW, PLAYER_CULL_ABOVE)
@@ -2680,11 +2697,10 @@ impl App {
         if let Some(reason) = changes.disconnected {
             return Err(anyhow::anyhow!(reason));
         }
-        self.animator.track(&self.world.entities);
+        animate_batch(&mut self.animator, &self.world.entities, &changes);
         self.projectiles.sync(&self.world.entities);
         let own = net.own_entity_id();
         for &(id, event) in &changes.entity_events {
-            self.animator.event(id, event);
             if is_own_swing(id, event, own) {
                 // A server swing of our own arm is a real swing: it plays and goes back to the
                 // server like a click would (StrafePvP's join check waits for it).
@@ -11525,6 +11541,88 @@ mod tests {
                 }
             }
         }
+    }
+
+    fn players_drawn(app: &mut App, camera: &Camera) -> bool {
+        let frustum = app.view_frustum(camera);
+        let forward = camera.forward();
+        let right = forward.cross(Vec3::Y).normalize_or_zero();
+        let up = right.cross(forward).normalize_or_zero();
+        let view = EntityView {
+            camera,
+            frustum: &frustum,
+            forward,
+            right,
+            up,
+            origin: camera.render_origin(),
+        };
+        let mut boxes = Boxes::default();
+        app.collect_entity_buckets(&mut boxes, 0.0, &frustum, camera.position);
+        let buckets = std::mem::take(&mut app.entity_buckets);
+        let mut mesh = EntityMesh::default();
+        app.push_players(&mut mesh, view, Lighting::FULL, &buckets);
+        app.entity_buckets = buckets;
+        !mesh.is_empty()
+    }
+
+    /// Runs `ticks` animation ticks and removes finished deaths, as frames do.
+    fn run_ticks(app: &mut App, ticks: u32) {
+        for _ in 0..ticks {
+            app.animator
+                .advance(crate::sim::TICK_SECONDS as f32, &app.world.entities);
+            app.finish_deaths();
+        }
+    }
+
+    #[test]
+    fn a_player_respawned_under_the_same_id_stays_drawn() {
+        let mut app = zoom_app();
+        let camera = cull_camera(DVec3::new(0.5, 70.62, 0.5), 0.0, 0.0);
+        let feet = player_feet_along(&camera, 3.0);
+        let at = mako_world::FixedPos {
+            x: (feet.x * 32.0).round() as i32,
+            y: (feet.y * 32.0).round() as i32,
+            z: (feet.z * 32.0).round() as i32,
+        };
+        let player = || Entity::new(EntityKind::Player { uuid: 7 }, at, 0, 0);
+        // Death status at the start of the batch: the batch must not start the
+        // old death on the respawned player (with `same_batch`), and a death
+        // already running must not finish on it (without).
+        for same_batch in [true, false] {
+            app.world = World::new();
+            let mut changes = crate::net::Changes::default();
+            crate::net::spawn_entity(&mut app.world, &mut changes, 7, player());
+            animate_batch(&mut app.animator, &app.world.entities, &changes);
+            run_ticks(&mut app, 2);
+            let mut changes = crate::net::Changes::default();
+            changes.entity_events.push((7, EntityEvent::Death));
+            if !same_batch {
+                animate_batch(&mut app.animator, &app.world.entities, &changes);
+                run_ticks(&mut app, 10);
+                changes = crate::net::Changes::default();
+            }
+            app.world.entities.remove(7);
+            crate::net::spawn_entity(&mut app.world, &mut changes, 7, player());
+            animate_batch(&mut app.animator, &app.world.entities, &changes);
+            run_ticks(&mut app, 30);
+            assert!(
+                app.world.entities.get(7).is_some(),
+                "same batch {same_batch}"
+            );
+            assert!(players_drawn(&mut app, &camera), "same batch {same_batch}");
+        }
+
+        // Without a respawn the death still ends with the player removed.
+        app.world = World::new();
+        let mut changes = crate::net::Changes::default();
+        crate::net::spawn_entity(&mut app.world, &mut changes, 7, player());
+        animate_batch(&mut app.animator, &app.world.entities, &changes);
+        let mut changes = crate::net::Changes::default();
+        changes.entity_events.push((7, EntityEvent::Death));
+        animate_batch(&mut app.animator, &app.world.entities, &changes);
+        run_ticks(&mut app, 30);
+        assert!(app.world.entities.get(7).is_none());
+        assert!(!players_drawn(&mut app, &camera));
     }
 
     #[test]
