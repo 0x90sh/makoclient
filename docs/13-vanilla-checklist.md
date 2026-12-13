@@ -10,7 +10,7 @@ Rules for everything below: no Mojang code. Textures, sounds, fonts and language
 
 | Item | Status | Parity | Who |
 | --- | --- | --- | --- |
-| Walk, sprint, sneak, jump, strafe | ✅ | oracle | |
+| Walk, sprint, sneak, jump, strafe; a sprint started by double-tapping forward ends by itself 600 ticks (30 s) after it started, while a held sprint key keeps the sprint going (`gate_sprint_double_tap_long`, `probe_sprint_long`) | ✅ | oracle | |
 | Water, lava, ladder, web, soul sand, slime, ice; Depth Strider boots in water (`probe_depth_strider_swim`) | ✅ | oracle | |
 | Stairs, slabs, snow, fences (step-up, collision) | ✅ | oracle | |
 | Knockback (ground, air), explosions | ✅ | oracle + server | |
