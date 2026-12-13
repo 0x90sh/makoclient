@@ -1119,11 +1119,10 @@ fn armor(config: &ModConfig, frame: &HudFrame, p: &mut Painter) -> Option<()> {
             } else {
                 let mut bytes = [0u8; 24];
                 let len = if durability == 1 {
-                    let mut len = 0;
                     let mut left_buf = itoa::Buffer::new();
                     let left_text = left_buf.format(left);
                     bytes[..left_text.len()].copy_from_slice(left_text.as_bytes());
-                    len = left_text.len();
+                    let mut len = left_text.len();
                     bytes[len] = b'/';
                     len += 1;
                     let mut max_buf = itoa::Buffer::new();
@@ -1155,10 +1154,15 @@ fn armor(config: &ModConfig, frame: &HudFrame, p: &mut Painter) -> Option<()> {
                 } else {
                     p.ink
                 };
-                p.text(19.0, y + 4.0, &text, color);
+                p.text(19.0, y + 4.0, text, color);
             }
         } else if stack.count > 1 {
-            p.text(19.0, y + 4.0, itoa::Buffer::new().format(i32::from(stack.count)), p.ink);
+            p.text(
+                19.0,
+                y + 4.0,
+                itoa::Buffer::new().format(i32::from(stack.count)),
+                p.ink,
+            );
         }
     }
     Some(())

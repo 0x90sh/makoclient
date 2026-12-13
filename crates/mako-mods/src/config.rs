@@ -433,7 +433,11 @@ fn migrate_item_positions(info: &ModInfo, values: &Map<String, Value>, slots: &m
     }
 }
 
-fn migrate_armor_durability(info: &ModInfo, values: &Map<String, Value>, slots: &mut [SettingValue]) {
+fn migrate_armor_durability(
+    info: &ModInfo,
+    values: &Map<String, Value>,
+    slots: &mut [SettingValue],
+) {
     if values.get("durability").and_then(Value::as_bool) != Some(false) {
         return;
     }
