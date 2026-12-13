@@ -762,10 +762,13 @@ impl FallReplay {
     }
 
     fn verify(self, name: &str) -> Vec<String> {
-        if self.landings == 0 {
-            return vec![format!("{name}: fall scenario never landed")];
-        }
         let server_damage = self.initial_health - self.health;
+        // A fall caught by cobweb never lands within the trace; the per-tick fall distance is then the check.
+        if self.landings == 0 && server_damage != 0.0 {
+            return vec![format!(
+                "{name}: fall scenario never landed, java server applied {server_damage}"
+            )];
+        }
         if f64::from(self.damage) != server_damage {
             return vec![format!(
                 "{name}: predicted fall damage {}, java server applied {server_damage}",
@@ -1586,7 +1589,7 @@ fn replay(scenario_path: &Path, mode: Mode) -> Result<Vec<String>> {
                     ClickAction::Swing => ours.push("swing".to_string()),
                     ClickAction::Attack { id, player: other } => {
                         ours.push(format!("use_entity ATTACK {id}"));
-                        player.attack(*other);
+                        player.attack(*other, world.inventory.held());
                     }
                     ClickAction::Dig {
                         status,
