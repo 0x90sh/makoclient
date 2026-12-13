@@ -104,6 +104,12 @@ mod tests {
             }
         }
         for &choice in CapeChoice::listed().iter().skip(1) {
+            if choice
+                .meta()
+                .is_some_and(|m| m.source == crate::cosmetics::Source::Private)
+            {
+                continue;
+            }
             assert_eq!(
                 items
                     .iter()

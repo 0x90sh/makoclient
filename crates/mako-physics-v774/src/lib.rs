@@ -8,6 +8,7 @@ pub mod item_use;
 pub mod math;
 pub mod player;
 pub mod pose;
+pub mod projectile;
 pub mod raycast;
 
 pub use aabb::Aabb;
@@ -28,4 +29,5 @@ pub use item_use::{ItemCooldowns, ItemUser, UseAction, UseContext, UseEffects, U
 pub use math::view_vector;
 pub use player::{Input, MovePacket, Player, Pusher, SentState, TickOutput, movement_flags};
 pub use pose::{Dimensions, Pose};
-pub use raycast::{BlockHit, Direction, raycast_block};
+pub use projectile::{Projectile, ProjectileKind, ProjectilePose, ServerState};
+pub use raycast::{BlockHit, Direction, raycast_block, raycast_block_in};
