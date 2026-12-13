@@ -1190,7 +1190,8 @@ impl Hud {
         if matches!(self.screen, Screen::Chat(_)) {
             let size = ui.size();
             self.draw_chat(ui, size, now);
-            self.chat.draw_hover(ui, &self.font, &self.lang, self.cursor, true);
+            self.chat
+                .draw_hover(ui, &self.font, &self.lang, self.cursor, true);
         }
     }
 
