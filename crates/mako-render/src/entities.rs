@@ -2390,9 +2390,13 @@ impl EntityRenderer {
         projection: &Mat4,
         mesh: &EntityMesh,
     ) {
-        let quads = self
-            .gui
-            .prepare(uniforms, arena, (projection, Vec3::ZERO), mesh, self.glint_time);
+        let quads = self.gui.prepare(
+            uniforms,
+            arena,
+            (projection, Vec3::ZERO),
+            mesh,
+            self.glint_time,
+        );
         if quads > 0 {
             self.quad_indices.ensure(device, quads);
         }
@@ -2406,9 +2410,13 @@ impl EntityRenderer {
         projection: &Mat4,
         mesh: &EntityMesh,
     ) {
-        let quads = self
-            .hand
-            .prepare(uniforms, arena, (projection, Vec3::ZERO), mesh, self.glint_time);
+        let quads = self.hand.prepare(
+            uniforms,
+            arena,
+            (projection, Vec3::ZERO),
+            mesh,
+            self.glint_time,
+        );
         if quads > 0 {
             self.quad_indices.ensure(device, quads);
         }
@@ -3105,7 +3113,10 @@ mod tests {
             .map(|v| v.uv)
             .collect();
         assert_eq!(uv, [[0.0, 0.0], [1.0, 0.0], [1.0, -1.0], [0.0, -1.0]]);
-        assert_eq!(ENTITY_FRAME_SIZE, crate::frame_uniforms::VIEW_UNIFORM_SIZE + 16);
+        assert_eq!(
+            ENTITY_FRAME_SIZE,
+            crate::frame_uniforms::VIEW_UNIFORM_SIZE + 16
+        );
         let wgsl = include_str!("entities.wgsl");
         let glint = &wgsl[wgsl.find("fn fs_glint").unwrap()..];
         assert!(glint.contains("frame.glint.xy") && glint.contains("frame.glint.zw"));
