@@ -11,7 +11,7 @@ Rules for everything below: no Mojang code. Textures, sounds, fonts and language
 | Item | Status | Parity | Who |
 | --- | --- | --- | --- |
 | Walk, sprint, sneak, jump, strafe | ✅ | oracle | |
-| Water, lava, ladder, web, soul sand, slime, ice | ✅ | oracle | |
+| Water, lava, ladder, web, soul sand, slime, ice; Depth Strider boots in water (`probe_depth_strider_swim`) | ✅ | oracle | |
 | Stairs, slabs, snow, fences (step-up, collision) | ✅ | oracle | |
 | Knockback (ground, air), explosions | ✅ | oracle + server | |
 | Movement and sprint/sneak packets | ✅ | oracle | |

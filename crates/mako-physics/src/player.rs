@@ -19,6 +19,10 @@ const WATER_JUMP: f64 = 0.03999999910593033;
 const LIQUID_HOP: f64 = 0.30000001192092896;
 const LIQUID_HOP_LIFT: f64 = 0.6000000238418579;
 const PI_F32: f32 = std::f32::consts::PI;
+const ENCHANTMENT_DEPTH_STRIDER: i16 = 8;
+const DEPTH_STRIDER_MAX: i16 = 3;
+/// The ground drag Depth Strider moves the water drag toward, 0.6 times 0.91 in float.
+const DEPTH_STRIDER_DRAG: f32 = 0.546_000_06;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct Input {
@@ -834,8 +838,21 @@ impl<R: Ruleset> Player<R> {
             }
         } else {
             let start_y = self.y;
-            let drag = 0.8f32;
-            self.move_flying(strafe, forward, 0.02f32);
+            let mut drag = 0.8f32;
+            let mut speed = 0.02f32;
+            let level = world
+                .inventory
+                .max_armor_enchantment_level(ENCHANTMENT_DEPTH_STRIDER)
+                .min(DEPTH_STRIDER_MAX);
+            let mut strider = f32::from(level);
+            if !self.on_ground {
+                strider *= 0.5f32;
+            }
+            if strider > 0.0 {
+                drag += (DEPTH_STRIDER_DRAG - drag) * strider / 3.0f32;
+                speed += (self.ai_move_speed - speed) * strider / 3.0f32;
+            }
+            self.move_flying(strafe, forward, speed);
             self.move_entity(world, self.motion_x, self.motion_y, self.motion_z);
             self.motion_x *= f64::from(drag);
             self.motion_y *= 0.800000011920929;
