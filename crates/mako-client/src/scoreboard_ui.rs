@@ -2,7 +2,7 @@ use std::cmp::Ordering;
 use std::sync::OnceLock;
 
 use mako_mods::Placement;
-use mako_render::badge::{BADGE_ADVANCE, BADGE_RUNS};
+use mako_render::badge::{BADGE_ADVANCE, BADGE_LIGHT, BADGE_RUNS};
 use mako_render::{Ui, rgb, rgba};
 use mako_world::scoreboard::{
     ObjectiveKind, ObjectiveMode, SLOT_LIST, SLOT_SIDEBAR, SLOT_TEAM_FIRST, Scoreboard,
@@ -287,6 +287,7 @@ impl Sidebar {
 struct TabEntry {
     name: Vec<Span>,
     badge: bool,
+    owner: bool,
     spectator: bool,
     ping: i32,
     score: i32,
@@ -364,14 +365,22 @@ pub fn columns(count: usize) -> (usize, usize) {
     (cols, rows)
 }
 
-pub fn draw_badge(ui: &mut Ui, x: f32, y: f32, alpha: f32) {
-    draw_badge_scaled(ui, (x, y), 1.0, alpha);
-}
+/// The owner's badge: the blue of the logo turns gold. No other player has it.
+const OWNER_GOLD: [f32; 4] = [1.0, 184.0 / 255.0, 28.0 / 255.0, 1.0];
 
 pub fn draw_badge_scaled(ui: &mut Ui, (x, y): (f32, f32), scale: f32, alpha: f32) {
+    draw_badge_coloured(ui, (x, y), scale, alpha, false);
+}
+
+pub fn draw_badge_coloured(ui: &mut Ui, (x, y): (f32, f32), scale: f32, alpha: f32, owner: bool) {
     for (shift, shade) in [(1.0, 0.25), (0.0, 1.0)] {
         for run in BADGE_RUNS {
-            let [r, g, b, a] = run.color;
+            let color = if owner && run.color != BADGE_LIGHT {
+                OWNER_GOLD
+            } else {
+                run.color
+            };
+            let [r, g, b, a] = color;
             ui.rect(
                 x + (run.x + shift) * scale,
                 y + (run.y + shift) * scale,
@@ -435,6 +444,7 @@ impl TabList {
             };
             mask_spans(&mut name, local, nick);
             let badge = self.badges.contains(&info.uuid);
+            let owner = badge && crate::owner_badge::is_owner(info.uuid);
             let name_width = spans_width(font, &name) + if badge { BADGE_ADVANCE } else { 0.0 };
             self.max_name = self.max_name.max(name_width);
             let score = objective
@@ -452,6 +462,7 @@ impl TabList {
                 self.entries.push(TabEntry {
                     name,
                     badge,
+                    owner,
                     spectator: info.gamemode == GAMEMODE_SPECTATOR,
                     ping: info.ping,
                     score,
@@ -593,7 +604,7 @@ impl TabList {
                 1.0
             };
             let name_x = if entry.badge {
-                draw_badge(ui, tx, cy, alpha);
+                draw_badge_coloured(ui, (tx, cy), 1.0, alpha, entry.owner);
                 tx + BADGE_ADVANCE
             } else {
                 tx

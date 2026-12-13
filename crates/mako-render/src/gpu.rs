@@ -1470,6 +1470,12 @@ impl Renderer {
         self.entity_renderer.set_mob_textures(&self.queue, textures);
     }
 
+    /// Sets the glint clock for enchanted items, armour and other glints drawn
+    /// in the world, the hand and GUI entities.
+    pub fn set_glint_time(&mut self, seconds: f32) {
+        self.entity_renderer.set_glint_time(seconds);
+    }
+
     pub fn set_glint_texture(&self, image: &Image) -> bool {
         let ui = self.ui_renderer.set_glint(&self.queue, &image.rgba);
         self.entity_renderer.set_glint(&self.queue, image) && ui
@@ -1519,13 +1525,18 @@ impl Renderer {
     }
 
     fn animate_hd_capes(&mut self, now: Instant) {
+        let hold = self.gui_entities.holds_capes();
         for (index, cape) in &mut self.hd_capes {
             if !self.entities.uses_hd_cape(*index) && !self.gui_entities.uses_hd_cape(*index) {
                 continue;
             }
             let ticks =
                 now.saturating_duration_since(cape.started).as_nanos() / cape.frame.as_nanos();
-            let shown = (ticks % cape.faces.len() as u128) as usize;
+            let shown = if hold {
+                0
+            } else {
+                (ticks % cape.faces.len() as u128) as usize
+            };
             if cape.shown != Some(shown)
                 && let Some(face) = cape.faces.get(shown)
             {
