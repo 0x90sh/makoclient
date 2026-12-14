@@ -315,7 +315,7 @@ impl Controller {
             AccountPhase::SignedIn { .. } => {
                 ui.launch_after_sign_in = false;
                 drop(ui);
-                self.launch();
+                self.resume_launch();
             }
             AccountPhase::SignedOut | AccountPhase::Failed { .. } => {
                 ui.launch_after_sign_in = false;
