@@ -138,8 +138,8 @@ impl Launcher {
         self.process.status().is_ok_and(|session| session.running)
     }
 
-    pub fn accounts(&self) -> Arc<Accounts> {
-        self.accounts.clone()
+    pub fn log_path(&self) -> PathBuf {
+        self.log_path.clone()
     }
 
     /// Counts a finished session and goes into safe mode after two crashes in a row (`Preferences::record_session`).
@@ -398,7 +398,11 @@ mod tests {
         std::fs::create_dir_all(dir.path().join("config"))?;
         std::fs::write(dir.path().join("config/preferences.json"), "{nope")?;
         let launcher = launcher(dir.path(), dir.path().join("none"))?;
-        assert!(launcher.warning.is_some_and(|text| text.contains("preferences.bak")));
+        assert!(
+            launcher
+                .warning
+                .is_some_and(|text| text.contains("preferences.bak"))
+        );
         assert!(dir.path().join("config/preferences.bak").is_file());
         Ok(())
     }
