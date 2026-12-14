@@ -18,7 +18,7 @@ impl Platform for Headless {
     }
 }
 
-pub fn run(out: &Path, page: Page, width: u32, height: u32) -> Result<()> {
+pub fn run(out: &Path, page: Page, state: Option<&str>, width: u32, height: u32) -> Result<()> {
     let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
     slint::platform::set_platform(Box::new(Headless {
         window: window.clone(),
@@ -27,6 +27,9 @@ pub fn run(out: &Path, page: Page, width: u32, height: u32) -> Result<()> {
 
     let app = new_app()?;
     app.set_page(page);
+    if let Some(state) = state {
+        crate::pages::fixture(&app, page, state)?;
+    }
     app.show().context("show the headless window")?;
     window.set_size(PhysicalSize::new(width, height));
     slint::platform::update_timers_and_animations();
