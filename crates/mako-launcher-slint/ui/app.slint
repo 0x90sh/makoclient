@@ -270,7 +270,10 @@ export component AppWindow inherits Window {
             window-width: root.width;
             window-height: root.height;
         }
-        if root.page == Page.settings: SettingsPage { }
+        if root.page == Page.settings: SettingsPage {
+            width: parent.width;
+            height: parent.height;
+        }
 
         if root.page == Page.play && ImportState.hint-visible && !ImportState.dialog-open && !QuickSetupState.dialog-open: ImportHint {
             x: Theme.rem;
