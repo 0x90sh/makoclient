@@ -8,6 +8,10 @@ publish.workspace = true
 
 [dependencies]
 anyhow.workspace = true
+dirs = "7"
+mako-assets.workspace = true
+mako-auth.workspace = true
+mako-launcher-core.workspace = true
 png.workspace = true
 slint = { version = "1.19.1", default-features = false, features = [
     "std",
@@ -18,6 +22,9 @@ slint = { version = "1.19.1", default-features = false, features = [
     "software-renderer-path",
     "accessibility",
 ] }
+
+[dev-dependencies]
+tempfile = "3"
 
 [build-dependencies]
 serde_json.workspace = true
