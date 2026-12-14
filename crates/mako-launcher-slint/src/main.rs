@@ -1,5 +1,6 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
+mod appearance;
 mod launcher;
 mod pages;
 mod screenshot;
@@ -73,8 +74,17 @@ fn run_window() -> Result<()> {
         }
     }
     let launcher: launcher::Handle = Arc::new(Mutex::new(launcher::Launcher::open(boot)?));
-    theme_art::attach(&app, &folders.config);
-    pages::attach(&app, launcher.clone());
+    // A launcher whose preferences cannot be read yet still opens, with the default look.
+    let (chosen, light) = launcher::lock(&launcher)
+        .and_then(|mut launcher| launcher.snapshot())
+        .map_or((None, false), |snapshot| {
+            (
+                snapshot.preferences.launcher_theme,
+                snapshot.preferences.light_launcher,
+            )
+        });
+    let appearance = appearance::attach(&app, &folders.config, chosen.as_deref(), light);
+    pages::attach(&app, launcher.clone(), appearance);
     updates::attach(&app, launcher.clone());
     // The window closes for good only when no game runs: the game's account requests go through this process.
     app.window().on_close_requested(move || {

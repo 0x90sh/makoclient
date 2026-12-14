@@ -54,7 +54,7 @@ export component Button inherits Rectangle {
     border-radius: 8px;
     background: root.accent
         ? (touch.has-hover && root.enabled ? Theme.accent-hover : Theme.accent)
-        : (touch.has-hover && root.enabled ? #26303c : Theme.surface-3);
+        : (touch.has-hover && root.enabled ? Theme.surface-hover : Theme.surface-3);
     opacity: root.enabled ? 1 : 0.5;
     accessible-role: button;
     accessible-label: root.label;
@@ -85,7 +85,7 @@ export component SearchBox inherits Rectangle {
     callback edited;
     height: 2.75 * Theme.rem;
     border-radius: 8px;
-    background: input.has-focus ? Theme.surface-2 : touch.has-hover ? #1a2029 : Theme.surface-2;
+    background: input.has-focus ? Theme.surface-2 : touch.has-hover ? Theme.surface-hover-2 : Theme.surface-2;
     border-width: 1px;
     border-color: input.has-focus ? Theme.accent-bright : transparent;
     opacity: root.enabled ? 1 : 0.5;
@@ -158,7 +158,7 @@ export component Dropdown inherits Rectangle {
         y: 1.375 * Theme.rem;
         height: 2.5 * Theme.rem;
         border-radius: 8px;
-        background: touch.has-hover ? #26303c : Theme.surface-3;
+        background: touch.has-hover ? Theme.surface-hover : Theme.surface-3;
         border-width: 1px;
         border-color: Theme.edge;
         animate background { duration: Theme.fast; }
@@ -209,7 +209,7 @@ export component Dropdown inherits Rectangle {
                 for option[i] in root.options: Rectangle {
                     height: 2.25 * Theme.rem;
                     border-radius: 6px;
-                    background: option-touch.has-hover ? Theme.accent : i == root.index ? #26303c : transparent;
+                    background: option-touch.has-hover ? Theme.accent : i == root.index ? Theme.surface-hover : transparent;
 
                     Text {
                         x: 0.5 * Theme.rem;
@@ -367,7 +367,7 @@ export component PageToast inherits Rectangle {
     y: 0.5 * Theme.rem;
     width: toast-text.preferred-width + 6 * Theme.rem;
     height: toast-text.preferred-height + 2 * Theme.rem;
-    background: @radial-gradient(circle, #07090df2 0%, #07090dcc 55%, #07090d00 100%);
+    background: @radial-gradient(circle, Theme.a(Theme.bg, 242) 0%, Theme.a(Theme.bg, 204) 55%, Theme.a(Theme.bg, 0) 100%);
 
     toast-text := Text {
         x: 3 * Theme.rem;

@@ -1,0 +1,700 @@
+//! The launcher's look: the colours of the active `.makotheme` (`Look`), the installed themes (`themes` folder
+//! next to the launcher config), importing a theme from a file or a `MAKO1.` code, and putting a theme on screen.
+//!
+//! Everything that touches the disk or decodes a picture runs on a worker thread; the main thread only copies
+//! finished values into the `Theme` and `ThemeArt` globals. Nothing here runs per frame.
+
+use std::fs;
+use std::io::Write as _;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use mako_mods::{
+    LauncherTheme, MAX_FILE_BYTES, THEME_CODE_PREFIX, THEME_FILE_EXTENSION, Theme as ModTheme,
+    ThemeBundle,
+};
+use slint::{Color, ComponentHandle, Weak};
+
+use crate::theme_art;
+use crate::ui::{AppWindow, Theme};
+
+/// The folder (inside the launcher config folder) that holds the installed themes.
+pub const THEMES_DIR: &str = "themes";
+/// The theme a developer can force from the shell, as in #299. It shows when no theme is chosen.
+const ENV: &str = "MAKO_LAUNCHER_THEME";
+/// How many installed themes the picker lists.
+const MAX_LISTED: usize = 64;
+const MAX_SLUG_CHARS: usize = 32;
+
+/// The launcher palette and shape as plain numbers. `Look::default()` is the look compiled into `ui/theme.slint`
+/// (a test compares the two); `Look::from_theme` lays a theme's fields over it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Look {
+    pub bg: u32,
+    pub text: u32,
+    pub soft: u32,
+    pub muted: u32,
+    pub accent: u32,
+    pub accent_hover: u32,
+    pub accent_bright: u32,
+    pub accent_deep: u32,
+    pub accent_muted: u32,
+    pub accent_low: u32,
+    pub accent_shade: u32,
+    pub run_top: u32,
+    pub run_bottom: u32,
+    pub start_top: u32,
+    pub start_bottom: u32,
+    pub bad: u32,
+    pub bad_soft: u32,
+    pub surface: u32,
+    pub surface_2: u32,
+    pub surface_3: u32,
+    pub surface_hover: u32,
+    pub surface_hover_2: u32,
+    /// Opacity of the three surface colours, 255 is solid.
+    pub panel_alpha: u8,
+    pub radius: f32,
+    pub radius_lg: f32,
+    /// `(from, to, angle in degrees)` of a gradient over the window background.
+    pub gradient: Option<(u32, u32, f32)>,
+}
+
+impl Default for Look {
+    fn default() -> Self {
+        Self {
+            bg: 0x07090d,
+            text: 0xeef4fa,
+            soft: 0xb8c4d6,
+            muted: 0x7b889c,
+            accent: 0x0772fe,
+            accent_hover: 0x1f84ff,
+            accent_bright: 0x5aa2ff,
+            accent_deep: 0x0663de,
+            accent_muted: 0x173c69,
+            accent_low: 0x0b4796,
+            accent_shade: 0x011e54,
+            run_top: 0x17406b,
+            run_bottom: 0x11314f,
+            start_top: 0x1478e0,
+            start_bottom: 0x0f5fbd,
+            bad: 0xff6b78,
+            bad_soft: 0xffc4ca,
+            surface: 0x0e1116,
+            surface_2: 0x151a21,
+            surface_3: 0x1c232c,
+            surface_hover: 0x26303c,
+            surface_hover_2: 0x1a2029,
+            panel_alpha: 255,
+            radius: 10.0,
+            radius_lg: 14.0,
+            gradient: None,
+        }
+    }
+}
+
+fn channels(rgb: u32) -> [f32; 3] {
+    [
+        ((rgb >> 16) & 0xff) as f32,
+        ((rgb >> 8) & 0xff) as f32,
+        (rgb & 0xff) as f32,
+    ]
+}
+
+/// `from` moved `t` (0 to 1) of the way to `to`.
+fn mix(from: u32, to: u32, t: f32) -> u32 {
+    let (a, b) = (channels(from), channels(to));
+    let part = |i: usize| (a[i] + (b[i] - a[i]) * t).round().clamp(0.0, 255.0) as u32;
+    (part(0) << 16) | (part(1) << 8) | part(2)
+}
+
+impl Look {
+    pub fn from_theme(theme: &LauncherTheme) -> Self {
+        let mut look = Self::default();
+        let palette = &theme.palette;
+        if let Some(bg) = palette.bg {
+            look.bg = bg;
+        }
+        if palette.text.is_some() || palette.text_dim.is_some() {
+            look.text = palette.text.unwrap_or(look.text);
+            look.muted = palette.text_dim.unwrap_or(look.muted);
+            look.soft = mix(look.muted, look.text, 0.56);
+        }
+        if palette.surface.is_some() || palette.surface_hover.is_some() {
+            look.surface = palette.surface.unwrap_or(look.surface);
+            look.surface_hover = palette
+                .surface_hover
+                .unwrap_or_else(|| mix(look.surface, 0xffffff, 0.12));
+            look.surface_2 = mix(look.surface, look.surface_hover, 0.29);
+            look.surface_3 = mix(look.surface, look.surface_hover, 0.58);
+            look.surface_hover_2 = mix(look.surface, look.surface_hover, 0.5);
+        }
+        if let Some(accent) = palette.accent {
+            look.accent = accent;
+            look.accent_hover = mix(accent, 0xffffff, 0.1);
+            look.accent_bright = mix(accent, 0xffffff, 0.34);
+            look.accent_deep = mix(accent, 0x000000, 0.13);
+            look.accent_muted = mix(look.accent_deep, look.bg, 0.45);
+            look.accent_low = mix(look.accent_deep, look.bg, 0.35);
+            look.accent_shade = mix(look.accent_deep, 0x000000, 0.63);
+            look.run_top = mix(look.accent_deep, look.bg, 0.5);
+            look.run_bottom = mix(look.accent_deep, look.bg, 0.65);
+            look.start_top = mix(look.accent_deep, 0xffffff, 0.05);
+            look.start_bottom = mix(look.accent_deep, 0x000000, 0.15);
+        }
+        look.accent_hover = palette.accent_hover.unwrap_or(look.accent_hover);
+        look.accent_bright = palette.accent_bright.unwrap_or(look.accent_bright);
+        if let Some(danger) = palette.danger {
+            look.bad = danger;
+            look.bad_soft = mix(danger, 0xffffff, 0.6);
+        }
+        if let Some(opacity) = theme.panel_opacity {
+            look.panel_alpha = (opacity.clamp(0.0, 1.0) * 255.0).round() as u8;
+        }
+        if let Some(radius) = theme.corner_radius {
+            look.radius = radius;
+            look.radius_lg = look.radius * 1.4;
+        }
+        look.gradient = theme
+            .gradient
+            .map(|gradient| (gradient.from, gradient.to, gradient.angle_deg));
+        look
+    }
+
+    /// The colours by the name of their `Theme` property in `ui/theme.slint`.
+    #[cfg(test)]
+    fn named(&self) -> Vec<(&'static str, u32)> {
+        vec![
+            ("bg", self.bg),
+            ("text", self.text),
+            ("soft", self.soft),
+            ("muted", self.muted),
+            ("accent", self.accent),
+            ("accent-hover", self.accent_hover),
+            ("accent-bright", self.accent_bright),
+            ("accent-deep", self.accent_deep),
+            ("accent-muted", self.accent_muted),
+            ("accent-low", self.accent_low),
+            ("accent-shade", self.accent_shade),
+            ("run-top", self.run_top),
+            ("run-bottom", self.run_bottom),
+            ("start-top", self.start_top),
+            ("start-bottom", self.start_bottom),
+            ("bad", self.bad),
+            ("bad-soft", self.bad_soft),
+            ("surface", self.surface),
+            ("surface-2", self.surface_2),
+            ("surface-3", self.surface_3),
+            ("surface-hover", self.surface_hover),
+            ("surface-hover-2", self.surface_hover_2),
+        ]
+    }
+
+    /// Copies the look into the window's `Theme` global. Main thread only.
+    fn apply(&self, app: &AppWindow) {
+        let theme = app.global::<Theme>();
+        let solid = |rgb: u32| Color::from_rgb_u8((rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8);
+        let panel = |rgb: u32| {
+            Color::from_argb_u8(
+                self.panel_alpha,
+                (rgb >> 16) as u8,
+                (rgb >> 8) as u8,
+                rgb as u8,
+            )
+        };
+        theme.set_bg(solid(self.bg));
+        theme.set_text(solid(self.text));
+        theme.set_soft(solid(self.soft));
+        theme.set_muted(solid(self.muted));
+        theme.set_accent(solid(self.accent));
+        theme.set_accent_hover(solid(self.accent_hover));
+        theme.set_accent_bright(solid(self.accent_bright));
+        theme.set_accent_deep(solid(self.accent_deep));
+        theme.set_accent_muted(solid(self.accent_muted));
+        theme.set_accent_low(solid(self.accent_low));
+        theme.set_accent_shade(solid(self.accent_shade));
+        theme.set_run_top(solid(self.run_top));
+        theme.set_run_bottom(solid(self.run_bottom));
+        theme.set_start_top(solid(self.start_top));
+        theme.set_start_bottom(solid(self.start_bottom));
+        theme.set_bad(solid(self.bad));
+        theme.set_bad_soft(solid(self.bad_soft));
+        theme.set_surface(panel(self.surface));
+        theme.set_surface_2(panel(self.surface_2));
+        theme.set_surface_3(panel(self.surface_3));
+        theme.set_surface_hover(solid(self.surface_hover));
+        theme.set_surface_hover_2(solid(self.surface_hover_2));
+        theme.set_radius(self.radius);
+        theme.set_radius_lg(self.radius_lg);
+        match self.gradient {
+            Some((from, to, angle)) => {
+                theme.set_gradient_from(solid(from));
+                theme.set_gradient_to(solid(to));
+                theme.set_gradient_angle(angle);
+                theme.set_has_gradient(true);
+            }
+            None => theme.set_has_gradient(false),
+        }
+    }
+}
+
+/// One installed theme, as the picker lists it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ThemeEntry {
+    /// The file name inside the `themes` folder.
+    pub id: String,
+    pub name: String,
+    pub author: Option<String>,
+    pub tags: Vec<String>,
+}
+
+impl ThemeEntry {
+    pub fn label(&self) -> String {
+        match &self.author {
+            Some(author) => format!("{} by {author}", self.name),
+            None => self.name.clone(),
+        }
+    }
+
+    /// The line under the picker: author and tags of the chosen theme.
+    pub fn detail(&self) -> String {
+        let mut parts = Vec::new();
+        if let Some(author) = &self.author {
+            parts.push(format!("by {author}"));
+        }
+        if !self.tags.is_empty() {
+            parts.push(self.tags.join(", "));
+        }
+        parts.join(" · ")
+    }
+
+    fn from_theme(id: String, theme: &ModTheme) -> Option<Self> {
+        theme.launcher()?;
+        Some(Self {
+            id,
+            name: theme.name.clone(),
+            author: theme.author.clone(),
+            tags: theme.tags.clone(),
+        })
+    }
+}
+
+/// A file name that is safe to join onto the themes folder.
+fn id_valid(id: &str) -> bool {
+    let extension = format!(".{THEME_FILE_EXTENSION}");
+    id.len() > extension.len()
+        && id.ends_with(&extension)
+        && !id.starts_with('.')
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_'))
+        && !id.contains("..")
+}
+
+/// The themes in the folder that have a launcher section, by name. Reads every file: call off the main thread.
+pub fn list_themes(themes_dir: &Path) -> Vec<ThemeEntry> {
+    let Ok(read) = fs::read_dir(themes_dir) else {
+        return Vec::new();
+    };
+    let mut entries: Vec<ThemeEntry> = read
+        .filter_map(Result::ok)
+        .filter_map(|entry| {
+            let id = entry.file_name().into_string().ok()?;
+            if !id_valid(&id) || !entry.file_type().ok()?.is_file() {
+                return None;
+            }
+            let bundle = ThemeBundle::load_file(&entry.path()).ok()?;
+            ThemeEntry::from_theme(id, bundle.theme())
+        })
+        .take(MAX_LISTED)
+        .collect();
+    entries.sort_by(|a, b| {
+        a.name
+            .to_lowercase()
+            .cmp(&b.name.to_lowercase())
+            .then_with(|| a.id.cmp(&b.id))
+    });
+    entries
+}
+
+fn slug(name: &str) -> String {
+    let mut out = String::new();
+    for c in name.chars().flat_map(char::to_lowercase) {
+        if c.is_ascii_alphanumeric() {
+            out.push(c);
+        } else if !out.is_empty() && !out.ends_with('-') {
+            out.push('-');
+        }
+    }
+    let out: String = out
+        .trim_end_matches('-')
+        .chars()
+        .take(MAX_SLUG_CHARS)
+        .collect();
+    let out = out.trim_end_matches('-');
+    if out.is_empty() {
+        "theme".into()
+    } else {
+        out.into()
+    }
+}
+
+/// `~/x` and `~` to the home folder; quotes around a pasted path are dropped.
+fn expand_path(input: &str, home: Option<&Path>) -> PathBuf {
+    let text = input.trim().trim_matches(|c| c == '"' || c == '\'');
+    if text == "~" {
+        return home.map_or_else(|| PathBuf::from(text), Path::to_path_buf);
+    }
+    if let Some(rest) = text.strip_prefix("~/").or_else(|| text.strip_prefix("~\\"))
+        && let Some(home) = home
+    {
+        return home.join(rest);
+    }
+    PathBuf::from(text)
+}
+
+/// Adds a theme to the themes folder from a typed path to a `.makotheme` file or a pasted `MAKO1.` code. The
+/// theme is fully checked first and must have a launcher section.
+pub fn import_theme(
+    themes_dir: &Path,
+    input: &str,
+    home: Option<&Path>,
+) -> Result<ThemeEntry, String> {
+    let input = input.trim();
+    if input.is_empty() {
+        return Err("Type the path of a .makotheme file or paste a MAKO1. code.".into());
+    }
+    let bytes = if input.starts_with(THEME_CODE_PREFIX) {
+        let theme = ModTheme::from_code(input).map_err(|error| format!("{error}."))?;
+        theme.to_file_bytes().map_err(|error| format!("{error}."))?
+    } else {
+        let path = expand_path(input, home);
+        let meta = fs::metadata(&path)
+            .ok()
+            .filter(fs::Metadata::is_file)
+            .ok_or("There is no file at that path.")?;
+        if meta.len() > MAX_FILE_BYTES {
+            return Err("That theme file is too large.".into());
+        }
+        fs::read(&path).map_err(|_| "That file could not be read.".to_string())?
+    };
+    let bundle = ThemeBundle::from_bytes(bytes.clone())
+        .map_err(|error| format!("That is not a valid theme: {error}."))?;
+    let id = format!("{}.{THEME_FILE_EXTENSION}", slug(&bundle.theme().name));
+    let entry = ThemeEntry::from_theme(id, bundle.theme())
+        .ok_or("That theme has nothing for the launcher.")?;
+    write_theme(themes_dir, &entry.id, &bytes).map_err(|_| "Could not save the theme.")?;
+    Ok(entry)
+}
+
+fn write_theme(themes_dir: &Path, id: &str, bytes: &[u8]) -> std::io::Result<()> {
+    fs::create_dir_all(themes_dir)?;
+    let temp = themes_dir.join(format!(".{id}.tmp"));
+    let result = fs::File::create(&temp)
+        .and_then(|mut file| file.write_all(bytes).and_then(|()| file.sync_all()))
+        .and_then(|()| fs::rename(&temp, themes_dir.join(id)));
+    if result.is_err() {
+        let _ = fs::remove_file(&temp);
+    }
+    result
+}
+
+/// Puts themes on the window. One per launcher, shared with the Settings page.
+pub struct Appearance {
+    config_dir: PathBuf,
+    themes_dir: PathBuf,
+    window: Weak<AppWindow>,
+    /// Counts the loads: a slow load that was overtaken by a newer choice is dropped.
+    generation: Arc<AtomicU64>,
+}
+
+/// Connects the window to the themes. Call once on the main thread. `chosen` and `light` come from the
+/// preferences; with nothing chosen (and no `MAKO_LAUNCHER_THEME`) the compiled-in look stays and nothing loads.
+pub fn attach(
+    app: &AppWindow,
+    config_dir: &Path,
+    chosen: Option<&str>,
+    light: bool,
+) -> Arc<Appearance> {
+    let appearance = Arc::new(Appearance {
+        config_dir: config_dir.to_path_buf(),
+        themes_dir: config_dir.join(THEMES_DIR),
+        window: app.as_weak(),
+        generation: Arc::new(AtomicU64::new(0)),
+    });
+    app.global::<Theme>().set_light(light);
+    if chosen.is_some() || std::env::var_os(ENV).is_some() {
+        appearance.select(chosen);
+    }
+    appearance
+}
+
+impl Appearance {
+    /// The file behind a choice: an installed theme, the old `launcher.makotheme` in the config folder, or, for
+    /// "Default", the file `MAKO_LAUNCHER_THEME` names (a developer override).
+    fn path_for(&self, chosen: Option<&str>) -> Option<PathBuf> {
+        let Some(id) = chosen else {
+            return std::env::var_os(ENV).map(PathBuf::from);
+        };
+        if !id_valid(id) {
+            return None;
+        }
+        let installed = self.themes_dir.join(id);
+        if installed.is_file() {
+            return Some(installed);
+        }
+        (id == theme_art::FILE_NAME).then(|| self.config_dir.join(id))
+    }
+
+    /// Shows a theme now: loads it on a worker thread and swaps it in. `None` is the default look. A theme that
+    /// cannot be read also gives the default look. A load that a newer choice overtook is dropped.
+    pub fn select(&self, chosen: Option<&str>) {
+        let generation = self.generation.fetch_add(1, Ordering::AcqRel) + 1;
+        let latest = self.generation.clone();
+        let path = self.path_for(chosen);
+        let window = self.window.clone();
+        std::thread::spawn(move || {
+            let loaded = path
+                .as_deref()
+                .and_then(theme_art::load)
+                .unwrap_or_default();
+            let _ = window.upgrade_in_event_loop(move |app| {
+                if latest.load(Ordering::Acquire) == generation {
+                    loaded.look.apply(&app);
+                    theme_art::apply(&app, loaded);
+                }
+            });
+        });
+    }
+
+    /// Light mode: no animated scene (and no particles or video in themes that have them).
+    pub fn set_light(&self, light: bool) {
+        let _ = self
+            .window
+            .upgrade_in_event_loop(move |app| app.global::<Theme>().set_light(light));
+    }
+
+    /// The installed themes, plus the old `launcher.makotheme` if it is there. Reads files.
+    pub fn list(&self) -> Vec<ThemeEntry> {
+        let mut entries = list_themes(&self.themes_dir);
+        let legacy = self.config_dir.join(theme_art::FILE_NAME);
+        if let Ok(bundle) = ThemeBundle::load_file(&legacy)
+            && let Some(entry) =
+                ThemeEntry::from_theme(theme_art::FILE_NAME.to_owned(), bundle.theme())
+        {
+            entries.push(entry);
+        }
+        entries
+    }
+
+    pub fn import(&self, input: &str) -> Result<ThemeEntry, String> {
+        import_theme(&self.themes_dir, input, dirs::home_dir().as_deref())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use mako_mods::{LauncherGradient, LauncherPalette};
+
+    const THEME_SLINT: &str = include_str!("../ui/theme.slint");
+
+    fn slint_default(name: &str) -> u32 {
+        let marker = format!("property <color> {name}: #");
+        let start = THEME_SLINT
+            .find(&marker)
+            .unwrap_or_else(|| panic!("no default for {name} in theme.slint"))
+            + marker.len();
+        u32::from_str_radix(&THEME_SLINT[start..start + 6], 16).expect("hex colour")
+    }
+
+    #[test]
+    fn the_default_look_is_the_one_in_theme_slint() {
+        for (name, value) in Look::default().named() {
+            assert_eq!(value, slint_default(name), "{name}");
+        }
+        let look = Look::default();
+        assert!(THEME_SLINT.contains("property <length> radius: 10px;"));
+        assert!(THEME_SLINT.contains("property <length> radius-lg: 14px;"));
+        assert_eq!((look.radius, look.radius_lg), (10.0, 14.0));
+        assert_eq!(look.panel_alpha, 255);
+        assert_eq!(look.gradient, None);
+    }
+
+    #[test]
+    fn an_empty_launcher_section_keeps_the_default_look() {
+        assert_eq!(Look::from_theme(&LauncherTheme::default()), Look::default());
+    }
+
+    #[test]
+    fn palette_fields_replace_their_colours_and_derive_the_rest() {
+        let theme = LauncherTheme {
+            palette: LauncherPalette {
+                bg: Some(0x101820),
+                accent: Some(0xe0508a),
+                text_dim: Some(0x8899aa),
+                danger: Some(0xff0000),
+                ..LauncherPalette::default()
+            },
+            ..LauncherTheme::default()
+        };
+        let look = Look::from_theme(&theme);
+        assert_eq!(look.bg, 0x101820);
+        assert_eq!(look.accent, 0xe0508a);
+        assert_eq!(look.muted, 0x8899aa);
+        assert_eq!(look.bad, 0xff0000);
+        assert_ne!(look.accent_hover, Look::default().accent_hover);
+        assert_ne!(look.accent_deep, Look::default().accent_deep);
+        assert_ne!(
+            look.soft,
+            Look::default().soft,
+            "soft follows the muted colour"
+        );
+        // Not in the theme: unchanged.
+        assert_eq!(look.surface, Look::default().surface);
+        assert_eq!(look.text, Look::default().text);
+    }
+
+    #[test]
+    fn an_explicit_hover_wins_over_the_derived_one() {
+        let theme = LauncherTheme {
+            palette: LauncherPalette {
+                accent: Some(0x336699),
+                accent_hover: Some(0x112233),
+                ..LauncherPalette::default()
+            },
+            ..LauncherTheme::default()
+        };
+        assert_eq!(Look::from_theme(&theme).accent_hover, 0x112233);
+    }
+
+    #[test]
+    fn surfaces_shape_gradient_and_panel_opacity_are_mapped() {
+        let theme = LauncherTheme {
+            palette: LauncherPalette {
+                surface: Some(0x202020),
+                surface_hover: Some(0x404040),
+                ..LauncherPalette::default()
+            },
+            gradient: Some(LauncherGradient {
+                from: 0x111111,
+                to: 0x222222,
+                angle_deg: 45.0,
+            }),
+            corner_radius: Some(20.0),
+            panel_opacity: Some(0.5),
+            ..LauncherTheme::default()
+        };
+        let look = Look::from_theme(&theme);
+        assert_eq!((look.surface, look.surface_hover), (0x202020, 0x404040));
+        assert!(look.surface_2 > look.surface && look.surface_2 < look.surface_3);
+        assert!(look.surface_3 < look.surface_hover);
+        assert_eq!((look.radius, look.radius_lg), (20.0, 28.0));
+        assert_eq!(look.panel_alpha, 128);
+        assert_eq!(look.gradient, Some((0x111111, 0x222222, 45.0)));
+    }
+
+    #[test]
+    fn mixing_hits_the_ends() {
+        assert_eq!(mix(0x102030, 0xffffff, 0.0), 0x102030);
+        assert_eq!(mix(0x102030, 0xffffff, 1.0), 0xffffff);
+        assert_eq!(mix(0x000000, 0xfefefe, 0.5), 0x7f7f7f);
+    }
+
+    fn sample_theme(name: &str, with_launcher: bool) -> ModTheme {
+        let launcher = if with_launcher {
+            r##","launcher":{"palette":{"accent":"#e0508a"}}"##
+        } else {
+            ""
+        };
+        ModTheme::from_json(&format!(
+            r#"{{"theme_version":1,"name":"{name}","author":"Tester","tags":["minimal"]{launcher}}}"#
+        ))
+        .expect("sample theme")
+    }
+
+    #[test]
+    fn theme_files_are_listed_by_name_and_junk_is_skipped() {
+        let dir = tempfile::tempdir().unwrap();
+        for (file, name) in [("b.makotheme", "Beta"), ("a.makotheme", "alpha")] {
+            sample_theme(name, true)
+                .save_file(&dir.path().join(file))
+                .unwrap();
+        }
+        sample_theme("Game only", false)
+            .save_file(&dir.path().join("game.makotheme"))
+            .unwrap();
+        fs::write(dir.path().join("broken.makotheme"), b"not a zip").unwrap();
+        fs::write(dir.path().join("notes.txt"), b"hello").unwrap();
+        let entries = list_themes(dir.path());
+        let names: Vec<_> = entries.iter().map(|e| e.name.as_str()).collect();
+        assert_eq!(names, ["alpha", "Beta"]);
+        assert_eq!(entries[0].label(), "alpha by Tester");
+        assert_eq!(entries[0].detail(), "by Tester · minimal");
+        assert!(list_themes(&dir.path().join("missing")).is_empty());
+    }
+
+    #[test]
+    fn import_takes_a_path_with_tilde_a_code_and_refuses_the_rest() {
+        let home = tempfile::tempdir().unwrap();
+        let themes = home.path().join("themes");
+        sample_theme("Night Sky", true)
+            .save_file(&home.path().join("sky.makotheme"))
+            .unwrap();
+        let entry = import_theme(&themes, "~/sky.makotheme", Some(home.path())).unwrap();
+        assert_eq!(entry.id, "night-sky.makotheme");
+        assert!(themes.join("night-sky.makotheme").is_file());
+
+        let code = sample_theme("Coded", true).to_code().unwrap();
+        let entry = import_theme(&themes, &format!("  {code}\n"), None).unwrap();
+        assert_eq!(entry.id, "coded.makotheme");
+        assert_eq!(list_themes(&themes).len(), 2);
+
+        assert!(import_theme(&themes, "", None).is_err());
+        assert!(import_theme(&themes, "~/missing.makotheme", Some(home.path())).is_err());
+        assert!(import_theme(&themes, "MAKO1.@@@", None).is_err());
+        fs::write(home.path().join("bad.makotheme"), b"junk").unwrap();
+        assert!(import_theme(&themes, "~/bad.makotheme", Some(home.path())).is_err());
+        let game_only = sample_theme("Game only", false).to_code().unwrap();
+        assert!(import_theme(&themes, &game_only, None).is_err());
+        assert_eq!(
+            list_themes(&themes).len(),
+            2,
+            "nothing was added by the refused ones"
+        );
+    }
+
+    #[test]
+    fn ids_and_slugs_are_plain_file_names() {
+        assert!(id_valid("sakura.makotheme"));
+        for id in [
+            "",
+            ".makotheme",
+            "../x.makotheme",
+            "a/b.makotheme",
+            "a.txt",
+            ".h.makotheme",
+            "a b.makotheme",
+        ] {
+            assert!(!id_valid(id), "{id}");
+        }
+        assert_eq!(slug("Sakura  Garden!"), "sakura-garden");
+        assert_eq!(slug("!!!"), "theme");
+        assert!(slug(&"x".repeat(100)).len() <= MAX_SLUG_CHARS);
+    }
+
+    #[test]
+    fn expand_path_handles_home_and_quotes() {
+        let home = Path::new("/home/x");
+        assert_eq!(
+            expand_path("~/a/b.makotheme", Some(home)),
+            home.join("a/b.makotheme")
+        );
+        assert_eq!(
+            expand_path(" \"/tmp/a.makotheme\" ", Some(home)),
+            Path::new("/tmp/a.makotheme")
+        );
+        assert_eq!(expand_path("~/a", None), Path::new("~/a"));
+    }
+}

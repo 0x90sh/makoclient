@@ -17,6 +17,7 @@ use mako_launcher_core::update::Channel;
 use mako_launcher_core::versions;
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel, Weak};
 
+use crate::appearance::{Appearance, ThemeEntry};
 use crate::launcher::{self, Handle};
 use crate::ui::{AppWindow, SettingsState};
 use model::{Change, Model};
@@ -38,11 +39,15 @@ struct Controller {
     jobs: Sender<Job>,
     /// Changes sent to the worker and not finished yet.
     pending: AtomicUsize,
+    appearance: Arc<Appearance>,
+    /// The installed themes, listed when the page opens and after an import (listing reads the files).
+    themes: Mutex<Vec<ThemeEntry>>,
 }
 
 enum Job {
     Refresh { clear_feedback: bool },
     Change(Change),
+    ImportTheme(String),
 }
 
 /// Runs the jobs one at a time, in the order they arrive, until every sender is gone.
@@ -53,7 +58,7 @@ fn work<T>(jobs: Receiver<T>, mut run: impl FnMut(T)) {
 }
 
 /// Connects the page to the launcher state. Call once, on the main thread, before the event loop starts.
-pub fn attach(app: &AppWindow, launcher: Handle) {
+pub fn attach(app: &AppWindow, launcher: Handle, appearance: Arc<Appearance>) {
     let (jobs, queue) = mpsc::channel();
     let controller = Arc::new(Controller {
         launcher,
@@ -61,6 +66,8 @@ pub fn attach(app: &AppWindow, launcher: Handle) {
         shown: Mutex::new(None),
         jobs,
         pending: AtomicUsize::new(0),
+        appearance,
+        themes: Mutex::new(Vec::new()),
     });
     std::thread::spawn({
         let controller = controller.clone();
@@ -145,6 +152,34 @@ pub fn attach(app: &AppWindow, launcher: Handle) {
             controller.change(Change::Channel(channel));
         }
     });
+    state.on_theme_picked({
+        let controller = controller.clone();
+        move |index| {
+            let theme = controller.shown.lock().ok().and_then(|shown| {
+                let model = shown.as_ref()?;
+                model
+                    .theme_values
+                    .get(usize::try_from(index).ok()?)
+                    .cloned()
+            });
+            if let Some(theme) = theme {
+                // Live preview: the window changes now, the choice is saved behind it.
+                controller.appearance.select(theme.as_deref());
+                controller.change(Change::LauncherTheme(theme));
+            }
+        }
+    });
+    state.on_light_toggled({
+        let controller = controller.clone();
+        move |on| {
+            controller.appearance.set_light(on);
+            controller.change(Change::LightLauncher(on));
+        }
+    });
+    state.on_theme_import({
+        let controller = controller.clone();
+        move |text| controller.import_theme(text.to_string())
+    });
 }
 
 impl Controller {
@@ -161,6 +196,7 @@ impl Controller {
                 if clear_feedback {
                     self.show_feedback(TONE_NONE, "");
                 }
+                self.relist();
                 if let Ok(preferences) = self.preferences() {
                     self.show(&preferences, true);
                 }
@@ -169,6 +205,43 @@ impl Controller {
                 self.save(&change);
                 self.pending.fetch_sub(1, Ordering::AcqRel);
             }
+            Job::ImportTheme(text) => {
+                self.import(&text);
+                self.pending.fetch_sub(1, Ordering::AcqRel);
+            }
+        }
+    }
+
+    /// Reads the installed themes again (reads files, so only on the worker thread).
+    fn relist(&self) {
+        let entries = self.appearance.list();
+        if let Ok(mut themes) = self.themes.lock() {
+            *themes = entries;
+        }
+    }
+
+    fn import_theme(&self, text: String) {
+        self.pending.fetch_add(1, Ordering::AcqRel);
+        if self.jobs.send(Job::ImportTheme(text)).is_err() {
+            self.pending.fetch_sub(1, Ordering::AcqRel);
+        }
+    }
+
+    /// Adds the theme, shows it and saves it as the choice.
+    fn import(&self, text: &str) {
+        self.show_feedback(TONE_NONE, "Importing…");
+        match self.appearance.import(text) {
+            Ok(entry) => {
+                self.relist();
+                self.appearance.select(Some(&entry.id));
+                if self.save(&Change::LauncherTheme(Some(entry.id.clone()))) {
+                    self.show_feedback(TONE_SAVED, &format!("Imported {}.", entry.name));
+                    let _ = self.window.upgrade_in_event_loop(|app| {
+                        app.global::<SettingsState>().set_theme_input("".into());
+                    });
+                }
+            }
+            Err(message) => self.show_feedback(TONE_ERROR, &message),
         }
     }
 
@@ -191,13 +264,14 @@ impl Controller {
         }
     }
 
-    fn save(&self, change: &Change) {
+    /// Saves one change. Returns whether it is saved (also when it changed nothing).
+    fn save(&self, change: &Change) -> bool {
         // Nothing to save: the web launcher stays silent too.
         if self
             .preferences()
             .is_ok_and(|saved| !change.changes(&saved))
         {
-            return;
+            return true;
         }
         self.show_feedback(TONE_NONE, "Saving…");
         let result = launcher::lock(&self.launcher)
@@ -206,23 +280,33 @@ impl Controller {
             Ok(preferences) => {
                 self.show(&preferences, false);
                 self.show_feedback(TONE_SAVED, "Saved.");
+                true
             }
             Err(error) => {
                 // Put the controls back to what is saved.
                 if let Ok(preferences) = self.preferences() {
                     self.show(&preferences, false);
+                    self.appearance
+                        .select(preferences.launcher_theme.as_deref());
+                    self.appearance.set_light(preferences.light_launcher);
                 }
                 self.show_feedback(
                     TONE_ERROR,
                     &format!("Could not save {}. {error:#}", change.label()),
                 );
+                false
             }
         }
     }
 
     fn show(&self, preferences: &Preferences, with_name: bool) {
         let saved = servers::load(servers::game_config_dir().as_deref());
-        let model = Model::build(preferences, &saved);
+        let themes = self
+            .themes
+            .lock()
+            .map(|themes| themes.clone())
+            .unwrap_or_default();
+        let model = Model::build(preferences, &saved, &themes);
         if let Ok(mut shown) = self.shown.lock() {
             *shown = Some(model.clone());
         }
@@ -272,6 +356,10 @@ fn apply(app: &AppWindow, model: &Model, with_name: bool) {
     state.set_channel_index(i32::from(model.channel == Channel::Experimental));
     let game = versions::find(&model.game_version).map_or(model.game_version.as_str(), |v| v.name);
     state.set_game_version(game.into());
+    state.set_theme_labels(strings(model.theme_labels.iter().map(String::as_str)));
+    state.set_theme_index(index(model.theme_index));
+    state.set_theme_detail(model.theme_detail.as_str().into());
+    state.set_light_launcher(model.light_launcher);
 }
 
 fn strings<'a>(items: impl Iterator<Item = &'a str>) -> ModelRc<SharedString> {
@@ -323,6 +411,11 @@ pub fn fixture(app: &AppWindow, name: &str) -> Result<()> {
         "updates" => 3,
         "import" => 4,
         "about" => 5,
+        "appearance" | "appearance-light" => {
+            preferences.launcher_theme = Some("sakura-garden.makotheme".into());
+            preferences.light_launcher = name == "appearance-light";
+            6
+        }
         "saved" => {
             state.set_feedback_tone(TONE_SAVED);
             state.set_feedback("Saved.".into());
@@ -335,11 +428,25 @@ pub fn fixture(app: &AppWindow, name: &str) -> Result<()> {
             0
         }
         other => bail!(
-            "unknown settings state {other}, use one of game, servers, performance, api, privacy, privacy-off, updates, import, about, saved, error"
+            "unknown settings state {other}, use one of game, servers, performance, api, privacy, privacy-off, updates, import, about, appearance, appearance-light, saved, error"
         ),
     };
     state.set_section(section);
-    let model = Model::build(&preferences, &saved);
+    let themes = [
+        ThemeEntry {
+            id: "sakura-garden.makotheme".into(),
+            name: "Sakura Garden".into(),
+            author: Some("Mako".into()),
+            tags: vec!["nature".into(), "cute".into()],
+        },
+        ThemeEntry {
+            id: "deep-night.makotheme".into(),
+            name: "Deep Night".into(),
+            author: None,
+            tags: vec!["dark".into(), "minimal".into()],
+        },
+    ];
+    let model = Model::build(&preferences, &saved, &themes);
     apply(app, &model, true);
     if name == "error" {
         state.set_name_invalid(true);

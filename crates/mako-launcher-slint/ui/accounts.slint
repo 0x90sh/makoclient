@@ -165,7 +165,7 @@ component RemoveButton inherits Rectangle {
         y: (parent.height - self.height) / 2;
         size: 0.875 * Theme.rem;
         commands: "m6 6 12 12M18 6 6 18";
-        stroke: touch.has-hover ? #ffc4ca : Theme.muted;
+        stroke: touch.has-hover ? Theme.bad-soft : Theme.muted;
         animate stroke { duration: Theme.fast; }
     }
 
@@ -246,7 +246,7 @@ export component AccountMenu inherits Rectangle {
     Rectangle {
         border-radius: Theme.radius;
         border-width: 1px;
-        border-color: #eef4fa1a;
+        border-color: Theme.a(Theme.text, 26);
     }
 }
 
@@ -326,7 +326,7 @@ component TextAction inherits Rectangle {
 /// The sign-in dialog: the full window dimmed, the panel in the middle.
 export component SignInDialog inherits Rectangle {
     callback close;
-    background: #07090d99;
+    background: Theme.a(Theme.bg, 153);
 
     TouchArea {
         clicked => { root.close(); }
@@ -376,7 +376,7 @@ export component SignInDialog inherits Rectangle {
                 Rectangle {
                     width: 2.5 * Theme.rem;
                     border-radius: 8px;
-                    background: close-touch.has-hover ? #26303c : Theme.surface-3;
+                    background: close-touch.has-hover ? Theme.surface-hover : Theme.surface-3;
                     accessible-role: button;
                     accessible-label: "Close";
                     accessible-action-default => { root.close(); }

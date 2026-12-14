@@ -6,10 +6,14 @@ use mako_launcher_core::preferences::{GraphicsApi, Preferences};
 use mako_launcher_core::servers::Saved;
 use mako_launcher_core::update::Channel;
 
+use crate::appearance::ThemeEntry;
+
 /// The label of the "Start in" choice that opens the main menu, as the web launcher words it.
 pub const TITLE_SCREEN: &str = "Title screen";
 /// The label of the "Graphics API" choice that leaves the pick to the game.
 pub const AUTOMATIC: &str = "Automatic";
+/// The label of the "Theme" choice that keeps the standard look.
+pub const DEFAULT_THEME: &str = "Default";
 
 /// The error the web launcher shows for a bad player name.
 pub const NAME_ERROR: &str = "Use 3–16 letters, numbers or underscores for the player name.";
@@ -34,6 +38,13 @@ pub struct Model {
     pub auto_update: bool,
     pub channel: Channel,
     pub game_version: String,
+    pub theme_labels: Vec<String>,
+    /// The installed theme behind each label; `None` is the default look.
+    pub theme_values: Vec<Option<String>>,
+    pub theme_index: usize,
+    /// Author and tags of the chosen theme.
+    pub theme_detail: String,
+    pub light_launcher: bool,
 }
 
 pub fn api_name(api: GraphicsApi) -> &'static str {
@@ -45,7 +56,7 @@ pub fn api_name(api: GraphicsApi) -> &'static str {
 }
 
 impl Model {
-    pub fn build(preferences: &Preferences, saved: &[Saved]) -> Self {
+    pub fn build(preferences: &Preferences, saved: &[Saved], themes: &[ThemeEntry]) -> Self {
         let mut start_labels = vec![TITLE_SCREEN.to_owned()];
         let mut start_values = vec![None];
         for server in saved {
@@ -77,6 +88,22 @@ impl Model {
             .iter()
             .position(|value| *value == preferences.graphics_api)
             .unwrap_or(0);
+        let mut theme_labels = vec![DEFAULT_THEME.to_owned()];
+        let mut theme_values = vec![None];
+        for theme in themes {
+            theme_labels.push(theme.label());
+            theme_values.push(Some(theme.id.clone()));
+        }
+        // A chosen theme that is no longer installed reads as Default; the saved choice is left alone.
+        let theme_index = theme_values
+            .iter()
+            .position(|value| *value == preferences.launcher_theme)
+            .unwrap_or(0);
+        let theme_detail = themes
+            .iter()
+            .find(|theme| Some(&theme.id) == preferences.launcher_theme.as_ref())
+            .map(ThemeEntry::detail)
+            .unwrap_or_default();
         Self {
             player_name: preferences.player_name.clone(),
             checker: preferences.checker,
@@ -95,6 +122,11 @@ impl Model {
             auto_update: preferences.auto_update,
             channel: preferences.update_channel,
             game_version: preferences.game_version.clone(),
+            theme_labels,
+            theme_values,
+            theme_index,
+            theme_detail,
+            light_launcher: preferences.light_launcher,
         }
     }
 }
@@ -113,6 +145,9 @@ pub enum Change {
     Analytics(bool),
     AutoUpdate(bool),
     Channel(Channel),
+    /// An installed theme by file name; `None` is the default look.
+    LauncherTheme(Option<String>),
+    LightLauncher(bool),
     /// One switch for everything the game may send on its own. Update checks and the beta access check are not
     /// telemetry and stay as they are.
     SendNothing,
@@ -132,6 +167,8 @@ impl Change {
             Self::Analytics(_) => "usage statistics and benchmark results",
             Self::AutoUpdate(_) => "automatic updates",
             Self::Channel(_) => "the update channel",
+            Self::LauncherTheme(_) => "the launcher theme",
+            Self::LightLauncher(_) => "the light launcher setting",
             Self::SendNothing => "the privacy settings",
         }
     }
@@ -149,6 +186,8 @@ impl Change {
             Self::Analytics(on) => preferences.analytics = Some(*on),
             Self::AutoUpdate(on) => preferences.auto_update = *on,
             Self::Channel(channel) => preferences.update_channel = *channel,
+            Self::LauncherTheme(theme) => preferences.launcher_theme.clone_from(theme),
+            Self::LightLauncher(on) => preferences.light_launcher = *on,
             Self::SendNothing => {
                 preferences.crash_reports = false;
                 preferences.daily_count = false;
@@ -193,7 +232,7 @@ mod tests {
 
     #[test]
     fn defaults_match_the_web_launcher() {
-        let model = Model::build(&Preferences::default(), &[]);
+        let model = Model::build(&Preferences::default(), &[], &[]);
         assert_eq!(model.start_labels, [TITLE_SCREEN]);
         assert_eq!(model.start_index, 0);
         assert!(!model.keep_open);
@@ -214,14 +253,14 @@ mod tests {
             start_server: Some("b.example".into()),
             ..Preferences::default()
         };
-        let model = Model::build(&preferences, &servers);
+        let model = Model::build(&preferences, &servers, &[]);
         assert_eq!(model.start_labels, [TITLE_SCREEN, "Home", "b.example"]);
         assert_eq!(model.start_index, 2);
         let gone = Preferences {
             start_server: Some("gone.example".into()),
             ..Preferences::default()
         };
-        let model = Model::build(&gone, &servers);
+        let model = Model::build(&gone, &servers, &[]);
         assert_eq!(
             model.start_labels.last().map(String::as_str),
             Some("gone.example")
@@ -240,7 +279,7 @@ mod tests {
             graphics_api: Some(api),
             ..Preferences::default()
         };
-        let model = Model::build(&preferences, &[]);
+        let model = Model::build(&preferences, &[], &[]);
         assert_eq!(model.api_values.len(), GraphicsApi::offered().len() + 1);
         assert_eq!(model.api_values[model.api_index], Some(api));
         assert_eq!(model.api_labels[model.api_index], api_name(api));
@@ -253,10 +292,10 @@ mod tests {
         Change::SendNothing.apply(&mut preferences);
         assert!(!preferences.crash_reports && !preferences.daily_count);
         assert_eq!(preferences.analytics, Some(false));
-        assert!(Model::build(&preferences, &[]).all_off);
+        assert!(Model::build(&preferences, &[], &[]).all_off);
         assert!(!Change::SendNothing.changes(&preferences));
         Change::Analytics(true).apply(&mut preferences);
-        assert!(!Model::build(&preferences, &[]).all_off);
+        assert!(!Model::build(&preferences, &[], &[]).all_off);
     }
 
     #[test]
@@ -288,5 +327,62 @@ mod tests {
         }
         assert_eq!(Change::PlayerName("Jan_1k".into()).check(), Ok(()));
         assert_eq!(Change::Checker(true).check(), Ok(()));
+    }
+
+    fn entry(id: &str, name: &str) -> ThemeEntry {
+        ThemeEntry {
+            id: id.into(),
+            name: name.into(),
+            author: Some("Tester".into()),
+            tags: vec!["nature".into(), "cute".into()],
+        }
+    }
+
+    #[test]
+    fn themes_are_choices_after_default_and_the_saved_one_is_selected() {
+        let themes = [entry("a.makotheme", "Alpha"), entry("b.makotheme", "Beta")];
+        let model = Model::build(&Preferences::default(), &[], &themes);
+        assert_eq!(
+            model.theme_labels,
+            [DEFAULT_THEME, "Alpha by Tester", "Beta by Tester"]
+        );
+        assert_eq!(model.theme_index, 0);
+        assert_eq!(model.theme_detail, "");
+        assert!(!model.light_launcher);
+        let chosen = Preferences {
+            launcher_theme: Some("b.makotheme".into()),
+            light_launcher: true,
+            ..Preferences::default()
+        };
+        let model = Model::build(&chosen, &[], &themes);
+        assert_eq!(model.theme_index, 2);
+        assert_eq!(model.theme_values[2].as_deref(), Some("b.makotheme"));
+        assert_eq!(model.theme_detail, "by Tester · nature, cute");
+        assert!(model.light_launcher);
+        let gone = Preferences {
+            launcher_theme: Some("gone.makotheme".into()),
+            ..Preferences::default()
+        };
+        assert_eq!(Model::build(&gone, &[], &themes).theme_index, 0);
+    }
+
+    #[test]
+    fn theme_changes_are_saved_in_the_preferences() {
+        let mut preferences = Preferences::default();
+        assert_eq!(preferences.launcher_theme, None);
+        assert!(!preferences.light_launcher);
+        assert!(Change::LauncherTheme(Some("a.makotheme".into())).changes(&preferences));
+        Change::LauncherTheme(Some("a.makotheme".into())).apply(&mut preferences);
+        Change::LightLauncher(true).apply(&mut preferences);
+        assert_eq!(preferences.launcher_theme.as_deref(), Some("a.makotheme"));
+        assert!(preferences.light_launcher);
+        assert!(!Change::LauncherTheme(Some("a.makotheme".into())).changes(&preferences));
+        Change::LauncherTheme(None).apply(&mut preferences);
+        assert_eq!(preferences.launcher_theme, None);
+        let json = serde_json::to_string(&preferences).unwrap();
+        let back: Preferences = serde_json::from_str(&json).unwrap();
+        assert_eq!(back, preferences);
+        let old: Preferences = serde_json::from_str(r#"{"player_name":"MakoDev"}"#).unwrap();
+        assert_eq!((old.launcher_theme, old.light_launcher), (None, false));
     }
 }
