@@ -1053,6 +1053,7 @@ impl Game {
             PlayEvent::Passengers(p) => {
                 self.world.entities.set_passengers(&p);
             }
+            PlayEvent::VehicleMove(p) => self.local.vehicle_moved(&p),
             PlayEvent::Attributes(p) => {
                 self.world.entities.update_attributes(&p);
             }
@@ -1318,6 +1319,9 @@ impl Game {
             WorldCollider::new(&self.world, &self.assets.registry).with_table(&self.assets.physics);
         self.local.gather_pushers(&self.world, &self.player.name);
         self.local.advance(dt, input, &collider, &mut self.outgoing);
+        if let Some((id, position, yaw)) = self.local.controlled_vehicle() {
+            self.world.entities.place(id, position, yaw);
+        }
         let broken =
             v774_particles::broken_blocks(&self.outgoing, self.local.dig_progress().is_some());
         let sender = self.net.as_ref().map(|net| net.sender.clone());

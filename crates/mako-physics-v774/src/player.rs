@@ -119,6 +119,14 @@ pub struct TickOutput {
     pub fall_damage: f32,
 }
 
+/// What a rider sends in a tick: the keys when they change, then its look.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct RideOutput {
+    pub input_packet: Option<PlayerInput>,
+    pub look: MovePlayerRot,
+    pub client_tick_end: ClientTickEnd,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct SentState {
     pub position: [f64; 3],
@@ -316,10 +324,72 @@ impl Player {
         self.yaw = new_yaw;
         self.pitch = new_pitch;
         self.fall_distance = 0.0;
-        self.sent.position = self.position;
+        // The last sent position stays: the next move compares against it, so the tick after
+        // a teleport sends a position even when the player stood still (`server_boat_dismount`
+        // in the 1.21.11-ride traces, where the server pulls the player back every few ticks).
         self.sent.yaw = self.yaw;
         self.sent.pitch = self.pitch;
-        self.sent.ticks_since_position = 0;
+    }
+
+    /// A tick on a vehicle that already moved this tick. The rider sends its keys when they
+    /// change, still walks from zero motion as if on foot from where it sat (that sets its
+    /// motion and its ground and wall flags), sends its look with those flags, and then sits
+    /// at `seat`. A floating boat keeps its rider out of the water (`kept_dry`). The position
+    /// heartbeat waits until it gets off.
+    pub fn ride(
+        &mut self,
+        input: Input,
+        seat: [f64; 3],
+        kept_dry: bool,
+        world: &impl CollisionWorld,
+    ) -> RideOutput {
+        let wire_bits = input.to_wire_bits();
+        let input_packet = if self.sent.inputs != Some(wire_bits) {
+            self.sent.inputs = Some(wire_bits);
+            Some(PlayerInput { inputs: wire_bits })
+        } else {
+            None
+        };
+
+        self.velocity = [0.0; 3];
+        self.sprinting = false;
+        self.swimming = false;
+        self.fall_flying = false;
+        self.crouching = false;
+        self.pose = Pose::Standing;
+        self.scan_mediums(world);
+        if kept_dry {
+            self.in_water = false;
+        }
+        let (mut forward, mut strafe) = impulses(input);
+        if forward != 0.0 || strafe != 0.0 {
+            let length = sqrt_float(strafe * strafe + forward * forward);
+            forward = forward / length * 0.98;
+            strafe = strafe / length * 0.98;
+            if input.using_item {
+                forward *= self.use_effects.speed_multiplier;
+                strafe *= self.use_effects.speed_multiplier;
+            }
+            (forward, strafe) = square_movement(forward, strafe);
+        }
+        self.step_travel(input, forward, strafe, world);
+        self.position = seat;
+        self.fall_distance = 0.0;
+
+        let look = MovePlayerRot {
+            yaw: self.yaw,
+            pitch: self.pitch,
+            flags: movement_flags(self.on_ground, self.horizontal_collision),
+        };
+        self.sent.yaw = self.yaw;
+        self.sent.pitch = self.pitch;
+        self.sent.on_ground = self.on_ground;
+        self.sent.horizontal_collision = self.horizontal_collision;
+        RideOutput {
+            input_packet,
+            look,
+            client_tick_end: ClientTickEnd,
+        }
     }
 
     pub fn tick(&mut self, input: Input, world: &impl CollisionWorld) -> TickOutput {
