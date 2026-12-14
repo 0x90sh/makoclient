@@ -1,6 +1,7 @@
 mod launcher;
 mod pages;
 mod screenshot;
+mod theme_art;
 mod updates;
 
 use anyhow::{Context, Result, bail};
@@ -70,6 +71,7 @@ fn run_window() -> Result<()> {
         }
     }
     let launcher: launcher::Handle = Arc::new(Mutex::new(launcher::Launcher::open(boot)?));
+    theme_art::attach(&app, &folders.config);
     pages::attach(&app, launcher.clone());
     updates::attach(&app, launcher.clone());
     // The window closes for good only when no game runs: the game's account requests go through this process.
