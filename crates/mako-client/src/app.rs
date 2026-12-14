@@ -477,6 +477,32 @@ fn is_own_swing(id: i32, event: EntityEvent, own: Option<i32>) -> bool {
     event == EntityEvent::Swing && own == Some(id)
 }
 
+/// The vehicle an Attach Entity packet seats us on. Only -1 means "none": entity ids are var
+/// ints, so a server may hand out ids above 2^31 that arrive as negative i32s (StrafePvP's join
+/// check seats the player in a boat with id 0xca7884ca).
+fn attached_vehicle(id: i32) -> Option<i32> {
+    (id != mako_world::NO_ENTITY).then_some(id)
+}
+
+/// How the player sits on `id`, or `None` while that entity is not (or no longer) in the world.
+fn mount_of(entities: &mako_world::Entities, id: i32) -> Option<Mount> {
+    let entity = entities.get(id)?;
+    let (object, mob) = match entity.kind {
+        mako_world::EntityKind::Object { kind, .. } => (Some(kind), None),
+        mako_world::EntityKind::Mob { kind } => (None, Some(kind)),
+        mako_world::EntityKind::Player { .. }
+        | mako_world::EntityKind::XpOrb { .. }
+        | mako_world::EntityKind::Painting { .. } => (None, None),
+    };
+    let horse = mob == Some(MOB_HORSE) && entity.meta_int(HORSE_FLAGS_META) & HORSE_SADDLED != 0;
+    Some(Mount {
+        vehicle: id,
+        offset: mako_physics::mounted_offset(object, mob),
+        horse,
+        boat: object == Some(OBJECT_BOAT),
+    })
+}
+
 /// Where a rider stands after leaving `vehicle`: its centre, on top of its box.
 fn vehicle_top(entities: &mako_world::Entities, vehicle: i32) -> Option<[f64; 3]> {
     let entity = entities.get(vehicle)?;
@@ -2822,7 +2848,7 @@ impl App {
             self.max_health = max_health;
         }
         if let Some(vehicle) = changes.vehicle {
-            let next = (vehicle != mako_world::NO_ENTITY).then_some(vehicle);
+            let next = attached_vehicle(vehicle);
             if next.is_none()
                 && let Some(top) = self
                     .vehicle
@@ -3446,24 +3472,9 @@ impl App {
         let projectiles = &self.projectiles;
         let held = self.attack_held && !camera_captured;
         let vehicle = self.vehicle;
-        self.sim.ride = self.vehicle.and_then(|id| {
-            let entity = self.world.entities.get(id)?;
-            let (object, mob) = match entity.kind {
-                mako_world::EntityKind::Object { kind, .. } => (Some(kind), None),
-                mako_world::EntityKind::Mob { kind } => (None, Some(kind)),
-                mako_world::EntityKind::Player { .. }
-                | mako_world::EntityKind::XpOrb { .. }
-                | mako_world::EntityKind::Painting { .. } => (None, None),
-            };
-            let horse =
-                mob == Some(MOB_HORSE) && entity.meta_int(HORSE_FLAGS_META) & HORSE_SADDLED != 0;
-            Some(Mount {
-                vehicle: id,
-                offset: mako_physics::mounted_offset(object, mob),
-                horse,
-                boat: object == Some(OBJECT_BOAT),
-            })
-        });
+        self.sim.ride = self
+            .vehicle
+            .and_then(|id| mount_of(&self.world.entities, id));
         self.world
             .entities
             .set_driven(self.sim.ride.filter(|m| m.boat).map(|m| m.vehicle));
@@ -10282,6 +10293,93 @@ mod tests {
         assert!(!is_own_swing(6, EntityEvent::Swing, Some(5)));
         assert!(!is_own_swing(5, EntityEvent::Hurt, Some(5)));
         assert!(!is_own_swing(5, EntityEvent::Swing, None));
+    }
+
+    /// Server packets of StrafePvP's join check, byte for byte from two packet recordings of
+    /// 2026-12-13 (15:56 failed, 16:19 passed): join, the two teleports, the iron trapdoor platform
+    /// at y 204 of the failed run, held item -1 then 2, a swing of our own arm, then a boat at
+    /// y 3000 with the var int id 0xca7884ca (negative as an i32) and Attach Entity seating us.
+    const STRAFE_JOIN: &[&str] = &[
+        "08402000000000000040a77000000000004020000000000000000000000000000000",
+        "084020000000000000c0a5d00000000000402000000000000000000000c2b4000002",
+        "21000000000000000001000100",
+        "2200000000000000004044ccf01445ccf01446ccf01447ccf01448ccf01449ccf0144accf0144bccf01454ccf01455ccf01456ccf01457ccf01458ccf01459ccf0145accf0145bccf01464ccf01465ccf01466ccf01467ccf01468ccf01469ccf0146accf0146bccf01474ccf01475ccf01476ccf01477ccf01478ccf01479ccf0147accf0147bccf01484ccf01485ccf01486ccf01487ccf01488ccf01489ccf0148accf0148bccf01494ccf01495ccf01496ccf01497ccf01498ccf01499ccf0149accf0149bccf014a4ccf014a5ccf014a6ccf014a7ccf014a8ccf014a9ccf014aaccf014abccf014b4ccf014b5ccf014b6ccf014b7ccf014b8ccf014b9ccf014baccf014bbccf014",
+        "09ff",
+        "0902",
+        "0be0ccf1a00e00",
+        "0eca89e2d30c01000001000001770000000100000000000000",
+        "1be41c6660ca7884ca00",
+    ];
+    /// The passing run then removed the boat, seated us on a minecart (type 10) with the same id
+    /// at y 2984, and removed that too.
+    const STRAFE_REMOUNT: &[&str] = &[
+        "1301ca89e2d30c",
+        "0eca89e2d30c0a000001000001750000000100000000000000",
+        "1be41c6660ca7884ca00",
+    ];
+    const STRAFE_PLAYER: i32 = 0xe41c_6660_u32 as i32;
+    const STRAFE_VEHICLE: i32 = 0xca78_84ca_u32 as i32;
+
+    fn hex(text: &str) -> Vec<u8> {
+        (0..text.len())
+            .step_by(2)
+            .map(|i| u8::from_str_radix(&text[i..i + 2], 16).unwrap())
+            .collect()
+    }
+
+    /// Polls until the packets sent so far have reached `world`, returning the vehicle the last
+    /// Attach Entity named (resolved the way the app resolves it).
+    fn poll_until(
+        net: &mut crate::net::NetSession,
+        world: &mut mako_world::World,
+        done: impl Fn(&mako_world::World, Option<Option<i32>>) -> bool,
+    ) -> Option<Option<i32>> {
+        let start = std::time::Instant::now();
+        let mut vehicle = None;
+        while !done(world, vehicle) {
+            assert!(
+                start.elapsed() < Duration::from_secs(5),
+                "packets never arrived"
+            );
+            std::thread::sleep(Duration::from_millis(1));
+            if let Some(id) = net.poll(world).unwrap().vehicle {
+                vehicle = Some(attached_vehicle(id));
+            }
+        }
+        vehicle
+    }
+
+    #[test]
+    fn strafe_join_check_seats_us_on_its_boat_through_the_real_packet_path() {
+        let (mut net, mut server) = crate::net::tests::Server::connect(STRAFE_PLAYER);
+        let mut world = mako_world::World::new();
+        for packet in STRAFE_JOIN {
+            server.send_raw(&hex(packet));
+        }
+        let vehicle = poll_until(&mut net, &mut world, |_, v| v.is_some()).unwrap();
+        // Before the fix every negative id meant "get off", so this was None and we never rode.
+        assert_eq!(vehicle, Some(STRAFE_VEHICLE));
+        // Held Item -1 is ignored and 2 selects slot 2 (`jc_held_slot_minus_one_*`).
+        assert_eq!(world.inventory.selected(), 2);
+        let mount = mount_of(&world.entities, STRAFE_VEHICLE).expect("the boat is in the world");
+        assert!(mount.boat);
+        let boat = world.entities.get(STRAFE_VEHICLE).unwrap();
+        assert_eq!(boat.pos.to_blocks(), (8.0, 3000.0, 8.0));
+
+        server.send_raw(&hex(STRAFE_REMOUNT[0]));
+        poll_until(&mut net, &mut world, |w, _| {
+            w.entities.get(STRAFE_VEHICLE).is_none()
+        });
+        assert!(mount_of(&world.entities, STRAFE_VEHICLE).is_none());
+        for packet in &STRAFE_REMOUNT[1..] {
+            server.send_raw(&hex(packet));
+        }
+        let vehicle = poll_until(&mut net, &mut world, |_, v| v.is_some()).unwrap();
+        assert_eq!(vehicle, Some(STRAFE_VEHICLE));
+        let mount =
+            mount_of(&world.entities, STRAFE_VEHICLE).expect("the minecart is in the world");
+        assert!(!mount.boat);
+        assert_eq!(attached_vehicle(-1), None);
     }
 
     #[test]

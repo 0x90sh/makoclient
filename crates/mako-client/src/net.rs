@@ -1776,6 +1776,11 @@ pub(crate) mod tests {
                 .unwrap();
         }
 
+        /// Sends one packet as recorded: id and body, without the length prefix.
+        pub(crate) fn send_raw(&mut self, packet: &[u8]) {
+            self.codec.write_frame(&mut self.stream, packet).unwrap();
+        }
+
         pub(crate) fn read(&mut self) -> Vec<u8> {
             self.codec.read_frame(&mut self.reader).unwrap()
         }

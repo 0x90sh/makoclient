@@ -16,7 +16,7 @@ use mako_protocol::play::clientbound::{
     AttachEntity, ChangeGameState, ChatMessage, EntityEffect, EntityProperties,
     PlayerAbilities as AbilitiesIn, PlayerPositionAndLook as ServerTeleport, RemoveEntityEffect,
 };
-use mako_protocol::play::players::{EntityMetadata, metadata_flags};
+use mako_protocol::play::players::{Animation, EntityMetadata, metadata_flags};
 use mako_protocol::play::serverbound::{
     PlayerAbilities as AbilitiesOut, PlayerBlockPlacement, STEER_JUMP, STEER_UNMOUNT, SteerVehicle,
 };
@@ -455,6 +455,13 @@ fn apply_wire(
                 pose.pitch,
                 packet.flags,
             );
+        }
+        0x0b => {
+            // A swing of our own arm sent by the server is echoed back (Mako's `is_own_swing`).
+            let packet = Animation::decode_body(&mut body)?;
+            if packet.entity_id == own_id && packet.animation == 0 {
+                ours.push("swing".to_string());
+            }
         }
         0x1c => {
             let packet = EntityMetadata::decode_body(&mut body)?;
