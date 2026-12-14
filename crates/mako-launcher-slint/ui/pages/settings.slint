@@ -524,6 +524,7 @@ component MenuItem inherits Rectangle {
 
 export component SettingsPage inherits Rectangle {
     property <bool> data-open;
+    property <length> gap: min(3.5 * Theme.rem, max(1.5 * Theme.rem, root.width * 0.04));
 
     init => { SettingsState.refresh(); }
 
@@ -561,7 +562,7 @@ export component SettingsPage inherits Rectangle {
         }
 
         HorizontalLayout {
-            spacing: min(3.5 * Theme.rem, max(1.5 * Theme.rem, root.width * 0.04));
+            spacing: root.gap;
             alignment: start;
 
             VerticalLayout {
@@ -614,7 +615,7 @@ export component SettingsPage inherits Rectangle {
                 content-height: page.preferred-height + Theme.rem;
 
                 page := VerticalLayout {
-                    width: min(47.5 * Theme.rem, parent.width);
+                    width: min(47.5 * Theme.rem, root.width - 12.5 * Theme.rem - root.gap);
                     spacing: 1.5 * Theme.rem;
 
                     if SettingsState.section == 0: Section {
