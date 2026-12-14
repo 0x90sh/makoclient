@@ -1,9 +1,11 @@
+mod listing;
 mod mods;
 mod packs;
 mod play;
 mod servers;
 mod settings;
 
+use crate::launcher::Handle;
 use crate::{AppWindow, Page};
 
 const ALL: [(&str, Page); 5] = [
@@ -14,7 +16,14 @@ const ALL: [(&str, Page); 5] = [
     (settings::NAME, Page::Settings),
 ];
 
-pub use play::{attach, show as show_window};
+pub use play::show as show_window;
+
+/// Connects the pages that read the launcher state. Call once, on the main thread, before the event loop starts.
+pub fn attach(app: &AppWindow, launcher: Handle) {
+    play::attach(app, launcher.clone());
+    mods::attach(app, launcher.clone());
+    packs::attach(app, launcher);
+}
 
 pub fn names() -> Vec<&'static str> {
     ALL.iter().map(|(name, _)| *name).collect()
@@ -22,8 +31,6 @@ pub fn names() -> Vec<&'static str> {
 
 pub fn init(app: &AppWindow) {
     play::init(app);
-    mods::init(app);
-    packs::init(app);
     servers::init(app);
     settings::init(app);
 }
@@ -32,7 +39,17 @@ pub fn init(app: &AppWindow) {
 pub fn fixture(app: &AppWindow, page: Page, state: &str) -> anyhow::Result<()> {
     match page {
         Page::Play => play::fixture(app, state),
+        Page::Mods => mods::fixture(app, state),
+        Page::Packs => packs::fixture(app, state),
         _ => anyhow::bail!("this page has no --state fixtures yet"),
+    }
+}
+
+/// The fixture a page shows in the screenshot mode when no `--state` is given.
+pub fn default_state(page: Page) -> Option<&'static str> {
+    match page {
+        Page::Mods | Page::Packs => Some("list"),
+        _ => None,
     }
 }
 

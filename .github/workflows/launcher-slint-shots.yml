@@ -42,6 +42,10 @@ jobs:
             target/debug/mako-launcher-slint --screenshot "shots/$page.png" --page "$page"
           done
           target/debug/mako-launcher-slint --screenshot shots/play-1024x640.png --size 1024x640
+          target/debug/mako-launcher-slint --screenshot shots/mods-add.png --page mods --state add
+          target/debug/mako-launcher-slint --screenshot shots/mods-offline.png --page mods --state offline
+          target/debug/mako-launcher-slint --screenshot shots/packs-installed.png --page packs --state installed
+          target/debug/mako-launcher-slint --screenshot shots/packs-offline.png --page packs --state offline
       - uses: actions/upload-artifact@v7
         with:
           name: launcher-slint-shots
