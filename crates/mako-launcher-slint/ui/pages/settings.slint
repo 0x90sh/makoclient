@@ -672,6 +672,7 @@ export component SettingsPage inherits Rectangle {
 
             Flickable {
                 horizontal-stretch: 1;
+                width: root.width - 12.5 * Theme.rem - root.gap;
                 content-height: page.preferred-height + Theme.rem;
 
                 page := VerticalLayout {
