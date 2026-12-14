@@ -24,6 +24,21 @@ static FIRST_RUN: AtomicBool = AtomicBool::new(false);
 /// The automatic offer was shown once in this run.
 static OFFERED: AtomicBool = AtomicBool::new(false);
 
+/// Start was clicked and the core has not reported `Running` yet: the progress still shows the previous run.
+static AWAITING_RUN: AtomicBool = AtomicBool::new(false);
+
+/// True while the progress is the previous run's result; leaves the waiting state once `Running` shows up.
+fn is_stale(awaiting: &AtomicBool, progress: &Progress) -> bool {
+    if !awaiting.load(Ordering::Acquire) {
+        return false;
+    }
+    if matches!(progress, Progress::Running { .. }) {
+        awaiting.store(false, Ordering::Release);
+        return false;
+    }
+    true
+}
+
 pub fn first_run_reached() {
     FIRST_RUN.store(true, Ordering::Release);
 }
@@ -198,6 +213,9 @@ fn show(app: &AppWindow, view: &QuickSetupView) {
 
 fn advance(state: &QuickSetupState<'_>, view: &QuickSetupView) {
     let stage = state.get_stage();
+    if is_stale(&AWAITING_RUN, &view.progress) {
+        return;
+    }
     match &view.progress {
         Progress::Running { done, total, api } => {
             let total = (*total).max(1);
@@ -288,6 +306,7 @@ pub fn attach(app: &AppWindow, launcher: Handle) {
             state.set_percent(0.0);
             state.set_step("Starting…".into());
             state.set_stage(1);
+            AWAITING_RUN.store(true, Ordering::Release);
             let controller = controller.clone();
             std::thread::spawn(move || controller.start(mode));
         }
@@ -304,6 +323,7 @@ pub fn attach(app: &AppWindow, launcher: Handle) {
         let controller = controller.clone();
         move || {
             if let Ok(launcher) = launcher::lock(&controller.launcher) {
+                AWAITING_RUN.store(false, Ordering::Release);
                 launcher.cancel_quick_setup();
             }
         }
@@ -356,6 +376,7 @@ impl Controller {
     }
 
     fn fail(&self, error: &anyhow::Error) {
+        AWAITING_RUN.store(false, Ordering::Release);
         let message = sentence(&format!("{error:#}"));
         let _ = self.window.upgrade_in_event_loop(move |app| {
             let state = app.global::<QuickSetupState>();
@@ -494,6 +515,27 @@ pub fn fixture(app: &AppWindow, name: &str) -> Result<()> {
 mod tests {
     use super::*;
     use mako_launcher_core::quick_setup::Measured;
+
+    #[test]
+    fn the_previous_result_is_ignored_until_the_new_run_reports() {
+        let awaiting = AtomicBool::new(false);
+        assert!(!is_stale(&awaiting, &Progress::Cancelled));
+        awaiting.store(true, Ordering::Release);
+        assert!(is_stale(&awaiting, &Progress::Cancelled));
+        assert!(is_stale(
+            &awaiting,
+            &Progress::Failed {
+                message: "old".into()
+            }
+        ));
+        let running = Progress::Running {
+            done: 0,
+            total: 3,
+            api: GraphicsApi::Vulkan,
+        };
+        assert!(!is_stale(&awaiting, &running));
+        assert!(!is_stale(&awaiting, &Progress::Cancelled));
+    }
 
     fn video() -> Video {
         Video {

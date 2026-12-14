@@ -47,6 +47,8 @@ struct View {
     busy: bool,
     status: Option<(String, bool)>,
     hint: Hint,
+    /// The player the previews were made for (`None`: nobody was signed in), so a sign-in or a switch reloads them.
+    player: Option<String>,
     /// The first-run dialog is open (closing it marks the hint dismissed and goes on to Quick setup).
     welcome: bool,
 }
@@ -156,7 +158,27 @@ pub fn attach(app: &AppWindow, launcher: Handle) {
     std::thread::spawn(move || {
         controller.load();
         controller.first_run();
+        loop {
+            std::thread::sleep(PLAYER_POLL);
+            controller.reload_for_player();
+        }
     });
+}
+
+const PLAYER_POLL: std::time::Duration = std::time::Duration::from_secs(2);
+
+fn player_key(player: &Result<mako_import::Player>) -> Option<String> {
+    player.as_ref().ok().map(|player| {
+        format!(
+            "{}|{}",
+            player.uuid.as_deref().unwrap_or_default(),
+            player.name
+        )
+    })
+}
+
+fn player_changed(shown: &Option<String>, now: &Option<String>) -> bool {
+    shown != now
 }
 
 fn decode_logo(icon: &str) -> Option<SharedPixelBuffer<Rgba8Pixel>> {
@@ -363,7 +385,9 @@ impl Controller {
             }
         }
         self.render();
-        let player = self.with_launcher(|launcher| launcher.import_player()).ok();
+        let signed = self.with_launcher(|launcher| launcher.import_player());
+        let key = player_key(&signed);
+        let player = signed.ok();
         let sources = import::detect();
         let mut plans = HashMap::new();
         if let Some(player) = &player {
@@ -377,11 +401,27 @@ impl Controller {
             let mut view = view_of(self);
             view.sources = Some(sources.iter().map(found).collect());
             view.plans = plans;
+            view.player = key;
             view.status = None;
             view.busy = false;
         }
         self.render();
         self.evaluate_hint();
+    }
+
+    /// Previews again and re-evaluates the notice when the signed-in player changed since the last load.
+    fn reload_for_player(&self) {
+        let now = player_key(&self.with_launcher(|launcher| launcher.import_player()));
+        {
+            let mut view = view_of(self);
+            if view.busy || view.sources.is_none() || !player_changed(&view.player, &now) {
+                return;
+            }
+            if view.hint.result.is_none() && !view.hint.closed {
+                view.hint.source = None;
+            }
+        }
+        self.load();
     }
 
     /// The notice above the Play scene: the first client that can be imported and would change something.
@@ -794,6 +834,23 @@ mod tests {
         assert_eq!(visible_offers(&view).len(), 1);
         view.entries.insert("lunar".into(), Entry::Restored);
         assert_eq!(visible_offers(&view).len(), 2);
+    }
+
+    #[test]
+    fn a_new_sign_in_or_switch_changes_the_player_key() {
+        let signed_out: Result<mako_import::Player> = Err(anyhow::anyhow!("signed out"));
+        let alex = Ok(mako_import::Player {
+            uuid: Some("1".into()),
+            name: "Alex".into(),
+        });
+        let steve = Ok(mako_import::Player {
+            uuid: Some("2".into()),
+            name: "Steve".into(),
+        });
+        assert_eq!(player_key(&signed_out), None);
+        assert!(player_changed(&player_key(&signed_out), &player_key(&alex)));
+        assert!(player_changed(&player_key(&alex), &player_key(&steve)));
+        assert!(!player_changed(&player_key(&alex), &player_key(&alex)));
     }
 
     #[test]
