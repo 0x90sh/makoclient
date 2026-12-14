@@ -42,7 +42,7 @@ jobs:
             target/debug/mako-launcher-slint --screenshot "shots/$page.png" --page "$page"
           done
           target/debug/mako-launcher-slint --screenshot shots/play-1024x640.png --size 1024x640
-          for state in signed-out account-menu-open several-accounts sign-in-dialog sign-in-browser sign-in-waiting sign-in-failed beta-locked dev; do
+          for state in downloading download-started download-failed download-cancelled signed-out account-menu-open several-accounts sign-in-dialog sign-in-browser sign-in-waiting sign-in-failed beta-locked dev; do
             target/debug/mako-launcher-slint --screenshot "shots/play-$state.png" --page play --state "$state"
           done
       - uses: actions/upload-artifact@v7
