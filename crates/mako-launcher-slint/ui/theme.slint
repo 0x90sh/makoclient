@@ -48,3 +48,19 @@ export global Theme {
         max(gutter(width), (width - content) / 2)
     }
 }
+
+/// The pictures of the active `.makotheme` launcher section. Rust decodes them once (`src/theme_art.rs`)
+/// and sets them here; the window only draws the finished images.
+export global ThemeArt {
+    in property <bool> has-background: false;
+    in property <image> background;
+    /// True for `fit: contain`, false for `cover`.
+    in property <bool> background-contain: false;
+    /// 0 to 1: how much the picture is darkened so the text stays readable.
+    in property <float> dim: 0.35;
+    in property <bool> has-art: false;
+    in property <image> art;
+    in property <bool> art-left: false;
+    in property <float> art-scale: 1;
+    in property <float> art-opacity: 1;
+}
