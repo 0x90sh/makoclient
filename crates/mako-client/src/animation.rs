@@ -68,6 +68,7 @@ pub struct Sample {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Motion {
     kind: EntityKind,
+    spawn: u32,
     seen: (FixedPos, i8, i8),
     target: [f64; 3],
     target_yaw: f32,
@@ -116,6 +117,7 @@ impl Motion {
         let head_yaw = entity.head_yaw_degrees();
         Self {
             kind: entity.kind,
+            spawn: entity.spawn,
             seen: (entity.pos, entity.yaw, entity.pitch),
             target: pos,
             target_yaw: yaw,
@@ -349,7 +351,10 @@ impl Animator {
                     .motions
                     .entry(*id)
                     .or_insert_with(|| Motion::new(entity));
-                if motion.kind != entity.kind {
+                // A new spawn under the same id (respawn, or Destroy and Spawn
+                // in one batch) starts over: otherwise a death animation left
+                // from before would end and remove the respawned entity.
+                if motion.kind != entity.kind || motion.spawn != entity.spawn {
                     *motion = Motion::new(entity);
                 }
             }
@@ -511,6 +516,24 @@ mod tests {
         let s = motion.sample(1.0);
         assert_eq!(s.death, 1.0);
         assert!(s.hurt);
+    }
+
+    #[test]
+    fn a_respawn_under_the_same_id_ends_the_old_death() {
+        let mut entities = Entities::default();
+        entities.spawn(5, player_at(0, 0, 0, 0));
+        let mut animator = Animator::default();
+        animator.track(&entities);
+        animator.event(5, EntityEvent::Death);
+        animator.advance(TICK_SECONDS as f32 * 10.0, &entities);
+        entities.remove(5);
+        entities.spawn(5, player_at(0, 0, 0, 0));
+        animator.track(&entities);
+        for _ in 0..3 {
+            animator.advance(TICK_SECONDS as f32 * 10.0, &entities);
+        }
+        assert!(animator.take_dead().is_empty());
+        assert_eq!(animator.get(5).unwrap().sample(0.0).death, 0.0);
     }
 
     #[test]

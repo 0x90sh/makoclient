@@ -288,6 +288,10 @@ pub struct Changes {
     pub own_potion_ambient: Option<bool>,
     pub own_flags: Option<u8>,
     pub entity_events: Vec<(i32, EntityEvent)>,
+    /// Ids spawned in this batch, each with the number of `entity_events`
+    /// queued before the spawn. Those earlier events belong to the entity
+    /// the spawn replaced.
+    pub respawns: Vec<(i32, usize)>,
     pub sounds: Vec<NetSound>,
     pub pickups: Vec<(i32, Pickup)>,
     pub ui: Vec<UiEvent>,
@@ -340,6 +344,32 @@ pub enum NetSound {
         at: [f64; 3],
         orb: bool,
     },
+}
+
+/// Spawns `entity` under `id` and notes where in the batch's events the
+/// spawn happened, so events of the entity it replaced (a death status before
+/// Destroy and Spawn Player) do not reach the respawned entity's animation.
+pub(crate) fn spawn_entity(
+    world: &mut World,
+    changes: &mut Changes,
+    id: i32,
+    entity: mako_world::Entity,
+) {
+    if !world.entities.spawn(id, entity) {
+        log::warn!("entity limit reached, ignoring entity {id}");
+        return;
+    }
+    changes.respawns.push((id, changes.entity_events.len()));
+}
+
+impl Changes {
+    /// Whether the `index`-th entity event was for an entity that a later
+    /// spawn in the same batch replaced.
+    pub fn event_replaced(&self, index: usize, id: i32) -> bool {
+        self.respawns
+            .iter()
+            .any(|&(spawned, before)| spawned == id && index < before)
+    }
 }
 
 pub struct NetSession {
@@ -820,11 +850,7 @@ impl NetSession {
                     world.entities.set_health_effect(id, effect, 0);
                 }
             }
-            ServerEvent::EntitySpawned { id, entity } => {
-                if !world.entities.spawn(id, *entity) {
-                    log::warn!("entity limit reached, ignoring entity {id}");
-                }
-            }
+            ServerEvent::EntitySpawned { id, entity } => spawn_entity(world, changes, id, *entity),
             ServerEvent::EntityMoved {
                 id,
                 delta,
