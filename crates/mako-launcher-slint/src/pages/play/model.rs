@@ -19,6 +19,9 @@ pub enum Pending {
     Version,
     Stopping,
     SafeMode,
+    SignIn,
+    CancelSignIn,
+    Account,
 }
 
 /// What only the Play page knows: an action in flight and the last error an action raised.
@@ -26,6 +29,8 @@ pub enum Pending {
 pub struct Ui {
     pub pending: Pending,
     pub error: Option<String>,
+    /// Play was pressed while signed out: the game starts when the sign-in finishes.
+    pub launch_after_sign_in: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -62,6 +67,7 @@ pub struct Model {
     /// The note that replaces the Play button while the beta gate is closed.
     pub beta_locked: Option<String>,
     pub cards: Vec<Card>,
+    pub account: super::accounts::Model,
 }
 
 fn signed_in(snapshot: &Snapshot) -> bool {
@@ -79,6 +85,14 @@ fn beta_state(snapshot: &Snapshot) -> beta::State {
         beta::State::Open
     } else {
         snapshot.account.beta.state
+    }
+}
+
+/// The sign-in error a failed background refresh or sign-in leaves, as the web page's renderAccount shows it in the notice.
+fn account_error(snapshot: &Snapshot) -> Option<String> {
+    match &snapshot.account.phase {
+        AccountPhase::Failed { message } => Some(message.clone()),
+        _ => snapshot.account.warning.clone(),
     }
 }
 
@@ -187,6 +201,7 @@ impl Model {
         let notice = ui
             .error
             .clone()
+            .or_else(|| account_error(snapshot))
             .or_else(|| exit_message(snapshot))
             .or_else(|| snapshot.warning.clone())
             .map(|text| (text, true));
@@ -211,6 +226,7 @@ impl Model {
                 }
             }),
             cards: cards(versions::VERSIONS, &version),
+            account: super::accounts::Model::build(snapshot, ui.pending),
             version,
         }
     }
@@ -284,7 +300,7 @@ pub mod tests {
     fn an_action_in_flight_disables_everything_and_says_launching() {
         let ui = Ui {
             pending: Pending::Launching,
-            error: None,
+            ..Ui::default()
         };
         let model = Model::build(&snapshot(), &ui);
         assert_eq!(
@@ -324,8 +340,8 @@ pub mod tests {
         let mut state = snapshot();
         state.warning = Some("warning".into());
         let ui = Ui {
-            pending: Pending::Nothing,
             error: Some("error".into()),
+            ..Ui::default()
         };
         assert_eq!(
             Model::build(&state, &ui).notice,

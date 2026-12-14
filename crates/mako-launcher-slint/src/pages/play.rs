@@ -3,6 +3,7 @@
 //! Slint's event loop stays on the main thread. Every action that can block (starting the client, saving a
 //! preference, the sign-in check) runs on a worker thread and sends its result back with `upgrade_in_event_loop`.
 
+mod accounts;
 mod model;
 
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -15,7 +16,7 @@ use mako_launcher_core::versions;
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel, Weak};
 
 use crate::launcher::{self, Handle, Snapshot};
-use crate::ui::{AppWindow, LaunchPhase, Page, PlayState, VersionCard};
+use crate::ui::{AccountState, AppWindow, LaunchPhase, Page, PlayState, VersionCard};
 use model::{Model, Pending, Phase, Ui};
 
 pub const NAME: &str = "play";
@@ -107,6 +108,7 @@ pub fn attach(app: &AppWindow, launcher: Handle) {
     // fills `files-*` and handles `cancel-download`.
     state.on_open_changelog(|| {});
     state.on_cancel_download(|| {});
+    accounts::attach(&controller, app);
     controller.watch();
 }
 
@@ -128,11 +130,14 @@ impl Controller {
         });
     }
 
-    fn update(&self, snapshot: Snapshot) {
-        if let Ok(mut last) = self.last.lock() {
-            *last = Some(snapshot);
-        }
+    fn update(self: &Arc<Self>, snapshot: Snapshot) {
+        let before = self
+            .last
+            .lock()
+            .ok()
+            .and_then(|mut last| last.replace(snapshot.clone()));
         self.render();
+        self.follow_sign_in(before.as_ref(), &snapshot);
     }
 
     fn render(&self) {
@@ -237,8 +242,7 @@ impl Controller {
             .and_then(|last| last.as_ref().map(model::needs_sign_in))
             .unwrap_or(false);
         if signed_out {
-            // Step 6 opens the account menu and starts the sign-in here.
-            self.set_ui(|ui| ui.error = Some("Sign in with a Microsoft account to play.".into()));
+            self.sign_in_then_launch();
             return;
         }
         let window = Arc::new(Window(self.window.clone()));
@@ -358,11 +362,12 @@ fn apply(app: &AppWindow, model: &Model) {
         })
         .collect();
     state.set_versions(ModelRc::new(VecModel::from(cards)));
+    accounts::apply(app, &model.account);
 }
 
 /// A fixed state for `--screenshot --page play --state <name>`.
 pub fn fixture(app: &AppWindow, name: &str) -> Result<()> {
-    use mako_launcher_core::account::{Phase as AccountPhase, View};
+    use mako_launcher_core::account::Phase as AccountPhase;
     use mako_launcher_core::beta;
     use mako_launcher_core::preferences::Preferences;
 
@@ -371,17 +376,7 @@ pub fn fixture(app: &AppWindow, name: &str) -> Result<()> {
         client_available: true,
         session: Session::default(),
         warning: None,
-        account: View {
-            available: true,
-            accounts: Vec::new(),
-            dev_build: true,
-            warning: None,
-            beta: beta::View {
-                state: beta::State::Open,
-                offline: false,
-            },
-            phase: AccountPhase::SignedOut,
-        },
+        account: accounts::fixture_view(&["MakoPlayer"]),
     };
     let mut ui = Ui::default();
     let state = app.global::<PlayState>();
@@ -398,19 +393,46 @@ pub fn fixture(app: &AppWindow, name: &str) -> Result<()> {
             snapshot.session.exit_code = Some(1);
         }
         "no-client" => snapshot.client_available = false,
-        "beta-locked" => {
-            snapshot.account.dev_build = false;
-            snapshot.account.phase = AccountPhase::SignedIn {
-                name: "Player".into(),
-                uuid: "u".into(),
-                head: None,
+        "beta-locked" => snapshot.account.beta.state = beta::State::Locked,
+        "signed-out" => snapshot.account = accounts::fixture_view(&[]),
+        "signed-in" => {}
+        "account-menu-open" => app.global::<AccountState>().set_menu_open(true),
+        "several-accounts" => {
+            snapshot.account = accounts::fixture_view(&["MakoPlayer", "BlueShark", "Reef_Runner"]);
+            app.global::<AccountState>().set_menu_open(true);
+        }
+        "sign-in-dialog" => {
+            snapshot.account = accounts::fixture_view(&[]);
+            app.global::<AccountState>().set_dialog_open(true);
+        }
+        "sign-in-browser" => {
+            snapshot.account = accounts::fixture_view(&[]);
+            snapshot.account.phase = AccountPhase::Browser;
+            app.global::<AccountState>().set_dialog_open(true);
+        }
+        "sign-in-waiting" => {
+            snapshot.account = accounts::fixture_view(&[]);
+            snapshot.account.phase = AccountPhase::Waiting {
+                user_code: "ABCD-1234".into(),
+                verification_uri: "https://www.microsoft.com/link".into(),
             };
-            snapshot.account.beta.state = beta::State::Locked;
+            app.global::<AccountState>().set_dialog_open(true);
+        }
+        "sign-in-failed" => {
+            snapshot.account = accounts::fixture_view(&[]);
+            snapshot.account.phase = AccountPhase::Failed {
+                message: "Your Microsoft sign-in expired. Sign in again.".into(),
+            };
+        }
+        "dev" => {
+            snapshot.account = accounts::fixture_view(&[]);
+            snapshot.account.dev_build = true;
+            snapshot.account.available = false;
         }
         "picker" => state.set_picker_open(true),
         "toast" => state.set_toast("Game stopped.".into()),
         other => bail!(
-            "unknown play state {other}, use one of idle, starting, running, safe-mode, crashed, no-client, beta-locked, picker, toast"
+            "unknown play state {other}, use one of idle, starting, running, safe-mode, crashed, no-client, beta-locked, signed-out, signed-in, account-menu-open, several-accounts, sign-in-dialog, sign-in-browser, sign-in-waiting, sign-in-failed, dev, picker, toast"
         ),
     }
     apply(app, &Model::build(&snapshot, &ui));
