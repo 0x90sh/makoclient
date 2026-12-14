@@ -1449,13 +1449,16 @@ fn replay(scenario_path: &Path, mode: Mode) -> Result<Vec<String>> {
                     let bytes = unhex(message["wire"].as_str().ok_or("wire")?)?;
                     let packet = AttachEntity::decode_body(&mut bytes.as_slice())?;
                     if packet.entity_id == own_id
-                        && packet.vehicle_id < 0
+                        && packet.vehicle_id == mako_world::NO_ENTITY
                         && message.get("player_after").is_some()
                     {
                         diff.extend(dismount_mismatches(message, tick)?);
                         return Ok(diff.into_iter().map(|d| format!("{name}: {d}")).collect());
                     }
-                    if packet.entity_id != own_id || packet.vehicle_id < 0 || packet.leash {
+                    if packet.entity_id != own_id
+                        || packet.vehicle_id == mako_world::NO_ENTITY
+                        || packet.leash
+                    {
                         diff.push(format!("tick {tick}: unexpected attach {packet:?}"));
                     }
                     attached = true;

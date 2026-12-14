@@ -308,6 +308,7 @@ struct Mount<'a> {
     name: &'a str,
     position: [f64; 3],
     yaw: f32,
+    steers: bool,
 }
 
 /// Entities further than this on x or z cannot reach the player's box.
@@ -351,6 +352,7 @@ impl LocalPlayer {
                     name: world.registries.entity_type_name(entity.kind)?,
                     position: entity.position,
                     yaw: entity.yaw,
+                    steers: entity.passengers.first() == Some(&self.entity_id),
                 })
             });
         self.update_mount(mount);
@@ -422,14 +424,18 @@ impl LocalPlayer {
         });
         let [x, y, z] = mount.position;
         let seat = [x, y + attachment - PLAYER_RIDING_OFFSET, z];
+        let steered = mount.steers && vehicle::is_boat(mount.name);
         match &mut self.riding {
-            Some(riding) if riding.vehicle_id == mount.id => {
+            Some(riding)
+                if riding.vehicle_id == mount.id
+                    && matches!(riding.kind, RideKind::Boat(_)) == steered =>
+            {
                 if let RideKind::Passive { seat: at } = &mut riding.kind {
                     *at = seat;
                 }
             }
             _ => {
-                let kind = if vehicle::is_boat(mount.name) {
+                let kind = if steered {
                     RideKind::Boat(Box::new(Boat::new(mount.position, mount.yaw)))
                 } else {
                     RideKind::Passive { seat }
@@ -459,15 +465,23 @@ impl LocalPlayer {
     }
 
     /// Move Vehicle from the server: it puts the steered boat back where it says.
-    pub fn vehicle_moved(&mut self, packet: &VehicleMove) {
+    pub fn vehicle_moved(&mut self, packet: &VehicleMove, out: &mut Vec<Outgoing>) {
         if let Some(Riding {
             kind: RideKind::Boat(boat),
             ..
         }) = &mut self.riding
         {
+            let moved = boat
+                .position
+                .iter()
+                .zip(packet.position)
+                .any(|(old, new)| (old - new).abs() > 1e-5);
             boat.position = packet.position;
             boat.yaw = packet.yaw;
             boat.pitch = packet.pitch;
+            if moved {
+                out.push(Outgoing::MoveVehicle(boat.move_packet()));
+            }
         }
     }
 
@@ -1348,7 +1362,7 @@ impl LocalPlayer {
         let input = if self.dead { Input::default() } else { input };
         self.clock += dt;
         let boxes = std::mem::take(&mut self.vehicle_boxes);
-        let world = WithEntityBoxes {
+        let moving = WithEntityBoxes {
             world,
             boxes: &boxes,
         };
@@ -1356,14 +1370,20 @@ impl LocalPlayer {
         while self.clock >= TICK_SECONDS {
             self.clock -= TICK_SECONDS;
             if ticks < MAX_TICKS_PER_FRAME {
-                self.tick(input, &world, out);
+                self.tick(input, world, &moving, out);
             }
             ticks += 1;
         }
         self.vehicle_boxes = boxes;
     }
 
-    fn tick(&mut self, input: Input, world: &impl CollisionWorld, out: &mut Vec<Outgoing>) {
+    fn tick(
+        &mut self,
+        input: Input,
+        world: &impl CollisionWorld,
+        moving: &impl CollisionWorld,
+        out: &mut Vec<Outgoing>,
+    ) {
         // The use key before the player moves, like vanilla `handleKeybinds`.
         match self.item_user.key(self.use_down && !self.dead, false) {
             UseKey::Nothing => {}
@@ -1379,9 +1399,9 @@ impl LocalPlayer {
         self.expire_effects();
         self.previous = self.player.position;
         if self.riding.is_some() {
-            self.ride_tick(input, world, out);
+            self.ride_tick(input, world, moving, out);
         } else {
-            self.walk_tick(input, world, out);
+            self.walk_tick(input, world, moving, out);
         }
         if self.attack_held {
             let hit = self.crosshair_hit(world);
@@ -1397,21 +1417,29 @@ impl LocalPlayer {
 
     /// A tick on a vehicle. A steered boat moves first and sends its paddles; the rider sends
     /// its keys and look and turns with the boat; then the boat's new place goes out. No
-    /// sprint commands go out while riding.
-    fn ride_tick(&mut self, input: Input, world: &impl CollisionWorld, out: &mut Vec<Outgoing>) {
+    /// sprint commands go out while riding a passive seat; a steered boat reports a sprint change right after its place.
+    fn ride_tick(
+        &mut self,
+        input: Input,
+        world: &impl CollisionWorld,
+        moving: &impl CollisionWorld,
+        out: &mut Vec<Outgoing>,
+    ) {
         let Some(riding) = &mut self.riding else {
             return;
         };
         let (tick, vehicle_move) = match &mut riding.kind {
             RideKind::Boat(boat) => {
-                out.push(Outgoing::SteerBoat(boat.tick(world)));
+                out.push(Outgoing::SteerBoat(boat.tick(moving)));
                 let seat = boat.rider_position();
-                let tick = self.player.ride(input, seat, boat.keeps_rider_dry(), world);
+                let tick = self
+                    .player
+                    .ride(input, seat, boat.keeps_rider_dry(), moving);
                 self.player.yaw = turn_with_boat(self.player.yaw, boat);
                 boat.set_keys(input);
                 (tick, Some(boat.move_packet()))
             }
-            RideKind::Passive { seat } => (self.player.ride(input, *seat, false, world), None),
+            RideKind::Passive { seat } => (self.player.ride(input, *seat, false, moving), None),
         };
         self.after_move(world);
         if let Some(packet) = tick.input_packet {
@@ -1420,6 +1448,7 @@ impl LocalPlayer {
         out.push(Outgoing::Move(MovePacket::Rot(tick.look)));
         if let Some(packet) = vehicle_move {
             out.push(Outgoing::MoveVehicle(packet));
+            self.send_sprint_change(out);
         }
         out.push(Outgoing::TickEnd(tick.client_tick_end));
     }
@@ -1433,15 +1462,29 @@ impl LocalPlayer {
             .set_attack_speed(self.player.attributes.attack_speed);
     }
 
-    fn walk_tick(&mut self, input: Input, world: &impl CollisionWorld, out: &mut Vec<Outgoing>) {
+    fn walk_tick(
+        &mut self,
+        input: Input,
+        world: &impl CollisionWorld,
+        moving: &impl CollisionWorld,
+        out: &mut Vec<Outgoing>,
+    ) {
         self.update_flight(input, out);
-        let tick = self.player.tick_pushed(input, world, &self.pushers);
+        let tick = self.player.tick_pushed(input, moving, &self.pushers);
         self.after_move(world);
         if let Some(packet) = tick.input_packet {
             out.push(Outgoing::Input(packet));
         }
         // Vanilla reports a sprint change with a Player Command right before
         // the movement packet of the same tick.
+        self.send_sprint_change(out);
+        if let Some(packet) = tick.move_packet {
+            out.push(Outgoing::Move(packet));
+        }
+        out.push(Outgoing::TickEnd(tick.client_tick_end));
+    }
+
+    fn send_sprint_change(&mut self, out: &mut Vec<Outgoing>) {
         if self.player.sprinting != self.sent_sprinting {
             self.sent_sprinting = self.player.sprinting;
             out.push(Outgoing::PlayerCommand(PlayerCommand {
@@ -1454,10 +1497,6 @@ impl LocalPlayer {
                 jump_boost: 0,
             }));
         }
-        if let Some(packet) = tick.move_packet {
-            out.push(Outgoing::Move(packet));
-        }
-        out.push(Outgoing::TickEnd(tick.client_tick_end));
     }
 
     fn update_flight(&mut self, input: Input, out: &mut Vec<Outgoing>) {
@@ -1626,6 +1665,7 @@ mod tests {
             name: "minecraft:oak_boat",
             position: [0.5, 64.0, 0.5],
             yaw: 0.0,
+            steers: true,
         }));
         assert!(local.is_riding());
         let forward = Input {
@@ -1659,6 +1699,109 @@ mod tests {
         assert!((local.position()[1] - (boat[1] - 0.4125)).abs() < 1e-9);
         local.update_mount(None);
         assert!(!local.is_riding());
+    }
+
+    fn boat_mount(steers: bool) -> Mount<'static> {
+        Mount {
+            id: 9,
+            name: "minecraft:oak_boat",
+            position: [0.5, 64.0, 0.5],
+            yaw: 0.0,
+            steers,
+        }
+    }
+
+    #[test]
+    fn a_second_passenger_rides_without_steering() {
+        let (mut local, _) = joined();
+        local.update_mount(Some(boat_mount(false)));
+        assert!(local.is_riding());
+        assert!(local.controlled_vehicle().is_none());
+        let mut out = Vec::new();
+        local.advance(TICK_SECONDS, Input::default(), &world(), &mut out);
+        assert!(
+            out.iter()
+                .all(|p| !matches!(p, Outgoing::SteerBoat(_) | Outgoing::MoveVehicle(_)))
+        );
+        local.update_mount(Some(boat_mount(true)));
+        assert!(local.controlled_vehicle().is_some());
+        local.update_mount(Some(boat_mount(false)));
+        assert!(local.controlled_vehicle().is_none());
+    }
+
+    #[test]
+    fn a_server_vehicle_move_is_echoed_when_it_changes_the_place() {
+        let (mut local, _) = joined();
+        local.update_mount(Some(boat_mount(true)));
+        let mut out = Vec::new();
+        let same = VehicleMove {
+            position: [0.5, 64.0, 0.5],
+            yaw: 0.0,
+            pitch: 0.0,
+        };
+        local.vehicle_moved(&same, &mut out);
+        assert!(out.is_empty());
+        let moved = VehicleMove {
+            position: [3.5, 64.0, 0.5],
+            ..same
+        };
+        local.vehicle_moved(&moved, &mut out);
+        assert_eq!(out.len(), 1);
+        assert!(matches!(
+            &out[0],
+            Outgoing::MoveVehicle(packet) if packet.position == [3.5, 64.0, 0.5]
+        ));
+    }
+
+    #[test]
+    fn boarding_while_sprinting_sends_stop_after_the_vehicle_move() {
+        let (mut local, _) = joined();
+        local.sent_sprinting = true;
+        local.update_mount(Some(boat_mount(true)));
+        let mut out = Vec::new();
+        local.advance(TICK_SECONDS, Input::default(), &world(), &mut out);
+        let steer = out
+            .iter()
+            .position(|p| matches!(p, Outgoing::MoveVehicle(_)))
+            .expect("vehicle move");
+        assert!(matches!(
+            &out[steer + 1],
+            Outgoing::PlayerCommand(PlayerCommand {
+                action: COMMAND_STOP_SPRINTING,
+                ..
+            })
+        ));
+        assert!(!local.sent_sprinting);
+    }
+
+    #[test]
+    fn boats_are_not_block_hits_for_digging() {
+        let (mut local, _) = joined();
+        local.player.pitch = 0.0;
+        local.player.yaw = 0.0;
+        local
+            .vehicle_boxes
+            .push(Aabb::new(0.0, 64.0, 2.0, 1.0, 67.0, 3.0));
+        local.attack_held = true;
+        let mut out = Vec::new();
+        local.advance(
+            TICK_SECONDS,
+            Input::default(),
+            &Flat {
+                top: 60,
+                loaded: true,
+            },
+            &mut out,
+        );
+        assert!(out.iter().all(|p| !matches!(p, Outgoing::Interact(_))));
+        let boxed = WithEntityBoxes {
+            world: &Flat {
+                top: 60,
+                loaded: true,
+            },
+            boxes: &local.vehicle_boxes,
+        };
+        assert!(local.crosshair_hit(&boxed).is_some());
     }
 
     #[test]
@@ -1919,7 +2062,7 @@ mod tests {
     fn settled() -> LocalPlayer {
         let mut local = looking_down();
         for _ in 0..2 {
-            local.tick(Input::default(), &world(), &mut Vec::new());
+            local.tick(Input::default(), &world(), &world(), &mut Vec::new());
         }
         assert!(local.player().on_ground);
         local
@@ -1930,7 +2073,7 @@ mod tests {
         local.press_attack(&world(), std::iter::empty(), &mut out);
         for tick in 1..1000 {
             out.clear();
-            local.tick(Input::default(), &world(), &mut out);
+            local.tick(Input::default(), &world(), &world(), &mut out);
             let stopped = interactions(&out).iter().any(
                 |packet| matches!(packet, InteractionPacket::Action(action) if action.status == 2),
             );
@@ -1951,7 +2094,7 @@ mod tests {
             Some((BlockPos { x: 0, y: 63, z: 0 }, 0.0))
         );
         for _ in 0..10 {
-            local.tick(Input::default(), &world(), &mut out);
+            local.tick(Input::default(), &world(), &world(), &mut out);
         }
         let (pos, progress) = local.dig_progress().unwrap();
         assert_eq!(pos, BlockPos { x: 0, y: 63, z: 0 });
@@ -2210,15 +2353,15 @@ mod tests {
         local.apply_event(&PlayEvent::MobEffect(effect_packet(1, 3, 0x04)), &mut out);
         local.apply_event(&PlayEvent::MobEffect(effect_packet(4, -1, 0x04)), &mut out);
         for left in [2, 1] {
-            local.tick(Input::default(), &world(), &mut Vec::new());
+            local.tick(Input::default(), &world(), &world(), &mut Vec::new());
             assert_eq!(local.status_effects().next().unwrap().1.duration, left);
         }
         assert_eq!(local.dig_effects.haste, 2);
-        local.tick(Input::default(), &world(), &mut Vec::new());
+        local.tick(Input::default(), &world(), &world(), &mut Vec::new());
         assert!(!local.has_effect("minecraft:haste"));
         assert_eq!(local.dig_effects.haste, 0);
         for _ in 0..100 {
-            local.tick(Input::default(), &world(), &mut Vec::new());
+            local.tick(Input::default(), &world(), &world(), &mut Vec::new());
         }
         assert!(local.has_effect("minecraft:wither"));
     }
