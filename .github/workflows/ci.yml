@@ -30,8 +30,32 @@ jobs:
       CARGO_INCREMENTAL: '0'
     steps:
       - uses: actions/checkout@v7
+      # Deleting runs in the background while the toolchain installs; the
+      # build only needs the space minutes later. Orphans live until job end.
       - name: Free disk space
-        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+        run: nohup sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL > /dev/null 2>&1 &
+      # A pull request that only touches the launcher tests the launcher
+      # crates; everything else, and every push to main, tests the workspace.
+      - name: Test scope
+        id: scope
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          scope=workspace
+          if [ "${{ github.event_name }}" = pull_request ]; then
+            files="$(gh api --paginate "repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}/files" --jq '.[].filename')"
+            if [ -n "$files" ] && ! grep -qvE '^(crates/mako-launcher-slint/|crates/mako-launcher-core/|crates/mako-launcher/|launcher/)' <<<"$files"; then
+              scope=launcher
+            fi
+          fi
+          echo "Test scope: $scope"
+          if [ "$scope" = launcher ]; then
+            echo 'packages=-p mako-launcher-slint -p mako-launcher-core -p mako-launcher' >> "$GITHUB_OUTPUT"
+          else
+            echo 'packages=--workspace' >> "$GITHUB_OUTPUT"
+          fi
+          echo "scope=$scope" >> "$GITHUB_OUTPUT"
       - name: System libraries
         run: |
           sudo apt-get update -q
@@ -63,6 +87,7 @@ jobs:
         with:
           tool: cargo-nextest,cargo-deny,cargo-machete
       - name: Minecraft 1.8.9 client jar from Mojang (tests read its language file; never committed)
+        if: steps.scope.outputs.scope == 'workspace'
         run: |
           set -euo pipefail
           dir="$HOME/.minecraft/versions/1.8.9"
@@ -72,8 +97,8 @@ jobs:
           read -r url sha < <(jq -r '.downloads.client | "\(.url) \(.sha1)"' "$dir/1.8.9.json")
           curl -fsSL "$url" -o "$dir/1.8.9.jar"
           echo "$sha  $dir/1.8.9.jar" | sha1sum -c -
-      - run: cargo nextest run --workspace --no-tests=pass --no-fail-fast
-      - run: cargo test --workspace --doc
+      - run: cargo nextest run ${{ steps.scope.outputs.packages }} --no-tests=pass --no-fail-fast
+      - run: cargo test ${{ steps.scope.outputs.packages }} --doc
       - run: cargo deny check
       - run: cargo machete
 
