@@ -1,7 +1,9 @@
+mod import;
 mod listing;
 mod mods;
 mod packs;
 mod play;
+mod quick_setup;
 mod servers;
 mod settings;
 
@@ -23,7 +25,9 @@ pub fn attach(app: &AppWindow, launcher: Handle) {
     play::attach(app, launcher.clone());
     mods::attach(app, launcher.clone());
     packs::attach(app, launcher.clone());
-    servers::attach(app, launcher);
+    servers::attach(app, launcher.clone());
+    import::attach(app, launcher.clone());
+    quick_setup::attach(app, launcher);
 }
 
 pub fn names() -> Vec<&'static str> {
@@ -39,6 +43,8 @@ pub fn init(app: &AppWindow) {
 /// Puts a page into a fixed state for the screenshot mode.
 pub fn fixture(app: &AppWindow, page: Page, state: &str) -> anyhow::Result<()> {
     match page {
+        Page::Play if state.starts_with("import-") => import::fixture(app, state),
+        Page::Play if state.starts_with("quick-") => quick_setup::fixture(app, state),
         Page::Play => play::fixture(app, state),
         Page::Mods => mods::fixture(app, state),
         Page::Packs => packs::fixture(app, state),
