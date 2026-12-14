@@ -179,6 +179,19 @@ impl Launcher {
         Ok(())
     }
 
+    /// Applies one edit to the preferences and saves the result. Nothing is written when nothing changed.
+    pub fn change_preferences(
+        &mut self,
+        edit: impl FnOnce(&mut Preferences),
+    ) -> Result<Preferences> {
+        let mut next = self.preferences.clone();
+        edit(&mut next);
+        if next != self.preferences {
+            self.save(next)?;
+        }
+        Ok(self.preferences.clone())
+    }
+
     pub fn select_version(&mut self, id: &str) -> Result<()> {
         if versions::playable(id).is_none() {
             bail!("Choose an available Minecraft version.");
@@ -373,6 +386,24 @@ mod tests {
         launcher.select_version(versions::DEFAULT)?;
         let saved = preferences::load(&dir.path().join("config/preferences.json"))?;
         assert_eq!(saved.game_version, versions::DEFAULT);
+        Ok(())
+    }
+
+    #[test]
+    fn a_changed_preference_is_saved_and_an_invalid_one_is_refused() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let mut launcher = launcher(dir.path(), dir.path().join("none"))?;
+        let path = dir.path().join("config/preferences.json");
+        let saved = launcher.change_preferences(|next| next.vertical_sync = false)?;
+        assert!(!saved.vertical_sync);
+        assert!(!preferences::load(&path)?.vertical_sync);
+        assert!(
+            launcher
+                .change_preferences(|next| next.player_name = "no".into())
+                .is_err()
+        );
+        assert_eq!(launcher.preferences.player_name, "MakoDev");
+        assert!(!preferences::load(&path)?.vertical_sync);
         Ok(())
     }
 

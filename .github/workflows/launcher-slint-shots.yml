@@ -41,6 +41,9 @@ jobs:
           for page in play mods packs servers settings; do
             target/debug/mako-launcher-slint --screenshot "shots/$page.png" --page "$page"
           done
+          for state in performance privacy privacy-off updates import about servers error; do
+            target/debug/mako-launcher-slint --screenshot "shots/settings-$state.png" --page settings --state "$state"
+          done
           target/debug/mako-launcher-slint --screenshot shots/play-1024x640.png --size 1024x640
       - uses: actions/upload-artifact@v7
         with:
