@@ -536,16 +536,15 @@ impl Updater {
 
     /// Stages nothing itself: the staged update was downloaded and verified by the core. This hands it to the
     /// installer after a short pause, so the "Installing" state shows first.
-    fn install(
-        &self,
-        updates: &Arc<Updates>,
-        marker: std::path::PathBuf,
-        game_busy: bool,
-    ) -> Result<()> {
-        let staged = updates
-            .begin_install(game_busy)
-            .map_err(anyhow::Error::msg)?;
-        let updates = updates.clone();
+    fn install(&self) -> Result<()> {
+        let (updates, staged, marker) = {
+            let mut launcher = launcher::lock(&self.launcher)?;
+            let updates = launcher.updates();
+            let (staged, marker) = launcher
+                .begin_update_install()
+                .map_err(anyhow::Error::msg)?;
+            (updates, staged, marker)
+        };
         std::thread::spawn(move || {
             std::thread::sleep(update::INSTALL_HANDOFF_DELAY);
             let installed = std::env::current_exe()
@@ -601,24 +600,17 @@ impl Updater {
     }
 
     fn perform(&self, act: Act) -> Result<()> {
-        let (updates, channel, auto, marker, busy) = {
-            let mut launcher = launcher::lock(&self.launcher)?;
+        let (updates, channel, auto) = {
+            let launcher = launcher::lock(&self.launcher)?;
             let (channel, auto) = launcher.update_prefs();
-            let busy = launcher.game_busy();
-            (
-                launcher.updates(),
-                channel,
-                auto,
-                launcher.install_marker(),
-                busy,
-            )
+            (launcher.updates(), channel, auto)
         };
         match act {
             Act::Install | Act::Retry => {
                 self.start_check(&updates, channel, auto, true);
                 Ok(())
             }
-            Act::Restart => self.install(&updates, marker, busy),
+            Act::Restart => self.install(),
         }
     }
 
@@ -634,7 +626,6 @@ impl Updater {
             let updates = launcher.updates();
             let (channel, auto) = launcher.update_prefs();
             let busy = launcher.game_busy();
-            let marker = launcher.install_marker();
             let crashed = launcher.session().ok().and_then(|session| session.crash);
             drop(launcher);
 
@@ -659,7 +650,6 @@ impl Updater {
                 self.schedule(
                     &updates,
                     (channel, auto, busy),
-                    marker,
                     &mut last_check,
                     &mut ready_since,
                 );
@@ -673,7 +663,6 @@ impl Updater {
         &self,
         updates: &Arc<Updates>,
         (channel, auto, busy): (update::Channel, bool, bool),
-        marker: std::path::PathBuf,
         last_check: &mut Option<Instant>,
         ready_since: &mut Option<Instant>,
     ) {
@@ -698,7 +687,7 @@ impl Updater {
         let now = Instant::now();
         if update::auto_install_due(auto, updates.ready_notice_shown(), busy, now, ready_since) {
             *last_check = Some(now);
-            if let Err(error) = self.install(updates, marker, busy) {
+            if let Err(error) = self.install() {
                 eprintln!("Automatic update failed: {error:#}");
             }
         }

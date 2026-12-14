@@ -34,8 +34,6 @@ struct Controller {
     busy: AtomicBool,
     /// Numbers the searches; an answer is used only if no newer search was started.
     request: AtomicU64,
-    /// Numbers the key presses in the search box, for the delay.
-    typing: AtomicU64,
     toasts: Toasts,
     icons: Arc<Icons>,
 }
@@ -63,7 +61,6 @@ pub fn attach(app: &AppWindow, launcher: Handle) {
         data: Mutex::new(Data::default()),
         busy: AtomicBool::new(false),
         request: AtomicU64::new(0),
-        typing: AtomicU64::new(0),
         toasts: Toasts::default(),
         icons,
     });
@@ -74,7 +71,13 @@ pub fn attach(app: &AppWindow, launcher: Handle) {
     });
     state.on_query_edited({
         let controller = controller.clone();
-        move || controller.query_edited()
+        let timer = slint::Timer::default();
+        move || {
+            let controller = controller.clone();
+            timer.start(slint::TimerMode::SingleShot, SEARCH_DELAY, move || {
+                controller.search(0)
+            });
+        }
     });
     state.on_sort_changed({
         let controller = controller.clone();
@@ -106,20 +109,6 @@ impl Controller {
             _ => return,
         };
         self.search(offset);
-    }
-
-    fn query_edited(self: &Arc<Self>) {
-        let typed = self.typing.fetch_add(1, Ordering::SeqCst) + 1;
-        let controller = self.clone();
-        std::thread::spawn(move || {
-            std::thread::sleep(SEARCH_DELAY);
-            if controller.typing.load(Ordering::SeqCst) == typed {
-                let again = controller.clone();
-                let _ = controller
-                    .window
-                    .upgrade_in_event_loop(move |_| again.search(0));
-            }
-        });
     }
 
     fn page(self: &Arc<Self>, forward: bool) {

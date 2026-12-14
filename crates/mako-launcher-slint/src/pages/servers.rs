@@ -160,6 +160,8 @@ fn decode_icon(icon: &str) -> Option<SharedPixelBuffer<Rgba8Pixel>> {
 /// shared buffer until the main thread makes the row.
 #[derive(Clone)]
 struct Entry {
+    /// Position in `servers.json`, which differs from the row when the core skipped an invalid entry.
+    index: usize,
     name: String,
     address: String,
     icon: Option<SharedPixelBuffer<Rgba8Pixel>>,
@@ -169,6 +171,7 @@ struct Entry {
 impl Entry {
     fn new(saved: Saved) -> Self {
         Self {
+            index: saved.index,
             icon: saved.icon.as_deref().and_then(decode_icon),
             name: if saved.name.is_empty() {
                 saved.address.clone()
@@ -197,8 +200,8 @@ struct Controller {
     launcher: Handle,
     window: Weak<AppWindow>,
     entries: Mutex<Vec<Entry>>,
-    /// Bumped on every list change; pings of an older list stop and are ignored.
-    generation: AtomicU64,
+    /// Bumped on every list change and reload; pings and list updates of an older one are dropped.
+    generation: Arc<AtomicU64>,
     /// The index and address of the server the form edits, `None` for a new one.
     editing: Mutex<Option<(usize, String)>>,
     removing: Mutex<Option<(usize, String)>>,
@@ -213,7 +216,7 @@ pub fn attach(app: &AppWindow, launcher: Handle) {
         launcher,
         window: app.as_weak(),
         entries: Mutex::new(Vec::new()),
-        generation: AtomicU64::new(0),
+        generation: Arc::new(AtomicU64::new(0)),
         editing: Mutex::new(None),
         removing: Mutex::new(None),
         saving: AtomicBool::new(false),
@@ -241,10 +244,7 @@ pub fn attach(app: &AppWindow, launcher: Handle) {
         let controller = controller.clone();
         move |index| controller.join(usize::try_from(index).unwrap_or(usize::MAX))
     });
-    state.on_launch({
-        let controller = controller.clone();
-        move || controller.start(process::Start::Multiplayer)
-    });
+    state.on_launch(|| play::launch(process::Start::Multiplayer));
     state.on_save({
         let controller = controller.clone();
         move || controller.save()
@@ -301,23 +301,31 @@ impl Controller {
 
     /// Reads the list from the game's folder and pings it. Called each time the page opens.
     fn reload(self: &Arc<Self>) {
+        let generation = self.generation.fetch_add(1, Ordering::SeqCst) + 1;
         let controller = self.clone();
         std::thread::spawn(move || {
             let saved = servers::load(servers::game_config_dir().as_deref());
-            controller.show(saved);
+            controller.show(generation, saved);
         });
     }
 
-    /// Replaces the list, shows it with "Checking…" and starts pinging it.
-    fn show(self: &Arc<Self>, saved: Vec<Saved>) {
+    /// Replaces the list, shows it with "Checking…" and starts pinging it. Dropped when a newer reload or change
+    /// has started since `generation` was taken, so an older list never lands last.
+    fn show(self: &Arc<Self>, generation: u64, saved: Vec<Saved>) {
         let list: Vec<Entry> = saved.into_iter().map(Entry::new).collect();
-        let generation = self.generation.fetch_add(1, Ordering::SeqCst) + 1;
         let addresses: Arc<Vec<String>> =
             Arc::new(list.iter().map(|entry| entry.address.clone()).collect());
-        if let Ok(mut entries) = self.entries.lock() {
-            entries.clone_from(&list);
+        match self.entries.lock() {
+            Ok(mut entries) if self.generation.load(Ordering::SeqCst) == generation => {
+                entries.clone_from(&list);
+            }
+            _ => return,
         }
+        let current = self.generation.clone();
         let _ = self.window.upgrade_in_event_loop(move |app| {
+            if current.load(Ordering::SeqCst) != generation {
+                return;
+            }
             let rows: Vec<ServerRow> = list.iter().map(Entry::row).collect();
             app.global::<ServersState>()
                 .set_rows(ModelRc::new(VecModel::from(rows)));
@@ -391,18 +399,18 @@ impl Controller {
             self.toast(LOCKED_TEXT);
             return;
         }
-        let current = index.and_then(|index| self.entry(index).map(|entry| (index, entry)));
+        let current = index.and_then(|index| self.entry(index));
         if index.is_some() && current.is_none() {
             return;
         }
         let (title, name, address) = match &current {
-            Some((_, entry)) => ("Edit server", entry.name.as_str(), entry.address.as_str()),
+            Some(entry) => ("Edit server", entry.name.as_str(), entry.address.as_str()),
             None => ("Add server", "", ""),
         };
         if let Ok(mut editing) = self.editing.lock() {
             *editing = current
                 .as_ref()
-                .map(|(index, entry)| (*index, entry.address.clone()));
+                .map(|entry| (entry.index, entry.address.clone()));
         }
         if let Some(app) = self.window.upgrade() {
             let state = app.global::<ServersState>();
@@ -455,13 +463,13 @@ impl Controller {
             });
             controller.saving.store(false, Ordering::SeqCst);
             match result {
-                Ok(saved) => {
+                Ok((generation, saved)) => {
                     let _ = controller.window.upgrade_in_event_loop(|app| {
                         let state = app.global::<ServersState>();
                         state.set_form_busy(false);
                         state.set_form_open(false);
                     });
-                    controller.show(saved);
+                    controller.show(generation, saved);
                     controller.toast(if editing.is_some() {
                         "Server saved."
                     } else {
@@ -482,7 +490,7 @@ impl Controller {
             return;
         };
         if let Ok(mut removing) = self.removing.lock() {
-            *removing = Some((index, entry.address.clone()));
+            *removing = Some((entry.index, entry.address.clone()));
         }
         if let Some(app) = self.window.upgrade() {
             let state = app.global::<ServersState>();
@@ -524,13 +532,13 @@ impl Controller {
             let result = controller.change(|dir| servers::remove(dir, index, &address));
             controller.saving.store(false, Ordering::SeqCst);
             match result {
-                Ok(saved) => {
+                Ok((generation, saved)) => {
                     let _ = controller.window.upgrade_in_event_loop(|app| {
                         let state = app.global::<ServersState>();
                         state.set_remove_busy(false);
                         state.set_remove_open(false);
                     });
-                    controller.show(saved);
+                    controller.show(generation, saved);
                     controller.toast("Server removed.");
                 }
                 Err(error) => {
@@ -543,9 +551,12 @@ impl Controller {
         });
     }
 
-    /// Runs one change of the list file and returns the list as it is afterwards. Refused while the game runs or
-    /// starts, as in the Tauri launcher.
-    fn change(&self, change: impl FnOnce(&std::path::Path) -> Result<()>) -> Result<Vec<Saved>> {
+    /// Runs one change of the list file and returns the list as it is afterwards, with the generation to show it
+    /// under. Refused while the game runs or starts, as in the Tauri launcher.
+    fn change(
+        &self,
+        change: impl FnOnce(&std::path::Path) -> Result<()>,
+    ) -> Result<(u64, Vec<Saved>)> {
         if launcher::lock(&self.launcher)?.busy() {
             bail!(LOCKED_TEXT);
         }
@@ -553,47 +564,14 @@ impl Controller {
             bail!("The game settings folder was not found.");
         };
         change(&dir)?;
-        Ok(servers::load(Some(&dir)))
+        let saved = servers::load(Some(&dir));
+        Ok((self.generation.fetch_add(1, Ordering::SeqCst) + 1, saved))
     }
 
-    fn join(self: &Arc<Self>, index: usize) {
+    fn join(&self, index: usize) {
         if let Some(entry) = self.entry(index) {
-            self.start(process::Start::Join(entry.address));
+            play::launch(process::Start::Join(entry.address));
         }
-    }
-
-    /// Starts the game, in the multiplayer screen or straight into a server. The same steps as the Play page's
-    /// button: sign-in first, then the slow checks on a worker thread, then the window closes while the game runs.
-    fn start(self: &Arc<Self>, start: process::Start) {
-        let window = Arc::new(play::Window(self.window.clone()));
-        let controller = self.clone();
-        std::thread::spawn(move || {
-            let signed_out = launcher::lock(&controller.launcher)
-                .and_then(|mut launcher| launcher.snapshot())
-                .is_ok_and(|snapshot| {
-                    let account = &snapshot.account;
-                    !account.dev_build
-                        && account.available
-                        && !matches!(
-                            account.phase,
-                            mako_launcher_core::account::Phase::SignedIn { .. }
-                        )
-                });
-            if signed_out {
-                controller.toast("Sign in with a Microsoft account to play.");
-                return;
-            }
-            match launcher::start(&controller.launcher, start) {
-                Ok((_, true)) => {
-                    let watched = controller.launcher.clone();
-                    process::close_until_exit(window, move || {
-                        launcher::lock(&watched).is_ok_and(|mut launcher| launcher.running())
-                    });
-                }
-                Ok((_, false)) => {}
-                Err(error) => controller.toast(&format!("{error:#}")),
-            }
-        });
     }
 }
 
@@ -669,6 +647,17 @@ pub fn fixture(app: &AppWindow, name: &str) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_entry_keeps_its_place_in_the_file() {
+        let entry = Entry::new(Saved {
+            index: 3,
+            name: "Practice".into(),
+            address: "practice.example".into(),
+            icon: None,
+        });
+        assert_eq!(entry.index, 3);
+    }
 
     #[test]
     fn player_counts_get_thousands_separators() {

@@ -925,7 +925,11 @@ fn check_for_updates(app: tauri::AppHandle, state: State<'_, Mutex<Launcher>>) -
 }
 
 fn install_staged(app: &tauri::AppHandle, launcher: &mut Launcher) -> Result<()> {
-    let running = launcher.launch_in_progress || launcher.process.status()?.running;
+    let running = launcher.launch_in_progress
+        || launcher.import_in_progress
+        || launcher.quick_setup.running()
+        || launcher.downloader.running()
+        || launcher.process.status()?.running;
     let updates = launcher.updates.clone();
     let staged = updates.begin_install(running).map_err(anyhow::Error::msg)?;
     let marker = launcher.config_path.with_file_name(update::INSTALL_MARKER);
@@ -1013,6 +1017,9 @@ fn spawn_update_scheduler(app: tauri::AppHandle) {
                 let auto = launcher.preferences.auto_update;
                 let notice_shown = launcher.updates.ready_notice_shown();
                 let game_busy = launcher.launch_in_progress
+                    || launcher.import_in_progress
+                    || launcher.quick_setup.running()
+                    || launcher.downloader.running()
                     || (auto
                         && notice_shown
                         && launcher.process.status().map_or(true, |s| s.running));
