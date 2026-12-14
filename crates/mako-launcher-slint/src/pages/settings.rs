@@ -6,6 +6,8 @@
 
 mod model;
 
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 
 use anyhow::{Result, bail};
@@ -32,17 +34,37 @@ struct Controller {
     window: Weak<AppWindow>,
     /// The model on screen: the "Start in" and "Graphics API" controls send an index, this maps it back.
     shown: Mutex<Option<Model>>,
-    /// Saves run one after the other, in the order the player made them.
-    writes: Mutex<()>,
+    /// Saves and refreshes go to one worker thread, so they run in the order the player made them.
+    jobs: Sender<Job>,
+    /// Changes sent to the worker and not finished yet.
+    pending: AtomicUsize,
+}
+
+enum Job {
+    Refresh { clear_feedback: bool },
+    Change(Change),
+}
+
+/// Runs the jobs one at a time, in the order they arrive, until every sender is gone.
+fn work<T>(jobs: Receiver<T>, mut run: impl FnMut(T)) {
+    for job in jobs {
+        run(job);
+    }
 }
 
 /// Connects the page to the launcher state. Call once, on the main thread, before the event loop starts.
 pub fn attach(app: &AppWindow, launcher: Handle) {
+    let (jobs, queue) = mpsc::channel();
     let controller = Arc::new(Controller {
         launcher,
         window: app.as_weak(),
         shown: Mutex::new(None),
-        writes: Mutex::new(()),
+        jobs,
+        pending: AtomicUsize::new(0),
+    });
+    std::thread::spawn({
+        let controller = controller.clone();
+        move || work(queue, |job| controller.run(job))
     });
     let state = app.global::<SettingsState>();
     state.on_refresh({
@@ -126,22 +148,35 @@ pub fn attach(app: &AppWindow, launcher: Handle) {
 }
 
 impl Controller {
-    /// Reads the preferences and the saved servers and shows them. Runs when the page opens.
-    fn refresh(self: &Arc<Self>) {
-        let controller = self.clone();
-        std::thread::spawn(move || {
-            controller.show_feedback(TONE_NONE, "");
-            if let Ok(preferences) = controller.preferences() {
-                controller.show(&preferences, true);
+    /// Reads the preferences and the saved servers and shows them. Runs when the page opens. Feedback of a save
+    /// that is still queued is kept.
+    fn refresh(&self) {
+        let clear_feedback = self.pending.load(Ordering::Acquire) == 0;
+        let _ = self.jobs.send(Job::Refresh { clear_feedback });
+    }
+
+    fn run(&self, job: Job) {
+        match job {
+            Job::Refresh { clear_feedback } => {
+                if clear_feedback {
+                    self.show_feedback(TONE_NONE, "");
+                }
+                if let Ok(preferences) = self.preferences() {
+                    self.show(&preferences, true);
+                }
             }
-        });
+            Job::Change(change) => {
+                self.save(&change);
+                self.pending.fetch_sub(1, Ordering::AcqRel);
+            }
+        }
     }
 
     fn preferences(&self) -> Result<Preferences> {
         Ok(launcher::lock(&self.launcher)?.snapshot()?.preferences)
     }
 
-    fn change(self: &Arc<Self>, change: Change) {
+    fn change(&self, change: Change) {
         if let Err(message) = change.check() {
             self.show_feedback(TONE_ERROR, message);
             self.mark_name(true);
@@ -150,38 +185,39 @@ impl Controller {
         if matches!(change, Change::PlayerName(_)) {
             self.mark_name(false);
         }
-        let controller = self.clone();
-        std::thread::spawn(move || {
-            let Ok(_order) = controller.writes.lock() else {
-                return;
-            };
-            // Nothing to save: the web launcher stays silent too.
-            if controller
-                .preferences()
-                .is_ok_and(|saved| !change.changes(&saved))
-            {
-                return;
+        self.pending.fetch_add(1, Ordering::AcqRel);
+        if self.jobs.send(Job::Change(change)).is_err() {
+            self.pending.fetch_sub(1, Ordering::AcqRel);
+        }
+    }
+
+    fn save(&self, change: &Change) {
+        // Nothing to save: the web launcher stays silent too.
+        if self
+            .preferences()
+            .is_ok_and(|saved| !change.changes(&saved))
+        {
+            return;
+        }
+        self.show_feedback(TONE_NONE, "Saving…");
+        let result = launcher::lock(&self.launcher)
+            .and_then(|mut launcher| launcher.change_preferences(|next| change.apply(next)));
+        match result {
+            Ok(preferences) => {
+                self.show(&preferences, false);
+                self.show_feedback(TONE_SAVED, "Saved.");
             }
-            controller.show_feedback(TONE_NONE, "Saving…");
-            let result = launcher::lock(&controller.launcher)
-                .and_then(|mut launcher| launcher.change_preferences(|next| change.apply(next)));
-            match result {
-                Ok(preferences) => {
-                    controller.show(&preferences, false);
-                    controller.show_feedback(TONE_SAVED, "Saved.");
+            Err(error) => {
+                // Put the controls back to what is saved.
+                if let Ok(preferences) = self.preferences() {
+                    self.show(&preferences, false);
                 }
-                Err(error) => {
-                    // Put the controls back to what is saved.
-                    if let Ok(preferences) = controller.preferences() {
-                        controller.show(&preferences, false);
-                    }
-                    controller.show_feedback(
-                        TONE_ERROR,
-                        &format!("Could not save {}. {error:#}", change.label()),
-                    );
-                }
+                self.show_feedback(
+                    TONE_ERROR,
+                    &format!("Could not save {}. {error:#}", change.label()),
+                );
             }
-        });
+        }
     }
 
     fn show(&self, preferences: &Preferences, with_name: bool) {
@@ -309,4 +345,29 @@ pub fn fixture(app: &AppWindow, name: &str) -> Result<()> {
         state.set_name_invalid(true);
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn jobs_run_one_at_a_time_in_the_order_they_were_sent() {
+        let (sender, queue) = mpsc::channel();
+        let worker = std::thread::spawn(move || {
+            let mut seen = Vec::new();
+            work(queue, |job: usize| {
+                if job.is_multiple_of(100) {
+                    std::thread::yield_now();
+                }
+                seen.push(job);
+            });
+            seen
+        });
+        for job in 0..1000 {
+            sender.send(job).unwrap();
+        }
+        drop(sender);
+        assert_eq!(worker.join().unwrap(), (0..1000).collect::<Vec<_>>());
+    }
 }
