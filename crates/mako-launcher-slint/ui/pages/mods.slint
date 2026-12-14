@@ -1,1 +1,190 @@
-export component ModsPage inherits Rectangle {}
+import { Theme } from "../theme.slint";
+import { Button, Dropdown, ListItem, ListNote, ListRow, PageToast, SearchBox } from "../list.slint";
+
+/// What the Mods page shows and asks for. Rust sets the properties (`src/pages/mods.rs`) and handles the callbacks.
+export global ModsState {
+    in property <[ListRow]> rows;
+    in property <string> count-text;
+    in property <string> note: "Loading mods...";
+    in property <bool> busy;
+    in property <string> toast;
+    in property <[string]> category-options: ["All categories"];
+    in-out property <int> category-index;
+    in property <bool> category-visible;
+    in-out property <string> query;
+    in-out property <int> state-index;
+    in-out property <int> sort-index;
+    in-out property <bool> add-open;
+    in-out property <string> add-path;
+
+    /// The page was opened: load the catalog again.
+    callback opened();
+    /// The search text or a drop-down changed.
+    callback changed();
+    /// The button of the row at this position was pressed.
+    callback action(int);
+    /// The player asked to add the `.mpk` file at this path.
+    callback add(string);
+}
+
+export component ModsPage inherits Rectangle {
+    init => { ModsState.opened(); }
+
+    Flickable {
+        content-width: root.width;
+        content-height: content.preferred-height;
+
+        content := VerticalLayout {
+            width: root.width;
+            padding-top: 0.5 * Theme.rem;
+            padding-bottom: 1.5 * Theme.rem;
+            spacing: 1.5 * Theme.rem;
+
+            // The Peakstone banner.
+            Rectangle {
+                height: 6.5 * Theme.rem;
+                border-radius: Theme.radius-lg;
+                border-width: 1px;
+                border-color: Theme.edge;
+                background: #060a13;
+                clip: true;
+
+                Image {
+                    width: parent.width;
+                    height: parent.height;
+                    source: @image-url("../../../../launcher/assets/peakstone/summit-night.png");
+                    image-fit: cover;
+                    image-rendering: pixelated;
+                }
+                Rectangle {
+                    background: @linear-gradient(90deg, #060a13eb 0%, #060a138c 45%, #060a1333 100%);
+                }
+                Image {
+                    x: 1.25 * Theme.rem;
+                    y: (parent.height - self.height) / 2;
+                    width: 3.5 * Theme.rem;
+                    height: 3.5 * Theme.rem;
+                    source: @image-url("../../../../launcher/assets/peakstone/icon.svg");
+                    image-rendering: pixelated;
+                }
+                Text {
+                    x: 5.75 * Theme.rem;
+                    y: 1.75 * Theme.rem;
+                    text: "Peakstone";
+                    color: Theme.text;
+                    font-family: Theme.brand-font;
+                    font-size: 1.75 * Theme.rem;
+                    font-weight: Theme.semibold;
+                    accessible-role: text;
+                }
+                Text {
+                    x: 5.75 * Theme.rem;
+                    y: 4 * Theme.rem;
+                    text: "The mod marketplace for Mako Client.";
+                    color: Theme.soft;
+                    font-size: 0.9375 * Theme.rem;
+                }
+                Button {
+                    x: parent.width - self.width - 1.25 * Theme.rem;
+                    y: (parent.height - self.height) / 2;
+                    label: "Add mod";
+                    accent: true;
+                    enabled: !ModsState.busy;
+                    clicked => { ModsState.add-open = !ModsState.add-open; }
+                }
+            }
+
+            // The path of an own mod. The web launcher has a file chooser and drag and drop; Slint has neither.
+            if ModsState.add-open: Rectangle {
+                height: 2.75 * Theme.rem;
+
+                HorizontalLayout {
+                    spacing: Theme.rem;
+
+                    path := SearchBox {
+                        placeholder: "Path to a .mpk file";
+                        text <=> ModsState.add-path;
+                    }
+                    Button {
+                        label: "Add";
+                        accent: true;
+                        enabled: !ModsState.busy && path.text != "";
+                        clicked => { ModsState.add(path.text); }
+                    }
+                }
+            }
+
+            // Search and filters.
+            HorizontalLayout {
+                alignment: start;
+                spacing: Theme.rem;
+
+                VerticalLayout {
+                    alignment: end;
+
+                    SearchBox {
+                        width: 26 * Theme.rem;
+                        placeholder: "Search mods";
+                        text <=> ModsState.query;
+                        edited => { ModsState.changed(); }
+                    }
+                }
+                Dropdown {
+                    label: "Show";
+                    box-width: 10 * Theme.rem;
+                    options: ["All mods", "Installed", "Not installed", "Updates available"];
+                    index: ModsState.state-index;
+                    selected(i) => {
+                        ModsState.state-index = i;
+                        ModsState.changed();
+                    }
+                }
+                if ModsState.category-visible: Dropdown {
+                    label: "Category";
+                    box-width: 10 * Theme.rem;
+                    options: ModsState.category-options;
+                    index: ModsState.category-index;
+                    selected(i) => {
+                        ModsState.category-index = i;
+                        ModsState.changed();
+                    }
+                }
+                Dropdown {
+                    label: "Sort by";
+                    box-width: 12 * Theme.rem;
+                    options: ["Peakstone order", "Name A to Z", "Name Z to A", "Author", "Installed first"];
+                    index: ModsState.sort-index;
+                    selected(i) => {
+                        ModsState.sort-index = i;
+                        ModsState.changed();
+                    }
+                }
+            }
+
+            if ModsState.count-text != "": Text {
+                text: ModsState.count-text;
+                color: Theme.muted;
+                font-size: 0.8125 * Theme.rem;
+            }
+            if ModsState.note != "": ListNote {
+                text: ModsState.note;
+            }
+            VerticalLayout {
+                for row[i] in ModsState.rows: ListItem {
+                    entry: row;
+                    busy: ModsState.busy;
+                    action => { ModsState.action(i); }
+                }
+                if ModsState.rows.length > 0: Rectangle {
+                    height: 1px;
+                    background: Theme.edge;
+                }
+            }
+        }
+    }
+
+    if ModsState.toast != "": PageToast {
+        x: (root.width - self.width) / 2;
+        text: ModsState.toast;
+    }
+}

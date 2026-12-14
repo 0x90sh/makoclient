@@ -2,12 +2,14 @@ import { Theme } from "theme.slint";
 import { AccountState, AccountChip, AccountMenu, SignInDialog } from "accounts.slint";
 import { UpdateState, CrashState, PillKind, UpdatePill, UpdateToast, CrashDialog } from "updates.slint";
 import { PlayPage, PlayState } from "pages/play.slint";
-import { ModsPage } from "pages/mods.slint";
-import { PacksPage } from "pages/packs.slint";
+import { ImportState, ImportDialog, ImportHint } from "pages/import.slint";
+import { QuickSetupState, QuickSetupDialog } from "pages/quick_setup.slint";
+import { ModsPage, ModsState } from "pages/mods.slint";
+import { PacksPage, PacksState } from "pages/packs.slint";
 import { ServersPage, ServersState, Reach, ServerRow } from "pages/servers.slint";
 import { SettingsPage } from "pages/settings.slint";
 
-export { Theme, PlayState, AccountState, ServersState, Reach, ServerRow, UpdateState, CrashState, PillKind }
+export { Theme, PlayState, AccountState, ServersState, Reach, ServerRow, ModsState, PacksState, ImportState, QuickSetupState, UpdateState, CrashState, PillKind }
 
 export enum Page { play, mods, packs, servers, settings }
 
@@ -270,6 +272,11 @@ export component AppWindow inherits Window {
             window-height: root.height;
         }
         if root.page == Page.settings: SettingsPage { }
+
+        if root.page == Page.play && ImportState.hint-visible && !ImportState.dialog-open && !QuickSetupState.dialog-open: ImportHint {
+            x: Theme.rem;
+            y: Theme.rem;
+        }
     }
 
     footer := Rectangle {
@@ -335,6 +342,10 @@ export component AppWindow inherits Window {
         x: (root.width - self.width) / 2;
         y: Theme.bar + 0.5 * Theme.rem;
     }
+
+    if ImportState.dialog-open: ImportDialog { }
+
+    if QuickSetupState.dialog-open: QuickSetupDialog { }
 
     Rectangle {
         border-width: 1px;
