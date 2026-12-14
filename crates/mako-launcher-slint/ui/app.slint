@@ -1,12 +1,14 @@
 import { Theme } from "theme.slint";
 import { AccountState, AccountChip, AccountMenu, SignInDialog } from "accounts.slint";
 import { PlayPage, PlayState } from "pages/play.slint";
+import { ImportState, ImportDialog, ImportHint } from "pages/import.slint";
+import { QuickSetupState, QuickSetupDialog } from "pages/quick_setup.slint";
 import { ModsPage } from "pages/mods.slint";
 import { PacksPage } from "pages/packs.slint";
 import { ServersPage } from "pages/servers.slint";
 import { SettingsPage } from "pages/settings.slint";
 
-export { Theme, PlayState, AccountState }
+export { Theme, PlayState, AccountState, ImportState, QuickSetupState }
 
 export enum Page { play, mods, packs, servers, settings }
 
@@ -266,6 +268,11 @@ export component AppWindow inherits Window {
         if root.page == Page.packs: PacksPage { }
         if root.page == Page.servers: ServersPage { }
         if root.page == Page.settings: SettingsPage { }
+
+        if root.page == Page.play && ImportState.hint-visible && !ImportState.dialog-open && !QuickSetupState.dialog-open: ImportHint {
+            x: Theme.rem;
+            y: Theme.rem;
+        }
     }
 
     footer := Rectangle {
@@ -319,6 +326,10 @@ export component AppWindow inherits Window {
     if AccountState.dialog-open: SignInDialog {
         close => { AccountState.dialog-open = false; }
     }
+
+    if ImportState.dialog-open: ImportDialog { }
+
+    if QuickSetupState.dialog-open: QuickSetupDialog { }
 
     Rectangle {
         border-width: 1px;

@@ -45,6 +45,9 @@ jobs:
           for state in signed-out account-menu-open several-accounts sign-in-dialog sign-in-browser sign-in-waiting sign-in-failed beta-locked dev; do
             target/debug/mako-launcher-slint --screenshot "shots/play-$state.png" --page play --state "$state"
           done
+          for state in import-dialog import-importing import-done import-error import-empty import-hint quick-intro quick-battery quick-running quick-done quick-failed-api quick-error; do
+            target/debug/mako-launcher-slint --screenshot "shots/$state.png" --page play --state "$state"
+          done
       - uses: actions/upload-artifact@v7
         with:
           name: launcher-slint-shots

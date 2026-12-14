@@ -11,7 +11,9 @@ anyhow.workspace = true
 dirs = "7"
 mako-assets.workspace = true
 mako-auth.workspace = true
+mako-import.workspace = true
 mako-launcher-core.workspace = true
+mako-sysmem.workspace = true
 base64.workspace = true
 png.workspace = true
 slint = { version = "1.19.1", default-features = false, features = [

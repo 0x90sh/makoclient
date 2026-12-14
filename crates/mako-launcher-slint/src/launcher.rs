@@ -11,7 +11,11 @@ use anyhow::{Context, Result, bail};
 use mako_launcher_core::account::{self, Accounts};
 use mako_launcher_core::preferences::{self, Preferences};
 use mako_launcher_core::process::{self, ClientProcess, Session};
-use mako_launcher_core::{client_binary, crash, download, keychain, link, versions};
+use mako_launcher_core::quick_setup::QuickSetup;
+use mako_launcher_core::{client_binary, crash, download, import, keychain, link, versions};
+
+mod setup;
+pub use setup::{QuickSetupView, start_quick_setup};
 
 /// The folder name under the per-user config, cache and log folders. The Tauri launcher uses the same one, so
 /// players who update keep their preferences and accounts.
@@ -37,6 +41,8 @@ pub struct Launcher {
     launch_in_progress: bool,
     accounts: Arc<Accounts>,
     minecraft_dir: PathBuf,
+    import_in_progress: bool,
+    quick_setup: Arc<QuickSetup>,
 }
 
 /// The state shared by the event loop, the worker threads and the window watcher.
@@ -96,6 +102,7 @@ impl Launcher {
             Some(folders.config.join("accounts.json")),
             Some(folders.config.join("entitlements.json")),
         ));
+        import::set_launcher_minecraft_dir(folders.config.join("minecraft"));
         let launcher = Self::with_parts(&folders, client_path()?, accounts.clone())?;
         accounts.restore();
         Ok(launcher)
@@ -120,6 +127,8 @@ impl Launcher {
                 .with_exit_notes(crash::client_dir().map(|dir| dir.join("telemetry"))),
             launch_in_progress: false,
             accounts,
+            import_in_progress: false,
+            quick_setup: Arc::new(QuickSetup::default()),
         })
     }
 
@@ -221,8 +230,14 @@ impl Launcher {
         if self.launch_in_progress || self.process.status()?.running {
             bail!("The client is already starting or running.");
         }
+        if self.import_in_progress {
+            bail!("Wait for the settings import to finish.");
+        }
+        if self.quick_setup.running() {
+            bail!("Wait for Quick setup to finish.");
+        }
         // Later steps add their waits here, as `start_client` in the Tauri launcher has: a launcher update that is
-        // installing, a settings import, Quick setup and the game files download.
+        // installing and the game files download.
         self.launch_in_progress = true;
         Ok((
             self.accounts.clone(),

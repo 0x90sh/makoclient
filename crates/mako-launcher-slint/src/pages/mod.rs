@@ -1,9 +1,12 @@
+mod import;
 mod mods;
 mod packs;
 mod play;
+mod quick_setup;
 mod servers;
 mod settings;
 
+use crate::launcher::Handle;
 use crate::{AppWindow, Page};
 
 const ALL: [(&str, Page); 5] = [
@@ -14,7 +17,14 @@ const ALL: [(&str, Page); 5] = [
     (settings::NAME, Page::Settings),
 ];
 
-pub use play::{attach, show as show_window};
+pub use play::show as show_window;
+
+/// Connects every page to the launcher state. Call once, on the main thread, before the event loop starts.
+pub fn attach(app: &AppWindow, launcher: Handle) {
+    play::attach(app, launcher.clone());
+    import::attach(app, launcher.clone());
+    quick_setup::attach(app, launcher);
+}
 
 pub fn names() -> Vec<&'static str> {
     ALL.iter().map(|(name, _)| *name).collect()
@@ -31,6 +41,8 @@ pub fn init(app: &AppWindow) {
 /// Puts a page into a fixed state for the screenshot mode.
 pub fn fixture(app: &AppWindow, page: Page, state: &str) -> anyhow::Result<()> {
     match page {
+        Page::Play if state.starts_with("import-") => import::fixture(app, state),
+        Page::Play if state.starts_with("quick-") => quick_setup::fixture(app, state),
         Page::Play => play::fixture(app, state),
         _ => anyhow::bail!("this page has no --state fixtures yet"),
     }
