@@ -42,6 +42,10 @@ pub fn init(app: &AppWindow) {
 
 /// Puts a page into a fixed state for the screenshot mode.
 pub fn fixture(app: &AppWindow, page: Page, state: &str) -> anyhow::Result<()> {
+    // The update pill, its notices and the crash dialog are part of the window, not of a page.
+    if let Some(result) = crate::updates::fixture(app, state) {
+        return result;
+    }
     match page {
         Page::Play if state.starts_with("import-") => import::fixture(app, state),
         Page::Play if state.starts_with("quick-") => quick_setup::fixture(app, state),
