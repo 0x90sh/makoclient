@@ -26,6 +26,15 @@ pub struct Snapshot {
     pub session: Session,
     pub warning: Option<String>,
     pub account: account::View,
+    pub files: Files,
+}
+
+/// The Minecraft files, as the Tauri launcher's `GameFilesView` has them.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Files {
+    /// The last check found the files, or none are needed.
+    pub ready: bool,
+    pub progress: download::Progress,
 }
 
 pub struct Launcher {
@@ -38,6 +47,8 @@ pub struct Launcher {
     launch_in_progress: bool,
     accounts: Arc<Accounts>,
     minecraft_dir: PathBuf,
+    downloader: Arc<download::VersionInstaller>,
+    game_files_ready: bool,
     updates: Arc<Updates>,
     updated_to: Option<String>,
 }
@@ -125,6 +136,8 @@ impl Launcher {
                 .with_exit_notes(crash::client_dir().map(|dir| dir.join("telemetry"))),
             launch_in_progress: false,
             accounts,
+            downloader: Arc::default(),
+            game_files_ready: false,
             // `open` replaces this with the real updater; without it the launcher never checks for updates.
             updates: Arc::new(Updates::new(None, false, crate::VERSION.to_owned())),
             updated_to: None,
@@ -139,11 +152,20 @@ impl Launcher {
             session: self.process.status()?,
             warning: self.warning.clone(),
             account: self.accounts.view(),
+            files: Files {
+                ready: self.game_files_ready,
+                progress: self.downloader.progress(),
+            },
         })
     }
 
     pub fn running(&mut self) -> bool {
         self.process.status().is_ok_and(|session| session.running)
+    }
+
+    /// True while a start is being prepared or the game runs: the saved server list must not change then.
+    pub fn busy(&mut self) -> bool {
+        self.launch_in_progress || self.running()
     }
 
     pub fn log_path(&self) -> PathBuf {
@@ -281,8 +303,10 @@ impl Launcher {
         if self.launch_in_progress || self.process.status()?.running {
             bail!("The client is already starting or running.");
         }
-        // Later steps add their waits here, as `start_client` in the Tauri launcher has: a settings import,
-        // Quick setup and the game files download.
+        // Later steps add their waits here, as `start_client` in the Tauri launcher has: a settings import and Quick setup.
+        if self.downloader.running() {
+            bail!("Wait for the Minecraft files to finish downloading.");
+        }
         self.launch_in_progress = true;
         Ok((
             self.accounts.clone(),
@@ -294,6 +318,32 @@ impl Launcher {
     fn needs_game_files(&self) -> bool {
         !(account::DEV_BUILD && self.preferences.checker)
     }
+}
+
+/// Checks the files of the selected version and starts the download when they are missing, as the Tauri
+/// `ensure_game_files` command does. True when the game can start now. Blocks while it reads the disk.
+pub fn ensure_game_files(handle: &Handle) -> Result<bool> {
+    let (own_dir, version_id) = {
+        let launcher = lock(handle)?;
+        (
+            launcher.minecraft_dir.clone(),
+            launcher.preferences.game_version.clone(),
+        )
+    };
+    let files = resolve_game_files(&own_dir, &version_id);
+    let mut launcher = lock(handle)?;
+    let missing = files == download::GameFiles::Missing && launcher.needs_game_files();
+    launcher.game_files_ready = !missing;
+    if missing && !launcher.downloader.running() {
+        launcher.downloader.start(own_dir, version_id)?;
+    }
+    Ok(!missing)
+}
+
+/// Asks the running download to stop. It ends within a chunk or two.
+pub fn cancel_download(handle: &Handle) -> Result<()> {
+    lock(handle)?.downloader.cancel();
+    Ok(())
 }
 
 /// Starts the client. The slow checks (the sign-in session and the game files) run without the lock.
@@ -313,7 +363,6 @@ pub fn start(handle: &Handle, start: process::Start) -> Result<(Snapshot, bool)>
         download::GameFiles::Own(dir) => Some(dir),
         download::GameFiles::Existing => None,
         download::GameFiles::Missing if !launcher.needs_game_files() => None,
-        // The download itself is step 7; until then the player gets the same words as the Tauri launcher.
         download::GameFiles::Missing => bail!(
             "The Minecraft {version_id} files are missing. Press Play again to download them."
         ),

@@ -4,18 +4,20 @@
 //! preference, the sign-in check) runs on a worker thread and sends its result back with `upgrade_in_event_loop`.
 
 mod accounts;
+mod files;
 mod model;
 
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anyhow::{Result, bail};
+use mako_launcher_core::download::Progress;
 use mako_launcher_core::process::{self, Session, WindowControl};
 use mako_launcher_core::versions;
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel, Weak};
 
-use crate::launcher::{self, Handle, Snapshot};
+use crate::launcher::{self, Files, Handle, Snapshot};
 use crate::ui::{AccountState, AppWindow, LaunchPhase, Page, PlayState, VersionCard};
 use model::{Model, Pending, Phase, Ui};
 
@@ -59,6 +61,9 @@ struct Controller {
     last: Mutex<Option<Snapshot>>,
     shown: Mutex<Option<Model>>,
     toasts: Arc<AtomicU64>,
+    speed: Mutex<files::Speed>,
+    /// Play was pressed and the files were missing: the game starts when the download finishes.
+    launch_after_download: AtomicBool,
 }
 
 /// Connects the page to the launcher state. Call once, on the main thread, before the event loop starts.
@@ -70,6 +75,8 @@ pub fn attach(app: &AppWindow, launcher: Handle) {
         last: Mutex::new(None),
         shown: Mutex::new(None),
         toasts: Arc::new(AtomicU64::new(0)),
+        speed: Mutex::new(files::Speed::default()),
+        launch_after_download: AtomicBool::new(false),
     });
     let state = app.global::<PlayState>();
     state.on_launch({
@@ -104,10 +111,16 @@ pub fn attach(app: &AppWindow, launcher: Handle) {
             }
         }
     });
-    // Hooks for later steps: "Changelog" opens the build dialog (Settings step); the files download (step 7)
-    // fills `files-*` and handles `cancel-download`.
+    // Hook for a later step: "Changelog" opens the build dialog (Settings step).
     state.on_open_changelog(|| {});
-    state.on_cancel_download(|| {});
+    state.on_cancel_download({
+        let controller = controller.clone();
+        move || controller.cancel_download()
+    });
+    state.on_retry_download({
+        let controller = controller.clone();
+        move || controller.launch()
+    });
     accounts::attach(&controller, app);
     controller.watch();
 }
@@ -136,8 +149,28 @@ impl Controller {
             .lock()
             .ok()
             .and_then(|mut last| last.replace(snapshot.clone()));
+        let speed = self.speed.lock().map_or(0.0, |mut speed| {
+            speed.update(&snapshot.files.progress, Instant::now())
+        });
+        if let Ok(mut ui) = self.ui.lock() {
+            ui.files_speed = speed as u64;
+        }
         self.render();
         self.follow_sign_in(before.as_ref(), &snapshot);
+        self.follow_download(before.as_ref(), &snapshot);
+    }
+
+    /// Starts the game when the download Play asked for has finished; drops the wish when it ended any other way.
+    fn follow_download(self: &Arc<Self>, before: Option<&Snapshot>, now: &Snapshot) {
+        if !before.is_some_and(|before| files::running(&before.files.progress))
+            || files::running(&now.files.progress)
+        {
+            return;
+        }
+        let wanted = self.launch_after_download.swap(false, Ordering::AcqRel);
+        if wanted && matches!(now.files.progress, Progress::Finished(_)) {
+            self.launch();
+        }
     }
 
     fn render(&self) {
@@ -247,7 +280,24 @@ impl Controller {
         }
         let window = Arc::new(Window(self.window.clone()));
         let watched = self.launcher.clone();
+        let controller = self.clone();
         self.work(Pending::Launching, move |handle| {
+            // Set first so a download that finishes at once still finds the wish.
+            controller
+                .launch_after_download
+                .store(true, Ordering::Release);
+            match launcher::ensure_game_files(handle) {
+                Ok(true) => controller
+                    .launch_after_download
+                    .store(false, Ordering::Release),
+                Ok(false) => return Ok(None),
+                Err(error) => {
+                    controller
+                        .launch_after_download
+                        .store(false, Ordering::Release);
+                    return Err(error);
+                }
+            }
             let (_, close) = launcher::start(handle, process::Start::Multiplayer)?;
             if close {
                 process::close_until_exit(window, move || {
@@ -256,6 +306,17 @@ impl Controller {
             }
             Ok(None)
         });
+    }
+
+    fn cancel_download(self: &Arc<Self>) {
+        self.launch_after_download.store(false, Ordering::Release);
+        let controller = self.clone();
+        std::thread::spawn(
+            move || match launcher::cancel_download(&controller.launcher) {
+                Ok(()) => controller.toast("Download cancelled."),
+                Err(error) => controller.set_ui(|ui| ui.error = Some(format!("{error:#}"))),
+            },
+        );
     }
 
     fn stop(self: &Arc<Self>) {
@@ -349,6 +410,16 @@ fn apply(app: &AppWindow, model: &Model) {
     state.set_safe_mode_enabled(model.safe_mode_enabled);
     state.set_beta_locked(model.beta_locked.is_some());
     state.set_beta_text(model.beta_locked.as_deref().unwrap_or_default().into());
+    match &model.files {
+        Some(line) => {
+            state.set_files_visible(true);
+            state.set_files_text(line.title.as_str().into());
+            state.set_files_detail(line.detail.as_str().into());
+            state.set_files_percent(line.percent.map_or(-1.0, f32::from));
+            state.set_files_failed(line.failed);
+        }
+        None => state.set_files_visible(false),
+    }
     let cards: Vec<VersionCard> = model
         .cards
         .iter()
@@ -369,6 +440,7 @@ fn apply(app: &AppWindow, model: &Model) {
 pub fn fixture(app: &AppWindow, name: &str) -> Result<()> {
     use mako_launcher_core::account::Phase as AccountPhase;
     use mako_launcher_core::beta;
+    use mako_launcher_core::download::DownloadPhase;
     use mako_launcher_core::preferences::Preferences;
 
     let mut snapshot = Snapshot {
@@ -377,6 +449,10 @@ pub fn fixture(app: &AppWindow, name: &str) -> Result<()> {
         session: Session::default(),
         warning: None,
         account: accounts::fixture_view(&["MakoPlayer"]),
+        files: Files {
+            ready: true,
+            progress: Progress::Idle,
+        },
     };
     let mut ui = Ui::default();
     let state = app.global::<PlayState>();
@@ -429,10 +505,44 @@ pub fn fixture(app: &AppWindow, name: &str) -> Result<()> {
             snapshot.account.dev_build = true;
             snapshot.account.available = false;
         }
+        "downloading" | "download-started" => {
+            snapshot.files = Files {
+                ready: false,
+                progress: Progress::Running {
+                    version: "1.8.9".into(),
+                    phase: if name == "downloading" {
+                        DownloadPhase::AssetObjects
+                    } else {
+                        DownloadPhase::Manifest
+                    },
+                    done: 420,
+                    total: 726,
+                    bytes_done: 44_040_192,
+                    bytes_total: 104_857_600,
+                    percent: if name == "downloading" { 45 } else { 0 },
+                },
+            };
+            if name == "downloading" {
+                ui.files_speed = 2_411_724;
+            }
+        }
+        "download-failed" => {
+            snapshot.files = Files {
+                ready: false,
+                progress: Progress::Failed {
+                    version: "1.8.9".into(),
+                    message: "network error while downloading: connection refused".into(),
+                },
+            };
+        }
+        "download-cancelled" => {
+            snapshot.files.progress = Progress::Cancelled;
+            state.set_toast("Download cancelled.".into());
+        }
         "picker" => state.set_picker_open(true),
         "toast" => state.set_toast("Game stopped.".into()),
         other => bail!(
-            "unknown play state {other}, use one of idle, starting, running, safe-mode, crashed, no-client, beta-locked, signed-out, signed-in, account-menu-open, several-accounts, sign-in-dialog, sign-in-browser, sign-in-waiting, sign-in-failed, dev, picker, toast"
+            "unknown play state {other}, use one of idle, starting, running, safe-mode, crashed, no-client, beta-locked, signed-out, signed-in, account-menu-open, several-accounts, sign-in-dialog, sign-in-browser, sign-in-waiting, sign-in-failed, dev, downloading, download-started, download-failed, download-cancelled, picker, toast"
         ),
     }
     apply(app, &Model::build(&snapshot, &ui));
