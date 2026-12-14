@@ -1,4 +1,5 @@
 mod import;
+mod listing;
 mod mods;
 mod packs;
 mod play;
@@ -22,6 +23,8 @@ pub use play::show as show_window;
 /// Connects the pages that talk to the launcher state. Call once, on the main thread, before the event loop starts.
 pub fn attach(app: &AppWindow, launcher: Handle) {
     play::attach(app, launcher.clone());
+    mods::attach(app, launcher.clone());
+    packs::attach(app, launcher.clone());
     servers::attach(app, launcher.clone());
     import::attach(app, launcher.clone());
     quick_setup::attach(app, launcher);
@@ -33,8 +36,6 @@ pub fn names() -> Vec<&'static str> {
 
 pub fn init(app: &AppWindow) {
     play::init(app);
-    mods::init(app);
-    packs::init(app);
     servers::init(app);
     settings::init(app);
 }
@@ -45,8 +46,18 @@ pub fn fixture(app: &AppWindow, page: Page, state: &str) -> anyhow::Result<()> {
         Page::Play if state.starts_with("import-") => import::fixture(app, state),
         Page::Play if state.starts_with("quick-") => quick_setup::fixture(app, state),
         Page::Play => play::fixture(app, state),
+        Page::Mods => mods::fixture(app, state),
+        Page::Packs => packs::fixture(app, state),
         Page::Servers => servers::fixture(app, state),
         _ => anyhow::bail!("this page has no --state fixtures yet"),
+    }
+}
+
+/// The fixture a page shows in the screenshot mode when no `--state` is given.
+pub fn default_state(page: Page) -> Option<&'static str> {
+    match page {
+        Page::Mods | Page::Packs => Some("list"),
+        _ => None,
     }
 }
 

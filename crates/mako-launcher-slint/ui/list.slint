@@ -1,0 +1,380 @@
+import { Theme } from "theme.slint";
+
+/// One label under a row: a category (blue) or a permission (grey). `title` is the sentence shown for a permission.
+export struct RowTag {
+    label: string,
+    title: string,
+    category: bool,
+}
+
+/// One mod or pack in a list. Rust builds these (`src/pages/mods.rs`, `src/pages/packs.rs`); the icon arrives later,
+/// from a worker thread, and is matched by `icon-key`.
+export struct ListRow {
+    title: string,
+    by: string,
+    summary: string,
+    tags: [RowTag],
+    state-text: string,
+    /// 0 plain, 1 installed (green), 2 update available (blue).
+    state-kind: int,
+    action-label: string,
+    action-enabled: bool,
+    action-accent: bool,
+    letter: string,
+    icon: image,
+    has-icon: bool,
+    icon-key: string,
+}
+
+export component Tag inherits Rectangle {
+    in property <RowTag> tag;
+    width: label.preferred-width + Theme.rem;
+    height: label.preferred-height + 2px;
+    border-radius: self.height / 2;
+    background: Theme.surface-2;
+    border-width: 1px;
+    border-color: Theme.edge;
+
+    label := Text {
+        x: 0.5 * Theme.rem;
+        y: 1px;
+        text: root.tag.label;
+        color: root.tag.category ? Theme.accent-bright : Theme.muted;
+        font-size: Theme.small-size;
+    }
+}
+
+export component Button inherits Rectangle {
+    in property <string> label;
+    in property <bool> accent;
+    in property <bool> enabled: true;
+    callback clicked;
+    width: text.preferred-width + 2.5 * Theme.rem;
+    height: 2.75 * Theme.rem;
+    border-radius: 8px;
+    background: root.accent
+        ? (touch.has-hover && root.enabled ? Theme.accent-hover : Theme.accent)
+        : (touch.has-hover && root.enabled ? #26303c : Theme.surface-3);
+    opacity: root.enabled ? 1 : 0.5;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if root.enabled { root.clicked(); } }
+    animate background { duration: Theme.fast; }
+
+    text := Text {
+        text: root.label;
+        color: root.accent ? Theme.white : Theme.text;
+        font-size: 0.9375 * Theme.rem;
+        font-weight: Theme.semibold;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component SearchBox inherits Rectangle {
+    in property <string> placeholder;
+    in property <bool> enabled: true;
+    in-out property <string> text <=> input.text;
+    callback edited;
+    height: 2.75 * Theme.rem;
+    border-radius: 8px;
+    background: input.has-focus ? Theme.surface-2 : touch.has-hover ? #1a2029 : Theme.surface-2;
+    border-width: 1px;
+    border-color: input.has-focus ? Theme.accent-bright : transparent;
+    opacity: root.enabled ? 1 : 0.5;
+    accessible-role: text-input;
+    accessible-label: root.placeholder;
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: MouseCursor.text;
+    }
+
+    Path {
+        x: 0.875 * Theme.rem;
+        y: (root.height - self.height) / 2;
+        width: 1.125 * Theme.rem;
+        height: 1.125 * Theme.rem;
+        viewbox-width: 24;
+        viewbox-height: 24;
+        commands: "M17.5 11a6.5 6.5 0 1 1-13 0 6.5 6.5 0 0 1 13 0zM16 16l4.5 4.5";
+        stroke: Theme.muted;
+        stroke-width: 1.5px;
+        stroke-line-cap: round;
+        stroke-line-join: round;
+    }
+
+    input := TextInput {
+        x: 2.625 * Theme.rem;
+        y: (root.height - self.height) / 2;
+        width: root.width - 3.125 * Theme.rem;
+        enabled: root.enabled;
+        color: Theme.text;
+        font-size: 0.9375 * Theme.rem;
+        single-line: true;
+        accessible-role: none;
+        selection-background-color: Theme.accent;
+        edited => { root.edited(); }
+    }
+
+    if input.text == "": Text {
+        x: 2.625 * Theme.rem;
+        y: (root.height - self.height) / 2;
+        text: root.placeholder;
+        color: Theme.muted;
+        font-size: 0.9375 * Theme.rem;
+    }
+}
+
+/// A labelled drop-down: the label above, the current choice in a box, the choices in a popup.
+export component Dropdown inherits Rectangle {
+    in property <string> label;
+    in property <[string]> options;
+    in property <int> index;
+    in property <length> box-width: 11 * Theme.rem;
+    callback selected(int);
+    width: root.box-width;
+    height: 1.375 * Theme.rem + 2.5 * Theme.rem;
+    accessible-role: combobox;
+    accessible-label: root.label;
+
+    Text {
+        y: 0;
+        height: 1.125 * Theme.rem;
+        text: root.label;
+        color: Theme.muted;
+        font-size: Theme.small-size;
+        vertical-alignment: center;
+    }
+
+    box := Rectangle {
+        y: 1.375 * Theme.rem;
+        height: 2.5 * Theme.rem;
+        border-radius: 8px;
+        background: touch.has-hover ? #26303c : Theme.surface-3;
+        border-width: 1px;
+        border-color: Theme.edge;
+        animate background { duration: Theme.fast; }
+
+        Text {
+            x: 0.75 * Theme.rem;
+            width: parent.width - 2.5 * Theme.rem;
+            text: root.options[root.index];
+            color: Theme.text;
+            font-size: 0.9375 * Theme.rem;
+            overflow: elide;
+            vertical-alignment: center;
+        }
+
+        Path {
+            x: parent.width - 1.625 * Theme.rem;
+            y: (parent.height - self.height) / 2;
+            width: 0.875 * Theme.rem;
+            height: 0.875 * Theme.rem;
+            viewbox-width: 24;
+            viewbox-height: 24;
+            commands: "M6 9l6 6 6-6";
+            stroke: Theme.soft;
+            stroke-width: 1.5px;
+            stroke-line-cap: round;
+            stroke-line-join: round;
+        }
+
+        touch := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { popup.show(); }
+        }
+    }
+
+    popup := PopupWindow {
+        x: box.x;
+        y: box.y + box.height + 4px;
+        width: box.width;
+
+        Rectangle {
+            background: Theme.surface-3;
+            border-radius: 8px;
+            border-width: 1px;
+            border-color: Theme.edge;
+
+            VerticalLayout {
+                padding: 4px;
+                for option[i] in root.options: Rectangle {
+                    height: 2.25 * Theme.rem;
+                    border-radius: 6px;
+                    background: option-touch.has-hover ? Theme.accent : i == root.index ? #26303c : transparent;
+
+                    Text {
+                        x: 0.5 * Theme.rem;
+                        width: parent.width - Theme.rem;
+                        text: option;
+                        color: Theme.text;
+                        font-size: 0.9375 * Theme.rem;
+                        overflow: elide;
+                        vertical-alignment: center;
+                    }
+
+                    option-touch := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { root.selected(i); }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// A mod or pack row: icon, name, short text, labels, and the state with its action button on the right.
+export component ListItem inherits Rectangle {
+    in property <ListRow> entry;
+    in property <bool> busy;
+    callback action;
+    height: layout.preferred-height + 1.75 * Theme.rem;
+
+    Rectangle {
+        y: 0;
+        height: 1px;
+        background: Theme.edge;
+    }
+
+    layout := HorizontalLayout {
+        y: 0.875 * Theme.rem;
+        height: root.height - 1.75 * Theme.rem;
+        padding-left: 0.25 * Theme.rem;
+        padding-right: 0.25 * Theme.rem;
+        spacing: Theme.rem;
+
+        VerticalLayout {
+            alignment: center;
+
+            Rectangle {
+                width: 3 * Theme.rem;
+                height: 3 * Theme.rem;
+                border-radius: Theme.radius;
+                background: Theme.surface-3;
+                clip: true;
+
+                if root.entry.has-icon: Image {
+                    source: root.entry.icon;
+                    width: parent.width;
+                    height: parent.height;
+                    image-fit: cover;
+                    image-rendering: pixelated;
+                }
+                if !root.entry.has-icon: Text {
+                    text: root.entry.letter;
+                    color: Theme.accent-bright;
+                    font-family: Theme.brand-font;
+                    font-size: 1.25 * Theme.rem;
+                    font-weight: Theme.semibold;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+        }
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 0.25 * Theme.rem;
+            alignment: center;
+
+            HorizontalLayout {
+                alignment: start;
+                spacing: 0.625 * Theme.rem;
+
+                Text {
+                    text: root.entry.title;
+                    color: Theme.text;
+                    font-size: Theme.font-size;
+                    font-weight: Theme.semibold;
+                }
+                if root.entry.by != "": Text {
+                    text: root.entry.by;
+                    color: Theme.muted;
+                    font-size: 0.8125 * Theme.rem;
+                    vertical-alignment: bottom;
+                }
+            }
+            if root.entry.summary != "": Text {
+                text: root.entry.summary;
+                color: Theme.soft;
+                font-size: 0.875 * Theme.rem;
+                wrap: word-wrap;
+            }
+            if root.entry.tags.length > 0: HorizontalLayout {
+                alignment: start;
+                spacing: 0.375 * Theme.rem;
+
+                for tag in root.entry.tags: Tag { tag: tag; }
+            }
+        }
+
+        VerticalLayout {
+            alignment: center;
+            spacing: 0.375 * Theme.rem;
+
+            if root.entry.state-text != "": Text {
+                text: root.entry.state-text;
+                color: root.entry.state-kind == 1 ? Theme.good : root.entry.state-kind == 2 ? Theme.accent-bright : Theme.muted;
+                font-size: Theme.small-size;
+                horizontal-alignment: right;
+            }
+            HorizontalLayout {
+                alignment: end;
+
+                Button {
+                    label: root.entry.action-label;
+                    accent: root.entry.action-accent;
+                    enabled: root.entry.action-enabled && !root.busy;
+                    clicked => { root.action(); }
+                }
+            }
+        }
+    }
+}
+
+/// The box that says why a list is empty.
+export component ListNote inherits Rectangle {
+    in property <string> text;
+    height: note.preferred-height + 3 * Theme.rem;
+    background: Theme.surface;
+    border-radius: Theme.radius-lg;
+    border-width: 1px;
+    border-color: Theme.edge;
+
+    note := Text {
+        x: 1.5 * Theme.rem;
+        y: 1.5 * Theme.rem;
+        width: parent.width - 3 * Theme.rem;
+        text: root.text;
+        color: Theme.muted;
+        font-size: 0.9375 * Theme.rem;
+        horizontal-alignment: center;
+        wrap: word-wrap;
+    }
+}
+
+/// The short message at the top of a page (the web launcher's `notify`).
+export component PageToast inherits Rectangle {
+    in property <string> text;
+    y: 0.5 * Theme.rem;
+    width: toast-text.preferred-width + 6 * Theme.rem;
+    height: toast-text.preferred-height + 2 * Theme.rem;
+    background: @radial-gradient(circle, #07090df2 0%, #07090dcc 55%, #07090d00 100%);
+
+    toast-text := Text {
+        x: 3 * Theme.rem;
+        y: Theme.rem;
+        text: root.text;
+        color: Theme.text;
+        font-size: 0.875 * Theme.rem;
+        font-weight: Theme.semibold;
+    }
+}
