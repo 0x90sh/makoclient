@@ -333,7 +333,7 @@ pub fn start(handle: &Handle, start: process::Start) -> Result<(Snapshot, bool)>
     Ok((snapshot, close))
 }
 
-fn resolve_game_files(own_dir: &Path, version_id: &str) -> download::GameFiles {
+pub fn resolve_game_files(own_dir: &Path, version_id: &str) -> download::GameFiles {
     let existing = mako_assets::MinecraftDir::locate().ok();
     download::resolve_version(existing.as_ref(), own_dir, version_id)
 }
@@ -370,6 +370,17 @@ fn load_preferences(path: &Path) -> (Preferences, Option<String>) {
                 )),
             )
         }
+    }
+}
+
+/// What the Mods and Packs pages read (they run their own requests, outside the lock).
+impl Launcher {
+    pub fn game_version(&self) -> String {
+        self.preferences.game_version.clone()
+    }
+
+    pub fn minecraft_dir(&self) -> PathBuf {
+        self.minecraft_dir.clone()
     }
 }
 
