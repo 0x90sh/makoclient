@@ -1,6 +1,7 @@
 import { Theme } from "../theme.slint";
 import { ImportList, DialogButton, LinkAction } from "import.slint";
 import { QuickSetupState } from "quick_setup.slint";
+import { UpdateState, PillKind } from "../updates.slint";
 
 /// Everything the Settings page shows and every change it asks for. Rust sets the properties
 /// (`src/pages/settings.rs`) and handles the callbacks; each callback saves one preference.
@@ -816,6 +817,34 @@ export component SettingsPage inherits Rectangle {
                                 options: ["Stable", "Experimental"];
                                 current: SettingsState.channel-index;
                                 picked(index) => { SettingsState.channel-picked(index); }
+                            }
+                        }
+                        Row {
+                            name: "Mako Launcher " + SettingsState.launcher-version;
+
+                            HorizontalLayout {
+                                spacing: 0.75 * Theme.rem;
+                                alignment: end;
+
+                                Text {
+                                    text: UpdateState.text;
+                                    color: UpdateState.kind == PillKind.failed ? Theme.bad : Theme.muted;
+                                    font-size: 0.8125 * Theme.rem;
+                                    vertical-alignment: center;
+                                    overflow: elide;
+                                }
+                                if UpdateState.action-label == "Restart to update": DialogButton {
+                                    label: "Restart to update";
+                                    accent: true;
+                                    enabled: UpdateState.action-enabled;
+                                    clicked => { UpdateState.action(); }
+                                }
+                                if UpdateState.action-label != "Restart to update": DialogButton {
+                                    label: "Check for updates";
+                                    enabled: UpdateState.kind != PillKind.checking && UpdateState.kind != PillKind.downloading
+                                        && UpdateState.kind != PillKind.ready && UpdateState.kind != PillKind.installing;
+                                    clicked => { UpdateState.check(); }
+                                }
                             }
                         }
                     }

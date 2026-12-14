@@ -411,6 +411,10 @@ pub fn attach(app: &AppWindow, launcher: Handle) {
         let updater = updater.clone();
         move || updater.run_action()
     });
+    state.on_check({
+        let updater = updater.clone();
+        move || updater.check_now()
+    });
     let crash = app.global::<CrashState>();
     crash.on_close({
         let updater = updater.clone();
@@ -581,6 +585,16 @@ impl Updater {
             }
             updater.render();
             if let Err(error) = result {
+                updater.toast(&format!("{error:#}"));
+            }
+        });
+    }
+
+    /// Settings -> Updates -> "Check for updates": the same manual check as the pill's Retry.
+    fn check_now(self: &Arc<Self>) {
+        let updater = self.clone();
+        std::thread::spawn(move || {
+            if let Err(error) = updater.perform(Act::Retry) {
                 updater.toast(&format!("{error:#}"));
             }
         });
