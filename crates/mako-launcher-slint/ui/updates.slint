@@ -17,6 +17,8 @@ export global UpdateState {
     /// The notice at the top of the window ("Update 0.1.5 ready. Restarting shortly…").
     in property <string> toast;
 
+    /// Settings -> Updates: a manual check.
+    callback check();
     callback action();
 }
 

@@ -7,9 +7,9 @@ import { QuickSetupState, QuickSetupDialog } from "pages/quick_setup.slint";
 import { ModsPage, ModsState } from "pages/mods.slint";
 import { PacksPage, PacksState } from "pages/packs.slint";
 import { ServersPage, ServersState, Reach, ServerRow } from "pages/servers.slint";
-import { SettingsPage } from "pages/settings.slint";
+import { SettingsPage, SettingsState } from "pages/settings.slint";
 
-export { Theme, ThemeArt, PlayState, AccountState, ServersState, Reach, ServerRow, ModsState, PacksState, ImportState, QuickSetupState, UpdateState, CrashState, PillKind }
+export { Theme, ThemeArt, PlayState, AccountState, ServersState, Reach, ServerRow, ModsState, PacksState, ImportState, QuickSetupState, UpdateState, CrashState, PillKind, SettingsState }
 
 export enum Page { play, mods, packs, servers, settings }
 
@@ -292,7 +292,10 @@ export component AppWindow inherits Window {
             window-width: root.width;
             window-height: root.height;
         }
-        if root.page == Page.settings: SettingsPage { }
+        if root.page == Page.settings: SettingsPage {
+            width: parent.width;
+            height: parent.height;
+        }
 
         if root.page == Page.play && ImportState.hint-visible && !ImportState.dialog-open && !QuickSetupState.dialog-open: ImportHint {
             x: Theme.rem;

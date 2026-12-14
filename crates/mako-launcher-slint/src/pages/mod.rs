@@ -27,7 +27,8 @@ pub fn attach(app: &AppWindow, launcher: Handle) {
     packs::attach(app, launcher.clone());
     servers::attach(app, launcher.clone());
     import::attach(app, launcher.clone());
-    quick_setup::attach(app, launcher);
+    quick_setup::attach(app, launcher.clone());
+    settings::attach(app, launcher);
 }
 
 pub fn names() -> Vec<&'static str> {
@@ -53,7 +54,7 @@ pub fn fixture(app: &AppWindow, page: Page, state: &str) -> anyhow::Result<()> {
         Page::Mods => mods::fixture(app, state),
         Page::Packs => packs::fixture(app, state),
         Page::Servers => servers::fixture(app, state),
-        _ => anyhow::bail!("this page has no --state fixtures yet"),
+        Page::Settings => settings::fixture(app, state),
     }
 }
 

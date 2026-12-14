@@ -1,1 +1,907 @@
-export component SettingsPage inherits Rectangle {}
+import { Theme } from "../theme.slint";
+import { ImportList, DialogButton, LinkAction } from "import.slint";
+import { QuickSetupState } from "quick_setup.slint";
+import { UpdateState, PillKind } from "../updates.slint";
+
+/// Everything the Settings page shows and every change it asks for. Rust sets the properties
+/// (`src/pages/settings.rs`) and handles the callbacks; each callback saves one preference.
+export global SettingsState {
+    /// 0 Game, 1 Performance, 2 Privacy, 3 Updates, 4 Import, 5 About.
+    in-out property <int> section: 0;
+    in-out property <string> player-name;
+    in property <bool> name-invalid;
+    /// The player name and checker textures exist in development builds only.
+    in property <bool> dev-build;
+    in property <bool> checker;
+    in property <[string]> start-labels: ["Title screen"];
+    in property <int> start-index;
+    in property <bool> keep-open;
+    in property <bool> vsync: true;
+    in property <[string]> api-labels: ["Automatic"];
+    in property <int> api-index;
+    in property <bool> crash-reports: true;
+    in property <bool> daily-count: true;
+    in property <bool> analytics;
+    in property <bool> all-off;
+    in property <bool> auto-update: true;
+    /// 0 Stable, 1 Experimental.
+    in property <int> channel-index;
+    in property <string> launcher-version;
+    in property <string> game-version: "1.8.9";
+    in property <string> feedback;
+    /// 0 plain, 1 saved, 2 error.
+    in property <int> feedback-tone;
+
+    callback refresh();
+    callback name-submitted(string);
+    callback checker-toggled(bool);
+    callback start-picked(int);
+    callback keep-open-toggled(bool);
+    callback vsync-toggled(bool);
+    callback api-picked(int);
+    callback crash-reports-toggled(bool);
+    callback daily-count-toggled(bool);
+    callback analytics-toggled(bool);
+    callback turn-all-off();
+    callback auto-update-toggled(bool);
+    callback channel-picked(int);
+}
+
+/// The "i" button: the tip shows on hover or focus, and a click keeps it open until the next click.
+component InfoTip inherits Rectangle {
+    in property <string> text;
+    property <bool> pinned;
+    width: 1.25 * Theme.rem;
+    height: 1.25 * Theme.rem;
+    accessible-role: button;
+    accessible-label: "More info";
+    accessible-description: root.text;
+
+    Path {
+        x: (root.width - self.width) / 2;
+        y: (root.height - self.height) / 2;
+        width: Theme.rem;
+        height: Theme.rem;
+        viewbox-width: 24;
+        viewbox-height: 24;
+        commands: "M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0M12 11v6M12 7h.01";
+        stroke: touch.has-hover || root.pinned ? Theme.accent-bright : Theme.muted;
+        stroke-width: 1.5px * 16 / 24;
+        stroke-line-cap: round;
+        stroke-line-join: round;
+        animate stroke { duration: Theme.fast; }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: help;
+        clicked => {
+            root.pinned = !root.pinned;
+            if root.pinned {
+                bubble.show();
+            } else {
+                bubble.close();
+            }
+        }
+        changed has-hover => {
+            if self.has-hover {
+                bubble.show();
+            } else if !root.pinned {
+                bubble.close();
+            }
+        }
+    }
+
+    bubble := PopupWindow {
+        x: -0.5 * Theme.rem;
+        y: root.height + 8px;
+        width: 20 * Theme.rem;
+        height: tip-text.preferred-height + 1.25 * Theme.rem;
+        close-policy: PopupClosePolicy.no-auto-close;
+
+        Rectangle {
+            background: Theme.surface-3;
+            border-radius: Theme.radius;
+            border-width: 1px;
+            border-color: #eef4fa24;
+        }
+
+        tip-text := Text {
+            x: 0.875 * Theme.rem;
+            y: 0.625 * Theme.rem;
+            width: parent.width - 1.75 * Theme.rem;
+            text: root.text;
+            color: Theme.soft;
+            font-size: 0.8125 * Theme.rem;
+            wrap: word-wrap;
+        }
+    }
+}
+
+component Switch inherits Rectangle {
+    in property <bool> checked;
+    width: 2.625 * Theme.rem;
+    height: 1.5 * Theme.rem;
+    border-radius: self.height / 2;
+    background: root.checked ? Theme.accent : Theme.surface-3;
+    animate background { duration: 200ms; }
+
+    Rectangle {
+        x: root.checked ? root.width - self.width - 3px : 3px;
+        y: 3px;
+        width: root.height - 6px;
+        height: self.width;
+        border-radius: self.width / 2;
+        background: root.checked ? Theme.white : Theme.muted;
+        animate x { duration: 200ms; easing: ease-out; }
+        animate background { duration: 200ms; }
+    }
+}
+
+/// A row of a settings box: the name and its info tip on the left, the control (the children) on the right.
+component Row inherits Rectangle {
+    in property <string> name;
+    in property <string> tip;
+    in property <bool> first;
+    in property <bool> clickable;
+    callback clicked;
+    height: 3.5 * Theme.rem;
+
+    if root.clickable: TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+
+    if !root.first: Rectangle {
+        y: 0;
+        height: 1px;
+        background: #eef4fa0d;
+    }
+
+    label := Text {
+        x: 1.25 * Theme.rem;
+        height: root.height;
+        text: root.name;
+        color: Theme.text;
+        font-size: 0.9375 * Theme.rem;
+        vertical-alignment: center;
+    }
+
+    if root.tip != "": InfoTip {
+        x: label.x + label.preferred-width + 0.5 * Theme.rem;
+        y: (root.height - self.height) / 2;
+        text: root.tip;
+    }
+
+    HorizontalLayout {
+        padding-right: 1.25 * Theme.rem;
+        alignment: end;
+
+        VerticalLayout {
+            alignment: center;
+            @children
+        }
+    }
+}
+
+component ToggleRow inherits Rectangle {
+    in property <string> name;
+    in property <string> tip;
+    in property <bool> first;
+    in property <bool> checked;
+    callback toggled(bool);
+    height: 3.5 * Theme.rem;
+    accessible-role: checkbox;
+    accessible-label: root.name;
+    accessible-checked: root.checked;
+    accessible-action-default => { root.toggled(!root.checked); }
+
+    Row {
+        name: root.name;
+        tip: root.tip;
+        first: root.first;
+        clickable: true;
+        clicked => { root.toggled(!root.checked); }
+
+        Switch { checked: root.checked; }
+    }
+}
+
+component Segmented inherits Rectangle {
+    in property <[string]> options;
+    in property <int> current;
+    callback picked(int);
+    width: strip.preferred-width + 6px;
+    height: 2.25 * Theme.rem;
+    background: Theme.bg;
+    border-radius: Theme.radius;
+    accessible-role: tab-list;
+
+    strip := HorizontalLayout {
+        x: 3px;
+        y: 3px;
+        height: root.height - 6px;
+        spacing: 2px;
+
+        for option[index] in root.options: Rectangle {
+            background: index == root.current ? Theme.surface-3 : transparent;
+            border-radius: 8px;
+            accessible-role: tab;
+            accessible-label: option;
+            accessible-item-selected: index == root.current;
+            accessible-action-default => { root.picked(index); }
+
+            HorizontalLayout {
+                padding-left: 0.875 * Theme.rem;
+                padding-right: 0.875 * Theme.rem;
+                Text {
+                    text: option;
+                    color: index == root.current ? Theme.text : touch.has-hover ? Theme.text : Theme.muted;
+                    font-size: 0.8125 * Theme.rem;
+                    font-weight: index == root.current ? Theme.semibold : Theme.regular;
+                    vertical-alignment: center;
+                }
+            }
+
+            touch := TouchArea {
+                mouse-cursor: pointer;
+                clicked => { root.picked(index); }
+            }
+        }
+    }
+}
+
+/// A drop-down for choices that do not fit side by side (the saved servers).
+component Select inherits Rectangle {
+    in property <[string]> options;
+    in property <int> current;
+    callback picked(int);
+    width: 14 * Theme.rem;
+    height: 2.25 * Theme.rem;
+    background: Theme.bg;
+    border-radius: Theme.radius;
+    border-width: 1px;
+    border-color: touch.has-hover ? Theme.accent-bright : Theme.edge;
+    accessible-role: combobox;
+    accessible-label: root.options[root.current];
+
+    Text {
+        x: 0.875 * Theme.rem;
+        width: root.width - 2.75 * Theme.rem;
+        height: root.height;
+        text: root.options[root.current];
+        color: Theme.text;
+        font-size: 0.8125 * Theme.rem;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+
+    Path {
+        x: root.width - self.width - 0.75 * Theme.rem;
+        y: (root.height - self.height) / 2;
+        width: Theme.rem;
+        height: Theme.rem;
+        viewbox-width: 24;
+        viewbox-height: 24;
+        commands: "m7 10 5 5 5-5";
+        stroke: Theme.soft;
+        stroke-width: 1.5px * 16 / 24;
+        stroke-line-cap: round;
+        stroke-line-join: round;
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { list.show(); }
+    }
+
+    list := PopupWindow {
+        y: root.height + 4px;
+        width: root.width;
+        height: min(root.options.length * 2.25 * Theme.rem + 8px, 14 * Theme.rem);
+
+        Rectangle {
+            background: Theme.surface-3;
+            border-radius: Theme.radius;
+            border-width: 1px;
+            border-color: #eef4fa24;
+        }
+
+        Flickable {
+            content-height: items.preferred-height + 8px;
+
+            items := VerticalLayout {
+                x: 4px;
+                y: 4px;
+                width: parent.width - 8px;
+
+                for option[index] in root.options: Rectangle {
+                    height: 2.25 * Theme.rem;
+                    border-radius: 8px;
+                    background: option-touch.has-hover ? Theme.surface : transparent;
+
+                    Text {
+                        x: 0.625 * Theme.rem;
+                        width: parent.width - 1.25 * Theme.rem;
+                        height: parent.height;
+                        text: option;
+                        color: index == root.current ? Theme.accent-bright : Theme.text;
+                        font-size: 0.8125 * Theme.rem;
+                        font-weight: index == root.current ? Theme.semibold : Theme.regular;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+
+                    option-touch := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { root.picked(index); }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Side by side up to four choices, a drop-down beyond that: the web launcher's rule (`SEGMENT_MAX`).
+component Choice inherits Rectangle {
+    in property <[string]> options;
+    in property <int> current;
+    callback picked(int);
+    width: root.options.length <= 4 ? segmented.width : select.width;
+    height: 2.25 * Theme.rem;
+
+    segmented := Segmented {
+        visible: root.options.length <= 4;
+        options: root.options;
+        current: root.current;
+        picked(index) => { root.picked(index); }
+    }
+
+    select := Select {
+        visible: root.options.length > 4;
+        options: root.options;
+        current: root.current;
+        picked(index) => { root.picked(index); }
+    }
+}
+
+component NameField inherits Rectangle {
+    in-out property <string> text;
+    in property <bool> invalid;
+    callback submitted(string);
+    width: 14 * Theme.rem;
+    height: 2.25 * Theme.rem;
+    background: Theme.bg;
+    border-radius: Theme.radius;
+    border-width: 1px;
+    border-color: root.invalid ? Theme.bad : input.has-focus ? Theme.accent-bright : Theme.edge;
+    accessible-role: text-input;
+    accessible-label: "Player name";
+
+    input := TextInput {
+        accessible-role: none;
+        x: 0.875 * Theme.rem;
+        width: root.width - 1.75 * Theme.rem;
+        height: root.height;
+        text <=> root.text;
+        color: Theme.text;
+        font-size: 0.875 * Theme.rem;
+        vertical-alignment: center;
+        single-line: true;
+        accepted => { root.submitted(self.text); }
+        changed has-focus => {
+            if !self.has-focus {
+                root.submitted(self.text);
+            }
+        }
+    }
+}
+
+component LinkButton inherits Rectangle {
+    in property <string> label;
+    in property <bool> enabled: true;
+    callback clicked;
+    width: text.preferred-width;
+    height: 1.5 * Theme.rem;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { root.clicked(); }
+
+    text := Text {
+        text: root.label;
+        color: !root.enabled ? Theme.muted : touch.has-hover ? Theme.text : Theme.accent-bright;
+        font-size: 0.8125 * Theme.rem;
+        vertical-alignment: center;
+        animate color { duration: Theme.fast; }
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+component Box inherits Rectangle {
+    background: Theme.surface;
+    border-radius: Theme.radius-lg;
+    border-width: 1px;
+    border-color: #eef4fa0f;
+    clip: true;
+    height: content.preferred-height + 2px;
+
+    content := VerticalLayout {
+        padding: 1px;
+        @children
+    }
+}
+
+/// A titled box: the section heading above a rounded panel that holds the rows.
+component Section inherits Rectangle {
+    in property <string> title;
+    height: stack.preferred-height;
+
+    stack := VerticalLayout {
+        spacing: 0.625 * Theme.rem;
+
+        Text {
+            text: root.title;
+            color: Theme.muted;
+            font-size: 0.8125 * Theme.rem;
+            font-weight: Theme.semibold;
+            height: 1.25 * Theme.rem;
+            horizontal-alignment: left;
+        }
+
+        Box {
+            VerticalLayout { @children }
+        }
+    }
+}
+
+component DataItem inherits VerticalLayout {
+    in property <string> term;
+    in property <string> detail;
+    spacing: 0.25 * Theme.rem;
+
+    Text {
+        text: root.term;
+        color: Theme.text;
+        font-size: 0.875 * Theme.rem;
+        font-weight: Theme.semibold;
+        wrap: word-wrap;
+    }
+
+    Text {
+        text: root.detail;
+        color: Theme.soft;
+        font-size: 0.8125 * Theme.rem;
+        wrap: word-wrap;
+    }
+}
+
+component MenuItem inherits Rectangle {
+    in property <string> label;
+    in property <string> icon;
+    in property <bool> active;
+    callback clicked;
+    height: 2.625 * Theme.rem;
+    border-radius: Theme.radius;
+    background: root.active ? Theme.surface : transparent;
+    accessible-role: tab;
+    accessible-label: root.label;
+    accessible-item-selected: root.active;
+    accessible-action-default => { root.clicked(); }
+
+    Path {
+        x: 0.875 * Theme.rem;
+        y: (root.height - self.height) / 2;
+        width: 1.125 * Theme.rem;
+        height: 1.125 * Theme.rem;
+        viewbox-width: 24;
+        viewbox-height: 24;
+        commands: root.icon;
+        stroke: root.active || touch.has-hover ? Theme.text : Theme.muted;
+        stroke-width: 1.5px * 18 / 24;
+        stroke-line-cap: round;
+        stroke-line-join: round;
+        animate stroke { duration: Theme.fast; }
+    }
+
+    Text {
+        x: 2.75 * Theme.rem;
+        height: root.height;
+        text: root.label;
+        color: root.active || touch.has-hover ? Theme.text : Theme.muted;
+        font-size: 0.875 * Theme.rem;
+        font-weight: root.active ? Theme.semibold : Theme.regular;
+        vertical-alignment: center;
+        animate color { duration: Theme.fast; }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component SettingsPage inherits Rectangle {
+    property <bool> data-open;
+    property <length> gap: min(3.5 * Theme.rem, max(1.5 * Theme.rem, root.width * 0.04));
+
+    init => { SettingsState.refresh(); }
+
+    VerticalLayout {
+        padding-top: Theme.rem;
+        spacing: 1.5 * Theme.rem;
+
+        Rectangle {
+            height: 2.75 * Theme.rem;
+
+            Text {
+                x: -1px;
+                height: parent.height;
+                text: "Settings";
+                color: Theme.text;
+                font-family: Theme.brand-font;
+                font-size: 1.75 * Theme.rem;
+                font-weight: Theme.semibold;
+                vertical-alignment: center;
+            }
+
+            Text {
+                x: parent.width - self.width;
+                width: min(parent.width / 2, self.preferred-width);
+                height: parent.height;
+                text: SettingsState.feedback;
+                color: SettingsState.feedback-tone == 1 ? Theme.good
+                    : SettingsState.feedback-tone == 2 ? Theme.bad : Theme.soft;
+                font-size: 0.875 * Theme.rem;
+                horizontal-alignment: right;
+                vertical-alignment: center;
+                overflow: elide;
+                accessible-role: text;
+            }
+        }
+
+        HorizontalLayout {
+            spacing: root.gap;
+            alignment: start;
+
+            VerticalLayout {
+                width: 12.5 * Theme.rem;
+                alignment: start;
+                spacing: 2px;
+                accessible-role: tab-list;
+                accessible-label: "Settings sections";
+
+                MenuItem {
+                    label: "Game";
+                    icon: "M6 8h12a4 4 0 0 1 4 4v1a3 3 0 0 1-5.4 1.8L15.5 13h-7l-1.1 1.8A3 3 0 0 1 2 13v-1a4 4 0 0 1 4-4zM8 10v2M7 11h2M16 11h.01M18 10h.01";
+                    active: SettingsState.section == 0;
+                    clicked => { SettingsState.section = 0; }
+                }
+                MenuItem {
+                    label: "Performance";
+                    icon: "M13 2 4 14h7l-1 8 9-12h-7Z";
+                    active: SettingsState.section == 1;
+                    clicked => { SettingsState.section = 1; }
+                }
+                MenuItem {
+                    label: "Privacy";
+                    icon: "M12 3 5 6v5c0 4.5 3 8 7 10 4-2 7-5.5 7-10V6Z";
+                    active: SettingsState.section == 2;
+                    clicked => { SettingsState.section = 2; }
+                }
+                MenuItem {
+                    label: "Updates";
+                    icon: "M12 3v12m-5-5 5 5 5-5M4 21h16";
+                    active: SettingsState.section == 3;
+                    clicked => { SettingsState.section = 3; }
+                }
+                MenuItem {
+                    label: "Import";
+                    icon: "M4 8h13m-4-4 4 4-4 4M20 16H7m4-4-4 4 4 4";
+                    active: SettingsState.section == 4;
+                    clicked => { SettingsState.section = 4; }
+                }
+                MenuItem {
+                    label: "About";
+                    icon: "M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0M12 11v6M12 7h.01";
+                    active: SettingsState.section == 5;
+                    clicked => { SettingsState.section = 5; }
+                }
+            }
+
+            Flickable {
+                horizontal-stretch: 1;
+                content-height: page.preferred-height + Theme.rem;
+
+                page := VerticalLayout {
+                    width: min(47.5 * Theme.rem, root.width - 12.5 * Theme.rem - root.gap);
+                    spacing: 1.5 * Theme.rem;
+
+                    if SettingsState.section == 0: Section {
+                        title: "Game";
+
+                        if SettingsState.dev-build: Row {
+                            first: true;
+                            name: "Player name";
+                            tip: "Your name on offline servers. 3 to 16 letters, numbers or underscores.";
+
+                            NameField {
+                                text <=> SettingsState.player-name;
+                                invalid: SettingsState.name-invalid;
+                                submitted(name) => { SettingsState.name-submitted(name); }
+                            }
+                        }
+                        if SettingsState.dev-build: ToggleRow {
+                            name: "Checker textures";
+                            tip: "Test textures instead of the Minecraft ones.";
+                            checked: SettingsState.checker;
+                            toggled(on) => { SettingsState.checker-toggled(on); }
+                        }
+                        Row {
+                            first: !SettingsState.dev-build;
+                            name: "Start in";
+                            tip: "Choose where the PLAY button takes you: the main menu, or straight into a saved server.";
+
+                            Choice {
+                                options: SettingsState.start-labels;
+                                current: SettingsState.start-index;
+                                picked(index) => { SettingsState.start-picked(index); }
+                            }
+                        }
+                        Row {
+                            name: "Launcher while playing";
+                            tip: "Hide closes the launcher window while the game runs and brings it back when the game closes. Keep open leaves it on screen.";
+
+                            Segmented {
+                                options: ["Hide", "Keep open"];
+                                current: SettingsState.keep-open ? 1 : 0;
+                                picked(index) => { SettingsState.keep-open-toggled(index == 1); }
+                            }
+                        }
+                        ToggleRow {
+                            name: "Vertical sync";
+                            tip: "Locks the frame rate to your monitor refresh rate. This stops screen tearing and saves power, but caps your FPS and can add a little input delay. Turn it off for the highest FPS.";
+                            checked: SettingsState.vsync;
+                            toggled(on) => { SettingsState.vsync-toggled(on); }
+                        }
+                    }
+
+                    if SettingsState.section == 1: Section {
+                        title: "Performance";
+
+                        Row {
+                            first: true;
+                            name: "Optimize for your PC";
+                            tip: "Runs a short test of each graphics API on this computer. It keeps the fastest one and picks matching settings. It takes about 30 seconds. You can undo it afterwards.";
+
+                            HorizontalLayout {
+                                spacing: 0.75 * Theme.rem;
+                                alignment: end;
+
+                                Text {
+                                    text: QuickSetupState.can-open ? QuickSetupState.summary : QuickSetupState.wait-hint != "" ? QuickSetupState.wait-hint : QuickSetupState.summary;
+                                    color: Theme.muted;
+                                    font-size: 0.8125 * Theme.rem;
+                                    vertical-alignment: center;
+                                }
+                                if QuickSetupState.can-undo: LinkAction {
+                                    label: "Not working?";
+                                    accent: true;
+                                    clicked => { QuickSetupState.not-working(); }
+                                }
+                                DialogButton {
+                                    label: QuickSetupState.summary != "" ? "Run again" : "Optimize";
+                                    enabled: QuickSetupState.can-open;
+                                    clicked => { QuickSetupState.open(); }
+                                }
+                            }
+                        }
+                        Row {
+                            name: "Graphics API";
+                            tip: "Automatic picks a safe default. Optimize sets this for you.";
+
+                            Choice {
+                                options: SettingsState.api-labels;
+                                current: SettingsState.api-index;
+                                picked(index) => { SettingsState.api-picked(index); }
+                            }
+                        }
+                    }
+
+                    if SettingsState.section == 2: VerticalLayout {
+                        spacing: 0.75 * Theme.rem;
+
+                        Section {
+                            title: "Privacy";
+
+                            ToggleRow {
+                                first: true;
+                                name: "Crash reports";
+                                tip: "When the game crashes, the error text, game version, system and graphics card are sent to us. Your name, account and IP address are not sent. It is on by default.";
+                                checked: SettingsState.crash-reports;
+                                toggled(on) => { SettingsState.crash-reports-toggled(on); }
+                            }
+                            ToggleRow {
+                                name: "Count me as a player";
+                                tip: "Once a day the game sends its version, system and the date, and how many minutes you played on your last day. While the game is open it also says so every 5 minutes, with a random number that is new each time you start it, for the \"playing now\" count. There is no lasting ID, so your days cannot be linked. Your name, account and IP address are not sent. It is on by default.";
+                                checked: SettingsState.daily-count;
+                                toggled(on) => { SettingsState.daily-count-toggled(on); }
+                            }
+                            ToggleRow {
+                                name: "Usage statistics";
+                                tip: "Sends game version, system, graphics card, FPS, play time and benchmark results with a random install ID. It never sends your name, account, servers or chat. It stays off until you allow it.";
+                                checked: SettingsState.analytics;
+                                toggled(on) => { SettingsState.analytics-toggled(on); }
+                            }
+                        }
+
+                        HorizontalLayout {
+                            padding-left: 0.25 * Theme.rem;
+                            spacing: 1.25 * Theme.rem;
+                            alignment: start;
+                            height: 1.5 * Theme.rem;
+
+                            LinkButton {
+                                label: root.data-open ? "Hide what we send" : "See everything we send";
+                                clicked => { root.data-open = !root.data-open; }
+                            }
+                            LinkButton {
+                                label: SettingsState.all-off ? "All off" : "Turn all off";
+                                enabled: !SettingsState.all-off;
+                                clicked => { SettingsState.turn-all-off(); }
+                            }
+                        }
+
+                        if root.data-open: Box {
+                            VerticalLayout {
+                                padding: 1.25 * Theme.rem;
+                                spacing: 1 * Theme.rem;
+
+                                Text {
+                                    text: "No ads. We never sell player data. This is the full list.";
+                                    color: Theme.soft;
+                                    font-size: 0.875 * Theme.rem;
+                                    wrap: word-wrap;
+                                }
+                                DataItem {
+                                    term: "Update check";
+                                    detail: "Your update channel, OS, CPU type and launcher version, to updates.makoclient.com, and a download of the changed files. Only with Automatic updates on, or when you press Check for updates.";
+                                }
+                                DataItem {
+                                    term: "Crash reports";
+                                    detail: "Version, OS, graphics card, error text and backtrace, to telemetry.makoclient.com. On by default. No name, account or install ID. You can turn them off above.";
+                                }
+                                DataItem {
+                                    term: "Usage statistics, benchmark results and Quick setup results";
+                                    detail: "Version, OS, CPU, graphics card, FPS and play time, to telemetry.makoclient.com and bench.makoclient.com. A random install ID goes with usage statistics only. Only if you allow it above.";
+                                }
+                                DataItem {
+                                    term: "Beta access check";
+                                    detail: "Your Minecraft name, to account.makoclient.com, each time you sign in. Your Microsoft and Minecraft tokens never come to us.";
+                                }
+                                DataItem {
+                                    term: "Mako cosmetics";
+                                    detail: "While you play signed in: the cape you wear and the UUIDs of players you see, without names, to account.makoclient.com, to show Mako capes. Servers can turn this off.";
+                                }
+                                DataItem {
+                                    term: "Microsoft, Xbox and Mojang";
+                                    detail: "Sign-in, ownership check, skins and game files go straight from your computer to those companies.";
+                                }
+                                DataItem {
+                                    term: "Servers you join";
+                                    detail: "The game talks to the servers you choose. Nothing goes through us.";
+                                }
+                            }
+                        }
+                    }
+
+                    if SettingsState.section == 3: Section {
+                        title: "Updates";
+
+                        ToggleRow {
+                            first: true;
+                            name: "Automatic updates";
+                            tip: "Checks for a new launcher and game version in the background. It installs the update when the game is closed. Turn it off to update only when you press Check for updates.";
+                            checked: SettingsState.auto-update;
+                            toggled(on) => { SettingsState.auto-update-toggled(on); }
+                        }
+                        Row {
+                            name: "Update channel";
+                            tip: "Stable gets releases that are already tested. Experimental gets new features first, but may have more bugs. Switching never installs an older version.";
+
+                            Segmented {
+                                options: ["Stable", "Experimental"];
+                                current: SettingsState.channel-index;
+                                picked(index) => { SettingsState.channel-picked(index); }
+                            }
+                        }
+                        Row {
+                            name: "Mako Launcher " + SettingsState.launcher-version;
+
+                            HorizontalLayout {
+                                spacing: 0.75 * Theme.rem;
+                                alignment: end;
+
+                                Text {
+                                    text: UpdateState.text;
+                                    color: UpdateState.kind == PillKind.failed ? Theme.bad : Theme.muted;
+                                    font-size: 0.8125 * Theme.rem;
+                                    vertical-alignment: center;
+                                    overflow: elide;
+                                }
+                                if UpdateState.action-label == "Restart to update": DialogButton {
+                                    label: "Restart to update";
+                                    accent: true;
+                                    enabled: UpdateState.action-enabled;
+                                    clicked => { UpdateState.action(); }
+                                }
+                                if UpdateState.action-label != "Restart to update": DialogButton {
+                                    label: "Check for updates";
+                                    enabled: UpdateState.kind != PillKind.checking && UpdateState.kind != PillKind.downloading
+                                        && UpdateState.kind != PillKind.ready && UpdateState.kind != PillKind.installing;
+                                    clicked => { UpdateState.check(); }
+                                }
+                            }
+                        }
+                    }
+
+                    if SettingsState.section == 4: Section {
+                        title: "Import from another client";
+
+                        Rectangle {
+                            height: list.preferred-height + 2.5 * Theme.rem;
+
+                            list := VerticalLayout {
+                                padding: 1.25 * Theme.rem;
+                                spacing: 0.75 * Theme.rem;
+                                alignment: center;
+
+                                ImportList { }
+                                Text {
+                                    text: "One click. Your current settings are backed up first. Choose items and see past imports in the game: Mods → Settings → Import.";
+                                    color: Theme.muted;
+                                    font-size: 0.75 * Theme.rem;
+                                    wrap: word-wrap;
+                                }
+                            }
+                        }
+                    }
+
+                    if SettingsState.section == 5: Section {
+                        title: "About";
+
+                        Row {
+                            first: true;
+                            name: "Launcher";
+                            Text {
+                                text: SettingsState.launcher-version;
+                                color: Theme.muted;
+                                font-size: 0.8125 * Theme.rem;
+                            }
+                        }
+                        Row {
+                            name: "Minecraft";
+                            Text {
+                                text: SettingsState.game-version;
+                                color: Theme.muted;
+                                font-size: 0.8125 * Theme.rem;
+                            }
+                        }
+                        Row {
+                            name: "Servers";
+                            Text {
+                                text: "Offline mode";
+                                color: Theme.muted;
+                                font-size: 0.8125 * Theme.rem;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
