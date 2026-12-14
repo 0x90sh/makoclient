@@ -1,5 +1,418 @@
-use crate::AppWindow;
+//! The Play page: wires the Slint `PlayState` to the launcher state.
+//!
+//! Slint's event loop stays on the main thread. Every action that can block (starting the client, saving a
+//! preference, the sign-in check) runs on a worker thread and sends its result back with `upgrade_in_event_loop`.
+
+mod model;
+
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use anyhow::{Result, bail};
+use mako_launcher_core::process::{self, Session, WindowControl};
+use mako_launcher_core::versions;
+use slint::{ComponentHandle, ModelRc, SharedString, VecModel, Weak};
+
+use crate::launcher::{self, Handle, Snapshot};
+use crate::ui::{AppWindow, LaunchPhase, Page, PlayState, VersionCard};
+use model::{Model, Pending, Phase, Ui};
 
 pub const NAME: &str = "play";
 
+const POLL: Duration = Duration::from_millis(500);
+const TOAST_TIME: Duration = Duration::from_millis(3500);
+
 pub fn init(_app: &AppWindow) {}
+
+/// The launcher window as `process::close_until_exit` sees it: hidden while the game runs, shown again when it
+/// exits. Hiding destroys the native window and its GL context; the event loop keeps running.
+pub struct Window(pub Weak<AppWindow>);
+
+impl WindowControl for Window {
+    fn close(&self) {
+        let _ = self.0.upgrade_in_event_loop(|app| hide(&app));
+    }
+
+    fn show(&self) {
+        let _ = self.0.upgrade_in_event_loop(|app| show(&app));
+    }
+}
+
+pub fn hide(app: &AppWindow) {
+    app.global::<PlayState>().set_scene_awake(false);
+    let _ = app.hide();
+}
+
+pub fn show(app: &AppWindow) {
+    app.global::<PlayState>().set_scene_awake(true);
+    if app.show().is_ok() {
+        app.window().set_minimized(false);
+    }
+}
+
+struct Controller {
+    launcher: Handle,
+    window: Weak<AppWindow>,
+    ui: Mutex<Ui>,
+    last: Mutex<Option<Snapshot>>,
+    shown: Mutex<Option<Model>>,
+    toasts: Arc<AtomicU64>,
+}
+
+/// Connects the page to the launcher state. Call once, on the main thread, before the event loop starts.
+pub fn attach(app: &AppWindow, launcher: Handle) {
+    let controller = Arc::new(Controller {
+        launcher,
+        window: app.as_weak(),
+        ui: Mutex::new(Ui::default()),
+        last: Mutex::new(None),
+        shown: Mutex::new(None),
+        toasts: Arc::new(AtomicU64::new(0)),
+    });
+    let state = app.global::<PlayState>();
+    state.on_launch({
+        let controller = controller.clone();
+        move || controller.launch()
+    });
+    state.on_stop({
+        let controller = controller.clone();
+        move || controller.stop()
+    });
+    state.on_pick_version({
+        let controller = controller.clone();
+        move |id| controller.pick_version(id.as_str().to_owned())
+    });
+    state.on_leave_safe_mode({
+        let controller = controller.clone();
+        move || controller.leave_safe_mode()
+    });
+    state.on_recheck_beta({
+        let controller = controller.clone();
+        move || controller.recheck_beta()
+    });
+    state.on_view_log({
+        let controller = controller.clone();
+        move || controller.view_log()
+    });
+    state.on_open_settings({
+        let window = app.as_weak();
+        move || {
+            if let Some(app) = window.upgrade() {
+                app.set_page(Page::Settings);
+            }
+        }
+    });
+    // Hooks for later steps: "Changelog" opens the build dialog (Settings step); the files download (step 7)
+    // fills `files-*` and handles `cancel-download`.
+    state.on_open_changelog(|| {});
+    state.on_cancel_download(|| {});
+    controller.watch();
+}
+
+impl Controller {
+    /// Reads the state twice a second and shows what changed. This is also how a game that ends, crashes or is
+    /// stopped by the player reaches the page.
+    fn watch(self: &Arc<Self>) {
+        let controller = self.clone();
+        std::thread::spawn(move || {
+            loop {
+                if let Ok(mut launcher) = launcher::lock(&controller.launcher)
+                    && let Ok(snapshot) = launcher.snapshot()
+                {
+                    drop(launcher);
+                    controller.update(snapshot);
+                }
+                std::thread::sleep(POLL);
+            }
+        });
+    }
+
+    fn update(&self, snapshot: Snapshot) {
+        if let Ok(mut last) = self.last.lock() {
+            *last = Some(snapshot);
+        }
+        self.render();
+    }
+
+    fn render(&self) {
+        let (Ok(last), Ok(ui)) = (self.last.lock(), self.ui.lock()) else {
+            return;
+        };
+        let Some(snapshot) = last.as_ref() else {
+            return;
+        };
+        let model = Model::build(snapshot, &ui);
+        drop((last, ui));
+        let Ok(mut shown) = self.shown.lock() else {
+            return;
+        };
+        if shown.as_ref() == Some(&model) {
+            return;
+        }
+        *shown = Some(model.clone());
+        drop(shown);
+        let _ = self
+            .window
+            .upgrade_in_event_loop(move |app| apply(&app, &model));
+    }
+
+    fn set_ui(&self, change: impl FnOnce(&mut Ui)) {
+        if let Ok(mut ui) = self.ui.lock() {
+            change(&mut ui);
+        }
+        self.render();
+    }
+
+    /// Marks an action as running. False when another one is, so a second click does nothing.
+    fn begin(&self, pending: Pending) -> bool {
+        let Ok(mut ui) = self.ui.lock() else {
+            return false;
+        };
+        if ui.pending != Pending::Nothing {
+            return false;
+        }
+        ui.pending = pending;
+        ui.error = None;
+        drop(ui);
+        self.render();
+        true
+    }
+
+    fn finish(&self, result: Result<Option<String>>) {
+        self.set_ui(|ui| {
+            ui.pending = Pending::Nothing;
+            if let Err(error) = &result {
+                ui.error = Some(format!("{error:#}"));
+            }
+        });
+        if let Ok(Some(message)) = result {
+            self.toast(&message);
+        }
+    }
+
+    fn toast(&self, text: &str) {
+        let seq = self.toasts.fetch_add(1, Ordering::Relaxed) + 1;
+        let current = self.toasts.clone();
+        let text = SharedString::from(text);
+        let _ = self.window.upgrade_in_event_loop(move |app| {
+            app.global::<PlayState>().set_toast(text);
+            let window = app.as_weak();
+            slint::Timer::single_shot(TOAST_TIME, move || {
+                if current.load(Ordering::Relaxed) == seq
+                    && let Some(app) = window.upgrade()
+                {
+                    app.global::<PlayState>().set_toast(SharedString::new());
+                }
+            });
+        });
+    }
+
+    fn work(
+        self: &Arc<Self>,
+        pending: Pending,
+        job: impl FnOnce(&Handle) -> Result<Option<String>> + Send + 'static,
+    ) {
+        if !self.begin(pending) {
+            return;
+        }
+        let controller = self.clone();
+        std::thread::spawn(move || {
+            let result = job(&controller.launcher);
+            if let Ok(mut launcher) = launcher::lock(&controller.launcher)
+                && let Ok(snapshot) = launcher.snapshot()
+            {
+                drop(launcher);
+                controller.update(snapshot);
+            }
+            controller.finish(result);
+        });
+    }
+
+    fn launch(self: &Arc<Self>) {
+        let signed_out = self
+            .last
+            .lock()
+            .ok()
+            .and_then(|last| last.as_ref().map(model::needs_sign_in))
+            .unwrap_or(false);
+        if signed_out {
+            // Step 6 opens the account menu and starts the sign-in here.
+            self.set_ui(|ui| ui.error = Some("Sign in with a Microsoft account to play.".into()));
+            return;
+        }
+        let window = Arc::new(Window(self.window.clone()));
+        let watched = self.launcher.clone();
+        self.work(Pending::Launching, move |handle| {
+            let (_, close) = launcher::start(handle, process::Start::Multiplayer)?;
+            if close {
+                process::close_until_exit(window, move || {
+                    launcher::lock(&watched).is_ok_and(|mut launcher| launcher.running())
+                });
+            }
+            Ok(None)
+        });
+    }
+
+    fn stop(self: &Arc<Self>) {
+        self.work(Pending::Stopping, |handle| {
+            launcher::lock(handle)?.stop()?;
+            Ok(Some("Game stopped.".into()))
+        });
+    }
+
+    fn pick_version(self: &Arc<Self>, id: String) {
+        let _ = self.window.upgrade_in_event_loop(|app| {
+            app.global::<PlayState>().set_picker_open(false);
+        });
+        let current = self
+            .last
+            .lock()
+            .ok()
+            .and_then(|last| last.as_ref().map(|s| s.preferences.game_version.clone()));
+        if current.as_deref() == Some(id.as_str()) {
+            return;
+        }
+        self.work(Pending::Version, move |handle| {
+            launcher::lock(handle)?.select_version(&id)?;
+            let name = versions::find(&id).map_or(id.as_str(), |version| version.name);
+            Ok(Some(format!("{name} selected.")))
+        });
+    }
+
+    fn leave_safe_mode(self: &Arc<Self>) {
+        self.work(Pending::SafeMode, |handle| {
+            launcher::lock(handle)?.leave_safe_mode()?;
+            Ok(Some("Your mods and graphics settings are back on.".into()))
+        });
+    }
+
+    fn recheck_beta(self: &Arc<Self>) {
+        let controller = self.clone();
+        std::thread::spawn(move || {
+            if let Ok(launcher) = launcher::lock(&controller.launcher) {
+                launcher.recheck_beta();
+                controller.toast("Checking your beta access again.");
+            }
+        });
+    }
+
+    /// Opens the client log in the system's text viewer. The web page shows the last 16 KB in a dialog; that
+    /// dialog is part of a later step.
+    fn view_log(self: &Arc<Self>) {
+        let controller = self.clone();
+        std::thread::spawn(move || {
+            let path = launcher::lock(&controller.launcher).map(|launcher| launcher.log_path());
+            let opened = match path {
+                Ok(path) if path.is_file() => {
+                    mako_launcher_core::crash::open_report(&path).map_err(anyhow::Error::from)
+                }
+                Ok(_) => Err(anyhow::anyhow!("No client log is available yet.")),
+                Err(error) => Err(error),
+            };
+            if let Err(error) = opened {
+                controller.set_ui(|ui| ui.error = Some(format!("{error:#}")));
+            }
+        });
+    }
+}
+
+fn phase(phase: Phase) -> LaunchPhase {
+    match phase {
+        Phase::Idle => LaunchPhase::Idle,
+        Phase::Starting => LaunchPhase::Starting,
+        Phase::Running => LaunchPhase::Running,
+    }
+}
+
+/// Copies a model into the Slint properties. Runs on the main thread.
+fn apply(app: &AppWindow, model: &Model) {
+    let state = app.global::<PlayState>();
+    state.set_phase(phase(model.phase));
+    state.set_label(model.label.as_str().into());
+    state.set_version(model.version.as_str().into());
+    state.set_can_launch(model.can_launch);
+    state.set_can_pick_version(model.can_pick_version);
+    state.set_status_text(model.status.as_str().into());
+    state.set_stop_enabled(model.stop_enabled);
+    let (notice, error) = model
+        .notice
+        .as_ref()
+        .map_or(("", false), |(text, error)| (text.as_str(), *error));
+    state.set_notice(notice.into());
+    state.set_notice_error(error);
+    state.set_safe_mode(model.safe_mode);
+    state.set_safe_mode_enabled(model.safe_mode_enabled);
+    state.set_beta_locked(model.beta_locked.is_some());
+    state.set_beta_text(model.beta_locked.as_deref().unwrap_or_default().into());
+    let cards: Vec<VersionCard> = model
+        .cards
+        .iter()
+        .map(|card| VersionCard {
+            id: card.id.as_str().into(),
+            name: card.name.as_str().into(),
+            summary: card.summary.as_str().into(),
+            art: card.art,
+            ready: card.ready,
+            selected: card.selected,
+        })
+        .collect();
+    state.set_versions(ModelRc::new(VecModel::from(cards)));
+}
+
+/// A fixed state for `--screenshot --page play --state <name>`.
+pub fn fixture(app: &AppWindow, name: &str) -> Result<()> {
+    use mako_launcher_core::account::{Phase as AccountPhase, View};
+    use mako_launcher_core::beta;
+    use mako_launcher_core::preferences::Preferences;
+
+    let mut snapshot = Snapshot {
+        preferences: Preferences::default(),
+        client_available: true,
+        session: Session::default(),
+        warning: None,
+        account: View {
+            available: true,
+            accounts: Vec::new(),
+            dev_build: true,
+            warning: None,
+            beta: beta::View {
+                state: beta::State::Open,
+                offline: false,
+            },
+            phase: AccountPhase::SignedOut,
+        },
+    };
+    let mut ui = Ui::default();
+    let state = app.global::<PlayState>();
+    match name {
+        "idle" => {}
+        "starting" => ui.pending = Pending::Launching,
+        "running" => snapshot.session.running = true,
+        "safe-mode" => {
+            snapshot.preferences.safe_mode = true;
+            snapshot.warning = Some("The game crashed twice in a row, so Mako is in safe mode. All mods are off and graphics are on default settings. Nothing was deleted. Press Turn them back on when you are ready.".into());
+        }
+        "crashed" => {
+            snapshot.session.failed = true;
+            snapshot.session.exit_code = Some(1);
+        }
+        "no-client" => snapshot.client_available = false,
+        "beta-locked" => {
+            snapshot.account.dev_build = false;
+            snapshot.account.phase = AccountPhase::SignedIn {
+                name: "Player".into(),
+                uuid: "u".into(),
+                head: None,
+            };
+            snapshot.account.beta.state = beta::State::Locked;
+        }
+        "picker" => state.set_picker_open(true),
+        "toast" => state.set_toast("Game stopped.".into()),
+        other => bail!(
+            "unknown play state {other}, use one of idle, starting, running, safe-mode, crashed, no-client, beta-locked, picker, toast"
+        ),
+    }
+    apply(app, &Model::build(&snapshot, &ui));
+    Ok(())
+}

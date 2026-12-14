@@ -14,6 +14,8 @@ const ALL: [(&str, Page); 5] = [
     (settings::NAME, Page::Settings),
 ];
 
+pub use play::{attach, show as show_window};
+
 pub fn names() -> Vec<&'static str> {
     ALL.iter().map(|(name, _)| *name).collect()
 }
@@ -24,6 +26,14 @@ pub fn init(app: &AppWindow) {
     packs::init(app);
     servers::init(app);
     settings::init(app);
+}
+
+/// Puts a page into a fixed state for the screenshot mode.
+pub fn fixture(app: &AppWindow, page: Page, state: &str) -> anyhow::Result<()> {
+    match page {
+        Page::Play => play::fixture(app, state),
+        _ => anyhow::bail!("this page has no --state fixtures yet"),
+    }
 }
 
 pub fn by_name(name: &str) -> Option<Page> {

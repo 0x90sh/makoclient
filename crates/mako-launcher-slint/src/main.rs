@@ -1,9 +1,12 @@
+mod launcher;
 mod pages;
 mod screenshot;
 
 use anyhow::{Context, Result, bail};
+use mako_launcher_core::single_instance::{self, Message, Outcome};
 use slint::ComponentHandle;
 use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
 
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 mod ui {
@@ -17,20 +20,50 @@ const VERSION: &str = env!("MAKO_LAUNCHER_VERSION");
 struct ScreenshotArgs {
     out: PathBuf,
     page: Page,
+    state: Option<String>,
     width: u32,
     height: u32,
 }
 
 fn main() -> Result<()> {
     match parse_args(std::env::args().skip(1))? {
-        Some(args) => screenshot::run(&args.out, args.page, args.width, args.height),
+        Some(args) => screenshot::run(
+            &args.out,
+            args.page,
+            args.state.as_deref(),
+            args.width,
+            args.height,
+        ),
         None => run_window(),
     }
 }
 
 fn run_window() -> Result<()> {
     let app = new_app()?;
-    app.run().context("run the launcher window")
+    // A second launcher asks the first one to show its window, also when it is hidden for the game.
+    let shower = app.as_weak();
+    let primary = match single_instance::acquire(move |Message::Show| {
+        let _ = shower.upgrade_in_event_loop(|app| pages::show_window(&app));
+    })
+    .context("check for a running launcher")?
+    {
+        Outcome::First(primary) => primary,
+        Outcome::Second => return Ok(()),
+    };
+    let launcher: launcher::Handle = Arc::new(Mutex::new(launcher::Launcher::open()?));
+    pages::attach(&app, launcher.clone());
+    // The window closes for good only when no game runs: the game's account requests go through this process.
+    app.window().on_close_requested(move || {
+        let running = launcher::lock(&launcher).is_ok_and(|mut launcher| launcher.running());
+        if !running {
+            let _ = slint::quit_event_loop();
+        }
+        slint::CloseRequestResponse::HideWindow
+    });
+    app.show().context("show the launcher window")?;
+    slint::run_event_loop_until_quit().context("run the launcher window")?;
+    drop(primary);
+    Ok(())
 }
 
 fn new_app() -> Result<AppWindow> {
@@ -43,6 +76,7 @@ fn new_app() -> Result<AppWindow> {
 fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Option<ScreenshotArgs>> {
     let mut out = None;
     let mut page = Page::Play;
+    let mut state = None;
     let mut size = (1180, 780);
     while let Some(arg) = args.next() {
         let mut value = || args.next().with_context(|| format!("{arg} needs a value"));
@@ -57,6 +91,7 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Option<Screensho
                     )
                 })?;
             }
+            "--state" => state = Some(value()?),
             "--size" => size = parse_size(&value()?)?,
             _ => bail!("unknown argument {arg}"),
         }
@@ -64,6 +99,7 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Option<Screensho
     Ok(out.map(|out| ScreenshotArgs {
         out,
         page,
+        state,
         width: size.0,
         height: size.1,
     }))
@@ -101,6 +137,8 @@ mod tests {
             "out.png",
             "--page",
             "mods",
+            "--state",
+            "running",
             "--size",
             "1280x800",
         ]);
@@ -109,6 +147,7 @@ mod tests {
         };
         assert_eq!(parsed.out, PathBuf::from("out.png"));
         assert_eq!(parsed.page, Page::Mods);
+        assert_eq!(parsed.state.as_deref(), Some("running"));
         assert_eq!((parsed.width, parsed.height), (1280, 800));
     }
 

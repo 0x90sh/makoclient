@@ -1,11 +1,11 @@
 import { Theme } from "theme.slint";
-import { PlayPage } from "pages/play.slint";
+import { PlayPage, PlayState } from "pages/play.slint";
 import { ModsPage } from "pages/mods.slint";
 import { PacksPage } from "pages/packs.slint";
 import { ServersPage } from "pages/servers.slint";
 import { SettingsPage } from "pages/settings.slint";
 
-export { Theme }
+export { Theme, PlayState }
 
 export enum Page { play, mods, packs, servers, settings }
 
@@ -227,7 +227,10 @@ export component AppWindow inherits Window {
         width: root.width - 2 * root.inline;
         height: root.height - title-bar.height - footer.height;
 
-        if root.page == Page.play: PlayPage { }
+        if root.page == Page.play: PlayPage {
+            window-width: root.width;
+            window-height: root.height;
+        }
         if root.page == Page.mods: ModsPage { }
         if root.page == Page.packs: PacksPage { }
         if root.page == Page.servers: ServersPage { }
