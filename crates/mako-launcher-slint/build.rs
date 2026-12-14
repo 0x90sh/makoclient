@@ -3,6 +3,14 @@ use std::path::Path;
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let conf = Path::new("../mako-launcher/tauri.conf.json");
     println!("cargo:rerun-if-changed={}", conf.display());
+    // The update feed, its public key and the test switch are compiled in (`option_env!` in `src/updates.rs`).
+    for name in [
+        "MAKO_UPDATE_ENDPOINT",
+        "MAKO_UPDATE_PUBKEY",
+        "MAKO_UPDATE_ALLOW_INSECURE",
+    ] {
+        println!("cargo:rerun-if-env-changed={name}");
+    }
     let version = std::fs::read_to_string(conf)
         .ok()
         .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())

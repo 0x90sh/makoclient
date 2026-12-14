@@ -1,0 +1,339 @@
+import { Theme } from "theme.slint";
+
+export enum PillKind { hidden, checking, up-to-date, available, downloading, ready, installing, failed, offline }
+
+/// The update pill in the footer, the notices about updates and the crash dialog. Rust sets the properties and
+/// handles the callbacks (`src/updates.rs`).
+export global UpdateState {
+    in property <PillKind> kind: PillKind.hidden;
+    in property <string> text;
+    /// The hover text of the pill (the web page's `title`).
+    in property <string> title;
+    /// 0 to 100 while the size of the download is known, -1 while it is not.
+    in property <float> progress: -1;
+    in property <string> action-label;
+    in property <bool> action-enabled: true;
+    in property <string> action-title;
+    /// The notice at the top of the window ("Update 0.1.5 ready. Restarting shortly…").
+    in property <string> toast;
+
+    callback action();
+}
+
+export global CrashState {
+    in-out property <bool> open;
+    in property <string> file;
+    in property <string> sharing;
+    in property <string> status;
+    /// The report text; the dialog copies it from a hidden text field.
+    in property <string> report;
+
+    callback open-report();
+    callback copied();
+    callback close();
+}
+
+component Dot inherits Rectangle {
+    width: 0.4375 * Theme.rem;
+    height: Theme.rem;
+
+    Rectangle {
+        y: (parent.height - self.height) / 2;
+        width: parent.width;
+        height: parent.width;
+        border-radius: self.width / 2;
+        background: UpdateState.kind == PillKind.up-to-date || UpdateState.kind == PillKind.ready ? Theme.good
+            : UpdateState.kind == PillKind.available || UpdateState.kind == PillKind.downloading || UpdateState.kind == PillKind.installing ? Theme.accent-bright
+            : UpdateState.kind == PillKind.failed ? Theme.bad
+            : Theme.muted;
+    }
+}
+
+component Bar inherits Rectangle {
+    width: 6 * Theme.rem;
+    height: Theme.rem;
+
+    track := Rectangle {
+        y: (parent.height - self.height) / 2;
+        height: 0.25 * Theme.rem;
+        border-radius: 999px;
+        background: Theme.surface-3;
+        clip: true;
+
+        if UpdateState.progress >= 0: Rectangle {
+            width: parent.width * UpdateState.progress / 100;
+            border-radius: parent.border-radius;
+            background: Theme.accent;
+            animate width { duration: 200ms; easing: linear; }
+        }
+
+        // The size is not known yet: a short bar slides to and fro, as the web page's `update-slide` does.
+        if UpdateState.progress < 0: Rectangle {
+            property <bool> far: false;
+            x: self.far ? track.width * 0.6 : 0px;
+            width: track.width * 0.4;
+            border-radius: track.border-radius;
+            background: Theme.accent;
+            animate x { duration: 1200ms; easing: ease-in-out; iteration-count: -1; direction: alternate; }
+            init => { self.far = true; }
+        }
+    }
+}
+
+export component UpdatePill inherits Rectangle {
+    width: row.preferred-width;
+    height: Theme.rem;
+
+    // Under the row, so the action button above it still takes its own clicks.
+    hover := TouchArea {
+        width: row.preferred-width;
+    }
+
+    row := HorizontalLayout {
+        spacing: 0.5 * Theme.rem;
+
+        Dot { }
+
+        Text {
+            text: UpdateState.text;
+            color: UpdateState.kind == PillKind.failed ? Theme.bad
+                : UpdateState.kind == PillKind.offline ? Theme.muted
+                : Theme.soft;
+            font-size: Theme.small-size;
+            vertical-alignment: center;
+            accessible-role: text;
+            accessible-label: UpdateState.text;
+        }
+
+        if UpdateState.kind == PillKind.downloading: Bar { }
+
+        if UpdateState.action-label != "": Rectangle {
+            width: action-text.preferred-width;
+            opacity: UpdateState.action-enabled ? 1 : 0.45;
+            accessible-role: button;
+            accessible-label: UpdateState.action-label;
+            accessible-description: UpdateState.action-title;
+            accessible-enabled: UpdateState.action-enabled;
+            accessible-action-default => { UpdateState.action(); }
+
+            action-text := Text {
+                text: UpdateState.action-label;
+                color: action-touch.has-hover && UpdateState.action-enabled ? Theme.text : Theme.accent-bright;
+                font-size: Theme.small-size;
+                font-weight: Theme.semibold;
+                vertical-alignment: center;
+            }
+
+            action-touch := TouchArea {
+                enabled: UpdateState.action-enabled;
+                mouse-cursor: UpdateState.action-enabled ? pointer : default;
+                clicked => { UpdateState.action(); }
+            }
+        }
+    }
+
+    if hover.has-hover && UpdateState.title != "": Rectangle {
+        x: 0;
+        y: -self.height - 6px;
+        width: tip.preferred-width + 1.5 * Theme.rem;
+        height: tip.preferred-height + Theme.rem;
+        background: Theme.surface-3;
+        border-radius: 8px;
+        drop-shadow-color: #00000080;
+        drop-shadow-blur: 16px;
+
+        tip := Text {
+            x: 0.75 * Theme.rem;
+            y: 0.5 * Theme.rem;
+            text: UpdateState.action-enabled || UpdateState.action-title == "" ? UpdateState.title : UpdateState.action-title;
+            color: Theme.text;
+            font-size: Theme.small-size;
+        }
+    }
+}
+
+export component UpdateToast inherits Rectangle {
+    width: label.preferred-width + 6 * Theme.rem;
+    height: label.preferred-height + 2 * Theme.rem;
+    background: @radial-gradient(circle, #07090df2 0%, #07090dcc 55%, #07090d00 100%);
+
+    label := Text {
+        x: 3 * Theme.rem;
+        y: Theme.rem;
+        text: UpdateState.toast;
+        color: Theme.text;
+        font-size: 0.875 * Theme.rem;
+        font-weight: Theme.semibold;
+    }
+}
+
+component DialogButton inherits Rectangle {
+    in property <string> label;
+    in property <bool> accent;
+    callback clicked;
+    height: 2.75 * Theme.rem;
+    border-radius: 8px;
+    background: accent ? (touch.has-hover ? Theme.accent-hover : Theme.accent) : (touch.has-hover ? #26303c : Theme.surface-3);
+    animate background { duration: Theme.fast; }
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { root.clicked(); }
+
+    Text {
+        text: root.label;
+        color: root.accent ? Theme.white : Theme.text;
+        font-size: 0.9375 * Theme.rem;
+        font-weight: Theme.semibold;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component CrashDialog inherits Rectangle {
+    background: #07090de0;
+
+    TouchArea {
+        clicked => { CrashState.close(); }
+    }
+
+    FocusScope {
+        key-pressed(event) => {
+            if event.text == Key.Escape {
+                CrashState.close();
+                return accept;
+            }
+            reject
+        }
+        init => { self.focus(); }
+    }
+
+    // Holds the report for the Copy button: select all, copy to the system clipboard.
+    clip := TextInput {
+        visible: false;
+        width: 0px;
+        height: 0px;
+        read-only: true;
+        text: CrashState.report;
+    }
+
+    panel := Rectangle {
+        width: min(30 * Theme.rem, root.width - 48px);
+        height: content.preferred-height;
+        x: (root.width - self.width) / 2;
+        y: (root.height - self.height) / 2;
+        background: Theme.surface;
+        border-radius: Theme.radius-lg;
+        drop-shadow-color: #0000008c;
+        drop-shadow-blur: 60px;
+        drop-shadow-offset-y: 24px;
+        accessible-role: groupbox;
+        accessible-label: "The game crashed";
+
+        // Swallows clicks so the backdrop does not close the dialog from inside it.
+        TouchArea { }
+
+        content := VerticalLayout {
+            padding: 1.5 * Theme.rem;
+            padding-top: 1.25 * Theme.rem;
+            spacing: 1 * Theme.rem;
+
+            HorizontalLayout {
+                height: 2.5 * Theme.rem;
+
+                Text {
+                    text: "The game crashed";
+                    color: Theme.text;
+                    font-family: Theme.brand-font;
+                    font-size: 1.5 * Theme.rem;
+                    font-weight: Theme.semibold;
+                    vertical-alignment: center;
+                }
+                Rectangle {
+                    width: 2.5 * Theme.rem;
+                    border-radius: 8px;
+                    background: close-touch.has-hover ? #26303c : Theme.surface-3;
+                    accessible-role: button;
+                    accessible-label: "Close crash message";
+                    accessible-action-default => { CrashState.close(); }
+
+                    Path {
+                        x: (parent.width - self.width) / 2;
+                        y: (parent.height - self.height) / 2;
+                        width: Theme.rem;
+                        height: Theme.rem;
+                        viewbox-width: 24;
+                        viewbox-height: 24;
+                        commands: "m6 6 12 12M18 6 6 18";
+                        stroke: close-touch.has-hover ? Theme.text : Theme.soft;
+                        stroke-width: 1.8px * Theme.rem / 24px;
+                        stroke-line-cap: round;
+                    }
+
+                    close-touch := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { CrashState.close(); }
+                    }
+                }
+            }
+
+            Text {
+                text: "Mako Client stopped because of an error. A crash report was saved on this device. Tokens and server addresses are removed from it.";
+                color: Theme.soft;
+                font-size: 0.875 * Theme.rem;
+                wrap: word-wrap;
+            }
+
+            Text {
+                text: CrashState.sharing;
+                color: Theme.soft;
+                font-size: 0.875 * Theme.rem;
+                wrap: word-wrap;
+            }
+
+            Text {
+                text: CrashState.file;
+                color: Theme.muted;
+                font-size: 0.8125 * Theme.rem;
+                wrap: word-wrap;
+            }
+
+            if CrashState.status != "": Text {
+                text: CrashState.status;
+                color: Theme.muted;
+                font-size: 0.8125 * Theme.rem;
+                wrap: word-wrap;
+                accessible-role: text;
+            }
+
+            HorizontalLayout {
+                spacing: 0.75 * Theme.rem;
+                padding-top: 0.5 * Theme.rem;
+
+                DialogButton {
+                    label: "Open report";
+                    clicked => { CrashState.open-report(); }
+                }
+                DialogButton {
+                    label: "Copy report";
+                    accent: true;
+                    clicked => {
+                        clip.select-all();
+                        clip.copy();
+                        CrashState.copied();
+                    }
+                }
+            }
+        }
+
+        Rectangle {
+            border-radius: Theme.radius-lg;
+            border-width: 1px;
+            border-color: Theme.edge;
+        }
+    }
+}

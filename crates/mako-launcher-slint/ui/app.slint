@@ -1,5 +1,6 @@
 import { Theme } from "theme.slint";
 import { AccountState, AccountChip, AccountMenu, SignInDialog } from "accounts.slint";
+import { UpdateState, CrashState, PillKind, UpdatePill, UpdateToast, CrashDialog } from "updates.slint";
 import { PlayPage, PlayState } from "pages/play.slint";
 import { ImportState, ImportDialog, ImportHint } from "pages/import.slint";
 import { QuickSetupState, QuickSetupDialog } from "pages/quick_setup.slint";
@@ -8,7 +9,7 @@ import { PacksPage, PacksState } from "pages/packs.slint";
 import { ServersPage, ServersState, Reach, ServerRow } from "pages/servers.slint";
 import { SettingsPage, SettingsState } from "pages/settings.slint";
 
-export { Theme, PlayState, AccountState, ServersState, Reach, ServerRow, ModsState, PacksState, ImportState, QuickSetupState, SettingsState }
+export { Theme, PlayState, AccountState, ServersState, Reach, ServerRow, ModsState, PacksState, ImportState, QuickSetupState, UpdateState, CrashState, PillKind, SettingsState }
 
 export enum Page { play, mods, packs, servers, settings }
 
@@ -285,7 +286,7 @@ export component AppWindow inherits Window {
         y: root.height - self.height;
         height: Theme.footer-height;
 
-        Text {
+        version-text := Text {
             x: root.inline;
             y: Theme.rem;
             height: Theme.rem;
@@ -293,6 +294,11 @@ export component AppWindow inherits Window {
             color: Theme.muted;
             font-size: Theme.small-size;
             vertical-alignment: center;
+        }
+
+        if UpdateState.kind != PillKind.hidden: UpdatePill {
+            x: version-text.x + version-text.preferred-width + Theme.rem;
+            y: Theme.rem;
         }
 
         Text {
@@ -331,6 +337,13 @@ export component AppWindow inherits Window {
 
     if AccountState.dialog-open: SignInDialog {
         close => { AccountState.dialog-open = false; }
+    }
+
+    if CrashState.open: CrashDialog { }
+
+    if UpdateState.toast != "": UpdateToast {
+        x: (root.width - self.width) / 2;
+        y: Theme.bar + 0.5 * Theme.rem;
     }
 
     if ImportState.dialog-open: ImportDialog { }

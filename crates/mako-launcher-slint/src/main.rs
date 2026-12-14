@@ -1,6 +1,7 @@
 mod launcher;
 mod pages;
 mod screenshot;
+mod updates;
 
 use anyhow::{Context, Result, bail};
 use mako_launcher_core::single_instance::{self, Message, Outcome};
@@ -26,6 +27,14 @@ struct ScreenshotArgs {
 }
 
 fn main() -> Result<()> {
+    // The delta update helper runs before anything else, as in the Tauri launcher.
+    let args: Vec<std::ffi::OsString> = std::env::args_os().collect();
+    if let Some(helper) = mako_launcher_core::delta::Helper::from_args(&args) {
+        if let Err(error) = helper.run() {
+            eprintln!("The delta update helper failed: {error}");
+        }
+        return Ok(());
+    }
     match parse_args(std::env::args().skip(1))? {
         Some(args) => screenshot::run(
             &args.out,
@@ -50,8 +59,19 @@ fn run_window() -> Result<()> {
         Outcome::First(primary) => primary,
         Outcome::Second => return Ok(()),
     };
-    let launcher: launcher::Handle = Arc::new(Mutex::new(launcher::Launcher::open()?));
+    let folders = launcher::Folders::for_user()?;
+    let boot = updates::boot(&folders.config)?;
+    match boot.start {
+        updates::Start::Run => {}
+        updates::Start::Exit => return Ok(()),
+        updates::Start::Restart => {
+            drop(primary);
+            return updates::restart();
+        }
+    }
+    let launcher: launcher::Handle = Arc::new(Mutex::new(launcher::Launcher::open(boot)?));
     pages::attach(&app, launcher.clone());
+    updates::attach(&app, launcher.clone());
     // The window closes for good only when no game runs: the game's account requests go through this process.
     app.window().on_close_requested(move || {
         let running = launcher::lock(&launcher).is_ok_and(|mut launcher| launcher.running());
@@ -63,7 +83,8 @@ fn run_window() -> Result<()> {
     app.show().context("show the launcher window")?;
     slint::run_event_loop_until_quit().context("run the launcher window")?;
     drop(primary);
-    Ok(())
+    // An installed update starts the new launcher now that this one no longer holds the single-instance name.
+    updates::after_loop()
 }
 
 fn new_app() -> Result<AppWindow> {
