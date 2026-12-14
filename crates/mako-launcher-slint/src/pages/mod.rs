@@ -18,11 +18,12 @@ const ALL: [(&str, Page); 5] = [
 
 pub use play::show as show_window;
 
-/// Connects the pages that read the launcher state. Call once, on the main thread, before the event loop starts.
+/// Connects the pages that talk to the launcher state. Call once, on the main thread, before the event loop starts.
 pub fn attach(app: &AppWindow, launcher: Handle) {
     play::attach(app, launcher.clone());
     mods::attach(app, launcher.clone());
-    packs::attach(app, launcher);
+    packs::attach(app, launcher.clone());
+    servers::attach(app, launcher);
 }
 
 pub fn names() -> Vec<&'static str> {
@@ -41,6 +42,7 @@ pub fn fixture(app: &AppWindow, page: Page, state: &str) -> anyhow::Result<()> {
         Page::Play => play::fixture(app, state),
         Page::Mods => mods::fixture(app, state),
         Page::Packs => packs::fixture(app, state),
+        Page::Servers => servers::fixture(app, state),
         _ => anyhow::bail!("this page has no --state fixtures yet"),
     }
 }

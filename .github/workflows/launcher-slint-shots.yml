@@ -46,8 +46,11 @@ jobs:
           target/debug/mako-launcher-slint --screenshot shots/mods-offline.png --page mods --state offline
           target/debug/mako-launcher-slint --screenshot shots/packs-installed.png --page packs --state installed
           target/debug/mako-launcher-slint --screenshot shots/packs-offline.png --page packs --state offline
-          for state in signed-out account-menu-open several-accounts sign-in-dialog sign-in-browser sign-in-waiting sign-in-failed beta-locked dev; do
+          for state in downloading download-started download-failed download-cancelled signed-out account-menu-open several-accounts sign-in-dialog sign-in-browser sign-in-waiting sign-in-failed beta-locked dev; do
             target/debug/mako-launcher-slint --screenshot "shots/play-$state.png" --page play --state "$state"
+          done
+          for state in list empty add edit error remove locked; do
+            target/debug/mako-launcher-slint --screenshot "shots/servers-$state.png" --page servers --state "$state"
           done
       - uses: actions/upload-artifact@v7
         with:
