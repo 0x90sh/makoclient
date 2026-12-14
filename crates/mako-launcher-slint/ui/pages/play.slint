@@ -1,4 +1,4 @@
-import { Theme } from "../theme.slint";
+import { Theme, ThemeArt } from "../theme.slint";
 
 export enum LaunchPhase { idle, starting, running }
 
@@ -669,7 +669,7 @@ export component PlayPage inherits Rectangle {
             vertical-stretch: 1;
             min-height: 17 * Theme.rem;
 
-            ReefScene {
+            if !ThemeArt.has-background: ReefScene {
                 phase: root.phase;
                 border-radius: 14px;
             }

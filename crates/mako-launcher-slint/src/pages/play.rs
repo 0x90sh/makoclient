@@ -7,8 +7,8 @@ mod accounts;
 mod files;
 mod model;
 
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use anyhow::{Result, bail};
@@ -54,6 +54,25 @@ pub fn show(app: &AppWindow) {
     }
 }
 
+static CONTROLLER: OnceLock<Arc<Controller>> = OnceLock::new();
+
+/// Starts the game from another page with the Play page's steps: game files first, sign-in first when nobody is
+/// signed in, then the start itself. Does nothing when the Play button would be disabled.
+pub fn launch(start: process::Start) {
+    if let Some(controller) = CONTROLLER.get()
+        && controller.can_launch()
+    {
+        controller.launch(start);
+    }
+}
+
+/// Play was pressed and the files were missing: the game starts when the download finishes.
+#[derive(Default)]
+struct Wish {
+    start: Option<process::Start>,
+    downloaded: bool,
+}
+
 struct Controller {
     launcher: Handle,
     window: Weak<AppWindow>,
@@ -62,8 +81,9 @@ struct Controller {
     shown: Mutex<Option<Model>>,
     toasts: Arc<AtomicU64>,
     speed: Mutex<files::Speed>,
-    /// Play was pressed and the files were missing: the game starts when the download finishes.
-    launch_after_download: AtomicBool,
+    wish: Mutex<Wish>,
+    /// What to start once a sign-in that Play asked for is done.
+    sign_in_start: Mutex<process::Start>,
 }
 
 /// Connects the page to the launcher state. Call once, on the main thread, before the event loop starts.
@@ -76,12 +96,14 @@ pub fn attach(app: &AppWindow, launcher: Handle) {
         shown: Mutex::new(None),
         toasts: Arc::new(AtomicU64::new(0)),
         speed: Mutex::new(files::Speed::default()),
-        launch_after_download: AtomicBool::new(false),
+        wish: Mutex::new(Wish::default()),
+        sign_in_start: Mutex::new(process::Start::Multiplayer),
     });
+    let _ = CONTROLLER.set(controller.clone());
     let state = app.global::<PlayState>();
     state.on_launch({
         let controller = controller.clone();
-        move || controller.launch()
+        move || controller.launch(process::Start::Multiplayer)
     });
     state.on_stop({
         let controller = controller.clone();
@@ -119,7 +141,11 @@ pub fn attach(app: &AppWindow, launcher: Handle) {
     });
     state.on_retry_download({
         let controller = controller.clone();
-        move || controller.launch()
+        move || {
+            if controller.can_launch() {
+                controller.launch(process::Start::Multiplayer);
+            }
+        }
     });
     accounts::attach(&controller, app);
     controller.watch();
@@ -160,17 +186,62 @@ impl Controller {
         self.follow_download(before.as_ref(), &snapshot);
     }
 
-    /// Starts the game when the download Play asked for has finished; drops the wish when it ended any other way.
+    /// Starts the game when the download Play asked for has finished, as soon as no other action is pending; drops
+    /// the wish when the download ended any other way.
     fn follow_download(self: &Arc<Self>, before: Option<&Snapshot>, now: &Snapshot) {
-        if !before.is_some_and(|before| files::running(&before.files.progress))
-            || files::running(&now.files.progress)
-        {
-            return;
+        let ended = before.is_some_and(|before| files::running(&before.files.progress))
+            && !files::running(&now.files.progress);
+        let start = {
+            let Ok(mut wish) = self.wish.lock() else {
+                return;
+            };
+            if ended {
+                if matches!(now.files.progress, Progress::Finished(_)) {
+                    wish.downloaded = true;
+                } else {
+                    *wish = Wish::default();
+                }
+            }
+            match &wish.start {
+                Some(start) if wish.downloaded => start.clone(),
+                _ => return,
+            }
+        };
+        if !self.is_busy() {
+            self.launch(start);
         }
-        let wanted = self.launch_after_download.swap(false, Ordering::AcqRel);
-        if wanted && matches!(now.files.progress, Progress::Finished(_)) {
-            self.launch();
+    }
+
+    fn clear_wish(&self) {
+        if let Ok(mut wish) = self.wish.lock() {
+            *wish = Wish::default();
         }
+    }
+
+    fn is_busy(&self) -> bool {
+        self.ui
+            .lock()
+            .is_ok_and(|ui| ui.pending != Pending::Nothing)
+    }
+
+    /// The rules of the Play button: enabled and not hidden behind the beta gate.
+    fn can_launch(&self) -> bool {
+        let (Ok(last), Ok(ui)) = (self.last.lock(), self.ui.lock()) else {
+            return false;
+        };
+        last.as_ref().is_some_and(|snapshot| {
+            let model = Model::build(snapshot, &ui);
+            model.can_launch && model.beta_locked.is_none()
+        })
+    }
+
+    /// Picks the start a finished sign-in resumes.
+    pub(super) fn resume_launch(self: &Arc<Self>) {
+        let start = self
+            .sign_in_start
+            .lock()
+            .map_or(process::Start::Multiplayer, |start| start.clone());
+        self.launch(start);
     }
 
     fn render(&self) {
@@ -267,7 +338,7 @@ impl Controller {
         });
     }
 
-    fn launch(self: &Arc<Self>) {
+    fn launch(self: &Arc<Self>, start: process::Start) {
         let signed_out = self
             .last
             .lock()
@@ -275,6 +346,10 @@ impl Controller {
             .and_then(|last| last.as_ref().map(model::needs_sign_in))
             .unwrap_or(false);
         if signed_out {
+            self.clear_wish();
+            if let Ok(mut pending) = self.sign_in_start.lock() {
+                *pending = start;
+            }
             self.sign_in_then_launch();
             return;
         }
@@ -283,22 +358,29 @@ impl Controller {
         let controller = self.clone();
         self.work(Pending::Launching, move |handle| {
             // Set first so a download that finishes at once still finds the wish.
-            controller
-                .launch_after_download
-                .store(true, Ordering::Release);
+            if let Ok(mut wish) = controller.wish.lock() {
+                *wish = Wish {
+                    start: Some(start.clone()),
+                    downloaded: false,
+                };
+            }
             match launcher::ensure_game_files(handle) {
-                Ok(true) => controller
-                    .launch_after_download
-                    .store(false, Ordering::Release),
-                Ok(false) => return Ok(None),
+                Ok(true) => controller.clear_wish(),
+                Ok(false) => {
+                    let failed = launcher::lock(handle)
+                        .and_then(|mut launcher| launcher.snapshot())
+                        .is_ok_and(|snapshot| files::failed(&snapshot.files.progress));
+                    if failed {
+                        controller.clear_wish();
+                    }
+                    return Ok(None);
+                }
                 Err(error) => {
-                    controller
-                        .launch_after_download
-                        .store(false, Ordering::Release);
+                    controller.clear_wish();
                     return Err(error);
                 }
             }
-            let (_, close) = launcher::start(handle, process::Start::Multiplayer)?;
+            let (_, close) = launcher::start(handle, start)?;
             if close {
                 process::close_until_exit(window, move || {
                     launcher::lock(&watched).is_ok_and(|mut launcher| launcher.running())
@@ -309,7 +391,7 @@ impl Controller {
     }
 
     fn cancel_download(self: &Arc<Self>) {
-        self.launch_after_download.store(false, Ordering::Release);
+        self.clear_wish();
         let controller = self.clone();
         std::thread::spawn(
             move || match launcher::cancel_download(&controller.launcher) {

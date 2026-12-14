@@ -678,7 +678,11 @@ impl NetSession {
                     world.entities.remove(collected);
                 }
             }
-            ServerEvent::EntityAttached { id, vehicle, .. } if id == self.entity_id => {
+            ServerEvent::EntityAttached {
+                id,
+                vehicle,
+                leash: false,
+            } if id == self.entity_id => {
                 changes.vehicle = Some(vehicle);
             }
             ServerEvent::Abilities {

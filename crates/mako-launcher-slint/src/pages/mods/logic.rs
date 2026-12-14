@@ -296,6 +296,26 @@ pub fn catalog_note(reach: Reach, shown: usize, total: usize) -> Option<&'static
     }
 }
 
+/// The file a typed path names: quotes (a path pasted from a file manager often has them) and a leading `~/` are
+/// resolved, and a relative path is refused because the launcher's working directory means nothing to the player.
+pub fn local_package_path(
+    typed: &str,
+    home: Option<&std::path::Path>,
+) -> Result<std::path::PathBuf, &'static str> {
+    let text = typed.trim().trim_matches(['"', '\'']);
+    let path = if text == "~" || text.starts_with("~/") || text.starts_with("~\\") {
+        let home = home.ok_or("Cannot find your home folder. Type the full path.")?;
+        home.join(text[1..].trim_start_matches(['/', '\\']))
+    } else {
+        std::path::PathBuf::from(text)
+    };
+    if path.is_absolute() {
+        Ok(path)
+    } else {
+        Err("Type the full path of the .mpk file, starting with / or ~/.")
+    }
+}
+
 pub fn is_package_name(name: &str) -> bool {
     name.to_lowercase().ends_with(".mpk")
 }
@@ -317,6 +337,23 @@ mod tests {
             local: false,
             has_icon: false,
         }
+    }
+
+    #[test]
+    fn typed_paths_become_absolute() {
+        use std::path::{Path, PathBuf};
+        let home = Path::new("/home/jan");
+        assert_eq!(
+            local_package_path(" \"~/mods/a.mpk\" ", Some(home)),
+            Ok(PathBuf::from("/home/jan/mods/a.mpk"))
+        );
+        assert_eq!(
+            local_package_path("/tmp/a.mpk", None),
+            Ok(PathBuf::from("/tmp/a.mpk"))
+        );
+        assert!(local_package_path("mods/a.mpk", Some(home)).is_err());
+        assert!(local_package_path("a.mpk", Some(home)).is_err());
+        assert!(local_package_path("~/a.mpk", None).is_err());
     }
 
     #[test]

@@ -15,6 +15,7 @@ mako-assets.workspace = true
 mako-auth.workspace = true
 mako-import.workspace = true
 mako-launcher-core.workspace = true
+mako-mods.workspace = true
 mako-sysmem.workspace = true
 mako-peakstone.workspace = true
 png.workspace = true

@@ -2848,7 +2848,8 @@ impl App {
             self.max_health = max_health;
         }
         if let Some(vehicle) = changes.vehicle {
-            let next = attached_vehicle(vehicle);
+            let next =
+                attached_vehicle(vehicle).filter(|id| self.world.entities.get(*id).is_some());
             if next.is_none()
                 && let Some(top) = self
                     .vehicle
@@ -2859,6 +2860,12 @@ impl App {
                 self.sim.player.set_position(top[0], top[1], top[2]);
             }
             self.vehicle = next;
+        }
+        if self
+            .vehicle
+            .is_some_and(|id| self.world.entities.get(id).is_none())
+        {
+            self.vehicle = None;
         }
         if let Some(bed) = changes.bed {
             self.sleeping = bed;
