@@ -6,7 +6,7 @@ use std::io::Cursor;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use base64::Engine;
 use slint::{
@@ -25,9 +25,24 @@ pub const ERROR_TOAST_TIME: Duration = Duration::from_millis(6000);
 type Job = Box<dyn FnOnce() -> Option<String> + Send>;
 type Pixels = SharedPixelBuffer<Rgba8Pixel>;
 
-/// Decoded icons by key (`None`: there is none, so the letter stays) and the keys being fetched.
+/// How long a failed icon fetch is remembered before the next try.
+const FAILED_RETRY: Duration = Duration::from_secs(60);
+
+struct Entry {
+    /// `None`: the fetch failed or there is no icon, so the letter stays.
+    pixels: Option<Pixels>,
+    at: Instant,
+}
+
+impl Entry {
+    fn usable(&self, now: Instant) -> bool {
+        self.pixels.is_some() || now.duration_since(self.at) < FAILED_RETRY
+    }
+}
+
+/// Decoded icons by key and the keys being fetched.
 pub struct Icons {
-    cache: Mutex<HashMap<String, Option<Pixels>>>,
+    cache: Mutex<HashMap<String, Entry>>,
     queued: Mutex<HashSet<String>>,
     jobs: Sender<(String, Job)>,
 }
@@ -52,7 +67,13 @@ impl Icons {
                     let Ok(Ok((key, job))) = next else { return };
                     let pixels = job().and_then(|uri| decode(&uri));
                     if let Ok(mut cache) = icons.cache.lock() {
-                        cache.insert(key.clone(), pixels);
+                        cache.insert(
+                            key.clone(),
+                            Entry {
+                                pixels,
+                                at: Instant::now(),
+                            },
+                        );
                     }
                     if let Ok(mut queued) = icons.queued.lock() {
                         queued.remove(&key);
@@ -68,8 +89,9 @@ impl Icons {
     pub fn get(&self, key: &str, load: impl FnOnce() -> Job) -> Option<Pixels> {
         if let Ok(cache) = self.cache.lock()
             && let Some(known) = cache.get(key)
+            && known.usable(Instant::now())
         {
-            return known.clone();
+            return known.pixels.clone();
         }
         if let Ok(mut queued) = self.queued.lock()
             && queued.insert(key.to_owned())
@@ -80,7 +102,14 @@ impl Icons {
     }
 
     fn cached(&self, key: &str) -> Option<Pixels> {
-        self.cache.lock().ok()?.get(key)?.clone()
+        self.cache.lock().ok()?.get(key)?.pixels.clone()
+    }
+
+    /// Drops the cached icons whose key starts with `prefix`, so they load again.
+    pub fn forget_prefix(&self, prefix: &str) {
+        if let Ok(mut cache) = self.cache.lock() {
+            cache.retain(|key, _| !key.starts_with(prefix));
+        }
     }
 }
 
@@ -181,6 +210,40 @@ pub fn locale_cmp(a: &str, b: &str) -> std::cmp::Ordering {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_failed_icon_is_tried_again_after_a_while() {
+        let failed = Entry {
+            pixels: None,
+            at: Instant::now(),
+        };
+        assert!(failed.usable(failed.at));
+        assert!(!failed.usable(failed.at + FAILED_RETRY));
+        let loaded = Entry {
+            pixels: Some(Pixels::new(1, 1)),
+            at: failed.at,
+        };
+        assert!(loaded.usable(failed.at + FAILED_RETRY * 10));
+    }
+
+    #[test]
+    fn forgetting_a_prefix_keeps_the_other_icons() {
+        let icons = Icons::start(|_| {});
+        if let Ok(mut cache) = icons.cache.lock() {
+            for key in ["local:a:1.8.9", "catalog:a:1.8.9"] {
+                cache.insert(
+                    key.into(),
+                    Entry {
+                        pixels: Some(Pixels::new(1, 1)),
+                        at: Instant::now(),
+                    },
+                );
+            }
+        }
+        icons.forget_prefix("local:");
+        assert!(icons.cached("local:a:1.8.9").is_none());
+        assert!(icons.cached("catalog:a:1.8.9").is_some());
+    }
 
     #[test]
     fn letters() {

@@ -1,6 +1,7 @@
 //! The launcher state for the settings import and Quick setup, as the Tauri `main.rs` keeps it.
 
 use std::path::PathBuf;
+use std::time::{Duration, Instant};
 
 use anyhow::{Result, bail};
 use mako_import::{HintState, Player};
@@ -8,6 +9,18 @@ use mako_launcher_core::quick_setup::{self, Progress};
 use mako_launcher_core::{account, crash, download, preferences};
 
 use super::{Handle, Launcher, lock, resolve_game_files};
+
+const SETUP_CACHE_TTL: Duration = Duration::from_secs(5);
+
+/// The slow parts of `QuickSetupView` (the game jar, the battery, the undo file), measured at most every few
+/// seconds and not at all while the game runs.
+pub struct SetupCache {
+    at: Instant,
+    kind: std::mem::Discriminant<Progress>,
+    can_undo: bool,
+    on_battery: bool,
+    ready: bool,
+}
 
 /// What the Quick setup dialog and Settings need, copied out of the state.
 #[derive(Clone, Debug)]
@@ -94,20 +107,43 @@ impl Launcher {
     }
 
     pub fn quick_setup_view(&mut self) -> QuickSetupView {
+        let progress = self.quick_setup.progress();
+        let game_running =
+            self.launch_in_progress || self.process.status().is_ok_and(|session| session.running);
+        let kind = std::mem::discriminant(&progress);
+        let stale = match &self.setup_cache {
+            None => true,
+            Some(cache) => {
+                !game_running && (cache.kind != kind || cache.at.elapsed() > SETUP_CACHE_TTL)
+            }
+        };
+        if stale {
+            self.setup_cache = Some(self.measure_setup(kind));
+        }
+        let cache = self.setup_cache.as_ref();
+        QuickSetupView {
+            progress,
+            can_undo: cache.is_some_and(|cache| cache.can_undo),
+            on_battery: cache.is_some_and(|cache| cache.on_battery),
+            ready: cache.is_some_and(|cache| cache.ready),
+            mode: self.preferences.quick_setup_mode,
+            offered: self.preferences.quick_setup_offered,
+            game_running,
+        }
+    }
+
+    fn measure_setup(&self, kind: std::mem::Discriminant<Progress>) -> SetupCache {
         let present = !matches!(
             resolve_game_files(&self.minecraft_dir, &self.preferences.game_version),
             download::GameFiles::Missing
         );
         let signed_in = self.accounts.active_player().is_some() || account::DEV_BUILD;
-        QuickSetupView {
-            progress: self.quick_setup.progress(),
+        SetupCache {
+            at: Instant::now(),
+            kind,
             can_undo: quick_setup::can_undo(&self.undo_path()),
             on_battery: mako_sysmem::power::on_battery(),
             ready: self.client_path.is_file() && signed_in && present,
-            mode: self.preferences.quick_setup_mode,
-            offered: self.preferences.quick_setup_offered,
-            game_running: self.launch_in_progress
-                || self.process.status().is_ok_and(|session| session.running),
         }
     }
 

@@ -55,6 +55,7 @@ pub struct Launcher {
     quick_setup: Arc<QuickSetup>,
     downloader: Arc<download::VersionInstaller>,
     game_files_ready: bool,
+    setup_cache: Option<setup::SetupCache>,
     updates: Arc<Updates>,
     updated_to: Option<String>,
 }
@@ -147,6 +148,7 @@ impl Launcher {
             quick_setup: Arc::new(QuickSetup::default()),
             downloader: Arc::default(),
             game_files_ready: false,
+            setup_cache: None,
             // `open` replaces this with the real updater; without it the launcher never checks for updates.
             updates: Arc::new(Updates::new(None, false, crate::VERSION.to_owned())),
             updated_to: None,
@@ -270,13 +272,25 @@ impl Launcher {
         )
     }
 
-    /// True while the game starts or runs: an update must not install then.
+    /// True while the game starts or runs, or Quick setup, an import or a game-file download is working: an
+    /// update must not install then.
     pub fn game_busy(&mut self) -> bool {
         self.launch_in_progress
+            || self.import_in_progress
+            || self.quick_setup.running()
+            || self.downloader.running()
             || self
                 .process
                 .status()
                 .map_or(true, |session| session.running)
+    }
+
+    /// Takes the staged update for the installer. The busy check and the state change happen under one lock hold,
+    /// so a Play click cannot slip in between (`begin_start` refuses while an install runs).
+    pub fn begin_update_install(&mut self) -> Result<(update::Staged, PathBuf), String> {
+        let busy = self.game_busy();
+        let staged = self.updates.begin_install(busy)?;
+        Ok((staged, self.install_marker()))
     }
 
     pub fn session(&mut self) -> Result<Session> {

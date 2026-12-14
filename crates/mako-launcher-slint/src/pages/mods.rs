@@ -6,12 +6,12 @@
 
 mod logic;
 
-use std::path::Path;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
 use mako_launcher_core::{peakstone, versions};
+use mako_peakstone::catalog::MAX_PACKAGE_BYTES;
 use mako_peakstone::mods::{Catalog, ModView, Reach};
 use slint::{ComponentHandle, Image, Model, ModelRc, SharedString, VecModel, Weak};
 
@@ -27,6 +27,7 @@ struct Controller {
     window: Weak<AppWindow>,
     data: Mutex<Data>,
     busy: AtomicBool,
+    request: AtomicU64,
     toasts: Toasts,
     icons: Arc<Icons>,
 }
@@ -52,6 +53,7 @@ pub fn attach(app: &AppWindow, launcher: Handle) {
         window: app.as_weak(),
         data: Mutex::new(Data::default()),
         busy: AtomicBool::new(false),
+        request: AtomicU64::new(0),
         toasts: Toasts::default(),
         icons,
     });
@@ -88,6 +90,7 @@ impl Controller {
     }
 
     fn load(self: &Arc<Self>) {
+        let request = self.request.fetch_add(1, Ordering::SeqCst) + 1;
         let game_version = self.game_version();
         let catalog = peakstone::catalog(&game_version).unwrap_or_else(|error| Catalog {
             reach: Reach::Unavailable,
@@ -95,6 +98,9 @@ impl Controller {
             catalog: Vec::new(),
             installed: Vec::new(),
         });
+        if self.request.load(Ordering::SeqCst) != request {
+            return;
+        }
         if let Ok(mut data) = self.data.lock() {
             data.catalog = Some(catalog);
             data.game_version = game_version;
@@ -159,9 +165,14 @@ impl Controller {
     }
 
     fn add(self: &Arc<Self>, typed: &str) {
-        // A path pasted from a file manager often has quotes around it.
-        let path = typed.trim().trim_matches(['"', '\'']).to_owned();
-        let name = Path::new(&path)
+        let path = match logic::local_package_path(typed, dirs::home_dir().as_deref()) {
+            Ok(path) => path,
+            Err(message) => {
+                self.toast(message, TOAST_TIME);
+                return;
+            }
+        };
+        let name = path
             .file_name()
             .map(|name| name.to_string_lossy().into_owned())
             .unwrap_or_default();
@@ -171,8 +182,15 @@ impl Controller {
         }
         self.task(
             move |game_version| {
+                let shown = path.display();
+                let size = std::fs::metadata(&path)
+                    .with_context(|| format!("Could not read {shown}."))?
+                    .len();
+                if size > MAX_PACKAGE_BYTES {
+                    bail!("{shown} is too big for a mod package.");
+                }
                 let bytes =
-                    std::fs::read(&path).with_context(|| format!("Could not read {path}."))?;
+                    std::fs::read(&path).with_context(|| format!("Could not read {shown}."))?;
                 let name = peakstone::add_local(bytes, game_version)?;
                 Ok(format!(
                     "{name} added. It runs the next time you join a world."
@@ -204,6 +222,7 @@ impl Controller {
             let game_version = controller.game_version();
             match work(&game_version) {
                 Ok(message) => {
+                    controller.icons.forget_prefix("local:");
                     controller.toast(&message, TOAST_TIME);
                     let _ = controller
                         .window
