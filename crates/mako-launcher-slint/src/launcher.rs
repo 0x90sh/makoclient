@@ -202,6 +202,19 @@ impl Launcher {
         self.accounts.recheck_beta();
     }
 
+    /// The accounts, for an action that changes them (sign in, switch, remove). Refused while the game starts or
+    /// runs, as `account_change_allowed` does in the Tauri launcher: the running game holds its own session.
+    pub fn accounts_for_change(&mut self) -> Result<Arc<Accounts>> {
+        if self.launch_in_progress || self.process.status()?.running {
+            bail!("Close the game first, or change the account in its Accounts screen.");
+        }
+        Ok(self.accounts.clone())
+    }
+
+    pub fn accounts(&self) -> Arc<Accounts> {
+        self.accounts.clone()
+    }
+
     /// The part of a start that must run under the lock before the slow checks: refuses a second start and returns
     /// what the checks need.
     fn begin_start(&mut self) -> Result<(Arc<Accounts>, PathBuf, String)> {
@@ -362,6 +375,20 @@ mod tests {
             message.is_some_and(|text| !text.contains("already starting")),
             "a failed start must not stay marked as in progress"
         );
+        Ok(())
+    }
+
+    #[test]
+    fn accounts_change_only_while_no_game_starts() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let mut launcher = launcher(dir.path(), dir.path().join("none"))?;
+        assert!(launcher.accounts_for_change().is_ok());
+        launcher.launch_in_progress = true;
+        let refused = launcher
+            .accounts_for_change()
+            .err()
+            .map(|error| format!("{error:#}"));
+        assert!(refused.is_some_and(|text| text.contains("Close the game first")));
         Ok(())
     }
 
