@@ -2,67 +2,68 @@
 //! finished images. Nothing reads the disk while the window draws.
 
 use std::io::Cursor;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use mako_mods::{ArtSide, BackgroundFit, BackgroundKind, ThemeBundle};
 use slint::{ComponentHandle, Rgba8Pixel, SharedPixelBuffer};
 
+use crate::appearance::Look;
 use crate::ui::{AppWindow, ThemeArt};
 
-/// The theme the launcher shows: `launcher.makotheme` in the config folder, or the file `MAKO_LAUNCHER_THEME` names.
+/// The old place of the launcher theme: `launcher.makotheme` in the config folder. It still shows in the picker.
 pub const FILE_NAME: &str = "launcher.makotheme";
-const ENV: &str = "MAKO_LAUNCHER_THEME";
 /// Backgrounds are scaled down to a 4K screen, art to this many pixels on the long side.
 const MAX_BACKGROUND: (u32, u32) = (3840, 2160);
 const MAX_ART: u32 = 2048;
 /// A small file can unpack to a huge picture: refuse before allocating.
 const MAX_DECODE_BYTES: u64 = 256 * 1024 * 1024;
 
+/// How much the picture is darkened when the theme does not say (`ThemeArt.dim`).
+const DEFAULT_DIM: f32 = 0.35;
+
 type Pixels = SharedPixelBuffer<Rgba8Pixel>;
 
-struct Loaded {
+/// A theme read off the main thread: its look and its finished pictures. `Default` is the default look.
+#[derive(Default)]
+pub struct Loaded {
+    pub look: Look,
     background: Option<Pixels>,
     contain: bool,
     dim: Option<f32>,
     art: Option<(Pixels, bool, f32, f32)>,
 }
 
-pub fn attach(app: &AppWindow, config_dir: &Path) {
-    let path = std::env::var_os(ENV)
-        .map(PathBuf::from)
-        .unwrap_or_else(|| config_dir.join(FILE_NAME));
-    if !path.is_file() {
-        return;
-    }
-    let handle = app.as_weak();
-    std::thread::spawn(move || {
-        let Some(loaded) = load(&path) else {
-            return;
-        };
-        let _ = handle.upgrade_in_event_loop(move |app| apply(&app, loaded));
-    });
-}
-
-fn apply(app: &AppWindow, loaded: Loaded) {
+/// Puts the pictures on the window and clears the ones a previous theme left. Main thread only.
+pub fn apply(app: &AppWindow, loaded: Loaded) {
     let art = app.global::<ThemeArt>();
-    if let Some(background) = loaded.background {
-        art.set_background(slint::Image::from_rgba8(background));
-        art.set_background_contain(loaded.contain);
-        if let Some(dim) = loaded.dim {
-            art.set_dim(dim);
+    match loaded.background {
+        Some(background) => {
+            art.set_background(slint::Image::from_rgba8(background));
+            art.set_background_contain(loaded.contain);
+            art.set_dim(loaded.dim.unwrap_or(DEFAULT_DIM));
+            art.set_has_background(true);
         }
-        art.set_has_background(true);
+        None => {
+            art.set_has_background(false);
+            art.set_background(slint::Image::default());
+        }
     }
-    if let Some((pixels, left, scale, opacity)) = loaded.art {
-        art.set_art(slint::Image::from_rgba8(pixels));
-        art.set_art_left(left);
-        art.set_art_scale(scale);
-        art.set_art_opacity(opacity);
-        art.set_has_art(true);
+    match loaded.art {
+        Some((pixels, left, scale, opacity)) => {
+            art.set_art(slint::Image::from_rgba8(pixels));
+            art.set_art_left(left);
+            art.set_art_scale(scale);
+            art.set_art_opacity(opacity);
+            art.set_has_art(true);
+        }
+        None => {
+            art.set_has_art(false);
+            art.set_art(slint::Image::default());
+        }
     }
 }
 
-fn load(path: &Path) -> Option<Loaded> {
+pub fn load(path: &Path) -> Option<Loaded> {
     let bundle = ThemeBundle::load_file(path).ok()?;
     let launcher = bundle.theme().launcher()?;
     let background = launcher.background.as_ref().and_then(|background| {
@@ -77,6 +78,7 @@ fn load(path: &Path) -> Option<Loaded> {
         Some((pixels, art.side == ArtSide::Left, art.scale, art.opacity))
     });
     Some(Loaded {
+        look: Look::from_theme(launcher),
         background,
         contain: launcher.fit == Some(BackgroundFit::Contain),
         dim: launcher.dim,

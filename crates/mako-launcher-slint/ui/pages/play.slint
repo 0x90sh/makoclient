@@ -78,7 +78,7 @@ component Notice inherits Rectangle {
         y: 0;
         width: root.width - self.x;
         text: root.text;
-        color: root.error ? #ffc4ca : Theme.soft;
+        color: root.error ? Theme.bad-soft : Theme.soft;
         font-size: 0.875 * Theme.rem;
         wrap: word-wrap;
     }
@@ -133,7 +133,7 @@ component SmallButton inherits Rectangle {
     width: text.preferred-width + 2.5 * Theme.rem;
     height: 2.75 * Theme.rem;
     border-radius: 8px;
-    background: !root.enabled ? (root.accent ? #0b4796 : Theme.surface-3) : root.accent ? (touch.has-hover ? Theme.accent-hover : Theme.accent) : (touch.has-hover ? #26303c : Theme.surface-3);
+    background: !root.enabled ? (root.accent ? Theme.accent-low : Theme.surface-3) : root.accent ? (touch.has-hover ? Theme.accent-hover : Theme.accent) : (touch.has-hover ? Theme.surface-hover : Theme.surface-3);
     opacity: root.enabled ? 1 : 0.5;
     animate background { duration: Theme.fast; }
     accessible-role: button;
@@ -176,7 +176,7 @@ component HeroPill inherits Rectangle {
         viewbox-width: 24;
         viewbox-height: 24;
         commands: root.icon;
-        stroke: touch.has-hover ? Theme.text : #eef4fab8;
+        stroke: touch.has-hover ? Theme.text : Theme.a(Theme.text, 184);
         stroke-width: 1.5px * 16 / 24;
         stroke-line-cap: round;
         stroke-line-join: round;
@@ -187,7 +187,7 @@ component HeroPill inherits Rectangle {
         x: 0.375 * Theme.rem + Theme.rem + 0.5 * Theme.rem;
         height: root.height;
         text: root.label;
-        color: touch.has-hover ? Theme.text : #eef4fab8;
+        color: touch.has-hover ? Theme.text : Theme.a(Theme.text, 184);
         font-size: 0.8125 * Theme.rem;
         font-weight: Theme.semibold;
         vertical-alignment: center;
@@ -209,7 +209,7 @@ component IconCircle inherits Rectangle {
     width: root.size;
     height: root.size;
     border-radius: root.size / 2;
-    background: touch.has-hover && root.enabled ? #ff6b782e : transparent;
+    background: touch.has-hover && root.enabled ? Theme.a(Theme.bad, 46) : transparent;
     opacity: root.enabled ? 1 : 0.5;
     animate background { duration: Theme.fast; }
     accessible-role: button;
@@ -225,7 +225,7 @@ component IconCircle inherits Rectangle {
         viewbox-width: 24;
         viewbox-height: 24;
         commands: root.icon;
-        stroke: touch.has-hover && root.enabled ? #ffc4ca : Theme.soft;
+        stroke: touch.has-hover && root.enabled ? Theme.bad-soft : Theme.soft;
         stroke-width: 1.5px * 14 / 24;
         stroke-line-cap: round;
         stroke-line-join: round;
@@ -330,8 +330,8 @@ component SplitButton inherits Rectangle {
     width: root.main-width + root.arrow-width;
     height: root.play-height;
     border-radius: 12px;
-    background: root.enabled ? #0663de : #173c69;
-    drop-shadow-color: root.enabled ? #0772fe61 : #07090d80;
+    background: root.enabled ? Theme.accent-deep : Theme.accent-muted;
+    drop-shadow-color: root.enabled ? Theme.a(Theme.accent, 97) : Theme.a(Theme.bg, 128);
     drop-shadow-blur: root.enabled ? 34px : 18px;
     drop-shadow-offset-y: root.enabled ? 12px : 6px;
 
@@ -342,9 +342,9 @@ component SplitButton inherits Rectangle {
         border-top-left-radius: 12px;
         border-bottom-left-radius: 12px;
         clip: true;
-        background: !root.enabled && !root.running && !root.starting ? #173c69
-            : root.running ? @linear-gradient(180deg, #17406b 0%, #11314f 100%)
-            : root.starting ? @linear-gradient(180deg, #1478e0 0%, #0f5fbd 100%)
+        background: !root.enabled && !root.running && !root.starting ? Theme.accent-muted
+            : root.running ? @linear-gradient(180deg, Theme.run-top 0%, Theme.run-bottom 100%)
+            : root.starting ? @linear-gradient(180deg, Theme.start-top 0%, Theme.start-bottom 100%)
             : play-touch.pressed ? Theme.accent : play-touch.has-hover ? Theme.accent-hover : Theme.accent;
         animate background { duration: Theme.fast; }
         accessible-role: button;
@@ -370,7 +370,7 @@ component SplitButton inherits Rectangle {
             x: 1.75 * Theme.rem;
             y: root.play-height / 2 - self.height - 1px;
             text: root.label.to-uppercase();
-            color: !root.enabled && !root.running && !root.starting ? #eef4fa99 : root.starting ? #d5e6ff : Theme.white;
+            color: !root.enabled && !root.running && !root.starting ? Theme.a(Theme.text, 153) : root.starting ? #d5e6ff : Theme.white;
             font-family: Theme.brand-font;
             font-size: root.play-height * (root.running || root.starting ? 0.26 : 0.32);
             font-weight: Theme.bold;
@@ -393,7 +393,7 @@ component SplitButton inherits Rectangle {
 
             Text {
                 text: "Mako Client " + root.version;
-                color: #eef4fad1;
+                color: Theme.a(Theme.text, 209);
                 font-size: root.play-height * 0.19;
                 font-weight: Theme.semibold;
                 vertical-alignment: center;
@@ -413,7 +413,7 @@ component SplitButton inherits Rectangle {
         height: root.height;
         border-top-right-radius: 12px;
         border-bottom-right-radius: 12px;
-        background: !root.picker-enabled ? #173c69 : arrow-touch.has-hover ? Theme.accent-hover : #0663de;
+        background: !root.picker-enabled ? Theme.accent-muted : arrow-touch.has-hover ? Theme.accent-hover : Theme.accent-deep;
         animate background { duration: Theme.fast; }
         accessible-role: button;
         accessible-label: "Choose Minecraft version";
@@ -423,7 +423,7 @@ component SplitButton inherits Rectangle {
         Rectangle {
             x: 0;
             width: 1px;
-            background: #011e5459;
+            background: Theme.a(Theme.accent-shade, 89);
         }
 
         Rectangle {
@@ -440,7 +440,7 @@ component SplitButton inherits Rectangle {
             viewbox-width: 24;
             viewbox-height: 24;
             commands: "m7 10 5 5 5-5";
-            stroke: root.picker-enabled ? Theme.white : #eef4fa99;
+            stroke: root.picker-enabled ? Theme.white : Theme.a(Theme.text, 153);
             stroke-width: root.play-height * 0.36 * 1.5 / 24;
             stroke-line-cap: round;
             stroke-line-join: round;
@@ -477,7 +477,7 @@ component VersionCardView inherits Rectangle {
             : @image-url("../../../../launcher/assets/dusk.png");
         image-fit: cover;
         image-rendering: pixelated;
-        colorize: root.card.ready ? transparent : #07090db8;
+        colorize: root.card.ready ? transparent : Theme.a(Theme.bg, 184);
     }
 
     if !root.card.ready: Text {
@@ -530,7 +530,7 @@ component VersionCardView inherits Rectangle {
     Rectangle {
         border-radius: 12px;
         border-width: root.card.selected ? 2px : 1px;
-        border-color: root.card.selected ? Theme.accent-bright : touch.has-hover && root.card.ready ? #5aa2ff73 : Theme.edge;
+        border-color: root.card.selected ? Theme.accent-bright : touch.has-hover && root.card.ready ? Theme.a(Theme.accent-bright, 115) : Theme.edge;
     }
 
     touch := TouchArea {
@@ -543,7 +543,7 @@ component VersionCardView inherits Rectangle {
 component VersionDialog inherits Rectangle {
     callback close;
     in property <[VersionCard]> cards;
-    background: #07090de0;
+    background: Theme.a(Theme.bg, 224);
 
     TouchArea {
         clicked => { root.close(); }
@@ -617,7 +617,7 @@ export component PlayPage inherits Rectangle {
 
     Timer {
         interval: 33ms;
-        running: PlayState.scene-awake;
+        running: PlayState.scene-awake && !Theme.light;
         triggered => { root.phase = animation-tick() / 1ms; }
     }
 
@@ -649,7 +649,7 @@ export component PlayPage inherits Rectangle {
                     height: 2.75 * Theme.rem;
                     width: parent.width - self.x - leave.width - Theme.rem;
                     text: "Safe mode is on. All mods are off and graphics are on default settings. Nothing was deleted.";
-                    color: #ffc4ca;
+                    color: Theme.bad-soft;
                     font-size: 0.875 * Theme.rem;
                     vertical-alignment: center;
                     wrap: word-wrap;
@@ -669,25 +669,31 @@ export component PlayPage inherits Rectangle {
             vertical-stretch: 1;
             min-height: 17 * Theme.rem;
 
-            if !ThemeArt.has-background: ReefScene {
+            if !ThemeArt.has-background && !Theme.light: ReefScene {
                 phase: root.phase;
-                border-radius: 14px;
+                border-radius: Theme.radius-lg;
+            }
+
+            // Light mode: no animated scene, a flat panel instead.
+            if !ThemeArt.has-background && Theme.light: Rectangle {
+                border-radius: Theme.radius-lg;
+                background: Theme.surface-2;
             }
 
             // Night falls on the lower edge and the sides, so the controls and the page below read well.
             Rectangle {
-                border-radius: 14px;
-                background: @linear-gradient(0deg, #07090dc7 0%, #07090d00 46%);
+                border-radius: Theme.radius-lg;
+                background: @linear-gradient(0deg, Theme.a(Theme.bg, 199) 0%, Theme.a(Theme.bg, 0) 46%);
             }
 
             Rectangle {
-                border-radius: 14px;
-                background: @linear-gradient(90deg, #07090d73 0%, #07090d00 40%);
+                border-radius: Theme.radius-lg;
+                background: @linear-gradient(90deg, Theme.a(Theme.bg, 115) 0%, Theme.a(Theme.bg, 0) 40%);
             }
 
             Rectangle {
-                border-radius: 14px;
-                background: @linear-gradient(270deg, #07090d59 0%, #07090d00 28%);
+                border-radius: Theme.radius-lg;
+                background: @linear-gradient(270deg, Theme.a(Theme.bg, 89) 0%, Theme.a(Theme.bg, 0) 28%);
             }
 
             if !PlayState.beta-locked: SplitButton {
@@ -738,7 +744,7 @@ export component PlayPage inherits Rectangle {
                 width: min(40 * Theme.rem, banner.width * 0.7);
                 height: 3.5 * Theme.rem;
                 border-radius: 8px;
-                background: #07090dd1;
+                background: Theme.a(Theme.bg, 209);
 
                 Text {
                     x: 0.875 * Theme.rem;
@@ -784,7 +790,7 @@ export component PlayPage inherits Rectangle {
                     width: retry-text.preferred-width + 1.25 * Theme.rem;
                     height: 1.75 * Theme.rem;
                     border-radius: self.height / 2;
-                    background: retry-touch.has-hover ? #eef4fa24 : transparent;
+                    background: retry-touch.has-hover ? Theme.a(Theme.text, 36) : transparent;
                     animate background { duration: Theme.fast; }
                     accessible-role: button;
                     accessible-label: "Retry";
@@ -853,7 +859,7 @@ export component PlayPage inherits Rectangle {
             }
 
             Rectangle {
-                border-radius: 14px;
+                border-radius: Theme.radius-lg;
                 border-width: 1px;
                 border-color: Theme.edge;
             }
@@ -866,7 +872,7 @@ export component PlayPage inherits Rectangle {
         Rectangle {
             height: 1.0 * Theme.rem + 1.5 * Theme.rem + 0.75 * Theme.rem + 5.25 * Theme.rem + 1.125 * Theme.rem + 2px;
             background: Theme.surface;
-            border-radius: 14px;
+            border-radius: Theme.radius-lg;
             border-width: 1px;
             border-color: Theme.edge;
             accessible-role: groupbox;
@@ -917,7 +923,7 @@ export component PlayPage inherits Rectangle {
         y: 0.5 * Theme.rem;
         width: toast-text.preferred-width + 6 * Theme.rem;
         height: toast-text.preferred-height + 2 * Theme.rem;
-        background: @radial-gradient(circle, #07090df2 0%, #07090dcc 55%, #07090d00 100%);
+        background: @radial-gradient(circle, Theme.a(Theme.bg, 242) 0%, Theme.a(Theme.bg, 204) 55%, Theme.a(Theme.bg, 0) 100%);
 
         toast-text := Text {
             x: 3 * Theme.rem;

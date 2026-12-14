@@ -71,6 +71,10 @@ pub struct Preferences {
     pub start_server: Option<String>,
     pub keep_open: bool,
     pub vertical_sync: bool,
+    /// The installed launcher theme (a file name in the `themes` folder), or `None` for the default look.
+    pub launcher_theme: Option<String>,
+    /// Light launcher: no animated scene, particles or video, to save CPU and battery.
+    pub light_launcher: bool,
 }
 
 impl Default for Preferences {
@@ -94,6 +98,8 @@ impl Default for Preferences {
             start_server: None,
             keep_open: false,
             vertical_sync: true,
+            launcher_theme: None,
+            light_launcher: false,
         }
     }
 }

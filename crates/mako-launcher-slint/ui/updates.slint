@@ -157,7 +157,7 @@ export component UpdatePill inherits Rectangle {
 export component UpdateToast inherits Rectangle {
     width: label.preferred-width + 6 * Theme.rem;
     height: label.preferred-height + 2 * Theme.rem;
-    background: @radial-gradient(circle, #07090df2 0%, #07090dcc 55%, #07090d00 100%);
+    background: @radial-gradient(circle, Theme.a(Theme.bg, 242) 0%, Theme.a(Theme.bg, 204) 55%, Theme.a(Theme.bg, 0) 100%);
 
     label := Text {
         x: 3 * Theme.rem;
@@ -175,7 +175,7 @@ component DialogButton inherits Rectangle {
     callback clicked;
     height: 2.75 * Theme.rem;
     border-radius: 8px;
-    background: accent ? (touch.has-hover ? Theme.accent-hover : Theme.accent) : (touch.has-hover ? #26303c : Theme.surface-3);
+    background: accent ? (touch.has-hover ? Theme.accent-hover : Theme.accent) : (touch.has-hover ? Theme.surface-hover : Theme.surface-3);
     animate background { duration: Theme.fast; }
     accessible-role: button;
     accessible-label: root.label;
@@ -197,7 +197,7 @@ component DialogButton inherits Rectangle {
 }
 
 export component CrashDialog inherits Rectangle {
-    background: #07090de0;
+    background: Theme.a(Theme.bg, 224);
 
     TouchArea {
         clicked => { CrashState.close(); }
@@ -258,7 +258,7 @@ export component CrashDialog inherits Rectangle {
                 Rectangle {
                     width: 2.5 * Theme.rem;
                     border-radius: 8px;
-                    background: close-touch.has-hover ? #26303c : Theme.surface-3;
+                    background: close-touch.has-hover ? Theme.surface-hover : Theme.surface-3;
                     accessible-role: button;
                     accessible-label: "Close crash message";
                     accessible-action-default => { CrashState.close(); }

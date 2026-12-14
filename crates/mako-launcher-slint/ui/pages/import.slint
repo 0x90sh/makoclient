@@ -59,7 +59,7 @@ export component DialogButton inherits Rectangle {
     width: text.preferred-width + 2.5 * Theme.rem;
     border-radius: 8px;
     background: !root.enabled ? (root.accent ? Theme.accent : Theme.surface-3)
-        : touch.has-hover ? (root.accent ? Theme.accent-hover : #26303c)
+        : touch.has-hover ? (root.accent ? Theme.accent-hover : Theme.surface-hover)
         : root.accent ? Theme.accent : Theme.surface-3;
     opacity: root.enabled ? 1 : 0.6;
     animate background { duration: Theme.fast; }
@@ -216,7 +216,7 @@ export component ImportList inherits VerticalLayout {
 
     if ImportState.status != "": Text {
         text: ImportState.status;
-        color: ImportState.status-error ? #ffc4ca : Theme.muted;
+        color: ImportState.status-error ? Theme.bad-soft : Theme.muted;
         font-size: 0.75 * Theme.rem;
         wrap: word-wrap;
     }
@@ -224,7 +224,7 @@ export component ImportList inherits VerticalLayout {
 
 /// The first-run dialog: the full window dimmed, the panel in the middle.
 export component ImportDialog inherits Rectangle {
-    background: #07090d99;
+    background: Theme.a(Theme.bg, 153);
 
     TouchArea {
         clicked => {
@@ -315,7 +315,7 @@ export component ImportHint inherits Rectangle {
 
         Text {
             text: ImportState.hint-text;
-            color: ImportState.hint-kind == 3 ? #ffc4ca : Theme.soft;
+            color: ImportState.hint-kind == 3 ? Theme.bad-soft : Theme.soft;
             font-size: 0.875 * Theme.rem;
             vertical-alignment: center;
         }

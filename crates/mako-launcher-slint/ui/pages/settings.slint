@@ -6,7 +6,7 @@ import { UpdateState, PillKind } from "../updates.slint";
 /// Everything the Settings page shows and every change it asks for. Rust sets the properties
 /// (`src/pages/settings.rs`) and handles the callbacks; each callback saves one preference.
 export global SettingsState {
-    /// 0 Game, 1 Performance, 2 Privacy, 3 Updates, 4 Import, 5 About.
+    /// 0 Game, 1 Performance, 2 Privacy, 3 Updates, 4 Import, 5 About, 6 Appearance (shown after Performance).
     in-out property <int> section: 0;
     in-out property <string> player-name;
     in property <bool> name-invalid;
@@ -28,6 +28,14 @@ export global SettingsState {
     in property <int> channel-index;
     in property <string> launcher-version;
     in property <string> game-version: "1.8.9";
+    /// "Default" first, then the installed themes.
+    in property <[string]> theme-labels: ["Default"];
+    in property <int> theme-index;
+    /// Author and tags of the chosen theme.
+    in property <string> theme-detail;
+    in property <bool> light-launcher;
+    /// What is typed in the "Add a theme" field: a path or a MAKO1. code. Rust clears it after an import.
+    in-out property <string> theme-input;
     in property <string> feedback;
     /// 0 plain, 1 saved, 2 error.
     in property <int> feedback-tone;
@@ -45,6 +53,9 @@ export global SettingsState {
     callback turn-all-off();
     callback auto-update-toggled(bool);
     callback channel-picked(int);
+    callback theme-picked(int);
+    callback light-toggled(bool);
+    callback theme-import(string);
 }
 
 /// The "i" button: the tip shows on hover or focus, and a click keeps it open until the next click.
@@ -102,7 +113,7 @@ component InfoTip inherits Rectangle {
             background: Theme.surface-3;
             border-radius: Theme.radius;
             border-width: 1px;
-            border-color: #eef4fa24;
+            border-color: Theme.a(Theme.text, 36);
         }
 
         tip-text := Text {
@@ -154,7 +165,7 @@ component Row inherits Rectangle {
     if !root.first: Rectangle {
         y: 0;
         height: 1px;
-        background: #eef4fa0d;
+        background: Theme.a(Theme.text, 13);
     }
 
     label := Text {
@@ -303,7 +314,7 @@ component Select inherits Rectangle {
             background: Theme.surface-3;
             border-radius: Theme.radius;
             border-width: 1px;
-            border-color: #eef4fa24;
+            border-color: Theme.a(Theme.text, 36);
         }
 
         Flickable {
@@ -396,6 +407,46 @@ component NameField inherits Rectangle {
     }
 }
 
+/// A text field for a path or a pasted code: the same look as `NameField`, a hint while it is empty.
+component PathField inherits Rectangle {
+    in-out property <string> text;
+    in property <string> hint;
+    in property <string> label;
+    callback submitted(string);
+    width: 18 * Theme.rem;
+    height: 2.25 * Theme.rem;
+    background: Theme.bg;
+    border-radius: Theme.radius;
+    border-width: 1px;
+    border-color: input.has-focus ? Theme.accent-bright : Theme.edge;
+    accessible-role: text-input;
+    accessible-label: root.label;
+
+    if root.text == "": Text {
+        x: 0.875 * Theme.rem;
+        width: root.width - 1.75 * Theme.rem;
+        height: root.height;
+        text: root.hint;
+        color: Theme.muted;
+        font-size: 0.8125 * Theme.rem;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+
+    input := TextInput {
+        accessible-role: none;
+        x: 0.875 * Theme.rem;
+        width: root.width - 1.75 * Theme.rem;
+        height: root.height;
+        text <=> root.text;
+        color: Theme.text;
+        font-size: 0.8125 * Theme.rem;
+        vertical-alignment: center;
+        single-line: true;
+        accepted => { root.submitted(self.text); }
+    }
+}
+
 component LinkButton inherits Rectangle {
     in property <string> label;
     in property <bool> enabled: true;
@@ -426,7 +477,7 @@ component Box inherits Rectangle {
     background: Theme.surface;
     border-radius: Theme.radius-lg;
     border-width: 1px;
-    border-color: #eef4fa0f;
+    border-color: Theme.a(Theme.text, 15);
     clip: true;
     height: content.preferred-height + 2px;
 
@@ -588,6 +639,12 @@ export component SettingsPage inherits Rectangle {
                     clicked => { SettingsState.section = 1; }
                 }
                 MenuItem {
+                    label: "Appearance";
+                    icon: "M12 3a9 9 0 1 0 0 18c1.5 0 2-1 1.5-2-.6-1.2.2-2.5 1.6-2.5H17a4 4 0 0 0 4-4c0-5-4-9.5-9-9.5zM7.5 11h.01M10 7.5h.01M14.5 7.5h.01";
+                    active: SettingsState.section == 6;
+                    clicked => { SettingsState.section = 6; }
+                }
+                MenuItem {
                     label: "Privacy";
                     icon: "M12 3 5 6v5c0 4.5 3 8 7 10 4-2 7-5.5 7-10V6Z";
                     active: SettingsState.section == 2;
@@ -709,6 +766,60 @@ export component SettingsPage inherits Rectangle {
                                 current: SettingsState.api-index;
                                 picked(index) => { SettingsState.api-picked(index); }
                             }
+                        }
+                    }
+
+                    if SettingsState.section == 6: Section {
+                        title: "Appearance";
+
+                        Row {
+                            first: true;
+                            name: "Theme";
+                            tip: "Colours and picture of the launcher. Default is the standard look. Picking a theme shows it right away.";
+
+                            Choice {
+                                options: SettingsState.theme-labels;
+                                current: SettingsState.theme-index;
+                                picked(index) => { SettingsState.theme-picked(index); }
+                            }
+                        }
+                        if SettingsState.theme-detail != "": Row {
+                            name: "About this theme";
+
+                            Text {
+                                text: SettingsState.theme-detail;
+                                color: Theme.muted;
+                                font-size: 0.8125 * Theme.rem;
+                                horizontal-alignment: right;
+                                overflow: elide;
+                            }
+                        }
+                        Row {
+                            name: "Add a theme";
+                            tip: "Type the path of a .makotheme file, for example ~/Downloads/sakura.makotheme, or paste a MAKO1. share code. Press Enter or Import. The theme is added to the list and shown.";
+
+                            HorizontalLayout {
+                                spacing: 0.75 * Theme.rem;
+                                alignment: end;
+
+                                PathField {
+                                    text <=> SettingsState.theme-input;
+                                    hint: "~/theme.makotheme or MAKO1.…";
+                                    label: "Theme file or code";
+                                    submitted(text) => { SettingsState.theme-import(text); }
+                                }
+                                DialogButton {
+                                    label: "Import";
+                                    enabled: SettingsState.theme-input != "";
+                                    clicked => { SettingsState.theme-import(SettingsState.theme-input); }
+                                }
+                            }
+                        }
+                        ToggleRow {
+                            name: "Light launcher";
+                            tip: "Turns off the animated scene and any particles or video of a theme, so the launcher uses less CPU and battery.";
+                            checked: SettingsState.light-launcher;
+                            toggled(on) => { SettingsState.light-toggled(on); }
                         }
                     }
 

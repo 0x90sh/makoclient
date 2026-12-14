@@ -7,6 +7,9 @@ mod quick_setup;
 mod servers;
 mod settings;
 
+use std::sync::Arc;
+
+use crate::appearance::Appearance;
 use crate::launcher::Handle;
 use crate::{AppWindow, Page};
 
@@ -21,14 +24,14 @@ const ALL: [(&str, Page); 5] = [
 pub use play::show as show_window;
 
 /// Connects the pages that talk to the launcher state. Call once, on the main thread, before the event loop starts.
-pub fn attach(app: &AppWindow, launcher: Handle) {
+pub fn attach(app: &AppWindow, launcher: Handle, appearance: Arc<Appearance>) {
     play::attach(app, launcher.clone());
     mods::attach(app, launcher.clone());
     packs::attach(app, launcher.clone());
     servers::attach(app, launcher.clone());
     import::attach(app, launcher.clone());
     quick_setup::attach(app, launcher.clone());
-    settings::attach(app, launcher);
+    settings::attach(app, launcher, appearance);
 }
 
 pub fn names() -> Vec<&'static str> {

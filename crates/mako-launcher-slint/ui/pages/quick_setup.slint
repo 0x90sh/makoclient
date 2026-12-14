@@ -46,7 +46,7 @@ component ModeRow inherits Rectangle {
     callback clicked;
     height: content.preferred-height + Theme.rem;
     border-radius: 10px;
-    background: root.selected ? #0772fe1f : touch.has-hover ? Theme.surface-3 : Theme.surface-2;
+    background: root.selected ? Theme.a(Theme.accent, 31) : touch.has-hover ? Theme.surface-3 : Theme.surface-2;
     border-width: 1px;
     border-color: root.selected ? Theme.accent : transparent;
     accessible-role: radio-button;
@@ -103,7 +103,7 @@ component ModeRow inherits Rectangle {
 }
 
 export component QuickSetupDialog inherits Rectangle {
-    background: #07090d99;
+    background: Theme.a(Theme.bg, 153);
 
     TouchArea {
         clicked => {
@@ -166,7 +166,7 @@ export component QuickSetupDialog inherits Rectangle {
                 }
                 if QuickSetupState.battery: Text {
                     text: "Your laptop is on battery. Plug in the charger first, or the results will be too low.";
-                    color: #ffc4ca;
+                    color: Theme.bad-soft;
                     font-size: 0.875 * Theme.rem;
                     wrap: word-wrap;
                 }
@@ -242,7 +242,7 @@ export component QuickSetupDialog inherits Rectangle {
                     for api in QuickSetupState.apis: Rectangle {
                         height: 2.25 * Theme.rem;
                         border-radius: 8px;
-                        background: api.best ? #0772fe1f : Theme.surface-2;
+                        background: api.best ? Theme.a(Theme.accent, 31) : Theme.surface-2;
                         HorizontalLayout {
                             padding-left: 0.875 * Theme.rem;
                             padding-right: 0.875 * Theme.rem;
@@ -294,7 +294,7 @@ export component QuickSetupDialog inherits Rectangle {
                 spacing: 1.25 * Theme.rem;
                 Text {
                     text: QuickSetupState.error;
-                    color: #ffc4ca;
+                    color: Theme.bad-soft;
                     font-size: 0.9375 * Theme.rem;
                     wrap: word-wrap;
                 }

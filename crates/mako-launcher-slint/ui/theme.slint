@@ -3,27 +3,53 @@ import "../../../launcher/assets/fonts/Poppins-SemiBold.ttf";
 import "../../../launcher/assets/fonts/Tektur-Variable.ttf";
 
 export global Theme {
-    out property <color> bg: #07090d;
-    out property <color> night: #07090d;
-    out property <color> text: #eef4fa;
-    out property <color> soft: #b8c4d6;
-    out property <color> muted: #7b889c;
-    out property <color> accent: #0772fe;
-    out property <color> accent-hover: #1f84ff;
-    out property <color> accent-bright: #5aa2ff;
-    out property <color> good: #45d483;
-    out property <color> bad: #ff6b78;
-    out property <color> surface: #0e1116;
-    out property <color> surface-2: #151a21;
-    out property <color> surface-3: #1c232c;
-    out property <color> edge: #eef4fa12;
+    // The palette. Rust sets these from the active `.makotheme` (`src/appearance.rs`); the values here are the
+    // default look and must equal `Look::default()` there (a test checks it).
+    in-out property <color> bg: #07090d;
+    in-out property <color> text: #eef4fa;
+    in-out property <color> soft: #b8c4d6;
+    in-out property <color> muted: #7b889c;
+    in-out property <color> accent: #0772fe;
+    in-out property <color> accent-hover: #1f84ff;
+    in-out property <color> accent-bright: #5aa2ff;
+    /// The Play button and its states: a deeper accent, its disabled, pressed and starting tones.
+    in-out property <color> accent-deep: #0663de;
+    in-out property <color> accent-muted: #173c69;
+    in-out property <color> accent-low: #0b4796;
+    in-out property <color> accent-shade: #011e54;
+    in-out property <color> run-top: #17406b;
+    in-out property <color> run-bottom: #11314f;
+    in-out property <color> start-top: #1478e0;
+    in-out property <color> start-bottom: #0f5fbd;
+    in-out property <color> good: #45d483;
+    in-out property <color> bad: #ff6b78;
+    in-out property <color> bad-soft: #ffc4ca;
+    in-out property <color> surface: #0e1116;
+    in-out property <color> surface-2: #151a21;
+    in-out property <color> surface-3: #1c232c;
+    in-out property <color> surface-hover: #26303c;
+    in-out property <color> surface-hover-2: #1a2029;
+    out property <color> edge: a(text, 18);
     out property <color> white: #ffffff;
-    out property <color> frame-edge: #eef4fa0f;
-    out property <color> window-hover: #eef4fa14;
+    out property <color> frame-edge: a(text, 15);
+    out property <color> window-hover: a(text, 20);
     out property <color> close-hover: #e81123;
 
-    out property <length> radius: 10px;
-    out property <length> radius-lg: 14px;
+    /// A colour with the given opacity, 0 to 255 like the last two digits of a hex colour.
+    public pure function a(c: color, value: int) -> color {
+        c.with-alpha((value + 0.5) / 255)
+    }
+
+    /// Set from the theme: a gradient over the window background, and "light" mode, which turns the animated
+    /// scene off.
+    in-out property <bool> has-gradient: false;
+    in-out property <color> gradient-from: #07090d;
+    in-out property <color> gradient-to: #07090d;
+    in-out property <angle> gradient-angle: 180deg;
+    in-out property <bool> light: false;
+
+    in-out property <length> radius: 10px;
+    in-out property <length> radius-lg: 14px;
     out property <length> rem: 16px;
     out property <length> bar: 4.5 * rem;
     out property <length> content: 140 * rem;

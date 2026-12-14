@@ -145,6 +145,10 @@ export component AppWindow inherits Window {
     default-font-size: Theme.font-size;
     default-font-weight: Theme.regular;
 
+    if Theme.has-gradient: Rectangle {
+        background: @linear-gradient(Theme.gradient-angle, Theme.gradient-from 0%, Theme.gradient-to 100%);
+    }
+
     if ThemeArt.has-background: Rectangle {
         Image {
             width: parent.width;
