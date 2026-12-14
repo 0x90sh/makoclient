@@ -138,6 +138,11 @@ impl Launcher {
         self.process.status().is_ok_and(|session| session.running)
     }
 
+    /// True while a start is being prepared or the game runs: the saved server list must not change then.
+    pub fn busy(&mut self) -> bool {
+        self.launch_in_progress || self.running()
+    }
+
     pub fn log_path(&self) -> PathBuf {
         self.log_path.clone()
     }
