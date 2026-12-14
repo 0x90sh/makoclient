@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Mako Launcher
+Comment=Free, open-source Minecraft 1.8.9 PvP client
+Exec=mako-launcher
+Icon=mako-launcher
+Terminal=false
+Categories=Game;
+StartupWMClass=mako-launcher
