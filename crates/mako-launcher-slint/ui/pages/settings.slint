@@ -1,4 +1,6 @@
 import { Theme } from "../theme.slint";
+import { ImportList, DialogButton, LinkAction } from "import.slint";
+import { QuickSetupState } from "quick_setup.slint";
 
 /// Everything the Settings page shows and every change it asks for. Rust sets the properties
 /// (`src/pages/settings.rs`) and handles the callbacks; each callback saves one preference.
@@ -672,6 +674,32 @@ export component SettingsPage inherits Rectangle {
 
                         Row {
                             first: true;
+                            name: "Optimize for your PC";
+                            tip: "Runs a short test of each graphics API on this computer. It keeps the fastest one and picks matching settings. It takes about 30 seconds. You can undo it afterwards.";
+
+                            HorizontalLayout {
+                                spacing: 0.75 * Theme.rem;
+                                alignment: end;
+
+                                Text {
+                                    text: QuickSetupState.can-open ? QuickSetupState.summary : QuickSetupState.wait-hint != "" ? QuickSetupState.wait-hint : QuickSetupState.summary;
+                                    color: Theme.muted;
+                                    font-size: 0.8125 * Theme.rem;
+                                    vertical-alignment: center;
+                                }
+                                if QuickSetupState.can-undo: LinkAction {
+                                    label: "Not working?";
+                                    accent: true;
+                                    clicked => { QuickSetupState.not-working(); }
+                                }
+                                DialogButton {
+                                    label: QuickSetupState.summary != "" ? "Run again" : "Optimize";
+                                    enabled: QuickSetupState.can-open;
+                                    clicked => { QuickSetupState.open(); }
+                                }
+                            }
+                        }
+                        Row {
                             name: "Graphics API";
                             tip: "Automatic picks a safe default. Optimize sets this for you.";
 
@@ -796,19 +824,14 @@ export component SettingsPage inherits Rectangle {
                         title: "Import from another client";
 
                         Rectangle {
-                            height: 5.5 * Theme.rem;
+                            height: list.preferred-height + 2.5 * Theme.rem;
 
-                            VerticalLayout {
+                            list := VerticalLayout {
                                 padding: 1.25 * Theme.rem;
-                                spacing: 0.5 * Theme.rem;
+                                spacing: 0.75 * Theme.rem;
                                 alignment: center;
 
-                                Text {
-                                    text: "No other client found on this computer.";
-                                    color: Theme.muted;
-                                    font-size: 0.875 * Theme.rem;
-                                    wrap: word-wrap;
-                                }
+                                ImportList { }
                                 Text {
                                     text: "One click. Your current settings are backed up first. Choose items and see past imports in the game: Mods → Settings → Import.";
                                     color: Theme.muted;

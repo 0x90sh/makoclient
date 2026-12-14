@@ -1,11 +1,14 @@
 import { Theme } from "theme.slint";
+import { AccountState, AccountChip, AccountMenu, SignInDialog } from "accounts.slint";
 import { PlayPage, PlayState } from "pages/play.slint";
-import { ModsPage } from "pages/mods.slint";
-import { PacksPage } from "pages/packs.slint";
-import { ServersPage } from "pages/servers.slint";
+import { ImportState, ImportDialog, ImportHint } from "pages/import.slint";
+import { QuickSetupState, QuickSetupDialog } from "pages/quick_setup.slint";
+import { ModsPage, ModsState } from "pages/mods.slint";
+import { PacksPage, PacksState } from "pages/packs.slint";
+import { ServersPage, ServersState, Reach, ServerRow } from "pages/servers.slint";
 import { SettingsPage, SettingsState } from "pages/settings.slint";
 
-export { Theme, PlayState, SettingsState }
+export { Theme, PlayState, AccountState, ServersState, Reach, ServerRow, ModsState, PacksState, ImportState, QuickSetupState, SettingsState }
 
 export enum Page { play, mods, packs, servers, settings }
 
@@ -197,6 +200,36 @@ export component AppWindow inherits Window {
             }
         }
 
+        // The badge and the account chip end where the window buttons start (138px) plus the web page's
+        // 0.25rem margin and 1rem gap.
+        HorizontalLayout {
+            x: 0;
+            y: (title-bar.height - 2.5 * Theme.rem) / 2;
+            width: root.width - 138px - 0.25 * Theme.rem - Theme.rem;
+            height: 2.5 * Theme.rem;
+            alignment: end;
+            spacing: Theme.rem;
+
+            if AccountState.env-badge != "": Text {
+                text: AccountState.env-badge;
+                color: AccountState.env-dev ? #ffb84d : Theme.accent-bright;
+                font-family: Theme.brand-font;
+                font-size: 0.6875 * Theme.rem;
+                font-weight: Theme.bold;
+                letter-spacing: 0.14 * 0.6875 * Theme.rem;
+                vertical-alignment: center;
+            }
+
+            if AccountState.chip-visible: AccountChip {
+                label: AccountState.label;
+                head: AccountState.head;
+                has-head: AccountState.has-head;
+                chevron: AccountState.entries.length > 0;
+                open: AccountState.menu-open;
+                clicked => { AccountState.chip-clicked(); }
+            }
+        }
+
         HorizontalLayout {
             x: root.width - self.preferred-width;
             y: 0;
@@ -233,8 +266,16 @@ export component AppWindow inherits Window {
         }
         if root.page == Page.mods: ModsPage { }
         if root.page == Page.packs: PacksPage { }
-        if root.page == Page.servers: ServersPage { }
+        if root.page == Page.servers: ServersPage {
+            window-width: root.width;
+            window-height: root.height;
+        }
         if root.page == Page.settings: SettingsPage { }
+
+        if root.page == Page.play && ImportState.hint-visible && !ImportState.dialog-open && !QuickSetupState.dialog-open: ImportHint {
+            x: Theme.rem;
+            y: Theme.rem;
+        }
     }
 
     footer := Rectangle {
@@ -261,6 +302,37 @@ export component AppWindow inherits Window {
             vertical-alignment: center;
         }
     }
+
+    if AccountState.menu-open: Rectangle {
+        // Click-away layer: a click anywhere else closes the menu.
+        TouchArea {
+            clicked => { AccountState.menu-open = false; }
+        }
+
+        FocusScope {
+            key-pressed(event) => {
+                if event.text == Key.Escape {
+                    AccountState.menu-open = false;
+                    return accept;
+                }
+                reject
+            }
+            init => { self.focus(); }
+        }
+
+        AccountMenu {
+            x: root.width - 138px - 0.25 * Theme.rem - Theme.rem - self.width;
+            y: (title-bar.height + 2.5 * Theme.rem) / 2 + 0.5 * Theme.rem;
+        }
+    }
+
+    if AccountState.dialog-open: SignInDialog {
+        close => { AccountState.dialog-open = false; }
+    }
+
+    if ImportState.dialog-open: ImportDialog { }
+
+    if QuickSetupState.dialog-open: QuickSetupDialog { }
 
     Rectangle {
         border-width: 1px;

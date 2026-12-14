@@ -27,7 +27,7 @@ pub fn run(out: &Path, page: Page, state: Option<&str>, width: u32, height: u32)
 
     let app = new_app()?;
     app.set_page(page);
-    if let Some(state) = state {
+    if let Some(state) = state.or_else(|| crate::pages::default_state(page)) {
         crate::pages::fixture(&app, page, state)?;
     }
     app.show().context("show the headless window")?;

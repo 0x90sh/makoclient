@@ -6,7 +6,9 @@ use mako_launcher_core::account::Phase as AccountPhase;
 use mako_launcher_core::beta;
 use mako_launcher_core::versions::{self, GameVersion};
 
-use crate::launcher::Snapshot;
+use crate::launcher::{Files, Snapshot};
+
+use super::files;
 
 /// The exit code the client uses when the Minecraft files are missing.
 const MISSING_FILES_EXIT_CODE: i32 = 78;
@@ -19,6 +21,9 @@ pub enum Pending {
     Version,
     Stopping,
     SafeMode,
+    SignIn,
+    CancelSignIn,
+    Account,
 }
 
 /// What only the Play page knows: an action in flight and the last error an action raised.
@@ -26,6 +31,10 @@ pub enum Pending {
 pub struct Ui {
     pub pending: Pending,
     pub error: Option<String>,
+    /// Play was pressed while signed out: the game starts when the sign-in finishes.
+    pub launch_after_sign_in: bool,
+    /// Bytes a second the files download reaches, measured by the page between polls.
+    pub files_speed: u64,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -61,7 +70,10 @@ pub struct Model {
     pub safe_mode_enabled: bool,
     /// The note that replaces the Play button while the beta gate is closed.
     pub beta_locked: Option<String>,
+    /// The download line in the corner: running, or failed and not yet retried.
+    pub files: Option<files::View>,
     pub cards: Vec<Card>,
+    pub account: super::accounts::Model,
 }
 
 fn signed_in(snapshot: &Snapshot) -> bool {
@@ -79,6 +91,14 @@ fn beta_state(snapshot: &Snapshot) -> beta::State {
         beta::State::Open
     } else {
         snapshot.account.beta.state
+    }
+}
+
+/// The sign-in error a failed background refresh or sign-in leaves, as the web page's renderAccount shows it in the notice.
+fn account_error(snapshot: &Snapshot) -> Option<String> {
+    match &snapshot.account.phase {
+        AccountPhase::Failed { message } => Some(message.clone()),
+        _ => snapshot.account.warning.clone(),
     }
 }
 
@@ -169,14 +189,27 @@ pub fn cards(all: &[GameVersion], selected: &str) -> Vec<Card> {
         .collect()
 }
 
+/// The download line shows while the files download and after a failure, until Play is pressed again or the
+/// game runs (`renderGameFiles`).
+fn files_line(files: &Files, game_running: bool, speed: u64) -> Option<files::View> {
+    let failed = files::failed(&files.progress) && !files.ready && !game_running;
+    (files::running(&files.progress) || failed)
+        .then(|| files::view(&files.progress, speed as f64))
+        .flatten()
+}
+
 impl Model {
     pub fn build(snapshot: &Snapshot, ui: &Ui) -> Self {
         let running = snapshot.session.running;
         let busy = ui.pending != Pending::Nothing;
         let gate = beta_state(snapshot);
         let version = snapshot.preferences.game_version.clone();
+        let downloading = files::running(&snapshot.files.progress);
+        let download_label = files::label(&snapshot.files.progress);
         let (phase, label) = if running {
             (Phase::Running, "Running")
+        } else if let Some(label) = download_label.as_deref() {
+            (Phase::Starting, label)
         } else if gate == beta::State::Checking {
             (Phase::Starting, "Checking beta access...")
         } else if ui.pending == Pending::Launching {
@@ -187,6 +220,7 @@ impl Model {
         let notice = ui
             .error
             .clone()
+            .or_else(|| account_error(snapshot))
             .or_else(|| exit_message(snapshot))
             .or_else(|| snapshot.warning.clone())
             .map(|text| (text, true));
@@ -197,8 +231,9 @@ impl Model {
             can_launch: !busy
                 && snapshot.client_available
                 && !running
+                && !downloading
                 && gate != beta::State::Checking,
-            can_pick_version: !busy && !running,
+            can_pick_version: !busy && !running && !downloading,
             stop_enabled: !busy,
             notice,
             safe_mode: snapshot.preferences.safe_mode,
@@ -210,7 +245,9 @@ impl Model {
                     "Mako is not open for your account right now. Check again later.".to_owned()
                 }
             }),
+            files: files_line(&snapshot.files, running, ui.files_speed),
             cards: cards(versions::VERSIONS, &version),
+            account: super::accounts::Model::build(snapshot, ui.pending),
             version,
         }
     }
@@ -219,6 +256,7 @@ impl Model {
 #[cfg(test)]
 pub mod tests {
     use mako_launcher_core::account::View;
+    use mako_launcher_core::download::{DownloadPhase, Progress};
     use mako_launcher_core::preferences::Preferences;
     use mako_launcher_core::process::Session;
 
@@ -240,6 +278,10 @@ pub mod tests {
                     offline: false,
                 },
                 phase: AccountPhase::SignedOut,
+            },
+            files: Files {
+                ready: true,
+                progress: Progress::Idle,
             },
         }
     }
@@ -284,7 +326,7 @@ pub mod tests {
     fn an_action_in_flight_disables_everything_and_says_launching() {
         let ui = Ui {
             pending: Pending::Launching,
-            error: None,
+            ..Ui::default()
         };
         let model = Model::build(&snapshot(), &ui);
         assert_eq!(
@@ -324,8 +366,8 @@ pub mod tests {
         let mut state = snapshot();
         state.warning = Some("warning".into());
         let ui = Ui {
-            pending: Pending::Nothing,
             error: Some("error".into()),
+            ..Ui::default()
         };
         assert_eq!(
             Model::build(&state, &ui).notice,
@@ -401,5 +443,61 @@ pub mod tests {
         assert_eq!(line_of("1.21"), "1.21");
         assert_eq!(line_of("26.1.2"), "26");
         assert_eq!(art_of("27"), 3);
+    }
+
+    fn downloading(state: &mut Snapshot) {
+        state.files = Files {
+            ready: false,
+            progress: Progress::Running {
+                version: "1.8.9".into(),
+                phase: DownloadPhase::AssetObjects,
+                done: 420,
+                total: 726,
+                bytes_done: 44_040_192,
+                bytes_total: 104_857_600,
+                percent: 45,
+            },
+        };
+    }
+
+    #[test]
+    fn a_download_locks_play_and_the_picker_and_shows_the_line() {
+        let mut state = snapshot();
+        downloading(&mut state);
+        let model = Model::build(&state, &Ui::default());
+        assert_eq!(
+            (model.phase, model.label.as_str()),
+            (Phase::Starting, "Downloading… 45%")
+        );
+        assert!(!model.can_launch && !model.can_pick_version);
+        assert!(model.files.is_some_and(|line| !line.failed));
+    }
+
+    #[test]
+    fn a_failed_download_shows_the_line_until_the_game_runs_or_the_files_are_ready() {
+        let mut state = snapshot();
+        state.files = Files {
+            ready: false,
+            progress: Progress::Failed {
+                version: "1.8.9".into(),
+                message: "offline".into(),
+            },
+        };
+        let model = Model::build(&state, &Ui::default());
+        assert!(model.files.is_some_and(|line| line.failed));
+        assert!(model.can_launch);
+        state.session.running = true;
+        assert_eq!(Model::build(&state, &Ui::default()).files, None);
+        state.session.running = false;
+        state.files.ready = true;
+        assert_eq!(Model::build(&state, &Ui::default()).files, None);
+    }
+
+    #[test]
+    fn a_cancelled_or_finished_download_shows_nothing() {
+        let mut state = snapshot();
+        state.files.progress = Progress::Cancelled;
+        let model = Model::build(&state, &Ui::default());
+        assert_eq!((model.files, model.label.as_str()), (None, "Play"));
     }
 }

@@ -11,7 +11,11 @@ use anyhow::{Context, Result, bail};
 use mako_launcher_core::account::{self, Accounts};
 use mako_launcher_core::preferences::{self, Preferences};
 use mako_launcher_core::process::{self, ClientProcess, Session};
-use mako_launcher_core::{client_binary, crash, download, keychain, link, versions};
+use mako_launcher_core::quick_setup::QuickSetup;
+use mako_launcher_core::{client_binary, crash, download, import, keychain, link, versions};
+
+mod setup;
+pub use setup::{QuickSetupView, start_quick_setup};
 
 /// The folder name under the per-user config, cache and log folders. The Tauri launcher uses the same one, so
 /// players who update keep their preferences and accounts.
@@ -25,6 +29,15 @@ pub struct Snapshot {
     pub session: Session,
     pub warning: Option<String>,
     pub account: account::View,
+    pub files: Files,
+}
+
+/// The Minecraft files, as the Tauri launcher's `GameFilesView` has them.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Files {
+    /// The last check found the files, or none are needed.
+    pub ready: bool,
+    pub progress: download::Progress,
 }
 
 pub struct Launcher {
@@ -37,6 +50,10 @@ pub struct Launcher {
     launch_in_progress: bool,
     accounts: Arc<Accounts>,
     minecraft_dir: PathBuf,
+    import_in_progress: bool,
+    quick_setup: Arc<QuickSetup>,
+    downloader: Arc<download::VersionInstaller>,
+    game_files_ready: bool,
 }
 
 /// The state shared by the event loop, the worker threads and the window watcher.
@@ -96,6 +113,7 @@ impl Launcher {
             Some(folders.config.join("accounts.json")),
             Some(folders.config.join("entitlements.json")),
         ));
+        import::set_launcher_minecraft_dir(folders.config.join("minecraft"));
         let launcher = Self::with_parts(&folders, client_path()?, accounts.clone())?;
         accounts.restore();
         Ok(launcher)
@@ -120,6 +138,10 @@ impl Launcher {
                 .with_exit_notes(crash::client_dir().map(|dir| dir.join("telemetry"))),
             launch_in_progress: false,
             accounts,
+            import_in_progress: false,
+            quick_setup: Arc::new(QuickSetup::default()),
+            downloader: Arc::default(),
+            game_files_ready: false,
         })
     }
 
@@ -131,11 +153,20 @@ impl Launcher {
             session: self.process.status()?,
             warning: self.warning.clone(),
             account: self.accounts.view(),
+            files: Files {
+                ready: self.game_files_ready,
+                progress: self.downloader.progress(),
+            },
         })
     }
 
     pub fn running(&mut self) -> bool {
         self.process.status().is_ok_and(|session| session.running)
+    }
+
+    /// True while a start is being prepared or the game runs: the saved server list must not change then.
+    pub fn busy(&mut self) -> bool {
+        self.launch_in_progress || self.running()
     }
 
     pub fn log_path(&self) -> PathBuf {
@@ -215,14 +246,36 @@ impl Launcher {
         self.accounts.recheck_beta();
     }
 
+    /// The accounts, for an action that changes them (sign in, switch, remove). Refused while the game starts or
+    /// runs, as `account_change_allowed` does in the Tauri launcher: the running game holds its own session.
+    pub fn accounts_for_change(&mut self) -> Result<Arc<Accounts>> {
+        if self.launch_in_progress || self.process.status()?.running {
+            bail!("Close the game first, or change the account in its Accounts screen.");
+        }
+        Ok(self.accounts.clone())
+    }
+
+    pub fn accounts(&self) -> Arc<Accounts> {
+        self.accounts.clone()
+    }
+
     /// The part of a start that must run under the lock before the slow checks: refuses a second start and returns
     /// what the checks need.
     fn begin_start(&mut self) -> Result<(Arc<Accounts>, PathBuf, String)> {
         if self.launch_in_progress || self.process.status()?.running {
             bail!("The client is already starting or running.");
         }
+        if self.import_in_progress {
+            bail!("Wait for the settings import to finish.");
+        }
+        if self.quick_setup.running() {
+            bail!("Wait for Quick setup to finish.");
+        }
         // Later steps add their waits here, as `start_client` in the Tauri launcher has: a launcher update that is
-        // installing, a settings import, Quick setup and the game files download.
+        // installing.
+        if self.downloader.running() {
+            bail!("Wait for the Minecraft files to finish downloading.");
+        }
         self.launch_in_progress = true;
         Ok((
             self.accounts.clone(),
@@ -234,6 +287,32 @@ impl Launcher {
     fn needs_game_files(&self) -> bool {
         !(account::DEV_BUILD && self.preferences.checker)
     }
+}
+
+/// Checks the files of the selected version and starts the download when they are missing, as the Tauri
+/// `ensure_game_files` command does. True when the game can start now. Blocks while it reads the disk.
+pub fn ensure_game_files(handle: &Handle) -> Result<bool> {
+    let (own_dir, version_id) = {
+        let launcher = lock(handle)?;
+        (
+            launcher.minecraft_dir.clone(),
+            launcher.preferences.game_version.clone(),
+        )
+    };
+    let files = resolve_game_files(&own_dir, &version_id);
+    let mut launcher = lock(handle)?;
+    let missing = files == download::GameFiles::Missing && launcher.needs_game_files();
+    launcher.game_files_ready = !missing;
+    if missing && !launcher.downloader.running() {
+        launcher.downloader.start(own_dir, version_id)?;
+    }
+    Ok(!missing)
+}
+
+/// Asks the running download to stop. It ends within a chunk or two.
+pub fn cancel_download(handle: &Handle) -> Result<()> {
+    lock(handle)?.downloader.cancel();
+    Ok(())
 }
 
 /// Starts the client. The slow checks (the sign-in session and the game files) run without the lock.
@@ -253,7 +332,6 @@ pub fn start(handle: &Handle, start: process::Start) -> Result<(Snapshot, bool)>
         download::GameFiles::Own(dir) => Some(dir),
         download::GameFiles::Existing => None,
         download::GameFiles::Missing if !launcher.needs_game_files() => None,
-        // The download itself is step 7; until then the player gets the same words as the Tauri launcher.
         download::GameFiles::Missing => bail!(
             "The Minecraft {version_id} files are missing. Press Play again to download them."
         ),
@@ -283,7 +361,7 @@ pub fn start(handle: &Handle, start: process::Start) -> Result<(Snapshot, bool)>
     Ok((snapshot, close))
 }
 
-fn resolve_game_files(own_dir: &Path, version_id: &str) -> download::GameFiles {
+pub fn resolve_game_files(own_dir: &Path, version_id: &str) -> download::GameFiles {
     let existing = mako_assets::MinecraftDir::locate().ok();
     download::resolve_version(existing.as_ref(), own_dir, version_id)
 }
@@ -320,6 +398,17 @@ fn load_preferences(path: &Path) -> (Preferences, Option<String>) {
                 )),
             )
         }
+    }
+}
+
+/// What the Mods and Packs pages read (they run their own requests, outside the lock).
+impl Launcher {
+    pub fn game_version(&self) -> String {
+        self.preferences.game_version.clone()
+    }
+
+    pub fn minecraft_dir(&self) -> PathBuf {
+        self.minecraft_dir.clone()
     }
 }
 
@@ -375,6 +464,20 @@ mod tests {
             message.is_some_and(|text| !text.contains("already starting")),
             "a failed start must not stay marked as in progress"
         );
+        Ok(())
+    }
+
+    #[test]
+    fn accounts_change_only_while_no_game_starts() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let mut launcher = launcher(dir.path(), dir.path().join("none"))?;
+        assert!(launcher.accounts_for_change().is_ok());
+        launcher.launch_in_progress = true;
+        let refused = launcher
+            .accounts_for_change()
+            .err()
+            .map(|error| format!("{error:#}"));
+        assert!(refused.is_some_and(|text| text.contains("Close the game first")));
         Ok(())
     }
 
