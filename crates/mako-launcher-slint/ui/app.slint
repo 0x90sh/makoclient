@@ -5,10 +5,10 @@ import { ImportState, ImportDialog, ImportHint } from "pages/import.slint";
 import { QuickSetupState, QuickSetupDialog } from "pages/quick_setup.slint";
 import { ModsPage } from "pages/mods.slint";
 import { PacksPage } from "pages/packs.slint";
-import { ServersPage } from "pages/servers.slint";
+import { ServersPage, ServersState, Reach, ServerRow } from "pages/servers.slint";
 import { SettingsPage } from "pages/settings.slint";
 
-export { Theme, PlayState, AccountState, ImportState, QuickSetupState }
+export { Theme, PlayState, AccountState, ServersState, Reach, ServerRow, ImportState, QuickSetupState }
 
 export enum Page { play, mods, packs, servers, settings }
 
@@ -266,7 +266,10 @@ export component AppWindow inherits Window {
         }
         if root.page == Page.mods: ModsPage { }
         if root.page == Page.packs: PacksPage { }
-        if root.page == Page.servers: ServersPage { }
+        if root.page == Page.servers: ServersPage {
+            window-width: root.width;
+            window-height: root.height;
+        }
         if root.page == Page.settings: SettingsPage { }
 
         if root.page == Page.play && ImportState.hint-visible && !ImportState.dialog-open && !QuickSetupState.dialog-open: ImportHint {

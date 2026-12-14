@@ -19,9 +19,10 @@ const ALL: [(&str, Page); 5] = [
 
 pub use play::show as show_window;
 
-/// Connects every page to the launcher state. Call once, on the main thread, before the event loop starts.
+/// Connects the pages that talk to the launcher state. Call once, on the main thread, before the event loop starts.
 pub fn attach(app: &AppWindow, launcher: Handle) {
     play::attach(app, launcher.clone());
+    servers::attach(app, launcher.clone());
     import::attach(app, launcher.clone());
     quick_setup::attach(app, launcher);
 }
@@ -44,6 +45,7 @@ pub fn fixture(app: &AppWindow, page: Page, state: &str) -> anyhow::Result<()> {
         Page::Play if state.starts_with("import-") => import::fixture(app, state),
         Page::Play if state.starts_with("quick-") => quick_setup::fixture(app, state),
         Page::Play => play::fixture(app, state),
+        Page::Servers => servers::fixture(app, state),
         _ => anyhow::bail!("this page has no --state fixtures yet"),
     }
 }

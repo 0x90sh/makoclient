@@ -41,8 +41,9 @@ export global PlayState {
     /// False while the window is hidden for the game: the scene stops moving.
     in property <bool> scene-awake: true;
 
-    // Hook for step 7 (game files download): the progress line in the top left corner of the scene.
+    // The files download: the progress line in the top left corner of the scene.
     in property <bool> files-visible;
+    in property <bool> files-failed;
     in property <string> files-text;
     in property <string> files-detail;
     in property <float> files-percent: -1;
@@ -56,6 +57,7 @@ export global PlayState {
     callback view-log();
     callback open-changelog();
     callback cancel-download();
+    callback retry-download();
 }
 
 component Notice inherits Rectangle {
@@ -729,7 +731,7 @@ export component PlayPage inherits Rectangle {
                 }
             }
 
-            // Top left: the files download (step 7) or, while the game runs, its state with the stop button.
+            // Top left: the files download with its cancel or retry button.
             if PlayState.files-visible: Rectangle {
                 x: Theme.rem;
                 y: Theme.rem;
@@ -741,7 +743,7 @@ export component PlayPage inherits Rectangle {
                 Text {
                     x: 0.875 * Theme.rem;
                     y: 0.625 * Theme.rem;
-                    width: parent.width - 2 * 0.875 * Theme.rem;
+                    width: parent.width - 0.875 * Theme.rem - (PlayState.files-failed ? 4.5 * Theme.rem : 3 * Theme.rem);
                     text: PlayState.files-text;
                     color: Theme.text;
                     font-size: 0.8125 * Theme.rem;
@@ -752,7 +754,7 @@ export component PlayPage inherits Rectangle {
                 Text {
                     x: 0.875 * Theme.rem;
                     y: 0.625 * Theme.rem + 1.3 * Theme.rem;
-                    width: parent.width - 2 * 0.875 * Theme.rem;
+                    width: parent.width - 0.875 * Theme.rem - (PlayState.files-failed ? 4.5 * Theme.rem : 3 * Theme.rem);
                     text: PlayState.files-detail;
                     color: Theme.soft;
                     font-size: 0.75 * Theme.rem;
@@ -766,6 +768,42 @@ export component PlayPage inherits Rectangle {
                     height: 4px;
                     border-radius: 2px;
                     background: Theme.accent-bright;
+                }
+
+                if !PlayState.files-failed: IconCircle {
+                    x: parent.width - self.width - 0.5 * Theme.rem;
+                    y: (parent.height - self.height) / 2;
+                    icon: "M8 7h8a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1Z";
+                    label: "Cancel download";
+                    clicked => { PlayState.cancel-download(); }
+                }
+
+                if PlayState.files-failed: Rectangle {
+                    x: parent.width - self.width - 0.5 * Theme.rem;
+                    y: (parent.height - self.height) / 2;
+                    width: retry-text.preferred-width + 1.25 * Theme.rem;
+                    height: 1.75 * Theme.rem;
+                    border-radius: self.height / 2;
+                    background: retry-touch.has-hover ? #eef4fa24 : transparent;
+                    animate background { duration: Theme.fast; }
+                    accessible-role: button;
+                    accessible-label: "Retry";
+                    accessible-action-default => { PlayState.retry-download(); }
+
+                    retry-text := Text {
+                        x: 0.625 * Theme.rem;
+                        height: parent.height;
+                        text: "Retry";
+                        color: Theme.text;
+                        font-size: 0.8125 * Theme.rem;
+                        font-weight: Theme.bold;
+                        vertical-alignment: center;
+                    }
+
+                    retry-touch := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { PlayState.retry-download(); }
+                    }
                 }
             }
 
