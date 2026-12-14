@@ -1,4 +1,4 @@
-import { Theme } from "theme.slint";
+import { Theme, ThemeArt } from "theme.slint";
 import { AccountState, AccountChip, AccountMenu, SignInDialog } from "accounts.slint";
 import { UpdateState, CrashState, PillKind, UpdatePill, UpdateToast, CrashDialog } from "updates.slint";
 import { PlayPage, PlayState } from "pages/play.slint";
@@ -9,7 +9,7 @@ import { PacksPage, PacksState } from "pages/packs.slint";
 import { ServersPage, ServersState, Reach, ServerRow } from "pages/servers.slint";
 import { SettingsPage, SettingsState } from "pages/settings.slint";
 
-export { Theme, PlayState, AccountState, ServersState, Reach, ServerRow, ModsState, PacksState, ImportState, QuickSetupState, UpdateState, CrashState, PillKind, SettingsState }
+export { Theme, ThemeArt, PlayState, AccountState, ServersState, Reach, ServerRow, ModsState, PacksState, ImportState, QuickSetupState, UpdateState, CrashState, PillKind, SettingsState }
 
 export enum Page { play, mods, packs, servers, settings }
 
@@ -145,6 +145,18 @@ export component AppWindow inherits Window {
     default-font-size: Theme.font-size;
     default-font-weight: Theme.regular;
 
+    if ThemeArt.has-background: Rectangle {
+        Image {
+            width: parent.width;
+            height: parent.height;
+            source: ThemeArt.background;
+            image-fit: ThemeArt.background-contain ? ImageFit.contain : ImageFit.cover;
+        }
+        Rectangle {
+            background: Theme.bg.with-alpha(ThemeArt.dim);
+        }
+    }
+
     title-bar := Rectangle {
         y: 0;
         height: Theme.bar;
@@ -265,6 +277,15 @@ export component AppWindow inherits Window {
             window-width: root.width;
             window-height: root.height;
         }
+        if root.page == Page.play && ThemeArt.has-art: Image {
+            source: ThemeArt.art;
+            opacity: ThemeArt.art-opacity;
+            height: min(parent.height, ThemeArt.art.height * 1px) * ThemeArt.art-scale;
+            width: self.height * ThemeArt.art.width / max(1, ThemeArt.art.height);
+            y: parent.height - self.height;
+            x: ThemeArt.art-left ? 0px : parent.width - self.width;
+        }
+
         if root.page == Page.mods: ModsPage { }
         if root.page == Page.packs: PacksPage { }
         if root.page == Page.servers: ServersPage {
