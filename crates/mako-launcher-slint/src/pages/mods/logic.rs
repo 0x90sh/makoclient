@@ -342,14 +342,20 @@ mod tests {
     #[test]
     fn typed_paths_become_absolute() {
         use std::path::{Path, PathBuf};
-        let home = Path::new("/home/jan");
+        let (root, home) = if cfg!(windows) {
+            ("C:\\", "C:\\Users\\jan")
+        } else {
+            ("/", "/home/jan")
+        };
+        let home = Path::new(home);
         assert_eq!(
             local_package_path(" \"~/mods/a.mpk\" ", Some(home)),
-            Ok(PathBuf::from("/home/jan/mods/a.mpk"))
+            Ok(home.join("mods").join("a.mpk"))
         );
+        let absolute = format!("{root}tmp/a.mpk");
         assert_eq!(
-            local_package_path("/tmp/a.mpk", None),
-            Ok(PathBuf::from("/tmp/a.mpk"))
+            local_package_path(&absolute, None),
+            Ok(PathBuf::from(&absolute))
         );
         assert!(local_package_path("mods/a.mpk", Some(home)).is_err());
         assert!(local_package_path("a.mpk", Some(home)).is_err());
