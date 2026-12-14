@@ -1,7 +1,7 @@
 //! The launcher's own state: preferences, the client process and the accounts.
 //!
 //! Same rules as `Launcher` in `crates/mako-launcher` (the Tauri build), without Tauri types and without the parts
-//! that later steps of the plan add (updates, imports, Quick setup, the game files download). Every method here
+//! that later steps of the plan add (imports, Quick setup, the game files download). Every method here
 //! blocks; the pages call them from worker threads and send the result to the event loop.
 
 use std::path::{Path, PathBuf};
@@ -11,6 +11,7 @@ use anyhow::{Context, Result, bail};
 use mako_launcher_core::account::{self, Accounts};
 use mako_launcher_core::preferences::{self, Preferences};
 use mako_launcher_core::process::{self, ClientProcess, Session};
+use mako_launcher_core::update::{self, Channel, Updates};
 use mako_launcher_core::{client_binary, crash, download, keychain, link, versions};
 
 /// The folder name under the per-user config, cache and log folders. The Tauri launcher uses the same one, so
@@ -37,6 +38,8 @@ pub struct Launcher {
     launch_in_progress: bool,
     accounts: Arc<Accounts>,
     minecraft_dir: PathBuf,
+    updates: Arc<Updates>,
+    updated_to: Option<String>,
 }
 
 /// The state shared by the event loop, the worker threads and the window watcher.
@@ -82,7 +85,7 @@ pub fn lock(handle: &Handle) -> Result<MutexGuard<'_, Launcher>> {
 impl Launcher {
     /// Opens the real launcher state: loads the preferences, finds the client beside the launcher and restores the
     /// signed-in accounts from the system keychain.
-    pub fn open() -> Result<Self> {
+    pub fn open(boot: crate::updates::Boot) -> Result<Self> {
         let folders = Folders::for_user()?;
         let accounts = Arc::new(Accounts::new(
             account::client_id(
@@ -96,7 +99,9 @@ impl Launcher {
             Some(folders.config.join("accounts.json")),
             Some(folders.config.join("entitlements.json")),
         ));
-        let launcher = Self::with_parts(&folders, client_path()?, accounts.clone())?;
+        let mut launcher = Self::with_parts(&folders, client_path()?, accounts.clone())?;
+        launcher.updates = boot.updates;
+        launcher.updated_to = boot.updated_to;
         accounts.restore();
         Ok(launcher)
     }
@@ -120,6 +125,9 @@ impl Launcher {
                 .with_exit_notes(crash::client_dir().map(|dir| dir.join("telemetry"))),
             launch_in_progress: false,
             accounts,
+            // `open` replaces this with the real updater; without it the launcher never checks for updates.
+            updates: Arc::new(Updates::new(None, false, crate::VERSION.to_owned())),
+            updated_to: None,
         })
     }
 
@@ -174,6 +182,10 @@ impl Launcher {
             preferences.leave_safe_mode();
         }
         preferences::save(&self.config_path, &preferences)?;
+        if self.preferences.update_channel != preferences.update_channel {
+            // The old channel's check can no longer change anything (`for_channel_change` fences it).
+            self.updates = Arc::new(self.updates.for_channel_change());
+        }
         self.preferences = preferences;
         self.warning = None;
         Ok(())
@@ -215,14 +227,62 @@ impl Launcher {
         self.accounts.clone()
     }
 
+    pub fn updates(&self) -> Arc<Updates> {
+        self.updates.clone()
+    }
+
+    /// The update channel and "Automatic updates" setting the update checks use.
+    pub fn update_prefs(&self) -> (Channel, bool) {
+        (
+            self.preferences.update_channel,
+            self.preferences.auto_update,
+        )
+    }
+
+    /// True while the game starts or runs: an update must not install then.
+    pub fn game_busy(&mut self) -> bool {
+        self.launch_in_progress
+            || self
+                .process
+                .status()
+                .map_or(true, |session| session.running)
+    }
+
+    pub fn session(&mut self) -> Result<Session> {
+        self.process.status()
+    }
+
+    /// The version the launcher just updated to, once.
+    pub fn take_updated_to(&mut self) -> Option<String> {
+        self.updated_to.take()
+    }
+
+    /// Where the updater records an install it starts (`update::take_install_confirmation` reads it).
+    pub fn install_marker(&self) -> PathBuf {
+        self.config_path.with_file_name(update::INSTALL_MARKER)
+    }
+
+    /// The crash report file of the last session and whether it is sent to us (consent, never in a dev build).
+    pub fn crash_report(&self) -> Result<(PathBuf, bool)> {
+        let path = self
+            .process
+            .crash_report()
+            .map(Path::to_path_buf)
+            .context("There is no crash report.")?;
+        Ok((path, self.preferences.crash_reports && !account::DEV_BUILD))
+    }
+
     /// The part of a start that must run under the lock before the slow checks: refuses a second start and returns
     /// what the checks need.
     fn begin_start(&mut self) -> Result<(Arc<Accounts>, PathBuf, String)> {
+        if self.updates.installing() {
+            bail!("Wait for the launcher update to finish.");
+        }
         if self.launch_in_progress || self.process.status()?.running {
             bail!("The client is already starting or running.");
         }
-        // Later steps add their waits here, as `start_client` in the Tauri launcher has: a launcher update that is
-        // installing, a settings import, Quick setup and the game files download.
+        // Later steps add their waits here, as `start_client` in the Tauri launcher has: a settings import,
+        // Quick setup and the game files download.
         self.launch_in_progress = true;
         Ok((
             self.accounts.clone(),

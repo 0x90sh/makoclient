@@ -1,12 +1,13 @@
 import { Theme } from "theme.slint";
 import { AccountState, AccountChip, AccountMenu, SignInDialog } from "accounts.slint";
+import { UpdateState, CrashState, PillKind, UpdatePill, UpdateToast, CrashDialog } from "updates.slint";
 import { PlayPage, PlayState } from "pages/play.slint";
 import { ModsPage } from "pages/mods.slint";
 import { PacksPage } from "pages/packs.slint";
 import { ServersPage } from "pages/servers.slint";
 import { SettingsPage } from "pages/settings.slint";
 
-export { Theme, PlayState, AccountState }
+export { Theme, PlayState, AccountState, UpdateState, CrashState, PillKind }
 
 export enum Page { play, mods, packs, servers, settings }
 
@@ -272,7 +273,7 @@ export component AppWindow inherits Window {
         y: root.height - self.height;
         height: Theme.footer-height;
 
-        Text {
+        version-text := Text {
             x: root.inline;
             y: Theme.rem;
             height: Theme.rem;
@@ -280,6 +281,11 @@ export component AppWindow inherits Window {
             color: Theme.muted;
             font-size: Theme.small-size;
             vertical-alignment: center;
+        }
+
+        if UpdateState.kind != PillKind.hidden: UpdatePill {
+            x: version-text.x + version-text.preferred-width + Theme.rem;
+            y: Theme.rem;
         }
 
         Text {
@@ -318,6 +324,13 @@ export component AppWindow inherits Window {
 
     if AccountState.dialog-open: SignInDialog {
         close => { AccountState.dialog-open = false; }
+    }
+
+    if CrashState.open: CrashDialog { }
+
+    if UpdateState.toast != "": UpdateToast {
+        x: (root.width - self.width) / 2;
+        y: Theme.bar + 0.5 * Theme.rem;
     }
 
     Rectangle {
