@@ -25,6 +25,7 @@ use mako_protocol::play::{
 };
 use mako_render::crack::Crack;
 use mako_render::first_person::{Bobbing, HandUse, camera_bob, nausea_warp, view_roll};
+use mako_render::mob_model::wears_head_items;
 use mako_render::objects::{arrow_direction, tnt_flash, tnt_swell, wobble_degrees};
 use mako_render::player_model::display_matrix;
 use mako_render::screen_overlay::{
@@ -32,9 +33,9 @@ use mako_render::screen_overlay::{
 };
 use mako_render::{
     Boxes, Camera, Cape, CartTilt, CloudSettings, DayClock, Dimension, EntityMesh, FrameContent,
-    HandArm, INVENTORY_MODEL_SCALE, LabelStyle, Lighting, MapCard, MapCardIcon, MeshQueue,
-    MobInstance, MobKind, MobLook, OriginFrustum, PlayerInstance, PlayerPose, Renderer, Shadows,
-    SkyState, StandInstance, TerrainSettings, WeatherState, checker_atlas, mesh_sections,
+    HandArm, HeadItem, INVENTORY_MODEL_SCALE, LabelStyle, Lighting, MapCard, MapCardIcon,
+    MeshQueue, MobInstance, MobKind, MobLook, OriginFrustum, PlayerInstance, PlayerPose, Renderer,
+    Shadows, SkyState, StandInstance, TerrainSettings, WeatherState, checker_atlas, mesh_sections,
     name_tag_anchor, rgb, rgba,
 };
 use mako_world::blocks::{RenderKind, block_def};
@@ -162,7 +163,7 @@ const EFFECT_WATER_BREATHING: u8 = 13;
 const INVISIBILITY: u8 = 14;
 const OWN_FLAG_INVISIBLE: u8 = 0x20;
 const OWN_FLAG_BURNING: u8 = 0x01;
-const PUMPKIN: u16 = 86;
+pub(crate) const PUMPKIN: u16 = 86;
 const DOLL_TURN: f32 = 30.0;
 const EFFECT_BLINDNESS: u8 = 15;
 const EFFECT_NIGHT_VISION: u8 = 16;
@@ -6469,6 +6470,20 @@ impl App {
                 && let Some(held) = self.item_icons.held(worn)
             {
                 mesh.mob_held(&instance, &held);
+            }
+            if wears_head_items(kind) {
+                let pumpkin;
+                let crown = if kind == MobKind::Snowman {
+                    pumpkin = Worn::plain(PUMPKIN);
+                    self.item_icons
+                        .held(&pumpkin)
+                        .map(|held| HeadItem { held, skull: false })
+                } else {
+                    gear::head_item(&self.item_icons, &entity.equipment)
+                };
+                if let Some(crown) = crown {
+                    mesh.mob_crown(&instance, &crown);
+                }
             }
             self.push_mob_label(
                 mesh,
