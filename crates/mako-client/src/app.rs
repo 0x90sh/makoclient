@@ -7433,12 +7433,35 @@ impl App {
         ))
     }
 
+    fn shadow_light(&self) -> ShadowLight {
+        use mako_render::daylight::{celestial_angle, skylight_subtracted};
+        match self.dimension {
+            Dimension::Overworld => {
+                let look = crate::environment::Look::read(&self.mods);
+                let angle = celestial_angle(look.time(self.day.time()));
+                ShadowLight {
+                    sky_dim: skylight_subtracted(angle, look.weather(self.weather.view())),
+                    ambient: 0.0,
+                }
+            }
+            Dimension::Nether => ShadowLight {
+                sky_dim: 15,
+                ambient: 0.1,
+            },
+            Dimension::End => ShadowLight {
+                sky_dim: 15,
+                ambient: 0.0,
+            },
+        }
+    }
+
     fn push_shadows(&self, shadows: &mut Shadows, viewer: Vec3) {
         shadows.clear();
         let options = &self.game_options;
         if !self.in_game || !options.entity_shadows {
             return;
         }
+        let light = self.shadow_light();
         let t = self.animator.partial();
         let own_id = self.net.as_ref().map(NetSession::entity_id);
         let board = &self.world.scoreboard;
@@ -7498,13 +7521,13 @@ impl App {
                 continue;
             }
             let fade = distance_strength(position.distance_squared(viewer));
-            push_shadow(shadows, &self.world, exact, radius, strength * fade);
+            push_shadow(shadows, &self.world, light, exact, radius, strength * fade);
         }
         if self.view_perspective().is_third() && self.sim.is_active() {
             let player = &self.sim.player;
             let at = DVec3::new(player.x, player.y, player.z);
             let fade = distance_strength(at.as_vec3().distance_squared(viewer));
-            push_shadow(shadows, &self.world, at, SHADOW_RADIUS, fade);
+            push_shadow(shadows, &self.world, light, at, SHADOW_RADIUS, fade);
         }
     }
 
@@ -10151,16 +10174,45 @@ fn crosshair_over_entity(
     )
 }
 
-/// Adds the shadow of something standing at `exact`, relative to the
-/// shadows' origin.
 const SLIME_SIZE_META: usize = 16;
+const SHADOW_MIN_LIGHT: u8 = 4;
 
-fn push_shadow(shadows: &mut Shadows, world: &World, exact: DVec3, radius: f32, strength: f32) {
+#[derive(Clone, Copy)]
+struct ShadowLight {
+    sky_dim: u8,
+    ambient: f32,
+}
+
+/// Adds the shadow of something standing at `exact`, relative to the
+/// shadows' origin, darker where the ground is lit and absent in the dark.
+fn push_shadow(
+    shadows: &mut Shadows,
+    world: &World,
+    light: ShadowLight,
+    exact: DVec3,
+    radius: f32,
+    strength: f32,
+) {
     let origin = shadows.origin();
-    if let Some(ground_y) = shadow_ground(world, exact.as_vec3()) {
-        let ground_y = ground_y - origin.y as f32;
-        shadows.push(rel(exact, origin), ground_y, radius, strength);
-    }
+    let Some(ground_y) = shadow_ground(world, exact.as_vec3()) else {
+        return;
+    };
+    let (sky, block) = world.entity_light(
+        exact.x.floor() as i32,
+        ground_y as i32,
+        exact.z.floor() as i32,
+    );
+    let Some(lit) = shadow_lighting((sky, block), light) else {
+        return;
+    };
+    let ground_y = ground_y - origin.y as f32;
+    shadows.push(rel(exact, origin), ground_y, radius, strength * lit);
+}
+
+fn shadow_lighting((sky, block): (u8, u8), light: ShadowLight) -> Option<f32> {
+    let level = sky.saturating_sub(light.sky_dim).max(block);
+    (level >= SHADOW_MIN_LIGHT)
+        .then(|| mako_render::daylight::light_brightness(level, light.ambient))
 }
 
 fn shadow_ground(world: &World, position: Vec3) -> Option<f32> {
@@ -11044,6 +11096,31 @@ mod tests {
         app.mouse_motion((40.0, 0.0));
         app.cinematic_frame();
         assert_eq!(app.sim.player.yaw, turned);
+    }
+
+    #[test]
+    fn shadows_scale_with_the_light_and_vanish_below_level_four() {
+        let day = ShadowLight {
+            sky_dim: 0,
+            ambient: 0.0,
+        };
+        assert_eq!(shadow_lighting((15, 0), day), Some(1.0));
+        assert_eq!(shadow_lighting((3, 3), day), None);
+        let dim = shadow_lighting((8, 0), day).unwrap();
+        assert!(dim > 0.0 && dim < 0.5, "{dim}");
+        let night = ShadowLight {
+            sky_dim: 11,
+            ambient: 0.0,
+        };
+        assert_eq!(shadow_lighting((15, 0), night), Some(dim_at(4)));
+        assert_eq!(
+            shadow_lighting((15, 12), night).map(|v| v > dim_at(11)),
+            Some(true)
+        );
+    }
+
+    fn dim_at(level: u8) -> f32 {
+        mako_render::daylight::light_brightness(level, 0.0)
     }
 
     #[test]
