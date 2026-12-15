@@ -48,6 +48,7 @@ pub fn hide(app: &AppWindow) {
 }
 
 pub fn show(app: &AppWindow) {
+    crate::appearance::game_exited();
     app.global::<PlayState>().set_scene_awake(true);
     if app.show().is_ok() {
         app.window().set_minimized(false);
@@ -381,6 +382,7 @@ impl Controller {
                 }
             }
             let (_, close) = launcher::start(handle, start)?;
+            crate::ui_sound::launch();
             if close {
                 process::close_until_exit(window, move || {
                     launcher::lock(&watched).is_ok_and(|mut launcher| launcher.running())

@@ -1,4 +1,4 @@
-import { Theme } from "../theme.slint";
+import { Theme, UiSound } from "../theme.slint";
 
 /// One client the import found. `kind`: 0 offer, 1 importing, 2 done, 3 error, 4 undoing or restored (text only).
 export struct ImportRow {
@@ -80,7 +80,8 @@ export component DialogButton inherits Rectangle {
     touch := TouchArea {
         enabled: root.enabled;
         mouse-cursor: pointer;
-        clicked => { root.clicked(); }
+        clicked => { UiSound.click(); root.clicked(); }
+        changed has-hover => { if self.has-hover { UiSound.hover(); } }
     }
 }
 

@@ -79,6 +79,13 @@ export global Theme {
     }
 }
 
+/// The interface sounds of the active `.makotheme`. Controls call these; Rust plays the theme's sounds, or nothing
+/// when the theme has none (`src/ui_sound.rs`).
+export global UiSound {
+    callback click();
+    callback hover();
+}
+
 /// The pictures of the active `.makotheme` launcher section. Rust decodes them once (`src/theme_art.rs`)
 /// and sets them here; the window only draws the finished images.
 export global ThemeArt {

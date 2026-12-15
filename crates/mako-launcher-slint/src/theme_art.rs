@@ -3,6 +3,7 @@
 
 use std::io::Cursor;
 use std::path::Path;
+use std::sync::Arc;
 
 use mako_mods::{ArtSide, BackgroundFit, BackgroundKind, ThemeBundle};
 use slint::{ComponentHandle, Rgba8Pixel, SharedPixelBuffer};
@@ -10,6 +11,7 @@ use slint::{ComponentHandle, Rgba8Pixel, SharedPixelBuffer};
 use crate::appearance::Look;
 use crate::theme_particles::{self, Particles};
 use crate::ui::{AppWindow, ThemeArt};
+use crate::ui_sound::ThemeSounds;
 
 /// The old place of the launcher theme: `launcher.makotheme` in the config folder. It still shows in the picker.
 pub const FILE_NAME: &str = "launcher.makotheme";
@@ -33,6 +35,7 @@ pub struct Loaded {
     contain: bool,
     dim: Option<f32>,
     art: Option<(Pixels, bool, f32, f32)>,
+    pub sounds: Option<ThemeSounds>,
     logo: Option<Pixels>,
     particles: Option<Particles>,
     /// A colour or video background: the Play page shows the window colour, not the reef scene.
@@ -97,6 +100,15 @@ pub fn load(path: &Path) -> Option<Loaded> {
         let pixels = decode(&bytes, MAX_ART, MAX_ART)?;
         Some((pixels, art.side == ArtSide::Left, art.scale, art.opacity))
     });
+    let sound = |name: &Option<String>| {
+        let bytes = bundle.asset(name.as_deref()?).ok()?;
+        mako_audio::decode_any(&bytes).ok().map(Arc::new)
+    };
+    let sounds = ThemeSounds {
+        click: sound(&launcher.sounds.click),
+        hover: sound(&launcher.sounds.hover),
+        launch: sound(&launcher.sounds.launch),
+    };
     let logo = launcher
         .logo
         .as_deref()
@@ -107,6 +119,7 @@ pub fn load(path: &Path) -> Option<Loaded> {
         .as_ref()
         .map(|background| background.kind);
     Some(Loaded {
+        sounds: Some(sounds),
         look: Look::from_theme(launcher),
         logo,
         particles: launcher.particles.as_ref().and_then(theme_particles::build),
