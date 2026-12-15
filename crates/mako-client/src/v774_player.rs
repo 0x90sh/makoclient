@@ -1,7 +1,8 @@
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+use crate::v774_motion_sounds::{Motion, MotionKind, MotionSound, StepTracker};
 use glam::DVec3;
 use mako_physics_v774::collision::push_block_boxes;
 use mako_physics_v774::dig::{self, DigBlock, DigState};
@@ -417,6 +418,12 @@ pub struct LocalPlayer {
     /// Boats near the player, solid to it like blocks (it stands on one after getting off).
     vehicle_boxes: Vec<Aabb>,
     riding: Option<Riding>,
+    steps: StepTracker,
+    motion_scratch: Vec<MotionKind>,
+    motion_sounds: Vec<MotionSound>,
+    tick_count: u64,
+    /// The block the last placement check expects to set, for its sound.
+    placed: Cell<Option<(mako_world_v774::BlockState, [i32; 3])>>,
 }
 
 /// The vehicle the server seated the local player on.
@@ -702,6 +709,11 @@ impl LocalPlayer {
             in_rain: false,
             vehicle_boxes: Vec::new(),
             riding: None,
+            steps: StepTracker::new(),
+            motion_scratch: Vec::new(),
+            motion_sounds: Vec::new(),
+            tick_count: 0,
+            placed: Cell::new(None),
         }
     }
 
@@ -1576,19 +1588,20 @@ impl LocalPlayer {
         let mut boxes = self.raycast_scratch.borrow_mut();
         boxes.clear();
         push_block_boxes(physics, x, y, z, &mut boxes);
-        if boxes.is_empty() {
-            return true;
-        }
         let player = self.player.aabb();
-        if boxes.iter().any(|block| player.intersects(block)) {
-            return false;
-        }
         // `place_inside_remote_player` sends Use Item On without a swing when another
         // player's box overlaps the full-block target cell.
-        !boxes.iter().any(|block| {
-            pick_targets(view.world, self.scale_attribute_id())
-                .any(|target| target.id != self.entity_id && target.bounds.intersects(block))
-        })
+        let fits = boxes.is_empty()
+            || (!boxes.iter().any(|block| player.intersects(block))
+                && !boxes.iter().any(|block| {
+                    pick_targets(view.world, self.scale_attribute_id()).any(|target| {
+                        target.id != self.entity_id && target.bounds.intersects(block)
+                    })
+                }));
+        if fits {
+            self.placed.set(Some((state, [x, y, z])));
+        }
+        fits
     }
 
     /// One use attempt. Each hand first sends Use Item On for a block under the
@@ -1628,6 +1641,13 @@ impl LocalPlayer {
                     HitUseResult::Pass => {}
                     HitUseResult::Swing => {
                         out.push(Outgoing::Interact(self.interactor.swing_in(hand)));
+                        if let Some((state, at)) = self.placed.take() {
+                            self.motion_sounds.push(MotionSound {
+                                kind: MotionKind::Place { state },
+                                at: at.map(|v| f64::from(v) + 0.5),
+                                tick: self.tick_count,
+                            });
+                        }
                         return;
                     }
                     HitUseResult::SwingNextTick => {
@@ -1943,9 +1963,11 @@ impl LocalPlayer {
         out: &mut Vec<Outgoing>,
     ) {
         self.update_flight(input, out);
+        let prior_velocity = self.player.velocity;
         let tick = self
             .player
             .tick_pushed(input, moving, &self.pushers, &self.spin_targets);
+        self.track_motion_sounds(world, prior_velocity, tick.fall_damage);
         for _ in 0..self.rockets {
             self.player.apply_rocket_boost();
         }
@@ -1968,6 +1990,55 @@ impl LocalPlayer {
             out.push(Outgoing::Move(packet));
         }
         out.push(Outgoing::TickEnd(tick.client_tick_end));
+    }
+
+    fn track_motion_sounds(
+        &mut self,
+        world: &impl CollisionWorld,
+        prior_velocity: [f64; 3],
+        fall_damage: f32,
+    ) {
+        self.tick_count += 1;
+        let player = &self.player;
+        let position = player.position;
+        let [x, y, z] = [position[0], position[1], position[2]];
+        let (bx, bz) = (x.floor() as i32, z.floor() as i32);
+        let support_air =
+            world.block_physics(bx, (y - 1e-5).floor() as i32, bz).kind == BlockKind::Air;
+        let motion = Motion {
+            moved: [0, 1, 2].map(|axis| position[axis] - self.previous[axis]),
+            velocity: player.velocity,
+            prior_velocity,
+            on_ground: player.on_ground,
+            climbing: player.on_climbable,
+            sneaking: player.crouching,
+            swimming: player.swimming,
+            in_water: player.in_water,
+            flying: player.abilities.flying,
+            spectator: self.game_mode == GAME_MODE_SPECTATOR,
+            may_fly: player.abilities.may_fly,
+            support_air,
+            on_rails: world.dig_world().is_some_and(|view| {
+                view.world
+                    .block(bx, y.floor() as i32, bz)
+                    .and_then(|state| view.registry.short_name(state))
+                    .is_some_and(|name| name.ends_with("rail"))
+            }),
+            fall_damage,
+        };
+        self.steps.tick(&motion, &mut self.motion_scratch);
+        for kind in self.motion_scratch.drain(..) {
+            self.motion_sounds.push(MotionSound {
+                kind,
+                at: position,
+                tick: self.tick_count,
+            });
+        }
+    }
+
+    /// The movement sounds the ticks since the last call made.
+    pub fn drain_motion_sounds(&mut self) -> std::vec::Drain<'_, MotionSound> {
+        self.motion_sounds.drain(..)
     }
 
     fn send_sprint_change(&mut self, out: &mut Vec<Outgoing>) {

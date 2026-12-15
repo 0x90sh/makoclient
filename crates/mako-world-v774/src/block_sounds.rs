@@ -244,7 +244,7 @@ mod tests {
         let anvil = group_of_name("anvil").unwrap();
         assert!((anvil.sound(Role::Step).unwrap().volume - 0.045).abs() < 1e-6);
         assert!((anvil.sound(Role::Break).unwrap().volume - 0.65).abs() < 1e-6);
-        let metal = group_of_name("iron_block").unwrap().sound(Role::Break);
+        let metal = group_of_name("rail").unwrap().sound(Role::Break);
         assert!((metal.unwrap().pitch - 1.2).abs() < 1e-6);
     }
 
@@ -252,7 +252,10 @@ mod tests {
     fn groups_with_other_event_names_and_silent_ones() {
         let lichen = group_of_name("glow_lichen").unwrap();
         assert_eq!(lichen.sound(Role::Step).unwrap().event, "block.vine.step");
-        assert_eq!(lichen.sound(Role::Break).unwrap().event, "block.grass.break");
+        assert_eq!(
+            lichen.sound(Role::Break).unwrap().event,
+            "block.grass.break"
+        );
         let crop = group_of_name("wheat").unwrap();
         assert_eq!(crop.sound(Role::Place).unwrap().event, "item.crop.plant");
         assert_eq!(crop.sound(Role::Step).unwrap().event, "block.grass.step");

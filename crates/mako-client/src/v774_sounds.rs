@@ -6,14 +6,11 @@ use mako_audio::{Audio, Category, Listener, PlayRequest, Volumes};
 use mako_protocol::v774::hud::SoundHolder;
 use mako_protocol::v774::hud::clientbound::{LevelEvent, Sound, SoundEntity, StopSound};
 use mako_protocol::v774::play::clientbound::Explosion;
-use mako_world_v774::{BlockRegistry, SoundEventRegistry};
+use mako_world_v774::block_sounds::{self, BlockSound, Role};
+use mako_world_v774::{BlockRegistry, BlockState, SoundEventRegistry};
 
 use crate::v774_game::VERSION_ID;
 
-// vanilla plays a broken block at (group volume + 1) / 2 and group pitch * 0.8;
-// nearly every modern group is volume 1.0 / pitch 1.0.
-const BREAK_VOLUME: f32 = 1.0;
-const BREAK_PITCH: f32 = 0.8;
 const EXPLOSION_VOLUME: f32 = 4.0;
 const LEVEL_EVENT_BLOCK_BREAK: i32 = 2001;
 const SOURCE_VOICE: i32 = 9;
@@ -236,29 +233,68 @@ impl Sounds {
     }
 
     pub fn on_level_event(&self, packet: &LevelEvent, registry: &BlockRegistry) {
-        if packet.event != LEVEL_EVENT_BLOCK_BREAK {
-            return;
+        if packet.event == LEVEL_EVENT_BLOCK_BREAK {
+            self.block_role(
+                registry,
+                packet.data as BlockState,
+                Role::Break,
+                [packet.location.x, packet.location.y, packet.location.z],
+            );
         }
-        let Some(event) = break_event(registry, packet.data as u32) else {
-            return;
-        };
-        let at = [
-            f64::from(packet.location.x) + 0.5,
-            f64::from(packet.location.y) + 0.5,
-            f64::from(packet.location.z) + 0.5,
-        ];
+    }
+
+    /// A block sound of a group at `at`, as `category`.
+    pub fn play_block(&self, sound: BlockSound, at: [f64; 3], category: Category) {
         self.play(PlayRequest {
-            event,
+            event: sound.event.to_string(),
             at: Some(at),
-            volume: BREAK_VOLUME,
-            pitch: BREAK_PITCH,
-            category: Some(Category::Block),
+            volume: sound.volume,
+            pitch: sound.pitch,
+            category: Some(category),
             seed: None,
             range: None,
         });
     }
 
-    fn roll(&mut self) -> f32 {
+    fn block_role(&self, registry: &BlockRegistry, state: BlockState, role: Role, at: [i32; 3]) {
+        let Some(sound) =
+            block_sounds::group_of_state(registry, state).and_then(|group| group.sound(role))
+        else {
+            return;
+        };
+        self.play_block(sound, at.map(|v| f64::from(v) + 0.5), Category::Block);
+    }
+
+    /// The break sound of a block the local player broke.
+    pub fn on_block_broken(&self, registry: &BlockRegistry, state: BlockState, at: [i32; 3]) {
+        self.block_role(registry, state, Role::Break, at);
+    }
+
+    /// The tap of continued mining.
+    pub fn on_block_hit(&self, registry: &BlockRegistry, state: BlockState, at: [i32; 3]) {
+        self.block_role(registry, state, Role::Hit, at);
+    }
+
+    /// A sound the local player makes, source "players".
+    pub fn play_player(&self, event: &str, at: [f64; 3], volume: f32, pitch: f32) {
+        self.play(PlayRequest {
+            event: event.to_string(),
+            at: Some(at),
+            volume,
+            pitch,
+            category: Some(Category::Player),
+            seed: None,
+            range: None,
+        });
+    }
+
+    /// A swim or splash sound with its random pitch between 0.6 and 1.4.
+    pub fn play_swim(&mut self, event: &str, at: [f64; 3], volume: f32) {
+        let pitch = 1.0 + (self.roll() - self.roll()) * 0.4;
+        self.play_player(event, at, volume, pitch);
+    }
+
+    pub fn roll(&mut self) -> f32 {
         self.rng ^= self.rng << 13;
         self.rng ^= self.rng >> 7;
         self.rng ^= self.rng << 17;
@@ -295,255 +331,6 @@ fn valid_resource_location(name: &str) -> bool {
 /// Between 0.6 and 3.4, most often near 2.
 fn pickup_pitch(a: f32, b: f32) -> f32 {
     ((a - b) * 0.7 + 1.0) * 2.0
-}
-
-fn break_event(registry: &BlockRegistry, state: u32) -> Option<String> {
-    let short = registry.short_name(state)?;
-    let group = sound_group(short)?;
-    Some(format!("block.{group}.break"))
-}
-
-// Best-effort mapping from block names to vanilla sound groups, mirroring the
-// 1.8.9 sound-type tables; unknown blocks fall back to stone.
-fn sound_group(name: &str) -> Option<&'static str> {
-    match name {
-        "air" | "cave_air" | "void_air" | "water" | "lava" | "bubble_column" | "fire"
-        | "soul_fire" | "nether_portal" | "end_portal" | "end_gateway" | "light" | "barrier"
-        | "structure_void" | "moving_piston" | "piston_head" => return None,
-        "amethyst_cluster" => return Some("amethyst_cluster"),
-        "large_amethyst_bud" => return Some("large_amethyst_bud"),
-        "medium_amethyst_bud" => return Some("medium_amethyst_bud"),
-        "small_amethyst_bud" => return Some("small_amethyst_bud"),
-        "amethyst_block" | "budding_amethyst" => return Some("amethyst_block"),
-        "ancient_debris" => return Some("ancient_debris"),
-        "anvil" | "chipped_anvil" | "damaged_anvil" => return Some("anvil"),
-        "azalea" => return Some("azalea"),
-        "flowering_azalea" => return Some("flowering_azalea"),
-        "azalea_leaves" | "flowering_azalea_leaves" => return Some("azalea_leaves"),
-        "cherry_leaves" => return Some("cherry_leaves"),
-        "cherry_sapling" => return Some("cherry_sapling"),
-        "bamboo" => return Some("bamboo"),
-        "bamboo_sapling" => return Some("bamboo_sapling"),
-        "bamboo_hanging_sign" => return Some("bamboo_wood_hanging_sign"),
-        "cherry_hanging_sign" => return Some("cherry_wood_hanging_sign"),
-        "crimson_hanging_sign" | "warped_hanging_sign" => {
-            return Some("nether_wood_hanging_sign");
-        }
-        "basalt" | "polished_basalt" | "smooth_basalt" => return Some("basalt"),
-        "bone_block" => return Some("bone_block"),
-        "cactus_flower" => return Some("cactus_flower"),
-        "calcite" => return Some("calcite"),
-        "cave_vines" | "cave_vines_plant" => return Some("cave_vines"),
-        "chain" | "iron_chain" => return Some("chain"),
-        "chiseled_bookshelf" => return Some("chiseled_bookshelf"),
-        "cobweb" => return Some("cobweb"),
-        "creaking_heart" => return Some("creaking_heart"),
-        "crimson_roots" | "warped_roots" => return Some("roots"),
-        "wheat" | "carrots" | "potatoes" | "beetroots" => return Some("crop"),
-        "decorated_pot" => return Some("decorated_pot"),
-        "dried_ghast" => return Some("dried_ghast"),
-        "dripstone_block" => return Some("dripstone_block"),
-        "pointed_dripstone" => return Some("pointed_dripstone"),
-        "frogspawn" => return Some("frogspawn"),
-        "crimson_fungus" | "warped_fungus" => return Some("fungus"),
-        "gilded_blackstone" => return Some("gilded_blackstone"),
-        "hanging_roots" => return Some("hanging_roots"),
-        "heavy_core" => return Some("heavy_core"),
-        "honey_block" => return Some("honey_block"),
-        "ladder" => return Some("ladder"),
-        "lantern" | "soul_lantern" => return Some("lantern"),
-        "leaf_litter" => return Some("leaf_litter"),
-        "lodestone" => return Some("lodestone"),
-        "muddy_mangrove_roots" => return Some("muddy_mangrove_roots"),
-        "mangrove_roots" => return Some("mangrove_roots"),
-        "moss_carpet" => return Some("moss_carpet"),
-        "moss_block" => return Some("moss"),
-        "mud" => return Some("mud"),
-        "packed_mud" => return Some("packed_mud"),
-        "nether_gold_ore" => return Some("nether_gold_ore"),
-        "nether_quartz_ore" => return Some("nether_ore"),
-        "nether_wart" => return Some("nether_wart"),
-        "nether_sprouts" => return Some("nether_sprouts"),
-        "netherite_block" => return Some("netherite_block"),
-        "netherrack" => return Some("netherrack"),
-        "crimson_nylium" | "warped_nylium" => return Some("nylium"),
-        "nether_wart_block" | "warped_wart_block" => return Some("wart_block"),
-        "pink_petals" => return Some("pink_petals"),
-        "powder_snow" => return Some("powder_snow"),
-        "rooted_dirt" => return Some("rooted_dirt"),
-        "scaffolding" => return Some("scaffolding"),
-        "sculk_catalyst" => return Some("sculk_catalyst"),
-        "sculk_sensor" | "calibrated_sculk_sensor" => return Some("sculk_sensor"),
-        "sculk_shrieker" => return Some("sculk_shrieker"),
-        "sculk_vein" => return Some("sculk_vein"),
-        "sculk" => return Some("sculk"),
-        "shelf" => return Some("shelf"),
-        "shroomlight" => return Some("shroomlight"),
-        "slime_block" => return Some("slime_block"),
-        "big_dripleaf" | "big_dripleaf_stem" => return Some("big_dripleaf"),
-        "small_dripleaf" => return Some("small_dripleaf"),
-        "snow" | "snow_block" => return Some("snow"),
-        "soul_sand" => return Some("soul_sand"),
-        "soul_soil" => return Some("soul_soil"),
-        "sponge" => return Some("sponge"),
-        "wet_sponge" => return Some("wet_sponge"),
-        "spore_blossom" => return Some("spore_blossom"),
-        "suspicious_gravel" => return Some("suspicious_gravel"),
-        "suspicious_sand" => return Some("suspicious_sand"),
-        "sweet_berry_bush" => return Some("sweet_berry_bush"),
-        "spawner" => return Some("spawner"),
-        "trial_spawner" => return Some("trial_spawner"),
-        "vault" => return Some("vault"),
-        "vine" | "twisting_vines" | "twisting_vines_plant" => return Some("vine"),
-        "weeping_vines" | "weeping_vines_plant" => return Some("weeping_vines"),
-        "seagrass" | "tall_seagrass" | "kelp" | "kelp_plant" => return Some("wet_grass"),
-        "gravel" => return Some("gravel"),
-        "sand" | "red_sand" => return Some("sand"),
-        "grass_block" | "dirt" | "coarse_dirt" | "dirt_path" | "farmland" | "podzol"
-        | "mycelium" => return Some("grass"),
-        "ice" | "frosted_ice" | "packed_ice" | "blue_ice" | "glowstone" | "sea_lantern"
-        | "redstone_lamp" => return Some("glass"),
-        "iron_bars" => return Some("iron"),
-        "iron_block"
-        | "gold_block"
-        | "iron_door"
-        | "iron_trapdoor"
-        | "heavy_weighted_pressure_plate" => return Some("metal"),
-        "cactus" => return Some("wool"),
-        "pumpkin" | "carved_pumpkin" | "jack_o_lantern" | "melon" => return Some("wood"),
-        "chest" | "trapped_chest" | "ender_chest" | "barrel" | "bookshelf" | "crafting_table"
-        | "jukebox" | "note_block" | "composter" | "loom" | "cartography_table"
-        | "fletching_table" | "smithing_table" | "beehive" => return Some("wood"),
-        _ => {}
-    }
-    if name.contains("copper_bulb") {
-        return Some("copper_bulb");
-    }
-    if name.contains("copper_golem_statue") {
-        return Some("copper_golem_statue");
-    }
-    if name.contains("copper_grate") {
-        return Some("copper_grate");
-    }
-    if name.contains("copper") {
-        return Some("copper");
-    }
-    if name.ends_with("_coral_block") {
-        return Some("coral_block");
-    }
-    if name.ends_with("_froglight") {
-        return Some("froglight");
-    }
-    if name.contains("mud_brick") {
-        return Some("mud_bricks");
-    }
-    if name.contains("nether_brick") {
-        return Some("nether_bricks");
-    }
-    if name.contains("resin_brick") {
-        return Some("resin_bricks");
-    }
-    if name.starts_with("resin") {
-        return Some("resin");
-    }
-    if name.contains("deepslate_brick") {
-        return Some("deepslate_bricks");
-    }
-    if name.contains("deepslate_tile") {
-        return Some("deepslate_tiles");
-    }
-    if name.contains("polished_deepslate") {
-        return Some("polished_deepslate");
-    }
-    if name.contains("deepslate") {
-        return Some("deepslate");
-    }
-    if name.contains("tuff_brick") {
-        return Some("tuff_bricks");
-    }
-    if name.starts_with("polished_tuff") {
-        return Some("polished_tuff");
-    }
-    if name.starts_with("tuff") {
-        return Some("tuff");
-    }
-    if name.contains("glass") {
-        return Some("glass");
-    }
-    if name.contains("sandstone") {
-        return Some("sand");
-    }
-    if name.ends_with("_leaves") {
-        return Some("grass");
-    }
-    if name.ends_with("_wool") || name.ends_with("_carpet") {
-        return Some("wool");
-    }
-    if name.ends_with("_candle") || name == "candle" {
-        return Some("candle");
-    }
-    if name.ends_with("_bed") {
-        return Some("wood");
-    }
-    let unstripped = name.strip_prefix("stripped_").unwrap_or(name);
-    if unstripped.starts_with("crimson_stem")
-        || unstripped.starts_with("warped_stem")
-        || unstripped.ends_with("_hyphae")
-    {
-        return Some("stem");
-    }
-    if unstripped.starts_with("crimson_") || unstripped.starts_with("warped_") {
-        return Some("nether_wood");
-    }
-    if unstripped.starts_with("bamboo_") {
-        return Some("bamboo_wood");
-    }
-    if unstripped.starts_with("cherry_") {
-        return Some("cherry_wood");
-    }
-    if unstripped.ends_with("_hanging_sign") {
-        return Some("hanging_sign");
-    }
-    if unstripped.ends_with("_sapling") {
-        return Some("grass");
-    }
-    if [
-        "oak", "spruce", "birch", "jungle", "acacia", "dark_oak", "mangrove", "pale_oak",
-    ]
-    .iter()
-    .any(|wood| unstripped.starts_with(wood))
-    {
-        return Some("wood");
-    }
-    if matches!(
-        name,
-        "tall_grass"
-            | "short_grass"
-            | "fern"
-            | "large_fern"
-            | "dead_bush"
-            | "dandelion"
-            | "poppy"
-            | "blue_orchid"
-            | "allium"
-            | "azure_bluet"
-            | "oxeye_daisy"
-            | "cornflower"
-            | "lily_of_the_valley"
-            | "wither_rose"
-            | "sunflower"
-            | "lilac"
-            | "rose_bush"
-            | "peony"
-            | "lily_pad"
-            | "hay_block"
-            | "sugar_cane"
-            | "glow_lichen"
-    ) || name.ends_with("_flower")
-    {
-        return Some("grass");
-    }
-    Some("stone")
 }
 
 #[cfg(test)]
@@ -597,68 +384,5 @@ mod tests {
         ] {
             assert!(!valid_resource_location(bad), "{bad}");
         }
-    }
-
-    #[test]
-    fn classifies_common_blocks() {
-        let cases: [(&str, Option<&str>); 32] = [
-            ("stone", Some("stone")),
-            ("coal_ore", Some("stone")),
-            ("oak_log", Some("wood")),
-            ("stripped_dark_oak_log", Some("wood")),
-            ("oak_stairs", Some("wood")),
-            ("birch_fence_gate", Some("wood")),
-            ("oak_hanging_sign", Some("hanging_sign")),
-            ("warped_roots", Some("roots")),
-            ("stripped_crimson_stem", Some("stem")),
-            ("warped_hyphae", Some("stem")),
-            ("crimson_planks", Some("nether_wood")),
-            ("bamboo_planks", Some("bamboo_wood")),
-            ("cherry_log", Some("cherry_wood")),
-            ("grass_block", Some("grass")),
-            ("dirt", Some("grass")),
-            ("oak_leaves", Some("grass")),
-            ("red_sandstone", Some("sand")),
-            ("deepslate_iron_ore", Some("deepslate")),
-            ("chiseled_deepslate", Some("deepslate")),
-            ("deepslate_brick_stairs", Some("deepslate_bricks")),
-            ("white_wool", Some("wool")),
-            ("green_carpet", Some("wool")),
-            ("glass_pane", Some("glass")),
-            ("blue_ice", Some("glass")),
-            ("polished_tuff_wall", Some("polished_tuff")),
-            ("waxed_exposed_copper_bulb", Some("copper_bulb")),
-            ("waxed_copper_door", Some("copper")),
-            ("red_nether_bricks", Some("nether_bricks")),
-            ("mud_brick_slab", Some("mud_bricks")),
-            ("turtle_egg", Some("stone")),
-            ("water", None),
-            ("cave_air", None),
-        ];
-        for (name, want) in cases {
-            assert_eq!(sound_group(name), want, "{name}");
-        }
-    }
-
-    #[test]
-    fn builds_break_events_from_block_states() {
-        let registry = BlockRegistry::from_blocks_report(
-            br#"{
-            "minecraft:stone": {"states": [{"id": 1, "default": true}]},
-            "minecraft:oak_log": {"states": [{"id": 7, "default": true}]},
-            "minecraft:water": {"states": [{"id": 8, "default": true}]}
-        }"#,
-        )
-        .unwrap();
-        assert_eq!(
-            break_event(&registry, 1),
-            Some("block.stone.break".to_string())
-        );
-        assert_eq!(
-            break_event(&registry, 7),
-            Some("block.wood.break".to_string())
-        );
-        assert_eq!(break_event(&registry, 8), None);
-        assert_eq!(break_event(&registry, 9999), None);
     }
 }
