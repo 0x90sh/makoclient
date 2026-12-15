@@ -17,12 +17,12 @@ First filled in on 2026-12-10 from main at #229.
 | 3. World and blocks | 65 % | 65 % |
 | 4. Entities | 97 % | 50 % |
 | 5. Inventory and items | 82 % | 50 % |
-| 6. HUD | 85 % | 70 % |
+| 6. HUD | 85 % | 77 % |
 | 7. Screens and menus | 63 % | 55 % |
 | 8. Sound | 93 % | 43 % |
 | 9. Network and protocol | 88 % | 61 % |
 | 10. Client basics | 86 % | 79 % |
-| **All** | **83 %** | **60 %** |
+| **All** | **83 %** | **61 %** |
 
 Update the score when a row changes.
 
@@ -130,7 +130,7 @@ Update the score when a row changes.
 | Armour bar, air bubbles, effect icons | ✅ | | |
 | XP bar and level | ✅ | | |
 | Chat (font, colours, fade, input, signed chat, chat types, Delete Chat) | 🟡 | | |
-| Chat hover and click events | ⬜ | | |
+| Chat hover and click events (`hover_event` show_text, show_item, show_entity; `click_event` open_url with the confirm prompt, run_command, suggest_command, copy_to_clipboard; older camelCase spellings; change_page, show_dialog and custom ignored) | ✅ | unit tests | |
 | Debug screen F3 | 🟡 | | |
 | Held item name above the hotbar (rarity colours, custom and potion names; no italics) | ✅ | unit tests | |
 | Titles and action bar | 🟡 | | |

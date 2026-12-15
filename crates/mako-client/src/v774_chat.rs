@@ -1,7 +1,8 @@
 use std::collections::{HashMap, VecDeque};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use mako_inventory::text_edit::TextEdit;
+use mako_inventory::text_edit::{Clipboard, TextEdit};
 use mako_protocol::Error;
 use mako_protocol::v774::PlaySender;
 use mako_protocol::v774::configuration::Registry;
@@ -22,6 +23,7 @@ use crate::chat_history::ChatHistory;
 use crate::clipboard::SystemClipboard;
 use crate::game_options::{ChatVisibility, GameOptions};
 use crate::text_field;
+use crate::v774_chat_events::{ClickEvent, SpanEvents, parse_events, same_events};
 
 const MAX_DEPTH: usize = 32;
 const MAX_CHAT_FORMATS: usize = 256;
@@ -51,6 +53,12 @@ const INPUT_STRIP_HEIGHT: f32 = 14.0;
 const INPUT_STRIP_GAP: f32 = 4.0;
 const ACTION_BAR_BOTTOM: f32 = 68.0;
 const WHITE: u32 = 0xffffff;
+const HOVER_MIN_WIDTH: f32 = 200.0;
+const TOOLTIP_PAD: f32 = 4.0;
+const PROMPT_MARGIN: f32 = 10.0;
+const PROMPT_BUTTON_WIDTH: f32 = 100.0;
+const PROMPT_BUTTON_GAP: f32 = 6.0;
+const PROMPT_BUTTON_HEIGHT: f32 = 20.0;
 
 const NAMED: [(&str, char, u32); 16] = [
     ("black", '0', 0x000000),
@@ -76,23 +84,27 @@ pub struct FlatSpan {
     pub text: String,
     pub color: u32,
     pub bold: bool,
+    pub events: Option<Arc<SpanEvents>>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 struct Style {
     color: u32,
     bold: bool,
+    events: Option<Arc<SpanEvents>>,
 }
 
 const BASE: Style = Style {
     color: WHITE,
     bold: false,
+    events: None,
 };
 
 fn style_of_span(span: &FlatSpan) -> Style {
     Style {
         color: span.color,
         bold: span.bold,
+        events: span.events.clone(),
     }
 }
 
@@ -106,42 +118,52 @@ pub(crate) fn named(name: &str) -> Option<u32> {
         .map(|(_, _, c)| *c)
 }
 
-fn apply_code(code: char, state: Style, base: Style) -> Style {
+fn apply_code(code: char, state: &Style, base: &Style) -> Style {
     let code = code.to_ascii_lowercase();
     if let Some((_, _, hex)) = NAMED.iter().find(|(_, k, _)| *k == code) {
         return Style {
             color: *hex,
             bold: false,
+            events: state.events.clone(),
         };
     }
     match code {
         'l' => Style {
             bold: true,
-            ..state
+            ..state.clone()
         },
-        'r' => base,
-        _ => state,
+        'r' => base.clone(),
+        _ => state.clone(),
     }
 }
 
-fn push_piece(text: &str, style: Style, out: &mut Vec<FlatSpan>) {
+fn same_style(a: &Style, b: &Style) -> bool {
+    a.color == b.color && a.bold == b.bold && same_events(&a.events, &b.events)
+}
+
+fn push_piece(text: &str, style: &Style, out: &mut Vec<FlatSpan>) {
     if text.is_empty() || out.len() >= MAX_SPANS {
         return;
     }
     match out.last_mut() {
-        Some(last) if last.color == style.color && last.bold == style.bold => {
+        Some(last)
+            if last.color == style.color
+                && last.bold == style.bold
+                && same_events(&last.events, &style.events) =>
+        {
             last.text.push_str(text);
         }
         _ => out.push(FlatSpan {
             text: text.to_string(),
             color: style.color,
             bold: style.bold,
+            events: style.events.clone(),
         }),
     }
 }
 
-fn push_legacy(text: &str, base: Style, out: &mut Vec<FlatSpan>) {
-    let mut state = base;
+fn push_legacy(text: &str, base: &Style, out: &mut Vec<FlatSpan>) {
+    let mut state = base.clone();
     let mut current = String::new();
     let mut chars = text.chars();
     while let Some(c) = chars.next() {
@@ -150,18 +172,18 @@ fn push_legacy(text: &str, base: Style, out: &mut Vec<FlatSpan>) {
             continue;
         }
         let Some(code) = chars.next() else { break };
-        let next = apply_code(code, state, base);
-        if next != state {
-            push_piece(&current, state, out);
+        let next = apply_code(code, &state, base);
+        if !same_style(&next, &state) {
+            push_piece(&current, &state, out);
             current.clear();
             state = next;
         }
     }
-    push_piece(&current, state, out);
+    push_piece(&current, &state, out);
 }
 
-fn style_of(tag: &Nbt, inherited: Style) -> Style {
-    let mut style = inherited;
+fn style_of(tag: &Nbt, inherited: &Style) -> Style {
+    let mut style = inherited.clone();
     if let Some(name) = tag.get("color").and_then(Nbt::as_str)
         && let Some(color) = named(name)
     {
@@ -179,7 +201,7 @@ fn style_of(tag: &Nbt, inherited: Style) -> Style {
 fn format_translation(
     pattern: &str,
     args: &[Vec<FlatSpan>],
-    style: Style,
+    style: &Style,
     out: &mut Vec<FlatSpan>,
 ) {
     let mut text = String::new();
@@ -212,7 +234,7 @@ fn format_translation(
                     push_legacy(&text, style, out);
                     text.clear();
                     for span in arg {
-                        push_piece(&span.text, style_of_span(span), out);
+                        push_piece(&span.text, &style_of_span(span), out);
                     }
                 }
             }
@@ -229,7 +251,7 @@ fn format_translation(
 
 fn walk(
     tag: &Nbt,
-    inherited: Style,
+    inherited: &Style,
     lang: &HashMap<String, String>,
     depth: usize,
     out: &mut Vec<FlatSpan>,
@@ -245,7 +267,11 @@ fn walk(
             }
         }
         Nbt::Compound(_) => {
-            let style = style_of(tag, inherited);
+            let mut style = style_of(tag, inherited);
+            if let Some(events) = parse_events(tag, &inherited.events, lang, depth) {
+                style.events = Some(events);
+            }
+            let style = &style;
             if let Some(text) = tag.get("text").and_then(Nbt::as_str) {
                 push_legacy(text, style, out);
             } else if let Some(key) = tag.get("translate").and_then(Nbt::as_str) {
@@ -267,7 +293,7 @@ fn walk(
                         for arg in &args {
                             push_piece(" ", style, out);
                             for span in arg {
-                                push_piece(&span.text, style_of_span(span), out);
+                                push_piece(&span.text, &style_of_span(span), out);
                             }
                         }
                     }
@@ -281,6 +307,19 @@ fn walk(
     }
 }
 
+/// Hover text: no events of its own, white unless the component says otherwise.
+pub(crate) fn walk_hover(
+    tag: &Nbt,
+    lang: &HashMap<String, String>,
+    depth: usize,
+    out: &mut Vec<FlatSpan>,
+) {
+    walk(tag, &BASE, lang, depth + 1, out);
+    for span in out.iter_mut() {
+        span.events = None;
+    }
+}
+
 pub fn flatten(tag: &Nbt, lang: &HashMap<String, String>) -> Vec<FlatSpan> {
     flatten_in(tag, lang, WHITE)
 }
@@ -289,8 +328,12 @@ pub fn flatten(tag: &Nbt, lang: &HashMap<String, String>) -> Vec<FlatSpan> {
 /// component nested in a coloured parent does.
 pub(crate) fn flatten_in(tag: &Nbt, lang: &HashMap<String, String>, color: u32) -> Vec<FlatSpan> {
     let mut out = Vec::new();
-    let base = Style { color, bold: false };
-    walk(tag, base, lang, 0, &mut out);
+    let base = Style {
+        color,
+        bold: false,
+        events: None,
+    };
+    walk(tag, &base, lang, 0, &mut out);
     out.retain(|span| !span.text.is_empty());
     out
 }
@@ -310,6 +353,7 @@ impl ChatFormat {
             style: Style {
                 color: color.unwrap_or(BASE.color),
                 bold: false,
+                events: None,
             },
         }
     }
@@ -358,7 +402,7 @@ impl ChatFormat {
         };
         let style = chat
             .get("style")
-            .map_or(BASE, |style| style_of(style, BASE));
+            .map_or(BASE, |style| style_of(style, &BASE));
         Some(Self {
             key: key.into(),
             parameters,
@@ -395,11 +439,15 @@ fn decorate(
         ChatTypeHolder::Direct(direct) => (
             direct.chat.translation_key.as_str(),
             direct.chat.parameters.clone(),
-            style_of(&direct.chat.style, BASE),
+            style_of(&direct.chat.style, &BASE),
         ),
         ChatTypeHolder::Registry(id) => {
             match usize::try_from(*id).ok().and_then(|id| formats.get(id)) {
-                Some(format) => (format.key.as_str(), format.parameters.clone(), format.style),
+                Some(format) => (
+                    format.key.as_str(),
+                    format.parameters.clone(),
+                    format.style.clone(),
+                ),
                 None => ("chat.type.text", vec![SENDER, CONTENT], BASE),
             }
         }
@@ -414,15 +462,15 @@ fn decorate(
     let args: Vec<Vec<FlatSpan>> = parameters.iter().map(|&p| positional(p)).collect();
     let mut out = Vec::new();
     match lang.get(key) {
-        Some(pattern) => format_translation(pattern, &args, base, &mut out),
+        Some(pattern) => format_translation(pattern, &args, &base, &mut out),
         None => {
-            push_piece("<", base, &mut out);
+            push_piece("<", &base, &mut out);
             for span in &sender {
-                push_piece(&span.text, style_of_span(span), &mut out);
+                push_piece(&span.text, &style_of_span(span), &mut out);
             }
-            push_piece("> ", base, &mut out);
+            push_piece("> ", &base, &mut out);
             for span in &content {
-                push_piece(&span.text, style_of_span(span), &mut out);
+                push_piece(&span.text, &style_of_span(span), &mut out);
             }
         }
     }
@@ -454,6 +502,25 @@ impl Send {
 pub struct KeyOutcome {
     pub closed: bool,
     pub send: Option<Send>,
+}
+
+/// The open-link prompt: the URL and the three button rectangles of the last
+/// frame (x, y, width, height).
+struct LinkPrompt {
+    url: String,
+    buttons: [[f32; 4]; 3],
+}
+
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct ClickOutcome {
+    pub send: Option<Send>,
+    pub open_url: Option<String>,
+}
+
+struct HoverLayout {
+    events: Arc<SpanEvents>,
+    width: f32,
+    lines: Vec<Vec<FlatSpan>>,
 }
 
 struct Message {
@@ -674,6 +741,9 @@ pub struct ChatOverlay {
     clipboard: SystemClipboard,
     next_completion_id: i32,
     suggestions: Vec<String>,
+    hover: Option<Arc<SpanEvents>>,
+    hover_layout: Option<HoverLayout>,
+    prompt: Option<LinkPrompt>,
 }
 
 impl ChatOverlay {
@@ -690,6 +760,9 @@ impl ChatOverlay {
             clipboard: SystemClipboard::new(),
             next_completion_id: 0,
             suggestions: Vec::new(),
+            hover: None,
+            hover_layout: None,
+            prompt: None,
         }
     }
 
@@ -753,6 +826,7 @@ impl ChatOverlay {
     pub fn local_message(&mut self, text: &str, now: Instant) {
         self.push(
             vec![FlatSpan {
+                events: None,
                 text: text.to_string(),
                 color: 0xffffff,
                 bold: false,
@@ -807,6 +881,7 @@ impl ChatOverlay {
             .get(DELETED_KEY)
             .map_or(DELETED_TEXT, String::as_str);
         vec![FlatSpan {
+            events: None,
             text: text.into(),
             color: GRAY,
             bold: false,
@@ -914,6 +989,12 @@ impl ChatOverlay {
         let Some(input) = &mut self.input else {
             return KeyOutcome::default();
         };
+        if self.prompt.is_some() {
+            if code == KeyCode::Escape && !repeat {
+                self.prompt = None;
+            }
+            return KeyOutcome::default();
+        }
         let mut outcome = KeyOutcome::default();
         let mut close = false;
         match code {
@@ -964,6 +1045,60 @@ impl ChatOverlay {
         }
         if close {
             self.input = None;
+            self.hover = None;
+        }
+        outcome
+    }
+
+    /// A left click at `cursor` (screen units) on the open chat: a button of
+    /// the link prompt, or the click event of the text under the cursor as of
+    /// the last drawn frame.
+    pub fn press(&mut self, cursor: (f32, f32)) -> ClickOutcome {
+        let mut outcome = ClickOutcome::default();
+        if self.input.is_none() {
+            return outcome;
+        }
+        if let Some(prompt) = self.prompt.take() {
+            let hit = prompt
+                .buttons
+                .iter()
+                .position(|&rect| contains(rect, cursor));
+            match hit {
+                Some(0) => outcome.open_url = Some(prompt.url),
+                Some(1) => self.clipboard.set(&prompt.url),
+                Some(_) => {}
+                None => self.prompt = Some(prompt),
+            }
+            return outcome;
+        }
+        let Some(events) = self.hover.clone() else {
+            return outcome;
+        };
+        match events.click.as_ref() {
+            Some(ClickEvent::OpenUrl(url)) if crate::links::is_allowed(url) => {
+                self.prompt = Some(LinkPrompt {
+                    url: url.clone(),
+                    buttons: [[0.0; 4]; 3],
+                });
+            }
+            Some(ClickEvent::RunCommand(command)) => {
+                let command = command.trim_start_matches('/');
+                if !command.is_empty() {
+                    outcome.send = Some(Send::Command(command.to_owned()));
+                }
+            }
+            Some(ClickEvent::SuggestCommand(text)) => {
+                if let Some(input) = &mut self.input {
+                    input.completion = None;
+                    input.edit.set(text);
+                    input.edit.end(false);
+                }
+            }
+            Some(ClickEvent::CopyToClipboard(text)) => self.clipboard.set(text),
+            Some(ClickEvent::OpenUrl(url)) => {
+                log::warn!("refusing to open {}", mako_auth::redact(url));
+            }
+            None => {}
         }
         outcome
     }
@@ -1010,8 +1145,9 @@ impl ChatOverlay {
         ui.text(pen, y, &piece.text, TEXT_SIZE, weight, color)
     }
 
-    pub fn draw(&mut self, ui: &mut Ui, now: Instant) {
+    pub fn draw(&mut self, ui: &mut Ui, now: Instant, cursor: (f32, f32)) {
         self.wrap(ui);
+        let mut hovered: Option<Arc<SpanEvents>> = None;
         let (width, height) = ui.size();
         let open = self.input.is_some();
         let bottom = if open {
@@ -1040,11 +1176,21 @@ impl ChatOverlay {
             );
             let alpha = fade * look.text_alpha;
             let y = y + ((look.line_height - LINE) / 2.0).floor();
+            let row_top = bottom - (row + 1) as f32 * look.line_height;
+            let on_row = open
+                && self.prompt.is_none()
+                && cursor.1 >= row_top
+                && cursor.1 < row_top + look.line_height;
             let mut pen = TEXT_LEFT;
             for piece in &line.pieces {
+                let start = pen;
                 pen += Self::draw_piece(ui, pen, y, piece, alpha);
+                if on_row && hovered.is_none() && cursor.0 >= start && cursor.0 < pen {
+                    hovered.clone_from(&piece.events);
+                }
             }
         }
+        self.hover = hovered;
         if let Some(bar) = &self.action_bar
             && now.saturating_duration_since(bar.at) < ACTION_BAR_SHOW
         {
@@ -1093,6 +1239,135 @@ impl ChatOverlay {
                 ui.text(INPUT_LEFT, line_y, entry, TEXT_SIZE, weight, rgb(color));
             }
         }
+        self.draw_overlays(ui, cursor);
+    }
+
+    fn draw_overlays(&mut self, ui: &mut Ui, cursor: (f32, f32)) {
+        let (width, height) = ui.size();
+        if let Some(events) = self.hover.clone()
+            && let Some(hover) = &events.hover
+        {
+            let max = (width / 2.0).max(HOVER_MIN_WIDTH);
+            let stale = !matches!(
+                &self.hover_layout,
+                Some(layout) if Arc::ptr_eq(&layout.events, &events) && layout.width == max
+            );
+            if stale {
+                let lines = hover
+                    .lines
+                    .iter()
+                    .flat_map(|line| wrap_spans(ui, line, max))
+                    .collect();
+                self.hover_layout = Some(HoverLayout {
+                    events: events.clone(),
+                    width: max,
+                    lines,
+                });
+            }
+            if let Some(layout) = &self.hover_layout {
+                draw_tooltip(ui, &layout.lines, cursor);
+            }
+        }
+        let Some(prompt) = &mut self.prompt else {
+            return;
+        };
+        ui.rect(0.0, 0.0, width, height, rgba(0x000000, 0.7), 0.0);
+        let lang = &self.lang;
+        let label =
+            |key: &str, fallback: &'static str| lang.get(key).map_or(fallback, String::as_str);
+        let top = height / 2.0 - 40.0;
+        let lines = [
+            (
+                label(
+                    "chat.link.confirm",
+                    "Are you sure you want to open the following website?",
+                ),
+                top,
+                WHITE,
+            ),
+            (prompt.url.as_str(), top + 14.0, GRAY),
+            (
+                label(
+                    "chat.link.warning",
+                    "Never open links from people you don't trust!",
+                ),
+                top + 28.0,
+                0xff5555,
+            ),
+        ];
+        for (text, y, color) in lines {
+            let text_width = ui.text_width(text, TEXT_SIZE, Weight::Regular);
+            let x = ((width - text_width) / 2.0).max(PROMPT_MARGIN);
+            ui.set_clip(Some((PROMPT_MARGIN, y, width - 2.0 * PROMPT_MARGIN, LINE)));
+            ui.text(x, y, text, TEXT_SIZE, Weight::Regular, rgb(color));
+            ui.set_clip(None);
+        }
+        let labels = [
+            label("gui.yes", "Yes"),
+            label("chat.copy", "Copy to Clipboard"),
+            label("gui.no", "No"),
+        ];
+        let total = 3.0 * PROMPT_BUTTON_WIDTH + 2.0 * PROMPT_BUTTON_GAP;
+        let left = (width - total) / 2.0;
+        for (index, label) in labels.into_iter().enumerate() {
+            let x = left + index as f32 * (PROMPT_BUTTON_WIDTH + PROMPT_BUTTON_GAP);
+            let rect = [x, top + 48.0, PROMPT_BUTTON_WIDTH, PROMPT_BUTTON_HEIGHT];
+            prompt.buttons[index] = rect;
+            let shade = if contains(rect, cursor) {
+                0x6f6f6f
+            } else {
+                0x3f3f3f
+            };
+            ui.rect(rect[0], rect[1], rect[2], rect[3], rgb(shade), 0.0);
+            let label_width = ui.text_width(label, TEXT_SIZE, Weight::Regular);
+            ui.text(
+                x + (PROMPT_BUTTON_WIDTH - label_width) / 2.0,
+                rect[1] + (PROMPT_BUTTON_HEIGHT - LINE) / 2.0,
+                label,
+                TEXT_SIZE,
+                Weight::Regular,
+                rgb(WHITE),
+            );
+        }
+    }
+}
+
+fn contains(rect: [f32; 4], point: (f32, f32)) -> bool {
+    point.0 >= rect[0]
+        && point.0 < rect[0] + rect[2]
+        && point.1 >= rect[1]
+        && point.1 < rect[1] + rect[3]
+}
+
+fn draw_tooltip(ui: &mut Ui, lines: &[Vec<FlatSpan>], cursor: (f32, f32)) {
+    let (screen_w, screen_h) = ui.size();
+    let widest = lines
+        .iter()
+        .map(|line| spans_width(ui, line))
+        .fold(0.0f32, f32::max);
+    let w = widest + 2.0 * TOOLTIP_PAD;
+    let h = lines.len() as f32 * LINE + 2.0 * TOOLTIP_PAD - 1.0;
+    let mut x = cursor.0 + 12.0;
+    if x + w > screen_w {
+        x = cursor.0 - 12.0 - w;
+    }
+    let x = x.max(2.0);
+    let y = (cursor.1 - 12.0).min(screen_h - h - 2.0).max(2.0);
+    ui.rect(
+        x - 1.0,
+        y - 1.0,
+        w + 2.0,
+        h + 2.0,
+        rgba(0x2a0a5e, 0.95),
+        0.0,
+    );
+    ui.rect(x, y, w, h, rgba(0x100010, 0.94), 0.0);
+    for (row, line) in lines.iter().enumerate() {
+        let mut pen = x + TOOLTIP_PAD;
+        let line_y = y + TOOLTIP_PAD + row as f32 * LINE;
+        for piece in line {
+            pen += ChatOverlay::draw_piece(ui, pen, line_y, piece, 1.0);
+        }
     }
 }
 
@@ -1120,7 +1395,7 @@ fn push_wrapped(piece: &mut String, span: &FlatSpan, lines: &mut [Vec<FlatSpan>]
         return;
     }
     if let Some(last) = lines.last_mut() {
-        push_piece(piece, style_of_span(span), last);
+        push_piece(piece, &style_of_span(span), last);
     }
     piece.clear();
 }
@@ -1276,16 +1551,19 @@ mod tests {
             spans,
             vec![
                 FlatSpan {
+                    events: None,
                     text: "Hello ".into(),
                     color: WHITE,
                     bold: false
                 },
                 FlatSpan {
+                    events: None,
                     text: "world".into(),
                     color: 0xff5555,
                     bold: false
                 },
                 FlatSpan {
+                    events: None,
                     text: "!".into(),
                     color: 0x12ab34,
                     bold: true
@@ -1312,11 +1590,13 @@ mod tests {
             spans,
             vec![
                 FlatSpan {
+                    events: None,
                     text: "Steve".into(),
                     color: 0x55ff55,
                     bold: false
                 },
                 FlatSpan {
+                    events: None,
                     text: " joined the game".into(),
                     color: 0xffff55,
                     bold: false
@@ -1337,16 +1617,19 @@ mod tests {
             spans,
             vec![
                 FlatSpan {
+                    events: None,
                     text: "Warn".into(),
                     color: 0xff5555,
                     bold: false
                 },
                 FlatSpan {
+                    events: None,
                     text: "!".into(),
                     color: 0xff5555,
                     bold: true
                 },
                 FlatSpan {
+                    events: None,
                     text: " ok".into(),
                     color: WHITE,
                     bold: false
@@ -1603,7 +1886,7 @@ mod tests {
 
     fn draw(overlay: &mut ChatOverlay, ui: &mut Ui, now: Instant) {
         ui.begin(1280, 720, 3.0);
-        overlay.draw(ui, now);
+        overlay.draw(ui, now, (-1.0, -1.0));
     }
 
     #[test]
@@ -1917,5 +2200,219 @@ mod tests {
         let mut ui = Ui::new();
         draw(&mut overlay, &mut ui, now);
         assert_eq!(line_texts(&overlay), vec!["server note".to_string()]);
+    }
+
+    fn event_component(text_value: &str, action: &str, key: &str, value: &str) -> Nbt {
+        compound(vec![
+            ("text", text(text_value)),
+            (
+                "click_event",
+                compound(vec![("action", text(action)), (key, text(value))]),
+            ),
+        ])
+    }
+
+    fn draw_at(overlay: &mut ChatOverlay, ui: &mut Ui, now: Instant, cursor: (f32, f32)) {
+        ui.begin(1280, 720, 3.0);
+        overlay.draw(ui, now, cursor);
+    }
+
+    const ROW_BOTTOM: f32 = 240.0 - INPUT_STRIP_HEIGHT - INPUT_STRIP_GAP;
+
+    fn row_y(row: usize) -> f32 {
+        ROW_BOTTOM - (row as f32 + 0.5) * LINE
+    }
+
+    #[test]
+    fn the_cursor_picks_the_text_run_it_is_over() {
+        let mut overlay = ChatOverlay::new(lang());
+        let now = Instant::now();
+        let message = compound(vec![
+            ("text", text("ab")),
+            (
+                "extra",
+                Nbt::List(vec![event_component("cd", "run_command", "command", "/go")]),
+            ),
+        ]);
+        overlay.system(&message, false, now);
+        overlay.open("", now);
+        let mut ui = Ui::new();
+        draw_at(&mut overlay, &mut ui, now, (0.0, 0.0));
+        let ab = ui.text_width("ab", TEXT_SIZE, Weight::Regular);
+        let cd = ui.text_width("cd", TEXT_SIZE, Weight::Regular);
+        let y = row_y(0);
+        draw_at(&mut overlay, &mut ui, now, (TEXT_LEFT + ab - 0.5, y));
+        assert!(overlay.hover.is_none());
+        draw_at(&mut overlay, &mut ui, now, (TEXT_LEFT + ab + 0.5, y));
+        assert!(overlay.hover.is_some());
+        draw_at(&mut overlay, &mut ui, now, (TEXT_LEFT + ab + cd + 0.5, y));
+        assert!(overlay.hover.is_none());
+        draw_at(&mut overlay, &mut ui, now, (TEXT_LEFT + ab + 0.5, y - LINE));
+        assert!(overlay.hover.is_none());
+        draw_at(&mut overlay, &mut ui, now, (TEXT_LEFT + ab + 0.5, y));
+        let outcome = overlay.press((TEXT_LEFT + ab + 0.5, y));
+        assert_eq!(outcome.send, Some(Send::Command("go".into())));
+    }
+
+    #[test]
+    fn wrapped_lines_keep_the_event_on_every_row() {
+        let mut overlay = ChatOverlay::new(lang());
+        let now = Instant::now();
+        let long = "word ".repeat(80);
+        overlay.system(
+            &event_component(&long, "copy_to_clipboard", "value", "x"),
+            false,
+            now,
+        );
+        overlay.open("", now);
+        let mut ui = Ui::new();
+        draw_at(&mut overlay, &mut ui, now, (0.0, 0.0));
+        assert!(overlay.lines.len() > 2);
+        for row in 0..3 {
+            draw_at(&mut overlay, &mut ui, now, (TEXT_LEFT + 1.0, row_y(row)));
+            assert!(overlay.hover.is_some(), "row {row}");
+        }
+        draw_at(&mut overlay, &mut ui, now, (TEXT_LEFT + 1.0, row_y(0)));
+        assert!(overlay.hover.is_some());
+    }
+
+    #[test]
+    fn a_closed_chat_has_nothing_to_hover() {
+        let mut overlay = ChatOverlay::new(lang());
+        let now = Instant::now();
+        overlay.system(
+            &event_component("hi", "run_command", "command", "go"),
+            false,
+            now,
+        );
+        let mut ui = Ui::new();
+        draw_at(
+            &mut overlay,
+            &mut ui,
+            now,
+            (TEXT_LEFT + 1.0, 240.0 - BOTTOM_MARGIN - 4.0),
+        );
+        assert!(overlay.hover.is_none());
+        assert_eq!(overlay.press((3.0, 3.0)), ClickOutcome::default());
+    }
+
+    #[test]
+    fn suggest_command_fills_the_input() {
+        let mut overlay = ChatOverlay::new(lang());
+        let now = Instant::now();
+        overlay.system(
+            &event_component("hi", "suggest_command", "command", "/msg Bob "),
+            false,
+            now,
+        );
+        overlay.open("", now);
+        let mut ui = Ui::new();
+        draw_at(&mut overlay, &mut ui, now, (TEXT_LEFT + 1.0, row_y(0)));
+        assert_eq!(
+            overlay.press((TEXT_LEFT + 1.0, row_y(0))),
+            ClickOutcome::default()
+        );
+        let sent = overlay.key(KeyCode::Enter, None, false, false, false);
+        assert_eq!(sent.send, Some(Send::Command("msg Bob".into())));
+    }
+
+    fn open_prompt(url: &str) -> (ChatOverlay, Ui, Instant) {
+        let mut overlay = ChatOverlay::new(lang());
+        let now = Instant::now();
+        overlay.system(&event_component("link", "open_url", "url", url), false, now);
+        overlay.open("", now);
+        let mut ui = Ui::new();
+        let at = (TEXT_LEFT + 1.0, row_y(0));
+        draw_at(&mut overlay, &mut ui, now, at);
+        overlay.press(at);
+        draw_at(&mut overlay, &mut ui, now, (0.0, 0.0));
+        (overlay, ui, now)
+    }
+
+    fn button_center(overlay: &ChatOverlay, index: usize) -> (f32, f32) {
+        let rect = overlay.prompt.as_ref().unwrap().buttons[index];
+        (rect[0] + rect[2] / 2.0, rect[1] + rect[3] / 2.0)
+    }
+
+    #[test]
+    fn open_url_asks_before_anything_opens() {
+        let (mut overlay, _ui, _now) = open_prompt("https://example.com/a");
+        assert!(overlay.prompt.is_some());
+        let yes = button_center(&overlay, 0);
+        assert_eq!(
+            overlay.press(yes).open_url.as_deref(),
+            Some("https://example.com/a")
+        );
+        assert!(overlay.prompt.is_none());
+    }
+
+    #[test]
+    fn the_prompt_can_be_declined_or_escaped() {
+        let (mut overlay, _ui, _now) = open_prompt("https://example.com/a");
+        let no = button_center(&overlay, 2);
+        assert_eq!(overlay.press(no), ClickOutcome::default());
+        assert!(overlay.prompt.is_none());
+        let (mut overlay, _ui, _now) = open_prompt("https://example.com/a");
+        assert_eq!(overlay.press((1.0, 1.0)), ClickOutcome::default());
+        assert!(overlay.prompt.is_some());
+        let outcome = overlay.key(KeyCode::Escape, None, false, false, false);
+        assert!(!outcome.closed);
+        assert!(overlay.prompt.is_none());
+        assert!(overlay.is_open());
+    }
+
+    #[test]
+    fn copy_closes_the_prompt_without_opening() {
+        let (mut overlay, _ui, _now) = open_prompt("https://example.com/a");
+        let copy = button_center(&overlay, 1);
+        assert_eq!(overlay.press(copy), ClickOutcome::default());
+        assert!(overlay.prompt.is_none());
+    }
+
+    #[test]
+    fn links_that_are_not_web_addresses_never_prompt() {
+        let mut overlay = ChatOverlay::new(lang());
+        let now = Instant::now();
+        overlay.system(
+            &event_component("x", "open_url", "url", "file:///etc/passwd"),
+            false,
+            now,
+        );
+        overlay.open("", now);
+        let mut ui = Ui::new();
+        let at = (TEXT_LEFT + 1.0, row_y(0));
+        draw_at(&mut overlay, &mut ui, now, at);
+        assert_eq!(overlay.press(at), ClickOutcome::default());
+        assert!(overlay.prompt.is_none());
+    }
+
+    #[test]
+    fn hover_tooltips_draw_once_and_reuse_their_layout() {
+        let mut overlay = ChatOverlay::new(lang());
+        let now = Instant::now();
+        let message = compound(vec![
+            ("text", text("tip")),
+            (
+                "hover_event",
+                compound(vec![
+                    ("action", text("show_text")),
+                    ("value", text("hello")),
+                ]),
+            ),
+        ]);
+        overlay.system(&message, false, now);
+        overlay.open("", now);
+        let mut ui = Ui::new();
+        let at = (TEXT_LEFT + 1.0, row_y(0));
+        draw_at(&mut overlay, &mut ui, now, (0.0, 0.0));
+        let quiet = ui.vertex_count();
+        draw_at(&mut overlay, &mut ui, now, at);
+        assert!(ui.vertex_count() > quiet);
+        let first = Arc::as_ptr(&overlay.hover_layout.as_ref().unwrap().events);
+        draw_at(&mut overlay, &mut ui, now, at);
+        assert_eq!(
+            first,
+            Arc::as_ptr(&overlay.hover_layout.as_ref().unwrap().events)
+        );
     }
 }

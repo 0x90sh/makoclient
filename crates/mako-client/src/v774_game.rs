@@ -36,7 +36,7 @@ use crate::game_options::{GameOptions, Particles, SmoothLighting};
 use crate::keybinds::{Action, Bind};
 use crate::limiter::{FrameLimiter, WindowActivity, lower_cap, vanilla_inactivity_cap};
 use crate::net::{Target, parse_uuid};
-use crate::v774_chat::{ChatFormat, ChatOverlay, chat_formats};
+use crate::v774_chat::{ChatFormat, ChatOverlay, ClickOutcome, chat_formats};
 use crate::v774_containers::{ContainerPacket, ContainerScreen, ContainerTextures, PlayerView};
 use crate::v774_controls::Controls;
 use crate::v774_crafting::{draw_table, menu_click, table_icons, table_open, table_slot_at};
@@ -1705,7 +1705,11 @@ impl Game {
                     },
                 }
             }
-            self.chat.draw(ui, now);
+            let chat_cursor = (
+                self.cursor.0 / scale.max(1.0),
+                self.cursor.1 / scale.max(1.0),
+            );
+            self.chat.draw(ui, now, chat_cursor);
             if self.server_hud.tab_held
                 && !self.hud_hidden
                 && !self.death.screen_open()
@@ -2259,6 +2263,20 @@ impl Game {
         (size, cursor)
     }
 
+    fn chat_clicked(&mut self, outcome: ClickOutcome) {
+        if let Some(send) = outcome.send
+            && let Some(net) = &self.net
+            && let Err(error) = send.deliver(&net.sender)
+        {
+            log::warn!("cannot send a chat packet: {error}");
+        }
+        if let Some(url) = outcome.open_url
+            && let Err(error) = crate::links::open(&url)
+        {
+            log::warn!("cannot open {}: {error}", mako_auth::redact(&url));
+        }
+    }
+
     fn respawn_click(&mut self, cursor: (f32, f32), size: (f32, f32)) {
         if let Some(command) = self.death.click(cursor, size, self.local.hardcore()) {
             self.outgoing.push(Outgoing::Command(command));
@@ -2390,6 +2408,11 @@ impl ApplicationHandler for Game {
                     return;
                 }
                 if self.chat.is_open() {
+                    if pressed && button == MouseButton::Left {
+                        let (_, cursor) = self.gui_geometry();
+                        let outcome = self.chat.press(cursor);
+                        self.chat_clicked(outcome);
+                    }
                     return;
                 }
                 if !self.grabbed {
