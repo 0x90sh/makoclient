@@ -41,6 +41,39 @@ impl PortalTimer {
     }
 }
 
+const SLEEP_FULL_TICKS: f32 = 100.0;
+const SLEEP_END_TICKS: f32 = 110.0;
+
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct SleepTimer {
+    time: f32,
+    prev: f32,
+}
+
+impl SleepTimer {
+    pub fn reset(&mut self) {
+        *self = Self::default();
+    }
+
+    pub fn tick(&mut self, sleeping: bool) {
+        self.prev = self.time;
+        if sleeping {
+            let start = if self.time > SLEEP_FULL_TICKS {
+                0.0
+            } else {
+                self.time
+            };
+            self.time = (start + 1.0).min(SLEEP_FULL_TICKS);
+        } else if self.time > 0.0 && self.time < SLEEP_END_TICKS {
+            self.time = self.time.max(SLEEP_FULL_TICKS) + 1.0;
+        }
+    }
+
+    pub fn sample(&self, partial: f32) -> f32 {
+        self.prev + (self.time - self.prev) * partial
+    }
+}
+
 pub fn touches_portal([x, y, z]: [f64; 3], block_id: impl Fn(i32, i32, i32) -> u16) -> bool {
     let half = PLAYER_WIDTH / 2.0;
     let cells =
@@ -91,6 +124,29 @@ pub fn vignette_probe_y(feet_y: f64) -> f64 {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_sleep_fade_fills_over_a_hundred_ticks_and_clears_in_ten_after_waking() {
+        let mut timer = super::SleepTimer::default();
+        for _ in 0..50 {
+            timer.tick(true);
+        }
+        assert_eq!(timer.sample(1.0), 50.0);
+        for _ in 0..80 {
+            timer.tick(true);
+        }
+        assert_eq!(timer.sample(1.0), 100.0);
+        for _ in 0..5 {
+            timer.tick(false);
+        }
+        assert_eq!(timer.sample(1.0), 105.0);
+        for _ in 0..20 {
+            timer.tick(false);
+        }
+        assert_eq!(timer.sample(1.0), 110.0);
+        timer.tick(true);
+        assert_eq!(timer.sample(1.0), 1.0);
+    }
+
     use super::*;
 
     #[test]

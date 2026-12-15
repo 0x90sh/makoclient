@@ -23,7 +23,12 @@ const BLUE: u32 = 0x5555ff;
 const RED: u32 = 0xff5555;
 const DARK_PURPLE: u32 = 0xaa00aa;
 const DARK_GRAY: u32 = 0x555555;
+const YELLOW: u32 = 0xffff55;
+const LIGHT_PURPLE: u32 = 0xff55ff;
 const ENCHANTED_BOOK: u16 = 403;
+const GOLDEN_APPLE: u16 = 322;
+const FIRST_MUSIC_DISC: u16 = 2256;
+const LAST_MUSIC_DISC: u16 = 2267;
 const MAX_STORED_ENCHANTMENTS: usize = 32;
 const POTION: u16 = 373;
 const SPAWN_EGG: u16 = 383;
@@ -735,12 +740,52 @@ pub fn lines(stack: &ItemStack, lang: &Translations) -> Vec<Line> {
     lines_with(stack, lang, advanced())
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Rarity {
+    Common,
+    Uncommon,
+    Rare,
+    Epic,
+}
+
+impl Rarity {
+    fn color(self) -> u32 {
+        match self {
+            Self::Common => WHITE,
+            Self::Uncommon => YELLOW,
+            Self::Rare => AQUA,
+            Self::Epic => LIGHT_PURPLE,
+        }
+    }
+}
+
+fn rarity(stack: &ItemStack, stored_enchantments: bool) -> Rarity {
+    match stack.item {
+        GOLDEN_APPLE if stack.damage == 0 => Rarity::Rare,
+        GOLDEN_APPLE => Rarity::Epic,
+        FIRST_MUSIC_DISC..=LAST_MUSIC_DISC => Rarity::Rare,
+        ENCHANTED_BOOK if stored_enchantments => Rarity::Uncommon,
+        _ if !stack.enchantments.is_empty() => Rarity::Rare,
+        _ => Rarity::Common,
+    }
+}
+
+pub fn held_name(stack: &ItemStack, lang: &Translations) -> Vec<Span> {
+    let tag = tag_nbt(stack);
+    let extra = display(stack, tag.as_ref());
+    let name = name_of(stack, lang, extra.name.as_ref());
+    let start = Format {
+        italic: extra.name.is_some(),
+        ..Format::default()
+    };
+    Line::coded(&name, (rgb(WHITE), start)).spans
+}
+
 pub fn lines_with(stack: &ItemStack, lang: &Translations, advanced: bool) -> Vec<Line> {
     let tag = tag_nbt(stack);
     let extra = display(stack, tag.as_ref());
     let meta = u16::try_from(stack.damage).unwrap_or(0);
-    let enchanted = !stack.enchantments.is_empty();
-    let base = if enchanted { AQUA } else { WHITE };
+    let base = rarity(stack, !extra.stored_enchantments.is_empty()).color();
     let name = name_of(stack, lang, extra.name.as_ref());
     let start = Format {
         italic: extra.name.is_some(),
@@ -977,6 +1022,38 @@ pub fn draw_lines_scrolled(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn enchanted(item: u16, damage: i16) -> ItemStack {
+        let mut stack = ItemStack::new(item, 1, damage);
+        stack.enchantments.push(Enchantment { id: 16, level: 1 });
+        stack
+    }
+
+    #[test]
+    fn the_title_colour_follows_the_item_rarity() {
+        assert_eq!(rarity(&ItemStack::new(276, 1, 0), false).color(), WHITE);
+        assert_eq!(rarity(&enchanted(276, 0), false).color(), AQUA);
+        assert_eq!(rarity(&ItemStack::new(322, 1, 0), false).color(), AQUA);
+        assert_eq!(
+            rarity(&ItemStack::new(322, 1, 1), false).color(),
+            LIGHT_PURPLE
+        );
+        assert_eq!(rarity(&ItemStack::new(2256, 1, 0), false).color(), AQUA);
+        assert_eq!(rarity(&ItemStack::new(2267, 1, 0), false).color(), AQUA);
+        assert_eq!(rarity(&ItemStack::new(2268, 1, 0), false).color(), WHITE);
+        assert_eq!(rarity(&ItemStack::new(403, 1, 0), true).color(), YELLOW);
+        assert_eq!(rarity(&ItemStack::new(403, 1, 0), false).color(), WHITE);
+    }
+
+    #[test]
+    fn the_floating_held_name_is_white_even_for_enchanted_items() {
+        let lang = Translations::default();
+        let spans = held_name(&enchanted(276, 0), &lang);
+        assert!(!spans.is_empty());
+        assert!(spans.iter().all(|span| span.color == rgb(WHITE)));
+        let title = lines_with(&enchanted(276, 0), &lang, false);
+        assert_eq!(title[0].spans[0].color, rgb(AQUA));
+    }
 
     #[test]
     fn wheel_scrolls_only_tooltips_taller_than_the_screen() {

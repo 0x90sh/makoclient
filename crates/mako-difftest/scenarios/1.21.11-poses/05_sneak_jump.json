@@ -1,0 +1,47 @@
+{
+ "name": "sneak_jump",
+ "start": {
+  "x": 0.5,
+  "y": 4,
+  "z": 0.5,
+  "yaw": 0,
+  "pitch": 0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    60
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 5,
+   "keys": "W"
+  },
+  {
+   "ticks": 3,
+   "keys": "WJ"
+  },
+  {
+   "ticks": 10,
+   "keys": "WN"
+  },
+  {
+   "ticks": 10,
+   "keys": "W"
+  },
+  {
+   "ticks": 10,
+   "keys": ""
+  }
+ ]
+}

@@ -649,7 +649,6 @@ impl Player {
                 || (!input.has_forward_impulse() && !self.on_ground && !input.shift)
         } else {
             !input.has_forward_impulse()
-                || self.crouching
                 || !has_food
                 || wall
                 || self.effects.blindness > 0

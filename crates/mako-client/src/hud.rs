@@ -371,14 +371,9 @@ impl Hud {
             return;
         }
         self.held_seen = seen;
-        let held = inventory.held().map(|stack| {
-            let spans = crate::tooltip::lines_with(stack, &self.lang, false)
-                .into_iter()
-                .next()
-                .map(|line| line.spans)
-                .unwrap_or_default();
-            (stack.item, spans)
-        });
+        let held = inventory
+            .held()
+            .map(|stack| (stack.item, crate::tooltip::held_name(stack, &self.lang)));
         match held {
             Some((item, spans)) if !spans.is_empty() => {
                 let text = crate::chat::plain(&spans);

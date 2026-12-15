@@ -136,6 +136,7 @@ mod trade_ui;
 mod turn_trace;
 mod ui_style;
 mod unicode_font;
+mod v774_bob;
 mod v774_chat;
 mod v774_chat_events;
 mod v774_containers;
