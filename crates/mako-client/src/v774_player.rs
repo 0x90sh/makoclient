@@ -34,6 +34,7 @@ use mako_world_v774::{
     placed_block_name, player_inventory_slot_to_menu_index, sizes,
 };
 use rustc_hash::{FxHashMap, FxHashSet};
+use serde_json::Value;
 
 use crate::v774_item_use::{self, HeldUse};
 
