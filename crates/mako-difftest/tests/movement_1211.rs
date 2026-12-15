@@ -6,8 +6,9 @@ use std::path::{Path, PathBuf};
 use mako_physics_v774::{
     Aabb, BlockKind, BlockPhysics, CollisionWorld, EntityUse, Input, InteractionPacket, Interactor,
     ItemCooldowns, ItemUser, MAIN_HAND, MovePacket, OFF_HAND, PickTarget, Player, Pose, Pusher,
-    SentState, TickOutput, UseAction, UseContext, UseEffects, UseKey, attack_knocks_back,
-    entity_hit_point, movement_flags, pick_entity, raycast_block, shield_blocks, view_vector,
+    SentState, SpinTarget, TRIDENT_MIN_HOLD_TICKS, TickOutput, UseAction, UseContext, UseEffects,
+    UseKey, attack_knocks_back, entity_hit_point, movement_flags, pick_entity, raycast_pick_block,
+    shield_blocks, view_vector,
 };
 use mako_protocol::Packet;
 use mako_protocol::v774::entities::serverbound::Interact;
@@ -21,8 +22,8 @@ const TRACE_HINT: &str = "record it with tools/oracle-1211 (see docs/17-minecraf
 /// item use while moving (eat, drink, bow, crossbow, shield, spyglass, trident), and effects
 /// (speed, slowness, jump boost, levitation, slow falling, blindness), and shields (raise
 /// delay, off hand, blocked and unblocked hits, axe cooldown), right clicks on entities, and
-/// entity pushing.
-const SETS: [&str; 7] = [
+/// entity pushing, elytra gliding with firework rockets, and Riptide tridents.
+const SETS: [&str; 9] = [
     "1.21.11",
     "1.21.11-combat",
     "1.21.11-use",
@@ -30,6 +31,8 @@ const SETS: [&str; 7] = [
     "1.21.11-shield",
     "1.21.11-interact",
     "1.21.11-push",
+    "1.21.11-elytra",
+    "1.21.11-riptide",
 ];
 
 /// Ticks a shield needs to be held before it blocks (`blocks_attacks` block delay 0.25 s).
@@ -89,6 +92,7 @@ fn physics_of(state: &str) -> Result<BlockPhysics> {
         "water" => kind(BlockKind::Water),
         "lava" => kind(BlockKind::Lava),
         "cobweb" => kind(BlockKind::Cobweb),
+        "ladder" => kind(BlockKind::Climbable),
         "ice" => solid(BlockKind::Ice, 0.98, 1.0, 1.0),
         "packed_ice" => solid(BlockKind::PackedIce, 0.98, 1.0, 1.0),
         "blue_ice" => solid(BlockKind::BlueIce, 0.989, 1.0, 1.0),
@@ -146,7 +150,7 @@ impl CollisionWorld for GridWorld {
     }
 
     fn is_loaded(&self, chunk_x: i32, chunk_z: i32) -> bool {
-        (-8..=8).contains(&chunk_x) && (-8..=8).contains(&chunk_z)
+        (-20..=20).contains(&chunk_x) && (-20..=20).contains(&chunk_z)
     }
 }
 
@@ -213,6 +217,9 @@ fn pose_name(pose: Pose) -> &'static str {
 
 fn rust_packets(out: &TickOutput) -> Vec<String> {
     let mut list = Vec::new();
+    if out.start_gliding {
+        list.push("start_fall_flying".to_string());
+    }
     if let Some(input) = out.input_packet {
         list.push(format!("input {}", input.inputs));
     }
@@ -288,6 +295,9 @@ fn java_packets(expected: &Value) -> Result<Vec<String>> {
                     Some(wire) => list.push(format!("use_entity {sneak} {}", skip_var_int(wire)?)),
                     None => list.push(format!("use_entity {sneak}")),
                 }
+            }
+            "action" if p["action"].as_str() == Some("START_FALL_FLYING") => {
+                list.push("start_fall_flying".to_string())
             }
             "swing" => list.push("swing".to_string()),
             "held_item" => list.push("held_item".to_string()),
@@ -387,11 +397,19 @@ fn compare_tick(
             pose_name(player.pose)
         ));
     }
+    if let Some(gliding) = expected.get("fall_flying").and_then(Value::as_bool)
+        && gliding != player.fall_flying
+    {
+        diffs.push(format!(
+            "fall_flying: ours {} vs vanilla {gliding}",
+            player.fall_flying
+        ));
+    }
     if i32::from(input.to_wire_bits()) != int(&expected["input"])? {
         diffs.push("input bits differ".to_string());
     }
     if let Some(fall) = expected.get("fall_distance") {
-        let ours = f64::from(player.fall_distance).to_bits();
+        let ours = player.fall_distance.to_bits();
         let theirs = hex64(fall)?;
         if ours != theirs {
             diffs.push(format!(
@@ -525,6 +543,9 @@ fn build_player(initial: &Value) -> Result<Player> {
         f64::from_bits(hex64(&initial["motion_z"])?),
     ];
     player.on_ground = initial["on_ground"].as_bool().ok_or("on_ground")?;
+    if let Some(fall) = initial.get("fall_distance") {
+        player.fall_distance = f64::from_bits(hex64(fall)?);
+    }
     if let Some(speed) = initial.pointer("/attributes/movement_speed/value") {
         player.attributes.movement_speed = f64::from_bits(hex64(speed)?);
     }
@@ -578,6 +599,21 @@ struct UseItem {
     remainder: Option<&'static str>,
 }
 
+/// The Riptide level of the trident a scenario's hotbar holds, 0 for none.
+fn riptide_level(scenario: &Value) -> Result<u8> {
+    for stack in scenario["hotbar"].as_array().into_iter().flatten() {
+        for enchantment in stack["ench"].as_array().into_iter().flatten() {
+            if enchantment["id"].as_str() == Some("minecraft:riptide") {
+                return Ok(u8::try_from(int(&enchantment["level"])?)?);
+            }
+        }
+    }
+    Ok(0)
+}
+
+/// Ticks a full attack charge takes at the base attack speed of 4.
+const ATTACK_PERIOD_TICKS: f32 = 5.0;
+
 /// Ticks between releasing a trident and the client seeing its slot empty.
 const THROW_SLOT_DELAY: usize = 2;
 
@@ -609,6 +645,7 @@ fn use_item(item: Option<&str>) -> UseItem {
             nutrition: 0,
             remainder: Some("minecraft:glass_bottle"),
         },
+        Some("firework_rocket") => other(UseAction::Rocket),
         Some("bow") => other(UseAction::Bow),
         Some("crossbow") => other(UseAction::Crossbow { charged: false }),
         Some("shield" | "spyglass" | "trident") => other(UseAction::Hold),
@@ -639,6 +676,8 @@ struct Combat {
     thrown: Option<(usize, i16)>,
     offhand: Option<String>,
     cooldowns: ItemCooldowns,
+    /// The Riptide level of the scenario's trident, 0 for a plain one.
+    riptide: u8,
 }
 
 impl Combat {
@@ -704,12 +743,24 @@ impl Combat {
             thrown: None,
             offhand: scenario["offhand"]["item"].as_str().map(str::to_string),
             cooldowns: ItemCooldowns::new(),
+            riptide: riptide_level(scenario)?,
         })
+    }
+
+    /// What using `item` does; a trident carries the scenario's Riptide level.
+    fn action_of(&self, item: Option<&str>) -> UseAction {
+        match item {
+            Some("minecraft:trident") => UseAction::Trident {
+                riptide: self.riptide,
+                last_point: false,
+            },
+            _ => use_item(item).action,
+        }
     }
 
     /// Starts using `item` if it can start and is not cooling down.
     fn try_start(&mut self, item: Option<&str>, context: UseContext, player: &mut Player) -> bool {
-        if !use_item(item).action.starts(context)
+        if !self.action_of(item).starts(context)
             || item.is_some_and(|item| self.cooldowns.is_cooling(item))
         {
             return false;
@@ -755,7 +806,7 @@ impl Combat {
             player.position[2],
         ];
         let look = view_vector(player.yaw, player.pitch);
-        let block = raycast_block(world, eye, look, player.attributes.block_interaction_range);
+        let block = raycast_pick_block(world, eye, look, player.attributes.block_interaction_range);
         let block_distance = block.as_ref().map(|hit| {
             let d = [
                 hit.hit[0] - eye[0],
@@ -772,12 +823,14 @@ impl Combat {
             self.targets.iter().copied(),
         );
         let strength = self.interactor.attack_strength(0.5);
-        let packets = self.interactor.press_attack(
+        let mut packets = Vec::new();
+        self.interactor.press_attack(
             entity,
             block.as_ref(),
             step.input.shift,
             player.abilities.instabuild,
             0.0,
+            &mut packets,
         );
         for packet in packets {
             match packet {
@@ -825,9 +878,21 @@ impl Combat {
             UseKey::Nothing => {}
             UseKey::Release(_) => {
                 self.sent.push("release".to_string());
-                // The server throws a trident held for at least 10 ticks; the empty slot
-                // reaches the client two ticks later (`trident_walk`).
-                if self.held.as_deref() == Some("minecraft:trident") && self.use_ticks >= 10 {
+                let context = UseContext {
+                    food_level: self.food_level,
+                    instabuild: player.abilities.instabuild,
+                    has_ammo: self.has_ammo,
+                    wet: player.in_water,
+                };
+                let action = self.action_of(self.held.as_deref());
+                if let Some(level) = action.riptide_launch(self.use_ticks, context) {
+                    player.start_riptide(level, world);
+                } else if self.held.as_deref() == Some("minecraft:trident")
+                    && self.riptide == 0
+                    && self.use_ticks >= TRIDENT_MIN_HOLD_TICKS
+                {
+                    // The server throws a trident held for at least 10 ticks; the empty slot
+                    // reaches the client two ticks later (`trident_walk`).
                     self.thrown = Some((tick + THROW_SLOT_DELAY, self.interactor.selected_slot()));
                 }
             }
@@ -837,6 +902,7 @@ impl Combat {
                     food_level: self.food_level,
                     instabuild: player.abilities.instabuild,
                     has_ammo: self.has_ammo,
+                    wet: player.in_water,
                 };
                 if let Some(target) = self.entity_to_use(player, world) {
                     let offhand = self.offhand.clone();
@@ -849,6 +915,11 @@ impl Combat {
                     self.sent.push("use".to_string());
                     if self.try_start(Some(held.as_str()), context, player) {
                         return;
+                    }
+                    if self.action_of(Some(held.as_str())) == UseAction::Rocket
+                        && player.fall_flying
+                    {
+                        self.sent.push("swing".to_string());
                     }
                 }
                 if let Some(offhand) = self.offhand.clone() {
@@ -872,7 +943,7 @@ impl Combat {
             player.position[2],
         ];
         let look = view_vector(player.yaw, player.pitch);
-        let block = raycast_block(world, eye, look, player.attributes.block_interaction_range);
+        let block = raycast_pick_block(world, eye, look, player.attributes.block_interaction_range);
         let block_distance = block.as_ref().map(|hit| {
             let d = [
                 hit.hit[0] - eye[0],
@@ -999,6 +1070,24 @@ fn replay(path: &Path, set: &str) -> Result<Vec<String>> {
         player.attributes.entity_interaction_range = 5.0;
     }
     let mut combat = Combat::from_scenario(&scenario)?;
+    // An inventory reset during setup leaves the attack charge part way up.
+    let charge = f32::from_bits(hex32(&initial["attack_progress"])?);
+    if charge < 1.0 {
+        combat.interactor.reset_attack();
+        for _ in 0..(charge * ATTACK_PERIOD_TICKS - 0.5).round() as u32 {
+            combat.interactor.tick_attack();
+        }
+    }
+    player.has_glider = scenario["elytra"].as_bool().unwrap_or(false);
+    let spin_targets: Vec<SpinTarget> = combat
+        .targets
+        .iter()
+        .map(|target| SpinTarget {
+            bounds: target.bounds,
+            living: true,
+        })
+        .collect();
+    let mut was_gliding = false;
     let mut expected = recorded.iter();
     let mut tick = 0usize;
     let mut cooling = false;
@@ -1035,11 +1124,24 @@ fn replay(path: &Path, set: &str) -> Result<Vec<String>> {
                 player.velocity = v;
             }
             apply_effect_events(&scenario, tick, &mut player)?;
+            // The server's glide and spin flags reach the client in entity data: the glide ends
+            // when the server clears it, the spin pose follows the server's flag.
+            let gliding = want.get("fall_flying").and_then(Value::as_bool);
+            if was_gliding && gliding == Some(false) {
+                player.fall_flying = false;
+            }
+            was_gliding = gliding.unwrap_or(false);
+            if let Some(spinning) = want.get("spin_attack").and_then(Value::as_bool) {
+                player.spin_attack = spinning;
+            }
             combat.before_tick(tick, &step, n == 0, &mut player, &world);
             let mut input = step.input;
             input.using_item = combat.user.is_using();
             let pushing = pushers(&scenario, tick)?;
-            let out = player.tick_pushed(input, &world, &pushing);
+            let out = player.tick_pushed(input, &world, &pushing, &spin_targets);
+            for _ in 0..want["rockets"].as_i64().unwrap_or(0) {
+                player.apply_rocket_boost();
+            }
             combat.after_tick(tick);
             if Some(tick) == attack_tick {
                 block_check = Some((combat.user.blocking(), player.position, player.yaw));
@@ -1183,10 +1285,14 @@ fn scenarios_are_well_formed_and_run_on_the_rust_player() -> Result {
 fn movement_matches_vanilla_1_21_11_tick_for_tick() -> Result {
     let mut failures = Vec::new();
     for set in SETS {
-        for path in scenario_paths(set)? {
-            if path.file_stem().is_some_and(|s| s == "00_warmup") {
-                continue;
-            }
+        let paths = scenario_paths(set)?
+            .into_iter()
+            .filter(|path| !path.file_stem().is_some_and(|s| s == "00_warmup"))
+            .collect::<Vec<_>>();
+        if paths.is_empty() {
+            return Err(format!("{set} has no behavior scenarios").into());
+        }
+        for path in paths {
             failures.extend(replay(&path, set).map_err(|e| format!("{}: {e}", path.display()))?);
         }
     }

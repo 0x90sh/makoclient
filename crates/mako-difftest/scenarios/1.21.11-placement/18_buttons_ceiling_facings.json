@@ -1,0 +1,188 @@
+{
+ "name": "buttons_ceiling_facings",
+ "creative": true,
+ "wire": true,
+ "held_state": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "settle": 20,
+ "blocks": [
+  {
+   "from": [
+    -4,
+    3,
+    -3
+   ],
+   "to": [
+    4,
+    3,
+    8
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    0,
+    6,
+    2
+   ],
+   "to": [
+    0,
+    6,
+    2
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -2,
+    6,
+    0
+   ],
+   "to": [
+    -2,
+    6,
+    0
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    0,
+    6,
+    -2
+   ],
+   "to": [
+    0,
+    6,
+    -2
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    2,
+    6,
+    0
+   ],
+   "to": [
+    2,
+    6,
+    0
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "hotbar": [
+  {
+   "slot": 0,
+   "item": "minecraft:stone_button",
+   "count": 64
+  }
+ ],
+ "probe": [
+  [
+   0,
+   5,
+   2
+  ],
+  [
+   -2,
+   5,
+   0
+  ],
+  [
+   0,
+   5,
+   -2
+  ],
+  [
+   2,
+   5,
+   0
+  ]
+ ],
+ "steps": [
+  {
+   "ticks": 3,
+   "keys": ""
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": -0.0,
+   "pitch": -10.758
+  },
+  {
+   "ticks": 1,
+   "keys": "V",
+   "yaw": -0.0,
+   "pitch": -10.758
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "yaw": -0.0,
+   "pitch": -10.758
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 90.0,
+   "pitch": -10.758
+  },
+  {
+   "ticks": 1,
+   "keys": "V",
+   "yaw": 90.0,
+   "pitch": -10.758
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "yaw": 90.0,
+   "pitch": -10.758
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": -180.0,
+   "pitch": -10.758
+  },
+  {
+   "ticks": 1,
+   "keys": "V",
+   "yaw": -180.0,
+   "pitch": -10.758
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "yaw": -180.0,
+   "pitch": -10.758
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": -90.0,
+   "pitch": -10.758
+  },
+  {
+   "ticks": 1,
+   "keys": "V",
+   "yaw": -90.0,
+   "pitch": -10.758
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "yaw": -90.0,
+   "pitch": -10.758
+  }
+ ]
+}

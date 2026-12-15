@@ -1,0 +1,12 @@
+{
+  "name": "bed_empty",
+  "wire": true,
+  "probe": [[-3,4,0],[-4,4,0]],
+  "start": {"x": 0.5, "y": 4.0, "z": 0.5, "yaw": 90.0, "pitch": 23.7495},
+  "blocks": [
+    {"from": [-4,3,-3], "to": [4,3,8], "state": "minecraft:stone"},
+    {"from": [-3,4,0], "to": [-3,4,0], "state": "minecraft:red_bed[facing=east,part=head,occupied=false]"},
+    {"from": [-4,4,0], "to": [-4,4,0], "state": "minecraft:red_bed[facing=east,part=foot,occupied=false]"}
+  ],
+  "steps": [{"ticks": 3, "keys": ""}, {"ticks": 1, "keys": "V"}, {"ticks": 10, "keys": ""}]
+}

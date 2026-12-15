@@ -1,0 +1,98 @@
+{
+  "name": "audit_slab_separated_merge_down",
+  "creative": true,
+  "wire": true,
+  "held_state": true,
+  "start": {
+    "x": 0.5,
+    "y": 4.0,
+    "z": 0.5,
+    "yaw": 0.0,
+    "pitch": 0.0
+  },
+  "settle": 20,
+  "blocks": [
+    {
+      "from": [
+        -4,
+        3,
+        -3
+      ],
+      "to": [
+        4,
+        3,
+        8
+      ],
+      "state": "minecraft:stone"
+    },
+    {
+      "from": [
+        -2,
+        5,
+        2
+      ],
+      "to": [
+        -2,
+        5,
+        2
+      ],
+      "state": "minecraft:oak_slab[type=bottom,waterlogged=false]"
+    },
+    {
+      "from": [
+        -2,
+        6,
+        2
+      ],
+      "to": [
+        -2,
+        6,
+        2
+      ],
+      "state": "minecraft:stone_slab[type=top,waterlogged=false]"
+    }
+  ],
+  "hotbar": [
+    {
+      "slot": 0,
+      "item": "minecraft:oak_slab",
+      "count": 64
+    }
+  ],
+  "probe": [
+    [
+      -2,
+      5,
+      2
+    ],
+    [
+      -2,
+      6,
+      2
+    ]
+  ],
+  "steps": [
+    {
+      "ticks": 3,
+      "keys": ""
+    },
+    {
+      "ticks": 1,
+      "keys": "",
+      "yaw": 45.0,
+      "pitch": -17.2823
+    },
+    {
+      "ticks": 1,
+      "keys": "V",
+      "yaw": 45.0,
+      "pitch": -17.2823
+    },
+    {
+      "ticks": 5,
+      "keys": "",
+      "yaw": 45.0,
+      "pitch": -17.2823
+    }
+  ]
+}

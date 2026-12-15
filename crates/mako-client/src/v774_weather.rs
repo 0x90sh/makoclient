@@ -18,6 +18,8 @@ const SNOW_BELOW: f32 = 0.15;
 /// Temperature falls 0.05 for every 40 blocks above this height.
 const COLD_START: i32 = 80;
 const RAIN_SAMPLES: f32 = 100.0;
+/// Rain levels above this count as raining.
+const RAINING_ABOVE: f32 = 0.2;
 const HEIGHT_BAND: i32 = 10;
 const SOUND_UNDER: (&str, f32, f32) = ("weather.rain", 0.2, 1.0);
 const SOUND_ABOVE: (&str, f32, f32) = ("weather.rain.above", 0.1, 0.5);
@@ -100,6 +102,12 @@ fn stops_rain(kind: BlockKind) -> bool {
             | BlockKind::Climbable
             | BlockKind::Passable
     )
+}
+
+/// Whether precipitation at height `top` in this climate falls as snow.
+fn snows_at(climate: Climate, top: i32) -> bool {
+    let cold = climate.temperature - (top - COLD_START).max(0) as f32 * 0.05 / 40.0;
+    cold < SNOW_BELOW
 }
 
 /// Biome names that only exist outside the overworld, where the sky does not
@@ -275,6 +283,34 @@ impl Weather {
         found
     }
 
+    /// Whether rain (not snow) falls on the block at `(x, y, z)`: it is raining, the sky is open
+    /// above the block and the biome rains there.
+    pub fn rains_on(
+        &mut self,
+        world: &World,
+        registry: &BlockRegistry,
+        physics: &BlockPhysicsTable,
+        [x, y, z]: [i32; 3],
+    ) -> bool {
+        let view = self.state.view();
+        if view.rain <= RAINING_ABOVE || !Self::sky_follows(world, [x as f32, y as f32, z as f32]) {
+            return false;
+        }
+        let Some(top) = precipitation_height(world, registry, physics, x, z) else {
+            return false;
+        };
+        if y < top {
+            return false;
+        }
+        let min_y = world.dimension.min_y;
+        let max_y = min_y + world.dimension.height as i32 - 1;
+        let Some(biome) = world.biome(x, y.clamp(min_y, max_y), z) else {
+            return false;
+        };
+        let climate = self.climate(world, biome);
+        climate.precipitation && !snows_at(climate, y)
+    }
+
     fn collect(
         &mut self,
         world: &World,
@@ -299,12 +335,11 @@ impl Weather {
                 if !climate.precipitation {
                     continue;
                 }
-                let cold = climate.temperature - (top - COLD_START).max(0) as f32 * 0.05 / 40.0;
                 self.columns.push(RainColumn {
                     x,
                     z,
                     top,
-                    snow: cold < SNOW_BELOW,
+                    snow: snows_at(climate, top),
                     sky: world.sky_light(x, top, z).unwrap_or(15),
                     block: world.block_light(x, top, z).unwrap_or(0),
                 });
@@ -481,6 +516,14 @@ mod tests {
         // deep_frozen_ocean is 0.5 in the biome data (only the frozen modifier makes ice), so it rains.
         assert!(biome_climate("minecraft:deep_frozen_ocean").temperature >= SNOW_BELOW);
         assert!(biome_climate("some_mod:odd").temperature >= SNOW_BELOW);
+    }
+
+    #[test]
+    fn snow_starts_below_the_cold_line_and_higher_up() {
+        assert!(!snows_at(biome_climate("minecraft:plains"), 64));
+        assert!(snows_at(biome_climate("minecraft:snowy_plains"), 64));
+        assert!(!snows_at(climate(0.2), 80));
+        assert!(snows_at(climate(0.2), 200));
     }
 
     #[test]

@@ -9,7 +9,9 @@ use crate::aabb::Aabb;
 use crate::attributes::{Abilities, PlayerAttributes, PlayerEffects};
 use crate::collision::{BlockKind, CollisionWorld, collide_swept, has_collision};
 use crate::item_use::UseEffects;
-use crate::math::{cos, floor_double, sin, sqrt_float, wrap_degrees_f32};
+use crate::math::{
+    cos, cos_wide, floor_double, sin, sin_wide, sqrt_float, view_vector, wrap_degrees_f32,
+};
 use crate::pose::Pose;
 
 const DEG_TO_RAD: f32 = std::f32::consts::PI / 180.0;
@@ -18,6 +20,14 @@ const MAX_POS_HEARTBEAT: i32 = 20;
 const MIN_POS_DELTA_SQ: f64 = 4.0e-8;
 const SPRINT_SPEED_MODIFIER: f64 = 0.30000001192092896;
 const SNEAK_EDGE_STEP: f64 = 0.05;
+pub const SPIN_ATTACK_TICKS: u8 = 20;
+const RIPTIDE_HOP: f64 = 1.1999999f32 as f64;
+// A float 0.15 widened to double, as the ladder recording pins.
+const CLIMB_SPEED: f64 = 0.15f32 as f64;
+/// While gliding, a fall slower than this keeps the fall distance at 1 or less.
+const GLIDE_FALL_CLAMP_SPEED: f64 = -0.5;
+const GLIDE_DRAG_XZ: f64 = 0.99f32 as f64;
+const GLIDE_DRAG_Y: f64 = 0.98f32 as f64;
 
 const REL_X: u32 = 1 << 0;
 const REL_Y: u32 = 1 << 1;
@@ -117,6 +127,17 @@ pub struct TickOutput {
     pub client_tick_end: ClientTickEnd,
     pub pose_changed: bool,
     pub fall_damage: f32,
+    /// The glide started this tick: send Player Command "start flying with elytra" first.
+    pub start_gliding: bool,
+    /// The index in the spin targets of the entity a Riptide spin hit this tick.
+    pub spin_hit: Option<usize>,
+}
+
+/// An entity a spin attack can touch: its box, and whether it is a living entity.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SpinTarget {
+    pub bounds: Aabb,
+    pub living: bool,
 }
 
 /// What a rider sends in a tick: the keys when they change, then its look.
@@ -167,12 +188,20 @@ pub struct Player {
     pub crouching: bool,
     pub swimming: bool,
     pub fall_flying: bool,
+    /// A worn glider (elytra) that still has durability, from the equipment.
+    pub has_glider: bool,
+    /// The creative flight toggle fired this tick and used up the jump press.
+    pub flight_toggled: bool,
+    /// The server's spin attack flag (living flags bit 4), which picks the pose.
+    pub spin_attack: bool,
+    /// The local spin attack counter, 20 at a Riptide release.
+    pub spin_ticks: u8,
     pub in_water: bool,
     pub in_lava: bool,
     pub in_cobweb: bool,
     pub in_powder_snow: bool,
     pub on_climbable: bool,
-    pub fall_distance: f32,
+    pub fall_distance: f64,
     pub jump_cooldown: u8,
     pub food_level: i32,
     pub attributes: PlayerAttributes,
@@ -181,6 +210,9 @@ pub struct Player {
     /// The `use_effects` of the item in use; read while `Input::using_item`.
     pub use_effects: UseEffects,
     pub sent: SentState,
+    jump_was_down: bool,
+    /// How far the last move went up or down, after collisions.
+    move_dy: f64,
 }
 
 impl Player {
@@ -199,6 +231,10 @@ impl Player {
             crouching: false,
             swimming: false,
             fall_flying: false,
+            has_glider: false,
+            flight_toggled: false,
+            spin_attack: false,
+            spin_ticks: 0,
             in_water: false,
             in_lava: false,
             in_cobweb: false,
@@ -212,6 +248,8 @@ impl Player {
             abilities: Abilities::default(),
             use_effects: UseEffects::DEFAULT,
             sent: SentState::at(x, y, z, yaw, pitch),
+            jump_was_down: false,
+            move_dy: 0.0,
         }
     }
 
@@ -393,16 +431,18 @@ impl Player {
     }
 
     pub fn tick(&mut self, input: Input, world: &impl CollisionWorld) -> TickOutput {
-        self.tick_pushed(input, world, &[])
+        self.tick_pushed(input, world, &[], &[])
     }
 
     /// One tick with `pushers`, the entities that push the player apart when
-    /// their boxes overlap after the move (players, mobs, boats, minecarts).
+    /// their boxes overlap after the move (players, mobs, boats, minecarts), and
+    /// `spin_targets`, the entities a running spin attack can touch.
     pub fn tick_pushed(
         &mut self,
         input: Input,
         world: &impl CollisionWorld,
         pushers: &[Pusher],
+        spin_targets: &[SpinTarget],
     ) -> TickOutput {
         let chunk_x = floor_double(self.position[0]) >> 4;
         let chunk_z = floor_double(self.position[2]) >> 4;
@@ -422,13 +462,15 @@ impl Player {
                 client_tick_end: ClientTickEnd,
                 pose_changed: false,
                 fall_damage: 0.0,
+                start_gliding: false,
+                spin_hit: None,
             };
         }
 
         let prev_pose = self.pose;
         self.scan_mediums(world);
 
-        if self.on_ground || self.in_water || self.on_climbable || self.abilities.flying {
+        if self.on_climbable {
             self.fall_flying = false;
         }
 
@@ -454,6 +496,13 @@ impl Player {
         };
 
         self.update_sprinting(input);
+
+        let jump_pressed = input.jump && !self.jump_was_down;
+        self.jump_was_down = input.jump;
+        let start_gliding = jump_pressed && !self.flight_toggled && self.can_start_gliding();
+        if start_gliding {
+            self.fall_flying = true;
+        }
 
         let (mut forward, mut strafe) = impulses(input);
         if forward != 0.0 || strafe != 0.0 {
@@ -495,9 +544,10 @@ impl Player {
         if self.effects.slow_falling > 0 && self.velocity[1] <= 0.0 {
             self.fall_distance = 0.0;
         }
-        let pre_fall_y = self.position[1];
         let mut fall_damage = 0.0f32;
+        let start_box = self.aabb();
         let collided_block = self.step_travel(input, forward, strafe, world);
+        let spin_hit = self.spin_attack_check(&start_box, spin_targets);
         self.push_apart(pushers);
 
         // Vanilla `checkFallDamage`: on the ground the distance always resets.
@@ -510,16 +560,22 @@ impl Player {
                 fall_damage = self.compute_fall_damage(collided_block);
             }
             self.fall_distance = 0.0;
-        } else if self.velocity[1] < 0.0 && pre_fall_y > self.position[1] {
-            self.fall_distance += (pre_fall_y - self.position[1]) as f32;
-        } else if self.in_water || self.in_cobweb || self.on_climbable || self.abilities.flying {
+        } else if self.in_water || self.in_cobweb || self.abilities.flying {
             self.fall_distance = 0.0;
+        } else if self.move_dy < 0.0 {
+            if self.touching_water(world) {
+                self.fall_distance = 0.0;
+            } else {
+                self.fall_distance -= f64::from(self.move_dy as f32);
+            }
         }
 
-        self.pose = if self.fall_flying {
-            Pose::FallFlying
-        } else if self.swimming {
+        self.pose = if self.swimming {
             Pose::Swimming
+        } else if self.fall_flying && self.can_fit_pose(Pose::FallFlying, world) {
+            Pose::FallFlying
+        } else if self.spin_attack && self.can_fit_pose(Pose::SpinAttack, world) {
+            Pose::SpinAttack
         } else if self.crouching && self.can_fit_pose(Pose::Crouching, world) {
             Pose::Crouching
         } else if self.can_fit_pose(Pose::Standing, world) && !self.crouching {
@@ -537,6 +593,8 @@ impl Player {
             client_tick_end: ClientTickEnd,
             pose_changed: self.pose != prev_pose,
             fall_damage,
+            start_gliding,
+            spin_hit,
         }
     }
 
@@ -592,13 +650,7 @@ impl Player {
                         BlockKind::Water
                         | BlockKind::BubbleColumnUp
                         | BlockKind::BubbleColumnDown => {
-                            let covered = world.block_physics(x, y + 1, z).kind == phys.kind;
-                            let height = if covered {
-                                1.0
-                            } else {
-                                f64::from(8.0f32 / 9.0f32)
-                            };
-                            if f64::from(y) + height >= box_now.min_y + 0.001 {
+                            if water_reaches(world, x, y, z, phys.kind, box_now.min_y) {
                                 self.in_water = true;
                             }
                         }
@@ -611,6 +663,26 @@ impl Player {
                 }
             }
         }
+    }
+
+    /// Whether water touches the player's box where it is now.
+    fn touching_water(&self, world: &impl CollisionWorld) -> bool {
+        let bounds = self.aabb();
+        for y in floor_double(bounds.min_y)..=floor_double(bounds.max_y) {
+            for z in floor_double(bounds.min_z)..=floor_double(bounds.max_z) {
+                for x in floor_double(bounds.min_x)..=floor_double(bounds.max_x) {
+                    let kind = world.block_physics(x, y, z).kind;
+                    if matches!(
+                        kind,
+                        BlockKind::Water | BlockKind::BubbleColumnUp | BlockKind::BubbleColumnDown
+                    ) && water_reaches(world, x, y, z, kind, bounds.min_y)
+                    {
+                        return true;
+                    }
+                }
+            }
+        }
+        false
     }
 
     fn handle_jump(&mut self, input: Input, world: &impl CollisionWorld) {
@@ -665,15 +737,6 @@ impl Player {
             } else {
                 BlockKind::Air
             };
-        }
-
-        if self.fall_flying {
-            self.apply_elytra_travel();
-            let res = self.move_and_collide(world, false);
-            if res.collided_y && self.velocity[1] == 0.0 && self.on_ground {
-                self.fall_flying = false;
-            }
-            return support.kind;
         }
 
         if self.in_water {
@@ -740,6 +803,15 @@ impl Player {
             return BlockKind::Lava;
         }
 
+        if self.fall_flying {
+            if self.velocity[1] > GLIDE_FALL_CLAMP_SPEED && self.fall_distance > 1.0 {
+                self.fall_distance = 1.0;
+            }
+            self.apply_elytra_travel();
+            let _ = self.move_and_collide(world, false);
+            return support.kind;
+        }
+
         let friction = if self.on_ground {
             support.friction
         } else {
@@ -759,9 +831,10 @@ impl Player {
         self.move_relative(move_speed, strafe, forward);
 
         if self.on_climbable {
-            self.velocity[0] = self.velocity[0].clamp(-0.15, 0.15);
-            self.velocity[2] = self.velocity[2].clamp(-0.15, 0.15);
-            self.velocity[1] = self.velocity[1].max(-0.15);
+            self.fall_distance = 0.0;
+            self.velocity[0] = self.velocity[0].clamp(-CLIMB_SPEED, CLIMB_SPEED);
+            self.velocity[2] = self.velocity[2].clamp(-CLIMB_SPEED, CLIMB_SPEED);
+            self.velocity[1] = self.velocity[1].max(-CLIMB_SPEED);
             if self.crouching && self.velocity[1] < 0.0 {
                 self.velocity[1] = 0.0;
             }
@@ -781,6 +854,10 @@ impl Player {
         let pre_vy = self.velocity[1];
         let check_edge = self.on_ground && self.crouching && self.velocity[1] <= 0.0;
         let res = self.move_and_collide(world, check_edge);
+
+        if self.on_climbable && (res.horizontal_collision || input.jump) {
+            self.velocity[1] = 0.2;
+        }
 
         if self.in_cobweb {
             self.velocity = [0.0; 3];
@@ -827,40 +904,116 @@ impl Player {
     }
 
     fn apply_elytra_travel(&mut self) {
-        let look_rad_y = -self.pitch * DEG_TO_RAD;
-        let look_rad_x = -self.yaw * DEG_TO_RAD;
-        let cos_y = f64::from(cos(look_rad_y));
-        let sin_y = f64::from(sin(look_rad_y));
-        let look = [
-            f64::from(sin(look_rad_x)) * cos_y,
-            sin_y,
-            f64::from(cos(look_rad_x)) * cos_y,
-        ];
+        let look = view_vector(self.yaw, self.pitch);
+        let pitch_rad = self.pitch * DEG_TO_RAD;
+        let cos_pitch = f64::from(pitch_rad).cos();
+        let cos_sq = cos_pitch * cos_pitch;
         let horiz_look = (look[0] * look[0] + look[2] * look[2]).sqrt();
         let horiz_vel =
             (self.velocity[0] * self.velocity[0] + self.velocity[2] * self.velocity[2]).sqrt();
-        let cos_sq = cos_y * cos_y;
-        let gravity = self.attributes.gravity;
+        let mut gravity = self.attributes.gravity;
+        if self.effects.slow_falling > 0 && self.velocity[1] <= 0.0 {
+            gravity = gravity.min(0.01);
+        }
         self.velocity[1] += gravity * (-1.0 + cos_sq * 0.75);
         if self.velocity[1] < 0.0 && horiz_look > 0.0 {
-            let d5 = self.velocity[1] * -0.1 * cos_sq;
-            self.velocity[0] += look[0] * d5 / horiz_look;
-            self.velocity[1] += d5;
-            self.velocity[2] += look[2] * d5 / horiz_look;
+            let dive = self.velocity[1] * -0.1 * cos_sq;
+            self.velocity[0] += look[0] * dive / horiz_look;
+            self.velocity[1] += dive;
+            self.velocity[2] += look[2] * dive / horiz_look;
         }
-        if look_rad_y < 0.0 && horiz_look > 0.0 {
-            let d9 = horiz_vel * (-sin_y) * 0.04;
-            self.velocity[0] += -look[0] * d9 / horiz_look;
-            self.velocity[1] += d9 * 3.2;
-            self.velocity[2] += -look[2] * d9 / horiz_look;
+        if pitch_rad < 0.0 && horiz_look > 0.0 {
+            let climb = horiz_vel * -f64::from(sin(pitch_rad)) * 0.04;
+            self.velocity[0] -= look[0] * climb / horiz_look;
+            self.velocity[1] += climb * 3.2;
+            self.velocity[2] -= look[2] * climb / horiz_look;
         }
         if horiz_look > 0.0 {
             self.velocity[0] += (look[0] / horiz_look * horiz_vel - self.velocity[0]) * 0.1;
             self.velocity[2] += (look[2] / horiz_look * horiz_vel - self.velocity[2]) * 0.1;
         }
-        self.velocity[0] *= 0.99;
-        self.velocity[1] *= 0.98;
-        self.velocity[2] *= 0.99;
+        self.velocity[0] *= GLIDE_DRAG_XZ;
+        self.velocity[1] *= GLIDE_DRAG_Y;
+        self.velocity[2] *= GLIDE_DRAG_XZ;
+    }
+
+    /// A Riptide release: adds the launch to the velocity, starts the 20 tick spin and, from
+    /// the ground, hops up first.
+    pub fn start_riptide(&mut self, level: u8, world: &impl CollisionWorld) {
+        let strength = 1.5f32 + 0.75f32 * f32::from(level.saturating_sub(1));
+        let yaw = self.yaw * DEG_TO_RAD;
+        let pitch = self.pitch * DEG_TO_RAD;
+        let x = -sin_wide(yaw) * cos_wide(pitch);
+        let y = -sin_wide(pitch);
+        let z = cos_wide(yaw) * cos_wide(pitch);
+        let scale = strength / sqrt_float(x * x + y * y + z * z);
+        self.velocity[0] += f64::from(x * scale);
+        self.velocity[1] += f64::from(y * scale);
+        self.velocity[2] += f64::from(z * scale);
+        self.spin_ticks = SPIN_ATTACK_TICKS;
+        if self.on_ground {
+            let velocity = self.velocity;
+            let (previous, collision) = (self.prev_horizontal_collision, self.horizontal_collision);
+            self.velocity = [0.0, RIPTIDE_HOP, 0.0];
+            let hop = self.move_and_collide(world, false);
+            self.velocity = velocity;
+            if hop.collided_y {
+                self.velocity[1] = 0.0;
+            }
+            self.prev_horizontal_collision = previous;
+            self.horizontal_collision = collision;
+        }
+    }
+
+    /// The spin attack's part of a tick, after the move: the box swept from `start` to now
+    /// touches a living entity (it bounces the player back and ends the spin) or nothing but a
+    /// wall (it ends the spin). Returns the index of the entity hit.
+    fn spin_attack_check(&mut self, start: &Aabb, targets: &[SpinTarget]) -> Option<usize> {
+        if self.spin_ticks == 0 {
+            return None;
+        }
+        self.spin_ticks -= 1;
+        let swept = start.union(&self.aabb());
+        let mut touched = false;
+        for (index, target) in targets.iter().enumerate() {
+            if !swept.intersects(&target.bounds) {
+                continue;
+            }
+            touched = true;
+            if target.living {
+                self.spin_ticks = 0;
+                for axis in &mut self.velocity {
+                    *axis *= -0.2;
+                }
+                return Some(index);
+            }
+        }
+        if !touched && self.horizontal_collision {
+            self.spin_ticks = 0;
+        }
+        None
+    }
+
+    fn can_start_gliding(&self) -> bool {
+        !self.fall_flying
+            && !self.on_climbable
+            && !self.in_water
+            && !self.on_ground
+            && !self.abilities.flying
+            && self.effects.levitation == 0
+            && self.has_glider
+    }
+
+    /// A firework rocket flying with the player pushes it along its look direction.
+    pub fn apply_rocket_boost(&mut self) {
+        if !self.fall_flying {
+            return;
+        }
+        let look = view_vector(self.yaw, self.pitch);
+        for axis in 0..3 {
+            self.velocity[axis] +=
+                look[axis] * 0.1 + (look[axis] * 1.5 - self.velocity[axis]) * 0.5;
+        }
     }
 
     fn apply_bubble_column(&mut self, world: &impl CollisionWorld) {
@@ -976,6 +1129,7 @@ impl Player {
         self.position[0] += res.dx;
         self.position[1] += res.dy;
         self.position[2] += res.dz;
+        self.move_dy = res.dy;
         self.prev_horizontal_collision = self.horizontal_collision;
         self.horizontal_collision = res.horizontal_collision;
         self.vertical_collision = res.collided_y;
@@ -1038,7 +1192,7 @@ impl Player {
     }
 
     fn compute_fall_damage(&self, landed_on: BlockKind) -> f32 {
-        let excess = f64::from(self.fall_distance) - self.attributes.safe_fall_distance;
+        let excess = self.fall_distance - self.attributes.safe_fall_distance;
         if excess <= 0.0 {
             return 0.0;
         }
@@ -1108,6 +1262,24 @@ impl Player {
         self.sent.horizontal_collision = self.horizontal_collision;
         pkt
     }
+}
+
+/// Whether the water in block `(x, y, z)` reaches up to a box whose bottom is at `min_y`.
+fn water_reaches(
+    world: &impl CollisionWorld,
+    x: i32,
+    y: i32,
+    z: i32,
+    kind: BlockKind,
+    min_y: f64,
+) -> bool {
+    let covered = world.block_physics(x, y + 1, z).kind == kind;
+    let height = if covered {
+        1.0
+    } else {
+        f64::from(8.0f32 / 9.0f32)
+    };
+    f64::from(y) + height >= min_y + 0.001
 }
 
 fn impulses(input: Input) -> (f32, f32) {

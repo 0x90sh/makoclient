@@ -1,0 +1,60 @@
+{
+ "name": "open_trapdoor_north",
+ "wire": true,
+ "probe": [
+  [
+   0,
+   5,
+   2
+  ]
+ ],
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -4,
+    3,
+    -3
+   ],
+   "to": [
+    4,
+    3,
+    8
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    0,
+    5,
+    2
+   ],
+   "to": [
+    0,
+    5,
+    2
+   ],
+   "state": "minecraft:oak_trapdoor[facing=north,half=bottom,open=true]"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 3,
+   "keys": ""
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 5,
+   "keys": ""
+  }
+ ]
+}

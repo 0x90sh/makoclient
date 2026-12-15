@@ -1,4 +1,5 @@
 import { Theme } from "theme.slint";
+import { Pressable } from "pressable.slint";
 
 export struct AccountEntry {
     uuid: string,
@@ -104,7 +105,7 @@ export component AccountChip inherits Rectangle {
         }
     }
 
-    touch := TouchArea {
+    touch := Pressable {
         mouse-cursor: pointer;
         clicked => { root.clicked(); }
     }
@@ -144,7 +145,7 @@ component MenuRow inherits Rectangle {
         }
     }
 
-    touch := TouchArea {
+    touch := Pressable {
         mouse-cursor: pointer;
         clicked => { root.clicked(); }
     }
@@ -169,7 +170,7 @@ component RemoveButton inherits Rectangle {
         animate stroke { duration: Theme.fast; }
     }
 
-    touch := TouchArea {
+    touch := Pressable {
         mouse-cursor: pointer;
         clicked => { root.clicked(); }
     }
@@ -236,7 +237,7 @@ export component AccountMenu inherits Rectangle {
                 }
             }
 
-            add-touch := TouchArea {
+            add-touch := Pressable {
                 mouse-cursor: pointer;
                 clicked => { AccountState.add-account(); }
             }
@@ -288,7 +289,7 @@ component MicrosoftButton inherits Rectangle {
         }
     }
 
-    touch := TouchArea {
+    touch := Pressable {
         enabled: root.enabled;
         mouse-cursor: pointer;
         clicked => { root.clicked(); }
@@ -316,7 +317,7 @@ component TextAction inherits Rectangle {
         animate color { duration: Theme.fast; }
     }
 
-    touch := TouchArea {
+    touch := Pressable {
         enabled: root.enabled;
         mouse-cursor: pointer;
         clicked => { root.clicked(); }
@@ -333,6 +334,7 @@ export component SignInDialog inherits Rectangle {
     }
 
     FocusScope {
+        focus-on-click: false;
         key-pressed(event) => {
             if event.text == Key.Escape {
                 root.close();
@@ -341,118 +343,118 @@ export component SignInDialog inherits Rectangle {
             reject
         }
         init => { self.focus(); }
-    }
 
-    panel := Rectangle {
-        width: min(26 * Theme.rem, root.width - 48px);
-        height: content.preferred-height;
-        x: (root.width - self.width) / 2;
-        y: (root.height - self.height) / 2;
-        background: Theme.surface;
-        border-radius: Theme.radius-lg;
-        drop-shadow-color: #0000008c;
-        drop-shadow-blur: 60px;
-        drop-shadow-offset-y: 24px;
-        accessible-role: groupbox;
-        accessible-label: "Sign in";
-
-        // Swallows clicks so the backdrop does not close the dialog from inside it.
-        TouchArea { }
-
-        content := VerticalLayout {
-            padding: 1.5 * Theme.rem;
-            spacing: 1.25 * Theme.rem;
-
-            HorizontalLayout {
-                height: 2.5 * Theme.rem;
-
-                Text {
-                    text: "Sign in";
-                    color: Theme.text;
-                    font-size: 1.125 * Theme.rem;
-                    font-weight: Theme.semibold;
-                    vertical-alignment: center;
-                }
-                Rectangle {
-                    width: 2.5 * Theme.rem;
-                    border-radius: 8px;
-                    background: close-touch.has-hover ? Theme.surface-hover : Theme.surface-3;
-                    accessible-role: button;
-                    accessible-label: "Close";
-                    accessible-action-default => { root.close(); }
-
-                    Icon {
-                        x: (parent.width - self.width) / 2;
-                        y: (parent.height - self.height) / 2;
-                        commands: "m6 6 12 12M18 6 6 18";
-                        stroke: close-touch.has-hover ? Theme.text : Theme.soft;
-                    }
-
-                    close-touch := TouchArea {
-                        mouse-cursor: pointer;
-                        clicked => { root.close(); }
-                    }
-                }
-            }
-
-            if !AccountState.waiting: Text {
-                text: "Sign in with the Microsoft account that owns Minecraft: Java Edition.";
-                color: Theme.soft;
-                font-size: 0.9375 * Theme.rem;
-                wrap: word-wrap;
-            }
-
-            if AccountState.waiting: HorizontalLayout {
-                alignment: start;
-                Text {
-                    text: "Enter ";
-                    color: Theme.soft;
-                    font-size: 0.9375 * Theme.rem;
-                    vertical-alignment: center;
-                }
-                Text {
-                    text: AccountState.user-code;
-                    color: Theme.text;
-                    font-size: 0.9375 * Theme.rem;
-                    font-weight: Theme.semibold;
-                    letter-spacing: 0.08 * 0.9375 * Theme.rem;
-                    vertical-alignment: center;
-                }
-                Text {
-                    text: " at " + AccountState.verification;
-                    color: Theme.soft;
-                    font-size: 0.9375 * Theme.rem;
-                    vertical-alignment: center;
-                }
-            }
-
-            HorizontalLayout {
-                spacing: Theme.rem;
-                alignment: start;
-                height: 2.5 * Theme.rem;
-
-                if !AccountState.waiting: MicrosoftButton {
-                    label: AccountState.browser ? "Finish in your browser"
-                        : AccountState.busy ? "Signing in…" : "Sign in with Microsoft";
-                    enabled: !AccountState.busy && !AccountState.browser;
-                    clicked => { AccountState.sign-in(); }
-                }
-                if !AccountState.waiting && !AccountState.busy && !AccountState.browser: TextAction {
-                    label: "Use a code instead";
-                    clicked => { AccountState.sign-in-link(); }
-                }
-                if AccountState.waiting || AccountState.browser: TextAction {
-                    label: AccountState.canceling ? "Canceling…" : "Cancel";
-                    enabled: !AccountState.canceling;
-                    clicked => { AccountState.cancel-sign-in(); }
-                }
-            }
-        }
-
-        Rectangle {
+        panel := Rectangle {
+            width: min(26 * Theme.rem, root.width - 48px);
+            height: content.preferred-height;
+            x: (root.width - self.width) / 2;
+            y: (root.height - self.height) / 2;
+            background: Theme.surface;
             border-radius: Theme.radius-lg;
-            border-width: 1px;
-            border-color: Theme.edge;
+            drop-shadow-color: #0000008c;
+            drop-shadow-blur: 60px;
+            drop-shadow-offset-y: 24px;
+            accessible-role: groupbox;
+            accessible-label: "Sign in";
+
+            // Swallows clicks so the backdrop does not close the dialog from inside it.
+            TouchArea { }
+
+            content := VerticalLayout {
+                padding: 1.5 * Theme.rem;
+                spacing: 1.25 * Theme.rem;
+
+                HorizontalLayout {
+                    height: 2.5 * Theme.rem;
+
+                    Text {
+                        text: "Sign in";
+                        color: Theme.text;
+                        font-size: 1.125 * Theme.rem;
+                        font-weight: Theme.semibold;
+                        vertical-alignment: center;
+                    }
+                    Rectangle {
+                        width: 2.5 * Theme.rem;
+                        border-radius: 8px;
+                        background: close-touch.has-hover ? Theme.surface-hover : Theme.surface-3;
+                        accessible-role: button;
+                        accessible-label: "Close";
+                        accessible-action-default => { root.close(); }
+
+                        Icon {
+                            x: (parent.width - self.width) / 2;
+                            y: (parent.height - self.height) / 2;
+                            commands: "m6 6 12 12M18 6 6 18";
+                            stroke: close-touch.has-hover ? Theme.text : Theme.soft;
+                        }
+
+                        close-touch := Pressable {
+                            mouse-cursor: pointer;
+                            clicked => { root.close(); }
+                        }
+                    }
+                }
+
+                if !AccountState.waiting: Text {
+                    text: "Sign in with the Microsoft account that owns Minecraft: Java Edition.";
+                    color: Theme.soft;
+                    font-size: 0.9375 * Theme.rem;
+                    wrap: word-wrap;
+                }
+
+                if AccountState.waiting: HorizontalLayout {
+                    alignment: start;
+                    Text {
+                        text: "Enter ";
+                        color: Theme.soft;
+                        font-size: 0.9375 * Theme.rem;
+                        vertical-alignment: center;
+                    }
+                    Text {
+                        text: AccountState.user-code;
+                        color: Theme.text;
+                        font-size: 0.9375 * Theme.rem;
+                        font-weight: Theme.semibold;
+                        letter-spacing: 0.08 * 0.9375 * Theme.rem;
+                        vertical-alignment: center;
+                    }
+                    Text {
+                        text: " at " + AccountState.verification;
+                        color: Theme.soft;
+                        font-size: 0.9375 * Theme.rem;
+                        vertical-alignment: center;
+                    }
+                }
+
+                HorizontalLayout {
+                    spacing: Theme.rem;
+                    alignment: start;
+                    height: 2.5 * Theme.rem;
+
+                    if !AccountState.waiting: MicrosoftButton {
+                        label: AccountState.browser ? "Finish in your browser"
+                            : AccountState.busy ? "Signing in…" : "Sign in with Microsoft";
+                        enabled: !AccountState.busy && !AccountState.browser;
+                        clicked => { AccountState.sign-in(); }
+                    }
+                    if !AccountState.waiting && !AccountState.busy && !AccountState.browser: TextAction {
+                        label: "Use a code instead";
+                        clicked => { AccountState.sign-in-link(); }
+                    }
+                    if AccountState.waiting || AccountState.browser: TextAction {
+                        label: AccountState.canceling ? "Canceling…" : "Cancel";
+                        enabled: !AccountState.canceling;
+                        clicked => { AccountState.cancel-sign-in(); }
+                    }
+                }
+            }
+
+            Rectangle {
+                border-radius: Theme.radius-lg;
+                border-width: 1px;
+                border-color: Theme.edge;
+            }
         }
     }
 }

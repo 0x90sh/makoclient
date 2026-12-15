@@ -4,6 +4,7 @@ import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.mojang.authlib.GameProfile;
 import eu.makoclient.oracle.mixin.LocalPlayerAccessor;
+import eu.makoclient.oracle.mixin.MinecraftAccessor;
 import eu.makoclient.oracle.mixin.MultiPlayerGameModeAccessor;
 import io.netty.buffer.Unpooled;
 import java.io.File;
@@ -11,6 +12,7 @@ import java.io.IOException;
 import java.io.Reader;
 import java.io.Writer;
 import java.lang.reflect.Field;
+import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.ArrayList;
@@ -28,6 +30,7 @@ import net.minecraft.client.gui.screens.inventory.AbstractSignEditScreen;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.player.RemotePlayer;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.core.Holder;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.core.RegistryAccess;
@@ -133,6 +136,7 @@ public final class Oracle {
 	private ItemStack lastHeld;
 	private final List<Entity> serverMobs = new CopyOnWriteArrayList<>();
 	private Vec3 motionAfterPacket;
+	private int interactionSequence;
 
 	public static Oracle get() {
 		return INSTANCE;
@@ -243,6 +247,7 @@ public final class Oracle {
 					initial.put("effects", effectsState(mc.player));
 					initial.put("attributes", attributesState(mc.player, false));
 					initial.put("abilities", abilitiesState(mc.player));
+					initial.put("interaction_sequence", interactionSequence);
 					trace.add(initial);
 					lastHeld = mc.player.getInventory().getSelectedItem();
 					tick = 0;
@@ -440,6 +445,8 @@ public final class Oracle {
 		digging.makoSetCooldown(0);
 		digging.makoSetProgress(0.0F);
 		digging.makoSetBreakingPos(null);
+		((MinecraftAccessor) mc).makoSetUseCooldown(0);
+		mc.player.stopUsingItem();
 		mc.player.getInventory().setSelectedSlot(target.selected);
 		if (mc.screen != null) {
 			mc.player.closeContainer();
@@ -447,6 +454,7 @@ public final class Oracle {
 		for (MobEffectInstance effect : new ArrayList<>(mc.player.getActiveEffects())) {
 			mc.player.removeEffect(effect.getEffect());
 		}
+		mc.player.stopFallFlying();
 		if (target.fall) {
 			mc.player.fallDistance = 0.0F;
 		}
@@ -476,6 +484,7 @@ public final class Oracle {
 				player.fallDistance = 0.0F;
 			}
 			player.clearFire();
+			player.stopFallFlying();
 			player.removeAllEffects();
 			for (Object[] added : modifiersAdded) {
 				AttributeInstance instance = player.getAttribute((Holder<Attribute>) added[0]);
@@ -499,16 +508,16 @@ public final class Oracle {
 			player.setItemSlot(EquipmentSlot.FEET, ItemStack.EMPTY);
 			player.setItemSlot(EquipmentSlot.OFFHAND, ItemStack.EMPTY);
 			if (target.offhand != null) {
-				player.setItemSlot(EquipmentSlot.OFFHAND, stack(target.offhand));
+				player.setItemSlot(EquipmentSlot.OFFHAND, stack(target.offhand, player.level().registryAccess()));
 			}
 			for (Scenario.Stack stack : target.inventory) {
-				player.getInventory().setItem(stack.slot + 9, stack(stack));
+				player.getInventory().setItem(stack.slot + 9, stack(stack, player.level().registryAccess()));
 			}
 			for (Scenario.Stack stack : target.hotbar) {
-				player.getInventory().setItem(stack.slot, stack(stack));
+				player.getInventory().setItem(stack.slot, stack(stack, player.level().registryAccess()));
 			}
 			for (Scenario.Stack stack : target.armor) {
-				player.setItemSlot(ARMOR_SLOTS[stack.slot], stack(stack));
+				player.setItemSlot(ARMOR_SLOTS[stack.slot], stack(stack, player.level().registryAccess()));
 			}
 			if (target.elytra) {
 				player.setItemSlot(EquipmentSlot.CHEST, new ItemStack(item("minecraft:elytra"), 1));
@@ -576,6 +585,7 @@ public final class Oracle {
 							mob.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(item(t.item), 1));
 						}
 					}
+					configureTarget(entity, t);
 					level.addFreshEntity(entity);
 					serverMobs.add(entity);
 				});
@@ -678,6 +688,11 @@ public final class Oracle {
 			if (Boolean.TRUE.equals(event.serverDismount)) {
 				server.execute(() -> serverPlayer(mc).stopRiding());
 			}
+			if (event.serverBlock != null) {
+				Scenario.ServerBlock block = event.serverBlock;
+				server.execute(() -> server.overworld().setBlock(new BlockPos(block.pos[0], block.pos[1], block.pos[2]),
+						parseState(block.state), Block.UPDATE_ALL));
+			}
 			if (event.gamemode != null) {
 				GameType mode = GameType.byName(event.gamemode);
 				abilitiesTouched = true;
@@ -705,10 +720,10 @@ public final class Oracle {
 				Identifier.parse(name)));
 	}
 
-	private static ItemStack stack(Scenario.Stack spec) {
+	private static ItemStack stack(Scenario.Stack spec, RegistryAccess registryAccess) {
 		ItemStack stack = new ItemStack(item(spec.item), spec.count);
 		for (Scenario.Ench ench : spec.ench) {
-			Holder<Enchantment> holder = Minecraft.getInstance().level.registryAccess()
+			Holder<Enchantment> holder = registryAccess
 					.lookupOrThrow(Registries.ENCHANTMENT)
 					.getOrThrow(ResourceKey.create(Registries.ENCHANTMENT, Identifier.parse(ench.id)));
 			stack.enchant(holder, ench.level);
@@ -722,6 +737,9 @@ public final class Oracle {
 
 	private void clearServerEntities(Minecraft mc) {
 		IntegratedServer server = mc.getSingleplayerServer();
+		if (server == null) {
+			return;
+		}
 		server.execute(() -> {
 			List<Entity> snapshot = new ArrayList<>();
 			for (Entity entity : entities(server.overworld())) {
@@ -924,13 +942,109 @@ public final class Oracle {
 			if (entity == null) {
 				throw new IllegalStateException("cannot create entity " + t.type + " " + t.name);
 			}
+			configureTarget(entity, t);
 			entity.setPos(t.x, t.y, t.z);
 			entity.setYRot(0.0F);
 			entity.setXRot(0.0F);
 			entity.setId(FIRST_ENTITY_ID + i);
 			mc.level.addEntity(entity);
 			targets.add(entity);
+			if (t.passenger != null) {
+				EntityType<?> passengerType = BuiltInRegistries.ENTITY_TYPE.getValue(Identifier.parse(t.passenger));
+				Entity passenger = passengerType.create(mc.level, EntitySpawnReason.COMMAND);
+				if (passenger == null) {
+					throw new IllegalStateException("cannot create passenger " + t.passenger);
+				}
+				passenger.setPos(t.x, t.y, t.z);
+				passenger.setYRot(0.0F);
+				passenger.setXRot(0.0F);
+				passenger.setId(FIRST_ENTITY_ID + 100 + i);
+				mc.level.addEntity(passenger);
+				if (!passenger.startRiding(entity)) {
+					throw new IllegalStateException(t.passenger + " cannot ride " + t.name);
+				}
+				targets.add(passenger);
+			}
 		}
+	}
+
+	private static void configureTarget(Entity entity, Scenario.Target t) {
+		if (t.floating) {
+			entity.setNoGravity(true);
+		}
+		if (t.baby != null) {
+			String method = "minecraft:armor_stand".equals(t.name) ? "setSmall" : "setBaby";
+			invokeBoolean(entity, method, t.baby, t.name + " cannot be a baby");
+		}
+		if (t.scale != null) {
+			if (!(entity instanceof LivingEntity living) || living.getAttribute(Attributes.SCALE) == null) {
+				throw new IllegalStateException(t.name + " has no scale attribute");
+			}
+			living.getAttribute(Attributes.SCALE).setBaseValue(t.scale);
+		}
+		if (t.saddled && entity instanceof Mob mob) {
+			mob.setItemSlot(EquipmentSlot.SADDLE, new ItemStack(item("minecraft:saddle"), 1));
+		}
+		if (t.harnessed && entity instanceof Mob mob) {
+			mob.setItemSlot(EquipmentSlot.BODY, new ItemStack(item("minecraft:white_harness"), 1));
+		}
+		if (t.tamed) {
+			invokeBoolean(entity, "setTamed", true, t.name + " cannot be tamed");
+		}
+		if (t.facing >= 0) {
+			setFacing(entity, t.facing, t.name);
+		}
+		if (t.item != null && t.name != null && t.name.endsWith("item_frame")) {
+			setFrameItem(entity, new ItemStack(item(t.item), 1), t.name);
+		}
+		entity.refreshDimensions();
+	}
+
+	private static void invokeBoolean(Entity entity, String method, boolean value, String error) {
+		try {
+			findMethod(entity.getClass(), method, boolean.class).invoke(entity, value);
+		} catch (ReflectiveOperationException e) {
+			throw new IllegalStateException(error, e);
+		}
+		if (entity instanceof LivingEntity living) {
+			living.refreshDimensions();
+		}
+	}
+
+	private static void setFacing(Entity entity, int facing, String name) {
+		try {
+			Method method = findMethod(entity.getClass(), "setDirection", Direction.class);
+			method.invoke(entity, Direction.from3DDataValue(facing));
+		} catch (ReflectiveOperationException e) {
+			throw new IllegalStateException(name + " cannot face direction " + facing, e);
+		}
+	}
+
+	private static void setFrameItem(Entity entity, ItemStack stack, String name) {
+		try {
+			try {
+				findMethod(entity.getClass(), "setItem", ItemStack.class).invoke(entity, stack);
+			} catch (NoSuchMethodException missing) {
+				findMethod(entity.getClass(), "setItem", ItemStack.class, boolean.class)
+						.invoke(entity, stack, false);
+			}
+		} catch (ReflectiveOperationException e) {
+			throw new IllegalStateException(name + " cannot hold an item", e);
+		}
+	}
+
+	private static Method findMethod(Class<?> type, String name, Class<?>... parameters)
+			throws NoSuchMethodException {
+		for (Class<?> current = type; current != null; current = current.getSuperclass()) {
+			try {
+				Method method = current.getDeclaredMethod(name, parameters);
+				method.setAccessible(true);
+				return method;
+			} catch (NoSuchMethodException missing) {
+				// Try the superclass.
+			}
+		}
+		throw new NoSuchMethodException(type.getName() + "." + name);
 	}
 
 	private void spawnMount(Minecraft mc) {
@@ -987,6 +1101,11 @@ public final class Oracle {
 		v.put("yaw", Integer.toHexString(Float.floatToRawIntBits(e.getYRot())));
 		v.put("pitch", Integer.toHexString(Float.floatToRawIntBits(e.getXRot())));
 		v.put("on_ground", e.onGround());
+		v.put("bb_width", Integer.toHexString(Float.floatToRawIntBits(e.getBbWidth())));
+		v.put("bb_height", Integer.toHexString(Float.floatToRawIntBits(e.getBbHeight())));
+		AABB bb = e.getBoundingBox();
+		v.put("bounds", Arrays.asList(bits(bb.minX), bits(bb.minY), bits(bb.minZ), bits(bb.maxX), bits(bb.maxY),
+				bits(bb.maxZ)));
 		if (e instanceof LivingEntity living) {
 			v.put("movement_speed", bits(living.getAttributeValue(Attributes.MOVEMENT_SPEED)));
 			if (living.getAttribute(Attributes.JUMP_STRENGTH) != null) {
@@ -996,8 +1115,46 @@ public final class Oracle {
 				v.put("step_height", bits(living.getAttributeValue(Attributes.STEP_HEIGHT)));
 			}
 			v.put("health", Integer.toHexString(Float.floatToRawIntBits(living.getHealth())));
+			walkAnimation(living, v);
 		}
+		syncedData(e, v);
 		return v;
+	}
+
+	/**
+	 * The walk animation of a living vehicle (some mounts move their seat with it), as raw
+	 * float bits. Read by name so a renamed field only drops the entry.
+	 */
+	private static void walkAnimation(LivingEntity living, Map<String, Object> v) {
+		try {
+			Object walk = LivingEntity.class.getField("walkAnimation").get(living);
+			float position = (Float) walk.getClass().getMethod("position").invoke(walk);
+			float speed = (Float) walk.getClass().getMethod("speed").invoke(walk);
+			v.put("walk_position", Integer.toHexString(Float.floatToRawIntBits(position)));
+			v.put("walk_speed", Integer.toHexString(Float.floatToRawIntBits(speed)));
+		} catch (ReflectiveOperationException | RuntimeException ignored) {
+			// Not recorded.
+		}
+	}
+
+	/** The vehicle's synced entity data that differs from the defaults, as text by id. */
+	private static void syncedData(Entity e, Map<String, Object> v) {
+		try {
+			Object data = e.getEntityData();
+			Object values = data.getClass().getMethod("getNonDefaultValues").invoke(data);
+			if (!(values instanceof List<?> list)) {
+				return;
+			}
+			Map<String, Object> out = new LinkedHashMap<>();
+			for (Object value : list) {
+				int id = (Integer) value.getClass().getMethod("id").invoke(value);
+				Object inner = value.getClass().getMethod("value").invoke(value);
+				out.put(Integer.toString(id), String.valueOf(inner));
+			}
+			v.put("data", out);
+		} catch (ReflectiveOperationException | RuntimeException ignored) {
+			// Not recorded.
+		}
 	}
 
 	/** The vehicle state with its id and type, for traces of a rider. */
@@ -1085,17 +1242,23 @@ public final class Oracle {
 			p.put("pos", Arrays.asList(pos.getX(), pos.getY(), pos.getZ()));
 			p.put("face", action.getDirection().get3DDataValue());
 			p.put("sequence", action.getSequence());
+			interactionSequence = Math.max(interactionSequence, action.getSequence());
+			if (scenario.wire) {
+				p.put("wire", packetWire(packet));
+			}
 		} else if (packet instanceof ServerboundUseItemOnPacket) {
 			ServerboundUseItemOnPacket use = (ServerboundUseItemOnPacket) packet;
 			p.put("type", "use_item");
 			BlockPos at = use.getHitResult().getBlockPos();
 			p.put("pos", Arrays.asList(at.getX(), at.getY(), at.getZ()));
 			p.put("face", use.getHitResult().getDirection().get3DDataValue());
+			interactionSequence = Math.max(interactionSequence, use.getSequence());
 			if (scenario.wire) {
 				p.put("wire", packetWire(use));
 			}
 		} else if (packet instanceof ServerboundUseItemPacket) {
 			p.put("type", "use");
+			interactionSequence = Math.max(interactionSequence, ((ServerboundUseItemPacket) packet).getSequence());
 			if (scenario.wire) {
 				p.put("wire", packetWire(packet));
 			}
@@ -1236,7 +1399,8 @@ public final class Oracle {
 
 	private static Map<String, Object> attributesState(LocalPlayer p, boolean sprint) {
 		Map<String, Object> out = new LinkedHashMap<>();
-		Holder<Attribute>[] watched = new Holder[] {Attributes.MOVEMENT_SPEED, Attributes.MAX_HEALTH};
+		Holder<Attribute>[] watched = new Holder[] {Attributes.MOVEMENT_SPEED, Attributes.MAX_HEALTH,
+				Attributes.BLOCK_BREAK_SPEED, Attributes.MINING_EFFICIENCY, Attributes.SUBMERGED_MINING_SPEED};
 		for (Holder<Attribute> attribute : watched) {
 			AttributeInstance instance = p.getAttribute(attribute);
 			Map<String, Object> a = new LinkedHashMap<>();
@@ -1251,7 +1415,12 @@ public final class Oracle {
 				modifiers.add(m);
 			}
 			a.put("modifiers", modifiers);
-			out.put(attribute == Attributes.MAX_HEALTH ? "max_health" : "movement_speed", a);
+			String key = attribute == Attributes.MAX_HEALTH ? "max_health"
+					: attribute == Attributes.BLOCK_BREAK_SPEED ? "block_break_speed"
+					: attribute == Attributes.MINING_EFFICIENCY ? "mining_efficiency"
+					: attribute == Attributes.SUBMERGED_MINING_SPEED ? "submerged_mining_speed"
+					: "movement_speed";
+			out.put(key, a);
 		}
 		out.put("max_health_float", Integer.toHexString(Float.floatToRawIntBits(p.getMaxHealth())));
 		return out;
@@ -1292,8 +1461,25 @@ public final class Oracle {
 		s.put("bb_height", Integer.toHexString(Float.floatToRawIntBits(p.getBbHeight())));
 		s.put("input", inputBits(p.input.keyPresses));
 		s.put("attack_progress", Integer.toHexString(Float.floatToRawIntBits(p.getAttackStrengthScale(0.5F))));
+		s.put("creative_mode", p.getAbilities().instabuild);
+		s.put("game_mode", Minecraft.getInstance().gameMode.getPlayerMode().name());
+		MultiPlayerGameModeAccessor digging = (MultiPlayerGameModeAccessor) Minecraft.getInstance().gameMode;
+		s.put("destroying", digging.makoBreaking());
+		s.put("destroy_progress", Integer.toHexString(Float.floatToRawIntBits(digging.makoProgress())));
+		s.put("destroy_delay", digging.makoCooldown());
+		BlockPos destroyPos = digging.makoBreakingPos();
+		if (destroyPos != null) {
+			s.put("destroy_pos", Arrays.asList(destroyPos.getX(), destroyPos.getY(), destroyPos.getZ()));
+		}
 		if (scenario.particles) {
 			s.put("particles", String.valueOf(Minecraft.getInstance().particleEngine.countParticles()));
+		}
+		if (scenario.elytra || scenario.riptide || scenario.flight) {
+			s.put("fall_flying", p.isFallFlying());
+			s.put("spin_attack", p.isAutoSpinAttack());
+			Minecraft client = Minecraft.getInstance();
+			s.put("rockets", client.level.getEntities((Entity) null, p.getBoundingBox().inflate(8.0),
+					e -> e.getType() == EntityType.FIREWORK_ROCKET).size());
 		}
 		if (scenario.fall) {
 			s.put("fall_distance", Long.toHexString(Double.doubleToRawLongBits(p.fallDistance)));

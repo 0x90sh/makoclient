@@ -1,0 +1,116 @@
+{
+ "name": "stairs_neighbor_type_and_half",
+ "creative": true,
+ "wire": true,
+ "held_state": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "settle": 20,
+ "blocks": [
+  {
+   "from": [
+    -4,
+    3,
+    -3
+   ],
+   "to": [
+    4,
+    3,
+    8
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -1,
+    4,
+    3
+   ],
+   "to": [
+    -1,
+    4,
+    3
+   ],
+   "state": "minecraft:spruce_stairs[facing=west,half=bottom,shape=straight,waterlogged=false]"
+  },
+  {
+   "from": [
+    1,
+    4,
+    3
+   ],
+   "to": [
+    1,
+    4,
+    3
+   ],
+   "state": "minecraft:spruce_stairs[facing=east,half=top,shape=straight,waterlogged=false]"
+  }
+ ],
+ "hotbar": [
+  {
+   "slot": 0,
+   "item": "minecraft:oak_stairs",
+   "count": 64
+  }
+ ],
+ "probe": [
+  [
+   -1,
+   4,
+   2
+  ],
+  [
+   1,
+   4,
+   2
+  ]
+ ],
+ "steps": [
+  {
+   "ticks": 3,
+   "keys": ""
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 26.5651,
+   "pitch": 35.9228
+  },
+  {
+   "ticks": 1,
+   "keys": "V",
+   "yaw": 26.5651,
+   "pitch": 35.9228
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "yaw": 26.5651,
+   "pitch": 35.9228
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": -26.5651,
+   "pitch": 35.9228
+  },
+  {
+   "ticks": 1,
+   "keys": "V",
+   "yaw": -26.5651,
+   "pitch": 35.9228
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "yaw": -26.5651,
+   "pitch": 35.9228
+  }
+ ]
+}

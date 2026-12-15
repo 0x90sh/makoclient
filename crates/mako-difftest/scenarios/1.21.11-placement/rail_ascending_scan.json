@@ -1,0 +1,86 @@
+{
+ "probe": [
+  [
+   0,
+   4,
+   1
+  ]
+ ],
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 60.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -4,
+    3,
+    -3
+   ],
+   "to": [
+    4,
+    3,
+    8
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    0,
+    4,
+    1
+   ],
+   "to": [
+    0,
+    4,
+    1
+   ],
+   "state": "minecraft:rail[shape=ascending_north]"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 3,
+   "keys": ""
+  },
+  {
+   "ticks": 1,
+   "keys": "V",
+   "yaw": -0.0,
+   "pitch": 69.6769
+  },
+  {
+   "ticks": 2,
+   "keys": ""
+  },
+  {
+   "ticks": 1,
+   "keys": "V",
+   "yaw": -0.0,
+   "pitch": 58.3136
+  },
+  {
+   "ticks": 2,
+   "keys": ""
+  },
+  {
+   "ticks": 1,
+   "keys": "V",
+   "yaw": -0.0,
+   "pitch": 49.1665
+  },
+  {
+   "ticks": 2,
+   "keys": ""
+  },
+  {
+   "ticks": 4,
+   "keys": ""
+  }
+ ],
+ "wire": true,
+ "name": "rail_ascending_scan"
+}

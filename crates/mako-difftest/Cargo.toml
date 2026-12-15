@@ -9,6 +9,8 @@ publish.workspace = true
 [dev-dependencies]
 glam.workspace = true
 mako-assets.workspace = true
+mako-client.workspace = true
+mako-integrated-server.workspace = true
 mako-inventory.workspace = true
 mako-mods.workspace = true
 mako-particles.workspace = true
@@ -19,6 +21,7 @@ mako-render.workspace = true
 mako-world.workspace = true
 mako-world-v774.workspace = true
 serde_json.workspace = true
+tempfile = "3"
 
 [lints]
 workspace = true

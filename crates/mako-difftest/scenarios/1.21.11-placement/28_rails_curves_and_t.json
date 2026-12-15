@@ -1,0 +1,142 @@
+{
+ "name": "rails_curves_and_t",
+ "creative": true,
+ "wire": true,
+ "held_state": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "settle": 20,
+ "blocks": [
+  {
+   "from": [
+    -4,
+    3,
+    -3
+   ],
+   "to": [
+    4,
+    3,
+    8
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -1,
+    4,
+    1
+   ],
+   "to": [
+    -1,
+    4,
+    1
+   ],
+   "state": "minecraft:rail[shape=north_south,waterlogged=false]"
+  },
+  {
+   "from": [
+    0,
+    4,
+    2
+   ],
+   "to": [
+    0,
+    4,
+    2
+   ],
+   "state": "minecraft:rail[shape=east_west,waterlogged=false]"
+  },
+  {
+   "from": [
+    1,
+    4,
+    1
+   ],
+   "to": [
+    1,
+    4,
+    1
+   ],
+   "state": "minecraft:rail[shape=north_south,waterlogged=false]"
+  },
+  {
+   "from": [
+    2,
+    4,
+    2
+   ],
+   "to": [
+    2,
+    4,
+    2
+   ],
+   "state": "minecraft:rail[shape=east_west,waterlogged=false]"
+  }
+ ],
+ "hotbar": [
+  {
+   "slot": 0,
+   "item": "minecraft:rail",
+   "count": 64
+  }
+ ],
+ "probe": [
+  [
+   -1,
+   4,
+   2
+  ],
+  [
+   1,
+   4,
+   2
+  ]
+ ],
+ "steps": [
+  {
+   "ticks": 3,
+   "keys": ""
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 26.5651,
+   "pitch": 35.9228
+  },
+  {
+   "ticks": 1,
+   "keys": "V",
+   "yaw": 26.5651,
+   "pitch": 35.9228
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "yaw": 26.5651,
+   "pitch": 35.9228
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": -26.5651,
+   "pitch": 35.9228
+  },
+  {
+   "ticks": 1,
+   "keys": "V",
+   "yaw": -26.5651,
+   "pitch": 35.9228
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "yaw": -26.5651,
+   "pitch": 35.9228
+  }
+ ]
+}

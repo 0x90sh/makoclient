@@ -1,0 +1,45 @@
+import { Theme } from "theme.slint";
+
+/// The click area of every button: a `TouchArea` that Tab can also reach. Enter or Space presses it, and a ring
+/// shows while it has the keyboard focus (like `:focus-visible` in the web launcher). A mouse click does not take
+/// the focus, so no ring appears after a click.
+export component Pressable inherits FocusScope {
+    in property <MouseCursor> mouse-cursor: pointer;
+    in property <length> ring-radius: 8px;
+    out property <bool> has-hover: touch.has-hover;
+    out property <bool> pressed: touch.pressed;
+    property <bool> keyboard: false;
+    callback clicked;
+
+    focus-on-click: false;
+    focus-gained(reason) => {
+        if reason == FocusReason.tab-navigation {
+            root.keyboard = true;
+        } else if reason != FocusReason.window-activation {
+            root.keyboard = false;
+        }
+    }
+    key-pressed(event) => {
+        if event.text == " " || event.text == Key.Return {
+            root.clicked();
+            return accept;
+        }
+        reject
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.mouse-cursor;
+        clicked => { root.clicked(); }
+    }
+
+    if root.has-focus && root.keyboard: Rectangle {
+        x: -3px;
+        y: -3px;
+        width: root.width + 6px;
+        height: root.height + 6px;
+        border-radius: root.ring-radius + 3px;
+        border-width: 2px;
+        border-color: Theme.accent-bright;
+    }
+}

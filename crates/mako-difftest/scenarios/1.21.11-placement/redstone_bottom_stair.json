@@ -1,0 +1,67 @@
+{
+ "name": "redstone_bottom_stair",
+ "wire": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 60.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -4,
+    3,
+    -3
+   ],
+   "to": [
+    4,
+    3,
+    8
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    0,
+    3,
+    1
+   ],
+   "to": [
+    0,
+    3,
+    1
+   ],
+   "state": "minecraft:oak_stairs[facing=north,half=bottom,shape=straight,waterlogged=false]"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 3,
+   "keys": ""
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 8,
+   "keys": ""
+  }
+ ],
+ "probe": [
+  [
+   0,
+   4,
+   1
+  ]
+ ],
+ "hotbar": [
+  {
+   "slot": 0,
+   "item": "minecraft:redstone",
+   "count": 16
+  }
+ ]
+}

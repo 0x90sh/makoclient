@@ -1,0 +1,421 @@
+{
+ "scenario": "short_grass_x125_hit",
+ "version": "1.21.11",
+ "ticks": [
+  {
+   "tick": -1,
+   "x": "3fc0000000000000",
+   "y": "4010000000000000",
+   "z": "4004000000000000",
+   "motion_x": "0",
+   "motion_y": "bfb41205c28f5c29",
+   "motion_z": "0",
+   "yaw": "0",
+   "pitch": "42b40000",
+   "on_ground": true,
+   "sprinting": false,
+   "sneaking": false,
+   "collided_horizontally": false,
+   "pose": "STANDING",
+   "eye_height": "3fcf5c29",
+   "bb_width": "3f19999a",
+   "bb_height": "3fe66666",
+   "input": 0,
+   "attack_progress": "3f800000",
+   "destroying": false,
+   "destroy_progress": "0",
+   "destroy_delay": 0,
+   "bounds": [
+    "bfc6666680000000",
+    "4010000000000000",
+    "4001999998000000",
+    "3fdb333340000000",
+    "4017333330000000",
+    "4006666668000000"
+   ],
+   "last_sent": {
+    "x": "3fc0000000000000",
+    "y": "4010000000000000",
+    "z": "4004000000000000",
+    "yaw": "0",
+    "pitch": "42b40000",
+    "ticks_since_position": 9,
+    "sprinting": false,
+    "sneaking": false,
+    "on_ground": true,
+    "horizontal_collision": false,
+    "input": 0
+   },
+   "entity_id": 1,
+   "effects": [
+    {
+     "id": "minecraft:fire_resistance",
+     "amplifier": 0,
+     "duration": 999990
+    }
+   ],
+   "attributes": {
+    "movement_speed": {
+     "base": "3fb99999a0000000",
+     "value": "3fb99999a0000000",
+     "modifiers": []
+    },
+    "max_health": {
+     "base": "4034000000000000",
+     "value": "4034000000000000",
+     "modifiers": []
+    },
+    "max_health_float": "41a00000"
+   },
+   "abilities": {
+    "flying": false,
+    "allow_flying": false,
+    "invulnerable": false,
+    "creative_mode": false,
+    "fly_speed": "3d4ccccd",
+    "walk_speed": "3dcccccd"
+   },
+   "interaction_sequence": 0
+  },
+  {
+   "tick": 0,
+   "x": "3fc0000000000000",
+   "y": "4010000000000000",
+   "z": "4004000000000000",
+   "motion_x": "0",
+   "motion_y": "bfb41205c28f5c29",
+   "motion_z": "0",
+   "yaw": "0",
+   "pitch": "42b40000",
+   "on_ground": true,
+   "sprinting": false,
+   "sneaking": false,
+   "collided_horizontally": false,
+   "pose": "STANDING",
+   "eye_height": "3fcf5c29",
+   "bb_width": "3f19999a",
+   "bb_height": "3fe66666",
+   "input": 0,
+   "attack_progress": "3f800000",
+   "destroying": false,
+   "destroy_progress": "0",
+   "destroy_delay": 0,
+   "packets": [],
+   "probe": [
+    "minecraft:short_grass"
+   ],
+   "held": {
+    "item": "minecraft:stick",
+    "count": 1
+   },
+   "using": false,
+   "use_ticks": 0,
+   "food": 20
+  },
+  {
+   "tick": 1,
+   "x": "3fc0000000000000",
+   "y": "4010000000000000",
+   "z": "4004000000000000",
+   "motion_x": "0",
+   "motion_y": "bfb41205c28f5c29",
+   "motion_z": "0",
+   "yaw": "0",
+   "pitch": "42b40000",
+   "on_ground": true,
+   "sprinting": false,
+   "sneaking": false,
+   "collided_horizontally": false,
+   "pose": "STANDING",
+   "eye_height": "3fcf5c29",
+   "bb_width": "3f19999a",
+   "bb_height": "3fe66666",
+   "input": 0,
+   "attack_progress": "3f800000",
+   "destroying": false,
+   "destroy_progress": "0",
+   "destroy_delay": 0,
+   "packets": [],
+   "probe": [
+    "minecraft:short_grass"
+   ],
+   "held": {
+    "item": "minecraft:stick",
+    "count": 1
+   },
+   "using": false,
+   "use_ticks": 0,
+   "food": 20
+  },
+  {
+   "tick": 2,
+   "x": "3fc0000000000000",
+   "y": "4010000000000000",
+   "z": "4004000000000000",
+   "motion_x": "0",
+   "motion_y": "bfb41205c28f5c29",
+   "motion_z": "0",
+   "yaw": "0",
+   "pitch": "42b40000",
+   "on_ground": true,
+   "sprinting": false,
+   "sneaking": false,
+   "collided_horizontally": false,
+   "pose": "STANDING",
+   "eye_height": "3fcf5c29",
+   "bb_width": "3f19999a",
+   "bb_height": "3fe66666",
+   "input": 0,
+   "attack_progress": "3f800000",
+   "destroying": false,
+   "destroy_progress": "0",
+   "destroy_delay": 0,
+   "packets": [],
+   "probe": [
+    "minecraft:short_grass"
+   ],
+   "held": {
+    "item": "minecraft:stick",
+    "count": 1
+   },
+   "using": false,
+   "use_ticks": 0,
+   "food": 20
+  },
+  {
+   "tick": 3,
+   "x": "3fc0000000000000",
+   "y": "4010000000000000",
+   "z": "4004000000000000",
+   "motion_x": "0",
+   "motion_y": "bfb41205c28f5c29",
+   "motion_z": "0",
+   "yaw": "0",
+   "pitch": "42b40000",
+   "on_ground": true,
+   "sprinting": false,
+   "sneaking": false,
+   "collided_horizontally": false,
+   "pose": "STANDING",
+   "eye_height": "3fcf5c29",
+   "bb_width": "3f19999a",
+   "bb_height": "3fe66666",
+   "input": 0,
+   "attack_progress": "3f800000",
+   "destroying": false,
+   "destroy_progress": "0",
+   "destroy_delay": 0,
+   "packets": [
+    {
+     "type": "use_item",
+     "pos": [
+      0,
+      4,
+      2
+     ],
+     "face": 1,
+     "wire": "000000000000002004013e0000003f5000003f000000000001"
+    },
+    {
+     "type": "use",
+     "wire": "00020000000042b40000"
+    },
+    {
+     "type": "use_item",
+     "pos": [
+      0,
+      4,
+      2
+     ],
+     "face": 1,
+     "wire": "010000000000002004013e0000003f5000003f000000000003"
+    }
+   ],
+   "probe": [
+    "minecraft:short_grass"
+   ],
+   "held": {
+    "item": "minecraft:stick",
+    "count": 1
+   },
+   "using": false,
+   "use_ticks": 0,
+   "food": 20
+  },
+  {
+   "tick": 4,
+   "x": "3fc0000000000000",
+   "y": "4010000000000000",
+   "z": "4004000000000000",
+   "motion_x": "0",
+   "motion_y": "bfb41205c28f5c29",
+   "motion_z": "0",
+   "yaw": "0",
+   "pitch": "42b40000",
+   "on_ground": true,
+   "sprinting": false,
+   "sneaking": false,
+   "collided_horizontally": false,
+   "pose": "STANDING",
+   "eye_height": "3fcf5c29",
+   "bb_width": "3f19999a",
+   "bb_height": "3fe66666",
+   "input": 0,
+   "attack_progress": "3f800000",
+   "destroying": false,
+   "destroy_progress": "0",
+   "destroy_delay": 0,
+   "packets": [],
+   "probe": [
+    "minecraft:short_grass"
+   ],
+   "held": {
+    "item": "minecraft:stick",
+    "count": 1
+   },
+   "using": false,
+   "use_ticks": 0,
+   "food": 20
+  },
+  {
+   "tick": 5,
+   "x": "3fc0000000000000",
+   "y": "4010000000000000",
+   "z": "4004000000000000",
+   "motion_x": "0",
+   "motion_y": "bfb41205c28f5c29",
+   "motion_z": "0",
+   "yaw": "0",
+   "pitch": "42b40000",
+   "on_ground": true,
+   "sprinting": false,
+   "sneaking": false,
+   "collided_horizontally": false,
+   "pose": "STANDING",
+   "eye_height": "3fcf5c29",
+   "bb_width": "3f19999a",
+   "bb_height": "3fe66666",
+   "input": 0,
+   "attack_progress": "3f800000",
+   "destroying": false,
+   "destroy_progress": "0",
+   "destroy_delay": 0,
+   "packets": [],
+   "probe": [
+    "minecraft:short_grass"
+   ],
+   "held": {
+    "item": "minecraft:stick",
+    "count": 1
+   },
+   "using": false,
+   "use_ticks": 0,
+   "food": 20
+  },
+  {
+   "tick": 6,
+   "x": "3fc0000000000000",
+   "y": "4010000000000000",
+   "z": "4004000000000000",
+   "motion_x": "0",
+   "motion_y": "bfb41205c28f5c29",
+   "motion_z": "0",
+   "yaw": "0",
+   "pitch": "42b40000",
+   "on_ground": true,
+   "sprinting": false,
+   "sneaking": false,
+   "collided_horizontally": false,
+   "pose": "STANDING",
+   "eye_height": "3fcf5c29",
+   "bb_width": "3f19999a",
+   "bb_height": "3fe66666",
+   "input": 0,
+   "attack_progress": "3f800000",
+   "destroying": false,
+   "destroy_progress": "0",
+   "destroy_delay": 0,
+   "packets": [],
+   "probe": [
+    "minecraft:short_grass"
+   ],
+   "held": {
+    "item": "minecraft:stick",
+    "count": 1
+   },
+   "using": false,
+   "use_ticks": 0,
+   "food": 20
+  },
+  {
+   "tick": 7,
+   "x": "3fc0000000000000",
+   "y": "4010000000000000",
+   "z": "4004000000000000",
+   "motion_x": "0",
+   "motion_y": "bfb41205c28f5c29",
+   "motion_z": "0",
+   "yaw": "0",
+   "pitch": "42b40000",
+   "on_ground": true,
+   "sprinting": false,
+   "sneaking": false,
+   "collided_horizontally": false,
+   "pose": "STANDING",
+   "eye_height": "3fcf5c29",
+   "bb_width": "3f19999a",
+   "bb_height": "3fe66666",
+   "input": 0,
+   "attack_progress": "3f800000",
+   "destroying": false,
+   "destroy_progress": "0",
+   "destroy_delay": 0,
+   "packets": [],
+   "probe": [
+    "minecraft:short_grass"
+   ],
+   "held": {
+    "item": "minecraft:stick",
+    "count": 1
+   },
+   "using": false,
+   "use_ticks": 0,
+   "food": 20
+  },
+  {
+   "tick": 8,
+   "x": "3fc0000000000000",
+   "y": "4010000000000000",
+   "z": "4004000000000000",
+   "motion_x": "0",
+   "motion_y": "bfb41205c28f5c29",
+   "motion_z": "0",
+   "yaw": "0",
+   "pitch": "42b40000",
+   "on_ground": true,
+   "sprinting": false,
+   "sneaking": false,
+   "collided_horizontally": false,
+   "pose": "STANDING",
+   "eye_height": "3fcf5c29",
+   "bb_width": "3f19999a",
+   "bb_height": "3fe66666",
+   "input": 0,
+   "attack_progress": "3f800000",
+   "destroying": false,
+   "destroy_progress": "0",
+   "destroy_delay": 0,
+   "packets": [],
+   "probe": [
+    "minecraft:short_grass"
+   ],
+   "held": {
+    "item": "minecraft:stick",
+    "count": 1
+   },
+   "using": false,
+   "use_ticks": 0,
+   "food": 20
+  }
+ ]
+}

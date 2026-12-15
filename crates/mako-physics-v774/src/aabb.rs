@@ -34,6 +34,17 @@ impl Aabb {
         }
     }
 
+    pub fn union(&self, other: &Aabb) -> Self {
+        Self {
+            min_x: self.min_x.min(other.min_x),
+            min_y: self.min_y.min(other.min_y),
+            min_z: self.min_z.min(other.min_z),
+            max_x: self.max_x.max(other.max_x),
+            max_y: self.max_y.max(other.max_y),
+            max_z: self.max_z.max(other.max_z),
+        }
+    }
+
     pub fn offset(&self, dx: f64, dy: f64, dz: f64) -> Self {
         Self {
             min_x: self.min_x + dx,

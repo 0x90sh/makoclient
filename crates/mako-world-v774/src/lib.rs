@@ -30,7 +30,7 @@ pub use motion::{EntityPose, Motion, MotionEvent, Motions, TICK_SECONDS, wrap_de
 pub use registry::{
     BlockEntry, BlockRegistry, BlockRenderClass, BlockStateInfo, EntityTypeEntry,
     EntityTypeRegistry, ItemEntry, ItemRegistry, RegistryError, RegistryLookups, ReportNames,
-    SoundEventRegistry,
+    SoundEventRegistry, placed_block_name,
 };
 pub use tool::{BlockSet, Tool, ToolRule};
 pub use ui_state::{
@@ -504,6 +504,11 @@ impl World {
             },
         );
         Ok(())
+    }
+
+    #[doc(hidden)]
+    pub fn insert_column(&mut self, x: i32, z: i32, column: Column) {
+        self.columns.insert((x, z), column);
     }
 
     pub fn unload(&mut self, x: i32, z: i32) -> bool {

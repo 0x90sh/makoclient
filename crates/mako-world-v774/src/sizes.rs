@@ -189,6 +189,83 @@ pub fn entity_size(name: &str) -> Option<EntitySize> {
         .map(|index| SIZES[index].1)
 }
 
+/// Width/height factor for a baby hitbox. The `babyprobe_*` center rays pin the
+/// width factors, and the `babyheight_*_accept/reject` rays pin the same factors
+/// vertically within 0.01 blocks: most babies use one half, armadillos 0.6,
+/// camels 0.45, dolphins 0.65, turtles 0.3 and happy ghasts 0.2375. The frog,
+/// parrot and zombie-nautilus probes keep adult dimensions for a baby target.
+pub fn baby_hitbox_scale(name: &str) -> f32 {
+    match name.strip_prefix("minecraft:").unwrap_or(name) {
+        "armadillo" => 0.6,
+        "camel" | "camel_husk" => 0.45,
+        "dolphin" => 0.65,
+        "happy_ghast" => 0.2375,
+        "turtle" => 0.3,
+        "frog" | "parrot" | "zombie_nautilus" => 1.0,
+        _ => 0.5,
+    }
+}
+
+/// The entity metadata index whose boolean marks a baby of this type, from the
+/// 1.21.11 Java Edition protocol/Entity metadata page: Ageable Mob and Zombie/Zoglin
+/// use index 16, while Piglin uses index 17. Types outside these families reuse those
+/// indexes for unrelated state, so target hitboxes must not treat the boolean generically.
+pub fn baby_metadata_index(name: &str) -> Option<u8> {
+    let short = name.strip_prefix("minecraft:").unwrap_or(name);
+    if short == "piglin" {
+        return Some(17);
+    }
+    matches!(
+        short,
+        "armadillo"
+            | "axolotl"
+            | "bee"
+            | "camel"
+            | "camel_husk"
+            | "cat"
+            | "chicken"
+            | "cow"
+            | "dolphin"
+            | "donkey"
+            | "drowned"
+            | "fox"
+            | "frog"
+            | "glow_squid"
+            | "goat"
+            | "happy_ghast"
+            | "hoglin"
+            | "horse"
+            | "husk"
+            | "llama"
+            | "mooshroom"
+            | "mule"
+            | "nautilus"
+            | "ocelot"
+            | "panda"
+            | "parrot"
+            | "pig"
+            | "polar_bear"
+            | "rabbit"
+            | "sheep"
+            | "skeleton_horse"
+            | "sniffer"
+            | "squid"
+            | "strider"
+            | "trader_llama"
+            | "turtle"
+            | "villager"
+            | "wandering_trader"
+            | "wolf"
+            | "zoglin"
+            | "zombie"
+            | "zombie_horse"
+            | "zombie_nautilus"
+            | "zombie_villager"
+            | "zombified_piglin"
+    )
+    .then_some(16)
+}
+
 /// Whether an entity of this type pushes the player when their boxes
 /// overlap: mobs, players, boats and minecarts. Items, orbs, projectiles,
 /// hanging entities and armour stands do not (armour stands checked in the
@@ -212,9 +289,37 @@ pub fn pushes_player(name: &str) -> bool {
     entity_size(short).is_some_and(|size| size.pickable)
 }
 
+/// Whether an entity type is a living entity: players, mobs and armour stands, not vehicles,
+/// hanging entities, projectiles or items.
+pub fn is_living(name: &str) -> bool {
+    let short = name.strip_prefix("minecraft:").unwrap_or(name);
+    short == "armor_stand"
+        || (pushes_player(short)
+            && !short.ends_with("boat")
+            && !short.ends_with("raft")
+            && !short.ends_with("minecart"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_players_mobs_and_stands_are_living() {
+        for name in ["minecraft:player", "pig", "armor_stand", "zombie"] {
+            assert!(is_living(name), "{name}");
+        }
+        for name in [
+            "oak_boat",
+            "bamboo_raft",
+            "chest_minecart",
+            "item",
+            "arrow",
+            "painting",
+        ] {
+            assert!(!is_living(name), "{name}");
+        }
+    }
 
     #[test]
     fn mobs_players_and_vehicles_push_but_items_and_stands_do_not() {
@@ -235,6 +340,15 @@ mod tests {
     #[test]
     fn table_is_sorted_for_the_binary_search() {
         assert!(SIZES.windows(2).all(|pair| pair[0].0 < pair[1].0));
+    }
+
+    #[test]
+    fn baby_metadata_index_is_family_specific() {
+        assert_eq!(baby_metadata_index("minecraft:zombie"), Some(16));
+        assert_eq!(baby_metadata_index("chicken"), Some(16));
+        assert_eq!(baby_metadata_index("piglin"), Some(17));
+        assert_eq!(baby_metadata_index("ghast"), None);
+        assert_eq!(baby_metadata_index("allay"), None);
     }
 
     #[test]
