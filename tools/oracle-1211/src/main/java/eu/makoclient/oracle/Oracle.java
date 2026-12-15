@@ -1113,8 +1113,46 @@ public final class Oracle {
 				v.put("step_height", bits(living.getAttributeValue(Attributes.STEP_HEIGHT)));
 			}
 			v.put("health", Integer.toHexString(Float.floatToRawIntBits(living.getHealth())));
+			walkAnimation(living, v);
 		}
+		syncedData(e, v);
 		return v;
+	}
+
+	/**
+	 * The walk animation of a living vehicle (some mounts move their seat with it), as raw
+	 * float bits. Read by name so a renamed field only drops the entry.
+	 */
+	private static void walkAnimation(LivingEntity living, Map<String, Object> v) {
+		try {
+			Object walk = LivingEntity.class.getField("walkAnimation").get(living);
+			float position = (Float) walk.getClass().getMethod("position").invoke(walk);
+			float speed = (Float) walk.getClass().getMethod("speed").invoke(walk);
+			v.put("walk_position", Integer.toHexString(Float.floatToRawIntBits(position)));
+			v.put("walk_speed", Integer.toHexString(Float.floatToRawIntBits(speed)));
+		} catch (ReflectiveOperationException | RuntimeException ignored) {
+			// Not recorded.
+		}
+	}
+
+	/** The vehicle's synced entity data that differs from the defaults, as text by id. */
+	private static void syncedData(Entity e, Map<String, Object> v) {
+		try {
+			Object data = e.getEntityData();
+			Object values = data.getClass().getMethod("getNonDefaultValues").invoke(data);
+			if (!(values instanceof List<?> list)) {
+				return;
+			}
+			Map<String, Object> out = new LinkedHashMap<>();
+			for (Object value : list) {
+				int id = (Integer) value.getClass().getMethod("id").invoke(value);
+				Object inner = value.getClass().getMethod("value").invoke(value);
+				out.put(Integer.toString(id), String.valueOf(inner));
+			}
+			v.put("data", out);
+		} catch (ReflectiveOperationException | RuntimeException ignored) {
+			// Not recorded.
+		}
 	}
 
 	/** The vehicle state with its id and type, for traces of a rider. */

@@ -1,0 +1,65 @@
+{
+ "name": "ride_horse_jump",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "settle": 30,
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    60
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "mount": {
+  "type": "mob",
+  "name": "minecraft:horse",
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "saddled": true,
+  "tamed": true
+ },
+ "steps": [
+  {
+   "ticks": 10,
+   "keys": ""
+  },
+  {
+   "ticks": 5,
+   "keys": "J"
+  },
+  {
+   "ticks": 25,
+   "keys": ""
+  },
+  {
+   "ticks": 15,
+   "keys": "J"
+  },
+  {
+   "ticks": 30,
+   "keys": ""
+  },
+  {
+   "ticks": 30,
+   "keys": "J"
+  },
+  {
+   "ticks": 30,
+   "keys": ""
+  }
+ ]
+}
