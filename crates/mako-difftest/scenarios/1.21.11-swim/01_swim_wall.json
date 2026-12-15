@@ -1,0 +1,102 @@
+{
+ "name": "swim_wall",
+ "start": {
+  "x": 0.5,
+  "y": 5.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "swim": true,
+ "fall": true,
+ "blocks": [
+  {
+   "from": [
+    -4,
+    3,
+    -4
+   ],
+   "to": [
+    4,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -4,
+    4,
+    -4
+   ],
+   "to": [
+    -4,
+    8,
+    12
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    4,
+    4,
+    -4
+   ],
+   "to": [
+    4,
+    8,
+    12
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -3,
+    4,
+    -3
+   ],
+   "to": [
+    3,
+    6,
+    11
+   ],
+   "state": "minecraft:water[level=0]"
+  },
+  {
+   "from": [
+    -4,
+    4,
+    -4
+   ],
+   "to": [
+    4,
+    9,
+    -4
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -4,
+    4,
+    12
+   ],
+   "to": [
+    4,
+    9,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 80,
+   "keys": "WR"
+  },
+  {
+   "ticks": 20,
+   "keys": ""
+  }
+ ]
+}

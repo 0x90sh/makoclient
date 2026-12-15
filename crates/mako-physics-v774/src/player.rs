@@ -197,6 +197,9 @@ pub struct Player {
     /// The local spin attack counter, 20 at a Riptide release.
     pub spin_ticks: u8,
     pub in_water: bool,
+    /// The eyes were under water at the last refresh; the swim start reads it one tick late.
+    pub eyes_in_water: bool,
+    eyes_seen: bool,
     pub in_lava: bool,
     pub in_cobweb: bool,
     pub in_powder_snow: bool,
@@ -211,6 +214,7 @@ pub struct Player {
     pub use_effects: UseEffects,
     pub sent: SentState,
     jump_was_down: bool,
+    sneak_was_down: bool,
     /// How far the last move went up or down, after collisions.
     move_dy: f64,
 }
@@ -236,6 +240,8 @@ impl Player {
             spin_attack: false,
             spin_ticks: 0,
             in_water: false,
+            eyes_in_water: false,
+            eyes_seen: false,
             in_lava: false,
             in_cobweb: false,
             in_powder_snow: false,
@@ -249,6 +255,7 @@ impl Player {
             use_effects: UseEffects::DEFAULT,
             sent: SentState::at(x, y, z, yaw, pitch),
             jump_was_down: false,
+            sneak_was_down: false,
             move_dy: 0.0,
         }
     }
@@ -474,28 +481,32 @@ impl Player {
             self.fall_flying = false;
         }
 
-        let want_crouch = !self.abilities.flying
-            && !self.swimming
-            && !self.fall_flying
-            && (input.shift || !self.can_fit_pose(Pose::Standing, world));
-        self.crouching = want_crouch;
-
-        let eye = world.block_physics(
-            floor_double(self.position[0]),
-            floor_double(self.position[1] + f64::from(self.eye_height())),
-            floor_double(self.position[2]),
-        );
-        let eye_in_water = matches!(
-            eye.kind,
-            BlockKind::Water | BlockKind::BubbleColumnUp | BlockKind::BubbleColumnDown
-        );
-        self.swimming = if self.swimming {
+        let eyes_before = self.eyes_in_water;
+        let first_tick = !self.eyes_seen;
+        self.refresh_eyes_in_water(world);
+        self.eyes_seen = true;
+        let under_water = self.in_water
+            && if first_tick {
+                self.eyes_in_water
+            } else {
+                eyes_before
+            };
+        self.swimming = if self.abilities.flying {
+            false
+        } else if self.swimming {
             self.sprinting && self.in_water
         } else {
-            self.sprinting && self.in_water && eye_in_water
+            self.sprinting && under_water && self.feet_in_water(world)
         };
 
-        self.update_sprinting(input);
+        self.crouching = !self.abilities.flying
+            && !self.swimming
+            && !self.fall_flying
+            && self.can_fit_pose(Pose::Crouching, world)
+            && (self.sneak_was_down || !self.can_fit_pose(Pose::Standing, world));
+        self.sneak_was_down = input.shift;
+
+        self.update_sprinting(input, under_water);
 
         let jump_pressed = input.jump && !self.jump_was_down;
         self.jump_was_down = input.jump;
@@ -515,7 +526,7 @@ impl Player {
                 forward *= self.use_effects.speed_multiplier;
                 strafe *= self.use_effects.speed_multiplier;
             }
-            if prev_pose == Pose::Crouching {
+            if self.crouching || (self.pose == Pose::Swimming && !self.in_water) {
                 let factor = self.attributes.sneaking_speed as f32;
                 forward *= factor;
                 strafe *= factor;
@@ -537,6 +548,9 @@ impl Player {
             self.velocity[1] = 0.0;
         }
 
+        if self.in_water && input.shift && !self.abilities.flying {
+            self.velocity[1] -= 0.03999999910593033;
+        }
         self.handle_jump(input, world);
 
         // Slow falling while moving down resets the fall distance each tick
@@ -570,21 +584,26 @@ impl Player {
             }
         }
 
-        self.pose = if self.swimming {
-            Pose::Swimming
-        } else if self.fall_flying && self.can_fit_pose(Pose::FallFlying, world) {
-            Pose::FallFlying
-        } else if self.spin_attack && self.can_fit_pose(Pose::SpinAttack, world) {
-            Pose::SpinAttack
-        } else if self.crouching && self.can_fit_pose(Pose::Crouching, world) {
-            Pose::Crouching
-        } else if self.can_fit_pose(Pose::Standing, world) && !self.crouching {
-            Pose::Standing
-        } else if self.can_fit_pose(Pose::Crouching, world) {
-            Pose::Crouching
-        } else {
-            Pose::Swimming
-        };
+        if self.can_fit_pose(Pose::Swimming, world) {
+            let wanted = if self.swimming {
+                Pose::Swimming
+            } else if self.fall_flying {
+                Pose::FallFlying
+            } else if self.spin_attack {
+                Pose::SpinAttack
+            } else if input.shift && !self.abilities.flying {
+                Pose::Crouching
+            } else {
+                Pose::Standing
+            };
+            self.pose = if self.can_fit_pose(wanted, world) {
+                wanted
+            } else if self.can_fit_pose(Pose::Crouching, world) {
+                Pose::Crouching
+            } else {
+                Pose::Swimming
+            };
+        }
 
         let move_packet = self.build_move_packet();
         TickOutput {
@@ -601,30 +620,72 @@ impl Player {
     /// Using an item keeps a sprint from starting (unless its `use_effects`
     /// allow sprinting), but a running sprint goes on: the 1.21.11 traces
     /// `eat_sprint` and `shield_sprint` keep sprinting through the use.
-    fn blocks_sprint_start(&self, input: Input) -> bool {
-        (input.using_item && !self.use_effects.can_sprint) || self.crouching
+    fn blocks_sprint_start(&self, input: Input, under_water: bool) -> bool {
+        (input.using_item && !self.use_effects.can_sprint)
+            || ((self.crouching || (self.pose == Pose::Swimming && !self.in_water)) && !under_water)
     }
 
-    fn update_sprinting(&mut self, input: Input) {
+    fn update_sprinting(&mut self, input: Input, under_water: bool) {
         let has_food = self.food_level > 6 || self.abilities.may_fly;
+        let shallow = self.in_water && !under_water && !self.abilities.flying;
+        let wall = self.prev_horizontal_collision && !self.swimming;
         if input.sprint
             && input.has_forward_impulse()
-            && !self.blocks_sprint_start(input)
+            && !self.blocks_sprint_start(input, under_water)
             && has_food
-            && !self.prev_horizontal_collision
+            && !wall
+            && !shallow
             && self.effects.blindness == 0
         {
             self.sprinting = true;
         }
-        if self.sprinting
-            && (!input.has_forward_impulse()
+        if !self.sprinting {
+            return;
+        }
+        let stop = if self.swimming {
+            !has_food
+                || self.effects.blindness > 0
+                || !self.in_water
+                || (!input.has_forward_impulse() && !self.on_ground && !input.shift)
+        } else {
+            !input.has_forward_impulse()
                 || self.crouching
                 || !has_food
-                || self.prev_horizontal_collision
-                || self.effects.blindness > 0)
-        {
+                || wall
+                || self.effects.blindness > 0
+                || shallow
+        };
+        if stop {
             self.sprinting = false;
         }
+    }
+
+    fn refresh_eyes_in_water(&mut self, world: &impl CollisionWorld) {
+        let eye_y = self.position[1] + f64::from(self.eye_height());
+        let (x, y, z) = (
+            floor_double(self.position[0]),
+            floor_double(eye_y),
+            floor_double(self.position[2]),
+        );
+        let kind = world.block_physics(x, y, z).kind;
+        self.eyes_in_water = matches!(
+            kind,
+            BlockKind::Water | BlockKind::BubbleColumnUp | BlockKind::BubbleColumnDown
+        ) && (world.block_physics(x, y + 1, z).kind == kind
+            || eye_y < f64::from(y) + f64::from(8.0f32 / 9.0f32));
+    }
+
+    fn feet_in_water(&self, world: &impl CollisionWorld) -> bool {
+        matches!(
+            world
+                .block_physics(
+                    floor_double(self.position[0]),
+                    floor_double(self.position[1]),
+                    floor_double(self.position[2]),
+                )
+                .kind,
+            BlockKind::Water | BlockKind::BubbleColumnUp | BlockKind::BubbleColumnDown
+        )
     }
 
     fn scan_mediums(&mut self, world: &impl CollisionWorld) {
@@ -790,6 +851,9 @@ impl Player {
                     self.velocity[1] - sink
                 };
             }
+            if res.horizontal_collision && self.can_hop_out_of_fluid(world) {
+                self.velocity[1] = 0.30000001192092896;
+            }
             return support.kind;
         }
 
@@ -852,7 +916,7 @@ impl Player {
         }
 
         let pre_vy = self.velocity[1];
-        let check_edge = self.on_ground && self.crouching && self.velocity[1] <= 0.0;
+        let check_edge = self.on_ground && input.shift && self.velocity[1] <= 0.0;
         let res = self.move_and_collide(world, check_edge);
 
         if self.on_climbable && (res.horizontal_collision || input.jump) {
@@ -1039,6 +1103,29 @@ impl Player {
             }
             _ => {}
         }
+    }
+
+    /// Whether the box moved on by the leftover velocity and 0.6 above where this tick's move
+    /// ended is free of blocks and of any liquid, the ledge hop out of the water.
+    fn can_hop_out_of_fluid(&self, world: &impl CollisionWorld) -> bool {
+        let shifted = self.aabb().offset(
+            self.velocity[0],
+            self.velocity[1] + 0.6000000238418579 - self.move_dy,
+            self.velocity[2],
+        );
+        if has_collision(&shifted, world) {
+            return false;
+        }
+        for y in floor_double(shifted.min_y)..=floor_double(shifted.max_y) {
+            for z in floor_double(shifted.min_z)..=floor_double(shifted.max_z) {
+                for x in floor_double(shifted.min_x)..=floor_double(shifted.max_x) {
+                    if world.block_physics(x, y, z).is_liquid() {
+                        return false;
+                    }
+                }
+            }
+        }
+        true
     }
 
     fn touching_honey(&self, world: &impl CollisionWorld) -> bool {

@@ -1,0 +1,132 @@
+{
+ "name": "water_tunnel_sneak",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": -6.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "swim": true,
+ "fall": true,
+ "blocks": [
+  {
+   "from": [
+    -4,
+    3,
+    -10
+   ],
+   "to": [
+    4,
+    3,
+    30
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -4,
+    4,
+    -10
+   ],
+   "to": [
+    -4,
+    9,
+    30
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    4,
+    4,
+    -10
+   ],
+   "to": [
+    4,
+    9,
+    30
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -3,
+    4,
+    -9
+   ],
+   "to": [
+    3,
+    6,
+    2
+   ],
+   "state": "minecraft:water[level=0]"
+  },
+  {
+   "from": [
+    -3,
+    4,
+    3
+   ],
+   "to": [
+    3,
+    4,
+    20
+   ],
+   "state": "minecraft:water[level=0]"
+  },
+  {
+   "from": [
+    -3,
+    5,
+    3
+   ],
+   "to": [
+    3,
+    5,
+    20
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -4,
+    4,
+    21
+   ],
+   "to": [
+    4,
+    9,
+    21
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -4,
+    4,
+    -10
+   ],
+   "to": [
+    4,
+    9,
+    -10
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 20,
+   "keys": "WR"
+  },
+  {
+   "ticks": 80,
+   "keys": "WN"
+  },
+  {
+   "ticks": 10,
+   "keys": ""
+  }
+ ]
+}
