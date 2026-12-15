@@ -1,6 +1,7 @@
 import { Theme, ThemeArt, ThemeParticles, ParticleShape } from "../theme.slint";
 import { ParticleLayer } from "../particles.slint";
 import { Pressable } from "../pressable.slint";
+import { ChangelogState } from "../changelog.slint";
 
 export enum LaunchPhase { idle, starting, running }
 
@@ -57,7 +58,6 @@ export global PlayState {
     callback recheck-beta();
     callback open-settings();
     callback view-log();
-    callback open-changelog();
     callback cancel-download();
     callback retry-download();
 }
@@ -912,7 +912,7 @@ export component PlayPage inherits Rectangle {
                 x: parent.width - 1.125 * Theme.rem - self.width;
                 y: Theme.rem;
                 label: "Changelog";
-                clicked => { PlayState.open-changelog(); }
+                clicked => { ChangelogState.open = true; }
             }
 
             Rectangle {
@@ -927,8 +927,8 @@ export component PlayPage inherits Rectangle {
 
                 Text {
                     text: "Coming soon";
-                    color: Theme.muted;
-                    font-size: 0.75 * Theme.rem;
+                    color: Theme.soft;
+                    font-size: Theme.rem;
                     font-weight: Theme.semibold;
                     horizontal-alignment: center;
                     vertical-alignment: center;

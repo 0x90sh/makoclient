@@ -10,8 +10,11 @@ mod settings;
 
 use std::sync::Arc;
 
+use slint::ComponentHandle;
+
 use crate::appearance::Appearance;
 use crate::launcher::Handle;
+use crate::ui::ChangelogState;
 use crate::{AppWindow, Page};
 
 const ALL: [(&str, Page); 5] = [
@@ -56,6 +59,11 @@ pub fn fixture(app: &AppWindow, page: Page, state: &str) -> anyhow::Result<()> {
         Page::Play if state == "consent" => {
             play::fixture(app, "signed-in")?;
             consent::fixture(app);
+            Ok(())
+        }
+        Page::Play if state == "changelog" => {
+            play::fixture(app, "signed-in")?;
+            app.global::<ChangelogState>().set_open(true);
             Ok(())
         }
         Page::Play if state.starts_with("import-") => import::fixture(app, state),
