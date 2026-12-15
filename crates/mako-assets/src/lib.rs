@@ -913,6 +913,12 @@ impl VersionJar {
 pub const CLOUDS_TEXTURE: &str = "assets/minecraft/textures/environment/clouds.png";
 pub const UNDERWATER_TEXTURE: &str = "assets/minecraft/textures/misc/underwater.png";
 
+fn parse_frame_ticks(meta: &[u8]) -> Option<u64> {
+    let meta: serde_json::Value = serde_json::from_slice(meta).ok()?;
+    let ticks = meta.get("animation")?.get("frametime")?.as_u64()?;
+    Some(ticks.max(1))
+}
+
 impl VersionJar {
     pub fn cloud_texture(&mut self) -> Result<Image> {
         decode_png(&self.read(CLOUDS_TEXTURE)?)
@@ -935,6 +941,23 @@ impl VersionJar {
                 .map_err(|e| log::warn!("cannot load {path}: {e}"))
                 .ok()
         })
+    }
+
+    /// One of the two animated fire strips of 1.21.x (`0` or `1`) and how many ticks each
+    /// frame lasts.
+    pub fn fire_texture(&mut self, index: u8) -> Option<(Image, u64)> {
+        let path = format!("assets/minecraft/textures/block/fire_{index}.png");
+        let image = self
+            .read(&path)
+            .and_then(|bytes| decode_png(&bytes))
+            .map_err(|e| log::warn!("cannot load {path}: {e}"))
+            .ok()?;
+        let frame_ticks = self
+            .read(&format!("{path}.mcmeta"))
+            .ok()
+            .and_then(|bytes| parse_frame_ticks(&bytes))
+            .unwrap_or(1);
+        Some((image, frame_ticks))
     }
 
     pub fn shadow_texture(&mut self) -> Result<Image> {
@@ -1082,6 +1105,20 @@ mod tests {
     use std::sync::atomic::{AtomicU32, Ordering};
 
     use super::*;
+
+    #[test]
+    fn the_fire_frame_time_comes_from_the_animation_file() {
+        assert_eq!(
+            parse_frame_ticks(br#"{"animation":{"frametime":2}}"#),
+            Some(2)
+        );
+        assert_eq!(
+            parse_frame_ticks(br#"{"animation":{"frametime":0}}"#),
+            Some(1)
+        );
+        assert_eq!(parse_frame_ticks(br#"{"animation":{}}"#), None);
+        assert_eq!(parse_frame_ticks(b"not json"), None);
+    }
 
     fn encode(
         w: u32,

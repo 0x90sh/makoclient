@@ -30,6 +30,7 @@ use mako_protocol::v774::play::serverbound::{
 };
 use mako_protocol::v774::session::PlayEvent;
 use mako_protocol::v774::slot::{DataComponent, Slot};
+use mako_render::first_person::Bobbing;
 use mako_world_v774::{
     AttributeInstance, ItemRegistry, RegistryLookups, ReportNames, Team, Tool, World,
     placed_block_name, player_inventory_slot_to_menu_index, sizes,
@@ -37,6 +38,7 @@ use mako_world_v774::{
 use rustc_hash::{FxHashMap, FxHashSet};
 use serde_json::Value;
 
+use crate::v774_bob::{BobTick, ViewBob};
 use crate::v774_item_use::{self, HeldUse};
 
 const TICK_SECONDS: f32 = 0.05;
@@ -64,6 +66,7 @@ const SPRINTING_MODIFIER: &str = "minecraft:sprinting";
 const LIVING_FLAG_HAND_ACTIVE: u8 = 0x01;
 const LIVING_FLAG_SPIN_ATTACK: u8 = 0x04;
 /// Shared entity flags bit 7: gliding with an elytra.
+const SHARED_FLAG_ON_FIRE: u8 = 0x01;
 const SHARED_FLAG_GLIDING: u8 = 0x80;
 /// Entity data index of the entity a firework rocket is attached to.
 const ROCKET_ATTACHED_TO: u8 = 9;
@@ -418,6 +421,8 @@ pub struct LocalPlayer {
     /// Boats near the player, solid to it like blocks (it stands on one after getting off).
     vehicle_boxes: Vec<Aabb>,
     riding: Option<Riding>,
+    on_fire: bool,
+    view_bob: ViewBob,
     steps: StepTracker,
     motion_scratch: Vec<MotionKind>,
     motion_sounds: Vec<MotionSound>,
@@ -709,6 +714,8 @@ impl LocalPlayer {
             in_rain: false,
             vehicle_boxes: Vec::new(),
             riding: None,
+            on_fire: false,
+            view_bob: ViewBob::default(),
             steps: StepTracker::new(),
             motion_scratch: Vec::new(),
             motion_sounds: Vec::new(),
@@ -938,6 +945,18 @@ impl LocalPlayer {
         self.air
     }
 
+    /// The view bob for this frame, before the View Bobbing option applies.
+    pub fn bobbing(&self) -> Bobbing {
+        self.view_bob
+            .sample((self.clock / TICK_SECONDS).clamp(0.0, 1.0))
+    }
+
+    /// Whether the fire overlay covers the view: the server says the player burns and the
+    /// player is no spectator. Fire resistance does not hide it.
+    pub fn fire_overlay(&self) -> bool {
+        self.on_fire && self.game_mode != GAME_MODE_SPECTATOR
+    }
+
     pub fn frozen_ticks(&self) -> i32 {
         self.frozen_ticks
     }
@@ -1082,6 +1101,7 @@ impl LocalPlayer {
             match (entry.index, &entry.value) {
                 (METADATA_SHARED_FLAGS, EntityDataValue::Byte(flags)) => {
                     self.player.fall_flying = (*flags as u8) & SHARED_FLAG_GLIDING != 0;
+                    self.on_fire = (*flags as u8) & SHARED_FLAG_ON_FIRE != 0;
                 }
                 (METADATA_AIR_SUPPLY, EntityDataValue::Int(air)) => self.air = *air,
                 (METADATA_FROZEN_TICKS, EntityDataValue::Int(ticks)) => self.frozen_ticks = *ticks,
@@ -1906,6 +1926,17 @@ impl LocalPlayer {
         } else {
             self.walk_tick(input, world, moving, out);
         }
+        let [x, _, z] = self.player.position;
+        let [from_x, _, from_z] = self.previous;
+        let [vx, _, vz] = self.player.velocity;
+        self.view_bob.tick(BobTick {
+            moved: (x - from_x).hypot(z - from_z),
+            speed: vx.hypot(vz),
+            on_ground: self.player.on_ground,
+            swimming: self.player.swimming,
+            dead: self.dead,
+            riding: self.riding.is_some(),
+        });
     }
 
     /// A tick on a vehicle. A steered boat moves first and sends its paddles; the rider sends
@@ -2907,6 +2938,32 @@ mod tests {
         };
         assert!(!local.apply_event(&PlayEvent::SetEntityData(foreign), &mut out));
         assert_eq!(local.air_supply(), 140);
+    }
+
+    #[test]
+    fn the_fire_overlay_follows_the_burning_flag_even_with_fire_resistance() {
+        use mako_protocol::v774::metadata::EntityDataEntry;
+        let mut local = hud_state();
+        let mut out = Vec::new();
+        let flags = |bits: i8| SetEntityData {
+            entity_id: 5,
+            entries: vec![EntityDataEntry {
+                index: METADATA_SHARED_FLAGS,
+                value: EntityDataValue::Byte(bits),
+            }],
+        };
+        assert!(!local.fire_overlay());
+        local.apply_event(
+            &PlayEvent::MobEffect(effect_packet(11, 600, 0x04)),
+            &mut out,
+        );
+        local.apply_event(&PlayEvent::SetEntityData(flags(0x01)), &mut out);
+        assert!(local.fire_overlay());
+        local.apply_event(&PlayEvent::SetEntityData(flags(0x02)), &mut out);
+        assert!(!local.fire_overlay());
+        local.apply_event(&PlayEvent::SetEntityData(flags(0x01)), &mut out);
+        local.game_mode = GAME_MODE_SPECTATOR;
+        assert!(!local.fire_overlay());
     }
 
     #[test]

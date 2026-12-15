@@ -6,7 +6,7 @@ use std::collections::HashMap;
 
 use glam::Mat4;
 use mako_assets::{HELD_ATLAS, HeldSprite};
-use mako_render::first_person::HandPose;
+use mako_render::first_person::{Bobbing, HandPose};
 use mako_render::v774::hand::{arm_quads, display_matrix, held_quads};
 use mako_render::v774::{EntityMeshV774, MobQuad};
 use mako_world::SkinModel;
@@ -51,6 +51,7 @@ pub struct HandScene<'a> {
     pub brightness: f32,
     pub yaw: f32,
     pub pitch: f32,
+    pub bobbing: Bobbing,
 }
 
 /// A texture the renderer has to write into the entity sheet.
@@ -91,6 +92,7 @@ impl Hand {
         let pose = HandPose {
             swing: self.swing.progress(),
             pitch: scene.pitch,
+            bobbing: scene.bobbing,
             ..HandPose::default()
         };
         let light = pose.light(scene.yaw);
@@ -178,6 +180,7 @@ mod tests {
             brightness: 1.0,
             yaw: 0.0,
             pitch: 0.0,
+            bobbing: Bobbing::default(),
         }
     }
 
