@@ -51,7 +51,7 @@ export component Button inherits Rectangle {
     callback clicked;
     width: text.preferred-width + 2.5 * Theme.rem;
     height: 2.75 * Theme.rem;
-    border-radius: 8px;
+    border-radius: Theme.button-radius;
     background: root.accent
         ? (touch.has-hover && root.enabled ? Theme.accent-hover : Theme.accent)
         : (touch.has-hover && root.enabled ? Theme.surface-hover : Theme.surface-3);

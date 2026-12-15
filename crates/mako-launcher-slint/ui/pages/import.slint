@@ -57,7 +57,7 @@ export component DialogButton inherits Rectangle {
     callback clicked;
     height: 2.5 * Theme.rem;
     width: text.preferred-width + 2.5 * Theme.rem;
-    border-radius: 8px;
+    border-radius: Theme.button-radius;
     background: !root.enabled ? (root.accent ? Theme.accent : Theme.surface-3)
         : touch.has-hover ? (root.accent ? Theme.accent-hover : Theme.surface-hover)
         : root.accent ? Theme.accent : Theme.surface-3;

@@ -52,7 +52,7 @@ component Btn inherits Rectangle {
     callback clicked;
     height: 2.75 * Theme.rem;
     width: (root.icon != "" ? 1.375 * Theme.rem : 0px) + text.preferred-width + 2.5 * Theme.rem;
-    border-radius: 8px;
+    border-radius: Theme.button-radius;
     background: root.danger ? (touch.has-hover && root.enabled ? Theme.a(Theme.bad, 66) : Theme.a(Theme.bad, 41)) : root.accent ? (touch.has-hover && root.enabled ? Theme.accent-hover : Theme.accent) : (touch.has-hover && root.enabled ? Theme.surface-hover : Theme.surface-3);
     opacity: root.enabled ? 1 : 0.5;
     animate background { duration: Theme.fast; }

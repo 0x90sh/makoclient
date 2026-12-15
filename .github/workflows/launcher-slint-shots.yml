@@ -28,7 +28,7 @@ jobs:
       - name: System libraries
         run: |
           sudo apt-get update -q
-          sudo apt-get install -yq --no-install-recommends libxkbcommon-dev libwayland-dev libfontconfig1-dev pkg-config
+          sudo apt-get install -yq --no-install-recommends libxkbcommon-dev libwayland-dev libfontconfig1-dev libasound2-dev pkg-config
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
@@ -41,7 +41,7 @@ jobs:
           for page in play mods packs servers settings; do
             target/debug/mako-launcher-slint --screenshot "shots/$page.png" --page "$page"
           done
-          for state in performance privacy privacy-off updates import about servers error; do
+          for state in performance privacy privacy-off updates import about servers error theme-editor; do
             target/debug/mako-launcher-slint --screenshot "shots/settings-$state.png" --page settings --state "$state"
           done
           target/debug/mako-launcher-slint --screenshot shots/play-1024x640.png --size 1024x640

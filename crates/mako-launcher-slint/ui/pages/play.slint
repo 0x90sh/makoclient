@@ -133,7 +133,7 @@ component SmallButton inherits Rectangle {
     callback clicked;
     width: text.preferred-width + 2.5 * Theme.rem;
     height: 2.75 * Theme.rem;
-    border-radius: 8px;
+    border-radius: Theme.button-radius;
     background: !root.enabled ? (root.accent ? Theme.accent-low : Theme.surface-3) : root.accent ? (touch.has-hover ? Theme.accent-hover : Theme.accent) : (touch.has-hover ? Theme.surface-hover : Theme.surface-3);
     opacity: root.enabled ? 1 : 0.5;
     animate background { duration: Theme.fast; }
@@ -330,7 +330,7 @@ component SplitButton inherits Rectangle {
 
     width: root.main-width + root.arrow-width;
     height: root.play-height;
-    border-radius: 12px;
+    border-radius: Theme.button-radius * 1.5;
     background: root.enabled ? Theme.accent-deep : Theme.accent-muted;
     drop-shadow-color: root.enabled ? Theme.a(Theme.accent, 97) : Theme.a(Theme.bg, 128);
     drop-shadow-blur: root.enabled ? 34px : 18px;
@@ -340,8 +340,8 @@ component SplitButton inherits Rectangle {
         x: 0;
         width: root.main-width;
         height: root.height;
-        border-top-left-radius: 12px;
-        border-bottom-left-radius: 12px;
+        border-top-left-radius: Theme.button-radius * 1.5;
+        border-bottom-left-radius: Theme.button-radius * 1.5;
         clip: true;
         background: !root.enabled && !root.running && !root.starting ? Theme.accent-muted
             : root.running ? @linear-gradient(180deg, Theme.run-top 0%, Theme.run-bottom 100%)
@@ -412,8 +412,8 @@ component SplitButton inherits Rectangle {
         x: root.main-width;
         width: root.arrow-width;
         height: root.height;
-        border-top-right-radius: 12px;
-        border-bottom-right-radius: 12px;
+        border-top-right-radius: Theme.button-radius * 1.5;
+        border-bottom-right-radius: Theme.button-radius * 1.5;
         background: !root.picker-enabled ? Theme.accent-muted : arrow-touch.has-hover ? Theme.accent-hover : Theme.accent-deep;
         animate background { duration: Theme.fast; }
         accessible-role: button;

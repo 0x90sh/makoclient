@@ -174,7 +174,7 @@ component DialogButton inherits Rectangle {
     in property <bool> accent;
     callback clicked;
     height: 2.75 * Theme.rem;
-    border-radius: 8px;
+    border-radius: Theme.button-radius;
     background: accent ? (touch.has-hover ? Theme.accent-hover : Theme.accent) : (touch.has-hover ? Theme.surface-hover : Theme.surface-3);
     animate background { duration: Theme.fast; }
     accessible-role: button;
