@@ -19,7 +19,7 @@ First filled in on 2026-12-10 from main at #229.
 | 5. Inventory and items | 82 % | 50 % |
 | 6. HUD | 85 % | 77 % |
 | 7. Screens and menus | 63 % | 55 % |
-| 8. Sound | 93 % | 50 % |
+| 8. Sound | 93 % | 57 % |
 | 9. Network and protocol | 88 % | 61 % |
 | 10. Client basics | 86 % | 79 % |
 | **All** | **83 %** | **62 %** |
@@ -173,7 +173,7 @@ Update the score when a row changes.
 | Own player: steps, jump, fall (steps, swim, splash, fall thuds, crystal chime; no jump sound; not yet compared with the real client) | 🟡 | | |
 | Block break and place sounds (per-block sound group table; own break, mining tap and place sounds; not yet compared with the real client) | 🟡 | | |
 | Positional audio (per-entry attenuation distance is ignored) | 🟡 | | |
-| World events (doors, levels, records) | ⬜ | | |
+| World events (level event sounds, dispenser and spawner smoke, portal, global events, delayed sounds, jukebox records with the now-playing text; doors are plain sound packets; not drawn yet: composter, bone meal, potion, eye of ender, sculk, trial spawner and vault particles; not yet compared with the real client) | 🟡 | | |
 | Music | ⬜ | | |
 
 ## 9. Network and protocol

@@ -14,6 +14,7 @@ use mako_protocol::v774::play::clientbound::LevelParticles;
 use mako_render::ParticleBatch;
 use mako_world::World;
 
+use crate::v774_level_events::Dust;
 use crate::v774_particles::Texture;
 
 const ID_BLOCK: i32 = 1;
@@ -270,6 +271,25 @@ impl Effects {
                 rng.gaussian() * speed,
             ];
             self.spawn(kind, pos, vel, sprite);
+        }
+    }
+
+    /// One particle of a level event. Particles allowed by the setting only.
+    pub fn level_particle(&mut self, dust: Dust, pos: [f64; 3], velocity: [f64; 3]) {
+        let (id, kind) = match dust {
+            Dust::Smoke => (ID_SMOKE, Kind::Plain(SMOKE)),
+            Dust::LargeSmoke => (ID_LARGE_SMOKE, Kind::Plain(SMOKE_LARGE)),
+            Dust::Flame => (ID_FLAME, Kind::Plain(FLAME)),
+            Dust::Poof => (ID_POOF, Kind::Plain(EXPLOSION_NORMAL)),
+            Dust::Cloud => (ID_CLOUD, Kind::Plain(CLOUD)),
+            Dust::Explosion => (ID_EXPLOSION, Kind::Explosion),
+            Dust::ExplosionEmitter => (ID_EXPLOSION_EMITTER, Kind::ExplosionEmitter),
+        };
+        debug_assert_eq!(Some(kind), self::kind(id));
+        if kind == Kind::ExplosionEmitter {
+            self.add_emitter(EmitterKind::Explosion { pos });
+        } else if self.system.allowed() {
+            self.spawn(kind, pos, velocity, None);
         }
     }
 
