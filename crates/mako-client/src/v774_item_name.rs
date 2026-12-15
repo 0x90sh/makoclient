@@ -221,6 +221,7 @@ pub fn display_name(
         })
         .unwrap_or_else(|| path.to_string());
     vec![FlatSpan {
+        events: None,
         text,
         color,
         bold: false,
