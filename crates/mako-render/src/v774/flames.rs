@@ -144,7 +144,7 @@ mod tests {
         let layers: Vec<&MobQuad> = (0..layer_count(0.6, 3.0))
             .map(|i| &out[i % 2][i / 2])
             .collect();
-        let mirrored: Vec<bool> = layers.iter().map(|q| q.uvs[0][0] == 1.0).collect();
+        let mirrored: Vec<bool> = layers.iter().map(|q| q.uvs[0][0] == 0.0).collect();
         assert_eq!(
             mirrored[..6],
             [true, true, false, false, true, true],
