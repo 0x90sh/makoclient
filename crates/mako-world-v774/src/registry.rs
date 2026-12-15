@@ -9,6 +9,7 @@ use mako_protocol::v774::ConfiguredSession;
 use mako_protocol::v774::configuration::{
     MAX_REGISTRIES, MAX_REGISTRY_ENTRIES, MAX_TAG_ENTRIES, Registry, RegistryTags,
 };
+use mako_protocol::v774::nbt::Nbt;
 
 use crate::tool::Tool;
 use crate::{AIR, BlockState};
@@ -946,11 +947,38 @@ struct RegistryOrder {
 
 #[derive(Debug, Clone, Default)]
 pub struct RegistryLookups {
+    songs: Vec<JukeboxSong>,
     orders: FxHashMap<String, RegistryOrder>,
     tags: FxHashMap<String, FxHashMap<String, Box<[i32]>>>,
 }
 
+pub const REGISTRY_JUKEBOX_SONG: &str = "minecraft:jukebox_song";
+
+/// A jukebox song from the server's registry: the sound it plays and the title shown.
+#[derive(Debug, Clone, PartialEq)]
+pub struct JukeboxSong {
+    pub sound_event: String,
+    pub description: Nbt,
+}
+
+fn jukebox_song(data: &Nbt) -> Option<JukeboxSong> {
+    let sound = data.get("sound_event")?;
+    let sound_event = match sound {
+        Nbt::String(name) => name.as_str(),
+        other => other.get("sound_id")?.as_str()?,
+    };
+    Some(JukeboxSong {
+        sound_event: strip_minecraft_prefix(sound_event).to_string(),
+        description: data.get("description")?.clone(),
+    })
+}
+
 impl RegistryLookups {
+    /// The song with registry id `id`, `None` for an unknown id.
+    pub fn jukebox_song(&self, id: i32) -> Option<&JukeboxSong> {
+        self.songs.get(usize::try_from(id).ok()?)
+    }
+
     pub fn empty() -> Self {
         Self::default()
     }
@@ -967,9 +995,24 @@ impl RegistryLookups {
             return Err(RegistryError::TooManyRegistries(registries.len()));
         }
         let mut orders = FxHashMap::default();
+        let mut songs = Vec::new();
         for registry in registries {
             if registry.entries.len() > MAX_REGISTRY_ENTRIES {
                 return Err(RegistryError::TooManyEntries(registry.entries.len()));
+            }
+            if registry.id == REGISTRY_JUKEBOX_SONG {
+                for entry in &registry.entries {
+                    songs.push(
+                        entry
+                            .data
+                            .as_ref()
+                            .and_then(jukebox_song)
+                            .unwrap_or(JukeboxSong {
+                                sound_event: String::new(),
+                                description: Nbt::String(String::new()),
+                            }),
+                    );
+                }
             }
             let mut order = RegistryOrder {
                 names: Vec::with_capacity(registry.entries.len()),
@@ -1000,6 +1043,7 @@ impl RegistryLookups {
             tag_map.insert(registry.registry.clone(), sets);
         }
         Ok(Self {
+            songs,
             orders,
             tags: tag_map,
         })
@@ -1768,5 +1812,41 @@ mod tests {
         );
         assert_eq!(world.inventory.item_name(&world.registries, 9), None);
         assert!(world.registries.item_in_tag("minecraft:foods", 2));
+    }
+
+    #[test]
+    fn jukebox_songs_keep_their_sound_and_title_by_registry_order() {
+        let song = |sound: Nbt| RegistryEntry {
+            id: "minecraft:x".into(),
+            data: Some(Nbt::Compound(vec![
+                ("sound_event".into(), sound),
+                ("description".into(), Nbt::String("C418 - 13".into())),
+            ])),
+        };
+        let lookups = RegistryLookups::from_registries(
+            &[Registry {
+                id: REGISTRY_JUKEBOX_SONG.into(),
+                entries: vec![
+                    song(Nbt::String("minecraft:music_disc.13".into())),
+                    song(Nbt::Compound(vec![(
+                        "sound_id".into(),
+                        Nbt::String("custom:disc".into()),
+                    )])),
+                    RegistryEntry {
+                        id: "minecraft:broken".into(),
+                        data: None,
+                    },
+                ],
+            }],
+            &[],
+        )
+        .unwrap();
+        let first = lookups.jukebox_song(0).unwrap();
+        assert_eq!(first.sound_event, "music_disc.13");
+        assert_eq!(first.description.plain_text(), "C418 - 13");
+        assert_eq!(lookups.jukebox_song(1).unwrap().sound_event, "custom:disc");
+        assert!(lookups.jukebox_song(2).unwrap().sound_event.is_empty());
+        assert!(lookups.jukebox_song(3).is_none());
+        assert!(lookups.jukebox_song(-1).is_none());
     }
 }
