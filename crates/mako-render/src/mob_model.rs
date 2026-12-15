@@ -4,7 +4,10 @@ use glam::{Mat3, Mat4, Vec3};
 use mako_assets::MobTexture;
 use mako_world::{Entity, EntityKind};
 
-use crate::entities::{EntityMesh, HEAD_ITEM_LIFT, HeadItem, Layer, MOB_TOP, head_item_lifted};
+use crate::ARMOUR_SLOTS;
+use crate::entities::{
+    Armour, EntityMesh, HEAD_ITEM_LIFT, HeadItem, Layer, MOB_TOP, head_item_lifted,
+};
 use crate::mob_parts::*;
 use crate::player_model::{
     InventoryLook, Joint, PIXEL, PartKind, SkinBox, death_tilt, display_matrix, hand_from_arm,
@@ -488,6 +491,12 @@ pub fn wears_head_items(kind: MobKind) -> bool {
     kind == MobKind::Snowman || holds_items(kind)
 }
 
+const ARMOUR_HURT_TINT: f32 = 0.3;
+const MUSHROOMS: [(usize, [f32; 3], f32, f32); 3] = [
+    (QUAD_BODY, [3.5, -1.0, 2.0], 42.0, 0.0),
+    (QUAD_BODY, [-3.5, -1.0, 2.0], 0.0, 0.0),
+    (QUAD_HEAD, [0.0, -4.0, 0.0], 0.0, -12.0),
+];
 const SNOWMAN_PUMPKIN_LIFT: f32 = 0.34;
 
 fn crown_lift(kind: MobKind) -> f32 {
@@ -1050,6 +1059,55 @@ impl EntityMesh {
         let arm = root * rig.joints[BIPED_RIGHT_ARM].matrix();
         let m = hand_from_arm(arm) * display_matrix(&held.model.third_person);
         self.held_lit(m, held, p.light, 0.0);
+    }
+
+    pub fn mob_mushrooms(&mut self, p: &MobInstance, mushroom: &crate::entities::HeldItem<'_>) {
+        if p.kind != MobKind::Mooshroom || p.look.baby {
+            return;
+        }
+        let spec = spec_for(p.kind, &p.look);
+        let mut rig = Rig::new(spec.parts);
+        animate(&mut rig, p);
+        let root = root_matrix(p, spec.scale);
+        let head = rig.joints[QUAD_HEAD].matrix();
+        for (joint, at, turn, tilt) in MUSHROOMS {
+            let base = if joint == QUAD_HEAD {
+                root * head
+            } else {
+                root
+            };
+            let m = base
+                * Mat4::from_translation(Vec3::from(at) * PIXEL)
+                * Mat4::from_rotation_y(turn.to_radians())
+                * Mat4::from_rotation_x(tilt.to_radians())
+                * Mat4::from_scale(Vec3::new(1.0, -1.0, 1.0))
+                * Mat4::from_translation(Vec3::new(-0.5, 0.0, -0.5));
+            self.held_lit(m, mushroom, p.light, 0.0);
+        }
+    }
+
+    pub fn mob_armour(&mut self, p: &MobInstance, armour: &[Option<Armour>; ARMOUR_SLOTS]) {
+        if !holds_items(p.kind) {
+            return;
+        }
+        let spec = spec_for(p.kind, &p.look);
+        let mut rig = Rig::new(spec.parts);
+        animate(&mut rig, p);
+        let mut root = root_matrix(p, spec.scale);
+        if p.look.baby
+            && let Some((_, body)) = baby_matrices(spec.baby)
+        {
+            root *= body;
+        }
+        let before = std::mem::replace(&mut self.lamp, p.light);
+        self.armour_set(
+            armour,
+            |part| rig.joints[part as usize].matrix(),
+            root,
+            Mat3::IDENTITY,
+            if p.hurt { ARMOUR_HURT_TINT } else { 0.0 },
+        );
+        self.lamp = before;
     }
 
     pub fn mob_crown(&mut self, p: &MobInstance, crown: &HeadItem<'_>) {

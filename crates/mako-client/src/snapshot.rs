@@ -3086,6 +3086,18 @@ fn mobs_scene(renderer: &mut Renderer, icons: &ItemIcons, name: &str) {
             instance.shake = 0.3;
         }
         mesh.mob(&instance);
+        if kind == MobKind::Mooshroom
+            && let Some(held) = icons.held(&Worn::plain(crate::app::RED_MUSHROOM))
+        {
+            mesh.mob_mushrooms(&instance, &held);
+        }
+        if kind == MobKind::Zombie {
+            let mut equipment = [const { None }; mako_world::EQUIPMENT_SLOTS];
+            for (slot, item) in [(4, 306), (3, 307), (2, 308), (1, 309)] {
+                equipment[slot] = Some(Worn::plain(item));
+            }
+            mesh.mob_armour(&instance, &crate::gear::armour_from(&equipment));
+        }
         if kind == MobKind::Snowman
             && let Some(held) = icons.held(&Worn::plain(PUMPKIN))
         {
