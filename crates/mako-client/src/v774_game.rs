@@ -12,7 +12,9 @@ use mako_physics_v774::{BlockHit, BlockPhysicsTable, Input, InteractionPacket, W
 use mako_protocol::Packet;
 use mako_protocol::v774::entities::clientbound::CloseContainer as ClosedContainer;
 use mako_protocol::v774::entities::serverbound::{CloseContainer, HashedSlot, PlayerAction};
+use mako_protocol::v774::hud::clientbound::LevelEvent;
 use mako_protocol::v774::metadata::ParticleData;
+use mako_protocol::v774::nbt::Nbt;
 use mako_protocol::v774::play::BlockPos;
 use mako_protocol::v774::play::clientbound::SyncPosition;
 use mako_protocol::v774::play::serverbound::PickItemFromBlock;
@@ -55,6 +57,7 @@ use crate::v774_hud_mods::{self, ModHud, ModInput};
 use crate::v774_icons::ItemIcons;
 use crate::v774_item_name;
 use crate::v774_join;
+use crate::v774_level_events::LevelEvents;
 use crate::v774_motion_sounds::{self, Chime};
 use crate::v774_overlay;
 use crate::v774_particles::{self, BlockParticles, Texture};
@@ -91,6 +94,8 @@ const MAX_PARTICLE_TICKS: u32 = 3;
 const LEVEL_EVENT_BLOCK_BREAK: i32 = 2001;
 const OWN_BREAK_ECHO: Duration = Duration::from_secs(1);
 const HIT_SOUND_TICKS: u32 = 4;
+const LEVEL_EVENT_RECORD_START: i32 = 1010;
+const LEVEL_EVENT_RECORD_STOP: i32 = 1011;
 const LABEL_FONT: &str = "assets/minecraft/textures/font/ascii.png";
 
 enum NetMessage {
@@ -177,6 +182,7 @@ struct Game {
     containers: ContainerScreen,
     sounds: Sounds,
     chime: Chime,
+    level_events: LevelEvents,
     own_break: Option<([i32; 3], Instant)>,
     hit_ticks: u32,
     debug: DebugScreen,
@@ -290,6 +296,7 @@ pub fn run(start: Start, freecam: bool) -> Result<()> {
         containers: ContainerScreen::new(),
         sounds: Sounds::start(),
         chime: Chime::default(),
+        level_events: LevelEvents::new(particle_seed()),
         own_break: None,
         hit_ticks: 0,
         debug: DebugScreen::default(),
@@ -988,6 +995,8 @@ impl Game {
                 self.dirty.clear();
                 self.particles.clear();
                 self.effects.clear();
+                self.level_events.clear();
+                self.sounds.stop_all_records();
                 self.weather.clear();
                 let entity_id = self.local.entity_id();
                 let hardcore = self.local.hardcore();
@@ -1143,6 +1152,7 @@ impl Game {
                 if !own {
                     self.sounds.on_level_event(&packet, &self.assets.registry);
                 }
+                self.level_event(&packet);
                 if packet.event == LEVEL_EVENT_BLOCK_BREAK
                     && !own
                     && self.options.particles != Particles::Minimal
@@ -1162,6 +1172,51 @@ impl Game {
                     .on_packet(&packet, [eye.x, eye.y, eye.z], |_| block);
             }
             _ => {}
+        }
+    }
+
+    fn level_event(&mut self, packet: &LevelEvent) {
+        let at = [packet.location.x, packet.location.y, packet.location.z];
+        match packet.event {
+            LEVEL_EVENT_RECORD_START if !packet.global => {
+                let registries = &self.world.registries;
+                let Some(song) = registries
+                    .jukebox_song(packet.data)
+                    .filter(|song| !song.sound_event.is_empty())
+                else {
+                    return;
+                };
+                self.sounds.stop_record(at);
+                self.sounds.play_record(&song.sound_event, at);
+                let text = Nbt::Compound(vec![
+                    ("translate".into(), Nbt::String("record.nowPlaying".into())),
+                    ("with".into(), Nbt::List(vec![song.description.clone()])),
+                ]);
+                self.chat.set_action_bar(&text, Instant::now());
+            }
+            LEVEL_EVENT_RECORD_STOP if !packet.global => self.sounds.stop_record(at),
+            _ => {
+                let camera = self
+                    .local
+                    .is_positioned()
+                    .then(|| self.local.eye().to_array());
+                let vault = self
+                    .world
+                    .block(at[0], at[1], at[2])
+                    .and_then(|state| self.assets.registry.short_name(state))
+                    == Some("vault");
+                let effects = &mut self.effects;
+                self.level_events.handle(
+                    packet.event,
+                    packet.data,
+                    at,
+                    packet.global,
+                    camera,
+                    vault,
+                    &self.sounds,
+                    &mut |dust, pos, velocity| effects.level_particle(dust, pos, velocity),
+                );
+            }
         }
     }
 
@@ -1964,6 +2019,7 @@ impl Game {
         for _ in 0..ticks {
             self.particles.tick(&collider, light);
             self.effects.tick(light);
+            self.level_events.tick(&self.sounds);
             if let Some(hit) = digging {
                 if self.hit_ticks.is_multiple_of(HIT_SOUND_TICKS) {
                     let [x, y, z] = hit.pos;
@@ -2139,6 +2195,8 @@ impl Game {
         self.death = Death::default();
         self.local = LocalPlayer::new();
         self.outgoing.clear();
+        self.level_events.clear();
+        self.sounds.stop_all_records();
         self.reset_world(Dimension::OVERWORLD);
         self.worlds = Some(WorldScreen::new(crate::v774_host::saves()));
     }

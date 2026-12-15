@@ -1,0 +1,112 @@
+{
+ "name": "swim_strafe",
+ "start": {
+  "x": 0.5,
+  "y": 5.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "swim": true,
+ "fall": true,
+ "blocks": [
+  {
+   "from": [
+    -4,
+    3,
+    -4
+   ],
+   "to": [
+    4,
+    3,
+    41
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -4,
+    4,
+    -4
+   ],
+   "to": [
+    -4,
+    8,
+    41
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    4,
+    4,
+    -4
+   ],
+   "to": [
+    4,
+    8,
+    41
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -3,
+    4,
+    -3
+   ],
+   "to": [
+    3,
+    6,
+    40
+   ],
+   "state": "minecraft:water[level=0]"
+  },
+  {
+   "from": [
+    -4,
+    4,
+    -4
+   ],
+   "to": [
+    4,
+    9,
+    -4
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -4,
+    4,
+    41
+   ],
+   "to": [
+    4,
+    9,
+    41
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 25,
+   "keys": "WR"
+  },
+  {
+   "ticks": 30,
+   "keys": "WDR",
+   "yaw": 30.0
+  },
+  {
+   "ticks": 30,
+   "keys": "WAR",
+   "yaw": -30.0
+  },
+  {
+   "ticks": 20,
+   "keys": "SR"
+  }
+ ]
+}

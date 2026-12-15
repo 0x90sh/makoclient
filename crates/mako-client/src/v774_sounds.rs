@@ -275,6 +275,38 @@ impl Sounds {
         self.block_role(registry, state, Role::Hit, at);
     }
 
+    /// A sound of any category; `at` of `None` plays it without a position.
+    pub fn play_event(
+        &self,
+        event: &str,
+        at: Option<[f64; 3]>,
+        volume: f32,
+        pitch: f32,
+        category: Category,
+    ) {
+        self.play(PlayRequest {
+            event: event.to_string(),
+            at,
+            volume,
+            pitch,
+            category: Some(category),
+            seed: None,
+            range: None,
+        });
+    }
+
+    pub fn play_record(&self, event: &str, at: [i32; 3]) {
+        self.audio.play_record(event, at);
+    }
+
+    pub fn stop_record(&self, at: [i32; 3]) {
+        self.audio.stop_record(at);
+    }
+
+    pub fn stop_all_records(&self) {
+        self.audio.stop_all_records();
+    }
+
     /// A sound the local player makes, source "players".
     pub fn play_player(&self, event: &str, at: [f64; 3], volume: f32, pitch: f32) {
         self.play(PlayRequest {

@@ -12,14 +12,14 @@ First filled in on 2026-12-10 from main at #229.
 
 | Area | 1.8.9 | 1.21.11 |
 | --- | --- | --- |
-| 1. Movement and physics | 96 % | 59 % |
+| 1. Movement and physics | 96 % | 63 % |
 | 2. Combat | 86 % | 72 % |
 | 3. World and blocks | 65 % | 65 % |
 | 4. Entities | 97 % | 57 % |
 | 5. Inventory and items | 82 % | 50 % |
 | 6. HUD | 85 % | 77 % |
 | 7. Screens and menus | 63 % | 55 % |
-| 8. Sound | 93 % | 50 % |
+| 8. Sound | 93 % | 57 % |
 | 9. Network and protocol | 88 % | 61 % |
 | 10. Client basics | 86 % | 79 % |
 | **All** | **83 %** | **62 %** |
@@ -43,7 +43,7 @@ Update the score when a row changes.
 | Fall distance and damage hand-off | 🟡 | | |
 | Riding (boats, minecarts, horses): Set Passengers mounts and dismounts at any distance, the steered boat (paddles, water, land, ice, air, sinking, splashing down, walls), the rider's seat, look and packets, sneak asks the server, standing on the boat after getting off, minecart rider (done); horse, pig and strider control, horse jump, mount health and jump bar not yet | 🟡 | trace (`1.21.11-ride`, 18 scenarios) | |
 | Entity pushing (players, mobs, boats, minecarts; team collision rules; spectators and riders are not pushed; baby and `scale` sizes not yet) | ✅ | trace (`1.21.11-push`) | |
-| **1.9+** Swimming, crawling and the shrunken hitbox | ⬜ | | |
+| **1.9+** Swimming, crawling and the shrunken hitbox (swim start and stop, sprint-swim speed and steering, sneak dive, ledge hop, shallow water drops sprint, crawl under a one-block gap, forced crouch under 1.5, crawl slowdown; flowing water heights, water currents, bubble columns, remote players' swim lean and eye easing not yet) | 🟡 | trace (`1.21.11-swim`, 26 scenarios) | |
 | **1.9+** Elytra gliding and firework boost (start, glide physics, rockets, water, ladder, walls, landing; creative flight glide and vines not checked) | 🟡 | trace (`1.21.11-elytra`, 11 scenarios) | |
 | **1.9+** Riptide trident (launch in water, hop, spin attack pose and hit check; rain start not checked) | 🟡 | trace (`1.21.11-riptide`, 12 scenarios) | |
 
@@ -173,7 +173,7 @@ Update the score when a row changes.
 | Own player: steps, jump, fall (steps, swim, splash, fall thuds, crystal chime; no jump sound; not yet compared with the real client) | 🟡 | | |
 | Block break and place sounds (per-block sound group table; own break, mining tap and place sounds; not yet compared with the real client) | 🟡 | | |
 | Positional audio (per-entry attenuation distance is ignored) | 🟡 | | |
-| World events (doors, levels, records) | ⬜ | | |
+| World events (level event sounds, dispenser and spawner smoke, portal, global events, delayed sounds, jukebox records with the now-playing text; doors are plain sound packets; not drawn yet: composter, bone meal, potion, eye of ender, sculk, trial spawner and vault particles; not yet compared with the real client) | 🟡 | | |
 | Music | ⬜ | | |
 
 ## 9. Network and protocol
