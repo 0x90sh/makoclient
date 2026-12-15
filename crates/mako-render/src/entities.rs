@@ -2,8 +2,9 @@ use bytemuck::{Pod, Zeroable};
 use glam::{IVec3, Mat3, Mat4, Vec3};
 use mako_assets::{
     ARMOUR_HEIGHT, ARMOUR_TEXTURES, ARMOUR_WIDTH, GLINT_SIZE, GUI_ATLAS_HEIGHT, GUI_ATLAS_SIZE,
-    GUI_FONT, GUI_GALACTIC, GUI_ICONS, GUI_SKULL_TOP, GUI_WINDOWS_TOP, HeldModel, Image,
-    MOB_AREA_HEIGHT, MOB_ORIGINS, MOB_TEXTURE_COUNT, MOB_TEXTURES, SKULL_TEXTURE_AT, TINT_NONE,
+    GUI_FONT, GUI_GALACTIC, GUI_ICONS, GUI_ICONS_EXTRA_HEIGHT, GUI_ICONS_EXTRA_TOP, GUI_SKULL_TOP,
+    GUI_WINDOWS_TOP, HeldModel, Image, MOB_AREA_HEIGHT, MOB_ORIGINS, MOB_TEXTURE_COUNT,
+    MOB_TEXTURES, SKULL_TEXTURE_AT, TINT_NONE,
 };
 use mako_world::SkinModel;
 use wgpu::util::DeviceExt;
@@ -26,8 +27,8 @@ use crate::quad_indices::{ENTITY_QUAD_WINDING, QuadIndices};
 use crate::queue_gate::GatedQueue;
 use crate::ui::Color;
 
-pub const SHEET_WIDTH: u32 = 1024;
-const SKIN_AREA_HEIGHT: u32 = 1024;
+pub const SHEET_WIDTH: u32 = 2048;
+const SKIN_AREA_HEIGHT: u32 = 768;
 const ARMOUR_TOP: u32 = SKIN_AREA_HEIGHT;
 const ARMOUR_AREA_HEIGHT: u32 = 64;
 pub(crate) const GUI_TOP: u32 = ARMOUR_TOP + ARMOUR_AREA_HEIGHT;
@@ -35,12 +36,13 @@ pub(crate) const MOB_TOP: u32 = GUI_TOP + GUI_ATLAS_SIZE;
 const GLINT_TOP: u32 = MOB_TOP + MOB_AREA_HEIGHT;
 const MAP_TOP: u32 = GLINT_TOP + GLINT_SIZE;
 const MAP_COLUMNS: u32 = SHEET_WIDTH / MAP_PIXELS;
-const MAP_SLOT_ROWS: u32 = MAP_SLOTS as u32 / MAP_COLUMNS;
+const MAP_SLOT_ROWS: u32 = (MAP_SLOTS as u32).div_ceil(MAP_COLUMNS);
 const MAP_AREA_HEIGHT: u32 = MAP_SLOT_ROWS * MAP_PIXELS + BORDER_TEXTURE_SIZE;
 const BANNER_BAND_TOP: u32 = GUI_GALACTIC.y;
 const BANNER_BAND_HEIGHT: u32 = GUI_WINDOWS_TOP - GUI_GALACTIC.y;
 const BANNER_TOP: u32 = MAP_TOP + MAP_AREA_HEIGHT;
-pub const SHEET_HEIGHT: u32 = BANNER_TOP + BANNER_BAND_HEIGHT;
+pub(crate) const ENTITY_ICONS_TOP: u32 = BANNER_TOP + BANNER_BAND_HEIGHT;
+pub const SHEET_HEIGHT: u32 = ENTITY_ICONS_TOP + GUI_ICONS_EXTRA_HEIGHT;
 const _: () = assert!(SHEET_HEIGHT <= 8192);
 pub const HD_CAPES: u16 = 3;
 const FLOATING_MODEL_TILT: f32 = 24.0;
@@ -437,7 +439,9 @@ impl Default for EntityMesh {
 }
 
 fn held_uv(u: f32, v: f32) -> [f32; 2] {
-    if v >= BANNER_BAND_TOP as f32 {
+    if v >= GUI_ICONS_EXTRA_TOP as f32 {
+        sheet_uv((0, ENTITY_ICONS_TOP - GUI_ICONS_EXTRA_TOP), u, v)
+    } else if v >= BANNER_BAND_TOP as f32 {
         sheet_uv((0, BANNER_TOP - BANNER_BAND_TOP), u, v)
     } else {
         sheet_uv((0, GUI_TOP), u, v)
@@ -2268,6 +2272,17 @@ impl EntityRenderer {
             (0, GUI_TOP),
             Region::image(GUI_ATLAS_SIZE, GUI_ATLAS_SIZE),
         );
+        self.write_region(
+            queue,
+            gui_rgba,
+            (0, ENTITY_ICONS_TOP),
+            Region {
+                offset: u64::from(GUI_ICONS_EXTRA_TOP * GUI_ATLAS_SIZE * 4),
+                stride: GUI_ATLAS_SIZE * 4,
+                width: GUI_ATLAS_SIZE,
+                height: GUI_ICONS_EXTRA_HEIGHT,
+            },
+        );
         true
     }
 
@@ -2994,13 +3009,13 @@ mod tests {
     #[test]
     fn the_shader_knows_the_sheet_layout() {
         let wgsl = include_str!("entities.wgsl");
-        assert!(wgsl.contains(&format!("vec2<f32>(1024.0, {}.0)", SHEET_HEIGHT)));
+        assert!(wgsl.contains(&format!("vec2<f32>({}.0, {}.0)", SHEET_WIDTH, SHEET_HEIGHT)));
         assert!(wgsl.contains(&format!("vec2<f32>(0.0, {}.0)", GLINT_TOP)));
         assert!(wgsl.contains(&format!(
             "BORDER_ORIGIN: vec2<f32> = vec2<f32>(0.0, {}.0)",
             BORDER_ORIGIN.1
         )));
-        assert_eq!(SHEET_WIDTH, 1024);
+        assert_eq!(SHEET_WIDTH, 2048);
     }
 
     #[test]
@@ -3017,7 +3032,7 @@ mod tests {
 
     #[test]
     fn the_sheet_height_matches_the_shader_constant() {
-        assert_eq!(SHEET_HEIGHT, 8192);
+        assert_eq!(SHEET_HEIGHT, 8064);
     }
 
     #[test]
@@ -3027,7 +3042,8 @@ mod tests {
         assert_eq!((v * SHEET_HEIGHT as f32).round(), (BANNER_TOP + 64) as f32);
         let [_, v] = held_uv(10.0, 384.0);
         assert_eq!((v * SHEET_HEIGHT as f32).round(), (GUI_TOP + 384) as f32);
-        const { assert!(BANNER_TOP + BANNER_BAND_HEIGHT == SHEET_HEIGHT) };
+        const { assert!(BANNER_TOP + BANNER_BAND_HEIGHT == ENTITY_ICONS_TOP) };
+        const { assert!(ENTITY_ICONS_TOP + GUI_ICONS_EXTRA_HEIGHT == SHEET_HEIGHT) };
         const { assert!(BANNER_BAND_TOP >= GUI_ATLAS_SIZE) };
     }
     #[test]
@@ -3037,11 +3053,12 @@ mod tests {
         assert_eq!(GLINT_TOP, MOB_TOP + MOB_AREA_HEIGHT);
         assert_eq!(MAP_TOP, GLINT_TOP + GLINT_SIZE);
         assert_eq!(BANNER_TOP, MAP_TOP + MAP_AREA_HEIGHT);
-        assert_eq!(SHEET_HEIGHT, BANNER_TOP + BANNER_BAND_HEIGHT);
+        assert_eq!(ENTITY_ICONS_TOP, BANNER_TOP + BANNER_BAND_HEIGHT);
+        assert_eq!(SHEET_HEIGHT, ENTITY_ICONS_TOP + GUI_ICONS_EXTRA_HEIGHT);
         assert!(BORDER_ORIGIN.1 + BORDER_TEXTURE_SIZE <= SHEET_HEIGHT);
         assert!(MAP_ICONS_ORIGIN.0 + MAP_PIXELS <= SHEET_WIDTH);
         assert!(armour_origin(ARMOUR_TEXTURES - 1).0 + ARMOUR_WIDTH <= SHEET_WIDTH);
-        assert_eq!(SKIN_SLOTS, 152);
+        assert_eq!(SKIN_SLOTS, 184);
     }
 
     #[test]
@@ -3197,7 +3214,7 @@ mod tests {
             assert!(seen.insert((x, y)), "{slot}");
             assert!(x >= FONT_ORIGIN.0 + 128 || y >= 128, "{slot}");
         }
-        assert_eq!(SKIN_SLOTS, 152);
+        assert_eq!(SKIN_SLOTS, 184);
     }
 
     #[test]
