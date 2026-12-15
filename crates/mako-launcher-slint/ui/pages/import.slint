@@ -248,7 +248,7 @@ export component ImportDialog inherits Rectangle {
         init => { self.focus(); }
 
         panel := Rectangle {
-            width: min(36 * Theme.rem, root.width - 48px);
+            width: min(42 * Theme.rem, root.width - 48px);
             height: content.preferred-height;
             x: (root.width - self.width) / 2;
             y: (root.height - self.height) / 2;
@@ -269,7 +269,8 @@ export component ImportDialog inherits Rectangle {
                 Text {
                     text: "Bring your settings";
                     color: Theme.text;
-                    font-size: 1.125 * Theme.rem;
+                    font-family: Theme.brand-font;
+                    font-size: 1.5 * Theme.rem;
                     font-weight: Theme.semibold;
                 }
                 Text {

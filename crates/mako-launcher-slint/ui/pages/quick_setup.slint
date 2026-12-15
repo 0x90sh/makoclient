@@ -104,6 +104,8 @@ component ModeRow inherits Rectangle {
 }
 
 export component QuickSetupDialog inherits Rectangle {
+    // The width of one of two buttons side by side: the panel less its 3rem padding and the 0.75rem gap.
+    property <length> half: (min(32 * Theme.rem, root.width - 48px) - 3.75 * Theme.rem) / 2;
     background: Theme.a(Theme.bg, 153);
 
     TouchArea {
@@ -150,11 +152,19 @@ export component QuickSetupDialog inherits Rectangle {
                 padding: 1.5 * Theme.rem;
                 spacing: 1.25 * Theme.rem;
 
+                // Left out in a short window, so the dialog still fits under the title bar.
+                if root.height >= 720px: Image {
+                    height: 4.5 * Theme.rem;
+                    source: @image-url("../../../../launcher/assets/mark.svg");
+                    image-fit: contain;
+                }
+
                 Text {
                     text: "Optimize for your PC";
                     color: Theme.text;
-                    font-size: 1.125 * Theme.rem;
+                    font-size: 1.5 * Theme.rem;
                     font-weight: Theme.semibold;
+                    horizontal-alignment: center;
                 }
 
                 if QuickSetupState.stage == 0: VerticalLayout {
@@ -164,6 +174,7 @@ export component QuickSetupDialog inherits Rectangle {
                         color: Theme.soft;
                         font-size: 0.9375 * Theme.rem;
                         wrap: word-wrap;
+                        horizontal-alignment: center;
                     }
                     if QuickSetupState.battery: Text {
                         text: "Your laptop is on battery. Plug in the charger first, or the results will be too low.";
@@ -193,13 +204,15 @@ export component QuickSetupDialog inherits Rectangle {
                         }
                     }
                     HorizontalLayout {
-                        spacing: 0.5 * Theme.rem;
-                        alignment: end;
+                        spacing: 0.75 * Theme.rem;
+                        alignment: center;
                         DialogButton {
+                            width: root.half;
                             label: "Later";
                             clicked => { QuickSetupState.later(); }
                         }
                         DialogButton {
+                            width: root.half;
                             label: "Start";
                             accent: true;
                             clicked => { QuickSetupState.start(); }
@@ -228,8 +241,9 @@ export component QuickSetupDialog inherits Rectangle {
                         }
                     }
                     HorizontalLayout {
-                        alignment: end;
+                        alignment: center;
                         DialogButton {
+                            width: root.half;
                             label: "Cancel";
                             clicked => { QuickSetupState.cancel(); }
                         }
@@ -277,13 +291,15 @@ export component QuickSetupDialog inherits Rectangle {
                         wrap: word-wrap;
                     }
                     HorizontalLayout {
-                        spacing: 0.5 * Theme.rem;
-                        alignment: end;
+                        spacing: 0.75 * Theme.rem;
+                        alignment: center;
                         if QuickSetupState.applied: DialogButton {
+                            width: root.half;
                             label: "Undo";
                             clicked => { QuickSetupState.undo(); }
                         }
                         DialogButton {
+                            width: root.half;
                             label: "Done";
                             accent: true;
                             clicked => { QuickSetupState.close(); }
@@ -300,13 +316,15 @@ export component QuickSetupDialog inherits Rectangle {
                         wrap: word-wrap;
                     }
                     HorizontalLayout {
-                        spacing: 0.5 * Theme.rem;
-                        alignment: end;
+                        spacing: 0.75 * Theme.rem;
+                        alignment: center;
                         DialogButton {
+                            width: root.half;
                             label: "Close";
                             clicked => { QuickSetupState.close(); }
                         }
                         DialogButton {
+                            width: root.half;
                             label: "Try again";
                             accent: true;
                             clicked => { QuickSetupState.start(); }
