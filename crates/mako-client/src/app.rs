@@ -339,6 +339,9 @@ pub struct App {
     modern: Option<crate::v774_shell::Shell>,
     /// The 1.21.11 game that has the window right now.
     hosted: Option<Box<crate::v774_game::Game>>,
+    /// Where the mouse was last seen while the 1.21.11 game had the window,
+    /// so the title screen does not show a stale hover when it comes back.
+    hosted_cursor: Option<(f64, f64)>,
     launcher: Option<crate::launcher_link::LauncherLink>,
     in_game: bool,
     session_started_at: Instant,
@@ -1548,6 +1551,7 @@ impl App {
             },
             modern: options.modern.then(crate::v774_shell::Shell::start),
             hosted: None,
+            hosted_cursor: None,
             in_game: false,
             session_started_at: now,
             connecting: None,
@@ -1927,8 +1931,13 @@ impl App {
             self.return_assets(game);
             return;
         };
+        let started = Instant::now();
         match game.attach(Arc::clone(&window), renderer) {
             Ok(()) => {
+                log::info!(
+                    "1.21.11 took the window in {} ms",
+                    started.elapsed().as_millis()
+                );
                 self.menu.page = Page::Title;
                 self.hosted = Some(game);
             }
@@ -1961,17 +1970,28 @@ impl App {
         let Some(game) = self.hosted.take() else {
             return;
         };
+        let started = Instant::now();
         let (gfx, assets) = game.detach();
         if let Some(shell) = &mut self.modern {
             shell.give_back(assets);
         }
+        let left = started.elapsed().as_millis();
         if let Some((window, renderer)) = gfx {
+            let (width, height) = renderer.size();
+            let scale = self.gui_scale(width, height);
+            if let Some((x, y)) = self.hosted_cursor.take() {
+                self.menu.set_cursor(x as f32 / scale, y as f32 / scale);
+            }
             self.gfx = Some(Gfx { window, renderer });
             if let Err(error) = self.reload_packs(self.local_packs.clone()) {
                 log::warn!("cannot restore the title screen textures: {error:#}");
             }
             self.apply_options();
         }
+        log::info!(
+            "1.21.11 left in {left} ms, title screen restored in {} ms",
+            started.elapsed().as_millis()
+        );
         let now = Instant::now();
         self.last_frame = now;
         self.last_logic = now;
@@ -9554,6 +9574,9 @@ impl ApplicationHandler for App {
     ) {
         if let Some(game) = &mut self.hosted {
             self.window_activity.event(&event);
+            if let WindowEvent::CursorMoved { position, .. } = event {
+                self.hosted_cursor = Some((position.x, position.y));
+            }
             game.window_event(event_loop, window_id, event);
             self.after_hosted(event_loop);
             return;

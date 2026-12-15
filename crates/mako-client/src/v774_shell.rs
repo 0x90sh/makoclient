@@ -110,8 +110,12 @@ impl Shell {
         else {
             return None;
         };
+        let started = std::time::Instant::now();
         match Game::hosted(start, *assets) {
-            Ok(game) => Some(Polled::Start(Box::new(game))),
+            Ok(game) => {
+                log::info!("1.21.11 game built in {} ms", started.elapsed().as_millis());
+                Some(Polled::Start(Box::new(game)))
+            }
             Err(error) => {
                 self.assets = load();
                 Some(Polled::Failed(format!("{error:#}")))

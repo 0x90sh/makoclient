@@ -2157,7 +2157,10 @@ impl Menu {
                 }
                 let note_y = h - 3.0 - ui.line_height(NOTE_SIZE);
                 let grey = mako_render::rgba(WHITE, 0.55);
-                let version = "Mako Client 1.8.9";
+                let version = match self.version {
+                    ProtocolVersion::V1_8_9 => "Mako Client 1.8.9",
+                    ProtocolVersion::V1_21_11 => "Mako Client 1.21.11",
+                };
                 ui.text(6.0, note_y, version, NOTE_SIZE, Weight::Regular, grey);
                 let note = "Not affiliated with Mojang or Microsoft";
                 let width = ui.text_width(note, NOTE_SIZE, Weight::Regular);

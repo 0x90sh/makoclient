@@ -2077,6 +2077,9 @@ impl Game {
     pub(crate) fn hosted(start: Start, assets: Assets) -> Result<Self> {
         let mut game = Self::new(start, false, assets)?;
         game.shell = true;
+        if let Some(worlds) = &mut game.worlds {
+            worlds.set_back_to_title();
+        }
         Ok(game)
     }
 
@@ -2153,7 +2156,11 @@ impl Game {
         self.local = LocalPlayer::new();
         self.outgoing.clear();
         self.reset_world(Dimension::OVERWORLD);
-        self.worlds = Some(WorldScreen::new(crate::v774_host::saves()));
+        let mut worlds = WorldScreen::new(crate::v774_host::saves());
+        if self.shell {
+            worlds.set_back_to_title();
+        }
+        self.worlds = Some(worlds);
     }
 
     fn world_action(&mut self, action: WorldAction, event_loop: &ActiveEventLoop) {
