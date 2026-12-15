@@ -5,6 +5,7 @@ mod launcher;
 mod pages;
 mod screenshot;
 mod theme_art;
+mod theme_particles;
 mod ui_sound;
 mod updates;
 

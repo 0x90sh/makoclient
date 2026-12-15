@@ -232,7 +232,7 @@ component ServerLine inherits Rectangle {
                 width: 6px;
                 height: 6px;
                 border-radius: 3px;
-                background: root.server.reach == Reach.online ? Theme.good : root.server.reach == Reach.offline ? Theme.bad : #3a4350;
+                background: root.server.reach == Reach.online ? Theme.good : root.server.reach == Reach.offline ? Theme.bad : Theme.idle-dot;
             }
 
             meta-text := Text {
@@ -479,7 +479,7 @@ export component ServersPage inherits Rectangle {
             Rectangle {
                 height: max(7 * Theme.rem, min(11 * Theme.rem, 0.17 * root.window-height));
                 border-radius: Theme.radius-lg;
-                background: @linear-gradient(160deg, #0a2c5a 0%, #0b1d3a 45%, Theme.bg 100%);
+                background: @linear-gradient(160deg, Theme.banner-top 0%, Theme.banner-mid 45%, Theme.bg 100%);
                 accessible-role: none;
             }
 
