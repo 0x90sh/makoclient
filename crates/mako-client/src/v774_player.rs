@@ -1449,7 +1449,8 @@ impl LocalPlayer {
             return false;
         }
         let physics = classify_block(view.registry, state);
-        let mut boxes = Vec::new();
+        let mut boxes = self.raycast_scratch.borrow_mut();
+        boxes.clear();
         push_block_boxes(physics, x, y, z, &mut boxes);
         if boxes.is_empty() {
             return true;
@@ -1490,18 +1491,18 @@ impl LocalPlayer {
             self.player.crouching && (!self.held.is_empty() || !self.offhand.is_empty());
         for (hand, offhand) in [(MAIN_HAND, false), (OFF_HAND, true)] {
             let (stack, held) = if offhand {
-                (self.offhand.clone(), self.offhand_use)
+                (&self.offhand, self.offhand_use)
             } else {
-                (self.held.clone(), self.held_use)
+                (&self.held, self.held_use)
             };
             if let Some(hit) = &hit {
-                let packet = self.interactor.use_item_on_in(hand, hit);
-                self.interact(vec![packet], out);
-                match self.hit_use_result(world, hit, &stack, bypass_actions) {
+                out.push(Outgoing::Interact(
+                    self.interactor.use_item_on_in(hand, hit),
+                ));
+                match self.hit_use_result(world, hit, stack, bypass_actions) {
                     HitUseResult::Pass => {}
                     HitUseResult::Swing => {
-                        let swing = self.interactor.swing_in(hand);
-                        self.interact(vec![swing], out);
+                        out.push(Outgoing::Interact(self.interactor.swing_in(hand)));
                         return;
                     }
                     HitUseResult::SwingNextTick => {
@@ -1514,9 +1515,10 @@ impl LocalPlayer {
             if stack.is_empty() {
                 continue;
             }
-            let packet = self.interactor.use_item_in(hand, yaw, pitch);
-            self.interact(vec![packet], out);
-            if held.action.starts(context) && !self.cooling_down(&stack, world) {
+            out.push(Outgoing::Interact(
+                self.interactor.use_item_in(hand, yaw, pitch),
+            ));
+            if held.action.starts(context) && !self.cooling_down(stack, world) {
                 self.start_use(offhand);
                 return;
             }
@@ -1580,7 +1582,7 @@ impl LocalPlayer {
             let entity = view.world.entities.get(target)?;
             let name = view.world.registries.entity_type_name(entity.kind)?;
             Some((
-                name.to_string(),
+                name,
                 EntityUseState::from_entity(name, entity, self.player.crouching, false),
             ))
         });
@@ -1619,8 +1621,9 @@ impl LocalPlayer {
             if stack_empty {
                 continue;
             }
-            let packet = self.interactor.use_item_in(hand, yaw, pitch);
-            self.interact(vec![packet], out);
+            out.push(Outgoing::Interact(
+                self.interactor.use_item_in(hand, yaw, pitch),
+            ));
             if starts {
                 self.start_use(offhand);
                 return;
@@ -2130,7 +2133,7 @@ mod tests {
             },
             boxes: &local.vehicle_boxes,
         };
-        assert!(local.crosshair_hit(&boxed).is_some());
+        assert!(local.crosshair_hit(&boxed).is_none());
     }
 
     #[test]

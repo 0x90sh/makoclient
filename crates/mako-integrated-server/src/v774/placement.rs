@@ -779,14 +779,12 @@ fn rail_geometry_shape(
     can_curve: bool,
     fallback: &'static str,
 ) -> &'static str {
-    let upper = direction_mask(
-        &directions
-            .iter()
-            .copied()
-            .filter(|&(_, dy)| dy == 1)
-            .collect::<Vec<_>>(),
-        false,
-    );
+    let upper = directions
+        .iter()
+        .filter(|&&(_, dy)| dy == 1)
+        .fold(0u8, |mask, &(direction, _)| {
+            mask | 1 << horizontal_index(direction)
+        });
     if upper != 0 {
         for direction in [
             Horizontal::West,

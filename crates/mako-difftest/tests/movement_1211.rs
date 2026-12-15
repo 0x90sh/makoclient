@@ -1185,10 +1185,14 @@ fn scenarios_are_well_formed_and_run_on_the_rust_player() -> Result {
 fn movement_matches_vanilla_1_21_11_tick_for_tick() -> Result {
     let mut failures = Vec::new();
     for set in SETS {
-        for path in scenario_paths(set)? {
-            if path.file_stem().is_some_and(|s| s == "00_warmup") {
-                continue;
-            }
+        let paths = scenario_paths(set)?
+            .into_iter()
+            .filter(|path| !path.file_stem().is_some_and(|s| s == "00_warmup"))
+            .collect::<Vec<_>>();
+        if paths.is_empty() {
+            return Err(format!("{set} has no behavior scenarios").into());
+        }
+        for path in paths {
             failures.extend(replay(&path, set).map_err(|e| format!("{}: {e}", path.display()))?);
         }
     }

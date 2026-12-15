@@ -1451,8 +1451,12 @@ fn scenarios_are_well_formed() -> Result {
 
 #[test]
 fn placement_matches_vanilla_1_21_11_tick_for_tick() -> Result {
+    let paths = scenario_paths()?;
+    if paths.is_empty() {
+        return Err(format!("{} has no scenarios", dir("scenarios").display()).into());
+    }
     let mut failures = Vec::new();
-    for path in scenario_paths()? {
+    for path in paths {
         match replay(&path) {
             Ok(diffs) => failures.extend(diffs),
             Err(error) => failures.push(format!("{}: {error}", path.display())),
