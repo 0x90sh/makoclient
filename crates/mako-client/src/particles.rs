@@ -41,6 +41,10 @@ pub enum ParticleEvent {
         radius: f32,
         blocks: Vec<(i32, i32, i32)>,
     },
+    Status {
+        entity: i32,
+        status: i8,
+    },
     Animation {
         entity: i32,
         kind: u8,
@@ -638,6 +642,19 @@ impl Particles {
                     radius,
                     blocks,
                 } => mako_particles::explosion(&mut self.system, *center, *radius, blocks),
+                ParticleEvent::Status { entity, status } => {
+                    if let Some(entity) = world.entities.get(*entity) {
+                        let (x, y, z) = entity.pos.to_blocks();
+                        let size = match entity.kind {
+                            EntityKind::Mob { kind } => mob_size(kind),
+                            _ => None,
+                        };
+                        let body = size.map_or((0.6, 1.8), |size| {
+                            (f64::from(size.width), f64::from(size.height))
+                        });
+                        mako_particles::entity_status(&mut self.system, *status, [x, y, z], body);
+                    }
+                }
                 ParticleEvent::Animation { entity, kind } => match *kind {
                     ANIMATION_CRITICAL => self.server_critical(world, *entity, false),
                     ANIMATION_MAGIC_CRITICAL => self.server_critical(world, *entity, true),

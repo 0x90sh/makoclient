@@ -966,6 +966,13 @@ impl NetSession {
                 if status == STATUS_DEATH {
                     changes.entity_events.push((id, EntityEvent::Death));
                 }
+                if matches!(status, 6 | 7 | 12 | 13 | 14 | 15 | 18 | 20)
+                    && changes.particles.len() < MAX_PARTICLE_EVENTS
+                {
+                    changes
+                        .particles
+                        .push(ParticleEvent::Status { entity: id, status });
+                }
                 if status == STATUS_WOLF_SHAKE {
                     changes.entity_events.push((id, EntityEvent::Shake));
                 }
