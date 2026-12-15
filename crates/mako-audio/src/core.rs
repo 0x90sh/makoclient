@@ -83,6 +83,12 @@ struct Playing {
     frames: Vec<[f32; 2]>,
 }
 
+struct Track {
+    buffer: Arc<StreamBuffer>,
+    stream: OggStream,
+    frames: Vec<[f32; 2]>,
+}
+
 struct Record {
     at: [i32; 3],
     buffer: Arc<StreamBuffer>,
@@ -137,6 +143,7 @@ pub struct Core<F: SoundFiles> {
     rng: Rng,
     scheduler: Scheduler,
     music: Option<Playing>,
+    track: Option<Track>,
     records: Vec<Record>,
 }
 
@@ -161,6 +168,7 @@ impl<F: SoundFiles> Core<F> {
             rng: Rng(seed | 1),
             scheduler: Scheduler::new(0.0),
             music: None,
+            track: None,
             records: Vec::new(),
         }
     }
@@ -249,8 +257,67 @@ impl<F: SoundFiles> Core<F> {
     }
 
     pub fn tick(&mut self, now: f64) {
+        self.pump_track();
         self.pump_records();
         self.tick_music(now);
+    }
+
+    /// Starts a background track by its sound event, stopping the one playing.
+    /// It starts even when the music volume is zero, so the timers run.
+    pub fn play_track(&mut self, event: &str) -> Option<String> {
+        self.stop_track();
+        let picked = self.catalog.pick(event, self.rng.next_f32())?;
+        let path = format!("{SOUND_PREFIX}{}.ogg", picked.file);
+        let Some(bytes) = self.files.read(&path) else {
+            log::warn!("music {}: missing file", picked.file);
+            return None;
+        };
+        let stream = match OggStream::open(bytes) {
+            Ok(stream) => stream,
+            Err(error) => {
+                log::warn!("music {}: {error}", picked.file);
+                return None;
+            }
+        };
+        let buffer = StreamBuffer::new();
+        let voice = Voice::stream(
+            buffer.clone(),
+            stream.rate,
+            self.out_rate,
+            picked.volume.clamp(0.0, 1.0),
+            Category::Music,
+        )
+        .named(event);
+        if self.commands.push(Command::Play(voice)).is_err() {
+            return None;
+        }
+        let file = picked.file.to_string();
+        self.track = Some(Track {
+            buffer,
+            stream,
+            frames: Vec::new(),
+        });
+        Some(file)
+    }
+
+    pub fn stop_track(&mut self) {
+        if let Some(track) = self.track.take() {
+            track.buffer.stopped.store(true, Ordering::Release);
+        }
+    }
+
+    pub fn track_playing(&self) -> bool {
+        self.track.is_some()
+    }
+
+    fn pump_track(&mut self) {
+        let Some(track) = &mut self.track else {
+            return;
+        };
+        if refill(&track.buffer, &mut track.stream, &mut track.frames) {
+            track.buffer.finished.store(true, Ordering::Release);
+            self.track = None;
+        }
     }
 
     pub fn playing_music(&self) -> bool {

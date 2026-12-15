@@ -20,6 +20,8 @@ const SCRATCH_VALUES: usize = 16_384;
 enum Request {
     Play(PlayRequest),
     Music(Option<MusicContext>),
+    PlayTrack(String),
+    StopTrack,
     Record {
         event: String,
         at: [i32; 3],
@@ -56,7 +58,15 @@ impl SharedListener {
     }
 }
 
+/// The background track the audio thread plays, for the caller's timers.
+#[derive(Default)]
+pub struct TrackState {
+    playing: AtomicBool,
+    file: std::sync::Mutex<Option<String>>,
+}
+
 pub struct Audio {
+    track: Arc<TrackState>,
     requests: Option<Sender<Request>>,
     listener: Arc<SharedListener>,
     volumes: Arc<Volumes>,
@@ -66,6 +76,7 @@ pub struct Audio {
 impl Audio {
     pub fn silent(volumes: Arc<Volumes>) -> Self {
         Self {
+            track: Arc::default(),
             requests: None,
             listener: Arc::default(),
             volumes,
@@ -92,6 +103,8 @@ impl Audio {
         let worker_volumes = volumes.clone();
         let worker_listener = listener.clone();
         let worker_active = active.clone();
+        let track = Arc::new(TrackState::default());
+        let worker_track = track.clone();
         let spawned = std::thread::Builder::new()
             .name("mako-audio".into())
             .spawn(move || {
@@ -101,6 +114,7 @@ impl Audio {
                     worker_volumes,
                     worker_listener,
                     worker_active,
+                    worker_track,
                     rx,
                 );
             });
@@ -109,6 +123,7 @@ impl Audio {
             return Self::silent(volumes);
         }
         Self {
+            track,
             requests: Some(tx),
             listener,
             volumes,
@@ -164,6 +179,26 @@ impl Audio {
 
     pub fn stop_all_records(&self) {
         self.send(Request::StopAllRecords);
+    }
+
+    /// Starts the background track of a sound event.
+    pub fn play_track(&self, event: &str) {
+        self.send(Request::PlayTrack(event.to_string()));
+    }
+
+    pub fn stop_track(&self) {
+        self.send(Request::StopTrack);
+    }
+
+    /// Whether the background track started by `play_track` still plays.
+    pub fn track_playing(&self) -> bool {
+        self.track.playing.load(Ordering::Relaxed)
+    }
+
+    /// The sound file of the track playing, without folder or extension
+    /// prefix of the sound tree, e.g. `music/game/calm1`.
+    pub fn track_file(&self) -> Option<String> {
+        self.track.file.lock().ok()?.clone()
     }
 
     pub fn set_music(&self, context: Option<MusicContext>) {
@@ -254,6 +289,7 @@ fn worker<F: SoundFiles>(
     volumes: Arc<Volumes>,
     listener: Arc<SharedListener>,
     active: Arc<AtomicBool>,
+    track: Arc<TrackState>,
     requests: Receiver<Request>,
 ) {
     let commands = Arc::new(ArrayQueue::new(MAX_VOICES * 2));
@@ -277,6 +313,13 @@ fn worker<F: SoundFiles>(
             Ok(Request::Music(context)) => {
                 core.set_music(context, started.elapsed().as_secs_f64());
             }
+            Ok(Request::PlayTrack(event)) => {
+                let file = core.play_track(&event);
+                if let Ok(mut slot) = track.file.lock() {
+                    *slot = file;
+                }
+            }
+            Ok(Request::StopTrack) => core.stop_track(),
             Ok(Request::Record { event, at }) => core.play_record(&event, at),
             Ok(Request::StopRecord(at)) => core.stop_record(at),
             Ok(Request::StopAllRecords) => core.stop_all_records(),
@@ -287,6 +330,7 @@ fn worker<F: SoundFiles>(
             Err(RecvTimeoutError::Disconnected) => break,
         }
         core.tick(started.elapsed().as_secs_f64());
+        track.playing.store(core.track_playing(), Ordering::Relaxed);
     }
     active.store(false, Ordering::Relaxed);
     drop(output.stream);

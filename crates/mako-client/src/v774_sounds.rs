@@ -303,6 +303,26 @@ impl Sounds {
         self.audio.stop_record(at);
     }
 
+    pub fn play_track(&self, event: &str) {
+        self.audio.play_track(event);
+    }
+
+    pub fn stop_track(&self) {
+        self.audio.stop_track();
+    }
+
+    pub fn track_playing(&self) -> bool {
+        self.audio.track_playing()
+    }
+
+    pub fn track_file(&self) -> Option<String> {
+        self.audio.track_file()
+    }
+
+    pub fn set_music_gain(&self, gain: f32) {
+        self.volumes.set_music_gain(gain);
+    }
+
     pub fn stop_all_records(&self) {
         self.audio.stop_all_records();
     }

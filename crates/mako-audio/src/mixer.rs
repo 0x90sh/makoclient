@@ -292,6 +292,9 @@ impl Mixer {
         if voice.category != Category::Master {
             gain *= volumes.get(voice.category);
         }
+        if voice.category == Category::Music {
+            gain *= volumes.music_gain();
+        }
         let Some(spatial) = voice.spatial else {
             return [gain, gain];
         };
