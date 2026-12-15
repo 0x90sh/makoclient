@@ -203,7 +203,7 @@ impl Look {
     }
 
     /// Copies the look into the window's `Theme` global. Main thread only.
-    fn apply(&self, app: &AppWindow) {
+    pub fn apply(&self, app: &AppWindow) {
         let theme = app.global::<Theme>();
         let solid = |rgb: u32| Color::from_rgb_u8((rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8);
         let panel = |rgb: u32| {
@@ -354,7 +354,7 @@ fn slug(name: &str) -> String {
 }
 
 /// `~/x` and `~` to the home folder; quotes around a pasted path are dropped.
-fn expand_path(input: &str, home: Option<&Path>) -> PathBuf {
+pub fn expand_path(input: &str, home: Option<&Path>) -> PathBuf {
     let text = input.trim().trim_matches(|c| c == '"' || c == '\'');
     if text == "~" {
         return home.map_or_else(|| PathBuf::from(text), Path::to_path_buf);
@@ -401,7 +401,7 @@ pub fn import_theme(
     Ok(entry)
 }
 
-fn write_theme(themes_dir: &Path, id: &str, bytes: &[u8]) -> std::io::Result<()> {
+pub fn write_theme(themes_dir: &Path, id: &str, bytes: &[u8]) -> std::io::Result<()> {
     fs::create_dir_all(themes_dir)?;
     let temp = themes_dir.join(format!(".{id}.tmp"));
     let result = fs::File::create(&temp)
@@ -554,6 +554,37 @@ impl Appearance {
 
     pub fn import(&self, input: &str) -> Result<ThemeEntry, String> {
         import_theme(&self.themes_dir, input, dirs::home_dir().as_deref())
+    }
+
+    /// Shows a theme that is not installed yet (the theme editor's draft). A newer choice or preview wins.
+    pub fn preview(&self, bundle: ThemeBundle) {
+        let generation = self.generation.fetch_add(1, Ordering::AcqRel) + 1;
+        let latest = self.generation.clone();
+        let window = self.window.clone();
+        let sounds = self.sounds.clone();
+        std::thread::spawn(move || {
+            let mut loaded = theme_art::from_bundle(&bundle).unwrap_or_default();
+            let theme_sounds = loaded.sounds.take();
+            let _ = window.upgrade_in_event_loop(move |app| {
+                if latest.load(Ordering::Acquire) == generation {
+                    sounds.set_sounds(theme_sounds);
+                    loaded.look.apply(&app);
+                    theme_art::apply(&app, loaded);
+                }
+            });
+        });
+    }
+
+    /// Shows the chosen theme again, after a preview.
+    pub fn restore(&self) {
+        self.reload_game_theme();
+    }
+
+    /// Installs a theme the editor made and returns its file name. The same name replaces the earlier file.
+    pub fn install(&self, name: &str, bytes: &[u8]) -> std::io::Result<String> {
+        let id = format!("{}.{THEME_FILE_EXTENSION}", slug(name));
+        write_theme(&self.themes_dir, &id, bytes)?;
+        Ok(id)
     }
 }
 

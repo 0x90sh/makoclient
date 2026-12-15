@@ -87,7 +87,11 @@ pub fn apply(app: &AppWindow, loaded: Loaded) {
 }
 
 pub fn load(path: &Path) -> Option<Loaded> {
-    let bundle = ThemeBundle::load_file(path).ok()?;
+    from_bundle(&ThemeBundle::load_file(path).ok()?)
+}
+
+/// The look and pictures of a theme that is already read, for example the one the theme editor builds.
+pub fn from_bundle(bundle: &ThemeBundle) -> Option<Loaded> {
     let launcher = bundle.theme().launcher()?;
     let background = launcher.background.as_ref().and_then(|background| {
         // A video only plays in the game; the launcher shows the theme's colours instead.
