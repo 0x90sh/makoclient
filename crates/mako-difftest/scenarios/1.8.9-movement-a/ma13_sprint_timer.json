@@ -1,0 +1,206 @@
+{
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "wire": true,
+ "blocks": [
+  {
+   "from": [
+    -12,
+    3,
+    -12
+   ],
+   "to": [
+    18,
+    3,
+    18
+   ],
+   "id": 1,
+   "meta": 0
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 2,
+   "keys": "W"
+  },
+  {
+   "ticks": 2,
+   "keys": ""
+  },
+  {
+   "ticks": 20,
+   "keys": "W",
+   "yaw": 0.0
+  },
+  {
+   "ticks": 20,
+   "keys": "W",
+   "yaw": -90.0
+  },
+  {
+   "ticks": 20,
+   "keys": "W",
+   "yaw": 180.0
+  },
+  {
+   "ticks": 20,
+   "keys": "W",
+   "yaw": 90.0
+  },
+  {
+   "ticks": 20,
+   "keys": "W",
+   "yaw": 0.0
+  },
+  {
+   "ticks": 20,
+   "keys": "W",
+   "yaw": -90.0
+  },
+  {
+   "ticks": 20,
+   "keys": "W",
+   "yaw": 180.0
+  },
+  {
+   "ticks": 20,
+   "keys": "W",
+   "yaw": 90.0
+  },
+  {
+   "ticks": 20,
+   "keys": "W",
+   "yaw": 0.0
+  },
+  {
+   "ticks": 20,
+   "keys": "W",
+   "yaw": -90.0
+  },
+  {
+   "ticks": 20,
+   "keys": "W",
+   "yaw": 180.0
+  },
+  {
+   "ticks": 20,
+   "keys": "W",
+   "yaw": 90.0
+  },
+  {
+   "ticks": 20,
+   "keys": "W",
+   "yaw": 0.0
+  },
+  {
+   "ticks": 20,
+   "keys": "W",
+   "yaw": -90.0
+  },
+  {
+   "ticks": 20,
+   "keys": "W",
+   "yaw": 180.0
+  },
+  {
+   "ticks": 20,
+   "keys": "W",
+   "yaw": 90.0
+  },
+  {
+   "ticks": 20,
+   "keys": "W",
+   "yaw": 0.0
+  },
+  {
+   "ticks": 20,
+   "keys": "W",
+   "yaw": -90.0
+  },
+  {
+   "ticks": 20,
+   "keys": "W",
+   "yaw": 180.0
+  },
+  {
+   "ticks": 20,
+   "keys": "W",
+   "yaw": 90.0
+  },
+  {
+   "ticks": 20,
+   "keys": "W",
+   "yaw": 0.0
+  },
+  {
+   "ticks": 20,
+   "keys": "W",
+   "yaw": -90.0
+  },
+  {
+   "ticks": 20,
+   "keys": "W",
+   "yaw": 180.0
+  },
+  {
+   "ticks": 20,
+   "keys": "W",
+   "yaw": 90.0
+  },
+  {
+   "ticks": 20,
+   "keys": "W",
+   "yaw": 0.0
+  },
+  {
+   "ticks": 20,
+   "keys": "W",
+   "yaw": -90.0
+  },
+  {
+   "ticks": 20,
+   "keys": "W",
+   "yaw": 180.0
+  },
+  {
+   "ticks": 20,
+   "keys": "W",
+   "yaw": 90.0
+  },
+  {
+   "ticks": 20,
+   "keys": "W",
+   "yaw": 0.0
+  },
+  {
+   "ticks": 20,
+   "keys": "W",
+   "yaw": -90.0
+  },
+  {
+   "ticks": 20,
+   "keys": "W",
+   "yaw": 180.0
+  },
+  {
+   "ticks": 20,
+   "keys": "W",
+   "yaw": 90.0
+  },
+  {
+   "ticks": 20,
+   "keys": "W",
+   "yaw": 0.0
+  },
+  {
+   "ticks": 5,
+   "keys": ""
+  }
+ ],
+ "name": "ma13_sprint_timer"
+}
