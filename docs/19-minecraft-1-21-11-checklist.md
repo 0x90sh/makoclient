@@ -15,7 +15,7 @@ First filled in on 2026-12-10 from main at #229.
 | 1. Movement and physics | 96 % | 59 % |
 | 2. Combat | 86 % | 72 % |
 | 3. World and blocks | 65 % | 65 % |
-| 4. Entities | 97 % | 50 % |
+| 4. Entities | 97 % | 57 % |
 | 5. Inventory and items | 82 % | 50 % |
 | 6. HUD | 85 % | 77 % |
 | 7. Screens and menus | 63 % | 55 % |
@@ -30,7 +30,7 @@ Update the score when a row changes.
 
 | Item | Status | Parity | Who |
 | --- | --- | --- | --- |
-| Walk, sprint, sneak, jump, strafe | 🟡 | trace (15 scenarios) | |
+| Walk, sprint, sneak, jump, strafe; poses: sneak in and out, forced crouch under a top slab and the stand-up after it, sneak from a sprint (the sprint keeps running), sneak in the air; not yet: crouch height in creative flight, crawling under a 0.6 block ceiling | 🟡 | trace (15 scenarios, plus 5 in `1.21.11-poses`) | |
 | Water, lava, ladder, web, soul sand, slime, ice, honey, powder snow | 🟡 | | |
 | Stairs, slabs, snow, fences (step-up, collision) | 🟡 | | |
 | Knockback received (standing, sprinting, sneaking); explosions not yet | 🟡 | trace (`knockback_*`) | |
@@ -98,8 +98,8 @@ Update the score when a row changes.
 | Player list (add, remove, update, display name, listed) | 🟡 | | |
 | Held items and armour on players (equipment packet): main and off hand items on players and mobs with the arm raised (vanilla `ArmPose.ITEM`); helmet, chestplate, leggings and boots of every material (leather dyed by `dyed_color` with its overlay, turtle helmet, copper) on players and humanoid mobs, from `textures/entity/equipment/humanoid*/`; not yet: armour trims, enchantment glint, custom `equippable` textures, a left-handed main arm | 🟡 | unit tests (hand position, armour boxes, materials) | |
 | First person hand and held item | ✅ | | |
-| Fire on burning entities and the fire overlay | ⬜ | | |
-| View bobbing, equip dip, eat and block poses | ⬜ | | |
+| Fire on burning entities (flame layers from the hitbox, lit model, alternating fire textures, immune types skipped; not yet: invisible or baby entities, third-person view) and the first-person fire overlay (burning flag from the server, fire resistance does not hide it, F1 does not hide it, animation timing from the pack) | 🟡 | unit tests (layer maths, overlay flag) | |
+| View bobbing (walk phase, amount easing, hand and camera, option off); not yet: equip dip, eat and block poses, hurt tilt, hand sway | 🟡 | unit tests (phase, amount, peak offsets) | |
 | Mob models | 🟡 | | |
 | Objects: dropped items, XP orbs, arrows, item frames, paintings | 🟡 | | |
 | Entity metadata parsed into per-entity state | 🟡 | | |

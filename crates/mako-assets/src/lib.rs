@@ -912,8 +912,6 @@ impl VersionJar {
 
 pub const CLOUDS_TEXTURE: &str = "assets/minecraft/textures/environment/clouds.png";
 pub const UNDERWATER_TEXTURE: &str = "assets/minecraft/textures/misc/underwater.png";
-const FIRE_OVERLAY_TEXTURE: &str = "assets/minecraft/textures/block/fire_1.png";
-const FIRE_OVERLAY_META: &str = "assets/minecraft/textures/block/fire_1.png.mcmeta";
 
 fn parse_frame_ticks(meta: &[u8]) -> Option<u64> {
     let meta: serde_json::Value = serde_json::from_slice(meta).ok()?;
@@ -945,15 +943,17 @@ impl VersionJar {
         })
     }
 
-    /// The animated fire strip of 1.21.x and how many ticks each frame lasts.
-    pub fn fire_overlay_texture(&mut self) -> Option<(Image, u64)> {
+    /// One of the two animated fire strips of 1.21.x (`0` or `1`) and how many ticks each
+    /// frame lasts.
+    pub fn fire_texture(&mut self, index: u8) -> Option<(Image, u64)> {
+        let path = format!("assets/minecraft/textures/block/fire_{index}.png");
         let image = self
-            .read(FIRE_OVERLAY_TEXTURE)
+            .read(&path)
             .and_then(|bytes| decode_png(&bytes))
-            .map_err(|e| log::warn!("cannot load {FIRE_OVERLAY_TEXTURE}: {e}"))
+            .map_err(|e| log::warn!("cannot load {path}: {e}"))
             .ok()?;
         let frame_ticks = self
-            .read(FIRE_OVERLAY_META)
+            .read(&format!("{path}.mcmeta"))
             .ok()
             .and_then(|bytes| parse_frame_ticks(&bytes))
             .unwrap_or(1);

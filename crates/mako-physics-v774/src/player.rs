@@ -570,15 +570,18 @@ impl Player {
             }
         }
 
+        // The pose follows the sneak key at the new position; a forced crouch under a
+        // low ceiling ends the tick the player can stand.
+        let sneak_wanted = self.crouching && input.shift;
         self.pose = if self.swimming {
             Pose::Swimming
         } else if self.fall_flying && self.can_fit_pose(Pose::FallFlying, world) {
             Pose::FallFlying
         } else if self.spin_attack && self.can_fit_pose(Pose::SpinAttack, world) {
             Pose::SpinAttack
-        } else if self.crouching && self.can_fit_pose(Pose::Crouching, world) {
+        } else if sneak_wanted && self.can_fit_pose(Pose::Crouching, world) {
             Pose::Crouching
-        } else if self.can_fit_pose(Pose::Standing, world) && !self.crouching {
+        } else if self.can_fit_pose(Pose::Standing, world) && !sneak_wanted {
             Pose::Standing
         } else if self.can_fit_pose(Pose::Crouching, world) {
             Pose::Crouching

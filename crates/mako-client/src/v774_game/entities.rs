@@ -14,12 +14,14 @@ use mako_assets::{HeldSprite, Image, MAX_TEXTURE_BYTES, player_skin};
 use mako_auth::{Auth, Endpoints, texture_hash};
 use mako_protocol::play::players::parse_textures;
 use mako_protocol::v774::login::ProfileProperty;
+use mako_protocol::v774::metadata::EntityDataValue;
 use mako_render::v774::{
-    ARMOUR_TEX_SIZE, ArmourPiece, EntityMeshV774, MAX_PARTS, MOB_MODELS, MobModel, MobPose,
-    SHEET_SLOTS, mob_model,
+    ARMOUR_TEX_SIZE, ArmourPiece, EntityMeshV774, FLAME_TEX_SIZE, MAX_PARTS, MOB_MODELS, MobModel,
+    MobPose, SHEET_SLOTS, fire_immune, flame_quads, mob_model,
 };
 use mako_render::{Camera, Frustum};
 use mako_world::SkinModel;
+use mako_world_v774::sizes::entity_size;
 use mako_world_v774::{MotionEvent, Motions, World};
 use rustc_hash::FxHashMap;
 
@@ -88,10 +90,7 @@ pub fn texture_plan() -> Vec<(u16, &'static str, [u32; 2])> {
         }
     }
     plan.push((alex_slot(), ALEX_TEXTURE, [64, 64]));
-    debug_assert!(
-        usize::from(dropped::item_ring_start()) + dropped::ITEM_RING_SLOTS
-            <= usize::from(SHEET_SLOTS)
-    );
+    debug_assert!(usize::from(fire_slot(1)) < usize::from(SHEET_SLOTS));
     plan
 }
 
@@ -114,6 +113,73 @@ pub fn projectile_textures() -> impl Iterator<Item = (u16, &'static str)> {
 /// The texture cell of the held item's private atlas.
 pub fn held_item_slot() -> u16 {
     skin_ring_start() + SKIN_RING_SLOTS as u16
+}
+
+/// The two animated fire strips, whose current frames the entity sheet and the screen
+/// overlay show.
+pub struct FireAnimation {
+    strips: [(Image, u64); 2],
+    shown: [Option<u64>; 2],
+}
+
+impl FireAnimation {
+    /// `None` unless both strips are stacks of square frames that fit a sheet cell.
+    pub fn new(strips: [(Image, u64); 2]) -> Option<Self> {
+        let fits = |(image, _): &(Image, u64)| {
+            image.width > 0
+                && image.width <= mako_render::v774::CELL_SIZE
+                && image.height >= image.width
+                && image.height.is_multiple_of(image.width)
+                && image.rgba.len() == image.width as usize * image.height as usize * 4
+        };
+        strips.iter().all(fits).then_some(Self {
+            strips,
+            shown: [None; 2],
+        })
+    }
+
+    pub fn overlay_strip(&self) -> &Image {
+        &self.strips[1].0
+    }
+
+    fn frame(&self, index: usize, clock: f32) -> u64 {
+        let (image, ticks) = &self.strips[index];
+        let frames = u64::from(image.height / image.width);
+        clock as u64 / ticks.max(&1) % frames
+    }
+
+    /// The frame number the overlay shows at `clock` game ticks.
+    pub fn overlay_frame(&self, clock: f32) -> u64 {
+        self.frame(1, clock)
+    }
+
+    /// Forgets what the sheet holds, after the sheet was recreated.
+    pub fn reset(&mut self) {
+        self.shown = [None; 2];
+    }
+
+    /// Hands `write` the frames the sheet does not show yet, as (cell, size, texels).
+    pub fn update(&mut self, clock: f32, mut write: impl FnMut(u16, [u32; 2], &[u8]) -> bool) {
+        for index in 0..2 {
+            let frame = self.frame(index, clock);
+            if self.shown[index] == Some(frame) {
+                continue;
+            }
+            let image = &self.strips[index].0;
+            let side = image.width as usize;
+            let bytes = side * side * 4;
+            let start = frame as usize * bytes;
+            let texels = &image.rgba[start..start + bytes];
+            if write(fire_slot(index), [image.width; 2], texels) {
+                self.shown[index] = Some(frame);
+            }
+        }
+    }
+}
+
+/// The texture cell of one of the two fire frames (`0` or `1`), after the item ring.
+pub fn fire_slot(index: usize) -> u16 {
+    dropped::item_ring_start() + dropped::ITEM_RING_SLOTS as u16 + index as u16
 }
 
 pub fn steve_slot() -> u16 {
@@ -375,6 +441,8 @@ pub struct EntitiesV774Client {
     quads: Vec<mako_render::v774::MobQuad>,
     armour_quads: Vec<mako_render::v774::MobQuad>,
     part_mats: PartMats,
+    flame_quads: [Vec<mako_render::v774::MobQuad>; 2],
+    flames: bool,
 }
 
 /// A dye overlay sits this far above its base layer, so the two never z-fight.
@@ -399,6 +467,11 @@ pub struct EntityScene<'a> {
 }
 
 impl EntitiesV774Client {
+    /// Whether the fire frames are in the sheet, so burning entities can show flames.
+    pub fn set_flames(&mut self, available: bool) {
+        self.flames = available;
+    }
+
     pub fn clear(&mut self) {
         self.motions.clear();
         self.projectiles.clear();
@@ -564,7 +637,15 @@ impl EntitiesV774Client {
             ) {
                 continue;
             }
-            let brightness = Self::brightness(world, absolute.as_vec3());
+            let burning = self.flames
+                && !is_item
+                && matches!(entity.metadata.get(&0), Some(EntityDataValue::Byte(flags)) if flags & 1 != 0)
+                && !fire_immune(name);
+            let brightness = if burning {
+                1.0
+            } else {
+                Self::brightness(world, absolute.as_vec3())
+            };
             if is_item {
                 if let Some(stack) = stack_of(entity)
                     && let Some(item) = world.item_name(stack.item_id)
@@ -660,6 +741,20 @@ impl EntitiesV774Client {
                         brightness,
                         pose.hurt,
                     );
+                }
+            }
+            if burning && let Some(size) = entity_size(name) {
+                let forward = Vec3::new(-camera.yaw.sin(), 0.0, -camera.yaw.cos());
+                flame_quads(
+                    position,
+                    size.width,
+                    size.height,
+                    Vec3::new(-forward.z, 0.0, forward.x),
+                    -forward,
+                    &mut self.flame_quads,
+                );
+                for (index, quads) in self.flame_quads.iter().enumerate() {
+                    mesh.push(quads, false, fire_slot(index), FLAME_TEX_SIZE, 1.0, false);
                 }
             }
             // The main hand is the right arm (a left-handed main arm in the
@@ -812,6 +907,73 @@ mod tests {
             &mut mesh,
         );
         assert!(mesh.is_empty());
+    }
+
+    #[test]
+    fn a_burning_entity_gets_flames_when_the_fire_frames_are_there() {
+        use mako_protocol::v774::metadata::EntityDataEntry;
+        use mako_protocol::v774::metadata::clientbound::SetEntityData;
+        let mut world = world_with_entities();
+        let zombie_quads = mob_model("minecraft:zombie").unwrap().quad_count();
+        let size = entity_size("minecraft:zombie").unwrap();
+        let layers = mako_render::v774::layer_count(size.width, size.height);
+        assert_eq!(layers, 6);
+        world.entities.apply_metadata(&SetEntityData {
+            entity_id: 1,
+            entries: vec![EntityDataEntry {
+                index: 0,
+                value: EntityDataValue::Byte(0x01),
+            }],
+        });
+        let camera = Camera::new(Vec3::new(0.0, 64.0, 0.0), -std::f32::consts::FRAC_PI_2, 0.0);
+        let scene = EntityScene {
+            world: &world,
+            camera: &camera,
+            aspect: 16.0 / 9.0,
+            dt: 0.05,
+            local_id: 2,
+            render_distance: 8,
+        };
+        let mut client = EntitiesV774Client::default();
+        let mut mesh = EntityMeshV774::default();
+        client.fill(&scene, &mut mesh);
+        assert_eq!(mesh.quad_count(), zombie_quads);
+        client.set_flames(true);
+        client.fill(&scene, &mut mesh);
+        assert_eq!(mesh.quad_count(), zombie_quads + layers);
+    }
+
+    fn strip(frames: u32, fill: u8) -> Image {
+        Image {
+            width: 16,
+            height: 16 * frames,
+            rgba: vec![fill; (16 * 16 * 4 * frames) as usize],
+        }
+    }
+
+    #[test]
+    fn the_fire_animation_writes_a_frame_only_when_it_changes() {
+        assert!(FireAnimation::new([(strip(4, 1), 1), (strip(3, 2), 1)]).is_some());
+        let mut lopsided = strip(4, 1);
+        lopsided.height += 1;
+        assert!(FireAnimation::new([(lopsided, 1), (strip(3, 2), 1)]).is_none());
+        let mut fire = FireAnimation::new([(strip(4, 1), 2), (strip(3, 2), 1)]).unwrap();
+        let log = std::cell::RefCell::new(Vec::new());
+        let record = |slot, size: [u32; 2], rgba: &[u8]| {
+            log.borrow_mut().push((slot, size, rgba.len()));
+            true
+        };
+        fire.update(0.0, &record);
+        fire.update(0.9, &record);
+        assert_eq!(log.borrow().len(), 2);
+        fire.update(1.0, &record);
+        let writes = log.borrow();
+        assert_eq!(writes.len(), 3);
+        assert_eq!(writes[2].0, fire_slot(1));
+        assert_eq!(writes[0], (fire_slot(0), [16, 16], 16 * 16 * 4));
+        assert_eq!(fire.overlay_frame(4.0), 1);
+        assert_eq!(fire.overlay_frame(5.0), 2);
+        assert_eq!(fire.overlay_frame(6.0), 0);
     }
 
     #[test]

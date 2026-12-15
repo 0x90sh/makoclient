@@ -113,7 +113,7 @@ struct Assets {
     particle_sheet: mako_assets::Image,
     weather_textures: Option<(mako_assets::Image, mako_assets::Image)>,
     label_font: Option<mako_assets::Image>,
-    fire_overlay: Option<(mako_assets::Image, u64)>,
+    fire: Option<entities::FireAnimation>,
 }
 
 struct Net {
@@ -419,7 +419,10 @@ fn load_assets() -> Result<Assets> {
             None
         }
     };
-    let fire_overlay = jar.fire_overlay_texture();
+    let fire = jar
+        .fire_texture(0)
+        .zip(jar.fire_texture(1))
+        .and_then(|(first, second)| entities::FireAnimation::new([first, second]));
     let icons = ItemIcons::new(move |path| jar.read(path).ok());
     Ok(Assets {
         physics: BlockPhysicsTable::new(&registry),
@@ -436,7 +439,7 @@ fn load_assets() -> Result<Assets> {
         particle_sheet,
         weather_textures,
         label_font,
-        fire_overlay,
+        fire,
     })
 }
 
@@ -638,9 +641,16 @@ impl Game {
         ) {
             self.server_hud.heads.set_defaults(&steve, &alex);
         }
-        if let Some((fire, _)) = &self.assets.fire_overlay {
-            renderer.set_screen_overlay_textures(&[Some(fire.clone()), None, None, None]);
+        if let Some(fire) = &mut self.assets.fire {
+            fire.reset();
+            renderer.set_screen_overlay_textures(&[
+                Some(fire.overlay_strip().clone()),
+                None,
+                None,
+                None,
+            ]);
         }
+        self.entities.set_flames(self.assets.fire.is_some());
         if let Some(font) = &self.assets.label_font {
             if renderer.set_label_font(font) {
                 self.server_hud.tags.set_font(font);
@@ -1466,16 +1476,18 @@ impl Game {
             } else {
                 Bobbing::default()
             };
+            let mut fire_frame = 0;
+            if let Some(fire) = &mut self.assets.fire {
+                fire_frame = fire.overlay_frame(self.fire_clock);
+                fire.update(self.fire_clock, |slot, size, rgba| {
+                    gfx.renderer.write_entity_v774_texture(slot, size, rgba)
+                });
+            }
             gfx.renderer.set_view_bobbing(self.options.view_bobbing);
             gfx.renderer.set_view_bob(bobbing);
-            let frame_ticks = self
-                .assets
-                .fire_overlay
-                .as_ref()
-                .map_or(1, |(_, ticks)| *ticks);
             gfx.renderer.set_screen_overlay(OverlayView {
                 fire: fire_overlay.then_some(FireView {
-                    frame: self.fire_clock as u64 / frame_ticks,
+                    frame: fire_frame,
                     drop: 0.0,
                     alpha: FIRE_ALPHA,
                 }),
