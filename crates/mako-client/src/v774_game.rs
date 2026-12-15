@@ -53,6 +53,7 @@ use crate::v774_hud_mods::{self, ModHud, ModInput};
 use crate::v774_icons::ItemIcons;
 use crate::v774_item_name;
 use crate::v774_join;
+use crate::v774_motion_sounds::{self, Chime};
 use crate::v774_overlay;
 use crate::v774_particles::{self, BlockParticles, Texture};
 use crate::v774_pause::{Pause, PauseAction};
@@ -86,6 +87,8 @@ const GAME_MODE_CREATIVE: i8 = 1;
 const PARTICLE_TICK: f32 = 0.05;
 const MAX_PARTICLE_TICKS: u32 = 3;
 const LEVEL_EVENT_BLOCK_BREAK: i32 = 2001;
+const OWN_BREAK_ECHO: Duration = Duration::from_secs(1);
+const HIT_SOUND_TICKS: u32 = 4;
 const LABEL_FONT: &str = "assets/minecraft/textures/font/ascii.png";
 
 enum NetMessage {
@@ -170,6 +173,9 @@ struct Game {
     creative: Option<Creative>,
     containers: ContainerScreen,
     sounds: Sounds,
+    chime: Chime,
+    own_break: Option<([i32; 3], Instant)>,
+    hit_ticks: u32,
     debug: DebugScreen,
     hand: Hand,
     effects: Effects,
@@ -278,6 +284,9 @@ pub fn run(start: Start, freecam: bool) -> Result<()> {
         creative: None,
         containers: ContainerScreen::new(),
         sounds: Sounds::start(),
+        chime: Chime::default(),
+        own_break: None,
+        hit_ticks: 0,
         debug: DebugScreen::default(),
         hand: Hand::default(),
         effects: Effects::new(particle_seed()),
@@ -1104,14 +1113,21 @@ impl Game {
             PlayEvent::StopSound(packet) => self.sounds.on_stop_sound(&packet),
             PlayEvent::Explosion(explosion) => self.sounds.on_explosion(&explosion),
             PlayEvent::LevelEvent(packet) => {
-                self.sounds.on_level_event(&packet, &self.assets.registry);
-                if packet.event == LEVEL_EVENT_BLOCK_BREAK {
-                    let at = [packet.location.x, packet.location.y, packet.location.z];
-                    if self.options.particles != Particles::Minimal
-                        && let Some(texture) = self.particle_texture(packet.data as BlockState)
-                    {
-                        self.particles.destroy(at, texture);
-                    }
+                let at = [packet.location.x, packet.location.y, packet.location.z];
+                let own = packet.event == LEVEL_EVENT_BLOCK_BREAK
+                    && self
+                        .own_break
+                        .take_if(|(pos, when)| *pos == at && when.elapsed() < OWN_BREAK_ECHO)
+                        .is_some();
+                if !own {
+                    self.sounds.on_level_event(&packet, &self.assets.registry);
+                }
+                if packet.event == LEVEL_EVENT_BLOCK_BREAK
+                    && !own
+                    && self.options.particles != Particles::Minimal
+                    && let Some(texture) = self.particle_texture(packet.data as BlockState)
+                {
+                    self.particles.destroy(at, texture);
                 }
             }
             PlayEvent::LevelParticles(packet) => {
@@ -1337,6 +1353,15 @@ impl Game {
         if let Some((id, position, yaw)) = self.local.controlled_vehicle() {
             self.world.entities.place(id, position, yaw);
         }
+        for sound in self.local.drain_motion_sounds() {
+            v774_motion_sounds::play(
+                &sound,
+                &self.world,
+                &self.assets.registry,
+                &mut self.sounds,
+                &mut self.chime,
+            );
+        }
         let broken =
             v774_particles::broken_blocks(&self.outgoing, self.local.dig_progress().is_some());
         let sender = self.net.as_ref().map(|net| net.sender.clone());
@@ -1356,6 +1381,11 @@ impl Game {
         if self.options.particles != Particles::Minimal {
             for at in broken {
                 let state = self.world.block(at[0], at[1], at[2]);
+                if let Some(state) = state {
+                    self.sounds
+                        .on_block_broken(&self.assets.registry, state, at);
+                    self.own_break = Some((at, Instant::now()));
+                }
                 if let Some(texture) = state.and_then(|state| self.particle_texture(state)) {
                     self.particles.destroy(at, texture);
                 }
@@ -1882,9 +1912,22 @@ impl Game {
                 self.world.block_light(x, y, z).unwrap_or(0),
             ]
         };
+        if digging.is_none() {
+            self.hit_ticks = 0;
+        }
         for _ in 0..ticks {
             self.particles.tick(&collider, light);
             self.effects.tick(light);
+            if let Some(hit) = digging {
+                if self.hit_ticks.is_multiple_of(HIT_SOUND_TICKS) {
+                    let [x, y, z] = hit.pos;
+                    if let Some(state) = self.world.block(x, y, z) {
+                        self.sounds
+                            .on_block_hit(&self.assets.registry, state, hit.pos);
+                    }
+                }
+                self.hit_ticks += 1;
+            }
             let Some(hit) = digging.filter(|_| self.options.particles == Particles::All) else {
                 continue;
             };

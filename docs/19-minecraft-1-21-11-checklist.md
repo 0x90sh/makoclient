@@ -19,7 +19,7 @@ First filled in on 2026-12-10 from main at #229.
 | 5. Inventory and items | 82 % | 50 % |
 | 6. HUD | 85 % | 77 % |
 | 7. Screens and menus | 63 % | 55 % |
-| 8. Sound | 93 % | 43 % |
+| 8. Sound | 93 % | 50 % |
 | 9. Network and protocol | 88 % | 61 % |
 | 10. Client basics | 86 % | 79 % |
 | **All** | **83 %** | **62 %** |
@@ -170,8 +170,8 @@ Update the score when a row changes.
 | --- | --- | --- | --- |
 | Sound engine (shared `mako-audio`) | ✅ | | |
 | Sounds from the 1.21.11 asset index and `sounds.json` | ✅ | | |
-| Own player: steps, jump, fall | ⬜ | | |
-| Block break and place sounds | 🟡 | | |
+| Own player: steps, jump, fall (steps, swim, splash, fall thuds, crystal chime; no jump sound; not yet compared with the real client) | 🟡 | | |
+| Block break and place sounds (per-block sound group table; own break, mining tap and place sounds; not yet compared with the real client) | 🟡 | | |
 | Positional audio (per-entry attenuation distance is ignored) | 🟡 | | |
 | World events (doors, levels, records) | ⬜ | | |
 | Music | ⬜ | | |
