@@ -1508,6 +1508,16 @@ fn replay(scenario_path: &Path, mode: Mode) -> Result<Vec<String>> {
                 }
             }
             if i64::from(int(&event["tick"])?) == tick
+                && let Some(spec) = event.get("border")
+            {
+                if let Some(center) = spec.get("center") {
+                    world.border.set_center(num(&center[0])?, num(&center[1])?);
+                }
+                if let Some(size) = spec.get("size") {
+                    world.border.set_size(num(size)?);
+                }
+            }
+            if i64::from(int(&event["tick"])?) == tick
                 && let Some(spec) = event.get("client_effect")
             {
                 world.effects.apply(Effect {

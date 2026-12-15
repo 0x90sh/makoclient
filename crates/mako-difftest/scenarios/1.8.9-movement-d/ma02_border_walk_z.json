@@ -1,0 +1,50 @@
+{
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 5.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "wire": true,
+ "settle": 5,
+ "blocks": [
+  {
+   "from": [
+    -30,
+    3,
+    -30
+   ],
+   "to": [
+    30,
+    3,
+    30
+   ],
+   "id": 1,
+   "meta": 0
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 5,
+   "keys": ""
+  },
+  {
+   "ticks": 40,
+   "keys": "W"
+  },
+  {
+   "ticks": 5,
+   "keys": ""
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "border": {
+    "size": 20.0
+   }
+  }
+ ],
+ "name": "ma02_border_walk_z"
+}
