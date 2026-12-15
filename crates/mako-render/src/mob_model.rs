@@ -184,6 +184,7 @@ pub struct MobInstance {
     pub swell: f32,
     pub shake: f32,
     pub rear: f32,
+    pub flap: f32,
     pub light: [f32; 3],
 }
 
@@ -207,6 +208,7 @@ impl MobInstance {
             swell: 0.0,
             shake: 0.0,
             rear: 0.0,
+            flap: 0.0,
             light: [1.0; 3],
         }
     }
@@ -555,13 +557,8 @@ fn animate(rig: &mut Rig, p: &MobInstance) {
             }
             rig.angles(4).x = s.cos() * 1.4 * a;
             rig.angles(5).x = (s + PI).cos() * 1.4 * a;
-            let flap = if p.on_ground {
-                0.0
-            } else {
-                ((p.age * 0.9).sin() + 1.0) * 1.0
-            };
-            rig.angles(6).z = flap;
-            rig.angles(7).z = -flap;
+            rig.angles(6).z = p.flap;
+            rig.angles(7).z = -p.flap;
         }
         MobKind::Villager | MobKind::Witch => {
             rig.look(VILLAGER_HEAD, p);
