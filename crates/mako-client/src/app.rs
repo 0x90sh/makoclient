@@ -31,6 +31,9 @@ use mako_render::player_model::display_matrix;
 use mako_render::screen_overlay::{
     FIRE_ALPHA, FireView, OverlayView, PortalView, portal_alpha, sleep_alpha,
 };
+use mako_render::shadows::{
+    SHADOW_RADIUS, XP_ORB_SHADOW, distance_strength, mob_radius, object_shadow,
+};
 use mako_render::{
     Boxes, Camera, Cape, CartTilt, CloudSettings, DayClock, Dimension, EntityMesh, FrameContent,
     HandArm, HeadItem, INVENTORY_MODEL_SCALE, LabelStyle, Lighting, MapCard, MapCardIcon,
@@ -589,7 +592,7 @@ pub fn load_panorama_textures(renderer: &mut Renderer) -> bool {
 pub fn cloud_settings(options: &GameOptions) -> CloudSettings {
     CloudSettings {
         enabled: options.clouds != Clouds::Off,
-        fancy: options.clouds == Clouds::Fancy && options.fancy_graphics,
+        fancy: options.clouds == Clouds::Fancy,
     }
 }
 
@@ -655,7 +658,7 @@ pub fn apply_video_options(renderer: &mut Renderer, options: &GameOptions) {
         alternate_blocks: options.alternate_blocks,
     });
     renderer.set_cloud_settings(cloud_settings(options));
-    renderer.set_entity_shadows(options.entity_shadows && options.fancy_graphics);
+    renderer.set_entity_shadows(options.entity_shadows);
     renderer.set_view_bobbing(options.view_bobbing);
     renderer.set_render_scale(options.render_scale);
     mako_render::mesh_queue::set_worker_limit(usize::from(options.mesh_threads));
@@ -7417,7 +7420,7 @@ impl App {
     fn push_shadows(&self, shadows: &mut Shadows, viewer: Vec3) {
         shadows.clear();
         let options = &self.game_options;
-        if !self.in_game || !(options.entity_shadows && options.fancy_graphics) {
+        if !self.in_game || !options.entity_shadows {
             return;
         }
         let t = self.animator.partial();
@@ -7429,6 +7432,7 @@ impl App {
             .players
             .iter()
             .chain(&self.entity_buckets.mobs)
+            .chain(&self.entity_buckets.objects)
         {
             let Some(entity) = self.world.entities.get(id) else {
                 continue;
@@ -7436,17 +7440,28 @@ impl App {
             if Some(id) == own_id {
                 continue;
             }
-            let hidden = match entity.kind {
-                EntityKind::Player { uuid } => match self.world.players.get(uuid) {
-                    Some(info) => {
-                        invisible_to_viewer(board, local, &info.name, entity.is_invisible())
-                    }
-                    None => entity.is_invisible(),
+            let (hidden, radius, strength) = match entity.kind {
+                EntityKind::Player { uuid } => (
+                    match self.world.players.get(uuid) {
+                        Some(info) => {
+                            invisible_to_viewer(board, local, &info.name, entity.is_invisible())
+                        }
+                        None => entity.is_invisible(),
+                    },
+                    SHADOW_RADIUS,
+                    1.0,
+                ),
+                EntityKind::Mob { kind } => (
+                    entity.is_invisible(),
+                    mob_radius(kind, entity.is_baby(), entity.meta_int(SLIME_SIZE_META)),
+                    1.0,
+                ),
+                EntityKind::Object { kind, .. } => match object_shadow(kind) {
+                    Some((radius, strength)) => (false, radius, strength),
+                    None => continue,
                 },
-                EntityKind::Mob { .. } => entity.is_invisible(),
-                EntityKind::Object { .. }
-                | EntityKind::Painting { .. }
-                | EntityKind::XpOrb { .. } => continue,
+                EntityKind::XpOrb { .. } => (false, XP_ORB_SHADOW.0, XP_ORB_SHADOW.1),
+                EntityKind::Painting { .. } => continue,
             };
             if hidden {
                 continue;
@@ -7466,15 +7481,14 @@ impl App {
             {
                 continue;
             }
-            push_shadow(shadows, &self.world, exact);
+            let fade = distance_strength(position.distance_squared(viewer));
+            push_shadow(shadows, &self.world, exact, radius, strength * fade);
         }
         if self.view_perspective().is_third() && self.sim.is_active() {
             let player = &self.sim.player;
-            push_shadow(
-                shadows,
-                &self.world,
-                DVec3::new(player.x, player.y, player.z),
-            );
+            let at = DVec3::new(player.x, player.y, player.z);
+            let fade = distance_strength(at.as_vec3().distance_squared(viewer));
+            push_shadow(shadows, &self.world, at, SHADOW_RADIUS, fade);
         }
     }
 
@@ -10123,12 +10137,13 @@ fn crosshair_over_entity(
 
 /// Adds the shadow of something standing at `exact`, relative to the
 /// shadows' origin.
-fn push_shadow(shadows: &mut Shadows, world: &World, exact: DVec3) {
+const SLIME_SIZE_META: usize = 16;
+
+fn push_shadow(shadows: &mut Shadows, world: &World, exact: DVec3, radius: f32, strength: f32) {
     let origin = shadows.origin();
     if let Some(ground_y) = shadow_ground(world, exact.as_vec3()) {
         let ground_y = ground_y - origin.y as f32;
-        let radius = mako_render::shadows::SHADOW_RADIUS;
-        shadows.push(rel(exact, origin), ground_y, radius);
+        shadows.push(rel(exact, origin), ground_y, radius, strength);
     }
 }
 
@@ -11013,6 +11028,19 @@ mod tests {
         app.mouse_motion((40.0, 0.0));
         app.cinematic_frame();
         assert_eq!(app.sim.player.yaw, turned);
+    }
+
+    #[test]
+    fn the_cloud_mode_does_not_depend_on_the_graphics_mode() {
+        let mut options = GameOptions::default();
+        for fancy_graphics in [false, true] {
+            options.fancy_graphics = fancy_graphics;
+            options.clouds = Clouds::Fancy;
+            assert!(cloud_settings(&options).fancy);
+            options.clouds = Clouds::Fast;
+            let fast = cloud_settings(&options);
+            assert!(fast.enabled && !fast.fancy);
+        }
     }
 
     #[test]
