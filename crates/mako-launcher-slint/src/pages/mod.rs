@@ -52,6 +52,10 @@ pub fn fixture(app: &AppWindow, page: Page, state: &str) -> anyhow::Result<()> {
     }
     match page {
         Page::Play if state.starts_with("import-") => import::fixture(app, state),
+        Page::Play if state.starts_with("themed-") => {
+            play::fixture(app, "signed-in")?;
+            crate::theme_particles::fixture(app, state)
+        }
         Page::Play if state.starts_with("quick-") => quick_setup::fixture(app, state),
         Page::Play => play::fixture(app, state),
         Page::Mods => mods::fixture(app, state),

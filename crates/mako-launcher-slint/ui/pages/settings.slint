@@ -1,4 +1,4 @@
-import { Theme } from "../theme.slint";
+import { Theme, ThemeArt } from "../theme.slint";
 import { ImportList, DialogButton, LinkAction } from "import.slint";
 import { QuickSetupState } from "quick_setup.slint";
 import { UpdateState, PillKind } from "../updates.slint";
@@ -789,6 +789,17 @@ export component SettingsPage inherits Rectangle {
 
                             Text {
                                 text: SettingsState.theme-detail;
+                                color: Theme.muted;
+                                font-size: 0.8125 * Theme.rem;
+                                horizontal-alignment: right;
+                                overflow: elide;
+                            }
+                        }
+                        if ThemeArt.has-video: Row {
+                            name: "Video background";
+
+                            Text {
+                                text: "Plays only in the game. The launcher shows the theme's colours.";
                                 color: Theme.muted;
                                 font-size: 0.8125 * Theme.rem;
                                 horizontal-alignment: right;
