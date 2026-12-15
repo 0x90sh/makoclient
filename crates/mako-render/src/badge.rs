@@ -7,6 +7,39 @@ const CELL: f32 = 0.125;
 pub const BADGE_LIGHT: Color = [238.0 / 255.0, 244.0 / 255.0, 250.0 / 255.0, 1.0];
 const BLUE: Color = [7.0 / 255.0, 114.0 / 255.0, 254.0 / 255.0, 1.0];
 
+/// The owner's badge: the blue of the logo turns gold. No other player has it.
+pub const OWNER_GOLD: Color = [1.0, 184.0 / 255.0, 28.0 / 255.0, 1.0];
+
+/// Which badge a label draws.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Badge {
+    #[default]
+    None,
+    Mako,
+    Owner,
+}
+
+impl Badge {
+    pub fn is_some(self) -> bool {
+        self != Self::None
+    }
+
+    /// The colour of one run of the badge art.
+    pub fn tint(self, color: Color) -> Color {
+        if self == Self::Owner && color != BADGE_LIGHT {
+            OWNER_GOLD
+        } else {
+            color
+        }
+    }
+}
+
+impl From<bool> for Badge {
+    fn from(badge: bool) -> Self {
+        if badge { Self::Mako } else { Self::None }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct BadgeRun {
     pub x: f32,

@@ -1249,7 +1249,7 @@ fn draw_styled_tag(
     anchor: Vec3,
     axes: (Vec3, Vec3),
     (spans, layout): (&[crate::chat::Span], &LabelLayout),
-    flags: (bool, bool),
+    flags: (bool, mako_render::badge::Badge),
     style: LabelStyle,
 ) {
     if layout.obfuscated {
@@ -7265,7 +7265,7 @@ impl App {
                 line,
                 (right, up),
                 (&tag.name, &tag.name_layout),
-                (sneaking, self.hud.server_ui.has_badge(uuid)),
+                (sneaking, self.hud.server_ui.badge_of(uuid)),
                 style,
             );
         }
@@ -7334,15 +7334,18 @@ impl App {
         }
         let ui = &self.hud.server_ui;
         let local = ui.local_name();
-        let Some(info) = self.world.players.iter().find(|info| info.name == local) else {
+        // The own tag is a Mako setting, so team name-tag rules (Hypixel hides tags with "never")
+        // do not apply, and it does not wait for the player list entry.
+        let Some(tag) = ui.tags.own() else {
             return;
         };
-        let Some(tag) = ui.tags.get(info.uuid) else {
-            return;
-        };
-        if !name_tag_visible(&self.world.scoreboard, local, local, false) {
-            return;
-        }
+        let uuid = self
+            .world
+            .players
+            .iter()
+            .find(|info| info.name == local)
+            .map(|info| info.uuid)
+            .or_else(|| self.net.as_ref().and_then(NetSession::uuid));
         let sneaking = self.sim.player.sneaking;
         let feet = rel(self.own_feet(), mesh.origin());
         draw_styled_tag(
@@ -7351,7 +7354,10 @@ impl App {
             name_tag_anchor(feet, sneaking),
             axes,
             (&tag.name, &tag.name_layout),
-            (sneaking, ui.has_badge(info.uuid)),
+            (
+                sneaking,
+                uuid.map_or(Default::default(), |uuid| ui.badge_of(uuid)),
+            ),
             self.name_tag_style(),
         );
     }
