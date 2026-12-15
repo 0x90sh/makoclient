@@ -25,7 +25,7 @@ use mako_protocol::play::{
 };
 use mako_render::crack::Crack;
 use mako_render::first_person::{Bobbing, HandUse, camera_bob, nausea_warp, view_roll};
-use mako_render::mob_model::wears_head_items;
+use mako_render::mob_model::{holds_items, wears_head_items};
 use mako_render::objects::{arrow_direction, tnt_flash, tnt_swell, wobble_degrees};
 use mako_render::player_model::display_matrix;
 use mako_render::screen_overlay::{
@@ -167,6 +167,8 @@ const INVISIBILITY: u8 = 14;
 const OWN_FLAG_INVISIBLE: u8 = 0x20;
 const OWN_FLAG_BURNING: u8 = 0x01;
 pub(crate) const PUMPKIN: u16 = 86;
+const META_STUCK_ARROWS: usize = 9;
+pub(crate) const RED_MUSHROOM: u16 = 40;
 const DOLL_TURN: f32 = 30.0;
 const EFFECT_BLINDNESS: u8 = 15;
 const EFFECT_NIGHT_VISION: u8 = 16;
@@ -6477,6 +6479,17 @@ impl App {
             {
                 mesh.mob_held(&instance, &held);
             }
+            if kind == MobKind::Mooshroom
+                && let Some(held) = self.item_icons.held(&Worn::plain(RED_MUSHROOM))
+            {
+                mesh.mob_mushrooms(&instance, &held);
+            }
+            if holds_items(kind) {
+                let armour = gear::armour_from(&entity.equipment);
+                if armour.iter().any(Option::is_some) {
+                    mesh.mob_armour(&instance, &armour);
+                }
+            }
             if wears_head_items(kind) {
                 let pumpkin;
                 let crown = if kind == MobKind::Snowman {
@@ -7227,6 +7240,9 @@ impl App {
                         self.bed_head(bed),
                     ),
                     None => mesh.player_dressed(&instance, held.as_ref(), crown.as_ref()),
+                }
+                if let Ok(arrows) = u8::try_from(entity.meta_int(META_STUCK_ARROWS)) {
+                    mesh.stuck_arrows(&instance, arrows, id);
                 }
                 mesh.set_ghost(false);
                 mesh.set_lamp([1.0; 3]);

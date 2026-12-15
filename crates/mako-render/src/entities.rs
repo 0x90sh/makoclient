@@ -83,6 +83,8 @@ pub const MAP_PIXELS: u32 = 128;
 const SNEAK_HELD_DROP: f32 = 0.203_125;
 const GHOST_ALPHA: f32 = 0.15;
 pub(crate) const HEAD_ITEM_LIFT: f32 = 0.25;
+const STUCK_ARROW_SEED: u64 = 0x9E37_79B9_7F4A_7C15;
+const MAX_STUCK_ARROWS: u8 = 32;
 const BLOCK_ON_HEAD: f32 = 0.625;
 const SKULL_ON_HEAD: f32 = 0.593_75;
 const SKULL_HAT_GROW: f32 = 0.25;
@@ -401,7 +403,7 @@ pub struct PlayerInstance {
 #[derive(Debug)]
 pub struct EntityMesh {
     pub(crate) batches: [Batch; LAYERS],
-    lamp: [f32; 3],
+    pub(crate) lamp: [f32; 3],
     glint_on: bool,
     glint_tint: [f32; 3],
     old_held: bool,
@@ -785,6 +787,41 @@ impl EntityMesh {
         self.mesh_here = true;
     }
 
+    pub fn stuck_arrows(&mut self, player: &PlayerInstance, count: u8, seed: i32) {
+        if count == 0 {
+            return;
+        }
+        let sneaking = player.pose.sneaking;
+        let feet = if player.local {
+            player.position
+        } else {
+            render_feet(player.position, sneaking)
+        };
+        let root = corpse_root_matrix(feet, player.body_yaw, sneaking, player.death);
+        let skeleton = player.pose.skeleton(player.model);
+        let boxes = skin_boxes(player.model);
+        let mut state = u64::from(seed as u32) ^ STUCK_ARROW_SEED;
+        let mut next = move || {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            (state >> 11) as f32 / (1u64 << 53) as f32
+        };
+        let lamp = [1.0; 3];
+        for _ in 0..count.min(MAX_STUCK_ARROWS) {
+            let part = (next() * 6.0) as usize;
+            let inner = boxes
+                .iter()
+                .find(|b| !b.outer && b.part as usize == part.min(5));
+            let Some(b) = inner else { continue };
+            let point = b.origin + b.size * Vec3::new(next(), next(), next());
+            let dir = Vec3::new(next() * 2.0 - 1.0, next() * 2.0 - 1.0, next() * 2.0 - 1.0);
+            let m = root * skeleton.joint(b.part).matrix();
+            let center = m.transform_point3(point * PIXEL);
+            self.arrow(center, m.transform_vector3(dir), lamp);
+        }
+    }
+
     pub fn player_sleeping(
         &mut self,
         player: &PlayerInstance,
@@ -962,7 +999,13 @@ impl EntityMesh {
             self.cape_cloth(&rows, light, (origin, scale));
         }
         let armour_hurt = if self.armour_hurt { hurt } else { 0.0 };
-        self.armour_set(&player.armour, &skeleton, root, light, armour_hurt);
+        self.armour_set(
+            &player.armour,
+            |part| skeleton.joint(part).matrix(),
+            root,
+            light,
+            armour_hurt,
+        );
         if !self.worn.is_empty() {
             self.worn_models(player, &skeleton, root, light, crown.is_some(), hurt);
         }
@@ -998,7 +1041,7 @@ impl EntityMesh {
     pub(crate) fn armour_set(
         &mut self,
         armour: &[Option<Armour>; ARMOUR_SLOTS],
-        skeleton: &Skeleton,
+        joint: impl Fn(PartKind) -> Mat4,
         root: Mat4,
         light: Mat3,
         hurt: f32,
@@ -1020,7 +1063,7 @@ impl EntityMesh {
                 [1.0; 4]
             };
             for b in armour_boxes(slot) {
-                let m: Mat4 = root * skeleton.joint(b.part).matrix();
+                let m: Mat4 = root * joint(b.part);
                 self.skin_box(b, m, light, main, color, worn);
                 if leather {
                     let overlay = SkinBox {
@@ -3791,6 +3834,26 @@ mod tests {
         faint.set_ghost(true);
         faint.player(&player(SkinModel::Classic, true));
         assert_eq!(ghost.quad_count(), faint.quad_count());
+    }
+
+    #[test]
+    fn stuck_arrows_add_a_fixed_number_of_shafts_per_entity() {
+        let body = player(SkinModel::Classic, true);
+        let mut none = EntityMesh::default();
+        none.stuck_arrows(&body, 0, 7);
+        assert_eq!(none.quad_count(), 0);
+        let mut a = EntityMesh::default();
+        a.stuck_arrows(&body, 6, 7);
+        let mut b = EntityMesh::default();
+        b.stuck_arrows(&body, 6, 7);
+        let mut other = EntityMesh::default();
+        other.stuck_arrows(&body, 6, 8);
+        assert_eq!(a.quad_count(), 6 * 8);
+        assert_eq!(a.quad_count(), b.quad_count());
+        let mut more = EntityMesh::default();
+        more.stuck_arrows(&body, 200, 7);
+        assert_eq!(more.quad_count(), 32 * 8);
+        assert_eq!(other.quad_count(), a.quad_count());
     }
 
     #[test]

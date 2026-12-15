@@ -275,7 +275,7 @@ fn boat_boxes(world: &World, bb: &Aabb, out: &mut Vec<Aabb>) {
     }
 }
 
-/// A cell counts as outside the world border only when no part of it is inside.
+/// The border is measured in whole cells: a cell with any part inside it is inside.
 fn outside_border(bounds: [f64; 4], x: i32, z: i32) -> bool {
     let [min_x, min_z, max_x, max_z] = bounds;
     f64::from(x) >= max_x
@@ -982,7 +982,8 @@ impl<R: Ruleset> Player<R> {
     }
 
     fn border_walls(&self, world: &World) -> Option<[f64; 4]> {
-        let bounds = world.border.wall_bounds(Instant::now())?;
+        let [min_x, min_z, max_x, max_z] = world.border.wall_bounds(Instant::now())?;
+        let bounds = [min_x.floor(), min_z.floor(), max_x.ceil(), max_z.ceil()];
         let [min_x, min_z, max_x, max_z] = bounds;
         let bb = &self.bb;
         (bb.min_x >= min_x && bb.max_x <= max_x && bb.min_z >= min_z && bb.max_z <= max_z)
