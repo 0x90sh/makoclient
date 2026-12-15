@@ -1,0 +1,56 @@
+{
+ "name": "sneak_slab_tunnel",
+ "start": {
+  "x": 0.5,
+  "y": 4,
+  "z": 0.5,
+  "yaw": 0,
+  "pitch": 0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    60
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -6,
+    5,
+    3
+   ],
+   "to": [
+    6,
+    5,
+    8
+   ],
+   "state": "minecraft:stone_slab[type=top,waterlogged=false]"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 10,
+   "keys": "WN"
+  },
+  {
+   "ticks": 25,
+   "keys": "W"
+  },
+  {
+   "ticks": 25,
+   "keys": "W"
+  },
+  {
+   "ticks": 10,
+   "keys": ""
+  }
+ ]
+}

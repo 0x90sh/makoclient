@@ -1,0 +1,56 @@
+{
+ "name": "sneak_slab_stand_still",
+ "start": {
+  "x": 0.5,
+  "y": 4,
+  "z": 0.5,
+  "yaw": 0,
+  "pitch": 0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    60
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -6,
+    5,
+    2
+   ],
+   "to": [
+    6,
+    5,
+    5
+   ],
+   "state": "minecraft:stone_slab[type=top,waterlogged=false]"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 14,
+   "keys": "WN"
+  },
+  {
+   "ticks": 6,
+   "keys": "N"
+  },
+  {
+   "ticks": 30,
+   "keys": ""
+  },
+  {
+   "ticks": 10,
+   "keys": "S"
+  }
+ ]
+}
