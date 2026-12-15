@@ -1019,9 +1019,9 @@ pub fn effect_positions(width: f32, effects: &[EffectIcon]) -> Vec<(f32, f32)> {
         .collect()
 }
 
-/// Icons fade in and out during the last ten seconds, faster in the last five.
-pub fn effect_alpha(duration: i32) -> f32 {
-    if !(0..=EFFECT_BLINK_TICKS).contains(&duration) {
+/// Icons fade in and out during the last ten seconds, faster in the last five; ambient effects never blink.
+pub fn effect_alpha(duration: i32, ambient: bool) -> f32 {
+    if ambient || !(0..=EFFECT_BLINK_TICKS).contains(&duration) {
         return 1.0;
     }
     let half_period = if duration <= EFFECT_FAST_BLINK_TICKS {
@@ -1436,7 +1436,7 @@ impl Hud {
                 EFFECT_ICON_SIZE,
                 EFFECT_ICON_SIZE,
                 effect_src(effect.icon),
-                rgba(WHITE, effect_alpha(effect.duration)),
+                rgba(WHITE, effect_alpha(effect.duration, effect.ambient)),
             );
         }
     }
@@ -1983,16 +1983,17 @@ mod tests {
 
     #[test]
     fn ending_effects_blink_faster_and_long_ones_stay_solid() {
-        assert_eq!(effect_alpha(-1), 1.0);
-        assert_eq!(effect_alpha(201), 1.0);
-        assert_eq!(effect_alpha(200), 1.0);
-        assert_eq!(effect_alpha(190), EFFECT_DIM);
-        assert_eq!(effect_alpha(180), 1.0);
-        assert_eq!(effect_alpha(100), 1.0);
-        assert_eq!(effect_alpha(96), EFFECT_DIM);
-        assert_eq!(effect_alpha(89), EFFECT_DIM);
-        assert_eq!(effect_alpha(80), 1.0);
-        assert_eq!(effect_alpha(0), 1.0);
+        assert_eq!(effect_alpha(-1, false), 1.0);
+        assert_eq!(effect_alpha(201, false), 1.0);
+        assert_eq!(effect_alpha(200, false), 1.0);
+        assert_eq!(effect_alpha(190, false), EFFECT_DIM);
+        assert_eq!(effect_alpha(180, false), 1.0);
+        assert_eq!(effect_alpha(100, false), 1.0);
+        assert_eq!(effect_alpha(96, false), EFFECT_DIM);
+        assert_eq!(effect_alpha(89, false), EFFECT_DIM);
+        assert_eq!(effect_alpha(80, false), 1.0);
+        assert_eq!(effect_alpha(0, false), 1.0);
+        assert_eq!(effect_alpha(96, true), 1.0);
     }
 
     #[test]
