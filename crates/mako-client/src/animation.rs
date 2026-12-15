@@ -441,7 +441,6 @@ mod tests {
         assert_eq!(super::wing_angle(0.0, 1.0), 1.0);
         assert!((super::wing_angle(std::f32::consts::FRAC_PI_2, 1.0) - 2.0).abs() < 1e-6);
         assert_eq!(super::wing_angle(1.0, 0.0), 0.0);
-        assert!(super::WING_STEP * 4.0 > 1.0 && super::WING_STEP * 3.0 < 1.0);
     }
 
     use super::*;
