@@ -12,7 +12,7 @@ First filled in on 2026-12-10 from main at #229.
 
 | Area | 1.8.9 | 1.21.11 |
 | --- | --- | --- |
-| 1. Movement and physics | 96 % | 53 % |
+| 1. Movement and physics | 96 % | 59 % |
 | 2. Combat | 86 % | 59 % |
 | 3. World and blocks | 65 % | 65 % |
 | 4. Entities | 97 % | 50 % |
@@ -22,7 +22,7 @@ First filled in on 2026-12-10 from main at #229.
 | 8. Sound | 93 % | 43 % |
 | 9. Network and protocol | 88 % | 61 % |
 | 10. Client basics | 86 % | 79 % |
-| **All** | **83 %** | **58 %** |
+| **All** | **83 %** | **59 %** |
 
 Update the score when a row changes.
 
@@ -44,8 +44,8 @@ Update the score when a row changes.
 | Riding (boats, minecarts, horses): Set Passengers mounts and dismounts at any distance, the steered boat (paddles, water, land, ice, air, sinking, splashing down, walls), the rider's seat, look and packets, sneak asks the server, standing on the boat after getting off, minecart rider (done); horse, pig and strider control, horse jump, mount health and jump bar not yet | 🟡 | trace (`1.21.11-ride`, 18 scenarios) | |
 | Entity pushing (players, mobs, boats, minecarts; team collision rules; spectators and riders are not pushed; baby and `scale` sizes not yet) | ✅ | trace (`1.21.11-push`) | |
 | **1.9+** Swimming, crawling and the shrunken hitbox | ⬜ | | |
-| **1.9+** Elytra gliding and firework boost | ⬜ | | |
-| **1.9+** Riptide trident | ⬜ | | |
+| **1.9+** Elytra gliding and firework boost (start, glide physics, rockets, water, ladder, walls, landing; creative flight glide and vines not checked) | 🟡 | trace (`1.21.11-elytra`, 11 scenarios) | |
+| **1.9+** Riptide trident (launch in water, hop, spin attack pose and hit check; rain start not checked) | 🟡 | trace (`1.21.11-riptide`, 12 scenarios) | |
 
 ## 2. Combat
 

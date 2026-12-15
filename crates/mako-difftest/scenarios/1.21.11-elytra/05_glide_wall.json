@@ -1,0 +1,67 @@
+{
+ "name": "glide_wall",
+ "start": {
+  "x": 0.5,
+  "y": 100.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "elytra": true,
+ "flight": true,
+ "fall": true,
+ "settle": 2,
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    150
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -8,
+    3,
+    50
+   ],
+   "to": [
+    8,
+    130,
+    51
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 1,
+   "keys": "",
+   "velocity": [
+    0.0,
+    -0.3,
+    1.2
+   ]
+  },
+  {
+   "ticks": 7,
+   "keys": ""
+  },
+  {
+   "ticks": 1,
+   "keys": "J"
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "pitch": 0.0
+  }
+ ],
+ "combat": true
+}

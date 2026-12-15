@@ -1,0 +1,35 @@
+{
+ "name": "glide_hold_jump",
+ "start": {
+  "x": 0.5,
+  "y": 100.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "elytra": true,
+ "flight": true,
+ "fall": true,
+ "settle": 2,
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    150
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 20,
+   "keys": "J"
+  }
+ ]
+}

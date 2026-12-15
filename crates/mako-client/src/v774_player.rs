@@ -6,7 +6,7 @@ use mako_physics_v774::dig::{self, DigBlock, DigState};
 use mako_physics_v774::{
     Aabb, BlockHit, BlockKind, Boat, CollisionWorld, EntityHit, EntityUse, Input,
     InteractionPacket, Interactor, ItemCooldowns, ItemUser, MAIN_HAND, MovePacket, OFF_HAND,
-    PLAYER_RIDING_OFFSET, PickTarget, Player, Pusher, UseAction, UseContext, UseKey,
+    PLAYER_RIDING_OFFSET, PickTarget, Player, Pusher, SpinTarget, UseAction, UseContext, UseKey,
     WithEntityBoxes, WorldCollider, attack_knocks_back, entity_hit_point, movement_flags,
     passenger_attachment, pick_entity, raycast_block, turn_with_boat, vehicle, view_vector,
 };
@@ -30,7 +30,8 @@ use mako_world_v774::{
     AttributeInstance, ItemRegistry, RegistryLookups, ReportNames, Team, Tool, World,
     player_inventory_slot_to_menu_index, sizes,
 };
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
+use serde_json::Value;
 
 use crate::v774_item_use::{self, HeldUse};
 
@@ -45,7 +46,9 @@ const ABILITY_INSTABUILD: i8 = 1 << 3;
 // Player Command actions since 1.21.6 (sneaking moved into Player Input).
 const COMMAND_START_SPRINTING: i32 = 1;
 const COMMAND_STOP_SPRINTING: i32 = 2;
+const COMMAND_START_FALL_FLYING: i32 = 6;
 // Entity data indices of the player's own entity (Entity, then Player).
+const METADATA_SHARED_FLAGS: u8 = 0;
 const METADATA_AIR_SUPPLY: u8 = 1;
 const METADATA_FROZEN_TICKS: u8 = 7;
 const METADATA_ADDITIONAL_HEARTS: u8 = 17;
@@ -55,6 +58,16 @@ const ATTACK_READY_MIN_PERIOD: f32 = 5.0;
 /// Id of the movement speed modifier vanilla adds while sprinting.
 const SPRINTING_MODIFIER: &str = "minecraft:sprinting";
 const LIVING_FLAG_HAND_ACTIVE: u8 = 0x01;
+const LIVING_FLAG_SPIN_ATTACK: u8 = 0x04;
+/// Shared entity flags bit 7: gliding with an elytra.
+const SHARED_FLAG_GLIDING: u8 = 0x80;
+/// Entity data index of the entity a firework rocket is attached to.
+const ROCKET_ATTACHED_TO: u8 = 9;
+const REGISTRY_ENCHANTMENT: &str = "minecraft:enchantment";
+const ROCKET: &str = "minecraft:firework_rocket";
+/// Menu slot of the chest armour in the player inventory.
+const CHEST_MENU_SLOT: usize = 6;
+
 pub const MAX_AIR_SUPPLY: i32 = 300;
 const DEFAULT_MAX_HEALTH: f32 = 20.0;
 const EFFECT_FLAG_AMBIENT: u8 = 0x01;
@@ -119,6 +132,10 @@ struct DigData {
     uses: FxHashMap<Box<str>, HeldUse>,
     attributes: ReportNames,
     effects: ReportNames,
+    /// Items worn in the chest slot that glide (`glider` and a chest `equippable`).
+    gliders: FxHashSet<Box<str>>,
+    /// The `max_damage` of durable items.
+    max_damage: FxHashMap<Box<str>, i32>,
 }
 
 impl DigData {
@@ -178,6 +195,8 @@ impl DigData {
         let mut item_names = Vec::with_capacity(items.item_count());
         let mut tools = FxHashMap::default();
         let mut uses = FxHashMap::default();
+        let mut gliders = FxHashSet::default();
+        let mut max_damage = FxHashMap::default();
         for index in 0..items.item_count() {
             let Some(item) = u16::try_from(index)
                 .ok()
@@ -188,6 +207,24 @@ impl DigData {
             item_names.push(item.name.as_str().into());
             if let Some(tool) = &item.tool {
                 tools.insert(item.name.as_str().into(), tool.clone());
+            }
+            if item.components.contains_key("minecraft:glider")
+                && item
+                    .components
+                    .get("minecraft:equippable")
+                    .and_then(|value| value.get("slot"))
+                    .and_then(Value::as_str)
+                    == Some("chest")
+            {
+                gliders.insert(item.name.as_str().into());
+            }
+            if let Some(max) = item
+                .components
+                .get("minecraft:max_damage")
+                .and_then(Value::as_i64)
+                .and_then(|max| i32::try_from(max).ok())
+            {
+                max_damage.insert(item.name.as_str().into(), max);
             }
             let held_use = v774_item_use::default_use(&item.name, &item.components);
             if held_use != HeldUse::default() {
@@ -200,6 +237,8 @@ impl DigData {
             uses,
             attributes,
             effects,
+            gliders,
+            max_damage,
         }
     }
 
@@ -224,7 +263,34 @@ impl DigData {
             .and_then(|name| self.uses.get(name))
             .copied()
             .unwrap_or_default();
-        v774_item_use::patched(base, slot)
+        let mut held = v774_item_use::patched(base, slot);
+        if let UseAction::Trident {
+            riptide,
+            last_point,
+        } = &mut held.action
+        {
+            *riptide =
+                v774_item_use::riptide_level(slot, |id| lookups.name(REGISTRY_ENCHANTMENT, id));
+            *last_point = self.on_last_point(slot, lookups);
+        }
+        held
+    }
+
+    fn on_last_point(&self, slot: &Slot, lookups: &RegistryLookups) -> bool {
+        let max = self
+            .item_name(slot.item_id, lookups)
+            .and_then(|name| self.max_damage.get(name))
+            .copied();
+        v774_item_use::on_last_point(slot, max)
+    }
+
+    /// The chest slot holds a glider that is not on its last durability point.
+    fn gliding_gear(&self, chest: &Slot, lookups: &RegistryLookups) -> bool {
+        !chest.is_empty()
+            && self
+                .item_name(chest.item_id, lookups)
+                .is_some_and(|name| self.gliders.contains(name))
+            && !self.on_last_point(chest, lookups)
     }
 }
 
@@ -282,6 +348,12 @@ pub struct LocalPlayer {
     status: BTreeMap<i32, ActiveEffect>,
     /// Entities close enough to push the player, gathered once a frame.
     pushers: Vec<Pusher>,
+    /// Entities a running spin attack can touch, gathered with the pushers.
+    spin_targets: Vec<SpinTarget>,
+    /// Firework rockets attached to the player, which push it while it glides.
+    rockets: u32,
+    /// The player stands in the rain (set by the game from the weather and the biome).
+    in_rain: bool,
     /// Boats near the player, solid to it like blocks (it stands on one after getting off).
     vehicle_boxes: Vec<Aabb>,
     riding: Option<Riding>,
@@ -341,7 +413,9 @@ impl LocalPlayer {
     /// any distance), the boats it can stand on and the entities that push it.
     pub fn gather_pushers(&mut self, world: &World, local_name: &str) {
         self.pushers.clear();
+        self.spin_targets.clear();
         self.vehicle_boxes.clear();
+        self.rockets = 0;
         let mount = world
             .entities
             .iter()
@@ -373,6 +447,17 @@ impl LocalPlayer {
             let Some(name) = world.registries.entity_type_name(entity.kind) else {
                 continue;
             };
+            if name == ROCKET {
+                if entity.metadata.get(&ROCKET_ATTACHED_TO)
+                    == Some(&EntityDataValue::OptionalUnsignedInt(Some(self.entity_id)))
+                {
+                    self.rockets += 1;
+                }
+                continue;
+            }
+            if self.player.spin_ticks > 0 {
+                self.add_spin_target(world, entity, name);
+            }
             if vehicle::is_boat(name) {
                 self.vehicle_boxes.push(Aabb::from_feet(
                     x,
@@ -409,6 +494,26 @@ impl LocalPlayer {
                 bounds: Aabb::from_feet(x, y, z, size.width, size.height),
             });
         }
+    }
+
+    /// A non-spectator entity the spin attack can touch, with its box.
+    fn add_spin_target(&mut self, world: &World, entity: &mako_world_v774::Entity, name: &str) {
+        let Some(size) = sizes::entity_size(name) else {
+            return;
+        };
+        if name == "minecraft:player"
+            && world
+                .players
+                .get(entity.uuid)
+                .is_some_and(|info| info.game_mode == PLAYER_SPECTATOR)
+        {
+            return;
+        }
+        let [x, y, z] = entity.position;
+        self.spin_targets.push(SpinTarget {
+            bounds: Aabb::from_feet(x, y, z, size.width, size.height),
+            living: sizes::is_living(name),
+        });
     }
 
     /// Gets on, follows or gets off the vehicle the server says the player sits on. The
@@ -522,6 +627,9 @@ impl LocalPlayer {
             eyes_in_water: false,
             status: BTreeMap::new(),
             pushers: Vec::new(),
+            spin_targets: Vec::new(),
+            rockets: 0,
+            in_rain: false,
             vehicle_boxes: Vec::new(),
             riding: None,
         }
@@ -559,6 +667,11 @@ impl LocalPlayer {
 
     pub fn position(&self) -> [f64; 3] {
         self.player.position
+    }
+
+    /// The height of the player's box in the current pose.
+    pub fn height(&self) -> f32 {
+        self.player.pose.dimensions().height
     }
 
     pub fn eye(&self) -> DVec3 {
@@ -830,6 +943,9 @@ impl LocalPlayer {
     fn apply_metadata(&mut self, packet: &SetEntityData) {
         for entry in &packet.entries {
             match (entry.index, &entry.value) {
+                (METADATA_SHARED_FLAGS, EntityDataValue::Byte(flags)) => {
+                    self.player.fall_flying = (*flags as u8) & SHARED_FLAG_GLIDING != 0;
+                }
                 (METADATA_AIR_SUPPLY, EntityDataValue::Int(air)) => self.air = *air,
                 (METADATA_FROZEN_TICKS, EntityDataValue::Int(ticks)) => self.frozen_ticks = *ticks,
                 (METADATA_ADDITIONAL_HEARTS, EntityDataValue::Float(hearts)) => {
@@ -841,6 +957,7 @@ impl LocalPlayer {
                     let effects = self.active_use().effects;
                     self.item_user.server_flag(active, effects);
                     self.player.use_effects = effects;
+                    self.player.spin_attack = (*flags as u8) & LIVING_FLAG_SPIN_ATTACK != 0;
                 }
                 _ => {}
             }
@@ -947,6 +1064,13 @@ impl LocalPlayer {
             self.held_use = self.dig_data.held_use(current, &view.world.registries);
             self.interactor.reset_attack();
         }
+        let chest = view
+            .world
+            .inventory
+            .player_slots
+            .get(CHEST_MENU_SLOT)
+            .unwrap_or(&empty);
+        self.player.has_glider = self.dig_data.gliding_gear(chest, &view.world.registries);
         let offhand = view.world.inventory.offhand_item();
         if *offhand != self.offhand {
             if self.using_offhand && offhand.item_id != self.offhand.item_id {
@@ -1205,10 +1329,15 @@ impl LocalPlayer {
             food_level: self.player.food_level,
             instabuild: self.player.abilities.instabuild || self.player.abilities.invulnerable,
             has_ammo: self.has_arrows(world),
+            wet: self.is_wet(),
         };
         if action.starts(context) && !self.cooling_down(&self.held, world) {
             self.start_use(false);
             return;
+        }
+        if action == UseAction::Rocket && self.player.fall_flying {
+            let swing = self.interactor.swing_in(MAIN_HAND);
+            self.interact(vec![swing], out);
         }
         if self.offhand.is_empty() {
             return;
@@ -1277,6 +1406,7 @@ impl LocalPlayer {
             food_level: self.player.food_level,
             instabuild: self.player.abilities.instabuild || self.player.abilities.invulnerable,
             has_ammo: self.has_arrows(world),
+            wet: self.is_wet(),
         };
         for (hand, offhand) in [(MAIN_HAND, false), (OFF_HAND, true)] {
             let (packets, consumed) =
@@ -1385,11 +1515,20 @@ impl LocalPlayer {
         out: &mut Vec<Outgoing>,
     ) {
         // The use key before the player moves, like vanilla `handleKeybinds`.
+        let held_ticks = self.item_user.use_ticks();
+        let action = self.active_use().action;
         match self.item_user.key(self.use_down && !self.dead, false) {
             UseKey::Nothing => {}
             UseKey::Use => self.use_item(world, out),
             UseKey::Release(packet) => {
                 out.push(Outgoing::Interact(InteractionPacket::Action(packet)));
+                let wet = UseContext {
+                    wet: self.is_wet(),
+                    ..UseContext::default()
+                };
+                if let Some(level) = action.riptide_launch(held_ticks, wet) {
+                    self.player.start_riptide(level, moving);
+                }
             }
         }
         let input = Input {
@@ -1470,8 +1609,21 @@ impl LocalPlayer {
         out: &mut Vec<Outgoing>,
     ) {
         self.update_flight(input, out);
-        let tick = self.player.tick_pushed(input, moving, &self.pushers);
+        let tick = self
+            .player
+            .tick_pushed(input, moving, &self.pushers, &self.spin_targets);
+        for _ in 0..self.rockets {
+            self.player.apply_rocket_boost();
+        }
         self.after_move(world);
+        // Vanilla sends the glide start from inside the update, before the input packet.
+        if tick.start_gliding {
+            out.push(Outgoing::PlayerCommand(PlayerCommand {
+                entity_id: self.entity_id,
+                action: COMMAND_START_FALL_FLYING,
+                jump_boost: 0,
+            }));
+        }
         if let Some(packet) = tick.input_packet {
             out.push(Outgoing::Input(packet));
         }
@@ -1499,7 +1651,24 @@ impl LocalPlayer {
         }
     }
 
+    /// In water or in the rain, which a Riptide trident needs.
+    fn is_wet(&self) -> bool {
+        self.player.in_water || self.in_rain
+    }
+
+    /// Whether rain falls on the player now, worked out by the game from the weather, the
+    /// biome and the sky above.
+    pub fn set_in_rain(&mut self, raining: bool) {
+        self.in_rain = raining;
+    }
+
+    /// The held trident has Riptide, so the game needs to check for rain.
+    pub fn holds_riptide(&self) -> bool {
+        matches!(self.held_use.action, UseAction::Trident { riptide, .. } if riptide > 0)
+    }
+
     fn update_flight(&mut self, input: Input, out: &mut Vec<Outgoing>) {
+        self.player.flight_toggled = false;
         let abilities = &mut self.player.abilities;
         if self.fly_timer > 0 {
             self.fly_timer -= 1;
@@ -1518,6 +1687,7 @@ impl LocalPlayer {
                 abilities.flying = !abilities.flying;
                 self.fly_timer = 0;
                 changed = true;
+                self.player.flight_toggled = true;
             }
         }
         if changed {

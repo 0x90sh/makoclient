@@ -27,6 +27,9 @@ use mako_protocol::v774::play::BlockPos;
 /// Ticks between two use attempts while the key is held (vanilla `rightClickDelay`).
 pub const USE_REPEAT_DELAY: u8 = 4;
 
+/// Ticks a trident must be held before releasing it throws it or launches the player.
+pub const TRIDENT_MIN_HOLD_TICKS: u32 = 10;
+
 /// Player Action id for releasing the use key.
 pub const ACTION_RELEASE_USE_ITEM: i32 = 5;
 
@@ -64,8 +67,14 @@ pub enum UseAction {
     /// Crossbow: loads when not charged and there is ammunition; a charged
     /// crossbow fires at once and is not held.
     Crossbow { charged: bool },
-    /// Shield, spyglass, trident, goat horn, brush, spear: always held.
+    /// Firework rocket: used in the air it only swings the hand, and only while gliding (the
+    /// server launches it and the rocket entity does the pushing).
+    Rocket,
+    /// Shield, spyglass, goat horn, brush, spear: always held.
     Hold,
+    /// Trident: held unless it has one durability point left; a Riptide one (`riptide` is its
+    /// level) also needs water or rain around the player.
+    Trident { riptide: u8, last_point: bool },
 }
 
 /// The player state a use start depends on.
@@ -76,6 +85,8 @@ pub struct UseContext {
     pub instabuild: bool,
     /// An arrow (or firework for a crossbow) in the inventory or off hand.
     pub has_ammo: bool,
+    /// The player is in water or in the rain.
+    pub wet: bool,
 }
 
 impl UseAction {
@@ -89,7 +100,26 @@ impl UseAction {
             } => !food || can_always_eat || ctx.instabuild || ctx.food_level < 20,
             Self::Bow => ctx.has_ammo || ctx.instabuild,
             Self::Crossbow { charged } => !charged && (ctx.has_ammo || ctx.instabuild),
+            Self::Rocket => false,
             Self::Hold => true,
+            Self::Trident {
+                riptide,
+                last_point,
+            } => !last_point && (riptide == 0 || ctx.wet),
+        }
+    }
+
+    /// The Riptide level when releasing the key launches the player: held for at least
+    /// [`TRIDENT_MIN_HOLD_TICKS`] and still wet.
+    pub fn riptide_launch(self, held_ticks: u32, ctx: UseContext) -> Option<u8> {
+        match self {
+            Self::Trident {
+                riptide,
+                last_point,
+            } if riptide > 0 && !last_point && ctx.wet && held_ticks >= TRIDENT_MIN_HOLD_TICKS => {
+                Some(riptide)
+            }
+            _ => None,
         }
     }
 }
@@ -257,6 +287,7 @@ mod tests {
         food_level: 10,
         instabuild: false,
         has_ammo: false,
+        wet: false,
     };
 
     #[test]
@@ -286,6 +317,35 @@ mod tests {
             ..full
         };
         assert!(beef.starts(creative));
+    }
+
+    #[test]
+    fn a_riptide_trident_needs_water_or_rain_and_a_whole_hold() {
+        let plain = UseAction::Trident {
+            riptide: 0,
+            last_point: false,
+        };
+        let riptide = UseAction::Trident {
+            riptide: 2,
+            last_point: false,
+        };
+        let wet = UseContext {
+            wet: true,
+            ..HUNGRY
+        };
+        assert!(plain.starts(HUNGRY));
+        assert!(!riptide.starts(HUNGRY));
+        assert!(riptide.starts(wet));
+        assert_eq!(riptide.riptide_launch(10, wet), Some(2));
+        assert_eq!(riptide.riptide_launch(9, wet), None);
+        assert_eq!(riptide.riptide_launch(10, HUNGRY), None);
+        assert_eq!(plain.riptide_launch(30, wet), None);
+        let worn = UseAction::Trident {
+            riptide: 2,
+            last_point: true,
+        };
+        assert!(!worn.starts(wet));
+        assert_eq!(worn.riptide_launch(30, wet), None);
     }
 
     #[test]

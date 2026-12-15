@@ -1309,15 +1309,30 @@ impl Game {
         }
     }
 
+    /// Rain falls on the player's feet or on the top of the player's box (a Riptide trident
+    /// works in either).
+    fn rain_on_player(&mut self) -> bool {
+        let [x, y, z] = self.local.position();
+        let top = y + f64::from(self.local.height());
+        let (bx, bz) = (x.floor() as i32, z.floor() as i32);
+        let (registry, physics) = (&self.assets.registry, &self.assets.physics);
+        [y, top].into_iter().any(|at| {
+            self.weather
+                .rains_on(&self.world, registry, physics, [bx, at.floor() as i32, bz])
+        })
+    }
+
     fn step_player(&mut self, dt: f32) {
         let input = if self.playing() {
             self.controls.input()
         } else {
             Input::default()
         };
+        self.local.gather_pushers(&self.world, &self.player.name);
+        let raining = self.local.holds_riptide() && self.rain_on_player();
+        self.local.set_in_rain(raining);
         let collider =
             WorldCollider::new(&self.world, &self.assets.registry).with_table(&self.assets.physics);
-        self.local.gather_pushers(&self.world, &self.player.name);
         self.local.advance(dt, input, &collider, &mut self.outgoing);
         if let Some((id, position, yaw)) = self.local.controlled_vehicle() {
             self.world.entities.place(id, position, yaw);

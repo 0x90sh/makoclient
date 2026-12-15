@@ -105,7 +105,12 @@ impl Interactor {
     }
 
     fn swing(&self) -> InteractionPacket {
-        InteractionPacket::Swing(SwingArm { hand: MAIN_HAND })
+        self.swing_in(MAIN_HAND)
+    }
+
+    /// Swing `hand`.
+    pub fn swing_in(&self, hand: i32) -> InteractionPacket {
+        InteractionPacket::Swing(SwingArm { hand })
     }
 
     fn action(&mut self, status: i32, pos: BlockPos, face: Direction) -> InteractionPacket {

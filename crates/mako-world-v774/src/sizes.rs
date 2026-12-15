@@ -212,9 +212,37 @@ pub fn pushes_player(name: &str) -> bool {
     entity_size(short).is_some_and(|size| size.pickable)
 }
 
+/// Whether an entity type is a living entity: players, mobs and armour stands, not vehicles,
+/// hanging entities, projectiles or items.
+pub fn is_living(name: &str) -> bool {
+    let short = name.strip_prefix("minecraft:").unwrap_or(name);
+    short == "armor_stand"
+        || (pushes_player(short)
+            && !short.ends_with("boat")
+            && !short.ends_with("raft")
+            && !short.ends_with("minecart"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_players_mobs_and_stands_are_living() {
+        for name in ["minecraft:player", "pig", "armor_stand", "zombie"] {
+            assert!(is_living(name), "{name}");
+        }
+        for name in [
+            "oak_boat",
+            "bamboo_raft",
+            "chest_minecart",
+            "item",
+            "arrow",
+            "painting",
+        ] {
+            assert!(!is_living(name), "{name}");
+        }
+    }
 
     #[test]
     fn mobs_players_and_vehicles_push_but_items_and_stands_do_not() {
