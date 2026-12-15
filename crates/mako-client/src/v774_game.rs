@@ -197,112 +197,120 @@ struct Game {
 }
 
 pub fn run(start: Start, freecam: bool) -> Result<()> {
-    let assets = load_assets()?;
-    let options = GameOptions::load(crate::app::options_path().as_deref());
-    let (net, player, target_name, worlds) = match start {
-        Start::Connect(target) => {
-            let net = connect(&target, &options)?;
-            let name = format!("{}:{}", target.host, target.port);
-            (Some(net), target, name, None)
-        }
-        Start::Singleplayer(player) => (
-            None,
-            player,
-            "Singleplayer".to_string(),
-            Some(WorldScreen::new(crate::v774_host::saves())),
-        ),
-    };
-    let singleplayer = worlds.is_some();
-    // The Tab List, Scoreboard, Boss Bar and Nametag mods restyle the server
-    // HUD only when the player turned them on; the defaults are vanilla.
-    let mods = crate::mods::Mods::load(crate::mods::mods_path(
-        player.session.as_ref().map(|session| session.uuid.as_str()),
-        &player.name,
-    ));
-    let ui_style = mods.ui;
-    let tag_style = mods.nametag.map(|tag| tag.style).unwrap_or_default();
-    let mod_hud = ModHud::new(mods, Instant::now());
+    let mut game = Game::new(start, freecam, load_assets()?)?;
     let event_loop = EventLoop::new()?;
     event_loop.set_control_flow(ControlFlow::Poll);
-    let mut assets = assets;
-    let mut language = std::mem::take(&mut assets.language);
-    let locale = v774_settings::locale(&options);
-    if locale != "en_us" {
-        language = crate::v774_options::load_translations(&locale);
-    }
-    let mut pause = Pause::new(singleplayer);
-    pause.set_language(language.clone());
-    let terrain = terrain_settings(&options);
-    if !terrain.fancy {
-        assets.tiles = assets.models.tile_table(&assets.atlas, false);
-    }
-    let sent_information = net
-        .as_ref()
-        .map(|_| v774_settings::client_information(&options));
-    let mut game = Game {
-        target_name,
-        net,
-        player,
-        singleplayer,
-        hosted: None,
-        worlds,
-        assets,
-        world: World::new(Dimension::OVERWORLD),
-        mesher: MesherV774::with_settings(terrain),
-        dirty: DirtyQueue::default(),
-        camera: Camera::new(Vec3::new(0.0, 100.0, 0.0), 0.0, 0.0),
-        controls: Controls::new(&options),
-        options,
-        pause,
-        hud_hidden: false,
-        fov_scale: 1.0,
-        screenshot_pending: false,
-        day: DayClock::default(),
-        flat_world: false,
-        grabbed: false,
-        last_frame: Instant::now(),
-        gfx: None,
-        failure: None,
-        render_distance: DEFAULT_RENDER_DISTANCE,
-        freecam,
-        local: LocalPlayer::new(),
-        outgoing: Vec::new(),
-        hud: Hud::default(),
-        chat: ChatOverlay::new(language),
-        ctrl: false,
-        shift: false,
-        death: Death::default(),
-        cursor: (0.0, 0.0),
-        entities: EntitiesV774Client::default(),
-        inventory_open: false,
-        creative: None,
-        containers: ContainerScreen::new(),
-        sounds: Sounds::start(),
-        debug: DebugScreen::default(),
-        hand: Hand::default(),
-        effects: Effects::new(particle_seed()),
-        particles: BlockParticles::new(particle_seed()),
-        particle_clock: 0.0,
-        weather: Weather::default(),
-        server_hud: ServerHud::default(),
-        ui_style,
-        mod_hud,
-        tag_style,
-        server_distance: DEFAULT_RENDER_DISTANCE,
-        sent_information,
-        terrain,
-        limiter: FrameLimiter::default(),
-        window_activity: WindowActivity::default(),
-        last_input: Instant::now(),
-        loaded_locale: locale,
-    };
-    game.chat
-        .set_look(crate::v774_chat::ChatLook::from_options(&game.options));
-    game.sounds.set_volumes(&game.options);
     event_loop.run_app(&mut game)?;
     match game.failure {
         Some(error) => Err(error),
         None => Ok(()),
+    }
+}
+
+impl Game {
+    /// Builds the game state for a start; the window and renderer come later
+    /// in `resumed`.
+    fn new(start: Start, freecam: bool, assets: Assets) -> Result<Self> {
+        let options = GameOptions::load(crate::app::options_path().as_deref());
+        let (net, player, target_name, worlds) = match start {
+            Start::Connect(target) => {
+                let net = connect(&target, &options)?;
+                let name = format!("{}:{}", target.host, target.port);
+                (Some(net), target, name, None)
+            }
+            Start::Singleplayer(player) => (
+                None,
+                player,
+                "Singleplayer".to_string(),
+                Some(WorldScreen::new(crate::v774_host::saves())),
+            ),
+        };
+        let singleplayer = worlds.is_some();
+        // The Tab List, Scoreboard, Boss Bar and Nametag mods restyle the server
+        // HUD only when the player turned them on; the defaults are vanilla.
+        let mods = crate::mods::Mods::load(crate::mods::mods_path(
+            player.session.as_ref().map(|session| session.uuid.as_str()),
+            &player.name,
+        ));
+        let ui_style = mods.ui;
+        let tag_style = mods.nametag.map(|tag| tag.style).unwrap_or_default();
+        let mod_hud = ModHud::new(mods, Instant::now());
+        let mut assets = assets;
+        let mut language = std::mem::take(&mut assets.language);
+        let locale = v774_settings::locale(&options);
+        if locale != "en_us" {
+            language = crate::v774_options::load_translations(&locale);
+        }
+        let mut pause = Pause::new(singleplayer);
+        pause.set_language(language.clone());
+        let terrain = terrain_settings(&options);
+        if !terrain.fancy {
+            assets.tiles = assets.models.tile_table(&assets.atlas, false);
+        }
+        let sent_information = net
+            .as_ref()
+            .map(|_| v774_settings::client_information(&options));
+        let mut game = Game {
+            target_name,
+            net,
+            player,
+            singleplayer,
+            hosted: None,
+            worlds,
+            assets,
+            world: World::new(Dimension::OVERWORLD),
+            mesher: MesherV774::with_settings(terrain),
+            dirty: DirtyQueue::default(),
+            camera: Camera::new(Vec3::new(0.0, 100.0, 0.0), 0.0, 0.0),
+            controls: Controls::new(&options),
+            options,
+            pause,
+            hud_hidden: false,
+            fov_scale: 1.0,
+            screenshot_pending: false,
+            day: DayClock::default(),
+            flat_world: false,
+            grabbed: false,
+            last_frame: Instant::now(),
+            gfx: None,
+            failure: None,
+            render_distance: DEFAULT_RENDER_DISTANCE,
+            freecam,
+            local: LocalPlayer::new(),
+            outgoing: Vec::new(),
+            hud: Hud::default(),
+            chat: ChatOverlay::new(language),
+            ctrl: false,
+            shift: false,
+            death: Death::default(),
+            cursor: (0.0, 0.0),
+            entities: EntitiesV774Client::default(),
+            inventory_open: false,
+            creative: None,
+            containers: ContainerScreen::new(),
+            sounds: Sounds::start(),
+            debug: DebugScreen::default(),
+            hand: Hand::default(),
+            effects: Effects::new(particle_seed()),
+            particles: BlockParticles::new(particle_seed()),
+            particle_clock: 0.0,
+            weather: Weather::default(),
+            server_hud: ServerHud::default(),
+            ui_style,
+            mod_hud,
+            tag_style,
+            server_distance: DEFAULT_RENDER_DISTANCE,
+            sent_information,
+            terrain,
+            limiter: FrameLimiter::default(),
+            window_activity: WindowActivity::default(),
+            last_input: Instant::now(),
+            loaded_locale: locale,
+        };
+        game.chat
+            .set_look(crate::v774_chat::ChatLook::from_options(&game.options));
+        game.sounds.set_volumes(&game.options);
+        Ok(game)
     }
 }
 
@@ -549,6 +557,14 @@ impl Game {
                 )
                 .context("cannot create window")?,
         );
+        let mut renderer = self.open_renderer(&window)?;
+        self.install(&mut renderer);
+        Ok(Gfx { window, renderer })
+    }
+
+    /// Opens the GPU on the first backend that starts, with the 1.21.11
+    /// block atlas.
+    fn open_renderer(&self, window: &Arc<Window>) -> Result<Renderer> {
         let size = window.inner_size();
         let mut failure = None;
         let mut opened = None;
@@ -574,7 +590,7 @@ impl Game {
                 surface,
                 (size.width, size.height),
                 self.options.vsync,
-                refresh_millihertz(&window),
+                refresh_millihertz(window),
             )) {
                 Ok(gpu) => {
                     opened = Some(gpu);
@@ -591,15 +607,19 @@ impl Game {
             (None, Some(error)) => return Err(error),
             (None, None) => bail!("no graphics backend is available"),
         };
-        let mut renderer = Renderer::from_opened(gpu, &self.assets.atlas)?;
+        Ok(Renderer::from_opened(gpu, &self.assets.atlas)?)
+    }
+
+    /// Uploads everything the 1.21.11 world, HUD and screens draw with.
+    fn install(&mut self, renderer: &mut Renderer) {
         renderer.set_low_latency(self.options.low_latency);
         renderer
             .world_mut()
             .set_tile_table(self.assets.tiles.clone());
         renderer.set_render_distance(Some(self.render_distance));
         renderer.set_brightness(self.options.gamma);
-        self.assets.sprites.upload(&renderer);
-        self.assets.containers.upload(&renderer);
+        self.assets.sprites.upload(renderer);
+        self.assets.containers.upload(renderer);
         if !renderer.set_particle_sheet(&self.assets.particle_sheet) {
             log::warn!("the particle sheet was rejected, effect particles are hidden");
         }
@@ -637,7 +657,6 @@ impl Game {
                 log::warn!("{LABEL_FONT} is not a 128x128 glyph sheet; name tags stay hidden");
             }
         }
-        Ok(Gfx { window, renderer })
     }
 
     fn set_grab(&mut self, grab: bool) {
