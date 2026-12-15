@@ -549,9 +549,11 @@ impl<R: Ruleset> Player<R> {
             .expand(0.0, -0.4000000059604645, 0.0)
             .contract(0.001, 0.001, 0.001);
         let (wet, push) = liquid::water_acceleration(world, &probe);
-        self.motion_x += push[0];
-        self.motion_y += push[1];
-        self.motion_z += push[2];
+        if !self.abilities.flying {
+            self.motion_x += push[0];
+            self.motion_y += push[1];
+            self.motion_z += push[2];
+        }
         if wet {
             self.fall_distance = 0.0;
         }
