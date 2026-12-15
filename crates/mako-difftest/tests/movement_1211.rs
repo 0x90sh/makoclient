@@ -23,7 +23,7 @@ const TRACE_HINT: &str = "record it with tools/oracle-1211 (see docs/17-minecraf
 /// (speed, slowness, jump boost, levitation, slow falling, blindness), and shields (raise
 /// delay, off hand, blocked and unblocked hits, axe cooldown), right clicks on entities, and
 /// entity pushing, elytra gliding with firework rockets, and Riptide tridents.
-const SETS: [&str; 9] = [
+const SETS: [&str; 10] = [
     "1.21.11",
     "1.21.11-combat",
     "1.21.11-use",
@@ -33,6 +33,7 @@ const SETS: [&str; 9] = [
     "1.21.11-push",
     "1.21.11-elytra",
     "1.21.11-riptide",
+    "1.21.11-poses",
 ];
 
 /// Ticks a shield needs to be held before it blocks (`blocks_attacks` block delay 0.25 s).

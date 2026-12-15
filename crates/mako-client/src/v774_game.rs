@@ -19,6 +19,8 @@ use mako_protocol::v774::play::serverbound::PickItemFromBlock;
 use mako_protocol::v774::slot::Slot;
 use mako_protocol::v774::slot::serverbound::SetCreativeModeSlot;
 use mako_protocol::v774::{ConnectOptions, PlayEvent, PlaySender, PlaySession};
+use mako_render::first_person::Bobbing;
+use mako_render::screen_overlay::{FIRE_ALPHA, FireView, OverlayView};
 use mako_render::v774::{MesherV774, ModelSetV774, TintKind, tint_rgb};
 use mako_render::{Camera, DayClock, Renderer, SkyState, TerrainSettings, WeatherView};
 use mako_world::SectionPos;
@@ -111,6 +113,7 @@ struct Assets {
     particle_sheet: mako_assets::Image,
     weather_textures: Option<(mako_assets::Image, mako_assets::Image)>,
     label_font: Option<mako_assets::Image>,
+    fire_overlay: Option<(mako_assets::Image, u64)>,
 }
 
 struct Net {
@@ -175,6 +178,8 @@ struct Game {
     effects: Effects,
     particles: BlockParticles,
     particle_clock: f32,
+    /// Game ticks since the window opened, which the fire overlay animates by.
+    fire_clock: f32,
     weather: Weather,
     server_hud: ServerHud,
     ui_style: crate::ui_style::UiStyle,
@@ -283,6 +288,7 @@ pub fn run(start: Start, freecam: bool) -> Result<()> {
         effects: Effects::new(particle_seed()),
         particles: BlockParticles::new(particle_seed()),
         particle_clock: 0.0,
+        fire_clock: 0.0,
         weather: Weather::default(),
         server_hud: ServerHud::default(),
         ui_style,
@@ -413,6 +419,7 @@ fn load_assets() -> Result<Assets> {
             None
         }
     };
+    let fire_overlay = jar.fire_overlay_texture();
     let icons = ItemIcons::new(move |path| jar.read(path).ok());
     Ok(Assets {
         physics: BlockPhysicsTable::new(&registry),
@@ -429,6 +436,7 @@ fn load_assets() -> Result<Assets> {
         particle_sheet,
         weather_textures,
         label_font,
+        fire_overlay,
     })
 }
 
@@ -629,6 +637,9 @@ impl Game {
             default_skin(entities::alex_slot()),
         ) {
             self.server_hud.heads.set_defaults(&steve, &alex);
+        }
+        if let Some((fire, _)) = &self.assets.fire_overlay {
+            renderer.set_screen_overlay_textures(&[Some(fire.clone()), None, None, None]);
         }
         if let Some(font) = &self.assets.label_font {
             if renderer.set_label_font(font) {
@@ -1405,6 +1416,7 @@ impl Game {
         self.debug.frames.advance(dt);
         self.hand.advance(dt);
         let hand_visible = self.in_world_view() && !self.hud_hidden;
+        let fire_overlay = self.in_world_view() && self.local.fire_overlay();
         let hit = self.crosshair_hit();
         let target = hit.map(|hit| hit.pos);
         self.tick_particles(dt, hit);
@@ -1449,6 +1461,26 @@ impl Game {
                     &image.rgba,
                 );
             }
+            let bobbing = if self.options.view_bobbing && !self.freecam {
+                self.local.bobbing()
+            } else {
+                Bobbing::default()
+            };
+            gfx.renderer.set_view_bobbing(self.options.view_bobbing);
+            gfx.renderer.set_view_bob(bobbing);
+            let frame_ticks = self
+                .assets
+                .fire_overlay
+                .as_ref()
+                .map_or(1, |(_, ticks)| *ticks);
+            gfx.renderer.set_screen_overlay(OverlayView {
+                fire: fire_overlay.then_some(FireView {
+                    frame: self.fire_clock as u64 / frame_ticks,
+                    drop: 0.0,
+                    alpha: FIRE_ALPHA,
+                }),
+                ..OverlayView::default()
+            });
             if hand_visible {
                 let uuid = self
                     .player
@@ -1466,6 +1498,7 @@ impl Game {
                     brightness,
                     yaw: self.local.yaw(),
                     pitch: self.local.pitch(),
+                    bobbing,
                 };
                 let upload = self.hand.fill(
                     &scene,
@@ -1861,6 +1894,7 @@ impl Game {
 
     fn tick_particles(&mut self, dt: f32, hit: Option<BlockHit>) {
         self.particle_clock += dt;
+        self.fire_clock += dt / PARTICLE_TICK;
         let mut ticks = 0;
         while self.particle_clock >= PARTICLE_TICK {
             self.particle_clock -= PARTICLE_TICK;

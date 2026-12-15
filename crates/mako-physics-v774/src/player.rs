@@ -618,7 +618,6 @@ impl Player {
         }
         if self.sprinting
             && (!input.has_forward_impulse()
-                || self.crouching
                 || !has_food
                 || self.prev_horizontal_collision
                 || self.effects.blindness > 0)

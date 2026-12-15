@@ -25,19 +25,19 @@
    "from": [
     -6,
     5,
-    2
+    1
    ],
    "to": [
     6,
     5,
-    5
+    4
    ],
    "state": "minecraft:stone_slab[type=top,waterlogged=false]"
   }
  ],
  "steps": [
   {
-   "ticks": 14,
+   "ticks": 12,
    "keys": "WN"
   },
   {
@@ -49,8 +49,12 @@
    "keys": ""
   },
   {
-   "ticks": 10,
+   "ticks": 25,
    "keys": "S"
+  },
+  {
+   "ticks": 10,
+   "keys": ""
   }
  ]
 }
