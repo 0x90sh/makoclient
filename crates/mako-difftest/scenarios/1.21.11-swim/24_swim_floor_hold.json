@@ -1,0 +1,112 @@
+{
+ "name": "swim_floor_hold",
+ "start": {
+  "x": 0.5,
+  "y": 5.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "swim": true,
+ "fall": true,
+ "blocks": [
+  {
+   "from": [
+    -4,
+    3,
+    -4
+   ],
+   "to": [
+    4,
+    3,
+    26
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -4,
+    4,
+    -4
+   ],
+   "to": [
+    -4,
+    8,
+    26
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    4,
+    4,
+    -4
+   ],
+   "to": [
+    4,
+    8,
+    26
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -3,
+    4,
+    -3
+   ],
+   "to": [
+    3,
+    6,
+    25
+   ],
+   "state": "minecraft:water[level=0]"
+  },
+  {
+   "from": [
+    -4,
+    4,
+    -4
+   ],
+   "to": [
+    4,
+    9,
+    -4
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -4,
+    4,
+    26
+   ],
+   "to": [
+    4,
+    9,
+    26
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 25,
+   "keys": "WR",
+   "pitch": 60.0
+  },
+  {
+   "ticks": 20,
+   "keys": "R",
+   "pitch": 0.0
+  },
+  {
+   "ticks": 20,
+   "keys": "WR"
+  },
+  {
+   "ticks": 10,
+   "keys": ""
+  }
+ ]
+}

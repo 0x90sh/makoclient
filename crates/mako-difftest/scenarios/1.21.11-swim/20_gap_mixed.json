@@ -1,0 +1,63 @@
+{
+ "name": "gap_mixed",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "swim": true,
+ "fall": true,
+ "blocks": [
+  {
+   "from": [
+    -4,
+    3,
+    -4
+   ],
+   "to": [
+    4,
+    3,
+    60
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -4,
+    5,
+    4
+   ],
+   "to": [
+    4,
+    5,
+    7
+   ],
+   "state": "minecraft:stone_slab[type=top]"
+  },
+  {
+   "from": [
+    -4,
+    5,
+    8
+   ],
+   "to": [
+    4,
+    5,
+    11
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 300,
+   "keys": "W"
+  },
+  {
+   "ticks": 10,
+   "keys": ""
+  }
+ ]
+}
