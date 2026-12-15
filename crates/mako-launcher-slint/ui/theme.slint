@@ -54,6 +54,8 @@ export global Theme {
 
     in-out property <length> radius: 10px;
     in-out property <length> radius-lg: 14px;
+    /// Buttons follow the theme's corner radius (8px with the default 10px), so a theme picks square or round buttons.
+    out property <length> button-radius: radius * 0.8;
     out property <length> rem: 16px;
     out property <length> bar: 4.5 * rem;
     out property <length> content: 140 * rem;

@@ -4,6 +4,7 @@
 //! (via `Launcher::change_preferences`) on a worker thread, and the page shows "Saved." or the error. Nothing here
 //! runs per frame; the page is redrawn from a `Model` when it opens and after each save.
 
+mod editor;
 mod model;
 
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -20,6 +21,7 @@ use slint::{ComponentHandle, ModelRc, SharedString, VecModel, Weak};
 use crate::appearance::{Appearance, ThemeEntry};
 use crate::launcher::{self, Handle};
 use crate::ui::{AppWindow, SettingsState};
+use editor::Draft;
 use model::{Change, Model};
 
 pub const NAME: &str = "settings";
@@ -28,7 +30,41 @@ const TONE_NONE: i32 = 0;
 const TONE_SAVED: i32 = 1;
 const TONE_ERROR: i32 = 2;
 
-pub fn init(_app: &AppWindow) {}
+pub fn init(app: &AppWindow) {
+    let state = app.global::<SettingsState>();
+    state.set_editor_swatches(ModelRc::new(VecModel::from(
+        editor::SWATCHES
+            .iter()
+            .map(|rgb| rgb_color(*rgb))
+            .collect::<Vec<_>>(),
+    )));
+    state.set_editor_styles(strings(editor::STYLES.iter().map(|(label, _)| *label)));
+    show_draft(app, &Draft::default(), false);
+}
+
+fn rgb_color(rgb: u32) -> slint::Color {
+    slint::Color::from_rgb_u8((rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8)
+}
+
+/// Copies the theme editor's draft into the Slint properties. Main thread only.
+fn show_draft(app: &AppWindow, draft: &Draft, previewing: bool) {
+    let state = app.global::<SettingsState>();
+    let swatch = editor::SWATCHES
+        .iter()
+        .position(|rgb| *rgb == draft.accent)
+        .map_or(-1, index);
+    state.set_editor_swatch(swatch);
+    state.set_editor_hex(editor::hex(draft.accent).into());
+    state.set_editor_style(index(draft.style));
+    state.set_editor_picture(
+        draft
+            .picture
+            .as_ref()
+            .map_or("", |picture| picture.source.as_str())
+            .into(),
+    );
+    state.set_editor_previewing(previewing);
+}
 
 struct Controller {
     launcher: Handle,
@@ -42,12 +78,25 @@ struct Controller {
     appearance: Arc<Appearance>,
     /// The installed themes, listed when the page opens and after an import (listing reads the files).
     themes: Mutex<Vec<ThemeEntry>>,
+    /// The theme being made in Settings -> Appearance; it shows on the window while the player edits it.
+    draft: Mutex<Draft>,
 }
 
 enum Job {
     Refresh { clear_feedback: bool },
     Change(Change),
     ImportTheme(String),
+    Edit(Edit),
+}
+
+/// What the player did in "Make a theme".
+enum Edit {
+    Picture(String),
+    ClearPicture,
+    Accent(u32),
+    Style(usize),
+    Save(String),
+    Discard,
 }
 
 /// Runs the jobs one at a time, in the order they arrive, until every sender is gone.
@@ -68,6 +117,7 @@ pub fn attach(app: &AppWindow, launcher: Handle, appearance: Arc<Appearance>) {
         pending: AtomicUsize::new(0),
         appearance,
         themes: Mutex::new(Vec::new()),
+        draft: Mutex::new(Draft::default()),
     });
     std::thread::spawn({
         let controller = controller.clone();
@@ -195,6 +245,50 @@ pub fn attach(app: &AppWindow, launcher: Handle, appearance: Arc<Appearance>) {
         let controller = controller.clone();
         move |text| controller.import_theme(text.to_string())
     });
+    state.on_editor_use_picture({
+        let controller = controller.clone();
+        move |text| controller.edit(Edit::Picture(text.to_string()))
+    });
+    state.on_editor_clear_picture({
+        let controller = controller.clone();
+        move || controller.edit(Edit::ClearPicture)
+    });
+    state.on_editor_swatch_picked({
+        let controller = controller.clone();
+        move |picked| {
+            if let Some(rgb) = usize::try_from(picked)
+                .ok()
+                .and_then(|picked| editor::SWATCHES.get(picked))
+            {
+                controller.edit(Edit::Accent(*rgb));
+            }
+        }
+    });
+    state.on_editor_hex_submitted({
+        let controller = controller.clone();
+        move |text| match editor::parse_hex(&text) {
+            Some(rgb) => controller.edit(Edit::Accent(rgb)),
+            None => controller.show_feedback(TONE_ERROR, "Type a colour like #e0508a."),
+        }
+    });
+    state.on_editor_style_picked({
+        let controller = controller.clone();
+        move |picked| {
+            if let Ok(style) = usize::try_from(picked)
+                && style < editor::STYLES.len()
+            {
+                controller.edit(Edit::Style(style));
+            }
+        }
+    });
+    state.on_editor_save({
+        let controller = controller.clone();
+        move |name| controller.edit(Edit::Save(name.to_string()))
+    });
+    state.on_editor_discard({
+        let controller = controller.clone();
+        move || controller.edit(Edit::Discard)
+    });
 }
 
 impl Controller {
@@ -224,6 +318,109 @@ impl Controller {
                 self.import(&text);
                 self.pending.fetch_sub(1, Ordering::AcqRel);
             }
+            Job::Edit(edit) => {
+                self.run_edit(edit);
+                self.pending.fetch_sub(1, Ordering::AcqRel);
+            }
+        }
+    }
+
+    fn edit(&self, edit: Edit) {
+        self.pending.fetch_add(1, Ordering::AcqRel);
+        if self.jobs.send(Job::Edit(edit)).is_err() {
+            self.pending.fetch_sub(1, Ordering::AcqRel);
+        }
+    }
+
+    /// Changes the draft and shows it on the window, or saves it as a theme.
+    fn run_edit(&self, edit: Edit) {
+        let mut draft = match self.draft.lock() {
+            Ok(draft) => draft.clone(),
+            Err(_) => return,
+        };
+        match edit {
+            Edit::Picture(text) => match editor::load_picture(&text, dirs::home_dir().as_deref()) {
+                Ok(picture) => {
+                    draft.picture = Some(picture);
+                    let _ = self.window.upgrade_in_event_loop(|app| {
+                        app.global::<SettingsState>()
+                            .set_editor_picture_input("".into());
+                    });
+                }
+                Err(message) => {
+                    self.show_feedback(TONE_ERROR, &message);
+                    return;
+                }
+            },
+            Edit::ClearPicture => draft.picture = None,
+            Edit::Accent(rgb) => draft.accent = rgb,
+            Edit::Style(style) => draft.style = style,
+            Edit::Save(name) => {
+                draft.name = name;
+                self.save_draft(&draft);
+                return;
+            }
+            Edit::Discard => {
+                self.set_draft(Draft::default(), false);
+                self.appearance.restore();
+                self.show_feedback(TONE_NONE, "");
+                return;
+            }
+        }
+        match draft.file() {
+            Ok((_, bundle)) => {
+                self.appearance.preview(bundle);
+                self.show_feedback(TONE_NONE, "Preview. Save the theme to keep it.");
+                self.set_draft(draft, true);
+            }
+            Err(message) => self.show_feedback(TONE_ERROR, &message),
+        }
+    }
+
+    fn set_draft(&self, draft: Draft, previewing: bool) {
+        if let Ok(mut shown) = self.draft.lock() {
+            *shown = draft.clone();
+        }
+        let _ = self
+            .window
+            .upgrade_in_event_loop(move |app| show_draft(&app, &draft, previewing));
+    }
+
+    /// Writes the draft as a `.makotheme` into the launcher's themes and into the game's themes folder, shows it
+    /// and saves it as the launcher's theme.
+    fn save_draft(&self, draft: &Draft) {
+        let (bytes, _) = match draft.file() {
+            Ok(file) => file,
+            Err(message) => {
+                self.show_feedback(TONE_ERROR, &message);
+                return;
+            }
+        };
+        let title = draft.title();
+        let id = match self.appearance.install(&title, &bytes) {
+            Ok(id) => id,
+            Err(_) => {
+                self.show_feedback(TONE_ERROR, "Could not save the theme.");
+                return;
+            }
+        };
+        let in_game = servers::game_config_dir()
+            .map(|dir| editor::game_themes_dir(&dir))
+            .is_some_and(|dir| crate::appearance::write_theme(&dir, &id, &bytes).is_ok());
+        self.relist();
+        self.appearance.select(Some(&id));
+        self.set_draft(Draft::default(), false);
+        if self.save(&Change::LauncherTheme(Some(id))) {
+            let message = if in_game {
+                format!("Saved {title}. The game lists it in its themes too.")
+            } else {
+                format!("Saved {title}. The game's themes folder was not found.")
+            };
+            let tone = if in_game { TONE_SAVED } else { TONE_ERROR };
+            self.show_feedback(tone, &message);
+            let _ = self.window.upgrade_in_event_loop(|app| {
+                app.global::<SettingsState>().set_editor_name("".into());
+            });
         }
     }
 
@@ -430,7 +627,7 @@ pub fn fixture(app: &AppWindow, name: &str) -> Result<()> {
         "updates" => 3,
         "import" => 4,
         "about" => 5,
-        "appearance" | "appearance-light" => {
+        "appearance" | "appearance-light" | "theme-editor" => {
             preferences.launcher_theme = Some("sakura-garden.makotheme".into());
             preferences.light_launcher = name == "appearance-light";
             6
@@ -447,7 +644,7 @@ pub fn fixture(app: &AppWindow, name: &str) -> Result<()> {
             0
         }
         other => bail!(
-            "unknown settings state {other}, use one of game, servers, performance, api, privacy, privacy-off, updates, import, about, appearance, appearance-light, saved, error"
+            "unknown settings state {other}, use one of game, servers, performance, api, privacy, privacy-off, updates, import, about, appearance, appearance-light, theme-editor, saved, error"
         ),
     };
     state.set_section(section);
@@ -469,6 +666,24 @@ pub fn fixture(app: &AppWindow, name: &str) -> Result<()> {
     apply(app, &model, true);
     if name == "error" {
         state.set_name_invalid(true);
+    }
+    if name == "theme-editor" {
+        let draft = Draft {
+            name: "Sunset".into(),
+            accent: editor::SWATCHES[2],
+            style: 2,
+            picture: Some(editor::Picture {
+                asset: "background.png".into(),
+                source: "sunset.png".into(),
+                bytes: Vec::new(),
+            }),
+        };
+        show_draft(app, &draft, true);
+        state.set_editor_name(draft.name.as_str().into());
+        state.set_feedback("Preview. Save the theme to keep it.".into());
+        if let Some(launcher) = draft.theme().launcher() {
+            crate::appearance::Look::from_theme(launcher).apply(app);
+        }
     }
     Ok(())
 }
