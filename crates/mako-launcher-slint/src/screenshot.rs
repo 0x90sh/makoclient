@@ -1,8 +1,8 @@
 use crate::{Page, new_app};
 use anyhow::{Context, Result, anyhow};
 use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
-use slint::platform::{Platform, WindowAdapter};
-use slint::{ComponentHandle, PhysicalSize, PlatformError, Rgb8Pixel};
+use slint::platform::{Key, Platform, WindowAdapter, WindowEvent};
+use slint::{ComponentHandle, PhysicalSize, PlatformError, Rgb8Pixel, SharedString};
 use std::fs::File;
 use std::io::BufWriter;
 use std::path::Path;
@@ -18,7 +18,14 @@ impl Platform for Headless {
     }
 }
 
-pub fn run(out: &Path, page: Page, state: Option<&str>, width: u32, height: u32) -> Result<()> {
+pub fn run(
+    out: &Path,
+    page: Page,
+    state: Option<&str>,
+    width: u32,
+    height: u32,
+    tabs: u32,
+) -> Result<()> {
     let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
     slint::platform::set_platform(Box::new(Headless {
         window: window.clone(),
@@ -32,6 +39,13 @@ pub fn run(out: &Path, page: Page, state: Option<&str>, width: u32, height: u32)
     }
     app.show().context("show the headless window")?;
     window.set_size(PhysicalSize::new(width, height));
+    slint::platform::update_timers_and_animations();
+    // `--tab N` presses Tab N times, to show the keyboard focus.
+    for _ in 0..tabs {
+        let text: SharedString = Key::Tab.into();
+        window.dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
+        window.dispatch_event(WindowEvent::KeyReleased { text });
+    }
     slint::platform::update_timers_and_animations();
 
     let mut pixels = vec![Rgb8Pixel::default(); width as usize * height as usize];
