@@ -6466,6 +6466,9 @@ impl App {
             instance.death = sample.death;
             instance.swell = sample.swell;
             instance.rear = sample.rear;
+            instance.flap = sample.flap;
+            instance.graze = sample.graze;
+            instance.slam = sample.slam;
             instance.shake = sample.shake;
             instance.light = light;
             if !entity.is_invisible() {
