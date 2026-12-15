@@ -13,7 +13,7 @@ First filled in on 2026-12-10 from main at #229.
 | Area | 1.8.9 | 1.21.11 |
 | --- | --- | --- |
 | 1. Movement and physics | 96 % | 53 % |
-| 2. Combat | 86 % | 59 % |
+| 2. Combat | 86 % | 72 % |
 | 3. World and blocks | 65 % | 65 % |
 | 4. Entities | 97 % | 50 % |
 | 5. Inventory and items | 82 % | 50 % |
@@ -22,7 +22,7 @@ First filled in on 2026-12-10 from main at #229.
 | 8. Sound | 93 % | 43 % |
 | 9. Network and protocol | 88 % | 61 % |
 | 10. Client basics | 86 % | 79 % |
-| **All** | **83 %** | **59 %** |
+| **All** | **83 %** | **61 %** |
 
 Update the score when a row changes.
 
@@ -54,16 +54,16 @@ Update the score when a row changes.
 | Pick target under crosshair (entity interaction range attribute, creative +2, blocks in front) | ✅ | trace (`reach_*`) | |
 | Attack packet and arm swing in vanilla order, miss swing, hold does not repeat | ✅ | trace (`cd_*`) | |
 | **1.9+** Attack cooldown: charge, reset on attack, miss and held item change; attack indicator under the crosshair or next to the hotbar (`attackIndicator` option, full sprite on a living target); sweep damage, particle and sound come from the server | ✅ | trace (`cd_*`) | |
-| Mobs and objects as targets with real hitbox sizes (baby and `scale` sizes not yet) | 🟡 | trace (`reach_mob_*`) | |
-| Block digging on left click | 🟡 | | |
+| Mobs and objects as targets with real hitbox sizes, including baby and `scale` sizes | ✅ | trace (`reach_mob_*`, `1.21.11-entity-use`) | |
+| Block digging on left click | ✅ | trace (`1.21.11-digging`) | |
 | Right click use in the air (use packet with sequence, release) | 🟡 | | |
 | Eat, drink, bow draw and release: hold, retry every 4 ticks, release packet, server ends a meal (first-person eat and draw animations not yet) | 🟡 | trace (`1.21.11-use`) | |
 | **1.9+** Shield block: raise delay (5 ticks), block angle, lower on release, off hand, axe cooldown with retry every 4 ticks (done); raised shield pose in the hand not yet | 🟡 | trace (`1.21.11-shield`) | |
 | **1.9+** Off hand: swap (F), use from the off hand (done, `offhand_sword`), off-hand item drawn | 🟡 | trace (`1.21.11-shield`) | |
-| Block placement on a face (sequence, cursor, inside-player check) | 🟡 | | |
-| Directional placement (stairs, slabs, logs, doors, beds) | 🟡 | | |
-| Right click on entities: Interact At then Interact for each hand, then the held item; armor stand takes Interact At, villager and wandering trader take Interact and swing (done); other types that act on the client (boats, minecarts, horses, item frames) are treated as doing nothing until traced | 🟡 | trace (`1.21.11-interact`) | |
-| Right click on blocks with an action (doors, buttons, levers) | 🟡 | | |
+| Block placement on a face (sequence, cursor, inside-player check) | ✅ | trace (`1.21.11-placement`) | |
+| Directional placement states (stairs, slabs, logs, doors, beds, trapdoors, buttons, rails) | 🟡 | trace + final oracle-visible server replay (`1.21.11-placement`: `stairs_*`, `slabs_*`, `audit_slab_separated_merge`, `audit_slab_separated_merge_down`, `logs_*`, `doors_*`, `beds_*`, `trapdoors_*`, `buttons_*`, `rails_*`, `powered_rail_*`, `detector_rail_*`, `activator_rail_*`) | exact cursor-y 0.5 ties, side-click door-hinge aiming, top-half stair corners, waterlogged placement/support states, support requirements, unrecorded rail-network reorientation, post-placement reconfiguration of existing neighboring stairs, vanilla clientbound block-update ordering/packing/duplication relative to BlockChangedAck, and client-side optimistic predicted placement states remain unpinned |
+| Right click on entities: Interact At then Interact for each hand, then the held item; armor stand takes Interact At, villagers and adult wandering traders take Interact and swing, and boats, minecarts, horse-family mounts, camels, saddled pigs/striders, harnessed happy ghasts and item frames use their traced sneak/saddle/tame/baby/item state. Nautilus use and item-specific feeding/lead/shearing interactions are not yet pinned | 🟡 | trace (`1.21.11-interact`, `1.21.11-entity-use`) | |
+| Right click on blocks with an action (doors, trapdoors, buttons, levers, gates, beds) | ✅ | trace (`1.21.11-placement`) | |
 | Hurt animation, red flash, damage tilt | 🟡 | | |
 | Critical and enchanted hit particles (Animate action 4 and 5 and the Particle packet; the burst numbers are from the 1.8.9 system, not checked against a 1.21.11 trace). The client spawns none on its own hits (`crit_particles`) | 🟡 | | |
 | Projectiles: arrows (plain, spectral, tipped), tridents, snowballs, eggs, ender pearls, bottles o' enchanting and splash potions spawn, fly on the client between server updates (wiki gravity and drag, water drag, block trace; server positions blended in over 3 ticks), stick in blocks with the quiver (the server's `in ground` metadata wins), a loyalty trident returns through blocks (no-clip flag; the homing on the thrower is an estimate), drawn from `arrow.png`, `spectral_arrow.png`, `tipped_arrow.png`, `trident.png` and the item sprite from the player's jar. Bow and trident release are traced (`1.21.11-use`); thrown items send Use Item and repeat every 4 ticks while held. Not yet: the arm swing after a throw (not traced), flight not checked against a 1.21.11 recording, trident glint, tipped arrow colour particles and the crit trail, entity hits on the client (the server removes the projectile) | 🟡 | unit tests; release trace (`1.21.11-use`) | |

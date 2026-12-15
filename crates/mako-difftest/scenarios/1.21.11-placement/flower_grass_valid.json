@@ -1,0 +1,54 @@
+{
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 60.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -4,
+    3,
+    -3
+   ],
+   "to": [
+    4,
+    3,
+    8
+   ],
+   "state": "minecraft:grass_block[snowy=false]"
+  }
+ ],
+ "hotbar": [
+  {
+   "slot": 0,
+   "item": "minecraft:poppy",
+   "count": 16
+  }
+ ],
+ "probe": [
+  [
+   0,
+   4,
+   1
+  ]
+ ],
+ "steps": [
+  {
+   "ticks": 3,
+   "keys": ""
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 8,
+   "keys": ""
+  }
+ ],
+ "wire": true,
+ "name": "flower_grass_valid"
+}

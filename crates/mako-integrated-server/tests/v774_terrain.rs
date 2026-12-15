@@ -33,8 +33,8 @@ const BLOCKS_REPORT: &[u8] = br#"{
 }"#;
 
 const ITEMS_REPORT: &[u8] = br#"{
-    "minecraft:stone": {},
-    "minecraft:dirt": {}
+    "minecraft:stone": {"components": {"minecraft:item_name": {"translate": "block.minecraft.stone"}}},
+    "minecraft:dirt": {"components": {"minecraft:item_name": {"translate": "block.minecraft.dirt"}}}
 }"#;
 
 fn registries() -> (Arc<BlockRegistry>, Arc<ItemRegistry>) {

@@ -1,0 +1,67 @@
+{
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -4,
+    3,
+    -5
+   ],
+   "to": [
+    4,
+    3,
+    4
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -1,
+    4,
+    3
+   ],
+   "to": [
+    1,
+    6,
+    3
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 3,
+   "keys": ""
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 8,
+   "keys": ""
+  }
+ ],
+ "hotbar": [
+  {
+   "slot": 0,
+   "item": "minecraft:redstone",
+   "count": 16
+  }
+ ],
+ "probe": [
+  [
+   0,
+   5,
+   2
+  ]
+ ],
+ "wire": true,
+ "name": "redstone_side_invalid"
+}

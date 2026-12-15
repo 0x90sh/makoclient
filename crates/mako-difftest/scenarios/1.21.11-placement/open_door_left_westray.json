@@ -1,0 +1,78 @@
+{
+ "name": "open_door_left_westray",
+ "wire": true,
+ "probe": [
+  [
+   0,
+   4,
+   0
+  ],
+  [
+   0,
+   5,
+   0
+  ]
+ ],
+ "start": {
+  "x": -2.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": -90.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -4,
+    3,
+    -3
+   ],
+   "to": [
+    4,
+    3,
+    8
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    0,
+    4,
+    0
+   ],
+   "to": [
+    0,
+    4,
+    0
+   ],
+   "state": "minecraft:oak_door[facing=north,half=lower,hinge=left,open=true]"
+  },
+  {
+   "from": [
+    0,
+    5,
+    0
+   ],
+   "to": [
+    0,
+    5,
+    0
+   ],
+   "state": "minecraft:oak_door[facing=north,half=upper,hinge=left,open=true]"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 3,
+   "keys": ""
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 5,
+   "keys": ""
+  }
+ ]
+}

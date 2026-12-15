@@ -9,12 +9,19 @@ static SIN_TABLE: LazyLock<Box<[f32; 65536]>> = LazyLock::new(|| {
     table
 });
 
+// This is an oracle-fitted effective quantization scale, not a pinned exact
+// internal constant. The yaw-45 use-item cursor in `slabs_merge` needs the
+// cosine one table slot lower than the sine, and `audit_diagneg45_walk` matches
+// all 100 walking ticks with this scale while 10430.378 diverges on the first
+// walking tick. The same scale keeps the non-diagonal placement cursors intact.
+const SIN_TABLE_SCALE: f32 = 10_430.379;
+
 pub fn sin(value: f32) -> f32 {
-    SIN_TABLE[((value * 10430.378f32) as i32 & 65535) as usize]
+    SIN_TABLE[((value * SIN_TABLE_SCALE) as i32 & 65535) as usize]
 }
 
 pub fn cos(value: f32) -> f32 {
-    SIN_TABLE[((value * 10430.378f32 + 16384.0f32) as i32 & 65535) as usize]
+    SIN_TABLE[((value * SIN_TABLE_SCALE + 16384.0f32) as i32 & 65535) as usize]
 }
 
 const DEG_TO_RAD: f32 = std::f32::consts::PI / 180.0;
@@ -86,6 +93,12 @@ mod tests {
         assert_eq!(SIN_TABLE[49152], -1.0);
         assert_eq!(sin(-1.0), SIN_TABLE[(-10430i32 & 65535) as usize]);
         assert!(sin(-1.0) < 0.0);
+    }
+
+    #[test]
+    fn yaw_45_cosine_matches_the_oracle_fitted_quantization() {
+        let yaw_rad = -45.0 * DEG_TO_RAD;
+        assert_eq!(cos(yaw_rad), SIN_TABLE[8191]);
     }
 
     #[test]

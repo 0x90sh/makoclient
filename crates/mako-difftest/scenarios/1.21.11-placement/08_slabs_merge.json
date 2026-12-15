@@ -1,0 +1,208 @@
+{
+ "name": "slabs_merge",
+ "creative": true,
+ "wire": true,
+ "held_state": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "settle": 20,
+ "blocks": [
+  {
+   "from": [
+    -4,
+    3,
+    -3
+   ],
+   "to": [
+    4,
+    3,
+    8
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -2,
+    4,
+    2
+   ],
+   "to": [
+    -2,
+    4,
+    2
+   ],
+   "state": "minecraft:stone_slab[type=bottom,waterlogged=false]"
+  },
+  {
+   "from": [
+    0,
+    4,
+    2
+   ],
+   "to": [
+    0,
+    4,
+    2
+   ],
+   "state": "minecraft:stone_slab[type=bottom,waterlogged=false]"
+  },
+  {
+   "from": [
+    2,
+    6,
+    1
+   ],
+   "to": [
+    2,
+    6,
+    1
+   ],
+   "state": "minecraft:stone_slab[type=top,waterlogged=false]"
+  },
+  {
+   "from": [
+    3,
+    6,
+    1
+   ],
+   "to": [
+    3,
+    6,
+    1
+   ],
+   "state": "minecraft:stone_slab[type=top,waterlogged=false]"
+  }
+ ],
+ "hotbar": [
+  {
+   "slot": 0,
+   "item": "minecraft:stone_slab",
+   "count": 64
+  }
+ ],
+ "probe": [
+  [
+   -2,
+   4,
+   2
+  ],
+  [
+   -2,
+   5,
+   2
+  ],
+  [
+   0,
+   4,
+   2
+  ],
+  [
+   0,
+   4,
+   1
+  ],
+  [
+   2,
+   6,
+   1
+  ],
+  [
+   2,
+   5,
+   1
+  ],
+  [
+   3,
+   6,
+   1
+  ],
+  [
+   3,
+   6,
+   0
+  ]
+ ],
+ "steps": [
+  {
+   "ticks": 3,
+   "keys": ""
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 45.0,
+   "pitch": 21.6026
+  },
+  {
+   "ticks": 1,
+   "keys": "V",
+   "yaw": 45.0,
+   "pitch": 21.6026
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "yaw": 45.0,
+   "pitch": 21.6026
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": -0.0,
+   "pitch": 42.4065
+  },
+  {
+   "ticks": 1,
+   "keys": "V",
+   "yaw": -0.0,
+   "pitch": 42.4065
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "yaw": -0.0,
+   "pitch": 42.4065
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": -63.4349,
+   "pitch": -21.482
+  },
+  {
+   "ticks": 1,
+   "keys": "V",
+   "yaw": -63.4349,
+   "pitch": -21.482
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "yaw": -63.4349,
+   "pitch": -21.482
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": -80.5377,
+   "pitch": -20.3821
+  },
+  {
+   "ticks": 1,
+   "keys": "V",
+   "yaw": -80.5377,
+   "pitch": -20.3821
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "yaw": -80.5377,
+   "pitch": -20.3821
+  }
+ ]
+}

@@ -1,0 +1,71 @@
+{
+ "name": "ride_strider_start",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "settle": 30,
+ "blocks": [
+  {
+   "from": [
+    -16,
+    2,
+    -16
+   ],
+   "to": [
+    16,
+    2,
+    60
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -16,
+    3,
+    -16
+   ],
+   "to": [
+    16,
+    3,
+    60
+   ],
+   "state": "minecraft:lava[level=0]"
+  }
+ ],
+ "selected": 0,
+ "hotbar": [
+  {
+   "slot": 1,
+   "item": "minecraft:warped_fungus_on_a_stick"
+  }
+ ],
+ "mount": {
+  "type": "mob",
+  "name": "minecraft:strider",
+  "x": 0.5,
+  "y": 3.5,
+  "z": 0.5,
+  "saddled": true,
+  "tamed": false
+ },
+ "steps": [
+  {
+   "ticks": 10,
+   "keys": ""
+  },
+  {
+   "ticks": 40,
+   "keys": "",
+   "slot": 1
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "slot": 0
+  }
+ ]
+}

@@ -1,0 +1,30 @@
+{
+  "name": "face_cursors",
+  "wire": true,
+  "probe": [[0,4,1],[0,5,2],[0,5,-1],[1,5,0],[-1,5,0],[0,6,1]],
+  "start": {"x": 0.5, "y": 4.0, "z": 0.5, "yaw": 0.0, "pitch": 60.0},
+  "hotbar": [{"slot": 0, "item": "minecraft:stone", "count": 16}],
+  "blocks": [
+    {"from": [-4,3,-3], "to": [4,3,8], "state": "minecraft:stone"},
+    {"from": [0,5,3], "to": [0,5,3], "state": "minecraft:stone"},
+    {"from": [0,5,-2], "to": [0,5,-2], "state": "minecraft:stone"},
+    {"from": [2,5,0], "to": [2,5,0], "state": "minecraft:stone"},
+    {"from": [-2,5,0], "to": [-2,5,0], "state": "minecraft:stone"},
+    {"from": [-1,7,-1], "to": [1,7,2], "state": "minecraft:stone"}
+  ],
+  "steps": [
+    {"ticks": 3, "keys": ""},
+    {"ticks": 1, "keys": "V", "yaw": 0.0, "pitch": 60.0},
+    {"ticks": 2, "keys": ""},
+    {"ticks": 1, "keys": "V", "yaw": 0.0, "pitch": 0.0},
+    {"ticks": 2, "keys": ""},
+    {"ticks": 1, "keys": "V", "yaw": 180.0, "pitch": 0.0},
+    {"ticks": 2, "keys": ""},
+    {"ticks": 1, "keys": "V", "yaw": -90.0, "pitch": 0.0},
+    {"ticks": 2, "keys": ""},
+    {"ticks": 1, "keys": "V", "yaw": 90.0, "pitch": 0.0},
+    {"ticks": 2, "keys": ""},
+    {"ticks": 1, "keys": "V", "yaw": 0.0, "pitch": -60.0},
+    {"ticks": 5, "keys": ""}
+  ]
+}

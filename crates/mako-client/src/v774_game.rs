@@ -1538,17 +1538,20 @@ impl Game {
                 && input.grabbed
                 && input.attack_strength >= 1.0
             {
-                let collider = WorldCollider::new(&self.world, &self.assets.registry);
+                let collider = WorldCollider::new(&self.world, &self.assets.registry)
+                    .with_table(&self.assets.physics);
                 let world = &self.world;
-                input.attack_ready =
-                    self.local
-                        .attack_ready(&collider, pick_targets(world), |id| {
-                            world
-                                .entities
-                                .get(id)
-                                .and_then(|entity| world.registries.entity_type_name(entity.kind))
-                                .is_some_and(is_living)
-                        });
+                input.attack_ready = self.local.attack_ready(
+                    &collider,
+                    || pick_targets(world, self.local.scale_attribute_id()),
+                    |id| {
+                        world
+                            .entities
+                            .get(id)
+                            .and_then(|entity| world.registries.entity_type_name(entity.kind))
+                            .is_some_and(is_living)
+                    },
+                );
             }
             self.assets.icons.begin_frame();
             let renderer = &gfx.renderer;
@@ -2163,13 +2166,15 @@ impl Game {
         }
         match action {
             Action::Attack if !self.freecam => {
-                let collider = WorldCollider::new(&self.world, &self.assets.registry);
-                let targets = pick_targets(&self.world);
+                let collider = WorldCollider::new(&self.world, &self.assets.registry)
+                    .with_table(&self.assets.physics);
+                let targets = pick_targets(&self.world, self.local.scale_attribute_id());
                 self.local
                     .press_attack(&collider, targets, &mut self.outgoing);
             }
             Action::Use if !self.freecam => {
-                let collider = WorldCollider::new(&self.world, &self.assets.registry);
+                let collider = WorldCollider::new(&self.world, &self.assets.registry)
+                    .with_table(&self.assets.physics);
                 self.local.press_use(&collider, &mut self.outgoing);
             }
             Action::PickBlock if !self.freecam => self.pick_block(),
@@ -2198,7 +2203,8 @@ impl Game {
     }
 
     fn pick_block(&mut self) {
-        let collider = WorldCollider::new(&self.world, &self.assets.registry);
+        let collider =
+            WorldCollider::new(&self.world, &self.assets.registry).with_table(&self.assets.physics);
         let Some(hit) = self.local.crosshair_hit(&collider) else {
             return;
         };

@@ -1,0 +1,82 @@
+{
+ "name": "sneak_door_empty",
+ "wire": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -4,
+    3,
+    -3
+   ],
+   "to": [
+    4,
+    3,
+    8
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    0,
+    4,
+    3
+   ],
+   "to": [
+    0,
+    4,
+    3
+   ],
+   "state": "minecraft:oak_door[facing=north,half=lower,open=false]"
+  },
+  {
+   "from": [
+    0,
+    5,
+    3
+   ],
+   "to": [
+    0,
+    5,
+    3
+   ],
+   "state": "minecraft:oak_door[facing=north,half=upper,open=false]"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 3,
+   "keys": ""
+  },
+  {
+   "ticks": 5,
+   "keys": "N"
+  },
+  {
+   "ticks": 1,
+   "keys": "NV"
+  },
+  {
+   "ticks": 8,
+   "keys": "N"
+  }
+ ],
+ "probe": [
+  [
+   0,
+   4,
+   3
+  ],
+  [
+   0,
+   5,
+   3
+  ]
+ ]
+}

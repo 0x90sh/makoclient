@@ -1,0 +1,67 @@
+{
+ "name": "short_grass_z843_hit",
+ "wire": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 2.84375,
+  "yaw": 0.0,
+  "pitch": 90.0
+ },
+ "hotbar": [
+  {
+   "slot": 0,
+   "item": "minecraft:stick",
+   "count": 1
+  }
+ ],
+ "blocks": [
+  {
+   "from": [
+    -4,
+    3,
+    -4
+   ],
+   "to": [
+    4,
+    3,
+    6
+   ],
+   "state": "minecraft:grass_block[snowy=false]"
+  },
+  {
+   "from": [
+    0,
+    4,
+    2
+   ],
+   "to": [
+    0,
+    4,
+    2
+   ],
+   "state": "minecraft:short_grass"
+  }
+ ],
+ "probe": [
+  [
+   0,
+   4,
+   2
+  ]
+ ],
+ "steps": [
+  {
+   "ticks": 3,
+   "keys": ""
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 5,
+   "keys": ""
+  }
+ ]
+}

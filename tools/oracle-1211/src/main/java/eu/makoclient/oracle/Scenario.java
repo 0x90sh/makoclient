@@ -92,6 +92,14 @@ final class Scenario {
 		Target serverMob;
 		@SerializedName("server_mob_attack")
 		Boolean serverMobAttack;
+		/** The integrated server replaces this block, normally to break it without client input. */
+		@SerializedName("server_block")
+		ServerBlock serverBlock;
+	}
+
+	static final class ServerBlock {
+		int[] pos;
+		String state = "minecraft:air";
 	}
 
 	static final class Abilities {
@@ -138,8 +146,15 @@ final class Scenario {
 		double z;
 		int facing = -1;
 		boolean saddled;
+		boolean tamed;
+		boolean harnessed;
+		Boolean baby;
+		Double scale;
+		boolean floating;
 		String block;
 		String item;
+		/** Entity type carried as this target's passenger. */
+		String passenger;
 	}
 
 	static final class Step {
@@ -217,12 +232,29 @@ final class Scenario {
 			if (event.serverMob != null && (event.serverMob.name == null || event.serverMob.name.isEmpty())) {
 				throw new IllegalStateException(file + ": event server_mob needs an entity type name");
 			}
+			if (event.serverBlock != null && (event.serverBlock.pos == null || event.serverBlock.pos.length != 3
+					|| event.serverBlock.state == null || event.serverBlock.state.isEmpty())) {
+				throw new IllegalStateException(file + ": event server_block needs pos [x, y, z] and a state");
+			}
 		}
 		for (Target target : entities) {
 			boolean known = "player".equals(target.type) || "mob".equals(target.type) && target.name != null
 					|| "object".equals(target.type) && target.name != null;
 			if (!known) {
 				throw new IllegalStateException(file + ": entity type must be player, mob (with name) or object (with name)");
+			}
+			if (target.facing < -1 || target.facing > 5) {
+				throw new IllegalStateException(file + ": entity facing needs -1 or the direction ids 0..5");
+			}
+			if (target.scale != null && (!Double.isFinite(target.scale) || target.scale <= 0.0)) {
+				throw new IllegalStateException(file + ": entity scale needs a positive value");
+			}
+			if (target.baby != null && !"mob".equals(target.type)
+					&& !("object".equals(target.type) && "minecraft:armor_stand".equals(target.name))) {
+				throw new IllegalStateException(file + ": only mob entities and armor stands can be baby");
+			}
+			if (target.scale != null && "player".equals(target.type)) {
+				throw new IllegalStateException(file + ": player entity scale is not controlled");
 			}
 		}
 		for (Step step : steps) {
