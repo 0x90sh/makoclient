@@ -2090,6 +2090,11 @@ impl Game {
         window: Arc<Window>,
         mut renderer: Renderer,
     ) -> std::result::Result<(), Box<(anyhow::Error, Renderer)>> {
+        // The 1.21.11 tile table first, so the atlas swap does not build
+        // (and warn about) a 1.8.9 table that is replaced right away.
+        renderer
+            .world_mut()
+            .set_tile_table(self.assets.tiles.clone());
         if let Err(error) = renderer.set_block_atlas(&self.assets.atlas) {
             return Err(Box::new((error.into(), renderer)));
         }
@@ -2118,7 +2123,7 @@ impl Game {
                  window,
                  mut renderer,
              }| {
-                renderer.world_mut().clear_tile_table();
+                renderer.world_mut().forget_tile_table();
                 renderer.entities_mut().clear();
                 renderer.entities_v774_mut().clear();
                 renderer.hand_v774_mut().clear();
