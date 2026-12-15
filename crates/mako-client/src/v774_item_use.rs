@@ -42,7 +42,12 @@ pub fn default_use(name: &str, components: &Map<String, Value>) -> HeldUse {
                     .and_then(Value::as_array)
                     .is_some_and(|list| !list.is_empty()),
             },
-            "trident" | "spyglass" | "goat_horn" | "brush" => UseAction::Hold,
+            "trident" => UseAction::Trident {
+                riptide: 0,
+                last_point: false,
+            },
+            "firework_rocket" => UseAction::Rocket,
+            "spyglass" | "goat_horn" | "brush" => UseAction::Hold,
             _ if components.contains_key("minecraft:blocks_attacks")
                 || components.contains_key("minecraft:kinetic_weapon") =>
             {
@@ -111,6 +116,36 @@ pub fn patched(mut base: HeldUse, slot: &Slot) -> HeldUse {
         }
     }
     base
+}
+
+/// The level of the Riptide enchantment in the slot's component patch, 0 without it.
+/// `enchantment_name` turns an enchantment registry id into its name.
+pub fn riptide_level<'a>(slot: &Slot, enchantment_name: impl Fn(i32) -> Option<&'a str>) -> u8 {
+    for component in &slot.added {
+        if let DataComponent::Enchantments(list) = component {
+            for (id, level) in list {
+                if enchantment_name(*id) == Some("minecraft:riptide") {
+                    return (*level).clamp(0, i32::from(u8::MAX)) as u8;
+                }
+            }
+        }
+    }
+    0
+}
+
+/// Whether the stack is down to its last durability point (damage of at least max damage - 1),
+/// where a glider stops gliding and a trident cannot be used. `default_max` is the item's own
+/// `max_damage`.
+pub fn on_last_point(slot: &Slot, default_max: Option<i32>) -> bool {
+    let (mut max, mut damage) = (default_max, 0);
+    for component in &slot.added {
+        match component {
+            DataComponent::MaxDamage(value) => max = Some(*value),
+            DataComponent::Damage(value) => damage = *value,
+            _ => {}
+        }
+    }
+    max.is_some_and(|max| damage >= max - 1)
 }
 
 /// Arrows a bow or crossbow can shoot.
@@ -234,6 +269,21 @@ mod tests {
             default_use("minecraft:stone", &Map::new()).action,
             UseAction::None
         );
+    }
+
+    #[test]
+    fn a_trident_reads_its_riptide_level_and_durability() {
+        let mut slot = Slot::empty();
+        slot.added
+            .push(DataComponent::Enchantments(vec![(3, 2), (9, 3)]));
+        let name = |id| (id == 9).then_some("minecraft:riptide");
+        assert_eq!(riptide_level(&slot, name), 3);
+        assert_eq!(riptide_level(&Slot::empty(), name), 0);
+        slot.added.push(DataComponent::Damage(248));
+        assert!(!on_last_point(&slot, Some(250)));
+        slot.added.push(DataComponent::Damage(249));
+        assert!(on_last_point(&slot, Some(250)));
+        assert!(!on_last_point(&slot, None));
     }
 
     #[test]

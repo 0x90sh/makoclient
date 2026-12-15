@@ -17,6 +17,8 @@ final class Scenario {
 	boolean loose;
 	boolean elytra;
 	boolean riptide;
+	/** Records the gliding and spin attack flags and the nearby rockets each tick. */
+	boolean flight;
 	boolean swim;
 	boolean combat;
 	/** Lists every other serverbound packet by class name too. */
