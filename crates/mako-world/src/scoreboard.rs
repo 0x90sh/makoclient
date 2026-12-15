@@ -279,7 +279,15 @@ impl Scoreboard {
     pub fn apply_team(&mut self, name: &str, action: TeamAction) {
         match action {
             TeamAction::Create { info, players } => {
-                if self.teams.contains_key(name) || self.teams.len() >= MAX_TEAMS {
+                // A second create for a live team resets it instead of being dropped, so stale
+                // prefixes and members never outlive the server's new state.
+                if let Some(old) = self.teams.remove(name) {
+                    for member in old.members {
+                        self.player_team.remove(&member);
+                    }
+                }
+                if self.teams.len() >= MAX_TEAMS {
+                    self.generation += 1;
                     return;
                 }
                 let mut team = Team::default();
@@ -549,5 +557,23 @@ mod tests {
         let before = board.generation();
         board.clear();
         assert!(board.is_empty() && board.generation() > before);
+    }
+
+    #[test]
+    fn creating_a_team_again_resets_it() {
+        let mut board = Scoreboard::default();
+        let team = |prefix: &str, players: &[&str]| TeamAction::Create {
+            info: TeamInfo {
+                prefix: prefix.into(),
+                ..TeamInfo::default()
+            },
+            players: players.iter().map(|p| (*p).to_owned()).collect(),
+        };
+        board.apply_team("a", team("§7", &["Me", "Old"]));
+        board.apply_team("a", team("§c[X] ", &["Me"]));
+        let mut text = String::new();
+        board.format_name("Me", &mut text);
+        assert_eq!(text, "§c[X] Me");
+        assert!(board.team_of("Old").is_none());
     }
 }

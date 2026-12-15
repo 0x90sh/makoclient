@@ -2,7 +2,7 @@ use std::cmp::Ordering;
 use std::sync::OnceLock;
 
 use mako_mods::Placement;
-use mako_render::badge::{BADGE_ADVANCE, BADGE_LIGHT, BADGE_RUNS};
+use mako_render::badge::{BADGE_ADVANCE, BADGE_RUNS, Badge};
 use mako_render::{Ui, rgb, rgba};
 use mako_world::scoreboard::{
     ObjectiveKind, ObjectiveMode, SLOT_LIST, SLOT_SIDEBAR, SLOT_TEAM_FIRST, Scoreboard,
@@ -365,22 +365,15 @@ pub fn columns(count: usize) -> (usize, usize) {
     (cols, rows)
 }
 
-/// The owner's badge: the blue of the logo turns gold. No other player has it.
-const OWNER_GOLD: [f32; 4] = [1.0, 184.0 / 255.0, 28.0 / 255.0, 1.0];
-
 pub fn draw_badge_scaled(ui: &mut Ui, (x, y): (f32, f32), scale: f32, alpha: f32) {
     draw_badge_coloured(ui, (x, y), scale, alpha, false);
 }
 
 pub fn draw_badge_coloured(ui: &mut Ui, (x, y): (f32, f32), scale: f32, alpha: f32, owner: bool) {
+    let kind = if owner { Badge::Owner } else { Badge::Mako };
     for (shift, shade) in [(1.0, 0.25), (0.0, 1.0)] {
         for run in BADGE_RUNS {
-            let color = if owner && run.color != BADGE_LIGHT {
-                OWNER_GOLD
-            } else {
-                run.color
-            };
-            let [r, g, b, a] = color;
+            let [r, g, b, a] = kind.tint(run.color);
             ui.rect(
                 x + (run.x + shift) * scale,
                 y + (run.y + shift) * scale,
@@ -440,8 +433,13 @@ impl TabList {
         for (index, info) in sorted.iter().enumerate() {
             let mut name = match &info.display_name {
                 Some(json) => chat::parse(json, &chat::Translations::default()),
-                None => formatted_name(board, &info.name),
+                None => Vec::new(),
             };
+            // An unset or empty display name falls back to the team formatting; an empty one on
+            // the local row would leave the player's own row blank.
+            if name.is_empty() && (info.display_name.is_none() || info.name == local) {
+                name = formatted_name(board, &info.name);
+            }
             mask_spans(&mut name, local, nick);
             let badge = self.badges.contains(&info.uuid);
             let owner = badge && crate::owner_badge::is_owner(info.uuid);
@@ -1016,5 +1014,44 @@ mod tests {
         let mut ui = Ui::new();
         ui.begin(854, 480, 2.0);
         tab.draw(&mut ui, &font(), crate::ui_style::UiStyle::default().tab);
+    }
+
+    #[test]
+    fn the_own_row_survives_a_hypixel_style_join_sequence() {
+        use mako_world::scoreboard::{TeamAction, TeamInfo};
+        let mut board = Scoreboard::default();
+        let team = |prefix: &str, players: &[&str]| TeamAction::Create {
+            info: TeamInfo {
+                prefix: prefix.into(),
+                name_tag_visibility: "never".into(),
+                ..TeamInfo::default()
+            },
+            players: players.iter().map(|p| (*p).to_owned()).collect(),
+        };
+        // the team arrives before the list entry, and is created twice
+        board.apply_team("a", team("§7", &["Me"]));
+        board.apply_team("a", team("§a[VIP] ", &["Me"]));
+        let mut players = PlayerList::default();
+        let mut tab = TabList::default();
+        let sync = |tab: &mut TabList, players: &PlayerList, board: &Scoreboard| {
+            tab.sync(players, board, ("Me", None), (0, &[], &[]), 427.0, &font());
+        };
+        sync(&mut tab, &players, &board);
+        assert!(tab.entries.is_empty());
+        let mut own = info(1, "Me", 0, 5);
+        own.display_name = Some("{\"text\":\"\"}".into());
+        players.apply(PlayerListUpdate::Add(vec![own, info(2, "Other", 0, 5)]));
+        sync(&mut tab, &players, &board);
+        let rows: Vec<String> = tab.entries.iter().map(|e| chat::plain(&e.name)).collect();
+        assert_eq!(rows, ["Other", "[VIP] Me"]);
+        players.apply(PlayerListUpdate::DisplayName(vec![(
+            1,
+            Some("{\"text\":\"Shown\"}".into()),
+        )]));
+        sync(&mut tab, &players, &board);
+        assert_eq!(chat::plain(&tab.entries[1].name), "Shown");
+        players.apply(PlayerListUpdate::DisplayName(vec![(1, None)]));
+        sync(&mut tab, &players, &board);
+        assert_eq!(chat::plain(&tab.entries[1].name), "[VIP] Me");
     }
 }
