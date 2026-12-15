@@ -43,8 +43,11 @@ const BLOCKS_REPORT: &[u8] = br#"{
     "minecraft:bedrock": {"states": [{"id": 85, "default": true}]}
 }"#;
 
-const ITEMS_REPORT: &[u8] =
-    br#"{"minecraft:dirt": {}, "minecraft:grass_block": {}, "minecraft:stone": {}}"#;
+const ITEMS_REPORT: &[u8] = br#"{
+    "minecraft:dirt": {"components": {"minecraft:item_name": {"translate": "block.minecraft.dirt"}}},
+    "minecraft:grass_block": {"components": {"minecraft:item_name": {"translate": "block.minecraft.grass_block"}}},
+    "minecraft:stone": {"components": {"minecraft:item_name": {"translate": "block.minecraft.stone"}}}
+}"#;
 
 #[derive(Debug)]
 enum Seen {

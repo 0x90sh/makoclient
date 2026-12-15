@@ -7,7 +7,7 @@ use mako_physics_v774::{
     Aabb, BlockKind, BlockPhysics, CollisionWorld, EntityUse, Input, InteractionPacket, Interactor,
     ItemCooldowns, ItemUser, MAIN_HAND, MovePacket, OFF_HAND, PickTarget, Player, Pose, Pusher,
     SentState, SpinTarget, TRIDENT_MIN_HOLD_TICKS, TickOutput, UseAction, UseContext, UseEffects,
-    UseKey, attack_knocks_back, entity_hit_point, movement_flags, pick_entity, raycast_block,
+    UseKey, attack_knocks_back, entity_hit_point, movement_flags, pick_entity, raycast_pick_block,
     shield_blocks, view_vector,
 };
 use mako_protocol::Packet;
@@ -806,7 +806,7 @@ impl Combat {
             player.position[2],
         ];
         let look = view_vector(player.yaw, player.pitch);
-        let block = raycast_block(world, eye, look, player.attributes.block_interaction_range);
+        let block = raycast_pick_block(world, eye, look, player.attributes.block_interaction_range);
         let block_distance = block.as_ref().map(|hit| {
             let d = [
                 hit.hit[0] - eye[0],
@@ -823,12 +823,14 @@ impl Combat {
             self.targets.iter().copied(),
         );
         let strength = self.interactor.attack_strength(0.5);
-        let packets = self.interactor.press_attack(
+        let mut packets = Vec::new();
+        self.interactor.press_attack(
             entity,
             block.as_ref(),
             step.input.shift,
             player.abilities.instabuild,
             0.0,
+            &mut packets,
         );
         for packet in packets {
             match packet {
@@ -941,7 +943,7 @@ impl Combat {
             player.position[2],
         ];
         let look = view_vector(player.yaw, player.pitch);
-        let block = raycast_block(world, eye, look, player.attributes.block_interaction_range);
+        let block = raycast_pick_block(world, eye, look, player.attributes.block_interaction_range);
         let block_distance = block.as_ref().map(|hit| {
             let d = [
                 hit.hit[0] - eye[0],
@@ -1283,10 +1285,14 @@ fn scenarios_are_well_formed_and_run_on_the_rust_player() -> Result {
 fn movement_matches_vanilla_1_21_11_tick_for_tick() -> Result {
     let mut failures = Vec::new();
     for set in SETS {
-        for path in scenario_paths(set)? {
-            if path.file_stem().is_some_and(|s| s == "00_warmup") {
-                continue;
-            }
+        let paths = scenario_paths(set)?
+            .into_iter()
+            .filter(|path| !path.file_stem().is_some_and(|s| s == "00_warmup"))
+            .collect::<Vec<_>>();
+        if paths.is_empty() {
+            return Err(format!("{set} has no behavior scenarios").into());
+        }
+        for path in paths {
             failures.extend(replay(&path, set).map_err(|e| format!("{}: {e}", path.display()))?);
         }
     }

@@ -1,0 +1,9 @@
+{
+  "name": "inside_repeat",
+  "wire": true,
+  "probe": [[0,4,0]],
+  "start": {"x": 0.5, "y": 4.0, "z": 0.5, "yaw": 0.0, "pitch": 90.0},
+  "hotbar": [{"slot": 0, "item": "minecraft:stone", "count": 16}],
+  "blocks": [{"from": [-4,3,-3], "to": [4,3,8], "state": "minecraft:stone"}],
+  "steps": [{"ticks": 3, "keys": ""}, {"ticks": 12, "keys": "U"}, {"ticks": 5, "keys": ""}]
+}

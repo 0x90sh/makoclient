@@ -64,6 +64,8 @@ jobs:
         with:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
+      # mold links the many test binaries much faster than the default linker.
+      - uses: rui314/setup-mold@v1
       - uses: actions/setup-java@v5
         with:
           distribution: temurin

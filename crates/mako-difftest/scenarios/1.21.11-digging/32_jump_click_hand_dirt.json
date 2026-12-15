@@ -1,0 +1,60 @@
+{
+ "name": "jump_click_hand_dirt",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 90.0
+ },
+ "wire": true,
+ "blocks": [
+  {
+   "from": [
+    -5,
+    3,
+    -5
+   ],
+   "to": [
+    7,
+    3,
+    8
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    0,
+    3,
+    0
+   ],
+   "to": [
+    0,
+    3,
+    0
+   ],
+   "state": "minecraft:dirt"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 1,
+   "keys": "JL"
+  },
+  {
+   "ticks": 12,
+   "keys": "L"
+  },
+  {
+   "ticks": 2,
+   "keys": ""
+  }
+ ],
+ "probe": [
+  [
+   0,
+   3,
+   0
+  ]
+ ]
+}

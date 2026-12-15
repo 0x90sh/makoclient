@@ -1,0 +1,93 @@
+{
+ "name": "rails_ascending_preference",
+ "creative": true,
+ "wire": true,
+ "held_state": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "settle": 20,
+ "blocks": [
+  {
+   "from": [
+    -4,
+    3,
+    -3
+   ],
+   "to": [
+    4,
+    3,
+    8
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -1,
+    5,
+    2
+   ],
+   "to": [
+    -1,
+    5,
+    2
+   ],
+   "state": "minecraft:rail[shape=north_south,waterlogged=false]"
+  },
+  {
+   "from": [
+    1,
+    5,
+    2
+   ],
+   "to": [
+    1,
+    5,
+    2
+   ],
+   "state": "minecraft:rail[shape=north_south,waterlogged=false]"
+  }
+ ],
+ "hotbar": [
+  {
+   "slot": 0,
+   "item": "minecraft:rail",
+   "count": 64
+  }
+ ],
+ "probe": [
+  [
+   0,
+   4,
+   2
+  ]
+ ],
+ "steps": [
+  {
+   "ticks": 3,
+   "keys": ""
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": -0.0,
+   "pitch": 39.0075
+  },
+  {
+   "ticks": 1,
+   "keys": "V",
+   "yaw": -0.0,
+   "pitch": 39.0075
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "yaw": -0.0,
+   "pitch": 39.0075
+  }
+ ]
+}

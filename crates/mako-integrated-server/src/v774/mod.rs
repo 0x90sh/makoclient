@@ -3,6 +3,7 @@ mod chests;
 mod crafting;
 mod drops;
 mod items;
+mod placement;
 mod recipes;
 mod registries;
 mod save;
@@ -15,6 +16,7 @@ mod world;
 
 pub use announce::{LAN_GROUP, LAN_PORT, LanAnnouncement};
 pub use chests::{CHEST_SLOTS, ChestStore};
+pub use placement::{Placement, PlacementClick, resolve as resolve_placement};
 pub use recipes::{Crafted, RecipeBook};
 pub use registries::{OVERWORLD, item_blocks, overworld_dimension_type};
 pub use save::{

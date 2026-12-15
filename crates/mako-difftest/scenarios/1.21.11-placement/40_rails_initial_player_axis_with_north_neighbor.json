@@ -1,0 +1,85 @@
+{
+ "name": "rails_initial_player_axis_with_north_neighbor",
+ "creative": true,
+ "wire": true,
+ "held_state": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "settle": 20,
+ "blocks": [
+  {
+   "from": [
+    -4,
+    3,
+    -3
+   ],
+   "to": [
+    4,
+    3,
+    8
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -2,
+    4,
+    -1
+   ],
+   "to": [
+    -2,
+    4,
+    -1
+   ],
+   "state": "minecraft:rail[shape=north_south,waterlogged=false]"
+  }
+ ],
+ "hotbar": [
+  {
+   "slot": 0,
+   "item": "minecraft:rail",
+   "count": 64
+  }
+ ],
+ "probe": [
+  [
+   -2,
+   4,
+   0
+  ],
+  [
+   -2,
+   4,
+   -1
+  ]
+ ],
+ "steps": [
+  {
+   "ticks": 3,
+   "keys": ""
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 90.0,
+   "pitch": 39.0075
+  },
+  {
+   "ticks": 1,
+   "keys": "V",
+   "yaw": 90.0,
+   "pitch": 39.0075
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "yaw": 90.0,
+   "pitch": 39.0075
+  }
+ ]
+}

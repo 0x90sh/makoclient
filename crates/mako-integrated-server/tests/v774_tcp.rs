@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use mako_integrated_server::v774::{FlatBlocks, HostConfig, LocalServer, ServerConfig, TcpHost};
 use mako_physics_v774::{
-    Direction, InteractionPacket, Interactor, PlayerAttributes, WorldCollider, raycast_block,
+    Direction, InteractionPacket, Interactor, PlayerAttributes, WorldCollider, raycast_pick_block,
     view_vector,
 };
 use mako_protocol::frame::FrameCodec;
@@ -269,7 +269,7 @@ fn digging_and_placing_blocks_work_over_a_real_tcp_session() {
     let straight_down = view_vector(client.spawn.yaw, 90.0);
     let reach = PlayerAttributes::default().block_interaction_range;
     let target = |world: &World| {
-        raycast_block(
+        raycast_pick_block(
             &WorldCollider::new(world, &registry),
             eye,
             straight_down,
@@ -282,7 +282,9 @@ fn digging_and_placing_blocks_work_over_a_real_tcp_session() {
     let hit = target(&client.world);
     assert_eq!(hit.pos, [0, -61, 0]);
     assert_eq!(hit.face, Direction::Up);
-    for packet in interactor.press_attack(None, Some(&hit), false, true, 0.0) {
+    let mut packets = Vec::new();
+    interactor.press_attack(None, Some(&hit), false, true, 0.0, &mut packets);
+    for packet in packets {
         interact(&sender, packet);
     }
     let updates = pump_until_ack(&mut play, &options, &mut client.world, 1);
@@ -307,7 +309,8 @@ fn digging_and_placing_blocks_work_over_a_real_tcp_session() {
         interact(&sender, packet);
     }
     let place_state = ServerConfig::default().place_state;
-    let updates = pump_until_ack(&mut play, &options, &mut client.world, 3);
+    // Creative digging consumes only the START sequence; there is no STOP.
+    let updates = pump_until_ack(&mut play, &options, &mut client.world, 2);
     assert!(
         updates.contains(&(0, -61, 0, place_state as i32)),
         "the placement must echo a block update: {updates:?}"

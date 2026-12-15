@@ -1,0 +1,37 @@
+{
+  "name": "directional_hotbar",
+  "wire": true,
+  "probe": [[0,4,2],[2,4,1],[2,4,-1],[-2,4,-1],[-2,5,-1],[0,4,-2],[0,4,-3],[-2,4,1],[1,4,2],[-1,4,2]],
+  "start": {"x": 0.5, "y": 4.0, "z": 0.5, "yaw": 0.0, "pitch": 39.0075},
+  "hotbar": [
+    {"slot": 0, "item": "minecraft:oak_stairs", "count": 16},
+    {"slot": 1, "item": "minecraft:oak_slab", "count": 16},
+    {"slot": 2, "item": "minecraft:oak_log", "count": 16},
+    {"slot": 3, "item": "minecraft:oak_door", "count": 16},
+    {"slot": 4, "item": "minecraft:red_bed", "count": 1},
+    {"slot": 5, "item": "minecraft:oak_trapdoor", "count": 16},
+    {"slot": 6, "item": "minecraft:stone_button", "count": 16},
+    {"slot": 7, "item": "minecraft:rail", "count": 16}
+  ],
+  "blocks": [{"from": [-4,3,-4], "to": [4,3,8], "state": "minecraft:stone"}],
+  "steps": [
+    {"ticks": 3, "keys": ""},
+    {"ticks": 1, "keys": "", "slot": 0, "yaw": 0.0, "pitch": 39.0075},
+    {"ticks": 1, "keys": "V"},
+    {"ticks": 1, "keys": "", "slot": 1, "yaw": -63.4349, "pitch": 35.9228},
+    {"ticks": 1, "keys": "V"},
+    {"ticks": 1, "keys": "", "slot": 2, "yaw": -116.5651, "pitch": 35.9228},
+    {"ticks": 1, "keys": "V"},
+    {"ticks": 1, "keys": "", "slot": 3, "yaw": 116.5651, "pitch": 35.9228},
+    {"ticks": 1, "keys": "V"},
+    {"ticks": 1, "keys": "", "slot": 4, "yaw": 180.0, "pitch": 39.0075},
+    {"ticks": 1, "keys": "V"},
+    {"ticks": 1, "keys": "", "slot": 5, "yaw": 63.4349, "pitch": 35.9228},
+    {"ticks": 1, "keys": "V"},
+    {"ticks": 1, "keys": "", "slot": 6, "yaw": -26.5651, "pitch": 35.9228},
+    {"ticks": 1, "keys": "V"},
+    {"ticks": 1, "keys": "", "slot": 7, "yaw": 26.5651, "pitch": 35.9228},
+    {"ticks": 1, "keys": "V"},
+    {"ticks": 6, "keys": ""}
+  ]
+}

@@ -1,0 +1,94 @@
+{
+ "name": "rail_ascending_center",
+ "wire": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.0,
+  "yaw": 0.0,
+  "pitch": 35.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -4,
+    3,
+    -3
+   ],
+   "to": [
+    4,
+    3,
+    8
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    0,
+    4,
+    2
+   ],
+   "to": [
+    0,
+    4,
+    2
+   ],
+   "state": "minecraft:rail[shape=ascending_north]"
+  },
+  {
+   "from": [
+    2,
+    4,
+    2
+   ],
+   "to": [
+    2,
+    4,
+    2
+   ],
+   "state": "minecraft:rail[shape=ascending_east]"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 3,
+   "keys": ""
+  },
+  {
+   "ticks": 1,
+   "keys": "V",
+   "yaw": -0.0,
+   "pitch": 24.1324
+  },
+  {
+   "ticks": 2,
+   "keys": ""
+  },
+  {
+   "ticks": 1,
+   "keys": "V",
+   "yaw": -38.6598,
+   "pitch": 19.2813
+  },
+  {
+   "ticks": 2,
+   "keys": ""
+  },
+  {
+   "ticks": 5,
+   "keys": ""
+  }
+ ],
+ "probe": [
+  [
+   0,
+   4,
+   2
+  ],
+  [
+   2,
+   4,
+   2
+  ]
+ ]
+}

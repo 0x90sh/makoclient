@@ -220,6 +220,7 @@ pub(crate) fn draw_spans(
 
 fn plain(text: String, color: u32) -> FlatSpan {
     FlatSpan {
+        events: None,
         text,
         color,
         bold: false,
@@ -279,6 +280,7 @@ pub fn score_text(
         Some(NumberFormat::Styled(style)) => {
             let (color, bold) = style_of(style);
             vec![FlatSpan {
+                events: None,
                 text: value.to_string(),
                 color,
                 bold,
@@ -1494,6 +1496,7 @@ mod tests {
         assert_eq!(
             shown,
             vec![FlatSpan {
+                events: None,
                 text: "7".into(),
                 color: 0x55ffff,
                 bold: true

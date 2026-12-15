@@ -36,7 +36,7 @@ use crate::game_options::{GameOptions, Particles, SmoothLighting};
 use crate::keybinds::{Action, Bind};
 use crate::limiter::{FrameLimiter, WindowActivity, lower_cap, vanilla_inactivity_cap};
 use crate::net::{Target, parse_uuid};
-use crate::v774_chat::{ChatFormat, ChatOverlay, chat_formats};
+use crate::v774_chat::{ChatFormat, ChatOverlay, ClickOutcome, chat_formats};
 use crate::v774_containers::{ContainerPacket, ContainerScreen, ContainerTextures, PlayerView};
 use crate::v774_controls::Controls;
 use crate::v774_crafting::{draw_table, menu_click, table_icons, table_open, table_slot_at};
@@ -1553,17 +1553,20 @@ impl Game {
                 && input.grabbed
                 && input.attack_strength >= 1.0
             {
-                let collider = WorldCollider::new(&self.world, &self.assets.registry);
+                let collider = WorldCollider::new(&self.world, &self.assets.registry)
+                    .with_table(&self.assets.physics);
                 let world = &self.world;
-                input.attack_ready =
-                    self.local
-                        .attack_ready(&collider, pick_targets(world), |id| {
-                            world
-                                .entities
-                                .get(id)
-                                .and_then(|entity| world.registries.entity_type_name(entity.kind))
-                                .is_some_and(is_living)
-                        });
+                input.attack_ready = self.local.attack_ready(
+                    &collider,
+                    || pick_targets(world, self.local.scale_attribute_id()),
+                    |id| {
+                        world
+                            .entities
+                            .get(id)
+                            .and_then(|entity| world.registries.entity_type_name(entity.kind))
+                            .is_some_and(is_living)
+                    },
+                );
             }
             self.assets.icons.begin_frame();
             let renderer = &gfx.renderer;
@@ -1717,7 +1720,11 @@ impl Game {
                     },
                 }
             }
-            self.chat.draw(ui, now);
+            let chat_cursor = (
+                self.cursor.0 / scale.max(1.0),
+                self.cursor.1 / scale.max(1.0),
+            );
+            self.chat.draw(ui, now, chat_cursor);
             if self.server_hud.tab_held
                 && !self.hud_hidden
                 && !self.death.screen_open()
@@ -2174,13 +2181,15 @@ impl Game {
         }
         match action {
             Action::Attack if !self.freecam => {
-                let collider = WorldCollider::new(&self.world, &self.assets.registry);
-                let targets = pick_targets(&self.world);
+                let collider = WorldCollider::new(&self.world, &self.assets.registry)
+                    .with_table(&self.assets.physics);
+                let targets = pick_targets(&self.world, self.local.scale_attribute_id());
                 self.local
                     .press_attack(&collider, targets, &mut self.outgoing);
             }
             Action::Use if !self.freecam => {
-                let collider = WorldCollider::new(&self.world, &self.assets.registry);
+                let collider = WorldCollider::new(&self.world, &self.assets.registry)
+                    .with_table(&self.assets.physics);
                 self.local.press_use(&collider, &mut self.outgoing);
             }
             Action::PickBlock if !self.freecam => self.pick_block(),
@@ -2209,7 +2218,8 @@ impl Game {
     }
 
     fn pick_block(&mut self) {
-        let collider = WorldCollider::new(&self.world, &self.assets.registry);
+        let collider =
+            WorldCollider::new(&self.world, &self.assets.registry).with_table(&self.assets.physics);
         let Some(hit) = self.local.crosshair_hit(&collider) else {
             return;
         };
@@ -2266,6 +2276,20 @@ impl Game {
         let size = (width as f32 / scale, height as f32 / scale);
         let cursor = (self.cursor.0 / scale, self.cursor.1 / scale);
         (size, cursor)
+    }
+
+    fn chat_clicked(&mut self, outcome: ClickOutcome) {
+        if let Some(send) = outcome.send
+            && let Some(net) = &self.net
+            && let Err(error) = send.deliver(&net.sender)
+        {
+            log::warn!("cannot send a chat packet: {error}");
+        }
+        if let Some(url) = outcome.open_url
+            && let Err(error) = crate::links::open(&url)
+        {
+            log::warn!("cannot open {}: {error}", mako_auth::redact(&url));
+        }
     }
 
     fn respawn_click(&mut self, cursor: (f32, f32), size: (f32, f32)) {
@@ -2399,6 +2423,11 @@ impl ApplicationHandler for Game {
                     return;
                 }
                 if self.chat.is_open() {
+                    if pressed && button == MouseButton::Left {
+                        let (_, cursor) = self.gui_geometry();
+                        let outcome = self.chat.press(cursor);
+                        self.chat_clicked(outcome);
+                    }
                     return;
                 }
                 if !self.grabbed {

@@ -585,11 +585,15 @@ fn riding_scenarios_are_well_formed() -> Result {
 
 #[test]
 fn riding_matches_vanilla_1_21_11_tick_for_tick() -> Result {
+    let paths = scenario_paths()?
+        .into_iter()
+        .filter(|path| !path.file_stem().is_some_and(|s| s == "00_warmup"))
+        .collect::<Vec<_>>();
+    if paths.is_empty() {
+        return Err(format!("{} has no behavior scenarios", dir("scenarios").display()).into());
+    }
     let mut failures = Vec::new();
-    for path in scenario_paths()? {
-        if path.file_stem().is_some_and(|s| s == "00_warmup") {
-            continue;
-        }
+    for path in paths {
         failures.extend(replay(&path).map_err(|e| format!("{}: {e}", path.display()))?);
     }
     assert!(

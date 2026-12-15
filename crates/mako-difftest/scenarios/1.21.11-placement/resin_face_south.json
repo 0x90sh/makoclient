@@ -1,0 +1,62 @@
+{
+  "wire": true,
+  "probe": [
+    [
+      0,
+      4,
+      1
+    ]
+  ],
+  "creative": true,
+  "events": [
+    {
+      "tick": 0,
+      "abilities": {
+        "allow": true,
+        "flying": true
+      },
+      "velocity": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    }
+  ],
+  "blocks": [
+    {
+      "from": [
+        0,
+        4,
+        1
+      ],
+      "to": [
+        0,
+        4,
+        1
+      ],
+      "state": "minecraft:resin_clump[down=false,east=false,north=false,south=true,up=false,waterlogged=false,west=false]"
+    }
+  ],
+  "steps": [
+    {
+      "ticks": 4,
+      "keys": ""
+    },
+    {
+      "ticks": 1,
+      "keys": "V"
+    },
+    {
+      "ticks": 3,
+      "keys": ""
+    }
+  ],
+  "name": "resin_face_south",
+  "start": {
+    "x": 0.5,
+    "y": 2.88,
+    "z": 0.5,
+    "yaw": 0.0,
+    "pitch": 0.0
+  }
+}

@@ -1,0 +1,21 @@
+{
+  "name": "iron_actions",
+  "wire": true,
+  "probe": [[0,4,3],[0,5,3],[2,4,1]],
+  "food": 10,
+  "start": {"x": 0.5, "y": 4.0, "z": 0.5, "yaw": 0.0, "pitch": 0.0},
+  "hotbar": [{"slot": 0, "item": "minecraft:cooked_beef", "count": 16}],
+  "blocks": [
+    {"from": [-4,3,-3], "to": [4,3,8], "state": "minecraft:stone"},
+    {"from": [0,4,3], "to": [0,4,3], "state": "minecraft:iron_door[facing=north,half=lower,open=false]"},
+    {"from": [0,5,3], "to": [0,5,3], "state": "minecraft:iron_door[facing=north,half=upper,open=false]"},
+    {"from": [2,4,1], "to": [2,4,1], "state": "minecraft:iron_trapdoor[facing=north,half=bottom,open=false]"}
+  ],
+  "steps": [
+    {"ticks": 3, "keys": ""},
+    {"ticks": 1, "keys": "V", "yaw": 0.0, "pitch": 0.0},
+    {"ticks": 4, "keys": ""},
+    {"ticks": 1, "keys": "V", "yaw": -63.4349, "pitch": 34.2065},
+    {"ticks": 8, "keys": ""}
+  ]
+}

@@ -10,6 +10,8 @@ use rustc_hash::FxHashSet;
 
 use crate::collision::WorldCollider;
 
+// Five post-break ticks swing before the sixth tick can start the next block
+// (`finish_delay_hand_dirt` ticks 15-20 in the 1.21.11 digging oracle traces).
 pub const DESTROY_DELAY_TICKS: u8 = 5;
 const CORRECT_TOOL_DIVISOR: f32 = 30.0;
 const WRONG_TOOL_DIVISOR: f32 = 100.0;
@@ -522,6 +524,9 @@ impl Default for DigState {
     }
 }
 
+// The factors are intentionally not plain powers of ten: fatigue I-IV measured
+// 0.3, 0.09, 0.0027 and 0.00081 of the unfatigued speed in the 1.21.11
+// `fatigue*_wood_pick` oracle traces.
 fn fatigue_factor(level: u8) -> f32 {
     match level {
         1 => 0.3,
@@ -553,6 +558,8 @@ pub fn destroy_progress(
         speed *= fatigue_factor(state.mining_fatigue);
     }
     speed *= state.block_break_speed;
+    // Water and air penalties multiply the speed before the hardness division. That
+    // operation order is significant at f32 precision (`water_wood_shovel` tick 0).
     if state.eye_in_water {
         speed *= state.submerged_mining_speed;
     }

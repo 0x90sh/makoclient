@@ -87,7 +87,12 @@ Same skeleton as oracle-189, with modern block states:
   `server_dismount` (`true`: the server takes the player off).
 - `entities[]`: `type` `player` | `mob` | `object`, `name` (entity type id
   for mob/object), `x`, `y`, `z`. Spawned client-side so attack/use packets
-  have a real target.
+  have a real target. `baby` and `scale` set the target's age and scale
+  attribute where the entity supports them; `server_mob` accepts the same
+  fields and applies them before the server adds the entity. `floating` sets
+  no gravity; `saddled`, `harnessed` and `tamed` control mount equipment or
+  state; `passenger` is an entity type seated on the target; `facing` controls
+  a hanging entity direction id; and `item` fills an item frame.
 - `mount`: `name` (entity type id), `x`, `y`, `z`, `yaw`, `saddled`, `tamed`.
 - `all_packets`: list the class name of every serverbound packet the recorder
   does not classify (as `other`), not only in combat scenarios.
@@ -144,6 +149,8 @@ emit (`xLast`, `yLast`, `zLast`, `yRotLast`, `xRotLast`, `lastSprinting`,
   `net.minecraft.client.multiplayer.MultiPlayerGameMode` dig-state fields
   (`isDestroying`, `destroyDelay`, `destroyProgress`, `destroyBlockPos`),
   reset between scenarios.
+- `MinecraftAccessor` → `net.minecraft.client.Minecraft.rightClickDelay`,
+  reset with the player's active item use between scenarios.
 
 ## Likely first-build fixes
 
