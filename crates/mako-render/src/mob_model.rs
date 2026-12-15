@@ -185,6 +185,8 @@ pub struct MobInstance {
     pub shake: f32,
     pub rear: f32,
     pub flap: f32,
+    pub graze: f32,
+    pub slam: f32,
     pub light: [f32; 3],
 }
 
@@ -209,6 +211,8 @@ impl MobInstance {
             shake: 0.0,
             rear: 0.0,
             flap: 0.0,
+            graze: 0.0,
+            slam: 0.0,
             light: [1.0; 3],
         }
     }
@@ -500,6 +504,41 @@ fn crown_lift(kind: MobKind) -> f32 {
     }
 }
 
+pub const SLAM_TICKS: i32 = 10;
+const SLAM_REST: f32 = -0.5;
+const SLAM_SWING: f32 = 3.0;
+
+pub fn slam_pitch(remaining: f32) -> Option<f32> {
+    if remaining <= 0.0 {
+        return None;
+    }
+    let progress = (SLAM_TICKS as f32 - remaining) / SLAM_TICKS as f32;
+    Some(SLAM_REST - SLAM_SWING * (progress * PI).sin())
+}
+
+pub const GRAZE_TICKS: i32 = 40;
+const GRAZE_DROP: f32 = 9.0;
+const GRAZE_RAMP: f32 = 4.0;
+const GRAZE_PITCH: f32 = PI / 5.0;
+const GRAZE_WOBBLE: f32 = 0.219_911_5;
+const GRAZE_WOBBLE_RATE: f32 = 28.7 / 32.0;
+
+pub fn graze_pose(remaining: f32) -> Option<(f32, f32)> {
+    if remaining <= 0.0 {
+        return None;
+    }
+    let elapsed = GRAZE_TICKS as f32 - remaining;
+    let down = (elapsed / GRAZE_RAMP)
+        .min(remaining / GRAZE_RAMP)
+        .clamp(0.0, 1.0);
+    let wobble = if elapsed > GRAZE_RAMP && remaining > GRAZE_RAMP {
+        ((elapsed - GRAZE_RAMP) * GRAZE_WOBBLE_RATE).sin() * GRAZE_WOBBLE
+    } else {
+        0.0
+    };
+    Some((down * GRAZE_DROP, GRAZE_PITCH + wobble))
+}
+
 fn triangle(p: f32, q: f32) -> f32 {
     ((p % q - q * 0.5).abs() - q * 0.25) / (q * 0.25)
 }
@@ -547,9 +586,14 @@ fn animate(rig: &mut Rig, p: &MobInstance) {
         MobKind::Sheep => {
             rig.look(QUAD_HEAD, p);
             quad_legs(rig, QUAD_LEGS, p);
+            if let Some((drop, pitch)) = graze_pose(p.graze) {
+                rig.pivot(QUAD_HEAD).y += drop;
+                rig.angles(QUAD_HEAD).x = pitch;
+            }
             for i in 6..12 {
                 rig.joints[i].angles = rig.joints[i - 6].angles;
             }
+            rig.pivot(6).y = rig.pivot(QUAD_HEAD).y;
         }
         MobKind::Chicken => {
             for i in 0..3 {
@@ -573,6 +617,10 @@ fn animate(rig: &mut Rig, p: &MobInstance) {
             rig.angles(GOLEM_RIGHT_LEG).x = 1.5 * t * a;
             rig.angles(GOLEM_RIGHT_ARM).x = (-0.2 + 1.5 * t) * a;
             rig.angles(GOLEM_LEFT_ARM).x = (-0.2 - 1.5 * t) * a;
+            if let Some(pitch) = slam_pitch(p.slam) {
+                rig.angles(GOLEM_RIGHT_ARM).x = pitch;
+                rig.angles(GOLEM_LEFT_ARM).x = pitch;
+            }
         }
         MobKind::Squid => {
             let sway = (p.age * 0.3).sin() * 0.25 + 0.45;
@@ -1248,6 +1296,26 @@ impl EntityMesh {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_golem_slam_swings_both_arms_from_minus_half_to_minus_three_and_a_half_radians() {
+        assert_eq!(super::slam_pitch(0.0), None);
+        assert!((super::slam_pitch(9.99).unwrap() + 0.5).abs() < 0.1);
+        assert!((super::slam_pitch(5.0).unwrap() + 3.5).abs() < 1e-5);
+    }
+
+    #[test]
+    fn a_grazing_sheep_lowers_its_head_by_nine_units_over_four_ticks() {
+        assert_eq!(super::graze_pose(0.0), None);
+        let (drop, pitch) = super::graze_pose(40.0).unwrap();
+        assert_eq!(drop, 0.0);
+        assert!((pitch - PI / 5.0).abs() < 1e-5);
+        assert!((super::graze_pose(38.0).unwrap().0 - 4.5).abs() < 1e-5);
+        assert_eq!(super::graze_pose(20.0).unwrap().0, 9.0);
+        assert!((super::graze_pose(2.0).unwrap().0 - 4.5).abs() < 1e-5);
+        let (_, nibble) = super::graze_pose(20.0).unwrap();
+        assert!((nibble - PI / 5.0).abs() <= 0.2199 + 1e-4);
+    }
+
     use super::*;
     use mako_world::FixedPos;
 

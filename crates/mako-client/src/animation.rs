@@ -69,6 +69,8 @@ pub struct Sample {
     pub rear: f32,
     pub flap: f32,
     pub shake: f32,
+    pub graze: f32,
+    pub slam: f32,
     pub hit: f32,
     pub cape: CapeShape,
 }
@@ -109,6 +111,8 @@ pub struct Motion {
     prev_wing_spread: f32,
     wing_phase: f32,
     shake_time: i32,
+    graze_time: i32,
+    slam_time: i32,
     hit_time: i32,
     seen_hit: i32,
     age: u32,
@@ -161,6 +165,8 @@ impl Motion {
             prev_wing_spread: 0.0,
             wing_phase: 0.0,
             shake_time: 0,
+            graze_time: 0,
+            slam_time: 0,
             hit_time: 0,
             seen_hit: 0,
             age: 0,
@@ -179,6 +185,8 @@ impl Motion {
             EntityEvent::Hurt => self.hurt_time = HURT_TICKS,
             EntityEvent::Death => self.death_time = self.death_time.max(1),
             EntityEvent::Shake => self.shake_time = SHAKE_TICKS,
+            EntityEvent::Slam => self.slam_time = mako_render::mob_model::SLAM_TICKS,
+            EntityEvent::Graze => self.graze_time = mako_render::mob_model::GRAZE_TICKS,
         }
     }
 
@@ -253,6 +261,12 @@ impl Motion {
         }
         if self.shake_time > 0 {
             self.shake_time -= 1;
+        }
+        if self.graze_time > 0 {
+            self.graze_time -= 1;
+        }
+        if self.slam_time > 0 {
+            self.slam_time -= 1;
         }
         if matches!(entity.kind, EntityKind::Object { kind: 1 | 10, .. }) {
             let hit = entity.meta_int(META_HIT_TIME);
@@ -339,6 +353,8 @@ impl Motion {
             } else {
                 0.0
             },
+            graze: (self.graze_time as f32 - t).max(0.0),
+            slam: (self.slam_time as f32 - t).max(0.0),
             hit: (self.hit_time as f32 - t).max(0.0),
             swell: (self.prev_fuse as f32 + (self.fuse - self.prev_fuse) as f32 * t) / FUSE_SCALE,
             rear: self.prev_rear + (self.rear - self.prev_rear) * t,
