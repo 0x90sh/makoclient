@@ -57,6 +57,7 @@ use crate::v774_item_name;
 use crate::v774_join;
 use crate::v774_level_events::LevelEvents;
 use crate::v774_motion_sounds::{self, Chime};
+use crate::v774_music::{BOSS_MUSIC_FLAG, Music, Situation};
 use crate::v774_overlay;
 use crate::v774_particles::{self, BlockParticles, Texture};
 use crate::v774_pause::{Pause, PauseAction};
@@ -180,6 +181,7 @@ struct Game {
     sounds: Sounds,
     chime: Chime,
     level_events: LevelEvents,
+    music: Music,
     own_break: Option<([i32; 3], Instant)>,
     hit_ticks: u32,
     debug: DebugScreen,
@@ -292,6 +294,7 @@ pub fn run(start: Start, freecam: bool) -> Result<()> {
         sounds: Sounds::start(),
         chime: Chime::default(),
         level_events: LevelEvents::new(particle_seed()),
+        music: Music::new(particle_seed()),
         own_break: None,
         hit_ticks: 0,
         debug: DebugScreen::default(),
@@ -976,6 +979,7 @@ impl Game {
                 self.effects.clear();
                 self.level_events.clear();
                 self.sounds.stop_all_records();
+                self.music.dimension_changed(&self.sounds);
                 self.weather.clear();
                 let entity_id = self.local.entity_id();
                 let hardcore = self.local.hardcore();
@@ -1493,6 +1497,7 @@ impl Game {
         let hit = self.crosshair_hit();
         let target = hit.map(|hit| hit.pos);
         self.tick_particles(dt, hit);
+        self.tick_music(dt);
         let (outline, crack) = self.block_overlay(target);
         let debug_snapshot = self.debug.shown().then(|| self.debug_snapshot(target));
         if let Some(gfx) = &mut self.gfx {
@@ -1810,6 +1815,11 @@ impl Game {
                 self.cursor.1 / scale.max(1.0),
             );
             self.chat.draw(ui, now, chat_cursor);
+            let toast_mode = self
+                .options
+                .modern
+                .int(crate::v774_settings::Setting::MusicToast);
+            self.music.draw(ui, toast_mode, self.pause.is_open());
             if self.server_hud.tab_held
                 && !self.hud_hidden
                 && !self.death.screen_open()
@@ -1846,6 +1856,48 @@ impl Game {
         if std::mem::take(&mut self.screenshot_pending) {
             self.save_screenshot(now);
         }
+    }
+
+    /// The music rules for this frame's ticks.
+    fn tick_music(&mut self, dt: f32) {
+        use crate::v774_settings::Setting;
+        let positioned = self.local.is_positioned() && self.worlds.is_none();
+        let eye = self.local.eye();
+        let [x, y, z] = eye.to_array().map(|v| v.floor() as i32);
+        let biome = positioned
+            .then(|| {
+                let dimension = self.world.dimension;
+                let y = y.clamp(
+                    dimension.min_y,
+                    dimension.min_y + dimension.height as i32 - 1,
+                );
+                let id = self.world.biome(x, y, z)?;
+                self.world
+                    .registries
+                    .name("minecraft:worldgen/biome", id as i32)
+            })
+            .flatten();
+        let situation = Situation {
+            in_world: positioned,
+            creative: self.local.game_mode() == GAME_MODE_CREATIVE,
+            eyes_in_water: self.local.eyes_in_water(),
+            boss_music: self
+                .world
+                .ui
+                .boss_bars
+                .iter()
+                .any(|bar| bar.flags & BOSS_MUSIC_FLAG != 0),
+            biome,
+        };
+        let modern = &self.options.modern;
+        self.music.advance(
+            dt,
+            &situation,
+            modern.int(Setting::MusicFrequency),
+            modern.get(Setting::VolumeMusic),
+            self.chat.lang(),
+            &self.sounds,
+        );
     }
 
     fn in_world_view(&self) -> bool {
@@ -2151,6 +2203,7 @@ impl Game {
         self.outgoing.clear();
         self.level_events.clear();
         self.sounds.stop_all_records();
+        self.music.world_changed(&self.sounds);
         self.reset_world(Dimension::OVERWORLD);
         self.worlds = Some(WorldScreen::new(crate::v774_host::saves()));
     }

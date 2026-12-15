@@ -156,6 +156,7 @@ pub mod v774_item_use;
 mod v774_join;
 mod v774_level_events;
 mod v774_motion_sounds;
+mod v774_music;
 mod v774_options;
 mod v774_overlay;
 mod v774_particles;
