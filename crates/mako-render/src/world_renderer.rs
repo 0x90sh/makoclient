@@ -1110,6 +1110,12 @@ impl WorldRenderer {
         self.update_tiles();
     }
 
+    /// Back to the tiles of the block atlas, as before any `set_tile_table`.
+    pub fn clear_tile_table(&mut self) {
+        self.tile_override = None;
+        self.update_tiles();
+    }
+
     fn update_tiles(&mut self) {
         let tiles = match &self.tile_override {
             Some(table) => {

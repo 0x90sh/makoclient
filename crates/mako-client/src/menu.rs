@@ -10,6 +10,7 @@ use mako_assets::{Image, MinecraftDir};
 use mako_auth::channel::{AccountInfo, AddProgress, MAX_LISTED_ACCOUNTS};
 use mako_integrated_server::Saves;
 use mako_mods::ButtonStyle;
+use mako_protocol::ProtocolVersion;
 use mako_render::{Renderer, Ui, Weight, rgb, rgba};
 use mako_world::SkinModel;
 use serde::{Deserialize, Serialize};
@@ -302,6 +303,8 @@ pub enum AccountStatus {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MenuEvent {
     Connect(Target),
+    /// Singleplayer for a version whose world list is not the 1.8.9 one.
+    Singleplayer,
     PlayWorld(String),
     Copy(String),
     Quit,
@@ -315,7 +318,9 @@ pub enum MenuEvent {
     ImportLater,
     Accounts,
     SwitchAccount(AccountInfo),
-    AddAccount { code: bool },
+    AddAccount {
+        code: bool,
+    },
     CancelAdd,
     RemoveAccount(AccountInfo),
 }
@@ -358,6 +363,8 @@ pub struct Menu {
     safe_mode_notice: bool,
     accounts_available: bool,
     button_style: ButtonStyle,
+    /// The game version servers are pinged for and joined with.
+    version: ProtocolVersion,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -516,14 +523,15 @@ fn run_pings(
     }
 }
 
-fn ping_entry(entry: &ServerEntry, lang: &Translations) -> Ping {
+fn ping_entry(entry: &ServerEntry, lang: &Translations, version: ProtocolVersion) -> Ping {
     let target = match Target::parse(&entry.address, "") {
         Ok(t) => t,
         Err(_) => return Ping::Failed("Can't resolve hostname".into()),
     };
     let endpoint =
         mako_protocol::resolve::resolve(&target.host, target.explicit_port.then_some(target.port));
-    match mako_protocol::status::ping(&endpoint.host, endpoint.port, PING_TIMEOUT) {
+    match mako_protocol::status::ping_version(&endpoint.host, endpoint.port, PING_TIMEOUT, version)
+    {
         Ok(status) => {
             let json = serde_json::to_string(&status.description).unwrap_or_default();
             Ping::Online {
@@ -576,6 +584,7 @@ impl Menu {
             started_at: Instant::now(),
             wallpaper: None,
             panorama: false,
+            version: ProtocolVersion::V1_8_9,
             lang: Arc::new(Translations::default()),
             lan: None,
             lan_tried: false,
@@ -676,6 +685,12 @@ impl Menu {
 
     pub fn set_wallpaper(&mut self, view: Option<(f32, f32)>) {
         self.wallpaper = view;
+    }
+
+    /// Pings servers for `version`, marks the others out of date, and lets
+    /// the caller open its own world list for any version but 1.8.9.
+    pub fn set_version(&mut self, version: ProtocolVersion) {
+        self.version = version;
     }
 
     pub fn set_panorama(&mut self, active: bool) {
@@ -816,13 +831,14 @@ impl Menu {
             .map(|(index, entry)| (self.pings[index].id, entry))
             .collect();
         let lang = Arc::clone(lang);
+        let version = self.version;
         run_pings(
             jobs,
             PING_WORKERS,
             self.generation,
             Arc::clone(&self.live_generation),
             self.sender.clone(),
-            move |entry| ping_entry(entry, &lang),
+            move |entry| ping_entry(entry, &lang, version),
         );
     }
 
@@ -1577,6 +1593,9 @@ impl Menu {
     fn act(&mut self, action: Action, lang: &Arc<Translations>) -> Option<MenuEvent> {
         match (action, self.page.clone()) {
             (Action::Multiplayer, _) => self.open_servers(lang),
+            (Action::Singleplayer, _) if self.version != ProtocolVersion::V1_8_9 => {
+                return Some(MenuEvent::Singleplayer);
+            }
             (Action::Singleplayer, _) => self.open_worlds(),
             (Action::Quit, _) => return Some(MenuEvent::Quit),
             (Action::Options, _) => return Some(MenuEvent::Options),
@@ -2644,7 +2663,7 @@ impl Menu {
                         true,
                     );
                 }
-                let mismatch = protocol.is_some_and(|p| p != mako_protocol::PROTOCOL_VERSION);
+                let mismatch = protocol.is_some_and(|p| p != self.version.number());
                 if mismatch {
                     if let Some(version) = version {
                         let width = font.rendered_width(ui, version);
@@ -2728,7 +2747,11 @@ impl Menu {
         if !icon.contains(self.cursor) {
             return;
         }
-        let Some(text) = self.pings.get(slot as usize).map(|s| ping_hover(&s.ping)) else {
+        let Some(text) = self
+            .pings
+            .get(slot as usize)
+            .map(|s| ping_hover(&s.ping, self.version.number()))
+        else {
             return;
         };
         let spans = [Span {
@@ -2833,13 +2856,13 @@ fn bar_tooltip(ui: &mut Ui, rect: Rect, label: &str) {
     );
 }
 
-fn ping_hover(ping: &Ping) -> String {
+fn ping_hover(ping: &Ping, ours: i32) -> String {
     match ping {
         Ping::Pending => "Pinging...".into(),
         Ping::Failed(_) => "No connection".into(),
         Ping::Online {
             protocol, millis, ..
-        } => match protocol.map(|p| p.cmp(&mako_protocol::PROTOCOL_VERSION)) {
+        } => match protocol.map(|p| p.cmp(&ours)) {
             Some(std::cmp::Ordering::Greater) => "Client out of date!".into(),
             Some(std::cmp::Ordering::Less) => "Server out of date!".into(),
             _ => millis.map_or_else(|| "Latency unknown".into(), |ms| format!("{ms}ms")),
@@ -4043,11 +4066,11 @@ mod tests {
             favicon: None,
         };
         let ours = mako_protocol::PROTOCOL_VERSION;
-        assert_eq!(ping_hover(&online(ours + 1)), "Client out of date!");
-        assert_eq!(ping_hover(&online(ours - 1)), "Server out of date!");
-        assert_eq!(ping_hover(&online(ours)), "23ms");
-        assert_eq!(ping_hover(&Ping::Pending), "Pinging...");
-        assert_eq!(ping_hover(&Ping::Failed("x".into())), "No connection");
+        assert_eq!(ping_hover(&online(ours + 1), ours), "Client out of date!");
+        assert_eq!(ping_hover(&online(ours - 1), ours), "Server out of date!");
+        assert_eq!(ping_hover(&online(ours), ours), "23ms");
+        assert_eq!(ping_hover(&Ping::Pending, ours), "Pinging...");
+        assert_eq!(ping_hover(&Ping::Failed("x".into()), ours), "No connection");
     }
 
     #[test]

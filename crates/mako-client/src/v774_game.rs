@@ -96,7 +96,7 @@ enum NetMessage {
     Closed(String),
 }
 
-struct Assets {
+pub(crate) struct Assets {
     registry: BlockRegistry,
     physics: BlockPhysicsTable,
     items: ItemRegistry,
@@ -113,7 +113,7 @@ struct Assets {
     label_font: Option<mako_assets::Image>,
 }
 
-struct Net {
+pub(crate) struct Net {
     rx: Receiver<NetMessage>,
     sender: PlaySender,
 }
@@ -124,6 +124,16 @@ struct Net {
 pub enum Start {
     Connect(Target),
     Singleplayer(Target),
+    /// Joined already: the title screen connected on a worker thread.
+    Connected(Target, Net),
+}
+
+/// Why a game hosted by the title screen wants to end.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Exit {
+    /// Back to the title screen, with the disconnect reason to show.
+    Menu(Option<String>),
+    Quit,
 }
 
 struct Gfx {
@@ -131,7 +141,7 @@ struct Gfx {
     renderer: Renderer,
 }
 
-struct Game {
+pub(crate) struct Game {
     target_name: String,
     net: Option<Net>,
     player: Target,
@@ -194,6 +204,9 @@ struct Game {
     last_input: Instant,
     /// The locale the menus and chat translations were loaded for.
     loaded_locale: String,
+    /// Hosted by the title screen: ending returns there instead of closing.
+    shell: bool,
+    exit: Option<Exit>,
 }
 
 pub fn run(start: Start, freecam: bool) -> Result<()> {
@@ -215,6 +228,10 @@ impl Game {
         let (net, player, target_name, worlds) = match start {
             Start::Connect(target) => {
                 let net = connect(&target, &options)?;
+                let name = format!("{}:{}", target.host, target.port);
+                (Some(net), target, name, None)
+            }
+            Start::Connected(target, net) => {
                 let name = format!("{}:{}", target.host, target.port);
                 (Some(net), target, name, None)
             }
@@ -306,6 +323,8 @@ impl Game {
             window_activity: WindowActivity::default(),
             last_input: Instant::now(),
             loaded_locale: locale,
+            shell: false,
+            exit: None,
         };
         game.chat
             .set_look(crate::v774_chat::ChatLook::from_options(&game.options));
@@ -329,7 +348,15 @@ fn terrain_settings(options: &GameOptions) -> TerrainSettings {
     }
 }
 
-fn connect(target: &Target, game_options: &GameOptions) -> Result<Net> {
+/// Joins with the saved options; used off the main thread by the title screen.
+pub(crate) fn connect_saved(target: &Target) -> Result<Net> {
+    connect(
+        target,
+        &GameOptions::load(crate::app::options_path().as_deref()),
+    )
+}
+
+pub(crate) fn connect(target: &Target, game_options: &GameOptions) -> Result<Net> {
     let (mut options, signing) = v774_join::connect_options(target);
     options.client_information = v774_settings::client_information(game_options);
     log::info!("connecting to {}:{}", target.host, target.port);
@@ -346,7 +373,7 @@ fn particle_seed() -> u64 {
         .map_or(1, |elapsed| elapsed.as_nanos() as u64)
 }
 
-fn load_assets() -> Result<Assets> {
+pub(crate) fn load_assets() -> Result<Assets> {
     let dir = MinecraftDir::locate().context("cannot find the Minecraft folder")?;
     let report = dir.blocks_report_path(VERSION_ID).with_context(|| {
         format!("no blocks report for {VERSION_ID}; run the Mojang data generator once")
@@ -838,8 +865,12 @@ impl Game {
                         }
                         return;
                     }
-                    self.failure = Some(anyhow!("the 1.21.11 connection ended: {reason}"));
-                    event_loop.exit();
+                    if self.shell {
+                        self.exit = Some(Exit::Menu(Some(reason.to_string())));
+                    } else {
+                        self.failure = Some(anyhow!("the 1.21.11 connection ended: {reason}"));
+                        event_loop.exit();
+                    }
                     return;
                 }
                 Err(TryRecvError::Empty) => return,
@@ -848,7 +879,7 @@ impl Game {
                         self.leave_world();
                         return;
                     }
-                    event_loop.exit();
+                    self.finish(event_loop, Exit::Menu(Some("Connection lost".into())));
                     return;
                 }
             }
@@ -2041,6 +2072,73 @@ impl Game {
         }
     }
 
+    /// A game shown by the title screen in its window: ending it returns
+    /// there instead of closing the client.
+    pub(crate) fn hosted(start: Start, assets: Assets) -> Result<Self> {
+        let mut game = Self::new(start, false, assets)?;
+        game.shell = true;
+        Ok(game)
+    }
+
+    /// Takes over the title screen's window and renderer. On failure the
+    /// renderer goes back unchanged apart from the block atlas attempt.
+    pub(crate) fn attach(
+        &mut self,
+        window: Arc<Window>,
+        mut renderer: Renderer,
+    ) -> std::result::Result<(), Box<(anyhow::Error, Renderer)>> {
+        if let Err(error) = renderer.set_block_atlas(&self.assets.atlas) {
+            return Err(Box::new((error.into(), renderer)));
+        }
+        self.install(&mut renderer);
+        self.last_frame = Instant::now();
+        self.gfx = Some(Gfx { window, renderer });
+        Ok(())
+    }
+
+    /// Set once the hosted game wants to end.
+    pub(crate) fn take_exit(&mut self) -> Option<Exit> {
+        self.exit.take()
+    }
+
+    /// Leaves the server or world (a singleplayer world saves while its
+    /// server shuts down) and hands the renderer back with everything the
+    /// 1.21.11 world put in it cleared. The assets are kept for the next join.
+    pub(crate) fn detach(mut self) -> (Option<(Arc<Window>, Renderer)>, Assets) {
+        self.set_grab(false);
+        let net = self.net.take();
+        drop(self.hosted.take());
+        drop(net);
+        self.reset_world(Dimension::OVERWORLD);
+        let gfx = self.gfx.take().map(
+            |Gfx {
+                 window,
+                 mut renderer,
+             }| {
+                renderer.world_mut().clear_tile_table();
+                renderer.entities_mut().clear();
+                renderer.entities_v774_mut().clear();
+                renderer.hand_v774_mut().clear();
+                renderer.set_cracks(&[]);
+                renderer.set_face_cracks(&[]);
+                renderer.set_outline_boxes(&[]);
+                renderer.set_cloud_weather(0.0, 0.0);
+                renderer.set_weather(WeatherView::default());
+                renderer.set_sky_state(SkyState::default());
+                (window, renderer)
+            },
+        );
+        (gfx, self.assets)
+    }
+
+    fn finish(&mut self, event_loop: &ActiveEventLoop, exit: Exit) {
+        if self.shell {
+            self.exit = Some(exit);
+        } else {
+            event_loop.exit();
+        }
+    }
+
     /// Leaves the singleplayer world: the server saves it while shutting down.
     fn leave_world(&mut self) {
         self.set_grab(false);
@@ -2062,7 +2160,7 @@ impl Game {
         match action {
             WorldAction::None => {}
             WorldAction::Play(folder) => self.enter_world(&folder),
-            WorldAction::Quit => event_loop.exit(),
+            WorldAction::Quit => self.finish(event_loop, Exit::Menu(None)),
         }
     }
 
@@ -2154,8 +2252,8 @@ impl Game {
         match action {
             PauseAction::None => {}
             PauseAction::Resume => self.set_grab(true),
-            PauseAction::Quit if self.singleplayer => self.leave_world(),
-            PauseAction::Quit => event_loop.exit(),
+            PauseAction::Quit if self.singleplayer && !self.shell => self.leave_world(),
+            PauseAction::Quit => self.finish(event_loop, Exit::Menu(None)),
             PauseAction::Options { save } => self.apply_options(save),
         }
     }
@@ -2335,7 +2433,7 @@ impl ApplicationHandler for Game {
             self.last_input = Instant::now();
         }
         match event {
-            WindowEvent::CloseRequested => event_loop.exit(),
+            WindowEvent::CloseRequested => self.finish(event_loop, Exit::Quit),
             WindowEvent::Resized(size) => {
                 if let Some(gfx) = &mut self.gfx {
                     gfx.renderer.resize(size.width, size.height);
