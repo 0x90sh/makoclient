@@ -62,6 +62,57 @@ export global SettingsState {
     callback match-game-toggled(bool);
     callback sound-volume-changed(int);
     callback theme-import(string);
+
+    // "Make a theme" (`src/pages/settings/editor.rs`): the draft shows on the window while it is edited.
+    in property <[color]> editor-swatches;
+    in property <[string]> editor-styles: ["Square", "Rounded", "Round"];
+    /// The chosen swatch, -1 for a typed colour.
+    in property <int> editor-swatch;
+    in-out property <string> editor-hex;
+    in property <int> editor-style: 1;
+    /// The file name of the chosen background picture, empty for none.
+    in property <string> editor-picture;
+    in-out property <string> editor-picture-input;
+    in-out property <string> editor-name;
+    /// The draft is on the window and not saved yet.
+    in property <bool> editor-previewing;
+    callback editor-use-picture(string);
+    callback editor-clear-picture();
+    callback editor-swatch-picked(int);
+    callback editor-hex-submitted(string);
+    callback editor-style-picked(int);
+    callback editor-save(string);
+    callback editor-discard();
+}
+
+/// A round colour to pick, with a ring when it is the chosen one.
+component Swatch inherits Rectangle {
+    in property <color> colour;
+    in property <bool> chosen;
+    callback clicked;
+    width: 1.75 * Theme.rem;
+    height: self.width;
+    border-radius: self.width / 2;
+    border-width: 2px;
+    border-color: root.chosen ? Theme.text : touch.has-hover ? Theme.muted : transparent;
+    accessible-role: radio-button;
+    accessible-label: "Accent colour";
+    accessible-checked: root.chosen;
+    accessible-action-default => { root.clicked(); }
+
+    Rectangle {
+        x: 4px;
+        y: 4px;
+        width: root.width - 8px;
+        height: self.width;
+        border-radius: self.width / 2;
+        background: root.colour;
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { UiSound.click(); root.clicked(); }
+    }
 }
 
 /// The "i" button: the tip shows on hover or focus, and a click keeps it open until the next click.
@@ -922,6 +973,110 @@ export component SettingsPage inherits Rectangle {
                                 VolumeSlider {
                                     value: SettingsState.sound-volume;
                                     released(volume) => { SettingsState.sound-volume-changed(volume); }
+                                }
+                            }
+                        }
+                    }
+
+                    if SettingsState.section == 6: Section {
+                        title: "Make a theme";
+
+                        Row {
+                            first: true;
+                            name: "Background picture";
+                            tip: "Type the path of a PNG, JPEG or WebP picture (up to 8 MB), for example ~/Pictures/sky.png, and press Enter or Use. It shows behind the launcher at once.";
+
+                            HorizontalLayout {
+                                spacing: 0.75 * Theme.rem;
+                                alignment: end;
+
+                                if SettingsState.editor-picture != "": Text {
+                                    text: SettingsState.editor-picture;
+                                    color: Theme.soft;
+                                    font-size: 0.8125 * Theme.rem;
+                                    vertical-alignment: center;
+                                    overflow: elide;
+                                    max-width: 10 * Theme.rem;
+                                }
+                                if SettingsState.editor-picture != "": LinkButton {
+                                    y: (2.25 * Theme.rem - self.height) / 2;
+                                    label: "Remove";
+                                    clicked => { SettingsState.editor-clear-picture(); }
+                                }
+                                PathField {
+                                    width: 14 * Theme.rem;
+                                    text <=> SettingsState.editor-picture-input;
+                                    hint: "~/Pictures/sky.png";
+                                    label: "Background picture";
+                                    submitted(text) => { SettingsState.editor-use-picture(text); }
+                                }
+                                DialogButton {
+                                    label: "Use";
+                                    enabled: SettingsState.editor-picture-input != "";
+                                    clicked => { SettingsState.editor-use-picture(SettingsState.editor-picture-input); }
+                                }
+                            }
+                        }
+                        Row {
+                            name: "Accent colour";
+                            tip: "The colour of buttons, links and highlights, in the launcher and in the game's menus. Pick one or type a colour like #e0508a and press Enter.";
+
+                            HorizontalLayout {
+                                spacing: 0.375 * Theme.rem;
+                                alignment: end;
+
+                                for colour[i] in SettingsState.editor-swatches: VerticalLayout {
+                                    alignment: center;
+                                    Swatch {
+                                        colour: colour;
+                                        chosen: i == SettingsState.editor-swatch;
+                                        clicked => { SettingsState.editor-swatch-picked(i); }
+                                    }
+                                }
+                                Rectangle { width: 0.375 * Theme.rem; }
+                                PathField {
+                                    width: 6.5 * Theme.rem;
+                                    text <=> SettingsState.editor-hex;
+                                    hint: "#0772fe";
+                                    label: "Accent colour";
+                                    submitted(text) => { SettingsState.editor-hex-submitted(text); }
+                                }
+                            }
+                        }
+                        Row {
+                            name: "Button style";
+                            tip: "Square, rounded or round corners for buttons and panels.";
+
+                            Choice {
+                                options: SettingsState.editor-styles;
+                                current: SettingsState.editor-style;
+                                picked(index) => { SettingsState.editor-style-picked(index); }
+                            }
+                        }
+                        Row {
+                            name: "Name";
+                            tip: "The theme is saved as a .makotheme file in the launcher's themes and in the game's themes folder, so the game can use its accent colour too. The same name replaces the earlier theme.";
+
+                            HorizontalLayout {
+                                spacing: 0.75 * Theme.rem;
+                                alignment: end;
+
+                                PathField {
+                                    width: 12 * Theme.rem;
+                                    text <=> SettingsState.editor-name;
+                                    hint: "My theme";
+                                    label: "Theme name";
+                                    submitted(text) => { SettingsState.editor-save(text); }
+                                }
+                                DialogButton {
+                                    label: "Discard";
+                                    enabled: SettingsState.editor-previewing;
+                                    clicked => { SettingsState.editor-discard(); }
+                                }
+                                DialogButton {
+                                    label: "Save theme";
+                                    accent: true;
+                                    clicked => { SettingsState.editor-save(SettingsState.editor-name); }
                                 }
                             }
                         }
