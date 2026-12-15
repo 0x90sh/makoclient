@@ -9,7 +9,7 @@ use mako_assets::{
 use mako_world::SkinModel;
 use wgpu::util::DeviceExt;
 
-use crate::badge::{BADGE_ADVANCE, BADGE_RUNS};
+use crate::badge::{BADGE_ADVANCE, BADGE_RUNS, Badge};
 use crate::cosmetic_model::{Attach, CosmeticModel};
 use crate::daylight::FogUniform;
 use crate::first_person::MapArms;
@@ -1396,9 +1396,10 @@ impl EntityMesh {
             impl Iterator<Item = (u8, f32, Color, bool)> + Clone,
             impl Iterator<Item = LabelLine> + Clone,
         ),
-        (sneaking, badge): (bool, bool),
+        (sneaking, badge): (bool, impl Into<Badge>),
         style: LabelStyle,
     ) {
+        let badge: Badge = badge.into();
         let scale = style.scale();
         let s = NAME_TAG_SCALE * scale;
         let anchor = if sneaking {
@@ -1411,7 +1412,7 @@ impl EntityMesh {
         let rect =
             |x0: f32, y0: f32, x1: f32, y1: f32| [at(x0, y0), at(x1, y0), at(x1, y1), at(x0, y1)];
         let below = |x0: f32, y0: f32, x1: f32, y1: f32| rect(x0, y0 + 1.0, x1, y1 + 1.0);
-        let badge_width = if badge { BADGE_ADVANCE } else { 0.0 };
+        let badge_width = if badge.is_some() { BADGE_ADVANCE } else { 0.0 };
         let half = ((width + badge_width) / 2.0).trunc();
         let background = if sneaking {
             Layer::DepthOnly
@@ -1446,8 +1447,8 @@ impl EntityMesh {
                 italic,
             )
         });
-        if badge {
-            self.badge(faint, &rect, -half, LABEL_FAINT_ALPHA);
+        if badge.is_some() {
+            self.badge(faint, &rect, -half, LABEL_FAINT_ALPHA, badge);
         }
         if style.shadow {
             self.text(
@@ -1461,8 +1462,8 @@ impl EntityMesh {
         self.text(faint, &rect, left, glyphs.clone(), LABEL_FAINT_ALPHA);
         self.lines(faint, &rect, left, lines.clone(), LABEL_FAINT_ALPHA);
         if !sneaking {
-            if badge {
-                self.badge(Layer::Label, &rect, -half, 1.0);
+            if badge.is_some() {
+                self.badge(Layer::Label, &rect, -half, 1.0, badge);
             }
             if style.shadow {
                 self.text(Layer::Label, &below, left + 1.0, shadowed, 1.0);
@@ -1478,9 +1479,10 @@ impl EntityMesh {
         rect: &impl Fn(f32, f32, f32, f32) -> [Vec3; 4],
         left: f32,
         alpha: f32,
+        kind: Badge,
     ) {
         for run in BADGE_RUNS {
-            let [r, g, b, a] = run.color;
+            let [r, g, b, a] = kind.tint(run.color);
             self.quad(
                 layer,
                 rect(

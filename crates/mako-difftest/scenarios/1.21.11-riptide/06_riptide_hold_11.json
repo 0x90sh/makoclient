@@ -1,0 +1,119 @@
+{
+ "name": "riptide_hold_11",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "flight": true,
+ "fall": true,
+ "all_packets": true,
+ "hotbar": [
+  {
+   "slot": 0,
+   "item": "minecraft:trident",
+   "ench": [
+    {
+     "id": "minecraft:riptide",
+     "level": 1
+    }
+   ]
+  }
+ ],
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    60
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -4,
+    4,
+    -4
+   ],
+   "to": [
+    4,
+    9,
+    -4
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -4,
+    4,
+    41
+   ],
+   "to": [
+    4,
+    9,
+    41
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -4,
+    4,
+    -3
+   ],
+   "to": [
+    -4,
+    9,
+    40
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    4,
+    4,
+    -3
+   ],
+   "to": [
+    4,
+    9,
+    40
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -3,
+    4,
+    -3
+   ],
+   "to": [
+    3,
+    6,
+    40
+   ],
+   "state": "minecraft:water[level=0]"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 3,
+   "keys": ""
+  },
+  {
+   "ticks": 11,
+   "keys": "U"
+  },
+  {
+   "ticks": 25,
+   "keys": ""
+  }
+ ]
+}

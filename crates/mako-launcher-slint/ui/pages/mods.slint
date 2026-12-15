@@ -88,6 +88,7 @@ export component ModsPage inherits Rectangle {
                     x: parent.width - self.width - 1.25 * Theme.rem;
                     y: (parent.height - self.height) / 2;
                     label: "Add mod";
+                    icon: "M12 5v14M5 12h14";
                     accent: true;
                     enabled: !ModsState.busy;
                     clicked => { ModsState.add-open = !ModsState.add-open; }
@@ -119,11 +120,15 @@ export component ModsPage inherits Rectangle {
                 alignment: start;
                 spacing: Theme.rem;
 
+                // The search box gives up width first, so the filters fit the smallest window.
                 VerticalLayout {
                     alignment: end;
+                    horizontal-stretch: 1;
+                    min-width: 12 * Theme.rem;
+                    preferred-width: 26 * Theme.rem;
+                    max-width: 26 * Theme.rem;
 
                     SearchBox {
-                        width: 26 * Theme.rem;
                         placeholder: "Search mods";
                         text <=> ModsState.query;
                         edited => { ModsState.changed(); }

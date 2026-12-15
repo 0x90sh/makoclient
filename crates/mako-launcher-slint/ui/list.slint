@@ -1,4 +1,5 @@
 import { Theme, UiSound } from "theme.slint";
+import { Pressable } from "pressable.slint";
 
 /// One label under a row: a category (blue) or a permission (grey). `title` is the sentence shown for a permission.
 export struct RowTag {
@@ -48,8 +49,11 @@ export component Button inherits Rectangle {
     in property <string> label;
     in property <bool> accent;
     in property <bool> enabled: true;
+    /// An optional 24 x 24 icon path drawn before the label, as the web launcher's `data-icon`.
+    in property <string> icon;
+    property <length> icon-room: root.icon != "" ? 1.375 * Theme.rem : 0px;
     callback clicked;
-    width: text.preferred-width + 2.5 * Theme.rem;
+    width: text.preferred-width + root.icon-room + 2.5 * Theme.rem;
     height: 2.75 * Theme.rem;
     border-radius: Theme.button-radius;
     background: root.accent
@@ -62,7 +66,23 @@ export component Button inherits Rectangle {
     accessible-action-default => { if root.enabled { root.clicked(); } }
     animate background { duration: Theme.fast; }
 
+    if root.icon != "": Path {
+        x: 1.25 * Theme.rem;
+        y: (root.height - self.height) / 2;
+        width: Theme.rem;
+        height: Theme.rem;
+        viewbox-width: 24;
+        viewbox-height: 24;
+        commands: root.icon;
+        stroke: root.accent ? Theme.white : Theme.text;
+        stroke-width: 1.8px * 16 / 24;
+        stroke-line-cap: round;
+        stroke-line-join: round;
+    }
+
     text := Text {
+        x: 1.25 * Theme.rem + root.icon-room;
+        width: self.preferred-width;
         text: root.label;
         color: root.accent ? Theme.white : Theme.text;
         font-size: 0.9375 * Theme.rem;
@@ -71,7 +91,7 @@ export component Button inherits Rectangle {
         vertical-alignment: center;
     }
 
-    touch := TouchArea {
+    touch := Pressable {
         enabled: root.enabled;
         mouse-cursor: root.enabled ? pointer : default;
         clicked => { UiSound.click(); root.clicked(); }
@@ -147,6 +167,7 @@ export component Dropdown inherits Rectangle {
     accessible-label: root.label;
 
     Text {
+        x: 0;
         y: 0;
         height: 1.125 * Theme.rem;
         text: root.label;
@@ -188,7 +209,7 @@ export component Dropdown inherits Rectangle {
             stroke-line-join: round;
         }
 
-        touch := TouchArea {
+        touch := Pressable {
             mouse-cursor: pointer;
             clicked => { popup.show(); }
         }
@@ -222,7 +243,7 @@ export component Dropdown inherits Rectangle {
                         vertical-alignment: center;
                     }
 
-                    option-touch := TouchArea {
+                    option-touch := Pressable {
                         mouse-cursor: pointer;
                         clicked => { root.selected(i); }
                     }

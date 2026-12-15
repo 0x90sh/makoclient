@@ -134,8 +134,6 @@ pub fn attach(app: &AppWindow, launcher: Handle) {
             }
         }
     });
-    // Hook for a later step: "Changelog" opens the build dialog (Settings step).
-    state.on_open_changelog(|| {});
     state.on_cancel_download({
         let controller = controller.clone();
         move || controller.cancel_download()

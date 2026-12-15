@@ -1,5 +1,7 @@
 import { Theme, ThemeArt, ThemeParticles, ParticleShape } from "../theme.slint";
 import { ParticleLayer } from "../particles.slint";
+import { Pressable } from "../pressable.slint";
+import { ChangelogState } from "../changelog.slint";
 
 export enum LaunchPhase { idle, starting, running }
 
@@ -56,7 +58,6 @@ export global PlayState {
     callback recheck-beta();
     callback open-settings();
     callback view-log();
-    callback open-changelog();
     callback cancel-download();
     callback retry-download();
 }
@@ -120,7 +121,7 @@ component LinkButton inherits Rectangle {
         animate x { duration: 200ms; easing: ease-out; }
     }
 
-    touch := TouchArea {
+    touch := Pressable {
         mouse-cursor: pointer;
         clicked => { root.clicked(); }
     }
@@ -152,7 +153,7 @@ component SmallButton inherits Rectangle {
         vertical-alignment: center;
     }
 
-    touch := TouchArea {
+    touch := Pressable {
         enabled: root.enabled;
         mouse-cursor: pointer;
         clicked => { root.clicked(); }
@@ -195,7 +196,7 @@ component HeroPill inherits Rectangle {
         animate color { duration: Theme.fast; }
     }
 
-    touch := TouchArea {
+    touch := Pressable {
         mouse-cursor: pointer;
         clicked => { root.clicked(); }
     }
@@ -233,7 +234,7 @@ component IconCircle inherits Rectangle {
         animate stroke { duration: Theme.fast; }
     }
 
-    touch := TouchArea {
+    touch := Pressable {
         enabled: root.enabled;
         mouse-cursor: pointer;
         clicked => { root.clicked(); }
@@ -401,7 +402,7 @@ component SplitButton inherits Rectangle {
             }
         }
 
-        play-touch := TouchArea {
+        play-touch := Pressable {
             enabled: root.enabled;
             mouse-cursor: root.enabled ? pointer : default;
             clicked => { root.clicked(); }
@@ -447,7 +448,7 @@ component SplitButton inherits Rectangle {
             stroke-line-join: round;
         }
 
-        arrow-touch := TouchArea {
+        arrow-touch := Pressable {
             enabled: root.picker-enabled;
             mouse-cursor: root.picker-enabled ? pointer : default;
             clicked => { root.pick(); }
@@ -534,7 +535,7 @@ component VersionCardView inherits Rectangle {
         border-color: root.card.selected ? Theme.accent-bright : touch.has-hover && root.card.ready ? Theme.a(Theme.accent-bright, 115) : Theme.edge;
     }
 
-    touch := TouchArea {
+    touch := Pressable {
         enabled: root.card.ready;
         mouse-cursor: root.card.ready ? pointer : default;
         clicked => { root.chosen(); }
@@ -550,60 +551,72 @@ component VersionDialog inherits Rectangle {
         clicked => { root.close(); }
     }
 
-    panel := Rectangle {
-        property <length> inner: self.width - 4 * Theme.rem;
-        property <length> card-width: (self.inner - 2 * 1.25 * Theme.rem) / 3;
-        property <length> art-height: max(12 * Theme.rem, min(self.card-width, 0.48 * root.height));
-        width: min(84 * Theme.rem, root.width - 48px);
-        height: min(root.height - 48px, 5.5 * Theme.rem + self.art-height + 5.5 * Theme.rem + 2 * Theme.rem);
-        x: (root.width - self.width) / 2;
-        y: (root.height - self.height) / 2;
-        background: Theme.surface;
-        border-radius: 18px;
-        drop-shadow-color: #00000099;
-        drop-shadow-blur: 80px;
-        drop-shadow-offset-y: 30px;
-        accessible-role: groupbox;
-        accessible-label: "Choose a version";
-
-        // Swallows clicks so the backdrop does not close the dialog from inside it.
-        TouchArea { }
-
-        Text {
-            x: 2 * Theme.rem;
-            y: 1.75 * Theme.rem;
-            height: 2.5 * Theme.rem;
-            text: "Choose a version";
-            color: Theme.text;
-            font-family: Theme.brand-font;
-            font-size: 1.5 * Theme.rem;
-            font-weight: Theme.semibold;
-            vertical-alignment: center;
+    FocusScope {
+        focus-on-click: false;
+        key-pressed(event) => {
+            if event.text == Key.Escape {
+                root.close();
+                return accept;
+            }
+            reject
         }
+        init => { self.focus(); }
 
-        IconCircle {
-            x: parent.width - 2 * Theme.rem - self.width;
-            y: 1.75 * Theme.rem;
-            size: 2.5 * Theme.rem;
-            icon: "m6 6 12 12M18 6 6 18";
-            label: "Close version list";
-            clicked => { root.close(); }
-        }
-
-        for card[index] in root.cards: VersionCardView {
-            x: 2 * Theme.rem + index * (panel.card-width + 1.25 * Theme.rem);
-            y: 5.5 * Theme.rem;
-            width: panel.card-width;
-            height: panel.art-height + 5.5 * Theme.rem;
-            card: card;
-            art-height: panel.art-height;
-            chosen => { PlayState.pick-version(card.id); }
-        }
-
-        Rectangle {
+        panel := Rectangle {
+            property <length> inner: self.width - 4 * Theme.rem;
+            property <length> card-width: (self.inner - 2 * 1.25 * Theme.rem) / 3;
+            property <length> art-height: max(12 * Theme.rem, min(self.card-width, 0.48 * root.height));
+            width: min(84 * Theme.rem, root.width - 48px);
+            height: min(root.height - 48px, 5.5 * Theme.rem + self.art-height + 5.5 * Theme.rem + 2 * Theme.rem);
+            x: (root.width - self.width) / 2;
+            y: (root.height - self.height) / 2;
+            background: Theme.surface;
             border-radius: 18px;
-            border-width: 1px;
-            border-color: Theme.edge;
+            drop-shadow-color: #00000099;
+            drop-shadow-blur: 80px;
+            drop-shadow-offset-y: 30px;
+            accessible-role: groupbox;
+            accessible-label: "Choose a version";
+
+            // Swallows clicks so the backdrop does not close the dialog from inside it.
+            TouchArea { }
+
+            Text {
+                x: 2 * Theme.rem;
+                y: 1.75 * Theme.rem;
+                height: 2.5 * Theme.rem;
+                text: "Choose a version";
+                color: Theme.text;
+                font-family: Theme.brand-font;
+                font-size: 1.5 * Theme.rem;
+                font-weight: Theme.semibold;
+                vertical-alignment: center;
+            }
+
+            IconCircle {
+                x: parent.width - 2 * Theme.rem - self.width;
+                y: 1.75 * Theme.rem;
+                size: 2.5 * Theme.rem;
+                icon: "m6 6 12 12M18 6 6 18";
+                label: "Close version list";
+                clicked => { root.close(); }
+            }
+
+            for card[index] in root.cards: VersionCardView {
+                x: 2 * Theme.rem + index * (panel.card-width + 1.25 * Theme.rem);
+                y: 5.5 * Theme.rem;
+                width: panel.card-width;
+                height: panel.art-height + 5.5 * Theme.rem;
+                card: card;
+                art-height: panel.art-height;
+                chosen => { PlayState.pick-version(card.id); }
+            }
+
+            Rectangle {
+                border-radius: 18px;
+                border-width: 1px;
+                border-color: Theme.edge;
+            }
         }
     }
 }
@@ -812,7 +825,7 @@ export component PlayPage inherits Rectangle {
                         vertical-alignment: center;
                     }
 
-                    retry-touch := TouchArea {
+                    retry-touch := Pressable {
                         mouse-cursor: pointer;
                         clicked => { PlayState.retry-download(); }
                     }
@@ -899,7 +912,7 @@ export component PlayPage inherits Rectangle {
                 x: parent.width - 1.125 * Theme.rem - self.width;
                 y: Theme.rem;
                 label: "Changelog";
-                clicked => { PlayState.open-changelog(); }
+                clicked => { ChangelogState.open = true; }
             }
 
             Rectangle {
@@ -914,8 +927,8 @@ export component PlayPage inherits Rectangle {
 
                 Text {
                     text: "Coming soon";
-                    color: Theme.muted;
-                    font-size: 0.75 * Theme.rem;
+                    color: Theme.soft;
+                    font-size: Theme.rem;
                     font-weight: Theme.semibold;
                     horizontal-alignment: center;
                     vertical-alignment: center;

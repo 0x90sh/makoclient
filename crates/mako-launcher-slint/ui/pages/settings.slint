@@ -2,6 +2,7 @@ import { Theme, ThemeArt, UiSound } from "../theme.slint";
 import { ImportList, DialogButton, LinkAction } from "import.slint";
 import { QuickSetupState } from "quick_setup.slint";
 import { UpdateState, PillKind } from "../updates.slint";
+import { Pressable } from "../pressable.slint";
 
 /// Everything the Settings page shows and every change it asks for. Rust sets the properties
 /// (`src/pages/settings.rs`) and handles the callbacks; each callback saves one preference.
@@ -139,7 +140,7 @@ component InfoTip inherits Rectangle {
         animate stroke { duration: Theme.fast; }
     }
 
-    touch := TouchArea {
+    touch := Pressable {
         mouse-cursor: help;
         clicked => {
             root.pinned = !root.pinned;
@@ -213,7 +214,7 @@ component Row inherits Rectangle {
     callback clicked;
     height: 3.5 * Theme.rem;
 
-    if root.clickable: TouchArea {
+    if root.clickable: Pressable {
         mouse-cursor: pointer;
         clicked => { UiSound.click(); root.clicked(); }
         changed has-hover => { if self.has-hover { UiSound.hover(); } }
@@ -375,7 +376,7 @@ component Segmented inherits Rectangle {
                 }
             }
 
-            touch := TouchArea {
+            touch := Pressable {
                 mouse-cursor: pointer;
                 clicked => { UiSound.click(); root.picked(index); }
                 changed has-hover => { if self.has-hover { UiSound.hover(); } }
@@ -423,7 +424,7 @@ component Select inherits Rectangle {
         stroke-line-join: round;
     }
 
-    touch := TouchArea {
+    touch := Pressable {
         mouse-cursor: pointer;
         clicked => { list.show(); }
     }
@@ -465,7 +466,7 @@ component Select inherits Rectangle {
                         overflow: elide;
                     }
 
-                    option-touch := TouchArea {
+                    option-touch := Pressable {
                         mouse-cursor: pointer;
                         clicked => { root.picked(index); }
                     }
@@ -589,7 +590,7 @@ component LinkButton inherits Rectangle {
         animate color { duration: Theme.fast; }
     }
 
-    touch := TouchArea {
+    touch := Pressable {
         enabled: root.enabled;
         mouse-cursor: pointer;
         clicked => { root.clicked(); }
@@ -693,7 +694,7 @@ component MenuItem inherits Rectangle {
         animate color { duration: Theme.fast; }
     }
 
-    touch := TouchArea {
+    touch := Pressable {
         mouse-cursor: pointer;
         clicked => { root.clicked(); }
     }
