@@ -1,3 +1,5 @@
+pub mod block_sounds;
+mod block_sounds_data;
 pub mod entities;
 pub mod inventory;
 pub mod menus;
