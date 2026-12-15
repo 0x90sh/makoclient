@@ -1,0 +1,94 @@
+{
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "wire": true,
+ "settle": 5,
+ "armor": [
+  {
+   "slot": 0,
+   "item": 313,
+   "ench": [
+    [
+     8,
+     3
+    ]
+   ]
+  }
+ ],
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    20
+   ],
+   "id": 1,
+   "meta": 0
+  },
+  {
+   "from": [
+    -6,
+    4,
+    -4
+   ],
+   "to": [
+    6,
+    7,
+    16
+   ],
+   "id": 1,
+   "meta": 0
+  },
+  {
+   "from": [
+    -5,
+    4,
+    -3
+   ],
+   "to": [
+    5,
+    6,
+    15
+   ],
+   "id": 9,
+   "meta": 0
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 3,
+   "keys": ""
+  },
+  {
+   "ticks": 20,
+   "keys": "W"
+  },
+  {
+   "ticks": 20,
+   "keys": "WR"
+  },
+  {
+   "ticks": 15,
+   "keys": "WJ"
+  },
+  {
+   "ticks": 15,
+   "keys": "WRJ"
+  },
+  {
+   "ticks": 5,
+   "keys": ""
+  }
+ ],
+ "name": "ma08_depth_strider_3"
+}

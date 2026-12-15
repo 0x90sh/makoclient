@@ -77,6 +77,7 @@ final class Scenario {
 		@SerializedName("remove_effect")
 		Integer removeEffect;
 		Abilities abilities;
+		Edge border;
 		Attribute attribute;
 		String gamemode;
 		Boolean mount;
@@ -145,6 +146,11 @@ final class Scenario {
 	static final class Blast {
 		double[] at;
 		float radius = 3;
+	}
+
+	static final class Edge {
+		double[] center;
+		Double size;
 	}
 
 	static final class Abilities {

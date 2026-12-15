@@ -1,4 +1,5 @@
 use std::marker::PhantomData;
+use std::time::Instant;
 
 use mako_world::{ColumnPos, EntityKind, ItemStack, World, object_size};
 
@@ -211,7 +212,7 @@ pub struct Player<R: Ruleset = V189> {
     rules: PhantomData<R>,
 }
 
-fn collect<R: Ruleset>(world: &World, bb: &Aabb, out: &mut Vec<Aabb>) {
+fn collect<R: Ruleset>(world: &World, bb: &Aabb, walls: Option<[f64; 4]>, out: &mut Vec<Aabb>) {
     out.clear();
     let i = floor_double(bb.min_x);
     let j = floor_double(bb.max_x + 1.0);
@@ -222,6 +223,19 @@ fn collect<R: Ruleset>(world: &World, bb: &Aabb, out: &mut Vec<Aabb>) {
     for x in i..j {
         for z in i1..j1 {
             for y in (k - 1)..l {
+                if let Some(bounds) = walls
+                    && outside_border(bounds, x, z)
+                {
+                    out.push(Aabb::new(
+                        f64::from(x),
+                        f64::from(y),
+                        f64::from(z),
+                        f64::from(x + 1),
+                        f64::from(y + 1),
+                        f64::from(z + 1),
+                    ));
+                    continue;
+                }
                 let state = world.block(x, y, z);
                 if !state.is_air() {
                     R::collision_boxes(world, x, y, z, state, bb, out);
@@ -261,8 +275,22 @@ fn boat_boxes(world: &World, bb: &Aabb, out: &mut Vec<Aabb>) {
     }
 }
 
-fn blocked<R: Ruleset>(world: &World, bb: &Aabb, scratch: &mut Vec<Aabb>) -> bool {
-    collect::<R>(world, bb, scratch);
+/// A cell counts as outside the world border only when no part of it is inside.
+fn outside_border(bounds: [f64; 4], x: i32, z: i32) -> bool {
+    let [min_x, min_z, max_x, max_z] = bounds;
+    f64::from(x) >= max_x
+        || f64::from(x + 1) <= min_x
+        || f64::from(z) >= max_z
+        || f64::from(z + 1) <= min_z
+}
+
+fn blocked<R: Ruleset>(
+    world: &World,
+    bb: &Aabb,
+    walls: Option<[f64; 4]>,
+    scratch: &mut Vec<Aabb>,
+) -> bool {
+    collect::<R>(world, bb, walls, scratch);
     !scratch.is_empty()
 }
 
@@ -549,9 +577,11 @@ impl<R: Ruleset> Player<R> {
             .expand(0.0, -0.4000000059604645, 0.0)
             .contract(0.001, 0.001, 0.001);
         let (wet, push) = liquid::water_acceleration(world, &probe);
-        self.motion_x += push[0];
-        self.motion_y += push[1];
-        self.motion_z += push[2];
+        if !self.abilities.flying {
+            self.motion_x += push[0];
+            self.motion_y += push[1];
+            self.motion_z += push[2];
+        }
         if wet {
             self.fall_distance = 0.0;
         }
@@ -921,12 +951,15 @@ impl<R: Ruleset> Player<R> {
         if !self.collided_horizontally {
             return;
         }
+        let walls = self.border_walls(world);
         let probe = self.bb.offset(
             self.motion_x,
             self.motion_y + LIQUID_HOP_LIFT - self.y + start_y,
             self.motion_z,
         );
-        if !blocked::<R>(world, &probe, &mut self.scratch) && !liquid::liquid_in(world, &probe) {
+        if !blocked::<R>(world, &probe, walls, &mut self.scratch)
+            && !liquid::liquid_in(world, &probe)
+        {
             self.motion_y = LIQUID_HOP;
         }
     }
@@ -948,6 +981,14 @@ impl<R: Ruleset> Player<R> {
         }
     }
 
+    fn border_walls(&self, world: &World) -> Option<[f64; 4]> {
+        let bounds = world.border.wall_bounds(Instant::now())?;
+        let [min_x, min_z, max_x, max_z] = bounds;
+        let bb = &self.bb;
+        (bb.min_x >= min_x && bb.max_x <= max_x && bb.min_z >= min_z && bb.max_z <= max_z)
+            .then_some(bounds)
+    }
+
     fn move_entity(&mut self, world: &World, mut vx: f64, mut vy: f64, mut vz: f64) {
         if self.spectator {
             self.bb = self.bb.offset(vx, vy, vz);
@@ -956,6 +997,7 @@ impl<R: Ruleset> Player<R> {
             self.z = (self.bb.min_z + self.bb.max_z) / 2.0;
             return;
         }
+        let walls = self.border_walls(world);
         let mut list = std::mem::take(&mut self.boxes);
         let mut other = std::mem::take(&mut self.scratch);
 
@@ -975,17 +1017,21 @@ impl<R: Ruleset> Player<R> {
         let edge_protect = self.on_ground && self.sneaking;
         if edge_protect {
             let step = 0.05;
-            while vx != 0.0 && !blocked::<R>(world, &self.bb.offset(vx, -1.0, 0.0), &mut other) {
+            while vx != 0.0
+                && !blocked::<R>(world, &self.bb.offset(vx, -1.0, 0.0), walls, &mut other)
+            {
                 edge_step(&mut vx, step);
                 d6 = vx;
             }
-            while vz != 0.0 && !blocked::<R>(world, &self.bb.offset(0.0, -1.0, vz), &mut other) {
+            while vz != 0.0
+                && !blocked::<R>(world, &self.bb.offset(0.0, -1.0, vz), walls, &mut other)
+            {
                 edge_step(&mut vz, step);
                 d8 = vz;
             }
             while vx != 0.0
                 && vz != 0.0
-                && !blocked::<R>(world, &self.bb.offset(vx, -1.0, vz), &mut other)
+                && !blocked::<R>(world, &self.bb.offset(vx, -1.0, vz), walls, &mut other)
             {
                 edge_step(&mut vx, step);
                 d6 = vx;
@@ -994,7 +1040,7 @@ impl<R: Ruleset> Player<R> {
             }
         }
 
-        collect::<R>(world, &self.bb.add_coord(vx, vy, vz), &mut list);
+        collect::<R>(world, &self.bb.add_coord(vx, vy, vz), walls, &mut list);
         let original = self.bb;
         let mut bb = self.bb;
         for b in &list {
@@ -1016,7 +1062,7 @@ impl<R: Ruleset> Player<R> {
             let moved = bb;
             bb = original;
             vy = f64::from(R::STEP_HEIGHT);
-            collect::<R>(world, &bb.add_coord(d6, vy, d8), &mut other);
+            collect::<R>(world, &bb.add_coord(d6, vy, d8), walls, &mut other);
             let mut a4 = bb;
             let a5 = a4.add_coord(d6, 0.0, d8);
             let mut d14 = vy;
