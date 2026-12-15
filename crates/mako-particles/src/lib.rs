@@ -12,7 +12,7 @@ pub use effects::{
     potion_swirl, rain_splashes, sprint_dust, thrown_impact, water_entry, world_effect,
 };
 pub use rng::Rng;
-pub use spawn::{from_packet, make};
+pub use spawn::{entity_status, from_packet, make};
 pub use spec::{Behaviour, BlockTexture, Sprite, sheet_uv};
 
 pub const CAP: usize = 4000;
