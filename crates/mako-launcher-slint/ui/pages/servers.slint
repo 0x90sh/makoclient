@@ -1,4 +1,4 @@
-import { Theme } from "../theme.slint";
+import { Theme, UiSound } from "../theme.slint";
 import { PlayState } from "play.slint";
 
 export enum Reach { checking, online, offline }
@@ -88,7 +88,8 @@ component Btn inherits Rectangle {
     touch := TouchArea {
         enabled: root.enabled;
         mouse-cursor: pointer;
-        clicked => { root.clicked(); }
+        clicked => { UiSound.click(); root.clicked(); }
+        changed has-hover => { if self.has-hover { UiSound.hover(); } }
     }
 }
 

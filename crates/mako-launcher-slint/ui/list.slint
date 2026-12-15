@@ -1,4 +1,4 @@
-import { Theme } from "theme.slint";
+import { Theme, UiSound } from "theme.slint";
 
 /// One label under a row: a category (blue) or a permission (grey). `title` is the sentence shown for a permission.
 export struct RowTag {
@@ -74,7 +74,8 @@ export component Button inherits Rectangle {
     touch := TouchArea {
         enabled: root.enabled;
         mouse-cursor: root.enabled ? pointer : default;
-        clicked => { root.clicked(); }
+        clicked => { UiSound.click(); root.clicked(); }
+        changed has-hover => { if self.has-hover { UiSound.hover(); } }
     }
 }
 

@@ -3,12 +3,14 @@
 
 use std::io::Cursor;
 use std::path::Path;
+use std::sync::Arc;
 
 use mako_mods::{ArtSide, BackgroundFit, BackgroundKind, ThemeBundle};
 use slint::{ComponentHandle, Rgba8Pixel, SharedPixelBuffer};
 
 use crate::appearance::Look;
 use crate::ui::{AppWindow, ThemeArt};
+use crate::ui_sound::ThemeSounds;
 
 /// The old place of the launcher theme: `launcher.makotheme` in the config folder. It still shows in the picker.
 pub const FILE_NAME: &str = "launcher.makotheme";
@@ -31,6 +33,7 @@ pub struct Loaded {
     contain: bool,
     dim: Option<f32>,
     art: Option<(Pixels, bool, f32, f32)>,
+    pub sounds: Option<ThemeSounds>,
 }
 
 /// Puts the pictures on the window and clears the ones a previous theme left. Main thread only.
@@ -77,7 +80,17 @@ pub fn load(path: &Path) -> Option<Loaded> {
         let pixels = decode(&bytes, MAX_ART, MAX_ART)?;
         Some((pixels, art.side == ArtSide::Left, art.scale, art.opacity))
     });
+    let sound = |name: &Option<String>| {
+        let bytes = bundle.asset(name.as_deref()?).ok()?;
+        mako_audio::decode_any(&bytes).ok().map(Arc::new)
+    };
+    let sounds = ThemeSounds {
+        click: sound(&launcher.sounds.click),
+        hover: sound(&launcher.sounds.hover),
+        launch: sound(&launcher.sounds.launch),
+    };
     Some(Loaded {
+        sounds: Some(sounds),
         look: Look::from_theme(launcher),
         background,
         contain: launcher.fit == Some(BackgroundFit::Contain),
