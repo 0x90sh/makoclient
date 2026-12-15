@@ -510,7 +510,9 @@ pub const GUI_WINDOWS_TOP: u32 = 1792;
 pub const GUI_GLYPH_TOP: u32 = GUI_WINDOWS_TOP + 256;
 pub const GUI_GLYPH_ROWS: u32 = 64;
 pub const GUI_SKULL_TOP: u32 = GUI_GLYPH_TOP + GUI_GLYPH_ROWS * 16;
-pub const GUI_ATLAS_HEIGHT: u32 = GUI_SKULL_TOP + 256;
+pub const GUI_ICONS_EXTRA_TOP: u32 = GUI_SKULL_TOP + 256;
+pub const GUI_ICONS_EXTRA_HEIGHT: u32 = 1792;
+pub const GUI_ATLAS_HEIGHT: u32 = GUI_ICONS_EXTRA_TOP + GUI_ICONS_EXTRA_HEIGHT;
 pub const GUI_ICONS_TOP: u32 = 768;
 pub const BANNER_CELL: u32 = 64;
 pub const BANNER_SLOTS: usize = 60;
@@ -538,7 +540,7 @@ const FOLIAGE_COLORMAP: &str = "assets/minecraft/textures/colormap/foliage.png";
 #[derive(Debug, Clone)]
 pub struct GuiAtlas {
     pub image: Image,
-    pub icons: HashMap<String, [f32; 2]>,
+    pub icons: HashMap<String, [f32; 3]>,
     pub grass: u32,
     pub foliage: u32,
 }

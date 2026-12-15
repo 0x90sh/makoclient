@@ -87,8 +87,8 @@ pub struct ItemIcons {
     models: ItemModels,
     grass: u32,
     foliage: u32,
-    compass: Vec<[f32; 2]>,
-    clock: Vec<[f32; 2]>,
+    compass: Vec<[f32; 3]>,
+    clock: Vec<[f32; 3]>,
     turns: Turns,
     banners: Arc<Mutex<BannerSlots>>,
     skins: Arc<Skins>,
@@ -98,7 +98,7 @@ const ITEM_BANNER: u16 = 425;
 const ITEM_COMPASS: u16 = 345;
 const ITEM_CLOCK: u16 = 347;
 
-fn frames(atlas: &GuiAtlas, stem: &str) -> Vec<[f32; 2]> {
+fn frames(atlas: &GuiAtlas, stem: &str) -> Vec<[f32; 3]> {
     (0..)
         .map_while(|frame| atlas.icons.get(&frame_key(stem, frame)).copied())
         .collect()
@@ -135,7 +135,7 @@ fn potion_color(damage: i16) -> u32 {
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum ParticleIcon {
-    Icon([f32; 2]),
+    Icon([f32; 3]),
     Block,
 }
 
@@ -180,7 +180,7 @@ impl ItemIcons {
         mako_mods::is_shiny_potion(item) && self.turns.shiny_potions.load(Ordering::Relaxed)
     }
 
-    fn needle_icon(&self, item: u16, base: [f32; 2]) -> [f32; 2] {
+    fn needle_icon(&self, item: u16, base: [f32; 3]) -> [f32; 3] {
         let (frames, turns) = match item {
             ITEM_COMPASS => (&self.compass, &self.turns.compass),
             ITEM_CLOCK => (&self.clock, &self.turns.clock),
@@ -293,7 +293,7 @@ impl ItemIcons {
                 for layer in layers {
                     let color = shaded(self.tint(stack, layer.tint), 1.0);
                     let icon = self.needle_icon(stack.item, layer.icon);
-                    let src = [icon[0], icon[1], ICON as f32, ICON as f32];
+                    let src = [icon[0], icon[1], icon[2], icon[2]];
                     ui.sprite(x, y, ICON as f32, ICON as f32, src, color);
                     if glint {
                         ui.glint_sprite(x, y, ICON as f32, ICON as f32, src);
