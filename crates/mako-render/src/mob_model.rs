@@ -4,7 +4,7 @@ use glam::{Mat3, Mat4, Vec3};
 use mako_assets::MobTexture;
 use mako_world::{Entity, EntityKind};
 
-use crate::entities::{EntityMesh, Layer, MOB_TOP};
+use crate::entities::{EntityMesh, HEAD_ITEM_LIFT, HeadItem, Layer, MOB_TOP, head_item_lifted};
 use crate::mob_parts::*;
 use crate::player_model::{
     InventoryLook, Joint, PIXEL, PartKind, SkinBox, death_tilt, display_matrix, hand_from_arm,
@@ -482,6 +482,20 @@ pub fn holds_items(kind: MobKind) -> bool {
         kind,
         MobKind::Zombie | MobKind::PigZombie | MobKind::Giant | MobKind::Skeleton
     )
+}
+
+pub fn wears_head_items(kind: MobKind) -> bool {
+    kind == MobKind::Snowman || holds_items(kind)
+}
+
+const SNOWMAN_PUMPKIN_LIFT: f32 = 0.34;
+
+fn crown_lift(kind: MobKind) -> f32 {
+    if kind == MobKind::Snowman {
+        SNOWMAN_PUMPKIN_LIFT
+    } else {
+        HEAD_ITEM_LIFT
+    }
 }
 
 fn triangle(p: f32, q: f32) -> f32 {
@@ -1038,6 +1052,26 @@ impl EntityMesh {
         self.held_lit(m, held, p.light, 0.0);
     }
 
+    pub fn mob_crown(&mut self, p: &MobInstance, crown: &HeadItem<'_>) {
+        let head = match p.kind {
+            MobKind::Snowman => SNOWMAN_HEAD,
+            kind if holds_items(kind) => BIPED_HEAD,
+            _ => return,
+        };
+        let spec = spec_for(p.kind, &p.look);
+        let mut rig = Rig::new(spec.parts);
+        animate(&mut rig, p);
+        let mut root = root_matrix(p, spec.scale);
+        if p.look.baby
+            && let Some((_, body)) = baby_matrices(spec.baby)
+        {
+            root *= body;
+        }
+        let m =
+            root * rig.joints[head].matrix() * head_item_lifted(crown.skull, crown_lift(p.kind));
+        self.held_lit(m, &crown.held, p.light, 0.0);
+    }
+
     pub fn mob(&mut self, p: &MobInstance) {
         self.mob_transformed(p, None);
     }
@@ -1222,6 +1256,22 @@ mod tests {
 
     fn instance(kind: MobKind) -> MobInstance {
         MobInstance::new(kind, MobLook::default(), Vec3::new(1.0, 64.0, 2.0))
+    }
+
+    #[test]
+    fn snow_golems_and_armed_biped_mobs_wear_head_items_at_their_own_height() {
+        assert!(wears_head_items(MobKind::Snowman));
+        assert!(wears_head_items(MobKind::Zombie));
+        assert!(wears_head_items(MobKind::Skeleton));
+        assert!(!wears_head_items(MobKind::Creeper));
+        assert_eq!(crown_lift(MobKind::Snowman), 0.34);
+        assert_eq!(crown_lift(MobKind::Zombie), 0.25);
+        let top = |lift| {
+            head_item_lifted(false, lift)
+                .transform_point3(Vec3::splat(0.5))
+                .y
+        };
+        assert!((top(0.34) - top(0.25) + 0.09).abs() < 1e-5);
     }
 
     #[test]

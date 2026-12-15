@@ -10,13 +10,13 @@ use mako_render::objects::{arrow_direction, tnt_flash, tnt_swell};
 use mako_render::player_model::display_matrix;
 use mako_render::{
     ARMOUR_SLOTS, CAPE_SEGMENTS, Camera, Cape, CapeSwing, CartTilt, CloudSettings, Dimension,
-    FrameContent, HandArm, LabelStyle, Lighting, MAP_PIXELS, MapCard, MobInstance, MobKind,
-    MobLook, PlayerInstance, PlayerPose, Renderer, SkyState, StandInstance, WeatherState,
+    FrameContent, HandArm, HeadItem, LabelStyle, Lighting, MAP_PIXELS, MapCard, MobInstance,
+    MobKind, MobLook, PlayerInstance, PlayerPose, Renderer, SkyState, StandInstance, WeatherState,
     mesh_sections,
 };
 
 use crate::app::{
-    apply_video_options, block_outline, collect_cracks, load_armour, load_atlas,
+    PUMPKIN, apply_video_options, block_outline, collect_cracks, load_armour, load_atlas,
     load_cloud_texture, load_gui_atlas, load_mobs, load_panorama_textures, load_shadow_texture,
     load_skins, load_sky_textures, load_weather_textures,
 };
@@ -3086,6 +3086,11 @@ fn mobs_scene(renderer: &mut Renderer, icons: &ItemIcons, name: &str) {
             instance.shake = 0.3;
         }
         mesh.mob(&instance);
+        if kind == MobKind::Snowman
+            && let Some(held) = icons.held(&Worn::plain(PUMPKIN))
+        {
+            mesh.mob_crown(&instance, &HeadItem { held, skull: false });
+        }
         if kind == MobKind::Enderman
             && let Some(block) = icons.held(&Worn::plain(look.carried))
         {

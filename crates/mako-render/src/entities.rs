@@ -82,6 +82,7 @@ pub const MAP_SLOTS: u16 = 216;
 pub const MAP_PIXELS: u32 = 128;
 const SNEAK_HELD_DROP: f32 = 0.203_125;
 const GHOST_ALPHA: f32 = 0.15;
+pub(crate) const HEAD_ITEM_LIFT: f32 = 0.25;
 const BLOCK_ON_HEAD: f32 = 0.625;
 const SKULL_ON_HEAD: f32 = 0.593_75;
 const SKULL_HAT_GROW: f32 = 0.25;
@@ -323,12 +324,16 @@ pub struct HeadItem<'a> {
 }
 
 pub(crate) fn head_item_matrix(skull: bool) -> Mat4 {
+    head_item_lifted(skull, HEAD_ITEM_LIFT)
+}
+
+pub(crate) fn head_item_lifted(skull: bool, lift: f32) -> Mat4 {
     let (scale, centre) = if skull {
         (SKULL_ON_HEAD, Vec3::new(0.5, 1.0, 0.5))
     } else {
         (BLOCK_ON_HEAD, Vec3::splat(0.5))
     };
-    Mat4::from_translation(Vec3::new(0.0, -0.25, 0.0))
+    Mat4::from_translation(Vec3::new(0.0, -lift, 0.0))
         * Mat4::from_rotation_y(std::f32::consts::PI)
         * Mat4::from_scale(Vec3::new(scale, -scale, -scale))
         * Mat4::from_translation(-centre)
