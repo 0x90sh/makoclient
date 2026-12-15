@@ -15,12 +15,15 @@ const PUMPKIN_START: usize = FIRE_VERTICES;
 const BLOCK_START: usize = PUMPKIN_START + QUAD_VERTICES;
 const VIGNETTE_START: usize = BLOCK_START + QUAD_VERTICES;
 const PORTAL_START: usize = VIGNETTE_START + QUAD_VERTICES;
-const MAX_VERTICES: usize = PORTAL_START + QUAD_VERTICES;
+const SLEEP_START: usize = PORTAL_START + QUAD_VERTICES;
+const MAX_VERTICES: usize = SLEEP_START + QUAD_VERTICES;
 const BLOCK_TINT: f32 = 0.1;
 const BLOCK_ALPHA: f32 = 0.5;
 const BLOCK_DEPTH: f32 = -0.5;
 const PORTAL_FLOOR: f32 = 0.2;
 const PORTAL_RANGE: f32 = 0.8;
+pub const SLEEP_COLOR: [u8; 3] = [0x10, 0x10, 0x20];
+pub const SLEEP_MAX_ALPHA: f32 = 220.0 / 255.0;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct FireView {
@@ -42,6 +45,16 @@ pub struct OverlayView {
     pub block: Option<[f32; 4]>,
     pub vignette: Option<f32>,
     pub portal: Option<PortalView>,
+    pub sleep: Option<f32>,
+}
+
+pub fn sleep_alpha(ticks: f32) -> f32 {
+    let fraction = if ticks <= 100.0 {
+        ticks / 100.0
+    } else {
+        1.0 - (ticks - 100.0) / 10.0
+    };
+    fraction.clamp(0.0, 1.0) * SLEEP_MAX_ALPHA
 }
 
 pub fn portal_alpha(progress: f32) -> f32 {
@@ -69,14 +82,16 @@ enum Layer {
     Vignette,
     Pumpkin,
     Portal,
+    Sleep,
 }
 
-const LAYERS: [Layer; 5] = [
+const LAYERS: [Layer; 6] = [
     Layer::Block,
     Layer::Fire,
     Layer::Vignette,
     Layer::Pumpkin,
     Layer::Portal,
+    Layer::Sleep,
 ];
 
 fn quad(corners: [Vec4; 4], uv: [[f32; 2]; 4], alpha: f32, tint: f32) -> [Vertex; QUAD_VERTICES] {
@@ -160,6 +175,7 @@ pub struct ScreenOverlay {
     pumpkin: Option<wgpu::BindGroup>,
     portal: Option<(wgpu::BindGroup, u64)>,
     vignette: Option<wgpu::BindGroup>,
+    sleep: Option<wgpu::BindGroup>,
     atlas: Option<wgpu::BindGroup>,
     view: OverlayView,
 }
@@ -284,6 +300,7 @@ impl ScreenOverlay {
             pumpkin: None,
             portal: None,
             vignette: None,
+            sleep: None,
             atlas: None,
             view: OverlayView::default(),
         }
@@ -335,6 +352,15 @@ impl ScreenOverlay {
         images: &[Option<Image>; 4],
     ) {
         let [fire, pumpkin, portal, vignette] = images;
+        if self.sleep.is_none() {
+            let [r, g, b] = SLEEP_COLOR;
+            let dark = Image {
+                width: 1,
+                height: 1,
+                rgba: vec![r, g, b, 255],
+            };
+            self.sleep = Some(self.group(device, queue, &dark, &self.nearest));
+        }
         if let Some((fire, frames)) = Self::strip_frames(fire.as_ref()) {
             self.fire = Some((self.group(device, queue, fire, &self.nearest), frames));
         }
@@ -364,6 +390,7 @@ impl ScreenOverlay {
             Layer::Vignette => self.vignette.is_some() && self.view.vignette.is_some(),
             Layer::Pumpkin => self.pumpkin.is_some() && self.view.pumpkin,
             Layer::Portal => self.portal.is_some() && self.view.portal.is_some(),
+            Layer::Sleep => self.sleep.is_some() && self.view.sleep.is_some(),
         }
     }
 
@@ -394,7 +421,11 @@ impl ScreenOverlay {
         }
         if let (Some((_, frames)), Some(view)) = (&self.portal, self.view.portal) {
             let rows = portal_rows(view.frame, *frames);
-            vertices[PORTAL_START..].copy_from_slice(&full_screen(view.alpha, 1.0, rows));
+            vertices[PORTAL_START..SLEEP_START]
+                .copy_from_slice(&full_screen(view.alpha, 1.0, rows));
+        }
+        if let Some(alpha) = self.view.sleep {
+            vertices[SLEEP_START..].copy_from_slice(&full_screen(alpha, 1.0, (0.0, 1.0)));
         }
         queue.write_buffer(&self.vertices, 0, bytemuck::cast_slice(&vertices));
     }
@@ -430,7 +461,10 @@ impl ScreenOverlay {
             self.layer(pass, &self.blend, group, PUMPKIN_START..BLOCK_START);
         }
         if let Some((group, _)) = self.portal.as_ref().filter(|_| self.shows(Layer::Portal)) {
-            self.layer(pass, &self.blend, group, PORTAL_START..MAX_VERTICES);
+            self.layer(pass, &self.blend, group, PORTAL_START..SLEEP_START);
+        }
+        if let Some(group) = self.sleep.as_ref().filter(|_| self.shows(Layer::Sleep)) {
+            self.layer(pass, &self.blend, group, SLEEP_START..MAX_VERTICES);
         }
     }
 }
@@ -506,6 +540,16 @@ mod tests {
             assert_eq!((a.clip[0], a.uv, a.alpha), (b.clip[0], b.uv, 0.5));
             assert!((a.clip[1] - b.clip[1] - 0.25).abs() < 1e-6);
         }
+    }
+
+    #[test]
+    fn the_sleep_overlay_fades_in_over_five_seconds_and_out_over_half_a_second() {
+        assert_eq!(sleep_alpha(0.0), 0.0);
+        assert!((sleep_alpha(50.0) - 110.0 / 255.0).abs() < 1e-6);
+        assert!((sleep_alpha(100.0) - 220.0 / 255.0).abs() < 1e-6);
+        assert!((sleep_alpha(105.0) - 110.0 / 255.0).abs() < 1e-6);
+        assert_eq!(sleep_alpha(110.0), 0.0);
+        assert_eq!(sleep_alpha(200.0), 0.0);
     }
 
     #[test]

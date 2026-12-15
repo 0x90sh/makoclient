@@ -27,7 +27,9 @@ use mako_render::crack::Crack;
 use mako_render::first_person::{Bobbing, HandUse, camera_bob, nausea_warp, view_roll};
 use mako_render::objects::{arrow_direction, tnt_flash, tnt_swell, wobble_degrees};
 use mako_render::player_model::display_matrix;
-use mako_render::screen_overlay::{FIRE_ALPHA, FireView, OverlayView, PortalView, portal_alpha};
+use mako_render::screen_overlay::{
+    FIRE_ALPHA, FireView, OverlayView, PortalView, portal_alpha, sleep_alpha,
+};
 use mako_render::{
     Boxes, Camera, Cape, CartTilt, CloudSettings, DayClock, Dimension, EntityMesh, FrameContent,
     HandArm, INVENTORY_MODEL_SCALE, LabelStyle, Lighting, MapCard, MapCardIcon, MeshQueue,
@@ -103,8 +105,8 @@ use crate::projectiles::{Projectiles, shaken_pitch};
 use crate::sandbox::{self, Practice};
 use crate::saves::{PlayerSample, SaveFlush, WorldSave};
 use crate::screen_effects::{
-    NAUSEA_EFFECT, PortalTimer, VIGNETTE_START, inside_block, touches_portal, vignette_probe_y,
-    vignette_step,
+    NAUSEA_EFFECT, PortalTimer, SleepTimer, VIGNETTE_START, inside_block, touches_portal,
+    vignette_probe_y, vignette_step,
 };
 use crate::screenshot;
 use crate::screenshot_actions::{self, ScreenshotActions};
@@ -294,6 +296,7 @@ pub struct App {
     chat_style: ChatStyle,
     fire_ticks: f64,
     portal: PortalTimer,
+    sleep_fade: SleepTimer,
     vignette: f32,
     input: Input,
     grabbed: bool,
@@ -1493,6 +1496,7 @@ impl App {
             chat_style: ChatStyle::default(),
             fire_ticks: 0.0,
             portal: PortalTimer::default(),
+            sleep_fade: SleepTimer::default(),
             vignette: VIGNETTE_START,
             input: Input::default(),
             grabbed: false,
@@ -2519,6 +2523,7 @@ impl App {
         self.view_bob.reset();
         self.view_hurt.reset();
         self.portal.reset();
+        self.sleep_fade.reset();
         self.vignette = VIGNETTE_START;
         self.day = DayClock::default();
         self.server_day = None;
@@ -3505,6 +3510,8 @@ impl App {
         let view_bob = &mut self.view_bob;
         let view_hurt = &mut self.view_hurt;
         let portal = &mut self.portal;
+        let sleep_fade = &mut self.sleep_fade;
+        let sleeping = self.sleeping.is_some();
         let needles = &mut self.needles;
         let overworld = self.dimension == Dimension::Overworld;
         let riding = self.sim.ride.is_some();
@@ -3541,6 +3548,7 @@ impl App {
                             .get(NAUSEA_EFFECT)
                             .map(|effect| effect.duration),
                     );
+                    sleep_fade.tick(sleeping);
                     world.inventory.tick_pop();
                     needles.tick(&NeedleView {
                         x: player.x,
@@ -4244,12 +4252,15 @@ impl App {
             frame: self.fire_ticks as u64,
             alpha: portal_alpha(progress),
         });
+        let sleep = Some(sleep_alpha(self.sleep_fade.sample(self.sim.alpha() as f32)))
+            .filter(|alpha| gui && *alpha > 0.0);
         OverlayView {
             fire,
             pumpkin: first && gui && helmet.is_some_and(|stack| stack.item == PUMPKIN),
             block,
             vignette,
             portal,
+            sleep,
         }
     }
 
@@ -7167,6 +7178,7 @@ impl App {
                         age: sample.age,
                         swing: sample.swing,
                         sneaking,
+                        sitting: entity.vehicle.is_some(),
                         arm: gear::arm_pose(held_item, entity.is_using_item()),
                     },
                     model: look.model,
@@ -7514,6 +7526,7 @@ impl App {
                 age: sample.age,
                 swing: sample.swing,
                 sneaking: player.sneaking,
+                sitting: self.sim.ride.is_some(),
                 arm: gear::arm_pose(equipment[SLOT_HELD].as_ref(), self.clicker.is_using()),
             },
             model: look.model,

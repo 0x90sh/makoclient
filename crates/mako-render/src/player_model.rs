@@ -354,6 +354,9 @@ pub enum ArmPose {
     Bow,
 }
 
+const SIT_ARM_PITCH: f32 = PI / 5.0;
+const SIT_LEG_PITCH: f32 = PI * 2.0 / 5.0;
+const SIT_LEG_SPLAY: f32 = PI / 10.0;
 const HOLD_LIFT: f32 = PI / 10.0;
 const BLOCK_TURN: f32 = -PI / 6.0;
 const BOW_YAW: f32 = 0.1;
@@ -369,6 +372,7 @@ pub struct PlayerPose {
     pub age: f32,
     pub swing: f32,
     pub sneaking: bool,
+    pub sitting: bool,
     pub arm: ArmPose,
 }
 
@@ -414,6 +418,17 @@ impl PlayerPose {
         s.joint_mut(PartKind::LeftArm).angles.x = stride.cos() * amount;
         s.joint_mut(PartKind::RightLeg).angles.x = stride.cos() * LEG_SWING * amount;
         s.joint_mut(PartKind::LeftLeg).angles.x = (stride + PI).cos() * LEG_SWING * amount;
+
+        if self.sitting {
+            s.joint_mut(PartKind::RightArm).angles.x -= SIT_ARM_PITCH;
+            s.joint_mut(PartKind::LeftArm).angles.x -= SIT_ARM_PITCH;
+            let right = s.joint_mut(PartKind::RightLeg);
+            right.angles.x = -SIT_LEG_PITCH;
+            right.angles.y = SIT_LEG_SPLAY;
+            let left = s.joint_mut(PartKind::LeftLeg);
+            left.angles.x = -SIT_LEG_PITCH;
+            left.angles.y = -SIT_LEG_SPLAY;
+        }
 
         match self.arm {
             ArmPose::Empty => {}
@@ -806,6 +821,32 @@ mod tests {
         assert!(origin.y < 0.0 && origin.z > 0.0, "{origin}");
         let tip = m.transform_vector3(Vec3::Y).length();
         assert!((tip - OLD_HELD_SCALE).abs() < 1e-5, "{tip}");
+    }
+
+    #[test]
+    fn a_sitting_rider_holds_the_legs_forward_and_apart_and_ignores_the_walk() {
+        let pose = PlayerPose {
+            sitting: true,
+            limb_swing: 1.3,
+            limb_amount: 1.0,
+            ..PlayerPose::default()
+        };
+        let s = pose.skeleton(SkinModel::Classic);
+        let right = s.joint(PartKind::RightLeg).angles;
+        let left = s.joint(PartKind::LeftLeg).angles;
+        assert!((right.x.to_degrees() + 72.0).abs() < 1e-3);
+        assert!((left.x.to_degrees() + 72.0).abs() < 1e-3);
+        assert!((right.y.to_degrees() - 18.0).abs() < 1e-3);
+        assert!((left.y.to_degrees() + 18.0).abs() < 1e-3);
+        let walk = PlayerPose {
+            limb_swing: 1.3,
+            limb_amount: 1.0,
+            ..PlayerPose::default()
+        }
+        .skeleton(SkinModel::Classic);
+        let pitch = |s: &Skeleton, part| s.joint(part).angles.x;
+        let lift = pitch(&s, PartKind::LeftArm) - pitch(&walk, PartKind::LeftArm);
+        assert!((lift.to_degrees() + 36.0).abs() < 1e-3, "{lift}");
     }
 
     #[test]
