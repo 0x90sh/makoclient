@@ -5,9 +5,12 @@ use rayon::prelude::*;
 use rustc_hash::FxHashMap;
 use serde_json::Value;
 
-use crate::{DecodedBlocks, Image, Result, VersionJar};
+use crate::{
+    DecodedBlocks, GUI_ICONS_EXTRA_HEIGHT, GUI_ICONS_EXTRA_TOP, Image, Result, VersionJar,
+};
 
 pub const ICON: u32 = 16;
+const MAX_ICON_SIZE: u32 = 128;
 const CELL: u32 = ICON + 2;
 const MAX_PARENTS: usize = 16;
 const MAX_TEXTURE_LINKS: usize = 8;
@@ -29,7 +32,7 @@ const LIGHTS: [[f32; 3]; 2] = [[0.2, 1.0, -0.7], [-0.2, 1.0, 0.7]];
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Layer {
-    pub icon: [f32; 2],
+    pub icon: [f32; 3],
     pub tint: u8,
 }
 
@@ -99,13 +102,68 @@ impl ItemModels {
     }
 }
 
+struct IconPacker {
+    size: u32,
+    top: u32,
+    cols: u32,
+    rows: u32,
+    index: u32,
+    shelf_x: u32,
+    shelf_y: u32,
+    shelf_h: u32,
+    extra_bottom: u32,
+}
+
+impl IconPacker {
+    fn new(size: u32, top: u32) -> Self {
+        Self {
+            size,
+            top,
+            cols: size / CELL,
+            rows: (size - top) / CELL,
+            index: 0,
+            shelf_x: 0,
+            shelf_y: GUI_ICONS_EXTRA_TOP,
+            shelf_h: 0,
+            extra_bottom: GUI_ICONS_EXTRA_TOP + GUI_ICONS_EXTRA_HEIGHT,
+        }
+    }
+
+    fn place(&mut self, rgba: &mut [u8], image: &Image) -> Option<[f32; 3]> {
+        let target = image.width.min(MAX_ICON_SIZE);
+        if target > ICON && rgba.len() >= (self.extra_bottom * self.size * 4) as usize {
+            let cell = target + 2;
+            if self.shelf_x + cell > self.size {
+                self.shelf_y += self.shelf_h;
+                self.shelf_x = 0;
+                self.shelf_h = 0;
+            }
+            if self.shelf_y + cell <= self.extra_bottom {
+                let (x0, y0) = (self.shelf_x, self.shelf_y);
+                self.shelf_x += cell;
+                self.shelf_h = self.shelf_h.max(cell);
+                blit_padded_sized(rgba, self.size, image, x0, y0, target);
+                return Some([(x0 + 1) as f32, (y0 + 1) as f32, target as f32]);
+            }
+        }
+        if self.index >= self.cols * self.rows {
+            return None;
+        }
+        let x0 = (self.index % self.cols) * CELL;
+        let y0 = self.top + (self.index / self.cols) * CELL;
+        self.index += 1;
+        blit_padded(rgba, self.size, image, x0, y0);
+        Some([(x0 + 1) as f32, (y0 + 1) as f32, ICON as f32])
+    }
+}
+
 pub(crate) fn place_icons_with_blocks(
     jar: &mut VersionJar,
     rgba: &mut [u8],
     size: u32,
     top: u32,
     decoded_blocks: Option<&DecodedBlocks>,
-) -> Result<HashMap<String, [f32; 2]>> {
+) -> Result<HashMap<String, [f32; 3]>> {
     let block_map: FxHashMap<&str, &Image> = decoded_blocks
         .map(|decoded| {
             decoded
@@ -128,13 +186,10 @@ pub(crate) fn place_icons_with_blocks(
         .cloned()
         .collect();
     sorted.sort();
-    let cols = size / CELL;
-    let rows = (size - top) / CELL;
-    let max_icons = (cols * rows) as usize;
     let mut icons = HashMap::new();
+    let mut packer = IconPacker::new(size, top);
     let mut pending_raw: Vec<(usize, String, Vec<u8>)> = Vec::new();
-    let mut entries: Vec<(String, Option<&Image>)> =
-        Vec::with_capacity(sorted.len().min(max_icons));
+    let mut entries: Vec<(String, Option<&Image>)> = Vec::with_capacity(sorted.len());
 
     for name in &sorted {
         let Some(key) = ICON_DIRS
@@ -143,10 +198,6 @@ pub(crate) fn place_icons_with_blocks(
         else {
             continue;
         };
-        if entries.len() >= max_icons {
-            log::warn!("gui atlas full, skipping icon {key}");
-            break;
-        }
         let cached = block_dir
             .and_then(|dir| name.strip_prefix(dir))
             .and_then(|rest| rest.strip_suffix(".png"))
@@ -181,7 +232,6 @@ pub(crate) fn place_icons_with_blocks(
     }
 
     let mut animated_sources: [Option<Image>; ANIMATED_ICONS.len()] = [None, None];
-    let mut index = 0u32;
     for (slot, (key, cached)) in entries.iter().enumerate() {
         let img = cached.or(decoded_slots[slot].as_ref());
         let Some(image) = img else {
@@ -196,11 +246,11 @@ pub(crate) fn place_icons_with_blocks(
         {
             animated_sources[pos] = Some((*image).clone());
         }
-        let x0 = (index % cols) * CELL;
-        let y0 = top + (index / cols) * CELL;
-        blit_padded(rgba, size, image, x0, y0);
-        icons.insert(key.clone(), [(x0 + 1) as f32, (y0 + 1) as f32]);
-        index += 1;
+        let Some(placed) = packer.place(rgba, image) else {
+            log::warn!("gui atlas full, skipping icon {key}");
+            continue;
+        };
+        icons.insert(key.clone(), placed);
     }
 
     for (pos, stem) in ANIMATED_ICONS.iter().enumerate() {
@@ -221,10 +271,6 @@ pub(crate) fn place_icons_with_blocks(
         let frames = (image.height / image.width).min(MAX_FRAMES) as usize;
         let frame_bytes = (image.width * image.width * 4) as usize;
         for frame in 0..frames {
-            if index >= cols * rows {
-                log::warn!("gui atlas full, skipping {stem} frames");
-                break;
-            }
             let Some(pixels) = image
                 .rgba
                 .get(frame * frame_bytes..(frame + 1) * frame_bytes)
@@ -236,11 +282,11 @@ pub(crate) fn place_icons_with_blocks(
                 height: image.width,
                 rgba: pixels.to_vec(),
             };
-            let x0 = (index % cols) * CELL;
-            let y0 = top + (index / cols) * CELL;
-            blit_padded(rgba, size, &slice, x0, y0);
-            icons.insert(frame_key(stem, frame), [(x0 + 1) as f32, (y0 + 1) as f32]);
-            index += 1;
+            let Some(placed) = packer.place(rgba, &slice) else {
+                log::warn!("gui atlas full, skipping {stem} frames");
+                break;
+            };
+            icons.insert(frame_key(stem, frame), placed);
         }
     }
     Ok(icons)
@@ -252,11 +298,16 @@ fn icon_key(name: &str, dir: &str, prefix: &str) -> Option<String> {
 }
 
 fn blit_padded(dst: &mut [u8], size: u32, src: &Image, x0: u32, y0: u32) {
+    blit_padded_sized(dst, size, src, x0, y0, ICON);
+}
+
+fn blit_padded_sized(dst: &mut [u8], size: u32, src: &Image, x0: u32, y0: u32, icon_size: u32) {
     let frame = src.width;
-    for y in 0..CELL {
-        let sy = (y.saturating_sub(1).min(ICON - 1) * frame / ICON) as usize;
-        for x in 0..CELL {
-            let sx = (x.saturating_sub(1).min(ICON - 1) * frame / ICON) as usize;
+    let cell = icon_size + 2;
+    for y in 0..cell {
+        let sy = (y.saturating_sub(1).min(icon_size - 1) * frame / icon_size) as usize;
+        for x in 0..cell {
+            let sx = (x.saturating_sub(1).min(icon_size - 1) * frame / icon_size) as usize;
             let s = (sy * src.width as usize + sx) * 4;
             let d = ((y0 + y) as usize * size as usize + (x0 + x) as usize) * 4;
             if let (Some(from), Some(to)) = (src.rgba.get(s..s + 4), dst.get_mut(d..d + 4)) {
@@ -269,7 +320,7 @@ fn blit_padded(dst: &mut [u8], size: u32, src: &Image, x0: u32, y0: u32) {
 impl VersionJar {
     pub fn item_models(
         &mut self,
-        icons: &HashMap<String, [f32; 2]>,
+        icons: &HashMap<String, [f32; 3]>,
         atlas: &[u8],
         atlas_size: u32,
     ) -> ItemModels {
@@ -316,7 +367,7 @@ impl VersionJar {
     fn bake_item(
         &mut self,
         name: &str,
-        icons: &HashMap<String, [f32; 2]>,
+        icons: &HashMap<String, [f32; 3]>,
         atlas: &[u8],
         atlas_size: u32,
         json_cache: &mut FxHashMap<String, Arc<Value>>,
@@ -617,9 +668,9 @@ fn element_rotation(element: &Value, p: Vec3) -> Vec3 {
 pub(crate) fn bake_element(
     element: &Value,
     textures: &HashMap<String, String>,
-    icons: &HashMap<String, [f32; 2]>,
+    icons: &HashMap<String, [f32; 3]>,
     transform: &ItemDisplay,
-    span: f32,
+    _span: f32,
     out: &mut Vec<(GuiQuad, f32)>,
 ) {
     let (Some(from), Some(to)) = (vec3(element.get("from")), vec3(element.get("to"))) else {
@@ -677,8 +728,8 @@ pub(crate) fn bake_element(
                 3 => (1.0 - t, s),
                 _ => (s, t),
             };
-            let u = lerp(uv[0], uv[2], su).clamp(0.0, 16.0) / 16.0 * span;
-            let v = lerp(uv[1], uv[3], tv).clamp(0.0, 16.0) / 16.0 * span;
+            let u = lerp(uv[0], uv[2], su).clamp(0.0, 16.0) / 16.0 * icon[2];
+            let v = lerp(uv[1], uv[3], tv).clamp(0.0, 16.0) / 16.0 * icon[2];
             tex[i] = [icon[0] + u, icon[1] + v];
         }
         out.push((
@@ -696,8 +747,8 @@ pub(crate) fn bake_element(
 pub(crate) fn bake_held_element(
     element: &Value,
     textures: &HashMap<String, String>,
-    icons: &HashMap<String, [f32; 2]>,
-    span: f32,
+    icons: &HashMap<String, [f32; 3]>,
+    _span: f32,
     out: &mut Vec<HeldQuad>,
 ) {
     let (Some(from), Some(to)) = (vec3(element.get("from")), vec3(element.get("to"))) else {
@@ -747,8 +798,8 @@ pub(crate) fn bake_held_element(
                 3 => (1.0 - t, s),
                 _ => (s, t),
             };
-            let u = lerp(uv[0], uv[2], su).clamp(0.0, 16.0) / 16.0 * span;
-            let v = lerp(uv[1], uv[3], tv).clamp(0.0, 16.0) / 16.0 * span;
+            let u = lerp(uv[0], uv[2], su).clamp(0.0, 16.0) / 16.0 * icon[2];
+            let v = lerp(uv[1], uv[3], tv).clamp(0.0, 16.0) / 16.0 * icon[2];
             tex[i] = [icon[0] + u, icon[1] + v];
         }
         out.push(HeldQuad {
@@ -764,9 +815,10 @@ pub(crate) fn bake_held_element(
     }
 }
 
-fn extrude_icon(atlas: &[u8], size: u32, icon: [f32; 2], tint: u8, out: &mut Vec<HeldQuad>) {
+fn extrude_icon(atlas: &[u8], size: u32, icon: [f32; 3], tint: u8, out: &mut Vec<HeldQuad>) {
     let (ix, iy) = (icon[0] as u32, icon[1] as u32);
-    let n = ICON as i32;
+    let span = icon[2].max(1.0);
+    let n = span as i32;
     let solid = |px: i32, py: i32| -> bool {
         if !(0..n).contains(&px) || !(0..n).contains(&py) {
             return false;
@@ -776,7 +828,6 @@ fn extrude_icon(atlas: &[u8], size: u32, icon: [f32; 2], tint: u8, out: &mut Vec
     };
     let corner = |x: f32, y: f32, z: f32| -> [f32; 3] { [x, y, z] };
     let (left, top) = (ix as f32, iy as f32);
-    let span = ICON as f32;
     out.push(HeldQuad {
         corners: [
             corner(0.0, 1.0, SLAB_FRONT),
@@ -1021,7 +1072,10 @@ fn bake_held_v774(read: &mut dyn FnMut(&str) -> Option<Vec<u8>>, item: &str) -> 
         let x0 = (index as u32 % HELD_COLUMNS) * CELL;
         let y0 = (index as u32 / HELD_COLUMNS) * CELL;
         blit_padded(&mut rgba, HELD_ATLAS, &image, x0, y0);
-        icons.insert((*name).to_string(), [(x0 + 1) as f32, (y0 + 1) as f32]);
+        icons.insert(
+            (*name).to_string(),
+            [(x0 + 1) as f32, (y0 + 1) as f32, ICON as f32],
+        );
     }
     let mut quads = Vec::new();
     match elements {
@@ -1101,7 +1155,7 @@ mod tests {
     fn a_single_pixel_extrudes_to_a_slab_with_four_edges() {
         let rgba = sprite(&[(3, 5)]);
         let mut quads = Vec::new();
-        extrude_icon(&rgba, 32, [4.0, 8.0], 2, &mut quads);
+        extrude_icon(&rgba, 32, [4.0, 8.0, 16.0], 2, &mut quads);
         assert_eq!(quads.len(), 2 + 4);
         assert!(quads.iter().all(|q| q.tint == 2));
         for q in &quads {
@@ -1124,20 +1178,26 @@ mod tests {
     #[test]
     fn shared_edges_between_neighbouring_pixels_are_skipped() {
         let mut quads = Vec::new();
-        extrude_icon(&sprite(&[(1, 1), (2, 1)]), 32, [4.0, 8.0], 0, &mut quads);
+        extrude_icon(
+            &sprite(&[(1, 1), (2, 1)]),
+            32,
+            [4.0, 8.0, 16.0],
+            0,
+            &mut quads,
+        );
         assert_eq!(quads.len(), 2 + 6);
         let mut empty = Vec::new();
-        extrude_icon(&sprite(&[]), 32, [4.0, 8.0], 0, &mut empty);
+        extrude_icon(&sprite(&[]), 32, [4.0, 8.0, 16.0], 0, &mut empty);
         assert_eq!(empty.len(), 2);
         let mut outside = Vec::new();
-        extrude_icon(&[], 32, [4.0, 8.0], 0, &mut outside);
+        extrude_icon(&[], 32, [4.0, 8.0, 16.0], 0, &mut outside);
         assert_eq!(outside.len(), 2);
     }
 
     #[test]
     fn pixels_on_the_icon_border_get_edges_facing_out() {
         let mut quads = Vec::new();
-        extrude_icon(&sprite(&[(0, 0)]), 32, [4.0, 8.0], 0, &mut quads);
+        extrude_icon(&sprite(&[(0, 0)]), 32, [4.0, 8.0, 16.0], 0, &mut quads);
         assert_eq!(quads.len(), 2 + 4);
         assert!(
             quads
@@ -1184,11 +1244,11 @@ mod tests {
         assert_eq!(parsed.scale, [0.85; 3]);
     }
 
-    fn cube_textures() -> (HashMap<String, String>, HashMap<String, [f32; 2]>) {
+    fn cube_textures() -> (HashMap<String, String>, HashMap<String, [f32; 3]>) {
         let mut textures = HashMap::new();
         textures.insert("all".to_string(), "blocks/stone".to_string());
         let mut icons = HashMap::new();
-        icons.insert("blocks/stone".to_string(), [100.0, 200.0]);
+        icons.insert("blocks/stone".to_string(), [100.0, 200.0, 16.0]);
         (textures, icons)
     }
 
@@ -1448,5 +1508,30 @@ mod tests {
         assert_eq!(bake(&map, "missing"), None);
         assert_eq!(bake(&map, "../chest"), None);
         assert_eq!(bake(&map, ""), None);
+    }
+
+    #[test]
+    fn high_res_icons_pack_into_extra_band_without_downscaling() {
+        let width = 1024;
+        let height = GUI_ICONS_EXTRA_TOP + GUI_ICONS_EXTRA_HEIGHT;
+        let mut atlas = vec![0u8; (width * height * 4) as usize];
+        let mut packer = IconPacker::new(width, 768);
+
+        let small = Image {
+            width: 16,
+            height: 16,
+            rgba: vec![255; 16 * 16 * 4],
+        };
+        let large = Image {
+            width: 32,
+            height: 32,
+            rgba: vec![255; 32 * 32 * 4],
+        };
+
+        let p_small = packer.place(&mut atlas, &small).unwrap();
+        let p_large = packer.place(&mut atlas, &large).unwrap();
+
+        assert_eq!(p_small, [1.0, 769.0, 16.0]);
+        assert_eq!(p_large, [1.0, (GUI_ICONS_EXTRA_TOP + 1) as f32, 32.0]);
     }
 }

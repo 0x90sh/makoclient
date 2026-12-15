@@ -3,18 +3,22 @@
 
 use std::io::Cursor;
 use std::path::Path;
+use std::sync::Arc;
 
 use mako_mods::{ArtSide, BackgroundFit, BackgroundKind, ThemeBundle};
 use slint::{ComponentHandle, Rgba8Pixel, SharedPixelBuffer};
 
 use crate::appearance::Look;
+use crate::theme_particles::{self, Particles};
 use crate::ui::{AppWindow, ThemeArt};
+use crate::ui_sound::ThemeSounds;
 
 /// The old place of the launcher theme: `launcher.makotheme` in the config folder. It still shows in the picker.
 pub const FILE_NAME: &str = "launcher.makotheme";
 /// Backgrounds are scaled down to a 4K screen, art to this many pixels on the long side.
 const MAX_BACKGROUND: (u32, u32) = (3840, 2160);
 const MAX_ART: u32 = 2048;
+const MAX_LOGO: u32 = 512;
 /// A small file can unpack to a huge picture: refuse before allocating.
 const MAX_DECODE_BYTES: u64 = 256 * 1024 * 1024;
 
@@ -31,11 +35,30 @@ pub struct Loaded {
     contain: bool,
     dim: Option<f32>,
     art: Option<(Pixels, bool, f32, f32)>,
+    pub sounds: Option<ThemeSounds>,
+    logo: Option<Pixels>,
+    particles: Option<Particles>,
+    /// A colour or video background: the Play page shows the window colour, not the reef scene.
+    plain: bool,
+    video: bool,
 }
 
 /// Puts the pictures on the window and clears the ones a previous theme left. Main thread only.
 pub fn apply(app: &AppWindow, loaded: Loaded) {
     let art = app.global::<ThemeArt>();
+    art.set_plain_background(loaded.plain);
+    art.set_has_video(loaded.video);
+    match loaded.logo {
+        Some(logo) => {
+            art.set_logo(slint::Image::from_rgba8(logo));
+            art.set_has_logo(true);
+        }
+        None => {
+            art.set_has_logo(false);
+            art.set_logo(slint::Image::default());
+        }
+    }
+    theme_particles::apply(app, loaded.particles);
     match loaded.background {
         Some(background) => {
             art.set_background(slint::Image::from_rgba8(background));
@@ -67,7 +90,7 @@ pub fn load(path: &Path) -> Option<Loaded> {
     let bundle = ThemeBundle::load_file(path).ok()?;
     let launcher = bundle.theme().launcher()?;
     let background = launcher.background.as_ref().and_then(|background| {
-        // The video is not played yet (a later step): only a still image is drawn.
+        // A video only plays in the game; the launcher shows the theme's colours instead.
         (background.kind == BackgroundKind::Image).then_some(())?;
         let bytes = bundle.asset(background.file.as_deref()?).ok()?;
         decode(&bytes, MAX_BACKGROUND.0, MAX_BACKGROUND.1)
@@ -77,8 +100,31 @@ pub fn load(path: &Path) -> Option<Loaded> {
         let pixels = decode(&bytes, MAX_ART, MAX_ART)?;
         Some((pixels, art.side == ArtSide::Left, art.scale, art.opacity))
     });
+    let sound = |name: &Option<String>| {
+        let bytes = bundle.asset(name.as_deref()?).ok()?;
+        mako_audio::decode_any(&bytes).ok().map(Arc::new)
+    };
+    let sounds = ThemeSounds {
+        click: sound(&launcher.sounds.click),
+        hover: sound(&launcher.sounds.hover),
+        launch: sound(&launcher.sounds.launch),
+    };
+    let logo = launcher
+        .logo
+        .as_deref()
+        .and_then(|file| bundle.asset(file).ok())
+        .and_then(|bytes| decode(&bytes, MAX_LOGO, MAX_LOGO));
+    let kind = launcher
+        .background
+        .as_ref()
+        .map(|background| background.kind);
     Some(Loaded {
+        sounds: Some(sounds),
         look: Look::from_theme(launcher),
+        logo,
+        particles: launcher.particles.as_ref().and_then(theme_particles::build),
+        plain: matches!(kind, Some(BackgroundKind::Color | BackgroundKind::Video)),
+        video: kind == Some(BackgroundKind::Video),
         background,
         contain: launcher.fit == Some(BackgroundFit::Contain),
         dim: launcher.dim,

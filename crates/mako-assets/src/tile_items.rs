@@ -270,7 +270,7 @@ fn merged_display(models: &[Value]) -> Value {
 fn bake(
     parts: &[Part],
     display: &Value,
-    icons: &HashMap<String, [f32; 2]>,
+    icons: &HashMap<String, [f32; 3]>,
 ) -> Option<(ItemModel, HeldModel)> {
     let transform = ItemDisplay::from_json(display.get("gui"));
     let mut gui: Vec<(GuiQuad, f32)> = Vec::new();
@@ -330,14 +330,17 @@ impl VersionJar {
     }
 
     pub fn tile_item_models(&mut self, atlas: &mut [u8], models: &mut ItemModels) -> usize {
-        let mut icons: HashMap<String, [f32; 2]> = HashMap::new();
+        let mut icons: HashMap<String, [f32; 3]> = HashMap::new();
         for slot in SLOTS {
             let loaded = self
                 .read(&format!("{TEXTURES}{}", slot.path))
                 .and_then(|bytes| decode_png(&bytes));
             match loaded {
                 Ok(image) if paste(atlas, &image, slot) => {
-                    icons.insert(slot.key.to_string(), [slot.at.0 as f32, slot.at.1 as f32]);
+                    icons.insert(
+                        slot.key.to_string(),
+                        [slot.at.0 as f32, slot.at.1 as f32, SPAN],
+                    );
                 }
                 Ok(_) => log::warn!("tile item texture {} has an unexpected size", slot.path),
                 Err(error) => log::warn!("cannot load tile item texture {}: {error}", slot.path),
@@ -370,10 +373,10 @@ impl VersionJar {
 mod tests {
     use super::*;
 
-    fn icons() -> HashMap<String, [f32; 2]> {
+    fn icons() -> HashMap<String, [f32; 3]> {
         SLOTS
             .iter()
-            .map(|s| (s.key.to_string(), [s.at.0 as f32, s.at.1 as f32]))
+            .map(|s| (s.key.to_string(), [s.at.0 as f32, s.at.1 as f32, SPAN]))
             .collect()
     }
 

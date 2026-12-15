@@ -1,4 +1,4 @@
-import { Theme } from "theme.slint";
+import { Theme, UiSound } from "theme.slint";
 
 export enum PillKind { hidden, checking, up-to-date, available, downloading, ready, installing, failed, offline }
 
@@ -192,7 +192,8 @@ component DialogButton inherits Rectangle {
 
     touch := TouchArea {
         mouse-cursor: pointer;
-        clicked => { root.clicked(); }
+        clicked => { UiSound.click(); root.clicked(); }
+        changed has-hover => { if self.has-hover { UiSound.hover(); } }
     }
 }
 

@@ -7,17 +7,20 @@
 use std::fs;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
 
+use mako_launcher_core::preferences::Preferences;
+use mako_launcher_core::servers::game_config_dir;
 use mako_mods::{
-    LauncherTheme, MAX_FILE_BYTES, THEME_CODE_PREFIX, THEME_FILE_EXTENSION, Theme as ModTheme,
-    ThemeBundle,
+    GameTheme, LauncherTheme, MAX_FILE_BYTES, THEME_CODE_PREFIX, THEME_FILE_EXTENSION,
+    Theme as ModTheme, ThemeBundle,
 };
 use slint::{Color, ComponentHandle, Weak};
 
 use crate::theme_art;
-use crate::ui::{AppWindow, Theme};
+use crate::ui::{AppWindow, Theme, UiSound};
+use crate::ui_sound::{Cue, UiSounds};
 
 /// The folder (inside the launcher config folder) that holds the installed themes.
 pub const THEMES_DIR: &str = "themes";
@@ -46,6 +49,8 @@ pub struct Look {
     pub run_bottom: u32,
     pub start_top: u32,
     pub start_bottom: u32,
+    pub banner_top: u32,
+    pub banner_mid: u32,
     pub bad: u32,
     pub bad_soft: u32,
     pub surface: u32,
@@ -79,6 +84,8 @@ impl Default for Look {
             run_bottom: 0x11314f,
             start_top: 0x1478e0,
             start_bottom: 0x0f5fbd,
+            banner_top: 0x0a2c5a,
+            banner_mid: 0x0b1d3a,
             bad: 0xff6b78,
             bad_soft: 0xffc4ca,
             surface: 0x0e1116,
@@ -142,6 +149,8 @@ impl Look {
             look.run_bottom = mix(look.accent_deep, look.bg, 0.65);
             look.start_top = mix(look.accent_deep, 0xffffff, 0.05);
             look.start_bottom = mix(look.accent_deep, 0x000000, 0.15);
+            look.banner_top = mix(look.accent_deep, look.bg, 0.62);
+            look.banner_mid = mix(look.accent_deep, look.bg, 0.78);
         }
         look.accent_hover = palette.accent_hover.unwrap_or(look.accent_hover);
         look.accent_bright = palette.accent_bright.unwrap_or(look.accent_bright);
@@ -181,6 +190,8 @@ impl Look {
             ("run-bottom", self.run_bottom),
             ("start-top", self.start_top),
             ("start-bottom", self.start_bottom),
+            ("banner-top", self.banner_top),
+            ("banner-mid", self.banner_mid),
             ("bad", self.bad),
             ("bad-soft", self.bad_soft),
             ("surface", self.surface),
@@ -218,6 +229,8 @@ impl Look {
         theme.set_run_bottom(solid(self.run_bottom));
         theme.set_start_top(solid(self.start_top));
         theme.set_start_bottom(solid(self.start_bottom));
+        theme.set_banner_top(solid(self.banner_top));
+        theme.set_banner_mid(solid(self.banner_mid));
         theme.set_bad(solid(self.bad));
         theme.set_bad_soft(solid(self.bad_soft));
         theme.set_surface(panel(self.surface));
@@ -407,24 +420,49 @@ pub struct Appearance {
     window: Weak<AppWindow>,
     /// Counts the loads: a slow load that was overtaken by a newer choice is dropped.
     generation: Arc<AtomicU64>,
+    sounds: Arc<UiSounds>,
+    /// The theme choice on screen, so the game's look can be laid over it again.
+    chosen: Mutex<Option<String>>,
+    match_game: AtomicBool,
 }
 
-/// Connects the window to the themes. Call once on the main thread. `chosen` and `light` come from the
-/// preferences; with nothing chosen (and no `MAKO_LAUNCHER_THEME`) the compiled-in look stays and nothing loads.
-pub fn attach(
-    app: &AppWindow,
-    config_dir: &Path,
-    chosen: Option<&str>,
-    light: bool,
-) -> Arc<Appearance> {
+static CURRENT: OnceLock<Arc<Appearance>> = OnceLock::new();
+
+/// The game has closed and the launcher window is back: show the theme the game uses now.
+pub fn game_exited() {
+    if let Some(appearance) = CURRENT.get() {
+        appearance.reload_game_theme();
+    }
+}
+
+/// Connects the window to the themes. Call once on the main thread. The theme, light mode, matching the game and
+/// the sound volume come from the preferences; with nothing chosen (and no `MAKO_LAUNCHER_THEME`, no matching)
+/// the compiled-in look stays and nothing loads.
+pub fn attach(app: &AppWindow, config_dir: &Path, preferences: &Preferences) -> Arc<Appearance> {
+    let chosen = preferences.launcher_theme.as_deref();
+    let light = preferences.light_launcher;
+    let sounds = UiSounds::new(light, preferences.sound_volume);
+    let cues = app.global::<UiSound>();
+    cues.on_click({
+        let sounds = sounds.clone();
+        move || sounds.play(Cue::Click)
+    });
+    cues.on_hover({
+        let sounds = sounds.clone();
+        move || sounds.play(Cue::Hover)
+    });
     let appearance = Arc::new(Appearance {
         config_dir: config_dir.to_path_buf(),
         themes_dir: config_dir.join(THEMES_DIR),
         window: app.as_weak(),
         generation: Arc::new(AtomicU64::new(0)),
+        sounds,
+        chosen: Mutex::new(None),
+        match_game: AtomicBool::new(preferences.match_game_theme),
     });
+    let _ = CURRENT.set(appearance.clone());
     app.global::<Theme>().set_light(light);
-    if chosen.is_some() || std::env::var_os(ENV).is_some() {
+    if chosen.is_some() || preferences.match_game_theme || std::env::var_os(ENV).is_some() {
         appearance.select(chosen);
     }
     appearance
@@ -453,14 +491,24 @@ impl Appearance {
         let generation = self.generation.fetch_add(1, Ordering::AcqRel) + 1;
         let latest = self.generation.clone();
         let path = self.path_for(chosen);
+        if let Ok(mut shown) = self.chosen.lock() {
+            *shown = chosen.map(str::to_owned);
+        }
+        let game = self.match_game.load(Ordering::Acquire);
         let window = self.window.clone();
+        let sounds = self.sounds.clone();
         std::thread::spawn(move || {
-            let loaded = path
+            let mut loaded = path
                 .as_deref()
                 .and_then(theme_art::load)
                 .unwrap_or_default();
+            if game && let Some(theme) = game_config_dir().and_then(|dir| GameTheme::read(&dir)) {
+                loaded.look = Look::from_theme(&theme.launcher());
+            }
+            let theme_sounds = loaded.sounds.take();
             let _ = window.upgrade_in_event_loop(move |app| {
                 if latest.load(Ordering::Acquire) == generation {
+                    sounds.set_sounds(theme_sounds);
                     loaded.look.apply(&app);
                     theme_art::apply(&app, loaded);
                 }
@@ -470,9 +518,25 @@ impl Appearance {
 
     /// Light mode: no animated scene (and no particles or video in themes that have them).
     pub fn set_light(&self, light: bool) {
+        self.sounds.set_light(light);
         let _ = self
             .window
             .upgrade_in_event_loop(move |app| app.global::<Theme>().set_light(light));
+    }
+
+    pub fn set_sound_volume(&self, volume: u8) {
+        self.sounds.set_volume(volume);
+    }
+
+    /// Match game theme on or off: shows the look at once.
+    pub fn set_match_game(&self, on: bool) {
+        self.match_game.store(on, Ordering::Release);
+        self.reload_game_theme();
+    }
+
+    fn reload_game_theme(&self) {
+        let chosen = self.chosen.lock().ok().and_then(|chosen| chosen.clone());
+        self.select(chosen.as_deref());
     }
 
     /// The installed themes, plus the old `launcher.makotheme` if it is there. Reads files.

@@ -1,4 +1,4 @@
-import { Theme, ThemeArt } from "theme.slint";
+import { Theme, ThemeArt, UiSound, ThemeParticles, ParticleShape, Drift } from "theme.slint";
 import { AccountState, AccountChip, AccountMenu, SignInDialog } from "accounts.slint";
 import { UpdateState, CrashState, PillKind, UpdatePill, UpdateToast, CrashDialog } from "updates.slint";
 import { PlayPage, PlayState } from "pages/play.slint";
@@ -9,27 +9,39 @@ import { PacksPage, PacksState } from "pages/packs.slint";
 import { ServersPage, ServersState, Reach, ServerRow } from "pages/servers.slint";
 import { SettingsPage, SettingsState } from "pages/settings.slint";
 
-export { Theme, ThemeArt, PlayState, AccountState, ServersState, Reach, ServerRow, ModsState, PacksState, ImportState, QuickSetupState, UpdateState, CrashState, PillKind, SettingsState }
+export { Theme, ThemeArt, UiSound, ThemeParticles, ParticleShape, Drift, PlayState, AccountState, ServersState, Reach, ServerRow, ModsState, PacksState, ImportState, QuickSetupState, UpdateState, CrashState, PillKind, SettingsState }
 
 export enum Page { play, mods, packs, servers, settings }
 
 component Brand inherits Rectangle {
     callback clicked;
     property <length> mark-width: 2.5 * Theme.rem;
-    width: mark.width + gap.width + mako.preferred-width + client.preferred-width;
+    property <length> logo-height: 1.75 * Theme.rem;
+    property <length> logo-width: min(6 * Theme.rem, root.logo-height * ThemeArt.logo.width / max(1, ThemeArt.logo.height));
+    property <length> shown-width: ThemeArt.has-logo ? root.logo-width : root.mark-width;
+    width: root.shown-width + gap.width + mako.preferred-width + client.preferred-width;
     accessible-role: button;
     accessible-label: "Mako Launcher home";
     accessible-action-default => { root.clicked(); }
 
-    mark := Image {
+    if !ThemeArt.has-logo: Image {
         x: -1px;
         width: root.mark-width;
         height: root.mark-width * 302 / 462;
         source: @image-url("../../../launcher/assets/mark.svg");
     }
 
+    if ThemeArt.has-logo: Image {
+        x: -1px;
+        y: (root.height - self.height) / 2;
+        width: root.logo-width;
+        height: root.logo-height;
+        source: ThemeArt.logo;
+        image-fit: contain;
+    }
+
     gap := Rectangle {
-        x: mark.x + mark.width;
+        x: root.shown-width - 1px;
         width: 0.875 * Theme.rem;
     }
 
@@ -91,7 +103,8 @@ component NavItem inherits Rectangle {
 
     touch := TouchArea {
         mouse-cursor: pointer;
-        clicked => { root.clicked(); }
+        clicked => { UiSound.click(); root.clicked(); }
+        changed has-hover => { if self.has-hover { UiSound.hover(); } }
     }
 }
 

@@ -176,6 +176,21 @@ pub fn attach(app: &AppWindow, launcher: Handle, appearance: Arc<Appearance>) {
             controller.change(Change::LightLauncher(on));
         }
     });
+    state.on_match_game_toggled({
+        let controller = controller.clone();
+        move |on| {
+            controller.appearance.set_match_game(on);
+            controller.change(Change::MatchGameTheme(on));
+        }
+    });
+    state.on_sound_volume_changed({
+        let controller = controller.clone();
+        move |volume| {
+            let volume = u8::try_from(volume.clamp(0, 100)).unwrap_or(0);
+            controller.appearance.set_sound_volume(volume);
+            controller.change(Change::SoundVolume(volume));
+        }
+    });
     state.on_theme_import({
         let controller = controller.clone();
         move |text| controller.import_theme(text.to_string())
@@ -289,6 +304,8 @@ impl Controller {
                     self.appearance
                         .select(preferences.launcher_theme.as_deref());
                     self.appearance.set_light(preferences.light_launcher);
+                    self.appearance.set_match_game(preferences.match_game_theme);
+                    self.appearance.set_sound_volume(preferences.sound_volume);
                 }
                 self.show_feedback(
                     TONE_ERROR,
@@ -360,6 +377,8 @@ fn apply(app: &AppWindow, model: &Model, with_name: bool) {
     state.set_theme_index(index(model.theme_index));
     state.set_theme_detail(model.theme_detail.as_str().into());
     state.set_light_launcher(model.light_launcher);
+    state.set_match_game_theme(model.match_game_theme);
+    state.set_sound_volume(i32::from(model.sound_volume));
 }
 
 fn strings<'a>(items: impl Iterator<Item = &'a str>) -> ModelRc<SharedString> {

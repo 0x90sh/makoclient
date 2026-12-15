@@ -2,7 +2,7 @@
 //!
 //! Names, defaults and rules come from `mako_launcher_core::preferences`; this module only maps them to controls.
 
-use mako_launcher_core::preferences::{GraphicsApi, Preferences};
+use mako_launcher_core::preferences::{GraphicsApi, MAX_SOUND_VOLUME, Preferences};
 use mako_launcher_core::servers::Saved;
 use mako_launcher_core::update::Channel;
 
@@ -45,6 +45,8 @@ pub struct Model {
     /// Author and tags of the chosen theme.
     pub theme_detail: String,
     pub light_launcher: bool,
+    pub match_game_theme: bool,
+    pub sound_volume: u8,
 }
 
 pub fn api_name(api: GraphicsApi) -> &'static str {
@@ -127,6 +129,8 @@ impl Model {
             theme_index,
             theme_detail,
             light_launcher: preferences.light_launcher,
+            match_game_theme: preferences.match_game_theme,
+            sound_volume: preferences.sound_volume,
         }
     }
 }
@@ -148,6 +152,8 @@ pub enum Change {
     /// An installed theme by file name; `None` is the default look.
     LauncherTheme(Option<String>),
     LightLauncher(bool),
+    MatchGameTheme(bool),
+    SoundVolume(u8),
     /// One switch for everything the game may send on its own. Update checks and the beta access check are not
     /// telemetry and stay as they are.
     SendNothing,
@@ -169,6 +175,8 @@ impl Change {
             Self::Channel(_) => "the update channel",
             Self::LauncherTheme(_) => "the launcher theme",
             Self::LightLauncher(_) => "the light launcher setting",
+            Self::MatchGameTheme(_) => "matching the game theme",
+            Self::SoundVolume(_) => "the sound volume",
             Self::SendNothing => "the privacy settings",
         }
     }
@@ -188,6 +196,10 @@ impl Change {
             Self::Channel(channel) => preferences.update_channel = *channel,
             Self::LauncherTheme(theme) => preferences.launcher_theme.clone_from(theme),
             Self::LightLauncher(on) => preferences.light_launcher = *on,
+            Self::MatchGameTheme(on) => preferences.match_game_theme = *on,
+            Self::SoundVolume(volume) => {
+                preferences.sound_volume = (*volume).min(MAX_SOUND_VOLUME);
+            }
             Self::SendNothing => {
                 preferences.crash_reports = false;
                 preferences.daily_count = false;
@@ -384,5 +396,21 @@ mod tests {
         assert_eq!(back, preferences);
         let old: Preferences = serde_json::from_str(r#"{"player_name":"MakoDev"}"#).unwrap();
         assert_eq!((old.launcher_theme, old.light_launcher), (None, false));
+        assert_eq!((old.match_game_theme, old.sound_volume), (false, 60));
+    }
+
+    #[test]
+    fn game_theme_and_sound_volume_are_saved_and_clamped() {
+        let mut preferences = Preferences::default();
+        assert!(Change::MatchGameTheme(true).changes(&preferences));
+        Change::MatchGameTheme(true).apply(&mut preferences);
+        Change::SoundVolume(30).apply(&mut preferences);
+        let model = Model::build(&preferences, &[], &[]);
+        assert!(model.match_game_theme);
+        assert_eq!(model.sound_volume, 30);
+        assert!(!Change::SoundVolume(30).changes(&preferences));
+        Change::SoundVolume(250).apply(&mut preferences);
+        assert_eq!(preferences.sound_volume, 100);
+        assert!(preferences.validate().is_ok());
     }
 }

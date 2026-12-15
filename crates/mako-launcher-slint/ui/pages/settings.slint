@@ -1,4 +1,4 @@
-import { Theme } from "../theme.slint";
+import { Theme, ThemeArt, UiSound } from "../theme.slint";
 import { ImportList, DialogButton, LinkAction } from "import.slint";
 import { QuickSetupState } from "quick_setup.slint";
 import { UpdateState, PillKind } from "../updates.slint";
@@ -34,6 +34,9 @@ export global SettingsState {
     /// Author and tags of the chosen theme.
     in property <string> theme-detail;
     in property <bool> light-launcher;
+    in property <bool> match-game-theme;
+    /// 0 to 100.
+    in property <int> sound-volume: 60;
     /// What is typed in the "Add a theme" field: a path or a MAKO1. code. Rust clears it after an import.
     in-out property <string> theme-input;
     in property <string> feedback;
@@ -55,6 +58,8 @@ export global SettingsState {
     callback channel-picked(int);
     callback theme-picked(int);
     callback light-toggled(bool);
+    callback match-game-toggled(bool);
+    callback sound-volume-changed(int);
     callback theme-import(string);
 }
 
@@ -159,7 +164,8 @@ component Row inherits Rectangle {
 
     if root.clickable: TouchArea {
         mouse-cursor: pointer;
-        clicked => { root.clicked(); }
+        clicked => { UiSound.click(); root.clicked(); }
+        changed has-hover => { if self.has-hover { UiSound.hover(); } }
     }
 
     if !root.first: Rectangle {
@@ -217,6 +223,71 @@ component ToggleRow inherits Rectangle {
     }
 }
 
+/// A 0 to 100 slider: dragging shows the value, letting go saves it.
+component VolumeSlider inherits Rectangle {
+    in property <int> value;
+    callback released(int);
+    property <bool> dragging;
+    property <int> shown: 0;
+    width: 12 * Theme.rem;
+    height: 2.25 * Theme.rem;
+    accessible-role: slider;
+    accessible-label: "Sound volume";
+    accessible-value: root.value;
+    accessible-value-minimum: 0;
+    accessible-value-maximum: 100;
+    accessible-value-step: 5;
+    accessible-action-increment => { root.released(min(100, root.value + 5)); }
+    accessible-action-decrement => { root.released(max(0, root.value - 5)); }
+
+    Rectangle {
+        x: 0;
+        y: (root.height - self.height) / 2;
+        width: label.x - 0.5 * Theme.rem;
+        height: 6px;
+        border-radius: 3px;
+        background: Theme.surface-3;
+
+        Rectangle {
+            width: parent.width * (root.dragging ? root.shown : root.value) / 100;
+            border-radius: 3px;
+            background: Theme.accent;
+        }
+    }
+
+    label := Text {
+        x: root.width - self.width;
+        width: 2.5 * Theme.rem;
+        height: root.height;
+        text: "\{root.dragging ? root.shown : root.value}%";
+        color: Theme.soft;
+        font-size: 0.8125 * Theme.rem;
+        horizontal-alignment: right;
+        vertical-alignment: center;
+    }
+
+    TouchArea {
+        width: label.x - 0.5 * Theme.rem;
+        mouse-cursor: pointer;
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.down {
+                root.dragging = true;
+            }
+            if root.dragging && (event.kind == PointerEventKind.down || event.kind == PointerEventKind.move) {
+                root.shown = max(0, min(100, round(self.mouse-x / self.width * 100)));
+            }
+            if event.kind == PointerEventKind.up && root.dragging {
+                root.dragging = false;
+                UiSound.click();
+                root.released(root.shown);
+            }
+            if event.kind == PointerEventKind.cancel {
+                root.dragging = false;
+            }
+        }
+    }
+}
+
 component Segmented inherits Rectangle {
     in property <[string]> options;
     in property <int> current;
@@ -255,7 +326,8 @@ component Segmented inherits Rectangle {
 
             touch := TouchArea {
                 mouse-cursor: pointer;
-                clicked => { root.picked(index); }
+                clicked => { UiSound.click(); root.picked(index); }
+                changed has-hover => { if self.has-hover { UiSound.hover(); } }
             }
         }
     }
@@ -795,6 +867,17 @@ export component SettingsPage inherits Rectangle {
                                 overflow: elide;
                             }
                         }
+                        if ThemeArt.has-video: Row {
+                            name: "Video background";
+
+                            Text {
+                                text: "Plays only in the game. The launcher shows the theme's colours.";
+                                color: Theme.muted;
+                                font-size: 0.8125 * Theme.rem;
+                                horizontal-alignment: right;
+                                overflow: elide;
+                            }
+                        }
                         Row {
                             name: "Add a theme";
                             tip: "Type the path of a .makotheme file, for example ~/Downloads/sakura.makotheme, or paste a MAKO1. share code. Press Enter or Import. The theme is added to the list and shown.";
@@ -821,6 +904,25 @@ export component SettingsPage inherits Rectangle {
                             tip: "Turns off the animated scene and any particles or video of a theme, so the launcher uses less CPU and battery.";
                             checked: SettingsState.light-launcher;
                             toggled(on) => { SettingsState.light-toggled(on); }
+                        }
+                        ToggleRow {
+                            name: "Match game theme";
+                            tip: "The launcher colours follow the menu theme and accent colour you use in the game. It updates when the game closes. Pictures and sounds still come from the theme chosen above.";
+                            checked: SettingsState.match-game-theme;
+                            toggled(on) => { SettingsState.match-game-toggled(on); }
+                        }
+                        Row {
+                            name: "Sound volume";
+                            tip: "How loud the click, hover and launch sounds of a theme are. Themes without sounds, and Light launcher, stay silent.";
+
+                            HorizontalLayout {
+                                alignment: end;
+
+                                VolumeSlider {
+                                    value: SettingsState.sound-volume;
+                                    released(volume) => { SettingsState.sound-volume-changed(volume); }
+                                }
+                            }
                         }
                     }
 
