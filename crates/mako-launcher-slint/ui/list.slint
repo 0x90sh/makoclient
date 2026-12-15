@@ -1,4 +1,5 @@
 import { Theme, UiSound } from "theme.slint";
+import { Pressable } from "pressable.slint";
 
 /// One label under a row: a category (blue) or a permission (grey). `title` is the sentence shown for a permission.
 export struct RowTag {
@@ -71,7 +72,7 @@ export component Button inherits Rectangle {
         vertical-alignment: center;
     }
 
-    touch := TouchArea {
+    touch := Pressable {
         enabled: root.enabled;
         mouse-cursor: root.enabled ? pointer : default;
         clicked => { UiSound.click(); root.clicked(); }
@@ -188,7 +189,7 @@ export component Dropdown inherits Rectangle {
             stroke-line-join: round;
         }
 
-        touch := TouchArea {
+        touch := Pressable {
             mouse-cursor: pointer;
             clicked => { popup.show(); }
         }
@@ -222,7 +223,7 @@ export component Dropdown inherits Rectangle {
                         vertical-alignment: center;
                     }
 
-                    option-touch := TouchArea {
+                    option-touch := Pressable {
                         mouse-cursor: pointer;
                         clicked => { root.selected(i); }
                     }

@@ -1,4 +1,5 @@
 import { Theme, UiSound } from "theme.slint";
+import { Pressable } from "pressable.slint";
 
 export enum PillKind { hidden, checking, up-to-date, available, downloading, ready, installing, failed, offline }
 
@@ -126,7 +127,7 @@ export component UpdatePill inherits Rectangle {
                 vertical-alignment: center;
             }
 
-            action-touch := TouchArea {
+            action-touch := Pressable {
                 enabled: UpdateState.action-enabled;
                 mouse-cursor: UpdateState.action-enabled ? pointer : default;
                 clicked => { UpdateState.action(); }
@@ -190,7 +191,7 @@ component DialogButton inherits Rectangle {
         vertical-alignment: center;
     }
 
-    touch := TouchArea {
+    touch := Pressable {
         mouse-cursor: pointer;
         clicked => { UiSound.click(); root.clicked(); }
         changed has-hover => { if self.has-hover { UiSound.hover(); } }
@@ -205,6 +206,7 @@ export component CrashDialog inherits Rectangle {
     }
 
     FocusScope {
+        focus-on-click: false;
         key-pressed(event) => {
             if event.text == Key.Escape {
                 CrashState.close();
@@ -213,130 +215,130 @@ export component CrashDialog inherits Rectangle {
             reject
         }
         init => { self.focus(); }
-    }
 
-    // Holds the report for the Copy button: select all, copy to the system clipboard.
-    clip := TextInput {
-        visible: false;
-        width: 0px;
-        height: 0px;
-        read-only: true;
-        text: CrashState.report;
-    }
-
-    panel := Rectangle {
-        width: min(30 * Theme.rem, root.width - 48px);
-        height: content.preferred-height;
-        x: (root.width - self.width) / 2;
-        y: (root.height - self.height) / 2;
-        background: Theme.surface;
-        border-radius: Theme.radius-lg;
-        drop-shadow-color: #0000008c;
-        drop-shadow-blur: 60px;
-        drop-shadow-offset-y: 24px;
-        accessible-role: groupbox;
-        accessible-label: "The game crashed";
-
-        // Swallows clicks so the backdrop does not close the dialog from inside it.
-        TouchArea { }
-
-        content := VerticalLayout {
-            padding: 1.5 * Theme.rem;
-            padding-top: 1.25 * Theme.rem;
-            spacing: 1 * Theme.rem;
-
-            HorizontalLayout {
-                height: 2.5 * Theme.rem;
-
-                Text {
-                    text: "The game crashed";
-                    color: Theme.text;
-                    font-family: Theme.brand-font;
-                    font-size: 1.5 * Theme.rem;
-                    font-weight: Theme.semibold;
-                    vertical-alignment: center;
-                }
-                Rectangle {
-                    width: 2.5 * Theme.rem;
-                    border-radius: 8px;
-                    background: close-touch.has-hover ? Theme.surface-hover : Theme.surface-3;
-                    accessible-role: button;
-                    accessible-label: "Close crash message";
-                    accessible-action-default => { CrashState.close(); }
-
-                    Path {
-                        x: (parent.width - self.width) / 2;
-                        y: (parent.height - self.height) / 2;
-                        width: Theme.rem;
-                        height: Theme.rem;
-                        viewbox-width: 24;
-                        viewbox-height: 24;
-                        commands: "m6 6 12 12M18 6 6 18";
-                        stroke: close-touch.has-hover ? Theme.text : Theme.soft;
-                        stroke-width: 1.8px * Theme.rem / 24px;
-                        stroke-line-cap: round;
-                    }
-
-                    close-touch := TouchArea {
-                        mouse-cursor: pointer;
-                        clicked => { CrashState.close(); }
-                    }
-                }
-            }
-
-            Text {
-                text: "Mako Client stopped because of an error. A crash report was saved on this device. Tokens and server addresses are removed from it.";
-                color: Theme.soft;
-                font-size: 0.875 * Theme.rem;
-                wrap: word-wrap;
-            }
-
-            Text {
-                text: CrashState.sharing;
-                color: Theme.soft;
-                font-size: 0.875 * Theme.rem;
-                wrap: word-wrap;
-            }
-
-            Text {
-                text: CrashState.file;
-                color: Theme.muted;
-                font-size: 0.8125 * Theme.rem;
-                wrap: word-wrap;
-            }
-
-            if CrashState.status != "": Text {
-                text: CrashState.status;
-                color: Theme.muted;
-                font-size: 0.8125 * Theme.rem;
-                wrap: word-wrap;
-                accessible-role: text;
-            }
-
-            HorizontalLayout {
-                spacing: 0.75 * Theme.rem;
-                padding-top: 0.5 * Theme.rem;
-
-                DialogButton {
-                    label: "Open report";
-                    clicked => { CrashState.open-report(); }
-                }
-                DialogButton {
-                    label: "Copy report";
-                    accent: true;
-                    clicked => {
-                        clip.select-all();
-                        clip.copy();
-                        CrashState.copied();
-                    }
-                }
-            }
+        // Holds the report for the Copy button: select all, copy to the system clipboard.
+        clip := TextInput {
+            visible: false;
+            width: 0px;
+            height: 0px;
+            read-only: true;
+            text: CrashState.report;
         }
 
-        Rectangle {
+        panel := Rectangle {
+            width: min(30 * Theme.rem, root.width - 48px);
+            height: content.preferred-height;
+            x: (root.width - self.width) / 2;
+            y: (root.height - self.height) / 2;
+            background: Theme.surface;
             border-radius: Theme.radius-lg;
-            border-width: 1px;
-            border-color: Theme.edge;
+            drop-shadow-color: #0000008c;
+            drop-shadow-blur: 60px;
+            drop-shadow-offset-y: 24px;
+            accessible-role: groupbox;
+            accessible-label: "The game crashed";
+
+            // Swallows clicks so the backdrop does not close the dialog from inside it.
+            TouchArea { }
+
+            content := VerticalLayout {
+                padding: 1.5 * Theme.rem;
+                padding-top: 1.25 * Theme.rem;
+                spacing: 1 * Theme.rem;
+
+                HorizontalLayout {
+                    height: 2.5 * Theme.rem;
+
+                    Text {
+                        text: "The game crashed";
+                        color: Theme.text;
+                        font-family: Theme.brand-font;
+                        font-size: 1.5 * Theme.rem;
+                        font-weight: Theme.semibold;
+                        vertical-alignment: center;
+                    }
+                    Rectangle {
+                        width: 2.5 * Theme.rem;
+                        border-radius: 8px;
+                        background: close-touch.has-hover ? Theme.surface-hover : Theme.surface-3;
+                        accessible-role: button;
+                        accessible-label: "Close crash message";
+                        accessible-action-default => { CrashState.close(); }
+
+                        Path {
+                            x: (parent.width - self.width) / 2;
+                            y: (parent.height - self.height) / 2;
+                            width: Theme.rem;
+                            height: Theme.rem;
+                            viewbox-width: 24;
+                            viewbox-height: 24;
+                            commands: "m6 6 12 12M18 6 6 18";
+                            stroke: close-touch.has-hover ? Theme.text : Theme.soft;
+                            stroke-width: 1.8px * Theme.rem / 24px;
+                            stroke-line-cap: round;
+                        }
+
+                        close-touch := Pressable {
+                            mouse-cursor: pointer;
+                            clicked => { CrashState.close(); }
+                        }
+                    }
+                }
+
+                Text {
+                    text: "Mako Client stopped because of an error. A crash report was saved on this device. Tokens and server addresses are removed from it.";
+                    color: Theme.soft;
+                    font-size: 0.875 * Theme.rem;
+                    wrap: word-wrap;
+                }
+
+                Text {
+                    text: CrashState.sharing;
+                    color: Theme.soft;
+                    font-size: 0.875 * Theme.rem;
+                    wrap: word-wrap;
+                }
+
+                Text {
+                    text: CrashState.file;
+                    color: Theme.muted;
+                    font-size: 0.8125 * Theme.rem;
+                    wrap: word-wrap;
+                }
+
+                if CrashState.status != "": Text {
+                    text: CrashState.status;
+                    color: Theme.muted;
+                    font-size: 0.8125 * Theme.rem;
+                    wrap: word-wrap;
+                    accessible-role: text;
+                }
+
+                HorizontalLayout {
+                    spacing: 0.75 * Theme.rem;
+                    padding-top: 0.5 * Theme.rem;
+
+                    DialogButton {
+                        label: "Open report";
+                        clicked => { CrashState.open-report(); }
+                    }
+                    DialogButton {
+                        label: "Copy report";
+                        accent: true;
+                        clicked => {
+                            clip.select-all();
+                            clip.copy();
+                            CrashState.copied();
+                        }
+                    }
+                }
+            }
+
+            Rectangle {
+                border-radius: Theme.radius-lg;
+                border-width: 1px;
+                border-color: Theme.edge;
+            }
         }
     }
 }

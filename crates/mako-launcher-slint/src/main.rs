@@ -30,6 +30,7 @@ struct ScreenshotArgs {
     state: Option<String>,
     width: u32,
     height: u32,
+    tabs: u32,
 }
 
 fn main() -> Result<()> {
@@ -48,6 +49,7 @@ fn main() -> Result<()> {
             args.state.as_deref(),
             args.width,
             args.height,
+            args.tabs,
         ),
         None => run_window(),
     }
@@ -111,6 +113,7 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Option<Screensho
     let mut page = Page::Play;
     let mut state = None;
     let mut size = (1180, 780);
+    let mut tabs = 0;
     while let Some(arg) = args.next() {
         let mut value = || args.next().with_context(|| format!("{arg} needs a value"));
         match arg.as_str() {
@@ -126,6 +129,7 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Option<Screensho
             }
             "--state" => state = Some(value()?),
             "--size" => size = parse_size(&value()?)?,
+            "--tab" => tabs = value()?.parse().context("--tab needs a count")?,
             _ => bail!("unknown argument {arg}"),
         }
     }
@@ -135,6 +139,7 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Option<Screensho
         state,
         width: size.0,
         height: size.1,
+        tabs,
     }))
 }
 
@@ -174,6 +179,8 @@ mod tests {
             "running",
             "--size",
             "1280x800",
+            "--tab",
+            "3",
         ]);
         let Ok(Some(parsed)) = parsed else {
             panic!("screenshot arguments were not parsed");
@@ -182,6 +189,7 @@ mod tests {
         assert_eq!(parsed.page, Page::Mods);
         assert_eq!(parsed.state.as_deref(), Some("running"));
         assert_eq!((parsed.width, parsed.height), (1280, 800));
+        assert_eq!(parsed.tabs, 3);
     }
 
     #[test]
@@ -191,5 +199,6 @@ mod tests {
         assert!(args(&["--size", "0x10"]).is_err());
         assert!(args(&["--screenshot"]).is_err());
         assert!(args(&["--other"]).is_err());
+        assert!(args(&["--tab", "x"]).is_err());
     }
 }

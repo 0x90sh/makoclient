@@ -8,6 +8,7 @@ import { ModsPage, ModsState } from "pages/mods.slint";
 import { PacksPage, PacksState } from "pages/packs.slint";
 import { ServersPage, ServersState, Reach, ServerRow } from "pages/servers.slint";
 import { SettingsPage, SettingsState } from "pages/settings.slint";
+import { Pressable } from "pressable.slint";
 
 export { Theme, ThemeArt, UiSound, ThemeParticles, ParticleShape, Drift, PlayState, AccountState, ServersState, Reach, ServerRow, ModsState, PacksState, ImportState, QuickSetupState, UpdateState, CrashState, PillKind, SettingsState }
 
@@ -71,7 +72,7 @@ component Brand inherits Rectangle {
         vertical-alignment: center;
     }
 
-    TouchArea {
+    Pressable {
         mouse-cursor: pointer;
         clicked => { root.clicked(); }
     }
@@ -101,7 +102,7 @@ component NavItem inherits Rectangle {
         animate color { duration: Theme.fast; }
     }
 
-    touch := TouchArea {
+    touch := Pressable {
         mouse-cursor: pointer;
         clicked => { UiSound.click(); root.clicked(); }
         changed has-hover => { if self.has-hover { UiSound.hover(); } }
@@ -357,6 +358,7 @@ export component AppWindow inherits Window {
         }
 
         FocusScope {
+            focus-on-click: false;
             key-pressed(event) => {
                 if event.text == Key.Escape {
                     AccountState.menu-open = false;
@@ -365,11 +367,11 @@ export component AppWindow inherits Window {
                 reject
             }
             init => { self.focus(); }
-        }
 
-        AccountMenu {
-            x: root.width - 138px - 0.25 * Theme.rem - Theme.rem - self.width;
-            y: (title-bar.height + 2.5 * Theme.rem) / 2 + 0.5 * Theme.rem;
+            AccountMenu {
+                x: root.width - 138px - 0.25 * Theme.rem - Theme.rem - self.width;
+                y: (title-bar.height + 2.5 * Theme.rem) / 2 + 0.5 * Theme.rem;
+            }
         }
     }
 
