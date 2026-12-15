@@ -46,8 +46,6 @@ pub struct Look {
     pub run_bottom: u32,
     pub start_top: u32,
     pub start_bottom: u32,
-    pub banner_top: u32,
-    pub banner_mid: u32,
     pub bad: u32,
     pub bad_soft: u32,
     pub surface: u32,
@@ -81,8 +79,6 @@ impl Default for Look {
             run_bottom: 0x11314f,
             start_top: 0x1478e0,
             start_bottom: 0x0f5fbd,
-            banner_top: 0x0a2c5a,
-            banner_mid: 0x0b1d3a,
             bad: 0xff6b78,
             bad_soft: 0xffc4ca,
             surface: 0x0e1116,
@@ -146,8 +142,6 @@ impl Look {
             look.run_bottom = mix(look.accent_deep, look.bg, 0.65);
             look.start_top = mix(look.accent_deep, 0xffffff, 0.05);
             look.start_bottom = mix(look.accent_deep, 0x000000, 0.15);
-            look.banner_top = mix(look.accent_deep, look.bg, 0.62);
-            look.banner_mid = mix(look.accent_deep, look.bg, 0.78);
         }
         look.accent_hover = palette.accent_hover.unwrap_or(look.accent_hover);
         look.accent_bright = palette.accent_bright.unwrap_or(look.accent_bright);
@@ -187,8 +181,6 @@ impl Look {
             ("run-bottom", self.run_bottom),
             ("start-top", self.start_top),
             ("start-bottom", self.start_bottom),
-            ("banner-top", self.banner_top),
-            ("banner-mid", self.banner_mid),
             ("bad", self.bad),
             ("bad-soft", self.bad_soft),
             ("surface", self.surface),
@@ -226,8 +218,6 @@ impl Look {
         theme.set_run_bottom(solid(self.run_bottom));
         theme.set_start_top(solid(self.start_top));
         theme.set_start_bottom(solid(self.start_bottom));
-        theme.set_banner_top(solid(self.banner_top));
-        theme.set_banner_mid(solid(self.banner_mid));
         theme.set_bad(solid(self.bad));
         theme.set_bad_soft(solid(self.bad_soft));
         theme.set_surface(panel(self.surface));

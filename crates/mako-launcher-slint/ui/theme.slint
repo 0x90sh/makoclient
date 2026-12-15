@@ -21,10 +21,6 @@ export global Theme {
     in-out property <color> run-bottom: #11314f;
     in-out property <color> start-top: #1478e0;
     in-out property <color> start-bottom: #0f5fbd;
-    /// The deep blue banner of the Servers page.
-    in-out property <color> banner-top: #0a2c5a;
-    in-out property <color> banner-mid: #0b1d3a;
-    out property <color> idle-dot: #3a4350;
     in-out property <color> good: #45d483;
     in-out property <color> bad: #ff6b78;
     in-out property <color> bad-soft: #ffc4ca;
@@ -93,34 +89,4 @@ export global ThemeArt {
     in property <bool> art-left: false;
     in property <float> art-scale: 1;
     in property <float> art-opacity: 1;
-    /// The theme's own logo, drawn in place of the Mako mark in the title bar.
-    in property <bool> has-logo: false;
-    in property <image> logo;
-    /// True for a theme whose background is a plain colour or a video: the Play page shows the window
-    /// colour (and gradient) instead of the reef scene.
-    in property <bool> plain-background: false;
-    /// True when the theme asks for a video background, which only the game plays.
-    in property <bool> has-video: false;
-}
-
-export enum ParticleShape { none, petals, snow, stars, lilies, bubbles }
-
-/// One particle: where it starts (`x` and `y` as 0 to 1 of the area), its size in pixels, how many seconds
-/// one fall or rise takes, when in that loop it starts, and how far it sways sideways in pixels.
-export struct Drift {
-    x: float,
-    y: float,
-    size: float,
-    seconds: float,
-    offset: float,
-    sway: float,
-}
-
-/// The particles of the active `.makotheme`. Rust fills the pool once when a theme is shown
-/// (`src/theme_particles.rs`); `ui/particles.slint` moves them from one clock.
-export global ThemeParticles {
-    in property <ParticleShape> shape: ParticleShape.none;
-    in property <color> color: #ffffff;
-    in property <float> speed: 1;
-    in property <[Drift]> drifts;
 }

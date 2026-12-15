@@ -9,7 +9,7 @@ use mako_integrated_server::v774::{
 use mako_integrated_server::{GameMode, now_ms};
 use mako_physics_v774::{
     DigBlock, DigState, Direction, InteractionPacket, Interactor, PlayerAttributes, WorldCollider,
-    destroy_progress, raycast_block, view_vector,
+    destroy_progress, raycast_pick_block, view_vector,
 };
 use mako_protocol::v774::entities::serverbound::ContainerClick;
 use mako_protocol::v774::play::clientbound as play_cb;
@@ -30,8 +30,11 @@ const BLOCKS_REPORT: &[u8] = br#"{
     "minecraft:bedrock": {"states": [{"id": 85, "default": true}]}
 }"#;
 
-const ITEMS_REPORT: &[u8] =
-    br#"{"minecraft:dirt": {}, "minecraft:grass_block": {}, "minecraft:stone": {}}"#;
+const ITEMS_REPORT: &[u8] = br#"{
+    "minecraft:dirt": {"components": {"minecraft:item_name": {"translate": "block.minecraft.dirt"}}},
+    "minecraft:grass_block": {"components": {"minecraft:item_name": {"translate": "block.minecraft.grass_block"}}},
+    "minecraft:stone": {"components": {"minecraft:item_name": {"translate": "block.minecraft.stone"}}}
+}"#;
 
 const MENU_HOTBAR_FIRST: usize = 36;
 
@@ -195,7 +198,7 @@ fn straight_down_hit(client: &Client) -> mako_physics_v774::BlockHit {
         client.spawn.position[2],
     ];
     let reach = PlayerAttributes::default().block_interaction_range;
-    raycast_block(
+    raycast_pick_block(
         &WorldCollider::new(&client.world, &registry),
         eye,
         view_vector(client.spawn.yaw, 90.0),
@@ -256,12 +259,16 @@ fn the_survival_inventory_loop_works_over_a_real_tcp_session() {
         .unwrap();
     let grass = DigBlock::new("minecraft:grass_block", None);
     let per_tick = destroy_progress(None, &grass, None, &DigState::default());
-    for packet in interactor.press_attack(None, Some(&hit), false, false, per_tick) {
+    let mut packets = Vec::new();
+    interactor.press_attack(None, Some(&hit), false, false, per_tick, &mut packets);
+    for packet in packets.drain(..) {
         interact(&sender, packet);
     }
     while interactor.digging().is_some() {
         std::thread::sleep(Duration::from_millis(50));
-        for packet in interactor.continue_attack(Some(&hit), false, per_tick) {
+        packets.clear();
+        interactor.continue_attack(Some(&hit), false, per_tick, &mut packets);
+        for packet in packets.drain(..) {
             interact(&sender, packet);
         }
     }

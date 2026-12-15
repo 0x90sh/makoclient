@@ -1,0 +1,75 @@
+{
+  "wire": true,
+  "creative": true,
+  "events": [
+    {
+      "tick": 0,
+      "abilities": {
+        "allow": true,
+        "flying": true
+      },
+      "velocity": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    }
+  ],
+  "blocks": [
+    {
+      "from": [
+        -2,
+        3,
+        1
+      ],
+      "to": [
+        2,
+        3,
+        1
+      ],
+      "state": "minecraft:stone"
+    },
+    {
+      "from": [
+        0,
+        4,
+        1
+      ],
+      "to": [
+        0,
+        4,
+        1
+      ],
+      "state": "minecraft:resin_clump[down=true,east=false,north=false,south=false,up=false,waterlogged=false,west=false]"
+    }
+  ],
+  "steps": [
+    {
+      "ticks": 4,
+      "keys": ""
+    },
+    {
+      "ticks": 1,
+      "keys": "V"
+    },
+    {
+      "ticks": 3,
+      "keys": ""
+    }
+  ],
+  "name": "resin_scan_e4063",
+  "probe": [
+    [
+      0,
+      4,
+      1
+    ]
+  ],
+  "start": {
+    "x": 0.5,
+    "y": 2.4429999999999996,
+    "z": 0.5,
+    "yaw": 0.0,
+    "pitch": 0.0
+  }
+}

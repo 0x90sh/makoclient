@@ -2,7 +2,7 @@ use mako_protocol::v774::configuration::{Registry, RegistryEntry, RegistryTags};
 use mako_protocol::v774::nbt::Nbt;
 use std::collections::HashMap;
 
-use mako_world_v774::{AIR, BlockRegistry, Dimension, ItemRegistry};
+use mako_world_v774::{AIR, BlockRegistry, Dimension, ItemRegistry, placed_block_name};
 
 pub const OVERWORLD: &str = "minecraft:overworld";
 pub const REGISTRY_DIMENSION_TYPE: &str = "minecraft:dimension_type";
@@ -84,10 +84,13 @@ pub fn item_blocks(items: &ItemRegistry, blocks: &BlockRegistry) -> HashMap<i32,
         let Ok(index) = u16::try_from(index) else {
             break;
         };
-        let Some(name) = items.name(index) else {
+        let Some(entry) = items.item(index) else {
             continue;
         };
-        if let Some(state) = blocks.default_state(name)
+        if !entry.is_block_item() {
+            continue;
+        }
+        if let Some(state) = blocks.default_state(placed_block_name(&entry.name))
             && state != AIR
         {
             map.insert(i32::from(index), state);

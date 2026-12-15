@@ -84,6 +84,18 @@ fn strip_minecraft_prefix(name: &str) -> &str {
     name.strip_prefix("minecraft:").unwrap_or(name)
 }
 
+/// The block a block-item places when its item id differs from the block id. These
+/// exceptions are oracle-pinned: `place_redstone`, `place_wheat_seeds` and `place_string`
+/// consume their main-hand item rather than passing to the offhand.
+pub fn placed_block_name(item_name: &str) -> &str {
+    match strip_minecraft_prefix(item_name) {
+        "redstone" => "redstone_wire",
+        "wheat_seeds" => "wheat",
+        "string" => "tripwire",
+        short => short,
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BlockRenderClass {
     Air,
@@ -249,6 +261,14 @@ impl BlockRegistry {
         self.states.get(id as usize)?.as_ref()
     }
 
+    pub fn property(&self, id: BlockState, key: &str) -> Option<&str> {
+        self.state(id)?
+            .properties
+            .iter()
+            .find(|(name, _)| name.as_ref() == key)
+            .map(|(_, value)| value.as_ref())
+    }
+
     pub fn block(&self, id: BlockState) -> Option<&BlockEntry> {
         let info = self.state(id)?;
         self.blocks.get(usize::from(info.block))
@@ -277,6 +297,31 @@ impl BlockRegistry {
 
     pub fn is_air(&self, id: BlockState) -> bool {
         self.render_class(id) == BlockRenderClass::Air
+    }
+
+    /// Whether placement into this state replaces it rather than using the adjacent cell.
+    /// minecraft.wiki/w/Block_properties and minecraft.wiki/w/Block_tag list these
+    /// replaceable blocks; the 1.21.11 oracle pins short grass and one-layer snow in
+    /// `replace_short_grass_stone` and `replace_snow_layer_stone`.
+    pub fn is_replaceable(&self, id: BlockState) -> bool {
+        if self.is_air(id) {
+            return true;
+        }
+        match self.short_name(id) {
+            Some(
+                "water" | "lava" | "bubble_column" | "bush" | "dead_bush" | "fern" | "large_fern"
+                | "fire" | "soul_fire" | "glow_lichen" | "hanging_roots" | "leaf_litter" | "light"
+                | "nether_sprouts" | "red_shrub" | "resin_clump" | "crimson_roots" | "warped_roots"
+                | "seagrass" | "tall_seagrass" | "short_dry_grass" | "short_grass"
+                | "tall_dry_grass" | "structure_void" | "tall_grass" | "vine",
+            ) => true,
+            Some("snow") => self.state(id).is_some_and(|info| {
+                info.properties
+                    .iter()
+                    .any(|(name, value)| name.as_ref() == "layers" && value.as_ref() == "1")
+            }),
+            _ => false,
+        }
     }
 
     pub fn default_state(&self, name: &str) -> Option<BlockState> {
@@ -466,6 +511,27 @@ pub struct ItemEntry {
     pub is_damageable: bool,
     pub tool: Option<Tool>,
     pub components: serde_json::Map<String, serde_json::Value>,
+}
+
+impl ItemEntry {
+    /// Whether the report describes the item form of a block. The generated item report
+    /// names most of those translations `block.minecraft.*`; wheat shows why the registry-name
+    /// match alone is not enough, because its crop block is also `minecraft:wheat` while
+    /// the item translation is `item.minecraft.wheat`. Nether wart and resin clumps are
+    /// pinned exceptions with item translations that place their same-named blocks;
+    /// redstone, wheat seeds and string are pinned exceptions whose block ids differ
+    /// (`place_redstone`, `place_wheat_seeds` and `place_string`).
+    pub fn is_block_item(&self) -> bool {
+        matches!(
+            self.short_name.as_str(),
+            "nether_wart" | "resin_clump" | "redstone" | "wheat_seeds" | "string"
+        ) || self
+            .components
+            .get("minecraft:item_name")
+            .and_then(|name| name.get("translate"))
+            .and_then(serde_json::Value::as_str)
+            .is_some_and(|key| key.starts_with("block.minecraft."))
+    }
 }
 
 #[derive(Debug, Clone, Default)]
@@ -1291,6 +1357,29 @@ mod tests {
         assert_eq!(reg.name(idx), Some("minecraft:stick"));
         assert_eq!(reg.item(idx), Some(reg.by_name("minecraft:stick").unwrap()));
         assert_eq!(reg.by_name("minecraft:missing"), None);
+    }
+
+    #[test]
+    fn block_items_use_translations_and_pinned_exceptions() {
+        let reg = ItemRegistry::from_items_report(
+            br##"{
+                "minecraft:stone": {"components": {"minecraft:item_name": {"translate": "block.minecraft.stone"}}},
+                "minecraft:wheat": {"components": {"minecraft:item_name": {"translate": "item.minecraft.wheat"}}},
+                "minecraft:nether_wart": {"components": {"minecraft:item_name": {"translate": "item.minecraft.nether_wart"}}},
+                "minecraft:resin_clump": {"components": {"minecraft:item_name": {"translate": "item.minecraft.resin_clump"}}},
+                "minecraft:redstone": {"components": {"minecraft:item_name": {"translate": "item.minecraft.redstone"}}},
+                "minecraft:wheat_seeds": {"components": {"minecraft:item_name": {"translate": "item.minecraft.wheat_seeds"}}},
+                "minecraft:string": {"components": {"minecraft:item_name": {"translate": "item.minecraft.string"}}}
+            }"##,
+        )
+        .unwrap();
+        assert!(reg.by_name("stone").unwrap().is_block_item());
+        assert!(!reg.by_name("wheat").unwrap().is_block_item());
+        assert!(reg.by_name("nether_wart").unwrap().is_block_item());
+        assert!(reg.by_name("resin_clump").unwrap().is_block_item());
+        assert!(reg.by_name("redstone").unwrap().is_block_item());
+        assert!(reg.by_name("wheat_seeds").unwrap().is_block_item());
+        assert!(reg.by_name("string").unwrap().is_block_item());
     }
 
     #[test]

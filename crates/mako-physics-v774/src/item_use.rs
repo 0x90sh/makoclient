@@ -24,7 +24,7 @@
 use mako_protocol::v774::entities::serverbound::PlayerAction;
 use mako_protocol::v774::play::BlockPos;
 
-/// Ticks between two use attempts while the key is held (vanilla `rightClickDelay`).
+/// Ticks between two use attempts while the key is held, pinned by the use and shield traces.
 pub const USE_REPEAT_DELAY: u8 = 4;
 
 /// Player Action id for releasing the use key.

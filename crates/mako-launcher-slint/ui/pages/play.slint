@@ -1,5 +1,4 @@
-import { Theme, ThemeArt, ThemeParticles, ParticleShape } from "../theme.slint";
-import { ParticleLayer } from "../particles.slint";
+import { Theme, ThemeArt } from "../theme.slint";
 
 export enum LaunchPhase { idle, starting, running }
 
@@ -670,20 +669,15 @@ export component PlayPage inherits Rectangle {
             vertical-stretch: 1;
             min-height: 17 * Theme.rem;
 
-            if !ThemeArt.has-background && !ThemeArt.plain-background && !Theme.light: ReefScene {
+            if !ThemeArt.has-background && !Theme.light: ReefScene {
                 phase: root.phase;
                 border-radius: Theme.radius-lg;
             }
 
             // Light mode: no animated scene, a flat panel instead.
-            if !ThemeArt.has-background && !ThemeArt.plain-background && Theme.light: Rectangle {
+            if !ThemeArt.has-background && Theme.light: Rectangle {
                 border-radius: Theme.radius-lg;
                 background: Theme.surface-2;
-            }
-
-            if ThemeParticles.shape != ParticleShape.none && !Theme.light: ParticleLayer {
-                border-radius: Theme.radius-lg;
-                awake: PlayState.scene-awake;
             }
 
             // Night falls on the lower edge and the sides, so the controls and the page below read well.

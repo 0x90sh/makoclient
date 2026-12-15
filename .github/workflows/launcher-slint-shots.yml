@@ -59,9 +59,6 @@ jobs:
           for state in import-dialog import-importing import-done import-error import-empty import-hint quick-intro quick-battery quick-running quick-done quick-failed-api quick-error; do
             target/debug/mako-launcher-slint --screenshot "shots/$state.png" --page play --state "$state"
           done
-          for state in themed-petals themed-snow themed-stars themed-lilies themed-bubbles themed-video; do
-            target/debug/mako-launcher-slint --screenshot "shots/play-$state.png" --page play --state "$state"
-          done
           for state in list empty add edit error remove locked; do
             target/debug/mako-launcher-slint --screenshot "shots/servers-$state.png" --page servers --state "$state"
           done

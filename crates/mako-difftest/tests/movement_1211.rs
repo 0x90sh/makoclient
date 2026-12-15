@@ -7,7 +7,7 @@ use mako_physics_v774::{
     Aabb, BlockKind, BlockPhysics, CollisionWorld, EntityUse, Input, InteractionPacket, Interactor,
     ItemCooldowns, ItemUser, MAIN_HAND, MovePacket, OFF_HAND, PickTarget, Player, Pose, Pusher,
     SentState, TickOutput, UseAction, UseContext, UseEffects, UseKey, attack_knocks_back,
-    entity_hit_point, movement_flags, pick_entity, raycast_block, shield_blocks, view_vector,
+    entity_hit_point, movement_flags, pick_entity, raycast_pick_block, shield_blocks, view_vector,
 };
 use mako_protocol::Packet;
 use mako_protocol::v774::entities::serverbound::Interact;
@@ -755,7 +755,7 @@ impl Combat {
             player.position[2],
         ];
         let look = view_vector(player.yaw, player.pitch);
-        let block = raycast_block(world, eye, look, player.attributes.block_interaction_range);
+        let block = raycast_pick_block(world, eye, look, player.attributes.block_interaction_range);
         let block_distance = block.as_ref().map(|hit| {
             let d = [
                 hit.hit[0] - eye[0],
@@ -772,12 +772,14 @@ impl Combat {
             self.targets.iter().copied(),
         );
         let strength = self.interactor.attack_strength(0.5);
-        let packets = self.interactor.press_attack(
+        let mut packets = Vec::new();
+        self.interactor.press_attack(
             entity,
             block.as_ref(),
             step.input.shift,
             player.abilities.instabuild,
             0.0,
+            &mut packets,
         );
         for packet in packets {
             match packet {
@@ -872,7 +874,7 @@ impl Combat {
             player.position[2],
         ];
         let look = view_vector(player.yaw, player.pitch);
-        let block = raycast_block(world, eye, look, player.attributes.block_interaction_range);
+        let block = raycast_pick_block(world, eye, look, player.attributes.block_interaction_range);
         let block_distance = block.as_ref().map(|hit| {
             let d = [
                 hit.hit[0] - eye[0],

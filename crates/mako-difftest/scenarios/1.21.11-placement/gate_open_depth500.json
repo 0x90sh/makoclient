@@ -1,0 +1,71 @@
+{
+ "name": "gate_open_depth500",
+ "wire": true,
+ "start": {
+  "x": -2.5,
+  "y": 4.0,
+  "z": 1.5,
+  "yaw": -90.0,
+  "pitch": 16.0664
+ },
+ "hotbar": [
+  {
+   "slot": 0,
+   "item": "minecraft:stick",
+   "count": 1
+  }
+ ],
+ "blocks": [
+  {
+   "from": [
+    -4,
+    3,
+    -5
+   ],
+   "to": [
+    4,
+    3,
+    4
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    0,
+    4,
+    1
+   ],
+   "to": [
+    0,
+    4,
+    1
+   ],
+   "state": "minecraft:oak_fence_gate[facing=east,in_wall=false,open=true]"
+  }
+ ],
+ "probe": [
+  [
+   0,
+   4,
+   1
+  ]
+ ],
+ "steps": [
+  {
+   "ticks": 3,
+   "keys": ""
+  },
+  {
+   "ticks": 3,
+   "keys": "N"
+  },
+  {
+   "ticks": 1,
+   "keys": "NV"
+  },
+  {
+   "ticks": 7,
+   "keys": "N"
+  }
+ ]
+}

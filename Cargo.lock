@@ -4610,6 +4610,8 @@ version = "0.1.0"
 dependencies = [
  "glam",
  "mako-assets",
+ "mako-client",
+ "mako-integrated-server",
  "mako-inventory",
  "mako-mods",
  "mako-particles",
@@ -4620,6 +4622,7 @@ dependencies = [
  "mako-world",
  "mako-world-v774",
  "serde_json",
+ "tempfile",
 ]
 
 [[package]]

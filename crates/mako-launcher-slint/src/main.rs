@@ -5,7 +5,6 @@ mod launcher;
 mod pages;
 mod screenshot;
 mod theme_art;
-mod theme_particles;
 mod updates;
 
 use anyhow::{Context, Result, bail};

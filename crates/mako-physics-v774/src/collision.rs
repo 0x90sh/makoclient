@@ -2,6 +2,7 @@ use mako_world_v774::{AIR, BlockRegistry, BlockRenderClass, BlockState, BlockSta
 
 use crate::aabb::{Aabb, COLLISION_EPSILON};
 use crate::math::floor_double;
+use crate::pick::{AttachFace, DoorHinge, HorizontalFacing, PickShapeProps, push_pick_boxes};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BlockKind {
@@ -19,6 +20,7 @@ pub enum BlockKind {
     BlueIce,
     SoulSand,
     SoulSoil,
+    Farmland,
     PowderSnow,
     SweetBerryBush,
     Climbable,
@@ -35,6 +37,12 @@ pub struct BlockPhysics {
     pub friction: f32,
     pub speed_factor: f32,
     pub jump_factor: f32,
+}
+
+impl Default for BlockPhysics {
+    fn default() -> Self {
+        Self::AIR
+    }
 }
 
 impl BlockPhysics {
@@ -117,6 +125,36 @@ fn has_solid_cutout_shape(short_name: &str) -> bool {
     .any(|suffix| short_name.ends_with(suffix))
 }
 
+/// Directional properties that affect interaction outlines, parsed once per block state
+/// by [`BlockPhysicsTable`].
+pub fn pick_shape_props(registry: &BlockRegistry, state: BlockState) -> PickShapeProps {
+    let Some(info) = registry.state(state) else {
+        return PickShapeProps::default();
+    };
+    let property = |key: &str| prop_value(info, key);
+    let multiface = registry.short_name(state) == Some("resin_clump");
+    let face_enabled = |key: &str| multiface && property(key) == Some("true");
+    PickShapeProps {
+        facing: property("facing").and_then(HorizontalFacing::parse),
+        top_half: property("half") == Some("top"),
+        open: property("open") == Some("true"),
+        hinge: property("hinge").and_then(DoorHinge::parse),
+        in_wall: property("in_wall") == Some("true"),
+        face: property("face").and_then(AttachFace::parse),
+        powered: property("powered") == Some("true"),
+        ascending: property("shape").is_some_and(|shape| shape.starts_with("ascending")),
+        snow_layers: property("layers")
+            .and_then(|layers| layers.parse().ok())
+            .unwrap_or(0),
+        down: face_enabled("down"),
+        up: face_enabled("up"),
+        north: face_enabled("north"),
+        south: face_enabled("south"),
+        east: face_enabled("east"),
+        west: face_enabled("west"),
+    }
+}
+
 pub fn classify_block(registry: &BlockRegistry, state: BlockState) -> BlockPhysics {
     if state == AIR || registry.is_air(state) {
         return BlockPhysics::AIR;
@@ -192,12 +230,23 @@ pub fn classify_block(registry: &BlockRegistry, state: BlockState) -> BlockPhysi
             kind: BlockKind::SoulSoil,
             ..BlockPhysics::SOLID
         },
+        // `place_wheat_seeds` hits farmland's top at y=0.9375, not the full-block top.
+        "farmland" => BlockPhysics {
+            kind: BlockKind::Farmland,
+            ..BlockPhysics::SOLID
+        },
         "powder_snow" => BlockPhysics {
             kind: BlockKind::PowderSnow,
             ..BlockPhysics::AIR
         },
         "sweet_berry_bush" => BlockPhysics {
             kind: BlockKind::SweetBerryBush,
+            ..BlockPhysics::AIR
+        },
+        // `resin_clump_inside_player` places the clump in the player's own cell; it has no
+        // collision box even though its render-class fallback would otherwise be solid.
+        "resin_clump" => BlockPhysics {
+            kind: BlockKind::Passable,
             ..BlockPhysics::AIR
         },
         "ladder"
@@ -246,15 +295,27 @@ pub fn classify_block(registry: &BlockRegistry, state: BlockState) -> BlockPhysi
 
 /// `classify_block` for every state of one registry, worked out once so a
 /// collision probe is a table read instead of block name matching.
+#[derive(Debug, Clone, Copy, Default)]
+struct BlockStatePhysics {
+    physics: BlockPhysics,
+    pick_props: PickShapeProps,
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct BlockPhysicsTable {
-    states: Vec<BlockPhysics>,
+    states: Vec<BlockStatePhysics>,
 }
 
 impl BlockPhysicsTable {
     pub fn new(registry: &BlockRegistry) -> Self {
         let states = (0..registry.state_count())
-            .map(|state| classify_block(registry, state as BlockState))
+            .map(|state| {
+                let state = state as BlockState;
+                BlockStatePhysics {
+                    physics: classify_block(registry, state),
+                    pick_props: pick_shape_props(registry, state),
+                }
+            })
             .collect();
         Self { states }
     }
@@ -263,8 +324,17 @@ impl BlockPhysicsTable {
     /// built from, and answers for states past the table.
     pub fn get(&self, registry: &BlockRegistry, state: BlockState) -> BlockPhysics {
         match self.states.get(state as usize) {
-            Some(&physics) => physics,
+            Some(&cached) => cached.physics,
             None => classify_block(registry, state),
+        }
+    }
+
+    /// Directional interaction-outline properties of `state`, parsed when the table was
+    /// built rather than again for every raycast cell.
+    pub fn pick_props(&self, registry: &BlockRegistry, state: BlockState) -> PickShapeProps {
+        match self.states.get(state as usize) {
+            Some(&cached) => cached.pick_props,
+            None => pick_shape_props(registry, state),
         }
     }
 }
@@ -281,6 +351,7 @@ pub fn push_block_boxes(physics: BlockPhysics, x: i32, y: i32, z: i32, out: &mut
         | BlockKind::BlueIce
         | BlockKind::SoulSoil => out.push(Aabb::new(bx, by, bz, bx + 1.0, by + 1.0, bz + 1.0)),
         BlockKind::SoulSand => out.push(Aabb::new(bx, by, bz, bx + 1.0, by + 0.875, bz + 1.0)),
+        BlockKind::Farmland => out.push(Aabb::new(bx, by, bz, bx + 1.0, by + 0.9375, bz + 1.0)),
         BlockKind::Honey => out.push(Aabb::new(
             bx + 0.0625,
             by,
@@ -316,6 +387,12 @@ pub trait CollisionWorld {
     fn block_physics(&self, x: i32, y: i32, z: i32) -> BlockPhysics;
 
     fn block_boxes(&self, x: i32, y: i32, z: i32, out: &mut Vec<Aabb>);
+
+    /// Interaction outlines used by the crosshair raycast. Most blocks use their
+    /// collision boxes; shaped or non-colliding blocks override this.
+    fn pick_boxes(&self, x: i32, y: i32, z: i32, out: &mut Vec<Aabb>) {
+        self.block_boxes(x, y, z, out);
+    }
 
     fn is_loaded(&self, chunk_x: i32, chunk_z: i32) -> bool;
 
@@ -366,6 +443,22 @@ impl CollisionWorld for WorldCollider<'_> {
         push_block_boxes(physics, x, y, z, out);
     }
 
+    fn pick_boxes(&self, x: i32, y: i32, z: i32, out: &mut Vec<Aabb>) {
+        let physics = self.block_physics(x, y, z);
+        let Some(state) = self.world.block(x, y, z) else {
+            return;
+        };
+        let Some(entry) = self.registry.block(state) else {
+            push_block_boxes(physics, x, y, z, out);
+            return;
+        };
+        let props = match self.table {
+            Some(table) => table.pick_props(self.registry, state),
+            None => pick_shape_props(self.registry, state),
+        };
+        push_pick_boxes(&entry.short_name, props, physics, x, y, z, out);
+    }
+
     fn is_loaded(&self, chunk_x: i32, chunk_z: i32) -> bool {
         self.world.column(chunk_x, chunk_z).is_some()
     }
@@ -401,6 +494,10 @@ impl<W: CollisionWorld> CollisionWorld for WithEntityBoxes<'_, W> {
                 out.push(*b);
             }
         }
+    }
+
+    fn pick_boxes(&self, x: i32, y: i32, z: i32, out: &mut Vec<Aabb>) {
+        self.world.pick_boxes(x, y, z, out);
     }
 
     fn is_loaded(&self, chunk_x: i32, chunk_z: i32) -> bool {
@@ -648,7 +745,13 @@ mod tests {
                 {"id": 5, "properties": {"type": "bottom"}},
                 {"id": 6, "properties": {"type": "double"}}
             ]},
-            "minecraft:short_grass": {"states": [{"id": 7, "default": true}]}
+            "minecraft:short_grass": {"states": [{"id": 7, "default": true}]},
+            "minecraft:stone_button": {"states": [
+                {"id": 8, "properties": {"face": "floor", "facing": "east", "powered": "true"}}
+            ]},
+            "minecraft:snow": {"states": [
+                {"id": 9, "properties": {"layers": "1"}}
+            ]}
         }"#;
         let reg = BlockRegistry::from_blocks_report(report).unwrap();
         assert_eq!(classify_block(&reg, 0).kind, BlockKind::Air);
@@ -662,6 +765,11 @@ mod tests {
         assert_eq!(classify_block(&reg, 7).kind, BlockKind::Passable);
 
         let table = BlockPhysicsTable::new(&reg);
+        let button = table.pick_props(&reg, 8);
+        assert_eq!(button.face, Some(AttachFace::Floor));
+        assert_eq!(button.facing, Some(HorizontalFacing::East));
+        assert!(button.powered);
+        assert_eq!(table.pick_props(&reg, 9).snow_layers, 1);
         for state in 0..12 {
             assert_eq!(
                 table.get(&reg, state),
