@@ -167,12 +167,13 @@ component Preview inherits Rectangle {
     background: Theme.bg;
     clip: true;
 
-    // Another page: the picture fills the window and the text takes its own colours.
+    // Another page: the picture fills the window (or shows whole, as the theme says) and the text takes its own
+    // colours.
     if root.other-page && ThemeArt.has-background: Image {
         width: parent.width;
         height: parent.height;
         source: ThemeArt.background;
-        image-fit: ImageFit.cover;
+        image-fit: ThemeArt.background-contain ? ImageFit.contain : ImageFit.cover;
     }
     // The top bar's dark glass, as on the real window.
     if root.other-page && ThemeArt.has-background: Rectangle {
@@ -317,6 +318,147 @@ component Preview inherits Rectangle {
     }
 }
 
+/// The framing step for a background picture: the window's shape over the picture. Drag moves the picture, the
+/// wheel or the buttons zoom. "Use this frame" crops the picture to it (Rust, `editor::frame_picture`).
+component FrameDialog inherits Rectangle {
+    background: #000000b0;
+
+    // Takes the clicks and the wheel, so nothing behind reacts.
+    TouchArea {
+        scroll-event(event) => { accept }
+    }
+
+    panel := Rectangle {
+        property <length> view-width: min(root.width - 6 * Theme.rem, 44 * Theme.rem,
+            (root.height - 12 * Theme.rem) * SettingsState.frame-aspect);
+        width: self.view-width + 3 * Theme.rem;
+        height: body.preferred-height;
+        x: (root.width - self.width) / 2;
+        y: (root.height - self.height) / 2;
+        background: Theme.surface;
+        border-radius: Theme.radius-lg;
+        border-width: 1px;
+        border-color: Theme.edge;
+
+        body := VerticalLayout {
+            padding: 1.5 * Theme.rem;
+            spacing: Theme.rem;
+
+            Text {
+                text: "Frame the background";
+                color: Theme.text;
+                font-size: 1.125 * Theme.rem;
+                font-weight: Theme.semibold;
+            }
+            Text {
+                text: "The box is the launcher window. Drag to move the picture; scroll or use the buttons to zoom.";
+                color: Theme.soft;
+                font-size: 0.8125 * Theme.rem;
+                wrap: word-wrap;
+            }
+
+            view := Rectangle {
+                // The picture's size at zoom 1 covers the box; `shown-*` is its size at the chosen zoom.
+                property <float> picture-width: max(1, SettingsState.frame-image.width);
+                property <float> picture-height: max(1, SettingsState.frame-image.height);
+                property <float> cover: max(self.width / 1px / self.picture-width, self.height / 1px / self.picture-height);
+                property <length> shown-width: self.picture-width * self.cover * SettingsState.frame-zoom * 1px;
+                property <length> shown-height: self.picture-height * self.cover * SettingsState.frame-zoom * 1px;
+                property <float> start-x;
+                property <float> start-y;
+
+                // Keeps the centre where the picture still covers the whole box.
+                function clamp-centre() {
+                    SettingsState.frame-x = clamp(SettingsState.frame-x, self.width / self.shown-width / 2, 1 - self.width / self.shown-width / 2);
+                    SettingsState.frame-y = clamp(SettingsState.frame-y, self.height / self.shown-height / 2, 1 - self.height / self.shown-height / 2);
+                }
+                public function zoom-by(factor: float) {
+                    SettingsState.frame-zoom = clamp(SettingsState.frame-zoom * factor, 1, 4);
+                    self.clamp-centre();
+                }
+
+                width: panel.view-width;
+                height: self.width / SettingsState.frame-aspect;
+                clip: true;
+                border-radius: Theme.radius;
+                background: Theme.bg;
+
+                Image {
+                    source: SettingsState.frame-image;
+                    width: view.shown-width;
+                    height: view.shown-height;
+                    x: view.width / 2 - SettingsState.frame-x * view.shown-width;
+                    y: view.height / 2 - SettingsState.frame-y * view.shown-height;
+                }
+                Rectangle {
+                    border-width: 2px;
+                    border-color: Theme.accent;
+                    border-radius: Theme.radius;
+                }
+                drag := TouchArea {
+                    mouse-cursor: self.pressed ? MouseCursor.grabbing : MouseCursor.grab;
+                    pointer-event(event) => {
+                        if event.kind == PointerEventKind.down {
+                            view.start-x = SettingsState.frame-x;
+                            view.start-y = SettingsState.frame-y;
+                        }
+                    }
+                    moved => {
+                        if self.pressed {
+                            SettingsState.frame-x = view.start-x - (self.mouse-x - self.pressed-x) / view.shown-width;
+                            SettingsState.frame-y = view.start-y - (self.mouse-y - self.pressed-y) / view.shown-height;
+                            view.clamp-centre();
+                        }
+                    }
+                    scroll-event(event) => {
+                        view.zoom-by(event.delta-y > 0 ? 1.1 : 1 / 1.1);
+                        accept
+                    }
+                }
+            }
+
+            HorizontalLayout {
+                spacing: 0.5 * Theme.rem;
+
+                DialogButton {
+                    label: "−";
+                    enabled: SettingsState.frame-zoom > 1.001;
+                    clicked => { view.zoom-by(1 / 1.25); }
+                }
+                Text {
+                    text: round(SettingsState.frame-zoom * 100) + " %";
+                    color: Theme.soft;
+                    font-size: 0.875 * Theme.rem;
+                    vertical-alignment: center;
+                    horizontal-alignment: center;
+                    min-width: 3.5 * Theme.rem;
+                }
+                DialogButton {
+                    label: "+";
+                    enabled: SettingsState.frame-zoom < 3.999;
+                    clicked => { view.zoom-by(1.25); }
+                }
+                Rectangle { horizontal-stretch: 1; }
+                DialogButton {
+                    label: "Whole picture";
+                    clicked => {
+                        SettingsState.frame-open = false;
+                        SettingsState.editor-frame-whole();
+                    }
+                }
+                DialogButton {
+                    label: "Use this frame";
+                    accent: true;
+                    clicked => {
+                        SettingsState.frame-open = false;
+                        SettingsState.editor-frame-apply(SettingsState.frame-zoom, SettingsState.frame-x, SettingsState.frame-y);
+                    }
+                }
+            }
+        }
+    }
+}
+
 /// The Theme Studio: a full-page editor over the window. Left, the parts of a theme; right, a live preview. Every
 /// change shows on the whole launcher at once (Rust previews the draft); Save writes a `.makotheme`.
 export component ThemeStudio inherits Rectangle {
@@ -333,7 +475,13 @@ export component ThemeStudio inherits Rectangle {
 
     FocusTrap {
         takes-paste: true;
-        escape => { root.close(); }
+        escape => {
+            if SettingsState.frame-open {
+                SettingsState.frame-open = false;
+            } else {
+                root.close();
+            }
+        }
         paste => { SettingsState.editor-paste-slot(SettingsState.editor-paste-target); }
 
         // Title, the message line and the actions.
@@ -368,6 +516,13 @@ export component ThemeStudio inherits Rectangle {
                     label: "Discard";
                     enabled: SettingsState.editor-previewing;
                     clicked => { SettingsState.editor-discard(); }
+                }
+            }
+            if SettingsState.editor-from-file: VerticalLayout {
+                alignment: center;
+                DialogButton {
+                    label: "Save as new";
+                    clicked => { SettingsState.editor-save-new(SettingsState.editor-name); }
                 }
             }
             VerticalLayout {
@@ -408,6 +563,29 @@ export component ThemeStudio inherits Rectangle {
                         slot-index: i;
                         has-picture: i == 0 ? ThemeArt.has-background : i == 1 ? ThemeArt.has-art : ThemeArt.has-logo;
                         picture: i == 0 ? ThemeArt.background : i == 1 ? ThemeArt.art : ThemeArt.logo;
+
+                        if i == 0 && slot.file != "": HorizontalLayout {
+                            spacing: 0.75 * Theme.rem;
+                            Text {
+                                text: "Shows";
+                                color: Theme.soft;
+                                font-size: 0.8125 * Theme.rem;
+                                vertical-alignment: center;
+                            }
+                            Segmented {
+                                options: ["Filling the window", "Whole"];
+                                current: SettingsState.editor-contain ? 1 : 0;
+                                picked(index) => { SettingsState.editor-fit(index == 1); }
+                            }
+                            Rectangle { horizontal-stretch: 1; }
+                            if SettingsState.editor-can-frame && !SettingsState.editor-contain: VerticalLayout {
+                                alignment: center;
+                                LinkButton {
+                                    label: "Frame…";
+                                    clicked => { SettingsState.editor-frame(); }
+                                }
+                            }
+                        }
 
                         if i == 1 && slot.file != "": HorizontalLayout {
                             spacing: 0.75 * Theme.rem;
@@ -506,7 +684,9 @@ export component ThemeStudio inherits Rectangle {
                         submitted(text) => { SettingsState.editor-save(text); }
                     }
                     Text {
-                        text: "Saved in the launcher's themes and the game's themes folder. The same name replaces the earlier theme.";
+                        text: SettingsState.editor-from-file
+                            ? "Save theme replaces the theme you opened, also under a new name. Save as new keeps it and adds another."
+                            : "Saved in the launcher's themes and the game's themes folder. The same name replaces the earlier theme.";
                         color: Theme.muted;
                         font-size: 0.8125 * Theme.rem;
                         wrap: word-wrap;
@@ -551,5 +731,7 @@ export component ThemeStudio inherits Rectangle {
                 other-page: SettingsState.studio-preview == 1;
             }
         }
+
+        if SettingsState.frame-open: FrameDialog { }
     }
 }

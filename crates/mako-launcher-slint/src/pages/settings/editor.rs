@@ -101,6 +101,13 @@ pub struct Draft {
     pub logo: Option<Picture>,
     /// The colour of text over the picture; `None` lets the launcher pick light or dark.
     pub text: Option<u32>,
+    /// The background shows whole (`fit: contain`) instead of filling the window.
+    pub contain: bool,
+    /// The background as it came in, before it was framed, so it can be framed again.
+    pub background_source: Option<Picture>,
+    /// The file name of the saved theme this draft was opened from. Saving replaces that file, even under a
+    /// new name; `None` saves under a file named after the theme.
+    pub file_id: Option<String>,
 }
 
 impl Default for Draft {
@@ -114,6 +121,9 @@ impl Default for Draft {
             figure_left: false,
             logo: None,
             text: None,
+            contain: false,
+            background_source: None,
+            file_id: None,
         }
     }
 }
@@ -248,6 +258,61 @@ pub fn copied_path(text: &str) -> Option<String> {
         .filter(|path| path.starts_with('/') || path.get(1..2) == Some(":"))
 }
 
+/// The shape of the launcher window the background is framed for (its default size, as in the preview).
+pub const FRAME_ASPECT: f32 = 1180.0 / 780.0;
+/// The most a background can be zoomed in the framing step.
+pub const MAX_ZOOM: f32 = 4.0;
+
+/// Where the background is framed: the zoom (1 shows as much as fits the window's shape) and the centre, 0 to 1
+/// across the picture.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Frame {
+    pub zoom: f32,
+    pub x: f32,
+    pub y: f32,
+}
+
+/// The part of a `width`x`height` picture the frame shows: left, top, width and height in pixels, with the shape
+/// `aspect` and always inside the picture.
+pub fn crop_rect(width: u32, height: u32, aspect: f32, frame: Frame) -> (u32, u32, u32, u32) {
+    let (w, h) = (f64::from(width), f64::from(height));
+    let aspect = f64::from(aspect.max(0.01));
+    let zoom = f64::from(frame.zoom.clamp(1.0, MAX_ZOOM));
+    let view_width = (w.min(h * aspect) / zoom).max(1.0);
+    let view_height = (view_width / aspect).clamp(1.0, h);
+    let view_width = view_width.min(w);
+    let left =
+        (f64::from(frame.x.clamp(0.0, 1.0)) * w - view_width / 2.0).clamp(0.0, w - view_width);
+    let top =
+        (f64::from(frame.y.clamp(0.0, 1.0)) * h - view_height / 2.0).clamp(0.0, h - view_height);
+    // In range: every value lies within the picture's size.
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let px = |value: f64| value.round() as u32;
+    let (left, top) = (px(left), px(top));
+    (
+        left,
+        top,
+        px(view_width).clamp(1, width - left),
+        px(view_height).clamp(1, height - top),
+    )
+}
+
+/// The background cropped to `frame`, in its own format. Reads and re-encodes: call off the main thread.
+pub fn frame_picture(source: &Picture, frame: Frame) -> Result<Picture, String> {
+    let (width, height) = image::ImageReader::new(std::io::Cursor::new(&source.bytes))
+        .with_guessed_format()
+        .ok()
+        .and_then(|reader| reader.into_dimensions().ok())
+        .ok_or("That picture could not be read.")?;
+    let rect = crop_rect(width, height, FRAME_ASPECT, frame);
+    let bytes = crate::picture_clean::crop(&source.bytes, rect)?;
+    Ok(Picture {
+        asset: source.asset.clone(),
+        source: source.source.clone(),
+        bytes,
+    })
+}
+
 impl Draft {
     pub fn slot(&self, slot: Slot) -> Option<&Picture> {
         match slot {
@@ -259,10 +324,26 @@ impl Draft {
 
     pub fn set_slot(&mut self, slot: Slot, picture: Option<Picture>) {
         match slot {
-            Slot::Background => self.picture = picture,
+            Slot::Background => {
+                self.background_source.clone_from(&picture);
+                self.picture = picture;
+            }
             Slot::Figure => self.figure = picture,
             Slot::Logo => self.logo = picture,
         }
+    }
+
+    /// Crops the background to `frame`, from the picture as it came in; `None` puts the whole picture back.
+    pub fn frame_background(&mut self, frame: Option<Frame>) -> Result<(), String> {
+        let source = self
+            .background_source
+            .as_ref()
+            .ok_or("Pick a background picture first.")?;
+        self.picture = Some(match frame {
+            Some(frame) => frame_picture(source, frame)?,
+            None => source.clone(),
+        });
+        Ok(())
     }
 
     /// The name the theme is saved under: the typed one, or "My theme".
@@ -295,7 +376,13 @@ impl Draft {
                     kind: BackgroundKind::Image,
                     file: Some(picture.asset.clone()),
                 }),
-                fit: self.picture.as_ref().map(|_| BackgroundFit::Cover),
+                fit: self.picture.as_ref().map(|_| {
+                    if self.contain {
+                        BackgroundFit::Contain
+                    } else {
+                        BackgroundFit::Cover
+                    }
+                }),
                 art: self.figure.as_ref().map(|figure| LauncherArt {
                     file: figure.asset.clone(),
                     side: if self.figure_left {
@@ -360,6 +447,7 @@ impl Draft {
             .enumerate()
             .min_by(|(_, a), (_, b)| (a.1 - radius).abs().total_cmp(&(b.1 - radius).abs()))
             .map_or(DEFAULT_STYLE, |(index, _)| index);
+        let background_picture = picture(Slot::Background, background)?;
         Ok(Self {
             name: theme.name.clone(),
             accent: launcher
@@ -368,7 +456,14 @@ impl Draft {
                 .or(theme.accent)
                 .unwrap_or(SWATCHES[0]),
             style,
-            picture: picture(Slot::Background, background)?,
+            background_source: background_picture.clone(),
+            picture: background_picture,
+            contain: launcher.fit == Some(BackgroundFit::Contain),
+            file_id: path
+                .file_name()
+                .and_then(|name| name.to_str())
+                .filter(|name| mako_mods::active_theme::theme_id_valid(name))
+                .map(str::to_owned),
             figure: picture(
                 Slot::Figure,
                 launcher.art.as_ref().map(|art| art.file.as_str()),
@@ -404,6 +499,76 @@ impl Draft {
 mod tests {
     use super::*;
     use std::io::Cursor;
+
+    #[test]
+    fn the_frame_stays_inside_the_picture_and_keeps_the_window_shape() {
+        let centre = Frame {
+            zoom: 1.0,
+            x: 0.5,
+            y: 0.5,
+        };
+        // A wide picture: full height, the window's shape, in the middle.
+        let (left, top, width, height) = crop_rect(3000, 1000, 1.5, centre);
+        assert_eq!((top, height), (0, 1000));
+        assert_eq!(width, 1500);
+        assert_eq!(left, 750);
+        // Zoomed twice at the far right corner: half the size, against the edges.
+        let corner = Frame {
+            zoom: 2.0,
+            x: 1.0,
+            y: 1.0,
+        };
+        assert_eq!(crop_rect(3000, 1000, 1.5, corner), (2250, 500, 750, 500));
+        // A tall picture at zoom 1: full width.
+        let (left, _, width, height) = crop_rect(1000, 3000, 1.5, centre);
+        assert_eq!((left, width, height), (0, 1000, 667));
+        // Out-of-range input is clamped, never outside the picture.
+        let wild = Frame {
+            zoom: 99.0,
+            x: -5.0,
+            y: 7.0,
+        };
+        let (left, top, width, height) = crop_rect(10, 10, 1.5, wild);
+        assert!(left + width <= 10 && top + height <= 10 && width >= 1 && height >= 1);
+    }
+
+    #[test]
+    fn framing_crops_from_the_picture_as_it_came_in() {
+        let mut draft = Draft::default();
+        assert!(draft.frame_background(None).is_err());
+        let bytes = {
+            let mut out = Vec::new();
+            image::RgbImage::new(300, 100)
+                .write_to(&mut Cursor::new(&mut out), image::ImageFormat::Png)
+                .unwrap();
+            out
+        };
+        draft.set_slot(
+            Slot::Background,
+            Some(Picture {
+                asset: "background.png".into(),
+                source: "wide.png".into(),
+                bytes,
+            }),
+        );
+        let frame = Frame {
+            zoom: 2.0,
+            x: 0.5,
+            y: 0.5,
+        };
+        draft.frame_background(Some(frame)).unwrap();
+        let framed = image::load_from_memory(&draft.picture.as_ref().unwrap().bytes).unwrap();
+        assert_eq!((framed.width(), framed.height()), (76, 50));
+        // Framing again starts from the whole picture, not the cropped one.
+        draft.frame_background(None).unwrap();
+        let whole = image::load_from_memory(&draft.picture.as_ref().unwrap().bytes).unwrap();
+        assert_eq!(whole.width(), 300);
+        draft.contain = true;
+        assert_eq!(
+            draft.theme().launcher.unwrap().fit,
+            Some(BackgroundFit::Contain)
+        );
+    }
 
     #[test]
     fn a_copied_file_is_found_in_clipboard_text() {
@@ -463,6 +628,9 @@ mod tests {
             figure_left: true,
             logo: None,
             text: Some(TEXT_DARK),
+            contain: true,
+            background_source: None,
+            file_id: None,
         };
         let (bytes, _) = draft.file().unwrap();
         let dir = tempfile::tempdir().unwrap();
@@ -474,6 +642,9 @@ mod tests {
         assert_eq!(opened.style, 2);
         assert!(opened.figure_left);
         assert_eq!(opened.text, Some(TEXT_DARK));
+        assert!(opened.contain);
+        assert_eq!(opened.file_id.as_deref(), Some("night.makotheme"));
+        assert_eq!(opened.background_source, opened.picture);
         assert_eq!(opened.picture.unwrap().asset, "background.png");
         assert!(opened.figure.is_some() && opened.logo.is_none());
         assert!(Draft::from_file(&dir.path().join("missing.makotheme")).is_err());
@@ -511,6 +682,9 @@ mod tests {
                 bytes: png(),
             }),
             text: Some(TEXT_DARK),
+            contain: false,
+            background_source: None,
+            file_id: None,
         };
         let (bytes, bundle) = draft.file().unwrap();
         let theme = ModTheme::from_file_bytes(&bytes).unwrap();

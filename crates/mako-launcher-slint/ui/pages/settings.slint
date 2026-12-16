@@ -119,6 +119,25 @@ export global SettingsState {
     in-out property <int> editor-paste-target: 0;
     callback editor-clear-slot(int);
     callback editor-figure-side(bool);
+    /// The background fills the window (cover) or shows whole (contain).
+    in property <bool> editor-contain;
+    callback editor-fit(bool);
+    /// The background picture can be framed again (it came in through the studio, not only from a file).
+    in property <bool> editor-can-frame;
+    /// The framing step for the background: open, the picture as it came in, the window's shape, and the zoom
+    /// (1 to 4) and centre (0 to 1 across the picture) the player chose.
+    in-out property <bool> frame-open;
+    in property <image> frame-image;
+    in property <float> frame-aspect: 1180 / 780;
+    in-out property <float> frame-zoom: 1;
+    in-out property <float> frame-x: 0.5;
+    in-out property <float> frame-y: 0.5;
+    /// Opens the framing step again for the background in the draft.
+    callback editor-frame();
+    /// Crops the background to the chosen frame.
+    callback editor-frame-apply(float, float, float);
+    /// Keeps the whole background picture, uncropped.
+    callback editor-frame-whole();
     callback editor-text-picked(int);
     callback editor-text-hex-submitted(string);
     callback studio-opened();
@@ -129,6 +148,10 @@ export global SettingsState {
     callback editor-hex-submitted(string);
     callback editor-style-picked(int);
     callback editor-save(string);
+    /// Save as a new theme, keeping the one the draft was opened from.
+    callback editor-save-new(string);
+    /// The draft was opened from a saved theme: Save replaces that file.
+    in property <bool> editor-from-file;
     callback editor-discard();
 }
 

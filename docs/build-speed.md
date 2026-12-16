@@ -87,3 +87,60 @@ Result in `release-fast` (user CPU seconds for one added function; two runs each
 That is inside the noise: moving 11 % of the lines out cannot show here, because the optimizer
 still redoes most of what is left. The step is a base for the next ones and keeps the
 survival tests in their own test binary. The gains should come with steps 2 to 4.
+
+## Step 4: `mako-client-base` and `mako-client-v774` (2026-12-17, #387)
+
+Crate order is now `mako-client-base` (about 29,000 lines: settings, key binds, fonts and text, widgets,
+chat, the HUD and its mods, screenshots, demo world, skins, items, mod glue) <- `mako-client-v774`
+(the 35 `v774_*` modules, about 32,000 lines) <- `mako-client` (the shell: app, snapshot, menu, mod
+menu, net, sandbox, bot, ...). The old paths are re-exported from `mako-client`.
+
+Rules for new code:
+- A new `v774_*` module goes into `crates/mako-client-v774/src/` and is listed in its `lib.rs`, not
+  into `mako-client` (a file added to `mako-client/src` with a `v774_` name keeps working only as a
+  shell module such as `v774_bot`, which needs the items it uses to be `pub`).
+- Things the base needs from the shell must be moved down, not imported back. Back-edges that had to be
+  cut: `net::{Target, UiEvent, parse_uuid}` (now `net_types`), block outline picking and `attack_targets`
+  (`picking`), `options_path` and `wheel_notches` (`wheel`), `friendly_connect_error` (`connect_error`),
+  the badge generation counter (`owner_badge`).
+- Visibility in the two crates is `pub`, not `pub(crate)`; test-only helpers that shell tests use are
+  normal `pub fn`s.
+
+Timings, `build -p mako-client --profile release-fast`, wall seconds after adding one function, three
+runs each, on the shared build container while other agents built (load 6 to 22, so the spread is
+large; it never went below 6):
+
+| Edit in | Before (one crate) | After |
+|---|---|---|
+| `v774_player.rs` | 58, 56, 16 | 25, 89, 16 |
+| `app.rs` | 88, 20, 40 | 29, 131, 4.5 |
+
+Median v774 edit 56 s before, 25 s after; median `app.rs` edit 40 s before, 29 s after. The runs are
+too noisy to claim a precise gain; a rerun on a quiet container (load under 2) is still needed.
+Step 1 and step 4 together take about 80,000 of 153,000 lines out of the shell crate.
+
+Next: store and cosmetics, then mod menu and `peakstone_mods` (about 18,000 lines), then screenshots,
+packs and telemetry.
+
+Second timing run (2026-12-17, after step 5, same method, wall seconds, three runs each). The container
+was never under load 3 while the runs went (load 4 to 15), so only the runs at load 6 or less are
+comparable:
+
+| Edit in | Before, load 6 or less | After, load 6 or less | Runs at higher load (before / after) |
+|---|---|---|---|
+| `v774_player.rs` | 8 | 5, 8 (and 51 on the first run after the warm build) | 18, 63 / none |
+| `app.rs` | 14 | 6, 6, 5 | 60, 70 / none |
+
+So with little else running, a one-line edit takes about 5 to 8 s after the split against 8 to 14 s
+before; with other builds running both sides swing between 5 s and over a minute. That is a gain of
+roughly a third to a half, not yet a measurement to quote to the second.
+
+## Step 5: `mako-client-cosmetics` (2026-12-17, #411)
+
+`store`, `cosmetics`, `cosmetics_sync`, `coins`, `coin_pill`, `cape_cloth` and `model_cosmetics`
+(3,400 lines, with the cape pictures in `crates/mako-client-cosmetics/assets/capes`) moved above the base
+crate. `cape_catalog` and `catalog_icons` stay in the shell because they need `menu` and `importer`.
+`mod_menu` and `theme_share` stay until the theme work settles. The same PR made
+`mako-sysmem`'s `lower()` skip a thread that is already nicer than the target: the test
+`a_thread_can_lower_itself` failed only under `nice -n 10` (pve-cargo) because raising a priority needs
+`CAP_SYS_NICE`; it was never flaky and passes on CI.

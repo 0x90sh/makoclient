@@ -440,9 +440,7 @@ pub fn creators() -> Arc<[Creator]> {
 
 impl CapeChoice {
     pub const NONE: Self = Self(0);
-    #[cfg(test)]
     pub const MAKO_BETA: Self = Self(1);
-    #[cfg(test)]
     pub const CONTRIBUTOR: Self = Self(2);
 
     pub fn listed() -> Arc<[Self]> {

@@ -4446,6 +4446,7 @@ impl App {
             brightness: self.brightness_at(eye),
             yaw_degrees: 180.0 - self.camera.yaw.to_degrees(),
             pitch_degrees: -self.camera.pitch.to_degrees(),
+            alpha: mako_render::water_overlay::OVERLAY_ALPHA,
         })
     }
 
