@@ -12,6 +12,7 @@ use crate::config::{
     valid_peakstone_id, write_atomically,
 };
 use crate::launcher_theme::{AssetKind, LauncherTheme, MAX_ASSETS};
+use crate::picture_meta::strip_metadata;
 use crate::{CROSSHAIR_GRID, CrosshairPixels, MenuTheme, ModConfig, Placement, Wallpaper};
 
 pub const THEME_VERSION: u32 = 1;
@@ -74,6 +75,8 @@ pub enum ThemeError {
     MissingAsset(String),
     #[error("the file \"{0}\" is larger than allowed")]
     AssetTooLarge(String),
+    #[error("the picture \"{0}\" is not a working PNG, JPEG or WebP file")]
+    BadPicture(String),
     #[error("the file \"{0}\" does not match its checksum")]
     AssetHashMismatch(String),
     #[error("cannot read or write the theme: {0}")]
@@ -497,6 +500,7 @@ impl Theme {
         assets: &BTreeMap<String, Vec<u8>>,
     ) -> Result<Vec<u8>, ThemeError> {
         let mut hashes = BTreeMap::new();
+        let mut cleaned = BTreeMap::new();
         for (kind, name) in self.asset_refs() {
             let bytes = assets
                 .get(name)
@@ -504,7 +508,15 @@ impl Theme {
             if bytes.len() as u64 > kind.max_bytes() {
                 return Err(ThemeError::AssetTooLarge(name.to_string()));
             }
-            hashes.insert(name.to_string(), sha256_hex(bytes));
+            // A picture never carries its EXIF, XMP or text into a theme file (a photo's GPS position).
+            if kind.is_picture() {
+                let stripped =
+                    strip_metadata(bytes).map_err(|_| ThemeError::BadPicture(name.to_string()))?;
+                hashes.insert(name.to_string(), sha256_hex(&stripped.bytes));
+                cleaned.insert(name, stripped.bytes);
+            } else {
+                hashes.insert(name.to_string(), sha256_hex(bytes));
+            }
         }
         let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
         let options = zip::write::SimpleFileOptions::default();
@@ -512,7 +524,7 @@ impl Theme {
         zip.write_all(self.json_with_assets(&hashes).as_bytes())?;
         for name in hashes.keys() {
             zip.start_file(format!("{ASSET_DIR}{name}"), options)?;
-            zip.write_all(&assets[name])?;
+            zip.write_all(cleaned.get(name.as_str()).unwrap_or(&assets[name]))?;
         }
         Ok(zip.finish()?.into_inner())
     }
@@ -1039,8 +1051,62 @@ mod tests {
             "launch.ogg",
         ]
         .into_iter()
-        .map(|name| (name.to_string(), format!("data of {name}").into_bytes()))
+        .map(|name| {
+            let data = format!("data of {name}").into_bytes();
+            let data = if name.ends_with(".png") {
+                crate::picture_meta::fixtures::clean_png(&data)
+            } else {
+                data
+            };
+            (name.to_string(), data)
+        })
         .collect()
+    }
+
+    #[test]
+    fn a_written_theme_never_holds_picture_metadata() {
+        use crate::picture_meta::fixtures::{GPS_MARK, clean_png, jpeg, png, webp};
+        let contains = |haystack: &[u8], needle: &[u8]| {
+            haystack
+                .windows(needle.len())
+                .any(|window| window == needle)
+        };
+        for (file, picture) in [
+            ("bg.png", png(b"pixels")),
+            ("bg.jpg", jpeg(1)),
+            ("bg.webp", webp(1)),
+        ] {
+            let (theme, _) = Theme::parse(&with(json!({ "launcher": {
+                "background": { "kind": "image", "file": file },
+                "logo": "logo.png",
+                "art": { "file": "art.webp" }
+            }})))
+            .unwrap();
+            let assets = BTreeMap::from([
+                (file.to_string(), picture),
+                ("logo.png".to_string(), png(b"logo")),
+                ("art.webp".to_string(), webp(1)),
+            ]);
+            let bytes = theme.to_file_bytes_with_assets(&assets).unwrap();
+            let bundle = ThemeBundle::from_bytes(bytes).unwrap();
+            for name in [file, "logo.png", "art.webp"] {
+                let asset = bundle.asset(name).unwrap();
+                assert!(!contains(&asset, GPS_MARK), "{name}");
+                assert!(!crate::picture_meta::strip_metadata(&asset).unwrap().removed);
+            }
+            assert_eq!(bundle.asset("logo.png").unwrap(), clean_png(b"logo"));
+        }
+    }
+
+    #[test]
+    fn a_picture_that_is_not_one_is_refused() {
+        let (theme, _) =
+            Theme::parse(&with(json!({ "launcher": { "logo": "logo.png" } }))).unwrap();
+        let assets = BTreeMap::from([("logo.png".to_string(), b"<svg/>".to_vec())]);
+        assert!(matches!(
+            theme.to_file_bytes_with_assets(&assets),
+            Err(ThemeError::BadPicture(name)) if name == "logo.png"
+        ));
     }
 
     fn launcher_theme() -> Theme {
@@ -1134,7 +1200,10 @@ mod tests {
             assert_eq!(&bundle.asset(name).unwrap(), asset);
         }
         let mut changed = assets.clone();
-        changed.insert("bg.png".into(), b"swapped after load".to_vec());
+        changed.insert(
+            "bg.png".into(),
+            crate::picture_meta::fixtures::clean_png(b"swapped after load"),
+        );
         let swapped = theme.to_file_bytes_with_assets(&changed).unwrap();
         std::fs::write(&path, swapped).unwrap();
         assert!(matches!(

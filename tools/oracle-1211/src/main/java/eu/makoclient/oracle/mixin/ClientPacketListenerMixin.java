@@ -2,7 +2,14 @@ package eu.makoclient.oracle.mixin;
 
 import eu.makoclient.oracle.Oracle;
 import net.minecraft.client.multiplayer.ClientPacketListener;
+import net.minecraft.network.protocol.game.ClientboundContainerClosePacket;
+import net.minecraft.network.protocol.game.ClientboundContainerSetContentPacket;
+import net.minecraft.network.protocol.game.ClientboundContainerSetDataPacket;
+import net.minecraft.network.protocol.game.ClientboundContainerSetSlotPacket;
+import net.minecraft.network.protocol.game.ClientboundOpenScreenPacket;
+import net.minecraft.network.protocol.game.ClientboundSetCursorItemPacket;
 import net.minecraft.network.protocol.game.ClientboundSetEntityMotionPacket;
+import net.minecraft.network.protocol.game.ClientboundSetPlayerInventoryPacket;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -18,5 +25,40 @@ public abstract class ClientPacketListenerMixin {
 	@Inject(method = "handleSetEntityMotion", at = @At("TAIL"))
 	private void makoOracleAfterMotion(ClientboundSetEntityMotionPacket packet, CallbackInfo ci) {
 		Oracle.get().afterMotion();
+	}
+
+	@Inject(method = "handleContainerContent", at = @At("HEAD"))
+	private void makoOracleContent(ClientboundContainerSetContentPacket packet, CallbackInfo ci) {
+		Oracle.get().received("container_set_content", packet);
+	}
+
+	@Inject(method = "handleContainerSetSlot", at = @At("HEAD"))
+	private void makoOracleSlot(ClientboundContainerSetSlotPacket packet, CallbackInfo ci) {
+		Oracle.get().received("container_set_slot", packet);
+	}
+
+	@Inject(method = "handleSetCursorItem", at = @At("HEAD"))
+	private void makoOracleCursor(ClientboundSetCursorItemPacket packet, CallbackInfo ci) {
+		Oracle.get().received("set_cursor_item", packet);
+	}
+
+	@Inject(method = "handleSetPlayerInventory", at = @At("HEAD"))
+	private void makoOraclePlayerInventory(ClientboundSetPlayerInventoryPacket packet, CallbackInfo ci) {
+		Oracle.get().received("set_player_inventory", packet);
+	}
+
+	@Inject(method = "handleOpenScreen", at = @At("HEAD"))
+	private void makoOracleOpen(ClientboundOpenScreenPacket packet, CallbackInfo ci) {
+		Oracle.get().received("open_screen", packet);
+	}
+
+	@Inject(method = "handleContainerClose", at = @At("HEAD"))
+	private void makoOracleClose(ClientboundContainerClosePacket packet, CallbackInfo ci) {
+		Oracle.get().received("container_close", packet);
+	}
+
+	@Inject(method = "handleContainerSetData", at = @At("HEAD"))
+	private void makoOracleData(ClientboundContainerSetDataPacket packet, CallbackInfo ci) {
+		Oracle.get().received("container_set_data", packet);
 	}
 }

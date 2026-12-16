@@ -1,5 +1,6 @@
 {
  "name": "eat_sneak_strafe",
+ "wire": true,
  "start": {
   "x": 0.5,
   "y": 4.0,

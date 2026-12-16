@@ -155,7 +155,11 @@ export global ThemeArt {
     in property <bool> custom-text;
     in property <color> custom-colour: #ffffff;
     out property <Ink> custom-ink: { text: custom-colour, soft: custom-colour, muted: custom-colour.with-alpha(0.85) };
-    out property <Ink> bar: !behind ? normal-ink : custom-text ? custom-ink : bar-dark ? dark-ink : light-ink;
+    /// Over a picture the top bar is dark glass with light text (`contrast::BAR_GLASS`).
+    out property <float> bar-glass: 0.4;
+    /// The BETA badge's accent reads on the bar; otherwise it takes the bar's text colour.
+    in property <bool> badge-reads: true;
+    out property <Ink> bar: !behind ? normal-ink : light-ink;
     out property <Ink> header: !behind ? normal-ink : custom-text ? custom-ink : header-dark ? dark-ink : light-ink;
     out property <Ink> side: !behind ? normal-ink : custom-text ? custom-ink : side-dark ? dark-ink : light-ink;
     out property <Ink> main: !behind ? normal-ink : custom-text ? custom-ink : main-dark ? dark-ink : light-ink;
@@ -191,4 +195,35 @@ export global Tip {
     in-out property <string> text;
     in-out property <length> x;
     in-out property <length> y;
+}
+
+/// Text over a theme picture: wraps the text and, only where the picture is too busy for 4.5:1, puts a small
+/// soft shade just around it (never a wash over the picture). `dark` and `strength` come from the area's
+/// `ThemeArt.*-dark` and `*-scrim`. The shade reaches past the text by `pad-x` and `pad-y`, so the layout does
+/// not move when it shows.
+export component Shade inherits Rectangle {
+    in property <bool> dark;
+    in property <float> strength;
+    in property <length> pad-x: 0.5 * Theme.rem;
+    in property <length> pad-y: 0.25 * Theme.rem;
+    /// For text at a clipped edge: the shade stays inside, and while it shows the text moves in by `pad-x`.
+    in property <bool> inset;
+    property <bool> shown: ThemeArt.behind && root.strength > 0.01;
+    property <length> inner: root.inset && root.shown ? root.pad-x : 0px;
+
+    Rectangle {
+        x: root.inset ? 0px : -root.pad-x;
+        y: -root.pad-y;
+        width: root.width + (root.inset ? 0px : 2 * root.pad-x);
+        height: root.height + 2 * root.pad-y;
+        visible: root.shown;
+        background: (root.dark ? white : black).with-alpha(min(0.6, root.strength));
+        border-radius: 0.5 * Theme.rem;
+    }
+
+    HorizontalLayout {
+        padding-left: root.inner;
+        padding-right: root.inner;
+        @children
+    }
 }

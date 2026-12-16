@@ -773,4 +773,24 @@ Picture slots, all from the existing `.makotheme` format: **Background** (`launc
 
 Text over the picture: Auto (the contrast picker above), Light, Dark or a custom `#rrggbb`. This is the new optional `launcher.palette.picture_text` field; older launchers ignore it. A set colour is kept as is, and the scrim still goes behind it where it would fall under 4.5:1.
 
+Pictures are cleaned before they go into a theme (see "theme pictures without metadata" below). Code: `ui/studio.slint`, `src/pages/settings/editor.rs`; screenshot states `--page settings --state studio`, `studio-simple`, `studio-other`.
+
+## Slint launcher: theme pictures without metadata (2026-12-16)
+
+No picture in a `.makotheme` carries metadata, so a phone photo's GPS position never ends up in a shared theme.
+
+- `mako_mods::picture_meta::strip_metadata` walks the container without decoding anything and copies the image data byte for byte. JPEG keeps JFIF (APP0), the ICC profile (APP2 `ICC_PROFILE`), Adobe (APP14) and the image segments; it drops EXIF and XMP (APP1), IPTC (APP13), every other APPn, comments, and anything after the end marker (a phone's extra depth or HDR pictures). PNG drops `eXIf`, `tEXt`, `iTXt`, `zTXt` and anything after `IEND`. WebP drops the `EXIF` and `XMP ` chunks and clears their flags in `VP8X`. It also returns the EXIF orientation it found.
+- The theme writer (`Theme::to_file_bytes_with_assets`) strips every image, logo and art asset, so every theme file the code writes is clean. A picture asset that is not a working PNG, JPEG or WebP is refused (`ThemeError::BadPicture`).
+- The launcher (`src/picture_clean.rs`) also turns and shrinks. A picture whose EXIF orientation is not upright is decoded, turned and saved again in its own format, so it does not come out sideways once the tag is gone. A picture over 2560x1440 is also shrunk to fit and saved again (a tall one fits 1440x2560). JPEG is saved at quality 90; PNG and WebP are saved losslessly. The ICC profile is kept. Everything else keeps its bytes. The Theme Studio opens files up to 40 MB; the result must fit the 8 MB asset limit.
+- Importing a theme from someone else (a path to a `.makotheme`) cleans each picture the same way and writes the file again before it is installed. Themes that were already in the themes folder before this change keep their pictures until they are saved or imported again. The game's theme list only reads the accent and menu look, not the pictures.
+
 Not done: pictures are stored byte for byte. The code has no helper to strip EXIF data or downscale large pictures, so a phone photo keeps its EXIF block (including any location) and its full size, up to the 8 MB limit. Code: `ui/studio.slint`, `src/pages/settings/editor.rs`; screenshot states `--page settings --state studio`, `studio-simple`, `studio-other`.
+
+## Slint launcher: picture look without a wash (2026-12-16)
+
+After the founder's try with a bright landscape: the picture now shows as it is. There is no scrim over whole areas any more.
+
+- Top bar: over a picture it is dark glass (black at `contrast::BAR_GLASS` = 0.4, the same value as `ThemeArt.bar-glass`), darker only where the picture is too bright for light text, which the bar always uses. The BETA badge and the CLIENT word keep the accent when it reaches 4.5:1 on the bar (`ThemeArt.badge-reads`, worked out with the bar), otherwise they take the bar's text colour.
+- Page text: the areas still pick light or dark text from the picture. Where that is under 4.5:1, only the text gets a small rounded shade (`Shade` in `ui/theme.slint`, at most 60%): the Settings title, the Settings menu, section titles, the Mods and Packs counts, the filter labels, the Packs title, page number and note, and the footer texts. Cards and list rows stay solid. The header area is the left 40rem under the bar (the title), and the menu area is the menu's own height, so a bright sun at the right or a dark foreground below does not count. The even-out step between areas is gone.
+- "Light launcher" is the low-power switch (no animated scene, particles or video). It does not change colours, so the picture looks the same with it on or off.
+- Settings → Game → Start in: saved servers with the same name show their address too ("Minecraft Server (play.example.org)"), and a choice of more than three options, or one wider than 24rem, is a drop-down list (18rem wide) instead of side-by-side buttons. Screenshot state `--page settings --state game-same-names`. Screenshots now show the BETA badge like the real top bar.

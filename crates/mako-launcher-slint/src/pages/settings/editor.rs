@@ -131,8 +131,12 @@ pub fn hex(rgb: u32) -> String {
     format!("#{rgb:06x}")
 }
 
-/// Reads a picture for `slot` from a typed path. Reads the file: call off the main thread. The bytes go into the
-/// theme as they are (no re-encoding), so the format's 8 MB limit applies to the file.
+/// The largest picture file the Studio opens. It is shrunk to 2560x1440 and must then fit the theme's 8 MB.
+const MAX_SOURCE_BYTES: u64 = 40 * 1024 * 1024;
+
+/// Reads a picture for `slot` from a typed path. Reads and may re-encode the file: call off the main thread.
+/// Metadata (EXIF with a GPS position, XMP, text) is removed, a turned photo is turned upright and a picture
+/// larger than 2560x1440 is shrunk (`picture_clean`); the result must fit the format's 8 MB limit.
 pub fn load_picture(input: &str, home: Option<&Path>, slot: Slot) -> Result<Picture, String> {
     let kind = slot.kind();
     if input.trim().is_empty() {
@@ -149,8 +153,8 @@ pub fn load_picture(input: &str, home: Option<&Path>, slot: Slot) -> Result<Pict
         .ok()
         .filter(fs::Metadata::is_file)
         .ok_or("There is no file at that path.")?;
-    if meta.len() > kind.max_bytes() {
-        return Err("That picture is larger than 8 MB.".into());
+    if meta.len() > MAX_SOURCE_BYTES {
+        return Err("That picture is larger than 40 MB.".into());
     }
     let bytes = fs::read(&path).map_err(|_| "That file could not be read.".to_string())?;
     let format =
@@ -164,6 +168,10 @@ pub fn load_picture(input: &str, home: Option<&Path>, slot: Slot) -> Result<Pict
     };
     if !matches {
         return Err(format!("That file is not {}.", slot.takes()));
+    }
+    let bytes = crate::picture_clean::clean(&bytes)?;
+    if bytes.len() as u64 > kind.max_bytes() {
+        return Err("That picture is larger than 8 MB, even shrunk to 2560x1440.".into());
     }
     let source = path
         .file_name()
@@ -342,6 +350,25 @@ mod tests {
         assert_eq!(theme.name, ModTheme::DEFAULT_NAME);
         assert_eq!(theme.launcher().unwrap().background, None);
         assert_eq!(theme.launcher().unwrap().corner_radius, Some(10.0));
+    }
+
+    #[test]
+    fn a_phone_photo_reaches_the_theme_upright_and_without_its_gps() {
+        use crate::picture_clean::tests::{GPS, contains, halves, jpeg_of, with_exif};
+        let dir = tempfile::tempdir().unwrap();
+        let photo = dir.path().join("IMG_0001.jpg");
+        fs::write(&photo, with_exif(&jpeg_of(&halves()), 6)).unwrap();
+        let picture = load_picture(photo.to_str().unwrap(), None, Slot::Background).unwrap();
+        assert!(!contains(&picture.bytes, GPS));
+        let draft = Draft {
+            picture: Some(picture),
+            ..Draft::default()
+        };
+        let (bytes, bundle) = draft.file().unwrap();
+        assert!(!contains(&bytes, GPS));
+        let saved = bundle.asset("background.jpg").unwrap();
+        let upright = image::load_from_memory(&saved).unwrap();
+        assert_eq!((upright.width(), upright.height()), (20, 40));
     }
 
     #[test]

@@ -27,7 +27,7 @@ use crate::menu_theme::Palette;
 use crate::mod_menu::{Glyph, glyph_icon};
 use crate::net::Target;
 use crate::profile_chip::{self, Profile};
-use crate::text::{draw_spans, wrap_spans};
+use crate::text::{draw_spans, spans_width, wrap_spans};
 use crate::widgets::{self, BUTTON_H, FIELD_H, Field, List, Rect, background, dim};
 use crate::world_screen::{Outcome, WorldScreen};
 use mako_inventory::text_edit::Clipboard;
@@ -1424,7 +1424,11 @@ impl Menu {
                     cx - 100.0,
                     back,
                     200.0,
-                    "Back to server list",
+                    if self.version == ProtocolVersion::V1_21_11 {
+                        "Back to Server List"
+                    } else {
+                        "Back to server list"
+                    },
                     true,
                     Action::Back,
                 ));
@@ -2457,9 +2461,19 @@ impl Menu {
                     rgb(GRAY),
                 );
                 let mut y = h / 2.0 - 20.0 - lift;
-                for line in wrap(ui, font, reason, w - 40.0).into_iter().take(5) {
-                    font.draw_centered(ui, w / 2.0, y, &line, rgb(WHITE));
-                    y += LINE;
+                if reason.contains('\u{a7}') {
+                    // A server reason with colour codes, such as "§cBanned".
+                    let spans = chat::legacy(reason, rgb(WHITE));
+                    for line in wrap_spans(font, &spans, w - 40.0).iter().take(5) {
+                        let width = spans_width(font, line);
+                        draw_spans(font, ui, ((w - width) / 2.0, y), line, 1.0, true);
+                        y += LINE;
+                    }
+                } else {
+                    for line in wrap(ui, font, reason, w - 40.0).into_iter().take(5) {
+                        font.draw_centered(ui, w / 2.0, y, &line, rgb(WHITE));
+                        y += LINE;
+                    }
                 }
             }
         }

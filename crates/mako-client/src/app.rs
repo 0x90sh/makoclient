@@ -1988,6 +1988,9 @@ impl App {
         if let Some(shell) = &mut self.modern {
             shell.give_back(assets);
         }
+        // The world, its server and its renderer data are gone: hand the freed
+        // pages back before the title screen textures load, so those reuse them.
+        mako_sysmem::release_freed_memory();
         let left = started.elapsed().as_millis();
         if let Some((window, renderer)) = gfx {
             let (width, height) = renderer.size();
@@ -2001,6 +2004,8 @@ impl App {
             }
             self.apply_options();
         }
+        // Drop what the texture reload left behind as well.
+        mako_sysmem::release_freed_memory();
         log::info!(
             "1.21.11 left in {left} ms, title screen restored in {} ms",
             started.elapsed().as_millis()
@@ -2012,6 +2017,13 @@ impl App {
             crate::v774_game::Exit::Quit => event_loop.exit(),
             crate::v774_game::Exit::Menu(None) => self.menu.page = Page::Title,
             crate::v774_game::Exit::Menu(Some(reason)) => {
+                let reason = reason
+                    .strip_prefix("disconnected: ")
+                    .unwrap_or(&reason)
+                    .to_string();
+                let reason = vanilla_disconnect_text(&reason);
+                let reason = chat::sign_text(&chat::parse(&reason, &self.lang), 2048);
+                log::info!("disconnected: {reason}");
                 self.menu.page = Page::Disconnected {
                     kind: DisconnectKind::Lost,
                     reason,
@@ -2183,7 +2195,8 @@ impl App {
                     Some(mako_protocol::Error::EncryptionRequired) => {
                         "This server requires a Minecraft account. Sign in to Microsoft in the launcher, then start the client again.".into()
                     }
-                    _ => format!("{error:#}"),
+                    _ => friendly_connect_error(&error, self.server.as_deref().unwrap_or_default())
+                        .unwrap_or_else(|| format!("{error:#}")),
                 };
                 log::info!("connection failed: {reason}");
                 self.menu.page = Page::Disconnected {
@@ -5066,6 +5079,59 @@ impl App {
         self.input.clear();
     }
 
+    /// Vanilla re-reads which bound keys are physically held when the game takes focus back, so
+    /// held movement, sneak and sprint apply again at once. Attack, use, drop and hotbar keys are
+    /// not re-fired, mouse buttons stay released, and toggled states are not flipped.
+    fn resume_held_input(&mut self) {
+        for code in self.held_codes.clone() {
+            let Some(bind @ Bind::Key(_)) = Bind::from_code(code) else {
+                continue;
+            };
+            let Some(action) = self.game_options.keys.action_for(bind) else {
+                continue;
+            };
+            if matches!(
+                action,
+                Action::Forward
+                    | Action::Back
+                    | Action::Left
+                    | Action::Right
+                    | Action::Jump
+                    | Action::Sneak
+                    | Action::Sprint
+            ) {
+                self.input.set(action, true);
+            }
+        }
+    }
+
+    /// Keys pressed or released while a screen has the input still count as held afterwards.
+    fn track_screen_key(&mut self, event: &WindowEvent) {
+        let WindowEvent::KeyboardInput {
+            event,
+            is_synthetic: false,
+            ..
+        } = event
+        else {
+            return;
+        };
+        let PhysicalKey::Code(key) = event.physical_key else {
+            return;
+        };
+        let Some(code) = crate::keybinds::input_code(Some(key), None) else {
+            return;
+        };
+        self.track_code(code, event.state == ElementState::Pressed);
+    }
+
+    fn track_code(&mut self, code: i32, pressed: bool) {
+        if !pressed {
+            self.held_codes.retain(|&held| held != code);
+        } else if !self.held_codes.contains(&code) && self.held_codes.len() < 16 {
+            self.held_codes.push(code);
+        }
+    }
+
     fn focus_lost(&mut self) {
         self.sync_modifiers(ModifiersState::empty());
         self.release_held_input();
@@ -5429,11 +5495,12 @@ impl App {
 
     fn render_camera(&mut self, dt: f32) -> Camera {
         let mut first = self.camera;
+        first.fov_y = fov::base_radians(first.fov_y, self.mods.visual.custom_fov);
         if self.physics_active() {
             first.fov_y *= self.fov_ease.factor(self.sim.alpha() as f32);
         }
         first.fov_y *= self.view_fov_scale();
-        first.fov_y = self.mods.zoom.apply_fov(first.fov_y, dt);
+        first.fov_y = fov::clamp_view(self.mods.zoom.apply_fov(first.fov_y, dt));
         if let Some(detached) = self.peakstone_camera() {
             first.set_eye(glam::DVec3::new(detached.x, detached.y, detached.z));
             first.yaw = camera_yaw(detached.yaw);
@@ -8187,6 +8254,9 @@ impl App {
     }
 
     fn set_grab(&mut self, grab: bool) {
+        if grab {
+            self.resume_held_input();
+        }
         if !grab {
             self.cinematic_mouse = [0.0; 2];
             self.mods.zoom.cancel();
@@ -8524,7 +8594,7 @@ impl App {
                     .strip_prefix("disconnected: ")
                     .unwrap_or(&reason)
                     .to_string();
-                let reason = chat::plain(&chat::parse(&reason, &self.lang));
+                let reason = chat::sign_text(&chat::parse(&reason, &self.lang), 2048);
                 log::info!("disconnected: {reason}");
                 self.leave_game(Page::Disconnected {
                     kind: DisconnectKind::Lost,
@@ -9741,6 +9811,9 @@ impl ApplicationHandler for App {
         }
         if self.in_game {
             self.peakstone_input(&event);
+            if !self.game_focused() {
+                self.track_screen_key(&event);
+            }
         }
         if self.global_key(&event) {
             return;
@@ -11373,6 +11446,98 @@ mod tests {
     }
 
     #[test]
+    fn custom_fov_replaces_options_fov_and_zoom_divides_it() {
+        let mut app = zoom_app();
+        let normal = app.render_camera(0.0).fov_y;
+        assert_eq!(normal, app.game_options.fov_radians());
+        let fov_changer = mako_mods::FOV_CHANGER;
+        app.mods.toggle(fov_changer);
+        // The mod alone does nothing until the toggle is on.
+        app.mods.changed();
+        assert_eq!(app.render_camera(0.0).fov_y, normal);
+        for (key, value) in [
+            ("custom_fov", SettingValue::Bool(true)),
+            ("fov", SettingValue::Number(130.0)),
+        ] {
+            assert!(app.mods.config.set_value(fov_changer, key, value));
+        }
+        app.mods.changed();
+        let wide = app.render_camera(0.0).fov_y;
+        assert!((wide - 130.0_f32.to_radians()).abs() < 1e-5, "{wide}");
+        // The Options value is never touched.
+        assert_eq!(app.game_options.fov, 70.0);
+        assert!(!app.game_options.to_text().contains("fov:130"));
+
+        for (key, value) in [
+            ("fov_percent", SettingValue::Number(50.0)),
+            ("scroll", SettingValue::Bool(false)),
+            ("smooth", SettingValue::Bool(false)),
+        ] {
+            assert!(app.mods.config.set_value(mako_mods::ZOOM, key, value));
+        }
+        app.mods.changed();
+        let c = LookTrigger::Key(KeyCode::KeyC);
+        assert!(app.playing_bind(c, true, false, false));
+        assert!((app.render_camera(0.0).fov_y - wide * 0.5).abs() < 1e-5);
+        assert!(app.playing_bind(c, false, false, false));
+
+        assert!(app.mods.toggle(fov_changer));
+        app.mods.changed();
+        assert_eq!(app.render_camera(0.0).fov_y, normal);
+    }
+
+    fn key_code(key: KeyCode) -> i32 {
+        crate::keybinds::input_code(Some(key), None).unwrap()
+    }
+
+    #[test]
+    fn held_forward_resumes_after_a_screen_closes() {
+        let mut app = zoom_app();
+        let w = LookTrigger::Key(KeyCode::KeyW);
+        assert!(app.playing_bind(w, true, false, false));
+        app.set_grab(false);
+        assert!(!app.input.physics().forward);
+        app.set_grab(true);
+        assert!(app.input.physics().forward);
+    }
+
+    #[test]
+    fn forward_released_inside_a_screen_stays_released() {
+        let mut app = zoom_app();
+        assert!(app.playing_bind(LookTrigger::Key(KeyCode::KeyW), true, false, false));
+        app.set_grab(false);
+        app.track_code(key_code(KeyCode::KeyW), false);
+        app.set_grab(true);
+        assert!(!app.input.physics().forward);
+    }
+
+    #[test]
+    fn keys_pressed_inside_a_screen_apply_when_it_closes() {
+        let mut app = zoom_app();
+        app.set_grab(false);
+        app.track_code(key_code(KeyCode::KeyA), true);
+        app.set_grab(true);
+        assert!(app.input.physics().left);
+    }
+
+    #[test]
+    fn resume_does_not_refire_attack_or_use_or_flip_toggle_sneak() {
+        let mut app = zoom_app();
+        app.mods.sneak.set_enabled(true);
+        let sneak = LookTrigger::Key(KeyCode::ShiftLeft);
+        assert!(app.playing_bind(sneak, true, false, false));
+        assert!(app.mods.sneak.is_latched());
+        app.set_grab(false);
+        app.held_codes.push(key_code(KeyCode::KeyQ));
+        let clicks = (app.clicks, app.use_clicks, app.drops);
+        app.set_grab(true);
+        assert!(!app.attack_held && !app.use_held);
+        assert_eq!((app.clicks, app.use_clicks, app.drops), clicks);
+        assert!(!app.mods.sneak.is_latched());
+        assert!(!app.mods.sneak.key_down(true, false));
+    }
+
+    #[test]
     fn zoom_narrows_the_world_but_not_the_first_person_hand() {
         let mut app = zoom_app();
         let c = LookTrigger::Key(KeyCode::KeyC);
@@ -12907,5 +13072,103 @@ pub(crate) fn skin_mesh_box(b: &peakstone_host::SkinBox) -> mako_render::skin_me
         min: [b.x, b.y, b.z],
         size: [b.width, b.height, b.depth],
         texel: [b.u as u8, b.v as u8],
+    }
+}
+
+/// The English text of the translation keys a server sends as a kick reason
+/// (public vanilla wording). A key that is not listed comes back unchanged.
+pub(crate) fn vanilla_disconnect_text(reason: &str) -> String {
+    let text = match reason.trim() {
+        "multiplayer.disconnect.server_shutdown" => "Server closed",
+        "multiplayer.disconnect.kicked" => "Kicked by an operator",
+        "multiplayer.disconnect.banned" => "You are banned from this server",
+        "multiplayer.disconnect.not_whitelisted" => "You are not white-listed on this server!",
+        "multiplayer.disconnect.server_full" => "The server is full!",
+        "multiplayer.disconnect.duplicate_login" => "You logged in from another location",
+        "multiplayer.disconnect.idling" => "You have been idle for too long!",
+        "multiplayer.disconnect.flying" => "Flying is not enabled on this server",
+        "multiplayer.disconnect.generic" => "Disconnected",
+        "disconnect.timeout" => "Timed out",
+        "disconnect.closed" => "Connection closed",
+        "disconnect.lost" => "Connection Lost",
+        "disconnect.kicked" => "Was kicked from the game",
+        "disconnect.endOfStream" => "End of stream",
+        _ => return reason.to_string(),
+    };
+    text.to_string()
+}
+
+/// The text vanilla shows for a refused or timed out connection, instead of
+/// the internal "cannot configure host:port: io error: ... (os error 111)".
+pub(crate) fn friendly_connect_error(error: &anyhow::Error, address: &str) -> Option<String> {
+    if let Some(mako_protocol::Error::LoginDisconnected(reason)) = error
+        .chain()
+        .find_map(|cause| cause.downcast_ref::<mako_protocol::Error>())
+    {
+        return Some(vanilla_disconnect_text(&chat::plain(&chat::parse(
+            reason,
+            &Translations::default(),
+        ))));
+    }
+    let kind =
+        error
+            .chain()
+            .find_map(|cause| match cause.downcast_ref::<mako_protocol::Error>() {
+                Some(mako_protocol::Error::Io(io)) => Some(io.kind()),
+                _ => cause
+                    .downcast_ref::<std::io::Error>()
+                    .map(std::io::Error::kind),
+            })?;
+    match kind {
+        std::io::ErrorKind::ConnectionRefused => Some(format!(
+            "Connection refused: no further information: {address}"
+        )),
+        std::io::ErrorKind::TimedOut => Some(format!(
+            "Connection timed out: no further information: {address}"
+        )),
+        // A read that waited too long: Linux reports it as WouldBlock.
+        std::io::ErrorKind::WouldBlock => Some("Timed out".into()),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod friendly_connect_error_tests {
+    use super::friendly_connect_error;
+    use anyhow::Context;
+
+    #[test]
+    fn kick_reason_keys_read_as_english() {
+        assert_eq!(
+            super::vanilla_disconnect_text("multiplayer.disconnect.server_shutdown"),
+            "Server closed"
+        );
+        assert_eq!(super::vanilla_disconnect_text("Banned: x"), "Banned: x");
+    }
+
+    #[test]
+    fn refused_and_timed_out_connections_read_like_vanilla() {
+        let refused = std::io::Error::from(std::io::ErrorKind::ConnectionRefused);
+        let error = Err::<(), _>(refused)
+            .context("cannot configure h:1")
+            .unwrap_err();
+        assert_eq!(
+            friendly_connect_error(&error, "h:1").as_deref(),
+            Some("Connection refused: no further information: h:1")
+        );
+        let timed_out = std::io::Error::from(std::io::ErrorKind::TimedOut);
+        assert!(friendly_connect_error(&anyhow::Error::new(timed_out), "h:1").is_some());
+        let wrapped = Err::<(), _>(mako_protocol::Error::Io(std::io::Error::from(
+            std::io::ErrorKind::ConnectionRefused,
+        )))
+        .context("cannot configure h:1")
+        .unwrap_err();
+        assert!(friendly_connect_error(&wrapped, "h:1").is_some());
+        let slow = std::io::Error::from(std::io::ErrorKind::WouldBlock);
+        assert_eq!(
+            friendly_connect_error(&anyhow::Error::new(slow), "h:1").as_deref(),
+            Some("Timed out")
+        );
+        assert!(friendly_connect_error(&anyhow::anyhow!("other"), "h:1").is_none());
     }
 }

@@ -44,7 +44,7 @@ use crate::net::{Target, parse_uuid};
 use crate::v774_chat::{ChatFormat, ChatOverlay, ClickOutcome, chat_formats};
 use crate::v774_containers::{ContainerPacket, ContainerScreen, ContainerTextures, PlayerView};
 use crate::v774_controls::Controls;
-use crate::v774_crafting::{draw_table, menu_click, table_icons, table_open, table_slot_at};
+use crate::v774_crafting::{draw_table, table_icons, table_open, table_slot_at};
 use crate::v774_creative::Creative;
 use crate::v774_death::Death;
 use crate::v774_debug::{self, DebugScreen};
@@ -55,6 +55,7 @@ use crate::v774_hud::{
     SpriteSheet, draw_inventory, inventory_slot_at, item_icon, menu_icons, slot_icon,
 };
 use crate::v774_hud_mods::{self, ModHud, ModInput};
+use crate::v774_hurt::HurtView;
 use crate::v774_icons::ItemIcons;
 use crate::v774_item_name;
 use crate::v774_join;
@@ -80,6 +81,7 @@ pub(crate) use entities::default_skin_model;
 
 pub(crate) const VERSION_ID: &str = "1.21.11";
 // Player Action statuses (minecraft-data pc/1.21.11).
+const OUTSIDE_WINDOW: i16 = -999;
 const ACTION_DROP_STACK: i32 = 3;
 const ACTION_DROP_ITEM: i32 = 4;
 const ACTION_SWAP_HANDS: i32 = 6;
@@ -168,6 +170,7 @@ pub(crate) struct Game {
     dirty: DirtyQueue,
     camera: Camera,
     controls: Controls,
+    held_keys: Vec<KeyCode>,
     options: GameOptions,
     pause: Pause,
     hud_hidden: bool,
@@ -188,6 +191,7 @@ pub(crate) struct Game {
     ctrl: bool,
     shift: bool,
     death: Death,
+    hurt_view: HurtView,
     cursor: (f32, f32),
     entities: EntitiesV774Client,
     inventory_open: bool,
@@ -306,6 +310,7 @@ impl Game {
             dirty: DirtyQueue::default(),
             camera: Camera::new(Vec3::new(0.0, 100.0, 0.0), 0.0, 0.0),
             controls: Controls::new(&options),
+            held_keys: Vec::new(),
             options,
             pause,
             hud_hidden: false,
@@ -326,6 +331,7 @@ impl Game {
             ctrl: false,
             shift: false,
             death: Death::default(),
+            hurt_view: HurtView::default(),
             cursor: (0.0, 0.0),
             entities: EntitiesV774Client::default(),
             inventory_open: false,
@@ -750,6 +756,10 @@ impl Game {
     }
 
     fn set_grab(&mut self, grab: bool) {
+        if grab {
+            let held: Vec<Bind> = self.held_keys.iter().map(|k| Bind::Key(*k)).collect();
+            self.controls.resume(&held, Instant::now());
+        }
         if !grab {
             // Vanilla lets go of every key when a screen opens: an item in use
             // is released on the next tick.
@@ -837,22 +847,131 @@ impl Game {
                 }
             }
         }
-        let menu = if table {
-            table_slot_at(logical, layout, size.1)
-        } else {
-            inventory_slot_at(logical, layout, size.1)
-        };
-        let Some(menu) = menu else {
-            return;
-        };
-        let packet = menu_click(
+        let menu = self.menu_slot_under(logical, size, layout, table);
+        let packets = self.containers.menu_press(
             &mut self.world.inventory,
             &self.assets.items,
             menu,
             button,
             self.shift,
         );
-        self.send(&packet, "a container click");
+        for packet in packets {
+            self.send(&packet, "a container click");
+        }
+    }
+
+    /// The menu slot of the player inventory or crafting table screen under
+    /// `logical`: a menu index, `OUTSIDE_WINDOW` beside the panel, -1 on bare panel.
+    fn menu_slot_under(
+        &self,
+        logical: (f32, f32),
+        size: (f32, f32),
+        layout: f32,
+        table: bool,
+    ) -> i16 {
+        let slot = if table {
+            table_slot_at(logical, layout, size.1)
+        } else {
+            inventory_slot_at(logical, layout, size.1)
+        };
+        if let Some(slot) = slot {
+            return slot;
+        }
+        let (left, top) = crate::v774_hud::inventory_origin(layout, size.1);
+        let inside = logical.0 >= left
+            && logical.0 < left + crate::v774_hud::INV_PANEL_WIDTH
+            && logical.1 >= top
+            && logical.1 < top + crate::v774_hud::INV_PANEL_HEIGHT;
+        if inside { -1 } else { OUTSIDE_WINDOW }
+    }
+
+    /// A mouse button went up on the inventory or crafting screen.
+    fn inventory_release(&mut self, button: MouseButton) {
+        let button = match button {
+            MouseButton::Left => 0,
+            MouseButton::Right => 1,
+            _ => return,
+        };
+        let Some(gfx) = &self.gfx else {
+            return;
+        };
+        let (width, height) = gfx.renderer.size();
+        let scale = crate::hud::scale_for(width, height, self.options.gui_scale);
+        let logical = (self.cursor.0 / scale, self.cursor.1 / scale);
+        let size = (width as f32 / scale, height as f32 / scale);
+        if self.containers.is_open(&self.world.inventory) {
+            let packets = self.containers.release_click(
+                &mut self.world.inventory,
+                &self.assets.items,
+                button,
+                self.shift,
+            );
+            self.container_packets(packets);
+            return;
+        }
+        let table = table_open(&self.world.inventory);
+        let layout = self.recipe_book.layout(size.0);
+        let slot = self.menu_slot_under(logical, size, layout, table);
+        let packets = self.containers.menu_release(
+            &mut self.world.inventory,
+            &self.assets.items,
+            slot,
+            button,
+            self.shift,
+        );
+        for packet in packets {
+            self.send(&packet, "a container click");
+        }
+    }
+
+    /// The pointer moved on the inventory or crafting screen: slots a drag passes over.
+    fn inventory_drag(&mut self) {
+        let Some(gfx) = &self.gfx else {
+            return;
+        };
+        let (width, height) = gfx.renderer.size();
+        let scale = crate::hud::scale_for(width, height, self.options.gui_scale);
+        let logical = (self.cursor.0 / scale, self.cursor.1 / scale);
+        let size = (width as f32 / scale, height as f32 / scale);
+        if self.containers.is_open(&self.world.inventory) {
+            self.containers
+                .drag_over(&self.world.inventory, &self.assets.items);
+            return;
+        }
+        let table = table_open(&self.world.inventory);
+        let layout = self.recipe_book.layout(size.0);
+        let slot = self.menu_slot_under(logical, size, layout, table);
+        self.containers
+            .menu_drag(&self.world.inventory, &self.assets.items, slot);
+    }
+
+    /// A number, off hand or drop key over a slot of the inventory or crafting screen.
+    fn inventory_key(&mut self, code: KeyCode) -> bool {
+        let Some(gfx) = &self.gfx else {
+            return false;
+        };
+        let (width, height) = gfx.renderer.size();
+        let scale = crate::hud::scale_for(width, height, self.options.gui_scale);
+        let logical = (self.cursor.0 / scale, self.cursor.1 / scale);
+        let size = (width as f32 / scale, height as f32 / scale);
+        let table = table_open(&self.world.inventory);
+        let layout = self.recipe_book.layout(size.0);
+        let slot = self.menu_slot_under(logical, size, layout, table);
+        let hover = if slot >= 0 { slot } else { -1 };
+        let click = self.containers.menu_key(
+            &mut self.world.inventory,
+            &self.assets.items,
+            hover,
+            code,
+            self.ctrl,
+        );
+        match click {
+            Some(packet) => {
+                self.send(&packet, "a container click");
+                true
+            }
+            None => false,
+        }
     }
 
     /// Leaves the inventory or crafting screen; the server hands the crafting
@@ -949,6 +1068,7 @@ impl Game {
                 Ok(NetMessage::Dimension(dimension)) => self.reset_world(dimension),
                 Ok(NetMessage::Registries(lookups)) => {
                     self.world.registries = *lookups;
+                    self.containers.set_lookups(&self.world.registries);
                     self.weather.forget_biomes();
                 }
                 Ok(NetMessage::ChatTypes(formats)) => self.chat.set_chat_formats(formats),
@@ -1013,7 +1133,8 @@ impl Game {
     }
 
     fn apply(&mut self, event: PlayEvent) {
-        if self.death.apply_event(&event, self.local.entity_id()) {
+        self.apply_hurt(&event);
+        if self.death.apply_event(&event) {
             // The death screen takes the mouse: no inventory may stay open over it.
             self.inventory_open = false;
             self.creative = None;
@@ -1257,6 +1378,9 @@ impl Game {
                 self.entities.event(p.entity_id, MotionEvent::Swing);
             }
             PlayEvent::HurtAnimation(p) => {
+                self.entities.event(p.entity_id, MotionEvent::Hurt);
+            }
+            PlayEvent::DamageEvent(p) => {
                 self.entities.event(p.entity_id, MotionEvent::Hurt);
             }
             PlayEvent::TakeItemEntity(take) => {
@@ -1543,7 +1667,25 @@ impl Game {
         })
     }
 
+    /// The camera tilt starts when the server says the player was hurt.
+    fn apply_hurt(&mut self, event: &PlayEvent) {
+        let own = self.local.entity_id();
+        match event {
+            PlayEvent::HurtAnimation(p) if p.entity_id == own => self.hurt_view.hit(p.yaw),
+            PlayEvent::DamageEvent(p) if p.entity_id == own => match p.source_position {
+                Some(source) => {
+                    self.hurt_view
+                        .hit_from(source, self.local.position(), self.local.yaw());
+                }
+                None => self.hurt_view.hit(0.0),
+            },
+            PlayEvent::Respawn(_) | PlayEvent::Joined(_) => self.hurt_view.reset(),
+            _ => {}
+        }
+    }
+
     fn step_player(&mut self, dt: f32) {
+        self.hurt_view.advance(dt);
         let input = if self.playing() {
             self.controls.input()
         } else {
@@ -1711,6 +1853,12 @@ impl Game {
             }
             gfx.renderer.set_view_bobbing(self.options.view_bobbing);
             gfx.renderer.set_view_bob(bobbing);
+            let tilt = if self.freecam {
+                0.0
+            } else {
+                self.options.modern.get(Setting::DamageTilt)
+            };
+            gfx.renderer.set_view_warp(self.hurt_view.eye(tilt));
             gfx.renderer.set_screen_overlay(OverlayView {
                 fire: fire_overlay.then_some(FireView {
                     frame: fire_frame,
@@ -2870,6 +3018,7 @@ impl ApplicationHandler for Game {
             }
             WindowEvent::Focused(false) if self.worlds.is_some() => {}
             WindowEvent::Focused(false) => {
+                self.held_keys.clear();
                 self.controls.clear();
                 self.debug.release_keys();
                 // Vanilla pauses when the window loses focus while in the world.
@@ -2892,6 +3041,7 @@ impl ApplicationHandler for Game {
                         creative.drag(cursor, size);
                     }
                     self.containers.drag(cursor, size);
+                    self.inventory_drag();
                 }
             }
             WindowEvent::MouseWheel { delta, .. } => {
@@ -2941,6 +3091,7 @@ impl ApplicationHandler for Game {
                         self.creative_click(button, pressed);
                     } else if !pressed {
                         self.containers.release();
+                        self.inventory_release(button);
                     } else {
                         self.inventory_click(button);
                     }
@@ -2982,6 +3133,11 @@ impl ApplicationHandler for Game {
                     return;
                 };
                 let pressed = event.state == ElementState::Pressed;
+                if !pressed {
+                    self.held_keys.retain(|k| *k != code);
+                } else if !self.held_keys.contains(&code) && self.held_keys.len() < 16 {
+                    self.held_keys.push(code);
+                }
                 if let Some(worlds) = &mut self.worlds {
                     if pressed {
                         let action = worlds.key(code, event.text.as_deref());
@@ -3043,6 +3199,14 @@ impl ApplicationHandler for Game {
                         return;
                     }
                     if pressed && self.recipe_book.key(code, event.text.as_deref()) {
+                        return;
+                    }
+                    if pressed
+                        && !event.repeat
+                        && self.creative.is_none()
+                        && !self.containers.is_open(&self.world.inventory)
+                        && self.inventory_key(code)
+                    {
                         return;
                     }
                     if pressed && self.containers.is_open(&self.world.inventory) {

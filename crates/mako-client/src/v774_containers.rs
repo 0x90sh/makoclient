@@ -21,6 +21,8 @@ use mako_protocol::v774::play::serverbound::{
 };
 use mako_protocol::v774::slot::{DataComponent, HolderSet, Slot};
 use mako_render::{Renderer, Ui, Weight, rgb, rgba};
+use mako_world_v774::menu_click::Layout;
+use mako_world_v774::menu_pointer::{ClickOp, MenuPointer, NO_SLOT, build_click, hashed_slot};
 use mako_world_v774::{InventoryState, ItemRegistry, MenuKind, RegistryLookups, ReportNames};
 use winit::keyboard::KeyCode;
 
@@ -43,10 +45,9 @@ const COUNT_CENTER_Y: f32 = 12.5;
 const COUNT_SHADOW: u32 = 0x3f3f3f;
 const MODE_PICKUP: i32 = 0;
 const MODE_QUICK_MOVE: i32 = 1;
-const MODE_SWAP: i32 = 2;
-const MODE_THROW: i32 = 4;
 const OUTSIDE: i16 = -999;
 const OFFHAND_BUTTON: i8 = 40;
+const DOUBLE_CLICK: std::time::Duration = std::time::Duration::from_millis(250);
 const MAX_NAME_CHARS: usize = 50;
 const MAX_ANVIL_COST: i32 = 40;
 const INVENTORY_LABEL_FROM_BOTTOM: f32 = 94.0;
@@ -645,6 +646,9 @@ pub struct ContainerScreen {
     beacon_seen: (i16, i16),
     beacon_primary: Option<i32>,
     beacon_secondary: Option<i32>,
+    pointer: MenuPointer,
+    last_press: Option<(Instant, i16, i8)>,
+    lookups: RegistryLookups,
 }
 
 impl Default for ContainerScreen {
@@ -722,7 +726,133 @@ impl ContainerScreen {
             beacon_seen: (0, 0),
             beacon_primary: None,
             beacon_secondary: None,
+            pointer: MenuPointer::new(),
+            last_press: None,
+            lookups: RegistryLookups::empty(),
         }
+    }
+
+    /// The registries the component hashes in click packets are made from.
+    pub fn set_lookups(&mut self, lookups: &RegistryLookups) {
+        self.lookups = lookups.clone();
+    }
+
+    /// Click packets for `ops`, played out on the open menu first. Menus whose
+    /// slot rules are not modelled send their click as it is and wait for the server.
+    fn click_packets(
+        &mut self,
+        inventory: &mut InventoryState,
+        items: &ItemRegistry,
+        ops: Vec<ClickOp>,
+    ) -> Vec<ContainerClick> {
+        let layout = Layout::of(inventory);
+        let lookups = &self.lookups;
+        ops.iter()
+            .map(|op| {
+                build_click(inventory, items, layout, op, &|slot| {
+                    hashed_slot(slot, lookups)
+                })
+            })
+            .collect()
+    }
+
+    fn is_double_click(&mut self, slot: i16, button: i8) -> bool {
+        let now = Instant::now();
+        let double = self.last_press.is_some_and(|(at, last_slot, last_button)| {
+            last_slot == slot && last_button == button && now.duration_since(at) < DOUBLE_CLICK
+        });
+        // A double click ends the sequence: a third press is a fresh first press.
+        self.last_press = if double {
+            None
+        } else {
+            Some((now, slot, button))
+        };
+        double
+    }
+
+    /// A press on `slot` of any menu (a menu index, `OUTSIDE` or `NO_SLOT`).
+    /// A press with an empty cursor clicks at once; with an item on the
+    /// cursor it starts a drag that the release finishes.
+    pub fn menu_press(
+        &mut self,
+        inventory: &mut InventoryState,
+        items: &ItemRegistry,
+        slot: i16,
+        button: i8,
+        shift: bool,
+    ) -> Vec<ContainerClick> {
+        let double = self.is_double_click(slot, button);
+        let Some(layout) = Layout::of(inventory) else {
+            if slot == NO_SLOT {
+                return Vec::new();
+            }
+            let mode = if shift && slot != OUTSIDE {
+                MODE_QUICK_MOVE
+            } else {
+                MODE_PICKUP
+            };
+            return vec![click(inventory, items, slot, button, mode)];
+        };
+        let ops = self
+            .pointer
+            .press(inventory, layout, slot, button, shift, double);
+        self.click_packets(inventory, items, ops)
+    }
+
+    /// The mouse moved over `slot` with a button held.
+    pub fn menu_drag(&mut self, inventory: &InventoryState, items: &ItemRegistry, slot: i16) {
+        if let Some(layout) = Layout::of(inventory) {
+            self.pointer.drag(inventory, items, layout, slot);
+        }
+    }
+
+    pub fn menu_release(
+        &mut self,
+        inventory: &mut InventoryState,
+        items: &ItemRegistry,
+        slot: i16,
+        button: i8,
+        shift: bool,
+    ) -> Vec<ContainerClick> {
+        let Some(layout) = Layout::of(inventory) else {
+            return Vec::new();
+        };
+        let ops = self.pointer.release(inventory, layout, slot, button, shift);
+        self.click_packets(inventory, items, ops)
+    }
+
+    /// A number key (`hotbar` 0 to 8), the off hand key or the drop key over
+    /// `hover` (a menu index, or -1 for no slot).
+    pub fn menu_key(
+        &mut self,
+        inventory: &mut InventoryState,
+        items: &ItemRegistry,
+        hover: i16,
+        code: KeyCode,
+        ctrl: bool,
+    ) -> Option<ContainerClick> {
+        let layout = Layout::of(inventory);
+        let swap = match code {
+            KeyCode::Digit1 => Some(0),
+            KeyCode::Digit2 => Some(1),
+            KeyCode::Digit3 => Some(2),
+            KeyCode::Digit4 => Some(3),
+            KeyCode::Digit5 => Some(4),
+            KeyCode::Digit6 => Some(5),
+            KeyCode::Digit7 => Some(6),
+            KeyCode::Digit8 => Some(7),
+            KeyCode::Digit9 => Some(8),
+            KeyCode::KeyF => Some(OFFHAND_BUTTON),
+            _ => None,
+        };
+        let op = if let Some(button) = swap {
+            self.pointer.key_swap(inventory, hover, button)?
+        } else if code == KeyCode::KeyQ {
+            self.pointer.key_drop(inventory, layout?, hover, ctrl)?
+        } else {
+            return None;
+        };
+        self.click_packets(inventory, items, vec![op]).pop()
     }
 
     /// Takes over the screen the server just opened. Returns false for menus
@@ -1426,14 +1556,11 @@ impl ContainerScreen {
                 return out;
             }
         }
-        let mode = if shift && slot != OUTSIDE {
-            MODE_QUICK_MOVE
-        } else {
-            MODE_PICKUP
-        };
-        out.push(ContainerPacket::Click(click(
-            inventory, items, slot, button, mode,
-        )));
+        out.extend(
+            self.menu_press(inventory, items, slot, button, shift)
+                .into_iter()
+                .map(ContainerPacket::Click),
+        );
         out
     }
 
@@ -1549,6 +1676,42 @@ impl ContainerScreen {
         self.scrolling = false;
     }
 
+    /// The slot under the pointer, `OUTSIDE` beside the panel, `NO_SLOT` on bare panel.
+    fn pointer_slot(&self) -> i16 {
+        let Some((kind, frame)) = self.frame() else {
+            return NO_SLOT;
+        };
+        let (left, top) = origin(&frame, self.size);
+        let local = (self.mouse.0 - left, self.mouse.1 - top);
+        match slot_at(kind, &frame, local) {
+            Some(menu) => menu as i16,
+            None if !inside(local, 0.0, 0.0, frame.width, frame.height) => OUTSIDE,
+            None => NO_SLOT,
+        }
+    }
+
+    /// The pointer moved with a button held: adds the slot under it to a drag.
+    pub fn drag_over(&mut self, inventory: &InventoryState, items: &ItemRegistry) {
+        let slot = self.pointer_slot();
+        self.menu_drag(inventory, items, slot);
+    }
+
+    /// A button was released over the screen: finishes a drag or a held click.
+    pub fn release_click(
+        &mut self,
+        inventory: &mut InventoryState,
+        items: &ItemRegistry,
+        button: i8,
+        shift: bool,
+    ) -> Vec<ContainerPacket> {
+        self.scrolling = false;
+        let slot = self.pointer_slot();
+        self.menu_release(inventory, items, slot, button, shift)
+            .into_iter()
+            .map(ContainerPacket::Click)
+            .collect()
+    }
+
     pub fn scroll(&mut self, notches: i32) {
         if !matches!(self.open, Some((_, MenuKind::Stonecutter))) {
             return;
@@ -1598,31 +1761,8 @@ impl ContainerScreen {
             return Some(vec![self.rename()]);
         }
         let slot = self.hovered()?;
-        let swap = match code {
-            KeyCode::Digit1 => Some(0),
-            KeyCode::Digit2 => Some(1),
-            KeyCode::Digit3 => Some(2),
-            KeyCode::Digit4 => Some(3),
-            KeyCode::Digit5 => Some(4),
-            KeyCode::Digit6 => Some(5),
-            KeyCode::Digit7 => Some(6),
-            KeyCode::Digit8 => Some(7),
-            KeyCode::Digit9 => Some(8),
-            KeyCode::KeyF => Some(OFFHAND_BUTTON),
-            _ => None,
-        };
-        if let Some(button) = swap {
-            return Some(vec![ContainerPacket::Click(click(
-                inventory, items, slot, button, MODE_SWAP,
-            ))]);
-        }
-        if code == KeyCode::KeyQ && inventory.cursor.is_empty() {
-            let button = i8::from(ctrl);
-            return Some(vec![ContainerPacket::Click(click(
-                inventory, items, slot, button, MODE_THROW,
-            ))]);
-        }
-        None
+        self.menu_key(inventory, items, slot, code, ctrl)
+            .map(|click| vec![ContainerPacket::Click(click)])
     }
 }
 
@@ -2068,7 +2208,9 @@ mod tests {
         assert_eq!(click.cursor.as_ref().map(|c| c.item_count), Some(10));
         assert_eq!(inventory.cursor, stack(5, 10));
 
-        let packets = press(&mut screen, &mut inventory, point_of(kind, 0), 1, false);
+        // With an item on the cursor the press starts a drag; the release is the click.
+        assert!(press(&mut screen, &mut inventory, point_of(kind, 0), 1, false).is_empty());
+        let packets = screen.release_click(&mut inventory, &ItemRegistry::empty(), 1, false);
         let [ContainerPacket::Click(click)] = &packets[..] else {
             panic!("one click");
         };
@@ -2078,7 +2220,8 @@ mod tests {
         );
         assert_eq!(inventory.menu_slot(0), Some(&stack(5, 1)));
 
-        let outside = press(&mut screen, &mut inventory, (1.0, 1.0), 0, false);
+        assert!(press(&mut screen, &mut inventory, (1.0, 1.0), 0, false).is_empty());
+        let outside = screen.release_click(&mut inventory, &ItemRegistry::empty(), 0, false);
         let [ContainerPacket::Click(drop)] = &outside[..] else {
             panic!("outside click");
         };
@@ -2095,6 +2238,12 @@ mod tests {
                 false
             )
             .is_empty()
+        );
+        assert!(
+            screen
+                .release_click(&mut inventory, &ItemRegistry::empty(), 0, false)
+                .is_empty(),
+            "a press on bare panel sends nothing"
         );
     }
 
@@ -2319,7 +2468,11 @@ mod tests {
         let [ContainerPacket::Click(click)] = &packets[..] else {
             panic!("one click");
         };
-        assert_eq!((click.slot, click.button, click.mode), (2, 2, MODE_SWAP));
+        assert_eq!((click.slot, click.button, click.mode), (2, 2, 2));
+        if let Some(open) = &mut inventory.open_container {
+            open.slots = vec![Slot::empty(); 45];
+            open.slots[2] = stack(5, 3);
+        }
         let packets = screen
             .key(
                 &mut inventory,
@@ -2332,7 +2485,7 @@ mod tests {
         let [ContainerPacket::Click(click)] = &packets[..] else {
             panic!("one click");
         };
-        assert_eq!((click.slot, click.button, click.mode), (2, 1, MODE_THROW));
+        assert_eq!((click.slot, click.button, click.mode), (2, 1, 4));
         assert!(
             screen
                 .key(

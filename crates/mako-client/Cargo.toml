@@ -18,6 +18,7 @@ log.workspace = true
 lz4_flex = "0.11"
 mako-assets.workspace = true
 mako-audio.workspace = true
+mako-client-survival.workspace = true
 mako-auth.workspace = true
 mako-import.workspace = true
 mako-integrated-server.workspace = true

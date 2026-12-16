@@ -27,11 +27,37 @@ import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Options;
 import net.minecraft.client.gui.screens.inventory.AbstractSignEditScreen;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
+import net.minecraft.client.input.KeyEvent;
+import net.minecraft.client.input.MouseButtonEvent;
+import net.minecraft.client.input.MouseButtonInfo;
+import net.minecraft.network.chat.Component;
+import net.minecraft.world.MenuProvider;
+import net.minecraft.world.SimpleContainer;
+import net.minecraft.world.SimpleMenuProvider;
+import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.inventory.AbstractContainerMenu;
+import net.minecraft.world.inventory.AnvilMenu;
+import net.minecraft.world.inventory.BrewingStandMenu;
+import net.minecraft.world.inventory.ChestMenu;
+import net.minecraft.world.inventory.CraftingMenu;
+import net.minecraft.world.inventory.DispenserMenu;
+import net.minecraft.world.inventory.EnchantmentMenu;
+import net.minecraft.world.inventory.FurnaceMenu;
+import net.minecraft.world.inventory.HopperMenu;
+import net.minecraft.world.inventory.LecternMenu;
+import net.minecraft.world.inventory.LoomMenu;
+import net.minecraft.world.inventory.MenuType;
+import net.minecraft.world.inventory.SmithingMenu;
+import net.minecraft.world.inventory.Slot;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.player.RemotePlayer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.Holder;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.util.Unit;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -300,6 +326,9 @@ public final class Oracle {
 					}
 					state.put("targets", states);
 				}
+				if (scenario.hasUi()) {
+					state.put("ui", uiState(mc));
+				}
 				if (!scenario.events.isEmpty()) {
 					ItemStack held = mc.player.getInventory().getSelectedItem();
 					state.put("selected", mc.player.getInventory().getSelectedSlot());
@@ -502,6 +531,7 @@ public final class Oracle {
 				player.closeContainer();
 			}
 			player.getInventory().clearContent();
+			player.containerMenu.setCarried(ItemStack.EMPTY);
 			player.setItemSlot(EquipmentSlot.HEAD, ItemStack.EMPTY);
 			player.setItemSlot(EquipmentSlot.CHEST, ItemStack.EMPTY);
 			player.setItemSlot(EquipmentSlot.LEGS, ItemStack.EMPTY);
@@ -693,6 +723,33 @@ public final class Oracle {
 				server.execute(() -> server.overworld().setBlock(new BlockPos(block.pos[0], block.pos[1], block.pos[2]),
 						parseState(block.state), Block.UPDATE_ALL));
 			}
+			if (event.ui != null) {
+				ui(mc, event.ui);
+			}
+			if (event.open != null) {
+				Scenario.Window window = event.open;
+				server.execute(() -> openWindow(mc, window));
+			}
+			if (event.set != null) {
+				Scenario.Stack spec = event.set;
+				server.execute(() -> {
+					ServerPlayer player = serverPlayer(mc);
+					AbstractContainerMenu menu = spec.container ? player.containerMenu : player.inventoryMenu;
+					menu.getSlot(spec.slot).set(spec.item == null || spec.item.isEmpty() || spec.count == 0
+							? ItemStack.EMPTY : stack(spec, player.level().registryAccess()));
+					menu.broadcastChanges();
+				});
+			}
+			if (event.serverClose) {
+				server.execute(() -> serverPlayer(mc).closeContainer());
+			}
+			if (event.command != null) {
+				String command = event.command;
+				server.execute(() -> {
+					server.getCommands().performPrefixedCommand(server.createCommandSourceStack(), command);
+					serverPlayer(mc).containerMenu.broadcastChanges();
+				});
+			}
 			if (event.gamemode != null) {
 				GameType mode = GameType.byName(event.gamemode);
 				abilitiesTouched = true;
@@ -727,6 +784,15 @@ public final class Oracle {
 					.lookupOrThrow(Registries.ENCHANTMENT)
 					.getOrThrow(ResourceKey.create(Registries.ENCHANTMENT, Identifier.parse(ench.id)));
 			stack.enchant(holder, ench.level);
+		}
+		if (spec.damage != null) {
+			stack.setDamageValue(spec.damage);
+		}
+		if (spec.customName != null) {
+			stack.set(DataComponents.CUSTOM_NAME, Component.literal(spec.customName));
+		}
+		if (spec.unbreakable) {
+			stack.set(DataComponents.UNBREAKABLE, Unit.INSTANCE);
 		}
 		return stack;
 	}
@@ -1203,6 +1269,18 @@ public final class Oracle {
 		}
 	}
 
+	/** A container packet the client handled; recorded in order with the packets it sent. */
+	public void received(String name, Packet<?> packet) {
+		Minecraft mc = Minecraft.getInstance();
+		if (!capturing || !mc.isSameThread() || mc.player == null) {
+			return;
+		}
+		Map<String, Object> p = new LinkedHashMap<>();
+		p.put("type", "recv_" + name);
+		p.put("wire", packetWire(packet));
+		packets.add(p);
+	}
+
 	public void sent(Packet<?> packet) {
 		if (!capturing) {
 			return;
@@ -1471,6 +1549,12 @@ public final class Oracle {
 		if (destroyPos != null) {
 			s.put("destroy_pos", Arrays.asList(destroyPos.getX(), destroyPos.getY(), destroyPos.getZ()));
 		}
+		if (scenario.hurt) {
+			s.put("hurt_time", p.hurtTime);
+			s.put("hurt_duration", p.hurtDuration);
+			s.put("hurt_dir", Integer.toHexString(Float.floatToRawIntBits(p.getHurtDir())));
+			s.put("hurt_health", Integer.toHexString(Float.floatToRawIntBits(p.getHealth())));
+		}
 		if (scenario.particles) {
 			s.put("particles", String.valueOf(Minecraft.getInstance().particleEngine.countParticles()));
 		}
@@ -1512,12 +1596,161 @@ public final class Oracle {
 			throw new IllegalStateException("cannot write " + file, e);
 		}
 		log("wrote " + file);
+		writeItems();
+	}
+
+	/** Every item in network id order with its stack limit, so replays can decode item ids. */
+	private void writeItems() {
+		File file = new File(outDir, "items.json");
+		if (file.exists()) {
+			return;
+		}
+		List<Map<String, Object>> list = new ArrayList<>();
+		for (Item item : BuiltInRegistries.ITEM) {
+			Map<String, Object> entry = new LinkedHashMap<>();
+			entry.put("name", itemId(item));
+			entry.put("id", BuiltInRegistries.ITEM.getId(item));
+			entry.put("max", new ItemStack(item).getMaxStackSize());
+			EquipmentSlot equip = Minecraft.getInstance().player.getEquipmentSlotForItem(new ItemStack(item));
+			if (equip != EquipmentSlot.MAINHAND) {
+				entry.put("equip", equip.getName());
+			}
+			list.add(entry);
+		}
+		try (Writer writer = Files.newBufferedWriter(file.toPath(), StandardCharsets.UTF_8)) {
+			gson.toJson(list, writer);
+		} catch (IOException e) {
+			throw new IllegalStateException("cannot write " + file, e);
+		}
+		// Enchantments in network id order, for decoding component hashes.
+		var registry = Minecraft.getInstance().level.registryAccess().lookupOrThrow(Registries.ENCHANTMENT);
+		String[] names = new String[registry.size()];
+		for (Enchantment value : registry) {
+			names[registry.getId(value)] = registry.getKey(value).toString();
+		}
+		File enchantments = new File(outDir, "enchantments.json");
+		try (Writer writer = Files.newBufferedWriter(enchantments.toPath(), StandardCharsets.UTF_8)) {
+			gson.toJson(names, writer);
+		} catch (IOException e) {
+			throw new IllegalStateException("cannot write " + enchantments, e);
+		}
 	}
 
 	private void fail(Minecraft mc, String reason) {
 		log("FAILED " + scenario.name + ": " + reason);
 		phase = Phase.DONE;
 		mc.stop();
+	}
+
+	private static final int GLFW_SHIFT = 1;
+	private static final int GLFW_CONTROL = 2;
+
+	private static Field screenField(String name) {
+		try {
+			Field field = AbstractContainerScreen.class.getDeclaredField(name);
+			field.setAccessible(true);
+			return field;
+		} catch (ReflectiveOperationException e) {
+			throw new IllegalStateException("no screen field " + name, e);
+		}
+	}
+
+	/** Drives the real screen the way the mouse and keyboard handlers do. */
+	private void ui(Minecraft mc, Scenario.Ui action) {
+		if ("inventory".equals(action.open)) {
+			KeyMapping.click(mc.options.keyInventory.getDefaultKey());
+			return;
+		}
+		Screen current = mc.screen;
+		if (!(current instanceof AbstractContainerScreen<?> screen)) {
+			throw new IllegalStateException("ui action without a container screen");
+		}
+		int modifiers = (action.shift ? GLFW_SHIFT : 0) | (action.ctrl ? GLFW_CONTROL : 0);
+		try {
+			if (action.mouse != null) {
+				int left = screenField("leftPos").getInt(screen);
+				int top = screenField("topPos").getInt(screen);
+				double x = 1.0;
+				double y = 1.0;
+				if (action.slot != null && action.slot >= 0) {
+					Slot target = screen.getMenu().slots.get(action.slot);
+					x = left + target.x + 8;
+					y = top + target.y + 8;
+				}
+				MouseButtonEvent event = new MouseButtonEvent(x, y, new MouseButtonInfo(action.button, modifiers));
+				switch (action.mouse) {
+					case "press" -> screen.mouseClicked(event, action.doubleClick);
+					case "drag" -> screen.mouseDragged(event, 0.0, 0.0);
+					case "release" -> screen.mouseReleased(event);
+					default -> throw new IllegalStateException("unknown mouse action " + action.mouse);
+				}
+			} else if (action.key != null) {
+				Field hovered = screenField("hoveredSlot");
+				int hover = action.hover == null ? -1 : action.hover;
+				hovered.set(screen, hover < 0 ? null : screen.getMenu().slots.get(hover));
+				screen.keyPressed(new KeyEvent(action.key, 0, modifiers));
+			} else if (action.close != null) {
+				screen.keyPressed(new KeyEvent(256, 0, 0));
+			}
+		} catch (ReflectiveOperationException e) {
+			throw new IllegalStateException(e);
+		}
+	}
+
+	private void openWindow(Minecraft mc, Scenario.Window window) {
+		ServerPlayer player = serverPlayer(mc);
+		player.openMenu(new SimpleMenuProvider((id, inventory, ignored) -> {
+			AbstractContainerMenu menu = switch (window.kind) {
+				case "chest" -> new ChestMenu(chestType(window.rows), id, inventory,
+						new SimpleContainer(window.rows * 9), window.rows);
+				case "ender_chest" -> ChestMenu.threeRows(id, inventory, player.getEnderChestInventory());
+				case "hopper" -> new HopperMenu(id, inventory);
+				case "dispenser" -> new DispenserMenu(id, inventory);
+				case "furnace" -> new FurnaceMenu(id, inventory);
+				case "anvil" -> new AnvilMenu(id, inventory);
+				case "enchanting" -> new EnchantmentMenu(id, inventory);
+				case "brewing" -> new BrewingStandMenu(id, inventory);
+				case "smithing" -> new SmithingMenu(id, inventory);
+				case "crafting" -> new CraftingMenu(id, inventory);
+				case "loom" -> new LoomMenu(id, inventory);
+				case "lectern" -> new LecternMenu(id);
+				default -> throw new IllegalStateException("unknown window kind " + window.kind);
+			};
+			for (Scenario.Stack spec : window.items) {
+				menu.getSlot(spec.slot).set(stack(spec, player.level().registryAccess()));
+			}
+			return menu;
+		}, Component.literal(window.title)));
+	}
+
+	private static MenuType<ChestMenu> chestType(int rows) {
+		return switch (rows) {
+			case 1 -> MenuType.GENERIC_9x1;
+			case 2 -> MenuType.GENERIC_9x2;
+			case 3 -> MenuType.GENERIC_9x3;
+			case 4 -> MenuType.GENERIC_9x4;
+			case 5 -> MenuType.GENERIC_9x5;
+			case 6 -> MenuType.GENERIC_9x6;
+			default -> throw new IllegalStateException("chest rows need 1..6");
+		};
+	}
+
+	private static String stackText(ItemStack stack) {
+		return stack.isEmpty() ? null : itemId(stack.getItem()) + "*" + stack.getCount();
+	}
+
+	private Map<String, Object> uiState(Minecraft mc) {
+		Map<String, Object> ui = new LinkedHashMap<>();
+		ui.put("screen", mc.screen == null ? null : mc.screen.getClass().getSimpleName());
+		AbstractContainerMenu menu = mc.player.containerMenu;
+		ui.put("window", menu.containerId);
+		ui.put("cursor", stackText(menu.getCarried()));
+		List<String> slots = new ArrayList<>();
+		for (Slot slot : menu.slots) {
+			slots.add(stackText(slot.getItem()));
+		}
+		ui.put("slots", slots);
+		return ui;
 	}
 
 	private static ServerPlayer serverPlayer(Minecraft mc) {

@@ -6,6 +6,7 @@ mod file_pick;
 mod focus;
 mod launcher;
 mod pages;
+mod picture_clean;
 mod release_notes;
 mod screenshot;
 mod theme_art;
