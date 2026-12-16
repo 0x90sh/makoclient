@@ -82,10 +82,10 @@ codegen-units = 1
 panic = "abort"
 
 # Release-speed code for testing and screenshots, built several times faster than `release`:
-# thin LTO across many codegen units instead of one fat LTO unit. Players always get `release`.
+# no LTO and many codegen units instead of one fat LTO unit. Players always get `release`.
 [profile.release-fast]
 inherits = "release"
-lto = "thin"
+lto = "off"
 codegen-units = 16
 incremental = true
 
