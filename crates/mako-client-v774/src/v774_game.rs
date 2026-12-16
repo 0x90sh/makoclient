@@ -1907,6 +1907,7 @@ impl Game {
                 brightness,
                 yaw_degrees: 180.0 - self.camera.yaw.to_degrees(),
                 pitch_degrees: -self.camera.pitch.to_degrees(),
+                alpha: mako_render::water_overlay::MODERN_OVERLAY_ALPHA,
             }
         });
         let hit = self.crosshair_hit();
@@ -1927,6 +1928,7 @@ impl Game {
                 } else {
                     mako_world::Medium::Air
                 },
+                modern_water_fog: true,
                 ..SkyState::default()
             });
             gfx.renderer.set_water_view(water_view);
