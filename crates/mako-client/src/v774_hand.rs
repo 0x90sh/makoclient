@@ -78,14 +78,6 @@ impl Hand {
         self.swing.advance(dt);
     }
 
-    /// Forgets every baked item, for a resource pack change: the next frame
-    /// bakes and uploads the held item again.
-    #[cfg_attr(not(test), expect(dead_code, reason = "no runtime pack reload on 1.21.11 yet"))]
-    pub fn reload(&mut self) {
-        self.baked.clear();
-        self.uploaded = None;
-    }
-
     /// Fills `mesh` with the hand and returns the held item atlas when it
     /// has to be (re)written. `bake` loads an item the first time it is held.
     pub fn fill(
@@ -305,33 +297,5 @@ mod tests {
                 .is_none()
         );
         assert_eq!(mesh.quad_count(), 12);
-    }
-
-    #[test]
-    fn a_pack_reload_bakes_and_uploads_the_held_item_again() {
-        let mut hand = Hand::default();
-        let mut mesh = EntityMeshV774::default();
-        let held = scene(Some("minecraft:stick"));
-        assert!(
-            hand.fill(&held, 60, |_| Some(sprite()), &mut mesh)
-                .is_some()
-        );
-        assert!(
-            hand.fill(&held, 60, |_| panic!("cached"), &mut mesh)
-                .is_none()
-        );
-        hand.reload();
-        let mut bakes = 0;
-        let upload = hand.fill(
-            &held,
-            60,
-            |_| {
-                bakes += 1;
-                Some(sprite())
-            },
-            &mut mesh,
-        );
-        assert_eq!(bakes, 1);
-        assert!(upload.is_some());
     }
 }
