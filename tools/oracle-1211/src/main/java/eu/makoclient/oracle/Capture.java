@@ -1,0 +1,267 @@
+package eu.makoclient.oracle;
+
+import io.netty.buffer.Unpooled;
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.resources.sounds.SoundInstance;
+import net.minecraft.core.RegistryAccess;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.codec.StreamCodec;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.protocol.Packet;
+import net.minecraft.network.protocol.PacketFlow;
+import net.minecraft.network.protocol.common.ClientboundDisconnectPacket;
+import net.minecraft.network.protocol.common.ClientboundKeepAlivePacket;
+import net.minecraft.network.protocol.common.ClientboundPingPacket;
+import net.minecraft.network.protocol.common.ClientboundResourcePackPopPacket;
+import net.minecraft.network.protocol.common.ClientboundResourcePackPushPacket;
+import net.minecraft.network.protocol.common.ClientboundStoreCookiePacket;
+import net.minecraft.network.protocol.common.ClientboundTransferPacket;
+import net.minecraft.network.protocol.common.ServerboundKeepAlivePacket;
+import net.minecraft.network.protocol.common.ServerboundPongPacket;
+import net.minecraft.network.protocol.common.ServerboundResourcePackPacket;
+import net.minecraft.network.protocol.cookie.ClientboundCookieRequestPacket;
+import net.minecraft.network.protocol.cookie.ServerboundCookieResponsePacket;
+import net.minecraft.resources.Identifier;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.SoundType;
+import net.minecraft.world.level.block.state.BlockState;
+
+/**
+ * Side recordings that are not part of the per-tick snapshot: every sound the client starts to
+ * play, every packet the client receives and sends (with its re-encoded payload), the sound group
+ * of every block, and the vanilla encoding of a few packets the integrated server never sends.
+ */
+public final class Capture {
+	/** Packets bigger than this are listed by size only. */
+	private static final int MAX_WIRE = 6000;
+
+	private static final List<Map<String, Object>> SOUNDS = Collections.synchronizedList(new ArrayList<>());
+	private static final List<Map<String, Object>> TRAFFIC = Collections.synchronizedList(new ArrayList<>());
+	private static volatile boolean recordingSounds;
+	private static volatile int tickNow;
+
+	private Capture() {
+	}
+
+	public static void recordSounds(boolean on) {
+		recordingSounds = on;
+		SOUNDS.clear();
+	}
+
+	public static void tick(int tick) {
+		tickNow = tick;
+	}
+
+	public static List<Map<String, Object>> drainSounds() {
+		synchronized (SOUNDS) {
+			List<Map<String, Object>> out = new ArrayList<>(SOUNDS);
+			SOUNDS.clear();
+			return out;
+		}
+	}
+
+	public static List<Map<String, Object>> drainTraffic() {
+		synchronized (TRAFFIC) {
+			List<Map<String, Object>> out = new ArrayList<>(TRAFFIC);
+			TRAFFIC.clear();
+			return out;
+		}
+	}
+
+	public static void sound(SoundInstance sound) {
+		if (!recordingSounds) {
+			return;
+		}
+		Map<String, Object> s = new LinkedHashMap<>();
+		s.put("id", String.valueOf(call(sound, "getIdentifier", "getLocation")));
+		s.put("source", sound.getSource().getName());
+		s.put("volume", Integer.toHexString(Float.floatToRawIntBits(sound.getVolume())));
+		s.put("pitch", Integer.toHexString(Float.floatToRawIntBits(sound.getPitch())));
+		s.put("x", Long.toHexString(Double.doubleToRawLongBits(sound.getX())));
+		s.put("y", Long.toHexString(Double.doubleToRawLongBits(sound.getY())));
+		s.put("z", Long.toHexString(Double.doubleToRawLongBits(sound.getZ())));
+		s.put("relative", sound.isRelative());
+		SOUNDS.add(s);
+	}
+
+	/** A packet the client received (clientbound) in any protocol state. */
+	public static void received(Packet<?> packet) {
+		if (packet.type().flow() != PacketFlow.CLIENTBOUND) {
+			return;
+		}
+		traffic("clientbound", packet);
+	}
+
+	/** A packet the client sent. */
+	public static void sent(Packet<?> packet) {
+		if (packet.type().flow() != PacketFlow.SERVERBOUND) {
+			return;
+		}
+		traffic("serverbound", packet);
+	}
+
+	private static void traffic(String direction, Packet<?> packet) {
+		Map<String, Object> p = new LinkedHashMap<>();
+		p.put("dir", direction);
+		p.put("name", String.valueOf(packet.type().id()));
+		p.put("class", packet.getClass().getName());
+		p.put("tick", tickNow);
+		try {
+			String wire = wire(packet);
+			if (wire.length() / 2 > MAX_WIRE) {
+				p.put("size", wire.length() / 2);
+			} else {
+				p.put("wire", wire);
+			}
+		} catch (RuntimeException | ReflectiveOperationException e) {
+			p.put("error", String.valueOf(e));
+		}
+		TRAFFIC.add(p);
+	}
+
+	@SuppressWarnings("unchecked")
+	public static String wire(Packet<?> packet) throws ReflectiveOperationException {
+		Field field = packet.getClass().getDeclaredField("STREAM_CODEC");
+		field.setAccessible(true);
+		Object codec = field.get(null);
+		RegistryFriendlyByteBuf buf = new RegistryFriendlyByteBuf(Unpooled.buffer(), registries());
+		((StreamCodec<FriendlyByteBuf, Packet<?>>) codec).encode(buf, packet);
+		return hex(buf);
+	}
+
+	private static RegistryAccess registries() {
+		Minecraft mc = Minecraft.getInstance();
+		MinecraftServer server = mc.getSingleplayerServer();
+		if (server != null) {
+			return server.registryAccess();
+		}
+		return RegistryAccess.EMPTY;
+	}
+
+	private static String hex(FriendlyByteBuf buf) {
+		byte[] bytes = new byte[buf.readableBytes()];
+		buf.getBytes(buf.readerIndex(), bytes);
+		StringBuilder hex = new StringBuilder();
+		for (byte b : bytes) {
+			hex.append(String.format("%02x", b));
+		}
+		return hex.toString();
+	}
+
+	private static String bits(float value) {
+		return Integer.toHexString(Float.floatToRawIntBits(value));
+	}
+
+	private static Object call(Object target, String... names) {
+		for (String name : names) {
+			try {
+				Method m = target.getClass().getMethod(name);
+				m.setAccessible(true);
+				return m.invoke(target);
+			} catch (ReflectiveOperationException e) {
+				// try the next name
+			}
+		}
+		throw new IllegalStateException("none of " + String.join(", ", names) + " on " + target.getClass());
+	}
+
+	private static String soundId(Object event) {
+		return String.valueOf(call(event, "location", "getLocation", "identifier", "getIdentifier"));
+	}
+
+	/** The sound group of every block state: volume, pitch and the five events. */
+	public static Map<String, Object> blockSounds() {
+		Map<String, Object> out = new LinkedHashMap<>();
+		for (Block block : BuiltInRegistries.BLOCK) {
+			Set<String> seen = new LinkedHashSet<>();
+			List<Map<String, Object>> groups = new ArrayList<>();
+			for (BlockState state : block.getStateDefinition().getPossibleStates()) {
+				SoundType type = state.getSoundType();
+				Map<String, Object> g = new LinkedHashMap<>();
+				g.put("volume", bits(type.getVolume()));
+				g.put("pitch", bits(type.getPitch()));
+				g.put("break", soundId(type.getBreakSound()));
+				g.put("step", soundId(type.getStepSound()));
+				g.put("place", soundId(type.getPlaceSound()));
+				g.put("hit", soundId(type.getHitSound()));
+				g.put("fall", soundId(type.getFallSound()));
+				if (seen.add(g.toString())) {
+					groups.add(g);
+				}
+			}
+			out.put(String.valueOf(BuiltInRegistries.BLOCK.getKey(block)), groups);
+		}
+		return out;
+	}
+
+	/** The sound event registry in the shape of the game's registry report: name and network id. */
+	public static Map<String, Object> soundEvents() {
+		Map<String, Object> entries = new LinkedHashMap<>();
+		for (Object event : BuiltInRegistries.SOUND_EVENT) {
+			Map<String, Object> entry = new LinkedHashMap<>();
+			entry.put("protocol_id", BuiltInRegistries.SOUND_EVENT.getId((net.minecraft.sounds.SoundEvent) event));
+			entries.put(soundId(event), entry);
+		}
+		Map<String, Object> section = new LinkedHashMap<>();
+		section.put("entries", entries);
+		Map<String, Object> out = new LinkedHashMap<>();
+		out.put("minecraft:sound_event", section);
+		return out;
+	}
+
+	/** The vanilla encoding of packets the integrated server never sends on its own. */
+	public static Map<String, Object> netFixtures() {
+		Map<String, Object> out = new LinkedHashMap<>();
+		UUID id = new UUID(0x0123456789abcdefL, 0xfedcba9876543210L);
+		Identifier key = Identifier.parse("mako:token");
+		List<Packet<?>> packets = new ArrayList<>();
+		List<String> names = new ArrayList<>();
+		add(packets, names, "cb_ping", new ClientboundPingPacket(-123456));
+		add(packets, names, "cb_keep_alive", new ClientboundKeepAlivePacket(0x1122334455667788L));
+		add(packets, names, "cb_resource_pack_push", new ClientboundResourcePackPushPacket(id,
+				"https://example.com/pack.zip", "0123456789abcdef0123456789abcdef01234567", true,
+				java.util.Optional.of(Component.literal("Please accept"))));
+		add(packets, names, "cb_resource_pack_push_plain", new ClientboundResourcePackPushPacket(id,
+				"https://example.com/pack.zip", "", false, java.util.Optional.empty()));
+		add(packets, names, "cb_resource_pack_pop", new ClientboundResourcePackPopPacket(java.util.Optional.of(id)));
+		add(packets, names, "cb_resource_pack_pop_all", new ClientboundResourcePackPopPacket(java.util.Optional.empty()));
+		add(packets, names, "cb_transfer", new ClientboundTransferPacket("play.example.com", 25570));
+		add(packets, names, "cb_store_cookie", new ClientboundStoreCookiePacket(key, new byte[] {1, 2, 3, 4}));
+		add(packets, names, "cb_cookie_request", new ClientboundCookieRequestPacket(key));
+		add(packets, names, "cb_disconnect", new ClientboundDisconnectPacket(Component.literal("Kicked: flying")));
+		add(packets, names, "sb_pong", new ServerboundPongPacket(-123456));
+		add(packets, names, "sb_keep_alive", new ServerboundKeepAlivePacket(0x1122334455667788L));
+		add(packets, names, "sb_cookie_response", new ServerboundCookieResponsePacket(key, new byte[] {9, 8, 7}));
+		add(packets, names, "sb_cookie_response_none", new ServerboundCookieResponsePacket(key, null));
+		for (ServerboundResourcePackPacket.Action action : ServerboundResourcePackPacket.Action.values()) {
+			add(packets, names, "sb_resource_pack_" + action.name().toLowerCase(),
+					new ServerboundResourcePackPacket(id, action));
+		}
+		for (int i = 0; i < packets.size(); i++) {
+			try {
+				out.put(names.get(i), wire(packets.get(i)));
+			} catch (ReflectiveOperationException e) {
+				out.put(names.get(i), "error: " + e);
+			}
+		}
+		return out;
+	}
+
+	private static void add(List<Packet<?>> packets, List<String> names, String name, Packet<?> packet) {
+		names.add(name);
+		packets.add(packet);
+	}
+}
