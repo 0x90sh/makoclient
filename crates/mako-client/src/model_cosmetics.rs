@@ -61,7 +61,35 @@ pub fn read_art(
 
 struct Registry {
     items: HashMap<Arc<str>, Arc<ModelItem>>,
+    /// Every item of the catalog, in catalog order.
+    all: Arc<[Arc<ModelItem>]>,
+    /// What the Store and Locker list: `all` without the private items this player does not own.
     listed: Arc<[Arc<ModelItem>]>,
+}
+
+fn visible(all: &[Arc<ModelItem>]) -> Arc<[Arc<ModelItem>]> {
+    let owned = crate::cosmetics::owned();
+    all.iter()
+        .filter(|item| {
+            item.meta.source != crate::cosmetics::Source::Private
+                || owned.as_ref().is_some_and(|owned| owned.has(&item.item))
+        })
+        .cloned()
+        .collect()
+}
+
+/// Lists again after the owned items changed, so a private item shows once the player owns it.
+pub fn refresh_listed() {
+    let all = registry()
+        .read()
+        .unwrap_or_else(PoisonError::into_inner)
+        .all
+        .clone();
+    let listed = visible(&all);
+    let mut registry = registry().write().unwrap_or_else(PoisonError::into_inner);
+    if Arc::ptr_eq(&registry.all, &all) {
+        registry.listed = listed;
+    }
 }
 
 fn registry() -> &'static RwLock<Registry> {
@@ -69,6 +97,7 @@ fn registry() -> &'static RwLock<Registry> {
     REGISTRY.get_or_init(|| {
         RwLock::new(Registry {
             items: HashMap::new(),
+            all: Arc::from([]),
             listed: Arc::from([]),
         })
     })
@@ -81,10 +110,13 @@ pub fn apply(items: Vec<ModelItem>) {
         .iter()
         .map(|item| (item.item.clone(), item.clone()))
         .collect();
+    let all: Arc<[Arc<ModelItem>]> = listed.into();
+    let listed = visible(&all);
     {
         let mut registry = registry().write().unwrap_or_else(PoisonError::into_inner);
         registry.items = items;
-        registry.listed = listed.into();
+        registry.all = all;
+        registry.listed = listed;
     }
     slots().broken.clear();
 }
@@ -382,5 +414,31 @@ mod tests {
         assert!(read_art(GEOMETRY.as_bytes(), &big, Attach::Head).is_err());
         assert_eq!(png_size(b"not a png at all, but long enough to read"), None);
         assert!(read_art(GEOMETRY.as_bytes(), b"", Attach::Head).is_err());
+    }
+
+    #[test]
+    fn a_private_hat_is_listed_only_once_the_player_owns_it() {
+        let private = |key: &str| {
+            let mut hat = Arc::unwrap_or_clone(item(key));
+            hat.meta.source = crate::cosmetics::Source::Private;
+            hat
+        };
+        let public = Arc::unwrap_or_clone(item("hat_public"));
+        crate::cosmetics::set_owned(crate::cosmetics::Owned::from_items(["mako_beta"]));
+        apply(vec![public, private("hat_mine"), private("hat_theirs")]);
+        let names = || {
+            items()
+                .iter()
+                .map(|hat| hat.item.to_string())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(names(), ["hat_public"]);
+        assert!(
+            get("hat_theirs").is_some(),
+            "others wearing it still need the model"
+        );
+        crate::cosmetics::set_owned(crate::cosmetics::Owned::from_items(["hat_mine"]));
+        assert!(names().contains(&"hat_mine".to_owned()));
+        assert!(!names().contains(&"hat_theirs".to_owned()));
     }
 }
