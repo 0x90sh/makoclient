@@ -107,6 +107,7 @@ import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.player.Abilities;
 import net.minecraft.world.flag.FeatureFlags;
 import net.minecraft.world.item.Item;
+import net.minecraft.world.item.TooltipFlag;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.enchantment.Enchantment;
 import net.minecraft.world.level.GameType;
@@ -1750,6 +1751,23 @@ public final class Oracle {
 			slots.add(stackText(slot.getItem()));
 		}
 		ui.put("slots", slots);
+		if (scenario.tooltips && tick == scenario.totalTicks() - 1) {
+			List<Object> tips = new ArrayList<>();
+			for (Slot slot : menu.slots) {
+				ItemStack stack = slot.getItem();
+				if (stack.isEmpty()) {
+					tips.add(null);
+					continue;
+				}
+				List<String> lines = new ArrayList<>();
+				for (Component line : stack.getTooltipLines(Item.TooltipContext.of(mc.level), mc.player,
+						TooltipFlag.NORMAL)) {
+					lines.add(line.getString());
+				}
+				tips.add(lines);
+			}
+			ui.put("tooltips", tips);
+		}
 		return ui;
 	}
 
