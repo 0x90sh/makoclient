@@ -1740,6 +1740,8 @@ public final class Oracle {
 		return stack.isEmpty() ? null : itemId(stack.getItem()) + "*" + stack.getCount();
 	}
 
+	private int rulesFor = -1;
+
 	private Map<String, Object> uiState(Minecraft mc) {
 		Map<String, Object> ui = new LinkedHashMap<>();
 		ui.put("screen", mc.screen == null ? null : mc.screen.getClass().getSimpleName());
@@ -1751,6 +1753,20 @@ public final class Oracle {
 			slots.add(stackText(slot.getItem()));
 		}
 		ui.put("slots", slots);
+		if (scenario.slotRules && menu.containerId != 0 && rulesFor != menu.containerId) {
+			rulesFor = menu.containerId;
+			List<Object> rules = new ArrayList<>();
+			for (Slot slot : menu.slots) {
+				List<Integer> accepted = new ArrayList<>();
+				for (Item item : BuiltInRegistries.ITEM) {
+					if (slot.mayPlace(new ItemStack(item))) {
+						accepted.add(BuiltInRegistries.ITEM.getId(item));
+					}
+				}
+				rules.add(accepted);
+			}
+			ui.put("rules", rules);
+		}
 		if (scenario.tooltips && tick == scenario.totalTicks() - 1) {
 			List<Object> tips = new ArrayList<>();
 			for (Slot slot : menu.slots) {
