@@ -12,7 +12,7 @@ First filled in on 2026-12-10 from main at #229.
 
 | Area | 1.8.9 | 1.21.11 |
 | --- | --- | --- |
-| 1. Movement and physics | 96 % | 62 % |
+| 1. Movement and physics | 96 % | 66 % |
 | 2. Combat | 86 % | 75 % |
 | 3. World and blocks | 65 % | 65 % |
 | 4. Entities | 97 % | 57 % |
@@ -22,7 +22,7 @@ First filled in on 2026-12-10 from main at #229.
 | 8. Sound | 93 % | 64 % |
 | 9. Network and protocol | 88 % | 61 % |
 | 10. Client basics | 86 % | 79 % |
-| **All** | **83 %** | **68 %** |
+| **All** | **83 %** | **69 %** |
 
 Update the score when a row changes.
 
@@ -45,7 +45,7 @@ Update the score when a row changes.
 | Entity pushing (players, mobs, boats, minecarts; team collision rules; spectators and riders are not pushed; baby and `scale` sizes not yet) | ✅ | trace (`1.21.11-push`) | |
 | **1.9+** Swimming, crawling and the shrunken hitbox (swim start and stop, sprint-swim speed and steering, sneak dive, ledge hop, shallow water drops sprint, crawl under a one-block gap, forced crouch under 1.5, crawl slowdown; flowing water heights, water currents, bubble columns, remote players' swim lean and eye easing not yet) | 🟡 | trace (`1.21.11-swim`, 26 scenarios) | |
 | **1.9+** Elytra gliding and firework boost (start, glide physics, rockets, water, ladder, walls, landing; creative flight glide and vines not checked) | 🟡 | trace (`1.21.11-elytra`, 11 scenarios) | |
-| **1.9+** Riptide trident (launch in water, hop, spin attack pose and hit check; rain start not checked) | 🟡 | trace (`1.21.11-riptide`, 12 scenarios) | |
+| **1.9+** Riptide trident (launch in water, hop, spin attack pose and hit check; launch and start in the rain: the use rules take the wet flag the real client recorded, so the rain, the roof and the tick the rain starts are pinned; the game's own rain test, `Weather::rains_on`, is checked by its unit tests only) | ✅ | trace (`1.21.11-riptide`, 12 scenarios; `1.21.11-riptide-rain`, 14 scenarios: rain ramp, roof, start edge at ticks 19, 20 and 21, rain stopping) | |
 
 ## 2. Combat
 
