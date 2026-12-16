@@ -126,8 +126,8 @@ Update the score when a row changes.
 | --- | --- | --- | --- |
 | Crosshair | ✅ | | |
 | Hotbar with selected slot and off-hand slot | ✅ | | |
-| Hearts (absorption, poison, wither, frozen, hardcore, damage blink) and hunger effect food bar | 🟡 | unit tests; not yet compared with real-client screenshots | |
-| Armour bar (from the armour attribute), air bubbles, effect icons (two rows, expiry blink, ambient without blink) | 🟡 | unit tests; not yet compared with real-client screenshots | |
+| Hearts (absorption, poison, wither, frozen, hardcore, damage blink) and hunger effect food bar | 🟡 | unit tests; priorities from the wiki (poison over wither over absorption over freezing; freezing leaves absorption hearts alone), regeneration wave added 2026-12-16; blink timing and shake not yet compared with the real client (the oracle records traces, not screenshots) | |
+| Armour bar (from the armour attribute), air bubbles, effect icons (two rows, expiry blink, ambient without blink) | 🟡 | unit tests; neutral effects (glowing, omens) now sit in the lower row as on the wiki; expiry blink curve not documented on the wiki and not yet compared with the real client | |
 | XP bar and level | ✅ | | |
 | Chat (font, colours, fade, input, signed chat, chat types, Delete Chat) | 🟡 | | |
 | Chat hover and click events (`hover_event` show_text, show_item, show_entity; `click_event` open_url with the confirm prompt, run_command, suggest_command, copy_to_clipboard; older camelCase spellings; change_page, show_dialog and custom ignored) | ✅ | unit tests | |
