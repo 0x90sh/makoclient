@@ -1190,10 +1190,11 @@ fn replay(path: &Path, set: &str) -> Result<Vec<String>> {
             // sets the flight flag and its speed. The double jump and the landing are the
             // player's own: they are checked against the recorded flag after the tick.
             let flying_after = want.get("flying").and_then(Value::as_bool);
-            if tick < 5 && abilities_event {
-                if let Some(flying) = flying_after {
-                    player.abilities.flying = flying;
-                }
+            if tick < 5
+                && abilities_event
+                && let Some(flying) = flying_after
+            {
+                player.abilities.flying = flying;
             }
             if let Some(speed) = want.get("fly_speed") {
                 player.abilities.flying_speed = f32::from_bits(hex32(speed)?);
