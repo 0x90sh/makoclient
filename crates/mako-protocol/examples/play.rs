@@ -182,6 +182,7 @@ fn main() -> ExitCode {
                 | PlayEvent::TrackedWaypoint(_)
                 | PlayEvent::MapItemData(_)
                 | PlayEvent::DeclareRecipes(_)
+                | PlayEvent::MerchantOffers(_)
                 | PlayEvent::RecipeBookAdd(_)
                 | PlayEvent::RecipeBookRemove(_)
                 | PlayEvent::RecipeBookSettings(_)

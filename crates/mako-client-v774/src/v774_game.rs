@@ -1356,6 +1356,9 @@ impl Game {
                     .set_property_sets(&recipes.property_sets);
                 self.containers.set_recipes(&recipes)
             }
+            PlayEvent::MerchantOffers(offers) => self
+                .containers
+                .set_offers(&mut self.world.inventory, &offers),
             PlayEvent::RecipeBookAdd(add) => self.recipe_book.add(&add, &self.world.registries),
             PlayEvent::RecipeBookRemove(remove) => self.recipe_book.remove(&remove.display_ids),
             PlayEvent::RecipeBookSettings(settings) => self.recipe_book.settings(&settings),

@@ -7,6 +7,7 @@ pub mod machine_rules;
 pub mod menu_click;
 pub mod menu_pointer;
 pub mod menus;
+pub mod merchant_ui;
 pub mod motion;
 pub mod registry;
 pub mod sizes;

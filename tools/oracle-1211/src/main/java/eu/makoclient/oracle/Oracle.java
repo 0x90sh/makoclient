@@ -73,7 +73,9 @@ import net.minecraft.network.protocol.game.ClientboundSetEntityMotionPacket;
 import net.minecraft.network.protocol.game.ClientboundSetHeldSlotPacket;
 import net.minecraft.network.protocol.game.ServerboundClientCommandPacket;
 import net.minecraft.network.protocol.game.ServerboundContainerClickPacket;
+import net.minecraft.network.protocol.game.ServerboundContainerButtonClickPacket;
 import net.minecraft.network.protocol.game.ServerboundContainerClosePacket;
+import net.minecraft.network.protocol.game.ServerboundSelectTradePacket;
 import net.minecraft.network.protocol.game.ServerboundInteractPacket;
 import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
 import net.minecraft.network.protocol.game.ServerboundMoveVehiclePacket;
@@ -911,6 +913,17 @@ public final class Oracle {
 					serverPlayer(mc).containerMenu.broadcastChanges();
 				});
 			}
+			if (event.trade != null) {
+				server.execute(() -> {
+					ServerPlayer player = serverPlayer(mc);
+					var villagers = player.level().getEntities(EntityType.VILLAGER,
+							player.getBoundingBox().inflate(8.0), e -> true);
+					if (villagers.isEmpty()) {
+						throw new IllegalStateException("no villager to trade with");
+					}
+					player.interactOn(villagers.get(0), net.minecraft.world.InteractionHand.MAIN_HAND);
+				});
+			}
 			if (event.gamemode != null) {
 				GameType mode = GameType.byName(event.gamemode);
 				abilitiesTouched = true;
@@ -1528,6 +1541,12 @@ public final class Oracle {
 			if (scenario.wire) {
 				p.put("wire", packetWire(packet));
 			}
+		} else if (packet instanceof ServerboundSelectTradePacket) {
+			p.put("type", "select_trade");
+			p.put("wire", packetWire(packet));
+		} else if (packet instanceof ServerboundContainerButtonClickPacket) {
+			p.put("type", "container_button");
+			p.put("wire", packetWire(packet));
 		} else if (packet instanceof ServerboundContainerClosePacket) {
 			p.put("type", "close_window");
 			p.put("window", ((ServerboundContainerClosePacket) packet).getContainerId());
@@ -1841,12 +1860,20 @@ public final class Oracle {
 		}
 		int modifiers = (action.shift ? GLFW_SHIFT : 0) | (action.ctrl ? GLFW_CONTROL : 0);
 		try {
-			if (action.mouse != null) {
+			if (action.mouse == null && action.scroll != null) {
+				int left = screenField("leftPos").getInt(screen);
+				int top = screenField("topPos").getInt(screen);
+				screen.mouseScrolled(left + (action.x == null ? 1.0 : action.x), top + (action.y == null ? 1.0 : action.y),
+						0.0, action.scroll);
+			} else if (action.mouse != null) {
 				int left = screenField("leftPos").getInt(screen);
 				int top = screenField("topPos").getInt(screen);
 				double x = 1.0;
 				double y = 1.0;
-				if (action.slot != null && action.slot >= 0) {
+				if (action.x != null && action.y != null) {
+					x = left + action.x;
+					y = top + action.y;
+				} else if (action.slot != null && action.slot >= 0) {
 					Slot target = screen.getMenu().slots.get(action.slot);
 					x = left + target.x + 8;
 					y = top + target.y + 8;
