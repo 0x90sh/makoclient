@@ -16,7 +16,7 @@ use mako_protocol::v774::containers::clientbound::DeclareRecipes;
 use mako_protocol::v774::entities::clientbound::{CloseContainer, OpenScreen};
 use mako_protocol::v774::entities::serverbound::ContainerClick;
 use mako_protocol::v774::nbt::Nbt;
-use mako_protocol::v774::play::serverbound::SelectTrade;
+use mako_protocol::v774::play::serverbound::{ContainerButtonClick, SelectTrade};
 use mako_protocol::v774::slot::clientbound::{
     ContainerSetContent, ContainerSetData, ContainerSetSlot, MerchantOffers, SetCursorItem,
     SetPlayerInventory,
@@ -25,6 +25,7 @@ use mako_protocol::v774::slot::{DataComponent, Slot};
 use mako_world_v774::InventoryState;
 use mako_world_v774::ItemRegistry;
 use mako_world_v774::RegistryLookups;
+use mako_world_v774::lectern_ui;
 use mako_world_v774::machine_rules::{Machine, MachineRules};
 use mako_world_v774::menu_click::{Layout, OFFHAND_BUTTON, OUTSIDE};
 use mako_world_v774::menu_pointer::{ClickOp, MenuPointer, build_click, hashed_slot};
@@ -693,5 +694,71 @@ fn trading_matches_the_real_client() -> Result {
         &lookups,
         &ids
     )?);
+    Ok(())
+}
+
+/// The lectern's page and take-book buttons send the same container button
+/// packets as the real client, with the page and book it was shown
+/// (`1.21.11-lectern`).
+#[test]
+fn lectern_buttons_match_the_real_client() -> Result {
+    let set = "1.21.11-lectern";
+    let traces = dir_in(set, "traces");
+    let (items, ids) = registry(&traces.join("items.json"))?;
+    let lookups = lookups(&traces.join("enchantments.json"))?;
+    let scenario: Value = serde_json::from_slice(&fs::read(
+        dir_in(set, "scenarios").join("001_lectern_pages.json"),
+    )?)?;
+    let trace: Value = serde_json::from_slice(&fs::read(traces.join("lectern_pages.json"))?)?;
+    let mut replay = Replay {
+        items: &items,
+        lookups: &lookups,
+        inventory: initial_inventory(&scenario, &ids, &lookups)?,
+        pointer: MenuPointer::new(),
+        trade_list: TradeList::default(),
+    };
+    let events = scenario["events"].as_array().ok_or("events")?;
+    let mut pressed = 0;
+    for tick in trace["ticks"].as_array().ok_or("ticks")?.iter().skip(1) {
+        let number = tick["tick"].as_i64().ok_or("tick")?;
+        let mut real = Vec::new();
+        for p in tick["packets"].as_array().ok_or("packets")? {
+            let kind = p["type"].as_str().ok_or("type")?;
+            if kind.starts_with("recv_") {
+                replay.apply_received(kind, p["wire"].as_str().ok_or("wire")?)?;
+            } else if kind == "container_button" {
+                let mut bytes = vec![u8::try_from(ContainerButtonClick::ID)?];
+                bytes.extend(from_hex(p["wire"].as_str().ok_or("wire")?)?);
+                real.push(ContainerButtonClick::decode(&bytes)?.button);
+            }
+        }
+        let mut ours = Vec::new();
+        for event in events.iter().filter(|e| e["tick"].as_i64() == Some(number)) {
+            let ui = &event["ui"];
+            if ui["mouse"] != "press" || ui["centered"] != true {
+                continue;
+            }
+            let open = replay
+                .inventory
+                .open_container
+                .as_ref()
+                .ok_or("no lectern")?;
+            let page = open.properties.get(&0).copied().unwrap_or(0) as usize;
+            let pages = replay
+                .inventory
+                .menu_slot(0)
+                .map_or(0, lectern_ui::page_count);
+            let point = (
+                ui["x"].as_f64().ok_or("x")? as f32,
+                ui["y"].as_f64().ok_or("y")? as f32,
+            );
+            if let Some(button) = lectern_ui::press(point, page, pages, true) {
+                ours.push(button as i8);
+                pressed += 1;
+            }
+        }
+        assert_eq!(ours, real, "tick {number}");
+    }
+    assert_eq!(pressed, 5);
     Ok(())
 }
