@@ -25,8 +25,8 @@ use mako_protocol::v774::metadata::clientbound::SetEntityData;
 use mako_protocol::v774::play::BlockPos;
 use mako_protocol::v774::play::clientbound::{SetExperience, SetHealth, SyncPosition};
 use mako_protocol::v774::play::serverbound::{
-    ClientCommand, ClientTickEnd, MovePlayerPosRot, MoveVehicle, PlayerAbilities, PlayerInput,
-    SteerBoat,
+    ClientCommand, ClientTickEnd, ConfirmTeleport, MovePlayerPosRot, MoveVehicle, PlayerAbilities,
+    PlayerInput, Pong, SteerBoat,
 };
 use mako_protocol::v774::session::PlayEvent;
 use mako_protocol::v774::slot::{DataComponent, Slot};
@@ -103,6 +103,8 @@ pub enum Outgoing {
     PlayerCommand(PlayerCommand),
     SteerBoat(SteerBoat),
     MoveVehicle(MoveVehicle),
+    ConfirmTeleport(ConfirmTeleport),
+    Pong(Pong),
 }
 
 impl Outgoing {
@@ -125,6 +127,8 @@ impl Outgoing {
             Self::PlayerCommand(packet) => sender.send(packet),
             Self::SteerBoat(packet) => sender.send(packet),
             Self::MoveVehicle(packet) => sender.send(packet),
+            Self::ConfirmTeleport(packet) => sender.send(packet),
+            Self::Pong(packet) => sender.send(packet),
         }
     }
 }
@@ -855,6 +859,11 @@ impl LocalPlayer {
     }
 
     pub fn apply_position(&mut self, sync: &SyncPosition, out: &mut Vec<Outgoing>) {
+        // The confirmation goes first, then the echo of the new place (the session leaves
+        // both to us, see `PlaySession::reply_from_caller`).
+        out.push(Outgoing::ConfirmTeleport(ConfirmTeleport {
+            teleport_id: sync.teleport_id,
+        }));
         self.player.apply_sync_position(sync);
         self.previous = self.player.position;
         self.positioned = true;
@@ -1007,6 +1016,7 @@ impl LocalPlayer {
     pub fn apply_event(&mut self, event: &PlayEvent, out: &mut Vec<Outgoing>) -> bool {
         match event {
             PlayEvent::Position(sync) => self.apply_position(sync, out),
+            PlayEvent::Ping(id) => out.push(Outgoing::Pong(Pong { id: *id })),
             PlayEvent::PlayerRotation(rotation) => self.apply_rotation(rotation),
             PlayEvent::Abilities(abilities) => self.apply_abilities(
                 abilities.flags,
@@ -2244,19 +2254,31 @@ mod tests {
     }
 
     #[test]
-    fn teleport_answers_with_a_position_packet() {
+    fn a_ping_after_a_teleport_is_answered_after_the_echo() {
+        let (mut local, mut out) = joined();
+        local.apply_event(&PlayEvent::Ping(31), &mut out);
+        assert!(matches!(out[0], Outgoing::ConfirmTeleport(_)));
+        assert!(matches!(out[1], Outgoing::Move(MovePacket::PosRot(_))));
+        assert_eq!(out[2], Outgoing::Pong(Pong { id: 31 }));
+    }
+
+    #[test]
+    fn teleport_answers_with_a_confirmation_and_a_position_packet() {
         let (local, out) = joined();
         assert!(local.is_positioned());
         assert_eq!(
             out,
-            [Outgoing::Move(MovePacket::PosRot(MovePlayerPosRot {
-                x: 0.5,
-                y: 64.0,
-                z: 0.5,
-                yaw: 90.0,
-                pitch: 10.0,
-                flags: 0,
-            }))]
+            [
+                Outgoing::ConfirmTeleport(ConfirmTeleport { teleport_id: 7 }),
+                Outgoing::Move(MovePacket::PosRot(MovePlayerPosRot {
+                    x: 0.5,
+                    y: 64.0,
+                    z: 0.5,
+                    yaw: 90.0,
+                    pitch: 10.0,
+                    flags: 0,
+                }))
+            ]
         );
     }
 

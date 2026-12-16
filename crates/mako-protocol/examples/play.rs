@@ -77,6 +77,7 @@ fn main() -> ExitCode {
                 dimension_type = r.spawn.dimension_type;
                 println!("respawn: dimension {}", r.spawn.dimension);
             }
+            Ok(PlayEvent::Ping(_)) => {}
             Ok(PlayEvent::Reconfigured) => println!("reconfigured"),
             Ok(
                 PlayEvent::BlockUpdate(_)
