@@ -430,6 +430,17 @@ fn run_tick(
     bot.local
         .advance(TICK.as_secs_f32(), input, &collider, &mut bot.outgoing);
     bot.local.commit_predicted_placements(&mut bot.world);
+    if trace {
+        let at = bot.local.position();
+        log::info!(
+            "DEBUG sends {:?} vel {:?} chunk {}",
+            bot.outgoing,
+            bot.local.physics().velocity,
+            bot.world
+                .column((at[0].floor() as i32) >> 4, (at[2].floor() as i32) >> 4)
+                .is_some()
+        );
+    }
     for packet in bot.outgoing.drain(..) {
         packet
             .send(sender)
