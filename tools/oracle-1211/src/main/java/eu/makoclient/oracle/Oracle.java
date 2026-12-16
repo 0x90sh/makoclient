@@ -1251,6 +1251,18 @@ public final class Oracle {
 		}
 	}
 
+	/** A container packet the client handled; recorded in order with the packets it sent. */
+	public void received(String name, Packet<?> packet) {
+		Minecraft mc = Minecraft.getInstance();
+		if (!capturing || !mc.isSameThread() || mc.player == null) {
+			return;
+		}
+		Map<String, Object> p = new LinkedHashMap<>();
+		p.put("type", "recv_" + name);
+		p.put("wire", packetWire(packet));
+		packets.add(p);
+	}
+
 	public void sent(Packet<?> packet) {
 		if (!capturing) {
 			return;
@@ -1560,6 +1572,28 @@ public final class Oracle {
 			throw new IllegalStateException("cannot write " + file, e);
 		}
 		log("wrote " + file);
+		writeItems();
+	}
+
+	/** Every item in network id order with its stack limit, so replays can decode item ids. */
+	private void writeItems() {
+		File file = new File(outDir, "items.json");
+		if (file.exists()) {
+			return;
+		}
+		List<Map<String, Object>> list = new ArrayList<>();
+		for (Item item : BuiltInRegistries.ITEM) {
+			Map<String, Object> entry = new LinkedHashMap<>();
+			entry.put("name", itemId(item));
+			entry.put("id", BuiltInRegistries.ITEM.getId(item));
+			entry.put("max", new ItemStack(item).getMaxStackSize());
+			list.add(entry);
+		}
+		try (Writer writer = Files.newBufferedWriter(file.toPath(), StandardCharsets.UTF_8)) {
+			gson.toJson(list, writer);
+		} catch (IOException e) {
+			throw new IllegalStateException("cannot write " + file, e);
+		}
 	}
 
 	private void fail(Minecraft mc, String reason) {
