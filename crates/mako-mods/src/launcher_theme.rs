@@ -26,6 +26,11 @@ pub enum AssetKind {
 }
 
 impl AssetKind {
+    /// Images, logos and art: pictures whose metadata is removed when a theme file is written.
+    pub const fn is_picture(self) -> bool {
+        matches!(self, Self::Image | Self::Logo | Self::Art)
+    }
+
     pub const fn max_bytes(self) -> u64 {
         match self {
             Self::Image | Self::Logo | Self::Art => MAX_IMAGE_BYTES,
