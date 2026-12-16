@@ -80,7 +80,11 @@ fn visible(all: &[Arc<ModelItem>]) -> Arc<[Arc<ModelItem>]> {
 
 /// Lists again after the owned items changed, so a private item shows once the player owns it.
 pub fn refresh_listed() {
-    let all = registry().read().unwrap_or_else(PoisonError::into_inner).all.clone();
+    let all = registry()
+        .read()
+        .unwrap_or_else(PoisonError::into_inner)
+        .all
+        .clone();
     let listed = visible(&all);
     let mut registry = registry().write().unwrap_or_else(PoisonError::into_inner);
     if Arc::ptr_eq(&registry.all, &all) {
@@ -422,9 +426,17 @@ mod tests {
         let public = Arc::unwrap_or_clone(item("hat_public"));
         crate::cosmetics::set_owned(crate::cosmetics::Owned::from_items(["mako_beta"]));
         apply(vec![public, private("hat_mine"), private("hat_theirs")]);
-        let names = || items().iter().map(|hat| hat.item.to_string()).collect::<Vec<_>>();
+        let names = || {
+            items()
+                .iter()
+                .map(|hat| hat.item.to_string())
+                .collect::<Vec<_>>()
+        };
         assert_eq!(names(), ["hat_public"]);
-        assert!(get("hat_theirs").is_some(), "others wearing it still need the model");
+        assert!(
+            get("hat_theirs").is_some(),
+            "others wearing it still need the model"
+        );
         crate::cosmetics::set_owned(crate::cosmetics::Owned::from_items(["hat_mine"]));
         assert!(names().contains(&"hat_mine".to_owned()));
         assert!(!names().contains(&"hat_theirs".to_owned()));

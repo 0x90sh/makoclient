@@ -108,7 +108,10 @@ fn entry_at(items: &[Item], index: usize) -> Option<Entry> {
 fn progress_line(status: &mako_auth::CoinStatus) -> String {
     let days = if status.streak == 1 { "day" } else { "days" };
     let daily = if status.daily_claimed {
-        format!("next daily reward {}", crate::coins::label(status.next_daily_coins))
+        format!(
+            "next daily reward {}",
+            crate::coins::label(status.next_daily_coins)
+        )
     } else {
         "daily reward ready".to_owned()
     };
