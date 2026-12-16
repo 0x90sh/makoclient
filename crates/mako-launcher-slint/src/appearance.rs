@@ -569,6 +569,12 @@ impl Appearance {
         (id == theme_art::FILE_NAME).then(|| self.config_dir.join(id))
     }
 
+    /// The file of the chosen installed theme, to open it in the Theme Studio. `None` for the default look.
+    pub fn chosen_file(&self) -> Option<PathBuf> {
+        let chosen = self.chosen.lock().ok()?.clone()?;
+        Some(self.themes_dir.join(chosen)).filter(|path| path.is_file())
+    }
+
     /// Shows a theme now: loads it on a worker thread and swaps it in. `None` is the default look. A theme that
     /// cannot be read also gives the default look. A load that a newer choice overtook is dropped.
     pub fn select(&self, chosen: Option<&str>) {

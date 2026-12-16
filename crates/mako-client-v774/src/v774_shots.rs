@@ -160,6 +160,8 @@ pub struct Shots {
     offers: Vec<Value>,
     /// Pages of the lectern's book (`harness_book`).
     book: Vec<String>,
+    level: i32,
+    xp: i32,
     window_id: i32,
     selected: i32,
     food: i32,
@@ -364,6 +366,8 @@ impl Shots {
                 .flatten()
                 .filter_map(|p| p.as_str().map(str::to_string))
                 .collect(),
+            level: json["harness_level"].as_i64().unwrap_or(5) as i32,
+            xp: json["harness_xp"].as_i64().unwrap_or(0) as i32,
             window_id: 0,
             selected: json["selected"].as_i64().unwrap_or(0) as i32,
             food: json["food"].as_i64().unwrap_or(20) as i32,
@@ -725,7 +729,7 @@ impl Shots {
         for (slot, item) in &self.armour {
             armour += armour_points(item);
             if let (Some(menu), Some(stack)) = (
-                MENU_ARMOUR.get(3 - (*slot).min(3)),
+                MENU_ARMOUR.get((*slot).min(3)),
                 Self::item_slot(items, item, 1),
             ) {
                 out.push(PlayEvent::ContainerSetSlot(Box::new(
@@ -894,7 +898,7 @@ impl Shots {
                 items,
                 book,
             } => (kind, title, items, book),
-            Screen::Trade => (19, "Villager".to_string(), Vec::new(), false),
+            Screen::Trade => (19, "Farmer".to_string(), Vec::new(), false),
             Screen::Inventory => return,
         };
         let count = match kind {
@@ -995,7 +999,7 @@ impl Shots {
                         uses,
                         max_uses,
                         xp: offer["xp"].as_i64().unwrap_or(0) as i32,
-                        special_price: 0,
+                        special_price: offer["specialPrice"].as_i64().unwrap_or(0) as i32,
                         price_multiplier: offer["priceMultiplier"].as_f64().unwrap_or(0.05) as f32,
                         demand: 0,
                     })
@@ -1004,8 +1008,8 @@ impl Shots {
             out.push(PlayEvent::MerchantOffers(Box::new(MerchantOffers {
                 container_id: id,
                 offers,
-                villager_level: 5,
-                villager_xp: 0,
+                villager_level: self.level,
+                villager_xp: self.xp,
                 show_progress: true,
                 can_restock: true,
             })));
