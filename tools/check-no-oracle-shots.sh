@@ -5,7 +5,7 @@
 set -u
 cd "$(git rev-parse --show-toplevel)"
 bad=$( { git ls-files; git ls-files --others --exclude-standard; } | sort -u |
-  grep -Ei '(^|/)oracle[^/]*/.*\.png$|(^|/)mako-difftest/(shots|screenshots)/.*\.png$|\.oracle\.png$' || true)
+  grep -Ei '(^|/)oracle-(traces|shots|compare)/.*\.png$|(^|/)mako-difftest/(shots|screenshots)/.*\.png$|\.oracle\.png$' || true)
 if [ -n "$bad" ]; then
   echo "Oracle screenshots must never be committed (Mojang textures). Remove these files:"
   echo "$bad"

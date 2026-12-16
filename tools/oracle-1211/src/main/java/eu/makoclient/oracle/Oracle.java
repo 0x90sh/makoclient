@@ -27,7 +27,6 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Options;
-import net.minecraft.client.ParticleStatus;
 import net.minecraft.client.Screenshot;
 import net.minecraft.client.gui.screens.inventory.AbstractSignEditScreen;
 import net.minecraft.client.player.LocalPlayer;
@@ -384,7 +383,29 @@ public final class Oracle {
 		shotsBefore = pngNames(dir);
 		pendingShot = name;
 		Screenshot.grab(mc.gameDirectory, mc.getMainRenderTarget(), message -> { });
+		writeShotState(mc, name);
 		log("screenshot " + name);
+	}
+
+	/** The numbers the HUD draws, next to the picture, so the Mako side can show the same values. */
+	private void writeShotState(Minecraft mc, String name) {
+		LocalPlayer p = mc.player;
+		Map<String, Object> state = new LinkedHashMap<>();
+		state.put("health", p.getHealth());
+		state.put("absorption", p.getAbsorptionAmount());
+		state.put("food", p.getFoodData().getFoodLevel());
+		state.put("saturation", p.getFoodData().getSaturationLevel());
+		state.put("air", p.getAirSupply());
+		state.put("armor", p.getArmorValue());
+		state.put("selected", p.getInventory().getSelectedSlot());
+		state.put("effects", effectsState(p));
+		File file = new File(new File(outDir, "screenshots"), name + ".state.json");
+		file.getParentFile().mkdirs();
+		try (Writer writer = Files.newBufferedWriter(file.toPath(), StandardCharsets.UTF_8)) {
+			gson.toJson(state, writer);
+		} catch (IOException e) {
+			throw new IllegalStateException("cannot write " + file, e);
+		}
 	}
 
 	/** Moves the file the game wrote (it saves on another thread, under a timestamp name) into the output folder. */
@@ -486,10 +507,9 @@ public final class Oracle {
 		options.pauseOnLostFocus = false;
 		options.getSoundSourceOptionInstance(SoundSource.MASTER).set(0.0);
 		if (shots) {
-			// Fixed look for screenshots: GUI scale 2, FOV 70, minimal particles, no view bobbing.
+			// Fixed look for screenshots: GUI scale 2, FOV 70, no view bobbing.
 			options.guiScale().set(2);
 			options.fov().set(70);
-			options.particles().set(ParticleStatus.MINIMAL);
 			options.bobView().set(false);
 		}
 		File saves = new File(mc.gameDirectory, "saves/" + WORLD);
