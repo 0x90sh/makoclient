@@ -727,12 +727,8 @@ impl Shots {
             }
         }
         for (slot, item, count) in &self.inventory {
-            // Player inventory index: 0..9 is the hotbar, 9..36 the main rows (same as the menu).
-            let menu = if *slot < 9 {
-                MENU_HOTBAR + *slot as i16
-            } else {
-                *slot as i16
-            };
+            // The oracle's inventory slots 0..27 are the main rows, menu slots 9..36.
+            let menu = 9 + *slot as i16;
             if let Some(stack) = Self::item_slot(items, item, *count) {
                 out.push(PlayEvent::ContainerSetSlot(Box::new(
                     slot_cb::ContainerSetSlot {
@@ -920,7 +916,7 @@ impl Shots {
         // The player's own slots follow: main rows (menu 9..36) then the hotbar.
         let mut player = vec![Slot::empty(); 36];
         for (slot, item, n) in &self.inventory {
-            let at = if *slot < 9 { 27 + *slot } else { *slot - 9 };
+            let at = *slot;
             if let (Some(cell), Some(stack)) =
                 (player.get_mut(at), Self::item_slot(items, item, *n))
             {

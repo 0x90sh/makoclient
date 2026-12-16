@@ -26,36 +26,21 @@
  "inventory": [
   {
    "slot": 0,
-   "item": "minecraft:iron_sword",
-   "count": 1
-  },
-  {
-   "slot": 1,
-   "item": "minecraft:bread",
-   "count": 16
-  },
-  {
-   "slot": 2,
-   "item": "minecraft:torch",
-   "count": 64
-  },
-  {
-   "slot": 9,
    "item": "minecraft:cobblestone",
    "count": 32
   },
   {
-   "slot": 10,
+   "slot": 1,
    "item": "minecraft:diamond",
    "count": 3
   },
   {
-   "slot": 20,
+   "slot": 11,
    "item": "minecraft:oak_planks",
    "count": 7
   },
   {
-   "slot": 35,
+   "slot": 26,
    "item": "minecraft:apple",
    "count": 1
   }
@@ -91,6 +76,23 @@
    "ticks": 30,
    "keys": "",
    "screenshot": "creative"
+  }
+ ],
+ "hotbar": [
+  {
+   "slot": 0,
+   "item": "minecraft:iron_sword",
+   "count": 1
+  },
+  {
+   "slot": 1,
+   "item": "minecraft:bread",
+   "count": 16
+  },
+  {
+   "slot": 2,
+   "item": "minecraft:torch",
+   "count": 64
   }
  ]
 }
