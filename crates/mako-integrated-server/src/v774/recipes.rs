@@ -1,7 +1,7 @@
 //! Crafting recipes read at runtime from the player's own game data: the
-//! shaped and shapeless crafting recipes of the data pack and the item tags
-//! their ingredients name. Special recipes (dyeing, fireworks, banners and so
-//! on) are not loaded. Nothing from the game data is stored in the repository.
+//! shaped, shapeless and transmute crafting recipes of the data pack and the
+//! item tags their ingredients name. Special recipes (armor dyeing, fireworks,
+//! banners and so on) are not loaded. Nothing from the game data is stored in the repository.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -11,6 +11,7 @@ use serde::Deserialize;
 
 const RECIPE_SHAPED: &str = "minecraft:crafting_shaped";
 const RECIPE_SHAPELESS: &str = "minecraft:crafting_shapeless";
+const RECIPE_TRANSMUTE: &str = "minecraft:crafting_transmute";
 const MAX_TAG_DEPTH: u32 = 8;
 const MAX_PATTERN: usize = 3;
 const MAX_INGREDIENTS: usize = 9;
@@ -45,6 +46,8 @@ struct RawRecipe {
     key: HashMap<String, RawIngredient>,
     #[serde(default)]
     ingredients: Vec<RawIngredient>,
+    input: Option<RawIngredient>,
+    material: Option<RawIngredient>,
     result: Option<RawResult>,
 }
 
@@ -79,6 +82,10 @@ enum Shape {
         cells: Vec<Option<Ingredient>>,
     },
     Shapeless(Vec<Ingredient>),
+    Transmute {
+        input: Ingredient,
+        material: Ingredient,
+    },
 }
 
 #[derive(Debug, Clone)]
@@ -93,6 +100,8 @@ struct Recipe {
 pub struct Crafted {
     pub item_id: i32,
     pub count: i32,
+    /// Grid cell (row-major) whose item components the result keeps.
+    pub components_from: Option<usize>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -170,6 +179,10 @@ impl Resolver<'_> {
                     .collect::<Option<Vec<_>>>()?;
                 Shape::Shapeless(ingredients)
             }
+            RECIPE_TRANSMUTE => Shape::Transmute {
+                input: self.ingredient(raw.input.as_ref()?)?,
+                material: self.ingredient(raw.material.as_ref()?)?,
+            },
             _ => return None,
         };
         Some(Recipe {
@@ -212,6 +225,37 @@ impl Resolver<'_> {
 }
 
 impl Recipe {
+    /// `Some(source)` when the grid fits; `source` is the cell whose
+    /// components the result keeps.
+    fn fit(&self, cells: &[Option<i32>], width: usize) -> Option<Option<usize>> {
+        if let Shape::Transmute { input, material } = &self.shape {
+            return self.transmute(input, material, cells).map(Some);
+        }
+        self.matches(cells, width).then_some(None)
+    }
+
+    fn transmute(
+        &self,
+        input: &Ingredient,
+        material: &Ingredient,
+        cells: &[Option<i32>],
+    ) -> Option<usize> {
+        let mut present = cells
+            .iter()
+            .enumerate()
+            .filter_map(|(index, cell)| cell.map(|id| (index, id)));
+        let (a, b) = (present.next()?, present.next()?);
+        if present.next().is_some() {
+            return None;
+        }
+        [(a, b), (b, a)]
+            .into_iter()
+            .find(|((_, first), (_, second))| {
+                *first != self.item_id && input.accepts(*first) && material.accepts(*second)
+            })
+            .map(|((index, _), _)| index)
+    }
+
     fn matches(&self, cells: &[Option<i32>], width: usize) -> bool {
         let Some(area) = Area::of(cells, width) else {
             return false;
@@ -242,6 +286,7 @@ impl Recipe {
                 let present: Vec<i32> = cells.iter().flatten().copied().collect();
                 present.len() == ingredients.len() && assign(ingredients, &present, 0, 0)
             }
+            Shape::Transmute { .. } => false,
         }
     }
 }
@@ -315,7 +360,9 @@ impl RecipeBook {
         let recipes = recipe_files
             .iter()
             .filter_map(|bytes| serde_json::from_slice::<RawRecipe>(bytes).ok())
-            .filter(|raw| raw.kind == RECIPE_SHAPED || raw.kind == RECIPE_SHAPELESS)
+            .filter(|raw| {
+                [RECIPE_SHAPED, RECIPE_SHAPELESS, RECIPE_TRANSMUTE].contains(&raw.kind.as_str())
+            })
             .filter_map(|raw| resolver.recipe(raw))
             .collect();
         Self { recipes }
@@ -332,13 +379,13 @@ impl RecipeBook {
     /// The first recipe that fits the grid (row-major, `width` cells per
     /// row). Shaped recipes match anywhere in the grid and mirrored.
     pub fn find(&self, cells: &[Option<i32>], width: usize) -> Option<Crafted> {
-        self.recipes
-            .iter()
-            .find(|recipe| recipe.matches(cells, width))
-            .map(|recipe| Crafted {
+        self.recipes.iter().find_map(|recipe| {
+            recipe.fit(cells, width).map(|components_from| Crafted {
                 item_id: recipe.item_id,
                 count: recipe.count,
+                components_from,
             })
+        })
     }
 }
 
@@ -567,6 +614,21 @@ mod tests {
         ]);
         assert_eq!(book.len(), 1);
         assert!(!book.is_empty());
+    }
+
+    #[test]
+    fn transmute_recipes_take_the_input_and_the_material_in_any_cell() {
+        let items = items();
+        let transmute = r#"{"type":"minecraft:crafting_transmute","input":"minecraft:oak_log","material":"minecraft:coal","result":{"id":"minecraft:charcoal"}}"#;
+        let book = book(&[transmute]);
+        let log = Some(id(&items, "minecraft:oak_log"));
+        let coal = Some(id(&items, "minecraft:coal"));
+        let found = |cells: &[Option<i32>]| book.find(cells, 2).map(|c| c.components_from);
+        assert_eq!(found(&[log, coal, None, None]), Some(Some(0)));
+        assert_eq!(found(&[None, coal, log, None]), Some(Some(2)));
+        assert_eq!(found(&[log, log, None, None]), None);
+        assert_eq!(found(&[log, coal, coal, None]), None);
+        assert_eq!(found(&[log, None, None, None]), None);
     }
 
     #[test]
