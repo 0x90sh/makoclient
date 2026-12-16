@@ -1471,6 +1471,12 @@ public final class Oracle {
 		if (destroyPos != null) {
 			s.put("destroy_pos", Arrays.asList(destroyPos.getX(), destroyPos.getY(), destroyPos.getZ()));
 		}
+		if (scenario.hurt) {
+			s.put("hurt_time", p.hurtTime);
+			s.put("hurt_duration", p.hurtDuration);
+			s.put("hurt_dir", Integer.toHexString(Float.floatToRawIntBits(p.getHurtDir())));
+			s.put("hurt_health", Integer.toHexString(Float.floatToRawIntBits(p.getHealth())));
+		}
 		if (scenario.particles) {
 			s.put("particles", String.valueOf(Minecraft.getInstance().particleEngine.countParticles()));
 		}
