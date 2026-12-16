@@ -3985,14 +3985,21 @@ impl ModMenu {
                 mods.save();
             }
             Hit::EditTheme => {
-                self.studio_note = Some(match crate::theme_studio::open() {
+                let applied = mods
+                    .config
+                    .theme_file()
+                    .and_then(|name| Some(themes_dir(mods)?.join(name)));
+                self.studio_note = Some(match crate::theme_studio::open(applied.clone()) {
                     Ok(()) => "The Theme Studio opens in its own window. Saved themes show here by themselves."
                         .to_string(),
                     Err(message) => message,
                 });
-                // Saving there picks the theme, so it shows here too.
-                mods.config.launcher_theme = true;
-                mods.save();
+                // Saving there picks the theme in the launcher, so it shows here too. An applied theme file stays:
+                // saved under its own name, it shows again by itself.
+                if applied.is_none() {
+                    mods.config.launcher_theme = true;
+                    mods.save();
+                }
             }
             Hit::ButtonStyle(style) => {
                 mods.config.button_style = style;

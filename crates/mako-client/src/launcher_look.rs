@@ -109,10 +109,10 @@ impl Shown {
 /// What the game wants: a theme on or off (a file applied in the game, else the launcher's choice), the window
 /// size in pixels and whether the picture is the soft one behind the menus in game.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Want {
+pub struct Want<'a> {
     pub enabled: bool,
     /// A theme file applied in the game; `None` shows the launcher's choice.
-    pub file: Option<PathBuf>,
+    pub file: Option<&'a std::path::Path>,
     pub size: (u32, u32),
     pub blurred: bool,
 }
@@ -151,32 +151,62 @@ pub struct Loader {
     shown: Option<Arc<Shown>>,
     /// Counts the swaps, so the menus can tell a new theme from the one they cached.
     generation: u64,
-    /// The watch thread's signal that the launcher's choice or the chosen file changed, and the token that keeps
-    /// the thread alive (it ends within a second of the token being dropped).
-    watch: Option<(Receiver<()>, Arc<()>)>,
+    watch: Option<Watch>,
+}
+
+/// The watch thread of the theme on screen.
+struct Watch {
+    /// Says the theme changed on disk.
+    signal: Receiver<()>,
+    /// Keeps the thread alive; it ends within a second of this being dropped.
+    _alive: Arc<()>,
+    /// The theme file applied in the game it watches; `None` watches the launcher's choice.
+    file: Option<PathBuf>,
+}
+
+/// What the watch compares once a second: the launcher's choice and its file, or the applied file's time and size.
+#[derive(Debug, PartialEq, Eq)]
+enum Stamp {
+    Launcher(Watched),
+    File(Option<(Option<std::time::SystemTime>, u64)>),
+}
+
+impl Stamp {
+    fn read(file: Option<&std::path::Path>, launcher_dir: Option<&std::path::Path>) -> Self {
+        match file {
+            Some(file) => Self::File(
+                std::fs::metadata(file)
+                    .ok()
+                    .map(|meta| (meta.modified().ok(), meta.len())),
+            ),
+            None => Self::Launcher(launcher_dir.map(Watched::read).unwrap_or_default()),
+        }
+    }
 }
 
 /// How often the watch thread looks at the launcher's choice and the chosen file.
 const WATCH_EVERY: std::time::Duration = std::time::Duration::from_secs(1);
 
-/// Looks once a second whether the launcher's theme choice or the chosen file changed (the Theme Studio saved,
-/// or another theme was picked) and says so. Reads two small files' metadata and `preferences.json`; never
-/// decodes. Ends when the loader drops its token.
-fn start_watch() -> Option<(Receiver<()>, Arc<()>)> {
-    let dir = active_theme::launcher_config_dir()?;
-    let token = Arc::new(());
-    let alive = Arc::downgrade(&token);
-    let (sender, receiver) = channel();
+/// Looks once a second whether the theme changed on disk (the Theme Studio saved, or another theme was picked in
+/// the launcher) and says so. Reads file metadata and the small `preferences.json`; never decodes. Ends when the
+/// loader drops the watch.
+fn start_watch(file: Option<PathBuf>) -> Option<Watch> {
+    let dir = active_theme::launcher_config_dir();
+    let alive = Arc::new(());
+    let token = Arc::downgrade(&alive);
+    let (sender, signal) = channel();
+    let watched = file.clone();
     std::thread::Builder::new()
         .name("launcher-theme-watch".into())
         .spawn(move || {
-            let mut last = Watched::read(&dir);
+            let stamp = || Stamp::read(watched.as_deref(), dir.as_deref());
+            let mut last = stamp();
             loop {
                 std::thread::sleep(WATCH_EVERY);
-                if alive.upgrade().is_none() {
+                if token.upgrade().is_none() {
                     return;
                 }
-                let now = Watched::read(&dir);
+                let now = stamp();
                 if now != last {
                     last = now;
                     if sender.send(()).is_err() {
@@ -186,7 +216,11 @@ fn start_watch() -> Option<(Receiver<()>, Arc<()>)> {
             }
         })
         .ok()?;
-    Some((receiver, token))
+    Some(Watch {
+        signal,
+        _alive: alive,
+        file,
+    })
 }
 
 fn bucket(size: (u32, u32)) -> (u32, u32) {
@@ -214,13 +248,17 @@ impl Loader {
 
     /// Starts a load when the wish changed (on or off, the soft picture, or a window larger than the decoded
     /// one) and hands over a finished load. Call once a frame; it only compares a few numbers when nothing changed.
-    pub fn poll(&mut self, want: Want) -> Option<Change> {
+    pub fn poll(&mut self, want: Want<'_>) -> Option<Change> {
         if want.enabled {
-            if self.watch.is_none() {
-                self.watch = start_watch();
+            if self
+                .watch
+                .as_ref()
+                .is_none_or(|watch| watch.file.as_deref() != want.file)
+            {
+                self.watch = start_watch(want.file.map(PathBuf::from));
             }
-            if let Some((signal, _)) = &self.watch
-                && signal.try_recv().is_ok()
+            if let Some(watch) = &self.watch
+                && watch.signal.try_recv().is_ok()
             {
                 // Saved in the Studio or picked in the launcher: decode again; the old theme stays until then.
                 self.asked = None;
@@ -236,7 +274,7 @@ impl Loader {
         let changed = self.asked.as_ref().is_none_or(|asked| {
             asked.enabled != want.enabled
                 || asked.blurred != want.blurred
-                || asked.file != want.file
+                || asked.file.as_deref() != want.file
         });
         if changed || grown {
             let keep = match &self.asked {
@@ -247,7 +285,7 @@ impl Loader {
                 enabled: want.enabled,
                 size: keep,
                 blurred: want.blurred,
-                file: want.file.clone(),
+                file: want.file.map(PathBuf::from),
             });
             if !want.enabled {
                 self.pending = None;
@@ -258,7 +296,7 @@ impl Loader {
             }
             let (sender, receiver) = channel();
             let blurred = want.blurred;
-            let file = want.file;
+            let file = want.file.map(PathBuf::from);
             std::thread::Builder::new()
                 .name("launcher-theme".into())
                 .spawn(move || {
@@ -475,6 +513,23 @@ fn pack(parts: &[(u32, u32, &[u8])]) -> Option<(Picture, Vec<Part>)> {
 mod tests {
     use super::*;
     use std::collections::BTreeMap;
+
+    #[test]
+    fn the_watch_sees_an_applied_file_saved_again() {
+        let dir = std::env::temp_dir().join(format!("mako-look-watch-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("a.makotheme");
+        let missing = Stamp::read(Some(&file), None);
+        assert_eq!(missing, Stamp::File(None));
+        std::fs::write(&file, b"one").unwrap();
+        let first = Stamp::read(Some(&file), None);
+        assert_ne!(first, missing);
+        std::fs::write(&file, b"longer").unwrap();
+        assert_ne!(Stamp::read(Some(&file), None), first);
+        // No applied file and no launcher folder: nothing to see.
+        assert_eq!(Stamp::read(None, None), Stamp::Launcher(Watched::default()));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     fn png(width: u32, height: u32, colour: [u8; 4]) -> Vec<u8> {
         let mut out = Vec::new();

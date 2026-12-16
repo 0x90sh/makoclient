@@ -24,8 +24,9 @@ fn launcher_exe(from_env: Option<PathBuf>, game: Option<&Path>) -> Option<PathBu
         .find(|path| path.is_file())
 }
 
-/// Opens the studio. The error is the sentence the game shows.
-pub fn open() -> Result<(), String> {
+/// Opens the studio on `applied` (the theme file applied in the game), else on the launcher's theme. The error
+/// is the sentence the game shows.
+pub fn open(applied: Option<PathBuf>) -> Result<(), String> {
     let game = std::env::current_exe().ok();
     let exe = launcher_exe(
         std::env::var_os(LAUNCHER_EXE_ENV).map(PathBuf::from),
@@ -34,9 +35,9 @@ pub fn open() -> Result<(), String> {
     .ok_or("The Mako launcher was not found next to the game, so the Theme Studio cannot open.")?;
     let mut command = Command::new(exe);
     command.arg("--theme-studio");
-    if let Some(theme) =
+    if let Some(theme) = applied.filter(|path| path.is_file()).or_else(|| {
         active_theme::launcher_config_dir().and_then(|dir| Choice::read(&dir).path(&dir))
-    {
+    }) {
         command.arg("--theme").arg(theme);
     }
     let mut child = command
