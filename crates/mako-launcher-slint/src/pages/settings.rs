@@ -607,7 +607,7 @@ pub fn fixture(app: &AppWindow, name: &str) -> Result<()> {
     ];
     let state = app.global::<SettingsState>();
     let section = match name {
-        "game" => 0,
+        "game" | "game-no-servers" => 0,
         "servers" => {
             preferences.start_server = Some("hills.example.org".into());
             0
@@ -644,7 +644,7 @@ pub fn fixture(app: &AppWindow, name: &str) -> Result<()> {
             0
         }
         other => bail!(
-            "unknown settings state {other}, use one of game, servers, performance, api, privacy, privacy-off, updates, import, about, appearance, appearance-light, theme-editor, saved, error"
+            "unknown settings state {other}, use one of game, game-no-servers, servers, performance, api, privacy, privacy-off, updates, import, about, appearance, appearance-light, theme-editor, saved, error"
         ),
     };
     state.set_section(section);
@@ -662,7 +662,12 @@ pub fn fixture(app: &AppWindow, name: &str) -> Result<()> {
             tags: vec!["dark".into(), "minimal".into()],
         },
     ];
-    let model = Model::build(&preferences, &saved, &themes);
+    let saved: &[Saved] = if name == "game-no-servers" {
+        &[]
+    } else {
+        &saved
+    };
+    let model = Model::build(&preferences, saved, &themes);
     apply(app, &model, true);
     if name == "error" {
         state.set_name_invalid(true);
