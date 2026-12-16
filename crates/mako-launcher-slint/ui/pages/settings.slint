@@ -25,6 +25,16 @@ export struct StudioSlot {
     file: string,
 }
 
+/// One placed figure in the Theme Studio's list.
+export struct StudioFigure {
+    name: string,
+    /// 0 to 100.
+    opacity: int,
+    /// Height as a percent of the Play area.
+    size: int,
+    flip: bool,
+}
+
 /// Everything the Settings page shows and every change it asks for. Rust sets the properties
 /// (`src/pages/settings.rs`) and handles the callbacks; each callback saves one preference.
 export global SettingsState {
@@ -107,7 +117,18 @@ export global SettingsState {
     in property <[StudioSlot]> editor-slots;
     /// Bumped after a typed path was used, so the slot's field empties.
     in-out property <int> editor-input-reset;
-    in property <bool> editor-figure-left;
+    /// The placed figures, back to front, and the one the preview's handles show (-1 for none).
+    in property <[StudioFigure]> editor-figures;
+    in-out property <int> figure-selected: -1;
+    /// A figure was dragged to a new centre, or resized to a new height (fractions of the Play area).
+    callback figure-moved(int, float, float);
+    callback figure-resized(int, float);
+    callback figure-opacity(int, int);
+    callback figure-flip(int);
+    /// One step to the front (true) or the back.
+    callback figure-order(int, bool);
+    callback figure-duplicate(int);
+    callback figure-delete(int);
     /// Text over the picture: 0 Auto, 1 Light, 2 Dark, 3 Custom.
     in property <int> editor-text-mode;
     in-out property <string> editor-text-hex: "#ffd166";
@@ -118,7 +139,6 @@ export global SettingsState {
     /// The slot Ctrl+V pastes into: the one the pointer was last over, the background at first.
     in-out property <int> editor-paste-target: 0;
     callback editor-clear-slot(int);
-    callback editor-figure-side(bool);
     /// The background fills the window (cover) or shows whole (contain).
     in property <bool> editor-contain;
     callback editor-fit(bool);

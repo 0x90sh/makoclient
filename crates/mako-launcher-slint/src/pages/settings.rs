@@ -21,7 +21,7 @@ use slint::{ComponentHandle, ModelRc, SharedString, VecModel, Weak};
 
 use crate::appearance::{Appearance, Preview, ThemeEntry, Thumb};
 use crate::launcher::{self, Handle};
-use crate::ui::{AppWindow, SettingsState, StudioSlot, ThemeCard};
+use crate::ui::{AppWindow, SettingsState, StudioFigure, StudioSlot, ThemeCard};
 use editor::{Draft, Slot};
 use model::{Change, Model};
 
@@ -61,8 +61,8 @@ const SLOT_TEXT: [(&str, &str); 3] = [
         "Fills the Play hero and shows behind the other pages. PNG, JPEG or WebP, up to 8 MB.",
     ),
     (
-        "Figure",
-        "Stands at the bottom of the Play page, like the divers. PNG or WebP with a see-through background.",
+        "Figures",
+        "Up to eight on the Play page. Drag them on the preview, and the corner to resize. PNG or WebP with a see-through background.",
     ),
     (
         "Logo",
@@ -80,6 +80,61 @@ fn open_frame(app: &AppWindow, pixels: slint::SharedPixelBuffer<slint::Rgba8Pixe
     state.set_frame_x(0.5);
     state.set_frame_y(0.5);
     state.set_frame_open(true);
+}
+
+/// What can happen to one placed figure in the studio.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum FigureChange {
+    /// New centre, as fractions of the Play area.
+    Move(f32, f32),
+    /// New height, as a fraction of the area's height.
+    Size(f32),
+    Opacity(f32),
+    Flip,
+    /// One step towards the front (true) or the back.
+    Order(bool),
+    Duplicate,
+    Delete,
+}
+
+/// Applies `change` to the figure at `at` and returns the figure to select afterwards (the window clears the
+/// selection when the list is empty). `None` when `at` is not a figure or nothing changed.
+fn change_figure(
+    figures: &mut Vec<editor::PlacedFigure>,
+    at: i32,
+    change: FigureChange,
+) -> Option<usize> {
+    let at = usize::try_from(at).ok().filter(|at| *at < figures.len())?;
+    match change {
+        FigureChange::Move(x, y) => figures[at].place(x, y),
+        FigureChange::Size(height) => figures[at].resize(height),
+        FigureChange::Opacity(opacity) => figures[at].opacity = opacity.clamp(0.0, 1.0),
+        FigureChange::Flip => figures[at].flip = !figures[at].flip,
+        FigureChange::Order(forward) => {
+            let to = if forward {
+                (at + 1 < figures.len()).then_some(at + 1)?
+            } else {
+                at.checked_sub(1)?
+            };
+            figures.swap(at, to);
+            return Some(to);
+        }
+        FigureChange::Duplicate => {
+            if figures.len() >= mako_mods::MAX_FIGURES {
+                return None;
+            }
+            let mut copy = figures[at].clone();
+            // A little to the side, so the copy shows.
+            copy.place(copy.x + 0.06, copy.y);
+            figures.insert(at + 1, copy);
+            return Some(at + 1);
+        }
+        FigureChange::Delete => {
+            figures.remove(at);
+            return Some(at.min(figures.len().saturating_sub(1)));
+        }
+    }
+    Some(at)
 }
 
 /// A slider's percent as a fraction; a negative percent is "Auto".
@@ -145,14 +200,33 @@ fn show_draft(app: &AppWindow, draft: &Draft, previewing: bool) {
         .map(|(slot, (title, help))| StudioSlot {
             title: title.into(),
             help: help.into(),
-            file: draft
-                .slot(slot)
-                .map_or("", |picture| picture.source.as_str())
-                .into(),
+            // The figures card always offers to add another; its list shows the ones there are.
+            file: if slot == Slot::Figure {
+                SharedString::new()
+            } else {
+                draft
+                    .slot(slot)
+                    .map_or("", |picture| picture.source.as_str())
+                    .into()
+            },
         })
         .collect();
     state.set_editor_slots(ModelRc::new(VecModel::from(slots)));
-    state.set_editor_figure_left(draft.figure_left);
+    let figures: Vec<StudioFigure> = draft
+        .figures
+        .iter()
+        .map(|figure| StudioFigure {
+            name: figure.picture.source.as_str().into(),
+            opacity: (figure.opacity * 100.0).round() as i32,
+            size: (figure.height * 100.0).round() as i32,
+            flip: figure.flip,
+        })
+        .collect();
+    let count = figures.len();
+    state.set_editor_figures(ModelRc::new(VecModel::from(figures)));
+    if usize::try_from(state.get_figure_selected()).is_ok_and(|selected| selected >= count) {
+        state.set_figure_selected(index(count) - 1);
+    }
     state.set_editor_contain(draft.contain);
     state.set_editor_from_file(draft.file_id.is_some());
     show_extras(&state, &draft.extras);
@@ -244,7 +318,8 @@ enum Edit {
     Reframe,
     /// Crop the background to this frame; `None` keeps the whole picture.
     Frame(Option<editor::Frame>),
-    FigureLeft(bool),
+    /// A change to one placed figure, by its place in the list.
+    Figure(i32, FigureChange),
     Text(Option<u32>),
     /// The studio opened again: show the unsaved draft, if there is one.
     Reopen,
@@ -490,9 +565,38 @@ pub fn attach(app: &AppWindow, launcher: Handle, appearance: Arc<Appearance>) ->
         let controller = controller.clone();
         move || controller.edit(Edit::Frame(None))
     });
-    state.on_editor_figure_side({
+    state.on_figure_moved({
         let controller = controller.clone();
-        move |left| controller.edit(Edit::FigureLeft(left))
+        move |at, x, y| controller.edit(Edit::Figure(at, FigureChange::Move(x, y)))
+    });
+    state.on_figure_resized({
+        let controller = controller.clone();
+        move |at, height| controller.edit(Edit::Figure(at, FigureChange::Size(height)))
+    });
+    state.on_figure_opacity({
+        let controller = controller.clone();
+        move |at, percent| {
+            controller.edit(Edit::Figure(
+                at,
+                FigureChange::Opacity(percent.clamp(0, 100) as f32 / 100.0),
+            ));
+        }
+    });
+    state.on_figure_flip({
+        let controller = controller.clone();
+        move |at| controller.edit(Edit::Figure(at, FigureChange::Flip))
+    });
+    state.on_figure_order({
+        let controller = controller.clone();
+        move |at, forward| controller.edit(Edit::Figure(at, FigureChange::Order(forward)))
+    });
+    state.on_figure_duplicate({
+        let controller = controller.clone();
+        move |at| controller.edit(Edit::Figure(at, FigureChange::Duplicate))
+    });
+    state.on_figure_delete({
+        let controller = controller.clone();
+        move |at| controller.edit(Edit::Figure(at, FigureChange::Delete))
     });
     state.on_editor_text_picked({
         let controller = controller.clone();
@@ -746,8 +850,19 @@ impl Controller {
         picture: Result<editor::Picture, String>,
     ) -> bool {
         match picture {
+            Ok(_) if slot == Slot::Figure && draft.figures.len() >= mako_mods::MAX_FIGURES => {
+                self.show_feedback(TONE_ERROR, "A theme has at most eight figures.");
+                false
+            }
             Ok(picture) => {
                 draft.set_slot(slot, Some(picture));
+                if slot == Slot::Figure {
+                    // The new figure is the one the handles show.
+                    let selected = index(draft.figures.len()) - 1;
+                    let _ = self.window.upgrade_in_event_loop(move |app| {
+                        app.global::<SettingsState>().set_figure_selected(selected);
+                    });
+                }
                 // A new background that fills the window: let the player frame it first.
                 if slot == Slot::Background && !draft.contain {
                     self.show_frame(draft);
@@ -823,7 +938,15 @@ impl Controller {
                 }
             }
             Edit::ClearSound(slot) => draft.extras.set_sound(slot, None),
-            Edit::FigureLeft(left) => draft.figure_left = left,
+            Edit::Figure(at, change) => {
+                let Some(selected) = change_figure(&mut draft.figures, at, change) else {
+                    return;
+                };
+                let selected = index(selected);
+                let _ = self.window.upgrade_in_event_loop(move |app| {
+                    app.global::<SettingsState>().set_figure_selected(selected);
+                });
+            }
             Edit::Text(text) => draft.text = text,
             Edit::Reopen => {
                 if draft == Draft::default() {
@@ -1322,8 +1445,23 @@ pub fn fixture(app: &AppWindow, name: &str) -> Result<()> {
             accent: editor::SWATCHES[2],
             style: if full { 2 } else { 1 },
             picture: Some(picture("background.png", "sunset.png", png(sky))),
-            figure: full.then(|| picture("figure.png", "surfer.png", png(figure))),
-            figure_left: false,
+            figures: if full {
+                let mut back = editor::PlacedFigure::new(picture(
+                    "figure.png",
+                    "surfer.png",
+                    png(figure.clone()),
+                ));
+                back.place(0.18, 0.7);
+                back.resize(0.45);
+                back.flip = true;
+                back.opacity = 0.7;
+                vec![
+                    back,
+                    editor::PlacedFigure::new(picture("figure.png", "surfer.png", png(figure))),
+                ]
+            } else {
+                Vec::new()
+            },
             logo: full.then(|| picture("logo.png", "sun.png", png(mark))),
             text: None,
             contain: false,
@@ -1341,6 +1479,7 @@ pub fn fixture(app: &AppWindow, name: &str) -> Result<()> {
             },
         };
         show_draft(app, &draft, true);
+        state.set_figure_selected(if full { 1 } else { -1 });
         state.set_editor_name(draft.name.as_str().into());
         state.set_feedback("Preview. Save the theme to keep it.".into());
         state.set_studio_open(true);
@@ -1369,6 +1508,58 @@ pub fn fixture(app: &AppWindow, name: &str) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn figures_move_reorder_copy_and_go() {
+        let figure = |source: &str| {
+            editor::PlacedFigure::new(editor::Picture {
+                asset: "figure.png".into(),
+                source: source.into(),
+                bytes: Vec::new(),
+            })
+        };
+        let mut figures = vec![figure("a"), figure("b")];
+        let names = |figures: &[editor::PlacedFigure]| {
+            figures
+                .iter()
+                .map(|figure| figure.picture.source.clone())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(change_figure(&mut figures, 5, FigureChange::Flip), None);
+        assert_eq!(
+            change_figure(&mut figures, 0, FigureChange::Move(0.1, 0.2)),
+            Some(0)
+        );
+        assert_eq!((figures[0].x, figures[0].y), (0.1, 0.2));
+        assert_eq!(
+            change_figure(&mut figures, 0, FigureChange::Order(true)),
+            Some(1)
+        );
+        assert_eq!(names(&figures), ["b", "a"]);
+        assert_eq!(
+            change_figure(&mut figures, 0, FigureChange::Order(false)),
+            None
+        );
+        assert_eq!(
+            change_figure(&mut figures, 1, FigureChange::Duplicate),
+            Some(2)
+        );
+        assert_eq!(names(&figures), ["b", "a", "a"]);
+        assert!(figures[2].x > figures[1].x);
+        assert_eq!(
+            change_figure(&mut figures, 2, FigureChange::Delete),
+            Some(1)
+        );
+        assert_eq!(
+            change_figure(&mut figures, 0, FigureChange::Opacity(3.0)),
+            Some(0)
+        );
+        assert_eq!(figures[0].opacity, 1.0);
+        while !figures.is_empty() {
+            change_figure(&mut figures, 0, FigureChange::Delete);
+        }
+        assert_eq!(change_figure(&mut figures, 0, FigureChange::Flip), None);
+    }
 
     #[test]
     fn jobs_run_one_at_a_time_in_the_order_they_were_sent() {

@@ -355,6 +355,17 @@ export component AppWindow inherits Window {
             y: parent.height - self.height;
             x: ThemeArt.art-left ? 0px : parent.width - self.width;
         }
+        if root.page == Page.play: Rectangle {
+            clip: true;
+            for figure in ThemeArt.figures: Image {
+                source: figure.image;
+                opacity: figure.opacity;
+                height: parent.height * figure.height;
+                width: self.height * figure.image.width / max(1, figure.image.height);
+                x: parent.width * figure.x - self.width / 2;
+                y: parent.height * figure.y - self.height / 2;
+            }
+        }
 
         if root.page == Page.mods: ModsPage { }
         if root.page == Page.packs: PacksPage { }
