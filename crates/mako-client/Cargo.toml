@@ -37,6 +37,7 @@ mako-world-v774.workspace = true
 peakstone-host.workspace = true
 getrandom = "0.4"
 if-addrs = "0.13"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
 image-webp.workspace = true
 mimalloc.workspace = true
 pollster.workspace = true
@@ -54,7 +55,7 @@ wgpu.workspace = true
 winit.workspace = true
 
 [features]
-dev = ["mako-client-base/dev"]
+dev = ["mako-client-base/dev", "mako-client-v774/dev"]
 frame-log = []
 tracy = ["profiling/profile-with-tracy"]
 

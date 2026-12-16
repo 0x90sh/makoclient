@@ -1116,6 +1116,23 @@ pub struct EffectIcon {
     pub harmful: bool,
     pub ambient: bool,
     pub duration: i32,
+    /// The effect's colour: the tie-break when two effects have the same time left.
+    pub color: u32,
+}
+
+/// The order the real client lists effects, measured with the oracle: longest time left
+/// first (an infinite effect counts as longest), the higher colour first on a tie. The first
+/// icon is drawn at the right edge.
+pub fn order_effects(effects: &mut [EffectIcon]) {
+    let key = |effect: &EffectIcon| {
+        let time = if effect.duration < 0 {
+            i32::MAX
+        } else {
+            effect.duration
+        };
+        (time, effect.color)
+    };
+    effects.sort_by_key(|effect| std::cmp::Reverse(key(effect)));
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -1186,19 +1203,24 @@ impl HudInput {
             armor: player.armor_points(),
             air: player.air_supply(),
             eyes_in_water: player.eyes_in_water(),
-            effects: player
-                .status_effects()
-                .filter(|(_, effect)| effect.show_icon)
-                .filter_map(|(name, effect)| {
-                    let (icon, harmful) = effect_icon(name)?;
-                    Some(EffectIcon {
-                        icon,
-                        harmful,
-                        ambient: effect.ambient,
-                        duration: effect.duration,
+            effects: {
+                let mut effects: Vec<EffectIcon> = player
+                    .status_effects()
+                    .filter(|(_, effect)| effect.show_icon)
+                    .filter_map(|(name, effect)| {
+                        let (icon, harmful) = effect_icon(name)?;
+                        Some(EffectIcon {
+                            icon,
+                            harmful,
+                            ambient: effect.ambient,
+                            duration: effect.duration,
+                            color: crate::v774_effect_colors::effect_color(name),
+                        })
                     })
-                })
-                .collect(),
+                    .collect();
+                order_effects(&mut effects);
+                effects
+            },
             xp_progress: player.xp_progress(),
             xp_level: player.xp_level(),
             game_mode: player.game_mode(),
@@ -2075,14 +2097,34 @@ mod tests {
         assert_ne!(FOOD_EMPTY_HUNGER.src(), FOOD_EMPTY.src());
     }
 
-    fn effect(icon: &str, ambient: bool, duration: i32) -> EffectIcon {
-        let (icon, harmful) = effect_icon(icon).unwrap();
+    fn effect(name: &str, ambient: bool, duration: i32) -> EffectIcon {
+        let (icon, harmful) = effect_icon(name).unwrap();
         EffectIcon {
             icon,
             harmful,
             ambient,
             duration,
+            color: crate::v774_effect_colors::effect_color(&format!("minecraft:{name}")),
         }
+    }
+
+    #[test]
+    fn effects_are_ordered_like_the_real_client() {
+        let mut effects = vec![
+            effect("night_vision", false, 961),
+            effect("strength", false, 5961),
+            effect("absorption", false, 1961),
+            effect("speed", false, 3961),
+            effect("fire_resistance", false, 999_940),
+            effect("regeneration", false, 19_961),
+            effect("haste", false, 19_961),
+            effect("poison", false, -1),
+        ];
+        order_effects(&mut effects);
+        let times: Vec<i32> = effects.iter().map(|e| e.duration).collect();
+        assert_eq!(times, [-1, 999_940, 19_961, 19_961, 5961, 3961, 1961, 961]);
+        // Same time left: the higher colour first (haste d9c043 over regeneration cd5cab).
+        assert!(effects[2].color > effects[3].color);
     }
 
     #[test]

@@ -48,10 +48,14 @@ const TEXT_SIZE: f32 = 8.0;
 const TEXT_LEFT: f32 = 2.0;
 const INPUT_LEFT: f32 = 4.0;
 const WRAP_WIDTH: f32 = 316.0;
-const BOTTOM_MARGIN: f32 = 28.0;
+/// Measured from real 1.21.11 frames: the lowest chat line ends 40 GUI px above the bottom, with
+/// 1, 5, 10 and 18 lines and with the chat open or closed.
+const BOTTOM_MARGIN: f32 = 40.0;
 const INPUT_STRIP_HEIGHT: f32 = 14.0;
 const INPUT_STRIP_GAP: f32 = 4.0;
-const ACTION_BAR_BOTTOM: f32 = 68.0;
+const ACTION_BAR_BOTTOM: f32 = 72.0;
+/// The action bar fades out over its last second, like the real client's last 20 ticks.
+const ACTION_BAR_FADE: Duration = Duration::from_secs(1);
 const WHITE: u32 = 0xffffff;
 const HOVER_MIN_WIDTH: f32 = 200.0;
 const TOOLTIP_PAD: f32 = 4.0;
@@ -1204,11 +1208,8 @@ impl ChatOverlay {
         let mut hovered: Option<Arc<SpanEvents>> = None;
         let (width, height) = ui.size();
         let open = self.input.is_some();
-        let bottom = if open {
-            height - INPUT_STRIP_HEIGHT - INPUT_STRIP_GAP
-        } else {
-            height - BOTTOM_MARGIN
-        };
+        // The real client keeps the lines at the same height with the chat open or closed.
+        let bottom = height - BOTTOM_MARGIN;
         let look = self.look;
         let limit = match (look.visibility, open) {
             (ChatVisibility::Hidden, _) => 0,
@@ -1245,14 +1246,19 @@ impl ChatOverlay {
             }
         }
         self.hover = hovered;
+        let bar_alpha = self.action_bar.as_ref().map_or(0.0, |bar| {
+            let left = ACTION_BAR_SHOW.saturating_sub(now.saturating_duration_since(bar.at));
+            (left.as_secs_f32() / ACTION_BAR_FADE.as_secs_f32()).min(1.0)
+        });
+        // Below 8/255 the real client skips the text.
         if let Some(bar) = &self.action_bar
-            && now.saturating_duration_since(bar.at) < ACTION_BAR_SHOW
+            && bar_alpha * 255.0 > 8.0
         {
             let total = spans_width(ui, &bar.spans);
             let mut pen = ((width - total) / 2.0).max(0.0);
             let y = height - ACTION_BAR_BOTTOM;
             for piece in &bar.spans {
-                pen += Self::draw_piece(ui, pen, y, piece, 1.0);
+                pen += Self::draw_piece(ui, pen, y, piece, bar_alpha);
             }
         }
         let Some(input) = &self.input else {
@@ -2306,7 +2312,7 @@ mod tests {
         overlay.draw(ui, now, cursor);
     }
 
-    const ROW_BOTTOM: f32 = 240.0 - INPUT_STRIP_HEIGHT - INPUT_STRIP_GAP;
+    const ROW_BOTTOM: f32 = 240.0 - BOTTOM_MARGIN;
 
     fn row_y(row: usize) -> f32 {
         ROW_BOTTOM - (row as f32 + 0.5) * LINE

@@ -30,6 +30,8 @@ jobs:
       CARGO_INCREMENTAL: '0'
     steps:
       - uses: actions/checkout@v7
+      - name: No oracle screenshots in the tree
+        run: tools/check-no-oracle-shots.sh
       # Deleting runs in the background while the toolchain installs; the
       # build only needs the space minutes later. Orphans live until job end.
       - name: Free disk space

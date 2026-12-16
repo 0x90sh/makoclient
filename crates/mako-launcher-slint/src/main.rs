@@ -13,6 +13,7 @@ mod theme_art;
 mod theme_particles;
 mod ui_sound;
 mod updates;
+mod window_drag;
 
 use anyhow::{Context, Result, bail};
 use mako_launcher_core::single_instance::{self, Message, Outcome};
@@ -112,6 +113,7 @@ fn new_app() -> Result<AppWindow> {
     pages::init(&app);
     focus::init(&app);
     contrast::init(&app);
+    window_drag::init(&app);
     Ok(app)
 }
 

@@ -30,6 +30,9 @@ serde_json.workspace = true
 wgpu.workspace = true
 winit.workspace = true
 
+[features]
+dev = ["mako-client-base/dev"]
+
 [lints]
 workspace = true
 

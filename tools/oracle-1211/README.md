@@ -188,3 +188,28 @@ most probable compile or runtime issues on the first real build:
   `packetWire` if needed.
 - `Identifier` is the renamed `ResourceLocation` in these mappings;
   `Identifier.parse` / `Identifier.fromNamespaceAndPath` are used.
+
+## Screenshots
+
+A scenario step with `"screenshot": "<name>"` saves the real client's frame on the last tick of that
+step (854x480, GUI scale 2, FOV 70, clear noon, no view bobbing) as
+`screenshots/<scenario>-<name>.png`, plus `<scenario>-<name>.state.json` (health, food, air, armour,
+effects). `"tab": true` on a step holds the player list key. `events[].commands` run vanilla commands
+on the integrated server as the console (write targets as `@p` or `@a`); `cleanup` commands run when
+the scenario ends. Run the "Oracle traces" workflow with `screenshots` ticked; the frames are only in
+the artifact. They contain Mojang textures and must never be committed (`.gitignore` and
+`tools/check-no-oracle-shots.sh` in CI guard that).
+
+Compare with our client (dev build, 1.21.11 game files, a display):
+
+```sh
+cargo build -p mako-client --features dev
+MAKO_MINECRAFT_DIR=<dir with versions/1.21.11 and reports> python3 -I tools/oracle-compare.py \
+  --run <workflow run id> --client target/debug/mako-client \
+  --wrapper "gamescope --backend headless -W 854 -H 480 -w 854 -h 480 -r 30 --"
+```
+
+It prints a per-region difference table and writes side-by-side PNGs to the gitignored
+`oracle-compare/`. Known gaps: our hosted world is not the oracle's stone platform (compare HUD
+regions, not the world), our hosted server fills the hotbar with its own kit, and the 1.21.11 client
+does not draw titles yet.

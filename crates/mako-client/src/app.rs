@@ -405,6 +405,8 @@ pub struct App {
     screenshot_panel: ScreenshotPanel,
     screenshot_actions: ScreenshotActions,
     wallpaper: crate::wallpaper::Loader,
+    /// The theme chosen in the launcher, on the title screen and menus (`launcher_look.rs`).
+    launcher_look: crate::launcher_look::Loader,
     panorama_loaded: bool,
     fps: u32,
     fps_shown: u32,
@@ -1601,6 +1603,7 @@ impl App {
             screenshot_panel: ScreenshotPanel::system(publish_endpoint),
             screenshot_actions: ScreenshotActions::system(publish_endpoint),
             wallpaper: crate::wallpaper::Loader::default(),
+            launcher_look: crate::launcher_look::Loader::default(),
             panorama_loaded: false,
             fps: 0,
             fps_shown: 0,
@@ -8787,11 +8790,24 @@ impl App {
             gfx.renderer.set_cloud_settings(clouds);
             gfx.renderer.set_custom_sky(self.mods.visual.custom_sky);
             let blurred = self.in_game;
+            let file = self
+                .mods
+                .config
+                .theme_file()
+                .and_then(|name| Some(crate::mod_menu::themes_dir(&self.mods)?.join(name)));
+            let look_change = self.launcher_look.poll(crate::launcher_look::Want {
+                enabled: self.mods.config.launcher_theme || file.is_some(),
+                file,
+                size: gfx.renderer.size(),
+                blurred,
+            });
+            let themed = self.launcher_look.shown().is_some();
             let wanted = self
                 .mods
                 .config
                 .wallpaper
                 .picture(self.mods.config.menu_theme)
+                .filter(|_| !themed)
                 .map(|key| crate::wallpaper::Wanted { key, blurred });
             match self.wallpaper.poll(wanted) {
                 Some(crate::wallpaper::Change::Show(picture)) => {
@@ -8799,12 +8815,29 @@ impl App {
                     let aspect = picture.size.0 as f32 / picture.size.1 as f32;
                     self.wallpaper.set_visible(shown.then_some(aspect), now);
                 }
-                Some(crate::wallpaper::Change::Clear) => {
+                Some(crate::wallpaper::Change::Clear) if !themed => {
+                    gfx.renderer.set_theme_image((1, 1), &[0, 0, 0, 0]);
+                    self.wallpaper.set_visible(None, now);
+                }
+                _ => {}
+            }
+            match look_change {
+                Some(crate::launcher_look::Change::Show(picture)) => {
+                    let shown = gfx.renderer.set_theme_image(picture.size, &picture.rgba);
+                    // The fade of the built-in wallpaper is reused; its aspect is not, the parts carry their own.
+                    self.wallpaper.set_visible(shown.then_some(1.0), now);
+                }
+                Some(crate::launcher_look::Change::Clear) => {
+                    // The built-in wallpaper loads again and shows when it is decoded.
                     gfx.renderer.set_theme_image((1, 1), &[0, 0, 0, 0]);
                     self.wallpaper.set_visible(None, now);
                 }
                 None => {}
             }
+            let look = self.launcher_look.shown().cloned();
+            self.menu
+                .set_launcher_look(look.clone(), self.launcher_look.generation());
+            self.mod_menu.set_launcher_look(look);
             let view = self.wallpaper.view(now);
             self.mod_menu.set_wallpaper(view);
             self.menu.set_wallpaper(view);
@@ -9279,8 +9312,12 @@ impl App {
                 self.hud.draw_chat_overlay(ui, now);
             }
         } else {
-            self.menu
-                .draw(ui, &self.font, now, self.mods.config.accent, &self.lang);
+            let accent = self
+                .launcher_look
+                .shown()
+                .and_then(|look| look.accent)
+                .unwrap_or(self.mods.config.accent);
+            self.menu.draw(ui, &self.font, now, accent, &self.lang);
         }
         self.options_menu
             .draw(ui, &self.font, &self.game_options, self.sounds.volumes());
@@ -9833,6 +9870,8 @@ impl ApplicationHandler for App {
             }
             WindowEvent::ModifiersChanged(_) => {}
             WindowEvent::Focused(false) => self.focus_lost(),
+            // Back from the launcher: its theme may have changed.
+            WindowEvent::Focused(true) if !self.in_game => self.launcher_look.reload(),
             WindowEvent::CursorMoved { position, .. } => {
                 if let Some(gfx) = &self.gfx {
                     let (width, height) = gfx.renderer.size();

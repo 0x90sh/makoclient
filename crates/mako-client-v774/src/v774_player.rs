@@ -3379,7 +3379,8 @@ mod tests {
             .iter()
             .map(|e| (e.harmful, e.ambient, e.duration))
             .collect();
-        assert_eq!(icons, [(false, true, 90), (true, false, 300)]);
+        // Longest time left first, as the real client lists them.
+        assert_eq!(icons, [(true, false, 300), (false, true, 90)]);
     }
 
     #[test]

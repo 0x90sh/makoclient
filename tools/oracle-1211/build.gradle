@@ -26,6 +26,11 @@ loom {
 		client {
 			vmArg "-Dmako.oracle.scenarios=${project.findProperty('oracleScenarios') ?: file('../../crates/mako-difftest/scenarios/1.21.11').absolutePath}"
 			vmArg "-Dmako.oracle.out=${project.findProperty('oracleOut') ?: file('../../crates/mako-difftest/traces/1.21.11').absolutePath}"
+			if (project.hasProperty("oracleShots")) {
+				// Screenshot runs use a fixed window size so frames match the Mako side pixel for pixel.
+				vmArg "-Dmako.oracle.shots=${project.oracleShots}"
+				programArgs "--width", "854", "--height", "480"
+			}
 		}
 	}
 }

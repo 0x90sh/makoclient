@@ -24,6 +24,7 @@ pub mod v774_crafting;
 pub mod v774_creative;
 pub mod v774_death;
 pub mod v774_debug;
+pub mod v774_effect_colors;
 pub mod v774_effects;
 pub mod v774_game;
 pub mod v774_hand;
@@ -46,7 +47,10 @@ pub mod v774_player;
 pub mod v774_recipe_book;
 pub mod v774_server_hud;
 pub mod v774_shell;
+#[cfg(feature = "dev")]
+pub mod v774_shots;
 pub mod v774_sounds;
+pub mod v774_titles;
 pub mod v774_tooltip;
 pub mod v774_weather;
 pub mod v774_worlds;

@@ -325,6 +325,13 @@ pub enum MenuEvent {
     RemoveAccount(AccountInfo),
 }
 
+/// Text colours over a launcher theme's picture on the title screen.
+#[derive(Debug, Clone, Copy)]
+struct TitleInks {
+    logo: crate::launcher_look::Ink,
+    footer: crate::launcher_look::Ink,
+}
+
 pub struct Menu {
     pub page: Page,
     worlds: Option<WorldScreen>,
@@ -363,6 +370,10 @@ pub struct Menu {
     safe_mode_notice: bool,
     accounts_available: bool,
     button_style: ButtonStyle,
+    /// The launcher's theme, when it shows (`launcher_look.rs`), with the text colours worked out for one size.
+    look: Option<Arc<crate::launcher_look::Shown>>,
+    look_generation: u64,
+    look_inks: Option<((f32, f32), u64, TitleInks)>,
     /// The game version servers are pinged for and joined with.
     version: ProtocolVersion,
 }
@@ -599,6 +610,9 @@ impl Menu {
             safe_mode_notice: false,
             accounts_available: false,
             button_style: ButtonStyle::default(),
+            look: None,
+            look_generation: 0,
+            look_inks: None,
         }
     }
 
@@ -698,7 +712,62 @@ impl Menu {
     }
 
     pub fn set_button_style(&mut self, style: ButtonStyle) {
-        self.button_style = style;
+        // A launcher theme brings its own button shape: the modern buttons at its corner radius.
+        self.button_style = if self.look_radius().is_some() {
+            ButtonStyle::Modern
+        } else {
+            style
+        };
+    }
+
+    /// Shows the launcher's theme on the title screen (`None`: the game's own look). `generation` changes with
+    /// every new theme, so the cached text colours are worked out again.
+    pub fn set_launcher_look(
+        &mut self,
+        look: Option<Arc<crate::launcher_look::Shown>>,
+        generation: u64,
+    ) {
+        if generation != self.look_generation {
+            self.look_inks = None;
+        }
+        self.look_generation = generation;
+        self.look = look;
+    }
+
+    /// The corner radius of the title buttons from the launcher theme, in GUI units.
+    fn look_radius(&self) -> Option<f32> {
+        let radius = self.look.as_ref()?.radius?;
+        Some((radius * 0.5).clamp(0.0, 12.0))
+    }
+
+    /// The text colours over the theme picture for this size: worked out once per size and theme.
+    fn title_inks(&mut self, size: (f32, f32)) -> Option<TitleInks> {
+        let look = self.look.as_ref()?;
+        if let Some((at, generation, inks)) = self.look_inks
+            && at == size
+            && generation == self.look_generation
+        {
+            return Some(inks);
+        }
+        let (w, h) = size;
+        let layout = self.title_layout(size);
+        let logo_h = layout.logo_size * mako_render::ui::LINE_HEIGHT;
+        let area = |x: f32, y: f32, width: f32, height: f32| mako_mods::picture_contrast::Area {
+            x,
+            y,
+            width,
+            height,
+        };
+        let inks = TitleInks {
+            logo: look.ink(
+                w,
+                h,
+                area(w * 0.2, layout.logo_top, w * 0.6, logo_h.max(1.0)),
+            ),
+            footer: look.ink(w, h, area(0.0, h - 14.0, w, 14.0)),
+        };
+        self.look_inks = Some((size, self.look_generation, inks));
+        Some(inks)
     }
 
     fn metrics(&self) -> TitleMetrics {
@@ -2077,12 +2146,18 @@ impl Menu {
         let title = self.page == Page::Title;
         // The renderer draws the panorama behind the UI on these pages.
         let panorama = self.panorama && matches!(self.page, Page::Title | Page::Servers { .. });
+        let look = self.look.clone();
+        let inks = if title { self.title_inks(size) } else { None };
         if !panorama {
             if title {
                 palette.backdrop(ui);
-                if let Some((aspect, alpha)) = self.wallpaper {
-                    ui.image(0.0, 0.0, w, h, aspect, mako_render::rgba(WHITE, alpha));
-                    ui.rect(0.0, 0.0, w, h, mako_render::rgba(0, 0.22 * alpha), 0.0);
+                match (&look, self.wallpaper) {
+                    (Some(look), Some((_, alpha))) => draw_look_background(ui, look, size, alpha),
+                    (None, Some((aspect, alpha))) => {
+                        ui.image(0.0, 0.0, w, h, aspect, mako_render::rgba(WHITE, alpha));
+                        ui.rect(0.0, 0.0, w, h, mako_render::rgba(0, 0.22 * alpha), 0.0);
+                    }
+                    _ => {}
                 }
             } else {
                 widgets::background(ui);
@@ -2122,7 +2197,30 @@ impl Menu {
                         coin_pill::draw_toast(ui, font, rect, toast);
                     }
                 }
-                if layout.logo_size > 0.0 {
+                let alpha = self.wallpaper.map_or(0.0, |(_, alpha)| alpha);
+                if let Some(art) = look.as_ref().and_then(|look| look.art) {
+                    draw_look_art(ui, art, size, alpha);
+                }
+                let logo_ink = inks.map(|inks| inks.logo);
+                let theme_logo = look.as_ref().and_then(|look| look.logo);
+                if layout.logo_size > 0.0
+                    && let Some(part) = theme_logo
+                {
+                    let full = layout.logo_size * mako_render::ui::LINE_HEIGHT;
+                    let height = full.min((w - 24.0).max(0.0) / part.aspect.max(0.01));
+                    let width = height * part.aspect;
+                    let (x, y) = ((w - width) / 2.0, layout.logo_top + (full - height) / 2.0);
+                    ui.rounded_image_region(
+                        x,
+                        y,
+                        width,
+                        height,
+                        part.aspect,
+                        part.region,
+                        mako_render::rgba(WHITE, alpha),
+                        0.0,
+                    );
+                } else if layout.logo_size > 0.0 {
                     let mut logo = layout.logo_size;
                     let (width, _) = crate::brand::lockup_size(ui, logo, true);
                     if width > w - 24.0 {
@@ -2131,9 +2229,24 @@ impl Menu {
                     let (width, height) = crate::brand::lockup_size(ui, logo, true);
                     let full = layout.logo_size * mako_render::ui::LINE_HEIGHT;
                     let (x, y) = ((w - width) / 2.0, layout.logo_top + (full - height) / 2.0);
-                    let shadow = crate::brand::Colors::flat(mako_render::rgba(0, 0.55));
-                    crate::brand::lockup(ui, (x + 1.0, y + 1.0), logo, true, shadow);
-                    crate::brand::lockup(ui, (x, y), logo, true, palette.brand);
+                    match logo_ink {
+                        Some(ink)
+                            if ink.dark
+                                || look.as_ref().is_some_and(|l| l.picture_text.is_some()) =>
+                        {
+                            scrim_behind(ui, ink, (x, y, width, height));
+                            let colors = crate::brand::Colors::flat(rgb(ink.color));
+                            crate::brand::lockup(ui, (x, y), logo, true, colors);
+                        }
+                        ink => {
+                            if let Some(ink) = ink {
+                                scrim_behind(ui, ink, (x, y, width, height));
+                            }
+                            let shadow = crate::brand::Colors::flat(mako_render::rgba(0, 0.55));
+                            crate::brand::lockup(ui, (x + 1.0, y + 1.0), logo, true, shadow);
+                            crate::brand::lockup(ui, (x, y), logo, true, palette.brand);
+                        }
+                    }
                 }
                 if let Some(offer) = &self.import_offer {
                     let (import_x, _) = Self::offer_buttons_x(w);
@@ -2160,14 +2273,30 @@ impl Menu {
                     }
                 }
                 let note_y = h - 3.0 - ui.line_height(NOTE_SIZE);
-                let grey = mako_render::rgba(WHITE, 0.55);
+                let footer = inks.map(|inks| inks.footer);
+                let grey = footer.map_or(mako_render::rgba(WHITE, 0.55), |ink| {
+                    mako_render::rgba(ink.color, 0.8)
+                });
                 let version = match self.version {
                     ProtocolVersion::V1_8_9 => "Mako Client 1.8.9",
                     ProtocolVersion::V1_21_11 => "Mako Client 1.21.11",
                 };
-                ui.text(6.0, note_y, version, NOTE_SIZE, Weight::Regular, grey);
                 let note = "Not affiliated with Mojang or Microsoft";
+                let line = ui.line_height(NOTE_SIZE);
+                let version_w = ui.text_width(version, NOTE_SIZE, Weight::Regular);
                 let width = ui.text_width(note, NOTE_SIZE, Weight::Regular);
+                if let Some(ink) = footer {
+                    // Small shades behind the two notes only, where the picture needs them.
+                    let small = |ui: &mut Ui, x: f32, text_w: f32| {
+                        if ink.scrim > 0.0 {
+                            let color = crisp_shade(ink);
+                            ui.rect(x - 3.0, note_y - 1.0, text_w + 6.0, line + 2.0, color, 3.0);
+                        }
+                    };
+                    small(ui, 6.0, version_w);
+                    small(ui, w - width - 6.0, width);
+                }
+                ui.text(6.0, note_y, version, NOTE_SIZE, Weight::Regular, grey);
                 ui.text(
                     w - width - 6.0,
                     note_y,
@@ -2479,6 +2608,14 @@ impl Menu {
         }
         let mut tip = None;
         let vanilla = self.button_style == ButtonStyle::Vanilla;
+        let shape = Glass {
+            radius: self.look_radius().unwrap_or(MAIN_RADIUS),
+            hover_edge: if look.is_some() {
+                palette.accent
+            } else {
+                rgba(WHITE, 0.42)
+            },
+        };
         for item in self.items(size) {
             let hover = item.rect.contains(self.cursor);
             if title && item.id == Action::Accounts {
@@ -2495,9 +2632,9 @@ impl Menu {
             } else if title && vanilla && main_glyph(item.id).is_some() {
                 widgets::button(ui, font, item.rect, &item.label, item.enabled, self.cursor);
             } else if title && let Some(glyph) = main_glyph(item.id) {
-                main_button(ui, item.rect, glyph, &item.label, hover);
+                main_button(ui, shape, item.rect, glyph, &item.label, hover);
             } else if title && let Some(glyph) = bar_glyph(item.id) {
-                bar_button(ui, item.rect, glyph, hover, item.id == Action::Quit);
+                bar_button(ui, shape, item.rect, glyph, hover, item.id == Action::Quit);
                 if hover {
                     tip = Some((item.rect, item.label));
                 }
@@ -2800,18 +2937,107 @@ fn bar_glyph(id: Action) -> Option<Glyph> {
     }
 }
 
-fn glass(ui: &mut Ui, rect: Rect, hover: bool) {
+/// The shape of the modern title buttons: the corner radius and the edge under the cursor.
+#[derive(Clone, Copy)]
+struct Glass {
+    radius: f32,
+    hover_edge: mako_render::Color,
+}
+
+fn glass(ui: &mut Ui, shape: Glass, rect: Rect, hover: bool) {
     let (fill, edge) = if hover {
-        (rgba(0x262a33, 0.82), rgba(WHITE, 0.42))
+        (rgba(0x262a33, 0.82), shape.hover_edge)
     } else {
         (rgba(0x0b0d11, 0.66), rgba(WHITE, 0.14))
     };
-    ui.rect(rect.x, rect.y, rect.w, rect.h, fill, MAIN_RADIUS);
-    ui.stroke(rect.x, rect.y, rect.w, rect.h, edge, MAIN_RADIUS, 0.8);
+    ui.rect(rect.x, rect.y, rect.w, rect.h, fill, shape.radius);
+    ui.stroke(rect.x, rect.y, rect.w, rect.h, edge, shape.radius, 0.8);
 }
 
-fn main_button(ui: &mut Ui, rect: Rect, glyph: Glyph, label: &str, hover: bool) {
-    glass(ui, rect, hover);
+/// The backing behind text the picture alone cannot carry: near-solid light or dark, never a milky haze.
+fn crisp_shade(ink: crate::launcher_look::Ink) -> mako_render::Color {
+    rgba(if ink.dark { 0xf5f8fc } else { 0x0a0d12 }, SHADE_ALPHA)
+}
+
+/// How solid the backing behind text over a picture is.
+const SHADE_ALPHA: f32 = 0.86;
+
+/// A backing behind text over a theme picture, only where the picture needs one (`launcher_look::Ink`).
+fn scrim_behind(ui: &mut Ui, ink: crate::launcher_look::Ink, (x, y, w, h): (f32, f32, f32, f32)) {
+    if ink.scrim <= 0.0 {
+        return;
+    }
+    let pad = 6.0;
+    ui.rect(
+        x - pad,
+        y - pad,
+        w + 2.0 * pad,
+        h + 2.0 * pad,
+        crisp_shade(ink),
+        pad,
+    );
+}
+
+/// The launcher theme's background over the whole title screen, with its dim.
+fn draw_look_background(
+    ui: &mut Ui,
+    look: &crate::launcher_look::Shown,
+    (w, h): (f32, f32),
+    alpha: f32,
+) {
+    let Some(part) = look.background else {
+        return;
+    };
+    let tint = rgba(WHITE, alpha);
+    if look.contain {
+        let scale = (w / part.aspect).min(h);
+        let (pw, ph) = (scale * part.aspect, scale);
+        ui.rounded_image_region(
+            (w - pw) / 2.0,
+            (h - ph) / 2.0,
+            pw,
+            ph,
+            part.aspect,
+            part.region,
+            tint,
+            0.0,
+        );
+    } else {
+        ui.rounded_image_region(0.0, 0.0, w, h, part.aspect, part.region, tint, 0.0);
+    }
+    if look.dim > 0.0 {
+        ui.rect(
+            0.0,
+            0.0,
+            w,
+            h,
+            rgba(crate::launcher_look::WINDOW_COLOUR, look.dim * alpha),
+            0.0,
+        );
+    }
+}
+
+/// The theme's figure standing at the bottom on its side, as on the launcher's Play page.
+fn draw_look_art(ui: &mut Ui, art: crate::launcher_look::Art, (w, h): (f32, f32), alpha: f32) {
+    let height = (h * 0.78 * art.scale).min(h);
+    let width = (height * art.part.aspect).min(w * 0.45);
+    let height = width / art.part.aspect.max(0.01);
+    let x = if art.left { w * 0.02 } else { w * 0.98 - width };
+    let tint = rgba(WHITE, alpha * art.opacity);
+    ui.rounded_image_region(
+        x,
+        h - height,
+        width,
+        height,
+        art.part.aspect,
+        art.part.region,
+        tint,
+        0.0,
+    );
+}
+
+fn main_button(ui: &mut Ui, shape: Glass, rect: Rect, glyph: Glyph, label: &str, hover: bool) {
+    glass(ui, shape, rect, hover);
     let color = rgba(WHITE, if hover { 1.0 } else { 0.9 });
     let icon = LABEL_SIZE * 0.7;
     let gap = 7.0;
@@ -2830,7 +3056,7 @@ fn main_button(ui: &mut Ui, rect: Rect, glyph: Glyph, label: &str, hover: bool) 
     );
 }
 
-fn bar_button(ui: &mut Ui, rect: Rect, glyph: Glyph, hover: bool, danger: bool) {
+fn bar_button(ui: &mut Ui, shape: Glass, rect: Rect, glyph: Glyph, hover: bool, danger: bool) {
     if hover && danger {
         ui.rect(
             rect.x,
@@ -2838,10 +3064,10 @@ fn bar_button(ui: &mut Ui, rect: Rect, glyph: Glyph, hover: bool, danger: bool) 
             rect.w,
             rect.h,
             rgba(DANGER, 0.85),
-            MAIN_RADIUS,
+            shape.radius,
         );
     } else {
-        glass(ui, rect, hover);
+        glass(ui, shape, rect, hover);
     }
     let color = rgba(WHITE, if hover { 1.0 } else { 0.85 });
     let center = (rect.x + rect.w / 2.0, rect.y + rect.h / 2.0);
