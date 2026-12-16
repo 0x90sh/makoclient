@@ -1111,6 +1111,7 @@ const OBJECT_BOAT: u8 = 1;
 const OBJECT_MINECART: u8 = 10;
 const OBJECT_TNT: u8 = 50;
 const OBJECT_FALLING_BLOCK: u8 = 70;
+const MOVING_BLOCK_SIZE: f32 = 0.999;
 const BLOCK_TNT: u16 = 46;
 const BLOCK_SOUL_SAND: u16 = 88;
 const TNT_FUSE: f32 = crate::tnt_timer::FUSE_TICKS as f32;
@@ -3707,6 +3708,7 @@ impl App {
                         overworld,
                     });
                     world.breaks.tick();
+                    world.tick_moving(broken);
                     particles.tick(world);
                     if local {
                         particles.own_potion = crate::particles::OwnPotion {
@@ -7088,6 +7090,18 @@ impl App {
                 let lamp = lighting.at(&self.world, pos + Vec3::Y * 0.3);
                 mesh.item_entity(at, frame.age / 20.0, 0.0, count, &held, lamp);
             }
+        }
+        for moving in self.world.moving.iter() {
+            let mut worn = Worn::plain(moving.state.id());
+            worn.damage = i16::from(moving.state.meta());
+            let Some(held) = self.item_icons.held(&worn) else {
+                continue;
+            };
+            let [x, y, z] = moving.position(t);
+            let pos = Vec3::new(x + 0.5, y, z + 0.5);
+            let at = view.rel(pos.as_dvec3());
+            let lamp = lighting.at(&self.world, pos + Vec3::splat(0.5));
+            mesh.block_cube(at, &held, MOVING_BLOCK_SIZE, lamp, 0.0);
         }
     }
 

@@ -24,6 +24,21 @@ fn add(
     }
 }
 
+pub fn note(system: &mut ParticleSystem, block: [i32; 3], note: u8) {
+    let at = [
+        f64::from(block[0]) + 0.5,
+        f64::from(block[1]) + 1.2,
+        f64::from(block[2]) + 0.5,
+    ];
+    add(
+        system,
+        spawn::NOTE,
+        at,
+        [f64::from(note) / 24.0, 0.0, 0.0],
+        None,
+    );
+}
+
 fn block_sprite(texture: Option<BlockTexture>) -> Option<Sprite> {
     texture.map(|BlockTexture { rect, tint }| Sprite::Block { rect, tint })
 }
@@ -634,6 +649,22 @@ fn display(system: &mut ParticleSystem, state: BlockState, at: [i32; 3], world: 
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_note_rises_from_above_the_block_and_takes_its_colour_from_the_pitch() {
+        let mut system = ParticleSystem::new(3);
+        note(&mut system, [10, 64, -4], 0);
+        note(&mut system, [10, 64, -4], 8);
+        let [low, high] = [system.particles()[0], system.particles()[1]];
+        for p in [low, high] {
+            assert_eq!(p.pos, [10.5, 65.2, -3.5]);
+            assert_eq!(p.sprite, Sprite::Sheet { cell: [0, 4] });
+            assert_eq!(p.max_age, 6);
+            assert!(p.vel[1] > 0.15);
+        }
+        assert!((low.colour[0] - 0.35).abs() < 1e-6);
+        assert_ne!(low.colour, high.colour);
+    }
+
     use super::*;
     use mako_world::{Column, ColumnPos};
 

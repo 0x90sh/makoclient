@@ -1068,7 +1068,7 @@ impl NetSession {
                 byte1,
                 byte2,
                 block,
-            } => block_action(world, position, byte1, byte2, block),
+            } => block_action(world, changes, position, byte1, byte2, block),
             ServerEvent::PlayerList(update) => world.players.apply(update),
             ServerEvent::EntitiesDestroyed(ids) => {
                 for id in ids {
@@ -1465,9 +1465,28 @@ fn ability_flags(abilities: &Abilities) -> u8 {
     flags
 }
 
-fn block_action(world: &mut World, at: [i32; 3], byte1: u8, byte2: u8, block: i32) {
-    if matches!(block, 54 | 130 | 146) && byte1 == 1 {
-        world.tiles.open_lid(at, byte2);
+fn block_action(
+    world: &mut World,
+    changes: &mut Changes,
+    at: [i32; 3],
+    byte1: u8,
+    byte2: u8,
+    block: i32,
+) {
+    match block {
+        54 | 130 | 146 if byte1 == 1 => {
+            world.tiles.open_lid(at, byte2);
+        }
+        25 if changes.particles.len() < MAX_PARTICLE_EVENTS => {
+            changes.particles.push(ParticleEvent::Note {
+                position: at,
+                note: byte2,
+            });
+        }
+        29 | 33 if byte1 <= 1 => {
+            world.piston_action(at, byte1 == 0, &mut changes.dirty);
+        }
+        _ => {}
     }
 }
 
@@ -2043,17 +2062,45 @@ pub(crate) mod tests {
     #[test]
     fn block_actions_move_the_chest_lid_and_make_no_local_sound() {
         let mut world = World::new();
+        let mut changes = Changes::default();
         let chest = [3, 64, 3];
         world.insert_column(ColumnPos { x: 0, z: 0 }, Column::empty());
         world.set_block(3, 64, 3, BlockState::new(54, 2));
-        block_action(&mut world, chest, 1, 1, 54);
-        block_action(&mut world, chest, 1, 2, 54);
-        block_action(&mut world, chest, 1, 0, 54);
+        block_action(&mut world, &mut changes, chest, 1, 1, 54);
+        block_action(&mut world, &mut changes, chest, 1, 2, 54);
+        block_action(&mut world, &mut changes, chest, 1, 0, 54);
         assert_eq!(world.tiles.lid(chest).map(|lid| lid.users), Some(0));
-        block_action(&mut world, [0, 0, 0], 1, 1, 54);
-        block_action(&mut world, [1, 1, 1], 3, 12, 25);
-        block_action(&mut world, [2, 1, 1], 1, 0, 33);
-        block_action(&mut world, [2, 1, 1], 0, 0, 1);
+        block_action(&mut world, &mut changes, [0, 0, 0], 1, 1, 54);
+        block_action(&mut world, &mut changes, [2, 1, 1], 1, 0, 33);
+        block_action(&mut world, &mut changes, [2, 1, 1], 0, 0, 1);
+        assert!(changes.sounds.is_empty() && changes.particles.is_empty());
+    }
+
+    #[test]
+    fn a_note_block_action_asks_for_a_note_particle() {
+        let mut world = World::new();
+        let mut changes = Changes::default();
+        block_action(&mut world, &mut changes, [1, 2, 3], 3, 12, 25);
+        assert_eq!(
+            changes.particles,
+            [ParticleEvent::Note {
+                position: [1, 2, 3],
+                note: 12
+            }]
+        );
+    }
+
+    #[test]
+    fn a_piston_action_runs_the_move_on_the_clients_world() {
+        let mut world = World::new();
+        let mut changes = Changes::default();
+        world.insert_column(ColumnPos { x: 0, z: 0 }, Column::empty());
+        world.set_block(0, 64, 0, BlockState::new(33, 5));
+        world.set_block(1, 64, 0, BlockState::new(1, 0));
+        block_action(&mut world, &mut changes, [0, 64, 0], 0, 5, 33);
+        assert_eq!(world.block(0, 64, 0), BlockState::new(33, 13));
+        assert_eq!(world.moving.len(), 2);
+        assert!(!changes.dirty.is_empty());
     }
 
     #[test]
