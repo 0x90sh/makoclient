@@ -104,10 +104,15 @@ export component ChangelogDialog inherits Rectangle {
         init => { self.focus(); }
 
         panel := Rectangle {
-            width: min(34.5 * Theme.rem, root.width - 48px - 1.5 * Theme.rem);
+            width: min(36 * Theme.rem, root.width - 48px);
             height: content.preferred-height;
             x: (root.width - self.width) / 2;
             y: (root.height - self.height) / 2;
+            background: Theme.surface;
+            border-radius: Theme.radius-lg;
+            drop-shadow-color: #0000008c;
+            drop-shadow-blur: 60px;
+            drop-shadow-offset-y: 24px;
             accessible-role: groupbox;
             accessible-label: "Changelog";
 
@@ -115,10 +120,12 @@ export component ChangelogDialog inherits Rectangle {
             TouchArea { }
 
             content := VerticalLayout {
+                padding: 1.5 * Theme.rem;
+                padding-top: 1.25 * Theme.rem;
                 spacing: 0;
 
                 Rectangle {
-                    height: 12 * Theme.rem;
+                    height: min(12 * Theme.rem, root.height * 0.22);
                     border-radius: Theme.radius-lg;
                     clip: true;
 
@@ -133,7 +140,7 @@ export component ChangelogDialog inherits Rectangle {
                     Rectangle {
                         y: parent.height * 0.62;
                         height: parent.height * 0.38;
-                        background: @linear-gradient(180deg, Theme.a(Theme.bg, 0) 0%, Theme.bg 100%);
+                        background: @linear-gradient(180deg, Theme.a(Theme.surface, 0) 0%, Theme.surface 100%);
                     }
                     Image {
                         x: 1.25 * Theme.rem;
@@ -212,6 +219,12 @@ export component ChangelogDialog inherits Rectangle {
                         clicked => { ChangelogState.open = false; }
                     }
                 }
+            }
+
+            Rectangle {
+                border-radius: Theme.radius-lg;
+                border-width: 1px;
+                border-color: Theme.edge;
             }
         }
     }
