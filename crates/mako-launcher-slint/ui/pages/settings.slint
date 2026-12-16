@@ -1,5 +1,5 @@
 import { Theme, ThemeArt, UiSound, Tip } from "../theme.slint";
-import { ImportList, DialogButton, LinkAction } from "import.slint";
+import { ImportList, ImportState, DialogButton, LinkAction } from "import.slint";
 import { QuickSetupState } from "quick_setup.slint";
 import { UpdateState, PillKind } from "../updates.slint";
 import { Pressable } from "../pressable.slint";
@@ -1494,7 +1494,18 @@ export component SettingsPage inherits Rectangle {
                     if SettingsState.section == 4: Section {
                         title: "Import from another client";
 
-                        Rectangle {
+                        if ImportState.rows.length == 0: VerticalLayout {
+                            padding: 1.25 * Theme.rem;
+
+                            Text {
+                                text: ImportState.empty-text;
+                                color: Theme.soft;
+                                font-size: 0.875 * Theme.rem;
+                                wrap: word-wrap;
+                            }
+                        }
+
+                        if ImportState.rows.length > 0: Rectangle {
                             height: list.preferred-height + 2.5 * Theme.rem;
 
                             list := VerticalLayout {
