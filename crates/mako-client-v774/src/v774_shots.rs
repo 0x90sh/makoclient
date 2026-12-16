@@ -31,8 +31,11 @@ use mako_protocol::v774::metadata::{EntityDataEntry, EntityDataValue, clientboun
 use mako_protocol::v774::nbt::Nbt;
 use mako_protocol::v774::play::BlockPos;
 use mako_protocol::v774::play::clientbound as play_cb;
-use mako_protocol::v774::slot::Slot;
 use mako_protocol::v774::slot::clientbound as slot_cb;
+use mako_protocol::v774::slot::clientbound::{ItemCost, MerchantOffers, TradeOffer};
+use mako_protocol::v774::slot::{
+    DataComponent, FilterableNbt, FilterableString, Slot, WrittenBookContent,
+};
 use mako_world_v774::{BlockRegistry, ItemRegistry, ReportNames};
 use serde_json::Value;
 
@@ -78,6 +81,10 @@ pub struct Frame {
     /// Save the frame under this name once it is drawn.
     pub shot: Option<String>,
     pub done: bool,
+    /// Press E, as the oracle's `ui.open = "inventory"` does.
+    pub open_inventory: bool,
+    /// Left clicks at these GUI positions (the oracle's raw `ui.x`/`ui.y`, made absolute).
+    pub clicks: Vec<(f32, f32)>,
 }
 
 struct Step {
@@ -87,8 +94,23 @@ struct Step {
     shot: Option<String>,
 }
 
+/// A screen the oracle opens: the player inventory, or a server side window.
+enum Screen {
+    Inventory,
+    Window {
+        kind: i32,
+        title: String,
+        items: Vec<(usize, String, i32)>,
+        /// The first slot holds the scenario's book (`harness_book`).
+        book: bool,
+    },
+    Trade,
+}
+
 struct Timed {
     tick: u32,
+    screen: Option<Screen>,
+    click: Option<(f32, f32)>,
     commands: Vec<String>,
     /// Blocks the server sets at this tick (`server_block` events).
     blocks: Vec<([i32; 3], String)>,
@@ -129,6 +151,13 @@ pub struct Shots {
     setup: Vec<(String, u32, i32)>,
     armour: Vec<(usize, String)>,
     hotbar: Vec<(usize, String, i32)>,
+    inventory: Vec<(usize, String, i32)>,
+    creative: bool,
+    /// Trades for the villager screen (`harness_offers`; the oracle gets them in its summon command).
+    offers: Vec<Value>,
+    /// Pages of the lectern's book (`harness_book`).
+    book: Vec<String>,
+    window_id: i32,
     selected: i32,
     food: i32,
     names: Names,
@@ -196,9 +225,55 @@ impl Shots {
                     )])
                 })
                 .unwrap_or_default();
-            if !commands.is_empty() || !blocks.is_empty() {
+            let screen = if event["ui"]["open"].as_str() == Some("inventory") {
+                Some(Screen::Inventory)
+            } else if event["trade"].as_bool() == Some(true) {
+                Some(Screen::Trade)
+            } else if let Some(window) = event["open"].as_object() {
+                let kind = match window
+                    .get("kind")
+                    .and_then(Value::as_str)
+                    .unwrap_or("chest")
+                {
+                    "furnace" => 14,
+                    "lectern" => 17,
+                    _ => window.get("rows").and_then(Value::as_i64).unwrap_or(3) as i32 - 1,
+                };
+                let items = window
+                    .get("items")
+                    .and_then(Value::as_array)
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|s| {
+                        Some((
+                            s["slot"].as_u64()? as usize,
+                            s["item"].as_str()?.to_string(),
+                            s["count"].as_i64().unwrap_or(1) as i32,
+                        ))
+                    })
+                    .collect();
+                Some(Screen::Window {
+                    kind,
+                    title: window
+                        .get("title")
+                        .and_then(Value::as_str)
+                        .unwrap_or("Container")
+                        .to_string(),
+                    items,
+                    book: window.get("held_item").and_then(Value::as_bool) == Some(true),
+                })
+            } else {
+                None
+            };
+            let click = (event["ui"]["mouse"].as_str() == Some("press"))
+                .then(|| Some((event["ui"]["x"].as_f64()?, event["ui"]["y"].as_f64()?)))
+                .flatten()
+                .map(|(x, y)| (x as f32, y as f32));
+            if !commands.is_empty() || !blocks.is_empty() || screen.is_some() || click.is_some() {
                 events.push(Timed {
                     tick: event["tick"].as_u64().unwrap_or(0) as u32,
+                    screen,
+                    click,
                     commands,
                     blocks,
                 });
@@ -273,6 +348,19 @@ impl Shots {
             setup,
             armour,
             hotbar: items("hotbar"),
+            inventory: items("inventory"),
+            creative: json["creative"].as_bool().unwrap_or(false),
+            offers: json["harness_offers"]
+                .as_array()
+                .cloned()
+                .unwrap_or_default(),
+            book: json["harness_book"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|p| p.as_str().map(str::to_string))
+                .collect(),
+            window_id: 0,
             selected: json["selected"].as_i64().unwrap_or(0) as i32,
             food: json["food"].as_i64().unwrap_or(20) as i32,
             names: Names::default(),
@@ -366,6 +454,17 @@ impl Shots {
                     .extend(Self::block_event(ctx.blocks, at, &state));
             }
             self.next_event += 1;
+            let screen = self.events[self.next_event - 1].screen.take();
+            if let Some(click) = self.events[self.next_event - 1].click {
+                // The oracle's x and y are relative to the panel's corner; only the creative
+                // panel (195x136 in the 427x240 GUI) is clicked this way.
+                frame.clicks.push((click.0 + 116.0, click.1 + 52.0));
+            }
+            match screen {
+                Some(Screen::Inventory) => frame.open_inventory = true,
+                Some(screen) => self.open_window(screen, items, &mut frame.events),
+                None => {}
+            }
             for command in commands {
                 match self.command(&command, entity_id) {
                     Ok(mut events) => frame.events.append(&mut events),
@@ -585,7 +684,7 @@ impl Shots {
         // The oracle's player is in survival; our hosted world starts creative.
         out.push(PlayEvent::GameEvent(play_cb::GameEvent {
             reason: 3,
-            value: 0.0,
+            value: if self.creative { 1.0 } else { 0.0 },
         }));
         // Our hosted server hands out a kit; the oracle's player starts with nothing.
         for menu in 5..=45 {
@@ -622,6 +721,20 @@ impl Shots {
                         container_id: 0,
                         state_id: 0,
                         slot: MENU_HOTBAR + *slot as i16,
+                        item: stack,
+                    },
+                )));
+            }
+        }
+        for (slot, item, count) in &self.inventory {
+            // The oracle's inventory slots 0..27 are the main rows, menu slots 9..36.
+            let menu = 9 + *slot as i16;
+            if let Some(stack) = Self::item_slot(items, item, *count) {
+                out.push(PlayEvent::ContainerSetSlot(Box::new(
+                    slot_cb::ContainerSetSlot {
+                        container_id: 0,
+                        state_id: 0,
+                        slot: menu,
                         item: stack,
                     },
                 )));
@@ -746,6 +859,135 @@ impl Shots {
     }
 
     /// The packets a vanilla server sends for one command; unknown commands are an error.
+    /// The packets a vanilla server sends to open a window: the screen, then every slot.
+    fn open_window(&mut self, screen: Screen, items: &ItemRegistry, out: &mut Vec<PlayEvent>) {
+        self.window_id += 1;
+        let id = self.window_id;
+        let (kind, title, slots, book) = match screen {
+            Screen::Window {
+                kind,
+                title,
+                items,
+                book,
+            } => (kind, title, items, book),
+            Screen::Trade => (19, "Villager".to_string(), Vec::new(), false),
+            Screen::Inventory => return,
+        };
+        let count = match kind {
+            0..=5 => (kind as usize + 1) * 9,
+            14 => 3,
+            19 => 3,
+            _ => 1,
+        };
+        let mut content = vec![Slot::empty(); count];
+        for (slot, item, n) in &slots {
+            if let (Some(cell), Some(stack)) =
+                (content.get_mut(*slot), Self::item_slot(items, item, *n))
+            {
+                *cell = stack;
+            }
+        }
+        if let (true, Some(cell), Some(mut stack)) = (
+            book,
+            content.first_mut(),
+            Self::item_slot(items, "minecraft:written_book", 1),
+        ) {
+            stack.added.push(DataComponent::WrittenBookContent(Box::new(
+                WrittenBookContent {
+                    title: FilterableString {
+                        raw: "Title".into(),
+                        filtered: None,
+                    },
+                    author: "Author".into(),
+                    generation: 0,
+                    pages: self
+                        .book
+                        .iter()
+                        .map(|page| FilterableNbt {
+                            raw: text(page),
+                            filtered: None,
+                        })
+                        .collect(),
+                    resolved: true,
+                },
+            )));
+            *cell = stack;
+        }
+        // The player's own slots follow: main rows (menu 9..36) then the hotbar.
+        let mut player = vec![Slot::empty(); 36];
+        for (slot, item, n) in &self.inventory {
+            let at = *slot;
+            if let (Some(cell), Some(stack)) =
+                (player.get_mut(at), Self::item_slot(items, item, *n))
+            {
+                *cell = stack;
+            }
+        }
+        for (slot, item, n) in &self.hotbar {
+            if let (Some(cell), Some(stack)) =
+                (player.get_mut(27 + *slot), Self::item_slot(items, item, *n))
+            {
+                *cell = stack;
+            }
+        }
+        content.extend(player);
+        out.push(PlayEvent::OpenScreen(entity_cb::OpenScreen {
+            container_id: id,
+            kind,
+            title: text(&title),
+        }));
+        out.push(PlayEvent::ContainerSetContent(Box::new(
+            slot_cb::ContainerSetContent {
+                container_id: id,
+                state_id: 1,
+                items: content,
+                carried_item: Slot::empty(),
+            },
+        )));
+        if kind == 19 {
+            let cost = |value: &Value| -> Option<ItemCost> {
+                Some(ItemCost {
+                    item_id: i32::from(items.index(value["id"].as_str()?)?),
+                    count: value["count"].as_i64().unwrap_or(1) as i32,
+                    components: Vec::new(),
+                })
+            };
+            let offers = self
+                .offers
+                .iter()
+                .filter_map(|offer| {
+                    let sell = &offer["sell"];
+                    let uses = offer["uses"].as_i64().unwrap_or(0) as i32;
+                    let max_uses = offer["maxUses"].as_i64().unwrap_or(12) as i32;
+                    Some(TradeOffer {
+                        cost_a: cost(&offer["buy"])?,
+                        result: Self::item_slot(
+                            items,
+                            sell["id"].as_str()?,
+                            sell["count"].as_i64().unwrap_or(1) as i32,
+                        )?,
+                        cost_b: cost(&offer["buyB"]),
+                        out_of_stock: uses >= max_uses,
+                        uses,
+                        max_uses,
+                        xp: offer["xp"].as_i64().unwrap_or(0) as i32,
+                        special_price: 0,
+                        price_multiplier: offer["priceMultiplier"].as_f64().unwrap_or(0.05) as f32,
+                        demand: 0,
+                    })
+                })
+                .collect();
+            out.push(PlayEvent::MerchantOffers(Box::new(MerchantOffers {
+                container_id: id,
+                offers,
+                villager_level: 5,
+                villager_xp: 0,
+                show_progress: true,
+                can_restock: true,
+            })));
+        }
+    }
+
     fn command(&mut self, line: &str, entity_id: i32) -> Result<Vec<PlayEvent>> {
         let words: Vec<&str> = line.split_whitespace().collect();
         let word = |i: usize| words.get(i).copied().unwrap_or("");
@@ -776,6 +1018,9 @@ impl Shots {
                     })
                 }));
             }
+            // With the oracle's numbers loaded, health comes from them; the command would take
+            // the damage a second time.
+            ("damage", _) if self.state_dir.is_some() => {}
             ("damage", _) => {
                 let amount: f32 = word(2).parse().context("damage needs an amount")?;
                 self.health = (self.health - amount).max(0.0);

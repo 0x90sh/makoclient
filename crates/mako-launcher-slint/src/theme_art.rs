@@ -166,6 +166,11 @@ pub fn thumbnail(bundle: &ThemeBundle) -> Option<Pixels> {
     decode(&bytes, THUMB.0, THUMB.1)
 }
 
+/// A background picture for the Theme Studio's framing step, small enough to draw quickly.
+pub fn frame_pixels(bytes: &[u8]) -> Option<Pixels> {
+    decode(bytes, 1600, 1000)
+}
+
 fn decode(bytes: &[u8], max_width: u32, max_height: u32) -> Option<Pixels> {
     let mut reader = image::ImageReader::new(Cursor::new(bytes))
         .with_guessed_format()

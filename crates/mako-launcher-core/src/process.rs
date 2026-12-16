@@ -57,6 +57,18 @@ pub struct Session {
     pub crash: Option<String>,
 }
 
+/// Tells the game where the launcher program is (`mako-launcher --theme-studio`).
+pub const LAUNCHER_EXE_ENV: &str = "MAKO_LAUNCHER_EXE";
+
+/// This launcher as a program the game can start: the AppImage file when it runs from one (the mounted copy
+/// goes away with this process), else this program.
+fn launcher_exe() -> Option<std::path::PathBuf> {
+    std::env::var_os("APPIMAGE")
+        .map(std::path::PathBuf::from)
+        .filter(|path| path.is_file())
+        .or_else(|| std::env::current_exe().ok())
+}
+
 #[derive(Default)]
 pub struct ClientProcess {
     child: Option<Child>,
@@ -309,6 +321,10 @@ impl ClientProcess {
         crate::appimage_env::clean(&mut command);
         if let Some(dir) = minecraft_dir {
             command.env("MAKO_MINECRAFT_DIR", dir);
+        }
+        // The game's "Edit theme" starts the launcher's Theme Studio window with this program.
+        if let Some(launcher) = launcher_exe() {
+            command.env(LAUNCHER_EXE_ENV, launcher);
         }
         std::thread::spawn(move || client_log::pump(reader, sink));
         #[cfg(windows)]

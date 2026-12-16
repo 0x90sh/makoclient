@@ -119,9 +119,30 @@ export global SettingsState {
     in-out property <int> editor-paste-target: 0;
     callback editor-clear-slot(int);
     callback editor-figure-side(bool);
+    /// The background fills the window (cover) or shows whole (contain).
+    in property <bool> editor-contain;
+    callback editor-fit(bool);
+    /// The background picture can be framed again (it came in through the studio, not only from a file).
+    in property <bool> editor-can-frame;
+    /// The framing step for the background: open, the picture as it came in, the window's shape, and the zoom
+    /// (1 to 4) and centre (0 to 1 across the picture) the player chose.
+    in-out property <bool> frame-open;
+    in property <image> frame-image;
+    in property <float> frame-aspect: 1180 / 780;
+    in-out property <float> frame-zoom: 1;
+    in-out property <float> frame-x: 0.5;
+    in-out property <float> frame-y: 0.5;
+    /// Opens the framing step again for the background in the draft.
+    callback editor-frame();
+    /// Crops the background to the chosen frame.
+    callback editor-frame-apply(float, float, float);
+    /// Keeps the whole background picture, uncropped.
+    callback editor-frame-whole();
     callback editor-text-picked(int);
     callback editor-text-hex-submitted(string);
     callback studio-opened();
+    /// Open Theme Studio: Rust starts the studio as its own window, or opens it here when that fails.
+    callback open-studio();
     callback studio-closed();
     callback editor-swatch-picked(int);
     callback editor-hex-submitted(string);
@@ -1318,10 +1339,7 @@ export component SettingsPage inherits Rectangle {
                             DialogButton {
                                 label: "Open Theme Studio";
                                 accent: true;
-                                clicked => {
-                                    SettingsState.studio-open = true;
-                                    SettingsState.studio-opened();
-                                }
+                                clicked => { SettingsState.open-studio(); }
                             }
                         }
                     }

@@ -51,6 +51,8 @@ pub struct SkyState {
     pub eye_y: f32,
     pub flat: bool,
     pub fog_start: f32,
+    /// The 1.21 water fog: the biome's water fog colour and a denser fog than 1.8.9's.
+    pub modern_water_fog: bool,
 }
 
 impl Default for SkyState {
@@ -69,6 +71,7 @@ impl Default for SkyState {
             eye_y: 64.0,
             flat: false,
             fog_start: FOG_START_FRACTION,
+            modern_water_fog: false,
         }
     }
 }
@@ -78,6 +81,9 @@ const RESPIRATION_DENSITY_STEP: f32 = 0.03;
 const WATER_BREATHING_DENSITY: f32 = 0.01;
 const LAVA_FOG_DENSITY: f32 = 2.0;
 const WATER_FOG_BASE: [f32; 3] = [0.02, 0.02, 0.2];
+/// 1.21 water fog, tuned against real frames (far colour about RGB 22, 35, 130).
+const MODERN_WATER_FOG: [f32; 3] = [0.08, 0.13, 0.5];
+const MODERN_WATER_FOG_DENSITY: f32 = 0.17;
 const WATER_FOG_RESPIRATION: f32 = 0.2;
 const LAVA_FOG: [f32; 3] = [0.6, 0.1, 0.0];
 const BLINDNESS_FOG_END: f32 = 5.0;
@@ -435,8 +441,11 @@ impl Environment {
         let mut hidden = false;
         let density = fluid_fog_density(state.medium, state.respiration, state.water_breathing);
         if let Some(density) = density {
+            let modern_water = state.modern_water_fog && state.medium == Medium::Water;
             fog = if state.medium == Medium::Lava {
                 LAVA_FOG
+            } else if modern_water {
+                MODERN_WATER_FOG
             } else {
                 let mut boost = f32::from(state.respiration) * WATER_FOG_RESPIRATION;
                 if state.water_breathing {
@@ -444,7 +453,11 @@ impl Environment {
                 }
                 WATER_FOG_BASE.map(|c| c + boost)
             };
-            shape = FogShape::Exponential(density);
+            shape = FogShape::Exponential(if modern_water {
+                MODERN_WATER_FOG_DENSITY
+            } else {
+                density
+            });
             far = far.min(FLUID_SKY_RANGE);
             hidden = true;
         }

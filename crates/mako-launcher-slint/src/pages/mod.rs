@@ -39,7 +39,16 @@ pub fn attach(app: &AppWindow, launcher: Handle, appearance: Arc<Appearance>) {
     servers::attach(app, launcher.clone());
     import::attach(app, launcher.clone());
     quick_setup::attach(app, launcher.clone());
-    settings::attach(app, launcher, appearance);
+    let _ = settings::attach(app, launcher, appearance);
+}
+
+/// Connects only the Settings page, for the pop-out Theme Studio window (`--theme-studio`).
+pub fn attach_studio(
+    app: &AppWindow,
+    launcher: Handle,
+    appearance: Arc<Appearance>,
+) -> settings::Studio {
+    settings::attach(app, launcher, appearance)
 }
 
 pub fn names() -> Vec<&'static str> {

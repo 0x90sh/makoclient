@@ -9,24 +9,26 @@ use mako_render::{Ui, Weight, rgb, rgba};
 use mako_world_v774::{ItemRegistry, max_stack_size};
 use winit::keyboard::KeyCode;
 
+use crate::v774_containers::{Background, ContainerTextures, Sprite};
 use crate::v774_hud::{MENU_HOTBAR_FIRST, SlotIcon, draw_stack};
 
-const PANEL_WIDTH: f32 = 194.0;
-const PANEL_HEIGHT: f32 = 142.0;
+const PANEL_WIDTH: f32 = 195.0;
+const PANEL_HEIGHT: f32 = 136.0;
 const CELL: f32 = 18.0;
 const COLUMNS: usize = 9;
 const ROWS: usize = 5;
-const GRID_X: f32 = 8.0;
-const GRID_Y: f32 = 22.0;
-const HOTBAR_Y: f32 = 118.0;
-const BAR_X: f32 = GRID_X + COLUMNS as f32 * CELL + 4.0;
-const BAR_WIDTH: f32 = 12.0;
-const BAR_HEIGHT: f32 = ROWS as f32 * CELL;
-const BAR_MIN_THUMB: f32 = 16.0;
-const SEARCH_X: f32 = GRID_X;
+const GRID_X: f32 = 9.0;
+const GRID_Y: f32 = 18.0;
+const GRID_HEIGHT: f32 = ROWS as f32 * CELL;
+const HOTBAR_Y: f32 = 112.0;
+const BAR_X: f32 = 175.0;
+const BAR_WIDTH: f32 = 14.0;
+const BAR_HEIGHT: f32 = 112.0;
+const BAR_THUMB: f32 = 15.0;
+const SEARCH_X: f32 = 82.0;
 const SEARCH_Y: f32 = 6.0;
-const SEARCH_WIDTH: f32 = COLUMNS as f32 * CELL;
-const SEARCH_HEIGHT: f32 = 12.0;
+const SEARCH_WIDTH: f32 = 80.0;
+const SEARCH_HEIGHT: f32 = 9.0;
 const SEARCH_MAX_CHARS: usize = 32;
 const TEXT_SIZE: f32 = 8.0;
 const BUTTON_LEFT: i8 = 0;
@@ -38,6 +40,8 @@ enum Hit {
     Grid(usize),
     Hotbar(usize),
     Search,
+    /// A tab of the strip: a category, or `None` for the search tab.
+    Tab(Option<usize>),
     Bar,
     Panel,
     Outside,
@@ -49,8 +53,30 @@ struct Entry {
     search: String,
 }
 
+/// One of the real creative tabs: its name, icon item and the items it lists.
+struct Tab {
+    name: String,
+    icon: i32,
+    items: Vec<usize>,
+}
+
+/// The vanilla tabs as the real 1.21.11 client lists them (`1.21.11-creative` oracle dump),
+/// without the operator, saved hotbars and survival inventory tabs.
+const TAB_DATA: &str = include_str!("../data/creative_tabs.json");
+const TAB_WIDTH: f32 = 26.0;
+/// The part of a tab that shows outside the panel.
+const TAB_HEIGHT: f32 = 28.0;
+const TAB_STEP: f32 = 27.0;
+const TOP_ROW_TABS: usize = 5;
+const SEARCH_ICON: &str = "minecraft:compass";
+const OPERATOR_TAB: &str = "Operator Utilities";
+
 pub struct Creative {
     entries: Vec<Entry>,
+    tabs: Vec<Tab>,
+    search_icon: i32,
+    /// The selected category, or `None` on the search tab.
+    tab: Option<usize>,
     shown: Vec<usize>,
     query: String,
     typing: bool,
@@ -110,9 +136,41 @@ impl Creative {
                 })
             })
             .collect();
-        let shown = (0..entries.len()).collect();
+        let mut by_name: HashMap<&str, usize> = HashMap::new();
+        for (index, entry) in entries.iter().enumerate() {
+            if let Some(name) = items.name(entry.id as u16) {
+                by_name.insert(name.trim_start_matches("minecraft:"), index);
+            }
+        }
+        let parsed: Vec<serde_json::Value> = serde_json::from_str(TAB_DATA).unwrap_or_default();
+        let tabs: Vec<Tab> = parsed
+            .iter()
+            .filter_map(|tab| {
+                let name = tab["name"].as_str()?;
+                let icon = tab["icon"].as_str()?.trim_start_matches("minecraft:");
+                let listed: Vec<usize> = tab["items"]
+                    .as_array()?
+                    .iter()
+                    .filter_map(|item| by_name.get(item.as_str()?).copied())
+                    .collect();
+                (name != OPERATOR_TAB && !listed.is_empty()).then(|| Tab {
+                    name: name.to_string(),
+                    icon: by_name.get(icon).map_or(0, |&index| entries[index].id),
+                    items: listed,
+                })
+            })
+            .collect();
+        let search_icon = items.index(SEARCH_ICON).map_or(0, i32::from);
+        let tab = (!tabs.is_empty()).then_some(0);
+        let shown = match tab {
+            Some(index) => tabs[index].items.clone(),
+            None => (0..entries.len()).collect(),
+        };
         Self {
             entries,
+            tabs,
+            search_icon,
+            tab,
             shown,
             query: String::new(),
             typing: false,
@@ -149,7 +207,8 @@ impl Creative {
 
     fn thumb_height(&self) -> f32 {
         let rows = self.total_rows().max(1) as f32;
-        (BAR_HEIGHT * ROWS as f32 / rows).clamp(BAR_MIN_THUMB, BAR_HEIGHT)
+        let _ = rows;
+        BAR_THUMB
     }
 
     fn thumb_top(&self) -> f32 {
@@ -170,11 +229,53 @@ impl Creative {
     }
 
     fn refilter(&mut self) {
-        let query = self.query.trim().to_lowercase();
-        self.shown = (0..self.entries.len())
-            .filter(|&index| self.entries[index].search.contains(&query))
-            .collect();
+        self.shown = match self.tab {
+            Some(tab) => self.tabs[tab].items.clone(),
+            None => {
+                let query = self.query.trim().to_lowercase();
+                (0..self.entries.len())
+                    .filter(|&index| self.entries[index].search.contains(&query))
+                    .collect()
+            }
+        };
         self.scroll = 0;
+    }
+
+    /// Where a tab of the strip sits, relative to the panel: the first five categories
+    /// along the top, the rest along the bottom, search at the top right.
+    fn tab_pos(&self, tab: Option<usize>) -> (f32, f32) {
+        match tab {
+            None => (PANEL_WIDTH - TAB_STEP + 1.0, -TAB_HEIGHT),
+            Some(index) if index < TOP_ROW_TABS => (index as f32 * TAB_STEP, -TAB_HEIGHT),
+            Some(index) => ((index - TOP_ROW_TABS) as f32 * TAB_STEP, PANEL_HEIGHT),
+        }
+    }
+
+    fn tab_at(&self, (x, y): (f32, f32)) -> Option<Option<usize>> {
+        if self.tabs.is_empty() {
+            return None;
+        }
+        std::iter::once(None)
+            .chain((0..self.tabs.len()).map(Some))
+            .find(|&tab| {
+                let (tx, ty) = self.tab_pos(tab);
+                inside((x, y), tx, ty, TAB_WIDTH, TAB_HEIGHT)
+            })
+    }
+
+    fn select_tab(&mut self, tab: Option<usize>) {
+        self.tab = tab;
+        self.typing = false;
+        self.refilter();
+    }
+
+    /// The item ids of the tab icons: each category in order, then the search tab.
+    pub fn tab_icon_ids(&self) -> Vec<i32> {
+        let mut ids: Vec<i32> = self.tabs.iter().map(|tab| tab.icon).collect();
+        if !self.tabs.is_empty() {
+            ids.push(self.search_icon);
+        }
+        ids
     }
 
     pub fn key(&mut self, code: KeyCode, text: Option<&str>) {
@@ -204,10 +305,13 @@ impl Creative {
     fn hit(&self, point: (f32, f32), size: (f32, f32)) -> Hit {
         let (ox, oy) = origin(size.0, size.1);
         let (x, y) = (point.0 - ox, point.1 - oy);
+        if let Some(tab) = self.tab_at((x, y)) {
+            return Hit::Tab(tab);
+        }
         if !inside((x, y), 0.0, 0.0, PANEL_WIDTH, PANEL_HEIGHT) {
             return Hit::Outside;
         }
-        if inside((x, y), SEARCH_X, SEARCH_Y, SEARCH_WIDTH, SEARCH_HEIGHT) {
+        if self.tab.is_none() && inside((x, y), SEARCH_X, SEARCH_Y, SEARCH_WIDTH, SEARCH_HEIGHT) {
             return Hit::Search;
         }
         if inside((x, y), BAR_X, GRID_Y, BAR_WIDTH, BAR_HEIGHT) {
@@ -215,7 +319,7 @@ impl Creative {
         }
         let column = ((x - GRID_X) / CELL).floor();
         if (0.0..COLUMNS as f32).contains(&column) {
-            if inside((x, y), GRID_X, GRID_Y, COLUMNS as f32 * CELL, BAR_HEIGHT) {
+            if inside((x, y), GRID_X, GRID_Y, COLUMNS as f32 * CELL, GRID_HEIGHT) {
                 let row = ((y - GRID_Y) / CELL) as usize;
                 let index = (self.scroll + row) * COLUMNS + column as usize;
                 if index < self.shown.len() {
@@ -243,6 +347,10 @@ impl Creative {
         let hit = self.hit(point, size);
         self.typing = hit == Hit::Search;
         match hit {
+            Hit::Tab(tab) => {
+                self.select_tab(tab);
+                Vec::new()
+            }
             Hit::Grid(index) => self.press_grid(index, button, shift, hotbar, items),
             Hit::Hotbar(column) => self.press_hotbar(column, button, hotbar),
             Hit::Bar => {
@@ -333,27 +441,103 @@ impl Creative {
             .collect()
     }
 
+    /// The tab sprite of `tab`: top or bottom row, selected or not, and its column in the row.
+    fn tab_sprite(&self, tab: Option<usize>) -> Sprite {
+        const TABS: [[Sprite; 7]; 4] = [
+            [
+                Sprite::TabTopUnselected1,
+                Sprite::TabTopUnselected2,
+                Sprite::TabTopUnselected3,
+                Sprite::TabTopUnselected4,
+                Sprite::TabTopUnselected5,
+                Sprite::TabTopUnselected6,
+                Sprite::TabTopUnselected7,
+            ],
+            [
+                Sprite::TabTopSelected1,
+                Sprite::TabTopSelected2,
+                Sprite::TabTopSelected3,
+                Sprite::TabTopSelected4,
+                Sprite::TabTopSelected5,
+                Sprite::TabTopSelected6,
+                Sprite::TabTopSelected7,
+            ],
+            [
+                Sprite::TabBottomUnselected1,
+                Sprite::TabBottomUnselected2,
+                Sprite::TabBottomUnselected3,
+                Sprite::TabBottomUnselected4,
+                Sprite::TabBottomUnselected5,
+                Sprite::TabBottomUnselected6,
+                Sprite::TabBottomUnselected7,
+            ],
+            [
+                Sprite::TabBottomSelected1,
+                Sprite::TabBottomSelected2,
+                Sprite::TabBottomSelected3,
+                Sprite::TabBottomSelected4,
+                Sprite::TabBottomSelected5,
+                Sprite::TabBottomSelected6,
+                Sprite::TabBottomSelected7,
+            ],
+        ];
+        let (row, column) = match tab {
+            None => (0, 6),
+            Some(index) if index < TOP_ROW_TABS => (0, index),
+            Some(index) => (2, index - TOP_ROW_TABS),
+        };
+        TABS[row + usize::from(self.tab == tab)][column.min(6)]
+    }
+
+    #[allow(clippy::too_many_arguments)]
     pub fn draw(
         &self,
         ui: &mut Ui,
         mouse: (f32, f32),
+        textures: &ContainerTextures,
         grid: &[SlotIcon],
         hotbar: &[SlotIcon],
+        tab_icons: &[SlotIcon],
         cursor: SlotIcon,
     ) {
         let size = ui.size();
         let (ox, oy) = origin(size.0, size.1);
-        ui.rect(ox, oy, PANEL_WIDTH, PANEL_HEIGHT, rgba(0x0c0c0c, 0.86), 2.0);
-        ui.stroke(
-            ox,
-            oy,
-            PANEL_WIDTH,
-            PANEL_HEIGHT,
-            rgba(0xffffff, 0.14),
-            2.0,
-            1.0,
-        );
-        self.draw_search(ui, ox, oy);
+        let panel = if self.tab.is_none() {
+            Background::CreativeSearch
+        } else {
+            Background::CreativeItems
+        };
+        let sheet = textures.sheet(panel);
+        match sheet {
+            Some(src) => ui.sprite(ox, oy, PANEL_WIDTH, PANEL_HEIGHT, src, rgb(0xffffff)),
+            None => {
+                ui.rect(ox, oy, PANEL_WIDTH, PANEL_HEIGHT, rgba(0x0c0c0c, 0.86), 2.0);
+                ui.stroke(
+                    ox,
+                    oy,
+                    PANEL_WIDTH,
+                    PANEL_HEIGHT,
+                    rgba(0xffffff, 0.14),
+                    2.0,
+                    1.0,
+                );
+            }
+        }
+        self.draw_tabs(ui, ox, oy, tab_icons, textures);
+        if self.tab.is_none() {
+            self.draw_search(ui, ox, oy, sheet.is_some());
+        } else if let Some(tab) = self.tab {
+            let color = if sheet.is_some() { 0x404040 } else { 0xdddddd };
+            let top = oy + 6.0 - ui.cap_middle(0.0, TEXT_SIZE, Weight::Regular);
+            ui.text(
+                ox + GRID_X,
+                top + 6.0,
+                &self.tabs[tab].name,
+                TEXT_SIZE,
+                Weight::Regular,
+                rgb(color),
+            );
+        }
         let hit = self.hit(mouse, size);
         for row in 0..ROWS {
             for column in 0..COLUMNS {
@@ -361,7 +545,9 @@ impl Creative {
                     ox + GRID_X + column as f32 * CELL,
                     oy + GRID_Y + row as f32 * CELL,
                 );
-                draw_cell(ui, x, y);
+                if sheet.is_none() {
+                    draw_cell(ui, x, y);
+                }
                 if let Some(icon) = grid.get(row * COLUMNS + column) {
                     draw_stack(ui, x + 1.0, y + 1.0, *icon);
                 }
@@ -369,13 +555,15 @@ impl Creative {
         }
         for (column, icon) in hotbar.iter().take(HOTBAR_SLOTS).enumerate() {
             let (x, y) = (ox + GRID_X + column as f32 * CELL, oy + HOTBAR_Y);
-            draw_cell(ui, x, y);
+            if sheet.is_none() {
+                draw_cell(ui, x, y);
+            }
             draw_stack(ui, x + 1.0, y + 1.0, *icon);
             if hit == Hit::Hotbar(column) {
                 ui.rect(x, y, CELL, CELL, rgba(0xffffff, 0.35), 0.0);
             }
         }
-        self.draw_bar(ui, ox, oy);
+        self.draw_bar(ui, ox, oy, textures);
         if let Hit::Grid(index) = hit {
             let cell = index - self.scroll * COLUMNS;
             let (x, y) = (
@@ -388,11 +576,54 @@ impl Creative {
         draw_stack(ui, mouse.0 - 8.0, mouse.1 - 8.0, cursor);
     }
 
-    fn draw_search(&self, ui: &mut Ui, ox: f32, oy: f32) {
+    fn draw_tabs(
+        &self,
+        ui: &mut Ui,
+        ox: f32,
+        oy: f32,
+        icons: &[SlotIcon],
+        textures: &ContainerTextures,
+    ) {
+        let all = (0..self.tabs.len()).map(Some).chain(std::iter::once(None));
+        for (position, tab) in all.enumerate() {
+            if self.tabs.is_empty() {
+                break;
+            }
+            let (x, y) = self.tab_pos(tab);
+            let top_row = y < 0.0;
+            match textures.sprite(self.tab_sprite(tab)) {
+                // The sprite is 32 high; the rows show 28 of it, the rest is under the panel.
+                Some(src) => {
+                    let sprite_y = if top_row { y } else { y - 4.0 };
+                    ui.sprite(ox + x, oy + sprite_y, src[2], src[3], src, rgb(0xffffff));
+                }
+                None => {
+                    let selected = self.tab == tab;
+                    let shade = if selected { 0x2e2e2e } else { 0x161616 };
+                    ui.rect(
+                        ox + x,
+                        oy + y,
+                        TAB_WIDTH,
+                        TAB_HEIGHT,
+                        rgba(shade, 0.95),
+                        2.0,
+                    );
+                }
+            }
+            if let Some(icon) = icons.get(position) {
+                let icon_y = if top_row { y + 9.0 } else { y + 3.0 };
+                draw_stack(ui, ox + x + 5.0, oy + icon_y, *icon);
+            }
+        }
+    }
+
+    fn draw_search(&self, ui: &mut Ui, ox: f32, oy: f32, sprite_panel: bool) {
         let (x, y) = (ox + SEARCH_X, oy + SEARCH_Y);
-        ui.rect(x, y, SEARCH_WIDTH, SEARCH_HEIGHT, rgba(0x000000, 0.6), 0.0);
-        let border = if self.typing { 0xffffff } else { 0x555555 };
-        ui.stroke(x, y, SEARCH_WIDTH, SEARCH_HEIGHT, rgb(border), 0.0, 1.0);
+        if !sprite_panel {
+            ui.rect(x, y, SEARCH_WIDTH, SEARCH_HEIGHT, rgba(0x000000, 0.6), 0.0);
+            let border = if self.typing { 0xffffff } else { 0x555555 };
+            ui.stroke(x, y, SEARCH_WIDTH, SEARCH_HEIGHT, rgb(border), 0.0, 1.0);
+        }
         let middle = ui.cap_middle(0.0, TEXT_SIZE, Weight::Regular);
         let top = y + SEARCH_HEIGHT / 2.0 - middle;
         if self.query.is_empty() && !self.typing {
@@ -417,8 +648,17 @@ impl Creative {
         );
     }
 
-    fn draw_bar(&self, ui: &mut Ui, ox: f32, oy: f32) {
+    fn draw_bar(&self, ui: &mut Ui, ox: f32, oy: f32, textures: &ContainerTextures) {
         let (x, y) = (ox + BAR_X, oy + GRID_Y);
+        let scroller = if self.max_scroll() == 0 {
+            Sprite::CreativeScrollerDisabled
+        } else {
+            Sprite::CreativeScroller
+        };
+        if let Some(src) = textures.sprite(scroller) {
+            ui.sprite(x, y + self.thumb_top(), src[2], src[3], src, rgb(0xffffff));
+            return;
+        }
         ui.rect(x, y, BAR_WIDTH, BAR_HEIGHT, rgba(0x000000, 0.5), 0.0);
         let color = if self.max_scroll() == 0 {
             0x555555
@@ -709,7 +949,7 @@ mod tests {
         let (mut creative, items) = creative(100);
         let (ox, oy) = origin(SIZE.0, SIZE.1);
         creative.press(
-            (ox + 20.0, oy + 10.0),
+            (ox + 100.0, oy + 10.0),
             SIZE,
             BUTTON_LEFT,
             false,
@@ -770,19 +1010,118 @@ mod tests {
             creative.draw(
                 &mut ui,
                 (0.0, 0.0),
+                &ContainerTextures::empty(),
                 &[],
                 &[SlotIcon::EMPTY; 9],
+                &[],
                 SlotIcon::EMPTY,
             );
             ui.vertex_count()
         };
         let mut ui = Ui::new();
         ui.begin(1280, 720, 3.0);
-        creative.draw(&mut ui, (0.0, 0.0), &grid, &[icon; 9], icon);
+        creative.draw(
+            &mut ui,
+            (0.0, 0.0),
+            &ContainerTextures::empty(),
+            &grid,
+            &[icon; 9],
+            &[],
+            icon,
+        );
         assert_eq!(
             (ui.vertex_count() - bare) / 4,
             grid.len() + 9 + 1,
             "one quad per item icon, hotbar icon and the cursor stack"
         );
+    }
+
+    #[test]
+    fn the_tabs_list_the_items_the_real_client_lists() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../mako-difftest/traces/1.21.11-creative");
+        let list: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(dir.join("items.json")).unwrap()).unwrap();
+        let listing: Vec<_> = list
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|entry| {
+                (
+                    entry["name"].as_str().unwrap().to_string(),
+                    i32::try_from(entry["max"].as_i64().unwrap()).unwrap(),
+                    serde_json::Map::new(),
+                )
+            })
+            .collect();
+        let items = ItemRegistry::from_listing(listing);
+        let creative = Creative::new(&items, &HashMap::new());
+        let dump: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(dir.join("creative_tabs.json")).unwrap())
+                .unwrap();
+        let real: Vec<&serde_json::Value> = dump
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|tab| tab["type"] == "CATEGORY" && tab["name"] != OPERATOR_TAB)
+            .collect();
+        assert_eq!(creative.tabs.len(), real.len());
+        for (tab, real) in creative.tabs.iter().zip(&real) {
+            assert_eq!(real["name"].as_str().unwrap(), tab.name);
+            let mut wanted: Vec<&str> = Vec::new();
+            for item in real["items"].as_array().unwrap() {
+                let name = item.as_str().unwrap().split([' ', '*']).next().unwrap();
+                if !wanted.contains(&name) {
+                    wanted.push(name);
+                }
+            }
+            let ours: Vec<String> = tab
+                .items
+                .iter()
+                .map(|&index| {
+                    format!(
+                        "minecraft:{}",
+                        items
+                            .name(creative.entries[index].id as u16)
+                            .unwrap()
+                            .trim_start_matches("minecraft:")
+                    )
+                })
+                .collect();
+            assert_eq!(ours, wanted, "{}", tab.name);
+        }
+    }
+
+    #[test]
+    fn pressing_a_tab_switches_the_listing_and_hides_search() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../mako-difftest/traces/1.21.11-creative");
+        let list: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(dir.join("items.json")).unwrap()).unwrap();
+        let listing: Vec<_> = list
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|entry| {
+                (
+                    entry["name"].as_str().unwrap().to_string(),
+                    i32::try_from(entry["max"].as_i64().unwrap()).unwrap(),
+                    serde_json::Map::new(),
+                )
+            })
+            .collect();
+        let items = ItemRegistry::from_listing(listing);
+        let mut creative = Creative::new(&items, &HashMap::new());
+        assert_eq!(creative.tab, Some(0));
+        let first = creative.shown.len();
+        let (ox, oy) = origin(SIZE.0, SIZE.1);
+        let (x, y) = creative.tab_pos(Some(5));
+        creative.press((ox + x + 3.0, oy + y + 3.0), SIZE, 0, false, &[], &items);
+        assert_eq!(creative.tab, Some(5));
+        assert_ne!(creative.shown.len(), first);
+        let (x, y) = creative.tab_pos(None);
+        creative.press((ox + x + 3.0, oy + y + 3.0), SIZE, 0, false, &[], &items);
+        assert_eq!(creative.tab, None);
+        assert!(creative.shown.len() > 1500);
     }
 }

@@ -1,0 +1,196 @@
+{
+ "name": "screen_trading",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "inventory": [
+  {
+   "slot": 0,
+   "item": "minecraft:wheat",
+   "count": 64
+  },
+  {
+   "slot": 1,
+   "item": "minecraft:emerald",
+   "count": 10
+  },
+  {
+   "slot": 2,
+   "item": "minecraft:stick",
+   "count": 3
+  },
+  {
+   "slot": 3,
+   "item": "minecraft:carrot",
+   "count": 30
+  }
+ ],
+ "events": [
+  {
+   "tick": 2,
+   "command": "summon minecraft:villager 0.5 4 2.5 {NoAI:1b,VillagerData:{profession:\"minecraft:farmer\",level:5,type:\"minecraft:plains\"},Offers:{Recipes:[{buy:{id:\"minecraft:wheat\",count:20},sell:{id:\"minecraft:emerald\",count:1},maxUses:16,uses:0,xp:2,priceMultiplier:0.05},{buy:{id:\"minecraft:carrot\",count:22},sell:{id:\"minecraft:emerald\",count:1},maxUses:16,uses:0,xp:2,priceMultiplier:0.05},{buy:{id:\"minecraft:potato\",count:26},sell:{id:\"minecraft:emerald\",count:1},maxUses:16,uses:0,xp:2,priceMultiplier:0.05},{buy:{id:\"minecraft:beetroot\",count:15},sell:{id:\"minecraft:emerald\",count:1},maxUses:16,uses:16,xp:2,priceMultiplier:0.05},{buy:{id:\"minecraft:emerald\",count:1},sell:{id:\"minecraft:bread\",count:6},maxUses:16,uses:0,xp:2,priceMultiplier:0.05},{buy:{id:\"minecraft:emerald\",count:1},sell:{id:\"minecraft:arrow\",count:16},maxUses:16,uses:0,xp:2,priceMultiplier:0.05,buyB:{id:\"minecraft:stick\",count:2}},{buy:{id:\"minecraft:emerald\",count:3},sell:{id:\"minecraft:iron_sword\",count:1},maxUses:12,uses:0,xp:2,priceMultiplier:0.05},{buy:{id:\"minecraft:emerald\",count:2},sell:{id:\"minecraft:cake\",count:1},maxUses:16,uses:0,xp:2,priceMultiplier:0.05},{buy:{id:\"minecraft:emerald\",count:5},sell:{id:\"minecraft:golden_carrot\",count:3},maxUses:16,uses:0,xp:2,priceMultiplier:0.05}]}}"
+  },
+  {
+   "tick": 8,
+   "trade": true
+  }
+ ],
+ "harness_offers": [
+  {
+   "buy": {
+    "id": "minecraft:wheat",
+    "count": 20
+   },
+   "sell": {
+    "id": "minecraft:emerald",
+    "count": 1
+   },
+   "maxUses": 16,
+   "uses": 0,
+   "xp": 2,
+   "priceMultiplier": 0.05
+  },
+  {
+   "buy": {
+    "id": "minecraft:carrot",
+    "count": 22
+   },
+   "sell": {
+    "id": "minecraft:emerald",
+    "count": 1
+   },
+   "maxUses": 16,
+   "uses": 0,
+   "xp": 2,
+   "priceMultiplier": 0.05
+  },
+  {
+   "buy": {
+    "id": "minecraft:potato",
+    "count": 26
+   },
+   "sell": {
+    "id": "minecraft:emerald",
+    "count": 1
+   },
+   "maxUses": 16,
+   "uses": 0,
+   "xp": 2,
+   "priceMultiplier": 0.05
+  },
+  {
+   "buy": {
+    "id": "minecraft:beetroot",
+    "count": 15
+   },
+   "sell": {
+    "id": "minecraft:emerald",
+    "count": 1
+   },
+   "maxUses": 16,
+   "uses": 16,
+   "xp": 2,
+   "priceMultiplier": 0.05
+  },
+  {
+   "buy": {
+    "id": "minecraft:emerald",
+    "count": 1
+   },
+   "sell": {
+    "id": "minecraft:bread",
+    "count": 6
+   },
+   "maxUses": 16,
+   "uses": 0,
+   "xp": 2,
+   "priceMultiplier": 0.05
+  },
+  {
+   "buy": {
+    "id": "minecraft:emerald",
+    "count": 1
+   },
+   "sell": {
+    "id": "minecraft:arrow",
+    "count": 16
+   },
+   "maxUses": 16,
+   "uses": 0,
+   "xp": 2,
+   "priceMultiplier": 0.05,
+   "buyB": {
+    "id": "minecraft:stick",
+    "count": 2
+   }
+  },
+  {
+   "buy": {
+    "id": "minecraft:emerald",
+    "count": 3
+   },
+   "sell": {
+    "id": "minecraft:iron_sword",
+    "count": 1
+   },
+   "maxUses": 12,
+   "uses": 0,
+   "xp": 2,
+   "priceMultiplier": 0.05
+  },
+  {
+   "buy": {
+    "id": "minecraft:emerald",
+    "count": 2
+   },
+   "sell": {
+    "id": "minecraft:cake",
+    "count": 1
+   },
+   "maxUses": 16,
+   "uses": 0,
+   "xp": 2,
+   "priceMultiplier": 0.05
+  },
+  {
+   "buy": {
+    "id": "minecraft:emerald",
+    "count": 5
+   },
+   "sell": {
+    "id": "minecraft:golden_carrot",
+    "count": 3
+   },
+   "maxUses": 16,
+   "uses": 0,
+   "xp": 2,
+   "priceMultiplier": 0.05
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "trading"
+  }
+ ]
+}

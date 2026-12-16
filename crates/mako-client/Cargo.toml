@@ -19,6 +19,7 @@ mako-assets.workspace = true
 mako-audio.workspace = true
 mako-client-survival.workspace = true
 mako-client-base.workspace = true
+mako-client-cosmetics.workspace = true
 mako-client-v774.workspace = true
 mako-auth.workspace = true
 mako-import.workspace = true

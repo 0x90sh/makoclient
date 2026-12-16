@@ -82,11 +82,11 @@ pub fn clear_buy() {
     state().clear();
 }
 
-pub(crate) fn take_buy() -> Option<String> {
+pub fn take_buy() -> Option<String> {
     state().take()
 }
 
-pub(crate) fn reset() {
+pub fn reset() {
     let mut state = state();
     state.balance = None;
     state.status = None;
@@ -94,21 +94,21 @@ pub(crate) fn reset() {
     state.toast = None;
 }
 
-pub(crate) fn set_buy(buy: Buy) {
+pub fn set_buy(buy: Buy) {
     state().buy = buy;
 }
 
-pub(crate) fn set_balance(balance: u64) {
+pub fn set_balance(balance: u64) {
     state().balance = Some(balance);
 }
 
-pub(crate) fn set_status(status: CoinStatus) {
+pub fn set_status(status: CoinStatus) {
     let mut state = state();
     state.balance = Some(status.balance);
     state.status = Some(status);
 }
 
-pub(crate) fn push_toast(text: String) {
+pub fn push_toast(text: String) {
     state().toast = Some(text);
 }
 
@@ -116,15 +116,15 @@ pub fn take_toast() -> Option<String> {
     state().toast.take()
 }
 
-pub(crate) fn daily_toast(coins: u64, streak: u32) -> String {
+pub fn daily_toast(coins: u64, streak: u32) -> String {
     format!("+{coins} coins, daily reward, day {streak}")
 }
 
-pub(crate) fn play_toast(coins: u64) -> String {
+pub fn play_toast(coins: u64) -> String {
     format!("+{coins} coins for playing")
 }
 
-pub(crate) fn code_toast(coins: u64) -> String {
+pub fn code_toast(coins: u64) -> String {
     format!("+{coins} coins from your code")
 }
 

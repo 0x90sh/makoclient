@@ -7,6 +7,7 @@
 mod editor;
 mod model;
 
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
@@ -70,6 +71,17 @@ const SLOT_TEXT: [(&str, &str); 3] = [
 ];
 
 /// Copies the theme editor's draft into the Slint properties. Main thread only.
+/// Shows the framing step with `pixels`, at zoom 1 in the middle.
+fn open_frame(app: &AppWindow, pixels: slint::SharedPixelBuffer<slint::Rgba8Pixel>) {
+    let state = app.global::<SettingsState>();
+    state.set_frame_image(slint::Image::from_rgba8(pixels));
+    state.set_frame_aspect(editor::FRAME_ASPECT);
+    state.set_frame_zoom(1.0);
+    state.set_frame_x(0.5);
+    state.set_frame_y(0.5);
+    state.set_frame_open(true);
+}
+
 fn show_draft(app: &AppWindow, draft: &Draft, previewing: bool) {
     let state = app.global::<SettingsState>();
     let swatch = editor::SWATCHES
@@ -93,6 +105,8 @@ fn show_draft(app: &AppWindow, draft: &Draft, previewing: bool) {
         .collect();
     state.set_editor_slots(ModelRc::new(VecModel::from(slots)));
     state.set_editor_figure_left(draft.figure_left);
+    state.set_editor_contain(draft.contain);
+    state.set_editor_can_frame(draft.background_source.is_some());
     let mode = match draft.text {
         None => 0,
         Some(editor::TEXT_LIGHT) => 1,
@@ -159,10 +173,18 @@ enum Job {
 
 /// What the player did in the Theme Studio.
 enum Edit {
+    /// Opens a saved theme in the studio (`--theme` of the pop-out window).
+    Load(PathBuf),
     Picture(Slot, String),
     /// Ctrl+V or Paste: the picture, or the picture file, on the clipboard.
     Paste(Slot),
     ClearPicture(Slot),
+    /// The background shows whole (true) or fills the window.
+    Fit(bool),
+    /// Open the framing step again for the background.
+    Reframe,
+    /// Crop the background to this frame; `None` keeps the whole picture.
+    Frame(Option<editor::Frame>),
     FigureLeft(bool),
     Text(Option<u32>),
     /// The studio opened again: show the unsaved draft, if there is one.
@@ -182,8 +204,18 @@ fn work<T>(jobs: Receiver<T>, mut run: impl FnMut(T)) {
     }
 }
 
+/// The Theme Studio of a window, for the pop-out mode: it can open a saved theme.
+pub struct Studio(Arc<Controller>);
+
+impl Studio {
+    /// Opens a `.makotheme` in the studio, as a draft to edit. Its pictures are cleaned again on the way in.
+    pub fn load(&self, path: PathBuf) {
+        self.0.edit(Edit::Load(path));
+    }
+}
+
 /// Connects the page to the launcher state. Call once, on the main thread, before the event loop starts.
-pub fn attach(app: &AppWindow, launcher: Handle, appearance: Arc<Appearance>) {
+pub fn attach(app: &AppWindow, launcher: Handle, appearance: Arc<Appearance>) -> Studio {
     let (jobs, queue) = mpsc::channel();
     let controller = Arc::new(Controller {
         launcher,
@@ -198,6 +230,14 @@ pub fn attach(app: &AppWindow, launcher: Handle, appearance: Arc<Appearance>) {
     std::thread::spawn({
         let controller = controller.clone();
         move || work(queue, |job| controller.run(job))
+    });
+    controller.appearance.watch({
+        let controller = Arc::downgrade(&controller);
+        move |choice| {
+            if let Some(controller) = controller.upgrade() {
+                controller.adopt(&choice);
+            }
+        }
     });
     let state = app.global::<SettingsState>();
     state.on_refresh({
@@ -374,6 +414,22 @@ pub fn attach(app: &AppWindow, launcher: Handle, appearance: Arc<Appearance>) {
             }
         }
     });
+    state.on_editor_fit({
+        let controller = controller.clone();
+        move |contain| controller.edit(Edit::Fit(contain))
+    });
+    state.on_editor_frame({
+        let controller = controller.clone();
+        move || controller.edit(Edit::Reframe)
+    });
+    state.on_editor_frame_apply({
+        let controller = controller.clone();
+        move |zoom, x, y| controller.edit(Edit::Frame(Some(editor::Frame { zoom, x, y })))
+    });
+    state.on_editor_frame_whole({
+        let controller = controller.clone();
+        move || controller.edit(Edit::Frame(None))
+    });
     state.on_editor_figure_side({
         let controller = controller.clone();
         move |left| controller.edit(Edit::FigureLeft(left))
@@ -408,7 +464,31 @@ pub fn attach(app: &AppWindow, launcher: Handle, appearance: Arc<Appearance>) {
     });
     state.on_studio_closed({
         let controller = controller.clone();
-        move || controller.edit(Edit::Close)
+        move || {
+            // The pop-out window is only the studio: closing it ends the process.
+            if controller
+                .window
+                .upgrade()
+                .is_some_and(|app| app.get_studio_only())
+            {
+                let _ = slint::quit_event_loop();
+                return;
+            }
+            controller.edit(Edit::Close)
+        }
+    });
+    state.on_open_studio({
+        let controller = controller.clone();
+        move || {
+            if !crate::studio_window::open() {
+                // No second process (it could not start): the studio opens inside this window as before.
+                if let Some(app) = controller.window.upgrade() {
+                    let state = app.global::<SettingsState>();
+                    state.set_studio_open(true);
+                    state.invoke_studio_opened();
+                }
+            }
+        }
     });
     state.on_editor_swatch_picked({
         let controller = controller.clone();
@@ -446,6 +526,7 @@ pub fn attach(app: &AppWindow, launcher: Handle, appearance: Arc<Appearance>) {
         let controller = controller.clone();
         move || controller.edit(Edit::Discard)
     });
+    Studio(controller)
 }
 
 impl Controller {
@@ -483,13 +564,27 @@ impl Controller {
     }
 
     fn edit(&self, edit: Edit) {
-        if !matches!(edit, Edit::Discard) {
+        if !matches!(edit, Edit::Discard | Edit::Load(_)) {
             self.stop_matching_game();
         }
         self.pending.fetch_add(1, Ordering::AcqRel);
         if self.jobs.send(Job::Edit(edit)).is_err() {
             self.pending.fetch_sub(1, Ordering::AcqRel);
         }
+    }
+
+    /// Opens the framing step on the background as it came in. Decodes it here, on the worker thread.
+    fn show_frame(&self, draft: &Draft) {
+        let Some(pixels) = draft
+            .background_source
+            .as_ref()
+            .and_then(|source| crate::theme_art::frame_pixels(&source.bytes))
+        else {
+            return;
+        };
+        let _ = self
+            .window
+            .upgrade_in_event_loop(move |app| open_frame(&app, pixels));
     }
 
     /// Puts a loaded or pasted picture into the draft and empties the typed path, or shows why it failed.
@@ -502,6 +597,10 @@ impl Controller {
         match picture {
             Ok(picture) => {
                 draft.set_slot(slot, Some(picture));
+                // A new background that fills the window: let the player frame it first.
+                if slot == Slot::Background && !draft.contain {
+                    self.show_frame(draft);
+                }
                 let _ = self.window.upgrade_in_event_loop(|app| {
                     let state = app.global::<SettingsState>();
                     state.set_editor_input_reset(state.get_editor_input_reset() + 1);
@@ -522,6 +621,20 @@ impl Controller {
             Err(_) => return,
         };
         match edit {
+            Edit::Load(path) => match editor::Draft::from_file(&path) {
+                Ok(loaded) => {
+                    let name = loaded.name.clone();
+                    draft = loaded;
+                    let _ = self.window.upgrade_in_event_loop(move |app| {
+                        app.global::<SettingsState>()
+                            .set_editor_name(name.as_str().into());
+                    });
+                }
+                Err(message) => {
+                    self.show_feedback(TONE_ERROR, &message);
+                    return;
+                }
+            },
             Edit::Picture(slot, text) => {
                 let picture = editor::load_picture(&text, dirs::home_dir().as_deref(), slot);
                 if !self.take_picture(&mut draft, slot, picture) {
@@ -530,6 +643,17 @@ impl Controller {
             }
             Edit::Paste(slot) => {
                 if !self.take_picture(&mut draft, slot, pasted(slot)) {
+                    return;
+                }
+            }
+            Edit::Fit(contain) => draft.contain = contain,
+            Edit::Reframe => {
+                self.show_frame(&draft);
+                return;
+            }
+            Edit::Frame(frame) => {
+                if let Err(message) = draft.frame_background(frame) {
+                    self.show_feedback(TONE_ERROR, &message);
                     return;
                 }
             }
@@ -615,6 +739,16 @@ impl Controller {
                 app.global::<SettingsState>().set_editor_name("".into());
             });
         }
+    }
+
+    /// A theme choice saved by another process (the pop-out Theme Studio): shown, kept in the launcher state so a
+    /// later save does not undo it, and the theme list read again so a new theme is in the picker.
+    fn adopt(&self, choice: &mako_mods::active_theme::Choice) {
+        if let Ok(mut launcher) = launcher::lock(&self.launcher) {
+            launcher.adopt_look(choice.theme.clone(), choice.match_game);
+        }
+        self.appearance.adopt(choice);
+        self.refresh();
     }
 
     /// Reads the installed themes again (reads files, so only on the worker thread).
@@ -893,7 +1027,7 @@ pub fn fixture(app: &AppWindow, name: &str) -> Result<()> {
         }
         "about" => 5,
         "appearance" | "appearance-light" | "theme-editor" | "studio" | "studio-simple"
-        | "studio-other" => {
+        | "studio-other" | "studio-window" | "studio-frame" => {
             preferences.launcher_theme = Some("sakura-garden.makotheme".into());
             preferences.light_launcher = name == "appearance-light";
             6
@@ -910,7 +1044,7 @@ pub fn fixture(app: &AppWindow, name: &str) -> Result<()> {
             0
         }
         other => bail!(
-            "unknown settings state {other}, use one of game, game-no-servers, game-same-names, servers, performance, api, privacy, privacy-off, updates, import, about, appearance, appearance-light, theme-editor, studio, studio-simple, studio-other, saved, error"
+            "unknown settings state {other}, use one of game, game-no-servers, game-same-names, servers, performance, api, privacy, privacy-off, updates, import, about, appearance, appearance-light, theme-editor, studio, studio-simple, studio-other, studio-window, studio-frame, saved, error"
         ),
     };
     state.set_section(section);
@@ -964,10 +1098,16 @@ pub fn fixture(app: &AppWindow, name: &str) -> Result<()> {
     if name == "studio-other" {
         state.set_studio_preview(1);
     }
+    // The pop-out window of `--theme-studio`.
+    if name == "studio-window" {
+        app.set_studio_only(true);
+    }
     if name == "theme-editor"
+        || name == "studio-window"
         || name == "studio"
         || name == "studio-simple"
         || name == "studio-other"
+        || name == "studio-frame"
     {
         let full = name != "studio-simple";
         let png = |pixels: image::RgbaImage| {
@@ -1013,11 +1153,24 @@ pub fn fixture(app: &AppWindow, name: &str) -> Result<()> {
             figure_left: false,
             logo: full.then(|| picture("logo.png", "sun.png", png(mark))),
             text: None,
+            contain: false,
+            background_source: None,
         };
         show_draft(app, &draft, true);
         state.set_editor_name(draft.name.as_str().into());
         state.set_feedback("Preview. Save the theme to keep it.".into());
         state.set_studio_open(true);
+        state.set_editor_can_frame(true);
+        if name == "studio-frame"
+            && let Some(sky) = draft
+                .picture
+                .as_ref()
+                .and_then(|picture| crate::theme_art::frame_pixels(&picture.bytes))
+        {
+            open_frame(app, sky);
+            state.set_frame_zoom(1.6);
+            state.set_frame_x(0.6);
+        }
         if let Ok((_, bundle)) = draft.file()
             && let Some(loaded) = crate::theme_art::from_bundle(&bundle)
         {

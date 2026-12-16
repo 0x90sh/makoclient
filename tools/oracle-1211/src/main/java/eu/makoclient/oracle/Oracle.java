@@ -1821,11 +1821,45 @@ public final class Oracle {
 		for (Enchantment value : registry) {
 			names[registry.getId(value)] = registry.getKey(value).toString();
 		}
+		writeCreativeTabs();
 		File enchantments = new File(outDir, "enchantments.json");
 		try (Writer writer = Files.newBufferedWriter(enchantments.toPath(), StandardCharsets.UTF_8)) {
 			gson.toJson(names, writer);
 		} catch (IOException e) {
 			throw new IllegalStateException("cannot write " + enchantments, e);
+		}
+	}
+
+	/** Every creative tab with its type, icon and the stacks it lists, as the real client builds them. */
+	private void writeCreativeTabs() {
+		Minecraft mc = Minecraft.getInstance();
+		net.minecraft.world.item.CreativeModeTabs.tryRebuildTabContents(mc.level.enabledFeatures(), true,
+				mc.level.registryAccess());
+		List<Map<String, Object>> tabs = new ArrayList<>();
+		for (net.minecraft.world.item.CreativeModeTab tab : net.minecraft.world.item.CreativeModeTabs.allTabs()) {
+			Map<String, Object> entry = new LinkedHashMap<>();
+			entry.put("name", tab.getDisplayName().getString());
+			entry.put("type", tab.getType().name());
+			entry.put("icon", itemId(tab.getIconItem().getItem()));
+			List<String> stacks = new ArrayList<>();
+			for (ItemStack stack : tab.getDisplayItems()) {
+				String text = itemId(stack.getItem());
+				if (stack.getCount() != 1) {
+					text += "*" + stack.getCount();
+				}
+				if (!stack.getComponentsPatch().isEmpty()) {
+					text += " " + stack.getComponentsPatch();
+				}
+				stacks.add(text);
+			}
+			entry.put("items", stacks);
+			tabs.add(entry);
+		}
+		File file = new File(outDir, "creative_tabs.json");
+		try (Writer writer = Files.newBufferedWriter(file.toPath(), StandardCharsets.UTF_8)) {
+			gson.toJson(tabs, writer);
+		} catch (IOException e) {
+			throw new IllegalStateException("cannot write " + file, e);
 		}
 	}
 
@@ -1855,6 +1889,17 @@ public final class Oracle {
 			return;
 		}
 		Screen current = mc.screen;
+		if (action.centered && current != null && action.mouse != null) {
+			double x = mc.getWindow().getGuiScaledWidth() / 2.0 + (action.x == null ? 0.0 : action.x);
+			double y = action.y == null ? 0.0 : action.y;
+			MouseButtonEvent event = new MouseButtonEvent(x, y, new MouseButtonInfo(action.button, 0));
+			switch (action.mouse) {
+				case "press" -> current.mouseClicked(event, false);
+				case "release" -> current.mouseReleased(event);
+				default -> throw new IllegalStateException("unknown mouse action " + action.mouse);
+			}
+			return;
+		}
 		if (!(current instanceof AbstractContainerScreen<?> screen)) {
 			throw new IllegalStateException("ui action without a container screen");
 		}
@@ -1919,6 +1964,9 @@ public final class Oracle {
 			};
 			for (Scenario.Stack spec : window.items) {
 				menu.getSlot(spec.slot).set(stack(spec, player.level().registryAccess()));
+			}
+			if (window.heldItem) {
+				menu.getSlot(0).set(player.getMainHandItem().copy());
 			}
 			return menu;
 		}, Component.literal(window.title)));

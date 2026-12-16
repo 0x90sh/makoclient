@@ -773,7 +773,9 @@ Picture slots, all from the existing `.makotheme` format: **Background** (`launc
 
 Text over the picture: Auto (the contrast picker above), Light, Dark or a custom `#rrggbb`. This is the new optional `launcher.palette.picture_text` field; older launchers ignore it. A set colour is kept as is, and the scrim still goes behind it where it would fall under 4.5:1.
 
-Pictures are cleaned before they go into a theme (see "theme pictures without metadata" below). Code: `ui/studio.slint`, `src/pages/settings/editor.rs`; screenshot states `--page settings --state studio`, `studio-simple`, `studio-other`.
+Pictures are cleaned before they go into a theme (see "theme pictures without metadata" below). Code: `ui/studio.slint`, `src/pages/settings/editor.rs`; screenshot states `--page settings --state studio`, `studio-simple`, `studio-other`, `studio-frame`.
+
+Framing (#392): a new background that fills the window opens a framing step. A box with the launcher window's default shape (1180:780) sits over the picture; drag moves the picture, the wheel or − / + zoom (1 to 4 times). "Use this frame" crops the picture to the box (`editor::crop_rect`, `picture_clean::crop`, same format); "Whole picture" keeps it uncropped. The picture as it came in stays in the draft, so **Frame…** on the background card frames it again from the full picture. The card's "Shows" choice sets `launcher.fit`: Filling the window (`cover`) or Whole (`contain`). The crop is baked into the picture, so the file format, older launchers and the game need nothing new.
 
 ## Slint launcher: theme pictures without metadata (2026-12-16)
 

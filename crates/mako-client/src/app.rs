@@ -407,6 +407,8 @@ pub struct App {
     wallpaper: crate::wallpaper::Loader,
     /// The theme chosen in the launcher, on the title screen and menus (`launcher_look.rs`).
     launcher_look: crate::launcher_look::Loader,
+    /// The theme file applied in the game: its name and full path (`Config::theme_file`).
+    theme_file_path: Option<(String, Option<std::path::PathBuf>)>,
     panorama_loaded: bool,
     fps: u32,
     fps_shown: u32,
@@ -1604,6 +1606,7 @@ impl App {
             screenshot_actions: ScreenshotActions::system(publish_endpoint),
             wallpaper: crate::wallpaper::Loader::default(),
             launcher_look: crate::launcher_look::Loader::default(),
+            theme_file_path: None,
             panorama_loaded: false,
             fps: 0,
             fps_shown: 0,
@@ -4443,6 +4446,7 @@ impl App {
             brightness: self.brightness_at(eye),
             yaw_degrees: 180.0 - self.camera.yaw.to_degrees(),
             pitch_degrees: -self.camera.pitch.to_degrees(),
+            alpha: mako_render::water_overlay::OVERLAY_ALPHA,
         })
     }
 
@@ -8790,11 +8794,25 @@ impl App {
             gfx.renderer.set_cloud_settings(clouds);
             gfx.renderer.set_custom_sky(self.mods.visual.custom_sky);
             let blurred = self.in_game;
+            // The applied theme file's path, worked out only when its name changes (no allocation a frame).
+            let name = self.mods.config.theme_file();
+            if self
+                .theme_file_path
+                .as_ref()
+                .map(|(known, _)| known.as_str())
+                != name
+            {
+                self.theme_file_path = name.map(|name| {
+                    (
+                        name.to_owned(),
+                        crate::mod_menu::themes_dir(&self.mods).map(|dir| dir.join(name)),
+                    )
+                });
+            }
             let file = self
-                .mods
-                .config
-                .theme_file()
-                .and_then(|name| Some(crate::mod_menu::themes_dir(&self.mods)?.join(name)));
+                .theme_file_path
+                .as_ref()
+                .and_then(|(_, path)| path.as_deref());
             let look_change = self.launcher_look.poll(crate::launcher_look::Want {
                 enabled: self.mods.config.launcher_theme || file.is_some(),
                 file,
