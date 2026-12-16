@@ -1,6 +1,5 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -30,11 +29,7 @@ const FLUSH_WAIT: Duration = Duration::from_secs(3);
 const NO_BUY: &str = "The Mako server did not answer. You were not charged.";
 const NO_BUY_SESSION: &str = "Sign in with your Minecraft account to use the Store.";
 
-static BADGE_GENERATIONS: AtomicU64 = AtomicU64::new(0);
-
-pub(crate) fn next_badge_generation() -> u64 {
-    BADGE_GENERATIONS.fetch_add(1, Ordering::Relaxed) + 1
-}
+use crate::owner_badge::next_badge_generation;
 
 enum Job {
     Equip(CapeChoice, Option<Arc<str>>),
