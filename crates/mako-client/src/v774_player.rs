@@ -434,7 +434,8 @@ pub struct LocalPlayer {
     /// The block the last placement check expects to set, for its sound.
     placed: Cell<Option<(mako_world_v774::BlockState, [i32; 3])>>,
     /// Blocks this client placed itself and shows at once, before the server answers.
-    predicted_placements: Vec<(mako_world_v774::BlockState, [i32; 3])>,
+    predicted_placements: Vec<(mako_world_v774::BlockState, [i32; 3], i32)>,
+    block_predictions: BlockPredictions,
 }
 
 /// The vehicle the server seated the local player on.
@@ -728,6 +729,7 @@ impl LocalPlayer {
             tick_count: 0,
             placed: Cell::new(None),
             predicted_placements: Vec::new(),
+            block_predictions: BlockPredictions::default(),
         }
     }
 
@@ -1667,9 +1669,12 @@ impl LocalPlayer {
                 (&self.held, self.held_use)
             };
             if let Some(hit) = &hit {
-                out.push(Outgoing::Interact(
-                    self.interactor.use_item_on_in(hand, hit),
-                ));
+                let packet = self.interactor.use_item_on_in(hand, hit);
+                let sequence = match &packet {
+                    InteractionPacket::UseItemOn(packet) => packet.sequence,
+                    _ => 0,
+                };
+                out.push(Outgoing::Interact(packet));
                 match self.hit_use_result(world, hit, stack, bypass_actions) {
                     HitUseResult::Pass => {}
                     HitUseResult::Swing => {
@@ -1690,7 +1695,7 @@ impl LocalPlayer {
                                         == mako_physics_v774::BlockKind::Solid
                             });
                             if plain {
-                                self.predicted_placements.push((state, at));
+                                self.predicted_placements.push((state, at, sequence));
                             }
                             self.motion_sounds.push(MotionSound {
                                 kind: MotionKind::Place { state },
@@ -2098,12 +2103,35 @@ impl LocalPlayer {
     }
 
     /// The movement sounds the ticks since the last call made.
-    /// Blocks placed since the last call, which the owner puts in its world before the
-    /// next movement tick, as the real client does while it waits for the server.
-    pub fn drain_predicted_placements(
-        &mut self,
-    ) -> std::vec::Drain<'_, (mako_world_v774::BlockState, [i32; 3])> {
-        self.predicted_placements.drain(..)
+    /// Puts the blocks placed since the last call into `world` now, as the real client does
+    /// while it waits for the server, and returns the cells that changed.
+    pub fn commit_predicted_placements(&mut self, world: &mut World) -> Vec<[i32; 3]> {
+        let mut changed = Vec::new();
+        for (state, at, sequence) in self.predicted_placements.drain(..) {
+            self.block_predictions.predict(world, at, state, sequence);
+            changed.push(at);
+        }
+        changed
+    }
+
+    /// Drops the placements waiting to be shown and returns how many there were, for replays
+    /// that keep their own world.
+    pub fn take_predicted_placement_count(&mut self) -> usize {
+        let count = self.predicted_placements.len();
+        self.predicted_placements.clear();
+        count
+    }
+
+    /// Whether a server block update is held back because that cell has a prediction waiting
+    /// for its acknowledgement; the update is applied when the acknowledgement arrives.
+    pub fn hold_block_update(&mut self, at: [i32; 3], state: mako_world_v774::BlockState) -> bool {
+        self.block_predictions.hold(at, state)
+    }
+
+    /// The server acknowledged block changes up to `sequence`: predicted cells take the
+    /// server's last known state. Returns the cells that changed.
+    pub fn acknowledge_block_changes(&mut self, world: &mut World, sequence: i32) -> Vec<[i32; 3]> {
+        self.block_predictions.acknowledge(world, sequence)
     }
 
     pub fn drain_motion_sounds(&mut self) -> std::vec::Drain<'_, MotionSound> {
@@ -2182,6 +2210,78 @@ pub(crate) fn pick_targets(
         let name = world.registries.entity_type_name(entity.kind)?;
         PickTarget::from_entity(name, entity, scale_attribute)
     })
+}
+
+/// Blocks the client placed and shows before the server answers. Each stays until the
+/// server acknowledges its sequence number; block updates for the cell that arrive meanwhile
+/// are remembered and applied then, so a rejection with or without a block update leaves the
+/// server's last known state.
+#[derive(Debug, Default)]
+struct BlockPredictions {
+    pending: Vec<PendingBlock>,
+}
+
+#[derive(Debug)]
+struct PendingBlock {
+    at: [i32; 3],
+    sequence: i32,
+    /// What the cell held before the prediction.
+    before: mako_world_v774::BlockState,
+    /// The server's last state for the cell since the prediction, if it sent one.
+    server: Option<mako_world_v774::BlockState>,
+}
+
+impl BlockPredictions {
+    fn predict(
+        &mut self,
+        world: &mut World,
+        at: [i32; 3],
+        state: mako_world_v774::BlockState,
+        sequence: i32,
+    ) {
+        let before = world
+            .block(at[0], at[1], at[2])
+            .unwrap_or(mako_world_v774::AIR);
+        self.pending.push(PendingBlock {
+            at,
+            sequence,
+            before,
+            server: None,
+        });
+        world.set_block(at[0], at[1], at[2], state);
+    }
+
+    fn hold(&mut self, at: [i32; 3], state: mako_world_v774::BlockState) -> bool {
+        let mut held = false;
+        for entry in self.pending.iter_mut().filter(|entry| entry.at == at) {
+            entry.server = Some(state);
+            held = true;
+        }
+        held
+    }
+
+    fn acknowledge(&mut self, world: &mut World, sequence: i32) -> Vec<[i32; 3]> {
+        let mut changed = Vec::new();
+        let mut index = 0;
+        while index < self.pending.len() {
+            if self.pending[index].sequence > sequence {
+                index += 1;
+                continue;
+            }
+            let entry = self.pending.remove(index);
+            // A later prediction for the same cell is still waiting and keeps the cell.
+            if self.pending.iter().any(|other| other.at == entry.at) {
+                if let Some(other) = self.pending.iter_mut().find(|other| other.at == entry.at) {
+                    other.before = entry.server.unwrap_or(other.before);
+                }
+                continue;
+            }
+            let state = entry.server.unwrap_or(entry.before);
+            world.set_block(entry.at[0], entry.at[1], entry.at[2], state);
+            changed.push(entry.at);
+        }
+        changed
+    }
 }
 
 #[cfg(test)]
@@ -3406,5 +3506,96 @@ mod tests {
         let mut out = Vec::new();
         local.press_attack(&world(), std::iter::empty(), &mut out);
         assert_eq!(interactions(&out).len(), 2);
+    }
+
+    fn empty_world() -> World {
+        let dimension = mako_world_v774::Dimension::OVERWORLD;
+        let mut world = World::new(dimension);
+        world.insert_column(
+            0,
+            0,
+            mako_world_v774::Column {
+                sections: vec![mako_world_v774::Section::Uniform(0); dimension.sections()],
+                biomes: Vec::new(),
+                sky_light: Vec::new(),
+                block_light: Vec::new(),
+                block_entities: Default::default(),
+            },
+        );
+        world
+    }
+
+    const STONE: mako_world_v774::BlockState = 1;
+    const AT: [i32; 3] = [3, 64, 3];
+
+    fn state_at(world: &World) -> Option<mako_world_v774::BlockState> {
+        world.block(AT[0], AT[1], AT[2])
+    }
+
+    #[test]
+    fn a_predicted_block_is_there_until_the_server_answers() {
+        let mut world = empty_world();
+        let mut predictions = BlockPredictions::default();
+        predictions.predict(&mut world, AT, STONE, 4);
+        assert_eq!(state_at(&world), Some(STONE));
+        // An acknowledgement of an earlier sequence changes nothing.
+        assert!(predictions.acknowledge(&mut world, 3).is_empty());
+        assert_eq!(state_at(&world), Some(STONE));
+    }
+
+    #[test]
+    fn a_rejection_with_a_block_update_to_air_removes_the_block_at_the_ack() {
+        let mut world = empty_world();
+        let mut predictions = BlockPredictions::default();
+        predictions.predict(&mut world, AT, STONE, 4);
+        // The update is held, so the block stays until the acknowledgement.
+        assert!(predictions.hold(AT, 0));
+        assert_eq!(state_at(&world), Some(STONE));
+        assert_eq!(predictions.acknowledge(&mut world, 4), vec![AT]);
+        assert_eq!(state_at(&world), Some(0));
+        assert!(predictions.pending.is_empty());
+    }
+
+    #[test]
+    fn a_rejection_without_a_block_update_restores_the_old_state_at_the_ack() {
+        let mut world = empty_world();
+        world.set_block(AT[0], AT[1], AT[2], 7);
+        let mut predictions = BlockPredictions::default();
+        predictions.predict(&mut world, AT, STONE, 9);
+        assert_eq!(state_at(&world), Some(STONE));
+        predictions.acknowledge(&mut world, 9);
+        assert_eq!(state_at(&world), Some(7));
+    }
+
+    #[test]
+    fn an_accepted_placement_keeps_the_servers_state() {
+        let mut world = empty_world();
+        let mut predictions = BlockPredictions::default();
+        predictions.predict(&mut world, AT, STONE, 2);
+        assert!(predictions.hold(AT, STONE));
+        predictions.acknowledge(&mut world, 2);
+        assert_eq!(state_at(&world), Some(STONE));
+    }
+
+    #[test]
+    fn updates_for_other_cells_are_not_held() {
+        let mut predictions = BlockPredictions::default();
+        let mut world = empty_world();
+        predictions.predict(&mut world, AT, STONE, 1);
+        assert!(!predictions.hold([4, 64, 3], 5));
+        assert!(!BlockPredictions::default().hold(AT, 5));
+    }
+
+    #[test]
+    fn a_later_prediction_for_the_cell_survives_an_earlier_ack() {
+        let mut world = empty_world();
+        let mut predictions = BlockPredictions::default();
+        predictions.predict(&mut world, AT, STONE, 1);
+        predictions.predict(&mut world, AT, STONE, 2);
+        predictions.hold(AT, 0);
+        assert!(predictions.acknowledge(&mut world, 1).is_empty());
+        assert_eq!(state_at(&world), Some(STONE));
+        predictions.acknowledge(&mut world, 2);
+        assert_eq!(state_at(&world), Some(0));
     }
 }

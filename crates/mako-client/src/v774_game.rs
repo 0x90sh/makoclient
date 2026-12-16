@@ -1061,6 +1061,19 @@ impl Game {
                     self.drop_column(unload.x, unload.z);
                 }
             }
+            PlayEvent::AcknowledgeBlockChange(sequence) => {
+                for at in self
+                    .local
+                    .acknowledge_block_changes(&mut self.world, sequence)
+                {
+                    self.mark_block(at[0], at[1], at[2]);
+                }
+            }
+            PlayEvent::BlockUpdate(update)
+                if self.local.hold_block_update(
+                    [update.location.x, update.location.y, update.location.z],
+                    update.block_state as mako_world_v774::BlockState,
+                ) => {}
             PlayEvent::BlockUpdate(update) => {
                 if let Ok(true) = self.world.apply_block_update(&update) {
                     let at = update.location;
@@ -1536,9 +1549,7 @@ impl Game {
         } else {
             Input::default()
         };
-        let placed: Vec<_> = self.local.drain_predicted_placements().collect();
-        for (state, at) in placed {
-            self.world.set_block(at[0], at[1], at[2], state);
+        for at in self.local.commit_predicted_placements(&mut self.world) {
             self.mark_block(at[0], at[1], at[2]);
         }
         self.local.gather_pushers(&self.world, &self.player.name);
