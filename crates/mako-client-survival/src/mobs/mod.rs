@@ -29,7 +29,7 @@ pub use species::Species;
 use species::{ITEM_BOW, cooked, wool_colour};
 use walk::{Body, Drive, Shape, column_loaded, line_of_sight, steer, step, swim, touches_block};
 
-use crate::net::EntityEvent;
+use crate::EntityEvent;
 use crate::survival::{Damage, Rng, Survival};
 
 const FIRST_ID: i32 = 0x5000_0000;
@@ -476,9 +476,12 @@ impl Mobs {
         *self = Self::seeded(Rng::from_clock());
     }
 
-    #[cfg(test)]
     pub fn len(&self) -> usize {
         self.list.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.list.is_empty()
     }
 
     #[cfg(test)]

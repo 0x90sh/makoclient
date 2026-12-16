@@ -5,6 +5,7 @@ use crate::chat::{self, Translations};
 use crate::particles::ParticleEvent;
 use anyhow::{Context, Result, anyhow};
 use mako_auth::{Auth, Endpoints, GameSession};
+pub use mako_client_survival::EntityEvent;
 use mako_inventory::merchant::Trade;
 use mako_physics::{
     Abilities, Attribute, DigStatus, EntityAction, MAX_HEALTH_KEY, MOVEMENT_SPEED_KEY, Modifier,
@@ -202,18 +203,6 @@ pub enum PlayerUpdate {
     SprintFlag(bool),
     ServerTeleport { pos: [i32; 3], yaw: i8, pitch: i8 },
     ServerMove([i8; 3]),
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum EntityEvent {
-    Swing,
-    Hurt,
-    Death,
-    Shake,
-    Graze,
-    Slam,
-    Hop,
-    Rose,
 }
 
 #[derive(Debug, Clone)]

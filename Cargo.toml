@@ -14,6 +14,7 @@ mako-assets = { path = "crates/mako-assets" }
 mako-audio = { path = "crates/mako-audio" }
 mako-auth = { path = "crates/mako-auth" }
 mako-client = { path = "crates/mako-client" }
+mako-client-survival = { path = "crates/mako-client-survival" }
 mako-import = { path = "crates/mako-import" }
 mako-launcher-core = { path = "crates/mako-launcher-core" }
 mako-integrated-server = { path = "crates/mako-integrated-server" }
