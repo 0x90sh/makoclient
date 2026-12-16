@@ -6,23 +6,23 @@ Status: ✅ done · 🟡 partly · ⬜ not started. Parity column: how we prove 
 
 Rules from the 1.21.11 plan apply: packet layouts from public documentation only, no Mojang code or assets in the repo, and behaviour a server can see needs a `mako-difftest` check against real Java before it is ticked.
 
-First filled in on 2026-12-10 from main at #229.
+First filled in on 2026-12-10 from main at #229. Rescored on 2026-12-16 from main at #355.
 
 ## Score
 
 | Area | 1.8.9 | 1.21.11 |
 | --- | --- | --- |
-| 1. Movement and physics | 96 % | 63 % |
+| 1. Movement and physics | 96 % | 62 % |
 | 2. Combat | 86 % | 72 % |
 | 3. World and blocks | 65 % | 65 % |
 | 4. Entities | 97 % | 57 % |
-| 5. Inventory and items | 82 % | 50 % |
-| 6. HUD | 85 % | 77 % |
-| 7. Screens and menus | 63 % | 55 % |
+| 5. Inventory and items | 82 % | 55 % |
+| 6. HUD | 85 % | 70 % |
+| 7. Screens and menus | 63 % | 61 % |
 | 8. Sound | 93 % | 64 % |
 | 9. Network and protocol | 88 % | 61 % |
 | 10. Client basics | 86 % | 79 % |
-| **All** | **83 %** | **62 %** |
+| **All** | **83 %** | **64 %** |
 
 Update the score when a row changes.
 
@@ -145,12 +145,12 @@ Update the score when a row changes.
 | Item | Status | Parity | Who |
 | --- | --- | --- | --- |
 | Pause menu | 🟡 | | |
-| Title screen inside the client (today the launcher picks the version) | ⬜ | | |
+| Title screen inside the client (`--game-version 1.21.11` opens the same themed title screen as 1.8.9; assets load on a thread, joining or a singleplayer world hands the window to the 1.21.11 game, leaving returns to the menu; not yet checked with the five-round manual run or against 1.8.9 start time) | 🟡 | | |
 | Singleplayer world list, create, delete, play | ✅ | | |
 | Singleplayer survival loop (drops, pickup, death, respawn, day and night) | 🟡 | | |
 | Singleplayer mobs and mob physics | ⬜ | | |
 | Singleplayer terrain (own generator, one biome, no caves or structures) | 🟡 | | |
-| Multiplayer server list (ping, MOTD, icons) | ⬜ | | |
+| Multiplayer server list (ping, MOTD, icons; the title screen's list, a join starts the 1.21.11 game; not yet checked against a real 1.21.11 client) | 🟡 | | |
 | Direct connect | 🟡 | | |
 | Connecting, disconnected and kicked screens | 🟡 | | |
 | Death screen | ✅ | | |
