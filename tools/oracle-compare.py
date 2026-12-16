@@ -42,6 +42,7 @@ REGIONS = {
     "sidebar": (600, 120, 254, 240),
     "tablist": (150, 0, 554, 200),
     "chat full": (0, 60, 640, 350),
+    "mobs": (0, 120, 854, 300),
     "whole frame": (0, 0, 854, 480),
 }
 
@@ -63,6 +64,8 @@ FOCUS = {
     "damage-effect": ["hearts+armour"],
     "damage-flash": ["hearts+armour"],
 }
+for _m in ("a", "b", "c"):
+    FOCUS[f"mobs-{_m}"] = ["mobs"]
 for _n in ("n1", "n5", "n10", "n18"):
     for _s in ("closed", "open"):
         FOCUS[f"chat_lines-{_n}-{_s}"] = ["chat full"]

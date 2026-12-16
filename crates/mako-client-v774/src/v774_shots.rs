@@ -112,6 +112,7 @@ struct BossBar {
 
 #[derive(Default)]
 struct Names {
+    entity_types: HashMap<String, i32>,
     effects: HashMap<String, i32>,
     attributes: HashMap<String, i32>,
 }
@@ -126,6 +127,8 @@ pub struct Shots {
     start: Start,
     placed: bool,
     begin_pending: bool,
+    /// Entities our `summon` commands made, so `kill` can remove them.
+    spawned: Vec<i32>,
     setup: Vec<(String, u32, i32)>,
     armour: Vec<(usize, String)>,
     hotbar: Vec<(usize, String, i32)>,
@@ -270,6 +273,7 @@ impl Shots {
             start,
             placed: false,
             begin_pending: false,
+            spawned: Vec::new(),
             setup,
             armour,
             hotbar: items("hotbar"),
@@ -312,9 +316,15 @@ impl Shots {
 
     /// Looks up registry ids by name from the client's own registries report.
     pub fn load_names(&mut self, report: &Path) -> Result<()> {
-        let mut lists =
-            ReportNames::from_file(report, &["minecraft:attribute", "minecraft:mob_effect"])
-                .context("cannot read the registries report")?;
+        let mut lists = ReportNames::from_file(
+            report,
+            &[
+                "minecraft:entity_type",
+                "minecraft:attribute",
+                "minecraft:mob_effect",
+            ],
+        )
+        .context("cannot read the registries report")?;
         let effects = lists.pop().unwrap_or_default();
         let attributes = lists.pop().unwrap_or_default();
         let invert = |names: &ReportNames| -> HashMap<String, i32> {
@@ -322,7 +332,9 @@ impl Shots {
                 .filter_map(|id| Some((names.name(id)?.to_string(), id)))
                 .collect()
         };
+        let entity_types = lists.pop().unwrap_or_default();
         self.names = Names {
+            entity_types: invert(&entity_types),
             effects: invert(&effects),
             attributes: invert(&attributes),
         };

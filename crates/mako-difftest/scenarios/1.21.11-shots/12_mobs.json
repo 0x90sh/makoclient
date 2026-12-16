@@ -1,0 +1,80 @@
+{
+ "name": "mobs",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 10.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -6
+   ],
+   "to": [
+    8,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:zombie -5 4 6.5 {NoAI:1b,NoGravity:0b,Silent:1b,Rotation:[180f,0f]}",
+    "summon minecraft:skeleton -2.5 4 6.5 {NoAI:1b,NoGravity:0b,Silent:1b,Rotation:[180f,0f]}",
+    "summon minecraft:creeper 0.5 4 6.5 {NoAI:1b,NoGravity:0b,Silent:1b,Rotation:[180f,0f]}",
+    "summon minecraft:spider 3 4 6.5 {NoAI:1b,NoGravity:0b,Silent:1b,Rotation:[180f,0f]}",
+    "summon minecraft:pig 5.5 4 6.5 {NoAI:1b,NoGravity:0b,Silent:1b,Rotation:[180f,0f]}"
+   ]
+  },
+  {
+   "tick": 24,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:cow -5 4 6.5 {NoAI:1b,NoGravity:0b,Silent:1b,Rotation:[180f,0f]}",
+    "summon minecraft:sheep -2.5 4 6.5 {NoAI:1b,NoGravity:0b,Silent:1b,Rotation:[180f,0f],Color:0b}",
+    "summon minecraft:chicken 0.5 4 6.5 {NoAI:1b,NoGravity:0b,Silent:1b,Rotation:[180f,0f]}",
+    "summon minecraft:enderman 3 4 6.5 {NoAI:1b,NoGravity:0b,Silent:1b,Rotation:[180f,0f]}",
+    "summon minecraft:iron_golem 6 4 6.5 {NoAI:1b,NoGravity:0b,Silent:1b,Rotation:[180f,0f]}"
+   ]
+  },
+  {
+   "tick": 48,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:armor_stand -4 4 6.5 {NoAI:1b,NoGravity:0b,Silent:1b,Rotation:[180f,0f]}",
+    "summon minecraft:villager -1.5 4 6.5 {NoAI:1b,NoGravity:0b,Silent:1b,Rotation:[180f,0f],VillagerData:{profession:\"minecraft:none\",type:\"minecraft:plains\",level:1}}",
+    "summon minecraft:witch 1 4 6.5 {NoAI:1b,NoGravity:0b,Silent:1b,Rotation:[180f,0f]}",
+    "summon minecraft:zombie 3.5 4 6.5 {NoAI:1b,NoGravity:0b,Silent:1b,Rotation:[180f,0f],IsBaby:1b}",
+    "summon minecraft:slime 6 4 6.5 {NoAI:1b,NoGravity:0b,Silent:1b,Rotation:[180f,0f],Size:1}"
+   ]
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ],
+ "steps": [
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "a"
+  },
+  {
+   "ticks": 24,
+   "keys": "",
+   "screenshot": "b"
+  },
+  {
+   "ticks": 24,
+   "keys": "",
+   "screenshot": "c"
+  }
+ ]
+}
