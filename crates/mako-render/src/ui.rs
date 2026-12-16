@@ -28,6 +28,9 @@ const REGULAR_TTF: &[u8] = include_bytes!("../assets/fonts/Poppins-Regular.ttf")
 const SEMIBOLD_TTF: &[u8] = include_bytes!("../assets/fonts/Poppins-SemiBold.ttf");
 const BRAND_TTF: &[u8] = include_bytes!("../assets/fonts/Tektur-SemiBold.ttf");
 
+mod mc_text;
+pub use mc_text::{TextStyle, mc_factor};
+
 pub type Color = [f32; 4];
 
 const VANILLA_GLINT_TINT: Color = [0.5, 0.25, 0.8, 1.0];
@@ -114,6 +117,7 @@ pub struct Ui {
     cells_full: bool,
     cell_uploads: Vec<(u32, Box<[u8; mako_assets::GLYPH_CELL_BYTES]>)>,
     blurs: bool,
+    mc: Option<mc_text::McState>,
 }
 
 impl Ui {
@@ -146,6 +150,7 @@ impl Ui {
             cells_full: false,
             cell_uploads: Vec::new(),
             blurs: false,
+            mc: None,
         }
     }
 
@@ -674,10 +679,20 @@ impl Ui {
     }
 
     pub fn line_height(&self, size: f32) -> f32 {
+        if self.mc.is_some() {
+            return 8.0 * mc_factor(size);
+        }
         size * LINE_HEIGHT
     }
 
     pub fn text_width(&mut self, text: &str, size: f32, weight: Weight) -> f32 {
+        if self.mc.is_some() && weight != Weight::Brand {
+            let style = TextStyle {
+                bold: weight == Weight::SemiBold,
+                ..TextStyle::default()
+            };
+            return self.mc_text_width(text, size, style);
+        }
         let px = self.pixel_size(size);
         let mut width = 0.0;
         for ch in text.chars() {
@@ -695,6 +710,9 @@ impl Ui {
     }
 
     pub fn cap_middle(&mut self, y: f32, size: f32, weight: Weight) -> f32 {
+        if self.mc.is_some() && weight != Weight::Brand {
+            return y + 3.5 * mc_factor(size);
+        }
         let px = self.pixel_size(size);
         let baseline = self.baseline(y, size);
         match self.glyph(weight, px, 'H') {
@@ -712,6 +730,13 @@ impl Ui {
         weight: Weight,
         color: Color,
     ) -> f32 {
+        if self.mc.is_some() && weight != Weight::Brand {
+            let style = TextStyle {
+                bold: weight == Weight::SemiBold,
+                ..TextStyle::default()
+            };
+            return self.mc_text(x, y, text, size, color, style);
+        }
         let px = self.pixel_size(size);
         let baseline = self.baseline(y, size);
         let mut pen = (x * self.scale).round();
@@ -777,36 +802,11 @@ impl Ui {
 
     fn pack(&mut self, metrics: &fontdue::Metrics, bitmap: &[u8]) -> Option<Glyph> {
         let (w, h) = (metrics.width as u32, metrics.height as u32);
-        let mut uv = [0.0; 4];
-        if w > 0 && h > 0 {
-            if w + 2 * GLYPH_PADDING > ATLAS_SIZE || h + 2 * GLYPH_PADDING > ATLAS_SIZE {
-                return None;
-            }
-            if self.shelf_x + w + GLYPH_PADDING > ATLAS_SIZE {
-                self.shelf_x = GLYPH_PADDING;
-                self.shelf_y += self.shelf_h + GLYPH_PADDING;
-                self.shelf_h = 0;
-            }
-            if self.shelf_y + h + GLYPH_PADDING > ATLAS_SIZE {
-                return None;
-            }
-            let (x0, y0) = (self.shelf_x, self.shelf_y);
-            for row in 0..h {
-                let src = (row * w) as usize;
-                let dst = ((y0 + row) * ATLAS_SIZE + x0) as usize;
-                self.atlas[dst..dst + w as usize].copy_from_slice(&bitmap[src..src + w as usize]);
-            }
-            self.mark_dirty(y0, y0 + h);
-            self.shelf_x += w + GLYPH_PADDING;
-            self.shelf_h = self.shelf_h.max(h);
-            let size = ATLAS_SIZE as f32;
-            uv = [
-                x0 as f32 / size,
-                y0 as f32 / size,
-                (x0 + w) as f32 / size,
-                (y0 + h) as f32 / size,
-            ];
-        }
+        let uv = if w > 0 && h > 0 {
+            self.pack_alpha(w, h, bitmap)?
+        } else {
+            [0.0; 4]
+        };
         Some(Glyph {
             uv,
             width: w as f32,
@@ -817,8 +817,43 @@ impl Ui {
         })
     }
 
+    /// Copies a `w` by `h` coverage bitmap into the glyph atlas and returns its
+    /// texture rectangle, or `None` when it does not fit.
+    fn pack_alpha(&mut self, w: u32, h: u32, bitmap: &[u8]) -> Option<[f32; 4]> {
+        if w + 2 * GLYPH_PADDING > ATLAS_SIZE || h + 2 * GLYPH_PADDING > ATLAS_SIZE {
+            return None;
+        }
+        if self.shelf_x + w + GLYPH_PADDING > ATLAS_SIZE {
+            self.shelf_x = GLYPH_PADDING;
+            self.shelf_y += self.shelf_h + GLYPH_PADDING;
+            self.shelf_h = 0;
+        }
+        if self.shelf_y + h + GLYPH_PADDING > ATLAS_SIZE {
+            return None;
+        }
+        let (x0, y0) = (self.shelf_x, self.shelf_y);
+        for row in 0..h {
+            let src = (row * w) as usize;
+            let dst = ((y0 + row) * ATLAS_SIZE + x0) as usize;
+            self.atlas[dst..dst + w as usize].copy_from_slice(&bitmap[src..src + w as usize]);
+        }
+        self.mark_dirty(y0, y0 + h);
+        self.shelf_x += w + GLYPH_PADDING;
+        self.shelf_h = self.shelf_h.max(h);
+        let size = ATLAS_SIZE as f32;
+        Some([
+            x0 as f32 / size,
+            y0 as f32 / size,
+            (x0 + w) as f32 / size,
+            (y0 + h) as f32 / size,
+        ])
+    }
+
     fn reset_atlas(&mut self) {
         self.glyphs.clear();
+        if let Some(mc) = &mut self.mc {
+            mc.forget_glyphs();
+        }
         self.atlas.fill(0);
         self.shelf_x = GLYPH_PADDING;
         self.shelf_y = GLYPH_PADDING;

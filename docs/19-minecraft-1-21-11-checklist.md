@@ -129,9 +129,9 @@ Update the score when a row changes.
 | Hearts (absorption, poison, wither, frozen, hardcore, damage blink) and hunger effect food bar | 🟡 | unit tests; not yet compared with real-client screenshots | |
 | Armour bar (from the armour attribute), air bubbles, effect icons (two rows, expiry blink, ambient without blink) | 🟡 | unit tests; not yet compared with real-client screenshots | |
 | XP bar and level | ✅ | | |
-| Chat (font, colours, fade, input, signed chat, chat types, Delete Chat) | 🟡 | | |
+| Chat (font, colours, fade, input, signed chat, chat types, Delete Chat) | 🟡 | Font: drawn with the game font read from the player's files (bold, italic, underline, strikethrough, obfuscated, shadow; unit tests). Not yet checked in a live chat screenshot: the test harness cannot type into the chat box. The stand-in font is used only when the font files cannot be read | |
 | Chat hover and click events (`hover_event` show_text, show_item, show_entity; `click_event` open_url with the confirm prompt, run_command, suggest_command, copy_to_clipboard; older camelCase spellings; change_page, show_dialog and custom ignored) | ✅ | unit tests | |
-| Debug screen F3 | 🟡 | | |
+| Debug screen F3 | 🟡 | Text is in the game font (checked in a headless run on 2026-12-16) | |
 | Held item name above the hotbar (rarity colours, custom and potion names; no italics) | ✅ | unit tests | |
 | Titles and action bar | 🟡 | | |
 | Boss bars (Boss Event packet; colours, notches, 100 ms ease; darken/fog flags ignored) | 🟡 | | |

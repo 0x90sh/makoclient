@@ -16,7 +16,7 @@ use mako_protocol::v774::hud::{
     ChatTypeHolder, FilterMask, MAX_CHAT_MESSAGE_CHARS, PackedSignature, SIGNATURE_LEN,
 };
 use mako_protocol::v774::nbt::Nbt;
-use mako_render::{Color, Ui, Weight, rgb, rgba};
+use mako_render::{Color, TextStyle, Ui, Weight, rgb, rgba};
 use winit::keyboard::KeyCode;
 
 use crate::chat_history::ChatHistory;
@@ -79,11 +79,21 @@ const NAMED: [(&str, char, u32); 16] = [
     ("white", 'f', 0xffffff),
 ];
 
+/// Formatting a span carries besides colour and bold.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Fx {
+    pub italic: bool,
+    pub underline: bool,
+    pub strike: bool,
+    pub obfuscated: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FlatSpan {
     pub text: String,
     pub color: u32,
     pub bold: bool,
+    pub fx: Fx,
     pub events: Option<Arc<SpanEvents>>,
 }
 
@@ -91,10 +101,17 @@ pub struct FlatSpan {
 struct Style {
     color: u32,
     bold: bool,
+    fx: Fx,
     events: Option<Arc<SpanEvents>>,
 }
 
 const BASE: Style = Style {
+    fx: Fx {
+        italic: false,
+        underline: false,
+        strike: false,
+        obfuscated: false,
+    },
     color: WHITE,
     bold: false,
     events: None,
@@ -104,6 +121,7 @@ fn style_of_span(span: &FlatSpan) -> Style {
     Style {
         color: span.color,
         bold: span.bold,
+        fx: span.fx,
         events: span.events.clone(),
     }
 }
@@ -124,6 +142,7 @@ fn apply_code(code: char, state: &Style, base: &Style) -> Style {
         return Style {
             color: *hex,
             bold: false,
+            fx: Fx::default(),
             events: state.events.clone(),
         };
     }
@@ -132,13 +151,23 @@ fn apply_code(code: char, state: &Style, base: &Style) -> Style {
             bold: true,
             ..state.clone()
         },
+        'o' => with_fx(state, |fx| fx.italic = true),
+        'n' => with_fx(state, |fx| fx.underline = true),
+        'm' => with_fx(state, |fx| fx.strike = true),
+        'k' => with_fx(state, |fx| fx.obfuscated = true),
         'r' => base.clone(),
         _ => state.clone(),
     }
 }
 
+fn with_fx(state: &Style, set: impl FnOnce(&mut Fx)) -> Style {
+    let mut style = state.clone();
+    set(&mut style.fx);
+    style
+}
+
 fn same_style(a: &Style, b: &Style) -> bool {
-    a.color == b.color && a.bold == b.bold && same_events(&a.events, &b.events)
+    a.color == b.color && a.bold == b.bold && a.fx == b.fx && same_events(&a.events, &b.events)
 }
 
 fn push_piece(text: &str, style: &Style, out: &mut Vec<FlatSpan>) {
@@ -149,6 +178,7 @@ fn push_piece(text: &str, style: &Style, out: &mut Vec<FlatSpan>) {
         Some(last)
             if last.color == style.color
                 && last.bold == style.bold
+                && last.fx == style.fx
                 && same_events(&last.events, &style.events) =>
         {
             last.text.push_str(text);
@@ -157,6 +187,7 @@ fn push_piece(text: &str, style: &Style, out: &mut Vec<FlatSpan>) {
             text: text.to_string(),
             color: style.color,
             bold: style.bold,
+            fx: style.fx,
             events: style.events.clone(),
         }),
     }
@@ -194,6 +225,18 @@ fn style_of(tag: &Nbt, inherited: &Style) -> Style {
         Some(Nbt::Int(i)) => *i != 0,
         Some(Nbt::String(s)) => s == "true",
         _ => inherited.bold,
+    };
+    let flag = |key: &str, inherited: bool| match tag.get(key) {
+        Some(Nbt::Byte(b)) => *b != 0,
+        Some(Nbt::Int(i)) => *i != 0,
+        Some(Nbt::String(s)) => s == "true",
+        _ => inherited,
+    };
+    style.fx = Fx {
+        italic: flag("italic", inherited.fx.italic),
+        underline: flag("underlined", inherited.fx.underline),
+        strike: flag("strikethrough", inherited.fx.strike),
+        obfuscated: flag("obfuscated", inherited.fx.obfuscated),
     };
     style
 }
@@ -329,6 +372,7 @@ pub fn flatten(tag: &Nbt, lang: &HashMap<String, String>) -> Vec<FlatSpan> {
 pub(crate) fn flatten_in(tag: &Nbt, lang: &HashMap<String, String>, color: u32) -> Vec<FlatSpan> {
     let mut out = Vec::new();
     let base = Style {
+        fx: Default::default(),
         color,
         bold: false,
         events: None,
@@ -351,6 +395,7 @@ impl ChatFormat {
             key: key.into(),
             parameters: parameters.to_vec(),
             style: Style {
+                fx: Default::default(),
                 color: color.unwrap_or(BASE.color),
                 bold: false,
                 events: None,
@@ -826,6 +871,7 @@ impl ChatOverlay {
     pub fn local_message(&mut self, text: &str, now: Instant) {
         self.push(
             vec![FlatSpan {
+                fx: Default::default(),
                 events: None,
                 text: text.to_string(),
                 color: 0xffffff,
@@ -881,6 +927,7 @@ impl ChatOverlay {
             .get(DELETED_KEY)
             .map_or(DELETED_TEXT, String::as_str);
         vec![FlatSpan {
+            fx: Default::default(),
             events: None,
             text: text.into(),
             color: GRAY,
@@ -1142,6 +1189,17 @@ impl ChatOverlay {
             Weight::Regular
         };
         let color = with_alpha(rgb(piece.color), alpha);
+        if ui.has_mc_font() {
+            let style = TextStyle {
+                bold: piece.bold,
+                italic: piece.fx.italic,
+                underline: piece.fx.underline,
+                strike: piece.fx.strike,
+                obfuscated: piece.fx.obfuscated,
+                shadow: true,
+            };
+            return ui.mc_text(pen, y, &piece.text, TEXT_SIZE, color, style);
+        }
         ui.text(pen, y, &piece.text, TEXT_SIZE, weight, color)
     }
 
@@ -1531,6 +1589,69 @@ mod tests {
     }
 
     #[test]
+    fn legacy_codes_set_italic_underline_strike_and_obfuscated() {
+        let mut out = Vec::new();
+        push_legacy(
+            "\u{a7}oi\u{a7}nu\u{a7}ms\u{a7}ko\u{a7}cc\u{a7}rr",
+            &BASE,
+            &mut out,
+        );
+        let flags: Vec<(String, Fx)> = out.iter().map(|s| (s.text.clone(), s.fx)).collect();
+        assert_eq!(
+            flags[0].1,
+            Fx {
+                italic: true,
+                ..Fx::default()
+            }
+        );
+        assert_eq!(
+            flags[1].1,
+            Fx {
+                italic: true,
+                underline: true,
+                ..Fx::default()
+            }
+        );
+        assert_eq!(
+            flags[2].1,
+            Fx {
+                italic: true,
+                underline: true,
+                strike: true,
+                ..Fx::default()
+            }
+        );
+        assert!(flags[3].1.obfuscated && flags[3].1.italic);
+        assert_eq!(
+            flags[4],
+            ("c".into(), Fx::default()),
+            "a colour code clears formatting"
+        );
+        assert_eq!(flags[5], ("r".into(), Fx::default()));
+    }
+
+    #[test]
+    fn component_tags_set_the_same_flags() {
+        let component = compound(vec![
+            ("text", text("x")),
+            ("italic", Nbt::Byte(1)),
+            ("underlined", Nbt::Byte(1)),
+            ("strikethrough", text("true")),
+            ("obfuscated", Nbt::Byte(1)),
+        ]);
+        let spans = flatten(&component, &lang());
+        assert_eq!(
+            spans[0].fx,
+            Fx {
+                italic: true,
+                underline: true,
+                strike: true,
+                obfuscated: true
+            }
+        );
+    }
+
+    #[test]
     fn flatten_reads_text_extra_colors_and_bold() {
         let component = compound(vec![
             ("text", text("Hello ")),
@@ -1551,18 +1672,21 @@ mod tests {
             spans,
             vec![
                 FlatSpan {
+                    fx: Default::default(),
                     events: None,
                     text: "Hello ".into(),
                     color: WHITE,
                     bold: false
                 },
                 FlatSpan {
+                    fx: Default::default(),
                     events: None,
                     text: "world".into(),
                     color: 0xff5555,
                     bold: false
                 },
                 FlatSpan {
+                    fx: Default::default(),
                     events: None,
                     text: "!".into(),
                     color: 0x12ab34,
@@ -1590,12 +1714,14 @@ mod tests {
             spans,
             vec![
                 FlatSpan {
+                    fx: Default::default(),
                     events: None,
                     text: "Steve".into(),
                     color: 0x55ff55,
                     bold: false
                 },
                 FlatSpan {
+                    fx: Default::default(),
                     events: None,
                     text: " joined the game".into(),
                     color: 0xffff55,
@@ -1617,18 +1743,21 @@ mod tests {
             spans,
             vec![
                 FlatSpan {
+                    fx: Default::default(),
                     events: None,
                     text: "Warn".into(),
                     color: 0xff5555,
                     bold: false
                 },
                 FlatSpan {
+                    fx: Default::default(),
                     events: None,
                     text: "!".into(),
                     color: 0xff5555,
                     bold: true
                 },
                 FlatSpan {
+                    fx: Default::default(),
                     events: None,
                     text: " ok".into(),
                     color: WHITE,

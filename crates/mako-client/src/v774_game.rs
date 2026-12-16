@@ -124,6 +124,7 @@ pub(crate) struct Assets {
     particle_sheet: mako_assets::Image,
     weather_textures: Option<(mako_assets::Image, mako_assets::Image)>,
     label_font: Option<mako_assets::Image>,
+    text_font: Option<Arc<mako_render::McFont>>,
     fire: Option<entities::FireAnimation>,
 }
 
@@ -475,6 +476,7 @@ pub(crate) fn load_assets() -> Result<Assets> {
             None
         }
     };
+    let text_font = load_text_font(&mut jar, &dir);
     let particle_sheet = jar.particle_sprite_sheet(&v774_effects::sheet_cells());
     let weather_textures = match jar.weather_textures() {
         Ok(textures) => Some(textures),
@@ -503,8 +505,36 @@ pub(crate) fn load_assets() -> Result<Assets> {
         particle_sheet,
         weather_textures,
         label_font,
+        text_font,
         fire,
     })
+}
+
+/// The game's own font, from the font JSON in the jar and the unifont files in
+/// the asset index. `None` keeps the stand-in font.
+fn load_text_font(jar: &mut VersionJar, dir: &MinecraftDir) -> Option<Arc<mako_render::McFont>> {
+    let started = std::time::Instant::now();
+    let store = dir
+        .asset_index_for_version(VERSION_ID)
+        .and_then(|index| dir.asset_store(&index))
+        .ok();
+    let mut read = |path: &str| -> Option<Vec<u8>> {
+        if let Ok(bytes) = jar.read(path) {
+            return Some(bytes);
+        }
+        let name = path.strip_prefix("assets/")?;
+        store.as_ref()?.read(name).ok()
+    };
+    let font = mako_render::McFont::load(&mut read);
+    match &font {
+        Some(font) => log::info!(
+            "1.21.11 font loaded in {} ms ({:?})",
+            started.elapsed().as_millis(),
+            font
+        ),
+        None => log::warn!("cannot read the 1.21.11 font files, text uses the stand-in font"),
+    }
+    font.map(Arc::new)
 }
 
 fn load_language(
@@ -688,6 +718,7 @@ impl Game {
     /// Uploads everything the 1.21.11 world, HUD and screens draw with.
     fn install(&mut self, renderer: &mut Renderer) {
         renderer.set_low_latency(self.options.low_latency);
+        renderer.ui_mut().set_mc_font(self.assets.text_font.clone());
         if self.frame_stats.is_some() {
             renderer.track_presents();
             renderer.set_gpu_timing(std::env::var_os("MAKO_GPU_TIMING").is_none_or(|v| v != "0"));
@@ -2536,6 +2567,7 @@ impl Game {
                  window,
                  mut renderer,
              }| {
+                renderer.ui_mut().set_mc_font(None);
                 renderer.world_mut().forget_tile_table();
                 renderer.entities_mut().clear();
                 renderer.entities_v774_mut().clear();

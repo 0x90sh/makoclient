@@ -1526,6 +1526,7 @@ mod tests {
 
     fn span(text: &str) -> Vec<FlatSpan> {
         vec![FlatSpan {
+            fx: Default::default(),
             text: text.to_string(),
             color: 0xffffff,
             bold: false,
