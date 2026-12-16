@@ -132,6 +132,9 @@ final class Scenario {
 		int rows = 3;
 		String title = "Container";
 		List<Stack> items = new ArrayList<>();
+		/** Puts a copy of the player's main hand item into slot 0 (for a book with components). */
+		@SerializedName("held_item")
+		boolean heldItem;
 	}
 
 	static final class Ui {
@@ -149,6 +152,8 @@ final class Scenario {
 		Integer key;
 		/** Menu slot under the mouse when the key is pressed (-1 for none). */
 		Integer hover;
+		/** x is relative to the middle of the window and y to its top, for screens without a panel (books). */
+		boolean centered;
 		/** Raw mouse position relative to the screen's top left corner (instead of a slot). */
 		Double x;
 		Double y;
