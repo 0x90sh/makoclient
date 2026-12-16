@@ -93,7 +93,8 @@ impl TitleState {
             }
             TitleAction::Clear => self.clear(),
             TitleAction::Reset => {
-                self.clear();
+                self.title.clear();
+                self.timer = self.total();
                 self.fade_in = DEFAULT_FADE_IN;
                 self.stay = DEFAULT_STAY;
                 self.fade_out = DEFAULT_FADE_OUT;
@@ -180,7 +181,7 @@ pub struct ActionBar {
 
 impl ActionBar {
     pub fn set(&mut self, json: &str, lang: &Translations) {
-        self.text = chat::parse(json, lang);
+        self.text = chat::parse_unstyled(json, lang);
         self.timer = ACTION_BAR_TICKS;
     }
 
@@ -299,7 +300,10 @@ mod tests {
         state.apply(&TitleAction::Clear, &lang());
         assert!(!state.is_showing() && state.title.is_empty() && state.subtitle.is_empty());
         assert_eq!(state.fade_in, 5);
+        state.apply(&TitleAction::Subtitle("\"sub\"".into()), &lang());
         state.apply(&TitleAction::Reset, &lang());
+        assert!(state.title.is_empty() && !state.subtitle.is_empty());
+        assert_eq!(state.timer, 80.0);
         assert_eq!(
             (state.fade_in, state.stay, state.fade_out),
             (DEFAULT_FADE_IN, DEFAULT_STAY, DEFAULT_FADE_OUT)
@@ -355,6 +359,22 @@ mod tests {
         assert!(bar.is_showing());
         bar.advance(0.2);
         assert!(!bar.is_showing());
+    }
+
+    #[test]
+    fn action_bar_drops_component_styles_but_keeps_section_codes() {
+        let mut bar = ActionBar::default();
+        bar.set(
+            "{\"text\":\"Hi \",\"color\":\"red\",\"bold\":true,\"extra\":[{\"text\":\"\u{a7}6there\",\"color\":\"blue\"}]}",
+            &lang(),
+        );
+        let line = bar.line().unwrap();
+        assert_eq!(chat::plain(line.spans), "Hi there");
+        let white = line.spans[0].color;
+        assert!(!line.spans[0].format.bold);
+        assert_eq!(line.spans.len(), 2);
+        assert_eq!(line.spans[0].color, white);
+        assert_ne!(line.spans[1].color, white);
     }
 
     #[test]

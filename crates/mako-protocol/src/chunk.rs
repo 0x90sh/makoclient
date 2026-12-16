@@ -72,11 +72,7 @@ pub fn decode_column_from(
 
 pub fn decode_column(data: &[u8], mask: u16, ground_up: bool, sky_light: bool) -> Result<Column> {
     let mut cursor = data;
-    let column = decode_column_from(&mut cursor, mask, ground_up, sky_light)?;
-    if !cursor.is_empty() {
-        return Err(Error::TrailingBytes(cursor.len()));
-    }
-    Ok(column)
+    decode_column_from(&mut cursor, mask, ground_up, sky_light)
 }
 
 fn section_from_bytes(bytes: &[u8; BLOCK_BYTES]) -> Result<Section> {
@@ -245,14 +241,12 @@ mod tests {
     }
 
     #[test]
-    fn extra_data_is_rejected() {
+    fn extra_data_after_the_column_is_ignored() {
         let column = sample_column();
         let (mask, mut data) = encode_column(&column, true, true);
-        data.push(0);
-        assert!(matches!(
-            decode_column(&data, mask, true, true),
-            Err(Error::TrailingBytes(1))
-        ));
+        data.extend_from_slice(&[0, 7, 9]);
+        let decoded = decode_column(&data, mask, true, true).unwrap();
+        assert_eq!(encode_column(&decoded, true, true).1.len(), data.len() - 3);
     }
 
     #[test]
