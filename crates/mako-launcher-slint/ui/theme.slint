@@ -72,6 +72,10 @@ export global Theme {
     out property <duration> fast: 160ms;
     out property <duration> window-fast: 140ms;
 
+    /// The backing behind text over a theme picture: near-solid light or dark, so the text reads crisply.
+    out property <color> shade-light: #f5f8fcdb;
+    out property <color> shade-dark: #0a0d12db;
+
     public pure function gutter(width: length) -> length {
         max(1.5 * rem, min(4 * rem, width * 0.016 + 0.75 * rem))
     }
@@ -217,7 +221,8 @@ export component Shade inherits Rectangle {
         width: root.width + (root.inset ? 0px : 2 * root.pad-x);
         height: root.height + 2 * root.pad-y;
         visible: root.shown;
-        background: (root.dark ? white : black).with-alpha(min(0.6, root.strength));
+        // Crisp, not a milky haze: once the picture needs any backing, it is near-solid light or dark.
+        background: root.dark ? Theme.shade-light : Theme.shade-dark;
         border-radius: 0.5 * Theme.rem;
     }
 

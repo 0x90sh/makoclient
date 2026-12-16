@@ -3,6 +3,7 @@ mod block_sounds_data;
 pub mod component_hash;
 pub mod entities;
 pub mod inventory;
+pub mod machine_rules;
 pub mod menu_click;
 pub mod menu_pointer;
 pub mod menus;

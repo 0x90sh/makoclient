@@ -14,6 +14,9 @@ final class Scenario {
 	boolean wire;
 	/** Records the tooltip lines of every stack in the open menu at the last tick. */
 	boolean tooltips;
+	/** Records, for each slot of the first open container menu, which items it accepts. */
+	@com.google.gson.annotations.SerializedName("slot_rules")
+	boolean slotRules;
 	boolean particles;
 	boolean fall;
 	boolean loose;
