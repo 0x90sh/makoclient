@@ -100,7 +100,7 @@ Update the score when a row changes.
 | First person hand and held item | ✅ | | |
 | Fire on burning entities (flame layers from the hitbox, lit model, alternating fire textures, immune types skipped; not yet: invisible or baby entities, third-person view) and the first-person fire overlay (burning flag from the server, fire resistance does not hide it, F1 does not hide it, animation timing from the pack) | 🟡 | unit tests (layer maths, overlay flag) | |
 | View bobbing (walk phase, amount easing, hand and camera, option off); not yet: equip dip, eat and block poses, hand sway | 🟡 | unit tests (phase, amount, peak offsets) | |
-| Mob models | 🟡 | | |
+| Mob models | 🟡 | visual: oracle scenario 12 (run 49911160568, our side with lavapipe), 20 mobs in four frames. Region diff 6.1 to 8.3 % mean, 11.5 to 15.7 % pixels off. Drawn and close: pig, spider, creeper, enderman, sheep, cow, chicken, witch. Wrong: villager (no profession or biome clothes), iron golem (arms and pose), chicken legs. Missing: wither skeleton, husk, slime, armour stand, mannequin (no model yet), so armour on mobs and players is not compared | |
 | Objects: dropped items, XP orbs, arrows, item frames, paintings | 🟡 | | |
 | Entity metadata parsed into per-entity state | 🟡 | | |
 | Arm swing and hurt flash on others | 🟡 | | |
