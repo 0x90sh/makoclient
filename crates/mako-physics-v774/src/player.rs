@@ -21,6 +21,8 @@ const MIN_POS_DELTA_SQ: f64 = 4.0e-8;
 const SPRINT_SPEED_MODIFIER: f64 = 0.30000001192092896;
 const SNEAK_EDGE_STEP: f64 = 0.05;
 pub const SPIN_ATTACK_TICKS: u8 = 20;
+/// Ticks after a jump press in which another press toggles the flight.
+const FLY_TOGGLE_TICKS: u8 = 7;
 const RIPTIDE_HOP: f64 = 1.1999999f32 as f64;
 // A float 0.15 widened to double, as the ladder recording pins.
 const CLIMB_SPEED: f64 = 0.15f32 as f64;
@@ -197,6 +199,12 @@ pub struct Player {
     pub has_glider: bool,
     /// The creative flight toggle fired this tick and used up the jump press.
     pub flight_toggled: bool,
+    /// Touching the ground ended a flight this tick: send the abilities packet.
+    pub flight_landed: bool,
+    /// Ticks left in which a second jump press toggles the flight, and whether jump was
+    /// down at the last tick.
+    fly_timer: u8,
+    fly_jump_down: bool,
     /// The server's spin attack flag (living flags bit 4), which picks the pose.
     pub spin_attack: bool,
     /// The local spin attack counter, 20 at a Riptide release.
@@ -249,6 +257,9 @@ impl Player {
             fall_flying: false,
             has_glider: false,
             flight_toggled: false,
+            flight_landed: false,
+            fly_timer: 0,
+            fly_jump_down: false,
             spin_attack: false,
             spin_ticks: 0,
             in_water: false,
@@ -451,6 +462,24 @@ impl Player {
         }
     }
 
+    /// Two jump presses within seven ticks toggle the flight of a player who may fly (the
+    /// game's double jump). Runs at the start of a walking tick, before the move.
+    fn update_flight_toggle(&mut self, input: Input) {
+        self.flight_toggled = false;
+        self.fly_timer = self.fly_timer.saturating_sub(1);
+        let pressed = input.jump && !self.fly_jump_down;
+        self.fly_jump_down = input.jump;
+        if self.abilities.may_fly && pressed && !self.swimming {
+            if self.fly_timer == 0 {
+                self.fly_timer = FLY_TOGGLE_TICKS;
+            } else {
+                self.abilities.flying = !self.abilities.flying;
+                self.fly_timer = 0;
+                self.flight_toggled = true;
+            }
+        }
+    }
+
     pub fn tick(&mut self, input: Input, world: &impl CollisionWorld) -> TickOutput {
         self.tick_pushed(input, world, &[], &[])
     }
@@ -465,6 +494,7 @@ impl Player {
         pushers: &[Pusher],
         spin_targets: &[SpinTarget],
     ) -> TickOutput {
+        self.update_flight_toggle(input);
         let chunk_x = floor_double(self.position[0]) >> 4;
         let chunk_z = floor_double(self.position[2]) >> 4;
         let wire_bits = input.to_wire_bits();
@@ -588,7 +618,7 @@ impl Player {
                 fall_damage = self.compute_fall_damage(collided_block);
             }
             self.fall_distance = 0.0;
-        } else if self.in_water || self.in_cobweb || self.abilities.flying {
+        } else if self.in_water || self.in_cobweb {
             self.fall_distance = 0.0;
         } else if self.move_dy < 0.0 {
             if self.touching_water(world) {
@@ -596,6 +626,12 @@ impl Player {
             } else {
                 self.fall_distance -= f64::from(self.move_dy as f32);
             }
+        }
+
+        // Touching the ground ends a flight once the player has moved, before the pose is set.
+        self.flight_landed = self.on_ground && self.abilities.flying;
+        if self.flight_landed {
+            self.abilities.flying = false;
         }
 
         if self.can_fit_pose(Pose::Swimming, world) {
@@ -819,18 +855,29 @@ impl Player {
         let support = self.supporting_block(world);
 
         if self.abilities.flying {
-            let speed = self.abilities.flying_speed;
-            self.move_relative(speed, strafe, forward);
+            // Flying doubles the speed while sprinting. The vertical keys add to the
+            // velocity first; the vertical velocity then keeps 60 % of that sum whatever
+            // the move hit (a ceiling does not stop it). The fall distance restarts each
+            // tick, so only this tick's drop is counted.
+            let speed = if self.sprinting {
+                self.abilities.flying_speed * 2.0
+            } else {
+                self.abilities.flying_speed
+            };
+            self.fall_distance = 0.0;
             if input.jump {
-                self.velocity[1] += f64::from(speed * 3.0);
+                self.velocity[1] += f64::from(self.abilities.flying_speed * 3.0);
             }
             if input.shift {
-                self.velocity[1] -= f64::from(speed * 3.0);
+                self.velocity[1] -= f64::from(self.abilities.flying_speed * 3.0);
             }
+            let kept_y = self.velocity[1] * 0.6;
+            self.move_relative(speed, strafe, forward);
             let res = self.move_and_collide(world, false);
-            self.velocity[0] *= 0.91;
-            self.velocity[1] *= 0.6;
-            self.velocity[2] *= 0.91;
+            let friction = f64::from(0.91f32);
+            self.velocity[0] *= friction;
+            self.velocity[1] = kept_y;
+            self.velocity[2] *= friction;
             return if res.collided_y {
                 support.kind
             } else {
