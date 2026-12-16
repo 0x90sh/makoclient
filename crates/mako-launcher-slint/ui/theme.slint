@@ -150,12 +150,17 @@ export global ThemeArt {
     // `muted` of both must match `LIGHT_MUTED` and `DARK_MUTED` in `src/contrast.rs`.
     out property <Ink> light-ink: { text: #f5f8fc, soft: #dfe5ee, muted: #c4cedb };
     out property <Ink> dark-ink: { text: #0b0f14, soft: #1c2430, muted: #343e4d };
-    out property <Ink> bar: !behind ? normal-ink : bar-dark ? dark-ink : light-ink;
-    out property <Ink> header: !behind ? normal-ink : header-dark ? dark-ink : light-ink;
-    out property <Ink> side: !behind ? normal-ink : side-dark ? dark-ink : light-ink;
-    out property <Ink> main: !behind ? normal-ink : main-dark ? dark-ink : light-ink;
-    out property <Ink> footer: !behind ? normal-ink : footer-dark ? dark-ink : light-ink;
-    out property <Ink> body: !behind ? normal-ink : body-dark ? dark-ink : light-ink;
+    /// The theme sets its own colour for text over the picture (`palette.picture_text`); the `*-dark` flags
+    /// then only pick the scrim colour.
+    in property <bool> custom-text;
+    in property <color> custom-colour: #ffffff;
+    out property <Ink> custom-ink: { text: custom-colour, soft: custom-colour, muted: custom-colour.with-alpha(0.85) };
+    out property <Ink> bar: !behind ? normal-ink : custom-text ? custom-ink : bar-dark ? dark-ink : light-ink;
+    out property <Ink> header: !behind ? normal-ink : custom-text ? custom-ink : header-dark ? dark-ink : light-ink;
+    out property <Ink> side: !behind ? normal-ink : custom-text ? custom-ink : side-dark ? dark-ink : light-ink;
+    out property <Ink> main: !behind ? normal-ink : custom-text ? custom-ink : main-dark ? dark-ink : light-ink;
+    out property <Ink> footer: !behind ? normal-ink : custom-text ? custom-ink : footer-dark ? dark-ink : light-ink;
+    out property <Ink> body: !behind ? normal-ink : custom-text ? custom-ink : body-dark ? dark-ink : light-ink;
 }
 
 export enum ParticleShape { none, petals, snow, stars, lilies, bubbles }
