@@ -4,6 +4,19 @@ import { QuickSetupState } from "quick_setup.slint";
 import { UpdateState, PillKind } from "../updates.slint";
 import { Pressable } from "../pressable.slint";
 
+/// One theme in the picker: what the launcher's card in `src/pages/settings.rs` fills.
+export struct ThemeCard {
+    name: string,
+    /// "by <author>", "Built in" or empty.
+    byline: string,
+    bg: color,
+    surface: color,
+    accent: color,
+    has-thumb: bool,
+    /// The theme's background picture, small.
+    thumb: image,
+}
+
 /// Everything the Settings page shows and every change it asks for. Rust sets the properties
 /// (`src/pages/settings.rs`) and handles the callbacks; each callback saves one preference.
 export global SettingsState {
@@ -31,6 +44,8 @@ export global SettingsState {
     in property <string> game-version: "1.8.9";
     /// "Default" first, then the installed themes.
     in property <[string]> theme-labels: ["Default"];
+    /// A card for each of `theme-labels`, in the same order.
+    in property <[ThemeCard]> theme-cards;
     in property <int> theme-index;
     /// Author and tags of the chosen theme.
     in property <string> theme-detail;
@@ -193,6 +208,150 @@ component Switch inherits Rectangle {
 }
 
 /// A row of a settings box: the name and its info tip on the left, the control (the children) on the right.
+/// A small drawing of the launcher in a theme's colours: its picture (or window colour), the side bar, a card and
+/// the accent Play button.
+component ThemePreview inherits Rectangle {
+    in property <ThemeCard> card;
+    background: root.card.bg;
+    clip: true;
+
+    if root.card.has-thumb: Image {
+        width: root.width;
+        height: root.height;
+        source: root.card.thumb;
+        image-fit: cover;
+    }
+    // The side bar.
+    Rectangle {
+        x: 0;
+        width: root.width * 0.16;
+        background: Theme.a(root.card.surface, root.card.has-thumb ? 200 : 255);
+    }
+    if !root.card.has-thumb: Rectangle {
+        x: root.width * 0.24;
+        y: root.height * 0.18;
+        width: root.width * 0.68;
+        height: root.height * 0.36;
+        border-radius: 4px;
+        background: root.card.surface;
+    }
+    // The Play button.
+    Rectangle {
+        x: root.width * 0.24;
+        y: root.height * 0.68;
+        width: root.width * 0.3;
+        height: root.height * 0.16;
+        border-radius: self.height / 2;
+        background: root.card.accent;
+    }
+}
+
+/// The theme picker: a card with a preview for every theme, as many side by side as fit. Arrow keys move the choice.
+component ThemeGrid inherits Rectangle {
+    in property <[ThemeCard]> cards;
+    in property <int> current;
+    callback picked(int);
+    property <length> pad: 1.25 * Theme.rem;
+    property <length> gap: 0.75 * Theme.rem;
+    property <int> columns: max(1, floor((root.width - 2 * root.pad + root.gap) / (10 * Theme.rem + root.gap)));
+    property <length> card-width: (root.width - 2 * root.pad - (root.columns - 1) * root.gap) / root.columns;
+    property <length> picture-height: root.card-width * 9 / 16;
+    property <length> card-height: root.picture-height + 3.25 * Theme.rem;
+    property <int> rows: ceil(root.cards.length / root.columns);
+    // The card the arrow keys just picked; it takes the focus, then this goes back to -1.
+    property <int> focus-index: -1;
+    accessible-role: list;
+    accessible-label: "Themes";
+    height: root.pad * 1.5 + root.rows * root.card-height + max(0, root.rows - 1) * root.gap;
+
+    function step(from: int, delta: int) {
+        root.focus-index = from + delta < 0 ? root.cards.length - 1 : from + delta >= root.cards.length ? 0 : from + delta;
+        root.picked(root.focus-index);
+    }
+
+    for card[index] in root.cards: Rectangle {
+        property <bool> chosen: index == root.current;
+        property <bool> wanted: root.focus-index == index;
+        changed wanted => {
+            if self.wanted {
+                touch.focus-key();
+                root.focus-index = -1;
+            }
+        }
+        x: root.pad + mod(index, root.columns) * (root.card-width + root.gap);
+        y: root.pad * 0.5 + floor(index / root.columns) * (root.card-height + root.gap);
+        width: root.card-width;
+        height: root.card-height;
+        border-radius: Theme.radius;
+        background: Theme.bg;
+        border-width: self.chosen ? 2px : 1px;
+        border-color: self.chosen ? Theme.accent : touch.has-hover ? Theme.a(Theme.text, 40) : Theme.a(Theme.text, 15);
+        accessible-role: list-item;
+        accessible-label: card.name;
+        accessible-item-selected: self.chosen;
+        accessible-action-default => { root.picked(index); }
+
+        ThemePreview {
+            x: 4px;
+            y: 4px;
+            width: parent.width - 8px;
+            height: root.picture-height - 8px;
+            border-radius: Theme.radius - 4px;
+            card: card;
+        }
+        if index == root.current: Rectangle {
+            x: parent.width - self.width - 0.5 * Theme.rem;
+            y: 0.5 * Theme.rem;
+            width: 1.25 * Theme.rem;
+            height: self.width;
+            border-radius: self.width / 2;
+            background: Theme.accent;
+
+            Path {
+                width: 0.75 * Theme.rem;
+                height: self.width;
+                commands: "M5 12.5 10 17 19 7";
+                viewbox-width: 24;
+                viewbox-height: 24;
+                stroke: white;
+                stroke-width: 2.5px;
+                fill: transparent;
+            }
+        }
+        VerticalLayout {
+            y: root.picture-height;
+            height: parent.height - root.picture-height;
+            padding-left: 0.75 * Theme.rem;
+            padding-right: 0.75 * Theme.rem;
+            alignment: center;
+            spacing: 2px;
+
+            Text {
+                text: card.name;
+                color: Theme.text;
+                font-size: 0.875 * Theme.rem;
+                font-weight: index == root.current ? Theme.semibold : Theme.regular;
+                overflow: elide;
+            }
+            if card.byline != "": Text {
+                text: card.byline;
+                color: Theme.muted;
+                font-size: 0.75 * Theme.rem;
+                overflow: elide;
+            }
+        }
+
+        touch := Pressable {
+            mouse-cursor: pointer;
+            arrows: true;
+            ring-radius: Theme.radius;
+            clicked => { UiSound.click(); root.picked(index); }
+            step(delta) => { UiSound.click(); root.step(index, delta); }
+            changed has-hover => { if self.has-hover { UiSound.hover(); } }
+        }
+    }
+}
+
 component Row inherits Rectangle {
     in property <string> name;
     in property <string> tip;
@@ -1002,12 +1161,11 @@ export component SettingsPage inherits Rectangle {
                             first: true;
                             name: "Theme";
                             tip: "Colours and picture of the launcher. Default is the standard look. Picking a theme shows it right away.";
-
-                            Choice {
-                                options: SettingsState.theme-labels;
-                                current: SettingsState.theme-index;
-                                picked(index) => { SettingsState.theme-picked(index); }
-                            }
+                        }
+                        ThemeGrid {
+                            cards: SettingsState.theme-cards;
+                            current: SettingsState.theme-index;
+                            picked(index) => { SettingsState.theme-picked(index); }
                         }
                         if SettingsState.theme-detail != "": Row {
                             name: "About this theme";
