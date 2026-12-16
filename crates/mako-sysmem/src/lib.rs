@@ -6,6 +6,15 @@ pub mod threads;
 #[cfg(windows)]
 mod windows;
 
+/// Makes the allocator (mimalloc, the client's global one) return freed
+/// memory to the system now, including the heaps of threads that ended.
+/// Without it a closed world's pages stay in the process for a long while.
+#[allow(unsafe_code)]
+pub fn release_freed_memory() {
+    // SAFETY: `mi_collect` takes no pointers and may be called at any time from any thread.
+    unsafe { libmimalloc_sys::mi_collect(true) };
+}
+
 #[cfg(windows)]
 pub fn process_memory() -> Option<u64> {
     windows::process_memory()
