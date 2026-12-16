@@ -4564,7 +4564,6 @@ name = "mako-client"
 version = "0.1.0"
 dependencies = [
  "anyhow",
- "arboard",
  "base64 0.22.1",
  "env_logger",
  "flate2",
@@ -4575,11 +4574,12 @@ dependencies = [
  "itoa",
  "jiff",
  "log",
- "lz4_flex",
  "mako-assets",
  "mako-audio",
  "mako-auth",
+ "mako-client-base",
  "mako-client-survival",
+ "mako-client-v774",
  "mako-import",
  "mako-integrated-server",
  "mako-inventory",
@@ -4613,6 +4613,39 @@ dependencies = [
 ]
 
 [[package]]
+name = "mako-client-base"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "arboard",
+ "glam",
+ "itoa",
+ "jiff",
+ "log",
+ "lz4_flex",
+ "mako-assets",
+ "mako-audio",
+ "mako-auth",
+ "mako-inventory",
+ "mako-mods",
+ "mako-physics",
+ "mako-protocol",
+ "mako-render",
+ "mako-sysmem",
+ "mako-world",
+ "png",
+ "reqwest",
+ "rustc-hash 2.1.3",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "wat",
+ "wgpu",
+ "winit",
+ "zip",
+]
+
+[[package]]
 name = "mako-client-survival"
 version = "0.1.0"
 dependencies = [
@@ -4626,6 +4659,37 @@ dependencies = [
  "mako-world",
  "rustc-hash 2.1.3",
  "serde_json",
+]
+
+[[package]]
+name = "mako-client-v774"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "base64 0.22.1",
+ "glam",
+ "log",
+ "mako-assets",
+ "mako-audio",
+ "mako-auth",
+ "mako-client-base",
+ "mako-integrated-server",
+ "mako-inventory",
+ "mako-mods",
+ "mako-particles",
+ "mako-physics-v774",
+ "mako-protocol",
+ "mako-render",
+ "mako-world",
+ "mako-world-v774",
+ "pollster",
+ "rustc-hash 2.1.3",
+ "serde_json",
+ "tempfile",
+ "wat",
+ "wgpu",
+ "winit",
+ "zip",
 ]
 
 [[package]]
