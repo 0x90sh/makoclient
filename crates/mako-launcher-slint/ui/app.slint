@@ -148,6 +148,8 @@ component WindowButton inherits Rectangle {
 export component AppWindow inherits Window {
     in property <string> version;
     in property <bool> show-servers: false;
+    /// A left press on the empty part of the top bar.
+    callback title-bar-pressed();
     in-out property <Page> page: Page.play;
     property <length> inline: Theme.inline(root.width);
     property <int> settings-section: SettingsState.section;
@@ -218,9 +220,14 @@ export component AppWindow inherits Window {
         y: 0;
         height: Theme.bar;
 
-        WindowMoveArea {
-            TouchArea {
-                double-clicked => { root.maximized = !root.maximized; }
+        // A press on the empty bar hands the window to the system's move (Rust: `window_drag.rs`); a second press
+        // soon after maximises or restores it. `WindowMoveArea` waited for a drag past a threshold, which Windows
+        // did not follow cleanly.
+        TouchArea {
+            pointer-event(event) => {
+                if event.kind == PointerEventKind.down && event.button == PointerEventButton.left {
+                    root.title-bar-pressed();
+                }
             }
         }
 
