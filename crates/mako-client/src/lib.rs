@@ -95,6 +95,7 @@ mod tab_complete;
 mod table_books;
 mod teardown;
 mod telemetry;
+mod theme_studio;
 mod tile_view;
 mod tnt_timer;
 mod trade_ui;

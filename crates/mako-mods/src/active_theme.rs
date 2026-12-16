@@ -4,6 +4,7 @@
 
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
 use serde_json::Value;
 
@@ -108,6 +109,25 @@ impl Choice {
     }
 }
 
+/// What the theme watchers of the launcher and the game compare once a second: the choice, and the chosen file's
+/// time and size. Reading it costs two small file reads, never a decode.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Watched {
+    pub choice: Choice,
+    pub file: Option<(Option<SystemTime>, u64)>,
+}
+
+impl Watched {
+    pub fn read(launcher_dir: &Path) -> Self {
+        let choice = Choice::read(launcher_dir);
+        let file = choice
+            .path(launcher_dir)
+            .and_then(|path| std::fs::metadata(path).ok())
+            .map(|meta| (meta.modified().ok(), meta.len()));
+        Self { choice, file }
+    }
+}
+
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod tests {
@@ -168,6 +188,26 @@ mod tests {
         )
         .unwrap();
         assert_eq!(Choice::read(&dir).path(&dir), Some(dir.join(LEGACY_FILE)));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_watch_sees_a_new_choice_and_a_rewritten_file() {
+        let dir = dir();
+        let empty = Watched::read(&dir);
+        assert_eq!(empty, Watched::default());
+        std::fs::write(dir.join(THEMES_DIR).join("a.makotheme"), b"one").unwrap();
+        std::fs::write(
+            dir.join(PREFERENCES_FILE),
+            r#"{"launcher_theme": "a.makotheme"}"#,
+        )
+        .unwrap();
+        let chosen = Watched::read(&dir);
+        assert_ne!(chosen, empty);
+        assert_eq!(chosen.file.map(|(_, len)| len), Some(3));
+        // Saved again under the same name, with other bytes.
+        std::fs::write(dir.join(THEMES_DIR).join("a.makotheme"), b"longer").unwrap();
+        assert_ne!(Watched::read(&dir), chosen);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

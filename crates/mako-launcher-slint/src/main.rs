@@ -9,6 +9,7 @@ mod pages;
 mod picture_clean;
 mod release_notes;
 mod screenshot;
+mod studio_window;
 mod theme_art;
 mod theme_particles;
 mod ui_sound;
@@ -54,7 +55,11 @@ fn main() -> Result<()> {
         }
         return Ok(());
     }
-    match parse_args(std::env::args().skip(1))? {
+    let list: Vec<String> = std::env::args().skip(1).collect();
+    if let Some(theme) = studio_window::parse(&list)? {
+        return studio_window::run(theme);
+    }
+    match parse_args(list.into_iter())? {
         Some(args) => screenshot::run(&args),
         None => run_window(),
     }
