@@ -167,12 +167,13 @@ component Preview inherits Rectangle {
     background: Theme.bg;
     clip: true;
 
-    // Another page: the picture fills the window and the text takes its own colours.
+    // Another page: the picture fills the window (or shows whole, as the theme says) and the text takes its own
+    // colours.
     if root.other-page && ThemeArt.has-background: Image {
         width: parent.width;
         height: parent.height;
         source: ThemeArt.background;
-        image-fit: ImageFit.cover;
+        image-fit: ThemeArt.background-contain ? ImageFit.contain : ImageFit.cover;
     }
     // The top bar's dark glass, as on the real window.
     if root.other-page && ThemeArt.has-background: Rectangle {
