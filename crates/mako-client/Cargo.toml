@@ -54,7 +54,7 @@ wgpu.workspace = true
 winit.workspace = true
 
 [features]
-dev = ["mako-client-base/dev"]
+dev = ["mako-client-base/dev", "mako-client-v774/dev"]
 frame-log = []
 tracy = ["profiling/profile-with-tracy"]
 

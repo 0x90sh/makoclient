@@ -215,6 +215,7 @@ pub struct Game {
     fire_clock: f32,
     weather: Weather,
     server_hud: ServerHud,
+    titles: crate::v774_titles::Titles,
     ui_style: crate::ui_style::UiStyle,
     /// Mako's HUD mods (keystrokes, CPS, FPS, coordinates).
     mod_hud: ModHud,
@@ -237,6 +238,12 @@ pub struct Game {
     exit: Option<Exit>,
     /// The MAKO_FRAME_STATS harness, shared with the 1.8.9 path. None in normal play.
     frame_stats: Option<FrameStats>,
+    /// The oracle screenshot harness (`MAKO_SHOT_SCENARIO`); dev builds only.
+    #[cfg(feature = "dev")]
+    shots: Option<crate::v774_shots::Shots>,
+    /// The name of the frame the harness asked for, saved after the next draw.
+    #[cfg(feature = "dev")]
+    shot_name: Option<String>,
     /// True once the measured world has loaded and the clock was restarted.
     stats_live: bool,
 }
@@ -256,7 +263,29 @@ impl Game {
     /// Builds the game state for a start; the window and renderer come later
     /// in `resumed`.
     fn new(start: Start, freecam: bool, assets: Assets) -> Result<Self> {
-        let options = GameOptions::load(crate::wheel::options_path().as_deref());
+        #[allow(unused_mut)]
+        let mut options = GameOptions::load(crate::wheel::options_path().as_deref());
+        #[cfg(feature = "dev")]
+        let shots = match crate::v774_shots::Shots::from_env() {
+            Ok(Some(mut shots)) => {
+                options.gui_scale = crate::v774_shots::GUI_SCALE;
+                options.fov = crate::v774_shots::FOV;
+                match MinecraftDir::locate()
+                    .ok()
+                    .and_then(|dir| dir.registries_report_path(VERSION_ID))
+                {
+                    Some(path) => {
+                        if let Err(error) = shots.load_names(&path) {
+                            log::warn!("shot harness: {error:#}");
+                        }
+                    }
+                    None => log::warn!("shot harness: no registries report for {VERSION_ID}"),
+                }
+                Some(shots)
+            }
+            Ok(None) => None,
+            Err(error) => bail!("shot harness: {error:#}"),
+        };
         let (net, player, target_name, worlds) = match start {
             Start::Connect(target) => {
                 let net = connect(&target, &options)?;
@@ -354,6 +383,7 @@ impl Game {
             fire_clock: 0.0,
             weather: Weather::default(),
             server_hud: ServerHud::default(),
+            titles: crate::v774_titles::Titles::default(),
             ui_style,
             mod_hud,
             tag_style,
@@ -365,6 +395,10 @@ impl Game {
             last_input: Instant::now(),
             loaded_locale: locale,
             frame_stats: FrameStats::from_env(),
+            #[cfg(feature = "dev")]
+            shots,
+            #[cfg(feature = "dev")]
+            shot_name: None,
             stats_live: false,
             shell: false,
             exit: None,
@@ -667,6 +701,12 @@ impl Game {
             .as_ref()
             .and_then(|stats| stats.window)
             .unwrap_or((1280, 720));
+        #[cfg(feature = "dev")]
+        let (width, height) = if self.shots.is_some() {
+            crate::v774_shots::WINDOW
+        } else {
+            (width, height)
+        };
         let window = Arc::new(
             event_loop
                 .create_window(
@@ -1203,6 +1243,10 @@ impl Game {
                 self.local
                     .join(login.entity_id, login.spawn.game_mode, login.hardcore);
                 self.flat_world = login.spawn.flat;
+                #[cfg(feature = "dev")]
+                if let Some(shots) = &mut self.shots {
+                    shots.joined(&self.player.name);
+                }
             }
             PlayEvent::ViewDistance(chunks) => self.set_render_distance(chunks),
             PlayEvent::Time(time) => {
@@ -1346,6 +1390,16 @@ impl Game {
             }
             PlayEvent::DeleteChat(packet) => self.chat.delete(&packet),
             PlayEvent::DisguisedChat(chat) => self.chat.disguised(chat.as_ref(), Instant::now()),
+            PlayEvent::Title(p) => {
+                let spans = crate::v774_chat::flatten(&p.text, self.chat.lang());
+                self.titles.set_title(spans);
+            }
+            PlayEvent::Subtitle(p) => {
+                let spans = crate::v774_chat::flatten(&p.text, self.chat.lang());
+                self.titles.set_subtitle(spans);
+            }
+            PlayEvent::TitleTimes(p) => self.titles.set_times(&p),
+            PlayEvent::ClearTitles(p) => self.titles.clear(&p),
             PlayEvent::ActionBar(bar) => self.chat.set_action_bar(&bar.text, Instant::now()),
             PlayEvent::CommandCompletions(completions) => self.chat.completions(&completions),
             PlayEvent::ChatSuggestions(suggestions) => self.chat.chat_suggestions(&suggestions),
@@ -1832,6 +1886,8 @@ impl Game {
         if let Some(s) = self.frame_stats.as_mut().filter(|_| self.stats_live) {
             s.phase(3, lap.lap());
         }
+        #[cfg(feature = "dev")]
+        self.drive_shots(event_loop, now);
         self.day.advance(dt);
         self.weather.advance(dt);
         self.debug.frames.advance(dt);
@@ -2129,6 +2185,7 @@ impl Game {
                 v774_item_name::display_name(held, lookups, items, lang)
             });
             self.hud.advance(dt, &input);
+            self.titles.advance(dt);
             self.death.advance(dt);
             let (width, height) = gfx.renderer.size();
             let scale = crate::hud::scale_for(width, height, self.options.gui_scale);
@@ -2272,6 +2329,9 @@ impl Game {
                 self.cursor.0 / scale.max(1.0),
                 self.cursor.1 / scale.max(1.0),
             );
+            if !self.hud_hidden {
+                self.titles.draw(ui);
+            }
             self.chat.draw(ui, now, chat_cursor);
             let toast_mode = self
                 .options
@@ -2643,7 +2703,64 @@ impl Game {
         }
     }
 
+    /// The oracle screenshot harness: applies the scenario's packets and asks for the frames.
+    #[cfg(feature = "dev")]
+    fn drive_shots(&mut self, event_loop: &ActiveEventLoop, now: Instant) {
+        let Some(shots) = &mut self.shots else {
+            return;
+        };
+        let frame = shots.frame(
+            now,
+            &crate::v774_shots::FrameContext {
+                entity_id: self.local.entity_id(),
+                items: &self.assets.items,
+                blocks: &self.assets.registry,
+                chunks: self.world.len(),
+            },
+        );
+        self.server_hud.tab_held = frame.tab;
+        for event in frame.events {
+            self.apply(event);
+        }
+        if let Some(name) = frame.shot {
+            self.shot_name = Some(name);
+            self.screenshot_pending = true;
+        }
+        if frame.done {
+            event_loop.exit();
+        }
+    }
+
+    /// Writes the frame the harness asked for to its own folder, not the player's screenshots.
+    #[cfg(feature = "dev")]
+    fn save_harness_shot(&mut self, name: &str) {
+        let Some(shots) = &mut self.shots else {
+            return;
+        };
+        let path = shots.file_for(name);
+        let saved = self
+            .gfx
+            .as_mut()
+            .and_then(|gfx| gfx.renderer.take_screenshot())
+            .map(|shot| {
+                std::fs::create_dir_all(shots.dir())
+                    .map_err(anyhow::Error::from)
+                    .and_then(|()| crate::screenshot::write_png(&path, &shot))
+            });
+        match saved {
+            Some(Ok(())) => log::info!("saved harness frame {}", path.display()),
+            Some(Err(error)) => log::warn!("cannot save {}: {error:#}", path.display()),
+            None => log::warn!("no frame to save for {name}"),
+        }
+        shots.shot_saved();
+    }
+
     fn save_screenshot(&mut self, now: Instant) {
+        #[cfg(feature = "dev")]
+        if let Some(name) = self.shot_name.take() {
+            self.save_harness_shot(&name);
+            return;
+        }
         let Some(shot) = self
             .gfx
             .as_mut()

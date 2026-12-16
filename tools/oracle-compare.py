@@ -1,0 +1,178 @@
+#!/usr/bin/env python3
+"""Compare our 1.21.11 frames with the real client's, per HUD region.
+
+The real frames come from the "Oracle traces" workflow (run it with oracle=oracle-1211,
+scenarios=crates/mako-difftest/scenarios/1.21.11-shots and screenshots=true). They contain
+Mojang textures: this script keeps them in a gitignored folder (default oracle-compare/) and
+never in the repo. tools/check-no-oracle-shots.sh fails CI if one gets tracked.
+
+    python3 -I tools/oracle-compare.py --run 49869682212 --client target/debug/mako-client
+    python3 -I tools/oracle-compare.py --real some/folder --ours-only-existing
+
+Steps: download the artifact (gh), render our frame for every scenario with
+`mako-client --game-version 1.21.11 --host` and the MAKO_SHOT_* variables (a dev build:
+`cargo build -p mako-client --features dev`; it needs the 1.21.11 game files and a display, so
+use --wrapper "xvfb-run -a" or "gamescope --backend headless --"), then print a table of the
+difference per region and write side-by-side PNGs (real | ours | difference) to
+oracle-compare/side/.
+"""
+import argparse
+import json
+import os
+import shlex
+import subprocess
+import sys
+from pathlib import Path
+
+from PIL import Image, ImageChops
+
+ROOT = Path(__file__).resolve().parent.parent
+SIZE = (854, 480)
+
+# Regions in pixels at 854x480, GUI scale 2 (a 427x240 GUI): x, y, width, height.
+REGIONS = {
+    "hotbar": (245, 436, 364, 44),
+    "hearts+armour": (245, 372, 200, 50),
+    "food+air": (445, 372, 164, 50),
+    "effects": (654, 0, 200, 130),
+    "chat": (0, 250, 640, 170),
+    "title": (200, 80, 454, 130),
+    "actionbar": (200, 330, 454, 40),
+    "bossbar": (200, 0, 454, 60),
+    "sidebar": (600, 120, 254, 240),
+    "tablist": (150, 0, 554, 200),
+    "whole frame": (0, 0, 854, 480),
+}
+
+# Which regions each frame is about; the others are printed too but marked as context.
+FOCUS = {
+    "hud_basics": ["hotbar", "hearts+armour", "food+air", "effects"],
+    "chat_title": ["chat", "title", "actionbar"],
+    "bossbar_sidebar_tab-boss-sidebar": ["bossbar", "sidebar"],
+    "bossbar_sidebar_tab-tab": ["tablist"],
+    "effect_order-durations": ["effects"],
+    "effect_order_tie-ties-a": ["effects"],
+    "effect_order_tie_b-ties-b": ["effects"],
+}
+DIFFERS_ABOVE = 32  # a pixel counts as different when a channel moves by more than this
+
+
+def run(cmd, **kw):
+    print("+", " ".join(shlex.quote(str(c)) for c in cmd), file=sys.stderr)
+    return subprocess.run(cmd, check=True, **kw)
+
+
+def download(run_id, real_dir):
+    real_dir.mkdir(parents=True, exist_ok=True)
+    tmp = real_dir / "_download"
+    run(["gh", "run", "download", str(run_id), "-R", "makoclient/makoclient", "-D", str(tmp)])
+    shots = list(tmp.glob("*/screenshots")) or list(tmp.glob("screenshots"))
+    if not shots:
+        sys.exit("the artifact has no screenshots folder (was the workflow run with screenshots=true?)")
+    for f in shots[0].iterdir():
+        f.replace(real_dir / f.name)
+
+
+def render_ours(scenarios, client, ours_dir, real_dir, wrapper):
+    ours_dir.mkdir(parents=True, exist_ok=True)
+    for scenario in sorted(Path(scenarios).glob("*.json")):
+        env = dict(os.environ)
+        env["MAKO_SHOT_SCENARIO"] = str(scenario)
+        env["MAKO_SHOT_DIR"] = str(ours_dir)
+        env["MAKO_SHOT_STATE"] = str(real_dir)
+        cmd = shlex.split(wrapper) + [str(client), "--game-version", "1.21.11", "--host", "--name", player_name(real_dir)]
+        try:
+            subprocess.run(cmd, env=env, check=True, timeout=300)
+        except subprocess.CalledProcessError as error:
+            print(f"{scenario.name}: our client exited with {error.returncode}", file=sys.stderr)
+        except subprocess.TimeoutExpired:
+            print(f"{scenario.name}: our client did not finish in 5 minutes", file=sys.stderr)
+
+
+def player_name(real_dir):
+    """The real client's player name, so name text matches (the oracle's is random)."""
+    for state in sorted(Path(real_dir).glob("*.state.json")):
+        name = json.loads(state.read_text()).get("name")
+        if name:
+            return name
+    return "Player135"
+
+
+def crop(image, box):
+    x, y, w, h = box
+    return image.crop((x, y, x + w, y + h))
+
+
+def measure(real, ours, box):
+    a, b = crop(real, box), crop(ours, box)
+    diff = ImageChops.difference(a, b)
+    pixels = list(diff.getdata())
+    total = len(pixels)
+    mean = sum(sum(p) for p in pixels) / (total * 3 * 255) * 100
+    different = sum(1 for p in pixels if max(p) > DIFFERS_ABOVE) / total * 100
+    return mean, different
+
+
+def side_by_side(real, ours, path):
+    diff = ImageChops.difference(real, ours).point(lambda v: min(255, v * 4))
+    sheet = Image.new("RGB", (SIZE[0] * 3 + 20, SIZE[1]), (30, 30, 30))
+    for i, image in enumerate((real, ours, diff)):
+        sheet.paste(image, (i * (SIZE[0] + 10), 0))
+    path.parent.mkdir(parents=True, exist_ok=True)
+    sheet.save(path)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--run", help="workflow run id to download the real frames from")
+    parser.add_argument("--real", help="folder with the real frames (default <out>/real)")
+    parser.add_argument("--client", help="a mako-client built with --features dev; omit to compare existing frames")
+    parser.add_argument("--scenarios", default=str(ROOT / "crates/mako-difftest/scenarios/1.21.11-shots"))
+    parser.add_argument("--wrapper", default="", help='command that gives the client a display, e.g. "xvfb-run -a"')
+    parser.add_argument("--out", default=str(ROOT / "oracle-compare"), help="gitignored work folder")
+    args = parser.parse_args()
+
+    out = Path(args.out)
+    real_dir = Path(args.real) if args.real else out / "real"
+    ours_dir = out / "ours"
+    if args.run:
+        download(args.run, real_dir)
+    if args.client:
+        render_ours(args.scenarios, args.client, ours_dir, real_dir, args.wrapper)
+
+    rows = []
+    for real_path in sorted(real_dir.glob("*.png")):
+        ours_path = ours_dir / real_path.name
+        if not ours_path.exists():
+            print(f"{real_path.name}: we rendered no frame for it", file=sys.stderr)
+            continue
+        real = Image.open(real_path).convert("RGB")
+        ours = Image.open(ours_path).convert("RGB")
+        if real.size != SIZE or ours.size != SIZE:
+            print(f"{real_path.name}: sizes {real.size} and {ours.size}, expected {SIZE}", file=sys.stderr)
+            continue
+        stem = real_path.stem
+        scenario = stem.split("-")[0]
+        focus = FOCUS.get(stem) or FOCUS.get(scenario) or []
+        for name, box in REGIONS.items():
+            mean, different = measure(real, ours, box)
+            rows.append(
+                {"frame": stem, "region": name, "mean_diff_percent": round(mean, 2),
+                 "pixels_different_percent": round(different, 2), "focus": name in focus}
+            )
+        side_by_side(real, ours, out / "side" / f"{stem}.png")
+
+    if not rows:
+        sys.exit("nothing to compare: need frames of the same name in the real and ours folders")
+    (out / "report.json").write_text(json.dumps(rows, indent=1))
+    print(f"{'frame':44} {'region':14} {'mean diff %':>11} {'pixels off %':>12}")
+    for r in rows:
+        if r["focus"] or r["region"] == "whole frame":
+            mark = "" if r["focus"] else "  (whole)"
+            print(f"{r['frame']:44} {r['region']:14} {r['mean_diff_percent']:11.2f} {r['pixels_different_percent']:12.2f}{mark}")
+    print(f"\nside by side (real | ours | difference x4): {out / 'side'}")
+    print(f"all regions: {out / 'report.json'}")
+
+
+if __name__ == "__main__":
+    main()
