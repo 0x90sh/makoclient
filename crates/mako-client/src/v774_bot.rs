@@ -131,17 +131,6 @@ impl Bot {
     }
 
     fn apply(&mut self, event: PlayEvent) {
-        if self.trace {
-            match &event {
-                PlayEvent::Position(sync) => log::info!("DEBUG recv position {sync:?}"),
-                PlayEvent::EntityMotion(m) => log::info!("DEBUG recv motion {m:?}"),
-                PlayEvent::GameEvent(e) => log::info!("DEBUG recv game event {e:?}"),
-                PlayEvent::Ping(id) => log::info!("DEBUG recv ping {id}"),
-                PlayEvent::ChunkBatch(n) => log::info!("DEBUG recv chunk batch {n}"),
-                PlayEvent::Chunk(c) => log::info!("DEBUG recv chunk {} {}", c.x, c.z),
-                _ => {}
-            }
-        }
         if let PlayEvent::EntityMotion(motion) = &event {
             self.world.entities.set_velocity(motion);
         }
@@ -385,9 +374,6 @@ pub fn run(target: &Target, route: Option<&Route>, seconds: u64, label: &str) ->
 }
 
 fn flush(bot: &mut Bot, sender: &mako_protocol::v774::PlaySender) -> Result<()> {
-    if bot.trace && !bot.outgoing.is_empty() {
-        log::info!("DEBUG flush {:?}", bot.outgoing);
-    }
     for packet in bot.outgoing.drain(..) {
         packet
             .send(sender)
@@ -444,18 +430,6 @@ fn run_tick(
     bot.local
         .advance(TICK.as_secs_f32(), input, &collider, &mut bot.outgoing);
     bot.local.commit_predicted_placements(&mut bot.world);
-    if trace {
-        let at = bot.local.position();
-        log::info!(
-            "DEBUG ticks {:?} sends {:?} vel {:?} chunk {}",
-            bot.local.debug_ticks(),
-            bot.outgoing,
-            bot.local.physics().velocity,
-            bot.world
-                .column((at[0].floor() as i32) >> 4, (at[2].floor() as i32) >> 4)
-                .is_some()
-        );
-    }
     for packet in bot.outgoing.drain(..) {
         packet
             .send(sender)
