@@ -105,6 +105,9 @@ pub struct Draft {
     pub contain: bool,
     /// The background as it came in, before it was framed, so it can be framed again.
     pub background_source: Option<Picture>,
+    /// The file name of the saved theme this draft was opened from. Saving replaces that file, even under a
+    /// new name; `None` saves under a file named after the theme.
+    pub file_id: Option<String>,
 }
 
 impl Default for Draft {
@@ -120,6 +123,7 @@ impl Default for Draft {
             text: None,
             contain: false,
             background_source: None,
+            file_id: None,
         }
     }
 }
@@ -455,6 +459,11 @@ impl Draft {
             background_source: background_picture.clone(),
             picture: background_picture,
             contain: launcher.fit == Some(BackgroundFit::Contain),
+            file_id: path
+                .file_name()
+                .and_then(|name| name.to_str())
+                .filter(|name| mako_mods::active_theme::theme_id_valid(name))
+                .map(str::to_owned),
             figure: picture(
                 Slot::Figure,
                 launcher.art.as_ref().map(|art| art.file.as_str()),
@@ -621,6 +630,7 @@ mod tests {
             text: Some(TEXT_DARK),
             contain: true,
             background_source: None,
+            file_id: None,
         };
         let (bytes, _) = draft.file().unwrap();
         let dir = tempfile::tempdir().unwrap();
@@ -633,6 +643,7 @@ mod tests {
         assert!(opened.figure_left);
         assert_eq!(opened.text, Some(TEXT_DARK));
         assert!(opened.contain);
+        assert_eq!(opened.file_id.as_deref(), Some("night.makotheme"));
         assert_eq!(opened.background_source, opened.picture);
         assert_eq!(opened.picture.unwrap().asset, "background.png");
         assert!(opened.figure.is_some() && opened.logo.is_none());
@@ -673,6 +684,7 @@ mod tests {
             text: Some(TEXT_DARK),
             contain: false,
             background_source: None,
+            file_id: None,
         };
         let (bytes, bundle) = draft.file().unwrap();
         let theme = ModTheme::from_file_bytes(&bytes).unwrap();

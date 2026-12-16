@@ -517,6 +517,13 @@ export component ThemeStudio inherits Rectangle {
                     clicked => { SettingsState.editor-discard(); }
                 }
             }
+            if SettingsState.editor-from-file: VerticalLayout {
+                alignment: center;
+                DialogButton {
+                    label: "Save as new";
+                    clicked => { SettingsState.editor-save-new(SettingsState.editor-name); }
+                }
+            }
             VerticalLayout {
                 alignment: center;
                 DialogButton {
@@ -676,7 +683,9 @@ export component ThemeStudio inherits Rectangle {
                         submitted(text) => { SettingsState.editor-save(text); }
                     }
                     Text {
-                        text: "Saved in the launcher's themes and the game's themes folder. The same name replaces the earlier theme.";
+                        text: SettingsState.editor-from-file
+                            ? "Save theme replaces the theme you opened, also under a new name. Save as new keeps it and adds another."
+                            : "Saved in the launcher's themes and the game's themes folder. The same name replaces the earlier theme.";
                         color: Theme.muted;
                         font-size: 0.8125 * Theme.rem;
                         wrap: word-wrap;
