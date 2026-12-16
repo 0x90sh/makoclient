@@ -11,7 +11,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 
-use mako_mods::active_theme::{self, Choice};
+use mako_mods::active_theme::{self, Choice, Watched};
 use mako_mods::picture_contrast::{Area, Grid, Pick, luminance_of};
 use mako_mods::{ArtSide, BackgroundFit, BackgroundKind, ThemeBundle};
 
@@ -151,6 +151,42 @@ pub struct Loader {
     shown: Option<Arc<Shown>>,
     /// Counts the swaps, so the menus can tell a new theme from the one they cached.
     generation: u64,
+    /// The watch thread's signal that the launcher's choice or the chosen file changed, and the token that keeps
+    /// the thread alive (it ends within a second of the token being dropped).
+    watch: Option<(Receiver<()>, Arc<()>)>,
+}
+
+/// How often the watch thread looks at the launcher's choice and the chosen file.
+const WATCH_EVERY: std::time::Duration = std::time::Duration::from_secs(1);
+
+/// Looks once a second whether the launcher's theme choice or the chosen file changed (the Theme Studio saved,
+/// or another theme was picked) and says so. Reads two small files' metadata and `preferences.json`; never
+/// decodes. Ends when the loader drops its token.
+fn start_watch() -> Option<(Receiver<()>, Arc<()>)> {
+    let dir = active_theme::launcher_config_dir()?;
+    let token = Arc::new(());
+    let alive = Arc::downgrade(&token);
+    let (sender, receiver) = channel();
+    std::thread::Builder::new()
+        .name("launcher-theme-watch".into())
+        .spawn(move || {
+            let mut last = Watched::read(&dir);
+            loop {
+                std::thread::sleep(WATCH_EVERY);
+                if alive.upgrade().is_none() {
+                    return;
+                }
+                let now = Watched::read(&dir);
+                if now != last {
+                    last = now;
+                    if sender.send(()).is_err() {
+                        return;
+                    }
+                }
+            }
+        })
+        .ok()?;
+    Some((receiver, token))
 }
 
 fn bucket(size: (u32, u32)) -> (u32, u32) {
@@ -179,6 +215,19 @@ impl Loader {
     /// Starts a load when the wish changed (on or off, the soft picture, or a window larger than the decoded
     /// one) and hands over a finished load. Call once a frame; it only compares a few numbers when nothing changed.
     pub fn poll(&mut self, want: Want) -> Option<Change> {
+        if want.enabled {
+            if self.watch.is_none() {
+                self.watch = start_watch();
+            }
+            if let Some((signal, _)) = &self.watch
+                && signal.try_recv().is_ok()
+            {
+                // Saved in the Studio or picked in the launcher: decode again; the old theme stays until then.
+                self.asked = None;
+            }
+        } else {
+            self.watch = None;
+        }
         let size = bucket(want.size);
         let grown = self
             .asked

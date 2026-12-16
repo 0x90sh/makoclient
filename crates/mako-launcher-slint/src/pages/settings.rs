@@ -169,6 +169,14 @@ pub fn attach(app: &AppWindow, launcher: Handle, appearance: Arc<Appearance>) {
         let controller = controller.clone();
         move || work(queue, |job| controller.run(job))
     });
+    controller.appearance.watch({
+        let controller = Arc::downgrade(&controller);
+        move |choice| {
+            if let Some(controller) = controller.upgrade() {
+                controller.adopt(&choice);
+            }
+        }
+    });
     let state = app.global::<SettingsState>();
     state.on_refresh({
         let controller = controller.clone();
@@ -558,6 +566,16 @@ impl Controller {
                 app.global::<SettingsState>().set_editor_name("".into());
             });
         }
+    }
+
+    /// A theme choice saved by another process (the pop-out Theme Studio): shown, kept in the launcher state so a
+    /// later save does not undo it, and the theme list read again so a new theme is in the picker.
+    fn adopt(&self, choice: &mako_mods::active_theme::Choice) {
+        if let Ok(mut launcher) = launcher::lock(&self.launcher) {
+            launcher.adopt_look(choice.theme.clone(), choice.match_game);
+        }
+        self.appearance.adopt(choice);
+        self.refresh();
     }
 
     /// Reads the installed themes again (reads files, so only on the worker thread).

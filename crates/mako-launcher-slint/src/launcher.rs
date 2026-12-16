@@ -224,6 +224,13 @@ impl Launcher {
         Ok(())
     }
 
+    /// Takes a theme choice another process saved in `preferences.json` (the pop-out Theme Studio), so the next
+    /// save here keeps it instead of writing the old one back. Nothing is written.
+    pub fn adopt_look(&mut self, theme: Option<String>, match_game: bool) {
+        self.preferences.launcher_theme = theme;
+        self.preferences.match_game_theme = match_game;
+    }
+
     /// Applies one edit to the preferences and saves the result. Nothing is written when nothing changed.
     pub fn change_preferences(
         &mut self,

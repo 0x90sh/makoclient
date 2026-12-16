@@ -12,6 +12,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use mako_launcher_core::preferences::Preferences;
 use mako_launcher_core::servers::game_config_dir;
+use mako_mods::active_theme::{Choice, Watched};
 use mako_mods::{
     GameTheme, LauncherTheme, MAX_FILE_BYTES, THEME_CODE_PREFIX, THEME_FILE_EXTENSION,
     Theme as ModTheme, ThemeBundle,
@@ -29,6 +30,8 @@ const ENV: &str = "MAKO_LAUNCHER_THEME";
 /// How many installed themes the picker lists.
 const MAX_LISTED: usize = 64;
 const MAX_SLUG_CHARS: usize = 32;
+/// How often the window looks for a theme saved or picked by another process.
+const WATCH_EVERY: std::time::Duration = std::time::Duration::from_secs(1);
 
 /// The launcher palette and shape as plain numbers. `Look::default()` is the look compiled into `ui/theme.slint`
 /// (a test compares the two); `Look::from_theme` lays a theme's fields over it.
@@ -664,6 +667,51 @@ impl Appearance {
     /// Shows the chosen theme again, after a preview.
     pub fn restore(&self) {
         self.reload_game_theme();
+    }
+
+    /// Follows changes made outside this window: once a second (on its own thread) it reads the theme choice in
+    /// `preferences.json` and the chosen file's time and size. A choice another process saved (the pop-out
+    /// Theme Studio) goes to `on_choice`, which adopts it; the chosen file written again is shown again. Nothing
+    /// is decoded unless something changed.
+    pub fn watch(self: &Arc<Self>, on_choice: impl Fn(Choice) + Send + 'static) {
+        let appearance = Arc::downgrade(self);
+        let dir = self.config_dir.clone();
+        let _ = std::thread::Builder::new()
+            .name("theme-watch".into())
+            .spawn(move || {
+                let mut last = Watched::read(&dir);
+                loop {
+                    std::thread::sleep(WATCH_EVERY);
+                    let Some(appearance) = appearance.upgrade() else {
+                        return;
+                    };
+                    let now = Watched::read(&dir);
+                    if now == last {
+                        continue;
+                    }
+                    let picked = now.choice != last.choice;
+                    last = now.clone();
+                    let shown = (
+                        appearance
+                            .chosen
+                            .lock()
+                            .ok()
+                            .and_then(|chosen| chosen.clone()),
+                        appearance.match_game.load(Ordering::Acquire),
+                    );
+                    if picked && (now.choice.theme.clone(), now.choice.match_game) != shown {
+                        on_choice(now.choice);
+                    } else if !picked {
+                        appearance.reload_game_theme();
+                    }
+                }
+            });
+    }
+
+    /// Shows a choice that was saved elsewhere, without saving it again.
+    pub fn adopt(&self, choice: &Choice) {
+        self.match_game.store(choice.match_game, Ordering::Release);
+        self.select(choice.theme.as_deref());
     }
 
     /// Installs a theme the editor made and returns its file name. The same name replaces the earlier file.
