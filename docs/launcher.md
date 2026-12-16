@@ -751,3 +751,7 @@ The changelog dialog and the Play page's What's new no longer use a hand-written
 ## Slint launcher: theme cards (2026-12-16)
 
 Settings → Appearance shows the themes as a grid of cards instead of a row of buttons, so any number of themes fits: as many cards side by side as fit at least 10 rem wide each, more rows below. Each card has a small drawing of the launcher in the theme's colours (window, side bar and the accent Play button) with the theme's background picture behind it when it has one, then the name and "by <author>" ("Built in" for Default). The chosen card has an accent border and a check mark. Click or Enter picks a card; the arrow keys pick the next or previous one. The picture is decoded once when the theme list is read, on the worker thread, at most 384x216 (`theme_art::thumbnail`). Screenshot state `--page settings --state appearance`.
+
+## Slint launcher: display scaling (2026-12-16)
+
+`--scale 1.25` (0.5 to 4) draws a screenshot as on a desktop set to that scale: `--size` stays in logical pixels and the picture is the size times the scale. Every page and the dialogs were checked at 1.25x, 1.5x and 2x at 1024x640 and 1920x1080: the layout is the same as at 1x (Slint lays out in logical pixels), text, icons and the logo are drawn at the full resolution, so nothing is blurry. One overlap was found and fixed: at 1024 px the BETA badge and the account chip covered "Settings" in the top bar. The tabs stay centred but move left when the badge and the chip would reach them.

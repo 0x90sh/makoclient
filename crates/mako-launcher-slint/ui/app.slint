@@ -209,8 +209,10 @@ export component AppWindow inherits Window {
             clicked => { root.page = Page.play; }
         }
 
+        // Centred, but moved left when the badge and the account chip would reach it (a narrow window or a long
+        // player name).
         nav := HorizontalLayout {
-            x: (root.width + root.inline - self.preferred-width) / 2;
+            x: min((root.width + root.inline - self.preferred-width) / 2, side.x - 1.5 * Theme.rem - self.preferred-width);
             y: (parent.height - 2.25 * Theme.rem) / 2;
             height: 2.25 * Theme.rem;
             spacing: 0.25 * Theme.rem;
@@ -251,12 +253,11 @@ export component AppWindow inherits Window {
 
         // The badge and the account chip end where the window buttons start (138px) plus the web page's
         // 0.25rem margin and 1rem gap.
-        HorizontalLayout {
-            x: 0;
+        side := HorizontalLayout {
+            x: root.width - 138px - 0.25 * Theme.rem - Theme.rem - self.preferred-width;
             y: (title-bar.height - 2.5 * Theme.rem) / 2;
-            width: root.width - 138px - 0.25 * Theme.rem - Theme.rem;
+            width: self.preferred-width;
             height: 2.5 * Theme.rem;
-            alignment: end;
             spacing: Theme.rem;
 
             if AccountState.env-badge != "": Text {
