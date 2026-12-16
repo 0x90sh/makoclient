@@ -113,6 +113,10 @@ export global SettingsState {
     in-out property <string> editor-text-hex: "#ffd166";
     callback editor-use-slot(int, string);
     callback editor-browse-slot(int);
+    /// Puts the picture on the clipboard (a copied picture, or a copied picture file) into the slot.
+    callback editor-paste-slot(int);
+    /// The slot Ctrl+V pastes into: the one the pointer was last over, the background at first.
+    in-out property <int> editor-paste-target: 0;
     callback editor-clear-slot(int);
     callback editor-figure-side(bool);
     callback editor-text-picked(int);

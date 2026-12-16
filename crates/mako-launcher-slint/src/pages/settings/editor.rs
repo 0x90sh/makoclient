@@ -185,6 +185,69 @@ pub fn load_picture(input: &str, home: Option<&Path>, slot: Slot) -> Result<Pict
     })
 }
 
+/// A picture pasted from the clipboard (RGBA rows) for `slot`: shrunk to fit, a JPEG background when it has no
+/// see-through parts, otherwise a PNG. Call off the main thread.
+pub fn pasted_picture(
+    width: u32,
+    height: u32,
+    rgba: Vec<u8>,
+    slot: Slot,
+) -> Result<Picture, String> {
+    let (bytes, extension) =
+        crate::picture_clean::from_pixels(width, height, rgba, slot == Slot::Background)?;
+    if bytes.len() as u64 > slot.kind().max_bytes() {
+        return Err("That picture is larger than 8 MB, even shrunk to 2560x1440.".into());
+    }
+    Ok(Picture {
+        asset: format!("{}.{extension}", slot.stem()),
+        source: "Pasted picture".into(),
+        bytes,
+    })
+}
+
+/// The file a copied file stands for in clipboard text: a plain path, or the first `file://` line a file
+/// manager puts there (with `%20` and the like decoded). `None` for other text.
+pub fn copied_path(text: &str) -> Option<String> {
+    let line = text
+        .lines()
+        .map(str::trim)
+        .find(|line| !line.is_empty() && !line.starts_with('#'))?;
+    let Some(uri) = line.strip_prefix("file://") else {
+        let looks_like_path = line.starts_with('/')
+            || line.starts_with('~')
+            || line.get(1..3) == Some(":\\")
+            || line.get(1..3) == Some(":/");
+        return looks_like_path.then(|| line.to_owned());
+    };
+    // `file:///home/a.png` or `file://localhost/home/a.png`; on Windows `file:///C:/a.png`.
+    let path = uri.strip_prefix("localhost").unwrap_or(uri);
+    let path = if path.get(2..3) == Some(":") {
+        &path[1..]
+    } else {
+        path
+    };
+    let mut bytes = Vec::with_capacity(path.len());
+    let raw = path.as_bytes();
+    let mut i = 0;
+    while i < raw.len() {
+        if raw[i] == b'%'
+            && let Some(byte) = raw
+                .get(i + 1..i + 3)
+                .and_then(|hex| std::str::from_utf8(hex).ok())
+                .and_then(|hex| u8::from_str_radix(hex, 16).ok())
+        {
+            bytes.push(byte);
+            i += 3;
+        } else {
+            bytes.push(raw[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8(bytes)
+        .ok()
+        .filter(|path| path.starts_with('/') || path.get(1..2) == Some(":"))
+}
+
 impl Draft {
     pub fn slot(&self, slot: Slot) -> Option<&Picture> {
         match slot {
@@ -278,6 +341,37 @@ impl Draft {
 mod tests {
     use super::*;
     use std::io::Cursor;
+
+    #[test]
+    fn a_copied_file_is_found_in_clipboard_text() {
+        assert_eq!(
+            copied_path("file:///home/jan/My%20Pictures/a.png\n").as_deref(),
+            Some("/home/jan/My Pictures/a.png")
+        );
+        assert_eq!(
+            copied_path("# comment\nfile://localhost/tmp/b.jpg").as_deref(),
+            Some("/tmp/b.jpg")
+        );
+        assert_eq!(
+            copied_path("file:///C:/Users/a/c.webp").as_deref(),
+            Some("C:/Users/a/c.webp")
+        );
+        assert_eq!(copied_path("  ~/x.png ").as_deref(), Some("~/x.png"));
+        assert_eq!(copied_path("C:\\x.png").as_deref(), Some("C:\\x.png"));
+        assert_eq!(copied_path("hello there"), None);
+        assert_eq!(copied_path("https://example.com/a.png"), None);
+        assert_eq!(copied_path(""), None);
+    }
+
+    #[test]
+    fn a_pasted_logo_is_a_png_and_a_background_a_jpeg() {
+        let pixels = vec![255u8; 16 * 16 * 4];
+        let logo = pasted_picture(16, 16, pixels.clone(), Slot::Logo).unwrap();
+        assert_eq!(logo.asset, "logo.png");
+        let background = pasted_picture(16, 16, pixels, Slot::Background).unwrap();
+        assert_eq!(background.asset, "background.jpg");
+        assert_eq!(background.source, "Pasted picture");
+    }
 
     fn png() -> Vec<u8> {
         let mut out = Vec::new();
