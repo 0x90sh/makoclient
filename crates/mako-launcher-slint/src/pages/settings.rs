@@ -122,6 +122,34 @@ struct Controller {
     draft: Mutex<Draft>,
 }
 
+/// The picture on the clipboard for `slot`: a copied picture, or a copied picture file (its path in the text).
+/// Reads the clipboard, which can wait on the program that copied: call off the main thread.
+fn pasted(slot: Slot) -> Result<editor::Picture, String> {
+    let mut clipboard =
+        arboard::Clipboard::new().map_err(|_| "The clipboard could not be opened.".to_string())?;
+    if let Ok(image) = clipboard.get_image() {
+        let (width, height) = (
+            u32::try_from(image.width).map_err(|_| "That picture is too large to paste.")?,
+            u32::try_from(image.height).map_err(|_| "That picture is too large to paste.")?,
+        );
+        return editor::pasted_picture(width, height, image.bytes.into_owned(), slot);
+    }
+    clipboard
+        .get_text()
+        .ok()
+        .as_deref()
+        .and_then(editor::copied_path)
+        .map_or_else(
+            || {
+                Err(
+                    "There is no picture on the clipboard. Copy a picture or a picture file first."
+                        .into(),
+                )
+            },
+            |path| editor::load_picture(&path, dirs::home_dir().as_deref(), slot),
+        )
+}
+
 enum Job {
     Refresh { clear_feedback: bool },
     Change(Change),
@@ -132,6 +160,8 @@ enum Job {
 /// What the player did in the Theme Studio.
 enum Edit {
     Picture(Slot, String),
+    /// Ctrl+V or Paste: the picture, or the picture file, on the clipboard.
+    Paste(Slot),
     ClearPicture(Slot),
     FigureLeft(bool),
     Text(Option<u32>),
@@ -328,6 +358,14 @@ pub fn attach(app: &AppWindow, launcher: Handle, appearance: Arc<Appearance>) {
                 .invoke_editor_use_slot(index, path.into());
         });
     });
+    state.on_editor_paste_slot({
+        let controller = controller.clone();
+        move |slot| {
+            if let Some(slot) = Slot::from_index(slot) {
+                controller.edit(Edit::Paste(slot));
+            }
+        }
+    });
     state.on_editor_clear_slot({
         let controller = controller.clone();
         move |slot| {
@@ -454,6 +492,29 @@ impl Controller {
         }
     }
 
+    /// Puts a loaded or pasted picture into the draft and empties the typed path, or shows why it failed.
+    fn take_picture(
+        &self,
+        draft: &mut Draft,
+        slot: Slot,
+        picture: Result<editor::Picture, String>,
+    ) -> bool {
+        match picture {
+            Ok(picture) => {
+                draft.set_slot(slot, Some(picture));
+                let _ = self.window.upgrade_in_event_loop(|app| {
+                    let state = app.global::<SettingsState>();
+                    state.set_editor_input_reset(state.get_editor_input_reset() + 1);
+                });
+                true
+            }
+            Err(message) => {
+                self.show_feedback(TONE_ERROR, &message);
+                false
+            }
+        }
+    }
+
     /// Changes the draft and shows it on the window, or saves it as a theme.
     fn run_edit(&self, edit: Edit) {
         let mut draft = match self.draft.lock() {
@@ -462,18 +523,14 @@ impl Controller {
         };
         match edit {
             Edit::Picture(slot, text) => {
-                match editor::load_picture(&text, dirs::home_dir().as_deref(), slot) {
-                    Ok(picture) => {
-                        draft.set_slot(slot, Some(picture));
-                        let _ = self.window.upgrade_in_event_loop(|app| {
-                            let state = app.global::<SettingsState>();
-                            state.set_editor_input_reset(state.get_editor_input_reset() + 1);
-                        });
-                    }
-                    Err(message) => {
-                        self.show_feedback(TONE_ERROR, &message);
-                        return;
-                    }
+                let picture = editor::load_picture(&text, dirs::home_dir().as_deref(), slot);
+                if !self.take_picture(&mut draft, slot, picture) {
+                    return;
+                }
+            }
+            Edit::Paste(slot) => {
+                if !self.take_picture(&mut draft, slot, pasted(slot)) {
+                    return;
                 }
             }
             Edit::ClearPicture(slot) => draft.set_slot(slot, None),

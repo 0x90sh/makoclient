@@ -33,6 +33,15 @@ component SlotCard inherits Rectangle {
     border-color: Theme.a(Theme.text, 15);
     height: body.preferred-height;
 
+    // Ctrl+V pastes into the slot the pointer was last over.
+    property <bool> hovered: hover.has-hover;
+    changed hovered => {
+        if root.hovered {
+            SettingsState.editor-paste-target = root.slot-index;
+        }
+    }
+    hover := TouchArea { }
+
     body := VerticalLayout {
         padding: Theme.rem;
         spacing: 0.75 * Theme.rem;
@@ -102,6 +111,13 @@ component SlotCard inherits Rectangle {
                     clicked => { SettingsState.editor-clear-slot(root.slot-index); }
                 }
             }
+            VerticalLayout {
+                alignment: center;
+                LinkButton {
+                    label: "Paste";
+                    clicked => { SettingsState.editor-paste-slot(root.slot-index); }
+                }
+            }
             DialogButton {
                 label: "Change…";
                 clicked => { SettingsState.editor-browse-slot(root.slot-index); }
@@ -118,8 +134,15 @@ component SlotCard inherits Rectangle {
             }
             VerticalLayout {
                 alignment: center;
+                paste := LinkButton {
+                    label: "Paste";
+                    clicked => { SettingsState.editor-paste-slot(root.slot-index); }
+                }
+            }
+            VerticalLayout {
+                alignment: center;
                 PathField {
-                    width: root.width - 2 * Theme.rem - browse.width - 0.5 * Theme.rem;
+                    width: root.width - 2 * Theme.rem - browse.width - paste.width - Theme.rem;
                     text <=> root.typed;
                     hint: "or type a path and press Enter";
                     label: root.slot.title + " path";
@@ -309,7 +332,9 @@ export component ThemeStudio inherits Rectangle {
     TouchArea { }
 
     FocusTrap {
+        takes-paste: true;
         escape => { root.close(); }
+        paste => { SettingsState.editor-paste-slot(SettingsState.editor-paste-target); }
 
         // Title, the message line and the actions.
         header := HorizontalLayout {

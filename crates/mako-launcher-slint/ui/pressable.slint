@@ -115,7 +115,10 @@ export component FocusEdge inherits FocusScope {
 export component FocusTrap inherits Rectangle {
     /// False for a dialog whose text field takes the focus itself.
     in property <bool> take-focus: true;
+    /// Ctrl+V outside a text field calls `paste` (the Theme Studio pastes a picture).
+    in property <bool> takes-paste: false;
     callback escape();
+    callback paste();
 
     start := FocusEdge {
         reached => {
@@ -130,6 +133,10 @@ export component FocusTrap inherits Rectangle {
         key-pressed(event) => {
             if event.text == Key.Escape {
                 root.escape();
+                return accept;
+            }
+            if root.takes-paste && (event.modifiers.control || event.modifiers.meta) && (event.text == "v" || event.text == "V") {
+                root.paste();
                 return accept;
             }
             reject

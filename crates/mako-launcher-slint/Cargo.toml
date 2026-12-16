@@ -8,6 +8,8 @@ publish.workspace = true
 
 [dependencies]
 anyhow.workspace = true
+# Ctrl+V in the Theme Studio: a copied picture or picture file.
+arboard.workspace = true
 base64.workspace = true
 dirs = "7"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif"] }
@@ -33,6 +35,9 @@ slint = { version = "1.19.1", default-features = false, features = [
     "software-renderer-path",
     "accessibility",
 ] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+arboard = { workspace = true, features = ["wayland-data-control"] }
 
 [dev-dependencies]
 serde_json.workspace = true
