@@ -49,7 +49,6 @@ pub enum Behaviour {
     Shovel,
     Spark,
     Burst {
-        base: [f32; 3],
         fade: Option<[f32; 3]>,
         flicker: bool,
         trail: bool,
@@ -82,7 +81,7 @@ pub fn sheet_uv(cell: [i32; 2]) -> [f32; 4] {
     [u, v, u + 1.0 / 16.0, v + 1.0 / 16.0]
 }
 
-const TWINKLE_DIM: f32 = 0.25;
+const BURST_FADE_RATE: f32 = 0.2;
 
 fn aged_out(p: &mut Particle) -> bool {
     let old = p.age;
@@ -245,27 +244,16 @@ pub(crate) fn tick(p: &mut Particle, world: &World, boxes: &mut Vec<Aabb>, rng: 
             ground_friction(p);
             !dead
         }
-        Behaviour::Burst {
-            base,
-            fade,
-            flicker,
-            ..
-        } => {
+        Behaviour::Burst { fade, .. } => {
             let dead = aged_out(p);
             let half = p.max_age / 2;
-            p.alpha = if p.age > half {
-                1.0 - (p.age - half) as f32 / p.max_age as f32
-            } else {
-                1.0
-            };
-            if let Some(fade) = fade
-                && p.age > half
-            {
-                let t = ((p.age - half) as f32 / (p.max_age - half).max(1) as f32).min(1.0);
-                p.colour = std::array::from_fn(|i| base[i] + (fade[i] - base[i]) * t);
-            }
-            if flicker && p.age >= p.max_age / 3 && (p.age + p.max_age) / 3 % 2 == 0 {
-                p.alpha *= TWINKLE_DIM;
+            if p.age > half {
+                p.alpha = 1.0 - (p.age - half) as f32 / p.max_age as f32;
+                if let Some(fade) = fade {
+                    for (c, f) in p.colour.iter_mut().zip(fade) {
+                        *c += (f - *c) * BURST_FADE_RATE;
+                    }
+                }
             }
             p.set_index(160 + fade_index(p));
             p.vel[1] -= 0.004;

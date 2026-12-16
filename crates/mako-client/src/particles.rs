@@ -20,7 +20,6 @@ const ANIMATION_CRITICAL: u8 = 4;
 const ANIMATION_MAGIC_CRITICAL: u8 = 5;
 const FIREWORK_VOLUME: f32 = 20.0;
 const FIREWORK_FAR_SQUARED: f64 = 256.0;
-const FIREWORK_TWINKLE_DELAY: u8 = 20;
 const CRITICAL_EMITTER_CAP: usize = 256;
 const OWN_HIT_SLOTS: usize = 4;
 const OWN_HIT_TICKS: u8 = 20;
@@ -157,7 +156,7 @@ pub struct Particles {
     wet: HashMap<i32, bool>,
     eating: HashMap<i32, Eating>,
     cues: Vec<FireworkCue>,
-    delayed: Vec<(u8, FireworkCue)>,
+    delayed: Vec<(u32, FireworkCue)>,
 }
 
 fn block_tint(world: &World, at: [i32; 3], state: BlockState) -> [f32; 3] {
@@ -517,10 +516,12 @@ impl Particles {
             return;
         }
         let explosions = tag.map(firework::explosions).unwrap_or_default();
+        if explosions.is_empty() {
+            return;
+        }
         firework::burst(&mut self.system, at, &explosions);
         let far = (0..3).map(|i| (eye[i] - at[i]).powi(2)).sum::<f64>() >= FIREWORK_FAR_SQUARED;
-        let large = explosions.iter().any(|e| e.shape.is_large());
-        let name = match (large, far) {
+        let name = match (firework::has_large_ball(&explosions), far) {
             (false, false) => "fireworks.blast",
             (false, true) => "fireworks.blast_far",
             (true, false) => "fireworks.largeBlast",
@@ -533,7 +534,7 @@ impl Particles {
             volume: FIREWORK_VOLUME,
             pitch,
         });
-        if explosions.iter().any(|e| e.flicker) {
+        if let Some(delay) = firework::twinkle_delay(&explosions) {
             let cue = FireworkCue {
                 name: if far {
                     "fireworks.twinkle_far"
@@ -542,9 +543,9 @@ impl Particles {
                 },
                 at,
                 volume: FIREWORK_VOLUME,
-                pitch: 1.0,
+                pitch: 0.95 + self.system.rng.unit() as f32 * 0.1,
             };
-            self.delayed.push((FIREWORK_TWINKLE_DELAY, cue));
+            self.delayed.push((delay, cue));
         }
     }
 
@@ -781,6 +782,7 @@ mod tests {
         let world = World::new();
         let tag = rocket_tag(vec![explosion(0, 0)]);
         particles.apply(&firework_event(Some(tag)), [0.0, 70.0, 0.0], &world);
+        particles.tick(&world);
         assert_eq!(particles.system.len(), 98);
         let cues: Vec<_> = particles.drain_cues().collect();
         assert_eq!(cues.len(), 1);
@@ -790,27 +792,41 @@ mod tests {
     }
 
     #[test]
-    fn large_and_distant_bursts_use_their_own_sounds() {
+    fn only_large_balls_use_the_large_blast_and_distance_picks_the_far_sound() {
         let mut particles = Particles::new();
         let world = World::new();
-        let tag = rocket_tag(vec![explosion(1, 0)]);
-        particles.apply(&firework_event(Some(tag.clone())), [0.0, 70.0, 0.0], &world);
-        particles.apply(&firework_event(Some(tag)), [40.0, 70.0, 0.0], &world);
+        let large = rocket_tag(vec![explosion(1, 0)]);
+        let star = rocket_tag(vec![explosion(2, 0)]);
+        particles.apply(
+            &firework_event(Some(large.clone())),
+            [0.0, 70.0, 0.0],
+            &world,
+        );
+        particles.apply(&firework_event(Some(large)), [40.0, 70.0, 0.0], &world);
+        particles.apply(&firework_event(Some(star)), [0.0, 70.0, 0.0], &world);
         let names: Vec<_> = particles.drain_cues().map(|cue| cue.name).collect();
-        assert_eq!(names, ["fireworks.largeBlast", "fireworks.largeBlast_far"]);
+        assert_eq!(
+            names,
+            [
+                "fireworks.largeBlast",
+                "fireworks.largeBlast_far",
+                "fireworks.blast"
+            ]
+        );
     }
 
     #[test]
-    fn a_rocket_without_stars_still_pops_and_a_twinkle_follows_after_a_second() {
+    fn a_rocket_without_stars_makes_nothing_and_a_twinkle_follows_sixteen_ticks_later() {
         let mut particles = Particles::new();
         let world = World::new();
         particles.apply(&firework_event(None), [0.0, 70.0, 0.0], &world);
-        assert_eq!(particles.system.len(), 8);
-        assert_eq!(particles.drain_cues().count(), 1);
+        particles.tick(&world);
+        assert!(particles.system.is_empty());
+        assert_eq!(particles.drain_cues().count(), 0);
         let tag = rocket_tag(vec![explosion(0, 1)]);
         particles.apply(&firework_event(Some(tag)), [0.0, 70.0, 0.0], &world);
         assert_eq!(particles.drain_cues().count(), 1);
-        for _ in 0..19 {
+        for _ in 0..15 {
             particles.tick(&world);
         }
         assert_eq!(particles.drain_cues().count(), 0);

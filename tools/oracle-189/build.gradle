@@ -32,6 +32,8 @@ loom {
 				runDir "run-cinematic"
 			} else if (project.hasProperty("particlePort")) {
 				vmArg "-Dmako.particles.out=${project.particleOut}"
+				vmArg "-Dmako.particles.sample=${project.findProperty('particleSample') ?: '0'}"
+				vmArg "-Dmako.particles.end=${project.findProperty('particleEnd') ?: '47000'}"
 				programArgs "--server", "127.0.0.1", "--port", "${project.particlePort}", "--width", "854", "--height", "480"
 			} else if (project.hasProperty("handProbePort")) {
 				vmArg "-Dmako.hand.out=${project.handProbeOut}"
