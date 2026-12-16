@@ -1,0 +1,385 @@
+//! Replays the 1.21.11 inventory and container scenarios against the traces
+//! recorded from the real client (`tools/oracle-1211`, scenario folder
+//! `1.21.11-inventory`): the same mouse and key actions go through our menu
+//! pointer and click engine, and the click packets must match the real
+//! client's packet for packet. Server packets the real client handled are
+//! applied in the order it saw them.
+
+use std::collections::HashMap;
+use std::error::Error;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use mako_protocol::Packet;
+use mako_protocol::v774::entities::clientbound::{CloseContainer, OpenScreen};
+use mako_protocol::v774::entities::serverbound::ContainerClick;
+use mako_protocol::v774::slot::Slot;
+use mako_protocol::v774::slot::clientbound::{
+    ContainerSetContent, ContainerSetData, ContainerSetSlot, SetCursorItem, SetPlayerInventory,
+};
+use mako_world_v774::InventoryState;
+use mako_world_v774::ItemRegistry;
+use mako_world_v774::menu_click::{Layout, OFFHAND_BUTTON, OUTSIDE};
+use mako_world_v774::menu_pointer::{ClickOp, MenuPointer, build_click, hashed_slot};
+use serde_json::Value;
+
+type Result<T = ()> = std::result::Result<T, Box<dyn Error>>;
+
+const SET: &str = "1.21.11-inventory";
+const KEY_ESCAPE_CLOSE: &str = "escape";
+const GLFW_1: i64 = 49;
+const GLFW_9: i64 = 57;
+const GLFW_F: i64 = 70;
+const GLFW_Q: i64 = 81;
+
+fn dir(kind: &str) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join(kind).join(SET)
+}
+
+fn from_hex(text: &str) -> Result<Vec<u8>> {
+    if !text.len().is_multiple_of(2) {
+        return Err("odd hex length".into());
+    }
+    (0..text.len())
+        .step_by(2)
+        .map(|i| Ok(u8::from_str_radix(&text[i..i + 2], 16)?))
+        .collect()
+}
+
+fn to_hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// A recorded body has no packet id; the decoder wants one.
+fn decode_clientbound<P: Packet>(wire: &str) -> Result<P> {
+    let mut bytes = vec![u8::try_from(P::ID)?];
+    bytes.extend(from_hex(wire)?);
+    Ok(P::decode(&bytes)?)
+}
+
+fn registry(path: &Path) -> Result<(ItemRegistry, HashMap<String, i32>)> {
+    let list: Value = serde_json::from_slice(&fs::read(path)?)?;
+    let mut listing = Vec::new();
+    let mut ids = HashMap::new();
+    for (index, entry) in list.as_array().ok_or("items.json")?.iter().enumerate() {
+        let name = entry["name"].as_str().ok_or("name")?.to_string();
+        if entry["id"].as_i64() != Some(index as i64) {
+            return Err("items.json is not in network id order".into());
+        }
+        let mut components = serde_json::Map::new();
+        if let Some(slot) = entry["equip"].as_str() {
+            components.insert(
+                "minecraft:equippable".into(),
+                serde_json::json!({ "slot": slot }),
+            );
+        }
+        ids.insert(name.clone(), index as i32);
+        listing.push((
+            name,
+            i32::try_from(entry["max"].as_i64().ok_or("max")?)?,
+            components,
+        ));
+    }
+    Ok((ItemRegistry::from_listing(listing), ids))
+}
+
+fn stack(ids: &HashMap<String, i32>, spec: &Value) -> Result<Slot> {
+    let name = spec["item"].as_str().ok_or("item")?;
+    Ok(Slot {
+        count: i32::try_from(spec["count"].as_i64().unwrap_or(1))?,
+        item_id: *ids.get(name).ok_or("unknown item")?,
+        added: Vec::new(),
+        removed: Vec::new(),
+    })
+}
+
+fn initial_inventory(scenario: &Value, ids: &HashMap<String, i32>) -> Result<InventoryState> {
+    let mut inventory = InventoryState::default();
+    for spec in scenario["inventory"].as_array().into_iter().flatten() {
+        inventory.player_slots[9 + spec["slot"].as_u64().ok_or("slot")? as usize] =
+            stack(ids, spec)?;
+    }
+    for spec in scenario["hotbar"].as_array().into_iter().flatten() {
+        inventory.player_slots[36 + spec["slot"].as_u64().ok_or("slot")? as usize] =
+            stack(ids, spec)?;
+    }
+    for spec in scenario["armor"].as_array().into_iter().flatten() {
+        // Armor slots 0 to 3 are feet, legs, chest, head: menu slots 8 down to 5.
+        inventory.player_slots[8 - spec["slot"].as_u64().ok_or("slot")? as usize] =
+            stack(ids, spec)?;
+    }
+    if scenario["offhand"].is_object() {
+        inventory.player_slots[45] = stack(ids, &scenario["offhand"])?;
+    }
+    Ok(inventory)
+}
+
+struct Replay<'a> {
+    items: &'a ItemRegistry,
+    inventory: InventoryState,
+    pointer: MenuPointer,
+}
+
+impl Replay<'_> {
+    fn layout(&self) -> Option<Layout> {
+        Layout::of(&self.inventory)
+    }
+
+    fn container_id(&self) -> i32 {
+        self.inventory.open_container.as_ref().map_or(0, |o| o.id)
+    }
+
+    fn apply_received(&mut self, kind: &str, wire: &str) -> Result {
+        let inventory = &mut self.inventory;
+        match kind {
+            "recv_open_screen" => inventory.open_screen(&decode_clientbound::<OpenScreen>(wire)?),
+            "recv_container_set_content" => {
+                inventory.apply_content(&decode_clientbound::<ContainerSetContent>(wire)?);
+            }
+            "recv_container_set_slot" => {
+                inventory.apply_slot(&decode_clientbound::<ContainerSetSlot>(wire)?);
+            }
+            "recv_set_cursor_item" => {
+                inventory.apply_cursor(&decode_clientbound::<SetCursorItem>(wire)?);
+            }
+            "recv_set_player_inventory" => {
+                inventory.apply_player_inventory(&decode_clientbound::<SetPlayerInventory>(wire)?);
+            }
+            "recv_container_set_data" => {
+                inventory.apply_data(&decode_clientbound::<ContainerSetData>(wire)?);
+            }
+            "recv_container_close" => {
+                let packet = decode_clientbound::<CloseContainer>(wire)?;
+                inventory.close_container(&mako_protocol::v774::entities::clientbound::CloseContainer {
+                    container_id: packet.container_id,
+                });
+                self.pointer.reset();
+            }
+            other => return Err(format!("unhandled {other}").into()),
+        }
+        Ok(())
+    }
+
+    fn slot_id(slot: Option<i64>) -> Result<i16> {
+        Ok(match slot {
+            None => OUTSIDE,
+            Some(-1) => OUTSIDE,
+            Some(slot) => i16::try_from(slot)?,
+        })
+    }
+
+    /// The click packets and close that a scenario action produces.
+    fn action(&mut self, ui: &Value) -> Result<Vec<Sent>> {
+        let Some(layout) = self.layout() else {
+            return Ok(Vec::new());
+        };
+        let mut ops: Vec<ClickOp> = Vec::new();
+        let shift = ui["shift"].as_bool().unwrap_or(false);
+        let button = i8::try_from(ui["button"].as_i64().unwrap_or(0))?;
+        match ui["mouse"].as_str() {
+            Some("press") => {
+                let slot = Self::slot_id(ui["slot"].as_i64())?;
+                ops = self.pointer.press(
+                    &self.inventory,
+                    layout,
+                    slot,
+                    button,
+                    shift,
+                    ui["double"].as_bool().unwrap_or(false),
+                );
+            }
+            Some("drag") => {
+                let slot = Self::slot_id(ui["slot"].as_i64())?;
+                self.pointer
+                    .drag(&self.inventory, self.items, layout, slot);
+            }
+            Some("release") => {
+                let slot = Self::slot_id(ui["slot"].as_i64())?;
+                ops = self
+                    .pointer
+                    .release(&self.inventory, layout, slot, button, shift);
+            }
+            Some(other) => return Err(format!("unknown mouse action {other}").into()),
+            None => {}
+        }
+        if let Some(key) = ui["key"].as_i64() {
+            let hover = ui["hover"].as_i64().map_or(-1, |h| h as i16);
+            let hover = if hover < 0 { -1 } else { hover };
+            let op = match key {
+                GLFW_1..=GLFW_9 => self
+                    .pointer
+                    .key_swap(&self.inventory, hover, (key - GLFW_1) as i8),
+                GLFW_F => self
+                    .pointer
+                    .key_swap(&self.inventory, hover, OFFHAND_BUTTON),
+                GLFW_Q => self.pointer.key_drop(
+                    &self.inventory,
+                    layout,
+                    hover,
+                    ui["ctrl"].as_bool().unwrap_or(false),
+                ),
+                _ => None,
+            };
+            ops.extend(op);
+        }
+        let mut sent = Vec::new();
+        for op in ops {
+            let click = build_click(&mut self.inventory, self.items, Some(layout), &op, hashed_slot);
+            sent.push(Sent::Click(click));
+        }
+        if ui["close"].as_str() == Some(KEY_ESCAPE_CLOSE) {
+            sent.push(Sent::Close(self.container_id()));
+            self.pointer.reset();
+        }
+        Ok(sent)
+    }
+}
+
+#[derive(Debug)]
+enum Sent {
+    Click(ContainerClick),
+    Close(i32),
+}
+
+fn recorded(tick: &Value) -> Result<Vec<Sent>> {
+    let mut out = Vec::new();
+    for p in tick["packets"].as_array().ok_or("packets")? {
+        match p["type"].as_str().ok_or("type")? {
+            "click_window" => {
+                let mut bytes = vec![u8::try_from(ContainerClick::ID)?];
+                bytes.extend(from_hex(p["wire"].as_str().ok_or("wire")?)?);
+                out.push(Sent::Click(ContainerClick::decode(&bytes)?));
+            }
+            "close_window" => out.push(Sent::Close(p["window"].as_i64().unwrap_or(0) as i32)),
+            _ => {}
+        }
+    }
+    Ok(out)
+}
+
+/// The game keeps dragged-over slots in a hash set, so the order of the
+/// add-slot packets is arbitrary: compare each run of them as a group.
+fn canonical(list: Vec<Sent>) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut group: Vec<String> = Vec::new();
+    let flush = |group: &mut Vec<String>, out: &mut Vec<String>| {
+        if !group.is_empty() {
+            group.sort();
+            out.push(format!("drag slots {group:?}"));
+            group.clear();
+        }
+    };
+    for entry in list {
+        match entry {
+            Sent::Click(click) if click.mode == 5 && click.button & 3 == 1 => {
+                group.push(format!("{} {}", click.slot, click.button));
+            }
+            Sent::Click(click) => {
+                flush(&mut group, &mut out);
+                out.push(format!("{click:?}"));
+            }
+            Sent::Close(window) => {
+                flush(&mut group, &mut out);
+                out.push(format!("close {window}"));
+            }
+        }
+    }
+    flush(&mut group, &mut out);
+    out
+}
+
+fn first_click_state(trace: &Value) -> Option<i32> {
+    for tick in trace["ticks"].as_array()?.iter().skip(1) {
+        for p in tick["packets"].as_array()? {
+            if p["type"] == "click_window" {
+                let mut bytes = vec![u8::try_from(ContainerClick::ID).ok()?];
+                bytes.extend(from_hex(p["wire"].as_str()?).ok()?);
+                let click = ContainerClick::decode(&bytes).ok()?;
+                if click.container_id == 0 {
+                    return Some(click.state_id);
+                }
+            }
+        }
+    }
+    None
+}
+
+fn replay(name: &str, items: &ItemRegistry, ids: &HashMap<String, i32>) -> Result<bool> {
+    let scenario: Value = serde_json::from_slice(&fs::read(
+        dir("scenarios").join(format!("{name}.json")),
+    )?)?;
+    let trace_path = dir("traces").join(format!("{}.json", scenario["name"].as_str().ok_or("name")?));
+    let trace: Value = serde_json::from_slice(
+        &fs::read(&trace_path)
+            .map_err(|e| format!("{}: {e}; record it with tools/oracle-1211", trace_path.display()))?,
+    )?;
+    let mut replay = Replay {
+        items,
+        inventory: initial_inventory(&scenario, ids)?,
+        pointer: MenuPointer::new(),
+    };
+    if let Some(state) = first_click_state(&trace) {
+        replay.inventory.player_state_id = state;
+    }
+    let events = scenario["events"].as_array().ok_or("events")?;
+    let mut replayed = true;
+    for tick in trace["ticks"].as_array().ok_or("ticks")?.iter().skip(1) {
+        let number = tick["tick"].as_i64().ok_or("tick")?;
+        for p in tick["packets"].as_array().ok_or("packets")? {
+            let kind = p["type"].as_str().ok_or("type")?;
+            if kind.starts_with("recv_") {
+                replay.apply_received(kind, p["wire"].as_str().ok_or("wire")?)?;
+            }
+        }
+        let mut ours = Vec::new();
+        for event in events.iter().filter(|e| e["tick"].as_i64() == Some(number)) {
+            if replay.layout().is_none() && replay.inventory.open_container.is_some() {
+                replayed = false;
+            }
+            if event["ui"].is_object() {
+                ours.extend(replay.action(&event["ui"])?);
+            }
+        }
+        if replay.layout().is_none() {
+            return Ok(false);
+        }
+        let real = recorded(tick)?;
+        let (ours, real) = (canonical(ours), canonical(real));
+        if ours != real {
+            return Err(format!(
+                "{name} tick {number}:\n  ours {ours:#?}\n  real {real:#?}"
+            )
+            .into());
+        }
+    }
+    Ok(replayed)
+}
+
+#[test]
+fn inventory_and_container_clicks_match_the_real_client() -> Result {
+    let traces = dir("traces");
+    if !traces.join("items.json").exists() {
+        return Err(format!("{} has no traces; record them with tools/oracle-1211", traces.display()).into());
+    }
+    let (items, ids) = registry(&traces.join("items.json"))?;
+    let mut names: Vec<String> = fs::read_dir(dir("scenarios"))?
+        .filter_map(|e| e.ok())
+        .filter_map(|e| e.file_name().to_str().map(str::to_owned))
+        .filter_map(|n| n.strip_suffix(".json").map(str::to_owned))
+        .collect();
+    names.sort();
+    let mut failures = Vec::new();
+    let mut matched = 0;
+    for name in &names {
+        match replay(name, &items, &ids) {
+            Ok(true) => matched += 1,
+            Ok(false) => println!("skipped (menu rules not modelled): {name}"),
+            Err(error) => failures.push(error.to_string()),
+        }
+    }
+    println!("{matched} of {} scenarios replayed packet for packet", names.len());
+    assert!(failures.is_empty(), "{}", failures.join("\n\n"));
+    assert!(matched > 0);
+    let _ = to_hex;
+    Ok(())
+}

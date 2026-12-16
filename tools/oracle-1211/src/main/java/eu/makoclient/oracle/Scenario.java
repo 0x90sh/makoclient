@@ -59,6 +59,10 @@ final class Scenario {
 		boolean container;
 		Ench[] ench = new Ench[0];
 		String name;
+		Integer damage;
+		@SerializedName("custom_name")
+		String customName;
+		boolean unbreakable;
 	}
 
 	static final class Ench {

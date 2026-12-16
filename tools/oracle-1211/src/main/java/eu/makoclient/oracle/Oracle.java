@@ -56,6 +56,8 @@ import net.minecraft.client.player.RemotePlayer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.Holder;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.util.Unit;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -775,6 +777,15 @@ public final class Oracle {
 					.lookupOrThrow(Registries.ENCHANTMENT)
 					.getOrThrow(ResourceKey.create(Registries.ENCHANTMENT, Identifier.parse(ench.id)));
 			stack.enchant(holder, ench.level);
+		}
+		if (spec.damage != null) {
+			stack.setDamageValue(spec.damage);
+		}
+		if (spec.customName != null) {
+			stack.set(DataComponents.CUSTOM_NAME, Component.literal(spec.customName));
+		}
+		if (spec.unbreakable) {
+			stack.set(DataComponents.UNBREAKABLE, Unit.INSTANCE);
 		}
 		return stack;
 	}
@@ -1597,6 +1608,18 @@ public final class Oracle {
 			gson.toJson(list, writer);
 		} catch (IOException e) {
 			throw new IllegalStateException("cannot write " + file, e);
+		}
+		// Enchantments in network id order, for decoding component hashes.
+		var registry = Minecraft.getInstance().level.registryAccess().lookupOrThrow(Registries.ENCHANTMENT);
+		String[] names = new String[registry.size()];
+		for (Enchantment value : registry) {
+			names[registry.getId(value)] = registry.getKey(value).toString();
+		}
+		File enchantments = new File(outDir, "enchantments.json");
+		try (Writer writer = Files.newBufferedWriter(enchantments.toPath(), StandardCharsets.UTF_8)) {
+			gson.toJson(names, writer);
+		} catch (IOException e) {
+			throw new IllegalStateException("cannot write " + enchantments, e);
 		}
 	}
 
