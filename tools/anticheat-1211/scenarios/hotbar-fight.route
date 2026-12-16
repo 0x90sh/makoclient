@@ -1,0 +1,21 @@
+# Switch the hotbar slot between hits.
+# target: follow
+chat /effect clear Bot
+3
+chat /clear Bot
+3
+chat /give Bot iron_sword 1
+3
+chat /give Bot stone 8
+3
+chat /give Bot golden_apple 2
+10
+chat /tp Bot 212.5 67 -40.5 90 0
+40
+repeat 12
+1 slot=0 aim=player
+1 aim=player lclick
+1 slot=1 aim=player
+1 slot=0 aim=player lclick
+4 aim=player
+end

@@ -1,0 +1,9 @@
+# Second client: waits, then sprints at the Bot and hits it with bare hands so the Bot receives knockback.
+chat /effect clear Target
+3
+chat /clear Target
+3
+chat /tp Target 204.5 67 -40.5 -90 0
+200
+150 aim=player forward sprint lclick=10
+150 aim=player forward sprint jump lclick=8

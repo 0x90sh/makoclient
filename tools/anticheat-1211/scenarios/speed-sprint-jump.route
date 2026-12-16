@@ -1,0 +1,10 @@
+# Speed II sprint-jump.
+chat /effect clear Bot
+3
+chat /clear Bot
+3
+chat /effect give Bot minecraft:speed 100000 1 true
+3
+chat /tp Bot 200.5 67 -40.5 -90 0
+30
+100 forward sprint jump
