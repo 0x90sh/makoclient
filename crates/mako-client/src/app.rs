@@ -5442,11 +5442,12 @@ impl App {
 
     fn render_camera(&mut self, dt: f32) -> Camera {
         let mut first = self.camera;
+        first.fov_y = fov::base_radians(first.fov_y, self.mods.visual.custom_fov);
         if self.physics_active() {
             first.fov_y *= self.fov_ease.factor(self.sim.alpha() as f32);
         }
         first.fov_y *= self.view_fov_scale();
-        first.fov_y = self.mods.zoom.apply_fov(first.fov_y, dt);
+        first.fov_y = fov::clamp_view(self.mods.zoom.apply_fov(first.fov_y, dt));
         if let Some(detached) = self.peakstone_camera() {
             first.set_eye(glam::DVec3::new(detached.x, detached.y, detached.z));
             first.yaw = camera_yaw(detached.yaw);
@@ -11383,6 +11384,47 @@ mod tests {
         assert!((view.position.y - feet - SLEEPING_EYE_HEIGHT).abs() < 0.01);
         app.sleeping = None;
         assert!(app.render_camera(0.0).position.y > feet + 1.0);
+    }
+
+    #[test]
+    fn custom_fov_replaces_options_fov_and_zoom_divides_it() {
+        let mut app = zoom_app();
+        let normal = app.render_camera(0.0).fov_y;
+        assert_eq!(normal, app.game_options.fov_radians());
+        let fov_changer = mako_mods::FOV_CHANGER;
+        app.mods.toggle(fov_changer);
+        // The mod alone does nothing until the toggle is on.
+        app.mods.changed();
+        assert_eq!(app.render_camera(0.0).fov_y, normal);
+        for (key, value) in [
+            ("custom_fov", SettingValue::Bool(true)),
+            ("fov", SettingValue::Number(130.0)),
+        ] {
+            assert!(app.mods.config.set_value(fov_changer, key, value));
+        }
+        app.mods.changed();
+        let wide = app.render_camera(0.0).fov_y;
+        assert!((wide - 130.0_f32.to_radians()).abs() < 1e-5, "{wide}");
+        // The Options value is never touched.
+        assert_eq!(app.game_options.fov, 70.0);
+        assert!(!app.game_options.to_text().contains("fov:130"));
+
+        for (key, value) in [
+            ("fov_percent", SettingValue::Number(50.0)),
+            ("scroll", SettingValue::Bool(false)),
+            ("smooth", SettingValue::Bool(false)),
+        ] {
+            assert!(app.mods.config.set_value(mako_mods::ZOOM, key, value));
+        }
+        app.mods.changed();
+        let c = LookTrigger::Key(KeyCode::KeyC);
+        assert!(app.playing_bind(c, true, false, false));
+        assert!((app.render_camera(0.0).fov_y - wide * 0.5).abs() < 1e-5);
+        assert!(app.playing_bind(c, false, false, false));
+
+        assert!(app.mods.toggle(fov_changer));
+        app.mods.changed();
+        assert_eq!(app.render_camera(0.0).fov_y, normal);
     }
 
     #[test]

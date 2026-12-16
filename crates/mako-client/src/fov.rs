@@ -11,6 +11,38 @@ const BOW_NARROWING: f32 = 0.15;
 const WATER_FOV_RATIO: f32 = 60.0 / 70.0;
 const DEATH_FOV_DIVISOR: f32 = 500.0;
 
+pub const CUSTOM_MIN_DEGREES: f32 = 30.0;
+pub const CUSTOM_MAX_DEGREES: f32 = 150.0;
+const CUSTOM_DEFAULT_DEGREES: f32 = 90.0;
+/// The widest vertical view the projection is asked for. Past 180 degrees
+/// the perspective matrix turns inside out.
+const MAX_VIEW_RADIANS: f32 = 170.0 * std::f32::consts::PI / 180.0;
+const MIN_VIEW_RADIANS: f32 = 0.01;
+
+/// The FOV changer's value in degrees, kept in its own range.
+pub fn custom_degrees(degrees: f32) -> f32 {
+    if degrees.is_finite() {
+        degrees.clamp(CUSTOM_MIN_DEGREES, CUSTOM_MAX_DEGREES)
+    } else {
+        CUSTOM_DEFAULT_DEGREES
+    }
+}
+
+/// The FOV before sprint, effect and zoom changes: the mod's when it is on,
+/// else the Options value. Never touches `options.txt`.
+pub fn base_radians(options: f32, custom_degrees_value: Option<f32>) -> f32 {
+    custom_degrees_value.map_or(options, |d| custom_degrees(d).to_radians())
+}
+
+/// Keeps the final vertical FOV a valid projection angle.
+pub fn clamp_view(radians: f32) -> f32 {
+    if radians.is_finite() {
+        radians.clamp(MIN_VIEW_RADIANS, MAX_VIEW_RADIANS)
+    } else {
+        CUSTOM_DEFAULT_DEGREES.to_radians()
+    }
+}
+
 pub fn target(flying: bool, speed: f64, walk_speed: f32, bow_ticks: Option<i32>) -> f32 {
     let mut factor = 1.0f32;
     if flying {
@@ -87,6 +119,27 @@ mod tests {
 
     const BASE_SPEED: f64 = 0.10000000149011612;
     const WALK: f32 = 0.1;
+
+    #[test]
+    fn custom_fov_replaces_the_options_value_and_is_clamped() {
+        let options = 70.0_f32.to_radians();
+        assert_eq!(base_radians(options, None), options);
+        assert!((base_radians(options, Some(130.0)) - 130.0_f32.to_radians()).abs() < 1e-6);
+        assert!((base_radians(options, Some(400.0)) - 150.0_f32.to_radians()).abs() < 1e-6);
+        assert!((base_radians(options, Some(1.0)) - 30.0_f32.to_radians()).abs() < 1e-6);
+        assert_eq!(custom_degrees(f32::INFINITY), 90.0);
+    }
+
+    #[test]
+    fn the_final_view_fov_stays_a_valid_projection() {
+        let wide = clamp_view(150.0_f32.to_radians() * MAX_FACTOR);
+        assert!(wide <= 170.0_f32.to_radians() + 1e-6);
+        assert!(clamp_view(f32::NAN).is_finite());
+        assert!(clamp_view(-1.0) > 0.0);
+        assert_eq!(clamp_view(1.0), 1.0);
+        let proj = glam::Mat4::perspective_rh(wide, 16.0 / 9.0, 0.05, 1000.0);
+        assert!(proj.to_cols_array().iter().all(|v| v.is_finite()));
+    }
 
     #[test]
     fn walking_keeps_the_fov_and_sprinting_widens_it_by_fifteen_percent() {
