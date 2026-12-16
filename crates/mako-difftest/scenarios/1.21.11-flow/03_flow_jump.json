@@ -2,6 +2,7 @@
  "swim": true,
  "fall": true,
  "settle": 2,
+ "free_start": true,
  "probe": [
   [
    0,

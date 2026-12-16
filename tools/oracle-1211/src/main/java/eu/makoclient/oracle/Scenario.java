@@ -26,6 +26,9 @@ final class Scenario {
 	/** Records the gliding and spin attack flags and the nearby rockets each tick. */
 	boolean flight;
 	boolean swim;
+	/** A current moves the player during setup, so the start position is not waited for. */
+	@SerializedName("free_start")
+	boolean freeStart;
 	boolean combat;
 	/** Lists every other serverbound packet by class name too. */
 	@SerializedName("all_packets")
