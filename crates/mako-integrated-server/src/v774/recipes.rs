@@ -6,6 +6,12 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use mako_protocol::v774::containers::SlotDisplay;
+use mako_protocol::v774::recipe_book::{
+    CATEGORY_CRAFTING_BUILDING, CATEGORY_CRAFTING_EQUIPMENT, CATEGORY_CRAFTING_MISC,
+    CATEGORY_CRAFTING_REDSTONE, RecipeBookEntry, RecipeDisplay,
+};
+use mako_protocol::v774::slot::{HolderSet, Slot};
 use mako_world_v774::ItemRegistry;
 use serde::Deserialize;
 
@@ -48,6 +54,8 @@ struct RawRecipe {
     ingredients: Vec<RawIngredient>,
     input: Option<RawIngredient>,
     material: Option<RawIngredient>,
+    category: Option<String>,
+    group: Option<String>,
     result: Option<RawResult>,
 }
 
@@ -64,9 +72,10 @@ enum RawTagEntry {
     Object { id: String },
 }
 
-/// The item ids that fit one ingredient slot, sorted.
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct Ingredient(Arc<[i32]>);
+/// The item ids that fit one ingredient slot, sorted, and how a recipe book
+/// shows the slot.
+#[derive(Debug, Clone, PartialEq)]
+struct Ingredient(Arc<[i32]>, SlotDisplay);
 
 impl Ingredient {
     fn accepts(&self, item_id: i32) -> bool {
@@ -93,6 +102,36 @@ struct Recipe {
     shape: Shape,
     item_id: i32,
     count: i32,
+    entry: RecipeBookEntry,
+}
+
+/// Where a recipe puts its ingredients in the crafting grid: `width` by
+/// `height` cells, row-major; `None` cells stay empty.
+pub struct GridFill<'a> {
+    pub width: usize,
+    pub height: usize,
+    pub cells: Vec<Option<&'a [i32]>>,
+    /// Shapeless recipes take the first free cells in any order.
+    pub shapeless: bool,
+}
+
+impl GridFill<'_> {
+    pub fn fits(&self, grid_width: usize) -> bool {
+        if self.shapeless {
+            self.cells.len() <= grid_width * grid_width
+        } else {
+            self.width <= grid_width && self.height <= grid_width
+        }
+    }
+
+    /// The grid cell (row-major, `grid_width` per row) of ingredient `index`.
+    pub fn cell(&self, index: usize, grid_width: usize) -> usize {
+        if self.shapeless {
+            index
+        } else {
+            (index / self.width) * grid_width + index % self.width
+        }
+    }
 }
 
 /// What a matching recipe makes.
@@ -111,6 +150,8 @@ pub struct RecipeBook {
 
 struct Resolver<'a> {
     items: &'a ItemRegistry,
+    station: SlotDisplay,
+    groups: HashMap<String, i32>,
     read_tag: &'a mut dyn FnMut(&str) -> Option<Vec<u8>>,
     tags: HashMap<String, Arc<[i32]>>,
 }
@@ -128,7 +169,26 @@ impl Resolver<'_> {
         }
         ids.sort_unstable();
         ids.dedup();
-        (!ids.is_empty()).then(|| Ingredient(ids.into()))
+        if ids.is_empty() {
+            return None;
+        }
+        Some(Ingredient(ids.into(), self.display(raw)))
+    }
+
+    fn display(&self, raw: &RawIngredient) -> SlotDisplay {
+        let one = |name: &str| match name.strip_prefix('#') {
+            Some(tag) => Some(SlotDisplay::Tag(tag.to_string())),
+            None => self
+                .items
+                .index(name)
+                .map(|id| SlotDisplay::Item(i32::from(id))),
+        };
+        match raw {
+            RawIngredient::One(name) => one(name).unwrap_or(SlotDisplay::Empty),
+            RawIngredient::Many(names) => {
+                SlotDisplay::Composite(names.iter().filter_map(|name| one(name)).collect())
+            }
+        }
     }
 
     fn entry(&mut self, name: &str, out: &mut Vec<i32>, depth: u32) {
@@ -185,10 +245,58 @@ impl Resolver<'_> {
             },
             _ => return None,
         };
+        let result_display = SlotDisplay::ItemStack(Slot {
+            count: result.count,
+            item_id,
+            ..Slot::empty()
+        });
+        let display = match &shape {
+            Shape::Shaped {
+                width,
+                height,
+                cells,
+            } => RecipeDisplay::Shaped {
+                width: *width as i32,
+                height: *height as i32,
+                ingredients: cells
+                    .iter()
+                    .map(|cell| cell.as_ref().map_or(SlotDisplay::Empty, |i| i.1.clone()))
+                    .collect(),
+                result: result_display,
+                station: self.station.clone(),
+            },
+            Shape::Shapeless(ingredients) => RecipeDisplay::Shapeless {
+                ingredients: ingredients.iter().map(|i| i.1.clone()).collect(),
+                result: result_display,
+                station: self.station.clone(),
+            },
+            Shape::Transmute { input, material } => RecipeDisplay::Shapeless {
+                ingredients: vec![input.1.clone(), material.1.clone()],
+                result: result_display,
+                station: self.station.clone(),
+            },
+        };
+        let requirements = match &shape {
+            Shape::Shaped { cells, .. } => cells.iter().flatten().map(requirement).collect(),
+            Shape::Shapeless(ingredients) => ingredients.iter().map(requirement).collect(),
+            Shape::Transmute { input, material } => vec![requirement(input), requirement(material)],
+        };
+        let group = raw.group.filter(|group| !group.is_empty()).map(|group| {
+            let next = self.groups.len() as i32;
+            *self.groups.entry(group).or_insert(next)
+        });
         Some(Recipe {
             shape,
             item_id,
             count: result.count,
+            entry: RecipeBookEntry {
+                display_id: 0,
+                display,
+                group,
+                category: category_of(raw.category.as_deref()),
+                requirements: Some(requirements),
+                flags: 0,
+            },
         })
     }
 
@@ -224,7 +332,50 @@ impl Resolver<'_> {
     }
 }
 
+fn requirement(ingredient: &Ingredient) -> HolderSet {
+    HolderSet::Ids(ingredient.0.to_vec())
+}
+
+fn category_of(name: Option<&str>) -> i32 {
+    match name {
+        Some("building") => CATEGORY_CRAFTING_BUILDING,
+        Some("redstone") => CATEGORY_CRAFTING_REDSTONE,
+        Some("equipment") => CATEGORY_CRAFTING_EQUIPMENT,
+        _ => CATEGORY_CRAFTING_MISC,
+    }
+}
+
 impl Recipe {
+    fn placement(&self) -> GridFill<'_> {
+        match &self.shape {
+            Shape::Shaped {
+                width,
+                height,
+                cells,
+            } => GridFill {
+                width: *width,
+                height: *height,
+                cells: cells
+                    .iter()
+                    .map(|cell| cell.as_ref().map(|i| &*i.0))
+                    .collect(),
+                shapeless: false,
+            },
+            Shape::Shapeless(ingredients) => GridFill {
+                width: ingredients.len(),
+                height: 1,
+                cells: ingredients.iter().map(|i| Some(&*i.0)).collect(),
+                shapeless: true,
+            },
+            Shape::Transmute { input, material } => GridFill {
+                width: 2,
+                height: 1,
+                cells: vec![Some(&*input.0), Some(&*material.0)],
+                shapeless: true,
+            },
+        }
+    }
+
     /// `Some(source)` when the grid fits; `source` is the cell whose
     /// components the result keeps.
     fn fit(&self, cells: &[Option<i32>], width: usize) -> Option<Option<usize>> {
@@ -352,12 +503,17 @@ impl RecipeBook {
         recipe_files: &[Vec<u8>],
         read_tag: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
     ) -> Self {
+        let station = items
+            .index("minecraft:crafting_table")
+            .map_or(SlotDisplay::Empty, |id| SlotDisplay::Item(i32::from(id)));
         let mut resolver = Resolver {
             items,
+            station,
+            groups: HashMap::new(),
             read_tag,
             tags: HashMap::new(),
         };
-        let recipes = recipe_files
+        let mut recipes: Vec<Recipe> = recipe_files
             .iter()
             .filter_map(|bytes| serde_json::from_slice::<RawRecipe>(bytes).ok())
             .filter(|raw| {
@@ -365,6 +521,9 @@ impl RecipeBook {
             })
             .filter_map(|raw| resolver.recipe(raw))
             .collect();
+        for (index, recipe) in recipes.iter_mut().enumerate() {
+            recipe.entry.display_id = index as i32;
+        }
         Self { recipes }
     }
 
@@ -374,6 +533,23 @@ impl RecipeBook {
 
     pub fn is_empty(&self) -> bool {
         self.recipes.is_empty()
+    }
+
+    /// Every recipe as a recipe book entry, with `flags` on each.
+    pub fn entries(&self, flags: u8) -> Vec<RecipeBookEntry> {
+        self.recipes
+            .iter()
+            .map(|recipe| RecipeBookEntry {
+                flags,
+                ..recipe.entry.clone()
+            })
+            .collect()
+    }
+
+    /// The recipe the book showed under `display_id`.
+    pub fn placement(&self, display_id: i32) -> Option<(GridFill<'_>, &RecipeDisplay)> {
+        let recipe = self.recipes.get(usize::try_from(display_id).ok()?)?;
+        Some((recipe.placement(), &recipe.entry.display))
     }
 
     /// The first recipe that fits the grid (row-major, `width` cells per

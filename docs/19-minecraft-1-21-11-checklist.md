@@ -116,7 +116,7 @@ Update the score when a row changes.
 | Containers: chest, ender chest, hopper, furnace, anvil, enchanting, brewing, smithing (all 1.21.11 menu layouts drawn from the player's jar; loom patterns, map previews, lectern and trading missing; singleplayer chests and barrels) | 🟡 | | |
 | Click modes (pick up, place, shift-click, number keys, drag, double click) | 🟡 | | |
 | Crafting (2x2 and table; shaped, mirrored, shapeless, transmute; result click, shift-click maximum, bucket remainders; special recipes and decorated pots missing) | 🟡 | unit test | |
-| Recipe book | ⬜ | | |
+| Recipe book (crafting book on the inventory and table screens: toggle, category tabs, craftable filter, search, pages, place and shift-place, ghost; vanilla sheet and sprites; no furnace books or unlock rules) | 🟡 | unit test | |
 | Item tooltips (name, enchantments, lore, components) | 🟡 | | |
 | Creative inventory (search, but no vanilla tabs) | 🟡 | | |
 

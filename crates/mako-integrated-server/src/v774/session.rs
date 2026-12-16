@@ -28,6 +28,11 @@ use mako_protocol::v774::nbt::Nbt;
 use mako_protocol::v774::play::clientbound as play_cb;
 use mako_protocol::v774::play::serverbound as play_sb;
 use mako_protocol::v774::play::{BlockPos, GlobalPos, SpawnInfo};
+use mako_protocol::v774::recipe_book::clientbound::{
+    PlaceGhostRecipe, RecipeBookAdd, RecipeBookSettings,
+};
+use mako_protocol::v774::recipe_book::serverbound::{ChangeRecipeBookSettings, SeenRecipe};
+use mako_protocol::v774::recipe_book::{BOOK_SMOKER, BookSetting};
 use mako_protocol::v774::slot::Slot;
 use mako_protocol::v774::slot::clientbound::{
     ContainerSetContent, ContainerSetSlot, SetCursorItem,
@@ -218,6 +223,7 @@ pub struct Session {
     next_teleport: i32,
     inventory: InventoryState,
     crafting: Crafting,
+    book: [BookSetting; 4],
     chest: Option<(i32, BlockKey)>,
     last_chest_id: i32,
     vitals: Vitals,
@@ -250,6 +256,7 @@ impl Session {
             next_teleport: 1,
             inventory: InventoryState::default(),
             crafting: Crafting::default(),
+            book: [BookSetting::default(); 4],
             chest: None,
             last_chest_id: 0,
             vitals: Vitals::new(),
@@ -610,7 +617,21 @@ impl Session {
             spawn: self.spawn_info(world.is_flat()),
             enforces_secure_chat: false,
         })?;
+        self.send_recipe_book(out)?;
         self.spawn_tail(world, out)
+    }
+
+    /// Every crafting recipe is known from the start, like after
+    /// `/recipe give @s *`.
+    fn send_recipe_book(&mut self, out: &mut Output) -> Result<(), SessionError> {
+        if self.config.recipes.is_empty() {
+            return Ok(());
+        }
+        out.send(&RecipeBookSettings { books: self.book })?;
+        out.send(&RecipeBookAdd {
+            entries: self.config.recipes.entries(0),
+            replace: true,
+        })
     }
 
     fn spawn_tail(
@@ -938,6 +959,30 @@ impl Session {
                 }
                 Ok(())
             }
+            play_sb::PlaceRecipe::ID => {
+                let place = play_sb::PlaceRecipe::decode(payload)?;
+                if !self.vitals.dead {
+                    self.place_recipe(&place, out)?;
+                }
+                Ok(())
+            }
+            ChangeRecipeBookSettings::ID => {
+                let change = ChangeRecipeBookSettings::decode(payload)?;
+                let book = usize::try_from(change.book)
+                    .ok()
+                    .filter(|&book| book <= BOOK_SMOKER as usize);
+                if let Some(book) = book {
+                    self.book[book] = BookSetting {
+                        open: change.open,
+                        filtering: change.filtering,
+                    };
+                }
+                Ok(())
+            }
+            SeenRecipe::ID => {
+                SeenRecipe::decode(payload)?;
+                Ok(())
+            }
             CloseContainer::ID => {
                 let close = CloseContainer::decode(payload)?;
                 self.close_container(&close, out)
@@ -994,6 +1039,17 @@ impl Session {
         if changed.is_empty() {
             return Ok(());
         }
+        self.send_menu_changes(changed, out)?;
+        out.send(&SetCursorItem {
+            item: self.inventory.cursor.clone(),
+        })
+    }
+
+    fn send_menu_changes(
+        &mut self,
+        changed: Vec<usize>,
+        out: &mut Output,
+    ) -> Result<(), SessionError> {
         let state_id = self.crafting.bump_state_id(&mut self.inventory);
         for slot in changed {
             out.send(&ContainerSetSlot {
@@ -1003,9 +1059,36 @@ impl Session {
                 item: self.crafting.slot(&self.inventory, slot),
             })?;
         }
-        out.send(&SetCursorItem {
-            item: self.inventory.cursor.clone(),
-        })
+        Ok(())
+    }
+
+    fn place_recipe(
+        &mut self,
+        place: &play_sb::PlaceRecipe,
+        out: &mut Output,
+    ) -> Result<(), SessionError> {
+        if self.chest.is_some() || place.container_id != self.crafting.container_id() {
+            return Ok(());
+        }
+        let Some(outcome) = self.crafting.place_recipe(
+            &mut self.inventory,
+            &self.config.recipes,
+            &self.config.items,
+            place.recipe,
+            place.make_all,
+        ) else {
+            return Ok(());
+        };
+        if !outcome.changes.is_empty() {
+            self.send_menu_changes(outcome.changes, out)?;
+        }
+        if let Some(display) = outcome.ghost {
+            out.send(&PlaceGhostRecipe {
+                container_id: place.container_id,
+                display,
+            })?;
+        }
+        Ok(())
     }
 
     fn send_menu(&mut self, out: &mut Output) -> Result<(), SessionError> {
@@ -3733,6 +3816,121 @@ mod tests {
         assert!(session.inventory().cursor.is_empty());
         assert_eq!(total(&session, log), 7);
         assert_eq!(inventory_content(&out).container_id, 0);
+    }
+
+    #[test]
+    fn joining_sends_the_recipe_book_and_the_empty_settings() {
+        let items = ItemRegistry::from_items_report(CRAFT_ITEMS).unwrap();
+        let files: Vec<Vec<u8>> = CRAFT_RECIPES
+            .iter()
+            .map(|r| r.as_bytes().to_vec())
+            .collect();
+        let config = ServerConfig {
+            items: Arc::new(items.clone()),
+            recipes: Arc::new(RecipeBook::load(&items, &files, &mut |_| None)),
+            ..Default::default()
+        };
+        let mut session = Session::new(config);
+        let mut world = world();
+        let out = join(&mut session, &mut world);
+        let ids = ids(&out);
+        assert!(ids.contains(&RecipeBookSettings::ID));
+        let add = out
+            .own
+            .iter()
+            .find(|p| packet_id(p).unwrap() == RecipeBookAdd::ID)
+            .map(|p| RecipeBookAdd::decode(p).unwrap())
+            .unwrap();
+        assert!(add.replace);
+        assert_eq!(add.entries.len(), CRAFT_RECIPES.len());
+        assert!(
+            !join_without_recipes().contains(&RecipeBookAdd::ID),
+            "no recipes, no book"
+        );
+    }
+
+    fn join_without_recipes() -> Vec<i32> {
+        let mut session = Session::new(ServerConfig::default());
+        let mut world = world();
+        ids(&join(&mut session, &mut world))
+    }
+
+    #[test]
+    fn a_place_recipe_packet_fills_the_grid_and_the_server_answers_with_the_slots() {
+        let (mut session, mut world) = crafting_session();
+        let planks = item(&session, "minecraft:oak_planks");
+        let sticks = item(&session, "minecraft:stick");
+        session.inventory.player_slots[36] = stack(planks, 4);
+        let out = feed(
+            &mut session,
+            &mut world,
+            &play_sb::PlaceRecipe {
+                container_id: 0,
+                recipe: 2,
+                make_all: false,
+            },
+        );
+        let updates = slot_updates(&out);
+        let result = updates.iter().find(|u| u.slot == 0).unwrap();
+        assert_eq!(result.item, stack(sticks, 4));
+        assert!(updates.iter().any(|u| u.slot == 36));
+        assert_eq!(session.inventory().player_slots[1], stack(planks, 1));
+        assert!(!ids(&out).contains(&PlaceGhostRecipe::ID));
+
+        let out = feed(
+            &mut session,
+            &mut world,
+            &play_sb::PlaceRecipe {
+                container_id: 0,
+                recipe: 0,
+                make_all: false,
+            },
+        );
+        assert!(
+            ids(&out).contains(&PlaceGhostRecipe::ID),
+            "the log recipe needs a log the player lacks"
+        );
+        let other = feed(
+            &mut session,
+            &mut world,
+            &play_sb::PlaceRecipe {
+                container_id: 9,
+                recipe: 2,
+                make_all: false,
+            },
+        );
+        assert!(other.own.is_empty(), "another container is ignored");
+    }
+
+    #[test]
+    fn the_book_settings_are_kept_per_book() {
+        let (mut session, mut world) = crafting_session();
+        feed(
+            &mut session,
+            &mut world,
+            &ChangeRecipeBookSettings {
+                book: 0,
+                open: true,
+                filtering: true,
+            },
+        );
+        feed(
+            &mut session,
+            &mut world,
+            &ChangeRecipeBookSettings {
+                book: 9,
+                open: true,
+                filtering: true,
+            },
+        );
+        assert_eq!(
+            session.book[0],
+            BookSetting {
+                open: true,
+                filtering: true
+            }
+        );
+        assert_eq!(session.book[1], BookSetting::default());
     }
 
     #[test]

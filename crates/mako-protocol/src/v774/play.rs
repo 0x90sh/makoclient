@@ -1792,6 +1792,7 @@ pub mod clientbound {
     use super::super::entities::clientbound as entity_cb;
     use super::super::hud::clientbound as hud_cb;
     use super::super::metadata::clientbound as meta_cb;
+    use super::super::recipe_book::clientbound as recipe_book_cb;
     use super::super::slot::clientbound as slot_cb;
 
     #[derive(Debug, Clone, PartialEq)]
@@ -1822,6 +1823,10 @@ pub mod clientbound {
         Cooldown(slot_cb::Cooldown),
         DamageEvent(Box<hud_cb::DamageEvent>),
         DeclareRecipes(Box<containers_cb::DeclareRecipes>),
+        RecipeBookAdd(Box<recipe_book_cb::RecipeBookAdd>),
+        RecipeBookRemove(recipe_book_cb::RecipeBookRemove),
+        RecipeBookSettings(recipe_book_cb::RecipeBookSettings),
+        PlaceGhostRecipe(Box<recipe_book_cb::PlaceGhostRecipe>),
         DeleteChat(hud_cb::DeleteChat),
         Disconnect(Disconnect),
         DisguisedChat(Box<hud_cb::DisguisedChat>),
@@ -1982,6 +1987,25 @@ pub mod clientbound {
                 match containers_cb::DeclareRecipes::decode(payload) {
                     Ok(recipes) => PlayPacket::DeclareRecipes(Box::new(recipes)),
                     Err(_) => PlayPacket::Other(containers_cb::DeclareRecipes::ID),
+                }
+            }
+            // The book only costs the player its recipe list, never the connection.
+            recipe_book_cb::RecipeBookAdd::ID => {
+                match recipe_book_cb::RecipeBookAdd::decode(payload) {
+                    Ok(add) => PlayPacket::RecipeBookAdd(Box::new(add)),
+                    Err(_) => PlayPacket::Other(recipe_book_cb::RecipeBookAdd::ID),
+                }
+            }
+            recipe_book_cb::RecipeBookRemove::ID => {
+                PlayPacket::RecipeBookRemove(recipe_book_cb::RecipeBookRemove::decode(payload)?)
+            }
+            recipe_book_cb::RecipeBookSettings::ID => {
+                PlayPacket::RecipeBookSettings(recipe_book_cb::RecipeBookSettings::decode(payload)?)
+            }
+            recipe_book_cb::PlaceGhostRecipe::ID => {
+                match recipe_book_cb::PlaceGhostRecipe::decode(payload) {
+                    Ok(ghost) => PlayPacket::PlaceGhostRecipe(Box::new(ghost)),
+                    Err(_) => PlayPacket::Other(recipe_book_cb::PlaceGhostRecipe::ID),
                 }
             }
             hud_cb::DeleteChat::ID => PlayPacket::DeleteChat(hud_cb::DeleteChat::decode(payload)?),
