@@ -3,10 +3,10 @@
 //! Titles removes both texts and, with its reset flag, puts the default times back.
 
 use mako_protocol::v774::hud::clientbound::{ClearTitles, SetTitlesAnimation};
-use mako_render::{Ui, Weight, rgba};
+use mako_render::{TextStyle, Ui, Weight, rgba};
 
 use crate::titles::title_alpha;
-use crate::v774_chat::FlatSpan;
+use crate::v774_chat::{FlatSpan, MARK_ITALIC, MARK_OBFUSCATED, MARK_STRIKE, MARK_UNDERLINE};
 
 const TICKS_PER_SECOND: f32 = 20.0;
 const DEFAULT_FADE_IN: i32 = 10;
@@ -119,6 +119,33 @@ impl Titles {
 
     fn line(ui: &mut Ui, cx: f32, y: f32, spans: &[FlatSpan], scale: f32, alpha: f32) {
         let size = TEXT_SIZE * scale;
+        if ui.has_mc_font() {
+            // The game's own bitmap font, with its drop shadow and marks.
+            let style = |span: &FlatSpan| TextStyle {
+                bold: span.bold,
+                italic: span.marks & MARK_ITALIC != 0,
+                underline: span.marks & MARK_UNDERLINE != 0,
+                strike: span.marks & MARK_STRIKE != 0,
+                obfuscated: span.marks & MARK_OBFUSCATED != 0,
+                shadow: true,
+            };
+            let total: f32 = spans
+                .iter()
+                .map(|s| ui.mc_text_width(&s.text, size, style(s)))
+                .sum();
+            let mut pen = cx - (total / 2.0).floor();
+            for span in spans {
+                pen += ui.mc_text(
+                    pen,
+                    y,
+                    &span.text,
+                    size,
+                    rgba(span.color, alpha),
+                    style(span),
+                );
+            }
+            return;
+        }
         let weight = |bold: bool| {
             if bold {
                 Weight::SemiBold
@@ -157,6 +184,7 @@ mod tests {
             text: text.to_string(),
             color: 0xffffff,
             bold: false,
+            marks: 0,
             events: None,
         }]
     }
