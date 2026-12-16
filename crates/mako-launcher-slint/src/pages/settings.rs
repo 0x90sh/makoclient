@@ -18,9 +18,9 @@ use mako_launcher_core::update::Channel;
 use mako_launcher_core::versions;
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel, Weak};
 
-use crate::appearance::{Appearance, ThemeEntry};
+use crate::appearance::{Appearance, Preview, ThemeEntry, Thumb};
 use crate::launcher::{self, Handle};
-use crate::ui::{AppWindow, SettingsState};
+use crate::ui::{AppWindow, SettingsState, ThemeCard};
 use editor::Draft;
 use model::{Change, Model};
 
@@ -571,11 +571,31 @@ fn apply(app: &AppWindow, model: &Model, with_name: bool) {
     let game = versions::find(&model.game_version).map_or(model.game_version.as_str(), |v| v.name);
     state.set_game_version(game.into());
     state.set_theme_labels(strings(model.theme_labels.iter().map(String::as_str)));
+    state.set_theme_cards(ModelRc::new(VecModel::from(
+        model.theme_cards.iter().map(card).collect::<Vec<_>>(),
+    )));
     state.set_theme_index(index(model.theme_index));
     state.set_theme_detail(model.theme_detail.as_str().into());
     state.set_light_launcher(model.light_launcher);
     state.set_match_game_theme(model.match_game_theme);
     state.set_sound_volume(i32::from(model.sound_volume));
+}
+
+fn card(card: &model::ThemeCard) -> ThemeCard {
+    let preview = &card.preview;
+    ThemeCard {
+        name: card.name.as_str().into(),
+        byline: card.byline.as_str().into(),
+        bg: slint::Color::from_argb_encoded(0xff00_0000 | preview.bg),
+        surface: slint::Color::from_argb_encoded(0xff00_0000 | preview.surface),
+        accent: slint::Color::from_argb_encoded(0xff00_0000 | preview.accent),
+        has_thumb: preview.thumb.is_some(),
+        thumb: preview
+            .thumb
+            .as_ref()
+            .map(|thumb| slint::Image::from_rgba8(thumb.0.clone()))
+            .unwrap_or_default(),
+    }
 }
 
 fn strings<'a>(items: impl Iterator<Item = &'a str>) -> ModelRc<SharedString> {
@@ -586,6 +606,25 @@ fn strings<'a>(items: impl Iterator<Item = &'a str>) -> ModelRc<SharedString> {
 
 fn index(value: usize) -> i32 {
     i32::try_from(value).unwrap_or(0)
+}
+
+/// A drawn stand-in for a theme's background picture: a pink sky over a dark hill.
+fn fixture_thumb() -> slint::SharedPixelBuffer<slint::Rgba8Pixel> {
+    let (width, height) = (384u32, 216u32);
+    let mut pixels = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::new(width, height);
+    let bytes = pixels.make_mut_slice();
+    for (i, pixel) in bytes.iter_mut().enumerate() {
+        let i = u32::try_from(i).unwrap_or(0);
+        let (x, y) = (i % width, i / width);
+        let hill = height * 2 / 3 + (x * 7 % 40) / 4;
+        let shade = u8::try_from(y * 120 / height).unwrap_or(0);
+        *pixel = if y > hill {
+            slint::Rgba8Pixel::new(40, 26, 34, 255)
+        } else {
+            slint::Rgba8Pixel::new(250 - shade, 180 - shade, 205 - shade / 2, 255)
+        };
+    }
+    pixels
 }
 
 /// A fixed state for `--screenshot --page settings --state <name>`.
@@ -654,12 +693,24 @@ pub fn fixture(app: &AppWindow, name: &str) -> Result<()> {
             name: "Sakura Garden".into(),
             author: Some("Mako".into()),
             tags: vec!["nature".into(), "cute".into()],
+            preview: Preview {
+                bg: 0x1b1216,
+                surface: 0x2a1c22,
+                accent: 0xf2a7c3,
+                thumb: Some(Thumb(fixture_thumb())),
+            },
         },
         ThemeEntry {
             id: "deep-night.makotheme".into(),
             name: "Deep Night".into(),
             author: None,
             tags: vec!["dark".into(), "minimal".into()],
+            preview: Preview {
+                bg: 0x05060a,
+                surface: 0x10131c,
+                accent: 0x8b7bff,
+                thumb: None,
+            },
         },
     ];
     let model = Model::build(&preferences, &saved, &themes);
