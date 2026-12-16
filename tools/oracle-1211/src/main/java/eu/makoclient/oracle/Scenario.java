@@ -42,6 +42,8 @@ final class Scenario {
 	List<Step> steps = new ArrayList<>();
 	List<Target> entities = new ArrayList<>();
 	Mount mount;
+	/** Server commands run when the scenario ends, to remove boss bars, scoreboards and the like. */
+	List<String> cleanup = new ArrayList<>();
 
 	static final class Start {
 		double x;
@@ -97,6 +99,8 @@ final class Scenario {
 		/** The integrated server replaces this block, normally to break it without client input. */
 		@SerializedName("server_block")
 		ServerBlock serverBlock;
+		/** Vanilla commands run on the integrated server at this tick, such as "effect give @p minecraft:poison 1000". */
+		List<String> commands = new ArrayList<>();
 	}
 
 	static final class ServerBlock {
@@ -167,6 +171,13 @@ final class Scenario {
 		double[] velocity;
 		Integer slot;
 		Integer input;
+		/**
+		 * Saves the real client's frame as screenshots/{scenario}-{name}.png on the last tick of this
+		 * step, so the step's length is how long the state has to settle.
+		 */
+		String screenshot;
+		/** Holds the player list key (Tab) during this step. */
+		boolean tab;
 	}
 
 	void validate(String file) {
@@ -266,6 +277,9 @@ final class Scenario {
 			if (step.input != null && (step.input < 0 || step.input > 127)) {
 				throw new IllegalStateException(file + ": step input bitmask needs 0..127");
 			}
+			if (step.screenshot != null && !step.screenshot.matches("[a-z0-9_-]+")) {
+				throw new IllegalStateException(file + ": screenshot names use a-z, 0-9, _ and -");
+			}
 			if (step.slot != null && (step.slot < 0 || step.slot > 8)) {
 				throw new IllegalStateException(file + ": step slot needs 0..8");
 			}
@@ -292,6 +306,27 @@ final class Scenario {
 		}
 		for (Step step : steps) {
 			if (step.keys.matches(".*[UV].*")) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/** The screenshot name asked for on this tick, which is the last tick of its step, or null. */
+	String screenshotAt(int tick) {
+		int remaining = tick;
+		for (Step step : steps) {
+			if (remaining < step.ticks) {
+				return remaining == step.ticks - 1 ? step.screenshot : null;
+			}
+			remaining -= step.ticks;
+		}
+		return null;
+	}
+
+	boolean hasScreenshots() {
+		for (Step step : steps) {
+			if (step.screenshot != null) {
 				return true;
 			}
 		}

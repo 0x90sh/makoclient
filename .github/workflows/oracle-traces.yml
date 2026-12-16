@@ -14,6 +14,10 @@ on:
       scenarios:
         description: Scenario folder in the repo, for example crates/mako-difftest/scenarios/1.8.9-new
         required: true
+      screenshots:
+        description: Also save the real 1.21.11 client's frames (854x480, GUI scale 2) for scenario steps with a screenshot name. They go into the artifact only and are never committed
+        type: boolean
+        default: false
       chat_items:
         description: Also record the probe fixtures (chat-show-item.json, tooltips-189.json, render-range-189.json)
         type: boolean
@@ -42,6 +46,7 @@ jobs:
         env:
           SCENARIOS: ${{ inputs.scenarios }}
           CHAT_ITEMS: ${{ inputs.chat_items }}
+          SHOTS: ${{ inputs.screenshots }}
           ORACLE: ${{ inputs.oracle }}
         run: |
           set -o pipefail
@@ -60,15 +65,24 @@ jobs:
           mkdir -p "$out"
           extra=()
           if [ "$CHAT_ITEMS" = "true" ]; then extra+=("-PchatItemOut=$out"); fi
+          if [ "$SHOTS" = "true" ]; then
+            [ "$ORACLE" = "oracle-1211" ] || { echo "screenshots only work with oracle-1211"; exit 1; }
+            extra+=("-PoracleShots=true")
+          fi
           cd "tools/$ORACLE"
           xvfb-run -a -s "-screen 0 1280x720x24" timeout 3600 ./gradlew --no-daemon runClient \
             -PoracleScenarios="$root/$SCENARIOS" -PoracleOut="$out" "${extra[@]}" 2>&1 | tee "$out/oracle.log" | tail -n 40
           ls -la "$out"
           if grep -q "FAILED" "$out/oracle.log"; then echo "a scenario failed"; exit 1; fi
           ls "$out"/*.json >/dev/null 2>&1 || { echo "no traces written"; exit 1; }
+          if [ "$SHOTS" = "true" ]; then
+            ls "$out"/screenshots/*.png >/dev/null 2>&1 || { echo "no screenshots written"; exit 1; }
+            ls -la "$out/screenshots"
+          fi
       - uses: actions/upload-artifact@v7
         if: always()
         with:
+          # Screenshots show Mojang textures: this artifact is the only place they go.
           name: oracle-traces-${{ github.run_id }}
           path: oracle-traces/
           retention-days: 7

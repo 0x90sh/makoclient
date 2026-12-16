@@ -21,11 +21,14 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Options;
+import net.minecraft.client.ParticleStatus;
+import net.minecraft.client.Screenshot;
 import net.minecraft.client.gui.screens.inventory.AbstractSignEditScreen;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.player.RemotePlayer;
@@ -137,6 +140,10 @@ public final class Oracle {
 	private final List<Entity> serverMobs = new CopyOnWriteArrayList<>();
 	private Vec3 motionAfterPacket;
 	private int interactionSequence;
+	private final boolean shots = Boolean.getBoolean("mako.oracle.shots");
+	private String pendingShot;
+	private Set<String> shotsBefore;
+	private int shotWait;
 
 	public static Oracle get() {
 		return INSTANCE;
@@ -175,6 +182,10 @@ public final class Oracle {
 						overworld.getGameRules().set(GameRules.SPAWN_MOBS, false, server);
 						overworld.getGameRules().set(GameRules.ADVANCE_TIME, false, server);
 						overworld.setDayTime(6000L);
+						if (shots) {
+							server.getCommands().performPrefixedCommand(server.createCommandSourceStack(), "gamerule advance_weather false");
+							server.getCommands().performPrefixedCommand(server.createCommandSourceStack(), "weather clear 1000000");
+						}
 					});
 					next(mc);
 				}
@@ -186,6 +197,10 @@ public final class Oracle {
 				pinRotation(mc);
 				break;
 			case RUN:
+				if (tick >= scenario.totalTicks()) {
+					releaseKeys(mc);
+					break;
+				}
 				runEvents(mc);
 				applyInput(mc, scenario.inputAt(tick));
 				capturing = true;
@@ -200,6 +215,7 @@ public final class Oracle {
 		if (!enabled) {
 			return;
 		}
+		collectShot(mc);
 		switch (phase) {
 			case WAIT_SETUP:
 				clearServerEntities(mc);
@@ -257,6 +273,15 @@ public final class Oracle {
 				}
 				break;
 			case RUN:
+				if (tick >= scenario.totalTicks()) {
+					// Every tick is recorded; the last screenshot may still be on its way to disk.
+					if (pendingShot == null) {
+						finishScenario(mc);
+					} else if (++shotWait > 200) {
+						fail(mc, "screenshot " + pendingShot + " was not saved");
+					}
+					break;
+				}
 				if (!mc.player.isAlive()) {
 					fail(mc, "player died");
 					break;
@@ -310,21 +335,88 @@ public final class Oracle {
 				tick++;
 				packets = new ArrayList<>();
 				capturing = tick < scenario.totalTicks();
-				if (tick >= scenario.totalTicks()) {
-					releaseKeys(mc);
-					if (mc.screen != null) {
-						mc.player.closeContainer();
+				if (shots) {
+					String shot = scenario.screenshotAt(tick - 1);
+					if (shot != null) {
+						takeShot(mc, scenario.name + "-" + shot);
 					}
-					removeTargets(mc);
-					removeMount(mc);
-					serverMobs.clear();
-					write();
-					next(mc);
+				}
+				if (tick >= scenario.totalTicks() && pendingShot == null) {
+					finishScenario(mc);
+				} else if (tick >= scenario.totalTicks()) {
+					shotWait = 0;
 				}
 				break;
 			default:
 				break;
 		}
+	}
+
+	private void finishScenario(Minecraft mc) {
+		releaseKeys(mc);
+		if (mc.screen != null) {
+			mc.player.closeContainer();
+		}
+		removeTargets(mc);
+		removeMount(mc);
+		serverMobs.clear();
+		if (!scenario.cleanup.isEmpty()) {
+			runCommands(mc, scenario.cleanup);
+		}
+		write();
+		next(mc);
+	}
+
+	/** Runs vanilla commands on the integrated server as the console, so targets are written @p or @a. */
+	private void runCommands(Minecraft mc, List<String> commands) {
+		IntegratedServer server = mc.getSingleplayerServer();
+		List<String> copy = new ArrayList<>(commands);
+		server.execute(() -> {
+			for (String command : copy) {
+				server.getCommands().performPrefixedCommand(server.createCommandSourceStack(), command);
+			}
+		});
+	}
+
+	/** Asks the game to save its current frame with its normal screenshot function. */
+	private void takeShot(Minecraft mc, String name) {
+		File dir = new File(mc.gameDirectory, "screenshots");
+		shotsBefore = pngNames(dir);
+		pendingShot = name;
+		Screenshot.grab(mc.gameDirectory, mc.getMainRenderTarget(), message -> { });
+		log("screenshot " + name);
+	}
+
+	/** Moves the file the game wrote (it saves on another thread, under a timestamp name) into the output folder. */
+	private void collectShot(Minecraft mc) {
+		if (pendingShot == null) {
+			return;
+		}
+		File dir = new File(mc.gameDirectory, "screenshots");
+		for (String name : pngNames(dir)) {
+			if (shotsBefore.contains(name)) {
+				continue;
+			}
+			File from = new File(dir, name);
+			File to = new File(new File(outDir, "screenshots"), pendingShot + ".png");
+			to.getParentFile().mkdirs();
+			try {
+				Files.move(from.toPath(), to.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+			} catch (IOException e) {
+				continue;
+			}
+			pendingShot = null;
+			return;
+		}
+	}
+
+	private static Set<String> pngNames(File dir) {
+		Set<String> names = new java.util.HashSet<>();
+		String[] listed = dir.list((d, n) -> n.endsWith(".png"));
+		if (listed != null) {
+			names.addAll(Arrays.asList(listed));
+		}
+		return names;
 	}
 
 	private static String stateId(BlockState state) {
@@ -393,6 +485,13 @@ public final class Oracle {
 		Options options = mc.options;
 		options.pauseOnLostFocus = false;
 		options.getSoundSourceOptionInstance(SoundSource.MASTER).set(0.0);
+		if (shots) {
+			// Fixed look for screenshots: GUI scale 2, FOV 70, minimal particles, no view bobbing.
+			options.guiScale().set(2);
+			options.fov().set(70);
+			options.particles().set(ParticleStatus.MINIMAL);
+			options.bobView().set(false);
+		}
 		File saves = new File(mc.gameDirectory, "saves/" + WORLD);
 		deleteTree(saves);
 		LevelSettings info = new LevelSettings(WORLD, GameType.SURVIVAL, false, Difficulty.NORMAL, true,
@@ -556,6 +655,9 @@ public final class Oracle {
 				continue;
 			}
 			IntegratedServer server = mc.getSingleplayerServer();
+			if (!event.commands.isEmpty()) {
+				runCommands(mc, event.commands);
+			}
 			if (event.velocity != null) {
 				double[] v = event.velocity;
 				mc.player.setDeltaMovement(v[0], v[1], v[2]);
@@ -902,6 +1004,7 @@ public final class Oracle {
 		o.keySprint.setDown(input.sprint);
 		o.keyAttack.setDown(input.attackHeld);
 		o.keyUse.setDown(input.useHeld);
+		o.keyPlayerList.setDown(input.tab);
 		if (input.useClick) {
 			KeyMapping.click(o.keyUse.getDefaultKey());
 		}
