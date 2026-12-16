@@ -1,0 +1,95 @@
+{
+ "name": "mobs",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 10.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -6
+   ],
+   "to": [
+    8,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:husk -5 4 6.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f]}",
+    "summon minecraft:wither_skeleton -2.5 4 6.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f]}",
+    "summon minecraft:creeper 0.5 4 6.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f]}",
+    "summon minecraft:spider 3 4 6.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f]}",
+    "summon minecraft:pig 5.5 4 6.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f]}"
+   ]
+  },
+  {
+   "tick": 24,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:cow -5 4 6.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f]}",
+    "summon minecraft:sheep -2.5 4 6.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],Color:0b}",
+    "summon minecraft:chicken 0.5 4 6.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f]}",
+    "summon minecraft:enderman 3 4 6.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f]}",
+    "summon minecraft:iron_golem 6 4 6.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f]}"
+   ]
+  },
+  {
+   "tick": 48,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:armor_stand -4 4 6.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f]}",
+    "summon minecraft:villager -1.5 4 6.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],VillagerData:{profession:\"minecraft:none\",type:\"minecraft:plains\",level:1}}",
+    "summon minecraft:witch 1 4 6.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f]}",
+    "summon minecraft:husk 3.5 4 6.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],IsBaby:1b}",
+    "summon minecraft:slime 6 4 6.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],Size:1}"
+   ]
+  },
+  {
+   "tick": 72,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:husk -4 4 6.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],equipment:{head:{id:\"minecraft:iron_helmet\"},chest:{id:\"minecraft:diamond_chestplate\"},legs:{id:\"minecraft:golden_leggings\"},feet:{id:\"minecraft:iron_boots\"},mainhand:{id:\"minecraft:iron_sword\"}}}",
+    "summon minecraft:mannequin -1.5 4 6.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],hide_description:1b}",
+    "summon minecraft:mannequin 1.5 4 6.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],hide_description:1b,pose:\"crouching\"}",
+    "summon minecraft:armor_stand 4.5 4 6.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],equipment:{head:{id:\"minecraft:iron_helmet\"},chest:{id:\"minecraft:diamond_chestplate\"},legs:{id:\"minecraft:golden_leggings\"},feet:{id:\"minecraft:iron_boots\"},mainhand:{id:\"minecraft:iron_sword\"}}}"
+   ]
+  }
+ ],
+ "cleanup": [
+  "tp @e[type=!minecraft:player] 0 -60 0"
+ ],
+ "steps": [
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "a"
+  },
+  {
+   "ticks": 24,
+   "keys": "",
+   "screenshot": "b"
+  },
+  {
+   "ticks": 24,
+   "keys": "",
+   "screenshot": "c"
+  },
+  {
+   "ticks": 24,
+   "keys": "",
+   "screenshot": "d"
+  }
+ ]
+}
