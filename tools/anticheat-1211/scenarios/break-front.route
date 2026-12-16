@@ -1,0 +1,15 @@
+# Break a stone wall in front with a pickaxe: upper row, then lower row.
+chat /effect clear Bot
+3
+chat /clear Bot
+3
+chat /fill 203 67 170 203 69 172 stone
+3
+chat /give Bot iron_pickaxe 1
+10
+chat /tp Bot 201.5 67 171.5 -90 0
+40
+1 slot=0
+60 lhold
+1 pitch=25
+60 lhold

@@ -1,0 +1,11 @@
+# Sprint toward the attacker while receiving knockback.
+# target: attack
+chat /effect clear Bot
+3
+chat /clear Bot
+3
+chat /effect give Bot minecraft:resistance 100000 4 true
+3
+chat /tp Bot 212.5 67 -40.5 90 0
+190
+300 aim=player forward sprint

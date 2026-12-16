@@ -1,0 +1,10 @@
+# Sprint-jump up and down the stairs.
+chat /effect clear Bot
+3
+chat /clear Bot
+3
+chat /tp Bot 200.5 67 0.5 -90 0
+30
+80 forward sprint jump
+5 yaw=90
+80 forward sprint jump

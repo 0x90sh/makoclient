@@ -129,9 +129,9 @@ Update the score when a row changes.
 | Hearts (absorption, poison, wither, frozen, hardcore, damage blink) and hunger effect food bar | 🟡 | unit tests; priorities from the wiki (poison over wither over absorption over freezing; freezing leaves absorption hearts alone), regeneration wave added 2026-12-16; blink timing and shake not yet compared with the real client (the oracle records traces, not screenshots) | |
 | Armour bar (from the armour attribute), air bubbles, effect icons (two rows, expiry blink, ambient without blink) | 🟡 | unit tests; neutral effects (glowing, omens) now sit in the lower row as on the wiki; expiry blink curve not documented on the wiki and not yet compared with the real client | |
 | XP bar and level | ✅ | | |
-| Chat (font, colours, fade, input, signed chat, chat types, Delete Chat) | 🟡 | colours, bold, italic, underline and strikethrough (JSON and `§` codes, colour code clears formats) have unit tests; still missing: the vanilla pixel font (1.21.11 HUD text uses the stand-in TTF), obfuscated text; no real-client comparison yet | |
+| Chat (font, colours, fade, input, signed chat, chat types, Delete Chat) | 🟡 | colours, bold, italic, underline and strikethrough (JSON and `§` codes, colour code clears formats) have unit tests; text is drawn with the game font read from the player's files (stand-in TTF only when the files cannot be read; shadow, bold, italic, underline, strikethrough, obfuscated have unit tests); not yet checked in a live chat screenshot (the harness cannot type into the chat box); no real-client comparison yet | |
 | Chat hover and click events (`hover_event` show_text, show_item, show_entity; `click_event` open_url with the confirm prompt, run_command, suggest_command, copy_to_clipboard; older camelCase spellings; change_page, show_dialog and custom ignored) | ✅ | unit tests | |
-| Debug screen F3 | 🟡 | | |
+| Debug screen F3 | 🟡 | Text is in the game font (checked in a headless run on 2026-12-16) | |
 | Held item name above the hotbar (rarity colours, custom and potion names; no italics) | ✅ | unit tests | |
 | Titles and action bar | 🟡 | | |
 | Boss bars (Boss Event packet; colours, notches, 100 ms ease; darken/fog flags ignored) | 🟡 | | |

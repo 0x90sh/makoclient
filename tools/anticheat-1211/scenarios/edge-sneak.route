@@ -1,0 +1,15 @@
+# Sneak to every edge of a raised platform, then walk off it.
+chat /effect clear Bot
+3
+chat /clear Bot
+3
+chat /tp Bot 203.5 68 20.5 -90 0
+30
+60 forward sneak
+20 sneak
+60 back sneak
+30 left sneak
+30 forward left sneak
+30 right sneak
+20 back right sneak
+25 forward sprint

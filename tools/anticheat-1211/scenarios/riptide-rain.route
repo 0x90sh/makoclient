@@ -1,0 +1,18 @@
+# Charge a riptide trident in the rain on dry ground and launch.
+chat /effect clear Bot
+3
+chat /clear Bot
+3
+chat /give Bot trident[enchantments={riptide:1}] 1
+10
+chat /weather rain
+10
+chat /tp Bot 204.5 67 -90.5 -90 -10
+40
+1 slot=0
+repeat 3
+14 rhold
+40
+end
+chat /weather clear
+10

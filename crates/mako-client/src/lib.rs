@@ -136,6 +136,7 @@ mod turn_trace;
 mod ui_style;
 mod unicode_font;
 mod v774_bob;
+mod v774_bot;
 mod v774_chat;
 mod v774_chat_events;
 mod v774_containers;
@@ -345,6 +346,15 @@ pub fn run() -> Result<()> {
             .transpose()
             .context("invalid --seconds")?
             .unwrap_or(15);
+        if let Some(path) = value("--bot-route") {
+            let route = bot::route::Route::load(std::path::Path::new(path))?;
+            let seconds = value("--seconds")
+                .map(str::parse)
+                .transpose()
+                .context("invalid --seconds")?
+                .unwrap_or(600);
+            return v774_bot::run(&target, Some(&route), seconds, path);
+        }
         return v774_join::run(&target, seconds);
     }
     if let Some(path) = value("--screenshot") {

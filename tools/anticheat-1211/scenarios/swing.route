@@ -1,0 +1,11 @@
+# Swing the arm every ten ticks while standing.
+chat /effect clear Bot
+3
+chat /clear Bot
+3
+chat /tp Bot 212.5 67 -40.5 -90 0
+30
+repeat 10
+1 lclick
+9
+end

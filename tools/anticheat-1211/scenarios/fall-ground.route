@@ -1,0 +1,11 @@
+# Free fall from 12 blocks onto flat ground, then sprint-jump away.
+chat /effect clear Bot
+3
+chat /clear Bot
+3
+chat /effect give Bot minecraft:resistance 100000 4 true
+3
+chat /tp Bot 200.5 79 170.5 -90 0
+50
+30
+40 forward sprint jump
