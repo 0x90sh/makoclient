@@ -77,6 +77,35 @@ pub fn fit(width: u32, height: u32) -> (u32, u32) {
     (size(width), size(height))
 }
 
+/// Cuts `left, top, width, height` (pixels) out of a cleaned picture (upright, no metadata) and saves it again
+/// in its own format.
+pub fn crop(bytes: &[u8], rect: (u32, u32, u32, u32)) -> Result<Vec<u8>, String> {
+    let stripped = strip_metadata(bytes).map_err(|error| format!("{error}."))?;
+    let image_format = match stripped.format {
+        PictureFormat::Png => ImageFormat::Png,
+        PictureFormat::Jpeg => ImageFormat::Jpeg,
+        PictureFormat::WebP => ImageFormat::WebP,
+    };
+    let mut decoder =
+        ImageReader::with_format(Cursor::new(stripped.bytes.as_slice()), image_format)
+            .into_decoder()
+            .map_err(|_| "That picture could not be read.".to_string())?;
+    let icc = decoder.icc_profile().ok().flatten();
+    let picture = DynamicImage::from_decoder(decoder)
+        .map_err(|_| "That picture could not be read.".to_string())?;
+    let (left, top, width, height) = rect;
+    if width == 0
+        || height == 0
+        || left.saturating_add(width) > picture.width()
+        || top.saturating_add(height) > picture.height()
+    {
+        return Err("That frame is outside the picture.".into());
+    }
+    let cropped = picture.crop_imm(left, top, width, height);
+    encode(&cropped, stripped.format, icc)
+        .map_err(|_| "The framed picture could not be saved.".to_string())
+}
+
 /// The most pixels a pasted picture may have before it is shrunk (a 16K screenshot is 132 M).
 const MAX_PASTED_PIXELS: u64 = 200_000_000;
 

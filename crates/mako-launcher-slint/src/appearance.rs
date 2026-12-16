@@ -569,6 +569,12 @@ impl Appearance {
         (id == theme_art::FILE_NAME).then(|| self.config_dir.join(id))
     }
 
+    /// The file of the chosen installed theme, to open it in the Theme Studio. `None` for the default look.
+    pub fn chosen_file(&self) -> Option<PathBuf> {
+        let chosen = self.chosen.lock().ok()?.clone()?;
+        Some(self.themes_dir.join(chosen)).filter(|path| path.is_file())
+    }
+
     /// Shows a theme now: loads it on a worker thread and swaps it in. `None` is the default look. A theme that
     /// cannot be read also gives the default look. A load that a newer choice overtook is dropped.
     pub fn select(&self, chosen: Option<&str>) {
@@ -715,6 +721,14 @@ impl Appearance {
     }
 
     /// Installs a theme the editor made and returns its file name. The same name replaces the earlier file.
+    /// Writes an edited theme over its own file, `id` (a plain `.makotheme` file name).
+    pub fn install_as(&self, id: &str, bytes: &[u8]) -> std::io::Result<()> {
+        if !mako_mods::active_theme::theme_id_valid(id) {
+            return Err(std::io::Error::other("not a theme file name"));
+        }
+        write_theme(&self.themes_dir, id, bytes)
+    }
+
     pub fn install(&self, name: &str, bytes: &[u8]) -> std::io::Result<String> {
         let id = format!("{}.{THEME_FILE_EXTENSION}", slug(name));
         write_theme(&self.themes_dir, &id, bytes)?;

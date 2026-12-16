@@ -71,6 +71,65 @@ const SLOT_TEXT: [(&str, &str); 3] = [
 ];
 
 /// Copies the theme editor's draft into the Slint properties. Main thread only.
+/// Shows the framing step with `pixels`, at zoom 1 in the middle.
+fn open_frame(app: &AppWindow, pixels: slint::SharedPixelBuffer<slint::Rgba8Pixel>) {
+    let state = app.global::<SettingsState>();
+    state.set_frame_image(slint::Image::from_rgba8(pixels));
+    state.set_frame_aspect(editor::FRAME_ASPECT);
+    state.set_frame_zoom(1.0);
+    state.set_frame_x(0.5);
+    state.set_frame_y(0.5);
+    state.set_frame_open(true);
+}
+
+/// A slider's percent as a fraction; a negative percent is "Auto".
+fn fraction(percent: i32) -> Option<f32> {
+    (percent >= 0).then(|| percent.min(100) as f32 / 100.0)
+}
+
+/// A fraction as a slider's percent; `None` is -1, "Auto".
+fn percent(value: Option<f32>) -> i32 {
+    value.map_or(-1, |value| (value.clamp(0.0, 1.0) * 100.0).round() as i32)
+}
+
+/// The dim, panel, gradient, particle and sound controls of the studio.
+fn show_extras(state: &SettingsState, extras: &editor::Extras) {
+    state.set_editor_dim(percent(extras.dim));
+    state.set_editor_panel(percent(extras.panel_opacity));
+    state.set_editor_gradient_on(extras.gradient.is_some());
+    if let Some((from, to, angle)) = extras.gradient {
+        state.set_editor_gradient_from(editor::hex(from).into());
+        state.set_editor_gradient_to(editor::hex(to).into());
+        state.set_editor_gradient_angle(angle.round() as i32);
+    }
+    let particles = extras.particles.as_ref();
+    let kind = particles
+        .and_then(|particles| {
+            editor::PARTICLE_KINDS
+                .iter()
+                .position(|kind| *kind == particles.kind)
+        })
+        .unwrap_or(0);
+    state.set_editor_particle_kind(index(kind));
+    if let Some(particles) = particles {
+        state
+            .set_editor_particle_color(particles.color.map(editor::hex).unwrap_or_default().into());
+        state.set_editor_particle_density(i32::from(
+            particles.density.unwrap_or(editor::DEFAULT_DENSITY),
+        ));
+        state.set_editor_particle_speed((particles.speed.unwrap_or(1.0) * 100.0).round() as i32);
+    }
+    let sounds: Vec<SharedString> = editor::SoundSlot::ALL
+        .into_iter()
+        .map(|slot| {
+            extras
+                .sound(slot)
+                .map_or(SharedString::new(), |sound| sound.source.as_str().into())
+        })
+        .collect();
+    state.set_editor_sounds(ModelRc::new(VecModel::from(sounds)));
+}
+
 fn show_draft(app: &AppWindow, draft: &Draft, previewing: bool) {
     let state = app.global::<SettingsState>();
     let swatch = editor::SWATCHES
@@ -94,6 +153,10 @@ fn show_draft(app: &AppWindow, draft: &Draft, previewing: bool) {
         .collect();
     state.set_editor_slots(ModelRc::new(VecModel::from(slots)));
     state.set_editor_figure_left(draft.figure_left);
+    state.set_editor_contain(draft.contain);
+    state.set_editor_from_file(draft.file_id.is_some());
+    show_extras(&state, &draft.extras);
+    state.set_editor_can_frame(draft.background_source.is_some());
     let mode = match draft.text {
         None => 0,
         Some(editor::TEXT_LIGHT) => 1,
@@ -166,6 +229,21 @@ enum Edit {
     /// Ctrl+V or Paste: the picture, or the picture file, on the clipboard.
     Paste(Slot),
     ClearPicture(Slot),
+    /// How much the picture is darkened; `None` leaves it to the launcher.
+    Dim(Option<f32>),
+    /// How solid the panels are; `None` leaves it to the launcher.
+    Panel(Option<f32>),
+    Gradient(Option<(u32, u32, f32)>),
+    Particles(Option<mako_mods::LauncherParticles>),
+    /// A sound from a typed or picked path.
+    Sound(editor::SoundSlot, String),
+    ClearSound(editor::SoundSlot),
+    /// The background shows whole (true) or fills the window.
+    Fit(bool),
+    /// Open the framing step again for the background.
+    Reframe,
+    /// Crop the background to this frame; `None` keeps the whole picture.
+    Frame(Option<editor::Frame>),
     FigureLeft(bool),
     Text(Option<u32>),
     /// The studio opened again: show the unsaved draft, if there is one.
@@ -174,7 +252,8 @@ enum Edit {
     Close,
     Accent(u32),
     Style(usize),
-    Save(String),
+    /// Save under this name; `true` as a new theme even when the draft was opened from a saved one.
+    Save(String, bool),
     Discard,
 }
 
@@ -395,6 +474,22 @@ pub fn attach(app: &AppWindow, launcher: Handle, appearance: Arc<Appearance>) ->
             }
         }
     });
+    state.on_editor_fit({
+        let controller = controller.clone();
+        move |contain| controller.edit(Edit::Fit(contain))
+    });
+    state.on_editor_frame({
+        let controller = controller.clone();
+        move || controller.edit(Edit::Reframe)
+    });
+    state.on_editor_frame_apply({
+        let controller = controller.clone();
+        move |zoom, x, y| controller.edit(Edit::Frame(Some(editor::Frame { zoom, x, y })))
+    });
+    state.on_editor_frame_whole({
+        let controller = controller.clone();
+        move || controller.edit(Edit::Frame(None))
+    });
     state.on_editor_figure_side({
         let controller = controller.clone();
         move |left| controller.edit(Edit::FigureLeft(left))
@@ -445,7 +540,7 @@ pub fn attach(app: &AppWindow, launcher: Handle, appearance: Arc<Appearance>) ->
     state.on_open_studio({
         let controller = controller.clone();
         move || {
-            if !crate::studio_window::open() {
+            if !crate::studio_window::open(None) {
                 // No second process (it could not start): the studio opens inside this window as before.
                 if let Some(app) = controller.window.upgrade() {
                     let state = app.global::<SettingsState>();
@@ -454,6 +549,93 @@ pub fn attach(app: &AppWindow, launcher: Handle, appearance: Arc<Appearance>) ->
                 }
             }
         }
+    });
+    state.on_theme_edit({
+        let controller = controller.clone();
+        move || {
+            let Some(path) = controller.appearance.chosen_file() else {
+                return;
+            };
+            if !crate::studio_window::open(Some(&path)) {
+                controller.show_feedback(TONE_ERROR, "The Theme Studio could not be started.");
+            }
+        }
+    });
+    state.on_editor_dim_picked({
+        let controller = controller.clone();
+        move |percent| controller.edit(Edit::Dim(fraction(percent)))
+    });
+    state.on_editor_panel_picked({
+        let controller = controller.clone();
+        move |percent| controller.edit(Edit::Panel(fraction(percent)))
+    });
+    state.on_editor_gradient({
+        let controller = controller.clone();
+        move |on, from, to, angle| {
+            if !on {
+                controller.edit(Edit::Gradient(None));
+                return;
+            }
+            match (editor::parse_hex(&from), editor::parse_hex(&to)) {
+                (Some(from), Some(to)) => {
+                    controller.edit(Edit::Gradient(Some((from, to, angle.clamp(0, 360) as f32))))
+                }
+                _ => {
+                    controller.show_feedback(TONE_ERROR, "Type both gradient colours like #203a5c.")
+                }
+            }
+        }
+    });
+    state.on_editor_particles({
+        let controller = controller.clone();
+        move |kind, color, density, speed| {
+            let color = color.trim();
+            let parsed = if color.is_empty() {
+                None
+            } else if let Some(rgb) = editor::parse_hex(color) {
+                Some(rgb)
+            } else {
+                controller.show_feedback(
+                    TONE_ERROR,
+                    "Type a particle colour like #ffffff, or leave it empty.",
+                );
+                return;
+            };
+            let particles = editor::particles(
+                usize::try_from(kind).unwrap_or(0),
+                parsed,
+                u16::try_from(density.max(0)).unwrap_or(u16::MAX),
+                speed as f32 / 100.0,
+            );
+            controller.edit(Edit::Particles(particles));
+        }
+    });
+    state.on_editor_use_sound({
+        let controller = controller.clone();
+        move |slot, text| {
+            if let Some(slot) = editor::SoundSlot::from_index(slot) {
+                controller.edit(Edit::Sound(slot, text.to_string()));
+            }
+        }
+    });
+    state.on_editor_clear_sound({
+        let controller = controller.clone();
+        move |slot| {
+            if let Some(slot) = editor::SoundSlot::from_index(slot) {
+                controller.edit(Edit::ClearSound(slot));
+            }
+        }
+    });
+    let sound_window = app.as_weak();
+    state.on_editor_browse_sound(move |slot| {
+        crate::file_pick::pick(
+            sound_window.clone(),
+            crate::file_pick::Kind::Sound,
+            move |app, path| {
+                app.global::<SettingsState>()
+                    .invoke_editor_use_sound(slot, path.into());
+            },
+        );
     });
     state.on_editor_swatch_picked({
         let controller = controller.clone();
@@ -485,7 +667,11 @@ pub fn attach(app: &AppWindow, launcher: Handle, appearance: Arc<Appearance>) ->
     });
     state.on_editor_save({
         let controller = controller.clone();
-        move |name| controller.edit(Edit::Save(name.to_string()))
+        move |name| controller.edit(Edit::Save(name.to_string(), false))
+    });
+    state.on_editor_save_new({
+        let controller = controller.clone();
+        move |name| controller.edit(Edit::Save(name.to_string(), true))
     });
     state.on_editor_discard({
         let controller = controller.clone();
@@ -538,6 +724,20 @@ impl Controller {
         }
     }
 
+    /// Opens the framing step on the background as it came in. Decodes it here, on the worker thread.
+    fn show_frame(&self, draft: &Draft) {
+        let Some(pixels) = draft
+            .background_source
+            .as_ref()
+            .and_then(|source| crate::theme_art::frame_pixels(&source.bytes))
+        else {
+            return;
+        };
+        let _ = self
+            .window
+            .upgrade_in_event_loop(move |app| open_frame(&app, pixels));
+    }
+
     /// Puts a loaded or pasted picture into the draft and empties the typed path, or shows why it failed.
     fn take_picture(
         &self,
@@ -548,6 +748,10 @@ impl Controller {
         match picture {
             Ok(picture) => {
                 draft.set_slot(slot, Some(picture));
+                // A new background that fills the window: let the player frame it first.
+                if slot == Slot::Background && !draft.contain {
+                    self.show_frame(draft);
+                }
                 let _ = self.window.upgrade_in_event_loop(|app| {
                     let state = app.global::<SettingsState>();
                     state.set_editor_input_reset(state.get_editor_input_reset() + 1);
@@ -593,7 +797,32 @@ impl Controller {
                     return;
                 }
             }
+            Edit::Fit(contain) => draft.contain = contain,
+            Edit::Reframe => {
+                self.show_frame(&draft);
+                return;
+            }
+            Edit::Frame(frame) => {
+                if let Err(message) = draft.frame_background(frame) {
+                    self.show_feedback(TONE_ERROR, &message);
+                    return;
+                }
+            }
             Edit::ClearPicture(slot) => draft.set_slot(slot, None),
+            Edit::Dim(dim) => draft.extras.dim = dim,
+            Edit::Panel(opacity) => draft.extras.panel_opacity = opacity,
+            Edit::Gradient(gradient) => draft.extras.gradient = gradient,
+            Edit::Particles(particles) => draft.extras.particles = particles,
+            Edit::Sound(slot, text) => {
+                match editor::load_sound(&text, dirs::home_dir().as_deref(), slot) {
+                    Ok(sound) => draft.extras.set_sound(slot, Some(sound)),
+                    Err(message) => {
+                        self.show_feedback(TONE_ERROR, &message);
+                        return;
+                    }
+                }
+            }
+            Edit::ClearSound(slot) => draft.extras.set_sound(slot, None),
             Edit::FigureLeft(left) => draft.figure_left = left,
             Edit::Text(text) => draft.text = text,
             Edit::Reopen => {
@@ -608,8 +837,11 @@ impl Controller {
             }
             Edit::Accent(rgb) => draft.accent = rgb,
             Edit::Style(style) => draft.style = style,
-            Edit::Save(name) => {
+            Edit::Save(name, as_new) => {
                 draft.name = name;
+                if as_new {
+                    draft.file_id = None;
+                }
                 self.save_draft(&draft);
                 return;
             }
@@ -650,7 +882,11 @@ impl Controller {
             }
         };
         let title = draft.title();
-        let id = match self.appearance.install(&title, &bytes) {
+        let installed = match &draft.file_id {
+            Some(id) => self.appearance.install_as(id, &bytes).map(|()| id.clone()),
+            None => self.appearance.install(&title, &bytes),
+        };
+        let id = match installed {
             Ok(id) => id,
             Err(_) => {
                 self.show_feedback(TONE_ERROR, "Could not save the theme.");
@@ -850,6 +1086,7 @@ fn apply(app: &AppWindow, model: &Model, with_name: bool) {
         model.theme_cards.iter().map(card).collect::<Vec<_>>(),
     )));
     state.set_theme_index(index(model.theme_index));
+    state.set_theme_editable(model.theme_index > 0);
     state.set_theme_detail(model.theme_detail.as_str().into());
     state.set_light_launcher(model.light_launcher);
     state.set_match_game_theme(model.match_game_theme);
@@ -963,7 +1200,7 @@ pub fn fixture(app: &AppWindow, name: &str) -> Result<()> {
         }
         "about" => 5,
         "appearance" | "appearance-light" | "theme-editor" | "studio" | "studio-simple"
-        | "studio-other" | "studio-window" => {
+        | "studio-other" | "studio-window" | "studio-frame" => {
             preferences.launcher_theme = Some("sakura-garden.makotheme".into());
             preferences.light_launcher = name == "appearance-light";
             6
@@ -980,7 +1217,7 @@ pub fn fixture(app: &AppWindow, name: &str) -> Result<()> {
             0
         }
         other => bail!(
-            "unknown settings state {other}, use one of game, game-no-servers, game-same-names, servers, performance, api, privacy, privacy-off, updates, import, about, appearance, appearance-light, theme-editor, studio, studio-simple, studio-other, studio-window, saved, error"
+            "unknown settings state {other}, use one of game, game-no-servers, game-same-names, servers, performance, api, privacy, privacy-off, updates, import, about, appearance, appearance-light, theme-editor, studio, studio-simple, studio-other, studio-window, studio-frame, saved, error"
         ),
     };
     state.set_section(section);
@@ -1043,6 +1280,7 @@ pub fn fixture(app: &AppWindow, name: &str) -> Result<()> {
         || name == "studio"
         || name == "studio-simple"
         || name == "studio-other"
+        || name == "studio-frame"
     {
         let full = name != "studio-simple";
         let png = |pixels: image::RgbaImage| {
@@ -1088,11 +1326,35 @@ pub fn fixture(app: &AppWindow, name: &str) -> Result<()> {
             figure_left: false,
             logo: full.then(|| picture("logo.png", "sun.png", png(mark))),
             text: None,
+            contain: false,
+            background_source: None,
+            file_id: None,
+            extras: if full {
+                editor::Extras {
+                    dim: Some(0.35),
+                    gradient: Some((0x3a1c4a, 0x07090d, 160.0)),
+                    particles: editor::particles(1, None, 70, 1.2),
+                    ..editor::Extras::default()
+                }
+            } else {
+                editor::Extras::default()
+            },
         };
         show_draft(app, &draft, true);
         state.set_editor_name(draft.name.as_str().into());
         state.set_feedback("Preview. Save the theme to keep it.".into());
         state.set_studio_open(true);
+        state.set_editor_can_frame(true);
+        if name == "studio-frame"
+            && let Some(sky) = draft
+                .picture
+                .as_ref()
+                .and_then(|picture| crate::theme_art::frame_pixels(&picture.bytes))
+        {
+            open_frame(app, sky);
+            state.set_frame_zoom(1.6);
+            state.set_frame_x(0.6);
+        }
         if let Ok((_, bundle)) = draft.file()
             && let Some(loaded) = crate::theme_art::from_bundle(&bundle)
         {

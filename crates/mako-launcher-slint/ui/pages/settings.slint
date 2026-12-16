@@ -119,6 +119,25 @@ export global SettingsState {
     in-out property <int> editor-paste-target: 0;
     callback editor-clear-slot(int);
     callback editor-figure-side(bool);
+    /// The background fills the window (cover) or shows whole (contain).
+    in property <bool> editor-contain;
+    callback editor-fit(bool);
+    /// The background picture can be framed again (it came in through the studio, not only from a file).
+    in property <bool> editor-can-frame;
+    /// The framing step for the background: open, the picture as it came in, the window's shape, and the zoom
+    /// (1 to 4) and centre (0 to 1 across the picture) the player chose.
+    in-out property <bool> frame-open;
+    in property <image> frame-image;
+    in property <float> frame-aspect: 1180 / 780;
+    in-out property <float> frame-zoom: 1;
+    in-out property <float> frame-x: 0.5;
+    in-out property <float> frame-y: 0.5;
+    /// Opens the framing step again for the background in the draft.
+    callback editor-frame();
+    /// Crops the background to the chosen frame.
+    callback editor-frame-apply(float, float, float);
+    /// Keeps the whole background picture, uncropped.
+    callback editor-frame-whole();
     callback editor-text-picked(int);
     callback editor-text-hex-submitted(string);
     callback studio-opened();
@@ -129,6 +148,36 @@ export global SettingsState {
     callback editor-hex-submitted(string);
     callback editor-style-picked(int);
     callback editor-save(string);
+    /// Darkening of the picture and panel opacity in percent; -1 is Auto (the launcher decides).
+    in property <int> editor-dim: -1;
+    in property <int> editor-panel: -1;
+    callback editor-dim-picked(int);
+    callback editor-panel-picked(int);
+    /// A gradient over the window colour: on, from, to (`#rrggbb`) and the angle in degrees.
+    in property <bool> editor-gradient-on;
+    in-out property <string> editor-gradient-from: "#203a5c";
+    in-out property <string> editor-gradient-to: "#07090d";
+    in property <int> editor-gradient-angle: 180;
+    callback editor-gradient(bool, string, string, int);
+    /// Particles: the kind (None, Petals, Snow, Stars, Lilies, Bubbles), an optional colour, the count and the
+    /// speed in percent.
+    in property <int> editor-particle-kind;
+    in-out property <string> editor-particle-color;
+    in property <int> editor-particle-density: 60;
+    in property <int> editor-particle-speed: 100;
+    callback editor-particles(int, string, int, int);
+    /// Click, hover and launch: the file name of each sound, or empty.
+    in property <[string]> editor-sounds: ["", "", ""];
+    callback editor-browse-sound(int);
+    callback editor-use-sound(int, string);
+    callback editor-clear-sound(int);
+    /// The chosen theme is an installed file the Studio can open.
+    in property <bool> theme-editable;
+    callback theme-edit();
+    /// Save as a new theme, keeping the one the draft was opened from.
+    callback editor-save-new(string);
+    /// The draft was opened from a saved theme: Save replaces that file.
+    in property <bool> editor-from-file;
     callback editor-discard();
 }
 
@@ -450,6 +499,75 @@ component ToggleRow inherits Rectangle {
         clicked => { root.toggled(!root.checked); }
 
         Switch { checked: root.checked; }
+    }
+}
+
+/// A slider from `minimum` to `maximum`: dragging shows the value, letting go reports it.
+export component NumberSlider inherits Rectangle {
+    in property <int> value;
+    in property <int> minimum: 0;
+    in property <int> maximum: 100;
+    in property <string> suffix: "%";
+    in property <string> label;
+    callback released(int);
+    property <bool> dragging;
+    property <int> shown: 0;
+    property <int> current: root.dragging ? root.shown : max(root.minimum, min(root.maximum, root.value));
+    height: 2.25 * Theme.rem;
+    accessible-role: slider;
+    accessible-label: root.label;
+    accessible-value: root.current;
+    accessible-value-minimum: root.minimum;
+    accessible-value-maximum: root.maximum;
+    accessible-action-increment => { root.released(min(root.maximum, root.current + 5)); }
+    accessible-action-decrement => { root.released(max(root.minimum, root.current - 5)); }
+
+    Rectangle {
+        x: 0;
+        y: (root.height - self.height) / 2;
+        width: number.x - 0.5 * Theme.rem;
+        height: 6px;
+        border-radius: 3px;
+        background: Theme.surface-3;
+
+        Rectangle {
+            x: 0;
+            width: parent.width * (root.current - root.minimum) / max(1, root.maximum - root.minimum);
+            border-radius: 3px;
+            background: Theme.accent;
+        }
+    }
+
+    number := Text {
+        x: root.width - self.width;
+        width: 3 * Theme.rem;
+        height: root.height;
+        text: "\{root.current}\{root.suffix}";
+        color: Theme.soft;
+        font-size: 0.8125 * Theme.rem;
+        horizontal-alignment: right;
+        vertical-alignment: center;
+    }
+
+    TouchArea {
+        width: number.x - 0.5 * Theme.rem;
+        mouse-cursor: pointer;
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.down {
+                root.dragging = true;
+            }
+            if root.dragging && (event.kind == PointerEventKind.down || event.kind == PointerEventKind.move) {
+                root.shown = max(root.minimum, min(root.maximum, round(root.minimum + self.mouse-x / self.width * (root.maximum - root.minimum))));
+            }
+            if event.kind == PointerEventKind.up && root.dragging {
+                root.dragging = false;
+                UiSound.click();
+                root.released(root.shown);
+            }
+            if event.kind == PointerEventKind.cancel {
+                root.dragging = false;
+            }
+        }
     }
 }
 
@@ -1234,6 +1352,18 @@ export component SettingsPage inherits Rectangle {
                             cards: SettingsState.theme-cards;
                             current: SettingsState.theme-index;
                             picked(index) => { SettingsState.theme-picked(index); }
+                        }
+                        if SettingsState.theme-editable: Row {
+                            name: "Edit this theme";
+                            tip: "Opens the theme in the Theme Studio. Save theme there replaces it here and in the game.";
+
+                            HorizontalLayout {
+                                alignment: end;
+                                DialogButton {
+                                    label: "Edit in Theme Studio";
+                                    clicked => { SettingsState.theme-edit(); }
+                                }
+                            }
                         }
                         if SettingsState.theme-detail != "": Row {
                             name: "About this theme";

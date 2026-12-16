@@ -4579,6 +4579,7 @@ dependencies = [
  "mako-audio",
  "mako-auth",
  "mako-client-base",
+ "mako-client-cosmetics",
  "mako-client-survival",
  "mako-client-v774",
  "mako-import",
@@ -4644,6 +4645,21 @@ dependencies = [
  "wgpu",
  "winit",
  "zip",
+]
+
+[[package]]
+name = "mako-client-cosmetics"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "glam",
+ "log",
+ "mako-assets",
+ "mako-auth",
+ "mako-client-base",
+ "mako-render",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
