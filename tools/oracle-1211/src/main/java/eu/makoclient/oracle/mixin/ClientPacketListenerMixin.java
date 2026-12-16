@@ -67,6 +67,8 @@ public abstract class ClientPacketListenerMixin {
 	@Inject(method = "handleMerchantOffers", at = @At("HEAD"))
 	private void makoOracleMerchant(ClientboundMerchantOffersPacket packet, CallbackInfo ci) {
 		Oracle.get().received("merchant_offers", packet);
+	}
+
 	@Inject(method = "handleUpdateRecipes", at = @At("HEAD"))
 	private void makoOracleRecipes(ClientboundUpdateRecipesPacket packet, CallbackInfo ci) {
 		Oracle.get().recipes(packet);
