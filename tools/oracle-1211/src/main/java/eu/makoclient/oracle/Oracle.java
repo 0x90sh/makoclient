@@ -28,6 +28,7 @@ import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Options;
 import net.minecraft.client.Screenshot;
+import net.minecraft.client.gui.screens.ChatScreen;
 import net.minecraft.client.gui.screens.inventory.AbstractSignEditScreen;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
@@ -1129,6 +1130,11 @@ public final class Oracle {
 		o.keyAttack.setDown(input.attackHeld);
 		o.keyUse.setDown(input.useHeld);
 		o.keyPlayerList.setDown(input.tab);
+		if (input.chat && mc.screen == null) {
+			KeyMapping.click(o.keyChat.getDefaultKey());
+		} else if (!input.chat && mc.screen instanceof ChatScreen) {
+			mc.setScreen(null);
+		}
 		if (input.useClick) {
 			KeyMapping.click(o.keyUse.getDefaultKey());
 		}

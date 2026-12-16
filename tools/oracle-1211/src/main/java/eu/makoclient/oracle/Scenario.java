@@ -221,6 +221,8 @@ final class Scenario {
 		String screenshot;
 		/** Holds the player list key (Tab) during this step. */
 		boolean tab;
+		/** Holds the chat screen open during this step. */
+		boolean chat;
 	}
 
 	void validate(String file) {
