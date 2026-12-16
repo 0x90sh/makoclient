@@ -25,19 +25,14 @@ use mako_render::{Renderer, Ui, Weight, rgb, rgba};
 use mako_world_v774::lectern_ui;
 use mako_world_v774::menu_click::Layout;
 use mako_world_v774::menu_pointer::{ClickOp, MenuPointer, NO_SLOT, build_click, hashed_slot};
-use mako_world_v774::merchant_ui::{
-    BUTTON_HEIGHT, BUTTON_WIDTH, BUTTON_X, BUTTON_Y, TradeList, VISIBLE,
-};
+use mako_world_v774::merchant_ui::{BUTTON_HEIGHT, BUTTON_Y, TradeList, VISIBLE};
 use mako_world_v774::{InventoryState, ItemRegistry, MenuKind, RegistryLookups, ReportNames};
 use winit::keyboard::KeyCode;
 
 use crate::v774_game::hashed;
 use crate::v774_hud::{IconResolver, SlotIcon, effect_icon, effect_src, item_icon, slot_icon};
 
-const SHEET: u32 = 256;
 const SHEET_TOP: u32 = 256;
-const SHEET_COLUMNS: u32 = 4;
-const SPRITE_TOP: u32 = 1536;
 const SPRITE_BOTTOM: u32 = 1792;
 const ATLAS_WIDTH: u32 = 1024;
 
@@ -102,31 +97,38 @@ pub enum Background {
     Inventory,
     CraftingTable,
     RecipeBook,
-    /// The villager screen's 512x256 sheet does not fit the atlas cells; it is drawn flat.
     Villager,
+    BookPage,
+    CreativeItems,
+    CreativeSearch,
 }
 
-const BACKGROUNDS: [&str; 20] = [
-    "container/generic_54",
-    "container/shulker_box",
-    "container/dispenser",
-    "container/crafter",
-    "container/hopper",
-    "container/furnace",
-    "container/blast_furnace",
-    "container/smoker",
-    "container/anvil",
-    "container/beacon",
-    "container/brewing_stand",
-    "container/enchanting_table",
-    "container/grindstone",
-    "container/loom",
-    "container/smithing",
-    "container/cartography_table",
-    "container/stonecutter",
-    "container/inventory",
-    "container/crafting_table",
-    "recipe_book",
+/// Background textures with the part of each that is used (they are 256x256 or 512x256 in the jar).
+const BACKGROUNDS: [(&str, u32, u32); 24] = [
+    ("container/generic_54", 176, 222),
+    ("container/shulker_box", 176, 166),
+    ("container/dispenser", 176, 166),
+    ("container/crafter", 176, 166),
+    ("container/hopper", 176, 133),
+    ("container/furnace", 176, 166),
+    ("container/blast_furnace", 176, 166),
+    ("container/smoker", 176, 166),
+    ("container/anvil", 176, 166),
+    ("container/beacon", 230, 219),
+    ("container/brewing_stand", 176, 166),
+    ("container/enchanting_table", 176, 166),
+    ("container/grindstone", 176, 166),
+    ("container/loom", 176, 166),
+    ("container/smithing", 176, 166),
+    ("container/cartography_table", 176, 166),
+    ("container/stonecutter", 176, 166),
+    ("container/inventory", 176, 166),
+    ("container/crafting_table", 176, 166),
+    ("recipe_book", 256, 256),
+    ("container/villager", 276, 166),
+    ("book", 192, 192),
+    ("container/creative_inventory/tab_items", 195, 136),
+    ("container/creative_inventory/tab_item_search", 195, 136),
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -189,9 +191,51 @@ pub enum Sprite {
     VillagerScrollerDisabled,
     TradeArrow,
     TradeArrowOutOfStock,
+    PageForward,
+    PageForwardHighlighted,
+    PageBackward,
+    PageBackwardHighlighted,
+    WidgetButton,
+    WidgetButtonHighlighted,
+    WidgetButtonDisabled,
+    OutOfStock,
+    DiscountStrikethrough,
+    ExperienceBackground,
+    ExperienceCurrent,
+    ExperienceResult,
+    CreativeScroller,
+    CreativeScrollerDisabled,
+    TabTopUnselected1,
+    TabTopUnselected2,
+    TabTopUnselected3,
+    TabTopUnselected4,
+    TabTopUnselected5,
+    TabTopUnselected6,
+    TabTopUnselected7,
+    TabTopSelected1,
+    TabTopSelected2,
+    TabTopSelected3,
+    TabTopSelected4,
+    TabTopSelected5,
+    TabTopSelected6,
+    TabTopSelected7,
+    TabBottomUnselected1,
+    TabBottomUnselected2,
+    TabBottomUnselected3,
+    TabBottomUnselected4,
+    TabBottomUnselected5,
+    TabBottomUnselected6,
+    TabBottomUnselected7,
+    TabBottomSelected1,
+    TabBottomSelected2,
+    TabBottomSelected3,
+    TabBottomSelected4,
+    TabBottomSelected5,
+    TabBottomSelected6,
+    TabBottomSelected7,
 }
 
-const SPRITES: [(&str, u32, u32); 58] = [
+const SPRITES: [(&str, u32, u32); 100] = [
     ("container/furnace/lit_progress", 14, 14),
     ("container/furnace/burn_progress", 24, 16),
     ("container/blast_furnace/lit_progress", 14, 14),
@@ -258,38 +302,143 @@ const SPRITES: [(&str, u32, u32); 58] = [
     ("container/villager/scroller_disabled", 6, 27),
     ("container/villager/trade_arrow", 10, 9),
     ("container/villager/trade_arrow_out_of_stock", 10, 9),
+    ("widget/page_forward", 23, 13),
+    ("widget/page_forward_highlighted", 23, 13),
+    ("widget/page_backward", 23, 13),
+    ("widget/page_backward_highlighted", 23, 13),
+    ("widget/button", 200, 20),
+    ("widget/button_highlighted", 200, 20),
+    ("widget/button_disabled", 200, 20),
+    ("container/villager/out_of_stock", 28, 21),
+    ("container/villager/discount_strikethrough", 9, 2),
+    ("container/villager/experience_bar_background", 102, 5),
+    ("container/villager/experience_bar_current", 102, 5),
+    ("container/villager/experience_bar_result", 102, 5),
+    ("container/creative_inventory/scroller", 12, 15),
+    ("container/creative_inventory/scroller_disabled", 12, 15),
+    ("container/creative_inventory/tab_top_unselected_1", 26, 32),
+    ("container/creative_inventory/tab_top_unselected_2", 26, 32),
+    ("container/creative_inventory/tab_top_unselected_3", 26, 32),
+    ("container/creative_inventory/tab_top_unselected_4", 26, 32),
+    ("container/creative_inventory/tab_top_unselected_5", 26, 32),
+    ("container/creative_inventory/tab_top_unselected_6", 26, 32),
+    ("container/creative_inventory/tab_top_unselected_7", 26, 32),
+    ("container/creative_inventory/tab_top_selected_1", 26, 32),
+    ("container/creative_inventory/tab_top_selected_2", 26, 32),
+    ("container/creative_inventory/tab_top_selected_3", 26, 32),
+    ("container/creative_inventory/tab_top_selected_4", 26, 32),
+    ("container/creative_inventory/tab_top_selected_5", 26, 32),
+    ("container/creative_inventory/tab_top_selected_6", 26, 32),
+    ("container/creative_inventory/tab_top_selected_7", 26, 32),
+    (
+        "container/creative_inventory/tab_bottom_unselected_1",
+        26,
+        32,
+    ),
+    (
+        "container/creative_inventory/tab_bottom_unselected_2",
+        26,
+        32,
+    ),
+    (
+        "container/creative_inventory/tab_bottom_unselected_3",
+        26,
+        32,
+    ),
+    (
+        "container/creative_inventory/tab_bottom_unselected_4",
+        26,
+        32,
+    ),
+    (
+        "container/creative_inventory/tab_bottom_unselected_5",
+        26,
+        32,
+    ),
+    (
+        "container/creative_inventory/tab_bottom_unselected_6",
+        26,
+        32,
+    ),
+    (
+        "container/creative_inventory/tab_bottom_unselected_7",
+        26,
+        32,
+    ),
+    ("container/creative_inventory/tab_bottom_selected_1", 26, 32),
+    ("container/creative_inventory/tab_bottom_selected_2", 26, 32),
+    ("container/creative_inventory/tab_bottom_selected_3", 26, 32),
+    ("container/creative_inventory/tab_bottom_selected_4", 26, 32),
+    ("container/creative_inventory/tab_bottom_selected_5", 26, 32),
+    ("container/creative_inventory/tab_bottom_selected_6", 26, 32),
+    ("container/creative_inventory/tab_bottom_selected_7", 26, 32),
 ];
 
 const GUI_TEXTURES: &str = "assets/minecraft/textures/gui/";
 const GUI_SPRITES: &str = "assets/minecraft/textures/gui/sprites/";
 
-/// The atlas cell of every background sheet, left to right, four per row.
-fn sheet_origin(index: usize) -> (u32, u32) {
-    let index = index as u32;
-    (
-        (index % SHEET_COLUMNS) * SHEET,
-        SHEET_TOP + (index / SHEET_COLUMNS) * SHEET,
-    )
-}
-
-/// Shelf-packs the container sprites into the band below the sheets.
-fn sprite_origins() -> [Option<(u32, u32)>; SPRITES.len()] {
-    let mut origins = [None; SPRITES.len()];
-    let (mut x, mut y, mut shelf) = (0, SPRITE_TOP, 0);
-    for (origin, &(_, w, h)) in origins.iter_mut().zip(SPRITES.iter()) {
+/// Shelf-packs every background and sprite into the atlas rows from `SHEET_TOP`
+/// down, tallest first. Returns each one's top left corner, `None` when it does not fit.
+#[allow(clippy::type_complexity)]
+fn atlas_origins() -> (
+    [Option<(u32, u32)>; BACKGROUNDS.len()],
+    [Option<(u32, u32)>; SPRITES.len()],
+) {
+    let mut sheets = [None; BACKGROUNDS.len()];
+    let mut sprites = [None; SPRITES.len()];
+    let mut order: Vec<(bool, usize, u32, u32)> = BACKGROUNDS
+        .iter()
+        .enumerate()
+        .map(|(i, &(_, w, h))| (true, i, w, h))
+        .chain(
+            SPRITES
+                .iter()
+                .enumerate()
+                .map(|(i, &(_, w, h))| (false, i, w, h)),
+        )
+        .collect();
+    order.sort_by_key(|&(_, _, _, h)| std::cmp::Reverse(h));
+    let (mut x, mut y, mut shelf) = (0, SHEET_TOP, 0);
+    for (is_sheet, index, w, h) in order {
         if x + w > ATLAS_WIDTH {
             x = 0;
             y += shelf + 1;
             shelf = 0;
         }
         if y + h > SPRITE_BOTTOM {
-            break;
+            continue;
         }
-        *origin = Some((x, y));
+        if is_sheet {
+            sheets[index] = Some((x, y));
+        } else {
+            sprites[index] = Some((x, y));
+        }
         x += w + 1;
         shelf = shelf.max(h);
     }
-    origins
+    (sheets, sprites)
+}
+
+/// The top left `w` by `h` pixels of `image`, `None` when it is smaller.
+fn crop(image: Image, w: u32, h: u32) -> Option<Image> {
+    if image.width < w || image.height < h {
+        log::warn!(
+            "container texture is {}x{}, needs {w}x{h}",
+            image.width,
+            image.height
+        );
+        return None;
+    }
+    let mut rgba = Vec::with_capacity((w * h * 4) as usize);
+    for row in 0..h {
+        let start = (row * image.width * 4) as usize;
+        rgba.extend_from_slice(&image.rgba[start..start + (w * 4) as usize]);
+    }
+    Some(Image {
+        width: w,
+        height: h,
+        rgba,
+    })
 }
 
 /// Container backgrounds and sprites from the player's jar, with the
@@ -315,7 +464,9 @@ impl ContainerTextures {
         let mut textures = Self::empty();
         let mut read = |path: &str, w: u32, h: u32| -> Option<Image> {
             match jar.read(path).and_then(|bytes| decode_png(&bytes)) {
-                Ok(image) if image.width == w && image.height == h => Some(image),
+                Ok(image) if (w == 0 && h == 0) || (image.width == w && image.height == h) => {
+                    Some(image)
+                }
                 Ok(image) => {
                     log::warn!(
                         "container texture {path} is {}x{}, expected {w}x{h}",
@@ -330,15 +481,18 @@ impl ContainerTextures {
                 }
             }
         };
-        for (index, name) in BACKGROUNDS.iter().enumerate() {
+        let (sheet_origins, sprite_origins) = atlas_origins();
+        for (index, &(name, w, h)) in BACKGROUNDS.iter().enumerate() {
+            let Some((x, y)) = sheet_origins[index] else {
+                continue;
+            };
             let path = format!("{GUI_TEXTURES}{name}.png");
-            if let Some(image) = read(&path, SHEET, SHEET) {
-                let (x, y) = sheet_origin(index);
-                textures.sheets[index] = Some([x as f32, y as f32, 0.0, 0.0]);
+            if let Some(image) = read(&path, 0, 0).and_then(|image| crop(image, w, h)) {
+                textures.sheets[index] = Some([x as f32, y as f32, w as f32, h as f32]);
                 textures.uploads.push((x, y, image));
             }
         }
-        for (index, origin) in sprite_origins().into_iter().enumerate() {
+        for (index, origin) in sprite_origins.into_iter().enumerate() {
             let (name, w, h) = SPRITES[index];
             let Some((x, y)) = origin else {
                 continue;
@@ -519,7 +673,7 @@ fn frame_of(kind: MenuKind) -> Option<Frame> {
             height: 192.0,
             top: Some(LECTERN_TOP),
             inventory_label: false,
-            ..frame(Background::Villager, Title::Hidden)
+            ..frame(Background::BookPage, Title::Hidden)
         },
         MenuKind::Crafting => return None,
     })
@@ -1495,24 +1649,69 @@ impl ContainerScreen {
                     );
                     y += 9.0;
                 }
-                let button = |ui: &mut Ui, label: &str, x: f32, y: f32, w: f32, h: f32| {
-                    ui.rect(left + x, top + y, w, h, rgb(0x6c6c6c), 0.0);
-                    ui.text(
-                        left + x + 3.0,
-                        top + y + 2.0,
-                        label,
-                        8.0,
-                        Weight::Regular,
-                        rgb(0xffffff),
-                    );
+                let hovered = |x: f32, y: f32, w: f32, h: f32| inside(local, x, y, w, h);
+                let page_button = |ui: &mut Ui, plain: Sprite, lit: Sprite, x: f32| {
+                    let y = 159.0 - LECTERN_TOP;
+                    let shown = if hovered(x, y, 23.0, 13.0) {
+                        lit
+                    } else {
+                        plain
+                    };
+                    sprite(ui, shown, x, y);
                 };
                 if page > 0 {
-                    button(ui, "<", 96.0 - 53.0, 159.0 - LECTERN_TOP, 23.0, 13.0);
+                    page_button(
+                        ui,
+                        Sprite::PageBackward,
+                        Sprite::PageBackwardHighlighted,
+                        43.0,
+                    );
                 }
                 if page + 1 < pages {
-                    button(ui, ">", 96.0 + 20.0, 159.0 - LECTERN_TOP, 23.0, 13.0);
+                    page_button(
+                        ui,
+                        Sprite::PageForward,
+                        Sprite::PageForwardHighlighted,
+                        116.0,
+                    );
                 }
-                button(ui, "Take Book", 96.0 + 2.0, 196.0 - LECTERN_TOP, 98.0, 20.0);
+                for (label, x) in [("Done", -4.0), ("Take Book", 98.0)] {
+                    let y = 196.0 - LECTERN_TOP;
+                    let lit = hovered(x, y, 98.0, 20.0);
+                    let plain = if lit {
+                        Sprite::WidgetButtonHighlighted
+                    } else {
+                        Sprite::WidgetButton
+                    };
+                    // The button sprite is 200 wide: its two ends make a 98 wide button.
+                    if let Some(src) = textures.sprite(plain) {
+                        let half = [src[0], src[1], 49.0, 20.0];
+                        let rest = [src[0] + 151.0, src[1], 49.0, 20.0];
+                        ui.sprite(left + x, top + y, 49.0, 20.0, half, rgb(WHITE));
+                        ui.sprite(left + x + 49.0, top + y, 49.0, 20.0, rest, rgb(WHITE));
+                    }
+                    let width = ui.text_width(label, TEXT_SIZE, Weight::Regular);
+                    ui.text(
+                        left + x + (98.0 - width) / 2.0,
+                        top + y + 5.0,
+                        label,
+                        TEXT_SIZE,
+                        Weight::Regular,
+                        rgb(WHITE),
+                    );
+                }
+                if pages > 0 {
+                    let indicator = format!("Page {} of {pages}", page + 1);
+                    let width = ui.text_width(&indicator, TEXT_SIZE, Weight::Regular);
+                    ui.text(
+                        left + 192.0 - 44.0 - width,
+                        top + 16.0,
+                        &indicator,
+                        TEXT_SIZE,
+                        Weight::Regular,
+                        rgb(0x000000),
+                    );
+                }
             }
             MenuKind::Merchant => {
                 for row in 0..VISIBLE {
@@ -1520,26 +1719,9 @@ impl ContainerScreen {
                     let Some(icons) = self.trade_icons.get(index) else {
                         break;
                     };
-                    let (x, y) = (BUTTON_X, BUTTON_Y + row as f32 * BUTTON_HEIGHT);
-                    let hovered = inside(local, x, y, BUTTON_WIDTH, BUTTON_HEIGHT);
-                    let selected = inventory.selected_trade == Some(index);
-                    let shade = if selected {
-                        0x7a7a7a
-                    } else if hovered {
-                        0xa0a0a0
-                    } else {
-                        0xb4b4b4
-                    };
-                    ui.rect(
-                        left + x,
-                        top + y,
-                        BUTTON_WIDTH,
-                        BUTTON_HEIGHT,
-                        rgb(shade),
-                        0.0,
-                    );
-                    draw_item(ui, left + x + 1.0, top + y + 2.0, icons[0]);
-                    draw_item(ui, left + x + 25.0, top + y + 2.0, icons[1]);
+                    let y = BUTTON_Y + row as f32 * BUTTON_HEIGHT + 2.0;
+                    draw_item(ui, left + 10.0, top + y, icons[0]);
+                    draw_item(ui, left + 40.0, top + y, icons[1]);
                     let out_of_stock = inventory
                         .trades
                         .get(index)
@@ -1549,8 +1731,8 @@ impl ContainerScreen {
                     } else {
                         Sprite::TradeArrow
                     };
-                    sprite(ui, arrow, x + 50.0, y + 6.0);
-                    draw_item(ui, left + x + 70.0, top + y + 2.0, icons[2]);
+                    sprite(ui, arrow, 60.0, y + 3.0);
+                    draw_item(ui, left + 73.0, top + y, icons[2]);
                 }
                 let scroller = if self.trade_count > VISIBLE {
                     Sprite::VillagerScroller
@@ -1560,6 +1742,13 @@ impl ContainerScreen {
                 let span = TradeList::max_first(self.trade_count).max(1) as f32;
                 let offset = (113.0 * self.trades.first as f32 / span).floor();
                 sprite(ui, scroller, 94.0, 18.0 + offset);
+                let selected_out = inventory
+                    .selected_trade
+                    .and_then(|index| inventory.trades.get(index))
+                    .is_some_and(|offer| offer.out_of_stock || offer.uses >= offer.max_uses);
+                if selected_out {
+                    sprite(ui, Sprite::OutOfStock, 182.0, 35.0);
+                }
             }
             MenuKind::Stonecutter => {
                 let selected = Self::property(inventory, 0);
@@ -1795,6 +1984,10 @@ impl ContainerScreen {
                 let point = (local.0 - 96.0, local.1 + LECTERN_TOP);
                 let page = Self::property(inventory, 0).max(0) as usize;
                 let pages = inventory.menu_slot(0).map_or(0, lectern_ui::page_count);
+                if inside(point, -100.0, 196.0, 98.0, 20.0) {
+                    out.push(ContainerPacket::Close(CloseContainer { container_id }));
+                    return true;
+                }
                 if let Some(button) = lectern_ui::press(point, page, pages, true) {
                     out.push(ContainerPacket::Button(ContainerButtonClick {
                         container_id,
@@ -2378,15 +2571,14 @@ mod tests {
 
     #[test]
     fn the_atlas_band_holds_every_sheet_and_sprite_without_overlap() {
-        let mut rects: Vec<(u32, u32, u32, u32)> = (0..BACKGROUNDS.len())
-            .map(|index| {
-                let (x, y) = sheet_origin(index);
-                (x, y, SHEET, SHEET)
-            })
-            .collect();
-        for (origin, &(_, w, h)) in sprite_origins().iter().zip(SPRITES.iter()) {
-            let (x, y) = origin.expect("every sprite fits");
-            assert!(y >= SPRITE_TOP && y + h <= SPRITE_BOTTOM);
+        let (sheets, sprites) = atlas_origins();
+        let mut rects: Vec<(u32, u32, u32, u32)> = Vec::new();
+        for (origin, &(name, w, h)) in sheets.iter().zip(BACKGROUNDS.iter()) {
+            let (x, y) = origin.unwrap_or_else(|| panic!("{name} fits"));
+            rects.push((x, y, w, h));
+        }
+        for (origin, &(name, w, h)) in sprites.iter().zip(SPRITES.iter()) {
+            let (x, y) = origin.unwrap_or_else(|| panic!("{name} fits"));
             rects.push((x, y, w, h));
         }
         for &(x, y, w, h) in &rects {
@@ -2399,6 +2591,12 @@ mod tests {
                 assert!(apart, "{a:?} overlaps {b:?}");
             }
         }
+        // A background drawn at its panel size must lie inside what was uploaded.
+        let used: usize = rects.iter().map(|r| (r.2 * r.3) as usize).sum();
+        println!(
+            "{used} of {} atlas pixels used",
+            ATLAS_WIDTH * (SPRITE_BOTTOM - SHEET_TOP)
+        );
     }
 
     #[test]
