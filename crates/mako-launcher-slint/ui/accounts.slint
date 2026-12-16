@@ -1,4 +1,4 @@
-import { Theme } from "theme.slint";
+import { Theme, ThemeArt } from "theme.slint";
 import { Pressable, FocusTrap } from "pressable.slint";
 
 export struct AccountEntry {
@@ -87,7 +87,7 @@ export component AccountChip inherits Rectangle {
             text: root.label;
             max-width: 10 * Theme.rem;
             overflow: elide;
-            color: touch.has-hover || root.open ? Theme.text : Theme.soft;
+            color: touch.has-hover || root.open ? ThemeArt.bar.text : ThemeArt.bar.soft;
             font-size: 0.875 * Theme.rem;
             font-weight: Theme.semibold;
             vertical-alignment: center;
@@ -100,7 +100,7 @@ export component AccountChip inherits Rectangle {
                 x: -1px;
                 y: (parent.height - self.height) / 2;
                 commands: "m7 10 5 5 5-5";
-                stroke: Theme.muted;
+                stroke: ThemeArt.bar.muted;
             }
         }
     }

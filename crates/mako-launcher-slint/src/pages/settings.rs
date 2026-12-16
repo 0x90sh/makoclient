@@ -632,6 +632,20 @@ fn index(value: usize) -> i32 {
     i32::try_from(value).unwrap_or(0)
 }
 
+/// A theme with only this background picture, as Make a theme builds it, for `--background` in screenshots.
+pub fn picture_theme(path: &str) -> Result<mako_mods::ThemeBundle> {
+    let picture =
+        editor::load_picture(path, dirs::home_dir().as_deref()).map_err(anyhow::Error::msg)?;
+    let draft = Draft {
+        picture: Some(picture),
+        ..Draft::default()
+    };
+    draft
+        .file()
+        .map(|(_, bundle)| bundle)
+        .map_err(anyhow::Error::msg)
+}
+
 /// A drawn stand-in for a theme's background picture: a pink sky over a dark hill.
 fn fixture_thumb() -> slint::SharedPixelBuffer<slint::Rgba8Pixel> {
     let (width, height) = (384u32, 216u32);
