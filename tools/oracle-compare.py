@@ -64,7 +64,7 @@ FOCUS = {
     "damage-effect": ["hearts+armour"],
     "damage-flash": ["hearts+armour"],
 }
-for _m in ("a", "b", "c"):
+for _m in ("a", "b", "c", "d"):
     FOCUS[f"mobs-{_m}"] = ["mobs"]
 for _n in ("n1", "n5", "n10", "n18"):
     for _s in ("closed", "open"):
