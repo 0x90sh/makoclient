@@ -829,7 +829,7 @@ fn replay(path: &Path) -> Result<Vec<String>> {
                     use_down = false;
                 }
                 local.press_use(&collider, &mut out);
-                predicted += local.drain_predicted_placements().count();
+                predicted += local.take_predicted_placement_count();
                 if step.use_down {
                     use_down = true;
                 } else {

@@ -166,6 +166,15 @@ impl Bot {
             PlayEvent::Unload(unload) => {
                 self.world.unload(unload.x, unload.z);
             }
+            PlayEvent::AcknowledgeBlockChange(sequence) => {
+                self.local
+                    .acknowledge_block_changes(&mut self.world, sequence);
+            }
+            PlayEvent::BlockUpdate(update)
+                if self.local.hold_block_update(
+                    [update.location.x, update.location.y, update.location.z],
+                    update.block_state as mako_world_v774::BlockState,
+                ) => {}
             PlayEvent::BlockUpdate(update) => {
                 let _ = self.world.apply_block_update(&update);
             }
@@ -424,9 +433,7 @@ fn run_tick(
         bot.local.release_use();
         bot.use_down = false;
     }
-    for (state, at) in bot.local.drain_predicted_placements() {
-        bot.world.set_block(at[0], at[1], at[2], state);
-    }
+    bot.local.commit_predicted_placements(&mut bot.world);
     let input = Bot::input_of(frame);
     bot.local.gather_pushers(&bot.world, &bot.name);
     let collider = WorldCollider::new(&bot.world, &data.registry).with_table(&data.physics);
