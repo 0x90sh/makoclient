@@ -98,6 +98,7 @@ mod tile_view;
 mod tnt_timer;
 mod trade_ui;
 mod turn_trace;
+mod v774_bot;
 mod view;
 mod view_bob;
 mod view_hurt;
@@ -269,6 +270,15 @@ pub fn run() -> Result<()> {
             .transpose()
             .context("invalid --seconds")?
             .unwrap_or(15);
+        if let Some(path) = value("--bot-route") {
+            let route = bot::route::Route::load(std::path::Path::new(path))?;
+            let seconds = value("--seconds")
+                .map(str::parse)
+                .transpose()
+                .context("invalid --seconds")?
+                .unwrap_or(600);
+            return v774_bot::run(&target, Some(&route), seconds, path);
+        }
         return v774_join::run(&target, seconds);
     }
     if let Some(path) = value("--screenshot") {

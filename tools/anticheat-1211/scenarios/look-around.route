@@ -1,0 +1,13 @@
+# Turn the view in whole mouse steps while standing and walking.
+chat /effect clear Bot
+3
+chat /clear Bot
+3
+chat /tp Bot 212.5 67 -40.5 0 0
+30
+repeat 20
+1 turn=7
+1 pitch=10
+1 turn=-3 pitch=-20
+end
+60 forward turn=1

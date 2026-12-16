@@ -1,0 +1,16 @@
+# Walk and sprint diagonally and sideways, then walk backwards.
+chat /effect clear Bot
+3
+chat /clear Bot
+3
+chat /tp Bot 212.5 67 -40.5 -90 0
+30
+30 forward left sprint
+30 forward right sprint
+20 left
+20 right
+20 back
+20 back left
+20 back right
+30 forward sprint left jump
+30 forward sprint right jump

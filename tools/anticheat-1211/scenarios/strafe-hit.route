@@ -1,0 +1,14 @@
+# Strafe around the target while hitting.
+# target: follow
+chat /effect clear Bot
+3
+chat /clear Bot
+3
+chat /tp Bot 212.5 67 -40.5 90 0
+40
+repeat 10
+10 left aim=player lclick=4
+10 right aim=player lclick=4
+5 back aim=player lclick=4
+5 forward sprint aim=player lclick=4
+end

@@ -103,7 +103,7 @@ const LEVEL_EVENT_RECORD_START: i32 = 1010;
 const LEVEL_EVENT_RECORD_STOP: i32 = 1011;
 const LABEL_FONT: &str = "assets/minecraft/textures/font/ascii.png";
 
-enum NetMessage {
+pub(crate) enum NetMessage {
     Event(Box<PlayEvent>),
     Dimension(Dimension),
     Registries(Box<RegistryLookups>),
@@ -569,7 +569,7 @@ fn load_language(
     }
 }
 
-fn spawn_network(
+pub(crate) fn spawn_network(
     mut play: PlaySession,
     options: ConnectOptions,
     mut signing: Option<v774_join::ChatSigning>,
