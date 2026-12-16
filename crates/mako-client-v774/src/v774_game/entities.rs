@@ -90,7 +90,7 @@ pub fn texture_plan() -> Vec<(u16, &'static str, [u32; 2])> {
         }
     }
     plan.push((alex_slot(), ALEX_TEXTURE, [64, 64]));
-    debug_assert!(usize::from(shadow_slot()) < usize::from(SHEET_SLOTS));
+    debug_assert!(usize::from(fire_slot(1)) < usize::from(SHEET_SLOTS));
     plan
 }
 
@@ -177,9 +177,11 @@ impl FireAnimation {
     }
 }
 
-/// The texture cell of one of the two fire frames (`0` or `1`), after the item ring.
+/// The texture cell of one of the two fire frames (`0` or `1`), after the shadow. (They used to
+/// sit right after the item ring, on top of the first two armour cells, and a burning entity
+/// overwrote the leather and chainmail armour textures.)
 pub fn fire_slot(index: usize) -> u16 {
-    dropped::item_ring_start() + dropped::ITEM_RING_SLOTS as u16 + index as u16
+    shadow_slot() + 1 + index as u16
 }
 
 /// The texture cell of the round ground shadow, after the projectile textures.
