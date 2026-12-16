@@ -73,6 +73,8 @@ pub struct FrameContext<'a> {
 pub struct Frame {
     pub events: Vec<PlayEvent>,
     pub tab: bool,
+    /// Hold the chat input open.
+    pub chat: bool,
     /// Save the frame under this name once it is drawn.
     pub shot: Option<String>,
     pub done: bool,
@@ -81,6 +83,7 @@ pub struct Frame {
 struct Step {
     ticks: u32,
     tab: bool,
+    chat: bool,
     shot: Option<String>,
 }
 
@@ -170,6 +173,7 @@ impl Shots {
             steps.push(Step {
                 ticks: step["ticks"].as_u64().context("a step needs ticks")? as u32,
                 tab: step["tab"].as_bool().unwrap_or(false),
+                chat: step["chat"].as_bool().unwrap_or(false),
                 shot: step["screenshot"].as_str().map(str::to_string),
             });
         }
@@ -342,6 +346,7 @@ impl Shots {
         }
         if now < joined + SETTLE || self.waiting_for_shot {
             frame.tab = self.step < self.steps.len() && self.steps[self.step].tab;
+            frame.chat = self.step < self.steps.len() && self.steps[self.step].chat;
             return frame;
         }
         if !self.started {
@@ -379,6 +384,7 @@ impl Shots {
             return frame;
         };
         frame.tab = step.tab;
+        frame.chat = step.chat;
         if tick + 1 >= self.step_end {
             if let Some(shot) = step.shot.clone() {
                 frame.shot = Some(shot);
