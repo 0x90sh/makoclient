@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 
 use mako_protocol::Packet;
 use mako_protocol::v774::configuration::{Registry, RegistryEntry};
+use mako_protocol::v774::containers::clientbound::DeclareRecipes;
 use mako_protocol::v774::entities::clientbound::{CloseContainer, OpenScreen};
 use mako_protocol::v774::entities::serverbound::ContainerClick;
 use mako_protocol::v774::nbt::Nbt;
@@ -22,6 +23,7 @@ use mako_protocol::v774::slot::{DataComponent, Slot};
 use mako_world_v774::InventoryState;
 use mako_world_v774::ItemRegistry;
 use mako_world_v774::RegistryLookups;
+use mako_world_v774::machine_rules::{Machine, MachineRules};
 use mako_world_v774::menu_click::{Layout, OFFHAND_BUTTON, OUTSIDE};
 use mako_world_v774::menu_pointer::{ClickOp, MenuPointer, build_click, hashed_slot};
 use serde_json::Value;
@@ -55,7 +57,13 @@ fn to_hex(bytes: &[u8]) -> String {
 
 /// A recorded body has no packet id; the decoder wants one.
 fn decode_clientbound<P: Packet>(wire: &str) -> Result<P> {
-    let mut bytes = vec![u8::try_from(P::ID)?];
+    let mut bytes = Vec::new();
+    let mut id = u32::try_from(P::ID)?;
+    while id >= 0x80 {
+        bytes.push((id & 0x7f) as u8 | 0x80);
+        id >>= 7;
+    }
+    bytes.push(id as u8);
     bytes.extend(from_hex(wire)?);
     Ok(P::decode(&bytes)?)
 }
@@ -384,6 +392,10 @@ fn replay(
     let mut replayed = true;
     for tick in trace["ticks"].as_array().ok_or("ticks")?.iter().skip(1) {
         let number = tick["tick"].as_i64().ok_or("tick")?;
+        if let Some(wire) = tick["ui"]["update_recipes"].as_str() {
+            let recipes = decode_clientbound::<DeclareRecipes>(wire)?;
+            replay.inventory.set_property_sets(&recipes.property_sets);
+        }
         for p in tick["packets"].as_array().ok_or("packets")? {
             let kind = p["type"].as_str().ok_or("type")?;
             if kind.starts_with("recv_") {
@@ -445,7 +457,7 @@ fn inventory_and_container_clicks_match_the_real_client() -> Result {
         names.len()
     );
     assert!(failures.is_empty(), "{}", failures.join("\n\n"));
-    assert!(matched > 0);
+    assert!(matched >= 58, "only {matched} scenarios replayed");
     let _ = to_hex;
     Ok(())
 }
@@ -543,5 +555,62 @@ fn stacks_with_many_component_kinds_round_trip() -> Result {
     println!("{slots} stacks, {} component kinds", kinds.len());
     assert!(slots >= 37);
     assert!(kinds.len() >= 25, "only {} component kinds", kinds.len());
+    Ok(())
+}
+
+/// The built-in slot rules of the furnace, enchanting table, brewing stand,
+/// smithing table and loom equal what the real client's slots accepted, for
+/// every item, and how many each slot holds.
+#[test]
+fn machine_slot_rules_match_the_real_clients_slots() -> Result {
+    let traces = dir("traces");
+    let list: Value = serde_json::from_slice(&fs::read(traces.join("items.json"))?)?;
+    let names: Vec<&str> = list
+        .as_array()
+        .ok_or("items")?
+        .iter()
+        .filter_map(|e| e["name"].as_str())
+        .collect();
+    let rules = MachineRules::vanilla();
+    let mut seen = 0;
+    for (file, machine) in [
+        ("furnace_slot_validity_and_shift", Machine::Furnace),
+        ("enchanting_slot_validity", Machine::Enchanting),
+        ("brewing_slot_validity", Machine::Brewing),
+        ("smithing_slot_validity", Machine::Smithing),
+        ("loom_slot_validity", Machine::Loom),
+    ] {
+        let trace: Value = serde_json::from_slice(&fs::read(traces.join(format!("{file}.json")))?)?;
+        let ui = trace["ticks"]
+            .as_array()
+            .ok_or("ticks")?
+            .iter()
+            .map(|tick| &tick["ui"])
+            .find(|ui| ui["rules"].is_array())
+            .ok_or("no rules recorded")?;
+        for slot in 0..machine.slots() {
+            let rule = rules.rule(machine, slot).ok_or("rule")?;
+            let accepted: std::collections::HashSet<usize> = ui["rules"][slot]
+                .as_array()
+                .ok_or("slot rules")?
+                .iter()
+                .filter_map(|id| id.as_u64().map(|id| id as usize))
+                .collect();
+            for (id, name) in names.iter().enumerate() {
+                assert_eq!(
+                    rule.accepts(name),
+                    accepted.contains(&id),
+                    "{machine:?} slot {slot} item {name}"
+                );
+            }
+            assert_eq!(
+                i64::from(rule.limit),
+                ui["limits"][slot].as_i64().ok_or("limit")?,
+                "{machine:?} slot {slot} limit"
+            );
+            seen += 1;
+        }
+    }
+    assert_eq!(seen, 18);
     Ok(())
 }
