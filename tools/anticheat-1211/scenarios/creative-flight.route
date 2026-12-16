@@ -1,0 +1,23 @@
+# Creative flight: double jump to take off, fly, sprint-fly, climb, dive, land.
+chat /effect clear Bot
+3
+chat /clear Bot
+3
+chat /gamemode creative Bot
+5
+chat /tp Bot 200.5 67 30.5 -90 0
+30
+1 jump
+3
+1 jump
+5
+20 jump
+40 forward
+40 forward sprint
+20 forward jump
+30 left
+30 forward sprint
+40 sneak
+30 forward
+chat /gamemode survival Bot
+10

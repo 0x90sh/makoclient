@@ -24,7 +24,7 @@ const TRACE_HINT: &str = "record it with tools/oracle-1211 (see docs/17-minecraf
 /// delay, off hand, blocked and unblocked hits, axe cooldown), right clicks on entities, and
 /// entity pushing, elytra gliding with firework rockets, Riptide tridents, and swimming and
 /// crawling.
-const SETS: [&str; 13] = [
+const SETS: [&str; 14] = [
     "1.21.11",
     "1.21.11-combat",
     "1.21.11-use",
@@ -34,6 +34,7 @@ const SETS: [&str; 13] = [
     "1.21.11-push",
     "1.21.11-elytra",
     "1.21.11-riptide",
+    "1.21.11-creative-flight",
     "1.21.11-swim",
     "1.21.11-poses",
     "1.21.11-climb",
@@ -568,6 +569,13 @@ fn build_player(initial: &Value) -> Result<Player> {
         f64::from_bits(hex64(&initial["motion_z"])?),
     ];
     player.on_ground = initial["on_ground"].as_bool().ok_or("on_ground")?;
+    if let Some(abilities) = initial.get("abilities") {
+        player.abilities.may_fly = abilities["allow_flying"].as_bool().unwrap_or(false);
+        player.abilities.flying = abilities["flying"].as_bool().unwrap_or(false);
+        if let Some(speed) = abilities.get("fly_speed") {
+            player.abilities.flying_speed = f32::from_bits(hex32(speed)?);
+        }
+    }
     if let Some(fall) = initial.get("fall_distance") {
         player.fall_distance = f64::from_bits(hex64(fall)?);
     }
@@ -1149,6 +1157,11 @@ fn replay(path: &Path, set: &str) -> Result<Vec<String>> {
         })
         .collect();
     let mut was_gliding = false;
+    let abilities_event = scenario["events"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .any(|event| event.get("abilities").is_some());
     let mut expected = recorded.iter();
     let mut tick = 0usize;
     let mut cooling = false;
@@ -1173,6 +1186,18 @@ fn replay(path: &Path, set: &str) -> Result<Vec<String>> {
                 combat.shield_disabled();
             }
             cooling = cooling_now;
+            // The server's abilities packet (the scenario's own events, in the first ticks)
+            // sets the flight flag and its speed. The double jump and the landing are the
+            // player's own: they are checked against the recorded flag after the tick.
+            let flying_after = want.get("flying").and_then(Value::as_bool);
+            if tick < 5 && abilities_event {
+                if let Some(flying) = flying_after {
+                    player.abilities.flying = flying;
+                }
+            }
+            if let Some(speed) = want.get("fly_speed") {
+                player.abilities.flying_speed = f32::from_bits(hex32(speed)?);
+            }
             if let Some(yaw) = step.yaw {
                 player.yaw = yaw;
             }
@@ -1204,6 +1229,14 @@ fn replay(path: &Path, set: &str) -> Result<Vec<String>> {
                 player.apply_rocket_boost();
             }
             combat.after_tick(tick);
+            if let Some(flying) = flying_after
+                && flying != player.abilities.flying
+            {
+                return Ok(vec![format!(
+                    "{name} tick {tick}: flying: ours {} vs vanilla {flying}",
+                    player.abilities.flying
+                )]);
+            }
             if Some(tick) == attack_tick {
                 block_check = Some((combat.user.blocking(), player.position, player.yaw));
             }
