@@ -848,7 +848,11 @@ pub struct ContainerScreen {
     trades: TradeList,
     trade_count: usize,
     villager_level: i32,
+    villager_xp: i32,
+    show_progress: bool,
     trade_icons: Vec<[SlotIcon; 3]>,
+    /// The count the first payment costs after demand and special price, when it differs.
+    trade_adjusted: Vec<Option<i32>>,
     scrolling: bool,
     beacon_seen: (i16, i16),
     beacon_primary: Option<i32>,
@@ -969,7 +973,10 @@ impl ContainerScreen {
             trades: TradeList::default(),
             trade_count: 0,
             villager_level: 1,
+            villager_xp: 0,
+            show_progress: false,
             trade_icons: Vec::new(),
+            trade_adjusted: Vec::new(),
             scrolling: false,
             beacon_seen: (0, 0),
             beacon_primary: None,
@@ -1142,6 +1149,7 @@ impl ContainerScreen {
         self.lectern_text.clear();
         self.trade_count = 0;
         self.trade_icons.clear();
+        self.trade_adjusted.clear();
         self.scrolling = false;
         self.beacon_seen = (0, 0);
         self.beacon_primary = None;
@@ -1167,6 +1175,8 @@ impl ContainerScreen {
         self.trades = TradeList::default();
         self.trade_count = inventory.trades.len();
         self.villager_level = offers.villager_level;
+        self.villager_xp = offers.villager_xp;
+        self.show_progress = offers.show_progress;
     }
 
     pub fn set_recipes(&mut self, recipes: &DeclareRecipes) {
@@ -1301,7 +1311,15 @@ impl ContainerScreen {
             }
             MenuKind::Merchant => {
                 self.trade_icons.clear();
+                self.trade_adjusted.clear();
                 for offer in &inventory.trades {
+                    let base = offer.cost_a.count;
+                    let demand = ((base as f32 * offer.demand as f32 * offer.price_multiplier)
+                        .floor() as i32)
+                        .max(0);
+                    let adjusted = (base + offer.special_price + demand).clamp(1, 64);
+                    self.trade_adjusted
+                        .push((adjusted != base).then_some(adjusted));
                     let cost = |cost: &mako_protocol::v774::slot::clientbound::ItemCost,
                                 resolve: IconResolver| {
                         item_icon(cost.item_id, cost.count, lookups, items, resolve)
@@ -1404,6 +1422,54 @@ impl ContainerScreen {
         self.draw_labels(ui, kind, &frame, (left, top));
         if !carried.is_empty() {
             draw_item(ui, mouse.0 - 8.0, mouse.1 - 8.0, carried);
+        }
+    }
+
+    /// The villager's experience bar above the payment slots, below the maximum level.
+    fn draw_level_bar(
+        &self,
+        ui: &mut Ui,
+        inventory: &InventoryState,
+        textures: &ContainerTextures,
+        (left, top): (f32, f32),
+    ) {
+        const FROM: [i32; 5] = [0, 10, 70, 150, 250];
+        const WIDTH: f32 = 102.0;
+        let level = self.villager_level;
+        if !self.show_progress || !(1..5).contains(&level) {
+            return;
+        }
+        let (x, y) = (left + 136.0, top + 16.0);
+        if let Some(src) = textures.sprite(Sprite::ExperienceBackground) {
+            ui.sprite(x, y, WIDTH, 5.0, src, rgb(WHITE));
+        }
+        let (low, high) = (FROM[level as usize - 1], FROM[level as usize]);
+        if self.villager_xp < low {
+            return;
+        }
+        let per_xp = WIDTH / (high - low) as f32;
+        let filled = (per_xp * (self.villager_xp - low) as f32)
+            .floor()
+            .min(WIDTH);
+        if let Some(src) = textures.sprite(Sprite::ExperienceCurrent) {
+            ui.sprite(x, y, filled, 5.0, [src[0], src[1], filled, 5.0], rgb(WHITE));
+        }
+        let future = inventory
+            .selected_trade
+            .and_then(|index| inventory.trades.get(index))
+            .map_or(0, |offer| offer.xp);
+        if future > 0 {
+            let more = (future as f32 * per_xp).floor().min(WIDTH - filled);
+            if let Some(src) = textures.sprite(Sprite::ExperienceResult) {
+                ui.sprite(
+                    x + filled,
+                    y,
+                    more,
+                    5.0,
+                    [src[0] + filled, src[1], more, 5.0],
+                    rgb(WHITE),
+                );
+            }
         }
     }
 
@@ -1767,6 +1833,12 @@ impl ContainerScreen {
                         draw_button(ui, src, left + 5.0, top + row_y + 1.0, 88.0);
                     }
                     draw_item(ui, left + 10.0, top + y, icons[0]);
+                    if let Some(Some(adjusted)) = self.trade_adjusted.get(index) {
+                        // A discount or a price rise: the old count struck through, the new one
+                        // beside it.
+                        sprite(ui, Sprite::DiscountStrikethrough, 17.0, y + 12.0);
+                        draw_count(ui, left + 24.0, top + y, *adjusted);
+                    }
                     draw_item(ui, left + 40.0, top + y, icons[1]);
                     let out_of_stock = inventory
                         .trades
@@ -1795,6 +1867,7 @@ impl ContainerScreen {
                 if selected_out {
                     sprite(ui, Sprite::OutOfStock, 182.0, 35.0);
                 }
+                self.draw_level_bar(ui, inventory, textures, (left, top));
             }
             MenuKind::Stonecutter => {
                 let selected = Self::property(inventory, 0);
@@ -2460,9 +2533,14 @@ pub fn draw_item(ui: &mut Ui, x: f32, y: f32, icon: SlotIcon) {
         Some(slot) => ui.icon(x, y, CELL, CELL, slot, rgb(WHITE)),
         None => ui.rect(x, y, CELL, CELL, rgb(icon.rgb), 0.0),
     }
-    if icon.count > 1 {
+    draw_count(ui, x, y, icon.count);
+}
+
+/// The stack size in the corner of a slot at `x`, `y`.
+fn draw_count(ui: &mut Ui, x: f32, y: f32, count: i32) {
+    if count > 1 {
         let mut buf = [0u8; 12];
-        let text = digits(icon.count, &mut buf);
+        let text = digits(count, &mut buf);
         let advance = ui.text_width(text, TEXT_SIZE, Weight::Regular);
         let top = y + COUNT_CENTER_Y - ui.cap_middle(0.0, TEXT_SIZE, Weight::Regular);
         let left = x + COUNT_RIGHT - advance;

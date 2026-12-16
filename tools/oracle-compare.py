@@ -76,6 +76,7 @@ FOCUS.update({
     "screen_furnace-furnace": ["furnace panel"],
     "screen_creative-creative": ["creative panel"],
     "screen_trading-trading": ["trading panel"],
+    "screen_trading_level-level": ["trading panel"],
     "screen_lectern-lectern": ["lectern book"],
 })
 for _n in ("n1", "n5", "n10", "n18"):
