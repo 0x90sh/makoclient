@@ -207,11 +207,13 @@ component IconCircle inherits Rectangle {
     in property <string> icon;
     in property <bool> enabled: true;
     in property <length> size: 26px;
+    /// Draws the circle also when not hovered, so the button reads as one.
+    in property <bool> filled;
     callback clicked;
     width: root.size;
     height: root.size;
     border-radius: root.size / 2;
-    background: touch.has-hover && root.enabled ? Theme.a(Theme.bad, 46) : transparent;
+    background: touch.has-hover && root.enabled ? Theme.a(Theme.bad, 46) : root.filled ? Theme.surface-3 : transparent;
     opacity: root.enabled ? 1 : 0.5;
     animate background { duration: Theme.fast; }
     accessible-role: button;
@@ -677,6 +679,20 @@ export component PlayPage inherits Rectangle {
             vertical-stretch: 1;
             min-height: 17 * Theme.rem;
 
+            // A theme's picture takes the place of the reef scene.
+            if ThemeArt.has-background: Rectangle {
+                border-radius: Theme.radius-lg;
+                clip: true;
+                background: Theme.bg;
+
+                Image {
+                    width: parent.width;
+                    height: parent.height;
+                    source: ThemeArt.background;
+                    image-fit: ThemeArt.background-contain ? ImageFit.contain : ImageFit.cover;
+                }
+            }
+
             if !ThemeArt.has-background && !ThemeArt.plain-background && !Theme.light: ReefScene {
                 phase: root.phase;
                 border-radius: Theme.radius-lg;
@@ -792,7 +808,10 @@ export component PlayPage inherits Rectangle {
                 if !PlayState.files-failed: IconCircle {
                     x: parent.width - self.width - 0.5 * Theme.rem;
                     y: (parent.height - self.height) / 2;
-                    icon: "M8 7h8a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1Z";
+                    // A clear cancel cross on a round button (the stop square looked like a broken icon).
+                    icon: "m6 6 12 12M18 6 6 18";
+                    filled: true;
+                    size: 28px;
                     label: "Cancel download";
                     clicked => { PlayState.cancel-download(); }
                 }

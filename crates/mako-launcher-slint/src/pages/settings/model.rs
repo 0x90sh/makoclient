@@ -6,7 +6,7 @@ use mako_launcher_core::preferences::{GraphicsApi, MAX_SOUND_VOLUME, Preferences
 use mako_launcher_core::servers::Saved;
 use mako_launcher_core::update::Channel;
 
-use crate::appearance::ThemeEntry;
+use crate::appearance::{Preview, ThemeEntry};
 
 /// The label of the "Start in" choice that opens the main menu, as the web launcher words it.
 pub const TITLE_SCREEN: &str = "Title screen";
@@ -14,6 +14,18 @@ pub const TITLE_SCREEN: &str = "Title screen";
 pub const AUTOMATIC: &str = "Automatic";
 /// The label of the "Theme" choice that keeps the standard look.
 pub const DEFAULT_THEME: &str = "Default";
+
+/// The line under the Default theme's name on its card.
+pub const BUILT_IN: &str = "Built in";
+
+/// One card in the theme picker.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ThemeCard {
+    pub name: String,
+    /// "by <author>", or empty.
+    pub byline: String,
+    pub preview: Preview,
+}
 
 /// The error the web launcher shows for a bad player name.
 pub const NAME_ERROR: &str = "Use 3–16 letters, numbers or underscores for the player name.";
@@ -39,6 +51,8 @@ pub struct Model {
     pub channel: Channel,
     pub game_version: String,
     pub theme_labels: Vec<String>,
+    /// The card of each choice in `theme_labels`, in the same order.
+    pub theme_cards: Vec<ThemeCard>,
     /// The installed theme behind each label; `None` is the default look.
     pub theme_values: Vec<Option<String>>,
     pub theme_index: usize,
@@ -92,9 +106,23 @@ impl Model {
             .unwrap_or(0);
         let mut theme_labels = vec![DEFAULT_THEME.to_owned()];
         let mut theme_values = vec![None];
+        let mut theme_cards = vec![ThemeCard {
+            name: DEFAULT_THEME.to_owned(),
+            byline: BUILT_IN.to_owned(),
+            preview: Preview::default(),
+        }];
         for theme in themes {
             theme_labels.push(theme.label());
             theme_values.push(Some(theme.id.clone()));
+            theme_cards.push(ThemeCard {
+                name: theme.name.clone(),
+                byline: theme
+                    .author
+                    .as_ref()
+                    .map(|author| format!("by {author}"))
+                    .unwrap_or_default(),
+                preview: theme.preview.clone(),
+            });
         }
         // A chosen theme that is no longer installed reads as Default; the saved choice is left alone.
         let theme_index = theme_values
@@ -125,6 +153,7 @@ impl Model {
             channel: preferences.update_channel,
             game_version: preferences.game_version.clone(),
             theme_labels,
+            theme_cards,
             theme_values,
             theme_index,
             theme_detail,
@@ -347,6 +376,7 @@ mod tests {
             name: name.into(),
             author: Some("Tester".into()),
             tags: vec!["nature".into(), "cute".into()],
+            preview: Preview::default(),
         }
     }
 
@@ -357,6 +387,19 @@ mod tests {
         assert_eq!(
             model.theme_labels,
             [DEFAULT_THEME, "Alpha by Tester", "Beta by Tester"]
+        );
+        let cards: Vec<_> = model
+            .theme_cards
+            .iter()
+            .map(|card| (card.name.as_str(), card.byline.as_str()))
+            .collect();
+        assert_eq!(
+            cards,
+            [
+                (DEFAULT_THEME, BUILT_IN),
+                ("Alpha", "by Tester"),
+                ("Beta", "by Tester")
+            ]
         );
         assert_eq!(model.theme_index, 0);
         assert_eq!(model.theme_detail, "");

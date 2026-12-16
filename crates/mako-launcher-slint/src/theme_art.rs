@@ -9,6 +9,7 @@ use mako_mods::{ArtSide, BackgroundFit, BackgroundKind, ThemeBundle};
 use slint::{ComponentHandle, Rgba8Pixel, SharedPixelBuffer};
 
 use crate::appearance::Look;
+use crate::contrast;
 use crate::theme_particles::{self, Particles};
 use crate::ui::{AppWindow, ThemeArt};
 use crate::ui_sound::ThemeSounds;
@@ -19,11 +20,15 @@ pub const FILE_NAME: &str = "launcher.makotheme";
 const MAX_BACKGROUND: (u32, u32) = (3840, 2160);
 const MAX_ART: u32 = 2048;
 const MAX_LOGO: u32 = 512;
+/// The picture on a theme's card in the picker: twice the card size for sharp HiDPI screens.
+const THUMB: (u32, u32) = (384, 216);
 /// A small file can unpack to a huge picture: refuse before allocating.
 const MAX_DECODE_BYTES: u64 = 256 * 1024 * 1024;
 
-/// How much the picture is darkened when the theme does not say (`ThemeArt.dim`).
-const DEFAULT_DIM: f32 = 0.35;
+/// How much the picture is darkened when the theme does not say (`ThemeArt.dim`). None: the text picks its colour
+/// from the picture and a scrim is added only where that is not enough (`contrast.rs`), so a bright picture
+/// stays bright instead of turning grey.
+const DEFAULT_DIM: f32 = 0.0;
 
 type Pixels = SharedPixelBuffer<Rgba8Pixel>;
 
@@ -41,6 +46,10 @@ pub struct Loaded {
     /// A colour or video background: the Play page shows the window colour, not the reef scene.
     plain: bool,
     video: bool,
+    /// The background picture as luminance values, for the text colours over it (`contrast.rs`).
+    grid: Option<contrast::Grid>,
+    /// The theme's own colour for text over the picture.
+    picture_text: Option<u32>,
 }
 
 /// Puts the pictures on the window and clears the ones a previous theme left. Main thread only.
@@ -59,6 +68,7 @@ pub fn apply(app: &AppWindow, loaded: Loaded) {
         }
     }
     theme_particles::apply(app, loaded.particles);
+    contrast::show(app, loaded.grid, loaded.picture_text);
     match loaded.background {
         Some(background) => {
             art.set_background(slint::Image::from_rgba8(background));
@@ -122,18 +132,38 @@ pub fn from_bundle(bundle: &ThemeBundle) -> Option<Loaded> {
         .background
         .as_ref()
         .map(|background| background.kind);
+    let look = Look::from_theme(launcher);
+    let contain = launcher.fit == Some(BackgroundFit::Contain);
+    let grid = background.as_ref().and_then(|pixels| {
+        contrast::Grid::new(
+            pixels,
+            launcher.dim.unwrap_or(DEFAULT_DIM),
+            look.bg,
+            contain,
+        )
+    });
     Some(Loaded {
         sounds: Some(sounds),
-        look: Look::from_theme(launcher),
+        look,
+        grid,
+        picture_text: launcher.palette.picture_text,
         logo,
         particles: launcher.particles.as_ref().and_then(theme_particles::build),
         plain: matches!(kind, Some(BackgroundKind::Color | BackgroundKind::Video)),
         video: kind == Some(BackgroundKind::Video),
         background,
-        contain: launcher.fit == Some(BackgroundFit::Contain),
+        contain,
         dim: launcher.dim,
         art,
     })
+}
+
+/// The theme's background picture, small, for its card in the picker. None for a colour or video background.
+pub fn thumbnail(bundle: &ThemeBundle) -> Option<Pixels> {
+    let background = bundle.theme().launcher()?.background.as_ref()?;
+    (background.kind == BackgroundKind::Image).then_some(())?;
+    let bytes = bundle.asset(background.file.as_deref()?).ok()?;
+    decode(&bytes, THUMB.0, THUMB.1)
 }
 
 fn decode(bytes: &[u8], max_width: u32, max_height: u32) -> Option<Pixels> {

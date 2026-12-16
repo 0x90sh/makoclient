@@ -252,6 +252,48 @@ impl Look {
     }
 }
 
+/// A small picture of a theme's background for the picker's cards.
+#[derive(Clone)]
+pub struct Thumb(pub slint::SharedPixelBuffer<slint::Rgba8Pixel>);
+
+impl PartialEq for Thumb {
+    fn eq(&self, other: &Self) -> bool {
+        self.0.width() == other.0.width()
+            && self.0.height() == other.0.height()
+            && self.0.as_bytes() == other.0.as_bytes()
+    }
+}
+
+impl Eq for Thumb {}
+
+impl std::fmt::Debug for Thumb {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Thumb({}x{})", self.0.width(), self.0.height())
+    }
+}
+
+/// What a theme's card shows: its window, surface and accent colours and, when it has one, its background picture.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Preview {
+    pub bg: u32,
+    pub surface: u32,
+    pub accent: u32,
+    pub thumb: Option<Thumb>,
+}
+
+impl Default for Preview {
+    /// The default look.
+    fn default() -> Self {
+        let look = Look::default();
+        Self {
+            bg: look.bg,
+            surface: look.surface,
+            accent: look.accent,
+            thumb: None,
+        }
+    }
+}
+
 /// One installed theme, as the picker lists it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ThemeEntry {
@@ -260,6 +302,7 @@ pub struct ThemeEntry {
     pub name: String,
     pub author: Option<String>,
     pub tags: Vec<String>,
+    pub preview: Preview,
 }
 
 impl ThemeEntry {
@@ -282,13 +325,20 @@ impl ThemeEntry {
         parts.join(" · ")
     }
 
-    fn from_theme(id: String, theme: &ModTheme) -> Option<Self> {
-        theme.launcher()?;
+    fn from_bundle(id: String, bundle: &ThemeBundle) -> Option<Self> {
+        let theme = bundle.theme();
+        let look = Look::from_theme(theme.launcher()?);
         Some(Self {
             id,
             name: theme.name.clone(),
             author: theme.author.clone(),
             tags: theme.tags.clone(),
+            preview: Preview {
+                bg: look.bg,
+                surface: look.surface,
+                accent: look.accent,
+                thumb: theme_art::thumbnail(bundle).map(Thumb),
+            },
         })
     }
 }
@@ -318,7 +368,7 @@ pub fn list_themes(themes_dir: &Path) -> Vec<ThemeEntry> {
                 return None;
             }
             let bundle = ThemeBundle::load_file(&entry.path()).ok()?;
-            ThemeEntry::from_theme(id, bundle.theme())
+            ThemeEntry::from_bundle(id, &bundle)
         })
         .take(MAX_LISTED)
         .collect();
@@ -395,8 +445,8 @@ pub fn import_theme(
     let bundle = ThemeBundle::from_bytes(bytes.clone())
         .map_err(|error| format!("That is not a valid theme: {error}."))?;
     let id = format!("{}.{THEME_FILE_EXTENSION}", slug(&bundle.theme().name));
-    let entry = ThemeEntry::from_theme(id, bundle.theme())
-        .ok_or("That theme has nothing for the launcher.")?;
+    let entry =
+        ThemeEntry::from_bundle(id, &bundle).ok_or("That theme has nothing for the launcher.")?;
     write_theme(themes_dir, &entry.id, &bytes).map_err(|_| "Could not save the theme.")?;
     Ok(entry)
 }
@@ -534,6 +584,12 @@ impl Appearance {
         self.reload_game_theme();
     }
 
+    /// Turns Match game theme off without showing anything new, because the caller shows a theme next. Returns
+    /// whether it was on.
+    pub fn stop_matching_game(&self) -> bool {
+        self.match_game.swap(false, Ordering::AcqRel)
+    }
+
     fn reload_game_theme(&self) {
         let chosen = self.chosen.lock().ok().and_then(|chosen| chosen.clone());
         self.select(chosen.as_deref());
@@ -544,8 +600,7 @@ impl Appearance {
         let mut entries = list_themes(&self.themes_dir);
         let legacy = self.config_dir.join(theme_art::FILE_NAME);
         if let Ok(bundle) = ThemeBundle::load_file(&legacy)
-            && let Some(entry) =
-                ThemeEntry::from_theme(theme_art::FILE_NAME.to_owned(), bundle.theme())
+            && let Some(entry) = ThemeEntry::from_bundle(theme_art::FILE_NAME.to_owned(), &bundle)
         {
             entries.push(entry);
         }

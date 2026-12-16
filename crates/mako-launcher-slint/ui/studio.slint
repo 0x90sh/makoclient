@@ -1,0 +1,527 @@
+import { Theme, ThemeArt, UiSound, Ink } from "theme.slint";
+import { Pressable, FocusTrap } from "pressable.slint";
+import { DialogButton } from "pages/import.slint";
+import { SettingsState, StudioSlot, Swatch, Segmented, PathField, LinkButton } from "pages/settings.slint";
+
+/// A titled group of controls in the studio's left column.
+component Group inherits VerticalLayout {
+    in property <string> title;
+    spacing: 0.625 * Theme.rem;
+
+    Text {
+        text: root.title;
+        color: Theme.muted;
+        font-size: 0.8125 * Theme.rem;
+        font-weight: Theme.semibold;
+    }
+    @children
+}
+
+/// One picture slot: what it is for, a small view of the chosen picture, Browse, and a typed path as the
+/// fallback.
+component SlotCard inherits Rectangle {
+    in property <StudioSlot> slot;
+    in property <int> slot-index;
+    in property <image> picture;
+    in property <bool> has-picture;
+    property <string> typed;
+    property <int> reset: SettingsState.editor-input-reset;
+    changed reset => { root.typed = ""; }
+    background: Theme.surface;
+    border-radius: Theme.radius-lg;
+    border-width: 1px;
+    border-color: Theme.a(Theme.text, 15);
+    height: body.preferred-height;
+
+    body := VerticalLayout {
+        padding: Theme.rem;
+        spacing: 0.75 * Theme.rem;
+
+        HorizontalLayout {
+            spacing: Theme.rem;
+
+            // The picture as it is in the draft, or an empty frame.
+            Rectangle {
+                width: 4.5 * Theme.rem;
+                height: 3 * Theme.rem;
+                border-radius: Theme.radius;
+                background: Theme.bg;
+                border-width: 1px;
+                border-color: Theme.edge;
+                clip: true;
+
+                if root.has-picture: Image {
+                    width: parent.width;
+                    height: parent.height;
+                    source: root.picture;
+                    image-fit: root.slot-index == 0 ? ImageFit.cover : ImageFit.contain;
+                }
+                if !root.has-picture: Text {
+                    text: "None";
+                    color: Theme.muted;
+                    font-size: 0.75 * Theme.rem;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+
+            VerticalLayout {
+                spacing: 0.25 * Theme.rem;
+                alignment: center;
+
+                Text {
+                    text: root.slot.title;
+                    color: Theme.text;
+                    font-size: 0.9375 * Theme.rem;
+                    font-weight: Theme.semibold;
+                }
+                Text {
+                    text: root.slot.help;
+                    color: Theme.muted;
+                    font-size: 0.8125 * Theme.rem;
+                    wrap: word-wrap;
+                }
+            }
+        }
+
+        if root.slot.file != "": HorizontalLayout {
+            spacing: 0.75 * Theme.rem;
+
+            Text {
+                text: root.slot.file;
+                color: Theme.soft;
+                font-size: 0.8125 * Theme.rem;
+                vertical-alignment: center;
+                overflow: elide;
+                horizontal-stretch: 1;
+            }
+            VerticalLayout {
+                alignment: center;
+                LinkButton {
+                    label: "Remove";
+                    clicked => { SettingsState.editor-clear-slot(root.slot-index); }
+                }
+            }
+            DialogButton {
+                label: "Change…";
+                clicked => { SettingsState.editor-browse-slot(root.slot-index); }
+            }
+        }
+
+        if root.slot.file == "": HorizontalLayout {
+            spacing: 0.5 * Theme.rem;
+
+            browse := DialogButton {
+                label: "Browse…";
+                accent: root.slot-index == 0;
+                clicked => { SettingsState.editor-browse-slot(root.slot-index); }
+            }
+            VerticalLayout {
+                alignment: center;
+                PathField {
+                    width: root.width - 2 * Theme.rem - browse.width - 0.5 * Theme.rem;
+                    text <=> root.typed;
+                    hint: "or type a path and press Enter";
+                    label: root.slot.title + " path";
+                    submitted(text) => { SettingsState.editor-use-slot(root.slot-index, text); }
+                }
+            }
+        }
+
+        @children
+    }
+}
+
+/// The launcher in small, drawn from the live theme: the Play page or another page.
+component Preview inherits Rectangle {
+    in property <bool> other-page;
+    // Everything is drawn at this fraction of the real window.
+    property <float> k: root.width / 1180px;
+    property <length> bar: Theme.bar * root.k;
+    border-radius: Theme.radius-lg;
+    border-width: 1px;
+    border-color: Theme.edge;
+    background: Theme.bg;
+    clip: true;
+
+    // Another page: the picture fills the window and the text takes its own colours.
+    if root.other-page && ThemeArt.has-background: Image {
+        width: parent.width;
+        height: parent.height;
+        source: ThemeArt.background;
+        image-fit: ImageFit.cover;
+    }
+    if root.other-page && ThemeArt.has-background: Rectangle {
+        background: (ThemeArt.main-dark ? white : black).with-alpha(ThemeArt.main-scrim);
+    }
+
+    // Top bar.
+    if !ThemeArt.has-logo: Image {
+        x: 24px * root.k;
+        y: (root.bar - self.height) / 2;
+        height: 1.75 * Theme.rem * root.k;
+        source: @image-url("../../../launcher/assets/mark.svg");
+    }
+    if ThemeArt.has-logo: Image {
+        x: 24px * root.k;
+        y: (root.bar - self.height) / 2;
+        height: 1.75 * Theme.rem * root.k;
+        source: ThemeArt.logo;
+    }
+    // On Play the bar is over the window colour; on another page over the picture.
+    property <Ink> bar-ink: root.other-page ? ThemeArt.bar : ThemeArt.normal-ink;
+    HorizontalLayout {
+        x: (root.width - self.width) / 2;
+        y: (root.bar - self.height) / 2;
+        width: self.preferred-width;
+        height: self.preferred-height;
+        spacing: 1.5 * Theme.rem * root.k;
+
+        for label[i] in ["Play", "Mods", "Packs", "Settings"]: Text {
+            text: label;
+            font-size: max(7px, Theme.font-size * root.k);
+            font-weight: Theme.semibold;
+            color: (i == 0) != root.other-page ? root.bar-ink.text : root.bar-ink.muted;
+        }
+    }
+
+    // Play: the hero with the picture, the figure and the Play button.
+    if !root.other-page: Rectangle {
+        x: 24px * root.k;
+        y: root.bar;
+        width: root.width - 48px * root.k;
+        height: root.height - root.bar - Theme.footer-height * root.k;
+        border-radius: Theme.radius-lg * root.k;
+        clip: true;
+        background: @linear-gradient(180deg, #0f4c6e 0%, #082a40 100%);
+
+        if ThemeArt.has-background: Image {
+            width: parent.width;
+            height: parent.height;
+            source: ThemeArt.background;
+            image-fit: ThemeArt.background-contain ? ImageFit.contain : ImageFit.cover;
+        }
+        Rectangle {
+            background: @linear-gradient(0deg, Theme.a(Theme.bg, 199) 0%, Theme.a(Theme.bg, 0) 46%);
+        }
+        if ThemeArt.has-art: Image {
+            source: ThemeArt.art;
+            opacity: ThemeArt.art-opacity;
+            height: parent.height * 0.6 * ThemeArt.art-scale;
+            width: self.height * ThemeArt.art.width / max(1, ThemeArt.art.height);
+            y: parent.height - self.height;
+            x: ThemeArt.art-left ? 0px : parent.width - self.width;
+        }
+        Rectangle {
+            width: 18 * Theme.rem * root.k;
+            height: 4.5 * Theme.rem * root.k;
+            border-radius: Theme.button-radius * root.k;
+            background: Theme.accent;
+
+            Text {
+                text: "PLAY";
+                color: Theme.white;
+                font-family: Theme.brand-font;
+                font-size: max(8px, 1.75 * Theme.rem * root.k);
+                font-weight: Theme.bold;
+            }
+        }
+    }
+
+    // Another page: a title, a menu and one card.
+    if root.other-page: Rectangle {
+        x: 24px * root.k;
+        y: root.bar;
+        width: root.width - 48px * root.k;
+        height: root.height - root.bar;
+
+        Text {
+            x: 0;
+            y: Theme.rem * root.k;
+            text: "Settings";
+            color: ThemeArt.header.text;
+            font-family: Theme.brand-font;
+            font-size: max(9px, 1.75 * Theme.rem * root.k);
+            font-weight: Theme.semibold;
+        }
+        VerticalLayout {
+            x: 0;
+            y: 5.5 * Theme.rem * root.k;
+            width: 12 * Theme.rem * root.k;
+            height: self.preferred-height;
+            spacing: 0.75 * Theme.rem * root.k;
+            for label[i] in ["Game", "Performance", "Appearance", "Privacy", "Updates"]: Text {
+                text: label;
+                font-size: max(7px, 0.875 * Theme.rem * root.k);
+                color: i == 2 ? ThemeArt.side.text : ThemeArt.side.muted;
+            }
+        }
+        Rectangle {
+            x: 16 * Theme.rem * root.k;
+            y: 5.5 * Theme.rem * root.k;
+            width: parent.width - self.x;
+            height: 9 * Theme.rem * root.k;
+            border-radius: Theme.radius-lg * root.k;
+            background: Theme.surface;
+
+            Rectangle {
+                x: parent.width - self.width - Theme.rem * root.k;
+                y: Theme.rem * root.k;
+                width: 5 * Theme.rem * root.k;
+                height: 2 * Theme.rem * root.k;
+                border-radius: Theme.button-radius * root.k;
+                background: Theme.accent;
+            }
+            Text {
+                x: Theme.rem * root.k;
+                y: Theme.rem * root.k;
+                text: "Theme";
+                color: Theme.text;
+                font-size: max(7px, 0.9375 * Theme.rem * root.k);
+            }
+        }
+    }
+
+    Text {
+        x: 24px * root.k;
+        y: root.height - Theme.footer-height * root.k / 2 - self.height / 2;
+        text: "Mako Launcher";
+        color: root.other-page ? ThemeArt.footer.muted : Theme.muted;
+        font-size: max(6px, Theme.small-size * root.k);
+    }
+}
+
+/// The Theme Studio: a full-page editor over the window. Left, the parts of a theme; right, a live preview. Every
+/// change shows on the whole launcher at once (Rust previews the draft); Save writes a `.makotheme`.
+export component ThemeStudio inherits Rectangle {
+    property <length> inline: Theme.inline(root.width);
+    background: Theme.bg;
+
+    function close() {
+        SettingsState.studio-open = false;
+        SettingsState.studio-closed();
+    }
+
+    // Takes the clicks, so nothing behind the studio reacts.
+    TouchArea { }
+
+    FocusTrap {
+        escape => { root.close(); }
+
+        // Title, the message line and the actions.
+        header := HorizontalLayout {
+            x: root.inline;
+            y: 0.5 * Theme.rem;
+            width: root.width - 2 * root.inline;
+            height: 3 * Theme.rem;
+            spacing: 0.75 * Theme.rem;
+
+            Text {
+                text: "Theme Studio";
+                color: Theme.text;
+                font-family: Theme.brand-font;
+                font-size: 1.5 * Theme.rem;
+                font-weight: Theme.semibold;
+                vertical-alignment: center;
+            }
+            Text {
+                horizontal-stretch: 1;
+                text: SettingsState.feedback;
+                color: SettingsState.feedback-tone == 1 ? Theme.good
+                    : SettingsState.feedback-tone == 2 ? Theme.bad : Theme.soft;
+                font-size: 0.875 * Theme.rem;
+                horizontal-alignment: right;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            VerticalLayout {
+                alignment: center;
+                DialogButton {
+                    label: "Discard";
+                    enabled: SettingsState.editor-previewing;
+                    clicked => { SettingsState.editor-discard(); }
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                DialogButton {
+                    label: "Save theme";
+                    accent: true;
+                    clicked => { SettingsState.editor-save(SettingsState.editor-name); }
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                DialogButton {
+                    label: "Close";
+                    clicked => { root.close(); }
+                }
+            }
+        }
+
+        // The parts of the theme.
+        Flickable {
+            x: root.inline;
+            y: header.y + header.height + Theme.rem;
+            width: min(26 * Theme.rem, (root.width - 2 * root.inline) * 0.48);
+            height: root.height - self.y - Theme.rem;
+            content-height: parts.preferred-height;
+
+            parts := VerticalLayout {
+                width: parent.width;
+                spacing: 1.5 * Theme.rem;
+                padding-bottom: Theme.rem;
+
+                Group {
+                    title: "Pictures";
+
+                    for slot[i] in SettingsState.editor-slots: SlotCard {
+                        slot: slot;
+                        slot-index: i;
+                        has-picture: i == 0 ? ThemeArt.has-background : i == 1 ? ThemeArt.has-art : ThemeArt.has-logo;
+                        picture: i == 0 ? ThemeArt.background : i == 1 ? ThemeArt.art : ThemeArt.logo;
+
+                        if i == 1 && slot.file != "": HorizontalLayout {
+                            spacing: 0.75 * Theme.rem;
+                            Text {
+                                text: "Stands on the";
+                                color: Theme.soft;
+                                font-size: 0.8125 * Theme.rem;
+                                vertical-alignment: center;
+                            }
+                            Segmented {
+                                options: ["Left", "Right"];
+                                current: SettingsState.editor-figure-left ? 0 : 1;
+                                picked(index) => { SettingsState.editor-figure-side(index == 0); }
+                            }
+                        }
+                    }
+                }
+
+                Group {
+                    title: "Accent colour";
+
+                    HorizontalLayout {
+                        spacing: 0.375 * Theme.rem;
+                        alignment: start;
+
+                        for colour[i] in SettingsState.editor-swatches: VerticalLayout {
+                            alignment: center;
+                            Swatch {
+                                colour: colour;
+                                chosen: i == SettingsState.editor-swatch;
+                                clicked => { SettingsState.editor-swatch-picked(i); }
+                            }
+                        }
+                        Rectangle { width: 0.375 * Theme.rem; }
+                        PathField {
+                            width: 6.5 * Theme.rem;
+                            text <=> SettingsState.editor-hex;
+                            hint: "#0772fe";
+                            label: "Accent colour";
+                            submitted(text) => { SettingsState.editor-hex-submitted(text); }
+                        }
+                    }
+                }
+
+                Group {
+                    title: "Text over the picture";
+
+                    HorizontalLayout {
+                        spacing: 0.75 * Theme.rem;
+                        alignment: start;
+
+                        Segmented {
+                            options: ["Auto", "Light", "Dark", "Custom"];
+                            current: SettingsState.editor-text-mode;
+                            picked(index) => { SettingsState.editor-text-picked(index); }
+                        }
+                        if SettingsState.editor-text-mode == 3: PathField {
+                            width: 6.5 * Theme.rem;
+                            text <=> SettingsState.editor-text-hex;
+                            hint: "#ffd166";
+                            label: "Text colour";
+                            submitted(text) => { SettingsState.editor-text-hex-submitted(text); }
+                        }
+                    }
+                    Text {
+                        text: SettingsState.editor-text-mode == 0
+                            ? "The launcher picks light or dark text for each part of the window, and adds a soft shade only where the picture is too busy to read."
+                            : "Your colour is used over the picture. A soft shade is added where it would be hard to read.";
+                        color: Theme.muted;
+                        font-size: 0.8125 * Theme.rem;
+                        wrap: word-wrap;
+                    }
+                }
+
+                Group {
+                    title: "Button style";
+
+                    HorizontalLayout {
+                        alignment: start;
+                        Segmented {
+                            options: SettingsState.editor-styles;
+                            current: SettingsState.editor-style;
+                            picked(index) => { SettingsState.editor-style-picked(index); }
+                        }
+                    }
+                }
+
+                Group {
+                    title: "Name";
+
+                    PathField {
+                        width: parent.width;
+                        text <=> SettingsState.editor-name;
+                        hint: "My theme";
+                        label: "Theme name";
+                        submitted(text) => { SettingsState.editor-save(text); }
+                    }
+                    Text {
+                        text: "Saved in the launcher's themes and the game's themes folder. The same name replaces the earlier theme.";
+                        color: Theme.muted;
+                        font-size: 0.8125 * Theme.rem;
+                        wrap: word-wrap;
+                    }
+                }
+            }
+        }
+
+        // The live preview.
+        preview-area := Rectangle {
+            property <length> left: root.inline + min(26 * Theme.rem, (root.width - 2 * root.inline) * 0.48) + 2 * Theme.rem;
+            x: self.left;
+            y: header.y + header.height + Theme.rem;
+            width: root.width - self.left - root.inline;
+            height: root.height - self.y - Theme.rem;
+
+            HorizontalLayout {
+                y: 0;
+                height: 2.25 * Theme.rem;
+                spacing: Theme.rem;
+
+                Text {
+                    text: "Preview";
+                    color: Theme.muted;
+                    font-size: 0.8125 * Theme.rem;
+                    font-weight: Theme.semibold;
+                    vertical-alignment: center;
+                }
+                Segmented {
+                    options: ["Play", "Other pages"];
+                    current: SettingsState.studio-preview;
+                    picked(index) => { SettingsState.studio-preview = index; }
+                }
+                Rectangle { horizontal-stretch: 1; }
+            }
+
+            Preview {
+                property <length> room-height: parent.height - 3.25 * Theme.rem;
+                y: 3.25 * Theme.rem;
+                width: min(parent.width, self.room-height * 1180 / 780);
+                height: self.width * 780 / 1180;
+                other-page: SettingsState.studio-preview == 1;
+            }
+        }
+    }
+}
