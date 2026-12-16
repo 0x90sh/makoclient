@@ -8,7 +8,7 @@ use mako_world_v774::{InventoryState, ItemRegistry, PLAYER_MENU_SLOTS, RegistryL
 
 use crate::held_name::{self, HeldName};
 use crate::v774_chat::{FlatSpan, spans_width};
-use crate::v774_containers::ContainerTextures;
+use crate::v774_containers::{ContainerTextures, Sprite as ContainerSprite};
 use crate::v774_player::{LocalPlayer, MAX_AIR_SUPPLY};
 use crate::v774_server_hud::draw_spans;
 use crate::vitals::{Tick as VitalsTick, Vitals};
@@ -65,6 +65,13 @@ const BOOK_SPACE: i32 = 200;
 pub const INV_PANEL_WIDTH: f32 = 176.0;
 pub const INV_PANEL_HEIGHT: f32 = 166.0;
 const INV_CELL: f32 = 18.0;
+const MENU_ARMOUR_FIRST: usize = 5;
+const MENU_GRID_ARMOUR_END: usize = 9;
+const MENU_OFFHAND: usize = 45;
+const INV_ARMOUR_X: f32 = 7.0;
+const INV_ARMOUR_Y: f32 = 7.0;
+const INV_OFFHAND_X: f32 = 76.0;
+const INV_OFFHAND_Y: f32 = 61.0;
 const INV_ICON: f32 = 16.0;
 const INV_CELLS_X: f32 = 7.0;
 const INV_GRID_X: f32 = 97.0;
@@ -177,6 +184,11 @@ pub fn inventory_slot_rect(origin: (f32, f32), menu: usize) -> Option<(f32, f32)
                 origin.1 + INV_MAIN_Y + (cell / 9) as f32 * INV_CELL,
             ))
         }
+        MENU_ARMOUR_FIRST..MENU_GRID_ARMOUR_END => Some((
+            origin.0 + INV_ARMOUR_X,
+            origin.1 + INV_ARMOUR_Y + (menu - MENU_ARMOUR_FIRST) as f32 * INV_CELL,
+        )),
+        MENU_OFFHAND => Some((origin.0 + INV_OFFHAND_X, origin.1 + INV_OFFHAND_Y)),
         MENU_HOTBAR_FIRST..MENU_HOTBAR_END => Some((
             origin.0 + INV_CELLS_X + (menu - MENU_HOTBAR_FIRST) as f32 * INV_CELL,
             origin.1 + INV_HOTBAR_Y,
@@ -188,6 +200,8 @@ pub fn inventory_slot_rect(origin: (f32, f32), menu: usize) -> Option<(f32, f32)
 pub fn inventory_slot_at(point: (f32, f32), width: f32, height: f32) -> Option<i16> {
     let origin = inventory_origin(width, height);
     (MENU_RESULT..MENU_GRID_END)
+        .chain(MENU_ARMOUR_FIRST..MENU_GRID_ARMOUR_END)
+        .chain(std::iter::once(MENU_OFFHAND))
         .find(|&menu| {
             inventory_slot_rect(origin, menu).is_some_and(|(x, y)| cell_contains(x, y, point))
         })
@@ -353,6 +367,7 @@ pub fn draw_inventory(
     mouse: (f32, f32),
     backdrop: Backdrop,
 ) {
+    crate::v774_containers::draw_dim(ui);
     let height = ui.size().1;
     let width = backdrop.layout;
     let origin = inventory_origin(width, height);
@@ -362,10 +377,23 @@ pub fn draw_inventory(
         draw_arrow(ui, origin.0 + INV_ARROW_X, origin.1 + INV_ARROW_Y);
     }
     let hovered = inventory_slot_at(mouse, width, height);
-    for (menu, icon) in icons.iter().enumerate().take(MENU_HOTBAR_END) {
+    for (menu, icon) in icons.iter().enumerate() {
         let Some((x, y)) = inventory_slot_rect(origin, menu) else {
             continue;
         };
+        if sheet && icon.is_empty() {
+            let empty = match menu {
+                5 => Some(ContainerSprite::EmptyHelmet),
+                6 => Some(ContainerSprite::EmptyChestplate),
+                7 => Some(ContainerSprite::EmptyLeggings),
+                8 => Some(ContainerSprite::EmptyBoots),
+                MENU_OFFHAND => Some(ContainerSprite::EmptyShield),
+                _ => None,
+            };
+            if let Some(src) = empty.and_then(|s| backdrop.textures.and_then(|t| t.sprite(s))) {
+                ui.sprite(x + 1.0, y + 1.0, 16.0, 16.0, src, rgb(0xffffff));
+            }
+        }
         backdrop.slot(ui, sheet, (x, y), *icon, hovered == Some(menu as i16));
     }
     draw_carried(ui, mouse, cursor);
@@ -2323,9 +2351,9 @@ mod tests {
         assert_eq!(inventory_slot_rect(origin, 2), Some((240.0, 54.0)));
         assert_eq!(inventory_slot_rect(origin, 3), Some((222.0, 72.0)));
         assert_eq!(inventory_slot_rect(origin, 4), Some((240.0, 72.0)));
-        assert_eq!(inventory_slot_rect(origin, 5), None);
-        assert_eq!(inventory_slot_rect(origin, 8), None);
-        assert_eq!(inventory_slot_rect(origin, 45), None);
+        assert_eq!(inventory_slot_rect(origin, 5), Some((132.0, 44.0)));
+        assert_eq!(inventory_slot_rect(origin, 8), Some((132.0, 98.0)));
+        assert_eq!(inventory_slot_rect(origin, 45), Some((201.0, 98.0)));
     }
 
     #[test]
@@ -2427,9 +2455,9 @@ mod tests {
             Backdrop::plain(WIDTH),
         );
         let quads = ui.vertex_count() / 4;
-        let cells = (MENU_GRID_END + MENU_HOTBAR_END - MENU_MAIN_FIRST) * 2;
+        let cells = (MENU_GRID_END + MENU_HOTBAR_END - MENU_MAIN_FIRST + 5) * 2;
         let arrow = 4;
-        let panel = 2;
+        let panel = 2 + 1; // plus the dimmed world
         let hover = 1;
         let counted = 1 + 4;
         let single = 1;

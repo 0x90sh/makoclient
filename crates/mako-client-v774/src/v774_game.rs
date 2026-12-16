@@ -2757,6 +2757,9 @@ impl Game {
                 self.creative_click(MouseButton::Left, true);
                 self.creative_click(MouseButton::Left, false);
             }
+            // The oracle's clicks never move its mouse, which stays in the middle.
+            let (width, height) = crate::v774_shots::WINDOW;
+            self.cursor = (width as f32 / 2.0, height as f32 / 2.0);
         }
         if let Some(name) = frame.shot {
             self.shot_name = Some(name);

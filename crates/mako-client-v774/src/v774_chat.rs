@@ -1418,12 +1418,15 @@ pub fn draw_tooltip(ui: &mut Ui, lines: &[Vec<FlatSpan>], cursor: (f32, f32)) {
         .fold(0.0f32, f32::max);
     let w = widest + 2.0 * TOOLTIP_PAD;
     let h = lines.len() as f32 * LINE + 2.0 * TOOLTIP_PAD - 1.0;
-    let mut x = cursor.0 + 12.0;
+    // Vanilla puts the text at the cursor plus (12, -12); the padding sits around it.
+    let mut x = cursor.0 + 12.0 - TOOLTIP_PAD;
     if x + w > screen_w {
         x = cursor.0 - 12.0 - w;
     }
     let x = x.max(2.0);
-    let y = (cursor.1 - 12.0).min(screen_h - h - 2.0).max(2.0);
+    let y = (cursor.1 - 12.0 - TOOLTIP_PAD)
+        .min(screen_h - h - 2.0)
+        .max(2.0);
     ui.rect(
         x - 1.0,
         y - 1.0,

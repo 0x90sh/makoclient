@@ -701,7 +701,7 @@ impl Shots {
         for (slot, item) in &self.armour {
             armour += armour_points(item);
             if let (Some(menu), Some(stack)) = (
-                MENU_ARMOUR.get(3 - (*slot).min(3)),
+                MENU_ARMOUR.get((*slot).min(3)),
                 Self::item_slot(items, item, 1),
             ) {
                 out.push(PlayEvent::ContainerSetSlot(Box::new(
@@ -870,7 +870,7 @@ impl Shots {
                 items,
                 book,
             } => (kind, title, items, book),
-            Screen::Trade => (19, "Villager".to_string(), Vec::new(), false),
+            Screen::Trade => (19, "Farmer".to_string(), Vec::new(), false),
             Screen::Inventory => return,
         };
         let count = match kind {
