@@ -179,6 +179,8 @@ flag_details() {
       sub(/^[^ ]+ \(x[0-9]+\) */, "", detail)
       gsub(/[^\x20-\x7E]+/, ">", detail)
       ticks = (at in lo) ? (lo[at] "-" hi[at]) : "unknown"
+      shown++
+      if (shown > 40) next
       printf "GRIM FLAG check=%s scenario=%s player=%s time=%s ticks=%s %s\n", bw[1], scenario, player, at, ticks, detail
     }'
 }
@@ -251,10 +253,10 @@ for scenario in "${scenarios[@]}"; do
     status="clean"
   fi
   if [[ "$modern" == 1 && "$status" == FLAGGED ]]; then
-    flag_details "$scenario" "$marker" "$name" "$runs/$scenario.client.log" | head -n 40
+    flag_details "$scenario" "$marker" "$name" "$runs/$scenario.client.log"
     if [[ "$tgt_flags" != 0 ]]; then
-      flag_details "$scenario" "$marker" "$target_name" "$runs/$scenario.target.log" | head -n 40
-      flag_details "$scenario" "$marker" "${target_name}2" "$runs/$scenario.target2.log" | head -n 40
+      flag_details "$scenario" "$marker" "$target_name" "$runs/$scenario.target.log"
+      flag_details "$scenario" "$marker" "${target_name}2" "$runs/$scenario.target2.log"
     fi
   fi
   rows+=("$scenario|$status|$bot_flags|${bot_checks:--}|$tgt_flags|${tgt_checks:--}|${actions:--}")

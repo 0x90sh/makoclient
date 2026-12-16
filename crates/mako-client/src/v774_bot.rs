@@ -399,6 +399,13 @@ fn run_tick(
     let collider = WorldCollider::new(&bot.world, &data.registry).with_table(&data.physics);
     bot.local
         .advance(TICK.as_secs_f32(), input, &collider, &mut bot.outgoing);
+    if trace {
+        log::info!(
+            "bot tick {number} sends {:?} ground {}",
+            bot.outgoing,
+            bot.local.physics().on_ground
+        );
+    }
     for packet in bot.outgoing.drain(..) {
         packet
             .send(sender)
