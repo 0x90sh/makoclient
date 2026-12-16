@@ -8,9 +8,9 @@ use std::path::{Path, PathBuf};
 
 use mako_mods::{
     ArtSide, AssetKind, BackgroundFit, BackgroundKind, LauncherArt, LauncherBackground,
-    LauncherGradient, LauncherPalette, LauncherParticles, LauncherSounds, LauncherTheme,
-    MAX_PARTICLE_DENSITY, MAX_PARTICLE_SPEED, MIN_PARTICLE_SPEED, ParticleKind, Theme as ModTheme,
-    ThemeBundle,
+    LauncherFigure, LauncherGradient, LauncherPalette, LauncherParticles, LauncherSounds,
+    LauncherTheme, MAX_FIGURE_HEIGHT, MAX_FIGURES, MAX_PARTICLE_DENSITY, MAX_PARTICLE_SPEED,
+    MIN_FIGURE_HEIGHT, MIN_PARTICLE_SPEED, ParticleKind, Theme as ModTheme, ThemeBundle,
 };
 
 use crate::appearance::expand_path;
@@ -97,9 +97,8 @@ pub struct Draft {
     pub style: usize,
     /// The background picture.
     pub picture: Option<Picture>,
-    pub figure: Option<Picture>,
-    /// The figure stands on the left; otherwise on the right.
-    pub figure_left: bool,
+    /// Figures placed on the Play page, back to front.
+    pub figures: Vec<PlacedFigure>,
     pub logo: Option<Picture>,
     /// The colour of text over the picture; `None` lets the launcher pick light or dark.
     pub text: Option<u32>,
@@ -112,6 +111,49 @@ pub struct Draft {
     pub file_id: Option<String>,
     /// Darkening, panels, gradient, particles and sounds.
     pub extras: Extras,
+}
+
+/// A figure on the Play page: its picture and where it stands (`mako_mods::LauncherFigure`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct PlacedFigure {
+    pub picture: Picture,
+    /// Centre, as fractions of the Play area.
+    pub x: f32,
+    pub y: f32,
+    /// Height as a fraction of the Play area's height.
+    pub height: f32,
+    pub opacity: f32,
+    pub flip: bool,
+}
+
+/// How far a figure's centre may go past the edges (it can stand partly outside).
+const FIGURE_REACH: (f32, f32) = (
+    -mako_mods::FIGURE_OVERHANG,
+    1.0 + mako_mods::FIGURE_OVERHANG,
+);
+
+impl PlacedFigure {
+    /// A new figure standing on the bottom edge, right of the middle.
+    pub fn new(picture: Picture) -> Self {
+        Self {
+            picture,
+            x: 0.78,
+            y: 0.66,
+            height: 0.6,
+            opacity: 1.0,
+            flip: false,
+        }
+    }
+
+    /// Moves the centre, kept within reach of the area.
+    pub fn place(&mut self, x: f32, y: f32) {
+        self.x = x.clamp(FIGURE_REACH.0, FIGURE_REACH.1);
+        self.y = y.clamp(FIGURE_REACH.0, FIGURE_REACH.1);
+    }
+
+    pub fn resize(&mut self, height: f32) {
+        self.height = height.clamp(MIN_FIGURE_HEIGHT, MAX_FIGURE_HEIGHT);
+    }
 }
 
 /// The particle kinds the studio offers, in its order. "None" is no particles.
@@ -248,8 +290,7 @@ impl Default for Draft {
             accent: SWATCHES[0],
             style: DEFAULT_STYLE,
             picture: None,
-            figure: None,
-            figure_left: false,
+            figures: Vec::new(),
             logo: None,
             text: None,
             contain: false,
@@ -445,11 +486,24 @@ pub fn frame_picture(source: &Picture, frame: Frame) -> Result<Picture, String> 
     })
 }
 
+/// The figure height the launcher drew a theme's single `art` at, as a share of the area (scale 1).
+const LEGACY_ART_HEIGHT: f32 = 0.78;
+
+/// The file name of the `index`th figure inside the theme: `figure-1.png` and so on.
+fn figure_asset(index: usize, figure: &PlacedFigure) -> String {
+    let extension = figure
+        .picture
+        .asset
+        .rsplit_once('.')
+        .map_or("png", |(_, extension)| extension);
+    format!("figure-{}.{extension}", index + 1)
+}
+
 impl Draft {
     pub fn slot(&self, slot: Slot) -> Option<&Picture> {
         match slot {
             Slot::Background => self.picture.as_ref(),
-            Slot::Figure => self.figure.as_ref(),
+            Slot::Figure => self.figures.first().map(|figure| &figure.picture),
             Slot::Logo => self.logo.as_ref(),
         }
     }
@@ -460,7 +514,14 @@ impl Draft {
                 self.background_source.clone_from(&picture);
                 self.picture = picture;
             }
-            Slot::Figure => self.figure = picture,
+            // A new figure joins the others; none removes them all.
+            Slot::Figure => match picture {
+                Some(picture) if self.figures.len() < MAX_FIGURES => {
+                    self.figures.push(PlacedFigure::new(picture));
+                }
+                Some(_) => {}
+                None => self.figures.clear(),
+            },
             Slot::Logo => self.logo = picture,
         }
     }
@@ -515,16 +576,31 @@ impl Draft {
                         BackgroundFit::Cover
                     }
                 }),
-                art: self.figure.as_ref().map(|figure| LauncherArt {
-                    file: figure.asset.clone(),
-                    side: if self.figure_left {
+                // Older launchers and games show only one figure: the first, on its side.
+                art: self.figures.first().map(|figure| LauncherArt {
+                    file: figure_asset(0, figure),
+                    side: if figure.x < 0.5 {
                         ArtSide::Left
                     } else {
                         ArtSide::Right
                     },
-                    scale: 1.0,
-                    opacity: 1.0,
+                    scale: (figure.height / LEGACY_ART_HEIGHT)
+                        .clamp(mako_mods::MIN_ART_SCALE, mako_mods::MAX_ART_SCALE),
+                    opacity: figure.opacity,
                 }),
+                figures: self
+                    .figures
+                    .iter()
+                    .enumerate()
+                    .map(|(index, figure)| LauncherFigure {
+                        file: figure_asset(index, figure),
+                        x: figure.x,
+                        y: figure.y,
+                        height: figure.height,
+                        opacity: figure.opacity,
+                        flip: figure.flip,
+                    })
+                    .collect(),
                 logo: self.logo.as_ref().map(|logo| logo.asset.clone()),
                 dim: self.picture.as_ref().and(self.extras.dim),
                 panel_opacity: self.extras.panel_opacity,
@@ -648,14 +724,50 @@ impl Draft {
                 .and_then(|name| name.to_str())
                 .filter(|name| mako_mods::active_theme::theme_id_valid(name))
                 .map(str::to_owned),
-            figure: picture(
-                Slot::Figure,
-                launcher.art.as_ref().map(|art| art.file.as_str()),
-            )?,
-            figure_left: launcher
-                .art
-                .as_ref()
-                .is_some_and(|art| art.side == ArtSide::Left),
+            figures: if launcher.figures.is_empty() {
+                // An older theme with one figure: placed where the launcher drew it.
+                match (
+                    &launcher.art,
+                    picture(
+                        Slot::Figure,
+                        launcher.art.as_ref().map(|art| art.file.as_str()),
+                    )?,
+                ) {
+                    (Some(art), Some(picture)) => {
+                        let height = (LEGACY_ART_HEIGHT * art.scale).clamp(MIN_FIGURE_HEIGHT, 1.0);
+                        vec![PlacedFigure {
+                            picture,
+                            x: if art.side == ArtSide::Left {
+                                0.15
+                            } else {
+                                0.85
+                            },
+                            y: 1.0 - height / 2.0,
+                            height,
+                            opacity: art.opacity,
+                            flip: false,
+                        }]
+                    }
+                    _ => Vec::new(),
+                }
+            } else {
+                launcher
+                    .figures
+                    .iter()
+                    .map(|figure| {
+                        let picture = picture(Slot::Figure, Some(figure.file.as_str()))?
+                            .ok_or("A figure in that theme could not be read.")?;
+                        Ok(PlacedFigure {
+                            picture,
+                            x: figure.x,
+                            y: figure.y,
+                            height: figure.height,
+                            opacity: figure.opacity,
+                            flip: figure.flip,
+                        })
+                    })
+                    .collect::<Result<_, String>>()?
+            },
             logo: picture(Slot::Logo, launcher.logo.as_deref())?,
             text: launcher.palette.picture_text,
         })
@@ -663,12 +775,15 @@ impl Draft {
 
     /// The `.makotheme` file, checked by reading it back the way the launcher and the game do.
     pub fn file(&self) -> Result<(Vec<u8>, ThemeBundle), String> {
-        let assets: BTreeMap<String, Vec<u8>> = Slot::ALL
+        let mut assets: BTreeMap<String, Vec<u8>> = [Slot::Background, Slot::Logo]
             .into_iter()
             .filter_map(|slot| self.slot(slot))
             .chain(self.extras.sounds.iter().flatten())
             .map(|asset| (asset.asset.clone(), asset.bytes.clone()))
             .collect();
+        for (index, figure) in self.figures.iter().enumerate() {
+            assets.insert(figure_asset(index, figure), figure.picture.bytes.clone());
+        }
         let bytes = self
             .theme()
             .to_file_bytes_with_assets(&assets)
@@ -885,12 +1000,18 @@ mod tests {
                 source: "sky.png".into(),
                 bytes: png(),
             }),
-            figure: Some(Picture {
-                asset: "figure.png".into(),
-                source: "me.png".into(),
-                bytes: png(),
-            }),
-            figure_left: true,
+            figures: vec![PlacedFigure {
+                picture: Picture {
+                    asset: "figure.png".into(),
+                    source: "me.png".into(),
+                    bytes: png(),
+                },
+                x: 0.2,
+                y: 0.4,
+                height: 0.5,
+                opacity: 0.8,
+                flip: true,
+            }],
             logo: None,
             text: Some(TEXT_DARK),
             contain: true,
@@ -906,14 +1027,77 @@ mod tests {
         assert_eq!(opened.name, "Night");
         assert_eq!(opened.accent, 0xe0508a);
         assert_eq!(opened.style, 2);
-        assert!(opened.figure_left);
+        assert_eq!(opened.figures.len(), 1);
+        let figure = &opened.figures[0];
+        assert!(
+            figure.flip && (figure.x - 0.2).abs() < 1e-6 && (figure.opacity - 0.8).abs() < 1e-6
+        );
         assert_eq!(opened.text, Some(TEXT_DARK));
         assert!(opened.contain);
         assert_eq!(opened.file_id.as_deref(), Some("night.makotheme"));
         assert_eq!(opened.background_source, opened.picture);
         assert_eq!(opened.picture.unwrap().asset, "background.png");
-        assert!(opened.figure.is_some() && opened.logo.is_none());
+        assert!(opened.logo.is_none());
         assert!(Draft::from_file(&dir.path().join("missing.makotheme")).is_err());
+    }
+
+    #[test]
+    fn an_older_theme_with_one_art_opens_as_one_placed_figure() {
+        let theme = ModTheme {
+            name: "Old".into(),
+            author: None,
+            description: None,
+            tags: Vec::new(),
+            launcher: Some(LauncherTheme {
+                art: Some(LauncherArt {
+                    file: "girl.png".into(),
+                    side: ArtSide::Left,
+                    scale: 1.0,
+                    opacity: 0.9,
+                }),
+                ..LauncherTheme::default()
+            }),
+            menu_theme: None,
+            wallpaper: None,
+            accent: None,
+            panel_opacity: None,
+            crosshair: None,
+            hud: None,
+        };
+        let assets = BTreeMap::from([("girl.png".to_owned(), png())]);
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("old.makotheme");
+        fs::write(&path, theme.to_file_bytes_with_assets(&assets).unwrap()).unwrap();
+        let draft = Draft::from_file(&path).unwrap();
+        assert_eq!(draft.figures.len(), 1);
+        let figure = &draft.figures[0];
+        assert!(figure.x < 0.5 && (figure.height - 0.78).abs() < 1e-6);
+        assert!(
+            (figure.y + figure.height / 2.0 - 1.0).abs() < 1e-6,
+            "stands on the bottom"
+        );
+    }
+
+    #[test]
+    fn figures_are_added_up_to_the_limit_and_kept_in_reach() {
+        let mut draft = Draft::default();
+        let picture = Picture {
+            asset: "figure.png".into(),
+            source: "a.png".into(),
+            bytes: png(),
+        };
+        for _ in 0..MAX_FIGURES + 2 {
+            draft.set_slot(Slot::Figure, Some(picture.clone()));
+        }
+        assert_eq!(draft.figures.len(), MAX_FIGURES);
+        let figure = &mut draft.figures[0];
+        figure.place(9.0, -9.0);
+        assert_eq!((figure.x, figure.y), (1.5, -0.5));
+        figure.resize(0.0);
+        assert_eq!(figure.height, MIN_FIGURE_HEIGHT);
+        draft.file().unwrap();
+        draft.set_slot(Slot::Figure, None);
+        assert!(draft.figures.is_empty());
     }
 
     #[test]
@@ -936,12 +1120,11 @@ mod tests {
                 source: "sunset.png".into(),
                 bytes: png(),
             }),
-            figure: Some(Picture {
+            figures: vec![PlacedFigure::new(Picture {
                 asset: "figure.png".into(),
                 source: "diver.png".into(),
                 bytes: png(),
-            }),
-            figure_left: true,
+            })],
             logo: Some(Picture {
                 asset: "logo.png".into(),
                 source: "mark.png".into(),
@@ -968,11 +1151,17 @@ mod tests {
             })
         );
         assert_eq!(bundle.asset("background.png").unwrap(), png());
+        // The first figure is also the single art older launchers read; it stands right of the middle.
         let art = launcher.art.as_ref().unwrap();
-        assert_eq!((art.file.as_str(), art.side), ("figure.png", ArtSide::Left));
+        assert_eq!(
+            (art.file.as_str(), art.side),
+            ("figure-1.png", ArtSide::Right)
+        );
+        assert_eq!(launcher.figures.len(), 1);
+        assert_eq!(launcher.figures[0].file, "figure-1.png");
         assert_eq!(launcher.logo.as_deref(), Some("logo.png"));
         assert_eq!(launcher.palette.picture_text, Some(TEXT_DARK));
-        assert_eq!(bundle.asset("figure.png").unwrap(), png());
+        assert_eq!(bundle.asset("figure-1.png").unwrap(), png());
         assert_eq!(bundle.asset("logo.png").unwrap(), png());
     }
 
