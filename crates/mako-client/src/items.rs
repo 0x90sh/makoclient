@@ -1,13 +1,14 @@
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use mako_assets::{
-    BANNER_TEXTURE_AT, GuiAtlas, ICON, ItemModel, ItemModels, banner_slot_origin, frame_key,
+    BANNER_TEXTURE_AT, GuiAtlas, HeldModel, ICON, ItemModel, ItemModels, banner_slot_origin,
+    frame_key,
 };
 use mako_render::tile_mesh::dye_color;
 use mako_render::{Color, HeldItem, Ui, rgb, skull_gui_uv_shift};
 use mako_world::item_data::{durability, item_model};
-use mako_world::{ItemStack, Worn};
+use mako_world::{BlockState, ItemStack, Worn};
 
 use crate::banner_tex::{BannerSlots, BannerSpec};
 use crate::font::BitmapFont;
@@ -92,6 +93,8 @@ pub struct ItemIcons {
     turns: Turns,
     banners: Arc<Mutex<BannerSlots>>,
     skins: Arc<Skins>,
+    icons: std::collections::HashMap<String, [f32; 3]>,
+    block_models: OnceLock<std::collections::HashMap<u16, HeldModel>>,
 }
 
 const ITEM_BANNER: u16 = 425;
@@ -157,7 +160,32 @@ impl ItemIcons {
             turns: Turns::default(),
             banners: Arc::default(),
             skins: Arc::default(),
+            icons: atlas.icons.clone(),
+            block_models: OnceLock::new(),
         }
+    }
+
+    pub fn block_model(&self, state: BlockState) -> Option<HeldItem<'_>> {
+        let models = self.block_models.get_or_init(|| {
+            let Some(set) = mako_render::block_models::installed() else {
+                return std::collections::HashMap::new();
+            };
+            let lookup = |name: &str| self.icons.get(name).copied();
+            (0..4096u16)
+                .filter_map(|raw| {
+                    let state = BlockState(raw);
+                    let model = set.resolve(state, [0; 3], |_, _, _| BlockState::AIR, || 0)?;
+                    (!set.quads(model).is_empty()).then(|| (raw, set.held_model(model, &lookup)))
+                })
+                .collect()
+        });
+        Some(HeldItem {
+            model: models.get(&state.0)?,
+            enchanted: false,
+            uv_shift: [0.0; 2],
+            skull_skin: None,
+            tints: [[1.0; 4]; 5],
+        })
     }
 
     pub fn with_skins(mut self, skins: Arc<Skins>) -> Self {

@@ -2518,7 +2518,8 @@ fn trees_world(second: bool) -> SceneStart {
     (world, (0.5, 62.0, -10.0, 0.0, 5.0))
 }
 
-const OBJECT_SCENES: [&str; 13] = [
+const OBJECT_SCENES: [&str; 14] = [
+    "objects-pistons",
     "objects-banners",
     "objects-skulls",
     "objects-maps",
@@ -2809,6 +2810,51 @@ fn objects_scene(renderer: &mut Renderer, icons: &ItemIcons, name: &str, texture
                 let item = item.map_or(FrameContent::Empty, FrameContent::Item);
                 mesh.item_frame(at, 2, item, i * 2, day);
             }
+        }
+        "objects-pistons" => {
+            let draw = |mesh: &mut mako_render::EntityMesh, state: BlockState, at: Vec3| {
+                if let Some(model) = icons.block_model(state) {
+                    mesh.block_cube(at, &model, 1.0, day, 0.0);
+                }
+            };
+            for (row, id) in [33u16, 29].into_iter().enumerate() {
+                let z0 = z + 4.0 + row as f32 * 3.0;
+                for (column, progress) in [0.0f32, 0.5, 1.0].into_iter().enumerate() {
+                    let x0 = x - 8.0 + column as f32 * 5.0;
+                    let sticky = if id == 29 { 8 } else { 0 };
+                    draw(mesh, BlockState::new(id, 5 | 8), Vec3::new(x0, lift, z0));
+                    draw(
+                        mesh,
+                        BlockState::new(34, 5 | sticky),
+                        Vec3::new(x0 + progress, lift, z0),
+                    );
+                    draw(
+                        mesh,
+                        BlockState::new(53, 0),
+                        Vec3::new(x0 + 1.0 + progress, lift, z0),
+                    );
+                }
+            }
+            draw(
+                mesh,
+                BlockState::new(33, 1),
+                Vec3::new(x + 8.0, lift, z + 4.0),
+            );
+            draw(
+                mesh,
+                BlockState::new(33, 2),
+                Vec3::new(x + 10.0, lift, z + 4.0),
+            );
+            draw(
+                mesh,
+                BlockState::new(85, 0),
+                Vec3::new(x + 8.0, lift, z + 7.0),
+            );
+            draw(
+                mesh,
+                BlockState::new(50, 5),
+                Vec3::new(x + 10.0, lift, z + 7.0),
+            );
         }
         "objects-vehicles" => {
             mesh.boat(Vec3::new(x - 3.0, lift, z + 5.0), 150.0, 8.0, day, false);
