@@ -1018,6 +1018,17 @@ impl ChatOverlay {
         input.completion = Some(completion);
     }
 
+    /// Opens or closes the input from the dev shot harness; does nothing when it already is so.
+    #[cfg(feature = "dev")]
+    pub fn hold_open(&mut self, open: bool, now: Instant) {
+        if open && self.input.is_none() {
+            self.open("", now);
+        } else if !open && self.input.is_some() {
+            self.input = None;
+            self.hover = None;
+        }
+    }
+
     pub fn open(&mut self, prefix: &str, now: Instant) {
         let mut edit = TextEdit::new(MAX_CHAT_MESSAGE_CHARS);
         if !prefix.is_empty() {

@@ -146,6 +146,9 @@ pub struct InventoryState {
     pub cooldowns: FxHashMap<String, i32>,
     /// Item ids the furnace smelts (the server's `furnace_input` property set), sorted.
     pub furnace_inputs: Vec<i32>,
+    /// The trades of the open villager or trader screen and the one selected.
+    pub trades: Vec<mako_protocol::v774::slot::clientbound::TradeOffer>,
+    pub selected_trade: Option<usize>,
 }
 
 impl Default for InventoryState {
@@ -158,6 +161,8 @@ impl Default for InventoryState {
             open_container: None,
             cooldowns: FxHashMap::default(),
             furnace_inputs: Vec::new(),
+            trades: Vec::new(),
+            selected_trade: None,
         }
     }
 }
@@ -175,6 +180,8 @@ impl InventoryState {
     }
 
     pub fn open_screen(&mut self, p: &OpenScreen) {
+        self.trades.clear();
+        self.selected_trade = None;
         self.open_container = Some(OpenContainer {
             id: p.container_id,
             kind: p.kind,
@@ -185,11 +192,25 @@ impl InventoryState {
         });
     }
 
+    /// The trade list the server sent for the open screen.
+    pub fn set_trades(&mut self, p: &mako_protocol::v774::slot::clientbound::MerchantOffers) {
+        if self
+            .open_container
+            .as_ref()
+            .is_some_and(|open| open.id == p.container_id)
+        {
+            self.trades.clone_from(&p.offers);
+            self.selected_trade = None;
+        }
+    }
+
     pub fn close_container(&mut self, p: &CloseContainer) -> bool {
         if let Some(open) = &self.open_container
             && (p.container_id == 0 || open.id == p.container_id)
         {
             self.open_container = None;
+            self.trades.clear();
+            self.selected_trade = None;
             return true;
         }
         false

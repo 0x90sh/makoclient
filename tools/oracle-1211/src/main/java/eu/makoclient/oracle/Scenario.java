@@ -123,6 +123,8 @@ final class Scenario {
 		boolean serverClose;
 		/** A command the integrated server runs with full permission, for example a give with components. */
 		String command;
+		/** The player right-clicks the nearest villager, which opens its trading screen. */
+		Boolean trade;
 	}
 
 	static final class Window {
@@ -147,6 +149,11 @@ final class Scenario {
 		Integer key;
 		/** Menu slot under the mouse when the key is pressed (-1 for none). */
 		Integer hover;
+		/** Raw mouse position relative to the screen's top left corner (instead of a slot). */
+		Double x;
+		Double y;
+		/** Vertical scroll amount sent to the screen with the mouse at x, y. */
+		Double scroll;
 	}
 
 	static final class ServerBlock {
@@ -224,6 +231,8 @@ final class Scenario {
 		String screenshot;
 		/** Holds the player list key (Tab) during this step. */
 		boolean tab;
+		/** Holds the chat screen open during this step. */
+		boolean chat;
 	}
 
 	void validate(String file) {
@@ -348,7 +357,7 @@ final class Scenario {
 
 	boolean hasUi() {
 		for (Event event : events) {
-			if (event.ui != null || event.open != null || event.set != null || event.serverClose || event.command != null) {
+			if (event.ui != null || event.open != null || event.set != null || event.serverClose || event.command != null || event.trade != null) {
 				return true;
 			}
 		}

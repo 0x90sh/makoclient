@@ -20,12 +20,14 @@
  ],
  "events": [
   {"tick": 0, "commands": [
-   "damage @p 8 minecraft:generic",
-   "effect give @p minecraft:absorption 1000 1",
    "effect give @p minecraft:poison 1000 0",
    "effect give @p minecraft:speed 1000 1",
    "effect give @p minecraft:strength 1000 0",
    "effect give @p minecraft:night_vision 1000 0"
+  ]},
+  {"tick": 30, "commands": [
+   "damage @p 8 minecraft:generic",
+   "effect give @p minecraft:absorption 1000 1"
   ]},
   {"tick": 60, "server_block": {"pos": [0, 4, 0], "state": "minecraft:water[level=0]"}},
   {"tick": 60, "server_block": {"pos": [0, 5, 0], "state": "minecraft:water[level=0]"}}

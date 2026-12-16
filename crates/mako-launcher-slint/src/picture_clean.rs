@@ -77,6 +77,43 @@ pub fn fit(width: u32, height: u32) -> (u32, u32) {
     (size(width), size(height))
 }
 
+/// The most pixels a pasted picture may have before it is shrunk (a 16K screenshot is 132 M).
+const MAX_PASTED_PIXELS: u64 = 200_000_000;
+
+/// A picture from the clipboard (RGBA rows), shrunk to fit and saved as a file: a JPEG when `jpeg_if_opaque`
+/// and every pixel is opaque, otherwise a PNG. Returns the bytes and the file extension. Pixels carry no
+/// metadata, so nothing needs stripping.
+pub fn from_pixels(
+    width: u32,
+    height: u32,
+    rgba: Vec<u8>,
+    jpeg_if_opaque: bool,
+) -> Result<(Vec<u8>, &'static str), String> {
+    if width == 0 || height == 0 || u64::from(width) * u64::from(height) > MAX_PASTED_PIXELS {
+        return Err("That picture is too large to paste.".into());
+    }
+    let picture = image::RgbaImage::from_raw(width, height, rgba)
+        .ok_or("The picture on the clipboard could not be read.")?;
+    let opaque = picture.pixels().all(|pixel| pixel.0[3] == u8::MAX);
+    let mut picture = if opaque {
+        DynamicImage::ImageRgb8(DynamicImage::ImageRgba8(picture).to_rgb8())
+    } else {
+        DynamicImage::ImageRgba8(picture)
+    };
+    let target = fit(width, height);
+    if target != (width, height) {
+        picture = picture.resize_exact(target.0, target.1, FilterType::Lanczos3);
+    }
+    let (format, extension) = if opaque && jpeg_if_opaque {
+        (PictureFormat::Jpeg, "jpg")
+    } else {
+        (PictureFormat::Png, "png")
+    };
+    let bytes = encode(&picture, format, None)
+        .map_err(|_| "The pasted picture could not be saved.".to_string())?;
+    Ok((bytes, extension))
+}
+
 fn encode(
     picture: &DynamicImage,
     format: PictureFormat,
@@ -272,5 +309,30 @@ pub(crate) mod tests {
     #[test]
     fn something_else_is_refused() {
         assert!(clean(b"GIF89a....").is_err());
+    }
+
+    #[test]
+    fn a_pasted_picture_is_shrunk_and_keeps_see_through_parts() {
+        let opaque = vec![u8::MAX; 3000 * 1000 * 4];
+        let (bytes, extension) = from_pixels(3000, 1000, opaque.clone(), true).unwrap();
+        assert_eq!(extension, "jpg");
+        assert_eq!(image::guess_format(&bytes).unwrap(), ImageFormat::Jpeg);
+        let picture = image::load_from_memory(&bytes).unwrap();
+        assert_eq!((picture.width(), picture.height()), (2560, 853));
+
+        let (bytes, extension) = from_pixels(3000, 1000, opaque, false).unwrap();
+        assert_eq!(extension, "png");
+        assert!(!image::load_from_memory(&bytes).unwrap().color().has_alpha());
+
+        let mut figure = vec![0u8; 8 * 8 * 4];
+        figure[3] = 255;
+        let (bytes, extension) = from_pixels(8, 8, figure, true).unwrap();
+        assert_eq!(extension, "png");
+        let picture = image::load_from_memory(&bytes).unwrap().to_rgba8();
+        assert_eq!(picture.get_pixel(0, 0)[3], 255);
+        assert_eq!(picture.get_pixel(1, 0)[3], 0);
+
+        assert!(from_pixels(0, 8, Vec::new(), true).is_err());
+        assert!(from_pixels(4, 4, vec![0; 3], true).is_err());
     }
 }

@@ -16,8 +16,10 @@ use mako_protocol::v774::containers::clientbound::DeclareRecipes;
 use mako_protocol::v774::entities::clientbound::{CloseContainer, OpenScreen};
 use mako_protocol::v774::entities::serverbound::ContainerClick;
 use mako_protocol::v774::nbt::Nbt;
+use mako_protocol::v774::play::serverbound::SelectTrade;
 use mako_protocol::v774::slot::clientbound::{
-    ContainerSetContent, ContainerSetData, ContainerSetSlot, SetCursorItem, SetPlayerInventory,
+    ContainerSetContent, ContainerSetData, ContainerSetSlot, MerchantOffers, SetCursorItem,
+    SetPlayerInventory,
 };
 use mako_protocol::v774::slot::{DataComponent, Slot};
 use mako_world_v774::InventoryState;
@@ -26,6 +28,7 @@ use mako_world_v774::RegistryLookups;
 use mako_world_v774::machine_rules::{Machine, MachineRules};
 use mako_world_v774::menu_click::{Layout, OFFHAND_BUTTON, OUTSIDE};
 use mako_world_v774::menu_pointer::{ClickOp, MenuPointer, build_click, hashed_slot};
+use mako_world_v774::merchant_ui::TradeList;
 use serde_json::Value;
 
 type Result<T = ()> = std::result::Result<T, Box<dyn Error>>;
@@ -38,7 +41,11 @@ const GLFW_F: i64 = 70;
 const GLFW_Q: i64 = 81;
 
 fn dir(kind: &str) -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join(kind).join(SET)
+    dir_in(SET, kind)
+}
+
+fn dir_in(set: &str, kind: &str) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join(kind).join(set)
 }
 
 fn from_hex(text: &str) -> Result<Vec<u8>> {
@@ -169,6 +176,7 @@ struct Replay<'a> {
     lookups: &'a RegistryLookups,
     inventory: InventoryState,
     pointer: MenuPointer,
+    trade_list: TradeList,
 }
 
 impl Replay<'_> {
@@ -199,6 +207,10 @@ impl Replay<'_> {
             "recv_container_set_data" => {
                 inventory.apply_data(&decode_clientbound::<ContainerSetData>(wire)?);
             }
+            "recv_merchant_offers" => {
+                inventory.set_trades(&decode_clientbound::<MerchantOffers>(wire)?);
+                self.trade_list = TradeList::default();
+            }
             "recv_container_close" => {
                 let packet = decode_clientbound::<CloseContainer>(wire)?;
                 inventory.close_container(
@@ -226,6 +238,22 @@ impl Replay<'_> {
         let Some(layout) = self.layout() else {
             return Ok(Vec::new());
         };
+        if layout == Layout::Merchant && (ui["x"].is_number() || ui["scroll"].is_number()) {
+            let point = (
+                ui["x"].as_f64().unwrap_or(0.0) as f32,
+                ui["y"].as_f64().unwrap_or(0.0) as f32,
+            );
+            if let Some(amount) = ui["scroll"].as_f64() {
+                self.trade_list.scroll(amount, self.inventory.trades.len());
+                return Ok(Vec::new());
+            }
+            if ui["mouse"].as_str() == Some("press")
+                && let Some(index) = self.trade_list.press(&mut self.inventory, point)
+            {
+                return Ok(vec![Sent::Select(i32::try_from(index)?)]);
+            }
+            return Ok(Vec::new());
+        }
         let mut ops: Vec<ClickOp> = Vec::new();
         let shift = ui["shift"].as_bool().unwrap_or(false);
         let button = i8::try_from(ui["button"].as_i64().unwrap_or(0))?;
@@ -296,6 +324,7 @@ impl Replay<'_> {
 
 #[derive(Debug)]
 enum Sent {
+    Select(i32),
     Click(ContainerClick),
     Close(i32),
 }
@@ -308,6 +337,12 @@ fn recorded(tick: &Value) -> Result<Vec<Sent>> {
                 let mut bytes = vec![u8::try_from(ContainerClick::ID)?];
                 bytes.extend(from_hex(p["wire"].as_str().ok_or("wire")?)?);
                 out.push(Sent::Click(ContainerClick::decode(&bytes)?));
+            }
+            "select_trade" => {
+                let wire = p["wire"].as_str().ok_or("wire")?;
+                let mut bytes = vec![u8::try_from(SelectTrade::ID)?];
+                bytes.extend(from_hex(wire)?);
+                out.push(Sent::Select(SelectTrade::decode(&bytes)?.slot));
             }
             "close_window" => out.push(Sent::Close(p["window"].as_i64().unwrap_or(0) as i32)),
             _ => {}
@@ -337,6 +372,10 @@ fn canonical(list: Vec<Sent>) -> Vec<String> {
                 flush(&mut group, &mut out);
                 out.push(format!("{click:?}"));
             }
+            Sent::Select(slot) => {
+                flush(&mut group, &mut out);
+                out.push(format!("select trade {slot}"));
+            }
             Sent::Close(window) => {
                 flush(&mut group, &mut out);
                 out.push(format!("close {window}"));
@@ -364,15 +403,17 @@ fn first_click_state(trace: &Value) -> Option<i32> {
 }
 
 fn replay(
+    set: &str,
     name: &str,
     items: &ItemRegistry,
     lookups: &RegistryLookups,
     ids: &HashMap<String, i32>,
 ) -> Result<bool> {
-    let scenario: Value =
-        serde_json::from_slice(&fs::read(dir("scenarios").join(format!("{name}.json")))?)?;
+    let scenario: Value = serde_json::from_slice(&fs::read(
+        dir_in(set, "scenarios").join(format!("{name}.json")),
+    )?)?;
     let trace_path =
-        dir("traces").join(format!("{}.json", scenario["name"].as_str().ok_or("name")?));
+        dir_in(set, "traces").join(format!("{}.json", scenario["name"].as_str().ok_or("name")?));
     let trace: Value = serde_json::from_slice(&fs::read(&trace_path).map_err(|e| {
         format!(
             "{}: {e}; record it with tools/oracle-1211",
@@ -384,6 +425,7 @@ fn replay(
         lookups,
         inventory: initial_inventory(&scenario, ids, lookups)?,
         pointer: MenuPointer::new(),
+        trade_list: TradeList::default(),
     };
     if let Some(state) = first_click_state(&trace) {
         replay.inventory.player_state_id = state;
@@ -446,7 +488,7 @@ fn inventory_and_container_clicks_match_the_real_client() -> Result {
     let mut failures = Vec::new();
     let mut matched = 0;
     for name in &names {
-        match replay(name, &items, &lookups, &ids) {
+        match replay(SET, name, &items, &lookups, &ids) {
             Ok(true) => matched += 1,
             Ok(false) => println!("skipped (menu rules not modelled): {name}"),
             Err(error) => failures.push(error.to_string()),
@@ -612,5 +654,44 @@ fn machine_slot_rules_match_the_real_clients_slots() -> Result {
         }
     }
     assert_eq!(seen, 18);
+    Ok(())
+}
+
+/// The trade list the real server sent decodes and encodes back to the same bytes.
+#[test]
+fn merchant_offers_round_trip() -> Result {
+    let trace: Value = serde_json::from_slice(&fs::read(
+        dir_in("1.21.11-trading", "traces").join("merchant_trades.json"),
+    )?)?;
+    let mut found = 0;
+    for tick in trace["ticks"].as_array().ok_or("ticks")?.iter().skip(1) {
+        for p in tick["packets"].as_array().ok_or("packets")? {
+            if p["type"] == "recv_merchant_offers" {
+                let wire = p["wire"].as_str().ok_or("wire")?;
+                let packet = decode_clientbound::<MerchantOffers>(wire)?;
+                assert_eq!(packet.offers.len(), 9);
+                assert_eq!(to_hex(&packet.encode()?[1..]), wire);
+                found += 1;
+            }
+        }
+    }
+    assert_eq!(found, 1);
+    Ok(())
+}
+
+/// Villager trading: selecting a trade, scrolling the list and taking a
+/// result, packet for packet with the real client (`1.21.11-trading`).
+#[test]
+fn trading_matches_the_real_client() -> Result {
+    let traces = dir_in("1.21.11-trading", "traces");
+    let (items, ids) = registry(&traces.join("items.json"))?;
+    let lookups = lookups(&traces.join("enchantments.json"))?;
+    assert!(replay(
+        "1.21.11-trading",
+        "001_merchant_trades",
+        &items,
+        &lookups,
+        &ids
+    )?);
     Ok(())
 }

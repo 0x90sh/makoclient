@@ -6,6 +6,7 @@ import net.minecraft.network.protocol.game.ClientboundContainerClosePacket;
 import net.minecraft.network.protocol.game.ClientboundContainerSetContentPacket;
 import net.minecraft.network.protocol.game.ClientboundContainerSetDataPacket;
 import net.minecraft.network.protocol.game.ClientboundContainerSetSlotPacket;
+import net.minecraft.network.protocol.game.ClientboundMerchantOffersPacket;
 import net.minecraft.network.protocol.game.ClientboundOpenScreenPacket;
 import net.minecraft.network.protocol.game.ClientboundSetCursorItemPacket;
 import net.minecraft.network.protocol.game.ClientboundSetEntityMotionPacket;
@@ -61,6 +62,11 @@ public abstract class ClientPacketListenerMixin {
 	@Inject(method = "handleContainerSetData", at = @At("HEAD"))
 	private void makoOracleData(ClientboundContainerSetDataPacket packet, CallbackInfo ci) {
 		Oracle.get().received("container_set_data", packet);
+	}
+
+	@Inject(method = "handleMerchantOffers", at = @At("HEAD"))
+	private void makoOracleMerchant(ClientboundMerchantOffersPacket packet, CallbackInfo ci) {
+		Oracle.get().received("merchant_offers", packet);
 	}
 
 	@Inject(method = "handleUpdateRecipes", at = @At("HEAD"))

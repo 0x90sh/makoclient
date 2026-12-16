@@ -41,6 +41,7 @@ REGIONS = {
     "bossbar": (200, 0, 454, 60),
     "sidebar": (600, 120, 254, 240),
     "tablist": (150, 0, 554, 200),
+    "chat full": (0, 60, 640, 350),
     "whole frame": (0, 0, 854, 480),
 }
 
@@ -53,7 +54,20 @@ FOCUS = {
     "effect_order-durations": ["effects"],
     "effect_order_tie-ties-a": ["effects"],
     "effect_order_tie_b-ties-b": ["effects"],
+    "actionbar_chat-chat": ["actionbar", "chat"],
+    "actionbar_chat-title": ["actionbar", "title"],
+    "underwater-t30": ["whole frame", "food+air"],
+    "underwater-t90": ["whole frame", "food+air"],
+    "underwater-t240": ["whole frame", "food+air"],
+    "damage-command": ["hearts+armour"],
+    "damage-effect": ["hearts+armour"],
+    "damage-flash": ["hearts+armour"],
 }
+for _n in ("n1", "n5", "n10", "n18"):
+    for _s in ("closed", "open"):
+        FOCUS[f"chat_lines-{_n}-{_s}"] = ["chat full"]
+for _t in ("t5", "t20", "t40", "t55", "t65", "t85"):
+    FOCUS[f"actionbar-{_t}"] = ["actionbar"]
 DIFFERS_ABOVE = 32  # a pixel counts as different when a channel moves by more than this
 
 
