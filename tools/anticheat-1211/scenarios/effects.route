@@ -1,0 +1,31 @@
+# Speed II, slowness II, jump boost II and IV: walk, sprint-jump and land.
+chat /effect clear Bot
+3
+chat /clear Bot
+3
+chat /effect give Bot minecraft:speed 100000 1 true
+3
+chat /tp Bot 212.5 67 -90.5 0 0
+40
+60 forward
+60 forward sprint jump
+chat /effect clear Bot
+3
+chat /effect give Bot minecraft:slowness 100000 1 true
+3
+40 forward
+40 forward sprint
+chat /effect clear Bot
+3
+chat /effect give Bot minecraft:jump_boost 100000 1 true
+3
+40 jump
+80 forward sprint jump
+chat /effect clear Bot
+3
+chat /effect give Bot minecraft:jump_boost 100000 3 true
+3
+40 jump
+80 forward sprint jump
+20 forward jump left
+20

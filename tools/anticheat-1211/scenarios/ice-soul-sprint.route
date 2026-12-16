@@ -1,0 +1,10 @@
+# Sprint from ice onto soul sand and back.
+chat /effect clear Bot
+3
+chat /clear Bot
+3
+chat /tp Bot 200.5 67 120.5 -90 0
+30
+60 forward sprint
+5 yaw=90
+60 forward sprint

@@ -1,0 +1,17 @@
+# Glide into the ground and walk away, then glide into water.
+chat /effect clear Bot
+3
+chat /clear Bot
+3
+chat /effect give Bot minecraft:resistance 100000 4 true
+3
+chat /give Bot firework_rocket 16
+10
+chat /item replace entity Bot armor.chest with elytra
+10
+chat /tp Bot 212.5 90 -90.5 -90 30
+40
+8
+1 jump
+100 pitch=15
+40 forward

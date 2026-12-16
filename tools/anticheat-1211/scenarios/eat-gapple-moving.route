@@ -1,0 +1,24 @@
+# Eat golden apples while standing, walking, strafing and holding sprint and jump (NoSlow).
+chat /effect clear Bot
+3
+chat /clear Bot
+3
+chat /give Bot golden_apple 8
+10
+chat /tp Bot 212.5 67 -90.5 90 0
+40
+1 slot=0
+repeat 2
+1 rclick rhold
+34 rhold
+10
+1 rclick rhold forward
+34 rhold forward
+10
+1 rclick rhold forward sprint jump
+34 rhold forward sprint jump
+10 forward sprint
+1 rclick rhold left back
+34 rhold left back
+10
+end

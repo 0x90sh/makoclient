@@ -16,6 +16,11 @@ on:
       - 'crates/mako-protocol/**'
       - 'crates/mako-physics/**'
       - 'crates/mako-world/**'
+      - 'crates/mako-physics-v774/**'
+      - 'crates/mako-world-v774/**'
+      - 'crates/mako-client/src/v774_*.rs'
+      - 'crates/mako-client/src/v774_game/**'
+      - 'tools/anticheat-1211/**'
       - 'crates/mako-inventory/**'
       - 'tools/anticheat/**'
       - 'tools/anticheat-test.sh'
@@ -38,6 +43,10 @@ on:
         description: 'GrimAC channel: release or alpha'
         required: false
         default: 'release'
+      scenarios_1211:
+        description: 'Comma separated 1.21.11 scenarios (empty = all)'
+        required: false
+        default: ''
 
 concurrency:
   group: ${{ github.event_name == 'workflow_dispatch' && format('grim-dispatch-{0}', github.run_id) || format('grim-{0}', github.ref) }}
@@ -114,4 +123,88 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: gh pr comment "${{ github.event.pull_request.number }}" --repo "${{ github.repository }}" --body-file summary.md
       - name: Fail on flags or client errors
+        run: exit "${{ steps.run.outputs.code }}"
+
+  grim-1211:
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+      - name: System libraries
+        run: |
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.*; sudo apt-get update -q
+          sudo apt-get install -yq --no-install-recommends libxkbcommon-dev libwayland-dev libasound2-dev libgtk-3-dev libwebkit2gtk-4.1-dev libssl-dev libudev-dev pkg-config
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: grim-1211
+      - name: Scenarios
+        id: list
+        env:
+          SCENARIOS: ${{ inputs.scenarios_1211 }}
+        run: |
+          list="$SCENARIOS"
+          if [ -z "$list" ]; then
+            list=""
+            for f in tools/anticheat-1211/scenarios/*.route; do list="$list,$(basename "$f" .route)"; done
+            list="${list#,}"
+          fi
+          echo "scenarios=$list" >> "$GITHUB_OUTPUT"
+      - name: Run 1.21.11 against Grim
+        id: run
+        env:
+          GRIM_CHANNEL: ${{ inputs.grim_channel || 'release' }}
+          MAKO_ACCEPT_EULA: '1'
+        run: |
+          set +e
+          bash tools/anticheat-test.sh --mc-version 1.21.11 --scenarios "${{ steps.list.outputs.scenarios }}" --grim-channel "$GRIM_CHANNEL" 2>&1 | tee anticheat.txt
+          echo "code=${PIPESTATUS[0]}" >> "$GITHUB_OUTPUT"
+      - name: Grim server log
+        if: always()
+        run: |
+          tail -n 80 .local/grim-server/logs/latest.log 2>/dev/null || ls -la .local/grim-server 2>/dev/null || true
+          tail -n 40 .local/grim-server/console.log 2>/dev/null || true
+      - name: Flags
+        if: always()
+        run: grep '^GRIM FLAG' anticheat.txt || echo "no Grim flags"
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo '## Grim anticheat run, 1.21.11'
+            echo
+            echo '```'
+            if grep -q '^SCENARIO ' anticheat.txt; then
+              sed -n '/^SCENARIO /,/^$/p' anticheat.txt
+            else
+              tail -n 20 anticheat.txt
+            fi
+            echo '```'
+            if grep -q '^GRIM FLAG' anticheat.txt; then
+              echo
+              echo 'Flags (check, scenario, route ticks in that second):'
+              echo
+              echo '```'
+              grep '^GRIM FLAG' anticheat.txt | cut -c1-240
+              echo '```'
+            fi
+          } > summary.md
+          cat summary.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: grim-1211-runs
+          path: .local/grim-server/runs/
+          retention-days: 7
+      - name: Comment on the PR
+        if: always() && github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh pr comment "${{ github.event.pull_request.number }}" --repo "${{ github.repository }}" --body-file summary.md
+      - name: Fail on any Grim flag or client error
         run: exit "${{ steps.run.outputs.code }}"
