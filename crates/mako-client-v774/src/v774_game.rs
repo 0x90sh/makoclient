@@ -2269,6 +2269,7 @@ impl Game {
                     Some(creative) => creative.draw(
                         ui,
                         mouse,
+                        &self.assets.containers,
                         &grid,
                         &icons[MENU_HOTBAR_FIRST..MENU_HOTBAR_END],
                         &tab_icons,
@@ -2715,6 +2716,14 @@ impl Game {
         }
     }
 
+    fn open_inventory_screen(&mut self) {
+        self.inventory_open = true;
+        self.recipe_book.screen_opened();
+        self.creative = (self.local.game_mode() == GAME_MODE_CREATIVE)
+            .then(|| Creative::new(&self.assets.items, &self.assets.language));
+        self.set_grab(false);
+    }
+
     /// The oracle screenshot harness: applies the scenario's packets and asks for the frames.
     #[cfg(feature = "dev")]
     fn drive_shots(&mut self, event_loop: &ActiveEventLoop, now: Instant) {
@@ -2734,6 +2743,22 @@ impl Game {
         self.chat.hold_open(frame.chat, now);
         for event in frame.events {
             self.apply(event);
+        }
+        if frame.open_inventory {
+            self.open_inventory_screen();
+        }
+        if self.inventory_open && (frame.open_inventory || !frame.clicks.is_empty()) {
+            // Like the real client, the mouse starts in the middle of the window.
+            let (width, height) = crate::v774_shots::WINDOW;
+            self.cursor = (width as f32 / 2.0, height as f32 / 2.0);
+        }
+        for (x, y) in frame.clicks {
+            let scale = f32::from(crate::v774_shots::GUI_SCALE);
+            self.cursor = (x * scale, y * scale);
+            if self.creative.is_some() {
+                self.creative_click(MouseButton::Left, true);
+                self.creative_click(MouseButton::Left, false);
+            }
         }
         if let Some(name) = frame.shot {
             self.shot_name = Some(name);
@@ -3089,13 +3114,7 @@ impl Game {
             }
             Action::PickBlock if !self.freecam => self.pick_block(),
             Action::Drop if !self.freecam => self.drop_item(self.ctrl),
-            Action::Inventory if !self.freecam => {
-                self.inventory_open = true;
-                self.recipe_book.screen_opened();
-                self.creative = (self.local.game_mode() == GAME_MODE_CREATIVE)
-                    .then(|| Creative::new(&self.assets.items, &self.assets.language));
-                self.set_grab(false);
-            }
+            Action::Inventory if !self.freecam => self.open_inventory_screen(),
             Action::Chat | Action::Command => {
                 let prefix = if action == Action::Command { "/" } else { "" };
                 self.chat.open(prefix, Instant::now());
