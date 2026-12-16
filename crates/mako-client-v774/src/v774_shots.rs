@@ -860,7 +860,7 @@ impl Shots {
                         .parse()
                         .with_context(|| format!("summon needs a number at {i}"))
                 };
-                let position = [coord(2)?, coord(3)?, coord(4)?];
+                let position = [coord(2)?, coord(3)? + f64::from(Y_SHIFT), coord(4)?];
                 // Rotation:[yaw,pitch] in the NBT after the position.
                 let (mut yaw, mut pitch) = (0.0f32, 0.0f32);
                 if let Some(at) = line.find("Rotation:[") {
