@@ -1823,6 +1823,7 @@ pub mod clientbound {
         Cooldown(slot_cb::Cooldown),
         DamageEvent(Box<hud_cb::DamageEvent>),
         DeclareRecipes(Box<containers_cb::DeclareRecipes>),
+        MerchantOffers(Box<slot_cb::MerchantOffers>),
         RecipeBookAdd(Box<recipe_book_cb::RecipeBookAdd>),
         RecipeBookRemove(recipe_book_cb::RecipeBookRemove),
         RecipeBookSettings(recipe_book_cb::RecipeBookSettings),
@@ -1989,6 +1990,11 @@ pub mod clientbound {
                     Err(_) => PlayPacket::Other(containers_cb::DeclareRecipes::ID),
                 }
             }
+            // An offer list we cannot read only costs the trading screen, never the connection.
+            slot_cb::MerchantOffers::ID => match slot_cb::MerchantOffers::decode(payload) {
+                Ok(offers) => PlayPacket::MerchantOffers(Box::new(offers)),
+                Err(_) => PlayPacket::Other(slot_cb::MerchantOffers::ID),
+            },
             // The book only costs the player its recipe list, never the connection.
             recipe_book_cb::RecipeBookAdd::ID => {
                 match recipe_book_cb::RecipeBookAdd::decode(payload) {

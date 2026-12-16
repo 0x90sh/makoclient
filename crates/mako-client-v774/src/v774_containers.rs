@@ -17,12 +17,16 @@ use mako_protocol::v774::containers::clientbound::DeclareRecipes;
 use mako_protocol::v774::containers::serverbound::SetBeaconEffect;
 use mako_protocol::v774::entities::serverbound::{CloseContainer, ContainerClick};
 use mako_protocol::v774::play::serverbound::{
-    ContainerButtonClick, ContainerSlotStateChanged, NameItem,
+    ContainerButtonClick, ContainerSlotStateChanged, NameItem, SelectTrade,
 };
+use mako_protocol::v774::slot::clientbound::MerchantOffers;
 use mako_protocol::v774::slot::{DataComponent, HolderSet, Slot};
 use mako_render::{Renderer, Ui, Weight, rgb, rgba};
 use mako_world_v774::menu_click::Layout;
 use mako_world_v774::menu_pointer::{ClickOp, MenuPointer, NO_SLOT, build_click, hashed_slot};
+use mako_world_v774::merchant_ui::{
+    BUTTON_HEIGHT, BUTTON_WIDTH, BUTTON_X, BUTTON_Y, TradeList, VISIBLE,
+};
 use mako_world_v774::{InventoryState, ItemRegistry, MenuKind, RegistryLookups, ReportNames};
 use winit::keyboard::KeyCode;
 
@@ -97,6 +101,8 @@ pub enum Background {
     Inventory,
     CraftingTable,
     RecipeBook,
+    /// The villager screen's 512x256 sheet does not fit the atlas cells; it is drawn flat.
+    Villager,
 }
 
 const BACKGROUNDS: [&str; 20] = [
@@ -178,9 +184,13 @@ pub enum Sprite {
     BookBackwardHighlighted,
     BookSlotCraftable,
     BookSlotUncraftable,
+    VillagerScroller,
+    VillagerScrollerDisabled,
+    TradeArrow,
+    TradeArrowOutOfStock,
 }
 
-const SPRITES: [(&str, u32, u32); 54] = [
+const SPRITES: [(&str, u32, u32); 58] = [
     ("container/furnace/lit_progress", 14, 14),
     ("container/furnace/burn_progress", 24, 16),
     ("container/blast_furnace/lit_progress", 14, 14),
@@ -243,6 +253,10 @@ const SPRITES: [(&str, u32, u32); 54] = [
     ("recipe_book/page_backward_highlighted", 12, 17),
     ("recipe_book/slot_craftable", 25, 25),
     ("recipe_book/slot_uncraftable", 25, 25),
+    ("container/villager/scroller", 6, 27),
+    ("container/villager/scroller_disabled", 6, 27),
+    ("container/villager/trade_arrow", 10, 9),
+    ("container/villager/trade_arrow_out_of_stock", 10, 9),
 ];
 
 const GUI_TEXTURES: &str = "assets/minecraft/textures/gui/";
@@ -351,7 +365,7 @@ impl ContainerTextures {
     }
 
     pub fn sheet(&self, background: Background) -> Option<[f32; 4]> {
-        self.sheets[background as usize]
+        self.sheets.get(background as usize).copied().flatten()
     }
 
     pub fn sprite(&self, sprite: Sprite) -> Option<[f32; 4]> {
@@ -489,7 +503,12 @@ fn frame_of(kind: MenuKind) -> Option<Frame> {
         MenuKind::Smithing => frame(Background::Smithing, Title::At(44.0, 15.0)),
         MenuKind::CartographyTable => frame(Background::CartographyTable, LEFT),
         MenuKind::Stonecutter => frame(Background::Stonecutter, Title::At(8.0, 5.0)),
-        MenuKind::Crafting | MenuKind::Lectern | MenuKind::Merchant => return None,
+        MenuKind::Merchant => Frame {
+            width: 276.0,
+            inventory: (108.0, 84.0),
+            ..frame(Background::Villager, Title::Hidden)
+        },
+        MenuKind::Crafting | MenuKind::Lectern => return None,
     })
 }
 
@@ -540,7 +559,8 @@ fn slot_pos(kind: MenuKind, frame: &Frame, menu: usize) -> Option<(f32, f32)> {
         MenuKind::Smithing => fixed(&[(8.0, 48.0), (26.0, 48.0), (44.0, 48.0), (98.0, 48.0)]),
         MenuKind::CartographyTable => fixed(&[(15.0, 15.0), (15.0, 52.0), (145.0, 39.0)]),
         MenuKind::Stonecutter => fixed(&[(20.0, 33.0), (143.0, 33.0)]),
-        MenuKind::Crafting | MenuKind::Lectern | MenuKind::Merchant => None,
+        MenuKind::Merchant => fixed(&[(136.0, 37.0), (162.0, 37.0), (220.0, 37.0)]),
+        MenuKind::Crafting | MenuKind::Lectern => None,
     }
 }
 
@@ -573,6 +593,7 @@ pub enum ContainerPacket {
     Beacon(SetBeaconEffect),
     SlotState(ContainerSlotStateChanged),
     Close(CloseContainer),
+    SelectTrade(SelectTrade),
 }
 
 impl ContainerPacket {
@@ -584,6 +605,7 @@ impl ContainerPacket {
             Self::Beacon(p) => sender.send(p),
             Self::SlotState(p) => sender.send(p),
             Self::Close(p) => sender.send(p),
+            Self::SelectTrade(p) => sender.send(p),
         }
     }
 }
@@ -642,6 +664,9 @@ pub struct ContainerScreen {
     stonecutter_input: Option<i32>,
     stonecutter_list: Vec<(i32, i32)>,
     stonecutter_row: usize,
+    trades: TradeList,
+    trade_count: usize,
+    trade_icons: Vec<[SlotIcon; 3]>,
     scrolling: bool,
     beacon_seen: (i16, i16),
     beacon_primary: Option<i32>,
@@ -722,6 +747,9 @@ impl ContainerScreen {
             stonecutter_input: None,
             stonecutter_list: Vec::new(),
             stonecutter_row: 0,
+            trades: TradeList::default(),
+            trade_count: 0,
+            trade_icons: Vec::new(),
             scrolling: false,
             beacon_seen: (0, 0),
             beacon_primary: None,
@@ -889,6 +917,9 @@ impl ContainerScreen {
         self.stonecutter_input = None;
         self.stonecutter_list.clear();
         self.stonecutter_row = 0;
+        self.trades = TradeList::default();
+        self.trade_count = 0;
+        self.trade_icons.clear();
         self.scrolling = false;
         self.beacon_seen = (0, 0);
         self.beacon_primary = None;
@@ -906,6 +937,13 @@ impl ContainerScreen {
     /// Whether the anvil name field takes the keyboard.
     pub fn typing(&self) -> bool {
         self.name_focused && matches!(self.open, Some((_, MenuKind::Anvil)))
+    }
+
+    /// The trade list the server sent for the open villager screen.
+    pub fn set_offers(&mut self, inventory: &mut InventoryState, offers: &MerchantOffers) {
+        inventory.set_trades(offers);
+        self.trades = TradeList::default();
+        self.trade_count = inventory.trades.len();
     }
 
     pub fn set_recipes(&mut self, recipes: &DeclareRecipes) {
@@ -1027,6 +1065,22 @@ impl ContainerScreen {
                         }
                         None => SlotIcon::EMPTY,
                     };
+                }
+            }
+            MenuKind::Merchant => {
+                self.trade_icons.clear();
+                for offer in &inventory.trades {
+                    let cost = |cost: &mako_protocol::v774::slot::clientbound::ItemCost,
+                                resolve: IconResolver| {
+                        item_icon(cost.item_id, cost.count, lookups, items, resolve)
+                    };
+                    let a = cost(&offer.cost_a, &mut *resolve);
+                    let b = match &offer.cost_b {
+                        Some(second) => cost(second, &mut *resolve),
+                        None => SlotIcon::EMPTY,
+                    };
+                    let result = slot_icon(&offer.result, lookups, items, &mut *resolve);
+                    self.trade_icons.push([a, b, result]);
                 }
             }
             MenuKind::Beacon => {
@@ -1361,6 +1415,53 @@ impl ContainerScreen {
                     );
                 }
             }
+            MenuKind::Merchant => {
+                for row in 0..VISIBLE {
+                    let index = self.trades.first + row;
+                    let Some(icons) = self.trade_icons.get(index) else {
+                        break;
+                    };
+                    let (x, y) = (BUTTON_X, BUTTON_Y + row as f32 * BUTTON_HEIGHT);
+                    let hovered = inside(local, x, y, BUTTON_WIDTH, BUTTON_HEIGHT);
+                    let selected = inventory.selected_trade == Some(index);
+                    let shade = if selected {
+                        0x7a7a7a
+                    } else if hovered {
+                        0xa0a0a0
+                    } else {
+                        0xb4b4b4
+                    };
+                    ui.rect(
+                        left + x,
+                        top + y,
+                        BUTTON_WIDTH,
+                        BUTTON_HEIGHT,
+                        rgb(shade),
+                        0.0,
+                    );
+                    draw_item(ui, left + x + 1.0, top + y + 2.0, icons[0]);
+                    draw_item(ui, left + x + 25.0, top + y + 2.0, icons[1]);
+                    let out_of_stock = inventory
+                        .trades
+                        .get(index)
+                        .is_some_and(|offer| offer.out_of_stock || offer.uses >= offer.max_uses);
+                    let arrow = if out_of_stock {
+                        Sprite::TradeArrowOutOfStock
+                    } else {
+                        Sprite::TradeArrow
+                    };
+                    sprite(ui, arrow, x + 50.0, y + 6.0);
+                    draw_item(ui, left + x + 70.0, top + y + 2.0, icons[2]);
+                }
+                let scroller = if self.trade_count > VISIBLE {
+                    Sprite::VillagerScroller
+                } else {
+                    Sprite::VillagerScrollerDisabled
+                };
+                let span = TradeList::max_first(self.trade_count).max(1) as f32;
+                let offset = (113.0 * self.trades.first as f32 / span).floor();
+                sprite(ui, scroller, 94.0, 18.0 + offset);
+            }
             MenuKind::Stonecutter => {
                 let selected = Self::property(inventory, 0);
                 let first = self.stonecutter_row * STONECUTTER_COLUMNS;
@@ -1591,6 +1692,15 @@ impl ContainerScreen {
                 }
                 false
             }
+            MenuKind::Merchant => {
+                if let Some(index) = self.trades.press(inventory, local) {
+                    out.push(ContainerPacket::SelectTrade(SelectTrade {
+                        slot: index as i32,
+                    }));
+                    return true;
+                }
+                false
+            }
             MenuKind::Stonecutter => {
                 if self.stonecutter_list.len() > STONECUTTER_VISIBLE
                     && inside(local, 119.0, 15.0, 12.0, 54.0)
@@ -1713,6 +1823,10 @@ impl ContainerScreen {
     }
 
     pub fn scroll(&mut self, notches: i32) {
+        if matches!(self.open, Some((_, MenuKind::Merchant))) {
+            self.trades.scroll(f64::from(notches), self.trade_count);
+            return;
+        }
         if !matches!(self.open, Some((_, MenuKind::Stonecutter))) {
             return;
         }
@@ -2098,10 +2212,7 @@ mod tests {
             .filter_map(MenuKind::from_id)
             .filter(|&kind| frame_of(kind).is_none())
             .collect();
-        assert_eq!(
-            skipped,
-            vec![MenuKind::Crafting, MenuKind::Lectern, MenuKind::Merchant]
-        );
+        assert_eq!(skipped, vec![MenuKind::Crafting, MenuKind::Lectern]);
     }
 
     #[test]
@@ -2244,6 +2355,57 @@ mod tests {
                 .release_click(&mut inventory, &ItemRegistry::empty(), 0, false)
                 .is_empty(),
             "a press on bare panel sends nothing"
+        );
+    }
+
+    fn trade(item: i32) -> mako_protocol::v774::slot::clientbound::TradeOffer {
+        use mako_protocol::v774::slot::clientbound::{ItemCost, TradeOffer};
+        TradeOffer {
+            cost_a: ItemCost {
+                item_id: item,
+                count: 2,
+                components: Vec::new(),
+            },
+            result: stack(9, 1),
+            cost_b: None,
+            out_of_stock: false,
+            uses: 0,
+            max_uses: 8,
+            xp: 1,
+            special_price: 0,
+            price_multiplier: 0.05,
+            demand: 0,
+        }
+    }
+
+    #[test]
+    fn pressing_a_trade_selects_it_and_scrolling_moves_the_list() {
+        let (mut screen, mut inventory) = opened(19);
+        inventory.trades = (1..=9).map(trade).collect();
+        screen.trade_count = 9;
+        let packets = press(
+            &mut screen,
+            &mut inventory,
+            widget_point(MenuKind::Merchant, 40.0, 47.0),
+            0,
+            false,
+        );
+        assert_eq!(
+            packets,
+            vec![ContainerPacket::SelectTrade(SelectTrade { slot: 1 })]
+        );
+        assert_eq!(inventory.selected_trade, Some(1));
+        screen.scroll(-3);
+        let packets = press(
+            &mut screen,
+            &mut inventory,
+            widget_point(MenuKind::Merchant, 40.0, 27.0),
+            0,
+            false,
+        );
+        assert_eq!(
+            packets,
+            vec![ContainerPacket::SelectTrade(SelectTrade { slot: 2 })]
         );
     }
 

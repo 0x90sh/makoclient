@@ -57,6 +57,9 @@ pub enum Layout {
     /// The furnace, enchanting table, brewing stand, smithing table and loom:
     /// the machine's own slots, then the player's storage.
     Machine(Machine),
+    /// The villager and wandering trader screen: two payment slots, the
+    /// result, then the player's storage.
+    Merchant,
 }
 
 impl Layout {
@@ -82,6 +85,7 @@ impl Layout {
             MenuKind::Enchantment => Self::Machine(Machine::Enchanting),
             MenuKind::BrewingStand => Self::Machine(Machine::Brewing),
             MenuKind::Smithing => Self::Machine(Machine::Smithing),
+            MenuKind::Merchant => Self::Merchant,
             _ => return None,
         })
     }
@@ -93,6 +97,7 @@ impl Layout {
             Self::Storage { container, .. } => container + STORAGE,
             Self::Anvil => 3 + STORAGE,
             Self::Machine(machine) => machine.slots() + STORAGE,
+            Self::Merchant => 3 + STORAGE,
         }
     }
 
@@ -104,6 +109,7 @@ impl Layout {
             Self::Storage { container, .. } => container,
             Self::Anvil => 3,
             Self::Machine(machine) => machine.slots(),
+            Self::Merchant => 3,
         }
     }
 
@@ -112,7 +118,7 @@ impl Layout {
             Self::Player => Some(PLAYER_RESULT),
             Self::Table => Some(0),
             Self::Anvil => Some(2),
-            Self::Machine(Machine::Furnace) => Some(2),
+            Self::Machine(Machine::Furnace) | Self::Merchant => Some(2),
             Self::Machine(Machine::Smithing | Machine::Loom) => Some(3),
             Self::Machine(_) | Self::Storage { .. } => None,
         }
@@ -209,6 +215,11 @@ impl Layout {
                 2 => 0,
                 _ => 2,
             },
+            Self::Merchant => match menu {
+                0 | 1 => 1,
+                2 => 0,
+                _ => 2,
+            },
             Self::Machine(Machine::Smithing | Machine::Loom) => match menu {
                 0..=2 => 1,
                 3 => 0,
@@ -290,6 +301,32 @@ fn empty_when_zero(slot: &mut Slot) {
     }
 }
 
+/// What the trade asks for after demand and special price: (item id, count) per payment slot.
+fn trade_costs(
+    offer: &mako_protocol::v774::slot::clientbound::TradeOffer,
+) -> [Option<(i32, i32)>; 2] {
+    let count = offer.cost_a.count;
+    let demand =
+        ((count as f32 * offer.demand as f32 * offer.price_multiplier).floor() as i32).max(0);
+    // Capped at the stack limit of the item, which no trade in practice exceeds.
+    let cost_a = (count + offer.special_price + demand).clamp(1, 64);
+    [
+        Some((offer.cost_a.item_id, cost_a)),
+        offer.cost_b.as_ref().map(|cost| (cost.item_id, cost.count)),
+    ]
+}
+
+/// A trade as the payment and result slots see it.
+struct Trade {
+    costs: [Option<(i32, i32)>; 2],
+    result: Slot,
+    out_of_stock: bool,
+}
+
+fn offer_result(offer: &mako_protocol::v774::slot::clientbound::TradeOffer) -> Slot {
+    offer.result.clone()
+}
+
 /// A copy of the open menu that a click is played out on.
 pub struct MenuCopy<'a> {
     pub layout: Layout,
@@ -297,6 +334,9 @@ pub struct MenuCopy<'a> {
     pub cursor: Slot,
     items: &'a ItemRegistry,
     smeltable: Vec<i32>,
+    /// What the selected trade costs: (item id, count) for each payment slot.
+    trades: Vec<Trade>,
+    hint: Option<usize>,
 }
 
 impl<'a> MenuCopy<'a> {
@@ -314,12 +354,31 @@ impl<'a> MenuCopy<'a> {
             cursor: inventory.cursor.clone(),
             items,
             smeltable: inventory.furnace_inputs.clone(),
+            trades: if layout == Layout::Merchant {
+                inventory
+                    .trades
+                    .iter()
+                    .map(|offer| Trade {
+                        costs: trade_costs(offer),
+                        result: offer_result(offer),
+                        out_of_stock: offer.out_of_stock || offer.uses >= offer.max_uses,
+                    })
+                    .collect()
+            } else {
+                Vec::new()
+            },
+            hint: inventory.selected_trade,
         }
     }
 
     /// Writes the slots that differ from `before`, and the cursor, back into
     /// the inventory state. Returns the changed slot indices in ascending order.
-    pub fn commit(&self, inventory: &mut InventoryState, before: &[Slot]) -> Vec<i16> {
+    pub fn commit(&mut self, inventory: &mut InventoryState, before: &[Slot]) -> Vec<i16> {
+        if self.layout == Layout::Merchant
+            && (self.slots[0] != before[0] || self.slots[1] != before[1])
+        {
+            self.update_sell_item();
+        }
         let mut changed = Vec::new();
         for (menu, slot) in self.slots.iter().enumerate() {
             if *slot == before[menu] {
@@ -353,12 +412,75 @@ impl<'a> MenuCopy<'a> {
 
     /// Taking the result uses up one of each crafting ingredient.
     fn took_result(&mut self) {
+        if self.layout == Layout::Merchant {
+            self.took_trade();
+            return;
+        }
         for menu in self.layout.grid() {
             if !self.slots[menu].is_empty() {
                 self.slots[menu].count -= 1;
                 empty_when_zero(&mut self.slots[menu]);
             }
         }
+    }
+
+    /// The trade the payment slots pay for, trying the selected one first.
+    fn active_trade(&self) -> Option<(usize, bool)> {
+        let (mut a, mut b) = (&self.slots[0], &self.slots[1]);
+        if a.is_empty() {
+            (a, b) = (b, a);
+        }
+        if a.is_empty() {
+            return None;
+        }
+        let pays = |slot: &Slot, cost: Option<(i32, i32)>| match cost {
+            None => true,
+            Some((item, count)) => !slot.is_empty() && slot.item_id == item && slot.count >= count,
+        };
+        for swapped in [false, true] {
+            let (first, second) = if swapped { (b, a) } else { (a, b) };
+            let hinted = self.hint.filter(|&index| index < self.trades.len());
+            let order = hinted.into_iter().chain(0..self.trades.len());
+            for index in order {
+                let trade = &self.trades[index];
+                if pays(first, trade.costs[0]) && pays(second, trade.costs[1]) {
+                    if trade.out_of_stock {
+                        // The first match that is sold out ends this pass.
+                        break;
+                    }
+                    return Some((index, swapped));
+                }
+            }
+        }
+        None
+    }
+
+    /// The result slot follows the payment slots, as the game's own trading
+    /// container does after every change.
+    fn update_sell_item(&mut self) {
+        if self.layout != Layout::Merchant {
+            return;
+        }
+        self.slots[2] = match self.active_trade() {
+            Some((index, _)) => self.trades[index].result.clone(),
+            None => Slot::empty(),
+        };
+    }
+
+    /// Taking a trade's result takes its price out of the payment slots.
+    fn took_trade(&mut self) {
+        let Some((index, swapped)) = self.active_trade() else {
+            return;
+        };
+        let [a, b] = self.trades[index].costs;
+        let (first, second) = if swapped { (1, 0) } else { (0, 1) };
+        for (menu, cost) in [(first, a), (second, b)] {
+            if let Some((_, count)) = cost {
+                self.slots[menu].count -= count;
+                empty_when_zero(&mut self.slots[menu]);
+            }
+        }
+        self.update_sell_item();
     }
 
     /// Adds `amount` of `stack` to `menu`, as far as the slot takes it; returns what is left.
@@ -687,6 +809,17 @@ impl<'a> MenuCopy<'a> {
                 } else {
                     // Anything may go in an anvil input, so the player's own slots are never tried.
                     self.move_to(&mut stack, 0..2, false)
+                }
+            }
+            Layout::Merchant => {
+                if menu == 2 {
+                    self.move_to(&mut stack, 3..39, true)
+                } else if menu < 2 {
+                    self.move_to(&mut stack, 3..39, false)
+                } else if menu < 30 {
+                    self.move_to(&mut stack, 30..39, false)
+                } else {
+                    self.move_to(&mut stack, 3..30, false)
                 }
             }
             Layout::Machine(machine) => match self.quick_move_machine(machine, menu, &mut stack) {
