@@ -464,7 +464,7 @@ impl Row {
     fn help(self) -> &'static str {
         match self {
             Self::LauncherTheme => {
-                "Shows the theme picked or made in the launcher's Theme Studio here too: its picture, figure, logo and colors. Picking a built-in theme turns it off."
+                "Shows the theme picked or made in the launcher's Theme Studio here too: its picture, figure, logo and colors. Edit theme opens the Theme Studio. Picking a built-in theme turns it off."
             }
             Self::Theme => "Picks the picture behind the Mako menus and the title screen.",
             Self::Wallpaper => {
@@ -694,6 +694,7 @@ enum Hit {
     Theme(MenuTheme),
     WallpaperMode(Wallpaper),
     LauncherTheme(bool),
+    EditTheme,
     ButtonStyle(ButtonStyle),
     Preset(ColorTarget, usize),
     Swatch(ColorTarget),
@@ -790,7 +791,7 @@ fn help_target(hit: Hit) -> Option<Help> {
         Hit::Slider(SliderTarget::Game(slider)) => Some(Help::Row(Row::Slider(slider))),
         Hit::Slider(SliderTarget::PanelOpacity) => Some(Help::Row(Row::PanelOpacity)),
         Hit::Theme(_) => Some(Help::Row(Row::Theme)),
-        Hit::LauncherTheme(_) => Some(Help::Row(Row::LauncherTheme)),
+        Hit::LauncherTheme(_) | Hit::EditTheme => Some(Help::Row(Row::LauncherTheme)),
         Hit::WallpaperMode(_) => Some(Help::Row(Row::Wallpaper)),
         Hit::ButtonStyle(_) => Some(Help::Row(Row::ButtonStyle)),
         Hit::Preset(ColorTarget::Accent, _) | Hit::Swatch(ColorTarget::Accent) => {
@@ -1086,6 +1087,8 @@ pub struct ModMenu {
     store_from_tab: bool,
     wallpaper: Option<(f32, f32)>,
     look: Option<std::sync::Arc<crate::launcher_look::Shown>>,
+    /// What "Edit theme" did: the studio opened, or why it could not.
+    studio_note: Option<String>,
     page: Page,
     filter: usize,
     section: usize,
@@ -2268,6 +2271,7 @@ impl ModMenu {
             store_from_tab: false,
             wallpaper: None,
             look: None,
+            studio_note: None,
             page: Page::Mods,
             filter: 0,
             section: 0,
@@ -3978,6 +3982,16 @@ impl ModMenu {
             Hit::LauncherTheme(on) => {
                 mods.config.launcher_theme = on;
                 mods.config.set_theme_file(None);
+                mods.save();
+            }
+            Hit::EditTheme => {
+                self.studio_note = Some(match crate::theme_studio::open() {
+                    Ok(()) => "The Theme Studio opens in its own window. Saved themes show here by themselves."
+                        .to_string(),
+                    Err(message) => message,
+                });
+                // Saving there picks the theme, so it shows here too.
+                mods.config.launcher_theme = true;
                 mods.save();
             }
             Hit::ButtonStyle(style) => {
@@ -5983,10 +5997,13 @@ impl ModMenu {
                 Some(preset) => format!("{} is on", preset.label()),
                 None => "Custom".to_string(),
             }),
-            Row::LauncherTheme => Some(match &self.look {
-                Some(look) => look.name.clone(),
-                None if mods.config.launcher_theme => "None chosen in the launcher".to_string(),
-                None => "Off".to_string(),
+            Row::LauncherTheme => Some(match (&self.studio_note, &self.look) {
+                (Some(note), _) => note.clone(),
+                (None, Some(look)) => look.name.clone(),
+                (None, None) if mods.config.launcher_theme => {
+                    "None chosen in the launcher".to_string()
+                }
+                (None, None) => "Off".to_string(),
             }),
             _ => None,
         };
@@ -5997,6 +6014,8 @@ impl ModMenu {
         match row {
             Row::LauncherTheme => {
                 let seg = Self::right_control(rect, 72.0, 14.0);
+                let edit = Rect::new(seg.x - 62.0, seg.y, 56.0, seg.h);
+                self.button(ui, edit, Hit::EditTheme, "Edit theme", false);
                 let on = mods.config.launcher_theme;
                 let choices = [
                     (Hit::LauncherTheme(true), "On", on),

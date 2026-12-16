@@ -125,6 +125,22 @@ impl Launcher {
         Ok(launcher)
     }
 
+    /// The state the pop-out Theme Studio needs: the preferences, to save the chosen theme. No accounts are
+    /// restored and no updates are checked, so it opens fast and never touches the keychain.
+    pub fn for_studio() -> Result<Self> {
+        let folders = Folders::for_user()?;
+        let accounts = Arc::new(Accounts::new(
+            None,
+            account::DEV_BUILD,
+            mako_auth::Endpoints::default(),
+            keychain::TokenStore::new(Box::new(keychain::SystemKeychain)),
+            None,
+            None,
+            None,
+        ));
+        Self::with_parts(&folders, client_path()?, accounts)
+    }
+
     pub fn with_parts(
         folders: &Folders,
         client_path: PathBuf,

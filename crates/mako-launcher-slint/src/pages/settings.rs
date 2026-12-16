@@ -7,6 +7,7 @@
 mod editor;
 mod model;
 
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
@@ -131,6 +132,8 @@ enum Job {
 
 /// What the player did in the Theme Studio.
 enum Edit {
+    /// Opens a saved theme in the studio (`--theme` of the pop-out window).
+    Load(PathBuf),
     Picture(Slot, String),
     ClearPicture(Slot),
     FigureLeft(bool),
@@ -152,8 +155,18 @@ fn work<T>(jobs: Receiver<T>, mut run: impl FnMut(T)) {
     }
 }
 
+/// The Theme Studio of a window, for the pop-out mode: it can open a saved theme.
+pub struct Studio(Arc<Controller>);
+
+impl Studio {
+    /// Opens a `.makotheme` in the studio, as a draft to edit. Its pictures are cleaned again on the way in.
+    pub fn load(&self, path: PathBuf) {
+        self.0.edit(Edit::Load(path));
+    }
+}
+
 /// Connects the page to the launcher state. Call once, on the main thread, before the event loop starts.
-pub fn attach(app: &AppWindow, launcher: Handle, appearance: Arc<Appearance>) {
+pub fn attach(app: &AppWindow, launcher: Handle, appearance: Arc<Appearance>) -> Studio {
     let (jobs, queue) = mpsc::channel();
     let controller = Arc::new(Controller {
         launcher,
@@ -378,7 +391,31 @@ pub fn attach(app: &AppWindow, launcher: Handle, appearance: Arc<Appearance>) {
     });
     state.on_studio_closed({
         let controller = controller.clone();
-        move || controller.edit(Edit::Close)
+        move || {
+            // The pop-out window is only the studio: closing it ends the process.
+            if controller
+                .window
+                .upgrade()
+                .is_some_and(|app| app.get_studio_only())
+            {
+                let _ = slint::quit_event_loop();
+                return;
+            }
+            controller.edit(Edit::Close)
+        }
+    });
+    state.on_open_studio({
+        let controller = controller.clone();
+        move || {
+            if !crate::studio_window::open() {
+                // No second process (it could not start): the studio opens inside this window as before.
+                if let Some(app) = controller.window.upgrade() {
+                    let state = app.global::<SettingsState>();
+                    state.set_studio_open(true);
+                    state.invoke_studio_opened();
+                }
+            }
+        }
     });
     state.on_editor_swatch_picked({
         let controller = controller.clone();
@@ -416,6 +453,7 @@ pub fn attach(app: &AppWindow, launcher: Handle, appearance: Arc<Appearance>) {
         let controller = controller.clone();
         move || controller.edit(Edit::Discard)
     });
+    Studio(controller)
 }
 
 impl Controller {
@@ -453,7 +491,7 @@ impl Controller {
     }
 
     fn edit(&self, edit: Edit) {
-        if !matches!(edit, Edit::Discard) {
+        if !matches!(edit, Edit::Discard | Edit::Load(_)) {
             self.stop_matching_game();
         }
         self.pending.fetch_add(1, Ordering::AcqRel);
@@ -469,6 +507,20 @@ impl Controller {
             Err(_) => return,
         };
         match edit {
+            Edit::Load(path) => match editor::Draft::from_file(&path) {
+                Ok(loaded) => {
+                    let name = loaded.name.clone();
+                    draft = loaded;
+                    let _ = self.window.upgrade_in_event_loop(move |app| {
+                        app.global::<SettingsState>()
+                            .set_editor_name(name.as_str().into());
+                    });
+                }
+                Err(message) => {
+                    self.show_feedback(TONE_ERROR, &message);
+                    return;
+                }
+            },
             Edit::Picture(slot, text) => {
                 match editor::load_picture(&text, dirs::home_dir().as_deref(), slot) {
                     Ok(picture) => {

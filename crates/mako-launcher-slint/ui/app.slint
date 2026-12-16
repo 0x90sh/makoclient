@@ -150,6 +150,8 @@ export component AppWindow inherits Window {
     in property <bool> show-servers: false;
     /// A left press on the empty part of the top bar.
     callback title-bar-pressed();
+    /// The pop-out Theme Studio (`--theme-studio`): only the studio under the title bar.
+    in property <bool> studio-only: false;
     in-out property <Page> page: Page.play;
     property <length> inline: Theme.inline(root.width);
     property <int> settings-section: SettingsState.section;
@@ -178,7 +180,7 @@ export component AppWindow inherits Window {
         }
     }
 
-    title: "Mako Launcher";
+    title: root.studio-only ? "Theme Studio" : "Mako Launcher";
     icon: @image-url("../../../launcher/assets/mark.svg");
     no-frame: true;
     resize-border-width: 6px;
@@ -240,6 +242,7 @@ export component AppWindow inherits Window {
         // Centred, but moved left when the badge and the account chip would reach it (a narrow window or a long
         // player name).
         nav := HorizontalLayout {
+            visible: !root.studio-only;
             x: min((root.width + root.inline - self.preferred-width) / 2, side.x - 1.5 * Theme.rem - self.preferred-width);
             y: (parent.height - 2.25 * Theme.rem) / 2;
             height: 2.25 * Theme.rem;
@@ -282,6 +285,7 @@ export component AppWindow inherits Window {
         // The badge and the account chip end where the window buttons start (138px) plus the web page's
         // 0.25rem margin and 1rem gap.
         side := HorizontalLayout {
+            visible: !root.studio-only;
             x: root.width - 138px - 0.25 * Theme.rem - Theme.rem - self.preferred-width;
             y: (title-bar.height - 2.5 * Theme.rem) / 2;
             width: self.preferred-width;
@@ -411,7 +415,7 @@ export component AppWindow inherits Window {
         }
     }
 
-    if SettingsState.studio-open && root.page == Page.settings: ThemeStudio {
+    if (SettingsState.studio-open && root.page == Page.settings) || root.studio-only: ThemeStudio {
         y: title-bar.height;
         height: root.height - title-bar.height;
     }

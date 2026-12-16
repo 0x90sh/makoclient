@@ -118,6 +118,8 @@ export global SettingsState {
     callback editor-text-picked(int);
     callback editor-text-hex-submitted(string);
     callback studio-opened();
+    /// Open Theme Studio: Rust starts the studio as its own window, or opens it here when that fails.
+    callback open-studio();
     callback studio-closed();
     callback editor-swatch-picked(int);
     callback editor-hex-submitted(string);
@@ -1314,10 +1316,7 @@ export component SettingsPage inherits Rectangle {
                             DialogButton {
                                 label: "Open Theme Studio";
                                 accent: true;
-                                clicked => {
-                                    SettingsState.studio-open = true;
-                                    SettingsState.studio-opened();
-                                }
+                                clicked => { SettingsState.open-studio(); }
                             }
                         }
                     }
