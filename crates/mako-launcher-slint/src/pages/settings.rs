@@ -809,6 +809,10 @@ pub fn fixture(app: &AppWindow, name: &str) -> Result<()> {
     let state = app.global::<SettingsState>();
     let section = match name {
         "game" | "game-no-servers" => 0,
+        "game-same-names" => {
+            preferences.start_server = Some("play.example.org".into());
+            0
+        }
         "servers" => {
             preferences.start_server = Some("hills.example.org".into());
             0
@@ -849,7 +853,7 @@ pub fn fixture(app: &AppWindow, name: &str) -> Result<()> {
             0
         }
         other => bail!(
-            "unknown settings state {other}, use one of game, game-no-servers, servers, performance, api, privacy, privacy-off, updates, import, about, appearance, appearance-light, theme-editor, studio, studio-simple, studio-other, saved, error"
+            "unknown settings state {other}, use one of game, game-no-servers, game-same-names, servers, performance, api, privacy, privacy-off, updates, import, about, appearance, appearance-light, theme-editor, studio, studio-simple, studio-other, saved, error"
         ),
     };
     state.set_section(section);
@@ -879,10 +883,21 @@ pub fn fixture(app: &AppWindow, name: &str) -> Result<()> {
             },
         },
     ];
-    let saved: &[Saved] = if name == "game-no-servers" {
-        &[]
-    } else {
-        &saved
+    // Three servers with the game's default name, as a player who never renamed them has.
+    let same_name: Vec<Saved> = ["mc.example.net", "play.example.org", "192.168.1.20:25570"]
+        .into_iter()
+        .enumerate()
+        .map(|(index, address)| Saved {
+            index,
+            name: "Minecraft Server".into(),
+            address: address.into(),
+            icon: None,
+        })
+        .collect();
+    let saved: &[Saved] = match name {
+        "game-no-servers" => &[],
+        "game-same-names" => &same_name,
+        _ => &saved,
     };
     let model = Model::build(&preferences, saved, &themes);
     apply(app, &model, true);

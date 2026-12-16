@@ -76,8 +76,17 @@ impl Model {
         let mut start_labels = vec![TITLE_SCREEN.to_owned()];
         let mut start_values = vec![None];
         for server in saved {
-            start_labels.push(if server.name.is_empty() {
+            // A name that two saved servers share (the game's default "Minecraft Server") says which one by
+            // its address too.
+            let shared = saved
+                .iter()
+                .filter(|other| other.name.trim() == server.name.trim())
+                .count()
+                > 1;
+            start_labels.push(if server.name.trim().is_empty() {
                 server.address.clone()
+            } else if shared {
+                format!("{} ({})", server.name.trim(), server.address)
             } else {
                 server.name.clone()
             });
@@ -285,6 +294,25 @@ mod tests {
         assert!(!model.all_off, "usage statistics are still unasked");
         assert!(model.auto_update);
         assert_eq!(model.channel, Channel::Stable);
+    }
+
+    #[test]
+    fn servers_with_the_same_name_show_their_address() {
+        let servers = [
+            saved("Minecraft Server", "a.example"),
+            saved("Minecraft Server", "b.example:25570"),
+            saved("Hills", "hills.example"),
+        ];
+        let model = Model::build(&Preferences::default(), &servers, &[]);
+        assert_eq!(
+            model.start_labels,
+            [
+                TITLE_SCREEN,
+                "Minecraft Server (a.example)",
+                "Minecraft Server (b.example:25570)",
+                "Hills"
+            ]
+        );
     }
 
     #[test]

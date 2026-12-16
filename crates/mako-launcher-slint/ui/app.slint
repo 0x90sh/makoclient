@@ -1,4 +1,4 @@
-import { Theme, ThemeArt, UiSound, ThemeParticles, ParticleShape, Drift, Tip } from "theme.slint";
+import { Theme, ThemeArt, UiSound, ThemeParticles, ParticleShape, Drift, Tip, Shade } from "theme.slint";
 import { AccountState, AccountChip, AccountMenu, SignInDialog } from "accounts.slint";
 import { UpdateState, CrashState, PillKind, UpdatePill, UpdateToast, CrashDialog } from "updates.slint";
 import { PlayPage, PlayState } from "pages/play.slint";
@@ -68,8 +68,8 @@ component Brand inherits Rectangle {
         y: mako.y;
         height: mako.height;
         text: "CLIENT";
-        // On a light picture the brighter accent fades; the plain accent is darker.
-        color: ThemeArt.behind && ThemeArt.bar-dark ? Theme.accent : Theme.accent-bright;
+        // Like the BETA badge: the accent where it reads on the bar.
+        color: ThemeArt.behind && !ThemeArt.badge-reads ? ThemeArt.bar.text : Theme.accent-bright;
         font-family: Theme.brand-font;
         font-size: Theme.rem;
         font-weight: Theme.bold;
@@ -206,46 +206,12 @@ export component AppWindow inherits Window {
         }
     }
 
-    // Scrims behind the text areas where the picture is still too busy for 4.5:1 (`src/contrast.rs::areas`).
+    // Over a picture the top bar is dark glass, darker still where the picture is too bright for its light
+    // text (`src/contrast.rs`). The page's text gets small local shades instead (`Shade`), never a wash.
     if ThemeArt.behind: Rectangle {
-        property <length> header-bottom: Theme.bar + 5.5 * Theme.rem;
-        property <length> side: root.inline + 13.5 * Theme.rem;
-        property <length> body: max(0px, root.height - Theme.footer-height - self.header-bottom);
-
-        Rectangle {
-            y: 0;
-            height: Theme.bar;
-            background: (ThemeArt.bar-dark ? white : black).with-alpha(ThemeArt.bar-scrim);
-        }
-        Rectangle {
-            y: Theme.bar;
-            height: 5.5 * Theme.rem;
-            background: (ThemeArt.header-dark ? white : black).with-alpha(ThemeArt.header-scrim);
-        }
-        if !ThemeArt.split: Rectangle {
-            y: parent.header-bottom;
-            height: parent.body;
-            background: (ThemeArt.body-dark ? white : black).with-alpha(ThemeArt.body-scrim);
-        }
-        if ThemeArt.split: Rectangle {
-            x: 0;
-            y: parent.header-bottom;
-            width: parent.side;
-            height: parent.body;
-            background: (ThemeArt.side-dark ? white : black).with-alpha(ThemeArt.side-scrim);
-        }
-        if ThemeArt.split: Rectangle {
-            x: parent.side;
-            y: parent.header-bottom;
-            width: max(0px, root.width - parent.side);
-            height: parent.body;
-            background: (ThemeArt.main-dark ? white : black).with-alpha(ThemeArt.main-scrim);
-        }
-        Rectangle {
-            y: root.height - Theme.footer-height;
-            height: Theme.footer-height;
-            background: (ThemeArt.footer-dark ? white : black).with-alpha(ThemeArt.footer-scrim);
-        }
+        y: 0;
+        height: Theme.bar;
+        background: black.with-alpha(1 - (1 - ThemeArt.bar-glass) * (1 - ThemeArt.bar-scrim));
     }
 
     title-bar := Rectangle {
@@ -317,7 +283,8 @@ export component AppWindow inherits Window {
 
             if AccountState.env-badge != "": Text {
                 text: AccountState.env-badge;
-                color: AccountState.env-dev ? #ffb84d : Theme.accent-bright;
+                // Over a picture the accent only stays when it reads on the bar (`contrast::update`).
+                color: AccountState.env-dev ? #ffb84d : ThemeArt.behind && !ThemeArt.badge-reads ? ThemeArt.bar.text : Theme.accent-bright;
                 font-family: Theme.brand-font;
                 font-size: 0.6875 * Theme.rem;
                 font-weight: Theme.bold;
@@ -399,29 +366,41 @@ export component AppWindow inherits Window {
         y: root.height - self.height;
         height: Theme.footer-height;
 
-        version-text := Text {
+        version-text := Shade {
             x: root.inline;
             y: Theme.rem;
+            width: self.preferred-width;
             height: Theme.rem;
-            text: "Mako Launcher " + root.version;
-            color: ThemeArt.footer.muted;
-            font-size: Theme.small-size;
-            vertical-alignment: center;
+            dark: ThemeArt.footer-dark;
+            strength: ThemeArt.footer-scrim;
+
+            Text {
+                text: "Mako Launcher " + root.version;
+                color: ThemeArt.footer.muted;
+                font-size: Theme.small-size;
+                vertical-alignment: center;
+            }
         }
 
         if UpdateState.kind != PillKind.hidden: UpdatePill {
-            x: version-text.x + version-text.preferred-width + Theme.rem;
+            x: version-text.x + version-text.width + Theme.rem;
             y: Theme.rem;
         }
 
-        Text {
+        Shade {
             x: root.width - root.inline - self.width;
             y: Theme.rem;
+            width: self.preferred-width;
             height: Theme.rem;
-            text: "Not affiliated with Mojang or Microsoft.";
-            color: ThemeArt.footer.muted;
-            font-size: Theme.small-size;
-            vertical-alignment: center;
+            dark: ThemeArt.footer-dark;
+            strength: ThemeArt.footer-scrim;
+
+            Text {
+                text: "Not affiliated with Mojang or Microsoft.";
+                color: ThemeArt.footer.muted;
+                font-size: Theme.small-size;
+                vertical-alignment: center;
+            }
         }
     }
 

@@ -27,6 +27,7 @@ const ALL: [(&str, Page); 5] = [
 ];
 
 pub use play::show as show_window;
+pub use play::show_env_badge;
 
 /// Connects the pages that talk to the launcher state. Call once, on the main thread, before the event loop starts.
 pub fn attach(app: &AppWindow, launcher: Handle, appearance: Arc<Appearance>) {
