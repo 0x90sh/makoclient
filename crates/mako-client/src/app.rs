@@ -4932,7 +4932,7 @@ impl App {
             && !self.containers.is_open()
             && !self.mod_menu.is_open()
             && !self.options_menu.is_open()
-            && !self.frame_stats.as_ref().is_some_and(|s| s.benchmark)
+            && self.frame_stats.is_none()
         {
             self.open_screen(Screen::Paused);
         } else {
