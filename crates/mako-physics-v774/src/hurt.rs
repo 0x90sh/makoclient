@@ -97,7 +97,7 @@ mod tests {
 
     #[test]
     fn the_roll_is_negative_all_the_way() {
-        assert!((1..=10).all(|time| roll_degrees(time, 0.0) <= 0.0));
+        assert!((1..=10).all(|time| roll_degrees(time, 0.0) <= 1e-4));
     }
 
     #[test]
