@@ -51,12 +51,14 @@
   }
  ],
  "cleanup": [
-  "weather clear 1000000"
+  "weather clear 1000000",
+  "fillbiome -8 0 -8 8 16 40 minecraft:the_void"
  ],
  "events": [
   {
    "tick": 0,
    "commands": [
+    "fillbiome -8 0 -8 8 16 40 minecraft:plains",
     "weather rain 1000000"
    ]
   }
