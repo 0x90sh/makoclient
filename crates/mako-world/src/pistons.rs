@@ -262,6 +262,7 @@ impl World {
         if here.id() != PISTON_HEAD || usize::from(here.meta() & 7) != facing {
             return true;
         }
+        self.start_moving(here, head, at);
         let pulled = step(head, facing);
         let next = self.block(pulled[0], pulled[1], pulled[2]);
         if base.id() == STICKY_PISTON
@@ -420,7 +421,7 @@ mod tests {
         assert_eq!(world.block(0, Y, 0), BlockState::new(STICKY_PISTON, 5));
         assert_eq!(world.block(1, Y, 0).id(), PISTON_EXTENSION);
         assert!(world.block(2, Y, 0).is_air());
-        let pulled = world.moving.iter().next().unwrap();
+        let pulled = world.moving.iter().find(|m| m.state == STONE).unwrap();
         assert_eq!(pulled.position(0.0)[0], 2.0);
         finish(&mut world);
         assert_eq!(world.block(1, Y, 0), STONE);
@@ -435,7 +436,15 @@ mod tests {
         assert!(world.piston_action([0, Y, 0], false, &mut Vec::new()));
         assert!(world.block(1, Y, 0).is_air());
         assert_eq!(world.block(2, Y, 0), STONE);
+        let head: Vec<_> = world.moving.iter().collect();
+        assert_eq!(head.len(), 1);
+        assert_eq!(
+            (head[0].state.id(), head[0].from, head[0].to),
+            (PISTON_HEAD, [1, Y, 0], [0, Y, 0])
+        );
+        finish(&mut world);
         assert!(world.moving.is_empty());
+        assert_eq!(world.block(0, Y, 0).id(), PISTON);
         assert!(!world.piston_action([0, Y, 0], false, &mut Vec::new()));
     }
 
