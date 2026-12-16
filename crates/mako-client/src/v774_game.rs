@@ -1549,15 +1549,15 @@ impl Game {
         } else {
             Input::default()
         };
-        for at in self.local.commit_predicted_placements(&mut self.world) {
-            self.mark_block(at[0], at[1], at[2]);
-        }
         self.local.gather_pushers(&self.world, &self.player.name);
         let raining = self.local.holds_riptide() && self.rain_on_player();
         self.local.set_in_rain(raining);
         let collider =
             WorldCollider::new(&self.world, &self.assets.registry).with_table(&self.assets.physics);
         self.local.advance(dt, input, &collider, &mut self.outgoing);
+        for at in self.local.commit_predicted_placements(&mut self.world) {
+            self.mark_block(at[0], at[1], at[2]);
+        }
         if let Some((id, position, yaw)) = self.local.controlled_vehicle() {
             self.world.entities.place(id, position, yaw);
         }

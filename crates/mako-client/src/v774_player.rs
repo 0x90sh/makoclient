@@ -1882,15 +1882,27 @@ impl LocalPlayer {
         let input = if self.dead { Input::default() } else { input };
         self.clock += dt;
         let boxes = std::mem::take(&mut self.vehicle_boxes);
-        let moving = WithEntityBoxes {
-            world,
-            boxes: &boxes,
-        };
+        // Blocks placed by a use before the move are in the player's world for that move, as in
+        // the real client; the owner of the world commits them after this call.
+        let mut cells: Vec<[i32; 3]> = self.predicted_placements.iter().map(|p| p.1).collect();
         let mut ticks = 0;
         while self.clock >= TICK_SECONDS {
             self.clock -= TICK_SECONDS;
             if ticks < MAX_TICKS_PER_FRAME {
-                self.tick(input, world, &moving, out);
+                let shown = PredictedCells {
+                    world,
+                    cells: &cells,
+                };
+                let moving = WithEntityBoxes {
+                    world: &shown,
+                    boxes: &boxes,
+                };
+                self.tick(input, &shown, &moving, out);
+                cells.extend(
+                    self.predicted_placements[cells.len()..]
+                        .iter()
+                        .map(|placed| placed.1),
+                );
             }
             ticks += 1;
         }
@@ -2210,6 +2222,47 @@ pub(crate) fn pick_targets(
         let name = world.registries.entity_type_name(entity.kind)?;
         PickTarget::from_entity(name, entity, scale_attribute)
     })
+}
+
+/// `world` with plain full cubes at `cells`: placements the player made that the owner of the
+/// world has not committed yet.
+struct PredictedCells<'a, W> {
+    world: &'a W,
+    cells: &'a [[i32; 3]],
+}
+
+impl<W: CollisionWorld> CollisionWorld for PredictedCells<'_, W> {
+    fn block_physics(&self, x: i32, y: i32, z: i32) -> mako_physics_v774::BlockPhysics {
+        if self.cells.contains(&[x, y, z]) {
+            mako_physics_v774::BlockPhysics::SOLID
+        } else {
+            self.world.block_physics(x, y, z)
+        }
+    }
+
+    fn block_boxes(&self, x: i32, y: i32, z: i32, out: &mut Vec<Aabb>) {
+        if self.cells.contains(&[x, y, z]) {
+            push_block_boxes(mako_physics_v774::BlockPhysics::SOLID, x, y, z, out);
+        } else {
+            self.world.block_boxes(x, y, z, out);
+        }
+    }
+
+    fn pick_boxes(&self, x: i32, y: i32, z: i32, out: &mut Vec<Aabb>) {
+        if self.cells.contains(&[x, y, z]) {
+            push_block_boxes(mako_physics_v774::BlockPhysics::SOLID, x, y, z, out);
+        } else {
+            self.world.pick_boxes(x, y, z, out);
+        }
+    }
+
+    fn is_loaded(&self, chunk_x: i32, chunk_z: i32) -> bool {
+        self.world.is_loaded(chunk_x, chunk_z)
+    }
+
+    fn dig_world(&self) -> Option<WorldCollider<'_>> {
+        self.world.dig_world()
+    }
 }
 
 /// Blocks the client placed and shows before the server answers. Each stays until the
