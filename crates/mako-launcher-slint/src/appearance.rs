@@ -584,6 +584,12 @@ impl Appearance {
         self.reload_game_theme();
     }
 
+    /// Turns Match game theme off without showing anything new, because the caller shows a theme next. Returns
+    /// whether it was on.
+    pub fn stop_matching_game(&self) -> bool {
+        self.match_game.swap(false, Ordering::AcqRel)
+    }
+
     fn reload_game_theme(&self) {
         let chosen = self.chosen.lock().ok().and_then(|chosen| chosen.clone());
         self.select(chosen.as_deref());

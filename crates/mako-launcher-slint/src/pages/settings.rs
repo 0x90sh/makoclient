@@ -213,6 +213,7 @@ pub fn attach(app: &AppWindow, launcher: Handle, appearance: Arc<Appearance>) {
                     .cloned()
             });
             if let Some(theme) = theme {
+                controller.stop_matching_game();
                 // Live preview: the window changes now, the choice is saved behind it.
                 controller.appearance.select(theme.as_deref());
                 controller.change(Change::LauncherTheme(theme));
@@ -350,6 +351,9 @@ impl Controller {
     }
 
     fn edit(&self, edit: Edit) {
+        if !matches!(edit, Edit::Discard) {
+            self.stop_matching_game();
+        }
         self.pending.fetch_add(1, Ordering::AcqRel);
         if self.jobs.send(Job::Edit(edit)).is_err() {
             self.pending.fetch_sub(1, Ordering::AcqRel);
@@ -551,6 +555,18 @@ impl Controller {
         let _ = self
             .window
             .upgrade_in_event_loop(move |app| apply(&app, &model, with_name));
+    }
+
+    /// Picking a theme or making one is a choice of look, so Match game theme turns off and saves that; otherwise
+    /// the game's colours would cover the choice.
+    fn stop_matching_game(&self) {
+        if !self.appearance.stop_matching_game() {
+            return;
+        }
+        let _ = self.window.upgrade_in_event_loop(|app| {
+            app.global::<SettingsState>().set_match_game_theme(false);
+        });
+        self.change(Change::MatchGameTheme(false));
     }
 
     fn show_feedback(&self, tone: i32, text: &str) {
