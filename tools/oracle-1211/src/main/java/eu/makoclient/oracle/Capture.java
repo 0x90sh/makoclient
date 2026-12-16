@@ -73,7 +73,7 @@ public final class Capture {
 		}
 	}
 
-	public public static List<Map<String, Object>> drainTraffic() {
+	public static List<Map<String, Object>> drainTraffic() {
 		synchronized (TRAFFIC) {
 			List<Map<String, Object>> out = new ArrayList<>(TRAFFIC);
 			TRAFFIC.clear();
