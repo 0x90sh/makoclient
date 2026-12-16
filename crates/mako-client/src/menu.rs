@@ -2273,31 +2273,31 @@ impl Menu {
                     }
                 }
                 let note_y = h - 3.0 - ui.line_height(NOTE_SIZE);
-                let grey = match inks.map(|inks| inks.footer) {
-                    Some(ink) => {
-                        let line = ui.line_height(NOTE_SIZE);
-                        if ink.scrim > 0.0 {
-                            let shade = if ink.dark { WHITE } else { 0 };
-                            ui.rect(
-                                0.0,
-                                note_y - 2.0,
-                                w,
-                                line + 5.0,
-                                mako_render::rgba(shade, ink.scrim * 0.85),
-                                0.0,
-                            );
-                        }
-                        mako_render::rgba(ink.color, 0.8)
-                    }
-                    None => mako_render::rgba(WHITE, 0.55),
-                };
+                let footer = inks.map(|inks| inks.footer);
+                let grey = footer.map_or(mako_render::rgba(WHITE, 0.55), |ink| {
+                    mako_render::rgba(ink.color, 0.8)
+                });
                 let version = match self.version {
                     ProtocolVersion::V1_8_9 => "Mako Client 1.8.9",
                     ProtocolVersion::V1_21_11 => "Mako Client 1.21.11",
                 };
-                ui.text(6.0, note_y, version, NOTE_SIZE, Weight::Regular, grey);
                 let note = "Not affiliated with Mojang or Microsoft";
+                let line = ui.line_height(NOTE_SIZE);
+                let version_w = ui.text_width(version, NOTE_SIZE, Weight::Regular);
                 let width = ui.text_width(note, NOTE_SIZE, Weight::Regular);
+                if let Some(ink) = footer {
+                    // Small shades behind the two notes only, where the picture needs them.
+                    let small = |ui: &mut Ui, x: f32, text_w: f32| {
+                        if ink.scrim > 0.0 {
+                            let shade = if ink.dark { WHITE } else { 0 };
+                            let color = mako_render::rgba(shade, ink.scrim * 0.85);
+                            ui.rect(x - 3.0, note_y - 1.0, text_w + 6.0, line + 2.0, color, 3.0);
+                        }
+                    };
+                    small(ui, 6.0, version_w);
+                    small(ui, w - width - 6.0, width);
+                }
+                ui.text(6.0, note_y, version, NOTE_SIZE, Weight::Regular, grey);
                 ui.text(
                     w - width - 6.0,
                     note_y,
