@@ -922,7 +922,8 @@ export component SettingsPage inherits Rectangle {
                             checked: SettingsState.checker;
                             toggled(on) => { SettingsState.checker-toggled(on); }
                         }
-                        Row {
+                        // Only with a saved server: with none, Title screen is the one choice.
+                        if SettingsState.start-labels.length > 1: Row {
                             first: !SettingsState.dev-build;
                             name: "Start in";
                             tip: "Choose where the PLAY button takes you: the main menu, or straight into a saved server.";
@@ -934,6 +935,7 @@ export component SettingsPage inherits Rectangle {
                             }
                         }
                         Row {
+                            first: !SettingsState.dev-build && SettingsState.start-labels.length <= 1;
                             name: "Launcher while playing";
                             tip: "Hide closes the launcher window while the game runs and brings it back when the game closes. Keep open leaves it on screen.";
 
@@ -1367,14 +1369,6 @@ export component SettingsPage inherits Rectangle {
                             name: "Minecraft";
                             Text {
                                 text: SettingsState.game-version;
-                                color: Theme.muted;
-                                font-size: 0.8125 * Theme.rem;
-                            }
-                        }
-                        Row {
-                            name: "Servers";
-                            Text {
-                                text: "Offline mode";
                                 color: Theme.muted;
                                 font-size: 0.8125 * Theme.rem;
                             }

@@ -2,8 +2,20 @@ import { Theme, UiSound } from "theme.slint";
 import { Pressable, FocusTrap } from "pressable.slint";
 
 /// "Changelog" on the Play page opens this dialog (the web launcher's build dialog).
+export struct NoteLine {
+    text: string,
+    heading: bool,
+}
+
+/// The notes come from this version's GitHub release (`src/pages/release_notes.rs`).
 export global ChangelogState {
     in-out property <bool> open;
+    in property <[NoteLine]> notes;
+    /// The first entries, for the Play page's "What's new".
+    in property <[string]> highlights;
+    /// Shown instead of the notes while they load or when there are none.
+    in property <string> status: "Loading the notes…";
+    callback open-releases();
 }
 
 export component CloseButton inherits Rectangle {
@@ -77,15 +89,47 @@ component DoneLink inherits Rectangle {
     }
 }
 
+component ReleasesLink inherits Rectangle {
+    callback clicked;
+    width: row.preferred-width;
+    height: 1.75 * Theme.rem;
+    accessible-role: button;
+    accessible-label: "All releases on GitHub";
+    accessible-action-default => { root.clicked(); }
+
+    row := HorizontalLayout {
+        spacing: 0.375 * Theme.rem;
+
+        Path {
+            y: (root.height - self.height) / 2;
+            width: Theme.rem;
+            height: Theme.rem;
+            viewbox-width: 24;
+            viewbox-height: 24;
+            commands: "M4 12h15m-5-5 5 5-5 5";
+            stroke: touch.has-hover ? Theme.text : Theme.soft;
+            stroke-width: 1.5px * 16 / 24;
+            stroke-line-cap: round;
+            stroke-line-join: round;
+        }
+        Text {
+            text: "All releases";
+            color: touch.has-hover ? Theme.text : Theme.soft;
+            font-size: 0.9375 * Theme.rem;
+            font-weight: Theme.semibold;
+            vertical-alignment: center;
+        }
+    }
+
+    touch := Pressable {
+        mouse-cursor: pointer;
+        clicked => { UiSound.click(); root.clicked(); }
+        changed has-hover => { if self.has-hover { UiSound.hover(); } }
+    }
+}
+
 export component ChangelogDialog inherits Rectangle {
     in property <string> version;
-    property <[string]> notes: [
-        "Title screen with an in-game multiplayer server browser.",
-        "Direct connect and saved servers for Minecraft 1.8.9.",
-        "Player name and display settings saved between sessions.",
-        "Automatic updates with Stable and Experimental channels.",
-        "Microsoft sign-in with the device code at microsoft.com/link.",
-    ];
     background: Theme.a(Theme.bg, 224);
 
     TouchArea {
@@ -164,33 +208,49 @@ export component ChangelogDialog inherits Rectangle {
 
                 Rectangle { height: 1.5 * Theme.rem; }
 
-                VerticalLayout {
-                    spacing: 0.5 * Theme.rem;
+                if ChangelogState.notes.length == 0: Text {
+                    text: ChangelogState.status;
+                    color: Theme.soft;
+                    font-size: 0.9375 * Theme.rem;
+                    wrap: word-wrap;
+                }
 
-                    for note in root.notes: Rectangle {
-                        height: note-text.preferred-height;
+                // A long release scrolls inside the dialog.
+                if ChangelogState.notes.length > 0: Flickable {
+                    height: min(notes.preferred-height, max(6 * Theme.rem, root.height * 0.36));
+                    content-height: notes.preferred-height;
 
-                        Rectangle {
-                            x: 2px;
-                            y: 0.62 * 0.9375 * Theme.rem + 2px;
-                            width: 6px;
-                            height: 6px;
-                            background: #5aa2ff59;
-                        }
-                        Rectangle {
-                            x: 0;
-                            y: 0.62 * 0.9375 * Theme.rem;
-                            width: 6px;
-                            height: 6px;
-                            background: Theme.accent;
-                        }
-                        note-text := Text {
-                            x: 1.25 * Theme.rem;
-                            width: parent.width - 1.25 * Theme.rem;
-                            text: note;
-                            color: Theme.soft;
-                            font-size: 0.9375 * Theme.rem;
-                            wrap: word-wrap;
+                    notes := VerticalLayout {
+                        width: parent.width;
+                        spacing: 0.5 * Theme.rem;
+
+                        for note[index] in ChangelogState.notes: Rectangle {
+                            height: note-text.preferred-height + (note.heading && index > 0 ? 0.5 * Theme.rem : 0px);
+
+                            if !note.heading: Rectangle {
+                                x: 2px;
+                                y: 0.62 * 0.9375 * Theme.rem + 2px;
+                                width: 6px;
+                                height: 6px;
+                                background: #5aa2ff59;
+                            }
+                            if !note.heading: Rectangle {
+                                x: 0;
+                                y: 0.62 * 0.9375 * Theme.rem;
+                                width: 6px;
+                                height: 6px;
+                                background: Theme.accent;
+                            }
+                            note-text := Text {
+                                x: note.heading ? 0px : 1.25 * Theme.rem;
+                                y: parent.height - self.height;
+                                width: parent.width - self.x;
+                                text: note.text;
+                                color: note.heading ? Theme.text : Theme.soft;
+                                font-size: note.heading ? 0.875 * Theme.rem : 0.9375 * Theme.rem;
+                                font-weight: note.heading ? Theme.semibold : Theme.regular;
+                                wrap: word-wrap;
+                            }
                         }
                     }
                 }
@@ -208,7 +268,11 @@ export component ChangelogDialog inherits Rectangle {
 
                 HorizontalLayout {
                     alignment: end;
+                    spacing: 2 * Theme.rem;
 
+                    ReleasesLink {
+                        clicked => { ChangelogState.open-releases(); }
+                    }
                     DoneLink {
                         clicked => { ChangelogState.open = false; }
                     }
