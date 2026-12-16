@@ -805,6 +805,7 @@ fn replay(path: &Path) -> Result<Vec<String>> {
     let mut out = Vec::new();
     let mut use_down = false;
     let mut release_after_tick = false;
+    let mut predicted = 0usize;
     for step in steps(&scenario)? {
         for n in 0..step.ticks {
             let want = expected
@@ -828,6 +829,7 @@ fn replay(path: &Path) -> Result<Vec<String>> {
                     use_down = false;
                 }
                 local.press_use(&collider, &mut out);
+                predicted += local.drain_predicted_placements().count();
                 if step.use_down {
                     use_down = true;
                 } else {
@@ -859,6 +861,10 @@ fn replay(path: &Path) -> Result<Vec<String>> {
     }
     if expected.next().is_some() {
         return Err(format!("{name}: trace has more ticks than the scenario").into());
+    }
+    // The real client shows a block it placed at once; stone has no state to wait for.
+    if name == "face_cursors" && predicted == 0 {
+        return Ok(vec![format!("{name}: no placed stone was predicted")]);
     }
     Ok(Vec::new())
 }
