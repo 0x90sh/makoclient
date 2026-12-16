@@ -9,6 +9,10 @@ use mako_client_base::{
     skins, smooth_scroll, statistics, stats_data, text, text_field, titles, tooltip, ui_style,
     unicode_font, v774_settings, visual, vitals, wheel, widgets,
 };
+#[allow(unused_imports)]
+use mako_client_cosmetics::{
+    cape_cloth, coin_pill, coins, cosmetics, cosmetics_sync, model_cosmetics, store,
+};
 use mako_client_survival::{block_ticks, mobs, survival};
 #[allow(unused_imports)]
 use mako_client_v774::{
@@ -29,14 +33,9 @@ mod benchmark;
 mod block_info;
 mod bot;
 mod cape_catalog;
-mod cape_cloth;
 mod catalog_icons;
-mod coin_pill;
-mod coins;
 mod commands;
 mod containers;
-mod cosmetics;
-mod cosmetics_sync;
 mod crash;
 mod crash_log;
 mod enchant_book;
@@ -65,7 +64,6 @@ mod menu;
 mod mod_menu;
 mod mod_preview;
 mod mod_profiles;
-mod model_cosmetics;
 mod modrinth;
 mod net;
 mod options;
@@ -90,7 +88,6 @@ mod sim;
 mod snapshot;
 mod sound;
 mod startup;
-mod store;
 mod tab_complete;
 mod table_books;
 mod teardown;
