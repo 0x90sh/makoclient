@@ -177,12 +177,46 @@ pub struct ActionLine<'a> {
 pub struct ActionBar {
     text: Vec<Span>,
     timer: f32,
+    rainbow: bool,
+}
+
+fn rainbow(hue: f32) -> mako_render::Color {
+    let h = (hue - hue.floor()) * 6.0;
+    let (s, v) = (0.7f32, 0.6f32);
+    let f = h - h.floor();
+    let (p, q, t) = (v * (1.0 - s), v * (1.0 - s * f), v * (1.0 - s * (1.0 - f)));
+    let (r, g, b) = match h as u32 {
+        0 => (v, t, p),
+        1 => (q, v, p),
+        2 => (p, v, t),
+        3 => (p, q, v),
+        4 => (t, p, v),
+        _ => (v, p, q),
+    };
+    let byte = |c: f32| (c * 255.0 + 0.5) as u32;
+    mako_render::rgb(byte(r) << 16 | byte(g) << 8 | byte(b))
 }
 
 impl ActionBar {
     pub fn set(&mut self, json: &str, lang: &Translations) {
         self.text = chat::parse_unstyled(json, lang);
         self.timer = ACTION_BAR_TICKS;
+        self.rainbow = false;
+    }
+
+    pub fn set_rainbow(&mut self, json: &str, lang: &Translations) {
+        self.set(json, lang);
+        self.rainbow = true;
+        self.tint();
+    }
+
+    fn tint(&mut self) {
+        if self.rainbow {
+            let color = rainbow(self.timer / 50.0);
+            for span in &mut self.text {
+                span.color = color;
+            }
+        }
     }
 
     pub fn mask(&mut self, local: &str, nick: Option<&str>) {
@@ -192,6 +226,7 @@ impl ActionBar {
     pub fn advance(&mut self, dt: f32) {
         if self.timer > 0.0 {
             self.timer -= dt * TICKS_PER_SECOND;
+            self.tint();
         }
     }
 
@@ -375,6 +410,21 @@ mod tests {
         assert_eq!(line.spans.len(), 2);
         assert_eq!(line.spans[0].color, white);
         assert_ne!(line.spans[1].color, white);
+    }
+
+    #[test]
+    fn rainbow_overlay_changes_colour_while_it_shows() {
+        let mut bar = ActionBar::default();
+        bar.set_rainbow("{\"text\":\"Now playing\"}", &lang());
+        let first = bar.line().unwrap().spans[0].color;
+        bar.advance(0.5);
+        assert_ne!(bar.line().unwrap().spans[0].color, first);
+        bar.set("{\"text\":\"plain\"}", &lang());
+        bar.advance(0.5);
+        assert_eq!(
+            bar.line().unwrap().spans[0].color,
+            chat::parse("\"x\"", &lang())[0].color
+        );
     }
 
     #[test]

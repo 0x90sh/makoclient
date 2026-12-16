@@ -264,6 +264,7 @@ impl ServerUi {
                 self.action_bar.set(&json, lang);
                 self.action_bar.mask(&self.local_name, self.nick.as_deref());
             }
+            UiEvent::RainbowActionBar(json) => self.action_bar.set_rainbow(&json, lang),
             UiEvent::TabHeaderFooter { header, footer } => {
                 self.header = chat::parse(&header, lang);
                 self.footer = chat::parse(&footer, lang);
