@@ -1147,6 +1147,12 @@ impl Game {
                 Ok(NetMessage::Dimension(dimension)) => self.reset_world(dimension),
                 Ok(NetMessage::Registries(lookups)) => {
                     self.world.registries = *lookups;
+                    #[cfg(feature = "dev")]
+                    if let Some(shots) = &self.shots {
+                        self.world
+                            .registries
+                            .set_names("minecraft:entity_type", &shots.entity_type_names());
+                    }
                     self.containers.set_lookups(&self.world.registries);
                     self.weather.forget_biomes();
                 }

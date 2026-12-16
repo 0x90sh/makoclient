@@ -341,6 +341,18 @@ impl Shots {
         Ok(())
     }
 
+    /// The entity type names of the client's own report, in id order.
+    pub fn entity_type_names(&self) -> Vec<String> {
+        let mut names: Vec<(&i32, &String)> = self
+            .names
+            .entity_types
+            .iter()
+            .map(|(n, i)| (i, n))
+            .collect();
+        names.sort();
+        names.into_iter().map(|(_, n)| n.clone()).collect()
+    }
+
     /// One frame: the events whose tick came, whether Tab is held, and a screenshot request.
     pub fn frame(&mut self, now: Instant, ctx: &FrameContext) -> Frame {
         let (entity_id, items) = (ctx.entity_id, ctx.items);
