@@ -1201,6 +1201,9 @@ fn replay(path: &Path, set: &str) -> Result<Vec<String>> {
             if let Some(spinning) = want.get("spin_attack").and_then(Value::as_bool) {
                 player.spin_attack = spinning;
             }
+            // Weather reaches the client before the player's tick: rain that starts on a tick
+            // lets a trident start that tick (`rain_edge_19`, `rain_edge_20`).
+            combat.in_rain = want["wet"].as_bool().unwrap_or(false);
             combat.before_tick(tick, &step, n == 0, &mut player, &world);
             let mut input = step.input;
             input.using_item = combat.user.is_using();
@@ -1210,7 +1213,6 @@ fn replay(path: &Path, set: &str) -> Result<Vec<String>> {
                 player.apply_rocket_boost();
             }
             combat.after_tick(tick);
-            combat.in_rain = want["wet"].as_bool().unwrap_or(false);
             if Some(tick) == attack_tick {
                 block_check = Some((combat.user.blocking(), player.position, player.yaw));
             }
