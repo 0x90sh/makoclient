@@ -253,6 +253,7 @@ pub enum ServerEvent {
         id: i32,
         position: [i32; 3],
         data: i32,
+        global: bool,
     },
     BlockEntity {
         position: [i32; 3],
@@ -1369,6 +1370,7 @@ impl ReadLoop {
                 id: p.id,
                 position: [p.position.x, p.position.y, p.position.z],
                 data: p.data,
+                global: p.relative_volume_disabled,
             })?,
             ClientboundPacket::UpdateBlockEntity(p) => self.emit(ServerEvent::BlockEntity {
                 position: [p.position.x, p.position.y, p.position.z],
@@ -2763,7 +2765,7 @@ mod tests {
     }
 
     #[test]
-    fn nether_chunk_has_no_sky_light() {
+    fn nether_chunk_ignores_sky_light_data_after_the_column() {
         let (listener, port) = listener();
         let column = terrain_column(9);
         let server = std::thread::spawn({
@@ -2802,10 +2804,10 @@ mod tests {
             expect_event(&conn),
             ServerEvent::ChunkLoaded(ColumnPos { x: 0, z: 0 }, _)
         ));
-        let ServerEvent::Disconnected(reason) = expect_event(&conn) else {
-            panic!("sky light data in the nether must be rejected");
-        };
-        assert!(reason.contains("trailing"));
+        assert!(matches!(
+            expect_event(&conn),
+            ServerEvent::ChunkLoaded(ColumnPos { x: 1, z: 0 }, _)
+        ));
         server.join().unwrap();
     }
 
@@ -3318,10 +3320,16 @@ mod tests {
         assert_eq!(name, "random.click");
         assert_eq!(position, [10.0, 64.0, -1.0]);
         assert_eq!((volume, pitch), (0.5, 1.0));
-        let ServerEvent::WorldEffect { id, position, data } = expect_event(&conn) else {
+        let ServerEvent::WorldEffect {
+            id,
+            position,
+            data,
+            global,
+        } = expect_event(&conn)
+        else {
             panic!("expected WorldEffect");
         };
-        assert_eq!((id, position, data), (2001, [1, 70, -2], 4));
+        assert_eq!((id, position, data, global), (2001, [1, 70, -2], 4, false));
         let ServerEvent::BlockBreakStage {
             id,
             position,

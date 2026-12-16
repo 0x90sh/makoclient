@@ -21,6 +21,29 @@ pub const PHASES: [&str; 13] = [
 
 pub const LOOP_GAP: usize = 11;
 
+/// Times the stages of one frame. Without a start it never reads the clock,
+/// so a game that is not measured pays nothing for it.
+pub struct Lap(Option<Instant>);
+
+impl Lap {
+    pub fn start(on: bool) -> Self {
+        Self(on.then(Instant::now))
+    }
+
+    /// The time since the last lap (or the start), and a new lap begins.
+    pub fn lap(&mut self) -> Duration {
+        match &mut self.0 {
+            Some(last) => {
+                let now = Instant::now();
+                let spent = now.saturating_duration_since(*last);
+                *last = now;
+                spent
+            }
+            None => Duration::ZERO,
+        }
+    }
+}
+
 const DEFAULT_SECONDS: u64 = 15;
 const DEFAULT_WARMUP_SECONDS: u64 = 4;
 const RESERVED_FRAMES: usize = 1 << 18;
@@ -343,6 +366,12 @@ impl FrameStats {
         stats.fullscreen = fullscreen;
         stats.benchmark = true;
         stats
+    }
+
+    /// Starts the clock over: the 1.21.11 game calls this once the world has
+    /// loaded, so the warmup does not run out while the server starts.
+    pub fn restart(&mut self, now: Instant) {
+        self.started = now;
     }
 
     pub fn summary(&self) -> Option<&Summary> {
@@ -703,6 +732,31 @@ mod tests {
         let mut empty =
             stats(&[("MAKO_FRAME_STATS", "1"), ("MAKO_FRAME_STATS_WORLD", "")]).unwrap();
         assert_eq!(empty.entry(), None);
+    }
+
+    #[test]
+    fn a_lap_that_is_off_never_counts_and_one_that_is_on_does() {
+        let mut off = Lap::start(false);
+        assert_eq!(off.lap(), Duration::ZERO);
+        let mut on = Lap::start(true);
+        std::thread::sleep(Duration::from_millis(2));
+        let first = on.lap();
+        assert!(first >= Duration::from_millis(2));
+        assert!(on.lap() < first);
+    }
+
+    #[test]
+    fn a_restart_moves_the_warmup_to_the_new_start() {
+        let mut stats =
+            stats(&[("MAKO_FRAME_STATS", "1"), ("MAKO_FRAME_STATS_WARMUP", "1")]).unwrap();
+        let late = Instant::now() + Duration::from_secs(5);
+        stats.begin(late);
+        assert!(stats.recording());
+        stats.restart(late);
+        stats.begin(late + Duration::from_millis(10));
+        assert!(!stats.recording());
+        stats.begin(late + Duration::from_millis(1100));
+        assert!(stats.recording());
     }
 
     #[test]
