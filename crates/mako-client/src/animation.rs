@@ -19,6 +19,13 @@ const FUSE_TICKS: i32 = 30;
 const FUSE_SCALE: f32 = 28.0;
 const CREEPER: u8 = 50;
 const HORSE: u8 = 100;
+const CHICKEN: u8 = 93;
+const WING_STEP: f32 = 0.3;
+const WING_PHASE_STEP: f32 = 1.8;
+
+pub fn wing_angle(phase: f32, spread: f32) -> f32 {
+    (phase.sin() + 1.0) * spread
+}
 const HORSE_FLAGS_INDEX: usize = 16;
 const HORSE_REARING: i32 = 64;
 const CREEPER_FUSE_INDEX: usize = 16;
@@ -60,7 +67,10 @@ pub struct Sample {
     pub death: f32,
     pub swell: f32,
     pub rear: f32,
+    pub flap: f32,
     pub shake: f32,
+    pub graze: f32,
+    pub slam: f32,
     pub hit: f32,
     pub cape: CapeShape,
 }
@@ -97,7 +107,12 @@ pub struct Motion {
     prev_fuse: i32,
     rear: f32,
     prev_rear: f32,
+    wing_spread: f32,
+    prev_wing_spread: f32,
+    wing_phase: f32,
     shake_time: i32,
+    graze_time: i32,
+    slam_time: i32,
     hit_time: i32,
     seen_hit: i32,
     age: u32,
@@ -146,7 +161,12 @@ impl Motion {
             prev_fuse: 0,
             rear: 0.0,
             prev_rear: 0.0,
+            wing_spread: 0.0,
+            prev_wing_spread: 0.0,
+            wing_phase: 0.0,
             shake_time: 0,
+            graze_time: 0,
+            slam_time: 0,
             hit_time: 0,
             seen_hit: 0,
             age: 0,
@@ -165,6 +185,8 @@ impl Motion {
             EntityEvent::Hurt => self.hurt_time = HURT_TICKS,
             EntityEvent::Death => self.death_time = self.death_time.max(1),
             EntityEvent::Shake => self.shake_time = SHAKE_TICKS,
+            EntityEvent::Slam => self.slam_time = mako_render::mob_model::SLAM_TICKS,
+            EntityEvent::Graze => self.graze_time = mako_render::mob_model::GRAZE_TICKS,
         }
     }
 
@@ -240,6 +262,12 @@ impl Motion {
         if self.shake_time > 0 {
             self.shake_time -= 1;
         }
+        if self.graze_time > 0 {
+            self.graze_time -= 1;
+        }
+        if self.slam_time > 0 {
+            self.slam_time -= 1;
+        }
         if matches!(entity.kind, EntityKind::Object { kind: 1 | 10, .. }) {
             let hit = entity.meta_int(META_HIT_TIME);
             if hit != self.seen_hit {
@@ -267,6 +295,15 @@ impl Motion {
             self.rear = (self.rear + (1.0 - self.rear) * 0.4 + 0.05).min(1.0);
         } else {
             self.rear = (self.rear - self.rear * 0.4 - 0.05).max(0.0);
+        }
+        self.prev_wing_spread = self.wing_spread;
+        if matches!(entity.kind, EntityKind::Mob { kind: CHICKEN }) {
+            if entity.on_ground {
+                self.wing_spread = (self.wing_spread - WING_STEP).max(0.0);
+            } else {
+                self.wing_spread = (self.wing_spread + WING_STEP).min(1.0);
+                self.wing_phase = (self.wing_phase + WING_PHASE_STEP) % std::f32::consts::TAU;
+            }
         }
         self.age = self.age.wrapping_add(1);
     }
@@ -316,9 +353,15 @@ impl Motion {
             } else {
                 0.0
             },
+            graze: (self.graze_time as f32 - t).max(0.0),
+            slam: (self.slam_time as f32 - t).max(0.0),
             hit: (self.hit_time as f32 - t).max(0.0),
             swell: (self.prev_fuse as f32 + (self.fuse - self.prev_fuse) as f32 * t) / FUSE_SCALE,
             rear: self.prev_rear + (self.rear - self.prev_rear) * t,
+            flap: wing_angle(
+                self.wing_phase,
+                self.prev_wing_spread + (self.wing_spread - self.prev_wing_spread) * t,
+            ),
             cape: self.cloth.sample(t, self.age as f32 + t),
         }
     }
@@ -409,6 +452,13 @@ impl Animator {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn chicken_wings_spread_by_three_tenths_a_tick_and_flap_with_the_phase() {
+        assert_eq!(super::wing_angle(0.0, 1.0), 1.0);
+        assert!((super::wing_angle(std::f32::consts::FRAC_PI_2, 1.0) - 2.0).abs() < 1e-6);
+        assert_eq!(super::wing_angle(1.0, 0.0), 0.0);
+    }
+
     use super::*;
 
     fn player_at(x: i32, y: i32, z: i32, yaw: i8) -> Entity {

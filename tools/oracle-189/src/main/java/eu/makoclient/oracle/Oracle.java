@@ -121,6 +121,7 @@ import net.minecraft.util.hit.BlockHitResult;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Box;
 import net.minecraft.util.math.Vec3d;
+import net.minecraft.world.border.WorldBorder;
 import net.minecraft.world.explosion.Explosion;
 import net.minecraft.world.level.LevelGeneratorType;
 import net.minecraft.world.level.LevelInfo;
@@ -163,6 +164,7 @@ public final class Oracle {
 	private boolean focused;
 	private LevelInfo.GameMode modeNow = LevelInfo.GameMode.SURVIVAL;
 	private boolean abilitiesTouched;
+	private boolean borderTouched;
 	private final List<Object[]> modifiersAdded = new ArrayList<>();
 	private ItemStack lastHeld;
 	private Thread tickThread;
@@ -729,6 +731,12 @@ public final class Oracle {
 				modeNow = mode;
 				abilitiesTouched = false;
 			}
+			if (borderTouched) {
+				WorldBorder border = world.getWorldBorder();
+				border.setCenter(0.0, 0.0);
+				border.setSize(6.0E7);
+				borderTouched = false;
+			}
 			player.networkHandler.requestTeleport(target.start.x, target.start.y, target.start.z,
 					target.start.yaw, target.start.pitch);
 		});
@@ -864,6 +872,19 @@ public final class Oracle {
 						abilities.invulnerable = spec.invulnerable;
 					}
 					player.networkHandler.sendPacket(new PlayerAbilitiesS2CPacket(abilities));
+				});
+			}
+			if (event.border != null) {
+				Scenario.Edge spec = event.border;
+				borderTouched = true;
+				server.submit(() -> {
+					WorldBorder border = server.getWorld(0).getWorldBorder();
+					if (spec.center != null) {
+						border.setCenter(spec.center[0], spec.center[1]);
+					}
+					if (spec.size != null) {
+						border.setSize(spec.size);
+					}
 				});
 			}
 			if (event.attribute != null) {

@@ -1,0 +1,112 @@
+{
+ "name": "sprint_into_deep",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": -6.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "swim": true,
+ "fall": true,
+ "blocks": [
+  {
+   "from": [
+    -4,
+    3,
+    -10
+   ],
+   "to": [
+    4,
+    3,
+    -1
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -4,
+    0,
+    0
+   ],
+   "to": [
+    4,
+    0,
+    14
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -4,
+    1,
+    0
+   ],
+   "to": [
+    -4,
+    5,
+    14
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    4,
+    1,
+    0
+   ],
+   "to": [
+    4,
+    5,
+    14
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -3,
+    1,
+    0
+   ],
+   "to": [
+    3,
+    3,
+    14
+   ],
+   "state": "minecraft:water[level=0]"
+  },
+  {
+   "from": [
+    -4,
+    1,
+    15
+   ],
+   "to": [
+    4,
+    5,
+    15
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 15,
+   "keys": "WR"
+  },
+  {
+   "ticks": 25,
+   "keys": "WR",
+   "pitch": 40.0
+  },
+  {
+   "ticks": 25,
+   "keys": "WR",
+   "pitch": -20.0
+  },
+  {
+   "ticks": 10,
+   "keys": ""
+  }
+ ]
+}

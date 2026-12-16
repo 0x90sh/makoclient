@@ -1,0 +1,106 @@
+{
+ "name": "shallow_enter",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": -6.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "swim": true,
+ "fall": true,
+ "blocks": [
+  {
+   "from": [
+    -4,
+    3,
+    -10
+   ],
+   "to": [
+    4,
+    3,
+    -1
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -4,
+    2,
+    0
+   ],
+   "to": [
+    4,
+    2,
+    30
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -3,
+    3,
+    0
+   ],
+   "to": [
+    3,
+    3,
+    30
+   ],
+   "state": "minecraft:water[level=0]"
+  },
+  {
+   "from": [
+    -4,
+    3,
+    0
+   ],
+   "to": [
+    -4,
+    4,
+    30
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    4,
+    3,
+    0
+   ],
+   "to": [
+    4,
+    4,
+    30
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -4,
+    3,
+    31
+   ],
+   "to": [
+    4,
+    4,
+    31
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 15,
+   "keys": "WR"
+  },
+  {
+   "ticks": 30,
+   "keys": "WR"
+  },
+  {
+   "ticks": 15,
+   "keys": ""
+  }
+ ]
+}

@@ -1,3 +1,4 @@
+mod consent;
 mod import;
 mod listing;
 mod mods;
@@ -9,8 +10,11 @@ mod settings;
 
 use std::sync::Arc;
 
+use slint::ComponentHandle;
+
 use crate::appearance::Appearance;
 use crate::launcher::Handle;
+use crate::ui::ChangelogState;
 use crate::{AppWindow, Page};
 
 const ALL: [(&str, Page); 5] = [
@@ -25,6 +29,7 @@ pub use play::show as show_window;
 
 /// Connects the pages that talk to the launcher state. Call once, on the main thread, before the event loop starts.
 pub fn attach(app: &AppWindow, launcher: Handle, appearance: Arc<Appearance>) {
+    consent::attach(app, &launcher);
     play::attach(app, launcher.clone());
     mods::attach(app, launcher.clone());
     packs::attach(app, launcher.clone());
@@ -51,6 +56,16 @@ pub fn fixture(app: &AppWindow, page: Page, state: &str) -> anyhow::Result<()> {
         return result;
     }
     match page {
+        Page::Play if state == "consent" => {
+            play::fixture(app, "signed-in")?;
+            consent::fixture(app);
+            Ok(())
+        }
+        Page::Play if state == "changelog" => {
+            play::fixture(app, "signed-in")?;
+            app.global::<ChangelogState>().set_open(true);
+            Ok(())
+        }
         Page::Play if state.starts_with("import-") => import::fixture(app, state),
         Page::Play if state.starts_with("themed-") => {
             play::fixture(app, "signed-in")?;

@@ -12,6 +12,43 @@ pub const SHADOW_ALPHA: f32 = 0.5;
 const SHADOW_LIFT: f32 = 0.01;
 const MAX_SHADOW_TEXTURE: u32 = 4096;
 
+const FADE_DISTANCE_SQUARED: f32 = 256.0;
+const BABY_SCALE: f32 = 0.5;
+const SMALL_DROP_STRENGTH: f32 = 0.75;
+const MOB_ARMOR_STAND: u8 = 30;
+const MOB_SLIME: u8 = 55;
+const MOB_MAGMA_CUBE: u8 = 62;
+const OBJECT_ITEM: u8 = 2;
+
+pub fn distance_strength(distance_squared: f32) -> f32 {
+    (1.0 - distance_squared / FADE_DISTANCE_SQUARED).clamp(0.0, 1.0)
+}
+
+pub fn mob_radius(kind: u8, baby: bool, slime_size: i32) -> f32 {
+    let radius = match kind {
+        MOB_ARMOR_STAND => return 0.0,
+        90 | 91 | 92 | 96 | 94 | 59 => 0.7,
+        52 => 1.0,
+        93 | 60 | 67 | 101 => 0.3,
+        98 => 0.4,
+        65 => 0.25,
+        100 => 0.75,
+        MOB_SLIME | MOB_MAGMA_CUBE => 0.25 * slime_size.clamp(1, 127) as f32,
+        _ => SHADOW_RADIUS,
+    };
+    if baby { radius * BABY_SCALE } else { radius }
+}
+
+pub fn object_shadow(kind: u8) -> Option<(f32, f32)> {
+    match kind {
+        OBJECT_ITEM => Some((0.15, SMALL_DROP_STRENGTH)),
+        1 | 10 | 50 | 51 | 70 => Some((SHADOW_RADIUS, 1.0)),
+        _ => None,
+    }
+}
+
+pub const XP_ORB_SHADOW: (f32, f32) = (0.15, SMALL_DROP_STRENGTH);
+
 pub fn shadow_alpha(dy: f32) -> f32 {
     if !(0.0..SHADOW_MAX_HEIGHT).contains(&dy) {
         return 0.0;
@@ -24,6 +61,7 @@ pub struct ShadowCaster {
     pub position: Vec3,
     pub ground_y: f32,
     pub radius: f32,
+    pub strength: f32,
 }
 
 #[derive(Debug, Default)]
@@ -55,11 +93,12 @@ impl Shadows {
         self.casters.len()
     }
 
-    pub fn push(&mut self, position: Vec3, ground_y: f32, radius: f32) {
+    pub fn push(&mut self, position: Vec3, ground_y: f32, radius: f32, strength: f32) {
         let dy = position.y - ground_y;
         if !position.is_finite()
             || !ground_y.is_finite()
             || radius <= 0.0
+            || strength <= 0.0
             || shadow_alpha(dy) <= 0.0
         {
             return;
@@ -68,6 +107,7 @@ impl Shadows {
             position,
             ground_y,
             radius,
+            strength,
         });
     }
 }
@@ -90,7 +130,7 @@ fn shadow_vertices(casters: &[ShadowCaster], out: &mut Vec<ShadowVertex>) {
         let x1 = c.position.x + c.radius;
         let z0 = c.position.z - c.radius;
         let z1 = c.position.z + c.radius;
-        let alpha = shadow_alpha(c.position.y - c.ground_y);
+        let alpha = shadow_alpha(c.position.y - c.ground_y) * c.strength;
         let corners = [
             ([x0, y, z0], [0.0, 0.0]),
             ([x1, y, z0], [1.0, 0.0]),
@@ -342,14 +382,41 @@ mod tests {
     }
 
     #[test]
+    fn radii_follow_the_species_and_halve_for_babies() {
+        assert_eq!(mob_radius(54, false, 1), 0.5);
+        assert_eq!(mob_radius(90, false, 1), 0.7);
+        assert_eq!(mob_radius(52, false, 1), 1.0);
+        assert_eq!(mob_radius(59, false, 1), 0.7);
+        assert_eq!(mob_radius(93, false, 1), 0.3);
+        assert_eq!(mob_radius(98, false, 1), 0.4);
+        assert_eq!(mob_radius(65, false, 1), 0.25);
+        assert_eq!(mob_radius(100, false, 1), 0.75);
+        assert_eq!(mob_radius(90, true, 1), 0.35);
+        assert_eq!(mob_radius(55, false, 4), 1.0);
+        assert_eq!(mob_radius(30, false, 1), 0.0);
+        assert_eq!(object_shadow(2), Some((0.15, 0.75)));
+        assert_eq!(object_shadow(10), Some((0.5, 1.0)));
+        assert_eq!(object_shadow(60), None);
+    }
+
+    #[test]
+    fn shadows_fade_out_with_the_squared_distance_to_the_camera() {
+        assert_eq!(distance_strength(0.0), 1.0);
+        assert!((distance_strength(64.0) - 0.75).abs() < 1e-6);
+        assert_eq!(distance_strength(256.0), 0.0);
+        assert_eq!(distance_strength(900.0), 0.0);
+    }
+
+    #[test]
     fn push_filters_invalid_casters() {
         let mut s = Shadows::default();
         assert!(s.is_empty());
-        s.push(Vec3::new(0.0, 64.0, 0.0), 64.0, SHADOW_RADIUS);
+        s.push(Vec3::new(0.0, 64.0, 0.0), 64.0, SHADOW_RADIUS, 1.0);
         assert_eq!(s.len(), 1);
-        s.push(Vec3::new(0.0, 67.0, 0.0), 64.0, SHADOW_RADIUS);
-        s.push(Vec3::new(0.0, 64.0, 0.0), 64.0, 0.0);
-        s.push(Vec3::splat(f32::NAN), 64.0, SHADOW_RADIUS);
+        s.push(Vec3::new(0.0, 67.0, 0.0), 64.0, SHADOW_RADIUS, 1.0);
+        s.push(Vec3::new(0.0, 64.0, 0.0), 64.0, 0.0, 1.0);
+        s.push(Vec3::new(0.0, 64.0, 0.0), 64.0, 0.5, 0.0);
+        s.push(Vec3::splat(f32::NAN), 64.0, SHADOW_RADIUS, 1.0);
         assert_eq!(s.len(), 1);
         s.clear();
         assert!(s.is_empty());
@@ -361,6 +428,7 @@ mod tests {
             position: Vec3::new(1.0, 65.0, 2.0),
             ground_y: 64.0,
             radius: 0.5,
+            strength: 1.0,
         }];
         let mut v = Vec::new();
         shadow_vertices(&casters, &mut v);

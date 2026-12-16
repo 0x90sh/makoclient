@@ -454,6 +454,7 @@ public final class Oracle {
 		for (MobEffectInstance effect : new ArrayList<>(mc.player.getActiveEffects())) {
 			mc.player.removeEffect(effect.getEffect());
 		}
+		mc.player.stopFallFlying();
 		if (target.fall) {
 			mc.player.fallDistance = 0.0F;
 		}
@@ -483,6 +484,7 @@ public final class Oracle {
 				player.fallDistance = 0.0F;
 			}
 			player.clearFire();
+			player.stopFallFlying();
 			player.removeAllEffects();
 			for (Object[] added : modifiersAdded) {
 				AttributeInstance instance = player.getAttribute((Holder<Attribute>) added[0]);
@@ -1471,6 +1473,13 @@ public final class Oracle {
 		}
 		if (scenario.particles) {
 			s.put("particles", String.valueOf(Minecraft.getInstance().particleEngine.countParticles()));
+		}
+		if (scenario.elytra || scenario.riptide || scenario.flight) {
+			s.put("fall_flying", p.isFallFlying());
+			s.put("spin_attack", p.isAutoSpinAttack());
+			Minecraft client = Minecraft.getInstance();
+			s.put("rockets", client.level.getEntities((Entity) null, p.getBoundingBox().inflate(8.0),
+					e -> e.getType() == EntityType.FIREWORK_ROCKET).size());
 		}
 		if (scenario.fall) {
 			s.put("fall_distance", Long.toHexString(Double.doubleToRawLongBits(p.fallDistance)));

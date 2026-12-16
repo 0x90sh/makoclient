@@ -24,6 +24,19 @@ pub fn cos(value: f32) -> f32 {
     SIN_TABLE[((value * SIN_TABLE_SCALE + 16384.0f32) as i32 & 65535) as usize]
 }
 
+/// Table steps per radian in double precision.
+const TABLE_PER_RADIAN: f64 = 65536.0 / (2.0 * PI);
+
+/// The sine table lookup with the angle scaled in double precision, which rounds the index of
+/// angles on a table step differently from [`sin`] (the Riptide launch direction).
+pub fn sin_wide(value: f32) -> f32 {
+    SIN_TABLE[((f64::from(value) * TABLE_PER_RADIAN) as i32 & 65535) as usize]
+}
+
+pub fn cos_wide(value: f32) -> f32 {
+    SIN_TABLE[((f64::from(value) * TABLE_PER_RADIAN + 16384.0) as i32 & 65535) as usize]
+}
+
 const DEG_TO_RAD: f32 = std::f32::consts::PI / 180.0;
 
 pub fn view_vector(yaw: f32, pitch: f32) -> [f64; 3] {

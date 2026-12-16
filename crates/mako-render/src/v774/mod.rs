@@ -1,5 +1,6 @@
 pub mod block_entities;
 pub mod entities;
+pub mod flames;
 pub mod hand;
 pub mod mesher;
 pub mod mob_models;
@@ -9,6 +10,7 @@ pub mod projectiles;
 pub use entities::{
     CELL_SIZE, EntitiesV774, EntityMeshV774, EntityVertex, SHEET_SIZE, SHEET_SLOTS, sheet_uv,
 };
+pub use flames::{FLAME_TEX_SIZE, fire_immune, flame_quads, layer_count};
 pub use mesher::{MesherV774, mesh_column, tint_rgb};
 pub use mob_models::{
     ARMOUR_TEX_SIZE, ArmourPiece, MAX_PARTS, MOB_MODELS, MobModel, MobPart, MobPose, MobQuad,

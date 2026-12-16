@@ -28,12 +28,15 @@ pub use combat::{
 };
 pub use dig::{DigBlock, DigState, destroy_progress};
 pub use interact::{InteractionPacket, Interactor, MAIN_HAND, OFF_HAND};
-pub use item_use::{ItemCooldowns, ItemUser, UseAction, UseContext, UseEffects, UseKey};
+pub use item_use::{
+    ItemCooldowns, ItemUser, TRIDENT_MIN_HOLD_TICKS, UseAction, UseContext, UseEffects, UseKey,
+};
 pub use math::view_vector;
 pub use pick::{PickShapeProps, push_pick_boxes};
 pub use placement::{placement_supported, slab_merge_target, snow_layer_target_override};
 pub use player::{
-    Input, MovePacket, Player, Pusher, RideOutput, SentState, TickOutput, movement_flags,
+    Input, MovePacket, Player, Pusher, RideOutput, SentState, SpinTarget, TickOutput,
+    movement_flags,
 };
 pub use pose::{Dimensions, Pose};
 pub use projectile::{Projectile, ProjectileKind, ProjectilePose, ServerState};

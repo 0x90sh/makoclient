@@ -12,13 +12,17 @@ use mako_physics_v774::{BlockHit, BlockPhysicsTable, Input, InteractionPacket, W
 use mako_protocol::Packet;
 use mako_protocol::v774::entities::clientbound::CloseContainer as ClosedContainer;
 use mako_protocol::v774::entities::serverbound::{CloseContainer, HashedSlot, PlayerAction};
+use mako_protocol::v774::hud::clientbound::LevelEvent;
 use mako_protocol::v774::metadata::ParticleData;
+use mako_protocol::v774::nbt::Nbt;
 use mako_protocol::v774::play::BlockPos;
 use mako_protocol::v774::play::clientbound::SyncPosition;
 use mako_protocol::v774::play::serverbound::PickItemFromBlock;
 use mako_protocol::v774::slot::Slot;
 use mako_protocol::v774::slot::serverbound::SetCreativeModeSlot;
 use mako_protocol::v774::{ConnectOptions, PlayEvent, PlaySender, PlaySession};
+use mako_render::first_person::Bobbing;
+use mako_render::screen_overlay::{FIRE_ALPHA, FireView, OverlayView};
 use mako_render::v774::{MesherV774, ModelSetV774, TintKind, tint_rgb};
 use mako_render::{Camera, DayClock, Renderer, SkyState, TerrainSettings, WeatherView};
 use mako_world::SectionPos;
@@ -53,6 +57,9 @@ use crate::v774_hud_mods::{self, ModHud, ModInput};
 use crate::v774_icons::ItemIcons;
 use crate::v774_item_name;
 use crate::v774_join;
+use crate::v774_level_events::LevelEvents;
+use crate::v774_motion_sounds::{self, Chime};
+use crate::v774_music::{BOSS_MUSIC_FLAG, Music, Situation};
 use crate::v774_overlay;
 use crate::v774_particles::{self, BlockParticles, Texture};
 use crate::v774_pause::{Pause, PauseAction};
@@ -86,6 +93,10 @@ const GAME_MODE_CREATIVE: i8 = 1;
 const PARTICLE_TICK: f32 = 0.05;
 const MAX_PARTICLE_TICKS: u32 = 3;
 const LEVEL_EVENT_BLOCK_BREAK: i32 = 2001;
+const OWN_BREAK_ECHO: Duration = Duration::from_secs(1);
+const HIT_SOUND_TICKS: u32 = 4;
+const LEVEL_EVENT_RECORD_START: i32 = 1010;
+const LEVEL_EVENT_RECORD_STOP: i32 = 1011;
 const LABEL_FONT: &str = "assets/minecraft/textures/font/ascii.png";
 
 enum NetMessage {
@@ -111,6 +122,7 @@ pub(crate) struct Assets {
     particle_sheet: mako_assets::Image,
     weather_textures: Option<(mako_assets::Image, mako_assets::Image)>,
     label_font: Option<mako_assets::Image>,
+    fire: Option<entities::FireAnimation>,
 }
 
 pub(crate) struct Net {
@@ -180,11 +192,18 @@ pub(crate) struct Game {
     creative: Option<Creative>,
     containers: ContainerScreen,
     sounds: Sounds,
+    chime: Chime,
+    level_events: LevelEvents,
+    music: Music,
+    own_break: Option<([i32; 3], Instant)>,
+    hit_ticks: u32,
     debug: DebugScreen,
     hand: Hand,
     effects: Effects,
     particles: BlockParticles,
     particle_clock: f32,
+    /// Game ticks since the window opened, which the fire overlay animates by.
+    fire_clock: f32,
     weather: Weather,
     server_hud: ServerHud,
     ui_style: crate::ui_style::UiStyle,
@@ -306,11 +325,17 @@ impl Game {
             creative: None,
             containers: ContainerScreen::new(),
             sounds: Sounds::start(),
+            chime: Chime::default(),
+            level_events: LevelEvents::new(particle_seed()),
+            music: Music::new(particle_seed()),
+            own_break: None,
+            hit_ticks: 0,
             debug: DebugScreen::default(),
             hand: Hand::default(),
             effects: Effects::new(particle_seed()),
             particles: BlockParticles::new(particle_seed()),
             particle_clock: 0.0,
+            fire_clock: 0.0,
             weather: Weather::default(),
             server_hud: ServerHud::default(),
             ui_style,
@@ -448,6 +473,10 @@ pub(crate) fn load_assets() -> Result<Assets> {
             None
         }
     };
+    let fire = jar
+        .fire_texture(0)
+        .zip(jar.fire_texture(1))
+        .and_then(|(first, second)| entities::FireAnimation::new([first, second]));
     let icons = ItemIcons::new(move |path| jar.read(path).ok());
     Ok(Assets {
         physics: BlockPhysicsTable::new(&registry),
@@ -464,6 +493,7 @@ pub(crate) fn load_assets() -> Result<Assets> {
         particle_sheet,
         weather_textures,
         label_font,
+        fire,
     })
 }
 
@@ -677,6 +707,16 @@ impl Game {
         ) {
             self.server_hud.heads.set_defaults(&steve, &alex);
         }
+        if let Some(fire) = &mut self.assets.fire {
+            fire.reset();
+            renderer.set_screen_overlay_textures(&[
+                Some(fire.overlay_strip().clone()),
+                None,
+                None,
+                None,
+            ]);
+        }
+        self.entities.set_flames(self.assets.fire.is_some());
         if let Some(font) = &self.assets.label_font {
             if renderer.set_label_font(font) {
                 self.server_hud.tags.set_font(font);
@@ -1008,6 +1048,9 @@ impl Game {
                 self.dirty.clear();
                 self.particles.clear();
                 self.effects.clear();
+                self.level_events.clear();
+                self.sounds.stop_all_records();
+                self.music.dimension_changed(&self.sounds);
                 self.weather.clear();
                 let entity_id = self.local.entity_id();
                 let hardcore = self.local.hardcore();
@@ -1154,14 +1197,22 @@ impl Game {
             PlayEvent::StopSound(packet) => self.sounds.on_stop_sound(&packet),
             PlayEvent::Explosion(explosion) => self.sounds.on_explosion(&explosion),
             PlayEvent::LevelEvent(packet) => {
-                self.sounds.on_level_event(&packet, &self.assets.registry);
-                if packet.event == LEVEL_EVENT_BLOCK_BREAK {
-                    let at = [packet.location.x, packet.location.y, packet.location.z];
-                    if self.options.particles != Particles::Minimal
-                        && let Some(texture) = self.particle_texture(packet.data as BlockState)
-                    {
-                        self.particles.destroy(at, texture);
-                    }
+                let at = [packet.location.x, packet.location.y, packet.location.z];
+                let own = packet.event == LEVEL_EVENT_BLOCK_BREAK
+                    && self
+                        .own_break
+                        .take_if(|(pos, when)| *pos == at && when.elapsed() < OWN_BREAK_ECHO)
+                        .is_some();
+                if !own {
+                    self.sounds.on_level_event(&packet, &self.assets.registry);
+                }
+                self.level_event(&packet);
+                if packet.event == LEVEL_EVENT_BLOCK_BREAK
+                    && !own
+                    && self.options.particles != Particles::Minimal
+                    && let Some(texture) = self.particle_texture(packet.data as BlockState)
+                {
+                    self.particles.destroy(at, texture);
                 }
             }
             PlayEvent::LevelParticles(packet) => {
@@ -1175,6 +1226,51 @@ impl Game {
                     .on_packet(&packet, [eye.x, eye.y, eye.z], |_| block);
             }
             _ => {}
+        }
+    }
+
+    fn level_event(&mut self, packet: &LevelEvent) {
+        let at = [packet.location.x, packet.location.y, packet.location.z];
+        match packet.event {
+            LEVEL_EVENT_RECORD_START if !packet.global => {
+                let registries = &self.world.registries;
+                let Some(song) = registries
+                    .jukebox_song(packet.data)
+                    .filter(|song| !song.sound_event.is_empty())
+                else {
+                    return;
+                };
+                self.sounds.stop_record(at);
+                self.sounds.play_record(&song.sound_event, at);
+                let text = Nbt::Compound(vec![
+                    ("translate".into(), Nbt::String("record.nowPlaying".into())),
+                    ("with".into(), Nbt::List(vec![song.description.clone()])),
+                ]);
+                self.chat.set_action_bar(&text, Instant::now());
+            }
+            LEVEL_EVENT_RECORD_STOP if !packet.global => self.sounds.stop_record(at),
+            _ => {
+                let camera = self
+                    .local
+                    .is_positioned()
+                    .then(|| self.local.eye().to_array());
+                let vault = self
+                    .world
+                    .block(at[0], at[1], at[2])
+                    .and_then(|state| self.assets.registry.short_name(state))
+                    == Some("vault");
+                let effects = &mut self.effects;
+                self.level_events.handle(
+                    packet.event,
+                    packet.data,
+                    at,
+                    packet.global,
+                    camera,
+                    vault,
+                    &self.sounds,
+                    &mut |dust, pos, velocity| effects.level_particle(dust, pos, velocity),
+                );
+            }
         }
     }
 
@@ -1359,18 +1455,42 @@ impl Game {
         }
     }
 
+    /// Rain falls on the player's feet or on the top of the player's box (a Riptide trident
+    /// works in either).
+    fn rain_on_player(&mut self) -> bool {
+        let [x, y, z] = self.local.position();
+        let top = y + f64::from(self.local.height());
+        let (bx, bz) = (x.floor() as i32, z.floor() as i32);
+        let (registry, physics) = (&self.assets.registry, &self.assets.physics);
+        [y, top].into_iter().any(|at| {
+            self.weather
+                .rains_on(&self.world, registry, physics, [bx, at.floor() as i32, bz])
+        })
+    }
+
     fn step_player(&mut self, dt: f32) {
         let input = if self.playing() {
             self.controls.input()
         } else {
             Input::default()
         };
+        self.local.gather_pushers(&self.world, &self.player.name);
+        let raining = self.local.holds_riptide() && self.rain_on_player();
+        self.local.set_in_rain(raining);
         let collider =
             WorldCollider::new(&self.world, &self.assets.registry).with_table(&self.assets.physics);
-        self.local.gather_pushers(&self.world, &self.player.name);
         self.local.advance(dt, input, &collider, &mut self.outgoing);
         if let Some((id, position, yaw)) = self.local.controlled_vehicle() {
             self.world.entities.place(id, position, yaw);
+        }
+        for sound in self.local.drain_motion_sounds() {
+            v774_motion_sounds::play(
+                &sound,
+                &self.world,
+                &self.assets.registry,
+                &mut self.sounds,
+                &mut self.chime,
+            );
         }
         let broken =
             v774_particles::broken_blocks(&self.outgoing, self.local.dig_progress().is_some());
@@ -1391,6 +1511,11 @@ impl Game {
         if self.options.particles != Particles::Minimal {
             for at in broken {
                 let state = self.world.block(at[0], at[1], at[2]);
+                if let Some(state) = state {
+                    self.sounds
+                        .on_block_broken(&self.assets.registry, state, at);
+                    self.own_break = Some((at, Instant::now()));
+                }
                 if let Some(texture) = state.and_then(|state| self.particle_texture(state)) {
                     self.particles.destroy(at, texture);
                 }
@@ -1440,9 +1565,11 @@ impl Game {
         self.debug.frames.advance(dt);
         self.hand.advance(dt);
         let hand_visible = self.in_world_view() && !self.hud_hidden;
+        let fire_overlay = self.in_world_view() && self.local.fire_overlay();
         let hit = self.crosshair_hit();
         let target = hit.map(|hit| hit.pos);
         self.tick_particles(dt, hit);
+        self.tick_music(dt);
         let (outline, crack) = self.block_overlay(target);
         let debug_snapshot = self.debug.shown().then(|| self.debug_snapshot(target));
         if let Some(gfx) = &mut self.gfx {
@@ -1484,6 +1611,28 @@ impl Game {
                     &image.rgba,
                 );
             }
+            let bobbing = if self.options.view_bobbing && !self.freecam {
+                self.local.bobbing()
+            } else {
+                Bobbing::default()
+            };
+            let mut fire_frame = 0;
+            if let Some(fire) = &mut self.assets.fire {
+                fire_frame = fire.overlay_frame(self.fire_clock);
+                fire.update(self.fire_clock, |slot, size, rgba| {
+                    gfx.renderer.write_entity_v774_texture(slot, size, rgba)
+                });
+            }
+            gfx.renderer.set_view_bobbing(self.options.view_bobbing);
+            gfx.renderer.set_view_bob(bobbing);
+            gfx.renderer.set_screen_overlay(OverlayView {
+                fire: fire_overlay.then_some(FireView {
+                    frame: fire_frame,
+                    drop: 0.0,
+                    alpha: FIRE_ALPHA,
+                }),
+                ..OverlayView::default()
+            });
             if hand_visible {
                 let uuid = self
                     .player
@@ -1501,6 +1650,7 @@ impl Game {
                     brightness,
                     yaw: self.local.yaw(),
                     pitch: self.local.pitch(),
+                    bobbing,
                 };
                 let upload = self.hand.fill(
                     &scene,
@@ -1760,6 +1910,11 @@ impl Game {
                 self.cursor.1 / scale.max(1.0),
             );
             self.chat.draw(ui, now, chat_cursor);
+            let toast_mode = self
+                .options
+                .modern
+                .int(crate::v774_settings::Setting::MusicToast);
+            self.music.draw(ui, toast_mode, self.pause.is_open());
             if self.server_hud.tab_held
                 && !self.hud_hidden
                 && !self.death.screen_open()
@@ -1796,6 +1951,48 @@ impl Game {
         if std::mem::take(&mut self.screenshot_pending) {
             self.save_screenshot(now);
         }
+    }
+
+    /// The music rules for this frame's ticks.
+    fn tick_music(&mut self, dt: f32) {
+        use crate::v774_settings::Setting;
+        let positioned = self.local.is_positioned() && self.worlds.is_none();
+        let eye = self.local.eye();
+        let [x, y, z] = eye.to_array().map(|v| v.floor() as i32);
+        let biome = positioned
+            .then(|| {
+                let dimension = self.world.dimension;
+                let y = y.clamp(
+                    dimension.min_y,
+                    dimension.min_y + dimension.height as i32 - 1,
+                );
+                let id = self.world.biome(x, y, z)?;
+                self.world
+                    .registries
+                    .name("minecraft:worldgen/biome", id as i32)
+            })
+            .flatten();
+        let situation = Situation {
+            in_world: positioned,
+            creative: self.local.game_mode() == GAME_MODE_CREATIVE,
+            eyes_in_water: self.local.eyes_in_water(),
+            boss_music: self
+                .world
+                .ui
+                .boss_bars
+                .iter()
+                .any(|bar| bar.flags & BOSS_MUSIC_FLAG != 0),
+            biome,
+        };
+        let modern = &self.options.modern;
+        self.music.advance(
+            dt,
+            &situation,
+            modern.int(Setting::MusicFrequency),
+            modern.get(Setting::VolumeMusic),
+            self.chat.lang(),
+            &self.sounds,
+        );
     }
 
     fn in_world_view(&self) -> bool {
@@ -1896,6 +2093,7 @@ impl Game {
 
     fn tick_particles(&mut self, dt: f32, hit: Option<BlockHit>) {
         self.particle_clock += dt;
+        self.fire_clock += dt / PARTICLE_TICK;
         let mut ticks = 0;
         while self.particle_clock >= PARTICLE_TICK {
             self.particle_clock -= PARTICLE_TICK;
@@ -1917,9 +2115,23 @@ impl Game {
                 self.world.block_light(x, y, z).unwrap_or(0),
             ]
         };
+        if digging.is_none() {
+            self.hit_ticks = 0;
+        }
         for _ in 0..ticks {
             self.particles.tick(&collider, light);
             self.effects.tick(light);
+            self.level_events.tick(&self.sounds);
+            if let Some(hit) = digging {
+                if self.hit_ticks.is_multiple_of(HIT_SOUND_TICKS) {
+                    let [x, y, z] = hit.pos;
+                    if let Some(state) = self.world.block(x, y, z) {
+                        self.sounds
+                            .on_block_hit(&self.assets.registry, state, hit.pos);
+                    }
+                }
+                self.hit_ticks += 1;
+            }
             let Some(hit) = digging.filter(|_| self.options.particles == Particles::All) else {
                 continue;
             };
@@ -2160,6 +2372,9 @@ impl Game {
         self.death = Death::default();
         self.local = LocalPlayer::new();
         self.outgoing.clear();
+        self.level_events.clear();
+        self.sounds.stop_all_records();
+        self.music.world_changed(&self.sounds);
         self.reset_world(Dimension::OVERWORLD);
         let mut worlds = WorldScreen::new(crate::v774_host::saves());
         if self.shell {

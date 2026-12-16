@@ -174,6 +174,8 @@ pub fn parse_uuid(text: &str) -> Option<u128> {
 
 const STATUS_DEATH: i8 = 3;
 const STATUS_WOLF_SHAKE: i8 = 8;
+const STATUS_SHEEP_GRAZE: i8 = 10;
+const STATUS_GOLEM_SLAM: i8 = 4;
 const EFFECT_BLOCK_BREAK: i32 = 2001;
 
 #[derive(Debug, Clone, Copy)]
@@ -203,6 +205,8 @@ pub enum EntityEvent {
     Hurt,
     Death,
     Shake,
+    Graze,
+    Slam,
 }
 
 #[derive(Debug, Clone)]
@@ -966,8 +970,21 @@ impl NetSession {
                 if status == STATUS_DEATH {
                     changes.entity_events.push((id, EntityEvent::Death));
                 }
+                if matches!(status, 6 | 7 | 12 | 13 | 14 | 15 | 18 | 20)
+                    && changes.particles.len() < MAX_PARTICLE_EVENTS
+                {
+                    changes
+                        .particles
+                        .push(ParticleEvent::Status { entity: id, status });
+                }
                 if status == STATUS_WOLF_SHAKE {
                     changes.entity_events.push((id, EntityEvent::Shake));
+                }
+                if status == STATUS_GOLEM_SLAM {
+                    changes.entity_events.push((id, EntityEvent::Slam));
+                }
+                if status == STATUS_SHEEP_GRAZE {
+                    changes.entity_events.push((id, EntityEvent::Graze));
                 }
                 let event = match status {
                     STATUS_HURT => Some("game.player.hurt"),

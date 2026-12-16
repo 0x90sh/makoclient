@@ -12,6 +12,9 @@ pub const UNLIMITED_FOG_CHUNKS: u32 = 32;
 pub const FOG_START_FRACTION: f32 = 0.75;
 
 const FOG_BASE: [f32; 3] = [0.752_941_2, 0.847_058_83, 1.0];
+const THICK_FOG_START: f32 = 0.05;
+const THICK_FOG_END: f32 = 0.5;
+const THICK_FOG_RANGE_CAP: f32 = 192.0;
 const NETHER_FOG: [f32; 3] = [0.2, 0.03, 0.03];
 const END_FOG: [f32; 3] = [0.08, 0.06, 0.1];
 
@@ -445,6 +448,12 @@ impl Environment {
             far = far.min(FLUID_SKY_RANGE);
             hidden = true;
         }
+        if density.is_none() && state.dimension != Dimension::Overworld {
+            shape = FogShape::Linear {
+                start: far * THICK_FOG_START,
+                end: far.min(THICK_FOG_RANGE_CAP) * THICK_FOG_END,
+            };
+        }
         let dim = state.fog_brightness.clamp(0.0, 1.0);
         fog = fog.map(|c| c * dim);
         let mut void = state.eye_y
@@ -673,6 +682,38 @@ mod tests {
         );
         assert_eq!(env.fog, NETHER_FOG);
         assert_eq!(env.far, 128.0);
+    }
+
+    fn thick_fog_range(dimension: Dimension, chunks: u32) -> (f32, f32) {
+        let env = Environment::new(
+            SkyState {
+                dimension,
+                ..SkyState::default()
+            },
+            Some(chunks),
+        );
+        let FogShape::Linear { start, end } = env.shape else {
+            panic!("expected linear fog");
+        };
+        (start, end)
+    }
+
+    #[test]
+    fn the_nether_and_end_fog_starts_close_and_ends_at_half_the_view() {
+        for dimension in [Dimension::Nether, Dimension::End] {
+            let (start, end) = thick_fog_range(dimension, 12);
+            assert!((start - 9.6).abs() < 1e-4 && end == 96.0, "{start} {end}");
+            let (start, end) = thick_fog_range(dimension, 8);
+            assert!((start - 6.4).abs() < 1e-4 && end == 64.0, "{start} {end}");
+            let (_, end) = thick_fog_range(dimension, 32);
+            assert_eq!(end, 96.0);
+        }
+    }
+
+    #[test]
+    fn the_overworld_keeps_the_distance_fog() {
+        let env = Environment::new(SkyState::default(), Some(12));
+        assert_eq!(env.shape, FogShape::Distance);
     }
 
     fn medium(medium: Medium) -> SkyState {

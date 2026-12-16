@@ -25,14 +25,20 @@ use mako_protocol::play::{
 };
 use mako_render::crack::Crack;
 use mako_render::first_person::{Bobbing, HandUse, camera_bob, nausea_warp, view_roll};
+use mako_render::mob_model::{holds_items, wears_head_items};
 use mako_render::objects::{arrow_direction, tnt_flash, tnt_swell, wobble_degrees};
 use mako_render::player_model::display_matrix;
-use mako_render::screen_overlay::{FIRE_ALPHA, FireView, OverlayView, PortalView, portal_alpha};
+use mako_render::screen_overlay::{
+    FIRE_ALPHA, FireView, OverlayView, PortalView, portal_alpha, sleep_alpha,
+};
+use mako_render::shadows::{
+    SHADOW_RADIUS, XP_ORB_SHADOW, distance_strength, mob_radius, object_shadow,
+};
 use mako_render::{
     Boxes, Camera, Cape, CartTilt, CloudSettings, DayClock, Dimension, EntityMesh, FrameContent,
-    HandArm, INVENTORY_MODEL_SCALE, LabelStyle, Lighting, MapCard, MapCardIcon, MeshQueue,
-    MobInstance, MobKind, MobLook, OriginFrustum, PlayerInstance, PlayerPose, Renderer, Shadows,
-    SkyState, StandInstance, TerrainSettings, WeatherState, checker_atlas, mesh_sections,
+    HandArm, HeadItem, INVENTORY_MODEL_SCALE, LabelStyle, Lighting, MapCard, MapCardIcon,
+    MeshQueue, MobInstance, MobKind, MobLook, OriginFrustum, PlayerInstance, PlayerPose, Renderer,
+    Shadows, SkyState, StandInstance, TerrainSettings, WeatherState, checker_atlas, mesh_sections,
     name_tag_anchor, rgb, rgba,
 };
 use mako_world::blocks::{RenderKind, block_def};
@@ -103,8 +109,8 @@ use crate::projectiles::{Projectiles, shaken_pitch};
 use crate::sandbox::{self, Practice};
 use crate::saves::{PlayerSample, SaveFlush, WorldSave};
 use crate::screen_effects::{
-    NAUSEA_EFFECT, PortalTimer, VIGNETTE_START, inside_block, touches_portal, vignette_probe_y,
-    vignette_step,
+    NAUSEA_EFFECT, PortalTimer, SleepTimer, VIGNETTE_START, inside_block, touches_portal,
+    vignette_probe_y, vignette_step,
 };
 use crate::screenshot;
 use crate::screenshot_actions::{self, ScreenshotActions};
@@ -160,7 +166,9 @@ const EFFECT_WATER_BREATHING: u8 = 13;
 const INVISIBILITY: u8 = 14;
 const OWN_FLAG_INVISIBLE: u8 = 0x20;
 const OWN_FLAG_BURNING: u8 = 0x01;
-const PUMPKIN: u16 = 86;
+pub(crate) const PUMPKIN: u16 = 86;
+const META_STUCK_ARROWS: usize = 9;
+pub(crate) const RED_MUSHROOM: u16 = 40;
 const DOLL_TURN: f32 = 30.0;
 const EFFECT_BLINDNESS: u8 = 15;
 const EFFECT_NIGHT_VISION: u8 = 16;
@@ -296,6 +304,7 @@ pub struct App {
     chat_style: ChatStyle,
     fire_ticks: f64,
     portal: PortalTimer,
+    sleep_fade: SleepTimer,
     vignette: f32,
     input: Input,
     grabbed: bool,
@@ -594,7 +603,7 @@ pub fn load_panorama_textures(renderer: &mut Renderer) -> bool {
 pub fn cloud_settings(options: &GameOptions) -> CloudSettings {
     CloudSettings {
         enabled: options.clouds != Clouds::Off,
-        fancy: options.clouds == Clouds::Fancy && options.fancy_graphics,
+        fancy: options.clouds == Clouds::Fancy,
     }
 }
 
@@ -660,7 +669,7 @@ pub fn apply_video_options(renderer: &mut Renderer, options: &GameOptions) {
         alternate_blocks: options.alternate_blocks,
     });
     renderer.set_cloud_settings(cloud_settings(options));
-    renderer.set_entity_shadows(options.entity_shadows && options.fancy_graphics);
+    renderer.set_entity_shadows(options.entity_shadows);
     renderer.set_view_bobbing(options.view_bobbing);
     renderer.set_render_scale(options.render_scale);
     mako_render::mesh_queue::set_worker_limit(usize::from(options.mesh_threads));
@@ -1258,7 +1267,7 @@ fn draw_styled_tag(
     anchor: Vec3,
     axes: (Vec3, Vec3),
     (spans, layout): (&[crate::chat::Span], &LabelLayout),
-    flags: (bool, bool),
+    flags: (bool, mako_render::badge::Badge),
     style: LabelStyle,
 ) {
     if layout.obfuscated {
@@ -1502,6 +1511,7 @@ impl App {
             chat_style: ChatStyle::default(),
             fire_ticks: 0.0,
             portal: PortalTimer::default(),
+            sleep_fade: SleepTimer::default(),
             vignette: VIGNETTE_START,
             input: Input::default(),
             grabbed: false,
@@ -2635,6 +2645,7 @@ impl App {
         self.view_bob.reset();
         self.view_hurt.reset();
         self.portal.reset();
+        self.sleep_fade.reset();
         self.vignette = VIGNETTE_START;
         self.day = DayClock::default();
         self.server_day = None;
@@ -3643,6 +3654,8 @@ impl App {
         let view_bob = &mut self.view_bob;
         let view_hurt = &mut self.view_hurt;
         let portal = &mut self.portal;
+        let sleep_fade = &mut self.sleep_fade;
+        let sleeping = self.sleeping.is_some();
         let needles = &mut self.needles;
         let overworld = self.dimension == Dimension::Overworld;
         let riding = self.sim.ride.is_some();
@@ -3679,6 +3692,7 @@ impl App {
                             .get(NAUSEA_EFFECT)
                             .map(|effect| effect.duration),
                     );
+                    sleep_fade.tick(sleeping);
                     world.inventory.tick_pop();
                     needles.tick(&NeedleView {
                         x: player.x,
@@ -4382,12 +4396,15 @@ impl App {
             frame: self.fire_ticks as u64,
             alpha: portal_alpha(progress),
         });
+        let sleep = Some(sleep_alpha(self.sleep_fade.sample(self.sim.alpha() as f32)))
+            .filter(|alpha| gui && *alpha > 0.0);
         OverlayView {
             fire,
             pumpkin: first && gui && helmet.is_some_and(|stack| stack.item == PUMPKIN),
             block,
             vignette,
             portal,
+            sleep,
         }
     }
 
@@ -6587,6 +6604,9 @@ impl App {
             instance.death = sample.death;
             instance.swell = sample.swell;
             instance.rear = sample.rear;
+            instance.flap = sample.flap;
+            instance.graze = sample.graze;
+            instance.slam = sample.slam;
             instance.shake = sample.shake;
             instance.light = light;
             if !entity.is_invisible() {
@@ -6596,6 +6616,31 @@ impl App {
                 && let Some(held) = self.item_icons.held(worn)
             {
                 mesh.mob_held(&instance, &held);
+            }
+            if kind == MobKind::Mooshroom
+                && let Some(held) = self.item_icons.held(&Worn::plain(RED_MUSHROOM))
+            {
+                mesh.mob_mushrooms(&instance, &held);
+            }
+            if holds_items(kind) {
+                let armour = gear::armour_from(&entity.equipment);
+                if armour.iter().any(Option::is_some) {
+                    mesh.mob_armour(&instance, &armour);
+                }
+            }
+            if wears_head_items(kind) {
+                let pumpkin;
+                let crown = if kind == MobKind::Snowman {
+                    pumpkin = Worn::plain(PUMPKIN);
+                    self.item_icons
+                        .held(&pumpkin)
+                        .map(|held| HeadItem { held, skull: false })
+                } else {
+                    gear::head_item(&self.item_icons, &entity.equipment)
+                };
+                if let Some(crown) = crown {
+                    mesh.mob_crown(&instance, &crown);
+                }
             }
             self.push_mob_label(
                 mesh,
@@ -7305,6 +7350,7 @@ impl App {
                         age: sample.age,
                         swing: sample.swing,
                         sneaking,
+                        sitting: entity.vehicle.is_some(),
                         arm: gear::arm_pose(held_item, entity.is_using_item()),
                     },
                     model: look.model,
@@ -7332,6 +7378,9 @@ impl App {
                         self.bed_head(bed),
                     ),
                     None => mesh.player_dressed(&instance, held.as_ref(), crown.as_ref()),
+                }
+                if let Ok(arrows) = u8::try_from(entity.meta_int(META_STUCK_ARROWS)) {
+                    mesh.stuck_arrows(&instance, arrows, id);
                 }
                 mesh.set_ghost(false);
                 mesh.set_lamp([1.0; 3]);
@@ -7403,7 +7452,7 @@ impl App {
                 line,
                 (right, up),
                 (&tag.name, &tag.name_layout),
-                (sneaking, self.hud.server_ui.has_badge(uuid)),
+                (sneaking, self.hud.server_ui.badge_of(uuid)),
                 style,
             );
         }
@@ -7472,15 +7521,18 @@ impl App {
         }
         let ui = &self.hud.server_ui;
         let local = ui.local_name();
-        let Some(info) = self.world.players.iter().find(|info| info.name == local) else {
+        // The own tag is a Mako setting, so team name-tag rules (Hypixel hides tags with "never")
+        // do not apply, and it does not wait for the player list entry.
+        let Some(tag) = ui.tags.own() else {
             return;
         };
-        let Some(tag) = ui.tags.get(info.uuid) else {
-            return;
-        };
-        if !name_tag_visible(&self.world.scoreboard, local, local, false) {
-            return;
-        }
+        let uuid = self
+            .world
+            .players
+            .iter()
+            .find(|info| info.name == local)
+            .map(|info| info.uuid)
+            .or_else(|| self.net.as_ref().and_then(NetSession::uuid));
         let sneaking = self.sim.player.sneaking;
         let feet = rel(self.own_feet(), mesh.origin());
         draw_styled_tag(
@@ -7489,7 +7541,10 @@ impl App {
             name_tag_anchor(feet, sneaking),
             axes,
             (&tag.name, &tag.name_layout),
-            (sneaking, ui.has_badge(info.uuid)),
+            (
+                sneaking,
+                uuid.map_or(Default::default(), |uuid| ui.badge_of(uuid)),
+            ),
             self.name_tag_style(),
         );
     }
@@ -7519,12 +7574,35 @@ impl App {
         ))
     }
 
+    fn shadow_light(&self) -> ShadowLight {
+        use mako_render::daylight::{celestial_angle, skylight_subtracted};
+        match self.dimension {
+            Dimension::Overworld => {
+                let look = crate::environment::Look::read(&self.mods);
+                let angle = celestial_angle(look.time(self.day.time()));
+                ShadowLight {
+                    sky_dim: skylight_subtracted(angle, look.weather(self.weather.view())),
+                    ambient: 0.0,
+                }
+            }
+            Dimension::Nether => ShadowLight {
+                sky_dim: 15,
+                ambient: 0.1,
+            },
+            Dimension::End => ShadowLight {
+                sky_dim: 15,
+                ambient: 0.0,
+            },
+        }
+    }
+
     fn push_shadows(&self, shadows: &mut Shadows, viewer: Vec3) {
         shadows.clear();
         let options = &self.game_options;
-        if !self.in_game || !(options.entity_shadows && options.fancy_graphics) {
+        if !self.in_game || !options.entity_shadows {
             return;
         }
+        let light = self.shadow_light();
         let t = self.animator.partial();
         let own_id = self.net.as_ref().map(NetSession::entity_id);
         let board = &self.world.scoreboard;
@@ -7534,6 +7612,7 @@ impl App {
             .players
             .iter()
             .chain(&self.entity_buckets.mobs)
+            .chain(&self.entity_buckets.objects)
         {
             let Some(entity) = self.world.entities.get(id) else {
                 continue;
@@ -7541,17 +7620,28 @@ impl App {
             if Some(id) == own_id {
                 continue;
             }
-            let hidden = match entity.kind {
-                EntityKind::Player { uuid } => match self.world.players.get(uuid) {
-                    Some(info) => {
-                        invisible_to_viewer(board, local, &info.name, entity.is_invisible())
-                    }
-                    None => entity.is_invisible(),
+            let (hidden, radius, strength) = match entity.kind {
+                EntityKind::Player { uuid } => (
+                    match self.world.players.get(uuid) {
+                        Some(info) => {
+                            invisible_to_viewer(board, local, &info.name, entity.is_invisible())
+                        }
+                        None => entity.is_invisible(),
+                    },
+                    SHADOW_RADIUS,
+                    1.0,
+                ),
+                EntityKind::Mob { kind } => (
+                    entity.is_invisible(),
+                    mob_radius(kind, entity.is_baby(), entity.meta_int(SLIME_SIZE_META)),
+                    1.0,
+                ),
+                EntityKind::Object { kind, .. } => match object_shadow(kind) {
+                    Some((radius, strength)) => (false, radius, strength),
+                    None => continue,
                 },
-                EntityKind::Mob { .. } => entity.is_invisible(),
-                EntityKind::Object { .. }
-                | EntityKind::Painting { .. }
-                | EntityKind::XpOrb { .. } => continue,
+                EntityKind::XpOrb { .. } => (false, XP_ORB_SHADOW.0, XP_ORB_SHADOW.1),
+                EntityKind::Painting { .. } => continue,
             };
             if hidden {
                 continue;
@@ -7571,15 +7661,14 @@ impl App {
             {
                 continue;
             }
-            push_shadow(shadows, &self.world, exact);
+            let fade = distance_strength(position.distance_squared(viewer));
+            push_shadow(shadows, &self.world, light, exact, radius, strength * fade);
         }
         if self.view_perspective().is_third() && self.sim.is_active() {
             let player = &self.sim.player;
-            push_shadow(
-                shadows,
-                &self.world,
-                DVec3::new(player.x, player.y, player.z),
-            );
+            let at = DVec3::new(player.x, player.y, player.z);
+            let fade = distance_strength(at.as_vec3().distance_squared(viewer));
+            push_shadow(shadows, &self.world, light, at, SHADOW_RADIUS, fade);
         }
     }
 
@@ -7646,6 +7735,7 @@ impl App {
                 age: sample.age,
                 swing: sample.swing,
                 sneaking: player.sneaking,
+                sitting: self.sim.ride.is_some(),
                 arm: gear::arm_pose(equipment[SLOT_HELD].as_ref(), self.clicker.is_using()),
             },
             model: look.model,
@@ -10254,15 +10344,45 @@ fn crosshair_over_entity(
     )
 }
 
+const SLIME_SIZE_META: usize = 16;
+const SHADOW_MIN_LIGHT: u8 = 4;
+
+#[derive(Clone, Copy)]
+struct ShadowLight {
+    sky_dim: u8,
+    ambient: f32,
+}
+
 /// Adds the shadow of something standing at `exact`, relative to the
-/// shadows' origin.
-fn push_shadow(shadows: &mut Shadows, world: &World, exact: DVec3) {
+/// shadows' origin, darker where the ground is lit and absent in the dark.
+fn push_shadow(
+    shadows: &mut Shadows,
+    world: &World,
+    light: ShadowLight,
+    exact: DVec3,
+    radius: f32,
+    strength: f32,
+) {
     let origin = shadows.origin();
-    if let Some(ground_y) = shadow_ground(world, exact.as_vec3()) {
-        let ground_y = ground_y - origin.y as f32;
-        let radius = mako_render::shadows::SHADOW_RADIUS;
-        shadows.push(rel(exact, origin), ground_y, radius);
-    }
+    let Some(ground_y) = shadow_ground(world, exact.as_vec3()) else {
+        return;
+    };
+    let (sky, block) = world.entity_light(
+        exact.x.floor() as i32,
+        ground_y as i32,
+        exact.z.floor() as i32,
+    );
+    let Some(lit) = shadow_lighting((sky, block), light) else {
+        return;
+    };
+    let ground_y = ground_y - origin.y as f32;
+    shadows.push(rel(exact, origin), ground_y, radius, strength * lit);
+}
+
+fn shadow_lighting((sky, block): (u8, u8), light: ShadowLight) -> Option<f32> {
+    let level = sky.saturating_sub(light.sky_dim).max(block);
+    (level >= SHADOW_MIN_LIGHT)
+        .then(|| mako_render::daylight::light_brightness(level, light.ambient))
 }
 
 fn shadow_ground(world: &World, position: Vec3) -> Option<f32> {
@@ -11147,6 +11267,44 @@ mod tests {
         app.mouse_motion((40.0, 0.0));
         app.cinematic_frame();
         assert_eq!(app.sim.player.yaw, turned);
+    }
+
+    #[test]
+    fn shadows_scale_with_the_light_and_vanish_below_level_four() {
+        let day = ShadowLight {
+            sky_dim: 0,
+            ambient: 0.0,
+        };
+        assert_eq!(shadow_lighting((15, 0), day), Some(1.0));
+        assert_eq!(shadow_lighting((3, 3), day), None);
+        let dim = shadow_lighting((8, 0), day).unwrap();
+        assert!(dim > 0.0 && dim < 0.5, "{dim}");
+        let night = ShadowLight {
+            sky_dim: 11,
+            ambient: 0.0,
+        };
+        assert_eq!(shadow_lighting((15, 0), night), Some(dim_at(4)));
+        assert_eq!(
+            shadow_lighting((15, 12), night).map(|v| v > dim_at(11)),
+            Some(true)
+        );
+    }
+
+    fn dim_at(level: u8) -> f32 {
+        mako_render::daylight::light_brightness(level, 0.0)
+    }
+
+    #[test]
+    fn the_cloud_mode_does_not_depend_on_the_graphics_mode() {
+        let mut options = GameOptions::default();
+        for fancy_graphics in [false, true] {
+            options.fancy_graphics = fancy_graphics;
+            options.clouds = Clouds::Fancy;
+            assert!(cloud_settings(&options).fancy);
+            options.clouds = Clouds::Fast;
+            let fast = cloud_settings(&options);
+            assert!(fast.enabled && !fast.fancy);
+        }
     }
 
     #[test]

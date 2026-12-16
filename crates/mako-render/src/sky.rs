@@ -16,6 +16,7 @@ use crate::frame_uniforms::{FrameUniforms, Slot, slot_binding};
 use crate::queue_gate::GatedQueue;
 
 const STAR_COUNT: usize = 1500;
+const STAR_MIN_LENGTH_SQUARED: f32 = 0.01;
 const STAR_SEED: u64 = 0x4D41_4B4F_5354_4152;
 const BODY_DISTANCE: f32 = 100.0;
 const SUN_HALF: f32 = 15.0;
@@ -205,19 +206,20 @@ fn star_vertices() -> Vec<SkyVertex> {
     let mut rng = SplitMix(STAR_SEED);
     let mut out = Vec::with_capacity(STAR_VERTICES);
     for _ in 0..STAR_COUNT {
-        let y = rng.unit() * 2.0 - 1.0;
-        let phi = rng.unit() * TAU;
-        let ring = (1.0 - y * y).max(0.0).sqrt();
-        let dir = Vec3::new(ring * phi.cos(), y, ring * phi.sin());
+        let point = Vec3::new(rng.unit(), rng.unit(), rng.unit()) * 2.0 - Vec3::ONE;
+        let length_squared = point.length_squared();
+        if !(STAR_MIN_LENGTH_SQUARED..1.0).contains(&length_squared) {
+            continue;
+        }
+        let dir = point / length_squared.sqrt();
         let helper = if dir.y.abs() < 0.9 { Vec3::Y } else { Vec3::X };
         let side = dir.cross(helper).normalize();
         let top = dir.cross(side);
-        let size = 0.12 + rng.unit() * 0.14;
+        let size = 0.15 + rng.unit() * 0.1;
         let (sin, cos) = (rng.unit() * TAU).sin_cos();
         let a = (side * cos + top * sin) * size;
         let b = (top * cos - side * sin) * size;
         let center = dir * BODY_DISTANCE;
-        let brightness = 0.6 + rng.unit() * 0.4;
         out.extend_from_slice(&quad(
             [
                 (center - a - b).to_array(),
@@ -226,9 +228,10 @@ fn star_vertices() -> Vec<SkyVertex> {
                 (center - a + b).to_array(),
             ],
             [[0.0; 2]; 4],
-            [brightness, brightness, brightness, 1.0],
+            [1.0; 4],
         ));
     }
+    out.resize(STAR_VERTICES, BLANK);
     out
 }
 
@@ -1220,15 +1223,33 @@ mod tests {
             bytemuck::cast_slice::<_, u8>(&a),
             bytemuck::cast_slice::<_, u8>(&b)
         );
-        for star in a.chunks(6) {
+        for star in a.chunks(6).filter(|quad| quad[0].pos != BLANK.pos) {
             let center: Vec3 = star.iter().map(|v| Vec3::from(v.pos)).sum::<Vec3>() / 6.0;
             assert!((center.length() - BODY_DISTANCE).abs() < 1.0);
         }
     }
 
     #[test]
-    fn stars_cover_both_halves_of_the_sky() {
+    fn about_half_the_random_points_become_stars_of_one_brightness() {
         let stars = star_vertices();
+        let drawn = stars
+            .chunks(6)
+            .filter(|quad| quad[0].pos != BLANK.pos)
+            .count();
+        assert!((700..880).contains(&drawn), "{drawn}");
+        for quad in stars.chunks(6).take(drawn) {
+            assert!(quad.iter().all(|v| v.color == [1.0; 4]));
+            let side = (Vec3::from(quad[1].pos) - Vec3::from(quad[0].pos)).length();
+            assert!((0.15 * 2.0..=0.25 * 2.0 + 1e-3).contains(&side), "{side}");
+        }
+    }
+
+    #[test]
+    fn stars_cover_both_halves_of_the_sky() {
+        let stars: Vec<_> = star_vertices()
+            .into_iter()
+            .filter(|v| v.pos != BLANK.pos)
+            .collect();
         let up = stars.iter().filter(|v| v.pos[1] > 0.0).count();
         assert!(up > stars.len() / 3 && up < stars.len() * 2 / 3);
     }

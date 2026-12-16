@@ -1,4 +1,5 @@
 use mako_mods::name_matches;
+use mako_render::badge::Badge;
 use mako_render::{Ui, rgb};
 use mako_world::scoreboard::{SLOT_BELOW_NAME, Scoreboard};
 use mako_world::{Entity, World};
@@ -61,8 +62,9 @@ pub fn mask_spans(spans: &mut Vec<Span>, local: &str, nick: Option<&str>) {
 
 #[derive(Debug, Default)]
 pub struct NameTags {
-    key: Option<(u64, u64, u64, Option<String>)>,
+    key: Option<(u64, u64, u64, Option<String>, String)>,
     by_uuid: FxHashMap<u128, TagSpans>,
+    own: Option<TagSpans>,
 }
 
 impl NameTags {
@@ -70,38 +72,58 @@ impl NameTags {
         let players_gen = world.players.generation();
         let board_gen = world.scoreboard.generation();
         let font_gen = font.generation();
-        if self.key.as_ref().is_some_and(|(pg, sg, fg, n)| {
-            *pg == players_gen && *sg == board_gen && *fg == font_gen && n.as_deref() == nick
+        if self.key.as_ref().is_some_and(|(pg, sg, fg, n, l)| {
+            *pg == players_gen
+                && *sg == board_gen
+                && *fg == font_gen
+                && n.as_deref() == nick
+                && l == local
         }) {
             return;
         }
-        self.key = Some((players_gen, board_gen, font_gen, nick.map(str::to_owned)));
+        self.key = Some((
+            players_gen,
+            board_gen,
+            font_gen,
+            nick.map(str::to_owned),
+            local.to_owned(),
+        ));
         self.by_uuid.clear();
+        self.own = None;
         let board = &world.scoreboard;
         let below = board.objective_in_slot(SLOT_BELOW_NAME);
-        for info in world.players.iter() {
-            let mut name = formatted_name(board, &info.name);
-            if info.name == local {
+        let build = |owner: &str| {
+            let mut name = formatted_name(board, owner);
+            if owner == local {
                 mask_spans(&mut name, local, nick);
             }
             let name_layout = LabelLayout::from_spans(font, &name);
             let below = below.map(|(objective, definition)| {
-                let score = board.score(&info.name, objective).unwrap_or(0);
+                let score = board.score(owner, objective).unwrap_or(0);
                 chat::legacy(&format!("{score} {}", definition.display_name), rgb(WHITE))
             });
             let below_layout = below
                 .as_deref()
                 .map(|spans| LabelLayout::from_spans(font, spans));
-            self.by_uuid.insert(
-                info.uuid,
-                TagSpans {
-                    name,
-                    name_layout,
-                    below,
-                    below_layout,
-                },
-            );
+            TagSpans {
+                name,
+                name_layout,
+                below,
+                below_layout,
+            }
+        };
+        for info in world.players.iter() {
+            self.by_uuid.insert(info.uuid, build(&info.name));
         }
+        if !local.is_empty() {
+            self.own = Some(build(local));
+        }
+    }
+
+    /// The tag of the local player, built from the local name so it exists before the player list
+    /// has an entry for it.
+    pub fn own(&self) -> Option<&TagSpans> {
+        self.own.as_ref()
     }
 
     pub fn get(&self, uuid: u128) -> Option<&TagSpans> {
@@ -168,6 +190,17 @@ impl ServerUi {
 
     pub fn has_badge(&self, uuid: u128) -> bool {
         self.tab.has_badge(uuid)
+    }
+
+    /// The badge drawn on the name tag of this player: none, the Mako one, or the gold owner one.
+    pub fn badge_of(&self, uuid: u128) -> Badge {
+        if !self.tab.has_badge(uuid) {
+            Badge::None
+        } else if crate::owner_badge::is_owner(uuid) {
+            Badge::Owner
+        } else {
+            Badge::Mako
+        }
     }
 
     pub fn local_name(&self) -> &str {
@@ -481,5 +514,37 @@ mod tests {
         assert!(!ui.has_badge(6));
         ui.set_badges((1, false, None), std::iter::empty());
         assert!(!ui.has_badge(5));
+    }
+
+    #[test]
+    fn the_own_tag_exists_without_a_list_entry_and_ignores_team_visibility() {
+        let mut world = World::new();
+        world.scoreboard.apply_team(
+            "a",
+            TeamAction::Create {
+                info: TeamInfo {
+                    prefix: "§a[VIP] ".into(),
+                    name_tag_visibility: "never".into(),
+                    ..TeamInfo::default()
+                },
+                players: vec!["Me".into()],
+            },
+        );
+        let font = BitmapFont::from_atlas(&[]);
+        let mut tags = NameTags::default();
+        tags.sync(&world, "Me", None, &font);
+        assert_eq!(chat::plain(&tags.own().unwrap().name), "[VIP] Me");
+        tags.sync(&world, "You", None, &font);
+        assert_eq!(chat::plain(&tags.own().unwrap().name), "You");
+    }
+
+    #[test]
+    fn owners_get_the_gold_badge_and_other_mako_players_the_blue_one() {
+        let mut ui = ServerUi::default();
+        ui.set_badges((9, true, None), [0xc001, 0xc002].into_iter());
+        crate::owner_badge::remember(&[0xc002], &[(0xc002, true)]);
+        assert_eq!(ui.badge_of(0xc001), Badge::Mako);
+        assert_eq!(ui.badge_of(0xc002), Badge::Owner);
+        assert_eq!(ui.badge_of(0xc003), Badge::None);
     }
 }
