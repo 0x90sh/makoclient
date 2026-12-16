@@ -2719,6 +2719,7 @@ impl Game {
             },
         );
         self.server_hud.tab_held = frame.tab;
+        self.chat.hold_open(frame.chat, now);
         for event in frame.events {
             self.apply(event);
         }

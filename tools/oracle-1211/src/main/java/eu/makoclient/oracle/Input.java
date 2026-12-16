@@ -18,6 +18,7 @@ final class Input {
 	final double[] velocity;
 	final Integer slot;
 	final boolean tab;
+	final boolean chat;
 
 	Input(Scenario.Step step, boolean first) {
 		int bits = 0;
@@ -45,6 +46,7 @@ final class Input {
 		useClick = keys.indexOf('V') >= 0 || useHeld && first;
 		pick = keys.indexOf('M') >= 0 && first;
 		tab = step.tab;
+		chat = step.chat;
 		yaw = step.yaw;
 		pitch = step.pitch;
 		velocity = first ? step.velocity : null;
