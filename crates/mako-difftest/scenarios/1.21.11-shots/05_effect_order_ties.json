@@ -1,0 +1,56 @@
+{
+ "name": "effect_order_tie",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 10.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "cleanup": [
+  "effect clear @p"
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "effect give @p minecraft:speed 1000 0",
+    "effect give @p minecraft:haste 1000 0",
+    "effect give @p minecraft:strength 1000 0",
+    "effect give @p minecraft:jump_boost 1000 0",
+    "effect give @p minecraft:regeneration 1000 0",
+    "effect give @p minecraft:resistance 1000 0",
+    "effect give @p minecraft:fire_resistance 1000 0",
+    "effect give @p minecraft:water_breathing 1000 0",
+    "effect give @p minecraft:slowness 1000 0",
+    "effect give @p minecraft:mining_fatigue 1000 0",
+    "effect give @p minecraft:nausea 1000 0",
+    "effect give @p minecraft:blindness 1000 0",
+    "effect give @p minecraft:hunger 1000 0",
+    "effect give @p minecraft:weakness 1000 0"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 40,
+   "keys": "",
+   "screenshot": "ties-a"
+  }
+ ]
+}

@@ -400,6 +400,21 @@ public final class Oracle {
 		log("screenshot " + name);
 	}
 
+	/** Every mob effect's colour, from the real registry, for the Mako side's icon ordering. */
+	private void writeEffectColors() {
+		Map<String, Object> colors = new LinkedHashMap<>();
+		for (Identifier id : BuiltInRegistries.MOB_EFFECT.keySet()) {
+			colors.put(id.toString(), BuiltInRegistries.MOB_EFFECT.getValue(id).getColor());
+		}
+		File file = new File(new File(outDir, "screenshots"), "effect-colors.json");
+		file.getParentFile().mkdirs();
+		try (Writer writer = Files.newBufferedWriter(file.toPath(), StandardCharsets.UTF_8)) {
+			gson.toJson(colors, writer);
+		} catch (IOException e) {
+			throw new IllegalStateException("cannot write " + file, e);
+		}
+	}
+
 	/** The numbers the HUD draws, next to the picture, so the Mako side can show the same values. */
 	private void writeShotState(Minecraft mc, String name) {
 		LocalPlayer p = mc.player;
@@ -412,7 +427,12 @@ public final class Oracle {
 		state.put("air", p.getAirSupply());
 		state.put("armor", p.getArmorValue());
 		state.put("selected", p.getInventory().getSelectedSlot());
-		state.put("effects", effectsState(p));
+		List<Map<String, Object>> effects = effectsState(p);
+		int i = 0;
+		for (MobEffectInstance effect : p.getActiveEffects()) {
+			effects.get(i++).put("color", effect.getEffect().value().getColor());
+		}
+		state.put("effects", effects);
 		File file = new File(new File(outDir, "screenshots"), name + ".state.json");
 		file.getParentFile().mkdirs();
 		try (Writer writer = Files.newBufferedWriter(file.toPath(), StandardCharsets.UTF_8)) {
@@ -521,6 +541,7 @@ public final class Oracle {
 		options.pauseOnLostFocus = false;
 		options.getSoundSourceOptionInstance(SoundSource.MASTER).set(0.0);
 		if (shots) {
+			writeEffectColors();
 			// Fixed look for screenshots: GUI scale 2, FOV 70, no view bobbing.
 			options.guiScale().set(2);
 			options.fov().set(70);
