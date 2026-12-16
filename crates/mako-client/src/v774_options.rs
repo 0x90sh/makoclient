@@ -136,9 +136,12 @@ pub enum Opt {
     Fullscreen,
     Gamma,
     SmoothLighting,
+    // Not on the Video Settings screen until the renderer draws clouds and entity shadows.
+    #[allow(dead_code)]
     Clouds,
     Particles,
     Mipmap,
+    #[allow(dead_code)]
     EntityShadows,
     ViewBobbing,
     Sensitivity,
@@ -236,6 +239,11 @@ const SOUNDS: &[Row] = &[
     pair(m(Setting::MusicFrequency), m(Setting::MusicToast)),
 ];
 
+/// Video settings that change something in this client. The vanilla entries Biome Blend, Chunk
+/// Builder, Simulation Distance, Clouds, Entity Shadows, Entity Distance, Cloud Distance,
+/// Texture Filtering, Anisotropic Filtering, Improved Transparency, Autosave Indicator, Show
+/// Vignette and Chunk Fade Time are left out until the renderer has them; the saved values stay
+/// in options.txt.
 const VIDEO: &[Row] = &[
     Row::Header("options.video.display.header", "Display"),
     pair(o(Opt::MaxFps), o(Opt::Vsync)),
@@ -243,17 +251,11 @@ const VIDEO: &[Row] = &[
     pair(o(Opt::Fullscreen), o(Opt::Gamma)),
     Row::Header("options.video.quality.header", "Quality & Performance"),
     Row::Wide(m(Setting::GraphicsPreset)),
-    pair(m(Setting::BiomeBlend), o(Opt::RenderDistance)),
-    pair(m(Setting::ChunkBuilder), m(Setting::SimulationDistance)),
-    pair(o(Opt::SmoothLighting), o(Opt::Clouds)),
+    pair(o(Opt::RenderDistance), o(Opt::SmoothLighting)),
     pair(o(Opt::Particles), o(Opt::Mipmap)),
-    pair(o(Opt::EntityShadows), m(Setting::EntityDistance)),
-    pair(m(Setting::CloudRange), m(Setting::CutoutLeaves)),
-    pair(m(Setting::WeatherRadius), m(Setting::TextureFiltering)),
-    pair(m(Setting::Anisotropy), m(Setting::ImprovedTransparency)),
+    pair(m(Setting::CutoutLeaves), m(Setting::WeatherRadius)),
     Row::Header("options.video.preferences.header", "Preferences"),
-    pair(m(Setting::AutosaveIndicator), m(Setting::Vignette)),
-    pair(m(Setting::AttackIndicator), m(Setting::ChunkFade)),
+    Row::Left(m(Setting::AttackIndicator)),
 ];
 
 const CONTROLS: &[Row] = &[
@@ -2023,6 +2025,38 @@ mod tests {
         assert_eq!(screen.scroll, max);
         screen.scroll(100, SIZE);
         assert_eq!(screen.scroll, 0.0);
+    }
+
+    #[test]
+    fn the_video_list_shows_only_settings_that_take_effect() {
+        // Each of these is read by the game (`v774_game.rs`, `v774_player.rs` or the renderer
+        // set-up). A setting that is only saved must stay off the list.
+        let working = [
+            Item::Opt(Opt::MaxFps),
+            Item::Opt(Opt::Vsync),
+            Item::Opt(Opt::GuiScale),
+            Item::Opt(Opt::Fullscreen),
+            Item::Opt(Opt::Gamma),
+            Item::Opt(Opt::RenderDistance),
+            Item::Opt(Opt::SmoothLighting),
+            Item::Opt(Opt::Particles),
+            Item::Opt(Opt::Mipmap),
+            m(Setting::InactivityFpsLimit),
+            m(Setting::GraphicsPreset),
+            m(Setting::CutoutLeaves),
+            m(Setting::WeatherRadius),
+            m(Setting::AttackIndicator),
+        ];
+        for row in VIDEO {
+            let items: Vec<Item> = match *row {
+                Row::Pair(a, b) => vec![a, b],
+                Row::Left(a) | Row::Wide(a) => vec![a],
+                Row::Header(..) => Vec::new(),
+            };
+            for item in items {
+                assert!(working.contains(&item), "{item:?} has no effect yet");
+            }
+        }
     }
 
     #[test]
