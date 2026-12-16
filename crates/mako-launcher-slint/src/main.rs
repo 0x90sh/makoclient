@@ -4,6 +4,7 @@ mod appearance;
 mod focus;
 mod launcher;
 mod pages;
+mod release_notes;
 mod screenshot;
 mod theme_art;
 mod theme_particles;
@@ -87,6 +88,7 @@ fn run_window() -> Result<()> {
         .unwrap_or_default();
     let appearance = appearance::attach(&app, &folders.config, &preferences);
     pages::attach(&app, launcher.clone(), appearance);
+    release_notes::attach(&app, &folders.config, VERSION);
     updates::attach(&app, launcher.clone());
     // The window closes for good only when no game runs: the game's account requests go through this process.
     app.window().on_close_requested(move || {
