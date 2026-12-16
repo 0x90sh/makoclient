@@ -245,8 +245,19 @@ impl BitmapFont {
         if !forced && let Some(code) = sheet_code(c) {
             return Glyph::Sheet(code);
         }
-        let (Some(unicode), Ok(point)) = (&self.unicode, u16::try_from(u32::from(c))) else {
+        let Some(unicode) = &self.unicode else {
             return Glyph::Sheet(b'?');
+        };
+        // A character past the basic plane is two UTF-16 halves to the game, and the size table marks every half as
+        // blank, so the game draws nothing for it. Servers rely on that to put emoji in scoreboard lines as
+        // invisible spacers.
+        let Ok(point) = u16::try_from(u32::from(c)) else {
+            let mut halves = [0u16; 2];
+            return if c.encode_utf16(&mut halves).iter().all(|&h| unicode.sizes().is_blank(h)) {
+                Glyph::Empty
+            } else {
+                Glyph::Sheet(b'?')
+            };
         };
         if unicode.sizes().is_blank(point) {
             Glyph::Empty
@@ -636,10 +647,11 @@ mod tests {
     }
 
     #[test]
-    fn characters_outside_the_basic_plane_are_question_marks() {
+    fn characters_outside_the_basic_plane_draw_nothing() {
         let font = BitmapFont::from_atlas(&atlas_with_glyph(b'i', 1))
             .with_unicode(Some(unicode_font(&[(0x0041, 0x0f)])));
-        assert_eq!(font.glyph('😀'), Glyph::Sheet(b'?'));
+        assert_eq!(font.glyph('😀'), Glyph::Empty);
+        assert_eq!(font.width("i😀i"), font.width("ii"));
     }
 
     #[test]
