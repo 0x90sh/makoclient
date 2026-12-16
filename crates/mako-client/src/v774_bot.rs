@@ -12,7 +12,9 @@ use anyhow::{Context, Result, anyhow, bail};
 use mako_assets::MinecraftDir;
 use mako_physics_v774::{BlockPhysicsTable, Input, MovePacket, WorldCollider};
 use mako_protocol::v774::PlayEvent;
-use mako_protocol::v774::play::serverbound::{CLIENT_COMMAND_RESPAWN, ClientCommand};
+use mako_protocol::v774::play::serverbound::{
+    CLIENT_COMMAND_RESPAWN, ClientCommand, MovePlayerPos, MovePlayerStatusOnly,
+};
 use mako_world_v774::{BlockRegistry, Dimension, ItemRegistry, World};
 
 use crate::bot::route::{Frame, Route};
@@ -82,6 +84,7 @@ struct Bot {
     chunks: usize,
     trace: bool,
     late_confirm: bool,
+    held_echo: Option<(Instant, Outgoing)>,
 }
 
 impl Bot {
@@ -298,6 +301,7 @@ pub fn run(target: &Target, route: Option<&Route>, seconds: u64, label: &str) ->
         chunks: 0,
         trace: false,
         late_confirm,
+        held_echo: None,
     };
     let trace = std::env::var_os("MAKO_BOT_TICKS").is_some();
     bot.trace = trace;
@@ -393,9 +397,37 @@ pub fn run(target: &Target, route: Option<&Route>, seconds: u64, label: &str) ->
 
 fn flush(bot: &mut Bot, sender: &mako_protocol::v774::PlaySender) -> Result<()> {
     let variant = std::env::var("MAKO_BOT_VARIANT").unwrap_or_default();
+    if let Some((due, _)) = &bot.held_echo
+        && Instant::now() >= *due
+        && let Some((_, packet)) = bot.held_echo.take()
+    {
+        packet
+            .send(sender)
+            .map_err(|error| anyhow!("cannot send a packet: {error}"))?;
+    }
     for packet in bot.outgoing.drain(..) {
         let packet = match (variant.as_str(), packet) {
             ("noecho" | "joinonly", Outgoing::Move(MovePacket::PosRot(_))) => continue,
+            ("echopos", Outgoing::Move(MovePacket::PosRot(echo))) => {
+                Outgoing::Move(MovePacket::Pos(MovePlayerPos {
+                    x: echo.x,
+                    y: echo.y,
+                    z: echo.z,
+                    flags: echo.flags,
+                }))
+            }
+            ("echostatus", Outgoing::Move(MovePacket::PosRot(echo))) => {
+                Outgoing::Move(MovePacket::StatusOnly(MovePlayerStatusOnly {
+                    flags: echo.flags,
+                }))
+            }
+            ("echodelay", Outgoing::Move(MovePacket::PosRot(echo))) => {
+                bot.held_echo = Some((
+                    Instant::now() + Duration::from_secs(2),
+                    Outgoing::Move(MovePacket::PosRot(echo)),
+                ));
+                continue;
+            }
             ("groundecho", Outgoing::Move(MovePacket::PosRot(mut echo))) => {
                 echo.flags = 1;
                 Outgoing::Move(MovePacket::PosRot(echo))
