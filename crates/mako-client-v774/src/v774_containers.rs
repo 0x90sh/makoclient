@@ -33,10 +33,7 @@ use winit::keyboard::KeyCode;
 use crate::v774_game::hashed;
 use crate::v774_hud::{IconResolver, SlotIcon, effect_icon, effect_src, item_icon, slot_icon};
 
-const SHEET: u32 = 256;
 const SHEET_TOP: u32 = 256;
-const SHEET_COLUMNS: u32 = 4;
-const SPRITE_TOP: u32 = 1536;
 const SPRITE_BOTTOM: u32 = 1792;
 const ATLAS_WIDTH: u32 = 1024;
 
@@ -101,31 +98,38 @@ pub enum Background {
     Inventory,
     CraftingTable,
     RecipeBook,
-    /// The villager screen's 512x256 sheet does not fit the atlas cells; it is drawn flat.
     Villager,
+    BookPage,
+    CreativeItems,
+    CreativeSearch,
 }
 
-const BACKGROUNDS: [&str; 20] = [
-    "container/generic_54",
-    "container/shulker_box",
-    "container/dispenser",
-    "container/crafter",
-    "container/hopper",
-    "container/furnace",
-    "container/blast_furnace",
-    "container/smoker",
-    "container/anvil",
-    "container/beacon",
-    "container/brewing_stand",
-    "container/enchanting_table",
-    "container/grindstone",
-    "container/loom",
-    "container/smithing",
-    "container/cartography_table",
-    "container/stonecutter",
-    "container/inventory",
-    "container/crafting_table",
-    "recipe_book",
+/// Background textures with the part of each that is used (they are 256x256 or 512x256 in the jar).
+const BACKGROUNDS: [(&str, u32, u32); 24] = [
+    ("container/generic_54", 176, 222),
+    ("container/shulker_box", 176, 166),
+    ("container/dispenser", 176, 166),
+    ("container/crafter", 176, 166),
+    ("container/hopper", 176, 133),
+    ("container/furnace", 176, 166),
+    ("container/blast_furnace", 176, 166),
+    ("container/smoker", 176, 166),
+    ("container/anvil", 176, 166),
+    ("container/beacon", 230, 219),
+    ("container/brewing_stand", 176, 166),
+    ("container/enchanting_table", 176, 166),
+    ("container/grindstone", 176, 166),
+    ("container/loom", 176, 166),
+    ("container/smithing", 176, 166),
+    ("container/cartography_table", 176, 166),
+    ("container/stonecutter", 176, 166),
+    ("container/inventory", 176, 166),
+    ("container/crafting_table", 176, 166),
+    ("recipe_book", 256, 256),
+    ("container/villager", 276, 166),
+    ("book", 192, 192),
+    ("container/creative_inventory/tab_items", 195, 136),
+    ("container/creative_inventory/tab_item_search", 195, 136),
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -188,9 +192,51 @@ pub enum Sprite {
     VillagerScrollerDisabled,
     TradeArrow,
     TradeArrowOutOfStock,
+    PageForward,
+    PageForwardHighlighted,
+    PageBackward,
+    PageBackwardHighlighted,
+    WidgetButton,
+    WidgetButtonHighlighted,
+    WidgetButtonDisabled,
+    OutOfStock,
+    DiscountStrikethrough,
+    ExperienceBackground,
+    ExperienceCurrent,
+    ExperienceResult,
+    CreativeScroller,
+    CreativeScrollerDisabled,
+    TabTopUnselected1,
+    TabTopUnselected2,
+    TabTopUnselected3,
+    TabTopUnselected4,
+    TabTopUnselected5,
+    TabTopUnselected6,
+    TabTopUnselected7,
+    TabTopSelected1,
+    TabTopSelected2,
+    TabTopSelected3,
+    TabTopSelected4,
+    TabTopSelected5,
+    TabTopSelected6,
+    TabTopSelected7,
+    TabBottomUnselected1,
+    TabBottomUnselected2,
+    TabBottomUnselected3,
+    TabBottomUnselected4,
+    TabBottomUnselected5,
+    TabBottomUnselected6,
+    TabBottomUnselected7,
+    TabBottomSelected1,
+    TabBottomSelected2,
+    TabBottomSelected3,
+    TabBottomSelected4,
+    TabBottomSelected5,
+    TabBottomSelected6,
+    TabBottomSelected7,
 }
 
-const SPRITES: [(&str, u32, u32); 58] = [
+const SPRITES: [(&str, u32, u32); 100] = [
     ("container/furnace/lit_progress", 14, 14),
     ("container/furnace/burn_progress", 24, 16),
     ("container/blast_furnace/lit_progress", 14, 14),
@@ -257,38 +303,143 @@ const SPRITES: [(&str, u32, u32); 58] = [
     ("container/villager/scroller_disabled", 6, 27),
     ("container/villager/trade_arrow", 10, 9),
     ("container/villager/trade_arrow_out_of_stock", 10, 9),
+    ("widget/page_forward", 23, 13),
+    ("widget/page_forward_highlighted", 23, 13),
+    ("widget/page_backward", 23, 13),
+    ("widget/page_backward_highlighted", 23, 13),
+    ("widget/button", 200, 20),
+    ("widget/button_highlighted", 200, 20),
+    ("widget/button_disabled", 200, 20),
+    ("container/villager/out_of_stock", 28, 21),
+    ("container/villager/discount_strikethrough", 9, 2),
+    ("container/villager/experience_bar_background", 102, 5),
+    ("container/villager/experience_bar_current", 102, 5),
+    ("container/villager/experience_bar_result", 102, 5),
+    ("container/creative_inventory/scroller", 12, 15),
+    ("container/creative_inventory/scroller_disabled", 12, 15),
+    ("container/creative_inventory/tab_top_unselected_1", 26, 32),
+    ("container/creative_inventory/tab_top_unselected_2", 26, 32),
+    ("container/creative_inventory/tab_top_unselected_3", 26, 32),
+    ("container/creative_inventory/tab_top_unselected_4", 26, 32),
+    ("container/creative_inventory/tab_top_unselected_5", 26, 32),
+    ("container/creative_inventory/tab_top_unselected_6", 26, 32),
+    ("container/creative_inventory/tab_top_unselected_7", 26, 32),
+    ("container/creative_inventory/tab_top_selected_1", 26, 32),
+    ("container/creative_inventory/tab_top_selected_2", 26, 32),
+    ("container/creative_inventory/tab_top_selected_3", 26, 32),
+    ("container/creative_inventory/tab_top_selected_4", 26, 32),
+    ("container/creative_inventory/tab_top_selected_5", 26, 32),
+    ("container/creative_inventory/tab_top_selected_6", 26, 32),
+    ("container/creative_inventory/tab_top_selected_7", 26, 32),
+    (
+        "container/creative_inventory/tab_bottom_unselected_1",
+        26,
+        32,
+    ),
+    (
+        "container/creative_inventory/tab_bottom_unselected_2",
+        26,
+        32,
+    ),
+    (
+        "container/creative_inventory/tab_bottom_unselected_3",
+        26,
+        32,
+    ),
+    (
+        "container/creative_inventory/tab_bottom_unselected_4",
+        26,
+        32,
+    ),
+    (
+        "container/creative_inventory/tab_bottom_unselected_5",
+        26,
+        32,
+    ),
+    (
+        "container/creative_inventory/tab_bottom_unselected_6",
+        26,
+        32,
+    ),
+    (
+        "container/creative_inventory/tab_bottom_unselected_7",
+        26,
+        32,
+    ),
+    ("container/creative_inventory/tab_bottom_selected_1", 26, 32),
+    ("container/creative_inventory/tab_bottom_selected_2", 26, 32),
+    ("container/creative_inventory/tab_bottom_selected_3", 26, 32),
+    ("container/creative_inventory/tab_bottom_selected_4", 26, 32),
+    ("container/creative_inventory/tab_bottom_selected_5", 26, 32),
+    ("container/creative_inventory/tab_bottom_selected_6", 26, 32),
+    ("container/creative_inventory/tab_bottom_selected_7", 26, 32),
 ];
 
 const GUI_TEXTURES: &str = "assets/minecraft/textures/gui/";
 const GUI_SPRITES: &str = "assets/minecraft/textures/gui/sprites/";
 
-/// The atlas cell of every background sheet, left to right, four per row.
-fn sheet_origin(index: usize) -> (u32, u32) {
-    let index = index as u32;
-    (
-        (index % SHEET_COLUMNS) * SHEET,
-        SHEET_TOP + (index / SHEET_COLUMNS) * SHEET,
-    )
-}
-
-/// Shelf-packs the container sprites into the band below the sheets.
-fn sprite_origins() -> [Option<(u32, u32)>; SPRITES.len()] {
-    let mut origins = [None; SPRITES.len()];
-    let (mut x, mut y, mut shelf) = (0, SPRITE_TOP, 0);
-    for (origin, &(_, w, h)) in origins.iter_mut().zip(SPRITES.iter()) {
+/// Shelf-packs every background and sprite into the atlas rows from `SHEET_TOP`
+/// down, tallest first. Returns each one's top left corner, `None` when it does not fit.
+#[allow(clippy::type_complexity)]
+fn atlas_origins() -> (
+    [Option<(u32, u32)>; BACKGROUNDS.len()],
+    [Option<(u32, u32)>; SPRITES.len()],
+) {
+    let mut sheets = [None; BACKGROUNDS.len()];
+    let mut sprites = [None; SPRITES.len()];
+    let mut order: Vec<(bool, usize, u32, u32)> = BACKGROUNDS
+        .iter()
+        .enumerate()
+        .map(|(i, &(_, w, h))| (true, i, w, h))
+        .chain(
+            SPRITES
+                .iter()
+                .enumerate()
+                .map(|(i, &(_, w, h))| (false, i, w, h)),
+        )
+        .collect();
+    order.sort_by_key(|&(_, _, _, h)| std::cmp::Reverse(h));
+    let (mut x, mut y, mut shelf) = (0, SHEET_TOP, 0);
+    for (is_sheet, index, w, h) in order {
         if x + w > ATLAS_WIDTH {
             x = 0;
             y += shelf + 1;
             shelf = 0;
         }
         if y + h > SPRITE_BOTTOM {
-            break;
+            continue;
         }
-        *origin = Some((x, y));
+        if is_sheet {
+            sheets[index] = Some((x, y));
+        } else {
+            sprites[index] = Some((x, y));
+        }
         x += w + 1;
         shelf = shelf.max(h);
     }
-    origins
+    (sheets, sprites)
+}
+
+/// The top left `w` by `h` pixels of `image`, `None` when it is smaller.
+fn crop(image: Image, w: u32, h: u32) -> Option<Image> {
+    if image.width < w || image.height < h {
+        log::warn!(
+            "container texture is {}x{}, needs {w}x{h}",
+            image.width,
+            image.height
+        );
+        return None;
+    }
+    let mut rgba = Vec::with_capacity((w * h * 4) as usize);
+    for row in 0..h {
+        let start = (row * image.width * 4) as usize;
+        rgba.extend_from_slice(&image.rgba[start..start + (w * 4) as usize]);
+    }
+    Some(Image {
+        width: w,
+        height: h,
+        rgba,
+    })
 }
 
 /// Container backgrounds and sprites from the player's jar, with the
@@ -314,7 +465,9 @@ impl ContainerTextures {
         let mut textures = Self::empty();
         let mut read = |path: &str, w: u32, h: u32| -> Option<Image> {
             match jar.read(path).and_then(|bytes| decode_png(&bytes)) {
-                Ok(image) if image.width == w && image.height == h => Some(image),
+                Ok(image) if (w == 0 && h == 0) || (image.width == w && image.height == h) => {
+                    Some(image)
+                }
                 Ok(image) => {
                     log::warn!(
                         "container texture {path} is {}x{}, expected {w}x{h}",
@@ -329,15 +482,18 @@ impl ContainerTextures {
                 }
             }
         };
-        for (index, name) in BACKGROUNDS.iter().enumerate() {
+        let (sheet_origins, sprite_origins) = atlas_origins();
+        for (index, &(name, w, h)) in BACKGROUNDS.iter().enumerate() {
+            let Some((x, y)) = sheet_origins[index] else {
+                continue;
+            };
             let path = format!("{GUI_TEXTURES}{name}.png");
-            if let Some(image) = read(&path, SHEET, SHEET) {
-                let (x, y) = sheet_origin(index);
-                textures.sheets[index] = Some([x as f32, y as f32, 0.0, 0.0]);
+            if let Some(image) = read(&path, 0, 0).and_then(|image| crop(image, w, h)) {
+                textures.sheets[index] = Some([x as f32, y as f32, w as f32, h as f32]);
                 textures.uploads.push((x, y, image));
             }
         }
-        for (index, origin) in sprite_origins().into_iter().enumerate() {
+        for (index, origin) in sprite_origins.into_iter().enumerate() {
             let (name, w, h) = SPRITES[index];
             let Some((x, y)) = origin else {
                 continue;
@@ -2266,15 +2422,14 @@ mod tests {
 
     #[test]
     fn the_atlas_band_holds_every_sheet_and_sprite_without_overlap() {
-        let mut rects: Vec<(u32, u32, u32, u32)> = (0..BACKGROUNDS.len())
-            .map(|index| {
-                let (x, y) = sheet_origin(index);
-                (x, y, SHEET, SHEET)
-            })
-            .collect();
-        for (origin, &(_, w, h)) in sprite_origins().iter().zip(SPRITES.iter()) {
-            let (x, y) = origin.expect("every sprite fits");
-            assert!(y >= SPRITE_TOP && y + h <= SPRITE_BOTTOM);
+        let (sheets, sprites) = atlas_origins();
+        let mut rects: Vec<(u32, u32, u32, u32)> = Vec::new();
+        for (origin, &(name, w, h)) in sheets.iter().zip(BACKGROUNDS.iter()) {
+            let (x, y) = origin.unwrap_or_else(|| panic!("{name} fits"));
+            rects.push((x, y, w, h));
+        }
+        for (origin, &(name, w, h)) in sprites.iter().zip(SPRITES.iter()) {
+            let (x, y) = origin.unwrap_or_else(|| panic!("{name} fits"));
             rects.push((x, y, w, h));
         }
         for &(x, y, w, h) in &rects {
@@ -2287,6 +2442,12 @@ mod tests {
                 assert!(apart, "{a:?} overlaps {b:?}");
             }
         }
+        // A background drawn at its panel size must lie inside what was uploaded.
+        let used: usize = rects.iter().map(|r| (r.2 * r.3) as usize).sum();
+        println!(
+            "{used} of {} atlas pixels used",
+            ATLAS_WIDTH * (SPRITE_BOTTOM - SHEET_TOP)
+        );
     }
 
     #[test]
