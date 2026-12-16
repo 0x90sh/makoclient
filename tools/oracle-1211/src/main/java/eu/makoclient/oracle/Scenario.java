@@ -112,6 +112,8 @@ final class Scenario {
 		Stack set;
 		@SerializedName("server_close")
 		boolean serverClose;
+		/** A command the integrated server runs with full permission, for example a give with components. */
+		String command;
 	}
 
 	static final class Window {
@@ -327,7 +329,7 @@ final class Scenario {
 
 	boolean hasUi() {
 		for (Event event : events) {
-			if (event.ui != null || event.open != null || event.set != null || event.serverClose) {
+			if (event.ui != null || event.open != null || event.set != null || event.serverClose || event.command != null) {
 				return true;
 			}
 		}

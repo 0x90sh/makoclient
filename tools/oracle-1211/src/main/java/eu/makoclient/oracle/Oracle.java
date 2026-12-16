@@ -743,6 +743,13 @@ public final class Oracle {
 			if (event.serverClose) {
 				server.execute(() -> serverPlayer(mc).closeContainer());
 			}
+			if (event.command != null) {
+				String command = event.command;
+				server.execute(() -> {
+					server.getCommands().performPrefixedCommand(server.createCommandSourceStack(), command);
+					serverPlayer(mc).containerMenu.broadcastChanges();
+				});
+			}
 			if (event.gamemode != null) {
 				GameType mode = GameType.byName(event.gamemode);
 				abilitiesTouched = true;
