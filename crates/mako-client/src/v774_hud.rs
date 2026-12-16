@@ -1556,6 +1556,7 @@ mod tests {
             text: text.to_string(),
             color: 0xffffff,
             bold: false,
+            marks: 0,
             events: None,
         }]
     }
