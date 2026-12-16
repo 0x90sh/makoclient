@@ -51,8 +51,10 @@ pub use hit_particles::HitParticles;
 pub use keys::{Capture, KeyBind, KeyCapture};
 pub use kill_sounds::{KILL_SOUND_EVENTS, KILL_WINDOW, KillTracker, kill_sound_event};
 pub use launcher_theme::{
-    ArtSide, AssetKind, BackgroundFit, BackgroundKind, LauncherArt, LauncherBackground,
-    LauncherGradient, LauncherPalette, LauncherParticles, LauncherSounds, LauncherTheme,
+    ArtSide, AssetKind, BackgroundFit, BackgroundKind, FIGURE_OVERHANG, LauncherArt,
+    LauncherBackground, LauncherFigure, LauncherGradient, LauncherPalette, LauncherParticles,
+    LauncherSounds, LauncherTheme, MAX_ART_SCALE, MAX_FIGURE_HEIGHT, MAX_FIGURES,
+    MAX_PARTICLE_DENSITY, MAX_PARTICLE_SPEED, MIN_ART_SCALE, MIN_FIGURE_HEIGHT, MIN_PARTICLE_SPEED,
     ParticleKind,
 };
 pub use menu_blur::MenuBlur;

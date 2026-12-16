@@ -1293,6 +1293,41 @@ mod tests {
     }
 
     #[test]
+    fn figures_read_back_and_older_art_stays() {
+        let text = with(json!({ "launcher": {
+            "art": { "file": "a.png", "side": "left" },
+            "figures": [
+                { "file": "a.png", "x": 0.2, "y": 0.7, "height": 0.6 },
+                { "file": "b.webp", "x": 1.4, "y": -0.2, "height": 1.5, "opacity": 0.5, "flip": true }
+            ]
+        } }));
+        let theme = Theme::parse(&text).unwrap().0;
+        let launcher = theme.launcher.as_ref().unwrap();
+        assert_eq!(launcher.figures.len(), 2);
+        assert!(launcher.art.is_some());
+        let second = &launcher.figures[1];
+        assert!(second.flip && (second.opacity - 0.5).abs() < 1e-6);
+        assert!(!launcher.figures[0].flip);
+        // a.png is shared by the art and the first figure: one asset.
+        let names: Vec<&str> = theme.asset_refs().iter().map(|(_, name)| *name).collect();
+        assert_eq!(names, ["a.png", "b.webp"]);
+        let again = Theme::parse(&theme.to_json()).unwrap().0;
+        assert_eq!(again.launcher, theme.launcher);
+        let bad = [
+            json!({ "launcher": { "figures": {} } }),
+            json!({ "launcher": { "figures": [{ "file": "a.png", "x": 0.5, "y": 0.5 }] } }),
+            json!({ "launcher": { "figures": [{ "file": "a.jpg", "x": 0.5, "y": 0.5, "height": 0.5 }] } }),
+            json!({ "launcher": { "figures": [{ "file": "a.png", "x": 2, "y": 0.5, "height": 0.5 }] } }),
+            json!({ "launcher": { "figures": [{ "file": "a.png", "x": 0.5, "y": 0.5, "height": 0.01 }] } }),
+            json!({ "launcher": { "figures": [{ "file": "a.png", "x": 0.5, "y": 0.5, "height": 0.5, "flip": 1 }] } }),
+            json!({ "launcher": { "figures": vec![json!({ "file": "a.png", "x": 0.5, "y": 0.5, "height": 0.5 }); 9] } }),
+        ];
+        for extra in bad {
+            assert!(Theme::parse(&with(extra.clone())).is_err(), "{extra}");
+        }
+    }
+
+    #[test]
     fn launcher_boundary_values_are_accepted() {
         let text = with(json!({ "launcher": {
             "corner_radius": 24, "panel_opacity": 1, "blur": 32, "dim": 0,

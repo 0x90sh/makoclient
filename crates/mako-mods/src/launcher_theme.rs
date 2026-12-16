@@ -157,6 +157,29 @@ pub struct LauncherArt {
 pub const MIN_ART_SCALE: f32 = 0.2;
 pub const MAX_ART_SCALE: f32 = 1.5;
 
+/// One of several foreground pictures placed freely (`launcher.figures`). Positions are fractions of the area
+/// the figures stand in (the Play page under the top bar in the launcher, the window on the game's title
+/// screen), so they scale with any window. Older launchers read only `art`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct LauncherFigure {
+    pub file: String,
+    /// The centre of the figure, 0 (left) to 1 (right).
+    pub x: f32,
+    /// The centre of the figure, 0 (top) to 1 (bottom).
+    pub y: f32,
+    /// The figure's height as a fraction of the area's height.
+    pub height: f32,
+    pub opacity: f32,
+    /// Drawn mirrored left to right.
+    pub flip: bool,
+}
+
+pub const MAX_FIGURES: usize = 8;
+pub const MIN_FIGURE_HEIGHT: f32 = 0.05;
+pub const MAX_FIGURE_HEIGHT: f32 = 1.5;
+/// How far outside the area a figure's centre may sit (it can be partly off screen).
+pub const FIGURE_OVERHANG: f32 = 0.5;
+
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct LauncherSounds {
     pub click: Option<String>,
@@ -216,6 +239,9 @@ pub struct LauncherTheme {
     pub dim: Option<f32>,
     pub logo: Option<String>,
     pub art: Option<LauncherArt>,
+    /// Freely placed figures, back to front. When there are any, they replace `art`, which is kept only for
+    /// older launchers and games.
+    pub figures: Vec<LauncherFigure>,
     pub font: Option<String>,
     pub sounds: LauncherSounds,
     pub particles: Option<LauncherParticles>,
@@ -312,6 +338,11 @@ impl LauncherTheme {
         ];
         if let Some(art) = &self.art {
             refs.push((AssetKind::Art, art.file.as_str()));
+        }
+        for figure in &self.figures {
+            if !refs.iter().any(|(_, name)| *name == figure.file) {
+                refs.push((AssetKind::Art, figure.file.as_str()));
+            }
         }
         refs.extend(
             singles
@@ -413,6 +444,33 @@ impl LauncherTheme {
                     .unwrap_or(1.0),
                 opacity: opt_ranged(art, "opacity", 0.0, 1.0, "launcher art")?.unwrap_or(1.0),
             });
+        }
+        if let Some(value) = field(root, "figures") {
+            const WHAT: &str = "launcher figures";
+            let list = value.as_array().ok_or(ThemeError::Invalid(WHAT))?;
+            if list.len() > MAX_FIGURES {
+                return Err(ThemeError::Invalid(WHAT));
+            }
+            let reach = (-FIGURE_OVERHANG, 1.0 + FIGURE_OVERHANG);
+            for value in list {
+                let figure = object(value, WHAT)?;
+                let file = opt_asset(figure, "file", AssetKind::Art, WHAT)?
+                    .ok_or(ThemeError::Invalid(WHAT))?;
+                let required = |key: &str, min: f32, max: f32| {
+                    opt_ranged(figure, key, min, max, WHAT)?.ok_or(ThemeError::Invalid(WHAT))
+                };
+                theme.figures.push(LauncherFigure {
+                    file,
+                    x: required("x", reach.0, reach.1)?,
+                    y: required("y", reach.0, reach.1)?,
+                    height: required("height", MIN_FIGURE_HEIGHT, MAX_FIGURE_HEIGHT)?,
+                    opacity: opt_ranged(figure, "opacity", 0.0, 1.0, WHAT)?.unwrap_or(1.0),
+                    flip: match field(figure, "flip") {
+                        None => false,
+                        Some(value) => value.as_bool().ok_or(ThemeError::Invalid(WHAT))?,
+                    },
+                });
+            }
         }
         theme.font = opt_asset(root, "font", AssetKind::Font, "launcher font")?;
         if let Some(value) = field(root, "sounds") {
@@ -523,6 +581,25 @@ impl LauncherTheme {
             map.insert("scale".into(), number(art.scale));
             map.insert("opacity".into(), number(art.opacity));
             root.insert("art".into(), Value::Object(map));
+        }
+        if !self.figures.is_empty() {
+            let list = self
+                .figures
+                .iter()
+                .map(|figure| {
+                    let mut map = Map::new();
+                    map.insert("file".into(), Value::from(figure.file.as_str()));
+                    map.insert("x".into(), number(figure.x));
+                    map.insert("y".into(), number(figure.y));
+                    map.insert("height".into(), number(figure.height));
+                    map.insert("opacity".into(), number(figure.opacity));
+                    if figure.flip {
+                        map.insert("flip".into(), Value::from(true));
+                    }
+                    Value::Object(map)
+                })
+                .collect();
+            root.insert("figures".into(), Value::Array(list));
         }
         if let Some(font) = &self.font {
             root.insert("font".into(), Value::from(font.as_str()));

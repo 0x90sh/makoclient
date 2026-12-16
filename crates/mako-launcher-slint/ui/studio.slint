@@ -1,7 +1,7 @@
 import { Theme, ThemeArt, UiSound, Ink } from "theme.slint";
 import { Pressable, FocusTrap } from "pressable.slint";
 import { DialogButton } from "pages/import.slint";
-import { SettingsState, StudioSlot, Swatch, Segmented, PathField, LinkButton } from "pages/settings.slint";
+import { SettingsState, StudioSlot, StudioFigure, Swatch, Segmented, PathField, LinkButton, NumberSlider } from "pages/settings.slint";
 
 /// A titled group of controls in the studio's left column.
 component Group inherits VerticalLayout {
@@ -155,6 +155,123 @@ component SlotCard inherits Rectangle {
     }
 }
 
+/// One placed figure in the Figures card: pick it, and change its size, opacity, side, order or copies.
+component FigureRow inherits Rectangle {
+    in property <StudioFigure> figure;
+    in property <int> index;
+    in property <int> count;
+    property <bool> chosen: SettingsState.figure-selected == root.index;
+    height: rows.preferred-height;
+    border-radius: Theme.radius;
+    background: root.chosen ? Theme.a(Theme.accent, 31) : Theme.bg;
+    border-width: 1px;
+    border-color: root.chosen ? Theme.accent : Theme.edge;
+
+    TouchArea {
+        clicked => { SettingsState.figure-selected = root.index; }
+    }
+
+    rows := VerticalLayout {
+        padding: 0.625 * Theme.rem;
+        spacing: 0.375 * Theme.rem;
+
+        HorizontalLayout {
+            spacing: 0.5 * Theme.rem;
+            Rectangle {
+                width: 2 * Theme.rem;
+                height: 2 * Theme.rem;
+                clip: true;
+                Image {
+                    width: parent.width;
+                    height: parent.height;
+                    source: ThemeArt.figures[root.index].image;
+                    image-fit: contain;
+                }
+            }
+            Text {
+                horizontal-stretch: 1;
+                text: (root.index + 1) + ". " + root.figure.name;
+                color: Theme.text;
+                font-size: 0.8125 * Theme.rem;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            VerticalLayout {
+                alignment: center;
+                LinkButton {
+                    label: "Flip";
+                    clicked => { SettingsState.figure-flip(root.index); }
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                LinkButton {
+                    label: "Back";
+                    enabled: root.index > 0;
+                    clicked => { SettingsState.figure-order(root.index, false); }
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                LinkButton {
+                    label: "Front";
+                    enabled: root.index < root.count - 1;
+                    clicked => { SettingsState.figure-order(root.index, true); }
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                LinkButton {
+                    label: "Copy";
+                    enabled: root.count < 8;
+                    clicked => { SettingsState.figure-duplicate(root.index); }
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                LinkButton {
+                    label: "Delete";
+                    clicked => { SettingsState.figure-delete(root.index); }
+                }
+            }
+        }
+        if root.chosen: HorizontalLayout {
+            spacing: 0.5 * Theme.rem;
+            Text {
+                text: "Size";
+                color: Theme.soft;
+                font-size: 0.75 * Theme.rem;
+                vertical-alignment: center;
+                min-width: 3.5 * Theme.rem;
+            }
+            NumberSlider {
+                horizontal-stretch: 1;
+                label: "Figure size";
+                minimum: 5;
+                maximum: 150;
+                value: root.figure.size;
+                released(value) => { SettingsState.figure-resized(root.index, value / 100); }
+            }
+        }
+        if root.chosen: HorizontalLayout {
+            spacing: 0.5 * Theme.rem;
+            Text {
+                text: "Opacity";
+                color: Theme.soft;
+                font-size: 0.75 * Theme.rem;
+                vertical-alignment: center;
+                min-width: 3.5 * Theme.rem;
+            }
+            NumberSlider {
+                horizontal-stretch: 1;
+                label: "Figure opacity";
+                value: root.figure.opacity;
+                released(value) => { SettingsState.figure-opacity(root.index, value); }
+            }
+        }
+    }
+}
+
 /// The launcher in small, drawn from the live theme: the Play page or another page.
 component Preview inherits Rectangle {
     in property <bool> other-page;
@@ -230,6 +347,82 @@ component Preview inherits Rectangle {
         }
         Rectangle {
             background: @linear-gradient(0deg, Theme.a(Theme.bg, 199) 0%, Theme.a(Theme.bg, 0) 46%);
+        }
+        // Placed figures: drag one to move it, drag its corner to resize it. The new place goes to Rust on release
+        // and is written into the shown model at once, so the figure does not jump back while the theme reloads.
+        for figure[i] in ThemeArt.figures: item := Rectangle {
+            property <length> base-height: parent.height * figure.height;
+            property <length> dx;
+            property <length> dy;
+            property <length> grow;
+            property <bool> chosen: SettingsState.figure-selected == i;
+            property <length> area-width: parent.width;
+            property <length> area-height: parent.height;
+            height: max(4px, self.base-height + self.grow);
+            width: self.height * figure.image.width / max(1, figure.image.height);
+            x: parent.width * figure.x - self.width / 2 + self.dx;
+            y: parent.height * figure.y - self.height / 2 + self.dy;
+
+            Image {
+                width: parent.width;
+                height: parent.height;
+                source: figure.image;
+                opacity: figure.opacity;
+            }
+            if item.chosen: Rectangle {
+                border-width: 1.5px;
+                border-color: Theme.accent;
+                border-radius: 2px;
+            }
+            TouchArea {
+                mouse-cursor: self.pressed ? MouseCursor.grabbing : MouseCursor.move;
+                pointer-event(event) => {
+                    if event.kind == PointerEventKind.down {
+                        SettingsState.figure-selected = i;
+                    }
+                    if event.kind == PointerEventKind.up && (item.dx != 0 || item.dy != 0) {
+                        figure.x = (item.x + item.width / 2) / item.area-width;
+                        figure.y = (item.y + item.height / 2) / item.area-height;
+                        item.dx = 0;
+                        item.dy = 0;
+                        SettingsState.figure-moved(i, figure.x, figure.y);
+                    }
+                }
+                moved => {
+                    if self.pressed {
+                        // The figure moves under the pointer, so the pointer's place in it stays: add the change.
+                        item.dx += self.mouse-x - self.pressed-x;
+                        item.dy += self.mouse-y - self.pressed-y;
+                    }
+                }
+            }
+            if item.chosen: Rectangle {
+                x: parent.width - self.width / 2;
+                y: parent.height - self.height / 2;
+                width: 10px;
+                height: 10px;
+                border-radius: 5px;
+                background: Theme.accent;
+                border-width: 1.5px;
+                border-color: white;
+
+                TouchArea {
+                    mouse-cursor: MouseCursor.nwse-resize;
+                    pointer-event(event) => {
+                        if event.kind == PointerEventKind.up && item.grow != 0 {
+                            figure.height = max(0.05, min(1.5, item.height / item.area-height));
+                            item.grow = 0;
+                            SettingsState.figure-resized(i, figure.height);
+                        }
+                    }
+                    moved => {
+                        if self.pressed {
+                            // The figure grows around its centre, so its corner moves half as far as it grows.
+                            item.grow += 2 * (self.mouse-y - self.pressed-y);
+                        }
+                    }
+                }
+            }
         }
         if ThemeArt.has-art: Image {
             source: ThemeArt.art;
@@ -518,6 +711,13 @@ export component ThemeStudio inherits Rectangle {
                     clicked => { SettingsState.editor-discard(); }
                 }
             }
+            if SettingsState.editor-from-file: VerticalLayout {
+                alignment: center;
+                DialogButton {
+                    label: "Save as new";
+                    clicked => { SettingsState.editor-save-new(SettingsState.editor-name); }
+                }
+            }
             VerticalLayout {
                 alignment: center;
                 DialogButton {
@@ -554,8 +754,8 @@ export component ThemeStudio inherits Rectangle {
                     for slot[i] in SettingsState.editor-slots: SlotCard {
                         slot: slot;
                         slot-index: i;
-                        has-picture: i == 0 ? ThemeArt.has-background : i == 1 ? ThemeArt.has-art : ThemeArt.has-logo;
-                        picture: i == 0 ? ThemeArt.background : i == 1 ? ThemeArt.art : ThemeArt.logo;
+                        has-picture: i == 0 ? ThemeArt.has-background : i == 1 ? ThemeArt.figures.length > 0 : ThemeArt.has-logo;
+                        picture: i == 0 ? ThemeArt.background : i == 1 ? ThemeArt.figures[0].image : ThemeArt.logo;
 
                         if i == 0 && slot.file != "": HorizontalLayout {
                             spacing: 0.75 * Theme.rem;
@@ -580,18 +780,12 @@ export component ThemeStudio inherits Rectangle {
                             }
                         }
 
-                        if i == 1 && slot.file != "": HorizontalLayout {
-                            spacing: 0.75 * Theme.rem;
-                            Text {
-                                text: "Stands on the";
-                                color: Theme.soft;
-                                font-size: 0.8125 * Theme.rem;
-                                vertical-alignment: center;
-                            }
-                            Segmented {
-                                options: ["Left", "Right"];
-                                current: SettingsState.editor-figure-left ? 0 : 1;
-                                picked(index) => { SettingsState.editor-figure-side(index == 0); }
+                        if i == 1: VerticalLayout {
+                            spacing: 0.5 * Theme.rem;
+                            for figure[f] in SettingsState.editor-figures: FigureRow {
+                                figure: figure;
+                                index: f;
+                                count: SettingsState.editor-figures.length;
                             }
                         }
                     }
@@ -654,6 +848,250 @@ export component ThemeStudio inherits Rectangle {
                 }
 
                 Group {
+                    title: "Picture and panels";
+
+                    if ThemeArt.has-background: HorizontalLayout {
+                        spacing: 0.75 * Theme.rem;
+                        Text {
+                            text: "Darken the picture";
+                            color: Theme.soft;
+                            font-size: 0.8125 * Theme.rem;
+                            vertical-alignment: center;
+                            min-width: 8.5 * Theme.rem;
+                        }
+                        if SettingsState.editor-dim < 0: Text {
+                            horizontal-stretch: 1;
+                            text: "Auto";
+                            color: Theme.muted;
+                            font-size: 0.8125 * Theme.rem;
+                            vertical-alignment: center;
+                        }
+                        if SettingsState.editor-dim >= 0: NumberSlider {
+                            horizontal-stretch: 1;
+                            label: "Darken the picture";
+                            maximum: 90;
+                            value: SettingsState.editor-dim;
+                            released(value) => { SettingsState.editor-dim-picked(value); }
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            LinkButton {
+                                label: SettingsState.editor-dim < 0 ? "Set" : "Auto";
+                                clicked => { SettingsState.editor-dim-picked(SettingsState.editor-dim < 0 ? 30 : -1); }
+                            }
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 0.75 * Theme.rem;
+                        Text {
+                            text: "Panels";
+                            color: Theme.soft;
+                            font-size: 0.8125 * Theme.rem;
+                            vertical-alignment: center;
+                            min-width: 8.5 * Theme.rem;
+                        }
+                        if SettingsState.editor-panel < 0: Text {
+                            horizontal-stretch: 1;
+                            text: "Auto";
+                            color: Theme.muted;
+                            font-size: 0.8125 * Theme.rem;
+                            vertical-alignment: center;
+                        }
+                        if SettingsState.editor-panel >= 0: NumberSlider {
+                            horizontal-stretch: 1;
+                            label: "Panel opacity";
+                            minimum: 20;
+                            value: SettingsState.editor-panel;
+                            released(value) => { SettingsState.editor-panel-picked(value); }
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            LinkButton {
+                                label: SettingsState.editor-panel < 0 ? "Set" : "Auto";
+                                clicked => { SettingsState.editor-panel-picked(SettingsState.editor-panel < 0 ? 85 : -1); }
+                            }
+                        }
+                    }
+                }
+
+                Group {
+                    title: "Gradient";
+
+                    HorizontalLayout {
+                        spacing: 0.5 * Theme.rem;
+                        alignment: start;
+                        Segmented {
+                            options: ["Off", "On"];
+                            current: SettingsState.editor-gradient-on ? 1 : 0;
+                            picked(index) => {
+                                SettingsState.editor-gradient(index == 1, SettingsState.editor-gradient-from,
+                                    SettingsState.editor-gradient-to, SettingsState.editor-gradient-angle);
+                            }
+                        }
+                        if SettingsState.editor-gradient-on: PathField {
+                            width: 6.5 * Theme.rem;
+                            text <=> SettingsState.editor-gradient-from;
+                            hint: "#203a5c";
+                            label: "Gradient start colour";
+                            submitted(text) => {
+                                SettingsState.editor-gradient(true, text, SettingsState.editor-gradient-to,
+                                    SettingsState.editor-gradient-angle);
+                            }
+                        }
+                        if SettingsState.editor-gradient-on: PathField {
+                            width: 6.5 * Theme.rem;
+                            text <=> SettingsState.editor-gradient-to;
+                            hint: "#07090d";
+                            label: "Gradient end colour";
+                            submitted(text) => {
+                                SettingsState.editor-gradient(true, SettingsState.editor-gradient-from, text,
+                                    SettingsState.editor-gradient-angle);
+                            }
+                        }
+                    }
+                    if SettingsState.editor-gradient-on: HorizontalLayout {
+                        spacing: 0.75 * Theme.rem;
+                        Text {
+                            text: "Angle";
+                            color: Theme.soft;
+                            font-size: 0.8125 * Theme.rem;
+                            vertical-alignment: center;
+                            min-width: 8.5 * Theme.rem;
+                        }
+                        NumberSlider {
+                            horizontal-stretch: 1;
+                            label: "Gradient angle";
+                            maximum: 360;
+                            suffix: "°";
+                            value: SettingsState.editor-gradient-angle;
+                            released(value) => {
+                                SettingsState.editor-gradient(true, SettingsState.editor-gradient-from,
+                                    SettingsState.editor-gradient-to, value);
+                            }
+                        }
+                    }
+                }
+
+                Group {
+                    title: "Particles";
+
+                    HorizontalLayout {
+                        alignment: start;
+                        Segmented {
+                            options: ["None", "Petals", "Snow", "Stars", "Lilies", "Bubbles"];
+                            current: SettingsState.editor-particle-kind;
+                            picked(index) => {
+                                SettingsState.editor-particles(index, SettingsState.editor-particle-color,
+                                    SettingsState.editor-particle-density, SettingsState.editor-particle-speed);
+                            }
+                        }
+                    }
+                    if SettingsState.editor-particle-kind > 0: HorizontalLayout {
+                        spacing: 0.75 * Theme.rem;
+                        Text {
+                            text: "Colour";
+                            color: Theme.soft;
+                            font-size: 0.8125 * Theme.rem;
+                            vertical-alignment: center;
+                            min-width: 8.5 * Theme.rem;
+                        }
+                        PathField {
+                            width: 6.5 * Theme.rem;
+                            text <=> SettingsState.editor-particle-color;
+                            hint: "Their own";
+                            label: "Particle colour";
+                            submitted(text) => {
+                                SettingsState.editor-particles(SettingsState.editor-particle-kind, text,
+                                    SettingsState.editor-particle-density, SettingsState.editor-particle-speed);
+                            }
+                        }
+                        Rectangle { horizontal-stretch: 1; }
+                    }
+                    if SettingsState.editor-particle-kind > 0: HorizontalLayout {
+                        spacing: 0.75 * Theme.rem;
+                        Text {
+                            text: "How many";
+                            color: Theme.soft;
+                            font-size: 0.8125 * Theme.rem;
+                            vertical-alignment: center;
+                            min-width: 8.5 * Theme.rem;
+                        }
+                        NumberSlider {
+                            horizontal-stretch: 1;
+                            label: "Particle count";
+                            maximum: 200;
+                            suffix: "";
+                            value: SettingsState.editor-particle-density;
+                            released(value) => {
+                                SettingsState.editor-particles(SettingsState.editor-particle-kind,
+                                    SettingsState.editor-particle-color, value, SettingsState.editor-particle-speed);
+                            }
+                        }
+                    }
+                    if SettingsState.editor-particle-kind > 0: HorizontalLayout {
+                        spacing: 0.75 * Theme.rem;
+                        Text {
+                            text: "Speed";
+                            color: Theme.soft;
+                            font-size: 0.8125 * Theme.rem;
+                            vertical-alignment: center;
+                            min-width: 8.5 * Theme.rem;
+                        }
+                        NumberSlider {
+                            horizontal-stretch: 1;
+                            label: "Particle speed";
+                            minimum: 10;
+                            maximum: 300;
+                            value: SettingsState.editor-particle-speed;
+                            released(value) => {
+                                SettingsState.editor-particles(SettingsState.editor-particle-kind,
+                                    SettingsState.editor-particle-color, SettingsState.editor-particle-density, value);
+                            }
+                        }
+                    }
+                }
+
+                Group {
+                    title: "Sounds";
+
+                    for name[i] in ["Click", "Hover", "Launch"]: HorizontalLayout {
+                        spacing: 0.75 * Theme.rem;
+                        Text {
+                            text: name;
+                            color: Theme.soft;
+                            font-size: 0.8125 * Theme.rem;
+                            vertical-alignment: center;
+                            min-width: 5 * Theme.rem;
+                        }
+                        Text {
+                            horizontal-stretch: 1;
+                            text: SettingsState.editor-sounds[i] != "" ? SettingsState.editor-sounds[i] : "Launcher's own";
+                            color: SettingsState.editor-sounds[i] != "" ? Theme.text : Theme.muted;
+                            font-size: 0.8125 * Theme.rem;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+                        if SettingsState.editor-sounds[i] != "": VerticalLayout {
+                            alignment: center;
+                            LinkButton {
+                                label: "Remove";
+                                clicked => { SettingsState.editor-clear-sound(i); }
+                            }
+                        }
+                        DialogButton {
+                            label: SettingsState.editor-sounds[i] != "" ? "Change…" : "Browse…";
+                            clicked => { SettingsState.editor-browse-sound(i); }
+                        }
+                    }
+                    Text {
+                        text: "OGG or WAV, up to 2 MB each.";
+                        color: Theme.muted;
+                        font-size: 0.8125 * Theme.rem;
+                        wrap: word-wrap;
+                    }
+                }
+
+                Group {
                     title: "Button style";
 
                     HorizontalLayout {
@@ -677,7 +1115,9 @@ export component ThemeStudio inherits Rectangle {
                         submitted(text) => { SettingsState.editor-save(text); }
                     }
                     Text {
-                        text: "Saved in the launcher's themes and the game's themes folder. The same name replaces the earlier theme.";
+                        text: SettingsState.editor-from-file
+                            ? "Save theme replaces the theme you opened, also under a new name. Save as new keeps it and adds another."
+                            : "Saved in the launcher's themes and the game's themes folder. The same name replaces the earlier theme.";
                         color: Theme.muted;
                         font-size: 0.8125 * Theme.rem;
                         wrap: word-wrap;

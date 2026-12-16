@@ -2198,6 +2198,11 @@ impl Menu {
                     }
                 }
                 let alpha = self.wallpaper.map_or(0.0, |(_, alpha)| alpha);
+                if let Some(look) = look.as_ref() {
+                    for figure in &look.figures {
+                        draw_look_figure(ui, *figure, size, alpha);
+                    }
+                }
                 if let Some(art) = look.as_ref().and_then(|look| look.art) {
                     draw_look_art(ui, art, size, alpha);
                 }
@@ -3018,6 +3023,27 @@ fn draw_look_background(
 }
 
 /// The theme's figure standing at the bottom on its side, as on the launcher's Play page.
+/// A placed figure: centred on its spot, its height a share of the window's.
+fn draw_look_figure(
+    ui: &mut Ui,
+    figure: crate::launcher_look::Figure,
+    (w, h): (f32, f32),
+    alpha: f32,
+) {
+    let height = h * figure.height;
+    let width = height * figure.part.aspect;
+    ui.rounded_image_region(
+        w * figure.x - width / 2.0,
+        h * figure.y - height / 2.0,
+        width,
+        height,
+        figure.part.aspect,
+        figure.part.region,
+        rgba(WHITE, alpha * figure.opacity),
+        0.0,
+    );
+}
+
 fn draw_look_art(ui: &mut Ui, art: crate::launcher_look::Art, (w, h): (f32, f32), alpha: f32) {
     let height = (h * 0.78 * art.scale).min(h);
     let width = (height * art.part.aspect).min(w * 0.45);

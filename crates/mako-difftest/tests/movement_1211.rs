@@ -24,7 +24,7 @@ const TRACE_HINT: &str = "record it with tools/oracle-1211 (see docs/17-minecraf
 /// delay, off hand, blocked and unblocked hits, axe cooldown), right clicks on entities, and
 /// entity pushing, elytra gliding with firework rockets, Riptide tridents, and swimming and
 /// crawling.
-const SETS: [&str; 14] = [
+const SETS: [&str; 15] = [
     "1.21.11",
     "1.21.11-combat",
     "1.21.11-use",
@@ -34,6 +34,7 @@ const SETS: [&str; 14] = [
     "1.21.11-push",
     "1.21.11-elytra",
     "1.21.11-riptide",
+    "1.21.11-riptide-rain",
     "1.21.11-creative-flight",
     "1.21.11-swim",
     "1.21.11-poses",
@@ -716,6 +717,9 @@ struct Combat {
     cooldowns: ItemCooldowns,
     /// The Riptide level of the scenario's trident, 0 for a plain one.
     riptide: u8,
+    /// Rain falls on the player; the game works this out from the weather packets and the
+    /// biome, so the replay takes it from the trace.
+    in_rain: bool,
 }
 
 impl Combat {
@@ -784,6 +788,7 @@ impl Combat {
             offhand: scenario["offhand"]["item"].as_str().map(str::to_string),
             cooldowns: ItemCooldowns::new(),
             riptide: riptide_level(scenario)?,
+            in_rain: false,
         })
     }
 
@@ -931,7 +936,7 @@ impl Combat {
                     food_level: self.food_level,
                     instabuild: player.abilities.instabuild,
                     has_ammo: self.has_ammo,
-                    wet: player.in_water,
+                    wet: player.in_water || self.in_rain,
                 };
                 let action = self.action_of(self.held.as_deref());
                 if let Some(level) = action.riptide_launch(self.use_ticks, context) {
@@ -951,7 +956,7 @@ impl Combat {
                     food_level: self.food_level,
                     instabuild: player.abilities.instabuild,
                     has_ammo: self.has_ammo,
-                    wet: player.in_water,
+                    wet: player.in_water || self.in_rain,
                 };
                 if let Some(target) = self.entity_to_use(player, world) {
                     let offhand = self.offhand.clone();
@@ -1162,6 +1167,7 @@ fn replay(path: &Path, set: &str) -> Result<Vec<String>> {
         .into_iter()
         .flatten()
         .any(|event| event.get("abilities").is_some());
+    combat.in_rain = initial["wet"].as_bool().unwrap_or(false);
     let mut expected = recorded.iter();
     let mut tick = 0usize;
     let mut cooling = false;
@@ -1221,6 +1227,9 @@ fn replay(path: &Path, set: &str) -> Result<Vec<String>> {
             if let Some(spinning) = want.get("spin_attack").and_then(Value::as_bool) {
                 player.spin_attack = spinning;
             }
+            // Weather reaches the client before the player's tick: rain that starts on a tick
+            // lets a trident start that tick (`rain_edge_19`, `rain_edge_20`).
+            combat.in_rain = want["wet"].as_bool().unwrap_or(false);
             combat.before_tick(tick, &step, n == 0, &mut player, &world);
             let mut input = step.input;
             input.using_item = combat.user.is_using();

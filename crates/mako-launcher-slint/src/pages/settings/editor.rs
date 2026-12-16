@@ -8,7 +8,9 @@ use std::path::{Path, PathBuf};
 
 use mako_mods::{
     ArtSide, AssetKind, BackgroundFit, BackgroundKind, LauncherArt, LauncherBackground,
-    LauncherPalette, LauncherTheme, Theme as ModTheme, ThemeBundle,
+    LauncherFigure, LauncherGradient, LauncherPalette, LauncherParticles, LauncherSounds,
+    LauncherTheme, MAX_FIGURE_HEIGHT, MAX_FIGURES, MAX_PARTICLE_DENSITY, MAX_PARTICLE_SPEED,
+    MIN_FIGURE_HEIGHT, MIN_PARTICLE_SPEED, ParticleKind, Theme as ModTheme, ThemeBundle,
 };
 
 use crate::appearance::expand_path;
@@ -95,9 +97,8 @@ pub struct Draft {
     pub style: usize,
     /// The background picture.
     pub picture: Option<Picture>,
-    pub figure: Option<Picture>,
-    /// The figure stands on the left; otherwise on the right.
-    pub figure_left: bool,
+    /// Figures placed on the Play page, back to front.
+    pub figures: Vec<PlacedFigure>,
     pub logo: Option<Picture>,
     /// The colour of text over the picture; `None` lets the launcher pick light or dark.
     pub text: Option<u32>,
@@ -105,6 +106,181 @@ pub struct Draft {
     pub contain: bool,
     /// The background as it came in, before it was framed, so it can be framed again.
     pub background_source: Option<Picture>,
+    /// The file name of the saved theme this draft was opened from. Saving replaces that file, even under a
+    /// new name; `None` saves under a file named after the theme.
+    pub file_id: Option<String>,
+    /// Darkening, panels, gradient, particles and sounds.
+    pub extras: Extras,
+}
+
+/// A figure on the Play page: its picture and where it stands (`mako_mods::LauncherFigure`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct PlacedFigure {
+    pub picture: Picture,
+    /// Centre, as fractions of the Play area.
+    pub x: f32,
+    pub y: f32,
+    /// Height as a fraction of the Play area's height.
+    pub height: f32,
+    pub opacity: f32,
+    pub flip: bool,
+}
+
+/// How far a figure's centre may go past the edges (it can stand partly outside).
+const FIGURE_REACH: (f32, f32) = (
+    -mako_mods::FIGURE_OVERHANG,
+    1.0 + mako_mods::FIGURE_OVERHANG,
+);
+
+impl PlacedFigure {
+    /// A new figure standing on the bottom edge, right of the middle.
+    pub fn new(picture: Picture) -> Self {
+        Self {
+            picture,
+            x: 0.78,
+            y: 0.66,
+            height: 0.6,
+            opacity: 1.0,
+            flip: false,
+        }
+    }
+
+    /// Moves the centre, kept within reach of the area.
+    pub fn place(&mut self, x: f32, y: f32) {
+        self.x = x.clamp(FIGURE_REACH.0, FIGURE_REACH.1);
+        self.y = y.clamp(FIGURE_REACH.0, FIGURE_REACH.1);
+    }
+
+    pub fn resize(&mut self, height: f32) {
+        self.height = height.clamp(MIN_FIGURE_HEIGHT, MAX_FIGURE_HEIGHT);
+    }
+}
+
+/// The particle kinds the studio offers, in its order. "None" is no particles.
+pub const PARTICLE_KINDS: [ParticleKind; 6] = [
+    ParticleKind::None,
+    ParticleKind::Petals,
+    ParticleKind::Snow,
+    ParticleKind::Stars,
+    ParticleKind::Lilies,
+    ParticleKind::Bubbles,
+];
+/// The particle count when the theme does not say.
+pub const DEFAULT_DENSITY: u16 = 60;
+
+/// A theme's sounds, one slot each in the studio.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SoundSlot {
+    Click,
+    Hover,
+    Launch,
+}
+
+impl SoundSlot {
+    pub const ALL: [Self; 3] = [Self::Click, Self::Hover, Self::Launch];
+
+    pub fn from_index(index: i32) -> Option<Self> {
+        usize::try_from(index)
+            .ok()
+            .and_then(|index| Self::ALL.get(index))
+            .copied()
+    }
+
+    const fn stem(self) -> &'static str {
+        match self {
+            Self::Click => "click",
+            Self::Hover => "hover",
+            Self::Launch => "launch",
+        }
+    }
+}
+
+/// The controls beyond pictures and colours. `None` leaves a value to the launcher.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Extras {
+    /// How much the picture is darkened, 0 to 1.
+    pub dim: Option<f32>,
+    /// How see-through the panels are, 0 to 1 (1 is solid).
+    pub panel_opacity: Option<f32>,
+    /// From, to and angle in degrees: a gradient over the window colour.
+    pub gradient: Option<(u32, u32, f32)>,
+    /// Drifting particles over the window.
+    pub particles: Option<LauncherParticles>,
+    /// Click, hover and launch sounds (`Picture` holds any asset: its name, source and bytes).
+    pub sounds: [Option<Picture>; 3],
+}
+
+impl Extras {
+    pub fn sound(&self, slot: SoundSlot) -> Option<&Picture> {
+        self.sounds[slot as usize].as_ref()
+    }
+
+    pub fn set_sound(&mut self, slot: SoundSlot, sound: Option<Picture>) {
+        self.sounds[slot as usize] = sound;
+    }
+}
+
+/// Reads a sound for `slot` from a typed path: an OGG or WAV file up to 2 MB, checked by its content. Call off
+/// the main thread.
+pub fn load_sound(input: &str, home: Option<&Path>, slot: SoundSlot) -> Result<Picture, String> {
+    const TAKES: &str = "an OGG or WAV sound";
+    if input.trim().is_empty() {
+        return Err(format!("Type the path of {TAKES}."));
+    }
+    let path = expand_path(input, home);
+    let extension = path
+        .extension()
+        .and_then(|extension| extension.to_str())
+        .map(str::to_ascii_lowercase)
+        .filter(|extension| AssetKind::Sound.extensions().contains(&extension.as_str()))
+        .ok_or_else(|| format!("Pick {TAKES}."))?;
+    let meta = fs::metadata(&path)
+        .ok()
+        .filter(fs::Metadata::is_file)
+        .ok_or("There is no file at that path.")?;
+    if meta.len() > AssetKind::Sound.max_bytes() {
+        return Err("That sound is larger than 2 MB.".into());
+    }
+    let bytes = fs::read(&path).map_err(|_| "That file could not be read.".to_string())?;
+    if !sound_matches(&bytes, &extension) {
+        return Err(format!("That file is not {TAKES}."));
+    }
+    let source = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or("sound")
+        .to_owned();
+    Ok(Picture {
+        asset: format!("{}.{extension}", slot.stem()),
+        source,
+        bytes,
+    })
+}
+
+/// The content is what the extension says: an Ogg stream or a RIFF WAVE file.
+fn sound_matches(bytes: &[u8], extension: &str) -> bool {
+    match extension {
+        "ogg" => bytes.starts_with(b"OggS"),
+        "wav" => bytes.len() >= 12 && bytes.starts_with(b"RIFF") && &bytes[8..12] == b"WAVE",
+        _ => false,
+    }
+}
+
+/// A particle spec from the studio's controls: the kind (an index into `PARTICLE_KINDS`), an optional colour,
+/// the count and the speed, each kept in the format's range. `None` for no particles.
+pub fn particles(
+    kind: usize,
+    color: Option<u32>,
+    density: u16,
+    speed: f32,
+) -> Option<LauncherParticles> {
+    let kind = *PARTICLE_KINDS.get(kind)?;
+    (kind != ParticleKind::None).then(|| LauncherParticles {
+        kind,
+        density: Some(density.min(MAX_PARTICLE_DENSITY)),
+        color,
+        speed: Some(speed.clamp(MIN_PARTICLE_SPEED, MAX_PARTICLE_SPEED)),
+    })
 }
 
 impl Default for Draft {
@@ -114,12 +290,13 @@ impl Default for Draft {
             accent: SWATCHES[0],
             style: DEFAULT_STYLE,
             picture: None,
-            figure: None,
-            figure_left: false,
+            figures: Vec::new(),
             logo: None,
             text: None,
             contain: false,
             background_source: None,
+            file_id: None,
+            extras: Extras::default(),
         }
     }
 }
@@ -309,11 +486,24 @@ pub fn frame_picture(source: &Picture, frame: Frame) -> Result<Picture, String> 
     })
 }
 
+/// The figure height the launcher drew a theme's single `art` at, as a share of the area (scale 1).
+const LEGACY_ART_HEIGHT: f32 = 0.78;
+
+/// The file name of the `index`th figure inside the theme: `figure-1.png` and so on.
+fn figure_asset(index: usize, figure: &PlacedFigure) -> String {
+    let extension = figure
+        .picture
+        .asset
+        .rsplit_once('.')
+        .map_or("png", |(_, extension)| extension);
+    format!("figure-{}.{extension}", index + 1)
+}
+
 impl Draft {
     pub fn slot(&self, slot: Slot) -> Option<&Picture> {
         match slot {
             Slot::Background => self.picture.as_ref(),
-            Slot::Figure => self.figure.as_ref(),
+            Slot::Figure => self.figures.first().map(|figure| &figure.picture),
             Slot::Logo => self.logo.as_ref(),
         }
     }
@@ -324,7 +514,14 @@ impl Draft {
                 self.background_source.clone_from(&picture);
                 self.picture = picture;
             }
-            Slot::Figure => self.figure = picture,
+            // A new figure joins the others; none removes them all.
+            Slot::Figure => match picture {
+                Some(picture) if self.figures.len() < MAX_FIGURES => {
+                    self.figures.push(PlacedFigure::new(picture));
+                }
+                Some(_) => {}
+                None => self.figures.clear(),
+            },
             Slot::Logo => self.logo = picture,
         }
     }
@@ -379,17 +576,51 @@ impl Draft {
                         BackgroundFit::Cover
                     }
                 }),
-                art: self.figure.as_ref().map(|figure| LauncherArt {
-                    file: figure.asset.clone(),
-                    side: if self.figure_left {
+                // Older launchers and games show only one figure: the first, on its side.
+                art: self.figures.first().map(|figure| LauncherArt {
+                    file: figure_asset(0, figure),
+                    side: if figure.x < 0.5 {
                         ArtSide::Left
                     } else {
                         ArtSide::Right
                     },
-                    scale: 1.0,
-                    opacity: 1.0,
+                    scale: (figure.height / LEGACY_ART_HEIGHT)
+                        .clamp(mako_mods::MIN_ART_SCALE, mako_mods::MAX_ART_SCALE),
+                    opacity: figure.opacity,
                 }),
+                figures: self
+                    .figures
+                    .iter()
+                    .enumerate()
+                    .map(|(index, figure)| LauncherFigure {
+                        file: figure_asset(index, figure),
+                        x: figure.x,
+                        y: figure.y,
+                        height: figure.height,
+                        opacity: figure.opacity,
+                        flip: figure.flip,
+                    })
+                    .collect(),
                 logo: self.logo.as_ref().map(|logo| logo.asset.clone()),
+                dim: self.picture.as_ref().and(self.extras.dim),
+                panel_opacity: self.extras.panel_opacity,
+                gradient: self
+                    .extras
+                    .gradient
+                    .map(|(from, to, angle_deg)| LauncherGradient {
+                        from,
+                        to,
+                        angle_deg,
+                    }),
+                particles: self.extras.particles,
+                sounds: LauncherSounds {
+                    click: self.extras.sound(SoundSlot::Click).map(|s| s.asset.clone()),
+                    hover: self.extras.sound(SoundSlot::Hover).map(|s| s.asset.clone()),
+                    launch: self
+                        .extras
+                        .sound(SoundSlot::Launch)
+                        .map(|s| s.asset.clone()),
+                },
                 ..LauncherTheme::default()
             }),
             menu_theme: None,
@@ -444,7 +675,40 @@ impl Draft {
             .min_by(|(_, a), (_, b)| (a.1 - radius).abs().total_cmp(&(b.1 - radius).abs()))
             .map_or(DEFAULT_STYLE, |(index, _)| index);
         let background_picture = picture(Slot::Background, background)?;
+        let sound = |slot: SoundSlot, name: &Option<String>| -> Result<Option<Picture>, String> {
+            let Some(name) = name.as_deref() else {
+                return Ok(None);
+            };
+            let bytes = bundle
+                .asset(name)
+                .map_err(|error| format!("That theme could not be opened: {error}."))?;
+            let extension = name
+                .rsplit_once('.')
+                .map_or("ogg", |(_, extension)| extension)
+                .to_ascii_lowercase();
+            Ok(Some(Picture {
+                asset: format!("{}.{extension}", slot.stem()),
+                source: name.to_owned(),
+                bytes,
+            }))
+        };
+        let extras = Extras {
+            dim: launcher.dim,
+            panel_opacity: launcher.panel_opacity,
+            gradient: launcher
+                .gradient
+                .map(|gradient| (gradient.from, gradient.to, gradient.angle_deg)),
+            particles: launcher
+                .particles
+                .filter(|particles| particles.kind != ParticleKind::None),
+            sounds: [
+                sound(SoundSlot::Click, &launcher.sounds.click)?,
+                sound(SoundSlot::Hover, &launcher.sounds.hover)?,
+                sound(SoundSlot::Launch, &launcher.sounds.launch)?,
+            ],
+        };
         Ok(Self {
+            extras,
             name: theme.name.clone(),
             accent: launcher
                 .palette
@@ -455,14 +719,55 @@ impl Draft {
             background_source: background_picture.clone(),
             picture: background_picture,
             contain: launcher.fit == Some(BackgroundFit::Contain),
-            figure: picture(
-                Slot::Figure,
-                launcher.art.as_ref().map(|art| art.file.as_str()),
-            )?,
-            figure_left: launcher
-                .art
-                .as_ref()
-                .is_some_and(|art| art.side == ArtSide::Left),
+            file_id: path
+                .file_name()
+                .and_then(|name| name.to_str())
+                .filter(|name| mako_mods::active_theme::theme_id_valid(name))
+                .map(str::to_owned),
+            figures: if launcher.figures.is_empty() {
+                // An older theme with one figure: placed where the launcher drew it.
+                match (
+                    &launcher.art,
+                    picture(
+                        Slot::Figure,
+                        launcher.art.as_ref().map(|art| art.file.as_str()),
+                    )?,
+                ) {
+                    (Some(art), Some(picture)) => {
+                        let height = (LEGACY_ART_HEIGHT * art.scale).clamp(MIN_FIGURE_HEIGHT, 1.0);
+                        vec![PlacedFigure {
+                            picture,
+                            x: if art.side == ArtSide::Left {
+                                0.15
+                            } else {
+                                0.85
+                            },
+                            y: 1.0 - height / 2.0,
+                            height,
+                            opacity: art.opacity,
+                            flip: false,
+                        }]
+                    }
+                    _ => Vec::new(),
+                }
+            } else {
+                launcher
+                    .figures
+                    .iter()
+                    .map(|figure| {
+                        let picture = picture(Slot::Figure, Some(figure.file.as_str()))?
+                            .ok_or("A figure in that theme could not be read.")?;
+                        Ok(PlacedFigure {
+                            picture,
+                            x: figure.x,
+                            y: figure.y,
+                            height: figure.height,
+                            opacity: figure.opacity,
+                            flip: figure.flip,
+                        })
+                    })
+                    .collect::<Result<_, String>>()?
+            },
             logo: picture(Slot::Logo, launcher.logo.as_deref())?,
             text: launcher.palette.picture_text,
         })
@@ -470,11 +775,15 @@ impl Draft {
 
     /// The `.makotheme` file, checked by reading it back the way the launcher and the game do.
     pub fn file(&self) -> Result<(Vec<u8>, ThemeBundle), String> {
-        let assets: BTreeMap<String, Vec<u8>> = Slot::ALL
+        let mut assets: BTreeMap<String, Vec<u8>> = [Slot::Background, Slot::Logo]
             .into_iter()
             .filter_map(|slot| self.slot(slot))
-            .map(|picture| (picture.asset.clone(), picture.bytes.clone()))
+            .chain(self.extras.sounds.iter().flatten())
+            .map(|asset| (asset.asset.clone(), asset.bytes.clone()))
             .collect();
+        for (index, figure) in self.figures.iter().enumerate() {
+            assets.insert(figure_asset(index, figure), figure.picture.bytes.clone());
+        }
         let bytes = self
             .theme()
             .to_file_bytes_with_assets(&assets)
@@ -490,6 +799,86 @@ impl Draft {
 mod tests {
     use super::*;
     use std::io::Cursor;
+
+    #[test]
+    fn sounds_are_checked_by_content() {
+        let dir = tempfile::tempdir().unwrap();
+        let ogg = dir.path().join("pop.ogg");
+        fs::write(&ogg, b"OggS\0\x02rest").unwrap();
+        let sound = load_sound(ogg.to_str().unwrap(), None, SoundSlot::Hover).unwrap();
+        assert_eq!(
+            (sound.asset.as_str(), sound.source.as_str()),
+            ("hover.ogg", "pop.ogg")
+        );
+        let wav = dir.path().join("go.wav");
+        fs::write(&wav, b"RIFF\0\0\0\0WAVEfmt ").unwrap();
+        assert_eq!(
+            load_sound(wav.to_str().unwrap(), None, SoundSlot::Launch)
+                .unwrap()
+                .asset,
+            "launch.wav"
+        );
+        let fake = dir.path().join("fake.ogg");
+        fs::write(&fake, b"RIFF\0\0\0\0WAVE").unwrap();
+        assert!(load_sound(fake.to_str().unwrap(), None, SoundSlot::Click).is_err());
+        let mp3 = dir.path().join("a.mp3");
+        fs::write(&mp3, b"ID3").unwrap();
+        assert!(load_sound(mp3.to_str().unwrap(), None, SoundSlot::Click).is_err());
+    }
+
+    #[test]
+    fn particle_controls_stay_in_range() {
+        assert_eq!(particles(0, None, 50, 1.0), None);
+        assert_eq!(particles(99, None, 50, 1.0), None);
+        let snow = particles(2, Some(0xffffff), 999, 9.0).unwrap();
+        assert_eq!(snow.kind, ParticleKind::Snow);
+        assert_eq!(snow.density, Some(MAX_PARTICLE_DENSITY));
+        assert_eq!(snow.speed, Some(MAX_PARTICLE_SPEED));
+        assert_eq!(snow.color, Some(0xffffff));
+    }
+
+    #[test]
+    fn the_extras_survive_a_save_and_reopen() {
+        let mut draft = Draft {
+            name: "Extras".into(),
+            picture: Some(Picture {
+                asset: "background.png".into(),
+                source: "sky.png".into(),
+                bytes: png(),
+            }),
+            ..Draft::default()
+        };
+        draft.extras = Extras {
+            dim: Some(0.4),
+            panel_opacity: Some(0.7),
+            gradient: Some((0x203a5c, 0x07090d, 90.0)),
+            particles: particles(1, None, 80, 1.5),
+            sounds: [
+                Some(Picture {
+                    asset: "click.ogg".into(),
+                    source: "tick.ogg".into(),
+                    bytes: b"OggS-click".to_vec(),
+                }),
+                None,
+                None,
+            ],
+        };
+        let (bytes, _) = draft.file().unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("extras.makotheme");
+        fs::write(&path, bytes).unwrap();
+        let opened = Draft::from_file(&path).unwrap();
+        assert_eq!(opened.extras.dim, Some(0.4));
+        assert_eq!(opened.extras.panel_opacity, Some(0.7));
+        assert_eq!(opened.extras.gradient, Some((0x203a5c, 0x07090d, 90.0)));
+        assert_eq!(opened.extras.particles, particles(1, None, 80, 1.5));
+        let click = opened.extras.sound(SoundSlot::Click).unwrap();
+        assert_eq!(
+            (click.asset.as_str(), click.bytes.as_slice()),
+            ("click.ogg", &b"OggS-click"[..])
+        );
+        assert!(opened.extras.sound(SoundSlot::Hover).is_none());
+    }
 
     #[test]
     fn the_frame_stays_inside_the_picture_and_keeps_the_window_shape() {
@@ -611,16 +1000,24 @@ mod tests {
                 source: "sky.png".into(),
                 bytes: png(),
             }),
-            figure: Some(Picture {
-                asset: "figure.png".into(),
-                source: "me.png".into(),
-                bytes: png(),
-            }),
-            figure_left: true,
+            figures: vec![PlacedFigure {
+                picture: Picture {
+                    asset: "figure.png".into(),
+                    source: "me.png".into(),
+                    bytes: png(),
+                },
+                x: 0.2,
+                y: 0.4,
+                height: 0.5,
+                opacity: 0.8,
+                flip: true,
+            }],
             logo: None,
             text: Some(TEXT_DARK),
             contain: true,
             background_source: None,
+            file_id: None,
+            extras: Extras::default(),
         };
         let (bytes, _) = draft.file().unwrap();
         let dir = tempfile::tempdir().unwrap();
@@ -630,13 +1027,77 @@ mod tests {
         assert_eq!(opened.name, "Night");
         assert_eq!(opened.accent, 0xe0508a);
         assert_eq!(opened.style, 2);
-        assert!(opened.figure_left);
+        assert_eq!(opened.figures.len(), 1);
+        let figure = &opened.figures[0];
+        assert!(
+            figure.flip && (figure.x - 0.2).abs() < 1e-6 && (figure.opacity - 0.8).abs() < 1e-6
+        );
         assert_eq!(opened.text, Some(TEXT_DARK));
         assert!(opened.contain);
+        assert_eq!(opened.file_id.as_deref(), Some("night.makotheme"));
         assert_eq!(opened.background_source, opened.picture);
         assert_eq!(opened.picture.unwrap().asset, "background.png");
-        assert!(opened.figure.is_some() && opened.logo.is_none());
+        assert!(opened.logo.is_none());
         assert!(Draft::from_file(&dir.path().join("missing.makotheme")).is_err());
+    }
+
+    #[test]
+    fn an_older_theme_with_one_art_opens_as_one_placed_figure() {
+        let theme = ModTheme {
+            name: "Old".into(),
+            author: None,
+            description: None,
+            tags: Vec::new(),
+            launcher: Some(LauncherTheme {
+                art: Some(LauncherArt {
+                    file: "girl.png".into(),
+                    side: ArtSide::Left,
+                    scale: 1.0,
+                    opacity: 0.9,
+                }),
+                ..LauncherTheme::default()
+            }),
+            menu_theme: None,
+            wallpaper: None,
+            accent: None,
+            panel_opacity: None,
+            crosshair: None,
+            hud: None,
+        };
+        let assets = BTreeMap::from([("girl.png".to_owned(), png())]);
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("old.makotheme");
+        fs::write(&path, theme.to_file_bytes_with_assets(&assets).unwrap()).unwrap();
+        let draft = Draft::from_file(&path).unwrap();
+        assert_eq!(draft.figures.len(), 1);
+        let figure = &draft.figures[0];
+        assert!(figure.x < 0.5 && (figure.height - 0.78).abs() < 1e-6);
+        assert!(
+            (figure.y + figure.height / 2.0 - 1.0).abs() < 1e-6,
+            "stands on the bottom"
+        );
+    }
+
+    #[test]
+    fn figures_are_added_up_to_the_limit_and_kept_in_reach() {
+        let mut draft = Draft::default();
+        let picture = Picture {
+            asset: "figure.png".into(),
+            source: "a.png".into(),
+            bytes: png(),
+        };
+        for _ in 0..MAX_FIGURES + 2 {
+            draft.set_slot(Slot::Figure, Some(picture.clone()));
+        }
+        assert_eq!(draft.figures.len(), MAX_FIGURES);
+        let figure = &mut draft.figures[0];
+        figure.place(9.0, -9.0);
+        assert_eq!((figure.x, figure.y), (1.5, -0.5));
+        figure.resize(0.0);
+        assert_eq!(figure.height, MIN_FIGURE_HEIGHT);
+        draft.file().unwrap();
+        draft.set_slot(Slot::Figure, None);
+        assert!(draft.figures.is_empty());
     }
 
     #[test]
@@ -659,12 +1120,11 @@ mod tests {
                 source: "sunset.png".into(),
                 bytes: png(),
             }),
-            figure: Some(Picture {
+            figures: vec![PlacedFigure::new(Picture {
                 asset: "figure.png".into(),
                 source: "diver.png".into(),
                 bytes: png(),
-            }),
-            figure_left: true,
+            })],
             logo: Some(Picture {
                 asset: "logo.png".into(),
                 source: "mark.png".into(),
@@ -673,6 +1133,8 @@ mod tests {
             text: Some(TEXT_DARK),
             contain: false,
             background_source: None,
+            file_id: None,
+            extras: Extras::default(),
         };
         let (bytes, bundle) = draft.file().unwrap();
         let theme = ModTheme::from_file_bytes(&bytes).unwrap();
@@ -689,11 +1151,17 @@ mod tests {
             })
         );
         assert_eq!(bundle.asset("background.png").unwrap(), png());
+        // The first figure is also the single art older launchers read; it stands right of the middle.
         let art = launcher.art.as_ref().unwrap();
-        assert_eq!((art.file.as_str(), art.side), ("figure.png", ArtSide::Left));
+        assert_eq!(
+            (art.file.as_str(), art.side),
+            ("figure-1.png", ArtSide::Right)
+        );
+        assert_eq!(launcher.figures.len(), 1);
+        assert_eq!(launcher.figures[0].file, "figure-1.png");
         assert_eq!(launcher.logo.as_deref(), Some("logo.png"));
         assert_eq!(launcher.palette.picture_text, Some(TEXT_DARK));
-        assert_eq!(bundle.asset("figure.png").unwrap(), png());
+        assert_eq!(bundle.asset("figure-1.png").unwrap(), png());
         assert_eq!(bundle.asset("logo.png").unwrap(), png());
     }
 

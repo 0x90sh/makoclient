@@ -21,7 +21,7 @@ static OPENED: Mutex<Option<Child>> = Mutex::new(None);
 
 /// Starts the studio window from the launcher. False when no process could be started; the caller then opens
 /// the studio inside its own window.
-pub fn open() -> bool {
+pub fn open(theme: Option<&std::path::Path>) -> bool {
     let Ok(mut opened) = OPENED.lock() else {
         return false;
     };
@@ -34,8 +34,12 @@ pub fn open() -> bool {
     let Ok(exe) = std::env::current_exe() else {
         return false;
     };
-    match Command::new(exe)
-        .arg(FLAG)
+    let mut command = Command::new(exe);
+    command.arg(FLAG);
+    if let Some(theme) = theme {
+        command.arg(THEME_FLAG).arg(theme);
+    }
+    match command
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
