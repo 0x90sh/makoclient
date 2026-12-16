@@ -19,6 +19,7 @@ mod motion_blur;
 mod nick;
 mod old_animations;
 mod paths;
+pub mod picture_meta;
 mod sneak;
 mod sprint;
 mod stopwatch;

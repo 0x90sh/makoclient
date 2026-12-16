@@ -496,6 +496,15 @@ fn apply(app: &AppWindow, model: &Model) {
 }
 
 /// A fixed state for `--screenshot --page play --state <name>`.
+/// Shows the release badge (BETA before 1.0) as the real top bar does, for screenshots of any page.
+pub fn show_env_badge(app: &AppWindow) {
+    if let Some((badge, dev)) = accounts::env_badge(crate::VERSION, false) {
+        let state = app.global::<AccountState>();
+        state.set_env_badge(badge.into());
+        state.set_env_dev(dev);
+    }
+}
+
 pub fn fixture(app: &AppWindow, name: &str) -> Result<()> {
     use mako_launcher_core::account::Phase as AccountPhase;
     use mako_launcher_core::beta;

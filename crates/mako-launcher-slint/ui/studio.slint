@@ -151,8 +151,11 @@ component Preview inherits Rectangle {
         source: ThemeArt.background;
         image-fit: ImageFit.cover;
     }
+    // The top bar's dark glass, as on the real window.
     if root.other-page && ThemeArt.has-background: Rectangle {
-        background: (ThemeArt.main-dark ? white : black).with-alpha(ThemeArt.main-scrim);
+        y: 0;
+        height: root.bar;
+        background: black.with-alpha(1 - (1 - ThemeArt.bar-glass) * (1 - ThemeArt.bar-scrim));
     }
 
     // Top bar.

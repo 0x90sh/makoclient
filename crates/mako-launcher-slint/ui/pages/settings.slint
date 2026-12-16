@@ -1,4 +1,4 @@
-import { Theme, ThemeArt, UiSound, Tip } from "../theme.slint";
+import { Theme, ThemeArt, UiSound, Tip, Shade } from "../theme.slint";
 import { ImportList, ImportState, DialogButton, LinkAction } from "import.slint";
 import { QuickSetupState } from "quick_setup.slint";
 import { UpdateState, PillKind } from "../updates.slint";
@@ -595,7 +595,7 @@ component Select inherits Rectangle {
             touch.focus-key();
         }
     }
-    width: 14 * Theme.rem;
+    width: 18 * Theme.rem;
     height: 2.25 * Theme.rem;
     background: Theme.bg;
     border-radius: Theme.radius;
@@ -722,18 +722,20 @@ export component Choice inherits Rectangle {
     in property <[string]> options;
     in property <int> current;
     callback picked(int);
-    width: root.options.length <= 4 ? segmented.width : select.width;
+    // Up to three short choices side by side; more, or long ones, in a list.
+    property <bool> side-by-side: root.options.length <= 3 && segmented.width <= 24 * Theme.rem;
+    width: root.side-by-side ? segmented.width : select.width;
     height: 2.25 * Theme.rem;
 
     segmented := Segmented {
-        visible: root.options.length <= 4;
+        visible: root.side-by-side;
         options: root.options;
         current: root.current;
         picked(index) => { root.picked(index); }
     }
 
     select := Select {
-        visible: root.options.length > 4;
+        visible: !root.side-by-side;
         options: root.options;
         current: root.current;
         picked(index) => { root.picked(index); }
@@ -860,13 +862,24 @@ component Section inherits Rectangle {
     stack := VerticalLayout {
         spacing: 0.625 * Theme.rem;
 
-        Text {
-            text: root.title;
-            color: ThemeArt.main.muted;
-            font-size: 0.8125 * Theme.rem;
-            font-weight: Theme.semibold;
-            height: 1.25 * Theme.rem;
-            horizontal-alignment: left;
+        HorizontalLayout {
+            alignment: start;
+
+            Shade {
+                dark: ThemeArt.main-dark;
+                strength: ThemeArt.main-scrim;
+                pad-y: 0.125 * Theme.rem;
+                inset: true;
+
+                Text {
+                    text: root.title;
+                    color: ThemeArt.main.muted;
+                    font-size: 0.8125 * Theme.rem;
+                    font-weight: Theme.semibold;
+                    height: 1.25 * Theme.rem;
+                    horizontal-alignment: left;
+                }
+            }
         }
 
         Box {
@@ -976,15 +989,22 @@ export component SettingsPage inherits Rectangle {
         Rectangle {
             height: 2.75 * Theme.rem;
 
-            Text {
+            Shade {
                 x: -1px;
+                width: self.preferred-width;
                 height: parent.height;
-                text: "Settings";
-                color: ThemeArt.header.text;
-                font-family: Theme.brand-font;
-                font-size: 1.75 * Theme.rem;
-                font-weight: Theme.semibold;
-                vertical-alignment: center;
+                dark: ThemeArt.header-dark;
+                strength: ThemeArt.header-scrim;
+                pad-y: 0px;
+
+                Text {
+                    text: "Settings";
+                    color: ThemeArt.header.text;
+                    font-family: Theme.brand-font;
+                    font-size: 1.75 * Theme.rem;
+                    font-weight: Theme.semibold;
+                    vertical-alignment: center;
+                }
             }
 
             Text {
@@ -1006,75 +1026,91 @@ export component SettingsPage inherits Rectangle {
             spacing: root.gap;
             alignment: start;
 
-            VerticalLayout {
+            Rectangle {
                 width: 12.5 * Theme.rem;
-                alignment: start;
-                spacing: 2px;
-                accessible-role: tab-list;
-                accessible-label: "Settings sections";
 
-                MenuItem {
-                    label: "Game";
-                    icon: "M6 8h12a4 4 0 0 1 4 4v1a3 3 0 0 1-5.4 1.8L15.5 13h-7l-1.1 1.8A3 3 0 0 1 2 13v-1a4 4 0 0 1 4-4zM8 10v2M7 11h2M16 11h.01M18 10h.01";
-                    active: SettingsState.section == 0;
-                    wanted: root.menu-focus == 0;
-                    clicked => { SettingsState.section = 0; }
-                    step(delta) => { root.menu-step(0, delta); }
-                    taken => { root.menu-focus = -1; }
+                // A small shade around the menu when the picture behind it is too busy (`Shade`).
+                Rectangle {
+                    x: -0.5 * Theme.rem;
+                    y: -0.5 * Theme.rem;
+                    width: parent.width + Theme.rem;
+                    height: menu.preferred-height + Theme.rem;
+                    visible: ThemeArt.behind && ThemeArt.side-scrim > 0.01;
+                    background: (ThemeArt.side-dark ? white : black).with-alpha(min(0.6, ThemeArt.side-scrim));
+                    border-radius: Theme.radius + 0.25 * Theme.rem;
                 }
-                MenuItem {
-                    label: "Performance";
-                    icon: "M13 2 4 14h7l-1 8 9-12h-7Z";
-                    active: SettingsState.section == 1;
-                    wanted: root.menu-focus == 1;
-                    clicked => { SettingsState.section = 1; }
-                    step(delta) => { root.menu-step(1, delta); }
-                    taken => { root.menu-focus = -1; }
-                }
-                MenuItem {
-                    label: "Appearance";
-                    icon: "M12 3a9 9 0 1 0 0 18c1.5 0 2-1 1.5-2-.6-1.2.2-2.5 1.6-2.5H17a4 4 0 0 0 4-4c0-5-4-9.5-9-9.5zM7.5 11h.01M10 7.5h.01M14.5 7.5h.01";
-                    active: SettingsState.section == 6;
-                    wanted: root.menu-focus == 2;
-                    clicked => { SettingsState.section = 6; }
-                    step(delta) => { root.menu-step(2, delta); }
-                    taken => { root.menu-focus = -1; }
-                }
-                MenuItem {
-                    label: "Privacy";
-                    icon: "M12 3 5 6v5c0 4.5 3 8 7 10 4-2 7-5.5 7-10V6Z";
-                    active: SettingsState.section == 2;
-                    wanted: root.menu-focus == 3;
-                    clicked => { SettingsState.section = 2; }
-                    step(delta) => { root.menu-step(3, delta); }
-                    taken => { root.menu-focus = -1; }
-                }
-                MenuItem {
-                    label: "Updates";
-                    icon: "M12 3v12m-5-5 5 5 5-5M4 21h16";
-                    active: SettingsState.section == 3;
-                    wanted: root.menu-focus == 4;
-                    clicked => { SettingsState.section = 3; }
-                    step(delta) => { root.menu-step(4, delta); }
-                    taken => { root.menu-focus = -1; }
-                }
-                MenuItem {
-                    label: "Import";
-                    icon: "M4 8h13m-4-4 4 4-4 4M20 16H7m4-4-4 4 4 4";
-                    active: SettingsState.section == 4;
-                    wanted: root.menu-focus == 5;
-                    clicked => { SettingsState.section = 4; }
-                    step(delta) => { root.menu-step(5, delta); }
-                    taken => { root.menu-focus = -1; }
-                }
-                MenuItem {
-                    label: "About";
-                    icon: "M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0M12 11v6M12 7h.01";
-                    active: SettingsState.section == 5;
-                    wanted: root.menu-focus == 6;
-                    clicked => { SettingsState.section = 5; }
-                    step(delta) => { root.menu-step(6, delta); }
-                    taken => { root.menu-focus = -1; }
+
+                menu := VerticalLayout {
+                    y: 0;
+                    width: 12.5 * Theme.rem;
+                    height: self.preferred-height;
+                    spacing: 2px;
+                    accessible-role: tab-list;
+                    accessible-label: "Settings sections";
+
+                    MenuItem {
+                        label: "Game";
+                        icon: "M6 8h12a4 4 0 0 1 4 4v1a3 3 0 0 1-5.4 1.8L15.5 13h-7l-1.1 1.8A3 3 0 0 1 2 13v-1a4 4 0 0 1 4-4zM8 10v2M7 11h2M16 11h.01M18 10h.01";
+                        active: SettingsState.section == 0;
+                        wanted: root.menu-focus == 0;
+                        clicked => { SettingsState.section = 0; }
+                        step(delta) => { root.menu-step(0, delta); }
+                        taken => { root.menu-focus = -1; }
+                    }
+                    MenuItem {
+                        label: "Performance";
+                        icon: "M13 2 4 14h7l-1 8 9-12h-7Z";
+                        active: SettingsState.section == 1;
+                        wanted: root.menu-focus == 1;
+                        clicked => { SettingsState.section = 1; }
+                        step(delta) => { root.menu-step(1, delta); }
+                        taken => { root.menu-focus = -1; }
+                    }
+                    MenuItem {
+                        label: "Appearance";
+                        icon: "M12 3a9 9 0 1 0 0 18c1.5 0 2-1 1.5-2-.6-1.2.2-2.5 1.6-2.5H17a4 4 0 0 0 4-4c0-5-4-9.5-9-9.5zM7.5 11h.01M10 7.5h.01M14.5 7.5h.01";
+                        active: SettingsState.section == 6;
+                        wanted: root.menu-focus == 2;
+                        clicked => { SettingsState.section = 6; }
+                        step(delta) => { root.menu-step(2, delta); }
+                        taken => { root.menu-focus = -1; }
+                    }
+                    MenuItem {
+                        label: "Privacy";
+                        icon: "M12 3 5 6v5c0 4.5 3 8 7 10 4-2 7-5.5 7-10V6Z";
+                        active: SettingsState.section == 2;
+                        wanted: root.menu-focus == 3;
+                        clicked => { SettingsState.section = 2; }
+                        step(delta) => { root.menu-step(3, delta); }
+                        taken => { root.menu-focus = -1; }
+                    }
+                    MenuItem {
+                        label: "Updates";
+                        icon: "M12 3v12m-5-5 5 5 5-5M4 21h16";
+                        active: SettingsState.section == 3;
+                        wanted: root.menu-focus == 4;
+                        clicked => { SettingsState.section = 3; }
+                        step(delta) => { root.menu-step(4, delta); }
+                        taken => { root.menu-focus = -1; }
+                    }
+                    MenuItem {
+                        label: "Import";
+                        icon: "M4 8h13m-4-4 4 4-4 4M20 16H7m4-4-4 4 4 4";
+                        active: SettingsState.section == 4;
+                        wanted: root.menu-focus == 5;
+                        clicked => { SettingsState.section = 4; }
+                        step(delta) => { root.menu-step(5, delta); }
+                        taken => { root.menu-focus = -1; }
+                    }
+                    MenuItem {
+                        label: "About";
+                        icon: "M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0M12 11v6M12 7h.01";
+                        active: SettingsState.section == 5;
+                        wanted: root.menu-focus == 6;
+                        clicked => { SettingsState.section = 5; }
+                        step(delta) => { root.menu-step(6, delta); }
+                        taken => { root.menu-focus = -1; }
+                    }
                 }
             }
 

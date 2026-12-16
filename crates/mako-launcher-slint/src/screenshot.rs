@@ -99,6 +99,7 @@ pub fn run(args: &crate::ScreenshotArgs) -> Result<()> {
 
     let app = new_app()?;
     app.set_page(page);
+    crate::pages::show_env_badge(&app);
     if let Some(state) = state.or_else(|| crate::pages::default_state(page)) {
         crate::pages::fixture(&app, page, state)?;
     }

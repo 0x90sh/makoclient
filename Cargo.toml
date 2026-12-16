@@ -46,6 +46,7 @@ jiff = { version = "0.2", default-features = false, features = ["std", "tz-syste
 log = "0.4"
 lewton = "0.10"
 mimalloc = { version = "0.1", default-features = false }
+libmimalloc-sys = { version = "0.1", default-features = false, features = ["extended"] }
 png = "0.18"
 pollster = "0.4"
 profiling = "1"
