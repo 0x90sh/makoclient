@@ -22,6 +22,7 @@ use mako_protocol::v774::play::serverbound::{
 use mako_protocol::v774::slot::clientbound::MerchantOffers;
 use mako_protocol::v774::slot::{DataComponent, HolderSet, Slot};
 use mako_render::{Renderer, Ui, Weight, rgb, rgba};
+use mako_world_v774::lectern_ui;
 use mako_world_v774::menu_click::Layout;
 use mako_world_v774::menu_pointer::{ClickOp, MenuPointer, NO_SLOT, build_click, hashed_slot};
 use mako_world_v774::merchant_ui::{
@@ -605,6 +606,8 @@ struct Frame {
     /// The first main inventory slot; the hotbar sits 58 lower.
     inventory: (f32, f32),
     inventory_label: bool,
+    /// A fixed distance from the top of the window instead of centring (the book screens).
+    top: Option<f32>,
 }
 
 const fn frame(background: Background, title: Title) -> Frame {
@@ -615,9 +618,12 @@ const fn frame(background: Background, title: Title) -> Frame {
         title,
         inventory: (8.0, 84.0),
         inventory_label: true,
+        top: None,
     }
 }
 
+/// The book screens sit two pixels below the top of the window.
+const LECTERN_TOP: f32 = 2.0;
 const LEFT: Title = Title::At(8.0, 6.0);
 const CENTERED: Title = Title::Centered(6.0);
 
@@ -664,7 +670,14 @@ fn frame_of(kind: MenuKind) -> Option<Frame> {
             inventory: (108.0, 84.0),
             ..frame(Background::Villager, Title::Hidden)
         },
-        MenuKind::Crafting | MenuKind::Lectern => return None,
+        MenuKind::Lectern => Frame {
+            width: 192.0,
+            height: 192.0,
+            top: Some(LECTERN_TOP),
+            inventory_label: false,
+            ..frame(Background::Villager, Title::Hidden)
+        },
+        MenuKind::Crafting => return None,
     })
 }
 
@@ -723,7 +736,9 @@ fn slot_pos(kind: MenuKind, frame: &Frame, menu: usize) -> Option<(f32, f32)> {
 fn origin(frame: &Frame, size: (f32, f32)) -> (f32, f32) {
     (
         ((size.0 - frame.width) / 2.0).floor(),
-        ((size.1 - frame.height) / 2.0).floor(),
+        frame
+            .top
+            .unwrap_or_else(|| ((size.1 - frame.height) / 2.0).floor()),
     )
 }
 
@@ -820,6 +835,8 @@ pub struct ContainerScreen {
     stonecutter_input: Option<i32>,
     stonecutter_list: Vec<(i32, i32)>,
     stonecutter_row: usize,
+    lectern_page: Option<(usize, usize)>,
+    lectern_text: String,
     trades: TradeList,
     trade_count: usize,
     trade_icons: Vec<[SlotIcon; 3]>,
@@ -870,6 +887,41 @@ fn flat_text(tag: &mako_protocol::v774::nbt::Nbt, language: &HashMap<String, Str
         .collect()
 }
 
+/// The text of one page of a written book, empty when the stack is no book.
+fn book_page_text(book: &Slot, page: usize, language: &HashMap<String, String>) -> String {
+    book.added
+        .iter()
+        .find_map(|component| match component {
+            DataComponent::WrittenBookContent(content) => content.pages.get(page),
+            _ => None,
+        })
+        .map(|page| flat_text(page.filtered.as_ref().unwrap_or(&page.raw), language))
+        .unwrap_or_default()
+}
+
+/// Splits `text` into lines of at most `width` characters at spaces, without allocating copies.
+fn wrap_words(text: &str, width: usize) -> impl Iterator<Item = &str> {
+    let mut rest = text;
+    std::iter::from_fn(move || {
+        let trimmed = rest.trim_start_matches(' ');
+        if trimmed.is_empty() {
+            return None;
+        }
+        let line = trimmed.split('\n').next().unwrap_or("");
+        let mut cut = line.len();
+        if line.chars().count() > width {
+            let limit = line
+                .char_indices()
+                .nth(width)
+                .map_or(line.len(), |(i, _)| i);
+            cut = line[..limit].rfind(' ').filter(|&i| i > 0).unwrap_or(limit);
+        }
+        let (head, tail) = trimmed.split_at(cut);
+        rest = tail.strip_prefix('\n').unwrap_or(tail);
+        Some(head)
+    })
+}
+
 fn custom_name(slot: &Slot, language: &HashMap<String, String>) -> Option<String> {
     slot.added.iter().find_map(|component| match component {
         DataComponent::CustomName(name) => Some(flat_text(name, language)),
@@ -903,6 +955,8 @@ impl ContainerScreen {
             stonecutter_input: None,
             stonecutter_list: Vec::new(),
             stonecutter_row: 0,
+            lectern_page: None,
+            lectern_text: String::new(),
             trades: TradeList::default(),
             trade_count: 0,
             trade_icons: Vec::new(),
@@ -1074,6 +1128,8 @@ impl ContainerScreen {
         self.stonecutter_list.clear();
         self.stonecutter_row = 0;
         self.trades = TradeList::default();
+        self.lectern_page = None;
+        self.lectern_text.clear();
         self.trade_count = 0;
         self.trade_icons.clear();
         self.scrolling = false;
@@ -1143,6 +1199,15 @@ impl ContainerScreen {
                     custom_name(&first, language).unwrap_or_else(|| self.default_name.clone());
                 self.name_focused = true;
                 Some(self.rename())
+            }
+            MenuKind::Lectern => {
+                let page = Self::property(inventory, 0).max(0) as usize;
+                let key = (page, first.count as usize);
+                if self.lectern_page != Some(key) {
+                    self.lectern_page = Some(key);
+                    self.lectern_text = book_page_text(&first, page, language);
+                }
+                None
             }
             MenuKind::Stonecutter => {
                 let input = (!first.is_empty()).then_some(first.item_id);
@@ -1571,6 +1636,40 @@ impl ContainerScreen {
                     );
                 }
             }
+            MenuKind::Lectern => {
+                let page = Self::property(inventory, 0).max(0) as usize;
+                let pages = inventory.menu_slot(0).map_or(0, lectern_ui::page_count);
+                let mut y = 30.0;
+                for line in wrap_words(&self.lectern_text, 24) {
+                    ui.text(
+                        left + 36.0,
+                        top + y,
+                        line,
+                        8.0,
+                        Weight::Regular,
+                        rgb(0x202020),
+                    );
+                    y += 9.0;
+                }
+                let button = |ui: &mut Ui, label: &str, x: f32, y: f32, w: f32, h: f32| {
+                    ui.rect(left + x, top + y, w, h, rgb(0x6c6c6c), 0.0);
+                    ui.text(
+                        left + x + 3.0,
+                        top + y + 2.0,
+                        label,
+                        8.0,
+                        Weight::Regular,
+                        rgb(0xffffff),
+                    );
+                };
+                if page > 0 {
+                    button(ui, "<", 96.0 - 53.0, 159.0 - LECTERN_TOP, 23.0, 13.0);
+                }
+                if page + 1 < pages {
+                    button(ui, ">", 96.0 + 20.0, 159.0 - LECTERN_TOP, 23.0, 13.0);
+                }
+                button(ui, "Take Book", 96.0 + 2.0, 196.0 - LECTERN_TOP, 98.0, 20.0);
+            }
             MenuKind::Merchant => {
                 for row in 0..VISIBLE {
                     let index = self.trades.first + row;
@@ -1845,6 +1944,19 @@ impl ContainerScreen {
                         }
                         return true;
                     }
+                }
+                false
+            }
+            MenuKind::Lectern => {
+                let point = (local.0 - 96.0, local.1 + LECTERN_TOP);
+                let page = Self::property(inventory, 0).max(0) as usize;
+                let pages = inventory.menu_slot(0).map_or(0, lectern_ui::page_count);
+                if let Some(button) = lectern_ui::press(point, page, pages, true) {
+                    out.push(ContainerPacket::Button(ContainerButtonClick {
+                        container_id,
+                        button: button as i8,
+                    }));
+                    return true;
                 }
                 false
             }
@@ -2359,7 +2471,7 @@ mod tests {
     fn handled_kinds() -> impl Iterator<Item = MenuKind> {
         (0..=24)
             .filter_map(MenuKind::from_id)
-            .filter(|&kind| frame_of(kind).is_some())
+            .filter(|&kind| frame_of(kind).is_some() && kind != MenuKind::Lectern)
     }
 
     #[test]
@@ -2368,7 +2480,7 @@ mod tests {
             .filter_map(MenuKind::from_id)
             .filter(|&kind| frame_of(kind).is_none())
             .collect();
-        assert_eq!(skipped, vec![MenuKind::Crafting, MenuKind::Lectern]);
+        assert_eq!(skipped, vec![MenuKind::Crafting]);
     }
 
     #[test]
