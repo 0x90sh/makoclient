@@ -799,6 +799,13 @@ impl Game {
         {
             log::warn!("the underwater overlay texture was rejected, it is not drawn");
         }
+        if !renderer.write_entity_v774_texture(
+            entities::shadow_slot(),
+            [16, 16],
+            &entities::shadow_texture(),
+        ) {
+            log::warn!("the ground shadow texture was rejected");
+        }
         for (slot, tex_size, rgba) in &self.assets.entity_textures {
             if !renderer.write_entity_v774_texture(*slot, *tex_size, rgba) {
                 log::warn!("entity texture cell {slot} rejected");

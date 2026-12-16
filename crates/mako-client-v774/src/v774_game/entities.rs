@@ -90,7 +90,7 @@ pub fn texture_plan() -> Vec<(u16, &'static str, [u32; 2])> {
         }
     }
     plan.push((alex_slot(), ALEX_TEXTURE, [64, 64]));
-    debug_assert!(usize::from(fire_slot(1)) < usize::from(SHEET_SLOTS));
+    debug_assert!(usize::from(shadow_slot()) < usize::from(SHEET_SLOTS));
     plan
 }
 
@@ -180,6 +180,42 @@ impl FireAnimation {
 /// The texture cell of one of the two fire frames (`0` or `1`), after the item ring.
 pub fn fire_slot(index: usize) -> u16 {
     dropped::item_ring_start() + dropped::ITEM_RING_SLOTS as u16 + index as u16
+}
+
+/// The texture cell of the round ground shadow, after the projectile textures.
+pub fn shadow_slot() -> u16 {
+    projectile_start() + PROJECTILE_TEXTURES.len() as u16
+}
+
+const SHADOW_SIZE: u32 = 16;
+/// The strongest the ground shadow gets, straight under an entity in full light.
+const SHADOW_ALPHA: f32 = 0.5;
+
+/// A black disk with a soft edge, alpha only: the ground shadow texture.
+pub fn shadow_texture() -> Vec<u8> {
+    let mut rgba = Vec::with_capacity((SHADOW_SIZE * SHADOW_SIZE * 4) as usize);
+    let half = SHADOW_SIZE as f32 / 2.0;
+    for y in 0..SHADOW_SIZE {
+        for x in 0..SHADOW_SIZE {
+            let dx = (x as f32 + 0.5 - half) / half;
+            let dy = (y as f32 + 0.5 - half) / half;
+            let distance = (dx * dx + dy * dy).sqrt();
+            let alpha = ((1.0 - distance) / 0.35).clamp(0.0, 1.0);
+            rgba.extend_from_slice(&[0, 0, 0, (alpha * SHADOW_ALPHA * 255.0) as u8]);
+        }
+    }
+    rgba
+}
+
+/// How far a shadow reaches from the feet, in blocks.
+fn shadow_radius(name: &str) -> f32 {
+    match name.strip_prefix("minecraft:").unwrap_or(name) {
+        "pig" | "cow" | "sheep" | "iron_golem" | "goat" | "mooshroom" | "wolf" => 0.7,
+        "chicken" | "silverfish" | "endermite" | "bat" | "rabbit" => 0.3,
+        "spider" | "cave_spider" => 1.0,
+        "armor_stand" | "item" | "item_frame" => 0.0,
+        _ => 0.5,
+    }
 }
 
 pub fn steve_slot() -> u16 {
@@ -742,6 +778,41 @@ impl EntitiesV774Client {
                         pose.hurt,
                     );
                 }
+            }
+            let radius = shadow_radius(name);
+            if radius > 0.0 {
+                let centre = position + Vec3::Y * 0.01;
+                let (x, z) = (Vec3::X * radius, Vec3::Z * radius);
+                let quad = |flip: bool| mako_render::v774::MobQuad {
+                    corners: if flip {
+                        [
+                            centre + x + z,
+                            centre - x + z,
+                            centre - x - z,
+                            centre + x - z,
+                        ]
+                    } else {
+                        [
+                            centre + x - z,
+                            centre - x - z,
+                            centre - x + z,
+                            centre + x + z,
+                        ]
+                    },
+                    uvs: [[1.0, 0.0], [0.0, 0.0], [0.0, 1.0], [1.0, 1.0]],
+                    normal: Vec3::Y,
+                    part: "shadow",
+                    overlay: false,
+                };
+                let quads = [quad(false), quad(true)];
+                mesh.push(
+                    &quads,
+                    false,
+                    shadow_slot(),
+                    [SHADOW_SIZE, SHADOW_SIZE],
+                    1.0,
+                    false,
+                );
             }
             if burning && let Some(size) = entity_size(name) {
                 let forward = Vec3::new(-camera.yaw.sin(), 0.0, -camera.yaw.cos());
