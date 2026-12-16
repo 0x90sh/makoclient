@@ -21,6 +21,7 @@ pub struct Visual {
     pub hit_strength: f32,
     pub no_sprint_fov: bool,
     pub no_effects_fov: bool,
+    pub custom_fov: Option<f32>,
     pub glint: GlintStyle,
     pub motion_blur: Option<f32>,
     pub old: OldAnimations,
@@ -66,6 +67,7 @@ impl Default for Visual {
             hit_strength: VANILLA_HURT_FLASH,
             no_sprint_fov: false,
             no_effects_fov: false,
+            custom_fov: None,
             glint: GlintStyle::default(),
             motion_blur: None,
             old: OldAnimations::default(),
@@ -100,6 +102,9 @@ impl Visual {
         if active(FOV_CHANGER) {
             visual.no_sprint_fov = config.flag(FOV_CHANGER, "no_sprint");
             visual.no_effects_fov = config.flag(FOV_CHANGER, "no_effects");
+            visual.custom_fov = config
+                .flag(FOV_CHANGER, "custom_fov")
+                .then(|| crate::fov::custom_degrees(number(config, FOV_CHANGER, "fov", 90.0)));
         }
         if active(HIT_COLOUR) {
             let [r, g, b, _] = rgba(config.color(HIT_COLOUR, "color"));
@@ -297,6 +302,38 @@ mod tests {
         assert!((style.color[1] - 0x22 as f32 / 255.0).abs() < 1e-6);
         assert!((style.color[2] - 0x33 as f32 / 255.0).abs() < 1e-6);
         assert!((style.color[3] - 0x80 as f32 / 255.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn custom_fov_needs_the_mod_and_the_toggle_and_stays_in_range() {
+        let set = |toggle: bool, fov: f32| {
+            configured(
+                FOV_CHANGER,
+                &[
+                    ("custom_fov", SettingValue::Bool(toggle)),
+                    ("fov", SettingValue::Number(fov)),
+                ],
+            )
+        };
+        let on = |id: &str| id == FOV_CHANGER;
+        assert_eq!(
+            Visual::from_config(&set(true, 130.0), on).custom_fov,
+            Some(130.0)
+        );
+        assert_eq!(Visual::from_config(&set(false, 130.0), on).custom_fov, None);
+        assert_eq!(
+            Visual::from_config(&set(true, 130.0), |_| false).custom_fov,
+            None
+        );
+        assert_eq!(
+            Visual::from_config(&set(true, 900.0), on).custom_fov,
+            Some(150.0)
+        );
+        assert_eq!(
+            Visual::from_config(&set(true, -5.0), on).custom_fov,
+            Some(30.0)
+        );
+        assert_eq!(Visual::default().custom_fov, None);
     }
 
     #[test]
