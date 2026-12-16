@@ -1796,11 +1796,45 @@ public final class Oracle {
 		for (Enchantment value : registry) {
 			names[registry.getId(value)] = registry.getKey(value).toString();
 		}
+		writeCreativeTabs();
 		File enchantments = new File(outDir, "enchantments.json");
 		try (Writer writer = Files.newBufferedWriter(enchantments.toPath(), StandardCharsets.UTF_8)) {
 			gson.toJson(names, writer);
 		} catch (IOException e) {
 			throw new IllegalStateException("cannot write " + enchantments, e);
+		}
+	}
+
+	/** Every creative tab with its type, icon and the stacks it lists, as the real client builds them. */
+	private void writeCreativeTabs() {
+		Minecraft mc = Minecraft.getInstance();
+		net.minecraft.world.item.CreativeModeTabs.tryRebuildTabContents(mc.level.enabledFeatures(), true,
+				mc.level.registryAccess());
+		List<Map<String, Object>> tabs = new ArrayList<>();
+		for (net.minecraft.world.item.CreativeModeTab tab : net.minecraft.world.item.CreativeModeTabs.allTabs()) {
+			Map<String, Object> entry = new LinkedHashMap<>();
+			entry.put("name", tab.getDisplayName().getString());
+			entry.put("type", tab.getType().name());
+			entry.put("icon", itemId(tab.getIconItem().getItem()));
+			List<String> stacks = new ArrayList<>();
+			for (ItemStack stack : tab.getDisplayItems()) {
+				String text = itemId(stack.getItem());
+				if (stack.getCount() != 1) {
+					text += "*" + stack.getCount();
+				}
+				if (!stack.getComponentsPatch().isEmpty()) {
+					text += " " + stack.getComponentsPatch();
+				}
+				stacks.add(text);
+			}
+			entry.put("items", stacks);
+			tabs.add(entry);
+		}
+		File file = new File(outDir, "creative_tabs.json");
+		try (Writer writer = Files.newBufferedWriter(file.toPath(), StandardCharsets.UTF_8)) {
+			gson.toJson(tabs, writer);
+		} catch (IOException e) {
+			throw new IllegalStateException("cannot write " + file, e);
 		}
 	}
 
