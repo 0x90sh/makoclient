@@ -41,6 +41,8 @@ use serde_json::Value;
 use crate::v774_bob::{BobTick, ViewBob};
 use crate::v774_item_use::{self, HeldUse};
 
+const TICK_US: u32 = 50_000;
+#[cfg(test)]
 const TICK_SECONDS: f32 = 0.05;
 const MAX_TICKS_PER_FRAME: u32 = 5;
 const FLY_TOGGLE_TICKS: u8 = 7;
@@ -375,7 +377,10 @@ pub struct LocalPlayer {
     player: Player,
     previous: [f64; 3],
     positioned: bool,
-    clock: f32,
+    chunk_ack: ChunkAck,
+    /// Time since the last tick in whole microseconds: a float clock rounds 0.05 s steps so
+    /// that some calls run no tick and the next two.
+    clock_us: u32,
     fly_timer: u8,
     jump_was_down: bool,
     interactor: Interactor,
@@ -683,7 +688,8 @@ impl LocalPlayer {
             player: Player::new(0.0, 0.0, 0.0, 0.0, 0.0),
             previous: [0.0; 3],
             positioned: false,
-            clock: 0.0,
+            chunk_ack: ChunkAck::Idle,
+            clock_us: 0,
             fly_timer: 0,
             jump_was_down: false,
             interactor: Interactor::new(),
@@ -821,6 +827,16 @@ impl LocalPlayer {
         self.player.pitch
     }
 
+    #[cfg(test)]
+    fn ticks_and_clock(&self) -> (u64, u32) {
+        (self.tick_count, self.clock_us)
+    }
+
+    /// How far into the next tick the clock is, from 0 to 1.
+    fn tick_fraction(&self) -> f32 {
+        (self.clock_us as f32 / TICK_US as f32).clamp(0.0, 1.0)
+    }
+
     pub fn position(&self) -> [f64; 3] {
         self.player.position
     }
@@ -831,7 +847,7 @@ impl LocalPlayer {
     }
 
     pub fn eye(&self) -> DVec3 {
-        let alpha = f64::from((self.clock / TICK_SECONDS).clamp(0.0, 1.0));
+        let alpha = f64::from(self.tick_fraction());
         let lerp = |from: f64, to: f64| from + (to - from) * alpha;
         DVec3::new(
             lerp(self.previous[0], self.player.position[0]),
@@ -964,8 +980,7 @@ impl LocalPlayer {
 
     /// The view bob for this frame, before the View Bobbing option applies.
     pub fn bobbing(&self) -> Bobbing {
-        self.view_bob
-            .sample((self.clock / TICK_SECONDS).clamp(0.0, 1.0))
+        self.view_bob.sample(self.tick_fraction())
     }
 
     /// Whether the fire overlay covers the view: the server says the player burns and the
@@ -1024,7 +1039,12 @@ impl LocalPlayer {
     pub fn apply_event(&mut self, event: &PlayEvent, out: &mut Vec<Outgoing>) -> bool {
         match event {
             PlayEvent::Position(sync) => self.apply_position(sync, out),
-            PlayEvent::Ping(id) => out.push(Outgoing::Pong(Pong { id: *id })),
+            PlayEvent::Ping(id) => {
+                if matches!(self.chunk_ack, ChunkAck::WaitingForPing(_)) {
+                    self.chunk_ack = ChunkAck::Idle;
+                }
+                out.push(Outgoing::Pong(Pong { id: *id }));
+            }
             PlayEvent::PlayerRotation(rotation) => self.apply_rotation(rotation),
             PlayEvent::Abilities(abilities) => self.apply_abilities(
                 abilities.flags,
@@ -1886,18 +1906,33 @@ impl LocalPlayer {
         // reads as zero and the body stays where it died. The physics tick
         // and its packets keep their usual cadence; the server ignores them.
         let input = if self.dead { Input::default() } else { input };
-        self.clock += dt;
+        self.clock_us = self
+            .clock_us
+            .saturating_add((f64::from(dt.max(0.0)) * 1.0e6).round() as u32);
         let boxes = std::mem::take(&mut self.vehicle_boxes);
         // Blocks placed by a use before the move are in the player's world for that move, as in
         // the real client; the owner of the world commits them after this call.
         let cells = std::sync::Arc::clone(&self.predicted_cells);
         let mut ticks = 0;
-        while self.clock >= TICK_SECONDS {
-            self.clock -= TICK_SECONDS;
+        while self.clock_us >= TICK_US {
+            self.clock_us -= TICK_US;
             if ticks < MAX_TICKS_PER_FRAME {
+                let [px, _, pz] = self.player.position;
+                let here = world.is_loaded((px.floor() as i32) >> 4, (pz.floor() as i32) >> 4);
+                self.chunk_ack = match (self.chunk_ack, here) {
+                    (_, false) => ChunkAck::Unloaded,
+                    (ChunkAck::Unloaded, true) => ChunkAck::WaitingForPing(0),
+                    // A server without an anticheat sends no ping: stop waiting anyway.
+                    (ChunkAck::WaitingForPing(n), true) if n + 1 >= CHUNK_PING_WAIT_TICKS => {
+                        ChunkAck::Idle
+                    }
+                    (ChunkAck::WaitingForPing(n), true) => ChunkAck::WaitingForPing(n + 1),
+                    (state, true) => state,
+                };
                 let shown = PredictedCells {
                     world,
                     cells: &cells,
+                    hold_chunk: matches!(self.chunk_ack, ChunkAck::WaitingForPing(_)),
                 };
                 let moving = WithEntityBoxes {
                     world: &shown,
@@ -2236,6 +2271,22 @@ pub(crate) fn pick_targets(
 struct PredictedCells<'a, W> {
     world: &'a W,
     cells: &'a std::sync::Mutex<Vec<[i32; 3]>>,
+    /// The chunk under the player arrived but the server's next ping is still unanswered.
+    hold_chunk: bool,
+}
+
+/// Most ticks the player waits for that ping.
+const CHUNK_PING_WAIT_TICKS: u8 = 2;
+
+/// Where the player stands in loading the chunk under it. An anticheat counts the chunk as
+/// loaded only once the client has answered the ping that follows it, so the player waits for
+/// the first ping after the chunk shows up instead of falling into it a tick earlier.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ChunkAck {
+    Idle,
+    Unloaded,
+    /// Ticks already spent waiting.
+    WaitingForPing(u8),
 }
 
 impl<W> PredictedCells<'_, W> {
@@ -2272,7 +2323,7 @@ impl<W: CollisionWorld> CollisionWorld for PredictedCells<'_, W> {
     }
 
     fn is_loaded(&self, chunk_x: i32, chunk_z: i32) -> bool {
-        self.world.is_loaded(chunk_x, chunk_z)
+        !self.hold_chunk && self.world.is_loaded(chunk_x, chunk_z)
     }
 
     fn dig_world(&self) -> Option<WorldCollider<'_>> {
@@ -2447,6 +2498,29 @@ mod tests {
         out.iter()
             .filter(|packet| matches!(packet, Outgoing::Move(_)))
             .count()
+    }
+
+    #[test]
+    fn calls_of_one_tick_run_exactly_one_tick_each_even_after_a_teleport() {
+        let (mut local, mut out) = joined();
+        let flat = world();
+        for round in 0..3 {
+            let before = local.ticks_and_clock().0;
+            for _ in 0..1000 {
+                local.advance(0.05, Input::default(), &flat, &mut out);
+            }
+            assert_eq!(local.ticks_and_clock().0 - before, 1000, "round {round}");
+            out.clear();
+            // A teleport in between does not leave the clock off by a hair.
+            local.apply_position(&sync([0.5, 64.0, 0.5]), &mut out);
+        }
+        // Shorter and longer frames add up as well: 3 x 16.667 ms is one tick.
+        let before = local.ticks_and_clock().0;
+        for _ in 0..3000 {
+            local.advance(0.016_667, Input::default(), &flat, &mut out);
+        }
+        let ran = local.ticks_and_clock().0 - before;
+        assert!((ran as i64 - 1000).abs() <= 1, "ran {ran}");
     }
 
     #[test]
@@ -2722,6 +2796,49 @@ mod tests {
         local.advance(0.05, Input::default(), &frozen, &mut out);
         assert_eq!(move_packets(&out), 0);
         assert_eq!(local.player().velocity, [0.0; 3]);
+    }
+
+    #[test]
+    fn a_new_chunk_holds_the_player_until_the_next_ping_is_answered() {
+        let (mut local, _) = joined();
+        let mut out = Vec::new();
+        let unloaded = Flat {
+            top: 64,
+            loaded: false,
+        };
+        let loaded = Flat {
+            top: 64,
+            loaded: true,
+        };
+        local.advance(0.05, Input::default(), &unloaded, &mut out);
+        // The chunk shows up, but its ping has not come yet: the player stays put.
+        local.advance(0.05, Input::default(), &loaded, &mut out);
+        assert_eq!(move_packets(&out), 0);
+        assert_eq!(local.player().velocity, [0.0; 3]);
+        local.apply_event(&PlayEvent::Ping(5), &mut out);
+        local.advance(0.05, Input::default(), &loaded, &mut out);
+        assert_ne!(local.player().velocity, [0.0; 3]);
+    }
+
+    #[test]
+    fn the_wait_for_a_ping_ends_when_no_ping_ever_comes() {
+        let (mut local, _) = joined();
+        let mut out = Vec::new();
+        let unloaded = Flat {
+            top: 64,
+            loaded: false,
+        };
+        let loaded = Flat {
+            top: 64,
+            loaded: true,
+        };
+        local.advance(0.05, Input::default(), &unloaded, &mut out);
+        for _ in 0..CHUNK_PING_WAIT_TICKS {
+            local.advance(0.05, Input::default(), &loaded, &mut out);
+        }
+        assert_eq!(local.player().velocity, [0.0; 3]);
+        local.advance(0.05, Input::default(), &loaded, &mut out);
+        assert_ne!(local.player().velocity, [0.0; 3]);
     }
 
     #[test]
