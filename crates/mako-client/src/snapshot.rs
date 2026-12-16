@@ -2651,6 +2651,7 @@ fn mob_row(name: &str) -> (f32, f32, Vec<(MobKind, MobLook)>) {
             vec![
                 plain(Snowman),
                 plain(IronGolem),
+                plain(Witch),
                 plain(Mooshroom),
                 with(Sheep, |l| l.color = 11),
                 with(Pig, |l| l.baby = true),
@@ -3086,6 +3087,17 @@ fn mobs_scene(renderer: &mut Renderer, icons: &ItemIcons, name: &str) {
             instance.shake = 0.3;
         }
         mesh.mob(&instance);
+        if kind == MobKind::IronGolem {
+            instance.rose = 100.0;
+            if let Some(held) = icons.held(&Worn::plain(crate::app::POPPY)) {
+                mesh.mob_rose(&instance, &held);
+            }
+        }
+        if kind == MobKind::Witch
+            && let Some(held) = icons.held(&Worn::plain(373))
+        {
+            mesh.mob_held(&instance, &held);
+        }
         if kind == MobKind::Mooshroom
             && let Some(held) = icons.held(&Worn::plain(crate::app::RED_MUSHROOM))
         {
