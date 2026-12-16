@@ -49,6 +49,10 @@ pub enum ParticleEvent {
         entity: i32,
         kind: u8,
     },
+    Note {
+        position: [i32; 3],
+        note: u8,
+    },
 }
 
 const META_POTION_COLOUR: usize = 7;
@@ -654,6 +658,9 @@ impl Particles {
                         });
                         mako_particles::entity_status(&mut self.system, *status, [x, y, z], body);
                     }
+                }
+                ParticleEvent::Note { position, note } => {
+                    mako_particles::note(&mut self.system, *position, *note);
                 }
                 ParticleEvent::Animation { entity, kind } => match *kind {
                     ANIMATION_CRITICAL => self.server_critical(world, *entity, false),

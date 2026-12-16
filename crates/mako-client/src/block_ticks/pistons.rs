@@ -1,77 +1,8 @@
+use mako_world::pistons::{Mobility, PUSH_LIMIT, mobility};
 use mako_world::{BlockState, World};
 
 use super::redstone::{PISTON, PISTON_HEAD, STICKY_PISTON, block, step};
 use super::{BlockTicks, Pos, state_at};
-
-const PUSH_LIMIT: usize = 12;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Mobility {
-    Normal,
-    Destroy,
-    Breaks,
-    Blocked,
-}
-
-fn mobility(state: BlockState) -> Mobility {
-    match state.id() {
-        PISTON | STICKY_PISTON if state.meta() & 8 != 0 => Mobility::Blocked,
-        7 | 34 | 36 | 49 | 90 | 119 | 120 | 145 | 166 => Mobility::Blocked,
-        23 | 25 | 52 | 54 | 61 | 62 | 63 | 68 | 84 | 116 | 117 | 130 | 137 | 138 | 146 | 151
-        | 154 | 158 | 176 | 177 | 178 => Mobility::Blocked,
-        8..=11 | 18 | 51 | 92 | 161 => Mobility::Breaks,
-        6
-        | 26
-        | 30
-        | 31
-        | 32
-        | 37
-        | 38
-        | 39
-        | 40
-        | 50
-        | 55
-        | 59
-        | 64
-        | 65
-        | 69
-        | 70
-        | 71
-        | 72
-        | 75
-        | 76
-        | 77
-        | 78
-        | 81
-        | 83
-        | 86
-        | 91
-        | 93
-        | 94
-        | 103
-        | 104
-        | 105
-        | 106
-        | 111
-        | 115
-        | 122
-        | 127
-        | 131
-        | 132
-        | 140
-        | 141
-        | 142
-        | 143
-        | 144
-        | 147
-        | 148
-        | 149
-        | 150
-        | 175
-        | 193..=197 => Mobility::Destroy,
-        _ => Mobility::Normal,
-    }
-}
 
 impl BlockTicks {
     pub(super) fn piston_events(&mut self, world: &mut World) {
