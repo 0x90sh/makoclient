@@ -2745,6 +2745,15 @@ impl Game {
     /// Writes the frame the harness asked for to its own folder, not the player's screenshots.
     #[cfg(feature = "dev")]
     fn save_harness_shot(&mut self, name: &str) {
+        log::info!(
+            "shot {name}: {} entities in the world, {} named",
+            self.world.entities.len(),
+            self.world
+                .entities
+                .iter()
+                .filter(|e| self.world.entity_name(e.id).is_some())
+                .count()
+        );
         let Some(shots) = &mut self.shots else {
             return;
         };
