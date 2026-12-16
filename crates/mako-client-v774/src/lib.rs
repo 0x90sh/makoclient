@@ -47,5 +47,6 @@ pub mod v774_recipe_book;
 pub mod v774_server_hud;
 pub mod v774_shell;
 pub mod v774_sounds;
+pub mod v774_tooltip;
 pub mod v774_weather;
 pub mod v774_worlds;
