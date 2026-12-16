@@ -96,7 +96,12 @@ impl Shell {
             Pending::Worlds(player) => Start::Singleplayer(player),
             Pending::Connect(target, receiver) => match receiver.try_recv() {
                 Ok(Ok(net)) => Start::Connected(target, net),
-                Ok(Err(error)) => return Some(Polled::Failed(format!("{error:#}"))),
+                Ok(Err(error)) => {
+                    let address = format!("{}:{}", target.host, target.port);
+                    let reason = crate::app::friendly_connect_error(&error, &address)
+                        .unwrap_or_else(|| format!("{error:#}"));
+                    return Some(Polled::Failed(reason));
+                }
                 Err(TryRecvError::Empty) => {
                     self.pending = Some(Pending::Connect(target, receiver));
                     return None;

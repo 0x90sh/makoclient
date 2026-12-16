@@ -6,7 +6,7 @@ Status: ✅ done · 🟡 partly · ⬜ not started. Parity column: how we prove 
 
 Rules from the 1.21.11 plan apply: packet layouts from public documentation only, no Mojang code or assets in the repo, and behaviour a server can see needs a `mako-difftest` check against real Java before it is ticked.
 
-First filled in on 2026-12-10 from main at #229. Rescored on 2026-12-16 from main at #355.
+First filled in on 2026-12-10 from main at #229.
 
 ## Score
 
@@ -18,11 +18,11 @@ First filled in on 2026-12-10 from main at #229. Rescored on 2026-12-16 from mai
 | 4. Entities | 97 % | 57 % |
 | 5. Inventory and items | 82 % | 55 % |
 | 6. HUD | 85 % | 70 % |
-| 7. Screens and menus | 63 % | 61 % |
+| 7. Screens and menus | 63 % | 71 % |
 | 8. Sound | 93 % | 64 % |
 | 9. Network and protocol | 88 % | 61 % |
 | 10. Client basics | 86 % | 79 % |
-| **All** | **83 %** | **64 %** |
+| **All** | **83 %** | **66 %** |
 
 Update the score when a row changes.
 
@@ -145,14 +145,14 @@ Update the score when a row changes.
 | Item | Status | Parity | Who |
 | --- | --- | --- | --- |
 | Pause menu | 🟡 | | |
-| Title screen inside the client (`--game-version 1.21.11` opens the same themed title screen as 1.8.9; assets load on a thread, joining or a singleplayer world hands the window to the 1.21.11 game, leaving returns to the menu; not yet checked with the five-round manual run or against 1.8.9 start time) | 🟡 | | |
+| Title screen inside the client (today the launcher picks the version) | ✅ | server: vanilla 1.21.11 server, 8 rounds title → server → title → singleplayer world → title, 2026-12-16. No wgpu errors in the log; return to title 116-220 ms; RAM flat at 870-905 MB from the second return on (575 MB after the first, before the integrated server had run). Time to first title frame 352-365 ms, 1.8.9 353-363 ms (3 runs each) | |
 | Singleplayer world list, create, delete, play | ✅ | | |
 | Singleplayer survival loop (drops, pickup, death, respawn, day and night) | 🟡 | | |
 | Singleplayer mobs and mob physics | ⬜ | | |
 | Singleplayer terrain (own generator, one biome, no caves or structures) | 🟡 | | |
-| Multiplayer server list (ping, MOTD, icons; the title screen's list, a join starts the 1.21.11 game; not yet checked against a real 1.21.11 client) | 🟡 | | |
-| Direct connect | 🟡 | | |
-| Connecting, disconnected and kicked screens | 🟡 | | |
+| Multiplayer server list (ping, MOTD, icons) | ✅ | server: vanilla 1.21.11 server, 2026-12-16: ping bars and `0ms` tooltip, 0/20 count, two-line coloured MOTD, 64x64 server icon. The out-of-date version text is only unit tested | |
+| Direct connect | ✅ | server: vanilla 1.21.11 server, 2026-12-16: address entry, Join Server, joins and plays | |
+| Connecting, disconnected and kicked screens | ✅ | server: vanilla 1.21.11 server, 2026-12-16: Connecting to the server..., kick reason with colour codes and wrapping, server stop (`Server closed`), connection refused, handshake timeout (`Timed out`), Reconnect and Back to Server List. Fixed in this pass: raw error text, untranslated key, lost colours, button label case | |
 | Death screen | ✅ | | |
 | Options: FOV, sensitivity, invert mouse, fullscreen | ✅ | | |
 | Options: video settings list (render distance, VSync, max framerate, brightness, GUI scale, smooth lighting, mipmaps, see-through leaves and particles take effect; the other entries are saved only) | 🟡 | | |
