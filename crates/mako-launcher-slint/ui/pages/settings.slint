@@ -73,6 +73,10 @@ export global SettingsState {
     callback auto-update-toggled(bool);
     callback channel-picked(int);
     callback theme-picked(int);
+    /// Opens the system file chooser for a .makotheme; a chosen file is imported like a typed path.
+    callback theme-browse();
+    /// Opens the system file chooser for the theme editor's background picture.
+    callback editor-browse-picture();
     callback light-toggled(bool);
     callback match-game-toggled(bool);
     callback sound-volume-changed(int);
@@ -1191,7 +1195,7 @@ export component SettingsPage inherits Rectangle {
                         }
                         Row {
                             name: "Add a theme";
-                            tip: "Type the path of a .makotheme file, for example ~/Downloads/sakura.makotheme, or paste a MAKO1. share code. Press Enter or Import. The theme is added to the list and shown.";
+                            tip: "Choose a .makotheme file with Browse, type its path (for example ~/Downloads/sakura.makotheme) or paste a MAKO1. share code and press Enter or Import. The theme is added to the list and shown.";
 
                             HorizontalLayout {
                                 spacing: 0.75 * Theme.rem;
@@ -1202,6 +1206,10 @@ export component SettingsPage inherits Rectangle {
                                     hint: "~/theme.makotheme or MAKO1.…";
                                     label: "Theme file or code";
                                     submitted(text) => { SettingsState.theme-import(text); }
+                                }
+                                DialogButton {
+                                    label: "Browse…";
+                                    clicked => { SettingsState.theme-browse(); }
                                 }
                                 DialogButton {
                                     label: "Import";
@@ -1243,7 +1251,7 @@ export component SettingsPage inherits Rectangle {
                         Row {
                             first: true;
                             name: "Background picture";
-                            tip: "Type the path of a PNG, JPEG or WebP picture (up to 8 MB), for example ~/Pictures/sky.png, and press Enter or Use. It shows behind the launcher at once.";
+                            tip: "Choose a PNG, JPEG or WebP picture (up to 8 MB) with Browse, or type its path, for example ~/Pictures/sky.png, and press Enter or Use. It shows behind the launcher at once.";
 
                             HorizontalLayout {
                                 spacing: 0.75 * Theme.rem;
@@ -1262,7 +1270,8 @@ export component SettingsPage inherits Rectangle {
                                     label: "Remove";
                                     clicked => { SettingsState.editor-clear-picture(); }
                                 }
-                                PathField {
+                                // A chosen picture shows its name; Remove brings the typed field back.
+                                if SettingsState.editor-picture == "": PathField {
                                     width: 14 * Theme.rem;
                                     text <=> SettingsState.editor-picture-input;
                                     hint: "~/Pictures/sky.png";
@@ -1270,6 +1279,10 @@ export component SettingsPage inherits Rectangle {
                                     submitted(text) => { SettingsState.editor-use-picture(text); }
                                 }
                                 DialogButton {
+                                    label: "Browse…";
+                                    clicked => { SettingsState.editor-browse-picture(); }
+                                }
+                                if SettingsState.editor-picture == "": DialogButton {
                                     label: "Use";
                                     enabled: SettingsState.editor-picture-input != "";
                                     clicked => { SettingsState.editor-use-picture(SettingsState.editor-picture-input); }

@@ -1,6 +1,7 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod appearance;
+mod file_pick;
 mod focus;
 mod launcher;
 mod pages;

@@ -249,6 +249,30 @@ pub fn attach(app: &AppWindow, launcher: Handle, appearance: Arc<Appearance>) {
         let controller = controller.clone();
         move |text| controller.edit(Edit::Picture(text.to_string()))
     });
+    let window = app.as_weak();
+    state.on_theme_browse(move || {
+        crate::file_pick::pick(
+            window.clone(),
+            crate::file_pick::Kind::Theme,
+            |app, path| {
+                let state = app.global::<SettingsState>();
+                state.set_theme_input(path.as_str().into());
+                state.invoke_theme_import(path.into());
+            },
+        );
+    });
+    let window = app.as_weak();
+    state.on_editor_browse_picture(move || {
+        crate::file_pick::pick(
+            window.clone(),
+            crate::file_pick::Kind::Picture,
+            |app, path| {
+                let state = app.global::<SettingsState>();
+                state.set_editor_picture_input(path.as_str().into());
+                state.invoke_editor_use_picture(path.into());
+            },
+        );
+    });
     state.on_editor_clear_picture({
         let controller = controller.clone();
         move || controller.edit(Edit::ClearPicture)
