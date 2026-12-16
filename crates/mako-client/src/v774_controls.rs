@@ -87,6 +87,33 @@ impl Controls {
         self.sprint_latch = false;
     }
 
+    /// Applies the keys still physically held when the game takes the input back, like vanilla
+    /// re-reading the keyboard on regaining focus. Only movement, sneak and sprint keys count;
+    /// toggled sneak and sprint keep their state and attack, use and the rest are not re-fired.
+    pub fn resume(&mut self, held: &[Bind], now: Instant) {
+        for bind in held {
+            if *bind == Bind::None {
+                continue;
+            }
+            let actions: Vec<Action> = Action::ALL
+                .into_iter()
+                .filter(|action| self.binds.get(*action) == *bind)
+                .collect();
+            for action in actions {
+                match action {
+                    Action::Forward => self.set_forward(true, false, now),
+                    Action::Back => self.back = true,
+                    Action::Left => self.left = true,
+                    Action::Right => self.right = true,
+                    Action::Jump => self.jump = true,
+                    Action::Sneak if !self.toggle_sneak => self.sneak = true,
+                    Action::Sprint if !self.toggle_sprint => self.sprint_key = true,
+                    _ => {}
+                }
+            }
+        }
+    }
+
     /// Records a key or mouse button change and returns the actions bound to it.
     /// Held movement keys update the state here; the caller handles the rest.
     pub fn bind_changed(
@@ -234,6 +261,27 @@ mod tests {
         c.bind_changed(Bind::Key(KeyCode::ShiftLeft), true, false, now);
         let input = c.input();
         assert!(input.forward && input.jump && input.shift && !input.sprint);
+    }
+
+    #[test]
+    fn resume_reapplies_held_movement_keys_only() {
+        let mut c = controls();
+        let held = [Bind::Key(winit::keyboard::KeyCode::KeyW), Bind::Mouse(0)];
+        c.resume(&held, Instant::now());
+        assert_eq!(c.movement().forward, 1.0);
+        assert!(!c.input().shift);
+    }
+
+    #[test]
+    fn resume_leaves_toggled_sneak_alone() {
+        let mut c = controls();
+        c.toggle_sneak = true;
+        c.resume(
+            &[Bind::Key(winit::keyboard::KeyCode::ShiftLeft)],
+            Instant::now(),
+        );
+        assert!(!c.sneak_toggled());
+        assert!(!c.input().shift);
     }
 
     #[test]

@@ -5079,6 +5079,59 @@ impl App {
         self.input.clear();
     }
 
+    /// Vanilla re-reads which bound keys are physically held when the game takes focus back, so
+    /// held movement, sneak and sprint apply again at once. Attack, use, drop and hotbar keys are
+    /// not re-fired, mouse buttons stay released, and toggled states are not flipped.
+    fn resume_held_input(&mut self) {
+        for code in self.held_codes.clone() {
+            let Some(bind @ Bind::Key(_)) = Bind::from_code(code) else {
+                continue;
+            };
+            let Some(action) = self.game_options.keys.action_for(bind) else {
+                continue;
+            };
+            if matches!(
+                action,
+                Action::Forward
+                    | Action::Back
+                    | Action::Left
+                    | Action::Right
+                    | Action::Jump
+                    | Action::Sneak
+                    | Action::Sprint
+            ) {
+                self.input.set(action, true);
+            }
+        }
+    }
+
+    /// Keys pressed or released while a screen has the input still count as held afterwards.
+    fn track_screen_key(&mut self, event: &WindowEvent) {
+        let WindowEvent::KeyboardInput {
+            event,
+            is_synthetic: false,
+            ..
+        } = event
+        else {
+            return;
+        };
+        let PhysicalKey::Code(key) = event.physical_key else {
+            return;
+        };
+        let Some(code) = crate::keybinds::input_code(Some(key), None) else {
+            return;
+        };
+        self.track_code(code, event.state == ElementState::Pressed);
+    }
+
+    fn track_code(&mut self, code: i32, pressed: bool) {
+        if !pressed {
+            self.held_codes.retain(|&held| held != code);
+        } else if !self.held_codes.contains(&code) && self.held_codes.len() < 16 {
+            self.held_codes.push(code);
+        }
+    }
+
     fn focus_lost(&mut self) {
         self.sync_modifiers(ModifiersState::empty());
         self.release_held_input();
@@ -8201,6 +8254,9 @@ impl App {
     }
 
     fn set_grab(&mut self, grab: bool) {
+        if grab {
+            self.resume_held_input();
+        }
         if !grab {
             self.cinematic_mouse = [0.0; 2];
             self.mods.zoom.cancel();
@@ -9755,6 +9811,9 @@ impl ApplicationHandler for App {
         }
         if self.in_game {
             self.peakstone_input(&event);
+            if !self.game_focused() {
+                self.track_screen_key(&event);
+            }
         }
         if self.global_key(&event) {
             return;
@@ -11425,6 +11484,57 @@ mod tests {
         assert!(app.mods.toggle(fov_changer));
         app.mods.changed();
         assert_eq!(app.render_camera(0.0).fov_y, normal);
+    }
+
+    fn key_code(key: KeyCode) -> i32 {
+        crate::keybinds::input_code(Some(key), None).unwrap()
+    }
+
+    #[test]
+    fn held_forward_resumes_after_a_screen_closes() {
+        let mut app = zoom_app();
+        let w = LookTrigger::Key(KeyCode::KeyW);
+        assert!(app.playing_bind(w, true, false, false));
+        app.set_grab(false);
+        assert!(!app.input.physics().forward);
+        app.set_grab(true);
+        assert!(app.input.physics().forward);
+    }
+
+    #[test]
+    fn forward_released_inside_a_screen_stays_released() {
+        let mut app = zoom_app();
+        assert!(app.playing_bind(LookTrigger::Key(KeyCode::KeyW), true, false, false));
+        app.set_grab(false);
+        app.track_code(key_code(KeyCode::KeyW), false);
+        app.set_grab(true);
+        assert!(!app.input.physics().forward);
+    }
+
+    #[test]
+    fn keys_pressed_inside_a_screen_apply_when_it_closes() {
+        let mut app = zoom_app();
+        app.set_grab(false);
+        app.track_code(key_code(KeyCode::KeyA), true);
+        app.set_grab(true);
+        assert!(app.input.physics().left);
+    }
+
+    #[test]
+    fn resume_does_not_refire_attack_or_use_or_flip_toggle_sneak() {
+        let mut app = zoom_app();
+        app.mods.sneak.set_enabled(true);
+        let sneak = LookTrigger::Key(KeyCode::ShiftLeft);
+        assert!(app.playing_bind(sneak, true, false, false));
+        assert!(app.mods.sneak.is_latched());
+        app.set_grab(false);
+        app.held_codes.push(key_code(KeyCode::KeyQ));
+        let clicks = (app.clicks, app.use_clicks, app.drops);
+        app.set_grab(true);
+        assert!(!app.attack_held && !app.use_held);
+        assert_eq!((app.clicks, app.use_clicks, app.drops), clicks);
+        assert!(!app.mods.sneak.is_latched());
+        assert!(!app.mods.sneak.key_down(true, false));
     }
 
     #[test]
