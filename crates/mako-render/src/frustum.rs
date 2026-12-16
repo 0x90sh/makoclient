@@ -107,6 +107,38 @@ mod tests {
     }
 
     #[test]
+    fn wide_fov_keeps_the_screen_edges_and_stays_valid() {
+        let aspect = 16.0 / 9.0;
+        for degrees in [110.0_f32, 150.0, 170.0] {
+            let mut camera = Camera::new(Vec3::ZERO, 0.0, 0.0);
+            camera.fov_y = degrees.to_radians();
+            let proj = camera.view_proj(aspect);
+            assert!(proj.to_cols_array().iter().all(|v| v.is_finite()));
+            let frustum = Frustum::from_view_proj(&proj);
+            let half_h = (camera.fov_y * 0.5).tan();
+            let half_w = half_h * aspect;
+            for depth in [4.0_f32, 20.0, 100.0] {
+                // Just inside each screen edge at this depth.
+                for (x, y) in [
+                    (0.97, 0.0),
+                    (-0.97, 0.0),
+                    (0.0, 0.97),
+                    (0.0, -0.97),
+                    (0.97, 0.97),
+                ] {
+                    let c = Vec3::new(x * half_w * depth, y * half_h * depth, -depth);
+                    let (a, b) = cube(c);
+                    assert!(frustum.intersects_aabb(a, b), "{degrees} {x} {y} {depth}");
+                }
+                // Well outside is still culled.
+                let c = Vec3::new(2.0 * half_w * depth + 5.0, 0.0, -depth);
+                let (a, b) = cube(c);
+                assert!(!frustum.intersects_aabb(a, b), "{degrees} {depth}");
+            }
+        }
+    }
+
+    #[test]
     fn box_behind_is_culled() {
         let (a, b) = cube(Vec3::new(0.0, 0.0, 10.0));
         assert!(!frustum().intersects_aabb(a, b));
