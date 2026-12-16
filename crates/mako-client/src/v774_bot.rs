@@ -131,15 +131,6 @@ impl Bot {
     }
 
     fn apply(&mut self, event: PlayEvent) {
-        if self.trace {
-            match &event {
-                PlayEvent::Position(sync) => log::info!("bot recv position {sync:?}"),
-                PlayEvent::PlayerRotation(rotation) => log::info!("bot recv rotation {rotation:?}"),
-                PlayEvent::Abilities(abilities) => log::info!("bot recv abilities {abilities:?}"),
-                PlayEvent::Health(health) => log::info!("bot recv health {health:?}"),
-                _ => {}
-            }
-        }
         if let PlayEvent::EntityMotion(motion) = &event {
             self.world.entities.set_velocity(motion);
         }
@@ -439,35 +430,6 @@ fn run_tick(
     bot.local
         .advance(TICK.as_secs_f32(), input, &collider, &mut bot.outgoing);
     bot.local.commit_predicted_placements(&mut bot.world);
-    if trace {
-        log::info!(
-            "bot tick {number} sends {:?} ground {}",
-            bot.outgoing,
-            bot.local.physics().on_ground
-        );
-        let physics = bot.local.physics();
-        let p = physics.position;
-        let (bx, by, bz) = (
-            p[0].floor() as i32,
-            p[1].floor() as i32,
-            p[2].floor() as i32,
-        );
-        let name = |y: i32| {
-            bot.world
-                .block(bx, y, bz)
-                .and_then(|state| data.registry.short_name(state).map(str::to_owned))
-        };
-        log::info!(
-            "bot tick {number} state velocity {:?} water {} lava {} flying {} feet {:?} below {:?} loaded {}",
-            physics.velocity,
-            physics.in_water,
-            physics.in_lava,
-            physics.abilities.flying,
-            name(by),
-            name(by - 1),
-            bot.world.column(bx >> 4, bz >> 4).is_some()
-        );
-    }
     for packet in bot.outgoing.drain(..) {
         packet
             .send(sender)
@@ -476,7 +438,7 @@ fn run_tick(
     if trace {
         let p = bot.local.position();
         log::info!(
-            "bot tick {number} pos {:.6} {:.6} {:.6} yaw {:.3} pitch {:.3} sprint {} sneak {}",
+            "tick trace {number} pos {:.6} {:.6} {:.6} yaw {:.3} pitch {:.3} sprint {} sneak {}",
             p[0],
             p[1],
             p[2],

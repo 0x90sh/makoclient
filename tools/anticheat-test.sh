@@ -72,7 +72,8 @@ prepare_minecraft_dir() {
 }
 if [[ "$modern" == 1 ]]; then
   prepare_minecraft_dir
-  export MAKO_BOT_TICKS=1
+  # Per-tick position lines for the flag trace, only when a trace was asked for.
+  [[ -n "${MAKO_TICK_TRACE:-}" ]] && export MAKO_BOT_TICKS=1
 fi
 
 server_running() {
