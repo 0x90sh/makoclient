@@ -10,7 +10,7 @@ use std::sync::Mutex;
 use anyhow::{Context, Result};
 use slint::ComponentHandle;
 
-use crate::ui::{AppWindow, Page, SettingsState};
+use crate::ui::{Page, SettingsState};
 use crate::{appearance, launcher, pages};
 
 pub const FLAG: &str = "--theme-studio";
