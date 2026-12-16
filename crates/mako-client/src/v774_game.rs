@@ -2459,7 +2459,15 @@ impl Game {
         let Some(shots) = &mut self.shots else {
             return;
         };
-        let frame = shots.frame(now, self.local.entity_id(), &self.assets.items);
+        let frame = shots.frame(
+            now,
+            &crate::v774_shots::FrameContext {
+                entity_id: self.local.entity_id(),
+                items: &self.assets.items,
+                blocks: &self.assets.registry,
+                chunks: self.world.len(),
+            },
+        );
         self.server_hud.tab_held = frame.tab;
         for event in frame.events {
             self.apply(event);

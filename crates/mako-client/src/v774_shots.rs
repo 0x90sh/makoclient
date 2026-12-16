@@ -29,10 +29,11 @@ use mako_protocol::v774::entities::clientbound as entity_cb;
 use mako_protocol::v774::hud::clientbound as hud_cb;
 use mako_protocol::v774::metadata::{EntityDataEntry, EntityDataValue, clientbound as meta_cb};
 use mako_protocol::v774::nbt::Nbt;
+use mako_protocol::v774::play::BlockPos;
 use mako_protocol::v774::play::clientbound as play_cb;
 use mako_protocol::v774::slot::Slot;
 use mako_protocol::v774::slot::clientbound as slot_cb;
-use mako_world_v774::{ItemRegistry, ReportNames};
+use mako_world_v774::{BlockRegistry, ItemRegistry, ReportNames};
 use serde_json::Value;
 
 /// The window the oracle uses too (its Gradle run passes `--width 854 --height 480`).
@@ -52,6 +53,20 @@ const METADATA_ABSORPTION: u8 = 17;
 const MENU_ARMOUR: [i16; 4] = [8, 7, 6, 5];
 const MENU_HOTBAR: i16 = 36;
 const COLOUR_RESET: i32 = 21;
+/// Noon, the time the oracle's world is fixed at.
+const NOON: i64 = 6000;
+/// Our void world spawns the player at y -60; the oracle's platform top is at y 4.
+const Y_SHIFT: i32 = -64;
+const TELEPORT_ID: i32 = 9000;
+
+/// What the game hands the harness each frame.
+pub struct FrameContext<'a> {
+    pub entity_id: i32,
+    pub items: &'a ItemRegistry,
+    pub blocks: &'a BlockRegistry,
+    /// Chunk columns loaded so far.
+    pub chunks: usize,
+}
 
 /// What the game has to do this frame.
 #[derive(Default)]
@@ -72,6 +87,14 @@ struct Step {
 struct Timed {
     tick: u32,
     commands: Vec<String>,
+    /// Blocks the server sets at this tick (`server_block` events).
+    blocks: Vec<([i32; 3], String)>,
+}
+
+struct Start {
+    position: [f64; 3],
+    yaw: f32,
+    pitch: f32,
 }
 
 struct BossBar {
@@ -96,6 +119,9 @@ pub struct Shots {
     state_dir: Option<PathBuf>,
     steps: Vec<Step>,
     events: Vec<Timed>,
+    boxes: Vec<([i32; 3], [i32; 3], String)>,
+    start: Start,
+    placed: bool,
     setup: Vec<(String, u32, i32)>,
     armour: Vec<(usize, String)>,
     hotbar: Vec<(usize, String, i32)>,
@@ -154,14 +180,51 @@ impl Shots {
                 .flatten()
                 .filter_map(|c| c.as_str().map(str::to_string))
                 .collect();
-            if !commands.is_empty() {
+            let blocks: Vec<([i32; 3], String)> = event["server_block"]
+                .as_object()
+                .and_then(|b| {
+                    let pos = b["pos"].as_array()?;
+                    let at = |i: usize| pos.get(i).and_then(Value::as_i64).map(|v| v as i32);
+                    Some(vec![(
+                        [at(0)?, at(1)?, at(2)?],
+                        b["state"].as_str().unwrap_or("minecraft:air").to_string(),
+                    )])
+                })
+                .unwrap_or_default();
+            if !commands.is_empty() || !blocks.is_empty() {
                 events.push(Timed {
                     tick: event["tick"].as_u64().unwrap_or(0) as u32,
                     commands,
+                    blocks,
                 });
             }
         }
         events.sort_by_key(|e| e.tick);
+        let int3 = |v: &Value| -> Option<[i32; 3]> {
+            let a = v.as_array()?;
+            Some([
+                a.first()?.as_i64()? as i32,
+                a.get(1)?.as_i64()? as i32,
+                a.get(2)?.as_i64()? as i32,
+            ])
+        };
+        let boxes = json["blocks"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|b| {
+                Some((
+                    int3(&b["from"])?,
+                    int3(&b["to"])?,
+                    b["state"].as_str()?.to_string(),
+                ))
+            })
+            .collect();
+        let start = Start {
+            position: ["x", "y", "z"].map(|k| json["start"][k].as_f64().unwrap_or(0.0)),
+            yaw: json["start"]["yaw"].as_f64().unwrap_or(0.0) as f32,
+            pitch: json["start"]["pitch"].as_f64().unwrap_or(0.0) as f32,
+        };
         let items = |key: &str| -> Vec<(usize, String, i32)> {
             json[key]
                 .as_array()
@@ -198,6 +261,9 @@ impl Shots {
             state_dir,
             steps,
             events,
+            boxes,
+            start,
+            placed: false,
             setup,
             armour,
             hotbar: items("hotbar"),
@@ -258,11 +324,20 @@ impl Shots {
     }
 
     /// One frame: the events whose tick came, whether Tab is held, and a screenshot request.
-    pub fn frame(&mut self, now: Instant, entity_id: i32, items: &ItemRegistry) -> Frame {
+    pub fn frame(&mut self, now: Instant, ctx: &FrameContext) -> Frame {
+        let (entity_id, items) = (ctx.entity_id, ctx.items);
         let mut frame = Frame::default();
         let Some(joined) = self.joined_at else {
             return frame;
         };
+        if !self.placed {
+            if ctx.chunks == 0 {
+                return frame;
+            }
+            self.placed = true;
+            self.place_world(ctx, &mut frame.events);
+            return frame;
+        }
         if now < joined + SETTLE || self.waiting_for_shot {
             frame.tab = self.step < self.steps.len() && self.steps[self.step].tab;
             return frame;
@@ -278,6 +353,11 @@ impl Shots {
             (now - self.started_at.unwrap_or(now)).as_millis() as u32 / TICK.as_millis() as u32;
         while self.next_event < self.events.len() && self.events[self.next_event].tick <= tick {
             let commands = self.events[self.next_event].commands.clone();
+            for (at, state) in self.events[self.next_event].blocks.clone() {
+                frame
+                    .events
+                    .extend(Self::block_event(ctx.blocks, at, &state));
+            }
             self.next_event += 1;
             for command in commands {
                 match self.command(&command, entity_id) {
@@ -488,6 +568,22 @@ impl Shots {
 
     /// The inventory, armour, food and the effects listed in the scenario itself.
     fn setup_events(&mut self, entity_id: i32, items: &ItemRegistry, out: &mut Vec<PlayEvent>) {
+        // The oracle's player is in survival; our hosted world starts creative.
+        out.push(PlayEvent::GameEvent(play_cb::GameEvent {
+            reason: 3,
+            value: 0.0,
+        }));
+        // Our hosted server hands out a kit; the oracle's player starts with nothing.
+        for menu in 5..=45 {
+            out.push(PlayEvent::ContainerSetSlot(Box::new(
+                slot_cb::ContainerSetSlot {
+                    container_id: 0,
+                    state_id: 0,
+                    slot: menu,
+                    item: Slot::empty(),
+                },
+            )));
+        }
         let mut armour = 0.0;
         for (slot, item) in &self.armour {
             armour += armour_points(item);
@@ -923,5 +1019,48 @@ impl Shots {
             other => bail!("team {other} is not supported"),
         }
         Ok(())
+    }
+}
+
+impl Shots {
+    fn block_event(blocks: &BlockRegistry, at: [i32; 3], state: &str) -> Option<PlayEvent> {
+        let name = state.split('[').next().unwrap_or(state);
+        let id = blocks.default_state(name)?;
+        Some(PlayEvent::BlockUpdate(play_cb::BlockUpdate {
+            location: BlockPos {
+                x: at[0],
+                y: at[1] + Y_SHIFT,
+                z: at[2],
+            },
+            block_state: id as i32,
+        }))
+    }
+
+    /// The oracle's stone platform, noon, and the player put where the scenario starts. Our hosted
+    /// world is empty air in this mode, like the oracle's void world.
+    fn place_world(&self, ctx: &FrameContext, out: &mut Vec<PlayEvent>) {
+        for (from, to, state) in &self.boxes {
+            for x in from[0].min(to[0])..=from[0].max(to[0]) {
+                for y in from[1].min(to[1])..=from[1].max(to[1]) {
+                    for z in from[2].min(to[2])..=from[2].max(to[2]) {
+                        out.extend(Self::block_event(ctx.blocks, [x, y, z], state));
+                    }
+                }
+            }
+        }
+        out.push(PlayEvent::Time(play_cb::UpdateTime {
+            world_age: 0,
+            time_of_day: NOON,
+            tick_day_time: false,
+        }));
+        let [x, y, z] = self.start.position;
+        out.push(PlayEvent::Position(play_cb::SyncPosition {
+            teleport_id: TELEPORT_ID,
+            position: [x, y + f64::from(Y_SHIFT), z],
+            motion: [0.0; 3],
+            yaw: self.start.yaw,
+            pitch: self.start.pitch,
+            relative: 0,
+        }));
     }
 }
