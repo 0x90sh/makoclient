@@ -51,8 +51,8 @@ use crate::v774_debug::{self, DebugScreen};
 use crate::v774_effects::{self, Effects};
 use crate::v774_hand::{Hand, HandScene};
 use crate::v774_hud::{
-    AttackIndicator, Hud, HudInput, MENU_HOTBAR_END, MENU_HOTBAR_FIRST, SlotIcon, SpriteSheet,
-    draw_inventory, inventory_origin, inventory_slot_at, item_icon, menu_icons, slot_icon,
+    AttackIndicator, Backdrop, Hud, HudInput, MENU_HOTBAR_END, MENU_HOTBAR_FIRST, SlotIcon,
+    SpriteSheet, draw_inventory, inventory_slot_at, item_icon, menu_icons, slot_icon,
 };
 use crate::v774_hud_mods::{self, ModHud, ModInput};
 use crate::v774_icons::ItemIcons;
@@ -805,7 +805,7 @@ impl Game {
             return;
         }
         let table = table_open(&self.world.inventory);
-        let layout = size.0 + 2.0 * self.recipe_book.shift();
+        let layout = self.recipe_book.layout(size.0);
         if button == 0 {
             let container_id = self
                 .world
@@ -814,7 +814,6 @@ impl Game {
                 .as_ref()
                 .filter(|_| table)
                 .map_or(0, |open| open.id);
-            let panel = inventory_origin(layout, size.1);
             let screen = if table {
                 Screen::Table
             } else {
@@ -822,7 +821,7 @@ impl Game {
             };
             match self
                 .recipe_book
-                .press(logical, panel, screen, container_id, self.shift)
+                .press(logical, size, screen, container_id, self.shift)
             {
                 Press::Ignored => {}
                 Press::Handled => return,
@@ -1153,6 +1152,7 @@ impl Game {
                     .open(&self.world.inventory, &self.assets.language);
                 if handled || table_open(&self.world.inventory) {
                     self.inventory_open = true;
+                    self.recipe_book.screen_opened();
                     self.creative = None;
                     self.set_grab(false);
                 }
@@ -1890,6 +1890,7 @@ impl Game {
                     &self.world.inventory,
                     &self.world.registries,
                     &self.assets.items,
+                    &self.assets.language,
                     &mut resolve,
                 );
             }
@@ -1985,22 +1986,32 @@ impl Game {
                         player,
                     ),
                     None => {
-                        let shift = self.recipe_book.shift();
-                        let panel = inventory_origin(ui.size().0 + 2.0 * shift, ui.size().1);
+                        let backdrop = Backdrop {
+                            layout: self.recipe_book.layout(ui.size().0),
+                            textures: Some(&self.assets.containers),
+                            language: Some(&self.assets.language),
+                        };
                         let screen = if table.is_some() {
                             Screen::Table
                         } else {
                             Screen::Inventory
                         };
                         if book_screen {
-                            self.recipe_book.draw(ui, panel, screen, mouse);
+                            self.recipe_book
+                                .draw(ui, &self.assets.containers, screen, mouse);
                         }
                         match &table {
-                            Some(table) => draw_table(ui, table, carried, mouse, shift),
-                            None => draw_inventory(ui, &icons, carried, mouse, shift),
+                            Some(table) => draw_table(ui, table, carried, mouse, backdrop),
+                            None => draw_inventory(ui, &icons, carried, mouse, backdrop),
                         }
                         if book_screen {
-                            self.recipe_book.draw_ghost(ui, panel, screen);
+                            self.recipe_book.draw_button(
+                                ui,
+                                &self.assets.containers,
+                                screen,
+                                mouse,
+                            );
+                            self.recipe_book.draw_ghost(ui, screen);
                         }
                     }
                 }
@@ -2697,6 +2708,7 @@ impl Game {
             Action::Drop if !self.freecam => self.drop_item(self.ctrl),
             Action::Inventory if !self.freecam => {
                 self.inventory_open = true;
+                self.recipe_book.screen_opened();
                 self.creative = (self.local.game_mode() == GAME_MODE_CREATIVE)
                     .then(|| Creative::new(&self.assets.items, &self.assets.language));
                 self.set_grab(false);
@@ -3010,6 +3022,9 @@ impl ApplicationHandler for Game {
                         if pressed {
                             creative.key(code, event.text.as_deref());
                         }
+                        return;
+                    }
+                    if pressed && self.recipe_book.key(code, event.text.as_deref()) {
                         return;
                     }
                     if pressed && self.containers.is_open(&self.world.inventory) {

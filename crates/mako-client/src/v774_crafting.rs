@@ -9,7 +9,7 @@ use mako_world_v774::{InventoryState, ItemRegistry, RegistryLookups};
 
 use crate::v774_game::hashed;
 use crate::v774_hud::{
-    IconResolver, SlotIcon, cell_contains, draw_arrow, draw_carried, draw_cell, draw_panel,
+    Backdrop, IconResolver, SlotIcon, cell_contains, draw_arrow, draw_carried, draw_panel,
     inventory_origin, inventory_slot_rect, slot_icon, storage_slot_at,
 };
 use mako_render::Ui;
@@ -96,19 +96,22 @@ pub fn draw_table(
     icons: &[SlotIcon; CRAFTING_TABLE_SLOTS],
     cursor: SlotIcon,
     mouse: (f32, f32),
-    shift: f32,
+    backdrop: Backdrop,
 ) {
-    let (width, height) = ui.size();
-    let width = width + 2.0 * shift;
+    let height = ui.size().1;
+    let width = backdrop.layout;
     let origin = inventory_origin(width, height);
-    draw_panel(ui, origin);
-    draw_arrow(ui, origin.0 + TABLE_ARROW_X, origin.1 + TABLE_ARROW_Y);
+    let sheet = backdrop.draw(ui, true, origin);
+    if !sheet {
+        draw_panel(ui, origin);
+        draw_arrow(ui, origin.0 + TABLE_ARROW_X, origin.1 + TABLE_ARROW_Y);
+    }
     let hovered = table_slot_at(mouse, width, height);
     for (slot, icon) in icons.iter().enumerate() {
         let Some((x, y)) = table_slot_rect(origin, slot) else {
             continue;
         };
-        draw_cell(ui, x, y, *icon, hovered == Some(slot as i16));
+        backdrop.slot(ui, sheet, (x, y), *icon, hovered == Some(slot as i16));
     }
     draw_carried(ui, mouse, cursor);
 }
@@ -258,7 +261,7 @@ mod tests {
         };
         let mut ui = Ui::new();
         ui.begin(1280, 720, 3.0);
-        draw_table(&mut ui, &icons, cursor, (0.0, 0.0), 0.0);
+        draw_table(&mut ui, &icons, cursor, (0.0, 0.0), Backdrop::plain(WIDTH));
         let quads = ui.vertex_count() / 4;
         let panel = 2;
         let cells = CRAFTING_TABLE_SLOTS * 2;

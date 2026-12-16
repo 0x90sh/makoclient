@@ -1,7 +1,11 @@
-//! The recipe book of the 1.21.11 crafting screens: the recipes the server
-//! announced, a page of them by category, the craftable filter, and the
-//! packets a click sends. The book sits left of the inventory or crafting
-//! table screen; opening it shifts that screen to the right.
+//! The recipe book of the 1.21.11 crafting screens, laid out like the real
+//! client: the book panel left of the screen, category tabs on its left edge,
+//! a search box, the craftable filter, a 5 x 4 page of recipes and the page
+//! arrows. The panel texture and every sprite come from the player's jar. The
+//! book sits left of the inventory or crafting table screen; opening it moves
+//! that screen to the right.
+
+use std::collections::HashMap;
 
 use mako_protocol::v774::containers::SlotDisplay;
 use mako_protocol::v774::play::serverbound::PlaceRecipe;
@@ -17,52 +21,76 @@ use mako_protocol::v774::slot::HolderSet;
 use mako_render::{Ui, Weight, rgb, rgba};
 use mako_world_v774::inventory::CRAFTING_TABLE_CRAFT_SLOTS;
 use mako_world_v774::{InventoryState, ItemRegistry, PLAYER_MENU_SLOTS, RegistryLookups};
+use winit::keyboard::KeyCode;
 
+use crate::v774_containers::{Background, ContainerTextures, Sprite, draw_item, item_label};
 use crate::v774_crafting::table_slot_rect;
-use crate::v774_hud::{IconResolver, SlotIcon, draw_stack, inventory_slot_rect, item_icon};
+use crate::v774_hud::{
+    IconResolver, SlotIcon, inventory_origin, inventory_slot_rect, item_icon, layout_width,
+};
 
 const BOOK_WIDTH: f32 = 147.0;
 const BOOK_HEIGHT: f32 = 166.0;
-const BOOK_GAP: f32 = 2.0;
-const SHIFT: f32 = 77.0;
+const BOOK_OFFSET: i32 = 86;
+const NARROW_WIDTH: i32 = 379;
+const PANEL_HEIGHT: i32 = 166;
 const TAB_COUNT: usize = 5;
-const TAB_WIDTH: f32 = 27.0;
-const TAB_HEIGHT: f32 = 24.0;
-const TAB_X: f32 = 4.0;
-const TAB_Y: f32 = 4.0;
+const TAB_X: f32 = -30.0;
+const TAB_Y: f32 = 3.0;
+const TAB_WIDTH: f32 = 35.0;
+const TAB_HEIGHT: f32 = 27.0;
+const TAB_SELECTED_SHIFT: f32 = 2.0;
+const SEARCH_X: f32 = 25.0;
+const SEARCH_Y: f32 = 13.0;
+const SEARCH_WIDTH: f32 = 81.0;
+const SEARCH_HEIGHT: f32 = 14.0;
+const FILTER_X: f32 = 110.0;
+const FILTER_Y: f32 = 12.0;
+const FILTER_WIDTH: f32 = 26.0;
+const FILTER_HEIGHT: f32 = 16.0;
 const GRID_X: f32 = 11.0;
-const GRID_Y: f32 = 32.0;
+const GRID_Y: f32 = 31.0;
 const CELL: f32 = 25.0;
 const COLUMNS: usize = 5;
 const ROWS: usize = 4;
 const PAGE_SIZE: usize = COLUMNS * ROWS;
-const PAGER_Y: f32 = 136.0;
-const ARROW_WIDTH: f32 = 22.0;
-const ARROW_HEIGHT: f32 = 14.0;
-const PREVIOUS_X: f32 = 11.0;
-const NEXT_X: f32 = BOOK_WIDTH - 11.0 - ARROW_WIDTH;
-const FILTER_X: f32 = 11.0;
-const FILTER_Y: f32 = 154.0;
-const FILTER_BOX: f32 = 10.0;
+const PAGE_BUTTON_Y: f32 = 137.0;
+const FORWARD_X: f32 = 93.0;
+const BACKWARD_X: f32 = 38.0;
+const PAGE_BUTTON_WIDTH: f32 = 12.0;
+const PAGE_BUTTON_HEIGHT: f32 = 17.0;
+const PAGE_LABEL_CENTER: f32 = 73.0;
+const PAGE_LABEL_Y: f32 = 145.0;
 const BUTTON_WIDTH: f32 = 20.0;
 const BUTTON_HEIGHT: f32 = 18.0;
-const INVENTORY_BUTTON: (f32, f32) = (104.0, 58.0);
-const TABLE_BUTTON: (f32, f32) = (5.0, 35.0);
+const INVENTORY_BUTTON: (f32, f32) = (104.0, 61.0);
+const TABLE_BUTTON: (f32, f32) = (5.0, 34.0);
 const ICON: f32 = 16.0;
-const TEXT_SIZE: f32 = 9.0;
+const TEXT_SIZE: f32 = 10.0;
 const WHITE: u32 = 0xffffff;
+const HINT: u32 = 0x909090;
+const SEARCH_BORDER: u32 = 0xa0a0a0;
+const MAX_SEARCH_CHARS: usize = 50;
 const GRID_PLAYER: usize = 2;
 const GRID_TABLE: usize = 3;
 const FIRST_STORAGE: usize = 9;
 const PLAYER_GRID: std::ops::Range<usize> = 1..5;
-const TAB_ITEMS: [&str; TAB_COUNT] = [
-    "minecraft:crafting_table",
-    "minecraft:bricks",
-    "minecraft:redstone",
-    "minecraft:iron_sword",
-    "minecraft:lava_bucket",
+const BOOK_SHEET_ORIGIN: f32 = 1.0;
+/// Tab icons: the first item, and a second one for tabs that show two.
+const TAB_ITEMS: [(&str, Option<&str>); TAB_COUNT] = [
+    ("minecraft:compass", None),
+    ("minecraft:iron_axe", Some("minecraft:golden_sword")),
+    ("minecraft:bricks", None),
+    ("minecraft:lava_bucket", Some("minecraft:apple")),
+    ("minecraft:redstone", None),
 ];
-const BUTTON_ITEM: &str = "minecraft:knowledge_book";
+const TAB_CATEGORIES: [Option<i32>; TAB_COUNT] = [
+    None,
+    Some(CATEGORY_CRAFTING_EQUIPMENT),
+    Some(CATEGORY_CRAFTING_BUILDING),
+    Some(CATEGORY_CRAFTING_MISC),
+    Some(CATEGORY_CRAFTING_REDSTONE),
+];
 
 /// Which crafting screen the book is attached to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -102,9 +130,10 @@ enum Hit {
     Toggle,
     Tab(usize),
     Recipe(usize),
-    Previous,
-    Next,
+    Backward,
+    Forward,
     Filter,
+    Search,
     Panel,
 }
 
@@ -144,12 +173,14 @@ pub struct RecipeBookUi {
     filtering: bool,
     tab: usize,
     page: usize,
+    search: String,
+    focused: bool,
+    names: Vec<String>,
     dirty: bool,
     counts: Vec<(i32, i32)>,
     used: Vec<i32>,
     cells: [Cell; PAGE_SIZE],
-    tab_icons: [SlotIcon; TAB_COUNT],
-    button_icon: SlotIcon,
+    tab_icons: [[SlotIcon; 2]; TAB_COUNT],
     page_label: String,
     ghost: Option<Ghost>,
     ghost_icons: [SlotIcon; GRID_TABLE * GRID_TABLE],
@@ -172,22 +203,32 @@ fn shown_item(display: &SlotDisplay, lookups: &RegistryLookups) -> Option<i32> {
     }
 }
 
-fn category_of_tab(tab: usize) -> Option<i32> {
-    match tab {
-        1 => Some(CATEGORY_CRAFTING_BUILDING),
-        2 => Some(CATEGORY_CRAFTING_REDSTONE),
-        3 => Some(CATEGORY_CRAFTING_EQUIPMENT),
-        4 => Some(CATEGORY_CRAFTING_MISC),
-        _ => None,
-    }
-}
-
 fn inside(point: (f32, f32), x: f32, y: f32, w: f32, h: f32) -> bool {
     (x..x + w).contains(&point.0) && (y..y + h).contains(&point.1)
 }
 
-fn label_y(ui: &mut Ui, center: f32) -> f32 {
-    center - ui.cap_middle(0.0, TEXT_SIZE, Weight::Regular)
+/// The book's top-left corner for a screen of `size` (vanilla integer maths).
+fn book_origin(size: (f32, f32)) -> (f32, f32) {
+    let (width, height) = (size.0.ceil() as i32, size.1.ceil() as i32);
+    let offset = if width < NARROW_WIDTH { 0 } else { BOOK_OFFSET };
+    (
+        ((width - BOOK_WIDTH as i32) / 2 - offset) as f32,
+        ((height - PANEL_HEIGHT) / 2) as f32,
+    )
+}
+
+fn sprite_or_fill(
+    ui: &mut Ui,
+    textures: &ContainerTextures,
+    sprite: Sprite,
+    (x, y): (f32, f32),
+    (w, h): (f32, f32),
+    fallback: u32,
+) {
+    match textures.sprite(sprite) {
+        Some(src) => ui.sprite(x, y, w, h, src, rgb(WHITE)),
+        None => ui.rect(x, y, w, h, rgb(fallback), 0.0),
+    }
 }
 
 impl RecipeBookUi {
@@ -200,21 +241,35 @@ impl RecipeBookUi {
             filtering: false,
             tab: 0,
             page: 0,
+            search: String::new(),
+            focused: false,
+            names: Vec::new(),
             dirty: true,
             counts: Vec::new(),
             used: Vec::new(),
             cells: [EMPTY_CELL; PAGE_SIZE],
-            tab_icons: [SlotIcon::EMPTY; TAB_COUNT],
-            button_icon: SlotIcon::EMPTY,
+            tab_icons: [[SlotIcon::EMPTY; 2]; TAB_COUNT],
             page_label: String::new(),
             ghost: None,
             ghost_icons: [SlotIcon::EMPTY; GRID_TABLE * GRID_TABLE],
         }
     }
 
-    /// How far the screen moves right while the book is open.
-    pub fn shift(&self) -> f32 {
-        if self.open { SHIFT } else { 0.0 }
+    /// Whether key presses go to the search box.
+    pub fn typing(&self) -> bool {
+        self.open && self.focused
+    }
+
+    /// A crafting screen opened: an open book starts with the search box
+    /// ready for typing, like the real client.
+    pub fn screen_opened(&mut self) {
+        self.focused = self.open;
+        self.ghost = None;
+    }
+
+    /// The width the screen lays itself out in: wider while the book is open.
+    pub fn layout(&self, width: f32) -> f32 {
+        layout_width(width, self.open)
     }
 
     pub fn add(&mut self, packet: &RecipeBookAdd, lookups: &RegistryLookups) {
@@ -266,16 +321,19 @@ impl RecipeBookUi {
                 None => self.entries.push(kept),
             }
         }
-        self.craftable.clear();
-        self.craftable.resize(self.entries.len(), false);
-        self.dirty = true;
+        self.entries_changed();
     }
 
     pub fn remove(&mut self, display_ids: &[i32]) {
         self.entries
             .retain(|entry| !display_ids.contains(&entry.display_id));
+        self.entries_changed();
+    }
+
+    fn entries_changed(&mut self) {
         self.craftable.clear();
         self.craftable.resize(self.entries.len(), false);
+        self.names.clear();
         self.dirty = true;
     }
 
@@ -310,10 +368,6 @@ impl RecipeBookUi {
 
     pub fn clear_ghost(&mut self) {
         self.ghost = None;
-    }
-
-    fn origin(&self, panel: (f32, f32)) -> (f32, f32) {
-        (panel.0 - BOOK_GAP - BOOK_WIDTH, panel.1)
     }
 
     fn pages(&self) -> usize {
@@ -359,27 +413,30 @@ impl RecipeBookUi {
         })
     }
 
-    fn rebuild_view(&mut self) {
+    fn rebuild_view(
+        &mut self,
+        lookups: &RegistryLookups,
+        items: &ItemRegistry,
+        language: &HashMap<String, String>,
+    ) {
+        let query = self.search.trim().to_lowercase();
+        if !query.is_empty() && self.names.len() != self.entries.len() {
+            self.names = self
+                .entries
+                .iter()
+                .map(|entry| item_label(entry.result.0, lookups, items, language).to_lowercase())
+                .collect();
+        }
         self.view.clear();
-        let wanted = category_of_tab(self.tab);
-        let shown = |at: usize, entry: &Entry| {
-            wanted.is_none_or(|category| entry.category == category)
+        let wanted = TAB_CATEGORIES[self.tab];
+        for (at, entry) in self.entries.iter().enumerate() {
+            let shown = wanted.is_none_or(|category| entry.category == category)
                 && (!self.filtering || self.craftable[at])
-        };
-        let first = self
-            .entries
-            .iter()
-            .enumerate()
-            .filter(|&(at, entry)| shown(at, entry) && self.craftable[at])
-            .map(|(at, _)| at as u32);
-        let second = self
-            .entries
-            .iter()
-            .enumerate()
-            .filter(|&(at, entry)| shown(at, entry) && !self.craftable[at])
-            .map(|(at, _)| at as u32);
-        let ordered: Vec<u32> = first.chain(second).collect();
-        self.view = ordered;
+                && (query.is_empty() || self.names[at].contains(&query));
+            if shown {
+                self.view.push(at as u32);
+            }
+        }
         self.page = self.page.min(self.pages() - 1);
         self.page_label.clear();
         let label = format!("{}/{}", self.page + 1, self.pages());
@@ -394,9 +451,9 @@ impl RecipeBookUi {
         inventory: &InventoryState,
         lookups: &RegistryLookups,
         items: &ItemRegistry,
+        language: &HashMap<String, String>,
         resolve: IconResolver,
     ) {
-        self.button_icon = icon_named(BUTTON_ITEM, lookups, items, resolve);
         if !self.open {
             return;
         }
@@ -411,10 +468,13 @@ impl RecipeBookUi {
             }
         }
         if self.dirty {
-            self.rebuild_view();
+            self.rebuild_view(lookups, items, language);
         }
-        for (slot, name) in self.tab_icons.iter_mut().zip(TAB_ITEMS) {
-            *slot = icon_named(name, lookups, items, &mut *resolve);
+        for (icons, (first, second)) in self.tab_icons.iter_mut().zip(TAB_ITEMS) {
+            icons[0] = icon_named(first, lookups, items, &mut *resolve);
+            icons[1] = second.map_or(SlotIcon::EMPTY, |name| {
+                icon_named(name, lookups, items, &mut *resolve)
+            });
         }
         let first = self.page * PAGE_SIZE;
         for (index, cell) in self.cells.iter_mut().enumerate() {
@@ -450,7 +510,24 @@ impl RecipeBookUi {
         }
     }
 
-    fn hit(&self, point: (f32, f32), panel: (f32, f32), screen: Screen) -> Option<Hit> {
+    fn panel(&self, size: (f32, f32)) -> (f32, f32) {
+        inventory_origin(self.layout(size.0), size.1)
+    }
+
+    fn tab_rect(&self, book: (f32, f32), tab: usize) -> (f32, f32) {
+        let shift = if tab == self.tab {
+            TAB_SELECTED_SHIFT
+        } else {
+            0.0
+        };
+        (
+            book.0 + TAB_X - shift,
+            book.1 + TAB_Y + tab as f32 * TAB_HEIGHT,
+        )
+    }
+
+    fn hit(&self, point: (f32, f32), size: (f32, f32), screen: Screen) -> Option<Hit> {
+        let panel = self.panel(size);
         let (bx, by) = screen.button();
         if inside(
             point,
@@ -464,16 +541,22 @@ impl RecipeBookUi {
         if !self.open {
             return None;
         }
-        let (ox, oy) = self.origin(panel);
-        if !inside(point, ox, oy, BOOK_WIDTH, BOOK_HEIGHT) {
-            return None;
-        }
-        let local = (point.0 - ox, point.1 - oy);
+        let book = book_origin(size);
         for tab in 0..TAB_COUNT {
-            let x = TAB_X + tab as f32 * TAB_WIDTH;
-            if inside(local, x, TAB_Y, TAB_WIDTH, TAB_HEIGHT) {
+            let (x, y) = self.tab_rect(book, tab);
+            if inside(point, x, y, TAB_WIDTH, TAB_HEIGHT) {
                 return Some(Hit::Tab(tab));
             }
+        }
+        if !inside(point, book.0, book.1, BOOK_WIDTH, BOOK_HEIGHT) {
+            return None;
+        }
+        let local = (point.0 - book.0, point.1 - book.1);
+        if inside(local, SEARCH_X, SEARCH_Y, SEARCH_WIDTH, SEARCH_HEIGHT) {
+            return Some(Hit::Search);
+        }
+        if inside(local, FILTER_X, FILTER_Y, FILTER_WIDTH, FILTER_HEIGHT) {
+            return Some(Hit::Filter);
         }
         for index in 0..PAGE_SIZE {
             let x = GRID_X + (index % COLUMNS) as f32 * CELL;
@@ -482,20 +565,27 @@ impl RecipeBookUi {
                 return Some(Hit::Recipe(index));
             }
         }
-        if inside(local, PREVIOUS_X, PAGER_Y, ARROW_WIDTH, ARROW_HEIGHT) {
-            return Some(Hit::Previous);
+        if self.page > 0
+            && inside(
+                local,
+                BACKWARD_X,
+                PAGE_BUTTON_Y,
+                PAGE_BUTTON_WIDTH,
+                PAGE_BUTTON_HEIGHT,
+            )
+        {
+            return Some(Hit::Backward);
         }
-        if inside(local, NEXT_X, PAGER_Y, ARROW_WIDTH, ARROW_HEIGHT) {
-            return Some(Hit::Next);
-        }
-        if inside(
-            local,
-            FILTER_X,
-            FILTER_Y,
-            BOOK_WIDTH - 2.0 * FILTER_X,
-            FILTER_BOX,
-        ) {
-            return Some(Hit::Filter);
+        if self.page + 1 < self.pages()
+            && inside(
+                local,
+                FORWARD_X,
+                PAGE_BUTTON_Y,
+                PAGE_BUTTON_WIDTH,
+                PAGE_BUTTON_HEIGHT,
+            )
+        {
+            return Some(Hit::Forward);
         }
         Some(Hit::Panel)
     }
@@ -508,22 +598,25 @@ impl RecipeBookUi {
         })
     }
 
-    /// A left click at `point` on the screen whose panel starts at `panel`.
+    /// A left click at `point` on a screen of `size`.
     pub fn press(
         &mut self,
         point: (f32, f32),
-        panel: (f32, f32),
+        size: (f32, f32),
         screen: Screen,
         container_id: i32,
         make_all: bool,
     ) -> Press {
         self.ghost = None;
-        let Some(hit) = self.hit(point, panel, screen) else {
+        let hit = self.hit(point, size, screen);
+        self.focused = self.open && hit == Some(Hit::Search);
+        let Some(hit) = hit else {
             return Press::Ignored;
         };
         match hit {
             Hit::Toggle => {
                 self.open = !self.open;
+                self.focused = self.open;
                 self.dirty = true;
                 self.settings_packet()
             }
@@ -539,12 +632,12 @@ impl RecipeBookUi {
                 self.dirty = true;
                 self.settings_packet()
             }
-            Hit::Previous => {
+            Hit::Backward => {
                 self.page = self.page.saturating_sub(1);
                 self.dirty = true;
                 Press::Handled
             }
-            Hit::Next => {
+            Hit::Forward => {
                 self.page = (self.page + 1).min(self.pages() - 1);
                 self.dirty = true;
                 Press::Handled
@@ -563,151 +656,266 @@ impl RecipeBookUi {
                     None => Press::Handled,
                 }
             }
-            Hit::Panel => Press::Handled,
+            Hit::Search | Hit::Panel => Press::Handled,
         }
     }
 
-    pub fn draw(&self, ui: &mut Ui, panel: (f32, f32), screen: Screen, mouse: (f32, f32)) {
-        let hover = self.hit(mouse, panel, screen);
+    /// A key press while the search box has the focus. True when the box took it.
+    pub fn key(&mut self, code: KeyCode, text: Option<&str>) -> bool {
+        if !self.typing() {
+            return false;
+        }
+        let before = self.search.len();
+        match code {
+            KeyCode::Backspace => {
+                self.search.pop();
+            }
+            KeyCode::Enter | KeyCode::NumpadEnter => self.focused = false,
+            KeyCode::Escape => return false,
+            _ => {
+                for ch in text.unwrap_or("").chars().filter(|c| !c.is_control()) {
+                    if self.search.chars().count() < MAX_SEARCH_CHARS {
+                        self.search.push(ch);
+                    }
+                }
+            }
+        }
+        if self.search.len() != before {
+            self.page = 0;
+            self.dirty = true;
+        }
+        true
+    }
+
+    /// The book button, over the crafting screen.
+    pub fn draw_button(
+        &self,
+        ui: &mut Ui,
+        textures: &ContainerTextures,
+        screen: Screen,
+        mouse: (f32, f32),
+    ) {
+        let size = ui.size();
+        let panel = self.panel(size);
         let (bx, by) = screen.button();
-        let (x, y) = (panel.0 + bx, panel.1 + by);
-        let face = if hover == Some(Hit::Toggle) || self.open {
-            0x4a4a4a
+        let button = if self.hit(mouse, size, screen) == Some(Hit::Toggle) {
+            Sprite::BookButtonHighlighted
         } else {
-            0x2c2c2c
+            Sprite::BookButton
         };
-        ui.rect(x, y, BUTTON_WIDTH, BUTTON_HEIGHT, rgba(face, 0.95), 2.0);
-        ui.stroke(
-            x,
-            y,
-            BUTTON_WIDTH,
-            BUTTON_HEIGHT,
-            rgba(WHITE, 0.25),
-            2.0,
-            1.0,
+        sprite_or_fill(
+            ui,
+            textures,
+            button,
+            (panel.0 + bx, panel.1 + by),
+            (BUTTON_WIDTH, BUTTON_HEIGHT),
+            0x4a4a4a,
         );
-        draw_stack(ui, x + 2.0, y + 1.0, self.button_icon);
+    }
+
+    /// The panel with everything on it, when the book is open.
+    pub fn draw(
+        &self,
+        ui: &mut Ui,
+        textures: &ContainerTextures,
+        screen: Screen,
+        mouse: (f32, f32),
+    ) {
         if !self.open {
             return;
         }
-        let (ox, oy) = self.origin(panel);
-        ui.rect(ox, oy, BOOK_WIDTH, BOOK_HEIGHT, rgba(0x0c0c0c, 0.86), 2.0);
-        ui.stroke(ox, oy, BOOK_WIDTH, BOOK_HEIGHT, rgba(WHITE, 0.14), 2.0, 1.0);
-        for (tab, icon) in self.tab_icons.iter().enumerate() {
-            let x = ox + TAB_X + tab as f32 * TAB_WIDTH;
-            let selected = tab == self.tab;
-            let face = if selected { 0x4a4a4a } else { 0x232323 };
-            ui.rect(
-                x,
-                oy + TAB_Y,
-                TAB_WIDTH - 1.0,
-                TAB_HEIGHT,
-                rgba(face, 0.95),
-                2.0,
+        let size = ui.size();
+        let hover = self.hit(mouse, size, screen);
+        let book = book_origin(size);
+        match textures.sheet(Background::RecipeBook) {
+            Some([u, v, _, _]) => ui.sprite(
+                book.0,
+                book.1,
+                BOOK_WIDTH,
+                BOOK_HEIGHT,
+                [
+                    u + BOOK_SHEET_ORIGIN,
+                    v + BOOK_SHEET_ORIGIN,
+                    BOOK_WIDTH,
+                    BOOK_HEIGHT,
+                ],
+                rgb(WHITE),
+            ),
+            None => ui.rect(book.0, book.1, BOOK_WIDTH, BOOK_HEIGHT, rgb(0x373737), 0.0),
+        }
+        for tab in 0..TAB_COUNT {
+            let (x, y) = self.tab_rect(book, tab);
+            let sprite = if tab == self.tab {
+                Sprite::BookTabSelected
+            } else {
+                Sprite::BookTab
+            };
+            sprite_or_fill(
+                ui,
+                textures,
+                sprite,
+                (x, y),
+                (TAB_WIDTH, TAB_HEIGHT),
+                0x6b6b6b,
             );
-            draw_stack(ui, x + 5.0, oy + TAB_Y + 4.0, *icon);
-            if hover == Some(Hit::Tab(tab)) {
-                ui.rect(
-                    x,
-                    oy + TAB_Y,
-                    TAB_WIDTH - 1.0,
-                    TAB_HEIGHT,
-                    rgba(WHITE, 0.2),
-                    2.0,
-                );
+            let [first, second] = self.tab_icons[tab];
+            let shift = if tab == self.tab {
+                -TAB_SELECTED_SHIFT
+            } else {
+                0.0
+            };
+            let base = book.0 + TAB_X + shift;
+            if second.is_empty() {
+                draw_item(ui, base + 9.0, y + 5.0, first);
+            } else {
+                draw_item(ui, base + 3.0, y + 5.0, first);
+                draw_item(ui, base + 14.0, y + 5.0, second);
             }
         }
-        if self.view.is_empty() {
-            let text = "No recipes";
-            let width = ui.text_width(text, TEXT_SIZE, Weight::Regular);
-            let top = label_y(ui, oy + GRID_Y + 12.0);
-            ui.text(
-                ox + (BOOK_WIDTH - width) / 2.0,
-                top,
-                text,
-                TEXT_SIZE,
-                Weight::Regular,
-                rgb(0xa0a0a0),
-            );
-        }
+        self.draw_search(ui, book);
+        let filter = match (self.filtering, hover == Some(Hit::Filter)) {
+            (true, false) => Sprite::BookFilterOn,
+            (true, true) => Sprite::BookFilterOnHighlighted,
+            (false, false) => Sprite::BookFilterOff,
+            (false, true) => Sprite::BookFilterOffHighlighted,
+        };
+        sprite_or_fill(
+            ui,
+            textures,
+            filter,
+            (book.0 + FILTER_X, book.1 + FILTER_Y),
+            (FILTER_WIDTH, FILTER_HEIGHT),
+            0x4a4a4a,
+        );
         for (index, cell) in self.cells.iter().enumerate() {
             if cell.icon.is_empty() {
                 continue;
             }
-            let x = ox + GRID_X + (index % COLUMNS) as f32 * CELL;
-            let y = oy + GRID_Y + (index / COLUMNS) as f32 * CELL;
-            let face = if cell.craftable { 0x2a2a2a } else { 0x3b1f1f };
-            ui.rect(x, y, CELL - 1.0, CELL - 1.0, rgba(face, 0.95), 1.0);
-            draw_stack(ui, x + 4.0, y + 4.0, cell.icon);
-            if hover == Some(Hit::Recipe(index)) {
-                ui.rect(x, y, CELL - 1.0, CELL - 1.0, rgba(WHITE, 0.3), 1.0);
+            let x = book.0 + GRID_X + (index % COLUMNS) as f32 * CELL;
+            let y = book.1 + GRID_Y + (index / COLUMNS) as f32 * CELL;
+            let sprite = if cell.craftable {
+                Sprite::BookSlotCraftable
+            } else {
+                Sprite::BookSlotUncraftable
+            };
+            sprite_or_fill(ui, textures, sprite, (x, y), (CELL, CELL), 0x8b8b8b);
+            draw_item(ui, x + 4.0, y + 4.0, cell.icon);
+        }
+        for (shown, x, normal, lit, target) in [
+            (
+                self.page > 0,
+                BACKWARD_X,
+                Sprite::BookBackward,
+                Sprite::BookBackwardHighlighted,
+                Hit::Backward,
+            ),
+            (
+                self.page + 1 < self.pages(),
+                FORWARD_X,
+                Sprite::BookForward,
+                Sprite::BookForwardHighlighted,
+                Hit::Forward,
+            ),
+        ] {
+            if shown {
+                let sprite = if hover == Some(target) { lit } else { normal };
+                sprite_or_fill(
+                    ui,
+                    textures,
+                    sprite,
+                    (book.0 + x, book.1 + PAGE_BUTTON_Y),
+                    (PAGE_BUTTON_WIDTH, PAGE_BUTTON_HEIGHT),
+                    0xa0a0a0,
+                );
             }
         }
-        for (x, glyph, target) in [(PREVIOUS_X, "<", Hit::Previous), (NEXT_X, ">", Hit::Next)] {
-            let alpha = if hover == Some(target) { 0.95 } else { 0.7 };
-            ui.rect(
-                ox + x,
-                oy + PAGER_Y,
-                ARROW_WIDTH,
-                ARROW_HEIGHT,
-                rgba(0x3a3a3a, alpha),
-                2.0,
-            );
-            let width = ui.text_width(glyph, TEXT_SIZE, Weight::Regular);
-            let top = label_y(ui, oy + PAGER_Y + ARROW_HEIGHT / 2.0);
+        if self.pages() > 1 {
+            let width = ui.text_width(&self.page_label, TEXT_SIZE, Weight::Regular);
+            let top = book.1 + PAGE_LABEL_Y - ui.cap_middle(0.0, TEXT_SIZE, Weight::Regular);
+            let left = book.0 + PAGE_LABEL_CENTER - width / 2.0;
             ui.text(
-                ox + x + (ARROW_WIDTH - width) / 2.0,
+                left + 1.0,
+                top + 1.0,
+                &self.page_label,
+                TEXT_SIZE,
+                Weight::Regular,
+                rgb(0x3f3f3f),
+            );
+            ui.text(
+                left,
                 top,
-                glyph,
+                &self.page_label,
                 TEXT_SIZE,
                 Weight::Regular,
                 rgb(WHITE),
             );
         }
-        let width = ui.text_width(&self.page_label, TEXT_SIZE, Weight::Regular);
-        let top = label_y(ui, oy + PAGER_Y + ARROW_HEIGHT / 2.0);
+    }
+
+    fn draw_search(&self, ui: &mut Ui, book: (f32, f32)) {
+        let (x, y) = (book.0 + SEARCH_X, book.1 + SEARCH_Y);
+        let border = if self.typing() { WHITE } else { SEARCH_BORDER };
+        ui.rect(x, y, SEARCH_WIDTH, SEARCH_HEIGHT, rgb(border), 0.0);
+        ui.rect(
+            x + 1.0,
+            y + 1.0,
+            SEARCH_WIDTH - 2.0,
+            SEARCH_HEIGHT - 2.0,
+            rgb(0x000000),
+            0.0,
+        );
+        let top = y + SEARCH_HEIGHT / 2.0 - ui.cap_middle(0.0, TEXT_SIZE, Weight::Regular);
+        if self.search.is_empty() {
+            ui.text(
+                x + 4.0,
+                top,
+                "Search...",
+                TEXT_SIZE,
+                Weight::Regular,
+                rgb(HINT),
+            );
+            if self.typing() {
+                ui.rect(x + 4.0, y + 3.0, 5.0, 1.0, rgb(0xe0e0e0), 0.0);
+                ui.rect(
+                    x + 4.0,
+                    y + SEARCH_HEIGHT - 4.0,
+                    5.0,
+                    1.0,
+                    rgb(0xe0e0e0),
+                    0.0,
+                );
+            }
+            return;
+        }
         ui.text(
-            ox + (BOOK_WIDTH - width) / 2.0,
+            x + 4.0,
             top,
-            &self.page_label,
+            &self.search,
             TEXT_SIZE,
             Weight::Regular,
-            rgb(WHITE),
+            rgb(0xe0e0e0),
         );
-        let (fx, fy) = (ox + FILTER_X, oy + FILTER_Y);
-        ui.rect(fx, fy, FILTER_BOX, FILTER_BOX, rgba(0x1e1e1e, 0.95), 1.0);
-        ui.stroke(fx, fy, FILTER_BOX, FILTER_BOX, rgba(WHITE, 0.4), 1.0, 1.0);
-        if self.filtering {
+        if self.typing() {
+            let width = ui.text_width(&self.search, TEXT_SIZE, Weight::Regular);
+            ui.rect(x + 4.0 + width, y + 3.0, 5.0, 1.0, rgb(0xe0e0e0), 0.0);
             ui.rect(
-                fx + 2.0,
-                fy + 2.0,
-                FILTER_BOX - 4.0,
-                FILTER_BOX - 4.0,
-                rgb(0x6fd36f),
+                x + 4.0 + width,
+                y + SEARCH_HEIGHT - 4.0,
+                5.0,
+                1.0,
+                rgb(0xe0e0e0),
                 0.0,
             );
         }
-        let top = label_y(ui, fy + FILTER_BOX / 2.0);
-        ui.text(
-            fx + FILTER_BOX + 4.0,
-            top,
-            "Craftable only",
-            TEXT_SIZE,
-            Weight::Regular,
-            rgb(if hover == Some(Hit::Filter) {
-                WHITE
-            } else {
-                0xc8c8c8
-            }),
-        );
     }
 
     /// The faint items of the recipe the server could not place, over the
     /// empty grid.
-    pub fn draw_ghost(&self, ui: &mut Ui, panel: (f32, f32), screen: Screen) {
+    pub fn draw_ghost(&self, ui: &mut Ui, screen: Screen) {
         let Some(ghost) = &self.ghost else {
             return;
         };
+        let panel = self.panel(ui.size());
         let width = screen.grid_width();
         for (index, icon) in self.ghost_icons.iter().enumerate().take(ghost.items.len()) {
             if icon.is_empty() {
@@ -753,7 +961,9 @@ mod tests {
 
     use super::*;
 
-    const PANEL: (f32, f32) = (200.0, 40.0);
+    const SIZE: (f32, f32) = (640.0, 360.0);
+    const BOOK: (f32, f32) = (160.0, 97.0);
+    const CLOSED_PANEL: (f32, f32) = (232.0, 97.0);
 
     fn stack(item_id: i32, count: i32) -> Slot {
         Slot {
@@ -811,6 +1021,7 @@ mod tests {
             inventory,
             &RegistryLookups::empty(),
             &ItemRegistry::empty(),
+            &HashMap::new(),
             &mut |_| None,
         );
     }
@@ -872,18 +1083,18 @@ mod tests {
     }
 
     #[test]
-    fn craftable_recipes_count_the_grid_and_storage_and_come_first() {
+    fn craftable_recipes_count_the_grid_and_storage() {
         let mut book = book_with(vec![
             entry(1, CATEGORY_CRAFTING_MISC, 10, &[&[5], &[5]]),
             entry(2, CATEGORY_CRAFTING_MISC, 11, &[&[6]]),
         ]);
         let inventory = with_items(&[(36, stack(6, 1)), (1, stack(5, 1)), (10, stack(5, 1))]);
         prepare(&mut book, &inventory);
-        assert_eq!(visible(&book), vec![1, 2], "both craftable, load order");
+        assert_eq!(visible(&book), vec![1, 2]);
         let poor = with_items(&[(36, stack(6, 1)), (10, stack(5, 1))]);
         prepare(&mut book, &poor);
-        assert_eq!(visible(&book), vec![2, 1], "craftable first");
-        assert!(book.cells[0].craftable && !book.cells[1].craftable);
+        assert_eq!(visible(&book), vec![1, 2], "the server's order is kept");
+        assert!(!book.cells[0].craftable && book.cells[1].craftable);
         let armor_only = with_items(&[(6, stack(5, 5))]);
         prepare(&mut book, &armor_only);
         assert!(
@@ -932,7 +1143,7 @@ mod tests {
         let inventory = with_items(&[(36, stack(5, 1))]);
         prepare(&mut book, &inventory);
         assert_eq!(visible(&book), vec![1, 2, 3]);
-        book.tab = 1;
+        book.tab = 2;
         book.dirty = true;
         prepare(&mut book, &inventory);
         assert_eq!(visible(&book), vec![1, 3]);
@@ -940,7 +1151,7 @@ mod tests {
         book.dirty = true;
         prepare(&mut book, &inventory);
         assert_eq!(visible(&book), vec![1]);
-        book.tab = 4;
+        book.tab = 3;
         book.dirty = true;
         prepare(&mut book, &inventory);
         assert!(visible(&book).is_empty());
@@ -956,12 +1167,9 @@ mod tests {
         prepare(&mut book, &inventory);
         assert_eq!(book.pages(), 3);
         assert_eq!(book.page_label, "1/3");
-        let next = (
-            PANEL.0 - BOOK_GAP - BOOK_WIDTH + NEXT_X + 2.0,
-            PANEL.1 + PAGER_Y + 2.0,
-        );
+        let next = book_point(FORWARD_X + 2.0, PAGE_BUTTON_Y + 2.0);
         for _ in 0..5 {
-            book.press(next, PANEL, Screen::Inventory, 0, false);
+            book.press(next, SIZE, Screen::Inventory, 0, false);
             prepare(&mut book, &inventory);
         }
         assert_eq!(book.page, 2);
@@ -970,7 +1178,7 @@ mod tests {
     }
 
     fn book_point(x: f32, y: f32) -> (f32, f32) {
-        (PANEL.0 - BOOK_GAP - BOOK_WIDTH + x, PANEL.1 + y)
+        (BOOK.0 + x, BOOK.1 + y)
     }
 
     #[test]
@@ -982,7 +1190,7 @@ mod tests {
         prepare(&mut book, &InventoryState::default());
         let second = book_point(GRID_X + CELL + 3.0, GRID_Y + 3.0);
         assert_eq!(
-            book.press(second, PANEL, Screen::Table, 5, true),
+            book.press(second, SIZE, Screen::Table, 5, true),
             Press::Place(PlaceRecipe {
                 container_id: 5,
                 recipe: 41,
@@ -991,7 +1199,7 @@ mod tests {
         );
         let empty = book_point(GRID_X + 4.0 * CELL + 3.0, GRID_Y + 3.0 * CELL + 3.0);
         assert_eq!(
-            book.press(empty, PANEL, Screen::Table, 5, false),
+            book.press(empty, SIZE, Screen::Table, 5, false),
             Press::Handled
         );
     }
@@ -1000,9 +1208,9 @@ mod tests {
     fn the_toggle_and_the_filter_send_the_book_settings() {
         let mut book = RecipeBookUi::new();
         let (bx, by) = Screen::Inventory.button();
-        let toggle = (PANEL.0 + bx + 2.0, PANEL.1 + by + 2.0);
-        assert_eq!(book.shift(), 0.0);
-        let opened = book.press(toggle, PANEL, Screen::Inventory, 0, false);
+        let toggle = (CLOSED_PANEL.0 + bx + 2.0, CLOSED_PANEL.1 + by + 2.0);
+        assert_eq!(book.layout(SIZE.0), 640.0);
+        let opened = book.press(toggle, SIZE, Screen::Inventory, 0, false);
         assert_eq!(
             opened,
             Press::Settings(ChangeRecipeBookSettings {
@@ -1011,19 +1219,20 @@ mod tests {
                 filtering: false
             })
         );
-        assert_eq!(book.shift(), SHIFT);
+        assert_eq!(book.layout(SIZE.0), 2.0 * 309.0 + 176.0);
         let filter = book_point(FILTER_X + 2.0, FILTER_Y + 2.0);
         assert_eq!(
-            book.press(filter, PANEL, Screen::Inventory, 0, false),
+            book.press(filter, SIZE, Screen::Inventory, 0, false),
             Press::Settings(ChangeRecipeBookSettings {
                 book: BOOK_CRAFTING,
                 open: true,
                 filtering: true
             })
         );
-        let closed = book.press(toggle, PANEL, Screen::Inventory, 0, false);
+        let toggle = (309.0 + bx + 2.0, 97.0 + by + 2.0);
+        let closed = book.press(toggle, SIZE, Screen::Inventory, 0, false);
         assert!(matches!(closed, Press::Settings(s) if !s.open));
-        assert_eq!(book.shift(), 0.0);
+        assert_eq!(book.layout(SIZE.0), 640.0);
     }
 
     #[test]
@@ -1031,20 +1240,19 @@ mod tests {
         let mut book = book_with(vec![entry(1, CATEGORY_CRAFTING_MISC, 10, &[])]);
         assert_eq!(
             book.press(
-                (PANEL.0 + 20.0, PANEL.1 + 100.0),
-                PANEL,
+                (309.0 + 20.0, 97.0 + 100.0),
+                SIZE,
                 Screen::Inventory,
                 0,
                 false
             ),
             Press::Ignored
         );
-        let closed = RecipeBookUi::new();
-        let mut closed = closed;
+        let mut closed = RecipeBookUi::new();
         assert_eq!(
             closed.press(
                 book_point(GRID_X + 3.0, GRID_Y + 3.0),
-                PANEL,
+                SIZE,
                 Screen::Inventory,
                 0,
                 false
@@ -1078,7 +1286,65 @@ mod tests {
             (ghost.width, ghost.items.clone()),
             (2, vec![Some(8), Some(9)])
         );
-        book.press((0.0, 0.0), PANEL, Screen::Inventory, 0, false);
+        book.press((0.0, 0.0), SIZE, Screen::Inventory, 0, false);
         assert!(book.ghost.is_none());
+    }
+
+    #[test]
+    fn typing_in_the_search_box_filters_by_the_item_name() {
+        let items = ItemRegistry::from_items_report(
+            br#"{"minecraft:air": {}, "minecraft:stick": {}, "minecraft:torch": {}}"#,
+        )
+        .unwrap();
+        let stick = i32::from(items.index("minecraft:stick").unwrap());
+        let torch = i32::from(items.index("minecraft:torch").unwrap());
+        let mut book = book_with(vec![
+            entry(1, CATEGORY_CRAFTING_MISC, stick, &[]),
+            entry(2, CATEGORY_CRAFTING_MISC, torch, &[]),
+        ]);
+        let language = HashMap::from([
+            ("item.minecraft.stick".to_string(), "Stick".to_string()),
+            ("item.minecraft.torch".to_string(), "Torch".to_string()),
+        ]);
+        let inventory = InventoryState::default();
+        let run = |book: &mut RecipeBookUi| {
+            book.prepare(
+                &inventory,
+                &RegistryLookups::empty(),
+                &items,
+                &language,
+                &mut |_| None,
+            );
+        };
+        assert!(
+            !book.key(KeyCode::KeyS, Some("s")),
+            "an unfocused box ignores keys"
+        );
+        book.screen_opened();
+        assert!(book.typing());
+        for (code, text) in [(KeyCode::KeyT, "T"), (KeyCode::KeyO, "o")] {
+            assert!(book.key(code, Some(text)));
+        }
+        run(&mut book);
+        assert_eq!(visible(&book), vec![2]);
+        assert!(book.key(KeyCode::Backspace, None));
+        assert!(book.key(KeyCode::Backspace, None));
+        run(&mut book);
+        assert_eq!(visible(&book), vec![1, 2]);
+        assert!(!book.key(KeyCode::Escape, None), "escape closes the screen");
+        book.press(
+            book_point(FILTER_X - 5.0, FILTER_Y - 6.0),
+            SIZE,
+            Screen::Inventory,
+            0,
+            false,
+        );
+        assert!(!book.typing(), "a click elsewhere drops the focus");
+        let search = book_point(SEARCH_X + 3.0, SEARCH_Y + 3.0);
+        assert_eq!(
+            book.press(search, SIZE, Screen::Inventory, 0, false),
+            Press::Handled
+        );
+        assert!(book.typing());
     }
 }

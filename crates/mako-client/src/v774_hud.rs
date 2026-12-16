@@ -1,4 +1,5 @@
 use std::cmp::Ordering;
+use std::collections::HashMap;
 
 use mako_assets::{Image, VersionJar, decode_png};
 use mako_protocol::v774::slot::Slot;
@@ -7,6 +8,7 @@ use mako_world_v774::{InventoryState, ItemRegistry, PLAYER_MENU_SLOTS, RegistryL
 
 use crate::held_name::{self, HeldName};
 use crate::v774_chat::{FlatSpan, spans_width};
+use crate::v774_containers::ContainerTextures;
 use crate::v774_player::{LocalPlayer, MAX_AIR_SUPPLY};
 use crate::v774_server_hud::draw_spans;
 use crate::vitals::{Tick as VitalsTick, Vitals};
@@ -55,6 +57,9 @@ pub const MENU_GRID_END: usize = 5;
 pub const MENU_MAIN_FIRST: usize = 9;
 pub const MENU_HOTBAR_FIRST: usize = 36;
 pub const MENU_HOTBAR_END: usize = 45;
+const BOOK_MIN_WIDTH: i32 = 379;
+const BOOK_PANEL_LEFT: i32 = 177;
+const BOOK_SPACE: i32 = 200;
 pub const INV_PANEL_WIDTH: f32 = 176.0;
 pub const INV_PANEL_HEIGHT: f32 = 166.0;
 const INV_CELL: f32 = 18.0;
@@ -286,24 +291,81 @@ pub fn draw_carried(ui: &mut Ui, mouse: (f32, f32), cursor: SlotIcon) {
     }
 }
 
+/// What the crafting screens are drawn on: the layout width (the screen
+/// moves right while the recipe book is open) and, when the jar has them,
+/// the vanilla backgrounds. Without them the screens fall back to flat panels.
+#[derive(Clone, Copy)]
+pub struct Backdrop<'a> {
+    pub layout: f32,
+    pub textures: Option<&'a ContainerTextures>,
+    pub language: Option<&'a HashMap<String, String>>,
+}
+
+impl Backdrop<'_> {
+    #[cfg(test)]
+    pub fn plain(layout: f32) -> Backdrop<'static> {
+        Backdrop {
+            layout,
+            textures: None,
+            language: None,
+        }
+    }
+
+    /// Draws the background; true when the vanilla sheet was used.
+    pub fn draw(&self, ui: &mut Ui, table: bool, origin: (f32, f32)) -> bool {
+        let Some(textures) = self.textures else {
+            return false;
+        };
+        if !textures.draw_crafting_sheet(ui, table, origin) {
+            return false;
+        }
+        let empty = HashMap::new();
+        ContainerTextures::draw_crafting_labels(ui, table, origin, self.language.unwrap_or(&empty));
+        true
+    }
+
+    /// One slot of the screen; `(x, y)` is the slot cell's corner.
+    pub fn slot(&self, ui: &mut Ui, sheet: bool, (x, y): (f32, f32), icon: SlotIcon, hover: bool) {
+        match self.textures {
+            Some(textures) if sheet => textures.draw_slot(ui, x + 1.0, y + 1.0, icon, hover),
+            _ => draw_cell(ui, x, y, icon, hover),
+        }
+    }
+}
+
+/// The screen width the layout uses so that the panel sits where vanilla
+/// puts it: centred, or moved right to make room for the recipe book.
+pub fn layout_width(width: f32, book_open: bool) -> f32 {
+    let scaled = width.ceil() as i32;
+    let left = if book_open && scaled >= BOOK_MIN_WIDTH {
+        BOOK_PANEL_LEFT + (scaled - INV_PANEL_WIDTH as i32 - BOOK_SPACE) / 2
+    } else {
+        (scaled - INV_PANEL_WIDTH as i32) / 2
+    };
+    (2 * left) as f32 + INV_PANEL_WIDTH
+}
+
 pub fn draw_inventory(
     ui: &mut Ui,
     icons: &[SlotIcon; PLAYER_MENU_SLOTS],
     cursor: SlotIcon,
     mouse: (f32, f32),
-    shift: f32,
+    backdrop: Backdrop,
 ) {
-    let (width, height) = ui.size();
-    let width = width + 2.0 * shift;
+    let height = ui.size().1;
+    let width = backdrop.layout;
     let origin = inventory_origin(width, height);
-    draw_panel(ui, origin);
-    draw_arrow(ui, origin.0 + INV_ARROW_X, origin.1 + INV_ARROW_Y);
+    let sheet = backdrop.draw(ui, false, origin);
+    if !sheet {
+        draw_panel(ui, origin);
+        draw_arrow(ui, origin.0 + INV_ARROW_X, origin.1 + INV_ARROW_Y);
+    }
     let hovered = inventory_slot_at(mouse, width, height);
     for (menu, icon) in icons.iter().enumerate().take(MENU_HOTBAR_END) {
         let Some((x, y)) = inventory_slot_rect(origin, menu) else {
             continue;
         };
-        draw_cell(ui, x, y, *icon, hovered == Some(menu as i16));
+        backdrop.slot(ui, sheet, (x, y), *icon, hovered == Some(menu as i16));
     }
     draw_carried(ui, mouse, cursor);
 }
@@ -2269,7 +2331,13 @@ mod tests {
         let Some((hx, hy)) = inventory_slot_rect(origin, MENU_MAIN_FIRST) else {
             panic!("menu slot 9 has no rectangle");
         };
-        draw_inventory(&mut ui, &icons, cursor, (hx + 4.0, hy + 4.0), 0.0);
+        draw_inventory(
+            &mut ui,
+            &icons,
+            cursor,
+            (hx + 4.0, hy + 4.0),
+            Backdrop::plain(WIDTH),
+        );
         let quads = ui.vertex_count() / 4;
         let cells = (MENU_GRID_END + MENU_HOTBAR_END - MENU_MAIN_FIRST) * 2;
         let arrow = 4;
@@ -2284,7 +2352,13 @@ mod tests {
         );
         let mut empty_cursor = Ui::new();
         empty_cursor.begin(1280, 720, 3.0);
-        draw_inventory(&mut empty_cursor, &icons, SlotIcon::EMPTY, (0.0, 0.0), 0.0);
+        draw_inventory(
+            &mut empty_cursor,
+            &icons,
+            SlotIcon::EMPTY,
+            (0.0, 0.0),
+            Backdrop::plain(WIDTH),
+        );
         assert_eq!(
             empty_cursor.vertex_count() / 4,
             panel + cells + arrow + counted + single,
