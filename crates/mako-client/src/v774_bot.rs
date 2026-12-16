@@ -81,6 +81,7 @@ struct Bot {
     ready_ticks: u32,
     chunks: usize,
     trace: bool,
+    late_confirm: bool,
 }
 
 impl Bot {
@@ -139,6 +140,15 @@ impl Bot {
                 PlayEvent::Health(health) => log::info!("bot recv health {health:?}"),
                 _ => {}
             }
+        }
+        if self.late_confirm
+            && let PlayEvent::Position(sync) = &event
+        {
+            self.outgoing.push(Outgoing::ConfirmTeleport(
+                mako_protocol::v774::play::serverbound::ConfirmTeleport {
+                    teleport_id: sync.teleport_id,
+                },
+            ));
         }
         if let PlayEvent::EntityMotion(motion) = &event {
             self.world.entities.set_velocity(motion);
@@ -268,7 +278,11 @@ pub fn run(target: &Target, route: Option<&Route>, seconds: u64, label: &str) ->
     let data = load_data()?;
     let (options, signing) = v774_join::connect_options(target);
     log::info!("connecting to {}:{}", target.host, target.port);
-    let play = v774_join::connect(target, &options)?;
+    let mut play = v774_join::connect(target, &options)?;
+    let late_confirm = std::env::var("MAKO_BOT_VARIANT").is_ok_and(|v| v == "lateconfirm");
+    if late_confirm {
+        play.confirm_teleports_manually();
+    }
     let sender = play.sender();
     let (tx, rx) = mpsc::channel();
     spawn_network(play, options, signing, tx)?;
@@ -283,6 +297,7 @@ pub fn run(target: &Target, route: Option<&Route>, seconds: u64, label: &str) ->
         ready_ticks: 0,
         chunks: 0,
         trace: false,
+        late_confirm,
     };
     let trace = std::env::var_os("MAKO_BOT_TICKS").is_some();
     bot.trace = trace;

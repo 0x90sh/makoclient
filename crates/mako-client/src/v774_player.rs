@@ -103,6 +103,7 @@ pub enum Outgoing {
     PlayerCommand(PlayerCommand),
     SteerBoat(SteerBoat),
     MoveVehicle(MoveVehicle),
+    ConfirmTeleport(mako_protocol::v774::play::serverbound::ConfirmTeleport),
 }
 
 impl Outgoing {
@@ -125,6 +126,7 @@ impl Outgoing {
             Self::PlayerCommand(packet) => sender.send(packet),
             Self::SteerBoat(packet) => sender.send(packet),
             Self::MoveVehicle(packet) => sender.send(packet),
+            Self::ConfirmTeleport(packet) => sender.send(packet),
         }
     }
 }

@@ -295,6 +295,7 @@ impl ConfiguredSession {
         Ok(PlaySession {
             session: self,
             positioned: false,
+            manual_teleport_confirm: false,
             loaded: false,
             chat: SharedChat::new(ChatState {
                 signer,
@@ -465,6 +466,8 @@ pub struct PlaySession {
     session: ConfiguredSession,
     positioned: bool,
     loaded: bool,
+    /// The caller sends Confirm Teleportation itself, in step with its movement packets.
+    manual_teleport_confirm: bool,
     chat: SharedChat,
 }
 
@@ -477,6 +480,11 @@ fn now_ms() -> Result<i64> {
 }
 
 impl PlaySession {
+    /// Stops `next_event` from confirming teleports; the caller sends the packet.
+    pub fn confirm_teleports_manually(&mut self) {
+        self.manual_teleport_confirm = true;
+    }
+
     pub fn configured(&self) -> &ConfiguredSession {
         &self.session
     }
@@ -566,13 +574,15 @@ impl PlaySession {
                 PlayEvent::Joined(login)
             }
             PlayPacket::SyncPosition(sync) => {
-                status::send(
-                    &mut io.writer,
-                    &io.codec,
-                    &play_sb::ConfirmTeleport {
-                        teleport_id: sync.teleport_id,
-                    },
-                )?;
+                if !self.manual_teleport_confirm {
+                    status::send(
+                        &mut io.writer,
+                        &io.codec,
+                        &play_sb::ConfirmTeleport {
+                            teleport_id: sync.teleport_id,
+                        },
+                    )?;
+                }
                 self.positioned = true;
                 PlayEvent::Position(sync)
             }
