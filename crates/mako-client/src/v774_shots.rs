@@ -728,7 +728,12 @@ impl Shots {
                 name,
                 amplifier as i32,
                 duration as i32,
-                FLAG_PARTICLES | FLAG_ICON,
+                FLAG_PARTICLES
+                    | if effect["icon"].as_bool().unwrap_or(true) {
+                        FLAG_ICON
+                    } else {
+                        0
+                    },
             ));
         }
         out.push(PlayEvent::HeldSlot(number("selected") as i32));

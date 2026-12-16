@@ -430,7 +430,9 @@ public final class Oracle {
 		List<Map<String, Object>> effects = effectsState(p);
 		int i = 0;
 		for (MobEffectInstance effect : p.getActiveEffects()) {
-			effects.get(i++).put("color", effect.getEffect().value().getColor());
+			Map<String, Object> entry = effects.get(i++);
+			entry.put("color", effect.getEffect().value().getColor());
+			entry.put("icon", effect.showIcon());
 		}
 		state.put("effects", effects);
 		File file = new File(new File(outDir, "screenshots"), name + ".state.json");
