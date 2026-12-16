@@ -212,13 +212,13 @@ impl Pause {
             return;
         }
         let title = self.options.tr("menu.game", "Game Menu");
-        let title_w = ui.text_width(title, TITLE_SIZE, Weight::SemiBold);
+        let title_w = ui.text_width(title, TITLE_SIZE, Weight::Regular);
         ui.text(
             (w / 2.0 - title_w / 2.0).floor(),
             (h / 4.0).floor() - 16.0,
             title,
             TITLE_SIZE,
-            Weight::SemiBold,
+            Weight::Regular,
             rgb(WHITE),
         );
         for (widget, rect) in self.widgets((w, h)) {

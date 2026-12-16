@@ -500,3 +500,48 @@ fn slots_and_components_from_the_real_server_round_trip() -> Result {
     assert!(with_components > 0);
     Ok(())
 }
+
+/// Stacks with every kind of component the real server could give (37 stacks:
+/// enchantments, attributes, food, tools, books, banners, fireworks, potions,
+/// containers, profiles, variants and more) decode and encode back to the same bytes.
+#[test]
+fn stacks_with_many_component_kinds_round_trip() -> Result {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("traces")
+        .join("1.21.11-components")
+        .join("components_give.json");
+    let trace: Value = serde_json::from_slice(&fs::read(&path)?)?;
+    let mut slots = 0;
+    let mut kinds = std::collections::BTreeSet::new();
+    for tick in trace["ticks"].as_array().ok_or("ticks")?.iter().skip(1) {
+        for p in tick["packets"].as_array().ok_or("packets")? {
+            let (Some(kind), Some(wire)) = (p["type"].as_str(), p["wire"].as_str()) else {
+                continue;
+            };
+            let items: Vec<Slot> = match kind {
+                "recv_container_set_slot" => {
+                    let packet = decode_clientbound::<ContainerSetSlot>(wire)
+                        .map_err(|e| format!("tick {}: {e}: {wire}", tick["tick"]))?;
+                    assert_eq!(to_hex(&packet.encode()?[1..]), wire, "slot packet differs");
+                    vec![packet.item]
+                }
+                "recv_container_set_content" => {
+                    let packet = decode_clientbound::<ContainerSetContent>(wire)?;
+                    assert_eq!(to_hex(&packet.encode()?[1..]), wire, "content differs");
+                    packet.items
+                }
+                _ => continue,
+            };
+            for item in items {
+                for component in &item.added {
+                    kinds.insert(component.id());
+                }
+                slots += usize::from(!item.is_empty());
+            }
+        }
+    }
+    println!("{slots} stacks, {} component kinds", kinds.len());
+    assert!(slots >= 37);
+    assert!(kinds.len() >= 25, "only {} component kinds", kinds.len());
+    Ok(())
+}

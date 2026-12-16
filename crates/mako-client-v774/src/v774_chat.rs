@@ -84,7 +84,7 @@ pub struct FlatSpan {
     pub text: String,
     pub color: u32,
     pub bold: bool,
-    /// `MARK_*` bits: italic, underline, strikethrough.
+    /// `MARK_*` bits: italic, underline, strikethrough, obfuscated.
     pub marks: u8,
     pub events: Option<Arc<SpanEvents>>,
 }
@@ -92,6 +92,7 @@ pub struct FlatSpan {
 pub const MARK_ITALIC: u8 = 1;
 pub const MARK_UNDERLINE: u8 = 2;
 pub const MARK_STRIKE: u8 = 4;
+pub const MARK_OBFUSCATED: u8 = 8;
 
 #[derive(Debug, Clone, PartialEq)]
 struct Style {
@@ -152,6 +153,10 @@ fn apply_code(code: char, state: &Style, base: &Style) -> Style {
         },
         'm' => Style {
             marks: state.marks | MARK_STRIKE,
+            ..state.clone()
+        },
+        'k' => Style {
+            marks: state.marks | MARK_OBFUSCATED,
             ..state.clone()
         },
         'r' => base.clone(),
@@ -226,6 +231,7 @@ fn style_of(tag: &Nbt, inherited: &Style) -> Style {
         ("italic", MARK_ITALIC),
         ("underlined", MARK_UNDERLINE),
         ("strikethrough", MARK_STRIKE),
+        ("obfuscated", MARK_OBFUSCATED),
     ] {
         let on = match tag.get(key) {
             Some(Nbt::Byte(b)) => *b != 0,
@@ -1186,6 +1192,10 @@ impl ChatOverlay {
             Weight::Regular
         };
         let color = with_alpha(rgb(piece.color), alpha);
+        if ui.has_mc_font() {
+            let dark = [color[0] * 0.25, color[1] * 0.25, color[2] * 0.25, color[3]];
+            crate::v774_server_hud::draw_span(ui, pen + 1.0, y + 1.0, piece, weight, dark);
+        }
         crate::v774_server_hud::draw_span(ui, pen, y, piece, weight, color)
     }
 
@@ -1592,6 +1602,9 @@ mod tests {
             .map(|s| s.marks)
             .collect();
         assert_eq!(marks, [MARK_ITALIC, MARK_ITALIC | MARK_UNDERLINE, 0]);
+        let obf = flatten(&text("\u{a7}kx\u{a7}cy"), &lang());
+        assert_eq!(obf[0].marks, MARK_OBFUSCATED);
+        assert_eq!(obf[1].marks, 0);
         let legacy = flatten(&text("\u{a7}ox\u{a7}my\u{a7}cz"), &lang());
         let marks: Vec<u8> = legacy.iter().map(|s| s.marks).collect();
         // A colour code clears every format, as in vanilla.

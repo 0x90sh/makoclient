@@ -12,6 +12,8 @@ final class Scenario {
 	boolean adventure;
 	boolean spectator;
 	boolean wire;
+	/** Records the tooltip lines of every stack in the open menu at the last tick. */
+	boolean tooltips;
 	boolean particles;
 	boolean fall;
 	boolean loose;
