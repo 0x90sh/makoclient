@@ -3,7 +3,7 @@ use mako_world::{Enchantment, ItemStack, World};
 use super::enchantments::{
     ALL, BOOK, ENCHANTED_BOOK, Info, Tag, compatible, enchantability, fits_table,
 };
-use crate::enchant_ui::JavaRandom;
+use crate::JavaRandom;
 
 pub const BOOKSHELF: u16 = 47;
 pub const MAX_BOOKSHELVES: i32 = 15;
