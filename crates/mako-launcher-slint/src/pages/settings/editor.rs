@@ -8,7 +8,9 @@ use std::path::{Path, PathBuf};
 
 use mako_mods::{
     ArtSide, AssetKind, BackgroundFit, BackgroundKind, LauncherArt, LauncherBackground,
-    LauncherPalette, LauncherTheme, Theme as ModTheme, ThemeBundle,
+    LauncherGradient, LauncherPalette, LauncherParticles, LauncherSounds, LauncherTheme,
+    MAX_PARTICLE_DENSITY, MAX_PARTICLE_SPEED, MIN_PARTICLE_SPEED, ParticleKind, Theme as ModTheme,
+    ThemeBundle,
 };
 
 use crate::appearance::expand_path;
@@ -108,6 +110,135 @@ pub struct Draft {
     /// The file name of the saved theme this draft was opened from. Saving replaces that file, even under a
     /// new name; `None` saves under a file named after the theme.
     pub file_id: Option<String>,
+    /// Darkening, panels, gradient, particles and sounds.
+    pub extras: Extras,
+}
+
+/// The particle kinds the studio offers, in its order. "None" is no particles.
+pub const PARTICLE_KINDS: [ParticleKind; 6] = [
+    ParticleKind::None,
+    ParticleKind::Petals,
+    ParticleKind::Snow,
+    ParticleKind::Stars,
+    ParticleKind::Lilies,
+    ParticleKind::Bubbles,
+];
+/// The particle count when the theme does not say.
+pub const DEFAULT_DENSITY: u16 = 60;
+
+/// A theme's sounds, one slot each in the studio.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SoundSlot {
+    Click,
+    Hover,
+    Launch,
+}
+
+impl SoundSlot {
+    pub const ALL: [Self; 3] = [Self::Click, Self::Hover, Self::Launch];
+
+    pub fn from_index(index: i32) -> Option<Self> {
+        usize::try_from(index)
+            .ok()
+            .and_then(|index| Self::ALL.get(index))
+            .copied()
+    }
+
+    const fn stem(self) -> &'static str {
+        match self {
+            Self::Click => "click",
+            Self::Hover => "hover",
+            Self::Launch => "launch",
+        }
+    }
+}
+
+/// The controls beyond pictures and colours. `None` leaves a value to the launcher.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Extras {
+    /// How much the picture is darkened, 0 to 1.
+    pub dim: Option<f32>,
+    /// How see-through the panels are, 0 to 1 (1 is solid).
+    pub panel_opacity: Option<f32>,
+    /// From, to and angle in degrees: a gradient over the window colour.
+    pub gradient: Option<(u32, u32, f32)>,
+    /// Drifting particles over the window.
+    pub particles: Option<LauncherParticles>,
+    /// Click, hover and launch sounds (`Picture` holds any asset: its name, source and bytes).
+    pub sounds: [Option<Picture>; 3],
+}
+
+impl Extras {
+    pub fn sound(&self, slot: SoundSlot) -> Option<&Picture> {
+        self.sounds[slot as usize].as_ref()
+    }
+
+    pub fn set_sound(&mut self, slot: SoundSlot, sound: Option<Picture>) {
+        self.sounds[slot as usize] = sound;
+    }
+}
+
+/// Reads a sound for `slot` from a typed path: an OGG or WAV file up to 2 MB, checked by its content. Call off
+/// the main thread.
+pub fn load_sound(input: &str, home: Option<&Path>, slot: SoundSlot) -> Result<Picture, String> {
+    const TAKES: &str = "an OGG or WAV sound";
+    if input.trim().is_empty() {
+        return Err(format!("Type the path of {TAKES}."));
+    }
+    let path = expand_path(input, home);
+    let extension = path
+        .extension()
+        .and_then(|extension| extension.to_str())
+        .map(str::to_ascii_lowercase)
+        .filter(|extension| AssetKind::Sound.extensions().contains(&extension.as_str()))
+        .ok_or_else(|| format!("Pick {TAKES}."))?;
+    let meta = fs::metadata(&path)
+        .ok()
+        .filter(fs::Metadata::is_file)
+        .ok_or("There is no file at that path.")?;
+    if meta.len() > AssetKind::Sound.max_bytes() {
+        return Err("That sound is larger than 2 MB.".into());
+    }
+    let bytes = fs::read(&path).map_err(|_| "That file could not be read.".to_string())?;
+    if !sound_matches(&bytes, &extension) {
+        return Err(format!("That file is not {TAKES}."));
+    }
+    let source = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or("sound")
+        .to_owned();
+    Ok(Picture {
+        asset: format!("{}.{extension}", slot.stem()),
+        source,
+        bytes,
+    })
+}
+
+/// The content is what the extension says: an Ogg stream or a RIFF WAVE file.
+fn sound_matches(bytes: &[u8], extension: &str) -> bool {
+    match extension {
+        "ogg" => bytes.starts_with(b"OggS"),
+        "wav" => bytes.len() >= 12 && bytes.starts_with(b"RIFF") && &bytes[8..12] == b"WAVE",
+        _ => false,
+    }
+}
+
+/// A particle spec from the studio's controls: the kind (an index into `PARTICLE_KINDS`), an optional colour,
+/// the count and the speed, each kept in the format's range. `None` for no particles.
+pub fn particles(
+    kind: usize,
+    color: Option<u32>,
+    density: u16,
+    speed: f32,
+) -> Option<LauncherParticles> {
+    let kind = *PARTICLE_KINDS.get(kind)?;
+    (kind != ParticleKind::None).then(|| LauncherParticles {
+        kind,
+        density: Some(density.min(MAX_PARTICLE_DENSITY)),
+        color,
+        speed: Some(speed.clamp(MIN_PARTICLE_SPEED, MAX_PARTICLE_SPEED)),
+    })
 }
 
 impl Default for Draft {
@@ -124,6 +255,7 @@ impl Default for Draft {
             contain: false,
             background_source: None,
             file_id: None,
+            extras: Extras::default(),
         }
     }
 }
@@ -394,6 +526,25 @@ impl Draft {
                     opacity: 1.0,
                 }),
                 logo: self.logo.as_ref().map(|logo| logo.asset.clone()),
+                dim: self.picture.as_ref().and(self.extras.dim),
+                panel_opacity: self.extras.panel_opacity,
+                gradient: self
+                    .extras
+                    .gradient
+                    .map(|(from, to, angle_deg)| LauncherGradient {
+                        from,
+                        to,
+                        angle_deg,
+                    }),
+                particles: self.extras.particles,
+                sounds: LauncherSounds {
+                    click: self.extras.sound(SoundSlot::Click).map(|s| s.asset.clone()),
+                    hover: self.extras.sound(SoundSlot::Hover).map(|s| s.asset.clone()),
+                    launch: self
+                        .extras
+                        .sound(SoundSlot::Launch)
+                        .map(|s| s.asset.clone()),
+                },
                 ..LauncherTheme::default()
             }),
             menu_theme: None,
@@ -448,7 +599,40 @@ impl Draft {
             .min_by(|(_, a), (_, b)| (a.1 - radius).abs().total_cmp(&(b.1 - radius).abs()))
             .map_or(DEFAULT_STYLE, |(index, _)| index);
         let background_picture = picture(Slot::Background, background)?;
+        let sound = |slot: SoundSlot, name: &Option<String>| -> Result<Option<Picture>, String> {
+            let Some(name) = name.as_deref() else {
+                return Ok(None);
+            };
+            let bytes = bundle
+                .asset(name)
+                .map_err(|error| format!("That theme could not be opened: {error}."))?;
+            let extension = name
+                .rsplit_once('.')
+                .map_or("ogg", |(_, extension)| extension)
+                .to_ascii_lowercase();
+            Ok(Some(Picture {
+                asset: format!("{}.{extension}", slot.stem()),
+                source: name.to_owned(),
+                bytes,
+            }))
+        };
+        let extras = Extras {
+            dim: launcher.dim,
+            panel_opacity: launcher.panel_opacity,
+            gradient: launcher
+                .gradient
+                .map(|gradient| (gradient.from, gradient.to, gradient.angle_deg)),
+            particles: launcher
+                .particles
+                .filter(|particles| particles.kind != ParticleKind::None),
+            sounds: [
+                sound(SoundSlot::Click, &launcher.sounds.click)?,
+                sound(SoundSlot::Hover, &launcher.sounds.hover)?,
+                sound(SoundSlot::Launch, &launcher.sounds.launch)?,
+            ],
+        };
         Ok(Self {
+            extras,
             name: theme.name.clone(),
             accent: launcher
                 .palette
@@ -482,7 +666,8 @@ impl Draft {
         let assets: BTreeMap<String, Vec<u8>> = Slot::ALL
             .into_iter()
             .filter_map(|slot| self.slot(slot))
-            .map(|picture| (picture.asset.clone(), picture.bytes.clone()))
+            .chain(self.extras.sounds.iter().flatten())
+            .map(|asset| (asset.asset.clone(), asset.bytes.clone()))
             .collect();
         let bytes = self
             .theme()
@@ -499,6 +684,86 @@ impl Draft {
 mod tests {
     use super::*;
     use std::io::Cursor;
+
+    #[test]
+    fn sounds_are_checked_by_content() {
+        let dir = tempfile::tempdir().unwrap();
+        let ogg = dir.path().join("pop.ogg");
+        fs::write(&ogg, b"OggS\0\x02rest").unwrap();
+        let sound = load_sound(ogg.to_str().unwrap(), None, SoundSlot::Hover).unwrap();
+        assert_eq!(
+            (sound.asset.as_str(), sound.source.as_str()),
+            ("hover.ogg", "pop.ogg")
+        );
+        let wav = dir.path().join("go.wav");
+        fs::write(&wav, b"RIFF\0\0\0\0WAVEfmt ").unwrap();
+        assert_eq!(
+            load_sound(wav.to_str().unwrap(), None, SoundSlot::Launch)
+                .unwrap()
+                .asset,
+            "launch.wav"
+        );
+        let fake = dir.path().join("fake.ogg");
+        fs::write(&fake, b"RIFF\0\0\0\0WAVE").unwrap();
+        assert!(load_sound(fake.to_str().unwrap(), None, SoundSlot::Click).is_err());
+        let mp3 = dir.path().join("a.mp3");
+        fs::write(&mp3, b"ID3").unwrap();
+        assert!(load_sound(mp3.to_str().unwrap(), None, SoundSlot::Click).is_err());
+    }
+
+    #[test]
+    fn particle_controls_stay_in_range() {
+        assert_eq!(particles(0, None, 50, 1.0), None);
+        assert_eq!(particles(99, None, 50, 1.0), None);
+        let snow = particles(2, Some(0xffffff), 999, 9.0).unwrap();
+        assert_eq!(snow.kind, ParticleKind::Snow);
+        assert_eq!(snow.density, Some(MAX_PARTICLE_DENSITY));
+        assert_eq!(snow.speed, Some(MAX_PARTICLE_SPEED));
+        assert_eq!(snow.color, Some(0xffffff));
+    }
+
+    #[test]
+    fn the_extras_survive_a_save_and_reopen() {
+        let mut draft = Draft {
+            name: "Extras".into(),
+            picture: Some(Picture {
+                asset: "background.png".into(),
+                source: "sky.png".into(),
+                bytes: png(),
+            }),
+            ..Draft::default()
+        };
+        draft.extras = Extras {
+            dim: Some(0.4),
+            panel_opacity: Some(0.7),
+            gradient: Some((0x203a5c, 0x07090d, 90.0)),
+            particles: particles(1, None, 80, 1.5),
+            sounds: [
+                Some(Picture {
+                    asset: "click.ogg".into(),
+                    source: "tick.ogg".into(),
+                    bytes: b"OggS-click".to_vec(),
+                }),
+                None,
+                None,
+            ],
+        };
+        let (bytes, _) = draft.file().unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("extras.makotheme");
+        fs::write(&path, bytes).unwrap();
+        let opened = Draft::from_file(&path).unwrap();
+        assert_eq!(opened.extras.dim, Some(0.4));
+        assert_eq!(opened.extras.panel_opacity, Some(0.7));
+        assert_eq!(opened.extras.gradient, Some((0x203a5c, 0x07090d, 90.0)));
+        assert_eq!(opened.extras.particles, particles(1, None, 80, 1.5));
+        let click = opened.extras.sound(SoundSlot::Click).unwrap();
+        assert_eq!(
+            (click.asset.as_str(), click.bytes.as_slice()),
+            ("click.ogg", &b"OggS-click"[..])
+        );
+        assert!(opened.extras.sound(SoundSlot::Hover).is_none());
+    }
 
     #[test]
     fn the_frame_stays_inside_the_picture_and_keeps_the_window_shape() {
@@ -631,6 +896,7 @@ mod tests {
             contain: true,
             background_source: None,
             file_id: None,
+            extras: Extras::default(),
         };
         let (bytes, _) = draft.file().unwrap();
         let dir = tempfile::tempdir().unwrap();
@@ -685,6 +951,7 @@ mod tests {
             contain: false,
             background_source: None,
             file_id: None,
+            extras: Extras::default(),
         };
         let (bytes, bundle) = draft.file().unwrap();
         let theme = ModTheme::from_file_bytes(&bytes).unwrap();

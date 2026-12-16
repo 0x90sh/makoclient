@@ -53,7 +53,8 @@ pub use kill_sounds::{KILL_SOUND_EVENTS, KILL_WINDOW, KillTracker, kill_sound_ev
 pub use launcher_theme::{
     ArtSide, AssetKind, BackgroundFit, BackgroundKind, LauncherArt, LauncherBackground,
     LauncherFigure, LauncherGradient, LauncherPalette, LauncherParticles, LauncherSounds,
-    LauncherTheme, MAX_FIGURE_HEIGHT, MAX_FIGURES, MIN_FIGURE_HEIGHT, ParticleKind,
+    LauncherTheme, MAX_FIGURE_HEIGHT, MAX_FIGURES, MAX_PARTICLE_DENSITY, MAX_PARTICLE_SPEED,
+    MIN_FIGURE_HEIGHT, MIN_PARTICLE_SPEED, ParticleKind,
 };
 pub use menu_blur::MenuBlur;
 pub use motion_blur::{blend_weight, strength as motion_blur_strength};
