@@ -49,6 +49,18 @@ pub struct Art {
     pub opacity: f32,
 }
 
+/// One freely placed figure (`launcher.figures`), already mirrored in the texture when the theme flips it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Figure {
+    pub part: Part,
+    /// Centre as fractions of the window.
+    pub x: f32,
+    pub y: f32,
+    /// Height as a fraction of the window's height.
+    pub height: f32,
+    pub opacity: f32,
+}
+
 /// What the menus draw of a launcher theme. The pictures are already in the UI's theme texture.
 #[derive(Debug, Clone)]
 pub struct Shown {
@@ -58,6 +70,8 @@ pub struct Shown {
     /// How much of the window colour lies over the picture.
     pub dim: f32,
     pub art: Option<Art>,
+    /// Placed figures, back to front; when there are any, `art` is `None`.
+    pub figures: Vec<Figure>,
     pub logo: Option<Part>,
     pub accent: Option<u32>,
     /// The theme's own text colour over the picture; `None` picks light or dark per area (`ink`).
@@ -413,11 +427,15 @@ fn build(bundle: &ThemeBundle, size: (u32, u32), blurred: bool) -> Option<(Shown
             picture
         }
     });
-    // In game only the soft background shows behind the menus.
-    let art = launcher.art.as_ref().filter(|_| !blurred).and_then(|art| {
-        let max = MAX_ART.min(size.1.max(1));
-        Some((fit_inside(picture(&art.file)?, (MAX_ART, max)), art))
-    });
+    // In game only the soft background shows behind the menus. Placed figures replace the single art.
+    let art = launcher
+        .art
+        .as_ref()
+        .filter(|_| !blurred && launcher.figures.is_empty())
+        .and_then(|art| {
+            let max = MAX_ART.min(size.1.max(1));
+            Some((fit_inside(picture(&art.file)?, (MAX_ART, max)), art))
+        });
     let logo = launcher
         .logo
         .as_deref()
@@ -426,7 +444,29 @@ fn build(bundle: &ThemeBundle, size: (u32, u32), blurred: bool) -> Option<(Shown
             let max = MAX_LOGO.min(size.1.max(2) / 2);
             Some(fit_inside(picture(logo)?, (MAX_LOGO, max)))
         });
-    let mut parts: Vec<(u32, u32, &[u8])> = Vec::with_capacity(3);
+    // The figures share what is left of the packed picture's height, each at most as tall as it is drawn.
+    let used = background.as_ref().map_or(0, |b| b.size.1 + GAP)
+        + art.as_ref().map_or(0, |(a, _)| a.height() + GAP)
+        + logo.as_ref().map_or(0, |l| l.height() + GAP);
+    let count = u32::try_from(launcher.figures.len())
+        .unwrap_or(u32::MAX)
+        .max(1);
+    let share = (MAX_SIDE.saturating_sub(used) / count).saturating_sub(GAP);
+    let figures: Vec<(image::RgbaImage, &mako_mods::LauncherFigure)> = launcher
+        .figures
+        .iter()
+        .filter(|_| !blurred)
+        .filter_map(|figure| {
+            let drawn = (size.1 as f32 * figure.height).ceil() as u32;
+            let max = drawn.min(MAX_ART).min(share).max(1);
+            let mut picture = fit_inside(picture(&figure.file)?, (MAX_ART, max));
+            if figure.flip {
+                image::imageops::flip_horizontal_in_place(&mut picture);
+            }
+            Some((picture, figure))
+        })
+        .collect();
+    let mut parts: Vec<(u32, u32, &[u8])> = Vec::with_capacity(3 + figures.len());
     if let Some(background) = &background {
         parts.push((background.size.0, background.size.1, &background.rgba));
     }
@@ -435,6 +475,9 @@ fn build(bundle: &ThemeBundle, size: (u32, u32), blurred: bool) -> Option<(Shown
     }
     if let Some(logo) = &logo {
         parts.push((logo.width(), logo.height(), logo.as_raw()));
+    }
+    for (picture, _) in &figures {
+        parts.push((picture.width(), picture.height(), picture.as_raw()));
     }
     let (atlas, regions) = pack(&parts)?;
     let mut regions = regions.into_iter();
@@ -452,6 +495,18 @@ fn build(bundle: &ThemeBundle, size: (u32, u32), blurred: bool) -> Option<(Shown
             })
         }),
         logo: logo.as_ref().and_then(|_| regions.next()),
+        figures: figures
+            .iter()
+            .filter_map(|(_, figure)| {
+                Some(Figure {
+                    part: regions.next()?,
+                    x: figure.x,
+                    y: figure.y,
+                    height: figure.height,
+                    opacity: figure.opacity,
+                })
+            })
+            .collect(),
         accent: launcher.palette.accent.or(theme.accent),
         picture_text: launcher.palette.picture_text,
         radius: launcher.corner_radius,
@@ -601,6 +656,86 @@ mod tests {
         assert_eq!(atlas.rgba.len(), (atlas.size.0 * atlas.size.1 * 4) as usize);
         // The first pixel is the background colour.
         assert_eq!(&atlas.rgba[..4], &[20, 30, 40, 255]);
+    }
+
+    #[test]
+    fn placed_figures_replace_the_art_and_are_mirrored() {
+        let theme = mako_mods::Theme {
+            name: "Figures".into(),
+            author: None,
+            description: None,
+            tags: Vec::new(),
+            launcher: Some(mako_mods::LauncherTheme {
+                art: Some(mako_mods::LauncherArt {
+                    file: "a.png".into(),
+                    side: ArtSide::Left,
+                    scale: 1.0,
+                    opacity: 1.0,
+                }),
+                figures: vec![
+                    mako_mods::LauncherFigure {
+                        file: "a.png".into(),
+                        x: 0.2,
+                        y: 0.7,
+                        height: 0.5,
+                        opacity: 1.0,
+                        flip: false,
+                    },
+                    mako_mods::LauncherFigure {
+                        file: "a.png".into(),
+                        x: 0.8,
+                        y: 0.6,
+                        height: 0.25,
+                        opacity: 0.5,
+                        flip: true,
+                    },
+                ],
+                ..mako_mods::LauncherTheme::default()
+            }),
+            menu_theme: None,
+            wallpaper: None,
+            accent: None,
+            panel_opacity: None,
+            crosshair: None,
+            hud: None,
+        };
+        // Left half red, right half blue, so the mirrored copy starts blue.
+        let half = image::RgbaImage::from_fn(40, 80, |x, _| {
+            if x < 20 {
+                image::Rgba([255, 0, 0, 255])
+            } else {
+                image::Rgba([0, 0, 255, 255])
+            }
+        });
+        let mut bytes = Vec::new();
+        half.write_to(&mut Cursor::new(&mut bytes), image::ImageFormat::Png)
+            .unwrap();
+        let assets = BTreeMap::from([("a.png".to_owned(), bytes)]);
+        let file = theme.to_file_bytes_with_assets(&assets).unwrap();
+        let (shown, atlas) =
+            build(&ThemeBundle::from_bytes(file).unwrap(), (512, 256), false).unwrap();
+        assert!(shown.art.is_none());
+        assert_eq!(shown.figures.len(), 2);
+        let (plain, flipped) = (shown.figures[0], shown.figures[1]);
+        assert!((plain.part.aspect - 0.5).abs() < 0.05);
+        assert!((flipped.opacity - 0.5).abs() < 1e-6);
+        let pixel = |part: Part| {
+            let x = (part.region[0] * atlas.size.0 as f32).ceil() as usize;
+            let y = (part.region[1] * atlas.size.1 as f32).ceil() as usize;
+            let at = (y * atlas.size.0 as usize + x) * 4;
+            [atlas.rgba[at], atlas.rgba[at + 2]]
+        };
+        assert_eq!(pixel(plain.part), [255, 0]);
+        assert_eq!(pixel(flipped.part), [0, 255]);
+        // In game (the soft picture) no figures are drawn.
+        let soft = build(
+            &ThemeBundle::from_bytes(theme.to_file_bytes_with_assets(&assets).unwrap()).unwrap(),
+            (512, 256),
+            true,
+        )
+        .unwrap()
+        .0;
+        assert!(soft.figures.is_empty());
     }
 
     #[test]

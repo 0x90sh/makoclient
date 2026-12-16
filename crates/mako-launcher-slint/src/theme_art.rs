@@ -19,6 +19,8 @@ pub const FILE_NAME: &str = "launcher.makotheme";
 /// Backgrounds are scaled down to a 4K screen, art to this many pixels on the long side.
 const MAX_BACKGROUND: (u32, u32) = (3840, 2160);
 const MAX_ART: u32 = 2048;
+/// Each of several figures: smaller, so eight of them stay within a sensible amount of memory.
+const MAX_FIGURE: u32 = 1536;
 const MAX_LOGO: u32 = 512;
 /// The picture on a theme's card in the picker: twice the card size for sharp HiDPI screens.
 const THUMB: (u32, u32) = (384, 216);
@@ -40,6 +42,8 @@ pub struct Loaded {
     contain: bool,
     dim: Option<f32>,
     art: Option<(Pixels, bool, f32, f32)>,
+    /// Freely placed figures: picture (mirrored when flipped), x, y, height and opacity.
+    figures: Vec<(Pixels, f32, f32, f32, f32)>,
     pub sounds: Option<ThemeSounds>,
     logo: Option<Pixels>,
     particles: Option<Particles>,
@@ -94,6 +98,26 @@ pub fn apply(app: &AppWindow, loaded: Loaded) {
             art.set_art(slint::Image::default());
         }
     }
+    let figures: Vec<crate::ui::Figure> = loaded
+        .figures
+        .into_iter()
+        .map(|(pixels, x, y, height, opacity)| crate::ui::Figure {
+            image: slint::Image::from_rgba8(pixels),
+            x,
+            y,
+            height,
+            opacity,
+        })
+        .collect();
+    art.set_figures(slint::ModelRc::new(slint::VecModel::from(figures)));
+}
+
+/// Mirrors a picture left to right, in place.
+fn mirror(pixels: &mut Pixels) {
+    let width = pixels.width() as usize;
+    for row in pixels.make_mut_slice().chunks_exact_mut(width.max(1)) {
+        row.reverse();
+    }
 }
 
 pub fn load(path: &Path) -> Option<Loaded> {
@@ -109,11 +133,28 @@ pub fn from_bundle(bundle: &ThemeBundle) -> Option<Loaded> {
         let bytes = bundle.asset(background.file.as_deref()?).ok()?;
         decode(&bytes, MAX_BACKGROUND.0, MAX_BACKGROUND.1)
     });
-    let art = launcher.art.as_ref().and_then(|art| {
-        let bytes = bundle.asset(&art.file).ok()?;
-        let pixels = decode(&bytes, MAX_ART, MAX_ART)?;
-        Some((pixels, art.side == ArtSide::Left, art.scale, art.opacity))
-    });
+    // Placed figures replace the single `art`, which a theme keeps only for older launchers.
+    let figures: Vec<_> = launcher
+        .figures
+        .iter()
+        .filter_map(|figure| {
+            let bytes = bundle.asset(&figure.file).ok()?;
+            let mut pixels = decode(&bytes, MAX_FIGURE, MAX_FIGURE)?;
+            if figure.flip {
+                mirror(&mut pixels);
+            }
+            Some((pixels, figure.x, figure.y, figure.height, figure.opacity))
+        })
+        .collect();
+    let art = launcher
+        .art
+        .as_ref()
+        .filter(|_| launcher.figures.is_empty())
+        .and_then(|art| {
+            let bytes = bundle.asset(&art.file).ok()?;
+            let pixels = decode(&bytes, MAX_ART, MAX_ART)?;
+            Some((pixels, art.side == ArtSide::Left, art.scale, art.opacity))
+        });
     let sound = |name: &Option<String>| {
         let bytes = bundle.asset(name.as_deref()?).ok()?;
         mako_audio::decode_any(&bytes).ok().map(Arc::new)
@@ -155,6 +196,7 @@ pub fn from_bundle(bundle: &ThemeBundle) -> Option<Loaded> {
         contain,
         dim: launcher.dim,
         art,
+        figures,
     })
 }
 
@@ -195,6 +237,17 @@ fn decode(bytes: &[u8], max_width: u32, max_height: u32) -> Option<Pixels> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mirroring_reverses_each_row() {
+        let mut pixels = Pixels::new(3, 2);
+        for (i, pixel) in pixels.make_mut_slice().iter_mut().enumerate() {
+            pixel.r = u8::try_from(i).unwrap();
+        }
+        mirror(&mut pixels);
+        let reds: Vec<u8> = pixels.as_slice().iter().map(|pixel| pixel.r).collect();
+        assert_eq!(reds, [2, 1, 0, 5, 4, 3]);
+    }
 
     fn png(width: u32, height: u32) -> Vec<u8> {
         let mut out = Vec::new();

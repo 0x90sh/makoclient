@@ -99,6 +99,16 @@ export struct Ink {
     muted: color,
 }
 
+/// One freely placed figure of a theme (`launcher.figures`): its picture (already mirrored when flipped), its
+/// centre as fractions of the Play area, its height as a fraction of that area's height, and its opacity.
+export struct Figure {
+    image: image,
+    x: float,
+    y: float,
+    height: float,
+    opacity: float,
+}
+
 /// The pictures of the active `.makotheme` launcher section. Rust decodes them once (`src/theme_art.rs`)
 /// and sets them here; the window only draws the finished images.
 export global ThemeArt {
@@ -113,6 +123,8 @@ export global ThemeArt {
     in property <bool> art-left: false;
     in property <float> art-scale: 1;
     in property <float> art-opacity: 1;
+    /// Freely placed figures, back to front. When there are any, `has-art` is false.
+    in property <[Figure]> figures;
     /// The theme's own logo, drawn in place of the Mako mark in the title bar.
     in property <bool> has-logo: false;
     in property <image> logo;

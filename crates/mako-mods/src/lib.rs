@@ -52,8 +52,8 @@ pub use keys::{Capture, KeyBind, KeyCapture};
 pub use kill_sounds::{KILL_SOUND_EVENTS, KILL_WINDOW, KillTracker, kill_sound_event};
 pub use launcher_theme::{
     ArtSide, AssetKind, BackgroundFit, BackgroundKind, LauncherArt, LauncherBackground,
-    LauncherGradient, LauncherPalette, LauncherParticles, LauncherSounds, LauncherTheme,
-    ParticleKind,
+    LauncherFigure, LauncherGradient, LauncherPalette, LauncherParticles, LauncherSounds,
+    LauncherTheme, MAX_FIGURE_HEIGHT, MAX_FIGURES, MIN_FIGURE_HEIGHT, ParticleKind,
 };
 pub use menu_blur::MenuBlur;
 pub use motion_blur::{blend_weight, strength as motion_blur_strength};
