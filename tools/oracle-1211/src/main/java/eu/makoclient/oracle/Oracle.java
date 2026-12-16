@@ -1766,6 +1766,11 @@ public final class Oracle {
 				rules.add(accepted);
 			}
 			ui.put("rules", rules);
+			List<Integer> limits = new ArrayList<>();
+			for (Slot slot : menu.slots) {
+				limits.add(slot.getMaxStackSize());
+			}
+			ui.put("limits", limits);
 		}
 		if (scenario.tooltips && tick == scenario.totalTicks() - 1) {
 			List<Object> tips = new ArrayList<>();
