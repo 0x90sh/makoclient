@@ -985,6 +985,8 @@ pub struct RegistryLookups {
     songs: Vec<JukeboxSong>,
     orders: FxHashMap<String, RegistryOrder>,
     tags: FxHashMap<String, FxHashMap<String, Box<[i32]>>>,
+    /// Highest level of each enchantment, by registry id, from the server's registry data.
+    enchantment_max_levels: Vec<i32>,
 }
 
 pub const REGISTRY_JUKEBOX_SONG: &str = "minecraft:jukebox_song";
@@ -1031,7 +1033,23 @@ impl RegistryLookups {
         }
         let mut orders = FxHashMap::default();
         let mut songs = Vec::new();
+        let mut enchantment_max_levels = Vec::new();
         for registry in registries {
+            if registry.id == "minecraft:enchantment" {
+                for entry in &registry.entries {
+                    let max = entry
+                        .data
+                        .as_ref()
+                        .and_then(|data| data.get("max_level"))
+                        .and_then(|level| match level {
+                            Nbt::Int(v) => Some(*v),
+                            Nbt::Byte(v) => Some(i32::from(*v)),
+                            Nbt::Short(v) => Some(i32::from(*v)),
+                            _ => None,
+                        });
+                    enchantment_max_levels.push(max.unwrap_or(1));
+                }
+            }
             if registry.entries.len() > MAX_REGISTRY_ENTRIES {
                 return Err(RegistryError::TooManyEntries(registry.entries.len()));
             }
@@ -1081,6 +1099,7 @@ impl RegistryLookups {
             songs,
             orders,
             tags: tag_map,
+            enchantment_max_levels,
         })
     }
 
@@ -1109,6 +1128,13 @@ impl RegistryLookups {
                     .copied()
             })
         }
+    }
+
+    /// The highest level of enchantment `id`, if the server sent it.
+    pub fn enchantment_max_level(&self, id: i32) -> Option<i32> {
+        self.enchantment_max_levels
+            .get(usize::try_from(id).ok()?)
+            .copied()
     }
 
     pub fn item_name(&self, id: i32) -> Option<&str> {

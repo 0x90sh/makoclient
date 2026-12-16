@@ -1,31 +1,36 @@
+#[allow(unused_imports)]
+use mako_client_base::{
+    achievements, banner_tex, block_properties, book, border_view, boss, brand, chat, chat_badge,
+    chat_history, chat_item, chat_view, chunk_borders, chunk_ram, clipboard, connect_error,
+    crosshair, debug_screen, demo, font, fov, frame_graph, framestats, game_options, hand, heads,
+    held_name, hitbox, hud, hud_mods, image_clipboard, items, keybinds, limiter, links, menu_theme,
+    mods, nametag, needles, net_types, owner_badge, picking, profile_chip, scoreboard_ui,
+    screenshot, screenshot_actions, screenshot_panel, screenshot_upload, server_ui, sign_editor,
+    skins, smooth_scroll, statistics, stats_data, text, text_field, titles, tooltip, ui_style,
+    unicode_font, v774_settings, visual, vitals, wheel, widgets,
+};
 use mako_client_survival::{block_ticks, mobs, survival};
+#[allow(unused_imports)]
+use mako_client_v774::{
+    v774_bob, v774_chat, v774_chat_events, v774_containers, v774_controls, v774_crafting,
+    v774_creative, v774_death, v774_debug, v774_effects, v774_game, v774_hand, v774_host, v774_hud,
+    v774_hud_mods, v774_hurt, v774_icons, v774_item_name, v774_join, v774_level_events,
+    v774_motion_sounds, v774_music, v774_options, v774_overlay, v774_particles, v774_pause,
+    v774_recipe_book, v774_server_hud, v774_shell, v774_sounds, v774_weather, v774_worlds,
+};
+pub use mako_client_v774::{v774_item_use, v774_player};
 
-mod achievements;
 mod ambient;
 mod animation;
 mod anvil;
 mod app;
-mod banner_tex;
 mod beacon_ui;
 mod benchmark;
 mod block_info;
-mod block_properties;
-mod book;
-mod border_view;
-mod boss;
 mod bot;
-mod brand;
 mod cape_catalog;
 mod cape_cloth;
 mod catalog_icons;
-mod chat;
-mod chat_badge;
-mod chat_history;
-mod chat_item;
-mod chat_view;
-mod chunk_borders;
-mod chunk_ram;
-mod clipboard;
 mod coin_pill;
 mod coins;
 mod commands;
@@ -34,60 +39,36 @@ mod cosmetics;
 mod cosmetics_sync;
 mod crash;
 mod crash_log;
-mod crosshair;
-mod debug_screen;
-mod demo;
 mod enchant_book;
 mod enchant_ui;
 mod environment;
 mod favicon;
-mod font;
-mod fov;
-mod frame_graph;
 #[cfg(feature = "frame-log")]
 mod framelog;
-mod framestats;
-mod game_options;
 mod gear;
-mod hand;
 #[cfg(feature = "dev")]
 mod hand_parity;
 mod headless;
-mod heads;
 mod health_tag;
-mod held_name;
-mod hitbox;
-mod hud;
-mod hud_mods;
-mod image_clipboard;
 mod importer;
 mod input;
-mod items;
-mod keybinds;
 mod lan;
 mod language;
 #[cfg(feature = "frame-log")]
 mod latency;
 mod launcher_link;
-mod limiter;
-mod links;
 mod local_windows;
 mod lod_source;
 mod map_view;
 mod menu;
-mod menu_theme;
 mod mod_menu;
 mod mod_preview;
 mod mod_profiles;
 mod model_cosmetics;
 mod modrinth;
-mod mods;
-mod nametag;
-mod needles;
 mod net;
 mod options;
 mod options_menu;
-mod owner_badge;
 mod pack_browser;
 mod pack_cache;
 mod pack_menu;
@@ -98,88 +79,32 @@ mod peakstone_world;
 mod perfrec;
 mod pickup;
 mod plugin_channels;
-mod profile_chip;
 mod projectiles;
 mod safe_mode;
 mod sandbox;
 mod saves;
-mod scoreboard_ui;
 mod screen_effects;
-mod screenshot;
-mod screenshot_actions;
-mod screenshot_panel;
-mod screenshot_upload;
-mod server_ui;
 mod settings;
-mod sign_editor;
 mod sim;
-mod skins;
-mod smooth_scroll;
 mod snapshot;
 mod sound;
 mod startup;
-mod statistics;
-mod stats_data;
 mod store;
 mod tab_complete;
 mod table_books;
 mod teardown;
 mod telemetry;
-mod text;
-mod text_field;
 mod tile_view;
-mod titles;
 mod tnt_timer;
-mod tooltip;
 mod trade_ui;
 mod turn_trace;
-mod ui_style;
-mod unicode_font;
-mod v774_bob;
 mod v774_bot;
-mod v774_chat;
-mod v774_chat_events;
-mod v774_containers;
-mod v774_controls;
-mod v774_crafting;
-mod v774_creative;
-mod v774_death;
-mod v774_debug;
-mod v774_effects;
-mod v774_game;
-mod v774_hand;
-mod v774_host;
-mod v774_hud;
-mod v774_hud_mods;
-mod v774_hurt;
-mod v774_icons;
-mod v774_item_name;
-pub mod v774_item_use;
-mod v774_join;
-mod v774_level_events;
-mod v774_motion_sounds;
-mod v774_music;
-mod v774_options;
-mod v774_overlay;
-mod v774_particles;
-mod v774_pause;
-pub mod v774_player;
-mod v774_recipe_book;
-mod v774_server_hud;
-mod v774_settings;
-mod v774_shell;
-mod v774_sounds;
-mod v774_weather;
-mod v774_worlds;
 mod view;
 mod view_bob;
 mod view_hurt;
-mod visual;
-mod vitals;
 mod wallpaper;
 mod waypoints;
 mod weather;
-mod widgets;
 mod world_icon;
 mod world_screen;
 mod world_sounds;
