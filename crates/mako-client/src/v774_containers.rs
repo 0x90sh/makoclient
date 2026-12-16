@@ -2248,13 +2248,13 @@ mod tests {
     }
 
     #[test]
-    fn furnace_slots_wait_for_the_server() {
-        let (mut screen, mut inventory) = opened(14);
+    fn loom_slots_wait_for_the_server() {
+        let (mut screen, mut inventory) = opened(18);
         inventory.cursor = stack(5, 3);
         let packets = press(
             &mut screen,
             &mut inventory,
-            point_of(MenuKind::Furnace, 1),
+            point_of(MenuKind::Loom, 1),
             0,
             true,
         );

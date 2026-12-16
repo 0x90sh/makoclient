@@ -1298,7 +1298,12 @@ impl Game {
                 self.world.inventory.apply_slot(&slot);
                 self.container_changed();
             }
-            PlayEvent::DeclareRecipes(recipes) => self.containers.set_recipes(&recipes),
+            PlayEvent::DeclareRecipes(recipes) => {
+                self.world
+                    .inventory
+                    .set_property_sets(&recipes.property_sets);
+                self.containers.set_recipes(&recipes)
+            }
             PlayEvent::RecipeBookAdd(add) => self.recipe_book.add(&add, &self.world.registries),
             PlayEvent::RecipeBookRemove(remove) => self.recipe_book.remove(&remove.display_ids),
             PlayEvent::RecipeBookSettings(settings) => self.recipe_book.settings(&settings),
