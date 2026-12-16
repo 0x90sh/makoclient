@@ -165,6 +165,7 @@ mod v774_pause;
 pub mod v774_player;
 mod v774_server_hud;
 mod v774_settings;
+mod v774_shell;
 mod v774_sounds;
 mod v774_weather;
 mod v774_worlds;
@@ -287,7 +288,14 @@ pub fn run() -> Result<()> {
         Some(id) => ProtocolVersion::from_game_version(id)
             .with_context(|| format!("unknown --game-version {id}; use 1.8.9 or 1.21.11"))?,
     };
-    if game_version == ProtocolVersion::V1_21_11 {
+    // 1.21.11 opens the same title screen as 1.8.9 unless it joins, hosts or
+    // runs headless; the title screen needs the 1.8.9 font and widgets.
+    let modern = game_version == ProtocolVersion::V1_21_11
+        && connect.is_none()
+        && !has("--host")
+        && !has("--headless")
+        && mako_assets::MinecraftDir::locate().is_ok_and(|dir| dir.has_game_files());
+    if game_version == ProtocolVersion::V1_21_11 && !modern {
         let hosting = has("--host");
         if connect.is_some() && (hosting || has("--lan")) {
             bail!("--host and --lan open your own world; do not combine them with --connect");
@@ -427,6 +435,7 @@ pub fn run() -> Result<()> {
         benchmark,
         backends,
         record_packets: has("--record-packets"),
+        modern,
     };
 
     startup::mark("arguments read");

@@ -235,6 +235,8 @@ pub struct Options {
     pub benchmark: Option<crate::benchmark::Settings>,
     pub backends: Vec<wgpu::Backends>,
     pub record_packets: bool,
+    /// Play 1.21.11 from this title screen instead of 1.8.9.
+    pub modern: bool,
 }
 
 struct Gfx {
@@ -342,6 +344,13 @@ pub struct App {
     container_shown: bool,
     item_icons: Arc<ItemIcons>,
     menu: Menu,
+    /// 1.21.11 assets and joins while the title screen shows (`--game-version 1.21.11`).
+    modern: Option<crate::v774_shell::Shell>,
+    /// The 1.21.11 game that has the window right now.
+    hosted: Option<Box<crate::v774_game::Game>>,
+    /// Where the mouse was last seen while the 1.21.11 game had the window,
+    /// so the title screen does not show a stale hover when it comes back.
+    hosted_cursor: Option<(f64, f64)>,
     launcher: Option<crate::launcher_link::LauncherLink>,
     in_game: bool,
     session_started_at: Instant,
@@ -1545,8 +1554,14 @@ impl App {
                 let mut menu = Menu::new(&options.name);
                 menu.set_direct_address(game_options.last_server.replace('_', ":"));
                 menu.set_safe_mode_notice(crate::safe_mode::active());
+                if options.modern {
+                    menu.set_version(mako_protocol::ProtocolVersion::V1_21_11);
+                }
                 menu
             },
+            modern: options.modern.then(crate::v774_shell::Shell::start),
+            hosted: None,
+            hosted_cursor: None,
             in_game: false,
             session_started_at: now,
             connecting: None,
@@ -1899,6 +1914,107 @@ impl App {
     fn reload_pack_audio(&mut self, packs: Vec<ResourcePack>) {
         self.sounds = Sounds::new(self.sounds.volumes().clone(), !self.options.smoke, packs);
         self.music_context = None;
+    }
+
+    /// Hands the window to a 1.21.11 game once its assets and join are ready.
+    fn poll_modern(&mut self) {
+        let Some(polled) = self
+            .modern
+            .as_mut()
+            .and_then(crate::v774_shell::Shell::poll)
+        else {
+            return;
+        };
+        let game = match polled {
+            crate::v774_shell::Polled::Failed(reason) => {
+                log::info!("1.21.11 start failed: {reason}");
+                self.menu.page = Page::Disconnected {
+                    kind: DisconnectKind::Failed,
+                    reason,
+                };
+                return;
+            }
+            crate::v774_shell::Polled::Start(game) => game,
+        };
+        let mut game = game;
+        let Some(Gfx { window, renderer }) = self.gfx.take() else {
+            self.return_assets(game);
+            return;
+        };
+        let started = Instant::now();
+        match game.attach(Arc::clone(&window), renderer) {
+            Ok(()) => {
+                log::info!(
+                    "1.21.11 took the window in {} ms",
+                    started.elapsed().as_millis()
+                );
+                self.menu.page = Page::Title;
+                self.hosted = Some(game);
+            }
+            Err(failed) => {
+                let (error, renderer) = *failed;
+                self.gfx = Some(Gfx { window, renderer });
+                self.return_assets(game);
+                self.menu.page = Page::Disconnected {
+                    kind: DisconnectKind::Failed,
+                    reason: format!("{error:#}"),
+                };
+            }
+        }
+    }
+
+    fn return_assets(&mut self, game: Box<crate::v774_game::Game>) {
+        let (_, assets) = game.detach();
+        if let Some(shell) = &mut self.modern {
+            shell.give_back(assets);
+        }
+    }
+
+    /// Back to the title screen when the hosted 1.21.11 game ends: its
+    /// renderer gets the 1.8.9 textures again through the resource pack
+    /// reload, and the options are applied as after a settings change.
+    fn after_hosted(&mut self, event_loop: &ActiveEventLoop) {
+        let Some(exit) = self.hosted.as_mut().and_then(|game| game.take_exit()) else {
+            return;
+        };
+        let Some(game) = self.hosted.take() else {
+            return;
+        };
+        let started = Instant::now();
+        let (gfx, assets) = game.detach();
+        if let Some(shell) = &mut self.modern {
+            shell.give_back(assets);
+        }
+        let left = started.elapsed().as_millis();
+        if let Some((window, renderer)) = gfx {
+            let (width, height) = renderer.size();
+            let scale = self.gui_scale(width, height);
+            if let Some((x, y)) = self.hosted_cursor.take() {
+                self.menu.set_cursor(x as f32 / scale, y as f32 / scale);
+            }
+            self.gfx = Some(Gfx { window, renderer });
+            if let Err(error) = self.reload_packs(self.local_packs.clone()) {
+                log::warn!("cannot restore the title screen textures: {error:#}");
+            }
+            self.apply_options();
+        }
+        log::info!(
+            "1.21.11 left in {left} ms, title screen restored in {} ms",
+            started.elapsed().as_millis()
+        );
+        let now = Instant::now();
+        self.last_frame = now;
+        self.last_logic = now;
+        match exit {
+            crate::v774_game::Exit::Quit => event_loop.exit(),
+            crate::v774_game::Exit::Menu(None) => self.menu.page = Page::Title,
+            crate::v774_game::Exit::Menu(Some(reason)) => {
+                self.menu.page = Page::Disconnected {
+                    kind: DisconnectKind::Lost,
+                    reason,
+                };
+            }
+        }
     }
 
     fn reload_packs(&mut self, packs: Vec<ResourcePack>) -> Result<()> {
@@ -2607,14 +2723,36 @@ impl App {
                     self.game_options.last_server = last;
                     self.save_options();
                 }
-                self.start_connect(target)
+                if self.modern.is_some() {
+                    let target = self.connect_target(target);
+                    self.menu.page = Page::Connecting {
+                        target: format!("{}:{}", target.host, target.port),
+                    };
+                    if let Some(shell) = &mut self.modern {
+                        shell.connect(target);
+                    }
+                } else {
+                    self.start_connect(target)
+                }
             }
+            MenuEvent::Singleplayer => match Target::parse("127.0.0.1", &self.options.name) {
+                Ok(player) => {
+                    let player = self.connect_target(player);
+                    if let Some(shell) = &mut self.modern {
+                        shell.open_worlds(player);
+                    }
+                }
+                Err(error) => log::warn!("cannot open the 1.21.11 worlds: {error:#}"),
+            },
             MenuEvent::PlayWorld(folder) => self.enter_world(&folder),
             MenuEvent::Copy(text) => {
                 mako_inventory::text_edit::Clipboard::set(&mut self.clipboard, &text);
             }
             MenuEvent::Quit => event_loop.exit(),
             MenuEvent::CancelConnect => {
+                if let Some(shell) = &mut self.modern {
+                    shell.cancel();
+                }
                 self.connecting = None;
                 if self.waiting_for_spawn.is_some() {
                     self.leave_game(Page::Servers { selected: None });
@@ -9491,13 +9629,17 @@ impl App {
 
 impl ApplicationHandler for App {
     fn exiting(&mut self, _: &ActiveEventLoop) {
+        if let Some(game) = self.hosted.take() {
+            // Saves a 1.21.11 singleplayer world while its server shuts down.
+            drop(game.detach());
+        }
         self.close_world_save();
         self.wait_for_saves();
         self.cosmetics_sync.finish();
     }
 
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
-        if self.gfx.is_some() {
+        if self.gfx.is_some() || self.hosted.is_some() {
             return;
         }
         match self.create_gfx(event_loop) {
@@ -9520,7 +9662,21 @@ impl ApplicationHandler for App {
         }
     }
 
-    fn window_event(&mut self, event_loop: &ActiveEventLoop, _: WindowId, event: WindowEvent) {
+    fn window_event(
+        &mut self,
+        event_loop: &ActiveEventLoop,
+        window_id: WindowId,
+        event: WindowEvent,
+    ) {
+        if let Some(game) = &mut self.hosted {
+            self.window_activity.event(&event);
+            if let WindowEvent::CursorMoved { position, .. } = event {
+                self.hosted_cursor = Some((position.x, position.y));
+            }
+            game.window_event(event_loop, window_id, event);
+            self.after_hosted(event_loop);
+            return;
+        }
         self.window_activity.event(&event);
         if self.quick_setup() {
             match crate::benchmark::gate(&event) {
@@ -9893,7 +10049,11 @@ impl ApplicationHandler for App {
         }
     }
 
-    fn device_event(&mut self, _: &ActiveEventLoop, _: DeviceId, event: DeviceEvent) {
+    fn device_event(&mut self, event_loop: &ActiveEventLoop, device: DeviceId, event: DeviceEvent) {
+        if let Some(game) = &mut self.hosted {
+            game.device_event(event_loop, device, event);
+            return;
+        }
         if let DeviceEvent::MouseMotion { delta } = event
             && self.grabbed
             && self.in_game
@@ -9904,6 +10064,13 @@ impl ApplicationHandler for App {
     }
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        if let Some(game) = &mut self.hosted {
+            crate::telemetry::heartbeat(true);
+            game.about_to_wait(event_loop);
+            self.after_hosted(event_loop);
+            return;
+        }
+        self.poll_modern();
         // Here and not in `redraw`, which stops while a minimized window draws nothing.
         crate::telemetry::heartbeat(self.in_game);
         if self.options.smoke {
@@ -10660,6 +10827,7 @@ mod tests {
             benchmark: None,
             backends: mako_render::backend_candidates(),
             record_packets: false,
+            modern: false,
         });
         app.game_options = GameOptions::default();
         app.mods = Mods::new(ModConfig::default(), None);
