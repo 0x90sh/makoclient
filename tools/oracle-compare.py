@@ -61,6 +61,7 @@ FOCUS = {
     "underwater-t240": ["whole frame", "food+air"],
     "damage-command": ["hearts+armour"],
     "damage-effect": ["hearts+armour"],
+    "damage-flash": ["hearts+armour"],
 }
 for _n in ("n1", "n5", "n10", "n18"):
     for _s in ("closed", "open"):

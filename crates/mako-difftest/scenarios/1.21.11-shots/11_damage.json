@@ -43,7 +43,12 @@
    "screenshot": "command"
   },
   {
-   "ticks": 40,
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "flash"
+  },
+  {
+   "ticks": 38,
    "keys": "",
    "screenshot": "effect"
   }
