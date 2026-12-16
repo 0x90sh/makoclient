@@ -39,6 +39,7 @@ Ship a polished first Tauri desktop launcher on the launcher branch, with real c
 
 The fixture validates the launcher-to-client flow; it is not a vanilla differential or anticheat test. Microsoft sign-in, online-mode servers, downloads, signed updates, mods and cosmetics remain future work. Closing the launcher leaves the game process running; process tracking is limited to the current launcher session.
 
+
 ## GNOME install and game integration: 2026-11-10
 
 - Merged the game work from `origin/main` at `29ee937` into the launcher branch, retaining entity tracking, knockback/explosions, physics corrections and 22 recorded movement/packet scenarios.
@@ -48,11 +49,13 @@ The fixture validates the launcher-to-client flow; it is not a vanilla different
 - The installed desktop entry passes `desktop-file-validate`; GIO discovers and launches Mako Launcher, the icon theme resolves its icon, and the launched process registers the expected GTK application ID.
 - The combined workspace passes build, formatting, Clippy and 226 tests (two intentional skips). Dependency/license/advisory checks pass with the pre-existing unused `BSL-1.0` allowance warning.
 
+
 ## Original Feather-inspired visual refresh: 2026-11-10
 
 The launcher now uses a persistent icon rail, a full-window blurred version of our own ocean artwork, crisp dark panels, a prominent full-width Mako-blue launch action, saved-server shortcuts and a separate build-information panel. The existing game-launch, profile, server and log controls remain functional.
 
 Validation: the combined workspace passes formatting, Clippy and all 226 tests. The installed application passes native Wayland and X11 tests; Wayland exercises the new quick-join shortcut and X11 exercises the server-list join path. Browser checks cover navigation, dialogs, safe server-name rendering, settings, narrow layouts, and no external requests or script errors. Native screenshots wait for short UI transitions to finish.
+
 
 ## Closer historical launcher layout: 2026-11-10
 
@@ -62,6 +65,7 @@ The native fixture now checks that server disconnection keeps the game process a
 
 Validation: formatting, Clippy and all 251 workspace tests pass (two intentional skips). Browser interactions pass at 1180, 860 and 480 px without external requests or script errors. The installed GNOME app passes native Wayland and X11 tests, including real client login/movement, disconnect logging while the game stays open, forced unexpected exit, restart and preference persistence.
 
+
 ## Top-bar layout and frameless window: 2026-11-10
 
 The founder found the icon-rail version dated and the launch action too low. The launcher now has a frameless window with our own top bar (brand, **Play · Servers · Settings** tabs, player chip, minimize/maximize/close), solid dark panels, and a Play page that opens with a banner card of our ocean artwork. “Launch” and the destination picker sit at the top-left of the banner, at about 28% of the window height instead of about 62%. Running and error states use a strip on the banner's bottom edge, so the launch controls never move. Servers is a card grid with a full-width “Join” per card; Settings uses panel rows with switches and a side card of real version facts. Toasts appear under the top bar and do not take clicks.
@@ -69,6 +73,7 @@ The founder found the icon-rail version dated and the launch action too low. The
 The window sets `decorations: false`. The top bar is the Tauri drag region and the capability file adds only the drag, minimize, maximize and close window permissions. The old full-window backdrop image was removed.
 
 Validation: formatting, Clippy and all 288 workspace tests pass (two intentional skips). The native Wayland and X11 tests pass with the frameless window, including real client login/movement, exit/log reporting, restart and preference persistence. Browser checks cover 860, 1024, 1180 and 1600 px widths, all dialogs and a 16-character player name. The screenshot at the top shows this version. Not tested: the frameless window on Windows (dragging, edge resizing and snap behaviour need a check on the Windows PC).
+
 
 ## Windows package: 2026-11-10
 
@@ -742,6 +747,7 @@ Client Log on the Play page opens the log inside the launcher, like the web laun
 ## Slint launcher: release notes (2026-12-16)
 
 The changelog dialog and the Play page's What's new no longer use a hand-written list. They show the notes of the launcher's own GitHub release (`v<version>`): `release_notes::parse` keeps the `#` headings and `-` entries of the release body, drops bold and code marks and link targets, and the trailing pull request numbers. What's new shows the first three entries; the changelog shows them all under their headings and scrolls when long, with an All releases link. The notes are fetched once per version and kept in `release-notes.json` in the launcher config folder (`docs/data-we-send.md` row 18d). Without notes, What's new is hidden. Screenshot states: `--page play --state changelog` (notes of 0.1.31) and `--state no-notes`.
+
 
 ## Slint launcher: import shows only found clients (2026-12-16)
 
