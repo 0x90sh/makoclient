@@ -1,0 +1,17 @@
+# Two players hit the Bot from both sides. The Bot stands, hits back, sprints, strafes and steps back.
+# target: attack
+# target2: attack-east
+chat /effect clear Bot
+3
+chat /clear Bot
+3
+chat /effect give Bot minecraft:resistance 100000 4 true
+3
+chat /tp Bot 212.5 67 -40.5 90 0
+40
+repeat 6
+20 aim=player lclick=3
+15 forward sprint aim=player lclick=3
+10 left aim=player lclick=3
+5 back aim=player
+end

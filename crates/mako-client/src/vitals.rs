@@ -83,6 +83,12 @@ impl Vitals {
         self.tick % REGENERATION_CYCLE
     }
 
+    /// The heart that is lifted by the regeneration wave: the tick counter
+    /// modulo the max health plus five, so a 20 health bar cycles every 25 ticks.
+    pub fn regeneration_wave(&self, max_health: f32) -> u32 {
+        self.tick % ((max_health + 5.0).ceil().max(1.0) as u32)
+    }
+
     pub fn blinking(&self) -> bool {
         self.blink_until > self.tick && ((self.blink_until - self.tick) / BLINK_PERIOD) % 2 == 1
     }
@@ -155,6 +161,18 @@ mod tests {
         vitals.step(tick(18, 20, 5.0));
         assert_eq!(vitals.old_health(), 14);
         assert_eq!(vitals.blink_until - vitals.tick, BLINK_AFTER_HEAL);
+    }
+
+    #[test]
+    fn the_regeneration_wave_period_follows_the_max_health() {
+        let mut vitals = Vitals::default();
+        for _ in 0..24 {
+            vitals.step(tick(20, 20, 5.0));
+        }
+        assert_eq!(vitals.regeneration_wave(20.0), 24);
+        vitals.step(tick(20, 20, 5.0));
+        assert_eq!(vitals.regeneration_wave(20.0), 0);
+        assert_eq!(vitals.regeneration_wave(40.0), 25);
     }
 
     #[test]

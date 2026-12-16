@@ -1,0 +1,21 @@
+# Drink water bottles while standing, walking and sprint-jumping.
+chat /effect clear Bot
+3
+chat /clear Bot
+3
+chat /give Bot potion[potion_contents={potion:"minecraft:water"}] 8
+10
+chat /tp Bot 212.5 67 -90.5 90 0
+40
+1 slot=0
+repeat 2
+1 rclick rhold
+34 rhold
+10
+1 rclick rhold forward
+34 rhold forward
+10
+1 rclick rhold forward sprint jump
+34 rhold forward sprint jump
+10 forward sprint
+end

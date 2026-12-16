@@ -1,0 +1,14 @@
+# Run into a pool, swim on the surface, dive, swim back up and climb out.
+chat /effect clear Bot
+3
+chat /clear Bot
+3
+chat /tp Bot 200.5 67 30.5 -90 0
+30
+12 forward sprint
+50 forward jump
+20 forward sneak
+30 forward jump
+20 left jump
+20 right jump
+30 forward jump sprint

@@ -1,5 +1,6 @@
 {
  "name": "eat_release_early",
+ "wire": true,
  "start": {
   "x": 0.5,
   "y": 4.0,

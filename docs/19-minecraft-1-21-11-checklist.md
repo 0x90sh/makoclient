@@ -13,16 +13,16 @@ First filled in on 2026-12-10 from main at #229.
 | Area | 1.8.9 | 1.21.11 |
 | --- | --- | --- |
 | 1. Movement and physics | 96 % | 62 % |
-| 2. Combat | 86 % | 72 % |
+| 2. Combat | 86 % | 75 % |
 | 3. World and blocks | 65 % | 65 % |
 | 4. Entities | 97 % | 57 % |
-| 5. Inventory and items | 82 % | 55 % |
+| 5. Inventory and items | 82 % | 70 % |
 | 6. HUD | 85 % | 70 % |
 | 7. Screens and menus | 63 % | 71 % |
 | 8. Sound | 93 % | 64 % |
 | 9. Network and protocol | 88 % | 61 % |
 | 10. Client basics | 86 % | 79 % |
-| **All** | **83 %** | **66 %** |
+| **All** | **83 %** | **67 %** |
 
 Update the score when a row changes.
 
@@ -56,7 +56,7 @@ Update the score when a row changes.
 | **1.9+** Attack cooldown: charge, reset on attack, miss and held item change; attack indicator under the crosshair or next to the hotbar (`attackIndicator` option, full sprite on a living target); sweep damage, particle and sound come from the server | ✅ | trace (`cd_*`) | |
 | Mobs and objects as targets with real hitbox sizes, including baby and `scale` sizes | ✅ | trace (`reach_mob_*`, `1.21.11-entity-use`) | |
 | Block digging on left click | ✅ | trace (`1.21.11-digging`) | |
-| Right click use in the air (use packet with sequence, release) | 🟡 | | |
+| Right click use in the air (use packet with sequence, release): main hand first, then the off hand when the main hand did not start (`offhand_sword`, `offhand_food`), empty hands send nothing, repeat every 4 ticks while held, release packet, double click | ✅ | trace, byte for byte: hand, sequence and the look in the Use Item packet (20 of the 21 scenarios in `1.21.11-use`, `trident_walk` keeps an older recording without bytes: eat, drink, bow with and without arrows, crossbow, shield, spyglass, trident, `eat_look`, `bow_look_up`, `offhand_food`, `empty_hand`, `click_twice`) | |
 | Eat, drink, bow draw and release: hold, retry every 4 ticks, release packet, server ends a meal (first-person eat and draw animations not yet) | 🟡 | trace (`1.21.11-use`) | |
 | **1.9+** Shield block: raise delay (5 ticks), block angle, lower on release, off hand, axe cooldown with retry every 4 ticks (done); raised shield pose in the hand not yet | 🟡 | trace (`1.21.11-shield`) | |
 | **1.9+** Off hand: swap (F), use from the off hand (done, `offhand_sword`), off-hand item drawn | 🟡 | trace (`1.21.11-shield`) | |
@@ -64,7 +64,7 @@ Update the score when a row changes.
 | Directional placement states (stairs, slabs, logs, doors, beds, trapdoors, buttons, rails) | 🟡 | trace + final oracle-visible server replay (`1.21.11-placement`: `stairs_*`, `slabs_*`, `audit_slab_separated_merge`, `audit_slab_separated_merge_down`, `logs_*`, `doors_*`, `beds_*`, `trapdoors_*`, `buttons_*`, `rails_*`, `powered_rail_*`, `detector_rail_*`, `activator_rail_*`) | exact cursor-y 0.5 ties, side-click door-hinge aiming, top-half stair corners, waterlogged placement/support states, support requirements, unrecorded rail-network reorientation, post-placement reconfiguration of existing neighboring stairs, vanilla clientbound block-update ordering/packing/duplication relative to BlockChangedAck, and client-side optimistic predicted placement states remain unpinned |
 | Right click on entities: Interact At then Interact for each hand, then the held item; armor stand takes Interact At, villagers and adult wandering traders take Interact and swing, and boats, minecarts, horse-family mounts, camels, saddled pigs/striders, harnessed happy ghasts and item frames use their traced sneak/saddle/tame/baby/item state. Nautilus use and item-specific feeding/lead/shearing interactions are not yet pinned | 🟡 | trace (`1.21.11-interact`, `1.21.11-entity-use`) | |
 | Right click on blocks with an action (doors, trapdoors, buttons, levers, gates, beds) | ✅ | trace (`1.21.11-placement`) | |
-| Hurt animation, red flash, damage tilt | 🟡 | | |
+| Hurt animation, red flash, damage tilt: the camera rolls for 10 ticks after damage (-sin(f^4 pi) x 14 degrees, turned to the side of the hit, scaled by the Damage Tilt option), the model flash and limb swing of others start on Hurt Animation and Damage Event and last 10 ticks. No screen-wide red flash (vanilla has none). Not yet: flash strength not compared with 1.21.11 (it is the 1.8.9 value), no own model in third person, dying roll | 🟡 | trace (`1.21.11-hurt`: `hurt_time` countdown and hit direction from four sides and three view angles); unit tests on the roll curve | |
 | Critical and enchanted hit particles (Animate action 4 and 5 and the Particle packet; the burst numbers are from the 1.8.9 system, not checked against a 1.21.11 trace). The client spawns none on its own hits (`crit_particles`) | 🟡 | | |
 | Projectiles: arrows (plain, spectral, tipped), tridents, snowballs, eggs, ender pearls, bottles o' enchanting and splash potions spawn, fly on the client between server updates (wiki gravity and drag, water drag, block trace; server positions blended in over 3 ticks), stick in blocks with the quiver (the server's `in ground` metadata wins), a loyalty trident returns through blocks (no-clip flag; the homing on the thrower is an estimate), drawn from `arrow.png`, `spectral_arrow.png`, `tipped_arrow.png`, `trident.png` and the item sprite from the player's jar. Bow and trident release are traced (`1.21.11-use`); thrown items send Use Item and repeat every 4 ticks while held. Not yet: the arm swing after a throw (not traced), flight not checked against a 1.21.11 recording, trident glint, tipped arrow colour particles and the crit trail, entity hits on the client (the server removes the projectile) | 🟡 | unit tests; release trace (`1.21.11-use`) | |
 
@@ -99,7 +99,7 @@ Update the score when a row changes.
 | Held items and armour on players (equipment packet): main and off hand items on players and mobs with the arm raised (vanilla `ArmPose.ITEM`); helmet, chestplate, leggings and boots of every material (leather dyed by `dyed_color` with its overlay, turtle helmet, copper) on players and humanoid mobs, from `textures/entity/equipment/humanoid*/`; not yet: armour trims, enchantment glint, custom `equippable` textures, a left-handed main arm | 🟡 | unit tests (hand position, armour boxes, materials) | |
 | First person hand and held item | ✅ | | |
 | Fire on burning entities (flame layers from the hitbox, lit model, alternating fire textures, immune types skipped; not yet: invisible or baby entities, third-person view) and the first-person fire overlay (burning flag from the server, fire resistance does not hide it, F1 does not hide it, animation timing from the pack) | 🟡 | unit tests (layer maths, overlay flag) | |
-| View bobbing (walk phase, amount easing, hand and camera, option off); not yet: equip dip, eat and block poses, hurt tilt, hand sway | 🟡 | unit tests (phase, amount, peak offsets) | |
+| View bobbing (walk phase, amount easing, hand and camera, option off); not yet: equip dip, eat and block poses, hand sway | 🟡 | unit tests (phase, amount, peak offsets) | |
 | Mob models | 🟡 | | |
 | Objects: dropped items, XP orbs, arrows, item frames, paintings | 🟡 | | |
 | Entity metadata parsed into per-entity state | 🟡 | | |
@@ -109,12 +109,12 @@ Update the score when a row changes.
 
 | Item | Status | Parity | Who |
 | --- | --- | --- | --- |
-| Slot and data component decoding | 🟡 | | |
+| Slot and data component decoding (37 stacks with 25+ component kinds and every slot packet of the inventory traces decode and re-encode byte for byte; click hashes for enchantments, damage, names, unbreakable) | ✅ | trace | |
 | Hotbar selection and held item packet | ✅ | | |
 | Item rendering in GUI (special models such as chests and beds are coloured squares) | 🟡 | | |
-| Player inventory screen (armour, off hand, 2x2 crafting) | 🟡 | | |
+| Player inventory screen (armour, off hand, 2x2 crafting; clicks settled by `1.21.11-inventory` traces, drawing not compared side by side) | ✅ | trace | |
 | Containers: chest, ender chest, hopper, furnace, anvil, enchanting, brewing, smithing (all 1.21.11 menu layouts drawn from the player's jar; loom patterns, map previews, lectern and trading missing; singleplayer chests and barrels) | 🟡 | | |
-| Click modes (pick up, place, shift-click, number keys, drag, double click) | 🟡 | | |
+| Click modes (pick up, place, shift-click, number keys, off hand key, drop, drag left and right, double click; player inventory, chest, hopper, dispenser, crafting table and anvil, packet for packet with `1.21.11-inventory`; furnace, enchanting, brewing, smithing and loom clicks wait for the server) | ✅ | trace | |
 | Crafting (2x2 and table; shaped, mirrored, shapeless, transmute; result click, shift-click maximum, bucket remainders; special recipes and decorated pots missing) | 🟡 | unit test | |
 | Recipe book (crafting book on the inventory and table screens: toggle, category tabs, craftable filter, search, pages, place and shift-place, ghost; vanilla sheet and sprites; no furnace books or unlock rules) | 🟡 | unit test | |
 | Item tooltips (name, enchantments, lore, components) | 🟡 | | |
@@ -126,17 +126,17 @@ Update the score when a row changes.
 | --- | --- | --- | --- |
 | Crosshair | ✅ | | |
 | Hotbar with selected slot and off-hand slot | ✅ | | |
-| Hearts (absorption, poison, wither, frozen, hardcore, damage blink) and hunger effect food bar | 🟡 | unit tests; not yet compared with real-client screenshots | |
-| Armour bar (from the armour attribute), air bubbles, effect icons (two rows, expiry blink, ambient without blink) | 🟡 | unit tests; not yet compared with real-client screenshots | |
+| Hearts (absorption, poison, wither, frozen, hardcore, damage blink) and hunger effect food bar | 🟡 | unit tests; priorities from the wiki (poison over wither over absorption over freezing; freezing leaves absorption hearts alone), regeneration wave added 2026-12-16; blink timing and shake not yet compared with the real client (the oracle records traces, not screenshots) | |
+| Armour bar (from the armour attribute), air bubbles, effect icons (two rows, expiry blink, ambient without blink) | 🟡 | unit tests; neutral effects (glowing, omens) now sit in the lower row as on the wiki; expiry blink curve not documented on the wiki and not yet compared with the real client | |
 | XP bar and level | ✅ | | |
-| Chat (font, colours, fade, input, signed chat, chat types, Delete Chat) | 🟡 | | |
+| Chat (font, colours, fade, input, signed chat, chat types, Delete Chat) | 🟡 | colours, bold, italic, underline and strikethrough (JSON and `§` codes, colour code clears formats) have unit tests; text is drawn with the game font read from the player's files (stand-in TTF only when the files cannot be read; shadow, bold, italic, underline, strikethrough, obfuscated have unit tests); not yet checked in a live chat screenshot (the harness cannot type into the chat box); no real-client comparison yet | |
 | Chat hover and click events (`hover_event` show_text, show_item, show_entity; `click_event` open_url with the confirm prompt, run_command, suggest_command, copy_to_clipboard; older camelCase spellings; change_page, show_dialog and custom ignored) | ✅ | unit tests | |
-| Debug screen F3 | 🟡 | | |
+| Debug screen F3 | 🟡 | Text is in the game font (checked in a headless run on 2026-12-16) | |
 | Held item name above the hotbar (rarity colours, custom and potion names; no italics) | ✅ | unit tests | |
 | Titles and action bar | 🟡 | | |
 | Boss bars (Boss Event packet; colours, notches, 100 ms ease; darken/fog flags ignored) | 🟡 | | |
 | Scoreboard sidebar and teams (number formats, team-colour slots, 15 rows) | 🟡 | | |
-| Tab list (list order, heads with hat, ping sprites, scores and hearts, header and footer; no spectator italics) | 🟡 | | |
+| Tab list (list order, heads with hat, ping sprites, scores and hearts, header and footer, italic spectator names) | 🟡 | | |
 | Mako HUD mods: keystrokes, CPS, FPS, ping, direction, coordinates, compass, sprint and sneak status, playtime, clock, server, memory, speed (armour, potions, item counter, block info, inventory, paper doll not yet; no mod menu in 1.21.11) | 🟡 | | |
 | F1, F2, F3 combos, F11 | ✅ | | |
 
@@ -155,7 +155,7 @@ Update the score when a row changes.
 | Connecting, disconnected and kicked screens | ✅ | server: vanilla 1.21.11 server, 2026-12-16: Connecting to the server..., kick reason with colour codes and wrapping, server stop (`Server closed`), connection refused, handshake timeout (`Timed out`), Reconnect and Back to Server List. Fixed in this pass: raw error text, untranslated key, lost colours, button label case | |
 | Death screen | ✅ | | |
 | Options: FOV, sensitivity, invert mouse, fullscreen | ✅ | | |
-| Options: video settings list (render distance, VSync, max framerate, brightness, GUI scale, smooth lighting, mipmaps, see-through leaves and particles take effect; the other entries are saved only) | 🟡 | | |
+| Options: video settings list (every entry shown takes effect: max framerate, VSync, reduce FPS when, GUI scale, fullscreen, brightness, preset, render distance, smooth lighting, particles, mipmaps, see-through leaves, weather radius, attack indicator). Not shown until the renderer has them: biome blend, chunk builder, simulation distance, clouds, entity shadows, entity distance, cloud distance, texture filtering, anisotropic filtering, improved transparency, autosave indicator, vignette, chunk fade; their saved values stay in options.txt | 🟡 | unit tests (screen rows); each setting read in `v774_game.rs` | |
 | Options: skin customization (parts and main hand sent in Client Information) | ✅ | | |
 | Options: chat settings (visibility, opacity, background, width, heights, line spacing take effect; text size and delay are saved only) | 🟡 | | |
 | Options: language (menus, chat and Client Information follow it; item and creative tab names stay English) | 🟡 | | |

@@ -993,7 +993,7 @@ pub struct Fireworks {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct BeehiveOccupant {
-    pub entity_data: Nbt,
+    pub entity_data: TypedEntityData,
     pub ticks_in_hive: i32,
     pub min_ticks_in_hive: i32,
 }
@@ -1432,7 +1432,7 @@ impl DataComponent {
             })?)),
             75 => Ok(Self::Bees(read_list(r, |s| {
                 Ok(BeehiveOccupant {
-                    entity_data: read_network_nbt(s)?,
+                    entity_data: TypedEntityData::read(s)?,
                     ticks_in_hive: read_var_int(s)?,
                     min_ticks_in_hive: read_var_int(s)?,
                 })
@@ -1743,7 +1743,7 @@ impl DataComponent {
                 write_string(o, v, MAX_STRING_CHARS)
             }),
             Self::Bees(bees) => write_list(out, bees, |b, o| {
-                write_network_nbt(o, &b.entity_data)?;
+                b.entity_data.write(o)?;
                 write_var_int(o, b.ticks_in_hive);
                 write_var_int(o, b.min_ticks_in_hive);
                 Ok(())
@@ -2717,10 +2717,10 @@ mod tests {
             DataComponent::Container(vec![sample_slot(), Slot::empty()]),
             DataComponent::BlockState(vec![("lit".into(), "true".into())]),
             DataComponent::Bees(vec![BeehiveOccupant {
-                entity_data: Nbt::Compound(vec![(
-                    "id".into(),
-                    Nbt::String("minecraft:bee".into()),
-                )]),
+                entity_data: TypedEntityData {
+                    kind: 11,
+                    data: Nbt::Compound(vec![("x".into(), Nbt::Int(1))]),
+                },
                 ticks_in_hive: 120,
                 min_ticks_in_hive: 2400,
             }]),
@@ -2839,13 +2839,16 @@ mod tests {
         );
 
         let bees = DataComponent::Bees(vec![BeehiveOccupant {
-            entity_data: Nbt::Compound(Vec::new()),
+            entity_data: TypedEntityData {
+                kind: 11,
+                data: Nbt::Compound(Vec::new()),
+            },
             ticks_in_hive: 1,
             min_ticks_in_hive: 2,
         }]);
         let mut out = Vec::new();
         bees.write_depth(&mut out, 0).unwrap();
-        assert_eq!(out, [75, 1, 10, 0, 1, 2]);
+        assert_eq!(out, [75, 1, 11, 10, 0, 1, 2]);
         assert_eq!(DataComponent::read_depth(&mut &out[..], 0).unwrap(), bees);
     }
 
@@ -2931,7 +2934,10 @@ mod tests {
     #[test]
     fn hostile_slot_encodings_are_rejected() {
         let bees = DataComponent::Bees(vec![BeehiveOccupant {
-            entity_data: Nbt::Compound(Vec::new()),
+            entity_data: TypedEntityData {
+                kind: 11,
+                data: Nbt::Compound(Vec::new()),
+            },
             ticks_in_hive: 1,
             min_ticks_in_hive: 2,
         }]);
@@ -2945,7 +2951,7 @@ mod tests {
         slot.write(&mut out).unwrap();
         assert_eq!(
             out,
-            [3, 37, 1, 1, 75, 1, 10, 0, 1, 2, 9],
+            [3, 37, 1, 1, 75, 1, 11, 10, 0, 1, 2, 9],
             "count first, then item id, then the component patch"
         );
         assert_eq!(Slot::read(&mut &out[..]).unwrap(), slot);

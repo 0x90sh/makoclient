@@ -12,10 +12,13 @@ final class Scenario {
 	boolean adventure;
 	boolean spectator;
 	boolean wire;
+	/** Records the tooltip lines of every stack in the open menu at the last tick. */
+	boolean tooltips;
 	boolean particles;
 	boolean fall;
 	boolean loose;
 	boolean elytra;
+	boolean hurt;
 	boolean riptide;
 	/** Records the gliding and spin attack flags and the nearby rockets each tick. */
 	boolean flight;
@@ -57,8 +60,14 @@ final class Scenario {
 		int slot;
 		String item;
 		int count = 1;
+		/** With "set": true edits the open menu instead of the player menu. */
+		boolean container;
 		Ench[] ench = new Ench[0];
 		String name;
+		Integer damage;
+		@SerializedName("custom_name")
+		String customName;
+		boolean unbreakable;
 	}
 
 	static final class Ench {
@@ -101,6 +110,40 @@ final class Scenario {
 		ServerBlock serverBlock;
 		/** Vanilla commands run on the integrated server at this tick, such as "effect give @p minecraft:poison 1000". */
 		List<String> commands = new ArrayList<>();
+		/** A real screen action: open the inventory, press, drag or release a mouse button on a slot, press a key. */
+		Ui ui;
+		/** The integrated server opens a container menu for the player. */
+		Window open;
+		/** The integrated server sets a slot of the open menu (or of the player menu without "container"). */
+		Stack set;
+		@SerializedName("server_close")
+		boolean serverClose;
+		/** A command the integrated server runs with full permission, for example a give with components. */
+		String command;
+	}
+
+	static final class Window {
+		String kind = "chest";
+		int rows = 3;
+		String title = "Container";
+		List<Stack> items = new ArrayList<>();
+	}
+
+	static final class Ui {
+		String open;
+		String close;
+		String mouse;
+		Integer slot;
+		int button;
+		boolean shift;
+		boolean ctrl;
+		/** The second click of a double click. */
+		@SerializedName("double")
+		boolean doubleClick;
+		/** GLFW key code. */
+		Integer key;
+		/** Menu slot under the mouse when the key is pressed (-1 for none). */
+		Integer hover;
 	}
 
 	static final class ServerBlock {
@@ -298,6 +341,15 @@ final class Scenario {
 			all.add(offhand);
 		}
 		return all;
+	}
+
+	boolean hasUi() {
+		for (Event event : events) {
+			if (event.ui != null || event.open != null || event.set != null || event.serverClose || event.command != null) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	boolean usesItems() {

@@ -1,5 +1,6 @@
 {
  "name": "use_then_sprint_key",
+ "wire": true,
  "start": {
   "x": 0.5,
   "y": 4.0,

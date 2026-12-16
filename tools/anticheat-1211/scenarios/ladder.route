@@ -1,0 +1,14 @@
+# Climb a ladder to the top, hop onto the tower, step back onto the ladder and slide down while sneaking and not.
+chat /effect clear Bot
+3
+chat /clear Bot
+3
+chat /tp Bot 203.5 67 40.5 -90 0
+30
+5 forward
+60 forward
+15 forward jump
+20 sneak
+5 back
+30 sneak
+80
