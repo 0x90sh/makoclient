@@ -10,10 +10,11 @@ import { LogState, LogDialog } from "log.slint";
 import { ModsPage, ModsState } from "pages/mods.slint";
 import { PacksPage, PacksState } from "pages/packs.slint";
 import { ServersPage, ServersState, Reach, ServerRow } from "pages/servers.slint";
-import { SettingsPage, SettingsState, ThemeCard } from "pages/settings.slint";
+import { SettingsPage, SettingsState, ThemeCard, StudioSlot } from "pages/settings.slint";
+import { ThemeStudio } from "studio.slint";
 import { Pressable, FocusTrap, FocusMemory } from "pressable.slint";
 
-export { Theme, ThemeArt, UiSound, ThemeParticles, ParticleShape, Drift, PlayState, AccountState, ServersState, Reach, ServerRow, ModsState, PacksState, ImportState, QuickSetupState, UpdateState, CrashState, PillKind, SettingsState, ThemeCard, ConsentState, ChangelogState, NoteLine, LogState, FocusMemory }
+export { Theme, ThemeArt, UiSound, ThemeParticles, ParticleShape, Drift, PlayState, AccountState, ServersState, Reach, ServerRow, ModsState, PacksState, ImportState, QuickSetupState, UpdateState, CrashState, PillKind, SettingsState, ThemeCard, StudioSlot, ConsentState, ChangelogState, NoteLine, LogState, FocusMemory }
 
 export enum Page { play, mods, packs, servers, settings }
 
@@ -166,7 +167,7 @@ export component AppWindow inherits Window {
     // True while any dialog or the account menu is open; the button that opened it gets the focus back after.
     property <bool> any-dialog: AccountState.menu-open || AccountState.dialog-open || ChangelogState.open
         || CrashState.open || LogState.open || ImportState.dialog-open || QuickSetupState.dialog-open || ConsentState.open
-        || PlayState.picker-open || ServersState.form-open || ServersState.remove-open;
+        || PlayState.picker-open || ServersState.form-open || ServersState.remove-open || SettingsState.studio-open;
     changed any-dialog => {
         if root.any-dialog {
             FocusMemory.opener = FocusMemory.last-press;
@@ -422,6 +423,11 @@ export component AppWindow inherits Window {
             font-size: Theme.small-size;
             vertical-alignment: center;
         }
+    }
+
+    if SettingsState.studio-open && root.page == Page.settings: ThemeStudio {
+        y: title-bar.height;
+        height: root.height - title-bar.height;
     }
 
     if AccountState.menu-open: Rectangle {

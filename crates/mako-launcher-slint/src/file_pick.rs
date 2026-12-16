@@ -16,6 +16,9 @@ pub enum Kind {
     Mod,
     Theme,
     Picture,
+    /// A figure for the Play page: PNG or WebP, usually with a see-through background.
+    Figure,
+    Logo,
 }
 
 impl Kind {
@@ -24,6 +27,8 @@ impl Kind {
             Self::Mod => "Add a mod",
             Self::Theme => "Add a theme",
             Self::Picture => "Background picture",
+            Self::Figure => "Figure",
+            Self::Logo => "Logo",
         }
     }
 
@@ -32,13 +37,15 @@ impl Kind {
             Self::Mod => ("Mako mod", &["mpk"]),
             Self::Theme => ("Mako theme", &["makotheme"]),
             Self::Picture => ("Picture", &["png", "jpg", "jpeg", "webp"]),
+            Self::Figure => ("Picture", &["png", "webp"]),
+            Self::Logo => ("PNG picture", &["png"]),
         }
     }
 
     fn start_dir(self) -> Option<PathBuf> {
         match self {
             Self::Mod | Self::Theme => dirs::download_dir(),
-            Self::Picture => dirs::picture_dir(),
+            Self::Picture | Self::Figure | Self::Logo => dirs::picture_dir(),
         }
         .or_else(dirs::home_dir)
     }

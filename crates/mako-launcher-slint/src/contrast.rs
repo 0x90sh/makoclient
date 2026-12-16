@@ -189,7 +189,20 @@ impl Grid {
     }
 
     /// Light or dark text for `area`, and the scrim it still needs.
+    #[cfg(test)]
     pub fn pick(&self, window_width: f32, window_height: f32, area: Area) -> Pick {
+        self.pick_with(window_width, window_height, area, None)
+    }
+
+    /// As `pick`, but with the theme's own text colour (its luminance) instead of a choice: only the scrim is
+    /// worked out, black behind light text and white behind dark text.
+    pub fn pick_with(
+        &self,
+        window_width: f32,
+        window_height: f32,
+        area: Area,
+        custom: Option<f32>,
+    ) -> Pick {
         let mut values = self.under(window_width, window_height, area);
         if values.is_empty() {
             return Pick {
@@ -204,10 +217,15 @@ impl Grid {
         let specks = (last as f32 * SPECKS) as usize;
         let brightest = values[last - specks];
         let darkest = values[specks];
-        let (light_ink, dark_ink) = (luminance_of(LIGHT_MUTED), luminance_of(DARK_MUTED));
+        let (light_ink, dark_ink) = match custom {
+            Some(ink) => (ink, ink),
+            None => (luminance_of(LIGHT_MUTED), luminance_of(DARK_MUTED)),
+        };
         let light = contrast(light_ink, brightest);
         let dark = contrast(dark_ink, darkest);
-        if light >= dark {
+        // Mid grey (0.18) splits light from dark text.
+        let use_light = custom.map_or(light >= dark, |ink| ink >= 0.18);
+        if use_light {
             // A black scrim of strength s turns `brightest` into brightest * (1 - s).
             let needed = (light_ink + 0.05) / MIN_CONTRAST - 0.05;
             let scrim = if light >= MIN_CONTRAST {
@@ -308,12 +326,19 @@ pub fn even_out(mut picks: [Pick; 6]) -> [Pick; 6] {
 
 thread_local! {
     /// The grid of the picture on the window. UI thread only.
-    static SHOWN: RefCell<Option<Grid>> = const { RefCell::new(None) };
+    static SHOWN: RefCell<Option<(Grid, Option<u32>)>> = const { RefCell::new(None) };
 }
 
 /// Sets the picture now on the window (`None`: no picture) and works out the text colours for the window's size.
-pub fn show(app: &AppWindow, grid: Option<Grid>) {
-    SHOWN.with(|shown| *shown.borrow_mut() = grid);
+/// `custom` is the theme's own colour for text over the picture (`palette.picture_text`), if it has one.
+pub fn show(app: &AppWindow, grid: Option<Grid>, custom: Option<u32>) {
+    SHOWN.with(|shown| *shown.borrow_mut() = grid.map(|grid| (grid, custom)));
+    let art = app.global::<ThemeArt>();
+    art.set_custom_text(custom.is_some());
+    if let Some(colour) = custom {
+        let [_, r, g, b] = colour.to_be_bytes();
+        art.set_custom_colour(slint::Color::from_rgb_u8(r, g, b));
+    }
     let size = app.window().size().to_logical(app.window().scale_factor());
     update(app, size.width, size.height);
 }
@@ -321,10 +346,10 @@ pub fn show(app: &AppWindow, grid: Option<Grid>) {
 /// Works out the text colours for a window of this logical size.
 pub fn update(app: &AppWindow, width: f32, height: f32) {
     let picks = SHOWN.with(|shown| {
-        shown
-            .borrow()
-            .as_ref()
-            .map(|grid| areas(width, height).map(|area| grid.pick(width, height, area)))
+        shown.borrow().as_ref().map(|(grid, custom)| {
+            let ink = custom.map(luminance_of);
+            areas(width, height).map(|area| grid.pick_with(width, height, area, ink))
+        })
     });
     let art = app.global::<ThemeArt>();
     let none = Pick {
@@ -508,6 +533,26 @@ mod tests {
         for l in [0.0, 0.002, 0.05, 0.2, 0.5, 1.0] {
             assert!((decode(encode(l)) - l).abs() < 1e-4);
         }
+    }
+
+    #[test]
+    fn a_custom_colour_keeps_its_colour_and_gets_the_scrim_it_needs() {
+        let white = picture(320, 180, |_, _| [250, 250, 250]);
+        let Some(grid) = Grid::new(&white, 0.0, WINDOW, false) else {
+            panic!("no grid")
+        };
+        let area = areas(1280.0, 800.0)[2];
+        // White text on a white picture: a black scrim, strong enough for 4.5:1.
+        let pick = grid.pick_with(1280.0, 800.0, area, Some(1.0));
+        assert!(!pick.dark);
+        assert!(
+            contrast(1.0, veiled(luminance(250, 250, 250), pick.scrim, false))
+                >= MIN_CONTRAST - 0.05
+        );
+        // Black text on it needs nothing.
+        let pick = grid.pick_with(1280.0, 800.0, area, Some(0.0));
+        assert!(pick.dark);
+        assert!(pick.scrim.abs() < f32::EPSILON);
     }
 
     #[test]

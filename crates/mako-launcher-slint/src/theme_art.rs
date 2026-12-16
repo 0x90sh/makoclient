@@ -48,6 +48,8 @@ pub struct Loaded {
     video: bool,
     /// The background picture as luminance values, for the text colours over it (`contrast.rs`).
     grid: Option<contrast::Grid>,
+    /// The theme's own colour for text over the picture.
+    picture_text: Option<u32>,
 }
 
 /// Puts the pictures on the window and clears the ones a previous theme left. Main thread only.
@@ -66,7 +68,7 @@ pub fn apply(app: &AppWindow, loaded: Loaded) {
         }
     }
     theme_particles::apply(app, loaded.particles);
-    contrast::show(app, loaded.grid);
+    contrast::show(app, loaded.grid, loaded.picture_text);
     match loaded.background {
         Some(background) => {
             art.set_background(slint::Image::from_rgba8(background));
@@ -144,6 +146,7 @@ pub fn from_bundle(bundle: &ThemeBundle) -> Option<Loaded> {
         sounds: Some(sounds),
         look,
         grid,
+        picture_text: launcher.palette.picture_text,
         logo,
         particles: launcher.particles.as_ref().and_then(theme_particles::build),
         plain: matches!(kind, Some(BackgroundKind::Color | BackgroundKind::Video)),

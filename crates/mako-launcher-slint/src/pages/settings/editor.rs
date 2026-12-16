@@ -1,5 +1,5 @@
-//! Settings -> Appearance -> Make a theme: the draft the player edits. It becomes a normal `.makotheme` file
-//! (`mako_mods::Theme` with a launcher section and its background picture), the same format the launcher
+//! The Theme Studio (Settings -> Appearance -> Make a theme): the draft the player edits. It becomes a normal
+//! `.makotheme` file (`mako_mods::Theme` with a launcher section and its pictures), the same format the launcher
 //! imports and the game lists in its themes folder.
 
 use std::collections::BTreeMap;
@@ -7,8 +7,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use mako_mods::{
-    AssetKind, BackgroundFit, BackgroundKind, LauncherBackground, LauncherPalette, LauncherTheme,
-    Theme as ModTheme, ThemeBundle,
+    ArtSide, AssetKind, BackgroundFit, BackgroundKind, LauncherArt, LauncherBackground,
+    LauncherPalette, LauncherTheme, Theme as ModTheme, ThemeBundle,
 };
 
 use crate::appearance::expand_path;
@@ -27,6 +27,58 @@ pub fn game_themes_dir(game_config: &Path) -> PathBuf {
     game_config.join("mods").join("themes")
 }
 
+/// The pictures a theme can carry, one slot each in the studio.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Slot {
+    /// The Play hero, and behind the other pages.
+    Background,
+    /// A figure standing at the bottom of the Play page (the theme's `art`).
+    Figure,
+    /// Drawn in place of the Mako mark in the top bar.
+    Logo,
+}
+
+impl Slot {
+    pub const ALL: [Self; 3] = [Self::Background, Self::Figure, Self::Logo];
+
+    pub fn from_index(index: i32) -> Option<Self> {
+        usize::try_from(index)
+            .ok()
+            .and_then(|index| Self::ALL.get(index))
+            .copied()
+    }
+
+    pub const fn kind(self) -> AssetKind {
+        match self {
+            Self::Background => AssetKind::Image,
+            Self::Figure => AssetKind::Art,
+            Self::Logo => AssetKind::Logo,
+        }
+    }
+
+    /// The file name inside the theme, before the extension.
+    const fn stem(self) -> &'static str {
+        match self {
+            Self::Background => "background",
+            Self::Figure => "figure",
+            Self::Logo => "logo",
+        }
+    }
+
+    /// What the slot takes, for its error message: "a PNG, JPEG or WebP picture".
+    pub fn takes(self) -> &'static str {
+        match self {
+            Self::Background => "a PNG, JPEG or WebP picture",
+            Self::Figure => "a PNG or WebP picture (with a see-through background)",
+            Self::Logo => "a PNG picture",
+        }
+    }
+}
+
+/// Text over the picture: chosen by the launcher, or one of these.
+pub const TEXT_LIGHT: u32 = 0xf5f8fc;
+pub const TEXT_DARK: u32 = 0x0b0f14;
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Picture {
     /// The file name inside the theme (`background.png`).
@@ -41,7 +93,14 @@ pub struct Draft {
     pub name: String,
     pub accent: u32,
     pub style: usize,
+    /// The background picture.
     pub picture: Option<Picture>,
+    pub figure: Option<Picture>,
+    /// The figure stands on the left; otherwise on the right.
+    pub figure_left: bool,
+    pub logo: Option<Picture>,
+    /// The colour of text over the picture; `None` lets the launcher pick light or dark.
+    pub text: Option<u32>,
 }
 
 impl Default for Draft {
@@ -51,6 +110,10 @@ impl Default for Draft {
             accent: SWATCHES[0],
             style: DEFAULT_STYLE,
             picture: None,
+            figure: None,
+            figure_left: false,
+            logo: None,
+            text: None,
         }
     }
 }
@@ -68,40 +131,69 @@ pub fn hex(rgb: u32) -> String {
     format!("#{rgb:06x}")
 }
 
-/// Reads a picture for the background from a typed path. Reads the file: call off the main thread.
-pub fn load_picture(input: &str, home: Option<&Path>) -> Result<Picture, String> {
+/// Reads a picture for `slot` from a typed path. Reads the file: call off the main thread. The bytes go into the
+/// theme as they are (no re-encoding), so the format's 8 MB limit applies to the file.
+pub fn load_picture(input: &str, home: Option<&Path>, slot: Slot) -> Result<Picture, String> {
+    let kind = slot.kind();
     if input.trim().is_empty() {
-        return Err("Type the path of a PNG, JPEG or WebP picture.".into());
+        return Err(format!("Type the path of {}.", slot.takes()));
     }
     let path = expand_path(input, home);
     let extension = path
         .extension()
         .and_then(|extension| extension.to_str())
         .map(str::to_ascii_lowercase)
-        .filter(|extension| AssetKind::Image.extensions().contains(&extension.as_str()))
-        .ok_or("Pick a PNG, JPEG or WebP picture.")?;
+        .filter(|extension| kind.extensions().contains(&extension.as_str()))
+        .ok_or_else(|| format!("Pick {}.", slot.takes()))?;
     let meta = fs::metadata(&path)
         .ok()
         .filter(fs::Metadata::is_file)
         .ok_or("There is no file at that path.")?;
-    if meta.len() > AssetKind::Image.max_bytes() {
+    if meta.len() > kind.max_bytes() {
         return Err("That picture is larger than 8 MB.".into());
     }
     let bytes = fs::read(&path).map_err(|_| "That file could not be read.".to_string())?;
-    image::guess_format(&bytes).map_err(|_| "That file is not a picture.".to_string())?;
+    let format =
+        image::guess_format(&bytes).map_err(|_| "That file is not a picture.".to_string())?;
+    // The extension must match the content: a renamed JPEG is not a PNG logo.
+    let matches = match extension.as_str() {
+        "png" => format == image::ImageFormat::Png,
+        "jpg" | "jpeg" => format == image::ImageFormat::Jpeg,
+        "webp" => format == image::ImageFormat::WebP,
+        _ => false,
+    };
+    if !matches {
+        return Err(format!("That file is not {}.", slot.takes()));
+    }
     let source = path
         .file_name()
         .and_then(|name| name.to_str())
         .unwrap_or("picture")
         .to_owned();
     Ok(Picture {
-        asset: format!("background.{extension}"),
+        asset: format!("{}.{extension}", slot.stem()),
         source,
         bytes,
     })
 }
 
 impl Draft {
+    pub fn slot(&self, slot: Slot) -> Option<&Picture> {
+        match slot {
+            Slot::Background => self.picture.as_ref(),
+            Slot::Figure => self.figure.as_ref(),
+            Slot::Logo => self.logo.as_ref(),
+        }
+    }
+
+    pub fn set_slot(&mut self, slot: Slot, picture: Option<Picture>) {
+        match slot {
+            Slot::Background => self.picture = picture,
+            Slot::Figure => self.figure = picture,
+            Slot::Logo => self.logo = picture,
+        }
+    }
+
     /// The name the theme is saved under: the typed one, or "My theme".
     pub fn title(&self) -> String {
         let name: String = self.name.trim().chars().take(MAX_NAME_CHARS).collect();
@@ -124,6 +216,7 @@ impl Draft {
             launcher: Some(LauncherTheme {
                 palette: LauncherPalette {
                     accent: Some(self.accent),
+                    picture_text: self.text,
                     ..LauncherPalette::default()
                 },
                 corner_radius: Some(radius),
@@ -132,6 +225,17 @@ impl Draft {
                     file: Some(picture.asset.clone()),
                 }),
                 fit: self.picture.as_ref().map(|_| BackgroundFit::Cover),
+                art: self.figure.as_ref().map(|figure| LauncherArt {
+                    file: figure.asset.clone(),
+                    side: if self.figure_left {
+                        ArtSide::Left
+                    } else {
+                        ArtSide::Right
+                    },
+                    scale: 1.0,
+                    opacity: 1.0,
+                }),
+                logo: self.logo.as_ref().map(|logo| logo.asset.clone()),
                 ..LauncherTheme::default()
             }),
             menu_theme: None,
@@ -146,9 +250,9 @@ impl Draft {
 
     /// The `.makotheme` file, checked by reading it back the way the launcher and the game do.
     pub fn file(&self) -> Result<(Vec<u8>, ThemeBundle), String> {
-        let assets: BTreeMap<String, Vec<u8>> = self
-            .picture
-            .iter()
+        let assets: BTreeMap<String, Vec<u8>> = Slot::ALL
+            .into_iter()
+            .filter_map(|slot| self.slot(slot))
             .map(|picture| (picture.asset.clone(), picture.bytes.clone()))
             .collect();
         let bytes = self
@@ -195,6 +299,18 @@ mod tests {
                 source: "sunset.png".into(),
                 bytes: png(),
             }),
+            figure: Some(Picture {
+                asset: "figure.png".into(),
+                source: "diver.png".into(),
+                bytes: png(),
+            }),
+            figure_left: true,
+            logo: Some(Picture {
+                asset: "logo.png".into(),
+                source: "mark.png".into(),
+                bytes: png(),
+            }),
+            text: Some(TEXT_DARK),
         };
         let (bytes, bundle) = draft.file().unwrap();
         let theme = ModTheme::from_file_bytes(&bytes).unwrap();
@@ -211,6 +327,12 @@ mod tests {
             })
         );
         assert_eq!(bundle.asset("background.png").unwrap(), png());
+        let art = launcher.art.as_ref().unwrap();
+        assert_eq!((art.file.as_str(), art.side), ("figure.png", ArtSide::Left));
+        assert_eq!(launcher.logo.as_deref(), Some("logo.png"));
+        assert_eq!(launcher.palette.picture_text, Some(TEXT_DARK));
+        assert_eq!(bundle.asset("figure.png").unwrap(), png());
+        assert_eq!(bundle.asset("logo.png").unwrap(), png());
     }
 
     #[test]
@@ -227,17 +349,41 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let good = dir.path().join("Sky Photo.PNG");
         fs::write(&good, png()).unwrap();
-        let picture = load_picture(good.to_str().unwrap(), None).unwrap();
+        let picture = load_picture(good.to_str().unwrap(), None, Slot::Background).unwrap();
         assert_eq!(picture.asset, "background.png");
         assert_eq!(picture.source, "Sky Photo.PNG");
+        assert_eq!(
+            load_picture(good.to_str().unwrap(), None, Slot::Logo)
+                .unwrap()
+                .asset,
+            "logo.png"
+        );
+        assert_eq!(
+            load_picture(good.to_str().unwrap(), None, Slot::Figure)
+                .unwrap()
+                .asset,
+            "figure.png"
+        );
+        // A logo must be a PNG, and the content must match the name.
+        let jpeg = dir.path().join("photo.jpg");
+        fs::write(&jpeg, png()).unwrap();
+        assert!(load_picture(jpeg.to_str().unwrap(), None, Slot::Background).is_err());
+        assert!(load_picture(jpeg.to_str().unwrap(), None, Slot::Logo).is_err());
 
         let fake = dir.path().join("fake.jpg");
         fs::write(&fake, b"not a picture").unwrap();
-        assert!(load_picture(fake.to_str().unwrap(), None).is_err());
+        assert!(load_picture(fake.to_str().unwrap(), None, Slot::Background).is_err());
         let text = dir.path().join("notes.txt");
         fs::write(&text, b"hi").unwrap();
-        assert!(load_picture(text.to_str().unwrap(), None).is_err());
-        assert!(load_picture("", None).is_err());
-        assert!(load_picture(dir.path().join("missing.png").to_str().unwrap(), None).is_err());
+        assert!(load_picture(text.to_str().unwrap(), None, Slot::Background).is_err());
+        assert!(load_picture("", None, Slot::Background).is_err());
+        assert!(
+            load_picture(
+                dir.path().join("missing.png").to_str().unwrap(),
+                None,
+                Slot::Background
+            )
+            .is_err()
+        );
     }
 }
