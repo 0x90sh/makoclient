@@ -134,10 +134,13 @@ export component QuickSetupDialog inherits Rectangle {
         init => { self.focus(); }
 
         panel := Rectangle {
+            // Room between the title bar and the bottom edge; a taller dialog scrolls inside it.
+            property <length> room: root.height - Theme.bar - 2 * Theme.rem;
             width: min(32 * Theme.rem, root.width - 48px);
-            height: content.preferred-height;
+            height: min(content.preferred-height, self.room);
             x: (root.width - self.width) / 2;
-            y: (root.height - self.height) / 2;
+            y: Theme.bar + Theme.rem + (self.room - self.height) / 2;
+            clip: true;
             background: Theme.surface;
             border-radius: Theme.radius-lg;
             drop-shadow-color: #0000008c;
@@ -148,12 +151,16 @@ export component QuickSetupDialog inherits Rectangle {
 
             TouchArea { }
 
+            Flickable {
+                content-height: content.preferred-height;
+
             content := VerticalLayout {
+                width: panel.width;
                 padding: 1.5 * Theme.rem;
                 spacing: 1.25 * Theme.rem;
 
-                // Left out in a short window, so the dialog still fits under the title bar.
-                if root.height >= 720px: Image {
+                // Left out in a short window, so the dialog fits under the title bar without scrolling.
+                if root.height >= 900px: Image {
                     height: 4.5 * Theme.rem;
                     source: @image-url("../../../../launcher/assets/mark.svg");
                     image-fit: contain;
@@ -331,6 +338,7 @@ export component QuickSetupDialog inherits Rectangle {
                         }
                     }
                 }
+            }
             }
 
             Rectangle {
