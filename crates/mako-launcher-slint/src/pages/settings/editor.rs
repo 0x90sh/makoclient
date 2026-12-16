@@ -319,6 +319,69 @@ impl Draft {
         }
     }
 
+    /// A saved `.makotheme` as a draft, to edit it again: its name, accent, button style (the nearest of
+    /// `STYLES`), text colour and pictures. Each picture goes through `picture_clean` again, as on import, so a
+    /// file from elsewhere keeps no metadata. Reads the file: call off the main thread.
+    pub fn from_file(path: &Path) -> Result<Self, String> {
+        let bundle = ThemeBundle::load_file(path)
+            .map_err(|error| format!("That theme could not be opened: {error}."))?;
+        let theme = bundle.theme();
+        let launcher = theme
+            .launcher()
+            .ok_or("That theme has nothing for the launcher.")?;
+        let picture = |slot: Slot, name: Option<&str>| -> Result<Option<Picture>, String> {
+            let Some(name) = name else {
+                return Ok(None);
+            };
+            let bytes = bundle
+                .asset(name)
+                .map_err(|error| format!("That theme could not be opened: {error}."))?;
+            let bytes = crate::picture_clean::clean(&bytes)?;
+            if bytes.len() as u64 > slot.kind().max_bytes() {
+                return Err("A picture in that theme is larger than 8 MB.".into());
+            }
+            let extension = name
+                .rsplit_once('.')
+                .map_or("png", |(_, extension)| extension);
+            Ok(Some(Picture {
+                asset: format!("{}.{}", slot.stem(), extension.to_ascii_lowercase()),
+                source: name.to_owned(),
+                bytes,
+            }))
+        };
+        let background = launcher
+            .background
+            .as_ref()
+            .filter(|background| background.kind == BackgroundKind::Image)
+            .and_then(|background| background.file.as_deref());
+        let radius = launcher.corner_radius.unwrap_or(STYLES[DEFAULT_STYLE].1);
+        let style = STYLES
+            .iter()
+            .enumerate()
+            .min_by(|(_, a), (_, b)| (a.1 - radius).abs().total_cmp(&(b.1 - radius).abs()))
+            .map_or(DEFAULT_STYLE, |(index, _)| index);
+        Ok(Self {
+            name: theme.name.clone(),
+            accent: launcher
+                .palette
+                .accent
+                .or(theme.accent)
+                .unwrap_or(SWATCHES[0]),
+            style,
+            picture: picture(Slot::Background, background)?,
+            figure: picture(
+                Slot::Figure,
+                launcher.art.as_ref().map(|art| art.file.as_str()),
+            )?,
+            figure_left: launcher
+                .art
+                .as_ref()
+                .is_some_and(|art| art.side == ArtSide::Left),
+            logo: picture(Slot::Logo, launcher.logo.as_deref())?,
+            text: launcher.palette.picture_text,
+        })
+    }
+
     /// The `.makotheme` file, checked by reading it back the way the launcher and the game do.
     pub fn file(&self) -> Result<(Vec<u8>, ThemeBundle), String> {
         let assets: BTreeMap<String, Vec<u8>> = Slot::ALL
@@ -379,6 +442,41 @@ mod tests {
             .write_to(&mut Cursor::new(&mut out), image::ImageFormat::Png)
             .unwrap();
         out
+    }
+
+    #[test]
+    fn a_saved_theme_opens_again_as_the_same_draft() {
+        let draft = Draft {
+            name: "Night".into(),
+            accent: 0xe0508a,
+            style: 2,
+            picture: Some(Picture {
+                asset: "background.png".into(),
+                source: "sky.png".into(),
+                bytes: png(),
+            }),
+            figure: Some(Picture {
+                asset: "figure.png".into(),
+                source: "me.png".into(),
+                bytes: png(),
+            }),
+            figure_left: true,
+            logo: None,
+            text: Some(TEXT_DARK),
+        };
+        let (bytes, _) = draft.file().unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("night.makotheme");
+        fs::write(&path, bytes).unwrap();
+        let opened = Draft::from_file(&path).unwrap();
+        assert_eq!(opened.name, "Night");
+        assert_eq!(opened.accent, 0xe0508a);
+        assert_eq!(opened.style, 2);
+        assert!(opened.figure_left);
+        assert_eq!(opened.text, Some(TEXT_DARK));
+        assert_eq!(opened.picture.unwrap().asset, "background.png");
+        assert!(opened.figure.is_some() && opened.logo.is_none());
+        assert!(Draft::from_file(&dir.path().join("missing.makotheme")).is_err());
     }
 
     #[test]
