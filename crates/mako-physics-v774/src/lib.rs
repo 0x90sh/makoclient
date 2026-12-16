@@ -3,6 +3,7 @@ pub mod attributes;
 pub mod collision;
 pub mod combat;
 pub mod dig;
+pub mod hurt;
 pub mod interact;
 pub mod item_use;
 pub mod math;
