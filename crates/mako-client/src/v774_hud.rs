@@ -1451,6 +1451,53 @@ mod tests {
     const WIDTH: f32 = 427.0;
     const HEIGHT: f32 = 240.0;
 
+    fn stack(item_id: i32, count: i32) -> Slot {
+        Slot {
+            count,
+            item_id,
+            added: Vec::new(),
+            removed: Vec::new(),
+        }
+    }
+
+    fn span(text: &str) -> Vec<FlatSpan> {
+        vec![FlatSpan {
+            text: text.to_string(),
+            color: 0xffffff,
+            bold: false,
+            events: None,
+        }]
+    }
+
+    #[test]
+    fn the_held_name_is_built_only_when_the_stack_changes() {
+        let mut hud = Hud::default();
+        let mut builds = 0;
+        let frames = [
+            stack(1, 1),
+            stack(1, 1),
+            stack(1, 1),
+            stack(2, 1),
+            stack(2, 1),
+        ];
+        for slot in &frames {
+            hud.set_held(slot, || {
+                builds += 1;
+                span("Item")
+            });
+        }
+        assert_eq!(builds, 2);
+        // A count change is a new stack too (the name may carry it).
+        hud.set_held(&stack(2, 3), || {
+            builds += 1;
+            span("Item")
+        });
+        assert_eq!(builds, 3);
+        // Emptying the hand never asks for a name.
+        hud.set_held(&Slot::empty(), || panic!("empty hand has no name"));
+        hud.set_held(&Slot::empty(), || panic!("still empty"));
+    }
+
     fn input() -> HudInput {
         HudInput {
             health: 20.0,
