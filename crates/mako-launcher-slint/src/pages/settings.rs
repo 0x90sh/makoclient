@@ -625,7 +625,10 @@ pub fn fixture(app: &AppWindow, name: &str) -> Result<()> {
             2
         }
         "updates" => 3,
-        "import" => 4,
+        "import" | "import-none" => {
+            super::import::list_fixture(app, name == "import");
+            4
+        }
         "about" => 5,
         "appearance" | "appearance-light" | "theme-editor" => {
             preferences.launcher_theme = Some("sakura-garden.makotheme".into());
