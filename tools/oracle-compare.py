@@ -42,6 +42,7 @@ REGIONS = {
     "sidebar": (600, 120, 254, 240),
     "tablist": (150, 0, 554, 200),
     "chat full": (0, 60, 640, 350),
+    "mobs": (0, 120, 854, 300),
     "whole frame": (0, 0, 854, 480),
     # Screen panels at GUI scale 2 (a 427x240 GUI, panels centred with integer halves).
     "inventory panel": (250, 74, 352, 332),
@@ -70,6 +71,8 @@ FOCUS = {
     "damage-effect": ["hearts+armour"],
     "damage-flash": ["hearts+armour"],
 }
+for _m in ("a", "b", "c", "d"):
+    FOCUS[f"mobs-{_m}"] = ["mobs"]
 FOCUS.update({
     "screen_inventory-inventory": ["inventory panel"],
     "screen_chest-chest": ["chest panel"],

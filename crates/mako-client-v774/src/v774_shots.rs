@@ -134,6 +134,7 @@ struct BossBar {
 
 #[derive(Default)]
 struct Names {
+    entity_types: HashMap<String, i32>,
     effects: HashMap<String, i32>,
     attributes: HashMap<String, i32>,
 }
@@ -148,6 +149,8 @@ pub struct Shots {
     start: Start,
     placed: bool,
     begin_pending: bool,
+    /// Entities our `summon` commands made, so `kill` can remove them.
+    spawned: Vec<i32>,
     setup: Vec<(String, u32, i32)>,
     armour: Vec<(usize, String)>,
     hotbar: Vec<(usize, String, i32)>,
@@ -345,6 +348,7 @@ impl Shots {
             start,
             placed: false,
             begin_pending: false,
+            spawned: Vec::new(),
             setup,
             armour,
             hotbar: items("hotbar"),
@@ -400,9 +404,15 @@ impl Shots {
 
     /// Looks up registry ids by name from the client's own registries report.
     pub fn load_names(&mut self, report: &Path) -> Result<()> {
-        let mut lists =
-            ReportNames::from_file(report, &["minecraft:attribute", "minecraft:mob_effect"])
-                .context("cannot read the registries report")?;
+        let mut lists = ReportNames::from_file(
+            report,
+            &[
+                "minecraft:entity_type",
+                "minecraft:attribute",
+                "minecraft:mob_effect",
+            ],
+        )
+        .context("cannot read the registries report")?;
         let effects = lists.pop().unwrap_or_default();
         let attributes = lists.pop().unwrap_or_default();
         let invert = |names: &ReportNames| -> HashMap<String, i32> {
@@ -410,11 +420,25 @@ impl Shots {
                 .filter_map(|id| Some((names.name(id)?.to_string(), id)))
                 .collect()
         };
+        let entity_types = lists.pop().unwrap_or_default();
         self.names = Names {
+            entity_types: invert(&entity_types),
             effects: invert(&effects),
             attributes: invert(&attributes),
         };
         Ok(())
+    }
+
+    /// The entity type names of the client's own report, in id order.
+    pub fn entity_type_names(&self) -> Vec<String> {
+        let mut names: Vec<(&i32, &String)> = self
+            .names
+            .entity_types
+            .iter()
+            .map(|(n, i)| (i, n))
+            .collect();
+        names.sort();
+        names.into_iter().map(|(_, n)| n.clone()).collect()
     }
 
     /// One frame: the events whose tick came, whether Tab is held, and a screenshot request.
@@ -1070,6 +1094,63 @@ impl Shots {
             ("bossbar", _) => self.bossbar(line, &words, &mut out)?,
             ("scoreboard", _) => self.scoreboard(line, &words, entity_id, &mut out)?,
             ("team", _) => self.team(line, &words, &mut out)?,
+            ("summon", _) => {
+                // A mannequin is drawn as a player with a default skin, so ours is a player.
+                let mannequin = word(1) == "minecraft:mannequin";
+                let type_name = if mannequin {
+                    "minecraft:player"
+                } else {
+                    word(1)
+                };
+                let kind = *self
+                    .names
+                    .entity_types
+                    .get(type_name)
+                    .with_context(|| format!("no entity type {type_name}"))?;
+                let coord = |i: usize| -> Result<f64> {
+                    word(i)
+                        .parse()
+                        .with_context(|| format!("summon needs a number at {i}"))
+                };
+                let position = [coord(2)?, coord(3)? + f64::from(Y_SHIFT), coord(4)?];
+                // Rotation:[yaw,pitch] in the NBT after the position.
+                let (mut yaw, mut pitch) = (0.0f32, 0.0f32);
+                if let Some(at) = line.find("Rotation:[") {
+                    let inner = line[at + 10..].split(']').next().unwrap_or("");
+                    let mut angles = inner
+                        .split(',')
+                        .filter_map(|a| a.trim().trim_end_matches('f').parse::<f32>().ok());
+                    yaw = angles.next().unwrap_or(0.0);
+                    pitch = angles.next().unwrap_or(0.0);
+                }
+                let angle = |degrees: f32| (degrees / 360.0 * 256.0).round() as i32 as i8;
+                let entity_id = 1000 + self.spawned.len() as i32;
+                self.spawned.push(entity_id);
+                out.push(PlayEvent::SpawnEntity(Box::new(entity_cb::SpawnEntity {
+                    entity_id,
+                    // An odd default-skin hash gives the slim Alex skin, which the real mannequin wears.
+                    uuid: if mannequin {
+                        1
+                    } else {
+                        0x5a17_0000_0000_0000_0000_0000_0000_0000 + entity_id as u128
+                    },
+                    kind,
+                    position,
+                    velocity: mako_protocol::v774::entities::LpVec3([0.0; 3]),
+                    pitch: angle(pitch),
+                    yaw: angle(yaw),
+                    head_yaw: angle(yaw),
+                    data: 0,
+                })));
+            }
+            // `tp @e[type=!player] ...` and `kill`: take away what `summon` made.
+            ("kill", _) | ("tp", _) => {
+                if !self.spawned.is_empty() {
+                    out.push(PlayEvent::RemoveEntities(entity_cb::RemoveEntities {
+                        entity_ids: std::mem::take(&mut self.spawned),
+                    }));
+                }
+            }
             _ => bail!("not supported by the shot harness"),
         }
         Ok(out)
