@@ -136,6 +136,7 @@ impl Bot {
                 PlayEvent::Position(sync) => log::info!("DEBUG recv position {sync:?}"),
                 PlayEvent::EntityMotion(m) => log::info!("DEBUG recv motion {m:?}"),
                 PlayEvent::GameEvent(e) => log::info!("DEBUG recv game event {e:?}"),
+                PlayEvent::Ping(id) => log::info!("DEBUG recv ping {id}"),
                 PlayEvent::ChunkBatch(n) => log::info!("DEBUG recv chunk batch {n}"),
                 PlayEvent::Chunk(c) => log::info!("DEBUG recv chunk {} {}", c.x, c.z),
                 _ => {}
@@ -384,6 +385,9 @@ pub fn run(target: &Target, route: Option<&Route>, seconds: u64, label: &str) ->
 }
 
 fn flush(bot: &mut Bot, sender: &mako_protocol::v774::PlaySender) -> Result<()> {
+    if bot.trace && !bot.outgoing.is_empty() {
+        log::info!("DEBUG flush {:?}", bot.outgoing);
+    }
     for packet in bot.outgoing.drain(..) {
         packet
             .send(sender)
