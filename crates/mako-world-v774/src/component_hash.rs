@@ -37,7 +37,11 @@ const fn table() -> [u32; 256] {
         let mut c = i as u32;
         let mut bit = 0;
         while bit < 8 {
-            c = if c & 1 == 1 { (c >> 1) ^ 0x82F6_3B78 } else { c >> 1 };
+            c = if c & 1 == 1 {
+                (c >> 1) ^ 0x82F6_3B78
+            } else {
+                c >> 1
+            };
             bit += 1;
         }
         t[i] = c;
@@ -78,7 +82,7 @@ fn boolean(value: bool) -> u32 {
 }
 
 fn map(mut entries: Vec<(u32, u32)>) -> u32 {
-    entries.sort_unstable_by_key(|&(k, v)| (k as i32, v as i32));
+    entries.sort_unstable();
     let mut b = Vec::with_capacity(2 + entries.len() * 8);
     b.push(TAG_MAP_START);
     for (k, v) in entries {

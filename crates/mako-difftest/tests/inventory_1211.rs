@@ -11,17 +11,17 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use mako_protocol::Packet;
+use mako_protocol::v774::configuration::{Registry, RegistryEntry};
 use mako_protocol::v774::entities::clientbound::{CloseContainer, OpenScreen};
 use mako_protocol::v774::entities::serverbound::ContainerClick;
 use mako_protocol::v774::nbt::Nbt;
-use mako_protocol::v774::slot::{DataComponent, Slot};
 use mako_protocol::v774::slot::clientbound::{
     ContainerSetContent, ContainerSetData, ContainerSetSlot, SetCursorItem, SetPlayerInventory,
 };
-use mako_protocol::v774::configuration::{Registry, RegistryEntry};
+use mako_protocol::v774::slot::{DataComponent, Slot};
 use mako_world_v774::InventoryState;
-use mako_world_v774::RegistryLookups;
 use mako_world_v774::ItemRegistry;
+use mako_world_v774::RegistryLookups;
 use mako_world_v774::menu_click::{Layout, OFFHAND_BUTTON, OUTSIDE};
 use mako_world_v774::menu_pointer::{ClickOp, MenuPointer, build_click, hashed_slot};
 use serde_json::Value;
@@ -95,7 +95,10 @@ fn stack(ids: &HashMap<String, i32>, lookups: &RegistryLookups, spec: &Value) ->
             let id = lookups
                 .id("minecraft:enchantment", e["id"].as_str().ok_or("ench id")?)
                 .ok_or("unknown enchantment")?;
-            entries.push((i32::try_from(id)?, i32::try_from(e["level"].as_i64().unwrap_or(1))?));
+            entries.push((
+                i32::try_from(id)?,
+                i32::try_from(e["level"].as_i64().unwrap_or(1))?,
+            ));
         }
         added.push(DataComponent::Enchantments(entries));
     }
@@ -190,9 +193,11 @@ impl Replay<'_> {
             }
             "recv_container_close" => {
                 let packet = decode_clientbound::<CloseContainer>(wire)?;
-                inventory.close_container(&mako_protocol::v774::entities::clientbound::CloseContainer {
-                    container_id: packet.container_id,
-                });
+                inventory.close_container(
+                    &mako_protocol::v774::entities::clientbound::CloseContainer {
+                        container_id: packet.container_id,
+                    },
+                );
                 self.pointer.reset();
             }
             other => return Err(format!("unhandled {other}").into()),
@@ -230,8 +235,7 @@ impl Replay<'_> {
             }
             Some("drag") => {
                 let slot = Self::slot_id(ui["slot"].as_i64())?;
-                self.pointer
-                    .drag(&self.inventory, self.items, layout, slot);
+                self.pointer.drag(&self.inventory, self.items, layout, slot);
             }
             Some("release") => {
                 let slot = Self::slot_id(ui["slot"].as_i64())?;
@@ -246,9 +250,10 @@ impl Replay<'_> {
             let hover = ui["hover"].as_i64().map_or(-1, |h| h as i16);
             let hover = if hover < 0 { -1 } else { hover };
             let op = match key {
-                GLFW_1..=GLFW_9 => self
-                    .pointer
-                    .key_swap(&self.inventory, hover, (key - GLFW_1) as i8),
+                GLFW_1..=GLFW_9 => {
+                    self.pointer
+                        .key_swap(&self.inventory, hover, (key - GLFW_1) as i8)
+                }
                 GLFW_F => self
                     .pointer
                     .key_swap(&self.inventory, hover, OFFHAND_BUTTON),
@@ -269,7 +274,7 @@ impl Replay<'_> {
                 self.items,
                 Some(layout),
                 &op,
-                &|slot| hashed_slot(slot, &self.lookups),
+                &|slot| hashed_slot(slot, self.lookups),
             );
             sent.push(Sent::Click(click));
         }
@@ -356,14 +361,16 @@ fn replay(
     lookups: &RegistryLookups,
     ids: &HashMap<String, i32>,
 ) -> Result<bool> {
-    let scenario: Value = serde_json::from_slice(&fs::read(
-        dir("scenarios").join(format!("{name}.json")),
-    )?)?;
-    let trace_path = dir("traces").join(format!("{}.json", scenario["name"].as_str().ok_or("name")?));
-    let trace: Value = serde_json::from_slice(
-        &fs::read(&trace_path)
-            .map_err(|e| format!("{}: {e}; record it with tools/oracle-1211", trace_path.display()))?,
-    )?;
+    let scenario: Value =
+        serde_json::from_slice(&fs::read(dir("scenarios").join(format!("{name}.json")))?)?;
+    let trace_path =
+        dir("traces").join(format!("{}.json", scenario["name"].as_str().ok_or("name")?));
+    let trace: Value = serde_json::from_slice(&fs::read(&trace_path).map_err(|e| {
+        format!(
+            "{}: {e}; record it with tools/oracle-1211",
+            trace_path.display()
+        )
+    })?)?;
     let mut replay = Replay {
         items,
         lookups,
@@ -398,10 +405,9 @@ fn replay(
         let real = recorded(tick)?;
         let (ours, real) = (canonical(ours), canonical(real));
         if ours != real {
-            return Err(format!(
-                "{name} tick {number}:\n  ours {ours:#?}\n  real {real:#?}"
-            )
-            .into());
+            return Err(
+                format!("{name} tick {number}:\n  ours {ours:#?}\n  real {real:#?}").into(),
+            );
         }
     }
     Ok(replayed)
@@ -411,7 +417,11 @@ fn replay(
 fn inventory_and_container_clicks_match_the_real_client() -> Result {
     let traces = dir("traces");
     if !traces.join("items.json").exists() {
-        return Err(format!("{} has no traces; record them with tools/oracle-1211", traces.display()).into());
+        return Err(format!(
+            "{} has no traces; record them with tools/oracle-1211",
+            traces.display()
+        )
+        .into());
     }
     let (items, ids) = registry(&traces.join("items.json"))?;
     let lookups = lookups(&traces.join("enchantments.json"))?;
@@ -430,9 +440,63 @@ fn inventory_and_container_clicks_match_the_real_client() -> Result {
             Err(error) => failures.push(error.to_string()),
         }
     }
-    println!("{matched} of {} scenarios replayed packet for packet", names.len());
+    println!(
+        "{matched} of {} scenarios replayed packet for packet",
+        names.len()
+    );
     assert!(failures.is_empty(), "{}", failures.join("\n\n"));
     assert!(matched > 0);
     let _ = to_hex;
+    Ok(())
+}
+
+/// Every stack the real server sent in these scenarios decodes and encodes back
+/// to the same bytes, including enchantments, damage, names and unbreakable.
+#[test]
+fn slots_and_components_from_the_real_server_round_trip() -> Result {
+    fn round_trip<P: Packet>(wire: &str) -> Result {
+        let packet = decode_clientbound::<P>(wire)?;
+        let again = packet.encode()?;
+        assert_eq!(to_hex(&again[1..]), wire, "re-encoded packet differs");
+        Ok(())
+    }
+    let mut total = 0;
+    let mut with_components = 0;
+    for entry in fs::read_dir(dir("traces"))? {
+        let path = entry?.path();
+        if path.file_name().and_then(|n| n.to_str()) == Some("items.json")
+            || path.file_name().and_then(|n| n.to_str()) == Some("enchantments.json")
+            || path.extension().and_then(|e| e.to_str()) != Some("json")
+        {
+            continue;
+        }
+        let trace: Value = serde_json::from_slice(&fs::read(&path)?)?;
+        for tick in trace["ticks"].as_array().ok_or("ticks")?.iter().skip(1) {
+            for p in tick["packets"].as_array().ok_or("packets")? {
+                let (Some(kind), Some(wire)) = (p["type"].as_str(), p["wire"].as_str()) else {
+                    continue;
+                };
+                match kind {
+                    "recv_container_set_content" => round_trip::<ContainerSetContent>(wire)?,
+                    "recv_container_set_slot" => round_trip::<ContainerSetSlot>(wire)?,
+                    "recv_set_cursor_item" => round_trip::<SetCursorItem>(wire)?,
+                    "recv_set_player_inventory" => round_trip::<SetPlayerInventory>(wire)?,
+                    _ => continue,
+                }
+                total += 1;
+                if kind == "recv_container_set_slot"
+                    && !decode_clientbound::<ContainerSetSlot>(wire)?
+                        .item
+                        .added
+                        .is_empty()
+                {
+                    with_components += 1;
+                }
+            }
+        }
+    }
+    println!("{total} packets round-trip, {with_components} slots with components");
+    assert!(total > 100);
+    assert!(with_components > 0);
     Ok(())
 }

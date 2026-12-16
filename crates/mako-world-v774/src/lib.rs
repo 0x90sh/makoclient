@@ -1,6 +1,6 @@
 pub mod block_sounds;
-pub mod component_hash;
 mod block_sounds_data;
+pub mod component_hash;
 pub mod entities;
 pub mod inventory;
 pub mod menu_click;

@@ -12,8 +12,8 @@ use mako_protocol::v774::slot::Slot;
 
 use crate::inventory::InventoryState;
 use crate::menu_click::{
-    Layout, MODE_PICKUP, MODE_PICKUP_ALL, MODE_QUICK_CRAFT, MODE_QUICK_MOVE, MODE_SWAP,
-    MODE_THROW, MenuCopy, OFFHAND_BUTTON, OUTSIDE, changed_slot_order,
+    Layout, MODE_PICKUP, MODE_PICKUP_ALL, MODE_QUICK_CRAFT, MODE_QUICK_MOVE, MODE_SWAP, MODE_THROW,
+    MenuCopy, OFFHAND_BUTTON, OUTSIDE, changed_slot_order,
 };
 use crate::registry::ItemRegistry;
 
@@ -220,12 +220,7 @@ impl MenuPointer {
 
     /// A number key (`hotbar` 0 to 8) or the off hand key ([`OFFHAND_BUTTON`])
     /// pressed over `hover`.
-    pub fn key_swap(
-        &self,
-        inventory: &InventoryState,
-        hover: i16,
-        hotbar: i8,
-    ) -> Option<ClickOp> {
+    pub fn key_swap(&self, inventory: &InventoryState, hover: i16, hotbar: i8) -> Option<ClickOp> {
         if !inventory.cursor.is_empty() || hover < 0 {
             return None;
         }
@@ -242,7 +237,7 @@ impl MenuPointer {
         control: bool,
     ) -> Option<ClickOp> {
         let held = layout.slot(inventory, usize::try_from(hover).ok()?)?;
-        if held.is_empty() {
+        if held.is_empty() || !inventory.cursor.is_empty() {
             return None;
         }
         Some(ClickOp::plain(hover, i8::from(control), MODE_THROW))

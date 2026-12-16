@@ -445,7 +445,9 @@ impl<'a> MenuCopy<'a> {
             return;
         }
         let mut moved = self.quick_move(menu);
-        while !moved.is_empty() && same_kind(&self.slots[menu], &moved) && !self.slots[menu].is_empty()
+        while !moved.is_empty()
+            && same_kind(&self.slots[menu], &moved)
+            && !self.slots[menu].is_empty()
         {
             moved = self.quick_move(menu);
         }
@@ -453,12 +455,7 @@ impl<'a> MenuCopy<'a> {
 
     /// Moves a stack into `range` of slots: onto matching stacks first, then
     /// into the first empty slot. Returns whether anything moved.
-    fn move_to(
-        &mut self,
-        stack: &mut Slot,
-        range: std::ops::Range<usize>,
-        reverse: bool,
-    ) -> bool {
+    fn move_to(&mut self, stack: &mut Slot, range: std::ops::Range<usize>, reverse: bool) -> bool {
         let order: Vec<usize> = if reverse {
             range.rev().collect()
         } else {
@@ -514,8 +511,8 @@ impl<'a> MenuCopy<'a> {
                     self.move_to(&mut stack, 9..45, true)
                 } else if PLAYER_GRID.contains(&menu) || PLAYER_ARMOR.contains(&menu) {
                     self.move_to(&mut stack, 9..45, false)
-                } else if let Some(armor) = armor_slot(items, stack.item_id)
-                    .filter(|&armor| self.slots[armor].is_empty())
+                } else if let Some(armor) =
+                    armor_slot(items, stack.item_id).filter(|&armor| self.slots[armor].is_empty())
                 {
                     self.move_to(&mut stack, armor..armor + 1, false)
                 } else if goes_in_offhand(items, stack.item_id)
