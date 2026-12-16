@@ -821,6 +821,10 @@ impl LocalPlayer {
         self.player.pitch
     }
 
+    pub fn debug_ticks(&self) -> (u64, f32) {
+        (self.tick_count, self.clock)
+    }
+
     pub fn position(&self) -> [f64; 3] {
         self.player.position
     }

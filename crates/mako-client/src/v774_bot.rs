@@ -433,7 +433,8 @@ fn run_tick(
     if trace {
         let at = bot.local.position();
         log::info!(
-            "DEBUG sends {:?} vel {:?} chunk {}",
+            "DEBUG ticks {:?} sends {:?} vel {:?} chunk {}",
+            bot.local.debug_ticks(),
             bot.outgoing,
             bot.local.physics().velocity,
             bot.world
