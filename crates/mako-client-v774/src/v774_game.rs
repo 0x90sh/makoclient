@@ -125,6 +125,7 @@ pub struct Assets {
     entity_textures: Vec<(u16, [u32; 2], Vec<u8>)>,
     particle_sheet: mako_assets::Image,
     weather_textures: Option<(mako_assets::Image, mako_assets::Image)>,
+    underwater: Option<mako_assets::Image>,
     label_font: Option<mako_assets::Image>,
     text_font: Option<Arc<mako_render::McFont>>,
     fire: Option<entities::FireAnimation>,
@@ -491,6 +492,13 @@ pub fn load_assets() -> Result<Assets> {
             None
         }
     };
+    let underwater = match jar.underwater_texture() {
+        Ok(texture) => Some(texture),
+        Err(error) => {
+            log::warn!("cannot read the underwater overlay, it is not drawn: {error}");
+            None
+        }
+    };
     let fire = jar
         .fire_texture(0)
         .zip(jar.fire_texture(1))
@@ -510,6 +518,7 @@ pub fn load_assets() -> Result<Assets> {
         entity_textures,
         particle_sheet,
         weather_textures,
+        underwater,
         label_font,
         text_font,
         fire,
@@ -744,6 +753,11 @@ impl Game {
             && !renderer.set_weather_textures(rain, snow)
         {
             log::warn!("the rain and snow textures were rejected, weather is not drawn");
+        }
+        if let Some(underwater) = &self.assets.underwater
+            && !renderer.set_water_overlay_texture(underwater)
+        {
+            log::warn!("the underwater overlay texture was rejected, it is not drawn");
         }
         for (slot, tex_size, rgba) in &self.assets.entity_textures {
             if !renderer.write_entity_v774_texture(*slot, *tex_size, rgba) {
@@ -1824,6 +1838,18 @@ impl Game {
         self.hand.advance(dt);
         let hand_visible = self.in_world_view() && !self.hud_hidden;
         let fire_overlay = self.in_world_view() && self.local.fire_overlay();
+        let eyes_in_water = self.in_world_view() && self.local.eyes_in_water();
+        let water_view = eyes_in_water.then(|| {
+            let [x, y, z] = eye.to_array().map(|v| v.floor() as i32);
+            let brightness = self.world.sky_light(x, y, z).map_or(1.0, |sky| {
+                f32::from(sky.max(self.world.block_light(x, y, z).unwrap_or(0))) / 15.0
+            });
+            mako_render::water_overlay::WaterView {
+                brightness,
+                yaw_degrees: 180.0 - self.camera.yaw.to_degrees(),
+                pitch_degrees: -self.camera.pitch.to_degrees(),
+            }
+        });
         let hit = self.crosshair_hit();
         let target = hit.map(|hit| hit.pos);
         self.tick_particles(dt, hit);
@@ -1837,8 +1863,14 @@ impl Game {
                 time: self.day.time(),
                 eye_y: (eye.y - f64::from(self.world.dimension.min_y)) as f32,
                 flat: self.flat_world,
+                medium: if eyes_in_water {
+                    mako_world::Medium::Water
+                } else {
+                    mako_world::Medium::Air
+                },
                 ..SkyState::default()
             });
+            gfx.renderer.set_water_view(water_view);
             Self::update_weather(
                 gfx,
                 &mut self.weather,
