@@ -1649,8 +1649,10 @@ impl Game {
             } else {
                 gfx.renderer.hand_v774_mut().clear();
             }
-            let size = gfx.window.inner_size();
-            let aspect = size.width as f32 / (size.height.max(1) as f32);
+            // The renderer keeps the size from the last resize event; asking
+            // the window costs a windowing round trip (about 60 us on X11).
+            let (view_width, view_height) = gfx.renderer.size();
+            let aspect = view_width as f32 / (view_height.max(1) as f32);
             let blocks = WorldCollider::new(&self.world, &self.assets.registry)
                 .with_table(&self.assets.physics);
             let local = (self.local.entity_id(), self.local.eye().to_array());
