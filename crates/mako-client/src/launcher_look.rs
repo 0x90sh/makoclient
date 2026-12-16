@@ -1,0 +1,547 @@
+//! The theme the launcher shows (picked or made in its Theme Studio), or a theme file with pictures applied in
+//! the game's Themes page, on the game's title screen and menus.
+//!
+//! The launcher's choice is read with `mako_mods::active_theme`. A worker thread reads the `.makotheme`, decodes
+//! its background, figure and logo once, shrinks them to the window and packs them into one picture for the UI's
+//! theme texture. The main thread only swaps the finished result in, so the menus never wait on the disk or a
+//! decoder and nothing is allocated per frame.
+
+use std::io::Cursor;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::mpsc::{Receiver, TryRecvError, channel};
+
+use mako_mods::active_theme::{self, Choice};
+use mako_mods::picture_contrast::{Area, Grid, Pick, luminance_of};
+use mako_mods::{ArtSide, BackgroundFit, BackgroundKind, ThemeBundle};
+
+use crate::wallpaper::Picture;
+
+/// Backgrounds are shrunk to the window, at most a 4K screen.
+const MAX_BACKGROUND: (u32, u32) = (3840, 2160);
+const MAX_ART: u32 = 2048;
+const MAX_LOGO: u32 = 1024;
+/// A small file can unpack to a huge picture: refuse before allocating.
+const MAX_DECODE_BYTES: u64 = 256 * 1024 * 1024;
+const MAX_SIDE: u32 = 8192;
+/// Empty rows between the parts of the packed picture, so smooth sampling never reaches the next part.
+const GAP: u32 = 2;
+/// Window sizes are rounded up to this, so small resizes do not decode again.
+const BUCKET: u32 = 256;
+/// The game's menu backdrop under a picture (`menu_theme::Palette::panel`).
+pub const WINDOW_COLOUR: u32 = 0x111317;
+/// Light and dark text over the picture, as the launcher's Studio offers them.
+pub const LIGHT_TEXT: u32 = 0xf5f8fc;
+pub const DARK_TEXT: u32 = 0x0b0f14;
+
+/// A part of the theme texture: `[u0, v0, u1, v1]` and its width over height.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Part {
+    pub region: [f32; 4],
+    pub aspect: f32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Art {
+    pub part: Part,
+    pub left: bool,
+    pub scale: f32,
+    pub opacity: f32,
+}
+
+/// What the menus draw of a launcher theme. The pictures are already in the UI's theme texture.
+#[derive(Debug, Clone)]
+pub struct Shown {
+    pub name: String,
+    pub background: Option<Part>,
+    pub contain: bool,
+    /// How much of the window colour lies over the picture.
+    pub dim: f32,
+    pub art: Option<Art>,
+    pub logo: Option<Part>,
+    pub accent: Option<u32>,
+    /// The theme's own text colour over the picture; `None` picks light or dark per area (`ink`).
+    pub picture_text: Option<u32>,
+    /// The theme's corner radius in launcher pixels (the game draws buttons at half of it).
+    pub radius: Option<f32>,
+    /// The background as luminance values, for the text colours over it. Not set for the blurred picture.
+    grid: Option<Grid>,
+}
+
+/// The text colour and the scrim behind it for one area over the picture.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Ink {
+    pub color: u32,
+    /// 0 to 1: black behind light text, white behind dark text.
+    pub scrim: f32,
+    pub dark: bool,
+}
+
+impl Default for Ink {
+    fn default() -> Self {
+        Self {
+            color: LIGHT_TEXT,
+            scrim: 0.0,
+            dark: false,
+        }
+    }
+}
+
+impl Shown {
+    /// The text colour for `area` of a `width` x `height` window, as the launcher works it out (`contrast.rs`).
+    /// Cheap, but meant to be cached until the window size changes.
+    pub fn ink(&self, width: f32, height: f32, area: Area) -> Ink {
+        let Some(grid) = &self.grid else {
+            return Ink {
+                color: self.picture_text.unwrap_or(LIGHT_TEXT),
+                ..Ink::default()
+            };
+        };
+        let custom = self.picture_text.map(luminance_of);
+        let Pick { dark, scrim, .. } = grid.pick_with(width, height, area, custom, 0.0);
+        let color = self
+            .picture_text
+            .unwrap_or(if dark { DARK_TEXT } else { LIGHT_TEXT });
+        Ink { color, scrim, dark }
+    }
+}
+
+/// What the game wants: a theme on or off (a file applied in the game, else the launcher's choice), the window
+/// size in pixels and whether the picture is the soft one behind the menus in game.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Want {
+    pub enabled: bool,
+    /// A theme file applied in the game; `None` shows the launcher's choice.
+    pub file: Option<PathBuf>,
+    pub size: (u32, u32),
+    pub blurred: bool,
+}
+
+/// What the main thread must do with the theme texture.
+pub enum Change {
+    /// Upload this packed picture; `Loader::shown` describes it.
+    Show(Picture),
+    /// No launcher theme any more: the built-in wallpaper takes the texture back.
+    Clear,
+}
+
+/// The launcher theme's file, if the launcher shows one.
+fn chosen_file() -> Option<PathBuf> {
+    let dir = active_theme::launcher_config_dir()?;
+    Choice::read(&dir).path(&dir)
+}
+
+struct Loaded {
+    result: Option<(Shown, Picture)>,
+}
+
+/// What the last load was for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Asked {
+    enabled: bool,
+    size: (u32, u32),
+    blurred: bool,
+    file: Option<PathBuf>,
+}
+
+#[derive(Default)]
+pub struct Loader {
+    asked: Option<Asked>,
+    pending: Option<Receiver<Loaded>>,
+    shown: Option<Arc<Shown>>,
+    /// Counts the swaps, so the menus can tell a new theme from the one they cached.
+    generation: u64,
+}
+
+fn bucket(size: (u32, u32)) -> (u32, u32) {
+    let up = |v: u32| v.max(1).div_ceil(BUCKET) * BUCKET;
+    (
+        up(size.0).min(MAX_BACKGROUND.0),
+        up(size.1).min(MAX_BACKGROUND.1),
+    )
+}
+
+impl Loader {
+    /// The theme on screen now, if any.
+    pub fn shown(&self) -> Option<&Arc<Shown>> {
+        self.shown.as_ref()
+    }
+
+    pub fn generation(&self) -> u64 {
+        self.generation
+    }
+
+    /// Reads the launcher's choice again on a worker thread, for example after the Theme Studio saved.
+    pub fn reload(&mut self) {
+        self.asked = None;
+    }
+
+    /// Starts a load when the wish changed (on or off, the soft picture, or a window larger than the decoded
+    /// one) and hands over a finished load. Call once a frame; it only compares a few numbers when nothing changed.
+    pub fn poll(&mut self, want: Want) -> Option<Change> {
+        let size = bucket(want.size);
+        let grown = self
+            .asked
+            .as_ref()
+            .is_none_or(|asked| size.0 > asked.size.0 || size.1 > asked.size.1);
+        let changed = self.asked.as_ref().is_none_or(|asked| {
+            asked.enabled != want.enabled
+                || asked.blurred != want.blurred
+                || asked.file != want.file
+        });
+        if changed || grown {
+            let keep = match &self.asked {
+                Some(asked) if !changed => (asked.size.0.max(size.0), asked.size.1.max(size.1)),
+                _ => size,
+            };
+            self.asked = Some(Asked {
+                enabled: want.enabled,
+                size: keep,
+                blurred: want.blurred,
+                file: want.file.clone(),
+            });
+            if !want.enabled {
+                self.pending = None;
+                return self.shown.take().map(|_| {
+                    self.generation += 1;
+                    Change::Clear
+                });
+            }
+            let (sender, receiver) = channel();
+            let blurred = want.blurred;
+            let file = want.file;
+            std::thread::Builder::new()
+                .name("launcher-theme".into())
+                .spawn(move || {
+                    let result = file.or_else(chosen_file).and_then(|path| {
+                        let bundle = ThemeBundle::load_file(&path).ok()?;
+                        build(&bundle, keep, blurred)
+                    });
+                    let _ = sender.send(Loaded { result });
+                })
+                .ok()?;
+            self.pending = Some(receiver);
+        }
+        let loaded = match self.pending.as_ref()?.try_recv() {
+            Ok(loaded) => loaded,
+            Err(TryRecvError::Empty) => return None,
+            Err(TryRecvError::Disconnected) => {
+                self.pending = None;
+                return None;
+            }
+        };
+        self.pending = None;
+        self.generation += 1;
+        match loaded.result {
+            Some((shown, picture)) => {
+                self.shown = Some(Arc::new(shown));
+                Some(Change::Show(picture))
+            }
+            None => self.shown.take().map(|_| Change::Clear),
+        }
+    }
+}
+
+/// A theme file as the game shows it in a window of `size` pixels, for the snapshot tool.
+pub fn load_file(
+    path: &std::path::Path,
+    size: (u32, u32),
+    blurred: bool,
+) -> Option<(Shown, Picture)> {
+    build(&ThemeBundle::load_file(path).ok()?, bucket(size), blurred)
+}
+
+fn decode(bytes: &[u8]) -> Option<image::RgbaImage> {
+    let mut reader = image::ImageReader::new(Cursor::new(bytes))
+        .with_guessed_format()
+        .ok()?;
+    let mut limits = image::Limits::no_limits();
+    limits.max_image_width = Some(MAX_SIDE);
+    limits.max_image_height = Some(MAX_SIDE);
+    limits.max_alloc = Some(MAX_DECODE_BYTES);
+    reader.limits(limits);
+    Some(reader.decode().ok()?.to_rgba8())
+}
+
+/// Shrinks `picture` by one factor until it fits `max` (never enlarges).
+fn fit_inside(picture: image::RgbaImage, max: (u32, u32)) -> image::RgbaImage {
+    let (w, h) = picture.dimensions();
+    let scale = (max.0 as f32 / w as f32).min(max.1 as f32 / h as f32);
+    shrink(picture, scale)
+}
+
+/// Shrinks `picture` so it still covers `target` (never enlarges).
+fn fit_cover(picture: image::RgbaImage, target: (u32, u32)) -> image::RgbaImage {
+    let (w, h) = picture.dimensions();
+    let scale = (target.0 as f32 / w as f32).max(target.1 as f32 / h as f32);
+    let picture = shrink(picture, scale);
+    fit_inside(picture, MAX_BACKGROUND)
+}
+
+fn shrink(picture: image::RgbaImage, scale: f32) -> image::RgbaImage {
+    if !(scale.is_finite() && scale < 1.0) {
+        return picture;
+    }
+    let (w, h) = picture.dimensions();
+    let nw = ((w as f32 * scale).round() as u32).max(1);
+    let nh = ((h as f32 * scale).round() as u32).max(1);
+    image::imageops::resize(&picture, nw, nh, image::imageops::FilterType::Triangle)
+}
+
+/// Decodes the theme's pictures for a window of `size` pixels and packs them into one picture: background,
+/// figure and logo stacked from the top. `None` when the theme has nothing for the launcher.
+fn build(bundle: &ThemeBundle, size: (u32, u32), blurred: bool) -> Option<(Shown, Picture)> {
+    let theme = bundle.theme();
+    let launcher = theme.launcher()?;
+    let picture = |name: &str| decode(&bundle.asset(name).ok()?);
+    let background = launcher
+        .background
+        .as_ref()
+        .filter(|background| background.kind == BackgroundKind::Image)
+        .and_then(|background| picture(background.file.as_deref()?))
+        .map(|background| fit_cover(background, size));
+    let dim = launcher.dim.unwrap_or(0.0).clamp(0.0, 1.0);
+    let contain = launcher.fit == Some(BackgroundFit::Contain);
+    let window = launcher.palette.bg.unwrap_or(WINDOW_COLOUR);
+    let grid = background.as_ref().and_then(|background| {
+        let (w, h) = background.dimensions();
+        Grid::from_rgba(
+            w as usize,
+            h as usize,
+            background.as_raw(),
+            dim,
+            window,
+            contain,
+        )
+    });
+    let background = background.map(|background| {
+        let (w, h) = background.dimensions();
+        let picture = Picture {
+            size: (w, h),
+            rgba: background.into_raw(),
+        };
+        if blurred {
+            crate::wallpaper::blurred(picture)
+        } else {
+            picture
+        }
+    });
+    // In game only the soft background shows behind the menus.
+    let art = launcher.art.as_ref().filter(|_| !blurred).and_then(|art| {
+        let max = MAX_ART.min(size.1.max(1));
+        Some((fit_inside(picture(&art.file)?, (MAX_ART, max)), art))
+    });
+    let logo = launcher
+        .logo
+        .as_deref()
+        .filter(|_| !blurred)
+        .and_then(|logo| {
+            let max = MAX_LOGO.min(size.1.max(2) / 2);
+            Some(fit_inside(picture(logo)?, (MAX_LOGO, max)))
+        });
+    let mut parts: Vec<(u32, u32, &[u8])> = Vec::with_capacity(3);
+    if let Some(background) = &background {
+        parts.push((background.size.0, background.size.1, &background.rgba));
+    }
+    if let Some((art, _)) = &art {
+        parts.push((art.width(), art.height(), art.as_raw()));
+    }
+    if let Some(logo) = &logo {
+        parts.push((logo.width(), logo.height(), logo.as_raw()));
+    }
+    let (atlas, regions) = pack(&parts)?;
+    let mut regions = regions.into_iter();
+    let shown = Shown {
+        name: theme.name.clone(),
+        background: background.as_ref().and_then(|_| regions.next()),
+        contain,
+        dim,
+        art: art.as_ref().and_then(|(_, art)| {
+            Some(Art {
+                part: regions.next()?,
+                left: art.side == ArtSide::Left,
+                scale: art.scale,
+                opacity: art.opacity,
+            })
+        }),
+        logo: logo.as_ref().and_then(|_| regions.next()),
+        accent: launcher.palette.accent.or(theme.accent),
+        picture_text: launcher.palette.picture_text,
+        radius: launcher.corner_radius,
+        grid: if blurred { None } else { grid },
+    };
+    Some((shown, atlas))
+}
+
+/// Stacks the parts from the top with a small gap. An empty list gives a 1x1 clear picture, so the texture never
+/// keeps an old theme's pixels.
+fn pack(parts: &[(u32, u32, &[u8])]) -> Option<(Picture, Vec<Part>)> {
+    let width = parts.iter().map(|part| part.0).max().unwrap_or(1).max(1);
+    let height = parts
+        .iter()
+        .map(|part| part.1 + GAP)
+        .sum::<u32>()
+        .saturating_sub(GAP)
+        .max(1);
+    if width > MAX_SIDE || height > MAX_SIDE {
+        return None;
+    }
+    let stride = width as usize * 4;
+    let mut rgba = vec![0u8; stride * height as usize];
+    let mut regions = Vec::with_capacity(parts.len());
+    let mut top = 0u32;
+    for &(w, h, pixels) in parts {
+        if pixels.len() != w as usize * h as usize * 4 {
+            return None;
+        }
+        for row in 0..h as usize {
+            let from = &pixels[row * w as usize * 4..][..w as usize * 4];
+            let at = (top as usize + row) * stride;
+            rgba[at..at + from.len()].copy_from_slice(from);
+        }
+        // Half a pixel inside the part, so smooth sampling stays in it.
+        let (fw, fh) = (width as f32, height as f32);
+        regions.push(Part {
+            region: [
+                0.5 / fw,
+                (top as f32 + 0.5) / fh,
+                (w as f32 - 0.5) / fw,
+                ((top + h) as f32 - 0.5) / fh,
+            ],
+            aspect: w as f32 / h.max(1) as f32,
+        });
+        top += h + GAP;
+    }
+    Some((
+        Picture {
+            size: (width, height),
+            rgba,
+        },
+        regions,
+    ))
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+    use std::collections::BTreeMap;
+
+    fn png(width: u32, height: u32, colour: [u8; 4]) -> Vec<u8> {
+        let mut out = Vec::new();
+        image::RgbaImage::from_pixel(width, height, image::Rgba(colour))
+            .write_to(&mut Cursor::new(&mut out), image::ImageFormat::Png)
+            .unwrap();
+        out
+    }
+
+    fn bundle(background: [u8; 4], text: Option<u32>) -> ThemeBundle {
+        use mako_mods::{LauncherArt, LauncherBackground, LauncherPalette, LauncherTheme};
+        let theme = mako_mods::Theme {
+            name: "Test".into(),
+            author: None,
+            description: None,
+            tags: Vec::new(),
+            launcher: Some(LauncherTheme {
+                palette: LauncherPalette {
+                    accent: Some(0x123456),
+                    picture_text: text,
+                    ..LauncherPalette::default()
+                },
+                corner_radius: Some(22.0),
+                background: Some(LauncherBackground {
+                    kind: BackgroundKind::Image,
+                    file: Some("background.png".into()),
+                }),
+                art: Some(LauncherArt {
+                    file: "figure.png".into(),
+                    side: ArtSide::Left,
+                    scale: 1.0,
+                    opacity: 1.0,
+                }),
+                logo: Some("logo.png".into()),
+                ..LauncherTheme::default()
+            }),
+            menu_theme: None,
+            wallpaper: None,
+            accent: Some(0xe0508a),
+            panel_opacity: None,
+            crosshair: None,
+            hud: None,
+        };
+        let mut assets = BTreeMap::new();
+        assets.insert("background.png".to_owned(), png(1600, 900, background));
+        assets.insert("figure.png".to_owned(), png(300, 600, [10, 200, 10, 128]));
+        assets.insert("logo.png".to_owned(), png(400, 100, [200, 10, 10, 255]));
+        let bytes = theme.to_file_bytes_with_assets(&assets).unwrap();
+        ThemeBundle::from_bytes(bytes).unwrap()
+    }
+
+    #[test]
+    fn the_pictures_are_packed_and_shrunk_to_the_window() {
+        let (shown, atlas) = build(&bundle([20, 30, 40, 255], None), (512, 256), false).unwrap();
+        assert_eq!(shown.accent, Some(0x123456), "the launcher accent wins");
+        assert_eq!(shown.radius, Some(22.0));
+        let background = shown.background.unwrap();
+        let art = shown.art.unwrap();
+        let logo = shown.logo.unwrap();
+        assert!(art.left);
+        // The background covers 512x256 (16:9 is 512x288), the figure is at most the window high.
+        assert!((background.aspect - 16.0 / 9.0).abs() < 0.02);
+        assert_eq!(atlas.size.0, 512);
+        assert_eq!(atlas.size.1, 288 + GAP + 256 + GAP + 100);
+        assert!((art.part.aspect - 0.5).abs() < 0.01);
+        assert!((logo.aspect - 4.0).abs() < 0.05);
+        assert!(background.region[3] < art.part.region[1]);
+        assert!(art.part.region[3] < logo.region[1]);
+        assert_eq!(atlas.rgba.len(), (atlas.size.0 * atlas.size.1 * 4) as usize);
+        // The first pixel is the background colour.
+        assert_eq!(&atlas.rgba[..4], &[20, 30, 40, 255]);
+    }
+
+    #[test]
+    fn text_is_light_on_dark_pictures_and_dark_on_light_ones() {
+        let area = Area {
+            x: 0.0,
+            y: 0.0,
+            width: 400.0,
+            height: 100.0,
+        };
+        let (dark, _) = build(&bundle([15, 15, 20, 255], None), (800, 450), false).unwrap();
+        assert_eq!(dark.ink(800.0, 450.0, area).color, LIGHT_TEXT);
+        let (light, _) = build(&bundle([250, 250, 245, 255], None), (800, 450), false).unwrap();
+        assert_eq!(light.ink(800.0, 450.0, area).color, DARK_TEXT);
+        // The theme's own colour is kept, with the scrim it needs.
+        let (custom, _) = build(
+            &bundle([250, 250, 245, 255], Some(0xffffff)),
+            (800, 450),
+            false,
+        )
+        .unwrap();
+        let ink = custom.ink(800.0, 450.0, area);
+        assert_eq!(ink.color, 0xffffff);
+        assert!(ink.scrim > 0.0);
+    }
+
+    #[test]
+    fn the_soft_picture_has_only_the_background() {
+        let (shown, atlas) = build(&bundle([20, 30, 40, 255], None), (1920, 1080), true).unwrap();
+        assert!(shown.grid.is_none());
+        assert!(shown.art.is_none() && shown.logo.is_none());
+        assert!(atlas.size.0 <= 480);
+    }
+
+    #[test]
+    fn window_sizes_are_bucketed_and_capped() {
+        assert_eq!(bucket((1, 1)), (256, 256));
+        assert_eq!(bucket((1920, 1080)), (2048, 1280));
+        assert_eq!(bucket((9000, 9000)), MAX_BACKGROUND);
+    }
+
+    #[test]
+    fn an_empty_theme_packs_one_clear_pixel() {
+        let (picture, regions) = pack(&[]).unwrap();
+        assert_eq!(picture.size, (1, 1));
+        assert!(regions.is_empty());
+    }
+}

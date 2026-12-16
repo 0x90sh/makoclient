@@ -4136,6 +4136,23 @@ pub fn run(path: &Path, width: u32, height: u32, scene: &Scene) -> Result<()> {
     } else {
         None
     };
+    // `MAKO_SNAPSHOT_THEME=<file.makotheme>`: the title screen with a launcher theme, as the game shows it.
+    let snapshot_look = std::env::var_os("MAKO_SNAPSHOT_THEME").and_then(|path| {
+        let (shown, picture) =
+            crate::launcher_look::load_file(std::path::Path::new(&path), (width, height), false)?;
+        renderer
+            .set_theme_image(picture.size, &picture.rgba)
+            .then(|| Arc::new(shown))
+    });
+    if let (Some(look), Some((_, Some(menu)))) = (&snapshot_look, &mut mod_scene) {
+        menu.set_launcher_look(Some(look.clone()));
+        menu.set_wallpaper(Some((1.0, 1.0)));
+    }
+    let title_wallpaper = if snapshot_look.is_some() {
+        Some((1.0, 1.0))
+    } else {
+        title_wallpaper
+    };
     let ui = renderer.ui_mut();
     if let Some((mods, Some(menu))) = &mut mod_scene {
         ui.begin(width, height, scale);
@@ -4370,6 +4387,8 @@ pub fn run(path: &Path, width: u32, height: u32, scene: &Scene) -> Result<()> {
         let mut title = crate::menu::Menu::new("MakoDev");
         title.set_wallpaper(title_wallpaper);
         title.set_panorama(panorama_ready);
+        title.set_launcher_look(snapshot_look.clone(), 1);
+        title.set_button_style(mako_mods::ButtonStyle::Vanilla);
         if name == "title-modern" {
             title.set_button_style(mako_mods::ButtonStyle::Modern);
         }
@@ -4419,7 +4438,10 @@ pub fn run(path: &Path, width: u32, height: u32, scene: &Scene) -> Result<()> {
             ui,
             &font,
             std::time::Instant::now(),
-            mako_mods::DEFAULT_ACCENT,
+            snapshot_look
+                .as_ref()
+                .and_then(|look| look.accent)
+                .unwrap_or(mako_mods::DEFAULT_ACCENT),
             &Arc::new(Translations::default()),
         );
         title.pump_icons(&renderer);

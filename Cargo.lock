@@ -4570,6 +4570,7 @@ dependencies = [
  "getrandom 0.4.3",
  "glam",
  "if-addrs",
+ "image",
  "image-webp",
  "itoa",
  "jiff",

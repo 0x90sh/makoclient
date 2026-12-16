@@ -1,3 +1,4 @@
+pub mod active_theme;
 mod catalog;
 mod clicks;
 mod combo;
@@ -19,6 +20,7 @@ mod motion_blur;
 mod nick;
 mod old_animations;
 mod paths;
+pub mod picture_contrast;
 pub mod picture_meta;
 mod sneak;
 mod sprint;

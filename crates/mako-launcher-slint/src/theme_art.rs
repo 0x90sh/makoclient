@@ -135,7 +135,7 @@ pub fn from_bundle(bundle: &ThemeBundle) -> Option<Loaded> {
     let look = Look::from_theme(launcher);
     let contain = launcher.fit == Some(BackgroundFit::Contain);
     let grid = background.as_ref().and_then(|pixels| {
-        contrast::Grid::new(
+        contrast::grid(
             pixels,
             launcher.dim.unwrap_or(DEFAULT_DIM),
             look.bg,
