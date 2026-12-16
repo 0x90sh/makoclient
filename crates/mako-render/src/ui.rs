@@ -730,13 +730,30 @@ impl Ui {
         weight: Weight,
         color: Color,
     ) -> f32 {
+        self.text_slanted(x, y, text, size, weight, color, false)
+    }
+
+    /// Like `text`; `italic` leans each glyph by one GUI pixel at the top.
+    #[allow(clippy::too_many_arguments)]
+    pub fn text_slanted(
+        &mut self,
+        x: f32,
+        y: f32,
+        text: &str,
+        size: f32,
+        weight: Weight,
+        color: Color,
+        italic: bool,
+    ) -> f32 {
         if self.mc.is_some() && weight != Weight::Brand {
             let style = TextStyle {
                 bold: weight == Weight::SemiBold,
+                italic,
                 ..TextStyle::default()
             };
             return self.mc_text(x, y, text, size, color, style);
         }
+        let lean = if italic { self.scale } else { 0.0 };
         let px = self.pixel_size(size);
         let baseline = self.baseline(y, size);
         let mut pen = (x * self.scale).round();
@@ -749,8 +766,8 @@ impl Ui {
                 let top = baseline - glyph.height - glyph.ymin;
                 let [u0, v0, u1, v1] = glyph.uv;
                 for (px, py, u, v) in [
-                    (left, top, u0, v0),
-                    (left + glyph.width, top, u1, v0),
+                    (left + lean, top, u0, v0),
+                    (left + glyph.width + lean, top, u1, v0),
                     (left + glyph.width, top + glyph.height, u1, v1),
                     (left, top + glyph.height, u0, v1),
                 ] {

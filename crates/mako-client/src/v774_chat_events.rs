@@ -149,10 +149,10 @@ fn item_hover(event: &Nbt, lang: &HashMap<String, String>) -> Option<HoverEvent>
 
 fn plain(text: String, color: u32) -> FlatSpan {
     FlatSpan {
-        fx: Default::default(),
         text,
         color,
         bold: false,
+        marks: 0,
         events: None,
     }
 }

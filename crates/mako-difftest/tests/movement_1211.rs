@@ -274,7 +274,7 @@ fn rust_packets(out: &TickOutput) -> Vec<String> {
     list
 }
 
-fn java_packets(expected: &Value) -> Result<Vec<String>> {
+fn java_packets(expected: &Value, exact_use: bool) -> Result<Vec<String>> {
     let mut list = Vec::new();
     for p in expected["packets"].as_array().ok_or("packets")? {
         let kind = p["type"].as_str().ok_or("type")?;
@@ -323,6 +323,9 @@ fn java_packets(expected: &Value) -> Result<Vec<String>> {
             }
             "swing" => list.push("swing".to_string()),
             "held_item" => list.push("held_item".to_string()),
+            "use" if exact_use => {
+                list.push(format!("use {}", p["wire"].as_str().ok_or("use wire")?))
+            }
             "use" => list.push("use".to_string()),
             "dig" if p["action"].as_str() == Some("RELEASE_USE_ITEM") => {
                 list.push("release".to_string())
@@ -480,7 +483,7 @@ fn compare_tick(
     }
     let mut ours = combat.sent.clone();
     ours.extend(rust_packets(out));
-    let theirs = java_packets(expected)?;
+    let theirs = java_packets(expected, combat.exact_use)?;
     if ours != theirs {
         diffs.push(format!("packets: ours {ours:?} vs vanilla {theirs:?}"));
     }
@@ -683,6 +686,9 @@ struct Combat {
     target_names: Vec<(String, [f64; 3])>,
     /// The scenario records packet bytes (`wire`).
     wire: bool,
+    /// The recording knows its interaction sequence, so Use Item packets are compared byte
+    /// for byte: hand, sequence number and the look they carry.
+    exact_use: bool,
     hotbar: HashMap<i16, String>,
     held: Option<String>,
     /// Attack speeds waiting for the server round trip: (tick it applies, speed).
@@ -697,13 +703,15 @@ struct Combat {
     /// A thrown trident leaves the hand: (tick the client sees the empty slot, slot).
     thrown: Option<(usize, i16)>,
     offhand: Option<String>,
+    /// The current use runs on the off-hand item.
+    using_offhand: bool,
     cooldowns: ItemCooldowns,
     /// The Riptide level of the scenario's trident, 0 for a plain one.
     riptide: u8,
 }
 
 impl Combat {
-    fn from_scenario(scenario: &Value) -> Result<Self> {
+    fn from_scenario(scenario: &Value, sequence: Option<i32>) -> Result<Self> {
         let mut targets = Vec::new();
         let mut target_names = Vec::new();
         for (i, e) in scenario["entities"]
@@ -741,7 +749,7 @@ impl Combat {
             );
         }
         let selected = scenario.get("selected").map(int).transpose()?.unwrap_or(0) as i16;
-        let mut interactor = Interactor::new();
+        let mut interactor = sequence.map_or_else(Interactor::new, Interactor::with_sequence);
         let _ = interactor.select_slot(selected);
         let held = hotbar.get(&selected).cloned();
         interactor.set_attack_speed(item_attack_speed(held.as_deref()));
@@ -750,6 +758,7 @@ impl Combat {
             targets,
             target_names,
             wire: scenario["wire"].as_bool().unwrap_or(false),
+            exact_use: sequence.is_some() && scenario["wire"].as_bool().unwrap_or(false),
             hotbar,
             held,
             pending_speed: Vec::new(),
@@ -763,6 +772,7 @@ impl Combat {
                 .flatten()
                 .any(|stack| stack["item"].as_str() == Some("minecraft:arrow")),
             thrown: None,
+            using_offhand: false,
             offhand: scenario["offhand"]["item"].as_str().map(str::to_string),
             cooldowns: ItemCooldowns::new(),
             riptide: riptide_level(scenario)?,
@@ -884,7 +894,12 @@ impl Combat {
         player: &mut Player,
         world: &GridWorld,
     ) {
-        let item = use_item(self.held.as_deref());
+        let used = if self.using_offhand {
+            self.offhand.as_deref()
+        } else {
+            self.held.as_deref()
+        };
+        let item = use_item(used);
         if self.user.is_using()
             && matches!(item.action, UseAction::Consume { .. })
             && self.use_ticks >= CONSUME_TICKS
@@ -892,8 +907,12 @@ impl Combat {
             self.user.server_flag(false, UseEffects::DEFAULT);
             self.food_level = (self.food_level + item.nutrition).min(20);
             if let Some(remainder) = item.remainder {
-                self.hotbar
-                    .insert(self.interactor.selected_slot(), remainder.to_string());
+                if self.using_offhand {
+                    self.offhand = Some(remainder.to_string());
+                } else {
+                    self.hotbar
+                        .insert(self.interactor.selected_slot(), remainder.to_string());
+                }
             }
         }
         match self.user.key(step.use_down, first && step.use_click) {
@@ -934,8 +953,9 @@ impl Combat {
                 // Main hand first; the off hand gets its own Use Item when the main hand
                 // item did not start (`offhand_sword`). Empty hands send nothing (`boat`).
                 if let Some(held) = held {
-                    self.sent.push("use".to_string());
+                    self.push_use(MAIN_HAND, player);
                     if self.try_start(Some(held.as_str()), context, player) {
+                        self.using_offhand = false;
                         return;
                     }
                     if self.action_of(Some(held.as_str())) == UseAction::Rocket
@@ -945,8 +965,8 @@ impl Combat {
                     }
                 }
                 if let Some(offhand) = self.offhand.clone() {
-                    self.sent.push("use".to_string());
-                    self.try_start(Some(offhand.as_str()), context, player);
+                    self.push_use(OFF_HAND, player);
+                    self.using_offhand = self.try_start(Some(offhand.as_str()), context, player);
                 }
             }
         }
@@ -999,6 +1019,21 @@ impl Combat {
         Some((index, location, EntityUse::of(name)))
     }
 
+    /// A Use Item packet for `hand`: its bytes when the recording lets us compare them.
+    fn push_use(&mut self, hand: i32, player: &Player) {
+        let packet = self.interactor.use_item_in(hand, player.yaw, player.pitch);
+        let text = match (self.exact_use, &packet) {
+            (true, InteractionPacket::UseItem(p)) => {
+                let mut body = Vec::new();
+                let _ = p.encode_body(&mut body);
+                let hex: String = body.iter().map(|b| format!("{b:02x}")).collect();
+                format!("use {hex}")
+            }
+            _ => "use".to_string(),
+        };
+        self.sent.push(text);
+    }
+
     /// A right click on an entity: each hand interacts, then uses its item (`hold_zombie`,
     /// `villager`, `armor_stand`).
     fn use_on_entity(
@@ -1030,8 +1065,9 @@ impl Combat {
             let Some(item) = item else {
                 continue;
             };
-            self.sent.push("use".to_string());
+            self.push_use(hand, player);
             if self.try_start(Some(item.as_str()), context, player) {
+                self.using_offhand = hand == OFF_HAND;
                 return;
             }
         }
@@ -1091,7 +1127,10 @@ fn replay(path: &Path, set: &str) -> Result<Vec<String>> {
         player.attributes.block_interaction_range = 5.0;
         player.attributes.entity_interaction_range = 5.0;
     }
-    let mut combat = Combat::from_scenario(&scenario)?;
+    let mut combat = Combat::from_scenario(
+        &scenario,
+        initial.get("interaction_sequence").map(int).transpose()?,
+    )?;
     // An inventory reset during setup leaves the attack charge part way up.
     let charge = f32::from_bits(hex32(&initial["attack_progress"])?);
     if charge < 1.0 {

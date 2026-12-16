@@ -19,7 +19,7 @@ use mako_protocol::v774::login::ProfileProperty;
 use mako_protocol::v774::metadata::EntityDataValue;
 use mako_protocol::v774::nbt::Nbt;
 use mako_render::entities::{NAME_TAG_SCALE, label_lift};
-use mako_render::{Camera, Color, EntityMesh, LabelStyle, Ui, Weight, rgb, rgba};
+use mako_render::{Camera, Color, EntityMesh, LabelStyle, TextStyle, Ui, Weight, rgb, rgba};
 use mako_world::SkinModel;
 use mako_world_v774::{
     DISPLAY_SLOT_BELOW_NAME, DISPLAY_SLOT_LIST, Entity, Motions, Objective, PlayerInfo, ScoreEntry,
@@ -33,13 +33,18 @@ use crate::heads;
 use crate::scoreboard_ui::{columns, ping_color, ping_icon, ping_text};
 use crate::text::{colored_glyphs, span_lines};
 use crate::ui_style::{BoardStyle, BossStyle, TabStyle};
-use crate::v774_chat::{FlatSpan, flatten, flatten_in, named, spans_width, wrap_spans};
+use crate::v774_chat::{
+    FlatSpan, MARK_ITALIC, MARK_OBFUSCATED, MARK_STRIKE, MARK_UNDERLINE, flatten, flatten_in,
+    named, spans_width, wrap_spans,
+};
 use crate::v774_game::default_skin_model;
 
 type Lang = HashMap<String, String>;
 
 const TEXT_SIZE: f32 = 8.0;
 const LINE: f32 = 9.0;
+const UNDERLINE_Y: f32 = 8.0;
+const STRIKE_Y: f32 = 4.0;
 const WHITE: u32 = 0xffffff;
 // Default number styles (Minecraft Wiki, Scoreboard: number formats).
 const SIDEBAR_NUMBER: u32 = 0xff5555;
@@ -188,6 +193,38 @@ fn tinted(color: u32, alpha: f32, shade: f32) -> Color {
     [r * shade, g * shade, b * shade, a * alpha]
 }
 
+/// One span at `(x, y)`: slanted when italic, with a one pixel line under it
+/// or through it. Returns the advance.
+pub(crate) fn draw_span(
+    ui: &mut Ui,
+    x: f32,
+    y: f32,
+    span: &FlatSpan,
+    weight: Weight,
+    color: Color,
+) -> f32 {
+    let italic = span.marks & MARK_ITALIC != 0;
+    if ui.has_mc_font() {
+        let style = TextStyle {
+            bold: weight == Weight::SemiBold,
+            italic,
+            underline: span.marks & MARK_UNDERLINE != 0,
+            strike: span.marks & MARK_STRIKE != 0,
+            obfuscated: span.marks & MARK_OBFUSCATED != 0,
+            shadow: false,
+        };
+        return ui.mc_text(x, y, &span.text, TEXT_SIZE, color, style);
+    }
+    let advance = ui.text_slanted(x, y, &span.text, TEXT_SIZE, weight, color, italic);
+    if span.marks & MARK_UNDERLINE != 0 {
+        ui.rect(x, y + UNDERLINE_Y, advance, 1.0, color, 0.0);
+    }
+    if span.marks & MARK_STRIKE != 0 {
+        ui.rect(x, y + STRIKE_Y, advance, 1.0, color, 0.0);
+    }
+    advance
+}
+
 /// Draws spans left to right from `(x, y)`, with vanilla's drop shadow one
 /// pixel down and right when `shadow` is set.
 pub(crate) fn draw_spans(
@@ -201,30 +238,23 @@ pub(crate) fn draw_spans(
         let mut pen = x + 1.0;
         for span in spans {
             let color = tinted(span.color, alpha, SHADOW);
-            pen += ui.text(
-                pen,
-                y + 1.0,
-                &span.text,
-                TEXT_SIZE,
-                weight(span.bold),
-                color,
-            );
+            pen += draw_span(ui, pen, y + 1.0, span, weight(span.bold), color);
         }
     }
     let mut pen = x;
     for span in spans {
         let color = tinted(span.color, alpha, 1.0);
-        pen += ui.text(pen, y, &span.text, TEXT_SIZE, weight(span.bold), color);
+        pen += draw_span(ui, pen, y, span, weight(span.bold), color);
     }
 }
 
 fn plain(text: String, color: u32) -> FlatSpan {
     FlatSpan {
-        fx: Default::default(),
         events: None,
         text,
         color,
         bold: false,
+        marks: 0,
     }
 }
 
@@ -281,11 +311,11 @@ pub fn score_text(
         Some(NumberFormat::Styled(style)) => {
             let (color, bold) = style_of(style);
             vec![FlatSpan {
-                fx: Default::default(),
                 events: None,
                 text: value.to_string(),
                 color,
                 bold,
+                marks: 0,
             }]
         }
         None => vec![plain(value.to_string(), default_color)],
@@ -569,10 +599,15 @@ impl TabList {
             .take(TAB_MAX_PLAYERS)
         {
             let spectator = info.game_mode == GAME_MODE_SPECTATOR;
-            let name = match &info.display_name {
+            let mut name = match &info.display_name {
                 Some(display) => flatten(display, lang),
                 None => team_name(board, &info.name, lang),
             };
+            if spectator {
+                for span in &mut name {
+                    span.marks |= MARK_ITALIC;
+                }
+            }
             self.max_name = self.max_name.max(spans_width(ui, &name));
             let entry = objective.and_then(|o| o.scores.get(&info.name));
             let score_text = match objective {
@@ -1498,11 +1533,11 @@ mod tests {
         assert_eq!(
             shown,
             vec![FlatSpan {
-                fx: Default::default(),
                 events: None,
                 text: "7".into(),
                 color: 0x55ffff,
-                bold: true
+                bold: true,
+                marks: 0
             }]
         );
         let fixed = ScoreEntry {

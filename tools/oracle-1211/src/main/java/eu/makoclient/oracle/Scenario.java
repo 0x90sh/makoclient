@@ -16,6 +16,7 @@ final class Scenario {
 	boolean fall;
 	boolean loose;
 	boolean elytra;
+	boolean hurt;
 	boolean riptide;
 	/** Records the gliding and spin attack flags and the nearby rockets each tick. */
 	boolean flight;

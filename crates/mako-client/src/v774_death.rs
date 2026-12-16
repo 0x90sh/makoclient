@@ -7,9 +7,6 @@ use crate::widgets::Rect;
 // Vanilla enables the death-screen buttons 20 ticks (1 s) after the screen
 // opens; the 1.8.9 client mirrors this as DEATH_BUTTON_DELAY in hud.rs.
 const ACTIVATE_SECONDS: f32 = 1.0;
-// Vanilla hurtTime lasts 10 ticks (0.5 s); the flash fades over that window.
-const HURT_FLASH_SECONDS: f32 = 0.5;
-const HURT_FLASH_ALPHA: f32 = 0.35;
 
 // Fullscreen death gradient, the vanilla colors the 1.8.9 client also uses.
 const DEATH_TOP: u32 = 0x500000;
@@ -29,7 +26,7 @@ const BUTTON_W: f32 = 200.0;
 const BUTTON_H: f32 = 20.0;
 const RESPAWN_ROW: f32 = 72.0;
 
-// Death overlay, respawn handshake and hurt flash for the 1.21.11 client.
+// Death overlay and respawn handshake for the 1.21.11 client.
 //
 // Vanilla opens the death screen on the Player Combat Kill packet; in vanilla
 // gameplay death is the only way health reaches zero, and the baseline
@@ -47,7 +44,6 @@ pub struct Death {
     dead: bool,
     sent: bool,
     dead_for: f32,
-    hurt_left: f32,
 }
 
 impl Death {
@@ -64,7 +60,7 @@ impl Death {
         self.dead && !self.sent
     }
 
-    pub fn apply_event(&mut self, event: &PlayEvent, entity_id: i32) -> bool {
+    pub fn apply_event(&mut self, event: &PlayEvent) -> bool {
         match event {
             PlayEvent::Health(health) => {
                 let dead = health.health <= 0.0;
@@ -79,12 +75,6 @@ impl Death {
                 self.dead = false;
                 self.sent = false;
             }
-            PlayEvent::HurtAnimation(hurt) if hurt.entity_id == entity_id => {
-                self.hurt_left = HURT_FLASH_SECONDS;
-            }
-            PlayEvent::DamageEvent(damage) if damage.entity_id == entity_id => {
-                self.hurt_left = HURT_FLASH_SECONDS;
-            }
             PlayEvent::Respawn(_) | PlayEvent::Joined(_) => self.reset(),
             _ => {}
         }
@@ -96,7 +86,6 @@ impl Death {
         if self.dead {
             self.dead_for += dt;
         }
-        self.hurt_left = (self.hurt_left - dt).max(0.0);
     }
 
     fn activated(&self) -> bool {
@@ -142,16 +131,8 @@ impl Death {
         }
     }
 
-    pub fn hurt_alpha(&self) -> f32 {
-        HURT_FLASH_ALPHA * (self.hurt_left / HURT_FLASH_SECONDS)
-    }
-
     pub fn draw(&self, ui: &mut Ui, hardcore: bool, cursor: (f32, f32)) {
         let (w, h) = ui.size();
-        let alpha = self.hurt_alpha();
-        if alpha > 0.0 && !self.screen_open() {
-            ui.rect(0.0, 0.0, w, h, [1.0, 0.0, 0.0, alpha], 0.0);
-        }
         if !self.screen_open() {
             return;
         }
@@ -249,16 +230,13 @@ mod tests {
         let mut death = Death::default();
         assert!(!death.is_dead());
         assert!(!death.screen_open());
-        assert!(!death.apply_event(&health(20.0), 7));
+        assert!(!death.apply_event(&health(20.0)));
         assert!(!death.is_dead());
-        assert!(death.apply_event(&health(0.0), 7));
+        assert!(death.apply_event(&health(0.0)));
         assert!(death.is_dead());
         assert!(death.screen_open());
-        assert!(
-            !death.apply_event(&health(0.0), 7),
-            "no repeated death edge"
-        );
-        assert!(!death.apply_event(&health(20.0), 7));
+        assert!(!death.apply_event(&health(0.0)), "no repeated death edge");
+        assert!(!death.apply_event(&health(20.0)));
         assert!(!death.is_dead());
         assert!(!death.screen_open());
     }
@@ -266,7 +244,7 @@ mod tests {
     #[test]
     fn respawn_waits_one_second_and_sends_exactly_once() {
         let mut death = Death::default();
-        death.apply_event(&health(0.0), 7);
+        death.apply_event(&health(0.0));
         assert_eq!(death.perform_respawn(false), None);
         death.advance(0.5);
         assert_eq!(death.perform_respawn(false), None);
@@ -286,7 +264,7 @@ mod tests {
     #[test]
     fn hardcore_never_respawns() {
         let mut death = Death::default();
-        death.apply_event(&health(0.0), 7);
+        death.apply_event(&health(0.0));
         death.advance(ACTIVATE_SECONDS);
         assert!(!death.respawn_available(true));
         assert_eq!(death.perform_respawn(true), None);
@@ -296,24 +274,22 @@ mod tests {
     #[test]
     fn respawn_and_join_events_reset_the_overlay() {
         let mut death = Death::default();
-        death.apply_event(&health(0.0), 7);
-        death.apply_event(&hurt(7), 7);
-        assert!(death.hurt_alpha() > 0.0);
+        death.apply_event(&health(0.0));
         death.advance(ACTIVATE_SECONDS);
         death.perform_respawn(false);
-        death.apply_event(&PlayEvent::Respawn(Box::new(respawn_packet())), 7);
+        death.apply_event(&PlayEvent::Respawn(Box::new(respawn_packet())));
         assert_eq!(death, Death::default());
-        death.apply_event(&health(0.0), 7);
+        death.apply_event(&health(0.0));
         death.advance(ACTIVATE_SECONDS);
         death.perform_respawn(false);
-        death.apply_event(&joined_packet(), 7);
+        death.apply_event(&joined_packet());
         assert_eq!(death, Death::default());
     }
 
     #[test]
     fn clicking_the_button_respawns_only_after_activation() {
         let mut death = Death::default();
-        death.apply_event(&health(0.0), 7);
+        death.apply_event(&health(0.0));
         let rect = Death::respawn_rect(SIZE.0, SIZE.1);
         assert_eq!((rect.x, rect.y), (113.0, 132.0));
         let inside = (rect.x + 5.0, rect.y + 5.0);
@@ -327,50 +303,32 @@ mod tests {
         );
         assert!(death.click(inside, SIZE, false).is_none());
         let mut fresh = Death::default();
-        fresh.apply_event(&health(0.0), 7);
+        fresh.apply_event(&health(0.0));
         assert!(fresh.click(inside, SIZE, false).is_none(), "not yet active");
     }
 
     #[test]
-    fn the_hurt_flash_peaks_on_hit_and_fades_over_half_a_second() {
-        let mut death = Death::default();
-        assert_eq!(death.hurt_alpha(), 0.0);
-        death.apply_event(&hurt(7), 7);
-        assert!((death.hurt_alpha() - HURT_FLASH_ALPHA).abs() < 1.0e-6);
-        death.advance(0.25);
-        assert!((death.hurt_alpha() - HURT_FLASH_ALPHA / 2.0).abs() < 1.0e-6);
-        death.advance(0.25);
-        assert_eq!(death.hurt_alpha(), 0.0);
-        death.advance(1.0);
-        assert_eq!(death.hurt_alpha(), 0.0);
-        death.apply_event(&damage(7), 7);
-        assert!(death.hurt_alpha() > 0.0);
-        death.apply_event(&hurt(8), 7);
-        death.apply_event(&damage(8), 7);
-        assert!(
-            (death.hurt_alpha() - HURT_FLASH_ALPHA).abs() < 1.0e-6,
-            "other entities neither flash nor extend the flash"
-        );
-    }
-
-    #[test]
-    fn drawing_nothing_when_alive_and_the_flash_is_one_quad() {
+    fn drawing_nothing_when_alive_and_not_even_after_a_hit() {
         let mut death = Death::default();
         let mut ui = Ui::new();
         ui.begin(1280, 720, 3.0);
         death.draw(&mut ui, false, (0.0, 0.0));
         assert_eq!(ui.vertex_count(), 0);
-        death.apply_event(&hurt(7), 7);
+        death.apply_event(&hurt(7));
+        death.apply_event(&damage(7));
         ui.begin(1280, 720, 3.0);
         death.draw(&mut ui, false, (0.0, 0.0));
-        assert_eq!(ui.vertex_count(), 4);
+        assert_eq!(
+            ui.vertex_count(),
+            0,
+            "a hit tilts the camera, nothing covers the screen"
+        );
     }
 
     #[test]
-    fn the_death_screen_covers_the_flash_and_draws_the_button() {
+    fn the_death_screen_draws_the_gradient_and_the_button() {
         let mut death = Death::default();
-        death.apply_event(&health(0.0), 7);
-        death.apply_event(&hurt(7), 7);
+        death.apply_event(&health(0.0));
         let mut ui = Ui::new();
         ui.begin(1280, 720, 3.0);
         death.draw(&mut ui, false, (0.0, 0.0));
@@ -386,7 +344,7 @@ mod tests {
             "the screen closed and the flash faded during the wait"
         );
         let mut hardcore = Death::default();
-        hardcore.apply_event(&health(0.0), 7);
+        hardcore.apply_event(&health(0.0));
         ui.begin(1280, 720, 3.0);
         hardcore.draw(&mut ui, true, (0.0, 0.0));
         let hardcore_quads = ui.vertex_count() / 4;
@@ -550,7 +508,7 @@ mod loopback {
         }
 
         fn apply(&mut self, event: &PlayEvent) {
-            self.death.apply_event(event, self.local.entity_id());
+            self.death.apply_event(event);
             if self.local.apply_event(event, &mut self.out) {
                 self.flush();
                 return;
@@ -627,7 +585,6 @@ mod loopback {
         };
         assert_eq!(health.health, 13.0, "ten blocks cost seven damage");
         assert_eq!(client.hud_health(), 13.0);
-        assert!(client.death.hurt_alpha() > 0.0, "the hurt flash fired");
         assert!(!client.death.screen_open());
 
         client.fall(-30.0, -60.0, 1.5);
