@@ -1,13 +1,9 @@
-//! The crafting table screen of the 1.21.11 client and the click packets of
-//! both crafting screens (the table and the player inventory). The server owns
-//! the crafting grid: clicks on it are not predicted, the server answers with
-//! the changed slots.
+//! The crafting table screen of the 1.21.11 client. Clicks go through the
+//! shared menu click engine (`mako_world_v774::menu_click`).
 
-use mako_protocol::v774::entities::serverbound::ContainerClick;
 use mako_world_v774::inventory::{CRAFTING_TABLE_CRAFT_SLOTS, CRAFTING_TABLE_SLOTS, MENU_CRAFTING};
 use mako_world_v774::{InventoryState, ItemRegistry, RegistryLookups};
 
-use crate::v774_game::hashed;
 use crate::v774_hud::{
     Backdrop, IconResolver, SlotIcon, cell_contains, draw_arrow, draw_carried, draw_panel,
     inventory_origin, inventory_slot_rect, slot_icon, storage_slot_at,
@@ -22,9 +18,6 @@ const TABLE_RESULT_Y: f32 = 34.0;
 const TABLE_ARROW_X: f32 = 95.0;
 const TABLE_ARROW_Y: f32 = 36.0;
 const CELL: f32 = 18.0;
-const FIRST_CLICKABLE_PLAYER_SLOT: i16 = 5;
-const MODE_PICKUP: i32 = 0;
-const MODE_QUICK_MOVE: i32 = 1;
 
 /// Whether the server has opened a crafting table menu.
 pub fn table_open(inventory: &InventoryState) -> bool {
@@ -114,41 +107,6 @@ pub fn draw_table(
         backdrop.slot(ui, sheet, (x, y), *icon, hovered == Some(slot as i16));
     }
     draw_carried(ui, mouse, cursor);
-}
-
-/// The click packet for `slot` of the open menu. Clicks on the player's
-/// storage in the inventory screen are applied here at once; everything else
-/// waits for the server.
-pub fn menu_click(
-    inventory: &mut InventoryState,
-    items: &ItemRegistry,
-    slot: i16,
-    button: i8,
-    shift: bool,
-) -> ContainerClick {
-    let (container_id, state_id, table) = match &inventory.open_container {
-        Some(open) if open.kind == MENU_CRAFTING => (open.id, open.state_id, true),
-        _ => (0, inventory.player_state_id, false),
-    };
-    let mut changed_slots = Vec::new();
-    if !shift && !table && slot >= FIRST_CLICKABLE_PLAYER_SLOT {
-        inventory.click(slot, button, items);
-        if let Some(item) = usize::try_from(slot)
-            .ok()
-            .and_then(|index| inventory.player_slots.get(index))
-        {
-            changed_slots.push((slot, hashed(item)));
-        }
-    }
-    ContainerClick {
-        container_id,
-        state_id,
-        slot,
-        button,
-        mode: if shift { MODE_QUICK_MOVE } else { MODE_PICKUP },
-        changed_slots,
-        cursor: hashed(&inventory.cursor),
-    }
 }
 
 #[cfg(test)]
@@ -269,54 +227,6 @@ mod tests {
         let counted = 1 + 2;
         let carried = 1;
         assert_eq!(quads, panel + cells + arrow + counted + carried);
-    }
-
-    #[test]
-    fn a_table_click_names_the_container_and_waits_for_the_server() {
-        let mut inventory = with_table();
-        inventory.player_slots[9] = stack(3, 10);
-        let click = menu_click(&mut inventory, &ItemRegistry::empty(), 10, 0, false);
-        assert_eq!(click.container_id, 7);
-        assert_eq!(click.state_id, 12);
-        assert_eq!(click.slot, 10);
-        assert_eq!(click.mode, 0);
-        assert!(click.changed_slots.is_empty());
-        assert_eq!(
-            inventory.player_slots[9],
-            stack(3, 10),
-            "nothing is predicted"
-        );
-        assert!(inventory.cursor.is_empty());
-    }
-
-    #[test]
-    fn inventory_clicks_predict_storage_but_not_the_crafting_grid() {
-        let mut inventory = InventoryState::default();
-        inventory.player_slots[36] = stack(3, 10);
-        inventory.player_slots[1] = stack(4, 2);
-        inventory.player_state_id = 9;
-        let items = ItemRegistry::empty();
-        let click = menu_click(&mut inventory, &items, 36, 0, false);
-        assert_eq!((click.container_id, click.state_id, click.mode), (0, 9, 0));
-        assert_eq!(click.changed_slots.len(), 1);
-        assert!(inventory.player_slots[36].is_empty());
-        assert_eq!(inventory.cursor, stack(3, 10));
-
-        let grid = menu_click(&mut inventory, &items, 1, 0, false);
-        assert!(grid.changed_slots.is_empty());
-        assert_eq!(inventory.player_slots[1], stack(4, 2));
-        let result = menu_click(&mut inventory, &items, 0, 1, false);
-        assert!(result.changed_slots.is_empty());
-    }
-
-    #[test]
-    fn shift_clicks_are_quick_moves_left_to_the_server() {
-        let mut inventory = InventoryState::default();
-        inventory.player_slots[36] = stack(3, 10);
-        let click = menu_click(&mut inventory, &ItemRegistry::empty(), 36, 0, true);
-        assert_eq!(click.mode, 1);
-        assert!(click.changed_slots.is_empty());
-        assert_eq!(inventory.player_slots[36], stack(3, 10));
     }
 
     #[test]

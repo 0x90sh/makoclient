@@ -16,7 +16,7 @@ First filled in on 2026-12-10 from main at #229.
 | 2. Combat | 86 % | 75 % |
 | 3. World and blocks | 65 % | 65 % |
 | 4. Entities | 97 % | 57 % |
-| 5. Inventory and items | 82 % | 55 % |
+| 5. Inventory and items | 82 % | 65 % |
 | 6. HUD | 85 % | 70 % |
 | 7. Screens and menus | 63 % | 71 % |
 | 8. Sound | 93 % | 64 % |
@@ -112,9 +112,9 @@ Update the score when a row changes.
 | Slot and data component decoding | 🟡 | | |
 | Hotbar selection and held item packet | ✅ | | |
 | Item rendering in GUI (special models such as chests and beds are coloured squares) | 🟡 | | |
-| Player inventory screen (armour, off hand, 2x2 crafting) | 🟡 | | |
+| Player inventory screen (armour, off hand, 2x2 crafting; clicks settled by `1.21.11-inventory` traces, drawing not compared side by side) | ✅ | trace | |
 | Containers: chest, ender chest, hopper, furnace, anvil, enchanting, brewing, smithing (all 1.21.11 menu layouts drawn from the player's jar; loom patterns, map previews, lectern and trading missing; singleplayer chests and barrels) | 🟡 | | |
-| Click modes (pick up, place, shift-click, number keys, drag, double click) | 🟡 | | |
+| Click modes (pick up, place, shift-click, number keys, off hand key, drop, drag left and right, double click; player inventory, chest, hopper, dispenser, crafting table and anvil, packet for packet with `1.21.11-inventory`; furnace, enchanting, brewing, smithing and loom clicks wait for the server) | ✅ | trace | |
 | Crafting (2x2 and table; shaped, mirrored, shapeless, transmute; result click, shift-click maximum, bucket remainders; special recipes and decorated pots missing) | 🟡 | unit test | |
 | Recipe book (crafting book on the inventory and table screens: toggle, category tabs, craftable filter, search, pages, place and shift-place, ghost; vanilla sheet and sprites; no furnace books or unlock rules) | 🟡 | unit test | |
 | Item tooltips (name, enchantments, lore, components) | 🟡 | | |

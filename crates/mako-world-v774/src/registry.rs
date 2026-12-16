@@ -644,6 +644,29 @@ impl ItemRegistry {
         Ok(Self { items, by_name })
     }
 
+    /// Builds a registry from `(name, max stack size, components)` in network id order.
+    pub fn from_listing(
+        listing: impl IntoIterator<Item = (String, i32, serde_json::Map<String, serde_json::Value>)>,
+    ) -> Self {
+        let mut items = Vec::new();
+        let mut by_name = FxHashMap::default();
+        for (name, max_stack_size, components) in listing {
+            by_name.insert(name.clone(), items.len() as u16);
+            items.push(ItemEntry {
+                short_name: strip_minecraft_prefix(&name).to_string(),
+                name,
+                max_stack_size,
+                max_damage: 0,
+                is_food: false,
+                is_equippable: components.contains_key("minecraft:equippable"),
+                is_damageable: false,
+                tool: None,
+                components,
+            });
+        }
+        Self { items, by_name }
+    }
+
     pub fn item(&self, index: u16) -> Option<&ItemEntry> {
         self.items.get(usize::from(index))
     }

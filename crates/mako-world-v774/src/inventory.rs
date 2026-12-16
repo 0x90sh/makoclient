@@ -466,7 +466,7 @@ impl InventoryState {
         Some(open.slots.get(menu).unwrap_or(&EMPTY_SLOT))
     }
 
-    fn set_menu_slot(&mut self, menu: usize, stack: Slot) {
+    pub(crate) fn set_menu_slot(&mut self, menu: usize, stack: Slot) {
         let Some(open) = self.open_container.as_mut() else {
             return;
         };
