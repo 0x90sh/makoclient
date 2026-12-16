@@ -539,6 +539,8 @@ fn spawn_network(
     mut signing: Option<v774_join::ChatSigning>,
     tx: Sender<NetMessage>,
 ) -> Result<()> {
+    // The game answers pings and teleports in packet order, like the vanilla main thread.
+    play.reply_from_caller();
     std::thread::Builder::new()
         .name("v774-net".into())
         .spawn(move || {

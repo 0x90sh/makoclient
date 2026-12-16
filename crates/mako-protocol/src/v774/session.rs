@@ -296,6 +296,7 @@ impl ConfiguredSession {
         Ok(PlaySession {
             session: self,
             positioned: false,
+            caller_replies: false,
             loaded: false,
             chat: SharedChat::new(ChatState {
                 signer,
@@ -432,6 +433,9 @@ pub enum PlayEvent {
     TrackedWaypoint(Box<play_cb::TrackedWaypoint>),
     MapItemData(Box<play_cb::MapItemData>),
     Reconfigured,
+    /// A Ping the caller must answer with a Pong, in order with its other packets (only
+    /// after `reply_from_caller`).
+    Ping(i32),
     Other(i32),
 }
 
@@ -470,6 +474,9 @@ pub struct PlaySession {
     session: ConfiguredSession,
     positioned: bool,
     loaded: bool,
+    /// The caller answers Ping and Confirm Teleportation itself, in step with the packets it
+    /// sends from its game loop, like the vanilla client does on its main thread.
+    caller_replies: bool,
     chat: SharedChat,
 }
 
@@ -482,6 +489,14 @@ fn now_ms() -> Result<i64> {
 }
 
 impl PlaySession {
+    /// Makes the caller send Confirm Teleportation (after a Position event) and Pong (after a
+    /// Ping event) itself. Servers that track the player with transactions (GrimAC) expect the
+    /// teleport confirmation and the position echo between the Pongs that surround the
+    /// teleport, which only holds when everything is answered in packet order.
+    pub fn reply_from_caller(&mut self) {
+        self.caller_replies = true;
+    }
+
     pub fn configured(&self) -> &ConfiguredSession {
         &self.session
     }
@@ -571,13 +586,15 @@ impl PlaySession {
                 PlayEvent::Joined(login)
             }
             PlayPacket::SyncPosition(sync) => {
-                status::send(
-                    &mut io.writer,
-                    &io.codec,
-                    &play_sb::ConfirmTeleport {
-                        teleport_id: sync.teleport_id,
-                    },
-                )?;
+                if !self.caller_replies {
+                    status::send(
+                        &mut io.writer,
+                        &io.codec,
+                        &play_sb::ConfirmTeleport {
+                            teleport_id: sync.teleport_id,
+                        },
+                    )?;
+                }
                 self.positioned = true;
                 PlayEvent::Position(sync)
             }
@@ -585,6 +602,7 @@ impl PlaySession {
                 status::send(&mut io.writer, &io.codec, &play_sb::KeepAlive { id: k.id })?;
                 PlayEvent::Other(play_cb::KeepAlive::ID)
             }
+            PlayPacket::Ping(p) if self.caller_replies => PlayEvent::Ping(p.id),
             PlayPacket::Ping(p) => {
                 status::send(&mut io.writer, &io.codec, &play_sb::Pong { id: p.id })?;
                 PlayEvent::Other(play_cb::Ping::ID)
