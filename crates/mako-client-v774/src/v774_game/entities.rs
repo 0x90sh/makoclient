@@ -957,7 +957,8 @@ mod tests {
             },
             &mut mesh,
         );
-        assert_eq!(mesh.quad_count(), zombie_quads + player_quads);
+        // Each entity also gets its two-sided ground shadow.
+        assert_eq!(mesh.quad_count(), zombie_quads + player_quads + 4);
 
         client.fill(
             &EntityScene {
@@ -970,7 +971,7 @@ mod tests {
             },
             &mut mesh,
         );
-        assert_eq!(mesh.quad_count(), player_quads);
+        assert_eq!(mesh.quad_count(), player_quads + 2);
 
         let facing_away = Camera::new(Vec3::new(0.0, 64.0, 0.0), std::f32::consts::FRAC_PI_2, 0.0);
         assert!(facing_away.forward().x < -0.9);
@@ -1016,10 +1017,10 @@ mod tests {
         let mut client = EntitiesV774Client::default();
         let mut mesh = EntityMeshV774::default();
         client.fill(&scene, &mut mesh);
-        assert_eq!(mesh.quad_count(), zombie_quads);
+        assert_eq!(mesh.quad_count(), zombie_quads + 2);
         client.set_flames(true);
         client.fill(&scene, &mut mesh);
-        assert_eq!(mesh.quad_count(), zombie_quads + layers);
+        assert_eq!(mesh.quad_count(), zombie_quads + 2 + layers);
     }
 
     fn strip(frames: u32, fill: u8) -> Image {
@@ -1076,7 +1077,7 @@ mod tests {
         );
         assert_eq!(
             mesh.quad_count(),
-            zombie_quads + player_quads,
+            zombie_quads + player_quads + 4,
             "render distance 1 keeps the close zombie and player but culls the one 500 blocks away"
         );
 
@@ -1096,7 +1097,7 @@ mod tests {
             },
             &mut mesh,
         );
-        assert_eq!(mesh.quad_count(), zombie_quads * 2 + player_quads);
+        assert_eq!(mesh.quad_count(), zombie_quads * 2 + player_quads + 6);
         world.entities.remove(
             &mako_protocol::v774::entities::clientbound::RemoveEntities {
                 entity_ids: vec![5],
@@ -1113,7 +1114,7 @@ mod tests {
             },
             &mut mesh,
         );
-        assert_eq!(mesh.quad_count(), zombie_quads + player_quads);
+        assert_eq!(mesh.quad_count(), zombie_quads + player_quads + 4);
     }
 
     #[test]

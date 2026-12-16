@@ -937,7 +937,24 @@ mod tests {
             swing: 0.0,
             on_ground: true,
             holding: [false; 2],
+            sneaking: false,
         }
+    }
+
+    #[test]
+    fn a_crouching_player_leans_the_body_forward_and_the_legs_back() {
+        let player = mob_model("minecraft:player").unwrap();
+        let mut quads = Vec::new();
+        let mut standing = [Mat4::IDENTITY; MAX_PARTS];
+        let mut crouching = [Mat4::IDENTITY; MAX_PARTS];
+        player.quads_and_parts(&pose(), &mut quads, &mut standing);
+        let mut bent = pose();
+        bent.sneaking = true;
+        player.quads_and_parts(&bent, &mut quads, &mut crouching);
+        let body = player.part_index("body").unwrap();
+        let leg = player.part_index("right_leg").unwrap();
+        assert_ne!(standing[body], crouching[body]);
+        assert_ne!(standing[leg], crouching[leg]);
     }
 
     #[test]
