@@ -36,7 +36,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '25'
-      - run: sudo apt-get update -q && sudo apt-get install -yq --no-install-recommends xvfb x11-xserver-utils libgl1 libglx-mesa0 libgl1-mesa-dri
+      - run: sudo rm -f /etc/apt/sources.list.d/microsoft-prod.*; sudo apt-get update -q && sudo apt-get install -yq --no-install-recommends xvfb x11-xserver-utils libgl1 libglx-mesa0 libgl1-mesa-dri
       - name: Record with the real ${{ inputs.oracle == 'oracle-1211' && '1.21.11' || '1.8.9' }} client under Xvfb
         shell: bash
         env:

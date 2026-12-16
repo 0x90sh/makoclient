@@ -24,12 +24,18 @@ command -v apt-get >/dev/null 2>&1 || { echo "mingw-w64.sh: needs apt-get" >&2; 
 
 TMP="$ROOT.tmp"
 rm -rf "$TMP"
-mkdir -p "$TMP/lists/partial" "$TMP/cache/archives/partial" "$TMP/debs" "$TMP/root"
+mkdir -p "$TMP/lists/partial" "$TMP/cache/archives/partial" "$TMP/debs" "$TMP/root" "$TMP/sources"
+# The runner image's Microsoft repository has answered 403, which fails the whole update; nothing here comes from it.
+for f in /etc/apt/sources.list.d/*; do
+  [ -e "$f" ] || continue
+  case "$(basename "$f")" in microsoft-prod.*) ;; *) cp "$f" "$TMP/sources/" ;; esac
+done
 APT=(
   apt-get -q
   -o "Dir::State::Lists=$TMP/lists"
   -o "Dir::Cache=$TMP/cache"
   -o "Debug::NoLocking=1"
+  -o "Dir::Etc::sourceparts=$TMP/sources"
   # A slow mirror once held CI for 38 minutes; give up on a stalled connection and retry instead.
   -o "Acquire::Retries=3"
   -o "Acquire::http::Timeout=30"
