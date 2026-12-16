@@ -121,3 +121,26 @@ Step 1 and step 4 together take about 80,000 of 153,000 lines out of the shell c
 
 Next: store and cosmetics, then mod menu and `peakstone_mods` (about 18,000 lines), then screenshots,
 packs and telemetry.
+
+Second timing run (2026-12-17, after step 5, same method, wall seconds, three runs each). The container
+was never under load 3 while the runs went (load 4 to 15), so only the runs at load 6 or less are
+comparable:
+
+| Edit in | Before, load 6 or less | After, load 6 or less | Runs at higher load (before / after) |
+|---|---|---|---|
+| `v774_player.rs` | 8 | 5, 8 (and 51 on the first run after the warm build) | 18, 63 / none |
+| `app.rs` | 14 | 6, 6, 5 | 60, 70 / none |
+
+So with little else running, a one-line edit takes about 5 to 8 s after the split against 8 to 14 s
+before; with other builds running both sides swing between 5 s and over a minute. That is a gain of
+roughly a third to a half, not yet a measurement to quote to the second.
+
+## Step 5: `mako-client-cosmetics` (2026-12-17, #411)
+
+`store`, `cosmetics`, `cosmetics_sync`, `coins`, `coin_pill`, `cape_cloth` and `model_cosmetics`
+(3,400 lines, with the cape pictures in `crates/mako-client-cosmetics/assets/capes`) moved above the base
+crate. `cape_catalog` and `catalog_icons` stay in the shell because they need `menu` and `importer`.
+`mod_menu` and `theme_share` stay until the theme work settles. The same PR made
+`mako-sysmem`'s `lower()` skip a thread that is already nicer than the target: the test
+`a_thread_can_lower_itself` failed only under `nice -n 10` (pve-cargo) because raising a priority needs
+`CAP_SYS_NICE`; it was never flaky and passes on CI.
