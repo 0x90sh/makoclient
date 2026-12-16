@@ -16,7 +16,7 @@ First filled in on 2026-12-10 from main at #229.
 | 2. Combat | 86 % | 75 % |
 | 3. World and blocks | 65 % | 65 % |
 | 4. Entities | 97 % | 57 % |
-| 5. Inventory and items | 82 % | 65 % |
+| 5. Inventory and items | 82 % | 70 % |
 | 6. HUD | 85 % | 70 % |
 | 7. Screens and menus | 63 % | 71 % |
 | 8. Sound | 93 % | 64 % |
@@ -109,7 +109,7 @@ Update the score when a row changes.
 
 | Item | Status | Parity | Who |
 | --- | --- | --- | --- |
-| Slot and data component decoding | 🟡 | | |
+| Slot and data component decoding (37 stacks with 25+ component kinds and every slot packet of the inventory traces decode and re-encode byte for byte; click hashes for enchantments, damage, names, unbreakable) | ✅ | trace | |
 | Hotbar selection and held item packet | ✅ | | |
 | Item rendering in GUI (special models such as chests and beds are coloured squares) | 🟡 | | |
 | Player inventory screen (armour, off hand, 2x2 crafting; clicks settled by `1.21.11-inventory` traces, drawing not compared side by side) | ✅ | trace | |
