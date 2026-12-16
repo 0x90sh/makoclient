@@ -12,7 +12,7 @@ First filled in on 2026-12-10 from main at #229.
 
 | Area | 1.8.9 | 1.21.11 |
 | --- | --- | --- |
-| 1. Movement and physics | 96 % | 63 % |
+| 1. Movement and physics | 96 % | 62 % |
 | 2. Combat | 86 % | 72 % |
 | 3. World and blocks | 65 % | 65 % |
 | 4. Entities | 97 % | 57 % |
