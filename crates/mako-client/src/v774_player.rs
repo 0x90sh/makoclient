@@ -1676,12 +1676,18 @@ impl LocalPlayer {
                         out.push(Outgoing::Interact(self.interactor.swing_in(hand)));
                         if let Some((state, at)) = self.placed.take() {
                             // The real client puts the block in its world right away, so
-                            // a sneaking bridger stands on it the same tick. Blocks with
-                            // directional properties wait for the server's state.
+                            // a sneaking bridger stands on it the same tick. Only plain full
+                            // cubes are predicted: a block whose shape depends on the placement
+                            // (stairs, slabs, fences, doors, logs) waits for the server's state,
+                            // since a wrong guess would change collision for a tick. The
+                            // server's block update, which it also sends to reject a
+                            // placement, replaces the predicted state in the world.
                             let plain = world.dig_world().is_some_and(|view| {
                                 view.registry
                                     .state(state)
                                     .is_some_and(|info| info.properties.is_empty())
+                                    && classify_block(view.registry, state).kind
+                                        == mako_physics_v774::BlockKind::Solid
                             });
                             if plain {
                                 self.predicted_placements.push((state, at));
