@@ -101,6 +101,18 @@ pub fn start(config: HostConfig) -> Result<Hosted> {
             (FlatBlocks::default(), ServerConfig::default())
         }
     };
+    // The oracle screenshot harness plays in a void, like the oracle's world.
+    #[cfg(feature = "dev")]
+    let flat = if std::env::var_os("MAKO_SHOT_SCENARIO").is_some() {
+        FlatBlocks {
+            bedrock: mako_world_v774::AIR,
+            dirt: mako_world_v774::AIR,
+            grass: mako_world_v774::AIR,
+            stone: mako_world_v774::AIR,
+        }
+    } else {
+        flat
+    };
     let server = LocalServer::spawn(server_config, flat).context("cannot start the server")?;
     let host = TcpHost::start(server, config)
         .with_context(|| format!("cannot listen on {}", config.bind))?;

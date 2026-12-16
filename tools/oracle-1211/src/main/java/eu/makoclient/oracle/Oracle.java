@@ -404,6 +404,7 @@ public final class Oracle {
 	private void writeShotState(Minecraft mc, String name) {
 		LocalPlayer p = mc.player;
 		Map<String, Object> state = new LinkedHashMap<>();
+		state.put("name", p.getName().getString());
 		state.put("health", p.getHealth());
 		state.put("absorption", p.getAbsorptionAmount());
 		state.put("food", p.getFoodData().getFoodLevel());

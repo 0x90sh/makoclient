@@ -50,6 +50,9 @@ FOCUS = {
     "chat_title": ["chat", "title", "actionbar"],
     "bossbar_sidebar_tab-boss-sidebar": ["bossbar", "sidebar"],
     "bossbar_sidebar_tab-tab": ["tablist"],
+    "effect_order-durations": ["effects"],
+    "effect_order_tie-ties-a": ["effects"],
+    "effect_order_tie_b-ties-b": ["effects"],
 }
 DIFFERS_ABOVE = 32  # a pixel counts as different when a channel moves by more than this
 
@@ -77,13 +80,22 @@ def render_ours(scenarios, client, ours_dir, real_dir, wrapper):
         env["MAKO_SHOT_SCENARIO"] = str(scenario)
         env["MAKO_SHOT_DIR"] = str(ours_dir)
         env["MAKO_SHOT_STATE"] = str(real_dir)
-        cmd = shlex.split(wrapper) + [str(client), "--game-version", "1.21.11", "--host"]
+        cmd = shlex.split(wrapper) + [str(client), "--game-version", "1.21.11", "--host", "--name", player_name(real_dir)]
         try:
             subprocess.run(cmd, env=env, check=True, timeout=300)
         except subprocess.CalledProcessError as error:
             print(f"{scenario.name}: our client exited with {error.returncode}", file=sys.stderr)
         except subprocess.TimeoutExpired:
             print(f"{scenario.name}: our client did not finish in 5 minutes", file=sys.stderr)
+
+
+def player_name(real_dir):
+    """The real client's player name, so name text matches (the oracle's is random)."""
+    for state in sorted(Path(real_dir).glob("*.state.json")):
+        name = json.loads(state.read_text()).get("name")
+        if name:
+            return name
+    return "Player135"
 
 
 def crop(image, box):
