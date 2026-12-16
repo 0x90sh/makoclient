@@ -131,6 +131,13 @@ impl Bot {
     }
 
     fn apply(&mut self, event: PlayEvent) {
+        if self.trace {
+            match &event {
+                PlayEvent::Position(sync) => log::info!("DEBUG recv position {sync:?}"),
+                PlayEvent::EntityMotion(m) => log::info!("DEBUG recv motion {m:?}"),
+                _ => {}
+            }
+        }
         if let PlayEvent::EntityMotion(motion) = &event {
             self.world.entities.set_velocity(motion);
         }

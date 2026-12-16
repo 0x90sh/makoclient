@@ -41,6 +41,8 @@ use serde_json::Value;
 use crate::v774_bob::{BobTick, ViewBob};
 use crate::v774_item_use::{self, HeldUse};
 
+const TICK_US: u32 = 50_000;
+#[cfg(test)]
 const TICK_SECONDS: f32 = 0.05;
 const MAX_TICKS_PER_FRAME: u32 = 5;
 const FLY_TOGGLE_TICKS: u8 = 7;
@@ -375,7 +377,9 @@ pub struct LocalPlayer {
     player: Player,
     previous: [f64; 3],
     positioned: bool,
-    clock: f32,
+    /// Time since the last tick in whole microseconds: a float clock rounds 0.05 s steps so
+    /// that some calls run no tick and the next two.
+    clock_us: u32,
     fly_timer: u8,
     jump_was_down: bool,
     interactor: Interactor,
@@ -683,7 +687,7 @@ impl LocalPlayer {
             player: Player::new(0.0, 0.0, 0.0, 0.0, 0.0),
             previous: [0.0; 3],
             positioned: false,
-            clock: 0.0,
+            clock_us: 0,
             fly_timer: 0,
             jump_was_down: false,
             interactor: Interactor::new(),
@@ -821,8 +825,13 @@ impl LocalPlayer {
         self.player.pitch
     }
 
-    pub fn debug_ticks(&self) -> (u64, f32) {
-        (self.tick_count, self.clock)
+    pub fn debug_ticks(&self) -> (u64, u32) {
+        (self.tick_count, self.clock_us)
+    }
+
+    /// How far into the next tick the clock is, from 0 to 1.
+    fn tick_fraction(&self) -> f32 {
+        (self.clock_us as f32 / TICK_US as f32).clamp(0.0, 1.0)
     }
 
     pub fn position(&self) -> [f64; 3] {
@@ -835,7 +844,7 @@ impl LocalPlayer {
     }
 
     pub fn eye(&self) -> DVec3 {
-        let alpha = f64::from((self.clock / TICK_SECONDS).clamp(0.0, 1.0));
+        let alpha = f64::from(self.tick_fraction());
         let lerp = |from: f64, to: f64| from + (to - from) * alpha;
         DVec3::new(
             lerp(self.previous[0], self.player.position[0]),
@@ -968,8 +977,7 @@ impl LocalPlayer {
 
     /// The view bob for this frame, before the View Bobbing option applies.
     pub fn bobbing(&self) -> Bobbing {
-        self.view_bob
-            .sample((self.clock / TICK_SECONDS).clamp(0.0, 1.0))
+        self.view_bob.sample(self.tick_fraction())
     }
 
     /// Whether the fire overlay covers the view: the server says the player burns and the
@@ -1890,14 +1898,16 @@ impl LocalPlayer {
         // reads as zero and the body stays where it died. The physics tick
         // and its packets keep their usual cadence; the server ignores them.
         let input = if self.dead { Input::default() } else { input };
-        self.clock += dt;
+        self.clock_us = self
+            .clock_us
+            .saturating_add((f64::from(dt.max(0.0)) * 1.0e6).round() as u32);
         let boxes = std::mem::take(&mut self.vehicle_boxes);
         // Blocks placed by a use before the move are in the player's world for that move, as in
         // the real client; the owner of the world commits them after this call.
         let cells = std::sync::Arc::clone(&self.predicted_cells);
         let mut ticks = 0;
-        while self.clock >= TICK_SECONDS {
-            self.clock -= TICK_SECONDS;
+        while self.clock_us >= TICK_US {
+            self.clock_us -= TICK_US;
             if ticks < MAX_TICKS_PER_FRAME {
                 let shown = PredictedCells {
                     world,
@@ -2451,6 +2461,29 @@ mod tests {
         out.iter()
             .filter(|packet| matches!(packet, Outgoing::Move(_)))
             .count()
+    }
+
+    #[test]
+    fn calls_of_one_tick_run_exactly_one_tick_each_even_after_a_teleport() {
+        let (mut local, mut out) = joined();
+        let flat = world();
+        for round in 0..3 {
+            let before = local.debug_ticks().0;
+            for _ in 0..1000 {
+                local.advance(0.05, Input::default(), &flat, &mut out);
+            }
+            assert_eq!(local.debug_ticks().0 - before, 1000, "round {round}");
+            out.clear();
+            // A teleport in between does not leave the clock off by a hair.
+            local.apply_position(&sync([0.5, 64.0, 0.5]), &mut out);
+        }
+        // Shorter and longer frames add up as well: 3 x 16.667 ms is one tick.
+        let before = local.debug_ticks().0;
+        for _ in 0..3000 {
+            local.advance(0.016_667, Input::default(), &flat, &mut out);
+        }
+        let ran = local.debug_ticks().0 - before;
+        assert!((ran as i64 - 1000).abs() <= 1, "ran {ran}");
     }
 
     #[test]
