@@ -145,9 +145,9 @@ impl Death {
             0.0,
         );
         let title = if hardcore { "Game over!" } else { "You died!" };
-        let title_width = ui.text_width(title, TITLE_SIZE, Weight::SemiBold);
+        let title_width = ui.text_width(title, TITLE_SIZE, Weight::Regular);
         let x = (w / 2.0 - title_width / 2.0).floor();
-        ui.text(x, TITLE_Y, title, TITLE_SIZE, Weight::SemiBold, rgb(WHITE));
+        ui.text(x, TITLE_Y, title, TITLE_SIZE, Weight::Regular, rgb(WHITE));
         if hardcore {
             return;
         }

@@ -19,7 +19,7 @@ use mako_protocol::v774::login::ProfileProperty;
 use mako_protocol::v774::metadata::EntityDataValue;
 use mako_protocol::v774::nbt::Nbt;
 use mako_render::entities::{NAME_TAG_SCALE, label_lift};
-use mako_render::{Camera, Color, EntityMesh, LabelStyle, Ui, Weight, rgb, rgba};
+use mako_render::{Camera, Color, EntityMesh, LabelStyle, TextStyle, Ui, Weight, rgb, rgba};
 use mako_world::SkinModel;
 use mako_world_v774::{
     DISPLAY_SLOT_BELOW_NAME, DISPLAY_SLOT_LIST, Entity, Motions, Objective, PlayerInfo, ScoreEntry,
@@ -34,8 +34,8 @@ use crate::scoreboard_ui::{columns, ping_color, ping_icon, ping_text};
 use crate::text::{colored_glyphs, span_lines};
 use crate::ui_style::{BoardStyle, BossStyle, TabStyle};
 use crate::v774_chat::{
-    FlatSpan, MARK_ITALIC, MARK_STRIKE, MARK_UNDERLINE, flatten, flatten_in, named, spans_width,
-    wrap_spans,
+    FlatSpan, MARK_ITALIC, MARK_OBFUSCATED, MARK_STRIKE, MARK_UNDERLINE, flatten, flatten_in,
+    named, spans_width, wrap_spans,
 };
 use crate::v774_game::default_skin_model;
 
@@ -204,6 +204,17 @@ pub(crate) fn draw_span(
     color: Color,
 ) -> f32 {
     let italic = span.marks & MARK_ITALIC != 0;
+    if ui.has_mc_font() {
+        let style = TextStyle {
+            bold: weight == Weight::SemiBold,
+            italic,
+            underline: span.marks & MARK_UNDERLINE != 0,
+            strike: span.marks & MARK_STRIKE != 0,
+            obfuscated: span.marks & MARK_OBFUSCATED != 0,
+            shadow: false,
+        };
+        return ui.mc_text(x, y, &span.text, TEXT_SIZE, color, style);
+    }
     let advance = ui.text_slanted(x, y, &span.text, TEXT_SIZE, weight, color, italic);
     if span.marks & MARK_UNDERLINE != 0 {
         ui.rect(x, y + UNDERLINE_Y, advance, 1.0, color, 0.0);

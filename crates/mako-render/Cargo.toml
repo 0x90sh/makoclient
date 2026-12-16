@@ -21,6 +21,7 @@ mako-world-v774.workspace = true
 thiserror.workspace = true
 wgpu.workspace = true
 fontdue.workspace = true
+zip.workspace = true
 mako-sysmem.workspace = true
 
 [dev-dependencies]
