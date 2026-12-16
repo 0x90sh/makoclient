@@ -1,5 +1,6 @@
 {
  "name": "golden_apple_full",
+ "wire": true,
  "start": {
   "x": 0.5,
   "y": 4.0,
