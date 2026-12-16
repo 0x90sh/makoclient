@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 use std::io::{Cursor, Read, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use base64::Engine as _;
 use serde_json::{Map, Value};
@@ -531,10 +531,19 @@ impl Theme {
     }
 }
 
+/// Where a bundle's archive lives. A theme loaded from disk stays there and
+/// each asset is read (and checked against its hash) when it is used, so a
+/// theme with a large video does not sit in memory.
+#[derive(Debug, Clone)]
+enum Archive {
+    Memory(Vec<u8>),
+    File(PathBuf),
+}
+
 #[derive(Debug, Clone)]
 pub struct ThemeBundle {
     theme: Theme,
-    archive: Vec<u8>,
+    archive: Archive,
     hashes: BTreeMap<String, String>,
 }
 
@@ -543,7 +552,31 @@ impl ThemeBundle {
         if archive.len() as u64 > MAX_FILE_BYTES {
             return Err(ThemeError::FileTooLarge);
         }
-        let mut zip = zip::ZipArchive::new(Cursor::new(archive.as_slice()))?;
+        let (theme, hashes) = Self::check(Cursor::new(archive.as_slice()))?;
+        Ok(Self {
+            theme,
+            archive: Archive::Memory(archive),
+            hashes,
+        })
+    }
+
+    pub fn load_file(path: &Path) -> Result<Self, ThemeError> {
+        let file = std::fs::File::open(path)?;
+        if file.metadata()?.len() > MAX_FILE_BYTES {
+            return Err(ThemeError::FileTooLarge);
+        }
+        let (theme, hashes) = Self::check(std::io::BufReader::new(file))?;
+        Ok(Self {
+            theme,
+            archive: Archive::File(path.to_path_buf()),
+            hashes,
+        })
+    }
+
+    fn check<R: Read + std::io::Seek>(
+        reader: R,
+    ) -> Result<(Theme, BTreeMap<String, String>), ThemeError> {
+        let mut zip = zip::ZipArchive::new(reader)?;
         if zip.len() > MAX_FILE_ENTRIES {
             return Err(ThemeError::TooManyEntries);
         }
@@ -591,20 +624,7 @@ impl ThemeBundle {
                 return Err(ThemeError::AssetTooLarge(name.to_string()));
             }
         }
-        drop(zip);
-        Ok(Self {
-            theme,
-            archive,
-            hashes,
-        })
-    }
-
-    pub fn load_file(path: &Path) -> Result<Self, ThemeError> {
-        let mut bytes = Vec::new();
-        std::fs::File::open(path)?
-            .take(MAX_FILE_BYTES + 1)
-            .read_to_end(&mut bytes)?;
-        Self::from_bytes(bytes)
+        Ok((theme, hashes))
     }
 
     pub fn theme(&self) -> &Theme {
@@ -626,27 +646,45 @@ impl ThemeBundle {
             .hashes
             .get(name)
             .ok_or_else(|| ThemeError::MissingAsset(name.to_string()))?;
-        let mut zip = zip::ZipArchive::new(Cursor::new(self.archive.as_slice()))?;
-        let entry = match zip.by_name(&format!("{ASSET_DIR}{name}")) {
-            Ok(entry) => entry,
-            Err(zip::result::ZipError::FileNotFound) => {
-                return Err(ThemeError::MissingAsset(name.to_string()));
+        let bytes = match &self.archive {
+            Archive::Memory(archive) => {
+                read_asset(Cursor::new(archive.as_slice()), name, kind.max_bytes())?
             }
-            Err(error) => return Err(error.into()),
+            Archive::File(path) => read_asset(
+                std::io::BufReader::new(std::fs::File::open(path)?),
+                name,
+                kind.max_bytes(),
+            )?,
         };
-        if entry.size() > kind.max_bytes() {
-            return Err(ThemeError::AssetTooLarge(name.to_string()));
-        }
-        let mut bytes = Vec::new();
-        entry.take(kind.max_bytes() + 1).read_to_end(&mut bytes)?;
-        if bytes.len() as u64 > kind.max_bytes() {
-            return Err(ThemeError::AssetTooLarge(name.to_string()));
-        }
         if sha256_hex(&bytes) != *expected {
             return Err(ThemeError::AssetHashMismatch(name.to_string()));
         }
         Ok(bytes)
     }
+}
+
+fn read_asset<R: Read + std::io::Seek>(
+    reader: R,
+    name: &str,
+    max: u64,
+) -> Result<Vec<u8>, ThemeError> {
+    let mut zip = zip::ZipArchive::new(reader)?;
+    let entry = match zip.by_name(&format!("{ASSET_DIR}{name}")) {
+        Ok(entry) => entry,
+        Err(zip::result::ZipError::FileNotFound) => {
+            return Err(ThemeError::MissingAsset(name.to_string()));
+        }
+        Err(error) => return Err(error.into()),
+    };
+    if entry.size() > max {
+        return Err(ThemeError::AssetTooLarge(name.to_string()));
+    }
+    let mut bytes = Vec::new();
+    entry.take(max + 1).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > max {
+        return Err(ThemeError::AssetTooLarge(name.to_string()));
+    }
+    Ok(bytes)
 }
 
 #[cfg(test)]
@@ -1056,7 +1094,7 @@ mod tests {
         let theme = launcher_theme();
         let assets = launcher_assets();
         let bytes = theme.to_file_bytes_with_assets(&assets).unwrap();
-        let bundle = ThemeBundle::from_bytes(bytes).unwrap();
+        let bundle = ThemeBundle::from_bytes(bytes.clone()).unwrap();
         assert_eq!(bundle.theme(), &theme);
         let launcher = bundle.theme().launcher().unwrap();
         assert_eq!(launcher.palette.accent, Some(0xe14a8f));
@@ -1079,7 +1117,32 @@ mod tests {
             bundle.asset("other.png"),
             Err(ThemeError::MissingAsset(_))
         ));
-        assert_eq!(Theme::from_file_bytes(&bundle.archive).unwrap(), theme);
+        assert_eq!(Theme::from_file_bytes(&bytes).unwrap(), theme);
+    }
+
+    #[test]
+    fn a_bundle_from_disk_reads_assets_from_the_file_and_checks_them() {
+        let theme = launcher_theme();
+        let assets = launcher_assets();
+        let bytes = theme.to_file_bytes_with_assets(&assets).unwrap();
+        let path = tempfile_dir().join("on-disk.makotheme");
+        std::fs::write(&path, &bytes).unwrap();
+        let bundle = ThemeBundle::load_file(&path).unwrap();
+        assert!(matches!(bundle.archive, Archive::File(_)));
+        assert_eq!(bundle.theme(), &theme);
+        for (name, asset) in &assets {
+            assert_eq!(&bundle.asset(name).unwrap(), asset);
+        }
+        let mut changed = assets.clone();
+        changed.insert("bg.png".into(), b"swapped after load".to_vec());
+        let swapped = theme.to_file_bytes_with_assets(&changed).unwrap();
+        std::fs::write(&path, swapped).unwrap();
+        assert!(matches!(
+            bundle.asset("bg.png"),
+            Err(ThemeError::AssetHashMismatch(_))
+        ));
+        std::fs::remove_file(&path).unwrap();
+        assert!(bundle.asset("bg.png").is_err());
     }
 
     #[test]
