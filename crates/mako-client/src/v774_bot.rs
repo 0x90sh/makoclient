@@ -417,6 +417,28 @@ fn run_tick(
             bot.outgoing,
             bot.local.physics().on_ground
         );
+        let physics = bot.local.physics();
+        let p = physics.position;
+        let (bx, by, bz) = (
+            p[0].floor() as i32,
+            p[1].floor() as i32,
+            p[2].floor() as i32,
+        );
+        let name = |y: i32| {
+            bot.world
+                .block(bx, y, bz)
+                .and_then(|state| data.registry.short_name(state).map(str::to_owned))
+        };
+        log::info!(
+            "bot tick {number} state velocity {:?} water {} lava {} flying {} feet {:?} below {:?} loaded {}",
+            physics.velocity,
+            physics.in_water,
+            physics.in_lava,
+            physics.abilities.flying,
+            name(by),
+            name(by - 1),
+            bot.world.column(bx >> 4, bz >> 4).is_some()
+        );
     }
     for packet in bot.outgoing.drain(..) {
         packet
