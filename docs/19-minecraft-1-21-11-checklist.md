@@ -17,12 +17,12 @@ First filled in on 2026-12-10 from main at #229.
 | 3. World and blocks | 65 % | 65 % |
 | 4. Entities | 97 % | 57 % |
 | 5. Inventory and items | 82 % | 70 % |
-| 6. HUD | 85 % | 70 % |
+| 6. HUD | 85 % | 73 % |
 | 7. Screens and menus | 63 % | 71 % |
 | 8. Sound | 93 % | 64 % |
 | 9. Network and protocol | 88 % | 61 % |
 | 10. Client basics | 86 % | 79 % |
-| **All** | **83 %** | **67 %** |
+| **All** | **83 %** | **68 %** |
 
 Update the score when a row changes.
 
@@ -126,10 +126,10 @@ Update the score when a row changes.
 | --- | --- | --- | --- |
 | Crosshair | ✅ | | |
 | Hotbar with selected slot and off-hand slot | ✅ | | |
-| Hearts (absorption, poison, wither, frozen, hardcore, damage blink) and hunger effect food bar | 🟡 | unit tests; priorities from the wiki (poison over wither over absorption over freezing; freezing leaves absorption hearts alone), regeneration wave added 2026-12-16; blink timing and shake hearts and armour region against the real client (oracle run 49893138194, scenarios 01 and 11) 4.24 to 5.73 % mean diff but 14 % pixels off, damage frames not yet comparable; stays 🟡 | |
+| Hearts (absorption, poison, wither, frozen, hardcore, damage blink) and hunger effect food bar | 🟡 | unit tests; priorities from the wiki (poison over wither over absorption over freezing; freezing leaves absorption hearts alone), regeneration wave added 2026-12-16; blink timing and shake hearts and armour region against the real client (oracle run 49900477038, scenarios 01 and 11; our side rendered with lavapipe on LXC 110): after the damage and absorption command, 4.05 % mean diff / 8.59 % pixels off (poison and absorption rows); health after `damage`, 3.41 / 1.35; after `instant_damage`, 3.25 / 0.66; the hurt-flash frame two ticks later 4.74 / 5.43. Wither, frozen and hardcore hearts are not compared, so the row stays 🟡 | |
 | Armour bar (from the armour attribute), air bubbles, effect icons (two rows, expiry blink, ambient without blink) | 🟡 | unit tests; neutral effects (glowing, omens) now sit in the lower row as on the wiki; expiry blink curve not documented on the wiki and effect icon order measured and matched on the real client (oracle scenario 04: 1.78 % mean diff, 0.01 % pixels off; ties 24.87 % because the world shows through the icon backgrounds); air bubbles and blink not yet matched, so the row stays 🟡 | |
 | XP bar and level | ✅ | | |
-| Chat (font, colours, fade, input, signed chat, chat types, Delete Chat) | 🟡 | colours, bold, italic, underline and strikethrough (JSON and `§` codes, colour code clears formats) have unit tests; text is drawn with the game font read from the player's files (stand-in TTF only when the files cannot be read; shadow, bold, italic, underline, strikethrough, obfuscated have unit tests); not yet checked in a live chat screenshot (the harness cannot type into the chat box); real-client frames (oracle run 49893138194, scenario 07): chat position (lowest line 40 px above the bottom, open or closed, #396) now 2.76 % mean diff / 1.38 % pixels off with 1 line, 3.43 / 2.55 with 5, 4.17 / 3.81 with 10, 4.40 / 4.15 with 18 (open 5.72 / 8.15). Input box, signed chat and fade timing not yet compared, so the row stays 🟡 | |
+| Chat (font, colours, fade, input, signed chat, chat types, Delete Chat) | 🟡 | colours, bold, italic, underline and strikethrough (JSON and `§` codes, colour code clears formats) have unit tests; text is drawn with the game font read from the player's files (stand-in TTF only when the files cannot be read; shadow, bold, italic, underline, strikethrough, obfuscated have unit tests); not yet checked in a live chat screenshot (the harness cannot type into the chat box); real-client frames (oracle run 49893138194, scenario 07): chat position (lowest line 40 px above the bottom, open or closed, #396) 2.76 % mean diff / 1.38 % pixels off with 1 line, 3.43 / 2.55 with 5, 4.17 / 3.81 with 10, 4.40 / 4.15 with 18 (open 5.72 / 8.15) on the laptop GPU; rerun with lavapipe (run 49900477038) 2.93 / 2.20, 3.57 / 3.38, 4.32 / 4.63, 4.54 / 4.97 (open 5.90 / 8.97), and the open chat input strip sits where the real one does. Input box, signed chat and fade timing not yet compared, so the row stays 🟡 | |
 | Chat hover and click events (`hover_event` show_text, show_item, show_entity; `click_event` open_url with the confirm prompt, run_command, suggest_command, copy_to_clipboard; older camelCase spellings; change_page, show_dialog and custom ignored) | ✅ | unit tests | |
 | Debug screen F3 | 🟡 | Text is in the game font (checked in a headless run on 2026-12-16) | |
 | Held item name above the hotbar (rarity colours, custom and potion names; no italics) | ✅ | unit tests | |
