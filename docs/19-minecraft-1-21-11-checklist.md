@@ -56,7 +56,7 @@ Update the score when a row changes.
 | **1.9+** Attack cooldown: charge, reset on attack, miss and held item change; attack indicator under the crosshair or next to the hotbar (`attackIndicator` option, full sprite on a living target); sweep damage, particle and sound come from the server | ✅ | trace (`cd_*`) | |
 | Mobs and objects as targets with real hitbox sizes, including baby and `scale` sizes | ✅ | trace (`reach_mob_*`, `1.21.11-entity-use`) | |
 | Block digging on left click | ✅ | trace (`1.21.11-digging`) | |
-| Right click use in the air (use packet with sequence, release) | 🟡 | | |
+| Right click use in the air (use packet with sequence, release): main hand first, then the off hand when the main hand did not start (`offhand_sword`, `offhand_food`), empty hands send nothing, repeat every 4 ticks while held, release packet, double click | ✅ | trace, byte for byte: hand, sequence and the look in the Use Item packet (20 of the 21 scenarios in `1.21.11-use`, `trident_walk` keeps an older recording without bytes: eat, drink, bow with and without arrows, crossbow, shield, spyglass, trident, `eat_look`, `bow_look_up`, `offhand_food`, `empty_hand`, `click_twice`) | |
 | Eat, drink, bow draw and release: hold, retry every 4 ticks, release packet, server ends a meal (first-person eat and draw animations not yet) | 🟡 | trace (`1.21.11-use`) | |
 | **1.9+** Shield block: raise delay (5 ticks), block angle, lower on release, off hand, axe cooldown with retry every 4 ticks (done); raised shield pose in the hand not yet | 🟡 | trace (`1.21.11-shield`) | |
 | **1.9+** Off hand: swap (F), use from the off hand (done, `offhand_sword`), off-hand item drawn | 🟡 | trace (`1.21.11-shield`) | |
