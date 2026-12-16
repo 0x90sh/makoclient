@@ -168,6 +168,7 @@ pub(crate) struct Game {
     dirty: DirtyQueue,
     camera: Camera,
     controls: Controls,
+    held_keys: Vec<KeyCode>,
     options: GameOptions,
     pause: Pause,
     hud_hidden: bool,
@@ -306,6 +307,7 @@ impl Game {
             dirty: DirtyQueue::default(),
             camera: Camera::new(Vec3::new(0.0, 100.0, 0.0), 0.0, 0.0),
             controls: Controls::new(&options),
+            held_keys: Vec::new(),
             options,
             pause,
             hud_hidden: false,
@@ -750,6 +752,10 @@ impl Game {
     }
 
     fn set_grab(&mut self, grab: bool) {
+        if grab {
+            let held: Vec<Bind> = self.held_keys.iter().map(|k| Bind::Key(*k)).collect();
+            self.controls.resume(&held, Instant::now());
+        }
         if !grab {
             // Vanilla lets go of every key when a screen opens: an item in use
             // is released on the next tick.
@@ -2870,6 +2876,7 @@ impl ApplicationHandler for Game {
             }
             WindowEvent::Focused(false) if self.worlds.is_some() => {}
             WindowEvent::Focused(false) => {
+                self.held_keys.clear();
                 self.controls.clear();
                 self.debug.release_keys();
                 // Vanilla pauses when the window loses focus while in the world.
@@ -2982,6 +2989,11 @@ impl ApplicationHandler for Game {
                     return;
                 };
                 let pressed = event.state == ElementState::Pressed;
+                if !pressed {
+                    self.held_keys.retain(|k| *k != code);
+                } else if !self.held_keys.contains(&code) && self.held_keys.len() < 16 {
+                    self.held_keys.push(code);
+                }
                 if let Some(worlds) = &mut self.worlds {
                     if pressed {
                         let action = worlds.key(code, event.text.as_deref());
