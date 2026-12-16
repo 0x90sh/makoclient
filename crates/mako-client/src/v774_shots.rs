@@ -122,6 +122,7 @@ pub struct Shots {
     boxes: Vec<([i32; 3], [i32; 3], String)>,
     start: Start,
     placed: bool,
+    begin_pending: bool,
     setup: Vec<(String, u32, i32)>,
     armour: Vec<(usize, String)>,
     hotbar: Vec<(usize, String, i32)>,
@@ -264,6 +265,7 @@ impl Shots {
             boxes,
             start,
             placed: false,
+            begin_pending: false,
             setup,
             armour,
             hotbar: items("hotbar"),
@@ -347,7 +349,7 @@ impl Shots {
             self.started_at = Some(now);
             self.step_end = self.steps.first().map_or(0, |s| s.ticks);
             self.setup_events(entity_id, items, &mut frame.events);
-            self.begin_step(entity_id, &mut frame.events);
+            self.begin_pending = true;
         }
         let tick =
             (now - self.started_at.unwrap_or(now)).as_millis() as u32 / TICK.as_millis() as u32;
@@ -366,6 +368,12 @@ impl Shots {
                 }
             }
         }
+        // The oracle's numbers for a step go in after the commands, so a command that replays
+        // an effect cannot undo them, and never in the frame that takes the previous step's shot.
+        if self.begin_pending {
+            self.begin_pending = false;
+            self.begin_step(entity_id, &mut frame.events);
+        }
         let Some(step) = self.steps.get(self.step) else {
             frame.done = true;
             return frame;
@@ -378,7 +386,7 @@ impl Shots {
             }
             self.step += 1;
             self.step_end += self.steps.get(self.step).map_or(0, |s| s.ticks);
-            self.begin_step(entity_id, &mut frame.events);
+            self.begin_pending = true;
         }
         frame
     }

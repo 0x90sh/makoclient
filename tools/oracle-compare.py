@@ -50,6 +50,9 @@ FOCUS = {
     "chat_title": ["chat", "title", "actionbar"],
     "bossbar_sidebar_tab-boss-sidebar": ["bossbar", "sidebar"],
     "bossbar_sidebar_tab-tab": ["tablist"],
+    "effect_order-durations": ["effects"],
+    "effect_order_tie-ties-a": ["effects"],
+    "effect_order_tie_b-ties-b": ["effects"],
 }
 DIFFERS_ABOVE = 32  # a pixel counts as different when a channel moves by more than this
 
