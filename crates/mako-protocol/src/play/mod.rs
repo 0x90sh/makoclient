@@ -1066,7 +1066,7 @@ mod tests {
             decoded.sections[5].as_ref().unwrap().get(1, 2, 3),
             BlockState::new(57, 0)
         );
-        assert!(packet.column(false).is_err());
+        assert!(packet.column(false).is_ok());
 
         let bulk = c::MapChunkBulk::from_columns(
             false,

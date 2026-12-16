@@ -2936,11 +2936,10 @@ impl App {
             self.spawn_point = Some(spawn);
         }
         for (reason, value) in std::mem::take(&mut changes.weather) {
-            self.weather.apply_game_state(reason, value);
+            self.weather.apply_server_game_state(reason, value);
         }
         for pos in std::mem::take(&mut changes.lightning) {
             self.weather.strike(pos);
-            self.sounds.thunder(pos.map(f64::from));
         }
         if let Some(flat) = changes.flat {
             self.flat_world = flat;
@@ -3637,7 +3636,7 @@ impl App {
         let creative = self.gamemode == 1;
         let spectator = self.gamemode == 3;
         let rain = self.weather.view().rain;
-        let thundering = self.weather.view().thunder > THUNDERING_STRENGTH;
+        let thundering = self.weather.view_combined().thunder > THUNDERING_STRENGTH;
         let fancy = self.game_options.fancy_graphics;
         let in_game = self.in_game;
         let ambient = &mut self.ambient;
@@ -3724,7 +3723,9 @@ impl App {
                     }
                     world.tiles.tick();
                     for chest in world.tiles.drain_sounds() {
-                        sounds.chest(chest.at, chest.opened);
+                        if !online {
+                            sounds.chest(chest.at, chest.opened);
+                        }
                     }
                     ambient_sounds.clear();
                     if in_game {
@@ -4446,7 +4447,7 @@ impl App {
                 (
                     sky.saturating_sub(skylight_subtracted(
                         angle,
-                        look.weather(self.weather.view()),
+                        look.weather(self.weather.view_combined()),
                     )),
                     0.0,
                 )
@@ -5070,7 +5071,7 @@ impl App {
             && !self.containers.is_open()
             && !self.mod_menu.is_open()
             && !self.options_menu.is_open()
-            && !self.frame_stats.as_ref().is_some_and(|s| s.benchmark)
+            && self.frame_stats.is_none()
         {
             self.open_screen(Screen::Paused);
         } else {
@@ -7581,7 +7582,7 @@ impl App {
                 let look = crate::environment::Look::read(&self.mods);
                 let angle = celestial_angle(look.time(self.day.time()));
                 ShadowLight {
-                    sky_dim: skylight_subtracted(angle, look.weather(self.weather.view())),
+                    sky_dim: skylight_subtracted(angle, look.weather(self.weather.view_combined())),
                     ambient: 0.0,
                 }
             }

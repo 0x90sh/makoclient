@@ -325,29 +325,14 @@ pub enum NetSound {
         at: [i32; 3],
         block: u16,
     },
-    Entity {
-        event: &'static str,
-        at: Option<[f64; 3]>,
-    },
+    OwnHurt,
     Effect {
         id: i32,
         at: [i32; 3],
         data: i32,
+        global: bool,
     },
-    Note {
-        at: [i32; 3],
-        instrument: u8,
-        pitch: u8,
-    },
-    Piston {
-        at: [i32; 3],
-        block: i32,
-        action: u8,
-    },
-    Pickup {
-        at: [f64; 3],
-        orb: bool,
-    },
+    HitDing,
 }
 
 /// Spawns `entity` under `id` and notes where in the batch's events the
@@ -624,8 +609,9 @@ impl NetSession {
                 changes.saturation = Some(saturation);
             }
             ServerEvent::GameState { reason: 4, .. } => changes.credits = true,
+            ServerEvent::GameState { reason: 6, .. } => changes.sounds.push(NetSound::HitDing),
             ServerEvent::GameState { reason: 3, value } => {
-                changes.gamemode = Some(value as u8);
+                changes.gamemode = Some((value + 0.5).floor() as u8);
             }
             ServerEvent::Attributes { id, properties } => {
                 apply_attributes(
@@ -656,10 +642,6 @@ impl NetSession {
             } => {
                 if let Some(entity) = world.entities.get(collected) {
                     let (x, y, z) = entity.pos.to_blocks();
-                    changes.sounds.push(NetSound::Pickup {
-                        at: [x, y, z],
-                        orb: matches!(entity.kind, EntityKind::XpOrb { .. }),
-                    });
                     let at = [x, y, z];
                     let flight = match entity.kind {
                         EntityKind::XpOrb { count } => Some(Pickup::Orb { at, value: count }),
@@ -986,25 +968,8 @@ impl NetSession {
                 if status == STATUS_SHEEP_GRAZE {
                     changes.entity_events.push((id, EntityEvent::Graze));
                 }
-                let event = match status {
-                    STATUS_HURT => Some("game.player.hurt"),
-                    STATUS_DEATH if !(self.joined && id == self.entity_id) => {
-                        Some("game.player.die")
-                    }
-                    _ => None,
-                };
-                if let Some(event) = event {
-                    if self.joined && id == self.entity_id {
-                        changes.sounds.push(NetSound::Entity { event, at: None });
-                    } else if let Some(entity) = world.entities.get(id)
-                        && matches!(entity.kind, EntityKind::Player { .. })
-                    {
-                        let (x, y, z) = entity.pos.to_blocks();
-                        changes.sounds.push(NetSound::Entity {
-                            event,
-                            at: Some([x, y, z]),
-                        });
-                    }
+                if status == STATUS_HURT && self.joined && id == self.entity_id {
+                    changes.sounds.push(NetSound::OwnHurt);
                 }
                 if status == STATUS_ITEM_USE_FINISHED && self.joined && id == self.entity_id {
                     changes.finished_use = true;
@@ -1026,7 +991,12 @@ impl NetSession {
                     changes.particles.push(ParticleEvent::Packet(packet));
                 }
             }
-            ServerEvent::WorldEffect { id, position, data } => {
+            ServerEvent::WorldEffect {
+                id,
+                position,
+                data,
+                global,
+            } => {
                 if changes.particles.len() < MAX_PARTICLE_EVENTS {
                     changes
                         .particles
@@ -1042,6 +1012,7 @@ impl NetSession {
                         id,
                         at: position,
                         data,
+                        global,
                     });
                 }
             }
@@ -1060,7 +1031,7 @@ impl NetSession {
                 byte1,
                 byte2,
                 block,
-            } => block_action(world, changes, position, byte1, byte2, block),
+            } => block_action(world, position, byte1, byte2, block),
             ServerEvent::PlayerList(update) => world.players.apply(update),
             ServerEvent::EntitiesDestroyed(ids) => {
                 for id in ids {
@@ -1457,29 +1428,9 @@ fn ability_flags(abilities: &Abilities) -> u8 {
     flags
 }
 
-fn block_action(
-    world: &mut World,
-    changes: &mut Changes,
-    at: [i32; 3],
-    byte1: u8,
-    byte2: u8,
-    block: i32,
-) {
-    match block {
-        54 | 130 | 146 if byte1 == 1 => {
-            world.tiles.open_lid(at, byte2);
-        }
-        25 => changes.sounds.push(NetSound::Note {
-            at,
-            instrument: byte1,
-            pitch: byte2,
-        }),
-        29 | 33 => changes.sounds.push(NetSound::Piston {
-            at,
-            block,
-            action: byte1,
-        }),
-        _ => {}
+fn block_action(world: &mut World, at: [i32; 3], byte1: u8, byte2: u8, block: i32) {
+    if matches!(block, 54 | 130 | 146) && byte1 == 1 {
+        world.tiles.open_lid(at, byte2);
     }
 }
 
@@ -2056,35 +2007,19 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn block_actions_queue_chest_note_and_piston_sounds() {
+    fn block_actions_move_the_chest_lid_and_make_no_local_sound() {
         let mut world = World::new();
-        let mut changes = Changes::default();
         let chest = [3, 64, 3];
         world.insert_column(ColumnPos { x: 0, z: 0 }, Column::empty());
         world.set_block(3, 64, 3, BlockState::new(54, 2));
-        block_action(&mut world, &mut changes, chest, 1, 1, 54);
-        block_action(&mut world, &mut changes, chest, 1, 2, 54);
-        block_action(&mut world, &mut changes, chest, 1, 0, 54);
+        block_action(&mut world, chest, 1, 1, 54);
+        block_action(&mut world, chest, 1, 2, 54);
+        block_action(&mut world, chest, 1, 0, 54);
         assert_eq!(world.tiles.lid(chest).map(|lid| lid.users), Some(0));
-        block_action(&mut world, &mut changes, [0, 0, 0], 1, 1, 54);
-        block_action(&mut world, &mut changes, [1, 1, 1], 3, 12, 25);
-        block_action(&mut world, &mut changes, [2, 1, 1], 1, 0, 33);
-        block_action(&mut world, &mut changes, [2, 1, 1], 0, 0, 1);
-        assert_eq!(
-            changes.sounds,
-            vec![
-                NetSound::Note {
-                    at: [1, 1, 1],
-                    instrument: 3,
-                    pitch: 12
-                },
-                NetSound::Piston {
-                    at: [2, 1, 1],
-                    block: 33,
-                    action: 1
-                },
-            ]
-        );
+        block_action(&mut world, [0, 0, 0], 1, 1, 54);
+        block_action(&mut world, [1, 1, 1], 3, 12, 25);
+        block_action(&mut world, [2, 1, 1], 1, 0, 33);
+        block_action(&mut world, [2, 1, 1], 0, 0, 1);
     }
 
     #[test]

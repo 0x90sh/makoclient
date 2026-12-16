@@ -36,6 +36,7 @@ use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::keyboard::{KeyCode, PhysicalKey};
 use winit::window::{CursorGrabMode, Fullscreen, Window, WindowId};
 
+use crate::framestats::{Entry, FrameStats, Lap, MOUSE_COUNTS_PER_EVENT};
 use crate::game_options::{GameOptions, Particles, SmoothLighting};
 use crate::keybinds::{Action, Bind};
 use crate::limiter::{FrameLimiter, WindowActivity, lower_cap, vanilla_inactivity_cap};
@@ -226,6 +227,10 @@ pub(crate) struct Game {
     /// Hosted by the title screen: ending returns there instead of closing.
     shell: bool,
     exit: Option<Exit>,
+    /// The MAKO_FRAME_STATS harness, shared with the 1.8.9 path. None in normal play.
+    frame_stats: Option<FrameStats>,
+    /// True once the measured world has loaded and the clock was restarted.
+    stats_live: bool,
 }
 
 pub fn run(start: Start, freecam: bool) -> Result<()> {
@@ -348,6 +353,8 @@ impl Game {
             window_activity: WindowActivity::default(),
             last_input: Instant::now(),
             loaded_locale: locale,
+            frame_stats: FrameStats::from_env(),
+            stats_live: false,
             shell: false,
             exit: None,
         };
@@ -605,12 +612,17 @@ fn refresh_millihertz(window: &Window) -> Option<u32> {
 
 impl Game {
     fn open_graphics(&mut self, event_loop: &ActiveEventLoop) -> Result<Gfx> {
+        let (width, height) = self
+            .frame_stats
+            .as_ref()
+            .and_then(|stats| stats.window)
+            .unwrap_or((1280, 720));
         let window = Arc::new(
             event_loop
                 .create_window(
                     Window::default_attributes()
                         .with_title(format!("Mako Client {VERSION_ID} - {}", self.target_name))
-                        .with_inner_size(PhysicalSize::new(1280, 720)),
+                        .with_inner_size(PhysicalSize::new(width, height)),
                 )
                 .context("cannot create window")?,
         );
@@ -625,6 +637,7 @@ impl Game {
         let size = window.inner_size();
         let mut failure = None;
         let mut opened = None;
+        mako_render::request_gpu_timing(self.frame_stats.is_some());
         for backends in mako_render::backend_candidates() {
             let instance = wgpu::Instance::new(
                 wgpu::InstanceDescriptor {
@@ -670,6 +683,11 @@ impl Game {
     /// Uploads everything the 1.21.11 world, HUD and screens draw with.
     fn install(&mut self, renderer: &mut Renderer) {
         renderer.set_low_latency(self.options.low_latency);
+        if self.frame_stats.is_some() {
+            renderer.track_presents();
+            renderer.set_gpu_timing(std::env::var_os("MAKO_GPU_TIMING").is_none_or(|v| v != "0"));
+            log::info!("gpu timing: {}", renderer.gpu_timing_mode().name());
+        }
         renderer
             .world_mut()
             .set_tile_table(self.assets.tiles.clone());
@@ -1545,6 +1563,8 @@ impl Game {
         let now = Instant::now();
         let dt = (now - self.last_frame).as_secs_f32().min(0.1);
         self.last_frame = now;
+        self.stats_begin(now);
+        let mut lap = Lap::start(self.stats_live);
         self.drain_network(event_loop);
         if self.freecam {
             let speed = if self.controls.fast() {
@@ -1559,7 +1579,13 @@ impl Game {
         let eye = self.camera.eye();
         self.sounds
             .set_listener(eye, 180.0 - self.camera.yaw.to_degrees());
+        if let Some(s) = self.frame_stats.as_mut().filter(|_| self.stats_live) {
+            s.phase(0, lap.lap());
+        }
         self.mesh_dirty();
+        if let Some(s) = self.frame_stats.as_mut().filter(|_| self.stats_live) {
+            s.phase(3, lap.lap());
+        }
         self.day.advance(dt);
         self.weather.advance(dt);
         self.debug.frames.advance(dt);
@@ -1821,6 +1847,9 @@ impl Game {
             self.death.advance(dt);
             let (width, height) = gfx.renderer.size();
             let scale = crate::hud::scale_for(width, height, self.options.gui_scale);
+            if let Some(s) = self.frame_stats.as_mut().filter(|_| self.stats_live) {
+                s.phase(1, lap.lap());
+            }
             let ui = gfx.renderer.ui_mut();
             ui.begin(width, height, scale);
             if let Some(worlds) = &self.worlds {
@@ -1946,11 +1975,83 @@ impl Game {
             if self.screenshot_pending {
                 gfx.renderer.request_screenshot();
             }
-            gfx.renderer.render(&self.camera);
+            let stats_phase = self.stats_live.then(|| lap.lap());
+            let rendered = gfx.renderer.render(&self.camera);
+            if let Some(s) = self.frame_stats.as_mut().filter(|_| rendered) {
+                s.phase(2, stats_phase.unwrap_or_default());
+                if Self::stats_finish(s, &mut gfx.renderer) {
+                    event_loop.exit();
+                }
+            }
         }
         if std::mem::take(&mut self.screenshot_pending) {
             self.save_screenshot(now);
         }
+    }
+
+    /// Starts the measured run once the world is in: the first frames after
+    /// joining wait for the server and the first chunk meshes.
+    fn stats_begin(&mut self, now: Instant) {
+        if self.frame_stats.is_none() {
+            return;
+        }
+        if self.worlds.is_some()
+            && self.gfx.is_some()
+            && let Some(entry) = self.frame_stats.as_mut().and_then(|s| s.entry())
+        {
+            match entry {
+                Entry::World(folder) => self.enter_world(&folder),
+                _ => log::warn!("frame stats on 1.21.11 need MAKO_FRAME_STATS_WORLD=<folder>"),
+            }
+        }
+        if !self.stats_live
+            && self.worlds.is_none()
+            && self.local.is_positioned()
+            && self.dirty.is_empty()
+            && let Some(s) = &mut self.frame_stats
+        {
+            s.restart(now);
+            self.stats_live = true;
+        }
+        if !self.stats_live {
+            return;
+        }
+        while let Some(at) = self
+            .frame_stats
+            .as_mut()
+            .and_then(|s| s.next_mouse_event(now))
+        {
+            if let Some(gfx) = &mut self.gfx {
+                gfx.renderer.mark_input(at);
+            }
+            let (yaw, pitch) = self.controls.look(MOUSE_COUNTS_PER_EVENT, 0.0);
+            self.local.turn(yaw, pitch);
+        }
+        if let Some(s) = &mut self.frame_stats {
+            s.begin(now);
+        }
+    }
+
+    /// Adds the renderer's own stage times to the frame stats and reports
+    /// when the run is over. True when the game should exit.
+    fn stats_finish(stats: &mut FrameStats, renderer: &mut Renderer) -> bool {
+        renderer.take_presents(|shown| stats.presented(shown.submitted, &shown.inputs));
+        let t = renderer.last_timings();
+        stats.phase(4, t.acquire);
+        stats.phase(5, t.prepare);
+        stats.phase(6, t.encode);
+        stats.phase(7, t.submit);
+        stats.phase(8, t.present);
+        stats.phase(9, t.wait);
+        stats.phase(12, t.finish);
+        if !stats.recording() {
+            renderer.reset_gpu_timings();
+        }
+        if stats.end(Instant::now(), renderer.presented_frames()) {
+            stats.add_gpu(&renderer.gpu_timings());
+            return true;
+        }
+        false
     }
 
     /// The music rules for this frame's ticks.
@@ -2928,10 +3029,11 @@ impl ApplicationHandler for Game {
             self.window_activity.state().hidden,
             now.saturating_duration_since(self.last_input),
         );
-        match self
-            .limiter
-            .wait_until(now, lower_cap(self.options.fps_limit(), cap))
-        {
+        let limit = match &self.frame_stats {
+            Some(stats) => stats.fps_limit.or(self.options.fps_limit()),
+            None => lower_cap(self.options.fps_limit(), cap),
+        };
+        match self.limiter.wait_until(now, limit) {
             Some(wake) => event_loop.set_control_flow(ControlFlow::WaitUntil(wake)),
             None => {
                 event_loop.set_control_flow(ControlFlow::Poll);
