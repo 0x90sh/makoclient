@@ -2289,8 +2289,7 @@ impl Menu {
                     // Small shades behind the two notes only, where the picture needs them.
                     let small = |ui: &mut Ui, x: f32, text_w: f32| {
                         if ink.scrim > 0.0 {
-                            let shade = if ink.dark { WHITE } else { 0 };
-                            let color = mako_render::rgba(shade, ink.scrim * 0.85);
+                            let color = crisp_shade(ink);
                             ui.rect(x - 3.0, note_y - 1.0, text_w + 6.0, line + 2.0, color, 3.0);
                         }
                     };
@@ -2955,19 +2954,26 @@ fn glass(ui: &mut Ui, shape: Glass, rect: Rect, hover: bool) {
     ui.stroke(rect.x, rect.y, rect.w, rect.h, edge, shape.radius, 0.8);
 }
 
-/// A soft shade behind text over a theme picture, as strong as the picture needs (`launcher_look::Ink`).
+/// The backing behind text the picture alone cannot carry: near-solid light or dark, never a milky haze.
+fn crisp_shade(ink: crate::launcher_look::Ink) -> mako_render::Color {
+    rgba(if ink.dark { 0xf5f8fc } else { 0x0a0d12 }, SHADE_ALPHA)
+}
+
+/// How solid the backing behind text over a picture is.
+const SHADE_ALPHA: f32 = 0.86;
+
+/// A backing behind text over a theme picture, only where the picture needs one (`launcher_look::Ink`).
 fn scrim_behind(ui: &mut Ui, ink: crate::launcher_look::Ink, (x, y, w, h): (f32, f32, f32, f32)) {
     if ink.scrim <= 0.0 {
         return;
     }
-    let shade = if ink.dark { WHITE } else { 0 };
     let pad = 6.0;
     ui.rect(
         x - pad,
         y - pad,
         w + 2.0 * pad,
         h + 2.0 * pad,
-        rgba(shade, ink.scrim * 0.85),
+        crisp_shade(ink),
         pad,
     );
 }
