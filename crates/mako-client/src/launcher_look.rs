@@ -1,4 +1,5 @@
-//! The theme the launcher shows (picked or made in its Theme Studio), on the game's title screen and menus.
+//! The theme the launcher shows (picked or made in its Theme Studio), or a theme file with pictures applied in
+//! the game's Themes page, on the game's title screen and menus.
 //!
 //! The launcher's choice is read with `mako_mods::active_theme`. A worker thread reads the `.makotheme`, decodes
 //! its background, figure and logo once, shrinks them to the window and packs them into one picture for the UI's
@@ -105,11 +106,13 @@ impl Shown {
     }
 }
 
-/// What the game wants: the launcher theme on or off, the window size in pixels and whether the picture is the
-/// soft one behind the menus in game.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// What the game wants: a theme on or off (a file applied in the game, else the launcher's choice), the window
+/// size in pixels and whether the picture is the soft one behind the menus in game.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Want {
     pub enabled: bool,
+    /// A theme file applied in the game; `None` shows the launcher's choice.
+    pub file: Option<PathBuf>,
     pub size: (u32, u32),
     pub blurred: bool,
 }
@@ -132,9 +135,18 @@ struct Loaded {
     result: Option<(Shown, Picture)>,
 }
 
+/// What the last load was for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Asked {
+    enabled: bool,
+    size: (u32, u32),
+    blurred: bool,
+    file: Option<PathBuf>,
+}
+
 #[derive(Default)]
 pub struct Loader {
-    asked: Option<(bool, (u32, u32), bool)>,
+    asked: Option<Asked>,
     pending: Option<Receiver<Loaded>>,
     shown: Option<Arc<Shown>>,
     /// Counts the swaps, so the menus can tell a new theme from the one they cached.
@@ -170,19 +182,24 @@ impl Loader {
         let size = bucket(want.size);
         let grown = self
             .asked
-            .is_none_or(|(_, asked, _)| size.0 > asked.0 || size.1 > asked.1);
-        let changed = self
-            .asked
-            .is_none_or(|(enabled, _, blurred)| enabled != want.enabled || blurred != want.blurred);
+            .as_ref()
+            .is_none_or(|asked| size.0 > asked.size.0 || size.1 > asked.size.1);
+        let changed = self.asked.as_ref().is_none_or(|asked| {
+            asked.enabled != want.enabled
+                || asked.blurred != want.blurred
+                || asked.file != want.file
+        });
         if changed || grown {
-            let keep = self.asked.map_or(size, |(_, asked, _)| {
-                if changed {
-                    size
-                } else {
-                    (asked.0.max(size.0), asked.1.max(size.1))
-                }
+            let keep = match &self.asked {
+                Some(asked) if !changed => (asked.size.0.max(size.0), asked.size.1.max(size.1)),
+                _ => size,
+            };
+            self.asked = Some(Asked {
+                enabled: want.enabled,
+                size: keep,
+                blurred: want.blurred,
+                file: want.file.clone(),
             });
-            self.asked = Some((want.enabled, keep, want.blurred));
             if !want.enabled {
                 self.pending = None;
                 return self.shown.take().map(|_| {
@@ -192,10 +209,11 @@ impl Loader {
             }
             let (sender, receiver) = channel();
             let blurred = want.blurred;
+            let file = want.file;
             std::thread::Builder::new()
                 .name("launcher-theme".into())
                 .spawn(move || {
-                    let result = chosen_file().and_then(|path| {
+                    let result = file.or_else(chosen_file).and_then(|path| {
                         let bundle = ThemeBundle::load_file(&path).ok()?;
                         build(&bundle, keep, blurred)
                     });

@@ -36,6 +36,7 @@ pub use profiles::ClipboardRequest;
 mod settings_search;
 mod theme_share;
 use theme_share::ThemeHit;
+pub(crate) use theme_share::themes_dir;
 
 pub use peakstone::PeakstoneAction;
 
@@ -3976,6 +3977,7 @@ impl ModMenu {
             }
             Hit::LauncherTheme(on) => {
                 mods.config.launcher_theme = on;
+                mods.config.set_theme_file(None);
                 mods.save();
             }
             Hit::ButtonStyle(style) => {
@@ -4031,8 +4033,9 @@ impl ModMenu {
             Hit::TabSettings => self.show(Page::Settings),
             Hit::Theme(theme) => {
                 mods.config.menu_theme = theme;
-                // A built-in theme is a choice of look: the launcher's theme steps aside.
+                // A built-in theme is a choice of look: the launcher's theme and an applied theme file step aside.
                 mods.config.launcher_theme = false;
+                mods.config.set_theme_file(None);
                 mods.save();
             }
             Hit::EditHud => self.show(Page::HudEditor),

@@ -4144,6 +4144,10 @@ pub fn run(path: &Path, width: u32, height: u32, scene: &Scene) -> Result<()> {
             .set_theme_image(picture.size, &picture.rgba)
             .then(|| Arc::new(shown))
     });
+    if let (Some(look), Some((_, Some(menu)))) = (&snapshot_look, &mut mod_scene) {
+        menu.set_launcher_look(Some(look.clone()));
+        menu.set_wallpaper(Some((1.0, 1.0)));
+    }
     let title_wallpaper = if snapshot_look.is_some() {
         Some((1.0, 1.0))
     } else {

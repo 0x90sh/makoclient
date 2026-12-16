@@ -203,6 +203,7 @@ impl Theme {
             config.menu_theme = theme;
             // A game look of its own: the launcher's theme steps aside, as when a built-in theme is picked.
             config.launcher_theme = false;
+            config.set_theme_file(None);
         }
         if let Some(wallpaper) = self.wallpaper {
             config.wallpaper = wallpaper;

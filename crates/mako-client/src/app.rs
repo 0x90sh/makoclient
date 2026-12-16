@@ -8806,8 +8806,14 @@ impl App {
             gfx.renderer.set_cloud_settings(clouds);
             gfx.renderer.set_custom_sky(self.mods.visual.custom_sky);
             let blurred = self.in_game;
+            let file = self
+                .mods
+                .config
+                .theme_file()
+                .and_then(|name| Some(crate::mod_menu::themes_dir(&self.mods)?.join(name)));
             let look_change = self.launcher_look.poll(crate::launcher_look::Want {
-                enabled: self.mods.config.launcher_theme,
+                enabled: self.mods.config.launcher_theme || file.is_some(),
+                file,
                 size: gfx.renderer.size(),
                 blurred,
             });
