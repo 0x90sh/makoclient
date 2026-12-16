@@ -176,6 +176,8 @@ const STATUS_DEATH: i8 = 3;
 const STATUS_WOLF_SHAKE: i8 = 8;
 const STATUS_SHEEP_GRAZE: i8 = 10;
 const STATUS_GOLEM_SLAM: i8 = 4;
+const STATUS_RABBIT_HOP: i8 = 1;
+const STATUS_GOLEM_ROSE: i8 = 11;
 const EFFECT_BLOCK_BREAK: i32 = 2001;
 
 #[derive(Debug, Clone, Copy)]
@@ -207,6 +209,8 @@ pub enum EntityEvent {
     Shake,
     Graze,
     Slam,
+    Hop,
+    Rose,
 }
 
 #[derive(Debug, Clone)]
@@ -979,6 +983,12 @@ impl NetSession {
                 }
                 if status == STATUS_WOLF_SHAKE {
                     changes.entity_events.push((id, EntityEvent::Shake));
+                }
+                if status == STATUS_RABBIT_HOP {
+                    changes.entity_events.push((id, EntityEvent::Hop));
+                }
+                if status == STATUS_GOLEM_ROSE {
+                    changes.entity_events.push((id, EntityEvent::Rose));
                 }
                 if status == STATUS_GOLEM_SLAM {
                     changes.entity_events.push((id, EntityEvent::Slam));

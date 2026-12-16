@@ -168,6 +168,8 @@ const OWN_FLAG_INVISIBLE: u8 = 0x20;
 const OWN_FLAG_BURNING: u8 = 0x01;
 pub(crate) const PUMPKIN: u16 = 86;
 const META_STUCK_ARROWS: usize = 9;
+pub(crate) const POPPY: u16 = 38;
+const JEB_TICKS: f32 = 25.0;
 pub(crate) const RED_MUSHROOM: u16 = 40;
 const DOLL_TURN: f32 = 30.0;
 const EFFECT_BLINDNESS: u8 = 15;
@@ -6469,6 +6471,18 @@ impl App {
             instance.flap = sample.flap;
             instance.graze = sample.graze;
             instance.slam = sample.slam;
+            instance.hop = sample.hop;
+            instance.rose = sample.rose;
+            instance.beg = sample.beg;
+            if let Some(name) = self.world.entities.custom_name(id) {
+                if name == "Dinnerbone" || name == "Grumm" {
+                    instance.flip = size.map_or(1.0, |size| size.height) + 0.1;
+                }
+                if name == "jeb_" && kind == MobKind::Sheep {
+                    instance.look.color =
+                        ((sample.age / JEB_TICKS) as u32 + id as u32).rem_euclid(16) as u8;
+                }
+            }
             instance.shake = sample.shake;
             instance.light = light;
             if !entity.is_invisible() {
@@ -6478,6 +6492,11 @@ impl App {
                 && let Some(held) = self.item_icons.held(worn)
             {
                 mesh.mob_held(&instance, &held);
+            }
+            if instance.rose > 0.0
+                && let Some(held) = self.item_icons.held(&Worn::plain(POPPY))
+            {
+                mesh.mob_rose(&instance, &held);
             }
             if kind == MobKind::Mooshroom
                 && let Some(held) = self.item_icons.held(&Worn::plain(RED_MUSHROOM))
