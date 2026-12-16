@@ -11,6 +11,7 @@ import net.minecraft.network.protocol.game.ClientboundOpenScreenPacket;
 import net.minecraft.network.protocol.game.ClientboundSetCursorItemPacket;
 import net.minecraft.network.protocol.game.ClientboundSetEntityMotionPacket;
 import net.minecraft.network.protocol.game.ClientboundSetPlayerInventoryPacket;
+import net.minecraft.network.protocol.game.ClientboundUpdateRecipesPacket;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -66,5 +67,8 @@ public abstract class ClientPacketListenerMixin {
 	@Inject(method = "handleMerchantOffers", at = @At("HEAD"))
 	private void makoOracleMerchant(ClientboundMerchantOffersPacket packet, CallbackInfo ci) {
 		Oracle.get().received("merchant_offers", packet);
+	@Inject(method = "handleUpdateRecipes", at = @At("HEAD"))
+	private void makoOracleRecipes(ClientboundUpdateRecipesPacket packet, CallbackInfo ci) {
+		Oracle.get().recipes(packet);
 	}
 }

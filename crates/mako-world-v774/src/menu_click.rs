@@ -7,13 +7,15 @@
 //! behaviour of recorded 1.21.11 client traces (`mako-difftest`,
 //! `1.21.11-inventory`) and the public protocol documentation. It covers the
 //! player inventory screen, the crafting table, chests and other plain
-//! storage menus, and the anvil's slot layout. Other menus have slot rules
-//! that depend on recipe and fuel data; [`Layout::of`] returns `None` for
-//! them and their clicks wait for the server.
+//! storage menus, the anvil, furnace, enchanting table, brewing stand and
+//! smithing table. The loom predicts its result banner from the selected
+//! pattern, which is not modelled, so [`Layout::of`] returns `None` for it and
+//! the other menus, and their clicks wait for the server.
 
 use mako_protocol::v774::slot::Slot;
 
 use crate::inventory::{InventoryState, max_stack_size, same_kind};
+use crate::machine_rules::{Machine, MachineRules};
 use crate::menus::MenuKind;
 use crate::registry::ItemRegistry;
 
@@ -52,6 +54,9 @@ pub enum Layout {
     Storage { container: usize, shulker: bool },
     /// The anvil: two inputs, the result, then the player's storage.
     Anvil,
+    /// The furnace, enchanting table, brewing stand, smithing table and loom:
+    /// the machine's own slots, then the player's storage.
+    Machine(Machine),
 }
 
 impl Layout {
@@ -73,6 +78,10 @@ impl Layout {
                 container: 27,
                 shulker: true,
             },
+            MenuKind::Furnace => Self::Machine(Machine::Furnace),
+            MenuKind::Enchantment => Self::Machine(Machine::Enchanting),
+            MenuKind::BrewingStand => Self::Machine(Machine::Brewing),
+            MenuKind::Smithing => Self::Machine(Machine::Smithing),
             _ => return None,
         })
     }
@@ -83,6 +92,7 @@ impl Layout {
             Self::Table => 10 + STORAGE,
             Self::Storage { container, .. } => container + STORAGE,
             Self::Anvil => 3 + STORAGE,
+            Self::Machine(machine) => machine.slots() + STORAGE,
         }
     }
 
@@ -93,6 +103,7 @@ impl Layout {
             Self::Table => 10,
             Self::Storage { container, .. } => container,
             Self::Anvil => 3,
+            Self::Machine(machine) => machine.slots(),
         }
     }
 
@@ -101,7 +112,9 @@ impl Layout {
             Self::Player => Some(PLAYER_RESULT),
             Self::Table => Some(0),
             Self::Anvil => Some(2),
-            Self::Storage { .. } => None,
+            Self::Machine(Machine::Furnace) => Some(2),
+            Self::Machine(Machine::Smithing | Machine::Loom) => Some(3),
+            Self::Machine(_) | Self::Storage { .. } => None,
         }
     }
 
@@ -116,6 +129,11 @@ impl Layout {
     /// The most a slot takes of `stack`.
     pub fn slot_limit(self, items: &ItemRegistry, menu: usize, stack: &Slot) -> i32 {
         let max = max_stack_size(items, stack.item_id);
+        if let Self::Machine(machine) = self
+            && let Some(rule) = MachineRules::vanilla().rule(machine, menu)
+        {
+            return max.min(rule.limit);
+        }
         if self == Self::Player && PLAYER_ARMOR.contains(&menu) {
             return max.min(1);
         }
@@ -134,6 +152,15 @@ impl Layout {
                 container,
                 shulker: true,
             } if menu < container => !is_shulker_box(items, stack),
+            Self::Machine(machine) if menu < machine.slots() => {
+                let name = u16::try_from(stack.item_id)
+                    .ok()
+                    .and_then(|id| items.name(id));
+                match (MachineRules::vanilla().rule(machine, menu), name) {
+                    (Some(rule), Some(name)) => rule.accepts(name),
+                    _ => false,
+                }
+            }
             _ => true,
         }
     }
@@ -182,6 +209,14 @@ impl Layout {
                 2 => 0,
                 _ => 2,
             },
+            Self::Machine(Machine::Smithing | Machine::Loom) => match menu {
+                0..=2 => 1,
+                3 => 0,
+                _ => 2,
+            },
+            Self::Machine(machine) => {
+                u8::from(menu < machine.slots()) + u8::from(menu >= machine.slots()) * 2
+            }
         }
     }
 
@@ -194,6 +229,7 @@ impl Layout {
         match self {
             Self::Player => PLAYER_GRID,
             Self::Table => 1..TABLE_GRID_END,
+            Self::Machine(Machine::Smithing) => 0..3,
             _ => 0..0,
         }
     }
@@ -260,6 +296,7 @@ pub struct MenuCopy<'a> {
     pub slots: Vec<Slot>,
     pub cursor: Slot,
     items: &'a ItemRegistry,
+    smeltable: Vec<i32>,
 }
 
 impl<'a> MenuCopy<'a> {
@@ -276,6 +313,7 @@ impl<'a> MenuCopy<'a> {
             slots,
             cursor: inventory.cursor.clone(),
             items,
+            smeltable: inventory.furnace_inputs.clone(),
         }
     }
 
@@ -495,6 +533,102 @@ impl<'a> MenuCopy<'a> {
         moved
     }
 
+    /// Whether `machine`'s slot `slot` takes `stack`.
+    fn takes(&self, machine: Machine, slot: usize, stack: &Slot) -> bool {
+        self.layout.may_place(self.items, slot, stack)
+            && matches!(self.layout, Layout::Machine(m) if m == machine)
+    }
+
+    /// Shift-click in the furnace, enchanting table, brewing stand, smithing
+    /// table or loom. `Some(moved)` is the normal outcome; `None` means the
+    /// game stops after moving the stack.
+    fn quick_move_machine(
+        &mut self,
+        machine: Machine,
+        menu: usize,
+        stack: &mut Slot,
+    ) -> Option<bool> {
+        let own = machine.slots();
+        let end = own + STORAGE;
+        let hotbar = own + 27;
+        if menu < own {
+            let reverse = !matches!(
+                machine,
+                Machine::Furnace | Machine::Smithing | Machine::Loom
+            ) || self.layout.result() == Some(menu);
+            return Some(self.move_to(stack, own..end, reverse));
+        }
+        Some(match machine {
+            Machine::Furnace => {
+                if self.smeltable.binary_search(&stack.item_id).is_ok() {
+                    self.move_to(stack, 0..1, false)
+                } else if self.takes(machine, 1, stack) {
+                    self.move_to(stack, 1..2, false)
+                } else if menu < hotbar {
+                    self.move_to(stack, hotbar..end, false)
+                } else {
+                    self.move_to(stack, own..hotbar, false)
+                }
+            }
+            Machine::Enchanting => {
+                if self.takes(machine, 1, stack) {
+                    self.move_to(stack, 1..2, false)
+                } else {
+                    if !self.slots[0].is_empty() || !self.takes(machine, 0, stack) {
+                        return Some(false);
+                    }
+                    self.slots[0] = with_count(stack, 1);
+                    stack.count -= 1;
+                    empty_when_zero(stack);
+                    true
+                }
+            }
+            Machine::Brewing => {
+                if self.takes(machine, 4, stack) {
+                    let moved = self.move_to(stack, 4..5, false);
+                    if moved || (self.takes(machine, 3, stack) && !self.move_to(stack, 3..4, false))
+                    {
+                        return None;
+                    }
+                    true
+                } else if self.takes(machine, 3, stack) {
+                    self.move_to(stack, 3..4, false)
+                } else if self.takes(machine, 0, stack) {
+                    self.move_to(stack, 0..3, false)
+                } else if menu < hotbar {
+                    self.move_to(stack, hotbar..end, false)
+                } else {
+                    self.move_to(stack, own..hotbar, false)
+                }
+            }
+            Machine::Smithing => {
+                let first = (0..3)
+                    .find(|&slot| self.slots[slot].is_empty() && self.takes(machine, slot, stack))
+                    .unwrap_or(0);
+                if self.move_to(stack, first..3, false) {
+                    true
+                } else if menu < hotbar {
+                    self.move_to(stack, hotbar..end, false)
+                } else {
+                    self.move_to(stack, own..hotbar, false)
+                }
+            }
+            Machine::Loom => {
+                if self.takes(machine, 0, stack) {
+                    self.move_to(stack, 0..1, false)
+                } else if self.takes(machine, 1, stack) {
+                    self.move_to(stack, 1..2, false)
+                } else if self.takes(machine, 2, stack) {
+                    self.move_to(stack, 2..3, false)
+                } else if menu < hotbar {
+                    self.move_to(stack, hotbar..end, false)
+                } else {
+                    self.move_to(stack, own..hotbar, false)
+                }
+            }
+        })
+    }
+
     /// One shift-click move of `menu`; returns the stack that moved (empty if nothing did).
     fn quick_move(&mut self, menu: usize) -> Slot {
         let original = self.slots[menu].clone();
@@ -555,6 +689,14 @@ impl<'a> MenuCopy<'a> {
                     self.move_to(&mut stack, 0..2, false)
                 }
             }
+            Layout::Machine(machine) => match self.quick_move_machine(machine, menu, &mut stack) {
+                Some(moved) => moved,
+                None => {
+                    // The game applied the move but stops repeating it.
+                    self.slots[menu] = stack;
+                    return Slot::empty();
+                }
+            },
         };
         if !ok {
             return Slot::empty();
