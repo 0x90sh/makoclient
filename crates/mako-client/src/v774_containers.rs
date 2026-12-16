@@ -1720,7 +1720,7 @@ impl ContainerScreen {
         self.stonecutter_row = row.clamp(0, self.max_stonecutter_row() as i32) as usize;
     }
 
-    fn hovered(&self) -> Option<i16> {
+    pub(crate) fn hovered(&self) -> Option<i16> {
         let (kind, frame) = self.frame()?;
         let (left, top) = origin(&frame, self.size);
         slot_at(kind, &frame, (self.mouse.0 - left, self.mouse.1 - top)).map(|menu| menu as i16)

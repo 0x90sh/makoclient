@@ -173,6 +173,7 @@ mod v774_shell;
 mod v774_shots;
 mod v774_sounds;
 mod v774_titles;
+mod v774_tooltip;
 mod v774_weather;
 mod v774_worlds;
 mod view;
