@@ -43,10 +43,6 @@ on:
         description: 'GrimAC channel: release or alpha'
         required: false
         default: 'release'
-      bot_variant:
-        description: 'Debug: 1.21.11 bot variant (noecho, groundecho, joinonly)'
-        required: false
-        default: ''
       scenarios_1211:
         description: 'Comma separated 1.21.11 scenarios (empty = all)'
         required: false
@@ -164,7 +160,6 @@ jobs:
         env:
           GRIM_CHANNEL: ${{ inputs.grim_channel || 'release' }}
           MAKO_ACCEPT_EULA: '1'
-          MAKO_BOT_VARIANT: ${{ inputs.bot_variant }}
         run: |
           set +e
           bash tools/anticheat-test.sh --mc-version 1.21.11 --scenarios "${{ steps.list.outputs.scenarios }}" --grim-channel "$GRIM_CHANNEL" 2>&1 | tee anticheat.txt

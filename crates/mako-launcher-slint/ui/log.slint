@@ -1,5 +1,5 @@
 import { Theme, UiSound } from "theme.slint";
-import { Pressable } from "pressable.slint";
+import { Pressable, FocusTrap } from "pressable.slint";
 import { CloseButton } from "changelog.slint";
 
 /// "Client Log" on the Play page opens this dialog: the last 16 KB of the game's output, read again every second
@@ -71,16 +71,10 @@ export component LogDialog inherits Rectangle {
         clicked => { LogState.close(); }
     }
 
-    FocusScope {
-        focus-on-click: false;
-        key-pressed(event) => {
-            if event.text == Key.Escape {
-                LogState.close();
-                return accept;
-            }
-            reject
+    FocusTrap {
+        escape => {
+            LogState.close();
         }
-        init => { self.focus(); }
 
         // Holds the log for the Copy button: select all, copy to the system clipboard.
         clip := TextInput {
@@ -92,10 +86,15 @@ export component LogDialog inherits Rectangle {
         }
 
         panel := Rectangle {
-            width: min(52 * Theme.rem, root.width - 48px) - 1.5 * Theme.rem;
+            width: min(52 * Theme.rem, root.width - 48px);
             height: content.preferred-height;
             x: (root.width - self.width) / 2;
             y: (root.height - self.height) / 2;
+            background: Theme.surface;
+            border-radius: Theme.radius-lg;
+            drop-shadow-color: #0000008c;
+            drop-shadow-blur: 60px;
+            drop-shadow-offset-y: 24px;
             accessible-role: groupbox;
             accessible-label: "Client log";
 
@@ -103,6 +102,8 @@ export component LogDialog inherits Rectangle {
             TouchArea { }
 
             content := VerticalLayout {
+                padding: 1.5 * Theme.rem;
+                padding-top: 1.25 * Theme.rem;
                 spacing: 0;
 
                 HorizontalLayout {
@@ -144,7 +145,7 @@ export component LogDialog inherits Rectangle {
                 Rectangle {
                     // The web page caps the log at min(52vh, 32rem) and scrolls inside it.
                     height: min(root.height * 0.52, 32 * Theme.rem, max(8 * Theme.rem, output.preferred-height + 2 * Theme.rem));
-                    background: Theme.surface;
+                    background: Theme.bg;
                     border-radius: Theme.radius;
                     clip: true;
                     accessible-role: text;
@@ -220,6 +221,12 @@ export component LogDialog inherits Rectangle {
                         clicked => { LogState.refresh(); }
                     }
                 }
+            }
+
+            Rectangle {
+                border-radius: Theme.radius-lg;
+                border-width: 1px;
+                border-color: Theme.edge;
             }
         }
     }

@@ -64,6 +64,14 @@ Resource packs on the launcher's Packs page and in the game's Download packs scr
 | 18b | Resource pack search, downloads and icons | `api.modrinth.com` (`/v2/search`, `/v2/project/<id>/version`), `cdn.modrinth.com` | The search words you type, the sort order and page, the pack you install. User agent `MakoLauncher/<version> (+https://makoclient.com)`. No account data, no name, no install ID. Modrinth sees your IP address, like any web host. | Only while the Packs page is open: when it loads, when you search, sort or page, and when you press Install. | You choose. Nothing is sent unless you open the Packs page. | `crates/mako-launcher/src/packs.rs` |
 | 18c | In-game resource pack browser | `api.modrinth.com` (`/v2/search`, `/v2/project/<id>/version`), `cdn.modrinth.com` | The search words you type, the sort order and page, the pack you install and the game version (for example 1.8.9). User agent `makoclient/<version> (resource pack browser)`. No account data, no name, no install ID, no token. Modrinth sees your IP address, like any web host. | Only while the Download packs screen is open: when it opens, when you search, sort or page, and when you press Install. | You choose. Nothing is sent unless you press Download packs in the resource pack menu. | `crates/mako-client/src/modrinth.rs`, `crates/mako-client/src/pack_browser.rs` |
 
+## What goes to GitHub
+
+The launcher's changelog and the Play page's What's new show the notes of the launcher's own GitHub release, so they are never out of date.
+
+| # | What | Host | What is sent | When | Your choice | Code |
+| --- | --- | --- | --- | --- | --- | --- |
+| 18d | Release notes | `api.github.com` (`/repos/makoclient/makoclient/releases/tags/v<version>`) | A plain download request with the user agent `MakoLauncher/<version>`. No account data, no name, no install ID. GitHub sees your IP address, like any web host. | Once per launcher version, at the first start of that version; the notes are then kept in `release-notes.json` in the launcher's config folder. A start without a network shows the kept notes, or none. | None. Without it, What's new is hidden and the changelog says the notes are on GitHub. | `crates/mako-launcher-core/src/release_notes.rs` (`fetch`), `crates/mako-launcher-slint/src/release_notes.rs` |
+
 ## What goes to servers you choose
 
 | # | What | Host | What is sent | When | Your choice | Code |

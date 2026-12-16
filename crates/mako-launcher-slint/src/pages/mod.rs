@@ -57,6 +57,9 @@ pub fn fixture(app: &AppWindow, page: Page, state: &str) -> anyhow::Result<()> {
     if let Some(result) = crate::updates::fixture(app, state) {
         return result;
     }
+    if page == Page::Play && state != "no-notes" {
+        crate::release_notes::fixture(app);
+    }
     match page {
         Page::Play if state == "consent" => {
             play::fixture(app, "signed-in")?;
@@ -68,6 +71,7 @@ pub fn fixture(app: &AppWindow, page: Page, state: &str) -> anyhow::Result<()> {
             log::fixture(app);
             Ok(())
         }
+        Page::Play if state == "no-notes" => play::fixture(app, "signed-in"),
         Page::Play if state == "changelog" => {
             play::fixture(app, "signed-in")?;
             app.global::<ChangelogState>().set_open(true);

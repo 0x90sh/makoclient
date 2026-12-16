@@ -1,19 +1,19 @@
-import { Theme, ThemeArt, UiSound, ThemeParticles, ParticleShape, Drift } from "theme.slint";
+import { Theme, ThemeArt, UiSound, ThemeParticles, ParticleShape, Drift, Tip } from "theme.slint";
 import { AccountState, AccountChip, AccountMenu, SignInDialog } from "accounts.slint";
 import { UpdateState, CrashState, PillKind, UpdatePill, UpdateToast, CrashDialog } from "updates.slint";
 import { PlayPage, PlayState } from "pages/play.slint";
 import { ImportState, ImportDialog, ImportHint } from "pages/import.slint";
 import { QuickSetupState, QuickSetupDialog } from "pages/quick_setup.slint";
 import { ConsentState, ConsentDialog } from "consent.slint";
-import { ChangelogState, ChangelogDialog } from "changelog.slint";
+import { ChangelogState, ChangelogDialog, NoteLine } from "changelog.slint";
 import { LogState, LogDialog } from "log.slint";
 import { ModsPage, ModsState } from "pages/mods.slint";
 import { PacksPage, PacksState } from "pages/packs.slint";
 import { ServersPage, ServersState, Reach, ServerRow } from "pages/servers.slint";
 import { SettingsPage, SettingsState } from "pages/settings.slint";
-import { Pressable } from "pressable.slint";
+import { Pressable, FocusTrap, FocusMemory } from "pressable.slint";
 
-export { Theme, ThemeArt, UiSound, ThemeParticles, ParticleShape, Drift, PlayState, AccountState, ServersState, Reach, ServerRow, ModsState, PacksState, ImportState, QuickSetupState, UpdateState, CrashState, PillKind, SettingsState, ConsentState, ChangelogState, LogState }
+export { Theme, ThemeArt, UiSound, ThemeParticles, ParticleShape, Drift, PlayState, AccountState, ServersState, Reach, ServerRow, ModsState, PacksState, ImportState, QuickSetupState, UpdateState, CrashState, PillKind, SettingsState, ConsentState, ChangelogState, NoteLine, LogState, FocusMemory }
 
 export enum Page { play, mods, packs, servers, settings }
 
@@ -148,6 +148,21 @@ export component AppWindow inherits Window {
     in property <bool> show-servers: false;
     in-out property <Page> page: Page.play;
     property <length> inline: Theme.inline(root.width);
+    property <int> settings-section: SettingsState.section;
+
+    changed page => { Tip.text = ""; }
+    changed settings-section => { Tip.text = ""; }
+    // True while any dialog or the account menu is open; the button that opened it gets the focus back after.
+    property <bool> any-dialog: AccountState.menu-open || AccountState.dialog-open || ChangelogState.open
+        || CrashState.open || LogState.open || ImportState.dialog-open || QuickSetupState.dialog-open || ConsentState.open
+        || PlayState.picker-open || ServersState.form-open || ServersState.remove-open;
+    changed any-dialog => {
+        if root.any-dialog {
+            FocusMemory.opener = FocusMemory.last-press;
+        } else {
+            FocusMemory.restore += 1;
+        }
+    }
 
     title: "Mako Launcher";
     icon: @image-url("../../../launcher/assets/mark.svg");
@@ -360,16 +375,10 @@ export component AppWindow inherits Window {
             clicked => { AccountState.menu-open = false; }
         }
 
-        FocusScope {
-            focus-on-click: false;
-            key-pressed(event) => {
-                if event.text == Key.Escape {
-                    AccountState.menu-open = false;
-                    return accept;
-                }
-                reject
+        FocusTrap {
+            escape => {
+                AccountState.menu-open = false;
             }
-            init => { self.focus(); }
 
             AccountMenu {
                 x: root.width - 138px - 0.25 * Theme.rem - Theme.rem - self.width;
@@ -400,6 +409,27 @@ export component AppWindow inherits Window {
     if QuickSetupState.dialog-open: QuickSetupDialog { }
 
     if ConsentState.open: ConsentDialog { }
+
+    if Tip.text != "": Rectangle {
+        width: 20 * Theme.rem;
+        height: tip-text.preferred-height + 1.25 * Theme.rem;
+        x: max(0px, min(Tip.x, root.width - self.width - 0.5 * Theme.rem));
+        y: Tip.y + self.height > root.height ? Tip.y - self.height - 1.25 * Theme.rem - 16px : Tip.y;
+        background: Theme.surface-3;
+        border-radius: Theme.radius;
+        border-width: 1px;
+        border-color: Theme.a(Theme.text, 36);
+
+        tip-text := Text {
+            x: 0.875 * Theme.rem;
+            y: 0.625 * Theme.rem;
+            width: parent.width - 1.75 * Theme.rem;
+            text: Tip.text;
+            color: Theme.soft;
+            font-size: 0.8125 * Theme.rem;
+            wrap: word-wrap;
+        }
+    }
 
     Rectangle {
         border-width: 1px;

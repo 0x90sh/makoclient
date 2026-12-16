@@ -51,8 +51,8 @@ use crate::v774_debug::{self, DebugScreen};
 use crate::v774_effects::{self, Effects};
 use crate::v774_hand::{Hand, HandScene};
 use crate::v774_hud::{
-    AttackIndicator, Hud, HudInput, MENU_HOTBAR_END, MENU_HOTBAR_FIRST, SlotIcon, SpriteSheet,
-    draw_inventory, inventory_slot_at, item_icon, menu_icons, slot_icon,
+    AttackIndicator, Backdrop, Hud, HudInput, MENU_HOTBAR_END, MENU_HOTBAR_FIRST, SlotIcon,
+    SpriteSheet, draw_inventory, inventory_slot_at, item_icon, menu_icons, slot_icon,
 };
 use crate::v774_hud_mods::{self, ModHud, ModInput};
 use crate::v774_icons::ItemIcons;
@@ -65,6 +65,7 @@ use crate::v774_overlay;
 use crate::v774_particles::{self, BlockParticles, Texture};
 use crate::v774_pause::{Pause, PauseAction};
 use crate::v774_player::{LocalPlayer, Outgoing, pick_targets};
+use crate::v774_recipe_book::{Press, RecipeBookUi, Screen};
 use crate::v774_server_hud::{ServerHud, TabList, TabSource, TagScene};
 use crate::v774_settings::{self, ModernBind, Setting};
 use crate::v774_sounds::Sounds;
@@ -192,6 +193,7 @@ pub(crate) struct Game {
     inventory_open: bool,
     creative: Option<Creative>,
     containers: ContainerScreen,
+    recipe_book: RecipeBookUi,
     sounds: Sounds,
     chime: Chime,
     level_events: LevelEvents,
@@ -329,6 +331,7 @@ impl Game {
             inventory_open: false,
             creative: None,
             containers: ContainerScreen::new(),
+            recipe_book: RecipeBookUi::new(),
             sounds: Sounds::start(),
             chime: Chime::default(),
             level_events: LevelEvents::new(particle_seed()),
@@ -536,6 +539,8 @@ pub(crate) fn spawn_network(
     mut signing: Option<v774_join::ChatSigning>,
     tx: Sender<NetMessage>,
 ) -> Result<()> {
+    // The game answers pings and teleports in packet order, like the vanilla main thread.
+    play.reply_from_caller();
     std::thread::Builder::new()
         .name("v774-net".into())
         .spawn(move || {
@@ -801,10 +806,41 @@ impl Game {
             self.container_packets(packets);
             return;
         }
-        let menu = if table_open(&self.world.inventory) {
-            table_slot_at(logical, size.0, size.1)
+        let table = table_open(&self.world.inventory);
+        let layout = self.recipe_book.layout(size.0);
+        if button == 0 {
+            let container_id = self
+                .world
+                .inventory
+                .open_container
+                .as_ref()
+                .filter(|_| table)
+                .map_or(0, |open| open.id);
+            let screen = if table {
+                Screen::Table
+            } else {
+                Screen::Inventory
+            };
+            match self
+                .recipe_book
+                .press(logical, size, screen, container_id, self.shift)
+            {
+                Press::Ignored => {}
+                Press::Handled => return,
+                Press::Settings(settings) => {
+                    self.send(&settings, "a recipe book setting");
+                    return;
+                }
+                Press::Place(place) => {
+                    self.send(&place, "a recipe click");
+                    return;
+                }
+            }
+        }
+        let menu = if table {
+            table_slot_at(logical, layout, size.1)
         } else {
-            inventory_slot_at(logical, size.0, size.1)
+            inventory_slot_at(logical, layout, size.1)
         };
         let Some(menu) = menu else {
             return;
@@ -836,6 +872,7 @@ impl Game {
             .inventory
             .close_container(&ClosedContainer { container_id });
         self.containers.close();
+        self.recipe_book.clear_ghost();
         self.inventory_open = false;
     }
 
@@ -1097,6 +1134,12 @@ impl Game {
                 self.container_changed();
             }
             PlayEvent::DeclareRecipes(recipes) => self.containers.set_recipes(&recipes),
+            PlayEvent::RecipeBookAdd(add) => self.recipe_book.add(&add, &self.world.registries),
+            PlayEvent::RecipeBookRemove(remove) => self.recipe_book.remove(&remove.display_ids),
+            PlayEvent::RecipeBookSettings(settings) => self.recipe_book.settings(&settings),
+            PlayEvent::PlaceGhostRecipe(ghost) => {
+                self.recipe_book.set_ghost(&ghost, &self.world.registries);
+            }
             PlayEvent::ContainerSetData(data) => {
                 self.world.inventory.apply_data(&data);
             }
@@ -1111,6 +1154,7 @@ impl Game {
                     .open(&self.world.inventory, &self.assets.language);
                 if handled || table_open(&self.world.inventory) {
                     self.inventory_open = true;
+                    self.recipe_book.screen_opened();
                     self.creative = None;
                     self.set_grab(false);
                 }
@@ -1839,6 +1883,19 @@ impl Game {
                     &mut resolve,
                 )
             });
+            let book_screen = self.inventory_open
+                && self.creative.is_none()
+                && !container
+                && self.local.game_mode() != GAME_MODE_CREATIVE;
+            if book_screen {
+                self.recipe_book.prepare(
+                    &self.world.inventory,
+                    &self.world.registries,
+                    &self.assets.items,
+                    &self.assets.language,
+                    &mut resolve,
+                );
+            }
             let held = self.world.inventory.held_item();
             let (lookups, items, lang) =
                 (&self.world.registries, &self.assets.items, self.chat.lang());
@@ -1930,10 +1987,35 @@ impl Game {
                         carried,
                         player,
                     ),
-                    None => match &table {
-                        Some(table) => draw_table(ui, table, carried, mouse),
-                        None => draw_inventory(ui, &icons, carried, mouse),
-                    },
+                    None => {
+                        let backdrop = Backdrop {
+                            layout: self.recipe_book.layout(ui.size().0),
+                            textures: Some(&self.assets.containers),
+                            language: Some(&self.assets.language),
+                        };
+                        let screen = if table.is_some() {
+                            Screen::Table
+                        } else {
+                            Screen::Inventory
+                        };
+                        if book_screen {
+                            self.recipe_book
+                                .draw(ui, &self.assets.containers, screen, mouse);
+                        }
+                        match &table {
+                            Some(table) => draw_table(ui, table, carried, mouse, backdrop),
+                            None => draw_inventory(ui, &icons, carried, mouse, backdrop),
+                        }
+                        if book_screen {
+                            self.recipe_book.draw_button(
+                                ui,
+                                &self.assets.containers,
+                                screen,
+                                mouse,
+                            );
+                            self.recipe_book.draw_ghost(ui, screen);
+                        }
+                    }
                 }
             }
             let chat_cursor = (
@@ -2628,6 +2710,7 @@ impl Game {
             Action::Drop if !self.freecam => self.drop_item(self.ctrl),
             Action::Inventory if !self.freecam => {
                 self.inventory_open = true;
+                self.recipe_book.screen_opened();
                 self.creative = (self.local.game_mode() == GAME_MODE_CREATIVE)
                     .then(|| Creative::new(&self.assets.items, &self.assets.language));
                 self.set_grab(false);
@@ -2941,6 +3024,9 @@ impl ApplicationHandler for Game {
                         if pressed {
                             creative.key(code, event.text.as_deref());
                         }
+                        return;
+                    }
+                    if pressed && self.recipe_book.key(code, event.text.as_deref()) {
                         return;
                     }
                     if pressed && self.containers.is_open(&self.world.inventory) {

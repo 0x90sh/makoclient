@@ -1,5 +1,5 @@
 import { Theme, UiSound } from "theme.slint";
-import { Pressable } from "pressable.slint";
+import { Pressable, FocusTrap } from "pressable.slint";
 
 export enum PillKind { hidden, checking, up-to-date, available, downloading, ready, installing, failed, offline }
 
@@ -205,16 +205,10 @@ export component CrashDialog inherits Rectangle {
         clicked => { CrashState.close(); }
     }
 
-    FocusScope {
-        focus-on-click: false;
-        key-pressed(event) => {
-            if event.text == Key.Escape {
-                CrashState.close();
-                return accept;
-            }
-            reject
+    FocusTrap {
+        escape => {
+            CrashState.close();
         }
-        init => { self.focus(); }
 
         // Holds the report for the Copy button: select all, copy to the system clipboard.
         clip := TextInput {

@@ -891,6 +891,7 @@ fn owned_slot() -> MutexGuard<'static, Option<Owned>> {
 
 pub fn set_owned(owned: Owned) {
     *owned_slot() = Some(owned);
+    crate::model_cosmetics::refresh_listed();
 }
 
 pub fn owned() -> Option<Owned> {

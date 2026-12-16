@@ -1,4 +1,4 @@
-import { Theme, ThemeArt, UiSound } from "../theme.slint";
+import { Theme, ThemeArt, UiSound, Tip } from "../theme.slint";
 import { ImportList, DialogButton, LinkAction } from "import.slint";
 import { QuickSetupState } from "quick_setup.slint";
 import { UpdateState, PillKind } from "../updates.slint";
@@ -145,42 +145,29 @@ component InfoTip inherits Rectangle {
         clicked => {
             root.pinned = !root.pinned;
             if root.pinned {
-                bubble.show();
+                root.show-tip();
             } else {
-                bubble.close();
+                root.hide-tip();
             }
         }
         changed has-hover => {
             if self.has-hover {
-                bubble.show();
+                root.show-tip();
             } else if !root.pinned {
-                bubble.close();
+                root.hide-tip();
             }
         }
     }
 
-    bubble := PopupWindow {
-        x: -0.5 * Theme.rem;
-        y: root.height + 8px;
-        width: 20 * Theme.rem;
-        height: tip-text.preferred-height + 1.25 * Theme.rem;
-        close-policy: PopupClosePolicy.no-auto-close;
+    function show-tip() {
+        Tip.text = root.text;
+        Tip.x = root.absolute-position.x - 0.5 * Theme.rem;
+        Tip.y = root.absolute-position.y + root.height + 8px;
+    }
 
-        Rectangle {
-            background: Theme.surface-3;
-            border-radius: Theme.radius;
-            border-width: 1px;
-            border-color: Theme.a(Theme.text, 36);
-        }
-
-        tip-text := Text {
-            x: 0.875 * Theme.rem;
-            y: 0.625 * Theme.rem;
-            width: parent.width - 1.75 * Theme.rem;
-            text: root.text;
-            color: Theme.soft;
-            font-size: 0.8125 * Theme.rem;
-            wrap: word-wrap;
+    function hide-tip() {
+        if Tip.text == root.text {
+            Tip.text = "";
         }
     }
 }
@@ -343,7 +330,15 @@ component VolumeSlider inherits Rectangle {
 component Segmented inherits Rectangle {
     in property <[string]> options;
     in property <int> current;
+    // The option the arrow keys just picked; it takes the focus, then this goes back to -1.
+    property <int> focus-index: -1;
     callback picked(int);
+
+    // Arrow keys pick the next or previous option and move the focus with it, like web tabs (round at the ends).
+    function step(from: int, delta: int) {
+        root.focus-index = from + delta < 0 ? root.options.length - 1 : from + delta >= root.options.length ? 0 : from + delta;
+        root.picked(root.focus-index);
+    }
     width: strip.preferred-width + 6px;
     height: 2.25 * Theme.rem;
     background: Theme.bg;
@@ -357,6 +352,13 @@ component Segmented inherits Rectangle {
         spacing: 2px;
 
         for option[index] in root.options: Rectangle {
+            property <bool> wanted: root.focus-index == index;
+            changed wanted => {
+                if self.wanted {
+                    touch.focus-key();
+                    root.focus-index = -1;
+                }
+            }
             background: index == root.current ? Theme.surface-3 : transparent;
             border-radius: 8px;
             accessible-role: tab;
@@ -378,7 +380,9 @@ component Segmented inherits Rectangle {
 
             touch := Pressable {
                 mouse-cursor: pointer;
+                arrows: true;
                 clicked => { UiSound.click(); root.picked(index); }
+                step(delta) => { UiSound.click(); root.step(index, delta); }
                 changed has-hover => { if self.has-hover { UiSound.hover(); } }
             }
         }
@@ -389,7 +393,23 @@ component Segmented inherits Rectangle {
 component Select inherits Rectangle {
     in property <[string]> options;
     in property <int> current;
+    // The option the arrow keys point at while the list is open.
+    property <int> highlight: -1;
+    // The list was opened from the keyboard, so the focus goes back to the box when it closes.
+    property <bool> by-key;
     callback picked(int);
+
+    function open-list(by-key: bool) {
+        root.by-key = by-key;
+        root.highlight = by-key ? root.current : -1;
+        list.show();
+    }
+    function close-list() {
+        list.close();
+        if root.by-key {
+            touch.focus-key();
+        }
+    }
     width: 14 * Theme.rem;
     height: 2.25 * Theme.rem;
     background: Theme.bg;
@@ -426,13 +446,49 @@ component Select inherits Rectangle {
 
     touch := Pressable {
         mouse-cursor: pointer;
-        clicked => { list.show(); }
+        arrows: true;
+        clicked => { root.open-list(self.has-focus); }
+        // Up or Down on the closed box opens the list, like the web launcher's drop-downs.
+        step(delta) => { root.open-list(true); }
     }
 
     list := PopupWindow {
         y: root.height + 4px;
         width: root.width;
         height: min(root.options.length * 2.25 * Theme.rem + 8px, 14 * Theme.rem);
+
+        // Up, Down, Home and End move through the list (round at the ends), Enter or Space picks, Escape closes.
+        FocusScope {
+            init => { self.focus(); }
+            key-pressed(event) => {
+                if event.text == Key.DownArrow {
+                    root.highlight = root.highlight + 1 >= root.options.length ? 0 : root.highlight + 1;
+                    return accept;
+                }
+                if event.text == Key.UpArrow {
+                    root.highlight = root.highlight - 1 < 0 ? root.options.length - 1 : root.highlight - 1;
+                    return accept;
+                }
+                if event.text == Key.Home {
+                    root.highlight = 0;
+                    return accept;
+                }
+                if event.text == Key.End {
+                    root.highlight = root.options.length - 1;
+                    return accept;
+                }
+                if (event.text == Key.Return || event.text == " ") && root.highlight >= 0 {
+                    root.picked(root.highlight);
+                    root.close-list();
+                    return accept;
+                }
+                if event.text == Key.Escape || event.text == Key.Tab || event.text == Key.Backtab {
+                    root.close-list();
+                    return accept;
+                }
+                reject
+            }
+        }
 
         Rectangle {
             background: Theme.surface-3;
@@ -452,7 +508,7 @@ component Select inherits Rectangle {
                 for option[index] in root.options: Rectangle {
                     height: 2.25 * Theme.rem;
                     border-radius: 8px;
-                    background: option-touch.has-hover ? Theme.surface : transparent;
+                    background: option-touch.has-hover || index == root.highlight ? Theme.surface : transparent;
 
                     Text {
                         x: 0.625 * Theme.rem;
@@ -659,7 +715,17 @@ component MenuItem inherits Rectangle {
     in property <string> label;
     in property <string> icon;
     in property <bool> active;
+    /// Set when the arrow keys moved to this item: it takes the focus and calls `taken`.
+    in property <bool> wanted;
     callback clicked;
+    callback step(int);
+    callback taken();
+    changed wanted => {
+        if root.wanted {
+            touch.focus-key();
+            root.taken();
+        }
+    }
     height: 2.625 * Theme.rem;
     border-radius: Theme.radius;
     background: root.active ? Theme.surface : transparent;
@@ -696,12 +762,24 @@ component MenuItem inherits Rectangle {
 
     touch := Pressable {
         mouse-cursor: pointer;
+        arrows: true;
         clicked => { root.clicked(); }
+        step(delta) => { root.step(delta); }
     }
 }
 
 export component SettingsPage inherits Rectangle {
     property <bool> data-open;
+    // The menu from top to bottom, as section numbers, for the arrow keys.
+    property <[int]> menu-order: [0, 1, 6, 2, 3, 4, 5];
+    // The menu row the arrow keys just moved to, or -1.
+    property <int> menu-focus: -1;
+
+    // Up and Down in the menu open the next or previous section and move the focus with it (round at the ends).
+    function menu-step(at: int, delta: int) {
+        root.menu-focus = at + delta < 0 ? root.menu-order.length - 1 : at + delta >= root.menu-order.length ? 0 : at + delta;
+        SettingsState.section = root.menu-order[root.menu-focus];
+    }
     property <length> gap: min(3.5 * Theme.rem, max(1.5 * Theme.rem, root.width * 0.04));
 
     init => { SettingsState.refresh(); }
@@ -754,43 +832,64 @@ export component SettingsPage inherits Rectangle {
                     label: "Game";
                     icon: "M6 8h12a4 4 0 0 1 4 4v1a3 3 0 0 1-5.4 1.8L15.5 13h-7l-1.1 1.8A3 3 0 0 1 2 13v-1a4 4 0 0 1 4-4zM8 10v2M7 11h2M16 11h.01M18 10h.01";
                     active: SettingsState.section == 0;
+                    wanted: root.menu-focus == 0;
                     clicked => { SettingsState.section = 0; }
+                    step(delta) => { root.menu-step(0, delta); }
+                    taken => { root.menu-focus = -1; }
                 }
                 MenuItem {
                     label: "Performance";
                     icon: "M13 2 4 14h7l-1 8 9-12h-7Z";
                     active: SettingsState.section == 1;
+                    wanted: root.menu-focus == 1;
                     clicked => { SettingsState.section = 1; }
+                    step(delta) => { root.menu-step(1, delta); }
+                    taken => { root.menu-focus = -1; }
                 }
                 MenuItem {
                     label: "Appearance";
                     icon: "M12 3a9 9 0 1 0 0 18c1.5 0 2-1 1.5-2-.6-1.2.2-2.5 1.6-2.5H17a4 4 0 0 0 4-4c0-5-4-9.5-9-9.5zM7.5 11h.01M10 7.5h.01M14.5 7.5h.01";
                     active: SettingsState.section == 6;
+                    wanted: root.menu-focus == 2;
                     clicked => { SettingsState.section = 6; }
+                    step(delta) => { root.menu-step(2, delta); }
+                    taken => { root.menu-focus = -1; }
                 }
                 MenuItem {
                     label: "Privacy";
                     icon: "M12 3 5 6v5c0 4.5 3 8 7 10 4-2 7-5.5 7-10V6Z";
                     active: SettingsState.section == 2;
+                    wanted: root.menu-focus == 3;
                     clicked => { SettingsState.section = 2; }
+                    step(delta) => { root.menu-step(3, delta); }
+                    taken => { root.menu-focus = -1; }
                 }
                 MenuItem {
                     label: "Updates";
                     icon: "M12 3v12m-5-5 5 5 5-5M4 21h16";
                     active: SettingsState.section == 3;
+                    wanted: root.menu-focus == 4;
                     clicked => { SettingsState.section = 3; }
+                    step(delta) => { root.menu-step(4, delta); }
+                    taken => { root.menu-focus = -1; }
                 }
                 MenuItem {
                     label: "Import";
                     icon: "M4 8h13m-4-4 4 4-4 4M20 16H7m4-4-4 4 4 4";
                     active: SettingsState.section == 4;
+                    wanted: root.menu-focus == 5;
                     clicked => { SettingsState.section = 4; }
+                    step(delta) => { root.menu-step(5, delta); }
+                    taken => { root.menu-focus = -1; }
                 }
                 MenuItem {
                     label: "About";
                     icon: "M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0M12 11v6M12 7h.01";
                     active: SettingsState.section == 5;
+                    wanted: root.menu-focus == 6;
                     clicked => { SettingsState.section = 5; }
+                    step(delta) => { root.menu-step(6, delta); }
+                    taken => { root.menu-focus = -1; }
                 }
             }
 

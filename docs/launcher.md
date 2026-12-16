@@ -724,7 +724,7 @@ Settings → Appearance got two more controls. No new crate: the sounds reuse `m
 
 ## Slint launcher: keyboard (2026-12-15)
 
-Every button, link, tab, row and switch of the Slint launcher is a `Pressable` (`ui/pressable.slint`): a `TouchArea` inside a `FocusScope`, so Tab and Shift+Tab move through them in the order they are drawn, Enter or Space presses the focused one, and a 2px ring in `accent-bright` shows it (only after Tab, like `:focus-visible` in the web launcher; a mouse click does not take the focus). Disabled buttons are skipped. Escape closes the account menu, sign-in, crash, import, Quick setup, version and server dialogs also while one of their buttons has the focus, because each dialog's key handler now wraps the dialog. The window buttons (minimize, maximize, close) stay mouse-only, like a native title bar. Not done: arrow keys inside the Settings menu, segmented controls and dropdown lists, and keeping Tab inside an open dialog.
+Every button, link, tab, row and switch of the Slint launcher is a `Pressable` (`ui/pressable.slint`): a `TouchArea` inside a `FocusScope`, so Tab and Shift+Tab move through them in the order they are drawn, Enter or Space presses the focused one, and a 2px ring in `accent-bright` shows it (only after Tab, like `:focus-visible` in the web launcher; a mouse click does not take the focus). Disabled buttons are skipped. Escape closes the account menu, sign-in, crash, import, Quick setup, version and server dialogs also while one of their buttons has the focus, because each dialog's key handler now wraps the dialog. The window buttons (minimize, maximize, close) stay mouse-only, like a native title bar.
 
 ## Slint launcher: make a theme (2026-12-15)
 
@@ -735,3 +735,15 @@ Save writes an ordinary `.makotheme` (no new format): `theme.json` with `name`, 
 ## Slint launcher: client log dialog (2026-12-16)
 
 Client Log on the Play page opens the log inside the launcher, like the web launcher's dialog: the latest 16 KB of `logs/client.log` (`client_log::tail`, which starts the view on a whole line), read again every second while the dialog is open and kept scrolled to the bottom unless the player scrolled up. One worker thread does the reading (`src/pages/log.rs`): it compares the file's size and change time first and only reads when they changed, and it ends when the dialog closes, so nothing runs while it is shut. Under the log: Open folder (the `logs` folder in the file manager), Copy log (the shown text to the clipboard) and Refresh log. Screenshot state `--page play --state log`.
+
+## Slint launcher: arrow keys and dialog focus (2026-12-16)
+
+- **Arrow keys.** In the Settings menu, Up and Down open the next or previous section and move the focus with it; in a segmented control (Hide / Keep open and the like), the arrows pick the next or previous option. Both go round at the ends. On a closed drop-down (Mods and Packs filters, the long Settings choices), Up or Down opens the list; in the list, Up, Down, Home and End move, Enter or Space picks, Escape or Tab closes it, and the focus goes back to the box. Same as the web launcher's `popover`.
+- **Focus trap.** Every dialog sits in a `FocusTrap` (`ui/pressable.slint`): it takes the focus when the dialog opens, calls the dialog's `escape`, and has an invisible stop before and after the dialog. When Tab reaches the stop after the last control, the focus goes to the first one, and Shift+Tab from the first goes to the last (the Rust side sends the Tab, `src/focus.rs`). The consent question has the trap too but no Escape.
+- **Focus back to the opener.** Each `Pressable` gets a number; pressing one with Enter or Space notes it. When the window's first dialog opens it keeps that number, and when the last dialog closes that button takes the focus again with its ring, like a web `<dialog>`. A dialog opened with the mouse leaves the focus where it was.
+- **Screenshots.** `--keys tab,shift-tab,up,down,left,right,return,space,escape` presses keys (after `--tab N`), for example `--page settings --tab 6 --keys down,down`.
+
+## Slint launcher: release notes (2026-12-16)
+
+The changelog dialog and the Play page's What's new no longer use a hand-written list. They show the notes of the launcher's own GitHub release (`v<version>`): `release_notes::parse` keeps the `#` headings and `-` entries of the release body, drops bold and code marks and link targets, and the trailing pull request numbers. What's new shows the first three entries; the changelog shows them all under their headings and scrolls when long, with an All releases link. The notes are fetched once per version and kept in `release-notes.json` in the launcher config folder (`docs/data-we-send.md` row 18d). Without notes, What's new is hidden. Screenshot states: `--page play --state changelog` (notes of 0.1.31) and `--state no-notes`.
+

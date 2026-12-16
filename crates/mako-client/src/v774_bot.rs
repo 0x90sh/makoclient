@@ -10,11 +10,9 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, anyhow, bail};
 use mako_assets::MinecraftDir;
-use mako_physics_v774::{BlockPhysicsTable, Input, MovePacket, WorldCollider};
+use mako_physics_v774::{BlockPhysicsTable, Input, WorldCollider};
 use mako_protocol::v774::PlayEvent;
-use mako_protocol::v774::play::serverbound::{
-    CLIENT_COMMAND_RESPAWN, ClientCommand, MovePlayerPos, MovePlayerStatusOnly,
-};
+use mako_protocol::v774::play::serverbound::{CLIENT_COMMAND_RESPAWN, ClientCommand};
 use mako_world_v774::{BlockRegistry, Dimension, ItemRegistry, World};
 
 use crate::bot::route::{Frame, Route};
@@ -83,8 +81,6 @@ struct Bot {
     ready_ticks: u32,
     chunks: usize,
     trace: bool,
-    late_confirm: bool,
-    held_echo: Option<(Instant, Outgoing)>,
 }
 
 impl Bot {
@@ -143,15 +139,6 @@ impl Bot {
                 PlayEvent::Health(health) => log::info!("bot recv health {health:?}"),
                 _ => {}
             }
-        }
-        if self.late_confirm
-            && let PlayEvent::Position(sync) = &event
-        {
-            self.outgoing.push(Outgoing::ConfirmTeleport(
-                mako_protocol::v774::play::serverbound::ConfirmTeleport {
-                    teleport_id: sync.teleport_id,
-                },
-            ));
         }
         if let PlayEvent::EntityMotion(motion) = &event {
             self.world.entities.set_velocity(motion);
@@ -281,11 +268,7 @@ pub fn run(target: &Target, route: Option<&Route>, seconds: u64, label: &str) ->
     let data = load_data()?;
     let (options, signing) = v774_join::connect_options(target);
     log::info!("connecting to {}:{}", target.host, target.port);
-    let mut play = v774_join::connect(target, &options)?;
-    let late_confirm = std::env::var("MAKO_BOT_VARIANT").is_ok_and(|v| v == "lateconfirm");
-    if late_confirm {
-        play.confirm_teleports_manually();
-    }
+    let play = v774_join::connect(target, &options)?;
     let sender = play.sender();
     let (tx, rx) = mpsc::channel();
     spawn_network(play, options, signing, tx)?;
@@ -300,8 +283,6 @@ pub fn run(target: &Target, route: Option<&Route>, seconds: u64, label: &str) ->
         ready_ticks: 0,
         chunks: 0,
         trace: false,
-        late_confirm,
-        held_echo: None,
     };
     let trace = std::env::var_os("MAKO_BOT_TICKS").is_some();
     bot.trace = trace;
@@ -335,9 +316,6 @@ pub fn run(target: &Target, route: Option<&Route>, seconds: u64, label: &str) ->
             .world
             .column((at[0].floor() as i32) >> 4, (at[2].floor() as i32) >> 4)
             .is_some();
-        if std::env::var("MAKO_BOT_VARIANT").is_ok_and(|v| v == "joinonly") {
-            continue;
-        }
         // Like the windowed game, tick as soon as the server has placed the player, loaded
         // chunks or not: ticks without chunks still send Client Tick End.
         let _ = loaded;
@@ -396,44 +374,7 @@ pub fn run(target: &Target, route: Option<&Route>, seconds: u64, label: &str) ->
 }
 
 fn flush(bot: &mut Bot, sender: &mako_protocol::v774::PlaySender) -> Result<()> {
-    let variant = std::env::var("MAKO_BOT_VARIANT").unwrap_or_default();
-    if let Some((due, _)) = &bot.held_echo
-        && Instant::now() >= *due
-        && let Some((_, packet)) = bot.held_echo.take()
-    {
-        packet
-            .send(sender)
-            .map_err(|error| anyhow!("cannot send a packet: {error}"))?;
-    }
     for packet in bot.outgoing.drain(..) {
-        let packet = match (variant.as_str(), packet) {
-            ("noecho" | "joinonly", Outgoing::Move(MovePacket::PosRot(_))) => continue,
-            ("echopos", Outgoing::Move(MovePacket::PosRot(echo))) => {
-                Outgoing::Move(MovePacket::Pos(MovePlayerPos {
-                    x: echo.x,
-                    y: echo.y,
-                    z: echo.z,
-                    flags: echo.flags,
-                }))
-            }
-            ("echostatus", Outgoing::Move(MovePacket::PosRot(echo))) => {
-                Outgoing::Move(MovePacket::StatusOnly(MovePlayerStatusOnly {
-                    flags: echo.flags,
-                }))
-            }
-            ("echodelay", Outgoing::Move(MovePacket::PosRot(echo))) => {
-                bot.held_echo = Some((
-                    Instant::now() + Duration::from_secs(2),
-                    Outgoing::Move(MovePacket::PosRot(echo)),
-                ));
-                continue;
-            }
-            ("groundecho", Outgoing::Move(MovePacket::PosRot(mut echo))) => {
-                echo.flags = 1;
-                Outgoing::Move(MovePacket::PosRot(echo))
-            }
-            (_, packet) => packet,
-        };
         packet
             .send(sender)
             .map_err(|error| anyhow!("cannot send a packet: {error}"))?;

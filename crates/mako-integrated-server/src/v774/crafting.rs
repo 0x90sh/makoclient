@@ -10,7 +10,9 @@ use mako_world_v774::inventory::{
 };
 use mako_world_v774::{InventoryState, ItemRegistry};
 
-use super::recipes::RecipeBook;
+use mako_protocol::v774::recipe_book::RecipeDisplay;
+
+use super::recipes::{GridFill, RecipeBook};
 
 pub const MODE_PICKUP: i32 = 0;
 pub const MODE_QUICK_MOVE: i32 = 1;
@@ -28,6 +30,13 @@ struct Table {
     id: i32,
     state_id: i32,
     slots: Vec<Slot>,
+}
+
+/// What a recipe book click did: the menu slots that changed, and the recipe
+/// to show as a ghost when the inventory could not fill the grid.
+pub struct PlaceOutcome {
+    pub changes: Vec<usize>,
+    pub ghost: Option<RecipeDisplay>,
 }
 
 /// The open crafting menu, the player's own or a crafting table.
@@ -342,6 +351,134 @@ impl Menu<'_> {
     }
 }
 
+/// The items of one kind in the player's storage.
+struct Kind {
+    template: Slot,
+    available: i32,
+    used: i32,
+}
+
+impl Menu<'_> {
+    /// Moves everything out of the grid back to the inventory. False when
+    /// something did not fit and stays in the grid.
+    fn clear_grid(&mut self, items: &ItemRegistry, changes: &mut Vec<usize>) -> bool {
+        let order = self.inventory_order();
+        for slot in self.grid() {
+            let stack = self.get(slot).clone();
+            if stack.is_empty() {
+                continue;
+            }
+            let rest = self.insert(&order, stack, items, changes);
+            *self.get_mut(slot) = rest;
+            note(changes, slot);
+        }
+        self.grid().all(|slot| self.get(slot).is_empty())
+    }
+
+    fn kinds(&self) -> Vec<Kind> {
+        let mut kinds: Vec<Kind> = Vec::new();
+        for slot in self.inventory_order() {
+            let stack = self.get(slot);
+            if stack.is_empty() {
+                continue;
+            }
+            match kinds.iter_mut().find(|k| same_kind(&k.template, stack)) {
+                Some(kind) => kind.available += stack.count,
+                None => kinds.push(Kind {
+                    template: Slot {
+                        count: 1,
+                        ..stack.clone()
+                    },
+                    available: stack.count,
+                    used: 0,
+                }),
+            }
+        }
+        kinds
+    }
+
+    /// Fills the grid for a recipe book click: one set of ingredients, or the
+    /// most sets the inventory and the stack sizes allow. False when the
+    /// inventory lacks an ingredient; the grid is then empty.
+    fn place(
+        &mut self,
+        placement: &GridFill,
+        make_all: bool,
+        recipes: &RecipeBook,
+        items: &ItemRegistry,
+        changes: &mut Vec<usize>,
+    ) -> bool {
+        let width = self.grid_width();
+        if !placement.fits(width) {
+            return false;
+        }
+        let cleared = self.clear_grid(items, changes);
+        let mut kinds = self.kinds();
+        let mut chosen: Vec<(usize, usize)> = Vec::new();
+        let mut complete = cleared;
+        for (index, cell) in placement.cells.iter().enumerate() {
+            let Some(accepted) = cell else {
+                continue;
+            };
+            let found = kinds.iter().position(|kind| {
+                kind.used < kind.available && accepted.binary_search(&kind.template.item_id).is_ok()
+            });
+            let Some(kind) = found else {
+                complete = false;
+                break;
+            };
+            kinds[kind].used += 1;
+            let slot = 1 + placement.cell(index, width);
+            chosen.push((slot, kind));
+        }
+        if !complete {
+            self.refresh_result(recipes, changes);
+            return false;
+        }
+        let sets = if make_all {
+            let by_supply = kinds
+                .iter()
+                .filter(|kind| kind.used > 0)
+                .map(|kind| kind.available / kind.used);
+            let by_stack = chosen
+                .iter()
+                .map(|&(_, kind)| max_stack_size(items, kinds[kind].template.item_id));
+            by_supply.chain(by_stack).min().unwrap_or(1).max(1)
+        } else {
+            1
+        };
+        let order = self.inventory_order();
+        for kind in &kinds {
+            let mut owed = kind.used * sets;
+            for &slot in &order {
+                if owed == 0 {
+                    break;
+                }
+                let held = self.get_mut(slot);
+                if held.is_empty() || !same_kind(held, &kind.template) {
+                    continue;
+                }
+                let taken = held.count.min(owed);
+                held.count -= taken;
+                owed -= taken;
+                if held.is_empty() {
+                    *held = Slot::empty();
+                }
+                note(changes, slot);
+            }
+        }
+        for (slot, kind) in chosen {
+            *self.get_mut(slot) = Slot {
+                count: sets,
+                ..kinds[kind].template.clone()
+            };
+            note(changes, slot);
+        }
+        self.refresh_result(recipes, changes);
+        true
+    }
+}
+
 fn remainder_of(items: &ItemRegistry, item_id: i32) -> Option<i32> {
     let id = u16::try_from(item_id).ok()?;
     items.use_remainder(id).map(i32::from)
@@ -436,6 +573,29 @@ impl Crafting {
             MODE_QUICK_MOVE => menu.quick_move(slot, recipes, items),
             _ => Vec::new(),
         }
+    }
+
+    /// Fills the grid with the recipe the book showed under `display_id`.
+    /// `None` when the recipe is unknown or does not fit this grid.
+    pub fn place_recipe(
+        &mut self,
+        inventory: &mut InventoryState,
+        recipes: &RecipeBook,
+        items: &ItemRegistry,
+        display_id: i32,
+        make_all: bool,
+    ) -> Option<PlaceOutcome> {
+        let (placement, display) = recipes.placement(display_id)?;
+        let mut menu = self.menu(inventory);
+        if !placement.fits(menu.grid_width()) {
+            return None;
+        }
+        let mut changes = Vec::new();
+        let placed = menu.place(&placement, make_all, recipes, items, &mut changes);
+        Some(PlaceOutcome {
+            changes,
+            ghost: (!placed).then(|| display.clone()),
+        })
     }
 
     /// Closes the open menu: the grid and the cursor stack go back to the
@@ -649,6 +809,118 @@ mod tests {
         assert!(
             f.grid(0).is_empty(),
             "dyeing a box its own colour does nothing"
+        );
+    }
+
+    fn fill(f: &mut Fixture, display_id: i32, make_all: bool) -> PlaceOutcome {
+        f.crafting
+            .place_recipe(&mut f.inventory, &f.recipes, &f.items, display_id, make_all)
+            .unwrap()
+    }
+
+    #[test]
+    fn a_book_click_fills_a_shaped_recipe_from_the_inventory() {
+        let mut f = Fixture::new();
+        f.inventory.player_slots[36] = f.stack("minecraft:oak_planks", 5);
+        f.inventory.player_slots[10] = f.stack("minecraft:oak_planks", 3);
+        let outcome = fill(&mut f, 1, false);
+        assert!(outcome.ghost.is_none());
+        assert_eq!(f.grid(1), f.stack("minecraft:oak_planks", 1));
+        assert_eq!(f.grid(4), f.stack("minecraft:oak_planks", 1));
+        assert_eq!(f.grid(0), f.stack("minecraft:stick", 4));
+        assert_eq!(f.total_in_storage("minecraft:oak_planks"), 6);
+        for slot in [0, 1, 4] {
+            assert!(outcome.changes.contains(&slot), "slot {slot}");
+        }
+    }
+
+    #[test]
+    fn shift_clicking_a_recipe_fills_as_many_sets_as_there_are() {
+        let mut f = Fixture::new();
+        f.inventory.player_slots[36] = f.stack("minecraft:oak_planks", 5);
+        f.inventory.player_slots[10] = f.stack("minecraft:oak_planks", 3);
+        fill(&mut f, 1, true);
+        assert_eq!(f.grid(1), f.stack("minecraft:oak_planks", 4));
+        assert_eq!(f.grid(4), f.stack("minecraft:oak_planks", 4));
+        assert_eq!(f.total_in_storage("minecraft:oak_planks"), 0);
+    }
+
+    #[test]
+    fn a_full_set_is_capped_by_the_stack_size() {
+        let mut f = Fixture::new();
+        f.inventory.player_slots[36] = f.stack("minecraft:milk_bucket", 1);
+        for (slot, name) in [
+            (37, "minecraft:sugar"),
+            (38, "minecraft:wheat"),
+            (39, "minecraft:egg"),
+        ] {
+            f.inventory.player_slots[slot] = f.stack(name, 64);
+        }
+        let outcome = fill(&mut f, 0, true);
+        assert!(
+            outcome.ghost.is_some(),
+            "one bucket is not enough for three"
+        );
+        f.inventory.player_slots[36] = f.stack("minecraft:milk_bucket", 1);
+        f.inventory.player_slots[40] = f.stack("minecraft:milk_bucket", 1);
+        f.inventory.player_slots[41] = f.stack("minecraft:milk_bucket", 1);
+        f.inventory.player_slots[42] = f.stack("minecraft:milk_bucket", 1);
+        let outcome = fill(&mut f, 0, true);
+        assert!(outcome.ghost.is_none());
+        assert_eq!(f.grid(1), f.stack("minecraft:milk_bucket", 1));
+        assert_eq!(f.grid(5), f.stack("minecraft:egg", 1));
+        assert_eq!(f.grid(0), f.stack("minecraft:cake", 1));
+    }
+
+    #[test]
+    fn a_book_click_without_the_ingredients_clears_the_grid_and_asks_for_a_ghost() {
+        let mut f = Fixture::new();
+        f.put_grid(&[(5, f.stack("minecraft:oak_planks", 1))]);
+        let outcome = fill(&mut f, 1, false);
+        assert!(matches!(
+            outcome.ghost,
+            Some(RecipeDisplay::Shaped {
+                width: 1,
+                height: 2,
+                ..
+            })
+        ));
+        assert!(f.grid(5).is_empty() && f.grid(0).is_empty());
+        assert_eq!(f.total_in_storage("minecraft:oak_planks"), 1);
+    }
+
+    #[test]
+    fn a_book_click_returns_the_old_grid_before_filling() {
+        let mut f = Fixture::new();
+        f.inventory.player_slots[36] = f.stack("minecraft:oak_planks", 2);
+        f.put_grid(&[(9, f.stack("minecraft:oak_planks", 3))]);
+        fill(&mut f, 1, false);
+        assert!(f.grid(9).is_empty());
+        assert_eq!(f.total_in_storage("minecraft:oak_planks"), 3);
+        assert_eq!(f.grid(0), f.stack("minecraft:stick", 4));
+    }
+
+    #[test]
+    fn shapeless_recipes_fill_the_first_cells_and_big_ones_do_not_fit_the_player_grid() {
+        let mut f = Fixture::new();
+        f.inventory.player_slots[36] = f.stack("minecraft:oak_planks", 1);
+        fill(&mut f, 3, false);
+        assert_eq!(f.grid(1), f.stack("minecraft:oak_planks", 1));
+        assert_eq!(f.grid(0), f.stack("minecraft:stick", 2));
+
+        let mut player = Crafting::default();
+        let mut inventory = InventoryState::default();
+        assert!(
+            player
+                .place_recipe(&mut inventory, &f.recipes, &f.items, 0, false)
+                .is_none(),
+            "a three by three recipe needs a table"
+        );
+        assert!(
+            player
+                .place_recipe(&mut inventory, &f.recipes, &f.items, 99, false)
+                .is_none(),
+            "unknown recipe"
         );
     }
 }

@@ -164,6 +164,7 @@ mod v774_overlay;
 mod v774_particles;
 mod v774_pause;
 pub mod v774_player;
+mod v774_recipe_book;
 mod v774_server_hud;
 mod v774_settings;
 mod v774_shell;

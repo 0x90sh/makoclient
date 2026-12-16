@@ -26,6 +26,7 @@ use super::nbt::Nbt;
 use super::play::MAX_CHAT_COMMAND_CHARS;
 use super::play::clientbound::{self as play_cb, Login, PlayPacket, SyncPosition};
 use super::play::serverbound as play_sb;
+use super::recipe_book::clientbound as recipe_book_cb;
 use super::slot::clientbound as slot_cb;
 use crate::client::{Reader, SessionJoin, Writer, start_encryption};
 use crate::codec::{read_string, write_string};
@@ -295,7 +296,7 @@ impl ConfiguredSession {
         Ok(PlaySession {
             session: self,
             positioned: false,
-            manual_teleport_confirm: false,
+            caller_replies: false,
             loaded: false,
             chat: SharedChat::new(ChatState {
                 signer,
@@ -369,6 +370,10 @@ pub enum PlayEvent {
     ClearTitles(hud_cb::ClearTitles),
     DamageEvent(Box<hud_cb::DamageEvent>),
     DeclareRecipes(Box<containers_cb::DeclareRecipes>),
+    RecipeBookAdd(Box<recipe_book_cb::RecipeBookAdd>),
+    RecipeBookRemove(recipe_book_cb::RecipeBookRemove),
+    RecipeBookSettings(recipe_book_cb::RecipeBookSettings),
+    PlaceGhostRecipe(Box<recipe_book_cb::PlaceGhostRecipe>),
     DeleteChat(hud_cb::DeleteChat),
     DisguisedChat(Box<hud_cb::DisguisedChat>),
     InitializeBorder(Box<hud_cb::InitializeBorder>),
@@ -428,6 +433,9 @@ pub enum PlayEvent {
     TrackedWaypoint(Box<play_cb::TrackedWaypoint>),
     MapItemData(Box<play_cb::MapItemData>),
     Reconfigured,
+    /// A Ping the caller must answer with a Pong, in order with its other packets (only
+    /// after `reply_from_caller`).
+    Ping(i32),
     Other(i32),
 }
 
@@ -466,8 +474,9 @@ pub struct PlaySession {
     session: ConfiguredSession,
     positioned: bool,
     loaded: bool,
-    /// The caller sends Confirm Teleportation itself, in step with its movement packets.
-    manual_teleport_confirm: bool,
+    /// The caller answers Ping and Confirm Teleportation itself, in step with the packets it
+    /// sends from its game loop, like the vanilla client does on its main thread.
+    caller_replies: bool,
     chat: SharedChat,
 }
 
@@ -480,9 +489,12 @@ fn now_ms() -> Result<i64> {
 }
 
 impl PlaySession {
-    /// Stops `next_event` from confirming teleports; the caller sends the packet.
-    pub fn confirm_teleports_manually(&mut self) {
-        self.manual_teleport_confirm = true;
+    /// Makes the caller send Confirm Teleportation (after a Position event) and Pong (after a
+    /// Ping event) itself. Servers that track the player with transactions (GrimAC) expect the
+    /// teleport confirmation and the position echo between the Pongs that surround the
+    /// teleport, which only holds when everything is answered in packet order.
+    pub fn reply_from_caller(&mut self) {
+        self.caller_replies = true;
     }
 
     pub fn configured(&self) -> &ConfiguredSession {
@@ -574,7 +586,7 @@ impl PlaySession {
                 PlayEvent::Joined(login)
             }
             PlayPacket::SyncPosition(sync) => {
-                if !self.manual_teleport_confirm {
+                if !self.caller_replies {
                     status::send(
                         &mut io.writer,
                         &io.codec,
@@ -590,6 +602,7 @@ impl PlaySession {
                 status::send(&mut io.writer, &io.codec, &play_sb::KeepAlive { id: k.id })?;
                 PlayEvent::Other(play_cb::KeepAlive::ID)
             }
+            PlayPacket::Ping(p) if self.caller_replies => PlayEvent::Ping(p.id),
             PlayPacket::Ping(p) => {
                 status::send(&mut io.writer, &io.codec, &play_sb::Pong { id: p.id })?;
                 PlayEvent::Other(play_cb::Ping::ID)
@@ -677,6 +690,10 @@ impl PlaySession {
             PlayPacket::ClearTitles(c) => PlayEvent::ClearTitles(c),
             PlayPacket::DamageEvent(d) => PlayEvent::DamageEvent(d),
             PlayPacket::DeclareRecipes(r) => PlayEvent::DeclareRecipes(r),
+            PlayPacket::RecipeBookAdd(r) => PlayEvent::RecipeBookAdd(r),
+            PlayPacket::RecipeBookRemove(r) => PlayEvent::RecipeBookRemove(r),
+            PlayPacket::RecipeBookSettings(r) => PlayEvent::RecipeBookSettings(r),
+            PlayPacket::PlaceGhostRecipe(r) => PlayEvent::PlaceGhostRecipe(r),
             PlayPacket::DeleteChat(mut d) => {
                 if let Some(sig) = self.chat.lock().signatures.resolve(&d.signature) {
                     d.signature = PackedSignature::Full(Box::new(sig));

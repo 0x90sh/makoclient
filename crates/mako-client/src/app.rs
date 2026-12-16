@@ -7111,15 +7111,19 @@ impl App {
             }
         }
         for moving in self.world.moving.iter() {
+            let [x, y, z] = moving.position(t);
+            let pos = Vec3::new(x + 0.5, y, z + 0.5);
+            let at = view.rel(pos.as_dvec3());
+            let lamp = lighting.at(&self.world, pos + Vec3::splat(0.5));
+            if let Some(held) = self.item_icons.block_model(moving.state) {
+                mesh.block_cube(at, &held, 1.0, lamp, 0.0);
+                continue;
+            }
             let mut worn = Worn::plain(moving.state.id());
             worn.damage = i16::from(moving.state.meta());
             let Some(held) = self.item_icons.held(&worn) else {
                 continue;
             };
-            let [x, y, z] = moving.position(t);
-            let pos = Vec3::new(x + 0.5, y, z + 0.5);
-            let at = view.rel(pos.as_dvec3());
-            let lamp = lighting.at(&self.world, pos + Vec3::splat(0.5));
             mesh.block_cube(at, &held, MOVING_BLOCK_SIZE, lamp, 0.0);
         }
     }

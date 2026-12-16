@@ -1,6 +1,6 @@
 import { Theme, ThemeArt, ThemeParticles, ParticleShape } from "../theme.slint";
 import { ParticleLayer } from "../particles.slint";
-import { Pressable } from "../pressable.slint";
+import { Pressable, FocusTrap } from "../pressable.slint";
 import { ChangelogState } from "../changelog.slint";
 
 export enum LaunchPhase { idle, starting, running }
@@ -551,16 +551,10 @@ component VersionDialog inherits Rectangle {
         clicked => { root.close(); }
     }
 
-    FocusScope {
-        focus-on-click: false;
-        key-pressed(event) => {
-            if event.text == Key.Escape {
-                root.close();
-                return accept;
-            }
-            reject
+    FocusTrap {
+        escape => {
+            root.close();
         }
-        init => { self.focus(); }
 
         panel := Rectangle {
             property <length> inner: self.width - 4 * Theme.rem;
@@ -884,11 +878,12 @@ export component PlayPage inherits Rectangle {
             }
         }
 
-        Rectangle {
+        if ChangelogState.highlights.length > 0: Rectangle {
             height: 1.5 * Theme.rem;
         }
 
-        Rectangle {
+        // The first entries of this version's release notes; left out when there are none.
+        if ChangelogState.highlights.length > 0: Rectangle {
             height: 1.0 * Theme.rem + 1.5 * Theme.rem + 0.75 * Theme.rem + 5.25 * Theme.rem + 1.125 * Theme.rem + 2px;
             background: Theme.surface;
             border-radius: Theme.radius-lg;
@@ -925,13 +920,31 @@ export component PlayPage inherits Rectangle {
                 border-width: 1px;
                 border-color: Theme.edge;
 
-                Text {
-                    text: "Coming soon";
-                    color: Theme.soft;
-                    font-size: Theme.rem;
-                    font-weight: Theme.semibold;
-                    horizontal-alignment: center;
-                    vertical-alignment: center;
+                VerticalLayout {
+                    padding-left: Theme.rem;
+                    padding-right: Theme.rem;
+                    alignment: center;
+                    spacing: 0.375 * Theme.rem;
+
+                    for line in ChangelogState.highlights: HorizontalLayout {
+                        spacing: 0.75 * Theme.rem;
+
+                        Rectangle {
+                            width: 6px;
+                            Rectangle {
+                                y: (parent.height - self.height) / 2;
+                                height: 6px;
+                                background: Theme.accent;
+                            }
+                        }
+                        Text {
+                            text: line;
+                            color: Theme.soft;
+                            font-size: 0.875 * Theme.rem;
+                            overflow: elide;
+                            vertical-alignment: center;
+                        }
+                    }
                 }
             }
         }

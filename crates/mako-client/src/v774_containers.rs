@@ -75,7 +75,7 @@ const BEACON_TIERS: [&[usize]; 3] = [&[0, 1], &[2, 3], &[4]];
 const REGENERATION: usize = 5;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Background {
+pub(crate) enum Background {
     Generic54,
     ShulkerBox,
     Dispenser,
@@ -93,30 +93,36 @@ enum Background {
     Smithing,
     CartographyTable,
     Stonecutter,
+    Inventory,
+    CraftingTable,
+    RecipeBook,
 }
 
-const BACKGROUNDS: [&str; 17] = [
-    "generic_54",
-    "shulker_box",
-    "dispenser",
-    "crafter",
-    "hopper",
-    "furnace",
-    "blast_furnace",
-    "smoker",
-    "anvil",
-    "beacon",
-    "brewing_stand",
-    "enchanting_table",
-    "grindstone",
-    "loom",
-    "smithing",
-    "cartography_table",
-    "stonecutter",
+const BACKGROUNDS: [&str; 20] = [
+    "container/generic_54",
+    "container/shulker_box",
+    "container/dispenser",
+    "container/crafter",
+    "container/hopper",
+    "container/furnace",
+    "container/blast_furnace",
+    "container/smoker",
+    "container/anvil",
+    "container/beacon",
+    "container/brewing_stand",
+    "container/enchanting_table",
+    "container/grindstone",
+    "container/loom",
+    "container/smithing",
+    "container/cartography_table",
+    "container/stonecutter",
+    "container/inventory",
+    "container/crafting_table",
+    "recipe_book",
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Sprite {
+pub(crate) enum Sprite {
     FurnaceLit,
     FurnaceBurn,
     BlastFurnaceLit,
@@ -157,53 +163,89 @@ enum Sprite {
     BeaconCancel,
     HighlightBack,
     HighlightFront,
+    BookTab,
+    BookTabSelected,
+    BookButton,
+    BookButtonHighlighted,
+    BookFilterOn,
+    BookFilterOnHighlighted,
+    BookFilterOff,
+    BookFilterOffHighlighted,
+    BookForward,
+    BookForwardHighlighted,
+    BookBackward,
+    BookBackwardHighlighted,
+    BookSlotCraftable,
+    BookSlotUncraftable,
 }
 
-const SPRITES: [(&str, u32, u32); 40] = [
-    ("furnace/lit_progress", 14, 14),
-    ("furnace/burn_progress", 24, 16),
-    ("blast_furnace/lit_progress", 14, 14),
-    ("blast_furnace/burn_progress", 24, 16),
-    ("smoker/lit_progress", 14, 14),
-    ("smoker/burn_progress", 24, 16),
-    ("brewing_stand/fuel_length", 18, 4),
-    ("brewing_stand/brew_progress", 9, 28),
-    ("brewing_stand/bubbles", 12, 29),
-    ("anvil/text_field", 110, 16),
-    ("anvil/text_field_disabled", 110, 16),
-    ("anvil/error", 28, 21),
-    ("grindstone/error", 28, 21),
-    ("smithing/error", 28, 21),
-    ("enchanting_table/enchantment_slot", 108, 19),
-    ("enchanting_table/enchantment_slot_disabled", 108, 19),
-    ("enchanting_table/enchantment_slot_highlighted", 108, 19),
-    ("enchanting_table/level_1", 16, 16),
-    ("enchanting_table/level_2", 16, 16),
-    ("enchanting_table/level_3", 16, 16),
-    ("enchanting_table/level_1_disabled", 16, 16),
-    ("enchanting_table/level_2_disabled", 16, 16),
-    ("enchanting_table/level_3_disabled", 16, 16),
-    ("stonecutter/recipe", 16, 18),
-    ("stonecutter/recipe_selected", 16, 18),
-    ("stonecutter/recipe_highlighted", 16, 18),
-    ("stonecutter/scroller", 12, 15),
-    ("stonecutter/scroller_disabled", 12, 15),
-    ("loom/scroller_disabled", 12, 15),
-    ("crafter/disabled_slot", 18, 18),
-    ("crafter/powered_redstone", 16, 16),
-    ("crafter/unpowered_redstone", 16, 16),
-    ("beacon/button", 22, 22),
-    ("beacon/button_selected", 22, 22),
-    ("beacon/button_highlighted", 22, 22),
-    ("beacon/button_disabled", 22, 22),
-    ("beacon/confirm", 18, 18),
-    ("beacon/cancel", 18, 18),
-    ("slot_highlight_back", 24, 24),
-    ("slot_highlight_front", 24, 24),
+const SPRITES: [(&str, u32, u32); 54] = [
+    ("container/furnace/lit_progress", 14, 14),
+    ("container/furnace/burn_progress", 24, 16),
+    ("container/blast_furnace/lit_progress", 14, 14),
+    ("container/blast_furnace/burn_progress", 24, 16),
+    ("container/smoker/lit_progress", 14, 14),
+    ("container/smoker/burn_progress", 24, 16),
+    ("container/brewing_stand/fuel_length", 18, 4),
+    ("container/brewing_stand/brew_progress", 9, 28),
+    ("container/brewing_stand/bubbles", 12, 29),
+    ("container/anvil/text_field", 110, 16),
+    ("container/anvil/text_field_disabled", 110, 16),
+    ("container/anvil/error", 28, 21),
+    ("container/grindstone/error", 28, 21),
+    ("container/smithing/error", 28, 21),
+    ("container/enchanting_table/enchantment_slot", 108, 19),
+    (
+        "container/enchanting_table/enchantment_slot_disabled",
+        108,
+        19,
+    ),
+    (
+        "container/enchanting_table/enchantment_slot_highlighted",
+        108,
+        19,
+    ),
+    ("container/enchanting_table/level_1", 16, 16),
+    ("container/enchanting_table/level_2", 16, 16),
+    ("container/enchanting_table/level_3", 16, 16),
+    ("container/enchanting_table/level_1_disabled", 16, 16),
+    ("container/enchanting_table/level_2_disabled", 16, 16),
+    ("container/enchanting_table/level_3_disabled", 16, 16),
+    ("container/stonecutter/recipe", 16, 18),
+    ("container/stonecutter/recipe_selected", 16, 18),
+    ("container/stonecutter/recipe_highlighted", 16, 18),
+    ("container/stonecutter/scroller", 12, 15),
+    ("container/stonecutter/scroller_disabled", 12, 15),
+    ("container/loom/scroller_disabled", 12, 15),
+    ("container/crafter/disabled_slot", 18, 18),
+    ("container/crafter/powered_redstone", 16, 16),
+    ("container/crafter/unpowered_redstone", 16, 16),
+    ("container/beacon/button", 22, 22),
+    ("container/beacon/button_selected", 22, 22),
+    ("container/beacon/button_highlighted", 22, 22),
+    ("container/beacon/button_disabled", 22, 22),
+    ("container/beacon/confirm", 18, 18),
+    ("container/beacon/cancel", 18, 18),
+    ("container/slot_highlight_back", 24, 24),
+    ("container/slot_highlight_front", 24, 24),
+    ("recipe_book/tab", 35, 27),
+    ("recipe_book/tab_selected", 35, 27),
+    ("recipe_book/button", 20, 18),
+    ("recipe_book/button_highlighted", 20, 18),
+    ("recipe_book/filter_enabled", 26, 16),
+    ("recipe_book/filter_enabled_highlighted", 26, 16),
+    ("recipe_book/filter_disabled", 26, 16),
+    ("recipe_book/filter_disabled_highlighted", 26, 16),
+    ("recipe_book/page_forward", 12, 17),
+    ("recipe_book/page_forward_highlighted", 12, 17),
+    ("recipe_book/page_backward", 12, 17),
+    ("recipe_book/page_backward_highlighted", 12, 17),
+    ("recipe_book/slot_craftable", 25, 25),
+    ("recipe_book/slot_uncraftable", 25, 25),
 ];
 
-const CONTAINER_TEXTURES: &str = "assets/minecraft/textures/gui/container/";
-const CONTAINER_SPRITES: &str = "assets/minecraft/textures/gui/sprites/container/";
+const GUI_TEXTURES: &str = "assets/minecraft/textures/gui/";
+const GUI_SPRITES: &str = "assets/minecraft/textures/gui/sprites/";
 
 /// The atlas cell of every background sheet, left to right, four per row.
 fn sheet_origin(index: usize) -> (u32, u32) {
@@ -273,7 +315,7 @@ impl ContainerTextures {
             }
         };
         for (index, name) in BACKGROUNDS.iter().enumerate() {
-            let path = format!("{CONTAINER_TEXTURES}{name}.png");
+            let path = format!("{GUI_TEXTURES}{name}.png");
             if let Some(image) = read(&path, SHEET, SHEET) {
                 let (x, y) = sheet_origin(index);
                 textures.sheets[index] = Some([x as f32, y as f32, 0.0, 0.0]);
@@ -285,7 +327,7 @@ impl ContainerTextures {
             let Some((x, y)) = origin else {
                 continue;
             };
-            let path = format!("{CONTAINER_SPRITES}{name}.png");
+            let path = format!("{GUI_SPRITES}{name}.png");
             if let Some(image) = read(&path, w, h) {
                 textures.sprites[index] = Some([x as f32, y as f32, w as f32, h as f32]);
                 textures.uploads.push((x, y, image));
@@ -307,12 +349,72 @@ impl ContainerTextures {
         }
     }
 
-    fn sheet(&self, background: Background) -> Option<[f32; 4]> {
+    pub(crate) fn sheet(&self, background: Background) -> Option<[f32; 4]> {
         self.sheets[background as usize]
     }
 
-    fn sprite(&self, sprite: Sprite) -> Option<[f32; 4]> {
+    pub(crate) fn sprite(&self, sprite: Sprite) -> Option<[f32; 4]> {
         self.sprites[sprite as usize]
+    }
+
+    /// Draws the inventory or crafting table background at `origin`. False
+    /// when the jar has no such texture.
+    pub(crate) fn draw_crafting_sheet(&self, ui: &mut Ui, table: bool, origin: (f32, f32)) -> bool {
+        let background = if table {
+            Background::CraftingTable
+        } else {
+            Background::Inventory
+        };
+        let Some([u, v, _, _]) = self.sheet(background) else {
+            return false;
+        };
+        ui.sprite(
+            origin.0,
+            origin.1,
+            176.0,
+            166.0,
+            [u, v, 176.0, 166.0],
+            rgb(WHITE),
+        );
+        true
+    }
+
+    /// An item in a slot of the sheet backgrounds, with the vanilla hover
+    /// highlight around it. `(x, y)` is the item's corner.
+    pub(crate) fn draw_slot(&self, ui: &mut Ui, x: f32, y: f32, icon: SlotIcon, hovered: bool) {
+        if hovered && let Some(src) = self.sprite(Sprite::HighlightBack) {
+            ui.sprite(x - 4.0, y - 4.0, 24.0, 24.0, src, rgb(WHITE));
+        }
+        draw_item(ui, x, y, icon);
+        if hovered {
+            match self.sprite(Sprite::HighlightFront) {
+                Some(src) => ui.sprite(x - 4.0, y - 4.0, 24.0, 24.0, src, rgb(WHITE)),
+                None => ui.rect(x, y, CELL, CELL, rgba(WHITE, 0.5), 0.0),
+            }
+        }
+    }
+
+    /// The dark text of the crafting screens.
+    pub(crate) fn draw_crafting_labels(
+        ui: &mut Ui,
+        table: bool,
+        origin: (f32, f32),
+        language: &HashMap<String, String>,
+    ) {
+        let text = |key: &str, fallback: &'static str| -> String {
+            language
+                .get(key)
+                .cloned()
+                .unwrap_or_else(|| fallback.into())
+        };
+        let crafting = text("container.crafting", "Crafting");
+        if table {
+            label(ui, origin.0 + 28.0, origin.1 + 6.0, &crafting, TEXT, false);
+            let inventory = text("container.inventory", "Inventory");
+            label(ui, origin.0 + 8.0, origin.1 + 72.0, &inventory, TEXT, false);
+        } else {
+            label(ui, origin.0 + 97.0, origin.1 + 8.0, &crafting, TEXT, false);
+        }
     }
 }
 
@@ -558,7 +660,7 @@ fn translate(language: &HashMap<String, String>, key: &str, fallback: &str) -> S
         .unwrap_or_else(|| fallback.to_string())
 }
 
-fn item_label(
+pub(crate) fn item_label(
     item_id: i32,
     lookups: &RegistryLookups,
     items: &ItemRegistry,
@@ -1720,7 +1822,7 @@ fn digits(value: i32, buf: &mut [u8; 12]) -> &str {
     std::str::from_utf8(&buf[i..]).unwrap_or("")
 }
 
-fn draw_item(ui: &mut Ui, x: f32, y: f32, icon: SlotIcon) {
+pub(crate) fn draw_item(ui: &mut Ui, x: f32, y: f32, icon: SlotIcon) {
     if icon.is_empty() {
         return;
     }
@@ -1748,7 +1850,7 @@ fn draw_item(ui: &mut Ui, x: f32, y: f32, icon: SlotIcon) {
 }
 
 /// Text placed like the vanilla font: `y` is the top of a 7 pixel cap.
-fn label(ui: &mut Ui, x: f32, y: f32, text: &str, color: u32, shadow: bool) {
+pub(crate) fn label(ui: &mut Ui, x: f32, y: f32, text: &str, color: u32, shadow: bool) {
     let top = y + 3.5 - ui.cap_middle(0.0, TEXT_SIZE, Weight::Regular);
     if shadow {
         let dark = (color & 0xfcfcfc) >> 2;

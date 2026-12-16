@@ -61,6 +61,10 @@ jobs:
           done
           target/debug/mako-launcher-slint --screenshot shots/play-focus.png --page play --state signed-in --tab 7
           target/debug/mako-launcher-slint --screenshot shots/crash-dialog-focus.png --page play --state crash-dialog --tab 1
+          target/debug/mako-launcher-slint --screenshot shots/settings-menu-arrows.png --page settings --tab 6 --keys down,down
+          target/debug/mako-launcher-slint --screenshot shots/mods-dropdown-keys.png --page mods --tab 8 --keys down,down
+          target/debug/mako-launcher-slint --screenshot shots/changelog-trap.png --page play --state signed-in --tab 11 --keys return,shift-tab
+          target/debug/mako-launcher-slint --screenshot shots/changelog-focus-back.png --page play --state signed-in --tab 11 --keys return,escape
           for state in themed-petals themed-snow themed-stars themed-lilies themed-bubbles themed-video; do
             target/debug/mako-launcher-slint --screenshot "shots/play-$state.png" --page play --state "$state"
           done
