@@ -82,6 +82,54 @@ fn open_frame(app: &AppWindow, pixels: slint::SharedPixelBuffer<slint::Rgba8Pixe
     state.set_frame_open(true);
 }
 
+/// A slider's percent as a fraction; a negative percent is "Auto".
+fn fraction(percent: i32) -> Option<f32> {
+    (percent >= 0).then(|| percent.min(100) as f32 / 100.0)
+}
+
+/// A fraction as a slider's percent; `None` is -1, "Auto".
+fn percent(value: Option<f32>) -> i32 {
+    value.map_or(-1, |value| (value.clamp(0.0, 1.0) * 100.0).round() as i32)
+}
+
+/// The dim, panel, gradient, particle and sound controls of the studio.
+fn show_extras(state: &SettingsState, extras: &editor::Extras) {
+    state.set_editor_dim(percent(extras.dim));
+    state.set_editor_panel(percent(extras.panel_opacity));
+    state.set_editor_gradient_on(extras.gradient.is_some());
+    if let Some((from, to, angle)) = extras.gradient {
+        state.set_editor_gradient_from(editor::hex(from).into());
+        state.set_editor_gradient_to(editor::hex(to).into());
+        state.set_editor_gradient_angle(angle.round() as i32);
+    }
+    let particles = extras.particles.as_ref();
+    let kind = particles
+        .and_then(|particles| {
+            editor::PARTICLE_KINDS
+                .iter()
+                .position(|kind| *kind == particles.kind)
+        })
+        .unwrap_or(0);
+    state.set_editor_particle_kind(index(kind));
+    if let Some(particles) = particles {
+        state
+            .set_editor_particle_color(particles.color.map(editor::hex).unwrap_or_default().into());
+        state.set_editor_particle_density(i32::from(
+            particles.density.unwrap_or(editor::DEFAULT_DENSITY),
+        ));
+        state.set_editor_particle_speed((particles.speed.unwrap_or(1.0) * 100.0).round() as i32);
+    }
+    let sounds: Vec<SharedString> = editor::SoundSlot::ALL
+        .into_iter()
+        .map(|slot| {
+            extras
+                .sound(slot)
+                .map_or(SharedString::new(), |sound| sound.source.as_str().into())
+        })
+        .collect();
+    state.set_editor_sounds(ModelRc::new(VecModel::from(sounds)));
+}
+
 fn show_draft(app: &AppWindow, draft: &Draft, previewing: bool) {
     let state = app.global::<SettingsState>();
     let swatch = editor::SWATCHES
@@ -107,6 +155,7 @@ fn show_draft(app: &AppWindow, draft: &Draft, previewing: bool) {
     state.set_editor_figure_left(draft.figure_left);
     state.set_editor_contain(draft.contain);
     state.set_editor_from_file(draft.file_id.is_some());
+    show_extras(&state, &draft.extras);
     state.set_editor_can_frame(draft.background_source.is_some());
     let mode = match draft.text {
         None => 0,
@@ -180,6 +229,15 @@ enum Edit {
     /// Ctrl+V or Paste: the picture, or the picture file, on the clipboard.
     Paste(Slot),
     ClearPicture(Slot),
+    /// How much the picture is darkened; `None` leaves it to the launcher.
+    Dim(Option<f32>),
+    /// How solid the panels are; `None` leaves it to the launcher.
+    Panel(Option<f32>),
+    Gradient(Option<(u32, u32, f32)>),
+    Particles(Option<mako_mods::LauncherParticles>),
+    /// A sound from a typed or picked path.
+    Sound(editor::SoundSlot, String),
+    ClearSound(editor::SoundSlot),
     /// The background shows whole (true) or fills the window.
     Fit(bool),
     /// Open the framing step again for the background.
@@ -482,7 +540,7 @@ pub fn attach(app: &AppWindow, launcher: Handle, appearance: Arc<Appearance>) ->
     state.on_open_studio({
         let controller = controller.clone();
         move || {
-            if !crate::studio_window::open() {
+            if !crate::studio_window::open(None) {
                 // No second process (it could not start): the studio opens inside this window as before.
                 if let Some(app) = controller.window.upgrade() {
                     let state = app.global::<SettingsState>();
@@ -491,6 +549,93 @@ pub fn attach(app: &AppWindow, launcher: Handle, appearance: Arc<Appearance>) ->
                 }
             }
         }
+    });
+    state.on_theme_edit({
+        let controller = controller.clone();
+        move || {
+            let Some(path) = controller.appearance.chosen_file() else {
+                return;
+            };
+            if !crate::studio_window::open(Some(&path)) {
+                controller.show_feedback(TONE_ERROR, "The Theme Studio could not be started.");
+            }
+        }
+    });
+    state.on_editor_dim_picked({
+        let controller = controller.clone();
+        move |percent| controller.edit(Edit::Dim(fraction(percent)))
+    });
+    state.on_editor_panel_picked({
+        let controller = controller.clone();
+        move |percent| controller.edit(Edit::Panel(fraction(percent)))
+    });
+    state.on_editor_gradient({
+        let controller = controller.clone();
+        move |on, from, to, angle| {
+            if !on {
+                controller.edit(Edit::Gradient(None));
+                return;
+            }
+            match (editor::parse_hex(&from), editor::parse_hex(&to)) {
+                (Some(from), Some(to)) => {
+                    controller.edit(Edit::Gradient(Some((from, to, angle.clamp(0, 360) as f32))))
+                }
+                _ => {
+                    controller.show_feedback(TONE_ERROR, "Type both gradient colours like #203a5c.")
+                }
+            }
+        }
+    });
+    state.on_editor_particles({
+        let controller = controller.clone();
+        move |kind, color, density, speed| {
+            let color = color.trim();
+            let parsed = if color.is_empty() {
+                None
+            } else if let Some(rgb) = editor::parse_hex(color) {
+                Some(rgb)
+            } else {
+                controller.show_feedback(
+                    TONE_ERROR,
+                    "Type a particle colour like #ffffff, or leave it empty.",
+                );
+                return;
+            };
+            let particles = editor::particles(
+                usize::try_from(kind).unwrap_or(0),
+                parsed,
+                u16::try_from(density.max(0)).unwrap_or(u16::MAX),
+                speed as f32 / 100.0,
+            );
+            controller.edit(Edit::Particles(particles));
+        }
+    });
+    state.on_editor_use_sound({
+        let controller = controller.clone();
+        move |slot, text| {
+            if let Some(slot) = editor::SoundSlot::from_index(slot) {
+                controller.edit(Edit::Sound(slot, text.to_string()));
+            }
+        }
+    });
+    state.on_editor_clear_sound({
+        let controller = controller.clone();
+        move |slot| {
+            if let Some(slot) = editor::SoundSlot::from_index(slot) {
+                controller.edit(Edit::ClearSound(slot));
+            }
+        }
+    });
+    let sound_window = app.as_weak();
+    state.on_editor_browse_sound(move |slot| {
+        crate::file_pick::pick(
+            sound_window.clone(),
+            crate::file_pick::Kind::Sound,
+            move |app, path| {
+                app.global::<SettingsState>()
+                    .invoke_editor_use_sound(slot, path.into());
+            },
+        );
     });
     state.on_editor_swatch_picked({
         let controller = controller.clone();
@@ -664,6 +809,20 @@ impl Controller {
                 }
             }
             Edit::ClearPicture(slot) => draft.set_slot(slot, None),
+            Edit::Dim(dim) => draft.extras.dim = dim,
+            Edit::Panel(opacity) => draft.extras.panel_opacity = opacity,
+            Edit::Gradient(gradient) => draft.extras.gradient = gradient,
+            Edit::Particles(particles) => draft.extras.particles = particles,
+            Edit::Sound(slot, text) => {
+                match editor::load_sound(&text, dirs::home_dir().as_deref(), slot) {
+                    Ok(sound) => draft.extras.set_sound(slot, Some(sound)),
+                    Err(message) => {
+                        self.show_feedback(TONE_ERROR, &message);
+                        return;
+                    }
+                }
+            }
+            Edit::ClearSound(slot) => draft.extras.set_sound(slot, None),
             Edit::FigureLeft(left) => draft.figure_left = left,
             Edit::Text(text) => draft.text = text,
             Edit::Reopen => {
@@ -927,6 +1086,7 @@ fn apply(app: &AppWindow, model: &Model, with_name: bool) {
         model.theme_cards.iter().map(card).collect::<Vec<_>>(),
     )));
     state.set_theme_index(index(model.theme_index));
+    state.set_theme_editable(model.theme_index > 0);
     state.set_theme_detail(model.theme_detail.as_str().into());
     state.set_light_launcher(model.light_launcher);
     state.set_match_game_theme(model.match_game_theme);
@@ -1169,6 +1329,16 @@ pub fn fixture(app: &AppWindow, name: &str) -> Result<()> {
             contain: false,
             background_source: None,
             file_id: None,
+            extras: if full {
+                editor::Extras {
+                    dim: Some(0.35),
+                    gradient: Some((0x3a1c4a, 0x07090d, 160.0)),
+                    particles: editor::particles(1, None, 70, 1.2),
+                    ..editor::Extras::default()
+                }
+            } else {
+                editor::Extras::default()
+            },
         };
         show_draft(app, &draft, true);
         state.set_editor_name(draft.name.as_str().into());
