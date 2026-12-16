@@ -4,7 +4,10 @@ use mako_assets::Image;
 use crate::queue_gate::GatedQueue;
 use crate::sky::{body_texture, valid_image};
 
-const OVERLAY_ALPHA: f32 = 0.5;
+/// The 1.8.9 overlay strength.
+pub const OVERLAY_ALPHA: f32 = 0.5;
+/// The 1.21 overlay strength, measured from real frames.
+pub const MODERN_OVERLAY_ALPHA: f32 = 0.1;
 const SCROLL_DEGREES: f32 = 64.0;
 
 #[repr(C)]
@@ -18,6 +21,7 @@ pub struct WaterView {
     pub brightness: f32,
     pub yaw_degrees: f32,
     pub pitch_degrees: f32,
+    pub alpha: f32,
 }
 
 pub fn overlay_params(view: WaterView) -> [f32; 4] {
@@ -25,7 +29,7 @@ pub fn overlay_params(view: WaterView) -> [f32; 4] {
         view.brightness.clamp(0.0, 1.0),
         -view.yaw_degrees / SCROLL_DEGREES,
         view.pitch_degrees / SCROLL_DEGREES,
-        OVERLAY_ALPHA,
+        view.alpha,
     ]
 }
 
@@ -219,6 +223,7 @@ mod tests {
             brightness: 2.0,
             yaw_degrees: 64.0,
             pitch_degrees: -32.0,
+            alpha: OVERLAY_ALPHA,
         });
         assert_eq!(params, [1.0, -1.0, -0.5, 0.5]);
     }
