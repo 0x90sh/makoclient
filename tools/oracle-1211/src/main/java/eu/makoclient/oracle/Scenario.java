@@ -55,6 +55,8 @@ final class Scenario {
 		int slot;
 		String item;
 		int count = 1;
+		/** With "set": true edits the open menu instead of the player menu. */
+		boolean container;
 		Ench[] ench = new Ench[0];
 		String name;
 	}
@@ -97,6 +99,38 @@ final class Scenario {
 		/** The integrated server replaces this block, normally to break it without client input. */
 		@SerializedName("server_block")
 		ServerBlock serverBlock;
+		/** A real screen action: open the inventory, press, drag or release a mouse button on a slot, press a key. */
+		Ui ui;
+		/** The integrated server opens a container menu for the player. */
+		Window open;
+		/** The integrated server sets a slot of the open menu (or of the player menu without "container"). */
+		Stack set;
+		@SerializedName("server_close")
+		boolean serverClose;
+	}
+
+	static final class Window {
+		String kind = "chest";
+		int rows = 3;
+		String title = "Container";
+		List<Stack> items = new ArrayList<>();
+	}
+
+	static final class Ui {
+		String open;
+		String close;
+		String mouse;
+		Integer slot;
+		int button;
+		boolean shift;
+		boolean ctrl;
+		/** The second click of a double click. */
+		@SerializedName("double")
+		boolean doubleClick;
+		/** GLFW key code. */
+		Integer key;
+		/** Menu slot under the mouse when the key is pressed (-1 for none). */
+		Integer hover;
 	}
 
 	static final class ServerBlock {
@@ -284,6 +318,15 @@ final class Scenario {
 			all.add(offhand);
 		}
 		return all;
+	}
+
+	boolean hasUi() {
+		for (Event event : events) {
+			if (event.ui != null || event.open != null || event.set != null || event.serverClose) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	boolean usesItems() {
