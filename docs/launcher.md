@@ -39,7 +39,6 @@ Ship a polished first Tauri desktop launcher on the launcher branch, with real c
 
 The fixture validates the launcher-to-client flow; it is not a vanilla differential or anticheat test. Microsoft sign-in, online-mode servers, downloads, signed updates, mods and cosmetics remain future work. Closing the launcher leaves the game process running; process tracking is limited to the current launcher session.
 
-
 ## GNOME install and game integration: 2026-11-10
 
 - Merged the game work from `origin/main` at `29ee937` into the launcher branch, retaining entity tracking, knockback/explosions, physics corrections and 22 recorded movement/packet scenarios.
@@ -49,13 +48,11 @@ The fixture validates the launcher-to-client flow; it is not a vanilla different
 - The installed desktop entry passes `desktop-file-validate`; GIO discovers and launches Mako Launcher, the icon theme resolves its icon, and the launched process registers the expected GTK application ID.
 - The combined workspace passes build, formatting, Clippy and 226 tests (two intentional skips). Dependency/license/advisory checks pass with the pre-existing unused `BSL-1.0` allowance warning.
 
-
 ## Original Feather-inspired visual refresh: 2026-11-10
 
 The launcher now uses a persistent icon rail, a full-window blurred version of our own ocean artwork, crisp dark panels, a prominent full-width Mako-blue launch action, saved-server shortcuts and a separate build-information panel. The existing game-launch, profile, server and log controls remain functional.
 
 Validation: the combined workspace passes formatting, Clippy and all 226 tests. The installed application passes native Wayland and X11 tests; Wayland exercises the new quick-join shortcut and X11 exercises the server-list join path. Browser checks cover navigation, dialogs, safe server-name rendering, settings, narrow layouts, and no external requests or script errors. Native screenshots wait for short UI transitions to finish.
-
 
 ## Closer historical launcher layout: 2026-11-10
 
@@ -65,7 +62,6 @@ The native fixture now checks that server disconnection keeps the game process a
 
 Validation: formatting, Clippy and all 251 workspace tests pass (two intentional skips). Browser interactions pass at 1180, 860 and 480 px without external requests or script errors. The installed GNOME app passes native Wayland and X11 tests, including real client login/movement, disconnect logging while the game stays open, forced unexpected exit, restart and preference persistence.
 
-
 ## Top-bar layout and frameless window: 2026-11-10
 
 The founder found the icon-rail version dated and the launch action too low. The launcher now has a frameless window with our own top bar (brand, **Play · Servers · Settings** tabs, player chip, minimize/maximize/close), solid dark panels, and a Play page that opens with a banner card of our ocean artwork. “Launch” and the destination picker sit at the top-left of the banner, at about 28% of the window height instead of about 62%. Running and error states use a strip on the banner's bottom edge, so the launch controls never move. Servers is a card grid with a full-width “Join” per card; Settings uses panel rows with switches and a side card of real version facts. Toasts appear under the top bar and do not take clicks.
@@ -73,7 +69,6 @@ The founder found the icon-rail version dated and the launch action too low. The
 The window sets `decorations: false`. The top bar is the Tauri drag region and the capability file adds only the drag, minimize, maximize and close window permissions. The old full-window backdrop image was removed.
 
 Validation: formatting, Clippy and all 288 workspace tests pass (two intentional skips). The native Wayland and X11 tests pass with the frameless window, including real client login/movement, exit/log reporting, restart and preference persistence. Browser checks cover 860, 1024, 1180 and 1600 px widths, all dialogs and a 16-character player name. The screenshot at the top shows this version. Not tested: the frameless window on Windows (dragging, edge resizing and snap behaviour need a check on the Windows PC).
-
 
 ## Windows package: 2026-11-10
 
@@ -712,6 +707,7 @@ Plan row 13. Everything below is built but not released: the shipped launcher is
 - **Release folder** (`--release`, on the founder's PC with the Windows key in `TAURI_SIGNING_PRIVATE_KEY`): `.local/release-slint/<channel>/<version>/` with the setup, the zip, `.sig` made by `cargo tauri signer sign --app-version <version>` (the signature names the version, as `requireSignedVersion` needs), `SHA256SUMS-windows`, the delta files, and `latest.json` from `tools/release-manifest.py` (keys `windows-<arch>` and `windows-<arch>-nsis`). The default channel is `experimental`. Publish it with `tools\publish-updates.ps1` as for Tauri releases.
 - **Linux.** `package-launcher-slint.py linux` builds `MakoClient-<version>-linux-<x86_64|aarch64>.AppImage` (the same name as now, so it replaces the file at `$APPIMAGE`; `install.sh` finds `.DirIcon` in it). The AppDir has `usr/bin/mako-launcher`, `usr/bin/mako-client` (and `-v3`), an `AppRun` that only starts the launcher, the desktop file and icon. No libraries are bundled: the launcher takes xkbcommon, fontconfig, wayland, X11 and OpenGL from the system (the tool prints the list from `ldd` and stops on missing ones), and `AppRun` sets nothing, so `appimage_env.rs` still removes `APPDIR` and `APPIMAGE` before the client starts.
 - **Workflow.** `.github/workflows/release-slint.yml` is `workflow_dispatch` only. The `appimage` job (x86_64 on `ubuntu-22.04`, aarch64 on `ubuntu-22.04-arm`, environment `linux-release`) builds and signs the AppImage with `MAKO_LINUX_UPDATE_KEY`, writes `latest-linux-<arch>.json` and attaches both to the tag given as input (run it with `--ref <tag>`). appimagetool 1.9.1 is downloaded and checked against a pinned SHA-256. The `windows` job builds the unsigned x64 and ARM64 installers and zips as artifacts (and attaches them to the tag). The signed Windows x64 installer and delta list come from the founder's PC with `--release`. The x86-64-v3 and PGO client options of the Tauri release are not wired into this workflow yet (`--client-v3` exists in the tool).
+- **Release checklist.** The steps on real hardware are in [slint-release-checklist.md](slint-release-checklist.md).
 - **Not verified here (no Windows machine, no FUSE test).** The NSIS script compiles with NSIS 3.12 on Linux but was never run. Still needed on real hardware before a release, as the plan's Windows test gate says: install 0.2.0 over a real 0.1.x install through the old updater's full-installer path and the delta path, check the uninstall entry, shortcuts and `uninstall.exe` of an old and a fresh install, `/S`, `/P /UPDATE /R /ARGS`, uninstall with and without the data box, and the old-name cleanup. Also not run: the signing and manifest steps (they need the keys), the AppImage build with appimagetool, an AppImage start on a clean machine (library list) and the 0.1.x to 0.2.0 AppImage replace, and the new workflow.
 
 ## Slint launcher: match game theme and interface sounds (2026-12-15)
@@ -728,7 +724,7 @@ Every button, link, tab, row and switch of the Slint launcher is a `Pressable` (
 
 ## Slint launcher: make a theme (2026-12-15)
 
-Settings → Appearance → **Make a theme** builds a theme without a text editor: a background picture (a typed path to a PNG, JPEG or WebP file up to 8 MB, like "Add a theme"; Slint has no file chooser), an accent colour (eight swatches or a typed `#rrggbb`) and a button style (Square, Rounded, Round, which is the theme's `launcher.corner_radius` of 2, 10 or 22; buttons are drawn at 0.8 of it through `Theme.button-radius`). Every change shows on the window at once: the draft is turned into the real file bytes, read back with `ThemeBundle::from_bytes` and put on screen like an installed theme. Discard shows the chosen theme again.
+Settings → Appearance → **Make a theme** builds a theme without a text editor: a background picture (a PNG, JPEG or WebP file up to 8 MB, chosen with Browse or typed as a path), an accent colour (eight swatches or a typed `#rrggbb`) and a button style (Square, Rounded, Round, which is the theme's `launcher.corner_radius` of 2, 10 or 22; buttons are drawn at 0.8 of it through `Theme.button-radius`). Every change shows on the window at once: the draft is turned into the real file bytes, read back with `ThemeBundle::from_bytes` and put on screen like an installed theme. Discard shows the chosen theme again.
 
 Save writes an ordinary `.makotheme` (no new format): `theme.json` with `name`, `accent` (so the game's menus use the colour too) and a `launcher` section (`palette.accent`, `corner_radius`, `background` of kind `image` with `fit: cover`), plus `assets/background.<ext>`. The file goes to the launcher's `themes` folder (`<slug>.makotheme`; the same name replaces the earlier file) and to the game's themes folder (`mods/themes` in the game config folder, which the game's theme list reads), and becomes the launcher's theme. Code: `src/pages/settings/editor.rs`; screenshot state `--page settings --state theme-editor`.
 
@@ -750,3 +746,11 @@ The changelog dialog and the Play page's What's new no longer use a hand-written
 ## Slint launcher: import shows only found clients (2026-12-16)
 
 The import dialog and Settings → Import list only clients that `mako_import::detect` found on this computer (Lunar: `~/.lunarclient`, also `%USERPROFILE%\.lunarclient` on Windows; Dawn: `.dawn/profiles` in the home folder, `%APPDATA%` on Windows; Badlion: `.badlion` or `Badlion Client` next to them, or `bac` in `.minecraft`; LabyMod: `LabyMod` or `labymod-neo` in `.minecraft`; the Minecraft Launcher: `.minecraft/options.txt`). The first-run dialog opens only when one of them has something to import. Each row has one button; the dialog's own Not now closes it. A row without the client's icon (read from the installed launcher on this computer) gets a neutral tile with the first letter instead of a generic cube. Settings → Import says "Looking for other clients…", "No other clients found." or "Nothing new to import." in one line when there is no row. Screenshot states: `--page settings --state import` and `--state import-none`.
+
+## Slint launcher: theme cards (2026-12-16)
+
+Settings → Appearance shows the themes as a grid of cards instead of a row of buttons, so any number of themes fits: as many cards side by side as fit at least 10 rem wide each, more rows below. Each card has a small drawing of the launcher in the theme's colours (window, side bar and the accent Play button) with the theme's background picture behind it when it has one, then the name and "by <author>" ("Built in" for Default). The chosen card has an accent border and a check mark. Click or Enter picks a card; the arrow keys pick the next or previous one. The picture is decoded once when the theme list is read, on the worker thread, at most 384x216 (`theme_art::thumbnail`). Screenshot state `--page settings --state appearance`.
+
+## Slint launcher: display scaling (2026-12-16)
+
+`--scale 1.25` (0.5 to 4) draws a screenshot as on a desktop set to that scale: `--size` stays in logical pixels and the picture is the size times the scale. Every page and the dialogs were checked at 1.25x, 1.5x and 2x at 1024x640 and 1920x1080: the layout is the same as at 1x (Slint lays out in logical pixels), text, icons and the logo are drawn at the full resolution, so nothing is blurry. One overlap was found and fixed: at 1024 px the BETA badge and the account chip covered "Settings" in the top bar. The tabs stay centred but move left when the badge and the chip would reach them.

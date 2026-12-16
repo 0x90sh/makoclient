@@ -19,6 +19,8 @@ pub const FILE_NAME: &str = "launcher.makotheme";
 const MAX_BACKGROUND: (u32, u32) = (3840, 2160);
 const MAX_ART: u32 = 2048;
 const MAX_LOGO: u32 = 512;
+/// The picture on a theme's card in the picker: twice the card size for sharp HiDPI screens.
+const THUMB: (u32, u32) = (384, 216);
 /// A small file can unpack to a huge picture: refuse before allocating.
 const MAX_DECODE_BYTES: u64 = 256 * 1024 * 1024;
 
@@ -134,6 +136,14 @@ pub fn from_bundle(bundle: &ThemeBundle) -> Option<Loaded> {
         dim: launcher.dim,
         art,
     })
+}
+
+/// The theme's background picture, small, for its card in the picker. None for a colour or video background.
+pub fn thumbnail(bundle: &ThemeBundle) -> Option<Pixels> {
+    let background = bundle.theme().launcher()?.background.as_ref()?;
+    (background.kind == BackgroundKind::Image).then_some(())?;
+    let bytes = bundle.asset(background.file.as_deref()?).ok()?;
+    decode(&bytes, THUMB.0, THUMB.1)
 }
 
 fn decode(bytes: &[u8], max_width: u32, max_height: u32) -> Option<Pixels> {

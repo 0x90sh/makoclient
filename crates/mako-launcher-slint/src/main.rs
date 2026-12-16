@@ -1,6 +1,7 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod appearance;
+mod file_pick;
 mod focus;
 mod launcher;
 mod pages;
@@ -30,8 +31,11 @@ struct ScreenshotArgs {
     out: PathBuf,
     page: Page,
     state: Option<String>,
+    /// The window size in logical pixels; the picture is this times `scale`.
     width: u32,
     height: u32,
+    /// The display scale (`--scale 1.5`), as a desktop set to 150 %.
+    scale: f32,
     /// Keys pressed before the picture is taken (`--tab N`, `--keys tab,down,return`).
     keys: Vec<screenshot::Press>,
 }
@@ -52,6 +56,7 @@ fn main() -> Result<()> {
             args.state.as_deref(),
             args.width,
             args.height,
+            args.scale,
             &args.keys,
         ),
         None => run_window(),
@@ -118,6 +123,7 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Option<Screensho
     let mut page = Page::Play;
     let mut state = None;
     let mut size = (1180, 780);
+    let mut scale = 1.0;
     let mut keys = Vec::new();
     while let Some(arg) = args.next() {
         let mut value = || args.next().with_context(|| format!("{arg} needs a value"));
@@ -134,6 +140,7 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Option<Screensho
             }
             "--state" => state = Some(value()?),
             "--size" => size = parse_size(&value()?)?,
+            "--scale" => scale = parse_scale(&value()?)?,
             "--tab" => {
                 let count: usize = value()?.parse().context("--tab needs a count")?;
                 keys.extend(std::iter::repeat_n(screenshot::Press::Tab, count));
@@ -155,6 +162,7 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Option<Screensho
         state,
         width: size.0,
         height: size.1,
+        scale,
         keys,
     }))
 }
@@ -169,6 +177,16 @@ fn parse_size(text: &str) -> Result<(u32, u32)> {
         bail!("size {text} is out of range");
     }
     Ok((width, height))
+}
+
+fn parse_scale(text: &str) -> Result<f32> {
+    let scale: f32 = text
+        .parse()
+        .with_context(|| format!("scale {text} is not a number"))?;
+    if !(0.5..=4.0).contains(&scale) {
+        bail!("scale {text} is out of range, use 0.5 to 4");
+    }
+    Ok(scale)
 }
 
 #[cfg(test)]
@@ -195,6 +213,8 @@ mod tests {
             "running",
             "--size",
             "1280x800",
+            "--scale",
+            "1.5",
             "--tab",
             "2",
             "--keys",
@@ -207,6 +227,7 @@ mod tests {
         assert_eq!(parsed.page, Page::Mods);
         assert_eq!(parsed.state.as_deref(), Some("running"));
         assert_eq!((parsed.width, parsed.height), (1280, 800));
+        assert!((parsed.scale - 1.5).abs() < f32::EPSILON);
         use screenshot::Press;
         assert_eq!(
             parsed.keys,
@@ -225,6 +246,8 @@ mod tests {
         assert!(args(&["--page", "nope"]).is_err());
         assert!(args(&["--size", "12x"]).is_err());
         assert!(args(&["--size", "0x10"]).is_err());
+        assert!(args(&["--scale", "x"]).is_err());
+        assert!(args(&["--scale", "9"]).is_err());
         assert!(args(&["--screenshot"]).is_err());
         assert!(args(&["--other"]).is_err());
         assert!(args(&["--tab", "x"]).is_err());
