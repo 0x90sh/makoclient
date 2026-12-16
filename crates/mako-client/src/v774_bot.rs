@@ -135,6 +135,9 @@ impl Bot {
             match &event {
                 PlayEvent::Position(sync) => log::info!("DEBUG recv position {sync:?}"),
                 PlayEvent::EntityMotion(m) => log::info!("DEBUG recv motion {m:?}"),
+                PlayEvent::GameEvent(e) => log::info!("DEBUG recv game event {e:?}"),
+                PlayEvent::ChunkBatch(n) => log::info!("DEBUG recv chunk batch {n}"),
+                PlayEvent::Chunk(c) => log::info!("DEBUG recv chunk {} {}", c.x, c.z),
                 _ => {}
             }
         }
