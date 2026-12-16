@@ -26,6 +26,7 @@ use super::nbt::Nbt;
 use super::play::MAX_CHAT_COMMAND_CHARS;
 use super::play::clientbound::{self as play_cb, Login, PlayPacket, SyncPosition};
 use super::play::serverbound as play_sb;
+use super::recipe_book::clientbound as recipe_book_cb;
 use super::slot::clientbound as slot_cb;
 use crate::client::{Reader, SessionJoin, Writer, start_encryption};
 use crate::codec::{read_string, write_string};
@@ -368,6 +369,10 @@ pub enum PlayEvent {
     ClearTitles(hud_cb::ClearTitles),
     DamageEvent(Box<hud_cb::DamageEvent>),
     DeclareRecipes(Box<containers_cb::DeclareRecipes>),
+    RecipeBookAdd(Box<recipe_book_cb::RecipeBookAdd>),
+    RecipeBookRemove(recipe_book_cb::RecipeBookRemove),
+    RecipeBookSettings(recipe_book_cb::RecipeBookSettings),
+    PlaceGhostRecipe(Box<recipe_book_cb::PlaceGhostRecipe>),
     DeleteChat(hud_cb::DeleteChat),
     DisguisedChat(Box<hud_cb::DisguisedChat>),
     InitializeBorder(Box<hud_cb::InitializeBorder>),
@@ -667,6 +672,10 @@ impl PlaySession {
             PlayPacket::ClearTitles(c) => PlayEvent::ClearTitles(c),
             PlayPacket::DamageEvent(d) => PlayEvent::DamageEvent(d),
             PlayPacket::DeclareRecipes(r) => PlayEvent::DeclareRecipes(r),
+            PlayPacket::RecipeBookAdd(r) => PlayEvent::RecipeBookAdd(r),
+            PlayPacket::RecipeBookRemove(r) => PlayEvent::RecipeBookRemove(r),
+            PlayPacket::RecipeBookSettings(r) => PlayEvent::RecipeBookSettings(r),
+            PlayPacket::PlaceGhostRecipe(r) => PlayEvent::PlaceGhostRecipe(r),
             PlayPacket::DeleteChat(mut d) => {
                 if let Some(sig) = self.chat.lock().signatures.resolve(&d.signature) {
                     d.signature = PackedSignature::Full(Box::new(sig));
