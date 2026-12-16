@@ -1040,7 +1040,7 @@ impl LocalPlayer {
         match event {
             PlayEvent::Position(sync) => self.apply_position(sync, out),
             PlayEvent::Ping(id) => {
-                if self.chunk_ack == ChunkAck::WaitingForPing {
+                if matches!(self.chunk_ack, ChunkAck::WaitingForPing(_)) {
                     self.chunk_ack = ChunkAck::Idle;
                 }
                 out.push(Outgoing::Pong(Pong { id: *id }));
@@ -1921,13 +1921,18 @@ impl LocalPlayer {
                 let here = world.is_loaded((px.floor() as i32) >> 4, (pz.floor() as i32) >> 4);
                 self.chunk_ack = match (self.chunk_ack, here) {
                     (_, false) => ChunkAck::Unloaded,
-                    (ChunkAck::Unloaded, true) => ChunkAck::WaitingForPing,
+                    (ChunkAck::Unloaded, true) => ChunkAck::WaitingForPing(0),
+                    // A server without an anticheat sends no ping: stop waiting anyway.
+                    (ChunkAck::WaitingForPing(n), true) if n + 1 >= CHUNK_PING_WAIT_TICKS => {
+                        ChunkAck::Idle
+                    }
+                    (ChunkAck::WaitingForPing(n), true) => ChunkAck::WaitingForPing(n + 1),
                     (state, true) => state,
                 };
                 let shown = PredictedCells {
                     world,
                     cells: &cells,
-                    hold_chunk: self.chunk_ack == ChunkAck::WaitingForPing,
+                    hold_chunk: matches!(self.chunk_ack, ChunkAck::WaitingForPing(_)),
                 };
                 let moving = WithEntityBoxes {
                     world: &shown,
@@ -2270,6 +2275,9 @@ struct PredictedCells<'a, W> {
     hold_chunk: bool,
 }
 
+/// Most ticks the player waits for that ping.
+const CHUNK_PING_WAIT_TICKS: u8 = 2;
+
 /// Where the player stands in loading the chunk under it. An anticheat counts the chunk as
 /// loaded only once the client has answered the ping that follows it, so the player waits for
 /// the first ping after the chunk shows up instead of falling into it a tick earlier.
@@ -2277,7 +2285,8 @@ struct PredictedCells<'a, W> {
 enum ChunkAck {
     Idle,
     Unloaded,
-    WaitingForPing,
+    /// Ticks already spent waiting.
+    WaitingForPing(u8),
 }
 
 impl<W> PredictedCells<'_, W> {
@@ -2807,6 +2816,27 @@ mod tests {
         assert_eq!(move_packets(&out), 0);
         assert_eq!(local.player().velocity, [0.0; 3]);
         local.apply_event(&PlayEvent::Ping(5), &mut out);
+        local.advance(0.05, Input::default(), &loaded, &mut out);
+        assert_ne!(local.player().velocity, [0.0; 3]);
+    }
+
+    #[test]
+    fn the_wait_for_a_ping_ends_when_no_ping_ever_comes() {
+        let (mut local, _) = joined();
+        let mut out = Vec::new();
+        let unloaded = Flat {
+            top: 64,
+            loaded: false,
+        };
+        let loaded = Flat {
+            top: 64,
+            loaded: true,
+        };
+        local.advance(0.05, Input::default(), &unloaded, &mut out);
+        for _ in 0..CHUNK_PING_WAIT_TICKS {
+            local.advance(0.05, Input::default(), &loaded, &mut out);
+        }
+        assert_eq!(local.player().velocity, [0.0; 3]);
         local.advance(0.05, Input::default(), &loaded, &mut out);
         assert_ne!(local.player().velocity, [0.0; 3]);
     }
