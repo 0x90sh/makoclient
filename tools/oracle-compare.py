@@ -43,6 +43,13 @@ REGIONS = {
     "tablist": (150, 0, 554, 200),
     "chat full": (0, 60, 640, 350),
     "whole frame": (0, 0, 854, 480),
+    # Screen panels at GUI scale 2 (a 427x240 GUI, panels centred with integer halves).
+    "inventory panel": (250, 74, 352, 332),
+    "chest panel": (250, 72, 352, 336),
+    "furnace panel": (250, 74, 352, 332),
+    "creative panel": (232, 48, 390, 384),
+    "trading panel": (150, 74, 552, 332),
+    "lectern book": (180, 0, 494, 480),
 }
 
 # Which regions each frame is about; the others are printed too but marked as context.
@@ -63,6 +70,14 @@ FOCUS = {
     "damage-effect": ["hearts+armour"],
     "damage-flash": ["hearts+armour"],
 }
+FOCUS.update({
+    "screen_inventory-inventory": ["inventory panel"],
+    "screen_chest-chest": ["chest panel"],
+    "screen_furnace-furnace": ["furnace panel"],
+    "screen_creative-creative": ["creative panel"],
+    "screen_trading-trading": ["trading panel"],
+    "screen_lectern-lectern": ["lectern book"],
+})
 for _n in ("n1", "n5", "n10", "n18"):
     for _s in ("closed", "open"):
         FOCUS[f"chat_lines-{_n}-{_s}"] = ["chat full"]
