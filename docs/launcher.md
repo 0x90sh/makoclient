@@ -743,3 +743,7 @@ Client Log on the Play page opens the log inside the launcher, like the web laun
 - **Focus back to the opener.** Each `Pressable` gets a number; pressing one with Enter or Space notes it. When the window's first dialog opens it keeps that number, and when the last dialog closes that button takes the focus again with its ring, like a web `<dialog>`. A dialog opened with the mouse leaves the focus where it was.
 - **Screenshots.** `--keys tab,shift-tab,up,down,left,right,return,space,escape` presses keys (after `--tab N`), for example `--page settings --tab 6 --keys down,down`.
 
+## Slint launcher: release notes (2026-12-16)
+
+The changelog dialog and the Play page's What's new no longer use a hand-written list. They show the notes of the launcher's own GitHub release (`v<version>`): `release_notes::parse` keeps the `#` headings and `-` entries of the release body, drops bold and code marks and link targets, and the trailing pull request numbers. What's new shows the first three entries; the changelog shows them all under their headings and scrolls when long, with an All releases link. The notes are fetched once per version and kept in `release-notes.json` in the launcher config folder (`docs/data-we-send.md` row 18d). Without notes, What's new is hidden. Screenshot states: `--page play --state changelog` (notes of 0.1.31) and `--state no-notes`.
+
