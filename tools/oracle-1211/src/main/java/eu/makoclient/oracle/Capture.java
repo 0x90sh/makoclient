@@ -73,7 +73,7 @@ public final class Capture {
 		}
 	}
 
-	public static List<Map<String, Object>> drainTraffic() {
+	public public static List<Map<String, Object>> drainTraffic() {
 		synchronized (TRAFFIC) {
 			List<Map<String, Object>> out = new ArrayList<>(TRAFFIC);
 			TRAFFIC.clear();
@@ -114,6 +114,14 @@ public final class Capture {
 	}
 
 	private static void traffic(String direction, Packet<?> packet) {
+		String kind = packet.type().id().toString();
+		if (kind.endsWith("level_chunk_with_light") || kind.endsWith("light_update") || kind.endsWith("chunks_biomes")) {
+			synchronized (SEEN) {
+				if (SEEN.merge(kind, 1, Integer::sum) > 2) {
+					return;
+				}
+			}
+		}
 		Map<String, Object> p = new LinkedHashMap<>();
 		p.put("dir", direction);
 		p.put("name", String.valueOf(packet.type().id()));
@@ -132,23 +140,49 @@ public final class Capture {
 		TRAFFIC.add(p);
 	}
 
+	private static final String[] CODEC_FIELDS = {"STREAM_CODEC", "CONFIG_STREAM_CODEC", "GAMEPLAY_STREAM_CODEC"};
+	private static final java.util.Map<String, Integer> SEEN = new java.util.HashMap<>();
+
 	@SuppressWarnings("unchecked")
 	public static String wire(Packet<?> packet) throws ReflectiveOperationException {
-		Field field = packet.getClass().getDeclaredField("STREAM_CODEC");
-		field.setAccessible(true);
-		Object codec = field.get(null);
-		RegistryFriendlyByteBuf buf = new RegistryFriendlyByteBuf(Unpooled.buffer(), registries());
-		((StreamCodec<FriendlyByteBuf, Packet<?>>) codec).encode(buf, packet);
-		return hex(buf);
+		RuntimeException last = null;
+		for (RegistryAccess registries : registryChoices()) {
+			for (String name : CODEC_FIELDS) {
+				Field field;
+				try {
+					field = packet.getClass().getDeclaredField(name);
+				} catch (NoSuchFieldException e) {
+					continue;
+				}
+				field.setAccessible(true);
+				Object codec = field.get(null);
+				try {
+					RegistryFriendlyByteBuf buf = new RegistryFriendlyByteBuf(Unpooled.buffer(), registries);
+					((StreamCodec<FriendlyByteBuf, Packet<?>>) codec).encode(buf, packet);
+					return hex(buf);
+				} catch (RuntimeException e) {
+					last = e;
+				}
+			}
+		}
+		if (last != null) {
+			throw last;
+		}
+		throw new NoSuchFieldException("no stream codec on " + packet.getClass().getName());
 	}
 
-	private static RegistryAccess registries() {
+	private static List<RegistryAccess> registryChoices() {
+		List<RegistryAccess> out = new ArrayList<>();
 		Minecraft mc = Minecraft.getInstance();
+		if (mc.getConnection() != null) {
+			out.add(mc.getConnection().registryAccess());
+		}
 		MinecraftServer server = mc.getSingleplayerServer();
 		if (server != null) {
-			return server.registryAccess();
+			out.add(server.registryAccess());
 		}
-		return RegistryAccess.EMPTY;
+		out.add(RegistryAccess.EMPTY);
+		return out;
 	}
 
 	private static String hex(FriendlyByteBuf buf) {

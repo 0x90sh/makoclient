@@ -149,7 +149,7 @@
     3,
     54
    ],
-   "state": "minecraft:netherrack"
+   "state": "minecraft:amethyst_block"
   },
   {
    "from": [
@@ -162,90 +162,12 @@
     3,
     59
    ],
-   "state": "minecraft:amethyst_block"
-  },
-  {
-   "from": [
-    -1,
-    3,
-    60
-   ],
-   "to": [
-    1,
-    3,
-    64
-   ],
    "state": "minecraft:iron_block"
-  },
-  {
-   "from": [
-    -1,
-    3,
-    65
-   ],
-   "to": [
-    1,
-    3,
-    69
-   ],
-   "state": "minecraft:slime_block"
-  },
-  {
-   "from": [
-    -1,
-    3,
-    70
-   ],
-   "to": [
-    1,
-    3,
-    74
-   ],
-   "state": "minecraft:ice"
-  },
-  {
-   "from": [
-    -1,
-    3,
-    75
-   ],
-   "to": [
-    1,
-    3,
-    79
-   ],
-   "state": "minecraft:cobblestone"
-  },
-  {
-   "from": [
-    -1,
-    3,
-    80
-   ],
-   "to": [
-    1,
-    3,
-    84
-   ],
-   "state": "minecraft:moss_block"
-  },
-  {
-   "from": [
-    -1,
-    3,
-    85
-   ],
-   "to": [
-    1,
-    3,
-    89
-   ],
-   "state": "minecraft:bone_block"
   }
  ],
  "steps": [
   {
-   "ticks": 160,
+   "ticks": 280,
    "keys": "W"
   },
   {

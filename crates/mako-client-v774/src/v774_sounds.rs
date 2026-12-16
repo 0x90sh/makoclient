@@ -139,23 +139,10 @@ impl Sounds {
     }
 
     pub fn on_sound(&self, packet: &Sound) {
-        let Some((name, range)) = self.resolve(&packet.sound) else {
-            return;
-        };
-        let at = [
-            f64::from(packet.x) / 8.0,
-            f64::from(packet.y) / 8.0,
-            f64::from(packet.z) / 8.0,
-        ];
-        self.play(Self::request(
-            name,
-            packet.source,
-            at,
-            packet.volume * self.source_scale(packet.source),
-            packet.pitch,
-            packet.seed,
-            range,
-        ));
+        if let Some(request) = sound_request(&self.events, packet, self.source_scale(packet.source))
+        {
+            self.play(request);
+        }
     }
 
     pub fn on_entity_sound(&self, packet: &SoundEntity, at: Option<[f64; 3]>) {
@@ -369,6 +356,33 @@ fn category(source: i32) -> Category {
         8 => Category::Ambient,
         _ => Category::Master,
     }
+}
+
+/// What a Sound packet asks the mixer to play: the event, the position (in eighths of a block),
+/// the volume scaled by the slider of its source, the pitch, the mixer category, the seed and a
+/// custom event's fixed range. `None` for an event id the registry does not know.
+pub fn sound_request(events: &SoundEventRegistry, packet: &Sound, scale: f32) -> Option<PlayRequest> {
+    let (name, range) = match &packet.sound {
+        SoundHolder::Registry(id) => (events.name(*id)?, None),
+        SoundHolder::Direct(custom) => (
+            valid_resource_location(&custom.name).then_some(custom.name.as_str())?,
+            custom.fixed_range,
+        ),
+    };
+    let at = [
+        f64::from(packet.x) / 8.0,
+        f64::from(packet.y) / 8.0,
+        f64::from(packet.z) / 8.0,
+    ];
+    Some(Sounds::request(
+        name,
+        packet.source,
+        at,
+        packet.volume * scale,
+        packet.pitch,
+        packet.seed,
+        range,
+    ))
 }
 
 fn valid_resource_location(name: &str) -> bool {
