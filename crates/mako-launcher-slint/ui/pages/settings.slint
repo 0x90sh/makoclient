@@ -1,4 +1,4 @@
-import { Theme, ThemeArt, UiSound } from "../theme.slint";
+import { Theme, ThemeArt, UiSound, Tip } from "../theme.slint";
 import { ImportList, DialogButton, LinkAction } from "import.slint";
 import { QuickSetupState } from "quick_setup.slint";
 import { UpdateState, PillKind } from "../updates.slint";
@@ -145,42 +145,29 @@ component InfoTip inherits Rectangle {
         clicked => {
             root.pinned = !root.pinned;
             if root.pinned {
-                bubble.show();
+                root.show-tip();
             } else {
-                bubble.close();
+                root.hide-tip();
             }
         }
         changed has-hover => {
             if self.has-hover {
-                bubble.show();
+                root.show-tip();
             } else if !root.pinned {
-                bubble.close();
+                root.hide-tip();
             }
         }
     }
 
-    bubble := PopupWindow {
-        x: -0.5 * Theme.rem;
-        y: root.height + 8px;
-        width: 20 * Theme.rem;
-        height: tip-text.preferred-height + 1.25 * Theme.rem;
-        close-policy: PopupClosePolicy.no-auto-close;
+    function show-tip() {
+        Tip.text = root.text;
+        Tip.x = root.absolute-position.x - 0.5 * Theme.rem;
+        Tip.y = root.absolute-position.y + root.height + 8px;
+    }
 
-        Rectangle {
-            background: Theme.surface-3;
-            border-radius: Theme.radius;
-            border-width: 1px;
-            border-color: Theme.a(Theme.text, 36);
-        }
-
-        tip-text := Text {
-            x: 0.875 * Theme.rem;
-            y: 0.625 * Theme.rem;
-            width: parent.width - 1.75 * Theme.rem;
-            text: root.text;
-            color: Theme.soft;
-            font-size: 0.8125 * Theme.rem;
-            wrap: word-wrap;
+    function hide-tip() {
+        if Tip.text == root.text {
+            Tip.text = "";
         }
     }
 }
