@@ -182,6 +182,11 @@ pub struct Player {
     pub on_ground: bool,
     pub horizontal_collision: bool,
     pub prev_horizontal_collision: bool,
+    /// The last horizontal collision still let the player move the way the keys point
+    /// (within about 8 degrees), so it does not stop a sprint.
+    pub minor_horizontal_collision: bool,
+    /// The keys held in the last move as (strafe, forward), for telling a minor collision.
+    move_input: (f32, f32),
     pub vertical_collision: bool,
     pub pose: Pose,
     pub sprinting: bool,
@@ -234,6 +239,8 @@ impl Player {
             on_ground: false,
             horizontal_collision: false,
             prev_horizontal_collision: false,
+            minor_horizontal_collision: false,
+            move_input: (0.0, 0.0),
             vertical_collision: false,
             pose: Pose::Standing,
             sprinting: false,
@@ -635,7 +642,7 @@ impl Player {
     fn update_sprinting(&mut self, input: Input, under_water: bool) {
         let has_food = self.food_level > 6 || self.abilities.may_fly;
         let shallow = self.in_water && !under_water && !self.abilities.flying;
-        let wall = self.prev_horizontal_collision && !self.swimming;
+        let wall = self.horizontal_collision && !self.minor_horizontal_collision && !self.swimming;
         if input.sprint
             && input.has_forward_impulse()
             && !self.blocks_sprint_start(input, under_water)
@@ -808,6 +815,7 @@ impl Player {
         strafe: f32,
         world: &impl CollisionWorld,
     ) -> BlockKind {
+        self.move_input = (strafe, forward);
         let support = self.supporting_block(world);
 
         if self.abilities.flying {
@@ -1357,6 +1365,8 @@ impl Player {
         self.move_dy = res.dy;
         self.prev_horizontal_collision = self.horizontal_collision;
         self.horizontal_collision = res.horizontal_collision;
+        self.minor_horizontal_collision =
+            res.horizontal_collision && self.collision_is_minor(res.dx, res.dz);
         self.vertical_collision = res.collided_y;
         self.on_ground = res.collided_y && dy < 0.0;
         self.update_main_support(world, res.dx, res.dz);
@@ -1370,6 +1380,28 @@ impl Player {
             self.velocity[2] = 0.0;
         }
         res
+    }
+
+    /// A collision is minor when the player still moved, and moved within about 8 degrees
+    /// of where the held keys point: brushing a wall or climbing a step, not pushing into it.
+    fn collision_is_minor(&self, dx: f64, dz: f64) -> bool {
+        // Single precision limits, as the real client compares them.
+        const MIN_LENGTH_SQ: f64 = 1.0e-5f32 as f64;
+        const MAX_ANGLE: f64 = 0.139_626_34f32 as f64;
+        let moved_sq = dx * dx + dz * dz;
+        if moved_sq < MIN_LENGTH_SQ {
+            return false;
+        }
+        let rad = self.yaw * DEG_TO_RAD;
+        let (s, c) = (f64::from(sin(rad)), f64::from(cos(rad)));
+        let (strafe, forward) = (f64::from(self.move_input.0), f64::from(self.move_input.1));
+        let g = strafe * c - forward * s;
+        let h = forward * c + strafe * s;
+        let wanted_sq = g * g + h * h;
+        if wanted_sq < MIN_LENGTH_SQ {
+            return false;
+        }
+        ((g * dx + h * dz) / (wanted_sq * moved_sq).sqrt()).acos() < MAX_ANGLE
     }
 
     fn back_off_from_edge(

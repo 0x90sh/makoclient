@@ -1,5 +1,5 @@
 {
- "name": "stairs_sneak",
+ "name": "stairs_jump",
  "start": {
   "x": 0.5,
   "y": 4,
@@ -171,25 +171,21 @@
    "keys": ""
   },
   {
-   "ticks": 120,
-   "keys": "WN"
+   "ticks": 80,
+   "keys": "WRJ"
+  },
+  {
+   "ticks": 5,
+   "keys": "WRJ",
+   "yaw": 179
+  },
+  {
+   "ticks": 80,
+   "keys": "WRJ"
   },
   {
    "ticks": 10,
-   "keys": "AN",
-   "yaw": 180
-  },
-  {
-   "ticks": 10,
-   "keys": "WAN"
-  },
-  {
-   "ticks": 60,
-   "keys": "WN"
-  },
-  {
-   "ticks": 20,
-   "keys": "N"
+   "keys": ""
   }
  ]
 }
