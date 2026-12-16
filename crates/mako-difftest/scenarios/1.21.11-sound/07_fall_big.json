@@ -1,5 +1,6 @@
 {
  "name": "fall_big",
+ "settle": 1,
  "start": {
   "x": 0.5,
   "y": 14.0,

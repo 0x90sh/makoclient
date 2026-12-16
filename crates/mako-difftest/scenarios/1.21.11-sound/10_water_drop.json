@@ -1,5 +1,6 @@
 {
  "name": "water_drop",
+ "settle": 1,
  "start": {
   "x": 0.5,
   "y": 10.0,

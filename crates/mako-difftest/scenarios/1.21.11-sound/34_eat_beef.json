@@ -44,5 +44,6 @@
    "ticks": 12,
    "keys": "W"
   }
- ]
+ ],
+ "received_wire": true
 }

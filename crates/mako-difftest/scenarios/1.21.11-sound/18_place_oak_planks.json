@@ -61,5 +61,6 @@
    "yaw": 0.0,
    "pitch": 39.0075
   }
- ]
+ ],
+ "received_wire": true
 }

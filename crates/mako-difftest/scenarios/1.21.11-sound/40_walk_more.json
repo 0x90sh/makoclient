@@ -187,5 +187,6 @@
    "ticks": 10,
    "keys": ""
   }
- ]
+ ],
+ "received_wire": true
 }

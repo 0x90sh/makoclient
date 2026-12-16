@@ -66,5 +66,6 @@
    "slot": 0,
    "item": "minecraft:diamond_sword"
   }
- ]
+ ],
+ "received_wire": true
 }

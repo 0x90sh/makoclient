@@ -1,5 +1,6 @@
 {
  "name": "fall_grass",
+ "settle": 1,
  "start": {
   "x": 0.5,
   "y": 10.0,

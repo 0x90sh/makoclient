@@ -50,5 +50,6 @@
    "item": "minecraft:arrow",
    "count": 64
   }
- ]
+ ],
+ "received_wire": true
 }

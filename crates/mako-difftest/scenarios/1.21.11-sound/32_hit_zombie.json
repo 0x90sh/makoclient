@@ -2,12 +2,12 @@
  "name": "hit_zombie",
  "start": {
   "x": 0.5,
-  "y": 4,
+  "y": 4.0,
   "z": 0.5,
-  "yaw": 0,
-  "pitch": 0
+  "yaw": 0.0,
+  "pitch": 0.0
  },
- "settle": 20,
+ "received_wire": true,
  "blocks": [
   {
    "from": [
@@ -18,31 +18,57 @@
    "to": [
     6,
     3,
-    30
+    60
    ],
    "state": "minecraft:stone"
   }
  ],
- "entities": [
+ "hotbar": [
   {
-   "type": "mob",
-   "x": 0.5,
-   "y": 4,
-   "z": 3.2,
-   "name": "minecraft:zombie"
+   "slot": 0,
+   "item": "minecraft:iron_sword",
+   "count": 1
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "server_mob": {
+    "type": "mob",
+    "name": "minecraft:zombie",
+    "x": 0.5,
+    "y": 4.0,
+    "z": 1.8
+   }
   }
  ],
  "steps": [
   {
-   "ticks": 5,
+   "ticks": 12,
    "keys": ""
   },
   {
    "ticks": 1,
-   "keys": "L"
+   "keys": "C"
   },
   {
-   "ticks": 20,
+   "ticks": 14,
+   "keys": ""
+  },
+  {
+   "ticks": 1,
+   "keys": "C"
+  },
+  {
+   "ticks": 14,
+   "keys": ""
+  },
+  {
+   "ticks": 1,
+   "keys": "C"
+  },
+  {
+   "ticks": 14,
    "keys": ""
   }
  ]
