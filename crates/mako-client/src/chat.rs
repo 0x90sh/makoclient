@@ -164,8 +164,58 @@ pub fn parse(json: &str, lang: &Translations) -> Vec<Span> {
         .collect()
 }
 
+const STYLE_KEYS: [&str; 7] = [
+    "color",
+    "bold",
+    "italic",
+    "underlined",
+    "strikethrough",
+    "obfuscated",
+    "clickEvent",
+];
+
+pub fn parse_unstyled(json: &str, lang: &Translations) -> Vec<Span> {
+    let mut value = serde_json::from_str::<Value>(json).unwrap_or(Value::String(json.to_string()));
+    strip_styles(&mut value, 0);
+    walk_value(&value, lang)
+        .into_iter()
+        .map(|styled| styled.span)
+        .collect()
+}
+
+fn strip_styles(value: &mut Value, depth: usize) {
+    if depth > MAX_DEPTH {
+        return;
+    }
+    match value {
+        Value::Array(items) => {
+            for item in items {
+                strip_styles(item, depth + 1);
+            }
+        }
+        Value::Object(map) => {
+            for key in STYLE_KEYS {
+                map.remove(key);
+            }
+            map.remove("hoverEvent");
+            for key in ["extra", "with"] {
+                if let Some(items) = map.get_mut(key).and_then(Value::as_array_mut) {
+                    for item in items {
+                        strip_styles(item, depth + 1);
+                    }
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
 pub fn parse_styled(json: &str, lang: &Translations) -> Vec<Styled> {
     let value = serde_json::from_str::<Value>(json).unwrap_or(Value::String(json.to_string()));
+    walk_value(&value, lang)
+}
+
+fn walk_value(value: &Value, lang: &Translations) -> Vec<Styled> {
     let mut spans = Vec::new();
     let base = Style {
         color: rgb(WHITE),
@@ -173,7 +223,7 @@ pub fn parse_styled(json: &str, lang: &Translations) -> Vec<Styled> {
         click: None,
         hover: None,
     };
-    walk(&value, &base, lang, 0, &mut spans);
+    walk(value, &base, lang, 0, &mut spans);
     spans.retain(|s| !s.span.text.is_empty());
     spans
 }
