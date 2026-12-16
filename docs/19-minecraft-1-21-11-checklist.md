@@ -13,7 +13,7 @@ First filled in on 2026-12-10 from main at #229.
 | Area | 1.8.9 | 1.21.11 |
 | --- | --- | --- |
 | 1. Movement and physics | 96 % | 62 % |
-| 2. Combat | 86 % | 72 % |
+| 2. Combat | 86 % | 75 % |
 | 3. World and blocks | 65 % | 65 % |
 | 4. Entities | 97 % | 57 % |
 | 5. Inventory and items | 82 % | 55 % |
@@ -22,7 +22,7 @@ First filled in on 2026-12-10 from main at #229.
 | 8. Sound | 93 % | 64 % |
 | 9. Network and protocol | 88 % | 61 % |
 | 10. Client basics | 86 % | 79 % |
-| **All** | **83 %** | **66 %** |
+| **All** | **83 %** | **67 %** |
 
 Update the score when a row changes.
 
@@ -155,7 +155,7 @@ Update the score when a row changes.
 | Connecting, disconnected and kicked screens | ✅ | server: vanilla 1.21.11 server, 2026-12-16: Connecting to the server..., kick reason with colour codes and wrapping, server stop (`Server closed`), connection refused, handshake timeout (`Timed out`), Reconnect and Back to Server List. Fixed in this pass: raw error text, untranslated key, lost colours, button label case | |
 | Death screen | ✅ | | |
 | Options: FOV, sensitivity, invert mouse, fullscreen | ✅ | | |
-| Options: video settings list (render distance, VSync, max framerate, brightness, GUI scale, smooth lighting, mipmaps, see-through leaves and particles take effect; the other entries are saved only) | 🟡 | | |
+| Options: video settings list (every entry shown takes effect: max framerate, VSync, reduce FPS when, GUI scale, fullscreen, brightness, preset, render distance, smooth lighting, particles, mipmaps, see-through leaves, weather radius, attack indicator). Not shown until the renderer has them: biome blend, chunk builder, simulation distance, clouds, entity shadows, entity distance, cloud distance, texture filtering, anisotropic filtering, improved transparency, autosave indicator, vignette, chunk fade; their saved values stay in options.txt | 🟡 | unit tests (screen rows); each setting read in `v774_game.rs` | |
 | Options: skin customization (parts and main hand sent in Client Information) | ✅ | | |
 | Options: chat settings (visibility, opacity, background, width, heights, line spacing take effect; text size and delay are saved only) | 🟡 | | |
 | Options: language (menus, chat and Client Information follow it; item and creative tab names stay English) | 🟡 | | |
