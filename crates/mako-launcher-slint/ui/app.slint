@@ -1,4 +1,4 @@
-import { Theme, ThemeArt, UiSound, ThemeParticles, ParticleShape, Drift } from "theme.slint";
+import { Theme, ThemeArt, UiSound, ThemeParticles, ParticleShape, Drift, Tip } from "theme.slint";
 import { AccountState, AccountChip, AccountMenu, SignInDialog } from "accounts.slint";
 import { UpdateState, CrashState, PillKind, UpdatePill, UpdateToast, CrashDialog } from "updates.slint";
 import { PlayPage, PlayState } from "pages/play.slint";
@@ -148,6 +148,10 @@ export component AppWindow inherits Window {
     in property <bool> show-servers: false;
     in-out property <Page> page: Page.play;
     property <length> inline: Theme.inline(root.width);
+    property <int> settings-section: SettingsState.section;
+
+    changed page => { Tip.text = ""; }
+    changed settings-section => { Tip.text = ""; }
 
     title: "Mako Launcher";
     icon: @image-url("../../../launcher/assets/mark.svg");
@@ -400,6 +404,27 @@ export component AppWindow inherits Window {
     if QuickSetupState.dialog-open: QuickSetupDialog { }
 
     if ConsentState.open: ConsentDialog { }
+
+    if Tip.text != "": Rectangle {
+        width: 20 * Theme.rem;
+        height: tip-text.preferred-height + 1.25 * Theme.rem;
+        x: max(0px, min(Tip.x, root.width - self.width - 0.5 * Theme.rem));
+        y: Tip.y + self.height > root.height ? Tip.y - self.height - 1.25 * Theme.rem - 16px : Tip.y;
+        background: Theme.surface-3;
+        border-radius: Theme.radius;
+        border-width: 1px;
+        border-color: Theme.a(Theme.text, 36);
+
+        tip-text := Text {
+            x: 0.875 * Theme.rem;
+            y: 0.625 * Theme.rem;
+            width: parent.width - 1.75 * Theme.rem;
+            text: Tip.text;
+            color: Theme.soft;
+            font-size: 0.8125 * Theme.rem;
+            wrap: word-wrap;
+        }
+    }
 
     Rectangle {
         border-width: 1px;

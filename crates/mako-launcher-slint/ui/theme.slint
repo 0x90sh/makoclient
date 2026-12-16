@@ -133,3 +133,11 @@ export global ThemeParticles {
     in property <float> speed: 1;
     in property <[Drift]> drifts;
 }
+
+/// The window's one tooltip. `AppWindow` draws it above everything and it takes no input, so the
+/// button that shows it keeps its hover (a popup window took the pointer and made tips flicker).
+export global Tip {
+    in-out property <string> text;
+    in-out property <length> x;
+    in-out property <length> y;
+}
