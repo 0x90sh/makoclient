@@ -6,13 +6,14 @@ import { ImportState, ImportDialog, ImportHint } from "pages/import.slint";
 import { QuickSetupState, QuickSetupDialog } from "pages/quick_setup.slint";
 import { ConsentState, ConsentDialog } from "consent.slint";
 import { ChangelogState, ChangelogDialog } from "changelog.slint";
+import { LogState, LogDialog } from "log.slint";
 import { ModsPage, ModsState } from "pages/mods.slint";
 import { PacksPage, PacksState } from "pages/packs.slint";
 import { ServersPage, ServersState, Reach, ServerRow } from "pages/servers.slint";
 import { SettingsPage, SettingsState } from "pages/settings.slint";
 import { Pressable } from "pressable.slint";
 
-export { Theme, ThemeArt, UiSound, ThemeParticles, ParticleShape, Drift, PlayState, AccountState, ServersState, Reach, ServerRow, ModsState, PacksState, ImportState, QuickSetupState, UpdateState, CrashState, PillKind, SettingsState, ConsentState, ChangelogState }
+export { Theme, ThemeArt, UiSound, ThemeParticles, ParticleShape, Drift, PlayState, AccountState, ServersState, Reach, ServerRow, ModsState, PacksState, ImportState, QuickSetupState, UpdateState, CrashState, PillKind, SettingsState, ConsentState, ChangelogState, LogState }
 
 export enum Page { play, mods, packs, servers, settings }
 
@@ -384,6 +385,8 @@ export component AppWindow inherits Window {
     if ChangelogState.open: ChangelogDialog {
         version: root.version;
     }
+
+    if LogState.open: LogDialog { }
 
     if CrashState.open: CrashDialog { }
 
