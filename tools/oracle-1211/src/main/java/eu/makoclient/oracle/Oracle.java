@@ -1270,6 +1270,13 @@ public final class Oracle {
 		}
 	}
 
+	private Packet<?> recipesPacket;
+
+	/** The recipe update the server sent at login, encoded later when the registries exist. */
+	public void recipes(Packet<?> packet) {
+		recipesPacket = packet;
+	}
+
 	/** A container packet the client handled; recorded in order with the packets it sent. */
 	public void received(String name, Packet<?> packet) {
 		Minecraft mc = Minecraft.getInstance();
@@ -1766,6 +1773,9 @@ public final class Oracle {
 				rules.add(accepted);
 			}
 			ui.put("rules", rules);
+			if (recipesPacket != null) {
+				ui.put("update_recipes", packetWire(recipesPacket));
+			}
 			List<Integer> limits = new ArrayList<>();
 			for (Slot slot : menu.slots) {
 				limits.add(slot.getMaxStackSize());
