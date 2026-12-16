@@ -862,7 +862,7 @@ impl Shots {
                 let angle = |degrees: f32| (degrees / 360.0 * 256.0).round() as i32 as i8;
                 let entity_id = 1000 + self.spawned.len() as i32;
                 self.spawned.push(entity_id);
-                out.push(PlayEvent::SpawnEntity(entity_cb::SpawnEntity {
+                out.push(PlayEvent::SpawnEntity(Box::new(entity_cb::SpawnEntity {
                     entity_id,
                     uuid: 0x5a17_0000_0000_0000_0000_0000_0000_0000 + entity_id as u128,
                     kind,
@@ -872,7 +872,7 @@ impl Shots {
                     yaw: angle(yaw),
                     head_yaw: angle(yaw),
                     data: 0,
-                }));
+                })));
             }
             // `tp @e[type=!player] ...` and `kill`: take away what `summon` made.
             ("kill", _) | ("tp", _) => {
