@@ -132,6 +132,16 @@ impl Titles {
             .sum();
         let mut pen = cx - (total / 2.0).floor();
         for span in spans {
+            // The shadow: a quarter of the colour, one text pixel (the scale) down and right.
+            let shadow = rgba((span.color & 0x00fc_fcfc) >> 2, alpha);
+            ui.text(
+                pen + scale,
+                y + scale,
+                &span.text,
+                size,
+                weight(span.bold),
+                shadow,
+            );
             let color = rgba(span.color, alpha);
             pen += ui.text(pen, y, &span.text, size, weight(span.bold), color);
         }
