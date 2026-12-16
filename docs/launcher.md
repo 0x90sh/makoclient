@@ -774,3 +774,12 @@ Picture slots, all from the existing `.makotheme` format: **Background** (`launc
 Text over the picture: Auto (the contrast picker above), Light, Dark or a custom `#rrggbb`. This is the new optional `launcher.palette.picture_text` field; older launchers ignore it. A set colour is kept as is, and the scrim still goes behind it where it would fall under 4.5:1.
 
 Not done: pictures are stored byte for byte. The code has no helper to strip EXIF data or downscale large pictures, so a phone photo keeps its EXIF block (including any location) and its full size, up to the 8 MB limit. Code: `ui/studio.slint`, `src/pages/settings/editor.rs`; screenshot states `--page settings --state studio`, `studio-simple`, `studio-other`.
+
+## Slint launcher: picture look without a wash (2026-12-16)
+
+After the founder's try with a bright landscape: the picture now shows as it is. There is no scrim over whole areas any more.
+
+- Top bar: over a picture it is dark glass (black at `contrast::BAR_GLASS` = 0.4, the same value as `ThemeArt.bar-glass`), darker only where the picture is too bright for light text, which the bar always uses. The BETA badge and the CLIENT word keep the accent when it reaches 4.5:1 on the bar (`ThemeArt.badge-reads`, worked out with the bar), otherwise they take the bar's text colour.
+- Page text: the areas still pick light or dark text from the picture. Where that is under 4.5:1, only the text gets a small rounded shade (`Shade` in `ui/theme.slint`, at most 60%): the Settings title, the Settings menu, section titles, the Mods and Packs counts, the filter labels, the Packs title, page number and note, and the footer texts. Cards and list rows stay solid. The header area is the left 40rem under the bar (the title), and the menu area is the menu's own height, so a bright sun at the right or a dark foreground below does not count. The even-out step between areas is gone.
+- "Light launcher" is the low-power switch (no animated scene, particles or video). It does not change colours, so the picture looks the same with it on or off.
+- Settings → Game → Start in: saved servers with the same name show their address too ("Minecraft Server (play.example.org)"), and a choice of more than three options, or one wider than 24rem, is a drop-down list (18rem wide) instead of side-by-side buttons. Screenshot state `--page settings --state game-same-names`. Screenshots now show the BETA badge like the real top bar.

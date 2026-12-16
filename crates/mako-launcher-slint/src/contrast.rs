@@ -1,8 +1,10 @@
 //! Readable text over a theme's background picture. When a theme is shown, the picture (with the theme's dim
 //! over it) is shrunk to a small grid of luminance values. When the window size changes, each text area of the
-//! window (top bar, page header, side menu, main column, footer, or the whole body) looks at the grid cells under it and picks light
-//! or dark text, whichever has more contrast. If even the better one is under WCAG's 4.5:1, a scrim of the
-//! needed strength goes behind that area. Nothing here runs per frame: once per theme and once per resize.
+//! window (top bar, page header, side menu, main column, footer, or the whole body) looks at the grid cells under
+//! it and picks light or dark text, whichever has more contrast. If even the better one is under WCAG's 4.5:1,
+//! the text in that area gets a small local shade of the needed strength (`Shade` in `ui/theme.slint`), never a
+//! wash over the picture. The top bar sits on dark glass (`BAR_GLASS`), which counts here. Nothing here runs per
+//! frame: once per theme and once per resize.
 
 use std::cell::RefCell;
 
@@ -20,6 +22,9 @@ const LIGHT_MUTED: u32 = 0xc4cedb;
 const DARK_MUTED: u32 = 0x343e4d;
 /// The share of cells that may be brighter (or darker) than the value used, so a few specks do not decide.
 const SPECKS: f32 = 0.05;
+/// How dark the glass under the top bar is over a picture (black, blended in sRGB). Must match
+/// `ThemeArt.bar-glass` in `ui/theme.slint`.
+pub const BAR_GLASS: f32 = 0.4;
 
 /// The picture as luminance values, row by row, after the theme's dim.
 #[derive(Clone, Debug, PartialEq)]
@@ -37,6 +42,9 @@ pub struct Grid {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Pick {
     pub dark: bool,
+    /// The darkest and brightest backdrop under the area after the glass and the shade (ignoring specks).
+    pub low: f32,
+    pub high: f32,
     /// 0 to 1: the strength of the scrim behind the area (black behind light text, white behind dark).
     pub scrim: f32,
 }
@@ -191,7 +199,7 @@ impl Grid {
     /// Light or dark text for `area`, and the scrim it still needs.
     #[cfg(test)]
     pub fn pick(&self, window_width: f32, window_height: f32, area: Area) -> Pick {
-        self.pick_with(window_width, window_height, area, None)
+        self.pick_with(window_width, window_height, area, None, 0.0)
     }
 
     /// As `pick`, but with the theme's own text colour (its luminance) instead of a choice: only the scrim is
@@ -202,13 +210,22 @@ impl Grid {
         window_height: f32,
         area: Area,
         custom: Option<f32>,
+        glass: f32,
     ) -> Pick {
         let mut values = self.under(window_width, window_height, area);
         if values.is_empty() {
             return Pick {
                 dark: false,
+                low: self.window,
+                high: self.window,
                 scrim: 0.0,
             };
+        }
+        let glass = glass.clamp(0.0, 1.0);
+        if glass > 0.0 {
+            for value in &mut values {
+                *value = decode(encode(*value) * (1.0 - glass));
+            }
         }
         values.sort_by(f32::total_cmp);
         let last = values.len() - 1;
@@ -233,9 +250,13 @@ impl Grid {
             } else {
                 1.0 - encode(needed) / encode(brightest)
             };
+            let scrim = scrim.clamp(0.0, 0.9);
+            let shaded = |l: f32| decode(encode(l) * (1.0 - scrim));
             Pick {
                 dark: false,
-                scrim: scrim.clamp(0.0, 0.9),
+                low: shaded(darkest),
+                high: shaded(brightest),
+                scrim,
             }
         } else {
             // A white scrim of strength s turns `darkest` into darkest + (1 - darkest) * s.
@@ -245,9 +266,16 @@ impl Grid {
             } else {
                 (encode(needed) - encode(darkest)) / (1.0 - encode(darkest))
             };
+            let scrim = scrim.clamp(0.0, 0.9);
+            let shaded = |l: f32| {
+                let level = encode(l);
+                decode(level + (1.0 - level) * scrim)
+            };
             Pick {
                 dark: true,
-                scrim: scrim.clamp(0.0, 0.9),
+                low: shaded(darkest),
+                high: shaded(brightest),
+                scrim,
             }
         }
     }
@@ -278,17 +306,19 @@ pub fn areas(width: f32, height: f32) -> [Area; 6] {
             width,
             height: bar,
         },
+        // The page title and its line under it sit at the left.
         Area {
-            x: 0.0,
+            x: inline,
             y: bar,
-            width,
+            width: (width - 2.0 * inline).min(40.0 * rem),
             height: header,
         },
+        // The Settings menu: seven rows from the top of the body.
         Area {
             x: 0.0,
             y: body_top,
             width: side,
-            height: body,
+            height: body.min(21.0 * rem),
         },
         Area {
             x: side,
@@ -309,19 +339,6 @@ pub fn areas(width: f32, height: f32) -> [Area; 6] {
             height: body,
         },
     ]
-}
-
-/// Scrims of different strength side by side show hard seams. When every area below the bar wants the same ink,
-/// they all get the strongest scrim among them, which reads as one even veil over the page.
-pub fn even_out(mut picks: [Pick; 6]) -> [Pick; 6] {
-    let page = &picks[1..];
-    if page.iter().all(|pick| pick.dark == page[0].dark) {
-        let strongest = page.iter().map(|pick| pick.scrim).fold(0.0, f32::max);
-        for pick in &mut picks[1..] {
-            pick.scrim = strongest;
-        }
-    }
-    picks
 }
 
 thread_local! {
@@ -348,15 +365,32 @@ pub fn update(app: &AppWindow, width: f32, height: f32) {
     let picks = SHOWN.with(|shown| {
         shown.borrow().as_ref().map(|(grid, custom)| {
             let ink = custom.map(luminance_of);
-            areas(width, height).map(|area| grid.pick_with(width, height, area, ink))
+            let mut index = 0;
+            areas(width, height).map(|area| {
+                let pick = if index == 0 {
+                    // The bar is dark glass with light text whatever the theme's text colour.
+                    let light = Some(luminance_of(LIGHT_MUTED));
+                    grid.pick_with(width, height, area, light, BAR_GLASS)
+                } else {
+                    grid.pick_with(width, height, area, ink, 0.0)
+                };
+                index += 1;
+                pick
+            })
         })
     });
     let art = app.global::<ThemeArt>();
     let none = Pick {
         dark: false,
+        low: 0.0,
+        high: 0.0,
         scrim: 0.0,
     };
-    let [bar, header, side, main, footer, body] = even_out(picks.unwrap_or([none; 6]));
+    let [bar, header, side, main, footer, body] = picks.unwrap_or([none; 6]);
+    // The environment badge (BETA) keeps the accent when that reads on the bar, else it takes the bar's ink.
+    let accent = app.global::<crate::ui::Theme>().get_accent_bright();
+    let accent = luminance(accent.red(), accent.green(), accent.blue());
+    art.set_badge_reads(contrast(accent, bar.low).min(contrast(accent, bar.high)) >= MIN_CONTRAST);
     art.set_bar_dark(bar.dark);
     art.set_bar_scrim(bar.scrim);
     art.set_header_dark(header.dark);
@@ -416,13 +450,9 @@ mod tests {
         let grid = Grid::new(&picture(320, 180, |_, _| [20, 30, 40]), 0.0, WINDOW, false);
         let Some(grid) = grid else { panic!("no grid") };
         for area in areas(1280.0, 800.0) {
-            assert_eq!(
-                grid.pick(1280.0, 800.0, area),
-                Pick {
-                    dark: false,
-                    scrim: 0.0
-                }
-            );
+            let pick = grid.pick(1280.0, 800.0, area);
+            assert!(!pick.dark);
+            assert!(pick.scrim.abs() < f32::EPSILON);
         }
     }
 
@@ -495,37 +525,23 @@ mod tests {
     }
 
     #[test]
-    fn page_areas_with_one_ink_share_the_strongest_scrim() {
-        let light = |scrim| Pick { dark: false, scrim };
-        let picks = even_out([
-            light(0.5),
-            light(0.0),
-            light(0.2),
-            light(0.4),
-            light(0.0),
-            light(0.1),
-        ]);
-        assert!(
-            (picks[0].scrim - 0.5).abs() < f32::EPSILON,
-            "the bar keeps its own"
-        );
-        assert!(
-            picks[1..]
-                .iter()
-                .all(|pick| (pick.scrim - 0.4).abs() < f32::EPSILON)
-        );
-        let mixed = [
-            light(0.0),
-            Pick {
-                dark: true,
-                scrim: 0.3,
-            },
-            light(0.2),
-            light(0.0),
-            light(0.0),
-            light(0.0),
-        ];
-        assert_eq!(even_out(mixed), mixed);
+    fn the_bar_is_dark_glass_with_light_text_even_on_a_white_picture() {
+        let white = picture(320, 180, |_, _| [252, 252, 252]);
+        let Some(grid) = Grid::new(&white, 0.0, WINDOW, false) else {
+            panic!("no grid")
+        };
+        let bar = areas(1280.0, 800.0)[0];
+        let light = Some(luminance_of(LIGHT_MUTED));
+        let pick = grid.pick_with(1280.0, 800.0, bar, light, BAR_GLASS);
+        assert!(!pick.dark);
+        assert!(contrast(luminance_of(LIGHT_MUTED), pick.high) >= MIN_CONTRAST - 0.05);
+        // On a dark picture the glass alone is enough.
+        let dark = picture(320, 180, |_, _| [30, 40, 50]);
+        let Some(grid) = Grid::new(&dark, 0.0, WINDOW, false) else {
+            panic!("no grid")
+        };
+        let pick = grid.pick_with(1280.0, 800.0, bar, light, BAR_GLASS);
+        assert!(pick.scrim.abs() < f32::EPSILON);
     }
 
     #[test]
@@ -543,14 +559,14 @@ mod tests {
         };
         let area = areas(1280.0, 800.0)[2];
         // White text on a white picture: a black scrim, strong enough for 4.5:1.
-        let pick = grid.pick_with(1280.0, 800.0, area, Some(1.0));
+        let pick = grid.pick_with(1280.0, 800.0, area, Some(1.0), 0.0);
         assert!(!pick.dark);
         assert!(
             contrast(1.0, veiled(luminance(250, 250, 250), pick.scrim, false))
                 >= MIN_CONTRAST - 0.05
         );
         // Black text on it needs nothing.
-        let pick = grid.pick_with(1280.0, 800.0, area, Some(0.0));
+        let pick = grid.pick_with(1280.0, 800.0, area, Some(0.0), 0.0);
         assert!(pick.dark);
         assert!(pick.scrim.abs() < f32::EPSILON);
     }
@@ -564,7 +580,7 @@ mod tests {
         let Some(dimmed) = Grid::new(&bright, 0.9, WINDOW, false) else {
             panic!("no grid")
         };
-        let area = areas(1280.0, 800.0)[0];
+        let area = areas(1280.0, 800.0)[1];
         assert!(plain.pick(1280.0, 800.0, area).dark);
         assert!(!dimmed.pick(1280.0, 800.0, area).dark);
     }
