@@ -55,6 +55,7 @@ use crate::v774_hud::{
     SpriteSheet, draw_inventory, inventory_slot_at, item_icon, menu_icons, slot_icon,
 };
 use crate::v774_hud_mods::{self, ModHud, ModInput};
+use crate::v774_hurt::HurtView;
 use crate::v774_icons::ItemIcons;
 use crate::v774_item_name;
 use crate::v774_join;
@@ -169,6 +170,7 @@ pub(crate) struct Game {
     dirty: DirtyQueue,
     camera: Camera,
     controls: Controls,
+    held_keys: Vec<KeyCode>,
     options: GameOptions,
     pause: Pause,
     hud_hidden: bool,
@@ -189,6 +191,7 @@ pub(crate) struct Game {
     ctrl: bool,
     shift: bool,
     death: Death,
+    hurt_view: HurtView,
     cursor: (f32, f32),
     entities: EntitiesV774Client,
     inventory_open: bool,
@@ -307,6 +310,7 @@ impl Game {
             dirty: DirtyQueue::default(),
             camera: Camera::new(Vec3::new(0.0, 100.0, 0.0), 0.0, 0.0),
             controls: Controls::new(&options),
+            held_keys: Vec::new(),
             options,
             pause,
             hud_hidden: false,
@@ -327,6 +331,7 @@ impl Game {
             ctrl: false,
             shift: false,
             death: Death::default(),
+            hurt_view: HurtView::default(),
             cursor: (0.0, 0.0),
             entities: EntitiesV774Client::default(),
             inventory_open: false,
@@ -751,6 +756,10 @@ impl Game {
     }
 
     fn set_grab(&mut self, grab: bool) {
+        if grab {
+            let held: Vec<Bind> = self.held_keys.iter().map(|k| Bind::Key(*k)).collect();
+            self.controls.resume(&held, Instant::now());
+        }
         if !grab {
             // Vanilla lets go of every key when a screen opens: an item in use
             // is released on the next tick.
@@ -1124,7 +1133,8 @@ impl Game {
     }
 
     fn apply(&mut self, event: PlayEvent) {
-        if self.death.apply_event(&event, self.local.entity_id()) {
+        self.apply_hurt(&event);
+        if self.death.apply_event(&event) {
             // The death screen takes the mouse: no inventory may stay open over it.
             self.inventory_open = false;
             self.creative = None;
@@ -1368,6 +1378,9 @@ impl Game {
                 self.entities.event(p.entity_id, MotionEvent::Swing);
             }
             PlayEvent::HurtAnimation(p) => {
+                self.entities.event(p.entity_id, MotionEvent::Hurt);
+            }
+            PlayEvent::DamageEvent(p) => {
                 self.entities.event(p.entity_id, MotionEvent::Hurt);
             }
             PlayEvent::TakeItemEntity(take) => {
@@ -1654,7 +1667,25 @@ impl Game {
         })
     }
 
+    /// The camera tilt starts when the server says the player was hurt.
+    fn apply_hurt(&mut self, event: &PlayEvent) {
+        let own = self.local.entity_id();
+        match event {
+            PlayEvent::HurtAnimation(p) if p.entity_id == own => self.hurt_view.hit(p.yaw),
+            PlayEvent::DamageEvent(p) if p.entity_id == own => match p.source_position {
+                Some(source) => {
+                    self.hurt_view
+                        .hit_from(source, self.local.position(), self.local.yaw());
+                }
+                None => self.hurt_view.hit(0.0),
+            },
+            PlayEvent::Respawn(_) | PlayEvent::Joined(_) => self.hurt_view.reset(),
+            _ => {}
+        }
+    }
+
     fn step_player(&mut self, dt: f32) {
+        self.hurt_view.advance(dt);
         let input = if self.playing() {
             self.controls.input()
         } else {
@@ -1822,6 +1853,12 @@ impl Game {
             }
             gfx.renderer.set_view_bobbing(self.options.view_bobbing);
             gfx.renderer.set_view_bob(bobbing);
+            let tilt = if self.freecam {
+                0.0
+            } else {
+                self.options.modern.get(Setting::DamageTilt)
+            };
+            gfx.renderer.set_view_warp(self.hurt_view.eye(tilt));
             gfx.renderer.set_screen_overlay(OverlayView {
                 fire: fire_overlay.then_some(FireView {
                     frame: fire_frame,
@@ -2981,6 +3018,7 @@ impl ApplicationHandler for Game {
             }
             WindowEvent::Focused(false) if self.worlds.is_some() => {}
             WindowEvent::Focused(false) => {
+                self.held_keys.clear();
                 self.controls.clear();
                 self.debug.release_keys();
                 // Vanilla pauses when the window loses focus while in the world.
@@ -3095,6 +3133,11 @@ impl ApplicationHandler for Game {
                     return;
                 };
                 let pressed = event.state == ElementState::Pressed;
+                if !pressed {
+                    self.held_keys.retain(|k| *k != code);
+                } else if !self.held_keys.contains(&code) && self.held_keys.len() < 16 {
+                    self.held_keys.push(code);
+                }
                 if let Some(worlds) = &mut self.worlds {
                     if pressed {
                         let action = worlds.key(code, event.text.as_deref());

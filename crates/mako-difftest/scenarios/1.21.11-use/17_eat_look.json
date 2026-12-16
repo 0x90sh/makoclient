@@ -1,0 +1,48 @@
+{
+ "name": "eat_look",
+ "wire": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 90.0,
+  "pitch": -30.0
+ },
+ "food": 10,
+ "hotbar": [
+  {
+   "slot": 0,
+   "item": "minecraft:cooked_beef",
+   "count": 16
+  }
+ ],
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    60
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 4,
+   "keys": ""
+  },
+  {
+   "ticks": 40,
+   "keys": "U"
+  },
+  {
+   "ticks": 6,
+   "keys": ""
+  }
+ ]
+}

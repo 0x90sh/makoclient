@@ -84,19 +84,27 @@ pub struct FlatSpan {
     pub text: String,
     pub color: u32,
     pub bold: bool,
+    /// `MARK_*` bits: italic, underline, strikethrough.
+    pub marks: u8,
     pub events: Option<Arc<SpanEvents>>,
 }
+
+pub(crate) const MARK_ITALIC: u8 = 1;
+pub(crate) const MARK_UNDERLINE: u8 = 2;
+pub(crate) const MARK_STRIKE: u8 = 4;
 
 #[derive(Debug, Clone, PartialEq)]
 struct Style {
     color: u32,
     bold: bool,
+    marks: u8,
     events: Option<Arc<SpanEvents>>,
 }
 
 const BASE: Style = Style {
     color: WHITE,
     bold: false,
+    marks: 0,
     events: None,
 };
 
@@ -104,6 +112,7 @@ fn style_of_span(span: &FlatSpan) -> Style {
     Style {
         color: span.color,
         bold: span.bold,
+        marks: span.marks,
         events: span.events.clone(),
     }
 }
@@ -124,6 +133,7 @@ fn apply_code(code: char, state: &Style, base: &Style) -> Style {
         return Style {
             color: *hex,
             bold: false,
+            marks: 0,
             events: state.events.clone(),
         };
     }
@@ -132,13 +142,28 @@ fn apply_code(code: char, state: &Style, base: &Style) -> Style {
             bold: true,
             ..state.clone()
         },
+        'o' => Style {
+            marks: state.marks | MARK_ITALIC,
+            ..state.clone()
+        },
+        'n' => Style {
+            marks: state.marks | MARK_UNDERLINE,
+            ..state.clone()
+        },
+        'm' => Style {
+            marks: state.marks | MARK_STRIKE,
+            ..state.clone()
+        },
         'r' => base.clone(),
         _ => state.clone(),
     }
 }
 
 fn same_style(a: &Style, b: &Style) -> bool {
-    a.color == b.color && a.bold == b.bold && same_events(&a.events, &b.events)
+    a.color == b.color
+        && a.bold == b.bold
+        && a.marks == b.marks
+        && same_events(&a.events, &b.events)
 }
 
 fn push_piece(text: &str, style: &Style, out: &mut Vec<FlatSpan>) {
@@ -149,6 +174,7 @@ fn push_piece(text: &str, style: &Style, out: &mut Vec<FlatSpan>) {
         Some(last)
             if last.color == style.color
                 && last.bold == style.bold
+                && last.marks == style.marks
                 && same_events(&last.events, &style.events) =>
         {
             last.text.push_str(text);
@@ -157,6 +183,7 @@ fn push_piece(text: &str, style: &Style, out: &mut Vec<FlatSpan>) {
             text: text.to_string(),
             color: style.color,
             bold: style.bold,
+            marks: style.marks,
             events: style.events.clone(),
         }),
     }
@@ -195,6 +222,19 @@ fn style_of(tag: &Nbt, inherited: &Style) -> Style {
         Some(Nbt::String(s)) => s == "true",
         _ => inherited.bold,
     };
+    for (key, mark) in [
+        ("italic", MARK_ITALIC),
+        ("underlined", MARK_UNDERLINE),
+        ("strikethrough", MARK_STRIKE),
+    ] {
+        let on = match tag.get(key) {
+            Some(Nbt::Byte(b)) => *b != 0,
+            Some(Nbt::Int(i)) => *i != 0,
+            Some(Nbt::String(s)) => s == "true",
+            _ => inherited.marks & mark != 0,
+        };
+        style.marks = (style.marks & !mark) | if on { mark } else { 0 };
+    }
     style
 }
 
@@ -331,6 +371,7 @@ pub(crate) fn flatten_in(tag: &Nbt, lang: &HashMap<String, String>, color: u32) 
     let base = Style {
         color,
         bold: false,
+        marks: 0,
         events: None,
     };
     walk(tag, &base, lang, 0, &mut out);
@@ -353,6 +394,7 @@ impl ChatFormat {
             style: Style {
                 color: color.unwrap_or(BASE.color),
                 bold: false,
+                marks: 0,
                 events: None,
             },
         }
@@ -830,6 +872,7 @@ impl ChatOverlay {
                 text: text.to_string(),
                 color: 0xffffff,
                 bold: false,
+                marks: 0,
             }],
             now,
         );
@@ -885,6 +928,7 @@ impl ChatOverlay {
             text: text.into(),
             color: GRAY,
             bold: false,
+            marks: 0,
         }]
     }
 
@@ -1142,7 +1186,7 @@ impl ChatOverlay {
             Weight::Regular
         };
         let color = with_alpha(rgb(piece.color), alpha);
-        ui.text(pen, y, &piece.text, TEXT_SIZE, weight, color)
+        crate::v774_server_hud::draw_span(ui, pen, y, piece, weight, color)
     }
 
     pub fn draw(&mut self, ui: &mut Ui, now: Instant, cursor: (f32, f32)) {
@@ -1531,6 +1575,30 @@ mod tests {
     }
 
     #[test]
+    fn italic_underline_and_strikethrough_come_from_json_and_legacy_codes() {
+        let component = compound(vec![
+            ("text", text("a ")),
+            ("italic", Nbt::Byte(1)),
+            (
+                "extra",
+                Nbt::List(vec![
+                    compound(vec![("text", text("b")), ("underlined", Nbt::Byte(1))]),
+                    compound(vec![("text", text("c")), ("italic", Nbt::Byte(0))]),
+                ]),
+            ),
+        ]);
+        let marks: Vec<u8> = flatten(&component, &lang())
+            .iter()
+            .map(|s| s.marks)
+            .collect();
+        assert_eq!(marks, [MARK_ITALIC, MARK_ITALIC | MARK_UNDERLINE, 0]);
+        let legacy = flatten(&text("\u{a7}ox\u{a7}my\u{a7}cz"), &lang());
+        let marks: Vec<u8> = legacy.iter().map(|s| s.marks).collect();
+        // A colour code clears every format, as in vanilla.
+        assert_eq!(marks, [MARK_ITALIC, MARK_ITALIC | MARK_STRIKE, 0]);
+    }
+
+    #[test]
     fn flatten_reads_text_extra_colors_and_bold() {
         let component = compound(vec![
             ("text", text("Hello ")),
@@ -1554,19 +1622,22 @@ mod tests {
                     events: None,
                     text: "Hello ".into(),
                     color: WHITE,
-                    bold: false
+                    bold: false,
+                    marks: 0,
                 },
                 FlatSpan {
                     events: None,
                     text: "world".into(),
                     color: 0xff5555,
-                    bold: false
+                    bold: false,
+                    marks: 0,
                 },
                 FlatSpan {
                     events: None,
                     text: "!".into(),
                     color: 0x12ab34,
-                    bold: true
+                    bold: true,
+                    marks: 0,
                 },
             ]
         );
@@ -1593,13 +1664,15 @@ mod tests {
                     events: None,
                     text: "Steve".into(),
                     color: 0x55ff55,
-                    bold: false
+                    bold: false,
+                    marks: 0,
                 },
                 FlatSpan {
                     events: None,
                     text: " joined the game".into(),
                     color: 0xffff55,
-                    bold: false
+                    bold: false,
+                    marks: 0,
                 },
             ]
         );
@@ -1620,19 +1693,22 @@ mod tests {
                     events: None,
                     text: "Warn".into(),
                     color: 0xff5555,
-                    bold: false
+                    bold: false,
+                    marks: 0,
                 },
                 FlatSpan {
                     events: None,
                     text: "!".into(),
                     color: 0xff5555,
-                    bold: true
+                    bold: true,
+                    marks: 0,
                 },
                 FlatSpan {
                     events: None,
                     text: " ok".into(),
                     color: WHITE,
-                    bold: false
+                    bold: false,
+                    marks: 0,
                 },
             ]
         );

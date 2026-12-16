@@ -37,6 +37,8 @@ const XP_LEVEL_GREEN: u32 = 0x80ff20;
 const HEART_ROW_STEP: f32 = 10.0;
 const MIN_HEART_ROW_STEP: f32 = 3.0;
 const MAX_HEART_SLOTS: u32 = 100;
+/// A heart in the regeneration wave sits two pixels higher.
+const REGENERATION_LIFT: f32 = 2.0;
 const FROZEN_TICKS_FOR_HEARTS: i32 = 140;
 const AIR_ROW_GAP: f32 = 10.0;
 const AIR_BUBBLE_TICKS: i32 = 30;
@@ -691,16 +693,17 @@ const EFFECT_TEXTURES: &str = "assets/minecraft/textures/mob_effect/";
 
 /// Every effect the HUD can show, with whether its icon sits in the harmful row.
 /// The position in this list is the icon's slot in the atlas.
+/// The flag is "shown in the lower row": harmful and neutral effects.
 const EFFECTS: [(&str, bool); 40] = [
     ("absorption", false),
-    ("bad_omen", false),
+    ("bad_omen", true),
     ("blindness", true),
     ("breath_of_the_nautilus", false),
     ("conduit_power", false),
     ("darkness", true),
     ("dolphins_grace", false),
     ("fire_resistance", false),
-    ("glowing", false),
+    ("glowing", true),
     ("haste", false),
     ("health_boost", false),
     ("hero_of_the_village", false),
@@ -717,7 +720,7 @@ const EFFECTS: [(&str, bool); 40] = [
     ("night_vision", false),
     ("oozing", true),
     ("poison", true),
-    ("raid_omen", false),
+    ("raid_omen", true),
     ("regeneration", false),
     ("resistance", false),
     ("saturation", false),
@@ -725,7 +728,7 @@ const EFFECTS: [(&str, bool); 40] = [
     ("slowness", true),
     ("speed", false),
     ("strength", false),
-    ("trial_omen", false),
+    ("trial_omen", true),
     ("unluck", true),
     ("water_breathing", false),
     ("weakness", true),
@@ -916,6 +919,14 @@ pub fn fill(points: i32, slot: u32) -> Fill {
         Ordering::Less => Fill::Full,
         Ordering::Equal => Fill::Half,
         Ordering::Greater => Fill::Empty,
+    }
+}
+
+pub fn regeneration_lift(wave: Option<u32>, index: u32) -> f32 {
+    if wave == Some(index) {
+        REGENERATION_LIFT
+    } else {
+        0.0
     }
 }
 
@@ -1117,6 +1128,7 @@ pub struct HudInput {
     pub withered: bool,
     pub frozen: bool,
     pub hunger: bool,
+    pub regeneration: bool,
     pub food: i32,
     pub saturation: f32,
     pub armor: i32,
@@ -1169,6 +1181,7 @@ impl HudInput {
             withered: player.has_effect("minecraft:wither"),
             frozen: player.frozen_ticks() >= FROZEN_TICKS_FOR_HEARTS,
             hunger: player.has_effect("minecraft:hunger"),
+            regeneration: player.has_effect("minecraft:regeneration"),
             food: vitals.food,
             saturation: vitals.saturation,
             armor: player.armor_points(),
@@ -1202,11 +1215,20 @@ impl HudInput {
         }
     }
 
+    /// The sprite set of the absorption hearts: poison and wither re-texture
+    /// them too, freezing does not.
+    pub fn absorption_kind(&self) -> HeartKind {
+        match self.heart_kind() {
+            kind @ (HeartKind::Poisoned | HeartKind::Withered) => kind,
+            _ => HeartKind::Absorbing,
+        }
+    }
+
     pub fn heart_kind(&self) -> HeartKind {
-        if self.withered {
-            HeartKind::Withered
-        } else if self.poisoned {
+        if self.poisoned {
             HeartKind::Poisoned
+        } else if self.withered {
+            HeartKind::Withered
         } else if self.frozen {
             HeartKind::Frozen
         } else {
@@ -1401,16 +1423,21 @@ impl Hud {
         let points = health_points(input.health);
         let health_slots = health_hearts(input.max_health);
         let total = health_slots + absorption_hearts(input.absorption);
+        let wave = input
+            .regeneration
+            .then(|| self.vitals.regeneration_wave(input.max_health));
         for index in (0..total).rev() {
             let (x, y) = heart_pos(width, height, index, rows);
-            let y = y + self.vitals.heart_offset(index % BAR_SLOTS);
+            let lift = regeneration_lift(wave, index);
+            let y = y + self.vitals.heart_offset(index % BAR_SLOTS) - lift;
             let draw = |ui: &mut Ui, src: [f32; 4]| {
                 ui.sprite(x, y, ICON_SIZE, ICON_SIZE, src, rgb(WHITE));
             };
             if index >= health_slots {
                 draw(ui, sprites.container.src());
                 let filled = fill(input.absorption, index - health_slots);
-                if let Some(src) = heart_src(HeartKind::Absorbing, input.hardcore, filled, false) {
+                if let Some(src) = heart_src(input.absorption_kind(), input.hardcore, filled, false)
+                {
                     draw(ui, src);
                 }
                 continue;
@@ -1529,6 +1556,7 @@ mod tests {
             text: text.to_string(),
             color: 0xffffff,
             bold: false,
+            marks: 0,
             events: None,
         }]
     }
@@ -1571,6 +1599,7 @@ mod tests {
             withered: false,
             frozen: false,
             hunger: false,
+            regeneration: false,
             food: 20,
             saturation: 5.0,
             armor: 0,
@@ -1907,7 +1936,7 @@ mod tests {
     }
 
     #[test]
-    fn heart_variants_follow_the_effects_with_wither_first() {
+    fn heart_variants_follow_the_effects_with_poison_first() {
         let mut state = input();
         assert_eq!(state.heart_kind(), HeartKind::Normal);
         state.frozen = true;
@@ -1915,7 +1944,25 @@ mod tests {
         state.poisoned = true;
         assert_eq!(state.heart_kind(), HeartKind::Poisoned);
         state.withered = true;
+        assert_eq!(state.heart_kind(), HeartKind::Poisoned);
+        state.poisoned = false;
         assert_eq!(state.heart_kind(), HeartKind::Withered);
+        assert_eq!(state.absorption_kind(), HeartKind::Withered);
+        state.withered = false;
+        assert_eq!(state.absorption_kind(), HeartKind::Absorbing);
+        state.poisoned = true;
+        state.withered = true;
+        let base = quads(&input(), 1280, 720, 3.0);
+        assert_eq!(quads(&state, 1280, 720, 3.0), base);
+    }
+
+    #[test]
+    fn regeneration_lifts_one_heart_by_two_pixels() {
+        assert_eq!(regeneration_lift(Some(3), 3), 2.0);
+        assert_eq!(regeneration_lift(Some(3), 4), 0.0);
+        assert_eq!(regeneration_lift(None, 3), 0.0);
+        let mut state = input();
+        state.regeneration = true;
         let base = quads(&input(), 1280, 720, 3.0);
         assert_eq!(quads(&state, 1280, 720, 3.0), base);
     }
@@ -2045,7 +2092,7 @@ mod tests {
         assert_eq!(effect_icon("wither"), Some((39, true)));
         assert_eq!(effect_icon("minecraft:speed").map(|e| e.1), Some(false));
         assert_eq!(effect_icon("minecraft:poison").map(|e| e.1), Some(true));
-        assert_eq!(effect_icon("minecraft:glowing").map(|e| e.1), Some(false));
+        assert_eq!(effect_icon("minecraft:glowing").map(|e| e.1), Some(true));
         assert_eq!(effect_icon("minecraft:made_up"), None);
         let mut slots: Vec<_> = EFFECTS.iter().map(|(name, _)| *name).collect();
         let sorted = {

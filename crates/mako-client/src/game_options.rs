@@ -1567,6 +1567,22 @@ mod tests {
     }
 
     #[test]
+    fn options_file_fov_stays_between_30_and_110() {
+        assert_eq!(GameOptions::parse("fov:150\n").fov, 110.0);
+        assert_eq!(GameOptions::parse("fov:5\n").fov, 30.0);
+        for text in ["fov:150\n", "fov:5\n", "fov:90\n"] {
+            let saved = GameOptions::parse(text).to_text();
+            let value: f32 = saved
+                .lines()
+                .find_map(|l| l.strip_prefix("fov:"))
+                .unwrap()
+                .parse()
+                .unwrap();
+            assert!((30.0..=110.0).contains(&value), "{value}");
+        }
+    }
+
+    #[test]
     fn fov_slider_maps_like_vanilla() {
         let mut options = GameOptions::default();
         assert_eq!(options.label(Slider::Fov), "FOV: Normal");
