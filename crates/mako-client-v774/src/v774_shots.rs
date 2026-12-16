@@ -776,6 +776,9 @@ impl Shots {
                     })
                 }));
             }
+            // With the oracle's numbers loaded, health comes from them; the command would take
+            // the damage a second time.
+            ("damage", _) if self.state_dir.is_some() => {}
             ("damage", _) => {
                 let amount: f32 = word(2).parse().context("damage needs an amount")?;
                 self.health = (self.health - amount).max(0.0);
