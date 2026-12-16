@@ -1,4 +1,5 @@
 mod effects;
+pub mod firework;
 mod rng;
 pub mod spawn;
 mod spec;
@@ -143,6 +144,7 @@ pub struct ParticleSystem {
     pub setting: Setting,
     boxes: Vec<Aabb>,
     emitters: Vec<Emitter>,
+    spawned: Vec<Particle>,
 }
 
 impl ParticleSystem {
@@ -154,6 +156,7 @@ impl ParticleSystem {
             setting: Setting::All,
             boxes: Vec::with_capacity(16),
             emitters: Vec::new(),
+            spawned: Vec::with_capacity(64),
         }
     }
 
@@ -260,6 +263,13 @@ impl ParticleSystem {
         let mut i = 0;
         while i < self.items.len() {
             if step(&mut self.items[i], world, &mut self.boxes, &mut self.rng) {
+                let p = self.items[i];
+                if let Behaviour::Burst { trail: true, .. } = p.behaviour
+                    && p.age < p.max_age / 2
+                    && (p.age + p.max_age) % 2 == 0
+                {
+                    self.spawned.push(firework::trail_spark(&p, &mut self.rng));
+                }
                 if let Some(light) = light {
                     let p = &mut self.items[i];
                     let [x, y, z] = p.pos.map(|v| v.floor() as i32);
@@ -272,6 +282,9 @@ impl ParticleSystem {
                     self.cursor = 0;
                 }
             }
+        }
+        while let Some(p) = self.spawned.pop() {
+            self.push(p);
         }
     }
 

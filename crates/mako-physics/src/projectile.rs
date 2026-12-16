@@ -41,6 +41,10 @@ const FALLING_DRAG: f64 = 0.9800000190734863;
 const FALLING_SIZE: f32 = 0.98;
 const TNT_GROUND_SLIDE: f64 = 0.699999988079071;
 const TNT_GROUND_BOUNCE: f64 = -0.5;
+const ROCKET_SIZE: f32 = 0.25;
+const ROCKET_SPREAD: f64 = 1.15;
+const ROCKET_LIFT: f64 = 0.04;
+const ROCKET_LAUNCH_LIFT: f64 = 0.05;
 const TELEPORT_IGNORE_XZ: f64 = 0.03125;
 const TELEPORT_IGNORE_Y: f64 = 0.015625;
 
@@ -51,6 +55,7 @@ pub enum ProjectileKind {
     Bobber,
     Fireball { size: f32 },
     Falling { slides: bool },
+    Rocket,
 }
 
 impl ProjectileKind {
@@ -69,6 +74,7 @@ impl ProjectileKind {
             },
             50 => Self::Falling { slides: true },
             70 => Self::Falling { slides: false },
+            76 => Self::Rocket,
             _ => return None,
         })
     }
@@ -79,6 +85,7 @@ impl ProjectileKind {
             Self::Thrown { .. } | Self::Bobber => 0.25,
             Self::Fireball { size } => size,
             Self::Falling { .. } => FALLING_SIZE,
+            Self::Rocket => ROCKET_SIZE,
         }
     }
 
@@ -252,6 +259,9 @@ impl Projectile {
                 _ => projectile.set_velocity(velocity),
             }
         }
+        if kind == ProjectileKind::Rocket && velocity.is_none() {
+            projectile.motion = [0.0, ROCKET_LAUNCH_LIFT, 0.0];
+        }
         Some(projectile)
     }
 
@@ -391,6 +401,7 @@ impl Projectile {
             ProjectileKind::Bobber => self.tick_bobber(world, entities, scratch),
             ProjectileKind::Fireball { .. } => self.tick_fireball(world),
             ProjectileKind::Falling { slides } => self.tick_falling(world, slides, scratch),
+            ProjectileKind::Rocket => self.tick_rocket(world, scratch),
         }
     }
 
@@ -428,6 +439,20 @@ impl Projectile {
             self.motion[2] *= TNT_GROUND_SLIDE;
             self.motion[1] *= TNT_GROUND_BOUNCE;
         }
+    }
+
+    fn tick_rocket(&mut self, world: &World, scratch: &mut Vec<Aabb>) {
+        self.motion[0] *= ROCKET_SPREAD;
+        self.motion[2] *= ROCKET_SPREAD;
+        self.motion[1] += ROCKET_LIFT;
+        let moved = collide(world, self.bounds, &mut self.motion, scratch);
+        let b = moved.bounds;
+        self.bounds = b;
+        self.pos = [
+            (b.min_x + b.max_x) / 2.0,
+            b.min_y,
+            (b.min_z + b.max_z) / 2.0,
+        ];
     }
 
     fn advance(&mut self) {
@@ -735,6 +760,46 @@ mod motion_tests {
         let mut p = fireball([8000, 0, 0]);
         p.tick(&world, &[], &mut scratch);
         assert_eq!(p.motion()[0], 0.1 * f64::from(0.8f32));
+    }
+
+    #[test]
+    fn a_rocket_without_a_velocity_starts_slowly_upwards_and_speeds_up() {
+        let world = flat_world();
+        let mut scratch = Vec::new();
+        let mut p = Projectile::spawn(76, [0.5, 100.0, 0.5], 0.0, 0.0, None).unwrap();
+        assert_eq!(p.motion(), [0.0, 0.05, 0.0]);
+        p.tick(&world, &[], &mut scratch);
+        assert!((p.motion()[1] - 0.09).abs() < 1e-12);
+        assert!((p.position()[1] - 100.09).abs() < 1e-12);
+        p.tick(&world, &[], &mut scratch);
+        assert!((p.motion()[1] - 0.13).abs() < 1e-12);
+        assert!((p.position()[1] - 100.22).abs() < 1e-12);
+    }
+
+    #[test]
+    fn a_rocket_widens_its_horizontal_motion_by_fifteen_percent_a_tick() {
+        let world = flat_world();
+        let mut scratch = Vec::new();
+        let mut p =
+            Projectile::spawn(76, [0.5, 100.0, 0.5], 0.0, 0.0, Some([800, 400, 0])).unwrap();
+        p.tick(&world, &[], &mut scratch);
+        assert!((p.motion()[0] - 0.115).abs() < 1e-12);
+        p.tick(&world, &[], &mut scratch);
+        assert!((p.motion()[0] - 0.115 * 1.15).abs() < 1e-12);
+        assert!((p.position()[0] - (0.5 + 0.115 + 0.115 * 1.15)).abs() < 1e-12);
+        assert_eq!(p.motion()[2], 0.0);
+    }
+
+    #[test]
+    fn a_rocket_stops_at_a_ceiling() {
+        let mut world = flat_world();
+        world.set_block(0, 102, 0, BlockState::new(1, 0));
+        let mut scratch = Vec::new();
+        let mut p = Projectile::spawn(76, [0.5, 100.0, 0.5], 0.0, 0.0, None).unwrap();
+        for _ in 0..40 {
+            p.tick(&world, &[], &mut scratch);
+        }
+        assert!(p.position()[1] <= 102.0 - 0.25 + 1e-9);
     }
 
     #[test]
