@@ -433,12 +433,12 @@ fn run_tick(
         bot.local.release_use();
         bot.use_down = false;
     }
-    bot.local.commit_predicted_placements(&mut bot.world);
     let input = Bot::input_of(frame);
     bot.local.gather_pushers(&bot.world, &bot.name);
     let collider = WorldCollider::new(&bot.world, &data.registry).with_table(&data.physics);
     bot.local
         .advance(TICK.as_secs_f32(), input, &collider, &mut bot.outgoing);
+    bot.local.commit_predicted_placements(&mut bot.world);
     if trace {
         log::info!(
             "bot tick {number} sends {:?} ground {}",
