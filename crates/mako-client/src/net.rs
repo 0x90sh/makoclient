@@ -2,9 +2,10 @@ use std::sync::mpsc::{Receiver, TryRecvError};
 use std::time::{Duration, Instant};
 
 use crate::chat::{self, Translations};
+pub use crate::net_types::{Target, UiEvent, parse_uuid};
 use crate::particles::ParticleEvent;
 use anyhow::{Context, Result, anyhow};
-use mako_auth::{Auth, Endpoints, GameSession};
+use mako_auth::{Auth, Endpoints};
 pub use mako_client_survival::EntityEvent;
 use mako_inventory::merchant::Trade;
 use mako_physics::{
@@ -29,7 +30,6 @@ use mako_protocol::play::players::{
     ANIMATION_CRITICAL_EFFECT, ANIMATION_LEAVE_BED, ANIMATION_MAGIC_CRITICAL_EFFECT,
     ANIMATION_SWING_ARM, ANIMATION_TAKE_DAMAGE, STATUS_HURT, STATUS_ITEM_USE_FINISHED,
 };
-use mako_protocol::play::server_ui::TitleAction;
 use mako_protocol::play::serverbound::{
     Animation, Chat, ClientStatus, ConfirmTransaction, DigStatus as DigStatusPacket,
     EntityAction as EntityActionPacket, EntityActionKind, HeldItemChange, Player,
@@ -57,43 +57,6 @@ const MAX_CHAT_CHARS: usize = mako_protocol::play::serverbound::MAX_CHAT_CHARS;
 const MAX_PARTICLE_EVENTS: usize = 4096;
 const HARDCORE_FLAG: u8 = 8;
 const FLAG_SPRINTING: u8 = 0x08;
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Target {
-    pub host: String,
-    pub port: u16,
-    pub explicit_port: bool,
-    pub name: String,
-    pub session: Option<GameSession>,
-    pub view_distance: Option<u8>,
-    pub client_settings: Option<ClientSettingsConfig>,
-    pub record_packets: bool,
-}
-
-impl Target {
-    pub fn parse(address: &str, name: &str) -> Result<Self> {
-        let (host, port) =
-            mako_protocol::resolve::split_address(address).context("invalid server address")?;
-        Ok(Self {
-            host,
-            port: port.unwrap_or(mako_protocol::resolve::DEFAULT_PORT),
-            explicit_port: port.is_some(),
-            name: name.to_string(),
-            session: None,
-            view_distance: None,
-            client_settings: None,
-            record_packets: false,
-        })
-    }
-
-    pub fn with_session(mut self, session: Option<GameSession>) -> Self {
-        if let Some(session) = &session {
-            self.name.clone_from(&session.name);
-        }
-        self.session = session;
-        self
-    }
-}
 
 pub fn protocol_view_distance(chunks: u8) -> i8 {
     chunks.min(crate::game_options::MAX_VANILLA_RENDER_DISTANCE) as i8
@@ -165,14 +128,6 @@ pub struct NetStats {
     pub explosions: usize,
 }
 
-pub fn parse_uuid(text: &str) -> Option<u128> {
-    let hex: String = text.chars().filter(|&c| c != '-').collect();
-    if hex.len() != 32 {
-        return None;
-    }
-    u128::from_str_radix(&hex, 16).ok()
-}
-
 const STATUS_DEATH: i8 = 3;
 const STATUS_WOLF_SHAKE: i8 = 8;
 const STATUS_SHEEP_GRAZE: i8 = 10;
@@ -237,22 +192,6 @@ pub enum WindowUpdate {
     Trades {
         window_id: i32,
         trades: Vec<Trade>,
-    },
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub enum UiEvent {
-    Title(TitleAction),
-    ActionBar(String),
-    RainbowActionBar(String),
-    TabHeaderFooter {
-        header: String,
-        footer: String,
-    },
-    BossData {
-        id: i32,
-        name: Option<String>,
-        health: Option<f32>,
     },
 }
 
@@ -1742,6 +1681,7 @@ fn closed_error(reason: Option<String>) -> anyhow::Error {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use mako_auth::GameSession;
     use mako_protocol::FrameCodec;
     use mako_protocol::Packet;
     use mako_protocol::packet::LoginSuccess;
