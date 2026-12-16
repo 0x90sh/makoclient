@@ -436,6 +436,8 @@ pub struct LocalPlayer {
     /// Blocks this client placed itself and shows at once, before the server answers.
     predicted_placements: Vec<(mako_world_v774::BlockState, [i32; 3], i32)>,
     block_predictions: BlockPredictions,
+    /// The cells of `predicted_placements`, shared with the view a tick moves in.
+    predicted_cells: std::sync::Arc<std::sync::Mutex<Vec<[i32; 3]>>>,
 }
 
 /// The vehicle the server seated the local player on.
@@ -730,6 +732,7 @@ impl LocalPlayer {
             placed: Cell::new(None),
             predicted_placements: Vec::new(),
             block_predictions: BlockPredictions::default(),
+            predicted_cells: Default::default(),
         }
     }
 
@@ -1696,6 +1699,9 @@ impl LocalPlayer {
                             });
                             if plain {
                                 self.predicted_placements.push((state, at, sequence));
+                                if let Ok(mut cells) = self.predicted_cells.lock() {
+                                    cells.push(at);
+                                }
                             }
                             self.motion_sounds.push(MotionSound {
                                 kind: MotionKind::Place { state },
@@ -1884,7 +1890,7 @@ impl LocalPlayer {
         let boxes = std::mem::take(&mut self.vehicle_boxes);
         // Blocks placed by a use before the move are in the player's world for that move, as in
         // the real client; the owner of the world commits them after this call.
-        let mut cells: Vec<[i32; 3]> = self.predicted_placements.iter().map(|p| p.1).collect();
+        let cells = std::sync::Arc::clone(&self.predicted_cells);
         let mut ticks = 0;
         while self.clock >= TICK_SECONDS {
             self.clock -= TICK_SECONDS;
@@ -1898,11 +1904,6 @@ impl LocalPlayer {
                     boxes: &boxes,
                 };
                 self.tick(input, &shown, &moving, out);
-                cells.extend(
-                    self.predicted_placements[cells.len()..]
-                        .iter()
-                        .map(|placed| placed.1),
-                );
             }
             ticks += 1;
         }
@@ -2118,6 +2119,9 @@ impl LocalPlayer {
     /// Puts the blocks placed since the last call into `world` now, as the real client does
     /// while it waits for the server, and returns the cells that changed.
     pub fn commit_predicted_placements(&mut self, world: &mut World) -> Vec<[i32; 3]> {
+        if let Ok(mut cells) = self.predicted_cells.lock() {
+            cells.clear();
+        }
         let mut changed = Vec::new();
         for (state, at, sequence) in self.predicted_placements.drain(..) {
             self.block_predictions.predict(world, at, state, sequence);
@@ -2131,6 +2135,9 @@ impl LocalPlayer {
     pub fn take_predicted_placement_count(&mut self) -> usize {
         let count = self.predicted_placements.len();
         self.predicted_placements.clear();
+        if let Ok(mut cells) = self.predicted_cells.lock() {
+            cells.clear();
+        }
         count
     }
 
@@ -2228,12 +2235,20 @@ pub(crate) fn pick_targets(
 /// world has not committed yet.
 struct PredictedCells<'a, W> {
     world: &'a W,
-    cells: &'a [[i32; 3]],
+    cells: &'a std::sync::Mutex<Vec<[i32; 3]>>,
+}
+
+impl<W> PredictedCells<'_, W> {
+    fn has_cell(&self, x: i32, y: i32, z: i32) -> bool {
+        self.cells
+            .lock()
+            .is_ok_and(|cells| cells.contains(&[x, y, z]))
+    }
 }
 
 impl<W: CollisionWorld> CollisionWorld for PredictedCells<'_, W> {
     fn block_physics(&self, x: i32, y: i32, z: i32) -> mako_physics_v774::BlockPhysics {
-        if self.cells.contains(&[x, y, z]) {
+        if self.has_cell(x, y, z) {
             mako_physics_v774::BlockPhysics::SOLID
         } else {
             self.world.block_physics(x, y, z)
@@ -2241,7 +2256,7 @@ impl<W: CollisionWorld> CollisionWorld for PredictedCells<'_, W> {
     }
 
     fn block_boxes(&self, x: i32, y: i32, z: i32, out: &mut Vec<Aabb>) {
-        if self.cells.contains(&[x, y, z]) {
+        if self.has_cell(x, y, z) {
             push_block_boxes(mako_physics_v774::BlockPhysics::SOLID, x, y, z, out);
         } else {
             self.world.block_boxes(x, y, z, out);
@@ -2249,7 +2264,7 @@ impl<W: CollisionWorld> CollisionWorld for PredictedCells<'_, W> {
     }
 
     fn pick_boxes(&self, x: i32, y: i32, z: i32, out: &mut Vec<Aabb>) {
-        if self.cells.contains(&[x, y, z]) {
+        if self.has_cell(x, y, z) {
             push_block_boxes(mako_physics_v774::BlockPhysics::SOLID, x, y, z, out);
         } else {
             self.world.pick_boxes(x, y, z, out);
