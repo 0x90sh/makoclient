@@ -1036,7 +1036,7 @@ export component SettingsPage inherits Rectangle {
                     width: parent.width + Theme.rem;
                     height: menu.preferred-height + Theme.rem;
                     visible: ThemeArt.behind && ThemeArt.side-scrim > 0.01;
-                    background: (ThemeArt.side-dark ? white : black).with-alpha(min(0.6, ThemeArt.side-scrim));
+                    background: ThemeArt.side-dark ? Theme.shade-light : Theme.shade-dark;
                     border-radius: Theme.radius + 0.25 * Theme.rem;
                 }
 
