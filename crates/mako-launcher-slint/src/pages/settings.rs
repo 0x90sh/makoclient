@@ -906,7 +906,7 @@ pub fn fixture(app: &AppWindow, name: &str) -> Result<()> {
         }
         "about" => 5,
         "appearance" | "appearance-light" | "theme-editor" | "studio" | "studio-simple"
-        | "studio-other" => {
+        | "studio-other" | "studio-window" => {
             preferences.launcher_theme = Some("sakura-garden.makotheme".into());
             preferences.light_launcher = name == "appearance-light";
             6
@@ -923,7 +923,7 @@ pub fn fixture(app: &AppWindow, name: &str) -> Result<()> {
             0
         }
         other => bail!(
-            "unknown settings state {other}, use one of game, game-no-servers, game-same-names, servers, performance, api, privacy, privacy-off, updates, import, about, appearance, appearance-light, theme-editor, studio, studio-simple, studio-other, saved, error"
+            "unknown settings state {other}, use one of game, game-no-servers, game-same-names, servers, performance, api, privacy, privacy-off, updates, import, about, appearance, appearance-light, theme-editor, studio, studio-simple, studio-other, studio-window, saved, error"
         ),
     };
     state.set_section(section);
@@ -977,7 +977,12 @@ pub fn fixture(app: &AppWindow, name: &str) -> Result<()> {
     if name == "studio-other" {
         state.set_studio_preview(1);
     }
+    // The pop-out window of `--theme-studio`.
+    if name == "studio-window" {
+        app.set_studio_only(true);
+    }
     if name == "theme-editor"
+        || name == "studio-window"
         || name == "studio"
         || name == "studio-simple"
         || name == "studio-other"
