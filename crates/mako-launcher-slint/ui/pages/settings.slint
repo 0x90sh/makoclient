@@ -840,7 +840,7 @@ component Section inherits Rectangle {
 
         Text {
             text: root.title;
-            color: Theme.muted;
+            color: ThemeArt.main.muted;
             font-size: 0.8125 * Theme.rem;
             font-weight: Theme.semibold;
             height: 1.25 * Theme.rem;
@@ -905,7 +905,7 @@ component MenuItem inherits Rectangle {
         viewbox-width: 24;
         viewbox-height: 24;
         commands: root.icon;
-        stroke: root.active || touch.has-hover ? Theme.text : Theme.muted;
+        stroke: root.active ? Theme.text : touch.has-hover ? ThemeArt.side.text : ThemeArt.side.muted;
         stroke-width: 1.5px * 18 / 24;
         stroke-line-cap: round;
         stroke-line-join: round;
@@ -916,7 +916,7 @@ component MenuItem inherits Rectangle {
         x: 2.75 * Theme.rem;
         height: root.height;
         text: root.label;
-        color: root.active || touch.has-hover ? Theme.text : Theme.muted;
+        color: root.active ? Theme.text : touch.has-hover ? ThemeArt.side.text : ThemeArt.side.muted;
         font-size: 0.875 * Theme.rem;
         font-weight: root.active ? Theme.semibold : Theme.regular;
         vertical-alignment: center;
@@ -958,7 +958,7 @@ export component SettingsPage inherits Rectangle {
                 x: -1px;
                 height: parent.height;
                 text: "Settings";
-                color: Theme.text;
+                color: ThemeArt.header.text;
                 font-family: Theme.brand-font;
                 font-size: 1.75 * Theme.rem;
                 font-weight: Theme.semibold;
@@ -971,7 +971,7 @@ export component SettingsPage inherits Rectangle {
                 height: parent.height;
                 text: SettingsState.feedback;
                 color: SettingsState.feedback-tone == 1 ? Theme.good
-                    : SettingsState.feedback-tone == 2 ? Theme.bad : Theme.soft;
+                    : SettingsState.feedback-tone == 2 ? Theme.bad : ThemeArt.header.soft;
                 font-size: 0.875 * Theme.rem;
                 horizontal-alignment: right;
                 vertical-alignment: center;

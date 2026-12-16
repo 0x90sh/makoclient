@@ -1,6 +1,7 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod appearance;
+mod contrast;
 mod file_pick;
 mod focus;
 mod launcher;
@@ -36,6 +37,8 @@ struct ScreenshotArgs {
     height: u32,
     /// The display scale (`--scale 1.5`), as a desktop set to 150 %.
     scale: f32,
+    /// A picture shown as a theme's background (`--background sky.png`).
+    background: Option<String>,
     /// Keys pressed before the picture is taken (`--tab N`, `--keys tab,down,return`).
     keys: Vec<screenshot::Press>,
 }
@@ -50,15 +53,7 @@ fn main() -> Result<()> {
         return Ok(());
     }
     match parse_args(std::env::args().skip(1))? {
-        Some(args) => screenshot::run(
-            &args.out,
-            args.page,
-            args.state.as_deref(),
-            args.width,
-            args.height,
-            args.scale,
-            &args.keys,
-        ),
+        Some(args) => screenshot::run(&args),
         None => run_window(),
     }
 }
@@ -115,6 +110,7 @@ fn new_app() -> Result<AppWindow> {
     app.set_version(VERSION.into());
     pages::init(&app);
     focus::init(&app);
+    contrast::init(&app);
     Ok(app)
 }
 
@@ -124,6 +120,7 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Option<Screensho
     let mut state = None;
     let mut size = (1180, 780);
     let mut scale = 1.0;
+    let mut background = None;
     let mut keys = Vec::new();
     while let Some(arg) = args.next() {
         let mut value = || args.next().with_context(|| format!("{arg} needs a value"));
@@ -141,6 +138,7 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Option<Screensho
             "--state" => state = Some(value()?),
             "--size" => size = parse_size(&value()?)?,
             "--scale" => scale = parse_scale(&value()?)?,
+            "--background" => background = Some(value()?),
             "--tab" => {
                 let count: usize = value()?.parse().context("--tab needs a count")?;
                 keys.extend(std::iter::repeat_n(screenshot::Press::Tab, count));
@@ -163,6 +161,7 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Option<Screensho
         width: size.0,
         height: size.1,
         scale,
+        background,
         keys,
     }))
 }

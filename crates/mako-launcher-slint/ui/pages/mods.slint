@@ -1,4 +1,4 @@
-import { Theme } from "../theme.slint";
+import { Theme, ThemeArt } from "../theme.slint";
 import { Button, Dropdown, ListItem, ListNote, ListRow, PageToast, SearchBox } from "../list.slint";
 
 /// What the Mods page shows and asks for. Rust sets the properties (`src/pages/mods.rs`) and handles the callbacks.
@@ -175,7 +175,7 @@ export component ModsPage inherits Rectangle {
 
             if ModsState.count-text != "": Text {
                 text: ModsState.count-text;
-                color: Theme.muted;
+                color: ThemeArt.body.muted;
                 font-size: 0.8125 * Theme.rem;
             }
             if ModsState.note != "": ListNote {

@@ -679,6 +679,20 @@ export component PlayPage inherits Rectangle {
             vertical-stretch: 1;
             min-height: 17 * Theme.rem;
 
+            // A theme's picture takes the place of the reef scene.
+            if ThemeArt.has-background: Rectangle {
+                border-radius: Theme.radius-lg;
+                clip: true;
+                background: Theme.bg;
+
+                Image {
+                    width: parent.width;
+                    height: parent.height;
+                    source: ThemeArt.background;
+                    image-fit: ThemeArt.background-contain ? ImageFit.contain : ImageFit.cover;
+                }
+            }
+
             if !ThemeArt.has-background && !ThemeArt.plain-background && !Theme.light: ReefScene {
                 phase: root.phase;
                 border-radius: Theme.radius-lg;
