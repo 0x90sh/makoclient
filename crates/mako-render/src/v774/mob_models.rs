@@ -661,6 +661,8 @@ pub struct MobPose {
     /// An item in the right and left hand: the arm is raised a little
     /// (vanilla `ArmPose.ITEM`).
     pub holding: [bool; 2],
+    /// A player crouching: the body leans, the arms and legs follow.
+    pub sneaking: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -771,6 +773,25 @@ fn animate(joints: &mut [Joint], parts: &[MobPart], pose: &MobPose) {
             }
             PartAnim::Tail => {
                 a.x = PI / 5.0 + (pose.age * 0.1).sin() * 0.1;
+            }
+        }
+        if pose.sneaking {
+            let joint = &mut joints[i];
+            match part.name {
+                "head" => joint.pivot.y = part.pivot[1] + 4.2,
+                "body" => {
+                    joint.pivot.y = part.pivot[1] + 3.2;
+                    joint.angles.x = 0.5;
+                }
+                "right_arm" | "left_arm" => {
+                    joint.pivot.y = part.pivot[1] + 3.2;
+                    joint.angles.x += 0.4;
+                }
+                "right_leg" | "left_leg" => {
+                    joint.pivot.y = part.pivot[1] + 0.2;
+                    joint.pivot.z = part.pivot[2] + 4.0;
+                }
+                _ => {}
             }
         }
     }

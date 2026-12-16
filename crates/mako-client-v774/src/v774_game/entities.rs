@@ -189,7 +189,7 @@ pub fn shadow_slot() -> u16 {
 
 const SHADOW_SIZE: u32 = 16;
 /// The strongest the ground shadow gets, straight under an entity in full light.
-const SHADOW_ALPHA: f32 = 0.5;
+const SHADOW_ALPHA: f32 = 0.65;
 
 /// A black disk with a soft edge, alpha only: the ground shadow texture.
 pub fn shadow_texture() -> Vec<u8> {
@@ -721,9 +721,16 @@ impl EntitiesV774Client {
                     .and_then(|stack| world.item_name(stack.item_id))
             };
             let hands = [held(MAIN_HAND), held(OFF_HAND)];
+            let sneaking = model.name == "minecraft:player"
+                && matches!(entity.metadata.get(&0), Some(EntityDataValue::Byte(flags)) if flags & 2 != 0);
             let mob_pose = MobPose {
                 holding: hands.map(|item| item.is_some()),
-                position,
+                // A crouching player is drawn an eighth of a block lower.
+                position: if sneaking {
+                    position - Vec3::Y * 0.125
+                } else {
+                    position
+                },
                 body_yaw: pose.body_yaw,
                 head_yaw: pose.head_yaw,
                 head_pitch: pose.pitch,
@@ -732,6 +739,7 @@ impl EntitiesV774Client {
                 age: pose.age,
                 swing: pose.swing,
                 on_ground: entity.on_ground,
+                sneaking,
             };
             model.quads_and_parts(&mob_pose, &mut self.quads, &mut self.part_mats.0);
             mesh.push(&self.quads, false, slot, tex_size, brightness, pose.hurt);
