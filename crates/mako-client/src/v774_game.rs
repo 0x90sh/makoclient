@@ -878,7 +878,7 @@ impl Game {
                 }
             }
         }
-        let menu = self.menu_slot_under(logical, size, layout, table);
+        let menu = Self::menu_slot_under(logical, size, layout, table);
         let packets = self.containers.menu_press(
             &mut self.world.inventory,
             &self.assets.items,
@@ -893,13 +893,7 @@ impl Game {
 
     /// The menu slot of the player inventory or crafting table screen under
     /// `logical`: a menu index, `OUTSIDE_WINDOW` beside the panel, -1 on bare panel.
-    fn menu_slot_under(
-        &self,
-        logical: (f32, f32),
-        size: (f32, f32),
-        layout: f32,
-        table: bool,
-    ) -> i16 {
+    fn menu_slot_under(logical: (f32, f32), size: (f32, f32), layout: f32, table: bool) -> i16 {
         let slot = if table {
             table_slot_at(logical, layout, size.1)
         } else {
@@ -942,7 +936,7 @@ impl Game {
         }
         let table = table_open(&self.world.inventory);
         let layout = self.recipe_book.layout(size.0);
-        let slot = self.menu_slot_under(logical, size, layout, table);
+        let slot = Self::menu_slot_under(logical, size, layout, table);
         let packets = self.containers.menu_release(
             &mut self.world.inventory,
             &self.assets.items,
@@ -971,7 +965,7 @@ impl Game {
         }
         let table = table_open(&self.world.inventory);
         let layout = self.recipe_book.layout(size.0);
-        let slot = self.menu_slot_under(logical, size, layout, table);
+        let slot = Self::menu_slot_under(logical, size, layout, table);
         self.containers
             .menu_drag(&self.world.inventory, &self.assets.items, slot);
     }
@@ -987,7 +981,7 @@ impl Game {
         let size = (width as f32 / scale, height as f32 / scale);
         let table = table_open(&self.world.inventory);
         let layout = self.recipe_book.layout(size.0);
-        let slot = self.menu_slot_under(logical, size, layout, table);
+        let slot = Self::menu_slot_under(logical, size, layout, table);
         let hover = if slot >= 0 { slot } else { -1 };
         let click = self.containers.menu_key(
             &mut self.world.inventory,
@@ -2211,6 +2205,30 @@ impl Game {
                             self.recipe_book.draw_ghost(ui, screen);
                         }
                     }
+                }
+            }
+            if self.inventory_open && self.creative.is_none() {
+                let logical = (self.cursor.0 / scale, self.cursor.1 / scale);
+                let hovered = if container {
+                    self.containers.hovered()
+                } else {
+                    let layout = self.recipe_book.layout(ui.size().0);
+                    let table = table_open(&self.world.inventory);
+                    let menu = Self::menu_slot_under(logical, ui.size(), layout, table);
+                    (menu >= 0).then_some(menu)
+                };
+                let stack = hovered
+                    .and_then(|menu| usize::try_from(menu).ok())
+                    .and_then(|menu| self.world.inventory.menu_slot(menu))
+                    .filter(|slot| !slot.is_empty() && carried.is_empty());
+                if let Some(stack) = stack {
+                    let lines = crate::v774_tooltip::lines(
+                        stack,
+                        &self.world.registries,
+                        &self.assets.items,
+                        self.chat.lang(),
+                    );
+                    crate::v774_chat::draw_tooltip(ui, &crate::v774_tooltip::spans(lines), logical);
                 }
             }
             let chat_cursor = (

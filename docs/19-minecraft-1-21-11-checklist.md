@@ -117,7 +117,7 @@ Update the score when a row changes.
 | Click modes (pick up, place, shift-click, number keys, off hand key, drop, drag left and right, double click; player inventory, chest, hopper, dispenser, crafting table and anvil, packet for packet with `1.21.11-inventory`; furnace, enchanting, brewing, smithing and loom clicks wait for the server) | ✅ | trace | |
 | Crafting (2x2 and table; shaped, mirrored, shapeless, transmute; result click, shift-click maximum, bucket remainders; special recipes and decorated pots missing) | 🟡 | unit test | |
 | Recipe book (crafting book on the inventory and table screens: toggle, category tabs, craftable filter, search, pages, place and shift-place, ghost; vanilla sheet and sprites; no furnace books or unlock rules) | 🟡 | unit test | |
-| Item tooltips (name, enchantments, lore, components) | 🟡 | | |
+| Item tooltips (shown on hover in the inventory and container screens: name in rarity colour, enchantments in the server's `tooltip_order`, stored enchantments, lore, unbreakable; lines checked as an ordered subsequence of the real client's lines for 37 stacks in `1.21.11-components`; attributes, trims, fireworks, potions, books, banners, beehive and other component lines missing) | 🟡 | trace | |
 | Creative inventory (search, but no vanilla tabs) | 🟡 | | |
 
 ## 6. HUD (in game)

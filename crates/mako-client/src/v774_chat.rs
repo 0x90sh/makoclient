@@ -1393,7 +1393,7 @@ fn contains(rect: [f32; 4], point: (f32, f32)) -> bool {
         && point.1 < rect[1] + rect[3]
 }
 
-fn draw_tooltip(ui: &mut Ui, lines: &[Vec<FlatSpan>], cursor: (f32, f32)) {
+pub(crate) fn draw_tooltip(ui: &mut Ui, lines: &[Vec<FlatSpan>], cursor: (f32, f32)) {
     let (screen_w, screen_h) = ui.size();
     let widest = lines
         .iter()
