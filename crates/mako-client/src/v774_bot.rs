@@ -296,6 +296,12 @@ pub fn run(target: &Target, route: Option<&Route>, seconds: u64, label: &str) ->
             result = Err(error);
             break;
         }
+        // Answers to the server (teleport echoes) go out at once, like in the windowed game,
+        // which flushes its packets every frame.
+        if let Err(error) = flush(&mut bot, &sender) {
+            result = Err(error);
+            break;
+        }
         let now = Instant::now();
         if now < next_tick {
             std::thread::sleep((next_tick - now).min(Duration::from_millis(5)));
@@ -362,6 +368,15 @@ pub fn run(target: &Target, route: Option<&Route>, seconds: u64, label: &str) ->
         bot.chunks
     );
     result
+}
+
+fn flush(bot: &mut Bot, sender: &mako_protocol::v774::PlaySender) -> Result<()> {
+    for packet in bot.outgoing.drain(..) {
+        packet
+            .send(sender)
+            .map_err(|error| anyhow!("cannot send a packet: {error}"))?;
+    }
+    Ok(())
 }
 
 fn run_tick(
