@@ -22,7 +22,7 @@ use crate::v774_join;
 use crate::v774_player::{LocalPlayer, Outgoing, pick_targets};
 
 const TICK: Duration = Duration::from_millis(50);
-const SETTLE_TICKS: u32 = 40;
+const SETTLE_TICKS: u32 = 60;
 const MOUSE_DEGREES_PER_COUNT: f32 = 0.15;
 const SENSITIVITY: f32 = 0.5;
 const ENTITY_PLAYER: &str = "minecraft:player";
@@ -334,7 +334,10 @@ pub fn run(target: &Target, route: Option<&Route>, seconds: u64, label: &str) ->
         if std::env::var("MAKO_BOT_VARIANT").is_ok_and(|v| v == "joinonly") {
             continue;
         }
-        if !bot.local.is_positioned() || !loaded {
+        // Like the windowed game, tick as soon as the server has placed the player, loaded
+        // chunks or not: ticks without chunks still send Client Tick End.
+        let _ = loaded;
+        if !bot.local.is_positioned() {
             bot.ready_ticks = 0;
             continue;
         }
