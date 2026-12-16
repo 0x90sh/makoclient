@@ -40,7 +40,7 @@ Item-by-item status and a score next to 1.8.9: [19-minecraft-1-21-11-checklist.m
 
 Known gaps:
 
-- No crafting. Crafting grid and recipes are not there yet.
+- Crafting works in singleplayer (2x2 grid and crafting table, shaped, mirrored, shapeless and transmute recipes read from the player's jar, result click, shift-click for the most that fits, remainders such as buckets from the `use_remainder` item component). Special recipes (armor dyeing, fireworks, banner and map copying, tipped arrows, repairing, shield decoration, decorated pots, suspicious stew) are not loaded. The crafting screens are flat panels and there is no recipe book yet.
 - No mobs and no mob physics on the server. Dropped items collide with full blocks only and do not float in water.
 - Particles: block break (own breaks too), mining specks and the server Particle packet (crit, enchanted hit, sweep, damage indicator, smoke, explosion, cloud, flame, heart, block) are drawn in `v774_particles.rs` and `v774_effects.rs`; item crack, walk and potion particles are not.
 - Item icons for chests, beds, banners and other special models are colored squares. Stairs, slabs and flowers show their flat texture.

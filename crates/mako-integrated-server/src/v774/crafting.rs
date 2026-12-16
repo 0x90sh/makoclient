@@ -22,11 +22,6 @@ const PLAYER_STORAGE_START: usize = 9;
 const STORAGE_SLOTS: usize = 36;
 const MAIN_SLOTS: usize = 27;
 const MAX_CONTAINER_ID: i32 = 100;
-// Items that stay behind in the grid when a recipe uses them up.
-const REMAINDERS: [(&str, &str); 2] = [
-    ("minecraft:milk_bucket", "minecraft:bucket"),
-    ("minecraft:honey_bottle", "minecraft:glass_bottle"),
-];
 
 #[derive(Debug)]
 struct Table {
@@ -112,11 +107,19 @@ impl Menu<'_> {
             })
             .collect();
         let result = match recipes.find(&cells, self.grid_width()) {
-            Some(crafted) => Slot {
-                count: crafted.count,
-                item_id: crafted.item_id,
-                ..Slot::empty()
-            },
+            Some(crafted) => {
+                let kept = crafted
+                    .components_from
+                    .map(|cell| self.get(1 + cell))
+                    .map(|source| (source.added.clone(), source.removed.clone()));
+                let (added, removed) = kept.unwrap_or_default();
+                Slot {
+                    count: crafted.count,
+                    item_id: crafted.item_id,
+                    added,
+                    removed,
+                }
+            }
             None => Slot::empty(),
         };
         if *self.get(RESULT) != result {
@@ -340,9 +343,8 @@ impl Menu<'_> {
 }
 
 fn remainder_of(items: &ItemRegistry, item_id: i32) -> Option<i32> {
-    let name = u16::try_from(item_id).ok().and_then(|id| items.name(id))?;
-    let (_, remainder) = REMAINDERS.iter().find(|(used, _)| *used == name)?;
-    items.index(remainder).map(i32::from)
+    let id = u16::try_from(item_id).ok()?;
+    items.use_remainder(id).map(i32::from)
 }
 
 impl Crafting {
@@ -442,5 +444,211 @@ impl Crafting {
         let rest = self.menu(inventory).give_back(items);
         self.table = None;
         rest
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use mako_protocol::v774::slot::DataComponent;
+
+    const ITEMS: &[u8] = br#"{
+        "minecraft:air": {},
+        "minecraft:bucket": {"components": {"minecraft:max_stack_size": 16}},
+        "minecraft:milk_bucket": {"components": {"minecraft:max_stack_size": 1, "minecraft:use_remainder": {"count": 1, "id": "minecraft:bucket"}}},
+        "minecraft:sugar": {}, "minecraft:wheat": {}, "minecraft:egg": {},
+        "minecraft:cake": {"components": {"minecraft:max_stack_size": 1}},
+        "minecraft:oak_planks": {}, "minecraft:stick": {},
+        "minecraft:white_dye": {}, "minecraft:red_dye": {},
+        "minecraft:white_shulker_box": {"components": {"minecraft:max_stack_size": 1}},
+        "minecraft:red_shulker_box": {"components": {"minecraft:max_stack_size": 1}}
+    }"#;
+    const RECIPES: [&str; 4] = [
+        r###"{"type":"minecraft:crafting_shaped","key":{"A":"minecraft:milk_bucket","B":"minecraft:sugar","C":"minecraft:wheat","E":"minecraft:egg"},"pattern":["AAA","BEB","CCC"],"result":{"id":"minecraft:cake"}}"###,
+        r###"{"type":"minecraft:crafting_shaped","key":{"#":"minecraft:oak_planks"},"pattern":["#","#"],"result":{"id":"minecraft:stick","count":4}}"###,
+        r#"{"type":"minecraft:crafting_transmute","input":["minecraft:white_shulker_box","minecraft:red_shulker_box"],"material":"minecraft:red_dye","result":{"id":"minecraft:red_shulker_box"}}"#,
+        r#"{"type":"minecraft:crafting_shapeless","ingredients":["minecraft:oak_planks"],"result":{"id":"minecraft:stick","count":2}}"#,
+    ];
+
+    struct Fixture {
+        items: ItemRegistry,
+        recipes: RecipeBook,
+        inventory: InventoryState,
+        crafting: Crafting,
+    }
+
+    impl Fixture {
+        fn new() -> Self {
+            let items = ItemRegistry::from_items_report(ITEMS).unwrap();
+            let files: Vec<Vec<u8>> = RECIPES.iter().map(|r| r.as_bytes().to_vec()).collect();
+            let recipes = RecipeBook::load(&items, &files, &mut |_| None);
+            let mut crafting = Crafting::default();
+            crafting.open_table();
+            Self {
+                items,
+                recipes,
+                inventory: InventoryState::default(),
+                crafting,
+            }
+        }
+
+        fn id(&self, name: &str) -> i32 {
+            i32::from(self.items.index(name).unwrap())
+        }
+
+        fn stack(&self, name: &str, count: i32) -> Slot {
+            Slot {
+                count,
+                item_id: self.id(name),
+                ..Slot::empty()
+            }
+        }
+
+        fn put_grid(&mut self, cells: &[(usize, Slot)]) {
+            let Some(table) = self.crafting.table.as_mut() else {
+                return;
+            };
+            for (slot, stack) in cells {
+                table.slots[*slot] = stack.clone();
+            }
+            let mut menu = self.crafting.menu(&mut self.inventory);
+            menu.refresh_result(&self.recipes, &mut Vec::new());
+        }
+
+        fn click(&mut self, slot: i16, button: i8, mode: i32) -> Vec<usize> {
+            self.crafting.click(
+                &mut self.inventory,
+                &self.recipes,
+                &self.items,
+                slot,
+                button,
+                mode,
+            )
+        }
+
+        fn grid(&self, slot: usize) -> Slot {
+            self.crafting.slot(&self.inventory, slot)
+        }
+
+        fn total_in_storage(&self, name: &str) -> i32 {
+            let id = self.id(name);
+            (10..46)
+                .map(|slot| self.crafting.slot(&self.inventory, slot))
+                .filter(|stack| !stack.is_empty() && stack.item_id == id)
+                .map(|stack| stack.count)
+                .sum()
+        }
+    }
+
+    fn cake_grid(f: &Fixture) -> Vec<(usize, Slot)> {
+        let milk = f.stack("minecraft:milk_bucket", 1);
+        vec![
+            (1, milk.clone()),
+            (2, milk.clone()),
+            (3, milk),
+            (4, f.stack("minecraft:sugar", 2)),
+            (5, f.stack("minecraft:egg", 2)),
+            (6, f.stack("minecraft:sugar", 2)),
+            (7, f.stack("minecraft:wheat", 2)),
+            (8, f.stack("minecraft:wheat", 2)),
+            (9, f.stack("minecraft:wheat", 2)),
+        ]
+    }
+
+    #[test]
+    fn crafting_a_cake_returns_the_buckets_to_the_grid() {
+        let mut f = Fixture::new();
+        let grid = cake_grid(&f);
+        f.put_grid(&grid);
+        assert_eq!(f.grid(0), f.stack("minecraft:cake", 1));
+        f.click(0, CLICK_LEFT, MODE_PICKUP);
+        assert_eq!(f.inventory.cursor, f.stack("minecraft:cake", 1));
+        for slot in 1..=3 {
+            assert_eq!(f.grid(slot), f.stack("minecraft:bucket", 1), "slot {slot}");
+        }
+        assert_eq!(f.grid(4), f.stack("minecraft:sugar", 1));
+        assert!(f.grid(0).is_empty(), "the buckets no longer make a cake");
+    }
+
+    #[test]
+    fn a_remainder_goes_to_the_inventory_while_the_grid_slot_still_holds_items() {
+        let mut f = Fixture::new();
+        let milk = f.stack("minecraft:milk_bucket", 1);
+        let mut grid = cake_grid(&f);
+        grid[0].1 = Slot { count: 2, ..milk };
+        f.put_grid(&grid);
+        f.click(0, CLICK_LEFT, MODE_PICKUP);
+        assert_eq!(f.grid(1), f.stack("minecraft:milk_bucket", 1));
+        assert_eq!(f.total_in_storage("minecraft:bucket"), 1);
+    }
+
+    #[test]
+    fn shift_clicking_the_result_crafts_the_most_that_fits() {
+        let mut f = Fixture::new();
+        f.put_grid(&[
+            (1, f.stack("minecraft:oak_planks", 5)),
+            (2, f.stack("minecraft:oak_planks", 5)),
+        ]);
+        assert!(
+            f.grid(0).is_empty(),
+            "two planks side by side match nothing"
+        );
+        f.put_grid(&[(2, Slot::empty())]);
+        f.put_grid(&[(4, f.stack("minecraft:oak_planks", 5))]);
+        assert_eq!(f.grid(0), f.stack("minecraft:stick", 4));
+        let changed = f.click(0, CLICK_LEFT, MODE_QUICK_MOVE);
+        assert!(changed.contains(&0));
+        assert_eq!(f.total_in_storage("minecraft:stick"), 20);
+        assert!(f.grid(1).is_empty() && f.grid(4).is_empty());
+        assert!(f.grid(0).is_empty());
+        assert!(f.inventory.cursor.is_empty());
+    }
+
+    #[test]
+    fn shift_clicking_the_result_stops_when_the_inventory_is_full() {
+        let mut f = Fixture::new();
+        for slot in 10..46 {
+            f.inventory.player_slots[slot - 1] = f.stack("minecraft:wheat", 64);
+        }
+        f.inventory.player_slots[9] = f.stack("minecraft:stick", 60);
+        f.put_grid(&[
+            (1, f.stack("minecraft:oak_planks", 9)),
+            (4, f.stack("minecraft:oak_planks", 9)),
+        ]);
+        f.click(0, CLICK_LEFT, MODE_QUICK_MOVE);
+        assert_eq!(f.inventory.player_slots[9], f.stack("minecraft:stick", 64));
+        assert_eq!(f.grid(1), f.stack("minecraft:oak_planks", 8));
+        assert_eq!(f.grid(0), f.stack("minecraft:stick", 4));
+    }
+
+    #[test]
+    fn shift_clicking_cake_ingredients_keeps_the_buckets_in_the_grid() {
+        let mut f = Fixture::new();
+        let grid = cake_grid(&f);
+        f.put_grid(&grid);
+        f.click(0, CLICK_LEFT, MODE_QUICK_MOVE);
+        assert_eq!(f.total_in_storage("minecraft:cake"), 1);
+        assert_eq!(f.grid(1), f.stack("minecraft:bucket", 1));
+        assert!(f.grid(0).is_empty());
+    }
+
+    #[test]
+    fn a_transmute_recipe_keeps_the_components_of_the_input() {
+        let mut f = Fixture::new();
+        let marked = Slot {
+            added: vec![DataComponent::Damage(7)],
+            ..f.stack("minecraft:white_shulker_box", 1)
+        };
+        f.put_grid(&[(5, f.stack("minecraft:red_dye", 1)), (2, marked)]);
+        let result = f.grid(0);
+        assert_eq!(result.item_id, f.id("minecraft:red_shulker_box"));
+        assert_eq!(result.added, vec![DataComponent::Damage(7)]);
+        f.put_grid(&[(5, Slot::empty()), (8, f.stack("minecraft:red_dye", 1))]);
+        assert_eq!(f.grid(0).item_id, f.id("minecraft:red_shulker_box"));
+        f.put_grid(&[(2, f.stack("minecraft:red_shulker_box", 1))]);
+        assert!(
+            f.grid(0).is_empty(),
+            "dyeing a box its own colour does nothing"
+        );
     }
 }
