@@ -15,7 +15,6 @@ glam.workspace = true
 itoa = "1"
 jiff.workspace = true
 log.workspace = true
-lz4_flex = "0.11"
 mako-assets.workspace = true
 mako-audio.workspace = true
 mako-client-survival.workspace = true
@@ -53,10 +52,6 @@ tempfile = "3"
 socket2 = "0.6"
 wgpu.workspace = true
 winit.workspace = true
-arboard.workspace = true
-
-[target.'cfg(target_os = "linux")'.dependencies]
-arboard = { workspace = true, features = ["wayland-data-control"] }
 
 [features]
 dev = ["mako-client-base/dev"]
