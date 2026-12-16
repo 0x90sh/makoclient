@@ -2124,6 +2124,7 @@ impl Game {
             input
                 .hotbar
                 .copy_from_slice(&icons[MENU_HOTBAR_FIRST..MENU_HOTBAR_END]);
+            let mut tab_icons: Vec<SlotIcon> = Vec::new();
             let (carried, grid) = match (&self.creative, self.inventory_open) {
                 (Some(creative), true) => {
                     let lookups = &self.world.registries;
@@ -2131,6 +2132,11 @@ impl Game {
                     let carried = slot_icon(creative.cursor(), lookups, items, &mut resolve);
                     let grid = creative
                         .grid_icons(&mut |id| item_icon(id, 1, lookups, items, &mut resolve));
+                    tab_icons = creative
+                        .tab_icon_ids()
+                        .into_iter()
+                        .map(|id| item_icon(id, 1, lookups, items, &mut resolve))
+                        .collect();
                     (carried, grid)
                 }
                 (None, true) => {
@@ -2260,6 +2266,7 @@ impl Game {
                         mouse,
                         &grid,
                         &icons[MENU_HOTBAR_FIRST..MENU_HOTBAR_END],
+                        &tab_icons,
                         carried,
                     ),
                     None if container => self.containers.draw(

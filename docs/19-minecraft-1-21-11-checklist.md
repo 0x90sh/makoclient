@@ -118,7 +118,7 @@ Update the score when a row changes.
 | Crafting (2x2 and table; shaped, mirrored, shapeless, transmute; result click, shift-click maximum, bucket remainders; special recipes and decorated pots missing) | 🟡 | unit test | |
 | Recipe book (crafting book on the inventory and table screens: toggle, category tabs, craftable filter, search, pages, place and shift-place, ghost; vanilla sheet and sprites; no furnace books or unlock rules) | 🟡 | unit test | |
 | Item tooltips (shown on hover in the inventory and container screens: name in rarity colour, enchantments in the server's `tooltip_order`, stored enchantments, lore, unbreakable; lines checked as an ordered subsequence of the real client's lines for 37 stacks in `1.21.11-components`; attributes, trims, fireworks, potions, books, banners, beehive and other component lines missing) | 🟡 | trace | |
-| Creative inventory (search, but no vanilla tabs) | 🟡 | | |
+| Creative inventory (the ten vanilla item tabs with the real client's item lists and order, from the `1.21.11-creative` oracle dump, plus search; drawn flat; no saved hotbars, survival inventory or operator tab; variants such as potions and enchanted books listed once without their components; layout not compared side by side) | 🟡 | trace | |
 
 ## 6. HUD (in game)
 
