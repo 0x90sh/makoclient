@@ -1,6 +1,6 @@
 import { Theme } from "../theme.slint";
 import { DialogButton } from "import.slint";
-import { Pressable } from "../pressable.slint";
+import { Pressable, FocusTrap } from "../pressable.slint";
 
 export struct ApiRow {
     name: string,
@@ -116,22 +116,16 @@ export component QuickSetupDialog inherits Rectangle {
         }
     }
 
-    FocusScope {
-        focus-on-click: false;
-        key-pressed(event) => {
-            if event.text == Key.Escape {
-                if QuickSetupState.stage == 1 {
-                    QuickSetupState.cancel();
-                } else if QuickSetupState.stage == 0 {
-                    QuickSetupState.later();
-                } else {
-                    QuickSetupState.close();
-                }
-                return accept;
+    FocusTrap {
+        escape => {
+            if QuickSetupState.stage == 1 {
+                QuickSetupState.cancel();
+            } else if QuickSetupState.stage == 0 {
+                QuickSetupState.later();
+            } else {
+                QuickSetupState.close();
             }
-            reject
         }
-        init => { self.focus(); }
 
         panel := Rectangle {
             // Room between the title bar and the bottom edge; a taller dialog scrolls inside it.

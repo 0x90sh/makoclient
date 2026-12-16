@@ -160,7 +160,23 @@ export component Dropdown inherits Rectangle {
     in property <[string]> options;
     in property <int> index;
     in property <length> box-width: 11 * Theme.rem;
+    // The option the arrow keys point at while the list is open.
+    property <int> highlight: -1;
+    // The list was opened from the keyboard, so the focus goes back to the box when it closes.
+    property <bool> by-key;
     callback selected(int);
+
+    function open-list(by-key: bool) {
+        root.by-key = by-key;
+        root.highlight = by-key ? root.index : -1;
+        popup.show();
+    }
+    function close-list() {
+        popup.close();
+        if root.by-key {
+            touch.focus-key();
+        }
+    }
     width: root.box-width;
     height: 1.375 * Theme.rem + 2.5 * Theme.rem;
     accessible-role: combobox;
@@ -211,7 +227,10 @@ export component Dropdown inherits Rectangle {
 
         touch := Pressable {
             mouse-cursor: pointer;
-            clicked => { popup.show(); }
+            arrows: true;
+            clicked => { root.open-list(self.has-focus); }
+            // Up or Down on the closed box opens the list, like the web launcher's drop-downs.
+            step(delta) => { root.open-list(true); }
         }
     }
 
@@ -219,6 +238,39 @@ export component Dropdown inherits Rectangle {
         x: box.x;
         y: box.y + box.height + 4px;
         width: box.width;
+
+        // Up, Down, Home and End move through the list (round at the ends), Enter or Space picks, Escape closes.
+        FocusScope {
+            init => { self.focus(); }
+            key-pressed(event) => {
+                if event.text == Key.DownArrow {
+                    root.highlight = root.highlight + 1 >= root.options.length ? 0 : root.highlight + 1;
+                    return accept;
+                }
+                if event.text == Key.UpArrow {
+                    root.highlight = root.highlight - 1 < 0 ? root.options.length - 1 : root.highlight - 1;
+                    return accept;
+                }
+                if event.text == Key.Home {
+                    root.highlight = 0;
+                    return accept;
+                }
+                if event.text == Key.End {
+                    root.highlight = root.options.length - 1;
+                    return accept;
+                }
+                if (event.text == Key.Return || event.text == " ") && root.highlight >= 0 {
+                    root.selected(root.highlight);
+                    root.close-list();
+                    return accept;
+                }
+                if event.text == Key.Escape || event.text == Key.Tab || event.text == Key.Backtab {
+                    root.close-list();
+                    return accept;
+                }
+                reject
+            }
+        }
 
         Rectangle {
             background: Theme.surface-3;
@@ -231,7 +283,7 @@ export component Dropdown inherits Rectangle {
                 for option[i] in root.options: Rectangle {
                     height: 2.25 * Theme.rem;
                     border-radius: 6px;
-                    background: option-touch.has-hover ? Theme.accent : i == root.index ? Theme.surface-hover : transparent;
+                    background: option-touch.has-hover || i == root.highlight ? Theme.accent : i == root.index ? Theme.surface-hover : transparent;
 
                     Text {
                         x: 0.5 * Theme.rem;

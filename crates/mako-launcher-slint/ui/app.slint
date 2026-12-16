@@ -11,9 +11,9 @@ import { ModsPage, ModsState } from "pages/mods.slint";
 import { PacksPage, PacksState } from "pages/packs.slint";
 import { ServersPage, ServersState, Reach, ServerRow } from "pages/servers.slint";
 import { SettingsPage, SettingsState } from "pages/settings.slint";
-import { Pressable } from "pressable.slint";
+import { Pressable, FocusTrap, FocusMemory } from "pressable.slint";
 
-export { Theme, ThemeArt, UiSound, ThemeParticles, ParticleShape, Drift, PlayState, AccountState, ServersState, Reach, ServerRow, ModsState, PacksState, ImportState, QuickSetupState, UpdateState, CrashState, PillKind, SettingsState, ConsentState, ChangelogState, LogState }
+export { Theme, ThemeArt, UiSound, ThemeParticles, ParticleShape, Drift, PlayState, AccountState, ServersState, Reach, ServerRow, ModsState, PacksState, ImportState, QuickSetupState, UpdateState, CrashState, PillKind, SettingsState, ConsentState, ChangelogState, LogState, FocusMemory }
 
 export enum Page { play, mods, packs, servers, settings }
 
@@ -152,6 +152,17 @@ export component AppWindow inherits Window {
 
     changed page => { Tip.text = ""; }
     changed settings-section => { Tip.text = ""; }
+    // True while any dialog or the account menu is open; the button that opened it gets the focus back after.
+    property <bool> any-dialog: AccountState.menu-open || AccountState.dialog-open || ChangelogState.open
+        || CrashState.open || LogState.open || ImportState.dialog-open || QuickSetupState.dialog-open || ConsentState.open
+        || PlayState.picker-open || ServersState.form-open || ServersState.remove-open;
+    changed any-dialog => {
+        if root.any-dialog {
+            FocusMemory.opener = FocusMemory.last-press;
+        } else {
+            FocusMemory.restore += 1;
+        }
+    }
 
     title: "Mako Launcher";
     icon: @image-url("../../../launcher/assets/mark.svg");
@@ -364,16 +375,10 @@ export component AppWindow inherits Window {
             clicked => { AccountState.menu-open = false; }
         }
 
-        FocusScope {
-            focus-on-click: false;
-            key-pressed(event) => {
-                if event.text == Key.Escape {
-                    AccountState.menu-open = false;
-                    return accept;
-                }
-                reject
+        FocusTrap {
+            escape => {
+                AccountState.menu-open = false;
             }
-            init => { self.focus(); }
 
             AccountMenu {
                 x: root.width - 138px - 0.25 * Theme.rem - Theme.rem - self.width;

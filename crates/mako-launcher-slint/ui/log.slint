@@ -1,5 +1,5 @@
 import { Theme, UiSound } from "theme.slint";
-import { Pressable } from "pressable.slint";
+import { Pressable, FocusTrap } from "pressable.slint";
 import { CloseButton } from "changelog.slint";
 
 /// "Client Log" on the Play page opens this dialog: the last 16 KB of the game's output, read again every second
@@ -71,16 +71,10 @@ export component LogDialog inherits Rectangle {
         clicked => { LogState.close(); }
     }
 
-    FocusScope {
-        focus-on-click: false;
-        key-pressed(event) => {
-            if event.text == Key.Escape {
-                LogState.close();
-                return accept;
-            }
-            reject
+    FocusTrap {
+        escape => {
+            LogState.close();
         }
-        init => { self.focus(); }
 
         // Holds the log for the Copy button: select all, copy to the system clipboard.
         clip := TextInput {

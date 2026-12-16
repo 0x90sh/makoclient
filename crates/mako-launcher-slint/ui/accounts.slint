@@ -1,5 +1,5 @@
 import { Theme } from "theme.slint";
-import { Pressable } from "pressable.slint";
+import { Pressable, FocusTrap } from "pressable.slint";
 
 export struct AccountEntry {
     uuid: string,
@@ -333,16 +333,10 @@ export component SignInDialog inherits Rectangle {
         clicked => { root.close(); }
     }
 
-    FocusScope {
-        focus-on-click: false;
-        key-pressed(event) => {
-            if event.text == Key.Escape {
-                root.close();
-                return accept;
-            }
-            reject
+    FocusTrap {
+        escape => {
+            root.close();
         }
-        init => { self.focus(); }
 
         panel := Rectangle {
             width: min(26 * Theme.rem, root.width - 48px);

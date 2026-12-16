@@ -18,13 +18,58 @@ impl Platform for Headless {
     }
 }
 
+/// A key the screenshot mode can press before it takes the picture.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Press {
+    Tab,
+    BackTab,
+    Up,
+    Down,
+    Left,
+    Right,
+    Return,
+    Space,
+    Escape,
+}
+
+impl Press {
+    pub fn from_name(name: &str) -> Option<Self> {
+        Some(match name {
+            "tab" => Self::Tab,
+            "shift-tab" => Self::BackTab,
+            "up" => Self::Up,
+            "down" => Self::Down,
+            "left" => Self::Left,
+            "right" => Self::Right,
+            "return" | "enter" => Self::Return,
+            "space" => Self::Space,
+            "escape" | "esc" => Self::Escape,
+            _ => return None,
+        })
+    }
+
+    fn text(self) -> SharedString {
+        match self {
+            Self::Tab => Key::Tab.into(),
+            Self::BackTab => Key::Backtab.into(),
+            Self::Up => Key::UpArrow.into(),
+            Self::Down => Key::DownArrow.into(),
+            Self::Left => Key::LeftArrow.into(),
+            Self::Right => Key::RightArrow.into(),
+            Self::Return => Key::Return.into(),
+            Self::Space => " ".into(),
+            Self::Escape => Key::Escape.into(),
+        }
+    }
+}
+
 pub fn run(
     out: &Path,
     page: Page,
     state: Option<&str>,
     width: u32,
     height: u32,
-    tabs: u32,
+    keys: &[Press],
 ) -> Result<()> {
     let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
     slint::platform::set_platform(Box::new(Headless {
@@ -40,11 +85,14 @@ pub fn run(
     app.show().context("show the headless window")?;
     window.set_size(PhysicalSize::new(width, height));
     slint::platform::update_timers_and_animations();
-    // `--tab N` presses Tab N times, to show the keyboard focus.
-    for _ in 0..tabs {
-        let text: SharedString = Key::Tab.into();
+    // `--tab N` and `--keys` press keys, to show the keyboard focus. Timers run after each key, as the focus trap
+    // moves the focus from a timer.
+    for key in keys {
+        let text = key.text();
         window.dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
         window.dispatch_event(WindowEvent::KeyReleased { text });
+        slint::platform::update_timers_and_animations();
+        slint::platform::update_timers_and_animations();
     }
     slint::platform::update_timers_and_animations();
 

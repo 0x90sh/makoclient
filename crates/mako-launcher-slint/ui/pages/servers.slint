@@ -1,6 +1,6 @@
 import { Theme, UiSound } from "../theme.slint";
 import { PlayState } from "play.slint";
-import { Pressable } from "../pressable.slint";
+import { Pressable, FocusTrap } from "../pressable.slint";
 
 export enum Reach { checking, online, offline }
 
@@ -334,14 +334,10 @@ component FormDialog inherits Rectangle {
 
     TouchArea { }
 
-    FocusScope {
-        focus-on-click: false;
-        key-pressed(event) => {
-            if event.text == Key.Escape {
-                ServersState.cancel-form();
-                return accept;
-            }
-            reject
+    FocusTrap {
+        take-focus: false;
+        escape => {
+            ServersState.cancel-form();
         }
 
         panel := Rectangle {
@@ -421,16 +417,10 @@ component RemoveDialog inherits Rectangle {
 
     TouchArea { }
 
-    FocusScope {
-        focus-on-click: false;
-        key-pressed(event) => {
-            if event.text == Key.Escape {
-                ServersState.cancel-remove();
-                return accept;
-            }
-            reject
+    FocusTrap {
+        escape => {
+            ServersState.cancel-remove();
         }
-        init => { self.focus(); }
 
         panel := Rectangle {
             width: min(33 * Theme.rem - 1.5 * Theme.rem, root.width - 48px);
