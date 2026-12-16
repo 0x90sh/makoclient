@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, anyhow, bail};
 use mako_assets::MinecraftDir;
-use mako_physics_v774::{BlockPhysicsTable, Input, WorldCollider};
+use mako_physics_v774::{BlockPhysicsTable, Input, MovePacket, WorldCollider};
 use mako_protocol::v774::PlayEvent;
 use mako_protocol::v774::play::serverbound::{CLIENT_COMMAND_RESPAWN, ClientCommand};
 use mako_world_v774::{BlockRegistry, Dimension, ItemRegistry, World};
@@ -316,6 +316,9 @@ pub fn run(target: &Target, route: Option<&Route>, seconds: u64, label: &str) ->
             .world
             .column((at[0].floor() as i32) >> 4, (at[2].floor() as i32) >> 4)
             .is_some();
+        if std::env::var("MAKO_BOT_VARIANT").is_ok_and(|v| v == "joinonly") {
+            continue;
+        }
         if !bot.local.is_positioned() || !loaded {
             bot.ready_ticks = 0;
             continue;
@@ -371,7 +374,16 @@ pub fn run(target: &Target, route: Option<&Route>, seconds: u64, label: &str) ->
 }
 
 fn flush(bot: &mut Bot, sender: &mako_protocol::v774::PlaySender) -> Result<()> {
+    let variant = std::env::var("MAKO_BOT_VARIANT").unwrap_or_default();
     for packet in bot.outgoing.drain(..) {
+        let packet = match (variant.as_str(), packet) {
+            ("noecho" | "joinonly", Outgoing::Move(MovePacket::PosRot(_))) => continue,
+            ("groundecho", Outgoing::Move(MovePacket::PosRot(mut echo))) => {
+                echo.flags = 1;
+                Outgoing::Move(MovePacket::PosRot(echo))
+            }
+            (_, packet) => packet,
+        };
         packet
             .send(sender)
             .map_err(|error| anyhow!("cannot send a packet: {error}"))?;
