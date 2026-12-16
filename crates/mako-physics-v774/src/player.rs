@@ -201,6 +201,11 @@ pub struct Player {
     pub eyes_in_water: bool,
     eyes_seen: bool,
     pub in_lava: bool,
+    /// How far the lava reaches above the feet, from the scan at the start of the tick.
+    pub lava_height: f64,
+    /// The block the player stands on while on the ground, the one closest to the feet among
+    /// those the box rests on. Friction and block speed read it, not the block under the centre.
+    pub main_support: Option<[i32; 3]>,
     pub in_cobweb: bool,
     pub in_powder_snow: bool,
     pub on_climbable: bool,
@@ -243,6 +248,8 @@ impl Player {
             eyes_in_water: false,
             eyes_seen: false,
             in_lava: false,
+            lava_height: 0.0,
+            main_support: None,
             in_cobweb: false,
             in_powder_snow: false,
             on_climbable: false,
@@ -674,6 +681,17 @@ impl Player {
             || eye_y < f64::from(y) + f64::from(8.0f32 / 9.0f32));
     }
 
+    fn feet_climbable(&self, world: &impl CollisionWorld) -> bool {
+        world
+            .block_physics(
+                floor_double(self.position[0]),
+                floor_double(self.position[1]),
+                floor_double(self.position[2]),
+            )
+            .kind
+            .is_climbable()
+    }
+
     fn feet_in_water(&self, world: &impl CollisionWorld) -> bool {
         matches!(
             world
@@ -698,9 +716,11 @@ impl Player {
 
         self.in_water = false;
         self.in_lava = false;
+        self.lava_height = 0.0;
         self.in_cobweb = false;
         self.in_powder_snow = false;
-        self.on_climbable = false;
+        // Only the block the feet are in lets the player climb, not every block the box touches.
+        self.on_climbable = self.feet_climbable(world);
 
         for y in min_y..=max_y {
             for z in min_z..=max_z {
@@ -714,10 +734,21 @@ impl Player {
                                 self.in_water = true;
                             }
                         }
-                        BlockKind::Lava => self.in_lava = true,
+                        BlockKind::Lava => {
+                            let top = f64::from(y)
+                                + if world.block_physics(x, y + 1, z).kind == BlockKind::Lava {
+                                    1.0
+                                } else {
+                                    f64::from(8.0f32 / 9.0f32)
+                                };
+                            let feet = box_now.min_y + 0.001;
+                            if top >= feet {
+                                self.in_lava = true;
+                                self.lava_height = self.lava_height.max(top - feet);
+                            }
+                        }
                         BlockKind::Cobweb => self.in_cobweb = true,
                         BlockKind::PowderSnow => self.in_powder_snow = true,
-                        BlockKind::Climbable => self.on_climbable = true,
                         _ => {}
                     }
                 }
@@ -833,7 +864,7 @@ impl Player {
             let falling = self.velocity[1] <= 0.0;
             self.apply_bubble_column(world);
             let res = self.move_and_collide(world, false);
-            if res.horizontal_collision && self.on_climbable {
+            if res.horizontal_collision && self.feet_climbable(world) {
                 self.velocity[1] = 0.2;
             }
             self.velocity[0] *= f64::from(drag);
@@ -857,12 +888,34 @@ impl Player {
         }
 
         if self.in_lava {
+            let falling = self.velocity[1] <= 0.0;
             self.move_relative(0.02, strafe, forward);
-            let _ = self.move_and_collide(world, false);
-            self.velocity[0] *= 0.5;
-            self.velocity[1] *= 0.5;
-            self.velocity[2] *= 0.5;
+            let res = self.move_and_collide(world, false);
+            let threshold = if self.eye_height() < 0.4 { 0.0 } else { 0.4 };
+            if self.lava_height <= threshold {
+                self.velocity[0] *= 0.5;
+                self.velocity[1] *= f64::from(0.8f32);
+                self.velocity[2] *= 0.5;
+                if self.attributes.gravity != 0.0 && !self.sprinting {
+                    let sink = self.attributes.gravity / 16.0;
+                    self.velocity[1] = if falling
+                        && (self.velocity[1] - 0.005).abs() >= 0.003
+                        && (self.velocity[1] - sink).abs() < 0.003
+                    {
+                        -0.003
+                    } else {
+                        self.velocity[1] - sink
+                    };
+                }
+            } else {
+                self.velocity[0] *= 0.5;
+                self.velocity[1] *= 0.5;
+                self.velocity[2] *= 0.5;
+            }
             self.velocity[1] -= self.attributes.gravity / 4.0;
+            if res.horizontal_collision && self.can_hop_out_of_fluid(world) {
+                self.velocity[1] = 0.30000001192092896;
+            }
             return BlockKind::Lava;
         }
 
@@ -876,7 +929,7 @@ impl Player {
         }
 
         let friction = if self.on_ground {
-            support.friction
+            self.block_below(world).friction
         } else {
             1.0
         };
@@ -898,7 +951,7 @@ impl Player {
             self.velocity[0] = self.velocity[0].clamp(-CLIMB_SPEED, CLIMB_SPEED);
             self.velocity[2] = self.velocity[2].clamp(-CLIMB_SPEED, CLIMB_SPEED);
             self.velocity[1] = self.velocity[1].max(-CLIMB_SPEED);
-            if self.crouching && self.velocity[1] < 0.0 {
+            if input.shift && self.velocity[1] < 0.0 {
                 self.velocity[1] = 0.0;
             }
         }
@@ -918,7 +971,7 @@ impl Player {
         let check_edge = self.on_ground && input.shift && self.velocity[1] <= 0.0;
         let res = self.move_and_collide(world, check_edge);
 
-        if self.on_climbable && (res.horizontal_collision || input.jump) {
+        if (res.horizontal_collision || input.jump) && self.feet_climbable(world) {
             self.velocity[1] = 0.2;
         }
 
@@ -1153,7 +1206,93 @@ impl Player {
         if factor != 1.0 || here.is_liquid() {
             return factor;
         }
-        pick(world.block_physics(x, floor_double(self.position[1] - 0.500001), z))
+        let [bx, by, bz] = self.block_below_pos(world);
+        pick(world.block_physics(bx, by, bz))
+    }
+
+    /// The block whose friction and speed factor move the player: the one under the block
+    /// the player rests on, or under the feet in the air.
+    fn block_below(&self, world: &impl CollisionWorld) -> crate::collision::BlockPhysics {
+        let [x, y, z] = self.block_below_pos(world);
+        world.block_physics(x, y, z)
+    }
+
+    fn block_below_pos(&self, world: &impl CollisionWorld) -> [i32; 3] {
+        const OFFSET: f64 = 0.500001;
+        let y = floor_double(self.position[1] - OFFSET);
+        if let Some([x, sy, z]) = self.main_support {
+            let kind = world.block_physics(x, sy, z).kind;
+            return if matches!(kind, BlockKind::Fence | BlockKind::Wall) {
+                [x, sy, z]
+            } else {
+                [x, y, z]
+            };
+        }
+        let (x, z) = (
+            floor_double(self.position[0]),
+            floor_double(self.position[2]),
+        );
+        if world.block_physics(x, y, z).kind == BlockKind::Air
+            && matches!(
+                world.block_physics(x, y - 1, z).kind,
+                BlockKind::Fence | BlockKind::Wall
+            )
+        {
+            return [x, y - 1, z];
+        }
+        [x, y, z]
+    }
+
+    /// Vanilla's `checkSupportingBlock`, run after each move.
+    fn update_main_support(&mut self, world: &impl CollisionWorld, dx: f64, dz: f64) {
+        if !self.on_ground {
+            self.main_support = None;
+            return;
+        }
+        let found = self.find_support(world, 0.0, 0.0);
+        if found.is_some() {
+            self.main_support = found;
+        } else if self.horizontal_collision {
+            self.main_support = self.find_support(world, -dx, -dz);
+        }
+    }
+
+    /// The block under the feet whose collision touches a sliver just below the box, the
+    /// closest to the feet by centre, the lowest position on a tie.
+    fn find_support(&self, world: &impl CollisionWorld, ox: f64, oz: f64) -> Option<[i32; 3]> {
+        let b = self.aabb();
+        let probe = Aabb::new(
+            b.min_x + ox,
+            b.min_y - 1.0e-6,
+            b.min_z + oz,
+            b.max_x + ox,
+            b.min_y,
+            b.max_z + oz,
+        );
+        let mut boxes = Vec::new();
+        let mut best: Option<([i32; 3], f64)> = None;
+        for y in floor_double(probe.min_y)..=floor_double(probe.max_y) {
+            for z in floor_double(probe.min_z)..=floor_double(probe.max_z) {
+                for x in floor_double(probe.min_x)..=floor_double(probe.max_x) {
+                    boxes.clear();
+                    world.block_boxes(x, y, z, &mut boxes);
+                    if !boxes.iter().any(|b| b.intersects(&probe)) {
+                        continue;
+                    }
+                    let d = (f64::from(x) + 0.5 - self.position[0]).powi(2)
+                        + (f64::from(y) + 0.5 - self.position[1]).powi(2)
+                        + (f64::from(z) + 0.5 - self.position[2]).powi(2);
+                    let better = match best {
+                        None => true,
+                        Some((at, bd)) => d < bd || (d == bd && (y, z, x) < (at[1], at[2], at[0])),
+                    };
+                    if better {
+                        best = Some(([x, y, z], d));
+                    }
+                }
+            }
+        }
+        best.map(|(pos, _)| pos)
     }
 
     fn supporting_block(&self, world: &impl CollisionWorld) -> crate::collision::BlockPhysics {
@@ -1220,6 +1359,7 @@ impl Player {
         self.horizontal_collision = res.horizontal_collision;
         self.vertical_collision = res.collided_y;
         self.on_ground = res.collided_y && dy < 0.0;
+        self.update_main_support(world, res.dx, res.dz);
         if res.collided_x {
             self.velocity[0] = 0.0;
         }

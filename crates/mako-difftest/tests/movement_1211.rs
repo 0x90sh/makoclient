@@ -24,7 +24,7 @@ const TRACE_HINT: &str = "record it with tools/oracle-1211 (see docs/17-minecraf
 /// delay, off hand, blocked and unblocked hits, axe cooldown), right clicks on entities, and
 /// entity pushing, elytra gliding with firework rockets, Riptide tridents, and swimming and
 /// crawling.
-const SETS: [&str; 11] = [
+const SETS: [&str; 12] = [
     "1.21.11",
     "1.21.11-combat",
     "1.21.11-use",
@@ -36,6 +36,7 @@ const SETS: [&str; 11] = [
     "1.21.11-riptide",
     "1.21.11-swim",
     "1.21.11-poses",
+    "1.21.11-climb",
 ];
 
 /// Ticks a shield needs to be held before it blocks (`blocks_attacks` block delay 0.25 s).
@@ -95,7 +96,13 @@ fn physics_of(state: &str) -> Result<BlockPhysics> {
         "water" => kind(BlockKind::Water),
         "lava" => kind(BlockKind::Lava),
         "cobweb" => kind(BlockKind::Cobweb),
-        "ladder" => kind(BlockKind::Climbable),
+        "ladder" => kind(match prop("facing") {
+            Some("south") => BlockKind::LadderSouth,
+            Some("east") => BlockKind::LadderEast,
+            Some("west") => BlockKind::LadderWest,
+            _ => BlockKind::LadderNorth,
+        }),
+        "vine" => kind(BlockKind::Climbable),
         "ice" => solid(BlockKind::Ice, 0.98, 1.0, 1.0),
         "packed_ice" => solid(BlockKind::PackedIce, 0.98, 1.0, 1.0),
         "blue_ice" => solid(BlockKind::BlueIce, 0.989, 1.0, 1.0),

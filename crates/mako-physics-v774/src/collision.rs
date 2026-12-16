@@ -24,6 +24,11 @@ pub enum BlockKind {
     PowderSnow,
     SweetBerryBush,
     Climbable,
+    /// A ladder; the name is the way it faces. Vines and scaffolding stay `Climbable`.
+    LadderNorth,
+    LadderSouth,
+    LadderEast,
+    LadderWest,
     SlabBottom,
     SlabTop,
     Fence,
@@ -42,6 +47,20 @@ pub struct BlockPhysics {
 impl Default for BlockPhysics {
     fn default() -> Self {
         Self::AIR
+    }
+}
+
+impl BlockKind {
+    /// Whether standing in this block lets a player climb.
+    pub fn is_climbable(self) -> bool {
+        matches!(
+            self,
+            BlockKind::Climbable
+                | BlockKind::LadderNorth
+                | BlockKind::LadderSouth
+                | BlockKind::LadderEast
+                | BlockKind::LadderWest
+        )
     }
 }
 
@@ -82,6 +101,10 @@ impl BlockPhysics {
                 | BlockKind::PowderSnow
                 | BlockKind::SweetBerryBush
                 | BlockKind::Climbable
+                | BlockKind::LadderNorth
+                | BlockKind::LadderSouth
+                | BlockKind::LadderEast
+                | BlockKind::LadderWest
                 | BlockKind::Passable
         )
     }
@@ -249,8 +272,21 @@ pub fn classify_block(registry: &BlockRegistry, state: BlockState) -> BlockPhysi
             kind: BlockKind::Passable,
             ..BlockPhysics::AIR
         },
-        "ladder"
-        | "vine"
+        "ladder" => {
+            let facing = registry
+                .state(state)
+                .and_then(|info| prop_value(info, "facing"));
+            BlockPhysics {
+                kind: match facing {
+                    Some("south") => BlockKind::LadderSouth,
+                    Some("east") => BlockKind::LadderEast,
+                    Some("west") => BlockKind::LadderWest,
+                    _ => BlockKind::LadderNorth,
+                },
+                ..BlockPhysics::AIR
+            }
+        }
+        "vine"
         | "twisting_vines"
         | "twisting_vines_plant"
         | "weeping_vines"
@@ -370,6 +406,15 @@ pub fn push_block_boxes(physics: BlockPhysics, x: i32, y: i32, z: i32, out: &mut
             by + 1.5,
             bz + 0.75,
         )),
+        // The ladder is a 3/16 plate on the block it hangs on.
+        BlockKind::LadderNorth => {
+            out.push(Aabb::new(bx, by, bz + 0.8125, bx + 1.0, by + 1.0, bz + 1.0))
+        }
+        BlockKind::LadderSouth => out.push(Aabb::new(bx, by, bz, bx + 1.0, by + 1.0, bz + 0.1875)),
+        BlockKind::LadderEast => out.push(Aabb::new(bx, by, bz, bx + 0.1875, by + 1.0, bz + 1.0)),
+        BlockKind::LadderWest => {
+            out.push(Aabb::new(bx + 0.8125, by, bz, bx + 1.0, by + 1.0, bz + 1.0))
+        }
         BlockKind::Air
         | BlockKind::Water
         | BlockKind::Lava

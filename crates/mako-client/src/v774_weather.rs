@@ -100,6 +100,10 @@ fn stops_rain(kind: BlockKind) -> bool {
             | BlockKind::PowderSnow
             | BlockKind::SweetBerryBush
             | BlockKind::Climbable
+            | BlockKind::LadderNorth
+            | BlockKind::LadderSouth
+            | BlockKind::LadderEast
+            | BlockKind::LadderWest
             | BlockKind::Passable
     )
 }
