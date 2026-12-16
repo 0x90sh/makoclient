@@ -48,7 +48,9 @@ const TEXT_SIZE: f32 = 8.0;
 const TEXT_LEFT: f32 = 2.0;
 const INPUT_LEFT: f32 = 4.0;
 const WRAP_WIDTH: f32 = 316.0;
-const BOTTOM_MARGIN: f32 = 28.0;
+/// Measured from real 1.21.11 frames: the lowest chat line ends 40 GUI px above the bottom, with
+/// 1, 5, 10 and 18 lines and with the chat open or closed.
+const BOTTOM_MARGIN: f32 = 40.0;
 const INPUT_STRIP_HEIGHT: f32 = 14.0;
 const INPUT_STRIP_GAP: f32 = 4.0;
 const ACTION_BAR_BOTTOM: f32 = 68.0;
@@ -1204,11 +1206,8 @@ impl ChatOverlay {
         let mut hovered: Option<Arc<SpanEvents>> = None;
         let (width, height) = ui.size();
         let open = self.input.is_some();
-        let bottom = if open {
-            height - INPUT_STRIP_HEIGHT - INPUT_STRIP_GAP
-        } else {
-            height - BOTTOM_MARGIN
-        };
+        // The real client keeps the lines at the same height with the chat open or closed.
+        let bottom = height - BOTTOM_MARGIN;
         let look = self.look;
         let limit = match (look.visibility, open) {
             (ChatVisibility::Hidden, _) => 0,
@@ -2306,7 +2305,7 @@ mod tests {
         overlay.draw(ui, now, cursor);
     }
 
-    const ROW_BOTTOM: f32 = 240.0 - INPUT_STRIP_HEIGHT - INPUT_STRIP_GAP;
+    const ROW_BOTTOM: f32 = 240.0 - BOTTOM_MARGIN;
 
     fn row_y(row: usize) -> f32 {
         ROW_BOTTOM - (row as f32 + 0.5) * LINE
