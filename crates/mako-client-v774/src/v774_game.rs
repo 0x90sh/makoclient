@@ -1152,6 +1152,18 @@ impl Game {
                         self.world
                             .registries
                             .set_names("minecraft:entity_type", &shots.entity_type_names());
+                        let item_names: Vec<String> = (0..self.assets.items.item_count())
+                            .map(|id| {
+                                self.assets
+                                    .items
+                                    .name(id as u16)
+                                    .unwrap_or("minecraft:air")
+                                    .to_string()
+                            })
+                            .collect();
+                        self.world
+                            .registries
+                            .set_names("minecraft:item", &item_names);
                     }
                     self.containers.set_lookups(&self.world.registries);
                     self.weather.forget_biomes();
