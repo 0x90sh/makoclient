@@ -1,4 +1,4 @@
-use crate::{Page, new_app};
+use crate::new_app;
 use anyhow::{Context, Result, anyhow};
 use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
 use slint::platform::{Key, Platform, WindowAdapter, WindowEvent};
@@ -63,14 +63,34 @@ impl Press {
     }
 }
 
-pub fn run(
-    out: &Path,
-    page: Page,
-    state: Option<&str>,
-    width: u32,
-    height: u32,
-    keys: &[Press],
-) -> Result<()> {
+/// Draws the page at `width` x `height` logical pixels and saves it. `scale` is the display scale, so the picture is
+/// `width * scale` by `height * scale` pixels, as on a desktop set to that scale.
+pub fn run(args: &crate::ScreenshotArgs) -> Result<()> {
+    let crate::ScreenshotArgs {
+        out,
+        page,
+        state,
+        width,
+        height,
+        scale,
+        background,
+        keys,
+    } = args;
+    let (out, page, state, scale, background) = (
+        out.as_path(),
+        *page,
+        state.as_deref(),
+        *scale,
+        background.as_deref(),
+    );
+    let physical = |logical: u32| {
+        let pixels = (f64::from(logical) * f64::from(scale)).round();
+        // In range: the size is at most 8192 and the scale at most 4.
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let pixels = pixels as u32;
+        pixels.max(1)
+    };
+    let (width, height) = (physical(*width), physical(*height));
     let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
     slint::platform::set_platform(Box::new(Headless {
         window: window.clone(),
@@ -79,9 +99,16 @@ pub fn run(
 
     let app = new_app()?;
     app.set_page(page);
+    crate::pages::show_env_badge(&app);
     if let Some(state) = state.or_else(|| crate::pages::default_state(page)) {
         crate::pages::fixture(&app, page, state)?;
     }
+    if let Some(path) = background {
+        crate::pages::show_picture(&app, path)?;
+    }
+    window.dispatch_event(WindowEvent::ScaleFactorChanged {
+        scale_factor: scale,
+    });
     app.show().context("show the headless window")?;
     window.set_size(PhysicalSize::new(width, height));
     slint::platform::update_timers_and_animations();

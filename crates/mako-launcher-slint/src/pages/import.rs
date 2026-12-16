@@ -59,13 +59,16 @@ struct RowData {
     text: String,
     summary: String,
     logo: Option<SharedPixelBuffer<Rgba8Pixel>>,
+    /// Shown in a tile when the client's own icon was not found on this computer.
+    letter: String,
     can_undo: bool,
 }
 
 /// Everything the globals show, copied out of the view so the lock is not held while the UI updates.
 struct Shown {
     rows: Vec<RowData>,
-    empty: bool,
+    /// Shown instead of rows: still looking, nothing found, or nothing new.
+    empty_text: String,
     status: String,
     status_error: bool,
     busy: bool,
@@ -271,7 +274,23 @@ fn row(source: &Found, entry: Option<&Entry>) -> RowData {
         text,
         summary,
         logo: source.logo.clone(),
+        letter: source
+            .label
+            .chars()
+            .next()
+            .map(String::from)
+            .unwrap_or_default(),
         can_undo,
+    }
+}
+
+/// Only clients found on this computer get a row; this line says why there is none.
+fn empty_text(view: &View, no_rows: bool) -> String {
+    match &view.sources {
+        None => "Looking for other clients…".to_owned(),
+        Some(sources) if sources.is_empty() => "No other clients found.".to_owned(),
+        Some(_) if no_rows => "Nothing new to import.".to_owned(),
+        Some(_) => String::new(),
     }
 }
 
@@ -295,7 +314,7 @@ fn shown(view: &View) -> Shown {
     };
     let (status, status_error) = view.status.clone().unwrap_or_default();
     Shown {
-        empty: view.sources.is_some() && rows.is_empty(),
+        empty_text: empty_text(view, rows.is_empty()),
         rows,
         status,
         status_error,
@@ -320,11 +339,12 @@ fn apply(app: &AppWindow, shown: Shown) {
             summary: row.summary.into(),
             has_logo: row.logo.is_some(),
             logo: row.logo.map(Image::from_rgba8).unwrap_or_default(),
+            letter: row.letter.into(),
             can_undo: row.can_undo,
         })
         .collect();
     state.set_rows(ModelRc::new(VecModel::from(rows)));
-    state.set_empty(shown.empty);
+    state.set_empty_text(shown.empty_text.into());
     state.set_status(shown.status.into());
     state.set_status_error(shown.status_error);
     state.set_busy(shown.busy);
@@ -761,6 +781,23 @@ fn fixture_found(id: &str, label: &str) -> Found {
     }
 }
 
+/// The list in Settings -> Import for the screenshot mode: two clients found, or none.
+pub fn list_fixture(app: &AppWindow, found: bool) {
+    let sources = if found {
+        vec![
+            fixture_found("lunar", "Lunar Client"),
+            fixture_found("badlion", "Badlion Client"),
+        ]
+    } else {
+        Vec::new()
+    };
+    let view = View {
+        sources: Some(sources),
+        ..View::default()
+    };
+    apply(app, shown(&view));
+}
+
 /// Puts the import into a fixed state for the screenshot mode: `import-dialog`, `import-importing`,
 /// `import-done`, `import-error`, `import-empty` or `import-hint`.
 pub fn fixture(app: &AppWindow, name: &str) -> Result<()> {
@@ -900,9 +937,13 @@ mod tests {
     #[test]
     fn no_clients_found_says_so() {
         let mut view = View::default();
-        assert!(!shown(&view).empty);
+        assert_eq!(shown(&view).empty_text, "Looking for other clients…");
         view.sources = Some(Vec::new());
-        assert!(shown(&view).empty);
+        assert_eq!(shown(&view).empty_text, "No other clients found.");
+        view.sources = Some(vec![fixture_found("lunar", "Lunar Client")]);
+        assert_eq!(shown(&view).empty_text, "");
+        view.dismissed.insert("lunar".into());
+        assert_eq!(shown(&view).empty_text, "Nothing new to import.");
     }
 
     #[test]

@@ -9,6 +9,7 @@ export struct ImportRow {
     summary: string,
     logo: image,
     has-logo: bool,
+    letter: string,
     can-undo: bool,
 }
 
@@ -16,7 +17,8 @@ export struct ImportRow {
 /// (`src/pages/import.rs`) and handles the callbacks.
 export global ImportState {
     in property <[ImportRow]> rows;
-    in property <bool> empty;
+    /// Shown when there are no rows: still looking, nothing found, or nothing new.
+    in property <string> empty-text;
     in property <string> status;
     in property <bool> status-error;
     in property <bool> busy;
@@ -136,14 +138,39 @@ component SourceRow inherits Rectangle {
                 height: 1.75 * Theme.rem;
                 source: root.entry.logo;
             }
-            if !root.entry.has-logo: Icon {
-                x: (parent.width - self.width) / 2;
+            // Without the client's own icon: a neutral tile with its first letter.
+            if !root.entry.has-logo: Rectangle {
                 y: (parent.height - self.height) / 2;
-                size: 1.375 * Theme.rem;
-                commands: root.entry.kind == 2 || root.entry.kind == 4 ? "m5 12 5 5 9-10"
-                    : root.entry.kind == 3 ? "M12 8v5m0 3.5v.01M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z"
-                    : "m12 3 8 4.5v9L12 21l-8-4.5v-9zM12 12l8-4.5M12 12v9M12 12 4 7.5";
-                stroke: root.entry.kind == 3 ? Theme.bad : root.entry.kind == 2 ? Theme.good : Theme.soft;
+                width: 1.75 * Theme.rem;
+                height: 1.75 * Theme.rem;
+                border-radius: 6px;
+                background: Theme.surface-3;
+
+                Text {
+                    text: root.entry.letter;
+                    color: Theme.soft;
+                    font-size: 0.875 * Theme.rem;
+                    font-weight: Theme.semibold;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+            // Done, restored or failed: a small badge on the corner.
+            if root.entry.kind >= 2: Rectangle {
+                x: parent.width - self.width / 2 - 2px;
+                y: (parent.height - 1.75 * Theme.rem) / 2 - self.height / 2 + 2px;
+                width: 0.875 * Theme.rem;
+                height: 0.875 * Theme.rem;
+                border-radius: self.width / 2;
+                background: root.entry.kind == 3 ? Theme.bad : Theme.good;
+
+                Icon {
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    size: 0.625 * Theme.rem;
+                    commands: root.entry.kind == 3 ? "M12 6v8m0 4v.01" : "m5 12 5 5 9-10";
+                    stroke: Theme.white;
+                }
             }
         }
 
@@ -173,12 +200,6 @@ component SourceRow inherits Rectangle {
                 accent: true;
                 enabled: !ImportState.busy;
                 clicked => { ImportState.import-source(root.entry.id); }
-            }
-            if root.entry.kind == 0: LinkAction {
-                y: (parent.height - self.height) / 2;
-                label: "Not now";
-                enabled: !ImportState.busy;
-                clicked => { ImportState.later-source(root.entry.id); }
             }
             if root.entry.kind == 1: DialogButton {
                 y: (parent.height - self.height) / 2;
@@ -210,8 +231,8 @@ export component ImportList inherits VerticalLayout {
 
     for row in ImportState.rows: SourceRow { entry: row; }
 
-    if ImportState.empty: Text {
-        text: "No other client found on this computer.";
+    if ImportState.rows.length == 0 && ImportState.empty-text != "": Text {
+        text: ImportState.empty-text;
         color: Theme.muted;
         font-size: 0.875 * Theme.rem;
     }

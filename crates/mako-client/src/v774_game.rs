@@ -539,6 +539,8 @@ fn spawn_network(
     mut signing: Option<v774_join::ChatSigning>,
     tx: Sender<NetMessage>,
 ) -> Result<()> {
+    // The game answers pings and teleports in packet order, like the vanilla main thread.
+    play.reply_from_caller();
     std::thread::Builder::new()
         .name("v774-net".into())
         .spawn(move || {
@@ -1059,6 +1061,19 @@ impl Game {
                     self.drop_column(unload.x, unload.z);
                 }
             }
+            PlayEvent::AcknowledgeBlockChange(sequence) => {
+                for at in self
+                    .local
+                    .acknowledge_block_changes(&mut self.world, sequence)
+                {
+                    self.mark_block(at[0], at[1], at[2]);
+                }
+            }
+            PlayEvent::BlockUpdate(update)
+                if self.local.hold_block_update(
+                    [update.location.x, update.location.y, update.location.z],
+                    update.block_state as mako_world_v774::BlockState,
+                ) => {}
             PlayEvent::BlockUpdate(update) => {
                 if let Ok(true) = self.world.apply_block_update(&update) {
                     let at = update.location;
@@ -1540,6 +1555,9 @@ impl Game {
         let collider =
             WorldCollider::new(&self.world, &self.assets.registry).with_table(&self.assets.physics);
         self.local.advance(dt, input, &collider, &mut self.outgoing);
+        for at in self.local.commit_predicted_placements(&mut self.world) {
+            self.mark_block(at[0], at[1], at[2]);
+        }
         if let Some((id, position, yaw)) = self.local.controlled_vehicle() {
             self.world.entities.place(id, position, yaw);
         }

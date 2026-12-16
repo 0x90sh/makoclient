@@ -1,4 +1,4 @@
-import { Theme } from "../theme.slint";
+import { Theme, ThemeArt, Shade } from "../theme.slint";
 import { Button, Dropdown, ListItem, ListNote, ListRow, PageToast, SearchBox } from "../list.slint";
 
 /// What the Mods page shows and asks for. Rust sets the properties (`src/pages/mods.rs`) and handles the callbacks.
@@ -25,6 +25,8 @@ export global ModsState {
     callback action(int);
     /// The player asked to add the `.mpk` file at this path.
     callback add(string);
+    /// Opens the system file chooser; a chosen file fills `add-path` and is added.
+    callback browse();
 }
 
 export component ModsPage inherits Rectangle {
@@ -95,7 +97,7 @@ export component ModsPage inherits Rectangle {
                 }
             }
 
-            // The path of an own mod. The web launcher has a file chooser and drag and drop; Slint has neither.
+            // An own mod: the system file chooser, or a typed path when there is none.
             if ModsState.add-open: Rectangle {
                 height: 2.75 * Theme.rem;
 
@@ -105,6 +107,11 @@ export component ModsPage inherits Rectangle {
                     path := SearchBox {
                         placeholder: "Path to a .mpk file";
                         text <=> ModsState.add-path;
+                    }
+                    Button {
+                        label: "Browse…";
+                        enabled: !ModsState.busy;
+                        clicked => { ModsState.browse(); }
                     }
                     Button {
                         label: "Add";
@@ -166,10 +173,21 @@ export component ModsPage inherits Rectangle {
                 }
             }
 
-            if ModsState.count-text != "": Text {
-                text: ModsState.count-text;
-                color: Theme.muted;
-                font-size: 0.8125 * Theme.rem;
+            if ModsState.count-text != "": HorizontalLayout {
+                alignment: start;
+
+                Shade {
+                    dark: ThemeArt.body-dark;
+                    strength: ThemeArt.body-scrim;
+                    pad-y: 0.125 * Theme.rem;
+                    inset: true;
+
+                    Text {
+                        text: ModsState.count-text;
+                        color: ThemeArt.body.muted;
+                        font-size: 0.8125 * Theme.rem;
+                    }
+                }
             }
             if ModsState.note != "": ListNote {
                 text: ModsState.note;

@@ -1,4 +1,4 @@
-import { Theme, UiSound } from "theme.slint";
+import { Theme, ThemeArt, UiSound, Shade } from "theme.slint";
 import { Pressable } from "pressable.slint";
 
 /// One label under a row: a category (blue) or a permission (grey). `title` is the sentence shown for a permission.
@@ -182,14 +182,22 @@ export component Dropdown inherits Rectangle {
     accessible-role: combobox;
     accessible-label: root.label;
 
-    Text {
+    Shade {
         x: 0;
         y: 0;
+        width: self.preferred-width;
         height: 1.125 * Theme.rem;
-        text: root.label;
-        color: Theme.muted;
-        font-size: Theme.small-size;
-        vertical-alignment: center;
+        dark: ThemeArt.body-dark;
+        strength: ThemeArt.body-scrim;
+        pad-x: 0.375 * Theme.rem;
+        pad-y: 0.0625 * Theme.rem;
+
+        Text {
+            text: root.label;
+            color: ThemeArt.body.muted;
+            font-size: Theme.small-size;
+            vertical-alignment: center;
+        }
     }
 
     box := Rectangle {
@@ -311,6 +319,8 @@ export component ListItem inherits Rectangle {
     in property <bool> busy;
     callback action;
     height: layout.preferred-height + 1.75 * Theme.rem;
+    // Over a theme's picture the rows sit on a panel, so their text keeps the theme's own colours.
+    background: ThemeArt.behind ? Theme.a(Theme.surface, 235) : transparent;
 
     Rectangle {
         y: 0;

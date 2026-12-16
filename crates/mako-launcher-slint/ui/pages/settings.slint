@@ -1,5 +1,5 @@
-import { Theme, ThemeArt, UiSound, Tip } from "../theme.slint";
-import { ImportList, DialogButton, LinkAction } from "import.slint";
+import { Theme, ThemeArt, UiSound, Tip, Shade } from "../theme.slint";
+import { ImportList, ImportState, DialogButton, LinkAction } from "import.slint";
 import { QuickSetupState } from "quick_setup.slint";
 import { UpdateState, PillKind } from "../updates.slint";
 import { Pressable } from "../pressable.slint";
@@ -15,6 +15,14 @@ export struct ThemeCard {
     has-thumb: bool,
     /// The theme's background picture, small.
     thumb: image,
+}
+
+/// One picture slot of the Theme Studio.
+export struct StudioSlot {
+    title: string,
+    help: string,
+    /// The name of the chosen file, or empty.
+    file: string,
 }
 
 /// Everything the Settings page shows and every change it asks for. Rust sets the properties
@@ -73,6 +81,8 @@ export global SettingsState {
     callback auto-update-toggled(bool);
     callback channel-picked(int);
     callback theme-picked(int);
+    /// Opens the system file chooser for a .makotheme; a chosen file is imported like a typed path.
+    callback theme-browse();
     callback light-toggled(bool);
     callback match-game-toggled(bool);
     callback sound-volume-changed(int);
@@ -86,13 +96,29 @@ export global SettingsState {
     in-out property <string> editor-hex;
     in property <int> editor-style: 1;
     /// The file name of the chosen background picture, empty for none.
-    in property <string> editor-picture;
-    in-out property <string> editor-picture-input;
     in-out property <string> editor-name;
     /// The draft is on the window and not saved yet.
     in property <bool> editor-previewing;
-    callback editor-use-picture(string);
-    callback editor-clear-picture();
+    // The Theme Studio (`ui/studio.slint`): a full-page editor over the window.
+    in-out property <bool> studio-open;
+    /// The studio's preview: 0 the Play page, 1 another page.
+    in-out property <int> studio-preview;
+    /// Background, Figure and Logo, in that order (`Slot::ALL`).
+    in property <[StudioSlot]> editor-slots;
+    /// Bumped after a typed path was used, so the slot's field empties.
+    in-out property <int> editor-input-reset;
+    in property <bool> editor-figure-left;
+    /// Text over the picture: 0 Auto, 1 Light, 2 Dark, 3 Custom.
+    in property <int> editor-text-mode;
+    in-out property <string> editor-text-hex: "#ffd166";
+    callback editor-use-slot(int, string);
+    callback editor-browse-slot(int);
+    callback editor-clear-slot(int);
+    callback editor-figure-side(bool);
+    callback editor-text-picked(int);
+    callback editor-text-hex-submitted(string);
+    callback studio-opened();
+    callback studio-closed();
     callback editor-swatch-picked(int);
     callback editor-hex-submitted(string);
     callback editor-style-picked(int);
@@ -101,7 +127,7 @@ export global SettingsState {
 }
 
 /// A round colour to pick, with a ring when it is the chosen one.
-component Swatch inherits Rectangle {
+export component Swatch inherits Rectangle {
     in property <color> colour;
     in property <bool> chosen;
     callback clicked;
@@ -486,7 +512,7 @@ component VolumeSlider inherits Rectangle {
     }
 }
 
-component Segmented inherits Rectangle {
+export component Segmented inherits Rectangle {
     in property <[string]> options;
     in property <int> current;
     // The option the arrow keys just picked; it takes the focus, then this goes back to -1.
@@ -569,7 +595,7 @@ component Select inherits Rectangle {
             touch.focus-key();
         }
     }
-    width: 14 * Theme.rem;
+    width: 18 * Theme.rem;
     height: 2.25 * Theme.rem;
     background: Theme.bg;
     border-radius: Theme.radius;
@@ -692,22 +718,24 @@ component Select inherits Rectangle {
 }
 
 /// Side by side up to four choices, a drop-down beyond that: the web launcher's rule (`SEGMENT_MAX`).
-component Choice inherits Rectangle {
+export component Choice inherits Rectangle {
     in property <[string]> options;
     in property <int> current;
     callback picked(int);
-    width: root.options.length <= 4 ? segmented.width : select.width;
+    // Up to three short choices side by side; more, or long ones, in a list.
+    property <bool> side-by-side: root.options.length <= 3 && segmented.width <= 24 * Theme.rem;
+    width: root.side-by-side ? segmented.width : select.width;
     height: 2.25 * Theme.rem;
 
     segmented := Segmented {
-        visible: root.options.length <= 4;
+        visible: root.side-by-side;
         options: root.options;
         current: root.current;
         picked(index) => { root.picked(index); }
     }
 
     select := Select {
-        visible: root.options.length > 4;
+        visible: !root.side-by-side;
         options: root.options;
         current: root.current;
         picked(index) => { root.picked(index); }
@@ -747,7 +775,7 @@ component NameField inherits Rectangle {
 }
 
 /// A text field for a path or a pasted code: the same look as `NameField`, a hint while it is empty.
-component PathField inherits Rectangle {
+export component PathField inherits Rectangle {
     in-out property <string> text;
     in property <string> hint;
     in property <string> label;
@@ -786,7 +814,7 @@ component PathField inherits Rectangle {
     }
 }
 
-component LinkButton inherits Rectangle {
+export component LinkButton inherits Rectangle {
     in property <string> label;
     in property <bool> enabled: true;
     callback clicked;
@@ -834,13 +862,24 @@ component Section inherits Rectangle {
     stack := VerticalLayout {
         spacing: 0.625 * Theme.rem;
 
-        Text {
-            text: root.title;
-            color: Theme.muted;
-            font-size: 0.8125 * Theme.rem;
-            font-weight: Theme.semibold;
-            height: 1.25 * Theme.rem;
-            horizontal-alignment: left;
+        HorizontalLayout {
+            alignment: start;
+
+            Shade {
+                dark: ThemeArt.main-dark;
+                strength: ThemeArt.main-scrim;
+                pad-y: 0.125 * Theme.rem;
+                inset: true;
+
+                Text {
+                    text: root.title;
+                    color: ThemeArt.main.muted;
+                    font-size: 0.8125 * Theme.rem;
+                    font-weight: Theme.semibold;
+                    height: 1.25 * Theme.rem;
+                    horizontal-alignment: left;
+                }
+            }
         }
 
         Box {
@@ -901,7 +940,7 @@ component MenuItem inherits Rectangle {
         viewbox-width: 24;
         viewbox-height: 24;
         commands: root.icon;
-        stroke: root.active || touch.has-hover ? Theme.text : Theme.muted;
+        stroke: root.active ? Theme.text : touch.has-hover ? ThemeArt.side.text : ThemeArt.side.muted;
         stroke-width: 1.5px * 18 / 24;
         stroke-line-cap: round;
         stroke-line-join: round;
@@ -912,7 +951,7 @@ component MenuItem inherits Rectangle {
         x: 2.75 * Theme.rem;
         height: root.height;
         text: root.label;
-        color: root.active || touch.has-hover ? Theme.text : Theme.muted;
+        color: root.active ? Theme.text : touch.has-hover ? ThemeArt.side.text : ThemeArt.side.muted;
         font-size: 0.875 * Theme.rem;
         font-weight: root.active ? Theme.semibold : Theme.regular;
         vertical-alignment: center;
@@ -950,15 +989,22 @@ export component SettingsPage inherits Rectangle {
         Rectangle {
             height: 2.75 * Theme.rem;
 
-            Text {
+            Shade {
                 x: -1px;
+                width: self.preferred-width;
                 height: parent.height;
-                text: "Settings";
-                color: Theme.text;
-                font-family: Theme.brand-font;
-                font-size: 1.75 * Theme.rem;
-                font-weight: Theme.semibold;
-                vertical-alignment: center;
+                dark: ThemeArt.header-dark;
+                strength: ThemeArt.header-scrim;
+                pad-y: 0px;
+
+                Text {
+                    text: "Settings";
+                    color: ThemeArt.header.text;
+                    font-family: Theme.brand-font;
+                    font-size: 1.75 * Theme.rem;
+                    font-weight: Theme.semibold;
+                    vertical-alignment: center;
+                }
             }
 
             Text {
@@ -967,7 +1013,7 @@ export component SettingsPage inherits Rectangle {
                 height: parent.height;
                 text: SettingsState.feedback;
                 color: SettingsState.feedback-tone == 1 ? Theme.good
-                    : SettingsState.feedback-tone == 2 ? Theme.bad : Theme.soft;
+                    : SettingsState.feedback-tone == 2 ? Theme.bad : ThemeArt.header.soft;
                 font-size: 0.875 * Theme.rem;
                 horizontal-alignment: right;
                 vertical-alignment: center;
@@ -980,75 +1026,91 @@ export component SettingsPage inherits Rectangle {
             spacing: root.gap;
             alignment: start;
 
-            VerticalLayout {
+            Rectangle {
                 width: 12.5 * Theme.rem;
-                alignment: start;
-                spacing: 2px;
-                accessible-role: tab-list;
-                accessible-label: "Settings sections";
 
-                MenuItem {
-                    label: "Game";
-                    icon: "M6 8h12a4 4 0 0 1 4 4v1a3 3 0 0 1-5.4 1.8L15.5 13h-7l-1.1 1.8A3 3 0 0 1 2 13v-1a4 4 0 0 1 4-4zM8 10v2M7 11h2M16 11h.01M18 10h.01";
-                    active: SettingsState.section == 0;
-                    wanted: root.menu-focus == 0;
-                    clicked => { SettingsState.section = 0; }
-                    step(delta) => { root.menu-step(0, delta); }
-                    taken => { root.menu-focus = -1; }
+                // A small shade around the menu when the picture behind it is too busy (`Shade`).
+                Rectangle {
+                    x: -0.5 * Theme.rem;
+                    y: -0.5 * Theme.rem;
+                    width: parent.width + Theme.rem;
+                    height: menu.preferred-height + Theme.rem;
+                    visible: ThemeArt.behind && ThemeArt.side-scrim > 0.01;
+                    background: (ThemeArt.side-dark ? white : black).with-alpha(min(0.6, ThemeArt.side-scrim));
+                    border-radius: Theme.radius + 0.25 * Theme.rem;
                 }
-                MenuItem {
-                    label: "Performance";
-                    icon: "M13 2 4 14h7l-1 8 9-12h-7Z";
-                    active: SettingsState.section == 1;
-                    wanted: root.menu-focus == 1;
-                    clicked => { SettingsState.section = 1; }
-                    step(delta) => { root.menu-step(1, delta); }
-                    taken => { root.menu-focus = -1; }
-                }
-                MenuItem {
-                    label: "Appearance";
-                    icon: "M12 3a9 9 0 1 0 0 18c1.5 0 2-1 1.5-2-.6-1.2.2-2.5 1.6-2.5H17a4 4 0 0 0 4-4c0-5-4-9.5-9-9.5zM7.5 11h.01M10 7.5h.01M14.5 7.5h.01";
-                    active: SettingsState.section == 6;
-                    wanted: root.menu-focus == 2;
-                    clicked => { SettingsState.section = 6; }
-                    step(delta) => { root.menu-step(2, delta); }
-                    taken => { root.menu-focus = -1; }
-                }
-                MenuItem {
-                    label: "Privacy";
-                    icon: "M12 3 5 6v5c0 4.5 3 8 7 10 4-2 7-5.5 7-10V6Z";
-                    active: SettingsState.section == 2;
-                    wanted: root.menu-focus == 3;
-                    clicked => { SettingsState.section = 2; }
-                    step(delta) => { root.menu-step(3, delta); }
-                    taken => { root.menu-focus = -1; }
-                }
-                MenuItem {
-                    label: "Updates";
-                    icon: "M12 3v12m-5-5 5 5 5-5M4 21h16";
-                    active: SettingsState.section == 3;
-                    wanted: root.menu-focus == 4;
-                    clicked => { SettingsState.section = 3; }
-                    step(delta) => { root.menu-step(4, delta); }
-                    taken => { root.menu-focus = -1; }
-                }
-                MenuItem {
-                    label: "Import";
-                    icon: "M4 8h13m-4-4 4 4-4 4M20 16H7m4-4-4 4 4 4";
-                    active: SettingsState.section == 4;
-                    wanted: root.menu-focus == 5;
-                    clicked => { SettingsState.section = 4; }
-                    step(delta) => { root.menu-step(5, delta); }
-                    taken => { root.menu-focus = -1; }
-                }
-                MenuItem {
-                    label: "About";
-                    icon: "M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0M12 11v6M12 7h.01";
-                    active: SettingsState.section == 5;
-                    wanted: root.menu-focus == 6;
-                    clicked => { SettingsState.section = 5; }
-                    step(delta) => { root.menu-step(6, delta); }
-                    taken => { root.menu-focus = -1; }
+
+                menu := VerticalLayout {
+                    y: 0;
+                    width: 12.5 * Theme.rem;
+                    height: self.preferred-height;
+                    spacing: 2px;
+                    accessible-role: tab-list;
+                    accessible-label: "Settings sections";
+
+                    MenuItem {
+                        label: "Game";
+                        icon: "M6 8h12a4 4 0 0 1 4 4v1a3 3 0 0 1-5.4 1.8L15.5 13h-7l-1.1 1.8A3 3 0 0 1 2 13v-1a4 4 0 0 1 4-4zM8 10v2M7 11h2M16 11h.01M18 10h.01";
+                        active: SettingsState.section == 0;
+                        wanted: root.menu-focus == 0;
+                        clicked => { SettingsState.section = 0; }
+                        step(delta) => { root.menu-step(0, delta); }
+                        taken => { root.menu-focus = -1; }
+                    }
+                    MenuItem {
+                        label: "Performance";
+                        icon: "M13 2 4 14h7l-1 8 9-12h-7Z";
+                        active: SettingsState.section == 1;
+                        wanted: root.menu-focus == 1;
+                        clicked => { SettingsState.section = 1; }
+                        step(delta) => { root.menu-step(1, delta); }
+                        taken => { root.menu-focus = -1; }
+                    }
+                    MenuItem {
+                        label: "Appearance";
+                        icon: "M12 3a9 9 0 1 0 0 18c1.5 0 2-1 1.5-2-.6-1.2.2-2.5 1.6-2.5H17a4 4 0 0 0 4-4c0-5-4-9.5-9-9.5zM7.5 11h.01M10 7.5h.01M14.5 7.5h.01";
+                        active: SettingsState.section == 6;
+                        wanted: root.menu-focus == 2;
+                        clicked => { SettingsState.section = 6; }
+                        step(delta) => { root.menu-step(2, delta); }
+                        taken => { root.menu-focus = -1; }
+                    }
+                    MenuItem {
+                        label: "Privacy";
+                        icon: "M12 3 5 6v5c0 4.5 3 8 7 10 4-2 7-5.5 7-10V6Z";
+                        active: SettingsState.section == 2;
+                        wanted: root.menu-focus == 3;
+                        clicked => { SettingsState.section = 2; }
+                        step(delta) => { root.menu-step(3, delta); }
+                        taken => { root.menu-focus = -1; }
+                    }
+                    MenuItem {
+                        label: "Updates";
+                        icon: "M12 3v12m-5-5 5 5 5-5M4 21h16";
+                        active: SettingsState.section == 3;
+                        wanted: root.menu-focus == 4;
+                        clicked => { SettingsState.section = 3; }
+                        step(delta) => { root.menu-step(4, delta); }
+                        taken => { root.menu-focus = -1; }
+                    }
+                    MenuItem {
+                        label: "Import";
+                        icon: "M4 8h13m-4-4 4 4-4 4M20 16H7m4-4-4 4 4 4";
+                        active: SettingsState.section == 4;
+                        wanted: root.menu-focus == 5;
+                        clicked => { SettingsState.section = 4; }
+                        step(delta) => { root.menu-step(5, delta); }
+                        taken => { root.menu-focus = -1; }
+                    }
+                    MenuItem {
+                        label: "About";
+                        icon: "M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0M12 11v6M12 7h.01";
+                        active: SettingsState.section == 5;
+                        wanted: root.menu-focus == 6;
+                        clicked => { SettingsState.section = 5; }
+                        step(delta) => { root.menu-step(6, delta); }
+                        taken => { root.menu-focus = -1; }
+                    }
                 }
             }
 
@@ -1191,7 +1253,7 @@ export component SettingsPage inherits Rectangle {
                         }
                         Row {
                             name: "Add a theme";
-                            tip: "Type the path of a .makotheme file, for example ~/Downloads/sakura.makotheme, or paste a MAKO1. share code. Press Enter or Import. The theme is added to the list and shown.";
+                            tip: "Choose a .makotheme file with Browse, type its path (for example ~/Downloads/sakura.makotheme) or paste a MAKO1. share code and press Enter or Import. The theme is added to the list and shown.";
 
                             HorizontalLayout {
                                 spacing: 0.75 * Theme.rem;
@@ -1202,6 +1264,10 @@ export component SettingsPage inherits Rectangle {
                                     hint: "~/theme.makotheme or MAKO1.…";
                                     label: "Theme file or code";
                                     submitted(text) => { SettingsState.theme-import(text); }
+                                }
+                                DialogButton {
+                                    label: "Browse…";
+                                    clicked => { SettingsState.theme-browse(); }
                                 }
                                 DialogButton {
                                     label: "Import";
@@ -1242,100 +1308,15 @@ export component SettingsPage inherits Rectangle {
 
                         Row {
                             first: true;
-                            name: "Background picture";
-                            tip: "Type the path of a PNG, JPEG or WebP picture (up to 8 MB), for example ~/Pictures/sky.png, and press Enter or Use. It shows behind the launcher at once.";
+                            name: "Theme Studio";
+                            tip: "Pick a background picture and you have a theme. Add a figure, a logo, colours and a button style if you like, with a live preview. Saved as a .makotheme that the game can use too.";
 
-                            HorizontalLayout {
-                                spacing: 0.75 * Theme.rem;
-                                alignment: end;
-
-                                if SettingsState.editor-picture != "": Text {
-                                    text: SettingsState.editor-picture;
-                                    color: Theme.soft;
-                                    font-size: 0.8125 * Theme.rem;
-                                    vertical-alignment: center;
-                                    overflow: elide;
-                                    max-width: 10 * Theme.rem;
-                                }
-                                if SettingsState.editor-picture != "": LinkButton {
-                                    y: (2.25 * Theme.rem - self.height) / 2;
-                                    label: "Remove";
-                                    clicked => { SettingsState.editor-clear-picture(); }
-                                }
-                                PathField {
-                                    width: 14 * Theme.rem;
-                                    text <=> SettingsState.editor-picture-input;
-                                    hint: "~/Pictures/sky.png";
-                                    label: "Background picture";
-                                    submitted(text) => { SettingsState.editor-use-picture(text); }
-                                }
-                                DialogButton {
-                                    label: "Use";
-                                    enabled: SettingsState.editor-picture-input != "";
-                                    clicked => { SettingsState.editor-use-picture(SettingsState.editor-picture-input); }
-                                }
-                            }
-                        }
-                        Row {
-                            name: "Accent colour";
-                            tip: "The colour of buttons, links and highlights, in the launcher and in the game's menus. Pick one or type a colour like #e0508a and press Enter.";
-
-                            HorizontalLayout {
-                                spacing: 0.375 * Theme.rem;
-                                alignment: end;
-
-                                for colour[i] in SettingsState.editor-swatches: VerticalLayout {
-                                    alignment: center;
-                                    Swatch {
-                                        colour: colour;
-                                        chosen: i == SettingsState.editor-swatch;
-                                        clicked => { SettingsState.editor-swatch-picked(i); }
-                                    }
-                                }
-                                Rectangle { width: 0.375 * Theme.rem; }
-                                PathField {
-                                    width: 6.5 * Theme.rem;
-                                    text <=> SettingsState.editor-hex;
-                                    hint: "#0772fe";
-                                    label: "Accent colour";
-                                    submitted(text) => { SettingsState.editor-hex-submitted(text); }
-                                }
-                            }
-                        }
-                        Row {
-                            name: "Button style";
-                            tip: "Square, rounded or round corners for buttons and panels.";
-
-                            Choice {
-                                options: SettingsState.editor-styles;
-                                current: SettingsState.editor-style;
-                                picked(index) => { SettingsState.editor-style-picked(index); }
-                            }
-                        }
-                        Row {
-                            name: "Name";
-                            tip: "The theme is saved as a .makotheme file in the launcher's themes and in the game's themes folder, so the game can use its accent colour too. The same name replaces the earlier theme.";
-
-                            HorizontalLayout {
-                                spacing: 0.75 * Theme.rem;
-                                alignment: end;
-
-                                PathField {
-                                    width: 12 * Theme.rem;
-                                    text <=> SettingsState.editor-name;
-                                    hint: "My theme";
-                                    label: "Theme name";
-                                    submitted(text) => { SettingsState.editor-save(text); }
-                                }
-                                DialogButton {
-                                    label: "Discard";
-                                    enabled: SettingsState.editor-previewing;
-                                    clicked => { SettingsState.editor-discard(); }
-                                }
-                                DialogButton {
-                                    label: "Save theme";
-                                    accent: true;
-                                    clicked => { SettingsState.editor-save(SettingsState.editor-name); }
+                            DialogButton {
+                                label: "Open Theme Studio";
+                                accent: true;
+                                clicked => {
+                                    SettingsState.studio-open = true;
+                                    SettingsState.studio-opened();
                                 }
                             }
                         }
@@ -1481,7 +1462,18 @@ export component SettingsPage inherits Rectangle {
                     if SettingsState.section == 4: Section {
                         title: "Import from another client";
 
-                        Rectangle {
+                        if ImportState.rows.length == 0: VerticalLayout {
+                            padding: 1.25 * Theme.rem;
+
+                            Text {
+                                text: ImportState.empty-text;
+                                color: Theme.soft;
+                                font-size: 0.875 * Theme.rem;
+                                wrap: word-wrap;
+                            }
+                        }
+
+                        if ImportState.rows.length > 0: Rectangle {
                             height: list.preferred-height + 2.5 * Theme.rem;
 
                             list := VerticalLayout {

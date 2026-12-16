@@ -45,6 +45,7 @@ jiff = { version = "0.2", default-features = false, features = ["std", "tz-syste
 log = "0.4"
 lewton = "0.10"
 mimalloc = { version = "0.1", default-features = false }
+libmimalloc-sys = { version = "0.1", default-features = false, features = ["extended"] }
 png = "0.18"
 pollster = "0.4"
 profiling = "1"
@@ -78,6 +79,14 @@ opt-level = 2
 lto = "fat"
 codegen-units = 1
 panic = "abort"
+
+# Release-speed code for testing and screenshots, built several times faster than `release`:
+# thin LTO across many codegen units instead of one fat LTO unit. Players always get `release`.
+[profile.release-fast]
+inherits = "release"
+lto = "thin"
+codegen-units = 16
+incremental = true
 
 [profile.profiling]
 inherits = "release"

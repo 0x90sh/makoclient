@@ -88,6 +88,13 @@ export global UiSound {
     callback hover();
 }
 
+/// The three text colours of one area of the window (`ThemeArt.bar`, `.side` and so on).
+export struct Ink {
+    text: color,
+    soft: color,
+    muted: color,
+}
+
 /// The pictures of the active `.makotheme` launcher section. Rust decodes them once (`src/theme_art.rs`)
 /// and sets them here; the window only draws the finished images.
 export global ThemeArt {
@@ -110,6 +117,54 @@ export global ThemeArt {
     in property <bool> plain-background: false;
     /// True when the theme asks for a video background, which only the game plays.
     in property <bool> has-video: false;
+
+    // Text over the picture. The picture fills the window on every page but Play, where it takes the place of the
+    // reef scene in the hero. Rust looks at the picture under each text area (`src/contrast.rs`) when the theme
+    // or the window size changes and says whether that area needs dark text, and how strong a scrim behind it
+    // must be to reach 4.5:1. The areas: the top bar, the page header, the side menu column, the main column, the
+    // footer, and the body (side and main together) for pages without a side menu.
+    /// Set by the window: the Play page is shown.
+    in-out property <bool> on-play: true;
+    /// The picture is behind the page's text.
+    out property <bool> behind: has-background && !on-play;
+    in property <bool> bar-dark;
+    in property <float> bar-scrim;
+    in property <bool> header-dark;
+    in property <float> header-scrim;
+    in property <bool> side-dark;
+    in property <float> side-scrim;
+    in property <bool> main-dark;
+    in property <float> main-scrim;
+    in property <bool> footer-dark;
+    in property <float> footer-scrim;
+    /// The side and main columns together, for pages without a side menu.
+    in property <bool> body-dark;
+    in property <float> body-scrim;
+    /// Set by the window: the page has its own side menu (Settings), so the scrims follow `side` and `main`
+    /// instead of `body`.
+    in-out property <bool> split: false;
+    /// The window's logical size changed; Rust works the areas out again.
+    callback resized(float, float);
+
+    out property <Ink> normal-ink: { text: Theme.text, soft: Theme.soft, muted: Theme.muted };
+    // `muted` of both must match `LIGHT_MUTED` and `DARK_MUTED` in `src/contrast.rs`.
+    out property <Ink> light-ink: { text: #f5f8fc, soft: #dfe5ee, muted: #c4cedb };
+    out property <Ink> dark-ink: { text: #0b0f14, soft: #1c2430, muted: #343e4d };
+    /// The theme sets its own colour for text over the picture (`palette.picture_text`); the `*-dark` flags
+    /// then only pick the scrim colour.
+    in property <bool> custom-text;
+    in property <color> custom-colour: #ffffff;
+    out property <Ink> custom-ink: { text: custom-colour, soft: custom-colour, muted: custom-colour.with-alpha(0.85) };
+    /// Over a picture the top bar is dark glass with light text (`contrast::BAR_GLASS`).
+    out property <float> bar-glass: 0.4;
+    /// The BETA badge's accent reads on the bar; otherwise it takes the bar's text colour.
+    in property <bool> badge-reads: true;
+    out property <Ink> bar: !behind ? normal-ink : light-ink;
+    out property <Ink> header: !behind ? normal-ink : custom-text ? custom-ink : header-dark ? dark-ink : light-ink;
+    out property <Ink> side: !behind ? normal-ink : custom-text ? custom-ink : side-dark ? dark-ink : light-ink;
+    out property <Ink> main: !behind ? normal-ink : custom-text ? custom-ink : main-dark ? dark-ink : light-ink;
+    out property <Ink> footer: !behind ? normal-ink : custom-text ? custom-ink : footer-dark ? dark-ink : light-ink;
+    out property <Ink> body: !behind ? normal-ink : custom-text ? custom-ink : body-dark ? dark-ink : light-ink;
 }
 
 export enum ParticleShape { none, petals, snow, stars, lilies, bubbles }
@@ -140,4 +195,35 @@ export global Tip {
     in-out property <string> text;
     in-out property <length> x;
     in-out property <length> y;
+}
+
+/// Text over a theme picture: wraps the text and, only where the picture is too busy for 4.5:1, puts a small
+/// soft shade just around it (never a wash over the picture). `dark` and `strength` come from the area's
+/// `ThemeArt.*-dark` and `*-scrim`. The shade reaches past the text by `pad-x` and `pad-y`, so the layout does
+/// not move when it shows.
+export component Shade inherits Rectangle {
+    in property <bool> dark;
+    in property <float> strength;
+    in property <length> pad-x: 0.5 * Theme.rem;
+    in property <length> pad-y: 0.25 * Theme.rem;
+    /// For text at a clipped edge: the shade stays inside, and while it shows the text moves in by `pad-x`.
+    in property <bool> inset;
+    property <bool> shown: ThemeArt.behind && root.strength > 0.01;
+    property <length> inner: root.inset && root.shown ? root.pad-x : 0px;
+
+    Rectangle {
+        x: root.inset ? 0px : -root.pad-x;
+        y: -root.pad-y;
+        width: root.width + (root.inset ? 0px : 2 * root.pad-x);
+        height: root.height + 2 * root.pad-y;
+        visible: root.shown;
+        background: (root.dark ? white : black).with-alpha(min(0.6, root.strength));
+        border-radius: 0.5 * Theme.rem;
+    }
+
+    HorizontalLayout {
+        padding-left: root.inner;
+        padding-right: root.inner;
+        @children
+    }
 }

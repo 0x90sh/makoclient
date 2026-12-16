@@ -20,8 +20,8 @@ use slint::{ComponentHandle, ModelRc, SharedString, VecModel, Weak};
 
 use crate::appearance::{Appearance, Preview, ThemeEntry, Thumb};
 use crate::launcher::{self, Handle};
-use crate::ui::{AppWindow, SettingsState, ThemeCard};
-use editor::Draft;
+use crate::ui::{AppWindow, SettingsState, StudioSlot, ThemeCard};
+use editor::{Draft, Slot};
 use model::{Change, Model};
 
 pub const NAME: &str = "settings";
@@ -42,9 +42,32 @@ pub fn init(app: &AppWindow) {
     show_draft(app, &Draft::default(), false);
 }
 
+fn slot_index(slot: Slot) -> i32 {
+    Slot::ALL
+        .iter()
+        .position(|each| *each == slot)
+        .map_or(0, index)
+}
+
 fn rgb_color(rgb: u32) -> slint::Color {
     slint::Color::from_rgb_u8((rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8)
 }
+
+/// What each picture slot of the Theme Studio says, in `Slot::ALL` order.
+const SLOT_TEXT: [(&str, &str); 3] = [
+    (
+        "Background",
+        "Fills the Play hero and shows behind the other pages. PNG, JPEG or WebP, up to 8 MB.",
+    ),
+    (
+        "Figure",
+        "Stands at the bottom of the Play page, like the divers. PNG or WebP with a see-through background.",
+    ),
+    (
+        "Logo",
+        "Replaces the Mako mark in the top bar. PNG, up to 8 MB.",
+    ),
+];
 
 /// Copies the theme editor's draft into the Slint properties. Main thread only.
 fn show_draft(app: &AppWindow, draft: &Draft, previewing: bool) {
@@ -56,13 +79,30 @@ fn show_draft(app: &AppWindow, draft: &Draft, previewing: bool) {
     state.set_editor_swatch(swatch);
     state.set_editor_hex(editor::hex(draft.accent).into());
     state.set_editor_style(index(draft.style));
-    state.set_editor_picture(
-        draft
-            .picture
-            .as_ref()
-            .map_or("", |picture| picture.source.as_str())
-            .into(),
-    );
+    let slots: Vec<StudioSlot> = Slot::ALL
+        .into_iter()
+        .zip(SLOT_TEXT)
+        .map(|(slot, (title, help))| StudioSlot {
+            title: title.into(),
+            help: help.into(),
+            file: draft
+                .slot(slot)
+                .map_or("", |picture| picture.source.as_str())
+                .into(),
+        })
+        .collect();
+    state.set_editor_slots(ModelRc::new(VecModel::from(slots)));
+    state.set_editor_figure_left(draft.figure_left);
+    let mode = match draft.text {
+        None => 0,
+        Some(editor::TEXT_LIGHT) => 1,
+        Some(editor::TEXT_DARK) => 2,
+        Some(_) => 3,
+    };
+    state.set_editor_text_mode(mode);
+    if let Some(text) = draft.text {
+        state.set_editor_text_hex(editor::hex(text).into());
+    }
     state.set_editor_previewing(previewing);
 }
 
@@ -89,10 +129,16 @@ enum Job {
     Edit(Edit),
 }
 
-/// What the player did in "Make a theme".
+/// What the player did in the Theme Studio.
 enum Edit {
-    Picture(String),
-    ClearPicture,
+    Picture(Slot, String),
+    ClearPicture(Slot),
+    FigureLeft(bool),
+    Text(Option<u32>),
+    /// The studio opened again: show the unsaved draft, if there is one.
+    Reopen,
+    /// The studio closed: show the chosen theme again; the draft stays for next time.
+    Close,
     Accent(u32),
     Style(usize),
     Save(String),
@@ -213,6 +259,7 @@ pub fn attach(app: &AppWindow, launcher: Handle, appearance: Arc<Appearance>) {
                     .cloned()
             });
             if let Some(theme) = theme {
+                controller.stop_matching_game();
                 // Live preview: the window changes now, the choice is saved behind it.
                 controller.appearance.select(theme.as_deref());
                 controller.change(Change::LauncherTheme(theme));
@@ -245,13 +292,85 @@ pub fn attach(app: &AppWindow, launcher: Handle, appearance: Arc<Appearance>) {
         let controller = controller.clone();
         move |text| controller.import_theme(text.to_string())
     });
-    state.on_editor_use_picture({
+    state.on_editor_use_slot({
         let controller = controller.clone();
-        move |text| controller.edit(Edit::Picture(text.to_string()))
+        move |slot, text| {
+            if let Some(slot) = Slot::from_index(slot) {
+                controller.edit(Edit::Picture(slot, text.to_string()));
+            }
+        }
     });
-    state.on_editor_clear_picture({
+    let window = app.as_weak();
+    state.on_theme_browse(move || {
+        crate::file_pick::pick(
+            window.clone(),
+            crate::file_pick::Kind::Theme,
+            |app, path| {
+                let state = app.global::<SettingsState>();
+                state.set_theme_input(path.as_str().into());
+                state.invoke_theme_import(path.into());
+            },
+        );
+    });
+    let window = app.as_weak();
+    state.on_editor_browse_slot(move |slot| {
+        let Some(slot) = Slot::from_index(slot) else {
+            return;
+        };
+        let kind = match slot {
+            Slot::Background => crate::file_pick::Kind::Picture,
+            Slot::Figure => crate::file_pick::Kind::Figure,
+            Slot::Logo => crate::file_pick::Kind::Logo,
+        };
+        let index = slot_index(slot);
+        crate::file_pick::pick(window.clone(), kind, move |app, path| {
+            app.global::<SettingsState>()
+                .invoke_editor_use_slot(index, path.into());
+        });
+    });
+    state.on_editor_clear_slot({
         let controller = controller.clone();
-        move || controller.edit(Edit::ClearPicture)
+        move |slot| {
+            if let Some(slot) = Slot::from_index(slot) {
+                controller.edit(Edit::ClearPicture(slot));
+            }
+        }
+    });
+    state.on_editor_figure_side({
+        let controller = controller.clone();
+        move |left| controller.edit(Edit::FigureLeft(left))
+    });
+    state.on_editor_text_picked({
+        let controller = controller.clone();
+        move |mode| {
+            let text = match mode {
+                1 => Some(editor::TEXT_LIGHT),
+                2 => Some(editor::TEXT_DARK),
+                3 => {
+                    let typed = controller.window.upgrade().and_then(|app| {
+                        editor::parse_hex(&app.global::<SettingsState>().get_editor_text_hex())
+                    });
+                    Some(typed.unwrap_or(0xffd166))
+                }
+                _ => None,
+            };
+            controller.edit(Edit::Text(text));
+        }
+    });
+    state.on_editor_text_hex_submitted({
+        let controller = controller.clone();
+        move |text| match editor::parse_hex(&text) {
+            Some(rgb) => controller.edit(Edit::Text(Some(rgb))),
+            None => controller.show_feedback(TONE_ERROR, "Type a colour like #ffd166."),
+        }
+    });
+    state.on_studio_opened({
+        let controller = controller.clone();
+        move || controller.edit(Edit::Reopen)
+    });
+    state.on_studio_closed({
+        let controller = controller.clone();
+        move || controller.edit(Edit::Close)
     });
     state.on_editor_swatch_picked({
         let controller = controller.clone();
@@ -326,6 +445,9 @@ impl Controller {
     }
 
     fn edit(&self, edit: Edit) {
+        if !matches!(edit, Edit::Discard) {
+            self.stop_matching_game();
+        }
         self.pending.fetch_add(1, Ordering::AcqRel);
         if self.jobs.send(Job::Edit(edit)).is_err() {
             self.pending.fetch_sub(1, Ordering::AcqRel);
@@ -339,20 +461,34 @@ impl Controller {
             Err(_) => return,
         };
         match edit {
-            Edit::Picture(text) => match editor::load_picture(&text, dirs::home_dir().as_deref()) {
-                Ok(picture) => {
-                    draft.picture = Some(picture);
-                    let _ = self.window.upgrade_in_event_loop(|app| {
-                        app.global::<SettingsState>()
-                            .set_editor_picture_input("".into());
-                    });
+            Edit::Picture(slot, text) => {
+                match editor::load_picture(&text, dirs::home_dir().as_deref(), slot) {
+                    Ok(picture) => {
+                        draft.set_slot(slot, Some(picture));
+                        let _ = self.window.upgrade_in_event_loop(|app| {
+                            let state = app.global::<SettingsState>();
+                            state.set_editor_input_reset(state.get_editor_input_reset() + 1);
+                        });
+                    }
+                    Err(message) => {
+                        self.show_feedback(TONE_ERROR, &message);
+                        return;
+                    }
                 }
-                Err(message) => {
-                    self.show_feedback(TONE_ERROR, &message);
+            }
+            Edit::ClearPicture(slot) => draft.set_slot(slot, None),
+            Edit::FigureLeft(left) => draft.figure_left = left,
+            Edit::Text(text) => draft.text = text,
+            Edit::Reopen => {
+                if draft == Draft::default() {
                     return;
                 }
-            },
-            Edit::ClearPicture => draft.picture = None,
+            }
+            Edit::Close => {
+                self.appearance.restore();
+                self.show_feedback(TONE_NONE, "");
+                return;
+            }
             Edit::Accent(rgb) => draft.accent = rgb,
             Edit::Style(style) => draft.style = style,
             Edit::Save(name) => {
@@ -529,6 +665,18 @@ impl Controller {
             .upgrade_in_event_loop(move |app| apply(&app, &model, with_name));
     }
 
+    /// Picking a theme or making one is a choice of look, so Match game theme turns off and saves that; otherwise
+    /// the game's colours would cover the choice.
+    fn stop_matching_game(&self) {
+        if !self.appearance.stop_matching_game() {
+            return;
+        }
+        let _ = self.window.upgrade_in_event_loop(|app| {
+            app.global::<SettingsState>().set_match_game_theme(false);
+        });
+        self.change(Change::MatchGameTheme(false));
+    }
+
     fn show_feedback(&self, tone: i32, text: &str) {
         let text = SharedString::from(text);
         let _ = self.window.upgrade_in_event_loop(move |app| {
@@ -608,6 +756,20 @@ fn index(value: usize) -> i32 {
     i32::try_from(value).unwrap_or(0)
 }
 
+/// A theme with only this background picture, as Make a theme builds it, for `--background` in screenshots.
+pub fn picture_theme(path: &str) -> Result<mako_mods::ThemeBundle> {
+    let picture = editor::load_picture(path, dirs::home_dir().as_deref(), Slot::Background)
+        .map_err(anyhow::Error::msg)?;
+    let draft = Draft {
+        picture: Some(picture),
+        ..Draft::default()
+    };
+    draft
+        .file()
+        .map(|(_, bundle)| bundle)
+        .map_err(anyhow::Error::msg)
+}
+
 /// A drawn stand-in for a theme's background picture: a pink sky over a dark hill.
 fn fixture_thumb() -> slint::SharedPixelBuffer<slint::Rgba8Pixel> {
     let (width, height) = (384u32, 216u32);
@@ -647,6 +809,10 @@ pub fn fixture(app: &AppWindow, name: &str) -> Result<()> {
     let state = app.global::<SettingsState>();
     let section = match name {
         "game" | "game-no-servers" => 0,
+        "game-same-names" => {
+            preferences.start_server = Some("play.example.org".into());
+            0
+        }
         "servers" => {
             preferences.start_server = Some("hills.example.org".into());
             0
@@ -664,9 +830,13 @@ pub fn fixture(app: &AppWindow, name: &str) -> Result<()> {
             2
         }
         "updates" => 3,
-        "import" => 4,
+        "import" | "import-none" => {
+            super::import::list_fixture(app, name == "import");
+            4
+        }
         "about" => 5,
-        "appearance" | "appearance-light" | "theme-editor" => {
+        "appearance" | "appearance-light" | "theme-editor" | "studio" | "studio-simple"
+        | "studio-other" => {
             preferences.launcher_theme = Some("sakura-garden.makotheme".into());
             preferences.light_launcher = name == "appearance-light";
             6
@@ -683,7 +853,7 @@ pub fn fixture(app: &AppWindow, name: &str) -> Result<()> {
             0
         }
         other => bail!(
-            "unknown settings state {other}, use one of game, game-no-servers, servers, performance, api, privacy, privacy-off, updates, import, about, appearance, appearance-light, theme-editor, saved, error"
+            "unknown settings state {other}, use one of game, game-no-servers, game-same-names, servers, performance, api, privacy, privacy-off, updates, import, about, appearance, appearance-light, theme-editor, studio, studio-simple, studio-other, saved, error"
         ),
     };
     state.set_section(section);
@@ -713,34 +883,92 @@ pub fn fixture(app: &AppWindow, name: &str) -> Result<()> {
             },
         },
     ];
-    let saved: &[Saved] = if name == "game-no-servers" {
-        &[]
-    } else {
-        &saved
+    // Three servers with the game's default name, as a player who never renamed them has.
+    let same_name: Vec<Saved> = ["mc.example.net", "play.example.org", "192.168.1.20:25570"]
+        .into_iter()
+        .enumerate()
+        .map(|(index, address)| Saved {
+            index,
+            name: "Minecraft Server".into(),
+            address: address.into(),
+            icon: None,
+        })
+        .collect();
+    let saved: &[Saved] = match name {
+        "game-no-servers" => &[],
+        "game-same-names" => &same_name,
+        _ => &saved,
     };
     let model = Model::build(&preferences, saved, &themes);
     apply(app, &model, true);
     if name == "error" {
         state.set_name_invalid(true);
     }
-    if name == "theme-editor" {
+    if name == "studio-other" {
+        state.set_studio_preview(1);
+    }
+    if name == "theme-editor"
+        || name == "studio"
+        || name == "studio-simple"
+        || name == "studio-other"
+    {
+        let full = name != "studio-simple";
+        let png = |pixels: image::RgbaImage| {
+            let mut out = Vec::new();
+            image::DynamicImage::ImageRgba8(pixels)
+                .write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png)
+                .map(|()| out)
+                .unwrap_or_default()
+        };
+        // Drawn stand-ins, not theme art: a sunset sky, a round figure and a small mark.
+        let sky = image::RgbaImage::from_fn(640, 360, |_, y| {
+            let t = u8::try_from(y * 150 / 360).unwrap_or(0);
+            image::Rgba([250 - t / 3, 170 - t / 2, 120 + t / 2, 255])
+        });
+        let figure = image::RgbaImage::from_fn(200, 300, |x, y| {
+            let (dx, dy) = (i64::from(x) - 100, i64::from(y) - 190);
+            let head = (i64::from(x) - 100).pow(2) + (i64::from(y) - 70).pow(2) < 45 * 45;
+            let body = dx * dx * 4 + dy * dy < 90 * 90 * 4 && dy.abs() < 110;
+            if head || body {
+                image::Rgba([40, 30, 60, 255])
+            } else {
+                image::Rgba([0, 0, 0, 0])
+            }
+        });
+        let mark = image::RgbaImage::from_fn(64, 64, |x, y| {
+            if (i64::from(x) - 32).pow(2) + (i64::from(y) - 32).pow(2) < 28 * 28 {
+                image::Rgba([255, 209, 102, 255])
+            } else {
+                image::Rgba([0, 0, 0, 0])
+            }
+        });
+        let picture = |asset: &str, source: &str, bytes: Vec<u8>| editor::Picture {
+            asset: asset.into(),
+            source: source.into(),
+            bytes,
+        };
         let draft = Draft {
-            name: "Sunset".into(),
+            name: if full { "Sunset".into() } else { String::new() },
             accent: editor::SWATCHES[2],
-            style: 2,
-            picture: Some(editor::Picture {
-                asset: "background.png".into(),
-                source: "sunset.png".into(),
-                bytes: Vec::new(),
-            }),
+            style: if full { 2 } else { 1 },
+            picture: Some(picture("background.png", "sunset.png", png(sky))),
+            figure: full.then(|| picture("figure.png", "surfer.png", png(figure))),
+            figure_left: false,
+            logo: full.then(|| picture("logo.png", "sun.png", png(mark))),
+            text: None,
         };
         show_draft(app, &draft, true);
         state.set_editor_name(draft.name.as_str().into());
         state.set_feedback("Preview. Save the theme to keep it.".into());
-        if let Some(launcher) = draft.theme().launcher() {
-            crate::appearance::Look::from_theme(launcher).apply(app);
+        state.set_studio_open(true);
+        if let Ok((_, bundle)) = draft.file()
+            && let Some(loaded) = crate::theme_art::from_bundle(&bundle)
+        {
+            loaded.look.apply(app);
+            crate::theme_art::apply(app, loaded);
         }
     }
+
     Ok(())
 }
 

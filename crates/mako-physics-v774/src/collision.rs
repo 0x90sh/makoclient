@@ -24,11 +24,130 @@ pub enum BlockKind {
     PowderSnow,
     SweetBerryBush,
     Climbable,
+    /// A ladder; the name is the way it faces. Vines and scaffolding stay `Climbable`.
+    LadderNorth,
+    LadderSouth,
+    LadderEast,
+    LadderWest,
     SlabBottom,
     SlabTop,
     Fence,
     Wall,
+    Stairs(StairShape),
     Passable,
+}
+
+/// How a stair block is cut: which way it rises, whether it hangs from the top of the
+/// cell, and whether it is a straight run or a corner.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct StairShape {
+    pub facing: HorizontalFacing,
+    pub top: bool,
+    pub corner: StairCorner,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StairCorner {
+    Straight,
+    InnerLeft,
+    InnerRight,
+    OuterLeft,
+    OuterRight,
+}
+
+impl StairShape {
+    fn parse(info: &BlockStateInfo) -> Option<Self> {
+        Self::from_properties(
+            prop_value(info, "facing")?,
+            prop_value(info, "half")?,
+            prop_value(info, "shape")?,
+        )
+    }
+
+    /// The shape for the `facing`, `half` and `shape` block state properties.
+    pub fn from_properties(facing: &str, half: &str, shape: &str) -> Option<Self> {
+        let corner = match shape {
+            "straight" => StairCorner::Straight,
+            "inner_left" => StairCorner::InnerLeft,
+            "inner_right" => StairCorner::InnerRight,
+            "outer_left" => StairCorner::OuterLeft,
+            "outer_right" => StairCorner::OuterRight,
+            _ => return None,
+        };
+        Some(Self {
+            facing: HorizontalFacing::parse(facing)?,
+            top: half == "top",
+            corner,
+        })
+    }
+
+    /// The quarters of the cell the step layer fills, as (x, z) signs around the centre
+    /// (+1 is the east or south half). The stair rises towards `facing`; left and right
+    /// are as seen looking that way.
+    fn step_quarters(self, out: &mut [(i8, i8); 3]) -> usize {
+        let (fx, fz): (i8, i8) = match self.facing {
+            HorizontalFacing::East => (1, 0),
+            HorizontalFacing::West => (-1, 0),
+            HorizontalFacing::South => (0, 1),
+            HorizontalFacing::North => (0, -1),
+        };
+        let (lx, lz) = (fz, -fx);
+        let ahead_left = (fx + lx, fz + lz);
+        let ahead_right = (fx - lx, fz - lz);
+        match self.corner {
+            StairCorner::OuterLeft => {
+                out[0] = ahead_left;
+                1
+            }
+            StairCorner::OuterRight => {
+                out[0] = ahead_right;
+                1
+            }
+            StairCorner::Straight => {
+                out[0] = ahead_left;
+                out[1] = ahead_right;
+                2
+            }
+            StairCorner::InnerLeft => {
+                out[0] = ahead_left;
+                out[1] = ahead_right;
+                out[2] = (lx - fx, lz - fz);
+                3
+            }
+            StairCorner::InnerRight => {
+                out[0] = ahead_left;
+                out[1] = ahead_right;
+                out[2] = (-lx - fx, -lz - fz);
+                3
+            }
+        }
+    }
+}
+
+fn push_stair_boxes(shape: StairShape, bx: f64, by: f64, bz: f64, out: &mut Vec<Aabb>) {
+    let (base, step) = if shape.top { (0.5, 0.0) } else { (0.0, 0.5) };
+    out.push(Aabb::new(
+        bx,
+        by + base,
+        bz,
+        bx + 1.0,
+        by + base + 0.5,
+        bz + 1.0,
+    ));
+    let mut quarters = [(0, 0); 3];
+    let count = shape.step_quarters(&mut quarters);
+    for &(qx, qz) in &quarters[..count] {
+        let (x0, x1) = if qx > 0 { (0.5, 1.0) } else { (0.0, 0.5) };
+        let (z0, z1) = if qz > 0 { (0.5, 1.0) } else { (0.0, 0.5) };
+        out.push(Aabb::new(
+            bx + x0,
+            by + step,
+            bz + z0,
+            bx + x1,
+            by + step + 0.5,
+            bz + z1,
+        ));
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -42,6 +161,20 @@ pub struct BlockPhysics {
 impl Default for BlockPhysics {
     fn default() -> Self {
         Self::AIR
+    }
+}
+
+impl BlockKind {
+    /// Whether standing in this block lets a player climb.
+    pub fn is_climbable(self) -> bool {
+        matches!(
+            self,
+            BlockKind::Climbable
+                | BlockKind::LadderNorth
+                | BlockKind::LadderSouth
+                | BlockKind::LadderEast
+                | BlockKind::LadderWest
+        )
     }
 }
 
@@ -82,6 +215,10 @@ impl BlockPhysics {
                 | BlockKind::PowderSnow
                 | BlockKind::SweetBerryBush
                 | BlockKind::Climbable
+                | BlockKind::LadderNorth
+                | BlockKind::LadderSouth
+                | BlockKind::LadderEast
+                | BlockKind::LadderWest
                 | BlockKind::Passable
         )
     }
@@ -249,8 +386,21 @@ pub fn classify_block(registry: &BlockRegistry, state: BlockState) -> BlockPhysi
             kind: BlockKind::Passable,
             ..BlockPhysics::AIR
         },
-        "ladder"
-        | "vine"
+        "ladder" => {
+            let facing = registry
+                .state(state)
+                .and_then(|info| prop_value(info, "facing"));
+            BlockPhysics {
+                kind: match facing {
+                    Some("south") => BlockKind::LadderSouth,
+                    Some("east") => BlockKind::LadderEast,
+                    Some("west") => BlockKind::LadderWest,
+                    _ => BlockKind::LadderNorth,
+                },
+                ..BlockPhysics::AIR
+            }
+        }
+        "vine"
         | "twisting_vines"
         | "twisting_vines_plant"
         | "weeping_vines"
@@ -283,6 +433,15 @@ pub fn classify_block(registry: &BlockRegistry, state: BlockState) -> BlockPhysi
             kind: BlockKind::Wall,
             ..BlockPhysics::SOLID
         },
+        _ if short.ends_with("_stairs") => {
+            match registry.state(state).and_then(StairShape::parse) {
+                Some(shape) => BlockPhysics {
+                    kind: BlockKind::Stairs(shape),
+                    ..BlockPhysics::SOLID
+                },
+                None => BlockPhysics::SOLID,
+            }
+        }
         _ if entry.render_class == BlockRenderClass::Cutout && !has_solid_cutout_shape(short) => {
             BlockPhysics {
                 kind: BlockKind::Passable,
@@ -362,6 +521,7 @@ pub fn push_block_boxes(physics: BlockPhysics, x: i32, y: i32, z: i32, out: &mut
         )),
         BlockKind::SlabBottom => out.push(Aabb::new(bx, by, bz, bx + 1.0, by + 0.5, bz + 1.0)),
         BlockKind::SlabTop => out.push(Aabb::new(bx, by + 0.5, bz, bx + 1.0, by + 1.0, bz + 1.0)),
+        BlockKind::Stairs(shape) => push_stair_boxes(shape, bx, by, bz, out),
         BlockKind::Fence | BlockKind::Wall => out.push(Aabb::new(
             bx + 0.25,
             by,
@@ -370,6 +530,15 @@ pub fn push_block_boxes(physics: BlockPhysics, x: i32, y: i32, z: i32, out: &mut
             by + 1.5,
             bz + 0.75,
         )),
+        // The ladder is a 3/16 plate on the block it hangs on.
+        BlockKind::LadderNorth => {
+            out.push(Aabb::new(bx, by, bz + 0.8125, bx + 1.0, by + 1.0, bz + 1.0))
+        }
+        BlockKind::LadderSouth => out.push(Aabb::new(bx, by, bz, bx + 1.0, by + 1.0, bz + 0.1875)),
+        BlockKind::LadderEast => out.push(Aabb::new(bx, by, bz, bx + 0.1875, by + 1.0, bz + 1.0)),
+        BlockKind::LadderWest => {
+            out.push(Aabb::new(bx + 0.8125, by, bz, bx + 1.0, by + 1.0, bz + 1.0))
+        }
         BlockKind::Air
         | BlockKind::Water
         | BlockKind::Lava
@@ -686,6 +855,77 @@ mod tests {
         fn is_loaded(&self, _chunk_x: i32, _chunk_z: i32) -> bool {
             true
         }
+    }
+
+    fn stairs(facing: HorizontalFacing, top: bool, corner: StairCorner) -> BlockPhysics {
+        BlockPhysics {
+            kind: BlockKind::Stairs(StairShape {
+                facing,
+                top,
+                corner,
+            }),
+            ..BlockPhysics::SOLID
+        }
+    }
+
+    fn stair_boxes(physics: BlockPhysics) -> Vec<Aabb> {
+        let mut out = Vec::new();
+        push_block_boxes(physics, 0, 0, 0, &mut out);
+        out
+    }
+
+    fn covers(boxes: &[Aabb], x: f64, y: f64, z: f64) -> bool {
+        boxes.iter().any(|b| {
+            x > b.min_x && x < b.max_x && y > b.min_y && y < b.max_y && z > b.min_z && z < b.max_z
+        })
+    }
+
+    #[test]
+    fn stairs_fill_the_base_and_the_quarters_they_rise_towards() {
+        use HorizontalFacing::*;
+        let straight = stair_boxes(stairs(East, false, StairCorner::Straight));
+        assert!(covers(&straight, 0.25, 0.25, 0.25));
+        assert!(covers(&straight, 0.75, 0.75, 0.25));
+        assert!(covers(&straight, 0.75, 0.75, 0.75));
+        assert!(!covers(&straight, 0.25, 0.75, 0.25));
+        assert!(!covers(&straight, 0.25, 0.75, 0.75));
+
+        let hanging = stair_boxes(stairs(North, true, StairCorner::Straight));
+        assert!(covers(&hanging, 0.5, 0.75, 0.5));
+        assert!(covers(&hanging, 0.25, 0.25, 0.25));
+        assert!(!covers(&hanging, 0.25, 0.25, 0.75));
+
+        // Facing south, left is east.
+        let outer_left = stair_boxes(stairs(South, false, StairCorner::OuterLeft));
+        assert!(covers(&outer_left, 0.75, 0.75, 0.75));
+        assert!(!covers(&outer_left, 0.25, 0.75, 0.75));
+        assert!(!covers(&outer_left, 0.75, 0.75, 0.25));
+        let outer_right = stair_boxes(stairs(South, false, StairCorner::OuterRight));
+        assert!(covers(&outer_right, 0.25, 0.75, 0.75));
+        assert!(!covers(&outer_right, 0.75, 0.75, 0.75));
+        let inner_left = stair_boxes(stairs(South, false, StairCorner::InnerLeft));
+        assert!(covers(&inner_left, 0.75, 0.75, 0.25));
+        assert!(covers(&inner_left, 0.25, 0.75, 0.75));
+        assert!(!covers(&inner_left, 0.25, 0.75, 0.25));
+        let inner_right = stair_boxes(stairs(South, false, StairCorner::InnerRight));
+        assert!(covers(&inner_right, 0.25, 0.75, 0.25));
+        assert!(!covers(&inner_right, 0.75, 0.75, 0.25));
+    }
+
+    #[test]
+    fn a_player_walks_up_a_stair_but_not_into_the_next_full_block() {
+        let mut world = MockWorld::flat_floor(0, 8);
+        world.set(
+            3,
+            1,
+            0,
+            stairs(HorizontalFacing::East, false, StairCorner::Straight),
+        );
+        let start = Aabb::from_feet(2.6, 1.0, 0.5, 0.6, 1.8);
+        let res = collide_swept(&start, 0.28, -0.0784, 0.0, 0.6, true, &world);
+        assert!((res.dx - 0.28).abs() < 1e-9, "stepped dx {}", res.dx);
+        assert!((res.dy - 0.5).abs() < 1e-9, "stepped dy {}", res.dy);
+        assert!(!res.horizontal_collision);
     }
 
     #[test]

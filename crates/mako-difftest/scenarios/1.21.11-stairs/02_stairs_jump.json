@@ -1,0 +1,191 @@
+{
+ "name": "stairs_jump",
+ "start": {
+  "x": 0.5,
+  "y": 4,
+  "z": 0.5,
+  "yaw": 0,
+  "pitch": 0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -6
+   ],
+   "to": [
+    8,
+    3,
+    60
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -2,
+    4,
+    5
+   ],
+   "to": [
+    2,
+    4,
+    5
+   ],
+   "state": "minecraft:stone_stairs[facing=south,half=bottom,shape=straight,waterlogged=false]"
+  },
+  {
+   "from": [
+    -2,
+    4,
+    6
+   ],
+   "to": [
+    2,
+    4,
+    6
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -2,
+    5,
+    6
+   ],
+   "to": [
+    2,
+    5,
+    6
+   ],
+   "state": "minecraft:stone_stairs[facing=south,half=bottom,shape=straight,waterlogged=false]"
+  },
+  {
+   "from": [
+    -2,
+    4,
+    7
+   ],
+   "to": [
+    2,
+    5,
+    7
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -2,
+    6,
+    7
+   ],
+   "to": [
+    2,
+    6,
+    7
+   ],
+   "state": "minecraft:stone_stairs[facing=south,half=bottom,shape=straight,waterlogged=false]"
+  },
+  {
+   "from": [
+    -2,
+    4,
+    8
+   ],
+   "to": [
+    2,
+    6,
+    10
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -2,
+    4,
+    11
+   ],
+   "to": [
+    2,
+    5,
+    11
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -2,
+    6,
+    11
+   ],
+   "to": [
+    2,
+    6,
+    11
+   ],
+   "state": "minecraft:stone_stairs[facing=north,half=bottom,shape=straight,waterlogged=false]"
+  },
+  {
+   "from": [
+    -2,
+    4,
+    12
+   ],
+   "to": [
+    2,
+    4,
+    12
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -2,
+    5,
+    12
+   ],
+   "to": [
+    2,
+    5,
+    12
+   ],
+   "state": "minecraft:stone_stairs[facing=north,half=bottom,shape=straight,waterlogged=false]"
+  },
+  {
+   "from": [
+    -2,
+    4,
+    13
+   ],
+   "to": [
+    2,
+    4,
+    13
+   ],
+   "state": "minecraft:stone_stairs[facing=north,half=bottom,shape=straight,waterlogged=false]"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 10,
+   "keys": ""
+  },
+  {
+   "ticks": 80,
+   "keys": "WRJ"
+  },
+  {
+   "ticks": 5,
+   "keys": "WRJ",
+   "yaw": 179
+  },
+  {
+   "ticks": 80,
+   "keys": "WRJ"
+  },
+  {
+   "ticks": 10,
+   "keys": ""
+  }
+ ]
+}

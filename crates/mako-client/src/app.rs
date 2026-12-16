@@ -1988,6 +1988,9 @@ impl App {
         if let Some(shell) = &mut self.modern {
             shell.give_back(assets);
         }
+        // The world, its server and its renderer data are gone: hand the freed
+        // pages back before the title screen textures load, so those reuse them.
+        mako_sysmem::release_freed_memory();
         let left = started.elapsed().as_millis();
         if let Some((window, renderer)) = gfx {
             let (width, height) = renderer.size();
@@ -2001,6 +2004,8 @@ impl App {
             }
             self.apply_options();
         }
+        // Drop what the texture reload left behind as well.
+        mako_sysmem::release_freed_memory();
         log::info!(
             "1.21.11 left in {left} ms, title screen restored in {} ms",
             started.elapsed().as_millis()

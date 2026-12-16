@@ -26,6 +26,11 @@ pub enum AssetKind {
 }
 
 impl AssetKind {
+    /// Images, logos and art: pictures whose metadata is removed when a theme file is written.
+    pub const fn is_picture(self) -> bool {
+        matches!(self, Self::Image | Self::Logo | Self::Art)
+    }
+
     pub const fn max_bytes(self) -> u64 {
         match self {
             Self::Image | Self::Logo | Self::Art => MAX_IMAGE_BYTES,
@@ -76,6 +81,9 @@ pub struct LauncherPalette {
     pub accent_hover: Option<u32>,
     pub accent_bright: Option<u32>,
     pub danger: Option<u32>,
+    /// The colour of text drawn straight over the background picture (menus, titles, footer). `None`: the
+    /// launcher picks light or dark text from the picture. Older launchers ignore it.
+    pub picture_text: Option<u32>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -332,6 +340,7 @@ impl LauncherTheme {
                 accent_hover: opt_rgb(palette, "accent_hover", "launcher palette accent_hover")?,
                 accent_bright: opt_rgb(palette, "accent_bright", "launcher palette accent_bright")?,
                 danger: opt_rgb(palette, "danger", "launcher palette danger")?,
+                picture_text: opt_rgb(palette, "picture_text", "launcher palette picture_text")?,
             };
         }
         if let Some(value) = field(root, "gradient") {
@@ -461,6 +470,7 @@ impl LauncherTheme {
             ("accent_hover", self.palette.accent_hover),
             ("accent_bright", self.palette.accent_bright),
             ("danger", self.palette.danger),
+            ("picture_text", self.palette.picture_text),
         ];
         let palette: Map<String, Value> = colors
             .into_iter()

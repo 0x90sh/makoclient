@@ -6,9 +6,9 @@ use std::path::{Path, PathBuf};
 use mako_physics_v774::{
     Aabb, BlockKind, BlockPhysics, CollisionWorld, EntityUse, Input, InteractionPacket, Interactor,
     ItemCooldowns, ItemUser, MAIN_HAND, MovePacket, OFF_HAND, PickTarget, Player, Pose, Pusher,
-    SentState, SpinTarget, TRIDENT_MIN_HOLD_TICKS, TickOutput, UseAction, UseContext, UseEffects,
-    UseKey, attack_knocks_back, entity_hit_point, movement_flags, pick_entity, raycast_pick_block,
-    shield_blocks, view_vector,
+    SentState, SpinTarget, StairShape, TRIDENT_MIN_HOLD_TICKS, TickOutput, UseAction, UseContext,
+    UseEffects, UseKey, attack_knocks_back, entity_hit_point, movement_flags, pick_entity,
+    raycast_pick_block, shield_blocks, view_vector,
 };
 use mako_protocol::Packet;
 use mako_protocol::v774::entities::serverbound::Interact;
@@ -24,7 +24,7 @@ const TRACE_HINT: &str = "record it with tools/oracle-1211 (see docs/17-minecraf
 /// delay, off hand, blocked and unblocked hits, axe cooldown), right clicks on entities, and
 /// entity pushing, elytra gliding with firework rockets, Riptide tridents, and swimming and
 /// crawling.
-const SETS: [&str; 11] = [
+const SETS: [&str; 13] = [
     "1.21.11",
     "1.21.11-combat",
     "1.21.11-use",
@@ -36,6 +36,8 @@ const SETS: [&str; 11] = [
     "1.21.11-riptide",
     "1.21.11-swim",
     "1.21.11-poses",
+    "1.21.11-climb",
+    "1.21.11-stairs",
 ];
 
 /// Ticks a shield needs to be held before it blocks (`blocks_attacks` block delay 0.25 s).
@@ -95,7 +97,13 @@ fn physics_of(state: &str) -> Result<BlockPhysics> {
         "water" => kind(BlockKind::Water),
         "lava" => kind(BlockKind::Lava),
         "cobweb" => kind(BlockKind::Cobweb),
-        "ladder" => kind(BlockKind::Climbable),
+        "ladder" => kind(match prop("facing") {
+            Some("south") => BlockKind::LadderSouth,
+            Some("east") => BlockKind::LadderEast,
+            Some("west") => BlockKind::LadderWest,
+            _ => BlockKind::LadderNorth,
+        }),
+        "vine" => kind(BlockKind::Climbable),
         "ice" => solid(BlockKind::Ice, 0.98, 1.0, 1.0),
         "packed_ice" => solid(BlockKind::PackedIce, 0.98, 1.0, 1.0),
         "blue_ice" => solid(BlockKind::BlueIce, 0.989, 1.0, 1.0),
@@ -108,6 +116,17 @@ fn physics_of(state: &str) -> Result<BlockPhysics> {
                 Some("top") => BlockKind::SlabTop,
                 _ => BlockKind::SlabBottom,
             },
+            ..BlockPhysics::SOLID
+        },
+        "stone_stairs" => BlockPhysics {
+            kind: BlockKind::Stairs(
+                StairShape::from_properties(
+                    prop("facing").ok_or("stairs facing")?,
+                    prop("half").ok_or("stairs half")?,
+                    prop("shape").ok_or("stairs shape")?,
+                )
+                .ok_or("stairs state")?,
+            ),
             ..BlockPhysics::SOLID
         },
         other => return Err(format!("unsupported block state {other}").into()),

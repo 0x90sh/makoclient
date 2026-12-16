@@ -1,0 +1,85 @@
+{
+ "name": "vine_climb",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 1.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    60
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    0,
+    4,
+    5
+   ],
+   "to": [
+    0,
+    13,
+    5
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    0,
+    4,
+    4
+   ],
+   "to": [
+    0,
+    13,
+    4
+   ],
+   "state": "minecraft:vine[south=true]"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 5,
+   "keys": "W"
+  },
+  {
+   "ticks": 60,
+   "keys": "W"
+  },
+  {
+   "ticks": 15,
+   "keys": "WJ"
+  },
+  {
+   "ticks": 20,
+   "keys": "N"
+  },
+  {
+   "ticks": 50,
+   "keys": ""
+  },
+  {
+   "ticks": 20,
+   "keys": "N"
+  },
+  {
+   "ticks": 30,
+   "keys": ""
+  },
+  {
+   "ticks": 10,
+   "keys": "S"
+  }
+ ]
+}

@@ -27,6 +27,7 @@ const ALL: [(&str, Page); 5] = [
 ];
 
 pub use play::show as show_window;
+pub use play::show_env_badge;
 
 /// Connects the pages that talk to the launcher state. Call once, on the main thread, before the event loop starts.
 pub fn attach(app: &AppWindow, launcher: Handle, appearance: Arc<Appearance>) {
@@ -89,6 +90,16 @@ pub fn fixture(app: &AppWindow, page: Page, state: &str) -> anyhow::Result<()> {
         Page::Servers => servers::fixture(app, state),
         Page::Settings => settings::fixture(app, state),
     }
+}
+
+/// Shows a theme made of one background picture, for `--background` in the screenshot mode.
+pub fn show_picture(app: &AppWindow, path: &str) -> anyhow::Result<()> {
+    let bundle = settings::picture_theme(path)?;
+    let loaded = crate::theme_art::from_bundle(&bundle)
+        .ok_or_else(|| anyhow::anyhow!("the picture theme has no launcher look"))?;
+    loaded.look.apply(app);
+    crate::theme_art::apply(app, loaded);
+    Ok(())
 }
 
 /// The fixture a page shows in the screenshot mode when no `--state` is given.

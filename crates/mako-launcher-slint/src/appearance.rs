@@ -444,11 +444,42 @@ pub fn import_theme(
     };
     let bundle = ThemeBundle::from_bytes(bytes.clone())
         .map_err(|error| format!("That is not a valid theme: {error}."))?;
+    let (bytes, bundle) = without_metadata(bytes, bundle)?;
     let id = format!("{}.{THEME_FILE_EXTENSION}", slug(&bundle.theme().name));
     let entry =
         ThemeEntry::from_bundle(id, &bundle).ok_or("That theme has nothing for the launcher.")?;
     write_theme(themes_dir, &entry.id, &bytes).map_err(|_| "Could not save the theme.")?;
     Ok(entry)
+}
+
+/// A theme from someone else keeps no picture metadata: each picture is cleaned like the Theme Studio's
+/// (`picture_clean`: EXIF, XMP and text removed, turned upright, at most 2560x1440) and the file is written
+/// again. A theme without pictures stays as it is.
+fn without_metadata(bytes: Vec<u8>, bundle: ThemeBundle) -> Result<(Vec<u8>, ThemeBundle), String> {
+    let refs = bundle.theme().asset_refs();
+    if !refs.iter().any(|(kind, _)| kind.is_picture()) {
+        return Ok((bytes, bundle));
+    }
+    let mut assets = std::collections::BTreeMap::new();
+    for (kind, name) in refs {
+        let asset = bundle
+            .asset(name)
+            .map_err(|error| format!("That is not a valid theme: {error}."))?;
+        let asset = if kind.is_picture() {
+            crate::picture_clean::clean(&asset)
+                .map_err(|error| format!("The picture \"{name}\" in that theme: {error}"))?
+        } else {
+            asset
+        };
+        assets.insert(name.to_owned(), asset);
+    }
+    let cleaned = bundle
+        .theme()
+        .to_file_bytes_with_assets(&assets)
+        .map_err(|error| format!("That is not a valid theme: {error}."))?;
+    let bundle = ThemeBundle::from_bytes(cleaned.clone())
+        .map_err(|error| format!("That is not a valid theme: {error}."))?;
+    Ok((cleaned, bundle))
 }
 
 pub fn write_theme(themes_dir: &Path, id: &str, bytes: &[u8]) -> std::io::Result<()> {
@@ -582,6 +613,12 @@ impl Appearance {
     pub fn set_match_game(&self, on: bool) {
         self.match_game.store(on, Ordering::Release);
         self.reload_game_theme();
+    }
+
+    /// Turns Match game theme off without showing anything new, because the caller shows a theme next. Returns
+    /// whether it was on.
+    pub fn stop_matching_game(&self) -> bool {
+        self.match_game.swap(false, Ordering::AcqRel)
     }
 
     fn reload_game_theme(&self) {
@@ -777,6 +814,46 @@ mod tests {
         assert_eq!(entries[0].label(), "alpha by Tester");
         assert_eq!(entries[0].detail(), "by Tester · minimal");
         assert!(list_themes(&dir.path().join("missing")).is_empty());
+    }
+
+    #[test]
+    fn an_imported_theme_loses_the_metadata_of_its_pictures() {
+        use crate::picture_clean::tests::{GPS, contains, halves, jpeg_of, with_exif};
+        use sha2::{Digest, Sha256};
+        use std::io::Write as _;
+        // Written by hand, as another program could: the photo keeps its EXIF with a GPS position.
+        let photo = with_exif(&jpeg_of(&halves()), 6);
+        let hash: String = Sha256::digest(&photo)
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect();
+        let json = serde_json::json!({
+            "theme_version": 1,
+            "name": "Holiday",
+            "launcher": { "background": { "kind": "image", "file": "bg.jpg" } },
+            "assets": { "bg.jpg": hash }
+        });
+        let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        let options = zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Stored);
+        zip.start_file("theme.json", options).unwrap();
+        zip.write_all(json.to_string().as_bytes()).unwrap();
+        zip.start_file("assets/bg.jpg", options).unwrap();
+        zip.write_all(&photo).unwrap();
+        let file = zip.finish().unwrap().into_inner();
+        assert!(contains(&file, GPS));
+
+        let home = tempfile::tempdir().unwrap();
+        let themes = home.path().join("themes");
+        fs::write(home.path().join("holiday.makotheme"), &file).unwrap();
+        let entry = import_theme(&themes, "~/holiday.makotheme", Some(home.path())).unwrap();
+        let installed = themes.join(&entry.id);
+        let bundle = ThemeBundle::load_file(&installed).unwrap();
+        let picture = bundle.asset("bg.jpg").unwrap();
+        assert!(!contains(&picture, GPS));
+        assert!(!contains(&fs::read(&installed).unwrap(), GPS));
+        let upright = image::load_from_memory(&picture).unwrap();
+        assert_eq!((upright.width(), upright.height()), (20, 40));
     }
 
     #[test]

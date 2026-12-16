@@ -1,4 +1,4 @@
-import { Theme, ThemeArt, UiSound, ThemeParticles, ParticleShape, Drift, Tip } from "theme.slint";
+import { Theme, ThemeArt, UiSound, ThemeParticles, ParticleShape, Drift, Tip, Shade } from "theme.slint";
 import { AccountState, AccountChip, AccountMenu, SignInDialog } from "accounts.slint";
 import { UpdateState, CrashState, PillKind, UpdatePill, UpdateToast, CrashDialog } from "updates.slint";
 import { PlayPage, PlayState } from "pages/play.slint";
@@ -10,10 +10,11 @@ import { LogState, LogDialog } from "log.slint";
 import { ModsPage, ModsState } from "pages/mods.slint";
 import { PacksPage, PacksState } from "pages/packs.slint";
 import { ServersPage, ServersState, Reach, ServerRow } from "pages/servers.slint";
-import { SettingsPage, SettingsState, ThemeCard } from "pages/settings.slint";
+import { SettingsPage, SettingsState, ThemeCard, StudioSlot } from "pages/settings.slint";
+import { ThemeStudio } from "studio.slint";
 import { Pressable, FocusTrap, FocusMemory } from "pressable.slint";
 
-export { Theme, ThemeArt, UiSound, ThemeParticles, ParticleShape, Drift, PlayState, AccountState, ServersState, Reach, ServerRow, ModsState, PacksState, ImportState, QuickSetupState, UpdateState, CrashState, PillKind, SettingsState, ThemeCard, ConsentState, ChangelogState, NoteLine, LogState, FocusMemory }
+export { Theme, ThemeArt, UiSound, ThemeParticles, ParticleShape, Drift, PlayState, AccountState, ServersState, Reach, ServerRow, ModsState, PacksState, ImportState, QuickSetupState, UpdateState, CrashState, PillKind, SettingsState, ThemeCard, StudioSlot, ConsentState, ChangelogState, NoteLine, LogState, FocusMemory }
 
 export enum Page { play, mods, packs, servers, settings }
 
@@ -54,7 +55,7 @@ component Brand inherits Rectangle {
         y: (root.height - self.height) / 2 + 1px;
         height: Theme.rem;
         text: "MAKO ";
-        color: Theme.text;
+        color: ThemeArt.bar.text;
         font-family: Theme.brand-font;
         font-size: Theme.rem;
         font-weight: Theme.bold;
@@ -67,7 +68,8 @@ component Brand inherits Rectangle {
         y: mako.y;
         height: mako.height;
         text: "CLIENT";
-        color: Theme.accent-bright;
+        // Like the BETA badge: the accent where it reads on the bar.
+        color: ThemeArt.behind && !ThemeArt.badge-reads ? ThemeArt.bar.text : Theme.accent-bright;
         font-family: Theme.brand-font;
         font-size: Theme.rem;
         font-weight: Theme.bold;
@@ -100,7 +102,7 @@ component NavItem inherits Rectangle {
         text: root.label;
         font-size: Theme.font-size;
         font-weight: Theme.semibold;
-        color: root.active ? Theme.white : touch.has-hover ? Theme.text : Theme.muted;
+        color: root.active ? (ThemeArt.behind ? ThemeArt.bar.text : Theme.white) : touch.has-hover ? ThemeArt.bar.text : ThemeArt.bar.muted;
         vertical-alignment: center;
         animate color { duration: Theme.fast; }
     }
@@ -131,7 +133,7 @@ component WindowButton inherits Rectangle {
         viewbox-width: 24;
         viewbox-height: 24;
         commands: root.icon;
-        stroke: !touch.has-hover ? Theme.soft : root.close ? Theme.white : Theme.text;
+        stroke: !touch.has-hover ? ThemeArt.bar.soft : root.close ? Theme.white : Theme.text;
         stroke-width: 1.5px * 14 / 24;
         stroke-line-cap: round;
         stroke-line-join: round;
@@ -150,12 +152,22 @@ export component AppWindow inherits Window {
     property <length> inline: Theme.inline(root.width);
     property <int> settings-section: SettingsState.section;
 
-    changed page => { Tip.text = ""; }
+    changed page => {
+        Tip.text = "";
+        ThemeArt.on-play = root.page == Page.play;
+        ThemeArt.split = root.page == Page.settings;
+    }
+    init => {
+        ThemeArt.on-play = root.page == Page.play;
+        ThemeArt.split = root.page == Page.settings;
+    }
+    changed width => { ThemeArt.resized(root.width / 1px, root.height / 1px); }
+    changed height => { ThemeArt.resized(root.width / 1px, root.height / 1px); }
     changed settings-section => { Tip.text = ""; }
     // True while any dialog or the account menu is open; the button that opened it gets the focus back after.
     property <bool> any-dialog: AccountState.menu-open || AccountState.dialog-open || ChangelogState.open
         || CrashState.open || LogState.open || ImportState.dialog-open || QuickSetupState.dialog-open || ConsentState.open
-        || PlayState.picker-open || ServersState.form-open || ServersState.remove-open;
+        || PlayState.picker-open || ServersState.form-open || ServersState.remove-open || SettingsState.studio-open;
     changed any-dialog => {
         if root.any-dialog {
             FocusMemory.opener = FocusMemory.last-press;
@@ -181,7 +193,8 @@ export component AppWindow inherits Window {
         background: @linear-gradient(Theme.gradient-angle, Theme.gradient-from 0%, Theme.gradient-to 100%);
     }
 
-    if ThemeArt.has-background: Rectangle {
+    // On Play the picture fills the hero instead (`pages/play.slint`).
+    if ThemeArt.behind: Rectangle {
         Image {
             width: parent.width;
             height: parent.height;
@@ -191,6 +204,14 @@ export component AppWindow inherits Window {
         Rectangle {
             background: Theme.bg.with-alpha(ThemeArt.dim);
         }
+    }
+
+    // Over a picture the top bar is dark glass, darker still where the picture is too bright for its light
+    // text (`src/contrast.rs`). The page's text gets small local shades instead (`Shade`), never a wash.
+    if ThemeArt.behind: Rectangle {
+        y: 0;
+        height: Theme.bar;
+        background: black.with-alpha(1 - (1 - ThemeArt.bar-glass) * (1 - ThemeArt.bar-scrim));
     }
 
     title-bar := Rectangle {
@@ -209,8 +230,10 @@ export component AppWindow inherits Window {
             clicked => { root.page = Page.play; }
         }
 
+        // Centred, but moved left when the badge and the account chip would reach it (a narrow window or a long
+        // player name).
         nav := HorizontalLayout {
-            x: (root.width + root.inline - self.preferred-width) / 2;
+            x: min((root.width + root.inline - self.preferred-width) / 2, side.x - 1.5 * Theme.rem - self.preferred-width);
             y: (parent.height - 2.25 * Theme.rem) / 2;
             height: 2.25 * Theme.rem;
             spacing: 0.25 * Theme.rem;
@@ -251,17 +274,17 @@ export component AppWindow inherits Window {
 
         // The badge and the account chip end where the window buttons start (138px) plus the web page's
         // 0.25rem margin and 1rem gap.
-        HorizontalLayout {
-            x: 0;
+        side := HorizontalLayout {
+            x: root.width - 138px - 0.25 * Theme.rem - Theme.rem - self.preferred-width;
             y: (title-bar.height - 2.5 * Theme.rem) / 2;
-            width: root.width - 138px - 0.25 * Theme.rem - Theme.rem;
+            width: self.preferred-width;
             height: 2.5 * Theme.rem;
-            alignment: end;
             spacing: Theme.rem;
 
             if AccountState.env-badge != "": Text {
                 text: AccountState.env-badge;
-                color: AccountState.env-dev ? #ffb84d : Theme.accent-bright;
+                // Over a picture the accent only stays when it reads on the bar (`contrast::update`).
+                color: AccountState.env-dev ? #ffb84d : ThemeArt.behind && !ThemeArt.badge-reads ? ThemeArt.bar.text : Theme.accent-bright;
                 font-family: Theme.brand-font;
                 font-size: 0.6875 * Theme.rem;
                 font-weight: Theme.bold;
@@ -343,30 +366,47 @@ export component AppWindow inherits Window {
         y: root.height - self.height;
         height: Theme.footer-height;
 
-        version-text := Text {
+        version-text := Shade {
             x: root.inline;
             y: Theme.rem;
+            width: self.preferred-width;
             height: Theme.rem;
-            text: "Mako Launcher " + root.version;
-            color: Theme.muted;
-            font-size: Theme.small-size;
-            vertical-alignment: center;
+            dark: ThemeArt.footer-dark;
+            strength: ThemeArt.footer-scrim;
+
+            Text {
+                text: "Mako Launcher " + root.version;
+                color: ThemeArt.footer.muted;
+                font-size: Theme.small-size;
+                vertical-alignment: center;
+            }
         }
 
         if UpdateState.kind != PillKind.hidden: UpdatePill {
-            x: version-text.x + version-text.preferred-width + Theme.rem;
+            x: version-text.x + version-text.width + Theme.rem;
             y: Theme.rem;
         }
 
-        Text {
+        Shade {
             x: root.width - root.inline - self.width;
             y: Theme.rem;
+            width: self.preferred-width;
             height: Theme.rem;
-            text: "Not affiliated with Mojang or Microsoft.";
-            color: Theme.muted;
-            font-size: Theme.small-size;
-            vertical-alignment: center;
+            dark: ThemeArt.footer-dark;
+            strength: ThemeArt.footer-scrim;
+
+            Text {
+                text: "Not affiliated with Mojang or Microsoft.";
+                color: ThemeArt.footer.muted;
+                font-size: Theme.small-size;
+                vertical-alignment: center;
+            }
         }
+    }
+
+    if SettingsState.studio-open && root.page == Page.settings: ThemeStudio {
+        y: title-bar.height;
+        height: root.height - title-bar.height;
     }
 
     if AccountState.menu-open: Rectangle {
