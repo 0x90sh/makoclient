@@ -2951,7 +2951,7 @@ mod tests {
         slot.write(&mut out).unwrap();
         assert_eq!(
             out,
-            [3, 37, 1, 1, 75, 1, 10, 0, 1, 2, 9],
+            [3, 37, 1, 1, 75, 1, 11, 10, 0, 1, 2, 9],
             "count first, then item id, then the component patch"
         );
         assert_eq!(Slot::read(&mut &out[..]).unwrap(), slot);
