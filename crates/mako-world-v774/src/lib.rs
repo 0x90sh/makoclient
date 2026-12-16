@@ -2,6 +2,8 @@ pub mod block_sounds;
 mod block_sounds_data;
 pub mod entities;
 pub mod inventory;
+pub mod menu_click;
+pub mod menu_pointer;
 pub mod menus;
 pub mod motion;
 pub mod registry;

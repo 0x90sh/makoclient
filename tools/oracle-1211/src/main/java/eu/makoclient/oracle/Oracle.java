@@ -1587,6 +1587,10 @@ public final class Oracle {
 			entry.put("name", itemId(item));
 			entry.put("id", BuiltInRegistries.ITEM.getId(item));
 			entry.put("max", new ItemStack(item).getMaxStackSize());
+			EquipmentSlot equip = Minecraft.getInstance().player.getEquipmentSlotForItem(new ItemStack(item));
+			if (equip != EquipmentSlot.MAINHAND) {
+				entry.put("equip", equip.getName());
+			}
 			list.add(entry);
 		}
 		try (Writer writer = Files.newBufferedWriter(file.toPath(), StandardCharsets.UTF_8)) {
