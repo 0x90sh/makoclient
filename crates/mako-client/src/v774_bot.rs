@@ -80,6 +80,7 @@ struct Bot {
     use_down: bool,
     ready_ticks: u32,
     chunks: usize,
+    trace: bool,
 }
 
 impl Bot {
@@ -130,6 +131,15 @@ impl Bot {
     }
 
     fn apply(&mut self, event: PlayEvent) {
+        if self.trace {
+            match &event {
+                PlayEvent::Position(sync) => log::info!("bot recv position {sync:?}"),
+                PlayEvent::PlayerRotation(rotation) => log::info!("bot recv rotation {rotation:?}"),
+                PlayEvent::Abilities(abilities) => log::info!("bot recv abilities {abilities:?}"),
+                PlayEvent::Health(health) => log::info!("bot recv health {health:?}"),
+                _ => {}
+            }
+        }
         if let PlayEvent::EntityMotion(motion) = &event {
             self.world.entities.set_velocity(motion);
         }
@@ -272,8 +282,10 @@ pub fn run(target: &Target, route: Option<&Route>, seconds: u64, label: &str) ->
         use_down: false,
         ready_ticks: 0,
         chunks: 0,
+        trace: false,
     };
     let trace = std::env::var_os("MAKO_BOT_TICKS").is_some();
+    bot.trace = trace;
     let deadline = Instant::now() + Duration::from_secs(seconds);
     let mut next_tick = Instant::now();
     let mut route_tick = 0u64;
