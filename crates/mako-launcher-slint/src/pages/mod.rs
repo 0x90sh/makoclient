@@ -1,6 +1,7 @@
 mod consent;
 mod import;
 mod listing;
+mod log;
 mod mods;
 mod packs;
 mod play;
@@ -31,6 +32,7 @@ pub use play::show as show_window;
 pub fn attach(app: &AppWindow, launcher: Handle, appearance: Arc<Appearance>) {
     consent::attach(app, &launcher);
     play::attach(app, launcher.clone());
+    log::attach(app, launcher.clone());
     mods::attach(app, launcher.clone());
     packs::attach(app, launcher.clone());
     servers::attach(app, launcher.clone());
@@ -59,6 +61,11 @@ pub fn fixture(app: &AppWindow, page: Page, state: &str) -> anyhow::Result<()> {
         Page::Play if state == "consent" => {
             play::fixture(app, "signed-in")?;
             consent::fixture(app);
+            Ok(())
+        }
+        Page::Play if state == "log" => {
+            play::fixture(app, "running")?;
+            log::fixture(app);
             Ok(())
         }
         Page::Play if state == "changelog" => {

@@ -122,10 +122,6 @@ pub fn attach(app: &AppWindow, launcher: Handle) {
         let controller = controller.clone();
         move || controller.recheck_beta()
     });
-    state.on_view_log({
-        let controller = controller.clone();
-        move || controller.view_log()
-    });
     state.on_open_settings({
         let window = app.as_weak();
         move || {
@@ -440,25 +436,6 @@ impl Controller {
             if let Ok(launcher) = launcher::lock(&controller.launcher) {
                 launcher.recheck_beta();
                 controller.toast("Checking your beta access again.");
-            }
-        });
-    }
-
-    /// Opens the client log in the system's text viewer. The web page shows the last 16 KB in a dialog; that
-    /// dialog is part of a later step.
-    fn view_log(self: &Arc<Self>) {
-        let controller = self.clone();
-        std::thread::spawn(move || {
-            let path = launcher::lock(&controller.launcher).map(|launcher| launcher.log_path());
-            let opened = match path {
-                Ok(path) if path.is_file() => {
-                    mako_launcher_core::crash::open_report(&path).map_err(anyhow::Error::from)
-                }
-                Ok(_) => Err(anyhow::anyhow!("No client log is available yet.")),
-                Err(error) => Err(error),
-            };
-            if let Err(error) = opened {
-                controller.set_ui(|ui| ui.error = Some(format!("{error:#}")));
             }
         });
     }
