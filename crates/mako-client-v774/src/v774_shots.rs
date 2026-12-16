@@ -494,7 +494,7 @@ impl Shots {
                 None => {}
             }
             for command in commands {
-                match self.command(&command, entity_id) {
+                match self.command(&command, entity_id, items) {
                     Ok(mut events) => frame.events.append(&mut events),
                     Err(error) => log::warn!("shot scenario command {command:?}: {error:#}"),
                 }
@@ -1016,7 +1016,12 @@ impl Shots {
         }
     }
 
-    fn command(&mut self, line: &str, entity_id: i32) -> Result<Vec<PlayEvent>> {
+    fn command(
+        &mut self,
+        line: &str,
+        entity_id: i32,
+        items: &ItemRegistry,
+    ) -> Result<Vec<PlayEvent>> {
         let words: Vec<&str> = line.split_whitespace().collect();
         let word = |i: usize| words.get(i).copied().unwrap_or("");
         let mut out = Vec::new();
@@ -1146,6 +1151,47 @@ impl Shots {
                     head_yaw: angle(yaw),
                     data: 0,
                 })));
+                // equipment:{head:{id:"minecraft:iron_helmet"},mainhand:{...}} in the NBT.
+                let mut slots = Vec::new();
+                for (key, slot_id) in [
+                    ("mainhand", 0u8),
+                    ("offhand", 1),
+                    ("feet", 2),
+                    ("legs", 3),
+                    ("chest", 4),
+                    ("head", 5),
+                ] {
+                    let Some(at) = line.find(&format!("{key}:{{id:\"")) else {
+                        continue;
+                    };
+                    let from = at + key.len() + 6;
+                    let name = line[from..].split('"').next().unwrap_or("");
+                    if let Some(slot) = Self::item_slot(items, name, 1) {
+                        slots.push((slot_id, slot));
+                    }
+                }
+                if !slots.is_empty() {
+                    out.push(PlayEvent::SetEquipment(slot_cb::SetEquipment {
+                        entity_id,
+                        slots,
+                    }));
+                }
+                // pose:"crouching": the sneaking flag and the pose entry.
+                if line.contains("pose:\"crouching\"") {
+                    out.push(PlayEvent::SetEntityData(meta_cb::SetEntityData {
+                        entity_id,
+                        entries: vec![
+                            EntityDataEntry {
+                                index: 0,
+                                value: EntityDataValue::Byte(0x02),
+                            },
+                            EntityDataEntry {
+                                index: 6,
+                                value: EntityDataValue::Pose(5),
+                            },
+                        ],
+                    }));
+                }
             }
             // `tp @e[type=!player] ...` and `kill`: take away what `summon` made.
             ("kill", _) | ("tp", _) => {

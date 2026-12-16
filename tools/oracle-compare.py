@@ -82,6 +82,8 @@ FOCUS.update({
     "screen_trading_level-level": ["trading panel"],
     "screen_lectern-lectern": ["lectern book"],
 })
+for _m in ("a", "b"):
+    FOCUS[f"players-{_m}"] = ["mobs"]
 for _n in ("n1", "n5", "n10", "n18"):
     for _s in ("closed", "open"):
         FOCUS[f"chat_lines-{_n}-{_s}"] = ["chat full"]

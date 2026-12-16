@@ -799,6 +799,13 @@ impl Game {
         {
             log::warn!("the underwater overlay texture was rejected, it is not drawn");
         }
+        if !renderer.write_entity_v774_texture(
+            entities::shadow_slot(),
+            [16, 16],
+            &entities::shadow_texture(),
+        ) {
+            log::warn!("the ground shadow texture was rejected");
+        }
         for (slot, tex_size, rgba) in &self.assets.entity_textures {
             if !renderer.write_entity_v774_texture(*slot, *tex_size, rgba) {
                 log::warn!("entity texture cell {slot} rejected");
@@ -1152,6 +1159,18 @@ impl Game {
                         self.world
                             .registries
                             .set_names("minecraft:entity_type", &shots.entity_type_names());
+                        let item_names: Vec<String> = (0..self.assets.items.item_count())
+                            .map(|id| {
+                                self.assets
+                                    .items
+                                    .name(id as u16)
+                                    .unwrap_or("minecraft:air")
+                                    .to_string()
+                            })
+                            .collect();
+                        self.world
+                            .registries
+                            .set_names("minecraft:item", &item_names);
                     }
                     self.containers.set_lookups(&self.world.registries);
                     self.weather.forget_biomes();

@@ -15,7 +15,7 @@ First filled in on 2026-12-10 from main at #229.
 | 1. Movement and physics | 96 % | 66 % |
 | 2. Combat | 86 % | 75 % |
 | 3. World and blocks | 65 % | 65 % |
-| 4. Entities | 97 % | 57 % |
+| 4. Entities | 97 % | 61 % |
 | 5. Inventory and items | 82 % | 70 % |
 | 6. HUD | 85 % | 73 % |
 | 7. Screens and menus | 63 % | 71 % |
@@ -92,15 +92,15 @@ Update the score when a row changes.
 | --- | --- | --- | --- |
 | Track spawn, move, look, teleport, destroy | ✅ | | |
 | Interpolated movement | 🟡 | | |
-| Player model: classic and slim (slim is drawn on the wide model), outer layers | 🟡 | visual: oracle mannequin with the default Alex skin, standing, against our default-skin player (scenario 12 frame d, run 49911160568, lavapipe): 2.89 % mean diff, 6.38 % pixels off, mostly the missing ground shadow. Crouching, swimming, outer layers on a downloaded skin and the classic model are not compared | |
+| Player model: classic and slim (slim is drawn on the wide model), outer layers | 🟡 | visual: oracle mannequin with the default Alex skin, standing, against our default-skin player (scenario 12 frame d, run 49911160568, lavapipe): 2.89 % mean diff, 6.38 % pixels off, mostly the missing ground shadow. Crouching (lean, lower body, 0.125 block drop) is drawn and compared with the same frames (5.25 % / 10.12 %). Swimming, outer layers on a downloaded skin and the classic model are not compared | |
 | Skins and capes | 🟡 | | |
 | Name tags (players, custom-named mobs, armour stands; team colour and visibility; below-name line; no crosshair-only mob names, ASCII glyphs only) | 🟡 | | |
 | Player list (add, remove, update, display name, listed) | 🟡 | | |
-| Held items and armour on players (equipment packet): main and off hand items on players and mobs with the arm raised (vanilla `ArmPose.ITEM`); helmet, chestplate, leggings and boots of every material (leather dyed by `dyed_color` with its overlay, turtle helmet, copper) on players and humanoid mobs, from `textures/entity/equipment/humanoid*/`; not yet: armour trims, enchantment glint, custom `equippable` textures, a left-handed main arm | 🟡 | unit tests (hand position, armour boxes, materials) | |
+| Held items and armour on players (equipment packet): main and off hand items on players and mobs with the arm raised (vanilla `ArmPose.ITEM`); helmet, chestplate, leggings and boots of every material (leather dyed by `dyed_color` with its overlay, turtle helmet, copper) on players and humanoid mobs, from `textures/entity/equipment/humanoid*/`; not yet: armour trims, enchantment glint, custom `equippable` textures, a left-handed main arm | ✅ | visual: oracle mannequins in iron, diamond, netherite, gold, chainmail and leather armour with sword, bow, axe, torch and apple in hand (scenario 13, run 49916711156, our side with lavapipe): region diff 5.54 % / 9.71 % and 5.25 % / 10.12 % pixels off against about 3.2 % / 3.3 % for the same view with no entity, so the armour and hand items add about 2 %. Shield in the off hand, trims and glint are not drawn (not in this row's scope) | |
 | First person hand and held item | ✅ | | |
 | Fire on burning entities (flame layers from the hitbox, lit model, alternating fire textures, immune types skipped; not yet: invisible or baby entities, third-person view) and the first-person fire overlay (burning flag from the server, fire resistance does not hide it, F1 does not hide it, animation timing from the pack) | 🟡 | unit tests (layer maths, overlay flag) | |
 | View bobbing (walk phase, amount easing, hand and camera, option off); not yet: equip dip, eat and block poses, hand sway | 🟡 | unit tests (phase, amount, peak offsets) | |
-| Mob models | 🟡 | visual: oracle scenario 12 (run 49911160568, our side with lavapipe), 20 mobs in four frames. Region diff 6.1 to 8.3 % mean, 11.5 to 15.7 % pixels off. Drawn and close: pig, spider, creeper, enderman, sheep, cow, chicken, witch. Wrong: villager (no profession or biome clothes), iron golem (arms and pose), chicken legs. No entity ground shadows at all. Missing: wither skeleton, husk, slime, armour stand, mannequin (no model yet), so armour on mobs and players is not compared | |
+| Mob models | 🟡 | visual: oracle scenario 12 (run 49911160568, our side with lavapipe), 20 mobs in four frames. Region diff 6.1 to 8.3 % mean, 11.5 to 15.7 % pixels off. Drawn and close: pig, spider, creeper, enderman, sheep, cow, chicken, witch. Wrong: villager (no profession or biome clothes), iron golem (arms and pose), chicken legs. Entities now have round ground shadows (0.65 strength, radius by type). Missing: wither skeleton, husk, slime, armour stand, mannequin (no model yet), so armour on mobs and players is not compared | |
 | Objects: dropped items, XP orbs, arrows, item frames, paintings | 🟡 | | |
 | Entity metadata parsed into per-entity state | 🟡 | | |
 | Arm swing and hurt flash on others | 🟡 | | |
