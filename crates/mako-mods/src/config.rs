@@ -144,6 +144,9 @@ pub struct ModConfig {
     pub button_style: ButtonStyle,
     pub wallpaper: Wallpaper,
     pub accent: u32,
+    /// The title screen and menus show the theme chosen in the launcher (its picture, figure, logo and colours)
+    /// instead of `menu_theme`. On by default; picking a built-in theme in the game turns it off.
+    pub launcher_theme: bool,
     pub panel_opacity: f32,
     pub gui_height: GuiHeight,
     peakstone_placements: BTreeMap<String, Placement>,
@@ -303,6 +306,7 @@ impl Default for ModConfig {
             button_style: ButtonStyle::default(),
             wallpaper: Wallpaper::default(),
             accent: DEFAULT_ACCENT,
+            launcher_theme: true,
             panel_opacity: 0.0,
             gui_height: GuiHeight::default(),
             peakstone_placements: BTreeMap::new(),
@@ -475,6 +479,9 @@ impl ModConfig {
         if let Some(key) = root.get("wallpaper").and_then(Value::as_str) {
             config.wallpaper = Wallpaper::from_key(key).unwrap_or_default();
         }
+        if let Some(on) = root.get("launcher_theme").and_then(Value::as_bool) {
+            config.launcher_theme = on;
+        }
         if let Some(accent) = root
             .get("accent")
             .and_then(Value::as_str)
@@ -600,6 +607,7 @@ impl ModConfig {
         root.insert("menu_theme".into(), Value::from(self.menu_theme.name()));
         root.insert("button_style".into(), Value::from(self.button_style.name()));
         root.insert("wallpaper".into(), Value::from(self.wallpaper.key()));
+        root.insert("launcher_theme".into(), Value::from(self.launcher_theme));
         root.insert(
             "accent".into(),
             Value::from(format!("#{:06x}", self.accent & 0xff_ffff)),
@@ -1129,6 +1137,19 @@ mod tests {
         }
         let config = ModConfig::from_json("{\"menu_theme\": \"Sakura\"}").unwrap();
         assert_eq!(config.menu_theme, MenuTheme::Sakura);
+    }
+
+    #[test]
+    fn launcher_theme_is_on_by_default_and_saved() {
+        assert!(ModConfig::default().launcher_theme);
+        let off = ModConfig::from_json("{\"launcher_theme\": false}").unwrap();
+        assert!(!off.launcher_theme);
+        assert!(!ModConfig::from_json(&off.to_json()).unwrap().launcher_theme);
+        assert!(
+            ModConfig::from_json("{\"launcher_theme\": 1}")
+                .unwrap()
+                .launcher_theme
+        );
     }
 
     #[test]

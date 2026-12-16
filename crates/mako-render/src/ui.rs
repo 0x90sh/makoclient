@@ -34,6 +34,8 @@ pub use mc_text::{TextStyle, mc_factor};
 pub type Color = [f32; 4];
 
 const VANILLA_GLINT_TINT: Color = [0.5, 0.25, 0.8, 1.0];
+/// The whole theme image as a `[u0, v0, u1, v1]` region.
+pub const FULL_REGION: [f32; 4] = [0.0, 0.0, 1.0, 1.0];
 const NO_CLIP: [f32; 4] = [f32::MIN, f32::MIN, f32::MAX, f32::MAX];
 
 pub const fn rgb(hex: u32) -> Color {
@@ -403,11 +405,35 @@ impl Ui {
         tint: Color,
         radius: f32,
     ) {
+        self.rounded_image_region(x, y, w, h, aspect, FULL_REGION, tint, radius);
+    }
+
+    /// Part of the theme image: `region` is `[u0, v0, u1, v1]` of the texture, `aspect` that part's width over
+    /// height. The part covers the rectangle (cropped in the middle, never stretched).
+    #[allow(clippy::too_many_arguments)]
+    pub fn rounded_image_region(
+        &mut self,
+        x: f32,
+        y: f32,
+        w: f32,
+        h: f32,
+        aspect: f32,
+        region: [f32; 4],
+        tint: Color,
+        radius: f32,
+    ) {
         if w <= 0.0 || h <= 0.0 || tint[3] <= 0.0 {
             return;
         }
         let (u_half, v_half) = cover(w / h, aspect);
-        let (u0, u1, v0, v1) = (0.5 - u_half, 0.5 + u_half, 0.5 - v_half, 0.5 + v_half);
+        let [ru0, rv0, ru1, rv1] = region;
+        let along = |from: f32, to: f32, t: f32| from + (to - from) * t;
+        let (u0, u1, v0, v1) = (
+            along(ru0, ru1, 0.5 - u_half),
+            along(ru0, ru1, 0.5 + u_half),
+            along(rv0, rv1, 0.5 - v_half),
+            along(rv0, rv1, 0.5 + v_half),
+        );
         let s = self.scale;
         let (x, y, w, h) = (x * s, y * s, w * s, h * s);
         let half = [w / 2.0, h / 2.0];

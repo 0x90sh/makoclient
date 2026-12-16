@@ -69,6 +69,7 @@ mod language;
 #[cfg(feature = "frame-log")]
 mod latency;
 mod launcher_link;
+mod launcher_look;
 mod limiter;
 mod links;
 mod local_windows;
