@@ -166,6 +166,8 @@ mod v774_recipe_book;
 mod v774_server_hud;
 mod v774_settings;
 mod v774_shell;
+#[cfg(feature = "dev")]
+mod v774_shots;
 mod v774_sounds;
 mod v774_weather;
 mod v774_worlds;

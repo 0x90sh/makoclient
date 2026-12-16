@@ -30,7 +30,7 @@
   {"tick": 60, "server_block": {"pos": [0, 4, 0], "state": "minecraft:water[level=0]"}},
   {"tick": 60, "server_block": {"pos": [0, 5, 0], "state": "minecraft:water[level=0]"}}
  ],
- "cleanup": ["effect clear @p"],
+ "cleanup": ["effect clear @p", "fill -1 4 -1 1 6 1 minecraft:air"],
  "steps": [
   {"ticks": 60, "keys": "", "screenshot": "basics"},
   {"ticks": 80, "keys": "", "screenshot": "air"}

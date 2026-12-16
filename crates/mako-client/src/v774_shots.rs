@@ -1,0 +1,927 @@
+//! Dev harness for the 1.21.11 game: replays what an oracle scenario
+//! (`crates/mako-difftest/scenarios/1.21.11-shots`) makes a vanilla server send, then saves our
+//! frame at every `screenshot` step so `tools/oracle-compare.py` can diff it against the real
+//! client's frame from the "Oracle traces" workflow.
+//!
+//! Run it with a hosted world, so the join, the chunks and the tab list entry come from our own
+//! integrated server:
+//!
+//! ```text
+//! MAKO_SHOT_SCENARIO=crates/mako-difftest/scenarios/1.21.11-shots/01_hud_basics.json \
+//! MAKO_SHOT_DIR=oracle-compare/ours MAKO_SHOT_STATE=oracle-compare/real/screenshots \
+//!   mako-client --game-version 1.21.11 --host
+//! ```
+//!
+//! The scenario's `events[].commands` are the vanilla commands the oracle runs. A small subset
+//! (effect, damage, tellraw, title, bossbar, scoreboard, team) turns into the clientbound packets
+//! a vanilla server sends for them. Numbers that depend on ticking (health under poison, air,
+//! effect time left) come from the `<scenario>-<name>.state.json` the oracle writes next to each
+//! frame when `MAKO_SHOT_STATE` points at that folder; without it they stay at the command's
+//! first value.
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+use anyhow::{Context, Result, bail};
+use mako_protocol::v774::PlayEvent;
+use mako_protocol::v774::entities::clientbound as entity_cb;
+use mako_protocol::v774::hud::clientbound as hud_cb;
+use mako_protocol::v774::metadata::{EntityDataEntry, EntityDataValue, clientbound as meta_cb};
+use mako_protocol::v774::nbt::Nbt;
+use mako_protocol::v774::play::clientbound as play_cb;
+use mako_protocol::v774::slot::Slot;
+use mako_protocol::v774::slot::clientbound as slot_cb;
+use mako_world_v774::{ItemRegistry, ReportNames};
+use serde_json::Value;
+
+/// The window the oracle uses too (its Gradle run passes `--width 854 --height 480`).
+pub const WINDOW: (u32, u32) = (854, 480);
+/// Vanilla GUI scale 2 and FOV 70 on both sides.
+pub const GUI_SCALE: u8 = 2;
+pub const FOV: f32 = 70.0;
+
+const TICK: Duration = Duration::from_millis(50);
+/// Wait this long after joining so the first frames are not drawn with a half loaded world.
+const SETTLE: Duration = Duration::from_secs(3);
+const FLAG_PARTICLES: u8 = 0x02;
+const FLAG_ICON: u8 = 0x04;
+const METADATA_AIR: u8 = 1;
+const METADATA_ABSORPTION: u8 = 17;
+/// The menu slots of the player inventory: armour head to feet, then the hotbar.
+const MENU_ARMOUR: [i16; 4] = [8, 7, 6, 5];
+const MENU_HOTBAR: i16 = 36;
+const COLOUR_RESET: i32 = 21;
+
+/// What the game has to do this frame.
+#[derive(Default)]
+pub struct Frame {
+    pub events: Vec<PlayEvent>,
+    pub tab: bool,
+    /// Save the frame under this name once it is drawn.
+    pub shot: Option<String>,
+    pub done: bool,
+}
+
+struct Step {
+    ticks: u32,
+    tab: bool,
+    shot: Option<String>,
+}
+
+struct Timed {
+    tick: u32,
+    commands: Vec<String>,
+}
+
+struct BossBar {
+    uuid: u128,
+    title: Nbt,
+    colour: i32,
+    dividers: i32,
+    value: f32,
+    max: f32,
+    shown: bool,
+}
+
+#[derive(Default)]
+struct Names {
+    effects: HashMap<String, i32>,
+    attributes: HashMap<String, i32>,
+}
+
+pub struct Shots {
+    scenario: String,
+    dir: PathBuf,
+    state_dir: Option<PathBuf>,
+    steps: Vec<Step>,
+    events: Vec<Timed>,
+    setup: Vec<(String, u32, i32)>,
+    armour: Vec<(usize, String)>,
+    hotbar: Vec<(usize, String, i32)>,
+    selected: i32,
+    food: i32,
+    names: Names,
+    joined_at: Option<Instant>,
+    started: bool,
+    started_at: Option<Instant>,
+    next_event: usize,
+    step: usize,
+    step_end: u32,
+    waiting_for_shot: bool,
+    health: f32,
+    bars: HashMap<String, BossBar>,
+    objectives: HashMap<String, (String, i32)>,
+    team_colour: HashMap<String, i32>,
+    player_name: String,
+}
+
+impl Shots {
+    /// `MAKO_SHOT_SCENARIO` (a scenario file) and `MAKO_SHOT_DIR` (where the frames go) turn it on.
+    pub fn from_env() -> Result<Option<Self>> {
+        let Some(file) = std::env::var_os("MAKO_SHOT_SCENARIO") else {
+            return Ok(None);
+        };
+        let dir = std::env::var_os("MAKO_SHOT_DIR").context("MAKO_SHOT_DIR is not set")?;
+        let state_dir = std::env::var_os("MAKO_SHOT_STATE").map(PathBuf::from);
+        let text = std::fs::read_to_string(&file)
+            .with_context(|| format!("cannot read {}", Path::new(&file).display()))?;
+        Self::parse(&text, PathBuf::from(dir), state_dir).map(Some)
+    }
+
+    pub fn parse(text: &str, dir: PathBuf, state_dir: Option<PathBuf>) -> Result<Self> {
+        let json: Value = serde_json::from_str(text).context("the scenario is not JSON")?;
+        let scenario = json["name"]
+            .as_str()
+            .context("the scenario has no name")?
+            .to_string();
+        let mut steps = Vec::new();
+        for step in json["steps"]
+            .as_array()
+            .context("the scenario has no steps")?
+        {
+            steps.push(Step {
+                ticks: step["ticks"].as_u64().context("a step needs ticks")? as u32,
+                tab: step["tab"].as_bool().unwrap_or(false),
+                shot: step["screenshot"].as_str().map(str::to_string),
+            });
+        }
+        let mut events = Vec::new();
+        for event in json["events"].as_array().into_iter().flatten() {
+            let commands: Vec<String> = event["commands"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|c| c.as_str().map(str::to_string))
+                .collect();
+            if !commands.is_empty() {
+                events.push(Timed {
+                    tick: event["tick"].as_u64().unwrap_or(0) as u32,
+                    commands,
+                });
+            }
+        }
+        events.sort_by_key(|e| e.tick);
+        let items = |key: &str| -> Vec<(usize, String, i32)> {
+            json[key]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|s| {
+                    Some((
+                        s["slot"].as_u64()? as usize,
+                        s["item"].as_str()?.to_string(),
+                        s["count"].as_i64().unwrap_or(1) as i32,
+                    ))
+                })
+                .collect()
+        };
+        let armour = items("armor")
+            .into_iter()
+            .map(|(slot, item, _)| (slot, item))
+            .collect();
+        let setup = json["effects"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|e| {
+                Some((
+                    e["effect"].as_str()?.to_string(),
+                    e["amplifier"].as_u64().unwrap_or(0) as u32,
+                    e["duration"].as_i64().unwrap_or(1_000_000) as i32,
+                ))
+            })
+            .collect();
+        Ok(Self {
+            scenario,
+            dir,
+            state_dir,
+            steps,
+            events,
+            setup,
+            armour,
+            hotbar: items("hotbar"),
+            selected: json["selected"].as_i64().unwrap_or(0) as i32,
+            food: json["food"].as_i64().unwrap_or(20) as i32,
+            names: Names::default(),
+            joined_at: None,
+            started: false,
+            started_at: None,
+            next_event: 0,
+            step: 0,
+            step_end: 0,
+            waiting_for_shot: false,
+            health: 20.0,
+            bars: HashMap::new(),
+            objectives: HashMap::new(),
+            team_colour: HashMap::new(),
+            player_name: String::new(),
+        })
+    }
+
+    pub fn dir(&self) -> &Path {
+        &self.dir
+    }
+
+    pub fn file_for(&self, shot: &str) -> PathBuf {
+        self.dir.join(format!("{}-{shot}.png", self.scenario))
+    }
+
+    /// The join happened: the countdown to the first tick starts.
+    pub fn joined(&mut self, name: &str) {
+        self.joined_at.get_or_insert_with(Instant::now);
+        self.player_name = name.to_string();
+    }
+
+    /// The frame was saved (or could not be): the next step may start.
+    pub fn shot_saved(&mut self) {
+        self.waiting_for_shot = false;
+    }
+
+    /// Looks up registry ids by name from the client's own registries report.
+    pub fn load_names(&mut self, report: &Path) -> Result<()> {
+        let mut lists =
+            ReportNames::from_file(report, &["minecraft:attribute", "minecraft:mob_effect"])
+                .context("cannot read the registries report")?;
+        let effects = lists.pop().unwrap_or_default();
+        let attributes = lists.pop().unwrap_or_default();
+        let invert = |names: &ReportNames| -> HashMap<String, i32> {
+            (0..names.len() as i32)
+                .filter_map(|id| Some((names.name(id)?.to_string(), id)))
+                .collect()
+        };
+        self.names = Names {
+            effects: invert(&effects),
+            attributes: invert(&attributes),
+        };
+        Ok(())
+    }
+
+    /// One frame: the events whose tick came, whether Tab is held, and a screenshot request.
+    pub fn frame(&mut self, now: Instant, entity_id: i32, items: &ItemRegistry) -> Frame {
+        let mut frame = Frame::default();
+        let Some(joined) = self.joined_at else {
+            return frame;
+        };
+        if now < joined + SETTLE || self.waiting_for_shot {
+            frame.tab = self.step < self.steps.len() && self.steps[self.step].tab;
+            return frame;
+        }
+        if !self.started {
+            self.started = true;
+            self.started_at = Some(now);
+            self.step_end = self.steps.first().map_or(0, |s| s.ticks);
+            self.setup_events(entity_id, items, &mut frame.events);
+            self.begin_step(entity_id, &mut frame.events);
+        }
+        let tick =
+            (now - self.started_at.unwrap_or(now)).as_millis() as u32 / TICK.as_millis() as u32;
+        while self.next_event < self.events.len() && self.events[self.next_event].tick <= tick {
+            let commands = self.events[self.next_event].commands.clone();
+            self.next_event += 1;
+            for command in commands {
+                match self.command(&command, entity_id) {
+                    Ok(mut events) => frame.events.append(&mut events),
+                    Err(error) => log::warn!("shot scenario command {command:?}: {error:#}"),
+                }
+            }
+        }
+        let Some(step) = self.steps.get(self.step) else {
+            frame.done = true;
+            return frame;
+        };
+        frame.tab = step.tab;
+        if tick + 1 >= self.step_end {
+            if let Some(shot) = step.shot.clone() {
+                frame.shot = Some(shot);
+                self.waiting_for_shot = true;
+            }
+            self.step += 1;
+            self.step_end += self.steps.get(self.step).map_or(0, |s| s.ticks);
+            self.begin_step(entity_id, &mut frame.events);
+        }
+        frame
+    }
+}
+
+fn text(value: &str) -> Nbt {
+    Nbt::String(value.to_string())
+}
+
+/// A JSON text component as the network NBT form: objects become compounds, flags become
+/// bytes, and an array becomes an empty text with the parts as `extra`.
+fn component(json: &Value) -> Nbt {
+    match json {
+        Value::String(s) => Nbt::String(s.clone()),
+        Value::Number(n) => Nbt::String(n.to_string()),
+        Value::Bool(b) => Nbt::String(b.to_string()),
+        Value::Array(parts) => {
+            let (first, rest) = match parts.split_first() {
+                Some((Value::String(s), rest)) if s.is_empty() => (None, rest),
+                Some((first, rest)) => (Some(first), rest),
+                None => (None, parts.as_slice()),
+            };
+            let mut extra: Vec<Nbt> = first.into_iter().map(component).collect();
+            extra.extend(rest.iter().map(component));
+            Nbt::Compound(vec![
+                ("text".to_string(), text("")),
+                (
+                    "extra".to_string(),
+                    Nbt::List(extra.into_iter().map(wrap).collect()),
+                ),
+            ])
+        }
+        Value::Object(fields) => Nbt::Compound(
+            fields
+                .iter()
+                .map(|(key, value)| {
+                    let nbt = match (key.as_str(), value) {
+                        (_, Value::Bool(b)) => Nbt::Byte(i8::from(*b)),
+                        ("extra", Value::Array(parts)) => {
+                            Nbt::List(parts.iter().map(|p| wrap(component(p))).collect())
+                        }
+                        (_, Value::String(s)) => Nbt::String(s.clone()),
+                        (_, other) => component(other),
+                    };
+                    (key.clone(), nbt)
+                })
+                .collect(),
+        ),
+        Value::Null => Nbt::String(String::new()),
+    }
+}
+
+/// NBT lists hold one tag type: a bare string among compounds becomes `{text: ...}`.
+fn wrap(nbt: Nbt) -> Nbt {
+    match nbt {
+        Nbt::String(s) => Nbt::Compound(vec![("text".to_string(), Nbt::String(s))]),
+        other => other,
+    }
+}
+
+fn plain(json: &Value) -> String {
+    match json {
+        Value::String(s) => s.clone(),
+        Value::Array(parts) => parts.iter().map(plain).collect(),
+        Value::Object(fields) => {
+            let mut out = fields.get("text").map(plain).unwrap_or_default();
+            if let Some(Value::Array(extra)) = fields.get("extra") {
+                out.extend(extra.iter().map(plain));
+            }
+            out
+        }
+        _ => String::new(),
+    }
+}
+
+/// The part of a command line after `n` space separated words, kept whole (JSON has spaces).
+fn rest(line: &str, n: usize) -> &str {
+    let mut left = line;
+    for _ in 0..n {
+        left = left.trim_start();
+        left = left.split_once(' ').map_or("", |(_, r)| r);
+    }
+    left.trim_start()
+}
+
+fn colour_id(name: &str) -> i32 {
+    const NAMES: [&str; 16] = [
+        "black",
+        "dark_blue",
+        "dark_green",
+        "dark_aqua",
+        "dark_red",
+        "dark_purple",
+        "gold",
+        "gray",
+        "dark_gray",
+        "blue",
+        "green",
+        "aqua",
+        "red",
+        "light_purple",
+        "yellow",
+        "white",
+    ];
+    NAMES
+        .iter()
+        .position(|n| *n == name)
+        .map_or(COLOUR_RESET, |i| i as i32)
+}
+
+fn bar_colour(name: &str) -> i32 {
+    ["pink", "blue", "red", "green", "yellow", "purple", "white"]
+        .iter()
+        .position(|n| *n == name)
+        .map_or(6, |i| i as i32)
+}
+
+fn bar_style(name: &str) -> i32 {
+    [
+        "progress",
+        "notched_6",
+        "notched_10",
+        "notched_12",
+        "notched_20",
+    ]
+    .iter()
+    .position(|n| *n == name)
+    .map_or(0, |i| i as i32)
+}
+
+/// A stable fake UUID for a boss bar id.
+fn bar_uuid(id: &str) -> u128 {
+    let mut hash = 0xcbf2_9ce4_8422_2325_u128;
+    for b in id.bytes() {
+        hash = (hash ^ u128::from(b)).wrapping_mul(0x0000_0000_0100_0000_0000_0000_0000_013b);
+    }
+    hash
+}
+
+/// The defence points of the armour items the scenarios use.
+fn armour_points(item: &str) -> f64 {
+    let name = item.strip_prefix("minecraft:").unwrap_or(item);
+    let Some((material, piece)) = name.split_once('_') else {
+        return 0.0;
+    };
+    let table: [f64; 4] = match material {
+        "leather" => [1.0, 2.0, 3.0, 1.0],
+        "golden" => [2.0, 3.0, 5.0, 2.0],
+        "chainmail" => [2.0, 4.0, 5.0, 1.0],
+        "iron" => [2.0, 5.0, 6.0, 2.0],
+        "diamond" => [3.0, 6.0, 8.0, 3.0],
+        "netherite" => [3.0, 6.0, 8.0, 3.0],
+        "turtle" => [2.0, 0.0, 0.0, 0.0],
+        _ => return 0.0,
+    };
+    match piece {
+        "helmet" => table[0],
+        "leggings" => table[1],
+        "chestplate" => table[2],
+        "boots" => table[3],
+        _ => 0.0,
+    }
+}
+
+impl Shots {
+    fn team_params(&self, name: &str) -> hud_cb::TeamParameters {
+        hud_cb::TeamParameters {
+            display_name: text(name),
+            flags: 0,
+            name_tag_visibility: 0,
+            collision_rule: 0,
+            color: self.team_colour.get(name).copied().unwrap_or(COLOUR_RESET),
+            prefix: text(""),
+            suffix: text(""),
+        }
+    }
+
+    fn item_slot(items: &ItemRegistry, name: &str, count: i32) -> Option<Slot> {
+        let id = items.index(name)?;
+        Some(Slot {
+            count,
+            item_id: i32::from(id),
+            added: Vec::new(),
+            removed: Vec::new(),
+        })
+    }
+
+    /// The inventory, armour, food and the effects listed in the scenario itself.
+    fn setup_events(&mut self, entity_id: i32, items: &ItemRegistry, out: &mut Vec<PlayEvent>) {
+        let mut armour = 0.0;
+        for (slot, item) in &self.armour {
+            armour += armour_points(item);
+            if let (Some(menu), Some(stack)) = (
+                MENU_ARMOUR.get(3 - (*slot).min(3)),
+                Self::item_slot(items, item, 1),
+            ) {
+                out.push(PlayEvent::ContainerSetSlot(Box::new(
+                    slot_cb::ContainerSetSlot {
+                        container_id: 0,
+                        state_id: 0,
+                        slot: *menu,
+                        item: stack,
+                    },
+                )));
+            }
+        }
+        for (slot, item, count) in &self.hotbar {
+            if let Some(stack) = Self::item_slot(items, item, *count) {
+                out.push(PlayEvent::ContainerSetSlot(Box::new(
+                    slot_cb::ContainerSetSlot {
+                        container_id: 0,
+                        state_id: 0,
+                        slot: MENU_HOTBAR + *slot as i16,
+                        item: stack,
+                    },
+                )));
+            }
+        }
+        out.push(PlayEvent::HeldSlot(self.selected));
+        if let Some(&id) = self.names.attributes.get("minecraft:armor") {
+            out.push(PlayEvent::Attributes(entity_cb::UpdateAttributes {
+                entity_id,
+                attributes: vec![entity_cb::EntityAttribute {
+                    id,
+                    base: armour,
+                    modifiers: Vec::new(),
+                }],
+            }));
+        }
+        out.push(PlayEvent::Health(play_cb::SetHealth {
+            health: self.health,
+            food: self.food,
+            saturation: 5.0,
+        }));
+        let effects = self.setup.clone();
+        for (name, amplifier, duration) in effects {
+            if let Some(event) = self.effect_event(entity_id, &name, amplifier as i32, duration, 0)
+            {
+                out.push(event);
+            }
+        }
+    }
+
+    fn effect_event(
+        &self,
+        entity_id: i32,
+        name: &str,
+        amplifier: i32,
+        duration: i32,
+        flags: u8,
+    ) -> Option<PlayEvent> {
+        let key = if name.contains(':') {
+            name.to_string()
+        } else {
+            format!("minecraft:{name}")
+        };
+        let effect_id = *self.names.effects.get(&key)?;
+        Some(PlayEvent::MobEffect(entity_cb::UpdateMobEffect {
+            entity_id,
+            effect_id,
+            amplifier,
+            duration,
+            flags,
+        }))
+    }
+
+    /// The oracle's own numbers for the frame of this step, when its state file is at hand.
+    fn begin_step(&mut self, entity_id: i32, out: &mut Vec<PlayEvent>) {
+        let Some(shot) = self.steps.get(self.step).and_then(|s| s.shot.clone()) else {
+            return;
+        };
+        let Some(dir) = &self.state_dir else {
+            return;
+        };
+        let path = dir.join(format!("{}-{shot}.state.json", self.scenario));
+        let Ok(bytes) = std::fs::read(&path) else {
+            log::warn!("no oracle state at {}", path.display());
+            return;
+        };
+        let Ok(state) = serde_json::from_slice::<Value>(&bytes) else {
+            return;
+        };
+        let number = |key: &str| state[key].as_f64().unwrap_or(0.0);
+        self.health = number("health") as f32;
+        out.push(PlayEvent::Health(play_cb::SetHealth {
+            health: self.health,
+            food: number("food") as i32,
+            saturation: number("saturation") as f32,
+        }));
+        out.push(PlayEvent::SetEntityData(meta_cb::SetEntityData {
+            entity_id,
+            entries: vec![
+                EntityDataEntry {
+                    index: METADATA_AIR,
+                    value: EntityDataValue::Int(number("air") as i32),
+                },
+                EntityDataEntry {
+                    index: METADATA_ABSORPTION,
+                    value: EntityDataValue::Float(number("absorption") as f32),
+                },
+            ],
+        }));
+        if let Some(&id) = self.names.attributes.get("minecraft:armor") {
+            out.push(PlayEvent::Attributes(entity_cb::UpdateAttributes {
+                entity_id,
+                attributes: vec![entity_cb::EntityAttribute {
+                    id,
+                    base: number("armor"),
+                    modifiers: Vec::new(),
+                }],
+            }));
+        }
+        for effect in state["effects"].as_array().into_iter().flatten() {
+            let (Some(name), Some(amplifier), Some(duration)) = (
+                effect["id"].as_str(),
+                effect["amplifier"].as_i64(),
+                effect["duration"].as_i64(),
+            ) else {
+                continue;
+            };
+            out.extend(self.effect_event(
+                entity_id,
+                name,
+                amplifier as i32,
+                duration as i32,
+                FLAG_PARTICLES | FLAG_ICON,
+            ));
+        }
+        out.push(PlayEvent::HeldSlot(number("selected") as i32));
+    }
+
+    /// The packets a vanilla server sends for one command; unknown commands are an error.
+    fn command(&mut self, line: &str, entity_id: i32) -> Result<Vec<PlayEvent>> {
+        let words: Vec<&str> = line.split_whitespace().collect();
+        let word = |i: usize| words.get(i).copied().unwrap_or("");
+        let mut out = Vec::new();
+        match (word(0), word(1)) {
+            ("effect", "give") => {
+                let seconds: i32 = words.get(4).and_then(|s| s.parse().ok()).unwrap_or(30);
+                let amplifier: i32 = words.get(5).and_then(|s| s.parse().ok()).unwrap_or(0);
+                let hide = word(6) == "true";
+                let flags = FLAG_ICON | if hide { 0 } else { FLAG_PARTICLES };
+                if word(3) == "minecraft:absorption" {
+                    out.push(PlayEvent::SetEntityData(meta_cb::SetEntityData {
+                        entity_id,
+                        entries: vec![EntityDataEntry {
+                            index: METADATA_ABSORPTION,
+                            value: EntityDataValue::Float(4.0 * (amplifier + 1) as f32),
+                        }],
+                    }));
+                }
+                out.extend(self.effect_event(entity_id, word(3), amplifier, seconds * 20, flags));
+            }
+            ("effect", "clear") => {
+                let ids: Vec<i32> = self.names.effects.values().copied().collect();
+                out.extend(ids.into_iter().map(|effect_id| {
+                    PlayEvent::RemoveMobEffect(entity_cb::RemoveMobEffect {
+                        entity_id,
+                        effect_id,
+                    })
+                }));
+            }
+            ("damage", _) => {
+                let amount: f32 = word(2).parse().context("damage needs an amount")?;
+                self.health = (self.health - amount).max(0.0);
+                out.push(PlayEvent::Health(play_cb::SetHealth {
+                    health: self.health,
+                    food: self.food,
+                    saturation: 5.0,
+                }));
+            }
+            ("tellraw", _) => {
+                let json: Value = serde_json::from_str(rest(line, 2)).context("tellraw JSON")?;
+                out.push(PlayEvent::Chat {
+                    text: plain(&json),
+                    content: component(&json),
+                    action_bar: false,
+                });
+            }
+            ("title", _) => {
+                let json = |n: usize| -> Result<Nbt> {
+                    Ok(component(
+                        &serde_json::from_str(rest(line, n)).context("title JSON")?,
+                    ))
+                };
+                match word(2) {
+                    "title" => out.push(PlayEvent::Title(hud_cb::SetTitleText { text: json(3)? })),
+                    "subtitle" => {
+                        out.push(PlayEvent::Subtitle(hud_cb::SetSubtitleText {
+                            text: json(3)?,
+                        }));
+                    }
+                    "actionbar" => {
+                        out.push(PlayEvent::ActionBar(hud_cb::SetActionBarText {
+                            text: json(3)?,
+                        }));
+                    }
+                    "times" => out.push(PlayEvent::TitleTimes(hud_cb::SetTitlesAnimation {
+                        fade_in: word(3).parse()?,
+                        stay: word(4).parse()?,
+                        fade_out: word(5).parse()?,
+                    })),
+                    "clear" | "reset" => out.push(PlayEvent::ClearTitles(hud_cb::ClearTitles {
+                        reset_times: word(2) == "reset",
+                    })),
+                    other => bail!("title {other} is not supported"),
+                }
+            }
+            ("bossbar", _) => self.bossbar(line, &words, &mut out)?,
+            ("scoreboard", _) => self.scoreboard(line, &words, entity_id, &mut out)?,
+            ("team", _) => self.team(line, &words, &mut out)?,
+            _ => bail!("not supported by the shot harness"),
+        }
+        Ok(out)
+    }
+
+    fn bar_events(bar: &BossBar) -> PlayEvent {
+        PlayEvent::BossEvent(Box::new(hud_cb::BossEvent {
+            uuid: bar.uuid,
+            action: hud_cb::BossBarAction::Add {
+                title: bar.title.clone(),
+                health: (bar.value / bar.max.max(1.0)).clamp(0.0, 1.0),
+                color: bar.colour,
+                dividers: bar.dividers,
+                flags: 0,
+            },
+        }))
+    }
+
+    fn bossbar(&mut self, line: &str, words: &[&str], out: &mut Vec<PlayEvent>) -> Result<()> {
+        let word = |i: usize| words.get(i).copied().unwrap_or("");
+        let id = word(2).to_string();
+        match word(1) {
+            "add" => {
+                let json: Value = serde_json::from_str(rest(line, 3)).context("bossbar name")?;
+                self.bars.insert(
+                    id.clone(),
+                    BossBar {
+                        uuid: bar_uuid(&id),
+                        title: component(&json),
+                        colour: 6,
+                        dividers: 0,
+                        value: 0.0,
+                        max: 100.0,
+                        shown: false,
+                    },
+                );
+            }
+            "remove" => {
+                if let Some(bar) = self.bars.remove(&id)
+                    && bar.shown
+                {
+                    out.push(PlayEvent::BossEvent(Box::new(hud_cb::BossEvent {
+                        uuid: bar.uuid,
+                        action: hud_cb::BossBarAction::Remove,
+                    })));
+                }
+            }
+            "set" => {
+                let bar = self.bars.get_mut(&id).context("no such boss bar")?;
+                match word(3) {
+                    "color" => bar.colour = bar_colour(word(4)),
+                    "style" => bar.dividers = bar_style(word(4)),
+                    "max" => bar.max = word(4).parse()?,
+                    "value" => bar.value = word(4).parse()?,
+                    "name" => {
+                        bar.title = component(&serde_json::from_str(rest(line, 4))?);
+                    }
+                    "players" => {
+                        bar.shown = true;
+                        out.push(Self::bar_events(bar));
+                        return Ok(());
+                    }
+                    other => bail!("bossbar set {other} is not supported"),
+                }
+                if bar.shown {
+                    out.push(Self::bar_events(bar));
+                }
+            }
+            other => bail!("bossbar {other} is not supported"),
+        }
+        Ok(())
+    }
+
+    fn scoreboard(
+        &mut self,
+        line: &str,
+        words: &[&str],
+        entity_id: i32,
+        out: &mut Vec<PlayEvent>,
+    ) -> Result<()> {
+        let word = |i: usize| words.get(i).copied().unwrap_or("");
+        match (word(1), word(2)) {
+            ("objectives", "add") => {
+                let name = word(3).to_string();
+                let display = if words.len() > 5 {
+                    component(&serde_json::from_str(rest(line, 5)).context("objective name")?)
+                } else {
+                    text(&name)
+                };
+                let render = i32::from(word(4) == "health");
+                self.objectives
+                    .insert(name.clone(), (word(4).to_string(), render));
+                out.push(PlayEvent::Objective(Box::new(hud_cb::SetObjective {
+                    name,
+                    action: hud_cb::ObjectiveAction::Create {
+                        display_name: display,
+                        render_type: render,
+                        number_format: None,
+                    },
+                })));
+            }
+            ("objectives", "modify") => {
+                let name = word(3).to_string();
+                if word(4) == "rendertype" {
+                    let render = i32::from(word(5) == "hearts");
+                    let entry = self
+                        .objectives
+                        .get_mut(&name)
+                        .context("no such objective")?;
+                    entry.1 = render;
+                    out.push(PlayEvent::Objective(Box::new(hud_cb::SetObjective {
+                        name: name.clone(),
+                        action: hud_cb::ObjectiveAction::Update {
+                            display_name: text(&name),
+                            render_type: render,
+                            number_format: None,
+                        },
+                    })));
+                } else {
+                    bail!("objectives modify {} is not supported", word(4));
+                }
+            }
+            ("objectives", "remove") => {
+                let name = word(3).to_string();
+                self.objectives.remove(&name);
+                out.push(PlayEvent::Objective(Box::new(hud_cb::SetObjective {
+                    name,
+                    action: hud_cb::ObjectiveAction::Remove,
+                })));
+            }
+            ("objectives", "setdisplay") => {
+                let slot = match word(3) {
+                    "list" => 0,
+                    "sidebar" => 1,
+                    "below_name" => 2,
+                    other => bail!("display slot {other} is not supported"),
+                };
+                let objective = word(4).to_string();
+                let health = self
+                    .objectives
+                    .get(&objective)
+                    .is_some_and(|(criteria, _)| criteria == "health");
+                out.push(PlayEvent::DisplayObjective(hud_cb::SetDisplayObjective {
+                    slot,
+                    objective: objective.clone(),
+                }));
+                if health {
+                    // The server keeps a health objective's score at the player's health.
+                    out.push(PlayEvent::Score(Box::new(hud_cb::SetScore {
+                        owner: self.player_name.clone(),
+                        objective,
+                        score: self.health.ceil() as i32,
+                        display: None,
+                        number_format: None,
+                    })));
+                }
+            }
+            ("players", "set") => out.push(PlayEvent::Score(Box::new(hud_cb::SetScore {
+                owner: word(3).to_string(),
+                objective: word(4).to_string(),
+                score: word(5).parse().context("score")?,
+                display: None,
+                number_format: None,
+            }))),
+            _ => bail!("scoreboard {} {} is not supported", word(1), word(2)),
+        }
+        let _ = entity_id;
+        Ok(())
+    }
+
+    fn team(&mut self, line: &str, words: &[&str], out: &mut Vec<PlayEvent>) -> Result<()> {
+        let word = |i: usize| words.get(i).copied().unwrap_or("");
+        let name = word(2).to_string();
+        match word(1) {
+            "add" => out.push(PlayEvent::Team(Box::new(hud_cb::SetPlayerTeam {
+                name: name.clone(),
+                action: hud_cb::TeamAction::Create {
+                    parameters: Box::new(self.team_params(&name)),
+                    players: Vec::new(),
+                },
+            }))),
+            "modify" => {
+                let mut params = self.team_params(&name);
+                match word(3) {
+                    "color" => {
+                        let colour = colour_id(word(4));
+                        self.team_colour.insert(name.clone(), colour);
+                        params.color = colour;
+                    }
+                    "prefix" => {
+                        params.prefix = component(&serde_json::from_str(rest(line, 4))?);
+                    }
+                    "suffix" => {
+                        params.suffix = component(&serde_json::from_str(rest(line, 4))?);
+                    }
+                    other => bail!("team modify {other} is not supported"),
+                }
+                out.push(PlayEvent::Team(Box::new(hud_cb::SetPlayerTeam {
+                    name,
+                    action: hud_cb::TeamAction::Update(Box::new(params)),
+                })));
+            }
+            "join" => out.push(PlayEvent::Team(Box::new(hud_cb::SetPlayerTeam {
+                name,
+                action: hud_cb::TeamAction::AddPlayers(vec![self.player_name.clone()]),
+            }))),
+            "remove" => out.push(PlayEvent::Team(Box::new(hud_cb::SetPlayerTeam {
+                name,
+                action: hud_cb::TeamAction::Remove,
+            }))),
+            other => bail!("team {other} is not supported"),
+        }
+        Ok(())
+    }
+}

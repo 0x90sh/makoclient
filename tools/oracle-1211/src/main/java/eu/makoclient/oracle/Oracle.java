@@ -184,6 +184,11 @@ public final class Oracle {
 						if (shots) {
 							server.getCommands().performPrefixedCommand(server.createCommandSourceStack(), "gamerule advance_weather false");
 							server.getCommands().performPrefixedCommand(server.createCommandSourceStack(), "weather clear 1000000");
+							for (String rule : new String[] {"send_command_feedback", "show_advancement_messages",
+									"log_admin_commands", "command_block_output"}) {
+								server.getCommands().performPrefixedCommand(server.createCommandSourceStack(),
+										"gamerule " + rule + " false");
+							}
 						}
 					});
 					next(mc);
@@ -215,6 +220,10 @@ public final class Oracle {
 			return;
 		}
 		collectShot(mc);
+		if (shots) {
+			// Advancement, recipe and tutorial toasts would sit on top of the HUD in every frame.
+			mc.getToastManager().clear();
+		}
 		switch (phase) {
 			case WAIT_SETUP:
 				clearServerEntities(mc);
@@ -236,6 +245,10 @@ public final class Oracle {
 					log("a late entity reached the client during setup of " + scenario.name + ", setting up again");
 					setup(mc);
 				} else if (++settled >= scenario.settle) {
+					if (shots) {
+						// Setup chatter (gamerule and weather feedback) is not part of any scenario's picture.
+						mc.gui.getChat().clearMessages(true);
+					}
 					trace = new ArrayList<>();
 					Map<String, Object> initial = snapshot(mc.player, -1);
 					AABB bounds = mc.player.getBoundingBox();
