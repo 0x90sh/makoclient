@@ -1760,6 +1760,7 @@ public final class Oracle {
 		}
 		if (scenario.flight) {
 			s.put("flying", p.getAbilities().flying);
+			s.put("fly_speed", Integer.toHexString(Float.floatToRawIntBits(p.getAbilities().getFlyingSpeed())));
 		}
 		if (scenario.fall) {
 			s.put("fall_distance", Long.toHexString(Double.doubleToRawLongBits(p.fallDistance)));
