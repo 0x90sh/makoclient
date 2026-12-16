@@ -850,11 +850,18 @@ impl Shots {
             ("scoreboard", _) => self.scoreboard(line, &words, entity_id, &mut out)?,
             ("team", _) => self.team(line, &words, &mut out)?,
             ("summon", _) => {
+                // A mannequin is drawn as a player with a default skin, so ours is a player.
+                let mannequin = word(1) == "minecraft:mannequin";
+                let type_name = if mannequin {
+                    "minecraft:player"
+                } else {
+                    word(1)
+                };
                 let kind = *self
                     .names
                     .entity_types
-                    .get(word(1))
-                    .with_context(|| format!("no entity type {}", word(1)))?;
+                    .get(type_name)
+                    .with_context(|| format!("no entity type {type_name}"))?;
                 let coord = |i: usize| -> Result<f64> {
                     word(i)
                         .parse()
@@ -876,7 +883,12 @@ impl Shots {
                 self.spawned.push(entity_id);
                 out.push(PlayEvent::SpawnEntity(Box::new(entity_cb::SpawnEntity {
                     entity_id,
-                    uuid: 0x5a17_0000_0000_0000_0000_0000_0000_0000 + entity_id as u128,
+                    // An odd default-skin hash gives the slim Alex skin, which the real mannequin wears.
+                    uuid: if mannequin {
+                        1
+                    } else {
+                        0x5a17_0000_0000_0000_0000_0000_0000_0000 + entity_id as u128
+                    },
                     kind,
                     position,
                     velocity: mako_protocol::v774::entities::LpVec3([0.0; 3]),
