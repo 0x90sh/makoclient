@@ -96,8 +96,10 @@ pub fn draw_table(
     icons: &[SlotIcon; CRAFTING_TABLE_SLOTS],
     cursor: SlotIcon,
     mouse: (f32, f32),
+    shift: f32,
 ) {
     let (width, height) = ui.size();
+    let width = width + 2.0 * shift;
     let origin = inventory_origin(width, height);
     draw_panel(ui, origin);
     draw_arrow(ui, origin.0 + TABLE_ARROW_X, origin.1 + TABLE_ARROW_Y);
@@ -256,7 +258,7 @@ mod tests {
         };
         let mut ui = Ui::new();
         ui.begin(1280, 720, 3.0);
-        draw_table(&mut ui, &icons, cursor, (0.0, 0.0));
+        draw_table(&mut ui, &icons, cursor, (0.0, 0.0), 0.0);
         let quads = ui.vertex_count() / 4;
         let panel = 2;
         let cells = CRAFTING_TABLE_SLOTS * 2;

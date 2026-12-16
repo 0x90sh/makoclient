@@ -142,6 +142,7 @@ mod v774_chat_events;
 mod v774_containers;
 mod v774_controls;
 mod v774_crafting;
+mod v774_recipe_book;
 mod v774_creative;
 mod v774_death;
 mod v774_debug;

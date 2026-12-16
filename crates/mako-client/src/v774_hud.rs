@@ -291,8 +291,10 @@ pub fn draw_inventory(
     icons: &[SlotIcon; PLAYER_MENU_SLOTS],
     cursor: SlotIcon,
     mouse: (f32, f32),
+    shift: f32,
 ) {
     let (width, height) = ui.size();
+    let width = width + 2.0 * shift;
     let origin = inventory_origin(width, height);
     draw_panel(ui, origin);
     draw_arrow(ui, origin.0 + INV_ARROW_X, origin.1 + INV_ARROW_Y);
@@ -2267,7 +2269,7 @@ mod tests {
         let Some((hx, hy)) = inventory_slot_rect(origin, MENU_MAIN_FIRST) else {
             panic!("menu slot 9 has no rectangle");
         };
-        draw_inventory(&mut ui, &icons, cursor, (hx + 4.0, hy + 4.0));
+        draw_inventory(&mut ui, &icons, cursor, (hx + 4.0, hy + 4.0), 0.0);
         let quads = ui.vertex_count() / 4;
         let cells = (MENU_GRID_END + MENU_HOTBAR_END - MENU_MAIN_FIRST) * 2;
         let arrow = 4;
@@ -2282,7 +2284,7 @@ mod tests {
         );
         let mut empty_cursor = Ui::new();
         empty_cursor.begin(1280, 720, 3.0);
-        draw_inventory(&mut empty_cursor, &icons, SlotIcon::EMPTY, (0.0, 0.0));
+        draw_inventory(&mut empty_cursor, &icons, SlotIcon::EMPTY, (0.0, 0.0), 0.0);
         assert_eq!(
             empty_cursor.vertex_count() / 4,
             panel + cells + arrow + counted + single,
