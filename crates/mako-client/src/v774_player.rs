@@ -433,6 +433,8 @@ pub struct LocalPlayer {
     tick_count: u64,
     /// The block the last placement check expects to set, for its sound.
     placed: Cell<Option<(mako_world_v774::BlockState, [i32; 3])>>,
+    /// Blocks this client placed itself and shows at once, before the server answers.
+    predicted_placements: Vec<(mako_world_v774::BlockState, [i32; 3])>,
 }
 
 /// The vehicle the server seated the local player on.
@@ -725,6 +727,7 @@ impl LocalPlayer {
             motion_sounds: Vec::new(),
             tick_count: 0,
             placed: Cell::new(None),
+            predicted_placements: Vec::new(),
         }
     }
 
@@ -1672,6 +1675,17 @@ impl LocalPlayer {
                     HitUseResult::Swing => {
                         out.push(Outgoing::Interact(self.interactor.swing_in(hand)));
                         if let Some((state, at)) = self.placed.take() {
+                            // The real client puts the block in its world right away, so
+                            // a sneaking bridger stands on it the same tick. Blocks with
+                            // directional properties wait for the server's state.
+                            let plain = world.dig_world().is_some_and(|view| {
+                                view.registry
+                                    .state(state)
+                                    .is_some_and(|info| info.properties.is_empty())
+                            });
+                            if plain {
+                                self.predicted_placements.push((state, at));
+                            }
                             self.motion_sounds.push(MotionSound {
                                 kind: MotionKind::Place { state },
                                 at: at.map(|v| f64::from(v) + 0.5),
@@ -2078,6 +2092,14 @@ impl LocalPlayer {
     }
 
     /// The movement sounds the ticks since the last call made.
+    /// Blocks placed since the last call, which the owner puts in its world before the
+    /// next movement tick, as the real client does while it waits for the server.
+    pub fn drain_predicted_placements(
+        &mut self,
+    ) -> std::vec::Drain<'_, (mako_world_v774::BlockState, [i32; 3])> {
+        self.predicted_placements.drain(..)
+    }
+
     pub fn drain_motion_sounds(&mut self) -> std::vec::Drain<'_, MotionSound> {
         self.motion_sounds.drain(..)
     }

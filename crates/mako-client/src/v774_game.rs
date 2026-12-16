@@ -1536,6 +1536,11 @@ impl Game {
         } else {
             Input::default()
         };
+        let placed: Vec<_> = self.local.drain_predicted_placements().collect();
+        for (state, at) in placed {
+            self.world.set_block(at[0], at[1], at[2], state);
+            self.mark_block(at[0], at[1], at[2]);
+        }
         self.local.gather_pushers(&self.world, &self.player.name);
         let raining = self.local.holds_riptide() && self.rain_on_player();
         self.local.set_in_rain(raining);

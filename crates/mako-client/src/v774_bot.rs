@@ -424,6 +424,9 @@ fn run_tick(
         bot.local.release_use();
         bot.use_down = false;
     }
+    for (state, at) in bot.local.drain_predicted_placements() {
+        bot.world.set_block(at[0], at[1], at[2], state);
+    }
     let input = Bot::input_of(frame);
     bot.local.gather_pushers(&bot.world, &bot.name);
     let collider = WorldCollider::new(&bot.world, &data.registry).with_table(&data.physics);
