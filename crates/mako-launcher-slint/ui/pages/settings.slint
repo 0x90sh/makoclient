@@ -148,6 +148,10 @@ export global SettingsState {
     callback editor-hex-submitted(string);
     callback editor-style-picked(int);
     callback editor-save(string);
+    /// Save as a new theme, keeping the one the draft was opened from.
+    callback editor-save-new(string);
+    /// The draft was opened from a saved theme: Save replaces that file.
+    in property <bool> editor-from-file;
     callback editor-discard();
 }
 

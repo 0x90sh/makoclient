@@ -106,6 +106,7 @@ fn show_draft(app: &AppWindow, draft: &Draft, previewing: bool) {
     state.set_editor_slots(ModelRc::new(VecModel::from(slots)));
     state.set_editor_figure_left(draft.figure_left);
     state.set_editor_contain(draft.contain);
+    state.set_editor_from_file(draft.file_id.is_some());
     state.set_editor_can_frame(draft.background_source.is_some());
     let mode = match draft.text {
         None => 0,
@@ -193,7 +194,8 @@ enum Edit {
     Close,
     Accent(u32),
     Style(usize),
-    Save(String),
+    /// Save under this name; `true` as a new theme even when the draft was opened from a saved one.
+    Save(String, bool),
     Discard,
 }
 
@@ -520,7 +522,11 @@ pub fn attach(app: &AppWindow, launcher: Handle, appearance: Arc<Appearance>) ->
     });
     state.on_editor_save({
         let controller = controller.clone();
-        move |name| controller.edit(Edit::Save(name.to_string()))
+        move |name| controller.edit(Edit::Save(name.to_string(), false))
+    });
+    state.on_editor_save_new({
+        let controller = controller.clone();
+        move |name| controller.edit(Edit::Save(name.to_string(), true))
     });
     state.on_editor_discard({
         let controller = controller.clone();
@@ -672,8 +678,11 @@ impl Controller {
             }
             Edit::Accent(rgb) => draft.accent = rgb,
             Edit::Style(style) => draft.style = style,
-            Edit::Save(name) => {
+            Edit::Save(name, as_new) => {
                 draft.name = name;
+                if as_new {
+                    draft.file_id = None;
+                }
                 self.save_draft(&draft);
                 return;
             }
@@ -714,7 +723,11 @@ impl Controller {
             }
         };
         let title = draft.title();
-        let id = match self.appearance.install(&title, &bytes) {
+        let installed = match &draft.file_id {
+            Some(id) => self.appearance.install_as(id, &bytes).map(|()| id.clone()),
+            None => self.appearance.install(&title, &bytes),
+        };
+        let id = match installed {
             Ok(id) => id,
             Err(_) => {
                 self.show_feedback(TONE_ERROR, "Could not save the theme.");
@@ -1155,6 +1168,7 @@ pub fn fixture(app: &AppWindow, name: &str) -> Result<()> {
             text: None,
             contain: false,
             background_source: None,
+            file_id: None,
         };
         show_draft(app, &draft, true);
         state.set_editor_name(draft.name.as_str().into());

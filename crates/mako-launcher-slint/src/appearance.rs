@@ -715,6 +715,14 @@ impl Appearance {
     }
 
     /// Installs a theme the editor made and returns its file name. The same name replaces the earlier file.
+    /// Writes an edited theme over its own file, `id` (a plain `.makotheme` file name).
+    pub fn install_as(&self, id: &str, bytes: &[u8]) -> std::io::Result<()> {
+        if !mako_mods::active_theme::theme_id_valid(id) {
+            return Err(std::io::Error::other("not a theme file name"));
+        }
+        write_theme(&self.themes_dir, id, bytes)
+    }
+
     pub fn install(&self, name: &str, bytes: &[u8]) -> std::io::Result<String> {
         let id = format!("{}.{THEME_FILE_EXTENSION}", slug(name));
         write_theme(&self.themes_dir, &id, bytes)?;
