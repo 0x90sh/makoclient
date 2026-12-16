@@ -13,11 +13,14 @@ use std::path::{Path, PathBuf};
 use mako_protocol::Packet;
 use mako_protocol::v774::entities::clientbound::{CloseContainer, OpenScreen};
 use mako_protocol::v774::entities::serverbound::ContainerClick;
-use mako_protocol::v774::slot::Slot;
+use mako_protocol::v774::nbt::Nbt;
+use mako_protocol::v774::slot::{DataComponent, Slot};
 use mako_protocol::v774::slot::clientbound::{
     ContainerSetContent, ContainerSetData, ContainerSetSlot, SetCursorItem, SetPlayerInventory,
 };
+use mako_protocol::v774::configuration::{Registry, RegistryEntry};
 use mako_world_v774::InventoryState;
+use mako_world_v774::RegistryLookups;
 use mako_world_v774::ItemRegistry;
 use mako_world_v774::menu_click::{Layout, OFFHAND_BUTTON, OUTSIDE};
 use mako_world_v774::menu_pointer::{ClickOp, MenuPointer, build_click, hashed_slot};
@@ -83,39 +86,76 @@ fn registry(path: &Path) -> Result<(ItemRegistry, HashMap<String, i32>)> {
     Ok((ItemRegistry::from_listing(listing), ids))
 }
 
-fn stack(ids: &HashMap<String, i32>, spec: &Value) -> Result<Slot> {
+fn stack(ids: &HashMap<String, i32>, lookups: &RegistryLookups, spec: &Value) -> Result<Slot> {
     let name = spec["item"].as_str().ok_or("item")?;
+    let mut added = Vec::new();
+    if let Some(list) = spec["ench"].as_array() {
+        let mut entries = Vec::new();
+        for e in list {
+            let id = lookups
+                .id("minecraft:enchantment", e["id"].as_str().ok_or("ench id")?)
+                .ok_or("unknown enchantment")?;
+            entries.push((i32::try_from(id)?, i32::try_from(e["level"].as_i64().unwrap_or(1))?));
+        }
+        added.push(DataComponent::Enchantments(entries));
+    }
+    if let Some(damage) = spec["damage"].as_i64() {
+        added.push(DataComponent::Damage(i32::try_from(damage)?));
+    }
+    if let Some(text) = spec["custom_name"].as_str() {
+        added.push(DataComponent::CustomName(Nbt::String(text.to_string())));
+    }
+    if spec["unbreakable"].as_bool() == Some(true) {
+        added.push(DataComponent::Unbreakable);
+    }
     Ok(Slot {
         count: i32::try_from(spec["count"].as_i64().unwrap_or(1))?,
         item_id: *ids.get(name).ok_or("unknown item")?,
-        added: Vec::new(),
+        added,
         removed: Vec::new(),
     })
 }
 
-fn initial_inventory(scenario: &Value, ids: &HashMap<String, i32>) -> Result<InventoryState> {
+fn initial_inventory(
+    scenario: &Value,
+    ids: &HashMap<String, i32>,
+    lookups: &RegistryLookups,
+) -> Result<InventoryState> {
     let mut inventory = InventoryState::default();
     for spec in scenario["inventory"].as_array().into_iter().flatten() {
         inventory.player_slots[9 + spec["slot"].as_u64().ok_or("slot")? as usize] =
-            stack(ids, spec)?;
+            stack(ids, lookups, spec)?;
     }
     for spec in scenario["hotbar"].as_array().into_iter().flatten() {
         inventory.player_slots[36 + spec["slot"].as_u64().ok_or("slot")? as usize] =
-            stack(ids, spec)?;
+            stack(ids, lookups, spec)?;
     }
     for spec in scenario["armor"].as_array().into_iter().flatten() {
         // Armor slots 0 to 3 are feet, legs, chest, head: menu slots 8 down to 5.
         inventory.player_slots[8 - spec["slot"].as_u64().ok_or("slot")? as usize] =
-            stack(ids, spec)?;
+            stack(ids, lookups, spec)?;
     }
     if scenario["offhand"].is_object() {
-        inventory.player_slots[45] = stack(ids, &scenario["offhand"])?;
+        inventory.player_slots[45] = stack(ids, lookups, &scenario["offhand"])?;
     }
     Ok(inventory)
 }
 
+fn lookups(path: &Path) -> Result<RegistryLookups> {
+    let names: Vec<String> = serde_json::from_slice(&fs::read(path)?)?;
+    let registry = Registry {
+        id: "minecraft:enchantment".into(),
+        entries: names
+            .into_iter()
+            .map(|id| RegistryEntry { id, data: None })
+            .collect(),
+    };
+    Ok(RegistryLookups::from_registries(&[registry], &[])?)
+}
+
 struct Replay<'a> {
     items: &'a ItemRegistry,
+    lookups: &'a RegistryLookups,
     inventory: InventoryState,
     pointer: MenuPointer,
 }
@@ -224,7 +264,13 @@ impl Replay<'_> {
         }
         let mut sent = Vec::new();
         for op in ops {
-            let click = build_click(&mut self.inventory, self.items, Some(layout), &op, hashed_slot);
+            let click = build_click(
+                &mut self.inventory,
+                self.items,
+                Some(layout),
+                &op,
+                &|slot| hashed_slot(slot, &self.lookups),
+            );
             sent.push(Sent::Click(click));
         }
         if ui["close"].as_str() == Some(KEY_ESCAPE_CLOSE) {
@@ -304,7 +350,12 @@ fn first_click_state(trace: &Value) -> Option<i32> {
     None
 }
 
-fn replay(name: &str, items: &ItemRegistry, ids: &HashMap<String, i32>) -> Result<bool> {
+fn replay(
+    name: &str,
+    items: &ItemRegistry,
+    lookups: &RegistryLookups,
+    ids: &HashMap<String, i32>,
+) -> Result<bool> {
     let scenario: Value = serde_json::from_slice(&fs::read(
         dir("scenarios").join(format!("{name}.json")),
     )?)?;
@@ -315,7 +366,8 @@ fn replay(name: &str, items: &ItemRegistry, ids: &HashMap<String, i32>) -> Resul
     )?;
     let mut replay = Replay {
         items,
-        inventory: initial_inventory(&scenario, ids)?,
+        lookups,
+        inventory: initial_inventory(&scenario, ids, lookups)?,
         pointer: MenuPointer::new(),
     };
     if let Some(state) = first_click_state(&trace) {
@@ -362,6 +414,7 @@ fn inventory_and_container_clicks_match_the_real_client() -> Result {
         return Err(format!("{} has no traces; record them with tools/oracle-1211", traces.display()).into());
     }
     let (items, ids) = registry(&traces.join("items.json"))?;
+    let lookups = lookups(&traces.join("enchantments.json"))?;
     let mut names: Vec<String> = fs::read_dir(dir("scenarios"))?
         .filter_map(|e| e.ok())
         .filter_map(|e| e.file_name().to_str().map(str::to_owned))
@@ -371,7 +424,7 @@ fn inventory_and_container_clicks_match_the_real_client() -> Result {
     let mut failures = Vec::new();
     let mut matched = 0;
     for name in &names {
-        match replay(name, &items, &ids) {
+        match replay(name, &items, &lookups, &ids) {
             Ok(true) => matched += 1,
             Ok(false) => println!("skipped (menu rules not modelled): {name}"),
             Err(error) => failures.push(error.to_string()),

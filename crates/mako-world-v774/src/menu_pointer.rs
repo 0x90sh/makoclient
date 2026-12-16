@@ -249,14 +249,14 @@ impl MenuPointer {
     }
 }
 
-pub fn hashed_slot(slot: &Slot) -> Option<HashedSlot> {
+pub fn hashed_slot(slot: &Slot, lookups: &crate::registry::RegistryLookups) -> Option<HashedSlot> {
     if slot.is_empty() {
         return None;
     }
     Some(HashedSlot {
         item_id: slot.item_id,
         item_count: slot.count,
-        components: Vec::new(),
+        components: crate::component_hash::slot_components(slot, lookups),
         remove_components: Vec::new(),
     })
 }
@@ -270,7 +270,7 @@ pub fn build_click(
     items: &ItemRegistry,
     layout: Option<Layout>,
     op: &ClickOp,
-    hash: fn(&Slot) -> Option<HashedSlot>,
+    hash: &dyn Fn(&Slot) -> Option<HashedSlot>,
 ) -> ContainerClick {
     let (container_id, state_id) = inventory
         .open_container
