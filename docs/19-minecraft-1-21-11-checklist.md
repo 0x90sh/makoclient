@@ -92,7 +92,7 @@ Update the score when a row changes.
 | --- | --- | --- | --- |
 | Track spawn, move, look, teleport, destroy | ✅ | | |
 | Interpolated movement | 🟡 | | |
-| Player model: classic and slim (slim is drawn on the wide model), outer layers | 🟡 | | |
+| Player model: classic and slim (slim is drawn on the wide model), outer layers | 🟡 | visual: oracle mannequin with the default Alex skin, standing, against our default-skin player (scenario 12 frame d, run 49911160568, lavapipe): 2.89 % mean diff, 6.38 % pixels off, mostly the missing ground shadow. Crouching, swimming, outer layers on a downloaded skin and the classic model are not compared | |
 | Skins and capes | 🟡 | | |
 | Name tags (players, custom-named mobs, armour stands; team colour and visibility; below-name line; no crosshair-only mob names, ASCII glyphs only) | 🟡 | | |
 | Player list (add, remove, update, display name, listed) | 🟡 | | |
@@ -100,7 +100,7 @@ Update the score when a row changes.
 | First person hand and held item | ✅ | | |
 | Fire on burning entities (flame layers from the hitbox, lit model, alternating fire textures, immune types skipped; not yet: invisible or baby entities, third-person view) and the first-person fire overlay (burning flag from the server, fire resistance does not hide it, F1 does not hide it, animation timing from the pack) | 🟡 | unit tests (layer maths, overlay flag) | |
 | View bobbing (walk phase, amount easing, hand and camera, option off); not yet: equip dip, eat and block poses, hand sway | 🟡 | unit tests (phase, amount, peak offsets) | |
-| Mob models | 🟡 | visual: oracle scenario 12 (run 49911160568, our side with lavapipe), 20 mobs in four frames. Region diff 6.1 to 8.3 % mean, 11.5 to 15.7 % pixels off. Drawn and close: pig, spider, creeper, enderman, sheep, cow, chicken, witch. Wrong: villager (no profession or biome clothes), iron golem (arms and pose), chicken legs. Missing: wither skeleton, husk, slime, armour stand, mannequin (no model yet), so armour on mobs and players is not compared | |
+| Mob models | 🟡 | visual: oracle scenario 12 (run 49911160568, our side with lavapipe), 20 mobs in four frames. Region diff 6.1 to 8.3 % mean, 11.5 to 15.7 % pixels off. Drawn and close: pig, spider, creeper, enderman, sheep, cow, chicken, witch. Wrong: villager (no profession or biome clothes), iron golem (arms and pose), chicken legs. No entity ground shadows at all. Missing: wither skeleton, husk, slime, armour stand, mannequin (no model yet), so armour on mobs and players is not compared | |
 | Objects: dropped items, XP orbs, arrows, item frames, paintings | 🟡 | | |
 | Entity metadata parsed into per-entity state | 🟡 | | |
 | Arm swing and hurt flash on others | 🟡 | | |
