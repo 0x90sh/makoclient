@@ -253,7 +253,11 @@ impl BitmapFont {
         // invisible spacers.
         let Ok(point) = u16::try_from(u32::from(c)) else {
             let mut halves = [0u16; 2];
-            return if c.encode_utf16(&mut halves).iter().all(|&h| unicode.sizes().is_blank(h)) {
+            return if c
+                .encode_utf16(&mut halves)
+                .iter()
+                .all(|&h| unicode.sizes().is_blank(h))
+            {
                 Glyph::Empty
             } else {
                 Glyph::Sheet(b'?')
