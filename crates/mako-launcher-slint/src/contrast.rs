@@ -13,10 +13,10 @@ use slint::{ComponentHandle, Rgba8Pixel, SharedPixelBuffer};
 use crate::ui::{AppWindow, ThemeArt};
 
 pub use mako_mods::picture_contrast::{
-    Area, DARK_MUTED, Grid, LIGHT_MUTED, MIN_CONTRAST, Pick, contrast, luminance, luminance_of,
+    Area, Grid, LIGHT_MUTED, MIN_CONTRAST, Pick, contrast, luminance, luminance_of,
 };
 #[cfg(test)]
-use mako_mods::picture_contrast::{decode, encode, veiled};
+use mako_mods::picture_contrast::{DARK_MUTED, decode, encode, veiled};
 
 /// How dark the glass under the top bar is over a picture (black, blended in sRGB). Must match
 /// `ThemeArt.bar-glass` in `ui/theme.slint`.
