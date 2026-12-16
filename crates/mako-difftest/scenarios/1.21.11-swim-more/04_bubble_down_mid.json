@@ -109,7 +109,7 @@
    ],
    "to": [
     0,
-    9,
+    15,
     0
    ],
    "state": "minecraft:bubble_column[drag=true]"

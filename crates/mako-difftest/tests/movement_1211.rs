@@ -4,11 +4,11 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use mako_physics_v774::{
-    Aabb, BlockKind, BlockPhysics, CollisionWorld, EntityUse, Input, InteractionPacket, Interactor,
-    ItemCooldowns, ItemUser, MAIN_HAND, MovePacket, OFF_HAND, PickTarget, Player, Pose, Pusher,
-    SentState, SpinTarget, StairShape, TRIDENT_MIN_HOLD_TICKS, TickOutput, UseAction, UseContext,
-    UseEffects, UseKey, attack_knocks_back, entity_hit_point, movement_flags, pick_entity,
-    raycast_pick_block, shield_blocks, view_vector,
+    Aabb, BlockKind, BlockPhysics, CollisionWorld, EntityUse, FluidState, Input, InteractionPacket,
+    Interactor, ItemCooldowns, ItemUser, MAIN_HAND, MovePacket, OFF_HAND, PickTarget, Player, Pose,
+    Pusher, SentState, SpinTarget, StairShape, TRIDENT_MIN_HOLD_TICKS, TickOutput, UseAction,
+    UseContext, UseEffects, UseKey, attack_knocks_back, entity_hit_point, movement_flags,
+    pick_entity, raycast_pick_block, shield_blocks, view_vector,
 };
 use mako_protocol::Packet;
 use mako_protocol::v774::entities::serverbound::Interact;
@@ -24,7 +24,7 @@ const TRACE_HINT: &str = "record it with tools/oracle-1211 (see docs/17-minecraf
 /// delay, off hand, blocked and unblocked hits, axe cooldown), right clicks on entities, and
 /// entity pushing, elytra gliding with firework rockets, Riptide tridents, and swimming and
 /// crawling.
-const SETS: [&str; 13] = [
+const SETS: [&str; 15] = [
     "1.21.11",
     "1.21.11-combat",
     "1.21.11-use",
@@ -35,6 +35,8 @@ const SETS: [&str; 13] = [
     "1.21.11-elytra",
     "1.21.11-riptide",
     "1.21.11-swim",
+    "1.21.11-swim-more",
+    "1.21.11-flow",
     "1.21.11-poses",
     "1.21.11-climb",
     "1.21.11-stairs",
@@ -95,6 +97,12 @@ fn physics_of(state: &str) -> Result<BlockPhysics> {
         "air" => BlockPhysics::AIR,
         "stone" => BlockPhysics::SOLID,
         "water" => kind(BlockKind::Water),
+        "bubble_column" => kind(if prop("drag") == Some("true") {
+            BlockKind::BubbleColumnDown
+        } else {
+            BlockKind::BubbleColumnUp
+        }),
+        "magma_block" => BlockPhysics::SOLID,
         "lava" => kind(BlockKind::Lava),
         "cobweb" => kind(BlockKind::Cobweb),
         "ladder" => kind(match prop("facing") {
@@ -135,11 +143,33 @@ fn physics_of(state: &str) -> Result<BlockPhysics> {
 
 struct GridWorld {
     blocks: HashMap<(i32, i32, i32), BlockPhysics>,
+    fluids: HashMap<(i32, i32, i32), FluidState>,
+}
+
+/// The water in a block state string: its `level` for `water`, a source for a bubble column.
+fn fluid_of(state: &str) -> FluidState {
+    let short = state.strip_prefix("minecraft:").unwrap_or(state);
+    match short.split_once('[') {
+        Some(("water", props)) => {
+            let level = props
+                .trim_end_matches(']')
+                .split(',')
+                .filter_map(|p| p.split_once('='))
+                .find(|(k, _)| *k == "level")
+                .and_then(|(_, v)| v.parse().ok())
+                .unwrap_or(0);
+            FluidState::from_level(level)
+        }
+        None if short == "water" => FluidState::SOURCE,
+        _ if short.starts_with("bubble_column") => FluidState::SOURCE,
+        _ => FluidState::NONE,
+    }
 }
 
 impl GridWorld {
     fn from_scenario(scenario: &Value) -> Result<Self> {
         let mut blocks = HashMap::new();
+        let mut fluids = HashMap::new();
         for b in scenario["blocks"].as_array().ok_or("blocks")? {
             let corner = |key: &str| -> Result<[i32; 3]> {
                 let list = b[key].as_array().ok_or("corner")?;
@@ -147,15 +177,17 @@ impl GridWorld {
             };
             let (from, to) = (corner("from")?, corner("to")?);
             let physics = physics_of(b["state"].as_str().ok_or("state")?)?;
+            let fluid = fluid_of(b["state"].as_str().ok_or("state")?);
             for x in from[0].min(to[0])..=from[0].max(to[0]) {
                 for y in from[1].min(to[1])..=from[1].max(to[1]) {
                     for z in from[2].min(to[2])..=from[2].max(to[2]) {
                         blocks.insert((x, y, z), physics);
+                        fluids.insert((x, y, z), fluid);
                     }
                 }
             }
         }
-        Ok(Self { blocks })
+        Ok(Self { blocks, fluids })
     }
 }
 
@@ -169,6 +201,13 @@ impl CollisionWorld for GridWorld {
 
     fn block_boxes(&self, x: i32, y: i32, z: i32, out: &mut Vec<mako_physics_v774::Aabb>) {
         mako_physics_v774::collision::push_block_boxes(self.block_physics(x, y, z), x, y, z, out);
+    }
+
+    fn fluid_state(&self, x: i32, y: i32, z: i32) -> FluidState {
+        self.fluids
+            .get(&(x, y, z))
+            .copied()
+            .unwrap_or(FluidState::NONE)
     }
 
     fn is_loaded(&self, chunk_x: i32, chunk_z: i32) -> bool {
