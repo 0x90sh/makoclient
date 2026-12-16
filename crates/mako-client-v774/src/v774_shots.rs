@@ -837,6 +837,51 @@ impl Shots {
             ("bossbar", _) => self.bossbar(line, &words, &mut out)?,
             ("scoreboard", _) => self.scoreboard(line, &words, entity_id, &mut out)?,
             ("team", _) => self.team(line, &words, &mut out)?,
+            ("summon", _) => {
+                let kind = *self
+                    .names
+                    .entity_types
+                    .get(word(1))
+                    .with_context(|| format!("no entity type {}", word(1)))?;
+                let coord = |i: usize| -> Result<f64> {
+                    word(i)
+                        .parse()
+                        .with_context(|| format!("summon needs a number at {i}"))
+                };
+                let position = [coord(2)?, coord(3)?, coord(4)?];
+                // Rotation:[yaw,pitch] in the NBT after the position.
+                let (mut yaw, mut pitch) = (0.0f32, 0.0f32);
+                if let Some(at) = line.find("Rotation:[") {
+                    let inner = line[at + 10..].split(']').next().unwrap_or("");
+                    let mut angles = inner
+                        .split(',')
+                        .filter_map(|a| a.trim().trim_end_matches('f').parse::<f32>().ok());
+                    yaw = angles.next().unwrap_or(0.0);
+                    pitch = angles.next().unwrap_or(0.0);
+                }
+                let angle = |degrees: f32| (degrees / 360.0 * 256.0).round() as i32 as i8;
+                let entity_id = 1000 + self.spawned.len() as i32;
+                self.spawned.push(entity_id);
+                out.push(PlayEvent::SpawnEntity(entity_cb::SpawnEntity {
+                    entity_id,
+                    uuid: 0x5a17_0000_0000_0000_0000_0000_0000_0000 + entity_id as u128,
+                    kind,
+                    position,
+                    velocity: mako_protocol::v774::entities::LpVec3([0.0; 3]),
+                    pitch: angle(pitch),
+                    yaw: angle(yaw),
+                    head_yaw: angle(yaw),
+                    data: 0,
+                }));
+            }
+            // `tp @e[type=!player] ...` and `kill`: take away what `summon` made.
+            ("kill", _) | ("tp", _) => {
+                if !self.spawned.is_empty() {
+                    out.push(PlayEvent::RemoveEntities(entity_cb::RemoveEntities {
+                        entity_ids: std::mem::take(&mut self.spawned),
+                    }));
+                }
+            }
             _ => bail!("not supported by the shot harness"),
         }
         Ok(out)
