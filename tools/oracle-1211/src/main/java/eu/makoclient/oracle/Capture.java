@@ -88,8 +88,8 @@ public final class Capture {
 		Map<String, Object> s = new LinkedHashMap<>();
 		s.put("id", String.valueOf(call(sound, "getIdentifier", "getLocation")));
 		s.put("source", sound.getSource().getName());
-		s.put("volume", Integer.toHexString(Float.floatToRawIntBits(sound.getVolume())));
-		s.put("pitch", Integer.toHexString(Float.floatToRawIntBits(sound.getPitch())));
+		s.put("volume", bits(rawFloat(sound, "volume")));
+		s.put("pitch", bits(rawFloat(sound, "pitch")));
 		s.put("x", Long.toHexString(Double.doubleToRawLongBits(sound.getX())));
 		s.put("y", Long.toHexString(Double.doubleToRawLongBits(sound.getY())));
 		s.put("z", Long.toHexString(Double.doubleToRawLongBits(sound.getZ())));
@@ -163,6 +163,20 @@ public final class Capture {
 
 	private static String bits(float value) {
 		return Integer.toHexString(Float.floatToRawIntBits(value));
+	}
+
+	/** The instance's own volume or pitch: the getters multiply by the not yet resolved sound entry. */
+	private static float rawFloat(Object target, String field) {
+		for (Class<?> type = target.getClass(); type != null; type = type.getSuperclass()) {
+			try {
+				Field f = type.getDeclaredField(field);
+				f.setAccessible(true);
+				return f.getFloat(target);
+			} catch (ReflectiveOperationException e) {
+				// look in the parent class
+			}
+		}
+		throw new IllegalStateException("no float field " + field + " on " + target.getClass());
 	}
 
 	private static Object call(Object target, String... names) {
