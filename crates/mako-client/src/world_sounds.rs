@@ -91,6 +91,11 @@ pub fn global_effect(id: i32) -> Option<Effect> {
     }
 }
 
+pub fn record_title_key(item: i32) -> Option<String> {
+    let event = record_event(item)?;
+    Some(format!("item.{event}.desc").replacen("records.", "record.", 1))
+}
+
 pub fn record_event(item: i32) -> Option<&'static str> {
     let index = usize::try_from(item.checked_sub(RECORD_FIRST)?).ok()?;
     RECORDS.get(index).copied()

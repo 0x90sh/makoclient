@@ -2869,6 +2869,11 @@ impl App {
                 // check the fall that follows (AstralMC's join check rides you on an item).
                 self.sim.player.set_position(top[0], top[1], top[2]);
             }
+            if self.vehicle.is_none() && next.is_some() && !changes.respawned {
+                let key = self.game_options.keys.get(Action::Sneak).name();
+                let json = format!("{{\"translate\":\"mount.onboard\",\"with\":[\"{key}\"]}}");
+                self.hud.server_ui.action_bar.set(&json, &self.lang);
+            }
             self.vehicle = next;
         }
         if self
