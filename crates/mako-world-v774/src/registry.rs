@@ -670,6 +670,18 @@ impl ItemRegistry {
     pub fn item_count(&self) -> usize {
         self.items.len()
     }
+
+    /// The item an item leaves behind when it is used up in a recipe (a
+    /// bucket for milk, a bowl for stew), from its `use_remainder` component.
+    pub fn use_remainder(&self, index: u16) -> Option<u16> {
+        let name = self
+            .item(index)?
+            .components
+            .get("minecraft:use_remainder")?
+            .get("id")?
+            .as_str()?;
+        self.index(name)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -1306,6 +1318,27 @@ mod tests {
             ReportNames::from_registries_report(gap, &[REGISTRY_ITEM]),
             Err(RegistryError::ProtocolIdOutOfRange(4))
         ));
+    }
+
+    #[test]
+    fn use_remainder_names_the_item_left_behind() {
+        let reg = ItemRegistry::from_items_report(
+            br#"{
+                "minecraft:bucket": {},
+                "minecraft:milk_bucket": {"components": {"minecraft:use_remainder": {"count": 1, "id": "minecraft:bucket"}}},
+                "minecraft:lost": {"components": {"minecraft:use_remainder": {"id": "minecraft:nothing"}}},
+                "minecraft:stick": {}
+            }"#,
+        )
+        .unwrap();
+        let id = |name| reg.index(name).unwrap();
+        assert_eq!(
+            reg.use_remainder(id("minecraft:milk_bucket")),
+            Some(id("minecraft:bucket"))
+        );
+        assert_eq!(reg.use_remainder(id("minecraft:stick")), None);
+        assert_eq!(reg.use_remainder(id("minecraft:lost")), None);
+        assert_eq!(reg.use_remainder(999), None);
     }
 
     #[test]

@@ -115,7 +115,7 @@ Update the score when a row changes.
 | Player inventory screen (armour, off hand, 2x2 crafting) | 🟡 | | |
 | Containers: chest, ender chest, hopper, furnace, anvil, enchanting, brewing, smithing (all 1.21.11 menu layouts drawn from the player's jar; loom patterns, map previews, lectern and trading missing; singleplayer chests and barrels) | 🟡 | | |
 | Click modes (pick up, place, shift-click, number keys, drag, double click) | 🟡 | | |
-| Crafting (2x2 and table, recipe results) | 🟡 | | |
+| Crafting (2x2 and table; shaped, mirrored, shapeless, transmute; result click, shift-click maximum, bucket remainders; special recipes and decorated pots missing) | 🟡 | unit test | |
 | Recipe book | ⬜ | | |
 | Item tooltips (name, enchantments, lore, components) | 🟡 | | |
 | Creative inventory (search, but no vanilla tabs) | 🟡 | | |

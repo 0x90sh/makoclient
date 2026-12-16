@@ -250,4 +250,52 @@ mod tests {
         hand.fill(&scene(Some("minecraft:chest")), 60, |_| None, &mut mesh);
         assert_eq!(mesh.quad_count(), 12);
     }
+
+    #[test]
+    fn a_new_held_item_bakes_once_and_reuploads_when_swapped_back() {
+        let mut hand = Hand::default();
+        let mut mesh = EntityMeshV774::default();
+        let mut bakes = 0;
+        for item in [
+            "minecraft:stick",
+            "minecraft:bow",
+            "minecraft:stick",
+            "minecraft:stick",
+        ] {
+            hand.fill(
+                &scene(Some(item)),
+                60,
+                |_| {
+                    bakes += 1;
+                    Some(sprite())
+                },
+                &mut mesh,
+            );
+        }
+        assert_eq!(bakes, 2);
+    }
+
+    #[test]
+    fn a_skin_change_neither_bakes_nor_uploads_the_held_item() {
+        let mut hand = Hand::default();
+        let mut mesh = EntityMeshV774::default();
+        hand.fill(
+            &scene(Some("minecraft:stick")),
+            60,
+            |_| Some(sprite()),
+            &mut mesh,
+        );
+        let mut other = scene(Some("minecraft:stick"));
+        other.skin = (9, SkinModel::Slim);
+        let again = hand.fill(&other, 60, |_| panic!("cached"), &mut mesh);
+        assert!(again.is_none());
+        // Without an item the new skin slot is used and nothing is baked.
+        let mut bare = scene(None);
+        bare.skin = (9, SkinModel::Slim);
+        assert!(
+            hand.fill(&bare, 60, |_| panic!("nothing"), &mut mesh)
+                .is_none()
+        );
+        assert_eq!(mesh.quad_count(), 12);
+    }
 }

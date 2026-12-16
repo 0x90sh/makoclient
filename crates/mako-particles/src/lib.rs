@@ -8,7 +8,7 @@ use mako_render::{ParticleBatch, ParticleInstance};
 use mako_world::{BlockState, Column, ColumnPos, SECTIONS_PER_COLUMN, WORLD_HEIGHT, World};
 
 pub use effects::{
-    ambient, break_block, critical_wave, death_puff, explosion, hit_block, item_crack,
+    ambient, break_block, critical_wave, death_puff, explosion, hit_block, item_crack, note,
     potion_swirl, rain_splashes, sprint_dust, thrown_impact, water_entry, world_effect,
 };
 pub use rng::Rng;

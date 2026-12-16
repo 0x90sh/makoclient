@@ -108,7 +108,7 @@ enum NetMessage {
     Closed(String),
 }
 
-struct Assets {
+pub(crate) struct Assets {
     registry: BlockRegistry,
     physics: BlockPhysicsTable,
     items: ItemRegistry,
@@ -126,7 +126,7 @@ struct Assets {
     fire: Option<entities::FireAnimation>,
 }
 
-struct Net {
+pub(crate) struct Net {
     rx: Receiver<NetMessage>,
     sender: PlaySender,
 }
@@ -137,6 +137,16 @@ struct Net {
 pub enum Start {
     Connect(Target),
     Singleplayer(Target),
+    /// Joined already: the title screen connected on a worker thread.
+    Connected(Target, Net),
+}
+
+/// Why a game hosted by the title screen wants to end.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Exit {
+    /// Back to the title screen, with the disconnect reason to show.
+    Menu(Option<String>),
+    Quit,
 }
 
 struct Gfx {
@@ -144,7 +154,7 @@ struct Gfx {
     renderer: Renderer,
 }
 
-struct Game {
+pub(crate) struct Game {
     target_name: String,
     net: Option<Net>,
     player: Target,
@@ -214,6 +224,9 @@ struct Game {
     last_input: Instant,
     /// The locale the menus and chat translations were loaded for.
     loaded_locale: String,
+    /// Hosted by the title screen: ending returns there instead of closing.
+    shell: bool,
+    exit: Option<Exit>,
     /// The MAKO_FRAME_STATS harness, shared with the 1.8.9 path. None in normal play.
     frame_stats: Option<FrameStats>,
     /// True once the measured world has loaded and the clock was restarted.
@@ -221,120 +234,134 @@ struct Game {
 }
 
 pub fn run(start: Start, freecam: bool) -> Result<()> {
-    let assets = load_assets()?;
-    let options = GameOptions::load(crate::app::options_path().as_deref());
-    let (net, player, target_name, worlds) = match start {
-        Start::Connect(target) => {
-            let net = connect(&target, &options)?;
-            let name = format!("{}:{}", target.host, target.port);
-            (Some(net), target, name, None)
-        }
-        Start::Singleplayer(player) => (
-            None,
-            player,
-            "Singleplayer".to_string(),
-            Some(WorldScreen::new(crate::v774_host::saves())),
-        ),
-    };
-    let singleplayer = worlds.is_some();
-    // The Tab List, Scoreboard, Boss Bar and Nametag mods restyle the server
-    // HUD only when the player turned them on; the defaults are vanilla.
-    let mods = crate::mods::Mods::load(crate::mods::mods_path(
-        player.session.as_ref().map(|session| session.uuid.as_str()),
-        &player.name,
-    ));
-    let ui_style = mods.ui;
-    let tag_style = mods.nametag.map(|tag| tag.style).unwrap_or_default();
-    let mod_hud = ModHud::new(mods, Instant::now());
+    let mut game = Game::new(start, freecam, load_assets()?)?;
     let event_loop = EventLoop::new()?;
     event_loop.set_control_flow(ControlFlow::Poll);
-    let mut assets = assets;
-    let mut language = std::mem::take(&mut assets.language);
-    let locale = v774_settings::locale(&options);
-    if locale != "en_us" {
-        language = crate::v774_options::load_translations(&locale);
-    }
-    let mut pause = Pause::new(singleplayer);
-    pause.set_language(language.clone());
-    let terrain = terrain_settings(&options);
-    if !terrain.fancy {
-        assets.tiles = assets.models.tile_table(&assets.atlas, false);
-    }
-    let sent_information = net
-        .as_ref()
-        .map(|_| v774_settings::client_information(&options));
-    let mut game = Game {
-        target_name,
-        net,
-        player,
-        singleplayer,
-        hosted: None,
-        worlds,
-        assets,
-        world: World::new(Dimension::OVERWORLD),
-        mesher: MesherV774::with_settings(terrain),
-        dirty: DirtyQueue::default(),
-        camera: Camera::new(Vec3::new(0.0, 100.0, 0.0), 0.0, 0.0),
-        controls: Controls::new(&options),
-        options,
-        pause,
-        hud_hidden: false,
-        fov_scale: 1.0,
-        screenshot_pending: false,
-        day: DayClock::default(),
-        flat_world: false,
-        grabbed: false,
-        last_frame: Instant::now(),
-        gfx: None,
-        failure: None,
-        render_distance: DEFAULT_RENDER_DISTANCE,
-        freecam,
-        local: LocalPlayer::new(),
-        outgoing: Vec::new(),
-        hud: Hud::default(),
-        chat: ChatOverlay::new(language),
-        ctrl: false,
-        shift: false,
-        death: Death::default(),
-        cursor: (0.0, 0.0),
-        entities: EntitiesV774Client::default(),
-        inventory_open: false,
-        creative: None,
-        containers: ContainerScreen::new(),
-        sounds: Sounds::start(),
-        chime: Chime::default(),
-        level_events: LevelEvents::new(particle_seed()),
-        music: Music::new(particle_seed()),
-        own_break: None,
-        hit_ticks: 0,
-        debug: DebugScreen::default(),
-        hand: Hand::default(),
-        effects: Effects::new(particle_seed()),
-        particles: BlockParticles::new(particle_seed()),
-        particle_clock: 0.0,
-        fire_clock: 0.0,
-        weather: Weather::default(),
-        server_hud: ServerHud::default(),
-        ui_style,
-        mod_hud,
-        tag_style,
-        server_distance: DEFAULT_RENDER_DISTANCE,
-        sent_information,
-        terrain,
-        limiter: FrameLimiter::default(),
-        window_activity: WindowActivity::default(),
-        last_input: Instant::now(),
-        loaded_locale: locale,
-        frame_stats: FrameStats::from_env(),
-        stats_live: false,
-    };
-    game.chat
-        .set_look(crate::v774_chat::ChatLook::from_options(&game.options));
-    game.sounds.set_volumes(&game.options);
     event_loop.run_app(&mut game)?;
     match game.failure {
         Some(error) => Err(error),
         None => Ok(()),
+    }
+}
+
+impl Game {
+    /// Builds the game state for a start; the window and renderer come later
+    /// in `resumed`.
+    fn new(start: Start, freecam: bool, assets: Assets) -> Result<Self> {
+        let options = GameOptions::load(crate::app::options_path().as_deref());
+        let (net, player, target_name, worlds) = match start {
+            Start::Connect(target) => {
+                let net = connect(&target, &options)?;
+                let name = format!("{}:{}", target.host, target.port);
+                (Some(net), target, name, None)
+            }
+            Start::Connected(target, net) => {
+                let name = format!("{}:{}", target.host, target.port);
+                (Some(net), target, name, None)
+            }
+            Start::Singleplayer(player) => (
+                None,
+                player,
+                "Singleplayer".to_string(),
+                Some(WorldScreen::new(crate::v774_host::saves())),
+            ),
+        };
+        let singleplayer = worlds.is_some();
+        // The Tab List, Scoreboard, Boss Bar and Nametag mods restyle the server
+        // HUD only when the player turned them on; the defaults are vanilla.
+        let mods = crate::mods::Mods::load(crate::mods::mods_path(
+            player.session.as_ref().map(|session| session.uuid.as_str()),
+            &player.name,
+        ));
+        let ui_style = mods.ui;
+        let tag_style = mods.nametag.map(|tag| tag.style).unwrap_or_default();
+        let mod_hud = ModHud::new(mods, Instant::now());
+        let mut assets = assets;
+        let mut language = std::mem::take(&mut assets.language);
+        let locale = v774_settings::locale(&options);
+        if locale != "en_us" {
+            language = crate::v774_options::load_translations(&locale);
+        }
+        let mut pause = Pause::new(singleplayer);
+        pause.set_language(language.clone());
+        let terrain = terrain_settings(&options);
+        if !terrain.fancy {
+            assets.tiles = assets.models.tile_table(&assets.atlas, false);
+        }
+        let sent_information = net
+            .as_ref()
+            .map(|_| v774_settings::client_information(&options));
+        let mut game = Game {
+            target_name,
+            net,
+            player,
+            singleplayer,
+            hosted: None,
+            worlds,
+            assets,
+            world: World::new(Dimension::OVERWORLD),
+            mesher: MesherV774::with_settings(terrain),
+            dirty: DirtyQueue::default(),
+            camera: Camera::new(Vec3::new(0.0, 100.0, 0.0), 0.0, 0.0),
+            controls: Controls::new(&options),
+            options,
+            pause,
+            hud_hidden: false,
+            fov_scale: 1.0,
+            screenshot_pending: false,
+            day: DayClock::default(),
+            flat_world: false,
+            grabbed: false,
+            last_frame: Instant::now(),
+            gfx: None,
+            failure: None,
+            render_distance: DEFAULT_RENDER_DISTANCE,
+            freecam,
+            local: LocalPlayer::new(),
+            outgoing: Vec::new(),
+            hud: Hud::default(),
+            chat: ChatOverlay::new(language),
+            ctrl: false,
+            shift: false,
+            death: Death::default(),
+            cursor: (0.0, 0.0),
+            entities: EntitiesV774Client::default(),
+            inventory_open: false,
+            creative: None,
+            containers: ContainerScreen::new(),
+            sounds: Sounds::start(),
+            chime: Chime::default(),
+            level_events: LevelEvents::new(particle_seed()),
+            music: Music::new(particle_seed()),
+            own_break: None,
+            hit_ticks: 0,
+            debug: DebugScreen::default(),
+            hand: Hand::default(),
+            effects: Effects::new(particle_seed()),
+            particles: BlockParticles::new(particle_seed()),
+            particle_clock: 0.0,
+            fire_clock: 0.0,
+            weather: Weather::default(),
+            server_hud: ServerHud::default(),
+            ui_style,
+            mod_hud,
+            tag_style,
+            server_distance: DEFAULT_RENDER_DISTANCE,
+            sent_information,
+            terrain,
+            limiter: FrameLimiter::default(),
+            window_activity: WindowActivity::default(),
+            last_input: Instant::now(),
+            loaded_locale: locale,
+            frame_stats: FrameStats::from_env(),
+            stats_live: false,
+            shell: false,
+            exit: None,
+        };
+        game.chat
+            .set_look(crate::v774_chat::ChatLook::from_options(&game.options));
+        game.sounds.set_volumes(&game.options);
+        Ok(game)
     }
 }
 
@@ -353,7 +380,15 @@ fn terrain_settings(options: &GameOptions) -> TerrainSettings {
     }
 }
 
-fn connect(target: &Target, game_options: &GameOptions) -> Result<Net> {
+/// Joins with the saved options; used off the main thread by the title screen.
+pub(crate) fn connect_saved(target: &Target) -> Result<Net> {
+    connect(
+        target,
+        &GameOptions::load(crate::app::options_path().as_deref()),
+    )
+}
+
+pub(crate) fn connect(target: &Target, game_options: &GameOptions) -> Result<Net> {
     let (mut options, signing) = v774_join::connect_options(target);
     options.client_information = v774_settings::client_information(game_options);
     log::info!("connecting to {}:{}", target.host, target.port);
@@ -370,7 +405,7 @@ fn particle_seed() -> u64 {
         .map_or(1, |elapsed| elapsed.as_nanos() as u64)
 }
 
-fn load_assets() -> Result<Assets> {
+pub(crate) fn load_assets() -> Result<Assets> {
     let dir = MinecraftDir::locate().context("cannot find the Minecraft folder")?;
     let report = dir.blocks_report_path(VERSION_ID).with_context(|| {
         format!("no blocks report for {VERSION_ID}; run the Mojang data generator once")
@@ -591,6 +626,14 @@ impl Game {
                 )
                 .context("cannot create window")?,
         );
+        let mut renderer = self.open_renderer(&window)?;
+        self.install(&mut renderer);
+        Ok(Gfx { window, renderer })
+    }
+
+    /// Opens the GPU on the first backend that starts, with the 1.21.11
+    /// block atlas.
+    fn open_renderer(&self, window: &Arc<Window>) -> Result<Renderer> {
         let size = window.inner_size();
         let mut failure = None;
         let mut opened = None;
@@ -617,7 +660,7 @@ impl Game {
                 surface,
                 (size.width, size.height),
                 self.options.vsync,
-                refresh_millihertz(&window),
+                refresh_millihertz(window),
             )) {
                 Ok(gpu) => {
                     opened = Some(gpu);
@@ -634,7 +677,11 @@ impl Game {
             (None, Some(error)) => return Err(error),
             (None, None) => bail!("no graphics backend is available"),
         };
-        let mut renderer = Renderer::from_opened(gpu, &self.assets.atlas)?;
+        Ok(Renderer::from_opened(gpu, &self.assets.atlas)?)
+    }
+
+    /// Uploads everything the 1.21.11 world, HUD and screens draw with.
+    fn install(&mut self, renderer: &mut Renderer) {
         renderer.set_low_latency(self.options.low_latency);
         if self.frame_stats.is_some() {
             renderer.track_presents();
@@ -646,8 +693,8 @@ impl Game {
             .set_tile_table(self.assets.tiles.clone());
         renderer.set_render_distance(Some(self.render_distance));
         renderer.set_brightness(self.options.gamma);
-        self.assets.sprites.upload(&renderer);
-        self.assets.containers.upload(&renderer);
+        self.assets.sprites.upload(renderer);
+        self.assets.containers.upload(renderer);
         if !renderer.set_particle_sheet(&self.assets.particle_sheet) {
             log::warn!("the particle sheet was rejected, effect particles are hidden");
         }
@@ -695,7 +742,6 @@ impl Game {
                 log::warn!("{LABEL_FONT} is not a 128x128 glyph sheet; name tags stay hidden");
             }
         }
-        Ok(Gfx { window, renderer })
     }
 
     fn set_grab(&mut self, grab: bool) {
@@ -877,8 +923,12 @@ impl Game {
                         }
                         return;
                     }
-                    self.failure = Some(anyhow!("the 1.21.11 connection ended: {reason}"));
-                    event_loop.exit();
+                    if self.shell {
+                        self.exit = Some(Exit::Menu(Some(reason.to_string())));
+                    } else {
+                        self.failure = Some(anyhow!("the 1.21.11 connection ended: {reason}"));
+                        event_loop.exit();
+                    }
                     return;
                 }
                 Err(TryRecvError::Empty) => return,
@@ -887,7 +937,7 @@ impl Game {
                         self.leave_world();
                         return;
                     }
-                    event_loop.exit();
+                    self.finish(event_loop, Exit::Menu(Some("Connection lost".into())));
                     return;
                 }
             }
@@ -1649,8 +1699,10 @@ impl Game {
             } else {
                 gfx.renderer.hand_v774_mut().clear();
             }
-            let size = gfx.window.inner_size();
-            let aspect = size.width as f32 / (size.height.max(1) as f32);
+            // The renderer keeps the size from the last resize event; asking
+            // the window costs a windowing round trip (about 60 us on X11).
+            let (view_width, view_height) = gfx.renderer.size();
+            let aspect = view_width as f32 / (view_height.max(1) as f32);
             let blocks = WorldCollider::new(&self.world, &self.assets.registry)
                 .with_table(&self.assets.physics);
             let local = (self.local.entity_id(), self.local.eye().to_array());
@@ -2335,6 +2387,81 @@ impl Game {
         }
     }
 
+    /// A game shown by the title screen in its window: ending it returns
+    /// there instead of closing the client.
+    pub(crate) fn hosted(start: Start, assets: Assets) -> Result<Self> {
+        let mut game = Self::new(start, false, assets)?;
+        game.shell = true;
+        if let Some(worlds) = &mut game.worlds {
+            worlds.set_back_to_title();
+        }
+        Ok(game)
+    }
+
+    /// Takes over the title screen's window and renderer. On failure the
+    /// renderer goes back unchanged apart from the block atlas attempt.
+    pub(crate) fn attach(
+        &mut self,
+        window: Arc<Window>,
+        mut renderer: Renderer,
+    ) -> std::result::Result<(), Box<(anyhow::Error, Renderer)>> {
+        // The 1.21.11 tile table first, so the atlas swap does not build
+        // (and warn about) a 1.8.9 table that is replaced right away.
+        renderer
+            .world_mut()
+            .set_tile_table(self.assets.tiles.clone());
+        if let Err(error) = renderer.set_block_atlas(&self.assets.atlas) {
+            return Err(Box::new((error.into(), renderer)));
+        }
+        self.install(&mut renderer);
+        self.last_frame = Instant::now();
+        self.gfx = Some(Gfx { window, renderer });
+        Ok(())
+    }
+
+    /// Set once the hosted game wants to end.
+    pub(crate) fn take_exit(&mut self) -> Option<Exit> {
+        self.exit.take()
+    }
+
+    /// Leaves the server or world (a singleplayer world saves while its
+    /// server shuts down) and hands the renderer back with everything the
+    /// 1.21.11 world put in it cleared. The assets are kept for the next join.
+    pub(crate) fn detach(mut self) -> (Option<(Arc<Window>, Renderer)>, Assets) {
+        self.set_grab(false);
+        let net = self.net.take();
+        drop(self.hosted.take());
+        drop(net);
+        self.reset_world(Dimension::OVERWORLD);
+        let gfx = self.gfx.take().map(
+            |Gfx {
+                 window,
+                 mut renderer,
+             }| {
+                renderer.world_mut().forget_tile_table();
+                renderer.entities_mut().clear();
+                renderer.entities_v774_mut().clear();
+                renderer.hand_v774_mut().clear();
+                renderer.set_cracks(&[]);
+                renderer.set_face_cracks(&[]);
+                renderer.set_outline_boxes(&[]);
+                renderer.set_cloud_weather(0.0, 0.0);
+                renderer.set_weather(WeatherView::default());
+                renderer.set_sky_state(SkyState::default());
+                (window, renderer)
+            },
+        );
+        (gfx, self.assets)
+    }
+
+    fn finish(&mut self, event_loop: &ActiveEventLoop, exit: Exit) {
+        if self.shell {
+            self.exit = Some(exit);
+        } else {
+            event_loop.exit();
+        }
+    }
+
     /// Leaves the singleplayer world: the server saves it while shutting down.
     fn leave_world(&mut self) {
         self.set_grab(false);
@@ -2352,14 +2479,18 @@ impl Game {
         self.sounds.stop_all_records();
         self.music.world_changed(&self.sounds);
         self.reset_world(Dimension::OVERWORLD);
-        self.worlds = Some(WorldScreen::new(crate::v774_host::saves()));
+        let mut worlds = WorldScreen::new(crate::v774_host::saves());
+        if self.shell {
+            worlds.set_back_to_title();
+        }
+        self.worlds = Some(worlds);
     }
 
     fn world_action(&mut self, action: WorldAction, event_loop: &ActiveEventLoop) {
         match action {
             WorldAction::None => {}
             WorldAction::Play(folder) => self.enter_world(&folder),
-            WorldAction::Quit => event_loop.exit(),
+            WorldAction::Quit => self.finish(event_loop, Exit::Menu(None)),
         }
     }
 
@@ -2451,8 +2582,8 @@ impl Game {
         match action {
             PauseAction::None => {}
             PauseAction::Resume => self.set_grab(true),
-            PauseAction::Quit if self.singleplayer => self.leave_world(),
-            PauseAction::Quit => event_loop.exit(),
+            PauseAction::Quit if self.singleplayer && !self.shell => self.leave_world(),
+            PauseAction::Quit => self.finish(event_loop, Exit::Menu(None)),
             PauseAction::Options { save } => self.apply_options(save),
         }
     }
@@ -2632,7 +2763,7 @@ impl ApplicationHandler for Game {
             self.last_input = Instant::now();
         }
         match event {
-            WindowEvent::CloseRequested => event_loop.exit(),
+            WindowEvent::CloseRequested => self.finish(event_loop, Exit::Quit),
             WindowEvent::Resized(size) => {
                 if let Some(gfx) = &mut self.gfx {
                     gfx.renderer.resize(size.width, size.height);

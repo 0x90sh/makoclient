@@ -20,7 +20,7 @@ const SHADE_TOP: f32 = 1.0;
 const SHADE_LEFT: f32 = 0.8;
 const SHADE_RIGHT: f32 = 0.6;
 
-type Reader = Box<dyn FnMut(&str) -> Option<Vec<u8>>>;
+type Reader = Box<dyn FnMut(&str) -> Option<Vec<u8>> + Send>;
 
 /// A cube face as a parallelogram on the icon: `origin + s * u + t * v`.
 struct Quad {
@@ -422,11 +422,14 @@ pub struct ItemIcons {
 }
 
 impl ItemIcons {
-    pub fn new(read: impl FnMut(&str) -> Option<Vec<u8>> + 'static) -> Self {
+    pub fn new(read: impl FnMut(&str) -> Option<Vec<u8>> + Send + 'static) -> Self {
         Self::with_capacity(read, ICON_SLOTS)
     }
 
-    fn with_capacity(read: impl FnMut(&str) -> Option<Vec<u8>> + 'static, slots: u16) -> Self {
+    fn with_capacity(
+        read: impl FnMut(&str) -> Option<Vec<u8>> + Send + 'static,
+        slots: u16,
+    ) -> Self {
         Self {
             read: Box::new(read),
             entries: HashMap::new(),

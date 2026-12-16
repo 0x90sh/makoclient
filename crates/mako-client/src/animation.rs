@@ -10,6 +10,7 @@ use crate::sim::TICK_SECONDS;
 
 const LERP_STEPS: u32 = 3;
 const SWING_TICKS: i32 = 6;
+const HURT_LIMB_AMOUNT: f32 = 1.5;
 const HURT_TICKS: i32 = 10;
 const DEATH_TICKS: i32 = 20;
 const SHAKE_TICKS: i32 = 40;
@@ -196,7 +197,10 @@ impl Motion {
                     self.swinging = true;
                 }
             }
-            EntityEvent::Hurt => self.hurt_time = HURT_TICKS,
+            EntityEvent::Hurt => {
+                self.hurt_time = HURT_TICKS;
+                self.limb_amount = HURT_LIMB_AMOUNT;
+            }
             EntityEvent::Death => self.death_time = self.death_time.max(1),
             EntityEvent::Shake => self.shake_time = SHAKE_TICKS,
             EntityEvent::Hop => self.hop_time = mako_render::mob_model::HOP_TICKS,
@@ -652,6 +656,19 @@ mod tests {
             motion.tick(&entity);
         }
         assert_eq!(motion.sample(0.0).hit, 0.0);
+    }
+
+    #[test]
+    fn a_hit_makes_the_limbs_swing_wide_and_settle() {
+        let entity = player_at(0, 0, 0, 0);
+        let mut motion = Motion::new(&entity);
+        motion.event(EntityEvent::Hurt);
+        motion.tick(&entity);
+        assert_eq!(motion.sample(0.0).limb_amount, 1.0);
+        for _ in 0..8 {
+            motion.tick(&entity);
+        }
+        assert!(motion.sample(1.0).limb_amount < 0.1);
     }
 
     #[test]

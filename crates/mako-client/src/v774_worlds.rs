@@ -70,6 +70,7 @@ pub struct WorldScreen {
     message: Option<String>,
     last_click: Option<(usize, Instant)>,
     opened: Instant,
+    back_to_title: bool,
 }
 
 impl WorldScreen {
@@ -83,12 +84,18 @@ impl WorldScreen {
             message: None,
             last_click: None,
             opened: Instant::now(),
+            back_to_title: false,
         };
         screen.refresh();
         if screen.worlds.is_empty() {
             screen.page = Self::create_page();
         }
         screen
+    }
+
+    /// Opened from the title screen: the quit button goes back there.
+    pub fn set_back_to_title(&mut self) {
+        self.back_to_title = true;
     }
 
     fn create_page() -> Page {
@@ -488,6 +495,7 @@ impl WorldScreen {
             (_, Button::Play) => "Play Selected World".into(),
             (_, Button::Create) => "Create New World".into(),
             (_, Button::Delete) => "Delete".into(),
+            (_, Button::Quit) if self.back_to_title => "Back".into(),
             (_, Button::Quit) => "Quit to Launcher".into(),
             (Page::Create { mode, .. }, Button::Mode) => format!(
                 "Game Mode: {}",

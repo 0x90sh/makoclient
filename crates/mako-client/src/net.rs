@@ -178,6 +178,9 @@ const STATUS_SHEEP_GRAZE: i8 = 10;
 const STATUS_GOLEM_SLAM: i8 = 4;
 const STATUS_RABBIT_HOP: i8 = 1;
 const STATUS_GOLEM_ROSE: i8 = 11;
+const STATUS_ZOMBIE_CURE: i8 = 16;
+const STATUS_REDUCED_DEBUG_ON: i8 = 22;
+const STATUS_REDUCED_DEBUG_OFF: i8 = 23;
 const EFFECT_BLOCK_BREAK: i32 = 2001;
 
 #[derive(Debug, Clone, Copy)]
@@ -252,6 +255,7 @@ pub enum WindowUpdate {
 pub enum UiEvent {
     Title(TitleAction),
     ActionBar(String),
+    RainbowActionBar(String),
     TabHeaderFooter {
         header: String,
         footer: String,
@@ -337,6 +341,10 @@ pub enum NetSound {
         global: bool,
     },
     HitDing,
+    GuardianCurse,
+    ZombieRemedy {
+        at: [f64; 3],
+    },
 }
 
 /// Spawns `entity` under `id` and notes where in the batch's events the
@@ -612,6 +620,12 @@ impl NetSession {
                 changes.health = Some(health);
                 changes.saturation = Some(saturation);
             }
+            ServerEvent::GameState { reason: 0, .. } => changes
+                .chat
+                .push(("{\"translate\":\"tile.bed.notValid\"}".into(), 0)),
+            ServerEvent::GameState { reason: 10, .. } => {
+                changes.sounds.push(NetSound::GuardianCurse)
+            }
             ServerEvent::GameState { reason: 4, .. } => changes.credits = true,
             ServerEvent::GameState { reason: 6, .. } => changes.sounds.push(NetSound::HitDing),
             ServerEvent::GameState { reason: 3, value } => {
@@ -706,9 +720,10 @@ impl NetSession {
                 self.stats.chunks_loaded += 1;
             }
             ServerEvent::ChunkUpdated(pos, update) => {
-                let column = merge(world.take_column(pos), *update);
-                world.insert_column(pos, column);
-                changes.dirty_columns.push(pos);
+                if let Some(column) = world.take_column(pos) {
+                    world.insert_column(pos, merge(column, *update));
+                    changes.dirty_columns.push(pos);
+                }
             }
             ServerEvent::ChunkUnloaded(pos) => {
                 world.remove_column(pos);
@@ -978,6 +993,20 @@ impl NetSession {
                 if status == STATUS_SHEEP_GRAZE {
                     changes.entity_events.push((id, EntityEvent::Graze));
                 }
+                if matches!(status, STATUS_REDUCED_DEBUG_ON | STATUS_REDUCED_DEBUG_OFF)
+                    && self.joined
+                    && id == self.entity_id
+                {
+                    changes.reduced_debug = Some(status == STATUS_REDUCED_DEBUG_ON);
+                }
+                if status == STATUS_ZOMBIE_CURE
+                    && let Some(entity) = world.entities.get(id)
+                {
+                    let (x, y, z) = entity.pos.to_blocks();
+                    changes
+                        .sounds
+                        .push(NetSound::ZombieRemedy { at: [x, y, z] });
+                }
                 if status == STATUS_HURT && self.joined && id == self.entity_id {
                     changes.sounds.push(NetSound::OwnHurt);
                 }
@@ -1007,6 +1036,14 @@ impl NetSession {
                 data,
                 global,
             } => {
+                if id == crate::world_sounds::EFFECT_RECORD
+                    && !global
+                    && let Some(title) = crate::world_sounds::record_title_key(data)
+                {
+                    changes.ui.push(UiEvent::RainbowActionBar(format!(
+                        "{{\"translate\":\"record.nowPlaying\",\"with\":[{{\"translate\":\"{title}\"}}]}}"
+                    )));
+                }
                 if changes.particles.len() < MAX_PARTICLE_EVENTS {
                     changes
                         .particles
@@ -1041,7 +1078,7 @@ impl NetSession {
                 byte1,
                 byte2,
                 block,
-            } => block_action(world, position, byte1, byte2, block),
+            } => block_action(world, changes, position, byte1, byte2, block),
             ServerEvent::PlayerList(update) => world.players.apply(update),
             ServerEvent::EntitiesDestroyed(ids) => {
                 for id in ids {
@@ -1438,9 +1475,28 @@ fn ability_flags(abilities: &Abilities) -> u8 {
     flags
 }
 
-fn block_action(world: &mut World, at: [i32; 3], byte1: u8, byte2: u8, block: i32) {
-    if matches!(block, 54 | 130 | 146) && byte1 == 1 {
-        world.tiles.open_lid(at, byte2);
+fn block_action(
+    world: &mut World,
+    changes: &mut Changes,
+    at: [i32; 3],
+    byte1: u8,
+    byte2: u8,
+    block: i32,
+) {
+    match block {
+        54 | 130 | 146 if byte1 == 1 => {
+            world.tiles.open_lid(at, byte2);
+        }
+        25 if changes.particles.len() < MAX_PARTICLE_EVENTS => {
+            changes.particles.push(ParticleEvent::Note {
+                position: at,
+                note: byte2,
+            });
+        }
+        29 | 33 if byte1 <= 1 => {
+            world.piston_action(at, byte1 == 0, &mut changes.dirty);
+        }
+        _ => {}
     }
 }
 
@@ -1603,10 +1659,7 @@ pub fn drop_packets(presses: u32, ctrl: bool, spectator: bool) -> Vec<ClientPack
         .collect()
 }
 
-fn merge(existing: Option<Column>, update: Column) -> Column {
-    let Some(mut column) = existing else {
-        return update;
-    };
+fn merge(mut column: Column, update: Column) -> Column {
     for (slot, section) in column.sections.iter_mut().zip(update.sections) {
         if section.is_some() {
             *slot = section;
@@ -2019,17 +2072,45 @@ pub(crate) mod tests {
     #[test]
     fn block_actions_move_the_chest_lid_and_make_no_local_sound() {
         let mut world = World::new();
+        let mut changes = Changes::default();
         let chest = [3, 64, 3];
         world.insert_column(ColumnPos { x: 0, z: 0 }, Column::empty());
         world.set_block(3, 64, 3, BlockState::new(54, 2));
-        block_action(&mut world, chest, 1, 1, 54);
-        block_action(&mut world, chest, 1, 2, 54);
-        block_action(&mut world, chest, 1, 0, 54);
+        block_action(&mut world, &mut changes, chest, 1, 1, 54);
+        block_action(&mut world, &mut changes, chest, 1, 2, 54);
+        block_action(&mut world, &mut changes, chest, 1, 0, 54);
         assert_eq!(world.tiles.lid(chest).map(|lid| lid.users), Some(0));
-        block_action(&mut world, [0, 0, 0], 1, 1, 54);
-        block_action(&mut world, [1, 1, 1], 3, 12, 25);
-        block_action(&mut world, [2, 1, 1], 1, 0, 33);
-        block_action(&mut world, [2, 1, 1], 0, 0, 1);
+        block_action(&mut world, &mut changes, [0, 0, 0], 1, 1, 54);
+        block_action(&mut world, &mut changes, [2, 1, 1], 1, 0, 33);
+        block_action(&mut world, &mut changes, [2, 1, 1], 0, 0, 1);
+        assert!(changes.sounds.is_empty() && changes.particles.is_empty());
+    }
+
+    #[test]
+    fn a_note_block_action_asks_for_a_note_particle() {
+        let mut world = World::new();
+        let mut changes = Changes::default();
+        block_action(&mut world, &mut changes, [1, 2, 3], 3, 12, 25);
+        assert_eq!(
+            changes.particles,
+            [ParticleEvent::Note {
+                position: [1, 2, 3],
+                note: 12
+            }]
+        );
+    }
+
+    #[test]
+    fn a_piston_action_runs_the_move_on_the_clients_world() {
+        let mut world = World::new();
+        let mut changes = Changes::default();
+        world.insert_column(ColumnPos { x: 0, z: 0 }, Column::empty());
+        world.set_block(0, 64, 0, BlockState::new(33, 5));
+        world.set_block(1, 64, 0, BlockState::new(1, 0));
+        block_action(&mut world, &mut changes, [0, 64, 0], 0, 5, 33);
+        assert_eq!(world.block(0, 64, 0), BlockState::new(33, 13));
+        assert_eq!(world.moving.len(), 2);
+        assert!(!changes.dirty.is_empty());
     }
 
     #[test]
@@ -2278,6 +2359,75 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_partial_chunk_for_an_unloaded_column_is_dropped() {
+        let (mut net, mut server) = Server::connect(7);
+        let mut partial = Column::empty();
+        let mut section = Section::empty();
+        section.set(0, 0, 0, BlockState::new(1, 0));
+        partial.sections[2] = Some(section);
+        let stray = ColumnPos { x: 5, z: 5 };
+        let marker = ColumnPos { x: 0, z: 0 };
+        let mut base = Column::empty();
+        base.sections[0] = Some(Section::empty());
+        server.send(&cb::ChunkData::from_column(stray, &partial, false, true));
+        server.send(&cb::ChunkData::from_column(marker, &base, true, true));
+        server.send(&cb::ChunkData::from_column(marker, &partial, false, true));
+        let mut world = World::new();
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        while world.column(marker).is_none_or(|c| c.sections[2].is_none()) {
+            assert!(std::time::Instant::now() < deadline);
+            net.poll(&mut world).unwrap();
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        assert!(world.column(stray).is_none());
+    }
+
+    #[test]
+    fn game_state_and_status_packets_reach_their_handlers() {
+        let (mut net, mut server) = Server::connect(7);
+        for (reason, value) in [(0, 0.0), (6, 0.0), (10, 0.0), (3, 2.6)] {
+            server.send(&cb::ChangeGameState { reason, value });
+        }
+        for (entity_id, status) in [(7, 22), (9, 23), (7, 23), (7, 22)] {
+            server.send(&mako_protocol::play::players::EntityStatus { entity_id, status });
+        }
+        server.send(&mako_protocol::play::sound::WorldEffect {
+            id: 1005,
+            position: mako_protocol::codec::Position { x: 1, y: 2, z: 3 },
+            data: 2256,
+            relative_volume_disabled: false,
+        });
+        let mut world = World::new();
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        let mut all = Changes::default();
+        while !all
+            .ui
+            .iter()
+            .any(|event| matches!(event, UiEvent::RainbowActionBar(_)))
+        {
+            assert!(std::time::Instant::now() < deadline);
+            let changes = net.poll(&mut world).unwrap();
+            all.chat.extend(changes.chat);
+            all.sounds.extend(changes.sounds);
+            all.ui.extend(changes.ui);
+            all.gamemode = changes.gamemode.or(all.gamemode);
+            all.reduced_debug = changes.reduced_debug.or(all.reduced_debug);
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        assert_eq!(all.chat.len(), 1);
+        assert!(all.chat[0].0.contains("tile.bed.notValid"));
+        assert_eq!(
+            all.sounds[..2],
+            [NetSound::HitDing, NetSound::GuardianCurse]
+        );
+        assert_eq!(all.gamemode, Some(3));
+        assert_eq!(all.reduced_debug, Some(true));
+        assert!(
+            all.ui.iter().any(|event| matches!(event, UiEvent::RainbowActionBar(json) if json.contains("item.record.13.desc")))
+        );
+    }
+
+    #[test]
     fn merge_keeps_old_sections() {
         let mut old = Column::empty();
         old.sections[0] = Some(Section::empty());
@@ -2285,7 +2435,7 @@ pub(crate) mod tests {
         let mut s = Section::empty();
         s.set(0, 0, 0, BlockState::new(1, 0));
         update.sections[3] = Some(s);
-        let merged = merge(Some(old), update);
+        let merged = merge(old, update);
         assert!(merged.sections[0].is_some());
         assert!(merged.sections[3].is_some());
         assert!(merged.sections[1].is_none());
