@@ -1,5 +1,5 @@
 import { Theme, UiSound } from "theme.slint";
-import { Pressable } from "pressable.slint";
+import { Pressable, FocusTrap } from "pressable.slint";
 
 /// "Changelog" on the Play page opens this dialog (the web launcher's build dialog).
 export global ChangelogState {
@@ -92,16 +92,10 @@ export component ChangelogDialog inherits Rectangle {
         clicked => { ChangelogState.open = false; }
     }
 
-    FocusScope {
-        focus-on-click: false;
-        key-pressed(event) => {
-            if event.text == Key.Escape {
-                ChangelogState.open = false;
-                return accept;
-            }
-            reject
+    FocusTrap {
+        escape => {
+            ChangelogState.open = false;
         }
-        init => { self.focus(); }
 
         panel := Rectangle {
             width: min(36 * Theme.rem, root.width - 48px);

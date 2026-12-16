@@ -1,6 +1,7 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod appearance;
+mod focus;
 mod launcher;
 mod pages;
 mod screenshot;
@@ -30,7 +31,8 @@ struct ScreenshotArgs {
     state: Option<String>,
     width: u32,
     height: u32,
-    tabs: u32,
+    /// Keys pressed before the picture is taken (`--tab N`, `--keys tab,down,return`).
+    keys: Vec<screenshot::Press>,
 }
 
 fn main() -> Result<()> {
@@ -49,7 +51,7 @@ fn main() -> Result<()> {
             args.state.as_deref(),
             args.width,
             args.height,
-            args.tabs,
+            &args.keys,
         ),
         None => run_window(),
     }
@@ -105,6 +107,7 @@ fn new_app() -> Result<AppWindow> {
     let app = AppWindow::new().context("create the launcher window")?;
     app.set_version(VERSION.into());
     pages::init(&app);
+    focus::init(&app);
     Ok(app)
 }
 
@@ -113,7 +116,7 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Option<Screensho
     let mut page = Page::Play;
     let mut state = None;
     let mut size = (1180, 780);
-    let mut tabs = 0;
+    let mut keys = Vec::new();
     while let Some(arg) = args.next() {
         let mut value = || args.next().with_context(|| format!("{arg} needs a value"));
         match arg.as_str() {
@@ -129,7 +132,18 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Option<Screensho
             }
             "--state" => state = Some(value()?),
             "--size" => size = parse_size(&value()?)?,
-            "--tab" => tabs = value()?.parse().context("--tab needs a count")?,
+            "--tab" => {
+                let count: usize = value()?.parse().context("--tab needs a count")?;
+                keys.extend(std::iter::repeat_n(screenshot::Press::Tab, count));
+            }
+            "--keys" => {
+                for name in value()?.split(',') {
+                    keys.push(
+                        screenshot::Press::from_name(name)
+                            .with_context(|| format!("unknown key {name}"))?,
+                    );
+                }
+            }
             _ => bail!("unknown argument {arg}"),
         }
     }
@@ -139,7 +153,7 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Option<Screensho
         state,
         width: size.0,
         height: size.1,
-        tabs,
+        keys,
     }))
 }
 
@@ -180,7 +194,9 @@ mod tests {
             "--size",
             "1280x800",
             "--tab",
-            "3",
+            "2",
+            "--keys",
+            "down,shift-tab,return",
         ]);
         let Ok(Some(parsed)) = parsed else {
             panic!("screenshot arguments were not parsed");
@@ -189,7 +205,17 @@ mod tests {
         assert_eq!(parsed.page, Page::Mods);
         assert_eq!(parsed.state.as_deref(), Some("running"));
         assert_eq!((parsed.width, parsed.height), (1280, 800));
-        assert_eq!(parsed.tabs, 3);
+        use screenshot::Press;
+        assert_eq!(
+            parsed.keys,
+            [
+                Press::Tab,
+                Press::Tab,
+                Press::Down,
+                Press::BackTab,
+                Press::Return
+            ]
+        );
     }
 
     #[test]
@@ -200,5 +226,6 @@ mod tests {
         assert!(args(&["--screenshot"]).is_err());
         assert!(args(&["--other"]).is_err());
         assert!(args(&["--tab", "x"]).is_err());
+        assert!(args(&["--keys", "tab,jump"]).is_err());
     }
 }

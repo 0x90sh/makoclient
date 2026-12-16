@@ -1,5 +1,5 @@
 import { Theme, UiSound } from "../theme.slint";
-import { Pressable } from "../pressable.slint";
+import { Pressable, FocusTrap } from "../pressable.slint";
 
 /// One client the import found. `kind`: 0 offer, 1 importing, 2 done, 3 error, 4 undoing or restored (text only).
 export struct ImportRow {
@@ -236,16 +236,12 @@ export component ImportDialog inherits Rectangle {
         }
     }
 
-    FocusScope {
-        focus-on-click: false;
-        key-pressed(event) => {
-            if event.text == Key.Escape && !ImportState.busy {
+    FocusTrap {
+        escape => {
+            if !ImportState.busy {
                 ImportState.close-dialog();
-                return accept;
             }
-            reject
         }
-        init => { self.focus(); }
 
         panel := Rectangle {
             width: min(42 * Theme.rem, root.width - 48px);

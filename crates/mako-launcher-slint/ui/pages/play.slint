@@ -1,6 +1,6 @@
 import { Theme, ThemeArt, ThemeParticles, ParticleShape } from "../theme.slint";
 import { ParticleLayer } from "../particles.slint";
-import { Pressable } from "../pressable.slint";
+import { Pressable, FocusTrap } from "../pressable.slint";
 import { ChangelogState } from "../changelog.slint";
 
 export enum LaunchPhase { idle, starting, running }
@@ -551,16 +551,10 @@ component VersionDialog inherits Rectangle {
         clicked => { root.close(); }
     }
 
-    FocusScope {
-        focus-on-click: false;
-        key-pressed(event) => {
-            if event.text == Key.Escape {
-                root.close();
-                return accept;
-            }
-            reject
+    FocusTrap {
+        escape => {
+            root.close();
         }
-        init => { self.focus(); }
 
         panel := Rectangle {
             property <length> inner: self.width - 4 * Theme.rem;
