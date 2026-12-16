@@ -2267,6 +2267,7 @@ impl Game {
                     Some(creative) => creative.draw(
                         ui,
                         mouse,
+                        &self.assets.containers,
                         &grid,
                         &icons[MENU_HOTBAR_FIRST..MENU_HOTBAR_END],
                         &tab_icons,

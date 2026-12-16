@@ -25,9 +25,7 @@ use mako_render::{Renderer, Ui, Weight, rgb, rgba};
 use mako_world_v774::lectern_ui;
 use mako_world_v774::menu_click::Layout;
 use mako_world_v774::menu_pointer::{ClickOp, MenuPointer, NO_SLOT, build_click, hashed_slot};
-use mako_world_v774::merchant_ui::{
-    BUTTON_HEIGHT, BUTTON_WIDTH, BUTTON_X, BUTTON_Y, TradeList, VISIBLE,
-};
+use mako_world_v774::merchant_ui::{BUTTON_HEIGHT, BUTTON_Y, TradeList, VISIBLE};
 use mako_world_v774::{InventoryState, ItemRegistry, MenuKind, RegistryLookups, ReportNames};
 use winit::keyboard::KeyCode;
 
@@ -675,7 +673,7 @@ fn frame_of(kind: MenuKind) -> Option<Frame> {
             height: 192.0,
             top: Some(LECTERN_TOP),
             inventory_label: false,
-            ..frame(Background::Villager, Title::Hidden)
+            ..frame(Background::BookPage, Title::Hidden)
         },
         MenuKind::Crafting => return None,
     })
@@ -1651,24 +1649,69 @@ impl ContainerScreen {
                     );
                     y += 9.0;
                 }
-                let button = |ui: &mut Ui, label: &str, x: f32, y: f32, w: f32, h: f32| {
-                    ui.rect(left + x, top + y, w, h, rgb(0x6c6c6c), 0.0);
-                    ui.text(
-                        left + x + 3.0,
-                        top + y + 2.0,
-                        label,
-                        8.0,
-                        Weight::Regular,
-                        rgb(0xffffff),
-                    );
+                let hovered = |x: f32, y: f32, w: f32, h: f32| inside(local, x, y, w, h);
+                let page_button = |ui: &mut Ui, plain: Sprite, lit: Sprite, x: f32| {
+                    let y = 159.0 - LECTERN_TOP;
+                    let shown = if hovered(x, y, 23.0, 13.0) {
+                        lit
+                    } else {
+                        plain
+                    };
+                    sprite(ui, shown, x, y);
                 };
                 if page > 0 {
-                    button(ui, "<", 96.0 - 53.0, 159.0 - LECTERN_TOP, 23.0, 13.0);
+                    page_button(
+                        ui,
+                        Sprite::PageBackward,
+                        Sprite::PageBackwardHighlighted,
+                        43.0,
+                    );
                 }
                 if page + 1 < pages {
-                    button(ui, ">", 96.0 + 20.0, 159.0 - LECTERN_TOP, 23.0, 13.0);
+                    page_button(
+                        ui,
+                        Sprite::PageForward,
+                        Sprite::PageForwardHighlighted,
+                        116.0,
+                    );
                 }
-                button(ui, "Take Book", 96.0 + 2.0, 196.0 - LECTERN_TOP, 98.0, 20.0);
+                for (label, x) in [("Done", -4.0), ("Take Book", 98.0)] {
+                    let y = 196.0 - LECTERN_TOP;
+                    let lit = hovered(x, y, 98.0, 20.0);
+                    let plain = if lit {
+                        Sprite::WidgetButtonHighlighted
+                    } else {
+                        Sprite::WidgetButton
+                    };
+                    // The button sprite is 200 wide: its two ends make a 98 wide button.
+                    if let Some(src) = textures.sprite(plain) {
+                        let half = [src[0], src[1], 49.0, 20.0];
+                        let rest = [src[0] + 151.0, src[1], 49.0, 20.0];
+                        ui.sprite(left + x, top + y, 49.0, 20.0, half, rgb(WHITE));
+                        ui.sprite(left + x + 49.0, top + y, 49.0, 20.0, rest, rgb(WHITE));
+                    }
+                    let width = ui.text_width(label, TEXT_SIZE, Weight::Regular);
+                    ui.text(
+                        left + x + (98.0 - width) / 2.0,
+                        top + y + 5.0,
+                        label,
+                        TEXT_SIZE,
+                        Weight::Regular,
+                        rgb(WHITE),
+                    );
+                }
+                if pages > 0 {
+                    let indicator = format!("Page {} of {pages}", page + 1);
+                    let width = ui.text_width(&indicator, TEXT_SIZE, Weight::Regular);
+                    ui.text(
+                        left + 192.0 - 44.0 - width,
+                        top + 16.0,
+                        &indicator,
+                        TEXT_SIZE,
+                        Weight::Regular,
+                        rgb(0x000000),
+                    );
+                }
             }
             MenuKind::Merchant => {
                 for row in 0..VISIBLE {
@@ -1676,26 +1719,9 @@ impl ContainerScreen {
                     let Some(icons) = self.trade_icons.get(index) else {
                         break;
                     };
-                    let (x, y) = (BUTTON_X, BUTTON_Y + row as f32 * BUTTON_HEIGHT);
-                    let hovered = inside(local, x, y, BUTTON_WIDTH, BUTTON_HEIGHT);
-                    let selected = inventory.selected_trade == Some(index);
-                    let shade = if selected {
-                        0x7a7a7a
-                    } else if hovered {
-                        0xa0a0a0
-                    } else {
-                        0xb4b4b4
-                    };
-                    ui.rect(
-                        left + x,
-                        top + y,
-                        BUTTON_WIDTH,
-                        BUTTON_HEIGHT,
-                        rgb(shade),
-                        0.0,
-                    );
-                    draw_item(ui, left + x + 1.0, top + y + 2.0, icons[0]);
-                    draw_item(ui, left + x + 25.0, top + y + 2.0, icons[1]);
+                    let y = BUTTON_Y + row as f32 * BUTTON_HEIGHT + 2.0;
+                    draw_item(ui, left + 10.0, top + y, icons[0]);
+                    draw_item(ui, left + 40.0, top + y, icons[1]);
                     let out_of_stock = inventory
                         .trades
                         .get(index)
@@ -1705,8 +1731,8 @@ impl ContainerScreen {
                     } else {
                         Sprite::TradeArrow
                     };
-                    sprite(ui, arrow, x + 50.0, y + 6.0);
-                    draw_item(ui, left + x + 70.0, top + y + 2.0, icons[2]);
+                    sprite(ui, arrow, 60.0, y + 3.0);
+                    draw_item(ui, left + 73.0, top + y, icons[2]);
                 }
                 let scroller = if self.trade_count > VISIBLE {
                     Sprite::VillagerScroller
@@ -1716,6 +1742,13 @@ impl ContainerScreen {
                 let span = TradeList::max_first(self.trade_count).max(1) as f32;
                 let offset = (113.0 * self.trades.first as f32 / span).floor();
                 sprite(ui, scroller, 94.0, 18.0 + offset);
+                let selected_out = inventory
+                    .selected_trade
+                    .and_then(|index| inventory.trades.get(index))
+                    .is_some_and(|offer| offer.out_of_stock || offer.uses >= offer.max_uses);
+                if selected_out {
+                    sprite(ui, Sprite::OutOfStock, 182.0, 35.0);
+                }
             }
             MenuKind::Stonecutter => {
                 let selected = Self::property(inventory, 0);
@@ -1951,6 +1984,10 @@ impl ContainerScreen {
                 let point = (local.0 - 96.0, local.1 + LECTERN_TOP);
                 let page = Self::property(inventory, 0).max(0) as usize;
                 let pages = inventory.menu_slot(0).map_or(0, lectern_ui::page_count);
+                if inside(point, -100.0, 196.0, 98.0, 20.0) {
+                    out.push(ContainerPacket::Close(CloseContainer { container_id }));
+                    return true;
+                }
                 if let Some(button) = lectern_ui::press(point, page, pages, true) {
                     out.push(ContainerPacket::Button(ContainerButtonClick {
                         container_id,
