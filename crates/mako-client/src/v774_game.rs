@@ -209,6 +209,7 @@ pub(crate) struct Game {
     fire_clock: f32,
     weather: Weather,
     server_hud: ServerHud,
+    titles: crate::v774_titles::Titles,
     ui_style: crate::ui_style::UiStyle,
     /// Mako's HUD mods (keystrokes, CPS, FPS, coordinates).
     mod_hud: ModHud,
@@ -374,6 +375,7 @@ impl Game {
             fire_clock: 0.0,
             weather: Weather::default(),
             server_hud: ServerHud::default(),
+            titles: crate::v774_titles::Titles::default(),
             ui_style,
             mod_hud,
             tag_style,
@@ -1223,6 +1225,16 @@ impl Game {
             }
             PlayEvent::DeleteChat(packet) => self.chat.delete(&packet),
             PlayEvent::DisguisedChat(chat) => self.chat.disguised(chat.as_ref(), Instant::now()),
+            PlayEvent::Title(p) => {
+                let spans = crate::v774_chat::flatten(&p.text, self.chat.lang());
+                self.titles.set_title(spans);
+            }
+            PlayEvent::Subtitle(p) => {
+                let spans = crate::v774_chat::flatten(&p.text, self.chat.lang());
+                self.titles.set_subtitle(spans);
+            }
+            PlayEvent::TitleTimes(p) => self.titles.set_times(&p),
+            PlayEvent::ClearTitles(p) => self.titles.clear(&p),
             PlayEvent::ActionBar(bar) => self.chat.set_action_bar(&bar.text, Instant::now()),
             PlayEvent::CommandCompletions(completions) => self.chat.completions(&completions),
             PlayEvent::ChatSuggestions(suggestions) => self.chat.chat_suggestions(&suggestions),
@@ -1963,6 +1975,7 @@ impl Game {
                 v774_item_name::display_name(held, lookups, items, lang)
             });
             self.hud.advance(dt, &input);
+            self.titles.advance(dt);
             self.death.advance(dt);
             let (width, height) = gfx.renderer.size();
             let scale = crate::hud::scale_for(width, height, self.options.gui_scale);
@@ -2082,6 +2095,9 @@ impl Game {
                 self.cursor.0 / scale.max(1.0),
                 self.cursor.1 / scale.max(1.0),
             );
+            if !self.hud_hidden {
+                self.titles.draw(ui);
+            }
             self.chat.draw(ui, now, chat_cursor);
             let toast_mode = self
                 .options

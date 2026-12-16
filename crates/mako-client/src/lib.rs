@@ -169,6 +169,7 @@ mod v774_shell;
 #[cfg(feature = "dev")]
 mod v774_shots;
 mod v774_sounds;
+mod v774_titles;
 mod v774_weather;
 mod v774_worlds;
 mod view;
