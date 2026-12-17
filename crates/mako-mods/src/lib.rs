@@ -19,6 +19,7 @@ mod menu_blur;
 mod motion_blur;
 mod nick;
 mod old_animations;
+mod particle_pool;
 mod paths;
 pub mod picture_contrast;
 pub mod picture_meta;
@@ -64,6 +65,7 @@ pub use nick::{
     name_matches,
 };
 pub use old_animations::{OldAnimations, block_hit_swing, use_swing_active};
+pub use particle_pool::{DEFAULT_DENSITY, DEFAULT_SPEED, Drift, ParticlePool};
 pub use paths::{config_dir, config_dir_from, player_file};
 pub use sneak::SneakToggle;
 pub use sprint::SprintToggle;

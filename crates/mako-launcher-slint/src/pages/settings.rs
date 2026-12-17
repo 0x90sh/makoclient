@@ -757,6 +757,16 @@ pub fn attach(app: &AppWindow, launcher: Handle, appearance: Arc<Appearance>) ->
             }
         }
     });
+    state.on_editor_test_sound({
+        let appearance = controller.appearance.clone();
+        move |slot| {
+            appearance.test_sound(match slot {
+                0 => crate::ui_sound::Cue::Click,
+                1 => crate::ui_sound::Cue::Hover,
+                _ => crate::ui_sound::Cue::Launch,
+            });
+        }
+    });
     let sound_window = app.as_weak();
     state.on_editor_browse_sound(move |slot| {
         crate::file_pick::pick(
