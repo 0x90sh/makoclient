@@ -37,6 +37,18 @@ STATS_ENTRIES = [
     ("stat.killEntity.Zombie", 3), ("stat.entityKilledBy.Skeleton", 1),
 ]
 
+# `--unlocked a,b,c`: the achievements (`openInventory`, `mineWood`, ...) the statistics say are unlocked instead of the four above; `none` for no achievement.
+def _unlocked_option():
+    for i, arg in enumerate(sys.argv):
+        if arg == "--unlocked" and i + 1 < len(sys.argv):
+            return [] if sys.argv[i + 1] == "none" else sys.argv[i + 1].split(",")
+    return None
+
+
+if _unlocked_option() is not None:
+    STATS_ENTRIES = [e for e in STATS_ENTRIES if not e[0].startswith("achievement.")]
+    STATS_ENTRIES = [("achievement." + name, 1) for name in _unlocked_option()] + STATS_ENTRIES
+
 
 def text_option(name, default):
     for i, arg in enumerate(sys.argv):

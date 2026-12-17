@@ -3820,6 +3820,8 @@ pub fn run(path: &Path, width: u32, height: u32, scene: &Scene) -> Result<()> {
         hud.set_lang(lang.clone());
         // `pause-server`: the pause menu of a multiplayer game ("Disconnect" instead of "Save and Quit to Title").
         hud.local = name != "pause-server";
+        // The session id of the recorded real frame: it seeds the ore pattern behind the map.
+        hud.achievements = mako_client_base::achievements::Map::new("Player298");
         hud.screen = match name {
             "pause" | "pause-server" => Screen::Paused,
             "achievements" => Screen::Achievements,
