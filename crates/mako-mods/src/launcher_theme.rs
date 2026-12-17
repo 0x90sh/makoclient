@@ -284,6 +284,71 @@ pub struct LauncherEffects {
     pub pan: Option<f32>,
 }
 
+/// The in-game HUD colours of a theme (`launcher.hud`), as plain `0xRRGGBB` values. `None` leaves that part as
+/// it is. The vanilla health, food and XP bars are never recoloured. Older games ignore the block.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct HudColors {
+    /// The vanilla crosshair tint (the Custom Crosshair mod keeps its own colour when the player set one).
+    pub crosshair: Option<u32>,
+    pub crosshair_outline: Option<u32>,
+    /// The frame round the selected hotbar slot.
+    pub hotbar_selection: Option<u32>,
+    /// A tint over the hotbar background.
+    pub hotbar_tint: Option<u32>,
+    /// The text of the mod HUD widgets (FPS, CPS, armour, potions and so on).
+    pub widget_text: Option<u32>,
+    /// The panel behind a mod HUD widget; its opacity stays the player's.
+    pub widget_background: Option<u32>,
+}
+
+impl HudColors {
+    const KEYS: [&'static str; 6] = [
+        "crosshair",
+        "crosshair_outline",
+        "hotbar_selection",
+        "hotbar_tint",
+        "widget_text",
+        "widget_background",
+    ];
+
+    pub fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
+
+    fn slots(&self) -> [Option<u32>; 6] {
+        [
+            self.crosshair,
+            self.crosshair_outline,
+            self.hotbar_selection,
+            self.hotbar_tint,
+            self.widget_text,
+            self.widget_background,
+        ]
+    }
+
+    fn from_value(value: &Value) -> Result<Self, ThemeError> {
+        const WHAT: &str = "launcher hud";
+        let hud = object(value, WHAT)?;
+        Ok(Self {
+            crosshair: opt_rgb(hud, "crosshair", WHAT)?,
+            crosshair_outline: opt_rgb(hud, "crosshair_outline", WHAT)?,
+            hotbar_selection: opt_rgb(hud, "hotbar_selection", WHAT)?,
+            hotbar_tint: opt_rgb(hud, "hotbar_tint", WHAT)?,
+            widget_text: opt_rgb(hud, "widget_text", WHAT)?,
+            widget_background: opt_rgb(hud, "widget_background", WHAT)?,
+        })
+    }
+
+    fn to_value(self) -> Option<Value> {
+        let map: Map<String, Value> = Self::KEYS
+            .into_iter()
+            .zip(self.slots())
+            .filter_map(|(key, color)| color.map(|color| (key.to_string(), hex(color))))
+            .collect();
+        (!map.is_empty()).then_some(Value::Object(map))
+    }
+}
+
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct LauncherTheme {
     pub palette: LauncherPalette,
@@ -309,6 +374,7 @@ pub struct LauncherTheme {
     /// A light and a dark variant that override colours, the background and the text ink. `None`: one look.
     /// Older launchers and games ignore the block and show the base theme.
     pub variants: Option<LauncherVariants>,
+    pub hud: HudColors,
 }
 
 fn field<'a>(object: &'a Map<String, Value>, key: &str) -> Option<&'a Value> {
@@ -1087,6 +1153,9 @@ impl LauncherTheme {
                 )?,
             });
         }
+        if let Some(value) = field(root, "hud") {
+            theme.hud = HudColors::from_value(value)?;
+        }
         if let Some(value) = field(root, "variants") {
             theme.variants = Some(variants_from(value)?);
         }
@@ -1204,6 +1273,9 @@ impl LauncherTheme {
                 map.insert("speed".into(), number(speed));
             }
             root.insert("particles".into(), Value::Object(map));
+        }
+        if let Some(hud) = self.hud.to_value() {
+            root.insert("hud".into(), hud);
         }
         if let Some(variants) = &self.variants {
             root.insert("variants".into(), variants_value(variants));

@@ -52,12 +52,12 @@ pub use hit_particles::HitParticles;
 pub use keys::{Capture, KeyBind, KeyCapture};
 pub use kill_sounds::{KILL_SOUND_EVENTS, KILL_WINDOW, KillTracker, kill_sound_event};
 pub use launcher_theme::{
-    ArtSide, AssetKind, BackgroundFit, BackgroundKind, FIGURE_OVERHANG, FONT_FAMILIES, LauncherArt,
-    LauncherBackground, LauncherButton, LauncherEffects, LauncherFigure, LauncherGradient,
-    LauncherPalette, LauncherPart, LauncherParticles, LauncherParts, LauncherSounds, LauncherTheme,
-    LauncherVariant, LauncherVariants, MAX_ART_SCALE, MAX_BLUR, MAX_FIGURE_HEIGHT, MAX_FIGURES,
-    MAX_PAN, MAX_PARTICLE_DENSITY, MAX_PARTICLE_SPEED, MAX_RADIUS, MAX_VIGNETTE, MIN_ART_SCALE,
-    MIN_FIGURE_HEIGHT, MIN_PARTICLE_SPEED, ParticleKind, SchemeMode,
+    ArtSide, AssetKind, BackgroundFit, BackgroundKind, FIGURE_OVERHANG, FONT_FAMILIES, HudColors,
+    LauncherArt, LauncherBackground, LauncherButton, LauncherEffects, LauncherFigure,
+    LauncherGradient, LauncherPalette, LauncherPart, LauncherParticles, LauncherParts,
+    LauncherSounds, LauncherTheme, LauncherVariant, LauncherVariants, MAX_ART_SCALE, MAX_BLUR,
+    MAX_FIGURE_HEIGHT, MAX_FIGURES, MAX_PAN, MAX_PARTICLE_DENSITY, MAX_PARTICLE_SPEED, MAX_RADIUS,
+    MAX_VIGNETTE, MIN_ART_SCALE, MIN_FIGURE_HEIGHT, MIN_PARTICLE_SPEED, ParticleKind, SchemeMode,
 };
 pub use menu_blur::MenuBlur;
 pub use motion_blur::{blend_weight, strength as motion_blur_strength};

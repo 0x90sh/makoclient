@@ -8,7 +8,9 @@ use std::time::SystemTime;
 
 use serde_json::Value;
 
-use crate::theme::THEME_FILE_EXTENSION;
+use crate::config::ModConfig;
+use crate::launcher_theme::HudColors;
+use crate::theme::{THEME_FILE_EXTENSION, Theme};
 
 /// The launcher's folder name under the per-user config folder (`IDENTIFIER` in the launcher).
 pub const LAUNCHER_DIR_NAME: &str = "eu.makomc.launcher";
@@ -107,6 +109,22 @@ impl Choice {
         let legacy = launcher_dir.join(id);
         (id == LEGACY_FILE && legacy.is_file()).then_some(legacy)
     }
+}
+
+/// The in-game HUD colours of the theme the game shows: the applied theme file (a plain name in `themes_dir`)
+/// first, else the launcher's choice when "Launcher theme" is on. Reads the file once; never call it per frame.
+/// Empty (everything as it is) without a theme or a `hud` block.
+pub fn hud_colors(config: &ModConfig, themes_dir: Option<&Path>) -> HudColors {
+    let path = match config.theme_file() {
+        Some(name) => themes_dir.map(|dir| dir.join(name)),
+        None if config.launcher_theme => {
+            launcher_config_dir().and_then(|dir| Choice::read(&dir).path(&dir))
+        }
+        None => None,
+    };
+    path.and_then(|path| Theme::load_file(&path).ok())
+        .and_then(|theme| theme.launcher().map(|launcher| launcher.hud))
+        .unwrap_or_default()
 }
 
 /// What the theme watchers of the launcher and the game compare once a second: the choice, and the chosen file's
@@ -208,6 +226,28 @@ mod tests {
         // Saved again under the same name, with other bytes.
         std::fs::write(dir.join(THEMES_DIR).join("a.makotheme"), b"longer").unwrap();
         assert_ne!(Watched::read(&dir), chosen);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_hud_colours_come_from_the_applied_theme_file() {
+        let dir = dir();
+        let text = r##"{"theme_version":1,"name":"T","launcher":{"hud":{"crosshair":"#112233"}}}"##;
+        let theme = Theme::from_json(text).unwrap();
+        theme
+            .save_file(&dir.join(THEMES_DIR).join("t.makotheme"))
+            .unwrap();
+        let mut config = ModConfig::default();
+        let themes = dir.join(THEMES_DIR);
+        // No file applied and the launcher theme off: nothing changes.
+        config.launcher_theme = false;
+        assert!(hud_colors(&config, Some(&themes)).is_empty());
+        config.set_theme_file(Some("t.makotheme"));
+        assert_eq!(hud_colors(&config, Some(&themes)).crosshair, Some(0x112233));
+        // A missing file or folder is the vanilla HUD.
+        config.set_theme_file(Some("missing.makotheme"));
+        assert!(hud_colors(&config, Some(&themes)).is_empty());
+        assert!(hud_colors(&config, None).is_empty());
         let _ = std::fs::remove_dir_all(&dir);
     }
 

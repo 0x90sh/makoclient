@@ -83,6 +83,8 @@ pub struct Shown {
     pub picture_text: Option<u32>,
     /// The theme's corner radius in launcher pixels (the game draws buttons at half of it).
     pub radius: Option<f32>,
+    /// The theme's in-game colours (crosshair, hotbar, mod widgets).
+    pub hud: mako_mods::HudColors,
     /// The theme's drifting particles (the same pool as the launcher's Play page), not on the soft in-game picture.
     pub particles: Option<Arc<mako_mods::ParticlePool>>,
     /// The background as luminance values, for the text colours over it. Not set for the blurred picture.
@@ -588,6 +590,7 @@ fn build_until(
         accent: launcher.palette.accent.or(theme.accent),
         picture_text: launcher.palette.picture_text,
         radius: launcher.corner_radius,
+        hud: launcher.hud,
         particles: launcher
             .particles
             .as_ref()
