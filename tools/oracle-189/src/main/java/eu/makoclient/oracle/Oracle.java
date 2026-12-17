@@ -119,6 +119,7 @@ import net.minecraft.server.world.ServerWorld;
 import net.minecraft.text.TranslatableText;
 import net.minecraft.util.hit.BlockHitResult;
 import net.minecraft.util.math.BlockPos;
+import net.minecraft.world.LightType;
 import net.minecraft.util.math.Box;
 import net.minecraft.util.math.Vec3d;
 import net.minecraft.world.border.WorldBorder;
@@ -367,6 +368,17 @@ public final class Oracle {
 						probed.add(Block.getIdByBlock(probeBlock) << 4 | probeBlock.getData(probeState));
 					}
 					state.put("probe", probed);
+				}
+				if (scenario.lightProbe.length > 0) {
+					List<List<Integer>> lights = new ArrayList<>();
+					for (int[] at : scenario.lightProbe) {
+						BlockPos lightPos = new BlockPos(at[0], at[1], at[2]);
+						List<Integer> one = new ArrayList<>();
+						one.add(mc.world.getLightAtPos(LightType.SKY, lightPos));
+						one.add(mc.world.getLightAtPos(LightType.BLOCK, lightPos));
+						lights.add(one);
+					}
+					state.put("light", lights);
 				}
 				if (scenario.windows()) {
 					state.put("ui", uiState(mc));
