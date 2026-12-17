@@ -553,12 +553,15 @@ pub struct Appearance {
     /// decodes nothing.
     cache: Arc<theme_art::PictureCache>,
     /// The newest preview waiting for the preview worker (older ones are dropped, only the last edit counts).
-    waiting_preview: Arc<Mutex<Option<(u64, ThemeBundle, Option<bool>)>>>,
+    waiting_preview: Arc<Mutex<Option<WaitingPreview>>>,
     preview_worker_running: Arc<AtomicBool>,
     /// A preview of the theme editor's draft is on screen: a theme file that changes elsewhere must not
     /// replace it.
     previewing: AtomicBool,
 }
+
+/// A draft waiting for the preview worker: its generation, the theme and the variant to show (`None`: by mode).
+type WaitingPreview = (u64, ThemeBundle, Option<bool>);
 
 static CURRENT: OnceLock<Arc<Appearance>> = OnceLock::new();
 
