@@ -9,7 +9,9 @@
 use std::io::Cursor;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
+use std::time::Instant;
 
 use mako_mods::active_theme::{self, Choice, Watched};
 use mako_mods::picture_contrast::{Area, Grid, Pick, luminance_of};
@@ -17,9 +19,10 @@ use mako_mods::{ArtSide, BackgroundFit, BackgroundKind, ThemeBundle};
 
 use crate::wallpaper::Picture;
 
-/// Backgrounds are shrunk to the window, at most a 4K screen.
-const MAX_BACKGROUND: (u32, u32) = (3840, 2160);
-const MAX_ART: u32 = 2048;
+/// Backgrounds are shrunk to the window, at most 1440p: the menus are blurred or dimmed, and a bigger atlas costs
+/// tens of megabytes of upload on the render thread.
+const MAX_BACKGROUND: (u32, u32) = (2560, 1440);
+const MAX_ART: u32 = 1536;
 const MAX_LOGO: u32 = 1024;
 /// A small file can unpack to a huge picture: refuse before allocating.
 const MAX_DECODE_BYTES: u64 = 256 * 1024 * 1024;
@@ -28,6 +31,8 @@ const MAX_SIDE: u32 = 8192;
 const GAP: u32 = 2;
 /// Window sizes are rounded up to this, so small resizes do not decode again.
 const BUCKET: u32 = 256;
+/// A window that grew is decoded again only once its size has not changed for this long.
+const SETTLE: std::time::Duration = std::time::Duration::from_millis(300);
 /// The game's menu backdrop under a picture (`menu_theme::Palette::panel`).
 pub const WINDOW_COLOUR: u32 = 0x111317;
 /// Light and dark text over the picture, as the launcher's Studio offers them.
@@ -168,6 +173,10 @@ pub struct Loader {
     /// Counts the swaps, so the menus can tell a new theme from the one they cached.
     generation: u64,
     watch: Option<Watch>,
+    /// The newest request number; a decode thread with an older one stops.
+    latest: Arc<AtomicU64>,
+    /// The window size seen last while waiting for a resize to settle, and since when.
+    resizing: Option<((u32, u32), Instant)>,
 }
 
 /// The watch thread of the theme on screen.
@@ -292,7 +301,21 @@ impl Loader {
                 || asked.blurred != want.blurred
                 || asked.file.as_deref() != want.file
         });
-        if changed || grown {
+        let settled = !grown || changed || self.asked.is_none() || {
+            // A growing window decodes again once its size stood still for a moment, not for every bucket.
+            match self.resizing {
+                Some((size, since)) if size == want.size => since.elapsed() >= SETTLE,
+                _ => {
+                    self.resizing = Some((want.size, Instant::now()));
+                    false
+                }
+            }
+        };
+        if !grown {
+            self.resizing = None;
+        }
+        if (changed || grown) && settled {
+            self.resizing = None;
             let keep = match &self.asked {
                 Some(asked) if !changed => (asked.size.0.max(size.0), asked.size.1.max(size.1)),
                 _ => size,
@@ -304,6 +327,7 @@ impl Loader {
                 file: want.file.map(PathBuf::from),
             });
             if !want.enabled {
+                self.latest.fetch_add(1, Ordering::SeqCst);
                 self.pending = None;
                 return self.shown.take().map(|_| {
                     self.generation += 1;
@@ -311,6 +335,8 @@ impl Loader {
                 });
             }
             let (sender, receiver) = channel();
+            let id = self.latest.fetch_add(1, Ordering::SeqCst) + 1;
+            let latest = Arc::clone(&self.latest);
             let blurred = want.blurred;
             let file = want.file.map(PathBuf::from);
             std::thread::Builder::new()
@@ -318,7 +344,9 @@ impl Loader {
                 .spawn(move || {
                     let result = file.or_else(chosen_file).and_then(|path| {
                         let bundle = ThemeBundle::load_file(&path).ok()?;
-                        build(&bundle, keep, blurred)
+                        build_until(&bundle, keep, blurred, &|| {
+                            latest.load(Ordering::SeqCst) != id
+                        })
                     });
                     let _ = sender.send(Loaded { result });
                 })
@@ -394,9 +422,24 @@ fn shrink(picture: image::RgbaImage, scale: f32) -> image::RgbaImage {
 /// Decodes the theme's pictures for a window of `size` pixels and packs them into one picture: background,
 /// figure and logo stacked from the top. `None` when the theme has nothing for the launcher.
 fn build(bundle: &ThemeBundle, size: (u32, u32), blurred: bool) -> Option<(Shown, Picture)> {
+    build_until(bundle, size, blurred, &|| false)
+}
+
+/// `build`, giving up between pictures once `stop` says a newer request replaced this one.
+fn build_until(
+    bundle: &ThemeBundle,
+    size: (u32, u32),
+    blurred: bool,
+    stop: &dyn Fn() -> bool,
+) -> Option<(Shown, Picture)> {
     let theme = bundle.theme();
     let launcher = theme.launcher()?;
-    let picture = |name: &str| decode(&bundle.asset(name).ok()?);
+    let picture = |name: &str| {
+        if stop() {
+            return None;
+        }
+        decode(&bundle.asset(name).ok()?)
+    };
     let background = launcher
         .background
         .as_ref()
@@ -576,6 +619,15 @@ fn pack(parts: &[(u32, u32, &[u8])]) -> Option<(Picture, Vec<Part>)> {
 mod tests {
     use super::*;
     use std::collections::BTreeMap;
+
+    #[test]
+    fn a_replaced_request_stops_before_decoding() {
+        let bundle = bundle([20, 30, 40, 255], None);
+        let (live, _) = build_until(&bundle, (512, 256), false, &|| false).unwrap();
+        assert!(live.background.is_some());
+        let (stopped, _) = build_until(&bundle, (512, 256), false, &|| true).unwrap();
+        assert!(stopped.background.is_none());
+    }
 
     #[test]
     fn the_watch_sees_an_applied_file_saved_again() {
