@@ -49,6 +49,23 @@ if _unlocked_option() is not None:
     STATS_ENTRIES = [e for e in STATS_ENTRIES if not e[0].startswith("achievement.")]
     STATS_ENTRIES = [("achievement." + name, 1) for name in _unlocked_option()] + STATS_ENTRIES
 
+# `--stat-names FILE`: instead of the entries above, one craftItem, useItem, mineBlock and breakItem statistic of
+# value 1 for every `name id` line of FILE. The real client keeps only the statistics that exist, so the cells of its
+# Blocks and Items tabs show 1 where one exists and `-` where none does.
+def _stat_names_option():
+    for i, arg in enumerate(sys.argv):
+        if arg == "--stat-names" and i + 1 < len(sys.argv):
+            return [line.split()[0] for line in open(sys.argv[i + 1]) if line.strip()]
+    return None
+
+
+if _stat_names_option() is not None:
+    STATS_ENTRIES = [
+        (f"stat.{kind}.minecraft.{name}", 1)
+        for name in _stat_names_option()
+        for kind in ("craftItem", "useItem", "mineBlock", "breakItem")
+    ]
+
 
 def text_option(name, default):
     for i, arg in enumerate(sys.argv):
