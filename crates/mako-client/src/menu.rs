@@ -2419,7 +2419,7 @@ impl Menu {
                 font.draw(
                     ui,
                     fields[0].x,
-                    fields[0].y - 12.0,
+                    fields[0].y - 13.0,
                     "Server Name",
                     rgb(GRAY),
                 );
@@ -2439,7 +2439,7 @@ impl Menu {
                 font.draw(
                     ui,
                     fields[0].x,
-                    fields[0].y - 12.0,
+                    fields[0].y - 16.0,
                     "Server Address",
                     rgb(GRAY),
                 );

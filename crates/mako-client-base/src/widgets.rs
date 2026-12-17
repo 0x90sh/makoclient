@@ -394,7 +394,7 @@ impl Field {
             rect.y - 1.0,
             rect.w + 2.0,
             rect.h + 2.0,
-            rgb(if focused { 0xffffff } else { 0xa0a0a0 }),
+            rgb(0xa0a0a0), // grey whether focused or not, like the real text fields
             0.0,
         );
         ui.rect(rect.x, rect.y, rect.w, rect.h, rgb(0), 0.0);
