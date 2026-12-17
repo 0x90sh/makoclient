@@ -290,6 +290,8 @@ component Section inherits Rectangle {
     in property <string> title;
     in property <string> tip;
     in property <int> index;
+    /// Shows the reset button.
+    in property <bool> can-reset: true;
     property <bool> current: StudioEdit.section == root.index;
     height: body.preferred-height;
     border-radius: Theme.radius-lg;
@@ -320,6 +322,14 @@ component Section inherits Rectangle {
                 }
             }
             Rectangle { horizontal-stretch: 1; }
+            if root.can-reset: VerticalLayout {
+                alignment: center;
+                IconButton {
+                    icon: "M4 5v5h5M5.1 15a7.5 7.5 0 1 0 1.6-7.8L4 10";
+                    tip: "Reset " + root.title;
+                    clicked => { StudioEdit.reset(root.index); }
+                }
+            }
         }
         @children
     }
@@ -744,13 +754,23 @@ export component ThemeStudio inherits Rectangle {
     // Takes the clicks, so nothing behind the studio reacts.
     TouchArea { }
 
-    // Shortcuts no control took: Ctrl+S saves, Alt held lets a click pick a part.
+    // Shortcuts no control took: Ctrl+S saves, Ctrl+Z and Ctrl+Y (or Ctrl+Shift+Z) undo and redo, and Alt held
+    // lets a click pick a part.
     FocusScope {
         focus-on-click: false;
         focus-on-tab-navigation: false;
         key-pressed(event) => {
             if (event.modifiers.control || event.modifiers.meta) && (event.text == "s" || event.text == "S") {
                 root.save();
+                return accept;
+            }
+            if (event.modifiers.control || event.modifiers.meta) && (event.text == "y" || event.text == "Y"
+                || (event.modifiers.shift && (event.text == "z" || event.text == "Z"))) {
+                StudioEdit.redo();
+                return accept;
+            }
+            if (event.modifiers.control || event.modifiers.meta) && (event.text == "z" || event.text == "Z") {
+                StudioEdit.undo();
                 return accept;
             }
             if event.text == Key.Alt {
@@ -827,6 +847,25 @@ export component ThemeStudio inherits Rectangle {
                         vertical-alignment: center;
                         overflow: elide;
                         max-width: 16 * Theme.rem;
+                    }
+                    Rectangle { width: 0.5 * Theme.rem; }
+                    VerticalLayout {
+                        alignment: center;
+                        IconButton {
+                            icon: "M9 14L4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11";
+                            tip: "Undo (Ctrl+Z)";
+                            enabled: StudioEdit.can-undo;
+                            clicked => { StudioEdit.undo(); }
+                        }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        IconButton {
+                            icon: "M15 14l5-5-5-5M20 9H9.5a5.5 5.5 0 0 0 0 11H13";
+                            tip: "Redo (Ctrl+Y)";
+                            enabled: StudioEdit.can-redo;
+                            clicked => { StudioEdit.redo(); }
+                        }
                     }
                     Text {
                         horizontal-stretch: 1;
@@ -1268,6 +1307,7 @@ export component ThemeStudio inherits Rectangle {
                         s-name := Section {
                             index: 9;
                             title: "Name";
+                            can-reset: false;
                             tip: SettingsState.editor-from-file
                                 ? "Save replaces the theme you opened, also under a new name. Save as new keeps it and adds another."
                                 : "Saved in the launcher's themes and the game's themes folder. The same name replaces the earlier theme.";

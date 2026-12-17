@@ -5,6 +5,7 @@
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use mako_mods::{
     ArtSide, AssetKind, BackgroundFit, BackgroundKind, LauncherArt, LauncherBackground,
@@ -87,7 +88,8 @@ pub struct Picture {
     pub asset: String,
     /// The name of the file the player picked, shown next to the field.
     pub source: String,
-    pub bytes: Vec<u8>,
+    /// Shared, so the studio's undo history keeps many drafts without copying their pictures.
+    pub bytes: Arc<[u8]>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -253,7 +255,7 @@ pub fn load_sound(input: &str, home: Option<&Path>, slot: SoundSlot) -> Result<P
     Ok(Picture {
         asset: format!("{}.{extension}", slot.stem()),
         source,
-        bytes,
+        bytes: bytes.into(),
     })
 }
 
@@ -298,6 +300,98 @@ impl Default for Draft {
             file_id: None,
             extras: Extras::default(),
         }
+    }
+}
+
+impl Draft {
+    /// Puts one section of the studio (0 Background, 1 Figures, 2 Top bar, 3 Accent, 4 Text, 5 Panels, 6 Buttons,
+    /// 7 Particles, 8 Sounds, 9 Name) back as a new theme has it.
+    pub fn reset(&mut self, section: usize) {
+        let new = Self::default();
+        match section {
+            0 => {
+                self.picture = None;
+                self.background_source = None;
+                self.contain = new.contain;
+                self.extras.dim = None;
+                self.extras.gradient = None;
+            }
+            1 => self.figures.clear(),
+            2 => self.logo = None,
+            3 => self.accent = new.accent,
+            4 => self.text = None,
+            5 => self.extras.panel_opacity = None,
+            6 => self.style = new.style,
+            7 => self.extras.particles = None,
+            8 => self.extras.sounds = Extras::default().sounds,
+            9 => self.name.clear(),
+            _ => {}
+        }
+    }
+}
+
+/// How many steps the studio can undo.
+const HISTORY: usize = 60;
+
+/// The studio's undo and redo: earlier and later drafts, newest last. Pictures are shared (`Picture::bytes`), so a
+/// step costs a few small copies.
+#[derive(Default)]
+pub struct History {
+    past: Vec<Draft>,
+    future: Vec<Draft>,
+    /// The draft before a run of quick edits (a slider being dragged), kept until the run ends, so the whole run is
+    /// one step.
+    run: Option<Draft>,
+}
+
+impl History {
+    /// An edit replaced `before`. `settled` is false while more edits of the same run wait in the queue.
+    pub fn record(&mut self, before: Draft, settled: bool) {
+        let before = self.run.take().unwrap_or(before);
+        if !settled {
+            self.run = Some(before);
+            return;
+        }
+        self.past.push(before);
+        if self.past.len() > HISTORY {
+            self.past.remove(0);
+        }
+        self.future.clear();
+    }
+
+    /// The draft before `current`, which redo then brings back.
+    pub fn undo(&mut self, current: Draft) -> Option<Draft> {
+        self.settle();
+        let previous = self.past.pop()?;
+        self.future.push(current);
+        Some(previous)
+    }
+
+    pub fn redo(&mut self, current: Draft) -> Option<Draft> {
+        self.settle();
+        let next = self.future.pop()?;
+        self.past.push(current);
+        Some(next)
+    }
+
+    pub fn clear(&mut self) {
+        *self = Self::default();
+    }
+
+    /// A run that did not end with a settled edit (undo came first) counts as one step.
+    fn settle(&mut self) {
+        if let Some(run) = self.run.take() {
+            self.past.push(run);
+            self.future.clear();
+        }
+    }
+
+    pub fn can_undo(&self) -> bool {
+        !self.past.is_empty()
+    }
+
+    pub fn can_redo(&self) -> bool {
+        !self.future.is_empty()
     }
 }
 
@@ -364,7 +458,7 @@ pub fn load_picture(input: &str, home: Option<&Path>, slot: Slot) -> Result<Pict
     Ok(Picture {
         asset: format!("{}.{extension}", slot.stem()),
         source,
-        bytes,
+        bytes: bytes.into(),
     })
 }
 
@@ -384,7 +478,7 @@ pub fn pasted_picture(
     Ok(Picture {
         asset: format!("{}.{extension}", slot.stem()),
         source: "Pasted picture".into(),
-        bytes,
+        bytes: bytes.into(),
     })
 }
 
@@ -482,7 +576,7 @@ pub fn frame_picture(source: &Picture, frame: Frame) -> Result<Picture, String> 
     Ok(Picture {
         asset: source.asset.clone(),
         source: source.source.clone(),
-        bytes,
+        bytes: bytes.into(),
     })
 }
 
@@ -660,7 +754,7 @@ impl Draft {
             Ok(Some(Picture {
                 asset: format!("{}.{}", slot.stem(), extension.to_ascii_lowercase()),
                 source: name.to_owned(),
-                bytes,
+                bytes: bytes.into(),
             }))
         };
         let background = launcher
@@ -689,7 +783,7 @@ impl Draft {
             Ok(Some(Picture {
                 asset: format!("{}.{extension}", slot.stem()),
                 source: name.to_owned(),
-                bytes,
+                bytes: bytes.into(),
             }))
         };
         let extras = Extras {
@@ -779,10 +873,10 @@ impl Draft {
             .into_iter()
             .filter_map(|slot| self.slot(slot))
             .chain(self.extras.sounds.iter().flatten())
-            .map(|asset| (asset.asset.clone(), asset.bytes.clone()))
+            .map(|asset| (asset.asset.clone(), asset.bytes.to_vec()))
             .collect();
         for (index, figure) in self.figures.iter().enumerate() {
-            assets.insert(figure_asset(index, figure), figure.picture.bytes.clone());
+            assets.insert(figure_asset(index, figure), figure.picture.bytes.to_vec());
         }
         let bytes = self
             .theme()
@@ -799,6 +893,62 @@ impl Draft {
 mod tests {
     use super::*;
     use std::io::Cursor;
+
+    #[test]
+    fn undo_and_redo_walk_the_drafts() {
+        let mut history = History::default();
+        let mut draft = Draft::default();
+        for accent in [1, 2, 3] {
+            let before = draft.clone();
+            draft.accent = accent;
+            history.record(before, true);
+        }
+        draft = history.undo(draft).unwrap();
+        assert_eq!(draft.accent, 2);
+        draft = history.undo(draft).unwrap();
+        assert_eq!(draft.accent, 1);
+        draft = history.redo(draft).unwrap();
+        assert_eq!(draft.accent, 2);
+        // A new edit drops what could be redone.
+        let before = draft.clone();
+        draft.accent = 9;
+        history.record(before, true);
+        assert!(!history.can_redo());
+        assert_eq!(history.undo(draft).unwrap().accent, 2);
+    }
+
+    #[test]
+    fn a_run_of_quick_edits_is_one_step() {
+        let mut history = History::default();
+        let mut draft = Draft::default();
+        for (step, accent) in [10, 11, 12].into_iter().enumerate() {
+            let before = draft.clone();
+            draft.accent = accent;
+            history.record(before, step == 2);
+        }
+        let draft = history.undo(draft).unwrap();
+        assert_eq!(draft.accent, Draft::default().accent);
+        assert!(!history.can_undo());
+    }
+
+    #[test]
+    fn reset_puts_one_section_back() {
+        let mut draft = Draft {
+            accent: 7,
+            style: 0,
+            text: Some(1),
+            ..Draft::default()
+        };
+        draft.extras.dim = Some(0.5);
+        draft.reset(3);
+        assert_eq!(draft.accent, Draft::default().accent);
+        assert_eq!(draft.text, Some(1));
+        draft.reset(0);
+        assert_eq!(draft.extras.dim, None);
+        draft.reset(4);
+        draft.reset(6);
+        assert_eq!(draft, Draft::default());
+    }
 
     #[test]
     fn sounds_are_checked_by_content() {
@@ -844,7 +994,7 @@ mod tests {
             picture: Some(Picture {
                 asset: "background.png".into(),
                 source: "sky.png".into(),
-                bytes: png(),
+                bytes: png().into(),
             }),
             ..Draft::default()
         };
@@ -857,7 +1007,7 @@ mod tests {
                 Some(Picture {
                     asset: "click.ogg".into(),
                     source: "tick.ogg".into(),
-                    bytes: b"OggS-click".to_vec(),
+                    bytes: b"OggS-click".to_vec().into(),
                 }),
                 None,
                 None,
@@ -874,7 +1024,7 @@ mod tests {
         assert_eq!(opened.extras.particles, particles(1, None, 80, 1.5));
         let click = opened.extras.sound(SoundSlot::Click).unwrap();
         assert_eq!(
-            (click.asset.as_str(), click.bytes.as_slice()),
+            (click.asset.as_str(), &click.bytes[..]),
             ("click.ogg", &b"OggS-click"[..])
         );
         assert!(opened.extras.sound(SoundSlot::Hover).is_none());
@@ -928,7 +1078,7 @@ mod tests {
             Some(Picture {
                 asset: "background.png".into(),
                 source: "wide.png".into(),
-                bytes,
+                bytes: bytes.into(),
             }),
         );
         let frame = Frame {
@@ -998,13 +1148,13 @@ mod tests {
             picture: Some(Picture {
                 asset: "background.png".into(),
                 source: "sky.png".into(),
-                bytes: png(),
+                bytes: png().into(),
             }),
             figures: vec![PlacedFigure {
                 picture: Picture {
                     asset: "figure.png".into(),
                     source: "me.png".into(),
-                    bytes: png(),
+                    bytes: png().into(),
                 },
                 x: 0.2,
                 y: 0.4,
@@ -1084,7 +1234,7 @@ mod tests {
         let picture = Picture {
             asset: "figure.png".into(),
             source: "a.png".into(),
-            bytes: png(),
+            bytes: png().into(),
         };
         for _ in 0..MAX_FIGURES + 2 {
             draft.set_slot(Slot::Figure, Some(picture.clone()));
@@ -1118,17 +1268,17 @@ mod tests {
             picture: Some(Picture {
                 asset: "background.png".into(),
                 source: "sunset.png".into(),
-                bytes: png(),
+                bytes: png().into(),
             }),
             figures: vec![PlacedFigure::new(Picture {
                 asset: "figure.png".into(),
                 source: "diver.png".into(),
-                bytes: png(),
+                bytes: png().into(),
             })],
             logo: Some(Picture {
                 asset: "logo.png".into(),
                 source: "mark.png".into(),
-                bytes: png(),
+                bytes: png().into(),
             }),
             text: Some(TEXT_DARK),
             contain: false,

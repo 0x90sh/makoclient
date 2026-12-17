@@ -149,6 +149,12 @@ export global StudioEdit {
     in-out property <int> section: -1;
     /// Bumped by `show`, so the editor scrolls to a section also when it is the one already shown.
     in-out property <int> pulse;
+    /// Undo and redo (Rust keeps the drafts) and putting one section back as a new theme has it.
+    in property <bool> can-undo;
+    in property <bool> can-redo;
+    callback undo();
+    callback redo();
+    callback reset(int);
     /// The preview's page: 0 Play, 1 Mods, 2 Packs, 3 Servers, 4 Settings (`Page`).
     in-out property <int> preview-page;
 
