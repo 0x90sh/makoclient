@@ -15,7 +15,7 @@ on:
         description: Scenario folder in the repo, for example crates/mako-difftest/scenarios/1.8.9-new
         required: true
       screenshots:
-        description: Also save the real 1.21.11 client's frames (854x480, GUI scale 2) for scenario steps with a screenshot name. They go into the artifact only and are never committed
+        description: Also save the real client's frames (854x480, GUI scale 2) for scenario steps with a screenshot name. They go into the artifact only and are never committed
         type: boolean
         default: false
       chat_items:
@@ -66,7 +66,6 @@ jobs:
           extra=()
           if [ "$CHAT_ITEMS" = "true" ]; then extra+=("-PchatItemOut=$out"); fi
           if [ "$SHOTS" = "true" ]; then
-            [ "$ORACLE" = "oracle-1211" ] || { echo "screenshots only work with oracle-1211"; exit 1; }
             extra+=("-PoracleShots=true")
           fi
           cd "tools/$ORACLE"
