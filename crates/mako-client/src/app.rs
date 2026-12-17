@@ -5269,7 +5269,11 @@ impl App {
                 }
                 self.hud.stats.open(requested, Instant::now());
                 if action == MenuAction::Achievements {
-                    self.hud.achievements = Default::default();
+                    let session_id = self.options.session.as_ref().map_or_else(
+                        || self.options.name.clone(),
+                        |session| session.uuid.replace('-', ""),
+                    );
+                    self.hud.achievements = mako_client_base::achievements::Map::new(&session_id);
                     self.open_screen(Screen::Achievements);
                 } else {
                     self.open_screen(Screen::Statistics);
