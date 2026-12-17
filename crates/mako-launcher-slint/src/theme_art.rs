@@ -236,7 +236,8 @@ pub fn apply(app: &AppWindow, loaded: Loaded) {
             opacity,
         })
         .collect();
-    art.set_figures(slint::ModelRc::new(slint::VecModel::from(figures)));
+    // In place, so the figures on screen (and one being dragged in the Theme Studio) are not rebuilt.
+    crate::rows::update(&art.get_figures(), figures, |model| art.set_figures(model));
     images.done();
 }
 

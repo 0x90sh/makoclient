@@ -281,6 +281,8 @@ struct Controller {
     themes: Mutex<Vec<ThemeEntry>>,
     /// The theme being made in Settings -> Appearance; it shows on the window while the player edits it.
     draft: Mutex<Draft>,
+    /// The studio's undo and redo.
+    history: Mutex<editor::History>,
 }
 
 /// The picture on the clipboard for `slot`: a copied picture, or a copied picture file (its path in the text).
@@ -354,6 +356,11 @@ enum Edit {
     Close,
     Accent(u32),
     Style(usize),
+    /// Back one step, or forward again (Ctrl+Z, Ctrl+Y).
+    Undo,
+    Redo,
+    /// One section of the studio back as a new theme has it (`Draft::reset`).
+    Reset(usize),
     /// Save under this name; `true` as a new theme even when the draft was opened from a saved one.
     Save(String, bool),
     Discard,
@@ -389,6 +396,7 @@ pub fn attach(app: &AppWindow, launcher: Handle, appearance: Arc<Appearance>) ->
         appearance,
         themes: Mutex::new(Vec::new()),
         draft: Mutex::new(Draft::default()),
+        history: Mutex::new(editor::History::default()),
     });
     std::thread::spawn({
         let controller = controller.clone();
@@ -835,7 +843,50 @@ pub fn attach(app: &AppWindow, launcher: Handle, appearance: Arc<Appearance>) ->
         let controller = controller.clone();
         move || controller.edit(Edit::Discard)
     });
+    let studio = app.global::<crate::ui::StudioEdit>();
+    studio.on_undo({
+        let controller = controller.clone();
+        move || controller.edit(Edit::Undo)
+    });
+    studio.on_redo({
+        let controller = controller.clone();
+        move || controller.edit(Edit::Redo)
+    });
+    studio.on_reset({
+        let controller = controller.clone();
+        move |section| {
+            if let Ok(section) = usize::try_from(section) {
+                controller.edit(Edit::Reset(section));
+            }
+        }
+    });
     Studio(controller)
+}
+
+/// Turns off the Settings page's own controls, for the Theme Studio's preview: they still respond on screen but
+/// save nothing, choose no theme and start nothing. The editor's callbacks stay connected.
+pub fn sandbox(app: &AppWindow) {
+    let state = app.global::<SettingsState>();
+    state.on_name_submitted(|_| {});
+    state.on_checker_toggled(|_| {});
+    state.on_start_picked(|_| {});
+    state.on_keep_open_toggled(|_| {});
+    state.on_vsync_toggled(|_| {});
+    state.on_api_picked(|_| {});
+    state.on_crash_reports_toggled(|_| {});
+    state.on_daily_count_toggled(|_| {});
+    state.on_analytics_toggled(|_| {});
+    state.on_turn_all_off(|| {});
+    state.on_auto_update_toggled(|_| {});
+    state.on_channel_picked(|_| {});
+    state.on_theme_picked(|_| {});
+    state.on_theme_browse(|| {});
+    state.on_light_toggled(|_| {});
+    state.on_match_game_toggled(|_| {});
+    state.on_sound_volume_changed(|_| {});
+    state.on_theme_import(|_| {});
+    state.on_open_studio(|| {});
+    state.on_theme_edit(|| {});
 }
 
 impl Controller {
@@ -940,11 +991,15 @@ impl Controller {
             Ok(draft) => draft.clone(),
             Err(_) => return,
         };
+        // The draft before this edit, for undo. Cheap: pictures are shared.
+        let before = draft.clone();
+        let tracked = !matches!(edit, Edit::Load(_) | Edit::Undo | Edit::Redo | Edit::Reopen);
         match edit {
             Edit::Load(path) => match editor::Draft::from_file(&path) {
                 Ok(loaded) => {
                     let name = loaded.name.clone();
                     draft = loaded;
+                    self.change_history(editor::History::clear);
                     let _ = self.window.upgrade_in_event_loop(move |app| {
                         app.global::<SettingsState>()
                             .set_editor_name(name.as_str().into());
@@ -1030,15 +1085,32 @@ impl Controller {
             }
             Edit::Accent(rgb) => draft.accent = rgb,
             Edit::Style(style) => draft.style = style,
+            Edit::Reset(section) => draft.reset(section),
+            Edit::Undo | Edit::Redo => {
+                let undo = matches!(edit, Edit::Undo);
+                let Some(step) = self.history.lock().ok().and_then(|mut history| {
+                    if undo {
+                        history.undo(draft.clone())
+                    } else {
+                        history.redo(draft.clone())
+                    }
+                }) else {
+                    return;
+                };
+                draft = step;
+                self.show_history();
+            }
             Edit::Save(name, as_new) => {
                 draft.name = name;
                 if as_new {
                     draft.file_id = None;
                 }
                 self.save_draft(&draft);
+                self.change_history(editor::History::clear);
                 return;
             }
             Edit::Discard => {
+                self.change_history(editor::History::clear);
                 self.set_draft(Draft::default(), false);
                 self.appearance.restore();
                 self.show_feedback(TONE_NONE, "");
@@ -1047,7 +1119,11 @@ impl Controller {
         }
         // More edits wait in the queue (a slider being dragged sends many): only the last one builds the file and
         // the preview, so the studio never works through a backlog while the controls lag behind the mouse.
-        if self.pending.load(Ordering::Acquire) > 1 {
+        let settled = self.pending.load(Ordering::Acquire) <= 1;
+        if tracked && draft != before {
+            self.change_history(|history| history.record(before, settled));
+        }
+        if !settled {
             if let Ok(mut shown) = self.draft.lock() {
                 *shown = draft;
             }
@@ -1061,6 +1137,26 @@ impl Controller {
             }
             Err(message) => self.show_feedback(TONE_ERROR, &message),
         }
+    }
+
+    /// Changes the undo history and shows whether undo and redo can be used.
+    fn change_history(&self, change: impl FnOnce(&mut editor::History)) {
+        if let Ok(mut history) = self.history.lock() {
+            change(&mut history);
+        }
+        self.show_history();
+    }
+
+    fn show_history(&self) {
+        let Ok(history) = self.history.lock() else {
+            return;
+        };
+        let (undo, redo) = (history.can_undo(), history.can_redo());
+        let _ = self.window.upgrade_in_event_loop(move |app| {
+            let studio = app.global::<crate::ui::StudioEdit>();
+            studio.set_can_undo(undo);
+            studio.set_can_redo(redo);
+        });
     }
 
     fn set_draft(&self, draft: Draft, previewing: bool) {
@@ -1401,7 +1497,7 @@ pub fn fixture(app: &AppWindow, name: &str) -> Result<()> {
         }
         "about" => 5,
         "appearance" | "appearance-light" | "theme-editor" | "studio" | "studio-simple"
-        | "studio-other" | "studio-window" | "studio-frame" => {
+        | "studio-other" | "studio-frame" => {
             preferences.launcher_theme = Some("sakura-garden.makotheme".into());
             preferences.light_launcher = name == "appearance-light";
             6
@@ -1417,8 +1513,12 @@ pub fn fixture(app: &AppWindow, name: &str) -> Result<()> {
             state.set_name_invalid(true);
             0
         }
+        studio if studio.starts_with("studio-window") => {
+            preferences.launcher_theme = Some("sakura-garden.makotheme".into());
+            6
+        }
         other => bail!(
-            "unknown settings state {other}, use one of game, game-no-servers, game-same-names, servers, performance, api, privacy, privacy-off, updates, import, about, appearance, appearance-light, theme-editor, studio, studio-simple, studio-other, studio-window, studio-frame, saved, error"
+            "unknown settings state {other}, use one of game, game-no-servers, game-same-names, servers, performance, api, privacy, privacy-off, updates, import, about, appearance, appearance-light, theme-editor, studio, studio-simple, studio-other, studio-window, studio-window-mods, studio-window-packs, studio-window-servers, studio-window-settings, studio-window-edit, studio-frame, saved, error"
         ),
     };
     state.set_section(section);
@@ -1469,15 +1569,31 @@ pub fn fixture(app: &AppWindow, name: &str) -> Result<()> {
     if name == "error" {
         state.set_name_invalid(true);
     }
-    if name == "studio-other" {
-        state.set_studio_preview(1);
-    }
-    // The pop-out window of `--theme-studio`.
-    if name == "studio-window" {
+    // The pop-out window of `--theme-studio`, with the sample pages its preview shows, on Play or another page,
+    // in edit mode with a part picked (`studio-edit`).
+    if let Some(page) = name.strip_prefix("studio-window") {
         app.set_studio_only(true);
+        super::studio_demo(app);
+        let studio = app.global::<crate::ui::StudioEdit>();
+        let number = match page {
+            "-mods" => 1,
+            "-packs" => 2,
+            "-servers" => 3,
+            "-settings" => 4,
+            _ => 0,
+        };
+        studio.set_preview_page(number);
+        studio.set_can_undo(true);
+        if page == "-edit" {
+            studio.set_edit_mode(true);
+            studio.invoke_show(3);
+        }
+    }
+    if name == "studio-other" {
+        app.global::<crate::ui::StudioEdit>().set_preview_page(4);
     }
     if name == "theme-editor"
-        || name == "studio-window"
+        || name.starts_with("studio-window")
         || name == "studio"
         || name == "studio-simple"
         || name == "studio-other"
@@ -1516,7 +1632,7 @@ pub fn fixture(app: &AppWindow, name: &str) -> Result<()> {
         let picture = |asset: &str, source: &str, bytes: Vec<u8>| editor::Picture {
             asset: asset.into(),
             source: source.into(),
-            bytes,
+            bytes: bytes.into(),
         };
         let draft = Draft {
             name: if full { "Sunset".into() } else { String::new() },
@@ -1594,7 +1710,7 @@ mod tests {
             editor::PlacedFigure::new(editor::Picture {
                 asset: "figure.png".into(),
                 source: source.into(),
-                bytes: Vec::new(),
+                bytes: Vec::new().into(),
             })
         };
         let mut figures = vec![figure("a"), figure("b")];

@@ -52,6 +52,25 @@ pub fn attach_studio(
     settings::attach(app, launcher, appearance)
 }
 
+/// The pop-out Theme Studio's preview is the launcher with sample pages: a signed-in Play page, mods, packs and
+/// servers. Nothing behind those pages is connected in the studio's process (only Settings is, for the editor),
+/// and the Settings page's own controls are turned off here, so a click in the preview launches, installs and
+/// changes nothing.
+pub fn studio_demo(app: &AppWindow) {
+    for (result, what) in [
+        (play::fixture(app, "idle"), "play"),
+        (mods::fixture(app, "list"), "mods"),
+        (packs::fixture(app, "list"), "packs"),
+        (servers::fixture(app, "list"), "servers"),
+    ] {
+        if let Err(error) = result {
+            eprintln!("The Theme Studio preview has no sample {what} page: {error}");
+        }
+    }
+    crate::release_notes::fixture(app);
+    settings::sandbox(app);
+}
+
 pub fn names() -> Vec<&'static str> {
     ALL.iter().map(|(name, _)| *name).collect()
 }

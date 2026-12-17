@@ -3,6 +3,8 @@ import { ParticleLayer } from "../particles.slint";
 import { BackgroundPicture } from "../background.slint";
 import { Pressable, FocusTrap } from "../pressable.slint";
 import { ChangelogState } from "../changelog.slint";
+import { FigureLayer } from "../figures.slint";
+import { StudioPart, PickZone } from "../pick.slint";
 
 export enum LaunchPhase { idle, starting, running }
 
@@ -159,6 +161,11 @@ component SmallButton inherits Rectangle {
         mouse-cursor: pointer;
         clicked => { root.clicked(); }
     }
+
+    PickZone {
+        part: root.accent ? StudioPart.accent : StudioPart.buttons;
+        level: 3;
+    }
 }
 
 component HeroPill inherits Rectangle {
@@ -200,6 +207,11 @@ component HeroPill inherits Rectangle {
     touch := Pressable {
         mouse-cursor: pointer;
         clicked => { root.clicked(); }
+    }
+
+    PickZone {
+        part: StudioPart.buttons;
+        level: 3;
     }
 }
 
@@ -467,6 +479,11 @@ component SplitButton inherits Rectangle {
             clicked => { root.pick(); }
         }
     }
+
+    PickZone {
+        part: StudioPart.accent;
+        level: 3;
+    }
 }
 
 component VersionCardView inherits Rectangle {
@@ -553,6 +570,11 @@ component VersionCardView inherits Rectangle {
         mouse-cursor: root.card.ready ? pointer : default;
         clicked => { root.chosen(); }
     }
+
+    PickZone {
+        part: StudioPart.panels;
+        level: 2;
+    }
 }
 
 component VersionDialog inherits Rectangle {
@@ -632,6 +654,8 @@ export component PlayPage inherits Rectangle {
     /// The window size, for the sizes the web page takes from the viewport (`vh`, `vw`).
     in property <length> window-width: 1180px;
     in property <length> window-height: 780px;
+    /// The Theme Studio's preview: figures can be dragged and resized.
+    in property <bool> figures-editable;
     property <float> phase;
     property <length> play-height: max(4.875 * Theme.rem, min(6.25 * Theme.rem, 0.0975 * root.window-height));
     property <length> button-min: max(18.25 * Theme.rem, min(23.5 * Theme.rem, 0.2475 * root.window-width));
@@ -731,6 +755,17 @@ export component PlayPage inherits Rectangle {
             Rectangle {
                 border-radius: Theme.radius-lg;
                 background: @linear-gradient(270deg, Theme.a(Theme.bg, 89) 0%, Theme.a(Theme.bg, 0) 28%);
+            }
+
+            // A theme's figures: placed in, sized by and clipped to the hero, under its buttons.
+            if ThemeArt.figures.length > 0: FigureLayer {
+                border-radius: Theme.radius-lg;
+                editable: root.figures-editable;
+            }
+
+            PickZone {
+                part: StudioPart.background;
+                level: 2;
             }
 
             if !PlayState.beta-locked: SplitButton {
@@ -918,6 +953,11 @@ export component PlayPage inherits Rectangle {
             border-color: Theme.edge;
             accessible-role: groupbox;
             accessible-label: "What's new";
+
+            PickZone {
+                part: StudioPart.panels;
+                level: 2;
+            }
 
             Text {
                 x: 1.125 * Theme.rem;
