@@ -329,6 +329,7 @@ impl PackMenu {
             Some(&i) => self.entries[i]
                 .icon
                 .as_deref()
+                .or(self.default_icon.as_ref())
                 .or(self.fallback_icon.as_ref()),
             None => self.default_icon.as_ref().or(self.fallback_icon.as_ref()),
         }
@@ -407,7 +408,7 @@ impl PackMenu {
             && rect.contains(self.cursor);
         let icon_rect = Rect::new(rect.x, rect.y, ICON, ICON);
         if incompatible {
-            ui.rect(rect.x, rect.y, rect.w, rect.h, rgb(0x552222), 0.0);
+            ui.rect(rect.x - 1.0, rect.y - 1.0, rect.w, ICON + 2.0, rgb(0x770000), 0.0);
         }
         let tex = if self.icon(column, row).is_some() {
             tex
@@ -421,7 +422,7 @@ impl PackMenu {
         };
         ui.sprite(rect.x, rect.y, ICON, ICON, tex, rgb(WHITE));
         if entry.is_some() && hover {
-            ui.rect(rect.x, rect.y, ICON, ICON, rgba(0, 0.5), 0.0);
+            ui.rect(rect.x, rect.y, ICON, ICON, rgba(0x909090, 160.0 / 255.0), 0.0);
             let hit = icon_rect.contains(self.cursor);
             if column == 0 {
                 self.arrow(ui, rect, Arrow::Add, hit);
