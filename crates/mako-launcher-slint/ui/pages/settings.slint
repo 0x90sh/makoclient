@@ -1023,35 +1023,15 @@ component Box inherits Rectangle {
 
 /// A titled box: the section heading above a rounded panel that holds the rows.
 component Section inherits Rectangle {
+    // Kept for accessibility: the side menu already shows the section's name, so no title is drawn above the box.
     in property <string> title;
-    height: stack.preferred-height;
+    accessible-role: groupbox;
+    accessible-label: root.title;
+    height: box.preferred-height;
 
-    stack := VerticalLayout {
-        spacing: 0.625 * Theme.rem;
-
-        HorizontalLayout {
-            alignment: start;
-
-            Shade {
-                dark: ThemeArt.main-dark;
-                strength: ThemeArt.main-scrim;
-                pad-y: 0.125 * Theme.rem;
-                inset: true;
-
-                Text {
-                    text: root.title;
-                    color: ThemeArt.main.muted;
-                    font-size: 0.8125 * Theme.rem;
-                    font-weight: Theme.semibold;
-                    height: 1.25 * Theme.rem;
-                    horizontal-alignment: left;
-                }
-            }
-        }
-
-        Box {
-            VerticalLayout { @children }
-        }
+    box := Box {
+        width: root.width;
+        VerticalLayout { @children }
     }
 }
 
