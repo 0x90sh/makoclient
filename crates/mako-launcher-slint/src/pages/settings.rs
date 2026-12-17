@@ -23,7 +23,10 @@ use slint::{ComponentHandle, ModelRc, SharedString, VecModel, Weak};
 
 use crate::appearance::{Appearance, Preview, ThemeEntry, Thumb};
 use crate::launcher::{self, Handle};
-use crate::ui::{AppWindow, SettingsState, StudioFigure, StudioSlot, StudioVariants, ThemeCard};
+use crate::studio_compare;
+use crate::ui::{
+    AppWindow, SettingsState, StudioFigure, StudioLayers, StudioSlot, StudioVariants, ThemeCard,
+};
 use editor::{Draft, Slot};
 use model::{Change, Model};
 
@@ -43,6 +46,7 @@ pub fn init(app: &AppWindow) {
     )));
     state.set_editor_styles(strings(editor::STYLES.iter().map(|(label, _)| *label)));
     show_draft(app, &Draft::default(), false);
+    crate::studio_compare::init(app);
 }
 
 fn slot_index(slot: Slot) -> i32 {
@@ -88,7 +92,7 @@ fn open_frame(app: &AppWindow, pixels: slint::SharedPixelBuffer<slint::Rgba8Pixe
 }
 
 /// What can happen to one placed figure in the studio.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 enum FigureChange {
     /// New centre, as fractions of the Play area.
     Move(f32, f32),
@@ -100,6 +104,52 @@ enum FigureChange {
     Order(bool),
     Duplicate,
     Delete,
+    /// Moves the figure to this place in the list (a drag in the Layers panel).
+    Reorder(usize),
+    /// Gives the figure a layer name (empty clears it).
+    Rename(String),
+}
+
+/// How the Layers panel's per-figure flags (hidden, locked: one bit each, bit 0 is the first figure) follow a change
+/// of the list.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum FlagMove {
+    None,
+    /// The figure at the first place went to the second.
+    Move(usize, usize),
+    /// A new figure at this place, shown and unlocked.
+    Insert(usize),
+    Remove(usize),
+}
+
+impl FlagMove {
+    /// What `change` on the figure at `at` does to the flags, given the place `selected` that `change_figure` gave.
+    fn of(change: &FigureChange, at: usize, selected: usize) -> Self {
+        match change {
+            FigureChange::Order(_) | FigureChange::Reorder(_) => Self::Move(at, selected),
+            FigureChange::Duplicate => Self::Insert(selected),
+            FigureChange::Delete => Self::Remove(at),
+            _ => Self::None,
+        }
+    }
+
+    fn apply(self, flags: i32) -> i32 {
+        // Bits at and above `at` shift: out for a removal, up for an insertion.
+        let remove = |flags: i32, at: usize| {
+            let low = flags & ((1 << at) - 1);
+            low | ((flags >> (at + 1)) << at)
+        };
+        let insert = |flags: i32, at: usize, bit: i32| {
+            let low = flags & ((1 << at) - 1);
+            low | (bit << at) | ((flags >> at) << (at + 1))
+        };
+        match self {
+            Self::None => flags,
+            Self::Move(from, to) => insert(remove(flags, from), to, (flags >> from) & 1),
+            Self::Insert(at) => insert(flags, at, 0),
+            Self::Remove(at) => remove(flags, at),
+        }
+    }
 }
 
 /// Applies `change` to the figure at `at` and returns the figure to select afterwards (the window clears the
@@ -115,6 +165,17 @@ fn change_figure(
         FigureChange::Size(height) => figures[at].resize(height),
         FigureChange::Opacity(opacity) => figures[at].opacity = opacity.clamp(0.0, 1.0),
         FigureChange::Flip => figures[at].flip = !figures[at].flip,
+        FigureChange::Reorder(to) => {
+            if to >= figures.len() || to == at {
+                return None;
+            }
+            let figure = figures.remove(at);
+            figures.insert(to, figure);
+            return Some(to);
+        }
+        FigureChange::Rename(name) => {
+            return figures[at].rename(&name).then_some(at);
+        }
         FigureChange::Order(forward) => {
             let to = if forward {
                 (at + 1 < figures.len()).then_some(at + 1)?
@@ -238,7 +299,12 @@ fn show_draft(app: &AppWindow, draft: &Draft, previewing: bool) {
         .figures
         .iter()
         .map(|figure| StudioFigure {
-            name: figure.picture.source.as_str().into(),
+            name: if figure.name.is_empty() {
+                figure.picture.source.as_str()
+            } else {
+                figure.name.as_str()
+            }
+            .into(),
             opacity: (figure.opacity * 100.0).round() as i32,
             size: (figure.height * 100.0).round() as i32,
             flip: figure.flip,
@@ -249,6 +315,11 @@ fn show_draft(app: &AppWindow, draft: &Draft, previewing: bool) {
     if usize::try_from(state.get_figure_selected()).is_ok_and(|selected| selected >= count) {
         state.set_figure_selected(index(count) - 1);
     }
+    // Hidden and locked flags of figures that are gone (an undo, a reset) go with them.
+    let layers = app.global::<StudioLayers>();
+    let kept = (1_i32 << count) - 1;
+    layers.set_hidden_figures(layers.get_hidden_figures() & kept);
+    layers.set_locked_figures(layers.get_locked_figures() & kept);
     state.set_editor_contain(draft.contain);
     state.set_editor_from_file(draft.file_id.is_some());
     show_extras(&state, &draft.extras);
@@ -651,6 +722,20 @@ pub fn attach(app: &AppWindow, launcher: Handle, appearance: Arc<Appearance>) ->
         let controller = controller.clone();
         move |at| controller.edit(Edit::Figure(at, FigureChange::Duplicate))
     });
+    state.on_figure_reorder({
+        let controller = controller.clone();
+        move |at, to| {
+            if let Ok(to) = usize::try_from(to) {
+                controller.edit(Edit::Figure(at, FigureChange::Reorder(to)));
+            }
+        }
+    });
+    state.on_figure_rename({
+        let controller = controller.clone();
+        move |at, name| {
+            controller.edit(Edit::Figure(at, FigureChange::Rename(name.to_string())));
+        }
+    });
     state.on_figure_delete({
         let controller = controller.clone();
         move |at| controller.edit(Edit::Figure(at, FigureChange::Delete))
@@ -1046,6 +1131,11 @@ impl Controller {
             Edit::Load(path) => match editor::Draft::from_file(&path) {
                 Ok(loaded) => {
                     let name = loaded.name.clone();
+                    // Before is the theme as it is on disk now.
+                    studio_compare::set_source(
+                        &self.window,
+                        studio_compare::before_source(Some(&path)),
+                    );
                     // An unsaved draft is not lost: Ctrl+Z brings it back.
                     let keep = before != editor::Draft::default() && before != loaded;
                     draft = loaded;
@@ -1121,12 +1211,17 @@ impl Controller {
             }
             Edit::ClearSound(slot) => draft.extras.set_sound(slot, None),
             Edit::Figure(at, change) => {
-                let Some(selected) = change_figure(&mut draft.figures, at, change) else {
+                let Some(selected) = change_figure(&mut draft.figures, at, change.clone()) else {
                     return;
                 };
+                let flags = FlagMove::of(&change, usize::try_from(at).unwrap_or(0), selected);
                 let selected = index(selected);
                 let _ = self.window.upgrade_in_event_loop(move |app| {
+                    // A rename keeps the layer chosen: the one the player typed in is the one shown.
                     app.global::<SettingsState>().set_figure_selected(selected);
+                    let layers = app.global::<StudioLayers>();
+                    layers.set_hidden_figures(flags.apply(layers.get_hidden_figures()));
+                    layers.set_locked_figures(flags.apply(layers.get_locked_figures()));
                 });
             }
             Edit::Text(text) => draft.text = text,
@@ -1174,6 +1269,7 @@ impl Controller {
                 return;
             }
             Edit::Discard => {
+                studio_compare::set_source(&self.window, studio_compare::BeforeSource::Default);
                 self.change_history(editor::History::clear);
                 self.set_draft(Draft::default(), false);
                 self.appearance.restore();
@@ -1261,6 +1357,11 @@ impl Controller {
             .map(|dir| editor::game_themes_dir(&dir))
             .is_some_and(|dir| crate::appearance::write_theme(&dir, &id, &bytes).is_ok());
         self.relist();
+        // The saved version is what the next edits are compared with.
+        studio_compare::set_source(
+            &self.window,
+            studio_compare::before_source(self.appearance.file_of(&id).as_deref()),
+        );
         self.appearance.select(Some(&id));
         self.set_draft(Draft::default(), false);
         if self.save(&Change::LauncherTheme(Some(id))) {
@@ -1585,7 +1686,7 @@ pub fn fixture(app: &AppWindow, name: &str) -> Result<()> {
             6
         }
         other => bail!(
-            "unknown settings state {other}, use one of game, game-no-servers, game-same-names, servers, performance, api, privacy, privacy-off, updates, import, about, appearance, appearance-light, theme-editor, studio, studio-simple, studio-other, studio-window, studio-window-mods, studio-window-packs, studio-window-servers, studio-window-settings, studio-window-edit, studio-window-light, studio-window-dark, studio-window-game, studio-window-game-edit, studio-window-safe-area, studio-window-game-safe-area, studio-window-game-brand, studio-frame, saved, error"
+            "unknown settings state {other}, use one of game, game-no-servers, game-same-names, servers, performance, api, privacy, privacy-off, updates, import, about, appearance, appearance-light, theme-editor, studio, studio-simple, studio-other, studio-window, studio-window-mods, studio-window-packs, studio-window-servers, studio-window-settings, studio-window-edit, studio-window-light, studio-window-dark, studio-window-game, studio-window-game-edit, studio-window-safe-area, studio-window-game-safe-area, studio-window-game-brand, studio-window-layers, studio-window-layers-game, studio-window-compare, studio-window-game-compare, studio-frame, saved, error"
         ),
     };
     state.set_section(section);
@@ -1656,7 +1757,7 @@ pub fn fixture(app: &AppWindow, name: &str) -> Result<()> {
             studio.invoke_show(3);
         }
         // The game's title screen with the theme (`ui/game_preview.slint`).
-        studio.set_in_game(page.starts_with("-game"));
+        studio.set_in_game(page.starts_with("-game") || page == "-layers-game");
         // The safe-area boxes (`studio-window-safe-area`, `studio-window-game-safe-area`).
         app.global::<crate::ui::Snapping>()
             .set_safe_on(page.ends_with("safe-area"));
@@ -1786,6 +1887,21 @@ pub fn fixture(app: &AppWindow, name: &str) -> Result<()> {
         }
         show_draft(app, &draft, true);
         state.set_figure_selected(if full { 1 } else { -1 });
+        // The Layers panel: one figure hidden, one locked and one selected (`-layers-game`: the logo selected and the
+        // particles hidden too).
+        if name.starts_with("studio-window-layers") {
+            let layers = app.global::<StudioLayers>();
+            layers.set_hidden_figures(1);
+            layers.set_locked_figures(2);
+            if name == "studio-window-layers-game" {
+                layers.set_hidden(1 << 2);
+                layers.set_selected(crate::ui::StudioPart::Logo);
+                layers.set_selected_index(-1);
+            } else {
+                layers.set_selected(crate::ui::StudioPart::Figure);
+                layers.set_selected_index(1);
+            }
+        }
         state.set_editor_name(draft.name.as_str().into());
         state.set_feedback("Preview. Save the theme to keep it.".into());
         state.set_studio_open(true);
@@ -1824,6 +1940,97 @@ pub fn fixture(app: &AppWindow, name: &str) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn figures_reorder_and_rename_as_one_change() {
+        let figure = |source: &str| {
+            editor::PlacedFigure::new(editor::Picture {
+                asset: "figure.png".into(),
+                source: source.into(),
+                bytes: Vec::new().into(),
+            })
+        };
+        let order = |figures: &[editor::PlacedFigure]| {
+            figures
+                .iter()
+                .map(|figure| figure.picture.source.clone())
+                .collect::<Vec<_>>()
+        };
+        let mut figures = vec![figure("a"), figure("b"), figure("c")];
+        assert_eq!(
+            change_figure(&mut figures, 0, FigureChange::Reorder(2)),
+            Some(2)
+        );
+        assert_eq!(order(&figures), ["b", "c", "a"]);
+        assert_eq!(
+            change_figure(&mut figures, 2, FigureChange::Reorder(0)),
+            Some(0)
+        );
+        assert_eq!(order(&figures), ["a", "b", "c"]);
+        // Out of range or to the same place changes nothing, so no undo step is made.
+        assert_eq!(
+            change_figure(&mut figures, 1, FigureChange::Reorder(1)),
+            None
+        );
+        assert_eq!(
+            change_figure(&mut figures, 1, FigureChange::Reorder(3)),
+            None
+        );
+        assert_eq!(
+            change_figure(&mut figures, 7, FigureChange::Reorder(0)),
+            None
+        );
+        assert_eq!(order(&figures), ["a", "b", "c"]);
+
+        assert_eq!(
+            change_figure(&mut figures, 1, FigureChange::Rename("Big  Surfer".into())),
+            Some(1)
+        );
+        assert_eq!(figures[1].name, "big surfer");
+        assert_eq!(
+            change_figure(&mut figures, 1, FigureChange::Rename("big surfer".into())),
+            None
+        );
+        // The name goes along with its figure.
+        change_figure(&mut figures, 1, FigureChange::Reorder(0));
+        assert_eq!(figures[0].name, "big surfer");
+    }
+
+    #[test]
+    fn layer_flags_follow_their_figures() {
+        // Bit 0 is the first figure. Hidden: figures 0 and 2 (0b101).
+        let flags = 0b101;
+        // Figure 0 moves up to place 2: the flags of 1 and 2 move down, its own goes to place 2.
+        assert_eq!(FlagMove::Move(0, 2).apply(flags), 0b110);
+        assert_eq!(FlagMove::Move(2, 0).apply(flags), 0b011);
+        assert_eq!(FlagMove::Move(0, 1).apply(0b001), 0b010);
+        assert_eq!(FlagMove::Move(1, 0).apply(0b010), 0b001);
+        // A copy at place 1 is shown and unlocked, the later ones move up.
+        assert_eq!(FlagMove::Insert(1).apply(flags), 0b1001);
+        assert_eq!(FlagMove::Insert(3).apply(flags), 0b0101);
+        assert_eq!(FlagMove::Remove(0).apply(flags), 0b10);
+        assert_eq!(FlagMove::Remove(2).apply(flags), 0b01);
+        assert_eq!(FlagMove::Remove(1).apply(flags), 0b11);
+        assert_eq!(FlagMove::None.apply(flags), flags);
+        // The change decides the move: a step is a move by one, a drag by any distance.
+        assert_eq!(
+            FlagMove::of(&FigureChange::Order(true), 1, 2),
+            FlagMove::Move(1, 2)
+        );
+        assert_eq!(
+            FlagMove::of(&FigureChange::Reorder(0), 3, 0),
+            FlagMove::Move(3, 0)
+        );
+        assert_eq!(
+            FlagMove::of(&FigureChange::Duplicate, 1, 2),
+            FlagMove::Insert(2)
+        );
+        assert_eq!(
+            FlagMove::of(&FigureChange::Delete, 1, 1),
+            FlagMove::Remove(1)
+        );
+        assert_eq!(FlagMove::of(&FigureChange::Flip, 1, 1), FlagMove::None);
+    }
 
     #[test]
     fn figures_move_reorder_copy_and_go() {

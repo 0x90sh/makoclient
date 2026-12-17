@@ -1,4 +1,5 @@
 import { Theme, ThemeArt, ThemeParts } from "theme.slint";
+import { StudioLayers, StudioPart } from "pick.slint";
 
 /// The theme's background picture with its effects: an optional slow pan (the picture is a little larger than its
 /// frame and drifts over it) and an optional vignette. The pan runs from one 20 Hz timer, only while the window is
@@ -9,6 +10,7 @@ export component BackgroundPicture inherits Rectangle {
     property <bool> panning: ThemeParts.pan > 0 && !Theme.light && !ThemeArt.background-contain;
     property <float> extra: root.panning ? 0.02 + 0.1 * ThemeParts.pan : 0;
     clip: true;
+    visible: !StudioLayers.hides(StudioPart.background, -1);
 
     Timer {
         interval: 50ms;

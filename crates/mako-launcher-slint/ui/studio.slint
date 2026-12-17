@@ -5,9 +5,11 @@ import { Pressable, FocusTrap } from "pressable.slint";
 import { DialogButton } from "pages/import.slint";
 import { SettingsState, StudioSlot, StudioFigure, Swatch, Segmented, PathField, LinkButton, NumberSlider, InfoTip } from "pages/settings.slint";
 import { Page, LauncherShell, WindowButton } from "shell.slint";
-import { StudioPart, StudioPick, StudioEdit, PickRect } from "pick.slint";
+import { StudioPart, StudioPick, StudioEdit, StudioLayers, PickRect } from "pick.slint";
+import { LayersPanel } from "layers.slint";
 import { Snapping } from "snap.slint";
 import { GamePreview } from "game_preview.slint";
+import { StudioCompare, CompareOverlay } from "studio_compare.slint";
 
 /// A labelled row inside a section: the name on the left, the control after it.
 component Field inherits HorizontalLayout {
@@ -513,6 +515,7 @@ component LivePreview inherits Rectangle {
                     SettingsState.figure-selected = StudioPick.hovered-index;
                 }
                 if StudioPick.hovered != StudioPart.none {
+                    StudioLayers.select(StudioPick.hovered, StudioPick.hovered-index);
                     UiSound.click();
                     root.picked(StudioPick.hovered);
                 }
@@ -521,7 +524,7 @@ component LivePreview inherits Rectangle {
         }
 
         // The part under the pointer, outlined and named, as a browser's inspector does.
-        if root.picking && StudioPick.hovered != StudioPart.none: Rectangle {
+        if root.picking && !StudioCompare.capturing && StudioPick.hovered != StudioPart.none: Rectangle {
             property <PickRect> r: StudioPick.hovered-rect;
             x: (self.r.x - frame.absolute-position.x) / max(0.25, frame.seen);
             y: (self.r.y - frame.absolute-position.y) / max(0.25, frame.seen);
@@ -732,6 +735,7 @@ export component ThemeStudio inherits Rectangle {
 
     function close() {
         SettingsState.studio-open = false;
+        StudioLayers.reset();
         SettingsState.studio-closed();
     }
 
@@ -744,6 +748,8 @@ export component ThemeStudio inherits Rectangle {
         if part == StudioPart.text { return 4; }
         if part == StudioPart.panels { return 5; }
         if part == StudioPart.buttons { return 6; }
+        if part == StudioPart.particles { return 7; }
+        if part == StudioPart.side { return 10; }
         -1
     }
 
@@ -762,7 +768,7 @@ export component ThemeStudio inherits Rectangle {
         let top = root.section == 0 ? s-background.y : root.section == 1 ? s-figures.y : root.section == 2 ? s-bar.y
             : root.section == 3 ? s-accent.y : root.section == 4 ? s-text.y : root.section == 5 ? s-panels.y
             : root.section == 6 ? s-buttons.y : root.section == 7 ? s-particles.y : root.section == 8 ? s-sounds.y
-            : s-name.y;
+            : root.section == 10 ? s-parts.y : s-name.y;
         editor.content-y = -max(0px, min(top - 0.5 * Theme.rem, parts.preferred-height - editor.height));
     }
 
@@ -976,6 +982,8 @@ export component ThemeStudio inherits Rectangle {
                         spacing: 0.875 * Theme.rem;
 
                         VariantSection { }
+
+                        LayersPanel { }
 
                         s-background := Section {
                             index: 0;
@@ -1407,10 +1415,23 @@ export component ThemeStudio inherits Rectangle {
                         tip: "Show where the Play button, the navigation and the text sit.";
                         toggled => { Snapping.safe-on = !Snapping.safe-on; }
                     }
+                    ToolToggle {
+                        label: "Compare";
+                        icon: "M12 3v18M4 6h5v12H4zM15 6h5v12h-5z";
+                        on: StudioCompare.on;
+                        tip: "Before is the last saved version, or the default look for a new theme.";
+                        toggled => { StudioCompare.on = !StudioCompare.on; }
+                    }
                     VerticalLayout {
                         alignment: center;
                         InfoTip {
                             text: "Safe area: shows what figures should not cover (the Play button, the navigation, the text; in game the logo, buttons and notes). Dragged figures snap to the preview's edges and centre, to other figures and to these boxes. Hold Alt to drag freely.";
+                        }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        InfoTip {
+                            text: "Before is the last saved version, or the default look for a new theme. Drag the divider to compare.";
                         }
                     }
                     Text {
@@ -1466,6 +1487,13 @@ export component ThemeStudio inherits Rectangle {
                     height: parent.height - self.y - root.gutter;
                     picking: StudioEdit.edit-mode || (root.alt-held && !Snapping.dragging);
                     picked(part) => { StudioEdit.show(root.section-of(part)); }
+                }
+
+                CompareOverlay {
+                    x: root.gutter;
+                    y: toolbar.y + toolbar.height + 0.75 * Theme.rem;
+                    width: parent.width - 2 * root.gutter;
+                    height: parent.height - self.y - root.gutter;
                 }
             }
 
