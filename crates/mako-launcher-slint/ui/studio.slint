@@ -1232,7 +1232,7 @@ export component ThemeStudio inherits Rectangle {
                         s-sounds := Section {
                             index: 8;
                             title: "Sounds";
-                            tip: "Click, hover and launch sounds. OGG or WAV, up to 2 MB each. The preview plays them.";
+                            tip: "Click, hover and launch sounds: OGG or WAV, up to 2 MB each. The preview plays them; Test plays one as it is now in the draft. Silent in Light launcher or at volume 0.";
 
                             for name[i] in ["Click", "Hover", "Launch"]: HorizontalLayout {
                                 spacing: 0.75 * Theme.rem;
@@ -1253,8 +1253,18 @@ export component ThemeStudio inherits Rectangle {
                                 }
                                 if SettingsState.editor-sounds[i] != "": VerticalLayout {
                                     alignment: center;
-                                    LinkButton {
-                                        label: "Remove";
+                                    IconButton {
+                                        icon: "M8 5v14l11-7z";
+                                        tip: "Test " + name;
+                                        clicked => { SettingsState.editor-test-sound(i); }
+                                    }
+                                }
+                                if SettingsState.editor-sounds[i] != "": VerticalLayout {
+                                    alignment: center;
+                                    IconButton {
+                                        icon: "M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3";
+                                        tip: "Remove";
+                                        danger: true;
                                         clicked => { SettingsState.editor-clear-sound(i); }
                                     }
                                 }

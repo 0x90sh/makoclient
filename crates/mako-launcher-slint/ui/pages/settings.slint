@@ -188,6 +188,8 @@ export global SettingsState {
     /// Click, hover and launch: the file name of each sound, or empty.
     in property <[string]> editor-sounds: ["", "", ""];
     callback editor-browse-sound(int);
+    /// Plays the sound of a slot (0 click, 1 hover, 2 launch) once.
+    callback editor-test-sound(int);
     callback editor-use-sound(int, string);
     callback editor-clear-sound(int);
     /// The chosen theme is an installed file the Studio can open.
