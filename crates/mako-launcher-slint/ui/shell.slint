@@ -103,7 +103,7 @@ component NavItem inherits Rectangle {
         text: root.label;
         font-size: Theme.font-size;
         font-weight: Theme.semibold;
-        color: root.active ? (ThemeArt.behind ? ThemeArt.bar.text : Theme.white) : touch.has-hover ? ThemeArt.bar.text : ThemeArt.bar.muted;
+        color: root.active ? (ThemeArt.behind || ThemeParts.top-bar-ink != 0 ? ThemeArt.bar.text : Theme.white) : touch.has-hover ? ThemeArt.bar.text : ThemeArt.bar.muted;
         vertical-alignment: center;
         animate color { duration: Theme.fast; }
     }

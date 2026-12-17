@@ -177,9 +177,9 @@ export global ThemeArt {
     out property <float> bar-glass: 0.4;
     /// The BETA badge's accent reads on the bar; otherwise it takes the bar's text colour.
     in property <bool> badge-reads: true;
-    out property <Ink> bar: !behind ? normal-ink : light-ink;
+    out property <Ink> bar: ThemeParts.top-bar-ink == 1 ? light-ink : ThemeParts.top-bar-ink == 2 ? dark-ink : !behind ? normal-ink : light-ink;
     out property <Ink> header: !behind ? normal-ink : custom-text ? custom-ink : header-dark ? dark-ink : light-ink;
-    out property <Ink> side: !behind ? normal-ink : custom-text ? custom-ink : side-dark ? dark-ink : light-ink;
+    out property <Ink> side: ThemeParts.sidebar-ink == 1 ? light-ink : ThemeParts.sidebar-ink == 2 ? dark-ink : !behind ? normal-ink : custom-text ? custom-ink : side-dark ? dark-ink : light-ink;
     out property <Ink> main: !behind ? normal-ink : custom-text ? custom-ink : main-dark ? dark-ink : light-ink;
     out property <Ink> footer: !behind ? normal-ink : custom-text ? custom-ink : footer-dark ? dark-ink : light-ink;
     out property <Ink> body: !behind ? normal-ink : custom-text ? custom-ink : body-dark ? dark-ink : light-ink;
@@ -224,6 +224,10 @@ export global ThemeParts {
     in property <color> top-bar-bg;
     in property <bool> has-top-bar-image;
     in property <image> top-bar-image;
+    /// The text the colour of the top bar and of the side menu needs: 0 as the picture or the page decides, 1 light,
+    /// 2 dark (`src/theme_parts.rs`).
+    in property <int> top-bar-ink: 0;
+    in property <int> sidebar-ink: 0;
     in property <bool> has-sidebar-bg;
     in property <color> sidebar-bg;
     in property <bool> has-sidebar-image;

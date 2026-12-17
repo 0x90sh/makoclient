@@ -28,6 +28,8 @@ component IconButton inherits Rectangle {
     in property <string> tip;
     in property <bool> enabled: true;
     in property <bool> danger;
+    /// The pointer is over it, for a parent that tracks where the pointer is.
+    out property <bool> over: touch.has-hover || touch.pressed;
     callback clicked;
     width: 1.875 * Theme.rem;
     height: 1.875 * Theme.rem;
@@ -94,8 +96,12 @@ component SlotCard inherits Rectangle {
     border-color: Theme.a(Theme.text, 15);
     height: body.preferred-height;
 
-    // Ctrl+V pastes into the slot the pointer was last over.
-    property <bool> hovered: hover.has-hover;
+    // Ctrl+V pastes into the slot the pointer was last over: the card itself or any button or field in it (they sit
+    // above the card's own hover area).
+    property <bool> hovered: hover.has-hover || browse.over || paste-button.over || root.remove-over || root.path-focus;
+    // Set by the buttons and the field that exist only for some states of the slot.
+    property <bool> remove-over;
+    property <bool> path-focus;
     changed hovered => {
         if root.hovered {
             SettingsState.editor-paste-target = root.slot-index;
@@ -161,7 +167,7 @@ component SlotCard inherits Rectangle {
             }
             paste := VerticalLayout {
                 alignment: center;
-                IconButton {
+                paste-button := IconButton {
                     icon: "M9 4h6v3H9zM8 5.5H6V21h12V5.5h-2";
                     tip: "Paste a copied picture (Ctrl+V)";
                     clicked => { SettingsState.editor-paste-slot(root.slot-index); }
@@ -173,12 +179,14 @@ component SlotCard inherits Rectangle {
                     icon: "M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3";
                     tip: "Remove";
                     danger: true;
+                    changed over => { root.remove-over = self.over; }
                     clicked => { SettingsState.editor-clear-slot(root.slot-index); }
                 }
             }
             if root.slot.file == "": PathField {
                 width: root.width - 1.5 * Theme.rem - browse.width - 1.875 * Theme.rem - Theme.rem - 2px;
                 text <=> root.typed;
+                changed focused => { root.path-focus = self.focused; }
                 hint: "or type a path";
                 label: root.slot.title + " path";
                 submitted(text) => { SettingsState.editor-use-slot(root.slot-index, text); }

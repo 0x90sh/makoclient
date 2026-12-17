@@ -39,7 +39,8 @@ export struct StudioFigure {
 /// Everything the Settings page shows and every change it asks for. Rust sets the properties
 /// (`src/pages/settings.rs`) and handles the callbacks; each callback saves one preference.
 export global SettingsState {
-    /// 0 Game, 1 Performance, 2 Privacy, 3 Updates, 4 Import, 5 About, 6 Appearance (shown after Performance).
+    /// 0 Play, 1 Appearance, 2 Privacy, 3 Updates, 4 Import, 5 About (the development-only Developer part with the
+    /// player name is in 5).
     in-out property <int> section: 0;
     in-out property <string> player-name;
     in property <bool> name-invalid;
@@ -236,6 +237,13 @@ export component Swatch inherits Rectangle {
 export component InfoTip inherits Rectangle {
     in property <string> text;
     property <bool> pinned;
+    // Another tip took the one tooltip: this one is no longer kept open, or it would show nothing and need two clicks.
+    property <string> shown-tip: Tip.text;
+    changed shown-tip => {
+        if root.pinned && Tip.text != "" && Tip.text != root.text {
+            root.pinned = false;
+        }
+    }
     width: 1.25 * Theme.rem;
     height: 1.25 * Theme.rem;
     accessible-role: button;
@@ -932,6 +940,8 @@ export component PathField inherits Rectangle {
     in property <string> hint;
     in property <string> label;
     callback submitted(string);
+    /// The field has the keyboard focus.
+    out property <bool> focused: input.has-focus;
     width: 18 * Theme.rem;
     height: 2.25 * Theme.rem;
     background: ThemeParts.input-bg;
@@ -1097,7 +1107,7 @@ component MenuItem inherits Rectangle {
         viewbox-width: 24;
         viewbox-height: 24;
         commands: root.icon;
-        stroke: root.active ? Theme.text : touch.has-hover ? ThemeArt.side.text : ThemeArt.side.muted;
+        stroke: root.active ? (ThemeParts.sidebar-ink != 0 ? ThemeArt.side.text : Theme.text) : touch.has-hover ? ThemeArt.side.text : ThemeArt.side.muted;
         stroke-width: 1.5px * 18 / 24;
         stroke-line-cap: round;
         stroke-line-join: round;
@@ -1108,7 +1118,7 @@ component MenuItem inherits Rectangle {
         x: 2.75 * Theme.rem;
         height: root.height;
         text: root.label;
-        color: root.active ? Theme.text : touch.has-hover ? ThemeArt.side.text : ThemeArt.side.muted;
+        color: root.active ? (ThemeParts.sidebar-ink != 0 ? ThemeArt.side.text : Theme.text) : touch.has-hover ? ThemeArt.side.text : ThemeArt.side.muted;
         font-size: 0.875 * Theme.rem;
         font-weight: root.active ? Theme.semibold : Theme.regular;
         vertical-alignment: center;

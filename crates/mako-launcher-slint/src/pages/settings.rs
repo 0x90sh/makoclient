@@ -369,7 +369,10 @@ enum Edit {
 /// Runs the jobs one at a time, in the order they arrive, until every sender is gone.
 fn work<T>(jobs: Receiver<T>, mut run: impl FnMut(T)) {
     for job in jobs {
-        run(job);
+        // One edit that panics must not end the worker: the studio would stop answering.
+        if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run(job))).is_err() {
+            log::error!("A launcher job panicked; skipping it.");
+        }
     }
 }
 
@@ -917,8 +920,15 @@ impl Controller {
                 self.pending.fetch_sub(1, Ordering::AcqRel);
             }
             Job::Edit(edit) => {
-                self.run_edit(edit);
+                // A panic in one edit must still count the edit as done, or the studio waits for it forever.
+                let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    self.run_edit(edit);
+                }));
                 self.pending.fetch_sub(1, Ordering::AcqRel);
+                if done.is_err() {
+                    log::error!("A Theme Studio edit panicked; skipping it.");
+                    self.show_feedback(TONE_ERROR, "That edit could not be applied.");
+                }
             }
         }
     }
@@ -998,8 +1008,17 @@ impl Controller {
             Edit::Load(path) => match editor::Draft::from_file(&path) {
                 Ok(loaded) => {
                     let name = loaded.name.clone();
+                    // An unsaved draft is not lost: Ctrl+Z brings it back.
+                    let keep = before != editor::Draft::default() && before != loaded;
                     draft = loaded;
-                    self.change_history(editor::History::clear);
+                    self.change_history(|history| {
+                        history.end_run(&before);
+                        if keep {
+                            history.record(before.clone(), true);
+                        } else {
+                            history.clear();
+                        }
+                    });
                     let _ = self.window.upgrade_in_event_loop(move |app| {
                         app.global::<SettingsState>()
                             .set_editor_name(name.as_str().into());
@@ -1122,6 +1141,8 @@ impl Controller {
         let settled = self.pending.load(Ordering::Acquire) <= 1;
         if tracked && draft != before {
             self.change_history(|history| history.record(before, settled));
+        } else if tracked && settled {
+            self.change_history(|history| history.end_run(&draft));
         }
         if !settled {
             if let Ok(mut shown) = self.draft.lock() {

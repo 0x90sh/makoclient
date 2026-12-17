@@ -66,7 +66,7 @@ pub fn areas(width: f32, height: f32) -> [Area; 6] {
             width: (width - 2.0 * inline).min(40.0 * rem),
             height: header,
         },
-        // The Settings menu: seven rows from the top of the body.
+        // The Settings menu: the menu rows from the top of the body.
         Area {
             x: 0.0,
             y: body_top,
