@@ -276,6 +276,8 @@ struct Controller {
     themes: Mutex<Vec<ThemeEntry>>,
     /// The theme being made in Settings -> Appearance; it shows on the window while the player edits it.
     draft: Mutex<Draft>,
+    /// The studio's undo and redo.
+    history: Mutex<editor::History>,
 }
 
 /// The picture on the clipboard for `slot`: a copied picture, or a copied picture file (its path in the text).
@@ -345,6 +347,11 @@ enum Edit {
     Close,
     Accent(u32),
     Style(usize),
+    /// Back one step, or forward again (Ctrl+Z, Ctrl+Y).
+    Undo,
+    Redo,
+    /// One section of the studio back as a new theme has it (`Draft::reset`).
+    Reset(usize),
     /// Save under this name; `true` as a new theme even when the draft was opened from a saved one.
     Save(String, bool),
     Discard,
@@ -380,6 +387,7 @@ pub fn attach(app: &AppWindow, launcher: Handle, appearance: Arc<Appearance>) ->
         appearance,
         themes: Mutex::new(Vec::new()),
         draft: Mutex::new(Draft::default()),
+        history: Mutex::new(editor::History::default()),
     });
     std::thread::spawn({
         let controller = controller.clone();
@@ -810,6 +818,23 @@ pub fn attach(app: &AppWindow, launcher: Handle, appearance: Arc<Appearance>) ->
         let controller = controller.clone();
         move || controller.edit(Edit::Discard)
     });
+    let studio = app.global::<crate::ui::StudioEdit>();
+    studio.on_undo({
+        let controller = controller.clone();
+        move || controller.edit(Edit::Undo)
+    });
+    studio.on_redo({
+        let controller = controller.clone();
+        move || controller.edit(Edit::Redo)
+    });
+    studio.on_reset({
+        let controller = controller.clone();
+        move |section| {
+            if let Ok(section) = usize::try_from(section) {
+                controller.edit(Edit::Reset(section));
+            }
+        }
+    });
     Studio(controller)
 }
 
@@ -941,11 +966,15 @@ impl Controller {
             Ok(draft) => draft.clone(),
             Err(_) => return,
         };
+        // The draft before this edit, for undo. Cheap: pictures are shared.
+        let before = draft.clone();
+        let tracked = !matches!(edit, Edit::Load(_) | Edit::Undo | Edit::Redo | Edit::Reopen);
         match edit {
             Edit::Load(path) => match editor::Draft::from_file(&path) {
                 Ok(loaded) => {
                     let name = loaded.name.clone();
                     draft = loaded;
+                    self.change_history(editor::History::clear);
                     let _ = self.window.upgrade_in_event_loop(move |app| {
                         app.global::<SettingsState>()
                             .set_editor_name(name.as_str().into());
@@ -1015,15 +1044,32 @@ impl Controller {
             }
             Edit::Accent(rgb) => draft.accent = rgb,
             Edit::Style(style) => draft.style = style,
+            Edit::Reset(section) => draft.reset(section),
+            Edit::Undo | Edit::Redo => {
+                let undo = matches!(edit, Edit::Undo);
+                let Some(step) = self.history.lock().ok().and_then(|mut history| {
+                    if undo {
+                        history.undo(draft.clone())
+                    } else {
+                        history.redo(draft.clone())
+                    }
+                }) else {
+                    return;
+                };
+                draft = step;
+                self.show_history();
+            }
             Edit::Save(name, as_new) => {
                 draft.name = name;
                 if as_new {
                     draft.file_id = None;
                 }
                 self.save_draft(&draft);
+                self.change_history(editor::History::clear);
                 return;
             }
             Edit::Discard => {
+                self.change_history(editor::History::clear);
                 self.set_draft(Draft::default(), false);
                 self.appearance.restore();
                 self.show_feedback(TONE_NONE, "");
@@ -1032,7 +1078,11 @@ impl Controller {
         }
         // More edits wait in the queue (a slider being dragged sends many): only the last one builds the file and
         // the preview, so the studio never works through a backlog while the controls lag behind the mouse.
-        if self.pending.load(Ordering::Acquire) > 1 {
+        let settled = self.pending.load(Ordering::Acquire) <= 1;
+        if tracked && draft != before {
+            self.change_history(|history| history.record(before, settled));
+        }
+        if !settled {
             if let Ok(mut shown) = self.draft.lock() {
                 *shown = draft;
             }
@@ -1046,6 +1096,26 @@ impl Controller {
             }
             Err(message) => self.show_feedback(TONE_ERROR, &message),
         }
+    }
+
+    /// Changes the undo history and shows whether undo and redo can be used.
+    fn change_history(&self, change: impl FnOnce(&mut editor::History)) {
+        if let Ok(mut history) = self.history.lock() {
+            change(&mut history);
+        }
+        self.show_history();
+    }
+
+    fn show_history(&self) {
+        let Ok(history) = self.history.lock() else {
+            return;
+        };
+        let (undo, redo) = (history.can_undo(), history.can_redo());
+        let _ = self.window.upgrade_in_event_loop(move |app| {
+            let studio = app.global::<crate::ui::StudioEdit>();
+            studio.set_can_undo(undo);
+            studio.set_can_redo(redo);
+        });
     }
 
     fn set_draft(&self, draft: Draft, previewing: bool) {
@@ -1472,6 +1542,7 @@ pub fn fixture(app: &AppWindow, name: &str) -> Result<()> {
             _ => 0,
         };
         studio.set_preview_page(number);
+        studio.set_can_undo(true);
         if page == "-edit" {
             studio.set_edit_mode(true);
             studio.invoke_show(3);
@@ -1520,7 +1591,7 @@ pub fn fixture(app: &AppWindow, name: &str) -> Result<()> {
         let picture = |asset: &str, source: &str, bytes: Vec<u8>| editor::Picture {
             asset: asset.into(),
             source: source.into(),
-            bytes,
+            bytes: bytes.into(),
         };
         let draft = Draft {
             name: if full { "Sunset".into() } else { String::new() },
@@ -1598,7 +1669,7 @@ mod tests {
             editor::PlacedFigure::new(editor::Picture {
                 asset: "figure.png".into(),
                 source: source.into(),
-                bytes: Vec::new(),
+                bytes: Vec::new().into(),
             })
         };
         let mut figures = vec![figure("a"), figure("b")];
