@@ -5,6 +5,7 @@ import { DialogButton } from "pages/import.slint";
 import { SettingsState, StudioSlot, StudioFigure, Swatch, Segmented, PathField, LinkButton, NumberSlider, InfoTip } from "pages/settings.slint";
 import { Page, LauncherShell, WindowButton } from "shell.slint";
 import { StudioPart, StudioPick, StudioEdit, PickRect } from "pick.slint";
+import { Snapping } from "snap.slint";
 import { GamePreview } from "game_preview.slint";
 
 /// A labelled row inside a section: the name on the left, the control after it.
@@ -443,6 +444,7 @@ component LivePreview inherits Rectangle {
     }
     init => {
         StudioPick.on = root.picking;
+        Snapping.tracking = true;
         shell.page = root.page-of(StudioEdit.preview-page);
     }
     property <int> wanted-page: StudioEdit.preview-page;
@@ -724,6 +726,8 @@ export component ThemeStudio inherits Rectangle {
     /// Alt is held: a click on the preview picks a part, as in edit mode.
     property <bool> alt-held;
     background: Theme.bg;
+    // Alt also lets a figure drag without snapping (`figures.slint`), and does not start picking mid-drag.
+    changed alt-held => { Snapping.alt = root.alt-held; }
 
     function close() {
         SettingsState.studio-open = false;
@@ -1393,6 +1397,19 @@ export component ThemeStudio inherits Rectangle {
                         tip: "Click a part of the preview to edit it. Hold Alt to do this without edit mode.";
                         toggled => { StudioEdit.edit-mode = !StudioEdit.edit-mode; }
                     }
+                    ToolToggle {
+                        label: "Safe area";
+                        icon: "M4 4h16v16H4zM8.5 8.5h7v7h-7z";
+                        on: Snapping.safe-on;
+                        tip: "Show where the Play button, the navigation and the text sit.";
+                        toggled => { Snapping.safe-on = !Snapping.safe-on; }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        InfoTip {
+                            text: "Safe area: shows what figures should not cover (the Play button, the navigation, the text; in game the logo, buttons and notes). Dragged figures snap to the preview's edges and centre, to other figures and to these boxes. Hold Alt to drag freely.";
+                        }
+                    }
                     Text {
                         horizontal-stretch: 1;
                         text: StudioEdit.edit-mode ? "Click a part to edit it" : "Alt-click a part to edit it";
@@ -1435,7 +1452,7 @@ export component ThemeStudio inherits Rectangle {
                     version: root.version;
                     show-servers: root.show-servers;
                     live: root.window-mode;
-                    picking: StudioEdit.edit-mode || root.alt-held;
+                    picking: StudioEdit.edit-mode || (root.alt-held && !Snapping.dragging);
                     picked(part) => { StudioEdit.show(root.section-of(part)); }
                 }
 
@@ -1444,7 +1461,7 @@ export component ThemeStudio inherits Rectangle {
                     y: toolbar.y + toolbar.height + 0.75 * Theme.rem;
                     width: parent.width - 2 * root.gutter;
                     height: parent.height - self.y - root.gutter;
-                    picking: StudioEdit.edit-mode || root.alt-held;
+                    picking: StudioEdit.edit-mode || (root.alt-held && !Snapping.dragging);
                     picked(part) => { StudioEdit.show(root.section-of(part)); }
                 }
             }
