@@ -4218,12 +4218,27 @@ pub fn run(path: &Path, width: u32, height: u32, scene: &Scene) -> Result<()> {
         }
     }
     #[cfg(feature = "dev")]
-    let pack_menu = if scene.name == Some("resource-packs") {
+    let pack_menu = if matches!(
+        scene.name,
+        Some("resource-packs" | "resource-packs-empty" | "resource-packs-disk")
+    ) {
         use crate::pack_menu::{PACK_ICON_X, PACK_ICON_Y, PackMenu};
 
         renderer.set_block_atlas(&atlas)?;
         let size = (width as f32 / scale, height as f32 / scale);
-        let mut menu = PackMenu::demo();
+        // `resource-packs-empty`: no pack files, only the built-in Default, like a fresh install
+        // `resource-packs-disk`: the packs found in the game's resourcepacks folder, none selected
+        let mut menu = match scene.name {
+            Some("resource-packs-empty") => PackMenu::new(Vec::new(), &[]),
+            Some("resource-packs-disk") => PackMenu::new(
+                crate::app::pack_inventory()
+                    .iter()
+                    .map(crate::pack_menu::PackEntry::from)
+                    .collect(),
+                &[],
+            ),
+            _ => PackMenu::demo(),
+        };
         if let Ok(mut jar) =
             mako_assets::MinecraftDir::locate().and_then(|dir| dir.version("1.8.9"))
         {
