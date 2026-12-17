@@ -151,6 +151,8 @@ pub struct Want<'a> {
     pub file: Option<&'a std::path::Path>,
     pub size: (u32, u32),
     pub blurred: bool,
+    /// The system is in dark mode: picks the variant of a theme that follows the system.
+    pub dark: bool,
 }
 
 /// What the main thread must do with the theme texture.
@@ -177,6 +179,7 @@ struct Asked {
     enabled: bool,
     size: (u32, u32),
     blurred: bool,
+    dark: bool,
     file: Option<PathBuf>,
 }
 
@@ -314,6 +317,7 @@ impl Loader {
         let changed = self.asked.as_ref().is_none_or(|asked| {
             asked.enabled != want.enabled
                 || asked.blurred != want.blurred
+                || asked.dark != want.dark
                 || asked.file.as_deref() != want.file
         });
         let settled = !grown || changed || self.asked.is_none() || {
@@ -339,6 +343,7 @@ impl Loader {
                 enabled: want.enabled,
                 size: keep,
                 blurred: want.blurred,
+                dark: want.dark,
                 file: want.file.map(PathBuf::from),
             });
             if !want.enabled {
@@ -352,14 +357,14 @@ impl Loader {
             let (sender, receiver) = channel();
             let id = self.latest.fetch_add(1, Ordering::SeqCst) + 1;
             let latest = Arc::clone(&self.latest);
-            let blurred = want.blurred;
+            let (blurred, dark) = (want.blurred, want.dark);
             let file = want.file.map(PathBuf::from);
             std::thread::Builder::new()
                 .name("launcher-theme".into())
                 .spawn(move || {
                     let result = file.or_else(chosen_file).and_then(|path| {
                         let bundle = ThemeBundle::load_file(&path).ok()?;
-                        build_until(&bundle, keep, blurred, &|| {
+                        build_until(&bundle, keep, blurred, dark, &|| {
                             latest.load(Ordering::SeqCst) != id
                         })
                     });
@@ -393,8 +398,14 @@ pub fn load_file(
     path: &std::path::Path,
     size: (u32, u32),
     blurred: bool,
+    dark: bool,
 ) -> Option<(Shown, Picture)> {
-    build(&ThemeBundle::load_file(path).ok()?, bucket(size), blurred)
+    build(
+        &ThemeBundle::load_file(path).ok()?,
+        bucket(size),
+        blurred,
+        dark,
+    )
 }
 
 fn decode(bytes: &[u8]) -> Option<image::RgbaImage> {
@@ -436,8 +447,13 @@ fn shrink(picture: image::RgbaImage, scale: f32) -> image::RgbaImage {
 
 /// Decodes the theme's pictures for a window of `size` pixels and packs them into one picture: background,
 /// figure and logo stacked from the top. `None` when the theme has nothing for the launcher.
-fn build(bundle: &ThemeBundle, size: (u32, u32), blurred: bool) -> Option<(Shown, Picture)> {
-    build_until(bundle, size, blurred, &|| false)
+fn build(
+    bundle: &ThemeBundle,
+    size: (u32, u32),
+    blurred: bool,
+    dark: bool,
+) -> Option<(Shown, Picture)> {
+    build_until(bundle, size, blurred, dark, &|| false)
 }
 
 /// `build`, giving up between pictures once `stop` says a newer request replaced this one.
@@ -445,10 +461,12 @@ fn build_until(
     bundle: &ThemeBundle,
     size: (u32, u32),
     blurred: bool,
+    system_dark: bool,
     stop: &dyn Fn() -> bool,
 ) -> Option<(Shown, Picture)> {
     let theme = bundle.theme();
-    let launcher = theme.launcher()?;
+    // A theme with light and dark variants shows the one its mode picks (`LauncherTheme::for_scheme`).
+    let launcher = &theme.launcher()?.for_scheme(system_dark);
     let picture = |name: &str| {
         if stop() {
             return None;
@@ -638,9 +656,9 @@ mod tests {
     #[test]
     fn a_replaced_request_stops_before_decoding() {
         let bundle = bundle([20, 30, 40, 255], None);
-        let (live, _) = build_until(&bundle, (512, 256), false, &|| false).unwrap();
+        let (live, _) = build_until(&bundle, (512, 256), false, true, &|| false).unwrap();
         assert!(live.background.is_some());
-        let (stopped, _) = build_until(&bundle, (512, 256), false, &|| true).unwrap();
+        let (stopped, _) = build_until(&bundle, (512, 256), false, true, &|| true).unwrap();
         assert!(stopped.background.is_none());
     }
 
@@ -713,7 +731,8 @@ mod tests {
 
     #[test]
     fn the_pictures_are_packed_and_shrunk_to_the_window() {
-        let (shown, atlas) = build(&bundle([20, 30, 40, 255], None), (512, 256), false).unwrap();
+        let (shown, atlas) =
+            build(&bundle([20, 30, 40, 255], None), (512, 256), false, true).unwrap();
         assert_eq!(shown.accent, Some(0x123456), "the launcher accent wins");
         assert_eq!(shown.radius, Some(22.0));
         let background = shown.background.unwrap();
@@ -787,8 +806,13 @@ mod tests {
             .unwrap();
         let assets = BTreeMap::from([("a.png".to_owned(), bytes)]);
         let file = theme.to_file_bytes_with_assets(&assets).unwrap();
-        let (shown, atlas) =
-            build(&ThemeBundle::from_bytes(file).unwrap(), (512, 256), false).unwrap();
+        let (shown, atlas) = build(
+            &ThemeBundle::from_bytes(file).unwrap(),
+            (512, 256),
+            false,
+            true,
+        )
+        .unwrap();
         assert!(shown.art.is_none());
         assert_eq!(shown.figures.len(), 2);
         let (plain, flipped) = (shown.figures[0], shown.figures[1]);
@@ -807,6 +831,7 @@ mod tests {
             &ThemeBundle::from_bytes(theme.to_file_bytes_with_assets(&assets).unwrap()).unwrap(),
             (512, 256),
             true,
+            true,
         )
         .unwrap()
         .0;
@@ -821,20 +846,67 @@ mod tests {
             width: 400.0,
             height: 100.0,
         };
-        let (dark, _) = build(&bundle([15, 15, 20, 255], None), (800, 450), false).unwrap();
+        let (dark, _) = build(&bundle([15, 15, 20, 255], None), (800, 450), false, true).unwrap();
         assert_eq!(dark.ink(800.0, 450.0, area).color, LIGHT_TEXT);
-        let (light, _) = build(&bundle([250, 250, 245, 255], None), (800, 450), false).unwrap();
+        let (light, _) =
+            build(&bundle([250, 250, 245, 255], None), (800, 450), false, true).unwrap();
         assert_eq!(light.ink(800.0, 450.0, area).color, DARK_TEXT);
         // The theme's own colour is kept, with the scrim it needs.
         let (custom, _) = build(
             &bundle([250, 250, 245, 255], Some(0xffffff)),
             (800, 450),
             false,
+            true,
         )
         .unwrap();
         let ink = custom.ink(800.0, 450.0, area);
         assert_eq!(ink.color, 0xffffff);
         assert!(ink.scrim > 0.0);
+    }
+
+    #[test]
+    fn a_theme_with_variants_shows_the_one_its_mode_picks() {
+        use mako_mods::{LauncherBackground, LauncherVariant, LauncherVariants, SchemeMode};
+        let area = Area {
+            x: 0.0,
+            y: 0.0,
+            width: 400.0,
+            height: 100.0,
+        };
+        let day = LauncherVariant {
+            background: Some(LauncherBackground {
+                kind: BackgroundKind::Image,
+                file: Some("day.png".into()),
+            }),
+            ..LauncherVariant::default()
+        };
+        let make = |mode| {
+            let mut theme = bundle([15, 15, 20, 255], None).theme().clone();
+            let mut launcher = theme.launcher().unwrap().clone();
+            launcher.variants = Some(LauncherVariants {
+                mode,
+                light: day.clone(),
+                dark: LauncherVariant::default(),
+            });
+            theme.launcher = Some(launcher);
+            let mut assets = BTreeMap::new();
+            assets.insert(
+                "background.png".to_owned(),
+                png(1600, 900, [15, 15, 20, 255]),
+            );
+            assets.insert("day.png".to_owned(), png(1600, 900, [250, 250, 245, 255]));
+            assets.insert("figure.png".to_owned(), png(300, 600, [10, 200, 10, 128]));
+            assets.insert("logo.png".to_owned(), png(400, 100, [200, 10, 10, 255]));
+            ThemeBundle::from_bytes(theme.to_file_bytes_with_assets(&assets).unwrap()).unwrap()
+        };
+        let ink = |mode, system_dark| {
+            let (shown, _) = build(&make(mode), (800, 450), false, system_dark).unwrap();
+            shown.ink(800.0, 450.0, area).color
+        };
+        assert_eq!(ink(SchemeMode::System, true), LIGHT_TEXT);
+        assert_eq!(ink(SchemeMode::System, false), DARK_TEXT);
+        assert_eq!(ink(SchemeMode::Light, true), DARK_TEXT);
+        assert_eq!(ink(SchemeMode::Dark, false), LIGHT_TEXT);
     }
 
     #[test]
@@ -845,17 +917,19 @@ mod tests {
             width: 400.0,
             height: 100.0,
         };
-        let (light, _) = build(&bundle([250, 250, 245, 255], None), (800, 450), false).unwrap();
+        let (light, _) =
+            build(&bundle([250, 250, 245, 255], None), (800, 450), false, true).unwrap();
         let ink = light.light_ink(800.0, 450.0, area);
         assert_eq!((ink.color, ink.dark), (LIGHT_TEXT, false));
         assert!(ink.scrim > 0.5);
-        let (dark, _) = build(&bundle([15, 15, 20, 255], None), (800, 450), false).unwrap();
+        let (dark, _) = build(&bundle([15, 15, 20, 255], None), (800, 450), false, true).unwrap();
         assert_eq!(dark.light_ink(800.0, 450.0, area).scrim, 0.0);
     }
 
     #[test]
     fn the_soft_picture_has_only_the_background() {
-        let (shown, atlas) = build(&bundle([20, 30, 40, 255], None), (1920, 1080), true).unwrap();
+        let (shown, atlas) =
+            build(&bundle([20, 30, 40, 255], None), (1920, 1080), true, true).unwrap();
         assert!(shown.grid.is_none());
         assert!(shown.art.is_none() && shown.logo.is_none());
         assert!(atlas.size.0 <= 480);
