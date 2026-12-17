@@ -118,6 +118,20 @@ public final class Shot {
 				mc.setScreen(new GameMenuScreen());
 				clickScreen(mc, mc.currentScreen.width / 2 + 50, 100);
 				break;
+			case "direct-connect":
+				mc.setScreen(new MultiplayerScreen(null));
+				clickScreen(mc, mc.currentScreen.width / 2, mc.currentScreen.height - 42);
+				break;
+			case "add-server":
+				mc.setScreen(new MultiplayerScreen(null));
+				clickScreen(mc, mc.currentScreen.width / 2 + 104, mc.currentScreen.height - 42);
+				break;
+			case "edit-server":
+				// select the first saved server, then press Edit (left button of the second button row)
+				mc.setScreen(new MultiplayerScreen(null));
+				clickScreen(mc, mc.currentScreen.width / 2 - 60, 50);
+				clickScreen(mc, mc.currentScreen.width / 2 - 119, mc.currentScreen.height - 18);
+				break;
 			case "language":
 				mc.setScreen(new LanguageOptionsScreen(null, mc.options, mc.getLanguageManager()));
 				break;

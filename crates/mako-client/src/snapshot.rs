@@ -522,7 +522,10 @@ fn servers_scene(
         return;
     }
     let icon = crate::favicon::data_url(&scene_icon()).unwrap_or_default();
-    if name == "servers-compare" {
+    if matches!(
+        name,
+        "servers-compare" | "servers-direct" | "servers-add" | "servers-edit"
+    ) {
         // The two saved servers of tools/ui-servers-dat.py, as the real client shows them after
         // pinging tools/ui-fixture-server.py: one answers, the other port is closed. No selection.
         menu.servers = vec![
@@ -534,7 +537,21 @@ fn servers_scene(
             1,
             crate::menu::Ping::Failed("could not resolve or connect".into()),
         );
-        menu.page = crate::menu::Page::Servers { selected: None };
+        menu.page = crate::menu::Page::Servers {
+            selected: (name == "servers-edit").then_some(0),
+        };
+        // the three screens opened from the list: Direct Connect, Add Server and Edit Server
+        let button = match name {
+            "servers-direct" => Some("Direct Connect"),
+            "servers-add" => Some("Add server"),
+            "servers-edit" => Some("Edit"),
+            _ => None,
+        };
+        if let Some((x, y)) = button.and_then(|label| menu.button_center(size, label)) {
+            menu.set_cursor(x, y);
+            menu.click(size, lang);
+            menu.set_cursor(0.0, 0.0);
+        }
         return;
     }
     let mut servers = vec![
@@ -4414,9 +4431,10 @@ pub fn run(path: &Path, width: u32, height: u32, scene: &Scene) -> Result<()> {
     if let Some(
         name @ ("title" | "title-modern" | "title-hover" | "title-sakura" | "title-autumn"
         | "title-winter" | "title-import" | "title-safe-mode" | "servers" | "servers-drag"
-        | "servers-hover" | "servers-long" | "servers-compare" | "title-panorama"
-        | "servers-panorama" | "worlds" | "worlds-create" | "worlds-delete" | "accounts"
-        | "accounts-remove" | "accounts-adding" | "accounts-code"),
+        | "servers-hover" | "servers-long" | "servers-compare" | "servers-direct"
+        | "servers-add" | "servers-edit" | "title-panorama" | "servers-panorama" | "worlds"
+        | "worlds-create" | "worlds-delete" | "accounts" | "accounts-remove"
+        | "accounts-adding" | "accounts-code"),
     ) = scene.name
     {
         let mut title = crate::menu::Menu::new("MakoDev");
