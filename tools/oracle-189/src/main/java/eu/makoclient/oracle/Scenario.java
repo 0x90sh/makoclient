@@ -25,6 +25,8 @@ final class Scenario {
 	int selected;
 	int food = 20;
 	int[][] probe = new int[0][];
+	@SerializedName("light_probe")
+	int[][] lightProbe = new int[0][];
 	List<Stack> hotbar = new ArrayList<>();
 	List<Stack> armor = new ArrayList<>();
 	List<Stack> inventory = new ArrayList<>();

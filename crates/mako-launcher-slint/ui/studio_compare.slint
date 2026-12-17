@@ -1,0 +1,133 @@
+import { Theme } from "theme.slint";
+import { StudioEdit } from "pick.slint";
+
+/// The Theme Studio's Before / After compare. The preview draws from the single `Theme` globals, so "Before" is a
+/// picture: Rust puts the saved look on the window for one turn of the event loop, takes a snapshot of the
+/// preview's rectangle and puts the draft look back (`studio_compare.rs`).
+export global StudioCompare {
+    in-out property <bool> on;
+    /// Where the divider stands, as a share of the preview's width.
+    in-out property <float> split: 0.5;
+    /// The Before picture (the preview's rectangle, in window pixels).
+    in-out property <image> before;
+    /// Set while the snapshot is taken: the overlay and the pick outlines are left out of it.
+    in-out property <bool> capturing;
+    /// The preview's rectangle in window coordinates changed or the picture is out of date: Rust takes a new one.
+    callback capture(length, length, length, length);
+}
+
+/// A small label for one side of the split.
+component SideLabel inherits Rectangle {
+    in property <string> text;
+    width: label.preferred-width + Theme.rem;
+    height: 1.5 * Theme.rem;
+    border-radius: 4px;
+    background: #000000b8;
+
+    label := Text {
+        x: 0.5 * Theme.rem;
+        height: parent.height;
+        text: root.text;
+        color: white;
+        font-size: 0.75 * Theme.rem;
+        font-weight: Theme.semibold;
+        vertical-alignment: center;
+    }
+}
+
+/// Over the studio's preview, the same size: the Before picture over the left part, the live After under the
+/// rest, and a divider to drag. Clicks on the After part reach the preview; the Before part takes none.
+export component CompareOverlay inherits Rectangle {
+    property <bool> on: StudioCompare.on;
+    property <int> page: StudioEdit.preview-page;
+    property <bool> game: StudioEdit.in-game;
+    property <length> edge: clamp(StudioCompare.split * root.width, 0px, root.width);
+    property <length> grip: 1.75 * Theme.rem;
+    clip: true;
+    visible: StudioCompare.on && !StudioCompare.capturing;
+
+    function ask() {
+        if StudioCompare.on && root.width > 0 && root.height > 0 {
+            StudioCompare.capture(root.absolute-position.x, root.absolute-position.y, root.width, root.height);
+        }
+    }
+    changed on => { root.ask(); }
+    changed page => { root.ask(); }
+    changed game => { root.ask(); }
+    changed width => { root.ask(); }
+    changed height => { root.ask(); }
+
+    Rectangle {
+        x: 0;
+        y: 0;
+        width: root.edge;
+        height: root.height;
+        clip: true;
+
+        if StudioCompare.before.width > 0: Image {
+            x: 0;
+            y: 0;
+            width: root.width;
+            height: root.height;
+            source: StudioCompare.before;
+            image-fit: fill;
+        }
+        TouchArea { }
+    }
+
+    if root.edge > 5 * Theme.rem: SideLabel {
+        x: 0.75 * Theme.rem;
+        y: 0.5 * Theme.rem;
+        text: "Before";
+    }
+    if root.width - root.edge > 5 * Theme.rem: SideLabel {
+        x: root.width - self.width - 0.75 * Theme.rem;
+        y: 0.5 * Theme.rem;
+        text: "After";
+    }
+
+    Rectangle {
+        x: root.edge - 1px;
+        y: 0;
+        width: 2px;
+        height: root.height;
+        background: white;
+        drop-shadow-color: #00000080;
+        drop-shadow-blur: 4px;
+    }
+    Rectangle {
+        x: root.edge - root.grip / 2;
+        y: (root.height - root.grip) / 2;
+        width: root.grip;
+        height: root.grip;
+        border-radius: root.grip / 2;
+        background: white;
+        drop-shadow-color: #00000080;
+        drop-shadow-blur: 6px;
+
+        Path {
+            x: 0;
+            y: 0;
+            width: parent.width;
+            height: parent.height;
+            viewbox-width: 24;
+            viewbox-height: 24;
+            commands: "M9.5 8l-4 4 4 4M14.5 8l4 4-4 4";
+            stroke: #1b2230;
+            stroke-width: 1.75px;
+            stroke-line-cap: round;
+            stroke-line-join: round;
+            fill: transparent;
+        }
+    }
+    drag := TouchArea {
+        x: root.edge - root.grip / 2 - 0.25 * Theme.rem;
+        y: 0;
+        width: root.grip + 0.5 * Theme.rem;
+        height: root.height;
+        mouse-cursor: ew-resize;
+        moved => {
+            StudioCompare.split = clamp((self.absolute-position.x + self.mouse-x - root.absolute-position.x) / max(1px, root.width), 0.04, 0.96);
+        }
+    }
+}

@@ -528,6 +528,9 @@ pub struct SectionSnapshot {
     pub pos: SectionPos,
     around: [Option<Section>; 27],
     outside: u8,
+    /// Light of the border cells that lie in sections that were never sent, when a block
+    /// above them shades them (see `World::absent_section_sky`).
+    shaded: Option<Box<[u8; PAD_VOLUME]>>,
     biomes: Box<[u8; BIOME_PAD * BIOME_PAD]>,
     pots: Vec<(u16, u8)>,
 }
@@ -563,13 +566,62 @@ pub fn snapshot_section(world: &World, pos: SectionPos) -> Option<SectionSnapsho
     load_biomes(&mut biomes, world, pos);
     let mut pots = Vec::new();
     load_pots(&mut pots, world, pos);
+    let shaded = shaded_border(world, pos, &around);
     Some(SectionSnapshot {
         pos,
         around,
         outside: world.default_sky_light() << 4,
+        shaded,
         biomes,
         pots,
     })
+}
+
+/// The border cells inside absent sections, lit like the real client lights them. `None` when
+/// every absent neighbour is open to the sky (the common case: the air above the terrain).
+fn shaded_border(
+    world: &World,
+    pos: SectionPos,
+    around: &[Option<Section>; 27],
+) -> Option<Box<[u8; PAD_VOLUME]>> {
+    if !world.has_sky_light() {
+        return None;
+    }
+    let side = |a: usize| match a {
+        0 => (0usize, SECTION_SIZE - 1),
+        a if a > SECTION_SIZE => (2, 0),
+        a => (1, a - 1),
+    };
+    let size = SECTION_SIZE as i32;
+    let mut map: Option<Box<[u8; PAD_VOLUME]>> = None;
+    for py in 0..PAD {
+        for pz in 0..PAD {
+            let border_row = py == 0 || py == PAD - 1 || pz == 0 || pz == PAD - 1;
+            let step = if border_row { 1 } else { PAD - 1 };
+            let (sy, _) = side(py);
+            let (sz, _) = side(pz);
+            for px in (0..PAD).step_by(step) {
+                let (sx, _) = side(px);
+                if around[sy * 9 + sz * 3 + sx].is_some() {
+                    continue;
+                }
+                let at = [
+                    pos.x * size + px as i32 - 1,
+                    pos.y * size + py as i32 - 1,
+                    pos.z * size + pz as i32 - 1,
+                ];
+                if let Some(level) = world.absent_section_sky(at[0], at[1], at[2])
+                    && level != world.default_sky_light()
+                {
+                    let map = map.get_or_insert_with(|| {
+                        Box::new([world.default_sky_light() << 4; PAD_VOLUME])
+                    });
+                    map[py * PAD_LAYER + pz * PAD + px] = level << 4;
+                }
+            }
+        }
+    }
+    map
 }
 
 fn load_biomes(out: &mut [u8; BIOME_PAD * BIOME_PAD], world: &World, pos: SectionPos) {
@@ -605,6 +657,7 @@ fn load_padded(
     light: &mut [u8; PAD_VOLUME],
     around: &[Option<Section>; 27],
     outside: u8,
+    shaded: Option<&[u8; PAD_VOLUME]>,
 ) {
     let Some(section) = &around[13] else {
         padded.fill(BlockState::AIR);
@@ -647,7 +700,7 @@ fn load_padded(
                     }
                     None => {
                         padded[i] = BlockState::AIR;
-                        light[i] = outside;
+                        light[i] = shaded.map_or(outside, |map| map[i]);
                     }
                 }
             }
@@ -721,6 +774,7 @@ impl Mesher {
             &mut self.light,
             &snap.around,
             snap.outside,
+            snap.shaded.as_deref(),
         );
         self.tinter.begin(&snap.biomes, snap.pos);
         self.pots.clear();
@@ -1246,11 +1300,23 @@ fn emit_cross(
 }
 
 pub fn mesh_sections(world: &World, positions: &[SectionPos]) -> Vec<(SectionPos, SectionMesh)> {
+    mesh_sections_with(world, positions, TerrainSettings::default())
+}
+
+/// Like [`mesh_sections`] with the player's terrain settings: a section rebuilt on the spot
+/// after a block change must look like the ones the mesh queue builds, or the edited area
+/// jumps between two looks.
+pub fn mesh_sections_with(
+    world: &World,
+    positions: &[SectionPos],
+    settings: TerrainSettings,
+) -> Vec<(SectionPos, SectionMesh)> {
     positions
         .par_iter()
-        .map_init(Mesher::new, |mesher, &pos| {
-            (pos, mesher.mesh_section(world, pos))
-        })
+        .map_init(
+            || Mesher::with_settings(settings),
+            |mesher, &pos| (pos, mesher.mesh_section(world, pos)),
+        )
         .collect()
 }
 
@@ -2088,6 +2154,127 @@ mod tests {
             .filter(|f| f.y == 4 * 16)
             .collect();
         assert!(after.iter().all(|f| f.sky < 240 && f.sky > 0), "{after:?}");
+    }
+
+    fn all_sections() -> Vec<SectionPos> {
+        let mut out = Vec::new();
+        for x in -1..=1 {
+            for y in 0..=2 {
+                for z in -1..=1 {
+                    out.push(SectionPos { x, y, z });
+                }
+            }
+        }
+        out
+    }
+
+    fn relit_from_scratch(w: &World) -> World {
+        let mut fresh = World::new();
+        for (pos, column) in w.columns() {
+            fresh.insert_column(*pos, column.clone());
+        }
+        fresh.compute_light();
+        fresh
+    }
+
+    /// The meshes built right after a block is placed (only the sections the relight reports,
+    /// built before anything else happens) hold the same light and ambient occlusion as meshes
+    /// built after a full relight, and every section whose mesh differs afterwards is reported.
+    #[test]
+    fn the_first_mesh_after_placing_a_block_has_the_light_of_a_full_relight() {
+        let mut w = world();
+        for x in -16..32 {
+            for z in -16..32 {
+                for y in 0..=20 {
+                    w.set_block(x, y, z, STONE);
+                }
+            }
+        }
+        w.set_block(8, 21, 8, GLOWSTONE);
+        w.compute_light();
+        let places = [
+            [15, 21, 15],
+            [16, 21, 15],
+            [0, 21, 0],
+            [15, 22, 3],
+            [3, 21, 15],
+            [15, 23, 15],
+            [-1, 21, 0],
+            [5, 24, 5],
+            [5, 25, 5],
+            [6, 24, 5],
+            [7, 21, 8],
+        ];
+        for at in places {
+            let before: Vec<_> = all_sections()
+                .into_iter()
+                .map(|p| fields(&mesh(&w, p.x, p.y, p.z)))
+                .collect();
+            let mut dirty = Vec::new();
+            assert!(w.set_block_lit(at[0], at[1], at[2], STONE, &mut dirty));
+            dirty.sort_unstable_by_key(|p| (p.x, p.y, p.z));
+            dirty.dedup();
+            let first: std::collections::HashMap<_, _> = mesh_sections(&w, &dirty)
+                .into_iter()
+                .map(|(pos, m)| (pos, fields(&m)))
+                .collect();
+            let fresh = relit_from_scratch(&w);
+            for (i, p) in all_sections().into_iter().enumerate() {
+                let want = fields(&mesh(&fresh, p.x, p.y, p.z));
+                match first.get(&p) {
+                    Some(got) => assert_eq!(got, &want, "section {p:?} after placing {at:?}"),
+                    None => assert_eq!(
+                        before[i], want,
+                        "section {p:?} changed but was not reported after placing {at:?}"
+                    ),
+                }
+            }
+            w = fresh;
+        }
+    }
+
+    #[test]
+    fn the_underside_of_an_island_over_the_void_is_dark() {
+        let mut w = world();
+        for x in 0..16 {
+            for z in 0..16 {
+                w.set_block(x, 32, z, STONE);
+            }
+        }
+        w.compute_light();
+        // Section y 2 (32 to 47) holds the slab on its lowest layer; the section below it was
+        // never sent.
+        let under: Vec<_> = fields(&mesh(&w, 0, 2, 0))
+            .into_iter()
+            .filter(|f| {
+                f.face == 1 && f.y == 0 && (16..=240).contains(&f.x) && (16..=240).contains(&f.z)
+            })
+            .collect();
+        assert!(!under.is_empty());
+        assert!(under.iter().all(|f| f.sky == 0), "{under:?}");
+        let top: Vec<_> = fields(&mesh(&w, 0, 2, 0))
+            .into_iter()
+            .filter(|f| f.face == 0 && f.y == 16)
+            .collect();
+        assert!(top.iter().all(|f| f.sky == 240), "{top:?}");
+    }
+
+    #[test]
+    fn sections_rebuilt_on_the_spot_follow_the_terrain_settings() {
+        let mut w = world();
+        w.set_block(3, 3, 3, STONE);
+        w.set_block(4, 4, 3, STONE);
+        w.compute_light();
+        let at = [SectionPos { x: 0, y: 0, z: 0 }];
+        let flat = TerrainSettings {
+            smooth_lighting: 0,
+            ..TerrainSettings::default()
+        };
+        let queued = mesh_with(&w, 0, 0, 0, flat);
+        let spot = &mesh_sections_with(&w, &at, flat)[0].1;
+        assert_eq!(fields(&queued), fields(spot));
+        let default = &mesh_sections(&w, &at)[0].1;
+        assert_ne!(fields(&queued), fields(default));
     }
 
     #[test]

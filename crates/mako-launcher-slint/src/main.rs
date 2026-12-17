@@ -11,6 +11,7 @@ mod release_notes;
 mod rows;
 mod screenshot;
 mod snap;
+mod studio_compare;
 mod studio_window;
 mod theme_art;
 mod theme_check;

@@ -153,13 +153,22 @@ impl Images {
         image
     }
 
-    fn done(self) {
+    /// `keep_old` also keeps the images of the theme that was shown before, for a look that is only on the
+    /// window for a moment (`with_shown`), so neither set is uploaded to the graphics card again.
+    fn done(mut self, keep_old: bool) {
+        if keep_old {
+            for (id, image) in self.before {
+                if !self.now.iter().any(|(known, _)| *known == id) {
+                    self.now.push((id, image));
+                }
+            }
+        }
         SHOWN.with(|shown| *shown.borrow_mut() = self.now);
     }
 }
 
 /// A theme read off the main thread: its look and its finished pictures. `Default` is the default look.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Loaded {
     pub look: Look,
     background: Option<Pixels>,
@@ -184,8 +193,31 @@ pub struct Loaded {
     issues: Vec<theme_check::Issue>,
 }
 
+thread_local! {
+    /// The theme `apply` put on the window last (pictures are shared, so this costs no copy of them).
+    static LAST: RefCell<Option<Loaded>> = const { RefCell::new(None) };
+}
+
 /// Puts the pictures on the window and clears the ones a previous theme left. Main thread only.
 pub fn apply(app: &AppWindow, loaded: Loaded) {
+    LAST.with(|last| *last.borrow_mut() = Some(loaded.clone()));
+    show(app, loaded, false);
+}
+
+/// Puts `loaded` on the window, runs `draw` (a snapshot of the window, for the Theme Studio's compare) and puts
+/// the theme that was shown back, all in one turn of the event loop, so no frame ever shows `loaded`.
+/// Main thread only.
+pub fn with_shown<R>(app: &AppWindow, loaded: &Loaded, draw: impl FnOnce() -> R) -> R {
+    let back = LAST.with(|last| last.borrow().clone()).unwrap_or_default();
+    loaded.look.apply(app);
+    show(app, loaded.clone(), true);
+    let result = draw();
+    back.look.apply(app);
+    show(app, back, true);
+    result
+}
+
+fn show(app: &AppWindow, loaded: Loaded, keep_old: bool) {
     let art = app.global::<ThemeArt>();
     let mut images = Images::take();
     theme_check::show(app, &loaded.issues);
@@ -242,7 +274,7 @@ pub fn apply(app: &AppWindow, loaded: Loaded) {
         .collect();
     // In place, so the figures on screen (and one being dragged in the Theme Studio) are not rebuilt.
     crate::rows::update(&art.get_figures(), figures, |model| art.set_figures(model));
-    images.done();
+    images.done(keep_old);
 }
 
 /// A soft copy of a picture for the theme's blur effect (`launcher.blur`, 0 to 32). It is worked out once, on

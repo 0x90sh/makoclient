@@ -1,7 +1,7 @@
 import { Theme } from "theme.slint";
 
 /// The parts of the launcher the Theme Studio can pick in its live preview. Each opens its section in the editor.
-export enum StudioPart { none, background, figure, logo, accent, panels, buttons, text, top-bar }
+export enum StudioPart { none, background, figure, logo, accent, panels, buttons, text, top-bar, particles, side }
 
 /// A rectangle in window coordinates.
 export struct PickRect {
@@ -64,6 +64,8 @@ export global StudioPick {
         if part == StudioPart.buttons { return "Buttons"; }
         if part == StudioPart.text { return "Text colour"; }
         if part == StudioPart.top-bar { return "Top bar"; }
+        if part == StudioPart.particles { return "Particles"; }
+        if part == StudioPart.side { return "Side picture"; }
         ""
     }
 }
@@ -98,6 +100,66 @@ export global StudioIssues {
     }
 }
 
+/// The Layers panel's state, which the previews read: which layers are hidden or locked, and which one is
+/// selected. Studio-only view state, never saved into a theme: outside the studio it stays all zero. The fixed
+/// layers take one bit each (`bit`); the figures take one bit each in their own masks, bit 0 for the first.
+export global StudioLayers {
+    in-out property <int> hidden;
+    in-out property <int> locked;
+    in-out property <int> hidden-figures;
+    in-out property <int> locked-figures;
+    /// The selected layer, outlined in the previews: a layer's part (`none` for no layer) and, for a figure, its place.
+    in-out property <StudioPart> selected: StudioPart.none;
+    in-out property <int> selected-index: -1;
+
+    /// The bit of a fixed layer, -1 for a part that is not one.
+    pure public function bit(part: StudioPart) -> int {
+        if part == StudioPart.background { return 0; }
+        if part == StudioPart.logo { return 1; }
+        if part == StudioPart.particles { return 2; }
+        if part == StudioPart.top-bar { return 3; }
+        if part == StudioPart.side { return 4; }
+        -1
+    }
+    pure public function has(mask: int, bit: int) -> bool {
+        bit >= 0 && mod(floor(mask / pow(2, bit)), 2) == 1
+    }
+    pure public function hides(part: StudioPart, index: int) -> bool {
+        part == StudioPart.figure ? StudioLayers.has(StudioLayers.hidden-figures, index)
+            : StudioLayers.has(StudioLayers.hidden, StudioLayers.bit(part))
+    }
+    pure public function locks(part: StudioPart, index: int) -> bool {
+        part == StudioPart.figure ? StudioLayers.has(StudioLayers.locked-figures, index)
+            : StudioLayers.has(StudioLayers.locked, StudioLayers.bit(part))
+    }
+    /// The same mask with one bit turned over.
+    pure public function flip(mask: int, bit: int) -> int {
+        StudioLayers.has(mask, bit) ? mask - floor(pow(2, bit)) : mask + floor(pow(2, bit))
+    }
+    pure public function marks(part: StudioPart, index: int) -> bool {
+        part != StudioPart.none && StudioLayers.selected == part && StudioLayers.selected-index == index
+    }
+    /// A click in a preview: selects the layer of that part (a part that is no layer selects none).
+    public function select(part: StudioPart, index: int) {
+        if part == StudioPart.figure || StudioLayers.bit(part) >= 0 {
+            root.selected = part;
+            root.selected-index = part == StudioPart.figure ? index : -1;
+        } else {
+            root.selected = StudioPart.none;
+            root.selected-index = -1;
+        }
+    }
+    /// Forgets all of it, when the studio closes.
+    public function reset() {
+        root.hidden = 0;
+        root.locked = 0;
+        root.hidden-figures = 0;
+        root.locked-figures = 0;
+        root.selected = StudioPart.none;
+        root.selected-index = -1;
+    }
+}
+
 /// A part of the launcher the Theme Studio can pick. Put it last in a component that is not a layout, so it covers
 /// the component; it makes nothing unless the studio's edit mode is on.
 export component PickZone inherits Rectangle {
@@ -106,8 +168,19 @@ export component PickZone inherits Rectangle {
     in property <int> level: 1;
     /// Which one of several (a figure's place), or -1.
     in property <int> index: -1;
+    /// False for a part that is only outlined when it is the selected layer, never picked.
+    in property <bool> pickable: true;
 
-    if StudioPick.on: zone := Rectangle {
+    // The layer chosen in the Layers panel stays outlined, also with edit mode off.
+    if StudioLayers.marks(root.part, root.index): Rectangle {
+        border-width: 2px;
+        border-color: #3d9bff;
+        border-radius: 3px;
+        background: #3d9bff1a;
+    }
+
+    // A locked layer cannot be picked.
+    if StudioPick.on && root.pickable && !StudioLayers.locks(root.part, root.index): zone := Rectangle {
         property <int> id;
         property <bool> in-preview: self.absolute-position.x >= StudioPick.preview.x - 1px
             && self.absolute-position.y >= StudioPick.preview.y - 1px
