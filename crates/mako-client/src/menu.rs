@@ -2198,6 +2198,9 @@ impl Menu {
                     }
                 }
                 let alpha = self.wallpaper.map_or(0.0, |(_, alpha)| alpha);
+                if let Some(pool) = look.as_ref().and_then(|look| look.particles.as_deref()) {
+                    crate::theme_particles::draw(ui, pool, size, elapsed as f32 / 1000.0, alpha);
+                }
                 if let Some(look) = look.as_ref() {
                     for figure in &look.figures {
                         draw_look_figure(ui, *figure, size, alpha);
