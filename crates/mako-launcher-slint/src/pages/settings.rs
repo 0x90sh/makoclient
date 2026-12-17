@@ -1759,6 +1759,7 @@ pub fn fixture(app: &AppWindow, name: &str) -> Result<()> {
                     })),
                 )),
                 dim: Some(0.0),
+                gradient: Some((0xf3efe8, 0xe6dccb, 160.0)),
                 ..night.clone()
             };
             let mut day = day;

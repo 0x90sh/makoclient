@@ -1748,6 +1748,115 @@ mod tests {
         out
     }
 
+    fn sized_png(width: u32) -> Vec<u8> {
+        let mut out = Vec::new();
+        image::DynamicImage::new_rgba8(width, 2)
+            .write_to(&mut Cursor::new(&mut out), image::ImageFormat::Png)
+            .unwrap();
+        out
+    }
+
+    fn pair_draft() -> Draft {
+        let mut draft = Draft {
+            name: "Pair".into(),
+            accent: 0xe0508a,
+            picture: Some(Picture {
+                asset: "background.png".into(),
+                source: "night.png".into(),
+                bytes: sized_png(4).into(),
+            }),
+            ..Draft::default()
+        };
+        draft.extras.colors[PartColor::Window as usize] = Some(0x101018);
+        draft.edit_variant(true);
+        draft.edit_variant(false);
+        // Editing light now: its own window colour, text ink and picture.
+        draft.text = Some(TEXT_DARK);
+        draft.extras.colors[PartColor::Window as usize] = Some(0xf3efe8);
+        let day = Picture {
+            asset: "background.png".into(),
+            source: "day.png".into(),
+            bytes: sized_png(6).into(),
+        };
+        draft.set_slot(Slot::Background, Some(day));
+        draft
+    }
+
+    #[test]
+    fn switching_between_variants_keeps_both() {
+        let mut draft = pair_draft();
+        assert!(matches!(&draft.pair, Some(pair) if !pair.dark));
+        assert_eq!(draft.text, Some(TEXT_DARK));
+        draft.edit_variant(true);
+        assert_eq!(draft.text, None);
+        assert_eq!(draft.extras.color(PartColor::Window), Some(0x101018));
+        assert_eq!(draft.picture.as_ref().unwrap().source, "night.png");
+        draft.edit_variant(false);
+        assert_eq!(draft.extras.color(PartColor::Window), Some(0xf3efe8));
+        assert_eq!(draft.picture.as_ref().unwrap().source, "day.png");
+        // Shared fields do not move with the variant.
+        assert_eq!(draft.accent, 0xe0508a);
+        draft.end_pair();
+        assert!(draft.pair.is_none());
+    }
+
+    #[test]
+    fn a_pair_is_a_dark_base_with_a_light_override_and_opens_again() {
+        let mut draft = pair_draft();
+        draft.set_scheme_mode(SchemeMode::Light);
+        let (bytes, bundle) = draft.file().unwrap();
+        let launcher = bundle.theme().launcher().unwrap();
+        // Older launchers read the base: the dark variant.
+        assert_eq!(launcher.palette.bg, Some(0x101018));
+        assert_eq!(launcher.palette.picture_text, None);
+        let variants = launcher.variants.as_ref().unwrap();
+        assert_eq!(variants.mode, SchemeMode::Light);
+        assert_eq!(variants.light.palette.bg, Some(0xf3efe8));
+        assert_eq!(variants.light.palette.picture_text, Some(TEXT_DARK));
+        // Only what differs is written; the accent is shared.
+        assert_eq!(variants.light.palette.accent, None);
+        assert_eq!(
+            variants.light.background.as_ref().unwrap().file.as_deref(),
+            Some("background-light.png")
+        );
+        assert!(bundle.asset("background-light.png").is_ok());
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("pair.makotheme");
+        fs::write(&path, bytes).unwrap();
+        let opened = Draft::from_file(&path).unwrap();
+        // Mode "always light": the light variant opens for editing.
+        let pair = opened.pair.as_ref().unwrap();
+        assert!(!pair.dark);
+        assert_eq!(pair.mode, SchemeMode::Light);
+        assert_eq!(opened.text, Some(TEXT_DARK));
+        assert_eq!(opened.extras.color(PartColor::Window), Some(0xf3efe8));
+        assert_eq!(
+            pair.other.colors[PartColor::Window as usize],
+            Some(0x101018)
+        );
+        assert_eq!(pair.other.text, None);
+        assert_eq!(opened.accent, 0xe0508a);
+    }
+
+    #[test]
+    fn a_pair_whose_variants_share_a_picture_writes_it_once() {
+        let mut draft = pair_draft();
+        let night = draft.pair.as_ref().unwrap().other.picture.clone();
+        draft.set_slot(Slot::Background, night);
+        let (_, bundle) = draft.file().unwrap();
+        assert!(bundle.asset("background-light.png").is_err());
+        let launcher = bundle.theme().launcher().unwrap();
+        assert!(
+            launcher
+                .variants
+                .as_ref()
+                .unwrap()
+                .light
+                .background
+                .is_none()
+        );
+    }
+
     #[test]
     fn a_saved_theme_opens_again_as_the_same_draft() {
         let draft = Draft {
@@ -1777,6 +1886,7 @@ mod tests {
             background_source: None,
             file_id: None,
             extras: Extras::default(),
+            pair: None,
         };
         let (bytes, _) = draft.file().unwrap();
         let dir = tempfile::tempdir().unwrap();
@@ -1894,6 +2004,7 @@ mod tests {
             background_source: None,
             file_id: None,
             extras: Extras::default(),
+            pair: None,
         };
         let (bytes, bundle) = draft.file().unwrap();
         let theme = ModTheme::from_file_bytes(&bytes).unwrap();
