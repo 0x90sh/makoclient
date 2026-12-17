@@ -13,7 +13,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 
-use anyhow::{Result, bail};
+use anyhow::{Context, Result, bail};
 use mako_launcher_core::preferences::{GraphicsApi, Preferences};
 use mako_launcher_core::servers::{self, Saved};
 use mako_launcher_core::update::Channel;
@@ -1539,7 +1539,7 @@ pub fn fixture(app: &AppWindow, name: &str) -> Result<()> {
             6
         }
         other => bail!(
-            "unknown settings state {other}, use one of game, game-no-servers, game-same-names, servers, performance, api, privacy, privacy-off, updates, import, about, appearance, appearance-light, theme-editor, studio, studio-simple, studio-other, studio-window, studio-window-mods, studio-window-packs, studio-window-servers, studio-window-settings, studio-window-edit, studio-frame, saved, error"
+            "unknown settings state {other}, use one of game, game-no-servers, game-same-names, servers, performance, api, privacy, privacy-off, updates, import, about, appearance, appearance-light, theme-editor, studio, studio-simple, studio-other, studio-window, studio-window-mods, studio-window-packs, studio-window-servers, studio-window-settings, studio-window-edit, studio-window-game, studio-window-game-edit, studio-window-game-brand, studio-frame, saved, error"
         ),
     };
     state.set_section(section);
@@ -1605,10 +1605,12 @@ pub fn fixture(app: &AppWindow, name: &str) -> Result<()> {
         };
         studio.set_preview_page(number);
         studio.set_can_undo(true);
-        if page == "-edit" {
+        if page == "-edit" || page == "-game-edit" {
             studio.set_edit_mode(true);
             studio.invoke_show(3);
         }
+        // The game's title screen with the theme (`ui/game_preview.slint`).
+        studio.set_in_game(page.starts_with("-game"));
     }
     if name == "studio-other" {
         app.global::<crate::ui::StudioEdit>().set_preview_page(4);
@@ -1677,7 +1679,9 @@ pub fn fixture(app: &AppWindow, name: &str) -> Result<()> {
             } else {
                 Vec::new()
             },
-            logo: full.then(|| picture("logo.png", "sun.png", png(mark))),
+            // `studio-window-game-brand`: no logo, so the game shows its own brand lockup.
+            logo: (full && name != "studio-window-game-brand")
+                .then(|| picture("logo.png", "sun.png", png(mark))),
             text: None,
             contain: false,
             background_source: None,
@@ -1709,7 +1713,13 @@ pub fn fixture(app: &AppWindow, name: &str) -> Result<()> {
             state.set_frame_zoom(1.6);
             state.set_frame_x(0.6);
         }
-        if let Ok((_, bundle)) = draft.file()
+        let file = draft.file();
+        // `MAKO_SCREENSHOT_THEME_OUT=<file>`: the sample theme as a file, for the game's own snapshot of it.
+        if let (Ok((bytes, _)), Some(out)) = (&file, std::env::var_os("MAKO_SCREENSHOT_THEME_OUT"))
+        {
+            std::fs::write(out, bytes).context("write the sample theme")?;
+        }
+        if let Ok((_, bundle)) = file
             && let Some(loaded) =
                 crate::theme_art::from_bundle(&bundle, &crate::theme_art::PictureCache::default())
         {

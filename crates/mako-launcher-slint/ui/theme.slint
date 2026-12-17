@@ -158,6 +158,11 @@ export global ThemeArt {
     /// The side and main columns together, for pages without a side menu.
     in property <bool> body-dark;
     in property <float> body-scrim;
+    /// The game's title screen over the same picture (`contrast::game_picks`): the dark glow its brand logo
+    /// needs, and the notes at its bottom.
+    in property <float> game-logo-scrim;
+    in property <bool> game-footer-dark;
+    in property <float> game-footer-scrim;
     /// Set by the window: the page has its own side menu (Settings), so the scrims follow `side` and `main`
     /// instead of `body`.
     in-out property <bool> split: false;
