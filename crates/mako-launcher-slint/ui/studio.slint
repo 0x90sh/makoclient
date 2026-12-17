@@ -437,6 +437,19 @@ component LivePreview inherits Rectangle {
     }
 
 
+    // Where the preview is, for the marks of the readability check (`StudioPick.preview`).
+    property <length> frame-x: frame.absolute-position.x;
+    property <length> frame-y: frame.absolute-position.y;
+    property <length> frame-w: root.window-width * frame.seen;
+    property <length> frame-h: root.window-height * frame.seen;
+    function place() {
+        StudioPick.preview = { x: root.frame-x, y: root.frame-y, width: root.frame-w, height: root.frame-h };
+    }
+    changed frame-x => { root.place(); }
+    changed frame-y => { root.place(); }
+    changed frame-w => { root.place(); }
+    changed frame-h => { root.place(); }
+
     changed picking => {
         StudioPick.on = root.picking;
         if !root.picking {
@@ -444,6 +457,7 @@ component LivePreview inherits Rectangle {
         }
     }
     init => {
+        root.place();
         StudioPick.on = root.picking;
         Snapping.tracking = true;
         shell.page = root.page-of(StudioEdit.preview-page);

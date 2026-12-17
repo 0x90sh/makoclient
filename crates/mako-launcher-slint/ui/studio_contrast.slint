@@ -10,7 +10,8 @@ export component ContrastChip inherits Rectangle {
     width: self.visible ? label.preferred-width + 1.75 * Theme.rem : 0px;
     height: 1.75 * Theme.rem;
     border-radius: self.height / 2;
-    background: StudioIssues.open ? #ff5a4f55 : touch.has-hover ? #ff5a4f40 : #ff5a4f2e;
+    // Fixed colours, not the draft's: the chip and the list must stay readable whatever the draft looks like.
+    background: StudioIssues.open ? #5c2224 : touch.has-hover ? #4d1d1f : #3a1618;
     border-width: 1px;
     border-color: #ff5a4f;
     accessible-role: button;
@@ -22,7 +23,7 @@ export component ContrastChip inherits Rectangle {
         x: 0.875 * Theme.rem;
         height: parent.height;
         text: "⚠ " + StudioIssues.count + " hard to read";
-        color: Theme.text;
+        color: #ffe1de;
         font-size: 0.8125 * Theme.rem;
         font-weight: Theme.semibold;
         vertical-alignment: center;
@@ -44,7 +45,7 @@ export component ContrastList inherits Rectangle {
     width: 22 * Theme.rem;
     height: list.preferred-height;
     border-radius: Theme.radius-lg;
-    background: Theme.surface;
+    background: #171a21;
     border-width: 1px;
     border-color: #ff5a4f;
     drop-shadow-color: #00000080;
@@ -61,7 +62,7 @@ export component ContrastList inherits Rectangle {
             spacing: 0.375 * Theme.rem;
             Text {
                 text: "Hard to read";
-                color: Theme.text;
+                color: #f3f6fb;
                 font-size: 0.9375 * Theme.rem;
                 font-weight: Theme.semibold;
                 vertical-alignment: center;
@@ -84,14 +85,14 @@ export component ContrastList inherits Rectangle {
                 horizontal-stretch: 1;
                 Text {
                     text: row.what;
-                    color: Theme.text;
+                    color: #f3f6fb;
                     font-size: 0.8125 * Theme.rem;
                     font-weight: Theme.semibold;
                     overflow: elide;
                 }
                 Text {
                     text: row.detail;
-                    color: Theme.muted;
+                    color: #aab4c3;
                     font-size: 0.75 * Theme.rem;
                     overflow: elide;
                 }
@@ -102,7 +103,7 @@ export component ContrastList inherits Rectangle {
                     width: fix-label.preferred-width + 1.25 * Theme.rem;
                     height: 1.75 * Theme.rem;
                     border-radius: Theme.radius;
-                    background: fix-touch.has-hover ? Theme.accent-hover : Theme.accent;
+                    background: fix-touch.has-hover ? #3d8bf0 : #2f7de1;
                     accessible-role: button;
                     accessible-label: "Fix " + row.what;
                     accessible-action-default => { StudioIssues.fix(row.target, row.rgb); }
@@ -110,7 +111,7 @@ export component ContrastList inherits Rectangle {
 
                     fix-label := Text {
                         text: row.rgb < 0 ? "Auto" : "Fix";
-                        color: Theme.white;
+                        color: #ffffff;
                         font-size: 0.8125 * Theme.rem;
                         font-weight: Theme.semibold;
                         horizontal-alignment: center;

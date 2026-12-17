@@ -20,6 +20,9 @@ export global StudioPick {
     /// The pointer, in window coordinates.
     in-out property <length> px: -1px;
     in-out property <length> py: -1px;
+    /// The launcher preview's rectangle in window coordinates, so marks are drawn only inside it (the studio's own
+    /// buttons are `PickZone`s too).
+    in-out property <PickRect> preview;
     in-out property <int> next-id;
     in-out property <StudioPart> part1;
     in-out property <int> id1;
@@ -106,6 +109,10 @@ export component PickZone inherits Rectangle {
 
     if StudioPick.on: zone := Rectangle {
         property <int> id;
+        property <bool> in-preview: self.absolute-position.x >= StudioPick.preview.x - 1px
+            && self.absolute-position.y >= StudioPick.preview.y - 1px
+            && corner.absolute-position.x <= StudioPick.preview.x + StudioPick.preview.width + 1px
+            && corner.absolute-position.y <= StudioPick.preview.y + StudioPick.preview.height + 1px;
         // The far corner, so the zone's extent in window coordinates also holds under the preview's scale.
         property <bool> inside: StudioPick.px >= self.absolute-position.x && StudioPick.px < corner.absolute-position.x
             && StudioPick.py >= self.absolute-position.y && StudioPick.py < corner.absolute-position.y;
@@ -162,7 +169,7 @@ export component PickZone inherits Rectangle {
         }
 
         // A part the readability check found hard to read.
-        if StudioIssues.marked(root.part): Rectangle {
+        if StudioIssues.marked(root.part) && zone.in-preview: Rectangle {
             border-width: 2px;
             border-color: #ff5a4f;
             border-radius: 3px;
