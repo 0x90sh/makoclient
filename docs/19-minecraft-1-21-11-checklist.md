@@ -14,11 +14,11 @@ First filled in on 2026-12-10 from main at #229.
 | --- | --- | --- |
 | 1. Movement and physics | 96 % | 69 % |
 | 2. Combat | 86 % | 75 % |
-| 3. World and blocks | 65 % | 65 % |
+| 3. World and blocks | 69 % | 65 % |
 | 4. Entities | 97 % | 61 % |
 | 5. Inventory and items | 82 % | 70 % |
 | 6. HUD | 85 % | 73 % |
-| 7. Screens and menus | 63 % | 71 % |
+| 7. Screens and menus | 66 % | 71 % |
 | 8. Sound | 93 % | 64 % |
 | 9. Network and protocol | 88 % | 61 % |
 | 10. Client basics | 86 % | 79 % |

@@ -68,6 +68,9 @@ impl Press {
 pub enum Pointer {
     Move(f32, f32),
     Click(f32, f32),
+    /// Press and release on their own, to stop in the middle of a drag.
+    Press(f32, f32),
+    Release(f32, f32),
 }
 
 impl Pointer {
@@ -83,6 +86,8 @@ impl Pointer {
         match kind {
             "move" => Some(Self::Move(x, y)),
             "click" => Some(Self::Click(x, y)),
+            "press" => Some(Self::Press(x, y)),
+            "release" => Some(Self::Release(x, y)),
             _ => None,
         }
     }
@@ -90,13 +95,22 @@ impl Pointer {
     fn send(self, window: &MinimalSoftwareWindow) {
         use slint::LogicalPosition;
         use slint::platform::PointerEventButton;
-        let (Self::Move(x, y) | Self::Click(x, y)) = self;
+        let (Self::Move(x, y) | Self::Click(x, y) | Self::Press(x, y) | Self::Release(x, y)) = self;
         let position = LogicalPosition::new(x, y);
+        let button = PointerEventButton::Left;
         window.dispatch_event(WindowEvent::PointerMoved { position });
-        if let Self::Click(..) = self {
-            let button = PointerEventButton::Left;
-            window.dispatch_event(WindowEvent::PointerPressed { position, button });
-            window.dispatch_event(WindowEvent::PointerReleased { position, button });
+        match self {
+            Self::Click(..) => {
+                window.dispatch_event(WindowEvent::PointerPressed { position, button });
+                window.dispatch_event(WindowEvent::PointerReleased { position, button });
+            }
+            Self::Press(..) => {
+                window.dispatch_event(WindowEvent::PointerPressed { position, button })
+            }
+            Self::Release(..) => {
+                window.dispatch_event(WindowEvent::PointerReleased { position, button })
+            }
+            Self::Move(..) => {}
         }
     }
 }
