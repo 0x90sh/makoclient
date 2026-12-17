@@ -301,7 +301,7 @@ component Section inherits Rectangle {
     animate background, border-color { duration: 220ms; }
 
     body := VerticalLayout {
-        padding: Theme.rem;
+        padding: 0.75 * Theme.rem;
         spacing: 0.75 * Theme.rem;
 
         HorizontalLayout {
@@ -710,7 +710,7 @@ export component ThemeStudio inherits Rectangle {
     callback minimize();
     callback maximize();
     property <length> gutter: 1.25 * Theme.rem;
-    property <length> panel-width: max(22 * Theme.rem, min(28 * Theme.rem, root.width * 0.3));
+    property <length> panel-width: max(22 * Theme.rem, min(29 * Theme.rem, root.width * 0.3));
     /// Alt is held: a click on the preview picks a part, as in edit mode.
     property <bool> alt-held;
     background: Theme.bg;
@@ -957,7 +957,7 @@ export component ThemeStudio inherits Rectangle {
 
                     parts := VerticalLayout {
                         width: parent.width;
-                        padding: root.gutter;
+                        padding: Theme.rem;
                         spacing: 0.875 * Theme.rem;
 
                         s-background := Section {
