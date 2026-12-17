@@ -1680,7 +1680,7 @@ pub fn fixture(app: &AppWindow, name: &str) -> Result<()> {
             source: source.into(),
             bytes: bytes.into(),
         };
-        let draft = Draft {
+        let mut draft = Draft {
             name: if full { "Sunset".into() } else { String::new() },
             accent: editor::SWATCHES[2],
             style: if full { 2 } else { 1 },
