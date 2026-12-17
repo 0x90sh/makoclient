@@ -59,8 +59,6 @@ struct RowData {
     text: String,
     summary: String,
     logo: Option<SharedPixelBuffer<Rgba8Pixel>>,
-    /// Shown in a tile when the client's own icon was not found on this computer.
-    letter: String,
     can_undo: bool,
 }
 
@@ -190,6 +188,10 @@ fn decode_logo(icon: &str) -> Option<SharedPixelBuffer<Rgba8Pixel>> {
     let bytes = base64::engine::general_purpose::STANDARD
         .decode(data)
         .ok()?;
+    decode_png(&bytes)
+}
+
+fn decode_png(bytes: &[u8]) -> Option<SharedPixelBuffer<Rgba8Pixel>> {
     let mut decoder = png::Decoder::new(Cursor::new(bytes));
     decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
     let mut reader = decoder.read_info().ok()?;
@@ -228,12 +230,26 @@ fn decode_logo(icon: &str) -> Option<SharedPixelBuffer<Rgba8Pixel>> {
     Some(buffer)
 }
 
+/// The logos the website already ships (`web/assets/bench`), for the clients that have one.
+fn bundled_logo(id: &str) -> Option<SharedPixelBuffer<Rgba8Pixel>> {
+    let bytes: &[u8] = match id {
+        "lunar" => include_bytes!("../../../../web/assets/bench/lunar.png"),
+        "dawn" => include_bytes!("../../../../web/assets/bench/dawn.png"),
+        "badlion" => include_bytes!("../../../../web/assets/bench/badlion.png"),
+        _ => return None,
+    };
+    decode_png(bytes)
+}
+
 fn found(source: &Source) -> Found {
     Found {
         id: source.source.id().to_owned(),
         label: source.label.to_owned(),
         supported: source.supported,
-        logo: source.icon.as_deref().and_then(decode_logo),
+        // The bundled logo first, so the rows look alike; else the client's own icon from this computer.
+        // Without either, the page draws a plain game icon.
+        logo: bundled_logo(source.source.id())
+            .or_else(|| source.icon.as_deref().and_then(decode_logo)),
     }
 }
 
@@ -274,12 +290,6 @@ fn row(source: &Found, entry: Option<&Entry>) -> RowData {
         text,
         summary,
         logo: source.logo.clone(),
-        letter: source
-            .label
-            .chars()
-            .next()
-            .map(String::from)
-            .unwrap_or_default(),
         can_undo,
     }
 }
@@ -339,7 +349,6 @@ fn apply(app: &AppWindow, shown: Shown) {
             summary: row.summary.into(),
             has_logo: row.logo.is_some(),
             logo: row.logo.map(Image::from_rgba8).unwrap_or_default(),
-            letter: row.letter.into(),
             can_undo: row.can_undo,
         })
         .collect();
@@ -777,7 +786,7 @@ fn fixture_found(id: &str, label: &str) -> Found {
         id: id.into(),
         label: label.into(),
         supported: true,
-        logo: None,
+        logo: bundled_logo(id),
     }
 }
 
@@ -804,7 +813,9 @@ pub fn fixture(app: &AppWindow, name: &str) -> Result<()> {
     let mut view = View {
         sources: Some(vec![
             fixture_found("lunar", "Lunar Client"),
+            fixture_found("dawn", "Dawn Client"),
             fixture_found("badlion", "Badlion Client"),
+            fixture_found("vanilla", "Minecraft Launcher"),
         ]),
         ..View::default()
     };

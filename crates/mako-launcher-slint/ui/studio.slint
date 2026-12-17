@@ -1,19 +1,32 @@
-import { Theme, ThemeParts, ThemeArt, UiSound, Ink } from "theme.slint";
+import { Theme, ThemeParts, ThemeArt, UiSound, Ink, ThemeParticles, ParticleShape } from "theme.slint";
+import { ParticleLayer } from "particles.slint";
+import { PlayState } from "pages/play.slint";
 import { Pressable, FocusTrap } from "pressable.slint";
 import { DialogButton } from "pages/import.slint";
 import { PartsSection } from "studio_parts.slint";
-import { SettingsState, StudioSlot, StudioFigure, Swatch, Segmented, PathField, LinkButton, NumberSlider } from "pages/settings.slint";
+import { SettingsState, InfoTip, StudioSlot, StudioFigure, Swatch, Segmented, PathField, LinkButton, NumberSlider } from "pages/settings.slint";
 
 /// A titled group of controls in the studio's left column.
 component Group inherits VerticalLayout {
     in property <string> title;
+    /// Explanation, limits and hints: shown by the small info button, not as text under the controls.
+    in property <string> tip;
     spacing: 0.625 * Theme.rem;
 
-    Text {
-        text: root.title;
-        color: Theme.muted;
-        font-size: 0.8125 * Theme.rem;
-        font-weight: Theme.semibold;
+    HorizontalLayout {
+        spacing: 0.5 * Theme.rem;
+        Text {
+            text: root.title;
+            color: Theme.muted;
+            font-size: 0.8125 * Theme.rem;
+            font-weight: Theme.semibold;
+            vertical-alignment: center;
+        }
+        if root.tip != "": VerticalLayout {
+            alignment: center;
+            InfoTip { text: root.tip; }
+        }
+        Rectangle { horizontal-stretch: 1; }
     }
     @children
 }
@@ -345,6 +358,10 @@ component Preview inherits Rectangle {
             height: parent.height;
             source: ThemeArt.background;
             image-fit: ThemeArt.background-contain ? ImageFit.contain : ImageFit.cover;
+        }
+        // The theme's particles, moving live with every change to shape, colour, count and speed.
+        if ThemeParticles.shape != ParticleShape.none && !Theme.light: ParticleLayer {
+            awake: PlayState.scene-awake;
         }
         Rectangle {
             background: @linear-gradient(0deg, Theme.a(Theme.bg, 199) 0%, Theme.a(Theme.bg, 0) 46%);
@@ -1054,6 +1071,7 @@ export component ThemeStudio inherits Rectangle {
 
                 Group {
                     title: "Sounds";
+                    tip: "OGG or WAV, up to 2 MB each. Test plays the sound as it is now in the draft. Silent in Light launcher or at volume 0.";
 
                     for name[i] in ["Click", "Hover", "Launch"]: HorizontalLayout {
                         spacing: 0.75 * Theme.rem;
@@ -1079,16 +1097,17 @@ export component ThemeStudio inherits Rectangle {
                                 clicked => { SettingsState.editor-clear-sound(i); }
                             }
                         }
+                        if SettingsState.editor-sounds[i] != "": VerticalLayout {
+                            alignment: center;
+                            LinkButton {
+                                label: "▶ Test";
+                                clicked => { SettingsState.editor-test-sound(i); }
+                            }
+                        }
                         DialogButton {
                             label: SettingsState.editor-sounds[i] != "" ? "Change…" : "Browse…";
                             clicked => { SettingsState.editor-browse-sound(i); }
                         }
-                    }
-                    Text {
-                        text: "OGG or WAV, up to 2 MB each.";
-                        color: Theme.muted;
-                        font-size: 0.8125 * Theme.rem;
-                        wrap: word-wrap;
                     }
                 }
 

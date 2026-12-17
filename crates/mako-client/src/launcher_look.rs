@@ -78,6 +78,8 @@ pub struct Shown {
     pub picture_text: Option<u32>,
     /// The theme's corner radius in launcher pixels (the game draws buttons at half of it).
     pub radius: Option<f32>,
+    /// The theme's drifting particles (the same pool as the launcher's Play page), not on the soft in-game picture.
+    pub particles: Option<Arc<mako_mods::ParticlePool>>,
     /// The background as luminance values, for the text colours over it. Not set for the blurred picture.
     grid: Option<Grid>,
 }
@@ -510,6 +512,12 @@ fn build(bundle: &ThemeBundle, size: (u32, u32), blurred: bool) -> Option<(Shown
         accent: launcher.palette.accent.or(theme.accent),
         picture_text: launcher.palette.picture_text,
         radius: launcher.corner_radius,
+        particles: launcher
+            .particles
+            .as_ref()
+            .filter(|_| !blurred)
+            .and_then(mako_mods::ParticlePool::build)
+            .map(Arc::new),
         grid: if blurred { None } else { grid },
     };
     Some((shown, atlas))

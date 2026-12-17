@@ -53,15 +53,15 @@ fn with_opacity(rgb: u32, opacity: Option<f32>) -> Color {
     Color::from_argb_u8(alpha, (rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8)
 }
 
-fn image(pixels: &Option<Pixels>) -> (bool, Image) {
+fn image(pixels: &Option<Pixels>, to_image: &mut dyn FnMut(Pixels) -> Image) -> (bool, Image) {
     match pixels {
-        Some(pixels) => (true, Image::from_rgba8(pixels.clone())),
+        Some(pixels) => (true, to_image(pixels.clone())),
         None => (false, Image::default()),
     }
 }
 
 /// Puts the parts on the window, or the default look for `None`. Main thread only.
-pub fn apply(app: &AppWindow, parts: &Parts) {
+pub fn apply(app: &AppWindow, parts: &Parts, to_image: &mut dyn FnMut(Pixels) -> Image) {
     let global = app.global::<ThemeParts>();
     let button = &parts.parts.button;
     global.set_has_button(button.bg.is_some());
@@ -88,16 +88,16 @@ pub fn apply(app: &AppWindow, parts: &Parts) {
     let top = &parts.parts.top_bar;
     global.set_has_top_bar_bg(top.bg.is_some());
     global.set_top_bar_bg(with_opacity(top.bg.unwrap_or(0), top.opacity));
-    let (has, picture) = image(&parts.top_bar);
+    let (has, picture) = image(&parts.top_bar, to_image);
     global.set_has_top_bar_image(has);
     global.set_top_bar_image(picture);
     let side = &parts.parts.sidebar;
     global.set_has_sidebar_bg(side.bg.is_some());
     global.set_sidebar_bg(with_opacity(side.bg.unwrap_or(0), side.opacity));
-    let (has, picture) = image(&parts.sidebar);
+    let (has, picture) = image(&parts.sidebar, to_image);
     global.set_has_sidebar_image(has);
     global.set_sidebar_image(picture);
-    let (has, picture) = image(&parts.play);
+    let (has, picture) = image(&parts.play, to_image);
     global.set_has_play_image(has);
     global.set_play_image(picture);
 
@@ -149,7 +149,11 @@ pub fn fixture(app: &AppWindow) {
         font_family: Some("Tektur".into()),
         ..LauncherTheme::default()
     };
-    apply(app, &Parts::new(&launcher, |_| None));
+    apply(
+        app,
+        &Parts::new(&launcher, |_| None),
+        &mut Image::from_rgba8,
+    );
     let sky = image::RgbaImage::from_fn(640, 360, |_, y| {
         let t = u8::try_from(y * 150 / 360).unwrap_or(0);
         image::Rgba([250 - t / 3, 170 - t / 2, 120 + t / 2, 255])

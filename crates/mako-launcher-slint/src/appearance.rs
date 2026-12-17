@@ -513,6 +513,15 @@ pub struct Appearance {
     /// The theme choice on screen, so the game's look can be laid over it again.
     chosen: Mutex<Option<String>>,
     match_game: AtomicBool,
+    /// Decoded pictures of the theme on screen, so showing it again (or a preview that changed no picture)
+    /// decodes nothing.
+    cache: Arc<theme_art::PictureCache>,
+    /// The newest preview waiting for the preview worker (older ones are dropped, only the last edit counts).
+    waiting_preview: Arc<Mutex<Option<(u64, ThemeBundle)>>>,
+    preview_worker_running: Arc<AtomicBool>,
+    /// A preview of the theme editor's draft is on screen: a theme file that changes elsewhere must not
+    /// replace it.
+    previewing: AtomicBool,
 }
 
 static CURRENT: OnceLock<Arc<Appearance>> = OnceLock::new();
@@ -548,6 +557,10 @@ pub fn attach(app: &AppWindow, config_dir: &Path, preferences: &Preferences) -> 
         sounds,
         chosen: Mutex::new(None),
         match_game: AtomicBool::new(preferences.match_game_theme),
+        cache: Arc::default(),
+        waiting_preview: Arc::default(),
+        preview_worker_running: Arc::default(),
+        previewing: AtomicBool::new(false),
     });
     let _ = CURRENT.set(appearance.clone());
     app.global::<Theme>().set_light(light);
@@ -584,7 +597,9 @@ impl Appearance {
     /// cannot be read also gives the default look. A load that a newer choice overtook is dropped.
     pub fn select(&self, chosen: Option<&str>) {
         let generation = self.generation.fetch_add(1, Ordering::AcqRel) + 1;
+        self.previewing.store(false, Ordering::Release);
         let latest = self.generation.clone();
+        let cache = self.cache.clone();
         let path = self.path_for(chosen);
         if let Ok(mut shown) = self.chosen.lock() {
             *shown = chosen.map(str::to_owned);
@@ -595,7 +610,7 @@ impl Appearance {
         std::thread::spawn(move || {
             let mut loaded = path
                 .as_deref()
-                .and_then(theme_art::load)
+                .and_then(|path| theme_art::load(path, &cache))
                 .unwrap_or_default();
             if game && let Some(theme) = game_config_dir().and_then(|dir| GameTheme::read(&dir)) {
                 loaded.look = Look::from_theme(&theme.launcher());
@@ -609,6 +624,12 @@ impl Appearance {
                 }
             });
         });
+    }
+
+    /// Plays one of the shown theme's sounds once (the Studio's test buttons). Silent in light mode or at
+    /// volume 0, like the real sounds.
+    pub fn test_sound(&self, cue: Cue) {
+        self.sounds.play(cue);
     }
 
     /// Light mode: no animated scene (and no particles or video in themes that have them).
@@ -657,21 +678,50 @@ impl Appearance {
     }
 
     /// Shows a theme that is not installed yet (the theme editor's draft). A newer choice or preview wins.
+    /// Never waits: the newest draft goes to one worker thread, which decodes only what changed and hands the
+    /// result to the window; drafts that were overtaken meanwhile are skipped.
     pub fn preview(&self, bundle: ThemeBundle) {
         let generation = self.generation.fetch_add(1, Ordering::AcqRel) + 1;
+        self.previewing.store(true, Ordering::Release);
+        if let Ok(mut waiting) = self.waiting_preview.lock() {
+            *waiting = Some((generation, bundle));
+        }
+        if self.preview_worker_running.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        let waiting = self.waiting_preview.clone();
+        let running = self.preview_worker_running.clone();
         let latest = self.generation.clone();
+        let cache = self.cache.clone();
         let window = self.window.clone();
         let sounds = self.sounds.clone();
         std::thread::spawn(move || {
-            let mut loaded = theme_art::from_bundle(&bundle).unwrap_or_default();
-            let theme_sounds = loaded.sounds.take();
-            let _ = window.upgrade_in_event_loop(move |app| {
-                if latest.load(Ordering::Acquire) == generation {
-                    sounds.set_sounds(theme_sounds);
-                    loaded.look.apply(&app);
-                    theme_art::apply(&app, loaded);
+            loop {
+                let next = waiting.lock().ok().and_then(|mut waiting| waiting.take());
+                let Some((generation, bundle)) = next else {
+                    running.store(false, Ordering::Release);
+                    // A draft that arrived between the empty look and the flag: take it again.
+                    let again = waiting.lock().is_ok_and(|waiting| waiting.is_some());
+                    if again && !running.swap(true, Ordering::AcqRel) {
+                        continue;
+                    }
+                    return;
+                };
+                if latest.load(Ordering::Acquire) != generation {
+                    continue;
                 }
-            });
+                let mut loaded = theme_art::from_bundle(&bundle, &cache).unwrap_or_default();
+                let theme_sounds = loaded.sounds.take();
+                let latest = latest.clone();
+                let sounds = sounds.clone();
+                let _ = window.upgrade_in_event_loop(move |app| {
+                    if latest.load(Ordering::Acquire) == generation {
+                        sounds.set_sounds(theme_sounds);
+                        loaded.look.apply(&app);
+                        theme_art::apply(&app, loaded);
+                    }
+                });
+            }
         });
     }
 
@@ -712,7 +762,8 @@ impl Appearance {
                     );
                     if picked && (now.choice.theme.clone(), now.choice.match_game) != shown {
                         on_choice(now.choice);
-                    } else if !picked {
+                    } else if !picked && !appearance.previewing.load(Ordering::Acquire) {
+                        // Not while the studio shows a draft: the reload would wipe the preview.
                         appearance.reload_game_theme();
                     }
                 }
@@ -722,6 +773,13 @@ impl Appearance {
     /// Shows a choice that was saved elsewhere, without saving it again.
     pub fn adopt(&self, choice: &Choice) {
         self.match_game.store(choice.match_game, Ordering::Release);
+        if self.previewing.load(Ordering::Acquire) {
+            // A draft is on screen: only remember the choice, so Close shows it again.
+            if let Ok(mut shown) = self.chosen.lock() {
+                *shown = choice.theme.clone();
+            }
+            return;
+        }
         self.select(choice.theme.as_deref());
     }
 
