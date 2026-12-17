@@ -1251,6 +1251,67 @@ mod tests {
     }
 
     #[test]
+    fn a_theme_without_a_hud_block_keeps_the_hud_as_it_is() {
+        let text = with(json!({ "launcher": { "palette": { "accent": "#112233" } } }));
+        let theme = Theme::from_json(&text).unwrap();
+        assert!(theme.launcher().unwrap().hud.is_empty());
+        // And nothing is written for it.
+        let value = theme.launcher().unwrap().to_value();
+        assert!(value.get("hud").is_none());
+    }
+
+    #[test]
+    fn a_partial_hud_block_sets_only_what_it_names() {
+        let text = with(json!({ "launcher": { "hud": {
+            "crosshair": "#ff00aa", "widget_text": "#102030", "unknown": "#ffffff"
+        }}}));
+        let theme = Theme::from_json(&text).unwrap();
+        let hud = theme.launcher().unwrap().hud;
+        assert_eq!(hud.crosshair, Some(0xff00aa));
+        assert_eq!(hud.widget_text, Some(0x102030));
+        assert_eq!(
+            (
+                hud.crosshair_outline,
+                hud.hotbar_selection,
+                hud.hotbar_tint,
+                hud.widget_background
+            ),
+            (None, None, None, None)
+        );
+        let read = Theme::from_code(&theme.to_code().unwrap()).unwrap();
+        assert_eq!(read.launcher().unwrap().hud, hud);
+    }
+
+    #[test]
+    fn a_full_hud_block_round_trips() {
+        let text = with(json!({ "launcher": { "hud": {
+            "crosshair": "#010203", "crosshair_outline": "#040506", "hotbar_selection": "#070809",
+            "hotbar_tint": "#0a0b0c", "widget_text": "#0d0e0f", "widget_background": "#101112"
+        }}}));
+        let theme = Theme::from_json(&text).unwrap();
+        let hud = theme.launcher().unwrap().hud;
+        assert_eq!(hud.widget_background, Some(0x101112));
+        assert_eq!(hud.hotbar_tint, Some(0x0a0b0c));
+        let again = Theme::from_code(&theme.to_code().unwrap()).unwrap();
+        assert_eq!(again.launcher().unwrap().hud, hud);
+    }
+
+    #[test]
+    fn bad_hud_colours_are_refused() {
+        for hud in [
+            json!(5),
+            json!([]),
+            json!({ "crosshair": "red" }),
+            json!({ "crosshair": "#12345" }),
+            json!({ "widget_text": "#112233ff" }),
+            json!({ "hotbar_tint": 7 }),
+        ] {
+            let text = with(json!({ "launcher": { "hud": hud } }));
+            assert!(Theme::from_json(&text).is_err(), "{text}");
+        }
+    }
+
+    #[test]
     fn codes_refuse_asset_files() {
         let theme = launcher_theme();
         assert!(matches!(theme.to_code(), Err(ThemeError::AssetsNotAllowed)));

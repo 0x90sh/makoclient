@@ -379,7 +379,12 @@ pub struct Style {
 }
 
 pub fn style(id: &str, config: &ModConfig) -> Style {
-    let ink = config.color(id, "text_color") >> 8;
+    let theme = config.hud_theme;
+    // The theme only replaces a colour the player left at its default.
+    let ink = match theme.widget_text {
+        Some(color) if config.is_default(id, "text_color") => color,
+        _ => config.color(id, "text_color") >> 8,
+    };
     let themed = config.flag(id, "match_theme");
     let accent = config.accent & 0xff_ffff;
     let border = config.flag(id, "border").then(|| {
@@ -393,9 +398,15 @@ pub fn style(id: &str, config: &ModConfig) -> Style {
     Style {
         ink,
         label: if themed { accent } else { ink },
-        background: config
-            .flag(id, "background")
-            .then(|| rgba_color(config.color(id, "background_color"))),
+        background: config.flag(id, "background").then(|| {
+            let own = config.color(id, "background_color");
+            match theme.widget_background {
+                Some(color) if config.is_default(id, "background_color") => {
+                    rgba_color(color << 8 | (own & 0xff))
+                }
+                _ => rgba_color(own),
+            }
+        }),
         border,
     }
 }
@@ -1888,6 +1899,38 @@ mod tests {
         assert!(!padded(mako_mods::ARMOR_STATUS, &ModConfig::default()));
         assert!(!padded(mako_mods::KEYSTROKES, &ModConfig::default()));
         assert!(padded(mako_mods::PLAYTIME, &ModConfig::default()));
+    }
+
+    #[test]
+    fn a_theme_colours_widgets_the_player_left_at_default() {
+        use mako_mods::SettingValue;
+        let id = mako_mods::FPS;
+        let mut config = ModConfig::default();
+        let vanilla = style(id, &config);
+        config.hud_theme = mako_mods::HudColors {
+            widget_text: Some(0x102030),
+            widget_background: Some(0x405060),
+            ..Default::default()
+        };
+        let themed = style(id, &config);
+        assert_eq!((themed.ink, themed.label), (0x102030, 0x102030));
+        let [r, g, b, a] = themed.background.unwrap();
+        assert_eq!(
+            [r, g, b],
+            [rgb(0x405060)[0], rgb(0x405060)[1], rgb(0x405060)[2]]
+        );
+        // The player's own opacity stays.
+        assert_eq!(a, vanilla.background.unwrap()[3]);
+        // A colour the player chose wins over the theme.
+        config.set_value(id, "text_color", SettingValue::Color(0x112233ff));
+        config.set_value(id, "background_color", SettingValue::Color(0x778899aa));
+        let own = style(id, &config);
+        assert_eq!(own.ink, 0x112233);
+        assert_eq!(own.background, Some(rgba_color(0x778899aa)));
+        // No theme: exactly as before.
+        config.hud_theme = mako_mods::HudColors::default();
+        config.set_value(id, "text_color", SettingValue::Color(0xffffffff));
+        assert_eq!(style(id, &config).ink, WHITE);
     }
 
     #[test]
