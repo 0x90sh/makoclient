@@ -3778,17 +3778,18 @@ pub fn run(path: &Path, width: u32, height: u32, scene: &Scene) -> Result<()> {
         });
     }
     if let Some(
-        name @ ("pause" | "achievements" | "achievement-toast" | "statistics" | "statistics-blocks"
-        | "statistics-items" | "statistics-mobs"),
+        name @ ("pause" | "pause-server" | "achievements" | "achievement-toast" | "statistics"
+        | "statistics-blocks" | "statistics-items" | "statistics-mobs"),
     ) = scene.name
     {
         use crate::hud::Screen;
         use crate::statistics::Tab;
 
         hud.set_lang(lang.clone());
-        hud.local = true;
+        // `pause-server`: the pause menu of a multiplayer game ("Disconnect" instead of "Save and Quit to Title").
+        hud.local = name != "pause-server";
         hud.screen = match name {
-            "pause" => Screen::Paused,
+            "pause" | "pause-server" => Screen::Paused,
             "achievements" => Screen::Achievements,
             "achievement-toast" => Screen::Playing,
             _ => Screen::Statistics,
@@ -3839,7 +3840,7 @@ pub fn run(path: &Path, width: u32, height: u32, scene: &Scene) -> Result<()> {
         hud.screen = crate::hud::Screen::Paused;
         hud.covered = true;
     }
-    if scene.name == Some("pause") {
+    if matches!(scene.name, Some("pause" | "pause-server")) {
         hud.screen = crate::hud::Screen::Paused;
         hud.account_switch = true;
         hud.profile
