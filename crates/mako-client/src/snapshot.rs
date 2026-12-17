@@ -446,7 +446,7 @@ fn scene_ping(
 ) -> crate::menu::Ping {
     let json = serde_json::json!({ "text": motd }).to_string();
     crate::menu::Ping::Online {
-        motd: crate::chat::parse(&json, lang),
+        motd: crate::chat::parse_with_base(&json, lang, mako_render::rgb(0x808080)),
         online: Some(online),
         max: Some(max),
         millis: Some(millis),
@@ -522,6 +522,21 @@ fn servers_scene(
         return;
     }
     let icon = crate::favicon::data_url(&scene_icon()).unwrap_or_default();
+    if name == "servers-compare" {
+        // The two saved servers of tools/ui-servers-dat.py, as the real client shows them after
+        // pinging tools/ui-fixture-server.py: one answers, the other port is closed. No selection.
+        menu.servers = vec![
+            entry("Local test server", "127.0.0.1:25581", Some(icon)),
+            entry("Practice", "127.0.0.1:25999", None),
+        ];
+        menu.set_ping(0, scene_ping("Mako practice and duels", 12, 100, 2, lang));
+        menu.set_ping(
+            1,
+            crate::menu::Ping::Failed("could not resolve or connect".into()),
+        );
+        menu.page = crate::menu::Page::Servers { selected: None };
+        return;
+    }
     let mut servers = vec![
         entry("Local test server", "127.0.0.1:25570", Some(icon)),
         entry("Practice", "practice.example.net", None),
@@ -4384,9 +4399,9 @@ pub fn run(path: &Path, width: u32, height: u32, scene: &Scene) -> Result<()> {
     if let Some(
         name @ ("title" | "title-modern" | "title-hover" | "title-sakura" | "title-autumn"
         | "title-winter" | "title-import" | "title-safe-mode" | "servers" | "servers-drag"
-        | "servers-hover" | "servers-long" | "title-panorama" | "servers-panorama"
-        | "worlds" | "worlds-create" | "worlds-delete" | "accounts" | "accounts-remove"
-        | "accounts-adding" | "accounts-code"),
+        | "servers-hover" | "servers-long" | "servers-compare" | "title-panorama"
+        | "servers-panorama" | "worlds" | "worlds-create" | "worlds-delete" | "accounts"
+        | "accounts-remove" | "accounts-adding" | "accounts-code"),
     ) = scene.name
     {
         let mut title = crate::menu::Menu::new("MakoDev");
