@@ -189,6 +189,8 @@ export global SettingsState {
     /// Click, hover and launch: the file name of each sound, or empty.
     in property <[string]> editor-sounds: ["", "", ""];
     callback editor-browse-sound(int);
+    /// Plays the sound of a slot (0 click, 1 hover, 2 launch) once.
+    callback editor-test-sound(int);
     callback editor-use-sound(int, string);
     callback editor-clear-sound(int);
     /// The chosen theme is an installed file the Studio can open.
@@ -232,7 +234,7 @@ export component Swatch inherits Rectangle {
 }
 
 /// The "i" button: the tip shows on hover or focus, and a click keeps it open until the next click.
-component InfoTip inherits Rectangle {
+export component InfoTip inherits Rectangle {
     in property <string> text;
     property <bool> pinned;
     width: 1.25 * Theme.rem;
