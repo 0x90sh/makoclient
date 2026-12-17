@@ -12,12 +12,14 @@ tags and the third person view can be checked without the other overlays.
 
 Then run: cargo run -p mako-client -- --connect 127.0.0.1:<port>
 """
+import base64
 import json
 import socket
 import struct
 import sys
 import threading
 import time
+import zlib
 
 PROTOCOL = 47
 HOST = "127.0.0.1"
@@ -216,9 +218,48 @@ def tab_players():
     return entries
 
 
+def server_icon():
+    """The 64x64 favicon of the status answer: teal stripes in a light border (same as the client's `servers` scene)."""
+    size = 64
+    raw = b""
+    for y in range(size):
+        raw += b"\0"
+        for x in range(size):
+            if x < 2 or y < 2 or x >= size - 2 or y >= size - 2:
+                raw += bytes([0xE0, 0xF7, 0xFA, 0xFF])
+            elif (x + y) // 10 % 2 == 0:
+                raw += bytes([0x2E, 0xC4, 0xB6, 0xFF])
+            else:
+                raw += bytes([0x0D, 0x1B, 0x2A, 0xFF])
+
+    def chunk_of(kind, data):
+        body = kind + data
+        return struct.pack(">I", len(data)) + body + struct.pack(">I", zlib.crc32(body) & 0xFFFFFFFF)
+
+    png = b"\x89PNG\r\n\x1a\n" + chunk_of(b"IHDR", struct.pack(">IIBBBBB", size, size, 8, 6, 0, 0, 0))
+    png += chunk_of(b"IDAT", zlib.compress(raw)) + chunk_of(b"IEND", b"")
+    return "data:image/png;base64," + base64.b64encode(png).decode()
+
+
+def serve_status(sock):
+    """Server list ping: one status answer (version, players, MOTD, favicon), then echo the ping payload."""
+    read_frame(sock)
+    status = {
+        "version": {"name": "1.8.9", "protocol": PROTOCOL},
+        "players": {"max": 100, "online": 12},
+        "description": {"text": "Mako practice and duels"},
+        "favicon": server_icon(),
+    }
+    sock.sendall(frame(0x00, string(json.dumps(status))))
+    sock.sendall(frame(0x01, read_frame(sock)[1:]))
+
+
 def serve(sock):
     handshake = read_frame(sock)
     state = handshake[-1]
+    if state == 1:
+        serve_status(sock)
+        return
     if state != 2:
         return
     read_frame(sock)
@@ -397,16 +438,21 @@ def main():
     listener = socket.socket()
     listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     listener.bind((HOST, PORT))
-    listener.listen(1)
+    listener.listen(4)
     print(f"ui fixture server on {HOST}:{PORT}", flush=True)
-    while True:
-        conn, _ = listener.accept()
+
+    def run(conn):
         try:
             serve(conn)
         except (ConnectionError, OSError) as error:
             print(f"connection ended: {error}", flush=True)
         finally:
             conn.close()
+
+    # one thread per connection: a server list ping must be answered while a game is running
+    while True:
+        conn, _ = listener.accept()
+        threading.Thread(target=run, args=(conn,), daemon=True).start()
 
 
 if __name__ == "__main__":
