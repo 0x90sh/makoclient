@@ -845,6 +845,55 @@ mod tests {
     }
 
     #[test]
+    fn a_bridge_placed_off_an_island_lights_like_a_full_relight() {
+        let mut world = flat_world(1, 60);
+        for x in -16..32 {
+            for z in 10..32 {
+                for y in 0..=60 {
+                    world.set_block(x, y, z, BlockState::AIR);
+                }
+            }
+        }
+        world.compute_light();
+        // Bridge out over the void, one block at a time, a second line beside it and a
+        // pillar on top, the way a player runs a bridge.
+        let mut steps = Vec::new();
+        for z in 10..24 {
+            steps.push([0, 60, z]);
+            if z % 3 == 0 {
+                steps.push([1, 60, z]);
+            }
+        }
+        steps.push([0, 61, 12]);
+        steps.push([0, 62, 12]);
+        steps.push([0, 60, 11]);
+        for &[x, y, z] in &steps {
+            lit(&mut world, x, y, z, STONE);
+            let fresh = rebuilt(&world, 1);
+            for cx in -16..32 {
+                for cz in -16..32 {
+                    for cy in 48..WORLD_HEIGHT {
+                        assert_eq!(
+                            (
+                                world.sky_light_at(cx, cy, cz),
+                                world.block_light_at(cx, cy, cz)
+                            ),
+                            (
+                                fresh.sky_light_at(cx, cy, cz),
+                                fresh.block_light_at(cx, cy, cz)
+                            ),
+                            "cell {cx} {cy} {cz} after placing at {x} {y} {z}"
+                        );
+                    }
+                }
+            }
+        }
+        // The cell right under the bridge is shaded only by that one block.
+        assert_eq!(world.sky_light_at(0, 59, 20), 14);
+        assert_eq!(world.sky_light_at(0, 61, 20), 15);
+    }
+
+    #[test]
     fn nibbles_round_trip_and_collapse() {
         let mut data = LightData::Uniform(15);
         assert_eq!(data.get(77), 15);
