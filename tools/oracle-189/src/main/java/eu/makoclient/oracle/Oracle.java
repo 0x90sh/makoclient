@@ -740,6 +740,7 @@ public final class Oracle {
 			if (shots) {
 				world.setTimeOfDay(target.time == null ? 6000L : target.time);
 				MinecraftClient.getInstance().options.viewDistance = target.viewDistance == null ? 8 : target.viewDistance;
+				MinecraftClient.getInstance().options.clouds = target.clouds == null || target.clouds ? 2 : 0;
 				LevelProperties levelProperties = world.getLevelProperties();
 				boolean wet = !target.weather.equals("clear");
 				levelProperties.setRaining(wet);
