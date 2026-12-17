@@ -1,5 +1,6 @@
-import { Theme, ThemeArt, ThemeParticles, ParticleShape } from "../theme.slint";
+import { Theme, ThemeParts, ThemeArt, ThemeParticles, ParticleShape } from "../theme.slint";
 import { ParticleLayer } from "../particles.slint";
+import { BackgroundPicture } from "../background.slint";
 import { Pressable, FocusTrap } from "../pressable.slint";
 import { ChangelogState } from "../changelog.slint";
 import { FigureLayer } from "../figures.slint";
@@ -345,8 +346,10 @@ component SplitButton inherits Rectangle {
 
     width: root.main-width + root.arrow-width;
     height: root.play-height;
-    border-radius: Theme.button-radius * 1.5;
-    background: root.enabled ? Theme.accent-deep : Theme.accent-muted;
+    border-radius: ThemeParts.button-radius * 1.5;
+    border-width: ThemeParts.button-border-width;
+    border-color: ThemeParts.button-border;
+    background: root.enabled ? (ThemeParts.has-button ? ThemeParts.button-pressed : Theme.accent-deep) : Theme.accent-muted;
     drop-shadow-color: root.enabled ? Theme.a(Theme.accent, 97) : Theme.a(Theme.bg, 128);
     drop-shadow-blur: root.enabled ? 34px : 18px;
     drop-shadow-offset-y: root.enabled ? 12px : 6px;
@@ -355,18 +358,26 @@ component SplitButton inherits Rectangle {
         x: 0;
         width: root.main-width;
         height: root.height;
-        border-top-left-radius: Theme.button-radius * 1.5;
-        border-bottom-left-radius: Theme.button-radius * 1.5;
+        border-top-left-radius: ThemeParts.button-radius * 1.5;
+        border-bottom-left-radius: ThemeParts.button-radius * 1.5;
         clip: true;
         background: !root.enabled && !root.running && !root.starting ? Theme.accent-muted
             : root.running ? @linear-gradient(180deg, Theme.run-top 0%, Theme.run-bottom 100%)
             : root.starting ? @linear-gradient(180deg, Theme.start-top 0%, Theme.start-bottom 100%)
-            : play-touch.pressed ? Theme.accent : play-touch.has-hover ? Theme.accent-hover : Theme.accent;
+            : play-touch.pressed ? ThemeParts.button-pressed : play-touch.has-hover ? ThemeParts.button-hover : ThemeParts.button;
         animate background { duration: Theme.fast; }
         accessible-role: button;
         accessible-label: root.label;
         accessible-enabled: root.enabled;
         accessible-action-default => { root.clicked(); }
+
+        // The theme's own picture for the button.
+        if ThemeParts.has-play-image: Image {
+            width: parent.width;
+            height: parent.height;
+            source: ThemeParts.play-image;
+            image-fit: ImageFit.cover;
+        }
 
         // The lit top edge.
         Rectangle {
@@ -386,7 +397,7 @@ component SplitButton inherits Rectangle {
             x: 1.75 * Theme.rem;
             y: root.play-height / 2 - self.height - 1px;
             text: root.label.to-uppercase();
-            color: !root.enabled && !root.running && !root.starting ? Theme.a(Theme.text, 153) : root.starting ? #d5e6ff : Theme.white;
+            color: !root.enabled && !root.running && !root.starting ? Theme.a(Theme.text, 153) : root.starting ? #d5e6ff : ThemeParts.button-text;
             font-family: Theme.brand-font;
             font-size: root.play-height * (root.running || root.starting ? 0.26 : 0.32);
             font-weight: Theme.bold;
@@ -427,9 +438,9 @@ component SplitButton inherits Rectangle {
         x: root.main-width;
         width: root.arrow-width;
         height: root.height;
-        border-top-right-radius: Theme.button-radius * 1.5;
-        border-bottom-right-radius: Theme.button-radius * 1.5;
-        background: !root.picker-enabled ? Theme.accent-muted : arrow-touch.has-hover ? Theme.accent-hover : Theme.accent-deep;
+        border-top-right-radius: ThemeParts.button-radius * 1.5;
+        border-bottom-right-radius: ThemeParts.button-radius * 1.5;
+        background: !root.picker-enabled ? Theme.accent-muted : arrow-touch.has-hover ? ThemeParts.button-hover : ThemeParts.has-button ? ThemeParts.button-pressed : Theme.accent-deep;
         animate background { duration: Theme.fast; }
         accessible-role: button;
         accessible-label: "Choose Minecraft version";
@@ -709,11 +720,8 @@ export component PlayPage inherits Rectangle {
                 clip: true;
                 background: Theme.bg;
 
-                Image {
-                    width: parent.width;
-                    height: parent.height;
-                    source: ThemeArt.background;
-                    image-fit: ThemeArt.background-contain ? ImageFit.contain : ImageFit.cover;
+                BackgroundPicture {
+                    awake: PlayState.scene-awake;
                 }
             }
 

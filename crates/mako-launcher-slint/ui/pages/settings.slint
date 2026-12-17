@@ -1,4 +1,4 @@
-import { Theme, ThemeArt, UiSound, Tip, Shade } from "../theme.slint";
+import { Theme, ThemeParts, ThemeArt, UiSound, Tip, Shade } from "../theme.slint";
 import { StudioPart, PickZone } from "../pick.slint";
 import { ImportList, ImportState, DialogButton, LinkAction } from "import.slint";
 import { QuickSetupState } from "quick_setup.slint";
@@ -900,10 +900,10 @@ component NameField inherits Rectangle {
     callback submitted(string);
     width: 14 * Theme.rem;
     height: 2.25 * Theme.rem;
-    background: Theme.bg;
+    background: ThemeParts.input-bg;
     border-radius: Theme.radius;
     border-width: 1px;
-    border-color: root.invalid ? Theme.bad : input.has-focus ? Theme.accent-bright : Theme.edge;
+    border-color: root.invalid ? Theme.bad : input.has-focus ? Theme.accent-bright : ThemeParts.input-border;
     accessible-role: text-input;
     accessible-label: "Player name";
 
@@ -913,7 +913,7 @@ component NameField inherits Rectangle {
         width: root.width - 1.75 * Theme.rem;
         height: root.height;
         text <=> root.text;
-        color: Theme.text;
+        color: ThemeParts.input-text;
         font-size: 0.875 * Theme.rem;
         vertical-alignment: center;
         single-line: true;
@@ -934,10 +934,10 @@ export component PathField inherits Rectangle {
     callback submitted(string);
     width: 18 * Theme.rem;
     height: 2.25 * Theme.rem;
-    background: Theme.bg;
+    background: ThemeParts.input-bg;
     border-radius: Theme.radius;
     border-width: 1px;
-    border-color: input.has-focus ? Theme.accent-bright : Theme.edge;
+    border-color: input.has-focus ? Theme.accent-bright : ThemeParts.input-border;
     accessible-role: text-input;
     accessible-label: root.label;
 
@@ -958,7 +958,7 @@ export component PathField inherits Rectangle {
         width: root.width - 1.75 * Theme.rem;
         height: root.height;
         text <=> root.text;
-        color: Theme.text;
+        color: ThemeParts.input-text;
         font-size: 0.8125 * Theme.rem;
         vertical-alignment: center;
         single-line: true;
@@ -1200,6 +1200,24 @@ export component SettingsPage inherits Rectangle {
                     visible: ThemeArt.behind && ThemeArt.side-scrim > 0.01;
                     background: ThemeArt.side-dark ? Theme.shade-light : Theme.shade-dark;
                     border-radius: Theme.radius + 0.25 * Theme.rem;
+                }
+
+                // The theme's own colour and picture for the side menu.
+                if ThemeParts.has-sidebar-bg || ThemeParts.has-sidebar-image: Rectangle {
+                    x: -0.5 * Theme.rem;
+                    y: -0.5 * Theme.rem;
+                    width: parent.width + Theme.rem;
+                    height: menu.preferred-height + Theme.rem;
+                    border-radius: Theme.radius + 0.25 * Theme.rem;
+                    clip: true;
+                    background: ThemeParts.has-sidebar-bg ? ThemeParts.sidebar-bg : transparent;
+
+                    if ThemeParts.has-sidebar-image: Image {
+                        width: parent.width;
+                        height: parent.height;
+                        source: ThemeParts.sidebar-image;
+                        image-fit: ImageFit.cover;
+                    }
                 }
 
                 menu := VerticalLayout {

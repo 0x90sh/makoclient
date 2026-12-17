@@ -13,6 +13,7 @@ mod screenshot;
 mod studio_window;
 mod theme_art;
 mod theme_particles;
+mod theme_parts;
 mod ui_sound;
 mod updates;
 mod window_drag;

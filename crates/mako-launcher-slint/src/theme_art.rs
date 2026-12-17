@@ -14,6 +14,7 @@ use slint::{ComponentHandle, Rgba8Pixel, SharedPixelBuffer};
 use crate::appearance::Look;
 use crate::contrast;
 use crate::theme_particles::{self, Particles};
+use crate::theme_parts::{self, Parts};
 use crate::ui::{AppWindow, ThemeArt};
 use crate::ui_sound::ThemeSounds;
 
@@ -25,6 +26,8 @@ const MAX_ART: u32 = 2048;
 /// Each of several figures: smaller, so eight of them stay within a sensible amount of memory.
 const MAX_FIGURE: u32 = 1536;
 const MAX_LOGO: u32 = 512;
+/// A picture for the top bar, the side menu or the Play button.
+const MAX_PART: u32 = 1920;
 /// The picture on a theme's card in the picker: twice the card size for sharp HiDPI screens.
 const THUMB: (u32, u32) = (384, 216);
 /// A small file can unpack to a huge picture: refuse before allocating.
@@ -167,6 +170,8 @@ pub struct Loaded {
     pub sounds: Option<ThemeSounds>,
     logo: Option<Pixels>,
     particles: Option<Particles>,
+    /// Per-part colours, pictures, effects and the font.
+    parts: Parts,
     /// A colour or video background: the Play page shows the window colour, not the reef scene.
     plain: bool,
     video: bool,
@@ -193,6 +198,7 @@ pub fn apply(app: &AppWindow, loaded: Loaded) {
         }
     }
     theme_particles::apply(app, loaded.particles);
+    theme_parts::apply(app, &loaded.parts, &mut |pixels| images.image(pixels));
     contrast::show(app, loaded.grid, loaded.picture_text);
     match loaded.background {
         Some(background) => {
@@ -235,6 +241,23 @@ pub fn apply(app: &AppWindow, loaded: Loaded) {
     images.done();
 }
 
+/// A soft copy of a picture for the theme's blur effect (`launcher.blur`, 0 to 32). It is worked out once, on
+/// the worker thread, on a copy at a quarter of the size (the window scales it back up, which only adds to the
+/// softness), so a 4K picture takes well under a second.
+fn blurred(pixels: &Pixels, strength: f32) -> Pixels {
+    const SHRINK: u32 = 4;
+    let (width, height) = (pixels.width(), pixels.height());
+    let Some(source) = image::RgbaImage::from_raw(width, height, pixels.as_bytes().to_vec()) else {
+        return pixels.clone();
+    };
+    let small =
+        image::imageops::thumbnail(&source, (width / SHRINK).max(1), (height / SHRINK).max(1));
+    let soft = image::imageops::blur(&small, (strength / SHRINK as f32).max(0.5));
+    let mut out = Pixels::new(soft.width(), soft.height());
+    out.make_mut_bytes().copy_from_slice(soft.as_raw());
+    out
+}
+
 /// Mirrors a picture left to right, in place.
 fn mirror(pixels: &mut Pixels) {
     let width = pixels.width() as usize;
@@ -266,7 +289,11 @@ fn from_bundle_using(
         // A video only plays in the game; the launcher shows the theme's colours instead.
         (background.kind == BackgroundKind::Image).then_some(())?;
         let bytes = bundle.asset(background.file.as_deref()?).ok()?;
-        cache.picture(used, &bytes, MAX_BACKGROUND, false)
+        let pixels = cache.picture(used, &bytes, MAX_BACKGROUND, false)?;
+        Some(match launcher.blur {
+            Some(blur) if blur > 0.0 => blurred(&pixels, blur),
+            _ => pixels,
+        })
     });
     // Placed figures replace the single `art`, which a theme keeps only for older launchers.
     let figures: Vec<_> = launcher
@@ -322,6 +349,10 @@ fn from_bundle_using(
         picture_text: launcher.palette.picture_text,
         logo,
         particles: launcher.particles.as_ref().and_then(theme_particles::build),
+        parts: Parts::new(launcher, |part| {
+            let bytes = bundle.asset(part.image.as_deref()?).ok()?;
+            cache.picture(used, &bytes, (MAX_PART, MAX_PART), false)
+        }),
         plain: matches!(kind, Some(BackgroundKind::Color | BackgroundKind::Video)),
         video: kind == Some(BackgroundKind::Video),
         background,

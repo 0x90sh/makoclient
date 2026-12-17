@@ -9,9 +9,10 @@ use std::sync::Arc;
 
 use mako_mods::{
     ArtSide, AssetKind, BackgroundFit, BackgroundKind, LauncherArt, LauncherBackground,
-    LauncherFigure, LauncherGradient, LauncherPalette, LauncherParticles, LauncherSounds,
-    LauncherTheme, MAX_FIGURE_HEIGHT, MAX_FIGURES, MAX_PARTICLE_DENSITY, MAX_PARTICLE_SPEED,
-    MIN_FIGURE_HEIGHT, MIN_PARTICLE_SPEED, ParticleKind, Theme as ModTheme, ThemeBundle,
+    LauncherButton, LauncherEffects, LauncherFigure, LauncherGradient, LauncherPalette,
+    LauncherPart, LauncherParticles, LauncherParts, LauncherSounds, LauncherTheme,
+    MAX_FIGURE_HEIGHT, MAX_FIGURES, MAX_PARTICLE_DENSITY, MAX_PARTICLE_SPEED, MIN_FIGURE_HEIGHT,
+    MIN_PARTICLE_SPEED, ParticleKind, Theme as ModTheme, ThemeBundle,
 };
 
 use crate::appearance::expand_path;
@@ -39,10 +40,41 @@ pub enum Slot {
     Figure,
     /// Drawn in place of the Mako mark in the top bar.
     Logo,
+    /// A picture behind the top bar.
+    TopBar,
+    /// A picture behind the Settings side menu.
+    Sidebar,
+    /// A picture on the Play button.
+    PlayButton,
 }
 
 impl Slot {
-    pub const ALL: [Self; 3] = [Self::Background, Self::Figure, Self::Logo];
+    pub const ALL: [Self; 6] = [
+        Self::Background,
+        Self::Figure,
+        Self::Logo,
+        Self::TopBar,
+        Self::Sidebar,
+        Self::PlayButton,
+    ];
+
+    /// The pictures of the launcher's parts, kept in `Extras::images` in this order.
+    pub const fn part_index(self) -> Option<usize> {
+        match self {
+            Self::TopBar => Some(0),
+            Self::Sidebar => Some(1),
+            Self::PlayButton => Some(2),
+            _ => None,
+        }
+    }
+
+    /// Photos are kept as JPEG, which is smaller; the other slots keep their see-through parts.
+    pub const fn allows_jpeg(self) -> bool {
+        matches!(
+            self,
+            Self::Background | Self::TopBar | Self::Sidebar | Self::PlayButton
+        )
+    }
 
     pub fn from_index(index: i32) -> Option<Self> {
         usize::try_from(index)
@@ -53,7 +85,7 @@ impl Slot {
 
     pub const fn kind(self) -> AssetKind {
         match self {
-            Self::Background => AssetKind::Image,
+            Self::Background | Self::TopBar | Self::Sidebar | Self::PlayButton => AssetKind::Image,
             Self::Figure => AssetKind::Art,
             Self::Logo => AssetKind::Logo,
         }
@@ -65,13 +97,18 @@ impl Slot {
             Self::Background => "background",
             Self::Figure => "figure",
             Self::Logo => "logo",
+            Self::TopBar => "top-bar",
+            Self::Sidebar => "sidebar",
+            Self::PlayButton => "play-button",
         }
     }
 
     /// What the slot takes, for its error message: "a PNG, JPEG or WebP picture".
     pub fn takes(self) -> &'static str {
         match self {
-            Self::Background => "a PNG, JPEG or WebP picture",
+            Self::Background | Self::TopBar | Self::Sidebar | Self::PlayButton => {
+                "a PNG, JPEG or WebP picture"
+            }
             Self::Figure => "a PNG or WebP picture (with a see-through background)",
             Self::Logo => "a PNG picture",
         }
@@ -210,6 +247,232 @@ pub struct Extras {
     pub particles: Option<LauncherParticles>,
     /// Click, hover and launch sounds (`Picture` holds any asset: its name, source and bytes).
     pub sounds: [Option<Picture>; 3],
+    /// Colours of the launcher's parts, by `PartColor`.
+    pub colors: [Option<u32>; PartColor::ALL.len()],
+    /// Sizes and strengths of the parts and effects, by `PartNumber`, in the format's units.
+    pub numbers: [Option<f32>; PartNumber::ALL.len()],
+    /// Pictures for the top bar, the side menu and the Play button (see `Slot::part_index`).
+    pub images: [Option<Picture>; 3],
+    /// An index into `mako_mods::FONT_FAMILIES`; `None` is the launcher's own font.
+    pub font: Option<usize>,
+}
+
+/// One colour of a launcher part, in the order of the studio's colour list.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PartColor {
+    Text,
+    TextDim,
+    OnAccent,
+    TopBar,
+    Sidebar,
+    Card,
+    CardBorder,
+    Button,
+    ButtonHover,
+    ButtonPressed,
+    ButtonBorder,
+    Input,
+    InputBorder,
+    InputText,
+}
+
+impl PartColor {
+    pub const ALL: [Self; 14] = [
+        Self::Text,
+        Self::TextDim,
+        Self::OnAccent,
+        Self::TopBar,
+        Self::Sidebar,
+        Self::Card,
+        Self::CardBorder,
+        Self::Button,
+        Self::ButtonHover,
+        Self::ButtonPressed,
+        Self::ButtonBorder,
+        Self::Input,
+        Self::InputBorder,
+        Self::InputText,
+    ];
+
+    pub fn from_index(index: i32) -> Option<Self> {
+        usize::try_from(index)
+            .ok()
+            .and_then(|index| Self::ALL.get(index))
+            .copied()
+    }
+}
+
+/// One size or strength of a launcher part or effect.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PartNumber {
+    ButtonRadius,
+    CardRadius,
+    TopBarOpacity,
+    SidebarOpacity,
+    Blur,
+    Vignette,
+    Pan,
+}
+
+impl PartNumber {
+    pub const ALL: [Self; 7] = [
+        Self::ButtonRadius,
+        Self::CardRadius,
+        Self::TopBarOpacity,
+        Self::SidebarOpacity,
+        Self::Blur,
+        Self::Vignette,
+        Self::Pan,
+    ];
+
+    pub fn from_index(index: i32) -> Option<Self> {
+        usize::try_from(index)
+            .ok()
+            .and_then(|index| Self::ALL.get(index))
+            .copied()
+    }
+
+    /// How the studio's whole-number slider maps to the format's value: the value is `slider / scale`.
+    pub const fn scale(self) -> f32 {
+        match self {
+            Self::ButtonRadius | Self::CardRadius | Self::Blur => 1.0,
+            Self::TopBarOpacity | Self::SidebarOpacity | Self::Vignette | Self::Pan => 100.0,
+        }
+    }
+
+    /// The format's largest value.
+    pub const fn max(self) -> f32 {
+        match self {
+            Self::ButtonRadius | Self::CardRadius => mako_mods::MAX_RADIUS,
+            Self::Blur => mako_mods::MAX_BLUR,
+            Self::TopBarOpacity | Self::SidebarOpacity => 1.0,
+            Self::Vignette => mako_mods::MAX_VIGNETTE,
+            Self::Pan => mako_mods::MAX_PAN,
+        }
+    }
+}
+
+/// A change to one of the part colours, numbers or the font.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum PartEdit {
+    Color(PartColor, Option<u32>),
+    Number(PartNumber, Option<f32>),
+    Font(Option<usize>),
+}
+
+impl Extras {
+    pub fn color(&self, color: PartColor) -> Option<u32> {
+        self.colors[color as usize]
+    }
+
+    pub fn number(&self, number: PartNumber) -> Option<f32> {
+        self.numbers[number as usize]
+    }
+
+    pub fn apply(&mut self, edit: PartEdit) {
+        match edit {
+            PartEdit::Color(color, value) => self.colors[color as usize] = value,
+            PartEdit::Number(number, value) => {
+                self.numbers[number as usize] = value.map(|v| v.clamp(0.0, number.max()));
+            }
+            PartEdit::Font(font) => {
+                self.font = font.filter(|font| *font < mako_mods::FONT_FAMILIES.len());
+            }
+        }
+    }
+
+    /// The colours and numbers of a saved theme (its pictures and font are read where the file is open).
+    fn from_launcher(launcher: &LauncherTheme) -> Self {
+        let parts = &launcher.parts;
+        let mut extras = Self::default();
+        for (color, value) in [
+            (PartColor::Text, launcher.palette.text),
+            (PartColor::TextDim, launcher.palette.text_dim),
+            (PartColor::OnAccent, parts.button.text),
+            (PartColor::TopBar, parts.top_bar.bg),
+            (PartColor::Sidebar, parts.sidebar.bg),
+            (PartColor::Card, parts.card.bg),
+            (PartColor::CardBorder, parts.card.border),
+            (PartColor::Button, parts.button.bg),
+            (PartColor::ButtonHover, parts.button.hover),
+            (PartColor::ButtonPressed, parts.button.pressed),
+            (PartColor::ButtonBorder, parts.button.border),
+            (PartColor::Input, parts.input.bg),
+            (PartColor::InputBorder, parts.input.border),
+            (PartColor::InputText, parts.input.text),
+        ] {
+            extras.colors[color as usize] = value;
+        }
+        for (number, value) in [
+            (PartNumber::ButtonRadius, parts.button.radius),
+            (PartNumber::CardRadius, parts.card.radius),
+            (PartNumber::TopBarOpacity, parts.top_bar.opacity),
+            (PartNumber::SidebarOpacity, parts.sidebar.opacity),
+            (PartNumber::Blur, launcher.blur),
+            (PartNumber::Vignette, launcher.effects.vignette),
+            (PartNumber::Pan, launcher.effects.pan),
+        ] {
+            extras.numbers[number as usize] = value;
+        }
+        extras
+    }
+
+    /// The launcher parts, effects and the blur these choices make.
+    fn launcher_parts(&self) -> (LauncherPalette, LauncherParts, LauncherEffects, Option<f32>) {
+        let palette = LauncherPalette {
+            text: self.color(PartColor::Text),
+            text_dim: self.color(PartColor::TextDim),
+            ..LauncherPalette::default()
+        };
+        let image = |slot: Slot| {
+            self.images[slot.part_index().unwrap_or(0)]
+                .as_ref()
+                .map(|picture| picture.asset.clone())
+        };
+        let parts = LauncherParts {
+            top_bar: LauncherPart {
+                bg: self.color(PartColor::TopBar),
+                opacity: self.number(PartNumber::TopBarOpacity),
+                image: image(Slot::TopBar),
+                ..LauncherPart::default()
+            },
+            sidebar: LauncherPart {
+                bg: self.color(PartColor::Sidebar),
+                opacity: self.number(PartNumber::SidebarOpacity),
+                image: image(Slot::Sidebar),
+                ..LauncherPart::default()
+            },
+            card: LauncherPart {
+                bg: self.color(PartColor::Card),
+                border: self.color(PartColor::CardBorder),
+                radius: self.number(PartNumber::CardRadius),
+                ..LauncherPart::default()
+            },
+            input: LauncherPart {
+                bg: self.color(PartColor::Input),
+                border: self.color(PartColor::InputBorder),
+                text: self.color(PartColor::InputText),
+                ..LauncherPart::default()
+            },
+            play_button: LauncherPart {
+                image: image(Slot::PlayButton),
+                ..LauncherPart::default()
+            },
+            button: LauncherButton {
+                bg: self.color(PartColor::Button),
+                hover: self.color(PartColor::ButtonHover),
+                pressed: self.color(PartColor::ButtonPressed),
+                text: self.color(PartColor::OnAccent),
+                border: self.color(PartColor::ButtonBorder),
+                radius: self.number(PartNumber::ButtonRadius),
+            },
+        };
+        let effects = LauncherEffects {
+            vignette: self.number(PartNumber::Vignette),
+            pan: self.number(PartNumber::Pan),
+        };
+        (palette, parts, effects, self.number(PartNumber::Blur))
+    }
 }
 
 impl Extras {
@@ -395,6 +658,92 @@ impl History {
     }
 }
 
+/// The main colours of a picture, most striking first, for the colour pickers and the accent suggestion. The
+/// picture is shrunk to a few thousand pixels and counted in 4-bit colour buckets, weighted towards vivid,
+/// mid-light colours; colours that are too close to one already taken are skipped. Call off the main thread.
+pub fn picture_colors(bytes: &[u8], count: usize) -> Vec<u32> {
+    let Ok(picture) = image::load_from_memory(bytes) else {
+        return Vec::new();
+    };
+    let small = picture.thumbnail(64, 64).to_rgba8();
+    let mut buckets = vec![(0.0_f32, [0.0_f32; 3]); 4096];
+    for pixel in small.pixels() {
+        let [r, g, b, a] = pixel.0;
+        if a < 128 {
+            continue;
+        }
+        let (high, low) = (r.max(g).max(b), r.min(g).min(b));
+        let value = f32::from(high) / 255.0;
+        let saturation = if high == 0 {
+            0.0
+        } else {
+            f32::from(high - low) / f32::from(high)
+        };
+        // Vivid colours count more; near-black and near-white count little.
+        let weight = 0.15 + saturation * (1.0 - (value - 0.65).abs());
+        let key = usize::from(r >> 4) << 8 | usize::from(g >> 4) << 4 | usize::from(b >> 4);
+        let bucket = &mut buckets[key];
+        bucket.0 += weight;
+        for (sum, channel) in bucket.1.iter_mut().zip([r, g, b]) {
+            *sum += f32::from(channel) * weight;
+        }
+    }
+    let mut ranked: Vec<(f32, u32)> = buckets
+        .iter()
+        .filter(|(weight, _)| *weight > 0.0)
+        .map(|(weight, sums)| {
+            let channel = |i: usize| (sums[i] / weight).round().clamp(0.0, 255.0) as u32;
+            (*weight, channel(0) << 16 | channel(1) << 8 | channel(2))
+        })
+        .collect();
+    ranked.sort_by(|a, b| b.0.total_cmp(&a.0));
+    let mut picked: Vec<u32> = Vec::new();
+    for (_, color) in ranked {
+        let far = picked.iter().all(|other| {
+            let d =
+                |shift: u32| i32::from((color >> shift) as u8) - i32::from((*other >> shift) as u8);
+            d(16).pow(2) + d(8).pow(2) + d(0).pow(2) > 48 * 48
+        });
+        if far {
+            picked.push(color);
+            if picked.len() == count {
+                break;
+            }
+        }
+    }
+    picked
+}
+
+/// A readable accent from a list of picture colours: the most saturated one, lifted when it is too dark to
+/// stand out on the launcher's dark window.
+pub fn suggest_accent(colors: &[u32]) -> Option<u32> {
+    let saturation = |color: u32| {
+        let channels = [(color >> 16) as u8, (color >> 8) as u8, color as u8];
+        let (high, low) = (
+            channels.iter().copied().max().unwrap_or(0),
+            channels.iter().copied().min().unwrap_or(0),
+        );
+        if high == 0 {
+            0.0
+        } else {
+            f32::from(high - low) / f32::from(high)
+        }
+    };
+    let best = colors
+        .iter()
+        .copied()
+        .max_by(|a, b| saturation(*a).total_cmp(&saturation(*b)))?;
+    let channels = [(best >> 16) as u8, (best >> 8) as u8, best as u8];
+    let high = f32::from(channels.iter().copied().max().unwrap_or(0));
+    let lift = if high < 150.0 {
+        150.0 / high.max(1.0)
+    } else {
+        1.0
+    };
+    let lifted = |channel: u8| (f32::from(channel) * lift).round().min(255.0) as u32;
+    Some(lifted(channels[0]) << 16 | lifted(channels[1]) << 8 | lifted(channels[2]))
+}
+
 /// `#rrggbb` or `rrggbb`.
 pub fn parse_hex(text: &str) -> Option<u32> {
     let hex = text.trim();
@@ -471,7 +820,7 @@ pub fn pasted_picture(
     slot: Slot,
 ) -> Result<Picture, String> {
     let (bytes, extension) =
-        crate::picture_clean::from_pixels(width, height, rgba, slot == Slot::Background)?;
+        crate::picture_clean::from_pixels(width, height, rgba, slot.allows_jpeg())?;
     if bytes.len() as u64 > slot.kind().max_bytes() {
         return Err("That picture is larger than 8 MB, even shrunk to 2560x1440.".into());
     }
@@ -599,6 +948,9 @@ impl Draft {
             Slot::Background => self.picture.as_ref(),
             Slot::Figure => self.figures.first().map(|figure| &figure.picture),
             Slot::Logo => self.logo.as_ref(),
+            Slot::TopBar | Slot::Sidebar | Slot::PlayButton => {
+                self.extras.images[slot.part_index().unwrap_or(0)].as_ref()
+            }
         }
     }
 
@@ -617,6 +969,9 @@ impl Draft {
                 None => self.figures.clear(),
             },
             Slot::Logo => self.logo = picture,
+            Slot::TopBar | Slot::Sidebar | Slot::PlayButton => {
+                self.extras.images[slot.part_index().unwrap_or(0)] = picture;
+            }
         }
     }
 
@@ -644,6 +999,7 @@ impl Draft {
     }
 
     pub fn theme(&self) -> ModTheme {
+        let (palette, parts, effects, blur) = self.extras.launcher_parts();
         let radius = STYLES
             .get(self.style)
             .map_or(STYLES[DEFAULT_STYLE].1, |(_, radius)| *radius);
@@ -656,8 +1012,16 @@ impl Draft {
                 palette: LauncherPalette {
                     accent: Some(self.accent),
                     picture_text: self.text,
-                    ..LauncherPalette::default()
+                    ..palette
                 },
+                parts,
+                effects,
+                blur,
+                font_family: self
+                    .extras
+                    .font
+                    .and_then(|font| mako_mods::FONT_FAMILIES.get(font))
+                    .map(|name| (*name).to_owned()),
                 corner_radius: Some(radius),
                 background: self.picture.as_ref().map(|picture| LauncherBackground {
                     kind: BackgroundKind::Image,
@@ -800,6 +1164,20 @@ impl Draft {
                 sound(SoundSlot::Hover, &launcher.sounds.hover)?,
                 sound(SoundSlot::Launch, &launcher.sounds.launch)?,
             ],
+            images: [
+                picture(Slot::TopBar, launcher.parts.top_bar.image.as_deref())?,
+                picture(Slot::Sidebar, launcher.parts.sidebar.image.as_deref())?,
+                picture(
+                    Slot::PlayButton,
+                    launcher.parts.play_button.image.as_deref(),
+                )?,
+            ],
+            font: launcher.font_family.as_deref().and_then(|name| {
+                mako_mods::FONT_FAMILIES
+                    .iter()
+                    .position(|known| known.eq_ignore_ascii_case(name))
+            }),
+            ..Extras::from_launcher(launcher)
         };
         Ok(Self {
             extras,
@@ -873,6 +1251,7 @@ impl Draft {
             .into_iter()
             .filter_map(|slot| self.slot(slot))
             .chain(self.extras.sounds.iter().flatten())
+            .chain(self.extras.images.iter().flatten())
             .map(|asset| (asset.asset.clone(), asset.bytes.to_vec()))
             .collect();
         for (index, figure) in self.figures.iter().enumerate() {
@@ -1012,7 +1391,18 @@ mod tests {
                 None,
                 None,
             ],
+            ..Extras::default()
         };
+        draft
+            .extras
+            .apply(PartEdit::Color(PartColor::Button, Some(0xe0508a)));
+        draft
+            .extras
+            .apply(PartEdit::Number(PartNumber::Vignette, Some(0.4)));
+        draft
+            .extras
+            .apply(PartEdit::Number(PartNumber::Blur, Some(99.0)));
+        draft.extras.apply(PartEdit::Font(Some(1)));
         let (bytes, _) = draft.file().unwrap();
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("extras.makotheme");
@@ -1028,6 +1418,37 @@ mod tests {
             ("click.ogg", &b"OggS-click"[..])
         );
         assert!(opened.extras.sound(SoundSlot::Hover).is_none());
+        assert_eq!(opened.extras.color(PartColor::Button), Some(0xe0508a));
+        assert_eq!(opened.extras.number(PartNumber::Vignette), Some(0.4));
+        // A value past the format's limit is kept inside it.
+        assert_eq!(opened.extras.number(PartNumber::Blur), Some(32.0));
+        assert_eq!(opened.extras.font, Some(1));
+        assert_eq!(opened.extras.color(PartColor::Card), None);
+    }
+
+    #[test]
+    fn colours_are_read_from_a_picture_and_an_accent_is_suggested() {
+        let mut red_and_grey =
+            image::RgbaImage::from_pixel(32, 32, image::Rgba([120, 120, 120, 255]));
+        for pixel in red_and_grey.pixels_mut().take(300) {
+            *pixel = image::Rgba([200, 30, 40, 255]);
+        }
+        let mut bytes = Vec::new();
+        image::DynamicImage::ImageRgba8(red_and_grey)
+            .write_to(
+                &mut std::io::Cursor::new(&mut bytes),
+                image::ImageFormat::Png,
+            )
+            .unwrap();
+        let colors = picture_colors(&bytes, 5);
+        assert!(colors.len() >= 2);
+        let accent = suggest_accent(&colors).unwrap();
+        assert!(
+            (accent >> 16) > 150 && (accent & 0xff) < 100,
+            "{accent:06x}"
+        );
+        assert!(picture_colors(b"not a picture", 5).is_empty());
+        assert_eq!(suggest_accent(&[]), None);
     }
 
     #[test]

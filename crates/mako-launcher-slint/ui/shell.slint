@@ -1,7 +1,8 @@
-import { Theme, ThemeArt, Tip, Shade, UiSound } from "theme.slint";
+import { Theme, ThemeParts, ThemeArt, Tip, Shade, UiSound } from "theme.slint";
+import { BackgroundPicture } from "background.slint";
 import { AccountState, AccountChip } from "accounts.slint";
 import { UpdateState, PillKind, UpdatePill } from "updates.slint";
-import { PlayPage } from "pages/play.slint";
+import { PlayPage, PlayState } from "pages/play.slint";
 import { ImportState, ImportHint } from "pages/import.slint";
 import { QuickSetupState } from "pages/quick_setup.slint";
 import { ModsPage } from "pages/mods.slint";
@@ -194,11 +195,8 @@ export component LauncherShell inherits Rectangle {
 
     // On Play the picture fills the hero instead (`pages/play.slint`).
     if ThemeArt.behind: Rectangle {
-        Image {
-            width: parent.width;
-            height: parent.height;
-            source: ThemeArt.background;
-            image-fit: ThemeArt.background-contain ? ImageFit.contain : ImageFit.cover;
+        BackgroundPicture {
+            awake: PlayState.scene-awake;
         }
         Rectangle {
             background: Theme.bg.with-alpha(ThemeArt.dim);
@@ -211,6 +209,20 @@ export component LauncherShell inherits Rectangle {
         y: 0;
         height: Theme.bar;
         background: black.with-alpha(1 - (1 - ThemeArt.bar-glass) * (1 - ThemeArt.bar-scrim));
+    }
+
+    // The theme's own colour and picture for the top bar.
+    if ThemeParts.has-top-bar-bg: Rectangle {
+        y: 0;
+        height: Theme.bar;
+        background: ThemeParts.top-bar-bg;
+    }
+    if ThemeParts.has-top-bar-image: Image {
+        y: 0;
+        width: parent.width;
+        height: Theme.bar;
+        source: ThemeParts.top-bar-image;
+        image-fit: ImageFit.cover;
     }
 
     // Below the top bar: a click on the window's own background (not on a panel) picks the background.

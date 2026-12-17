@@ -1,4 +1,5 @@
-import { Theme, ThemeArt, UiSound, Tip } from "theme.slint";
+import { Theme, ThemeParts, ThemeArt, UiSound, Tip } from "theme.slint";
+import { PartsSection } from "studio_parts.slint";
 import { Pressable, FocusTrap } from "pressable.slint";
 import { DialogButton } from "pages/import.slint";
 import { SettingsState, StudioSlot, StudioFigure, Swatch, Segmented, PathField, LinkButton, NumberSlider, InfoTip } from "pages/settings.slint";
@@ -1312,6 +1313,33 @@ export component ThemeStudio inherits Rectangle {
                                     clicked => { SettingsState.editor-browse-sound(i); }
                                 }
                             }
+                        }
+
+                        s-parts := Section {
+                            index: 10;
+                            title: "Parts, effects and font";
+                            can-reset: false;
+                            tip: "Pictures for the top bar, the side menu and the Play button, then colours, sizes, effects and the font of the launcher's parts.";
+
+                            SlotCard {
+                                slot: SettingsState.editor-slots[3];
+                                slot-index: 3;
+                                has-picture: ThemeParts.has-top-bar-image;
+                                picture: ThemeParts.top-bar-image;
+                            }
+                            SlotCard {
+                                slot: SettingsState.editor-slots[4];
+                                slot-index: 4;
+                                has-picture: ThemeParts.has-sidebar-image;
+                                picture: ThemeParts.sidebar-image;
+                            }
+                            SlotCard {
+                                slot: SettingsState.editor-slots[5];
+                                slot-index: 5;
+                                has-picture: ThemeParts.has-play-image;
+                                picture: ThemeParts.play-image;
+                            }
+                            PartsSection { }
                         }
 
                         s-name := Section {

@@ -1,4 +1,4 @@
-import { Theme, UiSound } from "../theme.slint";
+import { Theme, ThemeParts, UiSound } from "../theme.slint";
 import { StudioPart, PickZone } from "../pick.slint";
 import { Pressable, FocusTrap } from "../pressable.slint";
 
@@ -60,10 +60,13 @@ export component DialogButton inherits Rectangle {
     callback clicked;
     height: 2.5 * Theme.rem;
     width: text.preferred-width + 2.5 * Theme.rem;
-    border-radius: Theme.button-radius;
-    background: !root.enabled ? (root.accent ? Theme.accent : Theme.surface-3)
-        : touch.has-hover ? (root.accent ? Theme.accent-hover : Theme.surface-hover)
-        : root.accent ? Theme.accent : Theme.surface-3;
+    border-radius: ThemeParts.button-radius;
+    border-width: root.accent ? ThemeParts.button-border-width : 0px;
+    border-color: ThemeParts.button-border;
+    background: !root.enabled ? (root.accent ? ThemeParts.button : Theme.surface-3)
+        : touch.pressed && root.accent ? ThemeParts.button-pressed
+        : touch.has-hover ? (root.accent ? ThemeParts.button-hover : Theme.surface-hover)
+        : root.accent ? ThemeParts.button : Theme.surface-3;
     opacity: root.enabled ? 1 : 0.6;
     animate background { duration: Theme.fast; }
     accessible-role: button;
@@ -75,7 +78,7 @@ export component DialogButton inherits Rectangle {
         x: (parent.width - self.width) / 2;
         y: (parent.height - self.height) / 2;
         text: root.label;
-        color: root.accent ? Theme.white : Theme.text;
+        color: root.accent ? ThemeParts.button-text : Theme.text;
         font-size: 0.875 * Theme.rem;
         font-weight: Theme.semibold;
     }

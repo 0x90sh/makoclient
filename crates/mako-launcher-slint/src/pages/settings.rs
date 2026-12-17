@@ -6,6 +6,7 @@
 
 mod editor;
 mod model;
+mod parts;
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -56,7 +57,7 @@ fn rgb_color(rgb: u32) -> slint::Color {
 }
 
 /// What each picture slot of the Theme Studio says, in `Slot::ALL` order.
-const SLOT_TEXT: [(&str, &str); 3] = [
+const SLOT_TEXT: [(&str, &str); 6] = [
     (
         "Background",
         "Fills the Play hero and shows behind the other pages. PNG, JPEG or WebP, up to 8 MB.",
@@ -69,6 +70,9 @@ const SLOT_TEXT: [(&str, &str); 3] = [
         "Logo",
         "Replaces the Mako mark in the top bar. PNG, up to 8 MB.",
     ),
+    ("Top bar picture", ""),
+    ("Side menu picture", ""),
+    ("Play button picture", ""),
 ];
 
 /// Copies the theme editor's draft into the Slint properties. Main thread only.
@@ -248,6 +252,7 @@ fn show_draft(app: &AppWindow, draft: &Draft, previewing: bool) {
     state.set_editor_contain(draft.contain);
     state.set_editor_from_file(draft.file_id.is_some());
     show_extras(&state, &draft.extras);
+    parts::show(app, &draft.extras);
     state.set_editor_can_frame(draft.background_source.is_some());
     let mode = match draft.text {
         None => 0,
@@ -329,6 +334,10 @@ enum Edit {
     Panel(Option<f32>),
     Gradient(Option<(u32, u32, f32)>),
     Particles(Option<mako_mods::LauncherParticles>),
+    /// A colour, size or the font of a launcher part.
+    Part(editor::PartEdit),
+    /// Reads the background picture for swatches and sets the accent colour from it.
+    SuggestAccent,
     /// A sound from a typed or picked path.
     Sound(editor::SoundSlot, String),
     ClearSound(editor::SoundSlot),
@@ -553,6 +562,7 @@ pub fn attach(app: &AppWindow, launcher: Handle, appearance: Arc<Appearance>) ->
             Slot::Background => crate::file_pick::Kind::Picture,
             Slot::Figure => crate::file_pick::Kind::Figure,
             Slot::Logo => crate::file_pick::Kind::Logo,
+            Slot::TopBar | Slot::Sidebar | Slot::PlayButton => crate::file_pick::Kind::Picture,
         };
         let index = slot_index(slot);
         crate::file_pick::pick(window.clone(), kind, move |app, path| {
@@ -741,6 +751,21 @@ pub fn attach(app: &AppWindow, launcher: Handle, appearance: Arc<Appearance>) ->
             controller.edit(Edit::Particles(particles));
         }
     });
+    parts::connect(
+        app,
+        {
+            let controller = controller.clone();
+            move |change| controller.edit(Edit::Part(change))
+        },
+        {
+            let controller = controller.clone();
+            move |message| controller.show_feedback(TONE_ERROR, message)
+        },
+        {
+            let controller = controller.clone();
+            move || controller.edit(Edit::SuggestAccent)
+        },
+    );
     state.on_editor_use_sound({
         let controller = controller.clone();
         move |slot, text| {
@@ -1012,6 +1037,22 @@ impl Controller {
             Edit::Panel(opacity) => draft.extras.panel_opacity = opacity,
             Edit::Gradient(gradient) => draft.extras.gradient = gradient,
             Edit::Particles(particles) => draft.extras.particles = particles,
+            Edit::Part(change) => draft.extras.apply(change),
+            Edit::SuggestAccent => {
+                let Some(picture) = draft.picture.as_ref() else {
+                    self.show_feedback(TONE_ERROR, "Pick a background picture first.");
+                    return;
+                };
+                let colors = editor::picture_colors(&picture.bytes, 5);
+                let Some(accent) = editor::suggest_accent(&colors) else {
+                    self.show_feedback(TONE_ERROR, "No colours could be read from that picture.");
+                    return;
+                };
+                draft.accent = accent;
+                let _ = self
+                    .window
+                    .upgrade_in_event_loop(move |app| parts::show_swatches(&app, &colors));
+            }
             Edit::Sound(slot, text) => {
                 match editor::load_sound(&text, dirs::home_dir().as_deref(), slot) {
                     Ok(sound) => draft.extras.set_sound(slot, Some(sound)),
