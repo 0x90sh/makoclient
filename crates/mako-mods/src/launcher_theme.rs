@@ -1349,8 +1349,10 @@ mod tests {
         let light = full.resolved(false);
         let diff = LauncherVariant::diff(&dark, &light);
         assert_eq!(diff.palette.bg, Some(0xf0f0f0));
-        // Same in both: not written.
-        assert_eq!(diff.palette.accent, None);
+        // The dark look has its own accent, so the light diff names its own; what both lack is not written.
+        assert_eq!(diff.palette.accent, Some(0x0000ff));
+        assert_eq!(diff.palette.surface, None);
+        assert_eq!(LauncherVariant::diff(&dark, &dark), LauncherVariant::default());
         let rebuilt = LauncherTheme {
             variants: Some(LauncherVariants {
                 mode: SchemeMode::System,
