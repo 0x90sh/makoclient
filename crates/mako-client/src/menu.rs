@@ -1030,6 +1030,7 @@ impl Menu {
             slot: ROW_H,
             rows: self.slot_count(),
             bar_x: area.x + area.w + 5.5,
+            lead: 0.0,
         }
     }
 

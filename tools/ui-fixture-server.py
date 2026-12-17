@@ -23,6 +23,17 @@ PROTOCOL = 47
 HOST = "127.0.0.1"
 PLAIN = "--plain" in sys.argv
 MEASURE = "--measure" in sys.argv
+STATS = "--stats" in sys.argv
+# `--stats`: answer Client Status "request stats" (0x16, 1) with these statistics, for the Achievements and Statistics screens.
+STATS_ENTRIES = [
+    ("achievement.openInventory", 1), ("achievement.mineWood", 1), ("achievement.buildWorkBench", 1),
+    ("achievement.buildPickaxe", 1), ("stat.playOneMinute", 12345), ("stat.walkOneCm", 28312),
+    ("stat.sprintOneCm", 8240), ("stat.jump", 41), ("stat.mineBlock.minecraft.log", 22),
+    ("stat.mineBlock.minecraft.stone", 90), ("stat.craftItem.minecraft.planks", 32),
+    ("stat.useItem.minecraft.planks", 15), ("stat.craftItem.minecraft.stone_pickaxe", 3),
+    ("stat.useItem.minecraft.stone_pickaxe", 129), ("stat.breakItem.minecraft.stone_pickaxe", 1),
+    ("stat.killEntity.Zombie", 3), ("stat.entityKilledBy.Skeleton", 1),
+]
 
 
 def text_option(name, default):
@@ -224,7 +235,12 @@ def serve(sock):
     def drain():
         try:
             while not stop.is_set():
-                read_frame(sock)
+                packet = read_frame(sock)
+                if STATS and packet[:2] == bytes([0x16, 1]):
+                    body = varint(len(STATS_ENTRIES))
+                    for name, value in STATS_ENTRIES:
+                        body += string(name) + varint(value)
+                    sock.sendall(frame(0x37, body))
         except (ConnectionError, OSError):
             stop.set()
 

@@ -33,6 +33,7 @@ public final class Shot {
 	private static final boolean TAB = Boolean.getBoolean("mako.shot.tab");
 	private static final String SCREEN = System.getProperty("mako.shot.screen", "");
 	private static boolean screenOpened;
+	private static boolean tabClicked;
 	private static final int SCROLL = Integer.getInteger("mako.shot.scroll", 0);
 
 	private static final String PROBE_OUT = System.getProperty("mako.probe.out");
@@ -105,6 +106,17 @@ public final class Shot {
 				break;
 			case "multiplayer":
 				mc.setScreen(new MultiplayerScreen(null));
+				break;
+			case "pause-achievements":
+				mc.setScreen(new GameMenuScreen());
+				clickScreen(mc, mc.currentScreen.width / 2 - 50, 100);
+				break;
+			case "pause-stats":
+			case "pause-stats-blocks":
+			case "pause-stats-items":
+			case "pause-stats-mobs":
+				mc.setScreen(new GameMenuScreen());
+				clickScreen(mc, mc.currentScreen.width / 2 + 50, 100);
 				break;
 			case "language":
 				mc.setScreen(new LanguageOptionsScreen(null, mc.options, mc.getLanguageManager()));
@@ -184,6 +196,12 @@ public final class Shot {
 		if (!SCREEN.isEmpty() && !screenOpened && now - joinedAt >= START_MS / 2) {
 			screenOpened = true;
 			openScreen(mc);
+		}
+		if (SCREEN.startsWith("pause-stats-") && !tabClicked && now - joinedAt >= START_MS * 3 / 4) {
+			// the tab buttons work once the statistics have arrived; they sit at height - 52, 80 wide, from width / 2 - 160
+			tabClicked = true;
+			int index = SCREEN.endsWith("blocks") ? 1 : SCREEN.endsWith("items") ? 2 : 3;
+			clickScreen(mc, mc.currentScreen.width / 2 - 160 + index * 80 + 40, mc.currentScreen.height - 42);
 		}
 		if (DIR == null || taken >= COUNT || now - joinedAt < START_MS + taken * EVERY_MS) {
 			return;

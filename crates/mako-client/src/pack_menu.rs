@@ -154,6 +154,7 @@ impl PackMenu {
             slot: ROW,
             rows: self.columns[column].len() + column,
             bar_x: x[column] + width - 6.0,
+            lead: 0.0,
         }
     }
 
