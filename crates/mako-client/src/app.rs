@@ -1054,7 +1054,7 @@ fn pack_stack(local: &[ResourcePack], server: Option<&ResourcePack>) -> Vec<Reso
     local.iter().chain(server).cloned().collect()
 }
 
-fn pack_inventory() -> Vec<ResourcePack> {
+pub(crate) fn pack_inventory() -> Vec<ResourcePack> {
     match MinecraftDir::locate().and_then(|dir| dir.resource_packs()) {
         Ok(packs) => packs,
         Err(error) => {
