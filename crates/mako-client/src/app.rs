@@ -266,6 +266,15 @@ impl Drop for PackDownload {
     }
 }
 
+/// `MAKO_WINDOW_SIZE=854x480` opens the window at that size, so screenshots can be compared with
+/// the real client's frames pixel for pixel (see `tools/scene-shots-189.sh`).
+fn window_size_override() -> Option<(u32, u32)> {
+    let value = std::env::var("MAKO_WINDOW_SIZE").ok()?;
+    let (w, h) = value.split_once('x')?;
+    let (w, h): (u32, u32) = (w.parse().ok()?, h.parse().ok()?);
+    ((1..=8192).contains(&w) && (1..=8192).contains(&h)).then_some((w, h))
+}
+
 const MESH_BUDGET: std::time::Duration = std::time::Duration::from_millis(2);
 const DRAW_IN_ABOUT_TO_WAIT: bool = cfg!(windows);
 const LIMITER_SPIN: Duration = Duration::from_micros(1500);
@@ -1734,6 +1743,7 @@ impl App {
                                 .frame_stats
                                 .as_ref()
                                 .and_then(|s| s.window)
+                                .or_else(window_size_override)
                                 .unwrap_or((1280, 720));
                             PhysicalSize::new(w, h)
                         }),
