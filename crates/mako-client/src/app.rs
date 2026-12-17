@@ -4507,6 +4507,7 @@ impl App {
         let biome = self.world.biome_at(x, z);
         state.temperature = mako_render::biome_colors::temperature_at(biome, x, y, z);
         state.eye_y = self.own_position()[1] as f32;
+        state.camera_y = eye.y;
         state.fog_brightness = self.eye_fog.value();
         state.medium = eye_medium(&self.world, eye.to_array().map(f64::from));
         state.respiration = self
