@@ -10,7 +10,6 @@ export struct ImportRow {
     summary: string,
     logo: image,
     has-logo: bool,
-    letter: string,
     can-undo: bool,
 }
 
@@ -138,27 +137,28 @@ component SourceRow inherits Rectangle {
 
         Rectangle {
             width: 1.75 * Theme.rem;
-            if root.entry.has-logo: Image {
-                y: (parent.height - self.height) / 2;
-                width: 1.75 * Theme.rem;
-                height: 1.75 * Theme.rem;
-                source: root.entry.logo;
-            }
-            // Without the client's own icon: a neutral tile with its first letter.
-            if !root.entry.has-logo: Rectangle {
+            // The same rounded square for every client.
+            Rectangle {
                 y: (parent.height - self.height) / 2;
                 width: 1.75 * Theme.rem;
                 height: 1.75 * Theme.rem;
                 border-radius: 6px;
                 background: Theme.surface-3;
+                clip: true;
 
-                Text {
-                    text: root.entry.letter;
-                    color: Theme.soft;
-                    font-size: 0.875 * Theme.rem;
-                    font-weight: Theme.semibold;
-                    horizontal-alignment: center;
-                    vertical-alignment: center;
+                if root.entry.has-logo: Image {
+                    width: parent.width;
+                    height: parent.height;
+                    source: root.entry.logo;
+                    image-fit: contain;
+                }
+                // No logo found on this computer: a plain game controller we draw ourselves.
+                if !root.entry.has-logo: Icon {
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    size: 1.125 * Theme.rem;
+                    commands: "M6 11h4m-2-2v4m7-1h.01m2-2h.01M7 6h10a4 4 0 0 1 4 4v4a3 3 0 0 1-5.4 1.8L14.5 14h-5l-1.1 1.8A3 3 0 0 1 3 14v-4a4 4 0 0 1 4-4z";
+                    stroke: Theme.soft;
                 }
             }
             // Done, restored or failed: a small badge on the corner.

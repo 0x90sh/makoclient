@@ -1,9 +1,12 @@
 //! The pictures of a `.makotheme` launcher section: decoded once on a worker thread, handed to the window as
 //! finished images. Nothing reads the disk while the window draws.
 
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::hash::{Hash, Hasher};
 use std::io::Cursor;
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use mako_mods::{ArtSide, BackgroundFit, BackgroundKind, ThemeBundle};
 use slint::{ComponentHandle, Rgba8Pixel, SharedPixelBuffer};
@@ -34,6 +37,123 @@ const DEFAULT_DIM: f32 = 0.0;
 
 type Pixels = SharedPixelBuffer<Rgba8Pixel>;
 
+/// What identifies a decoded picture: the file's bytes, the size it is scaled to and whether it is mirrored.
+type PictureKey = (u64, usize, u32, u32, bool);
+type SoundKey = (u64, usize);
+type Sound = Option<Arc<mako_audio::Sample>>;
+
+fn picture_key(bytes: &[u8], max: (u32, u32), flip: bool) -> PictureKey {
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    bytes.hash(&mut hasher);
+    (hasher.finish(), bytes.len(), max.0, max.1, flip)
+}
+
+/// The pictures and sounds of the theme last shown, still decoded. An edit in the Theme Studio that does not
+/// touch a picture (a slider, a colour) then costs no decoding at all, and the window gets the very same
+/// pixel buffers again, so the graphics card keeps its textures.
+#[derive(Default)]
+pub struct PictureCache {
+    pictures: Mutex<HashMap<PictureKey, Option<Pixels>>>,
+    sounds: Mutex<HashMap<SoundKey, Sound>>,
+}
+
+/// The entries one load used; the rest of the cache is dropped when the load is done.
+#[derive(Default)]
+struct Used {
+    pictures: HashMap<PictureKey, Option<Pixels>>,
+    sounds: HashMap<SoundKey, Sound>,
+}
+
+impl PictureCache {
+    fn picture(
+        &self,
+        used: &mut Used,
+        bytes: &[u8],
+        max: (u32, u32),
+        flip: bool,
+    ) -> Option<Pixels> {
+        let key = picture_key(bytes, max, flip);
+        let known = used
+            .pictures
+            .get(&key)
+            .cloned()
+            .or_else(|| self.pictures.lock().ok()?.get(&key).cloned());
+        let pixels = known.unwrap_or_else(|| {
+            let mut pixels = decode(bytes, max.0, max.1)?;
+            if flip {
+                mirror(&mut pixels);
+            }
+            Some(pixels)
+        });
+        used.pictures.insert(key, pixels.clone());
+        pixels
+    }
+
+    fn sound(&self, used: &mut Used, bytes: &[u8]) -> Sound {
+        let key = {
+            let key = picture_key(bytes, (0, 0), false);
+            (key.0, key.1)
+        };
+        let known = used
+            .sounds
+            .get(&key)
+            .cloned()
+            .or_else(|| self.sounds.lock().ok()?.get(&key).cloned());
+        let sample = known.unwrap_or_else(|| mako_audio::decode_any(bytes).ok().map(Arc::new));
+        used.sounds.insert(key, sample.clone());
+        sample
+    }
+
+    fn keep(&self, used: Used) {
+        if let Ok(mut pictures) = self.pictures.lock() {
+            *pictures = used.pictures;
+        }
+        if let Ok(mut sounds) = self.sounds.lock() {
+            *sounds = used.sounds;
+        }
+    }
+}
+
+thread_local! {
+    /// The images the window shows now, by their pixel buffer. A picture that stays the same keeps its image,
+    /// so the renderer does not upload it to the graphics card again.
+    static SHOWN: RefCell<Vec<(usize, slint::Image)>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Puts the pictures into images, reusing the image of a buffer that is already shown. Main thread only.
+struct Images {
+    before: Vec<(usize, slint::Image)>,
+    now: Vec<(usize, slint::Image)>,
+}
+
+impl Images {
+    fn take() -> Self {
+        Self {
+            before: SHOWN.with(|shown| std::mem::take(&mut *shown.borrow_mut())),
+            now: Vec::new(),
+        }
+    }
+
+    fn image(&mut self, pixels: Pixels) -> slint::Image {
+        let id = pixels.as_bytes().as_ptr() as usize;
+        let image = self
+            .now
+            .iter()
+            .chain(&self.before)
+            .find(|(known, _)| *known == id)
+            .map_or_else(
+                || slint::Image::from_rgba8(pixels),
+                |(_, image)| image.clone(),
+            );
+        self.now.push((id, image.clone()));
+        image
+    }
+
+    fn done(self) {
+        SHOWN.with(|shown| *shown.borrow_mut() = self.now);
+    }
+}
+
 /// A theme read off the main thread: its look and its finished pictures. `Default` is the default look.
 #[derive(Default)]
 pub struct Loaded {
@@ -59,11 +179,12 @@ pub struct Loaded {
 /// Puts the pictures on the window and clears the ones a previous theme left. Main thread only.
 pub fn apply(app: &AppWindow, loaded: Loaded) {
     let art = app.global::<ThemeArt>();
+    let mut images = Images::take();
     art.set_plain_background(loaded.plain);
     art.set_has_video(loaded.video);
     match loaded.logo {
         Some(logo) => {
-            art.set_logo(slint::Image::from_rgba8(logo));
+            art.set_logo(images.image(logo));
             art.set_has_logo(true);
         }
         None => {
@@ -75,7 +196,7 @@ pub fn apply(app: &AppWindow, loaded: Loaded) {
     contrast::show(app, loaded.grid, loaded.picture_text);
     match loaded.background {
         Some(background) => {
-            art.set_background(slint::Image::from_rgba8(background));
+            art.set_background(images.image(background));
             art.set_background_contain(loaded.contain);
             art.set_dim(loaded.dim.unwrap_or(DEFAULT_DIM));
             art.set_has_background(true);
@@ -87,7 +208,7 @@ pub fn apply(app: &AppWindow, loaded: Loaded) {
     }
     match loaded.art {
         Some((pixels, left, scale, opacity)) => {
-            art.set_art(slint::Image::from_rgba8(pixels));
+            art.set_art(images.image(pixels));
             art.set_art_left(left);
             art.set_art_scale(scale);
             art.set_art_opacity(opacity);
@@ -102,7 +223,7 @@ pub fn apply(app: &AppWindow, loaded: Loaded) {
         .figures
         .into_iter()
         .map(|(pixels, x, y, height, opacity)| crate::ui::Figure {
-            image: slint::Image::from_rgba8(pixels),
+            image: images.image(pixels),
             x,
             y,
             height,
@@ -111,6 +232,7 @@ pub fn apply(app: &AppWindow, loaded: Loaded) {
         .collect();
     // In place, so the figures on screen (and one being dragged in the Theme Studio) are not rebuilt.
     crate::rows::update(&art.get_figures(), figures, |model| art.set_figures(model));
+    images.done();
 }
 
 /// Mirrors a picture left to right, in place.
@@ -121,18 +243,30 @@ fn mirror(pixels: &mut Pixels) {
     }
 }
 
-pub fn load(path: &Path) -> Option<Loaded> {
-    from_bundle(&ThemeBundle::load_file(path).ok()?)
+pub fn load(path: &Path, cache: &PictureCache) -> Option<Loaded> {
+    from_bundle(&ThemeBundle::load_file(path).ok()?, cache)
 }
 
-/// The look and pictures of a theme that is already read, for example the one the theme editor builds.
-pub fn from_bundle(bundle: &ThemeBundle) -> Option<Loaded> {
+/// The look and pictures of a theme that is already read, for example the one the theme editor builds. A
+/// picture or sound that `cache` knows is not decoded again.
+pub fn from_bundle(bundle: &ThemeBundle, cache: &PictureCache) -> Option<Loaded> {
+    let mut used = Used::default();
+    let loaded = from_bundle_using(bundle, cache, &mut used);
+    cache.keep(used);
+    loaded
+}
+
+fn from_bundle_using(
+    bundle: &ThemeBundle,
+    cache: &PictureCache,
+    used: &mut Used,
+) -> Option<Loaded> {
     let launcher = bundle.theme().launcher()?;
     let background = launcher.background.as_ref().and_then(|background| {
         // A video only plays in the game; the launcher shows the theme's colours instead.
         (background.kind == BackgroundKind::Image).then_some(())?;
         let bytes = bundle.asset(background.file.as_deref()?).ok()?;
-        decode(&bytes, MAX_BACKGROUND.0, MAX_BACKGROUND.1)
+        cache.picture(used, &bytes, MAX_BACKGROUND, false)
     });
     // Placed figures replace the single `art`, which a theme keeps only for older launchers.
     let figures: Vec<_> = launcher
@@ -140,10 +274,7 @@ pub fn from_bundle(bundle: &ThemeBundle) -> Option<Loaded> {
         .iter()
         .filter_map(|figure| {
             let bytes = bundle.asset(&figure.file).ok()?;
-            let mut pixels = decode(&bytes, MAX_FIGURE, MAX_FIGURE)?;
-            if figure.flip {
-                mirror(&mut pixels);
-            }
+            let pixels = cache.picture(used, &bytes, (MAX_FIGURE, MAX_FIGURE), figure.flip)?;
             Some((pixels, figure.x, figure.y, figure.height, figure.opacity))
         })
         .collect();
@@ -153,12 +284,12 @@ pub fn from_bundle(bundle: &ThemeBundle) -> Option<Loaded> {
         .filter(|_| launcher.figures.is_empty())
         .and_then(|art| {
             let bytes = bundle.asset(&art.file).ok()?;
-            let pixels = decode(&bytes, MAX_ART, MAX_ART)?;
+            let pixels = cache.picture(used, &bytes, (MAX_ART, MAX_ART), false)?;
             Some((pixels, art.side == ArtSide::Left, art.scale, art.opacity))
         });
-    let sound = |name: &Option<String>| {
+    let mut sound = |name: &Option<String>| {
         let bytes = bundle.asset(name.as_deref()?).ok()?;
-        mako_audio::decode_any(&bytes).ok().map(Arc::new)
+        cache.sound(used, &bytes)
     };
     let sounds = ThemeSounds {
         click: sound(&launcher.sounds.click),
@@ -169,7 +300,7 @@ pub fn from_bundle(bundle: &ThemeBundle) -> Option<Loaded> {
         .logo
         .as_deref()
         .and_then(|file| bundle.asset(file).ok())
-        .and_then(|bytes| decode(&bytes, MAX_LOGO, MAX_LOGO));
+        .and_then(|bytes| cache.picture(used, &bytes, (MAX_LOGO, MAX_LOGO), false));
     let kind = launcher
         .background
         .as_ref()
@@ -256,6 +387,26 @@ mod tests {
             .write_to(&mut Cursor::new(&mut out), image::ImageFormat::Png)
             .unwrap();
         out
+    }
+
+    #[test]
+    fn a_picture_that_did_not_change_is_not_decoded_again() {
+        let cache = PictureCache::default();
+        let bytes = png(64, 32);
+        let mut used = Used::default();
+        let first = cache.picture(&mut used, &bytes, (64, 64), false).unwrap();
+        cache.keep(used);
+        let mut used = Used::default();
+        let started = std::time::Instant::now();
+        let again = cache.picture(&mut used, &bytes, (64, 64), false).unwrap();
+        // The very same pixel buffer, so the window keeps its image and the graphics card its texture.
+        assert_eq!(first.as_bytes().as_ptr(), again.as_bytes().as_ptr());
+        assert!(started.elapsed() < std::time::Duration::from_millis(2));
+        // Another size or a mirrored copy is another picture; a picture left out of a load is forgotten.
+        let flipped = cache.picture(&mut used, &bytes, (64, 64), true).unwrap();
+        assert_ne!(first.as_bytes().as_ptr(), flipped.as_bytes().as_ptr());
+        cache.keep(Used::default());
+        assert!(cache.pictures.lock().unwrap().is_empty());
     }
 
     #[test]

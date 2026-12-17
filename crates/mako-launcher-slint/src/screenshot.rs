@@ -146,9 +146,9 @@ pub fn run(args: &crate::ScreenshotArgs) -> Result<()> {
         crate::pages::show_picture(&app, path)?;
     }
     // The developer theme override also shows its pictures here, to check a theme's art and figures.
-    if let Some(loaded) = std::env::var_os("MAKO_LAUNCHER_THEME")
-        .and_then(|path| crate::theme_art::load(path.as_ref()))
-    {
+    if let Some(loaded) = std::env::var_os("MAKO_LAUNCHER_THEME").and_then(|path| {
+        crate::theme_art::load(path.as_ref(), &crate::theme_art::PictureCache::default())
+    }) {
         crate::theme_art::apply(&app, loaded);
     }
     window.dispatch_event(WindowEvent::ScaleFactorChanged {

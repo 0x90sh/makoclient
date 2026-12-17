@@ -17,6 +17,7 @@ use mako_launcher_core::preferences::{GraphicsApi, Preferences};
 use mako_launcher_core::servers::{self, Saved};
 use mako_launcher_core::update::Channel;
 use mako_launcher_core::versions;
+use slint::Model as _;
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel, Weak};
 
 use crate::appearance::{Appearance, Preview, ThemeEntry, Thumb};
@@ -148,6 +149,23 @@ fn percent(value: Option<f32>) -> i32 {
 }
 
 /// The dim, panel, gradient, particle and sound controls of the studio.
+/// The rows of a list on screen. When the list keeps its length, the rows that changed are updated where they
+/// are: building a new model would rebuild every row, and a control the player is pressing or dragging would
+/// vanish under the mouse, so the click or the drag is lost.
+fn rows_in_place<T: Clone + PartialEq + 'static>(shown: ModelRc<T>, rows: Vec<T>) -> ModelRc<T> {
+    if let Some(model) = shown.as_any().downcast_ref::<VecModel<T>>()
+        && model.row_count() == rows.len()
+    {
+        for (at, row) in rows.into_iter().enumerate() {
+            if model.row_data(at).as_ref() != Some(&row) {
+                model.set_row_data(at, row);
+            }
+        }
+        return shown;
+    }
+    ModelRc::new(VecModel::from(rows))
+}
+
 fn show_extras(state: &SettingsState, extras: &editor::Extras) {
     state.set_editor_dim(percent(extras.dim));
     state.set_editor_panel(percent(extras.panel_opacity));
@@ -182,9 +200,7 @@ fn show_extras(state: &SettingsState, extras: &editor::Extras) {
                 .map_or(SharedString::new(), |sound| sound.source.as_str().into())
         })
         .collect();
-    crate::rows::update(&state.get_editor_sounds(), sounds, |model| {
-        state.set_editor_sounds(model);
-    });
+    state.set_editor_sounds(rows_in_place(state.get_editor_sounds(), sounds));
 }
 
 fn show_draft(app: &AppWindow, draft: &Draft, previewing: bool) {
@@ -213,9 +229,7 @@ fn show_draft(app: &AppWindow, draft: &Draft, previewing: bool) {
             },
         })
         .collect();
-    crate::rows::update(&state.get_editor_slots(), slots, |model| {
-        state.set_editor_slots(model);
-    });
+    state.set_editor_slots(rows_in_place(state.get_editor_slots(), slots));
     let figures: Vec<StudioFigure> = draft
         .figures
         .iter()
@@ -227,9 +241,7 @@ fn show_draft(app: &AppWindow, draft: &Draft, previewing: bool) {
         })
         .collect();
     let count = figures.len();
-    crate::rows::update(&state.get_editor_figures(), figures, |model| {
-        state.set_editor_figures(model);
-    });
+    state.set_editor_figures(rows_in_place(state.get_editor_figures(), figures));
     if usize::try_from(state.get_figure_selected()).is_ok_and(|selected| selected >= count) {
         state.set_figure_selected(index(count) - 1);
     }
@@ -346,6 +358,7 @@ fn work<T>(jobs: Receiver<T>, mut run: impl FnMut(T)) {
 }
 
 /// The Theme Studio of a window, for the pop-out mode: it can open a saved theme.
+#[derive(Clone)]
 pub struct Studio(Arc<Controller>);
 
 impl Studio {
@@ -1007,6 +1020,14 @@ impl Controller {
                 return;
             }
         }
+        // More edits wait in the queue (a slider being dragged sends many): only the last one builds the file and
+        // the preview, so the studio never works through a backlog while the controls lag behind the mouse.
+        if self.pending.load(Ordering::Acquire) > 1 {
+            if let Ok(mut shown) = self.draft.lock() {
+                *shown = draft;
+            }
+            return;
+        }
         match draft.file() {
             Ok((_, bundle)) => {
                 self.appearance.preview(bundle);
@@ -1546,7 +1567,8 @@ pub fn fixture(app: &AppWindow, name: &str) -> Result<()> {
             state.set_frame_x(0.6);
         }
         if let Ok((_, bundle)) = draft.file()
-            && let Some(loaded) = crate::theme_art::from_bundle(&bundle)
+            && let Some(loaded) =
+                crate::theme_art::from_bundle(&bundle, &crate::theme_art::PictureCache::default())
         {
             loaded.look.apply(app);
             crate::theme_art::apply(app, loaded);
