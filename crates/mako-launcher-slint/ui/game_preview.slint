@@ -2,7 +2,7 @@ import { Theme, ThemeArt, ThemeParticles, ParticleShape, Drift, UiSound } from "
 import { PlayState } from "pages/play.slint";
 import { SettingsState } from "pages/settings.slint";
 import { FigureLayer } from "figures.slint";
-import { StudioPart, StudioPick, PickZone, PickRect } from "pick.slint";
+import { StudioPart, StudioPick, PickZone, PickRect, StudioLayers } from "pick.slint";
 import { SafeZone, Snapping } from "snap.slint";
 
 // The game's title screen with a launcher theme, rebuilt from the game's own code so the Theme Studio can show it
@@ -379,13 +379,13 @@ export component GamePreview inherits Rectangle {
         background: #111317;
 
         // The theme's picture with its dim in the game's window colour (`draw_look_background`).
-        if ThemeArt.has-background && !ThemeArt.has-video: Image {
+        if ThemeArt.has-background && !ThemeArt.has-video && !StudioLayers.hides(StudioPart.background, -1): Image {
             width: parent.width;
             height: parent.height;
             source: ThemeArt.background;
             image-fit: ThemeArt.background-contain ? ImageFit.contain : ImageFit.cover;
         }
-        if ThemeArt.has-background && !ThemeArt.has-video: Rectangle {
+        if ThemeArt.has-background && !ThemeArt.has-video && !StudioLayers.hides(StudioPart.background, -1): Rectangle {
             background: #111317.with-alpha(ThemeArt.dim);
         }
         PickZone {
@@ -393,7 +393,7 @@ export component GamePreview inherits Rectangle {
         }
 
         // 25 updates a second while the studio is in use, none while it is in the background.
-        if ThemeParticles.shape != ParticleShape.none: Rectangle {
+        if ThemeParticles.shape != ParticleShape.none && !StudioLayers.hides(StudioPart.particles, -1): Rectangle {
             Timer {
                 interval: 40ms;
                 running: PlayState.scene-awake;
@@ -407,6 +407,11 @@ export component GamePreview inherits Rectangle {
                 u: root.u;
                 grow: max(0.6, min(3, root.gh / 780));
             }
+        }
+
+        PickZone {
+            part: StudioPart.particles;
+            pickable: false;
         }
 
         // Placed figures, as fractions of the whole window (`draw_look_figure`); they drag and resize here too.
@@ -429,7 +434,7 @@ export component GamePreview inherits Rectangle {
         }
 
         // The theme's logo, or the brand lockup with a soft dark glow where the picture is light.
-        if root.logo-size > 0 && ThemeArt.has-logo: Image {
+        if root.logo-size > 0 && ThemeArt.has-logo && !StudioLayers.hides(StudioPart.logo, -1): Image {
             property <float> aspect: ThemeArt.logo.width / max(1, ThemeArt.logo.height);
             property <length> full: root.logo-size * 1.5 * root.u;
             height: min(self.full, (root.gw - 24) * root.u / max(0.01, self.aspect));
@@ -622,6 +627,7 @@ export component GamePreview inherits Rectangle {
                     SettingsState.figure-selected = StudioPick.hovered-index;
                 }
                 if StudioPick.hovered != StudioPart.none {
+                    StudioLayers.select(StudioPick.hovered, StudioPick.hovered-index);
                     UiSound.click();
                     root.picked(StudioPick.hovered);
                 }
