@@ -376,8 +376,6 @@ public final class Oracle {
 						List<Integer> one = new ArrayList<>();
 						one.add(mc.world.getLightAtPos(LightType.SKY, lightPos));
 						one.add(mc.world.getLightAtPos(LightType.BLOCK, lightPos));
-						one.add(mc.world.getLightAtPos(lightPos, LightType.SKY));
-						one.add(mc.world.getLightAtPos(lightPos, LightType.BLOCK));
 						lights.add(one);
 					}
 					state.put("light", lights);
