@@ -1,0 +1,79 @@
+/// What a figure being dragged asks of the snapping: its box in the layer's own units, the layer's size and place in
+/// the window (for the rectangles the safe-area zones report in window coordinates), the preview's scale and the
+/// reach of a snap in layer units.
+export struct SnapQuery {
+    index: int,
+    /// 0 for the launcher's Play page, 1 for the In game preview: which scene's zones count.
+    scene: int,
+    x: length,
+    y: length,
+    width: length,
+    height: length,
+    layer-width: length,
+    layer-height: length,
+    origin-x: length,
+    origin-y: length,
+    seen: float,
+    reach: length,
+}
+
+/// How far the box must move to sit on a target, and where the guide line goes, per axis.
+export struct SnapHit {
+    dx: length,
+    dy: length,
+    has-x: bool,
+    guide-x: length,
+    has-y: bool,
+    guide-y: length,
+}
+
+/// Snap guides and the safe area of the Theme Studio's preview. Rust (`src/snap.rs`) keeps the rectangles the
+/// `SafeZone`s report and answers `snap`; nothing here runs outside the studio.
+export global Snapping {
+    /// The "Safe area" toggle: the zones are drawn as translucent boxes.
+    in-out property <bool> safe-on;
+    /// Alt is held: a figure drags freely.
+    in-out property <bool> alt;
+    /// A figure is being dragged, so Alt does not start picking a part.
+    in-out property <bool> dragging;
+    /// The preview is shown, so the zones report their rectangles (the launcher itself pays nothing).
+    in-out property <bool> tracking;
+    callback report(int, length, length, length, length);
+    callback snap(SnapQuery) -> SnapHit;
+}
+
+/// A part of the launcher or the game's title screen that figures should not cover. It fills its parent (or the
+/// size set on it), reports its place in the window for the snapping, and while "Safe area" is on draws a box.
+/// Put it last in a component that is not a layout. `slot` is unique within a scene: 0 to 15 for the launcher,
+/// 16 to 31 for the game.
+export component SafeZone inherits Rectangle {
+    in property <int> slot;
+
+    if Snapping.tracking: zone := Rectangle {
+        // The far corner, so the extent in window coordinates also holds under the preview's scale.
+        property <length> x0: self.absolute-position.x;
+        property <length> y0: self.absolute-position.y;
+        property <length> x1: corner.absolute-position.x;
+        property <length> y1: corner.absolute-position.y;
+        background: Snapping.safe-on ? #ff4d6a2e : transparent;
+        border-width: Snapping.safe-on ? 1px : 0px;
+        border-color: #ff4d6acc;
+        border-radius: 2px;
+
+        function send() {
+            Snapping.report(root.slot, self.x0, self.y0, self.x1 - self.x0, self.y1 - self.y0);
+        }
+        init => { self.send(); }
+        changed x0 => { self.send(); }
+        changed y0 => { self.send(); }
+        changed x1 => { self.send(); }
+        changed y1 => { self.send(); }
+
+        corner := Rectangle {
+            x: parent.width;
+            y: parent.height;
+            width: 0px;
+            height: 0px;
+        }
+    }
+}

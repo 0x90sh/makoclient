@@ -10,6 +10,7 @@ mod picture_clean;
 mod release_notes;
 mod rows;
 mod screenshot;
+mod snap;
 mod studio_window;
 mod theme_art;
 mod theme_check;
@@ -47,7 +48,7 @@ struct ScreenshotArgs {
     background: Option<String>,
     /// Keys pressed before the picture is taken (`--tab N`, `--keys tab,down,return`).
     keys: Vec<screenshot::Press>,
-    /// Pointer moves and clicks after the keys (`--pointer move:600:300,click:600:300`).
+    /// Pointer moves and clicks after the keys (`--pointer move:600:300,click:600:300`); `press` and `release` stop in the middle of a drag.
     pointer: Vec<screenshot::Pointer>,
 }
 
@@ -124,6 +125,7 @@ fn new_app() -> Result<AppWindow> {
     focus::init(&app);
     contrast::init(&app);
     window_drag::init(&app);
+    snap::init(&app);
     Ok(app)
 }
 
@@ -168,7 +170,9 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Option<Screensho
             "--pointer" => {
                 for step in value()?.split(',') {
                     pointer.push(screenshot::Pointer::from_name(step).with_context(|| {
-                        format!("pointer step {step} is not move:X:Y or click:X:Y")
+                        format!(
+                            "pointer step {step} is not move, click, press or release with :X:Y"
+                        )
                     })?);
                 }
             }

@@ -3,6 +3,7 @@ import { PlayState } from "pages/play.slint";
 import { SettingsState } from "pages/settings.slint";
 import { FigureLayer } from "figures.slint";
 import { StudioPart, StudioPick, PickZone, PickRect } from "pick.slint";
+import { SafeZone, Snapping } from "snap.slint";
 
 // The game's title screen with a launcher theme, rebuilt from the game's own code so the Theme Studio can show it
 // live: the layout of `Menu::title_layout` and `Menu::items`, the drawing of `Menu::draw` (`Page::Title`), the
@@ -94,6 +95,8 @@ component BarButton inherits Rectangle {
     in property <string> label;
     in property <string> icon;
     in property <bool> danger;
+    /// The safe-area slot, or -1.
+    in property <int> safe-slot: -1;
     property <bool> hover: touch.has-hover;
 
     if !(root.hover && root.danger): Glass {
@@ -137,6 +140,9 @@ component BarButton inherits Rectangle {
     PickZone {
         part: StudioPart.accent;
         level: 3;
+    }
+    if root.safe-slot >= 0: SafeZone {
+        slot: root.safe-slot;
     }
 }
 
@@ -282,6 +288,8 @@ component BrandLockup inherits Rectangle {
 component Note inherits Rectangle {
     in property <length> u;
     in property <string> text;
+    /// The safe-area slot, or -1.
+    in property <int> safe-slot: -1;
     width: label.preferred-width;
     height: 5.5 * 1.5 * root.u;
 
@@ -302,6 +310,9 @@ component Note inherits Rectangle {
     PickZone {
         part: StudioPart.text;
         level: 2;
+    }
+    if root.safe-slot >= 0: SafeZone {
+        slot: root.safe-slot;
     }
 }
 
@@ -342,7 +353,10 @@ export component GamePreview inherits Rectangle {
             StudioPick.clear();
         }
     }
-    init => { StudioPick.on = root.picking; }
+    init => {
+        StudioPick.on = root.picking;
+        Snapping.tracking = true;
+    }
 
     // The window's shadow under the screen.
     Rectangle {
@@ -400,6 +414,7 @@ export component GamePreview inherits Rectangle {
             width: parent.width;
             height: parent.height;
             editable: true;
+            scene: 1;
         }
         // The older single figure, only without placed ones (`draw_look_art`).
         if ThemeArt.has-art && ThemeArt.figures.length == 0: Image {
@@ -426,6 +441,9 @@ export component GamePreview inherits Rectangle {
             PickZone {
                 part: StudioPart.logo;
                 level: 2;
+            }
+            SafeZone {
+                slot: 16;
             }
         }
         if root.logo-size > 0 && !ThemeArt.has-logo: brand := Rectangle {
@@ -463,6 +481,9 @@ export component GamePreview inherits Rectangle {
                 part: StudioPart.logo;
                 level: 2;
             }
+            SafeZone {
+                slot: 16;
+            }
         }
 
         // The account chip in the top right (`profile_chip`), a plain square for the head.
@@ -496,9 +517,12 @@ export component GamePreview inherits Rectangle {
                 icon: "M5 9l7 7 7-7";
                 tint: #ffffff8c;
             }
+            SafeZone {
+                slot: 24;
+            }
         }
 
-        MainButton {
+        single := MainButton {
             x: root.left * root.u;
             y: root.buttons-top * root.u;
             width: root.buttons-width * root.u;
@@ -518,7 +542,7 @@ export component GamePreview inherits Rectangle {
             label: "Multiplayer";
             icon: "M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2 21a7 7 0 0 1 14 0M16 3.5a4 4 0 0 1 0 7.5M18 14a6 6 0 0 1 4 7";
         }
-        MainButton {
+        store-button := MainButton {
             x: root.left * root.u;
             y: (root.buttons-top + 64) * root.u;
             width: root.half * root.u;
@@ -540,6 +564,15 @@ export component GamePreview inherits Rectangle {
             icon: "M12 3a9 9 0 1 0 0 18c1.5 0 2-1.2 1.3-2.3-.8-1.2 0-2.7 1.4-2.7H17a4 4 0 0 0 4-4c0-5-4-9-9-9zM7.5 11h.01M10 7h.01M15 7.5h.01";
         }
 
+        // The button stack as one box, from the first button to the last row.
+        SafeZone {
+            x: single.x;
+            y: single.y;
+            width: single.width;
+            height: store-button.y + store-button.height - single.y;
+            slot: 17;
+        }
+
         for item[i] in [
             { label: "Mods", icon: "M4 4h6v6H4zM4 14h6v6H4zM14 14h6v6h-6zM17 10a3 3 0 1 0 0-6 3 3 0 0 0 0 6z" },
             { label: "Locker", icon: "M8 3L3 6l2 4 3-1v12h8V9l3 1 2-4-5-3c-.6 1.5-2 2.5-4 2.5S8.6 4.5 8 3z" },
@@ -555,6 +588,7 @@ export component GamePreview inherits Rectangle {
             label: item.label;
             icon: item.icon;
             danger: i == 3;
+            safe-slot: 18 + i;
         }
 
         Note {
@@ -562,12 +596,14 @@ export component GamePreview inherits Rectangle {
             y: (root.gh - 3 - 5.5 * 1.5) * root.u;
             u: root.u;
             text: "Mako Client " + PlayState.version;
+            safe-slot: 22;
         }
         Note {
             x: parent.width - 6 * root.u - self.width;
             y: (root.gh - 3 - 5.5 * 1.5) * root.u;
             u: root.u;
             text: "Not affiliated with Mojang or Microsoft";
+            safe-slot: 23;
         }
 
         if root.picking: TouchArea {

@@ -1559,7 +1559,7 @@ pub fn fixture(app: &AppWindow, name: &str) -> Result<()> {
             6
         }
         other => bail!(
-            "unknown settings state {other}, use one of game, game-no-servers, game-same-names, servers, performance, api, privacy, privacy-off, updates, import, about, appearance, appearance-light, theme-editor, studio, studio-simple, studio-other, studio-window, studio-window-mods, studio-window-packs, studio-window-servers, studio-window-settings, studio-window-edit, studio-window-contrast, studio-window-game, studio-window-game-edit, studio-window-game-brand, studio-frame, saved, error"
+            "unknown settings state {other}, use one of game, game-no-servers, game-same-names, servers, performance, api, privacy, privacy-off, updates, import, about, appearance, appearance-light, theme-editor, studio, studio-simple, studio-other, studio-window, studio-window-mods, studio-window-packs, studio-window-servers, studio-window-settings, studio-window-edit, studio-window-contrast, studio-window-game, studio-window-game-edit, studio-window-safe-area, studio-window-game-safe-area, studio-window-game-brand, studio-frame, saved, error"
         ),
     };
     state.set_section(section);
@@ -1631,6 +1631,9 @@ pub fn fixture(app: &AppWindow, name: &str) -> Result<()> {
         }
         // The game's title screen with the theme (`ui/game_preview.slint`).
         studio.set_in_game(page.starts_with("-game"));
+        // The safe-area boxes (`studio-window-safe-area`, `studio-window-game-safe-area`).
+        app.global::<crate::ui::Snapping>()
+            .set_safe_on(page.ends_with("safe-area"));
     }
     if name == "studio-other" {
         app.global::<crate::ui::StudioEdit>().set_preview_page(4);
