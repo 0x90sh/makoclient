@@ -2,9 +2,12 @@ package eu.makoclient.oracle;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
+import net.minecraft.client.util.ScreenshotUtils;
+import org.lwjgl.opengl.Display;
 import io.netty.buffer.Unpooled;
 import java.io.File;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.io.Reader;
 import java.io.Writer;
 import java.nio.charset.StandardCharsets;
@@ -120,6 +123,7 @@ import net.minecraft.text.TranslatableText;
 import net.minecraft.util.hit.BlockHitResult;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.LightType;
+import net.minecraft.world.level.LevelProperties;
 import net.minecraft.util.math.Box;
 import net.minecraft.util.math.Vec3d;
 import net.minecraft.world.border.WorldBorder;
@@ -139,6 +143,7 @@ public final class Oracle {
 	private final Gson gson = new GsonBuilder().disableHtmlEscaping().create();
 	private final List<File> scenarioFiles = new ArrayList<>();
 	private final File outDir;
+	private final boolean shots = Boolean.getBoolean("mako.oracle.shots");
 	private final boolean enabled;
 	private final String outlineOut = System.getProperty("mako.oracle.outlines");
 
@@ -454,6 +459,12 @@ public final class Oracle {
 				trace.add(state);
 				tick++;
 				packets = new ArrayList<>();
+				if (shots) {
+					String shot = scenario.screenshotAt(tick - 1);
+					if (shot != null) {
+						takeShot(mc, scenario.name + "-" + shot);
+					}
+				}
 				capturing = tick < scenario.totalTicks();
 				if (tick >= scenario.totalTicks()) {
 					releaseKeys(mc);
@@ -606,6 +617,32 @@ public final class Oracle {
 		return hex.toString();
 	}
 
+	/** Saves the game's current frame and the state it was drawn in, for the comparison with our client. */
+	private void takeShot(MinecraftClient mc, String name) {
+		File shotDir = new File(outDir, "screenshots");
+		shotDir.mkdirs();
+		ScreenshotUtils.saveScreenshot(outDir, name + ".png", Display.getWidth(), Display.getHeight(), mc.getFramebuffer());
+		Map<String, Object> info = new LinkedHashMap<>();
+		info.put("x", mc.player.x);
+		info.put("y", mc.player.y);
+		info.put("z", mc.player.z);
+		info.put("yaw", mc.player.yaw);
+		info.put("pitch", mc.player.pitch);
+		info.put("fov", mc.options.fov);
+		info.put("gui_scale", mc.options.guiScale);
+		info.put("time", mc.world.getTimeOfDay());
+		info.put("raining", mc.world.isRaining());
+		info.put("thundering", mc.world.isThundering());
+		info.put("width", Display.getWidth());
+		info.put("height", Display.getHeight());
+		try {
+			Files.write(new File(shotDir, name + ".json").toPath(), new Gson().toJson(info).getBytes(StandardCharsets.UTF_8));
+		} catch (IOException e) {
+			throw new UncheckedIOException(e);
+		}
+		log("screenshot " + name);
+	}
+
 	private void boot(MinecraftClient mc) {
 		if (mc.world != null || mc.currentScreen == null) {
 			return;
@@ -613,6 +650,15 @@ public final class Oracle {
 		GameOptions options = mc.options;
 		options.pauseOnLostFocus = false;
 		options.setSoundVolume(SoundCategory.MASTER, 0.0F);
+		if (shots) {
+			// Fixed look for screenshots: GUI scale 2, FOV 70, smooth lighting maximum, fancy graphics, no bobbing.
+			options.guiScale = 2;
+			options.fov = 70.0F;
+			options.ao = 2;
+			options.fancyGraphics = true;
+			options.bobView = false;
+			options.viewDistance = 8;
+		}
 		File saves = new File(mc.runDirectory, "saves/" + WORLD);
 		deleteTree(saves);
 		LevelInfo info = new LevelInfo(0L, LevelInfo.GameMode.SURVIVAL, false, false, LevelGeneratorType.FLAT)
@@ -660,6 +706,10 @@ public final class Oracle {
 		digging.makoSetProgress(0.0F);
 		digging.makoSetBreakingPos(new BlockPos(-1, -1, -1));
 		mc.player.inventory.selectedSlot = target.selected;
+		if (shots) {
+			mc.options.hudHidden = !target.shotHud;
+			mc.options.particle = target.shotParticles ? 0 : 2;
+		}
 		if (mc.currentScreen != null) {
 			mc.player.closeHandledScreen();
 		}
@@ -686,6 +736,15 @@ public final class Oracle {
 			}
 			for (Scenario.Box box : target.blocks) {
 				fill(world, box, Block.getById(box.id).stateFromData(box.meta));
+			}
+			if (shots) {
+				world.setTimeOfDay(target.time == null ? 6000L : target.time);
+				LevelProperties levelProperties = world.getLevelProperties();
+				boolean wet = !target.weather.equals("clear");
+				levelProperties.setRaining(wet);
+				levelProperties.setRainTime(wet ? 1000000 : 0);
+				levelProperties.setThundering(target.weather.equals("thunder"));
+				levelProperties.setThunderTime(target.weather.equals("thunder") ? 1000000 : 0);
 			}
 			ServerPlayerEntity player = server.getPlayerManager().getPlayers().get(0);
 			if (player.vehicle != null) {
