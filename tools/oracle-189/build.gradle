@@ -76,6 +76,9 @@ loom {
 					vmArg "-Dmako.oracle.shots=${project.oracleShots}"
 					programArgs "--width", "854", "--height", "480"
 				}
+				if (project.hasProperty("oracleBiome")) {
+					vmArg "-Dmako.oracle.biome=${project.oracleBiome}"
+				}
 				if (project.hasProperty("oracleDump")) {
 					vmArg "-Dmako.oracle.dump=${project.oracleDump}"
 				}

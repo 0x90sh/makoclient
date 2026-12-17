@@ -26,6 +26,11 @@ final class Scenario {
 	int food = 20;
 	/** Time of day in ticks for the scenario; 6000 (noon) when absent. */
 	Integer time;
+	/** Render distance in chunks for screenshot runs; 8 when absent. */
+	@SerializedName("view_distance")
+	Integer viewDistance;
+	/** Clouds in screenshot runs; true (fancy) when absent. */
+	Boolean clouds;
 	/** "clear" (default), "rain" or "thunder". */
 	String weather = "clear";
 	/** Screenshot runs show ordinary particles instead of the minimal setting. */
