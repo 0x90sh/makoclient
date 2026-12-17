@@ -9184,6 +9184,9 @@ impl App {
             let icons = menu.icon_sheet((width as f32 / scale, height as f32 / scale));
             gfx.renderer
                 .set_gui_region(PACK_ICON_X, PACK_ICON_Y, &icons);
+            for (slot, image) in menu.icon_slots((width as f32 / scale, height as f32 / scale)) {
+                gfx.renderer.set_server_icon(slot, &image);
+            }
             self.pack_icons_dirty = false;
         }
         let ui = gfx.renderer.ui_mut();
