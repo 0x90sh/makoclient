@@ -186,6 +186,10 @@ pub fn run(args: &crate::ScreenshotArgs) -> Result<()> {
         slint::platform::update_timers_and_animations();
     }
     slint::platform::update_timers_and_animations();
+    // The Theme Studio's compare takes its Before picture once the window has its size.
+    if state.is_some_and(|state| state.ends_with("-compare")) {
+        crate::studio_compare::capture_for_screenshot(&app);
+    }
 
     let mut pixels = vec![Rgb8Pixel::default(); width as usize * height as usize];
     window.draw_if_needed(|renderer| {
