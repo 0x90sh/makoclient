@@ -1246,11 +1246,23 @@ fn emit_cross(
 }
 
 pub fn mesh_sections(world: &World, positions: &[SectionPos]) -> Vec<(SectionPos, SectionMesh)> {
+    mesh_sections_with(world, positions, TerrainSettings::default())
+}
+
+/// Like [`mesh_sections`] with the player's terrain settings: a section rebuilt on the spot
+/// after a block change must look like the ones the mesh queue builds, or the edited area
+/// jumps between two looks.
+pub fn mesh_sections_with(
+    world: &World,
+    positions: &[SectionPos],
+    settings: TerrainSettings,
+) -> Vec<(SectionPos, SectionMesh)> {
     positions
         .par_iter()
-        .map_init(Mesher::new, |mesher, &pos| {
-            (pos, mesher.mesh_section(world, pos))
-        })
+        .map_init(
+            || Mesher::with_settings(settings),
+            |mesher, &pos| (pos, mesher.mesh_section(world, pos)),
+        )
         .collect()
 }
 
@@ -2088,6 +2100,24 @@ mod tests {
             .filter(|f| f.y == 4 * 16)
             .collect();
         assert!(after.iter().all(|f| f.sky < 240 && f.sky > 0), "{after:?}");
+    }
+
+    #[test]
+    fn sections_rebuilt_on_the_spot_follow_the_terrain_settings() {
+        let mut w = world();
+        w.set_block(3, 3, 3, STONE);
+        w.set_block(4, 4, 3, STONE);
+        w.compute_light();
+        let at = [SectionPos { x: 0, y: 0, z: 0 }];
+        let flat = TerrainSettings {
+            smooth_lighting: 0,
+            ..TerrainSettings::default()
+        };
+        let queued = mesh_with(&w, 0, 0, 0, flat);
+        let spot = &mesh_sections_with(&w, &at, flat)[0].1;
+        assert_eq!(fields(&queued), fields(spot));
+        let default = &mesh_sections(&w, &at)[0].1;
+        assert_ne!(fields(&queued), fields(default));
     }
 
     #[test]
