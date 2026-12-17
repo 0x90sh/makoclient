@@ -635,6 +635,28 @@ mod tests {
     }
 
     #[test]
+    fn the_check_follows_the_variant_being_shown() {
+        use mako_mods::{LauncherVariant, LauncherVariants, SchemeMode};
+        let mut light = LauncherVariant::default();
+        light.palette.text_dim = Some(0x1a2230);
+        let launcher = LauncherTheme {
+            variants: Some(LauncherVariants {
+                mode: SchemeMode::System,
+                light,
+                dark: LauncherVariant::default(),
+            }),
+            ..LauncherTheme::default()
+        };
+        // The preview resolves the edited variant first (`theme_art::scheme_of`), then checks it.
+        assert!(issues_of(&launcher.resolved(true)).is_empty());
+        assert!(
+            issues_of(&launcher.resolved(false))
+                .iter()
+                .any(|i| i.target == Target::TextDim)
+        );
+    }
+
+    #[test]
     fn hsl_round_trips() {
         for rgb in [0x000000, 0xffffff, 0xe0508a, 0x14a7b8, 0x808080, 0x2fbf71] {
             let (h, s, l) = to_hsl(rgb);

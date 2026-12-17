@@ -1,5 +1,6 @@
 import { Theme, ThemeParts, ThemeArt, UiSound, Tip } from "theme.slint";
 import { PartsSection, HudSection } from "studio_parts.slint";
+import { VariantSection } from "studio_variants.slint";
 import { Pressable, FocusTrap } from "pressable.slint";
 import { DialogButton } from "pages/import.slint";
 import { SettingsState, StudioSlot, StudioFigure, Swatch, Segmented, PathField, LinkButton, NumberSlider, InfoTip } from "pages/settings.slint";
@@ -994,6 +995,8 @@ export component ThemeStudio inherits Rectangle {
                         width: parent.width;
                         padding: Theme.rem;
                         spacing: 0.875 * Theme.rem;
+
+                        VariantSection { }
 
                         LayersPanel { }
 

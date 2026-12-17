@@ -4139,8 +4139,12 @@ pub fn run(path: &Path, width: u32, height: u32, scene: &Scene) -> Result<()> {
     };
     // `MAKO_SNAPSHOT_THEME=<file.makotheme>`: the title screen with a launcher theme, as the game shows it.
     let snapshot_look = std::env::var_os("MAKO_SNAPSHOT_THEME").and_then(|path| {
-        let (shown, picture) =
-            crate::launcher_look::load_file(std::path::Path::new(&path), (width, height), false)?;
+        let (shown, picture) = crate::launcher_look::load_file(
+            std::path::Path::new(&path),
+            (width, height),
+            false,
+            std::env::var_os("MAKO_SNAPSHOT_LIGHT").is_none(),
+        )?;
         renderer
             .set_theme_image(picture.size, &picture.rgba)
             .then(|| Arc::new(shown))

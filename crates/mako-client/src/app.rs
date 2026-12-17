@@ -416,6 +416,9 @@ pub struct App {
     wallpaper: crate::wallpaper::Loader,
     /// The theme chosen in the launcher, on the title screen and menus (`launcher_look.rs`).
     launcher_look: crate::launcher_look::Loader,
+    /// The system's colour scheme, once known (`WindowEvent::ThemeChanged` keeps it current); a launcher theme
+    /// with light and dark variants follows it.
+    system_dark: Option<bool>,
     /// The theme file applied in the game: its name and full path (`Config::theme_file`).
     theme_file_path: Option<(String, Option<std::path::PathBuf>)>,
     /// The theme load whose in-game colours are in `mods.config.hud_theme` (`launcher_look` generation).
@@ -1617,6 +1620,7 @@ impl App {
             screenshot_actions: ScreenshotActions::system(publish_endpoint),
             wallpaper: crate::wallpaper::Loader::default(),
             launcher_look: crate::launcher_look::Loader::default(),
+            system_dark: None,
             theme_file_path: None,
             hud_theme_generation: 0,
             panorama_loaded: false,
@@ -8828,11 +8832,15 @@ impl App {
                 .theme_file_path
                 .as_ref()
                 .and_then(|(_, path)| path.as_deref());
+            let dark = *self
+                .system_dark
+                .get_or_insert_with(|| gfx.window.theme() != Some(winit::window::Theme::Light));
             let look_change = self.launcher_look.poll(crate::launcher_look::Want {
                 enabled: self.mods.config.launcher_theme || file.is_some(),
                 file,
                 size: gfx.renderer.size(),
                 blurred,
+                dark,
             });
             let themed = self.launcher_look.shown().is_some();
             let wanted = self
@@ -9912,6 +9920,9 @@ impl ApplicationHandler for App {
                 }
             }
             WindowEvent::ModifiersChanged(_) => {}
+            WindowEvent::ThemeChanged(theme) => {
+                self.system_dark = Some(theme == winit::window::Theme::Dark);
+            }
             WindowEvent::Focused(false) => self.focus_lost(),
             // Back from the launcher: its theme may have changed.
             WindowEvent::Focused(true) if !self.in_game => self.launcher_look.reload(),
