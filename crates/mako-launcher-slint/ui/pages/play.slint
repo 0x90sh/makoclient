@@ -2,7 +2,7 @@ import { Theme, ThemeParts, ThemeArt, ThemeParticles, ParticleShape } from "../t
 import { ParticleLayer } from "../particles.slint";
 import { BackgroundPicture } from "../background.slint";
 import { Pressable, FocusTrap } from "../pressable.slint";
-import { ChangelogState } from "../changelog.slint";
+import { ChangelogState, KindTag } from "../changelog.slint";
 import { FigureLayer } from "../figures.slint";
 import { StudioPart, PickZone } from "../pick.slint";
 
@@ -650,6 +650,120 @@ component VersionDialog inherits Rectangle {
     }
 }
 
+/// "What's new" under the Play hero: the version and its age as the headline, then a few short highlights side by
+/// side, each with its kind. One surface, so it reads as part of the page and not as a box in a box.
+component WhatsNew inherits Rectangle {
+    property <length> pad-x: 1.5 * Theme.rem;
+    property <length> pad-y: 1.25 * Theme.rem;
+    property <length> head-height: 2.75 * Theme.rem;
+    property <length> gap: 1.125 * Theme.rem;
+    property <length> line: 1.5 * Theme.rem;
+    property <length> tag-height: 1.25 * Theme.rem;
+    property <length> column-height: self.tag-height + 0.625 * Theme.rem + 2 * self.line;
+    property <int> count: ChangelogState.highlights.length;
+    property <length> column-width: (self.width - 2 * self.pad-x) / max(1, self.count);
+    height: self.pad-y + self.head-height + self.gap + self.column-height + self.pad-y;
+    background: Theme.surface;
+    border-radius: Theme.radius-lg;
+    border-width: 1px;
+    border-color: Theme.edge;
+    accessible-role: groupbox;
+    accessible-label: "What's new in " + ChangelogState.version;
+
+    PickZone {
+        part: StudioPart.panels;
+        level: 2;
+    }
+
+    Text {
+        x: root.pad-x;
+        y: root.pad-y;
+        height: Theme.rem;
+        text: "What’s new";
+        color: Theme.muted;
+        font-size: 0.75 * Theme.rem;
+        font-weight: Theme.semibold;
+        letter-spacing: 0.06 * Theme.rem;
+        vertical-alignment: center;
+    }
+
+    version := Text {
+        x: root.pad-x;
+        y: root.pad-y + Theme.rem;
+        height: root.head-height - Theme.rem;
+        text: ChangelogState.version;
+        color: Theme.text;
+        font-family: Theme.brand-font;
+        font-size: 1.375 * Theme.rem;
+        font-weight: Theme.semibold;
+        vertical-alignment: center;
+    }
+
+    if ChangelogState.released != "": Text {
+        x: version.x + version.preferred-width + 0.75 * Theme.rem;
+        y: version.y;
+        height: version.height;
+        text: ChangelogState.released;
+        color: Theme.muted;
+        font-size: 0.8125 * Theme.rem;
+        vertical-alignment: center;
+    }
+
+    LinkButton {
+        x: root.width - root.pad-x - self.width + 0.125 * Theme.rem;
+        y: version.y + (version.height - self.height) / 2;
+        label: "Changelog";
+        clicked => { ChangelogState.open = true; }
+    }
+
+    for item[index] in ChangelogState.highlights: Rectangle {
+        x: root.pad-x + index * root.column-width;
+        y: root.pad-y + root.head-height + root.gap;
+        width: root.column-width;
+        height: root.column-height;
+        property <length> inset: index == 0 ? 0px : 1.25 * Theme.rem;
+
+        if index > 0: Rectangle {
+            x: 0;
+            width: 1px;
+            background: Theme.edge;
+        }
+
+        KindTag {
+            x: parent.inset;
+            y: 0;
+            label: item.kind;
+            quiet: item.preview;
+        }
+
+        Text {
+            x: parent.inset;
+            y: root.tag-height + 0.625 * Theme.rem;
+            width: parent.width - parent.inset - 1.25 * Theme.rem;
+            height: item.detail == "" ? 2 * root.line : root.line;
+            text: item.title;
+            color: Theme.text;
+            font-size: 0.9375 * Theme.rem;
+            font-weight: Theme.semibold;
+            wrap: item.detail == "" ? word-wrap : no-wrap;
+            overflow: elide;
+            vertical-alignment: top;
+        }
+
+        if item.detail != "": Text {
+            x: parent.inset;
+            y: root.tag-height + 0.625 * Theme.rem + root.line;
+            width: parent.width - parent.inset - 1.25 * Theme.rem;
+            height: root.line;
+            text: item.detail;
+            color: Theme.soft;
+            font-size: 0.8125 * Theme.rem;
+            overflow: elide;
+            vertical-alignment: center;
+        }
+    }
+}
+
 export component PlayPage inherits Rectangle {
     /// The window size, for the sizes the web page takes from the viewport (`vh`, `vw`).
     in property <length> window-width: 1180px;
@@ -940,79 +1054,28 @@ export component PlayPage inherits Rectangle {
             }
         }
 
-        if ChangelogState.highlights.length > 0: Rectangle {
-            height: 1.5 * Theme.rem;
+        if ChangelogState.loaded: Rectangle {
+            height: ChangelogState.highlights.length > 0 ? 1.5 * Theme.rem : Theme.rem;
         }
 
-        // The first entries of this version's release notes; left out when there are none.
-        if ChangelogState.highlights.length > 0: Rectangle {
-            height: 1.0 * Theme.rem + 1.5 * Theme.rem + 0.75 * Theme.rem + 5.25 * Theme.rem + 1.125 * Theme.rem + 2px;
-            background: Theme.surface;
-            border-radius: Theme.radius-lg;
-            border-width: 1px;
-            border-color: Theme.edge;
-            accessible-role: groupbox;
-            accessible-label: "What's new";
+        // This version's release notes, shortened to a few entries; the changelog has the rest.
+        if ChangelogState.highlights.length > 0: WhatsNew { }
 
-            PickZone {
-                part: StudioPart.panels;
-                level: 2;
-            }
+        // Offline on a version's first start, or a release without notes: one quiet line.
+        if ChangelogState.loaded && ChangelogState.highlights.length == 0: HorizontalLayout {
+            height: 1.5 * Theme.rem;
+            alignment: start;
+            spacing: 0.75 * Theme.rem;
 
             Text {
-                x: 1.125 * Theme.rem;
-                y: Theme.rem;
-                height: 1.5 * Theme.rem;
-                text: "What’s new";
-                color: Theme.text;
-                font-size: 0.875 * Theme.rem;
-                font-weight: Theme.semibold;
+                text: ChangelogState.version != "" ? "No release notes for " + ChangelogState.version + "." : "No release notes.";
+                color: Theme.muted;
+                font-size: 0.8125 * Theme.rem;
                 vertical-alignment: center;
             }
-
             LinkButton {
-                x: parent.width - 1.125 * Theme.rem - self.width;
-                y: Theme.rem;
-                label: "Changelog";
-                clicked => { ChangelogState.open = true; }
-            }
-
-            Rectangle {
-                x: 1.125 * Theme.rem;
-                y: Theme.rem + 1.5 * Theme.rem + 0.75 * Theme.rem;
-                width: parent.width - 2 * 1.125 * Theme.rem;
-                height: 5.25 * Theme.rem;
-                background: Theme.surface-2;
-                border-radius: 12px;
-                border-width: 1px;
-                border-color: Theme.edge;
-
-                VerticalLayout {
-                    padding-left: Theme.rem;
-                    padding-right: Theme.rem;
-                    alignment: center;
-                    spacing: 0.375 * Theme.rem;
-
-                    for line in ChangelogState.highlights: HorizontalLayout {
-                        spacing: 0.75 * Theme.rem;
-
-                        Rectangle {
-                            width: 6px;
-                            Rectangle {
-                                y: (parent.height - self.height) / 2;
-                                height: 6px;
-                                background: Theme.accent;
-                            }
-                        }
-                        Text {
-                            text: line;
-                            color: Theme.soft;
-                            font-size: 0.875 * Theme.rem;
-                            overflow: elide;
-                            vertical-alignment: center;
-                        }
-                    }
-                }
+                label: "All releases";
+                clicked => { ChangelogState.open-releases(); }
             }
         }
     }

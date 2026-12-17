@@ -101,7 +101,17 @@ pub fn fixture(app: &AppWindow, page: Page, state: &str) -> anyhow::Result<()> {
             log::fixture(app);
             Ok(())
         }
-        Page::Play if state == "no-notes" => play::fixture(app, "signed-in"),
+        Page::Play if state == "no-notes" => {
+            crate::release_notes::fixture_empty(app);
+            play::fixture(app, "signed-in")
+        }
+        Page::Play if state == "light" || state == "changelog-light" => {
+            play::fixture(app, "signed-in")?;
+            light_fixture(app);
+            app.global::<ChangelogState>()
+                .set_open(state == "changelog-light");
+            Ok(())
+        }
         Page::Play if state == "changelog" => {
             play::fixture(app, "signed-in")?;
             app.global::<ChangelogState>().set_open(true);
@@ -124,6 +134,25 @@ pub fn fixture(app: &AppWindow, page: Page, state: &str) -> anyhow::Result<()> {
         Page::Servers => servers::fixture(app, state),
         Page::Settings => settings::fixture(app, state),
     }
+}
+
+/// A light theme with its own accent, for `--state light` and `changelog-light`: text and cards must stay readable.
+fn light_fixture(app: &AppWindow) {
+    use mako_mods::{LauncherPalette, LauncherTheme};
+    let theme = LauncherTheme {
+        palette: LauncherPalette {
+            bg: Some(0xf3efe8),
+            surface: Some(0xfffdf9),
+            surface_hover: Some(0xece6dc),
+            text: Some(0x1f2328),
+            text_dim: Some(0x6b6f76),
+            accent: Some(0x8a4fd8),
+            ..LauncherPalette::default()
+        },
+        ..LauncherTheme::default()
+    };
+    crate::appearance::Look::from_theme(&theme).apply(app);
+    app.global::<crate::ui::Theme>().set_light(true);
 }
 
 /// Shows a theme made of one background picture, for `--background` in the screenshot mode.

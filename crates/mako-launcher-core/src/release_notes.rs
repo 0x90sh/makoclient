@@ -23,16 +23,255 @@ pub struct Note {
     pub heading: bool,
 }
 
+/// The notes of one release and the day it was published ("2026-12-15"), when GitHub said.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Notes {
+    pub notes: Vec<Note>,
+    pub published: Option<String>,
+}
+
 #[derive(Serialize, Deserialize)]
 struct Cached {
     version: String,
     notes: Vec<Note>,
+    /// Missing in copies kept by older launchers.
+    #[serde(default)]
+    published: Option<String>,
 }
 
 #[derive(Deserialize)]
 struct Release {
     #[serde(default)]
     body: Option<String>,
+    #[serde(default)]
+    published_at: Option<String>,
+}
+
+/// What kind of change a highlight is, from its section ("### Fixes") or, without one, from its words.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    New,
+    Fix,
+    Faster,
+    /// The Dev build's preview of the next game version.
+    Preview,
+}
+
+impl Kind {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::New => "New",
+            Self::Fix => "Fix",
+            Self::Faster => "Faster",
+            Self::Preview => "Preview",
+        }
+    }
+
+    /// The kind a section heading names, or `None` for a heading by topic ("Game", "Launcher").
+    pub fn of_heading(heading: &str) -> Option<Self> {
+        let heading = heading.to_lowercase();
+        let has = |words: &[&str]| words.iter().any(|word| heading.contains(word));
+        if has(&["preview", "dev build", "experimental"]) {
+            Some(Self::Preview)
+        } else if has(&["fix", "bug"]) {
+            Some(Self::Fix)
+        } else if has(&["perf", "faster", "speed"]) {
+            Some(Self::Faster)
+        } else if has(&["new", "added", "feature"]) {
+            Some(Self::New)
+        } else {
+            None
+        }
+    }
+
+    fn of_entry(text: &str) -> Self {
+        let text = text.to_lowercase();
+        let has = |words: &[&str]| words.iter().any(|word| text.contains(word));
+        if has(&[
+            "faster",
+            "cheaper",
+            "quicker",
+            "stutter",
+            "less memory",
+            "performance",
+        ]) {
+            Self::Faster
+        } else if has(&[
+            "fix ",
+            "fixes",
+            "fixed a",
+            "no longer",
+            "now work",
+            "now pass",
+            "crash",
+            "instead of",
+            "no more",
+        ]) {
+            Self::Fix
+        } else {
+            Self::New
+        }
+    }
+}
+
+/// One entry of the Play page's "What's new": a few words, an optional short line under them, and its kind.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Highlight {
+    pub kind: Kind,
+    pub title: String,
+    pub detail: String,
+}
+
+/// Up to `count` entries for "What's new". A "Highlights" section wins; otherwise the sections take turns, so one
+/// long section does not fill the card, and the Dev build's preview comes last.
+pub fn highlights(notes: &[Note], count: usize) -> Vec<Highlight> {
+    struct Section<'a> {
+        heading: &'a str,
+        entries: Vec<&'a str>,
+    }
+    let mut sections: Vec<Section> = Vec::new();
+    for note in notes {
+        if note.heading {
+            sections.push(Section {
+                heading: &note.text,
+                entries: Vec::new(),
+            });
+        } else {
+            if sections.is_empty() {
+                sections.push(Section {
+                    heading: "",
+                    entries: Vec::new(),
+                });
+            }
+            if let Some(last) = sections.last_mut() {
+                last.entries.push(&note.text);
+            }
+        }
+    }
+    let make = |kind: Option<Kind>, text: &str| {
+        let (title, detail) = shorten(text);
+        Highlight {
+            kind: kind.unwrap_or_else(|| Kind::of_entry(text)),
+            title,
+            detail,
+        }
+    };
+    if let Some(section) = sections
+        .iter()
+        .find(|section| section.heading.to_lowercase().contains("highlight"))
+    {
+        return section
+            .entries
+            .iter()
+            .take(count)
+            .map(|text| make(None, text))
+            .collect();
+    }
+    let mut chosen = Vec::with_capacity(count);
+    for preview in [false, true] {
+        let turn: Vec<&Section> = sections
+            .iter()
+            .filter(|section| (Kind::of_heading(section.heading) == Some(Kind::Preview)) == preview)
+            .collect();
+        let longest = turn.iter().map(|section| section.entries.len()).max();
+        for index in 0..longest.unwrap_or(0) {
+            for section in &turn {
+                if chosen.len() == count {
+                    return chosen;
+                }
+                if let Some(text) = section.entries.get(index) {
+                    chosen.push(make(Kind::of_heading(section.heading), text));
+                }
+            }
+        }
+    }
+    chosen
+}
+
+/// "Riding: a leash no longer mounts you, and getting off works" becomes "Riding" over "A leash no longer mounts
+/// you". Without a short lead before a colon the title is the first clause and the rest stays in the changelog.
+fn shorten(text: &str) -> (String, String) {
+    let text = text.trim().trim_end_matches('.');
+    if let Some((lead, rest)) = lead(text) {
+        return (lead.to_owned(), capitalised(first_clause(rest)));
+    }
+    (first_clause(text).to_owned(), String::new())
+}
+
+/// The short topic before a colon ("Riding" in "Riding: a leash no longer mounts you") and the rest.
+pub fn lead(text: &str) -> Option<(&str, &str)> {
+    let (lead, rest) = text.split_once(": ")?;
+    let (lead, rest) = (lead.trim(), rest.trim());
+    (!lead.is_empty() && lead.split_whitespace().count() <= 4 && !rest.is_empty())
+        .then_some((lead, rest))
+}
+
+/// The text up to the first clear break: "; ", ", and ", ", so ", " (", " - " or the end of a sentence. A plain
+/// comma is not a break: it is often a list ("held, worn and dropped items").
+fn first_clause(text: &str) -> &str {
+    let end = [
+        "; ", ", and ", ", so ", ", but ", " (", " - ", " – ", " — ", ". ",
+    ]
+    .iter()
+    .filter_map(|mark| text.find(mark))
+    .filter(|&at| at > 0)
+    .min()
+    .unwrap_or(text.len());
+    text[..end].trim()
+}
+
+fn capitalised(text: &str) -> String {
+    let mut chars = text.chars();
+    match chars.next() {
+        Some(first) => first.to_uppercase().chain(chars).collect(),
+        None => String::new(),
+    }
+}
+
+/// When a release came out, said the way a person would: "Today", "2 days ago", "3 weeks ago". `published` is
+/// GitHub's time ("2026-12-15T17:00:36Z"); `today` is days since 1970-01-01 (UTC). `None` for a date that cannot
+/// be read or lies in the future.
+pub fn ago(published: &str, today: i64) -> Option<String> {
+    let day = days_from_date(published.get(..10)?)?;
+    let days = today.checked_sub(day)?;
+    let (count, unit) = match days {
+        ..0 => return None,
+        0 => return Some("Today".into()),
+        1 => return Some("Yesterday".into()),
+        2..14 => (days, "day"),
+        14..60 => (days / 7, "week"),
+        60..365 => (days / 30, "month"),
+        _ => (days / 365, "year"),
+    };
+    Some(format!(
+        "{count} {unit}{} ago",
+        if count == 1 { "" } else { "s" }
+    ))
+}
+
+/// Days since 1970-01-01 of "YYYY-MM-DD" (proleptic Gregorian).
+fn days_from_date(date: &str) -> Option<i64> {
+    let mut parts = date.split('-');
+    let year: i64 = parts.next()?.parse().ok()?;
+    let month: i64 = parts.next()?.parse().ok()?;
+    let day: i64 = parts.next()?.parse().ok()?;
+    if parts.next().is_some() || !(1..=12).contains(&month) || !(1..=31).contains(&day) {
+        return None;
+    }
+    let year = if month <= 2 { year - 1 } else { year };
+    let era = year.div_euclid(400);
+    let year_of_era = year - era * 400;
+    let day_of_year = (153 * (month + if month > 2 { -3 } else { 9 }) + 2) / 5 + day - 1;
+    let day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
+    Some(era * 146_097 + day_of_era - 719_468)
+}
+
+/// Today as days since 1970-01-01 (UTC).
+pub fn today() -> i64 {
+    let seconds = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |since| since.as_secs());
+    i64::try_from(seconds / 86_400).unwrap_or(0)
 }
 
 /// Turns a release body (GitHub Markdown) into headings and entries. Only `#` headings and `-`/`*` list items are
@@ -109,14 +348,17 @@ pub fn open_releases_page() -> std::io::Result<()> {
 }
 
 /// The kept notes when they belong to `version`.
-pub fn cached(dir: &Path, version: &str) -> Option<Vec<Note>> {
+pub fn cached(dir: &Path, version: &str) -> Option<Notes> {
     let bytes = fs::read(dir.join(CACHE)).ok()?;
     let cached: Cached = serde_json::from_slice(&bytes).ok()?;
-    (cached.version == version).then_some(cached.notes)
+    (cached.version == version).then_some(Notes {
+        notes: cached.notes,
+        published: cached.published,
+    })
 }
 
 /// Fetches the notes of `version` from GitHub and keeps them in `dir`.
-pub fn fetch(dir: &Path, version: &str) -> Result<Vec<Note>> {
+pub fn fetch(dir: &Path, version: &str) -> Result<Notes> {
     if version.is_empty()
         || !version
             .chars()
@@ -149,12 +391,16 @@ pub fn fetch(dir: &Path, version: &str) -> Result<Vec<Note>> {
     let cached = Cached {
         version: version.to_owned(),
         notes: notes.clone(),
+        published: release.published_at.clone(),
     };
     if let Ok(json) = serde_json::to_vec(&cached) {
         let _ = fs::create_dir_all(dir);
         let _ = fs::write(dir.join(CACHE), json);
     }
-    Ok(notes)
+    Ok(Notes {
+        notes,
+        published: release.published_at,
+    })
 }
 
 #[cfg(test)]
@@ -204,14 +450,100 @@ mod tests {
     fn the_cache_is_for_one_version() {
         let dir = tempfile::tempdir().unwrap();
         assert_eq!(cached(dir.path(), "0.1.31"), None);
-        let json = serde_json::to_vec(&Cached {
-            version: "0.1.31".into(),
-            notes: vec![entry("A")],
-        })
+        // A copy kept by an older launcher has no date.
+        fs::write(
+            dir.path().join(CACHE),
+            r#"{"version":"0.1.31","notes":[{"text":"A","heading":false}]}"#,
+        )
         .unwrap();
-        fs::write(dir.path().join(CACHE), json).unwrap();
-        assert_eq!(cached(dir.path(), "0.1.31"), Some(vec![entry("A")]));
+        assert_eq!(
+            cached(dir.path(), "0.1.31"),
+            Some(Notes {
+                notes: vec![entry("A")],
+                published: None,
+            })
+        );
         assert_eq!(cached(dir.path(), "0.1.32"), None);
         assert!(fetch(dir.path(), "../x").is_err());
+    }
+
+    fn pick(body: &str) -> Vec<(Kind, String, String)> {
+        highlights(&parse(body), 3)
+            .into_iter()
+            .map(|h| (h.kind, h.title, h.detail))
+            .collect()
+    }
+
+    #[test]
+    fn highlights_are_short_and_take_their_kind_from_the_section() {
+        let body = "### Fixes\n- Item icons keep their full resolution with HD resource packs (#307).\n- Riding: a leash no longer mounts you, and getting off works when the vehicle disappears (#298).\n\n### 1.21.11 preview (Dev build)\n- Boats: only the first passenger steers, the server's corrections are accepted (#298).\n- Chat hover and click events (#308).";
+        assert_eq!(
+            pick(body),
+            [
+                (
+                    Kind::Fix,
+                    "Item icons keep their full resolution with HD resource packs".into(),
+                    String::new()
+                ),
+                (
+                    Kind::Fix,
+                    "Riding".into(),
+                    "A leash no longer mounts you".into()
+                ),
+                (
+                    Kind::Preview,
+                    "Boats".into(),
+                    "Only the first passenger steers, the server's corrections are accepted".into()
+                ),
+            ]
+        );
+    }
+
+    #[test]
+    fn sections_take_turns_and_a_highlights_section_wins() {
+        let body = "### Joining servers\n- Servers with SRV records now work (#206).\n- Kick reasons are shown.\n### Game\n- Faster chunk streaming, startup and rendering (#178).\n### Launcher\n- Versions in a fixed order; picking one closes the list.";
+        assert_eq!(
+            pick(body),
+            [
+                (
+                    Kind::Fix,
+                    "Servers with SRV records now work".into(),
+                    String::new()
+                ),
+                (
+                    Kind::Faster,
+                    "Faster chunk streaming, startup and rendering".into(),
+                    String::new()
+                ),
+                (Kind::New, "Versions in a fixed order".into(), String::new()),
+            ]
+        );
+        let body =
+            "### Fixes\n- A\n### Highlights\n- Custom sky: three built-in skies\n### New\n- B";
+        assert_eq!(
+            pick(body),
+            [(
+                Kind::New,
+                "Custom sky".into(),
+                "Three built-in skies".into()
+            )]
+        );
+        assert!(pick("").is_empty());
+    }
+
+    #[test]
+    fn release_dates_read_as_days_ago() {
+        let today = days_from_date("2026-12-17").unwrap();
+        assert_eq!(days_from_date("1970-01-01"), Some(0));
+        assert_eq!(days_from_date("2000-03-01"), Some(11_017));
+        let ago = |date: &str| ago(date, today);
+        assert_eq!(ago("2026-12-17T08:00:00Z").as_deref(), Some("Today"));
+        assert_eq!(ago("2026-12-16T08:00:00Z").as_deref(), Some("Yesterday"));
+        assert_eq!(ago("2026-12-15T17:00:36Z").as_deref(), Some("2 days ago"));
+        assert_eq!(ago("2026-12-02T00:00:00Z").as_deref(), Some("2 weeks ago"));
+        assert_eq!(ago("2026-09-01T00:00:00Z").as_deref(), Some("3 months ago"));
+        assert_eq!(ago("2025-12-17T00:00:00Z").as_deref(), Some("1 year ago"));
+        assert_eq!(ago("2026-12-18T00:00:00Z"), None);
+        assert_eq!(ago("soon"), None);
     }
 }
