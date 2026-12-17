@@ -1925,6 +1925,55 @@ mod tests {
         assert!(names.contains(&"double_plant_rose_top"));
     }
 
+    fn corner_at(x: u32, y: u32, z: u32) -> [u16; 3] {
+        [x, y, z].map(|v| (MODEL_BIAS + v) as u16)
+    }
+
+    #[test]
+    fn a_quad_on_the_block_boundary_is_flush_and_an_inset_one_is_not() {
+        let top = [
+            corner_at(0, 128, 0),
+            corner_at(0, 128, 128),
+            corner_at(128, 128, 128),
+            corner_at(128, 128, 0),
+        ];
+        assert!(quad_flush(&top, 0));
+        assert!(!quad_flush(&top, 1));
+        let inset = top.map(|c| [c[0], c[1] - 16, c[2]]);
+        assert!(!quad_flush(&inset, 0));
+        let west = [
+            corner_at(0, 0, 0),
+            corner_at(0, 0, 128),
+            corner_at(0, 128, 128),
+            corner_at(0, 128, 0),
+        ];
+        assert!(quad_flush(&west, 5));
+    }
+
+    #[test]
+    fn model_light_mixes_the_corner_lights_by_position_and_counts_occlusion_in_tenths() {
+        let dark = VertexLight {
+            sky: 0,
+            block: 0,
+            ao: 2,
+        };
+        let lit = VertexLight {
+            sky: 240,
+            block: 0,
+            ao: 0,
+        };
+        // The corner at slot [0, 0] is dark and occluded, the other three are lit.
+        let lights = FACE_CORNER_SLOTS[0].map(|slot| if slot == [0, 0] { dark } else { lit });
+        let corner = interpolate_light(&lights, 0, &corner_at(0, 0, 0));
+        assert_eq!((corner.sky, corner.ao), (0, 4));
+        let far = interpolate_light(&lights, 0, &corner_at(128, 0, 128));
+        assert_eq!((far.sky, far.ao), (240, 0));
+        let middle = interpolate_light(&[lit; 4], 0, &corner_at(64, 0, 64));
+        assert_eq!((middle.sky, middle.ao), (240, 0));
+        let half = interpolate_light(&[dark; 4], 0, &corner_at(64, 0, 64));
+        assert_eq!(half.ao, 4);
+    }
+
     #[test]
     fn quads_wind_counter_clockwise_seen_from_outside() {
         let normals = [
