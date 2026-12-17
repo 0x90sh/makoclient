@@ -163,6 +163,45 @@ pub struct PlacedFigure {
     pub height: f32,
     pub opacity: f32,
     pub flip: bool,
+    /// The layer name the player gave it (`clean_name`), or empty. It is kept in the picture's file name inside the
+    /// theme (`figure-2-surfer.png`), so it survives saving and opening.
+    pub name: String,
+}
+
+/// The longest figure name, in characters.
+pub const MAX_FIGURE_NAME: usize = 24;
+
+/// A layer name as the theme can keep it: lower-case letters and digits in words separated by single spaces, at
+/// most `MAX_FIGURE_NAME` characters. Anything else is dropped (the name becomes part of a file name).
+pub fn clean_name(text: &str) -> String {
+    let mut name = String::new();
+    for word in text
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .filter(|word| !word.is_empty())
+    {
+        if !name.is_empty() {
+            name.push(' ');
+        }
+        name.push_str(&word.to_ascii_lowercase());
+    }
+    name.truncate(MAX_FIGURE_NAME);
+    name.trim_end().to_owned()
+}
+
+/// The name kept in a figure's file name (`figure-2-big-surfer.png` is "big surfer"), empty for `figure-2.png`
+/// and for any other file name.
+fn name_in_asset(file: &str) -> String {
+    let stem = file.rsplit_once('.').map_or(file, |(stem, _)| stem);
+    let Some(rest) = stem.strip_prefix("figure-") else {
+        return String::new();
+    };
+    let Some((number, slug)) = rest.split_once('-') else {
+        return String::new();
+    };
+    if number.is_empty() || !number.bytes().all(|b| b.is_ascii_digit()) {
+        return String::new();
+    }
+    clean_name(&slug.replace('-', " "))
 }
 
 /// How far a figure's centre may go past the edges (it can stand partly outside).
@@ -181,7 +220,16 @@ impl PlacedFigure {
             height: 0.6,
             opacity: 1.0,
             flip: false,
+            name: String::new(),
         }
+    }
+
+    /// Gives the figure a layer name; false when it already has it.
+    pub fn rename(&mut self, text: &str) -> bool {
+        let name = clean_name(text);
+        let changed = name != self.name;
+        self.name = name;
+        changed
     }
 
     /// Moves the centre, kept within reach of the area.
@@ -988,7 +1036,15 @@ fn figure_asset(index: usize, figure: &PlacedFigure) -> String {
         .asset
         .rsplit_once('.')
         .map_or("png", |(_, extension)| extension);
-    format!("figure-{}.{extension}", index + 1)
+    if figure.name.is_empty() {
+        format!("figure-{}.{extension}", index + 1)
+    } else {
+        format!(
+            "figure-{}-{}.{extension}",
+            index + 1,
+            figure.name.replace(' ', "-")
+        )
+    }
 }
 
 impl Draft {
@@ -1268,6 +1324,7 @@ impl Draft {
                             height,
                             opacity: art.opacity,
                             flip: false,
+                            name: String::new(),
                         }]
                     }
                     _ => Vec::new(),
@@ -1286,6 +1343,7 @@ impl Draft {
                             height: figure.height,
                             opacity: figure.opacity,
                             flip: figure.flip,
+                            name: name_in_asset(&figure.file),
                         })
                     })
                     .collect::<Result<_, String>>()?
@@ -1647,6 +1705,7 @@ mod tests {
                 height: 0.5,
                 opacity: 0.8,
                 flip: true,
+                name: String::new(),
             }],
             logo: None,
             text: Some(TEXT_DARK),
@@ -1675,6 +1734,55 @@ mod tests {
         assert_eq!(opened.picture.unwrap().asset, "background.png");
         assert!(opened.logo.is_none());
         assert!(Draft::from_file(&dir.path().join("missing.makotheme")).is_err());
+    }
+
+    #[test]
+    fn layer_names_are_cleaned_and_survive_saving_and_opening() {
+        assert_eq!(clean_name("  Big  Surfer!! #2 "), "big surfer 2");
+        assert_eq!(clean_name("Ünï"), "n");
+        assert_eq!(clean_name("***"), "");
+        assert_eq!(clean_name(&"a".repeat(40)).len(), MAX_FIGURE_NAME);
+        assert_eq!(name_in_asset("figure-2-big-surfer.png"), "big surfer");
+        assert_eq!(name_in_asset("figure-2.png"), "");
+        assert_eq!(name_in_asset("figure-x-big.png"), "");
+        assert_eq!(name_in_asset("surfer-1.png"), "");
+
+        let picture = Picture {
+            asset: "figure.png".into(),
+            source: "me.png".into(),
+            bytes: png().into(),
+        };
+        let mut draft = Draft::default();
+        let mut first = PlacedFigure::new(picture.clone());
+        let mut second = PlacedFigure::new(picture);
+        assert!(second.rename("Big Surfer"));
+        assert!(!second.rename("big   surfer"));
+        first.x = 0.1;
+        draft.figures = vec![first, second];
+        let (bytes, bundle) = draft.file().unwrap();
+        let launcher = bundle.theme().launcher().unwrap();
+        assert_eq!(launcher.figures[0].file, "figure-1.png");
+        assert_eq!(launcher.figures[1].file, "figure-2-big-surfer.png");
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("names.makotheme");
+        fs::write(&path, bytes).unwrap();
+        let opened = Draft::from_file(&path).unwrap();
+        let names: Vec<_> = opened.figures.iter().map(|f| f.name.as_str()).collect();
+        assert_eq!(names, ["", "big surfer"]);
+        // The name follows its figure when the order changes, and one without a name stays `figure-n`.
+        let mut moved = opened;
+        moved.figures.swap(0, 1);
+        let (_, bundle) = moved.file().unwrap();
+        let files: Vec<_> = bundle
+            .theme()
+            .launcher()
+            .unwrap()
+            .figures
+            .iter()
+            .map(|f| f.file.clone())
+            .collect();
+        assert_eq!(files, ["figure-1-big-surfer.png", "figure-2.png"]);
     }
 
     #[test]
