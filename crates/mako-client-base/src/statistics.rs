@@ -188,8 +188,8 @@ impl Stats {
     }
 
     fn list(&self, (w, h): (f32, f32)) -> List {
-        let (rows, slot, top) = match self.tab {
-            Tab::General => (GENERAL.len(), 10.0, 32.0),
+        let (rows, slot, top, lead) = match self.tab {
+            Tab::General => (GENERAL.len(), 10.0, 32.0, 1.0),
             Tab::Mobs => (
                 self.mobs
                     .values()
@@ -197,6 +197,7 @@ impl Stats {
                     .count(),
                 36.0,
                 32.0,
+                1.0,
             ),
             tab => (
                 self.items
@@ -204,7 +205,8 @@ impl Stats {
                     .filter(|(id, counts)| item_visible(tab, **id, counts))
                     .count(),
                 20.0,
-                48.0,
+                32.0,
+                21.0,
             ),
         };
         List {
@@ -212,7 +214,8 @@ impl Stats {
             bottom: (h - 64.0).max(top + 40.0),
             slot,
             rows,
-            bar_x: w / 2.0 + 124.0,
+            bar_x: (w / 2.0).floor() + 124.0,
+            lead,
         }
     }
 
@@ -253,8 +256,8 @@ impl Stats {
                             .unwrap_or(key);
                         let value =
                             format_general(key, self.general.get(key).copied().unwrap_or_default());
-                        font.draw(ui, cx - 108.0, y, label, color);
-                        font.draw(ui, cx + 108.0 - font.width(&value), y, &value, color);
+                        font.draw(ui, cx - 106.0, y, label, color);
+                        font.draw(ui, cx + 107.0 - font.width(&value), y, &value, color);
                     }
                 }
                 Tab::Mobs => {
@@ -270,7 +273,7 @@ impl Stats {
                         }
                         let label = format!("entity.{name}.name");
                         let name = lang.get(&label).unwrap_or(name);
-                        font.draw(ui, cx - 108.0, y, name, rgb(WHITE));
+                        font.draw(ui, cx - 116.0, y, name, rgb(WHITE));
                         let killed = if counts[0] == 0 {
                             format!("You have never killed {name}")
                         } else {
@@ -281,8 +284,9 @@ impl Stats {
                         } else {
                             format!("{name} killed you {} time(s)", grouped(counts[1]))
                         };
-                        font.draw(ui, cx - 98.0, y + 9.0, &killed, rgb(0x909090));
-                        font.draw(ui, cx - 98.0, y + 18.0, &killed_by, rgb(0x909090));
+                        let shade = |count: i32| rgb(if count == 0 { 0x606060 } else { 0x909090 });
+                        font.draw(ui, cx - 106.0, y + 9.0, &killed, shade(counts[0]));
+                        font.draw(ui, cx - 106.0, y + 18.0, &killed_by, shade(counts[1]));
                     }
                 }
                 tab => {
@@ -309,14 +313,15 @@ impl Stats {
                             )
                         });
                     }
-                    for (index, (&id, counts)) in rows.into_iter().enumerate() {
-                        let y = list.row_y(index, scroll);
+                    for (row, (&id, counts)) in rows.into_iter().enumerate() {
+                        let y = list.row_y(row, scroll);
+                        let color = rgb(if row % 2 == 0 { WHITE } else { 0x909090 });
                         if y + list.slot < list.top || y > list.bottom {
                             continue;
                         }
-                        let x = cx - 105.0;
+                        let x = cx - 67.0;
                         let stack = ItemStack::new(id, 1, 0);
-                        slot(ui, x, y);
+                        slot(ui, x, y, 0.0);
                         icons.draw(ui, x + 1.0, y + 1.0, &stack);
                         if Rect::new(x, y, 18.0, 18.0).contains(cursor) && list.holds(cursor.1) {
                             hovered_item = Some(stack);
@@ -324,7 +329,7 @@ impl Stats {
                         for (index, column) in columns.into_iter().enumerate() {
                             let value = counts[column].map_or_else(|| "-".into(), grouped);
                             let x = header(size, index).x + 18.0 - font.width(&value);
-                            font.draw(ui, x, y + 5.0, &value, rgb(WHITE));
+                            font.draw(ui, x, y + 4.0, &value, color);
                         }
                     }
                 }
@@ -340,7 +345,8 @@ impl Stats {
                     "Used" => 36.0,
                     _ => 54.0,
                 };
-                slot(ui, rect.x, rect.y);
+                // the column header frame is the lit-from-above variant, one cell below the row frame
+                slot(ui, rect.x, rect.y, 18.0);
                 ui.sprite(
                     rect.x,
                     rect.y,
@@ -431,13 +437,13 @@ pub fn sheet_uv(sheet: GuiSheet, u: f32, v: f32, width: f32, height: f32) -> [f3
     [sheet.x as f32 + u, sheet.y as f32 + v, width, height]
 }
 
-fn slot(ui: &mut Ui, x: f32, y: f32) {
+fn slot(ui: &mut Ui, x: f32, y: f32, v: f32) {
     ui.sprite(
         x,
         y,
         18.0,
         18.0,
-        sheet_uv(mako_assets::GUI_STATS, 0.0, 0.0, 18.0, 18.0),
+        sheet_uv(mako_assets::GUI_STATS, 0.0, v, 18.0, 18.0),
         rgb(WHITE),
     );
 }
@@ -445,17 +451,17 @@ fn slot(ui: &mut Ui, x: f32, y: f32) {
 fn buttons((w, h): (f32, f32)) -> (Rect, [Rect; 4]) {
     let cx = (w / 2.0).floor();
     (
-        Rect::new(cx - 100.0, h - 28.0, 200.0, BUTTON_H),
+        Rect::new(cx + 4.0, h - 28.0, 150.0, BUTTON_H),
         std::array::from_fn(|index| {
-            Rect::new(cx - 160.0 + index as f32 * 80.0, h - 52.0, 76.0, BUTTON_H)
+            Rect::new(cx - 160.0 + index as f32 * 80.0, h - 52.0, 80.0, BUTTON_H)
         }),
     )
 }
 
 fn header((w, _): (f32, f32), index: usize) -> Rect {
     Rect::new(
-        (w / 2.0).floor() - 31.0 + 50.0 * index as f32,
-        29.0,
+        (w / 2.0).floor() - 11.0 + 50.0 * index as f32,
+        37.0,
         18.0,
         18.0,
     )

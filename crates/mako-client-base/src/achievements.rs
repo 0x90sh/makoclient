@@ -60,7 +60,7 @@ impl Map {
 
     pub fn done(size: (f32, f32)) -> Rect {
         let (x, y) = origin(size);
-        Rect::new(x + 154.0, y + 175.0, 80.0, BUTTON_H)
+        Rect::new(x + 152.0, y + 175.0, 80.0, BUTTON_H)
     }
 
     pub fn draw(

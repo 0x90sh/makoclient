@@ -314,6 +314,7 @@ impl OptionsMenu {
             slot: VIDEO_ROW,
             rows: VIDEO.len().div_ceil(2),
             bar_x: (w / 2.0).floor() + 156.0,
+            lead: 0.0,
         }
     }
 
@@ -324,6 +325,7 @@ impl OptionsMenu {
             slot: KEY_ROW,
             rows: self.entries.len(),
             bar_x: (w / 2.0).floor() + 139.0,
+            lead: 0.0,
         }
     }
 
@@ -334,6 +336,7 @@ impl OptionsMenu {
             slot: 18.0,
             rows: self.languages.len(),
             bar_x: w - 6.0,
+            lead: 0.0,
         }
     }
 
