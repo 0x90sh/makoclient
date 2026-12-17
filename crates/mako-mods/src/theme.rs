@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 use std::io::{Cursor, Read, Write};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use base64::Engine as _;
 use serde_json::{Map, Value};
@@ -547,12 +547,14 @@ impl Theme {
 }
 
 /// Where a bundle's archive lives. A theme loaded from disk stays there and
-/// each asset is read (and checked against its hash) when it is used, so a
-/// theme with a large video does not sit in memory.
+/// each asset is read (and checked against its hash) when it is used, from
+/// the file handle opened at load, so a theme with a large video does not sit
+/// in memory.
 #[derive(Debug, Clone)]
 enum Archive {
     Memory(Vec<u8>),
-    File(PathBuf),
+    /// Opened once at load: a file renamed over it later does not change what the hashes were read from.
+    File(std::sync::Arc<std::sync::Mutex<std::fs::File>>),
 }
 
 #[derive(Debug, Clone)]
@@ -580,10 +582,10 @@ impl ThemeBundle {
         if file.metadata()?.len() > MAX_FILE_BYTES {
             return Err(ThemeError::FileTooLarge);
         }
-        let (theme, hashes) = Self::check(std::io::BufReader::new(file))?;
+        let (theme, hashes) = Self::check(std::io::BufReader::new(&file))?;
         Ok(Self {
             theme,
-            archive: Archive::File(path.to_path_buf()),
+            archive: Archive::File(std::sync::Arc::new(std::sync::Mutex::new(file))),
             hashes,
         })
     }
@@ -665,11 +667,10 @@ impl ThemeBundle {
             Archive::Memory(archive) => {
                 read_asset(Cursor::new(archive.as_slice()), name, kind.max_bytes())?
             }
-            Archive::File(path) => read_asset(
-                std::io::BufReader::new(std::fs::File::open(path)?),
-                name,
-                kind.max_bytes(),
-            )?,
+            Archive::File(file) => {
+                let mut file = file.lock().unwrap_or_else(|e| e.into_inner());
+                read_asset(std::io::BufReader::new(&mut *file), name, kind.max_bytes())?
+            }
         };
         if sha256_hex(&bytes) != *expected {
             return Err(ThemeError::AssetHashMismatch(name.to_string()));
@@ -1213,8 +1214,26 @@ mod tests {
             bundle.asset("bg.png"),
             Err(ThemeError::AssetHashMismatch(_))
         ));
-        std::fs::remove_file(&path).unwrap();
-        assert!(bundle.asset("bg.png").is_err());
+    }
+
+    #[test]
+    fn a_file_renamed_over_a_loaded_bundle_does_not_lose_its_pictures() {
+        let theme = launcher_theme();
+        let assets = launcher_assets();
+        let path = tempfile_dir().join("renamed-over.makotheme");
+        std::fs::write(&path, theme.to_file_bytes_with_assets(&assets).unwrap()).unwrap();
+        let bundle = ThemeBundle::load_file(&path).unwrap();
+        let mut changed = assets.clone();
+        changed.insert(
+            "bg.png".into(),
+            crate::picture_meta::fixtures::clean_png(b"saved later"),
+        );
+        let next = path.with_extension("tmp");
+        std::fs::write(&next, theme.to_file_bytes_with_assets(&changed).unwrap()).unwrap();
+        std::fs::rename(&next, &path).unwrap();
+        for (name, asset) in &assets {
+            assert_eq!(&bundle.asset(name).unwrap(), asset);
+        }
     }
 
     #[test]
