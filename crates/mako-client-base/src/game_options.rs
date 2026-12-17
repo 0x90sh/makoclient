@@ -1507,11 +1507,11 @@ mod tests {
     #[test]
     fn last_server_round_trips() {
         let options = GameOptions {
-            last_server: "play.example.com_25566".into(),
+            last_server: "play.example.com:25566".into(),
             ..GameOptions::default()
         };
         let text = options.to_text();
-        assert!(text.contains("lastServer:play.example.com_25566\n"));
+        assert!(text.contains("lastServer:play.example.com:25566\n"));
         assert_eq!(GameOptions::parse(&text).last_server, options.last_server);
         assert_eq!(GameOptions::parse("fov:80\n").last_server, "");
     }
