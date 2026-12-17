@@ -1304,10 +1304,10 @@ pub fn fixture(app: &AppWindow, name: &str) -> Result<()> {
             preferences.start_server = Some("hills.example.org".into());
             0
         }
-        "performance" => 1,
+        "performance" => 0,
         "api" => {
             preferences.graphics_api = GraphicsApi::offered().first().copied();
-            1
+            0
         }
         "privacy" => 2,
         "privacy-off" => {
@@ -1326,7 +1326,7 @@ pub fn fixture(app: &AppWindow, name: &str) -> Result<()> {
         | "studio-other" | "studio-window" | "studio-frame" => {
             preferences.launcher_theme = Some("sakura-garden.makotheme".into());
             preferences.light_launcher = name == "appearance-light";
-            6
+            1
         }
         "saved" => {
             state.set_feedback_tone(TONE_SAVED);

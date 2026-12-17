@@ -269,7 +269,14 @@ component InfoTip inherits Rectangle {
         changed has-hover => {
             if self.has-hover {
                 root.show-tip();
-            } else if !root.pinned {
+            } else if !root.pinned && !self.has-focus {
+                root.hide-tip();
+            }
+        }
+        changed has-focus => {
+            if self.has-focus {
+                root.show-tip();
+            } else if !root.pinned && !self.has-hover {
                 root.hide-tip();
             }
         }
@@ -1113,7 +1120,7 @@ component MenuItem inherits Rectangle {
 export component SettingsPage inherits Rectangle {
     property <bool> data-open;
     // The menu from top to bottom, as section numbers, for the arrow keys.
-    property <[int]> menu-order: [0, 1, 6, 2, 3, 4, 5];
+    property <[int]> menu-order: [0, 1, 2, 3, 4, 5];
     // The menu row the arrow keys just moved to, or -1.
     property <int> menu-focus: -1;
 
@@ -1193,7 +1200,7 @@ export component SettingsPage inherits Rectangle {
                     accessible-label: "Settings sections";
 
                     MenuItem {
-                        label: "Game";
+                        label: "Play";
                         icon: "M6 8h12a4 4 0 0 1 4 4v1a3 3 0 0 1-5.4 1.8L15.5 13h-7l-1.1 1.8A3 3 0 0 1 2 13v-1a4 4 0 0 1 4-4zM8 10v2M7 11h2M16 11h.01M18 10h.01";
                         active: SettingsState.section == 0;
                         wanted: root.menu-focus == 0;
@@ -1202,8 +1209,8 @@ export component SettingsPage inherits Rectangle {
                         taken => { root.menu-focus = -1; }
                     }
                     MenuItem {
-                        label: "Performance";
-                        icon: "M13 2 4 14h7l-1 8 9-12h-7Z";
+                        label: "Appearance";
+                        icon: "M12 3a9 9 0 1 0 0 18c1.5 0 2-1 1.5-2-.6-1.2.2-2.5 1.6-2.5H17a4 4 0 0 0 4-4c0-5-4-9.5-9-9.5zM7.5 11h.01M10 7.5h.01M14.5 7.5h.01";
                         active: SettingsState.section == 1;
                         wanted: root.menu-focus == 1;
                         clicked => { SettingsState.section = 1; }
@@ -1211,48 +1218,39 @@ export component SettingsPage inherits Rectangle {
                         taken => { root.menu-focus = -1; }
                     }
                     MenuItem {
-                        label: "Appearance";
-                        icon: "M12 3a9 9 0 1 0 0 18c1.5 0 2-1 1.5-2-.6-1.2.2-2.5 1.6-2.5H17a4 4 0 0 0 4-4c0-5-4-9.5-9-9.5zM7.5 11h.01M10 7.5h.01M14.5 7.5h.01";
-                        active: SettingsState.section == 6;
-                        wanted: root.menu-focus == 2;
-                        clicked => { SettingsState.section = 6; }
-                        step(delta) => { root.menu-step(2, delta); }
-                        taken => { root.menu-focus = -1; }
-                    }
-                    MenuItem {
                         label: "Privacy";
                         icon: "M12 3 5 6v5c0 4.5 3 8 7 10 4-2 7-5.5 7-10V6Z";
                         active: SettingsState.section == 2;
-                        wanted: root.menu-focus == 3;
+                        wanted: root.menu-focus == 2;
                         clicked => { SettingsState.section = 2; }
-                        step(delta) => { root.menu-step(3, delta); }
+                        step(delta) => { root.menu-step(2, delta); }
                         taken => { root.menu-focus = -1; }
                     }
                     MenuItem {
                         label: "Updates";
                         icon: "M12 3v12m-5-5 5 5 5-5M4 21h16";
                         active: SettingsState.section == 3;
-                        wanted: root.menu-focus == 4;
+                        wanted: root.menu-focus == 3;
                         clicked => { SettingsState.section = 3; }
-                        step(delta) => { root.menu-step(4, delta); }
+                        step(delta) => { root.menu-step(3, delta); }
                         taken => { root.menu-focus = -1; }
                     }
                     MenuItem {
                         label: "Import";
                         icon: "M4 8h13m-4-4 4 4-4 4M20 16H7m4-4-4 4 4 4";
                         active: SettingsState.section == 4;
-                        wanted: root.menu-focus == 5;
+                        wanted: root.menu-focus == 4;
                         clicked => { SettingsState.section = 4; }
-                        step(delta) => { root.menu-step(5, delta); }
+                        step(delta) => { root.menu-step(4, delta); }
                         taken => { root.menu-focus = -1; }
                     }
                     MenuItem {
                         label: "About";
                         icon: "M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0M12 11v6M12 7h.01";
                         active: SettingsState.section == 5;
-                        wanted: root.menu-focus == 6;
+                        wanted: root.menu-focus == 5;
                         clicked => { SettingsState.section = 5; }
-                        step(delta) => { root.menu-step(6, delta); }
+                        step(delta) => { root.menu-step(5, delta); }
                         taken => { root.menu-focus = -1; }
                     }
                 }
@@ -1268,30 +1266,13 @@ export component SettingsPage inherits Rectangle {
                     spacing: 1.5 * Theme.rem;
 
                     if SettingsState.section == 0: Section {
-                        title: "Game";
+                        title: "Play";
 
-                        if SettingsState.dev-build: Row {
-                            first: true;
-                            name: "Player name";
-                            tip: "Your name on offline servers. 3 to 16 letters, numbers or underscores.";
-
-                            NameField {
-                                text <=> SettingsState.player-name;
-                                invalid: SettingsState.name-invalid;
-                                submitted(name) => { SettingsState.name-submitted(name); }
-                            }
-                        }
-                        if SettingsState.dev-build: ToggleRow {
-                            name: "Checker textures";
-                            tip: "Test textures instead of the Minecraft ones.";
-                            checked: SettingsState.checker;
-                            toggled(on) => { SettingsState.checker-toggled(on); }
-                        }
                         // Only with a saved server: with none, Title screen is the one choice.
                         if SettingsState.start-labels.length > 1: Row {
-                            first: !SettingsState.dev-build;
+                            first: true;
                             name: "Start in";
-                            tip: "Choose where the PLAY button takes you: the main menu, or straight into a saved server.";
+                            tip: "Where the PLAY button takes you: the main menu, or straight into a saved server.";
 
                             Choice {
                                 options: SettingsState.start-labels;
@@ -1300,7 +1281,7 @@ export component SettingsPage inherits Rectangle {
                             }
                         }
                         Row {
-                            first: !SettingsState.dev-build && SettingsState.start-labels.length <= 1;
+                            first: SettingsState.start-labels.length <= 1;
                             name: "Launcher while playing";
                             tip: "Hide closes the launcher window while the game runs and brings it back when the game closes. Keep open leaves it on screen.";
 
@@ -1312,19 +1293,13 @@ export component SettingsPage inherits Rectangle {
                         }
                         ToggleRow {
                             name: "Vertical sync";
-                            tip: "Locks the frame rate to your monitor refresh rate. This stops screen tearing and saves power, but caps your FPS and can add a little input delay. Turn it off for the highest FPS.";
+                            tip: "Locks the frame rate to your monitor refresh rate. It stops tearing and saves power, but caps FPS and can add a little input delay.";
                             checked: SettingsState.vsync;
                             toggled(on) => { SettingsState.vsync-toggled(on); }
                         }
-                    }
-
-                    if SettingsState.section == 1: Section {
-                        title: "Performance";
-
                         Row {
-                            first: true;
                             name: "Optimize for your PC";
-                            tip: "Runs a short test of each graphics API on this computer. It keeps the fastest one and picks matching settings. It takes about 30 seconds. You can undo it afterwards.";
+                            tip: "Tests each graphics API (about 30 seconds), keeps the fastest and picks matching settings. You can undo it.";
 
                             HorizontalLayout {
                                 spacing: 0.75 * Theme.rem;
@@ -1360,7 +1335,7 @@ export component SettingsPage inherits Rectangle {
                         }
                     }
 
-                    if SettingsState.section == 6: Section {
+                    if SettingsState.section == 1: Section {
                         title: "Appearance";
 
                         Row {
@@ -1398,18 +1373,18 @@ export component SettingsPage inherits Rectangle {
                         }
                         if ThemeArt.has-video: Row {
                             name: "Video background";
+                            tip: "Plays only in the game. The launcher shows the theme's colours.";
 
                             Text {
-                                text: "Plays only in the game. The launcher shows the theme's colours.";
+                                text: "In game only";
                                 color: Theme.muted;
                                 font-size: 0.8125 * Theme.rem;
                                 horizontal-alignment: right;
-                                overflow: elide;
                             }
                         }
                         Row {
                             name: "Add a theme";
-                            tip: "Choose a .makotheme file with Browse, type its path (for example ~/Downloads/sakura.makotheme) or paste a MAKO1. share code and press Enter or Import. The theme is added to the list and shown.";
+                            tip: "Browse for a .makotheme file, type its path or paste a MAKO1. code, then press Enter or Import.";
 
                             HorizontalLayout {
                                 spacing: 0.75 * Theme.rem;
@@ -1440,7 +1415,7 @@ export component SettingsPage inherits Rectangle {
                         }
                         ToggleRow {
                             name: "Match game theme";
-                            tip: "The launcher colours follow the menu theme and accent colour you use in the game. It updates when the game closes. Pictures and sounds still come from the theme chosen above.";
+                            tip: "Launcher colours follow your in-game menu theme and accent. Updates when the game closes.";
                             checked: SettingsState.match-game-theme;
                             toggled(on) => { SettingsState.match-game-toggled(on); }
                         }
@@ -1459,13 +1434,13 @@ export component SettingsPage inherits Rectangle {
                         }
                     }
 
-                    if SettingsState.section == 6: Section {
+                    if SettingsState.section == 1: Section {
                         title: "Make a theme";
 
                         Row {
                             first: true;
                             name: "Theme Studio";
-                            tip: "Pick a background picture and you have a theme. Add a figure, a logo, colours and a button style if you like, with a live preview. Saved as a .makotheme that the game can use too.";
+                            tip: "Make a theme from a background picture. Add a figure, logo, colours and buttons. Saved as a .makotheme the game can use too.";
 
                             DialogButton {
                                 label: "Open Theme Studio";
@@ -1484,19 +1459,19 @@ export component SettingsPage inherits Rectangle {
                             ToggleRow {
                                 first: true;
                                 name: "Crash reports";
-                                tip: "When the game crashes, the error text, game version, system and graphics card are sent to us. Your name, account and IP address are not sent. It is on by default.";
+                                tip: "On a crash: error text, game version, system and graphics card. Never your name, account or IP address. On by default.";
                                 checked: SettingsState.crash-reports;
                                 toggled(on) => { SettingsState.crash-reports-toggled(on); }
                             }
                             ToggleRow {
                                 name: "Count me as a player";
-                                tip: "Once a day the game sends its version, system and the date, and how many minutes you played on your last day. While the game is open it also says so every 5 minutes, with a random number that is new each time you start it, for the \"playing now\" count. There is no lasting ID, so your days cannot be linked. Your name, account and IP address are not sent. It is on by default.";
+                                tip: "Once a day: version, system, date and minutes played. While the game is open, a random number that changes each start counts you as playing now. No lasting ID, name, account or IP address. On by default.";
                                 checked: SettingsState.daily-count;
                                 toggled(on) => { SettingsState.daily-count-toggled(on); }
                             }
                             ToggleRow {
                                 name: "Usage statistics";
-                                tip: "Sends game version, system, graphics card, FPS, play time and benchmark results with a random install ID. It never sends your name, account, servers or chat. It stays off until you allow it.";
+                                tip: "Version, system, graphics card, FPS, play time and benchmarks with a random install ID. Never your name, account, servers or chat. Off until you allow it.";
                                 checked: SettingsState.analytics;
                                 toggled(on) => { SettingsState.analytics-toggled(on); }
                             }
@@ -1568,13 +1543,13 @@ export component SettingsPage inherits Rectangle {
                         ToggleRow {
                             first: true;
                             name: "Automatic updates";
-                            tip: "Checks for a new launcher and game version in the background. It installs the update when the game is closed. Turn it off to update only when you press Check for updates.";
+                            tip: "Installs updates in the background when the game is closed. Off: update only with Check for updates.";
                             checked: SettingsState.auto-update;
                             toggled(on) => { SettingsState.auto-update-toggled(on); }
                         }
                         Row {
                             name: "Update channel";
-                            tip: "Stable gets releases that are already tested. Experimental gets new features first, but may have more bugs. Switching never installs an older version.";
+                            tip: "Stable is tested. Experimental gets features first but may have bugs. Never installs an older version.";
 
                             Segmented {
                                 options: ["Stable", "Experimental"];
@@ -1635,12 +1610,6 @@ export component SettingsPage inherits Rectangle {
                                 alignment: center;
 
                                 ImportList { }
-                                Text {
-                                    text: "One click. Your current settings are backed up first. Choose items and see past imports in the game: Mods → Settings → Import.";
-                                    color: Theme.muted;
-                                    font-size: 0.75 * Theme.rem;
-                                    wrap: word-wrap;
-                                }
                             }
                         }
                     }
@@ -1664,6 +1633,28 @@ export component SettingsPage inherits Rectangle {
                                 color: Theme.muted;
                                 font-size: 0.8125 * Theme.rem;
                             }
+                        }
+                    }
+
+                    if SettingsState.dev-build && SettingsState.section == 5: Section {
+                        title: "Developer";
+
+                        Row {
+                            first: true;
+                            name: "Player name";
+                            tip: "Your name on offline servers. 3 to 16 letters, numbers or underscores.";
+
+                            NameField {
+                                text <=> SettingsState.player-name;
+                                invalid: SettingsState.name-invalid;
+                                submitted(name) => { SettingsState.name-submitted(name); }
+                            }
+                        }
+                        ToggleRow {
+                            name: "Checker textures";
+                            tip: "Test textures instead of the Minecraft ones.";
+                            checked: SettingsState.checker;
+                            toggled(on) => { SettingsState.checker-toggled(on); }
                         }
                     }
                 }

@@ -119,8 +119,12 @@ fn exit_message(snapshot: &Snapshot) -> Option<String> {
         });
     }
     (!snapshot.client_available).then(|| {
-        "Game executable not found. Built from source? Run: cargo build --release -p mako-client"
-            .to_owned()
+        if mako_launcher_core::account::DEV_BUILD {
+            "Game executable not found. Built from source? Run: cargo build --release -p mako-client"
+                .to_owned()
+        } else {
+            "The game files are missing. Reinstall Mako Client from makoclient.com/download.".to_owned()
+        }
     })
 }
 
