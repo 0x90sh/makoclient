@@ -63,6 +63,44 @@ impl Press {
     }
 }
 
+/// A pointer step the screenshot mode takes after the keys: move to a place, or click there, in logical pixels.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Pointer {
+    Move(f32, f32),
+    Click(f32, f32),
+}
+
+impl Pointer {
+    /// `move:X:Y` or `click:X:Y`.
+    pub fn from_name(name: &str) -> Option<Self> {
+        let mut parts = name.split(':');
+        let kind = parts.next()?;
+        let x: f32 = parts.next()?.parse().ok()?;
+        let y: f32 = parts.next()?.parse().ok()?;
+        if parts.next().is_some() {
+            return None;
+        }
+        match kind {
+            "move" => Some(Self::Move(x, y)),
+            "click" => Some(Self::Click(x, y)),
+            _ => None,
+        }
+    }
+
+    fn send(self, window: &MinimalSoftwareWindow) {
+        use slint::LogicalPosition;
+        use slint::platform::PointerEventButton;
+        let (Self::Move(x, y) | Self::Click(x, y)) = self;
+        let position = LogicalPosition::new(x, y);
+        window.dispatch_event(WindowEvent::PointerMoved { position });
+        if let Self::Click(..) = self {
+            let button = PointerEventButton::Left;
+            window.dispatch_event(WindowEvent::PointerPressed { position, button });
+            window.dispatch_event(WindowEvent::PointerReleased { position, button });
+        }
+    }
+}
+
 /// Draws the page at `width` x `height` logical pixels and saves it. `scale` is the display scale, so the picture is
 /// `width * scale` by `height * scale` pixels, as on a desktop set to that scale.
 pub fn run(args: &crate::ScreenshotArgs) -> Result<()> {
@@ -75,6 +113,7 @@ pub fn run(args: &crate::ScreenshotArgs) -> Result<()> {
         scale,
         background,
         keys,
+        pointer,
     } = args;
     let (out, page, state, scale, background) = (
         out.as_path(),
@@ -124,6 +163,11 @@ pub fn run(args: &crate::ScreenshotArgs) -> Result<()> {
         let text = key.text();
         window.dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
         window.dispatch_event(WindowEvent::KeyReleased { text });
+        slint::platform::update_timers_and_animations();
+        slint::platform::update_timers_and_animations();
+    }
+    for step in pointer {
+        step.send(&window);
         slint::platform::update_timers_and_animations();
         slint::platform::update_timers_and_animations();
     }

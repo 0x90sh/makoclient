@@ -92,6 +92,7 @@ pub fn run(theme: Option<PathBuf>) -> Result<()> {
         .unwrap_or_default();
     let look = appearance::attach(&app, &folders.config, &preferences);
     let studio = pages::attach_studio(&app, state, look);
+    pages::studio_demo(&app);
     let settings = app.global::<SettingsState>();
     settings.set_studio_open(true);
     match theme {

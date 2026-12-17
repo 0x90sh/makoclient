@@ -8,6 +8,7 @@ mod launcher;
 mod pages;
 mod picture_clean;
 mod release_notes;
+mod rows;
 mod screenshot;
 mod studio_window;
 mod theme_art;
@@ -44,6 +45,8 @@ struct ScreenshotArgs {
     background: Option<String>,
     /// Keys pressed before the picture is taken (`--tab N`, `--keys tab,down,return`).
     keys: Vec<screenshot::Press>,
+    /// Pointer moves and clicks after the keys (`--pointer move:600:300,click:600:300`).
+    pointer: Vec<screenshot::Pointer>,
 }
 
 fn main() -> Result<()> {
@@ -130,6 +133,7 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Option<Screensho
     let mut scale = 1.0;
     let mut background = None;
     let mut keys = Vec::new();
+    let mut pointer = Vec::new();
     while let Some(arg) = args.next() {
         let mut value = || args.next().with_context(|| format!("{arg} needs a value"));
         match arg.as_str() {
@@ -159,6 +163,13 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Option<Screensho
                     );
                 }
             }
+            "--pointer" => {
+                for step in value()?.split(',') {
+                    pointer.push(screenshot::Pointer::from_name(step).with_context(|| {
+                        format!("pointer step {step} is not move:X:Y or click:X:Y")
+                    })?);
+                }
+            }
             _ => bail!("unknown argument {arg}"),
         }
     }
@@ -171,6 +182,7 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Option<Screensho
         scale,
         background,
         keys,
+        pointer,
     }))
 }
 
@@ -226,6 +238,8 @@ mod tests {
             "2",
             "--keys",
             "down,shift-tab,return",
+            "--pointer",
+            "move:10:20,click:30.5:40",
         ]);
         let Ok(Some(parsed)) = parsed else {
             panic!("screenshot arguments were not parsed");
@@ -246,6 +260,13 @@ mod tests {
                 Press::Return
             ]
         );
+        assert_eq!(
+            parsed.pointer,
+            [
+                screenshot::Pointer::Move(10.0, 20.0),
+                screenshot::Pointer::Click(30.5, 40.0)
+            ]
+        );
     }
 
     #[test]
@@ -259,5 +280,7 @@ mod tests {
         assert!(args(&["--other"]).is_err());
         assert!(args(&["--tab", "x"]).is_err());
         assert!(args(&["--keys", "tab,jump"]).is_err());
+        assert!(args(&["--pointer", "jump:1:2"]).is_err());
+        assert!(args(&["--pointer", "move:1"]).is_err());
     }
 }
