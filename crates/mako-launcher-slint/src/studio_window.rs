@@ -81,8 +81,17 @@ fn write_request(config: &Path, theme: Option<&Path>) -> std::io::Result<()> {
 /// opens that theme. The file is removed, so a request is answered once.
 fn take_request(config: &Path) -> Option<Option<PathBuf>> {
     let file = config.join(REQUEST_FILE);
-    let text = std::fs::read_to_string(&file).ok()?;
-    let _ = std::fs::remove_file(&file);
+    // Renamed first: a request written while this one is read lands in a fresh file, not in the one removed.
+    static TAKEN: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let taken = config.join(format!(
+        ".{REQUEST_FILE}.taken-{}-{}",
+        std::process::id(),
+        TAKEN.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    ));
+    std::fs::rename(&file, &taken).ok()?;
+    let text = std::fs::read_to_string(&taken);
+    let _ = std::fs::remove_file(&taken);
+    let text = text.ok()?;
     let path = PathBuf::from(text.trim());
     let theme = (!text.trim().is_empty() && path.extension().is_some_and(|ext| ext == "makotheme"))
         .then_some(path)

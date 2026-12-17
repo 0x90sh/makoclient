@@ -57,6 +57,8 @@ export component DialogButton inherits Rectangle {
     in property <string> label;
     in property <bool> accent;
     in property <bool> enabled: true;
+    /// The pointer is over it, for a parent that tracks where the pointer is.
+    out property <bool> over: touch.has-hover || touch.pressed;
     callback clicked;
     height: 2.5 * Theme.rem;
     width: text.preferred-width + 2.5 * Theme.rem;

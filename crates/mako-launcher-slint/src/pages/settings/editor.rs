@@ -622,6 +622,16 @@ impl History {
         self.future.clear();
     }
 
+    /// A settled edit that changed nothing still ends a run of quick edits, so the next edit is a step of its own.
+    pub fn end_run(&mut self, current: &Draft) {
+        if let Some(run) = self.run.take()
+            && run != *current
+        {
+            self.past.push(run);
+            self.future.clear();
+        }
+    }
+
     /// The draft before `current`, which redo then brings back.
     pub fn undo(&mut self, current: Draft) -> Option<Draft> {
         self.settle();
@@ -847,8 +857,10 @@ pub fn copied_path(text: &str) -> Option<String> {
     };
     // `file:///home/a.png` or `file://localhost/home/a.png`; on Windows `file:///C:/a.png`.
     let path = uri.strip_prefix("localhost").unwrap_or(uri);
-    let path = if path.get(2..3) == Some(":") {
-        &path[1..]
+    // `/C:/a.png`: the slash before a drive letter goes. Checked on bytes, so a multi-byte first character is safe.
+    let drive = matches!(path.as_bytes(), [b'/', letter, b':', ..] if letter.is_ascii_alphabetic());
+    let path = if drive {
+        path.strip_prefix('/').unwrap_or(path)
     } else {
         path
     };
@@ -1540,6 +1552,9 @@ mod tests {
         assert_eq!(copied_path("hello there"), None);
         assert_eq!(copied_path("https://example.com/a.png"), None);
         assert_eq!(copied_path(""), None);
+        // A multi-byte first character after `file://` must not panic.
+        assert_eq!(copied_path("file://é:/x"), None);
+        assert!(copied_path("file:///é:/x").is_some());
     }
 
     #[test]

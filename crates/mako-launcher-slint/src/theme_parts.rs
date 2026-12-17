@@ -53,6 +53,33 @@ fn with_opacity(rgb: u32, opacity: Option<f32>) -> Color {
     Color::from_argb_u8(alpha, (rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8)
 }
 
+/// The window colour a part's colour is blended over, when no picture decides.
+const BEHIND: u32 = 0x111317;
+
+/// Which text a part's own colour needs: 0 leaves it to the picture or the normal look, 1 light, 2 dark, whichever
+/// has more contrast with the colour (blended over the window colour). A mostly clear colour (under half
+/// opaque) leaves the picture behind it to decide.
+fn ink_for(bg: Option<u32>, opacity: Option<f32>) -> i32 {
+    let Some(bg) = bg else { return 0 };
+    let alpha = opacity.unwrap_or(1.0).clamp(0.0, 1.0);
+    if alpha < 0.5 {
+        return 0;
+    }
+    let mix = |shift: u32| {
+        let over = f32::from((BEHIND >> shift) as u8);
+        let on = f32::from((bg >> shift) as u8);
+        (on * alpha + over * (1.0 - alpha)).round() as u32
+    };
+    let blended = mix(16) << 16 | mix(8) << 8 | mix(0);
+    let lum = crate::contrast::luminance_of(blended);
+    let light = crate::contrast::contrast(
+        lum,
+        crate::contrast::luminance_of(crate::contrast::LIGHT_MUTED),
+    );
+    let dark = crate::contrast::contrast(lum, crate::contrast::luminance_of(0x343e4d));
+    if dark > light { 2 } else { 1 }
+}
+
 fn image(pixels: &Option<Pixels>, to_image: &mut dyn FnMut(Pixels) -> Image) -> (bool, Image) {
     match pixels {
         Some(pixels) => (true, to_image(pixels.clone())),
@@ -88,12 +115,14 @@ pub fn apply(app: &AppWindow, parts: &Parts, to_image: &mut dyn FnMut(Pixels) ->
     let top = &parts.parts.top_bar;
     global.set_has_top_bar_bg(top.bg.is_some());
     global.set_top_bar_bg(with_opacity(top.bg.unwrap_or(0), top.opacity));
+    global.set_top_bar_ink(ink_for(top.bg, top.opacity));
     let (has, picture) = image(&parts.top_bar, to_image);
     global.set_has_top_bar_image(has);
     global.set_top_bar_image(picture);
     let side = &parts.parts.sidebar;
     global.set_has_sidebar_bg(side.bg.is_some());
     global.set_sidebar_bg(with_opacity(side.bg.unwrap_or(0), side.opacity));
+    global.set_sidebar_ink(ink_for(side.bg, side.opacity));
     let (has, picture) = image(&parts.sidebar, to_image);
     global.set_has_sidebar_image(has);
     global.set_sidebar_image(picture);
@@ -189,6 +218,17 @@ mod tests {
             ..LauncherTheme::default()
         };
         assert_eq!(Parts::new(&unknown, |_| None).font, None);
+    }
+
+    #[test]
+    fn a_part_colour_picks_the_text_that_reads_on_it() {
+        assert_eq!(ink_for(None, None), 0);
+        assert_eq!(ink_for(Some(0xf5f0e8), None), 2);
+        assert_eq!(ink_for(Some(0x101820), None), 1);
+        // Mostly clear: the picture behind decides.
+        assert_eq!(ink_for(Some(0xf5f0e8), Some(0.3)), 0);
+        // A light colour at 60 % over the dark window is mid grey: still decided by contrast, never 0.
+        assert_ne!(ink_for(Some(0xf5f0e8), Some(0.6)), 0);
     }
 
     #[test]

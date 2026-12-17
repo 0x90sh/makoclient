@@ -391,12 +391,17 @@ pub fn list_themes(themes_dir: &Path) -> Vec<ThemeEntry> {
 
 fn slug(name: &str) -> String {
     let mut out = String::new();
-    for c in name.chars().flat_map(char::to_lowercase) {
+    // Letters outside ASCII cannot be in a file name here: a short hash of the name keeps "夕焼け" and "朝焼け",
+    // "Léto" and "Leto" apart.
+    let mut dropped = false;
+    let lower: String = name.chars().flat_map(char::to_lowercase).collect();
+    for c in lower.chars() {
         if c.is_ascii_alphanumeric() {
             out.push(c);
         } else if !out.is_empty() && !out.ends_with('-') {
             out.push('-');
         }
+        dropped |= !c.is_ascii() && c.is_alphanumeric();
     }
     let out: String = out
         .trim_end_matches('-')
@@ -404,11 +409,29 @@ fn slug(name: &str) -> String {
         .take(MAX_SLUG_CHARS)
         .collect();
     let out = out.trim_end_matches('-');
-    if out.is_empty() {
-        "theme".into()
+    let base = if out.is_empty() { "theme" } else { out };
+    if dropped {
+        // FNV-1a: stable between runs and versions, unlike the std hasher.
+        let hash = lower.bytes().fold(0x811c_9dc5_u32, |h, b| {
+            (h ^ u32::from(b)).wrapping_mul(0x0100_0193)
+        });
+        format!("{base}-{hash:08x}")
     } else {
-        out.into()
+        base.into()
     }
+}
+
+/// A theme file name for `name` that no installed file uses yet: `sunset.makotheme`, else `sunset-2.makotheme`.
+fn free_id(themes_dir: &Path, name: &str) -> String {
+    let base = slug(name);
+    let id = format!("{base}.{THEME_FILE_EXTENSION}");
+    if !themes_dir.join(&id).exists() {
+        return id;
+    }
+    (2..)
+        .map(|n| format!("{base}-{n}.{THEME_FILE_EXTENSION}"))
+        .find(|id| !themes_dir.join(id).exists())
+        .unwrap_or(id)
 }
 
 /// `~/x` and `~` to the home folder; quotes around a pasted path are dropped.
@@ -792,8 +815,9 @@ impl Appearance {
         write_theme(&self.themes_dir, id, bytes)
     }
 
+    /// Installs a new theme under a file name no other theme uses.
     pub fn install(&self, name: &str, bytes: &[u8]) -> std::io::Result<String> {
-        let id = format!("{}.{THEME_FILE_EXTENSION}", slug(name));
+        let id = free_id(&self.themes_dir, name);
         write_theme(&self.themes_dir, &id, bytes)?;
         Ok(id)
     }
@@ -802,6 +826,7 @@ impl Appearance {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use mako_mods::active_theme::theme_id_valid;
     use mako_mods::{LauncherGradient, LauncherPalette};
 
     const THEME_SLINT: &str = include_str!("../ui/theme.slint");
@@ -813,6 +838,19 @@ mod tests {
             .unwrap_or_else(|| panic!("no default for {name} in theme.slint"))
             + marker.len();
         u32::from_str_radix(&THEME_SLINT[start..start + 6], 16).expect("hex colour")
+    }
+
+    #[test]
+    fn a_new_theme_never_takes_an_existing_file() {
+        let dir = std::env::temp_dir().join(format!("mako-free-id-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        assert_eq!(free_id(&dir, "Sunset"), "sunset.makotheme");
+        fs::write(dir.join("sunset.makotheme"), b"x").unwrap();
+        assert_eq!(free_id(&dir, "Sunset"), "sunset-2.makotheme");
+        fs::write(dir.join("sunset-2.makotheme"), b"x").unwrap();
+        assert_eq!(free_id(&dir, "Sunset"), "sunset-3.makotheme");
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -1027,6 +1065,11 @@ mod tests {
         }
         assert_eq!(slug("Sakura  Garden!"), "sakura-garden");
         assert_eq!(slug("!!!"), "theme");
+        assert_eq!(slug("Leto"), "leto");
+        assert_ne!(slug("夕焼け"), slug("朝焼け"));
+        assert_ne!(slug("Léto"), slug("Leto"));
+        assert_eq!(slug("夕焼け"), slug("夕焼け"));
+        assert!(theme_id_valid(&format!("{}.makotheme", slug("夕焼け"))));
         assert!(slug(&"x".repeat(100)).len() <= MAX_SLUG_CHARS);
     }
 

@@ -20,10 +20,24 @@ enum Press {
     ToggleMaximized,
 }
 
-/// The first press starts a move; a second within `DOUBLE_CLICK` toggles maximised and starts no move.
-fn classify(last: Option<Instant>, now: Instant) -> Press {
+/// Where the window was at a press, in pixels. A real drag moves the window and the system's move takes the
+/// release, so a moved window means the first press was a drag, not half of a double click.
+type Spot = (i32, i32);
+
+/// The window may shift this many pixels between two presses of a double click.
+const SAME_SPOT: i32 = 4;
+
+/// The first press starts a move; a second within `DOUBLE_CLICK`, with the window still where the first press found
+/// it, toggles maximised and starts no move.
+fn classify(last: Option<(Instant, Spot)>, now: Instant, spot: Spot) -> Press {
     match last {
-        Some(last) if now.saturating_duration_since(last) < DOUBLE_CLICK => Press::ToggleMaximized,
+        Some((last, at))
+            if now.saturating_duration_since(last) < DOUBLE_CLICK
+                && (at.0 - spot.0).abs() <= SAME_SPOT
+                && (at.1 - spot.1).abs() <= SAME_SPOT =>
+        {
+            Press::ToggleMaximized
+        }
         _ => Press::Move,
     }
 }
@@ -36,14 +50,16 @@ pub fn init(app: &AppWindow) {
             return;
         };
         let now = Instant::now();
-        match classify(last.get(), now) {
+        let position = app.window().position();
+        let spot = (position.x, position.y);
+        match classify(last.get(), now, spot) {
             Press::ToggleMaximized => {
                 last.set(None);
                 let window = app.window();
                 window.set_maximized(!window.is_maximized());
             }
             Press::Move => {
-                last.set(Some(now));
+                last.set(Some((now, spot)));
                 // Not a winit window (the headless screenshot mode): nothing to move.
                 let _ = app
                     .window()
@@ -60,13 +76,34 @@ mod tests {
     #[test]
     fn a_quick_second_press_toggles_and_a_slow_one_moves() {
         let start = Instant::now();
-        assert_eq!(classify(None, start), Press::Move);
+        assert_eq!(classify(None, start, (0, 0)), Press::Move);
         assert_eq!(
-            classify(Some(start), start + Duration::from_millis(200)),
+            classify(
+                Some((start, (10, 10))),
+                start + Duration::from_millis(200),
+                (10, 10)
+            ),
             Press::ToggleMaximized
         );
         assert_eq!(
-            classify(Some(start), start + Duration::from_secs(1)),
+            classify(
+                Some((start, (10, 10))),
+                start + Duration::from_secs(1),
+                (10, 10)
+            ),
+            Press::Move
+        );
+    }
+
+    #[test]
+    fn a_press_after_a_real_drag_is_not_a_double_click() {
+        let start = Instant::now();
+        assert_eq!(
+            classify(
+                Some((start, (10, 10))),
+                start + Duration::from_millis(200),
+                (300, 120)
+            ),
             Press::Move
         );
     }

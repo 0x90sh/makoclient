@@ -397,7 +397,7 @@ component SplitButton inherits Rectangle {
             x: 1.75 * Theme.rem;
             y: root.play-height / 2 - self.height - 1px;
             text: root.label.to-uppercase();
-            color: !root.enabled && !root.running && !root.starting ? Theme.a(Theme.text, 153) : root.starting ? #d5e6ff : ThemeParts.button-text;
+            color: !root.enabled && !root.running && !root.starting ? Theme.a(Theme.text, 153) : (root.starting || root.running) ? #d5e6ff : ThemeParts.button-text;
             font-family: Theme.brand-font;
             font-size: root.play-height * (root.running || root.starting ? 0.26 : 0.32);
             font-weight: Theme.bold;
