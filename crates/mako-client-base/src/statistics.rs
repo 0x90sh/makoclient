@@ -8,7 +8,7 @@ use mako_world::ItemStack;
 use crate::chat::Translations;
 use crate::font::BitmapFont;
 use crate::items::ItemIcons;
-use crate::stats_data::{ACHIEVEMENTS, GENERAL, ITEM_IDS};
+use crate::stats_data::{ACHIEVEMENTS, CRAFTABLE_IDS, DAMAGEABLE_IDS, GENERAL, ITEM_IDS};
 use crate::widgets::{self, BUTTON_H, List, Rect};
 
 const TOAST_TIME: Duration = Duration::from_secs(3);
@@ -302,7 +302,13 @@ impl Stats {
                         .collect();
                     if let Some((column, ascending)) = self.sort {
                         rows.sort_by_key(|&(id, counts)| {
-                            let value = counts[columns[column]].unwrap_or(-1);
+                            let value = counts[columns[column]].unwrap_or(
+                                if stat_exists(columns[column], *id) {
+                                    0
+                                } else {
+                                    -1
+                                },
+                            );
                             (
                                 if ascending {
                                     i64::from(value)
@@ -327,7 +333,10 @@ impl Stats {
                             hovered_item = Some(stack);
                         }
                         for (index, column) in columns.into_iter().enumerate() {
-                            let value = counts[column].map_or_else(|| "-".into(), grouped);
+                            let value = counts[column].map_or_else(
+                                || if stat_exists(column, id) { "0" } else { "-" }.into(),
+                                grouped,
+                            );
                             let x = header(size, index).x + 18.0 - font.width(&value);
                             font.draw(ui, x, y + 4.0, &value, color);
                         }
@@ -494,6 +503,16 @@ fn mob_stat(key: &str) -> Option<(usize, &str)> {
     }
 }
 
+/// Whether the real client has this statistic (`column`: Depleted, Crafted, Used, Mined) for an item:
+/// it prints `0` for those and `-` for the rest. Every item can be used and every block mined.
+fn stat_exists(column: usize, id: u16) -> bool {
+    match column {
+        0 => DAMAGEABLE_IDS.binary_search(&id).is_ok(),
+        1 => CRAFTABLE_IDS.binary_search(&id).is_ok(),
+        _ => true,
+    }
+}
+
 fn item_visible(tab: Tab, id: u16, counts: &[Option<i32>; 4]) -> bool {
     match tab {
         Tab::Blocks => {
@@ -611,5 +630,17 @@ mod tests {
         }
         assert_eq!(item_stat("stat.mineBlock.minecraft.log"), Some((3, 17)));
         assert_eq!(mob_stat("stat.entityKilledBy.Zombie"), Some((1, "Zombie")));
+    }
+
+    #[test]
+    fn missing_statistics_show_zero_only_where_the_stat_exists() {
+        // Cobblestone (4) cannot be crafted, stone (1) can; a pickaxe (257) is damageable, planks (5) are not.
+        assert!(!stat_exists(1, 4));
+        assert!(stat_exists(1, 1));
+        assert!(stat_exists(0, 257));
+        assert!(!stat_exists(0, 5));
+        assert!(stat_exists(2, 4) && stat_exists(3, 4));
+        assert!(CRAFTABLE_IDS.windows(2).all(|w| w[0] < w[1]));
+        assert!(DAMAGEABLE_IDS.windows(2).all(|w| w[0] < w[1]));
     }
 }

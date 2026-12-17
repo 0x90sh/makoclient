@@ -54,7 +54,7 @@ use mako_world::{
 pub struct Scene<'a> {
     pub name: Option<&'a str>,
     pub cursor: Option<(f32, f32)>,
-    /// `--scroll N`: scrolls the list of an options page by N pixels.
+    /// `--scroll N`: scrolls the list of an options page by N pixels, or a Statistics list by N notches.
     pub scroll: Option<f32>,
     pub skin: Option<&'a Path>,
     pub cape: Option<&'a Path>,
@@ -3827,8 +3827,16 @@ pub fn run(path: &Path, width: u32, height: u32, scene: &Scene) -> Result<()> {
         });
     }
     if let Some(
-        name @ ("pause" | "pause-server" | "achievements" | "achievement-toast" | "statistics"
-        | "statistics-blocks" | "statistics-items" | "statistics-mobs"),
+        name @ ("pause"
+        | "pause-server"
+        | "achievements"
+        | "achievement-toast"
+        | "statistics"
+        | "statistics-blocks"
+        | "statistics-items"
+        | "statistics-mobs"
+        | "statistics-blocks-all"
+        | "statistics-items-all"),
     ) = scene.name
     {
         use crate::hud::Screen;
@@ -3872,18 +3880,36 @@ pub fn run(path: &Path, width: u32, height: u32, scene: &Scene) -> Result<()> {
                 .collect(),
             now,
         );
+        if name.ends_with("-all") {
+            // Every item the table knows, with all four statistics at 1, like `--stat-names` on the fixture server.
+            let mut every = Vec::new();
+            for (item, _) in mako_client_base::stats_data::ITEM_IDS {
+                for kind in ["craftItem", "useItem", "mineBlock", "breakItem"] {
+                    every.push((format!("stat.{kind}.minecraft.{item}"), 1));
+                }
+            }
+            hud.stats.apply(every, now);
+        }
         if name == "achievement-toast" {
             hud.stats
                 .apply(vec![("achievement.buildFurnace".into(), 1)], now);
         }
         match name {
-            "statistics-blocks" => hud.stats.select(Tab::Blocks),
-            "statistics-items" => hud.stats.select(Tab::Items),
+            "statistics-blocks" | "statistics-blocks-all" => hud.stats.select(Tab::Blocks),
+            "statistics-items" | "statistics-items-all" => hud.stats.select(Tab::Items),
             "statistics-mobs" => hud.stats.select(Tab::Mobs),
             _ => {}
         }
         if let Some((x, y)) = scene.cursor {
             hud.set_cursor(x, y);
+        }
+        if let Some(scroll) = scene.scroll {
+            // `--scroll N`: N wheel notches down (10 pixels each).
+            let scale = gui_scale(width, height);
+            hud.stats.scroll(
+                (width as f32 / scale, height as f32 / scale),
+                -(scroll as i32),
+            );
         }
     }
     let menu = options_scene(scene);
