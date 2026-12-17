@@ -577,8 +577,9 @@ mod tests {
 
     #[test]
     fn nudge_fails_cleanly_when_no_colour_reads() {
-        // One background is black and another white: no single colour reads on both at 4.5.
-        assert_eq!(nudge(0x808080, &[0x000000, 0xffffff], BODY), None);
+        // One background is black and another white: the best grey has 4.58:1 on both, so 5:1 cannot be met.
+        assert_eq!(nudge(0x808080, &[0x000000, 0xffffff], 5.0), None);
+        assert!(nudge(0x808080, &[0x000000, 0xffffff], BODY).is_some());
         // Already fine: unchanged.
         assert_eq!(nudge(0xffffff, &[0x000000], BODY), Some(0xffffff));
     }
