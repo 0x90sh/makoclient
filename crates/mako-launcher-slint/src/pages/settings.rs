@@ -813,6 +813,32 @@ pub fn attach(app: &AppWindow, launcher: Handle, appearance: Arc<Appearance>) ->
     Studio(controller)
 }
 
+/// Turns off the Settings page's own controls, for the Theme Studio's preview: they still respond on screen but
+/// save nothing, choose no theme and start nothing. The editor's callbacks stay connected.
+pub fn sandbox(app: &AppWindow) {
+    let state = app.global::<SettingsState>();
+    state.on_name_submitted(|_| {});
+    state.on_checker_toggled(|_| {});
+    state.on_start_picked(|_| {});
+    state.on_keep_open_toggled(|_| {});
+    state.on_vsync_toggled(|_| {});
+    state.on_api_picked(|_| {});
+    state.on_crash_reports_toggled(|_| {});
+    state.on_daily_count_toggled(|_| {});
+    state.on_analytics_toggled(|_| {});
+    state.on_turn_all_off(|| {});
+    state.on_auto_update_toggled(|_| {});
+    state.on_channel_picked(|_| {});
+    state.on_theme_picked(|_| {});
+    state.on_theme_browse(|| {});
+    state.on_light_toggled(|_| {});
+    state.on_match_game_toggled(|_| {});
+    state.on_sound_volume_changed(|_| {});
+    state.on_theme_import(|_| {});
+    state.on_open_studio(|| {});
+    state.on_theme_edit(|| {});
+}
+
 impl Controller {
     /// Reads the preferences and the saved servers and shows them. Runs when the page opens. Feedback of a save
     /// that is still queued is kept.
@@ -1360,7 +1386,7 @@ pub fn fixture(app: &AppWindow, name: &str) -> Result<()> {
         }
         "about" => 5,
         "appearance" | "appearance-light" | "theme-editor" | "studio" | "studio-simple"
-        | "studio-other" | "studio-window" | "studio-frame" => {
+        | "studio-other" | "studio-frame" => {
             preferences.launcher_theme = Some("sakura-garden.makotheme".into());
             preferences.light_launcher = name == "appearance-light";
             6
@@ -1376,8 +1402,12 @@ pub fn fixture(app: &AppWindow, name: &str) -> Result<()> {
             state.set_name_invalid(true);
             0
         }
+        studio if studio.starts_with("studio-window") => {
+            preferences.launcher_theme = Some("sakura-garden.makotheme".into());
+            6
+        }
         other => bail!(
-            "unknown settings state {other}, use one of game, game-no-servers, game-same-names, servers, performance, api, privacy, privacy-off, updates, import, about, appearance, appearance-light, theme-editor, studio, studio-simple, studio-other, studio-window, studio-frame, saved, error"
+            "unknown settings state {other}, use one of game, game-no-servers, game-same-names, servers, performance, api, privacy, privacy-off, updates, import, about, appearance, appearance-light, theme-editor, studio, studio-simple, studio-other, studio-window, studio-window-mods, studio-window-packs, studio-window-servers, studio-window-settings, studio-window-edit, studio-frame, saved, error"
         ),
     };
     state.set_section(section);
@@ -1428,15 +1458,30 @@ pub fn fixture(app: &AppWindow, name: &str) -> Result<()> {
     if name == "error" {
         state.set_name_invalid(true);
     }
-    if name == "studio-other" {
-        state.set_studio_preview(1);
-    }
-    // The pop-out window of `--theme-studio`.
-    if name == "studio-window" {
+    // The pop-out window of `--theme-studio`, with the sample pages its preview shows, on Play or another page,
+    // in edit mode with a part picked (`studio-edit`).
+    if let Some(page) = name.strip_prefix("studio-window") {
         app.set_studio_only(true);
+        super::studio_demo(app);
+        let studio = app.global::<crate::ui::StudioEdit>();
+        let number = match page {
+            "-mods" => 1,
+            "-packs" => 2,
+            "-servers" => 3,
+            "-settings" => 4,
+            _ => 0,
+        };
+        studio.set_preview_page(number);
+        if page == "-edit" {
+            studio.set_edit_mode(true);
+            studio.invoke_show(3);
+        }
+    }
+    if name == "studio-other" {
+        app.global::<crate::ui::StudioEdit>().set_preview_page(4);
     }
     if name == "theme-editor"
-        || name == "studio-window"
+        || name.starts_with("studio-window")
         || name == "studio"
         || name == "studio-simple"
         || name == "studio-other"

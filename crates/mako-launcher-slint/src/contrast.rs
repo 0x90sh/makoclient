@@ -97,6 +97,9 @@ pub fn areas(width: f32, height: f32) -> [Area; 6] {
 thread_local! {
     /// The grid of the picture on the window. UI thread only.
     static SHOWN: RefCell<Option<(Grid, Option<u32>)>> = const { RefCell::new(None) };
+    /// The logical size of the launcher that last reported one (`ThemeArt.resized`): the window, or the Theme
+    /// Studio's preview, which is the launcher at its default size inside the studio's window.
+    static SIZE: std::cell::Cell<Option<(f32, f32)>> = const { std::cell::Cell::new(None) };
 }
 
 /// Sets the picture now on the window (`None`: no picture) and works out the text colours for the window's size.
@@ -109,8 +112,11 @@ pub fn show(app: &AppWindow, grid: Option<Grid>, custom: Option<u32>) {
         let [_, r, g, b] = colour.to_be_bytes();
         art.set_custom_colour(slint::Color::from_rgb_u8(r, g, b));
     }
-    let size = app.window().size().to_logical(app.window().scale_factor());
-    update(app, size.width, size.height);
+    let (width, height) = SIZE.get().unwrap_or_else(|| {
+        let size = app.window().size().to_logical(app.window().scale_factor());
+        (size.width, size.height)
+    });
+    update(app, width, height);
 }
 
 /// Works out the text colours for a window of this logical size.
@@ -162,6 +168,7 @@ pub fn update(app: &AppWindow, width: f32, height: f32) {
 pub fn init(app: &AppWindow) {
     let window = app.as_weak();
     app.global::<ThemeArt>().on_resized(move |width, height| {
+        SIZE.set(Some((width, height)));
         if let Some(app) = window.upgrade() {
             update(&app, width, height);
         }

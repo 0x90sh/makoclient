@@ -160,6 +160,7 @@ pub fn run(theme: Option<PathBuf>) -> Result<()> {
     let studio = pages::attach_studio(&app, state, look);
     // A request left by an earlier launcher click must not open a theme the player no longer asked for.
     let _ = std::fs::remove_file(folders.config.join(REQUEST_FILE));
+    pages::studio_demo(&app);
     let settings = app.global::<SettingsState>();
     settings.set_studio_open(true);
     match theme {
