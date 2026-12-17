@@ -108,7 +108,7 @@ The [movement dev scene](images/movement-blocks-189.png) shows collision boxes a
 
 | Item | Status | Parity | Who |
 | --- | --- | --- | --- |
-| Crosshair | ✅ | visual | |
+| Crosshair: the 16 x 16 icon is blended with the inverse colour (source factor 1 - destination, destination factor 1 - source), so it shows dark on light backgrounds and light on dark ones; side by side with the real client (scenario `c01_crosshair_wool`) both draw it dark on white wool and light on black wool | ✅ | visual | |
 | Hotbar with selected slot (1–9, scroll, held item packet) | ✅ | visual | |
 | Hearts and hunger | ✅ | visual | |
 | Survival HUD extras: armour bar above the hearts (points from the worn armour items), air bubbles with popping bubble while the eye is in water (player metadata 1), poison and wither hearts, hardcore hearts, absorption rows (metadata 17) with shrinking row height, low-health shake, regeneration lift, heart blink after damage (20 ticks) and healing (10 ticks), hunger-effect food icons and hunger shake at zero saturation; riding a living entity replaces the food icons with its hearts (rows of 10, up to 3 rows, from its metadata health and Entity Properties max health); all timing on a 20 Hz tick ([screenshot](images/hud-vitals.png); `--scene hud-vitals`); gaps: not compared with the real client side by side yet | 🟡 | visual, unit tests | |
