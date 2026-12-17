@@ -11,6 +11,7 @@ import { ServersPage } from "pages/servers.slint";
 import { SettingsPage, SettingsState } from "pages/settings.slint";
 import { Pressable } from "pressable.slint";
 import { StudioPart, PickZone, StudioLayers } from "pick.slint";
+import { SafeZone } from "snap.slint";
 
 export enum Page { play, mods, packs, servers, settings }
 
@@ -252,6 +253,9 @@ export component LauncherShell inherits Rectangle {
         PickZone {
             part: StudioPart.top-bar;
         }
+        SafeZone {
+            slot: 0;
+        }
 
         Brand {
             x: root.inline;
@@ -429,6 +433,13 @@ export component LauncherShell inherits Rectangle {
             part: StudioPart.text;
             level: 2;
         }
+        SafeZone {
+            x: version-text.x;
+            y: version-text.y;
+            width: version-text.width;
+            height: version-text.height;
+            slot: 5;
+        }
 
         notice := Shade {
             x: root.width - root.inline - self.width;
@@ -453,6 +464,13 @@ export component LauncherShell inherits Rectangle {
             height: notice.height;
             part: StudioPart.text;
             level: 2;
+        }
+        SafeZone {
+            x: notice.x;
+            y: notice.y;
+            width: notice.width;
+            height: notice.height;
+            slot: 6;
         }
     }
 }

@@ -1,13 +1,24 @@
 import { Theme, ThemeArt } from "theme.slint";
 import { SettingsState } from "pages/settings.slint";
 import { StudioPart, PickZone, StudioEdit, StudioLayers } from "pick.slint";
+import { Snapping } from "snap.slint";
 
 /// A theme's placed figures in the Play hero. Placement and size are fractions of the hero, so they follow it at
 /// every window size, and the hero clips them, so the page below, dialogs and dim layers stay above them. The
 /// launcher and the Theme Studio's preview draw this same layer; in the preview (`editable`) a figure is dragged
-/// to move it and by its corner to resize it.
+/// to move it and by its corner to resize it. A drag snaps to the layer's edges and centre, to the other
+/// figures and to the safe-area zones (`snap.slint`), with a thin guide line for each; Alt drags freely.
 export component FigureLayer inherits Rectangle {
     in property <bool> editable;
+    /// Which scene's safe-area zones count: 0 the launcher, 1 the In game preview.
+    in property <int> scene;
+    /// The preview's scale as the window sees it (1 where the renderer cannot scale).
+    property <float> seen: max(0.25, (corner.absolute-position.x - self.absolute-position.x) / max(1px, root.width));
+    /// The guide lines of the snap in progress, in the layer's own units.
+    property <bool> has-guide-x;
+    property <bool> has-guide-y;
+    property <length> guide-x;
+    property <length> guide-y;
     clip: true;
 
     for figure[i] in ThemeArt.figures: item := Rectangle {
@@ -48,6 +59,12 @@ export component FigureLayer inherits Rectangle {
                 if event.kind == PointerEventKind.down {
                     SettingsState.figure-selected = i;
                     StudioEdit.show(1);
+                    Snapping.dragging = true;
+                }
+                if event.kind == PointerEventKind.up {
+                    Snapping.dragging = false;
+                    root.has-guide-x = false;
+                    root.has-guide-y = false;
                 }
                 if event.kind == PointerEventKind.up && (item.dx != 0 || item.dy != 0) {
                     figure.x = (item.x + item.width / 2) / root.width;
@@ -59,9 +76,37 @@ export component FigureLayer inherits Rectangle {
             }
             moved => {
                 if self.pressed {
-                    // The figure moves under the pointer, so the pointer's place in it stays: add the change.
-                    item.dx += self.mouse-x - self.pressed-x;
-                    item.dy += self.mouse-y - self.pressed-y;
+                    // The figure moves under the pointer, so the pointer's place in it stays: the pointer's way
+                    // since the press is the offset now plus the change.
+                    let want-x = item.dx + self.mouse-x - self.pressed-x;
+                    let want-y = item.dy + self.mouse-y - self.pressed-y;
+                    if Snapping.alt {
+                        root.has-guide-x = false;
+                        root.has-guide-y = false;
+                        item.dx = want-x;
+                        item.dy = want-y;
+                    } else {
+                        let hit = Snapping.snap({
+                            index: i,
+                            scene: root.scene,
+                            x: root.width * figure.x - item.width / 2 + want-x,
+                            y: root.height * figure.y - item.height / 2 + want-y,
+                            width: item.width,
+                            height: item.height,
+                            layer-width: root.width,
+                            layer-height: root.height,
+                            origin-x: root.absolute-position.x,
+                            origin-y: root.absolute-position.y,
+                            seen: root.seen,
+                            reach: 6px / root.seen,
+                        });
+                        root.has-guide-x = hit.has-x;
+                        root.has-guide-y = hit.has-y;
+                        root.guide-x = hit.guide-x;
+                        root.guide-y = hit.guide-y;
+                        item.dx = want-x + hit.dx;
+                        item.dy = want-y + hit.dy;
+                    }
                 }
             }
         }
@@ -99,5 +144,24 @@ export component FigureLayer inherits Rectangle {
             level: 3;
             index: i;
         }
+    }
+
+    // The snap's guide lines across the layer, one pixel wide on screen.
+    if root.has-guide-x: Rectangle {
+        x: root.guide-x - self.width / 2;
+        width: 1px / root.seen;
+        background: Theme.accent-bright;
+    }
+    if root.has-guide-y: Rectangle {
+        y: root.guide-y - self.height / 2;
+        height: 1px / root.seen;
+        background: Theme.accent-bright;
+    }
+
+    corner := Rectangle {
+        x: root.width;
+        y: root.height;
+        width: 0px;
+        height: 0px;
     }
 }
