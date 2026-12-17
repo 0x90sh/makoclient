@@ -5,7 +5,8 @@ import { Pressable, FocusTrap } from "pressable.slint";
 import { DialogButton } from "pages/import.slint";
 import { SettingsState, StudioSlot, StudioFigure, Swatch, Segmented, PathField, LinkButton, NumberSlider, InfoTip } from "pages/settings.slint";
 import { Page, LauncherShell, WindowButton } from "shell.slint";
-import { StudioPart, StudioPick, StudioEdit, StudioLayers, PickRect } from "pick.slint";
+import { StudioPart, StudioPick, StudioEdit, StudioLayers, StudioIssues, PickRect } from "pick.slint";
+import { ContrastChip, ContrastList } from "studio_contrast.slint";
 import { LayersPanel } from "layers.slint";
 import { Snapping } from "snap.slint";
 import { GamePreview } from "game_preview.slint";
@@ -439,6 +440,19 @@ component LivePreview inherits Rectangle {
     }
 
 
+    // Where the preview is, for the marks of the readability check (`StudioPick.preview`).
+    property <length> frame-x: frame.absolute-position.x;
+    property <length> frame-y: frame.absolute-position.y;
+    property <length> frame-w: root.window-width * frame.seen;
+    property <length> frame-h: root.window-height * frame.seen;
+    function place() {
+        StudioPick.preview = { x: root.frame-x, y: root.frame-y, width: root.frame-w, height: root.frame-h };
+    }
+    changed frame-x => { root.place(); }
+    changed frame-y => { root.place(); }
+    changed frame-w => { root.place(); }
+    changed frame-h => { root.place(); }
+
     changed picking => {
         StudioPick.on = root.picking;
         if !root.picking {
@@ -446,6 +460,7 @@ component LivePreview inherits Rectangle {
         }
     }
     init => {
+        root.place();
         StudioPick.on = root.picking;
         Snapping.tracking = true;
         shell.page = root.page-of(StudioEdit.preview-page);
@@ -1434,6 +1449,7 @@ export component ThemeStudio inherits Rectangle {
                             text: "Before is the last saved version, or the default look for a new theme. Drag the divider to compare.";
                         }
                     }
+                    ContrastChip { }
                     Text {
                         horizontal-stretch: 1;
                         text: StudioEdit.edit-mode ? "Click a part to edit it" : "Alt-click a part to edit it";
@@ -1494,6 +1510,11 @@ export component ThemeStudio inherits Rectangle {
                     y: toolbar.y + toolbar.height + 0.75 * Theme.rem;
                     width: parent.width - 2 * root.gutter;
                     height: parent.height - self.y - root.gutter;
+                }
+
+                ContrastList {
+                    x: parent.width - self.width - root.gutter;
+                    y: toolbar.y + toolbar.height + 0.25 * Theme.rem;
                 }
             }
 
