@@ -868,7 +868,10 @@ impl Hud {
             }
         }
         let tint = theme.crosshair.unwrap_or(WHITE);
+        // Vanilla blends the crosshair with (1 - destination, 1 - source): dark on light, light on dark.
+        ui.begin_invert();
         ui.sprite(x, y, 16.0, 16.0, icon(0.0, 0.0, 16.0, 16.0), rgb(tint));
+        ui.end_invert();
     }
 
     fn hotbar(&self, ui: &mut Ui, (w, h): (f32, f32), inventory: &Inventory) {
