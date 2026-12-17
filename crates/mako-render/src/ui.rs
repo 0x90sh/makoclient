@@ -376,7 +376,7 @@ impl Ui {
         radius: f32,
         feather: f32,
     ) {
-        if w <= 0.0 || h <= 0.0 || color[3] <= 0.0 || !(feather >= 0.0) {
+        if w <= 0.0 || h <= 0.0 || color[3] <= 0.0 || !feather.is_finite() || feather < 0.0 {
             return;
         }
         let s = self.scale;
