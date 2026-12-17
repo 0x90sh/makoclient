@@ -4319,7 +4319,7 @@ impl App {
             return 1.0;
         }
         let feet = self.own_position().map(|v| v.floor() as i32);
-        eye_fog_target(self.brightness_at(feet), u32::from(self.view_chunks()))
+        eye_fog_target(self.light_at(feet, false), u32::from(self.view_chunks()))
     }
 
     fn is_burning(&self) -> bool {
@@ -4412,11 +4412,14 @@ impl App {
         let gui = !self.hud.hidden;
         let vignette = if gui && self.game_options.fancy_graphics {
             let [x, y, z] = self.own_position();
-            let light = self.brightness_at([
-                x.floor() as i32,
-                vignette_probe_y(y).floor() as i32,
-                z.floor() as i32,
-            ]);
+            let light = self.light_at(
+                [
+                    x.floor() as i32,
+                    vignette_probe_y(y).floor() as i32,
+                    z.floor() as i32,
+                ],
+                false,
+            );
             self.vignette = vignette_step(self.vignette, light);
             Some(self.vignette)
         } else {
@@ -4469,20 +4472,25 @@ impl App {
         })
     }
 
-    fn brightness_at(&self, [x, y, z]: [i32; 3]) -> f32 {
+    fn brightness_at(&self, pos: [i32; 3]) -> f32 {
+        self.light_at(pos, true)
+    }
+
+    /// Light brightness at a block. The eye fog and the vignette follow it without the night-time sky light reduction: the real
+    /// client's fog stays at full strength under an open night sky.
+    fn light_at(&self, [x, y, z]: [i32; 3], night_dimmed: bool) -> f32 {
         use mako_render::daylight::{celestial_angle, light_brightness, skylight_subtracted};
         let (sky, block) = self.world.entity_light(x, y, z);
         let (sky, ambient) = match self.dimension {
             Dimension::Overworld => {
                 let look = crate::environment::Look::read(&self.mods);
                 let angle = celestial_angle(look.time(self.day.time()));
-                (
-                    sky.saturating_sub(skylight_subtracted(
-                        angle,
-                        look.weather(self.weather.view_combined()),
-                    )),
-                    0.0,
-                )
+                let dim = if night_dimmed {
+                    skylight_subtracted(angle, look.weather(self.weather.view_combined()))
+                } else {
+                    0
+                };
+                (sky.saturating_sub(dim), 0.0)
             }
             Dimension::Nether => (0, 0.1),
             Dimension::End => (0, 0.0),
@@ -5269,7 +5277,11 @@ impl App {
                 }
                 self.hud.stats.open(requested, Instant::now());
                 if action == MenuAction::Achievements {
-                    self.hud.achievements = Default::default();
+                    let session_id = self.options.session.as_ref().map_or_else(
+                        || self.options.name.clone(),
+                        |session| session.uuid.replace('-', ""),
+                    );
+                    self.hud.achievements = mako_client_base::achievements::Map::new(&session_id);
                     self.open_screen(Screen::Achievements);
                 } else {
                     self.open_screen(Screen::Statistics);
