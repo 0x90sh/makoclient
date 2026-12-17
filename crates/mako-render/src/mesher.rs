@@ -528,6 +528,9 @@ pub struct SectionSnapshot {
     pub pos: SectionPos,
     around: [Option<Section>; 27],
     outside: u8,
+    /// Light of the border cells that lie in sections that were never sent, when a block
+    /// above them shades them (see `World::absent_section_sky`).
+    shaded: Option<Box<[u8; PAD_VOLUME]>>,
     biomes: Box<[u8; BIOME_PAD * BIOME_PAD]>,
     pots: Vec<(u16, u8)>,
 }
@@ -563,13 +566,62 @@ pub fn snapshot_section(world: &World, pos: SectionPos) -> Option<SectionSnapsho
     load_biomes(&mut biomes, world, pos);
     let mut pots = Vec::new();
     load_pots(&mut pots, world, pos);
+    let shaded = shaded_border(world, pos, &around);
     Some(SectionSnapshot {
         pos,
         around,
         outside: world.default_sky_light() << 4,
+        shaded,
         biomes,
         pots,
     })
+}
+
+/// The border cells inside absent sections, lit like the real client lights them. `None` when
+/// every absent neighbour is open to the sky (the common case: the air above the terrain).
+fn shaded_border(
+    world: &World,
+    pos: SectionPos,
+    around: &[Option<Section>; 27],
+) -> Option<Box<[u8; PAD_VOLUME]>> {
+    if !world.has_sky_light() {
+        return None;
+    }
+    let side = |a: usize| match a {
+        0 => (0usize, SECTION_SIZE - 1),
+        a if a > SECTION_SIZE => (2, 0),
+        a => (1, a - 1),
+    };
+    let size = SECTION_SIZE as i32;
+    let mut map: Option<Box<[u8; PAD_VOLUME]>> = None;
+    for py in 0..PAD {
+        for pz in 0..PAD {
+            let border_row = py == 0 || py == PAD - 1 || pz == 0 || pz == PAD - 1;
+            let step = if border_row { 1 } else { PAD - 1 };
+            let (sy, _) = side(py);
+            let (sz, _) = side(pz);
+            for px in (0..PAD).step_by(step) {
+                let (sx, _) = side(px);
+                if around[sy * 9 + sz * 3 + sx].is_some() {
+                    continue;
+                }
+                let at = [
+                    pos.x * size + px as i32 - 1,
+                    pos.y * size + py as i32 - 1,
+                    pos.z * size + pz as i32 - 1,
+                ];
+                if let Some(level) = world.absent_section_sky(at[0], at[1], at[2])
+                    && level != world.default_sky_light()
+                {
+                    let map = map.get_or_insert_with(|| {
+                        Box::new([world.default_sky_light() << 4; PAD_VOLUME])
+                    });
+                    map[py * PAD_LAYER + pz * PAD + px] = level << 4;
+                }
+            }
+        }
+    }
+    map
 }
 
 fn load_biomes(out: &mut [u8; BIOME_PAD * BIOME_PAD], world: &World, pos: SectionPos) {
@@ -605,6 +657,7 @@ fn load_padded(
     light: &mut [u8; PAD_VOLUME],
     around: &[Option<Section>; 27],
     outside: u8,
+    shaded: Option<&[u8; PAD_VOLUME]>,
 ) {
     let Some(section) = &around[13] else {
         padded.fill(BlockState::AIR);
@@ -647,7 +700,7 @@ fn load_padded(
                     }
                     None => {
                         padded[i] = BlockState::AIR;
-                        light[i] = outside;
+                        light[i] = shaded.map_or(outside, |map| map[i]);
                     }
                 }
             }
@@ -721,6 +774,7 @@ impl Mesher {
             &mut self.light,
             &snap.around,
             snap.outside,
+            snap.shaded.as_deref(),
         );
         self.tinter.begin(&snap.biomes, snap.pos);
         self.pots.clear();
@@ -2165,6 +2219,32 @@ mod tests {
             }
             w = fresh;
         }
+    }
+
+    #[test]
+    fn the_underside_of_an_island_over_the_void_is_dark() {
+        let mut w = world();
+        for x in 0..16 {
+            for z in 0..16 {
+                w.set_block(x, 32, z, STONE);
+            }
+        }
+        w.compute_light();
+        // Section y 2 (32 to 47) holds the slab on its lowest layer; the section below it was
+        // never sent.
+        let under: Vec<_> = fields(&mesh(&w, 0, 2, 0))
+            .into_iter()
+            .filter(|f| {
+                f.face == 1 && f.y == 0 && (16..=240).contains(&f.x) && (16..=240).contains(&f.z)
+            })
+            .collect();
+        assert!(!under.is_empty());
+        assert!(under.iter().all(|f| f.sky == 0), "{under:?}");
+        let top: Vec<_> = fields(&mesh(&w, 0, 2, 0))
+            .into_iter()
+            .filter(|f| f.face == 0 && f.y == 16)
+            .collect();
+        assert!(top.iter().all(|f| f.sky == 240), "{top:?}");
     }
 
     #[test]
