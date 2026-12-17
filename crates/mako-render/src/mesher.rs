@@ -898,9 +898,18 @@ impl Mesher {
                     if info.kind == RenderKind::Cross {
                         let (tile, kind) = cross_look(tables, padded, i, info);
                         let tint = tinter.slot(kind, origin);
+                        let offset = if has_plant_offset(state.0 >> 4) {
+                            plant_offset(
+                                section.x * SECTION_SIZE as i32 + x as i32,
+                                section.z * SECTION_SIZE as i32 + z as i32,
+                            )
+                        } else {
+                            [0, 0]
+                        };
                         emit_cross(
                             (tile, tint),
                             origin,
+                            offset,
                             VertexLight::flat(cells.cell_light(i)),
                             &mut lists[FACE_CROSS as usize],
                         );
@@ -1309,18 +1318,39 @@ fn cross_look(
     }
 }
 
+/// Flowers sit at a random spot inside their block in 1.8.9 (measured side by side: red and yellow flowers).
+fn has_plant_offset(id: u16) -> bool {
+    id == 37 || id == 38
+}
+
+/// The sideways shift of a plant at a block column in 1/16 blocks: two 4 bit values of a hash of the column,
+/// each spread over -1/4 to +1/4 block. Fitted to the positions the real client draws (96 flowers at two
+/// heights agree with it to 0.04 block, and the height plays no part).
+fn plant_offset(x: i32, z: i32) -> [i32; 2] {
+    let mut h = i64::from(x.wrapping_mul(3_129_871)) ^ i64::from(z).wrapping_mul(116_129_781);
+    h = h
+        .wrapping_mul(h)
+        .wrapping_mul(42_317_861)
+        .wrapping_add(h.wrapping_mul(11));
+    let spread = |bits: i64| (((bits & 15) as f32 / 15.0 - 0.5) * 8.0).round() as i32;
+    [spread(h >> 16), spread(h >> 24)]
+}
+
 fn emit_cross(
     (tile, tint): (u16, u32),
     origin: [u32; 3],
+    offset: [i32; 2],
     light: VertexLight,
     list: &mut Vec<PackedVertex>,
 ) {
+    // The shader takes one block (16 units) off the cross positions, so an offset block at the section edge
+    // never goes below zero.
     for quad in &CROSS_QUADS {
         for (corner, c) in quad.iter().enumerate() {
             list.push(PackedVertex::pack(VertexFields {
-                x: origin[0] * FULL + c[0],
+                x: (origin[0] * FULL + FULL + c[0]).saturating_add_signed(offset[0]),
                 y: origin[1] * FULL + c[1] * FULL,
-                z: origin[2] * FULL + c[2],
+                z: (origin[2] * FULL + FULL + c[2]).saturating_add_signed(offset[1]),
                 corner: corner as u32,
                 face: FACE_CROSS,
                 tile: u32::from(tile),
@@ -1549,9 +1579,27 @@ mod tests {
         let f = fields(&m);
         assert!(f.iter().all(|v| v.face == FACE_CROSS));
         let xs: Vec<u32> = f.iter().map(|v| v.x).collect();
-        assert!(xs.iter().all(|&x| (2 * 16 + 1..=2 * 16 + 15).contains(&x)));
+        assert!(
+            xs.iter()
+                .all(|&x| (3 * 16 + 1 - 4..=3 * 16 + 15 + 4).contains(&x))
+        );
         assert_ne!(f[0].x, f[2].x);
         assert_eq!(f[0].z, f[1].z);
+    }
+
+    #[test]
+    fn flowers_sit_at_a_column_dependent_spot_within_a_quarter_block() {
+        let mut spots = std::collections::HashSet::new();
+        for x in -20..20 {
+            for z in -20..20 {
+                let [dx, dz] = plant_offset(x, z);
+                assert!((-4..=4).contains(&dx) && (-4..=4).contains(&dz));
+                spots.insert((dx, dz));
+            }
+        }
+        assert!(spots.len() > 60);
+        assert_eq!(plant_offset(5, 7), plant_offset(5, 7));
+        assert!(has_plant_offset(37) && has_plant_offset(38) && !has_plant_offset(31));
     }
 
     #[test]

@@ -167,11 +167,13 @@ fn vs_main(in: VertexInput) -> VertexOutput {
         cuv = vec2<f32>(f32((w1 >> 12u) & 0x7Fu), f32((w1 >> 19u) & 0x7Fu)) * (1.0 / 64.0);
         shade_face = (w2 >> 28u) & 7u;
     } else {
-        local = vec3<f32>(
+        // Cross quads carry one extra block on x and z, which leaves room for their random offset.
+        let bias = select(vec3<f32>(0.0), vec3<f32>(16.0, 0.0, 16.0), face == 6u);
+        local = (vec3<f32>(
             f32(w0 & 0x1FFu),
             f32((w0 >> 9u) & 0x1FFu),
             f32((w0 >> 18u) & 0x1FFu),
-        ) * (1.0 / 16.0);
+        ) - bias) * (1.0 / 16.0);
         let corner = (w0 >> 27u) & 3u;
         tile = w1 & 0xFFFu;
         overlay_tile = (w1 >> 12u) & 0xFFFu;
