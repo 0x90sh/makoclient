@@ -96,7 +96,7 @@ pub use player_model::{
 };
 pub use shadows::{ShadowCaster, ShadowRenderer, Shadows};
 pub use tile_mesh::{StaticMesh, TileBuilder, TileVertex};
-pub use ui::{Color, TextStyle, Ui, Weight, mc_factor, rgb, rgba};
+pub use ui::{Color, Particle, TextStyle, Ui, Weight, mc_factor, rgb, rgba};
 pub use vertex::PackedVertex;
 pub use weather::{Bolt, RainColumn, WeatherState};
 pub use world_renderer::{WorldRenderer, WorldStats};

@@ -120,6 +120,21 @@ impl Shown {
             .unwrap_or(if dark { DARK_TEXT } else { LIGHT_TEXT });
         Ink { color, scrim, dark }
     }
+
+    /// As `ink`, but for something that is always drawn in light colours (the brand logo): only the dark
+    /// backing it needs over `area` (`scrim`), never a different colour.
+    pub fn light_ink(&self, width: f32, height: f32, area: Area) -> Ink {
+        let Some(grid) = &self.grid else {
+            return Ink::default();
+        };
+        let light = Some(luminance_of(LIGHT_TEXT));
+        let Pick { dark, scrim, .. } = grid.pick_with(width, height, area, light, 0.0);
+        Ink {
+            color: LIGHT_TEXT,
+            scrim,
+            dark,
+        }
+    }
 }
 
 /// What the game wants: a theme on or off (a file applied in the game, else the launcher's choice), the window
@@ -768,6 +783,22 @@ mod tests {
         let ink = custom.ink(800.0, 450.0, area);
         assert_eq!(ink.color, 0xffffff);
         assert!(ink.scrim > 0.0);
+    }
+
+    #[test]
+    fn the_logo_stays_light_and_gets_a_dark_backing_on_light_pictures() {
+        let area = Area {
+            x: 0.0,
+            y: 0.0,
+            width: 400.0,
+            height: 100.0,
+        };
+        let (light, _) = build(&bundle([250, 250, 245, 255], None), (800, 450), false).unwrap();
+        let ink = light.light_ink(800.0, 450.0, area);
+        assert_eq!((ink.color, ink.dark), (LIGHT_TEXT, false));
+        assert!(ink.scrim > 0.5);
+        let (dark, _) = build(&bundle([15, 15, 20, 255], None), (800, 450), false).unwrap();
+        assert_eq!(dark.light_ink(800.0, 450.0, area).scrim, 0.0);
     }
 
     #[test]
