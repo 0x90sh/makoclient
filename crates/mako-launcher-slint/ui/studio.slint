@@ -5,6 +5,7 @@ import { DialogButton } from "pages/import.slint";
 import { SettingsState, StudioSlot, StudioFigure, Swatch, Segmented, PathField, LinkButton, NumberSlider, InfoTip } from "pages/settings.slint";
 import { Page, LauncherShell, WindowButton } from "shell.slint";
 import { StudioPart, StudioPick, StudioEdit, PickRect } from "pick.slint";
+import { GamePreview } from "game_preview.slint";
 
 /// A labelled row inside a section: the name on the left, the control after it.
 component Field inherits HorizontalLayout {
@@ -1399,15 +1400,33 @@ export component ThemeStudio inherits Rectangle {
                         vertical-alignment: center;
                         overflow: elide;
                     }
+                    Segmented {
+                        options: ["Launcher", "In game"];
+                        current: StudioEdit.in-game ? 1 : 0;
+                        picked(index) => {
+                            StudioPick.clear();
+                            StudioEdit.in-game = index == 1;
+                        }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        InfoTip {
+                            text: "In game: the game's title screen with this theme, drawn from the game's own layout. Minecraft's own pictures are left out. Buttons take the corner radius at half size and the accent on hover.";
+                        }
+                    }
                     Text {
-                        text: round(preview.k * 100) + " %";
+                        // The launcher is shown at its 1180 x 780 default size, the game at 1920 x 1080.
+                        property <length> pw: stage.width - 2 * root.gutter;
+                        property <length> ph: stage.height - toolbar.y - toolbar.height - 0.75 * Theme.rem - root.gutter;
+                        text: round((StudioEdit.in-game ? min(self.pw, self.ph * 16 / 9) / 1920px
+                            : min(1, self.pw / 1180px, self.ph / 780px)) * 100) + " %";
                         color: Theme.muted;
                         font-size: 0.8125 * Theme.rem;
                         vertical-alignment: center;
                     }
                 }
 
-                preview := LivePreview {
+                if !StudioEdit.in-game: LivePreview {
                     x: root.gutter;
                     y: toolbar.y + toolbar.height + 0.75 * Theme.rem;
                     width: parent.width - 2 * root.gutter;
@@ -1415,6 +1434,15 @@ export component ThemeStudio inherits Rectangle {
                     version: root.version;
                     show-servers: root.show-servers;
                     live: root.window-mode;
+                    picking: StudioEdit.edit-mode || root.alt-held;
+                    picked(part) => { StudioEdit.show(root.section-of(part)); }
+                }
+
+                if StudioEdit.in-game: GamePreview {
+                    x: root.gutter;
+                    y: toolbar.y + toolbar.height + 0.75 * Theme.rem;
+                    width: parent.width - 2 * root.gutter;
+                    height: parent.height - self.y - root.gutter;
                     picking: StudioEdit.edit-mode || root.alt-held;
                     picked(part) => { StudioEdit.show(root.section-of(part)); }
                 }
