@@ -409,6 +409,8 @@ pub struct App {
     launcher_look: crate::launcher_look::Loader,
     /// The theme file applied in the game: its name and full path (`Config::theme_file`).
     theme_file_path: Option<(String, Option<std::path::PathBuf>)>,
+    /// The theme load whose in-game colours are in `mods.config.hud_theme` (`launcher_look` generation).
+    hud_theme_generation: u64,
     panorama_loaded: bool,
     fps: u32,
     fps_shown: u32,
@@ -1607,6 +1609,7 @@ impl App {
             wallpaper: crate::wallpaper::Loader::default(),
             launcher_look: crate::launcher_look::Loader::default(),
             theme_file_path: None,
+            hud_theme_generation: 0,
             panorama_loaded: false,
             fps: 0,
             fps_shown: 0,
@@ -2211,6 +2214,7 @@ impl App {
         hud.set_lang(self.lang.clone());
         hud.set_chat_settings(ChatSettings::new(&self.game_options, self.mods.ui.chat));
         hud.local = self.sandbox.is_some();
+        hud.hud_theme = self.mods.config.hud_theme;
         hud
     }
 
@@ -8853,6 +8857,16 @@ impl App {
                 None => {}
             }
             let look = self.launcher_look.shown().cloned();
+            // The theme's in-game colours are copied once per theme load, never looked up per frame.
+            if self.launcher_look.generation() != self.hud_theme_generation {
+                self.hud_theme_generation = self.launcher_look.generation();
+                let colors = look.as_ref().map(|shown| shown.hud).unwrap_or_default();
+                if self.mods.config.hud_theme != colors {
+                    self.mods.config.hud_theme = colors;
+                    self.mods.sync();
+                }
+                self.hud.hud_theme = colors;
+            }
             self.menu
                 .set_launcher_look(look.clone(), self.launcher_look.generation());
             self.mod_menu.set_launcher_look(look);
