@@ -1,6 +1,6 @@
 import { Theme, ThemeArt } from "theme.slint";
 import { SettingsState } from "pages/settings.slint";
-import { StudioPart, PickZone, StudioEdit } from "pick.slint";
+import { StudioPart, PickZone, StudioEdit, StudioLayers } from "pick.slint";
 
 /// A theme's placed figures in the Play hero. Placement and size are fractions of the hero, so they follow it at
 /// every window size, and the hero clips them, so the page below, dialogs and dim layers stay above them. The
@@ -15,7 +15,10 @@ export component FigureLayer inherits Rectangle {
         property <length> dx;
         property <length> dy;
         property <length> grow;
+        property <bool> locked: StudioLayers.has(StudioLayers.locked-figures, i);
         property <bool> chosen: root.editable && SettingsState.figure-selected == i;
+        // A hidden layer is not drawn, and takes no pointer either.
+        visible: !StudioLayers.has(StudioLayers.hidden-figures, i);
         height: max(4px, self.base-height + self.grow);
         width: self.height * figure.image.width / max(1, figure.image.height);
         x: root.width * figure.x - self.width / 2 + self.dx;
@@ -39,7 +42,7 @@ export component FigureLayer inherits Rectangle {
         // The new place goes to Rust on release and is written into the shown model at once, so the figure does
         // not jump back while the theme reloads.
         drag := TouchArea {
-            enabled: root.editable;
+            enabled: root.editable && !item.locked;
             mouse-cursor: self.pressed ? MouseCursor.grabbing : MouseCursor.move;
             pointer-event(event) => {
                 if event.kind == PointerEventKind.down {
@@ -63,7 +66,7 @@ export component FigureLayer inherits Rectangle {
             }
         }
 
-        if item.chosen: Rectangle {
+        if item.chosen && !item.locked: Rectangle {
             x: parent.width - self.width / 2;
             y: parent.height - self.height / 2;
             width: 14px;

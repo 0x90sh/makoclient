@@ -1,5 +1,5 @@
 import { Theme, ThemeParts, ThemeArt, UiSound, Tip, Shade } from "../theme.slint";
-import { StudioPart, PickZone } from "../pick.slint";
+import { StudioPart, PickZone, StudioLayers } from "../pick.slint";
 import { ImportList, ImportState, DialogButton, LinkAction } from "import.slint";
 import { QuickSetupState } from "quick_setup.slint";
 import { UpdateState, PillKind } from "../updates.slint";
@@ -129,6 +129,9 @@ export global SettingsState {
     callback figure-order(int, bool);
     callback figure-duplicate(int);
     callback figure-delete(int);
+    /// A figure was dragged to this place in the list; a figure got a layer name.
+    callback figure-reorder(int, int);
+    callback figure-rename(int, string);
     /// Text over the picture: 0 Auto, 1 Light, 2 Dark, 3 Custom.
     in property <int> editor-text-mode;
     in-out property <string> editor-text-hex: "#ffd166";
@@ -1223,10 +1226,15 @@ export component SettingsPage inherits Rectangle {
                     background: ThemeParts.has-sidebar-bg ? ThemeParts.sidebar-bg : transparent;
 
                     if ThemeParts.has-sidebar-image: Image {
+                        visible: !StudioLayers.hides(StudioPart.side, -1);
                         width: parent.width;
                         height: parent.height;
                         source: ThemeParts.sidebar-image;
                         image-fit: ImageFit.cover;
+                    }
+                    PickZone {
+                        part: StudioPart.side;
+                        pickable: false;
                     }
                 }
 

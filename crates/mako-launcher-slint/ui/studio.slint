@@ -4,7 +4,8 @@ import { Pressable, FocusTrap } from "pressable.slint";
 import { DialogButton } from "pages/import.slint";
 import { SettingsState, StudioSlot, StudioFigure, Swatch, Segmented, PathField, LinkButton, NumberSlider, InfoTip } from "pages/settings.slint";
 import { Page, LauncherShell, WindowButton } from "shell.slint";
-import { StudioPart, StudioPick, StudioEdit, PickRect } from "pick.slint";
+import { StudioPart, StudioPick, StudioEdit, StudioLayers, PickRect } from "pick.slint";
+import { LayersPanel } from "layers.slint";
 import { GamePreview } from "game_preview.slint";
 
 /// A labelled row inside a section: the name on the left, the control after it.
@@ -510,6 +511,7 @@ component LivePreview inherits Rectangle {
                     SettingsState.figure-selected = StudioPick.hovered-index;
                 }
                 if StudioPick.hovered != StudioPart.none {
+                    StudioLayers.select(StudioPick.hovered, StudioPick.hovered-index);
                     UiSound.click();
                     root.picked(StudioPick.hovered);
                 }
@@ -727,6 +729,7 @@ export component ThemeStudio inherits Rectangle {
 
     function close() {
         SettingsState.studio-open = false;
+        StudioLayers.reset();
         SettingsState.studio-closed();
     }
 
@@ -739,6 +742,8 @@ export component ThemeStudio inherits Rectangle {
         if part == StudioPart.text { return 4; }
         if part == StudioPart.panels { return 5; }
         if part == StudioPart.buttons { return 6; }
+        if part == StudioPart.particles { return 7; }
+        if part == StudioPart.side { return 10; }
         -1
     }
 
@@ -757,7 +762,7 @@ export component ThemeStudio inherits Rectangle {
         let top = root.section == 0 ? s-background.y : root.section == 1 ? s-figures.y : root.section == 2 ? s-bar.y
             : root.section == 3 ? s-accent.y : root.section == 4 ? s-text.y : root.section == 5 ? s-panels.y
             : root.section == 6 ? s-buttons.y : root.section == 7 ? s-particles.y : root.section == 8 ? s-sounds.y
-            : s-name.y;
+            : root.section == 10 ? s-parts.y : s-name.y;
         editor.content-y = -max(0px, min(top - 0.5 * Theme.rem, parts.preferred-height - editor.height));
     }
 
@@ -969,6 +974,8 @@ export component ThemeStudio inherits Rectangle {
                         width: parent.width;
                         padding: Theme.rem;
                         spacing: 0.875 * Theme.rem;
+
+                        LayersPanel { }
 
                         s-background := Section {
                             index: 0;
