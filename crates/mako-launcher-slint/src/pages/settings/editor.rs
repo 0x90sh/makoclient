@@ -274,10 +274,17 @@ pub enum PartColor {
     Input,
     InputBorder,
     InputText,
+    /// The in-game HUD (`launcher.hud`).
+    HudCrosshair,
+    HudCrosshairOutline,
+    HudHotbarSelection,
+    HudHotbarTint,
+    HudWidgetText,
+    HudWidgetBackground,
 }
 
 impl PartColor {
-    pub const ALL: [Self; 14] = [
+    pub const ALL: [Self; 20] = [
         Self::Text,
         Self::TextDim,
         Self::OnAccent,
@@ -292,6 +299,12 @@ impl PartColor {
         Self::Input,
         Self::InputBorder,
         Self::InputText,
+        Self::HudCrosshair,
+        Self::HudCrosshairOutline,
+        Self::HudHotbarSelection,
+        Self::HudHotbarTint,
+        Self::HudWidgetText,
+        Self::HudWidgetBackground,
     ];
 
     pub fn from_index(index: i32) -> Option<Self> {
@@ -381,6 +394,18 @@ impl Extras {
         }
     }
 
+    /// The in-game HUD colours these choices make.
+    pub fn hud(&self) -> mako_mods::HudColors {
+        mako_mods::HudColors {
+            crosshair: self.color(PartColor::HudCrosshair),
+            crosshair_outline: self.color(PartColor::HudCrosshairOutline),
+            hotbar_selection: self.color(PartColor::HudHotbarSelection),
+            hotbar_tint: self.color(PartColor::HudHotbarTint),
+            widget_text: self.color(PartColor::HudWidgetText),
+            widget_background: self.color(PartColor::HudWidgetBackground),
+        }
+    }
+
     /// The colours and numbers of a saved theme (its pictures and font are read where the file is open).
     fn from_launcher(launcher: &LauncherTheme) -> Self {
         let parts = &launcher.parts;
@@ -400,6 +425,18 @@ impl Extras {
             (PartColor::Input, parts.input.bg),
             (PartColor::InputBorder, parts.input.border),
             (PartColor::InputText, parts.input.text),
+            (PartColor::HudCrosshair, launcher.hud.crosshair),
+            (
+                PartColor::HudCrosshairOutline,
+                launcher.hud.crosshair_outline,
+            ),
+            (PartColor::HudHotbarSelection, launcher.hud.hotbar_selection),
+            (PartColor::HudHotbarTint, launcher.hud.hotbar_tint),
+            (PartColor::HudWidgetText, launcher.hud.widget_text),
+            (
+                PartColor::HudWidgetBackground,
+                launcher.hud.widget_background,
+            ),
         ] {
             extras.colors[color as usize] = value;
         }
@@ -1083,6 +1120,7 @@ impl Draft {
                         angle_deg,
                     }),
                 particles: self.extras.particles,
+                hud: self.extras.hud(),
                 sounds: LauncherSounds {
                     click: self.extras.sound(SoundSlot::Click).map(|s| s.asset.clone()),
                     hover: self.extras.sound(SoundSlot::Hover).map(|s| s.asset.clone()),
@@ -1410,6 +1448,12 @@ mod tests {
             .apply(PartEdit::Color(PartColor::Button, Some(0xe0508a)));
         draft
             .extras
+            .apply(PartEdit::Color(PartColor::HudCrosshair, Some(0x55ffff)));
+        draft
+            .extras
+            .apply(PartEdit::Color(PartColor::HudHotbarTint, Some(0x331122)));
+        draft
+            .extras
             .apply(PartEdit::Number(PartNumber::Vignette, Some(0.4)));
         draft
             .extras
@@ -1436,6 +1480,12 @@ mod tests {
         assert_eq!(opened.extras.number(PartNumber::Blur), Some(32.0));
         assert_eq!(opened.extras.font, Some(1));
         assert_eq!(opened.extras.color(PartColor::Card), None);
+        let hud = opened.extras.hud();
+        assert_eq!(
+            (hud.crosshair, hud.hotbar_tint),
+            (Some(0x55ffff), Some(0x331122))
+        );
+        assert_eq!(hud.widget_text, None);
     }
 
     #[test]

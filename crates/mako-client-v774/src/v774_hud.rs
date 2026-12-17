@@ -1319,9 +1319,15 @@ pub struct Hud {
     held: HeldName,
     held_title: Vec<FlatSpan>,
     held_seen: Slot,
+    /// The theme's crosshair and hotbar colours; empty draws the vanilla sprites untinted.
+    colors: mako_mods::HudColors,
 }
 
 impl Hud {
+    pub fn set_colors(&mut self, colors: mako_mods::HudColors) {
+        self.colors = colors;
+    }
+
     /// Called every frame with the main hand stack; `name` runs only when the
     /// stack changed, so a frame with the same item allocates nothing.
     pub fn set_held(&mut self, slot: &Slot, name: impl FnOnce() -> Vec<FlatSpan>) {
@@ -1369,7 +1375,7 @@ impl Hud {
                 CROSSHAIR_SIZE,
                 CROSSHAIR_SIZE,
                 CROSSHAIR.src(),
-                rgb(WHITE),
+                rgb(self.colors.crosshair.unwrap_or(WHITE)),
             );
             if input.attack_indicator == AttackIndicator::Crosshair {
                 crosshair_attack_indicator(ui, width, height, input);
@@ -1442,7 +1448,8 @@ impl Hud {
     fn hotbar(&self, ui: &mut Ui, width: f32, height: f32, input: &HudInput) {
         let x = hotbar_left(width);
         let y = hotbar_top(height);
-        ui.sprite(x, y, HOTBAR_WIDTH, HOTBAR_HEIGHT, HOTBAR.src(), rgb(WHITE));
+        let tint = rgb(self.colors.hotbar_tint.unwrap_or(WHITE));
+        ui.sprite(x, y, HOTBAR_WIDTH, HOTBAR_HEIGHT, HOTBAR.src(), tint);
         for (index, icon) in input.hotbar.iter().enumerate() {
             draw_stack(ui, x + 3.0 + index as f32 * SLOT_STEP, y + 3.0, *icon);
         }
@@ -1456,7 +1463,7 @@ impl Hud {
             SELECTION_WIDTH,
             SELECTION_HEIGHT,
             HOTBAR_SELECTION.src(),
-            rgb(WHITE),
+            rgb(self.colors.hotbar_selection.unwrap_or(WHITE)),
         );
     }
 
