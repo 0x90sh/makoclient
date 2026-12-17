@@ -2090,6 +2090,83 @@ mod tests {
         assert!(after.iter().all(|f| f.sky < 240 && f.sky > 0), "{after:?}");
     }
 
+    fn all_sections() -> Vec<SectionPos> {
+        let mut out = Vec::new();
+        for x in -1..=1 {
+            for y in 0..=2 {
+                for z in -1..=1 {
+                    out.push(SectionPos { x, y, z });
+                }
+            }
+        }
+        out
+    }
+
+    fn relit_from_scratch(w: &World) -> World {
+        let mut fresh = World::new();
+        for (pos, column) in w.columns() {
+            fresh.insert_column(*pos, column.clone());
+        }
+        fresh.compute_light();
+        fresh
+    }
+
+    /// The meshes built right after a block is placed (only the sections the relight reports,
+    /// built before anything else happens) hold the same light and ambient occlusion as meshes
+    /// built after a full relight, and every section whose mesh differs afterwards is reported.
+    #[test]
+    fn the_first_mesh_after_placing_a_block_has_the_light_of_a_full_relight() {
+        let mut w = world();
+        for x in -16..32 {
+            for z in -16..32 {
+                for y in 0..=20 {
+                    w.set_block(x, y, z, STONE);
+                }
+            }
+        }
+        w.set_block(8, 21, 8, GLOWSTONE);
+        w.compute_light();
+        let places = [
+            [15, 21, 15],
+            [16, 21, 15],
+            [0, 21, 0],
+            [15, 22, 3],
+            [3, 21, 15],
+            [15, 23, 15],
+            [-1, 21, 0],
+            [5, 24, 5],
+            [5, 25, 5],
+            [6, 24, 5],
+            [7, 21, 8],
+        ];
+        for at in places {
+            let before: Vec<_> = all_sections()
+                .into_iter()
+                .map(|p| fields(&mesh(&w, p.x, p.y, p.z)))
+                .collect();
+            let mut dirty = Vec::new();
+            assert!(w.set_block_lit(at[0], at[1], at[2], STONE, &mut dirty));
+            dirty.sort_unstable_by_key(|p| (p.x, p.y, p.z));
+            dirty.dedup();
+            let first: std::collections::HashMap<_, _> = mesh_sections(&w, &dirty)
+                .into_iter()
+                .map(|(pos, m)| (pos, fields(&m)))
+                .collect();
+            let fresh = relit_from_scratch(&w);
+            for (i, p) in all_sections().into_iter().enumerate() {
+                let want = fields(&mesh(&fresh, p.x, p.y, p.z));
+                match first.get(&p) {
+                    Some(got) => assert_eq!(got, &want, "section {p:?} after placing {at:?}"),
+                    None => assert_eq!(
+                        before[i], want,
+                        "section {p:?} changed but was not reported after placing {at:?}"
+                    ),
+                }
+            }
+            w = fresh;
+        }
+    }
+
     #[test]
     fn plants_use_the_light_of_their_own_cell() {
         let mut w = world();
