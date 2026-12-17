@@ -1,6 +1,7 @@
-import { Theme, ThemeArt, UiSound, Ink } from "theme.slint";
+import { Theme, ThemeParts, ThemeArt, UiSound, Ink } from "theme.slint";
 import { Pressable, FocusTrap } from "pressable.slint";
 import { DialogButton } from "pages/import.slint";
+import { PartsSection } from "studio_parts.slint";
 import { SettingsState, StudioSlot, StudioFigure, Swatch, Segmented, PathField, LinkButton, NumberSlider } from "pages/settings.slint";
 
 /// A titled group of controls in the studio's left column.
@@ -754,8 +755,8 @@ export component ThemeStudio inherits Rectangle {
                     for slot[i] in SettingsState.editor-slots: SlotCard {
                         slot: slot;
                         slot-index: i;
-                        has-picture: i == 0 ? ThemeArt.has-background : i == 1 ? ThemeArt.figures.length > 0 : ThemeArt.has-logo;
-                        picture: i == 0 ? ThemeArt.background : i == 1 ? ThemeArt.figures[0].image : ThemeArt.logo;
+                        has-picture: i == 0 ? ThemeArt.has-background : i == 1 ? ThemeArt.figures.length > 0 : i == 2 ? ThemeArt.has-logo : i == 3 ? ThemeParts.has-top-bar-image : i == 4 ? ThemeParts.has-sidebar-image : ThemeParts.has-play-image;
+                        picture: i == 0 ? ThemeArt.background : i == 1 ? ThemeArt.figures[0].image : i == 2 ? ThemeArt.logo : i == 3 ? ThemeParts.top-bar-image : i == 4 ? ThemeParts.sidebar-image : ThemeParts.play-image;
 
                         if i == 0 && slot.file != "": HorizontalLayout {
                             spacing: 0.75 * Theme.rem;
@@ -1090,6 +1091,8 @@ export component ThemeStudio inherits Rectangle {
                         wrap: word-wrap;
                     }
                 }
+
+                PartsSection { }
 
                 Group {
                     title: "Button style";

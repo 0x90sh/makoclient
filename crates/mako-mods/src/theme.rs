@@ -1502,4 +1502,44 @@ mod tests {
         assert!(none.tags.is_empty());
         assert!(!none.to_json().contains("tags"));
     }
+
+    #[test]
+    fn parts_effects_and_font_round_trip_and_are_optional() {
+        let theme = Theme::from_json(&with(json!({
+            "launcher": {
+                "font_family": "tektur",
+                "components": {
+                    "top_bar": { "bg": "#101820", "opacity": 0.8 },
+                    "button": { "bg": "#e0508a", "hover": "#f06a9f", "pressed": "#b03a6a", "radius": 4, "border": "#ffffff" },
+                    "input": { "bg": "#000000", "text": "#eeeeee" }
+                },
+                "effects": { "vignette": 0.4, "pan": 0.05 }
+            }
+        })))
+        .unwrap();
+        let launcher = theme.launcher().unwrap();
+        assert_eq!(launcher.font_family.as_deref(), Some("Tektur"));
+        assert_eq!(launcher.parts.top_bar.bg, Some(0x101820));
+        assert_eq!(launcher.parts.button.pressed, Some(0xb03a6a));
+        assert_eq!(launcher.effects.pan, Some(0.05));
+        assert!(launcher.parts.sidebar.bg.is_none());
+        let again = Theme::from_json(&theme.to_json()).unwrap();
+        assert_eq!(again.launcher(), theme.launcher());
+        // Out-of-range values and unknown fonts are refused, and an old launcher section has none of it.
+        for bad in [
+            json!({ "launcher": { "effects": { "vignette": 2 } } }),
+            json!({ "launcher": { "font_family": "Comic" } }),
+            json!({ "launcher": { "components": { "card": { "bg": "red" } } } }),
+        ] {
+            assert!(Theme::from_json(&with(bad)).is_err());
+        }
+        let old = Theme::from_json(&with(json!({ "launcher": { "dim": 0.2 } }))).unwrap();
+        let launcher = old.launcher().unwrap();
+        assert!(launcher.parts.is_empty());
+        assert_eq!(
+            launcher.effects,
+            crate::launcher_theme::LauncherEffects::default()
+        );
+        assert!(!old.to_json().contains("components"));
+    }
 }

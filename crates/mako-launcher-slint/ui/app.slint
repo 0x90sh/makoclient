@@ -1,4 +1,6 @@
-import { Theme, ThemeArt, UiSound, ThemeParticles, ParticleShape, Drift, Tip, Shade } from "theme.slint";
+import { BackgroundPicture } from "background.slint";
+import { StudioParts, PartColorRow, PartNumberRow, PartSwatch } from "studio_parts.slint";
+import { Theme, ThemeParts, ThemeArt, UiSound, ThemeParticles, ParticleShape, Drift, Tip, Shade } from "theme.slint";
 import { AccountState, AccountChip, AccountMenu, SignInDialog } from "accounts.slint";
 import { UpdateState, CrashState, PillKind, UpdatePill, UpdateToast, CrashDialog } from "updates.slint";
 import { PlayPage, PlayState } from "pages/play.slint";
@@ -14,7 +16,7 @@ import { SettingsPage, SettingsState, ThemeCard, StudioSlot } from "pages/settin
 import { ThemeStudio } from "studio.slint";
 import { Pressable, FocusTrap, FocusMemory } from "pressable.slint";
 
-export { Theme, ThemeArt, UiSound, ThemeParticles, ParticleShape, Drift, PlayState, AccountState, ServersState, Reach, ServerRow, ModsState, PacksState, ImportState, QuickSetupState, UpdateState, CrashState, PillKind, SettingsState, ThemeCard, StudioSlot, ConsentState, ChangelogState, NoteLine, LogState, FocusMemory }
+export { StudioParts, PartColorRow, PartNumberRow, PartSwatch, Theme, ThemeParts, ThemeArt, UiSound, ThemeParticles, ParticleShape, Drift, PlayState, AccountState, ServersState, Reach, ServerRow, ModsState, PacksState, ImportState, QuickSetupState, UpdateState, CrashState, PillKind, SettingsState, ThemeCard, StudioSlot, ConsentState, ChangelogState, NoteLine, LogState, FocusMemory }
 
 export enum Page { play, mods, packs, servers, settings }
 
@@ -199,11 +201,8 @@ export component AppWindow inherits Window {
 
     // On Play the picture fills the hero instead (`pages/play.slint`).
     if ThemeArt.behind: Rectangle {
-        Image {
-            width: parent.width;
-            height: parent.height;
-            source: ThemeArt.background;
-            image-fit: ThemeArt.background-contain ? ImageFit.contain : ImageFit.cover;
+        BackgroundPicture {
+            awake: PlayState.scene-awake;
         }
         Rectangle {
             background: Theme.bg.with-alpha(ThemeArt.dim);
@@ -216,6 +215,20 @@ export component AppWindow inherits Window {
         y: 0;
         height: Theme.bar;
         background: black.with-alpha(1 - (1 - ThemeArt.bar-glass) * (1 - ThemeArt.bar-scrim));
+    }
+
+    // The theme's own colour and picture for the top bar.
+    if ThemeParts.has-top-bar-bg: Rectangle {
+        y: 0;
+        height: Theme.bar;
+        background: ThemeParts.top-bar-bg;
+    }
+    if ThemeParts.has-top-bar-image: Image {
+        y: 0;
+        width: parent.width;
+        height: Theme.bar;
+        source: ThemeParts.top-bar-image;
+        image-fit: ImageFit.cover;
     }
 
     title-bar := Rectangle {

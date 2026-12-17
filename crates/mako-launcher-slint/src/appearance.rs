@@ -131,8 +131,10 @@ impl Look {
             look.muted = palette.text_dim.unwrap_or(look.muted);
             look.soft = mix(look.muted, look.text, 0.56);
         }
-        if palette.surface.is_some() || palette.surface_hover.is_some() {
-            look.surface = palette.surface.unwrap_or(look.surface);
+        // A card colour (`components.card.bg`) is the surface colour, and wins over the palette's.
+        let surface = theme.parts.card.bg.or(palette.surface);
+        if surface.is_some() || palette.surface_hover.is_some() {
+            look.surface = surface.unwrap_or(look.surface);
             look.surface_hover = palette
                 .surface_hover
                 .unwrap_or_else(|| mix(look.surface, 0xffffff, 0.12));
@@ -161,12 +163,15 @@ impl Look {
             look.bad = danger;
             look.bad_soft = mix(danger, 0xffffff, 0.6);
         }
-        if let Some(opacity) = theme.panel_opacity {
+        if let Some(opacity) = theme.panel_opacity.or(theme.parts.card.opacity) {
             look.panel_alpha = (opacity.clamp(0.0, 1.0) * 255.0).round() as u8;
         }
         if let Some(radius) = theme.corner_radius {
             look.radius = radius;
             look.radius_lg = look.radius * 1.4;
+        }
+        if let Some(radius) = theme.parts.card.radius {
+            look.radius_lg = radius;
         }
         look.gradient = theme
             .gradient

@@ -13,7 +13,13 @@ pub const MAX_VIDEO_BYTES: u64 = 32 * 1024 * 1024;
 pub const MAX_FONT_BYTES: u64 = 4 * 1024 * 1024;
 pub const MAX_SOUND_BYTES: u64 = 2 * 1024 * 1024;
 pub const MAX_ASSET_NAME_CHARS: usize = 64;
-pub const MAX_ASSETS: usize = 16;
+pub const MAX_ASSETS: usize = 20;
+/// The strongest vignette (a fraction of the picture's edge darkened) and the widest slow pan (a fraction of the
+/// window the picture drifts over).
+pub const MAX_VIGNETTE: f32 = 1.0;
+pub const MAX_PAN: f32 = 1.0;
+/// The fonts a theme can pick by name: both ship with the launcher.
+pub const FONT_FAMILIES: [&str; 2] = ["Poppins", "Tektur"];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum AssetKind {
@@ -227,6 +233,57 @@ pub struct LauncherParticles {
     pub speed: Option<f32>,
 }
 
+/// The look of one part of the launcher window (the sidebar, the top bar, cards, input fields, the Play
+/// button). Every field is optional; a part uses only the ones that fit it.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct LauncherPart {
+    pub bg: Option<u32>,
+    /// How solid `bg` is, 0 to 1.
+    pub opacity: Option<f32>,
+    pub border: Option<u32>,
+    pub text: Option<u32>,
+    pub radius: Option<f32>,
+    /// A picture drawn over `bg` (the top bar, the sidebar, the Play button).
+    pub image: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct LauncherButton {
+    pub bg: Option<u32>,
+    pub hover: Option<u32>,
+    pub pressed: Option<u32>,
+    /// The label colour on the button (text on the accent colour).
+    pub text: Option<u32>,
+    pub border: Option<u32>,
+    pub radius: Option<f32>,
+}
+
+/// Per-part colours and styles (`launcher.components`). Older launchers ignore all of it.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct LauncherParts {
+    pub sidebar: LauncherPart,
+    pub top_bar: LauncherPart,
+    pub card: LauncherPart,
+    pub input: LauncherPart,
+    pub play_button: LauncherPart,
+    pub button: LauncherButton,
+}
+
+impl LauncherParts {
+    pub fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
+/// Effects over the background picture (`launcher.effects`). Both are off when unset.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct LauncherEffects {
+    /// How much the edges are darkened, 0 to 1.
+    pub vignette: Option<f32>,
+    /// How far the picture drifts slowly over the window, a fraction of its size; 0 or unset is still.
+    pub pan: Option<f32>,
+}
+
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct LauncherTheme {
     pub palette: LauncherPalette,
@@ -243,6 +300,10 @@ pub struct LauncherTheme {
     /// older launchers and games.
     pub figures: Vec<LauncherFigure>,
     pub font: Option<String>,
+    /// One of `FONT_FAMILIES`, for the launcher's text (no font file needed).
+    pub font_family: Option<String>,
+    pub parts: LauncherParts,
+    pub effects: LauncherEffects,
     pub sounds: LauncherSounds,
     pub particles: Option<LauncherParticles>,
 }
@@ -317,6 +378,71 @@ fn hex(rgb: u32) -> Value {
     Value::from(format!("#{:06x}", rgb & 0xff_ffff))
 }
 
+fn part_from(value: &Value, what: &'static str) -> Result<LauncherPart, ThemeError> {
+    let part = object(value, what)?;
+    Ok(LauncherPart {
+        bg: opt_rgb(part, "bg", what)?,
+        opacity: opt_ranged(part, "opacity", 0.0, 1.0, what)?,
+        border: opt_rgb(part, "border", what)?,
+        text: opt_rgb(part, "text", what)?,
+        radius: opt_ranged(part, "radius", 0.0, MAX_RADIUS, what)?,
+        image: opt_asset(part, "image", AssetKind::Image, what)?,
+    })
+}
+
+fn button_from(value: &Value, what: &'static str) -> Result<LauncherButton, ThemeError> {
+    let button = object(value, what)?;
+    Ok(LauncherButton {
+        bg: opt_rgb(button, "bg", what)?,
+        hover: opt_rgb(button, "hover", what)?,
+        pressed: opt_rgb(button, "pressed", what)?,
+        text: opt_rgb(button, "text", what)?,
+        border: opt_rgb(button, "border", what)?,
+        radius: opt_ranged(button, "radius", 0.0, MAX_RADIUS, what)?,
+    })
+}
+
+fn part_value(part: &LauncherPart) -> Option<Value> {
+    let mut map = Map::new();
+    for (key, color) in [
+        ("bg", part.bg),
+        ("border", part.border),
+        ("text", part.text),
+    ] {
+        if let Some(color) = color {
+            map.insert(key.into(), hex(color));
+        }
+    }
+    for (key, value) in [("opacity", part.opacity), ("radius", part.radius)] {
+        if let Some(value) = value {
+            map.insert(key.into(), number(value));
+        }
+    }
+    if let Some(image) = &part.image {
+        map.insert("image".into(), Value::from(image.as_str()));
+    }
+    (!map.is_empty()).then_some(Value::Object(map))
+}
+
+fn button_value(button: &LauncherButton) -> Option<Value> {
+    let mut map = Map::new();
+    for (key, color) in [
+        ("bg", button.bg),
+        ("hover", button.hover),
+        ("pressed", button.pressed),
+        ("text", button.text),
+        ("border", button.border),
+    ] {
+        if let Some(color) = color {
+            map.insert(key.into(), hex(color));
+        }
+    }
+    if let Some(radius) = button.radius {
+        map.insert("radius".into(), number(radius));
+    }
+    (!map.is_empty()).then_some(Value::Object(map))
+}
+
 impl LauncherTheme {
     pub fn asset_refs(&self) -> Vec<(AssetKind, &str)> {
         let mut refs = Vec::new();
@@ -338,6 +464,17 @@ impl LauncherTheme {
         ];
         if let Some(art) = &self.art {
             refs.push((AssetKind::Art, art.file.as_str()));
+        }
+        for part in [
+            &self.parts.sidebar,
+            &self.parts.top_bar,
+            &self.parts.play_button,
+        ] {
+            if let Some(file) = &part.image
+                && !refs.iter().any(|(_, name)| *name == file.as_str())
+            {
+                refs.push((AssetKind::Image, file.as_str()));
+            }
         }
         for figure in &self.figures {
             if !refs.iter().any(|(_, name)| *name == figure.file) {
@@ -473,6 +610,48 @@ impl LauncherTheme {
             }
         }
         theme.font = opt_asset(root, "font", AssetKind::Font, "launcher font")?;
+        if let Some(value) = field(root, "font_family") {
+            theme.font_family = Some(
+                value
+                    .as_str()
+                    .and_then(|name| {
+                        FONT_FAMILIES
+                            .iter()
+                            .find(|known| known.eq_ignore_ascii_case(name))
+                    })
+                    .map(|known| (*known).to_string())
+                    .ok_or(ThemeError::Invalid("launcher font_family"))?,
+            );
+        }
+        if let Some(value) = field(root, "components") {
+            const WHAT: &str = "launcher components";
+            let parts = object(value, WHAT)?;
+            let part = |key: &str| {
+                field(parts, key)
+                    .map(|value| part_from(value, WHAT))
+                    .transpose()
+                    .map(Option::unwrap_or_default)
+            };
+            theme.parts = LauncherParts {
+                sidebar: part("sidebar")?,
+                top_bar: part("top_bar")?,
+                card: part("card")?,
+                input: part("input")?,
+                play_button: part("play_button")?,
+                button: field(parts, "button")
+                    .map(|value| button_from(value, WHAT))
+                    .transpose()?
+                    .unwrap_or_default(),
+            };
+        }
+        if let Some(value) = field(root, "effects") {
+            const WHAT: &str = "launcher effects";
+            let effects = object(value, WHAT)?;
+            theme.effects = LauncherEffects {
+                vignette: opt_ranged(effects, "vignette", 0.0, MAX_VIGNETTE, WHAT)?,
+                pan: opt_ranged(effects, "pan", 0.0, MAX_PAN, WHAT)?,
+            };
+        }
         if let Some(value) = field(root, "sounds") {
             let sounds = object(value, "launcher sounds")?;
             theme.sounds = LauncherSounds {
@@ -603,6 +782,39 @@ impl LauncherTheme {
         }
         if let Some(font) = &self.font {
             root.insert("font".into(), Value::from(font.as_str()));
+        }
+        if let Some(family) = &self.font_family {
+            root.insert("font_family".into(), Value::from(family.as_str()));
+        }
+        let mut components = Map::new();
+        for (key, part) in [
+            ("sidebar", &self.parts.sidebar),
+            ("top_bar", &self.parts.top_bar),
+            ("card", &self.parts.card),
+            ("input", &self.parts.input),
+            ("play_button", &self.parts.play_button),
+        ] {
+            if let Some(value) = part_value(part) {
+                components.insert(key.into(), value);
+            }
+        }
+        if let Some(value) = button_value(&self.parts.button) {
+            components.insert("button".into(), value);
+        }
+        if !components.is_empty() {
+            root.insert("components".into(), Value::Object(components));
+        }
+        let mut effects = Map::new();
+        for (key, value) in [
+            ("vignette", self.effects.vignette),
+            ("pan", self.effects.pan),
+        ] {
+            if let Some(value) = value {
+                effects.insert(key.into(), number(value));
+            }
+        }
+        if !effects.is_empty() {
+            root.insert("effects".into(), Value::Object(effects));
         }
         let sounds: Map<String, Value> = [
             ("click", &self.sounds.click),
