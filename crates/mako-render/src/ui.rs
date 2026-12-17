@@ -120,6 +120,8 @@ pub struct Ui {
     cell_uploads: Vec<(u32, Box<[u8; mako_assets::GLYPH_CELL_BYTES]>)>,
     blurs: bool,
     mc: Option<mc_text::McState>,
+    /// Where each baked particle shape sits in the glyph atlas, small and large; baked on first use.
+    particles: [[Option<[f32; 4]>; 2]; PARTICLE_SHAPES],
 }
 
 impl Ui {
@@ -153,6 +155,7 @@ impl Ui {
             cell_uploads: Vec::new(),
             blurs: false,
             mc: None,
+            particles: [[None; 2]; PARTICLE_SHAPES],
         }
     }
 
@@ -356,6 +359,42 @@ impl Ui {
                 local: [px - center.0, py - center.1],
                 half,
                 shape: [radius, -stroke * s],
+                clip: self.clip,
+            });
+        }
+    }
+
+    /// A rounded rectangle whose edge fades out over `feather` past its bounds: a soft shadow or glow.
+    #[allow(clippy::too_many_arguments)]
+    pub fn soft_rect(
+        &mut self,
+        x: f32,
+        y: f32,
+        w: f32,
+        h: f32,
+        color: Color,
+        radius: f32,
+        feather: f32,
+    ) {
+        if w <= 0.0 || h <= 0.0 || color[3] <= 0.0 || !feather.is_finite() || feather < 0.0 {
+            return;
+        }
+        let s = self.scale;
+        let (x, y, w, h) = (x * s, y * s, w * s, h * s);
+        let half = [w / 2.0, h / 2.0];
+        let radius = (radius * s).clamp(0.0, half[0].min(half[1]));
+        let feather = (feather * s).max(1.0);
+        let center = (x + half[0], y + half[1]);
+        for (lx, ly) in [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
+            let local = [lx * (half[0] + feather), ly * (half[1] + feather)];
+            self.vertices.push(UiVertex {
+                pos: [center.0 + local[0], center.1 + local[1]],
+                // The feather rides in `uv`, which a plain shape does not use.
+                uv: [feather, 0.0],
+                color,
+                local,
+                half,
+                shape: [radius, 8.0],
                 clip: self.clip,
             });
         }
@@ -704,6 +743,73 @@ impl Ui {
         }
     }
 
+    /// One soft particle (`Particle`) centred on `center`, `size` wide and tall before it turns by `angle`
+    /// radians. The shapes are baked once into the glyph atlas, so a whole pool is one batch.
+    pub fn particle(
+        &mut self,
+        shape: Particle,
+        center: (f32, f32),
+        size: (f32, f32),
+        angle: f32,
+        color: Color,
+    ) {
+        let s = self.scale;
+        let (w, h) = (size.0 * s, size.1 * s);
+        if color[3] <= 0.0 || !(w > 0.0 && h > 0.0) || !angle.is_finite() {
+            return;
+        }
+        let large = usize::from(w.max(h) > PARTICLE_SMALL as f32 * 1.25);
+        let Some([u0, v0, u1, v1]) = self.particle_uv(shape, large) else {
+            return;
+        };
+        let (sin, cos) = angle.sin_cos();
+        let (cx, cy) = (center.0 * s, center.1 * s);
+        let (hw, hh) = (w / 2.0, h / 2.0);
+        for (lx, ly, u, v) in [
+            (-hw, -hh, u0, v0),
+            (hw, -hh, u1, v0),
+            (hw, hh, u1, v1),
+            (-hw, hh, u0, v1),
+        ] {
+            self.vertices.push(UiVertex {
+                pos: [cx + lx * cos - ly * sin, cy + lx * sin + ly * cos],
+                uv: [u, v],
+                color,
+                local: [0.0, 0.0],
+                half: [0.0, 0.0],
+                // Coverage from the glyph atlas, sampled smoothly (x = 1) because the quad turns and scales.
+                shape: [1.0, 1.0],
+                clip: self.clip,
+            });
+        }
+    }
+
+    fn particle_uv(&mut self, shape: Particle, large: usize) -> Option<[f32; 4]> {
+        if let Some(uv) = self.particles[shape as usize][large] {
+            return Some(uv);
+        }
+        let side = if large == 1 {
+            PARTICLE_LARGE
+        } else {
+            PARTICLE_SMALL
+        };
+        let mut bitmap = [0u8; (PARTICLE_LARGE * PARTICLE_LARGE) as usize];
+        let bitmap = &mut bitmap[..(side * side) as usize];
+        bake_particle(shape, side, bitmap);
+        let uv = match self.pack_alpha(side, side, bitmap) {
+            Some(uv) => uv,
+            None => {
+                self.reset_atlas();
+                self.pack_alpha(side, side, bitmap)?
+            }
+        };
+        // Half a texel in, so the smooth sampler never reads the neighbours.
+        let inset = 0.5 / ATLAS_SIZE as f32;
+        let uv = [uv[0] + inset, uv[1] + inset, uv[2] - inset, uv[3] - inset];
+        self.particles[shape as usize][large] = Some(uv);
+        Some(uv)
+    }
+
     pub fn line_height(&self, size: f32) -> f32 {
         if self.mc.is_some() {
             return 8.0 * mc_factor(size);
@@ -894,6 +1000,7 @@ impl Ui {
 
     fn reset_atlas(&mut self) {
         self.glyphs.clear();
+        self.particles = [[None; 2]; PARTICLE_SHAPES];
         if let Some(mc) = &mut self.mc {
             mc.forget_glyphs();
         }
@@ -915,6 +1022,94 @@ impl Ui {
             None => Dirty { min_y, max_y },
         });
     }
+}
+
+/// The soft shapes `Ui::particle` draws: our own simple generated shapes, no art from anywhere else.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Particle {
+    /// A cherry blossom petal: an egg with a small notch in its wide end (at the top).
+    Petal,
+    /// A soft round dot (snow).
+    Dot,
+    /// A four-pointed twinkle with a little glow.
+    Sparkle,
+    /// Three petals of a lily, joined at the bottom.
+    Lily,
+    /// A thin ring with a faint fill and a highlight.
+    Bubble,
+}
+
+const PARTICLE_SHAPES: usize = 5;
+const PARTICLE_SMALL: u32 = 16;
+const PARTICLE_LARGE: u32 = 48;
+const PARTICLE_SUBSAMPLES: u32 = 4;
+
+/// Bakes `shape` as a `side` x `side` coverage bitmap, 4 x 4 samples per pixel. Runs once per shape and size.
+fn bake_particle(shape: Particle, side: u32, out: &mut [u8]) {
+    let n = PARTICLE_SUBSAMPLES;
+    for py in 0..side {
+        for px in 0..side {
+            let mut sum = 0.0;
+            for sy in 0..n {
+                for sx in 0..n {
+                    // -1 to 1 across the cell, a small margin left for the smooth sampler.
+                    let x = ((px * n + sx) as f32 + 0.5) / (side * n) as f32 * 2.0 - 1.0;
+                    let y = ((py * n + sy) as f32 + 0.5) / (side * n) as f32 * 2.0 - 1.0;
+                    sum += particle_coverage(shape, x * 1.06, y * 1.06);
+                }
+            }
+            out[(py * side + px) as usize] = (sum / (n * n) as f32 * 255.0).round() as u8;
+        }
+    }
+}
+
+/// How much of `shape` covers the point (`x`, `y`), both -1 to 1, y down.
+fn particle_coverage(shape: Particle, x: f32, y: f32) -> f32 {
+    let r = (x * x + y * y).sqrt();
+    let inside = |hit: bool| if hit { 1.0 } else { 0.0 };
+    match shape {
+        Particle::Petal => {
+            // Wide and round at the top, narrowing to the base; a small V cut into the top.
+            let half = 0.62 * (1.0 - 0.38 * y);
+            let egg = (x / half).powi(2) + y * y <= 1.0;
+            let notch = y < -0.74 - 1.6 * x.abs();
+            // A little lighter towards the base, like a real petal.
+            inside(egg && !notch) * (0.78 + 0.22 * (1.0 - y) / 2.0)
+        }
+        Particle::Dot => smooth(1.0, 0.35, r),
+        Particle::Sparkle => {
+            let star = x.abs().sqrt() + y.abs().sqrt() <= 1.0;
+            inside(star).max(0.35 * smooth(0.55, 0.0, r))
+        }
+        Particle::Lily => {
+            let ellipse = |cx: f32, cy: f32, angle: f32, rx: f32, ry: f32| {
+                let (sin, cos) = angle.sin_cos();
+                let (dx, dy) = (x - cx, y - cy);
+                let (u, v) = (dx * cos + dy * sin, -dx * sin + dy * cos);
+                (u / rx).powi(2) + (v / ry).powi(2) <= 1.0
+            };
+            let middle = ellipse(0.0, 0.05, 0.0, 0.3, 0.9);
+            let left = ellipse(-0.42, 0.25, -0.6, 0.24, 0.66);
+            let right = ellipse(0.42, 0.25, 0.6, 0.24, 0.66);
+            if middle {
+                1.0
+            } else {
+                0.8 * inside(left || right)
+            }
+        }
+        Particle::Bubble => {
+            let ring = smooth(1.0, 0.92, r) * smooth(0.7, 0.86, r);
+            let fill = 0.16 * inside(r < 0.9);
+            let shine = 0.85 * smooth(0.22, 0.08, ((x + 0.38).powi(2) + (y + 0.38).powi(2)).sqrt());
+            ring.max(fill).max(shine)
+        }
+    }
+}
+
+/// 0 at `edge0`, 1 at `edge1`, smooth between (either order).
+fn smooth(edge0: f32, edge1: f32, v: f32) -> f32 {
+    let t = ((v - edge0) / (edge1 - edge0)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
 }
 
 impl Default for Ui {
@@ -1889,5 +2084,52 @@ mod tests {
             ui.text_width("ABCDEFGHIJKLMNOPQRSTUVWXYZ", size, Weight::SemiBold);
         }
         assert!(ui.text_width("A", 200.0, Weight::Regular) > 0.0);
+    }
+
+    #[test]
+    fn particle_shapes_are_solid_in_the_middle_and_empty_in_the_corners() {
+        for shape in [
+            Particle::Petal,
+            Particle::Dot,
+            Particle::Sparkle,
+            Particle::Lily,
+        ] {
+            let mut bitmap = [0u8; (PARTICLE_LARGE * PARTICLE_LARGE) as usize];
+            bake_particle(shape, PARTICLE_LARGE, &mut bitmap);
+            let at = |x: u32, y: u32| bitmap[(y * PARTICLE_LARGE + x) as usize];
+            let mid = PARTICLE_LARGE / 2;
+            assert!(at(mid, mid) > 150, "{shape:?} is solid in the middle");
+            for (x, y) in [(0, 0), (PARTICLE_LARGE - 1, 0), (0, PARTICLE_LARGE - 1)] {
+                assert_eq!(at(x, y), 0, "{shape:?} is empty in the corner");
+            }
+        }
+        let mut ring = [0u8; (PARTICLE_LARGE * PARTICLE_LARGE) as usize];
+        bake_particle(Particle::Bubble, PARTICLE_LARGE, &mut ring);
+        let mid = PARTICLE_LARGE / 2;
+        let edge = ring[(mid * PARTICLE_LARGE + 3) as usize];
+        assert!(edge > ring[(mid * PARTICLE_LARGE + mid) as usize]);
+    }
+
+    #[test]
+    fn a_particle_is_one_turned_quad_and_is_baked_once() {
+        let mut ui = Ui::new();
+        ui.begin(200, 200, 1.0);
+        let turn = std::f32::consts::FRAC_PI_2;
+        ui.particle(Particle::Petal, (50.0, 50.0), (10.0, 20.0), turn, [1.0; 4]);
+        assert_eq!(ui.quad_count(), 1);
+        let first = ui.vertices[0].pos;
+        assert!((first[0] - 60.0).abs() < 1e-3 && (first[1] - 45.0).abs() < 1e-3);
+        let uv = ui.particles[Particle::Petal as usize][0];
+        assert!(uv.is_some());
+        ui.particle(Particle::Petal, (80.0, 80.0), (12.0, 12.0), 0.0, [1.0; 4]);
+        assert_eq!(ui.particles[Particle::Petal as usize][0], uv);
+        ui.particle(
+            Particle::Dot,
+            (80.0, 80.0),
+            (12.0, 12.0),
+            0.0,
+            [1.0, 1.0, 1.0, 0.0],
+        );
+        assert_eq!(ui.quad_count(), 2);
     }
 }

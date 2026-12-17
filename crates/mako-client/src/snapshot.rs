@@ -4434,10 +4434,16 @@ pub fn run(path: &Path, width: u32, height: u32, scene: &Scene) -> Result<()> {
         if let Some((x, y)) = scene.cursor {
             title.set_cursor(x, y);
         }
+        // `MAKO_SNAPSHOT_CLOCK=<seconds>`: how long the title screen has been open, to see its particles move.
+        let clock = std::env::var("MAKO_SNAPSHOT_CLOCK")
+            .ok()
+            .and_then(|v| v.parse::<f32>().ok())
+            .filter(|v| v.is_finite() && (0.0..86_400.0).contains(v))
+            .unwrap_or(0.0);
         title.draw(
             ui,
             &font,
-            std::time::Instant::now(),
+            std::time::Instant::now() + std::time::Duration::from_secs_f32(clock),
             snapshot_look
                 .as_ref()
                 .and_then(|look| look.accent)

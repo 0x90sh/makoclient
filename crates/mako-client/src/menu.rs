@@ -759,7 +759,7 @@ impl Menu {
             height,
         };
         let inks = TitleInks {
-            logo: look.ink(
+            logo: look.light_ink(
                 w,
                 h,
                 area(w * 0.2, layout.logo_top, w * 0.6, logo_h.max(1.0)),
@@ -2237,24 +2237,14 @@ impl Menu {
                     let (width, height) = crate::brand::lockup_size(ui, logo, true);
                     let full = layout.logo_size * mako_render::ui::LINE_HEIGHT;
                     let (x, y) = ((w - width) / 2.0, layout.logo_top + (full - height) / 2.0);
-                    match logo_ink {
-                        Some(ink)
-                            if ink.dark
-                                || look.as_ref().is_some_and(|l| l.picture_text.is_some()) =>
-                        {
-                            scrim_behind(ui, ink, (x, y, width, height));
-                            let colors = crate::brand::Colors::flat(rgb(ink.color));
-                            crate::brand::lockup(ui, (x, y), logo, true, colors);
-                        }
-                        ink => {
-                            if let Some(ink) = ink {
-                                scrim_behind(ui, ink, (x, y, width, height));
-                            }
-                            let shadow = crate::brand::Colors::flat(mako_render::rgba(0, 0.55));
-                            crate::brand::lockup(ui, (x + 1.0, y + 1.0), logo, true, shadow);
-                            crate::brand::lockup(ui, (x, y), logo, true, palette.brand);
-                        }
+                    // The brand mark keeps its own colours on every picture; a light picture gets a soft
+                    // dark backing of the strength it needs instead (`launcher_look::Shown::light_ink`).
+                    if let Some(ink) = logo_ink {
+                        logo_backing(ui, ink.scrim * alpha, (x, y, width, height));
                     }
+                    let shadow = crate::brand::Colors::flat(mako_render::rgba(0, 0.55));
+                    crate::brand::lockup(ui, (x + 1.0, y + 1.0), logo, true, shadow);
+                    crate::brand::lockup(ui, (x, y), logo, true, palette.brand);
                 }
                 if let Some(offer) = &self.import_offer {
                     let (import_x, _) = Self::offer_buttons_x(w);
@@ -2970,19 +2960,23 @@ fn crisp_shade(ink: crate::launcher_look::Ink) -> mako_render::Color {
 /// How solid the backing behind text over a picture is.
 const SHADE_ALPHA: f32 = 0.86;
 
-/// A backing behind text over a theme picture, only where the picture needs one (`launcher_look::Ink`).
-fn scrim_behind(ui: &mut Ui, ink: crate::launcher_look::Ink, (x, y, w, h): (f32, f32, f32, f32)) {
-    if ink.scrim <= 0.0 {
+/// A soft dark glow behind the brand logo over a light picture, darkest behind the logo and fading out past
+/// its edges. `scrim` is the black backing the picture needs (`launcher_look::Shown::light_ink`).
+fn logo_backing(ui: &mut Ui, scrim: f32, (x, y, w, h): (f32, f32, f32, f32)) {
+    // The logo is large and has its own shadow, so it needs less than body text: keep the picture showing.
+    let strength = (scrim * 0.6).clamp(0.0, 0.45);
+    if strength <= 0.01 {
         return;
     }
-    let pad = 6.0;
-    ui.rect(
-        x - pad,
-        y - pad,
-        w + 2.0 * pad,
-        h + 2.0 * pad,
-        crisp_shade(ink),
-        pad,
+    let feather = (h * 0.6).clamp(8.0, 40.0);
+    ui.soft_rect(
+        x - feather * 0.2,
+        y,
+        w + feather * 0.4,
+        h,
+        rgba(0x05070a, strength),
+        h * 0.5,
+        feather,
     );
 }
 
