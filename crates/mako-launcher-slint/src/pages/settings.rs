@@ -23,6 +23,7 @@ use slint::{ComponentHandle, ModelRc, SharedString, VecModel, Weak};
 
 use crate::appearance::{Appearance, Preview, ThemeEntry, Thumb};
 use crate::launcher::{self, Handle};
+use crate::studio_compare;
 use crate::ui::{AppWindow, SettingsState, StudioFigure, StudioSlot, ThemeCard};
 use editor::{Draft, Slot};
 use model::{Change, Model};
@@ -43,6 +44,7 @@ pub fn init(app: &AppWindow) {
     )));
     state.set_editor_styles(strings(editor::STYLES.iter().map(|(label, _)| *label)));
     show_draft(app, &Draft::default(), false);
+    crate::studio_compare::init(app);
 }
 
 fn slot_index(slot: Slot) -> i32 {
@@ -1008,6 +1010,11 @@ impl Controller {
             Edit::Load(path) => match editor::Draft::from_file(&path) {
                 Ok(loaded) => {
                     let name = loaded.name.clone();
+                    // Before is the theme as it is on disk now.
+                    studio_compare::set_source(
+                        &self.window,
+                        studio_compare::before_source(Some(&path)),
+                    );
                     // An unsaved draft is not lost: Ctrl+Z brings it back.
                     let keep = before != editor::Draft::default() && before != loaded;
                     draft = loaded;
@@ -1129,6 +1136,7 @@ impl Controller {
                 return;
             }
             Edit::Discard => {
+                studio_compare::set_source(&self.window, studio_compare::BeforeSource::Default);
                 self.change_history(editor::History::clear);
                 self.set_draft(Draft::default(), false);
                 self.appearance.restore();
@@ -1215,6 +1223,11 @@ impl Controller {
             .map(|dir| editor::game_themes_dir(&dir))
             .is_some_and(|dir| crate::appearance::write_theme(&dir, &id, &bytes).is_ok());
         self.relist();
+        // The saved version is what the next edits are compared with.
+        studio_compare::set_source(
+            &self.window,
+            studio_compare::before_source(self.appearance.file_of(&id).as_deref()),
+        );
         self.appearance.select(Some(&id));
         self.set_draft(Draft::default(), false);
         if self.save(&Change::LauncherTheme(Some(id))) {
@@ -1539,7 +1552,7 @@ pub fn fixture(app: &AppWindow, name: &str) -> Result<()> {
             6
         }
         other => bail!(
-            "unknown settings state {other}, use one of game, game-no-servers, game-same-names, servers, performance, api, privacy, privacy-off, updates, import, about, appearance, appearance-light, theme-editor, studio, studio-simple, studio-other, studio-window, studio-window-mods, studio-window-packs, studio-window-servers, studio-window-settings, studio-window-edit, studio-window-game, studio-window-game-edit, studio-window-game-brand, studio-frame, saved, error"
+            "unknown settings state {other}, use one of game, game-no-servers, game-same-names, servers, performance, api, privacy, privacy-off, updates, import, about, appearance, appearance-light, theme-editor, studio, studio-simple, studio-other, studio-window, studio-window-mods, studio-window-packs, studio-window-servers, studio-window-settings, studio-window-edit, studio-window-game, studio-window-game-edit, studio-window-game-brand, studio-window-compare, studio-window-game-compare, studio-frame, saved, error"
         ),
     };
     state.set_section(section);

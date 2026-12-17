@@ -10,6 +10,7 @@ mod picture_clean;
 mod release_notes;
 mod rows;
 mod screenshot;
+mod studio_compare;
 mod studio_window;
 mod theme_art;
 mod theme_particles;

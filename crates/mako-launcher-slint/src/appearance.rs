@@ -610,6 +610,11 @@ impl Appearance {
         (id == theme_art::FILE_NAME).then(|| self.config_dir.join(id))
     }
 
+    /// The file of an installed theme, by its id.
+    pub fn file_of(&self, id: &str) -> Option<PathBuf> {
+        self.path_for(Some(id))
+    }
+
     /// The file of the chosen installed theme, to open it in the Theme Studio. `None` for the default look.
     pub fn chosen_file(&self) -> Option<PathBuf> {
         let chosen = self.chosen.lock().ok()?.clone()?;

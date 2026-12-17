@@ -3,6 +3,7 @@ import { PlayState } from "pages/play.slint";
 import { SettingsState } from "pages/settings.slint";
 import { FigureLayer } from "figures.slint";
 import { StudioPart, StudioPick, PickZone, PickRect } from "pick.slint";
+import { StudioCompare } from "studio_compare.slint";
 
 // The game's title screen with a launcher theme, rebuilt from the game's own code so the Theme Studio can show it
 // live: the layout of `Menu::title_layout` and `Menu::items`, the drawing of `Menu::draw` (`Page::Title`), the
@@ -599,7 +600,7 @@ export component GamePreview inherits Rectangle {
         }
 
         // The part under the pointer, outlined and named, as on the launcher preview.
-        if root.picking && StudioPick.hovered != StudioPart.none: Rectangle {
+        if root.picking && !StudioCompare.capturing && StudioPick.hovered != StudioPart.none: Rectangle {
             property <PickRect> r: StudioPick.hovered-rect;
             x: self.r.x - screen.absolute-position.x;
             y: self.r.y - screen.absolute-position.y;

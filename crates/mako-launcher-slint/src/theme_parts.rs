@@ -10,7 +10,7 @@ use crate::ui::{AppWindow, Theme, ThemeParts};
 type Pixels = SharedPixelBuffer<Rgba8Pixel>;
 
 /// The pictures are decoded by the caller (`theme_art`), which knows the theme's files.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Parts {
     parts: LauncherParts,
     effects: LauncherEffects,

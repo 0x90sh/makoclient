@@ -6,6 +6,7 @@ import { SettingsState, StudioSlot, StudioFigure, Swatch, Segmented, PathField, 
 import { Page, LauncherShell, WindowButton } from "shell.slint";
 import { StudioPart, StudioPick, StudioEdit, PickRect } from "pick.slint";
 import { GamePreview } from "game_preview.slint";
+import { StudioCompare, CompareOverlay } from "studio_compare.slint";
 
 /// A labelled row inside a section: the name on the left, the control after it.
 component Field inherits HorizontalLayout {
@@ -518,7 +519,7 @@ component LivePreview inherits Rectangle {
         }
 
         // The part under the pointer, outlined and named, as a browser's inspector does.
-        if root.picking && StudioPick.hovered != StudioPart.none: Rectangle {
+        if root.picking && !StudioCompare.capturing && StudioPick.hovered != StudioPart.none: Rectangle {
             property <PickRect> r: StudioPick.hovered-rect;
             x: (self.r.x - frame.absolute-position.x) / max(0.25, frame.seen);
             y: (self.r.y - frame.absolute-position.y) / max(0.25, frame.seen);
@@ -1392,6 +1393,19 @@ export component ThemeStudio inherits Rectangle {
                         tip: "Click a part of the preview to edit it. Hold Alt to do this without edit mode.";
                         toggled => { StudioEdit.edit-mode = !StudioEdit.edit-mode; }
                     }
+                    ToolToggle {
+                        label: "Compare";
+                        icon: "M12 3v18M4 6h5v12H4zM15 6h5v12h-5z";
+                        on: StudioCompare.on;
+                        tip: "Before is the last saved version, or the default look for a new theme.";
+                        toggled => { StudioCompare.on = !StudioCompare.on; }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        InfoTip {
+                            text: "Before is the last saved version, or the default look for a new theme. Drag the divider to compare.";
+                        }
+                    }
                     Text {
                         horizontal-stretch: 1;
                         text: StudioEdit.edit-mode ? "Click a part to edit it" : "Alt-click a part to edit it";
@@ -1445,6 +1459,13 @@ export component ThemeStudio inherits Rectangle {
                     height: parent.height - self.y - root.gutter;
                     picking: StudioEdit.edit-mode || root.alt-held;
                     picked(part) => { StudioEdit.show(root.section-of(part)); }
+                }
+
+                CompareOverlay {
+                    x: root.gutter;
+                    y: toolbar.y + toolbar.height + 0.75 * Theme.rem;
+                    width: parent.width - 2 * root.gutter;
+                    height: parent.height - self.y - root.gutter;
                 }
             }
 
