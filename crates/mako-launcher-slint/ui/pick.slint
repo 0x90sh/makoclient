@@ -195,6 +195,8 @@ export global StudioEdit {
     callback reset(int);
     /// The preview's page: 0 Play, 1 Mods, 2 Packs, 3 Servers, 4 Settings (`Page`).
     in-out property <int> preview-page;
+    /// The preview shows the game's title screen instead of the launcher.
+    in-out property <bool> in-game;
 
     /// Opens a section in the editor: outlines it and scrolls to it.
     public function show(section: int) {

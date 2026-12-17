@@ -87,6 +87,8 @@ component PartsGroup inherits VerticalLayout {
 /// One colour: a chip, a hex field and Auto. Clicking the row makes it the one the swatches fill.
 component ColorRow inherits Rectangle {
     in property <string> label;
+    /// A short explanation behind a small info button next to the label.
+    in property <string> tip;
     in property <int> index;
     property <PartColorRow> data: StudioParts.colors[root.index];
     property <string> typed: root.data.hex;
@@ -112,6 +114,10 @@ component ColorRow inherits Rectangle {
             min-width: 7 * Theme.rem;
             horizontal-stretch: 1;
             overflow: elide;
+        }
+        if root.tip != "": VerticalLayout {
+            alignment: center;
+            InfoTip { text: root.tip; }
         }
         VerticalLayout {
             alignment: center;
@@ -279,5 +285,25 @@ export component PartsSection inherits VerticalLayout {
                 picked(index) => { StudioParts.font-picked(index); }
             }
         }
+    }
+}
+
+/// The in-game HUD colours (`launcher.hud`): crosshair, hotbar and the mod widgets. The health, food and XP bars
+/// stay vanilla. Self-contained: place it anywhere in the studio. Its rows are the studio's colour rows 14 to 19
+/// (`PartColor::Hud*`), so the swatches and Auto work as in the other colour groups.
+export component HudSection inherits VerticalLayout {
+    spacing: 0.75 * Theme.rem;
+
+    PartsGroup {
+        title: "In game HUD";
+        tip: "Colours for the crosshair, the hotbar and the mod widgets in the game. Auto leaves the game's own look. The health, food and XP bars always stay vanilla. Older Mako Client versions ignore these.";
+        open: false;
+        PaletteStrip { }
+        ColorRow { label: "Crosshair"; index: 14; tip: "Tints the crosshair. A colour picked in the Custom Crosshair mod wins."; }
+        ColorRow { label: "Crosshair outline"; index: 15; tip: "A thin outline round the crosshair."; }
+        ColorRow { label: "Slot frame"; index: 16; tip: "The frame round the selected hotbar slot."; }
+        ColorRow { label: "Hotbar tint"; index: 17; tip: "Tints the hotbar background. Dark colours work best."; }
+        ColorRow { label: "Widget text"; index: 18; tip: "Text of FPS, CPS, keystrokes, armour and the other mod widgets. A colour a player picked in a mod wins."; }
+        ColorRow { label: "Widget panel"; index: 19; tip: "The panel behind mod widgets. Its opacity stays the player's."; }
     }
 }
