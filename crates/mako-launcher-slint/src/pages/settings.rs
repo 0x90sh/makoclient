@@ -23,7 +23,7 @@ use slint::{ComponentHandle, ModelRc, SharedString, VecModel, Weak};
 
 use crate::appearance::{Appearance, Preview, ThemeEntry, Thumb};
 use crate::launcher::{self, Handle};
-use crate::ui::{AppWindow, SettingsState, StudioFigure, StudioSlot, ThemeCard};
+use crate::ui::{AppWindow, SettingsState, StudioFigure, StudioIssues, StudioSlot, ThemeCard};
 use editor::{Draft, Slot};
 use model::{Change, Model};
 
@@ -660,6 +660,26 @@ pub fn attach(app: &AppWindow, launcher: Handle, appearance: Arc<Appearance>) ->
         move |text| match editor::parse_hex(&text) {
             Some(rgb) => controller.edit(Edit::Text(Some(rgb))),
             None => controller.show_feedback(TONE_ERROR, "Type a colour like #ffd166."),
+        }
+    });
+    // Fix on a hard-to-read text: the colour `theme_check` worked out, or Auto (-1).
+    app.global::<StudioIssues>().on_fix({
+        let controller = controller.clone();
+        move |target, rgb| {
+            use crate::theme_check::Target;
+            let Some(target) = Target::from_index(target) else {
+                return;
+            };
+            let colour = u32::try_from(rgb).ok();
+            let part = |part| Edit::Part(editor::PartEdit::Color(part, colour));
+            controller.edit(match target {
+                Target::Text => part(editor::PartColor::Text),
+                Target::TextDim => part(editor::PartColor::TextDim),
+                Target::ButtonText => part(editor::PartColor::OnAccent),
+                Target::TopBar => part(editor::PartColor::TopBar),
+                Target::Sidebar => part(editor::PartColor::Sidebar),
+                Target::PictureText => Edit::Text(colour),
+            });
         }
     });
     state.on_studio_opened({
@@ -1539,7 +1559,7 @@ pub fn fixture(app: &AppWindow, name: &str) -> Result<()> {
             6
         }
         other => bail!(
-            "unknown settings state {other}, use one of game, game-no-servers, game-same-names, servers, performance, api, privacy, privacy-off, updates, import, about, appearance, appearance-light, theme-editor, studio, studio-simple, studio-other, studio-window, studio-window-mods, studio-window-packs, studio-window-servers, studio-window-settings, studio-window-edit, studio-frame, saved, error"
+            "unknown settings state {other}, use one of game, game-no-servers, game-same-names, servers, performance, api, privacy, privacy-off, updates, import, about, appearance, appearance-light, theme-editor, studio, studio-simple, studio-other, studio-window, studio-window-mods, studio-window-packs, studio-window-servers, studio-window-settings, studio-window-edit, studio-window-contrast, studio-frame, saved, error"
         ),
     };
     state.set_section(section);
@@ -1693,6 +1713,18 @@ pub fn fixture(app: &AppWindow, name: &str) -> Result<()> {
                 editor::Extras::default()
             },
         };
+        // `studio-window-contrast`: colours that are hard to read, with the list open and the parts marked.
+        if name == "studio-window-contrast" {
+            draft.accent = 0xf2e6a0;
+            draft.text = Some(0xffffff);
+            draft.extras.colors[editor::PartColor::TextDim as usize] = Some(0x232b38);
+            draft.extras.colors[editor::PartColor::OnAccent as usize] = Some(0xffffff);
+            draft.extras.colors[editor::PartColor::TopBar as usize] = Some(0x7a7a7a);
+            let studio = app.global::<crate::ui::StudioEdit>();
+            studio.set_edit_mode(true);
+            studio.invoke_show(4);
+            app.global::<StudioIssues>().set_open(true);
+        }
         show_draft(app, &draft, true);
         state.set_figure_selected(if full { 1 } else { -1 });
         state.set_editor_name(draft.name.as_str().into());

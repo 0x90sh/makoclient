@@ -4,7 +4,8 @@ import { Pressable, FocusTrap } from "pressable.slint";
 import { DialogButton } from "pages/import.slint";
 import { SettingsState, StudioSlot, StudioFigure, Swatch, Segmented, PathField, LinkButton, NumberSlider, InfoTip } from "pages/settings.slint";
 import { Page, LauncherShell, WindowButton } from "shell.slint";
-import { StudioPart, StudioPick, StudioEdit, PickRect } from "pick.slint";
+import { StudioPart, StudioPick, StudioEdit, StudioIssues, PickRect } from "pick.slint";
+import { ContrastChip, ContrastList } from "studio_contrast.slint";
 
 /// A labelled row inside a section: the name on the left, the control after it.
 component Field inherits HorizontalLayout {
@@ -1391,6 +1392,7 @@ export component ThemeStudio inherits Rectangle {
                         tip: "Click a part of the preview to edit it. Hold Alt to do this without edit mode.";
                         toggled => { StudioEdit.edit-mode = !StudioEdit.edit-mode; }
                     }
+                    ContrastChip { }
                     Text {
                         horizontal-stretch: 1;
                         text: StudioEdit.edit-mode ? "Click a part to edit it" : "Alt-click a part to edit it";
@@ -1417,6 +1419,11 @@ export component ThemeStudio inherits Rectangle {
                     live: root.window-mode;
                     picking: StudioEdit.edit-mode || root.alt-held;
                     picked(part) => { StudioEdit.show(root.section-of(part)); }
+                }
+
+                ContrastList {
+                    x: parent.width - self.width - root.gutter;
+                    y: toolbar.y + toolbar.height + 0.25 * Theme.rem;
                 }
             }
 

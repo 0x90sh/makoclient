@@ -13,6 +13,7 @@ use slint::{ComponentHandle, Rgba8Pixel, SharedPixelBuffer};
 
 use crate::appearance::Look;
 use crate::contrast;
+use crate::theme_check;
 use crate::theme_particles::{self, Particles};
 use crate::theme_parts::{self, Parts};
 use crate::ui::{AppWindow, ThemeArt};
@@ -179,12 +180,15 @@ pub struct Loaded {
     grid: Option<contrast::Grid>,
     /// The theme's own colour for text over the picture.
     picture_text: Option<u32>,
+    /// Text that is hard to read in this theme (`theme_check`), for the Theme Studio.
+    issues: Vec<theme_check::Issue>,
 }
 
 /// Puts the pictures on the window and clears the ones a previous theme left. Main thread only.
 pub fn apply(app: &AppWindow, loaded: Loaded) {
     let art = app.global::<ThemeArt>();
     let mut images = Images::take();
+    theme_check::show(app, &loaded.issues);
     art.set_plain_background(loaded.plain);
     art.set_has_video(loaded.video);
     match loaded.logo {
@@ -342,8 +346,10 @@ fn from_bundle_using(
             contain,
         )
     });
+    let issues = theme_check::check(&theme_check::Input::new(launcher, &look, grid.as_ref()));
     Some(Loaded {
         sounds: Some(sounds),
+        issues,
         look,
         grid,
         picture_text: launcher.palette.picture_text,

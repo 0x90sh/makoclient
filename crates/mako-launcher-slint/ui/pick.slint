@@ -65,6 +65,36 @@ export global StudioPick {
     }
 }
 
+/// One text the readability check found hard to read (`src/theme_check.rs`).
+export struct ContrastRow {
+    what: string,
+    detail: string,
+    /// The colour a fix changes (`theme_check::Target`).
+    target: int,
+    /// The fixed colour, or -1 for "hand it back to Auto".
+    rgb: int,
+}
+
+/// The readability check's result, set by Rust each time the Studio shows a draft.
+export global StudioIssues {
+    in property <int> count;
+    in property <[ContrastRow]> rows;
+    in property <bool> bad-text;
+    in property <bool> bad-top-bar;
+    in property <bool> bad-buttons;
+    /// The list of problems is open.
+    in-out property <bool> open;
+    callback fix(int, int);
+
+    /// Whether a pickable part is marked: the zones of a part with a problem get a red outline in edit mode.
+    public pure function marked(part: StudioPart) -> bool {
+        if part == StudioPart.text { return root.bad-text; }
+        if part == StudioPart.top-bar { return root.bad-top-bar; }
+        if part == StudioPart.accent || part == StudioPart.buttons { return root.bad-buttons; }
+        false
+    }
+}
+
 /// A part of the launcher the Theme Studio can pick. Put it last in a component that is not a layout, so it covers
 /// the component; it makes nothing unless the studio's edit mode is on.
 export component PickZone inherits Rectangle {
@@ -129,6 +159,14 @@ export component PickZone inherits Rectangle {
             } else {
                 self.release();
             }
+        }
+
+        // A part the readability check found hard to read.
+        if StudioIssues.marked(root.part): Rectangle {
+            border-width: 2px;
+            border-color: #ff5a4f;
+            border-radius: 3px;
+            background: #ff5a4f1f;
         }
 
         corner := Rectangle {
