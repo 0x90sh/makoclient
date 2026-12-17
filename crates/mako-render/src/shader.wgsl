@@ -61,6 +61,7 @@ struct VertexOutput {
     @location(3) @interpolate(flat) tint: vec3<f32>,
     @location(4) @interpolate(flat) overlay: f32,
     @location(5) rel: vec3<f32>,
+    @location(6) @interpolate(flat) one_sided: f32,
 };
 
 fn corner_uv(face: u32, corner: u32) -> vec2<f32> {
@@ -139,7 +140,8 @@ fn vs_main(in: VertexInput) -> VertexOutput {
     let face = (w0 >> 29u) & 7u;
     let sky = f32(w2 & 0xFFu) * (1.0 / 16.0);
     let block = f32((w2 >> 8u) & 0xFFu) * (1.0 / 16.0);
-    let occlusion = 1.0 - 0.2 * f32((w2 >> 16u) & 7u);
+    // Terrain faces count 0.2 per occluding corner cell, model vertices carry tenths (bilinear mix).
+    let occlusion = 1.0 - select(0.2, 0.1, face == 7u) * f32((w2 >> 16u) & 7u);
     let tint_top = (w2 >> 31u) << 6u;
 
     var local: vec3<f32>;
@@ -190,6 +192,8 @@ fn vs_main(in: VertexInput) -> VertexOutput {
     out.shade = lightmap(sky, block) * (occlusion * face_shade(shade_face));
     out.tint = palette_tint(bitcast<u32>(section.w), tint_index);
     out.overlay = select(0.0, 1.0, overlay_tile != 0u);
+    // Model quads are one-sided like the vanilla block models: the back is culled.
+    out.one_sided = select(0.0, 1.0, face == 7u);
     return out;
 }
 
@@ -214,7 +218,10 @@ fn fs_opaque(in: VertexOutput) -> @location(0) vec4<f32> {
 }
 
 @fragment
-fn fs_cutout(in: VertexOutput) -> @location(0) vec4<f32> {
+fn fs_cutout(in: VertexOutput, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
+    if !front && in.one_sided > 0.5 {
+        discard;
+    }
     let c = surface(in.uv0, in.uv1, in.tint, in.overlay, in.shade);
     if c.a < 0.1 {
         discard;

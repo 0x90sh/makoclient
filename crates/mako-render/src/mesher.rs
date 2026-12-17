@@ -863,7 +863,12 @@ impl Mesher {
                                     cells: &cells,
                                     flags,
                                     fancy: settings.fancy,
-                                    smooth: settings.smooth_lighting,
+                                    // Light sources take the flat light path in vanilla.
+                                    smooth: if light_tables().emission(state) == 0 {
+                                        settings.smooth_lighting
+                                    } else {
+                                        0
+                                    },
                                 };
                                 let origin = [x as u32, y as u32, z as u32];
                                 emit_model(
@@ -1181,6 +1186,41 @@ fn liquid_heights(
     out
 }
 
+/// True when all four corners of the quad lie on the block boundary the face looks at.
+fn quad_flush(corners: &[[u16; 3]; 4], face: usize) -> bool {
+    let axis = FACE_NORMAL_AXIS[face];
+    let edge = if POSITIVE_FACES[face] {
+        MODEL_BIAS + MODEL_UNITS
+    } else {
+        MODEL_BIAS
+    };
+    corners.iter().all(|c| u32::from(c[axis]) == edge)
+}
+
+const FACE_NORMAL_AXIS: [usize; 6] = [1, 1, 2, 2, 0, 0];
+
+/// Bilinear mix of the four corner lights of a face at the position of a model vertex inside the block
+/// face. Ambient occlusion comes out in tenths (the shader scales model vertices by 0.1 per step).
+fn interpolate_light(lights: &[VertexLight; 4], face: usize, corner: &[u16; 3]) -> VertexLight {
+    let [t1, t2] = FACE_AXES[face];
+    let unit = |axis: usize| {
+        ((i32::from(corner[axis]) - MODEL_BIAS as i32) as f32 / MODEL_UNITS as f32).clamp(0.0, 1.0)
+    };
+    let (u, v) = (unit(t1), unit(t2));
+    let (mut sky, mut block, mut ao) = (0.0f32, 0.0f32, 0.0f32);
+    for (light, [a, b]) in lights.iter().zip(FACE_CORNER_SLOTS[face]) {
+        let weight = if a == 2 { u } else { 1.0 - u } * if b == 2 { v } else { 1.0 - v };
+        sky += weight * light.sky as f32;
+        block += weight * light.block as f32;
+        ao += weight * light.ao as f32;
+    }
+    VertexLight {
+        sky: sky.round() as u32,
+        block: block.round() as u32,
+        ao: ((ao * 2.0).round() as u32).min(7),
+    }
+}
+
 struct ModelContext<'a> {
     cells: &'a Cells<'a>,
     flags: &'a [u32],
@@ -1199,15 +1239,14 @@ fn emit_model(
     origin: [u32; 3],
     (tinter, dynamic): (&mut Tinter, Option<[u8; 3]>),
 ) {
-    let own = VertexLight::flat(ctx.cells.cell_light(i));
     let mut tints = [None; tint::COUNT];
-    let mut cached: [Option<[VertexLight; 4]>; 6] = [None; 6];
-    let half = MODEL_BIAS + 64;
+    let mut cached: [Option<[VertexLight; 4]>; 12] = [None; 12];
+    let smooth_on = model.ambient_occlusion && ctx.smooth > 0;
     let base = origin.map(|o| o * MODEL_UNITS);
     for quad in set.quads(model) {
         let cull = usize::from(quad.cull);
-        let neighbour = (cull < 6).then(|| i.wrapping_add_signed(FACE_OFFSETS[cull]));
-        if let Some(n) = neighbour {
+        if cull < 6 {
+            let n = i.wrapping_add_signed(FACE_OFFSETS[cull]);
             let state = ctx.cells.padded[n];
             if state.0 >= 16 {
                 let nf = ctx.flags[usize::from(state.0)];
@@ -1216,13 +1255,20 @@ fn emit_model(
                 }
             }
         }
-        let smooth = match neighbour {
-            Some(n) if model.ambient_occlusion && ctx.smooth > 0 => Some(
-                *cached[cull].get_or_insert_with(|| ctx.cells.face_lights(n, cull, ctx.smooth)),
-            ),
-            _ => None,
+        // Light like the vanilla block model renderer: a quad that lies on the block boundary takes the
+        // cell it faces, every other quad the cell of its own block.
+        let face = usize::from(quad.normal).min(5);
+        let flush = quad_flush(&quad.corners, face);
+        let light_cell = if flush {
+            i.wrapping_add_signed(FACE_OFFSETS[face])
+        } else {
+            i
         };
-        let flat = neighbour.map_or(own, |n| VertexLight::flat(ctx.cells.cell_light(n)));
+        let smooth = smooth_on.then(|| {
+            *cached[face * 2 + usize::from(flush)]
+                .get_or_insert_with(|| ctx.cells.face_lights(light_cell, face, ctx.smooth))
+        });
+        let flat = VertexLight::flat(ctx.cells.cell_light(light_cell));
         let kind = usize::from(quad.tint) & (tint::COUNT - 1);
         let slot = *tints[kind].get_or_insert_with(|| match dynamic {
             Some(color) if kind == usize::from(tint::DYNAMIC) => tinter.intern(pack_rgb(color)),
@@ -1230,17 +1276,7 @@ fn emit_model(
         });
         for (corner, uv) in quad.corners.iter().zip(&quad.uvs) {
             let light = match smooth {
-                Some(lights) => {
-                    let [t1, t2] = FACE_AXES[cull];
-                    let slot = [
-                        if u32::from(corner[t1]) > half { 2 } else { 0 },
-                        if u32::from(corner[t2]) > half { 2 } else { 0 },
-                    ];
-                    FACE_CORNER_SLOTS[cull]
-                        .iter()
-                        .position(|s| *s == slot)
-                        .map_or(flat, |c| lights[c])
-                }
+                Some(lights) => interpolate_light(&lights, face, corner),
                 None => flat,
             };
             list.push(PackedVertex::pack_model(ModelVertexFields {
