@@ -38,8 +38,8 @@ use mako_render::{
     Boxes, Camera, Cape, CartTilt, CloudSettings, DayClock, Dimension, EntityMesh, FrameContent,
     HandArm, HeadItem, INVENTORY_MODEL_SCALE, LabelStyle, Lighting, MapCard, MapCardIcon,
     MeshQueue, MobInstance, MobKind, MobLook, OriginFrustum, PlayerInstance, PlayerPose, Renderer,
-    Shadows, SkyState, StandInstance, TerrainSettings, WeatherState, checker_atlas, mesh_sections,
-    name_tag_anchor, rgb, rgba,
+    Shadows, SkyState, StandInstance, TerrainSettings, WeatherState, checker_atlas,
+    mesh_sections_with, name_tag_anchor, rgb, rgba,
 };
 use mako_world::blocks::{RenderKind, block_def};
 use mako_world::entities::META_ALWAYS_NAME;
@@ -4167,7 +4167,8 @@ impl App {
             self.broken.sort_unstable_by_key(|p| (p.x, p.z, p.y));
             self.broken.dedup();
             if let Some(gfx) = &mut self.gfx {
-                for (pos, mesh) in mesh_sections(&self.world, &self.broken) {
+                let settings = gfx.renderer.world().terrain_settings();
+                for (pos, mesh) in mesh_sections_with(&self.world, &self.broken, settings) {
                     gfx.renderer.world_mut().update_section(pos, mesh);
                 }
             }
