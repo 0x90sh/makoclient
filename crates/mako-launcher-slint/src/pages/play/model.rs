@@ -345,7 +345,7 @@ pub mod tests {
         let mut state = snapshot();
         state.client_available = false;
         assert!(!Model::build(&state, &Ui::default()).can_launch);
-        assert!(notice_text(&state).is_some_and(|text| text.contains("not found")));
+        assert!(notice_text(&state).is_some_and(|text| text.contains("missing")));
     }
 
     #[test]
