@@ -105,6 +105,22 @@ pub fn fixture(app: &AppWindow, page: Page, state: &str) -> anyhow::Result<()> {
             crate::release_notes::fixture_empty(app);
             play::fixture(app, "signed-in")
         }
+        // A picture theme with see-through cards (55 %), from the repository's peaks picture.
+        Page::Play if state == "glass" => {
+            play::fixture(app, "signed-in")?;
+            let path = concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../launcher/assets/peaks.png"
+            );
+            let bundle = settings::picture_theme(path)?;
+            let mut loaded =
+                crate::theme_art::from_bundle(&bundle, &crate::theme_art::PictureCache::default())
+                    .ok_or_else(|| anyhow::anyhow!("the picture theme has no launcher look"))?;
+            loaded.look.panel_alpha = 140;
+            loaded.look.apply(app);
+            crate::theme_art::apply(app, loaded);
+            Ok(())
+        }
         Page::Play if state == "light" || state == "changelog-light" => {
             play::fixture(app, "signed-in")?;
             light_fixture(app);

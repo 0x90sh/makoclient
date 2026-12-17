@@ -189,13 +189,145 @@ pub fn highlights(notes: &[Note], count: usize) -> Vec<Highlight> {
 }
 
 /// "Riding: a leash no longer mounts you, and getting off works" becomes "Riding" over "A leash no longer mounts
-/// you". Without a short lead before a colon the title is the first clause and the rest stays in the changelog.
+/// you". Without a colon the title is the entry's subject ("Item icons in inventories … keep their resolution"
+/// becomes "Item icons") and the rest is the short line. The short line is cut at a word to fit one line.
 fn shorten(text: &str) -> (String, String) {
     let text = text.trim().trim_end_matches('.');
     if let Some((lead, rest)) = lead(text) {
-        return (lead.to_owned(), capitalised(first_clause(rest)));
+        return (lead.to_owned(), one_line(first_clause(rest)));
     }
-    (first_clause(text).to_owned(), String::new())
+    // A short entry or first clause ("Chat hover and click events") is its own title.
+    let clause = first_clause(text);
+    if clause.split_whitespace().count() <= TITLE_WORDS + 1 {
+        let rest = text[clause.len()..].trim_start_matches([',', ';', ' ']);
+        let rest = rest.strip_prefix("and ").unwrap_or(rest);
+        return (clause.to_owned(), one_line(rest));
+    }
+    let title = subject(text);
+    let mut rest = text[title.len()..].trim_start_matches([',', ';', ' ']);
+    // "Boats are solid" reads "Boats" over "Solid".
+    for be in ["is ", "are ", "was ", "were "] {
+        if let Some(after) = rest.strip_prefix(be) {
+            rest = after;
+            break;
+        }
+    }
+    (title.to_owned(), one_line(rest))
+}
+
+/// A title has at most this many words.
+const TITLE_WORDS: usize = 4;
+/// The short line under a title is cut after about this many characters, at a word.
+const DETAIL_CHARS: usize = 44;
+
+/// Words that end the subject of a sentence: verbs and the words that start a clause.
+const SUBJECT_ENDS: &[&str] = &[
+    "is", "are", "was", "were", "be", "has", "have", "can", "will", "now", "no", "not", "keep",
+    "keeps", "work", "works", "move", "moves", "end", "ends", "show", "shows", "run", "runs",
+    "get", "gets", "stay", "stays", "use", "uses", "load", "loads", "open", "opens", "start",
+    "starts", "pass", "passes", "sit", "sits", "skip", "skips", "wait", "waits", "turn", "turns",
+    "go", "goes", "look", "looks", "follow", "follows", "steer", "steers", "appear", "appears",
+    "drop", "drops", "come", "comes", "need", "needs", "that", "which", "who", "when", "so", "but",
+    "while", "because",
+];
+/// Words a short title does not end on, and the prepositions a long subject is cut before.
+const PREPOSITIONS: &[&str] = &[
+    "in", "on", "with", "for", "from", "at", "to", "into", "during", "after", "by",
+];
+const JOINERS: &[&str] = &["and", "or", "the", "a", "an", "of"];
+
+/// The words of `text` with their byte ranges, and each word lowercased without punctuation around it.
+fn words(text: &str) -> Vec<(usize, usize, String)> {
+    let mut out = Vec::new();
+    let mut start = None;
+    for (at, c) in text.char_indices().chain([(text.len(), ' ')]) {
+        match (c.is_whitespace(), start) {
+            (true, Some(from)) => {
+                let word: &str = &text[from..at];
+                let bare = word
+                    .trim_matches(|c: char| !c.is_alphanumeric())
+                    .to_lowercase();
+                out.push((from, at, bare));
+                start = None;
+            }
+            (false, None) => start = Some(at),
+            _ => {}
+        }
+    }
+    out
+}
+
+/// The first noun phrase of `text`, at most `TITLE_WORDS` words: up to the first verb, clause word, bracket or
+/// comma that is not inside a list ("held, worn and dropped items" stays one phrase).
+fn subject(text: &str) -> &str {
+    let words = words(text);
+    let mut end = words.len();
+    for index in 1..words.len() {
+        let (from, _, bare) = &words[index];
+        let previous = &text[words[index - 1].0..words[index - 1].1];
+        let comma = previous.ends_with(',') || previous.ends_with(';');
+        // After a list comma come a word or two and then "and", "or" or another comma.
+        let list = comma
+            && previous.ends_with(',')
+            && words[index..]
+                .iter()
+                .take(3)
+                .enumerate()
+                .any(|(n, (f, t, w))| {
+                    n > 0 && (w == "and" || w == "or") || text[*f..*t].ends_with(',')
+                });
+        if SUBJECT_ENDS.contains(&bare.as_str())
+            || text[*from..].starts_with('(')
+            || (comma && !list)
+        {
+            end = index;
+            break;
+        }
+    }
+    let mut take = end.min(TITLE_WORDS);
+    if end > TITLE_WORDS {
+        // A long subject is cut before its first preposition ("Item icons | in inventories, in hand …").
+        if let Some(at) = (1..=TITLE_WORDS).find(|&i| PREPOSITIONS.contains(&words[i].2.as_str())) {
+            take = at;
+        }
+    }
+    // A comma inside the kept words ends the title there.
+    if let Some(at) = (0..take).find(|&i| text[words[i].0..words[i].1].ends_with(',')) {
+        take = at + 1;
+    }
+    while take > 1
+        && (JOINERS.contains(&words[take - 1].2.as_str())
+            || PREPOSITIONS.contains(&words[take - 1].2.as_str()))
+    {
+        take -= 1;
+    }
+    text[..words[take - 1].1].trim_end_matches([',', ';'])
+}
+
+/// `text` capitalised and, when long, cut after a word with an ellipsis.
+fn one_line(text: &str) -> String {
+    let text = text.trim().trim_end_matches('.');
+    if text.chars().count() <= DETAIL_CHARS {
+        return capitalised(text);
+    }
+    let cut = text
+        .char_indices()
+        .take_while(|&(at, _)| at <= DETAIL_CHARS)
+        .filter(|&(_, c)| c == ' ')
+        .map(|(at, _)| at)
+        .last()
+        .unwrap_or(text.len());
+    let kept = text[..cut].trim_end_matches([',', ';', ' ']);
+    let kept = words(kept)
+        .iter()
+        .rev()
+        .find(|(_, _, bare)| {
+            !JOINERS.contains(&bare.as_str()) && !PREPOSITIONS.contains(&bare.as_str())
+        })
+        .map_or(kept, |(_, end, _)| {
+            kept[..*end].trim_end_matches([',', ';'])
+        });
+    format!("{}…", capitalised(kept))
 }
 
 /// The short topic before a colon ("Riding" in "Riding: a leash no longer mounts you") and the rest.
@@ -482,8 +614,8 @@ mod tests {
             [
                 (
                     Kind::Fix,
-                    "Item icons keep their full resolution with HD resource packs".into(),
-                    String::new()
+                    "Item icons".into(),
+                    "Keep their full resolution with HD resource…".into()
                 ),
                 (
                     Kind::Fix,
@@ -493,7 +625,7 @@ mod tests {
                 (
                     Kind::Preview,
                     "Boats".into(),
-                    "Only the first passenger steers, the server's corrections are accepted".into()
+                    "Only the first passenger steers…".into()
                 ),
             ]
         );
@@ -507,15 +639,19 @@ mod tests {
             [
                 (
                     Kind::Fix,
-                    "Servers with SRV records now work".into(),
-                    String::new()
+                    "Servers with SRV records".into(),
+                    "Now work".into()
                 ),
                 (
                     Kind::Faster,
-                    "Faster chunk streaming, startup and rendering".into(),
-                    String::new()
+                    "Faster chunk streaming".into(),
+                    "Startup and rendering".into()
                 ),
-                (Kind::New, "Versions in a fixed order".into(), String::new()),
+                (
+                    Kind::New,
+                    "Versions in a fixed order".into(),
+                    "Picking one closes the list".into()
+                ),
             ]
         );
         let body =
@@ -545,5 +681,57 @@ mod tests {
         assert_eq!(ago("2025-12-17T00:00:00Z").as_deref(), Some("1 year ago"));
         assert_eq!(ago("2026-12-18T00:00:00Z"), None);
         assert_eq!(ago("soon"), None);
+    }
+
+    #[test]
+    fn a_sentence_without_a_colon_becomes_its_subject() {
+        let short = |text: &str| shorten(text);
+        assert_eq!(
+            short(
+                "Item icons in inventories, in hand and on the ground keep their full resolution with HD resource packs."
+            ),
+            (
+                "Item icons".into(),
+                "In inventories, in hand and on the ground…".into()
+            )
+        );
+        assert_eq!(
+            short(
+                "Enchantment glint on held, worn and dropped items now moves and layers like vanilla"
+            ),
+            (
+                "Enchantment glint".into(),
+                "On held, worn and dropped items now moves…".into()
+            )
+        );
+        assert_eq!(
+            short("Other players no longer flicker in and out during fights"),
+            (
+                "Other players".into(),
+                "No longer flicker in and out during fights".into()
+            )
+        );
+        assert_eq!(
+            short("Join checks that seat you on a boat now pass (StrafePvP and others)"),
+            (
+                "Join checks".into(),
+                "That seat you on a boat now pass (StrafePvP…".into()
+            )
+        );
+        assert_eq!(
+            short("Boats are solid, eating or drinking while riding keeps full steering"),
+            (
+                "Boats".into(),
+                "Solid, eating or drinking while riding keeps…".into()
+            )
+        );
+        assert_eq!(
+            short("Chat hover and click events"),
+            ("Chat hover and click events".into(), String::new())
+        );
+        let (text, _) = short(
+            "A double-tap sprint ends after 600 ticks and spectator clicks send what vanilla sends",
+        );
+        assert!(text.split_whitespace().count() <= TITLE_WORDS, "{text}");
     }
 }
