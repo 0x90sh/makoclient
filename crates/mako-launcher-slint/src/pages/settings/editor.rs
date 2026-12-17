@@ -10,9 +10,10 @@ use std::sync::Arc;
 use mako_mods::{
     ArtSide, AssetKind, BackgroundFit, BackgroundKind, LauncherArt, LauncherBackground,
     LauncherButton, LauncherEffects, LauncherFigure, LauncherGradient, LauncherPalette,
-    LauncherPart, LauncherParticles, LauncherParts, LauncherSounds, LauncherTheme,
-    MAX_FIGURE_HEIGHT, MAX_FIGURES, MAX_PARTICLE_DENSITY, MAX_PARTICLE_SPEED, MIN_FIGURE_HEIGHT,
-    MIN_PARTICLE_SPEED, ParticleKind, Theme as ModTheme, ThemeBundle,
+    LauncherPart, LauncherParticles, LauncherParts, LauncherSounds, LauncherTheme, LauncherVariant,
+    LauncherVariants, MAX_FIGURE_HEIGHT, MAX_FIGURES, MAX_PARTICLE_DENSITY, MAX_PARTICLE_SPEED,
+    MIN_FIGURE_HEIGHT, MIN_PARTICLE_SPEED, ParticleKind, SchemeMode, Theme as ModTheme,
+    ThemeBundle,
 };
 
 use crate::appearance::expand_path;
@@ -150,6 +151,32 @@ pub struct Draft {
     pub file_id: Option<String>,
     /// Darkening, panels, gradient, particles and sounds.
     pub extras: Extras,
+    /// A light and a dark variant. The fields above (and `extras.dim`, `extras.gradient`, `extras.colors`) are the
+    /// variant being edited; `pair.other` holds the other one. `None`: the theme has one look.
+    pub pair: Option<Pair>,
+}
+
+/// What a light or dark variant holds of its own: colours, the background picture and the text ink. Everything
+/// else in a draft is shared by both variants.
+#[derive(Clone, Debug, PartialEq)]
+pub struct VariantLook {
+    pub accent: u32,
+    pub text: Option<u32>,
+    pub picture: Option<Picture>,
+    pub background_source: Option<Picture>,
+    pub contain: bool,
+    pub dim: Option<f32>,
+    pub gradient: Option<(u32, u32, f32)>,
+    pub colors: [Option<u32>; PartColor::ALL.len()],
+}
+
+/// The second variant of a draft and how the theme chooses between them.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Pair {
+    pub mode: SchemeMode,
+    /// The draft's own fields are the dark variant (else the light one).
+    pub dark: bool,
+    pub other: VariantLook,
 }
 
 /// A figure on the Play page: its picture and where it stands (`mako_mods::LauncherFigure`).
@@ -274,10 +301,12 @@ pub enum PartColor {
     Input,
     InputBorder,
     InputText,
+    /// The window colour behind everything (`palette.bg`).
+    Window,
 }
 
 impl PartColor {
-    pub const ALL: [Self; 14] = [
+    pub const ALL: [Self; 15] = [
         Self::Text,
         Self::TextDim,
         Self::OnAccent,
@@ -292,6 +321,7 @@ impl PartColor {
         Self::Input,
         Self::InputBorder,
         Self::InputText,
+        Self::Window,
     ];
 
     pub fn from_index(index: i32) -> Option<Self> {
@@ -400,6 +430,7 @@ impl Extras {
             (PartColor::Input, parts.input.bg),
             (PartColor::InputBorder, parts.input.border),
             (PartColor::InputText, parts.input.text),
+            (PartColor::Window, launcher.palette.bg),
         ] {
             extras.colors[color as usize] = value;
         }
@@ -420,6 +451,7 @@ impl Extras {
     /// The launcher parts, effects and the blur these choices make.
     fn launcher_parts(&self) -> (LauncherPalette, LauncherParts, LauncherEffects, Option<f32>) {
         let palette = LauncherPalette {
+            bg: self.color(PartColor::Window),
             text: self.color(PartColor::Text),
             text_dim: self.color(PartColor::TextDim),
             ..LauncherPalette::default()
@@ -562,6 +594,7 @@ impl Default for Draft {
             background_source: None,
             file_id: None,
             extras: Extras::default(),
+            pair: None,
         }
     }
 }
@@ -1010,7 +1043,120 @@ impl Draft {
         }
     }
 
+    /// The variant being edited.
+    pub fn look(&self) -> VariantLook {
+        VariantLook {
+            accent: self.accent,
+            text: self.text,
+            picture: self.picture.clone(),
+            background_source: self.background_source.clone(),
+            contain: self.contain,
+            dim: self.extras.dim,
+            gradient: self.extras.gradient,
+            colors: self.extras.colors,
+        }
+    }
+
+    /// This draft with `look` as its own fields and no pair.
+    pub fn with_look(&self, look: &VariantLook) -> Self {
+        let mut draft = self.clone();
+        draft.pair = None;
+        draft.accent = look.accent;
+        draft.text = look.text;
+        draft.picture.clone_from(&look.picture);
+        draft.background_source.clone_from(&look.background_source);
+        draft.contain = look.contain;
+        draft.extras.dim = look.dim;
+        draft.extras.gradient = look.gradient;
+        draft.extras.colors = look.colors;
+        draft
+    }
+
+    /// Edits the light (`false`) or dark (`true`) variant. A draft with one look becomes a pair that starts with
+    /// two equal variants; switching between the two keeps both.
+    pub fn edit_variant(&mut self, dark: bool) {
+        match self.pair.take() {
+            None => {
+                self.pair = Some(Pair {
+                    mode: SchemeMode::System,
+                    dark,
+                    other: self.look(),
+                });
+            }
+            Some(pair) if pair.dark == dark => self.pair = Some(pair),
+            Some(pair) => {
+                let current = self.look();
+                *self = self.with_look(&pair.other);
+                self.pair = Some(Pair {
+                    mode: pair.mode,
+                    dark,
+                    other: current,
+                });
+            }
+        }
+    }
+
+    /// Back to one look: the variant being edited stays.
+    pub fn end_pair(&mut self) {
+        self.pair = None;
+    }
+
+    pub fn set_scheme_mode(&mut self, mode: SchemeMode) {
+        if let Some(pair) = &mut self.pair {
+            pair.mode = mode;
+        }
+    }
+
+    /// The light variant's background picture when it is not the dark one's: it needs its own file in the theme.
+    fn light_picture(&self) -> Option<Picture> {
+        let pair = self.pair.as_ref()?;
+        let (dark, light) = if pair.dark {
+            (self.picture.as_ref(), pair.other.picture.as_ref())
+        } else {
+            (pair.other.picture.as_ref(), self.picture.as_ref())
+        };
+        let light = light?;
+        if dark.is_some_and(|dark| dark.bytes == light.bytes) {
+            return None;
+        }
+        let extension = light
+            .asset
+            .rsplit_once('.')
+            .map_or("png", |(_, extension)| extension);
+        Some(Picture {
+            asset: format!("background-light.{extension}"),
+            ..light.clone()
+        })
+    }
+
+    /// The theme the draft makes: with a pair, the dark variant is the base (what older launchers show) and the
+    /// light one is written as `launcher.variants`.
     pub fn theme(&self) -> ModTheme {
+        let Some(pair) = &self.pair else {
+            return self.single_theme();
+        };
+        let (dark, light) = if pair.dark {
+            (self.look(), pair.other.clone())
+        } else {
+            (pair.other.clone(), self.look())
+        };
+        let mut light = self.with_look(&light);
+        if let Some(own) = self.light_picture() {
+            light.picture = Some(own);
+        }
+        let mut theme = self.with_look(&dark).single_theme();
+        let light = light.single_theme();
+        if let (Some(base), Some(over)) = (theme.launcher.as_mut(), light.launcher.as_ref()) {
+            base.variants = Some(LauncherVariants {
+                mode: pair.mode,
+                light: LauncherVariant::diff(base, over),
+                dark: LauncherVariant::default(),
+            });
+        }
+        theme
+    }
+
+    fn single_theme(&self) -> ModTheme {
         let (palette, parts, effects, blur) = self.extras.launcher_parts();
         let radius = STYLES
             .get(self.style)
@@ -1109,10 +1255,33 @@ impl Draft {
     pub fn from_file(path: &Path) -> Result<Self, String> {
         let bundle = ThemeBundle::load_file(path)
             .map_err(|error| format!("That theme could not be opened: {error}."))?;
-        let theme = bundle.theme();
-        let launcher = theme
+        let launcher = bundle
+            .theme()
             .launcher()
             .ok_or("That theme has nothing for the launcher.")?;
+        let Some(variants) = &launcher.variants else {
+            return Self::read(path, &bundle, launcher);
+        };
+        // Both variants are read in full; the dark one is the draft's own, the light one its pair.
+        let dark = Self::read(path, &bundle, &launcher.resolved(true))?;
+        let light = Self::read(path, &bundle, &launcher.resolved(false))?;
+        let editing_dark = variants.mode != SchemeMode::Light;
+        let (mut draft, other) = if editing_dark {
+            (dark, light.look())
+        } else {
+            (light, dark.look())
+        };
+        draft.pair = Some(Pair {
+            mode: variants.mode,
+            dark: editing_dark,
+            other,
+        });
+        Ok(draft)
+    }
+
+    /// `launcher` (a theme's launcher section with its variant already laid over) as a draft.
+    fn read(path: &Path, bundle: &ThemeBundle, launcher: &LauncherTheme) -> Result<Self, String> {
+        let theme = bundle.theme();
         let picture = |slot: Slot, name: Option<&str>| -> Result<Option<Picture>, String> {
             let Some(name) = name else {
                 return Ok(None);
@@ -1254,6 +1423,7 @@ impl Draft {
             },
             logo: picture(Slot::Logo, launcher.logo.as_deref())?,
             text: launcher.palette.picture_text,
+            pair: None,
         })
     }
 
@@ -1266,6 +1436,9 @@ impl Draft {
             .chain(self.extras.images.iter().flatten())
             .map(|asset| (asset.asset.clone(), asset.bytes.to_vec()))
             .collect();
+        if let Some(light) = self.light_picture() {
+            assets.insert(light.asset, light.bytes.to_vec());
+        }
         for (index, figure) in self.figures.iter().enumerate() {
             assets.insert(figure_asset(index, figure), figure.picture.bytes.to_vec());
         }

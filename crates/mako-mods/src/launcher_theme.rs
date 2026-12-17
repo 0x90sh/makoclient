@@ -665,6 +665,60 @@ pub struct LauncherVariant {
     pub parts: LauncherParts,
 }
 
+impl LauncherVariant {
+    /// What `other` changes over `base`, among the fields a variant can hold: laying the result over `base`
+    /// (`LauncherTheme::resolved`) gives `other` again for those fields.
+    pub fn diff(base: &LauncherTheme, other: &LauncherTheme) -> Self {
+        fn changed<T: PartialEq + Clone>(base: &Option<T>, other: &Option<T>) -> Option<T> {
+            if base == other { None } else { other.clone() }
+        }
+        let (a, b) = (&base.palette, &other.palette);
+        let palette = LauncherPalette {
+            bg: changed(&a.bg, &b.bg),
+            surface: changed(&a.surface, &b.surface),
+            surface_hover: changed(&a.surface_hover, &b.surface_hover),
+            text: changed(&a.text, &b.text),
+            text_dim: changed(&a.text_dim, &b.text_dim),
+            accent: changed(&a.accent, &b.accent),
+            accent_hover: changed(&a.accent_hover, &b.accent_hover),
+            accent_bright: changed(&a.accent_bright, &b.accent_bright),
+            danger: changed(&a.danger, &b.danger),
+            picture_text: changed(&a.picture_text, &b.picture_text),
+        };
+        let part = |a: &LauncherPart, b: &LauncherPart| LauncherPart {
+            bg: changed(&a.bg, &b.bg),
+            opacity: changed(&a.opacity, &b.opacity),
+            border: changed(&a.border, &b.border),
+            text: changed(&a.text, &b.text),
+            ..LauncherPart::default()
+        };
+        let (pa, pb) = (&base.parts, &other.parts);
+        let parts = LauncherParts {
+            sidebar: part(&pa.sidebar, &pb.sidebar),
+            top_bar: part(&pa.top_bar, &pb.top_bar),
+            card: part(&pa.card, &pb.card),
+            input: part(&pa.input, &pb.input),
+            play_button: part(&pa.play_button, &pb.play_button),
+            button: LauncherButton {
+                bg: changed(&pa.button.bg, &pb.button.bg),
+                hover: changed(&pa.button.hover, &pb.button.hover),
+                pressed: changed(&pa.button.pressed, &pb.button.pressed),
+                text: changed(&pa.button.text, &pb.button.text),
+                border: changed(&pa.button.border, &pb.button.border),
+                radius: None,
+            },
+        };
+        Self {
+            palette,
+            gradient: changed(&base.gradient, &other.gradient),
+            background: changed(&base.background, &other.background),
+            fit: changed(&base.fit, &other.fit),
+            dim: changed(&base.dim, &other.dim),
+            parts,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct LauncherVariants {
     pub mode: SchemeMode,
@@ -1214,6 +1268,27 @@ mod tests {
         assert_eq!(dark.palette.accent, Some(0x8080ff));
         assert_eq!(dark.dim, Some(0.2));
         assert!(dark.background.is_none());
+    }
+
+    #[test]
+    fn a_diff_laid_over_the_base_gives_the_other_look_again() {
+        let full = variants_theme();
+        let dark = full.resolved(true);
+        let light = full.resolved(false);
+        let diff = LauncherVariant::diff(&dark, &light);
+        assert_eq!(diff.palette.bg, Some(0xf0f0f0));
+        // Same in both: not written.
+        assert_eq!(diff.palette.accent, None);
+        let rebuilt = LauncherTheme {
+            variants: Some(LauncherVariants {
+                mode: SchemeMode::System,
+                light: diff,
+                dark: LauncherVariant::default(),
+            }),
+            ..dark.clone()
+        };
+        assert_eq!(rebuilt.resolved(false), light);
+        assert_eq!(rebuilt.resolved(true), dark);
     }
 
     #[test]

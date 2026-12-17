@@ -23,7 +23,7 @@ use slint::{ComponentHandle, ModelRc, SharedString, VecModel, Weak};
 
 use crate::appearance::{Appearance, Preview, ThemeEntry, Thumb};
 use crate::launcher::{self, Handle};
-use crate::ui::{AppWindow, SettingsState, StudioFigure, StudioSlot, ThemeCard};
+use crate::ui::{AppWindow, SettingsState, StudioFigure, StudioSlot, StudioVariants, ThemeCard};
 use editor::{Draft, Slot};
 use model::{Change, Model};
 
@@ -265,6 +265,19 @@ fn show_draft(app: &AppWindow, draft: &Draft, previewing: bool) {
         state.set_editor_text_hex(editor::hex(text).into());
     }
     state.set_editor_previewing(previewing);
+    let variants = app.global::<StudioVariants>();
+    let (editing, mode) = draft.pair.as_ref().map_or((0, 0), |pair| {
+        (
+            if pair.dark { 2 } else { 1 },
+            match pair.mode {
+                mako_mods::SchemeMode::System => 0,
+                mako_mods::SchemeMode::Light => 1,
+                mako_mods::SchemeMode::Dark => 2,
+            },
+        )
+    });
+    variants.set_editing(editing);
+    variants.set_mode(mode);
 }
 
 struct Controller {
@@ -350,6 +363,10 @@ enum Edit {
     /// A change to one placed figure, by its place in the list.
     Figure(i32, FigureChange),
     Text(Option<u32>),
+    /// What the Light / Dark switch edits: `None` one look for both, else the light (`false`) or dark variant.
+    Variant(Option<bool>),
+    /// Which variant the theme shows (`None` follows the system).
+    Scheme(Option<bool>),
     /// The studio opened again: show the unsaved draft, if there is one.
     Reopen,
     /// The studio closed: show the chosen theme again; the draft stays for next time.
@@ -660,6 +677,27 @@ pub fn attach(app: &AppWindow, launcher: Handle, appearance: Arc<Appearance>) ->
         move |text| match editor::parse_hex(&text) {
             Some(rgb) => controller.edit(Edit::Text(Some(rgb))),
             None => controller.show_feedback(TONE_ERROR, "Type a colour like #ffd166."),
+        }
+    });
+    let variants = app.global::<StudioVariants>();
+    variants.on_edit({
+        let controller = controller.clone();
+        move |index| {
+            controller.edit(Edit::Variant(match index {
+                1 => Some(false),
+                2 => Some(true),
+                _ => None,
+            }));
+        }
+    });
+    variants.on_mode_picked({
+        let controller = controller.clone();
+        move |index| {
+            controller.edit(Edit::Scheme(match index {
+                1 => Some(false),
+                2 => Some(true),
+                _ => None,
+            }));
         }
     });
     state.on_studio_opened({
@@ -1092,6 +1130,13 @@ impl Controller {
                 });
             }
             Edit::Text(text) => draft.text = text,
+            Edit::Variant(Some(dark)) => draft.edit_variant(dark),
+            Edit::Variant(None) => draft.end_pair(),
+            Edit::Scheme(mode) => draft.set_scheme_mode(match mode {
+                None => mako_mods::SchemeMode::System,
+                Some(false) => mako_mods::SchemeMode::Light,
+                Some(true) => mako_mods::SchemeMode::Dark,
+            }),
             Edit::Reopen => {
                 if draft == Draft::default() {
                     return;
@@ -1152,7 +1197,8 @@ impl Controller {
         }
         match draft.file() {
             Ok((_, bundle)) => {
-                self.appearance.preview(bundle);
+                self.appearance
+                    .preview(bundle, draft.pair.as_ref().map(|pair| pair.dark));
                 self.show_feedback(TONE_NONE, "Preview. Save the theme to keep it.");
                 self.set_draft(draft, true);
             }
@@ -1539,7 +1585,7 @@ pub fn fixture(app: &AppWindow, name: &str) -> Result<()> {
             6
         }
         other => bail!(
-            "unknown settings state {other}, use one of game, game-no-servers, game-same-names, servers, performance, api, privacy, privacy-off, updates, import, about, appearance, appearance-light, theme-editor, studio, studio-simple, studio-other, studio-window, studio-window-mods, studio-window-packs, studio-window-servers, studio-window-settings, studio-window-edit, studio-frame, saved, error"
+            "unknown settings state {other}, use one of game, game-no-servers, game-same-names, servers, performance, api, privacy, privacy-off, updates, import, about, appearance, appearance-light, theme-editor, studio, studio-simple, studio-other, studio-window, studio-window-mods, studio-window-packs, studio-window-servers, studio-window-settings, studio-window-edit, studio-window-light, studio-window-dark, studio-frame, saved, error"
         ),
     };
     state.set_section(section);
@@ -1655,7 +1701,7 @@ pub fn fixture(app: &AppWindow, name: &str) -> Result<()> {
             source: source.into(),
             bytes: bytes.into(),
         };
-        let draft = Draft {
+        let mut draft = Draft {
             name: if full { "Sunset".into() } else { String::new() },
             accent: editor::SWATCHES[2],
             style: if full { 2 } else { 1 },
@@ -1682,6 +1728,7 @@ pub fn fixture(app: &AppWindow, name: &str) -> Result<()> {
             contain: false,
             background_source: None,
             file_id: None,
+            pair: None,
             extras: if full {
                 editor::Extras {
                     dim: Some(0.35),
@@ -1693,6 +1740,42 @@ pub fn fixture(app: &AppWindow, name: &str) -> Result<()> {
                 editor::Extras::default()
             },
         };
+        // `studio-window-light` and `-dark`: a theme with both variants, the named one being edited.
+        if let Some(dark) = match name {
+            "studio-window-light" => Some(false),
+            "studio-window-dark" => Some(true),
+            _ => None,
+        } {
+            let night = draft.look();
+            let day = editor::VariantLook {
+                accent: 0x8a4fd8,
+                text: Some(editor::TEXT_DARK),
+                picture: Some(picture(
+                    "background.png",
+                    "day.png",
+                    png(image::RgbaImage::from_fn(640, 360, |_, y| {
+                        let t = u8::try_from(y * 90 / 360).unwrap_or(0);
+                        image::Rgba([250 - t / 2, 238 - t / 3, 225, 255])
+                    })),
+                )),
+                dim: Some(0.0),
+                ..night.clone()
+            };
+            let mut day = day;
+            day.background_source.clone_from(&day.picture);
+            day.colors[editor::PartColor::Window as usize] = Some(0xf3efe8);
+            day.colors[editor::PartColor::Text as usize] = Some(0x1f2328);
+            day.colors[editor::PartColor::TextDim as usize] = Some(0x6b6f76);
+            day.colors[editor::PartColor::Card as usize] = Some(0xfffdf9);
+            day.colors[editor::PartColor::OnAccent as usize] = Some(0xffffff);
+            let (own, other) = if dark { (night, day) } else { (day, night) };
+            draft = draft.with_look(&own);
+            draft.pair = Some(editor::Pair {
+                mode: mako_mods::SchemeMode::System,
+                dark,
+                other,
+            });
+        }
         show_draft(app, &draft, true);
         state.set_figure_selected(if full { 1 } else { -1 });
         state.set_editor_name(draft.name.as_str().into());
@@ -1710,8 +1793,11 @@ pub fn fixture(app: &AppWindow, name: &str) -> Result<()> {
             state.set_frame_x(0.6);
         }
         if let Ok((_, bundle)) = draft.file()
-            && let Some(loaded) =
-                crate::theme_art::from_bundle(&bundle, &crate::theme_art::PictureCache::default())
+            && let Some(loaded) = crate::theme_art::from_bundle_as(
+                &bundle,
+                &crate::theme_art::PictureCache::default(),
+                draft.pair.as_ref().map(|pair| pair.dark),
+            )
         {
             loaded.look.apply(app);
             crate::theme_art::apply(app, loaded);

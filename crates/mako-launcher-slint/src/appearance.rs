@@ -33,6 +33,19 @@ const MAX_SLUG_CHARS: usize = 32;
 /// How often the window looks for a theme saved or picked by another process.
 const WATCH_EVERY: std::time::Duration = std::time::Duration::from_secs(1);
 
+/// The system's colour scheme, for themes with light and dark variants. Dark until the window says otherwise
+/// (the compiled-in look is dark). `MAKO_LAUNCHER_SCHEME=light|dark` forces it, for tests and screenshots.
+static SYSTEM_DARK: AtomicBool = AtomicBool::new(true);
+
+pub fn system_dark() -> bool {
+    SYSTEM_DARK.load(Ordering::Relaxed)
+}
+
+/// Sets the system's colour scheme; true when it changed.
+pub fn set_system_dark(dark: bool) -> bool {
+    SYSTEM_DARK.swap(dark, Ordering::Relaxed) != dark
+}
+
 /// The launcher palette and shape as plain numbers. `Look::default()` is the look compiled into `ui/theme.slint`
 /// (a test compares the two); `Look::from_theme` lays a theme's fields over it.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -335,7 +348,7 @@ impl ThemeEntry {
 
     fn from_bundle(id: String, bundle: &ThemeBundle) -> Option<Self> {
         let theme = bundle.theme();
-        let look = Look::from_theme(theme.launcher()?);
+        let look = Look::from_theme(&theme_art::scheme_of(theme.launcher()?, None));
         Some(Self {
             id,
             name: theme.name.clone(),
@@ -540,7 +553,7 @@ pub struct Appearance {
     /// decodes nothing.
     cache: Arc<theme_art::PictureCache>,
     /// The newest preview waiting for the preview worker (older ones are dropped, only the last edit counts).
-    waiting_preview: Arc<Mutex<Option<(u64, ThemeBundle)>>>,
+    waiting_preview: Arc<Mutex<Option<(u64, ThemeBundle, Option<bool>)>>>,
     preview_worker_running: Arc<AtomicBool>,
     /// A preview of the theme editor's draft is on screen: a theme file that changes elsewhere must not
     /// replace it.
@@ -586,11 +599,51 @@ pub fn attach(app: &AppWindow, config_dir: &Path, preferences: &Preferences) -> 
         previewing: AtomicBool::new(false),
     });
     let _ = CURRENT.set(appearance.clone());
+    follow_system_scheme(app, &appearance);
     app.global::<Theme>().set_light(light);
     if chosen.is_some() || preferences.match_game_theme || std::env::var_os(ENV).is_some() {
         appearance.select(chosen);
     }
     appearance
+}
+
+/// Follows the operating system's light or dark setting live: the window's `ThemeChanged` event, and once
+/// shortly after start (winit reports the setting only when the window is shown).
+fn follow_system_scheme(app: &AppWindow, appearance: &Arc<Appearance>) {
+    use slint::winit_030::{EventResult, WinitWindowAccessor, winit};
+    match std::env::var("MAKO_LAUNCHER_SCHEME").as_deref() {
+        Ok("light") => {
+            set_system_dark(false);
+            return;
+        }
+        Ok("dark") => {
+            set_system_dark(true);
+            return;
+        }
+        _ => {}
+    }
+    let weak = Arc::downgrade(appearance);
+    app.window().on_winit_window_event({
+        let weak = weak.clone();
+        move |_, event| {
+            if let winit::event::WindowEvent::ThemeChanged(theme) = event
+                && let Some(appearance) = weak.upgrade()
+            {
+                appearance.set_system_scheme(*theme == winit::window::Theme::Dark);
+            }
+            EventResult::Propagate
+        }
+    });
+    let window = app.as_weak();
+    slint::Timer::single_shot(std::time::Duration::from_millis(400), move || {
+        let theme = window
+            .upgrade()
+            .and_then(|app| app.window().with_winit_window(|window| window.theme()))
+            .flatten();
+        if let (Some(theme), Some(appearance)) = (theme, weak.upgrade()) {
+            appearance.set_system_scheme(theme == winit::window::Theme::Dark);
+        }
+    });
 }
 
 impl Appearance {
@@ -655,6 +708,14 @@ impl Appearance {
         self.sounds.play(cue);
     }
 
+    /// The system's colour scheme changed (or was first read): a theme with variants shows the other one now.
+    /// A draft in the Theme Studio shows the variant being edited, so it stays.
+    pub fn set_system_scheme(&self, dark: bool) {
+        if set_system_dark(dark) && !self.previewing.load(Ordering::Acquire) {
+            self.reload_game_theme();
+        }
+    }
+
     /// Light mode: no animated scene (and no particles or video in themes that have them).
     pub fn set_light(&self, light: bool) {
         self.sounds.set_light(light);
@@ -700,14 +761,15 @@ impl Appearance {
         import_theme(&self.themes_dir, input, dirs::home_dir().as_deref())
     }
 
-    /// Shows a theme that is not installed yet (the theme editor's draft). A newer choice or preview wins.
+    /// Shows a theme that is not installed yet (the theme editor's draft). `forced` shows the dark (`Some(true)`)
+    /// or light variant of a theme that has both; `None` follows the theme's mode and the system. A newer choice or preview wins.
     /// Never waits: the newest draft goes to one worker thread, which decodes only what changed and hands the
     /// result to the window; drafts that were overtaken meanwhile are skipped.
-    pub fn preview(&self, bundle: ThemeBundle) {
+    pub fn preview(&self, bundle: ThemeBundle, forced: Option<bool>) {
         let generation = self.generation.fetch_add(1, Ordering::AcqRel) + 1;
         self.previewing.store(true, Ordering::Release);
         if let Ok(mut waiting) = self.waiting_preview.lock() {
-            *waiting = Some((generation, bundle));
+            *waiting = Some((generation, bundle, forced));
         }
         if self.preview_worker_running.swap(true, Ordering::AcqRel) {
             return;
@@ -721,7 +783,7 @@ impl Appearance {
         std::thread::spawn(move || {
             loop {
                 let next = waiting.lock().ok().and_then(|mut waiting| waiting.take());
-                let Some((generation, bundle)) = next else {
+                let Some((generation, bundle, forced)) = next else {
                     running.store(false, Ordering::Release);
                     // A draft that arrived between the empty look and the flag: take it again.
                     let again = waiting.lock().is_ok_and(|waiting| waiting.is_some());
@@ -733,7 +795,8 @@ impl Appearance {
                 if latest.load(Ordering::Acquire) != generation {
                     continue;
                 }
-                let mut loaded = theme_art::from_bundle(&bundle, &cache).unwrap_or_default();
+                let mut loaded =
+                    theme_art::from_bundle_as(&bundle, &cache, forced).unwrap_or_default();
                 let theme_sounds = loaded.sounds.take();
                 let latest = latest.clone();
                 let sounds = sounds.clone();
