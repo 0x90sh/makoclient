@@ -669,6 +669,27 @@ public final class Oracle {
 		log("creating oracle world");
 	}
 
+	/** Sets the cloud option (an int, 0 off or 2 fancy, or a boolean, depending on the mapping) by name. */
+	private void setClouds(GameOptions options, boolean on) {
+		for (java.lang.reflect.Field field : GameOptions.class.getFields()) {
+			if (!field.getName().toLowerCase().contains("cloud")) {
+				continue;
+			}
+			try {
+				if (field.getType() == int.class) {
+					field.setInt(options, on ? 2 : 0);
+				} else if (field.getType() == boolean.class) {
+					field.setBoolean(options, on);
+				} else {
+					continue;
+				}
+				log("cloud option " + field.getName() + " = " + on);
+			} catch (IllegalAccessException e) {
+				log("cloud option " + field.getName() + " not writable");
+			}
+		}
+	}
+
 	private void next(MinecraftClient mc) {
 		previous = scenario;
 		index++;
@@ -741,7 +762,7 @@ public final class Oracle {
 			if (shots) {
 				world.setTimeOfDay(target.time == null ? 6000L : target.time);
 				MinecraftClient.getInstance().options.viewDistance = target.viewDistance == null ? 8 : target.viewDistance;
-				MinecraftClient.getInstance().options.clouds = target.clouds == null || target.clouds ? 2 : 0;
+				setClouds(MinecraftClient.getInstance().options, target.clouds == null || target.clouds);
 				LevelProperties levelProperties = world.getLevelProperties();
 				boolean wet = !target.weather.equals("clear");
 				levelProperties.setRaining(wet);
