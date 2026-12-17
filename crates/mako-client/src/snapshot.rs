@@ -54,6 +54,8 @@ use mako_world::{
 pub struct Scene<'a> {
     pub name: Option<&'a str>,
     pub cursor: Option<(f32, f32)>,
+    /// `--scroll N`: scrolls the list of an options page by N pixels.
+    pub scroll: Option<f32>,
     pub skin: Option<&'a Path>,
     pub cape: Option<&'a Path>,
 }
@@ -322,11 +324,26 @@ fn options_scene(scene: &Scene) -> Option<OptionsMenu> {
     menu.open(in_game, Some(2));
     menu.show(page);
     if page == Page::Language {
-        menu.set_languages(vec![
-            ("en_US".into(), "English (US)".into()),
-            ("cs_CZ".into(), "Cestina (Cesko)".into()),
-            ("de_DE".into(), "Deutsch (Deutschland)".into()),
-        ]);
+        // The languages the installed assets list, like the real screen; three fixed rows without assets.
+        let installed: Vec<_> = crate::language::available_languages()
+            .into_iter()
+            .map(|info| {
+                let display = info.display();
+                (info.code, display)
+            })
+            .collect();
+        menu.set_languages(if installed.len() < 2 {
+            vec![
+                ("en_US".into(), "English (US)".into()),
+                ("cs_CZ".into(), "Cestina (Cesko)".into()),
+                ("de_DE".into(), "Deutsch (Deutschland)".into()),
+            ]
+        } else {
+            installed
+        });
+    }
+    if let Some(scroll) = scene.scroll {
+        menu.set_scroll(scroll);
     }
     if let Some((x, y)) = scene.cursor {
         let mut options = GameOptions::default();
