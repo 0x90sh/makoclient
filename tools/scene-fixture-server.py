@@ -39,6 +39,10 @@ def world_blocks():
     return blocks
 
 
+# Biome of every column: the SCENE_BIOME environment variable, plains (1) when absent.
+BIOME = int(os.environ.get("SCENE_BIOME", "1"))
+
+
 def chunk(cx, cz, blocks):
     sections = {}
     for (x, y, z), state in blocks.items():
@@ -51,7 +55,7 @@ def chunk(cx, cz, blocks):
     for sy in sorted(sections):
         mask |= 1 << sy
         data += bytes(sections[sy])
-    data += b"\x00" * 2048 * len(sections) + b"\xff" * 2048 * len(sections) + b"\x01" * 256
+    data += b"\x00" * 2048 * len(sections) + b"\xff" * 2048 * len(sections) + bytes([BIOME]) * 256
     return frame(0x21, struct.pack(">ii?H", cx, cz, True, mask) + varint(len(data)) + data)
 
 

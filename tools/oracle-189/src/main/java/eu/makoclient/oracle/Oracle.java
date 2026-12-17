@@ -134,7 +134,8 @@ import net.minecraft.world.level.LevelInfo;
 public final class Oracle {
 	private static final Oracle INSTANCE = new Oracle();
 	private static final String WORLD = "mako-oracle";
-	private static final String VOID_PRESET = "3;minecraft:air;1;";
+	/** Superflat preset with no layers; the biome id comes from -PoracleBiome (1, plains, when absent). */
+	private static final String VOID_PRESET = "3;minecraft:air;" + System.getProperty("mako.oracle.biome", "1") + ";";
 	private static final int MAX_WAIT_TICKS = 400;
 	private static final int FIRST_ENTITY_ID = 90000;
 
