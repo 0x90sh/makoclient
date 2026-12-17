@@ -606,6 +606,12 @@ impl Appearance {
         });
     }
 
+    /// Plays one of the shown theme's sounds once (the Studio's test buttons). Silent in light mode or at
+    /// volume 0, like the real sounds.
+    pub fn test_sound(&self, cue: Cue) {
+        self.sounds.play(cue);
+    }
+
     /// Light mode: no animated scene (and no particles or video in themes that have them).
     pub fn set_light(&self, light: bool) {
         self.sounds.set_light(light);

@@ -70,8 +70,8 @@ component Particle inherits Rectangle {
     }
 }
 
-/// The particle overlay of a theme. One timer moves everything: about 30 updates a second while the window is
-/// awake, none while it is hidden for the game. The pool is fixed, nothing is allocated per frame.
+/// The particle overlay of a theme. One timer moves everything: 25 updates a second while the window is
+/// awake and in use, none while it is hidden for the game. The pool is fixed, nothing is allocated per frame.
 export component ParticleLayer inherits Rectangle {
     in property <bool> awake: true;
     property <float> phase;
@@ -79,7 +79,7 @@ export component ParticleLayer inherits Rectangle {
     clip: true;
 
     Timer {
-        interval: 33ms;
+        interval: 40ms;
         running: root.awake;
         triggered => { root.phase = animation-tick() / 1ms; }
     }
