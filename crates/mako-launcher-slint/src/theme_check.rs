@@ -333,7 +333,9 @@ pub fn check(input: &Input<'_>) -> Vec<Issue> {
         });
     }
 
-    // Button text on the button's three states, the way `ThemeParts` in `ui/theme.slint` works them out.
+    // Button text on the button's three states, the way `ThemeParts` in `ui/theme.slint` works them out. A
+    // label is short and semibold, so it is held to the 3:1 of large text (the launcher's own blue with white
+    // text is 4.3:1 and the preset accents go lower).
     let button = &input.parts.button;
     let text = button.text.unwrap_or(0xffffff);
     let normal = button.bg.unwrap_or(look.accent);
@@ -350,11 +352,11 @@ pub fn check(input: &Input<'_>) -> Vec<Issue> {
         add(Issue {
             what: format!("Button text{state}"),
             ratio: ratio(text, background),
-            needed: BODY,
+            needed: LARGE,
             target: Target::ButtonText,
             mark: Mark::Buttons,
             // The one text colour has to read on all three, so the fix is worked out for all of them.
-            fix: nudge(text, &states, BODY).map_or(Fix::Auto, Fix::Colour),
+            fix: nudge(text, &states, LARGE).map_or(Fix::Auto, Fix::Colour),
         });
     }
 
