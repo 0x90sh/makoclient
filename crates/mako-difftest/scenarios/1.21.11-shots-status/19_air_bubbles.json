@@ -1,0 +1,129 @@
+{
+ "name": "air_bubbles",
+ "start": {
+  "x": 270.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 10.0
+ },
+ "blocks": [
+  {
+   "from": [
+    264,
+    3,
+    -6
+   ],
+   "to": [
+    276,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    266,
+    4,
+    -4
+   ],
+   "to": [
+    274,
+    8,
+    6
+   ],
+   "state": "minecraft:water[level=0]"
+  }
+ ],
+ "cleanup": [
+  "fill 266 4 -4 274 8 6 minecraft:air"
+ ],
+ "events": [],
+ "steps": [
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "t010"
+  },
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "t040"
+  },
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "t070"
+  },
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "t100"
+  },
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "t130"
+  },
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "t160"
+  },
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "t190"
+  },
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "t220"
+  },
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "t250"
+  },
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "t280"
+  },
+  {
+   "ticks": 15,
+   "keys": "",
+   "screenshot": "t295"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "t300"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "t305"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "t310"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "t320"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "t340"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "t360"
+  }
+ ]
+}

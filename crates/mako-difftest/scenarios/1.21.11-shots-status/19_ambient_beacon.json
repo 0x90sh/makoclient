@@ -1,0 +1,74 @@
+{
+ "name": "ambient_effect",
+ "start": {
+  "x": 300.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 10.0
+ },
+ "blocks": [
+  {
+   "from": [
+    294,
+    3,
+    -6
+   ],
+   "to": [
+    306,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    302,
+    3,
+    2
+   ],
+   "to": [
+    304,
+    3,
+    4
+   ],
+   "state": "minecraft:iron_block"
+  },
+  {
+   "from": [
+    303,
+    4,
+    3
+   ],
+   "to": [
+    303,
+    4,
+    3
+   ],
+   "state": "minecraft:beacon"
+  }
+ ],
+ "cleanup": [
+  "effect clear @p"
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "data merge block 303 4 3 {primary_effect:\"minecraft:speed\"}"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 250,
+   "keys": "",
+   "screenshot": "ambient-a"
+  },
+  {
+   "ticks": 80,
+   "keys": "",
+   "screenshot": "ambient-b"
+  }
+ ]
+}

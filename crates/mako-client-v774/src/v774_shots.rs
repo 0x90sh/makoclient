@@ -50,9 +50,11 @@ pub const FOV: f32 = 70.0;
 const TICK: Duration = Duration::from_millis(50);
 /// Wait this long after joining so the first frames are not drawn with a half loaded world.
 const SETTLE: Duration = Duration::from_secs(3);
+const FLAG_AMBIENT: u8 = 0x01;
 const FLAG_PARTICLES: u8 = 0x02;
 const FLAG_ICON: u8 = 0x04;
 const METADATA_AIR: u8 = 1;
+const METADATA_FROZEN_TICKS: u8 = 7;
 const METADATA_ABSORPTION: u8 = 17;
 /// The menu slots of the player inventory: armour head to feet, then the hotbar.
 const MENU_ARMOUR: [i16; 4] = [8, 7, 6, 5];
@@ -84,6 +86,8 @@ pub struct Frame {
     pub tab: bool,
     /// Hold the chat input open.
     pub chat: bool,
+    /// The hosted world is not hardcore; the oracle's hardcore run needs the hardcore hearts.
+    pub hardcore: bool,
     /// Save the frame under this name once it is drawn.
     pub shot: Option<String>,
     pub done: bool,
@@ -163,6 +167,10 @@ pub struct Shots {
     hotbar: Vec<(usize, String, i32)>,
     inventory: Vec<(usize, String, i32)>,
     creative: bool,
+    /// `harness_hardcore`: the oracle ran this scenario in a hardcore world.
+    hardcore: bool,
+    /// Effects the last step's state put on the player, to remove the ones that ran out.
+    effects_shown: Vec<i32>,
     /// Trades for the villager screen (`harness_offers`; the oracle gets them in its summon command).
     offers: Vec<Value>,
     /// Pages of the lectern's book (`harness_book`).
@@ -401,6 +409,8 @@ impl Shots {
             hotbar: items("hotbar"),
             inventory: items("inventory"),
             creative: json["creative"].as_bool().unwrap_or(false),
+            hardcore: json["harness_hardcore"].as_bool().unwrap_or(false),
+            effects_shown: Vec::new(),
             offers: json["harness_offers"]
                 .as_array()
                 .cloned()
@@ -499,7 +509,10 @@ impl Shots {
     /// One frame: the events whose tick came, whether Tab is held, and a screenshot request.
     pub fn frame(&mut self, now: Instant, ctx: &FrameContext) -> Frame {
         let (entity_id, items) = (ctx.entity_id, ctx.items);
-        let mut frame = Frame::default();
+        let mut frame = Frame {
+            hardcore: self.hardcore,
+            ..Frame::default()
+        };
         let Some(joined) = self.joined_at else {
             return frame;
         };
@@ -921,6 +934,10 @@ impl Shots {
                     index: METADATA_ABSORPTION,
                     value: EntityDataValue::Float(number("absorption") as f32),
                 },
+                EntityDataEntry {
+                    index: METADATA_FROZEN_TICKS,
+                    value: EntityDataValue::Int(number("frozen") as i32),
+                },
             ],
         }));
         if let Some(&id) = self.names.attributes.get("minecraft:armor") {
@@ -933,7 +950,11 @@ impl Shots {
                 }],
             }));
         }
+        let mut shown = Vec::new();
         for effect in state["effects"].as_array().into_iter().flatten() {
+            if let Some(&id) = effect["id"].as_str().and_then(|n| self.names.effects.get(n)) {
+                shown.push(id);
+            }
             let (Some(name), Some(amplifier), Some(duration)) = (
                 effect["id"].as_str(),
                 effect["amplifier"].as_i64(),
@@ -951,8 +972,21 @@ impl Shots {
                         FLAG_ICON
                     } else {
                         0
+                    }
+                    | if effect["ambient"].as_bool().unwrap_or(false) {
+                        FLAG_AMBIENT
+                    } else {
+                        0
                     },
             ));
+        }
+        for effect_id in std::mem::replace(&mut self.effects_shown, shown) {
+            if !self.effects_shown.contains(&effect_id) {
+                out.push(PlayEvent::RemoveMobEffect(entity_cb::RemoveMobEffect {
+                    entity_id,
+                    effect_id,
+                }));
+            }
         }
         out.push(PlayEvent::HeldSlot(number("selected") as i32));
     }
