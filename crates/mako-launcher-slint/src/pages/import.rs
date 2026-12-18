@@ -156,6 +156,11 @@ pub fn attach(app: &AppWindow, launcher: Handle) {
         let controller = controller.clone();
         move || controller.hint_dismiss()
     });
+    state.on_open_discord(|| {
+        if let Err(error) = import::open_discord() {
+            log::warn!("Could not open Discord: {error}");
+        }
+    });
     std::thread::spawn(move || {
         controller.load();
         super::consent::wait();

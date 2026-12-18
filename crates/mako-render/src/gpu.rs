@@ -1569,8 +1569,8 @@ impl Renderer {
     }
 
     pub fn set_server_icon(&self, slot: u16, image: &Image) -> bool {
-        image.width == ICON_SIZE
-            && image.height == ICON_SIZE
+        image.width == image.height
+            && (image.width == ICON_SIZE || image.width == 2 * ICON_SIZE)
             && self.ui_renderer.set_icon(&self.queue, slot, &image.rgba)
     }
 

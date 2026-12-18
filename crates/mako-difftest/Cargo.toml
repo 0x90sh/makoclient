@@ -9,7 +9,9 @@ publish.workspace = true
 [dev-dependencies]
 glam.workspace = true
 mako-assets.workspace = true
+mako-audio.workspace = true
 mako-client.workspace = true
+mako-client-v774.workspace = true
 mako-integrated-server.workspace = true
 mako-inventory.workspace = true
 mako-mods.workspace = true

@@ -463,7 +463,22 @@ def send_overlays(sock):
     sock.sendall(title(0, {"text": "Round 1", "color": "gold"}))
 
 
+def announce_lan():
+    """`--lan [PORT]`: announce an open-to-LAN game ("My World") on the multicast group the clients listen to."""
+    index = sys.argv.index("--lan")
+    port = sys.argv[index + 1] if index + 1 < len(sys.argv) and sys.argv[index + 1].isdigit() else "25565"
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM, socket.IPPROTO_UDP)
+    sock.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_TTL, 1)
+    sock.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_LOOP, 1)
+    message = f"[MOTD]My World[/MOTD][AD]{port}[/AD]".encode()
+    while True:
+        sock.sendto(message, ("224.0.2.60", 4445))
+        time.sleep(1.5)
+
+
 def main():
+    if "--lan" in sys.argv:
+        threading.Thread(target=announce_lan, daemon=True).start()
     listener = socket.socket()
     listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     listener.bind((HOST, PORT))
