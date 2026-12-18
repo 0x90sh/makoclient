@@ -460,7 +460,25 @@ fn draw_elements(
             continue;
         };
         for (name, face) in faces {
-            let Some((corner0, u_step, v_step)) = face_frame(name, from, to) else {
+            let frame = face
+                .get("frame")
+                .and_then(Value::as_array)
+                .and_then(|values| {
+                    let values: Vec<f32> = values
+                        .iter()
+                        .filter_map(Value::as_f64)
+                        .map(|v| v as f32)
+                        .collect();
+                    (values.len() == 9).then(|| {
+                        (
+                            [values[0], values[1], values[2]],
+                            [values[3], values[4], values[5]],
+                            [values[6], values[7], values[8]],
+                        )
+                    })
+                });
+            let Some((corner0, u_step, v_step)) = frame.or_else(|| face_frame(name, from, to))
+            else {
                 continue;
             };
             let Some(texture) = face
@@ -496,7 +514,7 @@ fn draw_elements(
                 };
             }
             let tint = match face.get("tintindex").and_then(Value::as_u64) {
-                Some(index) => tints.get(index as usize).map_or(DEFAULT_GRASS, tint_color),
+                Some(index) => tints.get(index as usize).map_or(WHITE, tint_color),
                 None => WHITE,
             };
             let add = |a: Vec3, b: Vec3| [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
@@ -559,10 +577,202 @@ fn draw_layers(
     drawn.then_some(())
 }
 
+/// A box of an entity model laid out like `ModelPart.Cube`: `offset` is the texture offset
+/// and `size` the box in pixels; faces are the six regions of its texture net.
+fn net_box(from: Vec3, to: Vec3, offset: [f32; 2], texture: &str) -> Value {
+    let size = [to[0] - from[0], to[1] - from[1], to[2] - from[2]];
+    let (w, h, d) = (size[0], size[1], size[2]);
+    let [u, v] = offset;
+    let region = |x: f32, y: f32, rw: f32, rh: f32| {
+        serde_json::json!({
+            "texture": texture,
+            "uv": [x * 0.25, y * 0.25, (x + rw) * 0.25, (y + rh) * 0.25],
+        })
+    };
+    serde_json::json!({
+        "from": from,
+        "to": to,
+        "faces": {
+            "down": region(u + d, v, w, d),
+            "up": region(u + d + w, v, w, d),
+            "west": region(u, v + d, d, h),
+            "north": region(u + d, v + d, w, h),
+            "east": region(u + d + w, v + d, d, h),
+            "south": region(u + d + w + d, v + d, w, h),
+        }
+    })
+}
+
+/// One face with its own frame: the corner of the texture's top left and the steps along u and v.
+fn frame_face(rect: [f32; 4], texture: &str, origin: Vec3, u: Vec3, v: Vec3) -> Value {
+    serde_json::json!({
+        "texture": texture,
+        "uv": [rect[0] * 0.25, rect[1] * 0.25, (rect[0] + rect[2]) * 0.25, (rect[1] + rect[3]) * 0.25],
+        "frame": [origin[0], origin[1], origin[2], u[0], u[1], u[2], v[0], v[1], v[2]],
+    })
+}
+
+/// A bed: two mattress halves on four legs, lying along z with the head at low z, from the
+/// 64x64 bed texture, centred on the block like the real item renderer does.
+fn bed_elements(texture: &str) -> Vec<Value> {
+    let t = texture;
+    let shift = -16.0;
+    let mut elements = Vec::new();
+    for (z0, offs_v, head) in [(0.0, 0.0, true), (16.0, 22.0, false)] {
+        let (z0, z1) = (z0 + shift, z0 + shift + 16.0);
+        let end_z = if head { z0 } else { z1 };
+        let end_rect = if head {
+            [6.0, offs_v, 16.0, 6.0]
+        } else {
+            [22.0, offs_v, 16.0, 6.0]
+        };
+        let mut faces = serde_json::Map::new();
+        faces.insert(
+            "up".into(),
+            frame_face(
+                [6.0, offs_v + 6.0, 16.0, 16.0],
+                t,
+                [0.0, 9.0, z0],
+                [16.0, 0.0, 0.0],
+                [0.0, 0.0, 16.0],
+            ),
+        );
+        faces.insert(
+            "down".into(),
+            frame_face(
+                [28.0, offs_v + 6.0, 16.0, 16.0],
+                t,
+                [0.0, 3.0, z0],
+                [16.0, 0.0, 0.0],
+                [0.0, 0.0, 16.0],
+            ),
+        );
+        faces.insert(
+            if head { "north" } else { "south" }.into(),
+            frame_face(
+                end_rect,
+                t,
+                [0.0, 3.0, end_z],
+                [16.0, 0.0, 0.0],
+                [0.0, 6.0, 0.0],
+            ),
+        );
+        faces.insert(
+            "west".into(),
+            frame_face(
+                [0.0, offs_v + 6.0, 6.0, 16.0],
+                t,
+                [0.0, 3.0, z0],
+                [0.0, 6.0, 0.0],
+                [0.0, 0.0, 16.0],
+            ),
+        );
+        faces.insert(
+            "east".into(),
+            frame_face(
+                [22.0, offs_v + 6.0, 6.0, 16.0],
+                t,
+                [16.0, 3.0, z0],
+                [0.0, 6.0, 0.0],
+                [0.0, 0.0, 16.0],
+            ),
+        );
+        elements.push(serde_json::json!({
+            "from": [0.0, 3.0, z0],
+            "to": [16.0, 9.0, z1],
+            "faces": faces,
+        }));
+    }
+    for (offset, x, z) in [
+        ([50.0, 6.0], 0.0, 0.0),
+        ([50.0, 18.0], 13.0, 0.0),
+        ([50.0, 0.0], 0.0, 29.0),
+        ([50.0, 12.0], 13.0, 29.0),
+    ] {
+        let z = z + shift;
+        elements.push(net_box([x, 0.0, z], [x + 3.0, 3.0, z + 3.0], offset, t));
+    }
+    elements
+}
+
+/// The boxes of a special item model (the entity models the GUI draws itself), with the
+/// texture they use, or `None` for kinds that are not drawn yet.
+fn special_elements(kind: &str, node: &Value) -> Option<Vec<Value>> {
+    let named = |folder: &str| -> Option<String> {
+        let name = strip_namespace(node.get("texture")?.as_str()?).to_string();
+        Some(format!("{folder}/{name}"))
+    };
+    match kind {
+        "chest" => {
+            let t = named("entity/chest")?;
+            Some(vec![
+                net_box([1.0, 0.0, 1.0], [15.0, 10.0, 15.0], [0.0, 19.0], &t),
+                net_box([1.0, 9.0, 1.0], [15.0, 14.0, 15.0], [0.0, 0.0], &t),
+                net_box([7.0, 7.0, 15.0], [9.0, 11.0, 16.0], [0.0, 0.0], &t),
+            ])
+        }
+        "bed" => Some(bed_elements(&named("entity/bed")?)),
+        "shulker_box" => {
+            let t = named("entity/shulker")?;
+            Some(vec![
+                net_box([0.0, 0.0, 0.0], [16.0, 8.0, 16.0], [0.0, 28.0], &t),
+                net_box([0.0, 4.0, 0.0], [16.0, 16.0, 16.0], [0.0, 0.0], &t),
+            ])
+        }
+        _ => None,
+    }
+}
+
+/// The first `special` node of an item definition with a model kind we can draw: its base
+/// model id and the boxes.
+fn pick_special(node: &Value) -> Option<(String, Vec<Value>)> {
+    if node
+        .get("type")
+        .and_then(Value::as_str)
+        .map(strip_namespace)
+        == Some("special")
+    {
+        let base = node.get("base")?.as_str()?.to_string();
+        let model = node.get("model")?;
+        let kind = strip_namespace(model.get("type")?.as_str()?);
+        return Some((base, special_elements(kind, model)?));
+    }
+    for key in ["fallback", "on_false", "on_true"] {
+        if let Some(found) = node.get(key).and_then(pick_special) {
+            return Some(found);
+        }
+    }
+    for key in ["entries", "cases", "models"] {
+        for entry in node
+            .get(key)
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+        {
+            if let Some(found) = pick_special(entry.get("model").unwrap_or(entry)) {
+                return Some(found);
+            }
+        }
+    }
+    None
+}
+
 /// Builds the 64x64 icon of an item (`minecraft:apple`), or `None` when its
 /// definition or textures are missing from the jar.
 pub fn build_icon(read: &mut Reader, item: &str) -> Option<Image> {
-    let (model_id, tints) = match read_json(read, &asset_path(item, "items", "json"))
+    let definition = read_json(read, &asset_path(item, "items", "json"));
+    if let Some((base, elements)) = definition
+        .as_ref()
+        .and_then(|json| pick_special(json.get("model")?))
+    {
+        let mut model = resolve_model(read, &base, 0)?;
+        model.elements = elements;
+        model.generated = false;
+        let mut canvas = Canvas::new();
+        draw_elements(&mut canvas, read, &model, &[])?;
+        return Some(canvas.into_image());
+    }
+    let (model_id, tints) = match definition
         .as_ref()
         .and_then(|json| pick_model(json.get("model")?))
     {
