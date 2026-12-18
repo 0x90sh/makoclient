@@ -25,7 +25,9 @@
  "events": [
   {
    "tick": 2,
-   "command": "give @a minecraft:written_book[written_book_content={title:\"Title\",author:\"Author\",pages:['\"page one\"','\"page two\"'],generation:0,resolved:true}]"
+   "commands": [
+    "give @a minecraft:written_book[written_book_content={title:\"Title\",author:\"Author\",pages:['\"page one\"','\"page two\"'],generation:0,resolved:true}]"
+   ]
   },
   {
    "tick": 10,

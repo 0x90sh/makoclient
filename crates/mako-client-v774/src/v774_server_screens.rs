@@ -53,7 +53,7 @@ pub const MAX_SIGN_LINE_WIDTH: f32 = 90.0;
 const SIGN_LINES: usize = 4;
 const BOARD_W: f32 = 93.75;
 const BOARD_H: f32 = 46.875;
-const BOARD_TOP: f32 = 68.359_375;
+const BOARD_TOP: f32 = 66.0;
 const TEXT_ORIGIN: f32 = 91.796_875;
 const TEXT_SCALE: f32 = 1.041_666_7;
 const LINE_SPACING: f32 = 10.0;
@@ -1169,7 +1169,7 @@ fn draw_sign(
 pub fn sign_done_button((w, h): (f32, f32)) -> Rect {
     Rect::new(
         (w / 2.0).floor() - 100.0,
-        (h / 4.0).floor() + 120.0,
+        h - 35.0,
         200.0,
         BUTTON_H,
     )

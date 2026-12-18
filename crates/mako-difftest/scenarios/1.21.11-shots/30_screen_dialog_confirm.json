@@ -25,7 +25,6 @@
  "events": [
   {
    "tick": 2,
-   "command": "dialog show @s {type:\"minecraft:confirmation\",title:\"Leave the lobby?\",body:{type:\"minecraft:plain_message\",contents:\"You can come back any time.\"},yes:{label:\"Leave\"},no:{label:\"Stay\"}}",
    "harness_dialog": {
     "type": "minecraft:confirmation",
     "title": "Leave the lobby?",
@@ -39,7 +38,10 @@
     "no": {
      "label": "Stay"
     }
-   }
+   },
+   "commands": [
+    "dialog show @s {type:\"minecraft:confirmation\",title:\"Leave the lobby?\",body:{type:\"minecraft:plain_message\",contents:\"You can come back any time.\"},yes:{label:\"Leave\"},no:{label:\"Stay\"}}"
+   ]
   }
  ],
  "steps": [

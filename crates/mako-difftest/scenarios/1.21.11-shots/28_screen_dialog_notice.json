@@ -25,7 +25,6 @@
  "events": [
   {
    "tick": 2,
-   "command": "dialog show @s {type:\"minecraft:notice\",title:\"Server Notice\",body:{type:\"minecraft:plain_message\",contents:\"Welcome to the server. Please read the rules.\"},action:{label:\"Got it\"}}",
    "harness_dialog": {
     "type": "minecraft:notice",
     "title": "Server Notice",
@@ -36,7 +35,10 @@
     "action": {
      "label": "Got it"
     }
-   }
+   },
+   "commands": [
+    "dialog show @s {type:\"minecraft:notice\",title:\"Server Notice\",body:{type:\"minecraft:plain_message\",contents:\"Welcome to the server. Please read the rules.\"},action:{label:\"Got it\"}}"
+   ]
   }
  ],
  "steps": [

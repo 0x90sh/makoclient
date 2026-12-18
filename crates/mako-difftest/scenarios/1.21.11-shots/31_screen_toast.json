@@ -50,7 +50,6 @@
   },
   {
    "tick": 6,
-   "command": "advancement grant @s only minecraft:story/mine_stone",
    "harness_advancement": {
     "id": "minecraft:story/mine_stone",
     "update_only": true,
@@ -58,7 +57,10 @@
     "description": "x",
     "done": true,
     "show": true
-   }
+   },
+   "commands": [
+    "advancement grant @s only minecraft:story/mine_stone"
+   ]
   }
  ],
  "steps": [
