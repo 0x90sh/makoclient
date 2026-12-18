@@ -77,7 +77,10 @@ Same skeleton as oracle-189, with modern block states:
   and health, reset it on setup), `wire` (add `wire` hex to packet entries),
   `loose` (skip setup block verification), `elytra`, `riptide`, `swim`
   (movement-mode markers understood by the replay side), `held_state`,
-  `probe` ([x, y, z] positions whose block states are recorded per tick).
+  `probe` ([x, y, z] positions whose block states are recorded per tick),
+  `hand` (per tick `hand`: both first-person hand heights and their previous
+  values, the drawn items, the held items with a component fingerprint
+  without durability, and the lagging view angles).
 - `events[]`: `tick`, `held_slot`, `effect`, `remove_effect`, `abilities`
   (allow/flying/fly_speed/walk_speed/invulnerable), `attribute`
   (name/uuid/amount/operation/remove), `gamemode`, `velocity` ([x, y, z]

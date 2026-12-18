@@ -1176,12 +1176,12 @@ impl Shots {
                         slots,
                     }));
                 }
-                // Fire:<ticks>, Invisible:1b and IsBaby:1b: the shared flags byte and the baby flag.
+                // Fire:<ticks>, Invisible:1b or an invisibility effect, and IsBaby:1b: the shared flags byte and the baby flag.
                 let mut flags = 0u8;
                 if line.contains("Fire:") {
                     flags |= 0x01;
                 }
-                if line.contains("Invisible:1b") {
+                if line.contains("Invisible:1b") || line.contains("minecraft:invisibility") {
                     flags |= 0x20;
                 }
                 let mut entries = Vec::new();

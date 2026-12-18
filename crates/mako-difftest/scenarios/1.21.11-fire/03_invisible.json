@@ -27,15 +27,15 @@
    "tick": 0,
    "commands": [
     "tp @e[type=!minecraft:player] 0 -60 0",
-    "summon minecraft:zombie -2 4 5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],Fire:32000s,Invisible:1b}",
+    "summon minecraft:zombie -2 4 5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],Fire:32000s,active_effects:[{id:\"minecraft:invisibility\",duration:99999,show_particles:0b}]}",
     "summon minecraft:zombie 2 4 5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],Fire:32000s}",
-    "summon minecraft:skeleton 0 4 7 {NoAI:1b,Silent:1b,Rotation:[180f,0f],Fire:32000s,Invisible:1b}"
+    "summon minecraft:skeleton 0 4 7 {NoAI:1b,Silent:1b,Rotation:[180f,0f],Fire:32000s,active_effects:[{id:\"minecraft:invisibility\",duration:99999,show_particles:0b}]}"
    ]
   }
  ],
  "steps": [
   {
-   "ticks": 40,
+   "ticks": 60,
    "keys": "",
    "screenshot": "a"
   }
