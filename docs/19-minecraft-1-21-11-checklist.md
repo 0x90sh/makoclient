@@ -12,17 +12,17 @@ First filled in on 2026-12-10 from main at #229.
 
 | Area | 1.8.9 | 1.21.11 |
 | --- | --- | --- |
-| 1. Movement and physics | 96 % | 74 % |
+| 1. Movement and physics | 96 % | 82 % |
 | 2. Combat | 86 % | 75 % |
 | 3. World and blocks | 73 % | 65 % |
 | 4. Entities | 97 % | 61 % |
 | 5. Inventory and items | 82 % | 70 % |
-| 6. HUD | 85 % | 73 % |
+| 6. HUD | 85 % | 77 % |
 | 7. Screens and menus | 76 % | 71 % |
 | 8. Sound | 93 % | 71 % |
 | 9. Network and protocol | 88 % | 77 % |
 | 10. Client basics | 86 % | 79 % |
-| **All** | **83 %** | **72 %** |
+| **All** | **83 %** | **73 %** |
 
 Update the score when a row changes.
 
@@ -32,15 +32,15 @@ Update the score when a row changes.
 | --- | --- | --- | --- |
 | Walk, sprint, sneak, jump, strafe; poses: sneak in and out, forced crouch under a top slab and the stand-up after it, sneak from a sprint (the sprint keeps running), sneak in the air; not yet: crawling under a 0.6 block ceiling | 🟡 | trace (15 scenarios, plus 5 in `1.21.11-poses`; flying and sneaking in `1.21.11-creative-flight`) | |
 | Water, lava, ladder, web, soul sand, slime, ice, honey, powder snow | 🟡 | | |
-| Stairs, slabs, snow, fences (step-up, collision) | 🟡 | | |
+| Stairs, slabs, snow layers, fences and wall posts (step-up, collision: all stair shapes, bottom, top and double slabs, snow layers 1 to 8 up and down, fence posts and the arms of a fence line, wall posts; fence gates, wall arms and trapdoors not checked) | ✅ | trace (`1.21.11-stairs`, 8 scenarios; `1.21.11-terrain`, 15 scenarios; `slab_step`); Grim routes `stairs`, `stairs-jump`, `slabs`, `snow-steps`, `fence-walk` | |
 | Knockback received (standing, sprinting, sneaking); explosions not yet | 🟡 | trace (`knockback_*`) | |
-| Movement and Player Command packets (sprint action ids not checked) | 🟡 | | |
+| Movement and Player Command packets (position, look, ground flags and Player Input bits tick for tick in every set; Player Command start and stop sprinting with their ids, byte for byte after the entity id, in the same order as vanilla: input, command, movement; the commands for elytra and riding jumps are checked in their own rows) | ✅ | trace (`1.21.11-commands`, 6 scenarios with the wire bytes: sprint toggles, sprint jump, sprint into a wall, sneak cycle, sneak out of a sprint, release and re-press); ids from the protocol wiki (Player Command: 1 start sprinting, 2 stop sprinting); Grim route `sprint-toggle` | |
 | Potion effects on movement (speed, slowness, jump boost, levitation, slow falling, blindness); effect and attribute arrival delays | ✅ | trace (`1.21.11-effects`, 14 scenarios) | |
 | Using an item while moving (eat, drink, bow, crossbow, shield, spyglass, trident): `use_effects` slowdown, no sprint start while using (a running sprint goes on) | ✅ | trace (`1.21.11-use`, 16 scenarios) | |
 | Sprint-hit slowdown and sprint reset | ✅ | trace (`sprint_hit*`, `walk_hit`) | |
 | Creative flying (double-jump toggle and its 7 tick window, flying speed and sprint, up and down keys, walls and ceilings, landing ends the flight on the tick it lands, fall distance, standing pose while sneaking, flying through water) | ✅ | trace (`1.21.11-creative-flight`, 20 scenarios); Grim route `creative-flight` | |
 | Attributes from Update Attributes reach the physics (movement speed without the server's sprint modifier, gravity, jump strength, step height, attack speed, ranges, safe fall); `scale` does not resize the hitbox yet | 🟡 | trace (`speed_added_while_walking`) | |
-| Fall distance and damage hand-off | 🟡 | | |
+| Fall distance and damage hand-off (the client's fall distance every tick; the server's side with the same packets: every downward step counts, landing included, damage is `floor((distance - 3) * scale)` with slime 0, hay and honey 0.2, so a drop of exactly 4 costs 1 hp and 9.5 onto a slab costs 6; water and cobweb end the fall, slime bounces; the server's motion packet after any damage stops the client's walk dead; the real server answers a landing one or two ticks later, both accepted; ladders, vines, powder snow, beds and the server's vertical motion value are not checked) | ✅ | trace (`1.21.11-fall`, 19 scenarios: drops of 3, 4, 5, 7, 10, 15, 20 blocks, fractional drops onto slabs and snow, sprint, water, cobweb, slime, honey, hay); Grim routes `fall-damage`, `fall-hay`, `fall-slime`, `fall-ground` | |
 | Riding (boats, minecarts, horses): Set Passengers mounts and dismounts at any distance, the steered boat (paddles, water, land, ice, air, sinking, splashing down, walls), the rider's seat, look and packets, sneak asks the server, standing on the boat after getting off, minecart rider (done); horse, pig and strider control, horse jump, mount health and jump bar not yet | 🟡 | trace (`1.21.11-ride`, 18 scenarios) | |
 | Entity pushing (players, mobs, boats, minecarts; team collision rules; spectators and riders are not pushed; baby and `scale` sizes not yet) | ✅ | trace (`1.21.11-push`) | |
 | **1.9+** Swimming, crawling and the shrunken hitbox (swim start and stop, sprint-swim speed and steering, sneak dive, ledge hop, shallow water drops sprint, crawl under a one-block gap, forced crouch under 1.5, crawl slowdown; flowing water heights and currents (sloped flow, against the flow, falling water, jumping in a current), bubble columns up and down) | ✅ | trace (`1.21.11-swim`, 26 scenarios; `1.21.11-swim-more`, 8 bubble column scenarios; `1.21.11-flow`, 9 flowing water scenarios); Grim routes `bubble-column`, `water-current` | |
@@ -135,9 +135,9 @@ Update the score when a row changes.
 | Debug screen F3 | 🟡 | Text is in the game font (checked in a headless run on 2026-12-16) | |
 | Held item name above the hotbar (rarity colours, custom and potion names; no italics) | ✅ | unit tests | |
 | Titles and action bar | ✅ | visual: oracle frames, run 49886246646 (title) and 49893138194 (action bar, scenarios 02, 08, 09). Title 3.53 % mean diff, 1.68 % pixels off; action bar 4.02 % / 4.50 % at full strength, 3.32 % / 3.09 % in the fade, 3.19 % / 1.25 % when gone; with chat open 4.33 % / 8.92 %. Position (72 px above the bottom), 60 tick life and fade measured from the real frames (#397) | |
-| Boss bars (Boss Event packet; colours, notches, 100 ms ease; darken/fog flags ignored) | 🟡 | | |
-| Scoreboard sidebar and teams (number formats, team-colour slots, 15 rows) | 🟡 | | |
-| Tab list (list order, heads with hat, ping sprites, scores and hearts, header and footer, italic spectator names) | 🟡 | | |
+| Boss bars (Boss Event packet; colours, notches, 100 ms ease; darken/fog flags ignored) | 🟡 | visual, real 1.21.11 client at 854x480, GUI scale 2, our side lavapipe (oracle run 50311422227; scenarios `03`, `14_bossbar_all`, `17_bossbar_ease` in `1.21.11-shots`, commands `bossbar add/set` on the oracle's server, `tools/oracle-compare.py`): all seven colours, the solid style and notched 6, 10, 12 and 20, progress 0, 1, 25, 33, 50, 66, 75 and 100 %, two to four stacked bars with titles. Bar rectangles (364x10 px each) differ in 0 to 0.55 % of pixels (mean diff 0.01 to 0.15 %). Fixed from the measurement: the notch overlay sprites sat in the atlas rows the container sheets overwrite, so notched bars drew white or grey; they now sit in a second column above row 256 (test `atlas_sprites`). Not proven: the 100 ms ease (real frames one tick apart, 100 %, 100 %, 57 %, 15 %, 0 %, are consistent with a short linear ease but the frame times are not pinned, so the length is unmeasured), and the darken, fog and music flags (no vanilla command sets them; they stay ignored) | |
+| Scoreboard sidebar and teams (number formats, team-colour slots, 15 rows) | ✅ | visual, real 1.21.11 client (oracle run 50311422227, scenario `15_sidebar_rows`, 20 scores, `tools/oracle-compare.py`): the sidebar region differs in 0.19 to 0.25 % of pixels, all of it the world behind the translucent panel; text, panel size and position match. Covered: 15 row cap (rows 18 down to 6 shown, 1 to 5 cut), tie order (Alpha, Row10, Zeta), default red numbers, `numberformat blank`, `fixed`, `styled` (green bold), a per-score `fixed` format, a per-score custom name, title colour and bold, team prefix, suffix and colour on a name (`[A] Row18 <`, blue `Row17`). Fixed from the measurement: a custom score name keeps the team prefix and suffix (`[A] Custom name <`). The tab frames use the same code for team names | |
+| Tab list (list order, heads with hat, ping sprites, scores and hearts, header and footer, italic spectator names) | 🟡 | visual, real 1.21.11 client (oracle run 50311422227, scenario `16_tab_list`, one player): row background, name colour from a team, ping sprite, hearts objective after `damage` (7 hearts), integer score in yellow, spectator row (italic name, no score) differ in 1.2 to 3 % of pixels in the top rows, the rest being the world and the head. Fixed from the measurement: hearts sit 8 px apart (whole pixels, were 8.6), a spectator's head is drawn at full strength. Not proven: list order and several rows (the oracle has one player), heads with a hat and real skins (our default head is always Steve or Alex; the real client picks one of nine default skins by player id, so the head differs), header and footer (no vanilla command sets them), 80 row column layout | |
 | Mako HUD mods: keystrokes, CPS, FPS, ping, direction, coordinates, compass, sprint and sneak status, playtime, clock, server, memory, speed (armour, potions, item counter, block info, inventory, paper doll not yet; no mod menu in 1.21.11) | 🟡 | | |
 | F1, F2, F3 combos, F11 | ✅ | | |
 
