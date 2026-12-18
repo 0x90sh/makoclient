@@ -1488,9 +1488,7 @@ impl Hud {
     }
 
     fn experience(&self, ui: &mut Ui, width: f32, height: f32, input: &HudInput) {
-        if input.xp_level <= 0 && input.xp_progress <= 0.0 {
-            return;
-        }
+        // The empty bar is always drawn (real 1.21.11 frame, `mount_pig-idle`).
         let x = hotbar_left(width);
         let y = height - XP_TOP_FROM_BOTTOM;
         ui.sprite(x, y, XP_WIDTH, XP_HEIGHT, XP_BACKGROUND.src(), rgb(WHITE));
@@ -1865,18 +1863,19 @@ mod tests {
             ..with_xp.clone()
         };
         let plain = quads(&input(), 427, 240, 1.0);
-        // The bar background and its fill; no level number.
-        assert_eq!(quads(&jumping, 427, 240, 1.0), plain + 2);
+        // The jump bar takes the experience bar's place: its fill is the only extra quad and
+        // there is no level number.
+        assert_eq!(quads(&jumping, 427, 240, 1.0), plain + 1);
         let empty = HudInput {
             jump_bar: Some((0.0, false)),
             ..with_xp
         };
-        assert_eq!(quads(&empty, 427, 240, 1.0), plain + 1);
+        assert_eq!(quads(&empty, 427, 240, 1.0), plain);
         let resting = HudInput {
             jump_bar: Some((0.9, true)),
             ..input()
         };
-        assert_eq!(quads(&resting, 427, 240, 1.0), plain + 1);
+        assert_eq!(quads(&resting, 427, 240, 1.0), plain);
     }
 
     #[test]
@@ -1939,7 +1938,7 @@ mod tests {
     }
 
     #[test]
-    fn the_experience_bar_draws_only_with_experience() {
+    fn the_experience_bar_is_always_there_and_fills_with_experience() {
         let without = input();
         let base = quads(&without, WIDTH as u32, HEIGHT as u32, 1.0);
         let mut with = input();
@@ -1948,15 +1947,15 @@ mod tests {
         let gained = quads(&with, WIDTH as u32, HEIGHT as u32, 1.0);
         assert_eq!(
             gained - base,
-            4,
-            "background, progress fill and the shadowed level digit"
+            3,
+            "progress fill and the shadowed level digit"
         );
         let mut empty_level = input();
         empty_level.xp_level = 7;
         assert_eq!(
             quads(&empty_level, WIDTH as u32, HEIGHT as u32, 1.0) - base,
-            1 + 2,
-            "the empty background plus the shadowed green level digits"
+            2,
+            "the shadowed green level digits"
         );
         with.game_mode = 1;
         let mut creative_without = input();
@@ -2015,7 +2014,7 @@ mod tests {
         let count = quads(&input(), 1280, 720, 3.0);
         assert_eq!(
             count,
-            1 + 2 + 2 * BAR_SLOTS as usize + 2 * BAR_SLOTS as usize
+            1 + 2 + 1 + 2 * BAR_SLOTS as usize + 2 * BAR_SLOTS as usize
         );
         let mut ungrabbed = input();
         ungrabbed.grabbed = false;
@@ -2049,7 +2048,7 @@ mod tests {
         let food_fills = 3 + 1;
         let hearts = BAR_SLOTS as usize + heart_fills;
         let food = BAR_SLOTS as usize + food_fills;
-        assert_eq!(count, 1 + 2 + hearts + food);
+        assert_eq!(count, 1 + 2 + 1 + hearts + food);
         let mut armored = input();
         armored.armor = 11;
         assert_eq!(quads(&armored, 1280, 720, 3.0) - count_of_baseline(), 10);
@@ -2078,7 +2077,7 @@ mod tests {
         let quads = ui.vertex_count() / 4;
         let heart_quads = BAR_SLOTS as usize + 10 + 7;
         let food_quads = 2 * BAR_SLOTS as usize;
-        assert_eq!(quads, 1 + 2 + heart_quads + food_quads);
+        assert_eq!(quads, 1 + 2 + 1 + heart_quads + food_quads);
         for _ in 0..20 {
             hud.advance(0.05, &hurt);
         }

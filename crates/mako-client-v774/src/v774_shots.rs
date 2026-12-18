@@ -1024,7 +1024,16 @@ impl Shots {
             return;
         };
         let number = |key: &str| state[key].as_f64().unwrap_or(0.0);
-        self.jump_scale = state["jump_scale"].as_f64().map(|scale| scale as f32);
+        // Only a horse or a camel has a jump bar; the real client reports 0 for every other ride.
+        let jumps = self
+            .mount
+            .as_ref()
+            .and_then(|(name, ..)| mako_physics_v774::MountKind::of(name))
+            .is_some_and(mako_physics_v774::MountKind::jumps);
+        self.jump_scale = state["jump_scale"]
+            .as_f64()
+            .filter(|_| jumps)
+            .map(|scale| scale as f32);
         if let (Some(id), Some(health), Some(max)) = (
             self.mount_id,
             state["vehicle_health"].as_f64(),
