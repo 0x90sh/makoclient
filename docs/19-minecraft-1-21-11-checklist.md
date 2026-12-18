@@ -19,10 +19,10 @@ First filled in on 2026-12-10 from main at #229.
 | 5. Inventory and items | 82 % | 70 % |
 | 6. HUD | 85 % | 73 % |
 | 7. Screens and menus | 76 % | 71 % |
-| 8. Sound | 93 % | 64 % |
-| 9. Network and protocol | 88 % | 61 % |
+| 8. Sound | 93 % | 71 % |
+| 9. Network and protocol | 88 % | 72 % |
 | 10. Client basics | 86 % | 79 % |
-| **All** | **83 %** | **69 %** |
+| **All** | **83 %** | **70 %** |
 
 Update the score when a row changes.
 
@@ -171,9 +171,9 @@ Update the score when a row changes.
 | --- | --- | --- | --- |
 | Sound engine (shared `mako-audio`) | ✅ | | |
 | Sounds from the 1.21.11 asset index and `sounds.json` | ✅ | | |
-| Own player: steps, jump, fall (steps, swim, splash, fall thuds, crystal chime; no jump sound; not yet compared with the real client) | 🟡 | | |
-| Block break and place sounds (per-block sound group table; own break, mining tap and place sounds; not yet compared with the real client) | 🟡 | | |
-| Positional audio (per-entry attenuation distance is ignored) | 🟡 | | |
+| Own player: steps, fall thuds, crystal chime, eating, drinking and own hurt grunt match vanilla traces; swim and splash are unit-tested only (not yet trace-compared); no jump sound | 🟡 | trace (`1.21.11-sound`: `footsteps_match_vanilla_1_21_11`, `landings_match_vanilla_1_21_11`, `eating_and_drinking_match_vanilla_1_21_11`, `hurt_sound_follows_damage_events_in_vanilla_1_21_11`) | |
+| Block break and place sounds (per-block sound group table for all vanilla blocks; own break, mining tap every 4 ticks and place sounds) | ✅ | trace (`1.21.11-sound`: `every_block_sound_group_matches_vanilla_1_21_11`, `mining_taps_and_breaks_match_vanilla_1_21_11`, `placing_blocks_matches_vanilla_1_21_11`) | |
+| Positional audio (server `Sound` packet event, category, volume, pitch and position match vanilla; per-entry attenuation distance is ignored) | 🟡 | trace (`1.21.11-sound`: `server_sound_packets_play_as_in_vanilla_1_21_11`) | |
 | World events (level event sounds, dispenser and spawner smoke, portal, global events, delayed sounds, jukebox records with the now-playing text; doors are plain sound packets; not drawn yet: composter, bone meal, potion, eye of ender, sculk, trial spawner and vault particles; not yet compared with the real client) | 🟡 | | |
 | Music (tick timers with the frequency option, fades, menu, game, creative, underwater, biome, End and dragon tracks, pale garden silence, toast; biome table is built in, not read from the registry; toast has no icon; not yet compared with the real client) | 🟡 | | |
 
@@ -189,7 +189,7 @@ Update the score when a row changes.
 | Server resource packs (push and pop, consent prompt) | ⬜ | | |
 | Mako server control channel (`mako:control`, `minecraft:register`; reset on a proxy server switch) | ✅ | unit test | |
 | Respawn and dimension change | 🟡 | | |
-| Real client packet capture to check packet order | ⬜ | | |
+| Real client packet capture to check packet order (login, configuration, join, teleport echo, and play ticks; plus 22 vanilla codec fixtures) | ✅ | trace (`1.21.11-sound`: `net_1211`) | |
 
 ## 10. Client basics
 

@@ -3,6 +3,7 @@
 //! these back to the player who made them.
 
 use mako_audio::Category;
+use mako_physics_v774::{Aabb, CollisionWorld};
 use mako_world_v774::block_sounds::{self, Role, SoundGroup};
 use mako_world_v774::{BlockRegistry, BlockState, World};
 
@@ -14,6 +15,7 @@ const SWIM_FACTOR: f64 = 0.35;
 const SPLASH_FACTOR: f64 = 0.2;
 const SPLASH_HIGH_SPEED: f32 = 0.25;
 const SMALL_FALL_MAX_DAMAGE: f32 = 4.0;
+const CONSUME_LEAD: i64 = 7;
 const CHIME_COOLDOWN: u64 = 20;
 const CHIME_DECAY: f32 = 0.997;
 const CHIME_GAIN: f32 = 0.07;
@@ -27,17 +29,33 @@ const CHIME_EVENT: &str = "block.amethyst_block.chime";
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum MotionKind {
     Step,
-    WaterStep { volume: f32 },
-    Swim { volume: f32 },
-    Splash { volume: f32 },
-    Fall { damage: f32 },
-    Place { state: BlockState },
+    WaterStep {
+        volume: f32,
+    },
+    Swim {
+        volume: f32,
+    },
+    Splash {
+        volume: f32,
+    },
+    Fall {
+        damage: f32,
+    },
+    Place {
+        state: BlockState,
+    },
+    /// A bite or sip of the item being consumed.
+    Consume {
+        drink: bool,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct MotionSound {
     pub kind: MotionKind,
     pub at: [f64; 3],
+    /// Where to look for the block under the feet, see [`feet_probe`].
+    pub probe: [f64; 3],
     pub tick: u64,
 }
 
@@ -80,6 +98,16 @@ impl StepTracker {
         }
     }
 
+    /// A tracker that has already walked `fraction` of the way to its first step, as one that
+    /// kept its walked distance from an earlier stretch of play.
+    pub fn with_phase(fraction: f64) -> Self {
+        Self {
+            walked: fraction.clamp(0.0, 0.999),
+            next_step: 1.0,
+            was_in_water: None,
+        }
+    }
+
     /// Runs one tick, pushing what it makes to `out`.
     pub fn tick(&mut self, motion: &Motion, out: &mut Vec<MotionKind>) {
         if self.next_step == 0.0 {
@@ -108,8 +136,8 @@ impl StepTracker {
         if self.walked <= self.next_step || motion.support_air {
             return;
         }
-        self.next_step = self.walked.floor() + 1.0;
         if motion.in_water {
+            self.next_step = self.walked.floor() + 1.0;
             let swim = (speed(motion.velocity, 0.2) * SWIM_FACTOR).min(1.0) as f32;
             if motion.on_ground && !motion.swimming {
                 out.push(MotionKind::WaterStep { volume: swim });
@@ -125,9 +153,86 @@ impl StepTracker {
                 || motion.climbing
                 || (motion.sneaking && dy == 0.0)
                 || motion.on_rails);
+        // A step that falls due in the air waits for the next tick that touches something,
+        // the real client's bouncing on slime and the fall off a ledge both show it.
         if allowed {
+            self.next_step = self.walked.floor() + 1.0;
             out.push(MotionKind::Step);
         }
+    }
+}
+
+const SUPPORT_SLACK: f64 = 1e-6;
+const HALF_WIDTH: f64 = 0.3;
+
+/// The block under `p` that holds the feet at height `feet_y` up: of the blocks the player's
+/// width covers, whose collision top reaches the feet, the one whose centre is nearest `centre`.
+fn holding_cell(
+    world: &impl CollisionWorld,
+    p: [f64; 3],
+    feet_y: f64,
+    centre: [f64; 3],
+    boxes: &mut Vec<Aabb>,
+) -> Option<[i32; 2]> {
+    let probe = (feet_y - FEET_PROBE).floor() as i32;
+    let mut best: Option<(f64, [i32; 2])> = None;
+    let (x0, x1) = (
+        (p[0] - HALF_WIDTH).floor() as i32,
+        (p[0] + HALF_WIDTH).floor() as i32,
+    );
+    let (z0, z1) = (
+        (p[2] - HALF_WIDTH).floor() as i32,
+        (p[2] + HALF_WIDTH).floor() as i32,
+    );
+    for x in x0..=x1 {
+        for z in z0..=z1 {
+            let holds = [probe + 1, probe, probe - 1].into_iter().any(|y| {
+                boxes.clear();
+                world.block_boxes(x, y, z, boxes);
+                boxes.iter().any(|b| b.max_y >= feet_y - SUPPORT_SLACK)
+            });
+            if !holds {
+                continue;
+            }
+            let dx = f64::from(x) + 0.5 - centre[0];
+            let dz = f64::from(z) + 0.5 - centre[2];
+            let distance = dx * dx + dz * dz;
+            if best.is_none_or(|(d, _)| distance < d) {
+                best = Some((distance, [x, z]));
+            }
+        }
+    }
+    best.map(|(_, cell)| cell)
+}
+
+/// Where to look for the block under the feet. The real client takes the block that holds the
+/// player up; a player who has just walked off a higher block is still held by the old one for
+/// a tick, so when nothing under `at` reaches the feet the blocks under `from` count.
+pub fn feet_probe(world: &impl CollisionWorld, at: [f64; 3], from: [f64; 3]) -> [f64; 3] {
+    let mut boxes = Vec::new();
+    let before = [from[0], at[1], from[2]];
+    for p in [at, before] {
+        if let Some([x, z]) = holding_cell(world, p, at[1], at, &mut boxes) {
+            return [f64::from(x) + 0.5, at[1], f64::from(z) + 0.5];
+        }
+    }
+    at
+}
+
+/// Whether the bite or sip of a consumable that takes `duration` ticks is due on the tick that
+/// starts with `used` ticks of use behind it: every fourth tick of the last stretch, and on the
+/// tick the item runs out.
+pub fn consume_due(duration: u32, used: u32) -> bool {
+    let remaining = i64::from(duration) - i64::from(used);
+    remaining <= i64::from(duration) - CONSUME_LEAD && remaining % 4 == 0
+}
+
+/// The thud of a landing that costs `damage` health.
+pub fn fall_event(damage: f32) -> &'static str {
+    if damage <= SMALL_FALL_MAX_DAMAGE {
+        SMALL_FALL_EVENT
+    } else {
+        BIG_FALL_EVENT
     }
 }
 
@@ -193,7 +298,7 @@ pub fn play(
     chime: &mut Chime,
 ) {
     let at = sound.at;
-    let feet = feet_block(world, registry, at);
+    let feet = feet_block(world, registry, sound.probe);
     if let MotionKind::Place { state } = sound.kind {
         if let Some(place) =
             block_sounds::group_of_state(registry, state).and_then(|group| group.sound(Role::Place))
@@ -239,13 +344,9 @@ pub fn play(
             sounds.play_swim(event, at, volume);
         }
         MotionKind::Place { .. } => {}
+        MotionKind::Consume { drink } => sounds.play_consume(drink, at),
         MotionKind::Fall { damage } => {
-            let event = if damage <= SMALL_FALL_MAX_DAMAGE {
-                SMALL_FALL_EVENT
-            } else {
-                BIG_FALL_EVENT
-            };
-            sounds.play_player(event, at, 1.0, 1.0);
+            sounds.play_player(fall_event(damage), at, 1.0, 1.0);
             if let Some(landing) = below.and_then(|(_, group)| group.sound(Role::Fall)) {
                 sounds.play_block(landing, at, Category::Player);
             }
