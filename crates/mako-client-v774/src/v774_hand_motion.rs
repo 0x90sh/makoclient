@@ -34,21 +34,37 @@ struct Side {
     visible: Slot,
     last: f32,
     now: f32,
-    /// Placed blocks the visible stack already lost and the held stack may
-    /// still have to catch up with.
-    shrunk: i32,
 }
 
 impl Side {
-    fn follow(&mut self, held: &Slot, target: f32) {
+    /// One tick towards `target` (the height the held item allows). `shrink`
+    /// lets a smaller stack of the same item replace the visible one without
+    /// a dip: the real client shortens the very stack it is holding.
+    fn follow(&mut self, held: &Slot, target: f32, shrink: bool) {
         self.last = self.now;
-        let adjusted = self.shrunk != 0
-            && held.item_id == self.visible.item_id
-            && held.count - self.shrunk == self.visible.count;
-        let matches = adjusted || same_for_hand(&self.visible, held);
-        let target = if matches { target } else { 0.0 };
+        let exact = same_for_hand(&self.visible, held) || (shrink && self.shrunk_to(held));
+        let target = if exact { target } else { 0.0 };
         self.now += (target - self.now).clamp(-HEIGHT_STEP, HEIGHT_STEP);
-        self.settle(held, matches);
+        self.settle(held, exact);
+    }
+
+    /// `held` is the visible stack with fewer items, or nothing left of it.
+    fn shrunk_to(&self, held: &Slot) -> bool {
+        if self.visible.is_empty() {
+            return false;
+        }
+        if held.is_empty() {
+            return true;
+        }
+        let kept = |c: &&DataComponent| !matches!(c, DataComponent::Damage(_));
+        held.item_id == self.visible.item_id
+            && held.count < self.visible.count
+            && held.removed == self.visible.removed
+            && held
+                .added
+                .iter()
+                .filter(kept)
+                .eq(self.visible.added.iter().filter(kept))
     }
 
     fn lower(&mut self, held: &Slot) {
@@ -57,12 +73,9 @@ impl Side {
         self.settle(held, false);
     }
 
-    fn settle(&mut self, held: &Slot, matches: bool) {
-        if matches || self.now < SWAP_BELOW {
-            if self.visible != *held {
-                self.visible.clone_from(held);
-            }
-            self.shrunk = 0;
+    fn settle(&mut self, held: &Slot, adopt: bool) {
+        if (adopt || self.now < SWAP_BELOW) && self.visible != *held {
+            self.visible.clone_from(held);
         }
     }
 
@@ -82,6 +95,10 @@ pub struct HandTick<'a> {
     pub attack_speed: f32,
     /// Paddling a boat: both hands are busy.
     pub hands_busy: bool,
+    /// How many attacks and misses the player has made so far.
+    pub attacks: u32,
+    /// The selected hotbar slot.
+    pub selected: i16,
 }
 
 /// The hand for one frame.
@@ -95,14 +112,20 @@ pub struct HandFrame<'a> {
     pub visible: &'a Slot,
 }
 
+/// Ticks a use or placement may shorten the held stack without a dip.
+const SHRINK_TICKS: u32 = 20;
+
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct HandMotion {
     angles: Option<([f32; 2], [f32; 2])>,
     main: Side,
     off: Side,
-    /// Ticks since the main hand item type changed.
-    type_ticks: u32,
+    /// Ticks since the main hand item type changed or the player attacked.
+    since: u32,
     type_item: i32,
+    attacks: u32,
+    selected: i16,
+    shrink: u32,
 }
 
 impl HandMotion {
@@ -113,6 +136,13 @@ impl HandMotion {
         for i in 0..2 {
             lag[i] += (now[i] - lag[i]) * SWAY_FOLLOW;
         }
+        // An attack restarts the charge before this tick's step; a new item
+        // type restarts it after (traces: sword_charge, equip_swap).
+        if tick.attacks != self.attacks {
+            self.attacks = tick.attacks;
+            self.since = 0;
+        }
+        self.since = self.since.saturating_add(1);
         let item = if tick.main.is_empty() {
             0
         } else {
@@ -120,24 +150,27 @@ impl HandMotion {
         };
         if item != self.type_item {
             self.type_item = item;
-            self.type_ticks = 0;
-        } else {
-            self.type_ticks = self.type_ticks.saturating_add(1);
+            self.since = 0;
+        }
+        self.shrink = self.shrink.saturating_sub(1);
+        if tick.selected != self.selected {
+            self.selected = tick.selected;
+            self.shrink = 0;
         }
         if tick.hands_busy {
             self.main.lower(tick.main);
             self.off.lower(tick.off);
             return;
         }
-        let delay = 20.0
-            / if tick.attack_speed > 0.0 {
-                tick.attack_speed
-            } else {
-                BARE_ATTACK_SPEED
-            };
-        let ratio = ((self.type_ticks as f32 + 1.0) / delay).clamp(0.0, 1.0);
-        self.main.follow(tick.main, ratio * ratio * ratio);
-        self.off.follow(tick.off, 1.0);
+        let speed = if tick.attack_speed > 0.0 {
+            tick.attack_speed
+        } else {
+            BARE_ATTACK_SPEED
+        };
+        let ratio = (self.since as f32 / (20.0 / speed)).clamp(0.0, 1.0);
+        let shrink = self.shrink > 0;
+        self.main.follow(tick.main, ratio * ratio * ratio, shrink);
+        self.off.follow(tick.off, 1.0, shrink);
     }
 
     /// A used item raises again from the bottom.
@@ -151,12 +184,9 @@ impl HandMotion {
         side.now = 0.0;
     }
 
-    /// One block of the visible main hand stack was placed.
-    pub fn placed_from_main(&mut self) {
-        if self.main.visible.count > 0 {
-            self.main.visible.count -= 1;
-            self.main.shrunk += 1;
-        }
+    /// A use click may be about to shorten the held stack.
+    pub fn allow_shrink(&mut self) {
+        self.shrink = SHRINK_TICKS;
     }
 
     /// The main hand for a frame; `partial` is the share of the tick that
@@ -211,6 +241,8 @@ mod tests {
             off,
             attack_speed: speed,
             hands_busy: busy,
+            attacks: 0,
+            selected: 0,
         });
     }
 
@@ -227,7 +259,9 @@ mod tests {
         let mut m = HandMotion::default();
         let none = Slot::empty();
         tick(&mut m, &none, &none, 4.0, false);
-        assert!((m.heights()[1] - 0.4).abs() < 1e-6);
+        // The off hand rises 0.4 a tick, the main hand towards its cooldown cubed.
+        assert!((m.heights()[3] - 0.4).abs() < 1e-6);
+        assert!((m.heights()[1] - 0.008).abs() < 1e-6);
         for _ in 0..10 {
             tick(&mut m, &none, &none, 4.0, false);
         }
@@ -306,7 +340,7 @@ mod tests {
         tick(&mut m, &stack(7, 9), &Slot::empty(), 4.0, false);
         assert!((m.heights()[1] - 0.6).abs() < 1e-6);
         let mut m = settled(4.0, &stack(7, 10));
-        m.placed_from_main();
+        m.allow_shrink();
         // The server's update has not arrived yet, then it does.
         tick(&mut m, &stack(7, 10), &Slot::empty(), 4.0, false);
         tick(&mut m, &stack(7, 9), &Slot::empty(), 4.0, false);
@@ -353,6 +387,8 @@ mod tests {
             off: &none,
             attack_speed: 4.0,
             hands_busy: false,
+            attacks: 0,
+            selected: 0,
         });
         let frame = m.main_frame(1.0, 90.0, 0.0);
         assert!((frame.sway[1] - 45.0).abs() < 1e-4);

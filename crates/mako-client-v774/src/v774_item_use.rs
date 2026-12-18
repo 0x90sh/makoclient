@@ -6,6 +6,24 @@ use mako_physics_v774::{UseAction, UseEffects};
 use mako_protocol::v774::slot::{DataComponent, Slot};
 use serde_json::{Map, Value};
 
+/// Items that fly off when used in the air; the use click restarts the hand's rise
+/// (`use_throw` trace for the snowball).
+pub fn is_thrown(name: &str) -> bool {
+    matches!(
+        name.strip_prefix("minecraft:").unwrap_or(name),
+        "snowball"
+            | "egg"
+            | "blue_egg"
+            | "brown_egg"
+            | "ender_pearl"
+            | "experience_bottle"
+            | "splash_potion"
+            | "lingering_potion"
+            | "wind_charge"
+            | "fishing_rod"
+    )
+}
+
 /// Component id of `minecraft:use_effects` in a slot's removed list.
 const USE_EFFECTS_ID: i32 = 5;
 

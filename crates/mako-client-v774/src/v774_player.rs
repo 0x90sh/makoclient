@@ -1674,6 +1674,7 @@ impl LocalPlayer {
     /// the next hand try. A miss skips empty hands entirely (`miss_empty` /
     /// `offhand_miss_stone`).
     fn use_item(&mut self, world: &impl CollisionWorld, out: &mut Vec<Outgoing>, in_tick: bool) {
+        self.hand_motion.allow_shrink();
         let hit = self.crosshair_hit(world);
         let (yaw, pitch) = (self.player.yaw, self.player.pitch);
         if let Some(target) = self.entity_to_use(world, hit.as_ref()) {
@@ -1710,9 +1711,6 @@ impl LocalPlayer {
                         out.push(Outgoing::Interact(self.interactor.swing_in(hand)));
                         if let Some((state, at)) = self.placed.take() {
                             self.hand_motion.used(offhand);
-                            if !offhand && !self.player.abilities.instabuild {
-                                self.hand_motion.placed_from_main();
-                            }
                             // The real client puts the block in its world right away, so
                             // a sneaking bridger stands on it the same tick. Only plain full
                             // cubes are predicted: a block whose shape depends on the placement
@@ -1755,6 +1753,13 @@ impl LocalPlayer {
             out.push(Outgoing::Interact(
                 self.interactor.use_item_in(hand, yaw, pitch),
             ));
+            if world.dig_world().is_some_and(|view| {
+                self.dig_data
+                    .item_name(stack.item_id, &view.world.registries)
+                    .is_some_and(v774_item_use::is_thrown)
+            }) {
+                self.hand_motion.used(offhand);
+            }
             if held.action == UseAction::Rocket && self.player.fall_flying {
                 self.hand_motion.used(offhand);
                 out.push(Outgoing::Interact(self.interactor.swing_in(hand)));
@@ -1992,6 +1997,7 @@ impl LocalPlayer {
             }
         }
         if self.item_user.is_using() {
+            self.hand_motion.allow_shrink();
             let held = self.active_use();
             if matches!(held.action, UseAction::Consume { .. })
                 && v774_motion_sounds::consume_due(held.consume_ticks, held_ticks)
@@ -2101,8 +2107,10 @@ impl LocalPlayer {
             pitch: self.player.pitch,
             main: &self.held,
             off: &self.offhand,
-            attack_speed: self.player.attributes.attack_speed,
+            attack_speed: self.player.attributes.attack_speed as f32,
             hands_busy: self.hands_busy,
+            attacks: self.interactor.attacks(),
+            selected: self.selected_slot(),
         });
     }
 

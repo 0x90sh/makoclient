@@ -185,10 +185,10 @@ mod tests {
             skin: (3, SkinModel::Classic),
             brightness: 1.0,
             yaw: 0.0,
+            pitch: 0.0,
             bobbing: Bobbing::default(),
             lowered: 0.0,
             sway: [0.0; 2],
-            bobbing: Bobbing::default(),
         }
     }
 
