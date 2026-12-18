@@ -100,10 +100,13 @@ pub struct Frame {
     pub clicks: Vec<(f32, f32)>,
     /// The real client's jump bar fill while riding (the harness presses no keys).
     pub jump_scale: Option<f32>,
+    /// The attack key is held (the oracle's `L` in a step's `keys`).
+    pub attack: bool,
 }
 
 struct Step {
     ticks: u32,
+    attack: bool,
     tab: bool,
     chat: bool,
     shot: Option<String>,
@@ -274,6 +277,7 @@ impl Shots {
         {
             steps.push(Step {
                 ticks: step["ticks"].as_u64().context("a step needs ticks")? as u32,
+                attack: step["keys"].as_str().is_some_and(|k| k.contains('L')),
                 tab: step["tab"].as_bool().unwrap_or(false),
                 chat: step["chat"].as_bool().unwrap_or(false),
                 shot: step["screenshot"].as_str().map(str::to_string),
@@ -622,7 +626,7 @@ impl Shots {
                 None => {}
             }
             for command in commands {
-                match self.command(&command, entity_id, items) {
+                match self.command(&command, entity_id, (items, ctx.blocks)) {
                     Ok(mut events) => frame.events.append(&mut events),
                     Err(error) => log::warn!("shot scenario command {command:?}: {error:#}"),
                 }
@@ -641,6 +645,7 @@ impl Shots {
         };
         frame.tab = step.tab;
         frame.chat = step.chat;
+        frame.attack = step.attack;
         if tick + 1 >= self.step_end {
             if let Some(shot) = step.shot.clone() {
                 frame.shot = Some(shot);
@@ -885,6 +890,14 @@ impl Shots {
             value: if self.creative { 1.0 } else { 0.0 },
         }));
         self.seat_on_mount(entity_id, items, out);
+        // Digging needs the survival abilities too: the hosted creative player breaks at once.
+        if !self.creative && self.steps.iter().any(|step| step.attack) {
+            out.push(PlayEvent::Abilities(play_cb::PlayerAbilities {
+                flags: 0,
+                flying_speed: 0.05,
+                walking_speed: 0.1,
+            }));
+        }
         // Our hosted server hands out a kit; the oracle's player starts with nothing.
         for menu in 5..=45 {
             out.push(PlayEvent::ContainerSetSlot(Box::new(
@@ -1408,7 +1421,7 @@ impl Shots {
         &mut self,
         line: &str,
         entity_id: i32,
-        items: &ItemRegistry,
+        (items, blocks): (&ItemRegistry, &BlockRegistry),
     ) -> Result<Vec<PlayEvent>> {
         let words: Vec<&str> = line.split_whitespace().collect();
         let word = |i: usize| words.get(i).copied().unwrap_or("");
@@ -1505,6 +1518,40 @@ impl Shots {
                         ..Default::default()
                     }],
                 }));
+            }
+            ("setblock", _) => {
+                let mut parts = line.splitn(5, ' ');
+                let _ = parts.next();
+                let mut at = [0i32; 3];
+                for slot in &mut at {
+                    *slot = parts
+                        .next()
+                        .and_then(|p| p.parse().ok())
+                        .context("setblock needs three block coordinates")?;
+                }
+                let rest = parts.next().context("setblock needs a block")?.trim();
+                let (state, data) = match rest.find('{') {
+                    Some(at) => (&rest[..at], Some(&rest[at..])),
+                    None => (rest, None),
+                };
+                let location = BlockPos {
+                    x: at[0],
+                    y: at[1] + Y_SHIFT,
+                    z: at[2],
+                };
+                if let Some(id) = Self::state_id(blocks, state) {
+                    out.push(PlayEvent::BlockUpdate(play_cb::BlockUpdate {
+                        location,
+                        block_state: id as i32,
+                    }));
+                }
+                if let Some(data) = data {
+                    out.push(PlayEvent::BlockEntity(Box::new(play_cb::BlockEntityData {
+                        location,
+                        kind: 0,
+                        data: Some(crate::v774_shots_snbt::parse(data)?),
+                    })));
+                }
             }
             ("bossbar", _) => self.bossbar(line, &words, &mut out)?,
             ("scoreboard", _) => self.scoreboard(line, &words, entity_id, &mut out)?,
@@ -2279,9 +2326,37 @@ impl Shots {
         ))))
     }
 
-    fn block_event(blocks: &BlockRegistry, at: [i32; 3], state: &str) -> Option<PlayEvent> {
+    /// The id of a state written like the scenarios do, `minecraft:oak_sign[rotation=8]`: the
+    /// properties may come in any order and the ones left out keep the block's defaults.
+    fn state_id(blocks: &BlockRegistry, state: &str) -> Option<u32> {
         let name = state.split('[').next().unwrap_or(state);
-        let id = blocks.default_state(name)?;
+        let default = blocks.default_state(name)?;
+        let Some((_, rest)) = state.split_once('[') else {
+            return Some(default);
+        };
+        let given: Vec<(&str, &str)> = rest
+            .trim_end_matches(']')
+            .split(',')
+            .filter_map(|p| p.split_once('='))
+            .collect();
+        let info = blocks.state(default)?;
+        let key: Vec<String> = info
+            .properties
+            .iter()
+            .map(|(k, v)| {
+                let value = given
+                    .iter()
+                    .find(|(gk, _)| *gk == k.as_ref())
+                    .map_or(v.as_ref(), |(_, gv)| *gv);
+                format!("{k}={value}")
+            })
+            .collect();
+        let full = format!("{}[{}]", blocks.block_name(default)?, key.join(","));
+        Some(blocks.state_by_name(&full).unwrap_or(default))
+    }
+
+    fn block_event(blocks: &BlockRegistry, at: [i32; 3], state: &str) -> Option<PlayEvent> {
+        let id = Self::state_id(blocks, state)?;
         Some(PlayEvent::BlockUpdate(play_cb::BlockUpdate {
             location: BlockPos {
                 x: at[0],

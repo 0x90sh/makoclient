@@ -5,7 +5,7 @@ use std::time::{Duration, SystemTime};
 
 use anyhow::{Context, Result, bail, ensure};
 
-use crate::packs::valid_hash;
+use crate::pack_download::valid_hash;
 
 const PART_PREFIX: &str = ".part-";
 const STALE_PART: Duration = Duration::from_secs(60 * 60);

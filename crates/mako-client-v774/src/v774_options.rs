@@ -167,6 +167,8 @@ enum Item {
     Link(Page),
     /// A button for a screen this client does not have yet.
     Off(&'static str, &'static str),
+    /// Resource Packs...: asks the game to open the pack list.
+    Packs,
     /// Music & Sounds "Device": the system default output is always used.
     Device,
 }
@@ -196,10 +198,7 @@ const MAIN: &[Row] = &[
     pair(Item::Link(Page::Skin), Item::Link(Page::Sounds)),
     pair(Item::Link(Page::Video), Item::Link(Page::Controls)),
     pair(Item::Link(Page::Language), Item::Link(Page::Chat)),
-    pair(
-        Item::Off("options.resourcepack", "Resource Packs..."),
-        Item::Link(Page::Accessibility),
-    ),
+    pair(Item::Packs, Item::Link(Page::Accessibility)),
     pair(
         Item::Off("options.telemetry", "Telemetry Data..."),
         Item::Off(
@@ -1173,6 +1172,8 @@ pub enum Outcome {
     Saved,
     /// The Options page closed: back to the game menu, apply and save.
     Exit,
+    /// Resource Packs... was pressed.
+    Packs,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -1405,6 +1406,7 @@ impl OptionsScreen {
                 self.open(page, options);
                 Outcome::None
             }
+            Hit::Item(Item::Packs, _) => Outcome::Packs,
             Hit::Item(Item::Off(..) | Item::Device, _) => Outcome::None,
             Hit::Item(Item::Opt(opt), rect) => {
                 if opt.slider(options).is_some() {
@@ -1577,6 +1579,10 @@ impl OptionsScreen {
                 }
                 Item::Off(key, fallback) => {
                     draw_button(ui, rect, tr(&self.lang, key, fallback), false, false, TEXT);
+                }
+                Item::Packs => {
+                    let label = tr(&self.lang, "options.resourcepack", "Resource Packs...");
+                    draw_button(ui, rect, label, true, hover, TEXT);
                 }
                 Item::Device => {
                     let Texts { out, .. } = &mut self.texts;
@@ -1793,9 +1799,13 @@ pub fn load_translations(code: &str) -> Lang {
     let code = code.to_ascii_lowercase();
     let load = || -> mako_assets::Result<Lang> {
         let dir = MinecraftDir::locate()?;
-        let mut jar = dir.version(crate::v774_game::VERSION_ID)?;
+        let options = GameOptions::load(crate::wheel::options_path().as_deref());
+        let packs = crate::v774_packs::full_stack(&dir, &options);
+        let mut jar = dir
+            .version(crate::v774_game::VERSION_ID)?
+            .with_packs(packs.clone());
         let index = dir.asset_index_for_version(crate::v774_game::VERSION_ID)?;
-        let store = dir.asset_store(&index)?;
+        let store = dir.asset_store(&index)?.with_packs(packs);
         let mut lang = mako_assets::read_language_json(&mut jar, &store, "en_us")?;
         if code != "en_us" {
             match mako_assets::read_language_json(&mut jar, &store, &code) {

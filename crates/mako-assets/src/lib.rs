@@ -3,6 +3,7 @@
 mod animation;
 mod atlas;
 mod block_models;
+mod font_glyphs;
 mod install;
 mod items;
 mod lang;
@@ -13,6 +14,7 @@ mod store;
 mod tile_items;
 mod tiles;
 mod unicode_font;
+mod unicode_pages;
 
 use std::collections::HashMap;
 use std::ffi::OsString;
@@ -27,6 +29,10 @@ pub use atlas::{MAX_ATLAS_SIZE, pack_atlas};
 pub use block_models::{
     BakedModel, BakedQuad, Blockstate, Dir, ModelJsonCache, MultipartCase, Variant, When, bake,
     bake_cached, bake_variants, bake_variants_cached, blockstate_path,
+};
+pub use font_glyphs::{
+    Glyph, SHEET_CELL, SHEET_HIGH, SHEET_LEAD, SPACE_WIDTH, bold_offset, glyph_advance, glyph_for,
+    glyph_widths, sheet_code,
 };
 pub use install::{ASSET_INDEX, GAME_VERSION, MISSING_FILES_EXIT_CODE};
 pub use items::{
@@ -46,13 +52,14 @@ pub use skin::{
 pub use store::AssetStore;
 pub use tile_items::{BANNER_TEXTURE_AT, SIGN_TEXTURE_AT, SKULL_TEXTURE_AT};
 pub use tiles::{
-    BANNER_PATTERNS, SheetRect, TILE_BANNER_SLOTS, TILE_SHEET_HEIGHT, TILE_SHEET_WIDTH, TileSheet,
-    font_widths, pack_sheet, tile_banner_rect,
+    BANNER_PATTERNS, SheetRect, TILE_BANNER_SLOTS, TILE_GLYPH_SLOTS, TILE_SHEET_HEIGHT,
+    TILE_SHEET_WIDTH, TileSheet, font_widths, pack_sheet, tile_banner_rect, tile_glyph_rect,
 };
 pub use unicode_font::{
     GLYPH_CELL, GLYPH_CELL_BYTES, GLYPH_COUNT, GLYPH_SIZES_PATH, GlyphSizes, glyph_cell,
     glyph_location, glyph_page_path, page_alpha,
 };
+pub use unicode_pages::UnicodeFont;
 
 const PARTICLE_TEXTURE: &str = "assets/minecraft/textures/particle/particles.png";
 const FOOTPRINT_TEXTURE: &str = "assets/minecraft/textures/particle/footprint.png";
@@ -60,7 +67,35 @@ pub const MAX_IMAGE_SIZE: u32 = 4096;
 const MAX_ENTRY_BYTES: u64 = 64 * 1024 * 1024;
 const MAX_VERSION_META_BYTES: u64 = 4 * 1024 * 1024;
 /// Entity texture folders whose files join the 1.21.11 block atlas.
-const ENTITY_TILE_DIRS: [&str; 3] = ["entity/chest/", "entity/bed/", "entity/shulker/"];
+const ENTITY_TILE_DIRS: [&str; 10] = [
+    "entity/chest/",
+    "entity/bed/",
+    "entity/shulker/",
+    "entity/signs/",
+    "entity/signs/hanging/",
+    "entity/skeleton/",
+    "entity/zombie/",
+    "entity/creeper/",
+    "entity/piglin/",
+    "entity/player/wide/",
+];
+
+/// An entity texture twice as wide as it is tall (signs, skulls) gets transparent rows added
+/// below so it packs as a square tile; its pixels keep their place.
+fn square_entity_tile(image: Image) -> Image {
+    if image.width <= image.height
+        || image.width as usize * image.height as usize * 4 != image.rgba.len()
+    {
+        return image;
+    }
+    let mut rgba = image.rgba;
+    rgba.resize(image.width as usize * image.width as usize * 4, 0);
+    Image {
+        width: image.width,
+        height: image.width,
+        rgba,
+    }
+}
 
 const BLOCK_TEXTURE_DIRS: [&str; 2] = [
     "assets/minecraft/textures/blocks/",
@@ -443,7 +478,7 @@ impl VersionJar {
                 continue;
             };
             match decode_png(&self.read(name)?) {
-                Ok(image) => tiles.push((tile, image)),
+                Ok(image) => tiles.push((tile, square_entity_tile(image))),
                 Err(e) => log::warn!("skipping texture {name}: {e}"),
             }
         }

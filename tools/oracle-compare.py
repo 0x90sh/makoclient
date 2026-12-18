@@ -68,6 +68,12 @@ REGIONS = {
     "world view": (0, 60, 854, 310),
     "sky band": (0, 0, 530, 130),
     "hand": (600, 330, 254, 150),
+    # Sign scenes (`g*`): three wall signs side by side; the middle one is under the crosshair, so its outline
+    # and crosshair differ.
+    "signs": (80, 190, 694, 122),
+    "sign left": (84, 194, 225, 112),
+    "sign middle": (311, 194, 233, 112),
+    "sign right": (545, 194, 225, 112),
 }
 
 # Boxes around single entities, per frame: x, y, width, height (the mob scenario puts five in a row).
@@ -100,6 +106,16 @@ for _m in ("a", "b"):
 ENTITY_BOXES["blockentities-a"] = {
     "double chest": (0, 170, 235, 100), "ender chest": (285, 170, 100, 100), "trapped chest": (385, 170, 90, 100),
     "shulker box": (530, 160, 150, 115), "bed": (680, 190, 174, 85), "back row": (100, 40, 640, 150)}
+
+# The sign scenario (34): standing, wall and hanging signs of every wood with text.
+ENTITY_BOXES["signs-a"] = {
+    "standing signs": (30, 150, 824, 85), "standing text": (30, 152, 824, 45), "wall signs": (105, 100, 700, 40),
+    "hanging signs": (0, 0, 854, 90), "stone wall baseline": (0, 95, 100, 40)}
+
+# The banners and heads scenario (35).
+ENTITY_BOXES["banners_heads-a"] = {
+    "standing banners": (80, 90, 700, 130), "heads": (0, 190, 854, 90), "wall banners": (170, 50, 500, 80),
+    "hanging signs left over": (0, 0, 854, 90)}
 
 # Which regions each frame is about; the others are printed too but marked as context.
 FOCUS = {
@@ -135,6 +151,7 @@ for _m in ("hearts", "score", "spectator"):
 for _m in ("a", "b", "c", "d"):
     FOCUS[f"mobs-{_m}"] = ["mobs"]
 FOCUS.update({
+    "pack_scene-scene": ["whole frame", "hotbar"],
     "screen_inventory-inventory": ["inventory panel"],
     "screen_chest-chest": ["chest panel"],
     "screen_furnace-furnace": ["furnace panel"],
@@ -168,6 +185,7 @@ PREFIX_FOCUS = {
     "b": ["world view", "sky band"],
     "s": ["sky band", "world view"],
     "w": ["sky band", "world view"],
+    "g": ["signs", "sign left", "sign middle", "sign right"],
 }
 DIFFERS_ABOVE = 32  # a pixel counts as different when a channel moves by more than this
 

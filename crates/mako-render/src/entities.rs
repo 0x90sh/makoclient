@@ -1521,6 +1521,55 @@ impl EntityMesh {
         }
     }
 
+    /// Text lying on a surface in the world (sign text): the glyph sheet
+    /// drawn on the plane through `anchor` spanned by `right` and `up`, one
+    /// font pixel being `px` blocks. `lift` moves it toward the viewer. The
+    /// outline of glowing text is drawn first, one font pixel around every
+    /// glyph and a little behind the text.
+    pub fn world_text(
+        &mut self,
+        plane: WorldTextPlane,
+        glyphs: impl Iterator<Item = (u8, f32, Color, bool)> + Clone,
+        lines: impl Iterator<Item = LabelLine> + Clone,
+        outline: Option<Color>,
+    ) {
+        let WorldTextPlane {
+            anchor,
+            right,
+            up,
+            px,
+            lift,
+        } = plane;
+        let at =
+            |x: f32, y: f32, depth: f32| anchor + lift * depth + right * (x * px) - up * (y * px);
+        if let Some(color) = outline {
+            let shade = glyphs
+                .clone()
+                .map(move |(code, x, _, italic)| (code, x, color, italic));
+            for (dx, dy) in WORLD_OUTLINE {
+                let rect = |x0: f32, y0: f32, x1: f32, y1: f32| {
+                    [
+                        at(x0 + dx, y0 + dy, 0.5),
+                        at(x1 + dx, y0 + dy, 0.5),
+                        at(x1 + dx, y1 + dy, 0.5),
+                        at(x0 + dx, y1 + dy, 0.5),
+                    ]
+                };
+                self.text(Layer::Label, &rect, 0.0, shade.clone(), 1.0);
+            }
+        }
+        let rect = |x0: f32, y0: f32, x1: f32, y1: f32| {
+            [
+                at(x0, y0, 1.0),
+                at(x1, y0, 1.0),
+                at(x1, y1, 1.0),
+                at(x0, y1, 1.0),
+            ]
+        };
+        self.text(Layer::Label, &rect, 0.0, glyphs, 1.0);
+        self.lines(Layer::Label, &rect, 0.0, lines, 1.0);
+    }
+
     fn badge(
         &mut self,
         layer: Layer,
@@ -1720,6 +1769,30 @@ pub enum HealthLabel<G> {
     Hearts(HeartBar),
     Text { width: f32, glyphs: G },
 }
+
+/// Where `EntityMesh::world_text` puts text: the top-left corner of the
+/// first line (`anchor`), the reading direction and downward direction
+/// (`right` and `up`, unit vectors), the size of a font pixel and the unit
+/// vector that points off the surface toward the reader scaled by the gap.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct WorldTextPlane {
+    pub anchor: Vec3,
+    pub right: Vec3,
+    pub up: Vec3,
+    pub px: f32,
+    pub lift: Vec3,
+}
+
+const WORLD_OUTLINE: [(f32, f32); 8] = [
+    (-1.0, -1.0),
+    (0.0, -1.0),
+    (1.0, -1.0),
+    (-1.0, 0.0),
+    (1.0, 0.0),
+    (-1.0, 1.0),
+    (0.0, 1.0),
+    (1.0, 1.0),
+];
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct LabelStyle {

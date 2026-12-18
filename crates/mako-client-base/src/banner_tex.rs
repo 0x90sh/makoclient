@@ -328,7 +328,7 @@ mod tests {
         TileSheet {
             image,
             rects,
-            font_widths: [0; 128],
+            font_widths: [0; 256],
         }
     }
 

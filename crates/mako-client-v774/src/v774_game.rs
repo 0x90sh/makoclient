@@ -65,12 +65,16 @@ use crate::v774_level_events::LevelEvents;
 use crate::v774_motion_sounds::{self, Chime};
 use crate::v774_music::{BOSS_MUSIC_FLAG, Music, Situation};
 use crate::v774_overlay;
+use crate::v774_pack_screen::{Consent, PackAction, PackScreen};
+use crate::v774_packs;
 use crate::v774_particles::{self, BlockParticles, Texture};
 use crate::v774_pause::{Pause, PauseAction};
 use crate::v774_player::{LocalPlayer, Outgoing, pick_targets};
 use crate::v774_recipe_book::{Press, RecipeBookUi, Screen};
 use crate::v774_server_hud::{ServerHud, TabList, TabSource, TagScene};
+use crate::v774_server_packs::{ConfigPacks, PackEffects, PlayPacks};
 use crate::v774_settings::{self, ModernBind, Setting};
+use crate::v774_sign_text::{SignScene, SignTexts};
 use crate::v774_sounds::Sounds;
 use crate::v774_weather::Weather;
 use crate::v774_worlds::{WorldAction, WorldScreen};
@@ -80,6 +84,7 @@ use crate::v774_worlds::{WorldAction, WorldScreen};
 const TRIDENT_RETURN_SOUND: &str = "item.trident.return";
 const TRIDENT_RETURN_VOLUME: f32 = 10.0;
 
+mod banners;
 mod dirty;
 mod entities;
 use dirty::DirtyQueue;
@@ -92,6 +97,9 @@ const OUTSIDE_WINDOW: i16 = -999;
 const ACTION_DROP_STACK: i32 = 3;
 const ACTION_DROP_ITEM: i32 = 4;
 const ACTION_SWAP_HANDS: i32 = 6;
+const WRITABLE_BOOK: &str = "minecraft:writable_book";
+const OFF_HAND_MENU_INDEX: usize = 45;
+const OFF_HAND_SLOT: i32 = 40;
 const EYE_HEIGHT: f64 = 1.62;
 const FLY_SPEED: f32 = 10.0;
 const FAST_FLY_FACTOR: f32 = 4.0;
@@ -138,9 +146,13 @@ pub struct Assets {
     label_font: Option<mako_assets::Image>,
     text_font: Option<Arc<mako_render::McFont>>,
     fire: Option<entities::FireAnimation>,
+    /// The resource packs these assets were built with.
+    stamp: v774_packs::Stamp,
 }
 
 pub struct Net {
+    /// What the configuration state decided about server resource packs.
+    pub packs: ConfigPacks,
     rx: Receiver<NetMessage>,
     sender: PlaySender,
 }
@@ -232,6 +244,8 @@ pub struct Game {
     /// Mako's HUD mods (keystrokes, CPS, FPS, coordinates).
     mod_hud: ModHud,
     tag_style: mako_render::LabelStyle,
+    sign_text: SignTexts,
+    banners: banners::Banners,
     /// The view distance the server sent; the renderer draws the smaller of
     /// it and the Render Distance option.
     server_distance: u32,
@@ -245,6 +259,11 @@ pub struct Game {
     last_input: Instant,
     /// The locale the menus and chat translations were loaded for.
     loaded_locale: String,
+    /// Server resource packs: the flow, the consent question and the pack list screen.
+    server_packs: PlayPacks,
+    consent: Option<Consent>,
+    pack_screen: Option<PackScreen>,
+    pack_disconnect: Option<String>,
     /// Hosted by the title screen: ending returns there instead of closing.
     shell: bool,
     exit: Option<Exit>,
@@ -258,6 +277,9 @@ pub struct Game {
     shot_name: Option<String>,
     /// The jump bar fill the shot harness takes from the real client's state file.
     shot_jump: Option<f32>,
+    /// The harness holds the attack key (a shot step with `L` in its keys).
+    #[cfg(feature = "dev")]
+    shot_attack: bool,
     /// True once the measured world has loaded and the clock was restarted.
     stats_live: bool,
 }
@@ -318,6 +340,10 @@ impl Game {
             ),
         };
         let singleplayer = worlds.is_some();
+        let pack_flow = net
+            .as_ref()
+            .map(|net| net.packs.take_flow())
+            .unwrap_or_default();
         // The Tab List, Scoreboard, Boss Bar and Nametag mods restyle the server
         // HUD only when the player turned them on; the defaults are vanilla.
         let mods = crate::mods::Mods::load(crate::mods::mods_path(
@@ -391,7 +417,7 @@ impl Game {
             recipe_book: RecipeBookUi::new(),
             server_screens: crate::v774_server_screens::ServerScreens::new(),
             advancements: crate::v774_advancements::Advancements::default(),
-            sounds: Sounds::start(),
+            sounds: Sounds::start_with(v774_packs::current_stack()),
             chime: Chime::default(),
             level_events: LevelEvents::new(particle_seed()),
             music: Music::new(particle_seed()),
@@ -409,6 +435,8 @@ impl Game {
             ui_style,
             mod_hud,
             tag_style,
+            sign_text: SignTexts::default(),
+            banners: banners::Banners::default(),
             server_distance: DEFAULT_RENDER_DISTANCE,
             sent_information,
             terrain,
@@ -416,12 +444,18 @@ impl Game {
             window_activity: WindowActivity::default(),
             last_input: Instant::now(),
             loaded_locale: locale,
+            server_packs: PlayPacks::new(pack_flow),
+            consent: None,
+            pack_screen: None,
+            pack_disconnect: None,
             frame_stats: FrameStats::from_env(),
             #[cfg(feature = "dev")]
             shots,
             #[cfg(feature = "dev")]
             shot_name: None,
             shot_jump: None,
+            #[cfg(feature = "dev")]
+            shot_attack: false,
             stats_live: false,
             shell: false,
             exit: None,
@@ -458,13 +492,15 @@ pub fn connect_saved(target: &Target) -> Result<Net> {
 
 pub fn connect(target: &Target, game_options: &GameOptions) -> Result<Net> {
     let (mut options, signing) = v774_join::connect_options(target);
+    let packs = ConfigPacks::new();
+    options.packs = mako_protocol::v774::PackHook(Some(Arc::new(packs.clone())));
     options.client_information = v774_settings::client_information(game_options);
     log::info!("connecting to {}:{}", target.host, target.port);
     let play = v774_join::connect(target, &options)?;
     let sender = play.sender();
     let (tx, rx) = mpsc::channel();
     spawn_network(play, options, signing, tx)?;
-    Ok(Net { rx, sender })
+    Ok(Net { packs, rx, sender })
 }
 
 fn particle_seed() -> u64 {
@@ -475,6 +511,18 @@ fn particle_seed() -> u64 {
 
 pub fn load_assets() -> Result<Assets> {
     let dir = MinecraftDir::locate().context("cannot find the Minecraft folder")?;
+    let options = GameOptions::load(crate::wheel::options_path().as_deref());
+    let stamp = v774_packs::Stamp::now(&options);
+    let packs = v774_packs::full_stack(&dir, &options);
+    load_assets_with(&dir, packs, stamp)
+}
+
+/// Builds the assets from the game's files with these resource packs on top.
+pub fn load_assets_with(
+    dir: &MinecraftDir,
+    packs: Vec<mako_assets::ResourcePack>,
+    stamp: v774_packs::Stamp,
+) -> Result<Assets> {
     let report = dir.blocks_report_path(VERSION_ID).with_context(|| {
         format!("no blocks report for {VERSION_ID}; run the Mojang data generator once")
     })?;
@@ -488,7 +536,8 @@ pub fn load_assets() -> Result<Assets> {
         .unwrap_or_else(ItemRegistry::empty);
     let mut jar = dir
         .version(VERSION_ID)
-        .with_context(|| format!("Minecraft {VERSION_ID} is not installed"))?;
+        .with_context(|| format!("Minecraft {VERSION_ID} is not installed"))?
+        .with_packs(packs.clone());
     let atlas = jar
         .block_atlas_with_entities()
         .context("cannot build the block texture atlas")?;
@@ -503,7 +552,7 @@ pub fn load_assets() -> Result<Assets> {
     );
     let tiles = models.tile_table(&atlas, true);
     let sprites = SpriteSheet::load(&mut jar);
-    let language = load_language(&mut jar, &dir);
+    let language = load_language(&mut jar, dir, &packs);
     let mut entity_textures = Vec::new();
     for (slot, path, tex_size) in entities::texture_plan() {
         if let Some(image) = jar.entity_texture(path, tex_size[0], tex_size[1]) {
@@ -548,7 +597,7 @@ pub fn load_assets() -> Result<Assets> {
             None
         }
     };
-    let text_font = load_text_font(&mut jar, &dir);
+    let text_font = load_text_font(&mut jar, dir, &packs);
     let particle_sheet = jar.particle_sprite_sheet(&v774_effects::sheet_cells());
     let weather_textures = match jar.weather_textures() {
         Ok(textures) => Some(textures),
@@ -588,17 +637,23 @@ pub fn load_assets() -> Result<Assets> {
         label_font,
         text_font,
         fire,
+        stamp,
     })
 }
 
 /// The game's own font, from the font JSON in the jar and the unifont files in
 /// the asset index. `None` keeps the stand-in font.
-fn load_text_font(jar: &mut VersionJar, dir: &MinecraftDir) -> Option<Arc<mako_render::McFont>> {
+fn load_text_font(
+    jar: &mut VersionJar,
+    dir: &MinecraftDir,
+    packs: &[mako_assets::ResourcePack],
+) -> Option<Arc<mako_render::McFont>> {
     let started = std::time::Instant::now();
     let store = dir
         .asset_index_for_version(VERSION_ID)
         .and_then(|index| dir.asset_store(&index))
-        .ok();
+        .ok()
+        .map(|store| store.with_packs(packs.to_vec()));
     let mut read = |path: &str| -> Option<Vec<u8>> {
         if let Ok(bytes) = jar.read(path) {
             return Some(bytes);
@@ -621,12 +676,13 @@ fn load_text_font(jar: &mut VersionJar, dir: &MinecraftDir) -> Option<Arc<mako_r
 fn load_language(
     jar: &mut VersionJar,
     dir: &MinecraftDir,
+    packs: &[mako_assets::ResourcePack],
 ) -> std::collections::HashMap<String, String> {
     let store = match dir
         .asset_index_for_version(VERSION_ID)
         .and_then(|index| dir.asset_store(&index))
     {
-        Ok(store) => store,
+        Ok(store) => store.with_packs(packs.to_vec()),
         Err(error) => {
             log::warn!("1.21.11 asset index unavailable for chat translations: {error:#}");
             match AssetStore::from_index(br#"{"objects":{}}"#, PathBuf::new()) {
@@ -908,6 +964,7 @@ impl Game {
         if let Some(font) = &self.assets.label_font {
             if renderer.set_label_font(font) {
                 self.server_hud.tags.set_font(font);
+                self.sign_text.set_font(font);
             } else {
                 log::warn!("{LABEL_FONT} is not a 128x128 glyph sheet; name tags stay hidden");
             }
@@ -1217,7 +1274,15 @@ impl Game {
                 return;
             };
             match net.rx.try_recv() {
-                Ok(NetMessage::Event(event)) => self.apply(*event),
+                Ok(NetMessage::Event(event)) => {
+                    // The shot harness builds the oracle's world on the client only; our hosted
+                    // server has air there and would take the dug block away at the first click.
+                    #[cfg(feature = "dev")]
+                    if self.shots.is_some() && matches!(*event, PlayEvent::BlockUpdate(_)) {
+                        continue;
+                    }
+                    self.apply(*event);
+                }
                 Ok(NetMessage::Dimension(dimension)) => self.reset_world(dimension),
                 Ok(NetMessage::Registries(lookups)) => {
                     self.world.registries = *lookups;
@@ -1276,6 +1341,7 @@ impl Game {
     fn reset_world(&mut self, dimension: Dimension) {
         self.world.reset(dimension);
         self.entities.clear();
+        self.banners.clear();
         self.dirty.clear();
         self.weather.clear();
         if let Some(gfx) = &mut self.gfx {
@@ -1594,6 +1660,16 @@ impl Game {
                 if let Some(entity) = self.world.entities.get(take.item_entity_id) {
                     self.sounds.on_item_pickup(entity.position);
                 }
+            }
+            PlayEvent::ResourcePackPush(push) => {
+                let effects = self
+                    .server_packs
+                    .push(crate::v774_server_packs::offer(&push.0));
+                self.pack_effects(effects);
+            }
+            PlayEvent::ResourcePackPop(pop) => {
+                let effects = self.server_packs.pop(pop.0.uuid);
+                self.pack_effects(effects);
             }
             PlayEvent::Sound(packet) => self.sounds.on_sound(&packet),
             PlayEvent::SoundEntity(packet) => {
@@ -1981,6 +2057,7 @@ impl Game {
         let collider =
             WorldCollider::new(&self.world, &self.assets.registry).with_table(&self.assets.physics);
         self.local.advance(dt, input, &collider, &mut self.outgoing);
+        self.open_book_editor_if_used();
         for at in self.local.commit_predicted_placements(&mut self.world) {
             self.mark_block(at[0], at[1], at[2]);
         }
@@ -2052,6 +2129,7 @@ impl Game {
         self.stats_begin(now);
         let mut lap = Lap::start(self.stats_live);
         self.drain_network(event_loop);
+        self.poll_packs(event_loop);
         if self.freecam {
             let speed = if self.controls.fast() {
                 FLY_SPEED * FAST_FLY_FACTOR
@@ -2221,7 +2299,10 @@ impl Game {
                     entities::held_item_slot(),
                     |name| {
                         let dir = MinecraftDir::locate().ok()?;
-                        dir.version(VERSION_ID).ok()?.held_item_v774(name)
+                        dir.version(VERSION_ID)
+                            .ok()?
+                            .with_packs(v774_packs::current_stack())
+                            .held_item_v774(name)
                     },
                     gfx.renderer.hand_v774_mut(),
                 );
@@ -2284,6 +2365,23 @@ impl Game {
                 },
             );
             self.entities.fill(&scene, gfx.renderer.entities_v774_mut());
+            self.banners.fill(
+                &self.world,
+                &self.assets.registry,
+                [eye.x, eye.y, eye.z],
+                gfx.renderer.entities_v774_mut(),
+                &mut |path| {
+                    let dir = MinecraftDir::locate().ok()?;
+                    dir.version(VERSION_ID).ok()?.read(path).ok()
+                },
+            );
+            for (slot, image) in self.banners.drain_uploads() {
+                gfx.renderer.write_entity_v774_texture(
+                    slot,
+                    [image.width, image.height],
+                    &image.rgba,
+                );
+            }
             for (slot, image) in self.entities.drain_item_uploads() {
                 gfx.renderer.write_entity_v774_texture(
                     slot,
@@ -2322,6 +2420,15 @@ impl Game {
                 self.server_hud
                     .tags
                     .fill(&tags, gfx.renderer.entities_mut());
+            }
+            if self.worlds.is_none() {
+                let signs = SignScene {
+                    world: &self.world,
+                    registry: &self.assets.registry,
+                    camera: &self.camera,
+                    lang: self.chat.lang(),
+                };
+                self.sign_text.fill(&signs, gfx.renderer.entities_mut());
             }
             let mut input = HudInput::from_player(&self.local, self.grabbed, self.freecam);
             input.attack_indicator =
@@ -2624,6 +2731,12 @@ impl Game {
             self.server_screens
                 .draw(ui, cursor, &self.assets.language, now);
             self.pause.draw(ui, cursor, &self.options);
+            if let Some(screen) = &self.pack_screen {
+                screen.draw(ui, cursor);
+            }
+            if let Some(consent) = &self.consent {
+                consent.draw(ui, cursor);
+            }
             let effects = self.options.modern.get(Setting::FovEffectScale);
             let scale = 1.0 + (self.fov_scale - 1.0) * effects;
             self.camera.fov_y = (self.options.fov * scale).to_radians();
@@ -2756,6 +2869,125 @@ impl Game {
             && self.worlds.is_none()
             && self.local.is_positioned()
             && !self.death.screen_open()
+            && self.consent.is_none()
+            && self.pack_screen.is_none()
+    }
+
+    /// Does what a step of the server pack flow asks for.
+    fn pack_effects(&mut self, effects: PackEffects) {
+        for (uuid, result) in effects.replies {
+            self.send(
+                &mako_protocol::v774::play::serverbound::ResourcePackResponse { uuid, result },
+                "resource pack response",
+            );
+        }
+        if let Some(offer) = effects.ask {
+            self.consent = Some(Consent::new(offer));
+            self.set_grab(false);
+        }
+        if let Some(reason) = effects.disconnect {
+            self.pack_disconnect = Some(reason);
+        }
+        if effects.reload {
+            self.reload_packs();
+        }
+    }
+
+    /// The packs the game reads through now: the enabled folder packs, then the server's.
+    fn pack_stack(&self) -> Vec<mako_assets::ResourcePack> {
+        let mut stack = MinecraftDir::locate()
+            .map(|dir| v774_packs::local_stack(&dir, &self.options))
+            .unwrap_or_default();
+        stack.extend(self.server_packs.stack());
+        stack
+    }
+
+    /// Builds the assets again from the current pack stack and swaps them in, with sounds and
+    /// language. The old assets stay when the new ones fail. The renderer is not touched.
+    fn rebuild_assets(&mut self) -> Result<()> {
+        let dir = MinecraftDir::locate().context("cannot find the Minecraft folder")?;
+        let stack = self.pack_stack();
+        let stamp = v774_packs::Stamp::now(&self.options);
+        let mut assets = load_assets_with(&dir, stack.clone(), stamp)?;
+        let language = std::mem::take(&mut assets.language);
+        assets.tiles = assets.models.tile_table(&assets.atlas, self.terrain.fancy);
+        self.assets = assets;
+        self.hand.forget_items();
+        self.sounds.reload(stack);
+        let locale = v774_settings::locale(&self.options);
+        let lang = if locale == "en_us" {
+            language
+        } else {
+            crate::v774_options::load_translations(&locale)
+        };
+        self.chat.set_language(lang.clone());
+        self.pause.set_language(lang);
+        Ok(())
+    }
+
+    /// Like vanilla's resource reload: new assets, uploaded again, and the world re-meshed.
+    fn reload_packs(&mut self) {
+        let ok = match self.rebuild_assets() {
+            Ok(()) => {
+                let mut gfx = self.gfx.take();
+                if let Some(gfx) = &mut gfx {
+                    match gfx.renderer.set_block_atlas(&self.assets.atlas) {
+                        Ok(()) => self.install(&mut gfx.renderer),
+                        Err(error) => log::warn!("the new block atlas was rejected: {error}"),
+                    }
+                }
+                self.gfx = gfx;
+                let columns: Vec<(i32, i32)> = self.world.column_positions().collect();
+                for (x, z) in columns {
+                    self.mark_column(x, z);
+                }
+                true
+            }
+            Err(error) => {
+                log::warn!("resource pack reload failed: {error:#}");
+                false
+            }
+        };
+        let effects = self.server_packs.reloaded(ok);
+        self.pack_effects(effects);
+    }
+
+    /// Steps of the server pack flow that finished off the main thread.
+    fn poll_packs(&mut self, event_loop: &ActiveEventLoop) {
+        let effects = self.server_packs.poll();
+        self.pack_effects(effects);
+        if let Some(reason) = self.pack_disconnect.take() {
+            if self.shell {
+                self.exit = Some(Exit::Menu(Some(reason)));
+            } else {
+                self.failure = Some(anyhow!("the 1.21.11 connection ended: {reason}"));
+                event_loop.exit();
+            }
+        }
+    }
+
+    fn consent_answer(&mut self, accept: bool) {
+        let Some(consent) = self.consent.take() else {
+            return;
+        };
+        let effects = self.server_packs.answer(consent.offer().uuid, accept);
+        self.pack_effects(effects);
+        if self.consent.is_none() && !self.pause.is_open() && self.pack_screen.is_none() {
+            self.set_grab(true);
+        }
+    }
+
+    fn close_pack_screen(&mut self) {
+        let Some(screen) = self.pack_screen.take() else {
+            return;
+        };
+        if screen.changed() {
+            self.options.resource_packs = screen.entries();
+            if let Err(error) = self.options.save(crate::wheel::options_path().as_deref()) {
+                log::warn!("cannot save the options: {error}");
+            }
+            self.reload_packs();
+        }
     }
 
     fn crosshair_hit(&self) -> Option<BlockHit> {
@@ -2996,6 +3228,10 @@ impl Game {
         for event in frame.events {
             self.apply(event);
         }
+        if frame.attack != self.shot_attack {
+            self.shot_attack = frame.attack;
+            self.action(Action::Attack, frame.attack);
+        }
         if frame.open_inventory {
             self.open_inventory_screen();
         }
@@ -3027,6 +3263,7 @@ impl Game {
     /// Writes the frame the harness asked for to its own folder, not the player's screenshots.
     #[cfg(feature = "dev")]
     fn save_harness_shot(&mut self, name: &str) {
+        log::info!("shot {name}: dig progress {:?}", self.local.dig_progress());
         log::info!(
             "shot {name}: {} entities in the world, {} named",
             self.world.entities.len(),
@@ -3156,6 +3393,13 @@ impl Game {
         window: Arc<Window>,
         mut renderer: Renderer,
     ) -> std::result::Result<(), Box<(anyhow::Error, Renderer)>> {
+        // Packs the server pushed while connecting, or a changed pack list, since the assets
+        // were built.
+        if self.assets.stamp != v774_packs::Stamp::now(&self.options)
+            && let Err(error) = self.rebuild_assets()
+        {
+            log::warn!("the resource packs are not applied: {error:#}");
+        }
         // The 1.21.11 tile table first, so the atlas swap does not build
         // (and warn about) a 1.8.9 table that is replaced right away.
         renderer
@@ -3257,6 +3501,52 @@ impl Game {
     }
 
     /// A server screen opened: it takes the place of any other screen and the mouse.
+    /// Using a book and quill opens its editor (the server gets Use Item as usual): looks for the
+    /// Use Item the player just queued and, when the hand held a writable book, shows the pages.
+    fn open_book_editor_if_used(&mut self) {
+        if self.server_screens.is_open() {
+            return;
+        }
+        let hand = self.outgoing.iter().find_map(|packet| match packet {
+            Outgoing::Interact(InteractionPacket::UseItem(use_item)) => Some(use_item.hand),
+            _ => None,
+        });
+        let Some(hand) = hand else {
+            return;
+        };
+        let inventory = &self.world.inventory;
+        let (slot, number) = if hand == 1 {
+            (
+                inventory.player_slots.get(OFF_HAND_MENU_INDEX),
+                OFF_HAND_SLOT,
+            )
+        } else {
+            (
+                Some(inventory.held_item()),
+                i32::from(inventory.held_slot.min(8)),
+            )
+        };
+        let Some(slot) = slot.filter(|s| !s.is_empty()) else {
+            return;
+        };
+        if self.world.registries.item_name(slot.item_id) != Some(WRITABLE_BOOK) {
+            return;
+        }
+        let pages: Vec<String> = slot
+            .added
+            .iter()
+            .find_map(|component| match component {
+                DataComponent::WritableBookContent(pages) => {
+                    Some(pages.iter().map(|page| page.raw.clone()).collect())
+                }
+                _ => None,
+            })
+            .unwrap_or_default();
+        self.server_screens
+            .open_edit_book(pages, number, Instant::now());
+        self.screen_opened();
+    }
+
     fn screen_opened(&mut self) {
         self.close_inventory();
         self.pause.close();
@@ -3390,6 +3680,11 @@ impl Game {
             PauseAction::Quit if self.singleplayer && !self.shell => self.leave_world(),
             PauseAction::Quit => self.finish(event_loop, Exit::Menu(None)),
             PauseAction::Options { save } => self.apply_options(save),
+            PauseAction::Packs => {
+                if let Ok(dir) = MinecraftDir::locate() {
+                    self.pack_screen = Some(PackScreen::open(&dir, &self.options));
+                }
+            }
         }
     }
 
@@ -3428,6 +3723,7 @@ impl Game {
                 let collider = WorldCollider::new(&self.world, &self.assets.registry)
                     .with_table(&self.assets.physics);
                 self.local.press_use(&collider, &mut self.outgoing);
+                self.open_book_editor_if_used();
             }
             Action::PickBlock if !self.freecam => self.pick_block(),
             Action::Drop if !self.freecam => self.drop_item(self.ctrl),
@@ -3607,7 +3903,13 @@ impl ApplicationHandler for Game {
             }
             WindowEvent::MouseWheel { delta, .. } => {
                 let notches = crate::wheel::wheel_notches(delta);
-                if self.pause.is_open() {
+                if self.pack_screen.is_some() {
+                    let (size, cursor) = self.gui_geometry();
+                    if let Some(screen) = &mut self.pack_screen {
+                        screen.scroll(cursor, size, notches);
+                    }
+                } else if self.consent.is_some() {
+                } else if self.pause.is_open() {
                     let (size, _) = self.gui_geometry();
                     self.pause.scroll(notches, size);
                 } else if self.worlds.is_some() {
@@ -3626,6 +3928,27 @@ impl ApplicationHandler for Game {
             }
             WindowEvent::MouseInput { state, button, .. } => {
                 let pressed = state == ElementState::Pressed;
+                if self.consent.is_some() || self.pack_screen.is_some() {
+                    if pressed && button == MouseButton::Left {
+                        let (size, cursor) = self.gui_geometry();
+                        if let Some(consent) = &self.consent {
+                            if let Some(accept) = consent.press(cursor, size) {
+                                self.consent_answer(accept);
+                            }
+                        } else if let Some(screen) = &mut self.pack_screen {
+                            match screen.press(cursor, size) {
+                                PackAction::Done => self.close_pack_screen(),
+                                PackAction::OpenFolder => {
+                                    if let Ok(dir) = MinecraftDir::locate() {
+                                        v774_packs::open_folder(&dir.resource_pack_dir());
+                                    }
+                                }
+                                PackAction::None => {}
+                            }
+                        }
+                    }
+                    return;
+                }
                 if self.worlds.is_some() {
                     if pressed && button == MouseButton::Left {
                         let (size, cursor) = self.gui_geometry();
@@ -3724,6 +4047,16 @@ impl ApplicationHandler for Game {
                     self.held_keys.retain(|k| *k != code);
                 } else if !self.held_keys.contains(&code) && self.held_keys.len() < 16 {
                     self.held_keys.push(code);
+                }
+                if self.consent.is_some() || self.pack_screen.is_some() {
+                    if pressed && code == KeyCode::Escape {
+                        if self.consent.is_some() {
+                            self.consent_answer(false);
+                        } else {
+                            self.close_pack_screen();
+                        }
+                    }
+                    return;
                 }
                 if let Some(worlds) = &mut self.worlds {
                     if pressed {
