@@ -124,6 +124,8 @@ pub struct ServerState {
     pub in_ground: bool,
     /// Entity metadata no-clip flag (a returning loyalty trident).
     pub no_clip: bool,
+    /// Entity metadata no-gravity flag (index 5).
+    pub no_gravity: bool,
     /// Thrown trident metadata index 11: the loyalty level (0 for none), fixed at spawn.
     pub loyalty: u8,
 }
@@ -166,6 +168,7 @@ pub struct Projectile {
     /// A thrown item that reached a wall: it waits there for its removal.
     stopped: bool,
     no_clip: bool,
+    no_gravity: bool,
     shake: u32,
     seen: ServerState,
     /// Loyalty level of a trident, 0 for none.
@@ -239,6 +242,7 @@ impl Projectile {
             stuck: server.in_ground,
             stopped: false,
             no_clip: server.no_clip,
+            no_gravity: server.no_gravity,
             shake: 0,
             seen: server,
             loyalty: if kind == ProjectileKind::Trident {
@@ -327,6 +331,7 @@ impl Projectile {
         if self.kind == ProjectileKind::Trident && server.loyalty != seen.loyalty {
             self.loyalty = server.loyalty.min(127);
         }
+        self.no_gravity = server.no_gravity;
     }
 
     /// One client tick of flight. `owner_eye` (the thrower's eye position,
@@ -417,10 +422,15 @@ impl Projectile {
     }
 
     fn follow_motion(&mut self) {
-        if length_sq(self.velocity) < 1e-12 {
-            return;
-        }
-        let (yaw, pitch) = motion_angles(self.velocity);
+        // A projectile in the air with no motion eases to angle zero, the
+        // direction its motion gives (measured on the real client: an arrow
+        // summoned with Rotation [90, 0] or [0, -30] and no motion shows
+        // yaw 0 and pitch 0 30 ticks later).
+        let (yaw, pitch) = if length_sq(self.velocity) < 1e-12 {
+            (0.0, 0.0)
+        } else {
+            motion_angles(self.velocity)
+        };
         self.prev_yaw = unwrap_towards(self.prev_yaw, yaw);
         self.prev_pitch = unwrap_towards(self.prev_pitch, pitch);
         self.yaw = self.prev_yaw + (yaw - self.prev_yaw) * ROTATION_FOLLOW;
@@ -458,11 +468,15 @@ impl Projectile {
         self.follow_motion();
         let drag = self.drag(world);
         self.velocity = self.velocity.map(|v| v * drag);
-        self.velocity[1] -= self.kind.gravity();
+        if !self.no_gravity {
+            self.velocity[1] -= self.kind.gravity();
+        }
     }
 
     fn tick_thrown(&mut self, world: &impl CollisionWorld, scratch: &mut Vec<Aabb>) {
-        self.velocity[1] -= self.kind.gravity();
+        if !self.no_gravity {
+            self.velocity[1] -= self.kind.gravity();
+        }
         let drag = self.drag(world);
         self.velocity = self.velocity.map(|v| v * drag);
         if let Some(hit) = self.trace(world, scratch) {
@@ -531,6 +545,7 @@ mod tests {
             velocity,
             in_ground: false,
             no_clip: false,
+            no_gravity: false,
             loyalty: 0,
         }
     }
@@ -687,6 +702,50 @@ mod tests {
     }
 
     #[test]
+    fn a_motionless_arrow_in_the_air_eases_to_angle_zero_unless_stuck() {
+        let mut still = server([0.5, 100.5, 0.5], [0.0; 3]);
+        still.no_gravity = true;
+        let mut p = Projectile::new(ProjectileKind::Arrow, still, 90.0, -30.0);
+        assert_eq!(p.sample(0.0).yaw, 90.0, "the spawn angle shows at first");
+        let mut scratch = Vec::new();
+        for _ in 0..30 {
+            p.tick(&OPEN, None, &mut scratch);
+        }
+        let pose = p.sample(0.0);
+        assert!(pose.yaw.abs() < 0.5 && pose.pitch.abs() < 0.5, "{pose:?}");
+        assert_eq!(pose.position, [0.5, 100.5, 0.5], "no gravity, no motion");
+        let mut stuck = still;
+        stuck.in_ground = true;
+        let mut q = Projectile::new(ProjectileKind::Arrow, stuck, 90.0, -30.0);
+        for _ in 0..30 {
+            q.tick(&OPEN, None, &mut scratch);
+        }
+        assert_eq!(q.sample(0.0).yaw, 90.0, "a stuck arrow keeps its angle");
+    }
+
+    #[test]
+    fn no_gravity_keeps_a_projectile_level() {
+        let mut flat = server([0.5, 100.5, 0.5], [1.0, 0.0, 0.0]);
+        flat.no_gravity = true;
+        let mut p = Projectile::new(ProjectileKind::Arrow, flat, 0.0, 0.0);
+        let mut scratch = Vec::new();
+        for _ in 0..5 {
+            p.tick(&OPEN, None, &mut scratch);
+        }
+        assert_eq!(p.position()[1], 100.5);
+        let mut falling = Projectile::new(
+            ProjectileKind::Arrow,
+            server([0.5, 100.5, 0.5], [1.0, 0.0, 0.0]),
+            0.0,
+            0.0,
+        );
+        for _ in 0..5 {
+            falling.tick(&OPEN, None, &mut scratch);
+        }
+        assert!(falling.position()[1] < 100.5);
+    }
+
+    #[test]
     fn a_snowball_stops_at_the_wall_and_waits_for_the_server() {
         let wall = TestWorld {
             wall: Some(5),
@@ -769,6 +828,7 @@ mod tests {
             velocity: [-0.5, 0.0, 0.0],
             in_ground: false,
             no_clip: true,
+            no_gravity: false,
             loyalty: 1,
         };
         let mut p = Projectile::new(ProjectileKind::Trident, state, 0.0, 0.0);
@@ -790,6 +850,7 @@ mod tests {
             in_ground: true,
             no_clip: false,
             loyalty: 3,
+            no_gravity: false,
         };
         let mut p = Projectile::new(ProjectileKind::Trident, state, 0.0, 0.0);
         let mut scratch = Vec::new();
@@ -827,6 +888,7 @@ mod tests {
                 in_ground: false,
                 no_clip: true,
                 loyalty: level,
+                no_gravity: false,
             };
             let mut p = Projectile::new(ProjectileKind::Trident, state, 0.0, 0.0);
             let mut scratch = Vec::new();
@@ -850,6 +912,7 @@ mod tests {
             in_ground: true,
             no_clip: false,
             loyalty: 0,
+            no_gravity: false,
         };
         let mut plain = Projectile::new(ProjectileKind::Trident, stuck, 0.0, 0.0);
         let mut loyal = Projectile::new(
@@ -877,6 +940,7 @@ mod tests {
             in_ground: false,
             no_clip: true,
             loyalty: 2,
+            no_gravity: false,
         };
         let mut p = Projectile::new(ProjectileKind::Trident, state, 0.0, 0.0);
         let mut scratch = Vec::new();

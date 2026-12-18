@@ -105,6 +105,7 @@ fn state(seen: Seen) -> ServerState {
         in_ground: seen.in_ground,
         no_clip: seen.no_clip,
         loyalty: seen.loyalty,
+        no_gravity: false,
     }
 }
 
