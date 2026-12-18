@@ -80,6 +80,11 @@ impl Hand {
 
     /// Fills `mesh` with the hand and returns the held item atlas when it
     /// has to be (re)written. `bake` loads an item the first time it is held.
+    /// Forgets the baked held items, so a resource reload bakes them again.
+    pub fn forget_items(&mut self) {
+        self.baked.clear();
+    }
+
     pub fn fill(
         &mut self,
         scene: &HandScene<'_>,

@@ -2143,7 +2143,10 @@ impl Game {
                     entities::held_item_slot(),
                     |name| {
                         let dir = MinecraftDir::locate().ok()?;
-                        dir.version(VERSION_ID).ok()?.held_item_v774(name)
+                        dir.version(VERSION_ID)
+                            .ok()?
+                            .with_packs(v774_packs::current_stack())
+                            .held_item_v774(name)
                     },
                     gfx.renderer.hand_v774_mut(),
                 );
@@ -2688,6 +2691,7 @@ impl Game {
         let language = std::mem::take(&mut assets.language);
         assets.tiles = assets.models.tile_table(&assets.atlas, self.terrain.fancy);
         self.assets = assets;
+        self.hand.forget_items();
         self.sounds.reload(stack);
         let locale = v774_settings::locale(&self.options);
         let lang = if locale == "en_us" {
