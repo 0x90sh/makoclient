@@ -73,6 +73,11 @@ use crate::v774_sounds::Sounds;
 use crate::v774_weather::Weather;
 use crate::v774_worlds::{WorldAction, WorldScreen};
 
+/// A loyalty trident starting back plays this sound at volume 10, on the client
+/// (wiki sound name; volume 10 as in the task brief, not measured: sounds are not in the trace).
+const TRIDENT_RETURN_SOUND: &str = "item.trident.return";
+const TRIDENT_RETURN_VOLUME: f32 = 10.0;
+
 mod dirty;
 mod entities;
 use dirty::DirtyQueue;
@@ -2080,6 +2085,15 @@ impl Game {
             let local = (self.local.entity_id(), self.local.eye().to_array());
             self.entities
                 .advance_projectiles(dt, &self.world, &blocks, local);
+            for at in self.entities.drain_return_sounds() {
+                self.sounds.play_event(
+                    TRIDENT_RETURN_SOUND,
+                    Some(at),
+                    TRIDENT_RETURN_VOLUME,
+                    1.0,
+                    mako_audio::Category::Neutral,
+                );
+            }
             let scene = entities::EntityScene {
                 world: &self.world,
                 camera: &self.camera,

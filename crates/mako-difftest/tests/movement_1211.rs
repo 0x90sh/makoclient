@@ -27,7 +27,7 @@ const TRACE_HINT: &str = "record it with tools/oracle-1211 (see docs/17-minecraf
 /// delay, off hand, blocked and unblocked hits, axe cooldown), right clicks on entities, and
 /// entity pushing, elytra gliding with firework rockets, Riptide tridents, and swimming and
 /// crawling.
-const SETS: [&str; 21] = [
+const SETS: [&str; 22] = [
     "1.21.11",
     "1.21.11-combat",
     "1.21.11-use",
@@ -49,6 +49,7 @@ const SETS: [&str; 21] = [
     "1.21.11-terrain",
     "1.21.11-fall",
     "1.21.11-commands",
+    "1.21.11-trident",
 ];
 
 /// Ticks a shield needs to be held before it blocks (`blocks_attacks` block delay 0.25 s).
@@ -771,6 +772,21 @@ fn riptide_level(scenario: &Value) -> Result<u8> {
     Ok(0)
 }
 
+/// Durability of a trident (Minecraft Wiki, "Trident"): 250 uses.
+const TRIDENT_MAX_DAMAGE: i32 = 250;
+
+/// Whether the trident a scenario's hotbar holds has taken at least max damage - 1 (the
+/// client never predicts that last point: no hold, no release).
+fn trident_last_point(scenario: &Value) -> Result<bool> {
+    for stack in scenario["hotbar"].as_array().into_iter().flatten() {
+        if stack["item"].as_str() == Some("minecraft:trident") {
+            let damage = stack.get("damage").map(int).transpose()?.unwrap_or(0);
+            return Ok(damage >= TRIDENT_MAX_DAMAGE - 1);
+        }
+    }
+    Ok(false)
+}
+
 /// Ticks a full attack charge takes at the base attack speed of 4.
 const ATTACK_PERIOD_TICKS: f32 = 5.0;
 
@@ -843,6 +859,8 @@ struct Combat {
     cooldowns: ItemCooldowns,
     /// The Riptide level of the scenario's trident, 0 for a plain one.
     riptide: u8,
+    /// The scenario's trident is down to its last durability point.
+    trident_last_point: bool,
     /// Rain falls on the player; the game works this out from the weather packets and the
     /// biome, so the replay takes it from the trace.
     in_rain: bool,
@@ -914,6 +932,7 @@ impl Combat {
             offhand: scenario["offhand"]["item"].as_str().map(str::to_string),
             cooldowns: ItemCooldowns::new(),
             riptide: riptide_level(scenario)?,
+            trident_last_point: trident_last_point(scenario)?,
             in_rain: false,
         })
     }
@@ -923,7 +942,7 @@ impl Combat {
         match item {
             Some("minecraft:trident") => UseAction::Trident {
                 riptide: self.riptide,
-                last_point: false,
+                last_point: self.trident_last_point,
             },
             _ => use_item(item).action,
         }

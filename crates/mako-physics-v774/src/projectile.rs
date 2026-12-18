@@ -18,7 +18,15 @@
 //! - "Trident": a thrown trident does not slow down in water.
 //! - "Java Edition protocol/Entity metadata": Abstract Arrow index 8 flags
 //!   (0x01 critical, 0x02 no-clip, used by returning loyalty tridents),
-//!   index 10 in ground.
+//!   index 10 in ground; Thrown Trident index 11 loyalty level, 12 glint.
+//! - Loyalty return (the brief's numbers, confirmed against the real client
+//!   in `1.21.11-trident`): once a loyalty trident has hit something (it sat
+//!   in the ground more than [`RETURN_GROUND_TICKS`] ticks, or the server set
+//!   the no-clip flag) and its owner is in the world, each tick it goes
+//!   no-clip, its position rises by `(owner eye y - y) * 0.015 * loyalty`
+//!   and its velocity becomes `velocity * 0.95 + unit(to eye) * 0.05 *
+//!   loyalty` (the direction taken before the lift); then the ordinary flight
+//!   runs without a block trace and without gravity (no-clip), drag 0.99.
 
 use crate::aabb::Aabb;
 use crate::collision::{BlockKind, CollisionWorld};
@@ -30,12 +38,19 @@ const THROWN_GRAVITY: f64 = 0.03;
 /// Minecraft Wiki "Entity", motion table: thrown potions 0.05, bottle o' enchanting 0.07.
 const POTION_GRAVITY: f64 = 0.05;
 const EXPERIENCE_BOTTLE_GRAVITY: f64 = 0.07;
-const DRAG: f32 = 0.99;
-const ARROW_WATER_DRAG: f32 = 0.6;
+const DRAG: f64 = 0.99;
+const ARROW_WATER_DRAG: f64 = 0.6;
 /// Thrown items in water: the 1.8.9 recordings (`1.8.9-projectiles`,
 /// `snowball_water`) measured 0.8; not re-measured on 1.21.11.
-const THROWN_WATER_DRAG: f32 = 0.8;
+const THROWN_WATER_DRAG: f64 = 0.8;
 const STICK_BACK_OFF: f64 = 0.05;
+/// A loyalty trident starts back once it sat in the ground more than this many ticks.
+pub const RETURN_GROUND_TICKS: u32 = 4;
+/// Per-loyalty-level share of the height gap added to the position each return tick.
+const RETURN_LIFT: f64 = 0.015;
+/// Per-loyalty-level pull towards the owner's eyes each return tick, and the old velocity's share.
+const RETURN_PULL: f64 = 0.05;
+const RETURN_KEEP: f64 = 0.95;
 /// Ticks an arrow quivers after it sticks (the 1.8.9 recordings).
 pub const SHAKE_TICKS: u32 = 7;
 /// Ticks over which a server position is blended in.
@@ -85,7 +100,7 @@ impl ProjectileKind {
         }
     }
 
-    fn water_drag(self) -> f32 {
+    fn water_drag(self) -> f64 {
         match self {
             Self::Arrow => ARROW_WATER_DRAG,
             Self::Trident => DRAG,
@@ -109,6 +124,8 @@ pub struct ServerState {
     pub in_ground: bool,
     /// Entity metadata no-clip flag (a returning loyalty trident).
     pub no_clip: bool,
+    /// Thrown trident metadata index 11: the loyalty level (0 for none), fixed at spawn.
+    pub loyalty: u8,
 }
 
 impl ServerState {
@@ -151,6 +168,14 @@ pub struct Projectile {
     no_clip: bool,
     shake: u32,
     seen: ServerState,
+    /// Loyalty level of a trident, 0 for none.
+    loyalty: u8,
+    /// Ticks the projectile has sat in the ground (counts while stuck).
+    ground_ticks: u32,
+    /// A loyalty trident has started back.
+    returning: bool,
+    /// The return sound has not been taken yet.
+    return_sound: bool,
 }
 
 /// The flight direction of a velocity as yaw and pitch in degrees.
@@ -216,6 +241,14 @@ impl Projectile {
             no_clip: server.no_clip,
             shake: 0,
             seen: server,
+            loyalty: if kind == ProjectileKind::Trident {
+                server.loyalty.min(127)
+            } else {
+                0
+            },
+            ground_ticks: 0,
+            returning: false,
+            return_sound: false,
         }
     }
 
@@ -233,6 +266,21 @@ impl Projectile {
 
     pub fn is_stuck(&self) -> bool {
         self.stuck
+    }
+
+    /// The trident's loyalty level, 0 for none.
+    pub fn loyalty(&self) -> u8 {
+        self.loyalty
+    }
+
+    /// Whether the projectile ignores blocks (the no-clip flag, or a loyalty return).
+    pub fn is_no_clip(&self) -> bool {
+        self.no_clip
+    }
+
+    /// True once, on the first tick of a loyalty return: the client plays the return sound.
+    pub fn take_return_sound(&mut self) -> bool {
+        std::mem::take(&mut self.return_sound)
     }
 
     /// Takes in what the server says now; only changes since the last call
@@ -272,12 +320,19 @@ impl Projectile {
                 self.stuck = false;
             }
         }
-        self.no_clip = server.no_clip;
+        if server.no_clip != seen.no_clip {
+            // The client starts the return on its own too, so only a change counts.
+            self.no_clip = server.no_clip;
+        }
+        if self.kind == ProjectileKind::Trident && server.loyalty != seen.loyalty {
+            self.loyalty = server.loyalty.min(127);
+        }
     }
 
-    /// One client tick of flight. `owner_eye` steers a returning loyalty
-    /// trident (no-clip) towards its thrower at its current speed; the
-    /// server's updates still decide where it really is.
+    /// One client tick of flight. `owner_eye` (the thrower's eye position,
+    /// when the thrower is in the client world) lets a loyalty trident that
+    /// hit something curve back to it; the server's updates still decide
+    /// where it really is.
     pub fn tick(
         &mut self,
         world: &impl CollisionWorld,
@@ -297,20 +352,23 @@ impl Projectile {
             }
             self.correction_ticks -= 1;
         }
-        if self.stuck || self.stopped {
-            return;
+        // The count runs after the check: a trident the server put in the ground on
+        // tick F starts back on tick F + 5 (`loyalty_1_wall`).
+        let sat_long = self.ground_ticks > RETURN_GROUND_TICKS;
+        if self.stuck {
+            self.ground_ticks += 1;
+        } else {
+            self.ground_ticks = 0;
         }
-        if self.no_clip {
+        if self.loyalty > 0 && owner_eye.is_some() && (self.no_clip || sat_long) {
+            self.no_clip = true;
+            self.stuck = false;
+            self.stopped = false;
             if let Some(eye) = owner_eye {
-                let to = [0, 1, 2].map(|i| eye[i] - self.pos[i]);
-                let distance = length_sq(to).sqrt();
-                let speed = length_sq(self.velocity).sqrt();
-                if distance > 1e-6 && speed > 1e-6 {
-                    self.velocity = to.map(|d| d / distance * speed.min(distance));
-                }
+                self.steer_back(eye);
             }
-            self.advance();
-            self.follow_motion();
+        }
+        if self.stuck || self.stopped {
             return;
         }
         match self.kind {
@@ -321,12 +379,35 @@ impl Projectile {
         }
     }
 
+    /// One return tick's pull towards the owner's eyes (non-finite input is ignored).
+    fn steer_back(&mut self, eye: [f64; 3]) {
+        if !eye.iter().all(|v| v.is_finite()) {
+            return;
+        }
+        let level = f64::from(self.loyalty);
+        if !self.returning {
+            self.returning = true;
+            self.return_sound = true;
+        }
+        // The pull points from where the trident was before this tick's lift
+        // (`loyalty_3_wall`: 5e-8 blocks over 5 ticks; after the lift it is off by 4e-4).
+        let to = [0, 1, 2].map(|i| eye[i] - self.pos[i]);
+        self.pos[1] += (eye[1] - self.pos[1]) * RETURN_LIFT * level;
+        let distance = length_sq(to).sqrt();
+        if distance > 1e-7 {
+            for i in 0..3 {
+                self.velocity[i] =
+                    self.velocity[i] * RETURN_KEEP + to[i] / distance * RETURN_PULL * level;
+            }
+        }
+    }
+
     fn drag(&self, world: &impl CollisionWorld) -> f64 {
-        f64::from(if in_water(world, self.pos) {
+        if in_water(world, self.pos) {
             self.kind.water_drag()
         } else {
             DRAG
-        })
+        }
     }
 
     fn advance(&mut self) {
@@ -354,6 +435,15 @@ impl Projectile {
     }
 
     fn tick_arrow(&mut self, world: &impl CollisionWorld, scratch: &mut Vec<Aabb>) {
+        if self.no_clip {
+            self.advance();
+            self.follow_motion();
+            // A no-clip trident has no gravity: the recorded return curves with 1e-9
+            // error only without it (`loyalty_3_wall`).
+            let drag = self.drag(world);
+            self.velocity = self.velocity.map(|v| v * drag);
+            return;
+        }
         if let Some(hit) = self.trace(world, scratch) {
             let length = length_sq(self.velocity).sqrt();
             let back = self.velocity.map(|v| v / length * STICK_BACK_OFF);
@@ -441,6 +531,7 @@ mod tests {
             velocity,
             in_ground: false,
             no_clip: false,
+            loyalty: 0,
         }
     }
 
@@ -479,7 +570,7 @@ mod tests {
         p.tick(&OPEN, None, &mut scratch);
         assert_eq!(p.position(), [0.5, 100.0, 3.5]);
         let v = p.velocity();
-        assert!((v[2] - 3.0 * f64::from(DRAG)).abs() < 1e-12);
+        assert!((v[2] - 3.0 * DRAG).abs() < 1e-12);
         assert!((v[1] + ARROW_GRAVITY).abs() < 1e-12);
     }
 
@@ -678,17 +769,116 @@ mod tests {
             velocity: [-0.5, 0.0, 0.0],
             in_ground: false,
             no_clip: true,
+            loyalty: 1,
         };
         let mut p = Projectile::new(ProjectileKind::Trident, state, 0.0, 0.0);
         let mut scratch = Vec::new();
         let owner = Some([0.0, 101.0, 0.0]);
-        for _ in 0..20 {
+        for _ in 0..40 {
             p.tick(&wall, owner, &mut scratch);
         }
         assert!(!p.is_stuck());
-        let [x, y, _] = p.position();
-        assert!(x < 1.0, "it passed the wall at x 5: {x}");
-        assert!(y > 100.0, "no gravity while returning: {y}");
+        let [x, _, _] = p.position();
+        assert!(x < 5.0, "it passed the wall at x 5: {x}");
+    }
+
+    #[test]
+    fn a_loyalty_return_step_follows_the_brief_numbers() {
+        let state = ServerState {
+            position: [10.0, 100.0, 0.0],
+            velocity: [0.0; 3],
+            in_ground: true,
+            no_clip: false,
+            loyalty: 3,
+        };
+        let mut p = Projectile::new(ProjectileKind::Trident, state, 0.0, 0.0);
+        let mut scratch = Vec::new();
+        let eye = Some([0.0, 102.0, 0.0]);
+        for _ in 0..=RETURN_GROUND_TICKS {
+            p.tick(&OPEN, eye, &mut scratch);
+            assert!(p.is_stuck() && !p.is_no_clip() && !p.take_return_sound());
+        }
+        // The sixth tick in the ground starts the return.
+        p.tick(&OPEN, eye, &mut scratch);
+        assert!(p.is_no_clip() && !p.is_stuck());
+        assert!(p.take_return_sound(), "the sound plays once");
+        // Lift: 2 * 0.015 * 3 = 0.09. Pull: unit vector from where it was before the
+        // lift, (-10, 2, 0) / |..|, times 0.15; then the drag 0.99, no gravity.
+        let to = [-10.0_f64, 2.0, 0.0];
+        let d = (to[0] * to[0] + to[1] * to[1]).sqrt();
+        let vx = to[0] / d * 0.15;
+        let vy = to[1] / d * 0.15;
+        let pos = p.position();
+        assert!((pos[0] - (10.0 + vx)).abs() < 1e-12, "{pos:?}");
+        assert!((pos[1] - (100.09 + vy)).abs() < 1e-12, "{pos:?}");
+        let v = p.velocity();
+        assert!((v[0] - vx * DRAG).abs() < 1e-12, "{v:?}");
+        assert!((v[1] - vy * DRAG).abs() < 1e-12, "{v:?}");
+        p.tick(&OPEN, eye, &mut scratch);
+        assert!(!p.take_return_sound());
+    }
+
+    #[test]
+    fn a_return_curves_and_ends_near_loyalty_speed() {
+        for level in 1..=3u8 {
+            let state = ServerState {
+                position: [1000.0, 100.0, 0.0],
+                velocity: [0.0; 3],
+                in_ground: false,
+                no_clip: true,
+                loyalty: level,
+            };
+            let mut p = Projectile::new(ProjectileKind::Trident, state, 0.0, 0.0);
+            let mut scratch = Vec::new();
+            for _ in 0..400 {
+                p.tick(&OPEN, Some([0.0, 101.6, 0.0]), &mut scratch);
+            }
+            let v = p.velocity();
+            let speed = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+            assert!(
+                speed > 0.5 * f64::from(level) && speed < 1.5 * f64::from(level),
+                "level {level}: {speed}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_plain_trident_and_one_without_an_owner_do_not_return() {
+        let stuck = ServerState {
+            position: [10.0, 100.0, 0.0],
+            velocity: [0.0; 3],
+            in_ground: true,
+            no_clip: false,
+            loyalty: 0,
+        };
+        let mut plain = Projectile::new(ProjectileKind::Trident, stuck, 0.0, 0.0);
+        let mut loyal = Projectile::new(
+            ProjectileKind::Trident,
+            ServerState { loyalty: 3, ..stuck },
+            0.0,
+            0.0,
+        );
+        let mut scratch = Vec::new();
+        for _ in 0..20 {
+            plain.tick(&OPEN, Some([0.0, 101.0, 0.0]), &mut scratch);
+            loyal.tick(&OPEN, None, &mut scratch);
+        }
+        assert!(plain.is_stuck() && loyal.is_stuck());
+    }
+
+    #[test]
+    fn a_non_finite_eye_does_not_poison_a_return() {
+        let state = ServerState {
+            position: [10.0, 100.0, 0.0],
+            velocity: [0.0; 3],
+            in_ground: false,
+            no_clip: true,
+            loyalty: 2,
+        };
+        let mut p = Projectile::new(ProjectileKind::Trident, state, 0.0, 0.0);
+        let mut scratch = Vec::new();
+        p.tick(&OPEN, Some([f64::NAN, 1.0, 1.0]), &mut scratch);
+        assert!(p.position().iter().all(|v| v.is_finite()));
     }
 
     #[test]

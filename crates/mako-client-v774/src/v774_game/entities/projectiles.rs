@@ -22,6 +22,10 @@ use super::dropped::stack_of;
 const ARROW_FLAGS_INDEX: u8 = 8;
 const ARROW_NO_CLIP: i8 = 0x02;
 const ARROW_IN_GROUND_INDEX: u8 = 10;
+/// Thrown Trident metadata (same wiki page): index 11 loyalty level (0 to 127),
+/// index 12 enchantment glint.
+const TRIDENT_LOYALTY_INDEX: u8 = 11;
+const TRIDENT_GLINT_INDEX: u8 = 12;
 const MAX_CATCH_UP_TICKS: u32 = 10;
 /// Eye height of a standing player (Minecraft Wiki, "Player"), to steer a
 /// returning loyalty trident at its thrower.
@@ -79,6 +83,22 @@ pub fn thrown_item<'a>(world: &'a World, entity: &Entity, name: &str) -> Option<
         })
 }
 
+/// The loyalty level of a thrown trident's metadata, 0 when absent or out of range.
+fn trident_loyalty(entity: &Entity) -> u8 {
+    match entity.metadata.get(&TRIDENT_LOYALTY_INDEX) {
+        Some(EntityDataValue::Byte(level)) => (*level).clamp(0, 127) as u8,
+        _ => 0,
+    }
+}
+
+/// Whether a thrown trident shows the enchantment glint.
+pub fn trident_glints(entity: &Entity) -> bool {
+    matches!(
+        entity.metadata.get(&TRIDENT_GLINT_INDEX),
+        Some(EntityDataValue::Boolean(true))
+    )
+}
+
 fn server_state(entity: &Entity) -> ServerState {
     let flags = match entity.metadata.get(&ARROW_FLAGS_INDEX) {
         Some(EntityDataValue::Byte(flags)) => *flags,
@@ -93,6 +113,7 @@ fn server_state(entity: &Entity) -> ServerState {
         velocity: entity.velocity,
         in_ground,
         no_clip: flags & ARROW_NO_CLIP != 0,
+        loyalty: trident_loyalty(entity),
     }
 }
 
@@ -119,6 +140,8 @@ pub struct Projectiles {
     accumulator: f64,
     scratch: Vec<Aabb>,
     quads: Vec<MobQuad>,
+    /// Where loyalty tridents started back since the game last took the list.
+    return_sounds: Vec<[f64; 3]>,
 }
 
 impl Projectiles {
@@ -190,8 +213,16 @@ impl Projectiles {
                     })
                 };
                 flight.projectile.tick(blocks, owner_eye, &mut self.scratch);
+                if flight.projectile.take_return_sound() && self.return_sounds.len() < 16 {
+                    self.return_sounds.push(flight.projectile.position());
+                }
             }
         }
+    }
+
+    /// The places loyalty tridents started back since the last call.
+    pub fn drain_return_sounds(&mut self) -> std::vec::Drain<'_, [f64; 3]> {
+        self.return_sounds.drain(..)
     }
 
     fn partial(&self) -> f32 {

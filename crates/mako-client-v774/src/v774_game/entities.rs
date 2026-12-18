@@ -609,6 +609,12 @@ impl EntitiesV774Client {
         self.projectiles.advance(dt, world, blocks, local);
     }
 
+    /// The places loyalty tridents started back since the last call, to play
+    /// the return sound.
+    pub fn drain_return_sounds(&mut self) -> std::vec::Drain<'_, [f64; 3]> {
+        self.projectiles.drain_return_sounds()
+    }
+
     pub fn event(&mut self, id: i32, event: MotionEvent) {
         self.motions.event(id, event);
     }
