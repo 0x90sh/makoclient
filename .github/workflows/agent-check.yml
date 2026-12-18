@@ -62,7 +62,8 @@ jobs:
           fi
           echo "SCOPE=${args[*]}" >> "$GITHUB_ENV"
       - uses: actions/checkout@v7
-      - name: Free disk space
+      - name: Free disk space (whole workspace only)
+        if: env.SCOPE == '--workspace'
         run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
       - name: System libraries
         run: |
