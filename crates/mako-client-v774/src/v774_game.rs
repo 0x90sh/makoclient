@@ -68,7 +68,7 @@ use crate::v774_particles::{self, BlockParticles, Texture};
 use crate::v774_pause::{Pause, PauseAction};
 use crate::v774_pack_screen::{Consent, PackAction, PackScreen};
 use crate::v774_packs;
-use crate::v774_server_packs::{ConfigPacks, Effects, PlayPacks};
+use crate::v774_server_packs::{ConfigPacks, PackEffects, PlayPacks};
 use crate::v774_player::{LocalPlayer, Outgoing, pick_targets};
 use crate::v774_recipe_book::{Press, RecipeBookUi, Screen};
 use crate::v774_server_hud::{ServerHud, TabList, TabSource, TagScene};
@@ -2650,7 +2650,7 @@ impl Game {
     }
 
     /// Does what a step of the server pack flow asks for.
-    fn pack_effects(&mut self, effects: Effects) {
+    fn pack_effects(&mut self, effects: PackEffects) {
         for (uuid, result) in effects.replies {
             self.send(
                 &mako_protocol::v774::play::serverbound::ResourcePackResponse { uuid, result },
@@ -2669,31 +2669,41 @@ impl Game {
         }
     }
 
-    /// Rebuilds the textures, models, sounds and language from the pack stack, like vanilla's
-    /// resource reload, and re-meshes the world. The old assets stay when the new ones fail.
+    /// The packs the game reads through now: the enabled folder packs, then the server's.
+    fn pack_stack(&self) -> Vec<mako_assets::ResourcePack> {
+        let mut stack = MinecraftDir::locate()
+            .map(|dir| v774_packs::local_stack(&dir, &self.options))
+            .unwrap_or_default();
+        stack.extend(self.server_packs.stack());
+        stack
+    }
+
+    /// Builds the assets again from the current pack stack and swaps them in, with sounds and
+    /// language. The old assets stay when the new ones fail. The renderer is not touched.
+    fn rebuild_assets(&mut self) -> Result<()> {
+        let dir = MinecraftDir::locate().context("cannot find the Minecraft folder")?;
+        let stack = self.pack_stack();
+        let stamp = v774_packs::Stamp::now(&self.options);
+        let mut assets = load_assets_with(&dir, stack.clone(), stamp)?;
+        let language = std::mem::take(&mut assets.language);
+        assets.tiles = assets.models.tile_table(&assets.atlas, self.terrain.fancy);
+        self.assets = assets;
+        self.sounds.reload(stack);
+        let locale = v774_settings::locale(&self.options);
+        let lang = if locale == "en_us" {
+            language
+        } else {
+            crate::v774_options::load_translations(&locale)
+        };
+        self.chat.set_language(lang.clone());
+        self.pause.set_language(lang);
+        Ok(())
+    }
+
+    /// Like vanilla's resource reload: new assets, uploaded again, and the world re-meshed.
     fn reload_packs(&mut self) {
-        let result = (|| -> Result<Assets> {
-            let dir = MinecraftDir::locate().context("cannot find the Minecraft folder")?;
-            let mut stack = v774_packs::local_stack(&dir, &self.options);
-            stack.extend(self.server_packs.stack());
-            let stamp = v774_packs::Stamp::now(&self.options);
-            load_assets_with(&dir, stack, stamp)
-        })();
-        let ok = match result {
-            Ok(mut assets) => {
-                let language = std::mem::take(&mut assets.language);
-                assets.tiles = assets
-                    .models
-                    .tile_table(&assets.atlas, self.terrain.fancy);
-                self.assets = assets;
-                let stack = {
-                    let mut stack = MinecraftDir::locate()
-                        .map(|dir| v774_packs::local_stack(&dir, &self.options))
-                        .unwrap_or_default();
-                    stack.extend(self.server_packs.stack());
-                    stack
-                };
-                self.sounds.reload(stack);
+        let ok = match self.rebuild_assets() {
+            Ok(()) => {
                 let mut gfx = self.gfx.take();
                 if let Some(gfx) = &mut gfx {
                     match gfx.renderer.set_block_atlas(&self.assets.atlas) {
@@ -2702,14 +2712,6 @@ impl Game {
                     }
                 }
                 self.gfx = gfx;
-                let locale = v774_settings::locale(&self.options);
-                let lang = if locale == "en_us" {
-                    language
-                } else {
-                    crate::v774_options::load_translations(&locale)
-                };
-                self.chat.set_language(lang.clone());
-                self.pause.set_language(lang);
                 let columns: Vec<(i32, i32)> = self.world.column_positions().collect();
                 for (x, z) in columns {
                     self.mark_column(x, z);
@@ -2756,7 +2758,9 @@ impl Game {
         };
         if screen.changed() {
             self.options.resource_packs = screen.entries();
-            self.options.save(crate::wheel::options_path().as_deref());
+            if let Err(error) = self.options.save(crate::wheel::options_path().as_deref()) {
+                log::warn!("cannot save the options: {error}");
+            }
             self.reload_packs();
         }
     }
@@ -3155,6 +3159,13 @@ impl Game {
         window: Arc<Window>,
         mut renderer: Renderer,
     ) -> std::result::Result<(), Box<(anyhow::Error, Renderer)>> {
+        // Packs the server pushed while connecting, or a changed pack list, since the assets
+        // were built.
+        if self.assets.stamp != v774_packs::Stamp::now(&self.options)
+            && let Err(error) = self.rebuild_assets()
+        {
+            log::warn!("the resource packs are not applied: {error:#}");
+        }
         // The 1.21.11 tile table first, so the atlas swap does not build
         // (and warn about) a 1.8.9 table that is replaced right away.
         renderer
@@ -3563,9 +3574,11 @@ impl ApplicationHandler for Game {
             }
             WindowEvent::MouseWheel { delta, .. } => {
                 let notches = crate::wheel::wheel_notches(delta);
-                if let Some(screen) = &mut self.pack_screen {
+                if self.pack_screen.is_some() {
                     let (size, cursor) = self.gui_geometry();
-                    screen.scroll(cursor, size, notches);
+                    if let Some(screen) = &mut self.pack_screen {
+                        screen.scroll(cursor, size, notches);
+                    }
                 } else if self.consent.is_some() {
                 } else if self.pause.is_open() {
                     let (size, _) = self.gui_geometry();

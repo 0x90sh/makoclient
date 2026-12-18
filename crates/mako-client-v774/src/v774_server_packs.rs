@@ -43,7 +43,7 @@ pub fn fetch(offer: &Offer, cancelled: &AtomicBool) -> Result<ResourcePack, Stri
 
 /// What the game has to do after a step.
 #[derive(Debug, Default)]
-pub struct Effects {
+pub struct PackEffects {
     pub replies: Vec<(u128, i32)>,
     pub ask: Option<Offer>,
     pub reload: bool,
@@ -70,30 +70,30 @@ impl PlayPacks {
         }
     }
 
-    pub fn push(&mut self, offer: Offer) -> Effects {
+    pub fn push(&mut self, offer: Offer) -> PackEffects {
         let steps = self.flow.push(offer);
         self.run(steps)
     }
 
-    pub fn pop(&mut self, uuid: Option<u128>) -> Effects {
+    pub fn pop(&mut self, uuid: Option<u128>) -> PackEffects {
         let steps = self.flow.pop(uuid);
         self.run(steps)
     }
 
-    pub fn answer(&mut self, uuid: u128, accept: bool) -> Effects {
+    pub fn answer(&mut self, uuid: u128, accept: bool) -> PackEffects {
         let steps = self.flow.answer(uuid, accept);
         self.run(steps)
     }
 
-    pub fn reloaded(&mut self, ok: bool) -> Effects {
+    pub fn reloaded(&mut self, ok: bool) -> PackEffects {
         let steps = self.flow.reloaded(ok);
         server_packs::publish(self.flow.active());
         self.run(steps)
     }
 
     /// Finished downloads.
-    pub fn poll(&mut self) -> Effects {
-        let mut effects = Effects::default();
+    pub fn poll(&mut self) -> PackEffects {
+        let mut effects = PackEffects::default();
         while let Ok((uuid, result)) = self.done.try_recv() {
             let steps = self.flow.downloaded(uuid, result);
             merge(&mut effects, self.run(steps));
@@ -110,8 +110,8 @@ impl PlayPacks {
         &self.flow
     }
 
-    fn run(&mut self, steps: Vec<Step>) -> Effects {
-        let mut effects = Effects::default();
+    fn run(&mut self, steps: Vec<Step>) -> PackEffects {
+        let mut effects = PackEffects::default();
         for step in steps {
             match step {
                 Step::Reply(uuid, status) => effects.replies.push((uuid, status)),
@@ -143,7 +143,7 @@ impl Drop for PlayPacks {
     }
 }
 
-fn merge(into: &mut Effects, from: Effects) {
+fn merge(into: &mut PackEffects, from: PackEffects) {
     into.replies.extend(from.replies);
     into.ask = from.ask.or(into.ask.take());
     into.reload |= from.reload;

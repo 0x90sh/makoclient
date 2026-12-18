@@ -7,7 +7,7 @@ use mako_assets::ResourcePack;
 use mako_client_base::pack_download::{MAX_DOWNLOAD, http_url};
 use reqwest::Url;
 
-pub use mako_client_base::pack_download::{CACHE_LIMIT, cache_folder, download};
+pub use mako_client_base::pack_download::{cache_folder, download};
 
 pub const MAX_PENDING: usize = 16;
 
