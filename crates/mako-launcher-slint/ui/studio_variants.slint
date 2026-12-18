@@ -1,0 +1,74 @@
+import { Theme } from "theme.slint";
+import { InfoTip, Segmented } from "pages/settings.slint";
+
+/// The Theme Studio's light and dark variants. Rust keeps the draft (`editor::Draft::pair`) and copies what the
+/// section shows into this global.
+export global StudioVariants {
+    /// 0: one look for both, 1: the light variant is being edited, 2: the dark one.
+    in property <int> editing;
+    /// Which variant the theme shows: 0 follows the system, 1 always light, 2 always dark.
+    in property <int> mode;
+    callback edit(int);
+    callback mode-picked(int);
+}
+
+/// The switch at the top of the editor: what the Light / Dark control edits, and which variant the theme uses.
+export component VariantSection inherits Rectangle {
+    height: body.preferred-height;
+    border-radius: Theme.radius-lg;
+    background: Theme.a(Theme.text, 6);
+    border-width: 1px;
+    border-color: Theme.a(Theme.text, 13);
+
+    body := VerticalLayout {
+        padding: 0.75 * Theme.rem;
+        spacing: 0.625 * Theme.rem;
+
+        HorizontalLayout {
+            spacing: 0.375 * Theme.rem;
+            height: 1.25 * Theme.rem;
+            Text {
+                text: "Light / Dark";
+                color: Theme.text;
+                font-size: 0.9375 * Theme.rem;
+                font-weight: Theme.semibold;
+                vertical-alignment: center;
+            }
+            VerticalLayout {
+                alignment: center;
+                InfoTip {
+                    text: "One theme can have a light and a dark look. The window colour, the other colours, the background picture and the text colour over it can differ; everything else is shared. Pick Light or Dark to edit that look; the preview shows it. Older launchers show the dark one.";
+                }
+            }
+        }
+        HorizontalLayout {
+            alignment: start;
+            Segmented {
+                options: ["One look", "Light", "Dark"];
+                current: StudioVariants.editing;
+                picked(index) => { StudioVariants.edit(index); }
+            }
+        }
+        if StudioVariants.editing > 0: HorizontalLayout {
+            spacing: 0.625 * Theme.rem;
+            Text {
+                text: "Use";
+                color: Theme.soft;
+                font-size: 0.8125 * Theme.rem;
+                vertical-alignment: center;
+            }
+            Segmented {
+                options: ["System", "Light", "Dark"];
+                current: StudioVariants.mode;
+                picked(index) => { StudioVariants.mode-picked(index); }
+            }
+            VerticalLayout {
+                alignment: center;
+                InfoTip {
+                    text: "System follows the computer's light or dark setting, live. Light or Dark always shows that look. The game uses the same choice.";
+                }
+            }
+            Rectangle { horizontal-stretch: 1; }
+        }
+    }
+}

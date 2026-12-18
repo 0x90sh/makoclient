@@ -126,6 +126,12 @@ impl Mods {
             }
             None => ModConfig::default(),
         };
+        let mut config = config;
+        // The theme's in-game colours, read once here (the 1.8.9 client swaps them live when its theme loads).
+        let themes = path
+            .as_deref()
+            .and_then(|path| Some(path.parent()?.join("themes")));
+        config.hud_theme = mako_mods::active_theme::hud_colors(&config, themes.as_deref());
         Self::new(config, path)
     }
 

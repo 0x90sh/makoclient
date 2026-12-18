@@ -1761,9 +1761,14 @@ public final class Oracle {
 		if (scenario.elytra || scenario.riptide || scenario.flight) {
 			s.put("fall_flying", p.isFallFlying());
 			s.put("spin_attack", p.isAutoSpinAttack());
+			s.put("wet", p.isInWaterOrRain());
 			Minecraft client = Minecraft.getInstance();
 			s.put("rockets", client.level.getEntities((Entity) null, p.getBoundingBox().inflate(8.0),
 					e -> e.getType() == EntityType.FIREWORK_ROCKET).size());
+		}
+		if (scenario.flight) {
+			s.put("flying", p.getAbilities().flying);
+			s.put("fly_speed", Integer.toHexString(Float.floatToRawIntBits(p.getAbilities().getFlyingSpeed())));
 		}
 		if (scenario.fall) {
 			s.put("fall_distance", Long.toHexString(Double.doubleToRawLongBits(p.fallDistance)));

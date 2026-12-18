@@ -1103,6 +1103,20 @@ impl RegistryLookups {
         })
     }
 
+    /// Replaces the names of one registry, in id order. The dev shot harness uses it to give a
+    /// hosted world the whole entity type list, which the small integrated server does not send.
+    pub fn set_names(&mut self, registry: &str, names: &[String]) {
+        let order = RegistryOrder {
+            names: names.iter().map(|n| n.as_str().into()).collect(),
+            by_name: names
+                .iter()
+                .enumerate()
+                .map(|(id, n)| (n.as_str().into(), id as u32))
+                .collect(),
+        };
+        self.orders.insert(registry.to_string(), order);
+    }
+
     pub fn entries(&self, registry: &str) -> usize {
         self.orders.get(registry).map_or(0, |o| o.names.len())
     }

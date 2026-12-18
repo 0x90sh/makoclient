@@ -54,6 +54,8 @@ use mako_world::{
 pub struct Scene<'a> {
     pub name: Option<&'a str>,
     pub cursor: Option<(f32, f32)>,
+    /// `--scroll N`: scrolls the list of an options page by N pixels, or a Statistics list by N notches.
+    pub scroll: Option<f32>,
     pub skin: Option<&'a Path>,
     pub cape: Option<&'a Path>,
 }
@@ -322,11 +324,26 @@ fn options_scene(scene: &Scene) -> Option<OptionsMenu> {
     menu.open(in_game, Some(2));
     menu.show(page);
     if page == Page::Language {
-        menu.set_languages(vec![
-            ("en_US".into(), "English (US)".into()),
-            ("cs_CZ".into(), "Cestina (Cesko)".into()),
-            ("de_DE".into(), "Deutsch (Deutschland)".into()),
-        ]);
+        // The languages the installed assets list, like the real screen; three fixed rows without assets.
+        let installed: Vec<_> = crate::language::available_languages()
+            .into_iter()
+            .map(|info| {
+                let display = info.display();
+                (info.code, display)
+            })
+            .collect();
+        menu.set_languages(if installed.len() < 2 {
+            vec![
+                ("en_US".into(), "English (US)".into()),
+                ("cs_CZ".into(), "Cestina (Cesko)".into()),
+                ("de_DE".into(), "Deutsch (Deutschland)".into()),
+            ]
+        } else {
+            installed
+        });
+    }
+    if let Some(scroll) = scene.scroll {
+        menu.set_scroll(scroll);
     }
     if let Some((x, y)) = scene.cursor {
         let mut options = GameOptions::default();
@@ -446,7 +463,7 @@ fn scene_ping(
 ) -> crate::menu::Ping {
     let json = serde_json::json!({ "text": motd }).to_string();
     crate::menu::Ping::Online {
-        motd: crate::chat::parse(&json, lang),
+        motd: crate::chat::parse_with_base(&json, lang, mako_render::rgb(0x808080)),
         online: Some(online),
         max: Some(max),
         millis: Some(millis),
@@ -522,6 +539,38 @@ fn servers_scene(
         return;
     }
     let icon = crate::favicon::data_url(&scene_icon()).unwrap_or_default();
+    if matches!(
+        name,
+        "servers-compare" | "servers-direct" | "servers-add" | "servers-edit"
+    ) {
+        // The two saved servers of tools/ui-servers-dat.py, as the real client shows them after
+        // pinging tools/ui-fixture-server.py: one answers, the other port is closed. No selection.
+        menu.servers = vec![
+            entry("Local test server", "127.0.0.1:25581", Some(icon)),
+            entry("Practice", "127.0.0.1:25999", None),
+        ];
+        menu.set_ping(0, scene_ping("Mako practice and duels", 12, 100, 2, lang));
+        menu.set_ping(
+            1,
+            crate::menu::Ping::Failed("could not resolve or connect".into()),
+        );
+        menu.page = crate::menu::Page::Servers {
+            selected: (name == "servers-edit").then_some(0),
+        };
+        // the three screens opened from the list: Direct Connect, Add Server and Edit Server
+        let button = match name {
+            "servers-direct" => Some("Direct Connect"),
+            "servers-add" => Some("Add server"),
+            "servers-edit" => Some("Edit"),
+            _ => None,
+        };
+        if let Some((x, y)) = button.and_then(|label| menu.button_center(size, label)) {
+            menu.set_cursor(x, y);
+            menu.click(size, lang);
+            menu.set_cursor(0.0, 0.0);
+        }
+        return;
+    }
     let mut servers = vec![
         entry("Local test server", "127.0.0.1:25570", Some(icon)),
         entry("Practice", "practice.example.net", None),
@@ -3778,17 +3827,28 @@ pub fn run(path: &Path, width: u32, height: u32, scene: &Scene) -> Result<()> {
         });
     }
     if let Some(
-        name @ ("pause" | "achievements" | "achievement-toast" | "statistics" | "statistics-blocks"
-        | "statistics-items" | "statistics-mobs"),
+        name @ ("pause"
+        | "pause-server"
+        | "achievements"
+        | "achievement-toast"
+        | "statistics"
+        | "statistics-blocks"
+        | "statistics-items"
+        | "statistics-mobs"
+        | "statistics-blocks-all"
+        | "statistics-items-all"),
     ) = scene.name
     {
         use crate::hud::Screen;
         use crate::statistics::Tab;
 
         hud.set_lang(lang.clone());
-        hud.local = true;
+        // `pause-server`: the pause menu of a multiplayer game ("Disconnect" instead of "Save and Quit to Title").
+        hud.local = name != "pause-server";
+        // The session id of the recorded real frame: it seeds the ore pattern behind the map.
+        hud.achievements = mako_client_base::achievements::Map::new("Player298");
         hud.screen = match name {
-            "pause" => Screen::Paused,
+            "pause" | "pause-server" => Screen::Paused,
             "achievements" => Screen::Achievements,
             "achievement-toast" => Screen::Playing,
             _ => Screen::Statistics,
@@ -3820,18 +3880,36 @@ pub fn run(path: &Path, width: u32, height: u32, scene: &Scene) -> Result<()> {
                 .collect(),
             now,
         );
+        if name.ends_with("-all") {
+            // Every item the table knows, with all four statistics at 1, like `--stat-names` on the fixture server.
+            let mut every = Vec::new();
+            for (item, _) in mako_client_base::stats_data::ITEM_IDS {
+                for kind in ["craftItem", "useItem", "mineBlock", "breakItem"] {
+                    every.push((format!("stat.{kind}.minecraft.{item}"), 1));
+                }
+            }
+            hud.stats.apply(every, now);
+        }
         if name == "achievement-toast" {
             hud.stats
                 .apply(vec![("achievement.buildFurnace".into(), 1)], now);
         }
         match name {
-            "statistics-blocks" => hud.stats.select(Tab::Blocks),
-            "statistics-items" => hud.stats.select(Tab::Items),
+            "statistics-blocks" | "statistics-blocks-all" => hud.stats.select(Tab::Blocks),
+            "statistics-items" | "statistics-items-all" => hud.stats.select(Tab::Items),
             "statistics-mobs" => hud.stats.select(Tab::Mobs),
             _ => {}
         }
         if let Some((x, y)) = scene.cursor {
             hud.set_cursor(x, y);
+        }
+        if let Some(scroll) = scene.scroll {
+            // `--scroll N`: N wheel notches down (10 pixels each).
+            let scale = gui_scale(width, height);
+            hud.stats.scroll(
+                (width as f32 / scale, height as f32 / scale),
+                -(scroll as i32),
+            );
         }
     }
     let menu = options_scene(scene);
@@ -3839,7 +3917,7 @@ pub fn run(path: &Path, width: u32, height: u32, scene: &Scene) -> Result<()> {
         hud.screen = crate::hud::Screen::Paused;
         hud.covered = true;
     }
-    if scene.name == Some("pause") {
+    if matches!(scene.name, Some("pause" | "pause-server")) {
         hud.screen = crate::hud::Screen::Paused;
         hud.account_switch = true;
         hud.profile
@@ -4138,8 +4216,12 @@ pub fn run(path: &Path, width: u32, height: u32, scene: &Scene) -> Result<()> {
     };
     // `MAKO_SNAPSHOT_THEME=<file.makotheme>`: the title screen with a launcher theme, as the game shows it.
     let snapshot_look = std::env::var_os("MAKO_SNAPSHOT_THEME").and_then(|path| {
-        let (shown, picture) =
-            crate::launcher_look::load_file(std::path::Path::new(&path), (width, height), false)?;
+        let (shown, picture) = crate::launcher_look::load_file(
+            std::path::Path::new(&path),
+            (width, height),
+            false,
+            std::env::var_os("MAKO_SNAPSHOT_LIGHT").is_none(),
+        )?;
         renderer
             .set_theme_image(picture.size, &picture.rgba)
             .then(|| Arc::new(shown))
@@ -4213,12 +4295,27 @@ pub fn run(path: &Path, width: u32, height: u32, scene: &Scene) -> Result<()> {
         }
     }
     #[cfg(feature = "dev")]
-    let pack_menu = if scene.name == Some("resource-packs") {
+    let pack_menu = if matches!(
+        scene.name,
+        Some("resource-packs" | "resource-packs-empty" | "resource-packs-disk")
+    ) {
         use crate::pack_menu::{PACK_ICON_X, PACK_ICON_Y, PackMenu};
 
         renderer.set_block_atlas(&atlas)?;
         let size = (width as f32 / scale, height as f32 / scale);
-        let mut menu = PackMenu::demo();
+        // `resource-packs-empty`: no pack files, only the built-in Default, like a fresh install
+        // `resource-packs-disk`: the packs found in the game's resourcepacks folder, none selected
+        let mut menu = match scene.name {
+            Some("resource-packs-empty") => PackMenu::new(Vec::new(), &[]),
+            Some("resource-packs-disk") => PackMenu::new(
+                crate::app::pack_inventory()
+                    .iter()
+                    .map(crate::pack_menu::PackEntry::from)
+                    .collect(),
+                &[],
+            ),
+            _ => PackMenu::demo(),
+        };
         if let Ok(mut jar) =
             mako_assets::MinecraftDir::locate().and_then(|dir| dir.version("1.8.9"))
         {
@@ -4379,8 +4476,9 @@ pub fn run(path: &Path, width: u32, height: u32, scene: &Scene) -> Result<()> {
     if let Some(
         name @ ("title" | "title-modern" | "title-hover" | "title-sakura" | "title-autumn"
         | "title-winter" | "title-import" | "title-safe-mode" | "servers" | "servers-drag"
-        | "servers-hover" | "servers-long" | "title-panorama" | "servers-panorama"
-        | "worlds" | "worlds-create" | "worlds-delete" | "accounts" | "accounts-remove"
+        | "servers-hover" | "servers-long" | "servers-compare" | "servers-direct"
+        | "servers-add" | "servers-edit" | "title-panorama" | "servers-panorama" | "worlds"
+        | "worlds-create" | "worlds-delete" | "accounts" | "accounts-remove"
         | "accounts-adding" | "accounts-code"),
     ) = scene.name
     {
@@ -4434,10 +4532,16 @@ pub fn run(path: &Path, width: u32, height: u32, scene: &Scene) -> Result<()> {
         if let Some((x, y)) = scene.cursor {
             title.set_cursor(x, y);
         }
+        // `MAKO_SNAPSHOT_CLOCK=<seconds>`: how long the title screen has been open, to see its particles move.
+        let clock = std::env::var("MAKO_SNAPSHOT_CLOCK")
+            .ok()
+            .and_then(|v| v.parse::<f32>().ok())
+            .filter(|v| v.is_finite() && (0.0..86_400.0).contains(v))
+            .unwrap_or(0.0);
         title.draw(
             ui,
             &font,
-            std::time::Instant::now(),
+            std::time::Instant::now() + std::time::Duration::from_secs_f32(clock),
             snapshot_look
                 .as_ref()
                 .and_then(|look| look.accent)

@@ -92,6 +92,13 @@ fn fs_main(v: VertexOut) -> @location(0) vec4<f32> {
 }
 
 fn shade(v: VertexOut) -> vec4<f32> {
+    if (v.shape.y > 7.5) {
+        // `Ui::soft_rect`: full inside, fading to nothing over `uv.x` pixels past the edge.
+        let radius = v.shape.x;
+        let q = abs(v.local) - v.half_size + vec2<f32>(radius, radius);
+        let d = length(max(q, vec2<f32>(0.0, 0.0))) + min(max(q.x, q.y), 0.0) - radius;
+        return vec4<f32>(v.color.rgb, v.color.a * (1.0 - smoothstep(0.0, v.uv.x, d)));
+    }
     if (v.shape.y > 6.5) {
         return textureSampleLevel(capes, linear_sampler, v.uv, 0.0) * v.color;
     }
@@ -122,7 +129,11 @@ fn shade(v: VertexOut) -> vec4<f32> {
         return texel * v.color * vec4<f32>(1.0, 1.0, 1.0, cover);
     }
     if (v.shape.y > 0.5) {
-        let coverage = textureSampleLevel(glyphs, glyph_sampler, v.uv, 0.0).r;
+        var coverage = textureSampleLevel(glyphs, glyph_sampler, v.uv, 0.0).r;
+        if (v.shape.x > 0.5) {
+            // A particle shape (`Ui::particle`): turned and scaled, so sampled smoothly.
+            coverage = textureSampleLevel(glyphs, linear_sampler, v.uv, 0.0).r;
+        }
         return vec4<f32>(v.color.rgb, v.color.a * coverage);
     }
     let radius = v.shape.x;

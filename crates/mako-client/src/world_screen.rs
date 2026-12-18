@@ -196,6 +196,7 @@ impl WorldScreen {
             slot: ROW_H,
             rows: self.entries.len(),
             bar_x: w / 2.0 + LIST_W / 2.0 + 4.0,
+            lead: 0.0,
         }
     }
 

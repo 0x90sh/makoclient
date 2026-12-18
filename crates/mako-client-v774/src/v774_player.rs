@@ -45,7 +45,6 @@ const TICK_US: u32 = 50_000;
 #[cfg(test)]
 const TICK_SECONDS: f32 = 0.05;
 const MAX_TICKS_PER_FRAME: u32 = 5;
-const FLY_TOGGLE_TICKS: u8 = 7;
 const MAX_PITCH_DEGREES: f32 = 90.0;
 const ABILITY_INVULNERABLE: i8 = 1 << 0;
 const ABILITY_FLYING: i8 = 1 << 1;
@@ -381,8 +380,6 @@ pub struct LocalPlayer {
     /// Time since the last tick in whole microseconds: a float clock rounds 0.05 s steps so
     /// that some calls run no tick and the next two.
     clock_us: u32,
-    fly_timer: u8,
-    jump_was_down: bool,
     interactor: Interactor,
     interaction_scratch: Vec<InteractionPacket>,
     /// Scratch for crosshair raycasts; `crosshair_hit` only has `&self` in frame paths.
@@ -690,8 +687,6 @@ impl LocalPlayer {
             positioned: false,
             chunk_ack: ChunkAck::Idle,
             clock_us: 0,
-            fly_timer: 0,
-            jump_was_down: false,
             interactor: Interactor::new(),
             interaction_scratch: Vec::new(),
             raycast_scratch: RefCell::new(Vec::new()),
@@ -2089,11 +2084,11 @@ impl LocalPlayer {
         moving: &impl CollisionWorld,
         out: &mut Vec<Outgoing>,
     ) {
-        self.update_flight(input, out);
         let prior_velocity = self.player.velocity;
         let tick = self
             .player
             .tick_pushed(input, moving, &self.pushers, &self.spin_targets);
+        self.report_flight(out);
         self.track_motion_sounds(world, prior_velocity, tick.fall_damage);
         for _ in 0..self.rockets {
             self.player.apply_rocket_boost();
@@ -2242,33 +2237,18 @@ impl LocalPlayer {
         matches!(self.held_use.action, UseAction::Trident { riptide, .. } if riptide > 0)
     }
 
-    fn update_flight(&mut self, input: Input, out: &mut Vec<Outgoing>) {
-        self.player.flight_toggled = false;
-        let abilities = &mut self.player.abilities;
-        if self.fly_timer > 0 {
-            self.fly_timer -= 1;
-        }
-        let jump_pressed = input.jump && !self.jump_was_down;
-        self.jump_was_down = input.jump;
-        let mut changed = false;
-        if self.player.on_ground && abilities.flying {
-            abilities.flying = false;
-            changed = true;
-        }
-        if abilities.may_fly && jump_pressed && !self.player.swimming {
-            if self.fly_timer == 0 {
-                self.fly_timer = FLY_TOGGLE_TICKS;
-            } else {
-                abilities.flying = !abilities.flying;
-                self.fly_timer = 0;
-                changed = true;
-                self.player.flight_toggled = true;
-            }
-        }
-        if changed {
+    /// The server hears about a flight the double jump toggled or the landing ended (the
+    /// recorded 1.21.11 client clears the flag on the tick of the landing).
+    fn report_flight(&mut self, out: &mut Vec<Outgoing>) {
+        let player = &self.player;
+        if player.flight_toggled {
+            let flying = player.abilities.flying || player.flight_landed;
             out.push(Outgoing::Abilities(PlayerAbilities {
-                flags: if abilities.flying { ABILITY_FLYING } else { 0 },
+                flags: if flying { ABILITY_FLYING } else { 0 },
             }));
+        }
+        if player.flight_landed {
+            out.push(Outgoing::Abilities(PlayerAbilities { flags: 0 }));
         }
     }
 }

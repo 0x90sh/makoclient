@@ -311,6 +311,19 @@ impl ItemIcons {
     }
 
     pub fn draw(&self, ui: &mut Ui, x: f32, y: f32, stack: &ItemStack) {
+        self.draw_lit(ui, x, y, stack, None);
+    }
+
+    /// Like `draw`, with fixed brightness for block faces: `(top, sides)` replaces the
+    /// inventory lighting (the Achievements map lights its icons differently).
+    pub fn draw_lit(
+        &self,
+        ui: &mut Ui,
+        x: f32,
+        y: f32,
+        stack: &ItemStack,
+        faces: Option<(f32, f32)>,
+    ) {
         let Some(model) = item_model(stack.item, stack.damage).and_then(|n| self.models.get(n))
         else {
             return;
@@ -348,7 +361,14 @@ impl ItemIcons {
                             corner[1] += dy;
                         }
                     }
-                    ui.quad(x, y, &quad.pos, &uv, shaded(tint, quad.shade));
+                    let shade =
+                        faces.map_or(
+                            quad.shade,
+                            |(top, sides)| {
+                                if quad.shade >= 0.999 { top } else { sides }
+                            },
+                        );
+                    ui.quad(x, y, &quad.pos, &uv, shaded(tint, shade));
                     if glint {
                         ui.glint_quad(x, y, &quad.pos, &uv);
                     }

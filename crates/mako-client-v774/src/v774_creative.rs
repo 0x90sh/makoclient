@@ -75,6 +75,8 @@ pub struct Creative {
     entries: Vec<Entry>,
     tabs: Vec<Tab>,
     search_icon: i32,
+    chest_icon: i32,
+    bookshelf_icon: i32,
     /// The selected category, or `None` on the search tab.
     tab: Option<usize>,
     shown: Vec<usize>,
@@ -161,6 +163,8 @@ impl Creative {
             })
             .collect();
         let search_icon = items.index(SEARCH_ICON).map_or(0, i32::from);
+        let bookshelf_icon = items.index("minecraft:bookshelf").map_or(0, i32::from);
+        let chest_icon = items.index("minecraft:chest").map_or(0, i32::from);
         let tab = (!tabs.is_empty()).then_some(0);
         let shown = match tab {
             Some(index) => tabs[index].items.clone(),
@@ -170,6 +174,8 @@ impl Creative {
             entries,
             tabs,
             search_icon,
+            chest_icon,
+            bookshelf_icon,
             tab,
             shown,
             query: String::new(),
@@ -274,6 +280,9 @@ impl Creative {
         let mut ids: Vec<i32> = self.tabs.iter().map(|tab| tab.icon).collect();
         if !self.tabs.is_empty() {
             ids.push(self.search_icon);
+            // The saved hotbars and survival inventory tabs, which only draw.
+            ids.push(self.bookshelf_icon);
+            ids.push(self.chest_icon);
         }
         ids
     }
@@ -500,6 +509,7 @@ impl Creative {
         tab_icons: &[SlotIcon],
         cursor: SlotIcon,
     ) {
+        crate::v774_containers::draw_dim(ui);
         let size = ui.size();
         let (ox, oy) = origin(size.0, size.1);
         let panel = if self.tab.is_none() {
@@ -528,14 +538,13 @@ impl Creative {
             self.draw_search(ui, ox, oy, sheet.is_some());
         } else if let Some(tab) = self.tab {
             let color = if sheet.is_some() { 0x404040 } else { 0xdddddd };
-            let top = oy + 6.0 - ui.cap_middle(0.0, TEXT_SIZE, Weight::Regular);
-            ui.text(
-                ox + GRID_X,
-                top + 6.0,
+            crate::v774_containers::label(
+                ui,
+                ox + 8.0,
+                oy + 6.0,
                 &self.tabs[tab].name,
-                TEXT_SIZE,
-                Weight::Regular,
-                rgb(color),
+                color,
+                false,
             );
         }
         let hit = self.hit(mouse, size);
@@ -612,6 +621,25 @@ impl Creative {
             }
             if let Some(icon) = icons.get(position) {
                 let icon_y = if top_row { y + 9.0 } else { y + 3.0 };
+                draw_stack(ui, ox + x + 5.0, oy + icon_y, *icon);
+            }
+        }
+        if self.tabs.is_empty() {
+            return;
+        }
+        // The real client also shows the saved hotbars tab (top) and the survival inventory tab
+        // (bottom) in the sixth column; they are not listings yet.
+        let count = self.tabs.len() + 1;
+        for (extra, sprite, x, y) in [
+            (count, Sprite::TabTopUnselected6, 143.0, -TAB_HEIGHT),
+            (count + 1, Sprite::TabBottomUnselected7, 169.0, PANEL_HEIGHT),
+        ] {
+            if let Some(src) = textures.sprite(sprite) {
+                let sprite_y = if y < 0.0 { y } else { y - 4.0 };
+                ui.sprite(ox + x, oy + sprite_y, src[2], src[3], src, rgb(0xffffff));
+            }
+            if let Some(icon) = icons.get(extra) {
+                let icon_y = if y < 0.0 { y + 9.0 } else { y + 3.0 };
                 draw_stack(ui, ox + x + 5.0, oy + icon_y, *icon);
             }
         }
