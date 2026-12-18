@@ -26,15 +26,15 @@ const FRICTION_CUBE_BASE: f32 = 0.21600002;
 const FLYING_SPEED_FACTOR: f32 = 0.1;
 /// A horse that runs forward while it jumps gets this much push along its heading per unit of
 /// jump scale.
-const JUMP_PUSH: f64 = 0.4;
+const JUMP_PUSH: f32 = 0.4;
 /// Camel dash: horizontal push `22.2222 * scale * speed`, vertical `1.4285 * scale * jump`.
 const DASH_HORIZONTAL: f32 = 22.2222;
 const DASH_VERTICAL: f32 = 1.4285;
 /// Ticks until a camel can dash again.
 pub const DASH_COOLDOWN_TICKS: u32 = 55;
-const PIG_SPEED_FACTOR: f32 = 0.225;
-const STRIDER_SPEED_FACTOR: f32 = 0.55;
-const STRIDER_COLD_SPEED_FACTOR: f32 = 0.35;
+const PIG_SPEED_FACTOR: f64 = 0.225;
+const STRIDER_SPEED_FACTOR: f64 = 0.55;
+const STRIDER_COLD_SPEED_FACTOR: f64 = 0.35;
 /// How far above its feet a lava cell holds a strider up.
 const LAVA_FLOOR: f64 = 0.5;
 const MIN_MOTION: f64 = 0.003;
@@ -227,18 +227,19 @@ impl Mount {
     }
 
     /// The speed the mob walks with: its attribute for horses, scaled for the item-steered ones.
-    fn ridden_speed(&self) -> f32 {
-        let speed = self.stats.speed as f32;
+    fn ridden_speed(&self) -> f64 {
+        let speed = self.stats.speed;
         match self.kind {
-            MountKind::Horse | MountKind::Camel => speed,
-            MountKind::Pig => speed * PIG_SPEED_FACTOR * self.boost_factor(),
+            MountKind::Horse | MountKind::Camel => f64::from(speed as f32),
+            // The item-steered ones keep the speed in double precision (`server_pig_boost`).
+            MountKind::Pig => speed * PIG_SPEED_FACTOR * f64::from(self.boost_factor()),
             MountKind::Strider => {
                 let base = if self.cold {
                     STRIDER_COLD_SPEED_FACTOR
                 } else {
                     STRIDER_SPEED_FACTOR
                 };
-                speed * base * self.boost_factor()
+                speed * base * f64::from(self.boost_factor())
             }
         }
     }
@@ -306,14 +307,18 @@ impl Mount {
                 if self.dash_cooldown > 0 {
                     return;
                 }
-                let rad = self.yaw * DEG_TO_RAD;
-                let push = DASH_HORIZONTAL
-                    * scale
-                    * self.stats.speed as f32
-                    * self.speed_factor(world);
-                self.velocity[0] += f64::from(-sin(rad) * push);
-                self.velocity[1] += f64::from(DASH_VERTICAL * scale * jump * jump_factor);
-                self.velocity[2] += f64::from(cos(rad) * push);
+                let [lx, _, lz] = crate::math::view_vector(self.yaw, self.pitch);
+                let len = lx.hypot(lz);
+                let push = f64::from(DASH_HORIZONTAL * scale)
+                    * self.stats.speed
+                    * f64::from(self.speed_factor(world));
+                if len >= 1.0e-5 {
+                    self.velocity[0] += lx / len * push;
+                    self.velocity[2] += lz / len * push;
+                }
+                self.velocity[1] += f64::from(DASH_VERTICAL * scale)
+                    * self.stats.jump_strength
+                    * f64::from(jump_factor);
                 self.dash_cooldown = DASH_COOLDOWN_TICKS;
                 self.jumping = true;
             }
@@ -322,8 +327,8 @@ impl Mount {
                 self.jumping = true;
                 if forward > 0.0 {
                     let rad = self.yaw * DEG_TO_RAD;
-                    self.velocity[0] += -JUMP_PUSH * f64::from(sin(rad)) * f64::from(scale);
-                    self.velocity[2] += JUMP_PUSH * f64::from(cos(rad)) * f64::from(scale);
+                    self.velocity[0] += f64::from(-JUMP_PUSH * sin(rad) * scale);
+                    self.velocity[2] += f64::from(JUMP_PUSH * cos(rad) * scale);
                 }
             }
         }
@@ -378,9 +383,9 @@ impl Mount {
         };
         let drag = f64::from(friction * AIR_DRAG);
         let accel = if self.on_ground {
-            speed * (FRICTION_CUBE_BASE / (friction * friction * friction))
+            speed * f64::from(FRICTION_CUBE_BASE / (friction * friction * friction))
         } else {
-            speed * FLYING_SPEED_FACTOR
+            speed * f64::from(FLYING_SPEED_FACTOR)
         };
         self.move_relative(accel, strafe, forward);
 
@@ -444,7 +449,7 @@ impl Mount {
         }
     }
 
-    fn move_relative(&mut self, speed: f32, strafe: f32, forward: f32) {
+    fn move_relative(&mut self, speed: f64, strafe: f32, forward: f32) {
         let (mut vx, mut vz) = (f64::from(strafe), f64::from(forward));
         let sq = vx * vx + vz * vz;
         if sq < 1.0e-7 {
@@ -455,7 +460,7 @@ impl Mount {
             vx /= len;
             vz /= len;
         }
-        let scale = f64::from(speed);
+        let scale = speed;
         vx *= scale;
         vz *= scale;
         let rad = self.yaw * DEG_TO_RAD;

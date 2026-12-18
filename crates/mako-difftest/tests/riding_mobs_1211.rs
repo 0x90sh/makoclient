@@ -440,6 +440,7 @@ fn replay(path: &Path, set: &str) -> Result<Vec<String>> {
         && scenario["mount"]["name"].as_str() != Some("minecraft:never");
     let mut charge = JumpCharge::default();
     let mut controlled = false;
+    let mut since_jump = usize::MAX / 2;
     let mut last_vehicle: Option<Value> = initial.get("vehicle").cloned();
     let mut last_boost = initial.get("vehicle").and_then(|v| data_of(v, "17"));
     let mut last_cold = initial.get("vehicle").and_then(|v| data_of(v, "18"));
@@ -483,6 +484,10 @@ fn replay(path: &Path, set: &str) -> Result<Vec<String>> {
                 pitch = to_pitch;
                 player.yaw = yaw;
                 player.pitch = pitch;
+            }
+            if mount.is_some() && want.get("vehicle").is_none() {
+                // The server took the player off: the boat sets cover getting off.
+                return Ok(Vec::new());
             }
             let Some(v) = want.get("vehicle") else {
                 // Before the server seats the player, it walks.
@@ -564,7 +569,9 @@ fn replay(path: &Path, set: &str) -> Result<Vec<String>> {
                     jump_sent = Some(power);
                 }
             }
+            since_jump += 1;
             if let Some(power) = jump_sent {
+                since_jump = 0;
                 ours.push(format!("action START_RIDING_JUMP {power}"));
             }
             if let Some(input) = out.input_packet {
@@ -578,8 +585,9 @@ fn replay(path: &Path, set: &str) -> Result<Vec<String>> {
             }
             // The rider's own box walks from where it sat; only its height and flags are
             // compared (the sideways rearing of a jumping horse is not drawn here).
-            // A strider's rider bobs with its walk, which is only drawn.
-            if seat_kind != MountKind::Strider {
+            // A strider's rider bobs with its walk and a horse's rears up after a jump; both
+            // are only drawn.
+            if seat_kind != MountKind::Strider && since_jump > 60 {
                 compare(
                     "y",
                     player.position[1].to_bits(),

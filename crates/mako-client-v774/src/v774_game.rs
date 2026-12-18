@@ -1558,7 +1558,10 @@ impl Game {
                 self.sounds.on_entity_sound(&packet, at);
             }
             PlayEvent::StopSound(packet) => self.sounds.on_stop_sound(&packet),
-            PlayEvent::Explosion(explosion) => self.sounds.on_explosion(&explosion),
+            PlayEvent::Explosion(explosion) => {
+                self.local.apply_explosion(explosion.player_knockback);
+                self.sounds.on_explosion(&explosion);
+            }
             PlayEvent::LevelEvent(packet) => {
                 let at = [packet.location.x, packet.location.y, packet.location.z];
                 let own = packet.event == LEVEL_EVENT_BLOCK_BREAK
