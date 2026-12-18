@@ -1803,7 +1803,25 @@ public final class Oracle {
 		ItemStack held = p.getMainHandItem();
 		h.put("held_item", held.isEmpty() ? null : itemId(held.getItem()) + "*" + held.getCount());
 		h.put("held_damage", held.isEmpty() ? 0 : held.getDamageValue());
+		ItemStack offHeld = p.getOffhandItem();
+		h.put("off_held_item", offHeld.isEmpty() ? null : itemId(offHeld.getItem()) + "*" + offHeld.getCount());
+		h.put("held_fp", fingerprint(held));
+		h.put("off_held_fp", fingerprint(offHeld));
+		h.put("main_fp", fingerprint(main));
+		h.put("off_fp", fingerprint(off));
 		return h;
+	}
+
+	/** The component patch without the durability damage, to tell stacks apart the way the hand does. */
+	private static String fingerprint(ItemStack stack) {
+		if (stack.isEmpty()) {
+			return "";
+		}
+		ItemStack copy = stack.copy();
+		if (copy.isDamageableItem()) {
+			copy.setDamageValue(0);
+		}
+		return copy.getComponentsPatch().toString();
 	}
 
 	private static String floatBits(float value) {
