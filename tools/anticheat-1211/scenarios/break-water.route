@@ -1,19 +1,15 @@
-# Break dirt with the bare hand with the eyes in water (slower, no Aqua Affinity), then on dry land.
+# Break dirt with the bare hand with the eyes in water (slower, no Aqua Affinity). The pool is walled in, so nothing flows.
 chat /effect clear Bot
 3
 chat /clear Bot
 3
-chat /fill 203 67 -31 203 69 -29 dirt
+chat /fill 199 67 -32 203 71 -28 stone hollow
 3
 chat /fill 200 67 -31 202 70 -29 water
+3
+chat /fill 203 67 -31 203 69 -29 dirt
 3
 chat /tp Bot 201.5 67 -29.5 -90 0
 40
 1 slot=0
-60 lhold
-chat /fill 200 67 -31 202 70 -29 air
-5
-chat /fill 203 67 -31 203 69 -29 dirt
-3
-40
-60 lhold
+100 lhold
