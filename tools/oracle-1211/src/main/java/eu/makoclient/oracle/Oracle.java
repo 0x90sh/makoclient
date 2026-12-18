@@ -1804,6 +1804,7 @@ public final class Oracle {
 		s.put("collided_horizontally", p.horizontalCollision);
 		Pose pose = p.getPose();
 		s.put("pose", pose.name());
+		s.put("speed", bits(p.getAttributeValue(Attributes.MOVEMENT_SPEED)));
 		s.put("eye_height", Integer.toHexString(Float.floatToRawIntBits(p.getEyeHeight())));
 		s.put("bb_width", Integer.toHexString(Float.floatToRawIntBits(p.getBbWidth())));
 		s.put("bb_height", Integer.toHexString(Float.floatToRawIntBits(p.getBbHeight())));

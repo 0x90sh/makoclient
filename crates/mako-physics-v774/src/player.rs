@@ -202,6 +202,10 @@ pub struct Player {
     pub fall_flying: bool,
     /// A worn glider (elytra) that still has durability, from the equipment.
     pub has_glider: bool,
+    /// Leather boots on the feet: powder snow holds the player up and lets them climb out.
+    pub wears_leather_boots: bool,
+    /// The sneak key was down at the start of this tick (powder snow lets go of a sneaking walker).
+    descending: bool,
     /// The creative flight toggle fired this tick and used up the jump press.
     pub flight_toggled: bool,
     /// Touching the ground ended a flight this tick: send the abilities packet.
@@ -269,6 +273,8 @@ impl Player {
             swimming: false,
             fall_flying: false,
             has_glider: false,
+            wears_leather_boots: false,
+            descending: false,
             flight_toggled: false,
             flight_landed: false,
             fly_timer: 0,
@@ -547,6 +553,7 @@ impl Player {
     ) -> TickOutput {
         // The game ticks the camera before the player: it eases toward the pose of the last tick.
         self.ease_camera_eye();
+        self.descending = input.shift;
         self.update_flight_toggle(input);
         let chunk_x = floor_double(self.position[0]) >> 4;
         let chunk_z = floor_double(self.position[2]) >> 4;
@@ -785,6 +792,17 @@ impl Player {
             .is_climbable()
     }
 
+    fn feet_in_powder_snow(&self, world: &impl CollisionWorld) -> bool {
+        world
+            .block_physics(
+                floor_double(self.position[0]),
+                floor_double(self.position[1]),
+                floor_double(self.position[2]),
+            )
+            .kind
+            == BlockKind::PowderSnow
+    }
+
     fn feet_in_water(&self, world: &impl CollisionWorld) -> bool {
         matches!(
             world
@@ -814,6 +832,8 @@ impl Player {
         self.in_powder_snow = false;
         // Only the block the feet are in lets the player climb, not every block the box touches.
         self.on_climbable = self.feet_climbable(world);
+        // Powder snow holds a living entity only where its feet are (`powder_walk`).
+        self.in_powder_snow = self.feet_in_powder_snow(world);
 
         for y in min_y..=max_y {
             for z in min_z..=max_z {
@@ -841,7 +861,6 @@ impl Player {
                             }
                         }
                         BlockKind::Cobweb => self.in_cobweb = true,
-                        BlockKind::PowderSnow => self.in_powder_snow = true,
                         _ => {}
                     }
                 }
@@ -1168,7 +1187,18 @@ impl Player {
         let check_edge = self.on_ground && input.shift && self.velocity[1] <= 0.0;
         let res = self.move_and_collide(world, check_edge);
 
-        if (res.horizontal_collision || input.jump) && self.feet_climbable(world) {
+        // A move through powder snow, like one through a web, leaves no motion behind
+        // (`powder_fall`: the motion stays at one tick of gravity).
+        if self.in_powder_snow {
+            self.velocity = [0.0; 3];
+            self.fall_distance = 0.0;
+        }
+
+        // Leather boots climb out of powder snow like a ladder (`powder_walk_boots`).
+        if (res.horizontal_collision || input.jump)
+            && (self.feet_climbable(world)
+                || (self.wears_leather_boots && self.feet_in_powder_snow(world)))
+        {
             self.velocity[1] = 0.2;
         }
 
@@ -1192,9 +1222,7 @@ impl Player {
             self.velocity[1] = -pre_vy;
         }
 
-        if self.horizontal_collision && self.velocity[1] < -0.13 && self.touching_honey(world) {
-            self.velocity[1] = -0.05;
-        }
+        self.slide_down_honey(world);
 
         if self.effects.levitation > 0 {
             self.velocity[1] +=
@@ -1210,6 +1238,17 @@ impl Player {
         self.velocity[0] *= drag_xz;
         self.velocity[1] *= 0.9800000190734863;
         self.velocity[2] *= drag_xz;
+
+        // Walking on slime slows the player by how little they move vertically, from the
+        // motion that is left at the end of the tick (`slime_walk`).
+        if self.on_ground && !input.shift && self.velocity[1].abs() < 0.1 {
+            let [bx, by, bz] = self.block_below_pos(world);
+            if world.block_physics(bx, by, bz).kind == BlockKind::Slime {
+                let f = 0.4 + self.velocity[1].abs() * 0.2;
+                self.velocity[0] *= f;
+                self.velocity[2] *= f;
+            }
+        }
 
         support.kind
     }
@@ -1403,18 +1442,41 @@ impl Player {
         true
     }
 
-    fn touching_honey(&self, world: &impl CollisionWorld) -> bool {
-        let expanded = self.aabb().expand(0.05, 0.0, 0.05);
-        for y in floor_double(expanded.min_y)..=floor_double(expanded.max_y) {
-            for z in floor_double(expanded.min_z)..=floor_double(expanded.max_z) {
-                for x in floor_double(expanded.min_x)..=floor_double(expanded.max_x) {
-                    if world.block_physics(x, y, z).kind == BlockKind::Honey {
-                        return true;
+    /// A falling player pressed against the side of a honey block slides at 0.05 a tick: the
+    /// move's end sets the fall to that, and a faster fall takes its sideways motion with it
+    /// (`honey_wall`).
+    fn slide_down_honey(&mut self, world: &impl CollisionWorld) {
+        if self.on_ground || self.velocity[1] >= -0.08 {
+            return;
+        }
+        let bounds = self.aabb();
+        let eps = f64::from(1.0e-5f32);
+        let reach = 0.4375 + f64::from(self.pose.dimensions().width) / 2.0;
+        for y in floor_double(bounds.min_y + eps)..=floor_double(bounds.max_y - eps) {
+            for z in floor_double(bounds.min_z + eps)..=floor_double(bounds.max_z - eps) {
+                for x in floor_double(bounds.min_x + eps)..=floor_double(bounds.max_x - eps) {
+                    if world.block_physics(x, y, z).kind != BlockKind::Honey {
+                        continue;
                     }
+                    if self.position[1] > f64::from(y) + 0.9375 - 1.0e-7 {
+                        continue;
+                    }
+                    let dx = (f64::from(x) + 0.5 - self.position[0]).abs();
+                    let dz = (f64::from(z) + 0.5 - self.position[2]).abs();
+                    if dx + 1.0e-7 <= reach && dz + 1.0e-7 <= reach {
+                        continue;
+                    }
+                    if self.velocity[1] < -0.13 {
+                        let scale = -0.05 / self.velocity[1];
+                        self.velocity[0] *= scale;
+                        self.velocity[2] *= scale;
+                    }
+                    self.velocity[1] = -0.05;
+                    self.fall_distance = 0.0;
+                    return;
                 }
             }
         }
-        false
     }
 
     fn movement_factor(
@@ -1558,10 +1620,17 @@ impl Player {
         check_sneak_edge: bool,
     ) -> crate::collision::CollisionResult {
         let (mut dx, dy, mut dz) = (self.velocity[0], self.velocity[1], self.velocity[2]);
+        let start = self.aabb();
+        let view = PowderView {
+            inner: world,
+            feet_y: self.position[1],
+            falling: self.fall_distance > 2.5,
+            walker: self.wears_leather_boots && !self.descending,
+        };
+        let world = &view;
         if check_sneak_edge {
             (dx, dz) = self.back_off_from_edge(dx, dz, world);
         }
-        let start = self.aabb();
         let res = collide_swept(
             &start,
             dx,
@@ -1877,6 +1946,59 @@ fn rotate_vector(v: [f64; 3], pitch_deg: f32, yaw_deg: f32) -> [f64; 3] {
     let x2 = v[0] * cy - z1 * sy;
     let z2 = v[0] * sy + z1 * cy;
     [x2, y1, z2]
+}
+
+/// The world as seen by one walker for powder snow: the block has no collision, except that a
+/// falling body (fall distance above 2.5) lands on its top 0.9 and a walker in leather boots
+/// stands on a full block when its feet are above that block and it is not sneaking
+/// (`powder_fall_far`, `powder_walk_boots`).
+struct PowderView<'a, W: CollisionWorld> {
+    inner: &'a W,
+    feet_y: f64,
+    falling: bool,
+    walker: bool,
+}
+
+impl<W: CollisionWorld> CollisionWorld for PowderView<'_, W> {
+    fn block_physics(&self, x: i32, y: i32, z: i32) -> crate::collision::BlockPhysics {
+        self.inner.block_physics(x, y, z)
+    }
+
+    fn block_boxes(&self, x: i32, y: i32, z: i32, out: &mut Vec<Aabb>) {
+        if self.inner.block_physics(x, y, z).kind != BlockKind::PowderSnow {
+            self.inner.block_boxes(x, y, z, out);
+            return;
+        }
+        let (bx, by, bz) = (f64::from(x), f64::from(y), f64::from(z));
+        if self.falling {
+            out.push(Aabb::new(
+                bx,
+                by,
+                bz,
+                bx + 1.0,
+                by + f64::from(0.9f32),
+                bz + 1.0,
+            ));
+        } else if self.walker && self.feet_y > by + 1.0 - f64::from(1.0e-5f32) {
+            out.push(Aabb::new(bx, by, bz, bx + 1.0, by + 1.0, bz + 1.0));
+        }
+    }
+
+    fn pick_boxes(&self, x: i32, y: i32, z: i32, out: &mut Vec<Aabb>) {
+        self.inner.pick_boxes(x, y, z, out);
+    }
+
+    fn is_loaded(&self, chunk_x: i32, chunk_z: i32) -> bool {
+        self.inner.is_loaded(chunk_x, chunk_z)
+    }
+
+    fn fluid_state(&self, x: i32, y: i32, z: i32) -> crate::collision::FluidState {
+        self.inner.fluid_state(x, y, z)
+    }
+
+    fn dig_world(&self) -> Option<crate::collision::WorldCollider<'_>> {
+        self.inner.dig_world()
+    }
 }
 
 #[cfg(test)]

@@ -53,6 +53,20 @@ pub struct EntityPose {
     pub swim: f32,
 }
 
+/// The tick values behind a pose, with the previous tick's: the entity's own rotation, head and body
+/// yaw, as the real client keeps them (`yRot`, `yRotO`, `yHeadRot`, `yBodyRot` and so on).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct RawMotion {
+    pub yaw: f32,
+    pub prev_yaw: f32,
+    pub pitch: f32,
+    pub prev_pitch: f32,
+    pub head_yaw: f32,
+    pub prev_head_yaw: f32,
+    pub body_yaw: f32,
+    pub prev_body_yaw: f32,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MotionEvent {
     Swing,
@@ -70,6 +84,7 @@ pub struct Motion {
     pos: [f64; 3],
     prev_pos: [f64; 3],
     yaw: f32,
+    prev_yaw: f32,
     pitch: f32,
     prev_pitch: f32,
     head_yaw: f32,
@@ -101,6 +116,7 @@ impl Motion {
             pos: entity.position,
             prev_pos: entity.position,
             yaw: entity.yaw,
+            prev_yaw: entity.yaw,
             pitch: entity.pitch,
             prev_pitch: entity.pitch,
             head_yaw: entity.head_yaw,
@@ -144,6 +160,7 @@ impl Motion {
         }
 
         self.prev_pos = self.pos;
+        self.prev_yaw = self.yaw;
         self.prev_pitch = self.pitch;
         self.prev_head_yaw = self.head_yaw;
         self.prev_body_yaw = self.body_yaw;
@@ -213,6 +230,19 @@ impl Motion {
         self.body_yaw = self.yaw - offset;
         if offset.abs() > 50.0 {
             self.body_yaw += offset * BODY_CATCH_UP;
+        }
+    }
+
+    pub fn raw(&self) -> RawMotion {
+        RawMotion {
+            yaw: self.yaw,
+            prev_yaw: self.prev_yaw,
+            pitch: self.pitch,
+            prev_pitch: self.prev_pitch,
+            head_yaw: self.head_yaw,
+            prev_head_yaw: self.prev_head_yaw,
+            body_yaw: self.body_yaw,
+            prev_body_yaw: self.prev_body_yaw,
         }
     }
 

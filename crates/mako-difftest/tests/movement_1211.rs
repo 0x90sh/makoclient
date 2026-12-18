@@ -53,6 +53,7 @@ const SETS: &[&str] = &[
     "1.21.11-commands",
     "1.21.11-trident",
     "1.21.11-explode",
+    "1.21.11-blocks",
 ];
 
 /// Ticks a shield needs to be held before it blocks (`blocks_attacks` block delay 0.25 s).
@@ -118,6 +119,7 @@ fn physics_of(state: &str) -> Result<BlockPhysics> {
         "magma_block" => BlockPhysics::SOLID,
         "lava" => kind(BlockKind::Lava),
         "cobweb" => kind(BlockKind::Cobweb),
+        "powder_snow" => kind(BlockKind::PowderSnow),
         "ladder" => kind(match prop("facing") {
             Some("south") => BlockKind::LadderSouth,
             Some("east") => BlockKind::LadderEast,
@@ -1511,6 +1513,13 @@ fn replay(path: &Path, set: &str) -> Result<Vec<String>> {
         }
     }
     player.has_glider = scenario["elytra"].as_bool().unwrap_or(false);
+    player.wears_leather_boots = scenario["armor"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .any(|slot| {
+            slot["slot"].as_i64() == Some(0) && slot["item"].as_str() == Some("minecraft:leather_boots")
+        });
     let spin_targets: Vec<SpinTarget> = combat
         .targets
         .iter()
@@ -1625,6 +1634,11 @@ fn replay(path: &Path, set: &str) -> Result<Vec<String>> {
                 player.velocity = v;
             }
             apply_effect_events(&scenario, tick, &mut player)?;
+            // Freezing in powder snow changes the speed attribute on the server's schedule:
+            // the traces that record it carry the value the client had.
+            if let Some(speed) = want.get("speed") {
+                player.attributes.movement_speed = f64::from_bits(hex64(speed)?);
+            }
             // The server's glide and spin flags reach the client in entity data: the glide ends
             // when the server clears it, the spin pose follows the server's flag.
             let gliding = want.get("fall_flying").and_then(Value::as_bool);
