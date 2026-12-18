@@ -66,6 +66,7 @@ use crate::v774_music::{BOSS_MUSIC_FLAG, Music, Situation};
 use crate::v774_overlay;
 use crate::v774_particles::{self, BlockParticles, Texture};
 use crate::v774_pause::{Pause, PauseAction};
+use crate::v774_packs;
 use crate::v774_player::{LocalPlayer, Outgoing, pick_targets};
 use crate::v774_recipe_book::{Press, RecipeBookUi, Screen};
 use crate::v774_server_hud::{ServerHud, TabList, TabSource, TagScene};
@@ -132,6 +133,8 @@ pub struct Assets {
     label_font: Option<mako_assets::Image>,
     text_font: Option<Arc<mako_render::McFont>>,
     fire: Option<entities::FireAnimation>,
+    /// The resource packs these assets were built with.
+    stamp: v774_packs::Stamp,
 }
 
 pub struct Net {
@@ -462,6 +465,18 @@ fn particle_seed() -> u64 {
 
 pub fn load_assets() -> Result<Assets> {
     let dir = MinecraftDir::locate().context("cannot find the Minecraft folder")?;
+    let options = GameOptions::load(crate::wheel::options_path().as_deref());
+    let stamp = v774_packs::Stamp::now(&options);
+    let packs = v774_packs::full_stack(&dir, &options);
+    load_assets_with(&dir, packs, stamp)
+}
+
+/// Builds the assets from the game's files with these resource packs on top.
+pub fn load_assets_with(
+    dir: &MinecraftDir,
+    packs: Vec<mako_assets::ResourcePack>,
+    stamp: v774_packs::Stamp,
+) -> Result<Assets> {
     let report = dir.blocks_report_path(VERSION_ID).with_context(|| {
         format!("no blocks report for {VERSION_ID}; run the Mojang data generator once")
     })?;
@@ -475,7 +490,8 @@ pub fn load_assets() -> Result<Assets> {
         .unwrap_or_else(ItemRegistry::empty);
     let mut jar = dir
         .version(VERSION_ID)
-        .with_context(|| format!("Minecraft {VERSION_ID} is not installed"))?;
+        .with_context(|| format!("Minecraft {VERSION_ID} is not installed"))?
+        .with_packs(packs.clone());
     let atlas = jar
         .block_atlas_with_entities()
         .context("cannot build the block texture atlas")?;
@@ -490,7 +506,7 @@ pub fn load_assets() -> Result<Assets> {
     );
     let tiles = models.tile_table(&atlas, true);
     let sprites = SpriteSheet::load(&mut jar);
-    let language = load_language(&mut jar, &dir);
+    let language = load_language(&mut jar, dir, &packs);
     let mut entity_textures = Vec::new();
     for (slot, path, tex_size) in entities::texture_plan() {
         if let Some(image) = jar.entity_texture(path, tex_size[0], tex_size[1]) {
@@ -529,7 +545,7 @@ pub fn load_assets() -> Result<Assets> {
             None
         }
     };
-    let text_font = load_text_font(&mut jar, &dir);
+    let text_font = load_text_font(&mut jar, dir, &packs);
     let particle_sheet = jar.particle_sprite_sheet(&v774_effects::sheet_cells());
     let weather_textures = match jar.weather_textures() {
         Ok(textures) => Some(textures),
@@ -569,17 +585,23 @@ pub fn load_assets() -> Result<Assets> {
         label_font,
         text_font,
         fire,
+        stamp,
     })
 }
 
 /// The game's own font, from the font JSON in the jar and the unifont files in
 /// the asset index. `None` keeps the stand-in font.
-fn load_text_font(jar: &mut VersionJar, dir: &MinecraftDir) -> Option<Arc<mako_render::McFont>> {
+fn load_text_font(
+    jar: &mut VersionJar,
+    dir: &MinecraftDir,
+    packs: &[mako_assets::ResourcePack],
+) -> Option<Arc<mako_render::McFont>> {
     let started = std::time::Instant::now();
     let store = dir
         .asset_index_for_version(VERSION_ID)
         .and_then(|index| dir.asset_store(&index))
-        .ok();
+        .ok()
+        .map(|store| store.with_packs(packs.to_vec()));
     let mut read = |path: &str| -> Option<Vec<u8>> {
         if let Ok(bytes) = jar.read(path) {
             return Some(bytes);
@@ -602,12 +624,13 @@ fn load_text_font(jar: &mut VersionJar, dir: &MinecraftDir) -> Option<Arc<mako_r
 fn load_language(
     jar: &mut VersionJar,
     dir: &MinecraftDir,
+    packs: &[mako_assets::ResourcePack],
 ) -> std::collections::HashMap<String, String> {
     let store = match dir
         .asset_index_for_version(VERSION_ID)
         .and_then(|index| dir.asset_store(&index))
     {
-        Ok(store) => store,
+        Ok(store) => store.with_packs(packs.to_vec()),
         Err(error) => {
             log::warn!("1.21.11 asset index unavailable for chat translations: {error:#}");
             match AssetStore::from_index(br#"{"objects":{}}"#, PathBuf::new()) {

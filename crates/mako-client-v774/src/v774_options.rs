@@ -1793,9 +1793,13 @@ pub fn load_translations(code: &str) -> Lang {
     let code = code.to_ascii_lowercase();
     let load = || -> mako_assets::Result<Lang> {
         let dir = MinecraftDir::locate()?;
-        let mut jar = dir.version(crate::v774_game::VERSION_ID)?;
+        let options = GameOptions::load(crate::wheel::options_path().as_deref());
+        let packs = crate::v774_packs::full_stack(&dir, &options);
+        let mut jar = dir
+            .version(crate::v774_game::VERSION_ID)?
+            .with_packs(packs.clone());
         let index = dir.asset_index_for_version(crate::v774_game::VERSION_ID)?;
-        let store = dir.asset_store(&index)?;
+        let store = dir.asset_store(&index)?.with_packs(packs);
         let mut lang = mako_assets::read_language_json(&mut jar, &store, "en_us")?;
         if code != "en_us" {
             match mako_assets::read_language_json(&mut jar, &store, &code) {

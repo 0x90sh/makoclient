@@ -47,6 +47,7 @@ pub mod v774_pause;
 pub mod v774_player;
 pub mod v774_recipe_book;
 pub mod v774_server_hud;
+pub mod v774_server_packs;
 pub mod v774_shell;
 #[cfg(feature = "dev")]
 pub mod v774_shots;

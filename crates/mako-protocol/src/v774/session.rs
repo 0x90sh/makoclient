@@ -76,6 +76,10 @@ pub trait ConfigPackHandler: Send + Sync {
     fn push(&self, pack: clientbound::AddResourcePack, replies: PackReplies);
     /// The server removed one pack, or all of them (`None`).
     fn pop(&self, uuid: Option<u128>);
+    /// A reason to leave the server now (the player refused a pack the server requires).
+    fn disconnect(&self) -> Option<String> {
+        None
+    }
 }
 
 /// The configuration-state pack handler of a connection, if the caller has one.
@@ -1013,7 +1017,11 @@ fn configuration_loop(session: &mut ConfiguredSession, options: &ConnectOptions)
         if started.elapsed() > CONFIGURATION_DEADLINE {
             return Err(Error::ConfigurationTooLong);
         }
-        let payload = io.codec.read_frame(&mut io.reader)?;
+        let read = io.codec.read_frame(&mut io.reader);
+        if let Some(reason) = options.packs.0.as_ref().and_then(|handler| handler.disconnect()) {
+            return Err(Error::LoginDisconnected(reason));
+        }
+        let payload = read?;
         match clientbound::decode(&payload)? {
             ConfigPacket::FinishConfiguration => {
                 status::send(

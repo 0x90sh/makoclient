@@ -37,9 +37,21 @@
   "press": 1
  },
  {
+  "name": "forced_bad_hash",
+  "hash": "bad",
+  "forced": true,
+  "press": 0
+ },
+ {
   "name": "no_hash",
   "hash": "none",
   "press": 0,
   "pop": "one"
+ },
+ {
+  "name": "forced_invalid_url",
+  "url": "bad",
+  "forced": true,
+  "press": 0
  }
 ]

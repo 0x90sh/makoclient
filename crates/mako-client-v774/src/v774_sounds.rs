@@ -42,6 +42,11 @@ pub struct Sounds {
 
 impl Sounds {
     pub fn start() -> Self {
+        Self::start_with(Vec::new())
+    }
+
+    /// Starts the engine with the resource pack stack on top of the game's sounds.
+    pub fn start_with(packs: Vec<mako_assets::ResourcePack>) -> Self {
         let volumes = Arc::new(Volumes::default());
         let mut events = SoundEventRegistry::empty();
         let audio = match MinecraftDir::locate() {
@@ -56,16 +61,7 @@ impl Sounds {
                         "sound events: no registries report for {VERSION_ID}, registry sound ids stay silent"
                     ),
                 }
-                match dir
-                    .asset_index_for_version(VERSION_ID)
-                    .and_then(|index| dir.asset_store(&index))
-                {
-                    Ok(store) => Audio::start(store, volumes.clone()),
-                    Err(error) => {
-                        log::warn!("1.21.11 sound is off: {error:#}");
-                        Audio::silent(volumes.clone())
-                    }
-                }
+                Self::engine(&dir, packs, &volumes)
             }
             Err(error) => {
                 log::warn!("1.21.11 sound is off: {error:#}");
@@ -79,6 +75,32 @@ impl Sounds {
             volumes,
             voice: 1.0,
             ui: 1.0,
+        }
+    }
+
+    fn engine(
+        dir: &MinecraftDir,
+        packs: Vec<mako_assets::ResourcePack>,
+        volumes: &Arc<Volumes>,
+    ) -> Audio {
+        match dir
+            .asset_index_for_version(VERSION_ID)
+            .and_then(|index| dir.asset_store(&index))
+        {
+            Ok(store) => Audio::start(store.with_packs(packs), volumes.clone()),
+            Err(error) => {
+                log::warn!("1.21.11 sound is off: {error:#}");
+                Audio::silent(volumes.clone())
+            }
+        }
+    }
+
+    /// Rebuilds the sound engine from the game's sounds and this resource pack stack, keeping
+    /// the volumes.
+    pub fn reload(&mut self, packs: Vec<mako_assets::ResourcePack>) {
+        match MinecraftDir::locate() {
+            Ok(dir) => self.audio = Self::engine(&dir, packs, &self.volumes),
+            Err(error) => log::warn!("1.21.11 sound stays as it was: {error:#}"),
         }
     }
 
