@@ -1163,7 +1163,7 @@ impl ChatOverlay {
             Some(ClickEvent::OpenUrl(url)) => {
                 log::warn!("refusing to open {}", mako_auth::redact(url));
             }
-            None => {}
+            Some(ClickEvent::ChangePage(_)) | None => {}
         }
         outcome
     }
