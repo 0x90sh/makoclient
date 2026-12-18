@@ -3,6 +3,8 @@ package eu.makoclient.oracle;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.mojang.authlib.GameProfile;
+import eu.makoclient.oracle.mixin.GameRendererAccessor;
+import eu.makoclient.oracle.mixin.ItemInHandRendererAccessor;
 import eu.makoclient.oracle.mixin.LocalPlayerAccessor;
 import eu.makoclient.oracle.mixin.MinecraftAccessor;
 import eu.makoclient.oracle.mixin.MultiPlayerGameModeAccessor;
@@ -1785,6 +1787,9 @@ public final class Oracle {
 			s.put("hurt_dir", Integer.toHexString(Float.floatToRawIntBits(p.getHurtDir())));
 			s.put("hurt_health", Integer.toHexString(Float.floatToRawIntBits(p.getHealth())));
 		}
+		if (scenario.hand) {
+			s.put("hand", handState(p));
+		}
 		if (scenario.particles) {
 			s.put("particles", String.valueOf(Minecraft.getInstance().particleEngine.countParticles()));
 		}
@@ -1828,6 +1833,52 @@ public final class Oracle {
 			s.put("health", p.getHealth());
 		}
 		return s;
+	}
+
+	/** The first-person hand: heights of both hands, the drawn items and the lagging view angles. */
+	private static Map<String, Object> handState(LocalPlayer p) {
+		Minecraft mc = Minecraft.getInstance();
+		ItemInHandRendererAccessor hands = (ItemInHandRendererAccessor) ((GameRendererAccessor) mc.gameRenderer).makoHandRenderer();
+		LocalPlayerAccessor bob = (LocalPlayerAccessor) p;
+		Map<String, Object> h = new LinkedHashMap<>();
+		h.put("main_o", floatBits(hands.makoMainHeightO()));
+		h.put("main", floatBits(hands.makoMainHeight()));
+		h.put("off_o", floatBits(hands.makoOffHeightO()));
+		h.put("off", floatBits(hands.makoOffHeight()));
+		ItemStack main = hands.makoMainItem();
+		ItemStack off = hands.makoOffItem();
+		h.put("main_item", main.isEmpty() ? null : itemId(main.getItem()) + "*" + main.getCount());
+		h.put("off_item", off.isEmpty() ? null : itemId(off.getItem()) + "*" + off.getCount());
+		h.put("x_bob_o", floatBits(bob.makoXBobO()));
+		h.put("x_bob", floatBits(bob.makoXBob()));
+		h.put("y_bob_o", floatBits(bob.makoYBobO()));
+		h.put("y_bob", floatBits(bob.makoYBob()));
+		ItemStack held = p.getMainHandItem();
+		h.put("held_item", held.isEmpty() ? null : itemId(held.getItem()) + "*" + held.getCount());
+		h.put("held_damage", held.isEmpty() ? 0 : held.getDamageValue());
+		ItemStack offHeld = p.getOffhandItem();
+		h.put("off_held_item", offHeld.isEmpty() ? null : itemId(offHeld.getItem()) + "*" + offHeld.getCount());
+		h.put("held_fp", fingerprint(held));
+		h.put("off_held_fp", fingerprint(offHeld));
+		h.put("main_fp", fingerprint(main));
+		h.put("off_fp", fingerprint(off));
+		return h;
+	}
+
+	/** The component patch without the durability damage, to tell stacks apart the way the hand does. */
+	private static String fingerprint(ItemStack stack) {
+		if (stack.isEmpty()) {
+			return "";
+		}
+		ItemStack copy = stack.copy();
+		if (copy.isDamageableItem()) {
+			copy.setDamageValue(0);
+		}
+		return copy.getComponentsPatch().toString();
+	}
+
+	private static String floatBits(float value) {
+		return Integer.toHexString(Float.floatToRawIntBits(value));
 	}
 
 	private static String bits(double value) {

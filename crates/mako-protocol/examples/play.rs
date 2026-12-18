@@ -186,7 +186,14 @@ fn main() -> ExitCode {
                 | PlayEvent::RecipeBookAdd(_)
                 | PlayEvent::RecipeBookRemove(_)
                 | PlayEvent::RecipeBookSettings(_)
-                | PlayEvent::PlaceGhostRecipe(_),
+                | PlayEvent::PlaceGhostRecipe(_)
+                | PlayEvent::OpenSignEditor(_)
+                | PlayEvent::OpenBook(_)
+                | PlayEvent::ShowDialog(_)
+                | PlayEvent::ClearDialog
+                | PlayEvent::ServerLinks(_)
+                | PlayEvent::SelectAdvancementsTab(_)
+                | PlayEvent::UpdateAdvancements(_),
             ) => {}
             Ok(PlayEvent::Other(id)) => *other.entry(id).or_default() += 1,
             Err(e) => {

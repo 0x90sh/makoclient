@@ -21,6 +21,8 @@ pub enum ClickEvent {
     RunCommand(String),
     SuggestCommand(String),
     CopyToClipboard(String),
+    /// Written books only: jump to this page (1 is the first).
+    ChangePage(i32),
 }
 
 /// A tooltip, already translated and split into lines.
@@ -61,6 +63,14 @@ fn click_event(tag: &Nbt) -> Option<ClickEvent> {
             string_field(event, &["command", "value"]).map(ClickEvent::SuggestCommand)
         }
         "copy_to_clipboard" => string_field(event, &["value"]).map(ClickEvent::CopyToClipboard),
+        "change_page" => match field(event, &["page", "value"])? {
+            Nbt::Int(page) => Some(*page),
+            Nbt::Short(page) => Some(i32::from(*page)),
+            Nbt::Byte(page) => Some(i32::from(*page)),
+            Nbt::String(page) => page.parse().ok(),
+            _ => None,
+        }
+        .map(ClickEvent::ChangePage),
         _ => None,
     }
 }
@@ -296,6 +306,7 @@ mod tests {
                 | ClickEvent::RunCommand(v)
                 | ClickEvent::SuggestCommand(v)
                 | ClickEvent::CopyToClipboard(v) => v.as_str(),
+                ClickEvent::ChangePage(_) => unreachable!(),
             };
             let component = compound(vec![
                 ("text", text("x")),
@@ -310,7 +321,7 @@ mod tests {
 
     #[test]
     fn unsupported_click_actions_and_missing_fields_are_dropped() {
-        for action in ["change_page", "show_dialog", "custom", "bogus"] {
+        for action in ["show_dialog", "custom", "bogus"] {
             let component = compound(vec![
                 ("text", text("x")),
                 (

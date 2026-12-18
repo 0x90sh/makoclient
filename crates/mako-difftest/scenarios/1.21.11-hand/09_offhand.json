@@ -1,0 +1,58 @@
+{
+ "name": "offhand",
+ "hand": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    60
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "hotbar": [
+  {
+   "slot": 0,
+   "item": "minecraft:diamond_sword"
+  }
+ ],
+ "events": [
+  {
+   "tick": 20,
+   "commands": [
+    "item replace entity @p weapon.offhand with minecraft:shield"
+   ]
+  },
+  {
+   "tick": 40,
+   "commands": [
+    "item replace entity @p weapon.offhand with minecraft:totem_of_undying"
+   ]
+  },
+  {
+   "tick": 60,
+   "commands": [
+    "item replace entity @p weapon.offhand with minecraft:air"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 80,
+   "keys": ""
+  }
+ ]
+}

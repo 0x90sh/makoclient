@@ -15,7 +15,9 @@ pub use mako_client_base::{
     ui_style, unicode_font, v774_settings, visual, vitals, wheel, widgets,
 };
 
+pub mod v774_advancements;
 pub mod v774_bob;
+pub mod v774_book;
 pub mod v774_chat;
 pub mod v774_chat_events;
 pub mod v774_containers;
@@ -24,10 +26,12 @@ pub mod v774_crafting;
 pub mod v774_creative;
 pub mod v774_death;
 pub mod v774_debug;
+pub mod v774_dialog;
 pub mod v774_effect_colors;
 pub mod v774_effects;
 pub mod v774_game;
 pub mod v774_hand;
+pub mod v774_hand_motion;
 pub mod v774_host;
 pub mod v774_hud;
 pub mod v774_hud_mods;
@@ -49,6 +53,7 @@ pub mod v774_player;
 pub mod v774_recipe_book;
 pub mod v774_server_hud;
 pub mod v774_server_packs;
+pub mod v774_server_screens;
 pub mod v774_shell;
 #[cfg(feature = "dev")]
 pub mod v774_shots;
