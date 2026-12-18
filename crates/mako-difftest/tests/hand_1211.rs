@@ -58,11 +58,16 @@ impl Ids {
     }
 
     /// `minecraft:stone*5` with its component fingerprint and damage.
-    fn slot(&mut self, stack: Option<&str>, fingerprint: Option<&str>, damage: i64) -> Slot {
+    fn slot(
+        &mut self,
+        stack: Option<&str>,
+        fingerprint: Option<&str>,
+        damage: i64,
+    ) -> Result<Slot> {
         let Some(stack) = stack else {
-            return Slot::empty();
+            return Ok(Slot::empty());
         };
-        let (name, count) = stack.split_once('*').expect("name*count");
+        let (name, count) = stack.split_once('*').ok_or("name*count")?;
         let mut added = Vec::new();
         if damage > 0 {
             added.push(DataComponent::Damage(damage as i32));
@@ -70,12 +75,12 @@ impl Ids {
         if let Some(fp) = fingerprint.filter(|fp| !fp.is_empty() && *fp != "{}") {
             added.push(DataComponent::ItemModel(fp.to_string()));
         }
-        Slot {
-            count: count.parse().expect("count"),
+        Ok(Slot {
+            count: count.parse()?,
             item_id: self.id(name),
             added,
             removed: Vec::new(),
-        }
+        })
     }
 
     fn label(&self, slot: &Slot) -> Option<String> {
@@ -117,8 +122,8 @@ fn replay(name: &str) -> Result {
             text(hand, "held_item"),
             text(hand, "held_fp"),
             hand["held_damage"].as_i64().unwrap_or(0),
-        );
-        let off = ids.slot(text(hand, "off_held_item"), text(hand, "off_held_fp"), 0);
+        )?;
+        let off = ids.slot(text(hand, "off_held_item"), text(hand, "off_held_fp"), 0)?;
         Ok((main, off, text(hand, "held_item").map(str::to_string), 0))
     };
     for (index, tick) in ticks.iter().enumerate() {
