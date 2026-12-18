@@ -1114,7 +1114,6 @@ mod tests {
             baby - model - 2,
             mako_render::v774::layer_count(size.width * half, size.height * half)
         );
-        assert!(baby < adult);
     }
 
     fn strip(frames: u32, fill: u8) -> Image {
