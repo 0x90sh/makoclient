@@ -154,6 +154,16 @@ static SKELETON_PARTS: [MobPart; 6] = [
     part("left_leg", &SKELETON_LEG_L, [2.0, 12.0, 0.0]).limb(PI, LEG_SWING),
 ];
 
+/// Skeletons with nothing in the hand let the arms swing like a player's.
+static WITHER_PARTS: [MobPart; 6] = [
+    part("head", &ZOMBIE_HEAD, [0.0, 0.0, 0.0]).look(),
+    part("body", &[ZOMBIE_BODY], [0.0, 0.0, 0.0]),
+    part("right_arm", &SKELETON_ARM, [-5.0, 2.0, 0.0]).arm(PI),
+    part("left_arm", &SKELETON_ARM_L, [5.0, 2.0, 0.0]).arm(0.0),
+    part("right_leg", &SKELETON_LEG, [-2.0, 12.0, 0.0]).limb(0.0, LEG_SWING),
+    part("left_leg", &SKELETON_LEG_L, [2.0, 12.0, 0.0]).limb(PI, LEG_SWING),
+];
+
 const CREEPER_LEG: [Cube; 1] = [c([0.0, 16.0], [-2.0, 0.0, -2.0], [4.0, 6.0, 4.0])];
 
 static CREEPER_PARTS: [MobPart; 6] = [
@@ -424,7 +434,7 @@ static PLAYER_PARTS: [MobPart; 6] = [
     part("left_leg", &PLAYER_LEG_L, [1.9, 12.0, 0.0]).limb(PI, LEG_SWING),
 ];
 
-pub const MOB_MODELS: [MobModel; 14] = [
+pub const MOB_MODELS: [MobModel; 16] = [
     model(
         "minecraft:zombie",
         "assets/minecraft/textures/entity/zombie/zombie.png",
@@ -516,6 +526,20 @@ pub const MOB_MODELS: [MobModel; 14] = [
         [128, 128],
         1.0,
         &GOLEM_PARTS,
+    ),
+    model(
+        "minecraft:husk",
+        "assets/minecraft/textures/entity/zombie/husk.png",
+        [64, 64],
+        1.0625,
+        &ZOMBIE_PARTS,
+    ),
+    model(
+        "minecraft:wither_skeleton",
+        "assets/minecraft/textures/entity/skeleton/wither_skeleton.png",
+        [64, 32],
+        1.2,
+        &WITHER_PARTS,
     ),
     model(
         "minecraft:player",
