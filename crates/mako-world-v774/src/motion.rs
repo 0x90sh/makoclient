@@ -521,7 +521,11 @@ mod tests {
         advance_ticks(&mut motions, &store, 1);
         assert!((lean(&motions) - 0.09).abs() < 1e-6);
         advance_ticks(&mut motions, &store, 10);
-        assert!((lean(&motions) - 0.99).abs() < 1e-5, "11 ticks: {}", lean(&motions));
+        assert!(
+            (lean(&motions) - 0.99).abs() < 1e-5,
+            "11 ticks: {}",
+            lean(&motions)
+        );
         advance_ticks(&mut motions, &store, 1);
         assert_eq!(lean(&motions), 1.0);
         // Another pose takes it back down at the same pace.
