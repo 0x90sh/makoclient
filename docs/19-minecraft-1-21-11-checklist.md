@@ -12,17 +12,17 @@ First filled in on 2026-12-10 from main at #229.
 
 | Area | 1.8.9 | 1.21.11 |
 | --- | --- | --- |
-| 1. Movement and physics | 96 % | 76 % |
+| 1. Movement and physics | 96 % | 79 % |
 | 2. Combat | 86 % | 75 % |
 | 3. World and blocks | 73 % | 65 % |
 | 4. Entities | 97 % | 61 % |
 | 5. Inventory and items | 82 % | 70 % |
 | 6. HUD | 85 % | 73 % |
 | 7. Screens and menus | 76 % | 71 % |
-| 8. Sound | 93 % | 64 % |
-| 9. Network and protocol | 88 % | 61 % |
+| 8. Sound | 93 % | 71 % |
+| 9. Network and protocol | 88 % | 77 % |
 | 10. Client basics | 86 % | 79 % |
-| **All** | **83 %** | **70 %** |
+| **All** | **83 %** | **72 %** |
 
 Update the score when a row changes.
 
@@ -45,7 +45,7 @@ Update the score when a row changes.
 | Entity pushing (players, mobs, boats, minecarts; team collision rules; spectators and riders are not pushed; baby and `scale` sizes not yet) | ✅ | trace (`1.21.11-push`) | |
 | **1.9+** Swimming, crawling and the shrunken hitbox (swim start and stop, sprint-swim speed and steering, sneak dive, ledge hop, shallow water drops sprint, crawl under a one-block gap, forced crouch under 1.5, crawl slowdown; flowing water heights and currents (sloped flow, against the flow, falling water, jumping in a current), bubble columns up and down) | ✅ | trace (`1.21.11-swim`, 26 scenarios; `1.21.11-swim-more`, 8 bubble column scenarios; `1.21.11-flow`, 9 flowing water scenarios); Grim routes `bubble-column`, `water-current` | |
 | **1.9+** Remote players' swim lean and the camera's eye height easing between poses (drawing, not physics; no trace yet) | ⬜ | | |
-| **1.9+** Elytra gliding and firework boost (start, glide physics, rockets, water, ladder, walls, landing; creative flight glide and vines not checked) | 🟡 | trace (`1.21.11-elytra`, 11 scenarios) | |
+| **1.9+** Elytra gliding and firework boost (start, glide physics, rockets, water, ladder, walls, landing, creative flight glide and double-tap toggle, vines) | ✅ | trace (`1.21.11-elytra`, 11 scenarios; `1.21.11-elytra-more`, 7 scenarios) | |
 | **1.9+** Riptide trident (launch in water, hop, spin attack pose and hit check; launch and start in the rain: the use rules take the wet flag the real client recorded, so the rain, the roof and the tick the rain starts are pinned; the game's own rain test, `Weather::rains_on`, is checked by its unit tests only) | ✅ | trace (`1.21.11-riptide`, 12 scenarios; `1.21.11-riptide-rain`, 14 scenarios: rain ramp, roof, start edge at ticks 19, 20 and 21, rain stopping) | |
 
 ## 2. Combat
@@ -101,7 +101,7 @@ Update the score when a row changes.
 | First person hand and held item | ✅ | | |
 | Fire on burning entities (flame layers from the hitbox, lit model, alternating fire textures, immune types skipped; not yet: invisible or baby entities, third-person view) and the first-person fire overlay (burning flag from the server, fire resistance does not hide it, F1 does not hide it, animation timing from the pack) | 🟡 | unit tests (layer maths, overlay flag) | |
 | View bobbing (walk phase, amount easing, hand and camera, option off); not yet: equip dip, eat and block poses, hand sway | 🟡 | unit tests (phase, amount, peak offsets) | |
-| Mob models | 🟡 | visual: oracle scenario 12 (run 49911160568, our side with lavapipe), 20 mobs in four frames. Region diff 6.1 to 8.3 % mean, 11.5 to 15.7 % pixels off. Drawn and close: pig, spider, creeper, enderman, sheep, cow, chicken, witch. Wrong: villager (no profession or biome clothes), iron golem (arms and pose), chicken legs. Entities now have round ground shadows (0.65 strength, radius by type). Missing: wither skeleton, husk, slime, armour stand, mannequin (no model yet), so armour on mobs and players is not compared | |
+| Mob models | 🟡 | visual: oracle scenario 12 (run 49911160568, our side with lavapipe on LXC 110), 19 entities across four frames (`mobs-a`..`mobs-d`): region diff 2.81 to 3.29 % mean, 2.70 to 3.39 % pixels off (down from 4.92 to 7.71 % / 7.23 to 13.24 %, vs ~3.2 % empty stone/sky baseline). Per-mob crops: `armour stand` 1.69 / 1.29 %, `villager` 1.89 / 2.42 %, `creeper` 2.15 / 3.37 %, `witch` 2.33 / 2.36 %, `pig` 2.59 / 3.95 %, `slime` 2.76 / 8.69 %, `iron golem` 2.85 / 2.34 %, `baby husk` 2.88 / 5.00 %, `wither skeleton` 3.07 / 2.63 %, `spider` 3.59 / 8.65 %, `sheep` 3.59 / 2.61 %, `husk` 3.72 / 4.79 %, `cow` 3.86 / 7.53 %, `chicken` 4.68 / 8.77 %, `enderman` 5.66 / 5.96 %. Implemented: `zombie`, `skeleton`, `wither_skeleton`, `husk`, `creeper`, `spider`, `enderman` (with inner jaw), `witch`, `pig`, `cow`, `sheep` (with wool overlay), `chicken` (NoCull entity pass shows legs/feet), `wolf`, `villager` (`VillagerData` type/profession/level layers), `iron_golem`, `slime` (opaque inner + translucent outer pass scaled by `Size`), `armor_stand` (base plate, sticks, optional arms, poses, armour, held items), `mannequin` (player model/skin, `ResolvableProfile`, crouch), `player`, baby scaling (`Biped`, `Quad`, `Chicken`, `Whole`), and round ground shadows (0.65 strength, radius by type and baby/slime size). Not yet: spider/enderman glowing eyes, remaining 1.21.11 mob types | |
 | Objects: dropped items, XP orbs, arrows, item frames, paintings | 🟡 | | |
 | Entity metadata parsed into per-entity state | 🟡 | | |
 | Arm swing and hurt flash on others | 🟡 | | |
@@ -112,14 +112,14 @@ Update the score when a row changes.
 | --- | --- | --- | --- |
 | Slot and data component decoding (37 stacks with 25+ component kinds and every slot packet of the inventory traces decode and re-encode byte for byte; click hashes for enchantments, damage, names, unbreakable) | ✅ | trace | |
 | Hotbar selection and held item packet | ✅ | | |
-| Item rendering in GUI (special models such as chests and beds are coloured squares) | 🟡 | | |
+| Item rendering in GUI (flat items from `layerN`, block/item models with `display.gui` and a depth buffer, and chests, beds and shulker boxes from their 64x64 entity textures; banners, shields, skulls and animated compass/clock still fall back to base textures or the first frame; `27_screen_items` compared side by side against oracle run 49925550104, rendered with lavapipe on LXC 110: inventory panel 6.65 % mean difference, 18.22 % of pixels differ, including the missing player preview box) | 🟡 | visual | |
 | Player inventory screen (armour, off hand, 2x2 crafting; clicks settled by `1.21.11-inventory` traces, drawing compared side by side with `tools/oracle-compare.py` at 854x480, GUI scale 2: panel 2.85 % mean difference, 7.4 % of pixels differ, mostly the player model in the preview box, which is not drawn yet; armour and off hand slots with their empty-slot icons are drawn) | ✅ | trace | |
 | Containers: chest, ender chest, hopper, furnace, anvil, enchanting, brewing, smithing (all 1.21.11 menu layouts drawn from the player's jar; villager and trader trading: trade list, scroll, select-trade and result clicks packet for packet with `1.21.11-trading`, drawn from the villager sheet (cropped to 276x166 in the atlas), trade buttons, arrows, scroller, "Trades" and "Farmer - Master" labels; compared side by side: 0.49 % mean difference, 0.96 % of pixels differ; with the level bar (Apprentice, 30 xp) and two discounted trades (struck-through old count, new count beside it) 0.47 % / 0.89 %; lectern: page and take-book buttons send the same container button packets as the real client (`1.21.11-lectern`), the book sheet, page buttons and Done / Take Book buttons are drawn, compared side by side: 0.91 % mean difference, 0.79 % of pixels differ; chest and furnace compared: 0.21 % / 0.68 % mean difference, 0.65 % / 1.59 % of pixels differ; loom patterns and map previews missing; singleplayer chests and barrels) | 🟡 | | |
 | Click modes (pick up, place, shift-click, number keys, off hand key, drop, drag left and right, double click; player inventory, chest, hopper, dispenser, crafting table, anvil, furnace, enchanting table, brewing stand and smithing table, packet for packet with `1.21.11-inventory`; slot rules checked against what the real client's slots accept for every item; loom clicks wait for the server because its result banner is not predicted) | ✅ | trace | |
 | Crafting (2x2 and table; shaped, mirrored, shapeless, transmute; result click, shift-click maximum, bucket remainders; special recipes and decorated pots missing) | 🟡 | unit test | |
 | Recipe book (crafting book on the inventory and table screens: toggle, category tabs, craftable filter, search, pages, place and shift-place, ghost; vanilla sheet and sprites; no furnace books or unlock rules) | 🟡 | unit test | |
 | Item tooltips (shown on hover in the inventory and container screens: name in rarity colour, enchantments in the server's `tooltip_order`, stored enchantments, lore, unbreakable; lines checked as an ordered subsequence of the real client's lines for 37 stacks in `1.21.11-components`; attributes, trims, fireworks, potions, books, banners, beehive and other component lines missing) | 🟡 | trace | |
-| Creative inventory (the ten vanilla item tabs with the real client's item lists and order, from the `1.21.11-creative` oracle dump, plus search; drawn from the creative panel and tab sprites, geometry matches the real client to the pixel, compared side by side: 7.6 % mean difference, 22 % of pixels differ, mostly flat items drawn as cubes (carpets), chest icons and the animated compass; the saved hotbars and survival inventory tabs only draw, no operator tab; variants such as potions and enchanted books listed once without their components) | 🟡 | trace | |
+| Creative inventory (the ten vanilla item tabs with the real client's item lists and order, from the `1.21.11-creative` oracle dump, plus search; drawn from the creative panel and tab sprites, geometry matches the real client to the pixel, compared side by side against oracle run 49925550104 (`23_screen_creative`, rendered with lavapipe on LXC 110): 5.49 % mean difference, 15.52 % of pixels differ, down from 7.6 % / 22 % now that carpets and chests render from their models; remaining differences are mostly the animated compass and minor edge shading; the saved hotbars and survival inventory tabs only draw, no operator tab; variants such as potions and enchanted books listed once without their components) | 🟡 | trace, visual | |
 
 ## 6. HUD (in game)
 
@@ -171,9 +171,9 @@ Update the score when a row changes.
 | --- | --- | --- | --- |
 | Sound engine (shared `mako-audio`) | ✅ | | |
 | Sounds from the 1.21.11 asset index and `sounds.json` | ✅ | | |
-| Own player: steps, jump, fall (steps, swim, splash, fall thuds, crystal chime; no jump sound; not yet compared with the real client) | 🟡 | | |
-| Block break and place sounds (per-block sound group table; own break, mining tap and place sounds; not yet compared with the real client) | 🟡 | | |
-| Positional audio (per-entry attenuation distance is ignored) | 🟡 | | |
+| Own player: steps, fall thuds, crystal chime, eating, drinking and own hurt grunt match vanilla traces; swim and splash are unit-tested only (not yet trace-compared); no jump sound | 🟡 | trace (`1.21.11-sound`: `footsteps_match_vanilla_1_21_11`, `landings_match_vanilla_1_21_11`, `eating_and_drinking_match_vanilla_1_21_11`, `hurt_sound_follows_damage_events_in_vanilla_1_21_11`) | |
+| Block break and place sounds (per-block sound group table for all vanilla blocks; own break, mining tap every 4 ticks and place sounds) | ✅ | trace (`1.21.11-sound`: `every_block_sound_group_matches_vanilla_1_21_11`, `mining_taps_and_breaks_match_vanilla_1_21_11`, `placing_blocks_matches_vanilla_1_21_11`) | |
+| Positional audio (server `Sound` packet event, category, volume, pitch and position match vanilla; per-entry attenuation distance is ignored) | 🟡 | trace (`1.21.11-sound`: `server_sound_packets_play_as_in_vanilla_1_21_11`) | |
 | World events (level event sounds, dispenser and spawner smoke, portal, global events, delayed sounds, jukebox records with the now-playing text; doors are plain sound packets; not drawn yet: composter, bone meal, potion, eye of ender, sculk, trial spawner and vault particles; not yet compared with the real client) | 🟡 | | |
 | Music (tick timers with the frequency option, fades, menu, game, creative, underwater, biome, End and dragon tracks, pale garden silence, toast; biome table is built in, not read from the registry; toast has no icon; not yet compared with the real client) | 🟡 | | |
 
@@ -185,11 +185,13 @@ Update the score when a row changes.
 | Online mode: Microsoft login, encryption, session join | ✅ | | |
 | Every protocol 774 play packet id decodes (many are still skipped by id) | 🟡 | | |
 | Signed chat: certificates, signed messages and commands, chat session | ✅ | | |
-| Plugin channels and brand | 🟡 | | |
+| Client brand and what the client sends in configuration and play: `minecraft:brand` is the string `vanilla` (was `mako`), sent right after Login Acknowledged and before Client Information, no `minecraft:register` or other custom payload from the client unless a Mako server asks for it; the server's brand is read | ✅ | server: `brand` route on the real Paper + Grim 1.21.11 server, Grim's `/grim profile` shows `Client Brand: vanilla` (CI `grim-1211`, `# expect-log:` line); order matches the real client's login/configuration traffic recorded by oracle-1211 (`join.json`, PR #473); unit test in `session.rs` for the wire bytes | |
+| Server custom payloads: `minecraft:register`/`unregister` and unknown channels in configuration and play (vanilla ignores them; the Mako control channel answers) | 🟡 | | Gap: no real-client or real-server run sends the client a custom payload; unknown channels are ignored by unit tests and the wiki description only |
 | Server resource packs (push and pop, consent prompt) | ⬜ | | |
 | Mako server control channel (`mako:control`, `minecraft:register`; reset on a proxy server switch) | ✅ | unit test | |
-| Respawn and dimension change | 🟡 | | |
-| Real client packet capture to check packet order | ⬜ | | |
+| Respawn and dimension change on a real server: Respawn with the data-kept flags (`0x03` on `/execute in ... run tp` between overworld, Nether and End and back, `0x00` after death), world reset for the new dimension type, terrain of the new dimension shown 5 ticks after the Respawn, death respawn through Client Command (a death in the Nether respawns in the overworld) | ✅ | server: `dimension-travel` and `respawn-death` routes on the real Paper + Grim 1.21.11 server; the client log must contain each `respawn: dimension ...` line and `terrain loaded` (`# expect-log:`), Grim raises no flag across 5 dimension changes with a speed effect, sprinting and jumping after each | |
+| Loading terrain screen and the data-kept flags in the windowed client (flags are logged but the local player state is reset on every Respawn; no loading screen is drawn) | 🟡 | | Gap: no real 1.21.11 client trace of a dimension change (the oracle server cannot send a Respawn yet), so the loading screen timing and what vanilla keeps client-side under `0x01`/`0x02` are not compared |
+| Real client packet capture to check packet order (login, configuration, join, teleport echo, and play ticks; plus 22 vanilla codec fixtures) | ✅ | trace (`1.21.11-sound`: `net_1211`) | |
 
 ## 10. Client basics
 

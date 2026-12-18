@@ -1347,6 +1347,14 @@ impl Game {
                 self.restyle();
             }
             PlayEvent::Respawn(respawn) => {
+                log::info!(
+                    "respawn: dimension {} type {} game mode {} kept {:#04x} flat {}",
+                    respawn.spawn.dimension,
+                    respawn.spawn.dimension_type,
+                    respawn.spawn.game_mode,
+                    respawn.copy_metadata,
+                    respawn.spawn.flat
+                );
                 self.dirty.clear();
                 self.particles.clear();
                 self.effects.clear();
@@ -1803,13 +1811,16 @@ impl Game {
         let own = self.local.entity_id();
         match event {
             PlayEvent::HurtAnimation(p) if p.entity_id == own => self.hurt_view.hit(p.yaw),
-            PlayEvent::DamageEvent(p) if p.entity_id == own => match p.source_position {
-                Some(source) => {
-                    self.hurt_view
-                        .hit_from(source, self.local.position(), self.local.yaw());
+            PlayEvent::DamageEvent(p) if p.entity_id == own => {
+                self.sounds.play_hurt(self.local.position());
+                match p.source_position {
+                    Some(source) => {
+                        self.hurt_view
+                            .hit_from(source, self.local.position(), self.local.yaw());
+                    }
+                    None => self.hurt_view.hit(0.0),
                 }
-                None => self.hurt_view.hit(0.0),
-            },
+            }
             PlayEvent::Respawn(_) | PlayEvent::Joined(_) => self.hurt_view.reset(),
             _ => {}
         }

@@ -4,9 +4,12 @@
 It binds 127.0.0.1 only, accepts one client at a time, answers the offline login
 and then sends the recorded Play packets with their original timing.
 
-    python3 tools/replay-server.py FILE [--port 25599] [--fast]
+    python3 tools/replay-server.py FILE [--port 25599] [--fast] [--log-client LOG]
 
 --fast sends every packet at once, without the original waits.
+--log-client LOG writes every Play packet the client sends as one JSON line:
+{"ms": ms since the first Play packet was sent, "id": packet id, "hex": payload hex},
+plus "decoded" for ids 0x03-0x06 (flying, position, look, position and look) and 0x0C (steer).
 Then run: cargo run -p mako-client -- --connect 127.0.0.1:<port>
 
 Not replayed: Keep Alive, Set Compression, Resource Pack Send and Disconnect.
@@ -158,12 +161,62 @@ def offline_uuid(name):
     return str(uuid.UUID(bytes=bytes(digest)))
 
 
-def drain(sock):
+def decode_client(packet_id, body):
     try:
-        while sock.recv(4096):
-            pass
-    except OSError:
+        if packet_id == 0x03:
+            return {"onGround": body[0] == 1}
+        if packet_id == 0x04:
+            x, y, z = struct.unpack_from(">ddd", body, 0)
+            return {"x": round(x, 4), "y": round(y, 4), "z": round(z, 4), "onGround": body[24] == 1}
+        if packet_id == 0x05:
+            yaw, pitch = struct.unpack_from(">ff", body, 0)
+            return {"yaw": round(yaw, 4), "pitch": round(pitch, 4), "onGround": body[8] == 1}
+        if packet_id == 0x06:
+            x, y, z = struct.unpack_from(">ddd", body, 0)
+            yaw, pitch = struct.unpack_from(">ff", body, 24)
+            return {"x": round(x, 4), "y": round(y, 4), "z": round(z, 4),
+                    "yaw": round(yaw, 4), "pitch": round(pitch, 4), "onGround": body[32] == 1}
+        if packet_id == 0x0C:
+            side, forward = struct.unpack_from(">ff", body, 0)
+            return {"side": round(side, 4), "forward": round(forward, 4), "flags": body[8]}
+    except (struct.error, IndexError):
+        return {"error": "short packet"}
+    return None
+
+
+def drain(sock, log_path, clock):
+    """Reads and discards the client's packets; with log_path, logs them as JSON lines."""
+    log = open(log_path, "w", encoding="utf-8") if log_path else None
+    buf = bytearray()
+    try:
+        while True:
+            chunk = sock.recv(65536)
+            if not chunk:
+                break
+            buf += chunk
+            while True:
+                try:
+                    length, pos = parse_varint(buf, 0)
+                except ValueError:
+                    break
+                if len(buf) < pos + length:
+                    break
+                payload = bytes(buf[pos : pos + length])
+                del buf[: pos + length]
+                if log and payload:
+                    ms = round((time.monotonic() - clock[0]) * 1000, 1)
+                    packet_id, body_pos = parse_varint(payload, 0)
+                    record = {"ms": ms, "id": packet_id, "hex": payload[body_pos:].hex()}
+                    decoded = decode_client(packet_id, payload[body_pos:])
+                    if decoded is not None:
+                        record["decoded"] = decoded
+                    log.write(json.dumps(record) + "\n")
+                    log.flush()
+    except (OSError, ValueError):
         pass
+    finally:
+        if log:
+            log.close()
 
 
 def status(sock):
@@ -182,9 +235,10 @@ def status(sock):
             return
 
 
-def play(sock, records, fast):
-    threading.Thread(target=drain, args=(sock,), daemon=True).start()
+def play(sock, records, fast, log_path=None):
     start = time.monotonic()
+    clock = [start]
+    threading.Thread(target=drain, args=(sock, log_path, clock), daemon=True).start()
     sent = 0
     for time_ms, _, payload in records:
         packet_id, _ = parse_varint(payload, 0)
@@ -204,7 +258,7 @@ def play(sock, records, fast):
         time.sleep(5.0)
 
 
-def serve(sock, records, fast):
+def serve(sock, records, fast, log_path=None):
     handshake = read_frame(sock)
     _, pos = parse_varint(handshake, 0)
     _, pos = parse_varint(handshake, pos)
@@ -222,7 +276,7 @@ def serve(sock, records, fast):
     name = login[pos : pos + length].decode("utf-8", "replace")[:16]
     sock.sendall(frame(0x02, string(offline_uuid(name)) + string(name)))
     print(f"{name} joined, replaying", flush=True)
-    play(sock, records, fast)
+    play(sock, records, fast, log_path)
 
 
 def main():
@@ -231,7 +285,10 @@ def main():
     port = 25599
     if "--port" in args:
         port = int(args[args.index("--port") + 1])
-    files = [a for i, a in enumerate(args) if not a.startswith("--") and (i == 0 or args[i - 1] != "--port")]
+    log_path = None
+    if "--log-client" in args:
+        log_path = args[args.index("--log-client") + 1]
+    files = [a for i, a in enumerate(args) if not a.startswith("--") and (i == 0 or args[i - 1] not in ("--port", "--log-client"))]
     if len(files) != 1:
         raise SystemExit(__doc__)
     records = [record for record in load_recording(files[0]) if record[1] == SERVER]
@@ -249,7 +306,7 @@ def main():
         conn, _ = listener.accept()
         conn.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
         try:
-            serve(conn, records, fast)
+            serve(conn, records, fast, log_path)
         except (ConnectionError, OSError, ValueError) as error:
             print(f"connection ended: {error}", flush=True)
         finally:

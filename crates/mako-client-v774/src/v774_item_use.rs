@@ -15,7 +15,16 @@ pub struct HeldUse {
     pub effects: UseEffects,
     /// Ticks of use before the item blocks attacks (`blocks_attacks` block delay).
     pub block_delay: Option<u32>,
+    /// Ticks a consumable takes to finish (`consume_seconds`), 0 for anything else.
+    pub consume_ticks: u32,
+    /// The consumable is drunk, not eaten.
+    pub drink: bool,
 }
+
+/// `minecraft:consumable` without a `consume_seconds` takes 1.6 seconds.
+const DEFAULT_CONSUME_TICKS: u32 = 32;
+/// The use animation ids of eating and drinking in the data component.
+const ANIMATION_DRINK: i32 = 2;
 
 /// The use of an item from its id and default components.
 pub fn default_use(name: &str, components: &Map<String, Value>) -> HeldUse {
@@ -75,10 +84,25 @@ pub fn default_use(name: &str, components: &Map<String, Value>) -> HeldUse {
             .unwrap_or(0.0) as f32;
         (seconds * 20.0).round() as u32
     });
+    let consumable = components.get("minecraft:consumable");
+    let consume_ticks = match (action, consumable) {
+        (UseAction::Consume { .. }, Some(consumable)) => consumable
+            .get("consume_seconds")
+            .and_then(Value::as_f64)
+            .map_or(DEFAULT_CONSUME_TICKS, |seconds| (seconds * 20.0) as u32),
+        (UseAction::Consume { .. }, None) => DEFAULT_CONSUME_TICKS,
+        _ => 0,
+    };
+    let drink = consumable
+        .and_then(|c| c.get("animation"))
+        .and_then(Value::as_str)
+        == Some("drink");
     HeldUse {
         action,
         effects,
         block_delay,
+        consume_ticks,
+        drink,
     }
 }
 
@@ -101,11 +125,15 @@ pub fn patched(mut base: HeldUse, slot: &Slot) -> HeldUse {
                     can_always_eat: food.can_always_eat,
                 };
             }
-            DataComponent::Consumable(_) if base.action == UseAction::None => {
-                base.action = UseAction::Consume {
-                    food: false,
-                    can_always_eat: false,
-                };
+            DataComponent::Consumable(consumable) => {
+                if base.action == UseAction::None {
+                    base.action = UseAction::Consume {
+                        food: false,
+                        can_always_eat: false,
+                    };
+                }
+                base.consume_ticks = (consumable.consume_seconds * 20.0) as u32;
+                base.drink = consumable.animation == ANIMATION_DRINK;
             }
             DataComponent::ChargedProjectiles(list) => {
                 if let UseAction::Crossbow { charged } = &mut base.action {

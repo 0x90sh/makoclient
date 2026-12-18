@@ -38,6 +38,9 @@ loom {
 				vmArg "-Dmako.hand.fast=${project.findProperty('handProbeFast') ?: 'false'}"
 				vmArg "-Dmako.hand.slim=${project.findProperty('handProbeSlim') ?: 'false'}"
 				programArgs "--server", "127.0.0.1", "--port", "${project.handProbePort}", "--width", "1280", "--height", "720"
+			} else if (project.hasProperty("replayPort")) {
+				// Joins a replay server and sends no input at all (an idle player).
+				programArgs "--server", "127.0.0.1", "--port", "${project.replayPort}", "--width", "854", "--height", "480"
 			} else if (project.hasProperty("shotPort")) {
 				if (project.hasProperty("shotDir")) {
 					vmArg "-Dmako.shot.dir=${project.shotDir}"

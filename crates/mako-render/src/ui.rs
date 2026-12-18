@@ -11,14 +11,18 @@ use crate::queue_gate::GatedQueue;
 const ATLAS_SIZE: u32 = 1024;
 const GUI_WIDTH: u32 = mako_assets::GUI_ATLAS_SIZE;
 const GUI_HEIGHT: u32 = mako_assets::GUI_ATLAS_HEIGHT;
+/// The size of the pictures callers hand in (server favicons); they are stored at twice that, see `ICON_CELL`.
 pub const ICON_SIZE: u32 = 64;
+/// One slot of the icon texture. 128 keeps a 128x128 picture (the unknown server and pack icons) sharp, as the real
+/// client draws its texture at full resolution; a 64x64 picture is doubled, which samples the same texels.
+const ICON_CELL: u32 = 128;
 const ICON_COLS: u32 = 8;
-const ICON_ROWS: u32 = 12;
+const ICON_ROWS: u32 = 14;
 pub const ICON_SLOTS: u16 = (ICON_COLS * ICON_ROWS) as u16;
 const CAPE_FACE: (u32, u32) = crate::entities::HD_CAPE_FRONT;
 const CAPE_SLOTS: u32 = crate::entities::HD_CAPES as u32;
 const GLINT_SIZE: u32 = mako_assets::GLINT_SIZE;
-const ICON_SHEET: (u32, u32) = (ICON_COLS * ICON_SIZE, ICON_ROWS * ICON_SIZE);
+const ICON_SHEET: (u32, u32) = (ICON_COLS * ICON_CELL, ICON_ROWS * ICON_CELL);
 const GLYPH_PADDING: u32 = 1;
 const GLYPH_COLUMNS: u32 = GUI_WIDTH / mako_assets::GLYPH_CELL;
 const GLYPH_SLOTS: u32 = GLYPH_COLUMNS * mako_assets::GUI_GLYPH_ROWS;
@@ -580,10 +584,10 @@ impl Ui {
         let slot = u32::from(slot);
         let (sw, sh) = (ICON_SHEET.0 as f32, ICON_SHEET.1 as f32);
         let (u0, v0) = (
-            (slot % ICON_COLS * ICON_SIZE) as f32 / sw,
-            (slot / ICON_COLS * ICON_SIZE) as f32 / sh,
+            (slot % ICON_COLS * ICON_CELL) as f32 / sw,
+            (slot / ICON_COLS * ICON_CELL) as f32 / sh,
         );
-        let (u1, v1) = (u0 + ICON_SIZE as f32 / sw, v0 + ICON_SIZE as f32 / sh);
+        let (u1, v1) = (u0 + ICON_CELL as f32 / sw, v0 + ICON_CELL as f32 / sh);
         for (px, py, u, v) in [
             (x, y, u0, v0),
             (x + w, y, u1, v0),
@@ -624,10 +628,10 @@ impl Ui {
         let slot = u32::from(slot);
         let (sw, sh) = (ICON_SHEET.0 as f32, ICON_SHEET.1 as f32);
         let (u0, v0) = (
-            (slot % ICON_COLS * ICON_SIZE) as f32 / sw,
-            (slot / ICON_COLS * ICON_SIZE) as f32 / sh,
+            (slot % ICON_COLS * ICON_CELL) as f32 / sw,
+            (slot / ICON_COLS * ICON_CELL) as f32 / sh,
         );
-        let (u1, v1) = (u0 + ICON_SIZE as f32 / sw, v0 + ICON_SIZE as f32 / sh);
+        let (u1, v1) = (u0 + ICON_CELL as f32 / sw, v0 + ICON_CELL as f32 / sh);
         for (px, py, u, v) in [
             (x, y, u0, v0),
             (x + w, y, u1, v0),
@@ -1747,7 +1751,14 @@ impl UiRenderer {
     }
 
     pub fn set_icon(&self, queue: &GatedQueue, slot: u16, rgba: &[u8]) -> bool {
-        if slot >= ICON_SLOTS || rgba.len() != (ICON_SIZE * ICON_SIZE * 4) as usize {
+        let doubled;
+        let rgba = if rgba.len() == (ICON_SIZE * ICON_SIZE * 4) as usize {
+            doubled = double_icon(rgba);
+            &doubled[..]
+        } else {
+            rgba
+        };
+        if slot >= ICON_SLOTS || rgba.len() != (ICON_CELL * ICON_CELL * 4) as usize {
             return false;
         }
         let slot = u32::from(slot);
@@ -1756,8 +1767,8 @@ impl UiRenderer {
                 texture: &self.icons,
                 mip_level: 0,
                 origin: wgpu::Origin3d {
-                    x: slot % ICON_COLS * ICON_SIZE,
-                    y: slot / ICON_COLS * ICON_SIZE,
+                    x: slot % ICON_COLS * ICON_CELL,
+                    y: slot / ICON_COLS * ICON_CELL,
                     z: 0,
                 },
                 aspect: wgpu::TextureAspect::All,
@@ -1765,12 +1776,12 @@ impl UiRenderer {
             rgba,
             wgpu::TexelCopyBufferLayout {
                 offset: 0,
-                bytes_per_row: Some(ICON_SIZE * 4),
-                rows_per_image: Some(ICON_SIZE),
+                bytes_per_row: Some(ICON_CELL * 4),
+                rows_per_image: Some(ICON_CELL),
             },
             wgpu::Extent3d {
-                width: ICON_SIZE,
-                height: ICON_SIZE,
+                width: ICON_CELL,
+                height: ICON_CELL,
                 depth_or_array_layers: 1,
             },
         );
@@ -1931,6 +1942,19 @@ impl UiRenderer {
         );
         pass.draw_indexed(range, 0, 0..1);
     }
+}
+
+/// A 64x64 picture as 128x128, every texel four times.
+fn double_icon(rgba: &[u8]) -> Vec<u8> {
+    let side = ICON_SIZE as usize;
+    let mut out = Vec::with_capacity(rgba.len() * 4);
+    for y in 0..side * 2 {
+        for x in 0..side * 2 {
+            let from = ((y / 2) * side + x / 2) * 4;
+            out.extend_from_slice(&rgba[from..from + 4]);
+        }
+    }
+    out
 }
 
 #[cfg(test)]

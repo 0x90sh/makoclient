@@ -13,8 +13,9 @@ pub use entities::{
 pub use flames::{FLAME_TEX_SIZE, fire_immune, flame_quads, layer_count};
 pub use mesher::{MesherV774, mesh_column, tint_rgb};
 pub use mob_models::{
-    ARMOUR_TEX_SIZE, ArmourPiece, MAX_PARTS, MOB_MODELS, MobModel, MobPart, MobPose, MobQuad,
-    PartAnim, build_quads, mob_model,
+    ARMOUR_TEX_SIZE, ArmourPiece, Baby, DEFAULT_STAND_POSES, MAX_PARTS, MOB_MODELS, MobModel,
+    MobPart, MobPose, MobQuad, PartAnim, VILLAGER_TEX_SIZE, build_quads, mob_model,
+    villager_layer_quads,
 };
 pub use models::{MAX_V774_TILES, ModelSetV774, TintKind, V774Model, V774Quad};
 pub use projectiles::{

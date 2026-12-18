@@ -80,6 +80,8 @@ struct Bot {
     use_down: bool,
     ready_ticks: u32,
     chunks: usize,
+    /// Ticks since the last Respawn while the column under the player is still missing.
+    terrain_wait: Option<u32>,
     trace: bool,
 }
 
@@ -144,6 +146,15 @@ impl Bot {
                     .join(login.entity_id, login.spawn.game_mode, login.hardcore);
             }
             PlayEvent::Respawn(respawn) => {
+                log::info!(
+                    "respawn: dimension {} type {} game mode {} kept {:#04x} flat {}",
+                    respawn.spawn.dimension,
+                    respawn.spawn.dimension_type,
+                    respawn.spawn.game_mode,
+                    respawn.copy_metadata,
+                    respawn.spawn.flat
+                );
+                self.terrain_wait = Some(0);
                 let entity_id = self.local.entity_id();
                 let hardcore = self.local.hardcore();
                 self.local
@@ -282,6 +293,7 @@ pub fn run(target: &Target, route: Option<&Route>, seconds: u64, label: &str) ->
         use_down: false,
         ready_ticks: 0,
         chunks: 0,
+        terrain_wait: None,
         trace: false,
     };
     let trace = std::env::var_os("MAKO_BOT_TICKS").is_some();
@@ -322,6 +334,14 @@ pub fn run(target: &Target, route: Option<&Route>, seconds: u64, label: &str) ->
         if !bot.local.is_positioned() {
             bot.ready_ticks = 0;
             continue;
+        }
+        if let Some(waited) = bot.terrain_wait {
+            if loaded {
+                log::info!("terrain loaded {waited} ticks after the respawn");
+                bot.terrain_wait = None;
+            } else {
+                bot.terrain_wait = Some(waited.saturating_add(1));
+            }
         }
         if bot.ready_ticks < SETTLE_TICKS {
             bot.ready_ticks += 1;
