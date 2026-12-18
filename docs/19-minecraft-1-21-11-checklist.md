@@ -12,7 +12,7 @@ First filled in on 2026-12-10 from main at #229.
 
 | Area | 1.8.9 | 1.21.11 |
 | --- | --- | --- |
-| 1. Movement and physics | 96 % | 68 % |
+| 1. Movement and physics | 96 % | 76 % |
 | 2. Combat | 86 % | 75 % |
 | 3. World and blocks | 73 % | 65 % |
 | 4. Entities | 97 % | 61 % |
@@ -22,7 +22,7 @@ First filled in on 2026-12-10 from main at #229.
 | 8. Sound | 93 % | 64 % |
 | 9. Network and protocol | 88 % | 61 % |
 | 10. Client basics | 86 % | 79 % |
-| **All** | **83 %** | **69 %** |
+| **All** | **83 %** | **70 %** |
 
 Update the score when a row changes.
 
@@ -32,15 +32,15 @@ Update the score when a row changes.
 | --- | --- | --- | --- |
 | Walk, sprint, sneak, jump, strafe; poses: sneak in and out, forced crouch under a top slab and the stand-up after it, sneak from a sprint (the sprint keeps running), sneak in the air; not yet: crawling under a 0.6 block ceiling | 🟡 | trace (15 scenarios, plus 5 in `1.21.11-poses`; flying and sneaking in `1.21.11-creative-flight`) | |
 | Water, lava, ladder, web, soul sand, slime, ice, honey, powder snow | 🟡 | | |
-| Stairs, slabs, snow, fences (step-up, collision) | 🟡 | | |
+| Stairs, slabs, snow layers, fences and wall posts (step-up, collision: all stair shapes, bottom, top and double slabs, snow layers 1 to 8 up and down, fence posts and the arms of a fence line, wall posts; fence gates, wall arms and trapdoors not checked) | ✅ | trace (`1.21.11-stairs`, 8 scenarios; `1.21.11-terrain`, 15 scenarios; `slab_step`); Grim routes `stairs`, `stairs-jump`, `slabs`, `snow-steps`, `fence-walk` | |
 | Knockback received (standing, sprinting, sneaking); explosions not yet | 🟡 | trace (`knockback_*`) | |
-| Movement and Player Command packets (sprint action ids not checked) | 🟡 | | |
+| Movement and Player Command packets (position, look, ground flags and Player Input bits tick for tick in every set; Player Command start and stop sprinting with their ids, byte for byte after the entity id, in the same order as vanilla: input, command, movement; the commands for elytra and riding jumps are checked in their own rows) | ✅ | trace (`1.21.11-commands`, 6 scenarios with the wire bytes: sprint toggles, sprint jump, sprint into a wall, sneak cycle, sneak out of a sprint, release and re-press); ids from the protocol wiki (Player Command: 1 start sprinting, 2 stop sprinting); Grim route `sprint-toggle` | |
 | Potion effects on movement (speed, slowness, jump boost, levitation, slow falling, blindness); effect and attribute arrival delays | ✅ | trace (`1.21.11-effects`, 14 scenarios) | |
 | Using an item while moving (eat, drink, bow, crossbow, shield, spyglass, trident): `use_effects` slowdown, no sprint start while using (a running sprint goes on) | ✅ | trace (`1.21.11-use`, 16 scenarios) | |
 | Sprint-hit slowdown and sprint reset | ✅ | trace (`sprint_hit*`, `walk_hit`) | |
 | Creative flying (double-jump toggle and its 7 tick window, flying speed and sprint, up and down keys, walls and ceilings, landing ends the flight on the tick it lands, fall distance, standing pose while sneaking, flying through water) | ✅ | trace (`1.21.11-creative-flight`, 20 scenarios); Grim route `creative-flight` | |
 | Attributes from Update Attributes reach the physics (movement speed without the server's sprint modifier, gravity, jump strength, step height, attack speed, ranges, safe fall); `scale` does not resize the hitbox yet | 🟡 | trace (`speed_added_while_walking`) | |
-| Fall distance and damage hand-off | 🟡 | | |
+| Fall distance and damage hand-off (the client's fall distance every tick; the server's side with the same packets: every downward step counts, landing included, damage is `floor((distance - 3) * scale)` with slime 0, hay and honey 0.2, so a drop of exactly 4 costs 1 hp and 9.5 onto a slab costs 6; water and cobweb end the fall, slime bounces; the server's motion packet after any damage stops the client's walk dead; the real server answers a landing one or two ticks later, both accepted; ladders, vines, powder snow, beds and the server's vertical motion value are not checked) | ✅ | trace (`1.21.11-fall`, 19 scenarios: drops of 3, 4, 5, 7, 10, 15, 20 blocks, fractional drops onto slabs and snow, sprint, water, cobweb, slime, honey, hay); Grim routes `fall-damage`, `fall-hay`, `fall-slime`, `fall-ground` | |
 | Riding (boats, minecarts, horses): Set Passengers mounts and dismounts at any distance, the steered boat (paddles, water, land, ice, air, sinking, splashing down, walls), the rider's seat, look and packets, sneak asks the server, standing on the boat after getting off, minecart rider (done); horse, pig and strider control, horse jump, mount health and jump bar not yet | 🟡 | trace (`1.21.11-ride`, 18 scenarios) | |
 | Entity pushing (players, mobs, boats, minecarts; team collision rules; spectators and riders are not pushed; baby and `scale` sizes not yet) | ✅ | trace (`1.21.11-push`) | |
 | **1.9+** Swimming, crawling and the shrunken hitbox (swim start and stop, sprint-swim speed and steering, sneak dive, ledge hop, shallow water drops sprint, crawl under a one-block gap, forced crouch under 1.5, crawl slowdown; flowing water heights and currents (sloped flow, against the flow, falling water, jumping in a current), bubble columns up and down) | ✅ | trace (`1.21.11-swim`, 26 scenarios; `1.21.11-swim-more`, 8 bubble column scenarios; `1.21.11-flow`, 9 flowing water scenarios); Grim routes `bubble-column`, `water-current` | |
