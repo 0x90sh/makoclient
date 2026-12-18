@@ -609,13 +609,14 @@ impl LocalPlayer {
         self.spin_targets.clear();
         self.vehicle_boxes.clear();
         self.rockets = 0;
+        let names = std::mem::take(&mut self.entity_names);
         let mount = world
             .entities
             .iter()
             .filter(|entity| entity.passengers.contains(&self.entity_id))
             .find_map(|entity| {
                 let name = world.registries.entity_type_name(entity.kind).or_else(|| {
-                    self.entity_names
+                    names
                         .get(usize::try_from(entity.kind).ok()?)
                         .map(String::as_str)
                 })?;
@@ -629,6 +630,7 @@ impl LocalPlayer {
                 })
             });
         self.update_mount(mount);
+        self.entity_names = names;
         if self.game_mode == GAME_MODE_SPECTATOR || !self.positioned || self.riding.is_some() {
             return;
         }
