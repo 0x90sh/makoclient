@@ -40,6 +40,9 @@ final class Scenario {
 	/** Records pose, box height, eye height and swim amount of every other living entity near the player each tick. */
 	@SerializedName("swim_amounts")
 	boolean swimAmounts;
+	/** Records the client's own position, previous position, rotations and head and body yaw of every other entity near the player each tick, and the move, teleport and head packets it handles. */
+	@SerializedName("remote_motion")
+	boolean remoteMotion;
 	/** Records the camera's eased eye height and its value one tick earlier each tick. */
 	@SerializedName("camera_eye")
 	boolean cameraEye;
