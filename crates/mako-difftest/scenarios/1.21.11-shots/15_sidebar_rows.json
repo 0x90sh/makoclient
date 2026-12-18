@@ -52,7 +52,7 @@
     "team modify red color red",
     "team modify red prefix {\"text\":\"[A] \",\"color\":\"aqua\"}",
     "team modify red suffix {\"text\":\" <\",\"color\":\"green\"}",
-    "team join red Row18 Row05",
+    "team join red Row18", "team join red Row05",
     "team add blue",
     "team modify blue color blue",
     "team join blue Row17"

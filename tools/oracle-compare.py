@@ -45,6 +45,9 @@ REGIONS = {
     "bossbar": (200, 0, 454, 60),
     "sidebar": (600, 120, 254, 240),
     "tablist": (150, 0, 554, 200),
+    "four boss bars": (240, 0, 374, 150),
+    "sidebar full": (560, 70, 294, 340),
+    "tab rows": (150, 0, 554, 70),
     "chat full": (0, 60, 640, 350),
     "mobs": (0, 120, 854, 300),
     "whole frame": (0, 0, 854, 480),
@@ -81,6 +84,12 @@ FOCUS = {
     "damage-effect": ["hearts+armour"],
     "damage-flash": ["hearts+armour"],
 }
+for _m in ("a", "b"):
+    FOCUS[f"bossbar_all-{_m}"] = ["four boss bars"]
+for _m in ("number", "blank", "fixed", "styled"):
+    FOCUS[f"sidebar_rows-{_m}"] = ["sidebar full"]
+for _m in ("hearts", "score", "spectator"):
+    FOCUS[f"tab_list-{_m}"] = ["tab rows"]
 for _m in ("a", "b", "c", "d"):
     FOCUS[f"mobs-{_m}"] = ["mobs"]
 FOCUS.update({
