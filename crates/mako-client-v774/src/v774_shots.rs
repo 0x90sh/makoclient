@@ -23,9 +23,11 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+use crate::v774_server_hud::uuid_string;
 use anyhow::{Context, Result, bail};
 use mako_protocol::v774::PlayEvent;
 use mako_protocol::v774::entities::clientbound as entity_cb;
+use mako_protocol::v774::hud::NumberFormat;
 use mako_protocol::v774::hud::clientbound as hud_cb;
 use mako_protocol::v774::metadata::{EntityDataEntry, EntityDataValue, clientbound as meta_cb};
 use mako_protocol::v774::nbt::Nbt;
@@ -61,6 +63,10 @@ const NOON: i64 = 6000;
 /// Our void world spawns the player at y -60; the oracle's platform top is at y 4.
 const Y_SHIFT: i32 = -64;
 const TELEPORT_ID: i32 = 9000;
+/// The hosted world's lowest block and its section count.
+const MIN_Y: i32 = -64;
+const SECTIONS: usize = 24;
+const BIOME_CELLS: usize = 64;
 
 /// What the game hands the harness each frame.
 pub struct FrameContext<'a> {
@@ -177,8 +183,41 @@ pub struct Shots {
     health: f32,
     bars: HashMap<String, BossBar>,
     objectives: HashMap<String, (String, i32)>,
+    /// Display name and number format of each objective, resent with every update.
+    objective_look: HashMap<String, (Nbt, Option<NumberFormat>)>,
+    /// Score, display name and number format of each (owner, objective) entry.
+    scores: HashMap<(String, String), ScoreLook>,
     team_colour: HashMap<String, i32>,
+    team_visibility: HashMap<String, i32>,
+    team_text: HashMap<String, (Nbt, Nbt)>,
+    /// Entities our `summon` commands made: id, UUID, type and `Tags`, for `@e[...]` selectors.
+    summoned: Vec<(i32, u128, String, Vec<String>)>,
     player_name: String,
+    /// The biome of every 4x4x4 cell of the chunks `fillbiome` changed (24 sections of 64
+    /// cells, ids of the hosted server's biome registry); chunks not here are all plains.
+    biome_cells: HashMap<(i32, i32), Vec<[i32; BIOME_CELLS]>>,
+}
+
+/// What a score entry shows besides its owner: the score, a replacement name and a number format.
+#[derive(Default, Clone)]
+struct ScoreLook {
+    score: i32,
+    display: Option<Nbt>,
+    format: Option<NumberFormat>,
+}
+
+/// `blank`, `fixed <json>` or `styled <json>` as the vanilla command spells them.
+fn number_format(kind: &str, line: &str, from: usize) -> Result<Option<NumberFormat>> {
+    Ok(match kind {
+        "blank" => Some(NumberFormat::Blank),
+        "fixed" => Some(NumberFormat::Fixed(component(
+            &serde_json::from_str(rest(line, from)).context("number format JSON")?,
+        ))),
+        "styled" => Some(NumberFormat::Styled(component(
+            &serde_json::from_str(rest(line, from)).context("number format JSON")?,
+        ))),
+        other => bail!("number format {other} is not supported"),
+    })
 }
 
 impl Shots {
@@ -214,7 +253,7 @@ impl Shots {
         }
         let mut events = Vec::new();
         for event in json["events"].as_array().into_iter().flatten() {
-            let commands: Vec<String> = event["commands"]
+            let mut commands: Vec<String> = event["commands"]
                 .as_array()
                 .into_iter()
                 .flatten()
@@ -271,6 +310,10 @@ impl Shots {
             } else {
                 None
             };
+            // The oracle changes the game mode through the server, not by a command.
+            if let Some(mode) = event["gamemode"].as_str() {
+                commands.push(format!("gamemode {mode}"));
+            }
             let click = (event["ui"]["mouse"].as_str() == Some("press"))
                 .then(|| Some((event["ui"]["x"].as_f64()?, event["ui"]["y"].as_f64()?)))
                 .flatten()
@@ -384,8 +427,14 @@ impl Shots {
             health: 20.0,
             bars: HashMap::new(),
             objectives: HashMap::new(),
+            objective_look: HashMap::new(),
+            scores: HashMap::new(),
             team_colour: HashMap::new(),
+            team_visibility: HashMap::new(),
+            team_text: HashMap::new(),
+            summoned: Vec::new(),
             player_name: String::new(),
+            biome_cells: HashMap::new(),
         })
     }
 
@@ -691,11 +740,17 @@ impl Shots {
         hud_cb::TeamParameters {
             display_name: text(name),
             flags: 0,
-            name_tag_visibility: 0,
+            name_tag_visibility: self.team_visibility.get(name).copied().unwrap_or(0),
             collision_rule: 0,
             color: self.team_colour.get(name).copied().unwrap_or(COLOUR_RESET),
-            prefix: text(""),
-            suffix: text(""),
+            prefix: self
+                .team_text
+                .get(name)
+                .map_or_else(|| text(""), |(prefix, _)| prefix.clone()),
+            suffix: self
+                .team_text
+                .get(name)
+                .map_or_else(|| text(""), |(_, suffix)| suffix.clone()),
         }
     }
 
@@ -841,6 +896,20 @@ impl Shots {
             food: number("food") as i32,
             saturation: number("saturation") as f32,
         }));
+        // The server updates a health objective's score when the health changes, not before.
+        if (self.health - 20.0).abs() > f32::EPSILON {
+            for (name, (criteria, _)) in &self.objectives {
+                if criteria == "health" {
+                    out.push(PlayEvent::Score(Box::new(hud_cb::SetScore {
+                        owner: self.player_name.clone(),
+                        objective: name.clone(),
+                        score: self.health.ceil() as i32,
+                        display: None,
+                        number_format: None,
+                    })));
+                }
+            }
+        }
         out.push(PlayEvent::SetEntityData(meta_cb::SetEntityData {
             entity_id,
             entries: vec![
@@ -1065,6 +1134,7 @@ impl Shots {
                     saturation: 5.0,
                 }));
             }
+            ("fillbiome", _) => out.extend(self.fill_biome(&words)?),
             ("tellraw", _) => {
                 let json: Value = serde_json::from_str(rest(line, 2)).context("tellraw JSON")?;
                 out.push(PlayEvent::Chat {
@@ -1101,6 +1171,23 @@ impl Shots {
                     })),
                     other => bail!("title {other} is not supported"),
                 }
+            }
+            ("gamemode", _) => {
+                let mode = match word(1) {
+                    "survival" => 0,
+                    "creative" => 1,
+                    "adventure" => 2,
+                    "spectator" => 3,
+                    other => bail!("game mode {other} is not supported"),
+                };
+                out.push(PlayEvent::PlayerInfoUpdate(entity_cb::PlayerInfoUpdate {
+                    actions: entity_cb::ACTION_UPDATE_GAME_MODE,
+                    entries: vec![entity_cb::PlayerInfoEntry {
+                        uuid: 0,
+                        game_mode: Some(mode),
+                        ..Default::default()
+                    }],
+                }));
             }
             ("bossbar", _) => self.bossbar(line, &words, &mut out)?,
             ("scoreboard", _) => self.scoreboard(line, &words, entity_id, &mut out)?,
@@ -1149,14 +1236,26 @@ impl Shots {
                 let entity_id = self.next_entity_id;
                 self.next_entity_id += 1;
                 self.spawned.push(entity_id);
+                let tags = line.find("Tags:[").map_or_else(Vec::new, |at| {
+                    line[at + 6..]
+                        .split(']')
+                        .next()
+                        .unwrap_or("")
+                        .split(',')
+                        .map(|t| t.trim().trim_matches('"').to_string())
+                        .collect()
+                });
+                let uuid = if mannequin {
+                    1
+                } else {
+                    0x5a17_0000_0000_0000_0000_0000_0000_0000 + entity_id as u128
+                };
+                self.summoned
+                    .push((entity_id, uuid, raw_type.to_string(), tags));
                 out.push(PlayEvent::SpawnEntity(Box::new(entity_cb::SpawnEntity {
                     entity_id,
                     // An odd default-skin hash gives the slim Alex skin, which the real mannequin wears.
-                    uuid: if mannequin {
-                        1
-                    } else {
-                        0x5a17_0000_0000_0000_0000_0000_0000_0000 + entity_id as u128
-                    },
+                    uuid,
                     kind,
                     position,
                     velocity: mako_protocol::v774::entities::LpVec3([0.0; 3]),
@@ -1191,6 +1290,68 @@ impl Shots {
                     }));
                 }
                 let mut meta = Vec::new();
+                if let Some(at) = line.find("CustomName:") {
+                    let value = &line[at + 11..];
+                    let parsed = if let Some(string) = value.strip_prefix('"') {
+                        Some(Value::String(string.split('"').next().unwrap_or("").into()))
+                    } else if value.starts_with('{') {
+                        let body = value.split('}').next().unwrap_or("");
+                        let mut object = serde_json::Map::new();
+                        for pair in body.trim_start_matches('{').split(',') {
+                            if let Some((key, val)) = pair.split_once(':') {
+                                let val = val.trim().trim_matches('"');
+                                object.insert(
+                                    key.trim().into(),
+                                    match val {
+                                        "true" => Value::Bool(true),
+                                        "false" => Value::Bool(false),
+                                        other => Value::String(other.into()),
+                                    },
+                                );
+                            }
+                        }
+                        Some(Value::Object(object))
+                    } else {
+                        None
+                    };
+                    if let Some(parsed) = parsed {
+                        meta.push(EntityDataEntry {
+                            index: 2,
+                            value: EntityDataValue::OptionalComponent(Some(Box::new(component(
+                                &parsed,
+                            )))),
+                        });
+                    }
+                }
+                if raw_type == "minecraft:item"
+                    && let Some(at) = line.find("Item:{id:\"")
+                {
+                    let from = at + 10;
+                    let name = line[from..].split('"').next().unwrap_or("");
+                    let count = line[from..]
+                        .split("count:")
+                        .nth(1)
+                        .and_then(|c| {
+                            c.chars()
+                                .take_while(char::is_ascii_digit)
+                                .collect::<String>()
+                                .parse()
+                                .ok()
+                        })
+                        .unwrap_or(1);
+                    if let Some(slot) = Self::item_slot(items, name, count) {
+                        meta.push(EntityDataEntry {
+                            index: 8,
+                            value: EntityDataValue::ItemStack(Box::new(slot)),
+                        });
+                    }
+                }
+                if line.contains("CustomNameVisible:1b") {
+                    meta.push(EntityDataEntry {
+                        index: 3,
+                        value: EntityDataValue::Boolean(true),
+                    });
+                }
                 // Fire:<ticks>, Invisible:1b or an invisibility effect, and pose:"crouching" are
                 // bits of the shared flags byte (index 0); one entry so none overwrites another.
                 let mut flags = 0u8;
@@ -1214,6 +1375,14 @@ impl Shots {
                         index: 6,
                         value: EntityDataValue::Pose(5),
                     });
+                }
+                for (name, id) in [("swimming", 3), ("fall_flying", 1)] {
+                    if line.contains(&format!("pose:\"{name}\"")) {
+                        meta.push(EntityDataEntry {
+                            index: 6,
+                            value: EntityDataValue::Pose(id),
+                        });
+                    }
                 }
                 if (line.contains("IsBaby:1b") || line.contains("Age:-"))
                     && let Some(idx) = mako_world_v774::sizes::baby_metadata_index(raw_type)
@@ -1318,6 +1487,7 @@ impl Shots {
             }
             // `tp @e[type=!player] ...` and `kill`: take away what `summon` made.
             ("kill", _) | ("tp", _) => {
+                self.summoned.clear();
                 if !self.spawned.is_empty() {
                     out.push(PlayEvent::RemoveEntities(entity_cb::RemoveEntities {
                         entity_ids: std::mem::take(&mut self.spawned),
@@ -1416,6 +1586,8 @@ impl Shots {
                 let render = i32::from(word(4) == "health");
                 self.objectives
                     .insert(name.clone(), (word(4).to_string(), render));
+                self.objective_look
+                    .insert(name.clone(), (display.clone(), None));
                 out.push(PlayEvent::Objective(Box::new(hud_cb::SetObjective {
                     name,
                     action: hud_cb::ObjectiveAction::Create {
@@ -1427,24 +1599,37 @@ impl Shots {
             }
             ("objectives", "modify") => {
                 let name = word(3).to_string();
-                if word(4) == "rendertype" {
-                    let render = i32::from(word(5) == "hearts");
-                    let entry = self
-                        .objectives
-                        .get_mut(&name)
-                        .context("no such objective")?;
-                    entry.1 = render;
-                    out.push(PlayEvent::Objective(Box::new(hud_cb::SetObjective {
-                        name: name.clone(),
-                        action: hud_cb::ObjectiveAction::Update {
-                            display_name: text(&name),
-                            render_type: render,
-                            number_format: None,
-                        },
-                    })));
-                } else {
-                    bail!("objectives modify {} is not supported", word(4));
+                let entry = self
+                    .objectives
+                    .get_mut(&name)
+                    .context("no such objective")?;
+                let look = self
+                    .objective_look
+                    .entry(name.clone())
+                    .or_insert_with(|| (text(&name), None));
+                match word(4) {
+                    "rendertype" => entry.1 = i32::from(word(5) == "hearts"),
+                    "displayname" => {
+                        look.0 = component(&serde_json::from_str(rest(line, 5))?);
+                    }
+                    "numberformat" => {
+                        look.1 = if word(5) == "blank" || word(5) == "fixed" || word(5) == "styled"
+                        {
+                            number_format(word(5), line, 6)?
+                        } else {
+                            None
+                        };
+                    }
+                    other => bail!("objectives modify {other} is not supported"),
                 }
+                out.push(PlayEvent::Objective(Box::new(hud_cb::SetObjective {
+                    name: name.clone(),
+                    action: hud_cb::ObjectiveAction::Update {
+                        display_name: look.0.clone(),
+                        render_type: entry.1,
+                        number_format: look.1.clone(),
+                    },
+                })));
             }
             ("objectives", "remove") => {
                 let name = word(3).to_string();
@@ -1462,36 +1647,52 @@ impl Shots {
                     other => bail!("display slot {other} is not supported"),
                 };
                 let objective = word(4).to_string();
-                let health = self
-                    .objectives
-                    .get(&objective)
-                    .is_some_and(|(criteria, _)| criteria == "health");
                 out.push(PlayEvent::DisplayObjective(hud_cb::SetDisplayObjective {
                     slot,
                     objective: objective.clone(),
                 }));
-                if health {
-                    // The server keeps a health objective's score at the player's health.
-                    out.push(PlayEvent::Score(Box::new(hud_cb::SetScore {
-                        owner: self.player_name.clone(),
-                        objective,
-                        score: self.health.ceil() as i32,
-                        display: None,
-                        number_format: None,
-                    })));
-                }
             }
-            ("players", "set") => out.push(PlayEvent::Score(Box::new(hud_cb::SetScore {
-                owner: word(3).to_string(),
-                objective: word(4).to_string(),
-                score: word(5).parse().context("score")?,
-                display: None,
-                number_format: None,
-            }))),
+            ("players", "set") => {
+                let owner = if word(3).starts_with('@') {
+                    self.player_name.clone()
+                } else {
+                    word(3).to_string()
+                };
+                let look = self
+                    .scores
+                    .entry((owner.clone(), word(4).to_string()))
+                    .or_default();
+                look.score = word(5).parse().context("score")?;
+                out.push(Self::score_event(&owner, word(4), look));
+            }
+            ("players", "display") => {
+                let look = self
+                    .scores
+                    .entry((word(4).to_string(), word(5).to_string()))
+                    .or_default();
+                match word(3) {
+                    "name" => {
+                        look.display = Some(component(&serde_json::from_str(rest(line, 6))?));
+                    }
+                    "numberformat" => look.format = number_format(word(6), line, 7)?,
+                    other => bail!("players display {other} is not supported"),
+                }
+                out.push(Self::score_event(word(4), word(5), look));
+            }
             _ => bail!("scoreboard {} {} is not supported", word(1), word(2)),
         }
         let _ = entity_id;
         Ok(())
+    }
+
+    fn score_event(owner: &str, objective: &str, look: &ScoreLook) -> PlayEvent {
+        PlayEvent::Score(Box::new(hud_cb::SetScore {
+            owner: owner.to_string(),
+            objective: objective.to_string(),
+            score: look.score,
+            display: look.display.clone(),
+            number_format: look.format.clone(),
+        }))
     }
 
     fn team(&mut self, line: &str, words: &[&str], out: &mut Vec<PlayEvent>) -> Result<()> {
@@ -1515,9 +1716,27 @@ impl Shots {
                     }
                     "prefix" => {
                         params.prefix = component(&serde_json::from_str(rest(line, 4))?);
+                        self.team_text
+                            .entry(name.clone())
+                            .or_insert_with(|| (text(""), text("")))
+                            .0 = params.prefix.clone();
                     }
                     "suffix" => {
                         params.suffix = component(&serde_json::from_str(rest(line, 4))?);
+                        self.team_text
+                            .entry(name.clone())
+                            .or_insert_with(|| (text(""), text("")))
+                            .1 = params.suffix.clone();
+                    }
+                    "nametagVisibility" => {
+                        let rule = match word(4) {
+                            "never" => 1,
+                            "hideForOtherTeams" => 2,
+                            "hideForOwnTeam" => 3,
+                            _ => 0,
+                        };
+                        self.team_visibility.insert(name.clone(), rule);
+                        params.name_tag_visibility = rule;
                     }
                     other => bail!("team modify {other} is not supported"),
                 }
@@ -1526,10 +1745,30 @@ impl Shots {
                     action: hud_cb::TeamAction::Update(Box::new(params)),
                 })));
             }
-            "join" => out.push(PlayEvent::Team(Box::new(hud_cb::SetPlayerTeam {
-                name,
-                action: hud_cb::TeamAction::AddPlayers(vec![self.player_name.clone()]),
-            }))),
+            "join" => {
+                let members = if word(3).starts_with("@e[") {
+                    let filter = word(3).trim_start_matches("@e[").trim_end_matches(']');
+                    self.summoned
+                        .iter()
+                        .filter(|(_, _, kind, tags)| {
+                            filter.split(',').all(|part| match part.split_once('=') {
+                                Some(("tag", tag)) => tags.iter().any(|t| t == tag),
+                                Some(("type", wanted)) => kind == wanted,
+                                _ => false,
+                            })
+                        })
+                        .map(|(_, uuid, _, _)| uuid_string(*uuid))
+                        .collect()
+                } else if word(3).is_empty() || word(3) == "@p" {
+                    vec![self.player_name.clone()]
+                } else {
+                    words[3..].iter().map(|w| (*w).to_string()).collect()
+                };
+                out.push(PlayEvent::Team(Box::new(hud_cb::SetPlayerTeam {
+                    name,
+                    action: hud_cb::TeamAction::AddPlayers(members),
+                })));
+            }
             "remove" => out.push(PlayEvent::Team(Box::new(hud_cb::SetPlayerTeam {
                 name,
                 action: hud_cb::TeamAction::Remove,
@@ -1540,7 +1779,78 @@ impl Shots {
     }
 }
 
+/// A biome section as the Chunk Biomes packet carries it: 8 bits per cell, no palette.
+fn biome_container(
+    ids: &[i32; BIOME_CELLS],
+) -> Result<mako_protocol::v774::chunk::PalettedContainer> {
+    let mut bytes = vec![8u8];
+    for long in ids.chunks(8) {
+        let mut value = 0u64;
+        for (i, id) in long.iter().enumerate() {
+            value |= (*id as u64 & 0xFF) << (i * 8);
+        }
+        bytes.extend_from_slice(&value.to_be_bytes());
+    }
+    mako_protocol::v774::chunk::PalettedContainer::read(&mut bytes.as_slice(), BIOME_CELLS, 4)
+        .map_err(|error| anyhow::anyhow!("biome container: {error}"))
+}
+
 impl Shots {
+    /// `fillbiome x1 y1 z1 x2 y2 z2 <biome>`: the cells from the corner's cell to the other
+    /// corner's cell get the biome, and the changed chunks go out as a Chunk Biomes packet, as a
+    /// vanilla server does.
+    fn fill_biome(&mut self, words: &[&str]) -> Result<Option<PlayEvent>> {
+        let number = |i: usize| -> Result<i32> {
+            words
+                .get(i)
+                .and_then(|w| w.parse().ok())
+                .with_context(|| format!("fillbiome coordinate {i}"))
+        };
+        let name = words.get(7).context("fillbiome needs a biome")?;
+        let id = mako_integrated_server::v774::BIOME_NAMES
+            .iter()
+            .position(|known| known == name)
+            .with_context(|| format!("unknown biome {name}"))? as i32;
+        let (x1, x2) = (number(1)?.min(number(4)?), number(1)?.max(number(4)?));
+        let (y1, y2) = (number(2)? + Y_SHIFT, number(5)? + Y_SHIFT);
+        let (y1, y2) = (y1.min(y2), y1.max(y2));
+        let (z1, z2) = (number(3)?.min(number(6)?), number(3)?.max(number(6)?));
+        let mut touched = Vec::new();
+        for qx in (x1 >> 2)..=(x2 >> 2) {
+            for qz in (z1 >> 2)..=(z2 >> 2) {
+                let chunk = (qx >> 2, qz >> 2);
+                let sections = self
+                    .biome_cells
+                    .entry(chunk)
+                    .or_insert_with(|| vec![[0; BIOME_CELLS]; SECTIONS]);
+                for qy in ((y1 - MIN_Y) >> 2)..=((y2 - MIN_Y) >> 2) {
+                    let Some(section) = usize::try_from(qy >> 2)
+                        .ok()
+                        .and_then(|index| sections.get_mut(index))
+                    else {
+                        continue;
+                    };
+                    let index = (((qy & 3) << 4) | ((qz & 3) << 2) | (qx & 3)) as usize;
+                    section[index] = id;
+                }
+                if !touched.contains(&chunk) {
+                    touched.push(chunk);
+                }
+            }
+        }
+        let mut chunks = Vec::new();
+        for (x, z) in touched {
+            let biomes = self.biome_cells[&(x, z)]
+                .iter()
+                .map(biome_container)
+                .collect::<Result<Vec<_>>>()?;
+            chunks.push(mako_protocol::v774::chunk::ChunkBiomeData { x, z, biomes });
+        }
+        Ok(Some(PlayEvent::ChunkBiomes(Box::new(
+            mako_protocol::v774::chunk::ChunkBiomes { chunks },
+        ))))
+    }
+
     fn block_event(blocks: &BlockRegistry, at: [i32; 3], state: &str) -> Option<PlayEvent> {
         let name = state.split('[').next().unwrap_or(state);
         let id = blocks.default_state(name)?;
@@ -1566,6 +1876,22 @@ impl Shots {
                 }
             }
         }
+        // A vanilla server lists the joining player with game mode, ping and the listed flag; our
+        // integrated server does not, and the tab list is empty without it.
+        out.push(PlayEvent::PlayerInfoUpdate(entity_cb::PlayerInfoUpdate {
+            actions: entity_cb::ACTION_ADD_PLAYER
+                | entity_cb::ACTION_UPDATE_GAME_MODE
+                | entity_cb::ACTION_UPDATE_LISTED
+                | entity_cb::ACTION_UPDATE_LATENCY,
+            entries: vec![entity_cb::PlayerInfoEntry {
+                uuid: 0,
+                name: Some(self.player_name.clone()),
+                game_mode: Some(0),
+                listed: Some(true),
+                latency: Some(0),
+                ..Default::default()
+            }],
+        }));
         out.push(PlayEvent::Time(play_cb::UpdateTime {
             world_age: 0,
             time_of_day: NOON,

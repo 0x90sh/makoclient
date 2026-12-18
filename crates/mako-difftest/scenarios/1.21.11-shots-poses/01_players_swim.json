@@ -1,0 +1,79 @@
+{
+ "name": "players_swim",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 20.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -6
+   ],
+   "to": [
+    8,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -5,
+    2,
+    1
+   ],
+   "to": [
+    2,
+    2,
+    6
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -5,
+    3,
+    1
+   ],
+   "to": [
+    2,
+    3,
+    6
+   ],
+   "state": "minecraft:water[level=0]"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:mannequin 3.5 4 3.5 {NoAI:1b,Silent:1b,Rotation:[90f,0f],hide_description:1b,pose:\"swimming\"}",
+    "summon minecraft:mannequin 1.5 3 3.5 {NoAI:1b,Silent:1b,Rotation:[90f,0f],hide_description:1b,pose:\"swimming\"}",
+    "summon minecraft:mannequin -0.5 3 3.5 {NoAI:1b,Silent:1b,Rotation:[90f,40f],hide_description:1b,pose:\"swimming\"}",
+    "summon minecraft:mannequin -2.5 3 3.5 {NoAI:1b,Silent:1b,Rotation:[90f,75f],hide_description:1b,pose:\"swimming\"}"
+   ]
+  }
+ ],
+ "cleanup": [
+  "tp @e[type=!minecraft:player] 0 -60 0"
+ ],
+ "steps": [
+  {
+   "ticks": 6,
+   "keys": "",
+   "screenshot": "ramp"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "full"
+  }
+ ],
+ "swim_amounts": true
+}

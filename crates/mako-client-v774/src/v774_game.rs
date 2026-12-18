@@ -23,7 +23,8 @@ use mako_protocol::v774::slot::serverbound::SetCreativeModeSlot;
 use mako_protocol::v774::{ConnectOptions, PlayEvent, PlaySender, PlaySession};
 use mako_render::first_person::Bobbing;
 use mako_render::screen_overlay::{FIRE_ALPHA, FireView, OverlayView};
-use mako_render::v774::{MesherV774, ModelSetV774, TintKind, tint_rgb};
+use mako_render::v774::biome_tint;
+use mako_render::v774::{DEFAULT_BIOME_BLEND, MesherV774, ModelSetV774, TintKind, tint_rgb};
 use mako_render::{Camera, DayClock, Renderer, SkyState, TerrainSettings, WeatherView};
 use mako_world::SectionPos;
 use mako_world_v774::{
@@ -73,6 +74,11 @@ use crate::v774_sounds::Sounds;
 use crate::v774_weather::Weather;
 use crate::v774_worlds::{WorldAction, WorldScreen};
 
+/// A loyalty trident starting back plays this sound at volume 10, on the client
+/// (wiki sound name; volume 10 as in the task brief, not measured: sounds are not in the trace).
+const TRIDENT_RETURN_SOUND: &str = "item.trident.return";
+const TRIDENT_RETURN_VOLUME: f32 = 10.0;
+
 mod dirty;
 mod entities;
 use dirty::DirtyQueue;
@@ -117,6 +123,8 @@ pub struct Assets {
     items: ItemRegistry,
     models: ModelSetV774,
     atlas: BlockAtlas,
+    /// The animated block textures (water, lava, magma, sea lantern, ...) from the jar's `.mcmeta`.
+    animations: Vec<mako_assets::TileAnimation>,
     tiles: Vec<[f32; 4]>,
     sprites: SpriteSheet,
     icons: ItemIcons,
@@ -169,6 +177,7 @@ pub struct Game {
     assets: Assets,
     world: World,
     mesher: MesherV774,
+    biome_blend: u8,
     dirty: DirtyQueue,
     camera: Camera,
     controls: Controls,
@@ -339,6 +348,7 @@ impl Game {
             assets,
             world: World::new(Dimension::OVERWORLD),
             mesher: MesherV774::with_settings(terrain),
+            biome_blend: DEFAULT_BIOME_BLEND,
             dirty: DirtyQueue::default(),
             camera: Camera::new(Vec3::new(0.0, 100.0, 0.0), 0.0, 0.0),
             controls: Controls::new(&options),
@@ -474,7 +484,9 @@ pub fn load_assets() -> Result<Assets> {
     let atlas = jar
         .block_atlas_with_entities()
         .context("cannot build the block texture atlas")?;
+    let animations = jar.block_animations(&atlas);
     let models = ModelSetV774::build(&registry, &mut |path| jar.read(path).ok());
+    mako_render::v774::biome_tint::install_from_jar(&mut jar);
     log::info!(
         "1.21.11 assets: {} block states, {} models, {} textures",
         registry.state_count(),
@@ -499,6 +511,12 @@ pub fn load_assets() -> Result<Assets> {
         } else {
             log::warn!("missing projectile texture {path}");
         }
+    }
+    if let Some(image) = jar.glint_texture() {
+        let size = mako_render::v774::GLINT_TEX_SIZE;
+        entity_textures.push((entities::glint_slot(), [size, size], image.rgba));
+    } else {
+        log::warn!("missing enchantment glint texture; enchanted tridents show no glint");
     }
     for (slot, path) in entities::armour_textures() {
         let [w, h] = mako_render::v774::ARMOUR_TEX_SIZE;
@@ -549,6 +567,7 @@ pub fn load_assets() -> Result<Assets> {
         items,
         models,
         atlas,
+        animations,
         tiles,
         sprites,
         icons,
@@ -787,6 +806,7 @@ impl Game {
         renderer
             .world_mut()
             .set_tile_table(self.assets.tiles.clone());
+        renderer.set_block_animations(mako_assets::Animator::new(self.assets.animations.clone()));
         renderer.set_render_distance(Some(self.render_distance));
         renderer.set_brightness(self.options.gamma);
         self.assets.sprites.upload(renderer);
@@ -1290,6 +1310,11 @@ impl Game {
                 Ok(()) => self.mark_column(chunk.x, chunk.z),
                 Err(error) => log::warn!("bad chunk {} {}: {error}", chunk.x, chunk.z),
             },
+            PlayEvent::ChunkBiomes(packet) => {
+                for (x, z) in self.world.apply_chunk_biomes(&packet) {
+                    self.mark_column(x, z);
+                }
+            }
             PlayEvent::Unload(unload) => {
                 if self.world.unload(unload.x, unload.z) {
                     self.drop_column(unload.x, unload.z);
@@ -1624,11 +1649,17 @@ impl Game {
             .world
             .entities
             .get(entity_id)
-            .and_then(|entity| self.world.registries.entity_type_name(entity.kind))
-            .and_then(mako_world_v774::sizes::entity_size)
-            .map_or((0.6, 1.8), |size| {
-                (f64::from(size.width), f64::from(size.height))
-            });
+            .and_then(|entity| {
+                let name = self.world.registries.entity_type_name(entity.kind)?;
+                if mako_physics_v774::pose::is_posed_player(name) {
+                    // A player's box follows its pose.
+                    let dims = mako_physics_v774::pose::remote_dimensions(entity, 1.0);
+                    return Some((f64::from(dims.width), f64::from(dims.height)));
+                }
+                let size = mako_world_v774::sizes::entity_size(name)?;
+                Some((f64::from(size.width), f64::from(size.height)))
+            })
+            .unwrap_or((0.6, 1.8));
         self.effects.set_setting(self.effect_setting());
         self.effects.crit_burst(feet, width, height, magic);
     }
@@ -1895,7 +1926,7 @@ impl Game {
         let ease = 1.0 - 0.5f32.powf(dt / 0.05);
         self.fov_scale += (target - self.fov_scale) * ease;
         if self.local.is_positioned() {
-            self.camera.set_eye(self.local.eye());
+            self.camera.set_eye(self.local.camera_eye());
             self.camera.yaw = (180.0 - self.local.yaw()).to_radians();
             self.camera.pitch = (-self.local.pitch())
                 .clamp(-MAX_PITCH_DEGREES, MAX_PITCH_DEGREES)
@@ -1957,6 +1988,20 @@ impl Game {
         self.tick_music(dt);
         let (outline, crack) = self.block_overlay(target);
         let debug_snapshot = self.debug.shown().then(|| self.debug_snapshot(target));
+        let (biome_sky, biome_fog) = match mako_render::v774::biome_tint::installed() {
+            Some(tints) if self.in_world_view() => {
+                let at = eye.to_array();
+                (
+                    Some(biome_tint::blend_around(&self.world, tints, at, |v| {
+                        v.sky_rgb()
+                    })),
+                    Some(biome_tint::blend_around(&self.world, tints, at, |v| {
+                        v.fog_rgb()
+                    })),
+                )
+            }
+            _ => (None, None),
+        };
         if let Some(gfx) = &mut self.gfx {
             // The sky's void darkening counts from the world floor (y 0 in
             // 1.8.9, the dimension's minimum here).
@@ -1970,9 +2015,12 @@ impl Game {
                     mako_world::Medium::Air
                 },
                 modern_water_fog: true,
+                biome_sky,
+                biome_fog,
                 ..SkyState::default()
             });
             gfx.renderer.set_water_view(water_view);
+            gfx.renderer.advance_block_animations(f64::from(dt));
             Self::update_weather(
                 gfx,
                 &mut self.weather,
@@ -2087,6 +2135,15 @@ impl Game {
             let local = (self.local.entity_id(), self.local.eye().to_array());
             self.entities
                 .advance_projectiles(dt, &self.world, &blocks, local);
+            for at in self.entities.drain_return_sounds() {
+                self.sounds.play_event(
+                    TRIDENT_RETURN_SOUND,
+                    Some(at),
+                    TRIDENT_RETURN_VOLUME,
+                    1.0,
+                    mako_audio::Category::Neutral,
+                );
+            }
             let scene = entities::EntityScene {
                 world: &self.world,
                 camera: &self.camera,
@@ -2094,6 +2151,7 @@ impl Game {
                 dt,
                 local_id: self.local.entity_id(),
                 render_distance: self.render_distance,
+                water: Some(blocks),
             };
             let eye = self.camera.eye();
             self.entities.prepare_items(
@@ -2132,6 +2190,7 @@ impl Game {
                     local_name: &self.player.name,
                     lang: self.chat.lang(),
                     style: self.tag_style,
+                    scale_attribute: self.local.scale_attribute_id(),
                 };
                 self.server_hud
                     .tags
@@ -2987,6 +3046,7 @@ impl Game {
              }| {
                 renderer.ui_mut().set_mc_font(None);
                 renderer.world_mut().forget_tile_table();
+                renderer.set_block_animations(mako_assets::Animator::new(Vec::new()));
                 renderer.entities_mut().clear();
                 renderer.entities_v774_mut().clear();
                 renderer.hand_v774_mut().clear();
@@ -3094,7 +3154,19 @@ impl Game {
     /// See-Through Leaves changed.
     fn apply_terrain(&mut self) {
         let terrain = terrain_settings(&self.options);
+        let blend = self.options.modern.int(Setting::BiomeBlend) as u8;
+        let blend_changed = blend != self.biome_blend;
+        if blend_changed {
+            self.biome_blend = blend;
+            self.mesher.set_biome_blend(blend);
+        }
         if terrain == self.terrain {
+            if blend_changed {
+                let columns: Vec<(i32, i32)> = self.world.column_positions().collect();
+                for (x, z) in columns {
+                    self.mark_column(x, z);
+                }
+            }
             return;
         }
         let leaves_changed = terrain.fancy != self.terrain.fancy;

@@ -1,0 +1,250 @@
+{
+ "name": "anim",
+ "loose": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 22.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -9,
+    3,
+    -8
+   ],
+   "to": [
+    9,
+    3,
+    14
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -4,
+    2,
+    3
+   ],
+   "to": [
+    -2,
+    2,
+    5
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -4,
+    3,
+    3
+   ],
+   "to": [
+    -2,
+    3,
+    5
+   ],
+   "state": "minecraft:water[level=0]"
+  },
+  {
+   "from": [
+    2,
+    2,
+    3
+   ],
+   "to": [
+    4,
+    2,
+    5
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    2,
+    3,
+    3
+   ],
+   "to": [
+    4,
+    3,
+    5
+   ],
+   "state": "minecraft:lava[level=0]"
+  },
+  {
+   "from": [
+    5,
+    4,
+    8
+   ],
+   "to": [
+    5,
+    4,
+    8
+   ],
+   "state": "minecraft:magma_block"
+  },
+  {
+   "from": [
+    3,
+    4,
+    8
+   ],
+   "to": [
+    3,
+    4,
+    8
+   ],
+   "state": "minecraft:sea_lantern"
+  },
+  {
+   "from": [
+    1,
+    4,
+    8
+   ],
+   "to": [
+    1,
+    4,
+    8
+   ],
+   "state": "minecraft:prismarine"
+  },
+  {
+   "from": [
+    -1,
+    4,
+    8
+   ],
+   "to": [
+    -1,
+    4,
+    8
+   ],
+   "state": "minecraft:warped_stem[axis=y]"
+  },
+  {
+   "from": [
+    -3,
+    4,
+    8
+   ],
+   "to": [
+    -3,
+    4,
+    8
+   ],
+   "state": "minecraft:crimson_stem[axis=y]"
+  },
+  {
+   "from": [
+    -5,
+    4,
+    8
+   ],
+   "to": [
+    -5,
+    4,
+    8
+   ],
+   "state": "minecraft:soul_campfire"
+  },
+  {
+   "from": [
+    -8,
+    3,
+    8
+   ],
+   "to": [
+    -8,
+    3,
+    8
+   ],
+   "state": "minecraft:netherrack"
+  },
+  {
+   "from": [
+    -8,
+    4,
+    8
+   ],
+   "to": [
+    -8,
+    4,
+    8
+   ],
+   "state": "minecraft:fire[age=0]"
+  },
+  {
+   "from": [
+    8,
+    3,
+    8
+   ],
+   "to": [
+    8,
+    3,
+    8
+   ],
+   "state": "minecraft:soul_sand"
+  },
+  {
+   "from": [
+    8,
+    4,
+    8
+   ],
+   "to": [
+    8,
+    4,
+    8
+   ],
+   "state": "minecraft:soul_fire"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "a"
+  },
+  {
+   "ticks": 9,
+   "keys": "",
+   "screenshot": "b"
+  },
+  {
+   "ticks": 9,
+   "keys": "",
+   "screenshot": "c"
+  },
+  {
+   "ticks": 9,
+   "keys": "",
+   "screenshot": "d"
+  },
+  {
+   "ticks": 9,
+   "keys": "",
+   "screenshot": "e"
+  },
+  {
+   "ticks": 9,
+   "keys": "",
+   "screenshot": "f"
+  },
+  {
+   "ticks": 9,
+   "keys": "",
+   "screenshot": "g"
+  },
+  {
+   "ticks": 9,
+   "keys": "",
+   "screenshot": "h"
+  }
+ ]
+}

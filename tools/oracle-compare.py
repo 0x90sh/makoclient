@@ -45,6 +45,9 @@ REGIONS = {
     "bossbar": (200, 0, 454, 60),
     "sidebar": (600, 120, 254, 240),
     "tablist": (150, 0, 554, 200),
+    "four boss bars": (240, 0, 374, 150),
+    "sidebar full": (560, 70, 294, 340),
+    "tab rows": (150, 0, 554, 70),
     "chat full": (0, 60, 640, 350),
     "mobs": (0, 120, 854, 300),
     "whole frame": (0, 0, 854, 480),
@@ -69,9 +72,25 @@ ENTITY_BOXES = {
                "wither skeleton": (550, 120, 110, 160), "husk": (660, 140, 190, 140)},
     "mobs-b": {"iron golem": (0, 100, 170, 180), "enderman": (200, 90, 110, 190), "chicken": (390, 210, 80, 70),
                "sheep": (540, 180, 130, 100), "cow": (650, 170, 150, 120)},
+    # Swimming mannequins (scenarios/1.21.11-shots-poses): crawling on land, level in water, pitched 40 and 75 degrees.
+    "players_swim-full": {"crawl (land)": (0, 190, 300, 140), "swim level": (270, 290, 180, 110),
+                          "swim 40 deg": (430, 270, 190, 130), "swim 75 deg": (640, 260, 200, 140)},
     "mobs-c": {"slime": (0, 190, 170, 100), "baby husk": (210, 190, 90, 90), "witch": (320, 110, 100, 170),
                "villager": (490, 140, 110, 140), "armour stand": (600, 150, 100, 140)},
 }
+
+# Name tag lines of the nametags scenario (14): the tag boxes in the middle row, a, b and c share them.
+TAG_BOXES = {"Bluey": (0, 114, 130, 24), "Reddy": (245, 114, 80, 24), "Zed": (545, 114, 60, 24),
+             "Stand": (750, 114, 70, 24), "sky baseline": (330, 114, 100, 24), "Far Pig": (515, 180, 50, 20), "Farmer Cow": (260, 162, 100, 20)}
+for _m in ("a", "b", "c"):
+    ENTITY_BOXES[f"nametags-{_m}"] = TAG_BOXES
+
+# The objects scenario (15): dropped items, arrows, the frame row and the big painting.
+OBJECT_BOXES = {"oak logs x64": (150, 255, 85, 65), "diamond sword": (395, 255, 70, 65), "stone x5": (555, 255, 70, 65),
+                "diamond": (725, 255, 70, 65), "arrow left": (345, 200, 50, 40), "arrow right": (580, 200, 65, 40),
+                "frames": (310, 165, 290, 40), "painting": (110, 30, 160, 140), "orbs": (300, 225, 300, 25)}
+for _m in ("a", "b"):
+    ENTITY_BOXES[f"objects-{_m}"] = OBJECT_BOXES
 
 # Which regions each frame is about; the others are printed too but marked as context.
 FOCUS = {
@@ -91,6 +110,12 @@ FOCUS = {
     "damage-effect": ["hearts+armour"],
     "damage-flash": ["hearts+armour"],
 }
+for _m in ("a", "b"):
+    FOCUS[f"bossbar_all-{_m}"] = ["four boss bars"]
+for _m in ("number", "blank", "fixed", "styled"):
+    FOCUS[f"sidebar_rows-{_m}"] = ["sidebar full"]
+for _m in ("hearts", "score", "spectator"):
+    FOCUS[f"tab_list-{_m}"] = ["tab rows"]
 for _m in ("a", "b", "c", "d"):
     FOCUS[f"mobs-{_m}"] = ["mobs"]
 FOCUS.update({
@@ -105,6 +130,8 @@ FOCUS.update({
 })
 for _m in ("a", "b"):
     FOCUS[f"players-{_m}"] = ["mobs"]
+FOCUS["players_swim-full"] = ["world view"]
+FOCUS["players_swim-ramp"] = ["world view"]
 for _n in ("n1", "n5", "n10", "n18"):
     for _s in ("closed", "open"):
         FOCUS[f"chat_lines-{_n}-{_s}"] = ["chat full"]

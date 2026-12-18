@@ -21,6 +21,7 @@ use mako_protocol::v774::nbt::Nbt;
 use mako_render::entities::{NAME_TAG_SCALE, label_lift};
 use mako_render::{Camera, Color, EntityMesh, LabelStyle, TextStyle, Ui, Weight, rgb, rgba};
 use mako_world::SkinModel;
+use mako_world_v774::sizes::{baby_hitbox_scale, baby_metadata_index, entity_size};
 use mako_world_v774::{
     DISPLAY_SLOT_BELOW_NAME, DISPLAY_SLOT_LIST, Entity, Motions, Objective, PlayerInfo, ScoreEntry,
     Scoreboard, Team, UiState, World,
@@ -98,16 +99,14 @@ const ARMOR_STAND: &str = "minecraft:armor_stand";
 const META_FLAGS: u8 = 0;
 const META_CUSTOM_NAME: u8 = 2;
 const META_NAME_VISIBLE: u8 = 3;
+#[cfg(test)]
 const META_POSE: u8 = 6;
 const META_STAND_FLAGS: u8 = 15;
 const FLAG_CROUCHING: i8 = 0x02;
 const FLAG_INVISIBLE: i8 = 0x20;
 const STAND_SMALL: i8 = 0x01;
 const STAND_MARKER: i8 = 0x10;
-const POSE_FALL_FLYING: i32 = 1;
-const POSE_SLEEPING: i32 = 2;
-const POSE_SWIMMING: i32 = 3;
-const POSE_SPIN_ATTACK: i32 = 4;
+#[cfg(test)]
 const POSE_CROUCHING: i32 = 5;
 // Team options (Minecraft Wiki, Java Edition protocol: Update Teams).
 const SEE_FRIENDLY_INVISIBLES: u8 = 0x02;
@@ -118,6 +117,11 @@ const TAGS_HIDE_FOR_OWN_TEAM: i32 = 3;
 const SPRITES: &str = "assets/minecraft/textures/gui/sprites/";
 const ATLAS_ROW: u32 = 152;
 const BOSS_COLUMN: u32 = 256;
+/// The notch overlays need a second column: the container sheets start at atlas row 256, so one
+/// column of 22 cells would run into them.
+const BOSS_NOTCH_COLUMN: u32 = BOSS_COLUMN + BOSS_WIDTH as u32 + 4;
+/// Sprites per column: the seven colours with background and progress.
+const BOSS_COLOUR_CELLS: usize = 14;
 const BOSS_COLOURS: [&str; 7] = ["pink", "blue", "red", "green", "yellow", "purple", "white"];
 const BOSS_NOTCHES: [&str; 4] = ["notched_6", "notched_10", "notched_12", "notched_20"];
 const PING_SPRITES: [&str; 6] = [
@@ -151,8 +155,8 @@ pub fn atlas_sprites() -> impl Iterator<Item = (String, u32, u32, u32, u32)> {
         .map(|(i, name)| {
             (
                 format!("{SPRITES}boss_bar/{name}.png"),
-                BOSS_COLUMN,
-                ATLAS_ROW + i as u32 * (BOSS_HEIGHT as u32 + 1),
+                boss_cell(i).0,
+                boss_cell(i).1,
                 BOSS_WIDTH as u32,
                 BOSS_HEIGHT as u32,
             )
@@ -169,15 +173,20 @@ fn ping_src(icon: usize) -> [f32; 4] {
     ]
 }
 
+fn boss_cell(index: usize) -> (u32, u32) {
+    let (column, row) = if index < BOSS_COLOUR_CELLS {
+        (BOSS_COLUMN, index)
+    } else {
+        (BOSS_NOTCH_COLUMN, index - BOSS_COLOUR_CELLS)
+    };
+    (column, ATLAS_ROW + row as u32 * (BOSS_HEIGHT as u32 + 1))
+}
+
 /// The atlas cell of boss bar sprite `index` (colours then notch overlays,
 /// background before progress).
 fn boss_src(index: usize, width: f32) -> [f32; 4] {
-    [
-        BOSS_COLUMN as f32,
-        (ATLAS_ROW + index as u32 * (BOSS_HEIGHT as u32 + 1)) as f32,
-        width,
-        BOSS_HEIGHT,
-    ]
+    let (x, y) = boss_cell(index);
+    [x as f32, y as f32, width, BOSS_HEIGHT]
 }
 
 fn weight(bold: bool) -> Weight {
@@ -258,6 +267,38 @@ fn team_color(team: &Team) -> Option<u32> {
         .and_then(|index| LEGACY.get(index).copied())
 }
 
+/// The hyphenated text form of a UUID: the name a server's scoreboard uses for an entity.
+pub fn uuid_string(uuid: u128) -> String {
+    let hex = format!("{uuid:032x}");
+    format!(
+        "{}-{}-{}-{}-{}",
+        &hex[0..8],
+        &hex[8..12],
+        &hex[12..16],
+        &hex[16..20],
+        &hex[20..32]
+    )
+}
+
+/// A custom name the way the owner's team shows it: prefix, the name in the team colour (its own
+/// colours win), suffix.
+pub fn named_with_team(
+    board: &Scoreboard,
+    owner: &str,
+    custom: &Nbt,
+    lang: &Lang,
+) -> Vec<FlatSpan> {
+    let Some(team) = board.team_of(owner) else {
+        return flatten(custom, lang);
+    };
+    let color = team_color(team).unwrap_or(WHITE);
+    let mut out = flatten_in(&team.prefix, lang, color);
+    out.extend(flatten_in(custom, lang, color));
+    out.extend(flatten_in(&team.suffix, lang, color));
+    out.retain(|span| !span.text.is_empty());
+    out
+}
+
 /// `owner` the way its team shows it: prefix, name and suffix, with the team
 /// colour on every part that sets no colour of its own.
 pub fn team_name(board: &Scoreboard, owner: &str, lang: &Lang) -> Vec<FlatSpan> {
@@ -267,6 +308,25 @@ pub fn team_name(board: &Scoreboard, owner: &str, lang: &Lang) -> Vec<FlatSpan> 
     let color = team_color(team).unwrap_or(WHITE);
     let mut out = flatten_in(&team.prefix, lang, color);
     out.push(plain(owner.to_string(), color));
+    out.extend(flatten_in(&team.suffix, lang, color));
+    out.retain(|span| !span.text.is_empty());
+    out
+}
+
+/// A replacement name on the sidebar keeps its team's prefix and suffix (measured on the real
+/// client: `[A] Custom name <` for a team member with a custom score name).
+fn decorate_display(
+    board: &Scoreboard,
+    owner: &str,
+    name: Vec<FlatSpan>,
+    lang: &Lang,
+) -> Vec<FlatSpan> {
+    let Some(team) = board.team_of(owner) else {
+        return name;
+    };
+    let color = team_color(team).unwrap_or(WHITE);
+    let mut out = flatten_in(&team.prefix, lang, color);
+    out.extend(name);
     out.extend(flatten_in(&team.suffix, lang, color));
     out.retain(|span| !span.text.is_empty());
     out
@@ -734,7 +794,8 @@ impl TabList {
             } else {
                 1.0
             };
-            let tint = [1.0, 1.0, 1.0, alpha];
+            // The real client draws a spectator's head at full strength; only the name is dimmed.
+            let tint = [1.0; 4];
             ui.sprite(x, cy, HEAD, HEAD, entry.head.face, tint);
             if let Some(hat) = entry.head.hat {
                 ui.sprite(x, cy, HEAD, HEAD, hat, tint);
@@ -798,7 +859,8 @@ fn draw_hearts(ui: &mut Ui, score: i32, (x1, x2): (f32, f32), y: f32, sprites: [
     let [container, full, half] = sprites;
     let filled = (score.max(0) as f32 / 2.0).ceil() as i32;
     let containers = filled.max(10);
-    let step = ((x2 - x1 - 4.0) / containers as f32).min(HEART);
+    // Whole pixels: the real client's hearts sit 8 px apart in a 90 px column (10 hearts).
+    let step = ((x2 - x1 - 4.0) / containers as f32).floor().min(HEART);
     if step > 3.0 {
         for index in 0..containers {
             let hx = x1 + index as f32 * step;
@@ -860,7 +922,7 @@ impl Sidebar {
         self.plain_width = self.title_width;
         for (owner, entry) in sidebar_rows(objective) {
             let name = match &entry.display {
-                Some(display) => flatten(display, lang),
+                Some(display) => decorate_display(board, owner, flatten(display, lang), lang),
                 None => team_name(board, owner, lang),
             };
             let name_width = spans_width(ui, &name);
@@ -1080,7 +1142,7 @@ impl BossBars {
 #[derive(Debug, Clone, PartialEq)]
 enum TagKey {
     Player { board: u64, players: u64 },
-    Named(Nbt),
+    Named { board: u64, name: Nbt },
 }
 
 #[derive(Debug)]
@@ -1123,12 +1185,7 @@ fn meta_byte(entity: &Entity, index: u8) -> i8 {
 /// (Minecraft Wiki entity pages).
 pub fn entity_height(kind: &str, entity: &Entity) -> f64 {
     match kind {
-        PLAYER => match entity.metadata.get(&META_POSE) {
-            Some(EntityDataValue::Pose(POSE_CROUCHING)) => 1.5,
-            Some(EntityDataValue::Pose(POSE_FALL_FLYING | POSE_SWIMMING | POSE_SPIN_ATTACK)) => 0.6,
-            Some(EntityDataValue::Pose(POSE_SLEEPING)) => 0.2,
-            _ => 1.8,
-        },
+        PLAYER => f64::from(mako_physics_v774::pose::remote_dimensions(entity, 1.0).height),
         ARMOR_STAND => {
             let flags = meta_byte(entity, META_STAND_FLAGS);
             if flags & STAND_MARKER != 0 {
@@ -1139,18 +1196,22 @@ pub fn entity_height(kind: &str, entity: &Entity) -> f64 {
                 1.975
             }
         }
-        "minecraft:chicken" => 0.7,
-        "minecraft:cow" => 1.4,
-        "minecraft:creeper" => 1.7,
-        "minecraft:enderman" | "minecraft:warden" => 2.9,
-        "minecraft:iron_golem" => 2.7,
-        "minecraft:phantom" => 0.5,
-        "minecraft:pig" | "minecraft:spider" => 0.9,
-        "minecraft:sheep" => 1.3,
-        "minecraft:skeleton" => 1.99,
-        "minecraft:villager" | "minecraft:witch" | "minecraft:zombie" => 1.95,
-        "minecraft:wolf" => 0.85,
-        _ => 1.8,
+        _ => {
+            let height = entity_size(kind).map_or(1.8, |size| {
+                (f64::from(size.height) * 1000.0).round() / 1000.0
+            });
+            let baby = baby_metadata_index(kind).is_some_and(|index| {
+                matches!(
+                    entity.metadata.get(&index),
+                    Some(EntityDataValue::Boolean(true))
+                )
+            });
+            if baby {
+                height * f64::from(baby_hitbox_scale(kind))
+            } else {
+                height
+            }
+        }
     }
 }
 
@@ -1187,6 +1248,8 @@ pub struct TagScene<'a> {
     pub local_name: &'a str,
     pub lang: &'a Lang,
     pub style: LabelStyle,
+    /// The id of the scale attribute, which sizes a player's box (and so the tag's height).
+    pub scale_attribute: Option<i32>,
 }
 
 /// Name tags above players and named mobs, drawn with the jar's
@@ -1268,17 +1331,21 @@ impl NameTags {
             if !visible {
                 return false;
             }
-            let fresh = self
-                .tags
-                .get(&entity.id)
-                .is_some_and(|t| matches!(&t.key, TagKey::Named(n) if n == custom.as_ref()));
+            let board_generation = board.generation();
+            let fresh = self.tags.get(&entity.id).is_some_and(|t| {
+                matches!(&t.key, TagKey::Named { board: b, name } if *b == board_generation && name == custom.as_ref())
+            });
             if !fresh {
-                let name = spans_of(flatten(custom, scene.lang));
+                let owner = uuid_string(entity.uuid);
+                let name = spans_of(named_with_team(board, &owner, custom, scene.lang));
                 let width = bitmap_width(&self.font, &name);
                 self.tags.insert(
                     entity.id,
                     Tag {
-                        key: TagKey::Named(custom.as_ref().clone()),
+                        key: TagKey::Named {
+                            board: board_generation,
+                            name: custom.as_ref().clone(),
+                        },
                         name,
                         width,
                         below: None,
@@ -1335,7 +1402,10 @@ impl NameTags {
                 {
                     continue;
                 }
-            } else if invisible && kind != ARMOR_STAND {
+            } else if kind == ARMOR_STAND {
+                // Armour stands show a visible custom name whatever the team's name tag rule says.
+            } else if invisible || !tag_allowed(board, scene.local_name, &uuid_string(entity.uuid))
+            {
                 continue;
             }
             let feet = scene
@@ -1352,7 +1422,16 @@ impl NameTags {
             if distance >= range * range {
                 continue;
             }
-            let height = entity_height(kind, entity);
+            let height = if kind == PLAYER {
+                // The pose's box height times the scale attribute.
+                let scale = scene
+                    .scale_attribute
+                    .and_then(|id| entity.attributes.get(&id))
+                    .map_or(1.0, |attribute| attribute.value());
+                entity_height(kind, entity) * scale
+            } else {
+                entity_height(kind, entity)
+            };
             let anchor = feet + DVec3::Y * (height + NAME_TAG_LIFT) - origin;
             if !self.refresh(scene, entity, kind) {
                 continue;
@@ -1505,6 +1584,61 @@ mod tests {
     }
 
     #[test]
+    fn named_mobs_take_their_team_prefix_colour_and_suffix() {
+        let uuid = 0x0123_4567_89ab_cdef_0123_4567_89ab_cdefu128;
+        assert_eq!(uuid_string(uuid), "01234567-89ab-cdef-0123-456789abcdef");
+        let owner = uuid_string(uuid);
+        let mut board = Scoreboard::default();
+        team(&mut board, "red", 12, 0, &[owner.as_str()]);
+        let spans = named_with_team(&board, &owner, &text("Zed"), &lang());
+        assert_eq!(plain_text(&spans), "[Zed]");
+        assert_eq!(spans[1].color, 0xff5555);
+        let alone = named_with_team(&board, "other", &text("Zed"), &lang());
+        assert_eq!(plain_text(&alone), "Zed");
+        assert_eq!(alone[0].color, WHITE);
+    }
+
+    #[test]
+    fn mob_name_tags_sit_at_the_hitbox_top_and_baby_scale() {
+        let mut entity = Entity {
+            id: 1,
+            uuid: 1,
+            kind: 0,
+            position: [0.0; 3],
+            velocity: [0.0; 3],
+            yaw: 0.0,
+            pitch: 0.0,
+            head_yaw: 0.0,
+            on_ground: true,
+            data: 0,
+            passengers: Vec::new(),
+            attributes: FxHashMap::default(),
+            effects: FxHashMap::default(),
+            metadata: FxHashMap::default(),
+            equipment: FxHashMap::default(),
+        };
+        assert!((entity_height("minecraft:husk", &entity) - 1.95).abs() < 1e-6);
+        assert!((entity_height("minecraft:pig", &entity) - 0.9).abs() < 1e-6);
+        entity.metadata.insert(16, EntityDataValue::Boolean(true));
+        assert!((entity_height("minecraft:husk", &entity) - 0.975).abs() < 1e-6);
+    }
+
+    #[test]
+    fn a_custom_sidebar_name_keeps_the_team_prefix_and_suffix() {
+        let mut board = Scoreboard::default();
+        team(&mut board, "red", 12, 0, &["Steve"]);
+        let spans = decorate_display(
+            &board,
+            "Steve",
+            vec![plain("Custom".into(), WHITE)],
+            &lang(),
+        );
+        assert_eq!(plain_text(&spans), "[Custom]");
+        let alone = decorate_display(&board, "Alex", vec![plain("Custom".into(), WHITE)], &lang());
+        assert_eq!(plain_text(&alone), "Custom");
+    }
+
+    #[test]
     fn number_formats_pick_score_then_objective_then_default() {
         let mut board = Scoreboard::default();
         objective(&mut board, "plain", 0, None);
@@ -1627,11 +1761,11 @@ mod tests {
             metadata: FxHashMap::default(),
             equipment: FxHashMap::default(),
         };
-        assert_eq!(entity_height(PLAYER, &entity), 1.8);
+        assert!((entity_height(PLAYER, &entity) - 1.8).abs() < 1e-6);
         entity
             .metadata
             .insert(META_POSE, EntityDataValue::Pose(POSE_CROUCHING));
-        assert_eq!(entity_height(PLAYER, &entity), 1.5);
+        assert!((entity_height(PLAYER, &entity) - 1.5).abs() < 1e-6);
         assert_eq!(entity_height(ARMOR_STAND, &entity), 1.975);
         entity
             .metadata
@@ -1650,6 +1784,10 @@ mod tests {
         assert!(sprites[7].0.ends_with("boss_bar/pink_progress.png"));
         assert!(sprites[27].0.ends_with("boss_bar/notched_20_progress.png"));
         assert_eq!(boss_src(1, 50.0), [256.0, 158.0, 50.0, 5.0]);
+        // Container sheets own the atlas from row 256 down; every boss cell must sit above it.
+        for (path, _, y, _, h) in &sprites {
+            assert!(y + h <= 256, "{path} reaches into the container sheets");
+        }
         assert_eq!(ping_src(5), [55.0, 152.0, 10.0, 8.0]);
     }
 
