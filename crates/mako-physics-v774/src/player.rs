@@ -1837,6 +1837,19 @@ fn impulses(input: Input) -> (f32, f32) {
     (forward, strafe)
 }
 
+/// The forward and strafe impulses a mount reads from the rider's keys: scaled to 0.98 and kept
+/// inside the unit square when two keys are held (the same numbers the rider walks with).
+pub fn move_impulses(input: Input) -> (f32, f32) {
+    let (mut forward, mut strafe) = impulses(input);
+    if forward != 0.0 || strafe != 0.0 {
+        let length = sqrt_float(strafe * strafe + forward * forward);
+        forward = forward / length * 0.98;
+        strafe = strafe / length * 0.98;
+        (forward, strafe) = square_movement(forward, strafe);
+    }
+    (forward, strafe)
+}
+
 fn square_movement(forward: f32, strafe: f32) -> (f32, f32) {
     let length = sqrt_float(strafe * strafe + forward * forward);
     if length <= 0.0 {

@@ -8,6 +8,7 @@ pub mod hurt;
 pub mod interact;
 pub mod item_use;
 pub mod math;
+pub mod mount;
 pub mod pick;
 pub mod placement;
 pub mod player;
@@ -36,6 +37,7 @@ pub use item_use::{
     ItemCooldowns, ItemUser, TRIDENT_MIN_HOLD_TICKS, UseAction, UseContext, UseEffects, UseKey,
 };
 pub use math::view_vector;
+pub use mount::{JumpCharge, Mount, MountKind, MountStats, RiderKeys, rider_keys};
 pub use pick::{PickShapeProps, push_pick_boxes};
 pub use placement::{placement_supported, slab_merge_target, snow_layer_target_override};
 pub use player::{

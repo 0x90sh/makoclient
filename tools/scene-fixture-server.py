@@ -30,6 +30,9 @@ RADIUS = 5
 
 def world_blocks():
     blocks = {}
+    # Signs are placed after the boxes, as the real client's oracle does.
+    for sign in scenario.get("signs", []):
+        blocks[(sign["x"], sign["y"], sign["z"])] = (sign["id"] << 4) | sign["meta"]
     for box in scenario["blocks"]:
         (x0, y0, z0), (x1, y1, z1) = box["from"], box["to"]
         for x in range(min(x0, x1), max(x0, x1) + 1):
@@ -75,6 +78,13 @@ def serve(sock):
     for cx in range(-RADIUS, RADIUS + 1):
         for cz in range(-RADIUS, RADIUS + 1):
             sock.sendall(chunk(cx, cz, blocks))
+    for sign in scenario.get("signs", []):
+        x, y, z = sign["x"], sign["y"], sign["z"]
+        position = struct.pack(">Q", ((x & 0x3FFFFFF) << 38) | ((y & 0xFFF) << 26) | (z & 0x3FFFFFF))
+        body = position + b"".join(
+            fx.string(json.dumps({"text": line}, ensure_ascii=False)) for line in sign["lines"]
+        )
+        sock.sendall(frame(0x33, body))
     weather = scenario.get("weather", "clear")
     if weather != "clear":
         sock.sendall(frame(0x2B, struct.pack(">Bf", 2, 0.0)))

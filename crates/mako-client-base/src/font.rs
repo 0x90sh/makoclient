@@ -1,58 +1,21 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
-use mako_assets::{GUI_ATLAS_HEIGHT, GUI_ATLAS_SIZE, GUI_FONT, GUI_GALACTIC, GuiSheet};
+use mako_assets::{
+    GUI_ATLAS_HEIGHT, GUI_ATLAS_SIZE, GUI_FONT, GUI_GALACTIC, GuiSheet, SPACE_WIDTH, bold_offset,
+    glyph_advance, glyph_for, glyph_widths,
+};
+pub use mako_assets::{Glyph, sheet_code};
 use mako_render::{Color, Ui, Weight};
 
-use crate::unicode_font::UnicodeFont;
+use mako_assets::UnicodeFont;
 
 const CELL: u32 = 8;
-const SPACE_WIDTH: u8 = 3;
 const PAGE_CELL: f32 = 16.0;
 const PAGE_INSET: f32 = 0.02;
 const PAGE_HEIGHT: f32 = 7.99;
 const NO_SHEET_GLYPH: u8 = 255;
 pub const LINE: f32 = 9.0;
-
-const SHEET_LEAD: [char; 25] = [
-    'À', 'Á', 'Â', 'È', 'Ê', 'Ë', 'Í', 'Ó', 'Ô', 'Õ', 'Ú', 'ß', 'ã', 'õ', 'ğ', 'İ', 'ı', 'Œ', 'œ',
-    'Ş', 'ş', 'Ŵ', 'ŵ', 'ž', 'ȇ',
-];
-
-const SHEET_HIGH: [char; 128] = [
-    'Ç', 'ü', 'é', 'â', 'ä', 'à', 'å', 'ç', 'ê', 'ë', 'è', 'ï', 'î', 'ì', 'Ä', 'Å', 'É', 'æ', 'Æ',
-    'ô', 'ö', 'ò', 'û', 'ù', 'ÿ', 'Ö', 'Ü', 'ø', '£', 'Ø', '×', 'ƒ', 'á', 'í', 'ó', 'ú', 'ñ', 'Ñ',
-    'ª', 'º', '¿', '®', '¬', '½', '¼', '¡', '«', '»', '░', '▒', '▓', '│', '┤', '╡', '╢', '╖', '╕',
-    '╣', '║', '╗', '╝', '╜', '╛', '┐', '└', '┴', '┬', '├', '─', '┼', '╞', '╟', '╚', '╔', '╩', '╦',
-    '╠', '═', '╬', '╧', '╨', '╤', '╥', '╙', '╘', '╒', '╓', '╫', '╪', '┘', '┌', '█', '▄', '▌', '▐',
-    '▀', 'α', 'β', 'Γ', 'π', 'Σ', 'σ', 'μ', 'τ', 'Φ', 'Θ', 'Ω', 'δ', '∞', '∅', '∈', '∩', '≡', '±',
-    '≥', '≤', '⌠', '⌡', '÷', '≈', '°', '∙', '·', '√', 'ⁿ', '²', '■', '\0',
-];
-
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum Glyph {
-    Space,
-    Sheet(u8),
-    Page(u16),
-    Empty,
-}
-
-pub fn sheet_code(c: char) -> Option<u8> {
-    match c {
-        ' '..='~' => Some(c as u8),
-        '\0' => None,
-        _ if c.is_ascii() => None,
-        _ => {
-            if let Some(i) = SHEET_LEAD.iter().position(|&l| l == c) {
-                return Some(i as u8);
-            }
-            SHEET_HIGH
-                .iter()
-                .position(|&h| h == c)
-                .map(|i| (128 + i) as u8)
-        }
-    }
-}
 
 fn galactic_code(c: char) -> u8 {
     if c.is_ascii() { c as u8 } else { b'?' }
@@ -118,39 +81,15 @@ fn next_random() -> u32 {
     x
 }
 
-fn bold_offset(glyph: Glyph) -> f32 {
-    match glyph {
-        Glyph::Page(_) | Glyph::Empty => 0.5,
-        Glyph::Space | Glyph::Sheet(_) => 1.0,
-    }
-}
-
 fn shadow(color: Color) -> Color {
     [color[0] * 0.25, color[1] * 0.25, color[2] * 0.25, color[3]]
 }
 
 impl BitmapFont {
     fn sheet_widths(rgba: &[u8], sheet: GuiSheet) -> [u8; 256] {
-        Self::glyph_widths(|px, py| {
+        glyph_widths(|px, py| {
             rgba[(((sheet.y + py) * GUI_ATLAS_SIZE + sheet.x + px) * 4 + 3) as usize]
         })
-    }
-
-    fn glyph_widths(alpha: impl Fn(u32, u32) -> u8) -> [u8; 256] {
-        let mut widths = [4; 256];
-        for (code, width) in widths.iter_mut().enumerate() {
-            let (cx, cy) = (code as u32 % 16, code as u32 / 16);
-            let mut right = 0;
-            for x in 0..CELL {
-                let column_used = (0..CELL).any(|y| alpha(cx * CELL + x, cy * CELL + y) > 0);
-                if column_used {
-                    right = x + 1;
-                }
-            }
-            *width = right as u8;
-        }
-        widths[b' ' as usize] = SPACE_WIDTH;
-        widths
     }
 
     pub fn from_atlas(rgba: &[u8]) -> Self {
@@ -186,7 +125,7 @@ impl BitmapFont {
         {
             return font;
         }
-        font.widths = Self::glyph_widths(|px, py| sheet.rgba[((py * size + px) * 4 + 3) as usize]);
+        font.widths = glyph_widths(|px, py| sheet.rgba[((py * size + px) * 4 + 3) as usize]);
         font.loaded = true;
         font
     }
@@ -238,53 +177,15 @@ impl BitmapFont {
     }
 
     pub fn glyph(&self, c: char) -> Glyph {
-        if c == ' ' {
-            return Glyph::Space;
-        }
-        let forced = self.unicode.as_ref().is_some_and(|u| u.forced());
-        if !forced && let Some(code) = sheet_code(c) {
-            return Glyph::Sheet(code);
-        }
-        let Some(unicode) = &self.unicode else {
-            return Glyph::Sheet(b'?');
-        };
-        // A character past the basic plane is two UTF-16 halves to the game, and the size table marks every half as
-        // blank, so the game draws nothing for it. Servers rely on that to put emoji in scoreboard lines as
-        // invisible spacers.
-        let Ok(point) = u16::try_from(u32::from(c)) else {
-            let mut halves = [0u16; 2];
-            return if c
-                .encode_utf16(&mut halves)
-                .iter()
-                .all(|&h| unicode.sizes().is_blank(h))
-            {
-                Glyph::Empty
-            } else {
-                Glyph::Sheet(b'?')
-            };
-        };
-        if unicode.sizes().is_blank(point) {
-            Glyph::Empty
-        } else {
-            Glyph::Page(point)
-        }
+        glyph_for(c, self.unicode.as_deref())
     }
 
-    fn advance(&self, glyph: Glyph) -> f32 {
-        match glyph {
-            Glyph::Space => f32::from(SPACE_WIDTH) + 1.0,
-            Glyph::Sheet(code) => f32::from(self.widths[usize::from(code)]) + 1.0,
-            Glyph::Page(point) => self
-                .unicode
-                .as_ref()
-                .map_or(0.0, |u| u.sizes().advance(point)),
-            Glyph::Empty => 0.0,
-        }
+    pub fn unicode(&self) -> Option<&Arc<UnicodeFont>> {
+        self.unicode.as_ref()
     }
 
     fn styled_advance(&self, glyph: Glyph, bold: bool) -> f32 {
-        let extra = if bold { bold_offset(glyph) } else { 0.0 };
-        self.advance(glyph) + extra
+        glyph_advance(glyph, &self.widths, self.unicode.as_deref(), bold)
     }
 
     fn scrambled(&self, code: u8) -> u8 {
@@ -347,7 +248,7 @@ impl BitmapFont {
     }
 
     pub fn char_advance(&self, c: char) -> f32 {
-        self.advance(self.glyph(c))
+        self.styled_advance(self.glyph(c), false)
     }
 
     pub fn char_advance_styled(&self, c: char, bold: bool) -> f32 {
@@ -522,6 +423,7 @@ impl BitmapFont {
 mod tests {
     use super::*;
     use mako_assets::{GLYPH_COUNT, GlyphSizes, Image};
+    use mako_assets::{SHEET_HIGH, SHEET_LEAD};
 
     fn atlas_with_glyph(code: u8, columns: u32) -> Vec<u8> {
         let mut rgba = vec![0u8; (GUI_ATLAS_SIZE * GUI_ATLAS_HEIGHT * 4) as usize];

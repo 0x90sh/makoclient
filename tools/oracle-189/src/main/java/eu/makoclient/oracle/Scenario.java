@@ -48,6 +48,8 @@ final class Scenario {
 	List<Effect> effects = new ArrayList<>();
 	List<Event> events = new ArrayList<>();
 	List<Box> blocks = new ArrayList<>();
+	/** Sign blocks with text, placed after the blocks through the server's setblock command. */
+	List<SignText> signs = new ArrayList<>();
 	List<Step> steps = new ArrayList<>();
 	List<Target> entities = new ArrayList<>();
 	Mount mount;
@@ -73,6 +75,16 @@ final class Scenario {
 		String[] canPlaceOn = new String[0];
 		boolean silent;
 		boolean container;
+	}
+
+	static final class SignText {
+		int x;
+		int y;
+		int z;
+		/** 63 standing sign or 68 wall sign. */
+		int id = 68;
+		int meta;
+		String[] lines = new String[4];
 	}
 
 	static final class Effect {
