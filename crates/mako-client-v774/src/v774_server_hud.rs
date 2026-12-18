@@ -118,6 +118,11 @@ const TAGS_HIDE_FOR_OWN_TEAM: i32 = 3;
 const SPRITES: &str = "assets/minecraft/textures/gui/sprites/";
 const ATLAS_ROW: u32 = 152;
 const BOSS_COLUMN: u32 = 256;
+/// The notch overlays need a second column: the container sheets start at atlas row 256, so one
+/// column of 22 cells would run into them.
+const BOSS_NOTCH_COLUMN: u32 = BOSS_COLUMN + BOSS_WIDTH as u32 + 4;
+/// Sprites per column: the seven colours with background and progress.
+const BOSS_COLOUR_CELLS: usize = 14;
 const BOSS_COLOURS: [&str; 7] = ["pink", "blue", "red", "green", "yellow", "purple", "white"];
 const BOSS_NOTCHES: [&str; 4] = ["notched_6", "notched_10", "notched_12", "notched_20"];
 const PING_SPRITES: [&str; 6] = [
@@ -151,8 +156,8 @@ pub fn atlas_sprites() -> impl Iterator<Item = (String, u32, u32, u32, u32)> {
         .map(|(i, name)| {
             (
                 format!("{SPRITES}boss_bar/{name}.png"),
-                BOSS_COLUMN,
-                ATLAS_ROW + i as u32 * (BOSS_HEIGHT as u32 + 1),
+                boss_cell(i).0,
+                boss_cell(i).1,
                 BOSS_WIDTH as u32,
                 BOSS_HEIGHT as u32,
             )
@@ -169,15 +174,20 @@ fn ping_src(icon: usize) -> [f32; 4] {
     ]
 }
 
+fn boss_cell(index: usize) -> (u32, u32) {
+    let (column, row) = if index < BOSS_COLOUR_CELLS {
+        (BOSS_COLUMN, index)
+    } else {
+        (BOSS_NOTCH_COLUMN, index - BOSS_COLOUR_CELLS)
+    };
+    (column, ATLAS_ROW + row as u32 * (BOSS_HEIGHT as u32 + 1))
+}
+
 /// The atlas cell of boss bar sprite `index` (colours then notch overlays,
 /// background before progress).
 fn boss_src(index: usize, width: f32) -> [f32; 4] {
-    [
-        BOSS_COLUMN as f32,
-        (ATLAS_ROW + index as u32 * (BOSS_HEIGHT as u32 + 1)) as f32,
-        width,
-        BOSS_HEIGHT,
-    ]
+    let (x, y) = boss_cell(index);
+    [x as f32, y as f32, width, BOSS_HEIGHT]
 }
 
 fn weight(bold: bool) -> Weight {
@@ -1650,6 +1660,10 @@ mod tests {
         assert!(sprites[7].0.ends_with("boss_bar/pink_progress.png"));
         assert!(sprites[27].0.ends_with("boss_bar/notched_20_progress.png"));
         assert_eq!(boss_src(1, 50.0), [256.0, 158.0, 50.0, 5.0]);
+        // Container sheets own the atlas from row 256 down; every boss cell must sit above it.
+        for (path, _, y, _, h) in &sprites {
+            assert!(y + h <= 256, "{path} reaches into the container sheets");
+        }
         assert_eq!(ping_src(5), [55.0, 152.0, 10.0, 8.0]);
     }
 
