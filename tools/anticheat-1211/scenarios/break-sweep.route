@@ -3,11 +3,11 @@ chat /effect clear Bot
 3
 chat /clear Bot
 3
-chat /fill 203 67 -44 203 69 -36 cobblestone
+chat /fill 203 67 -74 203 69 -66 cobblestone
 3
 chat /give Bot iron_pickaxe 1
 10
-chat /tp Bot 201.5 67 -40.5 -90 0
+chat /tp Bot 201.5 67 -70.5 -90 0
 40
 1 slot=0
 6 lhold
