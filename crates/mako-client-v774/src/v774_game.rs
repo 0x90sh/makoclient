@@ -81,6 +81,7 @@ use crate::v774_worlds::{WorldAction, WorldScreen};
 const TRIDENT_RETURN_SOUND: &str = "item.trident.return";
 const TRIDENT_RETURN_VOLUME: f32 = 10.0;
 
+mod banners;
 mod dirty;
 mod entities;
 use dirty::DirtyQueue;
@@ -93,6 +94,9 @@ const OUTSIDE_WINDOW: i16 = -999;
 const ACTION_DROP_STACK: i32 = 3;
 const ACTION_DROP_ITEM: i32 = 4;
 const ACTION_SWAP_HANDS: i32 = 6;
+const WRITABLE_BOOK: &str = "minecraft:writable_book";
+const OFF_HAND_MENU_INDEX: usize = 45;
+const OFF_HAND_SLOT: i32 = 40;
 const EYE_HEIGHT: f64 = 1.62;
 const FLY_SPEED: f32 = 10.0;
 const FAST_FLY_FACTOR: f32 = 4.0;
@@ -234,6 +238,7 @@ pub struct Game {
     mod_hud: ModHud,
     tag_style: mako_render::LabelStyle,
     sign_text: SignTexts,
+    banners: banners::Banners,
     /// The view distance the server sent; the renderer draws the smaller of
     /// it and the Render Distance option.
     server_distance: u32,
@@ -410,6 +415,7 @@ impl Game {
             mod_hud,
             tag_style,
             sign_text: SignTexts::default(),
+            banners: banners::Banners::default(),
             server_distance: DEFAULT_RENDER_DISTANCE,
             sent_information,
             terrain,
@@ -1242,6 +1248,7 @@ impl Game {
     fn reset_world(&mut self, dimension: Dimension) {
         self.world.reset(dimension);
         self.entities.clear();
+        self.banners.clear();
         self.dirty.clear();
         self.weather.clear();
         if let Some(gfx) = &mut self.gfx {
@@ -1944,6 +1951,7 @@ impl Game {
         let collider =
             WorldCollider::new(&self.world, &self.assets.registry).with_table(&self.assets.physics);
         self.local.advance(dt, input, &collider, &mut self.outgoing);
+        self.open_book_editor_if_used();
         for at in self.local.commit_predicted_placements(&mut self.world) {
             self.mark_block(at[0], at[1], at[2]);
         }
@@ -2247,6 +2255,23 @@ impl Game {
                 },
             );
             self.entities.fill(&scene, gfx.renderer.entities_v774_mut());
+            self.banners.fill(
+                &self.world,
+                &self.assets.registry,
+                [eye.x, eye.y, eye.z],
+                gfx.renderer.entities_v774_mut(),
+                &mut |path| {
+                    let dir = MinecraftDir::locate().ok()?;
+                    dir.version(VERSION_ID).ok()?.read(path).ok()
+                },
+            );
+            for (slot, image) in self.banners.drain_uploads() {
+                gfx.renderer.write_entity_v774_texture(
+                    slot,
+                    [image.width, image.height],
+                    &image.rgba,
+                );
+            }
             for (slot, image) in self.entities.drain_item_uploads() {
                 gfx.renderer.write_entity_v774_texture(
                     slot,
@@ -3221,6 +3246,52 @@ impl Game {
     }
 
     /// A server screen opened: it takes the place of any other screen and the mouse.
+    /// Using a book and quill opens its editor (the server gets Use Item as usual): looks for the
+    /// Use Item the player just queued and, when the hand held a writable book, shows the pages.
+    fn open_book_editor_if_used(&mut self) {
+        if self.server_screens.is_open() {
+            return;
+        }
+        let hand = self.outgoing.iter().find_map(|packet| match packet {
+            Outgoing::Interact(InteractionPacket::UseItem(use_item)) => Some(use_item.hand),
+            _ => None,
+        });
+        let Some(hand) = hand else {
+            return;
+        };
+        let inventory = &self.world.inventory;
+        let (slot, number) = if hand == 1 {
+            (
+                inventory.player_slots.get(OFF_HAND_MENU_INDEX),
+                OFF_HAND_SLOT,
+            )
+        } else {
+            (
+                Some(inventory.held_item()),
+                i32::from(inventory.held_slot.min(8)),
+            )
+        };
+        let Some(slot) = slot.filter(|s| !s.is_empty()) else {
+            return;
+        };
+        if self.world.registries.item_name(slot.item_id) != Some(WRITABLE_BOOK) {
+            return;
+        }
+        let pages: Vec<String> = slot
+            .added
+            .iter()
+            .find_map(|component| match component {
+                DataComponent::WritableBookContent(pages) => {
+                    Some(pages.iter().map(|page| page.raw.clone()).collect())
+                }
+                _ => None,
+            })
+            .unwrap_or_default();
+        self.server_screens
+            .open_edit_book(pages, number, Instant::now());
+        self.screen_opened();
+    }
+
     fn screen_opened(&mut self) {
         self.close_inventory();
         self.pause.close();
@@ -3392,6 +3463,7 @@ impl Game {
                 let collider = WorldCollider::new(&self.world, &self.assets.registry)
                     .with_table(&self.assets.physics);
                 self.local.press_use(&collider, &mut self.outgoing);
+                self.open_book_editor_if_used();
             }
             Action::PickBlock if !self.freecam => self.pick_block(),
             Action::Drop if !self.freecam => self.drop_item(self.ctrl),

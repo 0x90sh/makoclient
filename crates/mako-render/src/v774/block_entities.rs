@@ -677,6 +677,77 @@ fn skull_shape(skull: Skull, properties: &[(Box<str>, Box<str>)]) -> Shape {
     }
 }
 
+/// Where a wall banner's root sits: its bar tops out at the block's top edge and its middle
+/// plane is one pixel from the wall (an estimate calibrated on real frames, scenario 35).
+const WALL_BANNER_Y: f32 = 16.0 - 44.0 * SIGN_SCALE;
+const WALL_BANNER_Z: f32 = 1.0;
+
+/// The faces of a standing (`wall` false) or wall banner, in block pixels with texture
+/// coordinates in pixels of the 64 by 64 banner texture: the pole and the bar are the wooden
+/// parts, the flag is the cloth the colour and patterns go on (its faces use the rectangle
+/// from 0,0 to 42,41 of the texture). Banners are drawn by the entity pass, not baked into
+/// terrain, because their texture is made per banner.
+pub fn banner_quads(wall: bool, properties: &[(Box<str>, Box<str>)]) -> Vec<ShapeQuad> {
+    let mut quads = Vec::new();
+    if !wall {
+        quads.extend(entity_box([-1.0, 0.0, -1.0], 44.0, 0.0, 2.0, 42.0, 2.0));
+    }
+    quads.extend(entity_box([-10.0, 42.0, -1.0], 0.0, 42.0, 20.0, 2.0, 2.0));
+    quads.extend(entity_box([-10.0, 4.0, 1.0], 0.0, 0.0, 20.0, 40.0, 1.0));
+    if wall {
+        let facing = properties
+            .iter()
+            .find(|(name, _)| name.as_ref() == "facing")
+            .map_or("south", |(_, value)| value.as_ref());
+        let turns = turns_of(facing);
+        place(quads, SIGN_SCALE, [8.0, WALL_BANNER_Y, WALL_BANNER_Z])
+            .into_iter()
+            .map(|q| turn(q, turns))
+            .collect()
+    } else {
+        let angle = rotation_degrees(properties);
+        place(quads, SIGN_SCALE, [8.0, 0.0, 8.0])
+            .into_iter()
+            .map(|q| rotate(q, angle))
+            .collect()
+    }
+}
+
+/// The dye colours of banner cloth and sign text, in the order of `DYE_NAMES`.
+pub const DYE_NAMES: [&str; 16] = [
+    "white",
+    "orange",
+    "magenta",
+    "light_blue",
+    "yellow",
+    "lime",
+    "pink",
+    "gray",
+    "light_gray",
+    "cyan",
+    "purple",
+    "blue",
+    "brown",
+    "green",
+    "red",
+    "black",
+];
+
+/// The cloth colour of each dye, `0xRRGGBB` (the Minecraft Wiki's dye table).
+pub const DYE_CLOTH: [u32; 16] = [
+    0xf9fffe, 0xf9801d, 0xc74ebd, 0x3ab3da, 0xfed83d, 0x80c71f, 0xf38baa, 0x474f52, 0x9d9d97,
+    0x169c9c, 0x8932b8, 0x3c44aa, 0x835432, 0x5e7c16, 0xb02e26, 0x1d1d21,
+];
+
+/// The dye of a banner block (`red_banner`, `blue_wall_banner`) and whether it is a wall banner.
+pub fn banner_of(short_name: &str) -> Option<(usize, bool)> {
+    let (color, wall) = match short_name.strip_suffix("_wall_banner") {
+        Some(color) => (color, true),
+        None => (short_name.strip_suffix("_banner")?, false),
+    };
+    Some((DYE_NAMES.iter().position(|d| *d == color)?, wall))
+}
+
 const BED_LEG: f32 = 3.0;
 const BED_TOP: f32 = 9.0;
 const BED_SLAB: f32 = 6.0;

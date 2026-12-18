@@ -153,19 +153,6 @@
   },
   {
    "from": [
-    4,
-    4,
-    7
-   ],
-   "to": [
-    4,
-    4,
-    7
-   ],
-   "state": "minecraft:white_banner[rotation=8]"
-  },
-  {
-   "from": [
     2,
     4,
     7
@@ -231,19 +218,6 @@
   },
   {
    "from": [
-    -6,
-    6,
-    8
-   ],
-   "to": [
-    -6,
-    6,
-    8
-   ],
-   "state": "minecraft:red_wall_banner[facing=north]"
-  },
-  {
-   "from": [
     0,
     6,
     8
@@ -256,8 +230,19 @@
    "state": "minecraft:skeleton_wall_skull[facing=north]"
   }
  ],
- "events": [],
- "cleanup": [],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "setblock 4 4 7 minecraft:white_banner[rotation=8]{}",
+    "setblock -6 6 8 minecraft:red_wall_banner[facing=north]{}"
+   ]
+  }
+ ],
+ "cleanup": [
+  "setblock 4 4 7 minecraft:air",
+  "setblock -6 6 8 minecraft:air"
+ ],
  "steps": [
   {
    "ticks": 30,
