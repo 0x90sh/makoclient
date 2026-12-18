@@ -15,7 +15,7 @@ use std::time::Instant;
 use mako_protocol::v774::nbt::Nbt;
 use mako_protocol::v774::screens::MAX_BOOK_PAGES;
 use mako_protocol::v774::screens::serverbound::EditBook;
-use mako_render::{Ui, Weight, rgb};
+use mako_render::{Ui, Weight, rgb, rgba};
 use winit::keyboard::KeyCode;
 
 use crate::text_field::blink;
@@ -313,7 +313,7 @@ impl BookScreen {
     pub fn draw(&mut self, ui: &mut Ui, cursor: (f32, f32), lang: &Lang, now: Instant) {
         let size = ui.size();
         let (w, h) = size;
-        ui.rect(0.0, 0.0, w, h, rgb(0x00000), 0.0);
+        ui.rect(0.0, 0.0, w, h, rgba(0x101010, 0.75), 0.0);
         let left = Self::left(size);
         ui.rect(left + 20.0, TOP, 146.0, 180.0, rgb(0xe8d8b0), 0.0);
         let tr = |key: &str, fallback: &'static str| -> String {
