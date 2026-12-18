@@ -22,10 +22,22 @@ final class Scenario {
 	boolean loose;
 	boolean elytra;
 	boolean hurt;
+	/** Writes every packet the client received and sent since the last scenario, with its payload. */
+	@SerializedName("received_wire")
+	boolean receivedWire;
+	/** Writes `block-sounds.json` and `sound-events.json` next to this trace. */
+	@SerializedName("dump_block_sounds")
+	boolean dumpBlockSounds;
+	/** Writes `net-fixtures.json`: vanilla's encoding of packets the integrated server never sends. */
+	@SerializedName("net_fixtures")
+	boolean netFixtures;
 	boolean riptide;
 	/** Records the gliding and spin attack flags and the nearby rockets each tick. */
 	boolean flight;
 	boolean swim;
+	/** A current moves the player during setup, so the start position is not waited for. */
+	@SerializedName("free_start")
+	boolean freeStart;
 	boolean combat;
 	/** Lists every other serverbound packet by class name too. */
 	@SerializedName("all_packets")

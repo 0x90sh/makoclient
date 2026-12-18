@@ -1,6 +1,6 @@
 import { Theme, ThemeParts, ThemeArt, UiSound, Tip, Shade } from "../theme.slint";
 import { StudioPart, PickZone, StudioLayers } from "../pick.slint";
-import { ImportList, ImportState, DialogButton, LinkAction } from "import.slint";
+import { ImportList, ImportState, MissingClientLink, DialogButton, LinkAction } from "import.slint";
 import { QuickSetupState } from "quick_setup.slint";
 import { UpdateState, PillKind } from "../updates.slint";
 import { Pressable } from "../pressable.slint";
@@ -1619,6 +1619,7 @@ export component SettingsPage inherits Rectangle {
 
                         if ImportState.rows.length == 0: VerticalLayout {
                             padding: 1.25 * Theme.rem;
+                            spacing: 0.75 * Theme.rem;
 
                             Text {
                                 text: ImportState.empty-text;
@@ -1626,6 +1627,7 @@ export component SettingsPage inherits Rectangle {
                                 font-size: 0.875 * Theme.rem;
                                 wrap: word-wrap;
                             }
+                            MissingClientLink { }
                         }
 
                         if ImportState.rows.length > 0: Rectangle {
@@ -1637,6 +1639,7 @@ export component SettingsPage inherits Rectangle {
                                 alignment: center;
 
                                 ImportList { }
+                                MissingClientLink { }
                             }
                         }
                     }

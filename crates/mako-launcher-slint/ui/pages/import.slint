@@ -40,6 +40,7 @@ export global ImportState {
     callback hint-import();
     callback hint-undo-clicked();
     callback hint-dismiss();
+    callback open-discord();
 }
 
 component Icon inherits Path {
@@ -256,6 +257,26 @@ export component ImportList inherits VerticalLayout {
     }
 }
 
+export component MissingClientLink inherits HorizontalLayout {
+    spacing: 0px;
+    alignment: start;
+
+    Text {
+        height: 1.75 * Theme.rem;
+        text: "Missing a client?";
+        color: Theme.muted;
+        font-size: 0.8125 * Theme.rem;
+        vertical-alignment: center;
+    }
+
+    LinkAction {
+        height: 1.75 * Theme.rem;
+        label: "Join Discord and let us know";
+        accent: true;
+        clicked => { ImportState.open-discord(); }
+    }
+}
+
 /// The first-run dialog: the full window dimmed, the panel in the middle.
 export component ImportDialog inherits Rectangle {
     background: Theme.a(Theme.bg, 153);
@@ -309,7 +330,11 @@ export component ImportDialog inherits Rectangle {
                 }
                 ImportList { }
                 HorizontalLayout {
-                    alignment: end;
+                    VerticalLayout {
+                        alignment: center;
+                        MissingClientLink { height: 1.75 * Theme.rem; }
+                    }
+                    Rectangle { horizontal-stretch: 1; }
                     DialogButton {
                         label: ImportState.imported ? "Continue" : "Not now";
                         accent: ImportState.imported;

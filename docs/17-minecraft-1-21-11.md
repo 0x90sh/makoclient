@@ -188,5 +188,5 @@ The founder asked for a separate place for the 1.21.11 world and left the detail
 
 ## Not verified yet
 
-- Packet order at the start of the configuration state (brand, client information, known packs) is written from public descriptions. It must be compared with a real client capture, ideally in the oracle, before it counts as vanilla.
+- Packet order at the start of the configuration state (brand, client information, known packs) was written from public descriptions; it matches the real client traffic of oracle-1211 (brand before client information) and the brand string is `vanilla` (checked on a real Paper + Grim server, 2026-12-18).
 - Everything in this plan about play packets is from general knowledge and must be checked against the public tables when each slice starts.

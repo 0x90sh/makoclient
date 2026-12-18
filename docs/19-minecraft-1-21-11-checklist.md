@@ -12,17 +12,17 @@ First filled in on 2026-12-10 from main at #229.
 
 | Area | 1.8.9 | 1.21.11 |
 | --- | --- | --- |
-| 1. Movement and physics | 96 % | 72 % |
+| 1. Movement and physics | 96 % | 71 % |
 | 2. Combat | 86 % | 75 % |
 | 3. World and blocks | 73 % | 65 % |
 | 4. Entities | 97 % | 61 % |
 | 5. Inventory and items | 82 % | 70 % |
 | 6. HUD | 85 % | 73 % |
 | 7. Screens and menus | 76 % | 71 % |
-| 8. Sound | 93 % | 64 % |
-| 9. Network and protocol | 88 % | 61 % |
+| 8. Sound | 93 % | 71 % |
+| 9. Network and protocol | 88 % | 77 % |
 | 10. Client basics | 86 % | 79 % |
-| **All** | **83 %** | **70 %** |
+| **All** | **83 %** | **71 %** |
 
 Update the score when a row changes.
 
@@ -43,7 +43,8 @@ Update the score when a row changes.
 | Fall distance and damage hand-off | 🟡 | | |
 | Riding (boats, minecarts, horses): Set Passengers mounts and dismounts at any distance, the steered boat (paddles, water, land, ice, air, sinking, splashing down, walls), the rider's seat, look and packets, sneak asks the server, standing on the boat after getting off, minecart rider (done); horse, pig and strider control, horse jump, mount health and jump bar not yet | 🟡 | trace (`1.21.11-ride`, 18 scenarios) | |
 | Entity pushing (players, mobs, boats, minecarts; team collision rules; spectators and riders are not pushed; baby and `scale` sizes not yet) | ✅ | trace (`1.21.11-push`) | |
-| **1.9+** Swimming, crawling and the shrunken hitbox (swim start and stop, sprint-swim speed and steering, sneak dive, ledge hop, shallow water drops sprint, crawl under a one-block gap, forced crouch under 1.5, crawl slowdown; flowing water heights, water currents, bubble columns, remote players' swim lean and eye easing not yet) | 🟡 | trace (`1.21.11-swim`, 26 scenarios) | |
+| **1.9+** Swimming, crawling and the shrunken hitbox (swim start and stop, sprint-swim speed and steering, sneak dive, ledge hop, shallow water drops sprint, crawl under a one-block gap, forced crouch under 1.5, crawl slowdown; flowing water heights and currents (sloped flow, against the flow, falling water, jumping in a current), bubble columns up and down) | ✅ | trace (`1.21.11-swim`, 26 scenarios; `1.21.11-swim-more`, 8 bubble column scenarios; `1.21.11-flow`, 9 flowing water scenarios); Grim routes `bubble-column`, `water-current` | |
+| **1.9+** Remote players' swim lean and the camera's eye height easing between poses (drawing, not physics; no trace yet) | ⬜ | | |
 | **1.9+** Elytra gliding and firework boost (start, glide physics, rockets, water, ladder, walls, landing, creative flight glide and double-tap toggle, vines) | ✅ | trace (`1.21.11-elytra`, 11 scenarios; `1.21.11-elytra-more`, 7 scenarios) | |
 | **1.9+** Riptide trident (launch in water, hop, spin attack pose and hit check; launch and start in the rain: the use rules take the wet flag the real client recorded, so the rain, the roof and the tick the rain starts are pinned; the game's own rain test, `Weather::rains_on`, is checked by its unit tests only) | ✅ | trace (`1.21.11-riptide`, 12 scenarios; `1.21.11-riptide-rain`, 14 scenarios: rain ramp, roof, start edge at ticks 19, 20 and 21, rain stopping) | |
 
@@ -170,9 +171,9 @@ Update the score when a row changes.
 | --- | --- | --- | --- |
 | Sound engine (shared `mako-audio`) | ✅ | | |
 | Sounds from the 1.21.11 asset index and `sounds.json` | ✅ | | |
-| Own player: steps, jump, fall (steps, swim, splash, fall thuds, crystal chime; no jump sound; not yet compared with the real client) | 🟡 | | |
-| Block break and place sounds (per-block sound group table; own break, mining tap and place sounds; not yet compared with the real client) | 🟡 | | |
-| Positional audio (per-entry attenuation distance is ignored) | 🟡 | | |
+| Own player: steps, fall thuds, crystal chime, eating, drinking and own hurt grunt match vanilla traces; swim and splash are unit-tested only (not yet trace-compared); no jump sound | 🟡 | trace (`1.21.11-sound`: `footsteps_match_vanilla_1_21_11`, `landings_match_vanilla_1_21_11`, `eating_and_drinking_match_vanilla_1_21_11`, `hurt_sound_follows_damage_events_in_vanilla_1_21_11`) | |
+| Block break and place sounds (per-block sound group table for all vanilla blocks; own break, mining tap every 4 ticks and place sounds) | ✅ | trace (`1.21.11-sound`: `every_block_sound_group_matches_vanilla_1_21_11`, `mining_taps_and_breaks_match_vanilla_1_21_11`, `placing_blocks_matches_vanilla_1_21_11`) | |
+| Positional audio (server `Sound` packet event, category, volume, pitch and position match vanilla; per-entry attenuation distance is ignored) | 🟡 | trace (`1.21.11-sound`: `server_sound_packets_play_as_in_vanilla_1_21_11`) | |
 | World events (level event sounds, dispenser and spawner smoke, portal, global events, delayed sounds, jukebox records with the now-playing text; doors are plain sound packets; not drawn yet: composter, bone meal, potion, eye of ender, sculk, trial spawner and vault particles; not yet compared with the real client) | 🟡 | | |
 | Music (tick timers with the frequency option, fades, menu, game, creative, underwater, biome, End and dragon tracks, pale garden silence, toast; biome table is built in, not read from the registry; toast has no icon; not yet compared with the real client) | 🟡 | | |
 
@@ -184,11 +185,13 @@ Update the score when a row changes.
 | Online mode: Microsoft login, encryption, session join | ✅ | | |
 | Every protocol 774 play packet id decodes (many are still skipped by id) | 🟡 | | |
 | Signed chat: certificates, signed messages and commands, chat session | ✅ | | |
-| Plugin channels and brand | 🟡 | | |
+| Client brand and what the client sends in configuration and play: `minecraft:brand` is the string `vanilla` (was `mako`), sent right after Login Acknowledged and before Client Information, no `minecraft:register` or other custom payload from the client unless a Mako server asks for it; the server's brand is read | ✅ | server: `brand` route on the real Paper + Grim 1.21.11 server, Grim's `/grim profile` shows `Client Brand: vanilla` (CI `grim-1211`, `# expect-log:` line); order matches the real client's login/configuration traffic recorded by oracle-1211 (`join.json`, PR #473); unit test in `session.rs` for the wire bytes | |
+| Server custom payloads: `minecraft:register`/`unregister` and unknown channels in configuration and play (vanilla ignores them; the Mako control channel answers) | 🟡 | | Gap: no real-client or real-server run sends the client a custom payload; unknown channels are ignored by unit tests and the wiki description only |
 | Server resource packs (push and pop, consent prompt) | ⬜ | | |
 | Mako server control channel (`mako:control`, `minecraft:register`; reset on a proxy server switch) | ✅ | unit test | |
-| Respawn and dimension change | 🟡 | | |
-| Real client packet capture to check packet order | ⬜ | | |
+| Respawn and dimension change on a real server: Respawn with the data-kept flags (`0x03` on `/execute in ... run tp` between overworld, Nether and End and back, `0x00` after death), world reset for the new dimension type, terrain of the new dimension shown 5 ticks after the Respawn, death respawn through Client Command (a death in the Nether respawns in the overworld) | ✅ | server: `dimension-travel` and `respawn-death` routes on the real Paper + Grim 1.21.11 server; the client log must contain each `respawn: dimension ...` line and `terrain loaded` (`# expect-log:`), Grim raises no flag across 5 dimension changes with a speed effect, sprinting and jumping after each | |
+| Loading terrain screen and the data-kept flags in the windowed client (flags are logged but the local player state is reset on every Respawn; no loading screen is drawn) | 🟡 | | Gap: no real 1.21.11 client trace of a dimension change (the oracle server cannot send a Respawn yet), so the loading screen timing and what vanilla keeps client-side under `0x01`/`0x02` are not compared |
+| Real client packet capture to check packet order (login, configuration, join, teleport echo, and play ticks; plus 22 vanilla codec fixtures) | ✅ | trace (`1.21.11-sound`: `net_1211`) | |
 
 ## 10. Client basics
 

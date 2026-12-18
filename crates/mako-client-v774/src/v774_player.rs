@@ -2,7 +2,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use crate::v774_motion_sounds::{Motion, MotionKind, MotionSound, StepTracker};
+use crate::v774_motion_sounds::{self, Motion, MotionKind, MotionSound, StepTracker};
 use glam::DVec3;
 use mako_physics_v774::collision::push_block_boxes;
 use mako_physics_v774::dig::{self, DigBlock, DigState};
@@ -1720,6 +1720,7 @@ impl LocalPlayer {
                             self.motion_sounds.push(MotionSound {
                                 kind: MotionKind::Place { state },
                                 at: at.map(|v| f64::from(v) + 0.5),
+                                probe: at.map(|v| f64::from(v) + 0.5),
                                 tick: self.tick_count,
                             });
                         }
@@ -1972,6 +1973,19 @@ impl LocalPlayer {
                 }
             }
         }
+        if self.item_user.is_using() {
+            let held = self.active_use();
+            if matches!(held.action, UseAction::Consume { .. })
+                && v774_motion_sounds::consume_due(held.consume_ticks, held_ticks)
+            {
+                self.motion_sounds.push(MotionSound {
+                    kind: MotionKind::Consume { drink: held.drink },
+                    at: self.player.position,
+                    probe: self.player.position,
+                    tick: self.tick_count,
+                });
+            }
+        }
         let input = Input {
             using_item: self.item_user.is_using(),
             ..input
@@ -2135,10 +2149,16 @@ impl LocalPlayer {
             fall_damage,
         };
         self.steps.tick(&motion, &mut self.motion_scratch);
+        let probe = if self.motion_scratch.is_empty() {
+            position
+        } else {
+            v774_motion_sounds::feet_probe(world, position, self.previous)
+        };
         for kind in self.motion_scratch.drain(..) {
             self.motion_sounds.push(MotionSound {
                 kind,
                 at: position,
+                probe,
                 tick: self.tick_count,
             });
         }
@@ -2303,6 +2323,14 @@ impl<W: CollisionWorld> CollisionWorld for PredictedCells<'_, W> {
 
     fn is_loaded(&self, chunk_x: i32, chunk_z: i32) -> bool {
         !self.hold_chunk && self.world.is_loaded(chunk_x, chunk_z)
+    }
+
+    fn fluid_state(&self, x: i32, y: i32, z: i32) -> mako_physics_v774::collision::FluidState {
+        if self.has_cell(x, y, z) {
+            mako_physics_v774::collision::FluidState::NONE
+        } else {
+            self.world.fluid_state(x, y, z)
+        }
     }
 
     fn dig_world(&self) -> Option<WorldCollider<'_>> {

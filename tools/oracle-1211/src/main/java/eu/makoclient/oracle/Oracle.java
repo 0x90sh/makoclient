@@ -235,6 +235,7 @@ public final class Oracle {
 					releaseKeys(mc);
 					break;
 				}
+				Capture.tick(tick);
 				runEvents(mc);
 				applyInput(mc, scenario.inputAt(tick));
 				capturing = true;
@@ -311,6 +312,7 @@ public final class Oracle {
 					tick = 0;
 					packets = new ArrayList<>();
 					capturing = true;
+					Capture.recordSounds(true);
 					phase = Phase.RUN;
 				}
 				break;
@@ -331,6 +333,10 @@ public final class Oracle {
 				capturing = false;
 				Map<String, Object> state = snapshot(mc.player, tick);
 				state.put("packets", packets);
+				List<Map<String, Object>> played = Capture.drainSounds();
+				if (!played.isEmpty()) {
+					state.put("sounds", played);
+				}
 				if (mc.screen instanceof AbstractSignEditScreen) {
 					state.put("sign_editor", true);
 				}
@@ -398,6 +404,7 @@ public final class Oracle {
 	}
 
 	private void finishScenario(Minecraft mc) {
+		Capture.recordSounds(false);
 		releaseKeys(mc);
 		if (mc.screen != null) {
 			mc.player.closeContainer();
@@ -1009,8 +1016,8 @@ public final class Oracle {
 		if (removeStrayClientEntities(mc)) {
 			return stuck("a stray entity");
 		}
-		if (Math.abs(player.getX() - scenario.start.x) > 1.0E-9
-				|| Math.abs(player.getZ() - scenario.start.z) > 1.0E-9) {
+		if (!scenario.freeStart && (Math.abs(player.getX() - scenario.start.x) > 1.0E-9
+				|| Math.abs(player.getZ() - scenario.start.z) > 1.0E-9)) {
 			return stuck("the player is at " + player.getX() + "," + player.getZ());
 		}
 		for (Scenario.Stack stack : scenario.hotbar) {
@@ -1787,6 +1794,13 @@ public final class Oracle {
 		out.put("scenario", scenario.name);
 		out.put("version", "1.21.11");
 		out.put("ticks", trace);
+		List<Map<String, Object>> traffic = Capture.drainTraffic();
+		if (scenario.receivedWire) {
+			out.put("traffic", traffic);
+		}
+		writeExtra("block-sounds.json", scenario.dumpBlockSounds ? Capture.blockSounds() : null);
+		writeExtra("sound-events.json", scenario.dumpBlockSounds ? Capture.soundEvents() : null);
+		writeExtra("net-fixtures.json", scenario.netFixtures ? Capture.netFixtures() : null);
 		File file = new File(outDir, scenario.name + ".json");
 		try (Writer writer = Files.newBufferedWriter(file.toPath(), StandardCharsets.UTF_8)) {
 			gson.toJson(out, writer);
@@ -1795,6 +1809,18 @@ public final class Oracle {
 		}
 		log("wrote " + file);
 		writeItems();
+	}
+
+	private void writeExtra(String name, Object value) {
+		if (value == null) {
+			return;
+		}
+		File file = new File(outDir, name);
+		try (Writer writer = Files.newBufferedWriter(file.toPath(), StandardCharsets.UTF_8)) {
+			gson.toJson(value, writer);
+		} catch (IOException e) {
+			throw new IllegalStateException("cannot write " + file, e);
+		}
 	}
 
 	/** Every item in network id order with its stack limit, so replays can decode item ids. */

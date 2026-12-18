@@ -21,6 +21,11 @@ const MIN_POS_DELTA_SQ: f64 = 4.0e-8;
 const SPRINT_SPEED_MODIFIER: f64 = 0.30000001192092896;
 const SNEAK_EDGE_STEP: f64 = 0.05;
 pub const SPIN_ATTACK_TICKS: u8 = 20;
+/// How hard water pushes along its flow.
+const WATER_PUSH: f64 = 0.014;
+/// The weakest push a nearly still player gets from water that flows at all (one step above
+/// 0.0045, as the real client computes it).
+const MIN_WATER_PUSH: f64 = 0.0045000000000000005;
 /// Ticks after a jump press in which another press toggles the flight.
 const FLY_TOGGLE_TICKS: u8 = 7;
 const RIPTIDE_HOP: f64 = 1.1999999f32 as f64;
@@ -216,6 +221,8 @@ pub struct Player {
     pub in_lava: bool,
     /// How far the lava reaches above the feet, from the scan at the start of the tick.
     pub lava_height: f64,
+    /// How far the water reaches above the feet (the highest block of the water the box touches).
+    pub water_height: f64,
     /// The block the player stands on while on the ground, the one closest to the feet among
     /// those the box rests on. Friction and block speed read it, not the block under the centre.
     pub main_support: Option<[i32; 3]>,
@@ -267,6 +274,7 @@ impl Player {
             eyes_seen: false,
             in_lava: false,
             lava_height: 0.0,
+            water_height: 0.0,
             main_support: None,
             in_cobweb: false,
             in_powder_snow: false,
@@ -520,6 +528,7 @@ impl Player {
 
         let prev_pose = self.pose;
         self.scan_mediums(world);
+        self.push_by_water(world);
 
         let eyes_before = self.eyes_in_water;
         let first_tick = !self.eyes_seen;
@@ -601,6 +610,8 @@ impl Player {
         let mut fall_damage = 0.0f32;
         let start_box = self.aabb();
         let collided_block = self.step_travel(input, forward, strafe, world);
+        // Bubble columns act once the player has moved and the water has slowed it.
+        self.apply_bubble_columns(world, &start_box);
         let spin_hit = self.spin_attack_check(&start_box, spin_targets);
         self.push_apart(pushers);
 
@@ -712,12 +723,8 @@ impl Player {
             floor_double(eye_y),
             floor_double(self.position[2]),
         );
-        let kind = world.block_physics(x, y, z).kind;
-        self.eyes_in_water = matches!(
-            kind,
-            BlockKind::Water | BlockKind::BubbleColumnUp | BlockKind::BubbleColumnDown
-        ) && (world.block_physics(x, y + 1, z).kind == kind
-            || eye_y < f64::from(y) + f64::from(8.0f32 / 9.0f32));
+        self.eyes_in_water = f64::from(y as f32 + fluid_height(world, x, y, z)) > eye_y
+            && !world.fluid_state(x, y, z).is_empty();
     }
 
     fn feet_climbable(&self, world: &impl CollisionWorld) -> bool {
@@ -769,7 +776,7 @@ impl Player {
                         BlockKind::Water
                         | BlockKind::BubbleColumnUp
                         | BlockKind::BubbleColumnDown => {
-                            if water_reaches(world, x, y, z, phys.kind, box_now.min_y) {
+                            if water_reaches(world, x, y, z, box_now.min_y) {
                                 self.in_water = true;
                             }
                         }
@@ -805,7 +812,7 @@ impl Player {
                     if matches!(
                         kind,
                         BlockKind::Water | BlockKind::BubbleColumnUp | BlockKind::BubbleColumnDown
-                    ) && water_reaches(world, x, y, z, kind, bounds.min_y)
+                    ) && water_reaches(world, x, y, z, bounds.min_y)
                     {
                         return true;
                     }
@@ -815,15 +822,92 @@ impl Player {
         false
     }
 
+    /// Water carries the player along (a current moves a swimmer, not a flier): the flow of
+    /// each water block the box touches, weaker in shallow water, averaged. It acts at the
+    /// start of each tick and, for a player who came into the water during the move, once more
+    /// where the move ended.
+    fn push_by_water(&mut self, world: &impl CollisionWorld) {
+        let bounds = self.aabb();
+        let (min_x, max_x) = (
+            floor_double(bounds.min_x + 0.001),
+            (bounds.max_x - 0.001).ceil() as i32,
+        );
+        let (min_y, max_y) = (
+            floor_double(bounds.min_y + 0.001),
+            (bounds.max_y - 0.001).ceil() as i32,
+        );
+        let (min_z, max_z) = (
+            floor_double(bounds.min_z + 0.001),
+            (bounds.max_z - 0.001).ceil() as i32,
+        );
+        let feet = bounds.min_y + 0.001;
+        let mut height = 0.0f64;
+        let mut push = [0.0f64; 3];
+        let mut count = 0u32;
+        for x in min_x..max_x {
+            for y in min_y..max_y {
+                for z in min_z..max_z {
+                    if world.fluid_state(x, y, z).is_empty() {
+                        continue;
+                    }
+                    let top = f64::from(y as f32 + fluid_height(world, x, y, z));
+                    if top < feet {
+                        continue;
+                    }
+                    height = height.max(top - feet);
+                    if self.abilities.flying {
+                        continue;
+                    }
+                    let mut flow = water_flow(world, x, y, z);
+                    if height < 0.4 {
+                        for axis in &mut flow {
+                            *axis *= height;
+                        }
+                    }
+                    for axis in 0..3 {
+                        push[axis] += flow[axis];
+                    }
+                    count += 1;
+                }
+            }
+        }
+        self.water_height = height;
+        let length = (push[0] * push[0] + push[1] * push[1] + push[2] * push[2]).sqrt();
+        if length <= 0.0 {
+            return;
+        }
+        let share = 1.0 / f64::from(count);
+        let mut push = push.map(|axis| axis * share * WATER_PUSH);
+        let push_length = (push[0] * push[0] + push[1] * push[1] + push[2] * push[2]).sqrt();
+        if self.velocity[0].abs() < 0.003
+            && self.velocity[2].abs() < 0.003
+            && push_length < MIN_WATER_PUSH
+        {
+            push = push.map(|axis| axis / push_length * MIN_WATER_PUSH);
+        }
+        for (velocity, delta) in self.velocity.iter_mut().zip(push) {
+            *velocity += delta;
+        }
+    }
+
     fn handle_jump(&mut self, input: Input, world: &impl CollisionWorld) {
         if !input.jump || self.abilities.flying {
             return;
         }
-        if self.in_water || self.in_lava {
+        // Standing on the bottom of shallow liquid still jumps; deeper liquid (or no ground)
+        // swims up.
+        let threshold = if self.eye_height() < 0.4 { 0.0 } else { 0.4 };
+        let in_water = self.in_water && self.water_height > 0.0;
+        let height = if self.in_lava {
+            self.lava_height
+        } else {
+            self.water_height
+        };
+        if (in_water || self.in_lava) && (!self.on_ground || height > threshold) {
             self.velocity[1] += 0.03999999910593033;
             return;
         }
-        if self.on_ground && self.jump_cooldown == 0 {
+        if (self.on_ground || in_water) && self.jump_cooldown == 0 {
             let boost = if self.effects.jump_boost > 0 {
                 0.1f32 * f32::from(self.effects.jump_boost)
             } else {
@@ -913,7 +997,6 @@ impl Player {
                 }
             }
             let falling = self.velocity[1] <= 0.0;
-            self.apply_bubble_column(world);
             let res = self.move_and_collide(world, false);
             if res.horizontal_collision && self.feet_climbable(world) {
                 self.velocity[1] = 0.2;
@@ -1177,34 +1260,52 @@ impl Player {
             return;
         }
         let look = view_vector(self.yaw, self.pitch);
-        for axis in 0..3 {
-            self.velocity[axis] +=
-                look[axis] * 0.1 + (look[axis] * 1.5 - self.velocity[axis]) * 0.5;
+        for (velocity, look_axis) in self.velocity.iter_mut().zip(look) {
+            *velocity += look_axis * 0.1 + (look_axis * 1.5 - *velocity) * 0.5;
         }
     }
 
-    fn apply_bubble_column(&mut self, world: &impl CollisionWorld) {
-        let bx = floor_double(self.position[0]);
-        let by = floor_double(self.position[1]);
-        let bz = floor_double(self.position[2]);
-        let phys = world.block_physics(bx, by, bz);
-        let above_air = world.block_physics(bx, by + 1, bz).kind == BlockKind::Air;
-        match phys.kind {
-            BlockKind::BubbleColumnUp => {
-                if above_air {
-                    self.velocity[1] = (self.velocity[1] + 0.1).min(1.0);
-                } else {
-                    self.velocity[1] = (self.velocity[1] + 0.06).min(0.7);
+    /// After the tick's move, every bubble column block the box overlaps where it ended
+    /// pushes the player: up or down, harder where air is above the block.
+    fn apply_bubble_columns(&mut self, world: &impl CollisionWorld, start: &Aabb) {
+        let now = self.aabb();
+        let (min_x, max_x) = (
+            floor_double(now.min_x.min(start.min_x) + 1.0e-5),
+            floor_double(now.max_x.max(start.max_x) - 1.0e-5),
+        );
+        let (min_y, max_y) = (
+            floor_double(now.min_y + 1.0e-5),
+            floor_double(now.max_y - 1.0e-5),
+        );
+        let (min_z, max_z) = (
+            floor_double(now.min_z.min(start.min_z) + 1.0e-5),
+            floor_double(now.max_z.max(start.max_z) - 1.0e-5),
+        );
+        // The cells are taken in the direction the player moved.
+        let down = self.move_dy < 0.0;
+        for z in min_z..=max_z {
+            for step in 0..=(max_y - min_y) {
+                let y = if down { max_y - step } else { min_y + step };
+                for x in min_x..=max_x {
+                    let kind = world.block_physics(x, y, z).kind;
+                    if !matches!(
+                        kind,
+                        BlockKind::BubbleColumnUp | BlockKind::BubbleColumnDown
+                    ) {
+                        continue;
+                    }
+                    let above = world.block_physics(x, y + 1, z);
+                    let air_above = matches!(above.kind, BlockKind::Air | BlockKind::Passable)
+                        && world.fluid_state(x, y + 1, z).is_empty();
+                    let vy = self.velocity[1];
+                    self.velocity[1] = match (kind, air_above) {
+                        (BlockKind::BubbleColumnUp, true) => (vy + 0.1).min(1.8),
+                        (BlockKind::BubbleColumnUp, false) => (vy + 0.06).min(0.7),
+                        (_, true) => (vy - 0.03).max(-0.9),
+                        (_, false) => (vy - 0.03).max(-0.3),
+                    };
                 }
             }
-            BlockKind::BubbleColumnDown => {
-                if above_air {
-                    self.velocity[1] = (self.velocity[1] - 0.03).max(-0.9);
-                } else {
-                    self.velocity[1] = (self.velocity[1] - 0.03).max(-0.3);
-                }
-            }
-            _ => {}
         }
     }
 
@@ -1422,6 +1523,11 @@ impl Player {
         if res.collided_z {
             self.velocity[2] = 0.0;
         }
+        // A player who was out of the water and ends the move in it is pushed there too,
+        // before the travel's friction (`flow_jump`, `flow_shallow_jump`).
+        if !self.in_water {
+            self.push_by_water(world);
+        }
         res
     }
 
@@ -1566,21 +1672,87 @@ impl Player {
 }
 
 /// Whether the water in block `(x, y, z)` reaches up to a box whose bottom is at `min_y`.
-fn water_reaches(
-    world: &impl CollisionWorld,
-    x: i32,
-    y: i32,
-    z: i32,
-    kind: BlockKind,
-    min_y: f64,
-) -> bool {
-    let covered = world.block_physics(x, y + 1, z).kind == kind;
-    let height = if covered {
-        1.0
+/// The height of the water in a block: a full block when water sits above it, else the
+/// block's own level.
+fn fluid_height(world: &impl CollisionWorld, x: i32, y: i32, z: i32) -> f32 {
+    let fluid = world.fluid_state(x, y, z);
+    if fluid.is_empty() {
+        0.0
+    } else if world.fluid_state(x, y + 1, z).is_empty() {
+        fluid.own_height()
     } else {
-        f64::from(8.0f32 / 9.0f32)
-    };
-    f64::from(y) + height >= min_y + 0.001
+        1.0
+    }
+}
+
+/// Whether the water in the block reaches up to `min_y` (a hair above the feet).
+fn water_reaches(world: &impl CollisionWorld, x: i32, y: i32, z: i32, min_y: f64) -> bool {
+    f64::from(y as f32 + fluid_height(world, x, y, z)) >= min_y + 0.001
+}
+
+/// Whether the block stops a mover (a wall of the water's channel).
+fn blocks_motion(world: &impl CollisionWorld, x: i32, y: i32, z: i32) -> bool {
+    world.block_physics(x, y, z).is_solid_support()
+}
+
+/// Whether the block shows a full, sturdy face to water beside it.
+fn solid_face(world: &impl CollisionWorld, x: i32, y: i32, z: i32) -> bool {
+    world.fluid_state(x, y, z).is_empty()
+        && matches!(
+            world.block_physics(x, y, z).kind,
+            BlockKind::Solid
+                | BlockKind::PackedIce
+                | BlockKind::BlueIce
+                | BlockKind::Slime
+                | BlockKind::SoulSoil
+        )
+}
+
+const HORIZONTAL: [(i32, i32); 4] = [(0, -1), (1, 0), (0, 1), (-1, 0)];
+
+/// The unit vector water in the block flows along: towards lower neighbours, down a drop and,
+/// for falling water against a wall, straight down.
+fn water_flow(world: &impl CollisionWorld, x: i32, y: i32, z: i32) -> [f64; 3] {
+    let own = world.fluid_state(x, y, z);
+    let (mut fx, mut fz) = (0.0f64, 0.0f64);
+    for (dx, dz) in HORIZONTAL {
+        let beside = world.fluid_state(x + dx, y, z + dz);
+        let mut height = beside.own_height();
+        let mut diff = 0.0f32;
+        if height == 0.0 {
+            if !blocks_motion(world, x + dx, y, z + dz) {
+                let below = world.fluid_state(x + dx, y - 1, z + dz);
+                height = below.own_height();
+                if height > 0.0 {
+                    diff = own.own_height() - (height - 0.8888889f32);
+                }
+            }
+        } else {
+            diff = own.own_height() - height;
+        }
+        if diff != 0.0 {
+            fx += f64::from(dx) * f64::from(diff);
+            fz += f64::from(dz) * f64::from(diff);
+        }
+    }
+    let mut flow = [fx, 0.0, fz];
+    if own.falling
+        && HORIZONTAL.iter().any(|&(dx, dz)| {
+            solid_face(world, x + dx, y, z + dz) || solid_face(world, x + dx, y + 1, z + dz)
+        })
+    {
+        let length = (fx * fx + fz * fz).sqrt();
+        if length > 0.0 {
+            flow = [fx / length, 0.0, fz / length];
+        }
+        flow[1] -= 6.0;
+    }
+    let length = (flow[0] * flow[0] + flow[1] * flow[1] + flow[2] * flow[2]).sqrt();
+    if length < 1.0e-5 {
+        [0.0; 3]
+    } else {
+        [flow[0] / length, flow[1] / length, flow[2] / length]
+    }
 }
 
 fn impulses(input: Input) -> (f32, f32) {
@@ -1752,6 +1924,8 @@ mod tests {
         let mut p = Player::new(0.5, 1.0, 0.5, 0.0, 0.0);
         p.tick(Input::default(), &world);
         assert!(p.in_water);
+        assert!(p.velocity[1] > 0.0);
+        p.tick(Input::default(), &world);
         assert!(p.position[1] > 1.0);
 
         let sync = SyncPosition {

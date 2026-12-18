@@ -541,7 +541,11 @@ fn servers_scene(
     let icon = crate::favicon::data_url(&scene_icon()).unwrap_or_default();
     if matches!(
         name,
-        "servers-compare" | "servers-direct" | "servers-add" | "servers-edit"
+        "servers-compare"
+            | "servers-direct"
+            | "servers-add"
+            | "servers-edit"
+            | "servers-compare-lan"
     ) {
         // The two saved servers of tools/ui-servers-dat.py, as the real client shows them after
         // pinging tools/ui-fixture-server.py: one answers, the other port is closed. No selection.
@@ -554,6 +558,11 @@ fn servers_scene(
             1,
             crate::menu::Ping::Failed("could not resolve or connect".into()),
         );
+        if name == "servers-compare-lan" {
+            // the game `tools/ui-fixture-server.py --lan` announces
+            let address = std::net::SocketAddrV4::new(std::net::Ipv4Addr::new(127, 0, 0, 1), 25565);
+            menu.set_lan_games(vec![crate::lan::Game::new("My World", address)]);
+        }
         menu.page = crate::menu::Page::Servers {
             selected: (name == "servers-edit").then_some(0),
         };
@@ -4325,6 +4334,9 @@ pub fn run(path: &Path, width: u32, height: u32, scene: &Scene) -> Result<()> {
             menu.set_cursor(cursor, size);
         }
         renderer.set_gui_region(PACK_ICON_X, PACK_ICON_Y, &menu.icon_sheet(size));
+        for (slot, image) in menu.icon_slots(size) {
+            renderer.set_server_icon(slot, &image);
+        }
         Some(menu)
     } else {
         None
@@ -4474,12 +4486,32 @@ pub fn run(path: &Path, width: u32, height: u32, scene: &Scene) -> Result<()> {
         menu.draw(ui, &font, &GameOptions::default(), &volumes);
     }
     if let Some(
-        name @ ("title" | "title-modern" | "title-hover" | "title-sakura" | "title-autumn"
-        | "title-winter" | "title-import" | "title-safe-mode" | "servers" | "servers-drag"
-        | "servers-hover" | "servers-long" | "servers-compare" | "servers-direct"
-        | "servers-add" | "servers-edit" | "title-panorama" | "servers-panorama" | "worlds"
-        | "worlds-create" | "worlds-delete" | "accounts" | "accounts-remove"
-        | "accounts-adding" | "accounts-code"),
+        name @ ("title"
+        | "title-modern"
+        | "title-hover"
+        | "title-sakura"
+        | "title-autumn"
+        | "title-winter"
+        | "title-import"
+        | "title-safe-mode"
+        | "servers"
+        | "servers-drag"
+        | "servers-hover"
+        | "servers-long"
+        | "servers-compare"
+        | "servers-compare-lan"
+        | "servers-direct"
+        | "servers-add"
+        | "servers-edit"
+        | "title-panorama"
+        | "servers-panorama"
+        | "worlds"
+        | "worlds-create"
+        | "worlds-delete"
+        | "accounts"
+        | "accounts-remove"
+        | "accounts-adding"
+        | "accounts-code"),
     ) = scene.name
     {
         let mut title = crate::menu::Menu::new("MakoDev");
