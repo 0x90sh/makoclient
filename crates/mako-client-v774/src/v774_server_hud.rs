@@ -1580,10 +1580,10 @@ mod tests {
             metadata: FxHashMap::default(),
             equipment: FxHashMap::default(),
         };
-        assert_eq!(entity_height("minecraft:husk", &entity), 1.95);
-        assert_eq!(entity_height("minecraft:pig", &entity), 0.9);
+        assert!((entity_height("minecraft:husk", &entity) - 1.95).abs() < 1e-6);
+        assert!((entity_height("minecraft:pig", &entity) - 0.9).abs() < 1e-6);
         entity.metadata.insert(16, EntityDataValue::Boolean(true));
-        assert_eq!(entity_height("minecraft:husk", &entity), 0.975);
+        assert!((entity_height("minecraft:husk", &entity) - 0.975).abs() < 1e-6);
     }
 
     #[test]
