@@ -263,9 +263,14 @@ pub fn fire_slot(index: usize) -> u16 {
     shadow_slot() + 1 + index as u16
 }
 
-/// The texture cell of the round ground shadow, after the projectile textures.
-pub fn shadow_slot() -> u16 {
+/// The texture cell of the enchantment glint (64 x 64), after the projectile textures.
+pub fn glint_slot() -> u16 {
     projectile_start() + PROJECTILE_TEXTURES.len() as u16
+}
+
+/// The texture cell of the round ground shadow, after the glint.
+pub fn shadow_slot() -> u16 {
+    glint_slot() + 1
 }
 
 const SHADOW_SIZE: u32 = 16;
@@ -621,6 +626,12 @@ impl EntitiesV774Client {
         local: (i32, [f64; 3]),
     ) {
         self.projectiles.advance(dt, world, blocks, local);
+    }
+
+    /// The places loyalty tridents started back since the last call, to play
+    /// the return sound.
+    pub fn drain_return_sounds(&mut self) -> std::vec::Drain<'_, [f64; 3]> {
+        self.projectiles.drain_return_sounds()
     }
 
     pub fn event(&mut self, id: i32, event: MotionEvent) {
@@ -1507,6 +1518,17 @@ mod tests {
         assert_eq!(cells.len(), 4);
         assert_eq!(cells[0], armour::armour_start() + armour::ARMOUR_CELLS);
         assert!(usize::from(*cells.last().unwrap()) < usize::from(SHEET_SLOTS));
+    }
+
+    #[test]
+    fn the_glint_cell_follows_the_projectile_textures_and_the_shadow_follows_it() {
+        assert_eq!(
+            glint_slot(),
+            projectile_start() + projectiles::GLINT_CELL,
+            "draw_model finds the glint from the projectile start"
+        );
+        assert_eq!(shadow_slot(), glint_slot() + 1);
+        assert!(usize::from(fire_slot(1)) < usize::from(SHEET_SLOTS));
     }
 
     #[test]
