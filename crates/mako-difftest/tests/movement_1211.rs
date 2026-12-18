@@ -1188,6 +1188,13 @@ fn replay(path: &Path, set: &str) -> Result<Vec<String>> {
     let (initial, recorded) = ticks.split_first().ok_or("empty trace")?;
     let world = GridWorld::from_scenario(&scenario)?;
     let mut player = build_player(initial)?;
+    if let (Some(now), Some(old)) = (
+        initial.get("camera_eye_height"),
+        initial.get("camera_eye_height_old"),
+    ) {
+        // The camera may still be easing from the pose before the scenario started.
+        player.set_camera_eye(f32::from_bits(hex32(now)?), f32::from_bits(hex32(old)?));
+    }
     if scenario["creative"].as_bool().unwrap_or(false) {
         // The server's creative mode attribute modifiers: +0.5 block and +2 entity range.
         player.abilities.instabuild = true;

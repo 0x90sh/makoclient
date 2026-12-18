@@ -371,6 +371,13 @@ impl Player {
         self.camera_eye += (self.eye_height() - self.camera_eye) * 0.5;
     }
 
+    /// Sets the camera's eye height and its value a tick earlier (a replay starts from the
+    /// recorded camera, which may still be easing from an earlier pose).
+    pub fn set_camera_eye(&mut self, now: f32, old: f32) {
+        self.camera_eye = now;
+        self.camera_eye_old = old;
+    }
+
     /// Puts the camera straight on the pose's eye height (a new player or a teleport).
     pub fn snap_camera_eye(&mut self) {
         self.camera_eye = self.eye_height();
