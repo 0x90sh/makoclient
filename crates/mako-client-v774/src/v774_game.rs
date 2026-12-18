@@ -275,6 +275,9 @@ pub struct Game {
     /// The name of the frame the harness asked for, saved after the next draw.
     #[cfg(feature = "dev")]
     shot_name: Option<String>,
+    /// The harness holds the attack key (a shot step with `L` in its keys).
+    #[cfg(feature = "dev")]
+    shot_attack: bool,
     /// True once the measured world has loaded and the clock was restarted.
     stats_live: bool,
 }
@@ -448,6 +451,8 @@ impl Game {
             shots,
             #[cfg(feature = "dev")]
             shot_name: None,
+            #[cfg(feature = "dev")]
+            shot_attack: false,
             stats_live: false,
             shell: false,
             exit: None,
@@ -1232,7 +1237,15 @@ impl Game {
                 return;
             };
             match net.rx.try_recv() {
-                Ok(NetMessage::Event(event)) => self.apply(*event),
+                Ok(NetMessage::Event(event)) => {
+                    // The shot harness builds the oracle's world on the client only; our hosted
+                    // server has air there and would take the dug block away at the first click.
+                    #[cfg(feature = "dev")]
+                    if self.shots.is_some() && matches!(*event, PlayEvent::BlockUpdate(_)) {
+                        continue;
+                    }
+                    self.apply(*event);
+                }
                 Ok(NetMessage::Dimension(dimension)) => self.reset_world(dimension),
                 Ok(NetMessage::Registries(lookups)) => {
                     self.world.registries = *lookups;
@@ -3172,6 +3185,10 @@ impl Game {
         for event in frame.events {
             self.apply(event);
         }
+        if frame.attack != self.shot_attack {
+            self.shot_attack = frame.attack;
+            self.action(Action::Attack, frame.attack);
+        }
         if frame.open_inventory {
             self.open_inventory_screen();
         }
@@ -3203,6 +3220,7 @@ impl Game {
     /// Writes the frame the harness asked for to its own folder, not the player's screenshots.
     #[cfg(feature = "dev")]
     fn save_harness_shot(&mut self, name: &str) {
+        log::info!("shot {name}: dig progress {:?}", self.local.dig_progress());
         log::info!(
             "shot {name}: {} entities in the world, {} named",
             self.world.entities.len(),

@@ -792,13 +792,19 @@ fn replay(path: &Path) -> Result<Vec<String>> {
     )?;
     let ticks = trace["ticks"].as_array().ok_or("ticks")?;
     let (initial, recorded) = ticks.split_first().ok_or("empty trace")?;
-    let fixture = Fixture::from_scenario(&scenario, &trace)?;
-    let collider = WorldCollider::new(&fixture.world, &fixture.blocks).with_table(&fixture.physics);
+    let mut fixture = Fixture::from_scenario(&scenario, &trace)?;
     let mut local = build_local_player(&fixture, &scenario, initial)?;
     // `door_inside` intentionally starts inside a door outline. Vanilla keeps the teleported
     // standing pose for the short interaction sequence, so preserve that starting pose in
     // this artificial overlap instead of letting collision recovery turn it into crawling.
-    let preserve_starting_pose = { !local.physics().can_fit_pose(Pose::Standing, &collider) };
+    let preserve_starting_pose = {
+        let collider =
+            WorldCollider::new(&fixture.world, &fixture.blocks).with_table(&fixture.physics);
+        !local.physics().can_fit_pose(Pose::Standing, &collider)
+    };
+    // Scenarios that place more than once need the real client's own prediction: the block it
+    // placed is there at once, so the next click targets what is behind or on it.
+    let keep_predictions = scenario["predict"].as_bool().unwrap_or(false);
     let starting_pose = local.physics().pose;
     let mut expected = recorded.iter();
     let mut tick = 0usize;
@@ -828,8 +834,16 @@ fn replay(path: &Path) -> Result<Vec<String>> {
                     local.release_use();
                     use_down = false;
                 }
-                local.press_use(&collider, &mut out);
-                predicted += local.take_predicted_placement_count();
+                {
+                    let collider = WorldCollider::new(&fixture.world, &fixture.blocks)
+                        .with_table(&fixture.physics);
+                    local.press_use(&collider, &mut out);
+                }
+                if keep_predictions {
+                    predicted += local.commit_predicted_placements(&mut fixture.world).len();
+                } else {
+                    predicted += local.take_predicted_placement_count();
+                }
                 if step.use_down {
                     use_down = true;
                 } else {
@@ -839,7 +853,14 @@ fn replay(path: &Path) -> Result<Vec<String>> {
                 local.release_use();
                 use_down = false;
             }
-            local.advance(0.05, step.input, &collider, &mut out);
+            {
+                let collider = WorldCollider::new(&fixture.world, &fixture.blocks)
+                    .with_table(&fixture.physics);
+                local.advance(0.05, step.input, &collider, &mut out);
+            }
+            if keep_predictions {
+                predicted += local.commit_predicted_placements(&mut fixture.world).len();
+            }
             if release_after_tick {
                 local.release_use();
                 release_after_tick = false;

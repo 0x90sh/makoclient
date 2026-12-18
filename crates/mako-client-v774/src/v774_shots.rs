@@ -95,10 +95,13 @@ pub struct Frame {
     pub open_inventory: bool,
     /// Left clicks at these GUI positions (the oracle's raw `ui.x`/`ui.y`, made absolute).
     pub clicks: Vec<(f32, f32)>,
+    /// The attack key is held (the oracle's `L` in a step's `keys`).
+    pub attack: bool,
 }
 
 struct Step {
     ticks: u32,
+    attack: bool,
     tab: bool,
     chat: bool,
     shot: Option<String>,
@@ -264,6 +267,7 @@ impl Shots {
         {
             steps.push(Step {
                 ticks: step["ticks"].as_u64().context("a step needs ticks")? as u32,
+                attack: step["keys"].as_str().is_some_and(|k| k.contains('L')),
                 tab: step["tab"].as_bool().unwrap_or(false),
                 chat: step["chat"].as_bool().unwrap_or(false),
                 shot: step["screenshot"].as_str().map(str::to_string),
@@ -620,6 +624,7 @@ impl Shots {
         };
         frame.tab = step.tab;
         frame.chat = step.chat;
+        frame.attack = step.attack;
         if tick + 1 >= self.step_end {
             if let Some(shot) = step.shot.clone() {
                 frame.shot = Some(shot);
@@ -863,6 +868,14 @@ impl Shots {
             reason: 3,
             value: if self.creative { 1.0 } else { 0.0 },
         }));
+        // Digging needs the survival abilities too: the hosted creative player breaks at once.
+        if !self.creative && self.steps.iter().any(|step| step.attack) {
+            out.push(PlayEvent::Abilities(play_cb::PlayerAbilities {
+                flags: 0,
+                flying_speed: 0.05,
+                walking_speed: 0.1,
+            }));
+        }
         // Our hosted server hands out a kit; the oracle's player starts with nothing.
         for menu in 5..=45 {
             out.push(PlayEvent::ContainerSetSlot(Box::new(

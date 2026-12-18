@@ -1,0 +1,21 @@
+# Break dirt with the bare hand with the eyes in water (slower, no Aqua Affinity). The pool is walled in (a second stone wall sits behind the dirt), so nothing flows out, and the route clears the box at the end.
+chat /effect clear Bot
+3
+chat /clear Bot
+3
+chat /fill 199 67 -32 203 71 -28 stone hollow
+3
+chat /fill 200 67 -31 202 70 -29 water
+3
+chat /fill 203 67 -31 203 69 -29 dirt
+3
+chat /fill 204 67 -31 204 69 -29 stone
+3
+chat /tp Bot 201.5 67 -29.5 -90 0
+40
+1 slot=0
+100 lhold
+chat /tp Bot 195.5 67 -30.5 -90 0
+20
+chat /fill 198 67 -33 206 72 -27 air
+10
