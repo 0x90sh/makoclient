@@ -41,6 +41,7 @@ pub mod v774_motion_sounds;
 pub mod v774_music;
 pub mod v774_options;
 pub mod v774_overlay;
+pub mod v774_pack_screen;
 pub mod v774_packs;
 pub mod v774_particles;
 pub mod v774_pause;

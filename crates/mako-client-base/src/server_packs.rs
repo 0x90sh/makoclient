@@ -121,8 +121,13 @@ impl Flow {
         self.entries.iter().position(|entry| entry.offer.uuid == uuid)
     }
 
+    /// The pack will not be used. The real client sends nothing when the player turns down a
+    /// pack the server requires; it just leaves (recorded: `forced_decline` in
+    /// `traces/1.21.11-packs/packserver.json`).
     fn refuse(offer: &Offer, status: i32, steps: &mut Vec<Step>) {
-        steps.push(Step::Reply(offer.uuid, status));
+        if !(offer.forced && status == DECLINED) {
+            steps.push(Step::Reply(offer.uuid, status));
+        }
         if offer.forced {
             steps.push(Step::Disconnect(REQUIRED_DISCONNECT.into()));
         }
@@ -140,6 +145,8 @@ impl Flow {
             let old = self.entries.remove(i);
             if old.state == State::Active {
                 steps.push(Step::Reload);
+            } else {
+                steps.push(Step::Reply(old.offer.uuid, DISCARDED));
             }
         }
         match self.consent {
@@ -254,9 +261,16 @@ impl Flow {
     pub fn pop(&mut self, uuid: Option<u128>) -> Vec<Step> {
         let mut steps = Vec::new();
         let before = self.active().len();
-        match uuid {
-            Some(id) => self.entries.retain(|entry| entry.offer.uuid != id),
-            None => self.entries.clear(),
+        // A pack that was only offered or still loading is discarded; one that is on the stack
+        // leaves it without an answer (the real client sent none for a pop in configuration state).
+        let (dropped, kept): (Vec<_>, Vec<_>) = std::mem::take(&mut self.entries)
+            .into_iter()
+            .partition(|entry| uuid.is_none_or(|id| entry.offer.uuid == id));
+        self.entries = kept;
+        for entry in dropped {
+            if entry.state != State::Active {
+                steps.push(Step::Reply(entry.offer.uuid, DISCARDED));
+            }
         }
         if self.active().len() != before {
             steps.push(Step::Reload);
@@ -286,4 +300,108 @@ pub fn active() -> Vec<ResourcePack> {
 /// Changes every time [`publish`] runs.
 pub fn generation() -> u64 {
     GENERATION.load(Ordering::SeqCst)
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+
+    fn offer(forced: bool, url: &str) -> Offer {
+        Offer {
+            uuid: 7,
+            url: url.into(),
+            hash: String::new(),
+            forced,
+            prompt: None,
+        }
+    }
+
+    fn pack() -> ResourcePack {
+        ResourcePack::from_zip(
+            "p".into(),
+            include_bytes!("../tests/fixtures/resource-pack.zip").to_vec(),
+        )
+        .unwrap()
+    }
+
+    fn replies(steps: &[Step]) -> Vec<i32> {
+        steps
+            .iter()
+            .filter_map(|step| match step {
+                Step::Reply(_, status) => Some(*status),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn accept_download_reload_sends_accepted_downloaded_loaded() {
+        let mut flow = Flow::new();
+        let steps = flow.push(offer(false, "https://example.com/p.zip"));
+        assert!(matches!(steps.as_slice(), [Step::Ask(_)]));
+        let steps = flow.answer(7, true);
+        assert_eq!(replies(&steps), [ACCEPTED]);
+        assert!(matches!(steps[1], Step::Download(_)));
+        let steps = flow.downloaded(7, Ok(pack()));
+        assert_eq!(replies(&steps), [DOWNLOADED]);
+        assert!(steps.contains(&Step::Reload));
+        assert_eq!(flow.pending_stack().len(), 1);
+        assert!(flow.active().is_empty());
+        let steps = flow.reloaded(true);
+        assert_eq!(replies(&steps), [LOADED]);
+        assert_eq!(flow.active().len(), 1);
+        // The answer counts for the rest of the connection: the next push is not asked about.
+        let mut again = offer(false, "https://example.com/q.zip");
+        again.uuid = 8;
+        assert_eq!(replies(&flow.push(again)), [ACCEPTED]);
+    }
+
+    #[test]
+    fn decline_sends_one_status_and_forced_decline_only_leaves() {
+        let mut flow = Flow::new();
+        flow.push(offer(false, "https://example.com/p.zip"));
+        assert_eq!(replies(&flow.answer(7, false)), [DECLINED]);
+        let mut flow = Flow::new();
+        flow.push(offer(true, "https://example.com/p.zip"));
+        let steps = flow.answer(7, false);
+        assert_eq!(steps, [Step::Disconnect(REQUIRED_DISCONNECT.into())]);
+    }
+
+    #[test]
+    fn bad_download_and_bad_urls_are_answered_like_the_real_client() {
+        let mut flow = Flow::new();
+        flow.push(offer(false, "https://example.com/p.zip"));
+        flow.answer(7, true);
+        assert_eq!(replies(&flow.downloaded(7, Err("hash".into()))), [FAILED_DOWNLOAD]);
+        let mut flow = Flow::new();
+        for url in ["not a url", "ftp://example.com/p.zip", "file:///etc/passwd", ""] {
+            assert_eq!(replies(&flow.push(offer(false, url))), [INVALID_URL], "{url}");
+        }
+    }
+
+    #[test]
+    fn failed_reload_removes_the_pack_and_pop_clears_the_stack() {
+        let mut flow = Flow::new();
+        flow.push(offer(false, "https://example.com/p.zip"));
+        flow.answer(7, true);
+        flow.downloaded(7, Ok(pack()));
+        assert_eq!(replies(&flow.reloaded(false)), [FAILED_RELOAD]);
+        assert!(flow.pending_stack().is_empty());
+        flow.push(offer(false, "https://example.com/p.zip"));
+        flow.downloaded(7, Ok(pack()));
+        flow.reloaded(true);
+        assert_eq!(flow.pop(Some(7)), [Step::Reload]);
+        assert!(flow.active().is_empty());
+        assert!(flow.pop(None).is_empty());
+    }
+
+    #[test]
+    fn publishing_changes_the_generation() {
+        let before = generation();
+        publish(vec![pack()]);
+        assert_eq!(active().len(), 1);
+        assert_ne!(generation(), before);
+        publish(Vec::new());
+    }
 }

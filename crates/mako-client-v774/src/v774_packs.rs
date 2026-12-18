@@ -52,6 +52,40 @@ pub fn full_stack(dir: &MinecraftDir, options: &GameOptions) -> Vec<ResourcePack
     stack
 }
 
+/// The stack for the saved options, for code that starts before the game has its options.
+pub fn current_stack() -> Vec<ResourcePack> {
+    let Ok(dir) = MinecraftDir::locate() else {
+        return server_packs::active();
+    };
+    let options = GameOptions::load(crate::wheel::options_path().as_deref());
+    full_stack(&dir, &options)
+}
+
+/// Shows the `resourcepacks` folder in the system file manager.
+pub fn open_folder(path: &std::path::Path) {
+    if std::fs::create_dir_all(path).is_err() {
+        return;
+    }
+    let executable = if cfg!(windows) {
+        "explorer.exe"
+    } else if cfg!(target_os = "macos") {
+        "open"
+    } else {
+        "xdg-open"
+    };
+    let spawned = std::process::Command::new(executable)
+        .arg(path)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn();
+    if let Ok(mut child) = spawned {
+        std::thread::spawn(move || {
+            let _ = child.wait();
+        });
+    }
+}
+
 /// What the loaded assets were built from, to tell when they are out of date.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Stamp {

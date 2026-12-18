@@ -44,6 +44,8 @@ pub enum PauseAction {
     Options {
         save: bool,
     },
+    /// Resource Packs... was pressed in Options.
+    Packs,
 }
 
 impl From<Outcome> for PauseAction {
@@ -52,6 +54,7 @@ impl From<Outcome> for PauseAction {
             Outcome::None => Self::None,
             Outcome::Changed => Self::Options { save: false },
             Outcome::Saved | Outcome::Exit => Self::Options { save: true },
+            Outcome::Packs => Self::Packs,
         }
     }
 }
