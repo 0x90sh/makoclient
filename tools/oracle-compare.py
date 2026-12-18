@@ -9,6 +9,10 @@ never in the repo. tools/check-no-oracle-shots.sh fails CI if one gets tracked.
     python3 -I tools/oracle-compare.py --run 49869682212 --client target/debug/mako-client
     python3 -I tools/oracle-compare.py --real some/folder --ours-only-existing
 
+1.8.9 world frames: run the workflow with oracle=oracle-189, scenarios=crates/mako-difftest/scenarios/1.8.9-shots
+and screenshots=true, render our side on the Proxmox container with tools/scene-shots-189.sh, copy its folder
+back and pass --ours (frames are matched by file name; regions "crosshair box", "world view", "sky band", "hand").
+
 Steps: download the artifact (gh), render our frame for every scenario with
 `mako-client --game-version 1.21.11 --host` and the MAKO_SHOT_* variables (a dev build:
 `cargo build -p mako-client --features dev`; it needs the 1.21.11 game files and a display, so
@@ -42,6 +46,7 @@ REGIONS = {
     "sidebar": (600, 120, 254, 240),
     "tablist": (150, 0, 554, 200),
     "chat full": (0, 60, 640, 350),
+    "mobs": (0, 120, 854, 300),
     "whole frame": (0, 0, 854, 480),
     # Screen panels at GUI scale 2 (a 427x240 GUI, panels centred with integer halves).
     "inventory panel": (250, 74, 352, 332),
@@ -50,6 +55,12 @@ REGIONS = {
     "creative panel": (232, 48, 390, 384),
     "trading panel": (150, 74, 552, 332),
     "lectern book": (180, 0, 494, 480),
+    # 1.8.9 world frames (854x480, GUI scale 2): the crosshair area, the world without the HUD
+    # rows and toast, the sky band and the held hand.
+    "crosshair box": (317, 130, 220, 220),
+    "world view": (0, 60, 854, 310),
+    "sky band": (0, 0, 530, 130),
+    "hand": (600, 330, 254, 150),
 }
 
 # Which regions each frame is about; the others are printed too but marked as context.
@@ -70,19 +81,34 @@ FOCUS = {
     "damage-effect": ["hearts+armour"],
     "damage-flash": ["hearts+armour"],
 }
+for _m in ("a", "b", "c", "d"):
+    FOCUS[f"mobs-{_m}"] = ["mobs"]
 FOCUS.update({
     "screen_inventory-inventory": ["inventory panel"],
     "screen_chest-chest": ["chest panel"],
     "screen_furnace-furnace": ["furnace panel"],
     "screen_creative-creative": ["creative panel"],
     "screen_trading-trading": ["trading panel"],
+    "screen_trading_level-level": ["trading panel"],
     "screen_lectern-lectern": ["lectern book"],
 })
+for _m in ("a", "b"):
+    FOCUS[f"players-{_m}"] = ["mobs"]
 for _n in ("n1", "n5", "n10", "n18"):
     for _s in ("closed", "open"):
         FOCUS[f"chat_lines-{_n}-{_s}"] = ["chat full"]
 for _t in ("t5", "t20", "t40", "t55", "t65", "t85"):
     FOCUS[f"actionbar-{_t}"] = ["actionbar"]
+# 1.8.9 frames (scenarios/1.8.9-shots) are matched by the first letter of the scenario name.
+PREFIX_FOCUS = {
+    "o": ["crosshair box", "world view"],
+    "m": ["crosshair box", "world view"],
+    "p": ["world view"],
+    "a": ["world view"],
+    "b": ["world view", "sky band"],
+    "s": ["sky band", "world view"],
+    "w": ["sky band", "world view"],
+}
 DIFFERS_ABOVE = 32  # a pixel counts as different when a channel moves by more than this
 
 
@@ -158,12 +184,13 @@ def main():
     parser.add_argument("--client", help="a mako-client built with --features dev; omit to compare existing frames")
     parser.add_argument("--scenarios", default=str(ROOT / "crates/mako-difftest/scenarios/1.21.11-shots"))
     parser.add_argument("--wrapper", default="", help='command that gives the client a display, e.g. "xvfb-run -a"')
+    parser.add_argument("--ours", help="folder with our frames, e.g. copied from tools/scene-shots-189.sh (default <out>/ours)")
     parser.add_argument("--out", default=str(ROOT / "oracle-compare"), help="gitignored work folder")
     args = parser.parse_args()
 
     out = Path(args.out)
     real_dir = Path(args.real) if args.real else out / "real"
-    ours_dir = out / "ours"
+    ours_dir = Path(args.ours) if args.ours else out / "ours"
     if args.run:
         download(args.run, real_dir)
     if args.client:
@@ -182,7 +209,7 @@ def main():
             continue
         stem = real_path.stem
         scenario = stem.split("-")[0]
-        focus = FOCUS.get(stem) or FOCUS.get(scenario) or []
+        focus = FOCUS.get(stem) or FOCUS.get(scenario) or PREFIX_FOCUS.get(stem[:1], [])
         for name, box in REGIONS.items():
             mean, different = measure(real, ours, box)
             rows.append(

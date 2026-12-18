@@ -33,6 +33,19 @@ const MAX_SLUG_CHARS: usize = 32;
 /// How often the window looks for a theme saved or picked by another process.
 const WATCH_EVERY: std::time::Duration = std::time::Duration::from_secs(1);
 
+/// The system's colour scheme, for themes with light and dark variants. Dark until the window says otherwise
+/// (the compiled-in look is dark). `MAKO_LAUNCHER_SCHEME=light|dark` forces it, for tests and screenshots.
+static SYSTEM_DARK: AtomicBool = AtomicBool::new(true);
+
+pub fn system_dark() -> bool {
+    SYSTEM_DARK.load(Ordering::Relaxed)
+}
+
+/// Sets the system's colour scheme; true when it changed.
+pub fn set_system_dark(dark: bool) -> bool {
+    SYSTEM_DARK.swap(dark, Ordering::Relaxed) != dark
+}
+
 /// The launcher palette and shape as plain numbers. `Look::default()` is the look compiled into `ui/theme.slint`
 /// (a test compares the two); `Look::from_theme` lays a theme's fields over it.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -131,8 +144,10 @@ impl Look {
             look.muted = palette.text_dim.unwrap_or(look.muted);
             look.soft = mix(look.muted, look.text, 0.56);
         }
-        if palette.surface.is_some() || palette.surface_hover.is_some() {
-            look.surface = palette.surface.unwrap_or(look.surface);
+        // A card colour (`components.card.bg`) is the surface colour, and wins over the palette's.
+        let surface = theme.parts.card.bg.or(palette.surface);
+        if surface.is_some() || palette.surface_hover.is_some() {
+            look.surface = surface.unwrap_or(look.surface);
             look.surface_hover = palette
                 .surface_hover
                 .unwrap_or_else(|| mix(look.surface, 0xffffff, 0.12));
@@ -161,12 +176,15 @@ impl Look {
             look.bad = danger;
             look.bad_soft = mix(danger, 0xffffff, 0.6);
         }
-        if let Some(opacity) = theme.panel_opacity {
+        if let Some(opacity) = theme.panel_opacity.or(theme.parts.card.opacity) {
             look.panel_alpha = (opacity.clamp(0.0, 1.0) * 255.0).round() as u8;
         }
         if let Some(radius) = theme.corner_radius {
             look.radius = radius;
             look.radius_lg = look.radius * 1.4;
+        }
+        if let Some(radius) = theme.parts.card.radius {
+            look.radius_lg = radius;
         }
         look.gradient = theme
             .gradient
@@ -330,7 +348,7 @@ impl ThemeEntry {
 
     fn from_bundle(id: String, bundle: &ThemeBundle) -> Option<Self> {
         let theme = bundle.theme();
-        let look = Look::from_theme(theme.launcher()?);
+        let look = Look::from_theme(&theme_art::scheme_of(theme.launcher()?, None));
         Some(Self {
             id,
             name: theme.name.clone(),
@@ -386,12 +404,17 @@ pub fn list_themes(themes_dir: &Path) -> Vec<ThemeEntry> {
 
 fn slug(name: &str) -> String {
     let mut out = String::new();
-    for c in name.chars().flat_map(char::to_lowercase) {
+    // Letters outside ASCII cannot be in a file name here: a short hash of the name keeps "夕焼け" and "朝焼け",
+    // "Léto" and "Leto" apart.
+    let mut dropped = false;
+    let lower: String = name.chars().flat_map(char::to_lowercase).collect();
+    for c in lower.chars() {
         if c.is_ascii_alphanumeric() {
             out.push(c);
         } else if !out.is_empty() && !out.ends_with('-') {
             out.push('-');
         }
+        dropped |= !c.is_ascii() && c.is_alphanumeric();
     }
     let out: String = out
         .trim_end_matches('-')
@@ -399,11 +422,29 @@ fn slug(name: &str) -> String {
         .take(MAX_SLUG_CHARS)
         .collect();
     let out = out.trim_end_matches('-');
-    if out.is_empty() {
-        "theme".into()
+    let base = if out.is_empty() { "theme" } else { out };
+    if dropped {
+        // FNV-1a: stable between runs and versions, unlike the std hasher.
+        let hash = lower.bytes().fold(0x811c_9dc5_u32, |h, b| {
+            (h ^ u32::from(b)).wrapping_mul(0x0100_0193)
+        });
+        format!("{base}-{hash:08x}")
     } else {
-        out.into()
+        base.into()
     }
+}
+
+/// A theme file name for `name` that no installed file uses yet: `sunset.makotheme`, else `sunset-2.makotheme`.
+fn free_id(themes_dir: &Path, name: &str) -> String {
+    let base = slug(name);
+    let id = format!("{base}.{THEME_FILE_EXTENSION}");
+    if !themes_dir.join(&id).exists() {
+        return id;
+    }
+    (2..)
+        .map(|n| format!("{base}-{n}.{THEME_FILE_EXTENSION}"))
+        .find(|id| !themes_dir.join(id).exists())
+        .unwrap_or(id)
 }
 
 /// `~/x` and `~` to the home folder; quotes around a pasted path are dropped.
@@ -508,7 +549,19 @@ pub struct Appearance {
     /// The theme choice on screen, so the game's look can be laid over it again.
     chosen: Mutex<Option<String>>,
     match_game: AtomicBool,
+    /// Decoded pictures of the theme on screen, so showing it again (or a preview that changed no picture)
+    /// decodes nothing.
+    cache: Arc<theme_art::PictureCache>,
+    /// The newest preview waiting for the preview worker (older ones are dropped, only the last edit counts).
+    waiting_preview: Arc<Mutex<Option<WaitingPreview>>>,
+    preview_worker_running: Arc<AtomicBool>,
+    /// A preview of the theme editor's draft is on screen: a theme file that changes elsewhere must not
+    /// replace it.
+    previewing: AtomicBool,
 }
+
+/// A draft waiting for the preview worker: its generation, the theme and the variant to show (`None`: by mode).
+type WaitingPreview = (u64, ThemeBundle, Option<bool>);
 
 static CURRENT: OnceLock<Arc<Appearance>> = OnceLock::new();
 
@@ -543,13 +596,57 @@ pub fn attach(app: &AppWindow, config_dir: &Path, preferences: &Preferences) -> 
         sounds,
         chosen: Mutex::new(None),
         match_game: AtomicBool::new(preferences.match_game_theme),
+        cache: Arc::default(),
+        waiting_preview: Arc::default(),
+        preview_worker_running: Arc::default(),
+        previewing: AtomicBool::new(false),
     });
     let _ = CURRENT.set(appearance.clone());
+    follow_system_scheme(app, &appearance);
     app.global::<Theme>().set_light(light);
     if chosen.is_some() || preferences.match_game_theme || std::env::var_os(ENV).is_some() {
         appearance.select(chosen);
     }
     appearance
+}
+
+/// Follows the operating system's light or dark setting live: the window's `ThemeChanged` event, and once
+/// shortly after start (winit reports the setting only when the window is shown).
+fn follow_system_scheme(app: &AppWindow, appearance: &Arc<Appearance>) {
+    use slint::winit_030::{EventResult, WinitWindowAccessor, winit};
+    match std::env::var("MAKO_LAUNCHER_SCHEME").as_deref() {
+        Ok("light") => {
+            set_system_dark(false);
+            return;
+        }
+        Ok("dark") => {
+            set_system_dark(true);
+            return;
+        }
+        _ => {}
+    }
+    let weak = Arc::downgrade(appearance);
+    app.window().on_winit_window_event({
+        let weak = weak.clone();
+        move |_, event| {
+            if let winit::event::WindowEvent::ThemeChanged(theme) = event
+                && let Some(appearance) = weak.upgrade()
+            {
+                appearance.set_system_scheme(*theme == winit::window::Theme::Dark);
+            }
+            EventResult::Propagate
+        }
+    });
+    let window = app.as_weak();
+    slint::Timer::single_shot(std::time::Duration::from_millis(400), move || {
+        let theme = window
+            .upgrade()
+            .and_then(|app| app.window().with_winit_window(|window| window.theme()))
+            .flatten();
+        if let (Some(theme), Some(appearance)) = (theme, weak.upgrade()) {
+            appearance.set_system_scheme(theme == winit::window::Theme::Dark);
+        }
+    });
 }
 
 impl Appearance {
@@ -569,11 +666,24 @@ impl Appearance {
         (id == theme_art::FILE_NAME).then(|| self.config_dir.join(id))
     }
 
+    /// The file of an installed theme, by its id.
+    pub fn file_of(&self, id: &str) -> Option<PathBuf> {
+        self.path_for(Some(id))
+    }
+
+    /// The file of the chosen installed theme, to open it in the Theme Studio. `None` for the default look.
+    pub fn chosen_file(&self) -> Option<PathBuf> {
+        let chosen = self.chosen.lock().ok()?.clone()?;
+        Some(self.themes_dir.join(chosen)).filter(|path| path.is_file())
+    }
+
     /// Shows a theme now: loads it on a worker thread and swaps it in. `None` is the default look. A theme that
     /// cannot be read also gives the default look. A load that a newer choice overtook is dropped.
     pub fn select(&self, chosen: Option<&str>) {
         let generation = self.generation.fetch_add(1, Ordering::AcqRel) + 1;
+        self.previewing.store(false, Ordering::Release);
         let latest = self.generation.clone();
+        let cache = self.cache.clone();
         let path = self.path_for(chosen);
         if let Ok(mut shown) = self.chosen.lock() {
             *shown = chosen.map(str::to_owned);
@@ -584,7 +694,7 @@ impl Appearance {
         std::thread::spawn(move || {
             let mut loaded = path
                 .as_deref()
-                .and_then(theme_art::load)
+                .and_then(|path| theme_art::load(path, &cache))
                 .unwrap_or_default();
             if game && let Some(theme) = game_config_dir().and_then(|dir| GameTheme::read(&dir)) {
                 loaded.look = Look::from_theme(&theme.launcher());
@@ -598,6 +708,20 @@ impl Appearance {
                 }
             });
         });
+    }
+
+    /// Plays one of the shown theme's sounds once (the Studio's test buttons). Silent in light mode or at
+    /// volume 0, like the real sounds.
+    pub fn test_sound(&self, cue: Cue) {
+        self.sounds.play(cue);
+    }
+
+    /// The system's colour scheme changed (or was first read): a theme with variants shows the other one now.
+    /// A draft in the Theme Studio shows the variant being edited, so it stays.
+    pub fn set_system_scheme(&self, dark: bool) {
+        if set_system_dark(dark) && !self.previewing.load(Ordering::Acquire) {
+            self.reload_game_theme();
+        }
     }
 
     /// Light mode: no animated scene (and no particles or video in themes that have them).
@@ -645,22 +769,53 @@ impl Appearance {
         import_theme(&self.themes_dir, input, dirs::home_dir().as_deref())
     }
 
-    /// Shows a theme that is not installed yet (the theme editor's draft). A newer choice or preview wins.
-    pub fn preview(&self, bundle: ThemeBundle) {
+    /// Shows a theme that is not installed yet (the theme editor's draft). `forced` shows the dark (`Some(true)`)
+    /// or light variant of a theme that has both; `None` follows the theme's mode and the system. A newer choice or preview wins.
+    /// Never waits: the newest draft goes to one worker thread, which decodes only what changed and hands the
+    /// result to the window; drafts that were overtaken meanwhile are skipped.
+    pub fn preview(&self, bundle: ThemeBundle, forced: Option<bool>) {
         let generation = self.generation.fetch_add(1, Ordering::AcqRel) + 1;
+        self.previewing.store(true, Ordering::Release);
+        if let Ok(mut waiting) = self.waiting_preview.lock() {
+            *waiting = Some((generation, bundle, forced));
+        }
+        if self.preview_worker_running.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        let waiting = self.waiting_preview.clone();
+        let running = self.preview_worker_running.clone();
         let latest = self.generation.clone();
+        let cache = self.cache.clone();
         let window = self.window.clone();
         let sounds = self.sounds.clone();
         std::thread::spawn(move || {
-            let mut loaded = theme_art::from_bundle(&bundle).unwrap_or_default();
-            let theme_sounds = loaded.sounds.take();
-            let _ = window.upgrade_in_event_loop(move |app| {
-                if latest.load(Ordering::Acquire) == generation {
-                    sounds.set_sounds(theme_sounds);
-                    loaded.look.apply(&app);
-                    theme_art::apply(&app, loaded);
+            loop {
+                let next = waiting.lock().ok().and_then(|mut waiting| waiting.take());
+                let Some((generation, bundle, forced)) = next else {
+                    running.store(false, Ordering::Release);
+                    // A draft that arrived between the empty look and the flag: take it again.
+                    let again = waiting.lock().is_ok_and(|waiting| waiting.is_some());
+                    if again && !running.swap(true, Ordering::AcqRel) {
+                        continue;
+                    }
+                    return;
+                };
+                if latest.load(Ordering::Acquire) != generation {
+                    continue;
                 }
-            });
+                let mut loaded =
+                    theme_art::from_bundle_as(&bundle, &cache, forced).unwrap_or_default();
+                let theme_sounds = loaded.sounds.take();
+                let latest = latest.clone();
+                let sounds = sounds.clone();
+                let _ = window.upgrade_in_event_loop(move |app| {
+                    if latest.load(Ordering::Acquire) == generation {
+                        sounds.set_sounds(theme_sounds);
+                        loaded.look.apply(&app);
+                        theme_art::apply(&app, loaded);
+                    }
+                });
+            }
         });
     }
 
@@ -701,7 +856,8 @@ impl Appearance {
                     );
                     if picked && (now.choice.theme.clone(), now.choice.match_game) != shown {
                         on_choice(now.choice);
-                    } else if !picked {
+                    } else if !picked && !appearance.previewing.load(Ordering::Acquire) {
+                        // Not while the studio shows a draft: the reload would wipe the preview.
                         appearance.reload_game_theme();
                     }
                 }
@@ -711,12 +867,28 @@ impl Appearance {
     /// Shows a choice that was saved elsewhere, without saving it again.
     pub fn adopt(&self, choice: &Choice) {
         self.match_game.store(choice.match_game, Ordering::Release);
+        if self.previewing.load(Ordering::Acquire) {
+            // A draft is on screen: only remember the choice, so Close shows it again.
+            if let Ok(mut shown) = self.chosen.lock() {
+                *shown = choice.theme.clone();
+            }
+            return;
+        }
         self.select(choice.theme.as_deref());
     }
 
     /// Installs a theme the editor made and returns its file name. The same name replaces the earlier file.
+    /// Writes an edited theme over its own file, `id` (a plain `.makotheme` file name).
+    pub fn install_as(&self, id: &str, bytes: &[u8]) -> std::io::Result<()> {
+        if !mako_mods::active_theme::theme_id_valid(id) {
+            return Err(std::io::Error::other("not a theme file name"));
+        }
+        write_theme(&self.themes_dir, id, bytes)
+    }
+
+    /// Installs a new theme under a file name no other theme uses.
     pub fn install(&self, name: &str, bytes: &[u8]) -> std::io::Result<String> {
-        let id = format!("{}.{THEME_FILE_EXTENSION}", slug(name));
+        let id = free_id(&self.themes_dir, name);
         write_theme(&self.themes_dir, &id, bytes)?;
         Ok(id)
     }
@@ -725,6 +897,7 @@ impl Appearance {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use mako_mods::active_theme::theme_id_valid;
     use mako_mods::{LauncherGradient, LauncherPalette};
 
     const THEME_SLINT: &str = include_str!("../ui/theme.slint");
@@ -736,6 +909,19 @@ mod tests {
             .unwrap_or_else(|| panic!("no default for {name} in theme.slint"))
             + marker.len();
         u32::from_str_radix(&THEME_SLINT[start..start + 6], 16).expect("hex colour")
+    }
+
+    #[test]
+    fn a_new_theme_never_takes_an_existing_file() {
+        let dir = std::env::temp_dir().join(format!("mako-free-id-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        assert_eq!(free_id(&dir, "Sunset"), "sunset.makotheme");
+        fs::write(dir.join("sunset.makotheme"), b"x").unwrap();
+        assert_eq!(free_id(&dir, "Sunset"), "sunset-2.makotheme");
+        fs::write(dir.join("sunset-2.makotheme"), b"x").unwrap();
+        assert_eq!(free_id(&dir, "Sunset"), "sunset-3.makotheme");
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -950,6 +1136,11 @@ mod tests {
         }
         assert_eq!(slug("Sakura  Garden!"), "sakura-garden");
         assert_eq!(slug("!!!"), "theme");
+        assert_eq!(slug("Leto"), "leto");
+        assert_ne!(slug("夕焼け"), slug("朝焼け"));
+        assert_ne!(slug("Léto"), slug("Leto"));
+        assert_eq!(slug("夕焼け"), slug("夕焼け"));
+        assert!(theme_id_valid(&format!("{}.makotheme", slug("夕焼け"))));
         assert!(slug(&"x".repeat(100)).len() <= MAX_SLUG_CHARS);
     }
 

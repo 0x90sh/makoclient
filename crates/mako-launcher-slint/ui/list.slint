@@ -1,4 +1,5 @@
-import { Theme, ThemeArt, UiSound, Shade } from "theme.slint";
+import { Theme, ThemeParts, ThemeArt, UiSound, Shade } from "theme.slint";
+import { StudioPart, PickZone } from "pick.slint";
 import { Pressable } from "pressable.slint";
 
 /// One label under a row: a category (blue) or a permission (grey). `title` is the sentence shown for a permission.
@@ -55,9 +56,11 @@ export component Button inherits Rectangle {
     callback clicked;
     width: text.preferred-width + root.icon-room + 2.5 * Theme.rem;
     height: 2.75 * Theme.rem;
-    border-radius: Theme.button-radius;
+    border-radius: ThemeParts.button-radius;
+    border-width: root.accent ? ThemeParts.button-border-width : 0px;
+    border-color: ThemeParts.button-border;
     background: root.accent
-        ? (touch.has-hover && root.enabled ? Theme.accent-hover : Theme.accent)
+        ? (touch.pressed && root.enabled ? ThemeParts.button-pressed : touch.has-hover && root.enabled ? ThemeParts.button-hover : ThemeParts.button)
         : (touch.has-hover && root.enabled ? Theme.surface-hover : Theme.surface-3);
     opacity: root.enabled ? 1 : 0.5;
     accessible-role: button;
@@ -74,7 +77,7 @@ export component Button inherits Rectangle {
         viewbox-width: 24;
         viewbox-height: 24;
         commands: root.icon;
-        stroke: root.accent ? Theme.white : Theme.text;
+        stroke: root.accent ? ThemeParts.button-text : Theme.text;
         stroke-width: 1.8px * 16 / 24;
         stroke-line-cap: round;
         stroke-line-join: round;
@@ -84,7 +87,7 @@ export component Button inherits Rectangle {
         x: 1.25 * Theme.rem + root.icon-room;
         width: self.preferred-width;
         text: root.label;
-        color: root.accent ? Theme.white : Theme.text;
+        color: root.accent ? ThemeParts.button-text : Theme.text;
         font-size: 0.9375 * Theme.rem;
         font-weight: Theme.semibold;
         horizontal-alignment: center;
@@ -96,6 +99,11 @@ export component Button inherits Rectangle {
         mouse-cursor: root.enabled ? pointer : default;
         clicked => { UiSound.click(); root.clicked(); }
         changed has-hover => { if self.has-hover { UiSound.hover(); } }
+    }
+
+    PickZone {
+        part: root.accent ? StudioPart.accent : StudioPart.buttons;
+        level: 3;
     }
 }
 
@@ -421,6 +429,11 @@ export component ListItem inherits Rectangle {
                 }
             }
         }
+    }
+
+    PickZone {
+        part: StudioPart.panels;
+        level: 2;
     }
 }
 

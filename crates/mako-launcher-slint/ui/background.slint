@@ -1,0 +1,33 @@
+import { Theme, ThemeArt, ThemeParts } from "theme.slint";
+import { StudioLayers, StudioPart } from "pick.slint";
+
+/// The theme's background picture with its effects: an optional slow pan (the picture is a little larger than its
+/// frame and drifts over it) and an optional vignette. The pan runs from one 20 Hz timer, only while the window is
+/// awake, and never in light mode (the launcher's low-motion setting). Fills its parent.
+export component BackgroundPicture inherits Rectangle {
+    in property <bool> awake: true;
+    property <float> phase;
+    property <bool> panning: ThemeParts.pan > 0 && !Theme.light && !ThemeArt.background-contain;
+    property <float> extra: root.panning ? 0.02 + 0.1 * ThemeParts.pan : 0;
+    clip: true;
+    visible: !StudioLayers.hides(StudioPart.background, -1);
+
+    Timer {
+        interval: 50ms;
+        running: root.awake && root.panning;
+        triggered => { root.phase = animation-tick() / 1ms; }
+    }
+
+    Image {
+        width: parent.width * (1 + root.extra);
+        height: parent.height * (1 + root.extra);
+        x: -parent.width * root.extra / 2 * (1 + sin(root.phase / 45000 * 360deg));
+        y: -parent.height * root.extra / 2 * (1 + cos(root.phase / 61000 * 360deg));
+        source: ThemeArt.background;
+        image-fit: ThemeArt.background-contain ? ImageFit.contain : ImageFit.cover;
+    }
+
+    if ThemeParts.vignette > 0: Rectangle {
+        background: @radial-gradient(circle, #00000000 45%, black.with-alpha(0.85 * ThemeParts.vignette) 100%);
+    }
+}

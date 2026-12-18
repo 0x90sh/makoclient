@@ -189,6 +189,11 @@ pub enum Sprite {
     BookSlotUncraftable,
     VillagerScroller,
     VillagerScrollerDisabled,
+    EmptyHelmet,
+    EmptyChestplate,
+    EmptyLeggings,
+    EmptyBoots,
+    EmptyShield,
     TradeArrow,
     TradeArrowOutOfStock,
     PageForward,
@@ -235,7 +240,7 @@ pub enum Sprite {
     TabBottomSelected7,
 }
 
-const SPRITES: [(&str, u32, u32); 100] = [
+const SPRITES: [(&str, u32, u32); 105] = [
     ("container/furnace/lit_progress", 14, 14),
     ("container/furnace/burn_progress", 24, 16),
     ("container/blast_furnace/lit_progress", 14, 14),
@@ -300,6 +305,11 @@ const SPRITES: [(&str, u32, u32); 100] = [
     ("recipe_book/slot_uncraftable", 25, 25),
     ("container/villager/scroller", 6, 27),
     ("container/villager/scroller_disabled", 6, 27),
+    ("container/slot/helmet", 16, 16),
+    ("container/slot/chestplate", 16, 16),
+    ("container/slot/leggings", 16, 16),
+    ("container/slot/boots", 16, 16),
+    ("container/slot/shield", 16, 16),
     ("container/villager/trade_arrow", 10, 9),
     ("container/villager/trade_arrow_out_of_stock", 10, 9),
     ("widget/page_forward", 23, 13),
@@ -583,7 +593,7 @@ impl ContainerTextures {
             let inventory = text("container.inventory", "Inventory");
             label(ui, origin.0 + 8.0, origin.1 + 72.0, &inventory, TEXT, false);
         } else {
-            label(ui, origin.0 + 97.0, origin.1 + 8.0, &crafting, TEXT, false);
+            label(ui, origin.0 + 97.0, origin.1 + 6.0, &crafting, TEXT, false);
         }
     }
 }
@@ -837,7 +847,12 @@ pub struct ContainerScreen {
     lectern_text: String,
     trades: TradeList,
     trade_count: usize,
+    villager_level: i32,
+    villager_xp: i32,
+    show_progress: bool,
     trade_icons: Vec<[SlotIcon; 3]>,
+    /// The count the first payment costs after demand and special price, when it differs.
+    trade_adjusted: Vec<Option<i32>>,
     scrolling: bool,
     beacon_seen: (i16, i16),
     beacon_primary: Option<i32>,
@@ -957,7 +972,11 @@ impl ContainerScreen {
             lectern_text: String::new(),
             trades: TradeList::default(),
             trade_count: 0,
+            villager_level: 1,
+            villager_xp: 0,
+            show_progress: false,
             trade_icons: Vec::new(),
+            trade_adjusted: Vec::new(),
             scrolling: false,
             beacon_seen: (0, 0),
             beacon_primary: None,
@@ -1130,6 +1149,7 @@ impl ContainerScreen {
         self.lectern_text.clear();
         self.trade_count = 0;
         self.trade_icons.clear();
+        self.trade_adjusted.clear();
         self.scrolling = false;
         self.beacon_seen = (0, 0);
         self.beacon_primary = None;
@@ -1154,6 +1174,9 @@ impl ContainerScreen {
         inventory.set_trades(offers);
         self.trades = TradeList::default();
         self.trade_count = inventory.trades.len();
+        self.villager_level = offers.villager_level;
+        self.villager_xp = offers.villager_xp;
+        self.show_progress = offers.show_progress;
     }
 
     pub fn set_recipes(&mut self, recipes: &DeclareRecipes) {
@@ -1288,7 +1311,15 @@ impl ContainerScreen {
             }
             MenuKind::Merchant => {
                 self.trade_icons.clear();
+                self.trade_adjusted.clear();
                 for offer in &inventory.trades {
+                    let base = offer.cost_a.count;
+                    let demand = ((base as f32 * offer.demand as f32 * offer.price_multiplier)
+                        .floor() as i32)
+                        .max(0);
+                    let adjusted = (base + offer.special_price + demand).clamp(1, 64);
+                    self.trade_adjusted
+                        .push((adjusted != base).then_some(adjusted));
                     let cost = |cost: &mako_protocol::v774::slot::clientbound::ItemCost,
                                 resolve: IconResolver| {
                         item_icon(cost.item_id, cost.count, lookups, items, resolve)
@@ -1355,7 +1386,7 @@ impl ContainerScreen {
         self.size = size;
         let (left, top) = origin(&frame, size);
         let local = (mouse.0 - left, mouse.1 - top);
-        ui.rect(0.0, 0.0, size.0, size.1, rgba(0x101010, 0.75), 0.0);
+        draw_dim(ui);
         draw_background(ui, textures, kind, &frame, (left, top));
         if kind == MenuKind::Beacon {
             self.sync_beacon(inventory);
@@ -1394,6 +1425,54 @@ impl ContainerScreen {
         }
     }
 
+    /// The villager's experience bar above the payment slots, below the maximum level.
+    fn draw_level_bar(
+        &self,
+        ui: &mut Ui,
+        inventory: &InventoryState,
+        textures: &ContainerTextures,
+        (left, top): (f32, f32),
+    ) {
+        const FROM: [i32; 5] = [0, 10, 70, 150, 250];
+        const WIDTH: f32 = 102.0;
+        let level = self.villager_level;
+        if !self.show_progress || !(1..5).contains(&level) {
+            return;
+        }
+        let (x, y) = (left + 136.0, top + 16.0);
+        if let Some(src) = textures.sprite(Sprite::ExperienceBackground) {
+            ui.sprite(x, y, WIDTH, 5.0, src, rgb(WHITE));
+        }
+        let (low, high) = (FROM[level as usize - 1], FROM[level as usize]);
+        if self.villager_xp < low {
+            return;
+        }
+        let per_xp = WIDTH / (high - low) as f32;
+        let filled = (per_xp * (self.villager_xp - low) as f32)
+            .floor()
+            .min(WIDTH);
+        if let Some(src) = textures.sprite(Sprite::ExperienceCurrent) {
+            ui.sprite(x, y, filled, 5.0, [src[0], src[1], filled, 5.0], rgb(WHITE));
+        }
+        let future = inventory
+            .selected_trade
+            .and_then(|index| inventory.trades.get(index))
+            .map_or(0, |offer| offer.xp);
+        if future > 0 {
+            let more = (future as f32 * per_xp).floor().min(WIDTH - filled);
+            if let Some(src) = textures.sprite(Sprite::ExperienceResult) {
+                ui.sprite(
+                    x + filled,
+                    y,
+                    more,
+                    5.0,
+                    [src[0] + filled, src[1], more, 5.0],
+                    rgb(WHITE),
+                );
+            }
+        }
+    }
+
     fn draw_labels(&self, ui: &mut Ui, kind: MenuKind, frame: &Frame, (left, top): (f32, f32)) {
         match frame.title {
             Title::At(x, y) => label(ui, left + x, top + y, &self.title, TEXT, false),
@@ -1404,10 +1483,38 @@ impl ContainerScreen {
             }
             Title::Hidden => {}
         }
-        if frame.inventory_label {
+        if kind == MenuKind::Merchant {
+            const LEVELS: [&str; 5] = ["Novice", "Apprentice", "Journeyman", "Expert", "Master"];
+            let level = LEVELS[(self.villager_level.clamp(1, 5) - 1) as usize];
+            let line = format!("{} - {level}", self.title);
+            let width = ui.text_width(&line, TEXT_SIZE, Weight::Regular);
             label(
                 ui,
-                left + 8.0,
+                left + 49.0 + 276.0 / 2.0 - width / 2.0,
+                top + 6.0,
+                &line,
+                TEXT,
+                false,
+            );
+            let trades = ui.text_width("Trades", TEXT_SIZE, Weight::Regular);
+            label(
+                ui,
+                left + 53.0 - trades / 2.0,
+                top + 6.0,
+                "Trades",
+                TEXT,
+                false,
+            );
+        }
+        if frame.inventory_label {
+            let label_x = if kind == MenuKind::Merchant {
+                107.0
+            } else {
+                8.0
+            };
+            label(
+                ui,
+                left + label_x,
                 top + frame.height - INVENTORY_LABEL_FROM_BOTTOM,
                 &self.inventory_label,
                 TEXT,
@@ -1683,12 +1790,8 @@ impl ContainerScreen {
                     } else {
                         Sprite::WidgetButton
                     };
-                    // The button sprite is 200 wide: its two ends make a 98 wide button.
                     if let Some(src) = textures.sprite(plain) {
-                        let half = [src[0], src[1], 49.0, 20.0];
-                        let rest = [src[0] + 151.0, src[1], 49.0, 20.0];
-                        ui.sprite(left + x, top + y, 49.0, 20.0, half, rgb(WHITE));
-                        ui.sprite(left + x + 49.0, top + y, 49.0, 20.0, rest, rgb(WHITE));
+                        draw_button(ui, src, left + x, top + y, 98.0);
                     }
                     let width = ui.text_width(label, TEXT_SIZE, Weight::Regular);
                     ui.text(
@@ -1719,8 +1822,23 @@ impl ContainerScreen {
                     let Some(icons) = self.trade_icons.get(index) else {
                         break;
                     };
-                    let y = BUTTON_Y + row as f32 * BUTTON_HEIGHT + 2.0;
+                    let row_y = BUTTON_Y + row as f32 * BUTTON_HEIGHT;
+                    let y = row_y + 2.0;
+                    let face = if inside(local, 5.0, row_y, 88.0, BUTTON_HEIGHT) {
+                        Sprite::WidgetButtonHighlighted
+                    } else {
+                        Sprite::WidgetButton
+                    };
+                    if let Some(src) = textures.sprite(face) {
+                        draw_button(ui, src, left + 5.0, top + row_y + 1.0, 88.0);
+                    }
                     draw_item(ui, left + 10.0, top + y, icons[0]);
+                    if let Some(Some(adjusted)) = self.trade_adjusted.get(index) {
+                        // A discount or a price rise: the old count struck through, the new one
+                        // beside it.
+                        sprite(ui, Sprite::DiscountStrikethrough, 17.0, y + 12.0);
+                        draw_count(ui, left + 24.0, top + y, *adjusted);
+                    }
                     draw_item(ui, left + 40.0, top + y, icons[1]);
                     let out_of_stock = inventory
                         .trades
@@ -1749,6 +1867,7 @@ impl ContainerScreen {
                 if selected_out {
                     sprite(ui, Sprite::OutOfStock, 182.0, 35.0);
                 }
+                self.draw_level_bar(ui, inventory, textures, (left, top));
             }
             MenuKind::Stonecutter => {
                 let selected = Self::property(inventory, 0);
@@ -2314,6 +2433,31 @@ fn click(
     }
 }
 
+/// A button of any width from the 200 wide `widget/button` sprite: its left and right ends.
+pub fn draw_button(ui: &mut Ui, src: [f32; 4], x: f32, y: f32, width: f32) {
+    let half = (width / 2.0).floor();
+    let rest = width - half;
+    ui.sprite(x, y, half, 20.0, [src[0], src[1], half, 20.0], rgb(WHITE));
+    ui.sprite(
+        x + half,
+        y,
+        rest,
+        20.0,
+        [src[0] + 200.0 - rest, src[1], rest, 20.0],
+        rgb(WHITE),
+    );
+}
+
+/// The shade the world is dimmed with behind every container screen.
+pub fn draw_dim(ui: &mut Ui) {
+    let size = ui.size();
+    ui.gradient_rect(
+        (0.0, 0.0, size.0, size.1),
+        (rgba(0x101010, 0.753), rgba(0x101010, 0.816)),
+        0.0,
+    );
+}
+
 fn draw_background(
     ui: &mut Ui,
     textures: &ContainerTextures,
@@ -2389,9 +2533,14 @@ pub fn draw_item(ui: &mut Ui, x: f32, y: f32, icon: SlotIcon) {
         Some(slot) => ui.icon(x, y, CELL, CELL, slot, rgb(WHITE)),
         None => ui.rect(x, y, CELL, CELL, rgb(icon.rgb), 0.0),
     }
-    if icon.count > 1 {
+    draw_count(ui, x, y, icon.count);
+}
+
+/// The stack size in the corner of a slot at `x`, `y`.
+fn draw_count(ui: &mut Ui, x: f32, y: f32, count: i32) {
+    if count > 1 {
         let mut buf = [0u8; 12];
-        let text = digits(icon.count, &mut buf);
+        let text = digits(count, &mut buf);
         let advance = ui.text_width(text, TEXT_SIZE, Weight::Regular);
         let top = y + COUNT_CENTER_Y - ui.cap_middle(0.0, TEXT_SIZE, Weight::Regular);
         let left = x + COUNT_RIGHT - advance;

@@ -12,17 +12,17 @@ First filled in on 2026-12-10 from main at #229.
 
 | Area | 1.8.9 | 1.21.11 |
 | --- | --- | --- |
-| 1. Movement and physics | 96 % | 62 % |
+| 1. Movement and physics | 96 % | 69 % |
 | 2. Combat | 86 % | 75 % |
-| 3. World and blocks | 65 % | 65 % |
-| 4. Entities | 97 % | 57 % |
+| 3. World and blocks | 73 % | 65 % |
+| 4. Entities | 97 % | 61 % |
 | 5. Inventory and items | 82 % | 70 % |
 | 6. HUD | 85 % | 73 % |
-| 7. Screens and menus | 63 % | 71 % |
+| 7. Screens and menus | 76 % | 71 % |
 | 8. Sound | 93 % | 64 % |
 | 9. Network and protocol | 88 % | 61 % |
 | 10. Client basics | 86 % | 79 % |
-| **All** | **83 %** | **68 %** |
+| **All** | **83 %** | **69 %** |
 
 Update the score when a row changes.
 
@@ -30,7 +30,7 @@ Update the score when a row changes.
 
 | Item | Status | Parity | Who |
 | --- | --- | --- | --- |
-| Walk, sprint, sneak, jump, strafe; poses: sneak in and out, forced crouch under a top slab and the stand-up after it, sneak from a sprint (the sprint keeps running), sneak in the air; not yet: crouch height in creative flight, crawling under a 0.6 block ceiling | 🟡 | trace (15 scenarios, plus 5 in `1.21.11-poses`) | |
+| Walk, sprint, sneak, jump, strafe; poses: sneak in and out, forced crouch under a top slab and the stand-up after it, sneak from a sprint (the sprint keeps running), sneak in the air; not yet: crawling under a 0.6 block ceiling | 🟡 | trace (15 scenarios, plus 5 in `1.21.11-poses`; flying and sneaking in `1.21.11-creative-flight`) | |
 | Water, lava, ladder, web, soul sand, slime, ice, honey, powder snow | 🟡 | | |
 | Stairs, slabs, snow, fences (step-up, collision) | 🟡 | | |
 | Knockback received (standing, sprinting, sneaking); explosions not yet | 🟡 | trace (`knockback_*`) | |
@@ -38,14 +38,14 @@ Update the score when a row changes.
 | Potion effects on movement (speed, slowness, jump boost, levitation, slow falling, blindness); effect and attribute arrival delays | ✅ | trace (`1.21.11-effects`, 14 scenarios) | |
 | Using an item while moving (eat, drink, bow, crossbow, shield, spyglass, trident): `use_effects` slowdown, no sprint start while using (a running sprint goes on) | ✅ | trace (`1.21.11-use`, 16 scenarios) | |
 | Sprint-hit slowdown and sprint reset | ✅ | trace (`sprint_hit*`, `walk_hit`) | |
-| Creative flying | 🟡 | | |
+| Creative flying (double-jump toggle and its 7 tick window, flying speed and sprint, up and down keys, walls and ceilings, landing ends the flight on the tick it lands, fall distance, standing pose while sneaking, flying through water) | ✅ | trace (`1.21.11-creative-flight`, 20 scenarios); Grim route `creative-flight` | |
 | Attributes from Update Attributes reach the physics (movement speed without the server's sprint modifier, gravity, jump strength, step height, attack speed, ranges, safe fall); `scale` does not resize the hitbox yet | 🟡 | trace (`speed_added_while_walking`) | |
 | Fall distance and damage hand-off | 🟡 | | |
 | Riding (boats, minecarts, horses): Set Passengers mounts and dismounts at any distance, the steered boat (paddles, water, land, ice, air, sinking, splashing down, walls), the rider's seat, look and packets, sneak asks the server, standing on the boat after getting off, minecart rider (done); horse, pig and strider control, horse jump, mount health and jump bar not yet | 🟡 | trace (`1.21.11-ride`, 18 scenarios) | |
 | Entity pushing (players, mobs, boats, minecarts; team collision rules; spectators and riders are not pushed; baby and `scale` sizes not yet) | ✅ | trace (`1.21.11-push`) | |
 | **1.9+** Swimming, crawling and the shrunken hitbox (swim start and stop, sprint-swim speed and steering, sneak dive, ledge hop, shallow water drops sprint, crawl under a one-block gap, forced crouch under 1.5, crawl slowdown; flowing water heights, water currents, bubble columns, remote players' swim lean and eye easing not yet) | 🟡 | trace (`1.21.11-swim`, 26 scenarios) | |
 | **1.9+** Elytra gliding and firework boost (start, glide physics, rockets, water, ladder, walls, landing; creative flight glide and vines not checked) | 🟡 | trace (`1.21.11-elytra`, 11 scenarios) | |
-| **1.9+** Riptide trident (launch in water, hop, spin attack pose and hit check; rain start not checked) | 🟡 | trace (`1.21.11-riptide`, 12 scenarios) | |
+| **1.9+** Riptide trident (launch in water, hop, spin attack pose and hit check; launch and start in the rain: the use rules take the wet flag the real client recorded, so the rain, the roof and the tick the rain starts are pinned; the game's own rain test, `Weather::rains_on`, is checked by its unit tests only) | ✅ | trace (`1.21.11-riptide`, 12 scenarios; `1.21.11-riptide-rain`, 14 scenarios: rain ramp, roof, start edge at ticks 19, 20 and 21, rain stopping) | |
 
 ## 2. Combat
 
@@ -92,15 +92,15 @@ Update the score when a row changes.
 | --- | --- | --- | --- |
 | Track spawn, move, look, teleport, destroy | ✅ | | |
 | Interpolated movement | 🟡 | | |
-| Player model: classic and slim (slim is drawn on the wide model), outer layers | 🟡 | | |
+| Player model: classic and slim (slim is drawn on the wide model), outer layers | 🟡 | visual: oracle mannequin with the default Alex skin, standing, against our default-skin player (scenario 12 frame d, run 49911160568, lavapipe): 2.89 % mean diff, 6.38 % pixels off, mostly the missing ground shadow. Crouching (lean, lower body, 0.125 block drop) is drawn and compared with the same frames (5.25 % / 10.12 %). Swimming, outer layers on a downloaded skin and the classic model are not compared | |
 | Skins and capes | 🟡 | | |
 | Name tags (players, custom-named mobs, armour stands; team colour and visibility; below-name line; no crosshair-only mob names, ASCII glyphs only) | 🟡 | | |
 | Player list (add, remove, update, display name, listed) | 🟡 | | |
-| Held items and armour on players (equipment packet): main and off hand items on players and mobs with the arm raised (vanilla `ArmPose.ITEM`); helmet, chestplate, leggings and boots of every material (leather dyed by `dyed_color` with its overlay, turtle helmet, copper) on players and humanoid mobs, from `textures/entity/equipment/humanoid*/`; not yet: armour trims, enchantment glint, custom `equippable` textures, a left-handed main arm | 🟡 | unit tests (hand position, armour boxes, materials) | |
+| Held items and armour on players (equipment packet): main and off hand items on players and mobs with the arm raised (vanilla `ArmPose.ITEM`); helmet, chestplate, leggings and boots of every material (leather dyed by `dyed_color` with its overlay, turtle helmet, copper) on players and humanoid mobs, from `textures/entity/equipment/humanoid*/`; not yet: armour trims, enchantment glint, custom `equippable` textures, a left-handed main arm | ✅ | visual: oracle mannequins in iron, diamond, netherite, gold, chainmail and leather armour with sword, bow, axe, torch and apple in hand (scenario 13, run 49916711156, our side with lavapipe): region diff 5.54 % / 9.71 % and 5.25 % / 10.12 % pixels off against about 3.2 % / 3.3 % for the same view with no entity, so the armour and hand items add about 2 %. Shield in the off hand, trims and glint are not drawn (not in this row's scope) | |
 | First person hand and held item | ✅ | | |
 | Fire on burning entities (flame layers from the hitbox, lit model, alternating fire textures, immune types skipped; not yet: invisible or baby entities, third-person view) and the first-person fire overlay (burning flag from the server, fire resistance does not hide it, F1 does not hide it, animation timing from the pack) | 🟡 | unit tests (layer maths, overlay flag) | |
 | View bobbing (walk phase, amount easing, hand and camera, option off); not yet: equip dip, eat and block poses, hand sway | 🟡 | unit tests (phase, amount, peak offsets) | |
-| Mob models | 🟡 | | |
+| Mob models | 🟡 | visual: oracle scenario 12 (run 49911160568, our side with lavapipe), 20 mobs in four frames. Region diff 6.1 to 8.3 % mean, 11.5 to 15.7 % pixels off. Drawn and close: pig, spider, creeper, enderman, sheep, cow, chicken, witch. Wrong: villager (no profession or biome clothes), iron golem (arms and pose), chicken legs. Entities now have round ground shadows (0.65 strength, radius by type). Missing: wither skeleton, husk, slime, armour stand, mannequin (no model yet), so armour on mobs and players is not compared | |
 | Objects: dropped items, XP orbs, arrows, item frames, paintings | 🟡 | | |
 | Entity metadata parsed into per-entity state | 🟡 | | |
 | Arm swing and hurt flash on others | 🟡 | | |
@@ -112,13 +112,13 @@ Update the score when a row changes.
 | Slot and data component decoding (37 stacks with 25+ component kinds and every slot packet of the inventory traces decode and re-encode byte for byte; click hashes for enchantments, damage, names, unbreakable) | ✅ | trace | |
 | Hotbar selection and held item packet | ✅ | | |
 | Item rendering in GUI (special models such as chests and beds are coloured squares) | 🟡 | | |
-| Player inventory screen (armour, off hand, 2x2 crafting; clicks settled by `1.21.11-inventory` traces, drawing not compared side by side) | ✅ | trace | |
-| Containers: chest, ender chest, hopper, furnace, anvil, enchanting, brewing, smithing (all 1.21.11 menu layouts drawn from the player's jar; villager and trader trading: trade list, scroll, select-trade and result clicks packet for packet with `1.21.11-trading`, drawn flat (the 512-wide villager sheet is not in the atlas, spacing not compared side by side); lectern: page and take-book buttons send the same container button packets as the real client (`1.21.11-lectern`), the page text is drawn flat without the book sheet; loom patterns and map previews missing; singleplayer chests and barrels) | 🟡 | | |
+| Player inventory screen (armour, off hand, 2x2 crafting; clicks settled by `1.21.11-inventory` traces, drawing compared side by side with `tools/oracle-compare.py` at 854x480, GUI scale 2: panel 2.85 % mean difference, 7.4 % of pixels differ, mostly the player model in the preview box, which is not drawn yet; armour and off hand slots with their empty-slot icons are drawn) | ✅ | trace | |
+| Containers: chest, ender chest, hopper, furnace, anvil, enchanting, brewing, smithing (all 1.21.11 menu layouts drawn from the player's jar; villager and trader trading: trade list, scroll, select-trade and result clicks packet for packet with `1.21.11-trading`, drawn from the villager sheet (cropped to 276x166 in the atlas), trade buttons, arrows, scroller, "Trades" and "Farmer - Master" labels; compared side by side: 0.49 % mean difference, 0.96 % of pixels differ; with the level bar (Apprentice, 30 xp) and two discounted trades (struck-through old count, new count beside it) 0.47 % / 0.89 %; lectern: page and take-book buttons send the same container button packets as the real client (`1.21.11-lectern`), the book sheet, page buttons and Done / Take Book buttons are drawn, compared side by side: 0.91 % mean difference, 0.79 % of pixels differ; chest and furnace compared: 0.21 % / 0.68 % mean difference, 0.65 % / 1.59 % of pixels differ; loom patterns and map previews missing; singleplayer chests and barrels) | 🟡 | | |
 | Click modes (pick up, place, shift-click, number keys, off hand key, drop, drag left and right, double click; player inventory, chest, hopper, dispenser, crafting table, anvil, furnace, enchanting table, brewing stand and smithing table, packet for packet with `1.21.11-inventory`; slot rules checked against what the real client's slots accept for every item; loom clicks wait for the server because its result banner is not predicted) | ✅ | trace | |
 | Crafting (2x2 and table; shaped, mirrored, shapeless, transmute; result click, shift-click maximum, bucket remainders; special recipes and decorated pots missing) | 🟡 | unit test | |
 | Recipe book (crafting book on the inventory and table screens: toggle, category tabs, craftable filter, search, pages, place and shift-place, ghost; vanilla sheet and sprites; no furnace books or unlock rules) | 🟡 | unit test | |
 | Item tooltips (shown on hover in the inventory and container screens: name in rarity colour, enchantments in the server's `tooltip_order`, stored enchantments, lore, unbreakable; lines checked as an ordered subsequence of the real client's lines for 37 stacks in `1.21.11-components`; attributes, trims, fireworks, potions, books, banners, beehive and other component lines missing) | 🟡 | trace | |
-| Creative inventory (the ten vanilla item tabs with the real client's item lists and order, from the `1.21.11-creative` oracle dump, plus search; drawn flat; no saved hotbars, survival inventory or operator tab; variants such as potions and enchanted books listed once without their components; layout not compared side by side) | 🟡 | trace | |
+| Creative inventory (the ten vanilla item tabs with the real client's item lists and order, from the `1.21.11-creative` oracle dump, plus search; drawn from the creative panel and tab sprites, geometry matches the real client to the pixel, compared side by side: 7.6 % mean difference, 22 % of pixels differ, mostly flat items drawn as cubes (carpets), chest icons and the animated compass; the saved hotbars and survival inventory tabs only draw, no operator tab; variants such as potions and enchanted books listed once without their components) | 🟡 | trace | |
 
 ## 6. HUD (in game)
 

@@ -387,7 +387,7 @@ impl Painter<'_> {
         matrix: &Mat4,
         corners: [Vec3; 4],
         rect: (f32, f32, f32, f32),
-        shade_override: Option<f32>,
+        centre: Vec3,
     ) {
         let (u, v, w, h) = rect;
         let uvs = [
@@ -397,7 +397,7 @@ impl Painter<'_> {
             self.uv(u, v + h),
         ];
         let world = corners.map(|corner| matrix.transform_point3(corner / 16.0));
-        let shade = shade_override.unwrap_or_else(|| face_shade(&world));
+        let shade = face_shade(&world, matrix.transform_point3(centre / 16.0));
         self.face(world, uvs, shade);
     }
 
@@ -418,47 +418,58 @@ impl Painter<'_> {
         let y1 = origin[1] + dy + expand;
         let z1 = origin[2] + dz + expand;
         let p = Vec3::new;
+        let centre = Vec3::new(
+            origin[0] + dx / 2.0,
+            origin[1] + dy / 2.0,
+            origin[2] + dz / 2.0,
+        );
         self.region(
             matrix,
             [p(x0, y0, z1), p(x0, y0, z0), p(x0, y1, z0), p(x0, y1, z1)],
             (tu, tv + dz, dz, dy),
-            None,
+            centre,
         );
         self.region(
             matrix,
             [p(x1, y0, z0), p(x1, y0, z1), p(x1, y1, z1), p(x1, y1, z0)],
             (tu + dz + dx, tv + dz, dz, dy),
-            None,
+            centre,
         );
         self.region(
             matrix,
             [p(x0, y0, z0), p(x1, y0, z0), p(x1, y1, z0), p(x0, y1, z0)],
             (tu + dz, tv + dz, dx, dy),
-            None,
+            centre,
         );
         self.region(
             matrix,
             [p(x1, y0, z1), p(x0, y0, z1), p(x0, y1, z1), p(x1, y1, z1)],
             (tu + dz + dx + dz, tv + dz, dx, dy),
-            None,
+            centre,
         );
         self.region(
             matrix,
             [p(x0, y0, z1), p(x1, y0, z1), p(x1, y0, z0), p(x0, y0, z0)],
             (tu + dz, tv, dx, dz),
-            None,
+            centre,
         );
         self.region(
             matrix,
             [p(x0, y1, z0), p(x1, y1, z0), p(x1, y1, z1), p(x0, y1, z1)],
             (tu + dz + dx, tv, dx, dz),
-            None,
+            centre,
         );
     }
 }
 
-fn face_shade(corners: &[Vec3; 4]) -> f32 {
-    let normal = (corners[1] - corners[0]).cross(corners[3] - corners[0]);
+/// Face light factor from the direction the face looks away from the box centre `centre` (world space),
+/// so the shade does not depend on the winding or on a mirrored matrix.
+fn face_shade(corners: &[Vec3; 4], centre: Vec3) -> f32 {
+    let mut normal = (corners[1] - corners[0]).cross(corners[3] - corners[0]);
+    let middle = (corners[0] + corners[2]) * 0.5;
+    if normal.dot(middle - centre) < 0.0 {
+        normal = -normal;
+    }
     let abs = normal.abs();
     if abs.y >= abs.x && abs.y >= abs.z {
         if normal.y >= 0.0 { 1.0 } else { 0.5 }
@@ -1542,8 +1553,10 @@ mod tests {
     #[test]
     fn face_shade_matches_block_faces() {
         let up = [Vec3::ZERO, Vec3::Z, Vec3::new(1.0, 0.0, 1.0), Vec3::X];
-        assert_eq!(face_shade(&up), 1.0);
+        let below = Vec3::new(0.5, -0.5, 0.5);
+        assert_eq!(face_shade(&up, below), 1.0);
         let down = [up[0], up[3], up[2], up[1]];
-        assert_eq!(face_shade(&down), 0.5);
+        assert_eq!(face_shade(&down, below), 1.0);
+        assert_eq!(face_shade(&down, Vec3::new(0.5, 0.5, 0.5)), 0.5);
     }
 }

@@ -34,7 +34,8 @@ fn fs_main(v: VertexOut) -> @location(0) vec4<f32> {
     let end = clouds.fog.w;
     let f = clamp((length(v.rel) - start) / max(end - start, 0.001), 0.0, 1.0);
     let rgb = mix(clouds.color.rgb * v.shade, clouds.fog.rgb, f);
-    return vec4<f32>(rgb, clouds.color.a * (1.0 - f));
+    // The 1.8.9 clouds fade to the fog colour but keep their own alpha: far clouds stay as a fog coloured veil.
+    return vec4<f32>(rgb, clouds.color.a);
 }
 
 @fragment

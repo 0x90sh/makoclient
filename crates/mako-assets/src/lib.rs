@@ -681,7 +681,45 @@ pub const GUI_BEACON: GuiSheet = container_sheet(
     GUI_WINDOWS_TOP,
 );
 
-pub const GUI_SHEETS: [GuiSheet; 23] = [
+const fn tile_sheet(path: &'static str, x: u32, y: u32) -> GuiSheet {
+    GuiSheet {
+        path,
+        x,
+        y,
+        size: 16,
+    }
+}
+
+/// Block textures behind the Achievements map, in the free row next to the font sheet (the last one under the statistics icons).
+pub const GUI_TILE_STONE: GuiSheet =
+    tile_sheet("assets/minecraft/textures/blocks/stone.png", 144, 256);
+pub const GUI_TILE_DIRT: GuiSheet =
+    tile_sheet("assets/minecraft/textures/blocks/dirt.png", 160, 256);
+pub const GUI_TILE_SAND: GuiSheet =
+    tile_sheet("assets/minecraft/textures/blocks/sand.png", 176, 256);
+pub const GUI_TILE_BEDROCK: GuiSheet =
+    tile_sheet("assets/minecraft/textures/blocks/bedrock.png", 192, 256);
+pub const GUI_TILE_IRON_ORE: GuiSheet =
+    tile_sheet("assets/minecraft/textures/blocks/iron_ore.png", 208, 256);
+pub const GUI_TILE_COAL_ORE: GuiSheet =
+    tile_sheet("assets/minecraft/textures/blocks/coal_ore.png", 224, 256);
+pub const GUI_TILE_DIAMOND_ORE: GuiSheet =
+    tile_sheet("assets/minecraft/textures/blocks/diamond_ore.png", 240, 256);
+pub const GUI_TILE_REDSTONE_ORE: GuiSheet = tile_sheet(
+    "assets/minecraft/textures/blocks/redstone_ore.png",
+    256,
+    1152,
+);
+
+pub const GUI_SHEETS: [GuiSheet; 31] = [
+    GUI_TILE_STONE,
+    GUI_TILE_DIRT,
+    GUI_TILE_SAND,
+    GUI_TILE_BEDROCK,
+    GUI_TILE_IRON_ORE,
+    GUI_TILE_COAL_ORE,
+    GUI_TILE_DIAMOND_ORE,
+    GUI_TILE_REDSTONE_ORE,
     GUI_WIDGETS,
     GUI_ICONS,
     GUI_FONT,
