@@ -227,7 +227,13 @@ fn push_model(
                 (f32::from(c[2]) - bias) / scale,
             ) + origin
         });
-        face(out, corners, origin, layer, planar_uv(&corners.map(|c| c - origin)));
+        face(
+            out,
+            corners,
+            origin,
+            layer,
+            planar_uv(&corners.map(|c| c - origin)),
+        );
     }
 }
 
