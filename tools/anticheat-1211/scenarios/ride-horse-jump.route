@@ -7,9 +7,9 @@ chat /clear Bot
 3
 chat /kill @e[type=minecraft:horse]
 3
-chat /tp Bot 200.5 67 -40.5 -90 0
+chat /tp Bot 200.5 67 -140.5 -90 0
 30
-chat /summon minecraft:horse 200.5 67 -40.5 {Tame:1b,equipment:{saddle:{id:"minecraft:saddle",count:1}}}
+chat /summon minecraft:horse 200.5 67 -140.5 {Tame:1b,equipment:{saddle:{id:"minecraft:saddle",count:1}}}
 10
 chat /ride Bot mount @e[type=minecraft:horse,limit=1,sort=nearest]
 30
