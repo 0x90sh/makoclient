@@ -60,7 +60,35 @@ pub const MAX_IMAGE_SIZE: u32 = 4096;
 const MAX_ENTRY_BYTES: u64 = 64 * 1024 * 1024;
 const MAX_VERSION_META_BYTES: u64 = 4 * 1024 * 1024;
 /// Entity texture folders whose files join the 1.21.11 block atlas.
-const ENTITY_TILE_DIRS: [&str; 3] = ["entity/chest/", "entity/bed/", "entity/shulker/"];
+const ENTITY_TILE_DIRS: [&str; 10] = [
+    "entity/chest/",
+    "entity/bed/",
+    "entity/shulker/",
+    "entity/signs/",
+    "entity/signs/hanging/",
+    "entity/skeleton/",
+    "entity/zombie/",
+    "entity/creeper/",
+    "entity/piglin/",
+    "entity/player/wide/",
+];
+
+/// An entity texture twice as wide as it is tall (signs, skulls) gets transparent rows added
+/// below so it packs as a square tile; its pixels keep their place.
+fn square_entity_tile(image: Image) -> Image {
+    if image.width <= image.height
+        || image.width as usize * image.height as usize * 4 != image.rgba.len()
+    {
+        return image;
+    }
+    let mut rgba = image.rgba;
+    rgba.resize(image.width as usize * image.width as usize * 4, 0);
+    Image {
+        width: image.width,
+        height: image.width,
+        rgba,
+    }
+}
 
 const BLOCK_TEXTURE_DIRS: [&str; 2] = [
     "assets/minecraft/textures/blocks/",
@@ -443,7 +471,7 @@ impl VersionJar {
                 continue;
             };
             match decode_png(&self.read(name)?) {
-                Ok(image) => tiles.push((tile, image)),
+                Ok(image) => tiles.push((tile, square_entity_tile(image))),
                 Err(e) => log::warn!("skipping texture {name}: {e}"),
             }
         }

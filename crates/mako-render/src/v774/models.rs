@@ -226,13 +226,16 @@ impl Builder {
         }
         let tile = self.tile(set, &shape.texture)?;
         let start = set.quads.len() as u32;
-        let texture_units = block_entities::TEXTURE_SIZE / MAX_UV;
+        let texture_units = shape.size.map(|side| side / MAX_UV);
         for quad in &shape.quads {
             set.quads.push(V774Quad {
                 corners: quad.corners.map(|p| p.map(quantise_position)),
-                uvs: quad
-                    .uvs
-                    .map(|uv| uv.map(|v| quantise_uv(v / texture_units))),
+                uvs: quad.uvs.map(|uv| {
+                    [
+                        quantise_uv(uv[0] / texture_units[0]),
+                        quantise_uv(uv[1] / texture_units[1]),
+                    ]
+                }),
                 tile,
                 tint_index: -1,
                 cull: NO_CULL,

@@ -71,6 +71,7 @@ use crate::v774_player::{LocalPlayer, Outgoing, pick_targets};
 use crate::v774_recipe_book::{Press, RecipeBookUi, Screen};
 use crate::v774_server_hud::{ServerHud, TabList, TabSource, TagScene};
 use crate::v774_settings::{self, ModernBind, Setting};
+use crate::v774_sign_text::{SignScene, SignTexts};
 use crate::v774_sounds::Sounds;
 use crate::v774_weather::Weather;
 use crate::v774_worlds::{WorldAction, WorldScreen};
@@ -232,6 +233,7 @@ pub struct Game {
     /// Mako's HUD mods (keystrokes, CPS, FPS, coordinates).
     mod_hud: ModHud,
     tag_style: mako_render::LabelStyle,
+    sign_text: SignTexts,
     /// The view distance the server sent; the renderer draws the smaller of
     /// it and the Render Distance option.
     server_distance: u32,
@@ -407,6 +409,7 @@ impl Game {
             ui_style,
             mod_hud,
             tag_style,
+            sign_text: SignTexts::default(),
             server_distance: DEFAULT_RENDER_DISTANCE,
             sent_information,
             terrain,
@@ -871,6 +874,7 @@ impl Game {
         if let Some(font) = &self.assets.label_font {
             if renderer.set_label_font(font) {
                 self.server_hud.tags.set_font(font);
+                self.sign_text.set_font(font);
             } else {
                 log::warn!("{LABEL_FONT} is not a 128x128 glyph sheet; name tags stay hidden");
             }
@@ -2281,6 +2285,15 @@ impl Game {
                 self.server_hud
                     .tags
                     .fill(&tags, gfx.renderer.entities_mut());
+            }
+            if self.worlds.is_none() {
+                let signs = SignScene {
+                    world: &self.world,
+                    registry: &self.assets.registry,
+                    camera: &self.camera,
+                    lang: self.chat.lang(),
+                };
+                self.sign_text.fill(&signs, gfx.renderer.entities_mut());
             }
             let mut input = HudInput::from_player(&self.local, self.grabbed, self.freecam);
             input.attack_indicator =

@@ -632,6 +632,41 @@ impl World {
             .get(&((x & 15) as u8, y, (z & 15) as u8))
     }
 
+    /// The block entities within `radius` blocks (horizontally) of `x`, `z`, with their positions.
+    pub fn block_entities_near(
+        &self,
+        x: f64,
+        z: f64,
+        radius: f64,
+    ) -> impl Iterator<Item = ([i32; 3], &BlockEntityEntry)> {
+        let min = (
+            ((x - radius).floor() as i32) >> 4,
+            ((z - radius).floor() as i32) >> 4,
+        );
+        let max = (
+            ((x + radius).floor() as i32) >> 4,
+            ((z + radius).floor() as i32) >> 4,
+        );
+        (min.0..=max.0).flat_map(move |cx| {
+            (min.1..=max.1).flat_map(move |cz| {
+                self.columns
+                    .get(&(cx, cz))
+                    .into_iter()
+                    .flat_map(move |column| {
+                        column
+                            .block_entities
+                            .iter()
+                            .map(move |(&(lx, y, lz), entry)| {
+                                (
+                                    [(cx << 4) + i32::from(lx), y, (cz << 4) + i32::from(lz)],
+                                    entry,
+                                )
+                            })
+                    })
+            })
+        })
+    }
+
     pub fn set_block_entity(&mut self, packet: &BlockEntityData) -> bool {
         let pos = packet.location;
         let Some(column) = self.columns.get_mut(&(pos.x >> 4, pos.z >> 4)) else {

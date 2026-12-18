@@ -32,6 +32,8 @@ pub struct ShapeQuad {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Shape {
     pub texture: String,
+    /// The texture's size in pixels, as the layout below assumes.
+    pub size: [f32; 2],
     pub quads: Vec<ShapeQuad>,
     pub boxes: Vec<[[f32; 3]; 2]>,
 }
@@ -86,6 +88,12 @@ pub const BED_COLORS: [&str; 16] = [
 
 /// The shape of a block, `None` when it is drawn by its normal model.
 pub fn shape_of(short_name: &str, properties: &[(Box<str>, Box<str>)]) -> Option<Shape> {
+    if let Some((wood, kind)) = sign_of(short_name) {
+        return Some(sign_shape(wood, kind, properties));
+    }
+    if let Some(skull) = skull_of(short_name) {
+        return Some(skull_shape(skull, properties));
+    }
     let mut texture = texture_of(short_name)?;
     let property = |key: &str| {
         properties
@@ -97,6 +105,7 @@ pub fn shape_of(short_name: &str, properties: &[(Box<str>, Box<str>)]) -> Option
         let (quads, boxes) = shulker(property("facing").unwrap_or("up"));
         return Some(Shape {
             texture,
+            size: [TEXTURE_SIZE; 2],
             quads,
             boxes,
         });
@@ -126,6 +135,7 @@ pub fn shape_of(short_name: &str, properties: &[(Box<str>, Box<str>)]) -> Option
     let boxes = boxes.into_iter().map(|b| turn_box(b, turns)).collect();
     Some(Shape {
         texture,
+        size: [TEXTURE_SIZE; 2],
         quads,
         boxes,
     })
@@ -443,6 +453,230 @@ fn shulker(facing: &str) -> (Vec<ShapeQuad>, Vec<[[f32; 3]; 2]>) {
     (quads, vec![[[0.0; 3], [16.0; 3]]])
 }
 
+/// The woods that have a sign.
+pub const SIGN_WOODS: [&str; 12] = [
+    "oak", "spruce", "birch", "jungle", "acacia", "dark_oak", "mangrove", "cherry", "bamboo",
+    "crimson", "warped", "pale_oak",
+];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SignKind {
+    Standing,
+    Wall,
+    Hanging,
+    WallHanging,
+}
+
+/// The wood and kind of a sign block, `None` for any other block.
+pub fn sign_of(short_name: &str) -> Option<(&'static str, SignKind)> {
+    const SUFFIXES: [(&str, SignKind); 4] = [
+        ("_wall_hanging_sign", SignKind::WallHanging),
+        ("_hanging_sign", SignKind::Hanging),
+        ("_wall_sign", SignKind::Wall),
+        ("_sign", SignKind::Standing),
+    ];
+    SUFFIXES.iter().find_map(|(suffix, kind)| {
+        let wood = short_name.strip_suffix(suffix)?;
+        let wood = SIGN_WOODS.iter().find(|w| **w == wood)?;
+        Some((*wood, *kind))
+    })
+}
+
+/// A sign's textures are 64 by 32; the atlas tile is padded to 64 by 64.
+pub const SIGN_TEXTURE: [f32; 2] = [64.0, 64.0];
+/// The board and post are modelled 24 wide and scaled by this to make a board
+/// one block wide.
+const SIGN_SCALE: f32 = 2.0 / 3.0;
+/// Where a wall sign's board starts above the block floor, in pixels.
+const WALL_SIGN_BOARD_Y: f32 = 4.0 + 1.0 / 3.0;
+
+/// The block's `rotation` (sixteenths of a turn from south, clockwise seen
+/// from above) in degrees.
+pub fn rotation_degrees(properties: &[(Box<str>, Box<str>)]) -> f32 {
+    let steps = properties
+        .iter()
+        .find(|(name, _)| name.as_ref() == "rotation")
+        .and_then(|(_, value)| value.parse::<u8>().ok())
+        .unwrap_or(0)
+        & 15;
+    -f32::from(steps) * 22.5
+}
+
+fn sign_shape(wood: &str, kind: SignKind, properties: &[(Box<str>, Box<str>)]) -> Shape {
+    let facing = properties
+        .iter()
+        .find(|(name, _)| name.as_ref() == "facing")
+        .map_or("south", |(_, value)| value.as_ref());
+    let turns = turns_of(facing);
+    let hanging = matches!(kind, SignKind::Hanging | SignKind::WallHanging);
+    let texture = if hanging {
+        format!("entity/signs/hanging/{wood}")
+    } else {
+        format!("entity/signs/{wood}")
+    };
+    let (mut quads, boxes): (Vec<ShapeQuad>, Vec<[[f32; 3]; 2]>) = match kind {
+        SignKind::Standing => {
+            let mut quads = entity_box([-12.0, 14.0, -1.0], 0.0, 0.0, 24.0, 12.0, 2.0);
+            quads.extend(entity_box([-1.0, 0.0, -1.0], 0.0, 14.0, 2.0, 14.0, 2.0));
+            let quads = place(quads, SIGN_SCALE, [8.0, 0.0, 8.0]);
+            let quads = quads
+                .into_iter()
+                .map(|q| rotate(q, rotation_degrees(properties)))
+                .collect();
+            (quads, vec![[[4.0, 0.0, 4.0], [12.0, 16.0, 12.0]]])
+        }
+        SignKind::Wall => {
+            let quads = entity_box([-12.0, 0.0, -1.0], 0.0, 0.0, 24.0, 12.0, 2.0);
+            let quads = place(quads, SIGN_SCALE, [8.0, WALL_SIGN_BOARD_Y, 1.0]);
+            (quads, vec![[[0.0, 4.5, 0.0], [16.0, 12.5, 2.0]]])
+        }
+        SignKind::Hanging => {
+            let quads = entity_box([-7.0, 0.0, -1.0], 0.0, 12.0, 14.0, 10.0, 2.0);
+            let quads = place(quads, 1.0, [8.0, 0.0, 8.0]);
+            let quads = quads
+                .into_iter()
+                .map(|q| rotate(q, rotation_degrees(properties)))
+                .collect();
+            (quads, vec![[[1.0, 0.0, 7.0], [15.0, 10.0, 9.0]]])
+        }
+        SignKind::WallHanging => {
+            let mut quads = entity_box([-7.0, 0.0, -1.0], 0.0, 12.0, 14.0, 10.0, 2.0);
+            quads.extend(entity_box([-8.0, 14.0, -2.0], 0.0, 0.0, 16.0, 2.0, 4.0));
+            let quads = place(quads, 1.0, [8.0, 0.0, 8.0]);
+            (
+                quads,
+                vec![
+                    [[0.0, 14.0, 6.0], [16.0, 16.0, 10.0]],
+                    [[1.0, 0.0, 7.0], [15.0, 10.0, 9.0]],
+                ],
+            )
+        }
+    };
+    let boxes = if matches!(kind, SignKind::Wall | SignKind::WallHanging) {
+        for quad in &mut quads {
+            *quad = turn(*quad, turns);
+        }
+        boxes.into_iter().map(|b| turn_box(b, turns)).collect()
+    } else {
+        boxes
+    };
+    Shape {
+        texture,
+        size: SIGN_TEXTURE,
+        quads,
+        boxes,
+    }
+}
+
+/// Scales the quads about the origin, then moves them by `offset`.
+fn place(quads: Vec<ShapeQuad>, scale: f32, offset: [f32; 3]) -> Vec<ShapeQuad> {
+    quads
+        .into_iter()
+        .map(|mut quad| {
+            quad.corners = quad.corners.map(|c| {
+                [
+                    c[0] * scale + offset[0],
+                    c[1] * scale + offset[1],
+                    c[2] * scale + offset[2],
+                ]
+            });
+            quad
+        })
+        .collect()
+}
+
+/// Turns a quad about the block's vertical axis by `degrees`; its shading
+/// direction becomes the nearest side.
+fn rotate(mut quad: ShapeQuad, degrees: f32) -> ShapeQuad {
+    let (sin, cos) = degrees.to_radians().sin_cos();
+    quad.corners = quad.corners.map(|p| {
+        let (x, z) = (p[0] - 8.0, p[2] - 8.0);
+        [x * cos + z * sin + 8.0, p[1], -x * sin + z * cos + 8.0]
+    });
+    let (nx, nz) = match quad.direction {
+        EAST => (1.0, 0.0),
+        WEST => (-1.0, 0.0),
+        NORTH => (0.0, -1.0),
+        SOUTH => (0.0, 1.0),
+        _ => return quad,
+    };
+    let (x, z) = (nx * cos + nz * sin, -nx * sin + nz * cos);
+    quad.direction = if x.abs() > z.abs() {
+        if x > 0.0 { EAST } else { WEST }
+    } else if z > 0.0 {
+        SOUTH
+    } else {
+        NORTH
+    };
+    quad
+}
+
+/// A mob head or skull block: the tile of its texture and what it looks like.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Skull {
+    pub tile: &'static str,
+    pub wall: bool,
+    /// The piglin's head is 10 wide.
+    pub wide: bool,
+}
+
+/// The skull a block is, `None` for any other block. The dragon head is not
+/// drawn yet; a player head shows the default skin.
+pub fn skull_of(short_name: &str) -> Option<Skull> {
+    let (stem, wall) = match short_name.strip_suffix("_wall_skull") {
+        Some(stem) => (stem, true),
+        None => match short_name.strip_suffix("_wall_head") {
+            Some(stem) => (stem, true),
+            None => (
+                short_name
+                    .strip_suffix("_skull")
+                    .or_else(|| short_name.strip_suffix("_head"))?,
+                false,
+            ),
+        },
+    };
+    let (tile, wide) = match stem {
+        "skeleton" => ("entity/skeleton/skeleton", false),
+        "wither_skeleton" => ("entity/skeleton/wither_skeleton", false),
+        "zombie" => ("entity/zombie/zombie", false),
+        "creeper" => ("entity/creeper/creeper", false),
+        "piglin" => ("entity/piglin/piglin", true),
+        "player" => ("entity/player/wide/steve", false),
+        _ => return None,
+    };
+    Some(Skull { tile, wall, wide })
+}
+
+fn skull_shape(skull: Skull, properties: &[(Box<str>, Box<str>)]) -> Shape {
+    let (width, x) = if skull.wide { (10.0, 3.0) } else { (8.0, 4.0) };
+    let quads = entity_box([x, 0.0, 4.0], 0.0, 0.0, width, 8.0, 8.0);
+    let (quads, boxes) = if skull.wall {
+        let facing = properties
+            .iter()
+            .find(|(name, _)| name.as_ref() == "facing")
+            .map_or("south", |(_, value)| value.as_ref());
+        let turns = turns_of(facing);
+        let quads = place(quads, 1.0, [0.0, 4.0, -4.0])
+            .into_iter()
+            .map(|q| turn(q, turns))
+            .collect();
+        let hitbox = turn_box([[4.0, 4.0, 0.0], [12.0, 12.0, 8.0]], turns);
+        (quads, vec![hitbox])
+    } else {
+        // A standing skull's face points the opposite way to a sign's at the same rotation
+        // (real client, oracle scenario 16: rotation 8 shows the back of the head from the south).
+        let angle = rotation_degrees(properties) + 180.0;
+        let quads = quads.into_iter().map(|q| rotate(q, angle)).collect();
+        (quads, vec![[[4.0, 0.0, 4.0], [12.0, 8.0, 12.0]]])
+    };
+    Shape {
+        texture: skull.tile.to_string(),
+        size: [TEXTURE_SIZE; 2],
+        quads,
+        boxes,
+    }
+}
+
 const BED_LEG: f32 = 3.0;
 const BED_TOP: f32 = 9.0;
 const BED_SLAB: f32 = 6.0;
@@ -458,7 +692,7 @@ fn bed(head: bool) -> (Vec<ShapeQuad>, Vec<[[f32; 3]; 2]>) {
     let (u, v) = if head { (0.0, 0.0) } else { (0.0, 22.0) };
     let (w, d) = (16.0, BED_SLAB);
     // The outer end is the far end from the other half.
-    let (outer, inner) = if head { (SOUTH, NORTH) } else { (NORTH, SOUTH) };
+    let outer = if head { SOUTH } else { NORTH };
     let mut quads = vec![
         face(
             min,
@@ -478,17 +712,24 @@ fn bed(head: bool) -> (Vec<ShapeQuad>, Vec<[[f32; 3]; 2]>) {
                 true,
             ),
         ),
+        // Only the outer end has a picture: the head's in the first square
+        // of the strip, the foot's in the second (the other is empty), with
+        // the wooden frame along the bottom.
         face(
             min,
             max,
             outer,
-            map([u + d, v, u + d + w, v + d], X, false, Y, true),
-        ),
-        face(
-            min,
-            max,
-            inner,
-            map([u + d + w, v, u + d + 2.0 * w, v + d], X, false, Y, true),
+            map(
+                if head {
+                    [u + d, v, u + d + w, v + d]
+                } else {
+                    [u + d + w, v, u + d + 2.0 * w, v + d]
+                },
+                X,
+                !head,
+                Y,
+                false,
+            ),
         ),
         face(
             min,
@@ -655,7 +896,7 @@ mod tests {
             let (lo, hi) = bounds(&shape.quads);
             assert_eq!(lo, [0.0, 0.0, 0.0], "{part}");
             assert_eq!(hi, [16.0, 9.0, 16.0], "{part}");
-            assert_eq!(shape.quads.len(), 18, "slab and two legs");
+            assert_eq!(shape.quads.len(), 17, "five slab faces and two legs");
             let legs: Vec<f32> = shape
                 .quads
                 .iter()
@@ -778,5 +1019,109 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn every_sign_kind_of_every_wood_has_a_shape_on_its_own_texture() {
+        for wood in SIGN_WOODS {
+            for (suffix, hanging) in [
+                ("sign", false),
+                ("wall_sign", false),
+                ("hanging_sign", true),
+                ("wall_hanging_sign", true),
+            ] {
+                let shape = shape_of(&format!("{wood}_{suffix}"), &[]).unwrap();
+                let expect = if hanging {
+                    format!("entity/signs/hanging/{wood}")
+                } else {
+                    format!("entity/signs/{wood}")
+                };
+                assert_eq!(shape.texture, expect);
+            }
+        }
+        assert_eq!(sign_of("oak_planks"), None);
+        assert_eq!(sign_of("oak_sign"), Some(("oak", SignKind::Standing)));
+        assert_eq!(
+            sign_of("pale_oak_wall_hanging_sign"),
+            Some(("pale_oak", SignKind::WallHanging))
+        );
+    }
+
+    #[test]
+    fn a_standing_sign_is_a_board_one_block_wide_on_a_post() {
+        let shape = shape_of("oak_sign", &props(&[("rotation", "0")])).unwrap();
+        let (lo, hi) = bounds(&shape.quads);
+        assert!(
+            (lo[0] - 0.0).abs() < 1e-4 && (hi[0] - 16.0).abs() < 1e-4,
+            "{lo:?} {hi:?}"
+        );
+        assert_eq!(lo[1], 0.0);
+        assert!((hi[1] - 17.333_334).abs() < 1e-3);
+        assert_eq!(shape.quads.len(), 12);
+        for quad in &shape.quads {
+            for uv in quad.uvs {
+                assert!(uv[0] <= 64.0 && uv[1] <= 32.0, "{uv:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_standing_sign_turns_with_its_rotation() {
+        let south = shape_of("oak_sign", &props(&[("rotation", "0")])).unwrap();
+        let north = shape_of("oak_sign", &props(&[("rotation", "8")])).unwrap();
+        let (_, south_hi) = bounds(&south.quads[..6]);
+        let (_, north_hi) = bounds(&north.quads[..6]);
+        assert!((south_hi[0] - north_hi[0]).abs() < 1e-3);
+        // The board's front is the south face at rotation 0 and the north face at 8.
+        assert_eq!(south.quads[2].direction, SOUTH);
+        assert_eq!(north.quads[2].direction, NORTH);
+        let east = shape_of("oak_sign", &props(&[("rotation", "12")])).unwrap();
+        assert_eq!(east.quads[2].direction, EAST);
+    }
+
+    #[test]
+    fn a_wall_sign_hugs_the_wall_behind_it() {
+        let shape = shape_of("oak_wall_sign", &props(&[("facing", "north")])).unwrap();
+        let (lo, hi) = bounds(&shape.quads);
+        assert!(hi[2] > 15.5 && lo[2] > 14.0, "{lo:?} {hi:?}");
+        assert!((hi[1] - lo[1] - 8.0).abs() < 1e-3);
+    }
+
+    #[test]
+    fn mob_heads_are_eight_pixel_cubes() {
+        let skull = shape_of("zombie_head", &props(&[("rotation", "0")])).unwrap();
+        assert_eq!(skull.texture, "entity/zombie/zombie");
+        let near = |(lo, hi): ([f32; 3], [f32; 3]), (a, b): ([f32; 3], [f32; 3])| {
+            (0..3).all(|i| (lo[i] - a[i]).abs() < 1e-3 && (hi[i] - b[i]).abs() < 1e-3)
+        };
+        assert!(near(
+            bounds(&skull.quads),
+            ([4.0, 0.0, 4.0], [12.0, 8.0, 12.0])
+        ));
+        let wall = shape_of("skeleton_wall_skull", &props(&[("facing", "south")])).unwrap();
+        assert!(near(
+            bounds(&wall.quads),
+            ([4.0, 4.0, 0.0], [12.0, 12.0, 8.0])
+        ));
+        assert_eq!(skull_of("dragon_head"), None);
+        assert_eq!(
+            skull_of("player_wall_head"),
+            Some(Skull {
+                tile: "entity/player/wide/steve",
+                wall: true,
+                wide: false
+            })
+        );
+    }
+
+    #[test]
+    fn only_the_outer_end_of_a_bed_half_has_a_picture() {
+        let head = shape_of("red_bed", &props(&[("facing", "south"), ("part", "head")])).unwrap();
+        let foot = shape_of("red_bed", &props(&[("facing", "south"), ("part", "foot")])).unwrap();
+        let end = |shape: &Shape, direction: u8| {
+            shape.quads[..5].iter().any(|q| q.direction == direction)
+        };
+        assert!(end(&head, SOUTH) && !end(&head, NORTH));
+        assert!(end(&foot, NORTH) && !end(&foot, SOUTH));
     }
 }

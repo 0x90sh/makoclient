@@ -1540,7 +1540,8 @@ impl EntityMesh {
             px,
             lift,
         } = plane;
-        let at = |x: f32, y: f32, depth: f32| anchor + lift * depth + right * (x * px) - up * (y * px);
+        let at =
+            |x: f32, y: f32, depth: f32| anchor + lift * depth + right * (x * px) - up * (y * px);
         if let Some(color) = outline {
             let shade = glyphs
                 .clone()
