@@ -4715,7 +4715,9 @@ version = "0.1.0"
 dependencies = [
  "glam",
  "mako-assets",
+ "mako-audio",
  "mako-client",
+ "mako-client-v774",
  "mako-integrated-server",
  "mako-inventory",
  "mako-mods",

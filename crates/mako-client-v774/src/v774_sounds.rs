@@ -15,6 +15,11 @@ const EXPLOSION_VOLUME: f32 = 4.0;
 const LEVEL_EVENT_BLOCK_BREAK: i32 = 2001;
 const SOURCE_VOICE: i32 = 9;
 const SOURCE_UI: i32 = 10;
+pub const EAT_EVENT: &str = "entity.generic.eat";
+pub const DRINK_EVENT: &str = "entity.generic.drink";
+pub const DRINK_VOLUME: f32 = 0.5;
+pub const HURT_EVENT: &str = "entity.player.hurt";
+pub const HURT_VOLUME: f32 = 1.0;
 const PICKUP_EVENT: &str = "entity.item.pickup";
 const PICKUP_VOLUME: f32 = 0.2;
 const THUNDER_EVENT: &str = "entity.lightning_bolt.thunder";
@@ -333,6 +338,25 @@ impl Sounds {
         self.play_player(event, at, volume, pitch);
     }
 
+    /// A bite or sip: eating is at half or full volume, drinking at half, each with its pitch
+    /// spread around 1.
+    pub fn play_consume(&mut self, drink: bool, at: [f64; 3]) {
+        if drink {
+            let pitch = drink_pitch(self.roll());
+            self.play_player(DRINK_EVENT, at, DRINK_VOLUME, pitch);
+        } else {
+            let volume = eat_volume(self.roll());
+            let pitch = spread_pitch(self.roll(), self.roll());
+            self.play_player(EAT_EVENT, at, volume, pitch);
+        }
+    }
+
+    /// The grunt of the local player taking damage.
+    pub fn play_hurt(&mut self, at: [f64; 3]) {
+        let pitch = spread_pitch(self.roll(), self.roll());
+        self.play_player(HURT_EVENT, at, HURT_VOLUME, pitch);
+    }
+
     pub fn roll(&mut self) -> f32 {
         self.rng ^= self.rng << 13;
         self.rng ^= self.rng >> 7;
@@ -358,10 +382,29 @@ fn category(source: i32) -> Category {
     }
 }
 
+/// Pitch around 1 from two rolls in `0..1`, between 0.8 and 1.2.
+pub fn spread_pitch(a: f32, b: f32) -> f32 {
+    1.0 + (a - b) * 0.2
+}
+
+/// The volume of a bite: half or full.
+pub fn eat_volume(roll: f32) -> f32 {
+    if roll < 0.5 { 0.5 } else { 1.0 }
+}
+
+/// The pitch of a sip, between 0.9 and 1.0.
+pub fn drink_pitch(roll: f32) -> f32 {
+    roll * 0.1 + 0.9
+}
+
 /// What a Sound packet asks the mixer to play: the event, the position (in eighths of a block),
 /// the volume scaled by the slider of its source, the pitch, the mixer category, the seed and a
 /// custom event's fixed range. `None` for an event id the registry does not know.
-pub fn sound_request(events: &SoundEventRegistry, packet: &Sound, scale: f32) -> Option<PlayRequest> {
+pub fn sound_request(
+    events: &SoundEventRegistry,
+    packet: &Sound,
+    scale: f32,
+) -> Option<PlayRequest> {
     let (name, range) = match &packet.sound {
         SoundHolder::Registry(id) => (events.name(*id)?, None),
         SoundHolder::Direct(custom) => (
