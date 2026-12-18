@@ -135,6 +135,7 @@ for _m in ("hearts", "score", "spectator"):
 for _m in ("a", "b", "c", "d"):
     FOCUS[f"mobs-{_m}"] = ["mobs"]
 FOCUS.update({
+    "pack_scene-scene": ["whole frame", "hotbar"],
     "screen_inventory-inventory": ["inventory panel"],
     "screen_chest-chest": ["chest panel"],
     "screen_furnace-furnace": ["furnace panel"],
