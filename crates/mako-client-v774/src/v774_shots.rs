@@ -1479,11 +1479,25 @@ impl Shots {
                         value: EntityDataValue::Boolean(true),
                     });
                 }
+                // Fire:<ticks>, Invisible:1b or an invisibility effect, and pose:"crouching" are
+                // bits of the shared flags byte (index 0); one entry so none overwrites another.
+                let mut flags = 0u8;
+                if line.contains("Fire:") {
+                    flags |= 0x01;
+                }
                 if line.contains("pose:\"crouching\"") {
+                    flags |= 0x02;
+                }
+                if line.contains("Invisible:1b") || line.contains("minecraft:invisibility") {
+                    flags |= 0x20;
+                }
+                if flags != 0 {
                     meta.push(EntityDataEntry {
                         index: 0,
-                        value: EntityDataValue::Byte(0x02),
+                        value: EntityDataValue::Byte(flags as i8),
                     });
+                }
+                if line.contains("pose:\"crouching\"") {
                     meta.push(EntityDataEntry {
                         index: 6,
                         value: EntityDataValue::Pose(5),
@@ -1497,7 +1511,7 @@ impl Shots {
                         });
                     }
                 }
-                if line.contains("IsBaby:1b")
+                if (line.contains("IsBaby:1b") || line.contains("Age:-"))
                     && let Some(idx) = mako_world_v774::sizes::baby_metadata_index(raw_type)
                 {
                     meta.push(EntityDataEntry {

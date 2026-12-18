@@ -28,6 +28,7 @@ pub mod v774_effect_colors;
 pub mod v774_effects;
 pub mod v774_game;
 pub mod v774_hand;
+pub mod v774_hand_motion;
 pub mod v774_host;
 pub mod v774_hud;
 pub mod v774_hud_mods;

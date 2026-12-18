@@ -1,0 +1,80 @@
+{
+ "name": "same_item",
+ "hand": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    60
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "hotbar": [
+  {
+   "slot": 0,
+   "item": "minecraft:diamond_sword"
+  },
+  {
+   "slot": 1,
+   "item": "minecraft:stone",
+   "count": 10
+  }
+ ],
+ "selected": 0,
+ "events": [
+  {
+   "tick": 20,
+   "commands": [
+    "item replace entity @p weapon.mainhand with minecraft:diamond_sword[minecraft:damage=10]"
+   ]
+  },
+  {
+   "tick": 40,
+   "commands": [
+    "item replace entity @p weapon.mainhand with minecraft:diamond_sword[minecraft:damage=10,minecraft:enchantments={\"minecraft:sharpness\":1}]"
+   ]
+  },
+  {
+   "tick": 60,
+   "commands": [
+    "item replace entity @p weapon.mainhand with minecraft:diamond_sword[minecraft:damage=10,minecraft:enchantments={\"minecraft:sharpness\":1},minecraft:custom_name='\"Named\"']"
+   ]
+  },
+  {
+   "tick": 80,
+   "held_slot": 1
+  },
+  {
+   "tick": 100,
+   "commands": [
+    "item replace entity @p weapon.mainhand with minecraft:stone 9"
+   ]
+  },
+  {
+   "tick": 120,
+   "commands": [
+    "item replace entity @p weapon.mainhand with minecraft:stone 9"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 140,
+   "keys": ""
+  }
+ ]
+}
