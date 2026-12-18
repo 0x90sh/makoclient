@@ -24,7 +24,7 @@ from PIL import Image
 ROOT = Path(__file__).resolve().parent.parent
 SIZE = (854, 480)
 
-# Looking up (u_* frames): the sky with scattered clouds in it, so the median colour is compared.
+# Looking up (u_* frames): the sky with scattered clouds in it, so the 20th percentile colour is compared.
 UP_REGION = ("sky up", (250, 80, 350, 200))
 
 REGIONS = {
@@ -45,9 +45,10 @@ def mean(image, box):
 
 
 def median(image, box):
+    """The 20th percentile per channel: clouds only lighten the sky, so the clear sky is at the low end."""
     x, y, w, h = box
     pixels = list(image.crop((x, y, x + w, y + h)).getdata())
-    return [sorted(p[c] for p in pixels)[len(pixels) // 2] for c in range(3)]
+    return [sorted(p[c] for p in pixels)[len(pixels) // 5] for c in range(3)]
 
 
 def main():

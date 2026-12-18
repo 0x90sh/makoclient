@@ -456,7 +456,8 @@ impl Environment {
                     |biome| biome.map(|c| c * brightness(angle)),
                 );
                 let sky = weathered_sky_color(lit, weather);
-                let mut fog = fog_color_from(state.biome_fog.unwrap_or(FOG_BASE), angle, sky, chunks);
+                let mut fog =
+                    fog_color_from(state.biome_fog.unwrap_or(FOG_BASE), angle, sky, chunks);
                 if chunks >= SUNRISE_FOG_MIN_CHUNKS {
                     fog = sunrise_fog(fog, angle, state.look);
                 }

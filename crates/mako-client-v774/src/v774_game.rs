@@ -1975,8 +1975,12 @@ impl Game {
             Some(tints) if self.in_world_view() => {
                 let at = eye.to_array();
                 (
-                    Some(biome_tint::blend_around(&self.world, tints, at, |v| v.sky_rgb())),
-                    Some(biome_tint::blend_around(&self.world, tints, at, |v| v.fog_rgb())),
+                    Some(biome_tint::blend_around(&self.world, tints, at, |v| {
+                        v.sky_rgb()
+                    })),
+                    Some(biome_tint::blend_around(&self.world, tints, at, |v| {
+                        v.fog_rgb()
+                    })),
                 )
             }
             _ => (None, None),

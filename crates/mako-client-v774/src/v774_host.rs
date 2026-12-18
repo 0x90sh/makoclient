@@ -113,6 +113,17 @@ pub fn start(config: HostConfig) -> Result<Hosted> {
     } else {
         flat
     };
+    // The real client's default render distance is 12 and its integrated server follows it; the fog
+    // and sky fade depend on it, so the harness serves the same.
+    #[cfg(feature = "dev")]
+    let server_config = if std::env::var_os("MAKO_SHOT_SCENARIO").is_some() {
+        ServerConfig {
+            view_distance: 12,
+            ..server_config
+        }
+    } else {
+        server_config
+    };
     let server = LocalServer::spawn(server_config, flat).context("cannot start the server")?;
     let host = TcpHost::start(server, config)
         .with_context(|| format!("cannot listen on {}", config.bind))?;

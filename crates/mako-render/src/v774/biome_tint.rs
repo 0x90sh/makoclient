@@ -200,7 +200,10 @@ impl BiomeTints {
     }
 
     #[cfg(test)]
-    pub(crate) fn from_parts(maps: [Vec<[u8; 3]>; 3], biomes: HashMap<String, BiomeVisual>) -> Self {
+    pub(crate) fn from_parts(
+        maps: [Vec<[u8; 3]>; 3],
+        biomes: HashMap<String, BiomeVisual>,
+    ) -> Self {
         Self {
             biomes,
             plains: BiomeVisual::plains(),

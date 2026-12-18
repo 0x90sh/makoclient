@@ -7,7 +7,9 @@ use crate::mesher::{
 use crate::occlusion::Connectivity;
 use crate::vertex::{FACE_CROSS, MODEL_BIAS, ModelVertexFields, PackedVertex};
 
-use super::biome_tint::{BIOME_REGISTRY_NAME as BIOME_REGISTRY, BiomeTints, BiomeVisual, Source, pack_rgb};
+use super::biome_tint::{
+    BIOME_REGISTRY_NAME as BIOME_REGISTRY, BiomeTints, BiomeVisual, Source, pack_rgb,
+};
 use super::models::{ModelSetV774, TintKind};
 
 const SECTION_SIZE: usize = 16;
@@ -902,7 +904,10 @@ mod tests {
         assert_eq!(tinter.palette[usize::from(birch)], BIRCH_TINT);
         assert_eq!(tinter.tint(TintKind::None, &world, tints, [0, 0, 0]), 0);
         // The same colour is one palette entry, and without colour maps the flat colour is used.
-        assert_eq!(tinter.tint(TintKind::Grass, &world, tints, [9, 2, 9]), grass);
+        assert_eq!(
+            tinter.tint(TintKind::Grass, &world, tints, [9, 2, 9]),
+            grass
+        );
         let flat = tinter.tint(TintKind::Water, &world, None, [0, 0, 0]);
         assert_eq!(tinter.palette[usize::from(flat)], WATER_TINT);
     }

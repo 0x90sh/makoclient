@@ -1536,7 +1536,9 @@ impl Shots {
 }
 
 /// A biome section as the Chunk Biomes packet carries it: 8 bits per cell, no palette.
-fn biome_container(ids: &[i32; BIOME_CELLS]) -> Result<mako_protocol::v774::chunk::PalettedContainer> {
+fn biome_container(
+    ids: &[i32; BIOME_CELLS],
+) -> Result<mako_protocol::v774::chunk::PalettedContainer> {
     let mut bytes = vec![8u8];
     for long in ids.chunks(8) {
         let mut value = 0u64;
