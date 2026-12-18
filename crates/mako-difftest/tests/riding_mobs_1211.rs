@@ -548,11 +548,13 @@ fn replay(path: &Path, set: &str) -> Result<Vec<String>> {
                 && !scenario_unsaddled(&scenario);
             let was_controlled = controlled;
             controlled = steered;
-            if controlled && !was_controlled && tick > 0 {
-                if let Some(old) = &last_vehicle {
-                    let (fresh, _) = mount_from_trace(old, yaw, pitch)?;
-                    *m = fresh;
-                }
+            if controlled
+                && !was_controlled
+                && tick > 0
+                && let Some(old) = &last_vehicle
+            {
+                let (fresh, _) = mount_from_trace(old, yaw, pitch)?;
+                *m = fresh;
             }
             if let Some(total) = data_of(v, "17")
                 && Some(&total) != last_boost.as_ref()
