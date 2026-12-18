@@ -118,7 +118,9 @@ impl Flow {
     }
 
     fn position(&self, uuid: u128) -> Option<usize> {
-        self.entries.iter().position(|entry| entry.offer.uuid == uuid)
+        self.entries
+            .iter()
+            .position(|entry| entry.offer.uuid == uuid)
     }
 
     /// The pack will not be used. The real client sends nothing when the player turns down a
@@ -373,10 +375,22 @@ mod tests {
         let mut flow = Flow::new();
         flow.push(offer(false, "https://example.com/p.zip"));
         flow.answer(7, true);
-        assert_eq!(replies(&flow.downloaded(7, Err("hash".into()))), [FAILED_DOWNLOAD]);
+        assert_eq!(
+            replies(&flow.downloaded(7, Err("hash".into()))),
+            [FAILED_DOWNLOAD]
+        );
         let mut flow = Flow::new();
-        for url in ["not a url", "ftp://example.com/p.zip", "file:///etc/passwd", ""] {
-            assert_eq!(replies(&flow.push(offer(false, url))), [INVALID_URL], "{url}");
+        for url in [
+            "not a url",
+            "ftp://example.com/p.zip",
+            "file:///etc/passwd",
+            "",
+        ] {
+            assert_eq!(
+                replies(&flow.push(offer(false, url))),
+                [INVALID_URL],
+                "{url}"
+            );
         }
     }
 

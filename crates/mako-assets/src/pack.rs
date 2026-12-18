@@ -374,7 +374,8 @@ mod path_tests {
 
     #[test]
     fn format_comes_from_pack_format_or_min_format() {
-        let info: PackInfo = serde_json::from_str(r#"{"pack_format":34,"description":"x"}"#).unwrap();
+        let info: PackInfo =
+            serde_json::from_str(r#"{"pack_format":34,"description":"x"}"#).unwrap();
         assert_eq!(info.format(), 34);
         let info: PackInfo =
             serde_json::from_str(r#"{"min_format":75,"max_format":75,"description":"x"}"#).unwrap();

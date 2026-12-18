@@ -64,14 +64,14 @@ use crate::v774_level_events::LevelEvents;
 use crate::v774_motion_sounds::{self, Chime};
 use crate::v774_music::{BOSS_MUSIC_FLAG, Music, Situation};
 use crate::v774_overlay;
-use crate::v774_particles::{self, BlockParticles, Texture};
-use crate::v774_pause::{Pause, PauseAction};
 use crate::v774_pack_screen::{Consent, PackAction, PackScreen};
 use crate::v774_packs;
-use crate::v774_server_packs::{ConfigPacks, PackEffects, PlayPacks};
+use crate::v774_particles::{self, BlockParticles, Texture};
+use crate::v774_pause::{Pause, PauseAction};
 use crate::v774_player::{LocalPlayer, Outgoing, pick_targets};
 use crate::v774_recipe_book::{Press, RecipeBookUi, Screen};
 use crate::v774_server_hud::{ServerHud, TabList, TabSource, TagScene};
+use crate::v774_server_packs::{ConfigPacks, PackEffects, PlayPacks};
 use crate::v774_settings::{self, ModernBind, Setting};
 use crate::v774_sounds::Sounds;
 use crate::v774_weather::Weather;
@@ -1584,7 +1584,9 @@ impl Game {
                 }
             }
             PlayEvent::ResourcePackPush(push) => {
-                let effects = self.server_packs.push(crate::v774_server_packs::offer(&push.0));
+                let effects = self
+                    .server_packs
+                    .push(crate::v774_server_packs::offer(&push.0));
                 self.pack_effects(effects);
             }
             PlayEvent::ResourcePackPop(pop) => {
@@ -3365,7 +3367,7 @@ impl Game {
             PauseAction::Quit => self.finish(event_loop, Exit::Menu(None)),
             PauseAction::Options { save } => self.apply_options(save),
             PauseAction::Packs => {
-                if let Some(dir) = MinecraftDir::locate().ok() {
+                if let Ok(dir) = MinecraftDir::locate() {
                     self.pack_screen = Some(PackScreen::open(&dir, &self.options));
                 }
             }

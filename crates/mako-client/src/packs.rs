@@ -112,9 +112,6 @@ pub fn open_folder(path: &Path) -> std::io::Result<()> {
 mod tests {
     use super::*;
 
-    
-    
-    
     #[test]
     fn level_urls_stay_inside_the_saves_folder() {
         let saves = Path::new("saves");
@@ -150,6 +147,4 @@ mod tests {
         );
         assert!(load_level(&dir.path().join("missing.zip")).is_err());
     }
-
-    
-    }
+}

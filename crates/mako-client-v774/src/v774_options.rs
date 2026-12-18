@@ -198,10 +198,7 @@ const MAIN: &[Row] = &[
     pair(Item::Link(Page::Skin), Item::Link(Page::Sounds)),
     pair(Item::Link(Page::Video), Item::Link(Page::Controls)),
     pair(Item::Link(Page::Language), Item::Link(Page::Chat)),
-    pair(
-        Item::Packs,
-        Item::Link(Page::Accessibility),
-    ),
+    pair(Item::Packs, Item::Link(Page::Accessibility)),
     pair(
         Item::Off("options.telemetry", "Telemetry Data..."),
         Item::Off(

@@ -1018,7 +1018,12 @@ fn configuration_loop(session: &mut ConfiguredSession, options: &ConnectOptions)
             return Err(Error::ConfigurationTooLong);
         }
         let read = io.codec.read_frame(&mut io.reader);
-        if let Some(reason) = options.packs.0.as_ref().and_then(|handler| handler.disconnect()) {
+        if let Some(reason) = options
+            .packs
+            .0
+            .as_ref()
+            .and_then(|handler| handler.disconnect())
+        {
             return Err(Error::LoginDisconnected(reason));
         }
         let payload = read?;

@@ -9,6 +9,8 @@
 //! consent answer of the scenario, a real download of the committed test pack from a local
 //! HTTP server, and a reload that succeeds.
 
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
 use std::fs;
 use std::io::{Cursor, Read, Write};
 use std::net::TcpListener;

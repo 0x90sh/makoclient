@@ -139,7 +139,8 @@ impl PlayPacks {
 
 impl Drop for PlayPacks {
     fn drop(&mut self) {
-        self.cancelled.store(true, std::sync::atomic::Ordering::Relaxed);
+        self.cancelled
+            .store(true, std::sync::atomic::Ordering::Relaxed);
     }
 }
 

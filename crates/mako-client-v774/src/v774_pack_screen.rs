@@ -6,10 +6,10 @@ use mako_assets::{MinecraftDir, ResourcePack};
 use mako_client_base::server_packs::Offer;
 use mako_render::{Ui, Weight, rgb, rgba};
 
-use mako_client_base::game_options::GameOptions;
 use crate::v774_options::{draw_button, draw_frame};
 use crate::v774_packs;
 use crate::widgets::Rect;
+use mako_client_base::game_options::GameOptions;
 
 const SIZE: f32 = 8.0;
 const BUTTON_W: f32 = 150.0;
@@ -313,13 +313,32 @@ impl PackScreen {
                 Weight::Regular,
                 rgb(GRAY),
             );
-            for (row, entry) in list.iter().skip(self.scroll[column]).take(visible).enumerate() {
+            for (row, entry) in list
+                .iter()
+                .skip(self.scroll[column])
+                .take(visible)
+                .enumerate()
+            {
                 let rect = Self::row_rect(size, column, row);
                 draw_frame(ui, rect, rect.contains(cursor), true);
                 let name = fitted(ui, &entry.name, COLUMN_W - 40.0);
-                ui.text(rect.x + 4.0, rect.y + 3.0, &name, SIZE, Weight::Regular, rgb(WHITE));
+                ui.text(
+                    rect.x + 4.0,
+                    rect.y + 3.0,
+                    &name,
+                    SIZE,
+                    Weight::Regular,
+                    rgb(WHITE),
+                );
                 let description = fitted(ui, &entry.description, COLUMN_W - 8.0);
-                ui.text(rect.x + 4.0, rect.y + 14.0, &description, SIZE, Weight::Regular, rgb(GRAY));
+                ui.text(
+                    rect.x + 4.0,
+                    rect.y + 14.0,
+                    &description,
+                    SIZE,
+                    Weight::Regular,
+                    rgb(GRAY),
+                );
                 if column == 1 {
                     for (arrow, label) in Self::arrow_rects(rect).into_iter().zip(["^", "v"]) {
                         let hover = arrow.contains(cursor);
@@ -335,7 +354,10 @@ impl PackScreen {
                 }
             }
         }
-        for (rect, label) in Self::footer(size).into_iter().zip(["Open Pack Folder", "Done"]) {
+        for (rect, label) in Self::footer(size)
+            .into_iter()
+            .zip(["Open Pack Folder", "Done"])
+        {
             draw_button(ui, rect, label, true, rect.contains(cursor), TEXT);
         }
     }
@@ -386,7 +408,10 @@ mod tests {
     fn footer_buttons_close_and_open_the_folder() {
         let mut screen = screen(&[], &[]);
         let [folder, done] = PackScreen::footer(SIZE);
-        assert_eq!(screen.press((done.x + 2.0, done.y + 2.0), SIZE), PackAction::Done);
+        assert_eq!(
+            screen.press((done.x + 2.0, done.y + 2.0), SIZE),
+            PackAction::Done
+        );
         assert_eq!(
             screen.press((folder.x + 2.0, folder.y + 2.0), SIZE),
             PackAction::OpenFolder
