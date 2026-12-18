@@ -123,6 +123,9 @@ for _m in ("idle", "charge2", "charge5", "charge8", "charge12", "charge32", "rel
     FOCUS[f"mount_horse-{_m}"] = ["mount hearts", "jump bar"]
     FOCUS[f"mount_camel-{_m}"] = ["mount hearts", "jump bar"]
     FOCUS[f"mount_pig-{_m}"] = ["mount hearts", "jump bar"]
+for _n in ("hearts_effects", "hearts_frozen", "hearts_hardcore", "hunger_food", "armour_bar"):
+    FOCUS[_n] = ["hearts+armour", "food+air"]
+FOCUS.update({"effect_blink": ["effects"], "ambient_effect": ["effects"], "air_bubbles": ["food+air"]})
 for _m in ("a", "b"):
     FOCUS[f"bossbar_all-{_m}"] = ["four boss bars"]
 for _m in ("number", "blank", "fixed", "styled"):

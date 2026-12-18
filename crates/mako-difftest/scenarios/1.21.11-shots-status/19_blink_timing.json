@@ -1,0 +1,323 @@
+{
+ "name": "blink_timing",
+ "start": {
+  "x": 30.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 10.0
+ },
+ "blocks": [
+  {
+   "from": [
+    24,
+    3,
+    -6
+   ],
+   "to": [
+    36,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "cleanup": [
+  "effect clear @p"
+ ],
+ "events": [
+  {
+   "tick": 20,
+   "commands": [
+    "damage @p 4"
+   ]
+  },
+  {
+   "tick": 80,
+   "commands": [
+    "effect give @p minecraft:instant_health 1 0"
+   ]
+  },
+  {
+   "tick": 140,
+   "commands": [
+    "effect give @p minecraft:poison 40 3 false"
+   ]
+  },
+  {
+   "tick": 300,
+   "commands": [
+    "effect clear @p",
+    "effect give @p minecraft:instant_health 1 5"
+   ]
+  },
+  {
+   "tick": 310,
+   "commands": [
+    "effect give @p minecraft:wither 30 0 false"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 18,
+   "keys": "",
+   "screenshot": "pre"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "screenshot": "d022"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "d024"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "d026"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "d028"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "d030"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "d032"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "d034"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "d036"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "d038"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "d040"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "d042"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "d044"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "d046"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "d048"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "d050"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "d052"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "d054"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "d056"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "d058"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "d060"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "d062"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "d064"
+  },
+  {
+   "ticks": 18,
+   "keys": "",
+   "screenshot": "h082"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "h084"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "h086"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "h088"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "h090"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "h092"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "h094"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "h096"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "h098"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "h100"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "h102"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "h104"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "h106"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "h108"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "h110"
+  },
+  {
+   "ticks": 140,
+   "keys": "",
+   "screenshot": "poison-low-a"
+  },
+  {
+   "ticks": 40,
+   "keys": "",
+   "screenshot": "poison-low-b"
+  },
+  {
+   "ticks": 50,
+   "keys": "",
+   "screenshot": "w340"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "w345"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "w350"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "w355"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "w360"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "w365"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "w370"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "w375"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "w380"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "w385"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "w390"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "w395"
+  }
+ ]
+}

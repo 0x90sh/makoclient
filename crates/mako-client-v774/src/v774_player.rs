@@ -1024,6 +1024,12 @@ impl LocalPlayer {
         self.hardcore = hardcore;
     }
 
+    /// The shot harness's hosted world is never hardcore; its hardcore scenarios turn it on.
+    #[cfg(feature = "dev")]
+    pub fn set_hardcore(&mut self, hardcore: bool) {
+        self.hardcore = hardcore;
+    }
+
     pub fn entity_id(&self) -> i32 {
         self.entity_id
     }

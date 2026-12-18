@@ -480,6 +480,7 @@ public final class Oracle {
 		state.put("saturation", p.getFoodData().getSaturationLevel());
 		state.put("air", p.getAirSupply());
 		state.put("armor", p.getArmorValue());
+		state.put("frozen", p.getTicksFrozen());
 		state.put("selected", p.getInventory().getSelectedSlot());
 		if (p.getVehicle() instanceof LivingEntity vehicle) {
 			state.put("vehicle_health", vehicle.getHealth());
@@ -497,6 +498,7 @@ public final class Oracle {
 			Map<String, Object> entry = effects.get(i++);
 			entry.put("color", effect.getEffect().value().getColor());
 			entry.put("icon", effect.showIcon());
+			entry.put("ambient", effect.isAmbient());
 		}
 		state.put("effects", effects);
 		File file = new File(new File(outDir, "screenshots"), name + ".state.json");
@@ -615,7 +617,8 @@ public final class Oracle {
 		}
 		File saves = new File(mc.gameDirectory, "saves/" + WORLD);
 		deleteTree(saves);
-		LevelSettings info = new LevelSettings(WORLD, GameType.SURVIVAL, false, Difficulty.NORMAL, true,
+		LevelSettings info = new LevelSettings(WORLD, GameType.SURVIVAL, Boolean.getBoolean("mako.oracle.hardcore"),
+				Boolean.getBoolean("mako.oracle.hardcore") ? Difficulty.HARD : Difficulty.NORMAL, true,
 				new GameRules(FeatureFlags.VANILLA_SET), WorldDataConfiguration.DEFAULT);
 		mc.createWorldOpenFlows().createFreshLevel(WORLD, info, new WorldOptions(0L, false, false), provider -> {
 			HolderLookup.RegistryLookup<FlatLevelGeneratorPreset> presets =

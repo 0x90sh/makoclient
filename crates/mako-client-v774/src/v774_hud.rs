@@ -43,6 +43,7 @@ const FROZEN_TICKS_FOR_HEARTS: i32 = 140;
 const AIR_ROW_GAP: f32 = 10.0;
 const AIR_BUBBLE_TICKS: i32 = 30;
 const AIR_BURST_TICKS: i32 = 2;
+const AIR_SLOTS: u32 = 10;
 const EFFECT_BACKGROUND_SIZE: f32 = 24.0;
 const EFFECT_ICON_SIZE: f32 = 18.0;
 const EFFECT_ICON_INSET: f32 = 3.0;
@@ -50,8 +51,7 @@ const EFFECT_STEP: f32 = 25.0;
 const EFFECT_ROW_STEP: f32 = 26.0;
 const EFFECT_TOP: f32 = 1.0;
 const EFFECT_BLINK_TICKS: i32 = 200;
-const EFFECT_FAST_BLINK_TICKS: i32 = 100;
-const EFFECT_DIM: f32 = 0.5;
+const EFFECT_FADE_TICKS: f32 = 50.0;
 
 pub const MENU_RESULT: usize = 0;
 pub const MENU_GRID_FIRST: usize = 1;
@@ -613,6 +613,13 @@ const AIR: Sprite = Sprite::new(
     9,
     9,
 );
+const AIR_EMPTY: Sprite = Sprite::new(
+    "assets/minecraft/textures/gui/sprites/hud/air_empty.png",
+    50,
+    MISC_ROW,
+    9,
+    9,
+);
 const AIR_BURSTING: Sprite = Sprite::new(
     "assets/minecraft/textures/gui/sprites/hud/air_bursting.png",
     40,
@@ -752,6 +759,7 @@ const SPRITES: &[Sprite] = &[
     FOOD_HALF_HUNGER,
     AIR,
     AIR_BURSTING,
+    AIR_EMPTY,
     EFFECT_BACKGROUND,
     EFFECT_BACKGROUND_AMBIENT,
     XP_BACKGROUND,
@@ -1181,21 +1189,18 @@ pub fn effect_positions(width: f32, effects: &[EffectIcon]) -> Vec<(f32, f32)> {
         .collect()
 }
 
-/// Icons fade in and out during the last ten seconds, faster in the last five; ambient effects never blink.
+/// Icons fade during the last ten seconds with a ten tick cosine whose swing grows toward the
+/// end; ambient effects never blink. Fitted to 199 real frames, one per tick (oracle scenario
+/// `19_effect_blink`, residual 0.024 of full strength): the mean is 0.5 and the swing
+/// 0.25 * (10 - ticks left / 20) / 10, up to 0.25 at the start of the last ten seconds.
 pub fn effect_alpha(duration: i32, ambient: bool) -> f32 {
     if ambient || !(0..=EFFECT_BLINK_TICKS).contains(&duration) {
         return 1.0;
     }
-    let half_period = if duration <= EFFECT_FAST_BLINK_TICKS {
-        5
-    } else {
-        10
-    };
-    if (duration / half_period) % 2 == 0 {
-        1.0
-    } else {
-        EFFECT_DIM
-    }
+    let left = duration as f32;
+    let base = (left / EFFECT_FADE_TICKS).clamp(0.0, 0.5);
+    let swing = ((10.0 - left / 20.0) / 10.0 * 0.25).clamp(0.0, 0.25);
+    (base + (left * std::f32::consts::PI / 5.0).cos() * swing).clamp(0.0, 1.0)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1695,10 +1700,20 @@ impl Hud {
             return;
         }
         let (full, bursting) = air_bubbles(input.air);
-        for slot in 0..full + bursting {
-            let (x, y) = air_pos(width, height, slot);
-            let y = y - mount_rows.saturating_sub(1) as f32 * HEART_ROW_STEP;
-            let sprite = if slot < full { AIR } else { AIR_BURSTING };
+        // Measured on the real client: the slots past the last bubble show the empty sprite, up to ten.
+        for slot in 0..(full + bursting).max(AIR_SLOTS) {
+            let (x, mut y) = air_pos(width, height, slot);
+            y -= mount_rows.saturating_sub(1) as f32 * HEART_ROW_STEP;
+            if input.air <= 0 {
+                y += self.vitals.air_offset(slot);
+            }
+            let sprite = if slot < full {
+                AIR
+            } else if slot < full + bursting {
+                AIR_BURSTING
+            } else {
+                AIR_EMPTY
+            };
             ui.sprite(x, y, ICON_SIZE, ICON_SIZE, sprite.src(), rgb(WHITE));
         }
     }
@@ -2296,12 +2311,14 @@ mod tests {
         let mut diving = input();
         diving.eyes_in_water = true;
         assert_eq!(quads(&diving, 1280, 720, 3.0) - base, 10);
+        // The slots past the last bubble draw the empty sprite, so the row stays ten wide.
         diving.air = 150;
-        assert_eq!(quads(&diving, 1280, 720, 3.0) - base, 5);
+        assert_eq!(quads(&diving, 1280, 720, 3.0) - base, 10);
         diving.air = 31;
-        assert_eq!(quads(&diving, 1280, 720, 3.0) - base, 2);
+        assert_eq!(quads(&diving, 1280, 720, 3.0) - base, 10);
         diving.air = 0;
-        assert_eq!(quads(&diving, 1280, 720, 3.0) - base, 0);
+        assert_eq!(quads(&diving, 1280, 720, 3.0) - base, 10);
+        assert_eq!(air_bubbles(150), (5, 0));
         diving.game_mode = 1;
         let mut creative = input();
         creative.game_mode = 1;
@@ -2408,18 +2425,17 @@ mod tests {
     }
 
     #[test]
-    fn ending_effects_blink_faster_and_long_ones_stay_solid() {
+    fn ending_effects_follow_the_measured_cosine() {
         assert_eq!(effect_alpha(-1, false), 1.0);
         assert_eq!(effect_alpha(201, false), 1.0);
-        assert_eq!(effect_alpha(200, false), 1.0);
-        assert_eq!(effect_alpha(190, false), EFFECT_DIM);
-        assert_eq!(effect_alpha(180, false), 1.0);
-        assert_eq!(effect_alpha(100, false), 1.0);
-        assert_eq!(effect_alpha(96, false), EFFECT_DIM);
-        assert_eq!(effect_alpha(89, false), EFFECT_DIM);
-        assert_eq!(effect_alpha(80, false), 1.0);
-        assert_eq!(effect_alpha(0, false), 1.0);
         assert_eq!(effect_alpha(96, true), 1.0);
+        // Real frames: 0.57 at 150 and 140 ticks left, 0.42 at 144, about 0.5 at 199.
+        assert!((effect_alpha(150, false) - 0.5625).abs() < 1e-3);
+        assert!((effect_alpha(144, false) - 0.4434).abs() < 1e-3);
+        assert!((effect_alpha(199, false) - 0.501).abs() < 2e-3);
+        // The last half second fades out through zero.
+        assert!(effect_alpha(5, false) <= 0.1);
+        assert!((0..=200).all(|d| (0.0..=1.0).contains(&effect_alpha(d, false))));
     }
 
     #[test]
