@@ -278,12 +278,16 @@ pub enum BiomeSection {
 
 impl BiomeSection {
     fn from_protocol(section: &ChunkSection) -> Option<Self> {
-        if let Palette::Single(id) = section.biomes.palette {
+        Self::from_container(&section.biomes)
+    }
+
+    fn from_container(container: &mako_protocol::v774::chunk::PalettedContainer) -> Option<Self> {
+        if let Palette::Single(id) = container.palette {
             return Some(Self::Uniform(BiomeId::try_from(id).ok()?));
         }
         let mut biomes = [0; SECTION_BIOMES];
         for (i, slot) in biomes.iter_mut().enumerate() {
-            *slot = BiomeId::try_from(section.biomes.get(i)?).ok()?;
+            *slot = BiomeId::try_from(container.get(i)?).ok()?;
         }
         let first = biomes[0];
         if biomes.iter().all(|&b| b == first) {
@@ -510,6 +514,26 @@ impl World {
             },
         );
         Ok(())
+    }
+
+    /// Applies a Chunk Biomes packet to the columns that are loaded. Returns their positions.
+    pub fn apply_chunk_biomes(
+        &mut self,
+        packet: &mako_protocol::v774::chunk::ChunkBiomes,
+    ) -> Vec<(i32, i32)> {
+        let mut changed = Vec::new();
+        for chunk in &packet.chunks {
+            let Some(column) = self.columns.get_mut(&(chunk.x, chunk.z)) else {
+                continue;
+            };
+            for (slot, container) in column.biomes.iter_mut().zip(&chunk.biomes) {
+                if let Some(section) = BiomeSection::from_container(container) {
+                    *slot = section;
+                }
+            }
+            changed.push((chunk.x, chunk.z));
+        }
+        changed
     }
 
     #[doc(hidden)]
@@ -769,6 +793,34 @@ mod tests {
         bytes.extend_from_slice(&block_arr);
 
         ChunkData::decode(&bytes).unwrap()
+    }
+
+    #[test]
+    fn chunk_biomes_replace_the_loaded_columns_biomes_only() {
+        use mako_protocol::v774::chunk::{ChunkBiomeData, ChunkBiomes, PalettedContainer};
+        let mut world = World::new(Dimension::OVERWORLD);
+        world.load_chunk(&flat_chunk(0, 0)).unwrap();
+        let before = world.biome(1, -64, 1).unwrap();
+        let single_seven = PalettedContainer::read(&mut [0u8, 7].as_slice(), 64, 4).unwrap();
+        let packet = ChunkBiomes {
+            chunks: vec![
+                ChunkBiomeData {
+                    x: 0,
+                    z: 0,
+                    biomes: vec![single_seven.clone()],
+                },
+                ChunkBiomeData {
+                    x: 9,
+                    z: 9,
+                    biomes: vec![single_seven],
+                },
+            ],
+        };
+        assert_eq!(world.apply_chunk_biomes(&packet), vec![(0, 0)]);
+        assert_eq!(world.biome(1, -64, 1), Some(7));
+        assert_ne!(before, 7);
+        // The second section was not in the packet and keeps its biome.
+        assert_eq!(world.biome(1, -48, 1), Some(0));
     }
 
     #[test]

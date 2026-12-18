@@ -20,7 +20,13 @@ pub enum TintKind {
     None,
     Grass,
     Foliage,
+    /// The dry foliage map (leaf litter).
+    DryFoliage,
     Water,
+    /// Fixed colours: birch and spruce leaves and the lily pad.
+    Birch,
+    Spruce,
+    LilyPad,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -529,16 +535,22 @@ fn classify_tint(short_name: &str) -> TintKind {
             | "pink_petals"
             | "bush"
             | "wildflowers"
-            | "leaf_litter"
     ) {
         return TintKind::Grass;
+    }
+    match short_name {
+        "leaf_litter" => return TintKind::DryFoliage,
+        "birch_leaves" => return TintKind::Birch,
+        "spruce_leaves" => return TintKind::Spruce,
+        "lily_pad" => return TintKind::LilyPad,
+        _ => {}
     }
     if (short_name.ends_with("_leaves")
         && !matches!(
             short_name,
             "cherry_leaves" | "pale_oak_leaves" | "azalea_leaves" | "flowering_azalea_leaves"
         ))
-        || matches!(short_name, "vine" | "lily_pad")
+        || short_name == "vine"
     {
         return TintKind::Foliage;
     }

@@ -75,7 +75,8 @@ Same skeleton as oracle-189, with modern block states:
   sneak, bit6 sprint) — which overrides the movement letters.
 - Flags: `creative`, `adventure`, `spectator`, `fall` (record fall distance
   and health, reset it on setup), `wire` (add `wire` hex to packet entries),
-  `loose` (skip setup block verification), `elytra`, `riptide`, `swim`
+  `loose` (skip setup block verification), `projectiles` (each tick, every arrow and trident in the
+  client world as `projectiles[]`: id, type, position, motion and synced data like the vehicle state), `elytra`, `riptide`, `swim`
   (movement-mode markers understood by the replay side), `held_state`,
   `probe` ([x, y, z] positions whose block states are recorded per tick).
 - `events[]`: `tick`, `held_slot`, `effect`, `remove_effect`, `abilities`
