@@ -154,6 +154,7 @@ impl PackMenu {
             slot: ROW,
             rows: self.columns[column].len() + column,
             bar_x: x[column] + width - 6.0,
+            lead: 0.0,
         }
     }
 
@@ -202,7 +203,7 @@ impl PackMenu {
     }
 
     fn buttons((w, h): (f32, f32)) -> [Rect; 2] {
-        buttons(w, h.floor() - 48.0)
+        buttons_gap(w, h.floor() - 48.0, 4.0)
     }
 
     fn row_rect(&self, size: (f32, f32), column: usize, row: usize) -> Rect {
@@ -210,7 +211,7 @@ impl PackMenu {
         let list = self.list(size, column);
         Rect::new(
             x[column] + 2.0,
-            list.row_y(row, list.clamp(self.scroll[column])),
+            list.row_y(row, list.clamp(self.scroll[column])) + 1.0,
             width - 8.0,
             ICON,
         )
@@ -328,6 +329,7 @@ impl PackMenu {
             Some(&i) => self.entries[i]
                 .icon
                 .as_deref()
+                .or(self.default_icon.as_ref())
                 .or(self.fallback_icon.as_ref()),
             None => self.default_icon.as_ref().or(self.fallback_icon.as_ref()),
         }
@@ -406,7 +408,14 @@ impl PackMenu {
             && rect.contains(self.cursor);
         let icon_rect = Rect::new(rect.x, rect.y, ICON, ICON);
         if incompatible {
-            ui.rect(rect.x, rect.y, rect.w, rect.h, rgb(0x552222), 0.0);
+            ui.rect(
+                rect.x - 1.0,
+                rect.y - 1.0,
+                rect.w,
+                ICON + 2.0,
+                rgb(0x770000),
+                0.0,
+            );
         }
         let tex = if self.icon(column, row).is_some() {
             tex
@@ -420,7 +429,14 @@ impl PackMenu {
         };
         ui.sprite(rect.x, rect.y, ICON, ICON, tex, rgb(WHITE));
         if entry.is_some() && hover {
-            ui.rect(rect.x, rect.y, ICON, ICON, rgba(0, 0.5), 0.0);
+            ui.rect(
+                rect.x,
+                rect.y,
+                ICON,
+                ICON,
+                rgba(0x909090, 160.0 / 255.0),
+                0.0,
+            );
             let hit = icon_rect.contains(self.cursor);
             if column == 0 {
                 self.arrow(ui, rect, Arrow::Add, hit);
@@ -551,15 +567,21 @@ impl PackMenu {
             ui.rect(x, LIST_TOP, width, ENTRY_TOP - LIST_TOP, rgba(0, 0.5), 0.0);
             let title = fitted(font, translated(lang, key, label), width);
             let center = x + width / 2.0;
-            font.draw_centered(ui, center, 34.0, title, rgb(WHITE));
-            let under = font.width(title).min(width);
-            ui.rect(
-                (center - under / 2.0).round(),
-                42.0,
-                under,
-                1.0,
+            // bold and underlined like the real list headers
+            let bold = Format {
+                bold: true,
+                underline: true,
+                ..Format::default()
+            };
+            let title_width = font.width_styled(title, true);
+            font.draw_styled(
+                ui,
+                ((center - title_width / 2.0).round() + 2.0, 35.0),
+                title,
                 rgb(WHITE),
-                0.0,
+                1.0,
+                false,
+                bold,
             );
             let list = self.list(size, column);
             ui.rect(x, bottom - 2.0, width, 2.0, rgba(0, 0.65), 0.0);
@@ -568,7 +590,7 @@ impl PackMenu {
         font.draw_centered(
             ui,
             cx,
-            15.0,
+            16.0,
             fitted(
                 font,
                 translated(lang, "resourcePack.title", "Select Resource Packs"),
@@ -608,7 +630,7 @@ impl PackMenu {
         );
         font.draw_centered(
             ui,
-            folder.x + folder.w / 2.0,
+            cx - 77.0,
             folder.y + BUTTON_H + 2.0,
             fitted(
                 font,
@@ -779,11 +801,17 @@ fn incompatible_text(lang: &Translations, format: u32, confirm: bool) -> &str {
 }
 
 fn buttons(w: f32, y: f32) -> [Rect; 2] {
+    buttons_gap(w, y, 5.0)
+}
+
+/// Two buttons side by side with `gap` pixels from the centre line (5 on the question screen,
+/// 4 on the pack lists, measured against the real client).
+fn buttons_gap(w: f32, y: f32, gap: f32) -> [Rect; 2] {
     let cx = (w / 2.0).floor();
-    let width = (cx - 5.0).clamp(0.0, 150.0);
+    let width = (cx - gap).clamp(0.0, 150.0);
     [
-        Rect::new(cx - width - 5.0, y, width, BUTTON_H),
-        Rect::new(cx + 5.0, y, width, BUTTON_H),
+        Rect::new(cx - width - gap, y, width, BUTTON_H),
+        Rect::new(cx + gap, y, width, BUTTON_H),
     ]
 }
 

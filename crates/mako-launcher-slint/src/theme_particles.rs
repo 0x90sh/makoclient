@@ -2,13 +2,11 @@
 //! The window moves them from one 30 Hz timer (`ui/particles.slint`); nothing is allocated while it runs.
 
 use anyhow::{Result, bail};
-use mako_mods::{LauncherParticles, ParticleKind};
+use mako_mods::{LauncherParticles, ParticleKind, ParticlePool};
+use slint::winit_030::WinitWindowAccessor;
 use slint::{Color, ComponentHandle, ModelRc, VecModel};
 
-use crate::ui::{AppWindow, Drift, ParticleShape, Theme, ThemeArt, ThemeParticles};
-
-const DEFAULT_DENSITY: u16 = 30;
-const DEFAULT_SPEED: f32 = 1.0;
+use crate::ui::{AppWindow, Drift, ParticleShape, PlayState, Theme, ThemeArt, ThemeParticles};
 
 /// A theme's particles as plain data, built off the main thread.
 #[derive(Debug, Clone, PartialEq)]
@@ -19,102 +17,75 @@ pub struct Particles {
     drifts: Vec<Drift>,
 }
 
-struct Style {
-    shape: ParticleShape,
-    color: u32,
-    size: (f32, f32),
-    seconds: (f32, f32),
-    sway: (f32, f32),
-}
-
-fn style(kind: ParticleKind) -> Option<Style> {
-    Some(match kind {
-        ParticleKind::None => return None,
-        ParticleKind::Petals => Style {
-            shape: ParticleShape::Petals,
-            color: 0xffc2d9,
-            size: (9.0, 15.0),
-            seconds: (9.0, 16.0),
-            sway: (20.0, 50.0),
-        },
-        ParticleKind::Snow => Style {
-            shape: ParticleShape::Snow,
-            color: 0xffffff,
-            size: (3.0, 7.0),
-            seconds: (8.0, 14.0),
-            sway: (8.0, 24.0),
-        },
-        ParticleKind::Stars => Style {
-            shape: ParticleShape::Stars,
-            color: 0xfff4c2,
-            size: (4.0, 10.0),
-            seconds: (3.0, 8.0),
-            sway: (0.0, 0.0),
-        },
-        ParticleKind::Lilies => Style {
-            shape: ParticleShape::Lilies,
-            color: 0xffe0ee,
-            size: (16.0, 28.0),
-            seconds: (22.0, 40.0),
-            sway: (14.0, 30.0),
-        },
-        ParticleKind::Bubbles => Style {
-            shape: ParticleShape::Bubbles,
-            color: 0xcfeeff,
-            size: (4.0, 10.0),
-            seconds: (10.0, 16.0),
-            sway: (4.0, 10.0),
-        },
-    })
-}
-
-/// A small xorshift: the same theme always gets the same pool.
-struct Random(u32);
-
-impl Random {
-    fn next(&mut self) -> f32 {
-        self.0 ^= self.0 << 13;
-        self.0 ^= self.0 >> 17;
-        self.0 ^= self.0 << 5;
-        (self.0 >> 8) as f32 / (1u32 << 24) as f32
-    }
-
-    fn between(&mut self, (low, high): (f32, f32)) -> f32 {
-        low + (high - low) * self.next()
+fn shape(kind: ParticleKind) -> ParticleShape {
+    match kind {
+        ParticleKind::None => ParticleShape::None,
+        ParticleKind::Petals => ParticleShape::Petals,
+        ParticleKind::Snow => ParticleShape::Snow,
+        ParticleKind::Stars => ParticleShape::Stars,
+        ParticleKind::Lilies => ParticleShape::Lilies,
+        ParticleKind::Bubbles => ParticleShape::Bubbles,
     }
 }
 
-/// The pool for a theme, or `None` for "no particles".
+/// The pool for a theme, or `None` for "no particles" (the same pool the game's title screen draws).
 pub fn build(particles: &LauncherParticles) -> Option<Particles> {
-    let style = style(particles.kind)?;
-    let count = particles.density.unwrap_or(DEFAULT_DENSITY);
-    if count == 0 {
-        return None;
-    }
-    let mut random = Random(0x9e37_79b9 ^ (particles.kind as u32 + 1).wrapping_mul(0x85eb_ca6b));
-    let drifts = (0..count)
-        .map(|_| {
-            let seconds = random.between(style.seconds);
-            Drift {
-                x: random.next(),
-                y: random.next(),
-                size: random.between(style.size),
-                seconds,
-                offset: random.next() * seconds,
-                sway: random.between(style.sway),
-            }
-        })
-        .collect();
+    let pool = ParticlePool::build(particles)?;
     Some(Particles {
-        shape: style.shape,
-        color: particles.color.unwrap_or(style.color),
-        speed: particles.speed.unwrap_or(DEFAULT_SPEED),
-        drifts,
+        shape: shape(pool.kind),
+        color: pool.color,
+        speed: pool.speed,
+        drifts: pool
+            .drifts
+            .iter()
+            .map(|drift| Drift {
+                x: drift.x,
+                y: drift.y,
+                size: drift.size,
+                seconds: drift.seconds,
+                offset: drift.offset,
+                sway: drift.sway,
+            })
+            .collect(),
     })
+}
+
+thread_local! {
+    /// Once a second: particles and the animated scene sleep while the window is minimised or hidden.
+    static AWAKE: slint::Timer = slint::Timer::default();
+}
+
+fn watch_awake(app: &AppWindow) {
+    AWAKE.with(|timer| {
+        if timer.running() {
+            return;
+        }
+        let weak = app.as_weak();
+        timer.start(
+            slint::TimerMode::Repeated,
+            std::time::Duration::from_secs(1),
+            move || {
+                let Some(app) = weak.upgrade() else { return };
+                let window = app.window();
+                // Asleep while the window is hidden, minimised or not the one in use: a themed launcher beside
+                // the Theme Studio or the game then costs nothing.
+                let awake = window.is_visible()
+                    && !window.is_minimized()
+                    && window
+                        .with_winit_window(|winit| winit.has_focus())
+                        .unwrap_or(true);
+                let state = app.global::<PlayState>();
+                if state.get_scene_awake() != awake {
+                    state.set_scene_awake(awake);
+                }
+            },
+        );
+    });
 }
 
 /// Puts the pool on the window, or clears it. Main thread only.
 pub fn apply(app: &AppWindow, particles: Option<Particles>) {
+    watch_awake(app);
     let global = app.global::<ThemeParticles>();
     match particles {
         Some(particles) => {
@@ -173,43 +144,17 @@ pub fn fixture(app: &AppWindow, name: &str) -> Result<()> {
 mod tests {
     use super::*;
 
-    fn spec(kind: ParticleKind, density: Option<u16>) -> LauncherParticles {
-        LauncherParticles {
-            kind,
-            density,
-            color: None,
-            speed: None,
-        }
-    }
-
     #[test]
-    fn no_particles_means_no_pool() {
-        assert!(build(&spec(ParticleKind::None, Some(50))).is_none());
-    }
-
-    #[test]
-    fn the_pool_has_the_asked_size_and_stays_inside_the_style() {
-        let particles = build(&spec(ParticleKind::Petals, Some(80))).unwrap();
-        assert_eq!(particles.drifts.len(), 80);
-        assert_eq!(particles.shape, ParticleShape::Petals);
-        for drift in &particles.drifts {
-            assert!((9.0..=15.0).contains(&drift.size));
-            assert!((0.0..1.0).contains(&drift.x));
-            assert!((0.0..=drift.seconds).contains(&drift.offset));
-        }
-        assert_eq!(
-            build(&spec(ParticleKind::Snow, None)).unwrap().drifts.len(),
-            usize::from(DEFAULT_DENSITY)
-        );
-    }
-
-    #[test]
-    fn the_theme_colour_and_speed_win_and_the_pool_is_repeatable() {
-        let mut wanted = spec(ParticleKind::Stars, Some(5));
-        wanted.color = Some(0x123456);
-        wanted.speed = Some(2.0);
-        let particles = build(&wanted).unwrap();
+    fn a_pool_reaches_the_window_with_its_shape_and_colour() {
+        let particles = build(&LauncherParticles {
+            kind: ParticleKind::Bubbles,
+            density: Some(12),
+            color: Some(0x123456),
+            speed: Some(2.0),
+        })
+        .unwrap();
+        assert_eq!(particles.shape, ParticleShape::Bubbles);
+        assert_eq!(particles.drifts.len(), 12);
         assert_eq!((particles.color, particles.speed), (0x123456, 2.0));
-        assert_eq!(build(&wanted), Some(particles));
     }
 }

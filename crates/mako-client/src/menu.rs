@@ -22,11 +22,13 @@ use crate::coin_pill;
 use crate::coins;
 use crate::favicon;
 use crate::font::{BitmapFont, LINE};
+use crate::hud::icon;
 use crate::lan::{self, Discovery};
 use crate::menu_theme::Palette;
 use crate::mod_menu::{Glyph, glyph_icon};
 use crate::net::Target;
 use crate::profile_chip::{self, Profile};
+use crate::scoreboard_ui::ping_icon;
 use crate::text::{draw_spans, spans_width, wrap_spans};
 use crate::widgets::{self, BUTTON_H, FIELD_H, Field, List, Rect, background, dim};
 use crate::world_screen::{Outcome, WorldScreen};
@@ -39,7 +41,7 @@ const MAX_ADDRESS: usize = 128;
 const ROW_H: f32 = 36.0;
 const LIST_W: f32 = 305.0;
 const ICON: f32 = 32.0;
-const ICON_X: f32 = 2.0;
+const ICON_X: f32 = 3.0;
 const TEXT_X: f32 = 38.0;
 const DRAG_START: f32 = 4.0;
 const DEFAULT_ICON: &str = "";
@@ -50,8 +52,8 @@ const RED: u32 = 0xff5555;
 const DARK_RED: u32 = 0xaa0000;
 const MOTD_Y: f32 = 12.0;
 const MOTD_LINES: usize = 2;
-const COUNT_GAP: f32 = 17.0;
-const PING_ICON_FROM_RIGHT: f32 = 15.0;
+const COUNT_GAP: f32 = 10.0;
+const PING_ICON_FROM_RIGHT: f32 = 8.0;
 const PING_ICON_W: f32 = 10.0;
 const PING_ICON_H: f32 = 8.0;
 const WHITE: u32 = 0xffffff;
@@ -216,6 +218,7 @@ pub enum Ping {
         protocol: Option<i32>,
         favicon: Option<String>,
     },
+    #[allow(dead_code)] // the reason is kept with the result; the list only shows the vanilla line
     Failed(String),
 }
 
@@ -546,7 +549,7 @@ fn ping_entry(entry: &ServerEntry, lang: &Translations, version: ProtocolVersion
         Ok(status) => {
             let json = serde_json::to_string(&status.description).unwrap_or_default();
             Ping::Online {
-                motd: chat::parse(&json, lang),
+                motd: chat::parse_with_base(&json, lang, rgb(DARK_GRAY)),
                 online: status.players.as_ref().map(|p| p.online),
                 max: status.players.as_ref().map(|p| p.max),
                 millis: status.latency.map(|latency| latency.as_millis()),
@@ -759,7 +762,7 @@ impl Menu {
             height,
         };
         let inks = TitleInks {
-            logo: look.ink(
+            logo: look.light_ink(
                 w,
                 h,
                 area(w * 0.2, layout.logo_top, w * 0.6, logo_h.max(1.0)),
@@ -1019,7 +1022,7 @@ impl Menu {
 
     fn icon_rect(area: Rect, slot: usize) -> Rect {
         let row = Self::row_rect(area, slot);
-        Rect::new(row.x + ICON_X, row.y + 2.0, ICON, ICON)
+        Rect::new(row.x + ICON_X, row.y, ICON, ICON)
     }
 
     fn list(&self, size: (f32, f32)) -> List {
@@ -1030,6 +1033,7 @@ impl Menu {
             slot: ROW_H,
             rows: self.slot_count(),
             bar_x: area.x + area.w + 5.5,
+            lead: 0.0,
         }
     }
 
@@ -1254,7 +1258,7 @@ impl Menu {
                         Action::Edit,
                     ),
                     translated(
-                        cx - 76.0,
+                        cx - 74.0,
                         row2,
                         70.0,
                         "selectServer.delete",
@@ -2198,6 +2202,9 @@ impl Menu {
                     }
                 }
                 let alpha = self.wallpaper.map_or(0.0, |(_, alpha)| alpha);
+                if let Some(pool) = look.as_ref().and_then(|look| look.particles.as_deref()) {
+                    crate::theme_particles::draw(ui, pool, size, elapsed as f32 / 1000.0, alpha);
+                }
                 if let Some(look) = look.as_ref() {
                     for figure in &look.figures {
                         draw_look_figure(ui, *figure, size, alpha);
@@ -2234,24 +2241,14 @@ impl Menu {
                     let (width, height) = crate::brand::lockup_size(ui, logo, true);
                     let full = layout.logo_size * mako_render::ui::LINE_HEIGHT;
                     let (x, y) = ((w - width) / 2.0, layout.logo_top + (full - height) / 2.0);
-                    match logo_ink {
-                        Some(ink)
-                            if ink.dark
-                                || look.as_ref().is_some_and(|l| l.picture_text.is_some()) =>
-                        {
-                            scrim_behind(ui, ink, (x, y, width, height));
-                            let colors = crate::brand::Colors::flat(rgb(ink.color));
-                            crate::brand::lockup(ui, (x, y), logo, true, colors);
-                        }
-                        ink => {
-                            if let Some(ink) = ink {
-                                scrim_behind(ui, ink, (x, y, width, height));
-                            }
-                            let shadow = crate::brand::Colors::flat(mako_render::rgba(0, 0.55));
-                            crate::brand::lockup(ui, (x + 1.0, y + 1.0), logo, true, shadow);
-                            crate::brand::lockup(ui, (x, y), logo, true, palette.brand);
-                        }
+                    // The brand mark keeps its own colours on every picture; a light picture gets a soft
+                    // dark backing of the strength it needs instead (`launcher_look::Shown::light_ink`).
+                    if let Some(ink) = logo_ink {
+                        logo_backing(ui, ink.scrim * alpha, (x, y, width, height));
                     }
+                    let shadow = crate::brand::Colors::flat(mako_render::rgba(0, 0.55));
+                    crate::brand::lockup(ui, (x + 1.0, y + 1.0), logo, true, shadow);
+                    crate::brand::lockup(ui, (x, y), logo, true, palette.brand);
                 }
                 if let Some(offer) = &self.import_offer {
                     let (import_x, _) = Self::offer_buttons_x(w);
@@ -2422,7 +2419,7 @@ impl Menu {
                 font.draw(
                     ui,
                     fields[0].x,
-                    fields[0].y - 12.0,
+                    fields[0].y - 13.0,
                     "Server Name",
                     rgb(GRAY),
                 );
@@ -2442,7 +2439,7 @@ impl Menu {
                 font.draw(
                     ui,
                     fields[0].x,
-                    fields[0].y - 12.0,
+                    fields[0].y - 16.0,
                     "Server Address",
                     rgb(GRAY),
                 );
@@ -2726,10 +2723,13 @@ impl Menu {
                 .lang
                 .get("lanServer.scanning")
                 .unwrap_or("Scanning for games on your local network");
-            let cx = row.x + row.w / 2.0;
-            font.draw_centered(ui, cx, row.y + 12.0, scanning, rgb(WHITE));
+            // centred on the whole list, scroll bar included
+            let cx = row.x + (row.w + 4.0) / 2.0;
             let dots = SCAN_DOTS[(elapsed / 300 % 4) as usize];
-            font.draw_centered(ui, cx, row.y + 21.0, dots, rgb(DARK_GRAY));
+            for (text, y, color) in [(scanning, 12.0, WHITE), (dots, 21.0, DARK_GRAY)] {
+                let x = (cx - font.rendered_width(ui, text) / 2.0).round();
+                font.draw_flat(ui, x, row.y + y, text, rgb(color));
+            }
         } else if let Some(index) = self.lan_slot(slot) {
             self.draw_lan(ui, font, &self.lan_games()[index], row);
         }
@@ -2739,7 +2739,7 @@ impl Menu {
         let entry = &self.servers[index];
         let icon = self.pings.get(index).and_then(|slot| slot.icon);
         self.draw_icon(ui, icon, row);
-        font.draw(ui, row.x + TEXT_X, row.y + 1.0, &entry.name, rgb(WHITE));
+        font.draw_flat(ui, row.x + TEXT_X, row.y + 1.0, &entry.name, rgb(WHITE));
         self.draw_ping(ui, font, index, row);
     }
 
@@ -2759,7 +2759,7 @@ impl Menu {
     }
 
     fn draw_icon(&self, ui: &mut Ui, icon: Option<u16>, row: Rect) {
-        let (x, y) = (row.x + ICON_X, row.y + 2.0);
+        let (x, y) = (row.x + ICON_X, row.y);
         match icon {
             Some(slot) => ui.icon(x, y, ICON, ICON, slot, rgb(WHITE)),
             None => ui.rect(x, y, ICON, ICON, rgb(0x202020), 0.0),
@@ -2770,7 +2770,7 @@ impl Menu {
         if self.drag.is_some_and(|drag| drag.active) {
             return;
         }
-        let icon = Rect::new(row.x + ICON_X, row.y + 2.0, ICON, ICON);
+        let icon = Rect::new(row.x + ICON_X, row.y, ICON, ICON);
         if !icon.contains(self.cursor) {
             return;
         }
@@ -2819,14 +2819,14 @@ impl Menu {
                         (x, y + MOTD_Y + number as f32 * LINE),
                         line,
                         1.0,
-                        true,
+                        false,
                     );
                 }
                 let mismatch = protocol.is_some_and(|p| p != self.version.number());
                 if mismatch {
                     if let Some(version) = version {
                         let width = font.rendered_width(ui, version);
-                        font.draw(
+                        font.draw_flat(
                             ui,
                             row.x + row.w - width - COUNT_GAP,
                             y + 1.0,
@@ -2840,50 +2840,46 @@ impl Menu {
                         + font.rendered_width(ui, "/")
                         + font.rendered_width(ui, &max);
                     let mut pen = row.x + row.w - width - COUNT_GAP;
-                    for (text, color) in [(&online[..], GRAY), ("/", DARK_GRAY), (&max[..], GRAY)] {
-                        pen += font.draw(ui, pen, y + 1.0, text, rgb(color));
+                    for (text, color) in [
+                        (&online[..], 0xaaaaaa),
+                        ("/", 0x555555),
+                        (&max[..], 0xaaaaaa),
+                    ] {
+                        pen += font.draw_flat(ui, pen, y + 1.0, text, rgb(color));
                     }
                 }
-                let (bars, color) = if mismatch {
-                    (0, RED)
+                let level = if mismatch {
+                    5
                 } else {
-                    match millis {
-                        Some(m) if *m < 150 => (5, 0x55ff55),
-                        Some(m) if *m < 300 => (4, 0x55ff55),
-                        Some(m) if *m < 600 => (3, 0xffff55),
-                        Some(m) if *m < 1000 => (2, 0xffaa00),
-                        Some(_) => (1, RED),
-                        None => (0, GRAY),
-                    }
+                    millis.map_or(5, |m| ping_icon(m.min(i32::MAX as u128) as i32) as usize)
                 };
-                self.draw_bars(ui, row, bars, color);
+                self.draw_ping_icon(ui, row, level);
             }
-            Some(Ping::Failed(reason)) => {
-                font.draw(ui, x, y + MOTD_Y, "Can't connect to server", rgb(DARK_RED));
-                let short: String = reason.chars().take(48).collect();
-                font.draw(ui, x, y + MOTD_Y + LINE, &short, rgb(DARK_GRAY));
-                self.draw_bars(ui, row, 0, RED);
+            Some(Ping::Failed(_)) => {
+                font.draw_flat(ui, x, y + MOTD_Y, "Can't connect to server.", rgb(DARK_RED));
+                self.draw_ping_icon(ui, row, 5);
             }
             _ => {
-                font.draw(ui, x, y + MOTD_Y, "Pinging...", rgb(GRAY));
+                font.draw_flat(ui, x, y + MOTD_Y, "Pinging...", rgb(GRAY));
             }
         }
     }
 
-    fn draw_bars(&self, ui: &mut Ui, row: Rect, lit: usize, color: u32) {
-        let left = row.x + row.w - PING_ICON_FROM_RIGHT;
-        for b in 0..5 {
-            let bh = 2.0 + b as f32 * 1.5;
-            let col = if b < lit { color } else { 0x404040 };
-            ui.rect(
-                left + b as f32 * 2.0,
-                row.y + PING_ICON_H - bh,
-                1.5,
-                bh,
-                rgb(col),
+    /// The ping sprite of `icons.png`: five levels from full bars to one red bar, then the crossed-out one.
+    fn draw_ping_icon(&self, ui: &mut Ui, row: Rect, level: usize) {
+        ui.sprite(
+            row.x + row.w - PING_ICON_FROM_RIGHT,
+            row.y,
+            PING_ICON_W,
+            PING_ICON_H,
+            icon(
                 0.0,
-            );
-        }
+                176.0 + level as f32 * PING_ICON_H,
+                PING_ICON_W,
+                PING_ICON_H,
+            ),
+            rgb(WHITE),
+        );
     }
 
     fn ping_tooltip(&self, ui: &mut Ui, font: &BitmapFont, size: (f32, f32)) {
@@ -2967,19 +2963,23 @@ fn crisp_shade(ink: crate::launcher_look::Ink) -> mako_render::Color {
 /// How solid the backing behind text over a picture is.
 const SHADE_ALPHA: f32 = 0.86;
 
-/// A backing behind text over a theme picture, only where the picture needs one (`launcher_look::Ink`).
-fn scrim_behind(ui: &mut Ui, ink: crate::launcher_look::Ink, (x, y, w, h): (f32, f32, f32, f32)) {
-    if ink.scrim <= 0.0 {
+/// A soft dark glow behind the brand logo over a light picture, darkest behind the logo and fading out past
+/// its edges. `scrim` is the black backing the picture needs (`launcher_look::Shown::light_ink`).
+fn logo_backing(ui: &mut Ui, scrim: f32, (x, y, w, h): (f32, f32, f32, f32)) {
+    // The logo is large and has its own shadow, so it needs less than body text: keep the picture showing.
+    let strength = (scrim * 0.6).clamp(0.0, 0.45);
+    if strength <= 0.01 {
         return;
     }
-    let pad = 6.0;
-    ui.rect(
-        x - pad,
-        y - pad,
-        w + 2.0 * pad,
-        h + 2.0 * pad,
-        crisp_shade(ink),
-        pad,
+    let feather = (h * 0.6).clamp(8.0, 40.0);
+    ui.soft_rect(
+        x - feather * 0.2,
+        y,
+        w + feather * 0.4,
+        h,
+        rgba(0x05070a, strength),
+        h * 0.5,
+        feather,
     );
 }
 

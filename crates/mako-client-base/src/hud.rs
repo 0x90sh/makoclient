@@ -241,6 +241,8 @@ pub struct Hud {
     pub hidden: bool,
     pub covered: bool,
     pub crosshair_context: CrosshairContext,
+    /// The theme's in-game colours (crosshair, hotbar), set when a theme loads; empty draws vanilla.
+    pub hud_theme: mako_mods::HudColors,
     pub editing_layout: bool,
     pub hardcore: bool,
     pub border_warning: f32,
@@ -328,6 +330,7 @@ impl Hud {
             hidden: false,
             covered: false,
             crosshair_context: CrosshairContext::default(),
+            hud_theme: mako_mods::HudColors::default(),
             editing_layout: false,
             hardcore: false,
             border_warning: 0.0,
@@ -787,7 +790,7 @@ impl Hud {
                     );
                 }
             } else {
-                Self::crosshair(ui, size);
+                self.crosshair(ui, size);
             }
         }
         self.border_vignette(ui, size);
@@ -848,10 +851,27 @@ impl Hud {
         crate::text::draw_spans(&self.font, ui, (x, y), &self.held_title, alpha, true);
     }
 
-    fn crosshair(ui: &mut Ui, (w, h): (f32, f32)) {
+    fn crosshair(&self, ui: &mut Ui, (w, h): (f32, f32)) {
         let x = (w / 2.0 - 7.0).floor();
         let y = (h / 2.0 - 7.0).floor();
-        ui.sprite(x, y, 16.0, 16.0, icon(0.0, 0.0, 16.0, 16.0), rgb(WHITE));
+        let theme = self.hud_theme;
+        if let Some(outline) = theme.crosshair_outline {
+            for (dx, dy) in [(-1.0, 0.0), (1.0, 0.0), (0.0, -1.0), (0.0, 1.0)] {
+                ui.sprite(
+                    x + dx,
+                    y + dy,
+                    16.0,
+                    16.0,
+                    icon(0.0, 0.0, 16.0, 16.0),
+                    rgb(outline),
+                );
+            }
+        }
+        let tint = theme.crosshair.unwrap_or(WHITE);
+        // Vanilla blends the crosshair with (1 - destination, 1 - source): dark on light, light on dark.
+        ui.begin_invert();
+        ui.sprite(x, y, 16.0, 16.0, icon(0.0, 0.0, 16.0, 16.0), rgb(tint));
+        ui.end_invert();
     }
 
     fn hotbar(&self, ui: &mut Ui, (w, h): (f32, f32), inventory: &Inventory) {
@@ -863,7 +883,7 @@ impl Hud {
             182.0,
             22.0,
             widget(0.0, 0.0, 182.0, 22.0),
-            rgb(WHITE),
+            rgb(self.hud_theme.hotbar_tint.unwrap_or(WHITE)),
         );
         let sx = x - 1.0 + f32::from(slot.min(8)) * 20.0;
         ui.sprite(
@@ -872,7 +892,7 @@ impl Hud {
             24.0,
             24.0,
             widget(0.0, 22.0, 24.0, 24.0),
-            rgb(WHITE),
+            rgb(self.hud_theme.hotbar_selection.unwrap_or(WHITE)),
         );
         let top = h - 19.0;
         for i in 0..9 {

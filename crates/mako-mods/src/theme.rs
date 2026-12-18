@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 use std::io::{Cursor, Read, Write};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use base64::Engine as _;
 use serde_json::{Map, Value};
@@ -547,12 +547,14 @@ impl Theme {
 }
 
 /// Where a bundle's archive lives. A theme loaded from disk stays there and
-/// each asset is read (and checked against its hash) when it is used, so a
-/// theme with a large video does not sit in memory.
+/// each asset is read (and checked against its hash) when it is used, from
+/// the file handle opened at load, so a theme with a large video does not sit
+/// in memory.
 #[derive(Debug, Clone)]
 enum Archive {
     Memory(Vec<u8>),
-    File(PathBuf),
+    /// Opened once at load: a file renamed over it later does not change what the hashes were read from.
+    File(std::sync::Arc<std::sync::Mutex<std::fs::File>>),
 }
 
 #[derive(Debug, Clone)]
@@ -580,10 +582,10 @@ impl ThemeBundle {
         if file.metadata()?.len() > MAX_FILE_BYTES {
             return Err(ThemeError::FileTooLarge);
         }
-        let (theme, hashes) = Self::check(std::io::BufReader::new(file))?;
+        let (theme, hashes) = Self::check(std::io::BufReader::new(&file))?;
         Ok(Self {
             theme,
-            archive: Archive::File(path.to_path_buf()),
+            archive: Archive::File(std::sync::Arc::new(std::sync::Mutex::new(file))),
             hashes,
         })
     }
@@ -665,11 +667,10 @@ impl ThemeBundle {
             Archive::Memory(archive) => {
                 read_asset(Cursor::new(archive.as_slice()), name, kind.max_bytes())?
             }
-            Archive::File(path) => read_asset(
-                std::io::BufReader::new(std::fs::File::open(path)?),
-                name,
-                kind.max_bytes(),
-            )?,
+            Archive::File(file) => {
+                let mut file = file.lock().unwrap_or_else(|e| e.into_inner());
+                read_asset(std::io::BufReader::new(&mut *file), name, kind.max_bytes())?
+            }
         };
         if sha256_hex(&bytes) != *expected {
             return Err(ThemeError::AssetHashMismatch(name.to_string()));
@@ -1213,8 +1214,26 @@ mod tests {
             bundle.asset("bg.png"),
             Err(ThemeError::AssetHashMismatch(_))
         ));
-        std::fs::remove_file(&path).unwrap();
-        assert!(bundle.asset("bg.png").is_err());
+    }
+
+    #[test]
+    fn a_file_renamed_over_a_loaded_bundle_does_not_lose_its_pictures() {
+        let theme = launcher_theme();
+        let assets = launcher_assets();
+        let path = tempfile_dir().join("renamed-over.makotheme");
+        std::fs::write(&path, theme.to_file_bytes_with_assets(&assets).unwrap()).unwrap();
+        let bundle = ThemeBundle::load_file(&path).unwrap();
+        let mut changed = assets.clone();
+        changed.insert(
+            "bg.png".into(),
+            crate::picture_meta::fixtures::clean_png(b"saved later"),
+        );
+        let next = path.with_extension("tmp");
+        std::fs::write(&next, theme.to_file_bytes_with_assets(&changed).unwrap()).unwrap();
+        std::fs::rename(&next, &path).unwrap();
+        for (name, asset) in &assets {
+            assert_eq!(&bundle.asset(name).unwrap(), asset);
+        }
     }
 
     #[test]
@@ -1229,6 +1248,67 @@ mod tests {
         let read = Theme::from_code(&theme.to_code().unwrap()).unwrap();
         assert_eq!(read, theme);
         assert_eq!(read.launcher().unwrap().palette.accent, Some(0x112233));
+    }
+
+    #[test]
+    fn a_theme_without_a_hud_block_keeps_the_hud_as_it_is() {
+        let text = with(json!({ "launcher": { "palette": { "accent": "#112233" } } }));
+        let theme = Theme::from_json(&text).unwrap();
+        assert!(theme.launcher().unwrap().hud.is_empty());
+        // And nothing is written for it.
+        let value = theme.launcher().unwrap().to_value();
+        assert!(value.get("hud").is_none());
+    }
+
+    #[test]
+    fn a_partial_hud_block_sets_only_what_it_names() {
+        let text = with(json!({ "launcher": { "hud": {
+            "crosshair": "#ff00aa", "widget_text": "#102030", "unknown": "#ffffff"
+        }}}));
+        let theme = Theme::from_json(&text).unwrap();
+        let hud = theme.launcher().unwrap().hud;
+        assert_eq!(hud.crosshair, Some(0xff00aa));
+        assert_eq!(hud.widget_text, Some(0x102030));
+        assert_eq!(
+            (
+                hud.crosshair_outline,
+                hud.hotbar_selection,
+                hud.hotbar_tint,
+                hud.widget_background
+            ),
+            (None, None, None, None)
+        );
+        let read = Theme::from_code(&theme.to_code().unwrap()).unwrap();
+        assert_eq!(read.launcher().unwrap().hud, hud);
+    }
+
+    #[test]
+    fn a_full_hud_block_round_trips() {
+        let text = with(json!({ "launcher": { "hud": {
+            "crosshair": "#010203", "crosshair_outline": "#040506", "hotbar_selection": "#070809",
+            "hotbar_tint": "#0a0b0c", "widget_text": "#0d0e0f", "widget_background": "#101112"
+        }}}));
+        let theme = Theme::from_json(&text).unwrap();
+        let hud = theme.launcher().unwrap().hud;
+        assert_eq!(hud.widget_background, Some(0x101112));
+        assert_eq!(hud.hotbar_tint, Some(0x0a0b0c));
+        let again = Theme::from_code(&theme.to_code().unwrap()).unwrap();
+        assert_eq!(again.launcher().unwrap().hud, hud);
+    }
+
+    #[test]
+    fn bad_hud_colours_are_refused() {
+        for hud in [
+            json!(5),
+            json!([]),
+            json!({ "crosshair": "red" }),
+            json!({ "crosshair": "#12345" }),
+            json!({ "widget_text": "#112233ff" }),
+            json!({ "hotbar_tint": 7 }),
+        ] {
+            let text = with(json!({ "launcher": { "hud": hud } }));
+            assert!(Theme::from_json(&text).is_err(), "{text}");
+        }
     }
 
     #[test]
@@ -1501,5 +1581,45 @@ mod tests {
         let none = Theme::from_json(&with(json!({ "tags": ["x"] }))).unwrap();
         assert!(none.tags.is_empty());
         assert!(!none.to_json().contains("tags"));
+    }
+
+    #[test]
+    fn parts_effects_and_font_round_trip_and_are_optional() {
+        let theme = Theme::from_json(&with(json!({
+            "launcher": {
+                "font_family": "tektur",
+                "components": {
+                    "top_bar": { "bg": "#101820", "opacity": 0.8 },
+                    "button": { "bg": "#e0508a", "hover": "#f06a9f", "pressed": "#b03a6a", "radius": 4, "border": "#ffffff" },
+                    "input": { "bg": "#000000", "text": "#eeeeee" }
+                },
+                "effects": { "vignette": 0.4, "pan": 0.05 }
+            }
+        })))
+        .unwrap();
+        let launcher = theme.launcher().unwrap();
+        assert_eq!(launcher.font_family.as_deref(), Some("Tektur"));
+        assert_eq!(launcher.parts.top_bar.bg, Some(0x101820));
+        assert_eq!(launcher.parts.button.pressed, Some(0xb03a6a));
+        assert_eq!(launcher.effects.pan, Some(0.05));
+        assert!(launcher.parts.sidebar.bg.is_none());
+        let again = Theme::from_json(&theme.to_json()).unwrap();
+        assert_eq!(again.launcher(), theme.launcher());
+        // Out-of-range values and unknown fonts are refused, and an old launcher section has none of it.
+        for bad in [
+            json!({ "launcher": { "effects": { "vignette": 2 } } }),
+            json!({ "launcher": { "font_family": "Comic" } }),
+            json!({ "launcher": { "components": { "card": { "bg": "red" } } } }),
+        ] {
+            assert!(Theme::from_json(&with(bad)).is_err());
+        }
+        let old = Theme::from_json(&with(json!({ "launcher": { "dim": 0.2 } }))).unwrap();
+        let launcher = old.launcher().unwrap();
+        assert!(launcher.parts.is_empty());
+        assert_eq!(
+            launcher.effects,
+            crate::launcher_theme::LauncherEffects::default()
+        );
+        assert!(!old.to_json().contains("components"));
     }
 }

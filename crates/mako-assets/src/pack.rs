@@ -68,6 +68,9 @@ impl MinecraftDir {
         self.root().join("resourcepacks")
     }
 
+    /// The packs in the folder, in the order the file system lists them: the real client shows its
+    /// available packs in the order `File.listFiles` returns, which is the same `readdir` order
+    /// on Linux and macOS and the directory order on Windows.
     pub fn resource_packs(&self) -> Result<Vec<ResourcePack>> {
         let entries = match fs::read_dir(self.resource_pack_dir()) {
             Ok(entries) => entries,
@@ -88,7 +91,6 @@ impl MinecraftDir {
                 break;
             }
         }
-        packs.sort_by(|a, b| a.name.cmp(&b.name));
         Ok(packs)
     }
 }

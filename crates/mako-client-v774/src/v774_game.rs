@@ -310,6 +310,7 @@ impl Game {
             player.session.as_ref().map(|session| session.uuid.as_str()),
             &player.name,
         ));
+        let hud_colors = mods.config.hud_theme;
         let ui_style = mods.ui;
         let tag_style = mods.nametag.map(|tag| tag.style).unwrap_or_default();
         let mod_hud = ModHud::new(mods, Instant::now());
@@ -357,7 +358,11 @@ impl Game {
             freecam,
             local: LocalPlayer::new(),
             outgoing: Vec::new(),
-            hud: Hud::default(),
+            hud: {
+                let mut hud = Hud::default();
+                hud.set_colors(hud_colors);
+                hud
+            },
             chat: ChatOverlay::new(language),
             ctrl: false,
             shift: false,

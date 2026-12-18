@@ -66,7 +66,7 @@ pub fn areas(width: f32, height: f32) -> [Area; 6] {
             width: (width - 2.0 * inline).min(40.0 * rem),
             height: header,
         },
-        // The Settings menu: seven rows from the top of the body.
+        // The Settings menu: the menu rows from the top of the body.
         Area {
             x: 0.0,
             y: body_top,
@@ -94,23 +94,87 @@ pub fn areas(width: f32, height: f32) -> [Area; 6] {
     ]
 }
 
+/// The game's title screen in GUI units: a 1920 x 1080 window at its automatic GUI scale 4, as the Theme Studio's
+/// "In game" preview shows it (`ui/game_preview.slint`).
+pub const GAME_SIZE: (f32, f32) = (480.0, 270.0);
+
+/// Where the game's title screen puts its logo and its notes, as `Menu::title_layout` and `Menu::title_inks` in
+/// `crates/mako-client/src/menu.rs` work them out (account chip shown, modern buttons): the logo's area and
+/// the strip at the bottom.
+pub fn game_areas((width, height): (f32, f32)) -> [Area; 2] {
+    const LINE_HEIGHT: f32 = 1.5;
+    let top = 6.0 + 28.0 + 4.0;
+    let bottom = height - 12.0 - 24.0 - 8.0;
+    let room = bottom - top - (3.0 * 26.0 + 2.0 * 6.0);
+    let fitted = ((room - 16.0 - 8.0) / LINE_HEIGHT).min(26.0);
+    let logo_size = if fitted >= 8.0 { fitted } else { 0.0 };
+    let logo = if logo_size > 0.0 {
+        logo_size * LINE_HEIGHT + 16.0
+    } else {
+        0.0
+    };
+    let logo_top = top + ((room - logo) * 0.45).max(0.0);
+    [
+        Area {
+            x: width * 0.2,
+            y: logo_top,
+            width: width * 0.6,
+            height: (logo_size * LINE_HEIGHT).max(1.0),
+        },
+        Area {
+            x: 0.0,
+            y: height - 14.0,
+            width,
+            height: 14.0,
+        },
+    ]
+}
+
+/// The game's picks over the picture: the backing its light brand logo needs (`Shown::light_ink`) and the
+/// colour of its notes (`Shown::ink`).
+pub fn game_picks(grid: &Grid, custom: Option<u32>) -> (Pick, Pick) {
+    let (width, height) = GAME_SIZE;
+    let [logo, footer] = game_areas(GAME_SIZE);
+    // The game's light text (`launcher_look::LIGHT_TEXT`).
+    let light = Some(luminance_of(0xf5f8fc));
+    (
+        grid.pick_with(width, height, logo, light, 0.0),
+        grid.pick_with(width, height, footer, custom.map(luminance_of), 0.0),
+    )
+}
+
 thread_local! {
     /// The grid of the picture on the window. UI thread only.
     static SHOWN: RefCell<Option<(Grid, Option<u32>)>> = const { RefCell::new(None) };
+    /// The logical size of the launcher that last reported one (`ThemeArt.resized`): the window, or the Theme
+    /// Studio's preview, which is the launcher at its default size inside the studio's window.
+    static SIZE: std::cell::Cell<Option<(f32, f32)>> = const { std::cell::Cell::new(None) };
 }
 
 /// Sets the picture now on the window (`None`: no picture) and works out the text colours for the window's size.
 /// `custom` is the theme's own colour for text over the picture (`palette.picture_text`), if it has one.
 pub fn show(app: &AppWindow, grid: Option<Grid>, custom: Option<u32>) {
-    SHOWN.with(|shown| *shown.borrow_mut() = grid.map(|grid| (grid, custom)));
     let art = app.global::<ThemeArt>();
+    let (logo, footer) = grid
+        .as_ref()
+        .map(|grid| game_picks(grid, custom))
+        .map_or((0.0, (false, 0.0)), |(logo, footer)| {
+            (logo.scrim, (footer.dark, footer.scrim))
+        });
+    art.set_game_logo_scrim(logo);
+    art.set_game_footer_dark(footer.0);
+    art.set_game_footer_scrim(footer.1);
+    SHOWN.with(|shown| *shown.borrow_mut() = grid.map(|grid| (grid, custom)));
     art.set_custom_text(custom.is_some());
     if let Some(colour) = custom {
         let [_, r, g, b] = colour.to_be_bytes();
         art.set_custom_colour(slint::Color::from_rgb_u8(r, g, b));
     }
-    let size = app.window().size().to_logical(app.window().scale_factor());
-    update(app, size.width, size.height);
+    let (width, height) = SIZE.get().unwrap_or_else(|| {
+        let size = app.window().size().to_logical(app.window().scale_factor());
+        (size.width, size.height)
+    });
+    update(app, width, height);
 }
 
 /// Works out the text colours for a window of this logical size.
@@ -162,6 +226,7 @@ pub fn update(app: &AppWindow, width: f32, height: f32) {
 pub fn init(app: &AppWindow) {
     let window = app.as_weak();
     app.global::<ThemeArt>().on_resized(move |width, height| {
+        SIZE.set(Some((width, height)));
         if let Some(app) = window.upgrade() {
             update(&app, width, height);
         }
@@ -207,6 +272,27 @@ mod tests {
             assert!(!pick.dark);
             assert!(pick.scrim.abs() < f32::EPSILON);
         }
+    }
+
+    #[test]
+    fn the_game_preview_glows_the_logo_on_a_light_picture_only() {
+        // The layout numbers of the game's title screen at 480 x 270 (`Menu::title_layout`).
+        let [logo, footer] = game_areas(GAME_SIZE);
+        assert!((logo.y - 57.35).abs() < 0.01);
+        assert!((logo.height - 39.0).abs() < 0.01);
+        assert!((footer.y - 256.0).abs() < f32::EPSILON);
+        let pick = |rgb: [u8; 3]| {
+            let grid = super::grid(&picture(320, 180, |_, _| rgb), 0.0, WINDOW, false);
+            let Some(grid) = grid else { panic!("no grid") };
+            game_picks(&grid, None)
+        };
+        let (logo, footer) = pick([20, 30, 40]);
+        assert!(logo.scrim.abs() < f32::EPSILON);
+        assert!(!footer.dark);
+        let (logo, footer) = pick([250, 250, 250]);
+        assert!(logo.scrim > 0.1);
+        assert!(footer.dark);
+        assert!(footer.scrim.abs() < f32::EPSILON);
     }
 
     #[test]

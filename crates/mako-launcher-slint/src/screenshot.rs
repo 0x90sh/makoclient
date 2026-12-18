@@ -63,6 +63,58 @@ impl Press {
     }
 }
 
+/// A pointer step the screenshot mode takes after the keys: move to a place, or click there, in logical pixels.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Pointer {
+    Move(f32, f32),
+    Click(f32, f32),
+    /// Press and release on their own, to stop in the middle of a drag.
+    Press(f32, f32),
+    Release(f32, f32),
+}
+
+impl Pointer {
+    /// `move:X:Y` or `click:X:Y`.
+    pub fn from_name(name: &str) -> Option<Self> {
+        let mut parts = name.split(':');
+        let kind = parts.next()?;
+        let x: f32 = parts.next()?.parse().ok()?;
+        let y: f32 = parts.next()?.parse().ok()?;
+        if parts.next().is_some() {
+            return None;
+        }
+        match kind {
+            "move" => Some(Self::Move(x, y)),
+            "click" => Some(Self::Click(x, y)),
+            "press" => Some(Self::Press(x, y)),
+            "release" => Some(Self::Release(x, y)),
+            _ => None,
+        }
+    }
+
+    fn send(self, window: &MinimalSoftwareWindow) {
+        use slint::LogicalPosition;
+        use slint::platform::PointerEventButton;
+        let (Self::Move(x, y) | Self::Click(x, y) | Self::Press(x, y) | Self::Release(x, y)) = self;
+        let position = LogicalPosition::new(x, y);
+        let button = PointerEventButton::Left;
+        window.dispatch_event(WindowEvent::PointerMoved { position });
+        match self {
+            Self::Click(..) => {
+                window.dispatch_event(WindowEvent::PointerPressed { position, button });
+                window.dispatch_event(WindowEvent::PointerReleased { position, button });
+            }
+            Self::Press(..) => {
+                window.dispatch_event(WindowEvent::PointerPressed { position, button })
+            }
+            Self::Release(..) => {
+                window.dispatch_event(WindowEvent::PointerReleased { position, button })
+            }
+            Self::Move(..) => {}
+        }
+    }
+}
+
 /// Draws the page at `width` x `height` logical pixels and saves it. `scale` is the display scale, so the picture is
 /// `width * scale` by `height * scale` pixels, as on a desktop set to that scale.
 pub fn run(args: &crate::ScreenshotArgs) -> Result<()> {
@@ -75,6 +127,7 @@ pub fn run(args: &crate::ScreenshotArgs) -> Result<()> {
         scale,
         background,
         keys,
+        pointer,
     } = args;
     let (out, page, state, scale, background) = (
         out.as_path(),
@@ -107,9 +160,9 @@ pub fn run(args: &crate::ScreenshotArgs) -> Result<()> {
         crate::pages::show_picture(&app, path)?;
     }
     // The developer theme override also shows its pictures here, to check a theme's art and figures.
-    if let Some(loaded) = std::env::var_os("MAKO_LAUNCHER_THEME")
-        .and_then(|path| crate::theme_art::load(path.as_ref()))
-    {
+    if let Some(loaded) = std::env::var_os("MAKO_LAUNCHER_THEME").and_then(|path| {
+        crate::theme_art::load(path.as_ref(), &crate::theme_art::PictureCache::default())
+    }) {
         crate::theme_art::apply(&app, loaded);
     }
     window.dispatch_event(WindowEvent::ScaleFactorChanged {
@@ -127,7 +180,16 @@ pub fn run(args: &crate::ScreenshotArgs) -> Result<()> {
         slint::platform::update_timers_and_animations();
         slint::platform::update_timers_and_animations();
     }
+    for step in pointer {
+        step.send(&window);
+        slint::platform::update_timers_and_animations();
+        slint::platform::update_timers_and_animations();
+    }
     slint::platform::update_timers_and_animations();
+    // The Theme Studio's compare takes its Before picture once the window has its size.
+    if state.is_some_and(|state| state.ends_with("-compare")) {
+        crate::studio_compare::capture_for_screenshot(&app);
+    }
 
     let mut pixels = vec![Rgb8Pixel::default(); width as usize * height as usize];
     window.draw_if_needed(|renderer| {

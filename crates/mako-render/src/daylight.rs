@@ -49,6 +49,8 @@ pub struct SkyState {
     pub look: [f32; 3],
     pub fog_brightness: f32,
     pub eye_y: f32,
+    /// Height of the camera, which the dark void plane is measured from.
+    pub camera_y: f32,
     pub flat: bool,
     pub fog_start: f32,
     /// The 1.21 water fog: the biome's water fog colour and a denser fog than 1.8.9's.
@@ -69,6 +71,7 @@ impl Default for SkyState {
             look: [0.0, 0.0, -1.0],
             fog_brightness: 1.0,
             eye_y: 64.0,
+            camera_y: 65.62,
             flat: false,
             fog_start: FOG_START_FRACTION,
             modern_water_fog: false,
@@ -94,6 +97,7 @@ const WATER_BREATHING_FOG_SCALE: f32 = 0.3;
 const WATER_BREATHING_FOG_LIFT: f32 = 0.6;
 const VOID_FOG_FACTOR: f32 = 0.031_25;
 const FLAT_VOID_FOG_FACTOR: f32 = 1.0;
+const VANILLA_HORIZON: f32 = 63.0;
 const SUNRISE_FOG_MIN_CHUNKS: u32 = 4;
 const SKYLIGHT_SUBTRACT_MAX: f32 = 11.0;
 const EYE_FOG_CHASE: f32 = 0.1;
@@ -414,6 +418,9 @@ pub struct Environment {
     pub shape: FogShape,
     pub bodies_hidden: bool,
     pub fog_start: f32,
+    /// How far the dark void plane lies below the eye: the eye height above the horizon (63, 0 in a
+    /// superflat world), or 0 at and below it (the plane then stays 16 blocks down).
+    pub void_drop: f32,
 }
 
 impl Environment {
@@ -514,6 +521,7 @@ impl Environment {
             shape,
             bodies_hidden: hidden,
             fog_start: state.fog_start.clamp(FOG_START_FRACTION, 0.99),
+            void_drop: (state.camera_y - if state.flat { 0.0 } else { VANILLA_HORIZON }).max(0.0),
         }
     }
 
@@ -902,6 +910,24 @@ mod tests {
         let high = Environment::new(SkyState::default(), Some(4));
         assert_eq!(at(true).fog, high.fog);
         assert!(at(false).fog[2] < high.fog[2] * 0.02);
+    }
+
+    #[test]
+    fn the_void_plane_lies_at_the_horizon_height_below_the_camera() {
+        let drop = |camera_y, flat| {
+            Environment::new(
+                SkyState {
+                    camera_y,
+                    flat,
+                    ..SkyState::default()
+                },
+                Some(8),
+            )
+            .void_drop
+        };
+        assert!((drop(5.62, true) - 5.62).abs() < 1e-5);
+        assert!((drop(70.0, false) - 7.0).abs() < 1e-5);
+        assert_eq!(drop(40.0, false), 0.0);
     }
 
     #[test]

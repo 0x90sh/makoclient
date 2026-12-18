@@ -3989,14 +3989,15 @@ impl ModMenu {
                     .config
                     .theme_file()
                     .and_then(|name| Some(themes_dir(mods)?.join(name)));
-                self.studio_note = Some(match crate::theme_studio::open(applied.clone()) {
+                let opened = crate::theme_studio::open(applied.clone());
+                self.studio_note = Some(match &opened {
                     Ok(()) => "The Theme Studio opens in its own window. Saved themes show here by themselves."
                         .to_string(),
-                    Err(message) => message,
+                    Err(message) => message.clone(),
                 });
                 // Saving there picks the theme in the launcher, so it shows here too. An applied theme file stays:
-                // saved under its own name, it shows again by itself.
-                if applied.is_none() {
+                // saved under its own name, it shows again by itself. Only when the studio really opened.
+                if opened.is_ok() && applied.is_none() {
                     mods.config.launcher_theme = true;
                     mods.save();
                 }

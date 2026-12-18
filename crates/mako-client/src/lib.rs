@@ -92,6 +92,7 @@ mod tab_complete;
 mod table_books;
 mod teardown;
 mod telemetry;
+mod theme_particles;
 mod theme_studio;
 mod tile_view;
 mod tnt_timer;
@@ -293,6 +294,7 @@ pub fn run() -> Result<()> {
                 let (x, y) = v.split_once(',')?;
                 Some((x.parse().ok()?, y.parse().ok()?))
             }),
+            scroll: value("--scroll").and_then(|v| v.parse().ok()),
             skin: value("--skin").map(std::path::Path::new),
             cape: value("--cape").map(std::path::Path::new),
         };

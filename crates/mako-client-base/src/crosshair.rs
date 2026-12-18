@@ -80,7 +80,8 @@ impl Crosshair {
             3 => 0x55ffff,
             4 => 0xffff55,
             CUSTOM_COLOR => config.color(CUSTOM_CROSSHAIR, "custom_color") >> 8,
-            _ => 0xffffff,
+            // The default colour is the one a theme may replace; a colour the player picked is kept.
+            _ => config.hud_theme.crosshair.unwrap_or(0xffffff),
         };
         let number = |key, default| match config.value(CUSTOM_CROSSHAIR, key) {
             Some(SettingValue::Number(value)) => value,
@@ -98,10 +99,22 @@ impl Crosshair {
             thickness: number("thickness", 1.0),
             gap: number("gap", 1.0),
             dot,
-            outline: flag("outline").then(|| Outline {
-                color: tint("outline_color"),
-                width: number("outline_thickness", 0.5),
-            }),
+            outline: match (flag("outline"), config.hud_theme.crosshair_outline) {
+                (true, theme) => Some(Outline {
+                    color: match theme {
+                        Some(theme) if config.is_default(CUSTOM_CROSSHAIR, "outline_color") => {
+                            rgba(theme, opacity)
+                        }
+                        _ => tint("outline_color"),
+                    },
+                    width: number("outline_thickness", 0.5),
+                }),
+                (false, Some(theme)) => Some(Outline {
+                    color: rgba(theme, opacity),
+                    width: number("outline_thickness", 0.5),
+                }),
+                (false, None) => None,
+            },
             blend: flag("vanilla_blend"),
             scale: number("scale", 1.0),
             fixed_scale: flag("fixed_scale"),
@@ -348,6 +361,29 @@ mod tests {
         ModConfig::from_json(&format!(
             r#"{{"mods":{{"custom_crosshair":{{"settings":{settings}}}}}}}"#
         ))
+    }
+
+    #[test]
+    fn a_theme_colours_the_default_crosshair_only() {
+        let themed = |settings: &str| {
+            let mut config = config(settings).unwrap();
+            config.hud_theme = mako_mods::HudColors {
+                crosshair: Some(0x123456),
+                crosshair_outline: Some(0xabcdef),
+                ..Default::default()
+            };
+            Crosshair::from_config(&config)
+        };
+        let plain = themed("{}");
+        assert_eq!(plain.color(), rgba(0x123456, 1.0));
+        assert_eq!(plain.outline.map(|o| o.color), Some(rgba(0xabcdef, 1.0)));
+        // A colour the player picked stays; so does an outline the player turned on and coloured.
+        let own = themed(r#"{"color":"Red"}"#);
+        assert_eq!(own.color(), rgba(0xff5050, 1.0));
+        // Nothing from the theme: as before.
+        let vanilla = Crosshair::from_config(&config("{}").unwrap());
+        assert_eq!(vanilla.color(), rgba(0xffffff, 1.0));
+        assert!(vanilla.outline.is_none());
     }
 
     fn defaults() -> Crosshair {

@@ -38,8 +38,8 @@ use mako_render::{
     Boxes, Camera, Cape, CartTilt, CloudSettings, DayClock, Dimension, EntityMesh, FrameContent,
     HandArm, HeadItem, INVENTORY_MODEL_SCALE, LabelStyle, Lighting, MapCard, MapCardIcon,
     MeshQueue, MobInstance, MobKind, MobLook, OriginFrustum, PlayerInstance, PlayerPose, Renderer,
-    Shadows, SkyState, StandInstance, TerrainSettings, WeatherState, checker_atlas, mesh_sections,
-    name_tag_anchor, rgb, rgba,
+    Shadows, SkyState, StandInstance, TerrainSettings, WeatherState, checker_atlas,
+    mesh_sections_with, name_tag_anchor, rgb, rgba,
 };
 use mako_world::blocks::{RenderKind, block_def};
 use mako_world::entities::META_ALWAYS_NAME;
@@ -266,6 +266,15 @@ impl Drop for PackDownload {
     }
 }
 
+/// `MAKO_WINDOW_SIZE=854x480` opens the window at that size, so screenshots can be compared with
+/// the real client's frames pixel for pixel (see `tools/scene-shots-189.sh`).
+fn window_size_override() -> Option<(u32, u32)> {
+    let value = std::env::var("MAKO_WINDOW_SIZE").ok()?;
+    let (w, h) = value.split_once('x')?;
+    let (w, h): (u32, u32) = (w.parse().ok()?, h.parse().ok()?);
+    ((1..=8192).contains(&w) && (1..=8192).contains(&h)).then_some((w, h))
+}
+
 const MESH_BUDGET: std::time::Duration = std::time::Duration::from_millis(2);
 const DRAW_IN_ABOUT_TO_WAIT: bool = cfg!(windows);
 const LIMITER_SPIN: Duration = Duration::from_micros(1500);
@@ -407,8 +416,13 @@ pub struct App {
     wallpaper: crate::wallpaper::Loader,
     /// The theme chosen in the launcher, on the title screen and menus (`launcher_look.rs`).
     launcher_look: crate::launcher_look::Loader,
+    /// The system's colour scheme, once known (`WindowEvent::ThemeChanged` keeps it current); a launcher theme
+    /// with light and dark variants follows it.
+    system_dark: Option<bool>,
     /// The theme file applied in the game: its name and full path (`Config::theme_file`).
     theme_file_path: Option<(String, Option<std::path::PathBuf>)>,
+    /// The theme load whose in-game colours are in `mods.config.hud_theme` (`launcher_look` generation).
+    hud_theme_generation: u64,
     panorama_loaded: bool,
     fps: u32,
     fps_shown: u32,
@@ -1040,7 +1054,7 @@ fn pack_stack(local: &[ResourcePack], server: Option<&ResourcePack>) -> Vec<Reso
     local.iter().chain(server).cloned().collect()
 }
 
-fn pack_inventory() -> Vec<ResourcePack> {
+pub(crate) fn pack_inventory() -> Vec<ResourcePack> {
     match MinecraftDir::locate().and_then(|dir| dir.resource_packs()) {
         Ok(packs) => packs,
         Err(error) => {
@@ -1543,7 +1557,7 @@ impl App {
             item_icons: Arc::default(),
             menu: {
                 let mut menu = Menu::new(&options.name);
-                menu.set_direct_address(game_options.last_server.replace('_', ":"));
+                menu.set_direct_address(saved_address(&game_options.last_server));
                 menu.set_safe_mode_notice(crate::safe_mode::active());
                 if options.modern {
                     menu.set_version(mako_protocol::ProtocolVersion::V1_21_11);
@@ -1606,7 +1620,9 @@ impl App {
             screenshot_actions: ScreenshotActions::system(publish_endpoint),
             wallpaper: crate::wallpaper::Loader::default(),
             launcher_look: crate::launcher_look::Loader::default(),
+            system_dark: None,
             theme_file_path: None,
+            hud_theme_generation: 0,
             panorama_loaded: false,
             fps: 0,
             fps_shown: 0,
@@ -1731,6 +1747,7 @@ impl App {
                                 .frame_stats
                                 .as_ref()
                                 .and_then(|s| s.window)
+                                .or_else(window_size_override)
                                 .unwrap_or((1280, 720));
                             PhysicalSize::new(w, h)
                         }),
@@ -2211,6 +2228,7 @@ impl App {
         hud.set_lang(self.lang.clone());
         hud.set_chat_settings(ChatSettings::new(&self.game_options, self.mods.ui.chat));
         hud.local = self.sandbox.is_some();
+        hud.hud_theme = self.mods.config.hud_theme;
         hud
     }
 
@@ -2724,7 +2742,7 @@ impl App {
     fn menu_event(&mut self, event: MenuEvent, event_loop: &ActiveEventLoop) {
         match event {
             MenuEvent::Connect(target) => {
-                let last = self.menu.direct_address().replace(':', "_");
+                let last = self.menu.direct_address().to_string();
                 if self.game_options.last_server != last {
                     self.game_options.last_server = last;
                     self.save_options();
@@ -4163,7 +4181,8 @@ impl App {
             self.broken.sort_unstable_by_key(|p| (p.x, p.z, p.y));
             self.broken.dedup();
             if let Some(gfx) = &mut self.gfx {
-                for (pos, mesh) in mesh_sections(&self.world, &self.broken) {
+                let settings = gfx.renderer.world().terrain_settings();
+                for (pos, mesh) in mesh_sections_with(&self.world, &self.broken, settings) {
                     gfx.renderer.world_mut().update_section(pos, mesh);
                 }
             }
@@ -4300,7 +4319,7 @@ impl App {
             return 1.0;
         }
         let feet = self.own_position().map(|v| v.floor() as i32);
-        eye_fog_target(self.brightness_at(feet), u32::from(self.view_chunks()))
+        eye_fog_target(self.light_at(feet, false), u32::from(self.view_chunks()))
     }
 
     fn is_burning(&self) -> bool {
@@ -4393,11 +4412,14 @@ impl App {
         let gui = !self.hud.hidden;
         let vignette = if gui && self.game_options.fancy_graphics {
             let [x, y, z] = self.own_position();
-            let light = self.brightness_at([
-                x.floor() as i32,
-                vignette_probe_y(y).floor() as i32,
-                z.floor() as i32,
-            ]);
+            let light = self.light_at(
+                [
+                    x.floor() as i32,
+                    vignette_probe_y(y).floor() as i32,
+                    z.floor() as i32,
+                ],
+                false,
+            );
             self.vignette = vignette_step(self.vignette, light);
             Some(self.vignette)
         } else {
@@ -4450,20 +4472,25 @@ impl App {
         })
     }
 
-    fn brightness_at(&self, [x, y, z]: [i32; 3]) -> f32 {
+    fn brightness_at(&self, pos: [i32; 3]) -> f32 {
+        self.light_at(pos, true)
+    }
+
+    /// Light brightness at a block. The eye fog and the vignette follow it without the night-time sky light reduction: the real
+    /// client's fog stays at full strength under an open night sky.
+    fn light_at(&self, [x, y, z]: [i32; 3], night_dimmed: bool) -> f32 {
         use mako_render::daylight::{celestial_angle, light_brightness, skylight_subtracted};
         let (sky, block) = self.world.entity_light(x, y, z);
         let (sky, ambient) = match self.dimension {
             Dimension::Overworld => {
                 let look = crate::environment::Look::read(&self.mods);
                 let angle = celestial_angle(look.time(self.day.time()));
-                (
-                    sky.saturating_sub(skylight_subtracted(
-                        angle,
-                        look.weather(self.weather.view_combined()),
-                    )),
-                    0.0,
-                )
+                let dim = if night_dimmed {
+                    skylight_subtracted(angle, look.weather(self.weather.view_combined()))
+                } else {
+                    0
+                };
+                (sky.saturating_sub(dim), 0.0)
             }
             Dimension::Nether => (0, 0.1),
             Dimension::End => (0, 0.0),
@@ -4488,6 +4515,7 @@ impl App {
         let biome = self.world.biome_at(x, z);
         state.temperature = mako_render::biome_colors::temperature_at(biome, x, y, z);
         state.eye_y = self.own_position()[1] as f32;
+        state.camera_y = eye.y;
         state.fog_brightness = self.eye_fog.value();
         state.medium = eye_medium(&self.world, eye.to_array().map(f64::from));
         state.respiration = self
@@ -5249,7 +5277,11 @@ impl App {
                 }
                 self.hud.stats.open(requested, Instant::now());
                 if action == MenuAction::Achievements {
-                    self.hud.achievements = Default::default();
+                    let session_id = self.options.session.as_ref().map_or_else(
+                        || self.options.name.clone(),
+                        |session| session.uuid.replace('-', ""),
+                    );
+                    self.hud.achievements = mako_client_base::achievements::Map::new(&session_id);
                     self.open_screen(Screen::Achievements);
                 } else {
                     self.open_screen(Screen::Statistics);
@@ -8813,11 +8845,15 @@ impl App {
                 .theme_file_path
                 .as_ref()
                 .and_then(|(_, path)| path.as_deref());
+            let dark = *self
+                .system_dark
+                .get_or_insert_with(|| gfx.window.theme() != Some(winit::window::Theme::Light));
             let look_change = self.launcher_look.poll(crate::launcher_look::Want {
                 enabled: self.mods.config.launcher_theme || file.is_some(),
                 file,
                 size: gfx.renderer.size(),
                 blurred,
+                dark,
             });
             let themed = self.launcher_look.shown().is_some();
             let wanted = self
@@ -8853,6 +8889,16 @@ impl App {
                 None => {}
             }
             let look = self.launcher_look.shown().cloned();
+            // The theme's in-game colours are copied once per theme load, never looked up per frame.
+            if self.launcher_look.generation() != self.hud_theme_generation {
+                self.hud_theme_generation = self.launcher_look.generation();
+                let colors = look.as_ref().map(|shown| shown.hud).unwrap_or_default();
+                if self.mods.config.hud_theme != colors {
+                    self.mods.config.hud_theme = colors;
+                    self.mods.sync();
+                }
+                self.hud.hud_theme = colors;
+            }
             self.menu
                 .set_launcher_look(look.clone(), self.launcher_look.generation());
             self.mod_menu.set_launcher_look(look);
@@ -9887,6 +9933,9 @@ impl ApplicationHandler for App {
                 }
             }
             WindowEvent::ModifiersChanged(_) => {}
+            WindowEvent::ThemeChanged(theme) => {
+                self.system_dark = Some(theme == winit::window::Theme::Dark);
+            }
             WindowEvent::Focused(false) => self.focus_lost(),
             // Back from the launcher: its theme may have changed.
             WindowEvent::Focused(true) if !self.in_game => self.launcher_look.reload(),
@@ -12998,5 +13047,37 @@ pub(crate) fn skin_mesh_box(b: &peakstone_host::SkinBox) -> mako_render::skin_me
         min: [b.x, b.y, b.z],
         size: [b.width, b.height, b.depth],
         texel: [b.u as u8, b.v as u8],
+    }
+}
+
+/// The address saved as `lastServer`. The game writes it as typed, with the colon; older versions of this client
+/// wrote `host_port`, which is turned back into `host:port`.
+fn saved_address(saved: &str) -> String {
+    if !saved.contains(':')
+        && let Some((host, port)) = saved.rsplit_once('_')
+        && !port.is_empty()
+        && port.bytes().all(|b| b.is_ascii_digit())
+    {
+        return format!("{host}:{port}");
+    }
+    saved.to_string()
+}
+
+#[cfg(test)]
+mod saved_address_tests {
+    use super::saved_address;
+
+    #[test]
+    fn last_server_is_read_with_or_without_the_old_underscore() {
+        assert_eq!(
+            saved_address("Play.Example.com:25599"),
+            "Play.Example.com:25599"
+        );
+        assert_eq!(
+            saved_address("play.example.com_25566"),
+            "play.example.com:25566"
+        );
+        assert_eq!(saved_address("my_host"), "my_host");
+        assert_eq!(saved_address(""), "");
     }
 }

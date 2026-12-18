@@ -1,21 +1,64 @@
 import { Theme, UiSound } from "theme.slint";
 import { Pressable, FocusTrap } from "pressable.slint";
 
-/// "Changelog" on the Play page opens this dialog (the web launcher's build dialog).
+/// "Changelog" on the Play page opens this dialog (the web launcher's build dialog). A heading's `lead` is its kind
+/// ("Fix", "New"; empty for a topic such as "Game"); an entry's `lead` is its topic before a colon ("Riding").
 export struct NoteLine {
     text: string,
+    lead: string,
     heading: bool,
 }
 
-/// The notes come from this version's GitHub release (`src/pages/release_notes.rs`).
+/// One entry of the Play page's "What's new": its kind ("New", "Fix", "Faster", "Preview"), a few words and an
+/// optional short line.
+export struct Highlight {
+    kind: string,
+    preview: bool,
+    title: string,
+    detail: string,
+}
+
+/// The notes come from this version's GitHub release (`src/release_notes.rs`).
 export global ChangelogState {
     in-out property <bool> open;
+    in property <string> version;
+    /// When the release came out: "2 days ago"; empty when unknown.
+    in property <string> released;
     in property <[NoteLine]> notes;
-    /// The first entries, for the Play page's "What's new".
-    in property <[string]> highlights;
+    /// A few short entries, for the Play page's "What's new".
+    in property <[Highlight]> highlights;
+    /// The notes have loaded or failed to; until then "What's new" shows nothing.
+    in property <bool> loaded;
     /// Shown instead of the notes while they load or when there are none.
     in property <string> status: "Loading the notes…";
     callback open-releases();
+}
+
+/// The small tinted label of a change's kind. Cards and the changelog draw on `Theme.surface`; on a light surface
+/// the plain accent reads better than the bright one.
+export component KindTag inherits Rectangle {
+    in property <string> label;
+    in property <bool> quiet;
+    property <bool> light-surface: Theme.surface.to-hsv().value > 0.6 && Theme.surface.to-hsv().saturation < 0.4;
+    property <color> ink: root.quiet ? Theme.soft : root.light-surface ? Theme.accent : Theme.accent-bright;
+    width: tag-text.preferred-width + 0.875 * Theme.rem;
+    height: 1.25 * Theme.rem;
+    border-radius: 6px;
+    background: root.quiet ? Theme.a(Theme.text, 14) : Theme.a(Theme.accent, root.light-surface ? 26 : 46);
+    border-width: 1px;
+    border-color: root.quiet ? Theme.a(Theme.text, 20) : Theme.a(root.ink, 46);
+    accessible-role: text;
+    accessible-label: root.label;
+
+    tag-text := Text {
+        text: root.label;
+        color: root.ink;
+        font-size: 0.6875 * Theme.rem;
+        font-weight: Theme.semibold;
+        letter-spacing: 0.04 * Theme.rem;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
 }
 
 export component CloseButton inherits Rectangle {
@@ -191,15 +234,35 @@ export component ChangelogDialog inherits Rectangle {
                 Rectangle { height: 1.5 * Theme.rem; }
 
                 HorizontalLayout {
-                    height: 2.5 * Theme.rem;
+                    VerticalLayout {
+                        spacing: 0.125 * Theme.rem;
 
-                    Text {
-                        text: "Changelog · " + root.version;
-                        color: Theme.text;
-                        font-family: Theme.brand-font;
-                        font-size: 1.5 * Theme.rem;
-                        font-weight: Theme.semibold;
-                        vertical-alignment: center;
+                        Text {
+                            text: "Changelog";
+                            color: Theme.muted;
+                            font-size: 0.75 * Theme.rem;
+                            font-weight: Theme.semibold;
+                            letter-spacing: 0.06 * Theme.rem;
+                        }
+                        HorizontalLayout {
+                            alignment: start;
+                            spacing: 0.75 * Theme.rem;
+
+                            Text {
+                                text: ChangelogState.version != "" ? ChangelogState.version : root.version;
+                                color: Theme.text;
+                                font-family: Theme.brand-font;
+                                font-size: 1.75 * Theme.rem;
+                                font-weight: Theme.semibold;
+                                vertical-alignment: bottom;
+                            }
+                            if ChangelogState.released != "": Text {
+                                text: ChangelogState.released;
+                                color: Theme.muted;
+                                font-size: 0.875 * Theme.rem;
+                                vertical-alignment: bottom;
+                            }
+                        }
                     }
                     CloseButton {
                         clicked => { ChangelogState.open = false; }
@@ -224,33 +287,42 @@ export component ChangelogDialog inherits Rectangle {
                         width: parent.width;
                         spacing: 0.5 * Theme.rem;
 
-                        for note[index] in ChangelogState.notes: Rectangle {
-                            height: note-text.preferred-height + (note.heading && index > 0 ? 0.5 * Theme.rem : 0px);
+                        for note[index] in ChangelogState.notes: VerticalLayout {
+                            padding-top: note.heading && index > 0 ? 1.25 * Theme.rem : 0px;
+                            spacing: 0.125 * Theme.rem;
 
-                            if !note.heading: Rectangle {
-                                x: 2px;
-                                y: 0.62 * 0.9375 * Theme.rem + 2px;
-                                width: 6px;
-                                height: 6px;
-                                background: #5aa2ff59;
+                            // A section: its kind as a tag, or its topic as a small heading.
+                            if note.heading: HorizontalLayout {
+                                alignment: start;
+                                spacing: 0.5 * Theme.rem;
+                                padding-bottom: 0.25 * Theme.rem;
+
+                                if note.lead != "": KindTag {
+                                    label: note.lead;
+                                    quiet: note.lead == "Preview";
+                                }
+                                if note.text != "": Text {
+                                    text: note.text;
+                                    color: Theme.muted;
+                                    font-size: 0.8125 * Theme.rem;
+                                    font-weight: Theme.semibold;
+                                    vertical-alignment: center;
+                                }
                             }
-                            if !note.heading: Rectangle {
-                                x: 0;
-                                y: 0.62 * 0.9375 * Theme.rem;
-                                width: 6px;
-                                height: 6px;
-                                background: Theme.accent;
-                            }
-                            note-text := Text {
-                                x: note.heading ? 0px : 1.25 * Theme.rem;
-                                y: parent.height - self.height;
-                                width: parent.width - self.x;
-                                text: note.text;
-                                color: note.heading ? Theme.text : Theme.soft;
-                                font-size: note.heading ? 0.875 * Theme.rem : 0.9375 * Theme.rem;
-                                font-weight: note.heading ? Theme.semibold : Theme.regular;
+                            if !note.heading && note.lead != "": Text {
+                                text: note.lead;
+                                color: Theme.text;
+                                font-size: 0.9375 * Theme.rem;
+                                font-weight: Theme.semibold;
                                 wrap: word-wrap;
                             }
+                            if !note.heading: Text {
+                                text: note.text;
+                                color: note.lead != "" ? Theme.soft : Theme.text;
+                                font-size: 0.9375 * Theme.rem;
+                                wrap: word-wrap;
+                            }
+                            if !note.heading: Rectangle { height: 0.375 * Theme.rem; }
                         }
                     }
                 }

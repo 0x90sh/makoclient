@@ -31,7 +31,7 @@ impl Slider {
     fn range(self) -> (f32, f32, f32) {
         match self {
             Self::Fov => (30.0, 110.0, 1.0),
-            Self::RenderDistance => (2.0, 64.0, 1.0),
+            Self::RenderDistance => (2.0, MAX_VANILLA_RENDER_DISTANCE as f32, 1.0),
             Self::MaxFps => (10.0, UNLIMITED_FPS as f32, 10.0),
             Self::Mipmap => (0.0, 4.0, 1.0),
             Self::Gamma
@@ -694,9 +694,6 @@ impl GameOptions {
             Slider::Fov if self.fov == 70.0 => "FOV: Normal".into(),
             Slider::Fov if self.fov == 110.0 => "FOV: Quake Pro".into(),
             Slider::Fov => format!("FOV: {}", self.fov as i32),
-            Slider::RenderDistance if self.render_distance > MAX_VANILLA_RENDER_DISTANCE => {
-                format!("Render Distance: {} chunks (far)", self.render_distance)
-            }
             Slider::RenderDistance => format!("Render Distance: {} chunks", self.render_distance),
             Slider::MaxFps if self.max_fps >= UNLIMITED_FPS => "Max Framerate: Unlimited".into(),
             Slider::MaxFps => format!("Max Framerate: {} fps", self.max_fps),
@@ -1510,11 +1507,11 @@ mod tests {
     #[test]
     fn last_server_round_trips() {
         let options = GameOptions {
-            last_server: "play.example.com_25566".into(),
+            last_server: "play.example.com:25566".into(),
             ..GameOptions::default()
         };
         let text = options.to_text();
-        assert!(text.contains("lastServer:play.example.com_25566\n"));
+        assert!(text.contains("lastServer:play.example.com:25566\n"));
         assert_eq!(GameOptions::parse(&text).last_server, options.last_server);
         assert_eq!(GameOptions::parse("fov:80\n").last_server, "");
     }
@@ -1723,16 +1720,12 @@ mod tests {
             options.label(Slider::RenderDistance),
             "Render Distance: 12 chunks"
         );
-        assert_eq!(Slider::RenderDistance.normalize(12.0), 10.0 / 62.0);
+        assert_eq!(Slider::RenderDistance.normalize(12.0), 10.0 / 30.0);
         options.set(
             Slider::RenderDistance,
             Slider::RenderDistance.denormalize(1.0),
         );
-        assert_eq!(options.render_distance, 64);
-        assert_eq!(
-            options.label(Slider::RenderDistance),
-            "Render Distance: 64 chunks (far)"
-        );
+        assert_eq!(options.render_distance, 32);
         options.set(Slider::RenderDistance, 32.0);
         assert_eq!(
             options.label(Slider::RenderDistance),
