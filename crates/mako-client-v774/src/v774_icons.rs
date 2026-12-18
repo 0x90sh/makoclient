@@ -341,9 +341,23 @@ struct Patch {
     u: [f32; 3],
     v: [f32; 3],
     uv: [f32; 4],
+    /// Clockwise quarter turns of the texture on the face (the face's `rotation` / 90).
+    turns: u8,
     image: Image,
     tint: u32,
     shade: f32,
+}
+
+/// Where in the uv rectangle (0..1 on both axes) a face point `(s, t)` samples when the
+/// texture is turned clockwise by `turns` quarter turns. A turn swaps the axes, so it
+/// cannot be expressed by reordering the uv corners (that only mirrors).
+fn turn_st(turns: u8, s: f32, t: f32) -> (f32, f32) {
+    match turns % 4 {
+        1 => (t, 1.0 - s),
+        2 => (1.0 - s, 1.0 - t),
+        3 => (1.0 - t, s),
+        _ => (s, t),
+    }
 }
 
 fn fill_patch(canvas: &mut Canvas, depth: &mut [f32], patch: &Patch) {
@@ -378,8 +392,9 @@ fn fill_patch(canvas: &mut Canvas, depth: &mut [f32], patch: &Patch) {
             if z < depth[at] {
                 continue;
             }
-            let u = (patch.uv[0] + s * (patch.uv[2] - patch.uv[0])) / 16.0;
-            let v = (patch.uv[1] + t * (patch.uv[3] - patch.uv[1])) / 16.0;
+            let (ts, tt) = turn_st(patch.turns, s, t);
+            let u = (patch.uv[0] + ts * (patch.uv[2] - patch.uv[0])) / 16.0;
+            let v = (patch.uv[1] + tt * (patch.uv[3] - patch.uv[1])) / 16.0;
             let pixel = sample(&patch.image, u.clamp(0.0, 0.999), v.clamp(0.0, 0.999));
             if pixel[3] < 26 {
                 continue;
@@ -491,7 +506,7 @@ fn draw_elements(
             let Some(image) = load_texture(read, texture) else {
                 continue;
             };
-            let mut uv = face
+            let uv = face
                 .get("uv")
                 .and_then(Value::as_array)
                 .and_then(|values| {
@@ -503,16 +518,11 @@ fn draw_elements(
                     <[f32; 4]>::try_from(values).ok()
                 })
                 .unwrap_or_else(|| default_uv(name, from, to));
-            if let Some(turns) = face.get("rotation").and_then(Value::as_i64) {
-                // Rotating the face turns the texture rectangle the other way round it.
-                let [u1, v1, u2, v2] = uv;
-                uv = match turns.rem_euclid(360) {
-                    90 => [u1, v2, u2, v1],
-                    180 => [u2, v2, u1, v1],
-                    270 => [u2, v1, u1, v2],
-                    _ => uv,
-                };
-            }
+            // Face `rotation` turns the texture clockwise in steps of 90 degrees.
+            let turns = face
+                .get("rotation")
+                .and_then(Value::as_i64)
+                .map_or(0, |degrees| (degrees.rem_euclid(360) / 90) as u8);
             let tint = match face.get("tintindex").and_then(Value::as_u64) {
                 Some(index) => tints.get(index as usize).map_or(WHITE, tint_color),
                 None => WHITE,
@@ -544,6 +554,7 @@ fn draw_elements(
                 u: [sb[0] - sa[0], sb[1] - sa[1], sb[2] - sa[2]],
                 v: [sc[0] - sa[0], sc[1] - sa[1], sc[2] - sa[2]],
                 uv,
+                turns,
                 image,
                 tint,
                 shade,
@@ -881,6 +892,19 @@ mod tests {
     use std::rc::Rc;
 
     use super::*;
+
+    #[test]
+    fn face_rotation_turns_the_texture_instead_of_mirroring_it() {
+        // The texture's top-left corner lands top-right after 90, bottom-right after 180
+        // and bottom-left after 270 degrees clockwise.
+        assert_eq!(turn_st(1, 1.0, 0.0), (0.0, 0.0));
+        assert_eq!(turn_st(2, 1.0, 1.0), (0.0, 0.0));
+        assert_eq!(turn_st(3, 0.0, 1.0), (0.0, 0.0));
+        // A quarter turn swaps the axes: moving along the face's s moves along the texture's v.
+        assert_eq!(turn_st(1, 0.25, 0.0), (0.0, 0.75));
+        assert_eq!(turn_st(0, 0.25, 0.5), (0.25, 0.5));
+        assert_eq!(turn_st(4, 0.25, 0.5), (0.25, 0.5));
+    }
 
     fn png(width: u32, height: u32, rgba: [u8; 4]) -> Vec<u8> {
         let image = Image {
