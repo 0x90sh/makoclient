@@ -2,7 +2,7 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use glam::{IVec3, Vec3};
-use mako_assets::{BlockAtlas, MinecraftDir, banner_slot_origin, tile_banner_rect};
+use mako_assets::{BlockAtlas, MinecraftDir, UnicodeFont, banner_slot_origin, tile_banner_rect};
 use mako_render::tile_mesh::spawner_transform;
 use mako_render::{
     EntityMesh, MobInstance, MobLook, Renderer, StaticMesh, TileBuilder, TileVertex, mob_kind,
@@ -23,6 +23,7 @@ pub struct TileView {
     mesh: StaticMesh,
     dynamic: Vec<TileVertex>,
     version: Option<(u64, usize)>,
+    font: Option<(u32, bool)>,
     built_at: Option<(Instant, [f32; 3])>,
     drew_dynamic: bool,
     banners: WorldBanners,
@@ -37,6 +38,7 @@ impl Default for TileView {
             mesh: StaticMesh::default(),
             dynamic: Vec::new(),
             version: None,
+            font: None,
             built_at: None,
             drew_dynamic: false,
             banners: WorldBanners::default(),
@@ -133,12 +135,15 @@ impl TileView {
         renderer: &mut Renderer,
         partial: f32,
         (eye, origin): ([f32; 3], IVec3),
+        unicode: Option<&UnicodeFont>,
     ) {
         let Some(builder) = &self.builder else {
             return;
         };
         let ticks = self.started.elapsed().as_secs_f32() * 20.0;
         let version = (world.tiles.version(), world.tiles.len());
+        // Sign text follows the unicode font and the forced-unicode option, so a change of either rebuilds it.
+        let font = unicode.map(|u| (u.id(), u.forced()));
         let now = Instant::now();
         let beacon_due = self.mesh.beacons > 0
             && self
@@ -146,21 +151,30 @@ impl TileView {
                 .is_some_and(|(at, _)| now.duration_since(at) >= BEACON_INTERVAL);
         if needs_rebuild(
             self.built_at,
-            self.version != Some(version) || beacon_due,
+            self.version != Some(version) || self.font != font || beacon_due,
             now,
             eye,
         ) {
             let banners = &mut self.banners;
             banners.begin();
             let renderer_ref = &*renderer;
-            builder.build_static(world, &mut self.mesh, (eye, origin), |base, patterns| {
-                let spec = BannerSpec::placed(base, patterns);
-                banners.slot(spec.key(), |slot| {
-                    tile_banner_rect(slot)
-                        .zip(spec.compose(builder.sheet()))
-                        .is_some_and(|(rect, image)| renderer_ref.set_tile_region(rect, &image))
-                })
-            });
+            builder.build_static(
+                world,
+                &mut self.mesh,
+                (eye, origin),
+                (unicode, |rect, image| {
+                    renderer_ref.set_tile_region(rect, image)
+                }),
+                |base, patterns| {
+                    let spec = BannerSpec::placed(base, patterns);
+                    banners.slot(spec.key(), |slot| {
+                        tile_banner_rect(slot)
+                            .zip(spec.compose(builder.sheet()))
+                            .is_some_and(|(rect, image)| renderer_ref.set_tile_region(rect, &image))
+                    })
+                },
+            );
+            self.font = font;
             renderer.set_tiles_static(&self.mesh.opaque, &self.mesh.beams, self.mesh.origin);
             self.version = Some(version);
             self.built_at = Some((now, eye));

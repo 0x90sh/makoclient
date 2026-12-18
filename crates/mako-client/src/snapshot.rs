@@ -4098,6 +4098,7 @@ pub fn run(path: &Path, width: u32, height: u32, scene: &Scene) -> Result<()> {
             &mut renderer,
             0.5,
             (camera.position.to_array(), glam::IVec3::ZERO),
+            font.unicode().map(|u| &**u),
         );
         let reader = camera.position.to_array();
         let start = std::time::Instant::now();
