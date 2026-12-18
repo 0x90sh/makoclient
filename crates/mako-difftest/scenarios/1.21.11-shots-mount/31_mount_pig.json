@@ -29,7 +29,7 @@
   "y": 4.0,
   "z": 0.5,
   "saddled": true,
-  "tamed": true,
+  "tamed": false,
   "type": "mob"
  },
  "steps": [
