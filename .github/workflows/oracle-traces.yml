@@ -33,6 +33,10 @@ on:
         required: false
         default: ''
         type: string
+      hardcore:
+        description: Create the world as hardcore (hard difficulty), for the hardcore heart sprites
+        type: boolean
+        default: false
       chat_items:
         description: Also record the probe fixtures (chat-show-item.json, tooltips-189.json, render-range-189.json)
         type: boolean
@@ -66,6 +70,7 @@ jobs:
           PACKS: ${{ inputs.packs }}
           PACK_SERVER: ${{ inputs.pack_server }}
           ORACLE: ${{ inputs.oracle }}
+          HARDCORE: ${{ inputs.hardcore }}
         run: |
           set -o pipefail
           case "$ORACLE" in
@@ -104,6 +109,9 @@ jobs:
           if [ "$CHAT_ITEMS" = "true" ]; then extra+=("-PchatItemOut=$out"); fi
           if [ "$SHOTS" = "true" ]; then
             extra+=("-PoracleShots=true")
+          fi
+          if [ "$HARDCORE" = "true" ]; then
+            extra+=("-PoracleHardcore=true")
           fi
           if [ -n "$BIOME" ]; then
             case "$BIOME" in

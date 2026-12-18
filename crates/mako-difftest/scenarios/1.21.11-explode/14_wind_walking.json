@@ -1,0 +1,56 @@
+{
+ "name": "wind_walking",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "settle": 20,
+ "blocks": [
+  {
+   "from": [
+    -16,
+    3,
+    -16
+   ],
+   "to": [
+    16,
+    3,
+    60
+   ],
+   "state": "minecraft:obsidian"
+  }
+ ],
+ "events": [
+  {
+   "tick": 10,
+   "commands": [
+    "summon minecraft:wind_charge 0.5 3.4 2.5 {Motion:[0.0,-0.5,0.0]}"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 5,
+   "keys": ""
+  },
+  {
+   "ticks": 40,
+   "keys": "W"
+  }
+ ],
+ "effects": [
+  {
+   "effect": "minecraft:resistance",
+   "amplifier": 4,
+   "duration": 100000
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=minecraft:tnt]",
+  "kill @e[type=minecraft:wind_charge]",
+  "kill @e[type=minecraft:item]"
+ ]
+}

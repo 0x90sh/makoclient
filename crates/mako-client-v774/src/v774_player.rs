@@ -775,6 +775,12 @@ impl LocalPlayer {
         self.hardcore = hardcore;
     }
 
+    /// The shot harness's hosted world is never hardcore; its hardcore scenarios turn it on.
+    #[cfg(feature = "dev")]
+    pub fn set_hardcore(&mut self, hardcore: bool) {
+        self.hardcore = hardcore;
+    }
+
     pub fn entity_id(&self) -> i32 {
         self.entity_id
     }
@@ -965,6 +971,16 @@ impl LocalPlayer {
     pub fn apply_velocity(&mut self, entity_id: i32, velocity: [f64; 3]) {
         if entity_id == self.entity_id {
             self.player.velocity = velocity;
+        }
+    }
+
+    /// An explosion near the player: its knockback is added to the player's motion
+    /// (`1.21.11-explode`, the Explode packet's player knockback).
+    pub fn apply_explosion(&mut self, knockback: Option<[f64; 3]>) {
+        if let Some(push) = knockback {
+            for (velocity, add) in self.player.velocity.iter_mut().zip(push) {
+                *velocity += add;
+            }
         }
     }
 
@@ -3514,6 +3530,16 @@ mod tests {
             panic!("expected exactly one use-item packet");
         };
         assert_eq!(use_item.pitch, -90.0);
+    }
+
+    #[test]
+    fn explosion_knockback_is_added_to_the_motion() {
+        let (mut local, _) = joined();
+        local.player.velocity = [0.1, -0.0784, 0.0];
+        local.apply_explosion(None);
+        assert_eq!(local.player.velocity, [0.1, -0.0784, 0.0]);
+        local.apply_explosion(Some([0.25, 0.5, -0.5]));
+        assert_eq!(local.player.velocity, [0.1 + 0.25, -0.0784 + 0.5, -0.5]);
     }
 
     #[test]

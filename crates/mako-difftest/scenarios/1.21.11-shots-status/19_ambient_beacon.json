@@ -1,0 +1,95 @@
+{
+ "name": "ambient_effect",
+ "start": {
+  "x": 60.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 10.0
+ },
+ "blocks": [
+  {
+   "from": [
+    54,
+    3,
+    -6
+   ],
+   "to": [
+    66,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    62,
+    3,
+    2
+   ],
+   "to": [
+    64,
+    3,
+    4
+   ],
+   "state": "minecraft:iron_block"
+  },
+  {
+   "from": [
+    63,
+    4,
+    3
+   ],
+   "to": [
+    63,
+    4,
+    3
+   ],
+   "state": "minecraft:beacon"
+  }
+ ],
+ "cleanup": [
+  "effect clear @p"
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "data merge block 63 4 3 {primary_effect:\"minecraft:speed\"}"
+   ]
+  },
+  {
+   "tick": 335,
+   "commands": [
+    "setblock 63 4 3 minecraft:air"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 250,
+   "keys": "",
+   "screenshot": "ambient-a"
+  },
+  {
+   "ticks": 80,
+   "keys": "",
+   "screenshot": "ambient-b"
+  },
+  {
+   "ticks": 70,
+   "keys": "",
+   "screenshot": "ambient-c"
+  },
+  {
+   "ticks": 15,
+   "keys": "",
+   "screenshot": "ambient-d"
+  },
+  {
+   "ticks": 40,
+   "keys": "",
+   "screenshot": "ambient-e"
+  }
+ ]
+}

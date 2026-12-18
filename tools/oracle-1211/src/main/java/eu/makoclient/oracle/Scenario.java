@@ -222,6 +222,10 @@ final class Scenario {
 		boolean saddled;
 		/** Horses only: tamed, so a saddled horse takes the rider's keys. */
 		boolean tamed;
+		/** Base value of the movement speed attribute, when it should not be the default. */
+		Double speed;
+		/** Base value of the jump strength attribute, when it should not be the default. */
+		Double jump;
 	}
 
 	static final class Target {

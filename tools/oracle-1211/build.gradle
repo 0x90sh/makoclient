@@ -31,6 +31,10 @@ loom {
 				vmArg "-Dmako.oracle.packserver=${project.oraclePackServer}"
 				vmArg "-Dmako.oracle.packscenarios=${project.oraclePackScenarios}"
 			}
+			if (project.hasProperty("oracleHardcore")) {
+				// A hardcore world (hard difficulty), for the hardcore heart sprites.
+				vmArg "-Dmako.oracle.hardcore=${project.oracleHardcore}"
+			}
 			if (project.hasProperty("oracleShots")) {
 				// Screenshot runs use a fixed window size so frames match the Mako side pixel for pixel.
 				vmArg "-Dmako.oracle.shots=${project.oracleShots}"
