@@ -1,0 +1,67 @@
+{
+ "name": "slime_landing",
+ "start": {
+  "x": 0.5,
+  "y": 16,
+  "z": 0.5,
+  "yaw": 0,
+  "pitch": 0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -6
+   ],
+   "to": [
+    8,
+    3,
+    60
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -3,
+    15,
+    -3
+   ],
+   "to": [
+    3,
+    15,
+    2
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -3,
+    3,
+    3
+   ],
+   "to": [
+    3,
+    3,
+    10
+   ],
+   "state": "minecraft:slime_block"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 10,
+   "keys": ""
+  },
+  {
+   "ticks": 40,
+   "keys": "W"
+  },
+  {
+   "ticks": 100,
+   "keys": ""
+  }
+ ],
+ "fall": true,
+ "combat": true
+}

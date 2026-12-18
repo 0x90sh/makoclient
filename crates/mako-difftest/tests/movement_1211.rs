@@ -3,15 +3,18 @@ use std::error::Error;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use mako_integrated_server::v774::{HURT_MOTION, Vitals, fall_damage_scale, resets_fall};
 use mako_physics_v774::{
     Aabb, BlockKind, BlockPhysics, CollisionWorld, EntityUse, FluidState, Input, InteractionPacket,
     Interactor, ItemCooldowns, ItemUser, MAIN_HAND, MovePacket, OFF_HAND, PickTarget, Player, Pose,
     Pusher, SentState, SpinTarget, StairShape, TRIDENT_MIN_HOLD_TICKS, TickOutput, UseAction,
     UseContext, UseEffects, UseKey, attack_knocks_back, entity_hit_point, movement_flags,
-    pick_entity, raycast_pick_block, shield_blocks, view_vector,
+    pick_entity, raycast_pick_block, shield_blocks, sprint_change, view_vector,
 };
 use mako_protocol::Packet;
-use mako_protocol::v774::entities::serverbound::Interact;
+use mako_protocol::v774::entities::serverbound::{
+    COMMAND_START_SPRINTING, COMMAND_STOP_SPRINTING, Interact, PlayerCommand,
+};
 use serde_json::Value;
 
 type Result<T = ()> = std::result::Result<T, Box<dyn Error>>;
@@ -24,7 +27,7 @@ const TRACE_HINT: &str = "record it with tools/oracle-1211 (see docs/17-minecraf
 /// delay, off hand, blocked and unblocked hits, axe cooldown), right clicks on entities, and
 /// entity pushing, elytra gliding with firework rockets, Riptide tridents, and swimming and
 /// crawling.
-const SETS: [&str; 18] = [
+const SETS: [&str; 21] = [
     "1.21.11",
     "1.21.11-combat",
     "1.21.11-use",
@@ -43,6 +46,9 @@ const SETS: [&str; 18] = [
     "1.21.11-poses",
     "1.21.11-climb",
     "1.21.11-stairs",
+    "1.21.11-terrain",
+    "1.21.11-fall",
+    "1.21.11-commands",
 ];
 
 /// Ticks a shield needs to be held before it blocks (`blocks_attacks` block delay 0.25 s).
@@ -129,6 +135,26 @@ fn physics_of(state: &str) -> Result<BlockPhysics> {
             },
             ..BlockPhysics::SOLID
         },
+        "hay_block" => BlockPhysics::SOLID,
+        "snow" => kind(BlockKind::SnowLayer(
+            prop("layers").ok_or("snow layers")?.parse()?,
+        )),
+        "oak_fence" => {
+            let joined = |key: &str, bit: u8| if prop(key) == Some("true") { bit } else { 0 };
+            let arms =
+                joined("north", 1) | joined("east", 2) | joined("south", 4) | joined("west", 8);
+            solid(
+                if arms == 0 {
+                    BlockKind::Fence
+                } else {
+                    BlockKind::FenceArms(arms)
+                },
+                0.6,
+                1.0,
+                1.0,
+            )
+        }
+        "cobblestone_wall" => solid(BlockKind::Wall, 0.6, 1.0, 1.0),
         "stone_stairs" => BlockPhysics {
             kind: BlockKind::Stairs(
                 StairShape::from_properties(
@@ -145,6 +171,7 @@ fn physics_of(state: &str) -> Result<BlockPhysics> {
 }
 
 struct GridWorld {
+    names: HashMap<(i32, i32, i32), String>,
     blocks: HashMap<(i32, i32, i32), BlockPhysics>,
     fluids: HashMap<(i32, i32, i32), FluidState>,
 }
@@ -172,6 +199,7 @@ fn fluid_of(state: &str) -> FluidState {
 impl GridWorld {
     fn from_scenario(scenario: &Value) -> Result<Self> {
         let mut blocks = HashMap::new();
+        let mut names = HashMap::new();
         let mut fluids = HashMap::new();
         for b in scenario["blocks"].as_array().ok_or("blocks")? {
             let corner = |key: &str| -> Result<[i32; 3]> {
@@ -181,16 +209,34 @@ impl GridWorld {
             let (from, to) = (corner("from")?, corner("to")?);
             let physics = physics_of(b["state"].as_str().ok_or("state")?)?;
             let fluid = fluid_of(b["state"].as_str().ok_or("state")?);
+            let name = b["state"]
+                .as_str()
+                .and_then(|state| state.split('[').next())
+                .ok_or("state")?;
             for x in from[0].min(to[0])..=from[0].max(to[0]) {
                 for y in from[1].min(to[1])..=from[1].max(to[1]) {
                     for z in from[2].min(to[2])..=from[2].max(to[2]) {
                         blocks.insert((x, y, z), physics);
+                        names.insert((x, y, z), name.to_string());
                         fluids.insert((x, y, z), fluid);
                     }
                 }
             }
         }
-        Ok(Self { blocks, fluids })
+        Ok(Self {
+            names,
+            blocks,
+            fluids,
+        })
+    }
+}
+
+impl GridWorld {
+    /// The block name (no properties) in a cell, `minecraft:air` where nothing was placed.
+    fn name_at(&self, x: i32, y: i32, z: i32) -> &str {
+        self.names
+            .get(&(x, y, z))
+            .map_or("minecraft:air", String::as_str)
     }
 }
 
@@ -279,13 +325,32 @@ fn pose_name(pose: Pose) -> &'static str {
     }
 }
 
-fn rust_packets(out: &TickOutput) -> Vec<String> {
+fn rust_packets(out: &TickOutput, sprint: Option<bool>, wire: bool) -> Result<Vec<String>> {
     let mut list = Vec::new();
     if out.start_gliding {
         list.push("start_fall_flying".to_string());
     }
     if let Some(input) = out.input_packet {
         list.push(format!("input {}", input.inputs));
+    }
+    if let Some(start) = sprint {
+        let packet = PlayerCommand {
+            entity_id: 1,
+            action: if start {
+                COMMAND_START_SPRINTING
+            } else {
+                COMMAND_STOP_SPRINTING
+            },
+            jump_boost: 0,
+        };
+        let mut body = Vec::new();
+        packet.encode_body(&mut body)?;
+        let hex: String = body.iter().map(|b| format!("{b:02x}")).collect();
+        list.push(format!(
+            "{}_sprinting {}",
+            if start { "start" } else { "stop" },
+            if wire { skip_var_int(&hex)? } else { "" }
+        ));
     }
     match out.move_packet {
         Some(MovePacket::Pos(p)) => list.push(format!(
@@ -313,7 +378,7 @@ fn rust_packets(out: &TickOutput) -> Vec<String> {
         Some(MovePacket::StatusOnly(p)) => list.push(format!("ground {}", p.flags)),
         None => {}
     }
-    list
+    Ok(list)
 }
 
 fn java_packets(expected: &Value, exact_use: bool) -> Result<Vec<String>> {
@@ -363,6 +428,22 @@ fn java_packets(expected: &Value, exact_use: bool) -> Result<Vec<String>> {
             "action" if p["action"].as_str() == Some("START_FALL_FLYING") => {
                 list.push("start_fall_flying".to_string())
             }
+            "action"
+                if matches!(
+                    p["action"].as_str(),
+                    Some("START_SPRINTING" | "STOP_SPRINTING")
+                ) =>
+            {
+                let start = p["action"].as_str() == Some("START_SPRINTING");
+                let body = match p["wire"].as_str() {
+                    Some(wire) => skip_var_int(wire)?,
+                    None => "",
+                };
+                list.push(format!(
+                    "{}_sprinting {body}",
+                    if start { "start" } else { "stop" }
+                ))
+            }
             "swing" => list.push("swing".to_string()),
             "held_item" => list.push("held_item".to_string()),
             "use" if exact_use => {
@@ -411,6 +492,7 @@ fn compare_tick(
     out: &TickOutput,
     input: Input,
     combat: &Combat,
+    sprint: Option<bool>,
     expected: &Value,
 ) -> Result<Vec<String>> {
     let mut diffs = Vec::new();
@@ -524,7 +606,11 @@ fn compare_tick(
         ));
     }
     let mut ours = combat.sent.clone();
-    ours.extend(rust_packets(out));
+    let wired = expected["packets"].as_array().is_some_and(|list| {
+        list.iter()
+            .any(|p| p["type"] == "action" && p.get("wire").is_some())
+    });
+    ours.extend(rust_packets(out, sprint, wired)?);
     let theirs = java_packets(expected, combat.exact_use)?;
     if ours != theirs {
         diffs.push(format!("packets: ours {ours:?} vs vanilla {theirs:?}"));
@@ -1162,6 +1248,117 @@ impl Combat {
     }
 }
 
+/// The server's half of a fall: the vitals (fall distance, damage, scale of the block landed
+/// on) fed with the movement packets the client sends, checked against the health the real
+/// client saw and the motion packet the real server sent after the damage.
+struct FallHandOff {
+    vitals: Vitals,
+    last: [f64; 3],
+    health: Option<f32>,
+    /// The damage the last tick's packet caused; the real client sees it one tick later.
+    pending: Option<(f32, u32)>,
+}
+
+fn health_of(v: &Value) -> Result<f32> {
+    match v.as_f64() {
+        Some(health) => Ok(health as f32),
+        None => Ok(f32::from_bits(hex32(v)?)),
+    }
+}
+
+impl FallHandOff {
+    fn new(initial: &Value) -> Result<Self> {
+        Ok(Self {
+            vitals: Vitals::new(),
+            last: [
+                f64::from_bits(hex64(&initial["x"])?),
+                f64::from_bits(hex64(&initial["y"])?),
+                f64::from_bits(hex64(&initial["z"])?),
+            ],
+            health: None,
+            pending: None,
+        })
+    }
+
+    /// Before the tick: the health the real client has now must be the health we took off, and
+    /// the server's motion packet must be the one our server sends after a damage. The real
+    /// server answers a landing packet one or two client ticks later (its tick is not in step
+    /// with the client's), so a damage of ours may wait one tick.
+    fn check(&mut self, want: &Value) -> Result<Option<String>> {
+        let now = health_of(&want["health"])?;
+        let motion = want.get("motion_after_packet").and_then(Value::as_array);
+        let mut problem = None;
+        if let Some(before) = self.health {
+            let lost = before - now;
+            if lost > 1.0e-3 {
+                match self.pending.take() {
+                    Some((damage, _)) if (lost - damage).abs() <= 1.0e-3 => match motion {
+                        // Only the horizontal motion is the server's to set: the vertical part
+                        // is whatever its own player step left, and means nothing standing.
+                        Some(motion) => {
+                            for axis in [0, 2] {
+                                if f64::from_bits(hex64(&motion[axis])?) != HURT_MOTION[axis] {
+                                    problem = Some(format!(
+                                        "motion packet axis {axis}: ours {} vs vanilla {}",
+                                        HURT_MOTION[axis], motion[axis]
+                                    ));
+                                }
+                            }
+                        }
+                        None => {
+                            problem = Some("vanilla sent no motion packet after the damage".into())
+                        }
+                    },
+                    Some((damage, _)) => {
+                        problem = Some(format!("damage: ours {damage} vs vanilla {lost}"));
+                    }
+                    None => problem = Some(format!("vanilla lost {lost} hp, ours none")),
+                }
+            } else if let Some((damage, age)) = self.pending {
+                if age >= 2 {
+                    problem = Some(format!("ours lost {damage} hp, vanilla none"));
+                } else {
+                    self.pending = Some((damage, age + 1));
+                }
+            } else if motion.is_some() {
+                problem = Some("vanilla sent a motion packet, ours none".into());
+            }
+        }
+        self.health = Some(now);
+        Ok(problem)
+    }
+
+    /// After the tick: what the server does with the movement packet.
+    fn after_tick(&mut self, world: &GridWorld, out: &TickOutput) {
+        let (to, flags) = match out.move_packet {
+            Some(MovePacket::Pos(p)) => ([p.x, p.y, p.z], p.flags),
+            Some(MovePacket::PosRot(p)) => ([p.x, p.y, p.z], p.flags),
+            Some(MovePacket::Rot(p)) => (self.last, p.flags),
+            Some(MovePacket::StatusOnly(p)) => (self.last, p.flags),
+            None => return,
+        };
+        let cell = |dy: f64| {
+            (
+                to[0].floor() as i32,
+                (to[1] + dy).floor() as i32,
+                to[2].floor() as i32,
+            )
+        };
+        let (x, y, z) = cell(0.0);
+        let resets = resets_fall(world.name_at(x, y, z));
+        let (x, y, z) = cell(-0.2);
+        let scale = fall_damage_scale(world.name_at(x, y, z));
+        let before = self.vitals.health;
+        let change = self
+            .vitals
+            .on_move_scaled(self.last, to, flags & 1 != 0, resets, scale);
+        if change.damaged {
+            self.pending = Some((before - self.vitals.health, 0));
+        }
+        self.last = to;
+    }
+}
+
 fn replay(path: &Path, set: &str) -> Result<Vec<String>> {
     let scenario: Value = serde_json::from_str(&fs::read_to_string(path)?)?;
     let name = scenario["name"].as_str().ok_or("name")?;
@@ -1202,6 +1399,10 @@ fn replay(path: &Path, set: &str) -> Result<Vec<String>> {
         })
         .collect();
     let mut was_gliding = false;
+    let mut sent_sprinting = false;
+    let mut hand_off = (set == "1.21.11-fall")
+        .then(|| FallHandOff::new(initial))
+        .transpose()?;
     let abilities_event = scenario["events"]
         .as_array()
         .into_iter()
@@ -1226,6 +1427,11 @@ fn replay(path: &Path, set: &str) -> Result<Vec<String>> {
                     f64::from_bits(hex64(&motion[1])?),
                     f64::from_bits(hex64(&motion[2])?),
                 ];
+            }
+            if let Some(hand_off) = hand_off.as_mut()
+                && let Some(problem) = hand_off.check(want)?
+            {
+                return Ok(vec![format!("{name} tick {tick}: {problem}")]);
             }
             let cooling_now = want["cooldown"].as_bool().unwrap_or(false);
             if cooling_now && !cooling {
@@ -1275,6 +1481,9 @@ fn replay(path: &Path, set: &str) -> Result<Vec<String>> {
             input.using_item = combat.user.is_using();
             let pushing = pushers(&scenario, tick)?;
             let out = player.tick_pushed(input, &world, &pushing, &spin_targets);
+            if let Some(hand_off) = hand_off.as_mut() {
+                hand_off.after_tick(&world, &out);
+            }
             for _ in 0..want["rockets"].as_i64().unwrap_or(0) {
                 player.apply_rocket_boost();
             }
@@ -1290,7 +1499,8 @@ fn replay(path: &Path, set: &str) -> Result<Vec<String>> {
             if Some(tick) == attack_tick {
                 block_check = Some((combat.user.blocking(), player.position, player.yaw));
             }
-            let diffs = compare_tick(&player, &out, step.input, &combat, want)?;
+            let sprint = sprint_change(&mut sent_sprinting, player.sprinting);
+            let diffs = compare_tick(&player, &out, step.input, &combat, sprint, want)?;
             if let Some(first) = diffs.first() {
                 return Ok(vec![format!("{name} tick {tick}: {first}")]);
             }

@@ -31,10 +31,22 @@ pub enum BlockKind {
     LadderWest,
     SlabBottom,
     SlabTop,
+    /// A fence post with no neighbour; its arms are in `FenceArms`.
     Fence,
+    /// A fence that joins its neighbours: bit 0 north, 1 east, 2 south, 3 west.
+    FenceArms(u8),
     Wall,
+    /// A snow layer with this many layers (1 to 8); it is `layers - 1` eighths tall.
+    SnowLayer(u8),
     Stairs(StairShape),
     Passable,
+}
+
+impl BlockKind {
+    /// A fence (with or without arms) or a wall: 1.5 blocks tall, so it holds a player up.
+    pub fn is_fence_or_wall(self) -> bool {
+        matches!(self, Self::Fence | Self::FenceArms(_) | Self::Wall)
+    }
 }
 
 /// How a stair block is cut: which way it rises, whether it hangs from the top of the
@@ -469,10 +481,38 @@ pub fn classify_block(registry: &BlockRegistry, state: BlockState) -> BlockPhysi
                 ..BlockPhysics::SOLID
             }
         }
-        _ if short.ends_with("_fence") || short == "nether_brick_fence" => BlockPhysics {
-            kind: BlockKind::Fence,
-            ..BlockPhysics::SOLID
-        },
+        _ if short.ends_with("_fence") || short == "nether_brick_fence" => {
+            let info = registry.state(state);
+            let joined = |key: &str, bit: u8| {
+                if info.and_then(|info| prop_value(info, key)) == Some("true") {
+                    bit
+                } else {
+                    0
+                }
+            };
+            let arms =
+                joined("north", 1) | joined("east", 2) | joined("south", 4) | joined("west", 8);
+            BlockPhysics {
+                kind: if arms == 0 {
+                    BlockKind::Fence
+                } else {
+                    BlockKind::FenceArms(arms)
+                },
+                ..BlockPhysics::SOLID
+            }
+        }
+        "snow" => {
+            let layers = registry
+                .state(state)
+                .and_then(|info| prop_value(info, "layers"))
+                .and_then(|layers| layers.parse::<u8>().ok())
+                .unwrap_or(1)
+                .clamp(1, 8);
+            BlockPhysics {
+                kind: BlockKind::SnowLayer(layers),
+                ..BlockPhysics::SOLID
+            }
+        }
         _ if short.ends_with("_wall") => BlockPhysics {
             kind: BlockKind::Wall,
             ..BlockPhysics::SOLID
@@ -595,7 +635,7 @@ pub fn push_block_boxes(physics: BlockPhysics, x: i32, y: i32, z: i32, out: &mut
         BlockKind::SlabBottom => out.push(Aabb::new(bx, by, bz, bx + 1.0, by + 0.5, bz + 1.0)),
         BlockKind::SlabTop => out.push(Aabb::new(bx, by + 0.5, bz, bx + 1.0, by + 1.0, bz + 1.0)),
         BlockKind::Stairs(shape) => push_stair_boxes(shape, bx, by, bz, out),
-        BlockKind::Fence | BlockKind::Wall => out.push(Aabb::new(
+        BlockKind::Wall => out.push(Aabb::new(
             bx + 0.25,
             by,
             bz + 0.25,
@@ -603,6 +643,78 @@ pub fn push_block_boxes(physics: BlockPhysics, x: i32, y: i32, z: i32, out: &mut
             by + 1.5,
             bz + 0.75,
         )),
+        // A fence post is 4 pixels wide and 1.5 blocks tall; the arms are as wide as the post.
+        BlockKind::Fence => out.push(Aabb::new(
+            bx + 0.375,
+            by,
+            bz + 0.375,
+            bx + 0.625,
+            by + 1.5,
+            bz + 0.625,
+        )),
+        BlockKind::FenceArms(arms) => {
+            out.push(Aabb::new(
+                bx + 0.375,
+                by,
+                bz + 0.375,
+                bx + 0.625,
+                by + 1.5,
+                bz + 0.625,
+            ));
+            if arms & 1 != 0 {
+                out.push(Aabb::new(
+                    bx + 0.375,
+                    by,
+                    bz,
+                    bx + 0.625,
+                    by + 1.5,
+                    bz + 0.375,
+                ));
+            }
+            if arms & 2 != 0 {
+                out.push(Aabb::new(
+                    bx + 0.625,
+                    by,
+                    bz + 0.375,
+                    bx + 1.0,
+                    by + 1.5,
+                    bz + 0.625,
+                ));
+            }
+            if arms & 4 != 0 {
+                out.push(Aabb::new(
+                    bx + 0.375,
+                    by,
+                    bz + 0.625,
+                    bx + 0.625,
+                    by + 1.5,
+                    bz + 1.0,
+                ));
+            }
+            if arms & 8 != 0 {
+                out.push(Aabb::new(
+                    bx,
+                    by,
+                    bz + 0.375,
+                    bx + 0.375,
+                    by + 1.5,
+                    bz + 0.625,
+                ));
+            }
+        }
+        // One layer has no collision; every further layer adds an eighth.
+        BlockKind::SnowLayer(layers) => {
+            if layers > 1 {
+                out.push(Aabb::new(
+                    bx,
+                    by,
+                    bz,
+                    bx + 1.0,
+                    by + f64::from(layers - 1) * 0.125,
+                    bz + 1.0,
+                ));
+            }
+        }
         // The ladder is a 3/16 plate on the block it hangs on.
         BlockKind::LadderNorth => {
             out.push(Aabb::new(bx, by, bz + 0.8125, bx + 1.0, by + 1.0, bz + 1.0))

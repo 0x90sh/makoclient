@@ -16,8 +16,9 @@ use mako_protocol::v774::chunk::UnloadChunk;
 use mako_protocol::v774::configuration::KnownPack;
 use mako_protocol::v774::configuration::clientbound as cfg_cb;
 use mako_protocol::v774::configuration::serverbound as cfg_sb;
+use mako_protocol::v774::entities::LpVec3;
 use mako_protocol::v774::entities::clientbound::{
-    AcknowledgeBlockChange, HurtAnimation, OpenScreen,
+    AcknowledgeBlockChange, HurtAnimation, OpenScreen, SetEntityMotion,
 };
 use mako_protocol::v774::entities::serverbound::{
     CloseContainer, ContainerClick, PlayerAction, UseItemOn,
@@ -732,6 +733,13 @@ impl Session {
                 entity_id: self.entity_id,
                 yaw: self.yaw,
             })?;
+            // Every hurt marks the player, and the server then sends its own motion for the
+            // player: the real client's walk stops dead on the tick after a fall damage
+            // (`1.21.11-fall`).
+            out.send(&SetEntityMotion {
+                entity_id: self.entity_id,
+                velocity: LpVec3(super::vitals::HURT_MOTION),
+            })?;
         }
         if change.vitals_changed {
             self.send_health(out)?;
@@ -833,6 +841,17 @@ impl Session {
         }
     }
 
+    /// The fall damage scale of the block the player lands on (the one under the feet).
+    fn landing_scale(&self, world: &mut ServerWorld, position: [f64; 3]) -> f32 {
+        let x = position[0].floor() as i32;
+        let y = (position[1] - 0.2).floor() as i32;
+        let z = position[2].floor() as i32;
+        world
+            .block(x, y, z)
+            .and_then(|state| self.config.blocks.block_name(state))
+            .map_or(1.0, super::vitals::fall_damage_scale)
+    }
+
     fn moved(
         &mut self,
         position: [f64; 3],
@@ -860,7 +879,10 @@ impl Session {
         if self.config.game_mode == GameMode::Survival {
             if let Some(from) = self.last_move {
                 let resets_fall = self.resetting_block(world, position);
-                let change = self.vitals.on_move(from, position, on_ground, resets_fall);
+                let scale = self.landing_scale(world, position);
+                let change =
+                    self.vitals
+                        .on_move_scaled(from, position, on_ground, resets_fall, scale);
                 self.send_vitals_change(change, out)?;
             }
             self.last_move = Some(position);

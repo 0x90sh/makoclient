@@ -266,6 +266,11 @@ impl Projectiles {
         }
     }
 
+    /// Where the client-side simulation has the dropped item `id` right now (after its last tick).
+    pub fn dropped_position(&self, id: i32) -> Option<[f64; 3]> {
+        self.drops.get(&id).map(|tracked| tracked.item.position())
+    }
+
     pub fn hidden(&self, id: i32) -> bool {
         self.by_id
             .get(&id)
