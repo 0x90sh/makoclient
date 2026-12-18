@@ -1,0 +1,5 @@
+# What the server sees of the client: Grim's profile shows the client brand the server received.
+# expect-log: Client Brand: vanilla
+chat /grim profile Bot
+20
+10 forward
