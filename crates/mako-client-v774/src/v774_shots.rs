@@ -241,7 +241,7 @@ impl Shots {
         }
         let mut events = Vec::new();
         for event in json["events"].as_array().into_iter().flatten() {
-            let commands: Vec<String> = event["commands"]
+            let mut commands: Vec<String> = event["commands"]
                 .as_array()
                 .into_iter()
                 .flatten()
@@ -298,6 +298,10 @@ impl Shots {
             } else {
                 None
             };
+            // The oracle changes the game mode through the server, not by a command.
+            if let Some(mode) = event["gamemode"].as_str() {
+                commands.push(format!("gamemode {mode}"));
+            }
             let click = (event["ui"]["mouse"].as_str() == Some("press"))
                 .then(|| Some((event["ui"]["x"].as_f64()?, event["ui"]["y"].as_f64()?)))
                 .flatten()

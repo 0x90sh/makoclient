@@ -282,6 +282,25 @@ pub fn team_name(board: &Scoreboard, owner: &str, lang: &Lang) -> Vec<FlatSpan> 
     out
 }
 
+/// A replacement name on the sidebar keeps its team's prefix and suffix (measured on the real
+/// client: `[A] Custom name <` for a team member with a custom score name).
+fn decorate_display(
+    board: &Scoreboard,
+    owner: &str,
+    name: Vec<FlatSpan>,
+    lang: &Lang,
+) -> Vec<FlatSpan> {
+    let Some(team) = board.team_of(owner) else {
+        return name;
+    };
+    let color = team_color(team).unwrap_or(WHITE);
+    let mut out = flatten_in(&team.prefix, lang, color);
+    out.extend(name);
+    out.extend(flatten_in(&team.suffix, lang, color));
+    out.retain(|span| !span.text.is_empty());
+    out
+}
+
 fn style_of(style: &Nbt) -> (u32, bool) {
     let color = style
         .get("color")
@@ -808,7 +827,8 @@ fn draw_hearts(ui: &mut Ui, score: i32, (x1, x2): (f32, f32), y: f32, sprites: [
     let [container, full, half] = sprites;
     let filled = (score.max(0) as f32 / 2.0).ceil() as i32;
     let containers = filled.max(10);
-    let step = ((x2 - x1 - 4.0) / containers as f32).min(HEART);
+    // Whole pixels: the real client's hearts sit 8 px apart in a 90 px column (10 hearts).
+    let step = ((x2 - x1 - 4.0) / containers as f32).floor().min(HEART);
     if step > 3.0 {
         for index in 0..containers {
             let hx = x1 + index as f32 * step;
@@ -870,7 +890,7 @@ impl Sidebar {
         self.plain_width = self.title_width;
         for (owner, entry) in sidebar_rows(objective) {
             let name = match &entry.display {
-                Some(display) => flatten(display, lang),
+                Some(display) => decorate_display(board, owner, flatten(display, lang), lang),
                 None => team_name(board, owner, lang),
             };
             let name_width = spans_width(ui, &name);
@@ -1512,6 +1532,21 @@ mod tests {
         let alone = team_name(&board, "Alex", &lang());
         assert_eq!(plain_text(&alone), "Alex");
         assert_eq!(alone[0].color, WHITE);
+    }
+
+    #[test]
+    fn a_custom_sidebar_name_keeps_the_team_prefix_and_suffix() {
+        let mut board = Scoreboard::default();
+        team(&mut board, "red", 12, 0, &["Steve"]);
+        let spans = decorate_display(
+            &board,
+            "Steve",
+            vec![plain("Custom".into(), WHITE)],
+            &lang(),
+        );
+        assert_eq!(plain_text(&spans), "[Custom]");
+        let alone = decorate_display(&board, "Alex", vec![plain("Custom".into(), WHITE)], &lang());
+        assert_eq!(plain_text(&alone), "Custom");
     }
 
     #[test]

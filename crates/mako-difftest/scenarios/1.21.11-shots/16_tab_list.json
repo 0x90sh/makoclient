@@ -46,13 +46,10 @@
   },
   {
    "tick": 100,
-   "commands": [
-    "gamemode spectator"
-   ]
+   "gamemode": "spectator"
   }
  ],
  "cleanup": [
-  "gamemode survival",
   "scoreboard objectives remove hp",
   "scoreboard objectives remove kills",
   "team remove vip"
