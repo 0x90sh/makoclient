@@ -122,6 +122,13 @@ public final class Shot {
 				mc.setScreen(new MultiplayerScreen(null));
 				clickScreen(mc, mc.currentScreen.width / 2, mc.currentScreen.height - 42);
 				break;
+			case "direct-connect-join":
+				// type an address into the Direct Connect field and press Join Server; the game stores it as lastServer
+				mc.setScreen(new MultiplayerScreen(null));
+				clickScreen(mc, mc.currentScreen.width / 2, mc.currentScreen.height - 42);
+				typeScreen(mc, System.getProperty("mako.shot.text", "Play.Example.com:25599"));
+				clickScreen(mc, mc.currentScreen.width / 2, mc.currentScreen.height / 4 + 96 + 12);
+				break;
 			case "add-server":
 				mc.setScreen(new MultiplayerScreen(null));
 				clickScreen(mc, mc.currentScreen.width / 2 + 104, mc.currentScreen.height - 42);
@@ -175,6 +182,26 @@ public final class Shot {
 			}
 		}
 		throw new IllegalStateException("no mouseClicked");
+	}
+
+	private static void typeScreen(MinecraftClient mc, String text) {
+		for (char ch : text.toCharArray()) {
+			search:
+			for (Class<?> c = mc.currentScreen.getClass(); c != null; c = c.getSuperclass()) {
+				for (java.lang.reflect.Method m : c.getDeclaredMethods()) {
+					Class<?>[] p = m.getParameterTypes();
+					if (m.getName().equals("keyPressed") && p.length == 2 && p[0] == char.class && p[1] == int.class) {
+						try {
+							m.setAccessible(true);
+							m.invoke(mc.currentScreen, ch, 0);
+						} catch (ReflectiveOperationException e) {
+							throw new IllegalStateException(e);
+						}
+						break search;
+					}
+				}
+			}
+		}
 	}
 
 	private static void scrollList(MinecraftClient mc) {

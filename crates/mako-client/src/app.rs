@@ -1557,7 +1557,7 @@ impl App {
             item_icons: Arc::default(),
             menu: {
                 let mut menu = Menu::new(&options.name);
-                menu.set_direct_address(game_options.last_server.replace('_', ":"));
+                menu.set_direct_address(saved_address(&game_options.last_server));
                 menu.set_safe_mode_notice(crate::safe_mode::active());
                 if options.modern {
                     menu.set_version(mako_protocol::ProtocolVersion::V1_21_11);
@@ -2742,7 +2742,7 @@ impl App {
     fn menu_event(&mut self, event: MenuEvent, event_loop: &ActiveEventLoop) {
         match event {
             MenuEvent::Connect(target) => {
-                let last = self.menu.direct_address().replace(':', "_");
+                let last = self.menu.direct_address().to_string();
                 if self.game_options.last_server != last {
                     self.game_options.last_server = last;
                     self.save_options();
@@ -13050,5 +13050,37 @@ pub(crate) fn skin_mesh_box(b: &peakstone_host::SkinBox) -> mako_render::skin_me
         min: [b.x, b.y, b.z],
         size: [b.width, b.height, b.depth],
         texel: [b.u as u8, b.v as u8],
+    }
+}
+
+/// The address saved as `lastServer`. The game writes it as typed, with the colon; older versions of this client
+/// wrote `host_port`, which is turned back into `host:port`.
+fn saved_address(saved: &str) -> String {
+    if !saved.contains(':')
+        && let Some((host, port)) = saved.rsplit_once('_')
+        && !port.is_empty()
+        && port.bytes().all(|b| b.is_ascii_digit())
+    {
+        return format!("{host}:{port}");
+    }
+    saved.to_string()
+}
+
+#[cfg(test)]
+mod saved_address_tests {
+    use super::saved_address;
+
+    #[test]
+    fn last_server_is_read_with_or_without_the_old_underscore() {
+        assert_eq!(
+            saved_address("Play.Example.com:25599"),
+            "Play.Example.com:25599"
+        );
+        assert_eq!(
+            saved_address("play.example.com_25566"),
+            "play.example.com:25566"
+        );
+        assert_eq!(saved_address("my_host"), "my_host");
+        assert_eq!(saved_address(""), "");
     }
 }
