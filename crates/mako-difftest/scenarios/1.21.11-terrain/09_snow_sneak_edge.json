@@ -1,0 +1,61 @@
+{
+ "name": "snow_sneak_edge",
+ "start": {
+  "x": 0.5,
+  "y": 4,
+  "z": 0.5,
+  "yaw": 0,
+  "pitch": 0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -6
+   ],
+   "to": [
+    8,
+    3,
+    60
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -2,
+    4,
+    5
+   ],
+   "to": [
+    2,
+    4,
+    9
+   ],
+   "state": "minecraft:snow[layers=8]"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 10,
+   "keys": ""
+  },
+  {
+   "ticks": 20,
+   "keys": "WR"
+  },
+  {
+   "ticks": 40,
+   "keys": "WN"
+  },
+  {
+   "ticks": 40,
+   "keys": "WN",
+   "yaw": 180
+  },
+  {
+   "ticks": 10,
+   "keys": ""
+  }
+ ]
+}

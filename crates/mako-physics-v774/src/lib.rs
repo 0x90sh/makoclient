@@ -2,6 +2,7 @@ pub mod aabb;
 pub mod attributes;
 pub mod collision;
 pub mod combat;
+pub mod command;
 pub mod dig;
 pub mod hurt;
 pub mod interact;
@@ -28,6 +29,7 @@ pub use combat::{
     entity_hit_point, entity_reach_distance, evaluate_attack, mace_smash_bonus, pick_entity,
     shield_blocks, spear_kinetic_bonus, target_bounds,
 };
+pub use command::sprint_change;
 pub use dig::{DigBlock, DigState, destroy_progress};
 pub use interact::{InteractionPacket, Interactor, MAIN_HAND, OFF_HAND};
 pub use item_use::{

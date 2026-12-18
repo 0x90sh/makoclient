@@ -16,40 +16,7 @@ const MAX_PARENTS: usize = 16;
 const WHITE: u32 = 0xff_ffff;
 const DEFAULT_GRASS: u32 = 0x7c_bd6b;
 const DEFAULT_FOLIAGE: u32 = 0x59_ae30;
-const SHADE_TOP: f32 = 1.0;
-const SHADE_LEFT: f32 = 0.8;
-const SHADE_RIGHT: f32 = 0.6;
-
 type Reader = Box<dyn FnMut(&str) -> Option<Vec<u8>> + Send>;
-
-/// A cube face as a parallelogram on the icon: `origin + s * u + t * v`.
-struct Quad {
-    origin: (f32, f32),
-    u: (f32, f32),
-    v: (f32, f32),
-    shade: f32,
-}
-
-// The cube seen from the north-west: the top, the north face on the left and
-// the west face on the right.
-const TOP: Quad = Quad {
-    origin: (32.0, 32.0),
-    u: (-30.0, -15.0),
-    v: (30.0, -15.0),
-    shade: SHADE_TOP,
-};
-const LEFT: Quad = Quad {
-    origin: (2.0, 17.0),
-    u: (30.0, 15.0),
-    v: (0.0, 30.0),
-    shade: SHADE_LEFT,
-};
-const RIGHT: Quad = Quad {
-    origin: (32.0, 32.0),
-    u: (30.0, -15.0),
-    v: (0.0, 30.0),
-    shade: SHADE_RIGHT,
-};
 
 struct Canvas {
     rgba: Vec<u8>,
@@ -170,6 +137,35 @@ struct Model {
     textures: HashMap<String, String>,
     elements: Vec<Value>,
     generated: bool,
+    /// The `display.gui` transform: rotation, translation (sixteenths) and scale.
+    gui: Option<Gui>,
+    /// `gui_light` is `front`: flat lighting instead of the side lights of block items.
+    front_light: bool,
+}
+
+#[derive(Clone, Copy)]
+struct Gui {
+    rotation: [f32; 3],
+    translation: [f32; 3],
+    scale: [f32; 3],
+}
+
+/// What `block/block` gives every block item: the usual isometric view.
+const BLOCK_GUI: Gui = Gui {
+    rotation: [30.0, 225.0, 0.0],
+    translation: [0.0; 3],
+    scale: [0.625; 3],
+};
+
+fn vec3(value: Option<&Value>, default: [f32; 3]) -> [f32; 3] {
+    let Some(values) = value.and_then(Value::as_array) else {
+        return default;
+    };
+    let mut out = default;
+    for (slot, v) in out.iter_mut().zip(values) {
+        *slot = v.as_f64().map_or(*slot, |v| v as f32);
+    }
+    out
 }
 
 fn resolve_model(read: &mut Reader, id: &str, depth: usize) -> Option<Model> {
@@ -179,6 +175,8 @@ fn resolve_model(read: &mut Reader, id: &str, depth: usize) -> Option<Model> {
             textures: HashMap::new(),
             elements: Vec::new(),
             generated: true,
+            gui: None,
+            front_light: false,
         });
     }
     if id.starts_with("builtin/") || depth > MAX_PARENTS {
@@ -190,11 +188,15 @@ fn resolve_model(read: &mut Reader, id: &str, depth: usize) -> Option<Model> {
             textures: HashMap::new(),
             elements: Vec::new(),
             generated: false,
+            gui: None,
+            front_light: false,
         }),
         None => Model {
             textures: HashMap::new(),
             elements: Vec::new(),
             generated: false,
+            gui: None,
+            front_light: false,
         },
     };
     if let Some(textures) = json.get("textures").and_then(Value::as_object) {
@@ -206,6 +208,16 @@ fn resolve_model(read: &mut Reader, id: &str, depth: usize) -> Option<Model> {
     }
     if let Some(elements) = json.get("elements").and_then(Value::as_array) {
         model.elements = elements.clone();
+    }
+    if let Some(gui) = json.get("display").and_then(|d| d.get("gui")) {
+        model.gui = Some(Gui {
+            rotation: vec3(gui.get("rotation"), [0.0; 3]),
+            translation: vec3(gui.get("translation"), [0.0; 3]),
+            scale: vec3(gui.get("scale"), [1.0; 3]),
+        });
+    }
+    if let Some(light) = json.get("gui_light").and_then(Value::as_str) {
+        model.front_light = light == "front";
     }
     Some(model)
 }
@@ -273,90 +285,288 @@ fn draw_flat(canvas: &mut Canvas, image: &Image, tint: u32) {
     }
 }
 
-struct Face {
-    image: Image,
-    uv: [f32; 4],
-    tint: u32,
+type Vec3 = [f32; 3];
+
+fn rotate_x(v: Vec3, degrees: f32) -> Vec3 {
+    let (s, c) = degrees.to_radians().sin_cos();
+    [v[0], c * v[1] - s * v[2], s * v[1] + c * v[2]]
 }
 
-fn draw_quad(canvas: &mut Canvas, quad: &Quad, face: &Face) {
-    let det = quad.u.0 * quad.v.1 - quad.u.1 * quad.v.0;
-    for y in 0..SIZE {
-        for x in 0..SIZE {
-            let px = x as f32 + 0.5 - quad.origin.0;
-            let py = y as f32 + 0.5 - quad.origin.1;
-            let s = (px * quad.v.1 - py * quad.v.0) / det;
-            let t = (quad.u.0 * py - quad.u.1 * px) / det;
+fn rotate_y(v: Vec3, degrees: f32) -> Vec3 {
+    let (s, c) = degrees.to_radians().sin_cos();
+    [c * v[0] + s * v[2], v[1], -s * v[0] + c * v[2]]
+}
+
+fn rotate_z(v: Vec3, degrees: f32) -> Vec3 {
+    let (s, c) = degrees.to_radians().sin_cos();
+    [c * v[0] - s * v[1], s * v[0] + c * v[1], v[2]]
+}
+
+/// The corner of a face and its texture directions inside an element box: the point where
+/// the texture's top left is, and the steps along u and v.
+fn face_frame(name: &str, from: Vec3, to: Vec3) -> Option<(Vec3, Vec3, Vec3)> {
+    let (dx, dy, dz) = (to[0] - from[0], to[1] - from[1], to[2] - from[2]);
+    Some(match name {
+        "north" => ([to[0], to[1], from[2]], [-dx, 0.0, 0.0], [0.0, -dy, 0.0]),
+        "south" => ([from[0], to[1], to[2]], [dx, 0.0, 0.0], [0.0, -dy, 0.0]),
+        "east" => ([to[0], to[1], to[2]], [0.0, 0.0, -dz], [0.0, -dy, 0.0]),
+        "west" => ([from[0], to[1], from[2]], [0.0, 0.0, dz], [0.0, -dy, 0.0]),
+        "up" => ([from[0], to[1], from[2]], [dx, 0.0, 0.0], [0.0, 0.0, dz]),
+        "down" => ([from[0], from[1], to[2]], [dx, 0.0, 0.0], [0.0, 0.0, -dz]),
+        _ => return None,
+    })
+}
+
+/// The texture rectangle a face shows when the model gives no `uv`.
+fn default_uv(name: &str, from: Vec3, to: Vec3) -> [f32; 4] {
+    match name {
+        "north" => [16.0 - to[0], 16.0 - to[1], 16.0 - from[0], 16.0 - from[1]],
+        "south" => [from[0], 16.0 - to[1], to[0], 16.0 - from[1]],
+        "east" => [16.0 - to[2], 16.0 - to[1], 16.0 - from[2], 16.0 - from[1]],
+        "west" => [from[2], 16.0 - to[1], to[2], 16.0 - from[1]],
+        "up" => [from[0], from[2], to[0], to[2]],
+        _ => [from[0], 16.0 - to[2], to[0], 16.0 - from[2]],
+    }
+}
+
+/// How lit a face is, from its normal in view space (x right, y up, z toward the viewer):
+/// a fit through the vanilla values 1.0 (up), 0.8 (left) and 0.6 (right) of a block item.
+fn side_shade(normal: Vec3) -> f32 {
+    (0.786 - 0.1408 * normal[0] + 0.246 * normal[1]).clamp(0.4, 1.0)
+}
+
+/// A textured parallelogram in icon pixels with a depth.
+struct Patch {
+    origin: [f32; 3],
+    u: [f32; 3],
+    v: [f32; 3],
+    uv: [f32; 4],
+    /// Clockwise quarter turns of the texture on the face (the face's `rotation` / 90).
+    turns: u8,
+    image: Image,
+    tint: u32,
+    shade: f32,
+}
+
+/// Where in the uv rectangle (0..1 on both axes) a face point `(s, t)` samples when the
+/// texture is turned clockwise by `turns` quarter turns. A turn swaps the axes, so it
+/// cannot be expressed by reordering the uv corners (that only mirrors).
+fn turn_st(turns: u8, s: f32, t: f32) -> (f32, f32) {
+    match turns % 4 {
+        1 => (t, 1.0 - s),
+        2 => (1.0 - s, 1.0 - t),
+        3 => (1.0 - t, s),
+        _ => (s, t),
+    }
+}
+
+fn fill_patch(canvas: &mut Canvas, depth: &mut [f32], patch: &Patch) {
+    let det = patch.u[0] * patch.v[1] - patch.u[1] * patch.v[0];
+    if det.abs() < 1e-4 {
+        return;
+    }
+    let min_x = [0.0, patch.u[0], patch.v[0], patch.u[0] + patch.v[0]]
+        .iter()
+        .fold(f32::MAX, |m, d| m.min(patch.origin[0] + d));
+    let max_x = [0.0, patch.u[0], patch.v[0], patch.u[0] + patch.v[0]]
+        .iter()
+        .fold(f32::MIN, |m, d| m.max(patch.origin[0] + d));
+    let min_y = [0.0, patch.u[1], patch.v[1], patch.u[1] + patch.v[1]]
+        .iter()
+        .fold(f32::MAX, |m, d| m.min(patch.origin[1] + d));
+    let max_y = [0.0, patch.u[1], patch.v[1], patch.u[1] + patch.v[1]]
+        .iter()
+        .fold(f32::MIN, |m, d| m.max(patch.origin[1] + d));
+    for y in (min_y.floor().max(0.0) as usize)..=(max_y.ceil().min(SIZE as f32 - 1.0) as usize) {
+        for x in (min_x.floor().max(0.0) as usize)..=(max_x.ceil().min(SIZE as f32 - 1.0) as usize)
+        {
+            let px = x as f32 + 0.5 - patch.origin[0];
+            let py = y as f32 + 0.5 - patch.origin[1];
+            let s = (px * patch.v[1] - py * patch.v[0]) / det;
+            let t = (patch.u[0] * py - patch.u[1] * px) / det;
             if !(0.0..1.0).contains(&s) || !(0.0..1.0).contains(&t) {
                 continue;
             }
-            let u = (face.uv[0] + s * (face.uv[2] - face.uv[0])) / 16.0;
-            let v = (face.uv[1] + t * (face.uv[3] - face.uv[1])) / 16.0;
-            let pixel = sample(&face.image, u.clamp(0.0, 0.999), v.clamp(0.0, 0.999));
-            canvas.over(x, y, modulate(pixel, face.tint, quad.shade));
+            let z = patch.origin[2] + s * patch.u[2] + t * patch.v[2];
+            let at = y * SIZE + x;
+            if z < depth[at] {
+                continue;
+            }
+            let (ts, tt) = turn_st(patch.turns, s, t);
+            let u = (patch.uv[0] + ts * (patch.uv[2] - patch.uv[0])) / 16.0;
+            let v = (patch.uv[1] + tt * (patch.uv[3] - patch.uv[1])) / 16.0;
+            let pixel = sample(&patch.image, u.clamp(0.0, 0.999), v.clamp(0.0, 0.999));
+            if pixel[3] < 26 {
+                continue;
+            }
+            depth[at] = z;
+            canvas.rgba[at * 4..at * 4 + 4].fill(0);
+            canvas.over(x, y, modulate(pixel, patch.tint, patch.shade));
         }
     }
 }
 
-fn is_full_cube(element: &Value) -> bool {
-    let corner = |key: &str| -> Option<Vec<f64>> {
-        element
-            .get(key)?
-            .as_array()?
-            .iter()
-            .map(Value::as_f64)
-            .collect()
-    };
-    corner("from").is_some_and(|from| from == [0.0; 3])
-        && corner("to").is_some_and(|to| to == [16.0; 3])
-}
-
-fn load_face(
+/// Draws the model's elements the way the GUI does: the `display.gui` turn, an orthographic
+/// view and a depth buffer, so slabs, carpets, stairs and fences look like their blocks.
+fn draw_elements(
+    canvas: &mut Canvas,
     read: &mut Reader,
     model: &Model,
-    element: &Value,
-    names: &[&str],
     tints: &[Value],
-) -> Option<Face> {
-    let face = names
-        .iter()
-        .find_map(|name| element.get("faces")?.get(name))?;
-    let texture = model.texture(face.get("texture")?.as_str()?)?;
-    let uv = face
-        .get("uv")
-        .and_then(Value::as_array)
-        .and_then(|values| {
-            let values: Vec<f32> = values
-                .iter()
-                .filter_map(|v| v.as_f64())
-                .map(|v| v as f32)
-                .collect();
-            <[f32; 4]>::try_from(values).ok()
-        })
-        .unwrap_or([0.0, 0.0, 16.0, 16.0]);
-    let tint = match face.get("tintindex").and_then(Value::as_u64) {
-        Some(index) => tints.get(index as usize).map_or(DEFAULT_GRASS, tint_color),
-        None => WHITE,
+) -> Option<()> {
+    if model.elements.is_empty() {
+        return None;
+    }
+    let gui = model.gui.unwrap_or(BLOCK_GUI);
+    let to_view = |p: Vec3| -> Vec3 {
+        // Model units to blocks around the middle, then the display transform.
+        let mut v = [
+            (p[0] - 8.0) / 16.0 * gui.scale[0],
+            (p[1] - 8.0) / 16.0 * gui.scale[1],
+            (p[2] - 8.0) / 16.0 * gui.scale[2],
+        ];
+        v = rotate_z(v, gui.rotation[2]);
+        v = rotate_y(v, gui.rotation[1]);
+        v = rotate_x(v, gui.rotation[0]);
+        [
+            v[0] + gui.translation[0] / 16.0,
+            v[1] + gui.translation[1] / 16.0,
+            v[2] + gui.translation[2] / 16.0,
+        ]
     };
-    Some(Face {
-        image: load_texture(read, texture)?,
-        uv,
-        tint,
-    })
-}
-
-fn draw_cube(canvas: &mut Canvas, read: &mut Reader, model: &Model, tints: &[Value]) -> Option<()> {
-    let element = model
-        .elements
-        .iter()
-        .find(|element| is_full_cube(element))?;
-    let top = load_face(read, model, element, &["up"], tints)?;
-    let left = load_face(read, model, element, &["north", "south"], tints)?;
-    let right = load_face(read, model, element, &["west", "east"], tints)?;
-    draw_quad(canvas, &TOP, &top);
-    draw_quad(canvas, &LEFT, &left);
-    draw_quad(canvas, &RIGHT, &right);
-    Some(())
+    let normal_to_view = |n: Vec3| -> Vec3 {
+        let v = rotate_z(n, gui.rotation[2]);
+        let v = rotate_y(v, gui.rotation[1]);
+        rotate_x(v, gui.rotation[0])
+    };
+    let mut depth = vec![f32::MIN; SIZE * SIZE];
+    let mut drawn = false;
+    for element in &model.elements {
+        let corner = |key: &str| -> Option<Vec3> {
+            let values = element.get(key)?.as_array()?;
+            Some([
+                values.first()?.as_f64()? as f32,
+                values.get(1)?.as_f64()? as f32,
+                values.get(2)?.as_f64()? as f32,
+            ])
+        };
+        let (Some(from), Some(to)) = (corner("from"), corner("to")) else {
+            continue;
+        };
+        let turn = element.get("rotation").and_then(|r| {
+            let origin = vec3(r.get("origin"), [8.0; 3]);
+            let angle = r.get("angle")?.as_f64()? as f32;
+            let axis = r.get("axis")?.as_str()?.to_string();
+            Some((origin, angle, axis))
+        });
+        let turned = |p: Vec3| -> Vec3 {
+            let Some((origin, angle, axis)) = &turn else {
+                return p;
+            };
+            let local = [p[0] - origin[0], p[1] - origin[1], p[2] - origin[2]];
+            let r = match axis.as_str() {
+                "x" => rotate_x(local, *angle),
+                "y" => rotate_y(local, *angle),
+                _ => rotate_z(local, *angle),
+            };
+            [r[0] + origin[0], r[1] + origin[1], r[2] + origin[2]]
+        };
+        let Some(faces) = element.get("faces").and_then(Value::as_object) else {
+            continue;
+        };
+        for (name, face) in faces {
+            let frame = face
+                .get("frame")
+                .and_then(Value::as_array)
+                .and_then(|values| {
+                    let values: Vec<f32> = values
+                        .iter()
+                        .filter_map(Value::as_f64)
+                        .map(|v| v as f32)
+                        .collect();
+                    (values.len() == 9).then(|| {
+                        (
+                            [values[0], values[1], values[2]],
+                            [values[3], values[4], values[5]],
+                            [values[6], values[7], values[8]],
+                        )
+                    })
+                });
+            let Some((corner0, u_step, v_step)) = frame.or_else(|| face_frame(name, from, to))
+            else {
+                continue;
+            };
+            let Some(texture) = face
+                .get("texture")
+                .and_then(Value::as_str)
+                .and_then(|t| model.texture(t))
+            else {
+                continue;
+            };
+            let Some(image) = load_texture(read, texture) else {
+                continue;
+            };
+            let uv = face
+                .get("uv")
+                .and_then(Value::as_array)
+                .and_then(|values| {
+                    let values: Vec<f32> = values
+                        .iter()
+                        .filter_map(Value::as_f64)
+                        .map(|v| v as f32)
+                        .collect();
+                    <[f32; 4]>::try_from(values).ok()
+                })
+                .unwrap_or_else(|| default_uv(name, from, to));
+            // Face `rotation` turns the texture clockwise in steps of 90 degrees.
+            let turns = face
+                .get("rotation")
+                .and_then(Value::as_i64)
+                .map_or(0, |degrees| (degrees.rem_euclid(360) / 90) as u8);
+            let tint = match face.get("tintindex").and_then(Value::as_u64) {
+                Some(index) => tints.get(index as usize).map_or(WHITE, tint_color),
+                None => WHITE,
+            };
+            let add = |a: Vec3, b: Vec3| [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
+            let p0 = turned(corner0);
+            let pu = turned(add(corner0, u_step));
+            let pv = turned(add(corner0, v_step));
+            let (a, b, c) = (to_view(p0), to_view(pu), to_view(pv));
+            let outward = match name.as_str() {
+                "north" => [0.0, 0.0, -1.0],
+                "south" => [0.0, 0.0, 1.0],
+                "east" => [1.0, 0.0, 0.0],
+                "west" => [-1.0, 0.0, 0.0],
+                "up" => [0.0, 1.0, 0.0],
+                _ => [0.0, -1.0, 0.0],
+            };
+            let outward = normal_to_view(outward);
+            let shade = if model.front_light {
+                1.0
+            } else {
+                side_shade(outward)
+            };
+            // Screen: x right, y down, z toward the viewer.
+            let screen = |p: Vec3| [32.0 + SIZE as f32 * p[0], 32.0 - SIZE as f32 * p[1], p[2]];
+            let (sa, sb, sc) = (screen(a), screen(b), screen(c));
+            let patch = Patch {
+                origin: sa,
+                u: [sb[0] - sa[0], sb[1] - sa[1], sb[2] - sa[2]],
+                v: [sc[0] - sa[0], sc[1] - sa[1], sc[2] - sa[2]],
+                uv,
+                turns,
+                image,
+                tint,
+                shade,
+            };
+            if outward[2] <= 0.0 && !model.front_light {
+                continue;
+            }
+            fill_patch(canvas, &mut depth, &patch);
+            drawn = true;
+        }
+    }
+    drawn.then_some(())
 }
 
 fn draw_layers(
@@ -378,10 +588,202 @@ fn draw_layers(
     drawn.then_some(())
 }
 
+/// A box of an entity model laid out like `ModelPart.Cube`: `offset` is the texture offset
+/// and `size` the box in pixels; faces are the six regions of its texture net.
+fn net_box(from: Vec3, to: Vec3, offset: [f32; 2], texture: &str) -> Value {
+    let size = [to[0] - from[0], to[1] - from[1], to[2] - from[2]];
+    let (w, h, d) = (size[0], size[1], size[2]);
+    let [u, v] = offset;
+    let region = |x: f32, y: f32, rw: f32, rh: f32| {
+        serde_json::json!({
+            "texture": texture,
+            "uv": [x * 0.25, y * 0.25, (x + rw) * 0.25, (y + rh) * 0.25],
+        })
+    };
+    serde_json::json!({
+        "from": from,
+        "to": to,
+        "faces": {
+            "down": region(u + d, v, w, d),
+            "up": region(u + d + w, v, w, d),
+            "west": region(u, v + d, d, h),
+            "north": region(u + d, v + d, w, h),
+            "east": region(u + d + w, v + d, d, h),
+            "south": region(u + d + w + d, v + d, w, h),
+        }
+    })
+}
+
+/// One face with its own frame: the corner of the texture's top left and the steps along u and v.
+fn frame_face(rect: [f32; 4], texture: &str, origin: Vec3, u: Vec3, v: Vec3) -> Value {
+    serde_json::json!({
+        "texture": texture,
+        "uv": [rect[0] * 0.25, rect[1] * 0.25, (rect[0] + rect[2]) * 0.25, (rect[1] + rect[3]) * 0.25],
+        "frame": [origin[0], origin[1], origin[2], u[0], u[1], u[2], v[0], v[1], v[2]],
+    })
+}
+
+/// A bed: two mattress halves on four legs, lying along z with the head at low z, from the
+/// 64x64 bed texture, centred on the block like the real item renderer does.
+fn bed_elements(texture: &str) -> Vec<Value> {
+    let t = texture;
+    let shift = -16.0;
+    let mut elements = Vec::new();
+    for (z0, offs_v, head) in [(0.0, 0.0, true), (16.0, 22.0, false)] {
+        let (z0, z1) = (z0 + shift, z0 + shift + 16.0);
+        let end_z = if head { z0 } else { z1 };
+        let end_rect = if head {
+            [6.0, offs_v, 16.0, 6.0]
+        } else {
+            [22.0, offs_v, 16.0, 6.0]
+        };
+        let mut faces = serde_json::Map::new();
+        faces.insert(
+            "up".into(),
+            frame_face(
+                [6.0, offs_v + 6.0, 16.0, 16.0],
+                t,
+                [0.0, 9.0, z0],
+                [16.0, 0.0, 0.0],
+                [0.0, 0.0, 16.0],
+            ),
+        );
+        faces.insert(
+            "down".into(),
+            frame_face(
+                [28.0, offs_v + 6.0, 16.0, 16.0],
+                t,
+                [0.0, 3.0, z0],
+                [16.0, 0.0, 0.0],
+                [0.0, 0.0, 16.0],
+            ),
+        );
+        faces.insert(
+            if head { "north" } else { "south" }.into(),
+            frame_face(
+                end_rect,
+                t,
+                [0.0, 3.0, end_z],
+                [16.0, 0.0, 0.0],
+                [0.0, 6.0, 0.0],
+            ),
+        );
+        faces.insert(
+            "west".into(),
+            frame_face(
+                [0.0, offs_v + 6.0, 6.0, 16.0],
+                t,
+                [0.0, 3.0, z0],
+                [0.0, 6.0, 0.0],
+                [0.0, 0.0, 16.0],
+            ),
+        );
+        faces.insert(
+            "east".into(),
+            frame_face(
+                [22.0, offs_v + 6.0, 6.0, 16.0],
+                t,
+                [16.0, 3.0, z0],
+                [0.0, 6.0, 0.0],
+                [0.0, 0.0, 16.0],
+            ),
+        );
+        elements.push(serde_json::json!({
+            "from": [0.0, 3.0, z0],
+            "to": [16.0, 9.0, z1],
+            "faces": faces,
+        }));
+    }
+    for (offset, x, z) in [
+        ([50.0, 6.0], 0.0, 0.0),
+        ([50.0, 18.0], 13.0, 0.0),
+        ([50.0, 0.0], 0.0, 29.0),
+        ([50.0, 12.0], 13.0, 29.0),
+    ] {
+        let z = z + shift;
+        elements.push(net_box([x, 0.0, z], [x + 3.0, 3.0, z + 3.0], offset, t));
+    }
+    elements
+}
+
+/// The boxes of a special item model (the entity models the GUI draws itself), with the
+/// texture they use, or `None` for kinds that are not drawn yet.
+fn special_elements(kind: &str, node: &Value) -> Option<Vec<Value>> {
+    let named = |folder: &str| -> Option<String> {
+        let name = strip_namespace(node.get("texture")?.as_str()?).to_string();
+        Some(format!("{folder}/{name}"))
+    };
+    match kind {
+        "chest" => {
+            let t = named("entity/chest")?;
+            Some(vec![
+                net_box([1.0, 0.0, 1.0], [15.0, 10.0, 15.0], [0.0, 19.0], &t),
+                net_box([1.0, 9.0, 1.0], [15.0, 14.0, 15.0], [0.0, 0.0], &t),
+                net_box([7.0, 7.0, 15.0], [9.0, 11.0, 16.0], [0.0, 0.0], &t),
+            ])
+        }
+        "bed" => Some(bed_elements(&named("entity/bed")?)),
+        "shulker_box" => {
+            let t = named("entity/shulker")?;
+            Some(vec![
+                net_box([0.0, 0.0, 0.0], [16.0, 8.0, 16.0], [0.0, 28.0], &t),
+                net_box([0.0, 4.0, 0.0], [16.0, 16.0, 16.0], [0.0, 0.0], &t),
+            ])
+        }
+        _ => None,
+    }
+}
+
+/// The first `special` node of an item definition with a model kind we can draw: its base
+/// model id and the boxes.
+fn pick_special(node: &Value) -> Option<(String, Vec<Value>)> {
+    if node
+        .get("type")
+        .and_then(Value::as_str)
+        .map(strip_namespace)
+        == Some("special")
+    {
+        let base = node.get("base")?.as_str()?.to_string();
+        let model = node.get("model")?;
+        let kind = strip_namespace(model.get("type")?.as_str()?);
+        return Some((base, special_elements(kind, model)?));
+    }
+    for key in ["fallback", "on_false", "on_true"] {
+        if let Some(found) = node.get(key).and_then(pick_special) {
+            return Some(found);
+        }
+    }
+    for key in ["entries", "cases", "models"] {
+        for entry in node
+            .get(key)
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+        {
+            if let Some(found) = pick_special(entry.get("model").unwrap_or(entry)) {
+                return Some(found);
+            }
+        }
+    }
+    None
+}
+
 /// Builds the 64x64 icon of an item (`minecraft:apple`), or `None` when its
 /// definition or textures are missing from the jar.
 pub fn build_icon(read: &mut Reader, item: &str) -> Option<Image> {
-    let (model_id, tints) = match read_json(read, &asset_path(item, "items", "json"))
+    let definition = read_json(read, &asset_path(item, "items", "json"));
+    if let Some((base, elements)) = definition
+        .as_ref()
+        .and_then(|json| pick_special(json.get("model")?))
+    {
+        let mut model = resolve_model(read, &base, 0)?;
+        model.elements = elements;
+        model.generated = false;
+        let mut canvas = Canvas::new();
+        draw_elements(&mut canvas, read, &model, &[])?;
+        return Some(canvas.into_image());
+    }
+    let (model_id, tints) = match definition
         .as_ref()
         .and_then(|json| pick_model(json.get("model")?))
     {
@@ -399,7 +801,7 @@ pub fn build_icon(read: &mut Reader, item: &str) -> Option<Image> {
     let mut canvas = Canvas::new();
     if model.generated {
         draw_layers(&mut canvas, read, &model, &tints)?;
-    } else if draw_cube(&mut canvas, read, &model, &tints).is_none() {
+    } else if draw_elements(&mut canvas, read, &model, &tints).is_none() {
         let particle = model.texture("#particle")?.to_string();
         draw_flat(&mut canvas, &load_texture(read, &particle)?, WHITE);
     }
@@ -490,6 +892,19 @@ mod tests {
     use std::rc::Rc;
 
     use super::*;
+
+    #[test]
+    fn face_rotation_turns_the_texture_instead_of_mirroring_it() {
+        // The texture's top-left corner lands top-right after 90, bottom-right after 180
+        // and bottom-left after 270 degrees clockwise.
+        assert_eq!(turn_st(1, 1.0, 0.0), (0.0, 0.0));
+        assert_eq!(turn_st(2, 1.0, 1.0), (0.0, 0.0));
+        assert_eq!(turn_st(3, 0.0, 1.0), (0.0, 0.0));
+        // A quarter turn swaps the axes: moving along the face's s moves along the texture's v.
+        assert_eq!(turn_st(1, 0.25, 0.0), (0.0, 0.75));
+        assert_eq!(turn_st(0, 0.25, 0.5), (0.25, 0.5));
+        assert_eq!(turn_st(4, 0.25, 0.5), (0.25, 0.5));
+    }
 
     fn png(width: u32, height: u32, rgba: [u8; 4]) -> Vec<u8> {
         let image = Image {

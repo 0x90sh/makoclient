@@ -15,9 +15,11 @@ use mako_auth::{Auth, Endpoints, texture_hash};
 use mako_protocol::play::players::parse_textures;
 use mako_protocol::v774::login::ProfileProperty;
 use mako_protocol::v774::metadata::EntityDataValue;
+use mako_protocol::v774::slot::ProfileKind;
 use mako_render::v774::{
-    ARMOUR_TEX_SIZE, ArmourPiece, EntityMeshV774, FLAME_TEX_SIZE, MAX_PARTS, MOB_MODELS, MobModel,
-    MobPose, SHEET_SLOTS, fire_immune, flame_quads, mob_model,
+    ARMOUR_TEX_SIZE, ArmourPiece, DEFAULT_STAND_POSES, EntityMeshV774, FLAME_TEX_SIZE, MAX_PARTS,
+    MOB_MODELS, MobModel, MobPose, SHEET_SLOTS, VILLAGER_TEX_SIZE, fire_immune, flame_quads,
+    mob_model, villager_layer_quads,
 };
 use mako_render::{Camera, Frustum};
 use mako_world::SkinModel;
@@ -77,8 +79,77 @@ pub fn alex_slot() -> u16 {
     model_count() + overlay_count()
 }
 
+const VILLAGER_TYPES: [&str; 7] = [
+    "assets/minecraft/textures/entity/villager/type/desert.png",
+    "assets/minecraft/textures/entity/villager/type/jungle.png",
+    "assets/minecraft/textures/entity/villager/type/plains.png",
+    "assets/minecraft/textures/entity/villager/type/savanna.png",
+    "assets/minecraft/textures/entity/villager/type/snow.png",
+    "assets/minecraft/textures/entity/villager/type/swamp.png",
+    "assets/minecraft/textures/entity/villager/type/taiga.png",
+];
+const VILLAGER_PLAINS_INDEX: usize = 2;
+
+const VILLAGER_PROFESSIONS: [&str; 14] = [
+    "assets/minecraft/textures/entity/villager/profession/armorer.png",
+    "assets/minecraft/textures/entity/villager/profession/butcher.png",
+    "assets/minecraft/textures/entity/villager/profession/cartographer.png",
+    "assets/minecraft/textures/entity/villager/profession/cleric.png",
+    "assets/minecraft/textures/entity/villager/profession/farmer.png",
+    "assets/minecraft/textures/entity/villager/profession/fisherman.png",
+    "assets/minecraft/textures/entity/villager/profession/fletcher.png",
+    "assets/minecraft/textures/entity/villager/profession/leatherworker.png",
+    "assets/minecraft/textures/entity/villager/profession/librarian.png",
+    "assets/minecraft/textures/entity/villager/profession/mason.png",
+    "assets/minecraft/textures/entity/villager/profession/nitwit.png",
+    "assets/minecraft/textures/entity/villager/profession/shepherd.png",
+    "assets/minecraft/textures/entity/villager/profession/toolsmith.png",
+    "assets/minecraft/textures/entity/villager/profession/weaponsmith.png",
+];
+
+const VILLAGER_LEVELS: [&str; 5] = [
+    "assets/minecraft/textures/entity/villager/profession_level/stone.png",
+    "assets/minecraft/textures/entity/villager/profession_level/iron.png",
+    "assets/minecraft/textures/entity/villager/profession_level/gold.png",
+    "assets/minecraft/textures/entity/villager/profession_level/emerald.png",
+    "assets/minecraft/textures/entity/villager/profession_level/diamond.png",
+];
+
+pub fn villager_type_slot(kind: i32) -> u16 {
+    let start = alex_slot() + 1;
+    let index = usize::try_from(kind)
+        .ok()
+        .filter(|&i| i < VILLAGER_TYPES.len())
+        .unwrap_or(VILLAGER_PLAINS_INDEX);
+    start + index as u16
+}
+
+pub fn villager_profession_slot(profession: i32) -> Option<u16> {
+    let start = alex_slot() + 1 + VILLAGER_TYPES.len() as u16;
+    let index = match profession {
+        1..=14 => profession as usize - 1,
+        _ => return None,
+    };
+    Some(start + index as u16)
+}
+
+pub fn villager_level_slot(profession: i32, level: i32) -> Option<u16> {
+    if profession <= 0 || profession == 11 {
+        return None;
+    }
+    let start = alex_slot() + 1 + VILLAGER_TYPES.len() as u16 + VILLAGER_PROFESSIONS.len() as u16;
+    let index = usize::try_from(level - 1)
+        .ok()
+        .filter(|&i| i < VILLAGER_LEVELS.len())?;
+    Some(start + index as u16)
+}
+
 pub fn skin_ring_start() -> u16 {
-    alex_slot() + 1
+    alex_slot()
+        + 1
+        + VILLAGER_TYPES.len() as u16
+        + VILLAGER_PROFESSIONS.len() as u16
+        + VILLAGER_LEVELS.len() as u16
 }
 
 pub fn texture_plan() -> Vec<(u16, &'static str, [u32; 2])> {
@@ -90,6 +161,14 @@ pub fn texture_plan() -> Vec<(u16, &'static str, [u32; 2])> {
         }
     }
     plan.push((alex_slot(), ALEX_TEXTURE, [64, 64]));
+    for (next, path) in (alex_slot() + 1..).zip(
+        VILLAGER_TYPES
+            .iter()
+            .chain(VILLAGER_PROFESSIONS.iter())
+            .chain(VILLAGER_LEVELS.iter()),
+    ) {
+        plan.push((next, *path, VILLAGER_TEX_SIZE));
+    }
     debug_assert!(usize::from(fire_slot(1)) < usize::from(SHEET_SLOTS));
     plan
 }
@@ -210,14 +289,17 @@ pub fn shadow_texture() -> Vec<u8> {
 }
 
 /// How far a shadow reaches from the feet, in blocks.
-fn shadow_radius(name: &str) -> f32 {
-    match name.strip_prefix("minecraft:").unwrap_or(name) {
+fn shadow_radius(name: &str, baby: bool, slime_size: i32) -> f32 {
+    let short = name.strip_prefix("minecraft:").unwrap_or(name);
+    let base = match short {
         "pig" | "cow" | "sheep" | "iron_golem" | "goat" | "mooshroom" | "wolf" => 0.7,
         "chicken" | "silverfish" | "endermite" | "bat" | "rabbit" => 0.3,
         "spider" | "cave_spider" => 1.0,
+        "slime" | "magma_cube" => 0.25 * slime_size.max(1) as f32,
         "armor_stand" | "item" | "item_frame" => 0.0,
         _ => 0.5,
-    }
+    };
+    if baby { base * 0.5 } else { base }
 }
 
 pub fn steve_slot() -> u16 {
@@ -753,6 +835,21 @@ impl EntitiesV774Client {
                     .and_then(|url| self.textures.skin_slot(url))
                     .unwrap_or_else(|| default_slot(entity.uuid));
                 (slot, [64, 64])
+            } else if model.name == "minecraft:mannequin" {
+                let profile_slot = match entity.metadata.get(&17) {
+                    Some(EntityDataValue::ResolvableProfile(resolvable)) => {
+                        let props = match &resolvable.profile {
+                            ProfileKind::Partial { properties, .. }
+                            | ProfileKind::Complete { properties, .. } => properties.as_slice(),
+                        };
+                        self.skins
+                            .get(entity.uuid, props)
+                            .and_then(|parsed| parsed.url.as_deref())
+                            .and_then(|url| self.textures.skin_slot(url))
+                    }
+                    _ => None,
+                };
+                (profile_slot.unwrap_or_else(alex_slot), [64, 64])
             } else {
                 (mob_base_slot(index), model.tex_size)
             };
@@ -764,8 +861,52 @@ impl EntitiesV774Client {
                     .and_then(|stack| world.item_name(stack.item_id))
             };
             let hands = [held(MAIN_HAND), held(OFF_HAND)];
-            let sneaking = model.name == "minecraft:player"
-                && matches!(entity.metadata.get(&0), Some(EntityDataValue::Byte(flags)) if flags & 2 != 0);
+            let humanoid = matches!(model.name, "minecraft:player" | "minecraft:mannequin");
+            let sneaking = humanoid
+                && (matches!(entity.metadata.get(&0), Some(EntityDataValue::Byte(flags)) if flags & 2 != 0)
+                    || matches!(entity.metadata.get(&6), Some(EntityDataValue::Pose(5))));
+            let baby = mako_world_v774::sizes::baby_metadata_index(name).is_some_and(|idx| {
+                matches!(
+                    entity.metadata.get(&idx),
+                    Some(EntityDataValue::Boolean(true))
+                )
+            });
+            let slime_size = if model.name == "minecraft:slime" {
+                match entity.metadata.get(&16) {
+                    Some(EntityDataValue::Int(size)) => (*size).max(1),
+                    _ => 1,
+                }
+            } else {
+                1
+            };
+            let (stand_scale, show_arms, show_base_plate, stand_poses) =
+                if model.name == "minecraft:armor_stand" {
+                    let flags = match entity.metadata.get(&15) {
+                        Some(EntityDataValue::Byte(b)) => *b,
+                        _ => 0,
+                    };
+                    let mut poses = DEFAULT_STAND_POSES;
+                    for (slot, entry) in poses.iter_mut().enumerate() {
+                        if let Some(EntityDataValue::Rotations(rot)) =
+                            entity.metadata.get(&(16 + slot as u8))
+                        {
+                            *entry = *rot;
+                        }
+                    }
+                    (
+                        if flags & 0x01 != 0 { 0.5 } else { 1.0 },
+                        flags & 0x04 != 0,
+                        flags & 0x08 == 0,
+                        Some(poses),
+                    )
+                } else {
+                    (1.0, false, true, None)
+                };
+            let scale = if model.name == "minecraft:slime" {
+                slime_size as f32
+            } else {
+                stand_scale
+            };
             let mob_pose = MobPose {
                 holding: hands.map(|item| item.is_some()),
                 // A crouching player is drawn an eighth of a block lower.
@@ -783,11 +924,57 @@ impl EntitiesV774Client {
                 swing: pose.swing,
                 on_ground: entity.on_ground,
                 sneaking,
+                baby,
+                scale,
+                show_arms,
+                show_base_plate,
+                stand_poses,
             };
             model.quads_and_parts(&mob_pose, &mut self.quads, &mut self.part_mats.0);
             mesh.push(&self.quads, false, slot, tex_size, brightness, pose.hurt);
             if let Some(overlay) = mob_overlay_slot(index) {
                 mesh.push(&self.quads, true, overlay, tex_size, brightness, pose.hurt);
+            }
+            if model.name == "minecraft:villager" {
+                let (kind, profession, level) = match entity.metadata.get(&18) {
+                    Some(EntityDataValue::VillagerData {
+                        kind,
+                        profession,
+                        level,
+                    }) => (*kind, *profession, *level),
+                    _ => (VILLAGER_PLAINS_INDEX as i32, 0, 1),
+                };
+                villager_layer_quads(&self.part_mats.0, 0.02, &mut self.armour_quads);
+                mesh.push(
+                    &self.armour_quads,
+                    false,
+                    villager_type_slot(kind),
+                    VILLAGER_TEX_SIZE,
+                    brightness,
+                    pose.hurt,
+                );
+                if let Some(prof_slot) = villager_profession_slot(profession) {
+                    villager_layer_quads(&self.part_mats.0, 0.04, &mut self.armour_quads);
+                    mesh.push(
+                        &self.armour_quads,
+                        false,
+                        prof_slot,
+                        VILLAGER_TEX_SIZE,
+                        brightness,
+                        pose.hurt,
+                    );
+                }
+                if let Some(level_slot) = villager_level_slot(profession, level) {
+                    villager_layer_quads(&self.part_mats.0, 0.06, &mut self.armour_quads);
+                    mesh.push(
+                        &self.armour_quads,
+                        false,
+                        level_slot,
+                        VILLAGER_TEX_SIZE,
+                        brightness,
+                        pose.hurt,
+                    );
+                }
             }
             for piece in ArmourPiece::ALL {
                 let Some(stack) = entity
@@ -830,34 +1017,25 @@ impl EntitiesV774Client {
                     );
                 }
             }
-            let radius = shadow_radius(name);
+            let radius = shadow_radius(name, baby, slime_size);
             if radius > 0.0 {
                 let centre = position + Vec3::Y * 0.01;
                 let (x, z) = (Vec3::X * radius, Vec3::Z * radius);
-                let quad = |flip: bool| mako_render::v774::MobQuad {
-                    corners: if flip {
-                        [
-                            centre + x + z,
-                            centre - x + z,
-                            centre - x - z,
-                            centre + x - z,
-                        ]
-                    } else {
-                        [
-                            centre + x - z,
-                            centre - x - z,
-                            centre - x + z,
-                            centre + x + z,
-                        ]
-                    },
+                let quad = mako_render::v774::MobQuad {
+                    corners: [
+                        centre + x + z,
+                        centre - x + z,
+                        centre - x - z,
+                        centre + x - z,
+                    ],
                     uvs: [[1.0, 0.0], [0.0, 0.0], [0.0, 1.0], [1.0, 1.0]],
                     normal: Vec3::Y,
                     part: "shadow",
                     overlay: false,
+                    translucent: false,
                 };
-                let quads = [quad(false), quad(true)];
                 mesh.push(
-                    &quads,
+                    &[quad],
                     false,
                     shadow_slot(),
                     [SHADOW_SIZE, SHADOW_SIZE],
@@ -911,7 +1089,12 @@ mod tests {
         slots.sort_unstable();
         slots.dedup();
         assert_eq!(slots.len(), plan.len(), "slots must be unique");
-        let count = model_count() + overlay_count() + 1;
+        let count = model_count()
+            + overlay_count()
+            + 1
+            + VILLAGER_TYPES.len() as u16
+            + VILLAGER_PROFESSIONS.len() as u16
+            + VILLAGER_LEVELS.len() as u16;
         assert_eq!(slots.len(), usize::from(count));
         assert!(skin_ring_start() as usize + SKIN_RING_SLOTS <= usize::from(SHEET_SLOTS));
         assert!(skin_ring_start() > alex_slot());
@@ -989,8 +1172,8 @@ mod tests {
             },
             &mut mesh,
         );
-        // Each entity also gets its two-sided ground shadow.
-        assert_eq!(mesh.quad_count(), zombie_quads + player_quads + 4);
+        // Each entity also gets its single-quad ground shadow.
+        assert_eq!(mesh.quad_count(), zombie_quads + player_quads + 2);
 
         client.fill(
             &EntityScene {
@@ -1003,7 +1186,7 @@ mod tests {
             },
             &mut mesh,
         );
-        assert_eq!(mesh.quad_count(), player_quads + 2);
+        assert_eq!(mesh.quad_count(), player_quads + 1);
 
         let facing_away = Camera::new(Vec3::new(0.0, 64.0, 0.0), std::f32::consts::FRAC_PI_2, 0.0);
         assert!(facing_away.forward().x < -0.9);
@@ -1049,10 +1232,10 @@ mod tests {
         let mut client = EntitiesV774Client::default();
         let mut mesh = EntityMeshV774::default();
         client.fill(&scene, &mut mesh);
-        assert_eq!(mesh.quad_count(), zombie_quads + 2);
+        assert_eq!(mesh.quad_count(), zombie_quads + 1);
         client.set_flames(true);
         client.fill(&scene, &mut mesh);
-        assert_eq!(mesh.quad_count(), zombie_quads + 2 + layers);
+        assert_eq!(mesh.quad_count(), zombie_quads + 1 + layers);
     }
 
     fn burning_zombie_quads(entries: Vec<(u8, EntityDataValue)>) -> (usize, usize) {
@@ -1170,7 +1353,7 @@ mod tests {
         );
         assert_eq!(
             mesh.quad_count(),
-            zombie_quads + player_quads + 4,
+            zombie_quads + player_quads + 2,
             "render distance 1 keeps the close zombie and player but culls the one 500 blocks away"
         );
 
@@ -1190,7 +1373,7 @@ mod tests {
             },
             &mut mesh,
         );
-        assert_eq!(mesh.quad_count(), zombie_quads * 2 + player_quads + 6);
+        assert_eq!(mesh.quad_count(), zombie_quads * 2 + player_quads + 3);
         world.entities.remove(
             &mako_protocol::v774::entities::clientbound::RemoveEntities {
                 entity_ids: vec![5],
@@ -1207,7 +1390,7 @@ mod tests {
             },
             &mut mesh,
         );
-        assert_eq!(mesh.quad_count(), zombie_quads + player_quads + 4);
+        assert_eq!(mesh.quad_count(), zombie_quads + player_quads + 2);
     }
 
     #[test]
@@ -1432,5 +1615,98 @@ mod tests {
             .get(7, &broken)
             .expect("kept so it is not parsed again");
         assert_eq!(parsed.url, None);
+    }
+
+    #[test]
+    fn slime_armor_stand_mannequin_and_villager_metadata_wire_to_mesh() {
+        use mako_protocol::v774::metadata::EntityDataEntry;
+        use mako_protocol::v774::metadata::clientbound::SetEntityData;
+
+        let mut world = world_with_entities();
+        let kind_of =
+            |name: &str| MOB_MODELS.iter().position(|m| m.name == name).expect(name) as i32;
+        let slime_id = 10;
+        let stand_id = 11;
+        let mannequin_id = 12;
+        let villager_id = 13;
+        world.entities.spawn(&spawn(
+            slime_id,
+            100,
+            kind_of("minecraft:slime"),
+            4.0,
+            64.0,
+            0.0,
+        ));
+        world.entities.apply_metadata(&SetEntityData {
+            entity_id: slime_id,
+            entries: vec![EntityDataEntry {
+                index: 16,
+                value: EntityDataValue::Int(2),
+            }],
+        });
+        world.entities.spawn(&spawn(
+            stand_id,
+            101,
+            kind_of("minecraft:armor_stand"),
+            4.0,
+            64.0,
+            2.0,
+        ));
+        world.entities.spawn(&spawn(
+            mannequin_id,
+            102,
+            kind_of("minecraft:mannequin"),
+            4.0,
+            64.0,
+            -2.0,
+        ));
+        world.entities.apply_metadata(&SetEntityData {
+            entity_id: mannequin_id,
+            entries: vec![EntityDataEntry {
+                index: 6,
+                value: EntityDataValue::Pose(5),
+            }],
+        });
+        world.entities.spawn(&spawn(
+            villager_id,
+            103,
+            kind_of("minecraft:villager"),
+            6.0,
+            64.0,
+            0.0,
+        ));
+        world.entities.apply_metadata(&SetEntityData {
+            entity_id: villager_id,
+            entries: vec![EntityDataEntry {
+                index: 18,
+                value: EntityDataValue::VillagerData {
+                    kind: 2,
+                    profession: 5,
+                    level: 2,
+                },
+            }],
+        });
+
+        let camera = Camera::new(Vec3::new(0.0, 64.0, 0.0), -std::f32::consts::FRAC_PI_2, 0.0);
+        let mut client = EntitiesV774Client::default();
+        let mut mesh = EntityMeshV774::default();
+        client.fill(
+            &EntityScene {
+                world: &world,
+                camera: &camera,
+                aspect: 16.0 / 9.0,
+                dt: 0.05,
+                local_id: 99,
+                render_distance: 8,
+            },
+            &mut mesh,
+        );
+        // Existing zombie(36+1) + player(72+1) + slime(30+1) + stand(48+0) + mannequin(72+1) + villager(54 + 3*60 + 1)
+        assert_eq!(
+            mesh.quad_count(),
+            (36 + 1) + (72 + 1) + (30 + 1) + 48 + (72 + 1) + (54 + 180 + 1)
+        );
+        assert_eq!(shadow_radius("minecraft:slime", false, 2), 0.5);
+        assert_eq!(shadow_radius("minecraft:husk", true, 1), 0.25);
     }
 }

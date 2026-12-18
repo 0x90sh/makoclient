@@ -1508,6 +1508,9 @@ public final class Oracle {
 			if (command.getAction() == ServerboundPlayerCommandPacket.Action.START_RIDING_JUMP) {
 				p.put("jump", command.getData());
 			}
+			if (scenario.wire) {
+				p.put("wire", packetWire(packet));
+			}
 		} else if (packet instanceof ServerboundPlayerActionPacket) {
 			ServerboundPlayerActionPacket action = (ServerboundPlayerActionPacket) packet;
 			p.put("type", "dig");

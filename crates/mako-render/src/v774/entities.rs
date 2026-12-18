@@ -59,6 +59,8 @@ const HURT_TINT_GB: f32 = 0.7;
 pub struct EntityMeshV774 {
     vertices: Vec<EntityVertex>,
     indices: Vec<u32>,
+    translucent_vertices: Vec<EntityVertex>,
+    translucent_indices: Vec<u32>,
     origin: IVec3,
 }
 
@@ -76,14 +78,16 @@ impl EntityMeshV774 {
     pub fn clear(&mut self) {
         self.vertices.clear();
         self.indices.clear();
+        self.translucent_vertices.clear();
+        self.translucent_indices.clear();
     }
 
     pub fn is_empty(&self) -> bool {
-        self.indices.is_empty()
+        self.indices.is_empty() && self.translucent_indices.is_empty()
     }
 
     pub fn quad_count(&self) -> usize {
-        self.indices.len() / 6
+        (self.indices.len() + self.translucent_indices.len()) / 6
     }
 
     pub fn push(
@@ -115,16 +119,23 @@ impl EntityMeshV774 {
                 continue;
             }
             let color = vertex_color(quad.normal, brightness, hurt, tint);
-            let base = self.vertices.len() as u32;
+            let (vertices, indices) = if quad.translucent {
+                (
+                    &mut self.translucent_vertices,
+                    &mut self.translucent_indices,
+                )
+            } else {
+                (&mut self.vertices, &mut self.indices)
+            };
+            let base = vertices.len() as u32;
             for (corner, uv) in quad.corners.iter().zip(quad.uvs) {
-                self.vertices.push(EntityVertex {
+                vertices.push(EntityVertex {
                     pos: corner.to_array(),
                     uv: sheet_uv(slot, tex_size, uv),
                     color,
                 });
             }
-            self.indices
-                .extend_from_slice(&[base, base + 3, base + 2, base, base + 2, base + 1]);
+            indices.extend_from_slice(&[base, base + 3, base + 2, base, base + 2, base + 1]);
         }
     }
 
@@ -147,18 +158,21 @@ impl Batch {
         index_count: 0,
     };
 
-    fn prepare(&mut self, arena: &mut FrameArena, mesh: &EntityMeshV774) {
+    fn prepare(&mut self, arena: &mut FrameArena, verts: &[EntityVertex], idx: &[u32]) {
         *self = Self::EMPTY;
-        let vertices = arena.reserve((mesh.vertices.len() * VERTEX_SIZE) as u64);
-        let indices = arena.reserve((mesh.indices.len() * 4) as u64);
+        if idx.is_empty() {
+            return;
+        }
+        let vertices = arena.reserve((verts.len() * VERTEX_SIZE) as u64);
+        let indices = arena.reserve((idx.len() * 4) as u64);
         let (Some(vertices), Some(indices)) = (vertices, indices) else {
             return;
         };
-        arena.write(&vertices, 0, bytemuck::cast_slice(&mesh.vertices));
-        arena.write(&indices, 0, bytemuck::cast_slice(&mesh.indices));
+        arena.write(&vertices, 0, bytemuck::cast_slice(verts));
+        arena.write(&indices, 0, bytemuck::cast_slice(idx));
         self.vertices = Some(vertices);
         self.indices = Some(indices);
-        self.index_count = mesh.indices.len() as u32;
+        self.index_count = idx.len() as u32;
     }
 
     fn draw(&self, pass: &mut wgpu::RenderPass<'_>) {
@@ -176,12 +190,14 @@ impl Batch {
 
 pub struct EntitiesV774 {
     pipeline: wgpu::RenderPipeline,
+    translucent_pipeline: wgpu::RenderPipeline,
     hand_pipeline: wgpu::RenderPipeline,
     sheet: wgpu::Texture,
     bind_group: wgpu::BindGroup,
     hand_bind_group: wgpu::BindGroup,
     fog: wgpu::Buffer,
     world: Batch,
+    translucent: Batch,
     hand: Batch,
 }
 
@@ -296,7 +312,7 @@ impl EntitiesV774 {
             immediate_size: 0,
         });
         let shader = device.create_shader_module(wgpu::include_wgsl!("entities.wgsl"));
-        let pipeline = |cull_mode: Option<wgpu::Face>| {
+        let pipeline = |cull_mode: Option<wgpu::Face>, depth_write: bool| {
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some("v774 entities"),
                 layout: Some(&pipeline_layout),
@@ -318,7 +334,7 @@ impl EntitiesV774 {
                 },
                 depth_stencil: Some(wgpu::DepthStencilState {
                     format: depth_format,
-                    depth_write_enabled: Some(true),
+                    depth_write_enabled: Some(depth_write),
                     depth_compare: Some(wgpu::CompareFunction::LessEqual),
                     stencil: Default::default(),
                     bias: Default::default(),
@@ -339,13 +355,15 @@ impl EntitiesV774 {
             })
         };
         Self {
-            pipeline: pipeline(Some(wgpu::Face::Back)),
-            hand_pipeline: pipeline(None),
+            pipeline: pipeline(None, true),
+            translucent_pipeline: pipeline(Some(wgpu::Face::Back), false),
+            hand_pipeline: pipeline(None, true),
             sheet,
             bind_group,
             hand_bind_group,
             fog,
             world: Batch::EMPTY,
+            translucent: Batch::EMPTY,
             hand: Batch::EMPTY,
         }
     }
@@ -401,6 +419,7 @@ impl EntitiesV774 {
         mesh: &EntityMeshV774,
     ) {
         self.world = Batch::EMPTY;
+        self.translucent = Batch::EMPTY;
         if mesh.is_empty() {
             return;
         }
@@ -409,7 +428,9 @@ impl EntitiesV774 {
             view_proj,
             uniforms.offset(mesh.origin()),
         );
-        self.world.prepare(arena, mesh);
+        self.world.prepare(arena, &mesh.vertices, &mesh.indices);
+        self.translucent
+            .prepare(arena, &mesh.translucent_vertices, &mesh.translucent_indices);
     }
 
     /// Prepares the first-person hand. Its vertices are in view space, so
@@ -426,7 +447,7 @@ impl EntitiesV774 {
             return;
         }
         uniforms.set_view(Slot::HandV774, projection, Vec3::ZERO);
-        self.hand.prepare(arena, mesh);
+        self.hand.prepare(arena, &mesh.vertices, &mesh.indices);
     }
 
     pub fn has_hand(&self) -> bool {
@@ -434,12 +455,18 @@ impl EntitiesV774 {
     }
 
     pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>) {
-        if self.world.index_count == 0 {
+        if self.world.index_count == 0 && self.translucent.index_count == 0 {
             return;
         }
-        pass.set_pipeline(&self.pipeline);
         pass.set_bind_group(0, &self.bind_group, &[]);
-        self.world.draw(pass);
+        if self.world.index_count > 0 {
+            pass.set_pipeline(&self.pipeline);
+            self.world.draw(pass);
+        }
+        if self.translucent.index_count > 0 {
+            pass.set_pipeline(&self.translucent_pipeline);
+            self.translucent.draw(pass);
+        }
     }
 
     pub fn draw_hand(&self, pass: &mut wgpu::RenderPass<'_>) {
@@ -558,5 +585,12 @@ mod tests {
         assert!(mesh.is_empty());
         mesh.push(&quads, false, 3, model.tex_size, 1.0, false);
         assert_eq!(mesh.quad_count(), base_count);
+
+        let slime = crate::v774::mob_models::mob_model("minecraft:slime").unwrap();
+        let slime_quads = slime.quads(&pose);
+        mesh.clear();
+        mesh.push(&slime_quads, false, 0, slime.tex_size, 1.0, false);
+        assert_eq!(mesh.quad_count(), 30);
+        assert_eq!(mesh.vertices().len(), 24 * 4);
     }
 }

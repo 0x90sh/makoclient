@@ -27,6 +27,9 @@ pub struct Mount {
 pub struct Sim {
     pub player: Player,
     pub ride: Option<Mount>,
+    /// Where the ridden vehicle really is when the client moves it itself (a dropped item flies
+    /// between server updates); replaces the entity's server position as the seat anchor.
+    pub ride_anchor: Option<[f64; 3]>,
     pub cleared: Vec<[i32; 3]>,
     boat: Option<(i32, Boat)>,
     paddle: f32,
@@ -48,6 +51,7 @@ impl Sim {
         Self {
             player: Player::new(0.0, 0.0, 0.0, 0.0, 0.0),
             ride: None,
+            ride_anchor: None,
             cleared: Vec::new(),
             boat: None,
             paddle: 0.0,
@@ -158,7 +162,11 @@ impl Sim {
                         .map(|anchor| (anchor, mount.offset, false)),
                     Some(mount) => world.entities.get(mount.vehicle).map(|e| {
                         let (x, y, z) = e.smoothed_position();
-                        ([x, y, z], mount.offset, mount.horse)
+                        (
+                            self.ride_anchor.unwrap_or([x, y, z]),
+                            mount.offset,
+                            mount.horse,
+                        )
                     }),
                     None => None,
                 };

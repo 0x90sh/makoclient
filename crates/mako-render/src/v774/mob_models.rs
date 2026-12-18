@@ -11,6 +11,15 @@ const HALF_PI: f32 = FRAC_PI_2;
 const LIMB_FREQUENCY: f32 = 0.6662;
 const LEG_SWING: f32 = 1.4;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Baby {
+    None,
+    Biped,
+    Quad,
+    Chicken,
+    Whole,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum PartAnim {
     Static,
@@ -23,6 +32,7 @@ pub enum PartAnim {
     GolemLeg { side: f32 },
     GolemArm { side: f32 },
     Tail,
+    Stand { slot: u8 },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -32,7 +42,9 @@ pub struct MobPart {
     pub pivot: [f32; 3],
     pub angles: [f32; 3],
     pub parent: u8,
+    pub head: bool,
     pub overlay: bool,
+    pub translucent: bool,
     pub anim: PartAnim,
 }
 
@@ -43,7 +55,9 @@ const fn part(name: &'static str, cubes: &'static [Cube], pivot: [f32; 3]) -> Mo
         pivot,
         angles: [0.0; 3],
         parent: NO_PARENT,
+        head: false,
         overlay: false,
+        translucent: false,
         anim: PartAnim::Static,
     }
 }
@@ -59,8 +73,18 @@ impl MobPart {
         self
     }
 
+    pub const fn head(mut self) -> Self {
+        self.head = true;
+        self
+    }
+
     pub const fn over(mut self) -> Self {
         self.overlay = true;
+        self
+    }
+
+    pub const fn translucent(mut self) -> Self {
+        self.translucent = true;
         self
     }
 
@@ -70,6 +94,7 @@ impl MobPart {
     }
 
     pub const fn look(mut self) -> Self {
+        self.head = true;
         self.anim = PartAnim::Look;
         self
     }
@@ -101,6 +126,7 @@ pub struct MobModel {
     pub tex_size: [u32; 2],
     pub overlay_texture: Option<&'static str>,
     pub scale: f32,
+    pub baby: Baby,
     pub parts: &'static [MobPart],
 }
 
@@ -117,7 +143,15 @@ const fn model(
         tex_size,
         overlay_texture: None,
         scale,
+        baby: Baby::None,
         parts,
+    }
+}
+
+impl MobModel {
+    const fn with_baby(mut self, baby: Baby) -> Self {
+        self.baby = baby;
+        self
     }
 }
 
@@ -150,6 +184,16 @@ static SKELETON_PARTS: [MobPart; 6] = [
     part("body", &[ZOMBIE_BODY], [0.0, 0.0, 0.0]),
     part("right_arm", &SKELETON_ARM, [-5.0, 2.0, 0.0]).anim(PartAnim::RaisedArm { side: 1.0 }),
     part("left_arm", &SKELETON_ARM_L, [5.0, 2.0, 0.0]).anim(PartAnim::RaisedArm { side: -1.0 }),
+    part("right_leg", &SKELETON_LEG, [-2.0, 12.0, 0.0]).limb(0.0, LEG_SWING),
+    part("left_leg", &SKELETON_LEG_L, [2.0, 12.0, 0.0]).limb(PI, LEG_SWING),
+];
+
+/// Skeletons with nothing in the hand let the arms swing like a player's.
+static WITHER_PARTS: [MobPart; 6] = [
+    part("head", &ZOMBIE_HEAD, [0.0, 0.0, 0.0]).look(),
+    part("body", &[ZOMBIE_BODY], [0.0, 0.0, 0.0]),
+    part("right_arm", &SKELETON_ARM, [-5.0, 2.0, 0.0]).arm(PI),
+    part("left_arm", &SKELETON_ARM_L, [5.0, 2.0, 0.0]).arm(0.0),
     part("right_leg", &SKELETON_LEG, [-2.0, 12.0, 0.0]).limb(0.0, LEG_SWING),
     part("left_leg", &SKELETON_LEG_L, [2.0, 12.0, 0.0]).limb(PI, LEG_SWING),
 ];
@@ -189,14 +233,16 @@ static SPIDER_PARTS: [MobPart; 11] = [
     part("leg_left_3", &SPIDER_LEG_LEFT, [4.0, 15.0, -1.0]).anim(PartAnim::SpiderLeg { index: 7 }),
 ];
 
+const ENDERMAN_HAT: [Cube; 1] = [c([0.0, 16.0], [-4.0, -8.0, -4.0], [8.0, 8.0, 8.0]).grow(-0.5)];
 const ENDERMAN_BODY: [Cube; 1] = [c([32.0, 16.0], [-4.0, 0.0, -2.0], [8.0, 12.0, 4.0])];
 const ENDERMAN_LIMB: [Cube; 1] = [c([56.0, 0.0], [-1.0, -2.0, -1.0], [2.0, 30.0, 2.0])];
 const ENDERMAN_LIMB_L: [Cube; 1] = [c([56.0, 0.0], [-1.0, -2.0, -1.0], [2.0, 30.0, 2.0]).flip()];
 const ENDERMAN_LEG: [Cube; 1] = [c([56.0, 0.0], [-1.0, 0.0, -1.0], [2.0, 30.0, 2.0])];
 const ENDERMAN_LEG_L: [Cube; 1] = [c([56.0, 0.0], [-1.0, 0.0, -1.0], [2.0, 30.0, 2.0]).flip()];
 
-static ENDERMAN_PARTS: [MobPart; 6] = [
+static ENDERMAN_PARTS: [MobPart; 7] = [
     part("head", &ZOMBIE_HEAD, [0.0, -14.0, 0.0]).look(),
+    part("hat", &ENDERMAN_HAT, [0.0, 0.0, 0.0]).of(BIPED_HEAD),
     part("body", &ENDERMAN_BODY, [0.0, -14.0, 0.0]),
     part("right_arm", &ENDERMAN_LIMB, [-5.0, -12.0, 0.0]).clamped_limb(PI, 0.5, 0.4),
     part("left_arm", &ENDERMAN_LIMB_L, [5.0, -12.0, 0.0]).clamped_limb(0.0, 0.5, 0.4),
@@ -424,14 +470,62 @@ static PLAYER_PARTS: [MobPart; 6] = [
     part("left_leg", &PLAYER_LEG_L, [1.9, 12.0, 0.0]).limb(PI, LEG_SWING),
 ];
 
-pub const MOB_MODELS: [MobModel; 14] = [
+const SLIME_CUBE: [Cube; 1] = [c([0.0, 16.0], [-3.0, 17.0, -3.0], [6.0, 6.0, 6.0])];
+const SLIME_EYE_R: [Cube; 1] = [c([32.0, 0.0], [-3.25, 18.0, -3.5], [2.0, 2.0, 2.0])];
+const SLIME_EYE_L: [Cube; 1] = [c([32.0, 4.0], [1.25, 18.0, -3.5], [2.0, 2.0, 2.0])];
+const SLIME_MOUTH: [Cube; 1] = [c([32.0, 8.0], [0.0, 21.0, -3.5], [1.0, 1.0, 1.0])];
+const SLIME_OUTER: [Cube; 1] = [c([0.0, 0.0], [-4.0, 16.0, -4.0], [8.0, 8.0, 8.0])];
+
+static SLIME_PARTS: [MobPart; 5] = [
+    part("cube", &SLIME_CUBE, [0.0, 0.0, 0.0]),
+    part("right_eye", &SLIME_EYE_R, [0.0, 0.0, 0.0]),
+    part("left_eye", &SLIME_EYE_L, [0.0, 0.0, 0.0]),
+    part("mouth", &SLIME_MOUTH, [0.0, 0.0, 0.0]),
+    part("outer", &SLIME_OUTER, [0.0, 0.0, 0.0]).translucent(),
+];
+
+const STAND_HEAD: [Cube; 1] = [c([0.0, 0.0], [-1.0, -7.0, -1.0], [2.0, 7.0, 2.0])];
+const STAND_BODY: [Cube; 1] = [c([0.0, 26.0], [-6.0, 0.0, -1.5], [12.0, 3.0, 3.0])];
+const STAND_ARM_R: [Cube; 1] = [c([24.0, 0.0], [-2.0, -2.0, -1.0], [2.0, 12.0, 2.0])];
+const STAND_ARM_L: [Cube; 1] = [c([32.0, 16.0], [0.0, -2.0, -1.0], [2.0, 12.0, 2.0]).flip()];
+const STAND_LEG_R: [Cube; 1] = [c([8.0, 0.0], [-1.0, 0.0, -1.0], [2.0, 11.0, 2.0])];
+const STAND_LEG_L: [Cube; 1] = [c([40.0, 16.0], [-1.0, 0.0, -1.0], [2.0, 11.0, 2.0]).flip()];
+const STAND_STICK_R: [Cube; 1] = [c([16.0, 0.0], [-3.0, 3.0, -1.0], [2.0, 7.0, 2.0])];
+const STAND_STICK_L: [Cube; 1] = [c([48.0, 16.0], [1.0, 3.0, -1.0], [2.0, 7.0, 2.0])];
+const STAND_WAIST: [Cube; 1] = [c([0.0, 48.0], [-4.0, 10.0, -1.0], [8.0, 2.0, 2.0])];
+const STAND_BASE: [Cube; 1] = [c([0.0, 32.0], [-6.0, 11.0, -6.0], [12.0, 1.0, 12.0])];
+
+static ARMOR_STAND_PARTS: [MobPart; 10] = [
+    part("head", &STAND_HEAD, [0.0, 1.0, 0.0]).anim(PartAnim::Stand { slot: 0 }),
+    part("body", &STAND_BODY, [0.0, 0.0, 0.0]).anim(PartAnim::Stand { slot: 1 }),
+    part("right_arm", &STAND_ARM_R, [-5.0, 2.0, 0.0]).anim(PartAnim::Stand { slot: 3 }),
+    part("left_arm", &STAND_ARM_L, [5.0, 2.0, 0.0]).anim(PartAnim::Stand { slot: 2 }),
+    part("right_leg", &STAND_LEG_R, [-1.9, 12.0, 0.0]).anim(PartAnim::Stand { slot: 5 }),
+    part("left_leg", &STAND_LEG_L, [1.9, 12.0, 0.0]).anim(PartAnim::Stand { slot: 4 }),
+    part("right_body_stick", &STAND_STICK_R, [0.0, 0.0, 0.0]).anim(PartAnim::Stand { slot: 1 }),
+    part("left_body_stick", &STAND_STICK_L, [0.0, 0.0, 0.0]).anim(PartAnim::Stand { slot: 1 }),
+    part("shoulder_stick", &STAND_WAIST, [0.0, 0.0, 0.0]).anim(PartAnim::Stand { slot: 1 }),
+    part("base_plate", &STAND_BASE, [0.0, 12.0, 0.0]),
+];
+
+pub const DEFAULT_STAND_POSES: [[f32; 3]; 6] = [
+    [0.0, 0.0, 0.0],
+    [0.0, 0.0, 0.0],
+    [-10.0, 0.0, -10.0],
+    [-15.0, 0.0, 10.0],
+    [-1.0, 0.0, -1.0],
+    [1.0, 0.0, 1.0],
+];
+
+pub const MOB_MODELS: [MobModel; 19] = [
     model(
         "minecraft:zombie",
         "assets/minecraft/textures/entity/zombie/zombie.png",
         [64, 64],
         1.0,
         &ZOMBIE_PARTS,
-    ),
+    )
+    .with_baby(Baby::Biped),
     model(
         "minecraft:skeleton",
         "assets/minecraft/textures/entity/skeleton/skeleton.png",
@@ -473,20 +567,23 @@ pub const MOB_MODELS: [MobModel; 14] = [
         [64, 64],
         1.0,
         &PIG_PARTS,
-    ),
+    )
+    .with_baby(Baby::Quad),
     model(
         "minecraft:cow",
         "assets/minecraft/textures/entity/cow/temperate_cow.png",
         [64, 64],
         1.0,
         &COW_PARTS,
-    ),
+    )
+    .with_baby(Baby::Quad),
     MobModel {
         name: "minecraft:sheep",
         texture: "assets/minecraft/textures/entity/sheep/sheep.png",
         tex_size: [64, 32],
         overlay_texture: Some("assets/minecraft/textures/entity/sheep/sheep_wool.png"),
         scale: 1.0,
+        baby: Baby::Quad,
         parts: &SHEEP_PARTS,
     },
     model(
@@ -495,27 +592,66 @@ pub const MOB_MODELS: [MobModel; 14] = [
         [64, 32],
         1.0,
         &CHICKEN_PARTS,
-    ),
+    )
+    .with_baby(Baby::Chicken),
     model(
         "minecraft:wolf",
         "assets/minecraft/textures/entity/wolf/wolf.png",
         [64, 32],
         1.0,
         &WOLF_PARTS,
-    ),
+    )
+    .with_baby(Baby::Quad),
     model(
         "minecraft:villager",
         "assets/minecraft/textures/entity/villager/villager.png",
         [64, 64],
         0.9375,
         &VILLAGER_PARTS,
-    ),
+    )
+    .with_baby(Baby::Whole),
     model(
         "minecraft:iron_golem",
         "assets/minecraft/textures/entity/iron_golem/iron_golem.png",
         [128, 128],
         1.0,
         &GOLEM_PARTS,
+    ),
+    model(
+        "minecraft:husk",
+        "assets/minecraft/textures/entity/zombie/husk.png",
+        [64, 64],
+        1.0625,
+        &ZOMBIE_PARTS,
+    )
+    .with_baby(Baby::Biped),
+    model(
+        "minecraft:wither_skeleton",
+        "assets/minecraft/textures/entity/skeleton/wither_skeleton.png",
+        [64, 32],
+        1.2,
+        &WITHER_PARTS,
+    ),
+    model(
+        "minecraft:slime",
+        "assets/minecraft/textures/entity/slime/slime.png",
+        [64, 32],
+        1.0,
+        &SLIME_PARTS,
+    ),
+    model(
+        "minecraft:armor_stand",
+        "assets/minecraft/textures/entity/armorstand/wood.png",
+        [64, 64],
+        1.0,
+        &ARMOR_STAND_PARTS,
+    ),
+    model(
+        "minecraft:mannequin",
+        "assets/minecraft/textures/entity/player/slim/alex.png",
+        [64, 64],
+        0.9375,
+        &PLAYER_PARTS,
     ),
     model(
         "minecraft:player",
@@ -533,6 +669,7 @@ pub(crate) fn push_cube(
     [u_inv, v_inv]: [f32; 2],
     name: &'static str,
     overlay: bool,
+    translucent: bool,
 ) {
     if cube.size == [0.0; 3] {
         return;
@@ -553,6 +690,7 @@ pub(crate) fn push_cube(
             normal: m.transform_vector3(face.normal).normalize_or_zero(),
             part: name,
             overlay,
+            translucent,
         });
     }
 }
@@ -647,7 +785,7 @@ pub fn mob_model(name: &str) -> Option<&'static MobModel> {
         .find(|m| m.name.strip_prefix("minecraft:") == Some(short))
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct MobPose {
     pub position: Vec3,
     pub body_yaw: f32,
@@ -663,6 +801,34 @@ pub struct MobPose {
     pub holding: [bool; 2],
     /// A player crouching: the body leans, the arms and legs follow.
     pub sneaking: bool,
+    pub baby: bool,
+    pub scale: f32,
+    pub show_arms: bool,
+    pub show_base_plate: bool,
+    pub stand_poses: Option<[[f32; 3]; 6]>,
+}
+
+impl Default for MobPose {
+    fn default() -> Self {
+        Self {
+            position: Vec3::ZERO,
+            body_yaw: 0.0,
+            head_yaw: 0.0,
+            head_pitch: 0.0,
+            limb_swing: 0.0,
+            limb_amount: 0.0,
+            age: 0.0,
+            swing: 0.0,
+            on_ground: false,
+            holding: [false; 2],
+            sneaking: false,
+            baby: false,
+            scale: 1.0,
+            show_arms: false,
+            show_base_plate: true,
+            stand_poses: None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -672,6 +838,7 @@ pub struct MobQuad {
     pub normal: Vec3,
     pub part: &'static str,
     pub overlay: bool,
+    pub translucent: bool,
 }
 
 fn triangle(p: f32, q: f32) -> f32 {
@@ -774,6 +941,14 @@ fn animate(joints: &mut [Joint], parts: &[MobPart], pose: &MobPose) {
             PartAnim::Tail => {
                 a.x = PI / 5.0 + (pose.age * 0.1).sin() * 0.1;
             }
+            PartAnim::Stand { slot } => {
+                let deg = pose.stand_poses.unwrap_or(DEFAULT_STAND_POSES)[usize::from(slot)];
+                *a = Vec3::new(
+                    deg[0].to_radians(),
+                    deg[1].to_radians(),
+                    deg[2].to_radians(),
+                );
+            }
         }
         if pose.sneaking {
             let joint = &mut joints[i];
@@ -806,6 +981,80 @@ fn cube_box(cube: &Cube) -> SkinBox {
         inflate: cube.inflate,
         outer: false,
         mirror: cube.mirror,
+    }
+}
+
+fn baby_matrices(style: Baby) -> Option<(Mat4, Mat4)> {
+    let shift = |x: f32, y: f32, z: f32| Mat4::from_translation(Vec3::new(x, y, z) * PIXEL);
+    match style {
+        Baby::Biped => Some((
+            Mat4::from_scale(Vec3::splat(0.75)) * shift(0.0, 16.0, 0.0),
+            Mat4::from_scale(Vec3::splat(0.5)) * shift(0.0, 24.0, 0.0),
+        )),
+        Baby::Quad => Some((
+            shift(0.0, 8.0, 4.0),
+            Mat4::from_scale(Vec3::splat(0.5)) * shift(0.0, 24.0, 0.0),
+        )),
+        Baby::Chicken => Some((
+            shift(0.0, 5.0, 2.0),
+            Mat4::from_scale(Vec3::splat(0.5)) * shift(0.0, 24.0, 0.0),
+        )),
+        Baby::Whole | Baby::None => None,
+    }
+}
+
+pub const VILLAGER_TEX_SIZE: [u32; 2] = [64, 64];
+
+/// Clothing overlay quads (biome type, profession, level badge) on a villager's
+/// part matrices from [`MobModel::quads_and_parts`].
+pub fn villager_layer_quads(mats: &[Mat4; MAX_PARTS], grow: f32, out: &mut Vec<MobQuad>) {
+    out.clear();
+    let inv = [
+        1.0 / VILLAGER_TEX_SIZE[0] as f32,
+        1.0 / VILLAGER_TEX_SIZE[1] as f32,
+    ];
+    let head = mats[0];
+    push_cube(
+        out,
+        head,
+        &c([0.0, 0.0], [-4.0, -10.0, -4.0], [8.0, 10.0, 8.0]).grow(grow),
+        inv,
+        "head",
+        false,
+        false,
+    );
+    push_cube(
+        out,
+        head,
+        &c([32.0, 0.0], [-4.0, -10.0, -4.0], [8.0, 10.0, 8.0]).grow(0.5 + grow),
+        inv,
+        "head",
+        false,
+        false,
+    );
+    push_cube(
+        out,
+        head * Mat4::from_rotation_x(-FRAC_PI_2),
+        &c([30.0, 47.0], [-8.0, -8.0, -6.0], [16.0, 16.0, 1.0]).grow(grow),
+        inv,
+        "head",
+        false,
+        false,
+    );
+    for (part_index, name, cube) in [
+        (2usize, "body", VILLAGER_BODY[0].grow(grow)),
+        (
+            2,
+            "body",
+            c([0.0, 38.0], [-4.0, 0.0, -3.0], [8.0, 18.0, 6.0]).grow(0.5 + grow),
+        ),
+        (3, "arms", VILLAGER_ARMS[0].grow(grow)),
+        (3, "arms", VILLAGER_ARMS[1].grow(grow)),
+        (3, "arms", VILLAGER_ARMS[2].grow(grow)),
+        (4, "right_leg", VILLAGER_LEG_R[0].grow(grow)),
+        (5, "left_leg", VILLAGER_LEG_L[0].grow(grow)),
+    ] {
+        push_cube(out, mats[part_index], &cube, inv, name, false, false);
     }
 }
 
@@ -852,22 +1101,52 @@ impl MobModel {
             joint.angles = Vec3::from(part.angles);
         }
         animate(&mut joints, self.parts, pose);
+        let whole_baby = if pose.baby && self.baby == Baby::Whole {
+            0.5
+        } else {
+            1.0
+        };
+        let scale = self.scale * pose.scale * whole_baby;
         let root = Mat4::from_translation(pose.position)
             * Mat4::from_rotation_y((180.0 - pose.body_yaw).to_radians())
-            * Mat4::from_scale(Vec3::new(-self.scale, -self.scale, self.scale))
+            * Mat4::from_scale(Vec3::new(-scale, -scale, scale))
             * Mat4::from_translation(Vec3::new(0.0, -MODEL_LIFT, 0.0));
+        let babied = if pose.baby {
+            baby_matrices(self.baby)
+        } else {
+            None
+        };
         let u_inv = 1.0 / self.tex_size[0] as f32;
         let v_inv = 1.0 / self.tex_size[1] as f32;
+        let armor_stand = self.name == "minecraft:armor_stand";
         for (i, part) in self.parts.iter().enumerate().take(MAX_PARTS) {
             let group = if part.parent == NO_PARENT {
-                root
+                match (babied, part.head) {
+                    (Some((head, _)), true) => root * head,
+                    (Some((_, body)), false) => root * body,
+                    (None, _) => root,
+                }
             } else {
                 mats[usize::from(part.parent)]
             };
             let m = group * joints[i].matrix();
             mats[i] = m;
+            let skip = armor_stand
+                && ((!pose.show_arms && matches!(part.name, "right_arm" | "left_arm"))
+                    || (!pose.show_base_plate && part.name == "base_plate"));
+            if skip {
+                continue;
+            }
             for cube in part.cubes {
-                push_cube(out, m, cube, [u_inv, v_inv], part.name, part.overlay);
+                push_cube(
+                    out,
+                    m,
+                    cube,
+                    [u_inv, v_inv],
+                    part.name,
+                    part.overlay,
+                    part.translucent,
+                );
             }
         }
     }
@@ -902,7 +1181,7 @@ impl MobModel {
             };
             let mut cube = *cube;
             cube.inflate += grow;
-            push_cube(out, mats[index], &cube, inv, name, false);
+            push_cube(out, mats[index], &cube, inv, name, false, false);
         }
         true
     }
@@ -928,16 +1207,8 @@ mod tests {
     fn pose() -> MobPose {
         MobPose {
             position: Vec3::new(1.0, 64.0, -3.0),
-            body_yaw: 0.0,
-            head_yaw: 0.0,
-            head_pitch: 0.0,
-            limb_swing: 0.0,
-            limb_amount: 0.0,
-            age: 0.0,
-            swing: 0.0,
             on_ground: true,
-            holding: [false; 2],
-            sneaking: false,
+            ..MobPose::default()
         }
     }
 
@@ -1096,7 +1367,7 @@ mod tests {
                 .unwrap()
                 .quads(&pose())
                 .len(),
-            36
+            42
         );
         assert_eq!(mob_model("minecraft:pig").unwrap().quads(&pose()).len(), 42);
         assert_eq!(mob_model("minecraft:cow").unwrap().quads(&pose()).len(), 60);
@@ -1134,7 +1405,121 @@ mod tests {
             mob_model("minecraft:player").unwrap().quads(&pose()).len(),
             72
         );
+        assert_eq!(
+            mob_model("minecraft:mannequin")
+                .unwrap()
+                .quads(&pose())
+                .len(),
+            72
+        );
+        assert_eq!(
+            mob_model("minecraft:slime").unwrap().quads(&pose()).len(),
+            30
+        );
+        assert_eq!(
+            mob_model("minecraft:armor_stand")
+                .unwrap()
+                .quads(&pose())
+                .len(),
+            48
+        );
+        let mut with_arms = pose();
+        with_arms.show_arms = true;
+        assert_eq!(
+            mob_model("minecraft:armor_stand")
+                .unwrap()
+                .quads(&with_arms)
+                .len(),
+            60
+        );
         assert_eq!(mob_model("minecraft:zombie").unwrap().quad_count(), 36);
+    }
+
+    #[test]
+    fn slime_has_opaque_inner_parts_and_translucent_outer_cube_and_scales_by_size() {
+        let slime = mob_model("minecraft:slime").unwrap();
+        let small = slime.quads(&pose());
+        let opaque = small.iter().filter(|q| !q.translucent).count();
+        let outer = small.iter().filter(|q| q.translucent).count();
+        assert_eq!(opaque, 24);
+        assert_eq!(outer, 6);
+        let mut big_pose = pose();
+        big_pose.scale = 2.0;
+        let big = slime.quads(&big_pose);
+        let min_y = |quads: &[MobQuad]| {
+            quads
+                .iter()
+                .flat_map(|q| q.corners.map(|c| c.y))
+                .fold(f32::MAX, f32::min)
+        };
+        let max_y = |quads: &[MobQuad]| {
+            quads
+                .iter()
+                .flat_map(|q| q.corners.map(|c| c.y))
+                .fold(f32::MIN, f32::max)
+        };
+        let lift = MODEL_LIFT - 24.0 * PIXEL;
+        assert!((min_y(&small) - (64.0 + lift)).abs() < 1e-4);
+        assert!((max_y(&small) - (64.0 + lift + 0.5)).abs() < 1e-4);
+        assert!((min_y(&big) - (64.0 + lift * 2.0)).abs() < 1e-4);
+        assert!((max_y(&big) - (64.0 + (lift + 0.5) * 2.0)).abs() < 1e-4);
+    }
+
+    #[test]
+    fn baby_husk_scales_body_to_half_and_head_to_three_quarters() {
+        let husk = mob_model("minecraft:husk").unwrap();
+        let adult = husk.quads(&pose());
+        let mut baby_pose = pose();
+        baby_pose.baby = true;
+        let baby = husk.quads(&baby_pose);
+        let height = |quads: &[MobQuad], part: &str| {
+            let ys: Vec<f32> = quads
+                .iter()
+                .filter(|q| q.part == part)
+                .flat_map(|q| q.corners.map(|c| c.y))
+                .collect();
+            let lo = ys.iter().copied().fold(f32::MAX, f32::min);
+            let hi = ys.iter().copied().fold(f32::MIN, f32::max);
+            (lo, hi, hi - lo)
+        };
+        let (_, _, adult_head_h) = height(&adult, "head");
+        let (baby_head_lo, baby_head_hi, baby_head_h) = height(&baby, "head");
+        let (_, baby_body_hi, baby_body_h) = height(&baby, "body");
+        let (_, _, adult_body_h) = height(&adult, "body");
+        assert!((baby_head_h / adult_head_h - 0.75).abs() < 1e-4);
+        assert!((baby_body_h / adult_body_h - 0.5).abs() < 1e-4);
+        assert!((baby_head_lo - baby_body_hi).abs() < 1e-4);
+        assert!((baby_head_hi - (64.0 + (MODEL_LIFT - 6.0 * PIXEL) * husk.scale)).abs() < 1e-4);
+    }
+
+    #[test]
+    fn armor_stand_toggles_arms_and_base_plate_and_wears_armour() {
+        let stand = mob_model("minecraft:armor_stand").unwrap();
+        let mut quads = Vec::new();
+        let mut mats = [Mat4::IDENTITY; MAX_PARTS];
+        stand.quads_and_parts(&pose(), &mut quads, &mut mats);
+        assert!(!quads.iter().any(|q| q.part == "right_arm"));
+        assert!(quads.iter().any(|q| q.part == "base_plate"));
+        let mut no_plate = pose();
+        no_plate.show_base_plate = false;
+        no_plate.show_arms = true;
+        stand.quads_and_parts(&no_plate, &mut quads, &mut mats);
+        assert!(quads.iter().any(|q| q.part == "right_arm"));
+        assert!(!quads.iter().any(|q| q.part == "base_plate"));
+        let mut armour = Vec::new();
+        assert!(stand.armour_quads(&mats, ArmourPiece::Chest, 0.0, &mut armour));
+        assert_eq!(armour.len(), 18);
+    }
+
+    #[test]
+    fn villager_layers_cover_head_hat_brim_body_arms_and_legs() {
+        let villager = mob_model("minecraft:villager").unwrap();
+        let mut quads = Vec::new();
+        let mut mats = [Mat4::IDENTITY; MAX_PARTS];
+        villager.quads_and_parts(&pose(), &mut quads, &mut mats);
+        let mut layer = Vec::new();
+        villager_layer_quads(&mats, 0.02, &mut layer);
+        assert_eq!(layer.len(), 10 * 6);
     }
 
     #[test]

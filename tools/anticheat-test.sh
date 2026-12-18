@@ -242,8 +242,20 @@ for scenario in "${scenarios[@]}"; do
   fi
   actions="$(sed -n 's/^route actions: //p' "$runs/$scenario.client.log" | head -1)"
 
+  # A route can name lines its client log must contain: `# expect-log: text` (fixed string).
+  missing=""
+  if [[ -f "$route_file" && "$client_exit" == 0 ]]; then
+    while IFS= read -r expected; do
+      [[ -z "$expected" ]] && continue
+      grep -aqF -- "$expected" "$runs/$scenario.client.log" || missing="$missing [$expected]"
+    done < <(sed -n 's/^#[[:space:]]*expect-log:[[:space:]]*//p' "$route_file")
+  fi
+
   if [[ "$client_exit" != 0 ]]; then
     status="CLIENT_ERROR"; exit_code=2
+  elif [[ -n "$missing" ]]; then
+    status="MISSING_LOG"; [[ "$exit_code" -lt 1 ]] && exit_code=1
+    echo "client log of $scenario lacks:$missing"
   elif (( bot_flags + tgt_flags > 0 )); then
     if known_false_positive "$scenario" "$bot_flags" "$tgt_flags" "$bot_checks" "$runs/$scenario.report.txt"; then
       status="KNOWN (Grim #522)"

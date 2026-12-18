@@ -544,8 +544,20 @@ fn mount_of(entities: &mako_world::Entities, id: i32) -> Option<Mount> {
 }
 
 /// Where a rider stands after leaving `vehicle`: its centre, on top of its box.
+///
+/// A dropped item is the exception: the real client leaves its rider at the seat, where the
+/// client-side flight of the item put him (AstralMC's join check measures that spot).
 fn vehicle_top(entities: &mako_world::Entities, vehicle: i32) -> Option<[f64; 3]> {
     let entity = entities.get(vehicle)?;
+    if matches!(
+        entity.kind,
+        mako_world::EntityKind::Object {
+            kind: OBJECT_DROPPED_ITEM,
+            ..
+        }
+    ) {
+        return None;
+    }
     let (x, y, z) = entity.smoothed_position();
     let (_, height) = crate::debug_screen::hitbox_size(entity);
     Some([x, y + f64::from(height), z])
@@ -1112,6 +1124,7 @@ const META_CART_DIRECTION: usize = 18;
 const META_CART_DAMAGE: usize = 19;
 const META_WITHER_SKULL_BLUE: usize = 10;
 const OBJECT_BOAT: u8 = 1;
+const OBJECT_DROPPED_ITEM: u8 = 2;
 const OBJECT_MINECART: u8 = 10;
 const OBJECT_TNT: u8 = 50;
 const OBJECT_FALLING_BLOCK: u8 = 70;
@@ -3659,6 +3672,9 @@ impl App {
         self.sim.ride = self
             .vehicle
             .and_then(|id| mount_of(&self.world.entities, id));
+        self.sim.ride_anchor = self
+            .vehicle
+            .and_then(|id| self.projectiles.dropped_position(id));
         self.world
             .entities
             .set_driven(self.sim.ride.filter(|m| m.boat).map(|m| m.vehicle));
@@ -10771,18 +10787,149 @@ mod tests {
     }
 
     #[test]
-    fn leaving_a_vehicle_stands_the_rider_on_top_of_it() {
-        // AstralMC's join check: the player rides a dropped item at y 7.625 and is dismounted.
+    fn leaving_a_vehicle_stands_the_rider_on_top_of_it_but_not_a_dropped_item() {
         let mut entities = mako_world::Entities::default();
-        let item = mako_world::EntityKind::Object { kind: 2, data: 1 };
         let pos = mako_world::FixedPos {
             x: 3 * 32,
             y: 244,
             z: 3 * 32,
         };
-        entities.spawn(7, mako_world::Entity::new(item, pos, 0, 0));
-        assert_eq!(vehicle_top(&entities, 7), Some([3.0, 7.875, 3.0]));
+        let boat = mako_world::EntityKind::Object { kind: 1, data: 0 };
+        entities.spawn(7, mako_world::Entity::new(boat, pos, 0, 0));
+        let top = vehicle_top(&entities, 7).unwrap();
+        assert!(top[1] > 7.625);
+        // AstralMC's join check rides the player on a dropped item: he stays at the seat.
+        let item = mako_world::EntityKind::Object { kind: 2, data: 1 };
+        entities.spawn(9, mako_world::Entity::new(item, pos, 0, 0));
+        assert_eq!(vehicle_top(&entities, 9), None);
         assert_eq!(vehicle_top(&entities, 8), None);
+    }
+
+    /// The server packets of AstralMC's join check at 2965 ms to 4103 ms of the recording
+    /// (`astralmc.cc-25565-2026-12-18_12.49.34.makorec`): a dropped item (type 2, data 1,
+    /// velocity -496 1600 99) at 3 5 3, the player (entity id -100) seated on it, the item moved
+    /// 3.125 up, later 0.5 down, then Attach Entity -1.
+    const ASTRAL_RIDE: &[&str] = &[
+        "0ea18d060200000060000000a000000060005600000001fe1006400063",
+        "1ca18d06aa01040100000004000300820021012c00007f",
+        "189cffffff0f000000600000006000000060560000",
+        "1bffffff9c000186a100",
+        "15a18d0600640000",
+    ];
+    const ASTRAL_UP: &str = "15a18d0600f00000";
+    const ASTRAL_DISMOUNT: &str = "1bffffff9cffffffff00";
+    const ASTRAL_ITEM: i32 = 100_001;
+
+    /// Replays that ride through the real packet path, the item simulation and the player
+    /// simulation, ticking the way the real 1.8.9 client did on the same packets: 11 ticks until
+    /// the item moves down, 9 after, then the dismount. The real client sent PosLook 2.5873
+    /// 4.0091 3.0824 (yaw 120.9375), then Flying onGround at y 4.0, from the same packets.
+    #[test]
+    fn astral_join_check_rides_the_flying_item_and_dismounts_where_the_real_client_does() {
+        use mako_physics::{Input, MovePacket};
+        let (mut net, mut server) = crate::net::tests::Server::connect(-100);
+        let mut world = mako_world::World::new();
+        world.insert_column(
+            mako_world::ColumnPos { x: 0, z: 0 },
+            mako_world::Column::empty(),
+        );
+        for x in 0..16 {
+            for z in 0..16 {
+                world.set_block(x, 3, z, mako_world::BlockState::new(2, 0));
+                world.set_block(x, 4, z, mako_world::BlockState::new(78, 2));
+            }
+        }
+        // The join packets' fall first: it must stay what it was (8.9216 ... 4.2500).
+        let mut sim = Sim::new();
+        sim.spawn(8.0, 9.0, 8.0, 0.0, 0.0);
+        let mut fall = Vec::new();
+        // The first tick sends the join position (9.0) like the real client's first packet.
+        for _ in 0..12 {
+            sim.advance(&mut world, TICK_SECONDS as f32, &Input::default(), |_| {
+                Ok(())
+            })
+            .unwrap();
+            fall.push((sim.player.y * 1e4).round() / 1e4);
+        }
+        assert_eq!(
+            fall,
+            [
+                9.0, 8.9216, 8.7664, 8.5358, 8.2315, 7.8549, 7.4074, 6.8904, 6.3054, 5.6537,
+                4.9367, 4.25
+            ]
+        );
+        assert!(sim.player.on_ground);
+
+        for packet in ASTRAL_RIDE {
+            server.send_raw(&hex(packet));
+        }
+        let vehicle = poll_until(&mut net, &mut world, |w, v| {
+            v.is_some()
+                && w.entities
+                    .get(ASTRAL_ITEM)
+                    .is_some_and(|e| e.pos.to_blocks().1 > 8.0)
+        });
+        assert_eq!(vehicle, Some(Some(ASTRAL_ITEM)));
+        sim.ride = mount_of(&world.entities, ASTRAL_ITEM);
+        sim.spawn(3.0, 3.0, 3.0, 0.0, 0.0);
+        // The recording's look while riding (the rider turns; vanilla reports it only after).
+        sim.player.yaw = 120.9375;
+        let mut projectiles = Projectiles::default();
+        let tick = |sim: &mut Sim, world: &mut mako_world::World, projectiles: &mut Projectiles| {
+            projectiles.sync(&world.entities);
+            projectiles.advance(TICK_SECONDS as f32, world, None, None);
+            sim.ride_anchor = projectiles.dropped_position(ASTRAL_ITEM);
+            let mut packet = None;
+            sim.advance(world, TICK_SECONDS as f32, &Input::default(), |phase| {
+                if let crate::sim::Phase::After(output, _, _) = phase {
+                    packet = Some(output.packet);
+                }
+                Ok(())
+            })
+            .unwrap();
+            packet
+        };
+        for _ in 0..11 {
+            tick(&mut sim, &mut world, &mut projectiles);
+        }
+        server.send_raw(&hex(ASTRAL_UP));
+        poll_until(&mut net, &mut world, |w, _| {
+            w.entities
+                .get(ASTRAL_ITEM)
+                .is_some_and(|e| e.pos.to_blocks().1 < 8.0)
+        });
+        for _ in 0..9 {
+            let packet = tick(&mut sim, &mut world, &mut projectiles);
+            assert!(matches!(packet, Some(MovePacket::Look { .. })));
+        }
+        server.send_raw(&hex(ASTRAL_DISMOUNT));
+        let vehicle = poll_until(&mut net, &mut world, |_, v| v.is_some()).unwrap();
+        assert_eq!(vehicle, None);
+        // The app's dismount: the rider stays at the seat of a dropped item.
+        assert_eq!(vehicle_top(&world.entities, ASTRAL_ITEM), None);
+        sim.ride = None;
+        sim.ride_anchor = None;
+        let first = tick(&mut sim, &mut world, &mut projectiles);
+        let Some(MovePacket::PositionLook {
+            x,
+            y,
+            z,
+            yaw,
+            on_ground,
+            ..
+        }) = first
+        else {
+            panic!("the first tick after the dismount sends a position and look: {first:?}");
+        };
+        assert!((x - 2.5873).abs() < 5e-4, "x {x}");
+        assert!((y - 4.0091).abs() < 5e-4, "y {y}");
+        assert!((z - 3.0824).abs() < 5e-4, "z {z}");
+        assert_eq!(yaw, 120.9375);
+        assert!(!on_ground);
+        // Then it stands on the grass under the snow layer: Flying onGround, y 4.0.
+        let packet = tick(&mut sim, &mut world, &mut projectiles);
+        assert_eq!(packet, Some(MovePacket::Ground { on_ground: true }));
+        assert!((sim.player.y - 4.0).abs() < 5e-4, "y {}", sim.player.y);
     }
 
     #[test]

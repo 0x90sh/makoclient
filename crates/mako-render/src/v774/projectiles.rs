@@ -72,6 +72,7 @@ fn plane(out: &mut Vec<MobQuad>, m: Mat4, corners: [Vec3; 4], front: [f32; 4], b
         normal,
         part: "arrow",
         overlay: false,
+        translucent: false,
     });
     let [b0, b1, b2, b3] = uv(back);
     out.push(MobQuad {
@@ -80,6 +81,7 @@ fn plane(out: &mut Vec<MobQuad>, m: Mat4, corners: [Vec3; 4], front: [f32; 4], b
         normal: -normal,
         part: "arrow",
         overlay: false,
+        translucent: false,
     });
 }
 
@@ -150,7 +152,7 @@ pub fn trident_quads(position: Vec3, rotation: Mat4, out: &mut Vec<MobQuad>) {
         1.0 / PROJECTILE_TEX_SIZE[1] as f32,
     ];
     for cube in &TRIDENT_CUBES {
-        push_cube(out, m, cube, inv, "trident", false);
+        push_cube(out, m, cube, inv, "trident", false, false);
     }
 }
 
