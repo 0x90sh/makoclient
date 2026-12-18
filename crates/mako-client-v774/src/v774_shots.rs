@@ -1176,6 +1176,33 @@ impl Shots {
                         slots,
                     }));
                 }
+                // Fire:<ticks>, Invisible:1b and IsBaby:1b: the shared flags byte and the baby flag.
+                let mut flags = 0u8;
+                if line.contains("Fire:") {
+                    flags |= 0x01;
+                }
+                if line.contains("Invisible:1b") {
+                    flags |= 0x20;
+                }
+                let mut entries = Vec::new();
+                if flags != 0 {
+                    entries.push(EntityDataEntry {
+                        index: 0,
+                        value: EntityDataValue::Byte(flags),
+                    });
+                }
+                if line.contains("IsBaby:1b") || line.contains("Age:-") {
+                    entries.push(EntityDataEntry {
+                        index: mako_world_v774::sizes::baby_metadata_index(type_name).unwrap_or(16),
+                        value: EntityDataValue::Boolean(true),
+                    });
+                }
+                if !entries.is_empty() {
+                    out.push(PlayEvent::SetEntityData(meta_cb::SetEntityData {
+                        entity_id,
+                        entries,
+                    }));
+                }
                 // pose:"crouching": the sneaking flag and the pose entry.
                 if line.contains("pose:\"crouching\"") {
                     out.push(PlayEvent::SetEntityData(meta_cb::SetEntityData {

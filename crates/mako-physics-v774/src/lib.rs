@@ -24,9 +24,9 @@ pub use collision::{
 };
 pub use combat::{
     AttackCooldown, AttackInput, AttackOutcome, EntityHit, EntityUse, EntityUseState, PickTarget,
-    WeaponKind, attack_knocks_back, axe_disables_shield, can_reach_entity, entity_hit_point,
-    entity_reach_distance, evaluate_attack, mace_smash_bonus, pick_entity, shield_blocks,
-    spear_kinetic_bonus, target_bounds,
+    WeaponKind, attack_knocks_back, axe_disables_shield, baby_metadata, can_reach_entity,
+    entity_hit_point, entity_reach_distance, evaluate_attack, mace_smash_bonus, pick_entity,
+    shield_blocks, spear_kinetic_bonus, target_bounds,
 };
 pub use dig::{DigBlock, DigState, destroy_progress};
 pub use interact::{InteractionPacket, Interactor, MAIN_HAND, OFF_HAND};

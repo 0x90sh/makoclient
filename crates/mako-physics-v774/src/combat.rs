@@ -208,7 +208,9 @@ pub struct PickTarget {
     pub bounds: Aabb,
 }
 
-fn baby_metadata(name: &str, entity: &Entity) -> bool {
+/// Whether the entity is a baby (or a small armor stand) by its metadata; its hitbox is
+/// then [`mako_world_v774::sizes::baby_hitbox_scale`] of the adult one.
+pub fn baby_metadata(name: &str, entity: &Entity) -> bool {
     if name.strip_prefix("minecraft:").unwrap_or(name) == "armor_stand" {
         // 1.21.11 protocol entity metadata: armor stand index 15 bit 0x01 is Is Small.
         matches!(

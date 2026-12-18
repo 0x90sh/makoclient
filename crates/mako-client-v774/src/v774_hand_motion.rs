@@ -126,6 +126,9 @@ pub struct HandMotion {
     attacks: u32,
     selected: i16,
     shrink: u32,
+    /// The boat keys of the tick before: the real client sets its busy flag
+    /// after the hand has moved (`boat_paddle` trace).
+    busy_before: bool,
 }
 
 impl HandMotion {
@@ -136,30 +139,32 @@ impl HandMotion {
         for i in 0..2 {
             lag[i] += (now[i] - lag[i]) * SWAY_FOLLOW;
         }
-        // An attack restarts the charge before this tick's step; a new item
-        // type restarts it after (traces: sword_charge, equip_swap).
+        // An attack restarts the charge before this tick's step (`sword_charge`).
         if tick.attacks != self.attacks {
             self.attacks = tick.attacks;
             self.since = 0;
         }
         self.since = self.since.saturating_add(1);
-        let item = if tick.main.is_empty() {
-            0
-        } else {
-            tick.main.item_id
-        };
-        if item != self.type_item {
-            self.type_item = item;
-            self.since = 0;
-        }
         self.shrink = self.shrink.saturating_sub(1);
         if tick.selected != self.selected {
             self.selected = tick.selected;
             self.shrink = 0;
         }
-        if tick.hands_busy {
+        // A new item type restarts the charge after this tick's step
+        // (`equip_swap`, `throw_last` traces).
+        let item = if tick.main.is_empty() {
+            0
+        } else {
+            tick.main.item_id
+        };
+        let changed = item != std::mem::replace(&mut self.type_item, item);
+        let busy = std::mem::replace(&mut self.busy_before, tick.hands_busy);
+        if busy {
             self.main.lower(tick.main);
             self.off.lower(tick.off);
+            if changed {
+                self.since = 0;
+            }
             return;
         }
         let speed = if tick.attack_speed > 0.0 {
@@ -171,6 +176,9 @@ impl HandMotion {
         let shrink = self.shrink > 0;
         self.main.follow(tick.main, ratio * ratio * ratio, shrink);
         self.off.follow(tick.off, 1.0, shrink);
+        if changed {
+            self.since = 0;
+        }
     }
 
     /// A used item raises again from the bottom.
@@ -311,10 +319,9 @@ mod tests {
         assert_eq!(heights[2], 0.0);
         let delay = 20.0 / 1.6;
         let last = heights[15];
-        let ratio = (16.0 + 1.0) / delay;
-        assert!(ratio > 1.0 && (last - 1.0).abs() < 1e-6);
+        assert!(16.0 / delay > 1.0 && (last - 1.0).abs() < 1e-6);
         for (i, h) in heights.iter().enumerate().skip(3) {
-            let r = ((i as f32 + 1.0) / delay).clamp(0.0, 1.0);
+            let r = (i as f32 / delay).clamp(0.0, 1.0);
             assert!(*h <= r * r * r + 1e-6, "tick {i}: {h}");
         }
     }
@@ -365,7 +372,8 @@ mod tests {
     #[test]
     fn paddling_lowers_both_hands() {
         let mut m = settled(4.0, &stack(7, 1));
-        for _ in 0..3 {
+        // The busy flag counts from the tick after the keys.
+        for _ in 0..4 {
             tick(&mut m, &stack(7, 1), &stack(8, 1), 4.0, true);
         }
         assert_eq!(m.heights()[1], 0.0);

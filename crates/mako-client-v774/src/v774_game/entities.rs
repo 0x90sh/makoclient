@@ -29,7 +29,7 @@ use crate::skins::cache_dir;
 
 pub use armour::armour_textures;
 use dropped::{DroppedItems, ITEM_ENTITY, ItemLook, MAIN_HAND, OFF_HAND, stack_of};
-use mako_physics_v774::CollisionWorld;
+use mako_physics_v774::{CollisionWorld, baby_metadata};
 use projectiles::{PROJECTILE_TEXTURES, Projectiles, thrown_item, thrown_matrix};
 
 pub const SKIN_RING_SLOTS: usize = 32;
@@ -600,6 +600,37 @@ impl EntitiesV774Client {
             .unwrap_or(0)
     }
 
+    /// The flame layers of a burning entity, from its hitbox: a baby has its own, smaller one.
+    fn push_flames(
+        &mut self,
+        name: &str,
+        entity: &mako_world_v774::Entity,
+        position: Vec3,
+        camera: &Camera,
+        mesh: &mut EntityMeshV774,
+    ) {
+        let Some(size) = entity_size(name) else {
+            return;
+        };
+        let factor = if baby_metadata(name, entity) {
+            mako_world_v774::sizes::baby_hitbox_scale(name)
+        } else {
+            1.0
+        };
+        let forward = Vec3::new(-camera.yaw.sin(), 0.0, -camera.yaw.cos());
+        flame_quads(
+            position,
+            size.width * factor,
+            size.height * factor,
+            Vec3::new(-forward.z, 0.0, forward.x),
+            -forward,
+            &mut self.flame_quads,
+        );
+        for (index, quads) in self.flame_quads.iter().enumerate() {
+            mesh.push(quads, false, fire_slot(index), FLAME_TEX_SIZE, 1.0, false);
+        }
+    }
+
     pub fn fill(&mut self, scene: &EntityScene<'_>, mesh: &mut EntityMeshV774) {
         let world = scene.world;
         let camera = scene.camera;
@@ -619,13 +650,16 @@ impl EntitiesV774Client {
         let eye = camera.eye_offset();
         let margin = Vec3::new(CULL_HALF, 0.0, CULL_HALF);
         for entity in world.entities.iter() {
-            if entity.id == scene.local_id || entity.is_invisible() {
+            if entity.id == scene.local_id {
                 continue;
             }
             let Some(name) = world.entity_name(entity.id) else {
                 continue;
             };
             if let Some((kind, pose)) = self.projectiles.sample(entity.id) {
+                if entity.is_invisible() {
+                    continue;
+                }
                 let absolute = DVec3::from_array(pose.position);
                 let position = (absolute - origin).as_vec3();
                 if position.distance_squared(eye) > max_distance * max_distance
@@ -684,6 +718,13 @@ impl EntitiesV774Client {
             } else {
                 Self::brightness(world, absolute.as_vec3())
             };
+            if entity.is_invisible() {
+                // Fire is not part of the model: an invisible burning entity still shows it.
+                if burning {
+                    self.push_flames(name, entity, position, camera, mesh);
+                }
+                continue;
+            }
             if is_item {
                 if let Some(stack) = stack_of(entity)
                     && let Some(item) = world.item_name(stack.item_id)
@@ -824,19 +865,8 @@ impl EntitiesV774Client {
                     false,
                 );
             }
-            if burning && let Some(size) = entity_size(name) {
-                let forward = Vec3::new(-camera.yaw.sin(), 0.0, -camera.yaw.cos());
-                flame_quads(
-                    position,
-                    size.width,
-                    size.height,
-                    Vec3::new(-forward.z, 0.0, forward.x),
-                    -forward,
-                    &mut self.flame_quads,
-                );
-                for (index, quads) in self.flame_quads.iter().enumerate() {
-                    mesh.push(quads, false, fire_slot(index), FLAME_TEX_SIZE, 1.0, false);
-                }
+            if burning {
+                self.push_flames(name, entity, position, camera, mesh);
             }
             // The main hand is the right arm (a left-handed main arm in the
             // player's Client Information is not read yet).
@@ -1023,6 +1053,68 @@ mod tests {
         client.set_flames(true);
         client.fill(&scene, &mut mesh);
         assert_eq!(mesh.quad_count(), zombie_quads + 2 + layers);
+    }
+
+    fn burning_zombie_quads(entries: Vec<(u8, EntityDataValue)>) -> (usize, usize) {
+        use mako_protocol::v774::metadata::EntityDataEntry;
+        use mako_protocol::v774::metadata::clientbound::SetEntityData;
+        let mut world = world_with_entities();
+        world.entities.apply_metadata(&SetEntityData {
+            entity_id: 1,
+            entries: entries
+                .into_iter()
+                .map(|(index, value)| EntityDataEntry { index, value })
+                .collect(),
+        });
+        let camera = Camera::new(Vec3::new(0.0, 64.0, 0.0), -std::f32::consts::FRAC_PI_2, 0.0);
+        let scene = EntityScene {
+            world: &world,
+            camera: &camera,
+            aspect: 16.0 / 9.0,
+            dt: 0.05,
+            local_id: 2,
+            render_distance: 8,
+        };
+        let mut client = EntitiesV774Client::default();
+        client.set_flames(true);
+        let mut mesh = EntityMeshV774::default();
+        client.fill(&scene, &mut mesh);
+        (
+            mesh.quad_count(),
+            mob_model("minecraft:zombie").unwrap().quad_count(),
+        )
+    }
+
+    #[test]
+    fn an_invisible_burning_entity_shows_only_its_flames() {
+        let (quads, _) = burning_zombie_quads(vec![(0, EntityDataValue::Byte(0x21))]);
+        let size = entity_size("minecraft:zombie").unwrap();
+        assert_eq!(
+            quads,
+            mako_render::v774::layer_count(size.width, size.height)
+        );
+        let (quads, _) = burning_zombie_quads(vec![(0, EntityDataValue::Byte(0x20))]);
+        assert_eq!(quads, 0);
+    }
+
+    #[test]
+    fn a_baby_burns_with_the_flames_of_its_own_hitbox() {
+        let (adult, model) = burning_zombie_quads(vec![(0, EntityDataValue::Byte(0x01))]);
+        let (baby, _) = burning_zombie_quads(vec![
+            (0, EntityDataValue::Byte(0x01)),
+            (16, EntityDataValue::Boolean(true)),
+        ]);
+        let size = entity_size("minecraft:zombie").unwrap();
+        let half = mako_world_v774::sizes::baby_hitbox_scale("minecraft:zombie");
+        assert_eq!(
+            adult - model - 2,
+            mako_render::v774::layer_count(size.width, size.height)
+        );
+        assert_eq!(
+            baby - model - 2,
+            mako_render::v774::layer_count(size.width * half, size.height * half)
+        );
+        assert!(baby < adult);
     }
 
     fn strip(frames: u32, fill: u8) -> Image {
