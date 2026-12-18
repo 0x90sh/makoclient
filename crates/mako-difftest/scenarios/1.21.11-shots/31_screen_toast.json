@@ -59,7 +59,7 @@
     "show": true
    },
    "commands": [
-    "advancement grant @s only minecraft:story/mine_stone"
+    "advancement grant @a only minecraft:story/mine_stone"
    ]
   }
  ],

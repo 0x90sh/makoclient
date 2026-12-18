@@ -37,7 +37,7 @@
     }
    },
    "commands": [
-    "dialog show @s {type:\"minecraft:notice\",title:\"Server Notice\",body:{type:\"minecraft:plain_message\",contents:\"Welcome to the server. Please read the rules.\"},action:{label:\"Got it\"}}"
+    "dialog show @a {type:\"minecraft:notice\",title:\"Server Notice\",body:{type:\"minecraft:plain_message\",contents:\"Welcome to the server. Please read the rules.\"},action:{label:\"Got it\"}}"
    ]
   }
  ],
