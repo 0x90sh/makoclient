@@ -1,0 +1,54 @@
+{
+ "name": "hunger_food",
+ "start": {
+  "x": 180.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 10.0
+ },
+ "blocks": [
+  {
+   "from": [
+    174,
+    3,
+    -6
+   ],
+   "to": [
+    186,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "food": 12,
+ "cleanup": [
+  "effect clear @p"
+ ],
+ "events": [
+  {
+   "tick": 21,
+   "commands": [
+    "effect give @p minecraft:hunger 60 0 false"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "plain"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "hunger-a"
+  },
+  {
+   "ticks": 160,
+   "keys": "",
+   "screenshot": "hunger-b"
+  }
+ ]
+}

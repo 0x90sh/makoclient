@@ -8,6 +8,7 @@ pub mod hurt;
 pub mod interact;
 pub mod item_use;
 pub mod math;
+pub mod mount;
 pub mod pick;
 pub mod placement;
 pub mod player;
@@ -25,9 +26,9 @@ pub use collision::{
 };
 pub use combat::{
     AttackCooldown, AttackInput, AttackOutcome, EntityHit, EntityUse, EntityUseState, PickTarget,
-    WeaponKind, attack_knocks_back, axe_disables_shield, can_reach_entity, entity_hit_point,
-    entity_reach_distance, evaluate_attack, mace_smash_bonus, pick_entity, shield_blocks,
-    spear_kinetic_bonus, target_bounds,
+    WeaponKind, attack_knocks_back, axe_disables_shield, baby_metadata, can_reach_entity,
+    entity_hit_point, entity_reach_distance, evaluate_attack, mace_smash_bonus, pick_entity,
+    shield_blocks, spear_kinetic_bonus, target_bounds,
 };
 pub use command::sprint_change;
 pub use dig::{DigBlock, DigState, destroy_progress};
@@ -36,6 +37,7 @@ pub use item_use::{
     ItemCooldowns, ItemUser, TRIDENT_MIN_HOLD_TICKS, UseAction, UseContext, UseEffects, UseKey,
 };
 pub use math::view_vector;
+pub use mount::{JumpCharge, Mount, MountKind, MountStats, RiderKeys, rider_keys};
 pub use pick::{PickShapeProps, push_pick_boxes};
 pub use placement::{placement_supported, slab_merge_target, snow_layer_target_override};
 pub use player::{

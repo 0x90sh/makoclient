@@ -1,0 +1,66 @@
+{
+ "name": "equip_swap",
+ "hand": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    60
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "hotbar": [
+  {
+   "slot": 0,
+   "item": "minecraft:diamond_sword"
+  },
+  {
+   "slot": 1,
+   "item": "minecraft:stone",
+   "count": 32
+  },
+  {
+   "slot": 2,
+   "item": "minecraft:diamond_pickaxe"
+  }
+ ],
+ "selected": 0,
+ "events": [
+  {
+   "tick": 20,
+   "held_slot": 1
+  },
+  {
+   "tick": 40,
+   "held_slot": 0
+  },
+  {
+   "tick": 60,
+   "held_slot": 3
+  },
+  {
+   "tick": 80,
+   "held_slot": 2
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 100,
+   "keys": ""
+  }
+ ]
+}

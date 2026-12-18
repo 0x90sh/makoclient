@@ -31,7 +31,9 @@ enum Page {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Widget {
     Resume,
+    Advancements,
     Options,
+    ServerLinks,
     Quit,
 }
 
@@ -40,6 +42,10 @@ pub enum PauseAction {
     None,
     Resume,
     Quit,
+    /// The Advancements button.
+    Advancements,
+    /// The Server Links button (only shown when the server sent links).
+    ServerLinks,
     /// An option changed; apply it now. `save` is set when a page closed.
     Options {
         save: bool,
@@ -60,6 +66,8 @@ impl From<Outcome> for PauseAction {
 pub struct Pause {
     page: Page,
     singleplayer: bool,
+    /// The server sent links: the menu shows a Server Links button.
+    has_links: bool,
     options: OptionsScreen,
 }
 
@@ -78,6 +86,10 @@ impl Pause {
 
     pub fn is_open(&self) -> bool {
         self.page != Page::Closed
+    }
+
+    pub fn set_links(&mut self, has_links: bool) {
+        self.has_links = has_links;
     }
 
     pub fn open(&mut self) {
@@ -117,7 +129,7 @@ impl Pause {
         outcome.into()
     }
 
-    fn widgets(&self, (w, h): (f32, f32)) -> [(Widget, Rect); 3] {
+    fn widgets(&self, (w, h): (f32, f32)) -> Vec<(Widget, Rect)> {
         let centre = (w / 2.0).floor();
         let top = (h / 4.0).floor() + 8.0;
         let full = |row: f32| {
@@ -128,11 +140,19 @@ impl Pause {
                 BUTTON_H,
             )
         };
-        [
-            (Widget::Resume, full(0.0)),
-            (Widget::Options, full(1.0)),
-            (Widget::Quit, full(2.0)),
-        ]
+        let mut rows = vec![Widget::Resume];
+        if !self.singleplayer {
+            rows.push(Widget::Advancements);
+        }
+        rows.push(Widget::Options);
+        if self.has_links {
+            rows.push(Widget::ServerLinks);
+        }
+        rows.push(Widget::Quit);
+        rows.into_iter()
+            .enumerate()
+            .map(|(row, widget)| (widget, full(row as f32)))
+            .collect()
     }
 
     /// Mouse button press at `cursor` (GUI units) on a window of `size` (GUI units).
@@ -168,6 +188,14 @@ impl Pause {
                         self.page = Page::Options;
                         self.options.open(OptionsPage::Options, options);
                         PauseAction::None
+                    }
+                    Widget::Advancements => {
+                        self.close();
+                        PauseAction::Advancements
+                    }
+                    Widget::ServerLinks => {
+                        self.close();
+                        PauseAction::ServerLinks
                     }
                     Widget::Quit => PauseAction::Quit,
                 }
@@ -225,7 +253,9 @@ impl Pause {
             let hover = rect.contains(cursor);
             let label = match widget {
                 Widget::Resume => self.options.tr("menu.returnToGame", "Back to Game"),
+                Widget::Advancements => self.options.tr("gui.advancements", "Advancements"),
                 Widget::Options => self.options.tr("menu.options", "Options..."),
+                Widget::ServerLinks => self.options.tr("menu.server_links", "Server Links..."),
                 Widget::Quit if self.singleplayer => self
                     .options
                     .tr("menu.returnToMenu", "Save and Quit to Title"),

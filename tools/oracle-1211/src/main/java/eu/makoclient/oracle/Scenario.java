@@ -22,6 +22,8 @@ final class Scenario {
 	boolean loose;
 	boolean elytra;
 	boolean hurt;
+	/** Records the first-person hand heights, the swaying angles and the drawn items each tick. */
+	boolean hand;
 	/** Writes every packet the client received and sent since the last scenario, with its payload. */
 	@SerializedName("received_wire")
 	boolean receivedWire;
@@ -220,6 +222,10 @@ final class Scenario {
 		boolean saddled;
 		/** Horses only: tamed, so a saddled horse takes the rider's keys. */
 		boolean tamed;
+		/** Base value of the movement speed attribute, when it should not be the default. */
+		Double speed;
+		/** Base value of the jump strength attribute, when it should not be the default. */
+		Double jump;
 	}
 
 	static final class Target {
