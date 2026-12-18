@@ -182,7 +182,7 @@ public final class Oracle {
 	private Oracle() {
 		String scenarios = System.getProperty("mako.oracle.scenarios");
 		String out = System.getProperty("mako.oracle.out");
-		enabled = scenarios != null && out != null;
+		enabled = scenarios != null && out != null && !PackSession.active();
 		outDir = out == null ? null : new File(out);
 		if (enabled) {
 			File[] files = new File(scenarios).listFiles((dir, name) -> name.endsWith(".json"));
