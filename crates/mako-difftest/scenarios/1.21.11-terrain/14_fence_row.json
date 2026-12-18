@@ -28,11 +28,37 @@
     5
    ],
    "to": [
-    1,
+    -1,
+    4,
+    5
+   ],
+   "state": "minecraft:oak_fence[east=true,north=false,south=false,waterlogged=false,west=false]"
+  },
+  {
+   "from": [
+    0,
+    4,
+    5
+   ],
+   "to": [
+    0,
     4,
     5
    ],
    "state": "minecraft:oak_fence[east=true,north=false,south=false,waterlogged=false,west=true]"
+  },
+  {
+   "from": [
+    1,
+    4,
+    5
+   ],
+   "to": [
+    1,
+    4,
+    5
+   ],
+   "state": "minecraft:oak_fence[east=false,north=false,south=false,waterlogged=false,west=true]"
   }
  ],
  "steps": [

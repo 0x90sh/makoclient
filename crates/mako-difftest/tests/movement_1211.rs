@@ -24,7 +24,7 @@ const TRACE_HINT: &str = "record it with tools/oracle-1211 (see docs/17-minecraf
 /// delay, off hand, blocked and unblocked hits, axe cooldown), right clicks on entities, and
 /// entity pushing, elytra gliding with firework rockets, Riptide tridents, and swimming and
 /// crawling.
-const SETS: [&str; 17] = [
+const SETS: [&str; 19] = [
     "1.21.11",
     "1.21.11-combat",
     "1.21.11-use",
@@ -42,6 +42,8 @@ const SETS: [&str; 17] = [
     "1.21.11-poses",
     "1.21.11-climb",
     "1.21.11-stairs",
+    "1.21.11-terrain",
+    "1.21.11-fall",
 ];
 
 /// Ticks a shield needs to be held before it blocks (`blocks_attacks` block delay 0.25 s).
@@ -128,6 +130,26 @@ fn physics_of(state: &str) -> Result<BlockPhysics> {
             },
             ..BlockPhysics::SOLID
         },
+        "hay_block" => BlockPhysics::SOLID,
+        "snow" => kind(BlockKind::SnowLayer(
+            prop("layers").ok_or("snow layers")?.parse()?,
+        )),
+        "oak_fence" => {
+            let joined = |key: &str, bit: u8| if prop(key) == Some("true") { bit } else { 0 };
+            let arms =
+                joined("north", 1) | joined("east", 2) | joined("south", 4) | joined("west", 8);
+            solid(
+                if arms == 0 {
+                    BlockKind::Fence
+                } else {
+                    BlockKind::FenceArms(arms)
+                },
+                0.6,
+                1.0,
+                1.0,
+            )
+        }
+        "cobblestone_wall" => solid(BlockKind::Wall, 0.6, 1.0, 1.0),
         "stone_stairs" => BlockPhysics {
             kind: BlockKind::Stairs(
                 StairShape::from_properties(

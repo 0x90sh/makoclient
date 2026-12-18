@@ -1378,7 +1378,7 @@ impl Player {
         let y = floor_double(self.position[1] - OFFSET);
         if let Some([x, sy, z]) = self.main_support {
             let kind = world.block_physics(x, sy, z).kind;
-            return if matches!(kind, BlockKind::Fence | BlockKind::Wall) {
+            return if kind.is_fence_or_wall() {
                 [x, sy, z]
             } else {
                 [x, y, z]
@@ -1389,10 +1389,7 @@ impl Player {
             floor_double(self.position[2]),
         );
         if world.block_physics(x, y, z).kind == BlockKind::Air
-            && matches!(
-                world.block_physics(x, y - 1, z).kind,
-                BlockKind::Fence | BlockKind::Wall
-            )
+            && world.block_physics(x, y - 1, z).kind.is_fence_or_wall()
         {
             return [x, y - 1, z];
         }
@@ -1460,7 +1457,7 @@ impl Player {
             return phys;
         }
         let below = world.block_physics(x, y - 1, z);
-        if matches!(below.kind, BlockKind::Fence | BlockKind::Wall) {
+        if below.kind.is_fence_or_wall() {
             below
         } else {
             phys
