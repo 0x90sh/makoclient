@@ -75,5 +75,6 @@
    "keys": ""
   }
  ],
- "fall": true
+ "fall": true,
+ "combat": true
 }
