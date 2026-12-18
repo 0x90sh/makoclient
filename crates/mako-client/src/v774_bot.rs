@@ -83,6 +83,8 @@ struct Bot {
     /// Ticks since the last Respawn while the column under the player is still missing.
     terrain_wait: Option<u32>,
     trace: bool,
+    /// The player steers a mount of its own (logged once, so a route can expect it).
+    steering: bool,
 }
 
 impl Bot {
@@ -224,6 +226,12 @@ impl Bot {
                 self.world.entities.set_passengers(&p);
             }
             PlayEvent::VehicleMove(p) => self.local.vehicle_moved(&p, &mut self.outgoing),
+            PlayEvent::Explosion(explosion) => {
+                if explosion.player_knockback.is_some() {
+                    log::info!("explosion knockback {:?}", explosion.player_knockback);
+                }
+                self.local.apply_explosion(explosion.player_knockback);
+            }
             PlayEvent::Attributes(p) => {
                 self.world.entities.update_attributes(&p);
             }
@@ -295,6 +303,7 @@ pub fn run(target: &Target, route: Option<&Route>, seconds: u64, label: &str) ->
         chunks: 0,
         terrain_wait: None,
         trace: false,
+        steering: false,
     };
     let trace = std::env::var_os("MAKO_BOT_TICKS").is_some();
     bot.trace = trace;
@@ -450,7 +459,20 @@ fn run_tick(
     bot.local
         .advance(TICK.as_secs_f32(), input, &collider, &mut bot.outgoing);
     bot.local.commit_predicted_placements(&mut bot.world);
+    let steered = bot.local.controlled_vehicle();
+    if let Some((id, position, yaw)) = steered {
+        bot.world.entities.place(id, position, yaw);
+    }
+    if steered.is_some() != bot.steering {
+        bot.steering = steered.is_some();
+        log::info!("steering mount {}", if bot.steering { "on" } else { "off" });
+    }
     for packet in bot.outgoing.drain(..) {
+        if let Outgoing::PlayerCommand(command) = &packet
+            && command.action == mako_physics_v774::mount::COMMAND_START_RIDING_JUMP
+        {
+            log::info!("mount jump sent {}", command.jump_boost);
+        }
         packet
             .send(sender)
             .map_err(|error| anyhow!("cannot send a packet: {error}"))?;
