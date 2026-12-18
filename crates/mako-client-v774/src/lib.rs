@@ -15,6 +15,7 @@ pub use mako_client_base::{
     unicode_font, v774_settings, visual, vitals, wheel, widgets,
 };
 
+pub mod v774_advancements;
 pub mod v774_bob;
 pub mod v774_chat;
 pub mod v774_chat_events;

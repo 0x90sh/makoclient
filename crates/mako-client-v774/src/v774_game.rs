@@ -206,6 +206,7 @@ pub struct Game {
     containers: ContainerScreen,
     recipe_book: RecipeBookUi,
     server_screens: crate::v774_server_screens::ServerScreens,
+    advancements: crate::v774_advancements::Advancements,
     sounds: Sounds,
     chime: Chime,
     level_events: LevelEvents,
@@ -382,6 +383,7 @@ impl Game {
             containers: ContainerScreen::new(),
             recipe_book: RecipeBookUi::new(),
             server_screens: crate::v774_server_screens::ServerScreens::new(),
+            advancements: crate::v774_advancements::Advancements::default(),
             sounds: Sounds::start(),
             chime: Chime::default(),
             level_events: LevelEvents::new(particle_seed()),
@@ -1606,6 +1608,11 @@ impl Game {
             PlayEvent::ServerLinks(links) => {
                 self.server_screens.set_links(&links, &self.assets.language);
             }
+            PlayEvent::UpdateAdvancements(packet) => {
+                self.advancements
+                    .update(&packet, &self.assets.language, Instant::now());
+            }
+            PlayEvent::SelectAdvancementsTab(packet) => self.advancements.select(&packet),
             PlayEvent::LevelParticles(packet) => {
                 let eye = self.local.eye();
                 let block = match packet.particle.data {
@@ -2245,6 +2252,12 @@ impl Game {
                 &self.assets.items,
                 &mut resolve,
             );
+            if self.advancements.needs_icons() {
+                let lookups = &self.world.registries;
+                let items = &self.assets.items;
+                self.advancements
+                    .resolve_icons(&mut |slot| slot_icon(slot, lookups, items, &mut resolve));
+            }
             input
                 .hotbar
                 .copy_from_slice(&icons[MENU_HOTBAR_FIRST..MENU_HOTBAR_END]);
@@ -2494,6 +2507,8 @@ impl Game {
                 self.cursor.1 / scale.max(1.0),
             );
             self.death.draw(ui, self.local.hardcore(), cursor);
+            self.advancements.draw_toasts(ui, now);
+            self.advancements.draw(ui, cursor, &self.assets.language);
             self.server_screens
                 .draw(ui, cursor, &self.assets.language, now);
             self.pause.draw(ui, cursor, &self.options);
@@ -3149,6 +3164,16 @@ impl Game {
         }
     }
 
+    /// The advancements screen (key L): asks the server for the tab it shows.
+    fn open_advancements(&mut self) {
+        let out = self.advancements.open();
+        self.screen_opened();
+        self.screens_outcome(crate::v774_server_screens::Outcome {
+            closed: false,
+            ..out
+        });
+    }
+
     fn open_pause(&mut self) {
         self.close_inventory();
         self.pause.open();
@@ -3440,6 +3465,10 @@ impl ApplicationHandler for Game {
                     let (_, cursor) = self.gui_geometry();
                     self.server_screens.drag(cursor);
                 }
+                if self.advancements.is_open() {
+                    let (_, cursor) = self.gui_geometry();
+                    self.advancements.drag(cursor);
+                }
                 if self.pause.is_open() {
                     let (size, cursor) = self.gui_geometry();
                     let action = self.pause.drag(cursor, size, &mut self.options);
@@ -3483,6 +3512,16 @@ impl ApplicationHandler for Game {
                             .as_mut()
                             .map_or(WorldAction::None, |worlds| worlds.press(cursor, size));
                         self.world_action(action, event_loop);
+                    }
+                    return;
+                }
+                if self.advancements.is_open() {
+                    if pressed {
+                        let (_, cursor) = self.gui_geometry();
+                        let out = self.advancements.press(button, cursor);
+                        self.screens_outcome(out);
+                    } else {
+                        self.advancements.release();
                     }
                     return;
                 }
@@ -3568,6 +3607,13 @@ impl ApplicationHandler for Game {
                     if pressed {
                         let action = worlds.key(code, event.text.as_deref());
                         self.world_action(action, event_loop);
+                    }
+                    return;
+                }
+                if self.advancements.is_open() {
+                    if pressed {
+                        let out = self.advancements.key(code);
+                        self.screens_outcome(out);
                     }
                     return;
                 }
@@ -3672,6 +3718,15 @@ impl ApplicationHandler for Game {
                     return;
                 }
                 if self.debug.key(code, pressed, event.repeat) {
+                    return;
+                }
+                if pressed
+                    && !event.repeat
+                    && code == KeyCode::KeyL
+                    && self.grabbed
+                    && self.net.is_some()
+                {
+                    self.open_advancements();
                     return;
                 }
                 if pressed && !event.repeat {

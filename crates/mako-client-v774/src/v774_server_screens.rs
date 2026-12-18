@@ -62,6 +62,7 @@ pub enum ScreenSend {
     UpdateSign(UpdateSign),
     Custom(CustomClickAction),
     Command(String),
+    Tab(mako_protocol::v774::screens::serverbound::AdvancementTab),
 }
 
 impl ScreenSend {
@@ -70,6 +71,7 @@ impl ScreenSend {
             Self::UpdateSign(p) => sender.send(p),
             Self::Custom(p) => sender.send(p),
             Self::Command(c) => sender.send_command(c),
+            Self::Tab(p) => sender.send(p),
         }
     }
 }
