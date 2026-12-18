@@ -2825,13 +2825,15 @@ impl Menu {
                 let mismatch = protocol.is_some_and(|p| p != self.version.number());
                 if mismatch {
                     if let Some(version) = version {
-                        let width = font.rendered_width(ui, version);
-                        font.draw_flat(
+                        let label = chat::legacy(version, rgb(DARK_RED));
+                        let width = spans_width(font, &label);
+                        draw_spans(
+                            font,
                             ui,
-                            row.x + row.w - width - COUNT_GAP,
-                            y + 1.0,
-                            version,
-                            rgb(DARK_RED),
+                            (row.x + row.w - width - COUNT_GAP, y + 1.0),
+                            &label,
+                            1.0,
+                            false,
                         );
                     }
                 } else if let (Some(online), Some(max)) = (online, max) {
