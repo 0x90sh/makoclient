@@ -100,6 +100,7 @@ FOCUS.update({
     "screen_creative-creative": ["creative panel"],
     "screen_trading-trading": ["trading panel"],
     "screen_trading_level-level": ["trading panel"],
+    "screen_items-items": ["inventory panel"],
     "screen_lectern-lectern": ["lectern book"],
 })
 for _m in ("a", "b"):
