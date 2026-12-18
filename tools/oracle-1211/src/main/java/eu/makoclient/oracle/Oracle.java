@@ -1338,6 +1338,14 @@ public final class Oracle {
 	}
 
 	private static void configureMount(Entity entity, Scenario.Mount m) {
+		if (entity instanceof LivingEntity living) {
+			if (m.speed != null && living.getAttribute(Attributes.MOVEMENT_SPEED) != null) {
+				living.getAttribute(Attributes.MOVEMENT_SPEED).setBaseValue(m.speed);
+			}
+			if (m.jump != null && living.getAttribute(Attributes.JUMP_STRENGTH) != null) {
+				living.getAttribute(Attributes.JUMP_STRENGTH).setBaseValue(m.jump);
+			}
+		}
 		if (m.saddled && entity instanceof Mob mob) {
 			mob.setItemSlot(EquipmentSlot.SADDLE, new ItemStack(item("minecraft:saddle"), 1));
 		}

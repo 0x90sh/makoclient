@@ -974,6 +974,16 @@ impl LocalPlayer {
         }
     }
 
+    /// An explosion near the player: its knockback is added to the player's motion
+    /// (`1.21.11-explode`, the Explode packet's player knockback).
+    pub fn apply_explosion(&mut self, knockback: Option<[f64; 3]>) {
+        if let Some(push) = knockback {
+            for (velocity, add) in self.player.velocity.iter_mut().zip(push) {
+                *velocity += add;
+            }
+        }
+    }
+
     pub fn apply_health(&mut self, packet: &SetHealth) {
         self.player.food_level = packet.food;
         self.vitals = VitalSigns {
@@ -3520,6 +3530,16 @@ mod tests {
             panic!("expected exactly one use-item packet");
         };
         assert_eq!(use_item.pitch, -90.0);
+    }
+
+    #[test]
+    fn explosion_knockback_is_added_to_the_motion() {
+        let (mut local, _) = joined();
+        local.player.velocity = [0.1, -0.0784, 0.0];
+        local.apply_explosion(None);
+        assert_eq!(local.player.velocity, [0.1, -0.0784, 0.0]);
+        local.apply_explosion(Some([0.25, 0.5, -0.5]));
+        assert_eq!(local.player.velocity, [0.1 + 0.25, -0.0784 + 0.5, -0.5]);
     }
 
     #[test]
