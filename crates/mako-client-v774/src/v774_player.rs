@@ -862,6 +862,24 @@ impl LocalPlayer {
         }
     }
 
+    /// Why the mob the player sits on is not steered, for logs: its saddle, attribute ids and
+    /// the attribute ids this client resolved.
+    pub fn mount_report(&self, world: &World) -> Option<String> {
+        let entity = world.entities.get(self.vehicle_id()?)?;
+        let mut equipment: Vec<_> = entity
+            .equipment
+            .iter()
+            .map(|(slot, item)| (*slot, item.is_empty()))
+            .collect();
+        equipment.sort_unstable();
+        let mut attributes: Vec<_> = entity.attributes.keys().copied().collect();
+        attributes.sort_unstable();
+        Some(format!(
+            "equipment (slot, empty) {equipment:?}, attributes {attributes:?}, resolved ids {:?}, held {}",
+            self.dig_data.mount_attributes, self.held.item_id
+        ))
+    }
+
     /// The entity id of the vehicle the player sits on, if any.
     pub fn vehicle_id(&self) -> Option<i32> {
         self.riding.as_ref().map(|riding| riding.vehicle_id)
