@@ -1,0 +1,26 @@
+# Stand in a current, walk against it, jump out of it and drop into it.
+chat /effect clear Bot
+3
+chat /clear Bot
+3
+chat /fill 203 66 150 215 66 156 stone
+chat /fill 203 67 149 215 70 149 stone
+chat /fill 203 67 157 215 70 157 stone
+chat /fill 202 67 150 202 70 156 stone
+chat /fill 216 67 150 216 70 156 stone
+chat /fill 203 67 150 215 69 156 air
+10
+chat /setblock 204 67 153 water
+60
+chat /tp Bot 208.5 67 153.5 -90 0
+60
+40 forward
+40 back
+20 forward jump
+30 left
+chat /tp Bot 207.5 70 153.5 -90 0
+40
+10 jump
+20 forward
+20
+chat /fill 202 66 149 216 70 157 air

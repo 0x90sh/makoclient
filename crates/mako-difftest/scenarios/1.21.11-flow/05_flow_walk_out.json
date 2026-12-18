@@ -1,0 +1,212 @@
+{
+ "swim": true,
+ "fall": true,
+ "settle": 2,
+ "free_start": true,
+ "probe": [
+  [
+   0,
+   4,
+   2
+  ],
+  [
+   0,
+   4,
+   5
+  ],
+  [
+   0,
+   4,
+   7
+  ]
+ ],
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 1.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -3,
+    3,
+    -3
+   ],
+   "to": [
+    3,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -1,
+    4,
+    -1
+   ],
+   "to": [
+    -1,
+    8,
+    9
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    1,
+    4,
+    -1
+   ],
+   "to": [
+    1,
+    8,
+    9
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    0,
+    4,
+    -1
+   ],
+   "to": [
+    0,
+    8,
+    -1
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    0,
+    4,
+    9
+   ],
+   "to": [
+    0,
+    8,
+    9
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    0,
+    4,
+    0
+   ],
+   "to": [
+    0,
+    4,
+    0
+   ],
+   "state": "minecraft:water[level=0]"
+  },
+  {
+   "from": [
+    0,
+    4,
+    1
+   ],
+   "to": [
+    0,
+    4,
+    1
+   ],
+   "state": "minecraft:water[level=1]"
+  },
+  {
+   "from": [
+    0,
+    4,
+    2
+   ],
+   "to": [
+    0,
+    4,
+    2
+   ],
+   "state": "minecraft:water[level=2]"
+  },
+  {
+   "from": [
+    0,
+    4,
+    3
+   ],
+   "to": [
+    0,
+    4,
+    3
+   ],
+   "state": "minecraft:water[level=3]"
+  },
+  {
+   "from": [
+    0,
+    4,
+    4
+   ],
+   "to": [
+    0,
+    4,
+    4
+   ],
+   "state": "minecraft:water[level=4]"
+  },
+  {
+   "from": [
+    0,
+    4,
+    5
+   ],
+   "to": [
+    0,
+    4,
+    5
+   ],
+   "state": "minecraft:water[level=5]"
+  },
+  {
+   "from": [
+    0,
+    4,
+    6
+   ],
+   "to": [
+    0,
+    4,
+    6
+   ],
+   "state": "minecraft:water[level=6]"
+  },
+  {
+   "from": [
+    0,
+    4,
+    7
+   ],
+   "to": [
+    0,
+    4,
+    7
+   ],
+   "state": "minecraft:water[level=7]"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 20,
+   "keys": "W"
+  },
+  {
+   "ticks": 30,
+   "keys": ""
+  }
+ ],
+ "name": "flow_walk_out"
+}

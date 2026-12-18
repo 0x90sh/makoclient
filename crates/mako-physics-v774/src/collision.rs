@@ -150,6 +150,50 @@ fn push_stair_boxes(shape: StairShape, bx: f64, by: f64, bz: f64, out: &mut Vec<
     }
 }
 
+/// The water in a block: `amount` runs from 0 (none) to 8 (a source or falling water); flowing
+/// water of block state `level` 1 to 7 holds `8 - level`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct FluidState {
+    pub amount: u8,
+    pub falling: bool,
+}
+
+impl FluidState {
+    pub const NONE: Self = Self {
+        amount: 0,
+        falling: false,
+    };
+    pub const SOURCE: Self = Self {
+        amount: 8,
+        falling: false,
+    };
+
+    /// The water of a `water` block with its `level` property (0 source, 1 to 7 flowing, 8 and
+    /// above falling).
+    pub fn from_level(level: u8) -> Self {
+        match level {
+            0 => Self::SOURCE,
+            1..=7 => Self {
+                amount: 8 - level,
+                falling: false,
+            },
+            _ => Self {
+                amount: 8,
+                falling: true,
+            },
+        }
+    }
+
+    pub fn is_empty(self) -> bool {
+        self.amount == 0
+    }
+
+    /// The height of the water in its own block, in ninths of a block.
+    pub fn own_height(self) -> f32 {
+        f32::from(self.amount) / 9.0
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct BlockPhysics {
     pub kind: BlockKind,
@@ -458,6 +502,26 @@ pub fn classify_block(registry: &BlockRegistry, state: BlockState) -> BlockPhysi
 struct BlockStatePhysics {
     physics: BlockPhysics,
     pick_props: PickShapeProps,
+    fluid: FluidState,
+}
+
+/// The water in `state`.
+pub fn classify_fluid(registry: &BlockRegistry, state: BlockState) -> FluidState {
+    let Some(entry) = registry.block(state) else {
+        return FluidState::NONE;
+    };
+    match entry.short_name.as_str() {
+        "water" => {
+            let level = registry
+                .state(state)
+                .and_then(|info| prop_value(info, "level"))
+                .and_then(|level| level.parse().ok())
+                .unwrap_or(0);
+            FluidState::from_level(level)
+        }
+        "bubble_column" => FluidState::SOURCE,
+        _ => FluidState::NONE,
+    }
 }
 
 #[derive(Debug, Clone, Default)]
@@ -473,6 +537,7 @@ impl BlockPhysicsTable {
                 BlockStatePhysics {
                     physics: classify_block(registry, state),
                     pick_props: pick_shape_props(registry, state),
+                    fluid: classify_fluid(registry, state),
                 }
             })
             .collect();
@@ -485,6 +550,14 @@ impl BlockPhysicsTable {
         match self.states.get(state as usize) {
             Some(&cached) => cached.physics,
             None => classify_block(registry, state),
+        }
+    }
+
+    /// The water in `state`.
+    pub fn fluid(&self, registry: &BlockRegistry, state: BlockState) -> FluidState {
+        match self.states.get(state as usize) {
+            Some(&cached) => cached.fluid,
+            None => classify_fluid(registry, state),
         }
     }
 
@@ -565,6 +638,17 @@ pub trait CollisionWorld {
 
     fn is_loaded(&self, chunk_x: i32, chunk_z: i32) -> bool;
 
+    /// The water in the block. Worlds that know the `level` of flowing water override this;
+    /// by default every water or bubble column block is a source.
+    fn fluid_state(&self, x: i32, y: i32, z: i32) -> FluidState {
+        match self.block_physics(x, y, z).kind {
+            BlockKind::Water | BlockKind::BubbleColumnUp | BlockKind::BubbleColumnDown => {
+                FluidState::SOURCE
+            }
+            _ => FluidState::NONE,
+        }
+    }
+
     /// The real world behind this view, for block names, tags and the held
     /// item. Test worlds have none.
     fn dig_world(&self) -> Option<WorldCollider<'_>> {
@@ -632,6 +716,15 @@ impl CollisionWorld for WorldCollider<'_> {
         self.world.column(chunk_x, chunk_z).is_some()
     }
 
+    fn fluid_state(&self, x: i32, y: i32, z: i32) -> FluidState {
+        self.world
+            .block(x, y, z)
+            .map_or(FluidState::NONE, |state| match self.table {
+                Some(table) => table.fluid(self.registry, state),
+                None => classify_fluid(self.registry, state),
+            })
+    }
+
     fn dig_world(&self) -> Option<WorldCollider<'_>> {
         Some(*self)
     }
@@ -671,6 +764,10 @@ impl<W: CollisionWorld> CollisionWorld for WithEntityBoxes<'_, W> {
 
     fn is_loaded(&self, chunk_x: i32, chunk_z: i32) -> bool {
         self.world.is_loaded(chunk_x, chunk_z)
+    }
+
+    fn fluid_state(&self, x: i32, y: i32, z: i32) -> FluidState {
+        self.world.fluid_state(x, y, z)
     }
 
     fn dig_world(&self) -> Option<WorldCollider<'_>> {
@@ -872,6 +969,17 @@ mod tests {
         let mut out = Vec::new();
         push_block_boxes(physics, 0, 0, 0, &mut out);
         out
+    }
+
+    #[test]
+    fn flowing_water_holds_eight_minus_its_level() {
+        assert_eq!(FluidState::from_level(0), FluidState::SOURCE);
+        assert_eq!(FluidState::from_level(3).amount, 5);
+        assert_eq!(FluidState::from_level(7).amount, 1);
+        let falling = FluidState::from_level(8);
+        assert!(falling.falling && falling.amount == 8);
+        assert!(FluidState::NONE.is_empty());
+        assert_eq!(FluidState::SOURCE.own_height(), 8.0 / 9.0);
     }
 
     fn covers(boxes: &[Aabb], x: f64, y: f64, z: f64) -> bool {
