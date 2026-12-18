@@ -759,6 +759,9 @@ public final class Oracle {
 			for (Scenario.Box box : target.blocks) {
 				fill(world, box, Block.getById(box.id).stateFromData(box.meta));
 			}
+			for (Scenario.SignText sign : target.signs) {
+				placeSign(server, sign);
+			}
 			if (shots) {
 				world.setTimeOfDay(target.time == null ? 6000L : target.time);
 				MinecraftClient.getInstance().options.viewDistance = target.viewDistance == null ? 8 : target.viewDistance;
@@ -1358,6 +1361,23 @@ public final class Oracle {
 			}
 		}
 		return true;
+	}
+
+	/** Places a sign with text through the server's own setblock command, as an operator would. */
+	private void placeSign(IntegratedServer server, Scenario.SignText sign) {
+		StringBuilder tag = new StringBuilder("{");
+		for (int row = 0; row < 4; row++) {
+			String line = row < sign.lines.length && sign.lines[row] != null ? sign.lines[row] : "";
+			Map<String, String> component = new LinkedHashMap<>();
+			component.put("text", line);
+			String json = gson.toJson(component).replace("\\", "\\\\").replace("\"", "\\\"");
+			tag.append(row == 0 ? "" : ",").append("Text").append(row + 1).append(":\"").append(json).append("\"");
+		}
+		tag.append("}");
+		String name = sign.id == 63 ? "standing_sign" : "wall_sign";
+		String command = "setblock " + sign.x + " " + sign.y + " " + sign.z + " " + name + " " + sign.meta + " replace " + tag;
+		server.getCommandManager().execute(server, command);
+		log("sign " + command);
 	}
 
 	private static boolean matches(BlockState state, Block block, int meta) {

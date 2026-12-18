@@ -9158,6 +9158,7 @@ impl App {
             &mut gfx.renderer,
             self.animator.partial(),
             (self.camera.position.to_array(), origin),
+            self.font.unicode().map(|u| &**u),
         );
         *gfx.renderer.boxes_mut() = boxes;
         *gfx.renderer.entities_mut() = figures;
