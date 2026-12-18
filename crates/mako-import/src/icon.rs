@@ -5,6 +5,18 @@ use crate::report::Client;
 
 const LINUX_SIZES: [&str; 6] = ["256x256", "192x192", "128x128", "96x96", "64x64", "48x48"];
 const MAX_SCANNED: usize = 256;
+const STORE_ICON_FILES: [&str; 4] = [
+    "SmallLogo.altform-unplated_targetsize-256.png",
+    "SmallLogo.scale-400.png",
+    "StoreLogo.png",
+    "SmallLogo.png",
+];
+
+fn xbox_games_dir(system_drive: &std::ffi::OsStr) -> PathBuf {
+    let text = system_drive.to_string_lossy();
+    let root = text.trim_end_matches(['\\', '/']);
+    PathBuf::from(format!("{root}\\XboxGames"))
+}
 
 #[derive(Debug, Clone, Default)]
 pub struct IconSearch {
@@ -28,6 +40,9 @@ impl IconSearch {
             }
             search.program_dirs.extend(var("ProgramFiles"));
             search.program_dirs.extend(var("ProgramFiles(x86)"));
+            if let Some(drive) = var("SystemDrive") {
+                search.program_dirs.push(xbox_games_dir(drive.as_os_str()));
+            }
         } else {
             let share = var("XDG_DATA_HOME")
                 .or_else(|| var("HOME").map(|home| home.join(".local").join("share")));
@@ -86,21 +101,36 @@ fn read_dir_sorted(dir: &Path) -> Vec<PathBuf> {
     paths
 }
 
+fn windows_dir_icon(word: &str, dir: &Path) -> Option<Vec<u8>> {
+    for file in read_dir_sorted(dir) {
+        let name = lower_name(&file);
+        if name.ends_with(".exe")
+            && name.contains(word)
+            && !name.contains("uninstall")
+            && let Some(png) = icon_from_exe(&file)
+        {
+            return Some(png);
+        }
+    }
+    STORE_ICON_FILES
+        .iter()
+        .find_map(|name| read_png(&dir.join(name)))
+}
+
 fn windows_icon(word: &str, search: &IconSearch) -> Option<Vec<u8>> {
     for program in &search.program_dirs {
         for folder in read_dir_sorted(program) {
             if !folder.is_dir() || !lower_name(&folder).contains(word) {
                 continue;
             }
-            for file in read_dir_sorted(&folder) {
-                let name = lower_name(&file);
-                if name.ends_with(".exe")
-                    && name.contains(word)
-                    && !name.contains("uninstall")
-                    && let Some(png) = icon_from_exe(&file)
-                {
-                    return Some(png);
-                }
+            if let Some(png) = windows_dir_icon(word, &folder) {
+                return Some(png);
+            }
+            let content = folder.join("Content");
+            if content.is_dir()
+                && let Some(png) = windows_dir_icon(word, &content)
+            {
+                return Some(png);
             }
         }
     }
@@ -248,6 +278,57 @@ mod tests {
             ..IconSearch::default()
         };
         assert!(valid_png(&client_icon(Client::Vanilla, &search).unwrap()));
+    }
+
+    #[test]
+    fn finds_the_minecraft_launcher_icon_inside_xbox_games_content() {
+        let root = TempDir::new();
+        let content = root
+            .0
+            .join("XboxGames")
+            .join("Minecraft Launcher")
+            .join("Content");
+        std::fs::create_dir_all(&content).unwrap();
+        std::fs::write(content.join("Minecraft.exe"), exe_with_icon(&dib_2x2(), 2)).unwrap();
+        let search = IconSearch {
+            program_dirs: vec![root.0.join("XboxGames")],
+            ..IconSearch::default()
+        };
+        assert!(valid_png(&client_icon(Client::Vanilla, &search).unwrap()));
+    }
+
+    #[test]
+    fn falls_back_to_store_png_inside_xbox_games_content() {
+        let root = TempDir::new();
+        let content = root
+            .0
+            .join("XboxGames")
+            .join("Minecraft Launcher")
+            .join("Content");
+        std::fs::create_dir_all(&content).unwrap();
+        let png = encode_png(16, 16, &[9; 1024]);
+        std::fs::write(
+            content.join("SmallLogo.altform-unplated_targetsize-256.png"),
+            &png,
+        )
+        .unwrap();
+        let search = IconSearch {
+            program_dirs: vec![root.0.join("XboxGames")],
+            ..IconSearch::default()
+        };
+        assert_eq!(client_icon(Client::Vanilla, &search).unwrap(), png);
+    }
+
+    #[test]
+    fn xbox_games_dir_handles_drive_without_trailing_slash() {
+        assert_eq!(
+            xbox_games_dir(std::ffi::OsStr::new("C:")),
+            Path::new(r"C:\XboxGames")
+        );
+        assert_eq!(
+            xbox_games_dir(std::ffi::OsStr::new(r"D:\")),
+            Path::new(r"D:\XboxGames")
+        );
     }
 
     #[test]
