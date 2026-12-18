@@ -1173,7 +1173,9 @@ pub fn entity_height(kind: &str, entity: &Entity) -> f64 {
             }
         }
         _ => {
-            let height = entity_size(kind).map_or(1.8, |size| f64::from(size.height));
+            let height = entity_size(kind).map_or(1.8, |size| {
+                (f64::from(size.height) * 1000.0).round() / 1000.0
+            });
             let baby = baby_metadata_index(kind).is_some_and(|index| {
                 matches!(
                     entity.metadata.get(&index),
