@@ -1631,11 +1631,11 @@ mod tests {
             metadata: FxHashMap::default(),
             equipment: FxHashMap::default(),
         };
-        assert_eq!(entity_height(PLAYER, &entity), 1.8);
+        assert!((entity_height(PLAYER, &entity) - 1.8).abs() < 1e-6);
         entity
             .metadata
             .insert(META_POSE, EntityDataValue::Pose(POSE_CROUCHING));
-        assert_eq!(entity_height(PLAYER, &entity), 1.5);
+        assert!((entity_height(PLAYER, &entity) - 1.5).abs() < 1e-6);
         assert_eq!(entity_height(ARMOR_STAND, &entity), 1.975);
         entity
             .metadata

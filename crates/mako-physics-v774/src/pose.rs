@@ -128,6 +128,44 @@ mod tests {
         }
     }
 
+    fn entity() -> Entity {
+        Entity {
+            id: 1,
+            uuid: 1,
+            kind: 0,
+            position: [1.0, 64.0, 1.0],
+            velocity: [0.0; 3],
+            yaw: 0.0,
+            pitch: 0.0,
+            head_yaw: 0.0,
+            on_ground: true,
+            data: 0,
+            passengers: Vec::new(),
+            attributes: Default::default(),
+            effects: Default::default(),
+            metadata: Default::default(),
+            equipment: Default::default(),
+        }
+    }
+
+    #[test]
+    fn a_remote_players_pose_comes_from_index_6_not_the_flags_byte() {
+        let mut entity = entity();
+        assert_eq!(remote_pose(&entity), Pose::Standing);
+        // The crouching bit of the flags byte does nothing by itself.
+        entity.metadata.insert(0, EntityDataValue::Byte(0x02));
+        assert_eq!(remote_pose(&entity), Pose::Standing);
+        entity
+            .metadata
+            .insert(POSE_DATA_INDEX, EntityDataValue::Pose(3));
+        assert_eq!(remote_pose(&entity), Pose::Swimming);
+        assert_eq!(remote_dimensions(&entity, 1.0).height, 0.6);
+        entity
+            .metadata
+            .insert(POSE_DATA_INDEX, EntityDataValue::Pose(6));
+        assert_eq!(remote_pose(&entity), Pose::Standing);
+    }
+
     #[test]
     fn scale_multiplies_the_box_and_the_eye() {
         let d = Pose::Crouching.scaled_dimensions(2.0);
