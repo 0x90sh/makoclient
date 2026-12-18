@@ -176,12 +176,9 @@ impl PackScreen {
 
     /// The `resourcePacks` value for options.txt.
     pub fn entries(&self) -> Vec<String> {
-        std::iter::once("vanilla".to_string())
-            .chain(
-                self.selected
-                    .iter()
-                    .map(|entry| v774_packs::option_entry(&entry.name)),
-            )
+        self.selected
+            .iter()
+            .map(|entry| v774_packs::option_entry(&entry.name))
             .collect()
     }
 
@@ -369,20 +366,20 @@ mod tests {
         assert!(!screen.changed());
         let left = PackScreen::row_rect(SIZE, 0, 0);
         screen.press((left.x + 5.0, left.y + 5.0), SIZE);
-        assert_eq!(screen.entries(), ["vanilla", "file/a.zip"]);
+        assert_eq!(screen.entries(), ["a.zip"]);
         let left = PackScreen::row_rect(SIZE, 0, 0);
         screen.press((left.x + 5.0, left.y + 5.0), SIZE);
-        assert_eq!(screen.entries(), ["vanilla", "file/a.zip", "file/b"]);
+        assert_eq!(screen.entries(), ["a.zip", "b"]);
         assert!(screen.changed());
         // The arrow of the first selected row moves it down.
         let row = PackScreen::row_rect(SIZE, 1, 0);
         let [_, down] = PackScreen::arrow_rects(row);
         screen.press((down.x + 1.0, down.y + 1.0), SIZE);
-        assert_eq!(screen.entries(), ["vanilla", "file/b", "file/a.zip"]);
+        assert_eq!(screen.entries(), ["b", "a.zip"]);
         // Clicking the row itself takes the pack out again.
         let row = PackScreen::row_rect(SIZE, 1, 0);
         screen.press((row.x + 5.0, row.y + 20.0), SIZE);
-        assert_eq!(screen.entries(), ["vanilla", "file/a.zip"]);
+        assert_eq!(screen.entries(), ["a.zip"]);
     }
 
     #[test]

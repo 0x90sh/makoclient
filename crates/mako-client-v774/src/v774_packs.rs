@@ -1,5 +1,5 @@
 //! The 1.21.11 resource pack stack: the packs the player enabled from the `resourcepacks` folder
-//! (saved as `resourcePacks:["vanilla","file/NAME"]` in options.txt, bottom to top), with the
+//! (saved in options.txt, bottom to top; the plain name or the vanilla `file/NAME` form), with the
 //! packs the server pushed on top. The game's own files stay at the bottom; textures, models,
 //! sounds, language and fonts are read through [`mako_assets::VersionJar`] and
 //! [`mako_assets::AssetStore`], which ask the stack first.
@@ -23,9 +23,11 @@ pub fn entry_name(entry: &str) -> Option<&str> {
     plain.then_some(name)
 }
 
-/// The `options.txt` entry that enables a folder entry.
+/// The `options.txt` entry that enables a folder entry. The file is shared with the 1.8.9
+/// client, which writes the plain name, so the plain name is what is saved; the vanilla form
+/// `file/NAME` is still read.
 pub fn option_entry(name: &str) -> String {
-    format!("{FILE_PREFIX}{name}")
+    name.to_string()
 }
 
 /// The enabled packs from the folder, bottom to top. A pack that cannot be opened is skipped.
@@ -126,6 +128,6 @@ mod tests {
         ] {
             assert_eq!(entry_name(bad), None, "{bad}");
         }
-        assert_eq!(option_entry("a.zip"), "file/a.zip");
+        assert_eq!(option_entry("a.zip"), "a.zip");
     }
 }

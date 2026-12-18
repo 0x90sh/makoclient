@@ -350,3 +350,38 @@ fn description(value: &Value) -> String {
     append(value, &mut out);
     out.chars().take(512).collect()
 }
+
+#[cfg(test)]
+mod path_tests {
+    use super::*;
+
+    #[test]
+    fn entries_that_could_leave_the_pack_are_refused() {
+        for bad in [
+            "../x.png",
+            "assets/../../x.png",
+            "/etc/passwd",
+            "assets//x.png",
+            "./x.png",
+            "assets\\x.png",
+            "C:evil.png",
+            "a\0b",
+        ] {
+            assert!(!valid_path(bad), "{bad}");
+        }
+        assert!(valid_path("assets/minecraft/textures/block/stone.png"));
+    }
+
+    #[test]
+    fn format_comes_from_pack_format_or_min_format() {
+        let info: PackInfo = serde_json::from_str(r#"{"pack_format":34,"description":"x"}"#).unwrap();
+        assert_eq!(info.format(), 34);
+        let info: PackInfo =
+            serde_json::from_str(r#"{"min_format":75,"max_format":75,"description":"x"}"#).unwrap();
+        assert_eq!(info.format(), 75);
+        let info: PackInfo =
+            serde_json::from_str(r#"{"min_format":[75,1],"max_format":[75,1],"description":"x"}"#)
+                .unwrap();
+        assert_eq!(info.format(), 75);
+    }
+}
