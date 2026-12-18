@@ -28,8 +28,8 @@ const FLYING_SPEED_FACTOR: f32 = 0.1;
 /// jump scale.
 const JUMP_PUSH: f64 = 0.4;
 /// Camel dash: horizontal push `22.2222 * scale * speed`, vertical `1.4285 * scale * jump`.
-const DASH_HORIZONTAL: f64 = 22.2222;
-const DASH_VERTICAL: f64 = 1.4285;
+const DASH_HORIZONTAL: f32 = 22.2222;
+const DASH_VERTICAL: f32 = 1.4285;
 /// Ticks until a camel can dash again.
 pub const DASH_COOLDOWN_TICKS: u32 = 55;
 const PIG_SPEED_FACTOR: f32 = 0.225;
@@ -37,6 +37,7 @@ const STRIDER_SPEED_FACTOR: f32 = 0.55;
 const STRIDER_COLD_SPEED_FACTOR: f32 = 0.35;
 /// How far above its feet a lava cell holds a strider up.
 const LAVA_FLOOR: f64 = 0.5;
+const MIN_MOTION: f64 = 0.003;
 
 /// The entity data index of the boost time of a pig and of a strider.
 pub const BOOST_DATA_INDEX: u8 = 17;
@@ -268,6 +269,13 @@ impl Mount {
     /// holds half the pitch.
     pub fn tick(&mut self, world: &impl CollisionWorld, yaw: f32, pitch: f32) {
         let (strafe, forward) = self.input();
+        // A slow drift stops dead: each part of the motion below 0.003 is dropped before the
+        // mob moves (`ride_horse_walk`: the slide after the keys are let go ends at tick 77).
+        for part in &mut self.velocity {
+            if part.abs() < MIN_MOTION {
+                *part = 0.0;
+            }
+        }
         if let Some(boost) = &mut self.boost {
             let over = boost.time > boost.total;
             boost.time += 1;
@@ -289,29 +297,33 @@ impl Mount {
     }
 
     fn run_jump(&mut self, world: &impl CollisionWorld, forward: f32) {
-        let scale = f64::from(self.pending_jump);
-        let jump_factor = f64::from(self.jump_factor(world));
+        let scale = self.pending_jump;
+        let jump_factor = self.jump_factor(world);
+        // The real client multiplies these in single precision.
+        let jump = self.stats.jump_strength as f32;
         match self.kind {
             MountKind::Camel => {
                 if self.dash_cooldown > 0 {
                     return;
                 }
                 let rad = self.yaw * DEG_TO_RAD;
-                let push =
-                    DASH_HORIZONTAL * scale * self.stats.speed * f64::from(self.speed_factor(world));
-                self.velocity[0] += -f64::from(sin(rad)) * push;
-                self.velocity[1] += DASH_VERTICAL * scale * self.stats.jump_strength * jump_factor;
-                self.velocity[2] += f64::from(cos(rad)) * push;
+                let push = DASH_HORIZONTAL
+                    * scale
+                    * self.stats.speed as f32
+                    * self.speed_factor(world);
+                self.velocity[0] += f64::from(-sin(rad) * push);
+                self.velocity[1] += f64::from(DASH_VERTICAL * scale * jump * jump_factor);
+                self.velocity[2] += f64::from(cos(rad) * push);
                 self.dash_cooldown = DASH_COOLDOWN_TICKS;
                 self.jumping = true;
             }
             _ => {
-                self.velocity[1] = self.stats.jump_strength * scale * jump_factor;
+                self.velocity[1] = f64::from(jump * scale * jump_factor);
                 self.jumping = true;
                 if forward > 0.0 {
                     let rad = self.yaw * DEG_TO_RAD;
-                    self.velocity[0] += -JUMP_PUSH * f64::from(sin(rad)) * scale;
-                    self.velocity[2] += JUMP_PUSH * f64::from(cos(rad)) * scale;
+                    self.velocity[0] += -JUMP_PUSH * f64::from(sin(rad)) * f64::from(scale);
+                    self.velocity[2] += JUMP_PUSH * f64::from(cos(rad)) * f64::from(scale);
                 }
             }
         }
@@ -404,6 +416,32 @@ impl Mount {
         self.velocity[0] *= drag;
         self.velocity[1] *= 0.9800000190734863;
         self.velocity[2] *= drag;
+        if self.kind == MountKind::Strider {
+            self.float_on_lava(world);
+        }
+    }
+
+    /// A strider in lava stands on the half block floor when its feet are above it, and is
+    /// pushed up when it sank below.
+    fn float_on_lava(&mut self, world: &impl CollisionWorld) {
+        let (x, y, z) = (
+            floor_double(self.position[0]),
+            floor_double(self.position[1]),
+            floor_double(self.position[2]),
+        );
+        if world.block_physics(x, y, z).kind != BlockKind::Lava {
+            return;
+        }
+        if self.position[1] > f64::from(y) + LAVA_FLOOR - 1.0e-5
+            && world.block_physics(x, y + 1, z).kind != BlockKind::Lava
+        {
+            self.on_ground = true;
+        } else {
+            for part in &mut self.velocity {
+                *part *= 0.5;
+            }
+            self.velocity[1] += 0.05;
+        }
     }
 
     fn move_relative(&mut self, speed: f32, strafe: f32, forward: f32) {

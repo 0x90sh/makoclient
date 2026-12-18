@@ -11,10 +11,12 @@ use std::path::{Path, PathBuf};
 
 use mako_physics_v774::{
     Aabb, BlockKind, BlockPhysics, CollisionWorld, Input, JumpCharge, Mount, MountKind,
-    MountStats, MovePacket, PLAYER_RIDING_OFFSET, Player, SentState, movement_flags,
+    MountStats, MovePacket, PLAYER_RIDING_OFFSET, Player, SentState, TickOutput, movement_flags,
     rider_keys,
 };
 use mako_protocol::Packet;
+use mako_protocol::v774::play::clientbound::SyncPosition;
+use mako_protocol::v774::play::serverbound::MovePlayerPosRot;
 use serde_json::Value;
 
 type Result<T = ()> = std::result::Result<T, Box<dyn Error>>;
@@ -244,6 +246,36 @@ fn java_packets(expected: &Value) -> Result<Vec<String>> {
     Ok(list)
 }
 
+/// A teleport the server sent before this tick: the position the client answered with.
+fn teleport_in(expected: &Value) -> Result<Option<([f64; 3], f32, f32)>> {
+    let packets = expected["packets"].as_array().ok_or("packets")?;
+    let accepted = packets
+        .iter()
+        .position(|p| p["class"].as_str() == Some("ServerboundAcceptTeleportationPacket"));
+    let Some(at) = accepted else {
+        return Ok(None);
+    };
+    let answer = packets.get(at + 1).ok_or("teleport without an answer")?;
+    Ok(Some((
+        [
+            f64_at(answer, "x")?,
+            f64_at(answer, "y")?,
+            f64_at(answer, "z")?,
+        ],
+        f32_at(answer, "yaw")?,
+        f32_at(answer, "pitch")?,
+    )))
+}
+
+fn walk_packets(out: &TickOutput, list: &mut Vec<String>) {
+    if let Some(input) = out.input_packet {
+        list.push(format!("input {}", input.inputs));
+    }
+    if let Some(packet) = &out.move_packet {
+        list.push(move_string(packet));
+    }
+}
+
 fn build_player(initial: &Value) -> Result<Player> {
     let mut player = Player::new(
         f64_at(initial, "x")?,
@@ -428,8 +460,43 @@ fn replay(path: &Path, set: &str) -> Result<Vec<String>> {
             }
             player.yaw = yaw;
             player.pitch = pitch;
+            // The server's teleport that puts the player on the mob it just spawned.
+            if let Some((position, to_yaw, to_pitch)) = teleport_in(want)? {
+                player.apply_sync_position(&SyncPosition {
+                    teleport_id: 0,
+                    position,
+                    motion: [0.0; 3],
+                    yaw: to_yaw,
+                    pitch: to_pitch,
+                    relative: 0,
+                });
+                ours.push("accept_teleport".to_string());
+                ours.push(move_string(&MovePacket::PosRot(MovePlayerPosRot {
+                    x: position[0],
+                    y: position[1],
+                    z: position[2],
+                    yaw: to_yaw,
+                    pitch: to_pitch,
+                    flags: movement_flags(false, false),
+                })));
+                yaw = to_yaw;
+                pitch = to_pitch;
+                player.yaw = yaw;
+                player.pitch = pitch;
+            }
             let Some(v) = want.get("vehicle") else {
-                return Ok(vec![format!("{name} tick {tick}: the trace has no vehicle")]);
+                // Before the server seats the player, it walks.
+                let out = player.tick(step.input, &world);
+                walk_packets(&out, &mut ours);
+                let theirs = java_packets(want)?;
+                if ours != theirs {
+                    diffs.push(format!("packets: ours {ours:?} vs vanilla {theirs:?}"));
+                }
+                if let Some(first) = diffs.first() {
+                    return Ok(vec![format!("{name} tick {tick}: {first}")]);
+                }
+                tick += 1;
+                continue;
             };
             // The server seats the player on a mob it spawned: the mob appears this tick.
             if mount.is_none() {
@@ -511,12 +578,15 @@ fn replay(path: &Path, set: &str) -> Result<Vec<String>> {
             }
             // The rider's own box walks from where it sat; only its height and flags are
             // compared (the sideways rearing of a jumping horse is not drawn here).
-            compare(
-                "y",
-                player.position[1].to_bits(),
-                hex64(&want["y"])?,
-                &mut diffs,
-            );
+            // A strider's rider bobs with its walk, which is only drawn.
+            if seat_kind != MountKind::Strider {
+                compare(
+                    "y",
+                    player.position[1].to_bits(),
+                    hex64(&want["y"])?,
+                    &mut diffs,
+                );
+            }
             let theirs = java_packets(want)?;
             if ours != theirs {
                 diffs.push(format!("packets: ours {ours:?} vs vanilla {theirs:?}"));
