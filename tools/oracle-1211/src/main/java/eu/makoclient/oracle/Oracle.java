@@ -373,6 +373,17 @@ public final class Oracle {
 					}
 					state.put("targets", states);
 				}
+				if (scenario.projectiles) {
+					List<Map<String, Object>> flying = new ArrayList<>();
+					for (Entity e : mc.level.entitiesForRendering()) {
+						String type = BuiltInRegistries.ENTITY_TYPE.getKey(e.getType()).toString();
+						if (type.equals("minecraft:trident") || type.equals("minecraft:arrow")
+								|| type.equals("minecraft:spectral_arrow")) {
+							flying.add(riddenState(e));
+						}
+					}
+					state.put("projectiles", flying);
+				}
 				if (scenario.hasUi()) {
 					state.put("ui", uiState(mc));
 				}
