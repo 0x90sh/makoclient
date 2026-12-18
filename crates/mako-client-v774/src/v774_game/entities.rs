@@ -1282,19 +1282,22 @@ mod tests {
 
     #[test]
     fn a_baby_burns_with_the_flames_of_its_own_hitbox() {
-        let (adult, model) = burning_zombie_quads(vec![(0, EntityDataValue::Byte(0x01))]);
+        let (adult, _) = burning_zombie_quads(vec![(0, EntityDataValue::Byte(0x01))]);
+        let (adult_unlit, _) = burning_zombie_quads(Vec::new());
         let (baby, _) = burning_zombie_quads(vec![
             (0, EntityDataValue::Byte(0x01)),
             (16, EntityDataValue::Boolean(true)),
         ]);
+        // Each against itself unlit: the flames are the only difference.
+        let (baby_unlit, _) = burning_zombie_quads(vec![(16, EntityDataValue::Boolean(true))]);
         let size = entity_size("minecraft:zombie").unwrap();
         let half = mako_world_v774::sizes::baby_hitbox_scale("minecraft:zombie");
         assert_eq!(
-            adult - model - 2,
+            adult - adult_unlit,
             mako_render::v774::layer_count(size.width, size.height)
         );
         assert_eq!(
-            baby - model - 2,
+            baby - baby_unlit,
             mako_render::v774::layer_count(size.width * half, size.height * half)
         );
     }
