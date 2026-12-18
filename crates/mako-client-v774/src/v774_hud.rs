@@ -43,6 +43,7 @@ const FROZEN_TICKS_FOR_HEARTS: i32 = 140;
 const AIR_ROW_GAP: f32 = 10.0;
 const AIR_BUBBLE_TICKS: i32 = 30;
 const AIR_BURST_TICKS: i32 = 2;
+const AIR_SLOTS: u32 = 10;
 const EFFECT_BACKGROUND_SIZE: f32 = 24.0;
 const EFFECT_ICON_SIZE: f32 = 18.0;
 const EFFECT_ICON_INSET: f32 = 3.0;
@@ -613,6 +614,13 @@ const AIR: Sprite = Sprite::new(
     9,
     9,
 );
+const AIR_EMPTY: Sprite = Sprite::new(
+    "assets/minecraft/textures/gui/sprites/hud/air_empty.png",
+    50,
+    MISC_ROW,
+    9,
+    9,
+);
 const AIR_BURSTING: Sprite = Sprite::new(
     "assets/minecraft/textures/gui/sprites/hud/air_bursting.png",
     40,
@@ -707,6 +715,7 @@ const SPRITES: &[Sprite] = &[
     FOOD_HALF_HUNGER,
     AIR,
     AIR_BURSTING,
+    AIR_EMPTY,
     EFFECT_BACKGROUND,
     EFFECT_BACKGROUND_AMBIENT,
     XP_BACKGROUND,
@@ -1551,9 +1560,16 @@ impl Hud {
             return;
         }
         let (full, bursting) = air_bubbles(input.air);
-        for slot in 0..full + bursting {
+        // Measured on the real client: the slots past the last bubble show the empty sprite, up to ten.
+        for slot in 0..(full + bursting).max(AIR_SLOTS) {
             let (x, y) = air_pos(width, height, slot);
-            let sprite = if slot < full { AIR } else { AIR_BURSTING };
+            let sprite = if slot < full {
+                AIR
+            } else if slot < full + bursting {
+                AIR_BURSTING
+            } else {
+                AIR_EMPTY
+            };
             ui.sprite(x, y, ICON_SIZE, ICON_SIZE, sprite.src(), rgb(WHITE));
         }
     }

@@ -41,89 +41,89 @@
  "events": [],
  "steps": [
   {
+   "ticks": 24,
+   "keys": "",
+   "screenshot": "t024"
+  },
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "t054"
+  },
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "t084"
+  },
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "t114"
+  },
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "t144"
+  },
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "t174"
+  },
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "t204"
+  },
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "t234"
+  },
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "t264"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "screenshot": "t268"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "t270"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "t272"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "t274"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "t276"
+  },
+  {
+   "ticks": 14,
+   "keys": "",
+   "screenshot": "t290"
+  },
+  {
    "ticks": 10,
-   "keys": "",
-   "screenshot": "t010"
-  },
-  {
-   "ticks": 30,
-   "keys": "",
-   "screenshot": "t040"
-  },
-  {
-   "ticks": 30,
-   "keys": "",
-   "screenshot": "t070"
-  },
-  {
-   "ticks": 30,
-   "keys": "",
-   "screenshot": "t100"
-  },
-  {
-   "ticks": 30,
-   "keys": "",
-   "screenshot": "t130"
-  },
-  {
-   "ticks": 30,
-   "keys": "",
-   "screenshot": "t160"
-  },
-  {
-   "ticks": 30,
-   "keys": "",
-   "screenshot": "t190"
-  },
-  {
-   "ticks": 30,
-   "keys": "",
-   "screenshot": "t220"
-  },
-  {
-   "ticks": 30,
-   "keys": "",
-   "screenshot": "t250"
-  },
-  {
-   "ticks": 30,
-   "keys": "",
-   "screenshot": "t280"
-  },
-  {
-   "ticks": 15,
-   "keys": "",
-   "screenshot": "t295"
-  },
-  {
-   "ticks": 5,
    "keys": "",
    "screenshot": "t300"
   },
   {
-   "ticks": 5,
-   "keys": "",
-   "screenshot": "t305"
-  },
-  {
-   "ticks": 5,
-   "keys": "",
-   "screenshot": "t310"
-  },
-  {
-   "ticks": 10,
+   "ticks": 20,
    "keys": "",
    "screenshot": "t320"
-  },
-  {
-   "ticks": 20,
-   "keys": "",
-   "screenshot": "t340"
-  },
-  {
-   "ticks": 20,
-   "keys": "",
-   "screenshot": "t360"
   }
  ]
 }
