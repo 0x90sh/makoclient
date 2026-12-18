@@ -67,7 +67,10 @@ final class PackSession {
 		String name = screen == null ? "none" : screen.getClass().getSimpleName();
 		switch (phase) {
 			case TITLE -> {
-				if (screen instanceof TitleScreen && mc.getOverlay() == null && ticks > 60) {
+				if (ticks % 200 == 0) {
+					log("waiting on screen " + name + " overlay " + (mc.getOverlay() != null));
+				}
+				if (screen != null && mc.getOverlay() == null && ticks > 60) {
 					index++;
 					if (index >= scenarios.size()) {
 						phase = Phase.DONE;
