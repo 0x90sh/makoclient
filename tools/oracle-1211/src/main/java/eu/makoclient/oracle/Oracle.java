@@ -1016,8 +1016,8 @@ public final class Oracle {
 		if (removeStrayClientEntities(mc)) {
 			return stuck("a stray entity");
 		}
-		if (Math.abs(player.getX() - scenario.start.x) > 1.0E-9
-				|| Math.abs(player.getZ() - scenario.start.z) > 1.0E-9) {
+		if (!scenario.freeStart && (Math.abs(player.getX() - scenario.start.x) > 1.0E-9
+				|| Math.abs(player.getZ() - scenario.start.z) > 1.0E-9)) {
 			return stuck("the player is at " + player.getX() + "," + player.getZ());
 		}
 		for (Scenario.Stack stack : scenario.hotbar) {

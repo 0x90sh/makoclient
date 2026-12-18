@@ -18,8 +18,9 @@ pub mod vehicle;
 pub use aabb::Aabb;
 pub use attributes::{Abilities, PlayerAttributes, PlayerEffects};
 pub use collision::{
-    BlockKind, BlockPhysics, BlockPhysicsTable, CollisionResult, CollisionWorld, StairCorner,
-    StairShape, WithEntityBoxes, WorldCollider, classify_block, collide_swept, has_collision,
+    BlockKind, BlockPhysics, BlockPhysicsTable, CollisionResult, CollisionWorld, FluidState,
+    StairCorner, StairShape, WithEntityBoxes, WorldCollider, classify_block, collide_swept,
+    has_collision,
 };
 pub use combat::{
     AttackCooldown, AttackInput, AttackOutcome, EntityHit, EntityUse, EntityUseState, PickTarget,

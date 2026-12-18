@@ -2325,6 +2325,14 @@ impl<W: CollisionWorld> CollisionWorld for PredictedCells<'_, W> {
         !self.hold_chunk && self.world.is_loaded(chunk_x, chunk_z)
     }
 
+    fn fluid_state(&self, x: i32, y: i32, z: i32) -> mako_physics_v774::collision::FluidState {
+        if self.has_cell(x, y, z) {
+            mako_physics_v774::collision::FluidState::NONE
+        } else {
+            self.world.fluid_state(x, y, z)
+        }
+    }
+
     fn dig_world(&self) -> Option<WorldCollider<'_>> {
         self.world.dig_world()
     }
