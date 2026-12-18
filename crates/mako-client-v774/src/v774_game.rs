@@ -253,6 +253,9 @@ pub struct Game {
     /// The name of the frame the harness asked for, saved after the next draw.
     #[cfg(feature = "dev")]
     shot_name: Option<String>,
+    /// The harness holds the attack key (a shot step with `L` in its keys).
+    #[cfg(feature = "dev")]
+    shot_attack: bool,
     /// True once the measured world has loaded and the clock was restarted.
     stats_live: bool,
 }
@@ -414,6 +417,8 @@ impl Game {
             shots,
             #[cfg(feature = "dev")]
             shot_name: None,
+            #[cfg(feature = "dev")]
+            shot_attack: false,
             stats_live: false,
             shell: false,
             exit: None,
@@ -2859,6 +2864,10 @@ impl Game {
         self.chat.hold_open(frame.chat, now);
         for event in frame.events {
             self.apply(event);
+        }
+        if frame.attack != self.shot_attack {
+            self.shot_attack = frame.attack;
+            self.action(Action::Attack, frame.attack);
         }
         if frame.open_inventory {
             self.open_inventory_screen();
