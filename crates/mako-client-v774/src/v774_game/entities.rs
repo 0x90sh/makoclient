@@ -161,14 +161,13 @@ pub fn texture_plan() -> Vec<(u16, &'static str, [u32; 2])> {
         }
     }
     plan.push((alex_slot(), ALEX_TEXTURE, [64, 64]));
-    let mut next = alex_slot() + 1;
-    for path in VILLAGER_TYPES
-        .iter()
-        .chain(VILLAGER_PROFESSIONS.iter())
-        .chain(VILLAGER_LEVELS.iter())
-    {
+    for (next, path) in (alex_slot() + 1..).zip(
+        VILLAGER_TYPES
+            .iter()
+            .chain(VILLAGER_PROFESSIONS.iter())
+            .chain(VILLAGER_LEVELS.iter()),
+    ) {
         plan.push((next, *path, VILLAGER_TEX_SIZE));
-        next += 1;
     }
     debug_assert!(usize::from(fire_slot(1)) < usize::from(SHEET_SLOTS));
     plan
