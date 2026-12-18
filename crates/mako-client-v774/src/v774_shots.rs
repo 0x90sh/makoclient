@@ -1188,7 +1188,7 @@ impl Shots {
                 if flags != 0 {
                     entries.push(EntityDataEntry {
                         index: 0,
-                        value: EntityDataValue::Byte(flags),
+                        value: EntityDataValue::Byte(flags as i8),
                     });
                 }
                 if line.contains("IsBaby:1b") || line.contains("Age:-") {
