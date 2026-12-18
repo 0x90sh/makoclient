@@ -79,6 +79,13 @@ TAG_BOXES = {"Bluey": (0, 114, 130, 24), "Reddy": (245, 114, 80, 24), "Zed": (54
 for _m in ("a", "b", "c"):
     ENTITY_BOXES[f"nametags-{_m}"] = TAG_BOXES
 
+# The objects scenario (15): dropped items, arrows, the frame row and the big painting.
+OBJECT_BOXES = {"oak logs x64": (150, 255, 85, 65), "diamond sword": (395, 255, 70, 65), "stone x5": (555, 255, 70, 65),
+                "diamond": (725, 255, 70, 65), "arrow left": (345, 200, 50, 40), "arrow right": (580, 200, 65, 40),
+                "frames": (310, 165, 290, 40), "painting": (110, 30, 160, 140), "orbs": (300, 225, 300, 25)}
+for _m in ("a", "b"):
+    ENTITY_BOXES[f"objects-{_m}"] = OBJECT_BOXES
+
 # Which regions each frame is about; the others are printed too but marked as context.
 FOCUS = {
     "hud_basics": ["hotbar", "hearts+armour", "food+air", "effects"],
