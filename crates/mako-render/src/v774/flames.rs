@@ -85,6 +85,7 @@ pub fn flame_quads(
             normal: Vec3::Y,
             part: "flame",
             overlay: false,
+            translucent: false,
         });
         half *= WIDTH_SCALE;
     }

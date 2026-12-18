@@ -151,6 +151,7 @@ pub struct Shots {
     begin_pending: bool,
     /// Entities our `summon` commands made, so `kill` can remove them.
     spawned: Vec<i32>,
+    next_entity_id: i32,
     setup: Vec<(String, u32, i32)>,
     armour: Vec<(usize, String)>,
     hotbar: Vec<(usize, String, i32)>,
@@ -351,6 +352,7 @@ impl Shots {
             placed: false,
             begin_pending: false,
             spawned: Vec::new(),
+            next_entity_id: 1000,
             setup,
             armour,
             hotbar: items("hotbar"),
@@ -1104,24 +1106,35 @@ impl Shots {
             ("scoreboard", _) => self.scoreboard(line, &words, entity_id, &mut out)?,
             ("team", _) => self.team(line, &words, &mut out)?,
             ("summon", _) => {
-                // A mannequin is drawn as a player with a default skin, so ours is a player.
-                let mannequin = word(1) == "minecraft:mannequin";
-                let type_name = if mannequin {
-                    "minecraft:player"
-                } else {
-                    word(1)
-                };
-                let kind = *self
+                let raw_type = word(1);
+                let mannequin = raw_type == "minecraft:mannequin";
+                let kind = self
                     .names
                     .entity_types
-                    .get(type_name)
-                    .with_context(|| format!("no entity type {type_name}"))?;
-                let coord = |i: usize| -> Result<f64> {
-                    word(i)
+                    .get(raw_type)
+                    .copied()
+                    .or_else(|| {
+                        mannequin
+                            .then(|| self.names.entity_types.get("minecraft:player").copied())
+                            .flatten()
+                    })
+                    .with_context(|| format!("no entity type {raw_type}"))?;
+                let coord = |i: usize, center_int: bool| -> Result<f64> {
+                    let raw = word(i);
+                    let val: f64 = raw
                         .parse()
-                        .with_context(|| format!("summon needs a number at {i}"))
+                        .with_context(|| format!("summon needs a number at {i}"))?;
+                    Ok(if center_int && !raw.contains('.') {
+                        val + 0.5
+                    } else {
+                        val
+                    })
                 };
-                let position = [coord(2)?, coord(3)? + f64::from(Y_SHIFT), coord(4)?];
+                let position = [
+                    coord(2, true)?,
+                    coord(3, false)? + f64::from(Y_SHIFT),
+                    coord(4, true)?,
+                ];
                 // Rotation:[yaw,pitch] in the NBT after the position.
                 let (mut yaw, mut pitch) = (0.0f32, 0.0f32);
                 if let Some(at) = line.find("Rotation:[") {
@@ -1133,7 +1146,8 @@ impl Shots {
                     pitch = angles.next().unwrap_or(0.0);
                 }
                 let angle = |degrees: f32| (degrees / 360.0 * 256.0).round() as i32 as i8;
-                let entity_id = 1000 + self.spawned.len() as i32;
+                let entity_id = self.next_entity_id;
+                self.next_entity_id += 1;
                 self.spawned.push(entity_id);
                 out.push(PlayEvent::SpawnEntity(Box::new(entity_cb::SpawnEntity {
                     entity_id,
@@ -1176,20 +1190,115 @@ impl Shots {
                         slots,
                     }));
                 }
-                // pose:"crouching": the sneaking flag and the pose entry.
+                let mut meta = Vec::new();
                 if line.contains("pose:\"crouching\"") {
+                    meta.push(EntityDataEntry {
+                        index: 0,
+                        value: EntityDataValue::Byte(0x02),
+                    });
+                    meta.push(EntityDataEntry {
+                        index: 6,
+                        value: EntityDataValue::Pose(5),
+                    });
+                }
+                if line.contains("IsBaby:1b")
+                    && let Some(idx) = mako_world_v774::sizes::baby_metadata_index(raw_type)
+                {
+                    meta.push(EntityDataEntry {
+                        index: idx,
+                        value: EntityDataValue::Boolean(true),
+                    });
+                }
+                if let Some(at) = line.find("Size:") {
+                    let rest_nbt = &line[at + 5..];
+                    let digits: String = rest_nbt
+                        .chars()
+                        .take_while(|c| c.is_ascii_digit() || *c == '-')
+                        .collect();
+                    if let Ok(nbt_size) = digits.parse::<i32>() {
+                        meta.push(EntityDataEntry {
+                            index: 16,
+                            value: EntityDataValue::Int((nbt_size + 1).max(1)),
+                        });
+                    }
+                }
+                if raw_type == "minecraft:armor_stand" {
+                    let mut flags = 0i8;
+                    if line.contains("Small:1b") {
+                        flags |= 0x01;
+                    }
+                    if line.contains("ShowArms:1b") {
+                        flags |= 0x04;
+                    }
+                    if line.contains("NoBasePlate:1b") {
+                        flags |= 0x08;
+                    }
+                    if flags != 0 {
+                        meta.push(EntityDataEntry {
+                            index: 15,
+                            value: EntityDataValue::Byte(flags),
+                        });
+                    }
+                }
+                if let Some(at) = line.find("VillagerData:{") {
+                    let block = line[at + 14..].split('}').next().unwrap_or("");
+                    let str_field = |key: &str| {
+                        let pat = format!("{key}:\"");
+                        block
+                            .find(&pat)
+                            .and_then(|i| block[i + pat.len()..].split('"').next())
+                    };
+                    let kind = match str_field("type").unwrap_or("minecraft:plains") {
+                        "minecraft:desert" => 0,
+                        "minecraft:jungle" => 1,
+                        "minecraft:plains" => 2,
+                        "minecraft:savanna" => 3,
+                        "minecraft:snow" => 4,
+                        "minecraft:swamp" => 5,
+                        "minecraft:taiga" => 6,
+                        _ => 2,
+                    };
+                    let profession = match str_field("profession").unwrap_or("minecraft:none") {
+                        "minecraft:none" => 0,
+                        "minecraft:armorer" => 1,
+                        "minecraft:butcher" => 2,
+                        "minecraft:cartographer" => 3,
+                        "minecraft:cleric" => 4,
+                        "minecraft:farmer" => 5,
+                        "minecraft:fisherman" => 6,
+                        "minecraft:fletcher" => 7,
+                        "minecraft:leatherworker" => 8,
+                        "minecraft:librarian" => 9,
+                        "minecraft:mason" => 10,
+                        "minecraft:nitwit" => 11,
+                        "minecraft:shepherd" => 12,
+                        "minecraft:toolsmith" => 13,
+                        "minecraft:weaponsmith" => 14,
+                        _ => 0,
+                    };
+                    let level = block
+                        .find("level:")
+                        .and_then(|i| {
+                            let s: String = block[i + 6..]
+                                .chars()
+                                .take_while(|c| c.is_ascii_digit())
+                                .collect();
+                            s.parse::<i32>().ok()
+                        })
+                        .unwrap_or(1);
+                    meta.push(EntityDataEntry {
+                        index: 18,
+                        value: EntityDataValue::VillagerData {
+                            kind,
+                            profession,
+                            level,
+                        },
+                    });
+                }
+                if !meta.is_empty() {
                     out.push(PlayEvent::SetEntityData(meta_cb::SetEntityData {
                         entity_id,
-                        entries: vec![
-                            EntityDataEntry {
-                                index: 0,
-                                value: EntityDataValue::Byte(0x02),
-                            },
-                            EntityDataEntry {
-                                index: 6,
-                                value: EntityDataValue::Pose(5),
-                            },
-                        ],
+                        entries: meta,
                     }));
                 }
             }
