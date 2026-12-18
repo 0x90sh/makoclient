@@ -451,6 +451,8 @@ fn load_default_icon() -> Option<Image> {
         mako_assets::decode_png(&bytes)
     };
     match load() {
+        // a 128x128 picture is kept as it is, like the real client draws it
+        Ok(image) if image.width == 128 && image.height == 128 => Some(image),
         Ok(image) => Some(favicon::resize(&image)),
         Err(error) => {
             log::warn!("cannot load the default server picture: {error}");
@@ -1032,7 +1034,7 @@ impl Menu {
             bottom: area.y + area.h,
             slot: ROW_H,
             rows: self.slot_count(),
-            bar_x: area.x + area.w + 5.5,
+            bar_x: (size.0 / 2.0).floor() + 154.0,
             lead: 0.0,
         }
     }
@@ -2744,17 +2746,16 @@ impl Menu {
     }
 
     fn draw_lan(&self, ui: &mut Ui, font: &BitmapFont, game: &lan::Game, row: Rect) {
-        self.draw_icon(ui, self.default_icon, row);
         let x = row.x + TEXT_X;
         let title = self.lang.get("lanServer.title").unwrap_or("LAN World");
-        font.draw(ui, x, row.y + 1.0, title, rgb(WHITE));
-        font.draw(ui, x, row.y + 12.0, &game.motd, rgb(WHITE));
-        font.draw(
+        font.draw_flat(ui, x, row.y + 1.0, title, rgb(WHITE));
+        font.draw_flat(ui, x, row.y + 12.0, &game.motd, rgb(0x808080));
+        font.draw_flat(
             ui,
             x,
             row.y + 23.0,
             &game.address.to_string(),
-            rgb(DARK_GRAY),
+            rgb(0x303030),
         );
     }
 
