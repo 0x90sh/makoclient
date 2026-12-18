@@ -644,6 +644,33 @@ fn load_language(
     }
 }
 
+/// A vanilla server does not send the entity type registry, so the names come from the game's
+/// own registries report when the session has none. The ids are the report's order.
+pub fn fill_entity_types(lookups: &mut RegistryLookups) {
+    const ENTITY_TYPE: &str = "minecraft:entity_type";
+    if lookups.entries(ENTITY_TYPE) > 0 {
+        return;
+    }
+    let Some(path) = mako_assets::MinecraftDir::locate()
+        .ok()
+        .and_then(|dir| dir.registries_report_path(VERSION_ID))
+    else {
+        log::warn!("no registries report: entity types stay unnamed");
+        return;
+    };
+    match mako_world_v774::ReportNames::from_file(&path, &[ENTITY_TYPE]) {
+        Ok(mut names) => {
+            if let Some(names) = names.pop() {
+                let list: Vec<String> = (0..names.len())
+                    .filter_map(|id| names.name(i32::try_from(id).ok()?).map(str::to_string))
+                    .collect();
+                lookups.set_names(ENTITY_TYPE, &list);
+            }
+        }
+        Err(error) => log::warn!("cannot read the entity types: {error}"),
+    }
+}
+
 pub fn spawn_network(
     mut play: PlaySession,
     options: ConnectOptions,
@@ -1187,6 +1214,7 @@ impl Game {
                 Ok(NetMessage::Dimension(dimension)) => self.reset_world(dimension),
                 Ok(NetMessage::Registries(lookups)) => {
                     self.world.registries = *lookups;
+                    fill_entity_types(&mut self.world.registries);
                     #[cfg(feature = "dev")]
                     if let Some(shots) = &self.shots {
                         self.world

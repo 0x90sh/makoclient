@@ -284,7 +284,10 @@ fn drain(rx: &Receiver<NetMessage>, bot: &mut Bot) -> Result<()> {
         match rx.try_recv() {
             Ok(NetMessage::Event(event)) => bot.apply(*event),
             Ok(NetMessage::Dimension(dimension)) => bot.world.reset(dimension),
-            Ok(NetMessage::Registries(lookups)) => bot.world.registries = *lookups,
+            Ok(NetMessage::Registries(lookups)) => {
+                bot.world.registries = *lookups;
+                crate::v774_game::fill_entity_types(&mut bot.world.registries);
+            }
             Ok(NetMessage::ChatTypes(_)) => {}
             Ok(NetMessage::Closed(reason)) => bail!("the 1.21.11 connection ended: {reason}"),
             Err(TryRecvError::Empty) => return Ok(()),
