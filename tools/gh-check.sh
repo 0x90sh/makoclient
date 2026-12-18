@@ -43,10 +43,18 @@ done
 [ -n "$run" ] || { echo "run did not start" >&2; exit 1; }
 echo "run: $(gh run view "$run" --json url -q .url)"
 
-if gh run watch "$run" --exit-status --interval 20 >/dev/null; then
-  echo "passed"
-else
-  gh run view "$run" --log-failed | tail -n 80
-  echo "failed"
-  exit 1
-fi
+# Poll the run's own result; network drops on the laptop must not end or fail the wait.
+status=""
+for _ in $(seq 1 360); do
+  status="$(gh run view "$run" --json status,conclusion -q '.status + " " + .conclusion' 2>/dev/null || true)"
+  case "$status" in completed*) break ;; esac
+  sleep 15
+done
+case "$status" in
+  "completed success") echo "passed" ;;
+  completed*)
+    gh run view "$run" --log-failed 2>/dev/null | tail -n 80 || true
+    echo "failed (${status#completed })"
+    exit 1 ;;
+  *) echo "still running after 90 min: $status" >&2; exit 1 ;;
+esac
