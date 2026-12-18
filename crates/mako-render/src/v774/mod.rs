@@ -1,3 +1,4 @@
+pub mod biome_tint;
 pub mod block_entities;
 pub mod entities;
 pub mod flames;
@@ -11,7 +12,7 @@ pub use entities::{
     CELL_SIZE, EntitiesV774, EntityMeshV774, EntityVertex, SHEET_SIZE, SHEET_SLOTS, sheet_uv,
 };
 pub use flames::{FLAME_TEX_SIZE, fire_immune, flame_quads, layer_count};
-pub use mesher::{MesherV774, mesh_column, tint_rgb};
+pub use mesher::{DEFAULT_BIOME_BLEND, MesherV774, mesh_column, tint_rgb};
 pub use mob_models::{
     ARMOUR_TEX_SIZE, ArmourPiece, Baby, DEFAULT_STAND_POSES, MAX_PARTS, MOB_MODELS, MobModel,
     MobPart, MobPose, MobQuad, PartAnim, VILLAGER_TEX_SIZE, build_quads, mob_model,

@@ -14,7 +14,7 @@ First filled in on 2026-12-10 from main at #229.
 | --- | --- | --- |
 | 1. Movement and physics | 96 % | 79 % |
 | 2. Combat | 86 % | 75 % |
-| 3. World and blocks | 73 % | 65 % |
+| 3. World and blocks | 73 % | 73 % |
 | 4. Entities | 97 % | 61 % |
 | 5. Inventory and items | 82 % | 70 % |
 | 6. HUD | 85 % | 77 % |
@@ -76,16 +76,16 @@ Update the score when a row changes.
 | Chunk loading, block changes, explosions | ✅ | | |
 | Block rendering (cubes, cutout, translucent) | ✅ | | |
 | Non-cube block models from the player's blockstates and models | ✅ | | |
-| Smooth lighting, ambient occlusion, sky and block light | 🟡 | | |
-| Biome colours (grass, foliage, water) | 🟡 | | |
-| Sky colour and fog from the biome | 🟡 | | |
+| Smooth lighting, ambient occlusion, sky and block light | 🟡 | measured through the biome scenes (run 50327943997 real, ours with lavapipe): grass tops, spruce leaves and the sky match within 2 to 5 of 255, so flat sunlit light is right, but our world reads about 4 % darker on grass. Oak and birch leaves are still about 15 % brighter than the real client's (corner shading next to leaves was added, it closed about half the gap). Block light, torches, caves and night are not compared | |
+| Biome colours (grass, foliage, water) | ✅ | visual: 15 biomes (plains, swamp, jungle, desert, snowy plains, warm and cold ocean, forest, birch forest, dark forest, badlands, cherry grove, mangrove swamp, savanna, pale garden), real 1.21.11 oracle run 50327943997 against ours on lavapipe, per-region mean RGB, largest channel difference out of 255: grass 3.9 mean (worst 5.0), spruce leaves (fixed tint) 2.6 (4.6), water 6.6 (8.5, swamp 2.8, mangrove 3.8). Colours are read at run time from the player's jar (colour maps, biome JSON, 5x5 blend, dark forest and swamp modifiers, birch, spruce and lily pad fixed tints); Chunk Biomes updates the tint. Gaps: water differs most in blue (translucency, not tint); oak and birch leaf regions differ by about 9 because of leaf shading, see the lighting row; particles still use flat tints | |
+| Sky colour and fog from the biome | ✅ | visual: same runs, sky near the horizon (sky low) 2.9 mean (worst 8.0) and the sky 9 degrees up (sky high) 2.7 mean (worst 9.4) over 15 biomes; looking up in six biomes (run 50327943997 u_ scenes) 2.2 mean (worst 6.0). The harness serves the real client's default view distance 12; at 8 the haze was 15 off, so the fog start follows render distance. Gaps: pale garden is off by 6 to 9 (blue too low in fog and sky), the plains frame of the real run is an outlier from the first-frame weather transient (the u_plains frame matches within 1), no clouds in these scenes, underwater fog colour is not biome based | |
 | Weather: Game Event rain and thunder levels (ramp, sky, fog and cloud darkening), rain and snow streaks by biome name and height (temperature from a table of the 1.21.11 biome names, no noise), splashes, rain sounds, lightning bolt flash and thunder on the Add Entity packet, Weather Effect Radius and Hide Sky Flashes options. Bolt shape and flash are the 1.8.9 ones. Not done: no frozen-ocean temperature noise, modded biomes count as plains | 🟡 | | |
 | Block breaking (progress, crack overlay, dig packets) | 🟡 | | |
 | Block placing | 🟡 | | |
 | Block outline (follows the block shape) | ✅ | | |
 | Block entities: chests and beds as static quads (double chests, lids, signs, banners, skulls not yet) | 🟡 | | |
 | Particles: break (also your own breaks), mining, and from the Particle packet crit, enchanted hit, sweep, damage indicator, smoke, explosion, cloud, flame, heart, block (walk, potion, item crack not yet) | 🟡 | | |
-| Animated textures | 🟡 | | |
+| Animated textures | 🟡 | visual: lava, water, magma, sea lantern, prismarine, warped and crimson stem animate from the jar's `.mcmeta` (frame time, order, interpolation). Real run 50328706229 against ours over eight frames 9 ticks apart: mean colour difference lava 11.5, water 8.9, magma 5.2, sea lantern 10.9 (the 4 to 7 % darker offset again), prismarine 9.5, stems 3.5 and 5.4; the amount of change between frames matches (lava 18.3 real, 19.1 ours; sea lantern frame difference 7060 to 10092 real, 8042 to 11097 ours). Not matching: fire and soul fire are about 28 off (ours brighter), and the soul campfire flame is drawn on a black square. Phase cannot be matched (the real client starts counting at its own start) | |
 
 ## 4. Entities
 

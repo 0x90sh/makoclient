@@ -23,7 +23,8 @@ use mako_protocol::v774::slot::serverbound::SetCreativeModeSlot;
 use mako_protocol::v774::{ConnectOptions, PlayEvent, PlaySender, PlaySession};
 use mako_render::first_person::Bobbing;
 use mako_render::screen_overlay::{FIRE_ALPHA, FireView, OverlayView};
-use mako_render::v774::{MesherV774, ModelSetV774, TintKind, tint_rgb};
+use mako_render::v774::biome_tint;
+use mako_render::v774::{DEFAULT_BIOME_BLEND, MesherV774, ModelSetV774, TintKind, tint_rgb};
 use mako_render::{Camera, DayClock, Renderer, SkyState, TerrainSettings, WeatherView};
 use mako_world::SectionPos;
 use mako_world_v774::{
@@ -117,6 +118,8 @@ pub struct Assets {
     items: ItemRegistry,
     models: ModelSetV774,
     atlas: BlockAtlas,
+    /// The animated block textures (water, lava, magma, sea lantern, ...) from the jar's `.mcmeta`.
+    animations: Vec<mako_assets::TileAnimation>,
     tiles: Vec<[f32; 4]>,
     sprites: SpriteSheet,
     icons: ItemIcons,
@@ -169,6 +172,7 @@ pub struct Game {
     assets: Assets,
     world: World,
     mesher: MesherV774,
+    biome_blend: u8,
     dirty: DirtyQueue,
     camera: Camera,
     controls: Controls,
@@ -339,6 +343,7 @@ impl Game {
             assets,
             world: World::new(Dimension::OVERWORLD),
             mesher: MesherV774::with_settings(terrain),
+            biome_blend: DEFAULT_BIOME_BLEND,
             dirty: DirtyQueue::default(),
             camera: Camera::new(Vec3::new(0.0, 100.0, 0.0), 0.0, 0.0),
             controls: Controls::new(&options),
@@ -474,7 +479,9 @@ pub fn load_assets() -> Result<Assets> {
     let atlas = jar
         .block_atlas_with_entities()
         .context("cannot build the block texture atlas")?;
+    let animations = jar.block_animations(&atlas);
     let models = ModelSetV774::build(&registry, &mut |path| jar.read(path).ok());
+    mako_render::v774::biome_tint::install_from_jar(&mut jar);
     log::info!(
         "1.21.11 assets: {} block states, {} models, {} textures",
         registry.state_count(),
@@ -549,6 +556,7 @@ pub fn load_assets() -> Result<Assets> {
         items,
         models,
         atlas,
+        animations,
         tiles,
         sprites,
         icons,
@@ -787,6 +795,7 @@ impl Game {
         renderer
             .world_mut()
             .set_tile_table(self.assets.tiles.clone());
+        renderer.set_block_animations(mako_assets::Animator::new(self.assets.animations.clone()));
         renderer.set_render_distance(Some(self.render_distance));
         renderer.set_brightness(self.options.gamma);
         self.assets.sprites.upload(renderer);
@@ -1290,6 +1299,11 @@ impl Game {
                 Ok(()) => self.mark_column(chunk.x, chunk.z),
                 Err(error) => log::warn!("bad chunk {} {}: {error}", chunk.x, chunk.z),
             },
+            PlayEvent::ChunkBiomes(packet) => {
+                for (x, z) in self.world.apply_chunk_biomes(&packet) {
+                    self.mark_column(x, z);
+                }
+            }
             PlayEvent::Unload(unload) => {
                 if self.world.unload(unload.x, unload.z) {
                     self.drop_column(unload.x, unload.z);
@@ -1957,6 +1971,20 @@ impl Game {
         self.tick_music(dt);
         let (outline, crack) = self.block_overlay(target);
         let debug_snapshot = self.debug.shown().then(|| self.debug_snapshot(target));
+        let (biome_sky, biome_fog) = match mako_render::v774::biome_tint::installed() {
+            Some(tints) if self.in_world_view() => {
+                let at = eye.to_array();
+                (
+                    Some(biome_tint::blend_around(&self.world, tints, at, |v| {
+                        v.sky_rgb()
+                    })),
+                    Some(biome_tint::blend_around(&self.world, tints, at, |v| {
+                        v.fog_rgb()
+                    })),
+                )
+            }
+            _ => (None, None),
+        };
         if let Some(gfx) = &mut self.gfx {
             // The sky's void darkening counts from the world floor (y 0 in
             // 1.8.9, the dimension's minimum here).
@@ -1970,9 +1998,12 @@ impl Game {
                     mako_world::Medium::Air
                 },
                 modern_water_fog: true,
+                biome_sky,
+                biome_fog,
                 ..SkyState::default()
             });
             gfx.renderer.set_water_view(water_view);
+            gfx.renderer.advance_block_animations(f64::from(dt));
             Self::update_weather(
                 gfx,
                 &mut self.weather,
@@ -2980,6 +3011,7 @@ impl Game {
              }| {
                 renderer.ui_mut().set_mc_font(None);
                 renderer.world_mut().forget_tile_table();
+                renderer.set_block_animations(mako_assets::Animator::new(Vec::new()));
                 renderer.entities_mut().clear();
                 renderer.entities_v774_mut().clear();
                 renderer.hand_v774_mut().clear();
@@ -3087,7 +3119,19 @@ impl Game {
     /// See-Through Leaves changed.
     fn apply_terrain(&mut self) {
         let terrain = terrain_settings(&self.options);
+        let blend = self.options.modern.int(Setting::BiomeBlend) as u8;
+        let blend_changed = blend != self.biome_blend;
+        if blend_changed {
+            self.biome_blend = blend;
+            self.mesher.set_biome_blend(blend);
+        }
         if terrain == self.terrain {
+            if blend_changed {
+                let columns: Vec<(i32, i32)> = self.world.column_positions().collect();
+                for (x, z) in columns {
+                    self.mark_column(x, z);
+                }
+            }
             return;
         }
         let leaves_changed = terrain.fancy != self.terrain.fancy;
