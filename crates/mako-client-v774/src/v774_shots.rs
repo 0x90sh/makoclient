@@ -120,6 +120,16 @@ struct Timed {
     commands: Vec<String>,
     /// Blocks the server sets at this tick (`server_block` events).
     blocks: Vec<([i32; 3], String)>,
+    /// Server screens the oracle's real server opens: `harness_dialog`, `harness_sign`,
+    /// `harness_advancement` and `harness_open_book` events.
+    screens: Vec<ScreenEvent>,
+}
+
+enum ScreenEvent {
+    Dialog(Nbt),
+    Sign { pos: [i32; 3], front: bool },
+    OpenBook,
+    Advancement(Value),
 }
 
 struct Start {
@@ -318,13 +328,43 @@ impl Shots {
                 .then(|| Some((event["ui"]["x"].as_f64()?, event["ui"]["y"].as_f64()?)))
                 .flatten()
                 .map(|(x, y)| (x as f32, y as f32));
-            if !commands.is_empty() || !blocks.is_empty() || screen.is_some() || click.is_some() {
+            let mut screens = Vec::new();
+            if let Some(dialog) = event.get("harness_dialog").filter(|d| d.is_object()) {
+                screens.push(ScreenEvent::Dialog(json_nbt(dialog)));
+            }
+            if let Some(sign) = event["harness_sign"].as_object() {
+                let at = |i: usize| {
+                    sign.get("pos")
+                        .and_then(|p| p.get(i))
+                        .and_then(Value::as_i64)
+                        .unwrap_or(0) as i32
+                };
+                screens.push(ScreenEvent::Sign {
+                    pos: [at(0), at(1), at(2)],
+                    front: sign.get("front").and_then(Value::as_bool).unwrap_or(true),
+                });
+            }
+            if event["harness_open_book"].as_bool() == Some(true) {
+                screens.push(ScreenEvent::OpenBook);
+            }
+            if event["harness_advancement"].is_object() {
+                screens.push(ScreenEvent::Advancement(
+                    event["harness_advancement"].clone(),
+                ));
+            }
+            if !commands.is_empty()
+                || !blocks.is_empty()
+                || !screens.is_empty()
+                || screen.is_some()
+                || click.is_some()
+            {
                 events.push(Timed {
                     tick: event["tick"].as_u64().unwrap_or(0) as u32,
                     screen,
                     click,
                     commands,
                     blocks,
+                    screens,
                 });
             }
         }
@@ -539,6 +579,10 @@ impl Shots {
                 // panel (195x136 in the 427x240 GUI) is clicked this way.
                 frame.clicks.push((click.0 + 116.0, click.1 + 52.0));
             }
+            let screens = std::mem::take(&mut self.events[self.next_event - 1].screens);
+            for event in screens {
+                frame.events.extend(self.screen_event(event, items));
+            }
             match screen {
                 Some(Screen::Inventory) => frame.open_inventory = true,
                 Some(screen) => self.open_window(screen, items, &mut frame.events),
@@ -573,6 +617,25 @@ impl Shots {
             self.begin_pending = true;
         }
         frame
+    }
+}
+
+/// A scenario JSON value as NBT: whole numbers are ints, other numbers floats, flags bytes.
+fn json_nbt(json: &Value) -> Nbt {
+    match json {
+        Value::String(s) => Nbt::String(s.clone()),
+        Value::Bool(b) => Nbt::Byte(i8::from(*b)),
+        Value::Number(n) => match n.as_i64() {
+            Some(i) => Nbt::Int(i as i32),
+            None => Nbt::Float(n.as_f64().unwrap_or(0.0) as f32),
+        },
+        Value::Array(items) => Nbt::List(items.iter().map(json_nbt).collect()),
+        Value::Object(map) => Nbt::Compound(
+            map.iter()
+                .map(|(key, value)| (key.clone(), json_nbt(value)))
+                .collect(),
+        ),
+        Value::Null => Nbt::Byte(0),
     }
 }
 
@@ -975,6 +1038,119 @@ impl Shots {
 
     /// The packets a vanilla server sends for one command; unknown commands are an error.
     /// The packets a vanilla server sends to open a window: the screen, then every slot.
+    /// The packets a real server sends for the screen it opened.
+    fn screen_event(&mut self, event: ScreenEvent, items: &ItemRegistry) -> Vec<PlayEvent> {
+        use mako_protocol::v774::screens::DialogRef;
+        use mako_protocol::v774::screens::clientbound as screens_cb;
+        match event {
+            ScreenEvent::Dialog(dialog) => {
+                vec![PlayEvent::ShowDialog(Box::new(screens_cb::ShowDialog {
+                    dialog: DialogRef::Inline(dialog),
+                }))]
+            }
+            ScreenEvent::Sign { pos, front } => {
+                vec![PlayEvent::OpenSignEditor(screens_cb::OpenSignEditor {
+                    pos: BlockPos {
+                        x: pos[0],
+                        y: pos[1] + Y_SHIFT,
+                        z: pos[2],
+                    },
+                    front,
+                })]
+            }
+            ScreenEvent::OpenBook => {
+                let mut out = Vec::new();
+                if let Some(mut book) = Self::item_slot(items, "minecraft:written_book", 1) {
+                    book.added.push(DataComponent::WrittenBookContent(Box::new(
+                        WrittenBookContent {
+                            title: FilterableString {
+                                raw: "Title".into(),
+                                filtered: None,
+                            },
+                            author: "Author".into(),
+                            generation: 0,
+                            pages: self
+                                .book
+                                .iter()
+                                .map(|page| FilterableNbt {
+                                    raw: text(page),
+                                    filtered: None,
+                                })
+                                .collect(),
+                            resolved: true,
+                        },
+                    )));
+                    out.push(PlayEvent::SetPlayerInventory(Box::new(
+                        slot_cb::SetPlayerInventory {
+                            slot: 0,
+                            item: book,
+                        },
+                    )));
+                }
+                out.push(PlayEvent::OpenBook(screens_cb::OpenBook { hand: 0 }));
+                out
+            }
+            ScreenEvent::Advancement(a) => {
+                let id = a["id"]
+                    .as_str()
+                    .unwrap_or("minecraft:story/root")
+                    .to_string();
+                let item = a["item"].as_str().unwrap_or("minecraft:stone");
+                let icon = Self::item_slot(items, item, 1).unwrap_or_else(Slot::empty);
+                let flags = if a["toast"].as_bool().unwrap_or(true) {
+                    2
+                } else {
+                    0
+                };
+                let frame = match a["frame"].as_str() {
+                    Some("challenge") => 1,
+                    Some("goal") => 2,
+                    _ => 0,
+                };
+                let display = screens_cb::AdvancementDisplay {
+                    title: component(&a["title"]),
+                    description: component(&a["description"]),
+                    icon,
+                    frame,
+                    flags,
+                    background: None,
+                    x: a["x"].as_f64().unwrap_or(0.0) as f32,
+                    y: a["y"].as_f64().unwrap_or(0.0) as f32,
+                };
+                let done = a["done"].as_bool().unwrap_or(false);
+                vec![PlayEvent::UpdateAdvancements(Box::new(
+                    screens_cb::UpdateAdvancements {
+                        reset: false,
+                        added: if a["update_only"].as_bool().unwrap_or(false) {
+                            vec![]
+                        } else {
+                            vec![screens_cb::Advancement {
+                                id: id.clone(),
+                                parent: a["parent"].as_str().map(str::to_string),
+                                display: Some(display),
+                                requirements: vec![vec!["c".to_string()]],
+                                sends_telemetry: false,
+                            }]
+                        },
+                        removed: vec![],
+                        progress: if done {
+                            vec![screens_cb::AdvancementProgress {
+                                id,
+                                criteria: vec![screens_cb::CriterionProgress {
+                                    criterion: "c".to_string(),
+                                    obtained: Some(1),
+                                }],
+                            }]
+                        } else {
+                            vec![]
+                        },
+                        show: a["show"].as_bool().unwrap_or(false),
+                    },
+                ))]
+            }
+        }
+    }
+
     fn open_window(&mut self, screen: Screen, items: &ItemRegistry, out: &mut Vec<PlayEvent>) {
         self.window_id += 1;
         let id = self.window_id;
@@ -1479,11 +1655,25 @@ impl Shots {
                         value: EntityDataValue::Boolean(true),
                     });
                 }
+                // Fire:<ticks>, Invisible:1b or an invisibility effect, and pose:"crouching" are
+                // bits of the shared flags byte (index 0); one entry so none overwrites another.
+                let mut flags = 0u8;
+                if line.contains("Fire:") {
+                    flags |= 0x01;
+                }
                 if line.contains("pose:\"crouching\"") {
+                    flags |= 0x02;
+                }
+                if line.contains("Invisible:1b") || line.contains("minecraft:invisibility") {
+                    flags |= 0x20;
+                }
+                if flags != 0 {
                     meta.push(EntityDataEntry {
                         index: 0,
-                        value: EntityDataValue::Byte(0x02),
+                        value: EntityDataValue::Byte(flags as i8),
                     });
+                }
+                if line.contains("pose:\"crouching\"") {
                     meta.push(EntityDataEntry {
                         index: 6,
                         value: EntityDataValue::Pose(5),
@@ -1497,7 +1687,7 @@ impl Shots {
                         });
                     }
                 }
-                if line.contains("IsBaby:1b")
+                if (line.contains("IsBaby:1b") || line.contains("Age:-"))
                     && let Some(idx) = mako_world_v774::sizes::baby_metadata_index(raw_type)
                 {
                     meta.push(EntityDataEntry {

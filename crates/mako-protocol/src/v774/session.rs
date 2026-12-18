@@ -27,6 +27,7 @@ use super::play::MAX_CHAT_COMMAND_CHARS;
 use super::play::clientbound::{self as play_cb, Login, PlayPacket, SyncPosition};
 use super::play::serverbound as play_sb;
 use super::recipe_book::clientbound as recipe_book_cb;
+use super::screens::clientbound as screens_cb;
 use super::slot::clientbound as slot_cb;
 use crate::client::{Reader, SessionJoin, Writer, start_encryption};
 use crate::codec::{read_string, write_string};
@@ -373,6 +374,13 @@ pub enum PlayEvent {
     DeclareRecipes(Box<containers_cb::DeclareRecipes>),
     MerchantOffers(Box<slot_cb::MerchantOffers>),
     RecipeBookAdd(Box<recipe_book_cb::RecipeBookAdd>),
+    OpenSignEditor(screens_cb::OpenSignEditor),
+    OpenBook(screens_cb::OpenBook),
+    ShowDialog(Box<screens_cb::ShowDialog>),
+    ClearDialog,
+    ServerLinks(Box<screens_cb::ServerLinks>),
+    SelectAdvancementsTab(screens_cb::SelectAdvancementsTab),
+    UpdateAdvancements(Box<screens_cb::UpdateAdvancements>),
     RecipeBookRemove(recipe_book_cb::RecipeBookRemove),
     RecipeBookSettings(recipe_book_cb::RecipeBookSettings),
     PlaceGhostRecipe(Box<recipe_book_cb::PlaceGhostRecipe>),
@@ -694,6 +702,13 @@ impl PlaySession {
             PlayPacket::DeclareRecipes(r) => PlayEvent::DeclareRecipes(r),
             PlayPacket::MerchantOffers(o) => PlayEvent::MerchantOffers(o),
             PlayPacket::RecipeBookAdd(r) => PlayEvent::RecipeBookAdd(r),
+            PlayPacket::OpenSignEditor(p) => PlayEvent::OpenSignEditor(p),
+            PlayPacket::OpenBook(p) => PlayEvent::OpenBook(p),
+            PlayPacket::ShowDialog(p) => PlayEvent::ShowDialog(p),
+            PlayPacket::ClearDialog => PlayEvent::ClearDialog,
+            PlayPacket::ServerLinks(p) => PlayEvent::ServerLinks(p),
+            PlayPacket::SelectAdvancementsTab(p) => PlayEvent::SelectAdvancementsTab(p),
+            PlayPacket::UpdateAdvancements(p) => PlayEvent::UpdateAdvancements(p),
             PlayPacket::RecipeBookRemove(r) => PlayEvent::RecipeBookRemove(r),
             PlayPacket::RecipeBookSettings(r) => PlayEvent::RecipeBookSettings(r),
             PlayPacket::PlaceGhostRecipe(r) => PlayEvent::PlaceGhostRecipe(r),

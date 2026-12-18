@@ -22,6 +22,8 @@ final class Scenario {
 	boolean loose;
 	boolean elytra;
 	boolean hurt;
+	/** Records the first-person hand heights, the swaying angles and the drawn items each tick. */
+	boolean hand;
 	/** Writes every packet the client received and sent since the last scenario, with its payload. */
 	@SerializedName("received_wire")
 	boolean receivedWire;

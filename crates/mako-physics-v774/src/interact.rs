@@ -44,6 +44,8 @@ pub struct Interactor {
     destroy_delay: u8,
     selected_slot: i16,
     cooldown: AttackCooldown,
+    /// Attacks and misses so far; the first-person hand restarts its charge on each.
+    attacks: u32,
 }
 
 impl Default for Interactor {
@@ -66,6 +68,7 @@ impl Interactor {
             destroy_delay: 0,
             selected_slot: 0,
             cooldown: AttackCooldown::default(),
+            attacks: 0,
         }
     }
 
@@ -84,6 +87,11 @@ impl Interactor {
     /// held item's attack speed one tick after a slot change.
     pub fn set_attack_speed(&mut self, attack_speed: f64) {
         self.cooldown.attack_speed = attack_speed;
+    }
+
+    /// How many attacks and misses the attack key has made.
+    pub fn attacks(&self) -> u32 {
+        self.attacks
     }
 
     /// The attack charge from 0 to 1, as the attack indicator and the server see it.
@@ -198,6 +206,7 @@ impl Interactor {
     ) {
         if let Some(entity) = entity {
             self.cooldown.reset();
+            self.attacks = self.attacks.wrapping_add(1);
             out.push(InteractionPacket::Attack(Interact {
                 target: entity.id,
                 kind: InteractKind::Attack,
@@ -209,6 +218,7 @@ impl Interactor {
         match hit {
             None => {
                 self.cooldown.reset();
+                self.attacks = self.attacks.wrapping_add(1);
                 out.push(self.swing());
             }
             Some(hit) => {
