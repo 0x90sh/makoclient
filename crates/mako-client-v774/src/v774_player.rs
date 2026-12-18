@@ -447,6 +447,8 @@ pub struct LocalPlayer {
     /// Boats near the player, solid to it like blocks (it stands on one after getting off).
     vehicle_boxes: Vec<Aabb>,
     riding: Option<Riding>,
+    /// Entity type names for the vehicle lookup when the world's registries have none.
+    entity_names: Vec<String>,
     on_fire: bool,
     view_bob: ViewBob,
     hand_motion: HandMotion,
@@ -612,7 +614,11 @@ impl LocalPlayer {
             .iter()
             .filter(|entity| entity.passengers.contains(&self.entity_id))
             .find_map(|entity| {
-                let name = world.registries.entity_type_name(entity.kind)?;
+                let name = world.registries.entity_type_name(entity.kind).or_else(|| {
+                    self.entity_names
+                        .get(usize::try_from(entity.kind).ok()?)
+                        .map(String::as_str)
+                })?;
                 Some(Mount {
                     id: entity.id,
                     name,
@@ -875,6 +881,11 @@ impl LocalPlayer {
         ))
     }
 
+    /// Names for entity types (id order) used to recognise the vehicle when the world has none.
+    pub fn set_entity_names(&mut self, names: Vec<String>) {
+        self.entity_names = names;
+    }
+
     /// The entity id of the vehicle the player sits on, if any.
     pub fn vehicle_id(&self) -> Option<i32> {
         self.riding.as_ref().map(|riding| riding.vehicle_id)
@@ -1000,6 +1011,7 @@ impl LocalPlayer {
             in_rain: false,
             vehicle_boxes: Vec::new(),
             riding: None,
+            entity_names: Vec::new(),
             on_fire: false,
             view_bob: ViewBob::default(),
             hand_motion: HandMotion::default(),

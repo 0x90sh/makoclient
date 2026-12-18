@@ -644,30 +644,37 @@ fn load_language(
     }
 }
 
-/// A vanilla server does not send the entity type registry, so the names come from the game's
-/// own registries report when the session has none. The ids are the report's order.
-pub fn fill_entity_types(lookups: &mut RegistryLookups) {
+/// The entity type names in id order from the game's registries report: a vanilla server does
+/// not send the entity type registry.
+pub fn report_entity_types() -> Vec<String> {
     const ENTITY_TYPE: &str = "minecraft:entity_type";
-    if lookups.entries(ENTITY_TYPE) > 0 {
-        return;
-    }
     let Some(path) = mako_assets::MinecraftDir::locate()
         .ok()
         .and_then(|dir| dir.registries_report_path(VERSION_ID))
     else {
         log::warn!("no registries report: entity types stay unnamed");
-        return;
+        return Vec::new();
     };
     match mako_world_v774::ReportNames::from_file(&path, &[ENTITY_TYPE]) {
-        Ok(mut names) => {
-            if let Some(names) = names.pop() {
-                let list: Vec<String> = (0..names.len())
+        Ok(mut names) => names
+            .pop()
+            .map(|names| {
+                (0..names.len())
                     .filter_map(|id| names.name(i32::try_from(id).ok()?).map(str::to_string))
-                    .collect();
-                lookups.set_names(ENTITY_TYPE, &list);
-            }
+                    .collect()
+            })
+            .unwrap_or_default(),
+        Err(error) => {
+            log::warn!("cannot read the entity types: {error}");
+            Vec::new()
         }
-        Err(error) => log::warn!("cannot read the entity types: {error}"),
+    }
+}
+
+/// Names the entity types from the report when the session has none.
+pub fn fill_entity_types(lookups: &mut RegistryLookups) {
+    if lookups.entries("minecraft:entity_type") == 0 {
+        lookups.set_names("minecraft:entity_type", &report_entity_types());
     }
 }
 

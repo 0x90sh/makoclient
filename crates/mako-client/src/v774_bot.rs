@@ -286,7 +286,10 @@ fn drain(rx: &Receiver<NetMessage>, bot: &mut Bot) -> Result<()> {
             Ok(NetMessage::Dimension(dimension)) => bot.world.reset(dimension),
             Ok(NetMessage::Registries(lookups)) => {
                 bot.world.registries = *lookups;
-                crate::v774_game::fill_entity_types(&mut bot.world.registries);
+                // Only the local player's mount lookup gets the names: the rest of the bot keeps
+                // treating unnamed entities as before (Grim runs stay as they were).
+                bot.local
+                    .set_entity_names(crate::v774_game::report_entity_types());
             }
             Ok(NetMessage::ChatTypes(_)) => {}
             Ok(NetMessage::Closed(reason)) => bail!("the 1.21.11 connection ended: {reason}"),
