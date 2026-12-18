@@ -59,7 +59,8 @@ impl Default for ConnectOptions {
     fn default() -> Self {
         Self {
             client_information: ClientInformation::default(),
-            brand: "mako".into(),
+            // The real client sends "vanilla"; servers and anti-cheats key on it.
+            brand: "vanilla".into(),
             accept_code_of_conduct: false,
             chat_keys: None,
         }

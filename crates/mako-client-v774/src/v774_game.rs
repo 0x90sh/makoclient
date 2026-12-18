@@ -1347,6 +1347,14 @@ impl Game {
                 self.restyle();
             }
             PlayEvent::Respawn(respawn) => {
+                log::info!(
+                    "respawn: dimension {} type {} game mode {} kept {:#04x} flat {}",
+                    respawn.spawn.dimension,
+                    respawn.spawn.dimension_type,
+                    respawn.spawn.game_mode,
+                    respawn.copy_metadata,
+                    respawn.spawn.flat
+                );
                 self.dirty.clear();
                 self.particles.clear();
                 self.effects.clear();
