@@ -274,7 +274,12 @@ pub fn uuid_string(uuid: u128) -> String {
 
 /// A custom name the way the owner's team shows it: prefix, the name in the team colour (its own
 /// colours win), suffix.
-pub fn named_with_team(board: &Scoreboard, owner: &str, custom: &Nbt, lang: &Lang) -> Vec<FlatSpan> {
+pub fn named_with_team(
+    board: &Scoreboard,
+    owner: &str,
+    custom: &Nbt,
+    lang: &Lang,
+) -> Vec<FlatSpan> {
     let Some(team) = board.team_of(owner) else {
         return flatten(custom, lang);
     };
@@ -1561,9 +1566,7 @@ mod tests {
         let mut entity = Entity::default();
         assert_eq!(entity_height("minecraft:husk", &entity), 1.95);
         assert_eq!(entity_height("minecraft:pig", &entity), 0.9);
-        entity
-            .metadata
-            .insert(16, EntityDataValue::Boolean(true));
+        entity.metadata.insert(16, EntityDataValue::Boolean(true));
         assert_eq!(entity_height("minecraft:husk", &entity), 0.975);
     }
 
