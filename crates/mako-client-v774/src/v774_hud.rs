@@ -686,21 +686,21 @@ const XP_PROGRESS: Sprite = Sprite::new(
 // replaces the experience bar), in the free cells of the misc and experience rows.
 const VEHICLE_HEART_CONTAINER: Sprite = Sprite::new(
     "assets/minecraft/textures/gui/sprites/hud/heart/vehicle_container.png",
-    50,
+    80,
     MISC_ROW,
     9,
     9,
 );
 const VEHICLE_HEART_FULL: Sprite = Sprite::new(
     "assets/minecraft/textures/gui/sprites/hud/heart/vehicle_full.png",
-    60,
+    90,
     MISC_ROW,
     9,
     9,
 );
 const VEHICLE_HEART_HALF: Sprite = Sprite::new(
     "assets/minecraft/textures/gui/sprites/hud/heart/vehicle_half.png",
-    70,
+    100,
     MISC_ROW,
     9,
     9,
