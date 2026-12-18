@@ -10,9 +10,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use mako_physics_v774::{
-    Aabb, BlockKind, BlockPhysics, CollisionWorld, Input, JumpCharge, Mount, MountKind,
-    MountStats, MovePacket, PLAYER_RIDING_OFFSET, Player, SentState, TickOutput, movement_flags,
-    rider_keys,
+    Aabb, BlockKind, BlockPhysics, CollisionWorld, Input, JumpCharge, Mount, MountKind, MountStats,
+    MovePacket, PLAYER_RIDING_OFFSET, Player, SentState, TickOutput, movement_flags, rider_keys,
 };
 use mako_protocol::Packet;
 use mako_protocol::v774::play::clientbound::SyncPosition;
@@ -303,7 +302,6 @@ fn build_player(initial: &Value) -> Result<Player> {
     Ok(player)
 }
 
-
 /// The mob the server seats the player on in a scenario: entity type, feet and yaw.
 fn server_mount(scenario: &Value) -> Result<Option<(String, [f64; 3], f32)>> {
     for event in scenario["events"].as_array().into_iter().flatten() {
@@ -341,7 +339,11 @@ fn compare(what: &str, ours: u64, theirs: u64, diffs: &mut Vec<String>) {
 fn stats_of(v: &Value) -> Result<MountStats> {
     Ok(MountStats {
         speed: f64_at(v, "movement_speed")?,
-        jump_strength: v.get("jump_strength").map(|_| f64_at(v, "jump_strength")).transpose()?.unwrap_or(0.0),
+        jump_strength: v
+            .get("jump_strength")
+            .map(|_| f64_at(v, "jump_strength"))
+            .transpose()?
+            .unwrap_or(0.0),
         step_height: f64_at(v, "step_height")?,
     })
 }
@@ -459,7 +461,11 @@ fn replay(path: &Path, set: &str) -> Result<Vec<String>> {
     let mut tick = 0usize;
     // The second dash of a camel is not fitted yet: its jump bar value while the dash rests
     // differs (`ride_camel_cd*`), so these replay only up to the end of the first rest.
-    let limit = if name.starts_with("ride_camel_cd") { 60 } else { usize::MAX };
+    let limit = if name.starts_with("ride_camel_cd") {
+        60
+    } else {
+        usize::MAX
+    };
     for step in steps(&scenario)? {
         for _ in 0..step.ticks {
             if tick >= limit {
@@ -566,7 +572,9 @@ fn replay(path: &Path, set: &str) -> Result<Vec<String>> {
             let seat_kind = m.kind;
             let (attachment, forward_offset) = seat_kind.seat(kind_name);
             let rad = m.yaw.to_radians();
-            let feet = if controlled { m.position } else {
+            let feet = if controlled {
+                m.position
+            } else {
                 [f64_at(v, "x")?, f64_at(v, "y")?, f64_at(v, "z")?]
             };
             let seat = [
@@ -577,7 +585,10 @@ fn replay(path: &Path, set: &str) -> Result<Vec<String>> {
             let jump_before = charge.tick(step.input.jump);
             let out = player.ride(step.input, seat, false, &world);
             let mut jump_sent = None;
-            if controlled && m.kind.jumps() && let Some(power) = jump_before {
+            if controlled
+                && m.kind.jumps()
+                && let Some(power) = jump_before
+            {
                 // A camel that is resting does not send the jump.
                 if m.can_jump() {
                     m.rider_jumped(power);
@@ -596,9 +607,17 @@ fn replay(path: &Path, set: &str) -> Result<Vec<String>> {
             }
             ours.push(move_string(&MovePacket::Rot(out.look)));
             if controlled {
-                ours.push(format!("steer {}", hex(&m.move_packet().encode_body_vec()?)));
+                ours.push(format!(
+                    "steer {}",
+                    hex(&m.move_packet().encode_body_vec()?)
+                ));
                 m.set_keys(rider_keys(step.input));
-                compare_mount(m, v, if name.contains("boost") { 1.0e-6 } else { 0.0 }, &mut diffs)?;
+                compare_mount(
+                    m,
+                    v,
+                    if name.contains("boost") { 1.0e-6 } else { 0.0 },
+                    &mut diffs,
+                )?;
             }
             // The rider's own box walks from where it sat; only its height and flags are
             // compared (the sideways rearing of a jumping horse is not drawn here).

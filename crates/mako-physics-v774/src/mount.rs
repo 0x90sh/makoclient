@@ -59,7 +59,9 @@ pub enum MountKind {
 
 impl MountKind {
     pub fn of(entity_type: &str) -> Option<Self> {
-        let name = entity_type.strip_prefix("minecraft:").unwrap_or(entity_type);
+        let name = entity_type
+            .strip_prefix("minecraft:")
+            .unwrap_or(entity_type);
         Some(match name {
             "horse" | "donkey" | "mule" | "skeleton_horse" | "zombie_horse" => Self::Horse,
             "camel" => Self::Camel,
@@ -87,7 +89,9 @@ impl MountKind {
     /// feet are `attachment - 0.6` above the mount's); the camel seats the rider half a block
     /// forward.
     pub fn seat(self, entity_type: &str) -> (f64, f64) {
-        let name = entity_type.strip_prefix("minecraft:").unwrap_or(entity_type);
+        let name = entity_type
+            .strip_prefix("minecraft:")
+            .unwrap_or(entity_type);
         // The real client keeps these as floats, so the rider's height has their rounding.
         let (up, forward) = match (self, name) {
             (Self::Horse, "donkey") => (1.1125f32, 0.0),
