@@ -229,28 +229,24 @@ impl Mount {
     /// The speed the mob walks with: its attribute for horses, scaled for the item-steered ones.
     fn ridden_speed(&self) -> f64 {
         let speed = self.stats.speed;
-        match self.kind {
-            MountKind::Horse | MountKind::Camel => f64::from(speed as f32),
-            // The item-steered ones keep the speed in double precision (`server_pig_boost`).
-            MountKind::Pig => speed * PIG_SPEED_FACTOR * f64::from(self.boost_factor()),
-            MountKind::Strider => {
-                let base = if self.cold {
-                    STRIDER_COLD_SPEED_FACTOR
-                } else {
-                    STRIDER_SPEED_FACTOR
-                };
-                speed * base * f64::from(self.boost_factor())
-            }
+        let factor = match self.kind {
+            MountKind::Horse | MountKind::Camel => return f64::from(speed as f32),
+            MountKind::Pig => PIG_SPEED_FACTOR,
+            MountKind::Strider if self.cold => STRIDER_COLD_SPEED_FACTOR,
+            MountKind::Strider => STRIDER_SPEED_FACTOR,
+        };
+        match self.boost_factor() {
+            // Without a boost the speed is a single precision product; with one it is
+            // computed in double precision (`server_pig_boost`, `ride_pig_stick`).
+            None => f64::from(speed as f32 * factor as f32),
+            Some(boost) => speed * factor * f64::from(boost),
         }
     }
 
-    fn boost_factor(&self) -> f32 {
-        match self.boost {
-            Some(Boost { time, total }) => {
-                1.0 + 1.15 * sin(time as f32 / total as f32 * std::f32::consts::PI)
-            }
-            None => 1.0,
-        }
+    fn boost_factor(&self) -> Option<f32> {
+        self.boost.map(|Boost { time, total }| {
+            (1.0 + 1.15 * f64::from(sin(time as f32 / total as f32 * std::f32::consts::PI))) as f32
+        })
     }
 
     fn input(&self) -> (f32, f32) {
@@ -369,6 +365,16 @@ impl Mount {
         }
     }
 
+    /// A pig climbs a whole block under a rider although its attribute says 0.6
+    /// (`ride_pig_block`: it steps from y 4 to 5).
+    fn step_height(&self) -> f64 {
+        if self.kind == MountKind::Pig {
+            self.stats.step_height.max(1.0)
+        } else {
+            self.stats.step_height
+        }
+    }
+
     fn travel(&mut self, world: &impl CollisionWorld, strafe: f32, forward: f32) {
         let speed = self.ridden_speed();
         let floor = LavaFloor {
@@ -382,10 +388,19 @@ impl Mount {
             1.0
         };
         let drag = f64::from(friction * AIR_DRAG);
+        // Single precision products unless the speed carries a boost (double precision).
+        let scaled = |factor: f32| {
+            let single = speed as f32;
+            if f64::from(single) == speed {
+                f64::from(single * factor)
+            } else {
+                speed * f64::from(factor)
+            }
+        };
         let accel = if self.on_ground {
-            speed * f64::from(FRICTION_CUBE_BASE / (friction * friction * friction))
+            scaled(FRICTION_CUBE_BASE / (friction * friction * friction))
         } else {
-            speed * f64::from(FLYING_SPEED_FACTOR)
+            scaled(FLYING_SPEED_FACTOR)
         };
         self.move_relative(accel, strafe, forward);
 
@@ -396,7 +411,7 @@ impl Mount {
             dx,
             dy,
             dz,
-            self.stats.step_height,
+            self.step_height(),
             self.on_ground,
             &floor,
         );

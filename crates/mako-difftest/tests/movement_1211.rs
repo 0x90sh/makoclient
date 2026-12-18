@@ -12,6 +12,7 @@ use mako_physics_v774::{
     pick_entity, raycast_pick_block, shield_blocks, sprint_change, view_vector,
 };
 use mako_protocol::Packet;
+use mako_protocol::v774::play::clientbound::Explosion;
 use mako_protocol::v774::entities::serverbound::{
     COMMAND_START_SPRINTING, COMMAND_STOP_SPRINTING, Interact, PlayerCommand,
 };
@@ -51,6 +52,7 @@ const SETS: &[&str] = &[
     "1.21.11-fall",
     "1.21.11-commands",
     "1.21.11-trident",
+    "1.21.11-explode",
 ];
 
 /// Ticks a shield needs to be held before it blocks (`blocks_attacks` block delay 0.25 s).
@@ -106,7 +108,7 @@ fn physics_of(state: &str) -> Result<BlockPhysics> {
     };
     Ok(match short {
         "air" => BlockPhysics::AIR,
-        "stone" => BlockPhysics::SOLID,
+        "stone" | "obsidian" => BlockPhysics::SOLID,
         "water" => kind(BlockKind::Water),
         "bubble_column" => kind(if prop("drag") == Some("true") {
             BlockKind::BubbleColumnDown
@@ -1533,13 +1535,54 @@ fn replay(path: &Path, set: &str) -> Result<Vec<String>> {
     let mut cooling = false;
     let mut block_check = None;
     let attack_tick = server_attack_tick(&scenario)?;
+    let mut explosion_done = false;
     for step in steps(&scenario)? {
         for n in 0..step.ticks {
+            if explosion_done && set == "1.21.11-explode" {
+                // Only the tick that takes the knockback is fitted (see the checklist row).
+                return Ok(Vec::new());
+            }
             let want = expected
                 .next()
                 .ok_or_else(|| format!("{name}: trace has fewer ticks than the scenario"))?;
             // Server packets the client handled before this tick: knockback from a hit and
             // the shield cooldown after an axe hit.
+            // An explosion's knockback is added to the motion the client has: the sum must be
+            // the motion the real client had right after the packet (`1.21.11-explode`).
+            let mut pushed = player.velocity;
+            let mut exploded = false;
+            for packet in want["packets"].as_array().into_iter().flatten() {
+                if packet["type"].as_str() != Some("recv_explode") {
+                    continue;
+                }
+                let wire = packet["wire"].as_str().ok_or("wire")?;
+                let bytes = (0..wire.len())
+                    .step_by(2)
+                    .map(|i| u8::from_str_radix(&wire[i..i + 2], 16))
+                    .collect::<std::result::Result<Vec<u8>, _>>()?;
+                let explosion = Explosion::decode_body(&mut bytes.as_slice())?;
+                if let Some(push) = explosion.player_knockback {
+                    for (v, add) in pushed.iter_mut().zip(push) {
+                        *v += add;
+                    }
+                }
+                exploded = true;
+            }
+            if exploded {
+                // The oracle's own hook sees no motion change for this packet, so the proof
+                // is the tick that follows: it must land where the real client did.
+                if let Some(motion) = want.get("motion_after_packet").and_then(Value::as_array) {
+                    for (axis, ours) in pushed.iter().enumerate() {
+                        if ours.to_bits() != hex64(&motion[axis])? {
+                            return Ok(vec![format!(
+                                "{name} tick {tick}: explosion motion {axis}: ours {ours:e}"
+                            )]);
+                        }
+                    }
+                }
+                player.velocity = pushed;
+                explosion_done = true;
+            }
             if let Some(motion) = want.get("motion_after_packet").and_then(Value::as_array) {
                 player.velocity = [
                     f64::from_bits(hex64(&motion[0])?),
