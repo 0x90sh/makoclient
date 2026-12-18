@@ -763,7 +763,8 @@ impl TabList {
             } else {
                 1.0
             };
-            let tint = [1.0, 1.0, 1.0, alpha];
+            // The real client draws a spectator's head at full strength; only the name is dimmed.
+            let tint = [1.0; 4];
             ui.sprite(x, cy, HEAD, HEAD, entry.head.face, tint);
             if let Some(hat) = entry.head.hat {
                 ui.sprite(x, cy, HEAD, HEAD, hat, tint);

@@ -17,7 +17,7 @@ First filled in on 2026-12-10 from main at #229.
 | 3. World and blocks | 73 % | 65 % |
 | 4. Entities | 97 % | 61 % |
 | 5. Inventory and items | 82 % | 70 % |
-| 6. HUD | 85 % | 73 % |
+| 6. HUD | 85 % | 77 % |
 | 7. Screens and menus | 76 % | 71 % |
 | 8. Sound | 93 % | 64 % |
 | 9. Network and protocol | 88 % | 61 % |
@@ -135,9 +135,9 @@ Update the score when a row changes.
 | Debug screen F3 | 🟡 | Text is in the game font (checked in a headless run on 2026-12-16) | |
 | Held item name above the hotbar (rarity colours, custom and potion names; no italics) | ✅ | unit tests | |
 | Titles and action bar | ✅ | visual: oracle frames, run 49886246646 (title) and 49893138194 (action bar, scenarios 02, 08, 09). Title 3.53 % mean diff, 1.68 % pixels off; action bar 4.02 % / 4.50 % at full strength, 3.32 % / 3.09 % in the fade, 3.19 % / 1.25 % when gone; with chat open 4.33 % / 8.92 %. Position (72 px above the bottom), 60 tick life and fade measured from the real frames (#397) | |
-| Boss bars (Boss Event packet; colours, notches, 100 ms ease; darken/fog flags ignored) | 🟡 | | |
-| Scoreboard sidebar and teams (number formats, team-colour slots, 15 rows) | 🟡 | | |
-| Tab list (list order, heads with hat, ping sprites, scores and hearts, header and footer, italic spectator names) | 🟡 | | |
+| Boss bars (Boss Event packet; colours, notches, 100 ms ease; darken/fog flags ignored) | 🟡 | visual, real 1.21.11 client at 854x480, GUI scale 2, our side lavapipe (oracle run 50311422227; scenarios `03`, `14_bossbar_all`, `17_bossbar_ease` in `1.21.11-shots`, commands `bossbar add/set` on the oracle's server, `tools/oracle-compare.py`): all seven colours, the solid style and notched 6, 10, 12 and 20, progress 0, 1, 25, 33, 50, 66, 75 and 100 %, two to four stacked bars with titles. Bar rectangles (364x10 px each) differ in 0 to 0.55 % of pixels (mean diff 0.01 to 0.15 %). Fixed from the measurement: the notch overlay sprites sat in the atlas rows the container sheets overwrite, so notched bars drew white or grey; they now sit in a second column above row 256 (test `atlas_sprites`). Not proven: the 100 ms ease (real frames one tick apart, 100 %, 100 %, 57 %, 15 %, 0 %, are consistent with a short linear ease but the frame times are not pinned, so the length is unmeasured), and the darken, fog and music flags (no vanilla command sets them; they stay ignored) | |
+| Scoreboard sidebar and teams (number formats, team-colour slots, 15 rows) | ✅ | visual, real 1.21.11 client (oracle run 50311422227, scenario `15_sidebar_rows`, 20 scores, `tools/oracle-compare.py`): the sidebar region differs in 0.19 to 0.25 % of pixels, all of it the world behind the translucent panel; text, panel size and position match. Covered: 15 row cap (rows 18 down to 6 shown, 1 to 5 cut), tie order (Alpha, Row10, Zeta), default red numbers, `numberformat blank`, `fixed`, `styled` (green bold), a per-score `fixed` format, a per-score custom name, title colour and bold, team prefix, suffix and colour on a name (`[A] Row18 <`, blue `Row17`). Fixed from the measurement: a custom score name keeps the team prefix and suffix (`[A] Custom name <`). The tab frames use the same code for team names | |
+| Tab list (list order, heads with hat, ping sprites, scores and hearts, header and footer, italic spectator names) | 🟡 | visual, real 1.21.11 client (oracle run 50311422227, scenario `16_tab_list`, one player): row background, name colour from a team, ping sprite, hearts objective after `damage` (7 hearts), integer score in yellow, spectator row (italic name, no score) differ in 1.2 to 3 % of pixels in the top rows, the rest being the world and the head. Fixed from the measurement: hearts sit 8 px apart (whole pixels, were 8.6), a spectator's head is drawn at full strength. Not proven: list order and several rows (the oracle has one player), heads with a hat and real skins (our default head is always Steve or Alex; the real client picks one of nine default skins by player id, so the head differs), header and footer (no vanilla command sets them), 80 row column layout | |
 | Mako HUD mods: keystrokes, CPS, FPS, ping, direction, coordinates, compass, sprint and sneak status, playtime, clock, server, memory, speed (armour, potions, item counter, block info, inventory, paper doll not yet; no mod menu in 1.21.11) | 🟡 | | |
 | F1, F2, F3 combos, F11 | ✅ | | |
 
