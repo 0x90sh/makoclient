@@ -2034,8 +2034,15 @@ impl Game {
                 let brightness = self.world.sky_light(x, y, z).map_or(1.0, |sky| {
                     f32::from(sky.max(self.world.block_light(x, y, z).unwrap_or(0))) / 15.0
                 });
+                let frame = self.local.hand_frame();
                 let scene = HandScene {
-                    item: self.world.held_item_name(),
+                    item: if frame.visible.is_empty() {
+                        None
+                    } else {
+                        self.world.item_name(frame.visible.item_id)
+                    },
+                    lowered: frame.lowered,
+                    sway: frame.sway,
                     skin: self.entities.own_skin(&self.world, uuid),
                     brightness,
                     yaw: self.local.yaw(),
