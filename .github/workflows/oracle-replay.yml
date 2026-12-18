@@ -4,8 +4,6 @@ name: Oracle replay
 # The client gets no keyboard or mouse input (an idle player).
 
 on:
-  push:
-    branches: [tools/oracle-replay-capture]
   workflow_dispatch:
     inputs:
       recording:
@@ -38,8 +36,8 @@ jobs:
       - name: Replay with the real 1.8.9 client under Xvfb
         shell: bash
         env:
-          RECORDING: ${{ inputs.recording || 'crates/mako-difftest/recordings/astralmc-join-check.makorec' }}
-          SECONDS_CONNECTED: ${{ inputs.seconds || '15' }}
+          RECORDING: ${{ inputs.recording }}
+          SECONDS_CONNECTED: ${{ inputs.seconds }}
         run: |
           case "$RECORDING" in
             crates/mako-difftest/recordings/*.makorec) ;;
