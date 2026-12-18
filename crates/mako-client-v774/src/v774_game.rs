@@ -1180,7 +1180,15 @@ impl Game {
                 return;
             };
             match net.rx.try_recv() {
-                Ok(NetMessage::Event(event)) => self.apply(*event),
+                Ok(NetMessage::Event(event)) => {
+                    // The shot harness builds the oracle's world on the client only; our hosted
+                    // server has air there and would take the dug block away at the first click.
+                    #[cfg(feature = "dev")]
+                    if self.shots.is_some() && matches!(*event, PlayEvent::BlockUpdate(_)) {
+                        continue;
+                    }
+                    self.apply(*event);
+                }
                 Ok(NetMessage::Dimension(dimension)) => self.reset_world(dimension),
                 Ok(NetMessage::Registries(lookups)) => {
                     self.world.registries = *lookups;
@@ -2900,6 +2908,7 @@ impl Game {
     /// Writes the frame the harness asked for to its own folder, not the player's screenshots.
     #[cfg(feature = "dev")]
     fn save_harness_shot(&mut self, name: &str) {
+        log::info!("shot {name}: dig progress {:?}", self.local.dig_progress());
         log::info!(
             "shot {name}: {} entities in the world, {} named",
             self.world.entities.len(),

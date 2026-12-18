@@ -792,6 +792,14 @@ impl Shots {
             reason: 3,
             value: if self.creative { 1.0 } else { 0.0 },
         }));
+        // Digging needs the survival abilities too: the hosted creative player breaks at once.
+        if !self.creative && self.steps.iter().any(|step| step.attack) {
+            out.push(PlayEvent::Abilities(play_cb::PlayerAbilities {
+                flags: 0,
+                flying_speed: 0.05,
+                walking_speed: 0.1,
+            }));
+        }
         // Our hosted server hands out a kit; the oracle's player starts with nothing.
         for menu in 5..=45 {
             out.push(PlayEvent::ContainerSetSlot(Box::new(
