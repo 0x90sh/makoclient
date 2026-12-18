@@ -352,9 +352,9 @@ mod tests {
     fn the_map_is_read_at_temperature_and_downfall_times_temperature() {
         let t = tints();
         let plains = t.visual("minecraft:plains");
-        // x = (1 - 0.8) * 255 = 51, y = (1 - 0.4 * 0.8) * 255 = 173.
-        assert_eq!(t.colour(plains, Source::Grass, 0, 0), [51, 173, 7]);
-        assert_eq!(t.colour(plains, Source::Foliage, 0, 0), [51, 173, 7]);
+        // x = (1 - 0.8) * 255 = 50.99999 (the f32 0.8 is a hair above 0.8), y = (1 - 0.4 * 0.8) * 255 = 173.
+        assert_eq!(t.colour(plains, Source::Grass, 0, 0), [50, 173, 7]);
+        assert_eq!(t.colour(plains, Source::Foliage, 0, 0), [50, 173, 7]);
     }
 
     #[test]

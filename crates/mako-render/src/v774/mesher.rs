@@ -896,8 +896,8 @@ mod tests {
         tinter.begin(SectionPos { x: 0, y: -4, z: 0 });
         let tints = Some(gradient_tints());
         let grass = tinter.tint(TintKind::Grass, &world, tints, [3, 1, 4]);
-        // Plains (no registry names here): the map at 0.8, 0.4: x = 51, y = 173.
-        assert_eq!(tinter.palette[usize::from(grass)], 0x33_AD07);
+        // Plains (no registry names here): the map at 0.8, 0.4: x = 50 (the float 0.8 is a hair above), y = 173.
+        assert_eq!(tinter.palette[usize::from(grass)], 0x32_AD07);
         let birch = tinter.tint(TintKind::Birch, &world, tints, [3, 1, 4]);
         assert_eq!(tinter.palette[usize::from(birch)], BIRCH_TINT);
         assert_eq!(tinter.tint(TintKind::None, &world, tints, [0, 0, 0]), 0);
@@ -916,7 +916,7 @@ mod tests {
             tinter.blend = blend;
             tinter.begin(SectionPos { x: 0, y: -4, z: 0 });
             let grass = tinter.tint(TintKind::Grass, &world, Some(gradient_tints()), [0, 0, 0]);
-            assert_eq!(tinter.palette[usize::from(grass)], 0x33_AD07);
+            assert_eq!(tinter.palette[usize::from(grass)], 0x32_AD07);
         }
     }
 
