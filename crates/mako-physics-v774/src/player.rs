@@ -1928,6 +1928,8 @@ mod tests {
         let mut p = Player::new(0.5, 1.0, 0.5, 0.0, 0.0);
         p.tick(Input::default(), &world);
         assert!(p.in_water);
+        assert!(p.velocity[1] > 0.0);
+        p.tick(Input::default(), &world);
         assert!(p.position[1] > 1.0);
 
         let sync = SyncPosition {
