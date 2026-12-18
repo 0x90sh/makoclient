@@ -13,6 +13,7 @@ use slint::{ComponentHandle, Rgba8Pixel, SharedPixelBuffer};
 
 use crate::appearance::Look;
 use crate::contrast;
+use crate::theme_check;
 use crate::theme_particles::{self, Particles};
 use crate::theme_parts::{self, Parts};
 use crate::ui::{AppWindow, ThemeArt};
@@ -188,6 +189,8 @@ pub struct Loaded {
     grid: Option<contrast::Grid>,
     /// The theme's own colour for text over the picture.
     picture_text: Option<u32>,
+    /// Text that is hard to read in this theme (`theme_check`), for the Theme Studio.
+    issues: Vec<theme_check::Issue>,
 }
 
 thread_local! {
@@ -217,6 +220,7 @@ pub fn with_shown<R>(app: &AppWindow, loaded: &Loaded, draw: impl FnOnce() -> R)
 fn show(app: &AppWindow, loaded: Loaded, keep_old: bool) {
     let art = app.global::<ThemeArt>();
     let mut images = Images::take();
+    theme_check::show(app, &loaded.issues);
     art.set_plain_background(loaded.plain);
     art.set_has_video(loaded.video);
     match loaded.logo {
@@ -305,8 +309,18 @@ pub fn load(path: &Path, cache: &PictureCache) -> Option<Loaded> {
 /// The look and pictures of a theme that is already read, for example the one the theme editor builds. A
 /// picture or sound that `cache` knows is not decoded again.
 pub fn from_bundle(bundle: &ThemeBundle, cache: &PictureCache) -> Option<Loaded> {
+    from_bundle_as(bundle, cache, None)
+}
+
+/// As `from_bundle`, but showing the dark (`Some(true)`) or the light variant of a theme that has both,
+/// whatever its mode says: the Theme Studio shows the variant being edited.
+pub fn from_bundle_as(
+    bundle: &ThemeBundle,
+    cache: &PictureCache,
+    forced: Option<bool>,
+) -> Option<Loaded> {
     let mut used = Used::default();
-    let loaded = from_bundle_using(bundle, cache, &mut used);
+    let loaded = from_bundle_using(bundle, cache, &mut used, forced);
     cache.keep(used);
     loaded
 }
@@ -315,8 +329,9 @@ fn from_bundle_using(
     bundle: &ThemeBundle,
     cache: &PictureCache,
     used: &mut Used,
+    forced: Option<bool>,
 ) -> Option<Loaded> {
-    let launcher = bundle.theme().launcher()?;
+    let launcher = &scheme_of(bundle.theme().launcher()?, forced);
     let background = launcher.background.as_ref().and_then(|background| {
         // A video only plays in the game; the launcher shows the theme's colours instead.
         (background.kind == BackgroundKind::Image).then_some(())?;
@@ -374,8 +389,10 @@ fn from_bundle_using(
             contain,
         )
     });
+    let issues = theme_check::check(&theme_check::Input::new(launcher, &look, grid.as_ref()));
     Some(Loaded {
         sounds: Some(sounds),
+        issues,
         look,
         grid,
         picture_text: launcher.palette.picture_text,
@@ -395,9 +412,22 @@ fn from_bundle_using(
     })
 }
 
+/// The look a theme shows now: its light or dark variant (`forced`, else the one its mode picks for the
+/// system's colour scheme).
+pub fn scheme_of(
+    launcher: &mako_mods::LauncherTheme,
+    forced: Option<bool>,
+) -> mako_mods::LauncherTheme {
+    match forced {
+        Some(dark) => launcher.resolved(dark),
+        None => launcher.for_scheme(crate::appearance::system_dark()),
+    }
+}
+
 /// The theme's background picture, small, for its card in the picker. None for a colour or video background.
 pub fn thumbnail(bundle: &ThemeBundle) -> Option<Pixels> {
-    let background = bundle.theme().launcher()?.background.as_ref()?;
+    let launcher = scheme_of(bundle.theme().launcher()?, None);
+    let background = launcher.background.as_ref()?;
     (background.kind == BackgroundKind::Image).then_some(())?;
     let bytes = bundle.asset(background.file.as_deref()?).ok()?;
     decode(&bytes, THUMB.0, THUMB.1)

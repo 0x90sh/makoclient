@@ -863,7 +863,12 @@ impl Mesher {
                                     cells: &cells,
                                     flags,
                                     fancy: settings.fancy,
-                                    smooth: settings.smooth_lighting,
+                                    // Light sources take the flat light path in vanilla.
+                                    smooth: if light_tables().emission(state) == 0 {
+                                        settings.smooth_lighting
+                                    } else {
+                                        0
+                                    },
                                 };
                                 let origin = [x as u32, y as u32, z as u32];
                                 emit_model(
@@ -893,9 +898,18 @@ impl Mesher {
                     if info.kind == RenderKind::Cross {
                         let (tile, kind) = cross_look(tables, padded, i, info);
                         let tint = tinter.slot(kind, origin);
+                        let offset = if has_plant_offset(state.0 >> 4) {
+                            plant_offset(
+                                section.x * SECTION_SIZE as i32 + x as i32,
+                                section.z * SECTION_SIZE as i32 + z as i32,
+                            )
+                        } else {
+                            [0, 0]
+                        };
                         emit_cross(
                             (tile, tint),
                             origin,
+                            offset,
                             VertexLight::flat(cells.cell_light(i)),
                             &mut lists[FACE_CROSS as usize],
                         );
@@ -1181,6 +1195,41 @@ fn liquid_heights(
     out
 }
 
+/// True when all four corners of the quad lie on the block boundary the face looks at.
+fn quad_flush(corners: &[[u16; 3]; 4], face: usize) -> bool {
+    let axis = FACE_NORMAL_AXIS[face];
+    let edge = if POSITIVE_FACES[face] {
+        MODEL_BIAS + MODEL_UNITS
+    } else {
+        MODEL_BIAS
+    };
+    corners.iter().all(|c| u32::from(c[axis]) == edge)
+}
+
+const FACE_NORMAL_AXIS: [usize; 6] = [1, 1, 2, 2, 0, 0];
+
+/// Bilinear mix of the four corner lights of a face at the position of a model vertex inside the block
+/// face. Ambient occlusion comes out in tenths (the shader scales model vertices by 0.1 per step).
+fn interpolate_light(lights: &[VertexLight; 4], face: usize, corner: &[u16; 3]) -> VertexLight {
+    let [t1, t2] = FACE_AXES[face];
+    let unit = |axis: usize| {
+        ((i32::from(corner[axis]) - MODEL_BIAS as i32) as f32 / MODEL_UNITS as f32).clamp(0.0, 1.0)
+    };
+    let (u, v) = (unit(t1), unit(t2));
+    let (mut sky, mut block, mut ao) = (0.0f32, 0.0f32, 0.0f32);
+    for (light, [a, b]) in lights.iter().zip(FACE_CORNER_SLOTS[face]) {
+        let weight = if a == 2 { u } else { 1.0 - u } * if b == 2 { v } else { 1.0 - v };
+        sky += weight * light.sky as f32;
+        block += weight * light.block as f32;
+        ao += weight * light.ao as f32;
+    }
+    VertexLight {
+        sky: sky.round() as u32,
+        block: block.round() as u32,
+        ao: ((ao * 2.0).round() as u32).min(7),
+    }
+}
+
 struct ModelContext<'a> {
     cells: &'a Cells<'a>,
     flags: &'a [u32],
@@ -1199,15 +1248,14 @@ fn emit_model(
     origin: [u32; 3],
     (tinter, dynamic): (&mut Tinter, Option<[u8; 3]>),
 ) {
-    let own = VertexLight::flat(ctx.cells.cell_light(i));
     let mut tints = [None; tint::COUNT];
-    let mut cached: [Option<[VertexLight; 4]>; 6] = [None; 6];
-    let half = MODEL_BIAS + 64;
+    let mut cached: [Option<[VertexLight; 4]>; 12] = [None; 12];
+    let smooth_on = model.ambient_occlusion && ctx.smooth > 0;
     let base = origin.map(|o| o * MODEL_UNITS);
     for quad in set.quads(model) {
         let cull = usize::from(quad.cull);
-        let neighbour = (cull < 6).then(|| i.wrapping_add_signed(FACE_OFFSETS[cull]));
-        if let Some(n) = neighbour {
+        if cull < 6 {
+            let n = i.wrapping_add_signed(FACE_OFFSETS[cull]);
             let state = ctx.cells.padded[n];
             if state.0 >= 16 {
                 let nf = ctx.flags[usize::from(state.0)];
@@ -1216,13 +1264,20 @@ fn emit_model(
                 }
             }
         }
-        let smooth = match neighbour {
-            Some(n) if model.ambient_occlusion && ctx.smooth > 0 => Some(
-                *cached[cull].get_or_insert_with(|| ctx.cells.face_lights(n, cull, ctx.smooth)),
-            ),
-            _ => None,
+        // Light like the vanilla block model renderer: a quad that lies on the block boundary takes the
+        // cell it faces, every other quad the cell of its own block.
+        let face = usize::from(quad.normal).min(5);
+        let flush = quad_flush(&quad.corners, face);
+        let light_cell = if flush {
+            i.wrapping_add_signed(FACE_OFFSETS[face])
+        } else {
+            i
         };
-        let flat = neighbour.map_or(own, |n| VertexLight::flat(ctx.cells.cell_light(n)));
+        let smooth = smooth_on.then(|| {
+            *cached[face * 2 + usize::from(flush)]
+                .get_or_insert_with(|| ctx.cells.face_lights(light_cell, face, ctx.smooth))
+        });
+        let flat = VertexLight::flat(ctx.cells.cell_light(light_cell));
         let kind = usize::from(quad.tint) & (tint::COUNT - 1);
         let slot = *tints[kind].get_or_insert_with(|| match dynamic {
             Some(color) if kind == usize::from(tint::DYNAMIC) => tinter.intern(pack_rgb(color)),
@@ -1230,17 +1285,7 @@ fn emit_model(
         });
         for (corner, uv) in quad.corners.iter().zip(&quad.uvs) {
             let light = match smooth {
-                Some(lights) => {
-                    let [t1, t2] = FACE_AXES[cull];
-                    let slot = [
-                        if u32::from(corner[t1]) > half { 2 } else { 0 },
-                        if u32::from(corner[t2]) > half { 2 } else { 0 },
-                    ];
-                    FACE_CORNER_SLOTS[cull]
-                        .iter()
-                        .position(|s| *s == slot)
-                        .map_or(flat, |c| lights[c])
-                }
+                Some(lights) => interpolate_light(&lights, face, corner),
                 None => flat,
             };
             list.push(PackedVertex::pack_model(ModelVertexFields {
@@ -1273,18 +1318,39 @@ fn cross_look(
     }
 }
 
+/// Flowers sit at a random spot inside their block in 1.8.9 (measured side by side: red and yellow flowers).
+fn has_plant_offset(id: u16) -> bool {
+    id == 37 || id == 38
+}
+
+/// The sideways shift of a plant at a block column in 1/16 blocks: two 4 bit values of a hash of the column,
+/// each spread over -1/4 to +1/4 block. Fitted to the positions the real client draws (96 flowers at two
+/// heights agree with it to 0.04 block, and the height plays no part).
+fn plant_offset(x: i32, z: i32) -> [i32; 2] {
+    let mut h = i64::from(x.wrapping_mul(3_129_871)) ^ i64::from(z).wrapping_mul(116_129_781);
+    h = h
+        .wrapping_mul(h)
+        .wrapping_mul(42_317_861)
+        .wrapping_add(h.wrapping_mul(11));
+    let spread = |bits: i64| (((bits & 15) as f32 / 15.0 - 0.5) * 8.0).round() as i32;
+    [spread(h >> 16), spread(h >> 24)]
+}
+
 fn emit_cross(
     (tile, tint): (u16, u32),
     origin: [u32; 3],
+    offset: [i32; 2],
     light: VertexLight,
     list: &mut Vec<PackedVertex>,
 ) {
+    // The shader takes one block (16 units) off the cross positions, so an offset block at the section edge
+    // never goes below zero.
     for quad in &CROSS_QUADS {
         for (corner, c) in quad.iter().enumerate() {
             list.push(PackedVertex::pack(VertexFields {
-                x: origin[0] * FULL + c[0],
+                x: (origin[0] * FULL + FULL + c[0]).saturating_add_signed(offset[0]),
                 y: origin[1] * FULL + c[1] * FULL,
-                z: origin[2] * FULL + c[2],
+                z: (origin[2] * FULL + FULL + c[2]).saturating_add_signed(offset[1]),
                 corner: corner as u32,
                 face: FACE_CROSS,
                 tile: u32::from(tile),
@@ -1513,9 +1579,27 @@ mod tests {
         let f = fields(&m);
         assert!(f.iter().all(|v| v.face == FACE_CROSS));
         let xs: Vec<u32> = f.iter().map(|v| v.x).collect();
-        assert!(xs.iter().all(|&x| (2 * 16 + 1..=2 * 16 + 15).contains(&x)));
+        assert!(
+            xs.iter()
+                .all(|&x| (3 * 16 + 1 - 4..=3 * 16 + 15 + 4).contains(&x))
+        );
         assert_ne!(f[0].x, f[2].x);
         assert_eq!(f[0].z, f[1].z);
+    }
+
+    #[test]
+    fn flowers_sit_at_a_column_dependent_spot_within_a_quarter_block() {
+        let mut spots = std::collections::HashSet::new();
+        for x in -20..20 {
+            for z in -20..20 {
+                let [dx, dz] = plant_offset(x, z);
+                assert!((-4..=4).contains(&dx) && (-4..=4).contains(&dz));
+                spots.insert((dx, dz));
+            }
+        }
+        assert!(spots.len() > 60);
+        assert_eq!(plant_offset(5, 7), plant_offset(5, 7));
+        assert!(has_plant_offset(37) && has_plant_offset(38) && !has_plant_offset(31));
     }
 
     #[test]
@@ -1887,6 +1971,55 @@ mod tests {
             .collect();
         assert!(names.contains(&"double_plant_rose_bottom"));
         assert!(names.contains(&"double_plant_rose_top"));
+    }
+
+    fn corner_at(x: u32, y: u32, z: u32) -> [u16; 3] {
+        [x, y, z].map(|v| (MODEL_BIAS + v) as u16)
+    }
+
+    #[test]
+    fn a_quad_on_the_block_boundary_is_flush_and_an_inset_one_is_not() {
+        let top = [
+            corner_at(0, 128, 0),
+            corner_at(0, 128, 128),
+            corner_at(128, 128, 128),
+            corner_at(128, 128, 0),
+        ];
+        assert!(quad_flush(&top, 0));
+        assert!(!quad_flush(&top, 1));
+        let inset = top.map(|c| [c[0], c[1] - 16, c[2]]);
+        assert!(!quad_flush(&inset, 0));
+        let west = [
+            corner_at(0, 0, 0),
+            corner_at(0, 0, 128),
+            corner_at(0, 128, 128),
+            corner_at(0, 128, 0),
+        ];
+        assert!(quad_flush(&west, 5));
+    }
+
+    #[test]
+    fn model_light_mixes_the_corner_lights_by_position_and_counts_occlusion_in_tenths() {
+        let dark = VertexLight {
+            sky: 0,
+            block: 0,
+            ao: 2,
+        };
+        let lit = VertexLight {
+            sky: 240,
+            block: 0,
+            ao: 0,
+        };
+        // The corner at slot [0, 0] is dark and occluded, the other three are lit.
+        let lights = FACE_CORNER_SLOTS[0].map(|slot| if slot == [0, 0] { dark } else { lit });
+        let corner = interpolate_light(&lights, 0, &corner_at(0, 0, 0));
+        assert_eq!((corner.sky, corner.ao), (0, 4));
+        let far = interpolate_light(&lights, 0, &corner_at(128, 0, 128));
+        assert_eq!((far.sky, far.ao), (240, 0));
+        let middle = interpolate_light(&[lit; 4], 0, &corner_at(64, 0, 64));
+        assert_eq!((middle.sky, middle.ao), (240, 0));
+        let half = interpolate_light(&[dark; 4], 0, &corner_at(64, 0, 64));
+        assert_eq!(half.ao, 4);
     }
 
     #[test]

@@ -378,9 +378,11 @@ impl BitmapFont {
             ink,
             PAGE_CELL - 0.02,
         ];
+        // A glyph pixel is 1.5 screen pixels at GUI scale 3, so every second edge sits on a pixel centre; the tiny
+        // offset gives those centres to the earlier glyph pixel, as the real client does for most glyphs.
         draw_cell(
             ui,
-            (x, y),
+            (x, y + 0.002),
             (ink / 2.0 * scale, PAGE_HEIGHT * scale),
             src,
             color,
@@ -388,6 +390,7 @@ impl BitmapFont {
         );
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn glyphs(
         &self,
         ui: &mut Ui,
@@ -396,6 +399,7 @@ impl BitmapFont {
         color: Color,
         scale: f32,
         format: Format,
+        shadow_pass: bool,
     ) -> f32 {
         if !self.loaded {
             let size = 7.5 * scale;
@@ -421,6 +425,8 @@ impl BitmapFont {
                         let size = (CELL as f32 * scale, CELL as f32 * scale);
                         draw_cell(ui, (at, y), size, src, color, shear(format.italic, scale));
                     }
+                    // The real client draws no shadow behind glyphs from the unicode pages.
+                    Glyph::Page(_) if shadow_pass => {}
                     Glyph::Page(point) => {
                         self.draw_page_glyph(ui, (at, y), point, color, scale, format.italic)
                     }
@@ -496,13 +502,14 @@ impl BitmapFont {
                 shadow(color),
                 scale,
                 format,
+                true,
             );
         }
-        self.glyphs(ui, (x, y), text, color, scale, format)
+        self.glyphs(ui, (x, y), text, color, scale, format, false)
     }
 
     pub fn draw_flat(&self, ui: &mut Ui, x: f32, y: f32, text: &str, color: Color) -> f32 {
-        self.glyphs(ui, (x, y), text, color, 1.0, Format::default())
+        self.glyphs(ui, (x, y), text, color, 1.0, Format::default(), false)
     }
 
     pub fn draw_centered(&self, ui: &mut Ui, cx: f32, y: f32, text: &str, color: Color) {
