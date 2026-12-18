@@ -1,0 +1,126 @@
+{
+ "name": "signs",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 20.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -12,
+    3,
+    -6
+   ],
+   "to": [
+    12,
+    3,
+    14
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -12,
+    4,
+    7
+   ],
+   "to": [
+    12,
+    9,
+    7
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "setblock -6 4 5 minecraft:oak_sign[rotation=8]{front_text:{messages:[\"Shop\",\"Buy oak\",\"$5\",\">>\"],color:\"black\",has_glowing_text:0b},back_text:{messages:[\"\",\"\",\"\",\"\"],color:\"black\",has_glowing_text:0b},is_waxed:0b}",
+    "setblock -5 4 5 minecraft:spruce_sign[rotation=8]{front_text:{messages:[\"Shop\",\"Buy spru\",\"$5\",\">>\"],color:\"red\",has_glowing_text:0b},back_text:{messages:[\"\",\"\",\"\",\"\"],color:\"black\",has_glowing_text:0b},is_waxed:0b}",
+    "setblock -4 4 5 minecraft:birch_sign[rotation=8]{front_text:{messages:[\"Shop\",\"Buy birc\",\"$5\",\">>\"],color:\"blue\",has_glowing_text:1b},back_text:{messages:[\"\",\"\",\"\",\"\"],color:\"black\",has_glowing_text:0b},is_waxed:0b}",
+    "setblock -3 4 5 minecraft:jungle_sign[rotation=8]{front_text:{messages:[\"Shop\",\"Buy jung\",\"$5\",\">>\"],color:\"white\",has_glowing_text:0b},back_text:{messages:[\"\",\"\",\"\",\"\"],color:\"black\",has_glowing_text:0b},is_waxed:0b}",
+    "setblock -2 4 5 minecraft:acacia_sign[rotation=8]{front_text:{messages:[\"Shop\",\"Buy acac\",\"$5\",\">>\"],color:\"lime\",has_glowing_text:0b},back_text:{messages:[\"\",\"\",\"\",\"\"],color:\"black\",has_glowing_text:0b},is_waxed:0b}",
+    "setblock -1 4 5 minecraft:dark_oak_sign[rotation=8]{front_text:{messages:[\"Shop\",\"Buy dark\",\"$5\",\">>\"],color:\"orange\",has_glowing_text:0b},back_text:{messages:[\"\",\"\",\"\",\"\"],color:\"black\",has_glowing_text:0b},is_waxed:0b}",
+    "setblock 0 4 5 minecraft:mangrove_sign[rotation=8]{front_text:{messages:[\"Shop\",\"Buy mang\",\"$5\",\">>\"],color:\"purple\",has_glowing_text:0b},back_text:{messages:[\"\",\"\",\"\",\"\"],color:\"black\",has_glowing_text:0b},is_waxed:0b}",
+    "setblock 1 4 5 minecraft:cherry_sign[rotation=8]{front_text:{messages:[\"Shop\",\"Buy cher\",\"$5\",\">>\"],color:\"yellow\",has_glowing_text:1b},back_text:{messages:[\"\",\"\",\"\",\"\"],color:\"black\",has_glowing_text:0b},is_waxed:0b}",
+    "setblock 2 4 5 minecraft:bamboo_sign[rotation=8]{front_text:{messages:[\"Shop\",\"Buy bamb\",\"$5\",\">>\"],color:\"black\",has_glowing_text:0b},back_text:{messages:[\"\",\"\",\"\",\"\"],color:\"black\",has_glowing_text:0b},is_waxed:0b}",
+    "setblock 3 4 5 minecraft:crimson_sign[rotation=8]{front_text:{messages:[\"Shop\",\"Buy crim\",\"$5\",\">>\"],color:\"cyan\",has_glowing_text:0b},back_text:{messages:[\"\",\"\",\"\",\"\"],color:\"black\",has_glowing_text:0b},is_waxed:0b}",
+    "setblock 4 4 5 minecraft:warped_sign[rotation=8]{front_text:{messages:[\"Shop\",\"Buy warp\",\"$5\",\">>\"],color:\"magenta\",has_glowing_text:0b},back_text:{messages:[\"\",\"\",\"\",\"\"],color:\"black\",has_glowing_text:0b},is_waxed:0b}",
+    "setblock 5 4 5 minecraft:pale_oak_sign[rotation=8]{front_text:{messages:[\"Shop\",\"Buy pale\",\"$5\",\">>\"],color:\"gray\",has_glowing_text:0b},back_text:{messages:[\"\",\"\",\"\",\"\"],color:\"black\",has_glowing_text:0b},is_waxed:0b}",
+    "setblock -6 5 6 minecraft:oak_wall_sign[facing=north]{front_text:{messages:[\"Welcome\",\"to\",\"spawn\",\"0\"],color:\"black\",has_glowing_text:0b},back_text:{messages:[\"\",\"\",\"\",\"\"],color:\"black\",has_glowing_text:0b},is_waxed:0b}",
+    "setblock -5 5 6 minecraft:spruce_wall_sign[facing=north]{front_text:{messages:[\"Welcome\",\"to\",\"spawn\",\"1\"],color:\"black\",has_glowing_text:0b},back_text:{messages:[\"\",\"\",\"\",\"\"],color:\"black\",has_glowing_text:0b},is_waxed:0b}",
+    "setblock -4 5 6 minecraft:birch_wall_sign[facing=north]{front_text:{messages:[\"Welcome\",\"to\",\"spawn\",\"2\"],color:\"black\",has_glowing_text:0b},back_text:{messages:[\"\",\"\",\"\",\"\"],color:\"black\",has_glowing_text:0b},is_waxed:0b}",
+    "setblock -3 5 6 minecraft:jungle_wall_sign[facing=north]{front_text:{messages:[\"Welcome\",\"to\",\"spawn\",\"3\"],color:\"black\",has_glowing_text:0b},back_text:{messages:[\"\",\"\",\"\",\"\"],color:\"black\",has_glowing_text:0b},is_waxed:0b}",
+    "setblock -2 5 6 minecraft:acacia_wall_sign[facing=north]{front_text:{messages:[\"Welcome\",\"to\",\"spawn\",\"4\"],color:\"black\",has_glowing_text:0b},back_text:{messages:[\"\",\"\",\"\",\"\"],color:\"black\",has_glowing_text:0b},is_waxed:0b}",
+    "setblock -1 5 6 minecraft:dark_oak_wall_sign[facing=north]{front_text:{messages:[\"Welcome\",\"to\",\"spawn\",\"5\"],color:\"black\",has_glowing_text:0b},back_text:{messages:[\"\",\"\",\"\",\"\"],color:\"black\",has_glowing_text:0b},is_waxed:0b}",
+    "setblock 0 5 6 minecraft:mangrove_wall_sign[facing=north]{front_text:{messages:[\"Welcome\",\"to\",\"spawn\",\"6\"],color:\"black\",has_glowing_text:0b},back_text:{messages:[\"\",\"\",\"\",\"\"],color:\"black\",has_glowing_text:0b},is_waxed:0b}",
+    "setblock 1 5 6 minecraft:cherry_wall_sign[facing=north]{front_text:{messages:[\"Welcome\",\"to\",\"spawn\",\"7\"],color:\"black\",has_glowing_text:0b},back_text:{messages:[\"\",\"\",\"\",\"\"],color:\"black\",has_glowing_text:0b},is_waxed:0b}",
+    "setblock 2 5 6 minecraft:bamboo_wall_sign[facing=north]{front_text:{messages:[\"Welcome\",\"to\",\"spawn\",\"8\"],color:\"black\",has_glowing_text:0b},back_text:{messages:[\"\",\"\",\"\",\"\"],color:\"black\",has_glowing_text:0b},is_waxed:0b}",
+    "setblock 3 5 6 minecraft:crimson_wall_sign[facing=north]{front_text:{messages:[\"Welcome\",\"to\",\"spawn\",\"9\"],color:\"black\",has_glowing_text:0b},back_text:{messages:[\"\",\"\",\"\",\"\"],color:\"black\",has_glowing_text:0b},is_waxed:0b}",
+    "setblock 4 5 6 minecraft:warped_wall_sign[facing=north]{front_text:{messages:[\"Welcome\",\"to\",\"spawn\",\"10\"],color:\"black\",has_glowing_text:0b},back_text:{messages:[\"\",\"\",\"\",\"\"],color:\"black\",has_glowing_text:0b},is_waxed:0b}",
+    "setblock 5 5 6 minecraft:pale_oak_wall_sign[facing=north]{front_text:{messages:[\"Welcome\",\"to\",\"spawn\",\"11\"],color:\"black\",has_glowing_text:0b},back_text:{messages:[\"\",\"\",\"\",\"\"],color:\"black\",has_glowing_text:0b},is_waxed:0b}",
+    "setblock -6 7 4 minecraft:stone",
+    "setblock -6 6 4 minecraft:oak_hanging_sign[rotation=8,attached=false]{front_text:{messages:[\"Hang\",\"ing\",\"\",\"\"],color:\"black\",has_glowing_text:0b},back_text:{messages:[\"\",\"\",\"\",\"\"],color:\"black\",has_glowing_text:0b},is_waxed:0b}",
+    "setblock -4 7 4 minecraft:stone",
+    "setblock -4 6 4 minecraft:spruce_hanging_sign[rotation=8,attached=false]{front_text:{messages:[\"Hang\",\"ing\",\"\",\"\"],color:\"black\",has_glowing_text:0b},back_text:{messages:[\"\",\"\",\"\",\"\"],color:\"black\",has_glowing_text:0b},is_waxed:0b}",
+    "setblock -2 7 4 minecraft:stone",
+    "setblock -2 6 4 minecraft:birch_hanging_sign[rotation=8,attached=false]{front_text:{messages:[\"Hang\",\"ing\",\"\",\"\"],color:\"black\",has_glowing_text:0b},back_text:{messages:[\"\",\"\",\"\",\"\"],color:\"black\",has_glowing_text:0b},is_waxed:0b}",
+    "setblock 0 7 4 minecraft:stone",
+    "setblock 0 6 4 minecraft:jungle_hanging_sign[rotation=8,attached=false]{front_text:{messages:[\"Hang\",\"ing\",\"\",\"\"],color:\"black\",has_glowing_text:0b},back_text:{messages:[\"\",\"\",\"\",\"\"],color:\"black\",has_glowing_text:0b},is_waxed:0b}",
+    "setblock 2 7 4 minecraft:stone",
+    "setblock 2 6 4 minecraft:acacia_hanging_sign[rotation=8,attached=false]{front_text:{messages:[\"Hang\",\"ing\",\"\",\"\"],color:\"black\",has_glowing_text:0b},back_text:{messages:[\"\",\"\",\"\",\"\"],color:\"black\",has_glowing_text:0b},is_waxed:0b}",
+    "setblock 4 7 4 minecraft:stone",
+    "setblock 4 6 4 minecraft:dark_oak_hanging_sign[rotation=8,attached=false]{front_text:{messages:[\"Hang\",\"ing\",\"\",\"\"],color:\"black\",has_glowing_text:0b},back_text:{messages:[\"\",\"\",\"\",\"\"],color:\"black\",has_glowing_text:0b},is_waxed:0b}"
+   ]
+  }
+ ],
+ "cleanup": [
+  "setblock -6 4 5 minecraft:air",
+  "setblock -5 4 5 minecraft:air",
+  "setblock -4 4 5 minecraft:air",
+  "setblock -3 4 5 minecraft:air",
+  "setblock -2 4 5 minecraft:air",
+  "setblock -1 4 5 minecraft:air",
+  "setblock 0 4 5 minecraft:air",
+  "setblock 1 4 5 minecraft:air",
+  "setblock 2 4 5 minecraft:air",
+  "setblock 3 4 5 minecraft:air",
+  "setblock 4 4 5 minecraft:air",
+  "setblock 5 4 5 minecraft:air",
+  "setblock -6 5 6 minecraft:air",
+  "setblock -5 5 6 minecraft:air",
+  "setblock -4 5 6 minecraft:air",
+  "setblock -3 5 6 minecraft:air",
+  "setblock -2 5 6 minecraft:air",
+  "setblock -1 5 6 minecraft:air",
+  "setblock 0 5 6 minecraft:air",
+  "setblock 1 5 6 minecraft:air",
+  "setblock 2 5 6 minecraft:air",
+  "setblock 3 5 6 minecraft:air",
+  "setblock 4 5 6 minecraft:air",
+  "setblock 5 5 6 minecraft:air",
+  "setblock -6 7 4 minecraft:air",
+  "setblock -6 6 4 minecraft:air",
+  "setblock -4 7 4 minecraft:air",
+  "setblock -4 6 4 minecraft:air",
+  "setblock -2 7 4 minecraft:air",
+  "setblock -2 6 4 minecraft:air",
+  "setblock 0 7 4 minecraft:air",
+  "setblock 0 6 4 minecraft:air",
+  "setblock 2 7 4 minecraft:air",
+  "setblock 2 6 4 minecraft:air",
+  "setblock 4 7 4 minecraft:air",
+  "setblock 4 6 4 minecraft:air"
+ ],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "a"
+  }
+ ]
+}

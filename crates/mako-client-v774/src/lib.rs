@@ -57,6 +57,9 @@ pub mod v774_server_screens;
 pub mod v774_shell;
 #[cfg(feature = "dev")]
 pub mod v774_shots;
+#[cfg(feature = "dev")]
+mod v774_shots_snbt;
+pub mod v774_sign_text;
 pub mod v774_sounds;
 pub mod v774_titles;
 pub mod v774_tooltip;

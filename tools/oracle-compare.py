@@ -105,6 +105,16 @@ ENTITY_BOXES["blockentities-a"] = {
     "double chest": (0, 170, 235, 100), "ender chest": (285, 170, 100, 100), "trapped chest": (385, 170, 90, 100),
     "shulker box": (530, 160, 150, 115), "bed": (680, 190, 174, 85), "back row": (100, 40, 640, 150)}
 
+# The sign scenario (34): standing, wall and hanging signs of every wood with text.
+ENTITY_BOXES["signs-a"] = {
+    "standing signs": (30, 150, 824, 85), "standing text": (30, 152, 824, 45), "wall signs": (105, 100, 700, 40),
+    "hanging signs": (0, 0, 854, 90), "stone wall baseline": (0, 95, 100, 40)}
+
+# The banners and heads scenario (35).
+ENTITY_BOXES["banners_heads-a"] = {
+    "standing banners": (80, 90, 700, 130), "heads": (0, 190, 854, 90), "wall banners": (170, 50, 500, 80),
+    "hanging signs left over": (0, 0, 854, 90)}
+
 # Which regions each frame is about; the others are printed too but marked as context.
 FOCUS = {
     "hud_basics": ["hotbar", "hearts+armour", "food+air", "effects"],

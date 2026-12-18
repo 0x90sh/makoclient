@@ -184,6 +184,16 @@ pub fn projectile_start() -> u16 {
     armour::armour_start() + armour::ARMOUR_CELLS
 }
 
+/// The first texture cell after the projectiles, glint, shadow and fire frames.
+pub fn projectile_end() -> u16 {
+    fire_slot(1) + 1
+}
+
+/// The first texture cell after the paintings, frames and orb.
+pub fn hanging_end() -> u16 {
+    hanging::hanging_start() + hanging::CELLS
+}
+
 /// The jar paths of the arrow and trident textures and their cells.
 pub fn projectile_textures() -> impl Iterator<Item = (u16, &'static str)> {
     let start = projectile_start();
