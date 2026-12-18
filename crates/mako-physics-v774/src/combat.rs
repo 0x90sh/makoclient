@@ -241,9 +241,17 @@ impl PickTarget {
             Some(EntityDataValue::Direction(direction)) => Some(*direction),
             _ => None,
         };
+        let bounds = if crate::pose::is_posed_player(name) {
+            // A player's box follows the pose (entity data index 6) and the scale attribute.
+            let size = crate::pose::remote_dimensions(entity, scale.clamp(0.0625, 16.0));
+            let [x, y, z] = entity.position;
+            Aabb::from_feet(x, y, z, size.width, size.height)
+        } else {
+            target_bounds(name, entity.position, baby, scale, hanging_direction)?
+        };
         Some(Self {
             id: entity.id,
-            bounds: target_bounds(name, entity.position, baby, scale, hanging_direction)?,
+            bounds,
         })
     }
 }

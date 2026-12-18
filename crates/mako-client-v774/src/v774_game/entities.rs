@@ -584,6 +584,20 @@ pub struct EntityScene<'a> {
     pub dt: f32,
     pub local_id: i32,
     pub render_distance: u32,
+    /// Where the blocks are, to tell whether a swimming player is in water.
+    pub water: Option<mako_physics_v774::WorldCollider<'a>>,
+}
+
+/// Whether water reaches the entity's feet: the block its feet are in holds water up to that
+/// height (a swimming player in the sea leans along the look direction, one crawling on land
+/// leans flat).
+fn entity_in_water(blocks: &mako_physics_v774::WorldCollider<'_>, feet: [f64; 3]) -> bool {
+    let (x, y, z) = (
+        feet[0].floor() as i32,
+        feet[1].floor() as i32,
+        feet[2].floor() as i32,
+    );
+    blocks.fluid_state(x, y, z).amount > 0
 }
 
 impl EntitiesV774Client {
@@ -821,9 +835,19 @@ impl EntitiesV774Client {
             };
             let hands = [held(MAIN_HAND), held(OFF_HAND)];
             let humanoid = matches!(model.name, "minecraft:player" | "minecraft:mannequin");
-            let sneaking = humanoid
-                && (matches!(entity.metadata.get(&0), Some(EntityDataValue::Byte(flags)) if flags & 2 != 0)
-                    || matches!(entity.metadata.get(&6), Some(EntityDataValue::Pose(5))));
+            // A remote player's pose comes from entity data index 6 alone, not from the flags byte.
+            let remote_pose = if humanoid {
+                mako_physics_v774::pose::remote_pose(entity)
+            } else {
+                mako_physics_v774::Pose::Standing
+            };
+            let sneaking = remote_pose == mako_physics_v774::Pose::Crouching;
+            let swimming = remote_pose == mako_physics_v774::Pose::Swimming;
+            let swim_in_water = pose.swim > 0.0
+                && scene
+                    .water
+                    .as_ref()
+                    .is_some_and(|blocks| entity_in_water(blocks, pose.position));
             let baby = mako_world_v774::sizes::baby_metadata_index(name).is_some_and(|idx| {
                 matches!(
                     entity.metadata.get(&idx),
@@ -883,6 +907,9 @@ impl EntitiesV774Client {
                 swing: pose.swing,
                 on_ground: entity.on_ground,
                 sneaking,
+                swim: if humanoid { pose.swim } else { 0.0 },
+                swimming,
+                swim_in_water,
                 baby,
                 scale,
                 show_arms,
@@ -1139,6 +1166,7 @@ mod tests {
                 dt: 0.05,
                 local_id: 99,
                 render_distance: 8,
+                water: None,
             },
             &mut mesh,
         );
@@ -1153,6 +1181,7 @@ mod tests {
                 dt: 0.05,
                 local_id: 1,
                 render_distance: 8,
+                water: None,
             },
             &mut mesh,
         );
@@ -1168,6 +1197,7 @@ mod tests {
                 dt: 0.05,
                 local_id: 99,
                 render_distance: 8,
+                water: None,
             },
             &mut mesh,
         );
@@ -1198,6 +1228,7 @@ mod tests {
             dt: 0.05,
             local_id: 2,
             render_distance: 8,
+            water: None,
         };
         let mut client = EntitiesV774Client::default();
         let mut mesh = EntityMeshV774::default();
@@ -1257,6 +1288,7 @@ mod tests {
                 dt: 0.05,
                 local_id: 99,
                 render_distance: 1,
+                water: None,
             },
             &mut mesh,
         );
@@ -1279,6 +1311,7 @@ mod tests {
                 dt: 0.05,
                 local_id: 99,
                 render_distance: 8,
+                water: None,
             },
             &mut mesh,
         );
@@ -1296,6 +1329,7 @@ mod tests {
                 dt: 0.05,
                 local_id: 99,
                 render_distance: 8,
+                water: None,
             },
             &mut mesh,
         );
@@ -1365,6 +1399,7 @@ mod tests {
                 dt: 0.05,
                 local_id: 99,
                 render_distance: 8,
+                water: None,
             }
         }
         let mut client = EntitiesV774Client::default();
@@ -1452,6 +1487,7 @@ mod tests {
                 dt: 0.05,
                 local_id: 99,
                 render_distance: 8,
+                water: None,
             },
             &mut mesh,
         );
@@ -1607,6 +1643,7 @@ mod tests {
                 dt: 0.05,
                 local_id: 99,
                 render_distance: 8,
+                water: None,
             },
             &mut mesh,
         );

@@ -2,6 +2,7 @@
 //! up to 20 Hz while frames render far faster, so positions and rotations are
 //! stepped over three ticks (matching vanilla) and sampled with partial ticks.
 
+use mako_protocol::v774::metadata::EntityDataValue;
 use rustc_hash::FxHashMap;
 
 use crate::entities::{Entity, EntityStore};
@@ -16,6 +17,11 @@ const BODY_TURN: f32 = 0.3;
 const BODY_LIMIT: f32 = 75.0;
 const BODY_CATCH_UP: f32 = 0.2;
 const MOVING_SQ: f64 = 0.0025;
+/// The pose entity data index and the swimming pose id.
+const POSE_INDEX: u8 = 6;
+const POSE_SWIMMING: i32 = 3;
+/// How far the swim lean moves each tick (toward 1 while swimming, toward 0 otherwise).
+pub const SWIM_LEAN_STEP: f32 = 0.09;
 
 pub fn wrap_degrees(angle: f32) -> f32 {
     let a = angle % 360.0;
@@ -43,6 +49,8 @@ pub struct EntityPose {
     pub age: f32,
     pub swing: f32,
     pub hurt: bool,
+    /// The swim lean, 0 (upright) to 1 (fully leant), blended by the partial tick.
+    pub swim: f32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -77,6 +85,8 @@ pub struct Motion {
     prev_swing: f32,
     hurt_time: i32,
     age: u32,
+    swim: f32,
+    prev_swim: f32,
 }
 
 impl Motion {
@@ -106,6 +116,8 @@ impl Motion {
             prev_swing: 0.0,
             hurt_time: 0,
             age: 0,
+            swim: 0.0,
+            prev_swim: 0.0,
         }
     }
 
@@ -137,6 +149,17 @@ impl Motion {
         self.prev_body_yaw = self.body_yaw;
         self.prev_limb_amount = self.limb_amount;
         self.prev_swing = self.swing;
+        self.prev_swim = self.swim;
+        // The lean follows the pose in entity data (index 6) only, never the flags byte.
+        let swimming = matches!(
+            entity.metadata.get(&POSE_INDEX),
+            Some(EntityDataValue::Pose(POSE_SWIMMING))
+        );
+        self.swim = if swimming {
+            (self.swim + SWIM_LEAN_STEP).min(1.0)
+        } else {
+            (self.swim - SWIM_LEAN_STEP).max(0.0)
+        };
 
         if self.steps > 0 {
             let n = f64::from(self.steps);
@@ -217,6 +240,7 @@ impl Motion {
             age: self.age as f32 + t,
             swing: self.prev_swing + swing_delta * t,
             hurt: self.hurt_time > 0,
+            swim: self.prev_swim + (self.swim - self.prev_swim) * t,
         }
     }
 }
@@ -474,6 +498,38 @@ mod tests {
         motions.advance(10.0, &store);
         assert!(motions.partial() < 1.0);
         assert_eq!(motions.sample(7).unwrap().age, 10.0 + motions.partial());
+    }
+
+    #[test]
+    fn swim_lean_moves_nine_hundredths_a_tick_by_the_pose_alone() {
+        use mako_protocol::v774::metadata::{EntityDataEntry, clientbound::SetEntityData};
+        let mut store = EntityStore::new();
+        let mut motions = Motions::default();
+        store.spawn(&spawn(5, 100, 0.0, 64.0, 0.0, 0));
+        motions.track(&store);
+        let pose = |id| SetEntityData {
+            entity_id: 5,
+            entries: vec![EntityDataEntry {
+                index: 6,
+                value: EntityDataValue::Pose(id),
+            }],
+        };
+        let lean = |motions: &Motions| motions.get(5).unwrap().swim;
+        advance_ticks(&mut motions, &store, 3);
+        assert_eq!(lean(&motions), 0.0);
+        assert!(store.apply_metadata(&pose(3)));
+        advance_ticks(&mut motions, &store, 1);
+        assert!((lean(&motions) - 0.09).abs() < 1e-6);
+        advance_ticks(&mut motions, &store, 10);
+        assert!((lean(&motions) - 0.99).abs() < 1e-5, "11 ticks: {}", lean(&motions));
+        advance_ticks(&mut motions, &store, 1);
+        assert_eq!(lean(&motions), 1.0);
+        // Another pose takes it back down at the same pace.
+        assert!(store.apply_metadata(&pose(5)));
+        advance_ticks(&mut motions, &store, 1);
+        assert!((lean(&motions) - 0.91).abs() < 1e-5);
+        advance_ticks(&mut motions, &store, 11);
+        assert_eq!(lean(&motions), 0.0);
     }
 
     #[test]

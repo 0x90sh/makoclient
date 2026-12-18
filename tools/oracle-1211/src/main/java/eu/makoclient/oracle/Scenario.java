@@ -35,6 +35,9 @@ final class Scenario {
 	/** Records the gliding and spin attack flags and the nearby rockets each tick. */
 	boolean flight;
 	boolean swim;
+	/** Records the camera's eased eye height and its value one tick earlier each tick. */
+	@SerializedName("camera_eye")
+	boolean cameraEye;
 	/** A current moves the player during setup, so the start position is not waited for. */
 	@SerializedName("free_start")
 	boolean freeStart;

@@ -442,6 +442,19 @@ fn compare_tick(
     bits32("yaw", player.yaw.to_bits(), "yaw")?;
     bits32("pitch", player.pitch.to_bits(), "pitch")?;
     bits32("eye_height", player.eye_height().to_bits(), "eye_height")?;
+    // The camera's eased eye height (recorded when the scenario sets "camera_eye").
+    if expected.get("camera_eye_height").is_some() {
+        bits32(
+            "camera_eye_height",
+            player.camera_eye_height().to_bits(),
+            "camera_eye_height",
+        )?;
+        bits32(
+            "camera_eye_height_old",
+            player.camera_eye_height_old().to_bits(),
+            "camera_eye_height_old",
+        )?;
+    }
     let flags = [
         ("on_ground", player.on_ground, "on_ground"),
         ("sprinting", player.sprinting, "sprinting"),

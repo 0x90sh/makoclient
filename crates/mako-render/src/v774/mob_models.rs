@@ -801,6 +801,12 @@ pub struct MobPose {
     pub holding: [bool; 2],
     /// A player crouching: the body leans, the arms and legs follow.
     pub sneaking: bool,
+    /// The swim lean, 0 (upright) to 1, and whether the pose is swimming now (the body is
+    /// also shifted while it is) and whether the player is in water (it then leans along the
+    /// look direction instead of lying flat).
+    pub swim: f32,
+    pub swimming: bool,
+    pub swim_in_water: bool,
     pub baby: bool,
     pub scale: f32,
     pub show_arms: bool,
@@ -822,6 +828,9 @@ impl Default for MobPose {
             on_ground: false,
             holding: [false; 2],
             sneaking: false,
+            swim: 0.0,
+            swimming: false,
+            swim_in_water: false,
             baby: false,
             scale: 1.0,
             show_arms: false,
@@ -972,6 +981,31 @@ fn animate(joints: &mut [Joint], parts: &[MobPart], pose: &MobPose) {
     }
 }
 
+/// The lean of a swimming or crawling player, applied on the entity before the model is flipped:
+/// the body turns from upright toward lying along the ground (crawling) or along the look
+/// direction (in water) by the swim amount.
+fn swim_lean(pose: &MobPose) -> Mat4 {
+    if pose.swim <= 0.0 {
+        return Mat4::IDENTITY;
+    }
+    let target = if pose.swim_in_water {
+        SWIM_LEAN_DEGREES - pose.head_pitch
+    } else {
+        SWIM_LEAN_DEGREES
+    };
+    let lean = Mat4::from_rotation_x((pose.swim * target).to_radians());
+    if pose.swimming {
+        lean * Mat4::from_translation(Vec3::new(0.0, SWIM_SHIFT[0], SWIM_SHIFT[1]))
+    } else {
+        lean
+    }
+}
+
+/// The angle (degrees) of a fully leaning body, and the shift (up, forward in blocks) of a body
+/// in the swimming pose; from real-client frames (see the checklist row).
+const SWIM_LEAN_DEGREES: f32 = -90.0;
+const SWIM_SHIFT: [f32; 2] = [-1.0, 0.3];
+
 fn cube_box(cube: &Cube) -> SkinBox {
     SkinBox {
         part: PartKind::Head,
@@ -1109,6 +1143,7 @@ impl MobModel {
         let scale = self.scale * pose.scale * whole_baby;
         let root = Mat4::from_translation(pose.position)
             * Mat4::from_rotation_y((180.0 - pose.body_yaw).to_radians())
+            * swim_lean(pose)
             * Mat4::from_scale(Vec3::new(-scale, -scale, scale))
             * Mat4::from_translation(Vec3::new(0.0, -MODEL_LIFT, 0.0));
         let babied = if pose.baby {

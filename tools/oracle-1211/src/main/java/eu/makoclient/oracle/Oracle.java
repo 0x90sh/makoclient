@@ -24,6 +24,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
+import net.minecraft.client.Camera;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Options;
@@ -1716,6 +1717,17 @@ public final class Oracle {
 		return a;
 	}
 
+	/** A float field of the camera: its eye height eases toward the player's pose each tick. */
+	private static float cameraFloat(Camera camera, String name) {
+		try {
+			Field field = Camera.class.getDeclaredField(name);
+			field.setAccessible(true);
+			return field.getFloat(camera);
+		} catch (ReflectiveOperationException e) {
+			throw new IllegalStateException("camera has no float field " + name, e);
+		}
+	}
+
 	private Map<String, Object> snapshot(LocalPlayer p, int tick) {
 		Map<String, Object> s = new LinkedHashMap<>();
 		Vec3 motion = p.getDeltaMovement();
@@ -1769,6 +1781,11 @@ public final class Oracle {
 		if (scenario.flight) {
 			s.put("flying", p.getAbilities().flying);
 			s.put("fly_speed", Integer.toHexString(Float.floatToRawIntBits(p.getAbilities().getFlyingSpeed())));
+		}
+		if (scenario.cameraEye) {
+			Camera camera = Minecraft.getInstance().gameRenderer.getMainCamera();
+			s.put("camera_eye_height", Integer.toHexString(Float.floatToRawIntBits(cameraFloat(camera, "eyeHeight"))));
+			s.put("camera_eye_height_old", Integer.toHexString(Float.floatToRawIntBits(cameraFloat(camera, "eyeHeightOld"))));
 		}
 		if (scenario.fall) {
 			s.put("fall_distance", Long.toHexString(Double.doubleToRawLongBits(p.fallDistance)));

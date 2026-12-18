@@ -98,16 +98,14 @@ const ARMOR_STAND: &str = "minecraft:armor_stand";
 const META_FLAGS: u8 = 0;
 const META_CUSTOM_NAME: u8 = 2;
 const META_NAME_VISIBLE: u8 = 3;
+#[cfg(test)]
 const META_POSE: u8 = 6;
 const META_STAND_FLAGS: u8 = 15;
 const FLAG_CROUCHING: i8 = 0x02;
 const FLAG_INVISIBLE: i8 = 0x20;
 const STAND_SMALL: i8 = 0x01;
 const STAND_MARKER: i8 = 0x10;
-const POSE_FALL_FLYING: i32 = 1;
-const POSE_SLEEPING: i32 = 2;
-const POSE_SWIMMING: i32 = 3;
-const POSE_SPIN_ATTACK: i32 = 4;
+#[cfg(test)]
 const POSE_CROUCHING: i32 = 5;
 // Team options (Minecraft Wiki, Java Edition protocol: Update Teams).
 const SEE_FRIENDLY_INVISIBLES: u8 = 0x02;
@@ -1123,12 +1121,7 @@ fn meta_byte(entity: &Entity, index: u8) -> i8 {
 /// (Minecraft Wiki entity pages).
 pub fn entity_height(kind: &str, entity: &Entity) -> f64 {
     match kind {
-        PLAYER => match entity.metadata.get(&META_POSE) {
-            Some(EntityDataValue::Pose(POSE_CROUCHING)) => 1.5,
-            Some(EntityDataValue::Pose(POSE_FALL_FLYING | POSE_SWIMMING | POSE_SPIN_ATTACK)) => 0.6,
-            Some(EntityDataValue::Pose(POSE_SLEEPING)) => 0.2,
-            _ => 1.8,
-        },
+        PLAYER => f64::from(mako_physics_v774::pose::remote_dimensions(entity, 1.0).height),
         ARMOR_STAND => {
             let flags = meta_byte(entity, META_STAND_FLAGS);
             if flags & STAND_MARKER != 0 {
@@ -1187,6 +1180,8 @@ pub struct TagScene<'a> {
     pub local_name: &'a str,
     pub lang: &'a Lang,
     pub style: LabelStyle,
+    /// The id of the scale attribute, which sizes a player's box (and so the tag's height).
+    pub scale_attribute: Option<i32>,
 }
 
 /// Name tags above players and named mobs, drawn with the jar's
@@ -1352,7 +1347,16 @@ impl NameTags {
             if distance >= range * range {
                 continue;
             }
-            let height = entity_height(kind, entity);
+            let height = if kind == PLAYER {
+                // The pose's box height times the scale attribute.
+                let scale = scene
+                    .scale_attribute
+                    .and_then(|id| entity.attributes.get(&id))
+                    .map_or(1.0, |attribute| attribute.value());
+                entity_height(kind, entity) * scale
+            } else {
+                entity_height(kind, entity)
+            };
             let anchor = feet + DVec3::Y * (height + NAME_TAG_LIFT) - origin;
             if !self.refresh(scene, entity, kind) {
                 continue;

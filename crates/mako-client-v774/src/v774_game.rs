@@ -1624,11 +1624,17 @@ impl Game {
             .world
             .entities
             .get(entity_id)
-            .and_then(|entity| self.world.registries.entity_type_name(entity.kind))
-            .and_then(mako_world_v774::sizes::entity_size)
-            .map_or((0.6, 1.8), |size| {
-                (f64::from(size.width), f64::from(size.height))
-            });
+            .and_then(|entity| {
+                let name = self.world.registries.entity_type_name(entity.kind)?;
+                if mako_physics_v774::pose::is_posed_player(name) {
+                    // A player's box follows its pose.
+                    let dims = mako_physics_v774::pose::remote_dimensions(entity, 1.0);
+                    return Some((f64::from(dims.width), f64::from(dims.height)));
+                }
+                let size = mako_world_v774::sizes::entity_size(name)?;
+                Some((f64::from(size.width), f64::from(size.height)))
+            })
+            .unwrap_or((0.6, 1.8));
         self.effects.set_setting(self.effect_setting());
         self.effects.crit_burst(feet, width, height, magic);
     }
@@ -1895,7 +1901,7 @@ impl Game {
         let ease = 1.0 - 0.5f32.powf(dt / 0.05);
         self.fov_scale += (target - self.fov_scale) * ease;
         if self.local.is_positioned() {
-            self.camera.set_eye(self.local.eye());
+            self.camera.set_eye(self.local.camera_eye());
             self.camera.yaw = (180.0 - self.local.yaw()).to_radians();
             self.camera.pitch = (-self.local.pitch())
                 .clamp(-MAX_PITCH_DEGREES, MAX_PITCH_DEGREES)
@@ -2087,6 +2093,7 @@ impl Game {
                 dt,
                 local_id: self.local.entity_id(),
                 render_distance: self.render_distance,
+                water: Some(blocks),
             };
             let eye = self.camera.eye();
             self.entities.prepare_items(
@@ -2125,6 +2132,7 @@ impl Game {
                     local_name: &self.player.name,
                     lang: self.chat.lang(),
                     style: self.tag_style,
+                    scale_attribute: self.local.scale_attribute_id(),
                 };
                 self.server_hud
                     .tags

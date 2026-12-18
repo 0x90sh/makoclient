@@ -242,7 +242,13 @@ pub struct Player {
     sneak_was_down: bool,
     /// How far the last move went up or down, after collisions.
     move_dy: f64,
+    /// The camera's eye height, which eases toward the pose's eye height instead of jumping,
+    /// and its value one tick earlier (for blending by the frame's partial tick).
+    camera_eye: f32,
+    camera_eye_old: f32,
 }
+
+const STANDING_EYE_HEIGHT: f32 = 1.62;
 
 impl Player {
     pub fn new(x: f64, y: f64, z: f64, yaw: f32, pitch: f32) -> Self {
@@ -290,6 +296,8 @@ impl Player {
             jump_was_down: false,
             sneak_was_down: false,
             move_dy: 0.0,
+            camera_eye: STANDING_EYE_HEIGHT,
+            camera_eye_old: STANDING_EYE_HEIGHT,
         }
     }
 
@@ -339,6 +347,34 @@ impl Player {
 
     pub fn eye_height(&self) -> f32 {
         self.pose.dimensions().eye_height
+    }
+
+    /// The camera's eye height after the last tick: it moves half of the gap to the pose's eye
+    /// height every tick (`ease_camera_eye`).
+    pub fn camera_eye_height(&self) -> f32 {
+        self.camera_eye
+    }
+
+    /// The camera's eye height one tick before `camera_eye_height`.
+    pub fn camera_eye_height_old(&self) -> f32 {
+        self.camera_eye_old
+    }
+
+    /// The camera's eye height blended by the frame's partial tick (0 = last tick, 1 = now).
+    pub fn camera_eye_height_at(&self, partial: f32) -> f32 {
+        self.camera_eye_old + (self.camera_eye - self.camera_eye_old) * partial
+    }
+
+    /// One camera tick: the eye height moves half of the remaining gap toward the pose's.
+    pub fn ease_camera_eye(&mut self) {
+        self.camera_eye_old = self.camera_eye;
+        self.camera_eye += (self.eye_height() - self.camera_eye) * 0.5;
+    }
+
+    /// Puts the camera straight on the pose's eye height (a new player or a teleport).
+    pub fn snap_camera_eye(&mut self) {
+        self.camera_eye = self.eye_height();
+        self.camera_eye_old = self.camera_eye;
     }
 
     pub fn can_fit_pose(&self, pose: Pose, world: &impl CollisionWorld) -> bool {
@@ -502,6 +538,8 @@ impl Player {
         pushers: &[Pusher],
         spin_targets: &[SpinTarget],
     ) -> TickOutput {
+        // The game ticks the camera before the player: it eases toward the pose of the last tick.
+        self.ease_camera_eye();
         self.update_flight_toggle(input);
         let chunk_x = floor_double(self.position[0]) >> 4;
         let chunk_z = floor_double(self.position[2]) >> 4;
