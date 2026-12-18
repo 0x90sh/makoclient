@@ -1167,12 +1167,7 @@ fn draw_sign(
 }
 
 pub fn sign_done_button((w, h): (f32, f32)) -> Rect {
-    Rect::new(
-        (w / 2.0).floor() - 100.0,
-        h - 35.0,
-        200.0,
-        BUTTON_H,
-    )
+    Rect::new((w / 2.0).floor() - 100.0, h - 35.0, 200.0, BUTTON_H)
 }
 
 /// Lays the dialog out for a window: wraps the text, places every widget in one centred column.
