@@ -12,8 +12,12 @@ chat /effect give Bot minecraft:haste 100000 2 true
 chat /tp Bot 201.5 67 -59.5 -90 0
 40
 1 slot=0
-30 lhold
+10 lclick=3
+10 lclick=3
+10 lclick=3
 1 pitch=25
-30 lhold
+10 lclick=3
+10 lclick=3
+10 lclick=3
 chat /effect clear Bot
 5
