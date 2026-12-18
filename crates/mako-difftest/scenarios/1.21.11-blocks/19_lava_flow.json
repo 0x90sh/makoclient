@@ -43,22 +43,9 @@
    "to": [
     6,
     4,
-    40
-   ],
-   "state": "minecraft:lava[level=0]"
-  },
-  {
-   "from": [
-    -6,
-    4,
     8
    ],
-   "to": [
-    6,
-    4,
-    8
-   ],
-   "state": "minecraft:lava[level=1]"
+   "state": "minecraft:lava[level=4]"
   },
   {
    "from": [
@@ -70,19 +57,6 @@
     6,
     4,
     9
-   ],
-   "state": "minecraft:lava[level=2]"
-  },
-  {
-   "from": [
-    -6,
-    4,
-    10
-   ],
-   "to": [
-    6,
-    4,
-    10
    ],
    "state": "minecraft:lava[level=3]"
   },
@@ -90,6 +64,19 @@
    "from": [
     -6,
     4,
+    10
+   ],
+   "to": [
+    6,
+    4,
+    10
+   ],
+   "state": "minecraft:lava[level=2]"
+  },
+  {
+   "from": [
+    -6,
+    4,
     11
    ],
    "to": [
@@ -97,7 +84,20 @@
     4,
     11
    ],
-   "state": "minecraft:lava[level=4]"
+   "state": "minecraft:lava[level=1]"
+  },
+  {
+   "from": [
+    -6,
+    4,
+    12
+   ],
+   "to": [
+    6,
+    4,
+    40
+   ],
+   "state": "minecraft:lava[level=0]"
   }
  ],
  "steps": [
