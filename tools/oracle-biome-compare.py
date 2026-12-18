@@ -24,6 +24,9 @@ from PIL import Image
 ROOT = Path(__file__).resolve().parent.parent
 SIZE = (854, 480)
 
+# Looking up (u_* frames): the sky with scattered clouds in it, so the median colour is compared.
+UP_REGION = ("sky up", (250, 80, 350, 200))
+
 REGIONS = {
     "grass": (250, 330, 250, 70),
     "oak": (350, 170, 140, 60),
@@ -41,6 +44,12 @@ def mean(image, box):
     return [sum(p[c] for p in pixels) / len(pixels) for c in range(3)]
 
 
+def median(image, box):
+    x, y, w, h = box
+    pixels = list(image.crop((x, y, x + w, y + h)).getdata())
+    return [sorted(p[c] for p in pixels)[len(pixels) // 2] for c in range(3)]
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--real", default=str(ROOT / "oracle-compare/real"))
@@ -49,7 +58,7 @@ def main():
     args = parser.parse_args()
 
     rows = []
-    for real_path in sorted(Path(args.real).glob("b_*-view.png")):
+    for real_path in sorted(Path(args.real).glob("[bu]_*-view.png")):
         ours_path = Path(args.ours) / real_path.name
         if not ours_path.exists():
             print(f"{real_path.name}: we rendered no frame", file=sys.stderr)
@@ -59,10 +68,13 @@ def main():
         if real.size != SIZE or ours.size != SIZE:
             print(f"{real_path.name}: sizes {real.size} and {ours.size}, expected {SIZE}", file=sys.stderr)
             continue
-        for name, box in REGIONS.items():
-            a, b = mean(real, box), mean(ours, box)
+        up = real_path.name.startswith("u_")
+        regions = {UP_REGION[0]: UP_REGION[1]} if up else REGIONS
+        for name, box in regions.items():
+            measure = median if up else mean
+            a, b = measure(real, box), measure(ours, box)
             rows.append({
-                "frame": real_path.stem.removesuffix("-view").removeprefix("b_"),
+                "frame": real_path.stem.removesuffix("-view").removeprefix("b_").removeprefix("u_"),
                 "region": name,
                 "real": [round(v, 1) for v in a],
                 "ours": [round(v, 1) for v in b],
@@ -75,8 +87,10 @@ def main():
         real = " ".join(f"{v:5.1f}" for v in r["real"])
         ours = " ".join(f"{v:5.1f}" for v in r["ours"])
         print(f"{r['frame']:16} {r['region']:9} {real:>20} {ours:>20} {r['max_channel_diff']:8.1f}")
-    for region in REGIONS:
+    for region in [*REGIONS, UP_REGION[0]]:
         diffs = [r["max_channel_diff"] for r in rows if r["region"] == region]
+        if not diffs:
+            continue
         print(f"{region:9}: mean of max channel diffs {sum(diffs) / len(diffs):.1f}, worst {max(diffs):.1f}")
     if args.json:
         Path(args.json).write_text(json.dumps(rows, indent=1))

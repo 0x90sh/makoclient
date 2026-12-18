@@ -340,7 +340,9 @@ impl Cells<'_> {
                 }
             }
         }
-        (sky, block, solid)
+        // Leaves let light through but darken the corners next to them like a full block does.
+        let shades = solid || self.models.model(state).is_some_and(|m| m.is_leaves);
+        (sky, block, shades)
     }
 
     fn flat_light(&self, i: usize) -> VertexLight {
