@@ -56,6 +56,9 @@ jobs:
           server=$!
           sleep 1
           cd tools/oracle-189
+          # The old bundled Netty epoll transport cannot read on this JVM: use the plain NIO transport.
+          mkdir -p run
+          printf 'useNativeTransport:false\n' > run/options.txt
           # The first run downloads and remaps the game, so wait for the join, then count the seconds.
           setsid xvfb-run -a -s "-screen 0 1280x720x24" ./gradlew --no-daemon runClient -PreplayPort="$port" > "$out/gradle.log" 2>&1 &
           game=$!
