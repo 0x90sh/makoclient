@@ -19,8 +19,8 @@ use mako_protocol::v774::play::BlockPos;
 use mako_protocol::v774::play::clientbound::SyncPosition;
 use mako_protocol::v774::play::serverbound::PickItemFromBlock;
 use mako_protocol::v774::screens::DialogRef;
-use mako_protocol::v774::slot::Slot;
 use mako_protocol::v774::slot::serverbound::SetCreativeModeSlot;
+use mako_protocol::v774::slot::{DataComponent, Slot};
 use mako_protocol::v774::{ConnectOptions, PlayEvent, PlaySender, PlaySession};
 use mako_render::first_person::Bobbing;
 use mako_render::screen_overlay::{FIRE_ALPHA, FireView, OverlayView};
@@ -1585,6 +1585,29 @@ impl Game {
                     .open_sign(packet.pos, packet.front, text, Instant::now());
                 self.screen_opened();
             }
+            PlayEvent::OpenBook(packet) => {
+                let held = if packet.hand == 1 {
+                    self.world.inventory.player_slots.get(45)
+                } else {
+                    Some(self.world.inventory.held_item())
+                };
+                let pages: Option<Vec<Nbt>> = held.and_then(|slot| {
+                    slot.added.iter().find_map(|c| match c {
+                        DataComponent::WrittenBookContent(book) => Some(
+                            book.pages
+                                .iter()
+                                .map(|p| p.filtered.clone().unwrap_or_else(|| p.raw.clone()))
+                                .collect(),
+                        ),
+                        _ => None,
+                    })
+                });
+                if let Some(pages) = pages {
+                    self.server_screens
+                        .open_book(&pages, &self.assets.language, Instant::now());
+                    self.screen_opened();
+                }
+            }
             PlayEvent::ShowDialog(packet) => match &packet.dialog {
                 DialogRef::Inline(tag) => {
                     if self
@@ -1607,6 +1630,7 @@ impl Game {
             }
             PlayEvent::ServerLinks(links) => {
                 self.server_screens.set_links(&links, &self.assets.language);
+                self.pause.set_links(self.server_screens.has_links());
             }
             PlayEvent::UpdateAdvancements(packet) => {
                 self.advancements
@@ -3265,6 +3289,12 @@ impl Game {
         match action {
             PauseAction::None => {}
             PauseAction::Resume => self.set_grab(true),
+            PauseAction::Advancements => self.open_advancements(),
+            PauseAction::ServerLinks => {
+                self.server_screens
+                    .open_links(&self.assets.language, Instant::now());
+                self.screen_opened();
+            }
             PauseAction::Quit if self.singleplayer && !self.shell => self.leave_world(),
             PauseAction::Quit => self.finish(event_loop, Exit::Menu(None)),
             PauseAction::Options { save } => self.apply_options(save),

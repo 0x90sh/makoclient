@@ -17,6 +17,7 @@ pub use mako_client_base::{
 
 pub mod v774_advancements;
 pub mod v774_bob;
+pub mod v774_book;
 pub mod v774_chat;
 pub mod v774_chat_events;
 pub mod v774_containers;

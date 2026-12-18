@@ -28,7 +28,9 @@ use winit::keyboard::KeyCode;
 
 use crate::clipboard::SystemClipboard;
 use crate::text_field::{blink, edit_key};
+use crate::v774_book::{BookAction, BookScreen};
 use crate::v774_chat::{FlatSpan, draw_tooltip, flatten, wrap_spans};
+use crate::v774_chat_events::ClickEvent;
 use crate::v774_dialog::{
     self as dialog, Action, AfterAction, Body, Button, Dialog, Input, Kind, Value,
 };
@@ -63,6 +65,7 @@ pub enum ScreenSend {
     Custom(CustomClickAction),
     Command(String),
     Tab(mako_protocol::v774::screens::serverbound::AdvancementTab),
+    EditBook(mako_protocol::v774::screens::serverbound::EditBook),
 }
 
 impl ScreenSend {
@@ -72,6 +75,7 @@ impl ScreenSend {
             Self::Custom(p) => sender.send(p),
             Self::Command(c) => sender.send_command(c),
             Self::Tab(p) => sender.send(p),
+            Self::EditBook(p) => sender.send(p),
         }
     }
 }
@@ -222,6 +226,7 @@ struct LinkEntry {
 
 enum Screen {
     Sign(Box<SignEditor>),
+    Book(Box<BookScreen>),
     Dialog(Vec<DialogScreen>),
 }
 
@@ -525,6 +530,57 @@ impl ServerScreens {
         self.prompt = None;
     }
 
+    /// Open Book: the pages of the written book in the player's hand.
+    pub fn open_book(&mut self, pages: &[Nbt], lang: &Lang, now: Instant) {
+        self.screen = Some(Screen::Book(Box::new(BookScreen::written(
+            pages, lang, now,
+        ))));
+        self.prompt = None;
+    }
+
+    /// A book and quill used: `slot` is the hotbar slot, or 40 for the off hand.
+    pub fn open_edit_book(&mut self, pages: Vec<String>, slot: i32, now: Instant) {
+        self.screen = Some(Screen::Book(Box::new(BookScreen::editable(
+            pages, slot, now,
+        ))));
+        self.prompt = None;
+    }
+
+    fn book_action(&mut self, action: BookAction, lang: &Lang, now: Instant, out: &mut Outcome) {
+        match action {
+            BookAction::None => {}
+            BookAction::Close => {
+                self.screen = None;
+                out.closed = true;
+            }
+            BookAction::Edit(packet) => {
+                out.send.push(ScreenSend::EditBook(packet));
+                self.screen = None;
+                out.closed = true;
+            }
+            BookAction::Click(click) => match click {
+                ClickEvent::RunCommand(command) => {
+                    let command = command.trim_start_matches('/').to_owned();
+                    if !command.is_empty() && !command.chars().any(char::is_control) {
+                        out.send.push(ScreenSend::Command(command));
+                    }
+                    self.screen = None;
+                    out.closed = true;
+                }
+                ClickEvent::SuggestCommand(text) => {
+                    out.suggest = Some(text);
+                    self.screen = None;
+                    out.closed = true;
+                }
+                ClickEvent::CopyToClipboard(text) => self.clipboard().set(&text),
+                ClickEvent::OpenUrl(url) => {
+                    self.run_action(Action::OpenUrl(url), lang, now, out, false);
+                }
+                ClickEvent::ChangePage(_) => {}
+            },
+        }
+    }
+
     /// Show Dialog with the dialog's NBT. A dialog we cannot read is dropped.
     pub fn show_dialog(&mut self, tag: &Nbt, lang: &Lang, now: Instant) -> bool {
         let Some(parsed) = dialog::parse(tag) else {
@@ -638,6 +694,17 @@ impl ServerScreens {
                     self.clipboard = Some(clip);
                 }
             },
+            Some(Screen::Book(book)) => {
+                if ctrl && code == KeyCode::KeyV && book.is_editing() {
+                    let pasted = self.clipboard().get();
+                    if let (Some(text), Some(Screen::Book(book))) = (pasted, &mut self.screen) {
+                        book.paste(&text);
+                    }
+                    return out;
+                }
+                let action = book.key(code, text, ctrl);
+                self.book_action(action, lang, now, &mut out);
+            }
             Some(Screen::Dialog(stack)) => {
                 let Some(top) = stack.last_mut() else {
                     return out;
@@ -732,7 +799,13 @@ impl ServerScreens {
             }
             return out;
         }
-        let _ = size;
+        if let Some(Screen::Book(book)) = &mut self.screen {
+            if button == MouseButton::Left {
+                let action = book.press(cursor, size);
+                self.book_action(action, lang, now, &mut out);
+            }
+            return out;
+        }
         let Some(Screen::Dialog(stack)) = &mut self.screen else {
             return out;
         };
@@ -952,6 +1025,7 @@ impl ServerScreens {
         match &mut self.screen {
             None => return,
             Some(Screen::Sign(sign)) => draw_sign(ui, sign, size, lang, now, cursor),
+            Some(Screen::Book(book)) => book.draw(ui, cursor, lang, now),
             Some(Screen::Dialog(stack)) => {
                 if let Some(top) = stack.last_mut() {
                     draw_dialog(ui, top, size, cursor, now);
