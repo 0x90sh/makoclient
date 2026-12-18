@@ -816,7 +816,8 @@ mod tests {
         }
         let chest = set.model(1).unwrap();
         assert_eq!(set.quads(chest).len(), 18);
-        assert_eq!(set.quads(set.model(3).unwrap()).len(), 18);
+        // A bed half draws only its outer end: the foot has no face toward the head.
+        assert_eq!(set.quads(set.model(3).unwrap()).len(), 17);
         assert_ne!(
             set.quads(chest)[0].corners,
             set.quads(set.model(2).unwrap())[0].corners,
