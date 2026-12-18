@@ -66,6 +66,12 @@ REGIONS = {
     "world view": (0, 60, 854, 310),
     "sky band": (0, 0, 530, 130),
     "hand": (600, 330, 254, 150),
+    # Sign scenes (`g*`): three wall signs side by side; the middle one is under the crosshair, so its outline
+    # and crosshair differ.
+    "signs": (80, 190, 694, 122),
+    "sign left": (84, 194, 225, 112),
+    "sign middle": (311, 194, 233, 112),
+    "sign right": (545, 194, 225, 112),
 }
 
 # Boxes around single entities, per frame: x, y, width, height (the mob scenario puts five in a row).
@@ -162,6 +168,7 @@ PREFIX_FOCUS = {
     "b": ["world view", "sky band"],
     "s": ["sky band", "world view"],
     "w": ["sky band", "world view"],
+    "g": ["signs", "sign left", "sign middle", "sign right"],
 }
 DIFFERS_ABOVE = 32  # a pixel counts as different when a channel moves by more than this
 

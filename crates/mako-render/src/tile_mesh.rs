@@ -17,7 +17,8 @@ use mako_world::{BlockState, TileData, TileKind, World, tiles::lid_rotation};
 
 pub const MAX_SIGN_WIDTH: f32 = 90.0;
 const SIGN_SCALE: f32 = 0.666_666_7;
-const TEXT_SCALE: f32 = 0.016_666_668 * SIGN_SCALE;
+// One sign pixel is 1/64 of the board scale: measured against the real client, 1/60 drew the text 7 % too big.
+const TEXT_SCALE: f32 = 0.015_625 * SIGN_SCALE;
 const BEAM_TOP: i32 = 256;
 const PIG: u8 = 90;
 const SPAWNER_MOB_SCALE: f32 = 0.4375;
