@@ -4,6 +4,7 @@
 
 mod armour;
 mod dropped;
+mod hanging;
 mod projectiles;
 
 use std::path::{Path, PathBuf};
@@ -30,6 +31,7 @@ use rustc_hash::FxHashMap;
 use crate::skins::cache_dir;
 
 pub use armour::armour_textures;
+use hanging::{Hanging, Kind};
 use dropped::{DroppedItems, ITEM_ENTITY, ItemLook, MAIN_HAND, OFF_HAND, stack_of};
 use mako_physics_v774::CollisionWorld;
 use projectiles::{PROJECTILE_TEXTURES, Projectiles, thrown_item, thrown_matrix};
@@ -44,6 +46,9 @@ const MAX_PARSED_SKINS: usize = 1024;
 /// Half the size of the box that culls a projectile: a trident's pole reaches
 /// 1.7 blocks behind its position.
 const PROJECTILE_CULL: f32 = 2.0;
+/// Half the size of the box that culls a painting, frame or orb: a 4 x 4
+/// painting reaches 2 blocks from its centre.
+const HANGING_CULL: f32 = 2.5;
 
 pub const ALEX_TEXTURE: &str = "assets/minecraft/textures/entity/player/slim/alex.png";
 
@@ -558,6 +563,7 @@ pub struct EntitiesV774Client {
     skins: SkinProperties,
     dropped: DroppedItems,
     projectiles: Projectiles,
+    hanging: Hanging,
     quads: Vec<mako_render::v774::MobQuad>,
     armour_quads: Vec<mako_render::v774::MobQuad>,
     part_mats: PartMats,
@@ -595,6 +601,7 @@ impl EntitiesV774Client {
     pub fn clear(&mut self) {
         self.motions.clear();
         self.projectiles.clear();
+        self.hanging.clear();
     }
 
     /// Flies the projectiles on the client between server updates, `dt`
@@ -648,6 +655,22 @@ impl EntitiesV774Client {
 
     pub fn drain_item_uploads(&mut self) -> std::vec::Drain<'_, (u16, Image)> {
         self.dropped.drain_uploads()
+    }
+
+    /// Loads what the paintings, item frames and orbs near `center` need;
+    /// `read` returns a file of the player's jar.
+    pub fn prepare_hanging(
+        &mut self,
+        world: &World,
+        center: [f64; 3],
+        range: f64,
+        read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
+    ) {
+        self.hanging.prepare(world, center, range, read);
+    }
+
+    pub fn drain_hanging_uploads(&mut self) -> std::vec::Drain<'_, (u16, Image)> {
+        self.hanging.drain_uploads()
     }
 
     /// The texture cell and arm model of the local player's skin: the
@@ -735,6 +758,52 @@ impl EntitiesV774Client {
                         brightness,
                         mesh,
                     );
+                }
+                continue;
+            }
+            if let Some(kind) = hanging::kind_of(name) {
+                let (absolute, age) = if kind == Kind::Orb {
+                    match self.motions.sample(entity.id) {
+                        Some(pose) => (DVec3::from_array(pose.position), pose.age),
+                        None => continue,
+                    }
+                } else {
+                    (DVec3::from_array(entity.position), 0.0)
+                };
+                let position = (absolute - origin).as_vec3();
+                let reach = HANGING_CULL;
+                if position.distance_squared(eye) > max_distance * max_distance
+                    || !frustum.intersects_aabb(
+                        position - Vec3::splat(reach),
+                        position + Vec3::splat(reach),
+                    )
+                {
+                    continue;
+                }
+                let brightness = Self::brightness(world, absolute.as_vec3());
+                match kind {
+                    Kind::Painting => {
+                        self.hanging
+                            .draw_painting(world, entity, position, brightness, mesh)
+                    }
+                    Kind::ItemFrame | Kind::GlowItemFrame => {
+                        let matrix = self.hanging.draw_frame(
+                            entity,
+                            kind == Kind::GlowItemFrame,
+                            position,
+                            brightness,
+                            mesh,
+                        );
+                        if let Some(item) = hanging::frame_stack(entity)
+                            .and_then(|stack| world.item_name(stack.item_id))
+                        {
+                            self.dropped.draw_sprite(item, matrix, brightness, mesh);
+                        }
+                    }
+                    Kind::Orb => {
+                        let axes = hanging::camera_axes(camera.forward());
+                        self.hanging.draw_orb(entity, position, age, axes, mesh);
+                    }
                 }
                 continue;
             }

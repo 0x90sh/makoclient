@@ -22,6 +22,8 @@ use super::dropped::stack_of;
 const ARROW_FLAGS_INDEX: u8 = 8;
 const ARROW_NO_CLIP: i8 = 0x02;
 const ARROW_IN_GROUND_INDEX: u8 = 10;
+/// Entity metadata index 5: no gravity.
+const NO_GRAVITY_INDEX: u8 = 5;
 const MAX_CATCH_UP_TICKS: u32 = 10;
 /// Eye height of a standing player (Minecraft Wiki, "Player"), to steer a
 /// returning loyalty trident at its thrower.
@@ -93,6 +95,10 @@ fn server_state(entity: &Entity) -> ServerState {
         velocity: entity.velocity,
         in_ground,
         no_clip: flags & ARROW_NO_CLIP != 0,
+        no_gravity: matches!(
+            entity.metadata.get(&NO_GRAVITY_INDEX),
+            Some(EntityDataValue::Boolean(true))
+        ),
     }
 }
 

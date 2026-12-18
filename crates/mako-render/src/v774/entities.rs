@@ -42,14 +42,14 @@ pub fn sheet_uv(slot: u16, tex_size: [u32; 2], uv: [f32; 2]) -> [f32; 2] {
     ]
 }
 
-fn vertex_color(normal: Vec3, brightness: f32, hurt: bool, tint: [f32; 3]) -> [f32; 4] {
+fn vertex_color(normal: Vec3, brightness: f32, hurt: bool, tint: [f32; 3], alpha: f32) -> [f32; 4] {
     let shade = entity_shade(normal) * brightness;
     let gb = if hurt { HURT_TINT_GB } else { 1.0 };
     [
         shade * tint[0],
         shade * gb * tint[1],
         shade * gb * tint[2],
-        1.0,
+        alpha,
     ]
 }
 
@@ -114,11 +114,28 @@ impl EntityMeshV774 {
         hurt: bool,
         tint: [f32; 3],
     ) {
+        self.push_alpha(quads, overlay, slot, tex_size, brightness, hurt, tint, 1.0);
+    }
+
+    /// Like [`Self::push_tinted`], with the vertex alpha `alpha` (the
+    /// experience orb is drawn half see-through).
+    #[allow(clippy::too_many_arguments)]
+    pub fn push_alpha(
+        &mut self,
+        quads: &[MobQuad],
+        overlay: bool,
+        slot: u16,
+        tex_size: [u32; 2],
+        brightness: f32,
+        hurt: bool,
+        tint: [f32; 3],
+        alpha: f32,
+    ) {
         for quad in quads {
             if quad.overlay != overlay || !quad.corners.iter().all(|c| c.is_finite()) {
                 continue;
             }
-            let color = vertex_color(quad.normal, brightness, hurt, tint);
+            let color = vertex_color(quad.normal, brightness, hurt, tint, alpha);
             let (vertices, indices) = if quad.translucent {
                 (
                     &mut self.translucent_vertices,
