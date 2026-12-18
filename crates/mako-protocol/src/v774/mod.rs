@@ -17,8 +17,8 @@ pub mod slot;
 
 pub use chat_sign::ChatKeys;
 pub use session::{
-    ConfiguredSession, ConnectOptions, GameProfile, PlayEvent, PlaySender, PlaySession, SessionIo,
-    SharedWriter, connect,
+    ConfigPackHandler, ConfiguredSession, ConnectOptions, GameProfile, PackHook, PackReplies,
+    PlayEvent, PlaySender, PlaySession, SessionIo, SharedWriter, connect,
 };
 
 use crate::codec::{read_var_int, write_var_int};

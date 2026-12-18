@@ -47,12 +47,70 @@ const MAX_BRAND_CHARS: usize = 256;
 const PLAY_READ_TIMEOUT: Duration = Duration::from_secs(35);
 const CHUNKS_PER_TICK: f32 = 10.0;
 
+/// Sends Resource Pack Response packets from any thread while the connection is in
+/// configuration state.
+#[derive(Clone)]
+pub struct PackReplies {
+    writer: SharedWriter,
+    codec: FrameCodec,
+}
+
+impl PackReplies {
+    /// Returns false once the connection is gone.
+    pub fn send(&self, uuid: u128, result: i32) -> bool {
+        status::send(
+            &mut self.writer.clone(),
+            &self.codec,
+            &serverbound::ResourcePackResponse { uuid, result },
+        )
+        .is_ok()
+    }
+}
+
+/// What the client does with server resource packs offered in configuration state. The
+/// server does not finish the configuration until the packs have a final status, so the
+/// connection keeps reading (keep-alives, pings) while a handler works in the background.
+pub trait ConfigPackHandler: Send + Sync {
+    /// A pack was offered. Answers go out through `replies`, possibly later and from another
+    /// thread.
+    fn push(&self, pack: clientbound::AddResourcePack, replies: PackReplies);
+    /// The server removed one pack, or all of them (`None`).
+    fn pop(&self, uuid: Option<u128>);
+}
+
+/// The configuration-state pack handler of a connection, if the caller has one.
+#[derive(Clone, Default)]
+pub struct PackHook(pub Option<Arc<dyn ConfigPackHandler>>);
+
+impl std::fmt::Debug for PackHook {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(if self.0.is_some() {
+            "PackHook(set)"
+        } else {
+            "PackHook(none)"
+        })
+    }
+}
+
+impl PartialEq for PackHook {
+    fn eq(&self, other: &Self) -> bool {
+        match (&self.0, &other.0) {
+            (None, None) => true,
+            (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+            _ => false,
+        }
+    }
+}
+
+impl Eq for PackHook {}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ConnectOptions {
     pub client_information: ClientInformation,
     pub brand: String,
     pub accept_code_of_conduct: bool,
     pub chat_keys: Option<ChatKeys>,
+    pub packs: PackHook,
 }
 
 impl Default for ConnectOptions {
@@ -63,6 +121,7 @@ impl Default for ConnectOptions {
             brand: "vanilla".into(),
             accept_code_of_conduct: false,
             chat_keys: None,
+            packs: PackHook::default(),
         }
     }
 }
@@ -1021,18 +1080,31 @@ fn configuration_loop(session: &mut ConfiguredSession, options: &ConnectOptions)
             }
             ConfigPacket::UpdateTags(t) => session.tags = t.registries,
             ConfigPacket::FeatureFlags(f) => session.feature_flags = f.features,
-            ConfigPacket::AddResourcePack(p) => {
-                status::send(
-                    &mut io.writer,
-                    &io.codec,
-                    &serverbound::ResourcePackResponse {
-                        uuid: p.uuid,
-                        result: RESOURCE_PACK_DECLINED,
+            ConfigPacket::AddResourcePack(p) => match &options.packs.0 {
+                Some(handler) => handler.push(
+                    p,
+                    PackReplies {
+                        writer: io.writer.clone(),
+                        codec: io.codec,
                     },
-                )?;
+                ),
+                None => {
+                    status::send(
+                        &mut io.writer,
+                        &io.codec,
+                        &serverbound::ResourcePackResponse {
+                            uuid: p.uuid,
+                            result: RESOURCE_PACK_DECLINED,
+                        },
+                    )?;
+                }
+            },
+            ConfigPacket::RemoveResourcePack(r) => {
+                if let Some(handler) = &options.packs.0 {
+                    handler.pop(r.uuid);
+                }
             }
-            ConfigPacket::RemoveResourcePack(_)
-            | ConfigPacket::StoreCookie(_)
+            ConfigPacket::StoreCookie(_)
             | ConfigPacket::ResetChat
             | ConfigPacket::ClearDialog
             | ConfigPacket::ShowDialog
