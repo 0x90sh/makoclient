@@ -44,6 +44,7 @@ const SETS: [&str; 22] = [
     "1.21.11-swim-more",
     "1.21.11-flow",
     "1.21.11-poses",
+    "1.21.11-eye",
     "1.21.11-climb",
     "1.21.11-stairs",
     "1.21.11-terrain",
@@ -525,6 +526,19 @@ fn compare_tick(
     bits32("yaw", player.yaw.to_bits(), "yaw")?;
     bits32("pitch", player.pitch.to_bits(), "pitch")?;
     bits32("eye_height", player.eye_height().to_bits(), "eye_height")?;
+    // The camera's eased eye height (recorded when the scenario sets "camera_eye").
+    if expected.get("camera_eye_height").is_some() {
+        bits32(
+            "camera_eye_height",
+            player.camera_eye_height().to_bits(),
+            "camera_eye_height",
+        )?;
+        bits32(
+            "camera_eye_height_old",
+            player.camera_eye_height_old().to_bits(),
+            "camera_eye_height_old",
+        )?;
+    }
     let flags = [
         ("on_ground", player.on_ground, "on_ground"),
         ("sprinting", player.sprinting, "sprinting"),
@@ -1459,6 +1473,13 @@ fn replay(path: &Path, set: &str) -> Result<Vec<String>> {
     let (initial, recorded) = ticks.split_first().ok_or("empty trace")?;
     let world = GridWorld::from_scenario(&scenario)?;
     let mut player = build_player(initial)?;
+    if let (Some(now), Some(old)) = (
+        initial.get("camera_eye_height"),
+        initial.get("camera_eye_height_old"),
+    ) {
+        // The camera may still be easing from the pose before the scenario started.
+        player.set_camera_eye(f32::from_bits(hex32(now)?), f32::from_bits(hex32(old)?));
+    }
     if scenario["creative"].as_bool().unwrap_or(false) {
         // The server's creative mode attribute modifiers: +0.5 block and +2 entity range.
         player.abilities.instabuild = true;
