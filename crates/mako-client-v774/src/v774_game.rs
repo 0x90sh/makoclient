@@ -2289,6 +2289,7 @@ impl Game {
             input.attack_indicator =
                 AttackIndicator::from_option(self.options.modern.int(Setting::AttackIndicator));
             input.left_handed = self.options.modern.int(Setting::MainHand) == 0;
+            input.mount_health = self.local.mount_health(&self.world);
             if input.attack_indicator == AttackIndicator::Crosshair
                 && input.grabbed
                 && input.attack_strength >= 1.0

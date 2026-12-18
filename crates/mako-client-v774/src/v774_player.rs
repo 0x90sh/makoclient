@@ -155,7 +155,7 @@ struct DigData {
     scale_attribute: Option<i32>,
     /// Network ids of `minecraft:movement_speed`, `jump_strength` and `step_height`, which the
     /// mounts the player steers move with.
-    mount_attributes: [Option<i32>; 3],
+    mount_attributes: [Option<i32>; 4],
     effects: ReportNames,
     /// Items worn in the chest slot that glide (`glider` and a chest `equippable`).
     gliders: FxHashSet<Box<str>>,
@@ -274,6 +274,7 @@ impl DigData {
             find("minecraft:movement_speed"),
             find("minecraft:jump_strength"),
             find("minecraft:step_height"),
+            find("minecraft:max_health"),
         ];
         Self {
             item_names,
@@ -751,7 +752,7 @@ impl LocalPlayer {
                 return None;
             }
         }
-        let [speed_id, jump_id, step_id] = self.dig_data.mount_attributes;
+        let [speed_id, jump_id, step_id, _] = self.dig_data.mount_attributes;
         let attribute = |id: Option<i32>| {
             id.and_then(|id| entity.attributes.get(&id))
                 .map(AttributeInstance::value)
@@ -866,16 +867,33 @@ impl LocalPlayer {
         self.riding.as_ref().map(|riding| riding.vehicle_id)
     }
 
-    /// The fill (0 to 1) of the jump bar while the player steers a horse or a camel, which
-    /// replaces the experience bar; `None` for any other ride.
-    pub fn jump_bar(&self) -> Option<f32> {
+    /// The fill (0 to 1) of the jump bar and whether the mount is resting from a dash, while
+    /// the player steers a horse or a camel (the bar replaces the experience bar); `None` for
+    /// any other ride.
+    pub fn jump_bar(&self) -> Option<(f32, bool)> {
         match &self.riding {
             Some(Riding {
                 kind: RideKind::Mount(ride),
                 ..
-            }) if ride.mount.kind.jumps() => Some(ride.charge.scale()),
+            }) if ride.mount.kind.jumps() => {
+                Some((ride.charge.scale(), ride.mount.dash_cooldown > 0))
+            }
             _ => None,
         }
+    }
+
+    /// The health and the most health of the living vehicle the player sits on, which the HUD
+    /// draws as hearts in place of the food bar. `None` when the server sent no health.
+    pub fn mount_health(&self, world: &World) -> Option<(f32, f32)> {
+        let entity = world.entities.get(self.vehicle_id()?)?;
+        let Some(EntityDataValue::Float(health)) = entity.metadata.get(&LIVING_HEALTH) else {
+            return None;
+        };
+        let max = entity
+            .attributes
+            .get(&self.dig_data.mount_attributes[3]?)?
+            .value();
+        Some((*health, max as f32))
     }
 
     #[cfg(test)]
@@ -3068,7 +3086,7 @@ mod tests {
         for _ in 0..3 {
             local.advance(TICK_SECONDS, held, &world(), &mut out);
         }
-        assert!(local.jump_bar().is_some_and(|bar| bar > 0.0));
+        assert!(local.jump_bar().is_some_and(|(bar, _)| bar > 0.0));
         out.clear();
         local.advance(TICK_SECONDS, Input::default(), &world(), &mut out);
         let kinds = kinds(&out);
