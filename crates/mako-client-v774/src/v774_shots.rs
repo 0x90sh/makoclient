@@ -98,6 +98,9 @@ pub struct Frame {
     pub open_inventory: bool,
     /// Left clicks at these GUI positions (the oracle's raw `ui.x`/`ui.y`, made absolute).
     pub clicks: Vec<(f32, f32)>,
+    /// Open the pause menu or one of its options pages (the oracle's `ui.open` of `pause`,
+    /// `options`, `chat_options`, `language`, `controls` or `keybinds`).
+    pub menu: Option<String>,
     /// The real client's jump bar fill while riding (the harness presses no keys).
     pub jump_scale: Option<f32>,
     /// The attack key is held (the oracle's `L` in a step's `keys`).
@@ -128,6 +131,7 @@ enum Screen {
 struct Timed {
     tick: u32,
     screen: Option<Screen>,
+    menu: Option<String>,
     click: Option<(f32, f32)>,
     commands: Vec<String>,
     /// Blocks the server sets at this tick (`server_block` events).
@@ -187,6 +191,9 @@ pub struct Shots {
     creative: bool,
     /// `harness_hardcore`: the oracle ran this scenario in a hardcore world.
     hardcore: bool,
+    /// `options.txt` lines for the scenario's `options` and `language` (the oracle sets them
+    /// through its options object).
+    options_text: String,
     /// Effects the last step's state put on the player, to remove the ones that ran out.
     effects_shown: Vec<i32>,
     /// Trades for the villager screen (`harness_offers`; the oracle gets them in its summon command).
@@ -346,6 +353,15 @@ impl Shots {
             if let Some(mode) = event["gamemode"].as_str() {
                 commands.push(format!("gamemode {mode}"));
             }
+            let menu = event["ui"]["open"]
+                .as_str()
+                .filter(|name| {
+                    matches!(
+                        *name,
+                        "pause" | "options" | "chat_options" | "language" | "controls" | "keybinds"
+                    )
+                })
+                .map(str::to_string);
             let click = (event["ui"]["mouse"].as_str() == Some("press"))
                 .then(|| Some((event["ui"]["x"].as_f64()?, event["ui"]["y"].as_f64()?)))
                 .flatten()
@@ -378,11 +394,13 @@ impl Shots {
                 || !blocks.is_empty()
                 || !screens.is_empty()
                 || screen.is_some()
+                || menu.is_some()
                 || click.is_some()
             {
                 events.push(Timed {
                     tick: event["tick"].as_u64().unwrap_or(0) as u32,
                     screen,
+                    menu,
                     click,
                     commands,
                     blocks,
@@ -464,6 +482,18 @@ impl Shots {
             inventory: items("inventory"),
             creative: json["creative"].as_bool().unwrap_or(false),
             hardcore: json["harness_hardcore"].as_bool().unwrap_or(false),
+            options_text: {
+                let mut text = String::new();
+                for (key, value) in json["options"].as_object().into_iter().flatten() {
+                    if let Some(number) = value.as_f64() {
+                        text.push_str(&format!("{key}:{number}\n"));
+                    }
+                }
+                if let Some(code) = json["language"].as_str() {
+                    text.push_str(&format!("lang:{code}\n"));
+                }
+                text
+            },
             effects_shown: Vec::new(),
             offers: json["harness_offers"]
                 .as_array()
@@ -510,6 +540,11 @@ impl Shots {
             player_name: String::new(),
             biome_cells: HashMap::new(),
         })
+    }
+
+    /// `options.txt` lines the scenario sets before the game starts.
+    pub fn options_text(&self) -> &str {
+        &self.options_text
     }
 
     pub fn dir(&self) -> &Path {
@@ -597,7 +632,7 @@ impl Shots {
             self.started = true;
             self.started_at = Some(now);
             self.step_end = self.steps.first().map_or(0, |s| s.ticks);
-            self.setup_events(entity_id, items, &mut frame.events);
+            self.setup_events(entity_id, (items, ctx.blocks), &mut frame.events);
             self.begin_pending = true;
         }
         let tick =
@@ -611,6 +646,9 @@ impl Shots {
             }
             self.next_event += 1;
             let screen = self.events[self.next_event - 1].screen.take();
+            if let Some(menu) = self.events[self.next_event - 1].menu.take() {
+                frame.menu = Some(menu);
+            }
             if let Some(click) = self.events[self.next_event - 1].click {
                 // The oracle's x and y are relative to the panel's corner; only the creative
                 // panel (195x136 in the 427x240 GUI) is clicked this way.
@@ -883,13 +921,19 @@ impl Shots {
     }
 
     /// The inventory, armour, food and the effects listed in the scenario itself.
-    fn setup_events(&mut self, entity_id: i32, items: &ItemRegistry, out: &mut Vec<PlayEvent>) {
+    fn setup_events(
+        &mut self,
+        entity_id: i32,
+        lookups: (&ItemRegistry, &BlockRegistry),
+        out: &mut Vec<PlayEvent>,
+    ) {
+        let items = lookups.0;
         // The oracle's player is in survival; our hosted world starts creative.
         out.push(PlayEvent::GameEvent(play_cb::GameEvent {
             reason: 3,
             value: if self.creative { 1.0 } else { 0.0 },
         }));
-        self.seat_on_mount(entity_id, items, out);
+        self.seat_on_mount(entity_id, lookups, out);
         // Digging needs the survival abilities too: the hosted creative player breaks at once.
         if !self.creative && self.steps.iter().any(|step| step.attack) {
             out.push(PlayEvent::Abilities(play_cb::PlayerAbilities {
@@ -1002,7 +1046,12 @@ impl Shots {
 
     /// The mob of the scenario's `mount`: spawned where the oracle puts it, saddled, with the
     /// player as its passenger, as a real server's packets would leave it.
-    fn seat_on_mount(&mut self, entity_id: i32, items: &ItemRegistry, out: &mut Vec<PlayEvent>) {
+    fn seat_on_mount(
+        &mut self,
+        entity_id: i32,
+        items: (&ItemRegistry, &BlockRegistry),
+        out: &mut Vec<PlayEvent>,
+    ) {
         let Some((name, at, saddled)) = self.mount.clone() else {
             return;
         };

@@ -306,6 +306,7 @@ impl Game {
             Ok(Some(mut shots)) => {
                 options.gui_scale = crate::v774_shots::GUI_SCALE;
                 options.fov = crate::v774_shots::FOV;
+                options.apply_lines(shots.options_text());
                 match MinecraftDir::locate()
                     .ok()
                     .and_then(|dir| dir.registries_report_path(VERSION_ID))
@@ -3238,6 +3239,9 @@ impl Game {
         if frame.open_inventory {
             self.open_inventory_screen();
         }
+        if let Some(menu) = frame.menu {
+            self.open_shot_menu(&menu);
+        }
         if self.inventory_open && (frame.open_inventory || !frame.clicks.is_empty()) {
             // Like the real client, the mouse starts in the middle of the window.
             let (width, height) = crate::v774_shots::WINDOW;
@@ -3581,6 +3585,16 @@ impl Game {
             closed: false,
             ..out
         });
+    }
+
+    /// The shot harness opens the pause menu or an options page, with the mouse in the middle of
+    /// the window as the real client leaves it.
+    #[cfg(feature = "dev")]
+    fn open_shot_menu(&mut self, menu: &str) {
+        self.open_pause();
+        self.pause.open_page_for_shot(menu, &self.options);
+        let (width, height) = crate::v774_shots::WINDOW;
+        self.cursor = (width as f32 / 2.0, height as f32 / 2.0);
     }
 
     fn open_pause(&mut self) {

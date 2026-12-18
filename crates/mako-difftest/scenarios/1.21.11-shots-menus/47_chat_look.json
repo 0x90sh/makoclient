@@ -29,7 +29,7 @@
  },
  "events": [
   {
-   "tick": 0,
+   "tick": 12,
    "commands": [
     "tellraw @a {\"text\": \"Chat line 1\"}",
     "tellraw @a {\"text\": \"Chat line 2\"}",
@@ -54,6 +54,11 @@
   }
  ],
  "steps": [
+  {
+   "ticks": 12,
+   "keys": "",
+   "screenshot": "base"
+  },
   {
    "ticks": 12,
    "keys": "",
