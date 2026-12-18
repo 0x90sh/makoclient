@@ -4,6 +4,7 @@
 
 mod armour;
 mod dropped;
+mod hanging;
 mod projectiles;
 
 use std::path::{Path, PathBuf};
@@ -31,7 +32,8 @@ use crate::skins::cache_dir;
 
 pub use armour::armour_textures;
 use dropped::{DroppedItems, ITEM_ENTITY, ItemLook, MAIN_HAND, OFF_HAND, stack_of};
-use mako_physics_v774::CollisionWorld;
+use hanging::{Hanging, Kind};
+use mako_physics_v774::{CollisionWorld, baby_metadata};
 use projectiles::{PROJECTILE_TEXTURES, Projectiles, thrown_item, thrown_matrix};
 
 pub const SKIN_RING_SLOTS: usize = 32;
@@ -44,6 +46,9 @@ const MAX_PARSED_SKINS: usize = 1024;
 /// Half the size of the box that culls a projectile: a trident's pole reaches
 /// 1.7 blocks behind its position.
 const PROJECTILE_CULL: f32 = 2.0;
+/// Half the size of the box that culls a painting, frame or orb: a 4 x 4
+/// painting reaches 2 blocks from its centre.
+const HANGING_CULL: f32 = 2.5;
 
 pub const ALEX_TEXTURE: &str = "assets/minecraft/textures/entity/player/slim/alex.png";
 
@@ -263,9 +268,14 @@ pub fn fire_slot(index: usize) -> u16 {
     shadow_slot() + 1 + index as u16
 }
 
-/// The texture cell of the round ground shadow, after the projectile textures.
-pub fn shadow_slot() -> u16 {
+/// The texture cell of the enchantment glint (64 x 64), after the projectile textures.
+pub fn glint_slot() -> u16 {
     projectile_start() + PROJECTILE_TEXTURES.len() as u16
+}
+
+/// The texture cell of the round ground shadow, after the glint.
+pub fn shadow_slot() -> u16 {
+    glint_slot() + 1
 }
 
 const SHADOW_SIZE: u32 = 16;
@@ -558,6 +568,7 @@ pub struct EntitiesV774Client {
     skins: SkinProperties,
     dropped: DroppedItems,
     projectiles: Projectiles,
+    hanging: Hanging,
     quads: Vec<mako_render::v774::MobQuad>,
     armour_quads: Vec<mako_render::v774::MobQuad>,
     part_mats: PartMats,
@@ -609,6 +620,7 @@ impl EntitiesV774Client {
     pub fn clear(&mut self) {
         self.motions.clear();
         self.projectiles.clear();
+        self.hanging.clear();
     }
 
     /// Flies the projectiles on the client between server updates, `dt`
@@ -621,6 +633,12 @@ impl EntitiesV774Client {
         local: (i32, [f64; 3]),
     ) {
         self.projectiles.advance(dt, world, blocks, local);
+    }
+
+    /// The places loyalty tridents started back since the last call, to play
+    /// the return sound.
+    pub fn drain_return_sounds(&mut self) -> std::vec::Drain<'_, [f64; 3]> {
+        self.projectiles.drain_return_sounds()
     }
 
     pub fn event(&mut self, id: i32, event: MotionEvent) {
@@ -664,6 +682,22 @@ impl EntitiesV774Client {
         self.dropped.drain_uploads()
     }
 
+    /// Loads what the paintings, item frames and orbs near `center` need;
+    /// `read` returns a file of the player's jar.
+    pub fn prepare_hanging(
+        &mut self,
+        world: &World,
+        center: [f64; 3],
+        range: f64,
+        read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
+    ) {
+        self.hanging.prepare(world, center, range, read);
+    }
+
+    pub fn drain_hanging_uploads(&mut self) -> std::vec::Drain<'_, (u16, Image)> {
+        self.hanging.drain_uploads()
+    }
+
     /// The texture cell and arm model of the local player's skin: the
     /// downloaded skin once it is ready, the default Steve or Alex until then.
     pub fn own_skin(&mut self, world: &World, uuid: u128) -> (u16, SkinModel) {
@@ -696,6 +730,37 @@ impl EntitiesV774Client {
             .unwrap_or(0)
     }
 
+    /// The flame layers of a burning entity, from its hitbox: a baby has its own, smaller one.
+    fn push_flames(
+        &mut self,
+        name: &str,
+        entity: &mako_world_v774::Entity,
+        position: Vec3,
+        camera: &Camera,
+        mesh: &mut EntityMeshV774,
+    ) {
+        let Some(size) = entity_size(name) else {
+            return;
+        };
+        let factor = if baby_metadata(name, entity) {
+            mako_world_v774::sizes::baby_hitbox_scale(name)
+        } else {
+            1.0
+        };
+        let forward = Vec3::new(-camera.yaw.sin(), 0.0, -camera.yaw.cos());
+        flame_quads(
+            position,
+            size.width * factor,
+            size.height * factor,
+            Vec3::new(-forward.z, 0.0, forward.x),
+            -forward,
+            &mut self.flame_quads,
+        );
+        for (index, quads) in self.flame_quads.iter().enumerate() {
+            mesh.push(quads, false, fire_slot(index), FLAME_TEX_SIZE, 1.0, false);
+        }
+    }
+
     pub fn fill(&mut self, scene: &EntityScene<'_>, mesh: &mut EntityMeshV774) {
         let world = scene.world;
         let camera = scene.camera;
@@ -715,13 +780,16 @@ impl EntitiesV774Client {
         let eye = camera.eye_offset();
         let margin = Vec3::new(CULL_HALF, 0.0, CULL_HALF);
         for entity in world.entities.iter() {
-            if entity.id == scene.local_id || entity.is_invisible() {
+            if entity.id == scene.local_id {
                 continue;
             }
             let Some(name) = world.entity_name(entity.id) else {
                 continue;
             };
             if let Some((kind, pose)) = self.projectiles.sample(entity.id) {
+                if entity.is_invisible() {
+                    continue;
+                }
                 let absolute = DVec3::from_array(pose.position);
                 let position = (absolute - origin).as_vec3();
                 if position.distance_squared(eye) > max_distance * max_distance
@@ -749,6 +817,51 @@ impl EntitiesV774Client {
                         brightness,
                         mesh,
                     );
+                }
+                continue;
+            }
+            if let Some(kind) = hanging::kind_of(name) {
+                let (absolute, age) = if kind == Kind::Orb {
+                    match self.motions.sample(entity.id) {
+                        Some(pose) => (DVec3::from_array(pose.position), pose.age),
+                        None => continue,
+                    }
+                } else {
+                    (DVec3::from_array(entity.position), 0.0)
+                };
+                let position = (absolute - origin).as_vec3();
+                let reach = HANGING_CULL;
+                if position.distance_squared(eye) > max_distance * max_distance
+                    || !frustum.intersects_aabb(
+                        position - Vec3::splat(reach),
+                        position + Vec3::splat(reach),
+                    )
+                {
+                    continue;
+                }
+                let brightness = Self::brightness(world, absolute.as_vec3());
+                match kind {
+                    Kind::Painting => self
+                        .hanging
+                        .draw_painting(world, entity, position, brightness, mesh),
+                    Kind::ItemFrame | Kind::GlowItemFrame => {
+                        let matrix = self.hanging.draw_frame(
+                            entity,
+                            kind == Kind::GlowItemFrame,
+                            position,
+                            brightness,
+                            mesh,
+                        );
+                        if let Some(item) = hanging::frame_stack(entity)
+                            .and_then(|stack| world.item_name(stack.item_id))
+                        {
+                            self.dropped.draw_sprite(item, matrix, brightness, mesh);
+                        }
+                    }
+                    Kind::Orb => {
+                        let axes = hanging::camera_axes(camera.forward());
+                        self.hanging.draw_orb(entity, position, age, axes, mesh);
+                    }
                 }
                 continue;
             }
@@ -780,6 +893,13 @@ impl EntitiesV774Client {
             } else {
                 Self::brightness(world, absolute.as_vec3())
             };
+            if entity.is_invisible() {
+                // Fire is not part of the model: an invisible burning entity still shows it.
+                if burning {
+                    self.push_flames(name, entity, position, camera, mesh);
+                }
+                continue;
+            }
             if is_item {
                 if let Some(stack) = stack_of(entity)
                     && let Some(item) = world.item_name(stack.item_id)
@@ -1029,19 +1149,8 @@ impl EntitiesV774Client {
                     false,
                 );
             }
-            if burning && let Some(size) = entity_size(name) {
-                let forward = Vec3::new(-camera.yaw.sin(), 0.0, -camera.yaw.cos());
-                flame_quads(
-                    position,
-                    size.width,
-                    size.height,
-                    Vec3::new(-forward.z, 0.0, forward.x),
-                    -forward,
-                    &mut self.flame_quads,
-                );
-                for (index, quads) in self.flame_quads.iter().enumerate() {
-                    mesh.push(quads, false, fire_slot(index), FLAME_TEX_SIZE, 1.0, false);
-                }
+            if burning {
+                self.push_flames(name, entity, position, camera, mesh);
             }
             // The main hand is the right arm (a left-handed main arm in the
             // player's Client Information is not read yet).
@@ -1237,6 +1346,71 @@ mod tests {
         client.set_flames(true);
         client.fill(&scene, &mut mesh);
         assert_eq!(mesh.quad_count(), zombie_quads + 1 + layers);
+    }
+
+    fn burning_zombie_quads(entries: Vec<(u8, EntityDataValue)>) -> (usize, usize) {
+        use mako_protocol::v774::metadata::EntityDataEntry;
+        use mako_protocol::v774::metadata::clientbound::SetEntityData;
+        let mut world = world_with_entities();
+        world.entities.apply_metadata(&SetEntityData {
+            entity_id: 1,
+            entries: entries
+                .into_iter()
+                .map(|(index, value)| EntityDataEntry { index, value })
+                .collect(),
+        });
+        let camera = Camera::new(Vec3::new(0.0, 64.0, 0.0), -std::f32::consts::FRAC_PI_2, 0.0);
+        let scene = EntityScene {
+            world: &world,
+            camera: &camera,
+            aspect: 16.0 / 9.0,
+            dt: 0.05,
+            local_id: 2,
+            render_distance: 8,
+            water: None,
+        };
+        let mut client = EntitiesV774Client::default();
+        client.set_flames(true);
+        let mut mesh = EntityMeshV774::default();
+        client.fill(&scene, &mut mesh);
+        (
+            mesh.quad_count(),
+            mob_model("minecraft:zombie").unwrap().quad_count(),
+        )
+    }
+
+    #[test]
+    fn an_invisible_burning_entity_shows_only_its_flames() {
+        let (quads, _) = burning_zombie_quads(vec![(0, EntityDataValue::Byte(0x21))]);
+        let size = entity_size("minecraft:zombie").unwrap();
+        assert_eq!(
+            quads,
+            mako_render::v774::layer_count(size.width, size.height)
+        );
+        let (quads, _) = burning_zombie_quads(vec![(0, EntityDataValue::Byte(0x20))]);
+        assert_eq!(quads, 0);
+    }
+
+    #[test]
+    fn a_baby_burns_with_the_flames_of_its_own_hitbox() {
+        let (adult, _) = burning_zombie_quads(vec![(0, EntityDataValue::Byte(0x01))]);
+        let (adult_unlit, _) = burning_zombie_quads(Vec::new());
+        let (baby, _) = burning_zombie_quads(vec![
+            (0, EntityDataValue::Byte(0x01)),
+            (16, EntityDataValue::Boolean(true)),
+        ]);
+        // Each against itself unlit: the flames are the only difference.
+        let (baby_unlit, _) = burning_zombie_quads(vec![(16, EntityDataValue::Boolean(true))]);
+        let size = entity_size("minecraft:zombie").unwrap();
+        let half = mako_world_v774::sizes::baby_hitbox_scale("minecraft:zombie");
+        assert_eq!(
+            adult - adult_unlit,
+            mako_render::v774::layer_count(size.width, size.height)
+        );
+        assert_eq!(
+            baby - baby_unlit,
+            mako_render::v774::layer_count(size.width * half, size.height * half)
+        );
     }
 
     fn strip(frames: u32, fill: u8) -> Image {
@@ -1507,6 +1681,17 @@ mod tests {
         assert_eq!(cells.len(), 4);
         assert_eq!(cells[0], armour::armour_start() + armour::ARMOUR_CELLS);
         assert!(usize::from(*cells.last().unwrap()) < usize::from(SHEET_SLOTS));
+    }
+
+    #[test]
+    fn the_glint_cell_follows_the_projectile_textures_and_the_shadow_follows_it() {
+        assert_eq!(
+            glint_slot(),
+            projectile_start() + projectiles::GLINT_CELL,
+            "draw_model finds the glint from the projectile start"
+        );
+        assert_eq!(shadow_slot(), glint_slot() + 1);
+        assert!(usize::from(fire_slot(1)) < usize::from(SHEET_SLOTS));
     }
 
     #[test]

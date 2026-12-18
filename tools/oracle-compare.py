@@ -58,6 +58,8 @@ REGIONS = {
     "creative panel": (232, 48, 390, 384),
     "trading panel": (150, 74, 552, 332),
     "lectern book": (180, 0, 494, 480),
+    "toast": (534, 0, 320, 64),
+    "dialog": (100, 0, 654, 480),
     # 1.8.9 world frames (854x480, GUI scale 2): the crosshair area, the world without the HUD
     # rows and toast, the sky band and the held hand.
     "crosshair box": (317, 130, 220, 220),
@@ -91,6 +93,11 @@ OBJECT_BOXES = {"oak logs x64": (150, 255, 85, 65), "diamond sword": (395, 255, 
                 "frames": (310, 165, 290, 40), "painting": (110, 30, 160, 140), "orbs": (300, 225, 300, 25)}
 for _m in ("a", "b"):
     ENTITY_BOXES[f"objects-{_m}"] = OBJECT_BOXES
+
+# The block entity scenario (16): chests, ender chest, shulker box and bed in the front row.
+ENTITY_BOXES["blockentities-a"] = {
+    "double chest": (0, 170, 235, 100), "ender chest": (285, 170, 100, 100), "trapped chest": (385, 170, 90, 100),
+    "shulker box": (530, 160, 150, 115), "bed": (680, 190, 174, 85), "back row": (100, 40, 640, 150)}
 
 # Which regions each frame is about; the others are printed too but marked as context.
 FOCUS = {
@@ -130,6 +137,12 @@ FOCUS.update({
     "screen_trading_level-level": ["trading panel"],
     "screen_items-items": ["inventory panel"],
     "screen_lectern-lectern": ["lectern book"],
+    "screen_dialog_notice-notice": ["dialog"],
+    "screen_dialog_inputs-inputs": ["dialog"],
+    "screen_dialog_confirm-confirm": ["dialog"],
+    "screen_toast-toast": ["toast"],
+    "screen_sign-sign": ["dialog"],
+    "screen_book-book": ["lectern book"],
 })
 for _m in ("a", "b"):
     FOCUS[f"players-{_m}"] = ["mobs"]

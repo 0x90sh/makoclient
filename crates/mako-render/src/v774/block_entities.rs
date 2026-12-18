@@ -42,13 +42,27 @@ pub fn texture_of(short_name: &str) -> Option<String> {
         "chest" => Some("entity/chest/normal".to_string()),
         "trapped_chest" => Some("entity/chest/trapped".to_string()),
         "ender_chest" => Some("entity/chest/ender".to_string()),
+        "shulker_box" => Some("entity/shulker/shulker".to_string()),
         name => {
+            if let Some(color) = name.strip_suffix("_shulker_box") {
+                return BED_COLORS
+                    .contains(&color)
+                    .then(|| format!("entity/shulker/shulker_{color}"));
+            }
             let color = name.strip_suffix("_bed")?;
             BED_COLORS
                 .contains(&color)
                 .then(|| format!("entity/bed/{color}"))
         }
     }
+}
+
+/// Which half of a double chest a chest block is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ChestPart {
+    Single,
+    Left,
+    Right,
 }
 
 pub const BED_COLORS: [&str; 16] = [
@@ -72,18 +86,39 @@ pub const BED_COLORS: [&str; 16] = [
 
 /// The shape of a block, `None` when it is drawn by its normal model.
 pub fn shape_of(short_name: &str, properties: &[(Box<str>, Box<str>)]) -> Option<Shape> {
-    let texture = texture_of(short_name)?;
+    let mut texture = texture_of(short_name)?;
     let property = |key: &str| {
         properties
             .iter()
             .find(|(name, _)| name.as_ref() == key)
             .map(|(_, value)| value.as_ref())
     };
+    if short_name.ends_with("shulker_box") {
+        let (quads, boxes) = shulker(property("facing").unwrap_or("up"));
+        return Some(Shape {
+            texture,
+            quads,
+            boxes,
+        });
+    }
     let turns = turns_of(property("facing").unwrap_or("south"));
+    let part = match property("type") {
+        Some("left") => ChestPart::Left,
+        Some("right") => ChestPart::Right,
+        _ => ChestPart::Single,
+    };
     let (mut quads, boxes) = if short_name.ends_with("_bed") {
         bed(property("part") == Some("head"))
     } else {
-        chest()
+        // Only the normal and trapped chests have double textures.
+        let double = short_name != "ender_chest" && part != ChestPart::Single;
+        let part = if double { part } else { ChestPart::Single };
+        match part {
+            ChestPart::Left => texture.push_str("_left"),
+            ChestPart::Right => texture.push_str("_right"),
+            ChestPart::Single => {}
+        }
+        chest(part)
     };
     for quad in &mut quads {
         *quad = turn(*quad, turns);
@@ -304,13 +339,108 @@ fn model_box(min: [f32; 3], u: f32, v: f32, w: f32, h: f32, d: f32) -> Vec<Shape
     ]
 }
 
-/// The single chest: a 14 by 10 by 14 body, a 14 by 5 by 14 lid resting on
-/// it and a latch on the front.
-fn chest() -> (Vec<ShapeQuad>, Vec<[[f32; 3]; 2]>) {
-    let mut quads = model_box([1.0, 0.0, 1.0], 0.0, 19.0, 14.0, 10.0, 14.0);
-    quads.extend(model_box([1.0, 9.0, 1.0], 0.0, 0.0, 14.0, 5.0, 14.0));
-    quads.extend(model_box([7.0, 7.0, 15.0], 0.0, 0.0, 2.0, 4.0, 1.0));
-    (quads, vec![[[1.0, 0.0, 1.0], [15.0, 14.0, 15.0]]])
+/// A model box as the game draws entity models (upside down): the strip's
+/// first square is the underside and the second the top, the reverse of
+/// [`model_box`].
+fn entity_box(min: [f32; 3], u: f32, v: f32, w: f32, h: f32, d: f32) -> Vec<ShapeQuad> {
+    let mut quads = model_box(min, u, v, w, h, d);
+    let (top, bottom) = (quads[0].uvs, quads[1].uvs);
+    quads[0].uvs = bottom;
+    quads[1].uvs = top;
+    quads
+}
+
+/// The chest: a body 10 high, a lid 5 high resting on it and a latch on the
+/// front. A double chest half is 15 wide with no side face where it joins
+/// its other half (the left half's east side, the right half's west side),
+/// and its texture lays the sides out mirrored, so the side faces swap
+/// their texture squares.
+fn chest(part: ChestPart) -> (Vec<ShapeQuad>, Vec<[[f32; 3]; 2]>) {
+    let (x, w, lock_x, lock_w) = match part {
+        ChestPart::Single => (1.0, 14.0, 7.0, 2.0),
+        ChestPart::Left => (1.0, 15.0, 15.0, 1.0),
+        ChestPart::Right => (0.0, 15.0, 0.0, 1.0),
+    };
+    let mut body = entity_box([x, 0.0, 1.0], 0.0, 19.0, w, 10.0, 14.0);
+    let mut lid = entity_box([x, 9.0, 1.0], 0.0, 0.0, w, 5.0, 14.0);
+    if part != ChestPart::Single {
+        // Faces run up, down, south, north, west, east: swap the side squares,
+        // then drop the joined side.
+        let joined = if part == ChestPart::Left { 5 } else { 4 };
+        for boxed in [&mut body, &mut lid] {
+            let (west, east) = (boxed[4].uvs, boxed[5].uvs);
+            boxed[4].uvs = east;
+            boxed[5].uvs = west;
+            boxed.remove(joined);
+        }
+    }
+    let mut quads = body;
+    quads.extend(lid);
+    quads.extend(entity_box([lock_x, 7.0, 15.0], 0.0, 0.0, lock_w, 4.0, 1.0));
+    (quads, vec![[[x, 0.0, 1.0], [x + w, 14.0, 15.0]]])
+}
+
+const SHULKER_BASE: f32 = 8.0;
+const SHULKER_LID: f32 = 12.0;
+
+/// A closed shulker box: a 16 wide base 8 high and a lid 12 high that
+/// reaches from 4 up to 16 (the box is a full block), turned so the lid is on
+/// the `facing` side (its texture is laid out right way up, unlike the
+/// chest's). The base boxes lie at v 28, the lid at v 0. Where the
+/// two overlap their sides are cut in notches that interlock, so both are
+/// drawn whole.
+fn shulker(facing: &str) -> (Vec<ShapeQuad>, Vec<[[f32; 3]; 2]>) {
+    let mut quads = model_box([0.0, 0.0, 0.0], 0.0, 28.0, 16.0, SHULKER_BASE, 16.0);
+    quads.extend(model_box(
+        [0.0, 16.0 - SHULKER_LID, 0.0],
+        0.0,
+        0.0,
+        16.0,
+        SHULKER_LID,
+        16.0,
+    ));
+    let turn_up = |p: [f32; 3]| -> [f32; 3] {
+        let (x, y, z) = (p[0] - 8.0, p[1] - 8.0, p[2] - 8.0);
+        let (x, y, z) = match facing {
+            "down" => (x, -y, -z),
+            "north" => (x, z, -y),
+            "south" => (x, -z, y),
+            "east" => (y, -x, z),
+            "west" => (-y, x, z),
+            _ => (x, y, z),
+        };
+        [x + 8.0, y + 8.0, z + 8.0]
+    };
+    let turn_dir = |d: u8| -> u8 {
+        match (facing, d) {
+            ("down", UP) => DOWN,
+            ("down", DOWN) => UP,
+            ("down", NORTH) => SOUTH,
+            ("down", SOUTH) => NORTH,
+            ("north", UP) => NORTH,
+            ("north", DOWN) => SOUTH,
+            ("north", NORTH) => DOWN,
+            ("north", SOUTH) => UP,
+            ("south", UP) => SOUTH,
+            ("south", DOWN) => NORTH,
+            ("south", NORTH) => UP,
+            ("south", SOUTH) => DOWN,
+            ("east", UP) => EAST,
+            ("east", DOWN) => WEST,
+            ("east", EAST) => DOWN,
+            ("east", WEST) => UP,
+            ("west", UP) => WEST,
+            ("west", DOWN) => EAST,
+            ("west", EAST) => UP,
+            ("west", WEST) => DOWN,
+            _ => d,
+        }
+    };
+    for quad in &mut quads {
+        quad.corners = quad.corners.map(turn_up);
+        quad.direction = turn_dir(quad.direction);
+    }
+    (quads, vec![[[0.0; 3], [16.0; 3]]])
 }
 
 const BED_LEG: f32 = 3.0;
@@ -569,5 +699,84 @@ mod tests {
             top.uvs.iter().map(|uv| uv[1]).fold(f32::MAX, f32::min),
             28.0
         );
+    }
+
+    #[test]
+    fn the_chest_lid_top_is_the_wood_square_not_the_dark_underside() {
+        let shape = shape_of("chest", &props(&[("facing", "south")])).unwrap();
+        let top = shape
+            .quads
+            .iter()
+            .find(|q| q.direction == UP && q.corners[0][1] == 14.0)
+            .unwrap();
+        // The lid strip holds the underside first (u 14 to 28), the top second.
+        assert_eq!(top.uvs[0][0].min(top.uvs[2][0]), 28.0);
+        assert_eq!(top.uvs[0][0].max(top.uvs[2][0]), 42.0);
+    }
+
+    #[test]
+    fn double_chest_halves_are_fifteen_wide_and_open_where_they_join() {
+        let left = shape_of("chest", &props(&[("facing", "south"), ("type", "left")])).unwrap();
+        assert_eq!(left.texture, "entity/chest/normal_left");
+        let (lo, hi) = bounds(&left.quads);
+        assert_eq!((lo[0], hi[0]), (1.0, 16.0));
+        assert!(
+            !left
+                .quads
+                .iter()
+                .any(|q| q.direction == EAST
+                    && q.corners.iter().all(|c| c[0] == 16.0 && c[2] < 15.5)),
+            "no east side on the left half (it joins there)"
+        );
+        let right = shape_of(
+            "trapped_chest",
+            &props(&[("facing", "south"), ("type", "right")]),
+        )
+        .unwrap();
+        assert_eq!(right.texture, "entity/chest/trapped_right");
+        let (lo, hi) = bounds(&right.quads);
+        assert_eq!((lo[0], hi[0]), (0.0, 15.0));
+        assert_eq!(right.boxes, vec![[[0.0, 0.0, 1.0], [15.0, 14.0, 15.0]]]);
+        assert_eq!(left.quads.len(), 5 + 5 + 6);
+        let single = shape_of("ender_chest", &props(&[("type", "left")])).unwrap();
+        assert_eq!(
+            single.texture, "entity/chest/ender",
+            "no double ender chests"
+        );
+    }
+
+    #[test]
+    fn shulker_boxes_fill_the_block_and_turn_their_lid_to_the_facing() {
+        assert_eq!(
+            texture_of("purple_shulker_box").as_deref(),
+            Some("entity/shulker/shulker_purple")
+        );
+        assert_eq!(
+            texture_of("shulker_box").as_deref(),
+            Some("entity/shulker/shulker")
+        );
+        for (facing, axis, high) in [
+            ("up", 1, true),
+            ("down", 1, false),
+            ("north", 2, false),
+            ("south", 2, true),
+            ("east", 0, true),
+            ("west", 0, false),
+        ] {
+            let shape = shape_of("red_shulker_box", &props(&[("facing", facing)])).unwrap();
+            let (lo, hi) = bounds(&shape.quads);
+            assert_eq!((lo, hi), ([0.0; 3], [16.0; 3]), "{facing}");
+            // The lid is the 12 high box: its far face is the one on the block's edge.
+            let edge = if high { 16.0 } else { 0.0 };
+            let lid_top = shape.quads.iter().any(|q| {
+                q.corners.iter().all(|c| c[axis] == edge) && q.uvs.iter().all(|uv| uv[1] <= 16.0)
+            });
+            assert!(lid_top, "{facing}");
+            for uv in shape.quads.iter().flat_map(|q| q.uvs) {
+                assert!(
+                    (0.0..=TEXTURE_SIZE).contains(&uv[0]) && (0.0..=TEXTURE_SIZE).contains(&uv[1])
+                );
+            }
+        }
     }
 }

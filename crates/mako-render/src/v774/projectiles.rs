@@ -3,7 +3,7 @@
 //! The shapes come from the box-UV layout of the textures in the player's
 //! jar (`textures/entity/projectiles/arrow.png` and
 //! `textures/entity/trident.png`, both 32 x 32), read as data:
-//! - Arrow: the shaft strip is 32 x 5 at (0, 0), a 16 x 5 plane whose back
+//! - Arrow (turned 45 degrees about its shaft): the shaft strip is 32 x 5 at (0, 0), a 16 x 5 plane whose back
 //!   side is the mirrored right half; the end strip at (0, 5) holds two
 //!   5 x 5 squares, both sides of the fletching cap. The 1.8.9 arrow (same
 //!   shaft and cap sizes) is drawn 0.05625 blocks per texel, checked side by
@@ -89,8 +89,12 @@ fn plane(out: &mut Vec<MobQuad>, m: Mat4, corners: [Vec3; 4], front: [f32; 4], b
 /// along `rotation` ([`flight_rotation`]). Clears `out` first.
 pub fn arrow_quads(position: Vec3, rotation: Mat4, out: &mut Vec<MobQuad>) {
     out.clear();
-    let m =
-        Mat4::from_translation(position) * rotation * Mat4::from_scale(Vec3::splat(ARROW_SCALE));
+    // The fletching planes are turned 45 degrees about the shaft, so a
+    // level arrow seen end-on shows an X, not a + (real client, scenario 15).
+    let m = Mat4::from_translation(position)
+        * rotation
+        * Mat4::from_rotation_z(std::f32::consts::FRAC_PI_4)
+        * Mat4::from_scale(Vec3::splat(ARROW_SCALE));
     let (front, back) = (ARROW_FRONT, ARROW_FRONT - ARROW_LENGTH);
     let w = ARROW_HALF_WIDTH;
     // u runs from the fletching (0) to the head (16); the back side's
@@ -191,6 +195,18 @@ mod tests {
         for pair in quads.chunks(2) {
             assert!((pair[0].normal + pair[1].normal).length() < 1e-5);
             assert!(pair[0].normal.length() > 0.99);
+        }
+    }
+
+    #[test]
+    fn the_fletching_planes_are_turned_a_diagonal_about_the_shaft() {
+        let mut quads = Vec::new();
+        arrow_quads(Vec3::ZERO, Mat4::IDENTITY, &mut quads);
+        // Seen end-on, a level arrow draws an X: no plane lies along X or Y.
+        for quad in &quads[..4] {
+            let h = std::f32::consts::FRAC_1_SQRT_2;
+            assert!((quad.normal.x.abs() - h).abs() < 1e-5, "{quad:?}");
+            assert!((quad.normal.y.abs() - h).abs() < 1e-5, "{quad:?}");
         }
     }
 

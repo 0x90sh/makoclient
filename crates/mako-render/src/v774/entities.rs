@@ -42,18 +42,35 @@ pub fn sheet_uv(slot: u16, tex_size: [u32; 2], uv: [f32; 2]) -> [f32; 2] {
     ]
 }
 
-fn vertex_color(normal: Vec3, brightness: f32, hurt: bool, tint: [f32; 3]) -> [f32; 4] {
+fn vertex_color(normal: Vec3, brightness: f32, hurt: bool, tint: [f32; 3], alpha: f32) -> [f32; 4] {
     let shade = entity_shade(normal) * brightness;
     let gb = if hurt { HURT_TINT_GB } else { 1.0 };
     [
         shade * tint[0],
         shade * gb * tint[1],
         shade * gb * tint[2],
-        1.0,
+        alpha,
     ]
 }
 
 const HURT_TINT_GB: f32 = 0.7;
+
+/// Glint tiles per block of model space, the same as the 1.8.9 pass (`entities.rs`).
+const GLINT_SCALE: f32 = 1.0;
+/// Seconds per tile of the two glint layers; the second runs the other way.
+const GLINT_LAYER_PERIODS: [f32; 2] = [3.0, -4.873];
+/// Angles of the two glint layers in degrees.
+const GLINT_LAYER_ANGLES: [f32; 2] = [30.0, -60.0];
+/// Side of the glint texture, which fills a sheet cell's corner.
+pub const GLINT_TEX_SIZE: u32 = 64;
+
+/// The scroll of the two glint layers in tiles at `seconds`: first layer in `x, y`, second in
+/// `z, w`, wrapped to one tile.
+pub fn glint_scroll(seconds: f32) -> [f32; 4] {
+    let t = if seconds.is_finite() { seconds } else { 0.0 };
+    let [a, b] = GLINT_LAYER_PERIODS.map(|period| (t / period).rem_euclid(1.0));
+    [a, 0.0, b, 0.0]
+}
 
 #[derive(Debug, Default)]
 pub struct EntityMeshV774 {
@@ -61,6 +78,8 @@ pub struct EntityMeshV774 {
     indices: Vec<u32>,
     translucent_vertices: Vec<EntityVertex>,
     translucent_indices: Vec<u32>,
+    glint_vertices: Vec<EntityVertex>,
+    glint_indices: Vec<u32>,
     origin: IVec3,
 }
 
@@ -80,10 +99,59 @@ impl EntityMeshV774 {
         self.indices.clear();
         self.translucent_vertices.clear();
         self.translucent_indices.clear();
+        self.glint_vertices.clear();
+        self.glint_indices.clear();
     }
 
     pub fn is_empty(&self) -> bool {
-        self.indices.is_empty() && self.translucent_indices.is_empty()
+        self.indices.is_empty()
+            && self.translucent_indices.is_empty()
+            && self.glint_indices.is_empty()
+    }
+
+    /// Lays the enchantment glint over `quads` (already pushed): two layers of the glint texture
+    /// in sheet cell `slot` at 30 and -60 degrees, scrolled by `scroll` ([`glint_scroll`]), added
+    /// onto what is behind them. `local` turns a corner into model space, so the glint stays on
+    /// the model as it turns.
+    pub fn push_glint(
+        &mut self,
+        quads: &[MobQuad],
+        local: impl Fn(Vec3) -> Vec3,
+        slot: u16,
+        scroll: [f32; 4],
+    ) {
+        let [ox, oy] = cell_origin(slot);
+        let origin = [ox as f32 / SHEET_SIZE as f32, oy as f32 / SHEET_SIZE as f32];
+        for layer in 0..2 {
+            let (sin, cos) = GLINT_LAYER_ANGLES[layer].to_radians().sin_cos();
+            let shift = [scroll[layer * 2], scroll[layer * 2 + 1]];
+            for quad in quads {
+                if quad.overlay || !quad.corners.iter().all(|c| c.is_finite()) {
+                    continue;
+                }
+                let base = self.glint_vertices.len() as u32;
+                for corner in quad.corners {
+                    let l = local(corner);
+                    // The same mapping as the 1.8.9 glint: a front face maps like the
+                    // inventory icon, z shears in so side faces never collapse to a line.
+                    let u = (l.x + l.z) * GLINT_SCALE;
+                    let v = (l.z * 0.5 - l.y) * GLINT_SCALE;
+                    self.glint_vertices.push(EntityVertex {
+                        pos: corner.to_array(),
+                        uv: [cos * u - sin * v + shift[0], sin * u + cos * v + shift[1]],
+                        color: [origin[0], origin[1], 0.0, 1.0],
+                    });
+                }
+                self.glint_indices.extend_from_slice(&[
+                    base,
+                    base + 3,
+                    base + 2,
+                    base,
+                    base + 2,
+                    base + 1,
+                ]);
+            }
+        }
     }
 
     pub fn quad_count(&self) -> usize {
@@ -114,11 +182,28 @@ impl EntityMeshV774 {
         hurt: bool,
         tint: [f32; 3],
     ) {
+        self.push_alpha(quads, overlay, slot, tex_size, brightness, hurt, tint, 1.0);
+    }
+
+    /// Like [`Self::push_tinted`], with the vertex alpha `alpha` (the
+    /// experience orb is drawn half see-through).
+    #[allow(clippy::too_many_arguments)]
+    pub fn push_alpha(
+        &mut self,
+        quads: &[MobQuad],
+        overlay: bool,
+        slot: u16,
+        tex_size: [u32; 2],
+        brightness: f32,
+        hurt: bool,
+        tint: [f32; 3],
+        alpha: f32,
+    ) {
         for quad in quads {
             if quad.overlay != overlay || !quad.corners.iter().all(|c| c.is_finite()) {
                 continue;
             }
-            let color = vertex_color(quad.normal, brightness, hurt, tint);
+            let color = vertex_color(quad.normal, brightness, hurt, tint, alpha);
             let (vertices, indices) = if quad.translucent {
                 (
                     &mut self.translucent_vertices,
@@ -198,6 +283,8 @@ pub struct EntitiesV774 {
     fog: wgpu::Buffer,
     world: Batch,
     translucent: Batch,
+    glint: Batch,
+    glint_pipeline: wgpu::RenderPipeline,
     hand: Batch,
 }
 
@@ -312,7 +399,10 @@ impl EntitiesV774 {
             immediate_size: 0,
         });
         let shader = device.create_shader_module(wgpu::include_wgsl!("entities.wgsl"));
-        let pipeline = |cull_mode: Option<wgpu::Face>, depth_write: bool| {
+        let pipeline = |cull_mode: Option<wgpu::Face>,
+                        depth_write: bool,
+                        fragment: &'static str,
+                        blend: wgpu::BlendState| {
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some("v774 entities"),
                 layout: Some(&pipeline_layout),
@@ -342,11 +432,11 @@ impl EntitiesV774 {
                 multisample: Default::default(),
                 fragment: Some(wgpu::FragmentState {
                     module: &shader,
-                    entry_point: Some("fs_main"),
+                    entry_point: Some(fragment),
                     compilation_options: Default::default(),
                     targets: &[Some(wgpu::ColorTargetState {
                         format: color_format,
-                        blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                        blend: Some(blend),
                         write_mask: wgpu::ColorWrites::ALL,
                     })],
                 }),
@@ -354,10 +444,26 @@ impl EntitiesV774 {
                 cache: None,
             })
         };
+        let alpha = wgpu::BlendState::ALPHA_BLENDING;
+        let add = wgpu::BlendComponent {
+            src_factor: wgpu::BlendFactor::One,
+            dst_factor: wgpu::BlendFactor::One,
+            operation: wgpu::BlendOperation::Add,
+        };
         Self {
-            pipeline: pipeline(None, true),
-            translucent_pipeline: pipeline(Some(wgpu::Face::Back), false),
-            hand_pipeline: pipeline(None, true),
+            pipeline: pipeline(None, true, "fs_main", alpha),
+            translucent_pipeline: pipeline(Some(wgpu::Face::Back), false, "fs_main", alpha),
+            hand_pipeline: pipeline(None, true, "fs_main", alpha),
+            glint_pipeline: pipeline(
+                None,
+                false,
+                "fs_glint",
+                wgpu::BlendState {
+                    color: add,
+                    alpha: add,
+                },
+            ),
+            glint: Batch::EMPTY,
             sheet,
             bind_group,
             hand_bind_group,
@@ -420,6 +526,7 @@ impl EntitiesV774 {
     ) {
         self.world = Batch::EMPTY;
         self.translucent = Batch::EMPTY;
+        self.glint = Batch::EMPTY;
         if mesh.is_empty() {
             return;
         }
@@ -431,6 +538,8 @@ impl EntitiesV774 {
         self.world.prepare(arena, &mesh.vertices, &mesh.indices);
         self.translucent
             .prepare(arena, &mesh.translucent_vertices, &mesh.translucent_indices);
+        self.glint
+            .prepare(arena, &mesh.glint_vertices, &mesh.glint_indices);
     }
 
     /// Prepares the first-person hand. Its vertices are in view space, so
@@ -455,7 +564,10 @@ impl EntitiesV774 {
     }
 
     pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>) {
-        if self.world.index_count == 0 && self.translucent.index_count == 0 {
+        if self.world.index_count == 0
+            && self.translucent.index_count == 0
+            && self.glint.index_count == 0
+        {
             return;
         }
         pass.set_bind_group(0, &self.bind_group, &[]);
@@ -466,6 +578,10 @@ impl EntitiesV774 {
         if self.translucent.index_count > 0 {
             pass.set_pipeline(&self.translucent_pipeline);
             self.translucent.draw(pass);
+        }
+        if self.glint.index_count > 0 {
+            pass.set_pipeline(&self.glint_pipeline);
+            self.glint.draw(pass);
         }
     }
 
@@ -482,6 +598,48 @@ impl EntitiesV774 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn quad(z: f32) -> MobQuad {
+        MobQuad {
+            corners: [
+                Vec3::new(0.0, 0.0, z),
+                Vec3::new(1.0, 0.0, z),
+                Vec3::new(1.0, 1.0, z),
+                Vec3::new(0.0, 1.0, z),
+            ],
+            uvs: [[0.0; 2]; 4],
+            normal: Vec3::Z,
+            part: "test",
+            overlay: false,
+            translucent: false,
+        }
+    }
+
+    #[test]
+    fn glint_lays_two_layers_on_the_quads_and_skips_bad_corners() {
+        let mut mesh = EntityMeshV774::default();
+        let mut bad = quad(0.0);
+        bad.corners[2] = Vec3::NAN;
+        mesh.push_glint(&[quad(0.0), bad], |c| c, 7, glint_scroll(1.5));
+        // One good quad, two layers: eight vertices and twelve indices.
+        assert_eq!(mesh.glint_vertices.len(), 8);
+        assert_eq!(mesh.glint_indices.len(), 12);
+        assert!(!mesh.is_empty());
+        let [ox, oy] = cell_origin(7);
+        let v = mesh.glint_vertices[0];
+        assert_eq!(v.color[..2], [ox as f32 / 2048.0, oy as f32 / 2048.0]);
+        mesh.clear();
+        assert!(mesh.is_empty());
+    }
+
+    #[test]
+    fn glint_scroll_wraps_and_survives_a_bad_clock() {
+        for seconds in [0.0, 1.5, 1e6, f32::NAN, f32::INFINITY, -3.0] {
+            let s = glint_scroll(seconds);
+            assert!(s.iter().all(|v| (0.0..1.0).contains(v)), "{seconds}: {s:?}");
+        }
+        assert_eq!(glint_scroll(0.0), [0.0; 4]);
+    }
 
     fn noop_device() -> (wgpu::Device, wgpu::Queue) {
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
@@ -550,8 +708,8 @@ mod tests {
     #[test]
     fn hurt_tint_keeps_red_and_dims_green_blue() {
         let normal = Vec3::Y;
-        let plain = vertex_color(normal, 1.0, false, [1.0; 3]);
-        let hurt = vertex_color(normal, 1.0, true, [1.0; 3]);
+        let plain = vertex_color(normal, 1.0, false, [1.0; 3], 1.0);
+        let hurt = vertex_color(normal, 1.0, true, [1.0; 3], 1.0);
         assert_eq!(plain[0], plain[1]);
         assert_eq!(hurt[0], plain[0]);
         assert!(hurt[1] < plain[1] && hurt[2] < plain[2]);
@@ -559,8 +717,8 @@ mod tests {
 
     #[test]
     fn a_tint_multiplies_each_channel() {
-        let plain = vertex_color(Vec3::Y, 1.0, false, [1.0; 3]);
-        let dyed = vertex_color(Vec3::Y, 1.0, false, [0.5, 0.25, 1.0]);
+        let plain = vertex_color(Vec3::Y, 1.0, false, [1.0; 3], 1.0);
+        let dyed = vertex_color(Vec3::Y, 1.0, false, [0.5, 0.25, 1.0], 1.0);
         assert_eq!(dyed, [plain[0] * 0.5, plain[1] * 0.25, plain[2], 1.0]);
     }
 

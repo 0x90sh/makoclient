@@ -39,6 +39,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use serde_json::Value;
 
 use crate::v774_bob::{BobTick, ViewBob};
+use crate::v774_hand_motion::{HandFrame, HandMotion, HandTick};
 use crate::v774_item_use::{self, HeldUse};
 
 const TICK_US: u32 = 50_000;
@@ -429,6 +430,9 @@ pub struct LocalPlayer {
     riding: Option<Riding>,
     on_fire: bool,
     view_bob: ViewBob,
+    hand_motion: HandMotion,
+    /// Paddling a boat this tick: both hands lowered.
+    hands_busy: bool,
     steps: StepTracker,
     motion_scratch: Vec<MotionKind>,
     motion_sounds: Vec<MotionSound>,
@@ -749,6 +753,8 @@ impl LocalPlayer {
             riding: None,
             on_fire: false,
             view_bob: ViewBob::default(),
+            hand_motion: HandMotion::default(),
+            hands_busy: false,
             steps: StepTracker::new(),
             motion_scratch: Vec::new(),
             motion_sounds: Vec::new(),
@@ -1017,6 +1023,12 @@ impl LocalPlayer {
     /// The view bob for this frame, before the View Bobbing option applies.
     pub fn bobbing(&self) -> Bobbing {
         self.view_bob.sample(self.tick_fraction())
+    }
+
+    /// The first-person hand for this frame: equip height, sway and the item that is drawn.
+    pub fn hand_frame(&self) -> HandFrame<'_> {
+        self.hand_motion
+            .main_frame(self.tick_fraction(), self.player.yaw, self.player.pitch)
     }
 
     /// Whether the fire overlay covers the view: the server says the player burns and the
@@ -1704,6 +1716,7 @@ impl LocalPlayer {
     /// the next hand try. A miss skips empty hands entirely (`miss_empty` /
     /// `offhand_miss_stone`).
     fn use_item(&mut self, world: &impl CollisionWorld, out: &mut Vec<Outgoing>, in_tick: bool) {
+        self.hand_motion.allow_shrink();
         let hit = self.crosshair_hit(world);
         let (yaw, pitch) = (self.player.yaw, self.player.pitch);
         if let Some(target) = self.entity_to_use(world, hit.as_ref()) {
@@ -1739,6 +1752,7 @@ impl LocalPlayer {
                     HitUseResult::Swing => {
                         out.push(Outgoing::Interact(self.interactor.swing_in(hand)));
                         if let Some((state, at)) = self.placed.take() {
+                            self.hand_motion.used(offhand);
                             // The real client puts the block in its world right away, so
                             // a sneaking bridger stands on it the same tick. Only plain full
                             // cubes are predicted: a block whose shape depends on the placement
@@ -1781,7 +1795,15 @@ impl LocalPlayer {
             out.push(Outgoing::Interact(
                 self.interactor.use_item_in(hand, yaw, pitch),
             ));
+            if world.dig_world().is_some_and(|view| {
+                self.dig_data
+                    .item_name(stack.item_id, &view.world.registries)
+                    .is_some_and(v774_item_use::is_thrown)
+            }) {
+                self.hand_motion.used(offhand);
+            }
             if held.action == UseAction::Rocket && self.player.fall_flying {
+                self.hand_motion.used(offhand);
                 out.push(Outgoing::Interact(self.interactor.swing_in(hand)));
             }
             if held.action.starts(context) && !self.cooling_down(stack, world) {
@@ -1899,6 +1921,7 @@ impl LocalPlayer {
     }
 
     fn start_use(&mut self, offhand: bool) {
+        self.hand_motion.used(offhand);
         self.using_offhand = offhand;
         let held = self.active_use();
         self.item_user
@@ -2016,6 +2039,7 @@ impl LocalPlayer {
             }
         }
         if self.item_user.is_using() {
+            self.hand_motion.allow_shrink();
             let held = self.active_use();
             if matches!(held.action, UseAction::Consume { .. })
                 && v774_motion_sounds::consume_due(held.consume_ticks, held_ticks)
@@ -2057,6 +2081,7 @@ impl LocalPlayer {
         if self.riding.is_some() {
             self.ride_tick(input, world, moving, out);
         } else {
+            self.hands_busy = false;
             self.walk_tick(input, world, moving, out);
         }
         let [x, _, z] = self.player.position;
@@ -2085,8 +2110,10 @@ impl LocalPlayer {
         let Some(riding) = &mut self.riding else {
             return;
         };
+        self.hands_busy = false;
         let (tick, vehicle_move) = match &mut riding.kind {
             RideKind::Boat(boat) => {
+                self.hands_busy = input.forward || input.backward || input.left || input.right;
                 out.push(Outgoing::SteerBoat(boat.tick(moving)));
                 let seat = boat.rider_position();
                 let tick = self
@@ -2117,6 +2144,16 @@ impl LocalPlayer {
         self.track_held_item(world);
         self.interactor
             .set_attack_speed(self.player.attributes.attack_speed);
+        self.hand_motion.tick(HandTick {
+            yaw: self.player.yaw,
+            pitch: self.player.pitch,
+            main: &self.held,
+            off: &self.offhand,
+            attack_speed: self.player.attributes.attack_speed as f32,
+            hands_busy: self.hands_busy,
+            attacks: self.interactor.attacks(),
+            selected: self.selected_slot(),
+        });
     }
 
     fn walk_tick(

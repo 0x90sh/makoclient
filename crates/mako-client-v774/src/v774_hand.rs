@@ -52,6 +52,10 @@ pub struct HandScene<'a> {
     pub yaw: f32,
     pub pitch: f32,
     pub bobbing: Bobbing,
+    /// How far the hand is lowered by the equip dip, 0 to 1.
+    pub lowered: f32,
+    /// View angle minus lagging angle in degrees: pitch, yaw.
+    pub sway: [f32; 2],
 }
 
 /// A texture the renderer has to write into the entity sheet.
@@ -93,6 +97,8 @@ impl Hand {
             swing: self.swing.progress(),
             pitch: scene.pitch,
             bobbing: scene.bobbing,
+            lowered: scene.lowered,
+            sway: scene.sway,
             ..HandPose::default()
         };
         let light = pose.light(scene.yaw);
@@ -181,6 +187,8 @@ mod tests {
             yaw: 0.0,
             pitch: 0.0,
             bobbing: Bobbing::default(),
+            lowered: 0.0,
+            sway: [0.0; 2],
         }
     }
 

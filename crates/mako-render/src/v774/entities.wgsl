@@ -58,3 +58,16 @@ fn fs_main(v: VertexOut) -> @location(0) vec4<f32> {
     let f = fog_factor(length(v.rel));
     return vec4<f32>(mix(shaded, fog.color_end.rgb, f), texel.a * v.color.a);
 }
+
+// The enchantment glint: v.uv holds glint tiles (turned and scrolled on the CPU), v.color.xy the
+// sheet position of the glint texture. Two layers are added onto what is behind them.
+const GLINT_TILE: f32 = 64.0 / 2048.0;
+const GLINT_TINT: vec3<f32> = vec3<f32>(0.5, 0.25, 0.8);
+
+@fragment
+fn fs_glint(v: VertexOut) -> @location(0) vec4<f32> {
+    let texel = textureSampleLevel(sheet, sheet_sampler, v.color.xy + fract(v.uv) * GLINT_TILE, 0.0);
+    let c = texel.rgb * GLINT_TINT;
+    let f = fog_factor(length(v.rel));
+    return vec4<f32>(c * c * (1.0 - f), 1.0);
+}

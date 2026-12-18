@@ -18,8 +18,9 @@ use mako_protocol::v774::nbt::Nbt;
 use mako_protocol::v774::play::BlockPos;
 use mako_protocol::v774::play::clientbound::SyncPosition;
 use mako_protocol::v774::play::serverbound::PickItemFromBlock;
-use mako_protocol::v774::slot::Slot;
+use mako_protocol::v774::screens::DialogRef;
 use mako_protocol::v774::slot::serverbound::SetCreativeModeSlot;
+use mako_protocol::v774::slot::{DataComponent, Slot};
 use mako_protocol::v774::{ConnectOptions, PlayEvent, PlaySender, PlaySession};
 use mako_render::first_person::Bobbing;
 use mako_render::screen_overlay::{FIRE_ALPHA, FireView, OverlayView};
@@ -73,6 +74,11 @@ use crate::v774_settings::{self, ModernBind, Setting};
 use crate::v774_sounds::Sounds;
 use crate::v774_weather::Weather;
 use crate::v774_worlds::{WorldAction, WorldScreen};
+
+/// A loyalty trident starting back plays this sound at volume 10, on the client
+/// (wiki sound name; volume 10 as in the task brief, not measured: sounds are not in the trace).
+const TRIDENT_RETURN_SOUND: &str = "item.trident.return";
+const TRIDENT_RETURN_VOLUME: f32 = 10.0;
 
 mod dirty;
 mod entities;
@@ -204,6 +210,8 @@ pub struct Game {
     creative: Option<Creative>,
     containers: ContainerScreen,
     recipe_book: RecipeBookUi,
+    server_screens: crate::v774_server_screens::ServerScreens,
+    advancements: crate::v774_advancements::Advancements,
     sounds: Sounds,
     chime: Chime,
     level_events: LevelEvents,
@@ -379,6 +387,8 @@ impl Game {
             creative: None,
             containers: ContainerScreen::new(),
             recipe_book: RecipeBookUi::new(),
+            server_screens: crate::v774_server_screens::ServerScreens::new(),
+            advancements: crate::v774_advancements::Advancements::default(),
             sounds: Sounds::start(),
             chime: Chime::default(),
             level_events: LevelEvents::new(particle_seed()),
@@ -506,6 +516,12 @@ pub fn load_assets() -> Result<Assets> {
         } else {
             log::warn!("missing projectile texture {path}");
         }
+    }
+    if let Some(image) = jar.glint_texture() {
+        let size = mako_render::v774::GLINT_TEX_SIZE;
+        entity_textures.push((entities::glint_slot(), [size, size], image.rgba));
+    } else {
+        log::warn!("missing enchantment glint texture; enchanted tridents show no glint");
     }
     for (slot, path) in entities::armour_textures() {
         let [w, h] = mako_render::v774::ARMOUR_TEX_SIZE;
@@ -1567,6 +1583,71 @@ impl Game {
                     self.particles.destroy(at, texture);
                 }
             }
+            PlayEvent::BlockEntity(packet) => {
+                self.world.set_block_entity(&packet);
+            }
+            PlayEvent::OpenSignEditor(packet) => {
+                let data = self
+                    .world
+                    .block_entity(packet.pos.x, packet.pos.y, packet.pos.z)
+                    .and_then(|entry| entry.data.as_ref());
+                let text = crate::v774_server_screens::sign_text(data, packet.front);
+                self.server_screens
+                    .open_sign(packet.pos, packet.front, text, Instant::now());
+                self.screen_opened();
+            }
+            PlayEvent::OpenBook(packet) => {
+                let held = if packet.hand == 1 {
+                    self.world.inventory.player_slots.get(45)
+                } else {
+                    Some(self.world.inventory.held_item())
+                };
+                let pages: Option<Vec<Nbt>> = held.and_then(|slot| {
+                    slot.added.iter().find_map(|c| match c {
+                        DataComponent::WrittenBookContent(book) => Some(
+                            book.pages
+                                .iter()
+                                .map(|p| p.filtered.clone().unwrap_or_else(|| p.raw.clone()))
+                                .collect(),
+                        ),
+                        _ => None,
+                    })
+                });
+                if let Some(pages) = pages {
+                    self.server_screens
+                        .open_book(&pages, &self.assets.language, Instant::now());
+                    self.screen_opened();
+                }
+            }
+            PlayEvent::ShowDialog(packet) => match &packet.dialog {
+                DialogRef::Inline(tag) => {
+                    if self
+                        .server_screens
+                        .show_dialog(tag, &self.assets.language, Instant::now())
+                    {
+                        self.screen_opened();
+                    }
+                }
+                DialogRef::Registry(id) => {
+                    log::warn!(
+                        "a server showed registry dialog {id}, which this client does not look up"
+                    );
+                }
+            },
+            PlayEvent::ClearDialog => {
+                if self.server_screens.close_dialog_only() {
+                    self.set_grab(true);
+                }
+            }
+            PlayEvent::ServerLinks(links) => {
+                self.server_screens.set_links(&links, &self.assets.language);
+                self.pause.set_links(self.server_screens.has_links());
+            }
+            PlayEvent::UpdateAdvancements(packet) => {
+                self.advancements
+                    .update(&packet, &self.assets.language, Instant::now());
+            }
+            PlayEvent::SelectAdvancementsTab(packet) => self.advancements.select(&packet),
             PlayEvent::LevelParticles(packet) => {
                 let eye = self.local.eye();
                 let block = match packet.particle.data {
@@ -2079,8 +2160,15 @@ impl Game {
                 let brightness = self.world.sky_light(x, y, z).map_or(1.0, |sky| {
                     f32::from(sky.max(self.world.block_light(x, y, z).unwrap_or(0))) / 15.0
                 });
+                let frame = self.local.hand_frame();
                 let scene = HandScene {
-                    item: self.world.held_item_name(),
+                    item: if frame.visible.is_empty() {
+                        None
+                    } else {
+                        self.world.item_name(frame.visible.item_id)
+                    },
+                    lowered: frame.lowered,
+                    sway: frame.sway,
                     skin: self.entities.own_skin(&self.world, uuid),
                     brightness,
                     yaw: self.local.yaw(),
@@ -2117,6 +2205,15 @@ impl Game {
             let local = (self.local.entity_id(), self.local.eye().to_array());
             self.entities
                 .advance_projectiles(dt, &self.world, &blocks, local);
+            for at in self.entities.drain_return_sounds() {
+                self.sounds.play_event(
+                    TRIDENT_RETURN_SOUND,
+                    Some(at),
+                    TRIDENT_RETURN_VOLUME,
+                    1.0,
+                    mako_audio::Category::Neutral,
+                );
+            }
             let scene = entities::EntityScene {
                 world: &self.world,
                 camera: &self.camera,
@@ -2136,8 +2233,24 @@ impl Game {
                     dir.version(VERSION_ID).ok()?.held_item_v774(name)
                 },
             );
+            self.entities.prepare_hanging(
+                &self.world,
+                [eye.x, eye.y, eye.z],
+                f64::from(self.render_distance) * 16.0 + 16.0,
+                &mut |path| {
+                    let dir = MinecraftDir::locate().ok()?;
+                    dir.version(VERSION_ID).ok()?.read(path).ok()
+                },
+            );
             self.entities.fill(&scene, gfx.renderer.entities_v774_mut());
             for (slot, image) in self.entities.drain_item_uploads() {
+                gfx.renderer.write_entity_v774_texture(
+                    slot,
+                    [image.width, image.height],
+                    &image.rgba,
+                );
+            }
+            for (slot, image) in self.entities.drain_hanging_uploads() {
                 gfx.renderer.write_entity_v774_texture(
                     slot,
                     [image.width, image.height],
@@ -2206,6 +2319,12 @@ impl Game {
                 &self.assets.items,
                 &mut resolve,
             );
+            if self.advancements.needs_icons() {
+                let lookups = &self.world.registries;
+                let items = &self.assets.items;
+                self.advancements
+                    .resolve_icons(&mut |slot| slot_icon(slot, lookups, items, &mut resolve));
+            }
             input
                 .hotbar
                 .copy_from_slice(&icons[MENU_HOTBAR_FIRST..MENU_HOTBAR_END]);
@@ -2455,6 +2574,10 @@ impl Game {
                 self.cursor.1 / scale.max(1.0),
             );
             self.death.draw(ui, self.local.hardcore(), cursor);
+            self.advancements.draw_toasts(ui, now);
+            self.advancements.draw(ui, cursor, &self.assets.language);
+            self.server_screens
+                .draw(ui, cursor, &self.assets.language, now);
             self.pause.draw(ui, cursor, &self.options);
             let effects = self.options.modern.get(Setting::FovEffectScale);
             let scale = 1.0 + (self.fov_scale - 1.0) * effects;
@@ -3087,6 +3210,40 @@ impl Game {
             && !self.death.screen_open()
     }
 
+    /// A server screen opened: it takes the place of any other screen and the mouse.
+    fn screen_opened(&mut self) {
+        self.close_inventory();
+        self.pause.close();
+        self.set_grab(false);
+    }
+
+    /// Sends what a server screen produced and hands the mouse back when it closed.
+    fn screens_outcome(&mut self, out: crate::v774_server_screens::Outcome) {
+        if let Some(net) = &self.net {
+            for send in &out.send {
+                if let Err(error) = send.deliver(&net.sender) {
+                    log::warn!("cannot send a screen packet: {error}");
+                }
+            }
+        }
+        if let Some(text) = out.suggest {
+            self.chat.open(&text, Instant::now());
+        }
+        if out.closed {
+            self.set_grab(true);
+        }
+    }
+
+    /// The advancements screen (key L): asks the server for the tab it shows.
+    fn open_advancements(&mut self) {
+        let out = self.advancements.open();
+        self.screen_opened();
+        self.screens_outcome(crate::v774_server_screens::Outcome {
+            closed: false,
+            ..out
+        });
+    }
+
     fn open_pause(&mut self) {
         self.close_inventory();
         self.pause.open();
@@ -3178,6 +3335,12 @@ impl Game {
         match action {
             PauseAction::None => {}
             PauseAction::Resume => self.set_grab(true),
+            PauseAction::Advancements => self.open_advancements(),
+            PauseAction::ServerLinks => {
+                self.server_screens
+                    .open_links(&self.assets.language, Instant::now());
+                self.screen_opened();
+            }
             PauseAction::Quit if self.singleplayer && !self.shell => self.leave_world(),
             PauseAction::Quit => self.finish(event_loop, Exit::Menu(None)),
             PauseAction::Options { save } => self.apply_options(save),
@@ -3374,6 +3537,14 @@ impl ApplicationHandler for Game {
             }
             WindowEvent::CursorMoved { position, .. } => {
                 self.cursor = (position.x as f32, position.y as f32);
+                if self.server_screens.is_open() {
+                    let (_, cursor) = self.gui_geometry();
+                    self.server_screens.drag(cursor);
+                }
+                if self.advancements.is_open() {
+                    let (_, cursor) = self.gui_geometry();
+                    self.advancements.drag(cursor);
+                }
                 if self.pause.is_open() {
                     let (size, cursor) = self.gui_geometry();
                     let action = self.pause.drag(cursor, size, &mut self.options);
@@ -3417,6 +3588,32 @@ impl ApplicationHandler for Game {
                             .as_mut()
                             .map_or(WorldAction::None, |worlds| worlds.press(cursor, size));
                         self.world_action(action, event_loop);
+                    }
+                    return;
+                }
+                if self.advancements.is_open() {
+                    if pressed {
+                        let (_, cursor) = self.gui_geometry();
+                        let out = self.advancements.press(button, cursor);
+                        self.screens_outcome(out);
+                    } else {
+                        self.advancements.release();
+                    }
+                    return;
+                }
+                if self.server_screens.is_open() {
+                    if pressed {
+                        let (size, cursor) = self.gui_geometry();
+                        let out = self.server_screens.press(
+                            button,
+                            cursor,
+                            size,
+                            &self.assets.language,
+                            Instant::now(),
+                        );
+                        self.screens_outcome(out);
+                    } else if button == MouseButton::Left {
+                        self.server_screens.release();
                     }
                     return;
                 }
@@ -3486,6 +3683,27 @@ impl ApplicationHandler for Game {
                     if pressed {
                         let action = worlds.key(code, event.text.as_deref());
                         self.world_action(action, event_loop);
+                    }
+                    return;
+                }
+                if self.advancements.is_open() {
+                    if pressed {
+                        let out = self.advancements.key(code);
+                        self.screens_outcome(out);
+                    }
+                    return;
+                }
+                if self.server_screens.is_open() {
+                    if pressed {
+                        let out = self.server_screens.key(
+                            code,
+                            event.text.as_deref(),
+                            self.ctrl,
+                            self.shift,
+                            &self.assets.language,
+                            Instant::now(),
+                        );
+                        self.screens_outcome(out);
                     }
                     return;
                 }
@@ -3576,6 +3794,15 @@ impl ApplicationHandler for Game {
                     return;
                 }
                 if self.debug.key(code, pressed, event.repeat) {
+                    return;
+                }
+                if pressed
+                    && !event.repeat
+                    && code == KeyCode::KeyL
+                    && self.grabbed
+                    && self.net.is_some()
+                {
+                    self.open_advancements();
                     return;
                 }
                 if pressed && !event.repeat {

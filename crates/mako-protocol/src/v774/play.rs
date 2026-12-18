@@ -1793,6 +1793,7 @@ pub mod clientbound {
     use super::super::hud::clientbound as hud_cb;
     use super::super::metadata::clientbound as meta_cb;
     use super::super::recipe_book::clientbound as recipe_book_cb;
+    use super::super::screens::clientbound as screens_cb;
     use super::super::slot::clientbound as slot_cb;
 
     #[derive(Debug, Clone, PartialEq)]
@@ -1825,6 +1826,13 @@ pub mod clientbound {
         DeclareRecipes(Box<containers_cb::DeclareRecipes>),
         MerchantOffers(Box<slot_cb::MerchantOffers>),
         RecipeBookAdd(Box<recipe_book_cb::RecipeBookAdd>),
+        OpenSignEditor(screens_cb::OpenSignEditor),
+        OpenBook(screens_cb::OpenBook),
+        ShowDialog(Box<screens_cb::ShowDialog>),
+        ClearDialog,
+        ServerLinks(Box<screens_cb::ServerLinks>),
+        SelectAdvancementsTab(screens_cb::SelectAdvancementsTab),
+        UpdateAdvancements(Box<screens_cb::UpdateAdvancements>),
         RecipeBookRemove(recipe_book_cb::RecipeBookRemove),
         RecipeBookSettings(recipe_book_cb::RecipeBookSettings),
         PlaceGhostRecipe(Box<recipe_book_cb::PlaceGhostRecipe>),
@@ -1995,6 +2003,39 @@ pub mod clientbound {
                 Ok(offers) => PlayPacket::MerchantOffers(Box::new(offers)),
                 Err(_) => PlayPacket::Other(slot_cb::MerchantOffers::ID),
             },
+            // A screen packet we cannot read costs that screen, never the connection.
+            screens_cb::OpenSignEditor::ID => match screens_cb::OpenSignEditor::decode(payload) {
+                Ok(p) => PlayPacket::OpenSignEditor(p),
+                Err(_) => PlayPacket::Other(screens_cb::OpenSignEditor::ID),
+            },
+            screens_cb::OpenBook::ID => match screens_cb::OpenBook::decode(payload) {
+                Ok(p) => PlayPacket::OpenBook(p),
+                Err(_) => PlayPacket::Other(screens_cb::OpenBook::ID),
+            },
+            screens_cb::ShowDialog::ID => match screens_cb::ShowDialog::decode(payload) {
+                Ok(p) => PlayPacket::ShowDialog(Box::new(p)),
+                Err(_) => PlayPacket::Other(screens_cb::ShowDialog::ID),
+            },
+            screens_cb::ClearDialog::ID => match screens_cb::ClearDialog::decode(payload) {
+                Ok(_) => PlayPacket::ClearDialog,
+                Err(_) => PlayPacket::Other(screens_cb::ClearDialog::ID),
+            },
+            screens_cb::ServerLinks::ID => match screens_cb::ServerLinks::decode(payload) {
+                Ok(p) => PlayPacket::ServerLinks(Box::new(p)),
+                Err(_) => PlayPacket::Other(screens_cb::ServerLinks::ID),
+            },
+            screens_cb::SelectAdvancementsTab::ID => {
+                match screens_cb::SelectAdvancementsTab::decode(payload) {
+                    Ok(p) => PlayPacket::SelectAdvancementsTab(p),
+                    Err(_) => PlayPacket::Other(screens_cb::SelectAdvancementsTab::ID),
+                }
+            }
+            screens_cb::UpdateAdvancements::ID => {
+                match screens_cb::UpdateAdvancements::decode(payload) {
+                    Ok(p) => PlayPacket::UpdateAdvancements(Box::new(p)),
+                    Err(_) => PlayPacket::Other(screens_cb::UpdateAdvancements::ID),
+                }
+            }
             // The book only costs the player its recipe list, never the connection.
             recipe_book_cb::RecipeBookAdd::ID => {
                 match recipe_book_cb::RecipeBookAdd::decode(payload) {

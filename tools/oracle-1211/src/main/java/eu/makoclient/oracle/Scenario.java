@@ -22,6 +22,8 @@ final class Scenario {
 	boolean loose;
 	boolean elytra;
 	boolean hurt;
+	/** Records the first-person hand heights, the swaying angles and the drawn items each tick. */
+	boolean hand;
 	/** Writes every packet the client received and sent since the last scenario, with its payload. */
 	@SerializedName("received_wire")
 	boolean receivedWire;
@@ -51,6 +53,8 @@ final class Scenario {
 	/** Writes the position and motion of every scenario entity each tick. */
 	@SerializedName("record_targets")
 	boolean recordTargets;
+	/** Writes the arrows and tridents in the client world (position, motion, synced data) each tick. */
+	boolean projectiles;
 	@SerializedName("held_state")
 	boolean heldState;
 	int selected;

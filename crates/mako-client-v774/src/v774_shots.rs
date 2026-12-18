@@ -124,6 +124,16 @@ struct Timed {
     commands: Vec<String>,
     /// Blocks the server sets at this tick (`server_block` events).
     blocks: Vec<([i32; 3], String)>,
+    /// Server screens the oracle's real server opens: `harness_dialog`, `harness_sign`,
+    /// `harness_advancement` and `harness_open_book` events.
+    screens: Vec<ScreenEvent>,
+}
+
+enum ScreenEvent {
+    Dialog(Nbt),
+    Sign { pos: [i32; 3], front: bool },
+    OpenBook,
+    Advancement(Value),
 }
 
 struct Start {
@@ -326,13 +336,43 @@ impl Shots {
                 .then(|| Some((event["ui"]["x"].as_f64()?, event["ui"]["y"].as_f64()?)))
                 .flatten()
                 .map(|(x, y)| (x as f32, y as f32));
-            if !commands.is_empty() || !blocks.is_empty() || screen.is_some() || click.is_some() {
+            let mut screens = Vec::new();
+            if let Some(dialog) = event.get("harness_dialog").filter(|d| d.is_object()) {
+                screens.push(ScreenEvent::Dialog(json_nbt(dialog)));
+            }
+            if let Some(sign) = event["harness_sign"].as_object() {
+                let at = |i: usize| {
+                    sign.get("pos")
+                        .and_then(|p| p.get(i))
+                        .and_then(Value::as_i64)
+                        .unwrap_or(0) as i32
+                };
+                screens.push(ScreenEvent::Sign {
+                    pos: [at(0), at(1), at(2)],
+                    front: sign.get("front").and_then(Value::as_bool).unwrap_or(true),
+                });
+            }
+            if event["harness_open_book"].as_bool() == Some(true) {
+                screens.push(ScreenEvent::OpenBook);
+            }
+            if event["harness_advancement"].is_object() {
+                screens.push(ScreenEvent::Advancement(
+                    event["harness_advancement"].clone(),
+                ));
+            }
+            if !commands.is_empty()
+                || !blocks.is_empty()
+                || !screens.is_empty()
+                || screen.is_some()
+                || click.is_some()
+            {
                 events.push(Timed {
                     tick: event["tick"].as_u64().unwrap_or(0) as u32,
                     screen,
                     click,
                     commands,
                     blocks,
+                    screens,
                 });
             }
         }
@@ -552,6 +592,10 @@ impl Shots {
                 // panel (195x136 in the 427x240 GUI) is clicked this way.
                 frame.clicks.push((click.0 + 116.0, click.1 + 52.0));
             }
+            let screens = std::mem::take(&mut self.events[self.next_event - 1].screens);
+            for event in screens {
+                frame.events.extend(self.screen_event(event, items));
+            }
             match screen {
                 Some(Screen::Inventory) => frame.open_inventory = true,
                 Some(screen) => self.open_window(screen, items, &mut frame.events),
@@ -586,6 +630,25 @@ impl Shots {
             self.begin_pending = true;
         }
         frame
+    }
+}
+
+/// A scenario JSON value as NBT: whole numbers are ints, other numbers floats, flags bytes.
+fn json_nbt(json: &Value) -> Nbt {
+    match json {
+        Value::String(s) => Nbt::String(s.clone()),
+        Value::Bool(b) => Nbt::Byte(i8::from(*b)),
+        Value::Number(n) => match n.as_i64() {
+            Some(i) => Nbt::Int(i as i32),
+            None => Nbt::Float(n.as_f64().unwrap_or(0.0) as f32),
+        },
+        Value::Array(items) => Nbt::List(items.iter().map(json_nbt).collect()),
+        Value::Object(map) => Nbt::Compound(
+            map.iter()
+                .map(|(key, value)| (key.clone(), json_nbt(value)))
+                .collect(),
+        ),
+        Value::Null => Nbt::Byte(0),
     }
 }
 
@@ -642,6 +705,22 @@ fn wrap(nbt: Nbt) -> Nbt {
         Nbt::String(s) => Nbt::Compound(vec![("text".to_string(), Nbt::String(s))]),
         other => other,
     }
+}
+
+/// The size in blocks of a painting variant, from the player's own jar; a
+/// single block when the jar or the variant is missing.
+fn painting_size(name: &str) -> (i32, i32) {
+    let read = || {
+        let dir = mako_assets::MinecraftDir::locate().ok()?;
+        let mut jar = dir.version(crate::v774_game::VERSION_ID).ok()?;
+        let bytes = jar
+            .read(&format!("data/minecraft/painting_variant/{name}.json"))
+            .ok()?;
+        let value: Value = serde_json::from_slice(&bytes).ok()?;
+        let number = |key: &str| value.get(key)?.as_i64().and_then(|n| i32::try_from(n).ok());
+        Some((number("width")?, number("height")?))
+    };
+    read().unwrap_or((1, 1))
 }
 
 fn plain(json: &Value) -> String {
@@ -996,6 +1075,119 @@ impl Shots {
 
     /// The packets a vanilla server sends for one command; unknown commands are an error.
     /// The packets a vanilla server sends to open a window: the screen, then every slot.
+    /// The packets a real server sends for the screen it opened.
+    fn screen_event(&mut self, event: ScreenEvent, items: &ItemRegistry) -> Vec<PlayEvent> {
+        use mako_protocol::v774::screens::DialogRef;
+        use mako_protocol::v774::screens::clientbound as screens_cb;
+        match event {
+            ScreenEvent::Dialog(dialog) => {
+                vec![PlayEvent::ShowDialog(Box::new(screens_cb::ShowDialog {
+                    dialog: DialogRef::Inline(dialog),
+                }))]
+            }
+            ScreenEvent::Sign { pos, front } => {
+                vec![PlayEvent::OpenSignEditor(screens_cb::OpenSignEditor {
+                    pos: BlockPos {
+                        x: pos[0],
+                        y: pos[1] + Y_SHIFT,
+                        z: pos[2],
+                    },
+                    front,
+                })]
+            }
+            ScreenEvent::OpenBook => {
+                let mut out = Vec::new();
+                if let Some(mut book) = Self::item_slot(items, "minecraft:written_book", 1) {
+                    book.added.push(DataComponent::WrittenBookContent(Box::new(
+                        WrittenBookContent {
+                            title: FilterableString {
+                                raw: "Title".into(),
+                                filtered: None,
+                            },
+                            author: "Author".into(),
+                            generation: 0,
+                            pages: self
+                                .book
+                                .iter()
+                                .map(|page| FilterableNbt {
+                                    raw: text(page),
+                                    filtered: None,
+                                })
+                                .collect(),
+                            resolved: true,
+                        },
+                    )));
+                    out.push(PlayEvent::SetPlayerInventory(Box::new(
+                        slot_cb::SetPlayerInventory {
+                            slot: 0,
+                            item: book,
+                        },
+                    )));
+                }
+                out.push(PlayEvent::OpenBook(screens_cb::OpenBook { hand: 0 }));
+                out
+            }
+            ScreenEvent::Advancement(a) => {
+                let id = a["id"]
+                    .as_str()
+                    .unwrap_or("minecraft:story/root")
+                    .to_string();
+                let item = a["item"].as_str().unwrap_or("minecraft:stone");
+                let icon = Self::item_slot(items, item, 1).unwrap_or_else(Slot::empty);
+                let flags = if a["toast"].as_bool().unwrap_or(true) {
+                    2
+                } else {
+                    0
+                };
+                let frame = match a["frame"].as_str() {
+                    Some("challenge") => 1,
+                    Some("goal") => 2,
+                    _ => 0,
+                };
+                let display = screens_cb::AdvancementDisplay {
+                    title: component(&a["title"]),
+                    description: component(&a["description"]),
+                    icon,
+                    frame,
+                    flags,
+                    background: None,
+                    x: a["x"].as_f64().unwrap_or(0.0) as f32,
+                    y: a["y"].as_f64().unwrap_or(0.0) as f32,
+                };
+                let done = a["done"].as_bool().unwrap_or(false);
+                vec![PlayEvent::UpdateAdvancements(Box::new(
+                    screens_cb::UpdateAdvancements {
+                        reset: false,
+                        added: if a["update_only"].as_bool().unwrap_or(false) {
+                            vec![]
+                        } else {
+                            vec![screens_cb::Advancement {
+                                id: id.clone(),
+                                parent: a["parent"].as_str().map(str::to_string),
+                                display: Some(display),
+                                requirements: vec![vec!["c".to_string()]],
+                                sends_telemetry: false,
+                            }]
+                        },
+                        removed: vec![],
+                        progress: if done {
+                            vec![screens_cb::AdvancementProgress {
+                                id,
+                                criteria: vec![screens_cb::CriterionProgress {
+                                    criterion: "c".to_string(),
+                                    obtained: Some(1),
+                                }],
+                            }]
+                        } else {
+                            vec![]
+                        },
+                        show: a["show"].as_bool().unwrap_or(false),
+                    },
+                ))]
+            }
+        }
+    }
+
     fn open_window(&mut self, screen: Screen, items: &ItemRegistry, out: &mut Vec<PlayEvent>) {
         self.window_id += 1;
         let id = self.window_id;
@@ -1254,11 +1446,59 @@ impl Shots {
                         val
                     })
                 };
-                let position = [
+                let mut position = [
                     coord(2, true)?,
                     coord(3, false)? + f64::from(Y_SHIFT),
                     coord(4, true)?,
                 ];
+                // Item frames and paintings: `Facing` is a direction id, the position
+                // the real server sends is the centre of the thin box, one 32nd in
+                // front of the wall (the summon coordinates name the block).
+                let hanging = matches!(
+                    raw_type,
+                    "minecraft:item_frame" | "minecraft:glow_item_frame" | "minecraft:painting"
+                );
+                let direction: i32 = ["Facing:", "facing:"]
+                    .iter()
+                    .find_map(|key| line.find(key).map(|at| &line[at + key.len()..]))
+                    .and_then(|rest| {
+                        rest.chars()
+                            .take_while(char::is_ascii_digit)
+                            .collect::<String>()
+                            .parse()
+                            .ok()
+                    })
+                    .unwrap_or(3);
+                let painting_variant = line.find("variant:\"").map(|at| {
+                    line[at + 9..]
+                        .split('"')
+                        .next()
+                        .unwrap_or("")
+                        .trim_start_matches("minecraft:")
+                        .to_string()
+                });
+                let painting_size = painting_variant
+                    .as_deref()
+                    .filter(|_| raw_type == "minecraft:painting")
+                    .map_or((1, 1), painting_size);
+                if hanging {
+                    let (fx, fz) = match direction {
+                        2 => (0.0, -1.0),
+                        4 => (-1.0, 0.0),
+                        5 => (1.0, 0.0),
+                        _ => (0.0, 1.0),
+                    };
+                    let block = position.map(f64::floor);
+                    // A painting with an even width or height is centred on the
+                    // block's far corner.
+                    let sideways = if painting_size.0 % 2 == 0 { 0.5 } else { 0.0 };
+                    let lift = if painting_size.1 % 2 == 0 { 0.5 } else { 0.0 };
+                    position = [
+                        block[0] + 0.5 - fx * 0.46875 + fz * sideways,
+                        block[1] + 0.5 + lift,
+                        block[2] + 0.5 - fz * 0.46875 - fx * sideways,
+                    ];
+                }
                 // Rotation:[yaw,pitch] in the NBT after the position.
                 let (mut yaw, mut pitch) = (0.0f32, 0.0f32);
                 if let Some(at) = line.find("Rotation:[") {
@@ -1299,7 +1539,7 @@ impl Shots {
                     pitch: angle(pitch),
                     yaw: angle(yaw),
                     head_yaw: angle(yaw),
-                    data: 0,
+                    data: if hanging { direction } else { 0 },
                 })));
                 // equipment:{head:{id:"minecraft:iron_helmet"},mainhand:{...}} in the NBT.
                 let mut slots = Vec::new();
@@ -1383,17 +1623,94 @@ impl Shots {
                         });
                     }
                 }
+                if raw_type.ends_with("item_frame")
+                    && let Some(at) = line.find("Item:{id:\"")
+                {
+                    let from = at + 10;
+                    let name = line[from..].split('"').next().unwrap_or("");
+                    if let Some(slot) = Self::item_slot(items, name, 1) {
+                        meta.push(EntityDataEntry {
+                            index: 8,
+                            value: EntityDataValue::ItemStack(Box::new(slot)),
+                        });
+                    }
+                }
+                if raw_type.ends_with("item_frame") && line.contains("ItemRotation:") {
+                    let at = line.find("ItemRotation:").unwrap_or(0) + 13;
+                    let rotation: i32 = line[at..]
+                        .chars()
+                        .take_while(char::is_ascii_digit)
+                        .collect::<String>()
+                        .parse()
+                        .unwrap_or(0);
+                    meta.push(EntityDataEntry {
+                        index: 9,
+                        value: EntityDataValue::Int(rotation),
+                    });
+                }
+                if raw_type == "minecraft:experience_orb"
+                    && let Some(at) = line.find("Value:")
+                {
+                    let value: i32 = line[at + 6..]
+                        .chars()
+                        .take_while(char::is_ascii_digit)
+                        .collect::<String>()
+                        .parse()
+                        .unwrap_or(0);
+                    meta.push(EntityDataEntry {
+                        index: 8,
+                        value: EntityDataValue::Int(value),
+                    });
+                }
+                if let Some(name) = &painting_variant
+                    && raw_type == "minecraft:painting"
+                {
+                    meta.push(EntityDataEntry {
+                        index: 8,
+                        value: EntityDataValue::PaintingVariant(Box::new(
+                            mako_protocol::v774::slot::RegistryHolder::Direct(Box::new(
+                                mako_protocol::v774::slot::PaintingVariantData {
+                                    width: painting_size.0,
+                                    height: painting_size.1,
+                                    asset_id: format!("minecraft:{name}"),
+                                    title: None,
+                                    author: None,
+                                },
+                            )),
+                        )),
+                    });
+                }
+                if line.contains("NoGravity:1b") {
+                    meta.push(EntityDataEntry {
+                        index: 5,
+                        value: EntityDataValue::Boolean(true),
+                    });
+                }
                 if line.contains("CustomNameVisible:1b") {
                     meta.push(EntityDataEntry {
                         index: 3,
                         value: EntityDataValue::Boolean(true),
                     });
                 }
+                // Fire:<ticks>, Invisible:1b or an invisibility effect, and pose:"crouching" are
+                // bits of the shared flags byte (index 0); one entry so none overwrites another.
+                let mut flags = 0u8;
+                if line.contains("Fire:") {
+                    flags |= 0x01;
+                }
                 if line.contains("pose:\"crouching\"") {
+                    flags |= 0x02;
+                }
+                if line.contains("Invisible:1b") || line.contains("minecraft:invisibility") {
+                    flags |= 0x20;
+                }
+                if flags != 0 {
                     meta.push(EntityDataEntry {
                         index: 0,
-                        value: EntityDataValue::Byte(0x02),
+                        value: EntityDataValue::Byte(flags as i8),
                     });
+                }
+                if line.contains("pose:\"crouching\"") {
                     meta.push(EntityDataEntry {
                         index: 6,
                         value: EntityDataValue::Pose(5),
@@ -1407,7 +1724,7 @@ impl Shots {
                         });
                     }
                 }
-                if line.contains("IsBaby:1b")
+                if (line.contains("IsBaby:1b") || line.contains("Age:-"))
                     && let Some(idx) = mako_world_v774::sizes::baby_metadata_index(raw_type)
                 {
                     meta.push(EntityDataEntry {
