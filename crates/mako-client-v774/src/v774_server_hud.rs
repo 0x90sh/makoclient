@@ -21,6 +21,7 @@ use mako_protocol::v774::nbt::Nbt;
 use mako_render::entities::{NAME_TAG_SCALE, label_lift};
 use mako_render::{Camera, Color, EntityMesh, LabelStyle, TextStyle, Ui, Weight, rgb, rgba};
 use mako_world::SkinModel;
+use mako_world_v774::sizes::{baby_hitbox_scale, baby_metadata_index, entity_size};
 use mako_world_v774::{
     DISPLAY_SLOT_BELOW_NAME, DISPLAY_SLOT_LIST, Entity, Motions, Objective, PlayerInfo, ScoreEntry,
     Scoreboard, Team, UiState, World,
@@ -266,6 +267,38 @@ fn team_color(team: &Team) -> Option<u32> {
     usize::try_from(team.color)
         .ok()
         .and_then(|index| LEGACY.get(index).copied())
+}
+
+/// The hyphenated text form of a UUID: the name a server's scoreboard uses for an entity.
+pub fn uuid_string(uuid: u128) -> String {
+    let hex = format!("{uuid:032x}");
+    format!(
+        "{}-{}-{}-{}-{}",
+        &hex[0..8],
+        &hex[8..12],
+        &hex[12..16],
+        &hex[16..20],
+        &hex[20..32]
+    )
+}
+
+/// A custom name the way the owner's team shows it: prefix, the name in the team colour (its own
+/// colours win), suffix.
+pub fn named_with_team(
+    board: &Scoreboard,
+    owner: &str,
+    custom: &Nbt,
+    lang: &Lang,
+) -> Vec<FlatSpan> {
+    let Some(team) = board.team_of(owner) else {
+        return flatten(custom, lang);
+    };
+    let color = team_color(team).unwrap_or(WHITE);
+    let mut out = flatten_in(&team.prefix, lang, color);
+    out.extend(flatten_in(custom, lang, color));
+    out.extend(flatten_in(&team.suffix, lang, color));
+    out.retain(|span| !span.text.is_empty());
+    out
 }
 
 /// `owner` the way its team shows it: prefix, name and suffix, with the team
@@ -1111,7 +1144,7 @@ impl BossBars {
 #[derive(Debug, Clone, PartialEq)]
 enum TagKey {
     Player { board: u64, players: u64 },
-    Named(Nbt),
+    Named { board: u64, name: Nbt },
 }
 
 #[derive(Debug)]
@@ -1170,18 +1203,22 @@ pub fn entity_height(kind: &str, entity: &Entity) -> f64 {
                 1.975
             }
         }
-        "minecraft:chicken" => 0.7,
-        "minecraft:cow" => 1.4,
-        "minecraft:creeper" => 1.7,
-        "minecraft:enderman" | "minecraft:warden" => 2.9,
-        "minecraft:iron_golem" => 2.7,
-        "minecraft:phantom" => 0.5,
-        "minecraft:pig" | "minecraft:spider" => 0.9,
-        "minecraft:sheep" => 1.3,
-        "minecraft:skeleton" => 1.99,
-        "minecraft:villager" | "minecraft:witch" | "minecraft:zombie" => 1.95,
-        "minecraft:wolf" => 0.85,
-        _ => 1.8,
+        _ => {
+            let height = entity_size(kind).map_or(1.8, |size| {
+                (f64::from(size.height) * 1000.0).round() / 1000.0
+            });
+            let baby = baby_metadata_index(kind).is_some_and(|index| {
+                matches!(
+                    entity.metadata.get(&index),
+                    Some(EntityDataValue::Boolean(true))
+                )
+            });
+            if baby {
+                height * f64::from(baby_hitbox_scale(kind))
+            } else {
+                height
+            }
+        }
     }
 }
 
@@ -1299,17 +1336,21 @@ impl NameTags {
             if !visible {
                 return false;
             }
-            let fresh = self
-                .tags
-                .get(&entity.id)
-                .is_some_and(|t| matches!(&t.key, TagKey::Named(n) if n == custom.as_ref()));
+            let board_generation = board.generation();
+            let fresh = self.tags.get(&entity.id).is_some_and(|t| {
+                matches!(&t.key, TagKey::Named { board: b, name } if *b == board_generation && name == custom.as_ref())
+            });
             if !fresh {
-                let name = spans_of(flatten(custom, scene.lang));
+                let owner = uuid_string(entity.uuid);
+                let name = spans_of(named_with_team(board, &owner, custom, scene.lang));
                 let width = bitmap_width(&self.font, &name);
                 self.tags.insert(
                     entity.id,
                     Tag {
-                        key: TagKey::Named(custom.as_ref().clone()),
+                        key: TagKey::Named {
+                            board: board_generation,
+                            name: custom.as_ref().clone(),
+                        },
                         name,
                         width,
                         below: None,
@@ -1366,7 +1407,10 @@ impl NameTags {
                 {
                     continue;
                 }
-            } else if invisible && kind != ARMOR_STAND {
+            } else if kind == ARMOR_STAND {
+                // Armour stands show a visible custom name whatever the team's name tag rule says.
+            } else if invisible || !tag_allowed(board, scene.local_name, &uuid_string(entity.uuid))
+            {
                 continue;
             }
             let feet = scene
@@ -1533,6 +1577,46 @@ mod tests {
         let alone = team_name(&board, "Alex", &lang());
         assert_eq!(plain_text(&alone), "Alex");
         assert_eq!(alone[0].color, WHITE);
+    }
+
+    #[test]
+    fn named_mobs_take_their_team_prefix_colour_and_suffix() {
+        let uuid = 0x0123_4567_89ab_cdef_0123_4567_89ab_cdefu128;
+        assert_eq!(uuid_string(uuid), "01234567-89ab-cdef-0123-456789abcdef");
+        let owner = uuid_string(uuid);
+        let mut board = Scoreboard::default();
+        team(&mut board, "red", 12, 0, &[owner.as_str()]);
+        let spans = named_with_team(&board, &owner, &text("Zed"), &lang());
+        assert_eq!(plain_text(&spans), "[Zed]");
+        assert_eq!(spans[1].color, 0xff5555);
+        let alone = named_with_team(&board, "other", &text("Zed"), &lang());
+        assert_eq!(plain_text(&alone), "Zed");
+        assert_eq!(alone[0].color, WHITE);
+    }
+
+    #[test]
+    fn mob_name_tags_sit_at_the_hitbox_top_and_baby_scale() {
+        let mut entity = Entity {
+            id: 1,
+            uuid: 1,
+            kind: 0,
+            position: [0.0; 3],
+            velocity: [0.0; 3],
+            yaw: 0.0,
+            pitch: 0.0,
+            head_yaw: 0.0,
+            on_ground: true,
+            data: 0,
+            passengers: Vec::new(),
+            attributes: FxHashMap::default(),
+            effects: FxHashMap::default(),
+            metadata: FxHashMap::default(),
+            equipment: FxHashMap::default(),
+        };
+        assert!((entity_height("minecraft:husk", &entity) - 1.95).abs() < 1e-6);
+        assert!((entity_height("minecraft:pig", &entity) - 0.9).abs() < 1e-6);
+        entity.metadata.insert(16, EntityDataValue::Boolean(true));
+        assert!((entity_height("minecraft:husk", &entity) - 0.975).abs() < 1e-6);
     }
 
     #[test]
