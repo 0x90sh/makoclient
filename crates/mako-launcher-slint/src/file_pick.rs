@@ -19,6 +19,8 @@ pub enum Kind {
     /// A figure for the Play page: PNG or WebP, usually with a see-through background.
     Figure,
     Logo,
+    /// A click, hover or launch sound: OGG or WAV.
+    Sound,
 }
 
 impl Kind {
@@ -29,6 +31,7 @@ impl Kind {
             Self::Picture => "Background picture",
             Self::Figure => "Figure",
             Self::Logo => "Logo",
+            Self::Sound => "Sound",
         }
     }
 
@@ -39,6 +42,7 @@ impl Kind {
             Self::Picture => ("Picture", &["png", "jpg", "jpeg", "webp"]),
             Self::Figure => ("Picture", &["png", "webp"]),
             Self::Logo => ("PNG picture", &["png"]),
+            Self::Sound => ("Sound", &["ogg", "wav"]),
         }
     }
 
@@ -46,6 +50,7 @@ impl Kind {
         match self {
             Self::Mod | Self::Theme => dirs::download_dir(),
             Self::Picture | Self::Figure | Self::Logo => dirs::picture_dir(),
+            Self::Sound => dirs::audio_dir(),
         }
         .or_else(dirs::home_dir)
     }

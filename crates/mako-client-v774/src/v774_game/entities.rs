@@ -177,9 +177,47 @@ impl FireAnimation {
     }
 }
 
-/// The texture cell of one of the two fire frames (`0` or `1`), after the item ring.
+/// The texture cell of one of the two fire frames (`0` or `1`), after the shadow. (They used to
+/// sit right after the item ring, on top of the first two armour cells, and a burning entity
+/// overwrote the leather and chainmail armour textures.)
 pub fn fire_slot(index: usize) -> u16 {
-    dropped::item_ring_start() + dropped::ITEM_RING_SLOTS as u16 + index as u16
+    shadow_slot() + 1 + index as u16
+}
+
+/// The texture cell of the round ground shadow, after the projectile textures.
+pub fn shadow_slot() -> u16 {
+    projectile_start() + PROJECTILE_TEXTURES.len() as u16
+}
+
+const SHADOW_SIZE: u32 = 16;
+/// The strongest the ground shadow gets, straight under an entity in full light.
+const SHADOW_ALPHA: f32 = 0.65;
+
+/// A black disk with a soft edge, alpha only: the ground shadow texture.
+pub fn shadow_texture() -> Vec<u8> {
+    let mut rgba = Vec::with_capacity((SHADOW_SIZE * SHADOW_SIZE * 4) as usize);
+    let half = SHADOW_SIZE as f32 / 2.0;
+    for y in 0..SHADOW_SIZE {
+        for x in 0..SHADOW_SIZE {
+            let dx = (x as f32 + 0.5 - half) / half;
+            let dy = (y as f32 + 0.5 - half) / half;
+            let distance = (dx * dx + dy * dy).sqrt();
+            let alpha = ((1.0 - distance) / 0.35).clamp(0.0, 1.0);
+            rgba.extend_from_slice(&[0, 0, 0, (alpha * SHADOW_ALPHA * 255.0) as u8]);
+        }
+    }
+    rgba
+}
+
+/// How far a shadow reaches from the feet, in blocks.
+fn shadow_radius(name: &str) -> f32 {
+    match name.strip_prefix("minecraft:").unwrap_or(name) {
+        "pig" | "cow" | "sheep" | "iron_golem" | "goat" | "mooshroom" | "wolf" => 0.7,
+        "chicken" | "silverfish" | "endermite" | "bat" | "rabbit" => 0.3,
+        "spider" | "cave_spider" => 1.0,
+        "armor_stand" | "item" | "item_frame" => 0.0,
+        _ => 0.5,
+    }
 }
 
 pub fn steve_slot() -> u16 {
@@ -685,9 +723,16 @@ impl EntitiesV774Client {
                     .and_then(|stack| world.item_name(stack.item_id))
             };
             let hands = [held(MAIN_HAND), held(OFF_HAND)];
+            let sneaking = model.name == "minecraft:player"
+                && matches!(entity.metadata.get(&0), Some(EntityDataValue::Byte(flags)) if flags & 2 != 0);
             let mob_pose = MobPose {
                 holding: hands.map(|item| item.is_some()),
-                position,
+                // A crouching player is drawn an eighth of a block lower.
+                position: if sneaking {
+                    position - Vec3::Y * 0.125
+                } else {
+                    position
+                },
                 body_yaw: pose.body_yaw,
                 head_yaw: pose.head_yaw,
                 head_pitch: pose.pitch,
@@ -696,6 +741,7 @@ impl EntitiesV774Client {
                 age: pose.age,
                 swing: pose.swing,
                 on_ground: entity.on_ground,
+                sneaking,
             };
             model.quads_and_parts(&mob_pose, &mut self.quads, &mut self.part_mats.0);
             mesh.push(&self.quads, false, slot, tex_size, brightness, pose.hurt);
@@ -742,6 +788,41 @@ impl EntitiesV774Client {
                         pose.hurt,
                     );
                 }
+            }
+            let radius = shadow_radius(name);
+            if radius > 0.0 {
+                let centre = position + Vec3::Y * 0.01;
+                let (x, z) = (Vec3::X * radius, Vec3::Z * radius);
+                let quad = |flip: bool| mako_render::v774::MobQuad {
+                    corners: if flip {
+                        [
+                            centre + x + z,
+                            centre - x + z,
+                            centre - x - z,
+                            centre + x - z,
+                        ]
+                    } else {
+                        [
+                            centre + x - z,
+                            centre - x - z,
+                            centre - x + z,
+                            centre + x + z,
+                        ]
+                    },
+                    uvs: [[1.0, 0.0], [0.0, 0.0], [0.0, 1.0], [1.0, 1.0]],
+                    normal: Vec3::Y,
+                    part: "shadow",
+                    overlay: false,
+                };
+                let quads = [quad(false), quad(true)];
+                mesh.push(
+                    &quads,
+                    false,
+                    shadow_slot(),
+                    [SHADOW_SIZE, SHADOW_SIZE],
+                    1.0,
+                    false,
+                );
             }
             if burning && let Some(size) = entity_size(name) {
                 let forward = Vec3::new(-camera.yaw.sin(), 0.0, -camera.yaw.cos());
@@ -878,7 +959,8 @@ mod tests {
             },
             &mut mesh,
         );
-        assert_eq!(mesh.quad_count(), zombie_quads + player_quads);
+        // Each entity also gets its two-sided ground shadow.
+        assert_eq!(mesh.quad_count(), zombie_quads + player_quads + 4);
 
         client.fill(
             &EntityScene {
@@ -891,7 +973,7 @@ mod tests {
             },
             &mut mesh,
         );
-        assert_eq!(mesh.quad_count(), player_quads);
+        assert_eq!(mesh.quad_count(), player_quads + 2);
 
         let facing_away = Camera::new(Vec3::new(0.0, 64.0, 0.0), std::f32::consts::FRAC_PI_2, 0.0);
         assert!(facing_away.forward().x < -0.9);
@@ -937,10 +1019,10 @@ mod tests {
         let mut client = EntitiesV774Client::default();
         let mut mesh = EntityMeshV774::default();
         client.fill(&scene, &mut mesh);
-        assert_eq!(mesh.quad_count(), zombie_quads);
+        assert_eq!(mesh.quad_count(), zombie_quads + 2);
         client.set_flames(true);
         client.fill(&scene, &mut mesh);
-        assert_eq!(mesh.quad_count(), zombie_quads + layers);
+        assert_eq!(mesh.quad_count(), zombie_quads + 2 + layers);
     }
 
     fn strip(frames: u32, fill: u8) -> Image {
@@ -997,7 +1079,7 @@ mod tests {
         );
         assert_eq!(
             mesh.quad_count(),
-            zombie_quads + player_quads,
+            zombie_quads + player_quads + 4,
             "render distance 1 keeps the close zombie and player but culls the one 500 blocks away"
         );
 
@@ -1017,7 +1099,7 @@ mod tests {
             },
             &mut mesh,
         );
-        assert_eq!(mesh.quad_count(), zombie_quads * 2 + player_quads);
+        assert_eq!(mesh.quad_count(), zombie_quads * 2 + player_quads + 6);
         world.entities.remove(
             &mako_protocol::v774::entities::clientbound::RemoveEntities {
                 entity_ids: vec![5],
@@ -1034,7 +1116,7 @@ mod tests {
             },
             &mut mesh,
         );
-        assert_eq!(mesh.quad_count(), zombie_quads + player_quads);
+        assert_eq!(mesh.quad_count(), zombie_quads + player_quads + 4);
     }
 
     #[test]

@@ -73,11 +73,16 @@ fn fs_plane(v: VertexOut) -> @location(0) vec4<f32> {
     let origin = v.pos;
     let dir = v.color.xyz;
     let up = dir.y > 0.0;
-    let height = select(-PLANE_HEIGHT, PLANE_HEIGHT, up);
+    // The dark plane lies at the horizon height (the eye height above it, 16 when the eye is at or below it).
+    let drop = select(PLANE_HEIGHT, sky.params.w, sky.params.w > 0.01);
+    let height = select(-drop, PLANE_HEIGHT, up);
     let t = select(1.0e9, (height - origin.y) / dir.y, abs(dir.y) > 1.0e-9);
     let hit = origin + dir * t;
     let base = select(sky.void_color.rgb, sky.sky.rgb, up);
-    let f = clamp(length(hit) / sky.params.y, 0.0, 1.0);
+    // Linear fog on the distance to the plane, measured against the real client: the upper plane fades to the
+    // fog colour at 1.13 x the fog range and the lower one at 0.79 x, both starting 6 blocks "behind" the eye.
+    let reach = select(0.79, 1.13, up) * sky.params.y;
+    let f = clamp((length(hit) + 6.0) / (reach + 6.0), 0.0, 1.0);
     return vec4<f32>(mix(base, sky.fog.rgb, f), 1.0);
 }
 

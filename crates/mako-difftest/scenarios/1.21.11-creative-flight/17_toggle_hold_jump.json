@@ -1,0 +1,65 @@
+{
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "creative": true,
+ "flight": true,
+ "fall": true,
+ "settle": 2,
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    80
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -8,
+    4,
+    30
+   ],
+   "to": [
+    8,
+    40,
+    30
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "abilities": {
+    "allow": true,
+    "flying": false
+   }
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 8,
+   "keys": ""
+  },
+  {
+   "ticks": 30,
+   "keys": "J"
+  },
+  {
+   "ticks": 20,
+   "keys": ""
+  }
+ ],
+ "name": "toggle_hold_jump"
+}

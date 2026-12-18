@@ -1,4 +1,5 @@
-import { Theme, UiSound } from "../theme.slint";
+import { Theme, ThemeParts, UiSound } from "../theme.slint";
+import { StudioPart, PickZone } from "../pick.slint";
 import { Pressable, FocusTrap } from "../pressable.slint";
 
 /// One client the import found. `kind`: 0 offer, 1 importing, 2 done, 3 error, 4 undoing or restored (text only).
@@ -9,7 +10,6 @@ export struct ImportRow {
     summary: string,
     logo: image,
     has-logo: bool,
-    letter: string,
     can-undo: bool,
 }
 
@@ -57,13 +57,18 @@ export component DialogButton inherits Rectangle {
     in property <string> label;
     in property <bool> accent;
     in property <bool> enabled: true;
+    /// The pointer is over it, for a parent that tracks where the pointer is.
+    out property <bool> over: touch.has-hover || touch.pressed;
     callback clicked;
     height: 2.5 * Theme.rem;
     width: text.preferred-width + 2.5 * Theme.rem;
-    border-radius: Theme.button-radius;
-    background: !root.enabled ? (root.accent ? Theme.accent : Theme.surface-3)
-        : touch.has-hover ? (root.accent ? Theme.accent-hover : Theme.surface-hover)
-        : root.accent ? Theme.accent : Theme.surface-3;
+    border-radius: ThemeParts.button-radius;
+    border-width: root.accent ? ThemeParts.button-border-width : 0px;
+    border-color: ThemeParts.button-border;
+    background: !root.enabled ? (root.accent ? ThemeParts.button : Theme.surface-3)
+        : touch.pressed && root.accent ? ThemeParts.button-pressed
+        : touch.has-hover ? (root.accent ? ThemeParts.button-hover : Theme.surface-hover)
+        : root.accent ? ThemeParts.button : Theme.surface-3;
     opacity: root.enabled ? 1 : 0.6;
     animate background { duration: Theme.fast; }
     accessible-role: button;
@@ -75,7 +80,7 @@ export component DialogButton inherits Rectangle {
         x: (parent.width - self.width) / 2;
         y: (parent.height - self.height) / 2;
         text: root.label;
-        color: root.accent ? Theme.white : Theme.text;
+        color: root.accent ? ThemeParts.button-text : Theme.text;
         font-size: 0.875 * Theme.rem;
         font-weight: Theme.semibold;
     }
@@ -85,6 +90,11 @@ export component DialogButton inherits Rectangle {
         mouse-cursor: pointer;
         clicked => { UiSound.click(); root.clicked(); }
         changed has-hover => { if self.has-hover { UiSound.hover(); } }
+    }
+
+    PickZone {
+        part: root.accent ? StudioPart.accent : StudioPart.buttons;
+        level: 3;
     }
 }
 
@@ -132,27 +142,28 @@ component SourceRow inherits Rectangle {
 
         Rectangle {
             width: 1.75 * Theme.rem;
-            if root.entry.has-logo: Image {
-                y: (parent.height - self.height) / 2;
-                width: 1.75 * Theme.rem;
-                height: 1.75 * Theme.rem;
-                source: root.entry.logo;
-            }
-            // Without the client's own icon: a neutral tile with its first letter.
-            if !root.entry.has-logo: Rectangle {
+            // The same rounded square for every client.
+            Rectangle {
                 y: (parent.height - self.height) / 2;
                 width: 1.75 * Theme.rem;
                 height: 1.75 * Theme.rem;
                 border-radius: 6px;
                 background: Theme.surface-3;
+                clip: true;
 
-                Text {
-                    text: root.entry.letter;
-                    color: Theme.soft;
-                    font-size: 0.875 * Theme.rem;
-                    font-weight: Theme.semibold;
-                    horizontal-alignment: center;
-                    vertical-alignment: center;
+                if root.entry.has-logo: Image {
+                    width: parent.width;
+                    height: parent.height;
+                    source: root.entry.logo;
+                    image-fit: contain;
+                }
+                // No logo found on this computer: a plain game controller we draw ourselves.
+                if !root.entry.has-logo: Icon {
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    size: 1.125 * Theme.rem;
+                    commands: "M6 11h4m-2-2v4m7-1h.01m2-2h.01M7 6h10a4 4 0 0 1 4 4v4a3 3 0 0 1-5.4 1.8L14.5 14h-5l-1.1 1.8A3 3 0 0 1 3 14v-4a4 4 0 0 1 4-4z";
+                    stroke: Theme.soft;
                 }
             }
             // Done, restored or failed: a small badge on the corner.

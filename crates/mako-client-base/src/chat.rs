@@ -177,7 +177,7 @@ const STYLE_KEYS: [&str; 7] = [
 pub fn parse_unstyled(json: &str, lang: &Translations) -> Vec<Span> {
     let mut value = serde_json::from_str::<Value>(json).unwrap_or(Value::String(json.to_string()));
     strip_styles(&mut value, 0);
-    walk_value(&value, lang)
+    walk_value(&value, lang, rgb(WHITE))
         .into_iter()
         .map(|styled| styled.span)
         .collect()
@@ -212,13 +212,22 @@ fn strip_styles(value: &mut Value, depth: usize) {
 
 pub fn parse_styled(json: &str, lang: &Translations) -> Vec<Styled> {
     let value = serde_json::from_str::<Value>(json).unwrap_or(Value::String(json.to_string()));
-    walk_value(&value, lang)
+    walk_value(&value, lang, rgb(WHITE))
 }
 
-fn walk_value(value: &Value, lang: &Translations) -> Vec<Styled> {
+/// Like [`parse`], with `base` as the colour of text that sets none (the server list draws a MOTD in grey).
+pub fn parse_with_base(json: &str, lang: &Translations, base: Color) -> Vec<Span> {
+    let value = serde_json::from_str::<Value>(json).unwrap_or(Value::String(json.to_string()));
+    walk_value(&value, lang, base)
+        .into_iter()
+        .map(|styled| styled.span)
+        .collect()
+}
+
+fn walk_value(value: &Value, lang: &Translations, color: Color) -> Vec<Styled> {
     let mut spans = Vec::new();
     let base = Style {
-        color: rgb(WHITE),
+        color,
         format: Format::default(),
         click: None,
         hover: None,

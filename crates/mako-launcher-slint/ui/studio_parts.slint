@@ -1,0 +1,310 @@
+import { Theme } from "theme.slint";
+import { Pressable } from "pressable.slint";
+import { InfoTip, Segmented, PathField, LinkButton, NumberSlider } from "pages/settings.slint";
+import { DialogButton } from "pages/import.slint";
+
+/// One colour of a launcher part: its short name, the colour as typed, and the colour to draw.
+export struct PartColorRow {
+    hex: string,
+    color: color,
+    set: bool,
+}
+
+/// One size or strength: -1 is "Auto" (the launcher decides), else the slider's whole number.
+export struct PartNumberRow {
+    value: int,
+    maximum: int,
+    suffix: string,
+    start: int,
+}
+
+/// A colour offered as a swatch: the colour and the hex text it types in.
+export struct PartSwatch {
+    color: color,
+    hex: string,
+}
+
+/// The Theme Studio's part controls (colours, sizes, effects, font). Rust fills the rows from the draft
+/// (`src/pages/settings/parts.rs`) and every change goes back as a callback, so the preview follows at once.
+export global StudioParts {
+    in property <[PartColorRow]> colors;
+    in property <[PartNumberRow]> numbers;
+    /// 0 is the launcher's own font, then the built-in ones in order.
+    in property <int> font;
+    in property <[string]> fonts: ["Default"];
+    /// Palette swatches: the theme's own colours, then the main colours of the background picture.
+    in property <[PartSwatch]> swatches;
+    /// The colour row a swatch fills: the one last clicked.
+    in-out property <int> target: 0;
+    callback color(int, string);
+    callback number(int, int);
+    callback font-picked(int);
+    /// Reads the background picture: fills the swatches and suggests an accent colour.
+    callback from-picture();
+}
+
+/// A group that opens and closes, so the long list of parts stays short until it is wanted.
+component PartsGroup inherits VerticalLayout {
+    in property <string> title;
+    /// Explanation, limits and hints: shown by the small info button, not as text under the controls.
+    in property <string> tip;
+    in-out property <bool> open;
+    spacing: 0.5 * Theme.rem;
+
+    HorizontalLayout {
+        spacing: 0.5 * Theme.rem;
+        height: 1.75 * Theme.rem;
+        Text {
+            text: (root.open ? "▾ " : "▸ ") + root.title;
+            color: Theme.muted;
+            font-size: 0.8125 * Theme.rem;
+            font-weight: Theme.semibold;
+            vertical-alignment: center;
+
+            TouchArea {
+                mouse-cursor: MouseCursor.pointer;
+                clicked => { root.open = !root.open; }
+            }
+        }
+        if root.tip != "": VerticalLayout {
+            alignment: center;
+            InfoTip { text: root.tip; }
+        }
+        Rectangle { horizontal-stretch: 1; }
+    }
+    Rectangle {
+        clip: true;
+        height: root.open ? inner.preferred-height : 0px;
+        inner := VerticalLayout {
+            y: 0;
+            width: parent.width;
+            spacing: 0.5 * Theme.rem;
+            @children
+        }
+    }
+}
+
+/// One colour: a chip, a hex field and Auto. Clicking the row makes it the one the swatches fill.
+component ColorRow inherits Rectangle {
+    in property <string> label;
+    /// A short explanation behind a small info button next to the label.
+    in property <string> tip;
+    in property <int> index;
+    property <PartColorRow> data: StudioParts.colors[root.index];
+    property <string> typed: root.data.hex;
+    changed data => { root.typed = root.data.hex; }
+    init => { root.typed = root.data.hex; }
+    height: 2.25 * Theme.rem;
+    border-radius: Theme.radius;
+    background: StudioParts.target == root.index ? Theme.a(Theme.accent, 31) : transparent;
+
+    TouchArea {
+        clicked => { StudioParts.target = root.index; }
+    }
+    HorizontalLayout {
+        padding-left: 0.5 * Theme.rem;
+        padding-right: 0.5 * Theme.rem;
+        spacing: 0.625 * Theme.rem;
+
+        Text {
+            text: root.label;
+            color: Theme.soft;
+            font-size: 0.8125 * Theme.rem;
+            vertical-alignment: center;
+            min-width: 7 * Theme.rem;
+            horizontal-stretch: 1;
+            overflow: elide;
+        }
+        if root.tip != "": VerticalLayout {
+            alignment: center;
+            InfoTip { text: root.tip; }
+        }
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 1.25 * Theme.rem;
+                height: self.width;
+                border-radius: self.width / 2;
+                border-width: 1px;
+                border-color: Theme.edge;
+                background: root.data.set ? root.data.color : transparent;
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            PathField {
+                width: 6.5 * Theme.rem;
+                text <=> root.typed;
+                hint: "Auto";
+                label: root.label + " colour";
+                submitted(text) => {
+                    StudioParts.target = root.index;
+                    StudioParts.color(root.index, text);
+                }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            width: 2.5 * Theme.rem;
+            if root.data.set: LinkButton {
+                label: "Auto";
+                clicked => { StudioParts.color(root.index, ""); }
+            }
+        }
+    }
+}
+
+/// One size or strength, as a slider with Set and Auto.
+component NumberRow inherits HorizontalLayout {
+    in property <string> label;
+    in property <int> index;
+    property <PartNumberRow> data: StudioParts.numbers[root.index];
+    spacing: 0.75 * Theme.rem;
+    padding-left: 0.5 * Theme.rem;
+    padding-right: 0.5 * Theme.rem;
+    height: 2.25 * Theme.rem;
+
+    Text {
+        text: root.label;
+        color: Theme.soft;
+        font-size: 0.8125 * Theme.rem;
+        vertical-alignment: center;
+        min-width: 7 * Theme.rem;
+    }
+    if root.data.value >= 0: NumberSlider {
+        horizontal-stretch: 1;
+        label: root.label;
+        maximum: root.data.maximum;
+        suffix: root.data.suffix;
+        value: root.data.value;
+        released(value) => { StudioParts.number(root.index, value); }
+    }
+    if root.data.value < 0: Rectangle { horizontal-stretch: 1; }
+    VerticalLayout {
+        alignment: center;
+        LinkButton {
+            label: root.data.value < 0 ? "Set" : "Auto";
+            clicked => { StudioParts.number(root.index, root.data.value < 0 ? root.data.start : -1); }
+        }
+    }
+}
+
+/// The palette swatches and "From picture", shared by all colour rows.
+component PaletteStrip inherits VerticalLayout {
+    spacing: 0.5 * Theme.rem;
+
+    HorizontalLayout {
+        spacing: 0.375 * Theme.rem;
+        alignment: start;
+        for swatch in StudioParts.swatches: Rectangle {
+            width: 1.5 * Theme.rem;
+            height: self.width;
+            border-radius: self.width / 2;
+            background: swatch.color;
+            border-width: 2px;
+            border-color: touch.has-hover ? Theme.text : Theme.edge;
+            accessible-role: button;
+            accessible-label: "Use " + swatch.hex;
+            accessible-action-default => { StudioParts.color(StudioParts.target, swatch.hex); }
+
+            touch := Pressable {
+                clicked => { StudioParts.color(StudioParts.target, swatch.hex); }
+            }
+        }
+    }
+    HorizontalLayout {
+        alignment: start;
+        DialogButton {
+            label: "From picture";
+            clicked => { StudioParts.from-picture(); }
+        }
+    }
+}
+
+/// Colours, sizes, effects and the font of the launcher's parts. Self-contained: place it anywhere in the studio.
+export component PartsSection inherits VerticalLayout {
+    spacing: 0.75 * Theme.rem;
+
+    PartsGroup {
+        title: "Colours";
+        tip: "Pick a row, then a swatch or type a hex colour like #e0508a. From picture reads the background and suggests an accent. Auto leaves the launcher's own colour.";
+        open: true;
+        PaletteStrip { }
+        ColorRow { label: "Text"; index: 0; }
+        ColorRow { label: "Text, dim"; index: 1; }
+        ColorRow { label: "Text on accent"; index: 2; }
+        ColorRow { label: "Window"; index: 20; }
+    }
+    PartsGroup {
+        title: "Top bar";
+        tip: "A colour and how solid it is. A picture for the bar is in Pictures.";
+        ColorRow { label: "Bar"; index: 3; }
+        NumberRow { label: "Bar opacity"; index: 2; }
+    }
+    PartsGroup {
+        title: "Side menu";
+        tip: "The menu on the Settings page. A picture for it is in Pictures.";
+        ColorRow { label: "Menu"; index: 4; }
+        NumberRow { label: "Menu opacity"; index: 3; }
+    }
+    PartsGroup {
+        title: "Cards";
+        ColorRow { label: "Card"; index: 5; }
+        ColorRow { label: "Card border"; index: 6; }
+        NumberRow { label: "Card corners"; index: 1; }
+    }
+    PartsGroup {
+        title: "Buttons";
+        tip: "Hover and pressed follow the normal colour when they are Auto.";
+        ColorRow { label: "Normal"; index: 7; }
+        ColorRow { label: "Hover"; index: 8; }
+        ColorRow { label: "Pressed"; index: 9; }
+        ColorRow { label: "Border"; index: 10; }
+        NumberRow { label: "Corners"; index: 0; }
+    }
+    PartsGroup {
+        title: "Input fields";
+        ColorRow { label: "Field"; index: 11; }
+        ColorRow { label: "Field border"; index: 12; }
+        ColorRow { label: "Field text"; index: 13; }
+    }
+    PartsGroup {
+        title: "Picture effects";
+        tip: "Blur softens the background. Vignette darkens its edges. Pan drifts it slowly; it is off by default and stays still in Light launcher.";
+        NumberRow { label: "Blur"; index: 4; }
+        NumberRow { label: "Vignette"; index: 5; }
+        NumberRow { label: "Slow pan"; index: 6; }
+    }
+    PartsGroup {
+        title: "Font";
+        tip: "Both fonts come with the launcher.";
+        HorizontalLayout {
+            alignment: start;
+            Segmented {
+                options: StudioParts.fonts;
+                current: StudioParts.font;
+                picked(index) => { StudioParts.font-picked(index); }
+            }
+        }
+    }
+}
+
+/// The in-game HUD colours (`launcher.hud`): crosshair, hotbar and the mod widgets. The health, food and XP bars
+/// stay vanilla. Self-contained: place it anywhere in the studio. Its rows are the studio's colour rows 14 to 19
+/// (`PartColor::Hud*`), so the swatches and Auto work as in the other colour groups.
+export component HudSection inherits VerticalLayout {
+    spacing: 0.75 * Theme.rem;
+
+    PartsGroup {
+        title: "In game HUD";
+        tip: "Colours for the crosshair, the hotbar and the mod widgets in the game. Auto leaves the game's own look. The health, food and XP bars always stay vanilla. Older Mako Client versions ignore these.";
+        open: false;
+        PaletteStrip { }
+        ColorRow { label: "Crosshair"; index: 14; tip: "Tints the crosshair. A colour picked in the Custom Crosshair mod wins."; }
+        ColorRow { label: "Crosshair outline"; index: 15; tip: "A thin outline round the crosshair."; }
+        ColorRow { label: "Slot frame"; index: 16; tip: "The frame round the selected hotbar slot."; }
+        ColorRow { label: "Hotbar tint"; index: 17; tip: "Tints the hotbar background. Dark colours work best."; }
+        ColorRow { label: "Widget text"; index: 18; tip: "Text of FPS, CPS, keystrokes, armour and the other mod widgets. A colour a player picked in a mod wins."; }
+        ColorRow { label: "Widget panel"; index: 19; tip: "The panel behind mod widgets. Its opacity stays the player's."; }
+    }
+}

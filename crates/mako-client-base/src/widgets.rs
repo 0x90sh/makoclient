@@ -238,11 +238,13 @@ pub struct List {
     pub slot: f32,
     pub rows: usize,
     pub bar_x: f32,
+    /// Extra space above the first row, inside the scrolling area (the Statistics column header icons).
+    pub lead: f32,
 }
 
 impl List {
     pub fn max_scroll(&self) -> f32 {
-        (self.rows as f32 * self.slot - (self.bottom - self.top - 4.0)).max(0.0)
+        (self.rows as f32 * self.slot + self.lead - (self.bottom - self.top - 4.0)).max(0.0)
     }
 
     pub fn clamp(&self, scroll: f32) -> f32 {
@@ -250,7 +252,7 @@ impl List {
     }
 
     pub fn row_y(&self, row: usize, scroll: f32) -> f32 {
-        self.top + 4.0 - scroll.trunc() + row as f32 * self.slot
+        self.top + 4.0 + self.lead - scroll.trunc() + row as f32 * self.slot
     }
 
     pub fn holds(&self, y: f32) -> bool {
@@ -280,7 +282,7 @@ impl List {
     pub fn scrollbar_thumb(&self) -> Option<f32> {
         let span = self.bottom - self.top;
         (self.max_scroll() > 0.0 && span > 8.0).then(|| {
-            let content = self.rows as f32 * self.slot;
+            let content = self.rows as f32 * self.slot + self.lead;
             (span * span / content)
                 .floor()
                 .clamp(32.0_f32.min(span - 8.0), span - 8.0)
@@ -392,7 +394,7 @@ impl Field {
             rect.y - 1.0,
             rect.w + 2.0,
             rect.h + 2.0,
-            rgb(if focused { 0xffffff } else { 0xa0a0a0 }),
+            rgb(0xa0a0a0), // grey whether focused or not, like the real text fields
             0.0,
         );
         ui.rect(rect.x, rect.y, rect.w, rect.h, rgb(0), 0.0);

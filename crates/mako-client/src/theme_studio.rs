@@ -1,38 +1,60 @@
-//! "Edit theme": starts the launcher's Theme Studio as its own window (`mako-launcher --theme-studio`), with the
+//! "Edit theme": starts the launcher's Theme Studio as its own window (`mako-launcher-slint --theme-studio`), with the
 //! theme the game shows when there is one. The studio saves into the launcher's themes; the game picks the
 //! saved theme up by itself (`launcher_look`).
 
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
+use std::sync::Mutex;
 
 use mako_mods::active_theme::{self, Choice};
 
 /// Set by the launcher when it starts the game (`mako_launcher_core::process::LAUNCHER_EXE_ENV`).
 const LAUNCHER_EXE_ENV: &str = "MAKO_LAUNCHER_EXE";
-/// The launcher's program names next to the game: installed, and as built from source.
-const NAMES: [&str; 2] = ["mako-launcher", "mako-launcher-slint"];
+/// Only the Slint launcher has the Theme Studio; the Tauri launcher would swallow `--theme-studio`.
+const NAME: &str = "mako-launcher-slint";
 
-/// The launcher program: the one that started the game, else one in the game's folder.
-fn launcher_exe(from_env: Option<PathBuf>, game: Option<&Path>) -> Option<PathBuf> {
-    if let Some(path) = from_env.filter(|path| path.is_file()) {
-        return Some(path);
-    }
-    let dir = game?.parent()?;
-    NAMES
-        .iter()
-        .map(|name| dir.join(format!("{name}{}", std::env::consts::EXE_SUFFIX)))
-        .find(|path| path.is_file())
+fn slint_name() -> String {
+    format!("{NAME}{}", std::env::consts::EXE_SUFFIX)
 }
+
+/// The Slint launcher program: next to the program that started the game, else next to the game.
+fn launcher_exe(from_env: Option<PathBuf>, game: Option<&Path>) -> Option<PathBuf> {
+    let name = slint_name();
+    if let Some(path) = from_env.filter(|path| path.is_file()) {
+        if path.file_name().is_some_and(|n| *n == *name) {
+            return Some(path);
+        }
+        if let Some(found) = path
+            .parent()
+            .map(|dir| dir.join(&name))
+            .filter(|p| p.is_file())
+        {
+            return Some(found);
+        }
+    }
+    let found = game?.parent()?.join(&name);
+    found.is_file().then_some(found)
+}
+
+/// The studio window this game started, while it is open.
+static STUDIO: Mutex<Option<Child>> = Mutex::new(None);
 
 /// Opens the studio on `applied` (the theme file applied in the game), else on the launcher's theme. The error
 /// is the sentence the game shows.
 pub fn open(applied: Option<PathBuf>) -> Result<(), String> {
+    let mut studio = STUDIO.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(child) = studio.as_mut() {
+        if matches!(child.try_wait(), Ok(None)) {
+            return Err("The Theme Studio is already open.".to_string());
+        }
+        *studio = None;
+    }
     let game = std::env::current_exe().ok();
     let exe = launcher_exe(
         std::env::var_os(LAUNCHER_EXE_ENV).map(PathBuf::from),
         game.as_deref(),
     )
-    .ok_or("The Mako launcher was not found next to the game, so the Theme Studio cannot open.")?;
+    .ok_or("The Theme Studio needs the new Mako launcher, which was not found.")?;
     let mut command = Command::new(exe);
     command.arg("--theme-studio");
     if let Some(theme) = applied.filter(|path| path.is_file()).or_else(|| {
@@ -40,18 +62,14 @@ pub fn open(applied: Option<PathBuf>) -> Result<(), String> {
     }) {
         command.arg("--theme").arg(theme);
     }
-    let mut child = command
+    let child = command
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()
         .map_err(|_| "The Theme Studio could not be started.".to_string())?;
-    // Collects the exit status when the studio closes, so it leaves no zombie process.
-    let _ = std::thread::Builder::new()
-        .name("theme-studio".into())
-        .spawn(move || {
-            let _ = child.wait();
-        });
+    // Kept so a second click does not open another window; `try_wait` above also collects the exit status.
+    *studio = Some(child);
     Ok(())
 }
 
@@ -61,26 +79,19 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_launcher_is_found_from_the_env_or_next_to_the_game() {
+    fn only_the_slint_launcher_is_found() {
         let dir = tempfile::tempdir().unwrap();
         let game = dir.path().join("mako-client");
         assert_eq!(launcher_exe(None, Some(&game)), None);
-        let beside = dir.path().join(format!(
-            "mako-launcher-slint{}",
-            std::env::consts::EXE_SUFFIX
-        ));
-        std::fs::write(&beside, b"x").unwrap();
-        assert_eq!(launcher_exe(None, Some(&game)), Some(beside.clone()));
-        let installed = dir
+        let tauri = dir
             .path()
             .join(format!("mako-launcher{}", std::env::consts::EXE_SUFFIX));
-        std::fs::write(&installed, b"x").unwrap();
-        assert_eq!(launcher_exe(None, Some(&game)), Some(installed.clone()));
-        let missing = dir.path().join("gone");
-        assert_eq!(
-            launcher_exe(Some(missing), Some(&game)),
-            Some(installed.clone())
-        );
-        assert_eq!(launcher_exe(Some(beside.clone()), None), Some(beside));
+        std::fs::write(&tauri, b"x").unwrap();
+        assert_eq!(launcher_exe(Some(tauri.clone()), Some(&game)), None);
+        let slint = dir.path().join(slint_name());
+        std::fs::write(&slint, b"x").unwrap();
+        assert_eq!(launcher_exe(None, Some(&game)), Some(slint.clone()));
+        assert_eq!(launcher_exe(Some(tauri), None), Some(slint.clone()));
+        assert_eq!(launcher_exe(Some(slint.clone()), None), Some(slint));
     }
 }
