@@ -5,7 +5,7 @@
   "y": 4.0,
   "z": 0.5,
   "yaw": 0.0,
-  "pitch": 10.0
+  "pitch": 20.0
  },
  "blocks": [
   {
@@ -23,14 +23,27 @@
   },
   {
    "from": [
-    -3,
-    4,
-    3
+    -5,
+    2,
+    1
    ],
    "to": [
+    2,
+    2,
+    6
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -5,
     3,
-    5,
-    9
+    1
+   ],
+   "to": [
+    2,
+    3,
+    6
    ],
    "state": "minecraft:water[level=0]"
   }
@@ -40,11 +53,10 @@
    "tick": 0,
    "commands": [
     "tp @e[type=!minecraft:player] 0 -60 0",
-    "summon minecraft:mannequin -4.5 4 5.5 {NoAI:1b,Silent:1b,Rotation:[90f,0f],hide_description:1b,pose:\"swimming\"}",
-    "summon minecraft:mannequin -1.5 4 5.5 {NoAI:1b,Silent:1b,Rotation:[90f,0f],hide_description:1b,pose:\"swimming\"}",
-    "summon minecraft:mannequin 1.5 4 5.5 {NoAI:1b,Silent:1b,Rotation:[90f,40f],hide_description:1b,pose:\"swimming\"}",
-    "summon minecraft:mannequin 4.0 4 5.5 {NoAI:1b,Silent:1b,Rotation:[90f,0f],hide_description:1b,pose:\"standing\"}",
-    "summon minecraft:mannequin 5.5 4 5.5 {NoAI:1b,Silent:1b,Rotation:[90f,0f],hide_description:1b,pose:\"crouching\"}"
+    "summon minecraft:mannequin 3.5 4 3.5 {NoAI:1b,Silent:1b,Rotation:[90f,0f],hide_description:1b,pose:\"swimming\"}",
+    "summon minecraft:mannequin 1.5 3 3.5 {NoAI:1b,Silent:1b,Rotation:[90f,0f],hide_description:1b,pose:\"swimming\"}",
+    "summon minecraft:mannequin -0.5 3 3.5 {NoAI:1b,Silent:1b,Rotation:[90f,40f],hide_description:1b,pose:\"swimming\"}",
+    "summon minecraft:mannequin -2.5 3 3.5 {NoAI:1b,Silent:1b,Rotation:[90f,75f],hide_description:1b,pose:\"swimming\"}"
    ]
   }
  ],
