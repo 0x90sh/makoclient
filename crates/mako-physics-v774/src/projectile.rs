@@ -888,6 +888,7 @@ mod tests {
                 in_ground: false,
                 no_clip: true,
                 loyalty: level,
+                no_gravity: false,
             };
             let mut p = Projectile::new(ProjectileKind::Trident, state, 0.0, 0.0);
             let mut scratch = Vec::new();
