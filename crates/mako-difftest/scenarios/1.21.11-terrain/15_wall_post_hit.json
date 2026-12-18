@@ -1,0 +1,60 @@
+{
+ "name": "wall_post_hit",
+ "start": {
+  "x": 0.5,
+  "y": 4,
+  "z": 0.5,
+  "yaw": 0,
+  "pitch": 0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -6
+   ],
+   "to": [
+    8,
+    3,
+    60
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    0,
+    4,
+    5
+   ],
+   "to": [
+    0,
+    4,
+    5
+   ],
+   "state": "minecraft:cobblestone_wall[east=none,north=none,south=none,up=true,waterlogged=false,west=none]"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 10,
+   "keys": ""
+  },
+  {
+   "ticks": 30,
+   "keys": "WR"
+  },
+  {
+   "ticks": 15,
+   "keys": "WRJ"
+  },
+  {
+   "ticks": 20,
+   "keys": "WRA"
+  },
+  {
+   "ticks": 10,
+   "keys": ""
+  }
+ ]
+}
