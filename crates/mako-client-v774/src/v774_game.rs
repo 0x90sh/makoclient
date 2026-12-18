@@ -1498,8 +1498,12 @@ impl Game {
                 self.weather.clear();
                 let entity_id = self.local.entity_id();
                 let hardcore = self.local.hardcore();
-                self.local
-                    .join(entity_id, respawn.spawn.game_mode, hardcore);
+                self.local.respawn(
+                    entity_id,
+                    respawn.spawn.game_mode,
+                    hardcore,
+                    respawn.copy_metadata,
+                );
                 self.flat_world = respawn.spawn.flat;
             }
             PlayEvent::Chat {
