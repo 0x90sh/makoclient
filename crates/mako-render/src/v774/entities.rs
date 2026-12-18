@@ -42,14 +42,14 @@ pub fn sheet_uv(slot: u16, tex_size: [u32; 2], uv: [f32; 2]) -> [f32; 2] {
     ]
 }
 
-fn vertex_color(normal: Vec3, brightness: f32, hurt: bool, tint: [f32; 3]) -> [f32; 4] {
+fn vertex_color(normal: Vec3, brightness: f32, hurt: bool, tint: [f32; 3], alpha: f32) -> [f32; 4] {
     let shade = entity_shade(normal) * brightness;
     let gb = if hurt { HURT_TINT_GB } else { 1.0 };
     [
         shade * tint[0],
         shade * gb * tint[1],
         shade * gb * tint[2],
-        1.0,
+        alpha,
     ]
 }
 
@@ -182,11 +182,28 @@ impl EntityMeshV774 {
         hurt: bool,
         tint: [f32; 3],
     ) {
+        self.push_alpha(quads, overlay, slot, tex_size, brightness, hurt, tint, 1.0);
+    }
+
+    /// Like [`Self::push_tinted`], with the vertex alpha `alpha` (the
+    /// experience orb is drawn half see-through).
+    #[allow(clippy::too_many_arguments)]
+    pub fn push_alpha(
+        &mut self,
+        quads: &[MobQuad],
+        overlay: bool,
+        slot: u16,
+        tex_size: [u32; 2],
+        brightness: f32,
+        hurt: bool,
+        tint: [f32; 3],
+        alpha: f32,
+    ) {
         for quad in quads {
             if quad.overlay != overlay || !quad.corners.iter().all(|c| c.is_finite()) {
                 continue;
             }
-            let color = vertex_color(quad.normal, brightness, hurt, tint);
+            let color = vertex_color(quad.normal, brightness, hurt, tint, alpha);
             let (vertices, indices) = if quad.translucent {
                 (
                     &mut self.translucent_vertices,
@@ -691,8 +708,8 @@ mod tests {
     #[test]
     fn hurt_tint_keeps_red_and_dims_green_blue() {
         let normal = Vec3::Y;
-        let plain = vertex_color(normal, 1.0, false, [1.0; 3]);
-        let hurt = vertex_color(normal, 1.0, true, [1.0; 3]);
+        let plain = vertex_color(normal, 1.0, false, [1.0; 3], 1.0);
+        let hurt = vertex_color(normal, 1.0, true, [1.0; 3], 1.0);
         assert_eq!(plain[0], plain[1]);
         assert_eq!(hurt[0], plain[0]);
         assert!(hurt[1] < plain[1] && hurt[2] < plain[2]);
@@ -700,8 +717,8 @@ mod tests {
 
     #[test]
     fn a_tint_multiplies_each_channel() {
-        let plain = vertex_color(Vec3::Y, 1.0, false, [1.0; 3]);
-        let dyed = vertex_color(Vec3::Y, 1.0, false, [0.5, 0.25, 1.0]);
+        let plain = vertex_color(Vec3::Y, 1.0, false, [1.0; 3], 1.0);
+        let dyed = vertex_color(Vec3::Y, 1.0, false, [0.5, 0.25, 1.0], 1.0);
         assert_eq!(dyed, [plain[0] * 0.5, plain[1] * 0.25, plain[2], 1.0]);
     }
 

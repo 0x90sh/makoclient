@@ -3,6 +3,7 @@ pub mod block_entities;
 pub mod entities;
 pub mod flames;
 pub mod hand;
+pub mod hanging;
 pub mod mesher;
 pub mod mob_models;
 pub mod models;

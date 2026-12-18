@@ -22,6 +22,8 @@ use super::dropped::stack_of;
 const ARROW_FLAGS_INDEX: u8 = 8;
 const ARROW_NO_CLIP: i8 = 0x02;
 const ARROW_IN_GROUND_INDEX: u8 = 10;
+/// Entity metadata index 5: no gravity.
+const NO_GRAVITY_INDEX: u8 = 5;
 /// Thrown Trident metadata (same wiki page): index 11 loyalty level (0 to 127),
 /// index 12 enchantment glint.
 const TRIDENT_LOYALTY_INDEX: u8 = 11;
@@ -115,6 +117,10 @@ fn server_state(entity: &Entity) -> ServerState {
         velocity: entity.velocity,
         in_ground,
         no_clip: flags & ARROW_NO_CLIP != 0,
+        no_gravity: matches!(
+            entity.metadata.get(&NO_GRAVITY_INDEX),
+            Some(EntityDataValue::Boolean(true))
+        ),
         loyalty: trident_loyalty(entity),
     }
 }

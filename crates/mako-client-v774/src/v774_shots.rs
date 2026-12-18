@@ -631,6 +631,22 @@ fn wrap(nbt: Nbt) -> Nbt {
     }
 }
 
+/// The size in blocks of a painting variant, from the player's own jar; a
+/// single block when the jar or the variant is missing.
+fn painting_size(name: &str) -> (i32, i32) {
+    let read = || {
+        let dir = mako_assets::MinecraftDir::locate().ok()?;
+        let mut jar = dir.version(crate::v774_game::VERSION_ID).ok()?;
+        let bytes = jar
+            .read(&format!("data/minecraft/painting_variant/{name}.json"))
+            .ok()?;
+        let value: Value = serde_json::from_slice(&bytes).ok()?;
+        let number = |key: &str| value.get(key)?.as_i64().and_then(|n| i32::try_from(n).ok());
+        Some((number("width")?, number("height")?))
+    };
+    read().unwrap_or((1, 1))
+}
+
 fn plain(json: &Value) -> String {
     match json {
         Value::String(s) => s.clone(),
@@ -1217,11 +1233,59 @@ impl Shots {
                         val
                     })
                 };
-                let position = [
+                let mut position = [
                     coord(2, true)?,
                     coord(3, false)? + f64::from(Y_SHIFT),
                     coord(4, true)?,
                 ];
+                // Item frames and paintings: `Facing` is a direction id, the position
+                // the real server sends is the centre of the thin box, one 32nd in
+                // front of the wall (the summon coordinates name the block).
+                let hanging = matches!(
+                    raw_type,
+                    "minecraft:item_frame" | "minecraft:glow_item_frame" | "minecraft:painting"
+                );
+                let direction: i32 = ["Facing:", "facing:"]
+                    .iter()
+                    .find_map(|key| line.find(key).map(|at| &line[at + key.len()..]))
+                    .and_then(|rest| {
+                        rest.chars()
+                            .take_while(char::is_ascii_digit)
+                            .collect::<String>()
+                            .parse()
+                            .ok()
+                    })
+                    .unwrap_or(3);
+                let painting_variant = line.find("variant:\"").map(|at| {
+                    line[at + 9..]
+                        .split('"')
+                        .next()
+                        .unwrap_or("")
+                        .trim_start_matches("minecraft:")
+                        .to_string()
+                });
+                let painting_size = painting_variant
+                    .as_deref()
+                    .filter(|_| raw_type == "minecraft:painting")
+                    .map_or((1, 1), painting_size);
+                if hanging {
+                    let (fx, fz) = match direction {
+                        2 => (0.0, -1.0),
+                        4 => (-1.0, 0.0),
+                        5 => (1.0, 0.0),
+                        _ => (0.0, 1.0),
+                    };
+                    let block = position.map(f64::floor);
+                    // A painting with an even width or height is centred on the
+                    // block's far corner.
+                    let sideways = if painting_size.0 % 2 == 0 { 0.5 } else { 0.0 };
+                    let lift = if painting_size.1 % 2 == 0 { 0.5 } else { 0.0 };
+                    position = [
+                        block[0] + 0.5 - fx * 0.46875 + fz * sideways,
+                        block[1] + 0.5 + lift,
+                        block[2] + 0.5 - fz * 0.46875 - fx * sideways,
+                    ];
+                }
                 // Rotation:[yaw,pitch] in the NBT after the position.
                 let (mut yaw, mut pitch) = (0.0f32, 0.0f32);
                 if let Some(at) = line.find("Rotation:[") {
@@ -1262,7 +1326,7 @@ impl Shots {
                     pitch: angle(pitch),
                     yaw: angle(yaw),
                     head_yaw: angle(yaw),
-                    data: 0,
+                    data: if hanging { direction } else { 0 },
                 })));
                 // equipment:{head:{id:"minecraft:iron_helmet"},mainhand:{...}} in the NBT.
                 let mut slots = Vec::new();
@@ -1345,6 +1409,69 @@ impl Shots {
                             value: EntityDataValue::ItemStack(Box::new(slot)),
                         });
                     }
+                }
+                if raw_type.ends_with("item_frame")
+                    && let Some(at) = line.find("Item:{id:\"")
+                {
+                    let from = at + 10;
+                    let name = line[from..].split('"').next().unwrap_or("");
+                    if let Some(slot) = Self::item_slot(items, name, 1) {
+                        meta.push(EntityDataEntry {
+                            index: 8,
+                            value: EntityDataValue::ItemStack(Box::new(slot)),
+                        });
+                    }
+                }
+                if raw_type.ends_with("item_frame") && line.contains("ItemRotation:") {
+                    let at = line.find("ItemRotation:").unwrap_or(0) + 13;
+                    let rotation: i32 = line[at..]
+                        .chars()
+                        .take_while(char::is_ascii_digit)
+                        .collect::<String>()
+                        .parse()
+                        .unwrap_or(0);
+                    meta.push(EntityDataEntry {
+                        index: 9,
+                        value: EntityDataValue::Int(rotation),
+                    });
+                }
+                if raw_type == "minecraft:experience_orb"
+                    && let Some(at) = line.find("Value:")
+                {
+                    let value: i32 = line[at + 6..]
+                        .chars()
+                        .take_while(char::is_ascii_digit)
+                        .collect::<String>()
+                        .parse()
+                        .unwrap_or(0);
+                    meta.push(EntityDataEntry {
+                        index: 8,
+                        value: EntityDataValue::Int(value),
+                    });
+                }
+                if let Some(name) = &painting_variant
+                    && raw_type == "minecraft:painting"
+                {
+                    meta.push(EntityDataEntry {
+                        index: 8,
+                        value: EntityDataValue::PaintingVariant(Box::new(
+                            mako_protocol::v774::slot::RegistryHolder::Direct(Box::new(
+                                mako_protocol::v774::slot::PaintingVariantData {
+                                    width: painting_size.0,
+                                    height: painting_size.1,
+                                    asset_id: format!("minecraft:{name}"),
+                                    title: None,
+                                    author: None,
+                                },
+                            )),
+                        )),
+                    });
+                }
+                if line.contains("NoGravity:1b") {
+                    meta.push(EntityDataEntry {
+                        index: 5,
+                        value: EntityDataValue::Boolean(true),
+                    });
                 }
                 if line.contains("CustomNameVisible:1b") {
                     meta.push(EntityDataEntry {

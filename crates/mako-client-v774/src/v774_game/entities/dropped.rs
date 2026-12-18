@@ -154,6 +154,11 @@ impl DroppedItems {
                 stack_of(entity).and_then(|stack| world.item_name(stack.item_id))
             } else if ProjectileKind::of_entity(kind).is_some_and(ProjectileKind::is_item) {
                 thrown_item(world, entity, kind)
+            } else if matches!(
+                super::hanging::kind_of(kind),
+                Some(super::hanging::Kind::ItemFrame | super::hanging::Kind::GlowItemFrame)
+            ) {
+                super::hanging::frame_stack(entity).and_then(|stack| world.item_name(stack.item_id))
             } else {
                 None
             };

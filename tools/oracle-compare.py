@@ -92,6 +92,11 @@ OBJECT_BOXES = {"oak logs x64": (150, 255, 85, 65), "diamond sword": (395, 255, 
 for _m in ("a", "b"):
     ENTITY_BOXES[f"objects-{_m}"] = OBJECT_BOXES
 
+# The block entity scenario (16): chests, ender chest, shulker box and bed in the front row.
+ENTITY_BOXES["blockentities-a"] = {
+    "double chest": (0, 170, 235, 100), "ender chest": (285, 170, 100, 100), "trapped chest": (385, 170, 90, 100),
+    "shulker box": (530, 160, 150, 115), "bed": (680, 190, 174, 85), "back row": (100, 40, 640, 150)}
+
 # Which regions each frame is about; the others are printed too but marked as context.
 FOCUS = {
     "hud_basics": ["hotbar", "hearts+armour", "food+air", "effects"],
