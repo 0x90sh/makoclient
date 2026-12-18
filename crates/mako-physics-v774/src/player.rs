@@ -530,10 +530,6 @@ impl Player {
         self.scan_mediums(world);
         self.push_by_water(world);
 
-        if self.on_climbable {
-            self.fall_flying = false;
-        }
-
         let eyes_before = self.eyes_in_water;
         let first_tick = !self.eyes_seen;
         self.refresh_eyes_in_water(world);
@@ -1944,5 +1940,34 @@ mod tests {
         assert!((p.position[1] - 2.0).abs() < 1e-9);
         assert_eq!(p.yaw, 90.0);
         assert_eq!(p.pitch, 10.0);
+    }
+
+    #[test]
+    fn gliding_cannot_start_on_climbable_but_continues_through_it() {
+        let mut world = TestWorld::flat(0, 8);
+        world.blocks.insert(
+            (0, 10, 0),
+            BlockPhysics {
+                kind: BlockKind::Climbable,
+                ..BlockPhysics::AIR
+            },
+        );
+        let jump = Input {
+            jump: true,
+            ..Input::default()
+        };
+
+        let mut on_vine = Player::new(0.5, 10.0, 0.5, 0.0, 0.0);
+        on_vine.has_glider = true;
+        on_vine.tick(jump, &world);
+        assert!(!on_vine.fall_flying);
+
+        let mut gliding = Player::new(0.5, 10.0, 0.5, 0.0, 0.0);
+        gliding.has_glider = true;
+        gliding.fall_flying = true;
+        gliding.pose = Pose::FallFlying;
+        gliding.tick(Input::default(), &world);
+        assert!(gliding.fall_flying);
+        assert_eq!(gliding.pose, Pose::FallFlying);
     }
 }

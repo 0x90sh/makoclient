@@ -24,7 +24,7 @@ const TRACE_HINT: &str = "record it with tools/oracle-1211 (see docs/17-minecraf
 /// delay, off hand, blocked and unblocked hits, axe cooldown), right clicks on entities, and
 /// entity pushing, elytra gliding with firework rockets, Riptide tridents, and swimming and
 /// crawling.
-const SETS: [&str; 17] = [
+const SETS: [&str; 18] = [
     "1.21.11",
     "1.21.11-combat",
     "1.21.11-use",
@@ -33,6 +33,7 @@ const SETS: [&str; 17] = [
     "1.21.11-interact",
     "1.21.11-push",
     "1.21.11-elytra",
+    "1.21.11-elytra-more",
     "1.21.11-riptide",
     "1.21.11-riptide-rain",
     "1.21.11-creative-flight",
