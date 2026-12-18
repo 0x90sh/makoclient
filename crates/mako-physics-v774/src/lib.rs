@@ -8,6 +8,7 @@ pub mod hurt;
 pub mod interact;
 pub mod item_use;
 pub mod math;
+pub mod mount;
 pub mod pick;
 pub mod placement;
 pub mod player;
@@ -42,6 +43,7 @@ pub use player::{
     Input, MovePacket, Player, Pusher, RideOutput, SentState, SpinTarget, TickOutput,
     movement_flags,
 };
+pub use mount::{JumpCharge, Mount, MountKind, MountStats, RiderKeys, rider_keys};
 pub use pose::{Dimensions, Pose};
 pub use projectile::{Projectile, ProjectileKind, ProjectilePose, ServerState};
 pub use raycast::{

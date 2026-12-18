@@ -48,5 +48,10 @@
    "amplifier": 4,
    "duration": 100000
   }
+ ],
+ "cleanup": [
+  "kill @e[type=minecraft:tnt]",
+  "kill @e[type=minecraft:wind_charge]",
+  "kill @e[type=minecraft:item]"
  ]
 }

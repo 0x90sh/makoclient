@@ -61,5 +61,10 @@
    "duration": 100000
   }
  ],
- "loose": true
+ "loose": true,
+ "cleanup": [
+  "kill @e[type=minecraft:tnt]",
+  "kill @e[type=minecraft:wind_charge]",
+  "kill @e[type=minecraft:item]"
+ ]
 }

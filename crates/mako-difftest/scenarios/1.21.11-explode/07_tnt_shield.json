@@ -53,5 +53,10 @@
    "slot": 0,
    "item": "minecraft:shield"
   }
+ ],
+ "cleanup": [
+  "kill @e[type=minecraft:tnt]",
+  "kill @e[type=minecraft:wind_charge]",
+  "kill @e[type=minecraft:item]"
  ]
 }
