@@ -850,6 +850,7 @@ mod tests {
             in_ground: true,
             no_clip: false,
             loyalty: 3,
+            no_gravity: false,
         };
         let mut p = Projectile::new(ProjectileKind::Trident, state, 0.0, 0.0);
         let mut scratch = Vec::new();
@@ -910,6 +911,7 @@ mod tests {
             in_ground: true,
             no_clip: false,
             loyalty: 0,
+            no_gravity: false,
         };
         let mut plain = Projectile::new(ProjectileKind::Trident, stuck, 0.0, 0.0);
         let mut loyal = Projectile::new(
@@ -937,6 +939,7 @@ mod tests {
             in_ground: false,
             no_clip: true,
             loyalty: 2,
+            no_gravity: false,
         };
         let mut p = Projectile::new(ProjectileKind::Trident, state, 0.0, 0.0);
         let mut scratch = Vec::new();
