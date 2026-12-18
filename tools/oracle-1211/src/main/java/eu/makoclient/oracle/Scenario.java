@@ -143,6 +143,23 @@ final class Scenario {
 		String command;
 		/** The player right-clicks the nearest villager, which opens its trading screen. */
 		Boolean trade;
+		/** The integrated server pushes or pops a server resource pack, or a screen button is pressed. */
+		@SerializedName("resource_pack")
+		PackAction resourcePack;
+	}
+
+	static final class PackAction {
+		/** push, pop, pop_all or press. */
+		String op;
+		String id = "1";
+		/** good (the served pack's SHA-1), bad (a wrong one) or none (empty). */
+		String hash = "good";
+		boolean forced;
+		String prompt;
+		/** Replaces the served pack's URL. */
+		String url;
+		/** For press: the index of the button on the open screen. */
+		int button;
 	}
 
 	static final class Window {

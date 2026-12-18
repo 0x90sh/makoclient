@@ -1,0 +1,74 @@
+{
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 10.0
+ },
+ "received_wire": true,
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "name": "two_packs",
+ "events": [
+  {
+   "tick": 20,
+   "resource_pack": {
+    "op": "push"
+   }
+  },
+  {
+   "tick": 40,
+   "resource_pack": {
+    "op": "press",
+    "button": 0
+   }
+  },
+  {
+   "tick": 300,
+   "resource_pack": {
+    "op": "push",
+    "id": "2"
+   }
+  },
+  {
+   "tick": 340,
+   "resource_pack": {
+    "op": "press",
+    "button": 0
+   }
+  },
+  {
+   "tick": 600,
+   "resource_pack": {
+    "op": "pop",
+    "id": "1"
+   }
+  },
+  {
+   "tick": 700,
+   "resource_pack": {
+    "op": "pop_all"
+   }
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 820,
+   "keys": ""
+  }
+ ]
+}

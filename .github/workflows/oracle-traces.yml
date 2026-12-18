@@ -23,6 +23,11 @@ on:
         required: false
         default: ''
         type: string
+      packs:
+        description: oracle-1211 only. Zip file in the repo (under crates/mako-difftest/fixtures) installed into the real client's resourcepacks folder and enabled for the whole run
+        required: false
+        default: ''
+        type: string
       chat_items:
         description: Also record the probe fixtures (chat-show-item.json, tooltips-189.json, render-range-189.json)
         type: boolean
@@ -53,6 +58,7 @@ jobs:
           CHAT_ITEMS: ${{ inputs.chat_items }}
           SHOTS: ${{ inputs.screenshots }}
           BIOME: ${{ inputs.biome }}
+          PACKS: ${{ inputs.packs }}
           ORACLE: ${{ inputs.oracle }}
         run: |
           set -o pipefail
@@ -79,6 +85,18 @@ jobs:
               ''|*[!0-9]*) echo "biome must be a number"; exit 1 ;;
             esac
             extra+=("-PoracleBiome=$BIOME")
+          fi
+          if [ -n "$PACKS" ]; then
+            [ "$ORACLE" = "oracle-1211" ] || { echo "packs works with oracle-1211 only"; exit 1; }
+            case "$PACKS" in
+              crates/mako-difftest/fixtures/*.zip) ;;
+              *) echo "packs must be a zip under crates/mako-difftest/fixtures"; exit 1 ;;
+            esac
+            case "$PACKS" in *..*) echo "no .. in the path"; exit 1 ;; esac
+            [ -f "$PACKS" ] || { echo "no such file: $PACKS"; exit 1; }
+            mkdir -p "tools/$ORACLE/run/resourcepacks"
+            cp "$PACKS" "tools/$ORACLE/run/resourcepacks/"
+            printf 'resourcePacks:["vanilla","file/%s"]\n' "$(basename "$PACKS")" > "tools/$ORACLE/run/options.txt"
           fi
           cd "tools/$ORACLE"
           xvfb-run -a -s "-screen 0 1280x720x24" timeout 3600 ./gradlew --no-daemon runClient \

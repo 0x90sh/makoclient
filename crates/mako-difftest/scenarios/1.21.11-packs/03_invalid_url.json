@@ -1,0 +1,48 @@
+{
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 10.0
+ },
+ "received_wire": true,
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "name": "invalid_url",
+ "events": [
+  {
+   "tick": 20,
+   "resource_pack": {
+    "op": "push",
+    "url": "not a url"
+   }
+  },
+  {
+   "tick": 40,
+   "resource_pack": {
+    "op": "press",
+    "button": 0
+   }
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 140,
+   "keys": ""
+  }
+ ]
+}

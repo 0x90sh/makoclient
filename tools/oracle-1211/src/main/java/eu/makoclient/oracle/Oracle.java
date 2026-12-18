@@ -757,6 +757,9 @@ public final class Oracle {
 			if (!event.commands.isEmpty()) {
 				runCommands(mc, event.commands);
 			}
+			if (event.resourcePack != null) {
+				PackPush.run(mc, event.resourcePack);
+			}
 			if (event.velocity != null) {
 				double[] v = event.velocity;
 				mc.player.setDeltaMovement(v[0], v[1], v[2]);
