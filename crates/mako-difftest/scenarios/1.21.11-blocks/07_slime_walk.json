@@ -1,0 +1,64 @@
+{
+ "name": "slime_walk",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    60
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -3,
+    3,
+    5
+   ],
+   "to": [
+    3,
+    3,
+    25
+   ],
+   "state": "minecraft:slime_block"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 8,
+   "keys": "W"
+  },
+  {
+   "ticks": 30,
+   "keys": "W"
+  },
+  {
+   "ticks": 20,
+   "keys": "WR"
+  },
+  {
+   "ticks": 20,
+   "keys": "WRJ"
+  },
+  {
+   "ticks": 15,
+   "keys": "WN"
+  },
+  {
+   "ticks": 15,
+   "keys": "S"
+  }
+ ]
+}
