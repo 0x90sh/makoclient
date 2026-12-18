@@ -1001,7 +1001,7 @@ impl Shots {
                 slots: vec![(EQUIPMENT_SADDLE, saddle)],
             }));
         }
-        out.push(PlayEvent::SetPassengers(entity_cb::SetPassengers {
+        out.push(PlayEvent::Passengers(entity_cb::SetPassengers {
             entity_id: id,
             passengers: vec![entity_id],
         }));
