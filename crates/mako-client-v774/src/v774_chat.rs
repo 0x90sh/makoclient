@@ -44,6 +44,8 @@ const MAX_SERVER_SUGGESTIONS: usize = 4096;
 const CHAT_SHOW: Duration = Duration::from_secs(10);
 const ACTION_BAR_SHOW: Duration = Duration::from_secs(3);
 const LINE: f32 = 9.0;
+/// Chat Text Size 0 would divide by zero; nothing is drawn below this anyway.
+const MIN_SCALE: f32 = 0.01;
 const TEXT_SIZE: f32 = 8.0;
 const TEXT_LEFT: f32 = 2.0;
 const INPUT_LEFT: f32 = 4.0;
@@ -747,6 +749,10 @@ pub struct ChatLook {
     pub width: f32,
     pub lines_open: usize,
     pub lines_closed: usize,
+    /// Chat Text Size (0 to 1): the whole chat is drawn at this scale around its bottom left corner.
+    pub scale: f32,
+    /// Chat Delay: how long a new message waits before it shows.
+    pub delay: Duration,
 }
 
 impl Default for ChatLook {
@@ -759,6 +765,8 @@ impl Default for ChatLook {
             width: WRAP_WIDTH + 4.0,
             lines_open: MAX_VISIBLE_OPEN,
             lines_closed: MAX_VISIBLE_CLOSED,
+            scale: 1.0,
+            delay: Duration::ZERO,
         }
     }
 }
@@ -777,6 +785,16 @@ impl ChatLook {
             width: (options.chat_width * 280.0 + 40.0).floor(),
             lines_open: lines(options.chat_height_focused).min(MAX_LINES),
             lines_closed: lines(options.chat_height_unfocused).min(MAX_LINES),
+            scale: if options.chat_scale.is_finite() {
+                options.chat_scale.clamp(0.0, 1.0)
+            } else {
+                1.0
+            },
+            delay: Duration::from_secs_f32(
+                Some(options.modern.get(Setting::ChatDelay))
+                    .filter(|v| v.is_finite())
+                    .map_or(0.0, |v| v.clamp(0.0, 6.0)),
+            ),
         }
     }
 }
@@ -843,6 +861,18 @@ impl ChatOverlay {
         self.push_signed(spans, None, now);
     }
 
+    /// A message the player has already seen elsewhere (a client line): no Chat Delay.
+    fn push_now(&mut self, spans: Vec<FlatSpan>, now: Instant) {
+        self.messages.push_back(Message {
+            spans,
+            signature: None,
+            at: now,
+        });
+        while self.messages.len() > MAX_MESSAGES {
+            self.messages.pop_front();
+        }
+    }
+
     fn push_signed(
         &mut self,
         spans: Vec<FlatSpan>,
@@ -852,10 +882,11 @@ impl ChatOverlay {
         if spans.is_empty() {
             return;
         }
+        // Chat Delay holds the message back; its fade starts when it shows.
         self.messages.push_back(Message {
             spans,
             signature,
-            at: now,
+            at: now + self.look.delay,
         });
         while self.messages.len() > MAX_MESSAGES {
             self.messages.pop_front();
@@ -876,7 +907,7 @@ impl ChatOverlay {
 
     /// A line from the client itself (screenshot saved and the like), in white.
     pub fn local_message(&mut self, text: &str, now: Instant) {
-        self.push(
+        self.push_now(
             vec![FlatSpan {
                 events: None,
                 text: text.to_string(),
@@ -1168,9 +1199,19 @@ impl ChatOverlay {
         outcome
     }
 
-    fn wrap(&mut self, ui: &mut Ui) {
-        while let Some(message) = self.messages.pop_front() {
-            for pieces in wrap_spans(ui, &message.spans, self.look.width - 4.0) {
+    fn wrap(&mut self, ui: &mut Ui, now: Instant) {
+        let scale = self.look.scale.max(MIN_SCALE);
+        // A message still inside its Chat Delay waits; client lines (no delay) pass it.
+        let mut next = 0;
+        while next < self.messages.len() {
+            if self.messages[next].at > now {
+                next += 1;
+                continue;
+            }
+            let Some(message) = self.messages.remove(next) else {
+                break;
+            };
+            for pieces in wrap_spans(ui, &message.spans, (self.look.width / scale).floor() - 4.0) {
                 self.lines.push_back(Line {
                     pieces,
                     signature: message.signature.clone(),
@@ -1215,7 +1256,7 @@ impl ChatOverlay {
     }
 
     pub fn draw(&mut self, ui: &mut Ui, now: Instant, cursor: (f32, f32)) {
-        self.wrap(ui);
+        self.wrap(ui, now);
         let mut hovered: Option<Arc<SpanEvents>> = None;
         let (width, height) = ui.size();
         let open = self.input.is_some();
@@ -1224,9 +1265,16 @@ impl ChatOverlay {
         let look = self.look;
         let limit = match (look.visibility, open) {
             (ChatVisibility::Hidden, _) => 0,
+            _ if look.scale < MIN_SCALE => 0,
             (_, true) => look.lines_open,
             (_, false) => look.lines_closed,
         };
+        // The lines are laid out at full size and then scaled around the bottom left corner;
+        // the cursor goes the other way.
+        let scale = look.scale.max(MIN_SCALE);
+        let first_vertex = ui.vertex_count();
+        let line_cursor = (cursor.0 / scale, bottom - (bottom - cursor.1) / scale);
+        let chat_width = (look.width / scale).floor();
         for (row, line) in self.lines.iter().rev().take(limit).enumerate() {
             let Some(fade) = Self::fade_alpha(line.at, open, now) else {
                 continue;
@@ -1235,7 +1283,7 @@ impl ChatOverlay {
             ui.rect(
                 0.0,
                 y,
-                look.width,
+                chat_width,
                 look.line_height,
                 rgba(0x000000, look.background_alpha * fade),
                 0.0,
@@ -1245,16 +1293,19 @@ impl ChatOverlay {
             let row_top = bottom - (row + 1) as f32 * look.line_height;
             let on_row = open
                 && self.prompt.is_none()
-                && cursor.1 >= row_top
-                && cursor.1 < row_top + look.line_height;
+                && line_cursor.1 >= row_top
+                && line_cursor.1 < row_top + look.line_height;
             let mut pen = TEXT_LEFT;
             for piece in &line.pieces {
                 let start = pen;
                 pen += Self::draw_piece(ui, pen, y, piece, alpha);
-                if on_row && hovered.is_none() && cursor.0 >= start && cursor.0 < pen {
+                if on_row && hovered.is_none() && line_cursor.0 >= start && line_cursor.0 < pen {
                     hovered.clone_from(&piece.events);
                 }
             }
+        }
+        if scale != 1.0 {
+            ui.scale_since(first_vertex, (0.0, bottom), (scale, scale));
         }
         self.hover = hovered;
         let bar_alpha = self.action_bar.as_ref().map_or(0.0, |bar| {
@@ -2295,6 +2346,105 @@ mod tests {
             ChatLook::from_options(&GameOptions::default()),
             ChatLook::default()
         );
+    }
+
+    /// The colour of the first row background of a one line chat drawn with these options.
+    fn first_background(options: &GameOptions) -> [f32; 4] {
+        let mut overlay = ChatOverlay::new(lang());
+        overlay.set_look(ChatLook::from_options(options));
+        let now = Instant::now();
+        overlay.system(&text("hello"), false, now);
+        let mut ui = Ui::new();
+        draw(&mut overlay, &mut ui, now);
+        ui.vertex_color(0).unwrap()
+    }
+
+    #[test]
+    fn background_opacity_sets_the_row_background_alpha() {
+        use crate::v774_settings::Setting;
+        let mut options = GameOptions::default();
+        let default = first_background(&options);
+        assert!((default[3] - 0.5).abs() < 1e-4);
+        options.modern.set(Setting::TextBackgroundOpacity, 0.25);
+        let quarter = first_background(&options);
+        assert!((quarter[3] - 0.25).abs() < 1e-4);
+        options.modern.set(Setting::TextBackgroundOpacity, 0.0);
+        assert_eq!(ChatLook::from_options(&options).background_alpha, 0.0);
+        // Chat Opacity is the text alpha: 0.1 + 0.9 * opacity.
+        options.chat_opacity = 0.0;
+        assert!((ChatLook::from_options(&options).text_alpha - 0.1).abs() < 1e-6);
+        options.chat_opacity = 1.0;
+        assert!((ChatLook::from_options(&options).text_alpha - 1.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn text_size_scales_the_chat_around_its_bottom_left() {
+        let mut options = GameOptions::default();
+        let look = ChatLook::from_options(&options);
+        assert_eq!(look.scale, 1.0);
+        let draw_rows = |options: &GameOptions| {
+            let mut overlay = ChatOverlay::new(lang());
+            overlay.set_look(ChatLook::from_options(options));
+            let now = Instant::now();
+            overlay.system(&text("hello"), false, now);
+            let mut ui = Ui::new();
+            ui.begin(1280, 720, 3.0);
+            overlay.draw(&mut ui, now, (-1.0, -1.0));
+            ui.extent_since(0).unwrap()
+        };
+        let full = draw_rows(&options);
+        options.chat_scale = 0.5;
+        let half = draw_rows(&options);
+        // The row background is the widest and tallest thing drawn: width 320 and 9 high.
+        assert!((full[2] - 320.0).abs() < 1.5, "{full:?}");
+        assert!((half[2] - 160.0).abs() < 1.5, "{half:?}");
+        assert!((half[3] - full[3] / 2.0).abs() < 1.0, "{half:?} {full:?}");
+        // Bottom left stays put.
+        assert!((half[1] + half[3] - (full[1] + full[3])).abs() < 1.0);
+        assert!((half[0] - full[0]).abs() < 1.0);
+        options.chat_scale = 0.0;
+        assert_eq!(ChatLook::from_options(&options).scale, 0.0);
+        options.chat_scale = f32::NAN;
+        assert_eq!(ChatLook::from_options(&options).scale, 1.0);
+    }
+
+    #[test]
+    fn a_wrap_at_half_size_fits_twice_the_width() {
+        let mut options = GameOptions::default();
+        options.chat_scale = 0.5;
+        let mut overlay = ChatOverlay::new(lang());
+        overlay.set_look(ChatLook::from_options(&options));
+        let now = Instant::now();
+        overlay.system(&text(&"word ".repeat(80)), false, now);
+        let mut full = ChatOverlay::new(lang());
+        full.system(&text(&"word ".repeat(80)), false, now);
+        let mut ui = Ui::new();
+        draw(&mut overlay, &mut ui, now);
+        draw(&mut full, &mut ui, now);
+        assert!(overlay.lines.len() < full.lines.len());
+    }
+
+    #[test]
+    fn chat_delay_holds_a_message_back() {
+        use crate::v774_settings::Setting;
+        let mut options = GameOptions::default();
+        options.modern.set(Setting::ChatDelay, 2.0);
+        let mut overlay = ChatOverlay::new(lang());
+        overlay.set_look(ChatLook::from_options(&options));
+        assert_eq!(overlay.look.delay, Duration::from_secs(2));
+        let now = Instant::now();
+        overlay.system(&text("late"), false, now);
+        overlay.local_message("now", now);
+        let mut ui = Ui::new();
+        draw(&mut overlay, &mut ui, now + Duration::from_millis(1900));
+        assert_eq!(line_texts(&overlay), vec!["now".to_string()]);
+        draw(&mut overlay, &mut ui, now + Duration::from_millis(2000));
+        assert_eq!(
+            line_texts(&overlay),
+            vec!["now".to_string(), "late".to_string()]
+        );
+        // The fade starts when it shows, not when it arrived.
+        assert_eq!(overlay.lines.back().unwrap().at, now + Duration::from_secs(2));
     }
 
     #[test]

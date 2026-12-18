@@ -366,6 +366,49 @@ mod tests {
     }
 
     #[test]
+    fn the_sprint_window_counts_in_ticks() {
+        let w = Bind::Key(KeyCode::KeyW);
+        let mut options = GameOptions::default();
+        options.modern.set(Setting::SprintWindow, 4.0);
+        let start = Instant::now();
+        let second_tap = |gap_ms: u64| {
+            let mut c = Controls::new(&options);
+            c.bind_changed(w, true, false, start);
+            c.bind_changed(w, false, false, start + Duration::from_millis(10));
+            c.bind_changed(w, true, false, start + Duration::from_millis(gap_ms));
+            c.input().sprint
+        };
+        // Four ticks are 200 ms between the two presses.
+        assert!(second_tap(190));
+        assert!(second_tap(200));
+        assert!(!second_tap(210));
+    }
+
+    #[test]
+    fn toggle_sprint_latches_until_the_next_press() {
+        let r = Bind::Key(KeyCode::ControlLeft);
+        let mut options = GameOptions::default();
+        options.modern.toggle(Setting::ToggleSprint);
+        let mut c = Controls::new(&options);
+        let now = Instant::now();
+        c.bind_changed(Bind::Key(KeyCode::KeyW), true, false, now);
+        c.bind_changed(r, true, false, now);
+        c.bind_changed(r, false, false, now);
+        assert!(c.input().sprint, "released but still on");
+        c.bind_changed(r, true, true, now);
+        assert!(c.input().sprint, "key repeat does not flip");
+        c.bind_changed(r, true, false, now);
+        assert!(!c.input().sprint);
+        // Hold mode follows the key.
+        let mut c = Controls::new(&GameOptions::default());
+        c.bind_changed(Bind::Key(KeyCode::KeyW), true, false, now);
+        c.bind_changed(r, true, false, now);
+        assert!(c.input().sprint);
+        c.bind_changed(r, false, false, now);
+        assert!(!c.input().sprint);
+    }
+
+    #[test]
     fn toggle_sneak_flips_on_each_press() {
         let shift = Bind::Key(KeyCode::ShiftLeft);
         let mut options = GameOptions::default();

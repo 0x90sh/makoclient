@@ -1027,6 +1027,16 @@ impl GameOptions {
         options
     }
 
+    /// Applies `key:value` lines of an options.txt on top of these options (the screenshot
+    /// harness uses it for a scenario's options). Unknown keys are ignored.
+    pub fn apply_lines(&mut self, text: &str) {
+        for line in text.lines() {
+            if let Some((key, value)) = line.split_once(':') {
+                self.apply(key, value);
+            }
+        }
+    }
+
     fn apply(&mut self, key: &str, value: &str) -> bool {
         match key {
             "fov" => {

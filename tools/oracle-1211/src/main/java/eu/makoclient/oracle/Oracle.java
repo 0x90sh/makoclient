@@ -421,12 +421,67 @@ public final class Oracle {
 		}
 	}
 
+	/** Options this scenario changed, with the value to put back. */
+	private final Map<String, Object> savedOptions = new LinkedHashMap<>();
+	private String savedLanguage;
+
+	@SuppressWarnings({"unchecked", "rawtypes"})
+	private void applyOptions(Minecraft mc, Scenario target) {
+		for (Map.Entry<String, Double> entry : target.options.entrySet()) {
+			try {
+				Method accessor = Options.class.getMethod(entry.getKey());
+				net.minecraft.client.OptionInstance instance = (net.minecraft.client.OptionInstance) accessor.invoke(mc.options);
+				Object current = instance.get();
+				double wanted = entry.getValue();
+				Object value;
+				if (current instanceof Integer) {
+					value = (int) Math.round(wanted);
+				} else if (current instanceof Boolean) {
+					value = wanted != 0.0;
+				} else {
+					value = wanted;
+				}
+				savedOptions.putIfAbsent(entry.getKey(), current);
+				instance.set(value);
+				log("option " + entry.getKey() + " = " + value + " (was " + current + ")");
+			} catch (ReflectiveOperationException | RuntimeException e) {
+				throw new IllegalStateException("cannot set option " + entry.getKey(), e);
+			}
+		}
+		if (target.language != null) {
+			savedLanguage = mc.getLanguageManager().getSelected();
+			mc.getLanguageManager().setSelected(target.language);
+			mc.reloadResourcePacks();
+			log("language " + target.language + " (was " + savedLanguage + ")");
+		}
+	}
+
+	@SuppressWarnings({"unchecked", "rawtypes"})
+	private void restoreOptions(Minecraft mc) {
+		for (Map.Entry<String, Object> entry : savedOptions.entrySet()) {
+			try {
+				Method accessor = Options.class.getMethod(entry.getKey());
+				((net.minecraft.client.OptionInstance) accessor.invoke(mc.options)).set(entry.getValue());
+			} catch (ReflectiveOperationException | RuntimeException e) {
+				log("cannot restore option " + entry.getKey() + ": " + e);
+			}
+		}
+		savedOptions.clear();
+		if (savedLanguage != null) {
+			mc.getLanguageManager().setSelected(savedLanguage);
+			mc.reloadResourcePacks();
+			savedLanguage = null;
+		}
+	}
+
 	private void finishScenario(Minecraft mc) {
 		Capture.recordSounds(false);
 		releaseKeys(mc);
 		if (mc.screen != null) {
 			mc.player.closeContainer();
+			mc.setScreen(null);
 		}
+		restoreOptions(mc);
 		removeTargets(mc);
 		removeMount(mc);
 		serverMobs.clear();
@@ -677,7 +732,9 @@ public final class Oracle {
 		mc.player.getInventory().setSelectedSlot(target.selected);
 		if (mc.screen != null) {
 			mc.player.closeContainer();
+			mc.setScreen(null);
 		}
+		applyOptions(mc, target);
 		for (MobEffectInstance effect : new ArrayList<>(mc.player.getActiveEffects())) {
 			mc.player.removeEffect(effect.getEffect());
 		}
@@ -2038,10 +2095,64 @@ public final class Oracle {
 		}
 	}
 
+	/**
+	 * Opens the pause menu or an options screen without a parent (Done goes back to the game). Found by
+	 * name so one mapping change in a screen's package does not stop the other scenarios from building.
+	 */
+	private void openOptionsScreen(Minecraft mc, String which) {
+		String[] names = switch (which) {
+			case "pause" -> new String[] {"net.minecraft.client.gui.screens.PauseScreen"};
+			case "options" -> new String[] {"net.minecraft.client.gui.screens.options.OptionsScreen"};
+			case "chat_options" -> new String[] {"net.minecraft.client.gui.screens.options.ChatOptionsScreen"};
+			case "language" -> new String[] {"net.minecraft.client.gui.screens.options.LanguageSelectScreen"};
+			case "controls" -> new String[] {"net.minecraft.client.gui.screens.options.controls.ControlsScreen"};
+			case "keybinds" -> new String[] {"net.minecraft.client.gui.screens.options.controls.KeyBindsScreen"};
+			default -> throw new IllegalStateException("unknown screen " + which);
+		};
+		try {
+			Class<?> type = Class.forName(names[0]);
+			Object[] candidates = {
+				new Object[] {null, mc.options, mc.getLanguageManager()},
+				new Object[] {null, mc.options},
+				new Object[] {true},
+			};
+			for (Object candidate : candidates) {
+				Object[] args = (Object[]) candidate;
+				for (java.lang.reflect.Constructor<?> constructor : type.getConstructors()) {
+					Class<?>[] types = constructor.getParameterTypes();
+					if (types.length != args.length) {
+						continue;
+					}
+					boolean fits = true;
+					for (int i = 0; i < types.length; i++) {
+						Class<?> want = types[i] == boolean.class ? Boolean.class : types[i];
+						fits &= args[i] == null ? !types[i].isPrimitive() : want.isInstance(args[i]);
+					}
+					if (fits) {
+						mc.setScreen((Screen) constructor.newInstance(args));
+						log("screen " + which);
+						return;
+					}
+				}
+			}
+			throw new IllegalStateException("no usable constructor on " + names[0]);
+		} catch (ReflectiveOperationException e) {
+			throw new IllegalStateException("cannot open " + which, e);
+		}
+	}
+
 	/** Drives the real screen the way the mouse and keyboard handlers do. */
 	private void ui(Minecraft mc, Scenario.Ui action) {
 		if ("inventory".equals(action.open)) {
 			KeyMapping.click(mc.options.keyInventory.getDefaultKey());
+			return;
+		}
+		if (action.open != null) {
+			openOptionsScreen(mc, action.open);
+			return;
+		}
+		if (action.close != null && !(mc.screen instanceof AbstractContainerScreen<?>)) {
+			mc.setScreen(null);
 			return;
 		}
 		Screen current = mc.screen;

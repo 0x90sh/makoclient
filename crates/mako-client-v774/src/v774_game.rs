@@ -362,6 +362,8 @@ impl Game {
         }
         let mut pause = Pause::new(singleplayer);
         pause.set_language(language.clone());
+        // Item names, creative tab names, the recipe book and dialogs read this table.
+        assets.language.clone_from(&language);
         let terrain = terrain_settings(&options);
         if !terrain.fancy {
             assets.tiles = assets.models.tile_table(&assets.atlas, false);
@@ -2920,6 +2922,7 @@ impl Game {
         } else {
             crate::v774_options::load_translations(&locale)
         };
+        self.assets.language.clone_from(&lang);
         self.chat.set_language(lang.clone());
         self.pause.set_language(lang);
         Ok(())
@@ -3603,6 +3606,7 @@ impl Game {
         let information = v774_settings::client_information(&self.options);
         if information.locale != self.loaded_locale {
             let lang = crate::v774_options::load_translations(&information.locale);
+            self.assets.language.clone_from(&lang);
             self.chat.set_language(lang.clone());
             self.pause.set_language(lang);
             self.loaded_locale.clone_from(&information.locale);
@@ -4172,7 +4176,7 @@ impl ApplicationHandler for Game {
                     }
                     return;
                 }
-                if self.debug.key(code, pressed, event.repeat) {
+                if self.debug.key(code, pressed, event.repeat, &self.options.modern) {
                     return;
                 }
                 if pressed
