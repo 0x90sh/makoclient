@@ -38,6 +38,8 @@ REGIONS = {
     "hotbar": (245, 436, 364, 44),
     "hearts+armour": (245, 372, 200, 50),
     "food+air": (445, 372, 164, 50),
+    "mount hearts": (445, 330, 164, 92),
+    "jump bar": (240, 392, 372, 40),
     "effects": (654, 0, 200, 130),
     "chat": (0, 250, 640, 170),
     "title": (200, 80, 454, 130),
@@ -117,6 +119,10 @@ FOCUS = {
     "damage-effect": ["hearts+armour"],
     "damage-flash": ["hearts+armour"],
 }
+for _m in ("idle", "charge2", "charge5", "charge8", "charge12", "charge32", "released", "charge4"):
+    FOCUS[f"mount_horse-{_m}"] = ["mount hearts", "jump bar"]
+    FOCUS[f"mount_camel-{_m}"] = ["mount hearts", "jump bar"]
+    FOCUS[f"mount_pig-{_m}"] = ["mount hearts", "jump bar"]
 for _m in ("a", "b"):
     FOCUS[f"bossbar_all-{_m}"] = ["four boss bars"]
 for _m in ("number", "blank", "fixed", "styled"):

@@ -256,6 +256,8 @@ pub struct Game {
     /// The name of the frame the harness asked for, saved after the next draw.
     #[cfg(feature = "dev")]
     shot_name: Option<String>,
+    /// The jump bar fill the shot harness takes from the real client's state file.
+    shot_jump: Option<f32>,
     /// True once the measured world has loaded and the clock was restarted.
     stats_live: bool,
 }
@@ -419,6 +421,7 @@ impl Game {
             shots,
             #[cfg(feature = "dev")]
             shot_name: None,
+            shot_jump: None,
             stats_live: false,
             shell: false,
             exit: None,
@@ -2290,6 +2293,9 @@ impl Game {
                 AttackIndicator::from_option(self.options.modern.int(Setting::AttackIndicator));
             input.left_handed = self.options.modern.int(Setting::MainHand) == 0;
             input.mount_health = self.local.mount_health(&self.world);
+            if let Some(scale) = self.shot_jump.filter(|_| input.mount_health.is_some()) {
+                input.jump_bar = Some((scale, false));
+            }
             if input.attack_indicator == AttackIndicator::Crosshair
                 && input.grabbed
                 && input.attack_strength >= 1.0
@@ -2947,6 +2953,7 @@ impl Game {
             },
         );
         self.server_hud.tab_held = frame.tab;
+        self.shot_jump = frame.jump_scale;
         self.chat.hold_open(frame.chat, now);
         for event in frame.events {
             self.apply(event);

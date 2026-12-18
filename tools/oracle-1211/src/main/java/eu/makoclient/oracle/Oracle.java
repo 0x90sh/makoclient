@@ -481,6 +481,16 @@ public final class Oracle {
 		state.put("air", p.getAirSupply());
 		state.put("armor", p.getArmorValue());
 		state.put("selected", p.getInventory().getSelectedSlot());
+		if (p.getVehicle() instanceof LivingEntity vehicle) {
+			state.put("vehicle_health", vehicle.getHealth());
+			state.put("vehicle_max_health", vehicle.getMaxHealth());
+			try {
+				// The bar the HUD draws while the rider charges a jump (reached by name: it is not part of the oracle's mixins).
+				state.put("jump_scale", (Float) findMethod(LocalPlayer.class, "getJumpRidingScale").invoke(p));
+			} catch (ReflectiveOperationException e) {
+				log("no jump bar value: " + e);
+			}
+		}
 		List<Map<String, Object>> effects = effectsState(p);
 		int i = 0;
 		for (MobEffectInstance effect : p.getActiveEffects()) {
