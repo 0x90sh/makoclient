@@ -77,6 +77,11 @@ use crate::v774_sounds::Sounds;
 use crate::v774_weather::Weather;
 use crate::v774_worlds::{WorldAction, WorldScreen};
 
+/// A loyalty trident starting back plays this sound at volume 10, on the client
+/// (wiki sound name; volume 10 as in the task brief, not measured: sounds are not in the trace).
+const TRIDENT_RETURN_SOUND: &str = "item.trident.return";
+const TRIDENT_RETURN_VOLUME: f32 = 10.0;
+
 mod dirty;
 mod entities;
 use dirty::DirtyQueue;
@@ -541,6 +546,12 @@ pub fn load_assets_with(
         } else {
             log::warn!("missing projectile texture {path}");
         }
+    }
+    if let Some(image) = jar.glint_texture() {
+        let size = mako_render::v774::GLINT_TEX_SIZE;
+        entity_textures.push((entities::glint_slot(), [size, size], image.rgba));
+    } else {
+        log::warn!("missing enchantment glint texture; enchanted tridents show no glint");
     }
     for (slot, path) in entities::armour_textures() {
         let [w, h] = mako_render::v774::ARMOUR_TEX_SIZE;
@@ -2173,6 +2184,15 @@ impl Game {
             let local = (self.local.entity_id(), self.local.eye().to_array());
             self.entities
                 .advance_projectiles(dt, &self.world, &blocks, local);
+            for at in self.entities.drain_return_sounds() {
+                self.sounds.play_event(
+                    TRIDENT_RETURN_SOUND,
+                    Some(at),
+                    TRIDENT_RETURN_VOLUME,
+                    1.0,
+                    mako_audio::Category::Neutral,
+                );
+            }
             let scene = entities::EntityScene {
                 world: &self.world,
                 camera: &self.camera,
@@ -2192,8 +2212,24 @@ impl Game {
                     dir.version(VERSION_ID).ok()?.held_item_v774(name)
                 },
             );
+            self.entities.prepare_hanging(
+                &self.world,
+                [eye.x, eye.y, eye.z],
+                f64::from(self.render_distance) * 16.0 + 16.0,
+                &mut |path| {
+                    let dir = MinecraftDir::locate().ok()?;
+                    dir.version(VERSION_ID).ok()?.read(path).ok()
+                },
+            );
             self.entities.fill(&scene, gfx.renderer.entities_v774_mut());
             for (slot, image) in self.entities.drain_item_uploads() {
+                gfx.renderer.write_entity_v774_texture(
+                    slot,
+                    [image.width, image.height],
+                    &image.rgba,
+                );
+            }
+            for (slot, image) in self.entities.drain_hanging_uploads() {
                 gfx.renderer.write_entity_v774_texture(
                     slot,
                     [image.width, image.height],

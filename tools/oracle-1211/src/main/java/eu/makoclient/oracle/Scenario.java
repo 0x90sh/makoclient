@@ -51,6 +51,8 @@ final class Scenario {
 	/** Writes the position and motion of every scenario entity each tick. */
 	@SerializedName("record_targets")
 	boolean recordTargets;
+	/** Writes the arrows and tridents in the client world (position, motion, synced data) each tick. */
+	boolean projectiles;
 	@SerializedName("held_state")
 	boolean heldState;
 	int selected;

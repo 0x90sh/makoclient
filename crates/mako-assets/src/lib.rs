@@ -60,7 +60,7 @@ pub const MAX_IMAGE_SIZE: u32 = 4096;
 const MAX_ENTRY_BYTES: u64 = 64 * 1024 * 1024;
 const MAX_VERSION_META_BYTES: u64 = 4 * 1024 * 1024;
 /// Entity texture folders whose files join the 1.21.11 block atlas.
-const ENTITY_TILE_DIRS: [&str; 2] = ["entity/chest/", "entity/bed/"];
+const ENTITY_TILE_DIRS: [&str; 3] = ["entity/chest/", "entity/bed/", "entity/shulker/"];
 
 const BLOCK_TEXTURE_DIRS: [&str; 2] = [
     "assets/minecraft/textures/blocks/",
