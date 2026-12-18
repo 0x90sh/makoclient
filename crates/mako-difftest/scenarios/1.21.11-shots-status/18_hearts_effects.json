@@ -29,7 +29,7 @@
   {
    "tick": 0,
    "commands": [
-    "effect give @p minecraft:poison 60 2 true"
+    "effect give @p minecraft:poison 60 2 false"
    ]
   },
   {
@@ -42,7 +42,7 @@
   {
    "tick": 200,
    "commands": [
-    "effect give @p minecraft:wither 20 0 true"
+    "effect give @p minecraft:wither 20 0 false"
    ]
   },
   {
@@ -55,7 +55,7 @@
   {
    "tick": 370,
    "commands": [
-    "effect give @p minecraft:absorption 60 2 true"
+    "effect give @p minecraft:absorption 60 2 false"
    ]
   },
   {

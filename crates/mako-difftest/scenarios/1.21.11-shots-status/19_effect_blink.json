@@ -29,8 +29,8 @@
   {
    "tick": 0,
    "commands": [
-    "effect give @p minecraft:speed 15 0 true",
-    "effect give @p minecraft:weakness 15 0 true"
+    "effect give @p minecraft:speed 15 0 false",
+    "effect give @p minecraft:weakness 15 0 false"
    ]
   }
  ],

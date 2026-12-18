@@ -30,7 +30,7 @@
   {
    "tick": 21,
    "commands": [
-    "effect give @p minecraft:hunger 60 0 true"
+    "effect give @p minecraft:hunger 60 0 false"
    ]
   }
  ],

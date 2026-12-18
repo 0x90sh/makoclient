@@ -43,7 +43,7 @@
   {
    "tick": 0,
    "commands": [
-    "effect give @p minecraft:absorption 100 1 true"
+    "effect give @p minecraft:absorption 100 1 false"
    ]
   }
  ],

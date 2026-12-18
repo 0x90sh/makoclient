@@ -41,7 +41,7 @@
   {
    "tick": 140,
    "commands": [
-    "effect give @p minecraft:poison 40 3 true"
+    "effect give @p minecraft:poison 40 3 false"
    ]
   },
   {
@@ -54,7 +54,7 @@
   {
    "tick": 310,
    "commands": [
-    "effect give @p minecraft:wither 30 0 true"
+    "effect give @p minecraft:wither 30 0 false"
    ]
   }
  ],
