@@ -10,8 +10,8 @@ use mako_assets::{Image, decode_png};
 use mako_protocol::v774::metadata::EntityDataValue;
 use mako_protocol::v774::slot::{RegistryHolder, Slot};
 use mako_render::v774::hanging::{
-    FRAME_TEX_SIZE, FrameModel, ORB_ALPHA, ORB_LIFT, ORB_TEX_SIZE, PAINTING_BACK_SIZE, ORB_SIZE, frame_item_matrix,
-    orb_quad, orb_tint, painting_quads,
+    FRAME_TEX_SIZE, FrameModel, ORB_ALPHA, ORB_LIFT, ORB_SIZE, ORB_TEX_SIZE, PAINTING_BACK_SIZE,
+    frame_item_matrix, orb_quad, orb_tint, painting_quads,
 };
 use mako_render::v774::{CELL_SIZE, EntityMeshV774, MobQuad, SHEET_SLOTS};
 use mako_world_v774::{Entity, World};
@@ -178,10 +178,9 @@ fn side_by_side(left: &Image, right: &Image) -> Image {
             for x in 0..w.min(image.width) {
                 let from = ((y * image.width + x) * 4) as usize;
                 let to = ((y * w * 2 + half as u32 * w + x) * 4) as usize;
-                if let (Some(src), Some(dst)) = (
-                    image.rgba.get(from..from + 4),
-                    rgba.get_mut(to..to + 4),
-                ) {
+                if let (Some(src), Some(dst)) =
+                    (image.rgba.get(from..from + 4), rgba.get_mut(to..to + 4))
+                {
                     dst.copy_from_slice(src);
                 }
             }
@@ -235,7 +234,8 @@ impl Hanging {
         let wood = image(WOOD_PATH);
         for (cell, path) in [(FRAME_CELL, FRAME_BACK_PATH), (GLOW_CELL, GLOW_BACK_PATH)] {
             if let (Some(wood), Some(back)) = (&wood, image(path)) {
-                self.uploads.push((cell_slot(cell), side_by_side(wood, &back)));
+                self.uploads
+                    .push((cell_slot(cell), side_by_side(wood, &back)));
             }
         }
         if let Some(back) = image(PAINTING_BACK_PATH)
@@ -441,7 +441,11 @@ impl Hanging {
 
 /// The right and up axes of a camera looking along `forward`.
 pub fn camera_axes(forward: Vec3) -> (Vec3, Vec3) {
-    let seed = if forward.y.abs() > 0.99 { Vec3::Z } else { Vec3::Y };
+    let seed = if forward.y.abs() > 0.99 {
+        Vec3::Z
+    } else {
+        Vec3::Y
+    };
     let right = forward.cross(seed).normalize_or(Vec3::X);
     (right, right.cross(forward).normalize_or(Vec3::Y))
 }
@@ -453,7 +457,10 @@ mod tests {
     #[test]
     fn names_map_to_kinds() {
         assert_eq!(kind_of("minecraft:painting"), Some(Kind::Painting));
-        assert_eq!(kind_of("minecraft:glow_item_frame"), Some(Kind::GlowItemFrame));
+        assert_eq!(
+            kind_of("minecraft:glow_item_frame"),
+            Some(Kind::GlowItemFrame)
+        );
         assert_eq!(kind_of("minecraft:experience_orb"), Some(Kind::Orb));
         assert_eq!(kind_of("minecraft:item"), None);
     }
@@ -496,6 +503,8 @@ mod tests {
 
     #[test]
     fn the_cells_fit_in_the_sheet() {
-        assert!(usize::from(hanging_start() + CELLS) <= usize::from(mako_render::v774::SHEET_SLOTS));
+        assert!(
+            usize::from(hanging_start() + CELLS) <= usize::from(mako_render::v774::SHEET_SLOTS)
+        );
     }
 }

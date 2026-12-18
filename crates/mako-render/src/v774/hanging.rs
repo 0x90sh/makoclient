@@ -96,7 +96,12 @@ pub fn painting_quads(
     let p = |x: f32, y: f32, z: f32| m.transform_point3(Vec3::new(x, y, z));
     // Seen from the front (looking +Z), +X is on the left.
     front.push(quad(
-        [p(hw, hh, -d), p(-hw, hh, -d), p(-hw, -hh, -d), p(hw, -hh, -d)],
+        [
+            p(hw, hh, -d),
+            p(-hw, hh, -d),
+            p(-hw, -hh, -d),
+            p(hw, -hh, -d),
+        ],
         FULL_UV,
     ));
     back.push(quad(
@@ -108,7 +113,12 @@ pub fn painting_quads(
         FULL_UV,
     ));
     back.push(quad(
-        [p(hw, -hh, -d), p(-hw, -hh, -d), p(-hw, -hh, d), p(hw, -hh, d)],
+        [
+            p(hw, -hh, -d),
+            p(-hw, -hh, -d),
+            p(-hw, -hh, d),
+            p(hw, -hh, d),
+        ],
         FULL_UV,
     ));
     back.push(quad(
@@ -116,7 +126,12 @@ pub fn painting_quads(
         FULL_UV,
     ));
     back.push(quad(
-        [p(-hw, hh, -d), p(-hw, hh, d), p(-hw, -hh, d), p(-hw, -hh, -d)],
+        [
+            p(-hw, hh, -d),
+            p(-hw, hh, d),
+            p(-hw, -hh, d),
+            p(-hw, -hh, -d),
+        ],
         FULL_UV,
     ));
 }
@@ -219,9 +234,12 @@ impl FrameModel {
                 .corners
                 .map(|c| m.transform_point3(Vec3::from(c) / 16.0 - origin));
             let shift = if face.wood { 0.0 } else { 16.0 };
-            let uvs = face
-                .uvs
-                .map(|[u, v]| [(u + shift) / FRAME_TEX_SIZE[0] as f32, v / FRAME_TEX_SIZE[1] as f32]);
+            let uvs = face.uvs.map(|[u, v]| {
+                [
+                    (u + shift) / FRAME_TEX_SIZE[0] as f32,
+                    v / FRAME_TEX_SIZE[1] as f32,
+                ]
+            });
             out.push(quad(corners, uvs));
         }
     }
@@ -231,7 +249,8 @@ impl FrameModel {
 /// frame: half a block big, centred on the box, a little in front of it,
 /// turned about the facing axis by `rotation` eighths of a turn.
 pub fn frame_item_matrix(center: Vec3, direction: i32, rotation: i32, scale: f32) -> Mat4 {
-    let turn = Mat4::from_rotation_z(-(rotation.rem_euclid(8) as f32) * std::f32::consts::FRAC_PI_4);
+    let turn =
+        Mat4::from_rotation_z(-(rotation.rem_euclid(8) as f32) * std::f32::consts::FRAC_PI_4);
     Mat4::from_translation(center)
         * facing_rotation(direction)
         * Mat4::from_translation(Vec3::new(0.0, 0.0, -FRAME_ITEM_LIFT))
@@ -261,11 +280,7 @@ pub fn orb_icon(value: i32) -> u32 {
 /// The pulsing orb tint at `age` ticks: green to yellow.
 pub fn orb_tint(age: f32) -> [f32; 3] {
     let t = age / 4.0;
-    [
-        (t.sin() + 1.0) * 0.5,
-        1.0,
-        ((t + 4.1887).sin() + 1.0) * 0.1,
-    ]
+    [(t.sin() + 1.0) * 0.5, 1.0, ((t + 4.1887).sin() + 1.0) * 0.1]
 }
 
 /// A camera facing orb sprite; `right` and `up` are the camera's axes.
@@ -278,7 +293,12 @@ pub fn orb_quad(center: Vec3, right: Vec3, up: Vec3, value: i32, out: &mut Vec<M
     let (u0, v0) = ((col * ORB_ICON) as f32 / w, (row * ORB_ICON) as f32 / h);
     let (u1, v1) = (u0 + ORB_ICON as f32 / w, v0 + ORB_ICON as f32 / h);
     let (r, u) = (right * (ORB_SIZE / 2.0), up * (ORB_SIZE / 2.0));
-    let corners = [center - r + u, center + r + u, center + r - u, center - r - u];
+    let corners = [
+        center - r + u,
+        center + r + u,
+        center + r - u,
+        center - r - u,
+    ];
     let mut q = quad(corners, [[u0, v0], [u1, v0], [u1, v1], [u0, v1]]);
     // Orbs are not shaded by direction.
     q.normal = Vec3::Y;
@@ -357,7 +377,11 @@ mod tests {
         model.quads(Vec3::new(5.0, 5.0, 5.0), 2, &mut out);
         assert_eq!(out.len(), 3);
         // The back plate faces north (-Z) and sits half a texel behind the box centre.
-        assert!((out[0].normal - Vec3::NEG_Z).length() < 1e-5, "{:?}", out[0]);
+        assert!(
+            (out[0].normal - Vec3::NEG_Z).length() < 1e-5,
+            "{:?}",
+            out[0]
+        );
         assert!(out[0].corners.iter().all(|c| (c.z - 5.0).abs() < 1e-4));
         // Back texels sit in the right half of the cell.
         assert!(out[0].uvs[0][0] >= 0.5 && out[2].uvs[0][0] < 0.5);

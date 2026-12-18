@@ -158,8 +158,7 @@ impl DroppedItems {
                 super::hanging::kind_of(kind),
                 Some(super::hanging::Kind::ItemFrame | super::hanging::Kind::GlowItemFrame)
             ) {
-                super::hanging::frame_stack(entity)
-                    .and_then(|stack| world.item_name(stack.item_id))
+                super::hanging::frame_stack(entity).and_then(|stack| world.item_name(stack.item_id))
             } else {
                 None
             };

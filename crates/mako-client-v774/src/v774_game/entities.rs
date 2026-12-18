@@ -31,8 +31,8 @@ use rustc_hash::FxHashMap;
 use crate::skins::cache_dir;
 
 pub use armour::armour_textures;
-use hanging::{Hanging, Kind};
 use dropped::{DroppedItems, ITEM_ENTITY, ItemLook, MAIN_HAND, OFF_HAND, stack_of};
+use hanging::{Hanging, Kind};
 use mako_physics_v774::CollisionWorld;
 use projectiles::{PROJECTILE_TEXTURES, Projectiles, thrown_item, thrown_matrix};
 
@@ -782,10 +782,9 @@ impl EntitiesV774Client {
                 }
                 let brightness = Self::brightness(world, absolute.as_vec3());
                 match kind {
-                    Kind::Painting => {
-                        self.hanging
-                            .draw_painting(world, entity, position, brightness, mesh)
-                    }
+                    Kind::Painting => self
+                        .hanging
+                        .draw_painting(world, entity, position, brightness, mesh),
                     Kind::ItemFrame | Kind::GlowItemFrame => {
                         let matrix = self.hanging.draw_frame(
                             entity,
