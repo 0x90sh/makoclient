@@ -783,7 +783,7 @@ impl LocalPlayer {
             stats,
             size: (size.width, size.height),
             seat: kind.seat(name),
-            velocity: entity.velocity,
+            velocity: [0.0; 3],
             on_ground: entity.on_ground,
             boost: if boosted {
                 int_data(mako_physics_v774::mount::BOOST_DATA_INDEX)
