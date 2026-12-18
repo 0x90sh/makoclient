@@ -952,7 +952,10 @@ impl Shots {
         }
         let mut shown = Vec::new();
         for effect in state["effects"].as_array().into_iter().flatten() {
-            if let Some(&id) = effect["id"].as_str().and_then(|n| self.names.effects.get(n)) {
+            if let Some(&id) = effect["id"]
+                .as_str()
+                .and_then(|n| self.names.effects.get(n))
+            {
                 shown.push(id);
             }
             let (Some(name), Some(amplifier), Some(duration)) = (
