@@ -3490,6 +3490,16 @@ mod tests {
     }
 
     #[test]
+    fn explosion_knockback_is_added_to_the_motion() {
+        let (mut local, _) = joined();
+        local.player.velocity = [0.1, -0.0784, 0.0];
+        local.apply_explosion(None);
+        assert_eq!(local.player.velocity, [0.1, -0.0784, 0.0]);
+        local.apply_explosion(Some([0.25, 0.5, -0.5]));
+        assert_eq!(local.player.velocity, [0.1 + 0.25, -0.0784 + 0.5, -0.5]);
+    }
+
+    #[test]
     fn hotbar_slots_are_selected_once_and_the_server_can_override() {
         let (mut local, _) = joined();
         let mut out = Vec::new();
