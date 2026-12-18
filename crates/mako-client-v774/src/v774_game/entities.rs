@@ -1299,6 +1299,7 @@ mod tests {
             dt: 0.05,
             local_id: 2,
             render_distance: 8,
+            water: None,
         };
         let mut client = EntitiesV774Client::default();
         client.set_flames(true);
