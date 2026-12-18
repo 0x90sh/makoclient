@@ -228,10 +228,10 @@ impl Bot {
                     p.entity_id,
                     p.passengers,
                     self.local.entity_id(),
-                    self.world.entities.get(p.entity_id).map(|e| (
-                        e.kind,
-                        self.world.registries.entity_type_name(e.kind)
-                    ))
+                    self.world
+                        .entities
+                        .get(p.entity_id)
+                        .map(|e| (e.kind, self.world.registries.entity_type_name(e.kind)))
                 );
                 self.world.entities.set_passengers(&p);
             }

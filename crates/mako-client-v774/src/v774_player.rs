@@ -9,12 +9,11 @@ use mako_physics_v774::dig::{self, DigBlock, DigState};
 use mako_physics_v774::{
     Aabb, BlockHit, BlockKind, Boat, CollisionWorld, EntityHit, EntityUse, EntityUseState, Input,
     InteractionPacket, Interactor, ItemCooldowns, ItemUser, JumpCharge, MAIN_HAND, MountKind,
-    MountStats, MovePacket, OFF_HAND,
-    PLAYER_RIDING_OFFSET, PickTarget, Player, Pusher, SpinTarget, UseAction, UseContext, UseKey,
-    WithEntityBoxes, WorldCollider, attack_knocks_back, classify_block, entity_hit_point,
-    movement_flags, passenger_attachment, pick_entity, placement_supported, raycast_pick_block_in,
-    rider_keys, slab_merge_target, snow_layer_target_override, turn_with_boat, vehicle,
-    view_vector,
+    MountStats, MovePacket, OFF_HAND, PLAYER_RIDING_OFFSET, PickTarget, Player, Pusher, SpinTarget,
+    UseAction, UseContext, UseKey, WithEntityBoxes, WorldCollider, attack_knocks_back,
+    classify_block, entity_hit_point, movement_flags, passenger_attachment, pick_entity,
+    placement_supported, raycast_pick_block_in, rider_keys, slab_merge_target,
+    snow_layer_target_override, turn_with_boat, vehicle, view_vector,
 };
 use mako_protocol::v774::PlaySender;
 use mako_protocol::v774::entities::clientbound::{
@@ -747,7 +746,9 @@ impl LocalPlayer {
             return None;
         }
         if let Some(item) = kind.steering_item() {
-            let held = self.dig_data.item_name(self.held.item_id, &world.registries);
+            let held = self
+                .dig_data
+                .item_name(self.held.item_id, &world.registries);
             if self.held.is_empty() || held != Some(item) {
                 return None;
             }
@@ -757,13 +758,11 @@ impl LocalPlayer {
             id.and_then(|id| entity.attributes.get(&id))
                 .map(AttributeInstance::value)
         };
-        let (speed, jump, step) = match kind {
-            MountKind::Horse => (attribute(speed_id)?, attribute(jump_id)?, 1.0),
-            MountKind::Camel => (attribute(speed_id)?, attribute(jump_id)?, 1.5),
-            // The item-steered mobs read only their speed; these are the vanilla defaults the
-            // real client's recordings show when the server sends none.
-            MountKind::Pig => (attribute(speed_id).unwrap_or(0.25), 0.0, 0.6),
-            MountKind::Strider => (attribute(speed_id).unwrap_or(0.175), 0.0, 0.6),
+        let (defaults, _) = mako_physics_v774::default_stats(name)?;
+        let stats = MountStats {
+            speed: attribute(speed_id).unwrap_or(defaults.speed),
+            jump_strength: attribute(jump_id).unwrap_or(defaults.jump_strength),
+            step_height: attribute(step_id).unwrap_or(defaults.step_height),
         };
         let size = sizes::entity_size(name)?;
         let int_data = |index: u8| match entity.metadata.get(&index) {
@@ -773,11 +772,7 @@ impl LocalPlayer {
         let boosted = matches!(kind, MountKind::Pig | MountKind::Strider);
         Some(Drive {
             kind,
-            stats: MountStats {
-                speed,
-                jump_strength: jump,
-                step_height: attribute(step_id).unwrap_or(step),
-            },
+            stats,
             size: (size.width, size.height),
             seat: kind.seat(name),
             velocity: entity.velocity,
@@ -907,11 +902,14 @@ impl LocalPlayer {
         let Some(EntityDataValue::Float(health)) = entity.metadata.get(&LIVING_HEALTH) else {
             return None;
         };
-        let max = entity
-            .attributes
-            .get(&self.dig_data.mount_attributes[3]?)?
-            .value();
-        Some((*health, max as f32))
+        let sent = self.dig_data.mount_attributes[3]
+            .and_then(|id| entity.attributes.get(&id))
+            .map(|attribute| attribute.value() as f32);
+        let max = sent.or_else(|| {
+            let name = world.registries.entity_type_name(entity.kind)?;
+            mako_physics_v774::default_stats(name).map(|(_, health)| health)
+        })?;
+        Some((*health, max))
     }
 
     #[cfg(test)]
@@ -2379,8 +2377,7 @@ impl LocalPlayer {
                 (tick, Some(boat.move_packet()))
             }
             RideKind::Mount(ride) => {
-                ride.mount
-                    .tick(moving, self.player.yaw, self.player.pitch);
+                ride.mount.tick(moving, self.player.yaw, self.player.pitch);
                 let power = ride.charge.tick(input.jump);
                 let seat = ride.rider_position();
                 let tick = self.player.ride(input, seat, false, moving);
@@ -3077,7 +3074,10 @@ mod tests {
         }
         let (id, horse, _) = local.controlled_vehicle().expect("steered horse");
         assert_eq!(id, 9);
-        assert!((horse[0] - 0.5).hypot(horse[2] - 0.5) > 0.5, "walked: {horse:?}");
+        assert!(
+            (horse[0] - 0.5).hypot(horse[2] - 0.5) > 0.5,
+            "walked: {horse:?}"
+        );
         // A server that sees the horse elsewhere puts it back and gets the place echoed.
         out.clear();
         local.vehicle_moved(

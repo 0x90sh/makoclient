@@ -1666,7 +1666,7 @@ impl Hud {
                     VEHICLE_HEART_CONTAINER.src(),
                     rgb(WHITE),
                 );
-                match fill(points - row as i32 * 2 * BAR_SLOTS as i32, slot) {
+                match fill(points - row * 2 * BAR_SLOTS as i32, slot) {
                     Fill::Full => ui.sprite(
                         x,
                         y,
