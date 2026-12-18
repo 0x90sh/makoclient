@@ -682,6 +682,51 @@ const XP_PROGRESS: Sprite = Sprite::new(
     5,
 );
 
+// The hearts of the mob the player rides (they replace the food bar) and its jump bar (it
+// replaces the experience bar), in the free cells of the misc and experience rows.
+const VEHICLE_HEART_CONTAINER: Sprite = Sprite::new(
+    "assets/minecraft/textures/gui/sprites/hud/heart/vehicle_container.png",
+    80,
+    MISC_ROW,
+    9,
+    9,
+);
+const VEHICLE_HEART_FULL: Sprite = Sprite::new(
+    "assets/minecraft/textures/gui/sprites/hud/heart/vehicle_full.png",
+    90,
+    MISC_ROW,
+    9,
+    9,
+);
+const VEHICLE_HEART_HALF: Sprite = Sprite::new(
+    "assets/minecraft/textures/gui/sprites/hud/heart/vehicle_half.png",
+    100,
+    MISC_ROW,
+    9,
+    9,
+);
+const JUMP_BAR_BACKGROUND: Sprite = Sprite::new(
+    "assets/minecraft/textures/gui/sprites/hud/jump_bar_background.png",
+    190,
+    64,
+    182,
+    5,
+);
+const JUMP_BAR_PROGRESS: Sprite = Sprite::new(
+    "assets/minecraft/textures/gui/sprites/hud/jump_bar_progress.png",
+    190,
+    70,
+    182,
+    5,
+);
+const JUMP_BAR_COOLDOWN: Sprite = Sprite::new(
+    "assets/minecraft/textures/gui/sprites/hud/jump_bar_cooldown.png",
+    380,
+    64,
+    182,
+    5,
+);
+
 const SPRITES: &[Sprite] = &[
     HOTBAR,
     HOTBAR_SELECTION,
@@ -719,6 +764,12 @@ const SPRITES: &[Sprite] = &[
     EFFECT_BACKGROUND_AMBIENT,
     XP_BACKGROUND,
     XP_PROGRESS,
+    VEHICLE_HEART_CONTAINER,
+    VEHICLE_HEART_FULL,
+    VEHICLE_HEART_HALF,
+    JUMP_BAR_BACKGROUND,
+    JUMP_BAR_PROGRESS,
+    JUMP_BAR_COOLDOWN,
 ];
 
 const VARIANT_ROW: u32 = 80;
@@ -1088,6 +1139,15 @@ pub fn food_pos(width: f32, height: f32, slot: u32) -> (f32, f32) {
     )
 }
 
+/// The hearts a living vehicle shows: half its most health, rounded to the nearest, at most 30.
+pub fn mount_heart_count(max_health: f32) -> u32 {
+    (((max_health + 0.5) as i32) / 2).clamp(0, 30) as u32
+}
+
+pub fn mount_heart_rows(max_health: f32) -> u32 {
+    mount_heart_count(max_health).div_ceil(BAR_SLOTS)
+}
+
 pub fn air_pos(width: f32, height: f32, slot: u32) -> (f32, f32) {
     let (x, y) = food_pos(width, height, slot);
     (x, y - AIR_ROW_GAP)
@@ -1198,6 +1258,10 @@ pub struct HudInput {
     pub attack_indicator: AttackIndicator,
     /// The main hand is the left one: the hotbar indicator moves to the left side.
     pub left_handed: bool,
+    /// The health and the most health of the living vehicle: its hearts replace the food bar.
+    pub mount_health: Option<(f32, f32)>,
+    /// The jump bar fill and whether it rests: it replaces the experience bar.
+    pub jump_bar: Option<(f32, bool)>,
 }
 
 /// The `attackIndicator` option.
@@ -1266,6 +1330,8 @@ impl HudInput {
             attack_ready: false,
             attack_indicator: AttackIndicator::default(),
             left_handed: false,
+            mount_health: None,
+            jump_bar: player.jump_bar(),
         }
     }
 
@@ -1391,13 +1457,26 @@ impl Hud {
         }
         self.hotbar(ui, width, height, input);
         if bars_visible(input.game_mode) {
-            self.experience(ui, width, height, input);
+            if input.jump_bar.is_some() {
+                self.jump_bar(ui, width, height, input);
+            } else {
+                self.experience(ui, width, height, input);
+            }
             let hearts = health_hearts(input.max_health) + absorption_hearts(input.absorption);
             let rows = heart_rows(hearts);
             self.hearts(ui, width, height, input, rows);
             self.armor(ui, width, height, input.armor, rows);
-            self.food(ui, width, height, input);
-            self.air(ui, width, height, input);
+            let mount_rows = match input.mount_health {
+                Some((_, max)) => {
+                    self.mount_hearts(ui, width, height, input);
+                    mount_heart_rows(max)
+                }
+                None => {
+                    self.food(ui, width, height, input);
+                    0
+                }
+            };
+            self.air(ui, width, height, input, mount_rows);
         }
         self.held_name(ui, width, height, input);
         self.effects(ui, width, input);
@@ -1414,9 +1493,7 @@ impl Hud {
     }
 
     fn experience(&self, ui: &mut Ui, width: f32, height: f32, input: &HudInput) {
-        if input.xp_level <= 0 && input.xp_progress <= 0.0 {
-            return;
-        }
+        // The empty bar is always drawn (real 1.21.11 frame, `mount_pig-idle`).
         let x = hotbar_left(width);
         let y = height - XP_TOP_FROM_BOTTOM;
         ui.sprite(x, y, XP_WIDTH, XP_HEIGHT, XP_BACKGROUND.src(), rgb(WHITE));
@@ -1551,7 +1628,74 @@ impl Hud {
         }
     }
 
-    fn air(&self, ui: &mut Ui, width: f32, height: f32, input: &HudInput) {
+    /// The jump bar: the charge fills it, a resting camel shows the cooldown sprite.
+    fn jump_bar(&self, ui: &mut Ui, width: f32, height: f32, input: &HudInput) {
+        let Some((scale, cooldown)) = input.jump_bar else {
+            return;
+        };
+        let x = hotbar_left(width);
+        let y = height - XP_TOP_FROM_BOTTOM;
+        let background = if cooldown {
+            JUMP_BAR_COOLDOWN
+        } else {
+            JUMP_BAR_BACKGROUND
+        };
+        ui.sprite(x, y, XP_WIDTH, XP_HEIGHT, background.src(), rgb(WHITE));
+        let fill = ((scale.clamp(0.0, 1.0) * 183.0).floor()).min(XP_WIDTH);
+        if !cooldown && fill > 0.0 {
+            let mut src = JUMP_BAR_PROGRESS.src();
+            src[2] = fill;
+            ui.sprite(x, y, fill, XP_HEIGHT, src, rgb(WHITE));
+        }
+    }
+
+    /// The vehicle's hearts, ten to a row from the right edge, rows going up.
+    fn mount_hearts(&self, ui: &mut Ui, width: f32, height: f32, input: &HudInput) {
+        let Some((health, max_health)) = input.mount_health else {
+            return;
+        };
+        let points = health.max(0.0).ceil() as i32;
+        let mut left = mount_heart_count(max_health);
+        let mut row = 0;
+        while left > 0 {
+            let in_row = left.min(BAR_SLOTS);
+            left -= in_row;
+            for slot in 0..in_row {
+                let (x, y) = food_pos(width, height, slot);
+                let y = y - row as f32 * HEART_ROW_STEP;
+                ui.sprite(
+                    x,
+                    y,
+                    ICON_SIZE,
+                    ICON_SIZE,
+                    VEHICLE_HEART_CONTAINER.src(),
+                    rgb(WHITE),
+                );
+                match fill(points - row * 2 * BAR_SLOTS as i32, slot) {
+                    Fill::Full => ui.sprite(
+                        x,
+                        y,
+                        ICON_SIZE,
+                        ICON_SIZE,
+                        VEHICLE_HEART_FULL.src(),
+                        rgb(WHITE),
+                    ),
+                    Fill::Half => ui.sprite(
+                        x,
+                        y,
+                        ICON_SIZE,
+                        ICON_SIZE,
+                        VEHICLE_HEART_HALF.src(),
+                        rgb(WHITE),
+                    ),
+                    Fill::Empty => {}
+                }
+            }
+            row += 1;
+        }
+    }
+
+    fn air(&self, ui: &mut Ui, width: f32, height: f32, input: &HudInput, mount_rows: u32) {
         if !air_visible(input.air, input.eyes_in_water) {
             return;
         }
@@ -1559,6 +1703,7 @@ impl Hud {
         // Measured on the real client: the slots past the last bubble show the empty sprite, up to ten.
         for slot in 0..(full + bursting).max(AIR_SLOTS) {
             let (x, mut y) = air_pos(width, height, slot);
+            y -= mount_rows.saturating_sub(1) as f32 * HEART_ROW_STEP;
             if input.air <= 0 {
                 y += self.vitals.air_offset(slot);
             }
@@ -1689,6 +1834,8 @@ mod tests {
             attack_ready: false,
             attack_indicator: AttackIndicator::Crosshair,
             left_handed: false,
+            mount_health: None,
+            jump_bar: None,
         }
     }
 
@@ -1699,6 +1846,51 @@ mod tests {
         ui.begin(width, height, scale);
         hud.draw(&mut ui, input);
         ui.vertex_count() / 4
+    }
+
+    #[test]
+    fn a_ridden_mob_shows_its_hearts_instead_of_the_food_bar() {
+        let walking = quads(&input(), 427, 240, 1.0);
+        // 20 food points: ten containers and ten full icons; a horse with 30 health shows
+        // fifteen hearts over two rows, 23 points full and a half.
+        let riding = HudInput {
+            mount_health: Some((23.0, 30.0)),
+            ..input()
+        };
+        let food = 2 * BAR_SLOTS as usize;
+        let hearts = 15 + 12;
+        assert_eq!(quads(&riding, 427, 240, 1.0), walking - food + hearts);
+        assert_eq!(mount_heart_count(30.0), 15);
+        assert_eq!(mount_heart_count(15.0), 7);
+        assert_eq!(mount_heart_count(100.0), 30);
+        assert_eq!(mount_heart_rows(30.0), 2);
+    }
+
+    #[test]
+    fn the_jump_bar_replaces_the_experience_bar() {
+        let with_xp = HudInput {
+            xp_progress: 0.5,
+            xp_level: 3,
+            ..input()
+        };
+        let jumping = HudInput {
+            jump_bar: Some((0.5, false)),
+            ..with_xp.clone()
+        };
+        let plain = quads(&input(), 427, 240, 1.0);
+        // The jump bar takes the experience bar's place: its fill is the only extra quad and
+        // there is no level number.
+        assert_eq!(quads(&jumping, 427, 240, 1.0), plain + 1);
+        let empty = HudInput {
+            jump_bar: Some((0.0, false)),
+            ..with_xp
+        };
+        assert_eq!(quads(&empty, 427, 240, 1.0), plain);
+        let resting = HudInput {
+            jump_bar: Some((0.9, true)),
+            ..input()
+        };
+        assert_eq!(quads(&resting, 427, 240, 1.0), plain);
     }
 
     #[test]
@@ -1761,7 +1953,7 @@ mod tests {
     }
 
     #[test]
-    fn the_experience_bar_draws_only_with_experience() {
+    fn the_experience_bar_is_always_there_and_fills_with_experience() {
         let without = input();
         let base = quads(&without, WIDTH as u32, HEIGHT as u32, 1.0);
         let mut with = input();
@@ -1770,15 +1962,15 @@ mod tests {
         let gained = quads(&with, WIDTH as u32, HEIGHT as u32, 1.0);
         assert_eq!(
             gained - base,
-            4,
-            "background, progress fill and the shadowed level digit"
+            3,
+            "progress fill and the shadowed level digit"
         );
         let mut empty_level = input();
         empty_level.xp_level = 7;
         assert_eq!(
             quads(&empty_level, WIDTH as u32, HEIGHT as u32, 1.0) - base,
-            1 + 2,
-            "the empty background plus the shadowed green level digits"
+            2,
+            "the shadowed green level digits"
         );
         with.game_mode = 1;
         let mut creative_without = input();
@@ -1837,7 +2029,7 @@ mod tests {
         let count = quads(&input(), 1280, 720, 3.0);
         assert_eq!(
             count,
-            1 + 2 + 2 * BAR_SLOTS as usize + 2 * BAR_SLOTS as usize
+            1 + 2 + 1 + 2 * BAR_SLOTS as usize + 2 * BAR_SLOTS as usize
         );
         let mut ungrabbed = input();
         ungrabbed.grabbed = false;
@@ -1871,7 +2063,7 @@ mod tests {
         let food_fills = 3 + 1;
         let hearts = BAR_SLOTS as usize + heart_fills;
         let food = BAR_SLOTS as usize + food_fills;
-        assert_eq!(count, 1 + 2 + hearts + food);
+        assert_eq!(count, 1 + 2 + 1 + hearts + food);
         let mut armored = input();
         armored.armor = 11;
         assert_eq!(quads(&armored, 1280, 720, 3.0) - count_of_baseline(), 10);
@@ -1900,7 +2092,7 @@ mod tests {
         let quads = ui.vertex_count() / 4;
         let heart_quads = BAR_SLOTS as usize + 10 + 7;
         let food_quads = 2 * BAR_SLOTS as usize;
-        assert_eq!(quads, 1 + 2 + heart_quads + food_quads);
+        assert_eq!(quads, 1 + 2 + 1 + heart_quads + food_quads);
         for _ in 0..20 {
             hud.advance(0.05, &hurt);
         }

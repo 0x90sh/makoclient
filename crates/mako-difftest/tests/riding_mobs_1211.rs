@@ -459,8 +459,11 @@ fn replay(path: &Path, set: &str) -> Result<Vec<String>> {
     let mut last_cold = initial.get("vehicle").and_then(|v| data_of(v, "18"));
     let mut expected = recorded.iter();
     let mut tick = 0usize;
-    // The second dash of a camel is not fitted yet: its jump bar value while the dash rests
-    // differs (`ride_camel_cd*`), so these replay only up to the end of the first rest.
+    // The second dash of a camel is not fitted yet. A jump key released while the dash rests
+    // sends a power that depends on when it was pressed: held for two ticks and pressed two
+    // ticks before the rest ends it sends 0, one tick before it sends -80, and at the end it
+    // sends the normal 10 (`ride_camel_cd3`, `cd4`, `cd5`, `cd7`). So these replay only up to
+    // the end of the first rest.
     let limit = if name.starts_with("ride_camel_cd") {
         60
     } else {

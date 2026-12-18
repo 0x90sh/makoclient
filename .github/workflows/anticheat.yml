@@ -161,7 +161,7 @@ jobs:
         env:
           GRIM_CHANNEL: ${{ inputs.grim_channel || 'release' }}
           MAKO_ACCEPT_EULA: '1'
-          MAKO_TICK_TRACE: ${{ inputs.scenarios_1211 != '' && '1' || '' }}
+          MAKO_TICK_TRACE: '1'
         run: |
           set +e
           bash tools/anticheat-test.sh --mc-version 1.21.11 --scenarios "${{ steps.list.outputs.scenarios }}" --grim-channel "$GRIM_CHANNEL" 2>&1 | tee anticheat.txt

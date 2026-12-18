@@ -105,6 +105,35 @@ impl MountKind {
     }
 }
 
+/// The attribute values a mob has when the server sends none: the real client's own entity
+/// defaults, read from the recordings (`ride_horse_*`, `ride_donkey_*`, `ride_mule_walk`,
+/// `ride_camel_*`, `ride_pig_*`, `ride_strider_*`: movement speed, jump strength and the health
+/// in entity data 9, which is the full health of a fresh client side mob). A real server only
+/// sends the attributes it changed (a saddled horse arrived with the movement speed alone).
+/// `None` for a mob not measured (skeleton and zombie horses).
+pub fn default_stats(entity_type: &str) -> Option<(MountStats, f32)> {
+    let name = entity_type
+        .strip_prefix("minecraft:")
+        .unwrap_or(entity_type);
+    let (speed, jump, step, health) = match name {
+        "horse" => (0.225, 0.7, 1.0, 53.0),
+        "donkey" => (0.175, 0.5, 1.0, 53.0),
+        "mule" => (0.175, 0.5, 1.0, 53.0),
+        "camel" => (0.09, 0.42, 1.5, 32.0),
+        "pig" => (0.25, 0.42, 0.6, 10.0),
+        "strider" => (0.175, 0.42, 0.6, 20.0),
+        _ => return None,
+    };
+    Some((
+        MountStats {
+            speed,
+            jump_strength: jump,
+            step_height: step,
+        },
+        health,
+    ))
+}
+
 /// The attribute values the mount moves with.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct MountStats {

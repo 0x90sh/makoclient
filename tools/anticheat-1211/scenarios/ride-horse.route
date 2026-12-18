@@ -1,0 +1,24 @@
+# Ride a saddled tame horse: stand, walk, strafe, turn and back up.
+# expect-log: steering mount on
+chat /effect clear Bot
+3
+chat /clear Bot
+3
+chat /kill @e[type=minecraft:horse]
+3
+chat /tp Bot 200.5 67 -140.5 -90 0
+30
+chat /summon minecraft:horse 200.5 67 -140.5 {Tame:1b,equipment:{saddle:{id:"minecraft:saddle",count:1}}}
+10
+chat /ride Bot mount @e[type=minecraft:horse,limit=1,sort=nearest]
+30
+20
+100 forward
+20
+30 forward left
+30 forward right
+20 back
+10 yaw=90
+40 forward
+chat /kill @e[type=minecraft:horse]
+20

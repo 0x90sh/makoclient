@@ -275,6 +275,8 @@ pub struct Game {
     /// The name of the frame the harness asked for, saved after the next draw.
     #[cfg(feature = "dev")]
     shot_name: Option<String>,
+    /// The jump bar fill the shot harness takes from the real client's state file.
+    shot_jump: Option<f32>,
     /// The harness holds the attack key (a shot step with `L` in its keys).
     #[cfg(feature = "dev")]
     shot_attack: bool,
@@ -451,6 +453,7 @@ impl Game {
             shots,
             #[cfg(feature = "dev")]
             shot_name: None,
+            shot_jump: None,
             #[cfg(feature = "dev")]
             shot_attack: false,
             stats_live: false,
@@ -694,6 +697,40 @@ fn load_language(
             log::warn!("1.21.11 en_us language unavailable, translations render raw: {error:#}");
             std::collections::HashMap::new()
         }
+    }
+}
+
+/// The entity type names in id order from the game's registries report: a vanilla server does
+/// not send the entity type registry.
+pub fn report_entity_types() -> Vec<String> {
+    const ENTITY_TYPE: &str = "minecraft:entity_type";
+    let Some(path) = mako_assets::MinecraftDir::locate()
+        .ok()
+        .and_then(|dir| dir.registries_report_path(VERSION_ID))
+    else {
+        log::warn!("no registries report: entity types stay unnamed");
+        return Vec::new();
+    };
+    match mako_world_v774::ReportNames::from_file(&path, &[ENTITY_TYPE]) {
+        Ok(mut names) => names
+            .pop()
+            .map(|names| {
+                (0..names.len())
+                    .filter_map(|id| names.name(i32::try_from(id).ok()?).map(str::to_string))
+                    .collect()
+            })
+            .unwrap_or_default(),
+        Err(error) => {
+            log::warn!("cannot read the entity types: {error}");
+            Vec::new()
+        }
+    }
+}
+
+/// Names the entity types from the report when the session has none.
+pub fn fill_entity_types(lookups: &mut RegistryLookups) {
+    if lookups.entries("minecraft:entity_type") == 0 {
+        lookups.set_names("minecraft:entity_type", &report_entity_types());
     }
 }
 
@@ -1249,6 +1286,7 @@ impl Game {
                 Ok(NetMessage::Dimension(dimension)) => self.reset_world(dimension),
                 Ok(NetMessage::Registries(lookups)) => {
                     self.world.registries = *lookups;
+                    fill_entity_types(&mut self.world.registries);
                     #[cfg(feature = "dev")]
                     if let Some(shots) = &self.shots {
                         self.world
@@ -2396,6 +2434,10 @@ impl Game {
             input.attack_indicator =
                 AttackIndicator::from_option(self.options.modern.int(Setting::AttackIndicator));
             input.left_handed = self.options.modern.int(Setting::MainHand) == 0;
+            input.mount_health = self.local.mount_health(&self.world);
+            if let Some(scale) = self.shot_jump.filter(|_| input.mount_health.is_some()) {
+                input.jump_bar = Some((scale, false));
+            }
             if input.attack_indicator == AttackIndicator::Crosshair
                 && input.grabbed
                 && input.attack_strength >= 1.0
@@ -3178,6 +3220,7 @@ impl Game {
             },
         );
         self.server_hud.tab_held = frame.tab;
+        self.shot_jump = frame.jump_scale;
         self.chat.hold_open(frame.chat, now);
         if frame.hardcore {
             self.local.set_hardcore(true);

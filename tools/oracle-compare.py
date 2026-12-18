@@ -38,6 +38,8 @@ REGIONS = {
     "hotbar": (245, 436, 364, 44),
     "hearts+armour": (245, 372, 200, 50),
     "food+air": (445, 372, 164, 50),
+    "mount hearts": (520, 358, 89, 58),
+    "jump bar": (244, 421, 364, 12),
     "effects": (654, 0, 200, 130),
     "chat": (0, 250, 640, 170),
     "title": (200, 80, 454, 130),
@@ -133,6 +135,10 @@ FOCUS = {
     "damage-effect": ["hearts+armour"],
     "damage-flash": ["hearts+armour"],
 }
+for _m in ("idle", "charge2", "charge5", "charge8", "charge12", "charge32", "released", "charge4"):
+    FOCUS[f"mount_horse-{_m}"] = ["mount hearts", "jump bar"]
+    FOCUS[f"mount_camel-{_m}"] = ["mount hearts", "jump bar"]
+    FOCUS[f"mount_pig-{_m}"] = ["mount hearts", "jump bar"]
 for _n in ("hearts_effects", "hearts_frozen", "hearts_hardcore", "hunger_food", "armour_bar"):
     FOCUS[_n] = ["hearts+armour", "food+air"]
 FOCUS.update({"effect_blink": ["effects"], "ambient_effect": ["effects"], "air_bubbles": ["food+air"]})

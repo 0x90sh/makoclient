@@ -8,11 +8,12 @@ use mako_physics_v774::collision::push_block_boxes;
 use mako_physics_v774::dig::{self, DigBlock, DigState};
 use mako_physics_v774::{
     Aabb, BlockHit, BlockKind, Boat, CollisionWorld, EntityHit, EntityUse, EntityUseState, Input,
-    InteractionPacket, Interactor, ItemCooldowns, ItemUser, MAIN_HAND, MovePacket, OFF_HAND,
-    PLAYER_RIDING_OFFSET, PickTarget, Player, Pusher, SpinTarget, UseAction, UseContext, UseKey,
-    WithEntityBoxes, WorldCollider, attack_knocks_back, classify_block, entity_hit_point,
-    movement_flags, passenger_attachment, pick_entity, placement_supported, raycast_pick_block_in,
-    slab_merge_target, snow_layer_target_override, turn_with_boat, vehicle, view_vector,
+    InteractionPacket, Interactor, ItemCooldowns, ItemUser, JumpCharge, MAIN_HAND, MountKind,
+    MountStats, MovePacket, OFF_HAND, PLAYER_RIDING_OFFSET, PickTarget, Player, Pusher, SpinTarget,
+    UseAction, UseContext, UseKey, WithEntityBoxes, WorldCollider, attack_knocks_back,
+    classify_block, entity_hit_point, movement_flags, passenger_attachment, pick_entity,
+    placement_supported, raycast_pick_block_in, rider_keys, slab_merge_target,
+    snow_layer_target_override, turn_with_boat, vehicle, view_vector,
 };
 use mako_protocol::v774::PlaySender;
 use mako_protocol::v774::entities::clientbound::{
@@ -55,6 +56,8 @@ const ABILITY_INSTABUILD: i8 = 1 << 3;
 const COMMAND_START_SPRINTING: i32 = 1;
 const COMMAND_STOP_SPRINTING: i32 = 2;
 const COMMAND_START_FALL_FLYING: i32 = 6;
+/// The saddle's slot in Set Equipment (Minecraft Wiki, Java Edition protocol: Set Equipment).
+const EQUIPMENT_SADDLE: u8 = 7;
 // Entity data indices of the player's own entity (Entity, then Player).
 const METADATA_SHARED_FLAGS: u8 = 0;
 const METADATA_AIR_SUPPLY: u8 = 1;
@@ -149,6 +152,9 @@ struct DigData {
     attributes: ReportNames,
     /// Network id of `minecraft:scale`, resolved once when the report names load.
     scale_attribute: Option<i32>,
+    /// Network ids of `minecraft:movement_speed`, `jump_strength` and `step_height`, which the
+    /// mounts the player steers move with.
+    mount_attributes: [Option<i32>; 4],
     effects: ReportNames,
     /// Items worn in the chest slot that glide (`glider` and a chest `equippable`).
     gliders: FxHashSet<Box<str>>,
@@ -257,6 +263,18 @@ impl DigData {
             let id = i32::try_from(id).ok()?;
             (attributes.name(id)? == "minecraft:scale").then_some(id)
         });
+        let find = |wanted: &str| {
+            (0..attributes.len()).find_map(|id| {
+                let id = i32::try_from(id).ok()?;
+                (attributes.name(id)? == wanted).then_some(id)
+            })
+        };
+        let mount_attributes = [
+            find("minecraft:movement_speed"),
+            find("minecraft:jump_strength"),
+            find("minecraft:step_height"),
+            find("minecraft:max_health"),
+        ];
         Self {
             item_names,
             tools,
@@ -264,6 +282,7 @@ impl DigData {
             block_items,
             attributes,
             scale_attribute,
+            mount_attributes,
             effects,
             gliders,
             max_damage,
@@ -428,6 +447,8 @@ pub struct LocalPlayer {
     /// Boats near the player, solid to it like blocks (it stands on one after getting off).
     vehicle_boxes: Vec<Aabb>,
     riding: Option<Riding>,
+    /// Entity type names for the vehicle lookup when the world's registries have none.
+    entity_names: Vec<String>,
     on_fire: bool,
     view_bob: ViewBob,
     hand_motion: HandMotion,
@@ -457,8 +478,85 @@ struct Riding {
 enum RideKind {
     /// The rider steers the boat here and reports where it went.
     Boat(Box<Boat>),
+    /// The rider steers a saddled horse, camel, pig or strider here and reports where it went.
+    Mount(Box<MountRide>),
     /// The server moves the vehicle; the rider sits on it.
     Passive { seat: [f64; 3] },
+}
+
+/// A mob the local player steers: the mob's physics, the rider's jump charge and what the
+/// mob's entity data said last, so a change is applied once.
+#[derive(Debug, Clone, PartialEq)]
+struct MountRide {
+    mount: mako_physics_v774::Mount,
+    charge: JumpCharge,
+    /// Where the rider's feet sit above the mob's feet and how far forward.
+    seat: (f64, f64),
+    last_boost: Option<i32>,
+    last_cold: Option<bool>,
+}
+
+impl MountRide {
+    /// The server's mob at its place, with the motion the server last gave it.
+    fn new(at: &Mount<'_>, drive: &Drive) -> Self {
+        let mut mount = mako_physics_v774::Mount::new(
+            drive.kind,
+            at.position,
+            drive.velocity,
+            at.yaw,
+            0.0,
+            drive.size,
+            drive.stats,
+        );
+        mount.on_ground = drive.on_ground;
+        Self {
+            mount,
+            charge: JumpCharge::default(),
+            seat: drive.seat,
+            last_boost: None,
+            last_cold: None,
+        }
+    }
+
+    /// The rider's feet on this mob.
+    fn rider_position(&self) -> [f64; 3] {
+        let rad = self.mount.yaw.to_radians();
+        let [x, y, z] = self.mount.position;
+        [
+            x - f64::from(rad.sin()) * self.seat.1,
+            y + self.seat.0 - PLAYER_RIDING_OFFSET,
+            z + f64::from(rad.cos()) * self.seat.1,
+        ]
+    }
+
+    /// Takes the server's latest numbers for this mob; a changed boost or cold flag applies once.
+    fn follow(&mut self, drive: &Drive) {
+        self.mount.stats = drive.stats;
+        if drive.boost != self.last_boost {
+            if let Some(total) = drive.boost {
+                self.mount.boost(total);
+            }
+            self.last_boost = drive.boost;
+        }
+        if drive.cold != self.last_cold {
+            self.mount.set_cold(drive.cold.unwrap_or(false));
+            self.last_cold = drive.cold;
+        }
+    }
+}
+
+/// What the entity store says about a mob the player could steer: set when the mob follows the
+/// rider (saddled, and the item held for a pig or a strider).
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Drive {
+    kind: MountKind,
+    stats: MountStats,
+    size: (f32, f32),
+    seat: (f64, f64),
+    velocity: [f64; 3],
+    on_ground: bool,
+    boost: Option<i32>,
+    cold: Option<bool>,
 }
 
 /// A vehicle the local player sits on, as the entity store has it this frame.
@@ -468,6 +566,8 @@ struct Mount<'a> {
     position: [f64; 3],
     yaw: f32,
     steers: bool,
+    /// Set when the player steers a mob with its own physics.
+    drive: Option<Drive>,
 }
 
 /// Entities further than this on x or z cannot reach the player's box.
@@ -509,20 +609,28 @@ impl LocalPlayer {
         self.spin_targets.clear();
         self.vehicle_boxes.clear();
         self.rockets = 0;
+        let names = std::mem::take(&mut self.entity_names);
         let mount = world
             .entities
             .iter()
             .filter(|entity| entity.passengers.contains(&self.entity_id))
             .find_map(|entity| {
+                let name = world.registries.entity_type_name(entity.kind).or_else(|| {
+                    names
+                        .get(usize::try_from(entity.kind).ok()?)
+                        .map(String::as_str)
+                })?;
                 Some(Mount {
                     id: entity.id,
-                    name: world.registries.entity_type_name(entity.kind)?,
+                    name,
                     position: entity.position,
                     yaw: entity.yaw,
                     steers: entity.passengers.first() == Some(&self.entity_id),
+                    drive: self.drive_of(world, entity, name),
                 })
             });
         self.update_mount(mount);
+        self.entity_names = names;
         if self.game_mode == GAME_MODE_SPECTATOR || !self.positioned || self.riding.is_some() {
             return;
         }
@@ -632,6 +740,66 @@ impl LocalPlayer {
         });
     }
 
+    /// Whether the mob follows its rider, and the numbers it moves with. A mob that is not
+    /// saddled, not known (an attribute the server never sent) or a pig or strider without its
+    /// stick in hand stays with the server.
+    fn drive_of(
+        &self,
+        world: &World,
+        entity: &mako_world_v774::Entity,
+        name: &str,
+    ) -> Option<Drive> {
+        let kind = MountKind::of(name)?;
+        if entity.equipment.get(&EQUIPMENT_SADDLE)?.is_empty() {
+            return None;
+        }
+        if let Some(item) = kind.steering_item() {
+            let held = self
+                .dig_data
+                .item_name(self.held.item_id, &world.registries);
+            if self.held.is_empty() || held != Some(item) {
+                return None;
+            }
+        }
+        let [speed_id, jump_id, step_id, _] = self.dig_data.mount_attributes;
+        let attribute = |id: Option<i32>| {
+            id.and_then(|id| entity.attributes.get(&id))
+                .map(AttributeInstance::value)
+        };
+        let (defaults, _) = mako_physics_v774::default_stats(name)?;
+        let stats = MountStats {
+            speed: attribute(speed_id).unwrap_or(defaults.speed),
+            jump_strength: attribute(jump_id).unwrap_or(defaults.jump_strength),
+            step_height: attribute(step_id).unwrap_or(defaults.step_height),
+        };
+        let size = sizes::entity_size(name)?;
+        let int_data = |index: u8| match entity.metadata.get(&index) {
+            Some(EntityDataValue::Int(value)) => Some(*value),
+            _ => None,
+        };
+        let boosted = matches!(kind, MountKind::Pig | MountKind::Strider);
+        Some(Drive {
+            kind,
+            stats,
+            size: (size.width, size.height),
+            seat: kind.seat(name),
+            velocity: [0.0; 3],
+            on_ground: entity.on_ground,
+            boost: if boosted {
+                int_data(mako_physics_v774::mount::BOOST_DATA_INDEX)
+            } else {
+                None
+            },
+            cold: match entity
+                .metadata
+                .get(&mako_physics_v774::mount::STRIDER_COLD_INDEX)
+            {
+                Some(EntityDataValue::Boolean(cold)) if kind == MountKind::Strider => Some(*cold),
+                _ => None,
+            },
+        })
+    }
+
     /// Gets on, follows or gets off the vehicle the server says the player sits on. The
     /// client never gets off by itself: sneaking only tells the server.
     fn update_mount(&mut self, mount: Option<Mount<'_>>) {
@@ -646,26 +814,39 @@ impl LocalPlayer {
         let [x, y, z] = mount.position;
         let seat = [x, y + attachment - PLAYER_RIDING_OFFSET, z];
         let steered = mount.steers && vehicle::is_boat(mount.name);
-        match &mut self.riding {
-            Some(riding)
-                if riding.vehicle_id == mount.id
-                    && matches!(riding.kind, RideKind::Boat(_)) == steered =>
-            {
-                if let RideKind::Passive { seat: at } = &mut riding.kind {
+        let drive = mount.drive.filter(|_| mount.steers);
+        let kept = match &mut self.riding {
+            Some(riding) if riding.vehicle_id == mount.id => match &mut riding.kind {
+                RideKind::Boat(_) => steered,
+                RideKind::Mount(ride) => match drive {
+                    Some(drive) if drive.kind == ride.mount.kind => {
+                        ride.follow(&drive);
+                        true
+                    }
+                    _ => false,
+                },
+                RideKind::Passive { seat: at } => {
                     *at = seat;
+                    !steered && drive.is_none()
                 }
-            }
-            _ => {
-                let kind = if steered {
-                    RideKind::Boat(Box::new(Boat::new(mount.position, mount.yaw)))
-                } else {
-                    RideKind::Passive { seat }
-                };
-                self.riding = Some(Riding {
-                    vehicle_id: mount.id,
-                    kind,
-                });
-            }
+            },
+            _ => false,
+        };
+        if !kept {
+            let kind = if steered {
+                RideKind::Boat(Box::new(Boat::new(mount.position, mount.yaw)))
+            } else if let Some(drive) = drive {
+                let mut ride = MountRide::new(&mount, &drive);
+                ride.last_boost = drive.boost;
+                ride.last_cold = drive.cold;
+                RideKind::Mount(Box::new(ride))
+            } else {
+                RideKind::Passive { seat }
+            };
+            self.riding = Some(Riding {
+                vehicle_id: mount.id,
+                kind,
+            });
         }
     }
 
@@ -676,8 +857,72 @@ impl LocalPlayer {
                 vehicle_id,
                 kind: RideKind::Boat(boat),
             }) => Some((*vehicle_id, boat.position, boat.yaw)),
+            Some(Riding {
+                vehicle_id,
+                kind: RideKind::Mount(ride),
+            }) => Some((*vehicle_id, ride.mount.position, ride.mount.yaw)),
             _ => None,
         }
+    }
+
+    /// Why the mob the player sits on is not steered, for logs: its saddle, attribute ids and
+    /// the attribute ids this client resolved.
+    pub fn mount_report(&self, world: &World) -> Option<String> {
+        let entity = world.entities.get(self.vehicle_id()?)?;
+        let mut equipment: Vec<_> = entity
+            .equipment
+            .iter()
+            .map(|(slot, item)| (*slot, item.is_empty()))
+            .collect();
+        equipment.sort_unstable();
+        let mut attributes: Vec<_> = entity.attributes.keys().copied().collect();
+        attributes.sort_unstable();
+        Some(format!(
+            "equipment (slot, empty) {equipment:?}, attributes {attributes:?}, resolved ids {:?}, held {}",
+            self.dig_data.mount_attributes, self.held.item_id
+        ))
+    }
+
+    /// Names for entity types (id order) used to recognise the vehicle when the world has none.
+    pub fn set_entity_names(&mut self, names: Vec<String>) {
+        self.entity_names = names;
+    }
+
+    /// The entity id of the vehicle the player sits on, if any.
+    pub fn vehicle_id(&self) -> Option<i32> {
+        self.riding.as_ref().map(|riding| riding.vehicle_id)
+    }
+
+    /// The fill (0 to 1) of the jump bar and whether the mount is resting from a dash, while
+    /// the player steers a horse or a camel (the bar replaces the experience bar); `None` for
+    /// any other ride.
+    pub fn jump_bar(&self) -> Option<(f32, bool)> {
+        match &self.riding {
+            Some(Riding {
+                kind: RideKind::Mount(ride),
+                ..
+            }) if ride.mount.kind.jumps() => {
+                Some((ride.charge.scale(), ride.mount.dash_cooldown > 0))
+            }
+            _ => None,
+        }
+    }
+
+    /// The health and the most health of the living vehicle the player sits on, which the HUD
+    /// draws as hearts in place of the food bar. `None` when the server sent no health.
+    pub fn mount_health(&self, world: &World) -> Option<(f32, f32)> {
+        let entity = world.entities.get(self.vehicle_id()?)?;
+        let Some(EntityDataValue::Float(health)) = entity.metadata.get(&LIVING_HEALTH) else {
+            return None;
+        };
+        let sent = self.dig_data.mount_attributes[3]
+            .and_then(|id| entity.attributes.get(&id))
+            .map(|attribute| attribute.value() as f32);
+        let max = sent.or_else(|| {
+            let name = world.registries.entity_type_name(entity.kind)?;
+            mako_physics_v774::default_stats(name).map(|(_, health)| health)
+        })?;
+        Some((*health, max))
     }
 
     #[cfg(test)]
@@ -688,6 +933,23 @@ impl LocalPlayer {
     /// Move Vehicle from the server: it puts the steered boat back where it says.
     pub fn vehicle_moved(&mut self, packet: &VehicleMove, out: &mut Vec<Outgoing>) {
         if let Some(Riding {
+            kind: RideKind::Mount(ride),
+            ..
+        }) = &mut self.riding
+        {
+            let mount = &mut ride.mount;
+            let moved = mount
+                .position
+                .iter()
+                .zip(packet.position)
+                .any(|(old, new)| (old - new).abs() > 1e-5);
+            mount.position = packet.position;
+            mount.yaw = packet.yaw;
+            mount.pitch = packet.pitch;
+            if moved {
+                out.push(Outgoing::MoveVehicle(mount.move_packet()));
+            }
+        } else if let Some(Riding {
             kind: RideKind::Boat(boat),
             ..
         }) = &mut self.riding
@@ -751,6 +1013,7 @@ impl LocalPlayer {
             in_rain: false,
             vehicle_boxes: Vec::new(),
             riding: None,
+            entity_names: Vec::new(),
             on_fire: false,
             view_bob: ViewBob::default(),
             hand_motion: HandMotion::default(),
@@ -768,8 +1031,10 @@ impl LocalPlayer {
 
     pub fn join(&mut self, entity_id: i32, game_mode: i8, hardcore: bool) {
         let dig_data = self.dig_data.clone();
+        let entity_names = std::mem::take(&mut self.entity_names);
         *self = Self::new();
         self.dig_data = dig_data;
+        self.entity_names = entity_names;
         self.entity_id = entity_id;
         self.game_mode = game_mode;
         self.hardcore = hardcore;
@@ -2133,6 +2398,34 @@ impl LocalPlayer {
                 boat.set_keys(input);
                 (tick, Some(boat.move_packet()))
             }
+            RideKind::Mount(ride) => {
+                ride.mount.tick(moving, self.player.yaw, self.player.pitch);
+                let power = ride.charge.tick(input.jump);
+                let seat = ride.rider_position();
+                let tick = self.player.ride(input, seat, false, moving);
+                // A charged jump is let go: the percentage goes to the server before the
+                // keys. A camel that is still resting from its dash sends nothing.
+                if let Some(power) = power
+                    && ride.mount.kind.jumps()
+                {
+                    let sends = if ride.mount.can_jump() {
+                        ride.mount.rider_jumped(power);
+                        true
+                    } else {
+                        ride.mount.kind == MountKind::Horse
+                    };
+                    if sends {
+                        out.push(Outgoing::PlayerCommand(PlayerCommand {
+                            entity_id: self.entity_id,
+                            action: mako_physics_v774::mount::COMMAND_START_RIDING_JUMP,
+                            jump_boost: power,
+                        }));
+                    }
+                }
+                let packet = ride.mount.move_packet();
+                ride.mount.set_keys(rider_keys(input));
+                (tick, Some(packet))
+            }
             RideKind::Passive { seat } => (self.player.ride(input, *seat, false, moving), None),
         };
         self.after_move(world);
@@ -2658,6 +2951,7 @@ mod tests {
             position: [0.5, 64.0, 0.5],
             yaw: 0.0,
             steers: true,
+            drive: None,
         }));
         assert!(local.is_riding());
         let forward = Input {
@@ -2700,6 +2994,7 @@ mod tests {
             position: [0.5, 64.0, 0.5],
             yaw: 0.0,
             steers,
+            drive: None,
         }
     }
 
@@ -2743,6 +3038,121 @@ mod tests {
             &out[0],
             Outgoing::MoveVehicle(packet) if packet.position == [3.5, 64.0, 0.5]
         ));
+    }
+
+    fn horse_mount(steers: bool) -> Mount<'static> {
+        let (up, forward) = MountKind::Horse.seat("minecraft:horse");
+        Mount {
+            id: 9,
+            name: "minecraft:horse",
+            position: [0.5, 64.0, 0.5],
+            yaw: 0.0,
+            steers,
+            drive: Some(Drive {
+                kind: MountKind::Horse,
+                stats: MountStats {
+                    speed: 0.225,
+                    jump_strength: 0.7,
+                    step_height: 1.0,
+                },
+                size: (1.3964844, 1.6),
+                seat: (up, forward),
+                velocity: [0.0; 3],
+                on_ground: true,
+                boost: None,
+                cold: None,
+            }),
+        }
+    }
+
+    fn kinds(out: &[Outgoing]) -> Vec<&'static str> {
+        out.iter()
+            .map(|packet| match packet {
+                Outgoing::PlayerCommand(_) => "command",
+                Outgoing::Input(_) => "input",
+                Outgoing::Move(MovePacket::Rot(_)) => "look",
+                Outgoing::MoveVehicle(_) => "steer",
+                Outgoing::TickEnd(_) => "end",
+                _ => "other",
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_saddled_horse_follows_the_keys_and_reports_its_place() {
+        let (mut local, _) = joined();
+        local.update_mount(Some(horse_mount(true)));
+        let forward = Input {
+            forward: true,
+            ..Input::default()
+        };
+        let mut out = Vec::new();
+        local.advance(TICK_SECONDS, forward, &world(), &mut out);
+        assert_eq!(kinds(&out), ["input", "look", "steer", "end"]);
+        // The horse reads the keys of the tick before, so it starts one tick later.
+        for _ in 0..10 {
+            out.clear();
+            local.advance(TICK_SECONDS, forward, &world(), &mut out);
+        }
+        let (id, horse, _) = local.controlled_vehicle().expect("steered horse");
+        assert_eq!(id, 9);
+        assert!(
+            (horse[0] - 0.5).hypot(horse[2] - 0.5) > 0.5,
+            "walked: {horse:?}"
+        );
+        // A server that sees the horse elsewhere puts it back and gets the place echoed.
+        out.clear();
+        local.vehicle_moved(
+            &VehicleMove {
+                position: [3.5, 64.0, 0.5],
+                yaw: 0.0,
+                pitch: 0.0,
+            },
+            &mut out,
+        );
+        assert_eq!(kinds(&out), ["steer"]);
+        assert_eq!(local.controlled_vehicle().map(|v| v.1[0]), Some(3.5));
+    }
+
+    #[test]
+    fn letting_go_of_the_jump_key_sends_the_charge_before_the_keys() {
+        let (mut local, _) = joined();
+        local.update_mount(Some(horse_mount(true)));
+        let mut out = Vec::new();
+        let held = Input {
+            jump: true,
+            ..Input::default()
+        };
+        for _ in 0..3 {
+            local.advance(TICK_SECONDS, held, &world(), &mut out);
+        }
+        assert!(local.jump_bar().is_some_and(|(bar, _)| bar > 0.0));
+        out.clear();
+        local.advance(TICK_SECONDS, Input::default(), &world(), &mut out);
+        let kinds = kinds(&out);
+        assert_eq!(kinds[0], "command");
+        assert!(matches!(
+            &out[0],
+            Outgoing::PlayerCommand(PlayerCommand {
+                entity_id: 5,
+                action: 3,
+                jump_boost: 20,
+            })
+        ));
+    }
+
+    #[test]
+    fn an_unsteered_or_unsaddled_horse_stays_with_the_server() {
+        let (mut local, _) = joined();
+        local.update_mount(Some(horse_mount(false)));
+        assert!(local.controlled_vehicle().is_none());
+        let mut unsaddled = horse_mount(true);
+        unsaddled.drive = None;
+        local.update_mount(Some(unsaddled));
+        assert!(local.controlled_vehicle().is_none());
+        assert!(local.jump_bar().is_none());
+        local.update_mount(Some(horse_mount(true)));
+        assert!(local.controlled_vehicle().is_some());
     }
 
     #[test]

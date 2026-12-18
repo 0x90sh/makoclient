@@ -56,6 +56,9 @@ const FLAG_ICON: u8 = 0x04;
 const METADATA_AIR: u8 = 1;
 const METADATA_FROZEN_TICKS: u8 = 7;
 const METADATA_ABSORPTION: u8 = 17;
+const METADATA_LIVING_HEALTH: u8 = 9;
+/// The saddle's slot in Set Equipment (Minecraft Wiki, Java Edition protocol: Set Equipment).
+const EQUIPMENT_SADDLE: u8 = 7;
 /// The menu slots of the player inventory: armour head to feet, then the hotbar.
 const MENU_ARMOUR: [i16; 4] = [8, 7, 6, 5];
 const MENU_HOTBAR: i16 = 36;
@@ -95,6 +98,8 @@ pub struct Frame {
     pub open_inventory: bool,
     /// Left clicks at these GUI positions (the oracle's raw `ui.x`/`ui.y`, made absolute).
     pub clicks: Vec<(f32, f32)>,
+    /// The real client's jump bar fill while riding (the harness presses no keys).
+    pub jump_scale: Option<f32>,
     /// The attack key is held (the oracle's `L` in a step's `keys`).
     pub attack: bool,
 }
@@ -213,6 +218,11 @@ pub struct Shots {
     team_text: HashMap<String, (Nbt, Nbt)>,
     /// Entities our `summon` commands made: id, UUID, type and `Tags`, for `@e[...]` selectors.
     summoned: Vec<(i32, u128, String, Vec<String>)>,
+    /// The scenario's `mount`: the mob the player rides (type, feet, saddled) and, once it is
+    /// spawned, its entity id.
+    mount: Option<(String, [f64; 3], bool)>,
+    mount_id: Option<i32>,
+    jump_scale: Option<f32>,
     player_name: String,
     /// The biome of every 4x4x4 cell of the chunks `fillbiome` changed (24 sections of 64
     /// cells, ids of the hosted server's biome registry); chunks not here are all plains.
@@ -487,6 +497,16 @@ impl Shots {
             team_visibility: HashMap::new(),
             team_text: HashMap::new(),
             summoned: Vec::new(),
+            mount: json["mount"]["name"].as_str().map(|name| {
+                let at = |key: &str| json["mount"][key].as_f64().unwrap_or(0.0);
+                (
+                    name.to_string(),
+                    [at("x"), at("y"), at("z")],
+                    json["mount"]["saddled"].as_bool().unwrap_or(false),
+                )
+            }),
+            mount_id: None,
+            jump_scale: None,
             player_name: String::new(),
             biome_cells: HashMap::new(),
         })
@@ -618,6 +638,7 @@ impl Shots {
             self.begin_pending = false;
             self.begin_step(entity_id, &mut frame.events);
         }
+        frame.jump_scale = self.jump_scale;
         let Some(step) = self.steps.get(self.step) else {
             frame.done = true;
             return frame;
@@ -868,6 +889,7 @@ impl Shots {
             reason: 3,
             value: if self.creative { 1.0 } else { 0.0 },
         }));
+        self.seat_on_mount(entity_id, items, out);
         // Digging needs the survival abilities too: the hosted creative player breaks at once.
         if !self.creative && self.steps.iter().any(|step| step.attack) {
             out.push(PlayEvent::Abilities(play_cb::PlayerAbilities {
@@ -978,6 +1000,39 @@ impl Shots {
         }))
     }
 
+    /// The mob of the scenario's `mount`: spawned where the oracle puts it, saddled, with the
+    /// player as its passenger, as a real server's packets would leave it.
+    fn seat_on_mount(&mut self, entity_id: i32, items: &ItemRegistry, out: &mut Vec<PlayEvent>) {
+        let Some((name, at, saddled)) = self.mount.clone() else {
+            return;
+        };
+        let command = format!(
+            "summon {name} {} {} {} {{NoAI:1b,Silent:1b,Rotation:[0f,0f]}}",
+            at[0], at[1], at[2]
+        );
+        match self.command(&command, entity_id, items) {
+            Ok(mut events) => out.append(&mut events),
+            Err(error) => {
+                log::warn!("shot scenario mount {name}: {error:#}");
+                return;
+            }
+        }
+        let Some(&(id, ..)) = self.summoned.last() else {
+            return;
+        };
+        self.mount_id = Some(id);
+        if saddled && let Some(saddle) = Self::item_slot(items, "minecraft:saddle", 1) {
+            out.push(PlayEvent::SetEquipment(slot_cb::SetEquipment {
+                entity_id: id,
+                slots: vec![(EQUIPMENT_SADDLE, saddle)],
+            }));
+        }
+        out.push(PlayEvent::Passengers(entity_cb::SetPassengers {
+            entity_id: id,
+            passengers: vec![entity_id],
+        }));
+    }
+
     /// The oracle's own numbers for the frame of this step, when its state file is at hand.
     fn begin_step(&mut self, entity_id: i32, out: &mut Vec<PlayEvent>) {
         let Some(shot) = self.steps.get(self.step).and_then(|s| s.shot.clone()) else {
@@ -995,6 +1050,39 @@ impl Shots {
             return;
         };
         let number = |key: &str| state[key].as_f64().unwrap_or(0.0);
+        // Only a horse or a camel has a jump bar; the real client reports 0 for every other ride.
+        let jumps = self
+            .mount
+            .as_ref()
+            .and_then(|(name, ..)| mako_physics_v774::MountKind::of(name))
+            .is_some_and(mako_physics_v774::MountKind::jumps);
+        self.jump_scale = state["jump_scale"]
+            .as_f64()
+            .filter(|_| jumps)
+            .map(|scale| scale as f32);
+        if let (Some(id), Some(health), Some(max)) = (
+            self.mount_id,
+            state["vehicle_health"].as_f64(),
+            state["vehicle_max_health"].as_f64(),
+        ) {
+            out.push(PlayEvent::SetEntityData(meta_cb::SetEntityData {
+                entity_id: id,
+                entries: vec![EntityDataEntry {
+                    index: METADATA_LIVING_HEALTH,
+                    value: EntityDataValue::Float(health as f32),
+                }],
+            }));
+            if let Some(&attribute) = self.names.attributes.get("minecraft:max_health") {
+                out.push(PlayEvent::Attributes(entity_cb::UpdateAttributes {
+                    entity_id: id,
+                    attributes: vec![entity_cb::EntityAttribute {
+                        id: attribute,
+                        base: max,
+                        modifiers: Vec::new(),
+                    }],
+                }));
+            }
+        }
         self.health = number("health") as f32;
         out.push(PlayEvent::Health(play_cb::SetHealth {
             health: self.health,
