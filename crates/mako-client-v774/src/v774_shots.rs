@@ -1362,6 +1362,14 @@ impl Shots {
                         value: EntityDataValue::Pose(5),
                     });
                 }
+                for (name, id) in [("swimming", 3), ("fall_flying", 1)] {
+                    if line.contains(&format!("pose:\"{name}\"")) {
+                        meta.push(EntityDataEntry {
+                            index: 6,
+                            value: EntityDataValue::Pose(id),
+                        });
+                    }
+                }
                 if line.contains("IsBaby:1b")
                     && let Some(idx) = mako_world_v774::sizes::baby_metadata_index(raw_type)
                 {

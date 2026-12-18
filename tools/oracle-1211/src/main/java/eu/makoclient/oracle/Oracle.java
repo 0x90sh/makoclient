@@ -24,6 +24,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
+import net.minecraft.client.Camera;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Options;
@@ -1719,6 +1720,17 @@ public final class Oracle {
 		return a;
 	}
 
+	/** A float field of the camera: its eye height eases toward the player's pose each tick. */
+	private static float cameraFloat(Camera camera, String name) {
+		try {
+			Field field = Camera.class.getDeclaredField(name);
+			field.setAccessible(true);
+			return field.getFloat(camera);
+		} catch (ReflectiveOperationException e) {
+			throw new IllegalStateException("camera has no float field " + name, e);
+		}
+	}
+
 	private Map<String, Object> snapshot(LocalPlayer p, int tick) {
 		Map<String, Object> s = new LinkedHashMap<>();
 		Vec3 motion = p.getDeltaMovement();
@@ -1772,6 +1784,29 @@ public final class Oracle {
 		if (scenario.flight) {
 			s.put("flying", p.getAbilities().flying);
 			s.put("fly_speed", Integer.toHexString(Float.floatToRawIntBits(p.getAbilities().getFlyingSpeed())));
+		}
+		if (scenario.swimAmounts) {
+			Minecraft client = Minecraft.getInstance();
+			List<Map<String, Object>> others = new ArrayList<>();
+			for (Entity e : client.level.getEntities((Entity) null, p.getBoundingBox().inflate(48.0),
+					other -> other instanceof LivingEntity && other != p)) {
+				LivingEntity living = (LivingEntity) e;
+				Map<String, Object> m = new LinkedHashMap<>();
+				m.put("id", living.getId());
+				m.put("pose", living.getPose().name());
+				m.put("in_water", living.isInWater());
+				m.put("swim_amount", Integer.toHexString(Float.floatToRawIntBits(living.getSwimAmount(1.0F))));
+				m.put("swim_amount_old", Integer.toHexString(Float.floatToRawIntBits(living.getSwimAmount(0.0F))));
+				m.put("bb_height", Integer.toHexString(Float.floatToRawIntBits(living.getBbHeight())));
+				m.put("eye_height", Integer.toHexString(Float.floatToRawIntBits(living.getEyeHeight())));
+				others.add(m);
+			}
+			s.put("others", others);
+		}
+		if (scenario.cameraEye) {
+			Camera camera = Minecraft.getInstance().gameRenderer.getMainCamera();
+			s.put("camera_eye_height", Integer.toHexString(Float.floatToRawIntBits(cameraFloat(camera, "eyeHeight"))));
+			s.put("camera_eye_height_old", Integer.toHexString(Float.floatToRawIntBits(cameraFloat(camera, "eyeHeightOld"))));
 		}
 		if (scenario.fall) {
 			s.put("fall_distance", Long.toHexString(Double.doubleToRawLongBits(p.fallDistance)));

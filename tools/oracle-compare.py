@@ -72,6 +72,9 @@ ENTITY_BOXES = {
                "wither skeleton": (550, 120, 110, 160), "husk": (660, 140, 190, 140)},
     "mobs-b": {"iron golem": (0, 100, 170, 180), "enderman": (200, 90, 110, 190), "chicken": (390, 210, 80, 70),
                "sheep": (540, 180, 130, 100), "cow": (650, 170, 150, 120)},
+    # Swimming mannequins (scenarios/1.21.11-shots-poses): crawling on land, level in water, pitched 40 and 75 degrees.
+    "players_swim-full": {"crawl (land)": (0, 190, 300, 140), "swim level": (270, 290, 180, 110),
+                          "swim 40 deg": (430, 270, 190, 130), "swim 75 deg": (640, 260, 200, 140)},
     "mobs-c": {"slime": (0, 190, 170, 100), "baby husk": (210, 190, 90, 90), "witch": (320, 110, 100, 170),
                "villager": (490, 140, 110, 140), "armour stand": (600, 150, 100, 140)},
 }
@@ -127,6 +130,8 @@ FOCUS.update({
 })
 for _m in ("a", "b"):
     FOCUS[f"players-{_m}"] = ["mobs"]
+FOCUS["players_swim-full"] = ["world view"]
+FOCUS["players_swim-ramp"] = ["world view"]
 for _n in ("n1", "n5", "n10", "n18"):
     for _s in ("closed", "open"):
         FOCUS[f"chat_lines-{_n}-{_s}"] = ["chat full"]

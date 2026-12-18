@@ -577,11 +577,33 @@ impl LocalPlayer {
                     continue;
                 }
             }
+            let (width, height) = self.box_size(name, entity, size);
             self.pushers.push(Pusher {
                 x,
                 z,
-                bounds: Aabb::from_feet(x, y, z, size.width, size.height),
+                bounds: Aabb::from_feet(x, y, z, width, height),
             });
+        }
+    }
+
+    /// The width and height of an entity's box: a player's follows its pose (entity data index 6)
+    /// and scale attribute, the rest use the size table.
+    fn box_size(
+        &self,
+        name: &str,
+        entity: &mako_world_v774::Entity,
+        size: sizes::EntitySize,
+    ) -> (f32, f32) {
+        if mako_physics_v774::pose::is_posed_player(name) {
+            let scale = self
+                .dig_data
+                .scale_attribute
+                .and_then(|id| entity.attributes.get(&id))
+                .map_or(1.0, |attribute| attribute.value() as f32);
+            let dims = mako_physics_v774::pose::remote_dimensions(entity, scale);
+            (dims.width, dims.height)
+        } else {
+            (size.width, size.height)
         }
     }
 
@@ -599,8 +621,9 @@ impl LocalPlayer {
             return;
         }
         let [x, y, z] = entity.position;
+        let (width, height) = self.box_size(name, entity, size);
         self.spin_targets.push(SpinTarget {
-            bounds: Aabb::from_feet(x, y, z, size.width, size.height),
+            bounds: Aabb::from_feet(x, y, z, width, height),
             living: sizes::is_living(name),
         });
     }
@@ -848,6 +871,19 @@ impl LocalPlayer {
             lerp(self.previous[0], self.player.position[0]),
             lerp(self.previous[1], self.player.position[1]) + f64::from(self.player.eye_height()),
             lerp(self.previous[2], self.player.position[2]),
+        )
+    }
+
+    /// Where the camera sits: the eye with the eased camera height (see
+    /// `Player::ease_camera_eye`), so it does not jump when the pose changes.
+    pub fn camera_eye(&self) -> DVec3 {
+        let alpha = self.tick_fraction();
+        let eye = self.eye();
+        let eased = self.player.camera_eye_height_at(alpha);
+        DVec3::new(
+            eye.x,
+            eye.y - f64::from(self.player.eye_height()) + f64::from(eased),
+            eye.z,
         )
     }
 

@@ -12,7 +12,7 @@ First filled in on 2026-12-10 from main at #229.
 
 | Area | 1.8.9 | 1.21.11 |
 | --- | --- | --- |
-| 1. Movement and physics | 96 % | 79 % |
+| 1. Movement and physics | 96 % | 82 % |
 | 2. Combat | 86 % | 75 % |
 | 3. World and blocks | 73 % | 73 % |
 | 4. Entities | 97 % | 61 % |
@@ -22,7 +22,7 @@ First filled in on 2026-12-10 from main at #229.
 | 8. Sound | 93 % | 71 % |
 | 9. Network and protocol | 88 % | 77 % |
 | 10. Client basics | 86 % | 79 % |
-| **All** | **83 %** | **72 %** |
+| **All** | **83 %** | **73 %** |
 
 Update the score when a row changes.
 
@@ -44,7 +44,7 @@ Update the score when a row changes.
 | Riding (boats, minecarts, horses): Set Passengers mounts and dismounts at any distance, the steered boat (paddles, water, land, ice, air, sinking, splashing down, walls), the rider's seat, look and packets, sneak asks the server, standing on the boat after getting off, minecart rider (done); horse, pig and strider control, horse jump, mount health and jump bar not yet | 🟡 | trace (`1.21.11-ride`, 18 scenarios) | |
 | Entity pushing (players, mobs, boats, minecarts; team collision rules; spectators and riders are not pushed; baby and `scale` sizes not yet) | ✅ | trace (`1.21.11-push`) | |
 | **1.9+** Swimming, crawling and the shrunken hitbox (swim start and stop, sprint-swim speed and steering, sneak dive, ledge hop, shallow water drops sprint, crawl under a one-block gap, forced crouch under 1.5, crawl slowdown; flowing water heights and currents (sloped flow, against the flow, falling water, jumping in a current), bubble columns up and down) | ✅ | trace (`1.21.11-swim`, 26 scenarios; `1.21.11-swim-more`, 8 bubble column scenarios; `1.21.11-flow`, 9 flowing water scenarios); Grim routes `bubble-column`, `water-current` | |
-| **1.9+** Remote players' swim lean and the camera's eye height easing between poses (drawing, not physics; no trace yet) | ⬜ | | |
+| **1.9+** Remote players' swim lean and the camera's eye height easing between poses (drawing, not physics). Camera: each tick the eye height moves half the gap to the pose's eye height (the game ticks the camera before the player, so a pose change shows from the next tick), blended by the frame's partial tick; the real camera's eased value and its value a tick earlier match bit for bit in 3 scenarios (crouch and stand again with fast toggles, swim in and out of a pool, crawl through a one-block tunnel; run 50325307266). Remote players: pose from entity data index 6 only (ids 0 to 7, unknown and long jumping count as standing); box, eye height, name tag height, crosshair box, push box and spin box follow the table times the `scale` attribute, which the real client's mannequins in standing, crouching, swimming and gliding with scale 1, 2 and 0.5 confirm to the bit (1.8 / 1.62, 1.5 / 1.27, 0.6 / 0.4, scale 2 crouching 3.0 / 2.54, scale 0.5 standing 0.9 / 0.81; run 50327919289). Swim lean: moves 0.09 a tick toward 1 while the pose is swimming and toward 0 otherwise (real client: 0.09, 0.18 ... 0.99, 1.0 from the tick after the entity arrives, our `Motions` match to the bit); the body turns by `amount * -90` degrees (`amount * (-90 - pitch)` in water) with an extra shift of 1 block down and 0.3 forward while the pose is swimming. Visual: mannequins crawling on land and swimming in water level, pitched 40 and 75 degrees at full lean, torso and legs land where the real client's do (side by side in run 50326076098, our side with lavapipe on LXC 110; region diff 5.0 to 9.9 % mean against 8.2 % for the whole world view, which holds sky and water noise). Not yet: the arm stroke, leg kick and head pitch of the swimming animation are not drawn (arms and legs hang straight, head level), sleeping and dying sizes come from the wiki table (a mannequin cannot take those poses), the lean amount is not checked on a gliding or spin-attack body | 🟡 | trace (`1.21.11-eye`, 3 scenarios, tick for tick in `movement_1211.rs`; `1.21.11-shots-poses` pose sizes and swim amount in `remote_poses_1211.rs`), visual (scenario `1.21.11-shots-poses/01_players_swim.json`) | |
 | **1.9+** Elytra gliding and firework boost (start, glide physics, rockets, water, ladder, walls, landing, creative flight glide and double-tap toggle, vines) | ✅ | trace (`1.21.11-elytra`, 11 scenarios; `1.21.11-elytra-more`, 7 scenarios) | |
 | **1.9+** Riptide trident (launch in water, hop, spin attack pose and hit check; launch and start in the rain: the use rules take the wet flag the real client recorded, so the rain, the roof and the tick the rain starts are pinned; the game's own rain test, `Weather::rains_on`, is checked by its unit tests only) | ✅ | trace (`1.21.11-riptide`, 12 scenarios; `1.21.11-riptide-rain`, 14 scenarios: rain ramp, roof, start edge at ticks 19, 20 and 21, rain stopping) | |
 
