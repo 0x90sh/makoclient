@@ -10,7 +10,7 @@ pub use mako_client_base::{
     crosshair, debug_screen, demo, font, fov, frame_graph, framestats, game_options, hand, heads,
     held_name, hitbox, hud, hud_mods, image_clipboard, items, keybinds, limiter, links, menu_theme,
     mods, nametag, needles, net_types, owner_badge, picking, profile_chip, scoreboard_ui,
-    screenshot, screenshot_actions, screenshot_panel, screenshot_upload, server_ui, sign_editor,
+    screenshot, screenshot_actions, screenshot_panel, screenshot_upload, server_packs, server_ui, sign_editor,
     skins, smooth_scroll, statistics, stats_data, text, text_field, titles, tooltip, ui_style,
     unicode_font, v774_settings, visual, vitals, wheel, widgets,
 };
@@ -41,6 +41,7 @@ pub mod v774_motion_sounds;
 pub mod v774_music;
 pub mod v774_options;
 pub mod v774_overlay;
+pub mod v774_packs;
 pub mod v774_particles;
 pub mod v774_pause;
 pub mod v774_player;

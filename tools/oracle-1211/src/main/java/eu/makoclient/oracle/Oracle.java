@@ -197,6 +197,10 @@ public final class Oracle {
 	}
 
 	public void beforeTick(Minecraft mc) {
+		if (PackSession.active()) {
+			PackSession.tick(mc);
+			return;
+		}
 		if (!enabled) {
 			return;
 		}
@@ -756,9 +760,6 @@ public final class Oracle {
 			IntegratedServer server = mc.getSingleplayerServer();
 			if (!event.commands.isEmpty()) {
 				runCommands(mc, event.commands);
-			}
-			if (event.resourcePack != null) {
-				PackPush.run(mc, event.resourcePack);
 			}
 			if (event.velocity != null) {
 				double[] v = event.velocity;

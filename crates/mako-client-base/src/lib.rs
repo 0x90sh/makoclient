@@ -54,6 +54,7 @@ pub mod screenshot;
 pub mod screenshot_actions;
 pub mod screenshot_panel;
 pub mod screenshot_upload;
+pub mod server_packs;
 pub mod server_ui;
 pub mod sign_editor;
 pub mod skins;

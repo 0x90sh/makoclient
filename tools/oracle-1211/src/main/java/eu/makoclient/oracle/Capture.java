@@ -99,11 +99,7 @@ public final class Capture {
 
 	/** A packet the client received (clientbound) in any protocol state. */
 	public static void received(Packet<?> packet) {
-		if (packet.type().flow() == PacketFlow.SERVERBOUND) {
-			// The integrated server's connection reads what the client sent: its order is the wire order.
-			if (packet instanceof ServerboundResourcePackPacket) {
-				traffic("serverbound_at_server", packet);
-			}
+		if (packet.type().flow() != PacketFlow.CLIENTBOUND) {
 			return;
 		}
 		traffic("clientbound", packet);
