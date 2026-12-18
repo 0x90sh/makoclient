@@ -59,8 +59,24 @@ struct Metadata {
 
 #[derive(Deserialize)]
 struct PackInfo {
-    pack_format: u32,
+    /// Packs for 1.21.8 and older. Newer packs name `min_format` (a number or `[major, minor]`).
+    #[serde(default)]
+    pack_format: Option<u32>,
+    #[serde(default)]
+    min_format: Option<Value>,
     description: Value,
+}
+
+impl PackInfo {
+    fn format(&self) -> u32 {
+        let number = |value: &Value| value.as_u64().and_then(|n| u32::try_from(n).ok());
+        self.pack_format
+            .or_else(|| match self.min_format.as_ref()? {
+                Value::Array(parts) => number(parts.first()?),
+                other => number(other),
+            })
+            .unwrap_or(0)
+    }
 }
 
 impl MinecraftDir {
@@ -178,7 +194,7 @@ impl ResourcePack {
         Ok(Self {
             name,
             description,
-            format: metadata.pack.pack_format,
+            format: metadata.pack.format(),
             icon,
             files: Arc::new(files),
         })

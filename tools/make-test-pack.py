@@ -62,7 +62,7 @@ def item(x, y):
 
 
 FILES = {
-    "pack.mcmeta": b'{"pack":{"pack_format":75,"description":"Mako test pack"}}\n',
+    "pack.mcmeta": b'{"pack":{"min_format":75,"max_format":75,"description":"Mako test pack"}}\n',
     "pack.png": png(64, 64, checker((255, 0, 255), (0, 255, 255), 8)),
     "assets/minecraft/textures/block/stone.png": png(16, 16, checker((255, 0, 255), (60, 0, 60))),
     "assets/minecraft/textures/block/dirt.png": png(16, 16, stripes((0, 200, 80), (0, 90, 40))),
