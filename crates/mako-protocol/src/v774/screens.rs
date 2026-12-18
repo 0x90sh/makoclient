@@ -655,10 +655,7 @@ mod tests {
 
     #[test]
     fn open_book_and_clear_dialog_fixtures() {
-        assert_eq!(
-            OpenBook::decode(&[0x38, 1]).unwrap(),
-            OpenBook { hand: 1 }
-        );
+        assert_eq!(OpenBook::decode(&[0x38, 1]).unwrap(), OpenBook { hand: 1 });
         assert_eq!(ClearDialog::decode(&[0x89, 1]).unwrap(), ClearDialog);
         assert!(ClearDialog::decode(&[0x89, 1, 0]).is_err());
     }
@@ -725,10 +722,7 @@ mod tests {
             pages: vec!["hi".into()],
             title: Some("T".into()),
         };
-        assert_eq!(
-            p.encode().unwrap(),
-            [0x17, 4, 1, 2, b'h', b'i', 1, 1, b'T']
-        );
+        assert_eq!(p.encode().unwrap(), [0x17, 4, 1, 2, b'h', b'i', 1, 1, b'T']);
         assert_eq!(EditBook::decode(&p.encode().unwrap()).unwrap(), p);
         let mut wire = vec![0x17, 0];
         write_var_int(&mut wire, 101);
@@ -742,7 +736,10 @@ mod tests {
         assert_eq!(AdvancementTab::Close.encode().unwrap(), [0x31, 1]);
         let open = AdvancementTab::Open("a:b".into());
         assert_eq!(open.encode().unwrap(), [0x31, 0, 3, b'a', b':', b'b']);
-        assert_eq!(AdvancementTab::decode(&open.encode().unwrap()).unwrap(), open);
+        assert_eq!(
+            AdvancementTab::decode(&open.encode().unwrap()).unwrap(),
+            open
+        );
         assert!(AdvancementTab::decode(&[0x31, 2]).is_err());
     }
 
