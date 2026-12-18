@@ -1248,6 +1248,28 @@ mod tests {
     }
 
     #[test]
+    fn swim_lean_turns_the_body_by_the_amount_toward_flat_or_along_the_look() {
+        let lean = |swim: f32, in_water: bool, pitch: f32| {
+            let pose = MobPose {
+                swim,
+                swimming: false,
+                swim_in_water: in_water,
+                head_pitch: pitch,
+                ..MobPose::default()
+            };
+            swim_lean(&pose).transform_vector3(Vec3::Y)
+        };
+        // Upright with no lean; crawling on land lies flat; half the amount is half the angle.
+        assert!((lean(0.0, false, 30.0) - Vec3::Y).length() < 1e-6);
+        assert!((lean(1.0, false, 30.0) - Vec3::new(0.0, 0.0, -1.0)).length() < 1e-6);
+        let half = (-45.0f32).to_radians();
+        assert!((lean(0.5, false, 0.0) - Vec3::new(0.0, half.cos(), half.sin())).length() < 1e-6);
+        // In water the body follows the pitch: 90 + 40 degrees past upright at pitch 40.
+        let angle = (-130.0f32).to_radians();
+        assert!((lean(1.0, true, 40.0) - Vec3::new(0.0, angle.cos(), angle.sin())).length() < 1e-6);
+    }
+
+    #[test]
     fn a_crouching_player_leans_the_body_forward_and_the_legs_back() {
         let player = mob_model("minecraft:player").unwrap();
         let mut quads = Vec::new();
