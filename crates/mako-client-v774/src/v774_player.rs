@@ -1031,8 +1031,10 @@ impl LocalPlayer {
 
     pub fn join(&mut self, entity_id: i32, game_mode: i8, hardcore: bool) {
         let dig_data = self.dig_data.clone();
+        let entity_names = std::mem::take(&mut self.entity_names);
         *self = Self::new();
         self.dig_data = dig_data;
+        self.entity_names = entity_names;
         self.entity_id = entity_id;
         self.game_mode = game_mode;
         self.hardcore = hardcore;
