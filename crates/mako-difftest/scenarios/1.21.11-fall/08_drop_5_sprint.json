@@ -1,5 +1,5 @@
 {
- "name": "drop_5_sprint_jump",
+ "name": "drop_5_sprint",
  "start": {
   "x": 0.5,
   "y": 9,
@@ -41,15 +41,11 @@
    "keys": ""
   },
   {
-   "ticks": 20,
+   "ticks": 30,
    "keys": "WR"
   },
   {
-   "ticks": 10,
-   "keys": "WRJ"
-  },
-  {
-   "ticks": 60,
+   "ticks": 80,
    "keys": ""
   }
  ],
