@@ -18,11 +18,11 @@ First filled in on 2026-12-10 from main at #229.
 | 4. Entities | 97 % | 61 % |
 | 5. Inventory and items | 82 % | 70 % |
 | 6. HUD | 85 % | 77 % |
-| 7. Screens and menus | 76 % | 71 % |
+| 7. Screens and menus | 76 % | 74 % |
 | 8. Sound | 93 % | 71 % |
-| 9. Network and protocol | 88 % | 77 % |
+| 9. Network and protocol | 88 % | 82 % |
 | 10. Client basics | 86 % | 79 % |
-| **All** | **83 %** | **73 %** |
+| **All** | **83 %** | **74 %** |
 
 Update the score when a row changes.
 
@@ -162,7 +162,7 @@ Update the score when a row changes.
 | Options: language (menus, chat and Client Information follow it; item and creative tab names stay English) | 🟡 | | |
 | Options: controls (rebinding, toggle sneak and sprint, sprint window, invert X; debug binds are listed but F3 keys are fixed) | 🟡 | | |
 | Options: sound volumes | ✅ | | |
-| Resource packs | ⬜ | | |
+| Resource packs: pick zip and folder packs from the `resourcepacks` folder (Options, Resource Packs...: available and selected lists, enable, disable, order, Open Pack Folder), saved to `options.txt`; textures, models, sounds, language and fonts read through the stack on top of the jar; a change reloads assets and re-meshes the world | 🟡 | visual: `pack_scene` (own test pack from `tools/make-test-pack.py`, `scenarios/1.21.11-pack-shots`): real 1.21.11 frame vs ours, 2026-12-18; the pack floor, dirt/planks blocks and held apple match, whole-frame difference 11.7 % (camera framing and clouds, the same offset the other world scenes have), hotbar 1.7 %; unit tests for the stack, entry names, zip path safety, `min_format` metadata and the list screen | Gap: pack language, font and sound overrides and the look of the pack screen are not compared with the real client; the held-item model uses the pack texture but pack-supplied item models are not compared |
 | Settings saved to `options.txt` | ✅ | | |
 
 ## 8. Sound
@@ -187,7 +187,7 @@ Update the score when a row changes.
 | Signed chat: certificates, signed messages and commands, chat session | ✅ | | |
 | Client brand and what the client sends in configuration and play: `minecraft:brand` is the string `vanilla` (was `mako`), sent right after Login Acknowledged and before Client Information, no `minecraft:register` or other custom payload from the client unless a Mako server asks for it; the server's brand is read | ✅ | server: `brand` route on the real Paper + Grim 1.21.11 server, Grim's `/grim profile` shows `Client Brand: vanilla` (CI `grim-1211`, `# expect-log:` line); order matches the real client's login/configuration traffic recorded by oracle-1211 (`join.json`, PR #473); unit test in `session.rs` for the wire bytes | |
 | Server custom payloads: `minecraft:register`/`unregister` and unknown channels in configuration and play (vanilla ignores them; the Mako control channel answers) | 🟡 | | Gap: no real-client or real-server run sends the client a custom payload; unknown channels are ignored by unit tests and the wiki description only |
-| Server resource packs (push and pop, consent prompt) | ⬜ | | |
+| Server resource packs (push and pop, consent prompt): Add/Remove Resource Pack in configuration and play state, Yes/No and Proceed/Disconnect screen, http(s) download capped at 50 MiB with SHA-1 check into the hash-named cache, status replies, forced pack refused leaves the server | 🟡 | trace (`1.21.11-packs/packserver.json`, `server_packs_1211`): the real client recorded against a fixture server that pushes its own pack; accept, decline, bad hash, invalid URL, forced accept, forced decline, forced bad hash, no hash; our `Flow` sends the same Resource Pack Response frames byte for byte (`3,4,0` / `1` / `3,2` / `5` / none for forced decline); consent buttons read from the real screen (`[Yes][No]`, `[Proceed][Disconnect]`) | Gap: only configuration state was recorded (an integrated world sends no statuses), so the play-state order and what Remove Resource Pack answers there follow the same flow without a recording; the disconnect text after a refused forced pack and the consent screen text are from memory, not measured; the pack is only validated in configuration state and applied when the game starts |
 | Mako server control channel (`mako:control`, `minecraft:register`; reset on a proxy server switch) | ✅ | unit test | |
 | Respawn and dimension change on a real server: Respawn with the data-kept flags (`0x03` on `/execute in ... run tp` between overworld, Nether and End and back, `0x00` after death), world reset for the new dimension type, terrain of the new dimension shown 5 ticks after the Respawn, death respawn through Client Command (a death in the Nether respawns in the overworld) | ✅ | server: `dimension-travel` and `respawn-death` routes on the real Paper + Grim 1.21.11 server; the client log must contain each `respawn: dimension ...` line and `terrain loaded` (`# expect-log:`), Grim raises no flag across 5 dimension changes with a speed effect, sprinting and jumping after each | |
 | Loading terrain screen and the data-kept flags in the windowed client (flags are logged but the local player state is reset on every Respawn; no loading screen is drawn) | 🟡 | | Gap: no real 1.21.11 client trace of a dimension change (the oracle server cannot send a Respawn yet), so the loading screen timing and what vanilla keeps client-side under `0x01`/`0x02` are not compared |
