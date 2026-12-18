@@ -223,6 +223,13 @@ impl Bot {
                 self.world.entities.teleport(&p);
             }
             PlayEvent::Passengers(p) => {
+                log::info!(
+                    "passengers of {}: {:?} (we are {}, known {})",
+                    p.entity_id,
+                    p.passengers,
+                    self.local.entity_id(),
+                    self.world.entities.get(p.entity_id).is_some()
+                );
                 self.world.entities.set_passengers(&p);
             }
             PlayEvent::VehicleMove(p) => self.local.vehicle_moved(&p, &mut self.outgoing),
