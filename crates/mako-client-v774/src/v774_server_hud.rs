@@ -118,6 +118,11 @@ const TAGS_HIDE_FOR_OWN_TEAM: i32 = 3;
 const SPRITES: &str = "assets/minecraft/textures/gui/sprites/";
 const ATLAS_ROW: u32 = 152;
 const BOSS_COLUMN: u32 = 256;
+/// The notch overlays need a second column: the container sheets start at atlas row 256, so one
+/// column of 22 cells would run into them.
+const BOSS_NOTCH_COLUMN: u32 = BOSS_COLUMN + BOSS_WIDTH as u32 + 4;
+/// Sprites per column: the seven colours with background and progress.
+const BOSS_COLOUR_CELLS: usize = 14;
 const BOSS_COLOURS: [&str; 7] = ["pink", "blue", "red", "green", "yellow", "purple", "white"];
 const BOSS_NOTCHES: [&str; 4] = ["notched_6", "notched_10", "notched_12", "notched_20"];
 const PING_SPRITES: [&str; 6] = [
@@ -151,8 +156,8 @@ pub fn atlas_sprites() -> impl Iterator<Item = (String, u32, u32, u32, u32)> {
         .map(|(i, name)| {
             (
                 format!("{SPRITES}boss_bar/{name}.png"),
-                BOSS_COLUMN,
-                ATLAS_ROW + i as u32 * (BOSS_HEIGHT as u32 + 1),
+                boss_cell(i).0,
+                boss_cell(i).1,
                 BOSS_WIDTH as u32,
                 BOSS_HEIGHT as u32,
             )
@@ -169,15 +174,20 @@ fn ping_src(icon: usize) -> [f32; 4] {
     ]
 }
 
+fn boss_cell(index: usize) -> (u32, u32) {
+    let (column, row) = if index < BOSS_COLOUR_CELLS {
+        (BOSS_COLUMN, index)
+    } else {
+        (BOSS_NOTCH_COLUMN, index - BOSS_COLOUR_CELLS)
+    };
+    (column, ATLAS_ROW + row as u32 * (BOSS_HEIGHT as u32 + 1))
+}
+
 /// The atlas cell of boss bar sprite `index` (colours then notch overlays,
 /// background before progress).
 fn boss_src(index: usize, width: f32) -> [f32; 4] {
-    [
-        BOSS_COLUMN as f32,
-        (ATLAS_ROW + index as u32 * (BOSS_HEIGHT as u32 + 1)) as f32,
-        width,
-        BOSS_HEIGHT,
-    ]
+    let (x, y) = boss_cell(index);
+    [x as f32, y as f32, width, BOSS_HEIGHT]
 }
 
 fn weight(bold: bool) -> Weight {
@@ -267,6 +277,25 @@ pub fn team_name(board: &Scoreboard, owner: &str, lang: &Lang) -> Vec<FlatSpan> 
     let color = team_color(team).unwrap_or(WHITE);
     let mut out = flatten_in(&team.prefix, lang, color);
     out.push(plain(owner.to_string(), color));
+    out.extend(flatten_in(&team.suffix, lang, color));
+    out.retain(|span| !span.text.is_empty());
+    out
+}
+
+/// A replacement name on the sidebar keeps its team's prefix and suffix (measured on the real
+/// client: `[A] Custom name <` for a team member with a custom score name).
+fn decorate_display(
+    board: &Scoreboard,
+    owner: &str,
+    name: Vec<FlatSpan>,
+    lang: &Lang,
+) -> Vec<FlatSpan> {
+    let Some(team) = board.team_of(owner) else {
+        return name;
+    };
+    let color = team_color(team).unwrap_or(WHITE);
+    let mut out = flatten_in(&team.prefix, lang, color);
+    out.extend(name);
     out.extend(flatten_in(&team.suffix, lang, color));
     out.retain(|span| !span.text.is_empty());
     out
@@ -734,7 +763,8 @@ impl TabList {
             } else {
                 1.0
             };
-            let tint = [1.0, 1.0, 1.0, alpha];
+            // The real client draws a spectator's head at full strength; only the name is dimmed.
+            let tint = [1.0; 4];
             ui.sprite(x, cy, HEAD, HEAD, entry.head.face, tint);
             if let Some(hat) = entry.head.hat {
                 ui.sprite(x, cy, HEAD, HEAD, hat, tint);
@@ -798,7 +828,8 @@ fn draw_hearts(ui: &mut Ui, score: i32, (x1, x2): (f32, f32), y: f32, sprites: [
     let [container, full, half] = sprites;
     let filled = (score.max(0) as f32 / 2.0).ceil() as i32;
     let containers = filled.max(10);
-    let step = ((x2 - x1 - 4.0) / containers as f32).min(HEART);
+    // Whole pixels: the real client's hearts sit 8 px apart in a 90 px column (10 hearts).
+    let step = ((x2 - x1 - 4.0) / containers as f32).floor().min(HEART);
     if step > 3.0 {
         for index in 0..containers {
             let hx = x1 + index as f32 * step;
@@ -860,7 +891,7 @@ impl Sidebar {
         self.plain_width = self.title_width;
         for (owner, entry) in sidebar_rows(objective) {
             let name = match &entry.display {
-                Some(display) => flatten(display, lang),
+                Some(display) => decorate_display(board, owner, flatten(display, lang), lang),
                 None => team_name(board, owner, lang),
             };
             let name_width = spans_width(ui, &name);
@@ -1505,6 +1536,21 @@ mod tests {
     }
 
     #[test]
+    fn a_custom_sidebar_name_keeps_the_team_prefix_and_suffix() {
+        let mut board = Scoreboard::default();
+        team(&mut board, "red", 12, 0, &["Steve"]);
+        let spans = decorate_display(
+            &board,
+            "Steve",
+            vec![plain("Custom".into(), WHITE)],
+            &lang(),
+        );
+        assert_eq!(plain_text(&spans), "[Custom]");
+        let alone = decorate_display(&board, "Alex", vec![plain("Custom".into(), WHITE)], &lang());
+        assert_eq!(plain_text(&alone), "Custom");
+    }
+
+    #[test]
     fn number_formats_pick_score_then_objective_then_default() {
         let mut board = Scoreboard::default();
         objective(&mut board, "plain", 0, None);
@@ -1650,6 +1696,10 @@ mod tests {
         assert!(sprites[7].0.ends_with("boss_bar/pink_progress.png"));
         assert!(sprites[27].0.ends_with("boss_bar/notched_20_progress.png"));
         assert_eq!(boss_src(1, 50.0), [256.0, 158.0, 50.0, 5.0]);
+        // Container sheets own the atlas from row 256 down; every boss cell must sit above it.
+        for (path, _, y, _, h) in &sprites {
+            assert!(y + h <= 256, "{path} reaches into the container sheets");
+        }
         assert_eq!(ping_src(5), [55.0, 152.0, 10.0, 8.0]);
     }
 

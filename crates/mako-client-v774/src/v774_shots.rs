@@ -26,6 +26,7 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Result, bail};
 use mako_protocol::v774::PlayEvent;
 use mako_protocol::v774::entities::clientbound as entity_cb;
+use mako_protocol::v774::hud::NumberFormat;
 use mako_protocol::v774::hud::clientbound as hud_cb;
 use mako_protocol::v774::metadata::{EntityDataEntry, EntityDataValue, clientbound as meta_cb};
 use mako_protocol::v774::nbt::Nbt;
@@ -177,8 +178,35 @@ pub struct Shots {
     health: f32,
     bars: HashMap<String, BossBar>,
     objectives: HashMap<String, (String, i32)>,
+    /// Display name and number format of each objective, resent with every update.
+    objective_look: HashMap<String, (Nbt, Option<NumberFormat>)>,
+    /// Score, display name and number format of each (owner, objective) entry.
+    scores: HashMap<(String, String), ScoreLook>,
     team_colour: HashMap<String, i32>,
+    team_look: HashMap<String, (Nbt, Nbt)>,
     player_name: String,
+}
+
+/// What a score entry shows besides its owner: the score, a replacement name and a number format.
+#[derive(Default, Clone)]
+struct ScoreLook {
+    score: i32,
+    display: Option<Nbt>,
+    format: Option<NumberFormat>,
+}
+
+/// `blank`, `fixed <json>` or `styled <json>` as the vanilla command spells them.
+fn number_format(kind: &str, line: &str, from: usize) -> Result<Option<NumberFormat>> {
+    Ok(match kind {
+        "blank" => Some(NumberFormat::Blank),
+        "fixed" => Some(NumberFormat::Fixed(component(
+            &serde_json::from_str(rest(line, from)).context("number format JSON")?,
+        ))),
+        "styled" => Some(NumberFormat::Styled(component(
+            &serde_json::from_str(rest(line, from)).context("number format JSON")?,
+        ))),
+        other => bail!("number format {other} is not supported"),
+    })
 }
 
 impl Shots {
@@ -214,7 +242,7 @@ impl Shots {
         }
         let mut events = Vec::new();
         for event in json["events"].as_array().into_iter().flatten() {
-            let commands: Vec<String> = event["commands"]
+            let mut commands: Vec<String> = event["commands"]
                 .as_array()
                 .into_iter()
                 .flatten()
@@ -271,6 +299,10 @@ impl Shots {
             } else {
                 None
             };
+            // The oracle changes the game mode through the server, not by a command.
+            if let Some(mode) = event["gamemode"].as_str() {
+                commands.push(format!("gamemode {mode}"));
+            }
             let click = (event["ui"]["mouse"].as_str() == Some("press"))
                 .then(|| Some((event["ui"]["x"].as_f64()?, event["ui"]["y"].as_f64()?)))
                 .flatten()
@@ -384,7 +416,10 @@ impl Shots {
             health: 20.0,
             bars: HashMap::new(),
             objectives: HashMap::new(),
+            objective_look: HashMap::new(),
+            scores: HashMap::new(),
             team_colour: HashMap::new(),
+            team_look: HashMap::new(),
             player_name: String::new(),
         })
     }
@@ -694,8 +729,14 @@ impl Shots {
             name_tag_visibility: 0,
             collision_rule: 0,
             color: self.team_colour.get(name).copied().unwrap_or(COLOUR_RESET),
-            prefix: text(""),
-            suffix: text(""),
+            prefix: self
+                .team_look
+                .get(name)
+                .map_or_else(|| text(""), |(prefix, _)| prefix.clone()),
+            suffix: self
+                .team_look
+                .get(name)
+                .map_or_else(|| text(""), |(_, suffix)| suffix.clone()),
         }
     }
 
@@ -841,6 +882,20 @@ impl Shots {
             food: number("food") as i32,
             saturation: number("saturation") as f32,
         }));
+        // The server updates a health objective's score when the health changes, not before.
+        if (self.health - 20.0).abs() > f32::EPSILON {
+            for (name, (criteria, _)) in &self.objectives {
+                if criteria == "health" {
+                    out.push(PlayEvent::Score(Box::new(hud_cb::SetScore {
+                        owner: self.player_name.clone(),
+                        objective: name.clone(),
+                        score: self.health.ceil() as i32,
+                        display: None,
+                        number_format: None,
+                    })));
+                }
+            }
+        }
         out.push(PlayEvent::SetEntityData(meta_cb::SetEntityData {
             entity_id,
             entries: vec![
@@ -1101,6 +1156,23 @@ impl Shots {
                     })),
                     other => bail!("title {other} is not supported"),
                 }
+            }
+            ("gamemode", _) => {
+                let mode = match word(1) {
+                    "survival" => 0,
+                    "creative" => 1,
+                    "adventure" => 2,
+                    "spectator" => 3,
+                    other => bail!("game mode {other} is not supported"),
+                };
+                out.push(PlayEvent::PlayerInfoUpdate(entity_cb::PlayerInfoUpdate {
+                    actions: entity_cb::ACTION_UPDATE_GAME_MODE,
+                    entries: vec![entity_cb::PlayerInfoEntry {
+                        uuid: 0,
+                        game_mode: Some(mode),
+                        ..Default::default()
+                    }],
+                }));
             }
             ("bossbar", _) => self.bossbar(line, &words, &mut out)?,
             ("scoreboard", _) => self.scoreboard(line, &words, entity_id, &mut out)?,
@@ -1402,6 +1474,8 @@ impl Shots {
                 let render = i32::from(word(4) == "health");
                 self.objectives
                     .insert(name.clone(), (word(4).to_string(), render));
+                self.objective_look
+                    .insert(name.clone(), (display.clone(), None));
                 out.push(PlayEvent::Objective(Box::new(hud_cb::SetObjective {
                     name,
                     action: hud_cb::ObjectiveAction::Create {
@@ -1413,24 +1487,37 @@ impl Shots {
             }
             ("objectives", "modify") => {
                 let name = word(3).to_string();
-                if word(4) == "rendertype" {
-                    let render = i32::from(word(5) == "hearts");
-                    let entry = self
-                        .objectives
-                        .get_mut(&name)
-                        .context("no such objective")?;
-                    entry.1 = render;
-                    out.push(PlayEvent::Objective(Box::new(hud_cb::SetObjective {
-                        name: name.clone(),
-                        action: hud_cb::ObjectiveAction::Update {
-                            display_name: text(&name),
-                            render_type: render,
-                            number_format: None,
-                        },
-                    })));
-                } else {
-                    bail!("objectives modify {} is not supported", word(4));
+                let entry = self
+                    .objectives
+                    .get_mut(&name)
+                    .context("no such objective")?;
+                let look = self
+                    .objective_look
+                    .entry(name.clone())
+                    .or_insert_with(|| (text(&name), None));
+                match word(4) {
+                    "rendertype" => entry.1 = i32::from(word(5) == "hearts"),
+                    "displayname" => {
+                        look.0 = component(&serde_json::from_str(rest(line, 5))?);
+                    }
+                    "numberformat" => {
+                        look.1 = if word(5) == "blank" || word(5) == "fixed" || word(5) == "styled"
+                        {
+                            number_format(word(5), line, 6)?
+                        } else {
+                            None
+                        };
+                    }
+                    other => bail!("objectives modify {other} is not supported"),
                 }
+                out.push(PlayEvent::Objective(Box::new(hud_cb::SetObjective {
+                    name: name.clone(),
+                    action: hud_cb::ObjectiveAction::Update {
+                        display_name: look.0.clone(),
+                        render_type: entry.1,
+                        number_format: look.1.clone(),
+                    },
+                })));
             }
             ("objectives", "remove") => {
                 let name = word(3).to_string();
@@ -1448,36 +1535,52 @@ impl Shots {
                     other => bail!("display slot {other} is not supported"),
                 };
                 let objective = word(4).to_string();
-                let health = self
-                    .objectives
-                    .get(&objective)
-                    .is_some_and(|(criteria, _)| criteria == "health");
                 out.push(PlayEvent::DisplayObjective(hud_cb::SetDisplayObjective {
                     slot,
                     objective: objective.clone(),
                 }));
-                if health {
-                    // The server keeps a health objective's score at the player's health.
-                    out.push(PlayEvent::Score(Box::new(hud_cb::SetScore {
-                        owner: self.player_name.clone(),
-                        objective,
-                        score: self.health.ceil() as i32,
-                        display: None,
-                        number_format: None,
-                    })));
-                }
             }
-            ("players", "set") => out.push(PlayEvent::Score(Box::new(hud_cb::SetScore {
-                owner: word(3).to_string(),
-                objective: word(4).to_string(),
-                score: word(5).parse().context("score")?,
-                display: None,
-                number_format: None,
-            }))),
+            ("players", "set") => {
+                let owner = if word(3).starts_with('@') {
+                    self.player_name.clone()
+                } else {
+                    word(3).to_string()
+                };
+                let look = self
+                    .scores
+                    .entry((owner.clone(), word(4).to_string()))
+                    .or_default();
+                look.score = word(5).parse().context("score")?;
+                out.push(Self::score_event(&owner, word(4), look));
+            }
+            ("players", "display") => {
+                let look = self
+                    .scores
+                    .entry((word(4).to_string(), word(5).to_string()))
+                    .or_default();
+                match word(3) {
+                    "name" => {
+                        look.display = Some(component(&serde_json::from_str(rest(line, 6))?));
+                    }
+                    "numberformat" => look.format = number_format(word(6), line, 7)?,
+                    other => bail!("players display {other} is not supported"),
+                }
+                out.push(Self::score_event(word(4), word(5), look));
+            }
             _ => bail!("scoreboard {} {} is not supported", word(1), word(2)),
         }
         let _ = entity_id;
         Ok(())
+    }
+
+    fn score_event(owner: &str, objective: &str, look: &ScoreLook) -> PlayEvent {
+        PlayEvent::Score(Box::new(hud_cb::SetScore {
+            owner: owner.to_string(),
+            objective: objective.to_string(),
+            score: look.score,
+            display: look.display.clone(),
+            number_format: look.format.clone(),
+        }))
     }
 
     fn team(&mut self, line: &str, words: &[&str], out: &mut Vec<PlayEvent>) -> Result<()> {
@@ -1501,9 +1604,17 @@ impl Shots {
                     }
                     "prefix" => {
                         params.prefix = component(&serde_json::from_str(rest(line, 4))?);
+                        self.team_look
+                            .entry(name.clone())
+                            .or_insert_with(|| (text(""), text("")))
+                            .0 = params.prefix.clone();
                     }
                     "suffix" => {
                         params.suffix = component(&serde_json::from_str(rest(line, 4))?);
+                        self.team_look
+                            .entry(name.clone())
+                            .or_insert_with(|| (text(""), text("")))
+                            .1 = params.suffix.clone();
                     }
                     other => bail!("team modify {other} is not supported"),
                 }
@@ -1514,7 +1625,11 @@ impl Shots {
             }
             "join" => out.push(PlayEvent::Team(Box::new(hud_cb::SetPlayerTeam {
                 name,
-                action: hud_cb::TeamAction::AddPlayers(vec![self.player_name.clone()]),
+                action: hud_cb::TeamAction::AddPlayers(if word(3).is_empty() || word(3) == "@p" {
+                    vec![self.player_name.clone()]
+                } else {
+                    words[3..].iter().map(|w| (*w).to_string()).collect()
+                }),
             }))),
             "remove" => out.push(PlayEvent::Team(Box::new(hud_cb::SetPlayerTeam {
                 name,
@@ -1552,6 +1667,22 @@ impl Shots {
                 }
             }
         }
+        // A vanilla server lists the joining player with game mode, ping and the listed flag; our
+        // integrated server does not, and the tab list is empty without it.
+        out.push(PlayEvent::PlayerInfoUpdate(entity_cb::PlayerInfoUpdate {
+            actions: entity_cb::ACTION_ADD_PLAYER
+                | entity_cb::ACTION_UPDATE_GAME_MODE
+                | entity_cb::ACTION_UPDATE_LISTED
+                | entity_cb::ACTION_UPDATE_LATENCY,
+            entries: vec![entity_cb::PlayerInfoEntry {
+                uuid: 0,
+                name: Some(self.player_name.clone()),
+                game_mode: Some(0),
+                listed: Some(true),
+                latency: Some(0),
+                ..Default::default()
+            }],
+        }));
         out.push(PlayEvent::Time(play_cb::UpdateTime {
             world_age: 0,
             time_of_day: NOON,
