@@ -6,6 +6,7 @@ import net.minecraft.network.protocol.game.ClientboundContainerClosePacket;
 import net.minecraft.network.protocol.game.ClientboundContainerSetContentPacket;
 import net.minecraft.network.protocol.game.ClientboundContainerSetDataPacket;
 import net.minecraft.network.protocol.game.ClientboundContainerSetSlotPacket;
+import net.minecraft.network.protocol.game.ClientboundExplodePacket;
 import net.minecraft.network.protocol.game.ClientboundMerchantOffersPacket;
 import net.minecraft.network.protocol.game.ClientboundOpenScreenPacket;
 import net.minecraft.network.protocol.game.ClientboundSetCursorItemPacket;
@@ -26,6 +27,17 @@ public abstract class ClientPacketListenerMixin {
 
 	@Inject(method = "handleSetEntityMotion", at = @At("TAIL"))
 	private void makoOracleAfterMotion(ClientboundSetEntityMotionPacket packet, CallbackInfo ci) {
+		Oracle.get().afterMotion();
+	}
+
+	@Inject(method = "handleExplosion", at = @At("HEAD"))
+	private void makoOracleBeforeExplosion(ClientboundExplodePacket packet, CallbackInfo ci) {
+		Oracle.get().beforeMotion();
+		Oracle.get().received("explode", packet);
+	}
+
+	@Inject(method = "handleExplosion", at = @At("TAIL"))
+	private void makoOracleAfterExplosion(ClientboundExplodePacket packet, CallbackInfo ci) {
 		Oracle.get().afterMotion();
 	}
 

@@ -1,0 +1,58 @@
+{
+ "name": "ride_pig_unheld",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "settle": 30,
+ "blocks": [
+  {
+   "from": [
+    -16,
+    3,
+    -16
+   ],
+   "to": [
+    16,
+    3,
+    60
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "mount": {
+  "type": "mob",
+  "name": "minecraft:pig",
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "saddled": true,
+  "tamed": false
+ },
+ "steps": [
+  {
+   "ticks": 10,
+   "keys": ""
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "slot": 1
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "slot": 0
+  }
+ ],
+ "selected": 0,
+ "hotbar": [
+  {
+   "slot": 0,
+   "item": "minecraft:carrot_on_a_stick"
+  }
+ ]
+}
