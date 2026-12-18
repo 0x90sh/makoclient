@@ -1,7 +1,7 @@
 {
  "name": "ambient_effect",
  "start": {
-  "x": 300.5,
+  "x": 60.5,
   "y": 4.0,
   "z": 0.5,
   "yaw": 0.0,
@@ -10,12 +10,12 @@
  "blocks": [
   {
    "from": [
-    294,
+    54,
     3,
     -6
    ],
    "to": [
-    306,
+    66,
     3,
     12
    ],
@@ -23,12 +23,12 @@
   },
   {
    "from": [
-    302,
+    62,
     3,
     2
    ],
    "to": [
-    304,
+    64,
     3,
     4
    ],
@@ -36,12 +36,12 @@
   },
   {
    "from": [
-    303,
+    63,
     4,
     3
    ],
    "to": [
-    303,
+    63,
     4,
     3
    ],
@@ -55,7 +55,7 @@
   {
    "tick": 0,
    "commands": [
-    "data merge block 303 4 3 {primary_effect:\"minecraft:speed\"}"
+    "data merge block 63 4 3 {primary_effect:\"minecraft:speed\"}"
    ]
   }
  ],
