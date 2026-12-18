@@ -505,6 +505,12 @@ pub fn load_assets() -> Result<Assets> {
             log::warn!("missing projectile texture {path}");
         }
     }
+    if let Some(image) = jar.glint_texture() {
+        let size = mako_render::v774::GLINT_TEX_SIZE;
+        entity_textures.push((entities::glint_slot(), [size, size], image.rgba));
+    } else {
+        log::warn!("missing enchantment glint texture; enchanted tridents show no glint");
+    }
     for (slot, path) in entities::armour_textures() {
         let [w, h] = mako_render::v774::ARMOUR_TEX_SIZE;
         if let Some(image) = jar.entity_texture(&path, w, h) {

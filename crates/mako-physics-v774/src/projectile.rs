@@ -854,7 +854,10 @@ mod tests {
         let mut plain = Projectile::new(ProjectileKind::Trident, stuck, 0.0, 0.0);
         let mut loyal = Projectile::new(
             ProjectileKind::Trident,
-            ServerState { loyalty: 3, ..stuck },
+            ServerState {
+                loyalty: 3,
+                ..stuck
+            },
             0.0,
             0.0,
         );

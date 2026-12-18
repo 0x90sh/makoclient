@@ -8,7 +8,8 @@ pub mod models;
 pub mod projectiles;
 
 pub use entities::{
-    CELL_SIZE, EntitiesV774, EntityMeshV774, EntityVertex, SHEET_SIZE, SHEET_SLOTS, sheet_uv,
+    CELL_SIZE, EntitiesV774, EntityMeshV774, EntityVertex, GLINT_TEX_SIZE, SHEET_SIZE, SHEET_SLOTS,
+    glint_scroll, sheet_uv,
 };
 pub use flames::{FLAME_TEX_SIZE, fire_immune, flame_quads, layer_count};
 pub use mesher::{MesherV774, mesh_column, tint_rgb};

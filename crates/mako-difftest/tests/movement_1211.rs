@@ -861,6 +861,18 @@ struct Combat {
     riptide: u8,
     /// The scenario's trident is down to its last durability point.
     trident_last_point: bool,
+    /// Ticks between releasing a trident and the client seeing its slot empty. The server's
+    /// tick phase makes it 1 or 2, so a recording that holds the Set Slot packet gives it.
+    throw_delay: usize,
+    /// Ticks from the emptied slot to the attack speed update of the bare hand: 2 in
+    /// `trident_walk`, 1 in the `1.21.11-trident` recordings (`loyalty_1_wall`, `loyalty_3_wall`,
+    /// `damage_248`), which hold the Set Slot packet.
+    throw_speed_delay: usize,
+    /// A returning trident is picked up again: (tick the client sees the slot refilled, slot).
+    pickup: Option<(usize, i16)>,
+    /// Ticks from the refilled slot to the trident's attack speed reaching the client (the
+    /// server's tick phase makes it 2 or 3; read from the recorded attack charge).
+    pickup_speed_delay: usize,
     /// Rain falls on the player; the game works this out from the weather packets and the
     /// biome, so the replay takes it from the trace.
     in_rain: bool,
@@ -933,6 +945,10 @@ impl Combat {
             cooldowns: ItemCooldowns::new(),
             riptide: riptide_level(scenario)?,
             trident_last_point: trident_last_point(scenario)?,
+            throw_delay: THROW_SLOT_DELAY,
+            throw_speed_delay: THROW_SLOT_DELAY,
+            pickup: None,
+            pickup_speed_delay: ATTACK_SPEED_DELAY,
             in_rain: false,
         })
     }
@@ -1092,7 +1108,7 @@ impl Combat {
                 {
                     // The server throws a trident held for at least 10 ticks; the empty slot
                     // reaches the client two ticks later (`trident_walk`).
-                    self.thrown = Some((tick + THROW_SLOT_DELAY, self.interactor.selected_slot()));
+                    self.thrown = Some((tick + self.throw_delay, self.interactor.selected_slot()));
                 }
             }
             UseKey::Use => {
@@ -1248,7 +1264,17 @@ impl Combat {
         {
             self.hotbar.remove(&slot);
             self.thrown = None;
-            delay = THROW_SLOT_DELAY;
+            delay = self.throw_speed_delay;
+            if let Some((_, pick)) = &mut self.pickup {
+                *pick = slot;
+            }
+        }
+        if let Some((at, slot)) = self.pickup
+            && at == tick
+        {
+            self.hotbar.insert(slot, "minecraft:trident".to_string());
+            self.pickup = None;
+            delay = self.pickup_speed_delay;
         }
         let held = self.hotbar.get(&self.interactor.selected_slot()).cloned();
         if held != self.held {
@@ -1378,6 +1404,49 @@ impl FallHandOff {
     }
 }
 
+/// The tick of the second Set Slot packet, where a returning trident is picked up again.
+fn recorded_pickup(ticks: &[Value]) -> Option<usize> {
+    ticks
+        .iter()
+        .enumerate()
+        .filter(|(_, t)| {
+            t["packets"].as_array().is_some_and(|p| {
+                p.iter()
+                    .any(|p| p["type"].as_str() == Some("recv_container_set_slot"))
+            })
+        })
+        .nth(1)
+        .map(|(i, _)| i)
+}
+
+/// Ticks after `pickup` until the recorded attack charge stops following the bare hand's speed
+/// of 4 (its charge after `k` ticks is `(k + 0.5) * 4 / 20`).
+fn recorded_speed_delay(ticks: &[Value], pickup: usize) -> Option<usize> {
+    for k in 1..8 {
+        let charge = f32::from_bits(hex32(&ticks.get(pickup + k)?["attack_progress"]).ok()?);
+        let bare = (k as f32 + 0.5) * 4.0 / ATTACK_PERIOD_TICKS / 4.0;
+        if (charge - bare).abs() > 1e-4 {
+            return Some(k);
+        }
+    }
+    None
+}
+
+/// Ticks from the first Release Use Item to the Set Slot packet that empties the hand, when
+/// the recording kept the packets the client received.
+fn recorded_throw_delay(ticks: &[Value]) -> Option<usize> {
+    let tick_of = |kind: &str| {
+        ticks.iter().position(|t| {
+            t["packets"]
+                .as_array()
+                .is_some_and(|p| p.iter().any(|p| p["type"].as_str() == Some(kind)))
+        })
+    };
+    let release = tick_of("dig")?;
+    let slot = tick_of("recv_container_set_slot")?;
+    slot.checked_sub(release).filter(|d| (1..=3).contains(d))
+}
+
 fn replay(path: &Path, set: &str) -> Result<Vec<String>> {
     let scenario: Value = serde_json::from_str(&fs::read_to_string(path)?)?;
     let name = scenario["name"].as_str().ok_or("name")?;
@@ -1400,6 +1469,16 @@ fn replay(path: &Path, set: &str) -> Result<Vec<String>> {
         &scenario,
         initial.get("interaction_sequence").map(int).transpose()?,
     )?;
+    if let Some(delay) = recorded_throw_delay(recorded) {
+        combat.throw_delay = delay;
+        combat.throw_speed_delay = 1;
+        // The second Set Slot packet puts the returned trident back in the hand.
+        combat.pickup = recorded_pickup(recorded).map(|at| (at, 0));
+        if let Some((at, _)) = combat.pickup {
+            combat.pickup_speed_delay =
+                recorded_speed_delay(recorded, at).unwrap_or(ATTACK_SPEED_DELAY);
+        }
+    }
     // An inventory reset during setup leaves the attack charge part way up.
     let charge = f32::from_bits(hex32(&initial["attack_progress"])?);
     if charge < 1.0 {
