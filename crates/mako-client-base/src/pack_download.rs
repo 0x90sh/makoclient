@@ -10,7 +10,9 @@ use sha1::{Digest, Sha1};
 
 use crate::pack_cache::PackCache;
 
-pub const MAX_DOWNLOAD: u64 = 50 * 1024 * 1024;
+/// The largest server resource pack the client downloads: 250 MiB, as vanilla since 1.18
+/// (minecraft.wiki, Server.properties, `resource-pack`).
+pub const MAX_DOWNLOAD: u64 = 250 * 1024 * 1024;
 pub const CACHE_LIMIT: u64 = 512 * 1024 * 1024;
 const CACHE_FOLDER: &str = "server-resource-packs";
 
@@ -79,7 +81,7 @@ pub fn download(
         response
             .content_length()
             .is_none_or(|len| len <= MAX_DOWNLOAD),
-        "resource pack exceeds the 50 MiB download limit"
+        "resource pack exceeds the 250 MiB download limit"
     );
     let mut bytes = Vec::new();
     let mut buffer = [0; 32 * 1024];
@@ -96,7 +98,7 @@ pub fn download(
         }
         ensure!(
             (bytes.len() + count) as u64 <= MAX_DOWNLOAD,
-            "resource pack exceeds the 50 MiB download limit"
+            "resource pack exceeds the 250 MiB download limit"
         );
         bytes.extend_from_slice(&buffer[..count]);
     }
