@@ -258,6 +258,33 @@ fn team_color(team: &Team) -> Option<u32> {
         .and_then(|index| LEGACY.get(index).copied())
 }
 
+/// The hyphenated text form of a UUID: the name a server's scoreboard uses for an entity.
+pub fn uuid_string(uuid: u128) -> String {
+    let hex = format!("{uuid:032x}");
+    format!(
+        "{}-{}-{}-{}-{}",
+        &hex[0..8],
+        &hex[8..12],
+        &hex[12..16],
+        &hex[16..20],
+        &hex[20..32]
+    )
+}
+
+/// A custom name the way the owner's team shows it: prefix, the name in the team colour (its own
+/// colours win), suffix.
+pub fn named_with_team(board: &Scoreboard, owner: &str, custom: &Nbt, lang: &Lang) -> Vec<FlatSpan> {
+    let Some(team) = board.team_of(owner) else {
+        return flatten(custom, lang);
+    };
+    let color = team_color(team).unwrap_or(WHITE);
+    let mut out = flatten_in(&team.prefix, lang, color);
+    out.extend(flatten_in(custom, lang, color));
+    out.extend(flatten_in(&team.suffix, lang, color));
+    out.retain(|span| !span.text.is_empty());
+    out
+}
+
 /// `owner` the way its team shows it: prefix, name and suffix, with the team
 /// colour on every part that sets no colour of its own.
 pub fn team_name(board: &Scoreboard, owner: &str, lang: &Lang) -> Vec<FlatSpan> {
@@ -1080,7 +1107,7 @@ impl BossBars {
 #[derive(Debug, Clone, PartialEq)]
 enum TagKey {
     Player { board: u64, players: u64 },
-    Named(Nbt),
+    Named { board: u64, name: Nbt },
 }
 
 #[derive(Debug)]
@@ -1268,17 +1295,21 @@ impl NameTags {
             if !visible {
                 return false;
             }
-            let fresh = self
-                .tags
-                .get(&entity.id)
-                .is_some_and(|t| matches!(&t.key, TagKey::Named(n) if n == custom.as_ref()));
+            let board_generation = board.generation();
+            let fresh = self.tags.get(&entity.id).is_some_and(|t| {
+                matches!(&t.key, TagKey::Named { board: b, name } if *b == board_generation && name == custom.as_ref())
+            });
             if !fresh {
-                let name = spans_of(flatten(custom, scene.lang));
+                let owner = uuid_string(entity.uuid);
+                let name = spans_of(named_with_team(board, &owner, custom, scene.lang));
                 let width = bitmap_width(&self.font, &name);
                 self.tags.insert(
                     entity.id,
                     Tag {
-                        key: TagKey::Named(custom.as_ref().clone()),
+                        key: TagKey::Named {
+                            board: board_generation,
+                            name: custom.as_ref().clone(),
+                        },
                         name,
                         width,
                         below: None,
@@ -1335,7 +1366,9 @@ impl NameTags {
                 {
                     continue;
                 }
-            } else if invisible && kind != ARMOR_STAND {
+            } else if (invisible && kind != ARMOR_STAND)
+                || !tag_allowed(board, scene.local_name, &uuid_string(entity.uuid))
+            {
                 continue;
             }
             let feet = scene

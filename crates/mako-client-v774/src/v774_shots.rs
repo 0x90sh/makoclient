@@ -38,6 +38,7 @@ use mako_protocol::v774::slot::{
 };
 use mako_world_v774::{BlockRegistry, ItemRegistry, ReportNames};
 use serde_json::Value;
+use crate::v774_server_hud::uuid_string;
 
 /// The window the oracle uses too (its Gradle run passes `--width 854 --height 480`).
 pub const WINDOW: (u32, u32) = (854, 480);
@@ -178,6 +179,10 @@ pub struct Shots {
     bars: HashMap<String, BossBar>,
     objectives: HashMap<String, (String, i32)>,
     team_colour: HashMap<String, i32>,
+    team_visibility: HashMap<String, i32>,
+    team_text: HashMap<String, (Nbt, Nbt)>,
+    /// Entities our `summon` commands made: id, UUID, type and `Tags`, for `@e[...]` selectors.
+    summoned: Vec<(i32, u128, String, Vec<String>)>,
     player_name: String,
 }
 
@@ -385,6 +390,9 @@ impl Shots {
             bars: HashMap::new(),
             objectives: HashMap::new(),
             team_colour: HashMap::new(),
+            team_visibility: HashMap::new(),
+            team_text: HashMap::new(),
+            summoned: Vec::new(),
             player_name: String::new(),
         })
     }
@@ -691,11 +699,17 @@ impl Shots {
         hud_cb::TeamParameters {
             display_name: text(name),
             flags: 0,
-            name_tag_visibility: 0,
+            name_tag_visibility: self.team_visibility.get(name).copied().unwrap_or(0),
             collision_rule: 0,
             color: self.team_colour.get(name).copied().unwrap_or(COLOUR_RESET),
-            prefix: text(""),
-            suffix: text(""),
+            prefix: self
+                .team_text
+                .get(name)
+                .map_or_else(|| text(""), |(prefix, _)| prefix.clone()),
+            suffix: self
+                .team_text
+                .get(name)
+                .map_or_else(|| text(""), |(_, suffix)| suffix.clone()),
         }
     }
 
@@ -1149,14 +1163,26 @@ impl Shots {
                 let entity_id = self.next_entity_id;
                 self.next_entity_id += 1;
                 self.spawned.push(entity_id);
+                let tags = line.find("Tags:[").map_or_else(Vec::new, |at| {
+                    line[at + 6..]
+                        .split(']')
+                        .next()
+                        .unwrap_or("")
+                        .split(',')
+                        .map(|t| t.trim().trim_matches('"').to_string())
+                        .collect()
+                });
+                let uuid = if mannequin {
+                    1
+                } else {
+                    0x5a17_0000_0000_0000_0000_0000_0000_0000 + entity_id as u128
+                };
+                self.summoned
+                    .push((entity_id, uuid, raw_type.to_string(), tags));
                 out.push(PlayEvent::SpawnEntity(Box::new(entity_cb::SpawnEntity {
                     entity_id,
                     // An odd default-skin hash gives the slim Alex skin, which the real mannequin wears.
-                    uuid: if mannequin {
-                        1
-                    } else {
-                        0x5a17_0000_0000_0000_0000_0000_0000_0000 + entity_id as u128
-                    },
+                    uuid,
                     kind,
                     position,
                     velocity: mako_protocol::v774::entities::LpVec3([0.0; 3]),
@@ -1191,6 +1217,45 @@ impl Shots {
                     }));
                 }
                 let mut meta = Vec::new();
+                if let Some(at) = line.find("CustomName:") {
+                    let value = &line[at + 11..];
+                    let parsed = if let Some(string) = value.strip_prefix('"') {
+                        Some(Value::String(string.split('"').next().unwrap_or("").into()))
+                    } else if value.starts_with('{') {
+                        let body = value.split('}').next().unwrap_or("");
+                        let mut object = serde_json::Map::new();
+                        for pair in body.trim_start_matches('{').split(',') {
+                            if let Some((key, val)) = pair.split_once(':') {
+                                let val = val.trim().trim_matches('"');
+                                object.insert(
+                                    key.trim().into(),
+                                    match val {
+                                        "true" => Value::Bool(true),
+                                        "false" => Value::Bool(false),
+                                        other => Value::String(other.into()),
+                                    },
+                                );
+                            }
+                        }
+                        Some(Value::Object(object))
+                    } else {
+                        None
+                    };
+                    if let Some(parsed) = parsed {
+                        meta.push(EntityDataEntry {
+                            index: 2,
+                            value: EntityDataValue::OptionalComponent(Some(Box::new(component(
+                                &parsed,
+                            )))),
+                        });
+                    }
+                }
+                if line.contains("CustomNameVisible:1b") {
+                    meta.push(EntityDataEntry {
+                        index: 3,
+                        value: EntityDataValue::Boolean(true),
+                    });
+                }
                 if line.contains("pose:\"crouching\"") {
                     meta.push(EntityDataEntry {
                         index: 0,
@@ -1304,6 +1369,7 @@ impl Shots {
             }
             // `tp @e[type=!player] ...` and `kill`: take away what `summon` made.
             ("kill", _) | ("tp", _) => {
+                self.summoned.clear();
                 if !self.spawned.is_empty() {
                     out.push(PlayEvent::RemoveEntities(entity_cb::RemoveEntities {
                         entity_ids: std::mem::take(&mut self.spawned),
@@ -1501,9 +1567,27 @@ impl Shots {
                     }
                     "prefix" => {
                         params.prefix = component(&serde_json::from_str(rest(line, 4))?);
+                        self.team_text
+                            .entry(name.clone())
+                            .or_insert_with(|| (text(""), text("")))
+                            .0 = params.prefix.clone();
                     }
                     "suffix" => {
                         params.suffix = component(&serde_json::from_str(rest(line, 4))?);
+                        self.team_text
+                            .entry(name.clone())
+                            .or_insert_with(|| (text(""), text("")))
+                            .1 = params.suffix.clone();
+                    }
+                    "nametagVisibility" => {
+                        let rule = match word(4) {
+                            "never" => 1,
+                            "hideForOtherTeams" => 2,
+                            "hideForOwnTeam" => 3,
+                            _ => 0,
+                        };
+                        self.team_visibility.insert(name.clone(), rule);
+                        params.name_tag_visibility = rule;
                     }
                     other => bail!("team modify {other} is not supported"),
                 }
@@ -1512,10 +1596,28 @@ impl Shots {
                     action: hud_cb::TeamAction::Update(Box::new(params)),
                 })));
             }
-            "join" => out.push(PlayEvent::Team(Box::new(hud_cb::SetPlayerTeam {
-                name,
-                action: hud_cb::TeamAction::AddPlayers(vec![self.player_name.clone()]),
-            }))),
+            "join" => {
+                let members = if word(3).starts_with("@e[") {
+                    let filter = word(3).trim_start_matches("@e[").trim_end_matches(']');
+                    self.summoned
+                        .iter()
+                        .filter(|(_, _, kind, tags)| {
+                            filter.split(',').all(|part| match part.split_once('=') {
+                                Some(("tag", tag)) => tags.iter().any(|t| t == tag),
+                                Some(("type", wanted)) => kind == wanted,
+                                _ => false,
+                            })
+                        })
+                        .map(|(_, uuid, _, _)| uuid_string(*uuid))
+                        .collect()
+                } else {
+                    vec![self.player_name.clone()]
+                };
+                out.push(PlayEvent::Team(Box::new(hud_cb::SetPlayerTeam {
+                    name,
+                    action: hud_cb::TeamAction::AddPlayers(members),
+                })));
+            }
             "remove" => out.push(PlayEvent::Team(Box::new(hud_cb::SetPlayerTeam {
                 name,
                 action: hud_cb::TeamAction::Remove,
