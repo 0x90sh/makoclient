@@ -6,7 +6,7 @@ chat /effect clear Bot
 3
 chat /gamemode survival Bot
 3
-chat /gamerule keepInventory true
+chat /gamerule keep_inventory true
 3
 chat /execute in minecraft:the_nether run forceload add 0 0 32 32
 60

@@ -1115,7 +1115,9 @@ mod tests {
         fn expect_brand_and_information(&mut self) {
             let brand = serverbound::PluginMessage::decode(&self.read()).unwrap();
             assert_eq!(brand.channel, "minecraft:brand");
-            assert_eq!(brand.data, [4, b'm', b'a', b'k', b'o']);
+            // The real 1.21.11 client sends the string "vanilla" (Grim's profile on a real Paper server
+            // shows `Client Brand: vanilla`).
+            assert_eq!(brand.data, [7, b'v', b'a', b'n', b'i', b'l', b'l', b'a']);
             let info = ClientInformation::decode(&self.read()).unwrap();
             assert_eq!(info, ClientInformation::default());
         }

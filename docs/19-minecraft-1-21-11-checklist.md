@@ -20,7 +20,7 @@ First filled in on 2026-12-10 from main at #229.
 | 6. HUD | 85 % | 73 % |
 | 7. Screens and menus | 76 % | 71 % |
 | 8. Sound | 93 % | 64 % |
-| 9. Network and protocol | 88 % | 61 % |
+| 9. Network and protocol | 88 % | 68 % |
 | 10. Client basics | 86 % | 79 % |
 | **All** | **83 %** | **69 %** |
 
@@ -185,10 +185,12 @@ Update the score when a row changes.
 | Online mode: Microsoft login, encryption, session join | ✅ | | |
 | Every protocol 774 play packet id decodes (many are still skipped by id) | 🟡 | | |
 | Signed chat: certificates, signed messages and commands, chat session | ✅ | | |
-| Plugin channels and brand | 🟡 | | |
+| Client brand and what the client sends in configuration and play: `minecraft:brand` is the string `vanilla` (was `mako`), sent right after Login Acknowledged and before Client Information, no `minecraft:register` or other custom payload from the client unless a Mako server asks for it; the server's brand is read | ✅ | server: `brand` route on the real Paper + Grim 1.21.11 server, Grim's `/grim profile` shows `Client Brand: vanilla` (CI `grim-1211`, `# expect-log:` line); order matches the real client's login/configuration traffic recorded by oracle-1211 (`join.json`, PR #473); unit test in `session.rs` for the wire bytes | |
+| Server custom payloads: `minecraft:register`/`unregister` and unknown channels in configuration and play (vanilla ignores them; the Mako control channel answers) | 🟡 | | Gap: no real-client or real-server run sends the client a custom payload; unknown channels are ignored by unit tests and the wiki description only |
 | Server resource packs (push and pop, consent prompt) | ⬜ | | |
 | Mako server control channel (`mako:control`, `minecraft:register`; reset on a proxy server switch) | ✅ | unit test | |
-| Respawn and dimension change | 🟡 | | |
+| Respawn and dimension change on a real server: Respawn with the data-kept flags (`0x03` on `/execute in ... run tp` between overworld, Nether and End and back, `0x00` after death), world reset for the new dimension type, terrain of the new dimension shown 5 ticks after the Respawn, death respawn through Client Command (a death in the Nether respawns in the overworld) | ✅ | server: `dimension-travel` and `respawn-death` routes on the real Paper + Grim 1.21.11 server; the client log must contain each `respawn: dimension ...` line and `terrain loaded` (`# expect-log:`), Grim raises no flag across 5 dimension changes with a speed effect, sprinting and jumping after each | |
+| Loading terrain screen and the data-kept flags in the windowed client (flags are logged but the local player state is reset on every Respawn; no loading screen is drawn) | 🟡 | | Gap: no real 1.21.11 client trace of a dimension change (the oracle server cannot send a Respawn yet), so the loading screen timing and what vanilla keeps client-side under `0x01`/`0x02` are not compared |
 | Real client packet capture to check packet order | ⬜ | | |
 
 ## 10. Client basics
