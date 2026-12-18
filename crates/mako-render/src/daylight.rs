@@ -55,6 +55,11 @@ pub struct SkyState {
     pub fog_start: f32,
     /// The 1.21 water fog: the biome's water fog colour and a denser fog than 1.8.9's.
     pub modern_water_fog: bool,
+    /// The sky colour of the biome around the camera (1.21 biomes name it); `None` derives it
+    /// from `temperature` like 1.8.9.
+    pub biome_sky: Option<[f32; 3]>,
+    /// The base fog colour of the biome around the camera; `None` is the overworld default.
+    pub biome_fog: Option<[f32; 3]>,
 }
 
 impl Default for SkyState {
@@ -75,6 +80,8 @@ impl Default for SkyState {
             flat: false,
             fog_start: FOG_START_FRACTION,
             modern_water_fog: false,
+            biome_sky: None,
+            biome_fog: None,
         }
     }
 }
@@ -371,11 +378,21 @@ pub fn sky_color(angle: f32, temperature: f32) -> [f32; 3] {
 }
 
 pub fn fog_color(angle: f32, sky: [f32; 3], render_chunks: u32) -> [f32; 3] {
+    fog_color_from(FOG_BASE, angle, sky, render_chunks)
+}
+
+/// [`fog_color`] with the biome's own base fog colour.
+pub fn fog_color_from(
+    fog_base: [f32; 3],
+    angle: f32,
+    sky: [f32; 3],
+    render_chunks: u32,
+) -> [f32; 3] {
     let f = brightness(angle);
     let base = [
-        FOG_BASE[0] * (f * 0.94 + 0.06),
-        FOG_BASE[1] * (f * 0.94 + 0.06),
-        FOG_BASE[2] * (f * 0.91 + 0.09),
+        fog_base[0] * (f * 0.94 + 0.06),
+        fog_base[1] * (f * 0.94 + 0.06),
+        fog_base[2] * (f * 0.91 + 0.09),
     ];
     let blend =
         1.0 - (0.25 + 0.75 * render_chunks.min(UNLIMITED_FOG_CHUNKS) as f32 / 32.0).powf(0.25);
@@ -434,8 +451,12 @@ impl Environment {
         let angle = celestial_angle(state.time);
         let (mut sky, mut fog) = match state.dimension {
             Dimension::Overworld => {
-                let sky = weathered_sky_color(sky_color(angle, state.temperature), weather);
-                let mut fog = fog_color(angle, sky, chunks);
+                let lit = state.biome_sky.map_or_else(
+                    || sky_color(angle, state.temperature),
+                    |biome| biome.map(|c| c * brightness(angle)),
+                );
+                let sky = weathered_sky_color(lit, weather);
+                let mut fog = fog_color_from(state.biome_fog.unwrap_or(FOG_BASE), angle, sky, chunks);
                 if chunks >= SUNRISE_FOG_MIN_CHUNKS {
                     fog = sunrise_fog(fog, angle, state.look);
                 }

@@ -61,6 +61,10 @@ const NOON: i64 = 6000;
 /// Our void world spawns the player at y -60; the oracle's platform top is at y 4.
 const Y_SHIFT: i32 = -64;
 const TELEPORT_ID: i32 = 9000;
+/// The hosted world's lowest block and its section count.
+const MIN_Y: i32 = -64;
+const SECTIONS: usize = 24;
+const BIOME_CELLS: usize = 64;
 
 /// What the game hands the harness each frame.
 pub struct FrameContext<'a> {
@@ -179,6 +183,9 @@ pub struct Shots {
     objectives: HashMap<String, (String, i32)>,
     team_colour: HashMap<String, i32>,
     player_name: String,
+    /// The biome of every 4x4x4 cell of the chunks `fillbiome` changed (24 sections of 64
+    /// cells, ids of the hosted server's biome registry); chunks not here are all plains.
+    biome_cells: HashMap<(i32, i32), Vec<[i32; BIOME_CELLS]>>,
 }
 
 impl Shots {
@@ -386,6 +393,7 @@ impl Shots {
             objectives: HashMap::new(),
             team_colour: HashMap::new(),
             player_name: String::new(),
+            biome_cells: HashMap::new(),
         })
     }
 
@@ -1065,6 +1073,7 @@ impl Shots {
                     saturation: 5.0,
                 }));
             }
+            ("fillbiome", _) => out.extend(self.fill_biome(&words)?),
             ("tellraw", _) => {
                 let json: Value = serde_json::from_str(rest(line, 2)).context("tellraw JSON")?;
                 out.push(PlayEvent::Chat {
@@ -1526,7 +1535,76 @@ impl Shots {
     }
 }
 
+/// A biome section as the Chunk Biomes packet carries it: 8 bits per cell, no palette.
+fn biome_container(ids: &[i32; BIOME_CELLS]) -> Result<mako_protocol::v774::chunk::PalettedContainer> {
+    let mut bytes = vec![8u8];
+    for long in ids.chunks(8) {
+        let mut value = 0u64;
+        for (i, id) in long.iter().enumerate() {
+            value |= (*id as u64 & 0xFF) << (i * 8);
+        }
+        bytes.extend_from_slice(&value.to_be_bytes());
+    }
+    mako_protocol::v774::chunk::PalettedContainer::read(&mut bytes.as_slice(), BIOME_CELLS, 4)
+        .map_err(|error| anyhow::anyhow!("biome container: {error}"))
+}
+
 impl Shots {
+    /// `fillbiome x1 y1 z1 x2 y2 z2 <biome>`: the cells from the corner's cell to the other
+    /// corner's cell get the biome, and the changed chunks go out as a Chunk Biomes packet, as a
+    /// vanilla server does.
+    fn fill_biome(&mut self, words: &[&str]) -> Result<Option<PlayEvent>> {
+        let number = |i: usize| -> Result<i32> {
+            words
+                .get(i)
+                .and_then(|w| w.parse().ok())
+                .with_context(|| format!("fillbiome coordinate {i}"))
+        };
+        let name = words.get(7).context("fillbiome needs a biome")?;
+        let id = mako_integrated_server::v774::BIOME_NAMES
+            .iter()
+            .position(|known| known == name)
+            .with_context(|| format!("unknown biome {name}"))? as i32;
+        let (x1, x2) = (number(1)?.min(number(4)?), number(1)?.max(number(4)?));
+        let (y1, y2) = (number(2)? + Y_SHIFT, number(5)? + Y_SHIFT);
+        let (y1, y2) = (y1.min(y2), y1.max(y2));
+        let (z1, z2) = (number(3)?.min(number(6)?), number(3)?.max(number(6)?));
+        let mut touched = Vec::new();
+        for qx in (x1 >> 2)..=(x2 >> 2) {
+            for qz in (z1 >> 2)..=(z2 >> 2) {
+                let chunk = (qx >> 2, qz >> 2);
+                let sections = self
+                    .biome_cells
+                    .entry(chunk)
+                    .or_insert_with(|| vec![[0; BIOME_CELLS]; SECTIONS]);
+                for qy in ((y1 - MIN_Y) >> 2)..=((y2 - MIN_Y) >> 2) {
+                    let Some(section) = usize::try_from(qy >> 2)
+                        .ok()
+                        .and_then(|index| sections.get_mut(index))
+                    else {
+                        continue;
+                    };
+                    let index = (((qy & 3) << 4) | ((qz & 3) << 2) | (qx & 3)) as usize;
+                    section[index] = id;
+                }
+                if !touched.contains(&chunk) {
+                    touched.push(chunk);
+                }
+            }
+        }
+        let mut chunks = Vec::new();
+        for (x, z) in touched {
+            let biomes = self.biome_cells[&(x, z)]
+                .iter()
+                .map(biome_container)
+                .collect::<Result<Vec<_>>>()?;
+            chunks.push(mako_protocol::v774::chunk::ChunkBiomeData { x, z, biomes });
+        }
+        Ok(Some(PlayEvent::ChunkBiomes(Box::new(
+            mako_protocol::v774::chunk::ChunkBiomes { chunks },
+        ))))
+    }
+
     fn block_event(blocks: &BlockRegistry, at: [i32; 3], state: &str) -> Option<PlayEvent> {
         let name = state.split('[').next().unwrap_or(state);
         let id = blocks.default_state(name)?;

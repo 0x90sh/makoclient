@@ -278,12 +278,16 @@ pub enum BiomeSection {
 
 impl BiomeSection {
     fn from_protocol(section: &ChunkSection) -> Option<Self> {
-        if let Palette::Single(id) = section.biomes.palette {
+        Self::from_container(&section.biomes)
+    }
+
+    fn from_container(container: &mako_protocol::v774::chunk::PalettedContainer) -> Option<Self> {
+        if let Palette::Single(id) = container.palette {
             return Some(Self::Uniform(BiomeId::try_from(id).ok()?));
         }
         let mut biomes = [0; SECTION_BIOMES];
         for (i, slot) in biomes.iter_mut().enumerate() {
-            *slot = BiomeId::try_from(section.biomes.get(i)?).ok()?;
+            *slot = BiomeId::try_from(container.get(i)?).ok()?;
         }
         let first = biomes[0];
         if biomes.iter().all(|&b| b == first) {
@@ -510,6 +514,26 @@ impl World {
             },
         );
         Ok(())
+    }
+
+    /// Applies a Chunk Biomes packet to the columns that are loaded. Returns their positions.
+    pub fn apply_chunk_biomes(
+        &mut self,
+        packet: &mako_protocol::v774::chunk::ChunkBiomes,
+    ) -> Vec<(i32, i32)> {
+        let mut changed = Vec::new();
+        for chunk in &packet.chunks {
+            let Some(column) = self.columns.get_mut(&(chunk.x, chunk.z)) else {
+                continue;
+            };
+            for (slot, container) in column.biomes.iter_mut().zip(&chunk.biomes) {
+                if let Some(section) = BiomeSection::from_container(container) {
+                    *slot = section;
+                }
+            }
+            changed.push((chunk.x, chunk.z));
+        }
+        changed
     }
 
     #[doc(hidden)]
