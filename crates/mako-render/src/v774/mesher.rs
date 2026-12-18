@@ -876,6 +876,48 @@ mod tests {
         ChunkData::decode(&bytes).unwrap()
     }
 
+    fn gradient_tints() -> &'static BiomeTints {
+        let map: Vec<[u8; 3]> = (0..256 * 256)
+            .map(|i| [(i % 256) as u8, (i / 256) as u8, 7])
+            .collect();
+        Box::leak(Box::new(BiomeTints::from_parts(
+            [map.clone(), map.clone(), map],
+            HashMap::new(),
+        )))
+    }
+
+    #[test]
+    fn grass_takes_the_biome_colour_and_fixed_tints_ignore_it() {
+        let mut world = World::new(Dimension::OVERWORLD);
+        world.load_chunk(&empty_chunk(0, 0, 15, 0)).unwrap();
+        let mut tinter = Tinter::new();
+        tinter.begin(SectionPos { x: 0, y: -4, z: 0 });
+        let tints = Some(gradient_tints());
+        let grass = tinter.tint(TintKind::Grass, &world, tints, [3, 1, 4]);
+        // Plains (no registry names here): the map at 0.8, 0.4: x = 51, y = 173.
+        assert_eq!(tinter.palette[usize::from(grass)], 0x33_AD07);
+        let birch = tinter.tint(TintKind::Birch, &world, tints, [3, 1, 4]);
+        assert_eq!(tinter.palette[usize::from(birch)], BIRCH_TINT);
+        assert_eq!(tinter.tint(TintKind::None, &world, tints, [0, 0, 0]), 0);
+        // The same colour is one palette entry, and without colour maps the flat colour is used.
+        assert_eq!(tinter.tint(TintKind::Grass, &world, tints, [9, 2, 9]), grass);
+        let flat = tinter.tint(TintKind::Water, &world, None, [0, 0, 0]);
+        assert_eq!(tinter.palette[usize::from(flat)], WATER_TINT);
+    }
+
+    #[test]
+    fn a_blend_of_zero_reads_one_column_and_seven_stays_inside_the_scratch() {
+        let mut world = World::new(Dimension::OVERWORLD);
+        world.load_chunk(&empty_chunk(0, 0, 15, 0)).unwrap();
+        for blend in [0, 7] {
+            let mut tinter = Tinter::new();
+            tinter.blend = blend;
+            tinter.begin(SectionPos { x: 0, y: -4, z: 0 });
+            let grass = tinter.tint(TintKind::Grass, &world, Some(gradient_tints()), [0, 0, 0]);
+            assert_eq!(tinter.palette[usize::from(grass)], 0x33_AD07);
+        }
+    }
+
     #[test]
     fn meshes_v774_blocks_culls_across_chunks_and_separates_passes() {
         let reg = BlockRegistry::from_blocks_report(SAMPLE_REPORT).unwrap();

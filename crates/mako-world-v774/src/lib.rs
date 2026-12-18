@@ -796,6 +796,34 @@ mod tests {
     }
 
     #[test]
+    fn chunk_biomes_replace_the_loaded_columns_biomes_only() {
+        use mako_protocol::v774::chunk::{ChunkBiomeData, ChunkBiomes, PalettedContainer};
+        let mut world = World::new(Dimension::OVERWORLD);
+        world.load_chunk(&flat_chunk(0, 0)).unwrap();
+        let before = world.biome(1, -64, 1).unwrap();
+        let single_seven = PalettedContainer::read(&mut [0u8, 7].as_slice(), 64, 4).unwrap();
+        let packet = ChunkBiomes {
+            chunks: vec![
+                ChunkBiomeData {
+                    x: 0,
+                    z: 0,
+                    biomes: vec![single_seven.clone()],
+                },
+                ChunkBiomeData {
+                    x: 9,
+                    z: 9,
+                    biomes: vec![single_seven],
+                },
+            ],
+        };
+        assert_eq!(world.apply_chunk_biomes(&packet), vec![(0, 0)]);
+        assert_eq!(world.biome(1, -64, 1), Some(7));
+        assert_ne!(before, 7);
+        // The second section was not in the packet and keeps its biome.
+        assert_eq!(world.biome(1, -48, 1), Some(0));
+    }
+
+    #[test]
     fn a_flat_chunk_reads_back_by_world_position() {
         let mut world = World::new(Dimension::OVERWORLD);
         world.load_chunk(&flat_chunk(-1, 2)).unwrap();
