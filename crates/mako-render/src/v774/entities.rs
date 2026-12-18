@@ -567,8 +567,8 @@ mod tests {
     #[test]
     fn hurt_tint_keeps_red_and_dims_green_blue() {
         let normal = Vec3::Y;
-        let plain = vertex_color(normal, 1.0, false, [1.0; 3]);
-        let hurt = vertex_color(normal, 1.0, true, [1.0; 3]);
+        let plain = vertex_color(normal, 1.0, false, [1.0; 3], 1.0);
+        let hurt = vertex_color(normal, 1.0, true, [1.0; 3], 1.0);
         assert_eq!(plain[0], plain[1]);
         assert_eq!(hurt[0], plain[0]);
         assert!(hurt[1] < plain[1] && hurt[2] < plain[2]);
@@ -576,8 +576,8 @@ mod tests {
 
     #[test]
     fn a_tint_multiplies_each_channel() {
-        let plain = vertex_color(Vec3::Y, 1.0, false, [1.0; 3]);
-        let dyed = vertex_color(Vec3::Y, 1.0, false, [0.5, 0.25, 1.0]);
+        let plain = vertex_color(Vec3::Y, 1.0, false, [1.0; 3], 1.0);
+        let dyed = vertex_color(Vec3::Y, 1.0, false, [0.5, 0.25, 1.0], 1.0);
         assert_eq!(dyed, [plain[0] * 0.5, plain[1] * 0.25, plain[2], 1.0]);
     }
 
