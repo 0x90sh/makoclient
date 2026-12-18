@@ -152,6 +152,9 @@ pub struct ModConfig {
     theme_file: Option<String>,
     pub panel_opacity: f32,
     pub gui_height: GuiHeight,
+    /// The in-game HUD colours of the theme on screen. Never saved: the game sets it from the theme file when
+    /// one loads, and it stays empty (everything as it is) without a theme.
+    pub hud_theme: crate::HudColors,
     peakstone_placements: BTreeMap<String, Placement>,
 }
 
@@ -313,6 +316,7 @@ impl Default for ModConfig {
             theme_file: None,
             panel_opacity: 0.0,
             gui_height: GuiHeight::default(),
+            hud_theme: crate::HudColors::default(),
             peakstone_placements: BTreeMap::new(),
         }
     }
@@ -732,6 +736,17 @@ impl ModConfig {
             Some(SettingValue::Color(c)) => c,
             _ => 0xffffffff,
         }
+    }
+
+    /// The player has not changed this setting from its default, so a theme may colour it instead.
+    pub fn is_default(&self, id: &str, key: &str) -> bool {
+        let Some(i) = Self::index(id) else {
+            return true;
+        };
+        let Some((slot, def)) = BUILTIN[i].setting(key) else {
+            return true;
+        };
+        self.states[i].values[slot] == default_value(def.kind)
     }
 
     pub fn set_value(&mut self, id: &str, key: &str, value: SettingValue) -> bool {
@@ -1381,6 +1396,15 @@ mod tests {
         assert!(config.favorite(crate::CPS));
         assert!(config.flag(crate::CPS, "right"));
         assert_eq!(config.placement(crate::CPS).map(|p| p.x), Some(0.0));
+    }
+
+    #[test]
+    fn a_setting_is_default_until_the_player_changes_it() {
+        let mut config = ModConfig::default();
+        assert!(config.is_default(crate::FPS, "text_color"));
+        assert!(config.set_value(crate::FPS, "text_color", SettingValue::Color(0x12345600)));
+        assert!(!config.is_default(crate::FPS, "text_color"));
+        assert!(config.is_default(crate::FPS, "background_color"));
     }
 
     #[test]

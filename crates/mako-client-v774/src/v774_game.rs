@@ -310,6 +310,7 @@ impl Game {
             player.session.as_ref().map(|session| session.uuid.as_str()),
             &player.name,
         ));
+        let hud_colors = mods.config.hud_theme;
         let ui_style = mods.ui;
         let tag_style = mods.nametag.map(|tag| tag.style).unwrap_or_default();
         let mod_hud = ModHud::new(mods, Instant::now());
@@ -357,7 +358,11 @@ impl Game {
             freecam,
             local: LocalPlayer::new(),
             outgoing: Vec::new(),
-            hud: Hud::default(),
+            hud: {
+                let mut hud = Hud::default();
+                hud.set_colors(hud_colors);
+                hud
+            },
             chat: ChatOverlay::new(language),
             ctrl: false,
             shift: false,
@@ -799,6 +804,13 @@ impl Game {
         {
             log::warn!("the underwater overlay texture was rejected, it is not drawn");
         }
+        if !renderer.write_entity_v774_texture(
+            entities::shadow_slot(),
+            [16, 16],
+            &entities::shadow_texture(),
+        ) {
+            log::warn!("the ground shadow texture was rejected");
+        }
         for (slot, tex_size, rgba) in &self.assets.entity_textures {
             if !renderer.write_entity_v774_texture(*slot, *tex_size, rgba) {
                 log::warn!("entity texture cell {slot} rejected");
@@ -1152,6 +1164,18 @@ impl Game {
                         self.world
                             .registries
                             .set_names("minecraft:entity_type", &shots.entity_type_names());
+                        let item_names: Vec<String> = (0..self.assets.items.item_count())
+                            .map(|id| {
+                                self.assets
+                                    .items
+                                    .name(id as u16)
+                                    .unwrap_or("minecraft:air")
+                                    .to_string()
+                            })
+                            .collect();
+                        self.world
+                            .registries
+                            .set_names("minecraft:item", &item_names);
                     }
                     self.containers.set_lookups(&self.world.registries);
                     self.weather.forget_biomes();

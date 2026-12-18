@@ -1,0 +1,437 @@
+import { Theme, ThemeArt, ThemeParts, ThemeParticles, ParticleShape, UiSound, Tip } from "theme.slint";
+import { SettingsState, InfoTip } from "pages/settings.slint";
+import { StudioPart, StudioPick, StudioEdit, StudioLayers } from "pick.slint";
+import { Pressable } from "pressable.slint";
+
+/// A small square toggle of a layer row: the eye and the lock.
+component LayerToggle inherits Rectangle {
+    in property <string> icon;
+    in property <string> tip;
+    /// Lit: the layer is hidden or locked.
+    in property <bool> on;
+    callback toggled;
+    width: 1.5 * Theme.rem;
+    height: 1.5 * Theme.rem;
+    border-radius: Theme.button-radius;
+    background: touch.pressed ? Theme.a(Theme.text, 31) : touch.has-hover ? Theme.surface-hover : transparent;
+    accessible-role: button;
+    accessible-label: root.tip;
+    accessible-action-default => { root.toggled(); }
+
+    Path {
+        x: (root.width - self.width) / 2;
+        y: (root.height - self.height) / 2;
+        width: 1 * Theme.rem;
+        height: self.width;
+        viewbox-width: 24;
+        viewbox-height: 24;
+        commands: root.icon;
+        stroke: root.on ? Theme.accent-bright : Theme.muted;
+        stroke-width: 1.5px * 16 / 24;
+        stroke-line-cap: round;
+        stroke-line-join: round;
+    }
+
+    touch := Pressable {
+        mouse-cursor: MouseCursor.pointer;
+        clicked => {
+            UiSound.click();
+            root.toggled();
+        }
+        changed has-hover => {
+            if self.has-hover {
+                Tip.text = root.tip;
+                Tip.x = root.absolute-position.x - 0.5 * Theme.rem;
+                Tip.y = root.absolute-position.y + root.height + 8px;
+            } else if Tip.text == root.tip {
+                Tip.text = "";
+            }
+        }
+    }
+}
+
+/// One layer: eye, lock, name. A click on the name selects it (a double-click renames a figure), and the grip at the
+/// end of a figure's row drags it to another place in the figure list.
+component LayerRow inherits Rectangle {
+    in property <string> label;
+    in property <bool> selected;
+    in property <bool> hidden;
+    in property <bool> locked;
+    in property <bool> renamable;
+    in property <bool> movable;
+    /// A drag of the grip reached this many rows below (negative: above) its start; `moved` has it on release.
+    callback dragging(int);
+    callback moved(int);
+    callback chosen();
+    callback hide-toggled();
+    callback lock-toggled();
+    callback renamed(string);
+    property <bool> editing;
+    height: 2 * Theme.rem;
+    border-radius: Theme.radius;
+    background: root.selected ? Theme.a(Theme.accent, 31) : name-touch.has-hover ? Theme.a(Theme.text, 10) : transparent;
+    border-width: 1px;
+    border-color: root.selected ? Theme.accent : transparent;
+
+    HorizontalLayout {
+        padding-left: 0.25 * Theme.rem;
+        padding-right: 0.25 * Theme.rem;
+        spacing: 0.125 * Theme.rem;
+        alignment: stretch;
+
+        VerticalLayout {
+            alignment: center;
+            LayerToggle {
+                icon: root.hidden
+                    ? "M3 3l18 18M10.6 6.2A10 10 0 0 1 12 6c6.5 0 10 6 10 6a17 17 0 0 1-3.2 3.9M6.6 7.6C3.9 9.2 2 12 2 12s3.5 7 10 7c1.6 0 3-.4 4.2-1M9.9 9.9a3 3 0 0 0 4.2 4.2"
+                    : "M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12zM9 12a3 3 0 1 0 6 0a3 3 0 1 0-6 0";
+                tip: root.hidden ? "Show" : "Hide";
+                on: root.hidden;
+                toggled => { root.hide-toggled(); }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            LayerToggle {
+                icon: root.locked ? "M6 11h12v9H6zM8 11V8a4 4 0 0 1 8 0v3" : "M6 11h12v9H6zM8 11V8a4 4 0 0 1 7.5-2";
+                tip: root.locked ? "Unlock" : "Lock";
+                on: root.locked;
+                toggled => { root.lock-toggled(); }
+            }
+        }
+        Rectangle {
+            horizontal-stretch: 1;
+            clip: true;
+
+            Text {
+                x: 0.375 * Theme.rem;
+                width: parent.width - 0.375 * Theme.rem;
+                height: parent.height;
+                visible: !root.editing;
+                text: root.label;
+                color: root.hidden ? Theme.muted : Theme.text;
+                font-size: 0.8125 * Theme.rem;
+                font-weight: root.selected ? Theme.semibold : Theme.regular;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+
+            name-touch := TouchArea {
+                enabled: !root.editing;
+                mouse-cursor: MouseCursor.pointer;
+                clicked => { root.chosen(); }
+                double-clicked => {
+                    if root.renamable {
+                        root.editing = true;
+                        input.text = root.label;
+                        input.focus();
+                        input.select-all();
+                    }
+                }
+            }
+
+            input := TextInput {
+                x: 0.375 * Theme.rem;
+                width: parent.width - 0.375 * Theme.rem;
+                height: parent.height;
+                visible: root.editing;
+                color: Theme.text;
+                font-size: 0.8125 * Theme.rem;
+                vertical-alignment: center;
+                single-line: true;
+                accessible-label: "Layer name";
+                accepted => {
+                    root.editing = false;
+                    root.renamed(self.text);
+                    self.clear-focus();
+                }
+                changed has-focus => {
+                    if !self.has-focus && root.editing {
+                        root.editing = false;
+                        root.renamed(self.text);
+                    }
+                }
+                key-pressed(event) => {
+                    if event.text == Key.Escape {
+                        root.editing = false;
+                        self.clear-focus();
+                        return accept;
+                    }
+                    reject
+                }
+            }
+        }
+        if root.movable: VerticalLayout {
+            alignment: center;
+            grip := Rectangle {
+                width: 1.25 * Theme.rem;
+                height: 1.5 * Theme.rem;
+                accessible-role: none;
+
+                Path {
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    width: 0.875 * Theme.rem;
+                    height: self.width;
+                    viewbox-width: 24;
+                    viewbox-height: 24;
+                    commands: "M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01";
+                    stroke: grip-touch.has-hover || grip-touch.pressed ? Theme.accent-bright : Theme.muted;
+                    stroke-width: 2.5px;
+                    stroke-line-cap: round;
+                }
+
+                grip-touch := TouchArea {
+                    mouse-cursor: self.pressed ? MouseCursor.grabbing : MouseCursor.grab;
+                    pointer-event(event) => {
+                        if event.kind == PointerEventKind.down {
+                            root.chosen();
+                        }
+                        if event.kind == PointerEventKind.up {
+                            root.moved(round((self.mouse-y - self.pressed-y) / root.height));
+                        }
+                    }
+                    moved => {
+                        if self.pressed {
+                            root.dragging(round((self.mouse-y - self.pressed-y) / root.height));
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Every visual layer of the theme in one list, front to back: logo, figures (front first), particles, top bar
+/// picture, side picture, background; only the ones the theme has. A click selects a layer (outlined in the
+/// preview, its section opens in the editor); eye and lock are the studio's own view state (`StudioLayers`), not
+/// saved in the theme.
+export component LayersPanel inherits Rectangle {
+    property <bool> open: true;
+    property <int> n: ThemeArt.figures.length;
+    property <bool> has-logo: ThemeArt.has-logo;
+    property <bool> has-particles: ThemeParticles.shape != ParticleShape.none;
+    property <bool> has-bar: ThemeParts.has-top-bar-image;
+    property <bool> has-side: ThemeParts.has-sidebar-image;
+    property <bool> has-background: ThemeArt.has-background;
+    // The place in the list of each fixed layer, counted from the top.
+    property <int> logo-pos: 0;
+    property <int> first-figure: root.has-logo ? 1 : 0;
+    property <int> particles-pos: root.first-figure + root.n;
+    property <int> bar-pos: root.particles-pos + (root.has-particles ? 1 : 0);
+    property <int> side-pos: root.bar-pos + (root.has-bar ? 1 : 0);
+    property <int> background-pos: root.side-pos + (root.has-side ? 1 : 0);
+    property <int> count: root.background-pos + (root.has-background ? 1 : 0);
+    property <length> row-height: 2 * Theme.rem;
+    // A figure being dragged: where it would land in the figure list, or -1.
+    property <int> drop: -1;
+    height: body.preferred-height;
+    border-radius: Theme.radius-lg;
+    background: Theme.a(Theme.text, 6);
+    border-width: 1px;
+    border-color: Theme.a(Theme.text, 13);
+
+    // A figure chosen anywhere (the list below, a drag in the preview, a new one) is the selected layer.
+    property <int> figure-selected: SettingsState.figure-selected;
+    changed figure-selected => {
+        if root.figure-selected >= 0 {
+            StudioLayers.selected = StudioPart.figure;
+            StudioLayers.selected-index = root.figure-selected;
+        } else if StudioLayers.selected == StudioPart.figure {
+            StudioLayers.selected = StudioPart.none;
+            StudioLayers.selected-index = -1;
+        }
+    }
+
+    function selected(part: StudioPart, index: int) -> bool {
+        StudioLayers.selected == part && StudioLayers.selected-index == index
+    }
+    function choose(part: StudioPart, index: int) {
+        StudioLayers.select(part, index);
+        if part == StudioPart.figure {
+            SettingsState.figure-selected = index;
+            StudioEdit.show(1);
+        } else if part == StudioPart.logo {
+            StudioEdit.show(2);
+        } else if part == StudioPart.particles {
+            StudioEdit.show(7);
+        } else if part == StudioPart.background {
+            StudioEdit.show(0);
+        } else {
+            // The pictures of the top bar and the side menu; the side menu is on the Settings page.
+            if part == StudioPart.side {
+                StudioEdit.in-game = false;
+                StudioEdit.preview-page = 4;
+            }
+            StudioEdit.show(10);
+        }
+    }
+    function toggle-hidden(part: StudioPart, index: int) {
+        if part == StudioPart.figure {
+            StudioLayers.hidden-figures = StudioLayers.flip(StudioLayers.hidden-figures, index);
+        } else {
+            StudioLayers.hidden = StudioLayers.flip(StudioLayers.hidden, StudioLayers.bit(part));
+        }
+    }
+    function toggle-locked(part: StudioPart, index: int) {
+        if part == StudioPart.figure {
+            StudioLayers.locked-figures = StudioLayers.flip(StudioLayers.locked-figures, index);
+        } else {
+            StudioLayers.locked = StudioLayers.flip(StudioLayers.locked, StudioLayers.bit(part));
+        }
+        // The zone under the pointer may be the one just locked.
+        StudioPick.clear();
+    }
+    function drag-figure(index: int, rows: int) {
+        // Moving down the list is towards the back, which is lower in the figure list.
+        root.drop = max(0, min(root.n - 1, index - rows));
+    }
+
+    body := VerticalLayout {
+        padding: 0.75 * Theme.rem;
+        spacing: 0.5 * Theme.rem;
+
+        HorizontalLayout {
+            spacing: 0.375 * Theme.rem;
+            height: 1.25 * Theme.rem;
+
+            Text {
+                text: "Layers";
+                color: Theme.text;
+                font-size: 0.9375 * Theme.rem;
+                font-weight: Theme.semibold;
+                vertical-alignment: center;
+            }
+            VerticalLayout {
+                alignment: center;
+                InfoTip {
+                    text: "Front to back. The eye hides a layer and the lock stops it being picked, dragged or resized; both are only for working here and are not saved in the theme. Click a name to select it, double-click a figure's name to rename it, and drag its grip to move it in front of or behind the others.";
+                }
+            }
+            Rectangle {
+                horizontal-stretch: 1;
+
+                TouchArea {
+                    mouse-cursor: MouseCursor.pointer;
+                    clicked => { root.open = !root.open; }
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                Path {
+                    width: Theme.rem;
+                    height: self.width;
+                    viewbox-width: 24;
+                    viewbox-height: 24;
+                    commands: root.open ? "M6 15l6-6 6 6" : "M6 9l6 6 6-6";
+                    stroke: Theme.muted;
+                    stroke-width: 1.5px * 16 / 24;
+                    stroke-line-cap: round;
+                    stroke-line-join: round;
+                }
+            }
+        }
+
+        if root.open: list := Rectangle {
+            height: max(root.row-height, root.count * root.row-height);
+
+            if root.count == 0: Text {
+                text: "No layers yet";
+                color: Theme.muted;
+                font-size: 0.8125 * Theme.rem;
+                vertical-alignment: center;
+            }
+
+            if root.has-logo: LayerRow {
+                y: root.logo-pos * root.row-height;
+                height: root.row-height;
+                label: "Logo";
+                selected: root.selected(StudioPart.logo, -1);
+                hidden: StudioLayers.hides(StudioPart.logo, -1);
+                locked: StudioLayers.locks(StudioPart.logo, -1);
+                chosen => { root.choose(StudioPart.logo, -1); }
+                hide-toggled => { root.toggle-hidden(StudioPart.logo, -1); }
+                lock-toggled => { root.toggle-locked(StudioPart.logo, -1); }
+            }
+
+            for figure[i] in SettingsState.editor-figures: LayerRow {
+                y: (root.first-figure + root.n - 1 - i) * root.row-height;
+                height: root.row-height;
+                label: figure.name;
+                renamable: true;
+                movable: true;
+                selected: root.selected(StudioPart.figure, i);
+                hidden: StudioLayers.hides(StudioPart.figure, i);
+                locked: StudioLayers.locks(StudioPart.figure, i);
+                chosen => { root.choose(StudioPart.figure, i); }
+                hide-toggled => { root.toggle-hidden(StudioPart.figure, i); }
+                lock-toggled => { root.toggle-locked(StudioPart.figure, i); }
+                renamed(name) => { SettingsState.figure-rename(i, name); }
+                dragging(rows) => { root.drag-figure(i, rows); }
+                moved(rows) => {
+                    root.drop = -1;
+                    if rows != 0 {
+                        SettingsState.figure-reorder(i, max(0, min(root.n - 1, i - rows)));
+                    }
+                }
+            }
+
+            if root.has-particles: LayerRow {
+                y: root.particles-pos * root.row-height;
+                height: root.row-height;
+                label: "Particles";
+                selected: root.selected(StudioPart.particles, -1);
+                hidden: StudioLayers.hides(StudioPart.particles, -1);
+                locked: StudioLayers.locks(StudioPart.particles, -1);
+                chosen => { root.choose(StudioPart.particles, -1); }
+                hide-toggled => { root.toggle-hidden(StudioPart.particles, -1); }
+                lock-toggled => { root.toggle-locked(StudioPart.particles, -1); }
+            }
+
+            if root.has-bar: LayerRow {
+                y: root.bar-pos * root.row-height;
+                height: root.row-height;
+                label: "Top bar picture";
+                selected: root.selected(StudioPart.top-bar, -1);
+                hidden: StudioLayers.hides(StudioPart.top-bar, -1);
+                locked: StudioLayers.locks(StudioPart.top-bar, -1);
+                chosen => { root.choose(StudioPart.top-bar, -1); }
+                hide-toggled => { root.toggle-hidden(StudioPart.top-bar, -1); }
+                lock-toggled => { root.toggle-locked(StudioPart.top-bar, -1); }
+            }
+
+            if root.has-side: LayerRow {
+                y: root.side-pos * root.row-height;
+                height: root.row-height;
+                label: "Side picture";
+                selected: root.selected(StudioPart.side, -1);
+                hidden: StudioLayers.hides(StudioPart.side, -1);
+                locked: StudioLayers.locks(StudioPart.side, -1);
+                chosen => { root.choose(StudioPart.side, -1); }
+                hide-toggled => { root.toggle-hidden(StudioPart.side, -1); }
+                lock-toggled => { root.toggle-locked(StudioPart.side, -1); }
+            }
+
+            if root.has-background: LayerRow {
+                y: root.background-pos * root.row-height;
+                height: root.row-height;
+                label: "Background";
+                selected: root.selected(StudioPart.background, -1);
+                hidden: StudioLayers.hides(StudioPart.background, -1);
+                locked: StudioLayers.locks(StudioPart.background, -1);
+                chosen => { root.choose(StudioPart.background, -1); }
+                hide-toggled => { root.toggle-hidden(StudioPart.background, -1); }
+                lock-toggled => { root.toggle-locked(StudioPart.background, -1); }
+            }
+
+            // Where a dragged figure would land.
+            if root.drop >= 0: Rectangle {
+                y: (root.first-figure + root.n - 1 - root.drop) * root.row-height;
+                height: root.row-height;
+                border-radius: Theme.radius;
+                border-width: 2px;
+                border-color: Theme.accent-bright;
+            }
+        }
+    }
+}

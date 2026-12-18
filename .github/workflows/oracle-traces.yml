@@ -15,9 +15,14 @@ on:
         description: Scenario folder in the repo, for example crates/mako-difftest/scenarios/1.8.9-new
         required: true
       screenshots:
-        description: Also save the real 1.21.11 client's frames (854x480, GUI scale 2) for scenario steps with a screenshot name. They go into the artifact only and are never committed
+        description: Also save the real client's frames (854x480, GUI scale 2) for scenario steps with a screenshot name. They go into the artifact only and are never committed
         type: boolean
         default: false
+      biome:
+        description: Biome id (0 to 39, 127 to 167) for the whole run instead of plains; the world is superflat with that biome
+        required: false
+        default: ''
+        type: string
       chat_items:
         description: Also record the probe fixtures (chat-show-item.json, tooltips-189.json, render-range-189.json)
         type: boolean
@@ -47,6 +52,7 @@ jobs:
           SCENARIOS: ${{ inputs.scenarios }}
           CHAT_ITEMS: ${{ inputs.chat_items }}
           SHOTS: ${{ inputs.screenshots }}
+          BIOME: ${{ inputs.biome }}
           ORACLE: ${{ inputs.oracle }}
         run: |
           set -o pipefail
@@ -66,8 +72,13 @@ jobs:
           extra=()
           if [ "$CHAT_ITEMS" = "true" ]; then extra+=("-PchatItemOut=$out"); fi
           if [ "$SHOTS" = "true" ]; then
-            [ "$ORACLE" = "oracle-1211" ] || { echo "screenshots only work with oracle-1211"; exit 1; }
             extra+=("-PoracleShots=true")
+          fi
+          if [ -n "$BIOME" ]; then
+            case "$BIOME" in
+              ''|*[!0-9]*) echo "biome must be a number"; exit 1 ;;
+            esac
+            extra+=("-PoracleBiome=$BIOME")
           fi
           cd "tools/$ORACLE"
           xvfb-run -a -s "-screen 0 1280x720x24" timeout 3600 ./gradlew --no-daemon runClient \
