@@ -39,6 +39,7 @@ pub fn arm_quads(
                 normal: (light * m.transform_vector3(face.normal)).normalize_or_zero(),
                 part: "right_arm",
                 overlay: false,
+                translucent: false,
             });
         }
     }
@@ -75,6 +76,7 @@ pub fn held_quads(
             normal: (normals * Vec3::from(quad.normal)).normalize_or_zero(),
             part: "held_item",
             overlay: false,
+            translucent: false,
         });
     }
 }

@@ -63,6 +63,16 @@ REGIONS = {
     "hand": (600, 330, 254, 150),
 }
 
+# Boxes around single entities, per frame: x, y, width, height (the mob scenario puts five in a row).
+ENTITY_BOXES = {
+    "mobs-a": {"pig": (60, 200, 150, 90), "spider": (190, 200, 150, 90), "creeper": (380, 170, 100, 110),
+               "wither skeleton": (550, 120, 110, 160), "husk": (660, 140, 190, 140)},
+    "mobs-b": {"iron golem": (0, 100, 170, 180), "enderman": (200, 90, 110, 190), "chicken": (390, 210, 80, 70),
+               "sheep": (540, 180, 130, 100), "cow": (650, 170, 150, 120)},
+    "mobs-c": {"slime": (0, 190, 170, 100), "baby husk": (210, 190, 90, 90), "witch": (320, 110, 100, 170),
+               "villager": (490, 140, 110, 140), "armour stand": (600, 150, 100, 140)},
+}
+
 # Which regions each frame is about; the others are printed too but marked as context.
 FOCUS = {
     "hud_basics": ["hotbar", "hearts+armour", "food+air", "effects"],
@@ -208,6 +218,7 @@ def main():
             print(f"{real_path.name}: sizes {real.size} and {ours.size}, expected {SIZE}", file=sys.stderr)
             continue
         stem = real_path.stem
+        entity_boxes = ENTITY_BOXES.get(stem, {})
         scenario = stem.split("-")[0]
         focus = FOCUS.get(stem) or FOCUS.get(scenario) or PREFIX_FOCUS.get(stem[:1], [])
         for name, box in REGIONS.items():
@@ -216,16 +227,22 @@ def main():
                 {"frame": stem, "region": name, "mean_diff_percent": round(mean, 2),
                  "pixels_different_percent": round(different, 2), "focus": name in focus}
             )
+        for name, box in entity_boxes.items():
+            mean, different = measure(real, ours, box)
+            rows.append(
+                {"frame": stem, "region": name, "mean_diff_percent": round(mean, 2),
+                 "pixels_different_percent": round(different, 2), "focus": True}
+            )
         side_by_side(real, ours, out / "side" / f"{stem}.png")
 
     if not rows:
         sys.exit("nothing to compare: need frames of the same name in the real and ours folders")
     (out / "report.json").write_text(json.dumps(rows, indent=1))
-    print(f"{'frame':44} {'region':14} {'mean diff %':>11} {'pixels off %':>12}")
+    print(f"{'frame':44} {'region':15} {'mean diff %':>11} {'pixels off %':>12}")
     for r in rows:
         if r["focus"] or r["region"] == "whole frame":
             mark = "" if r["focus"] else "  (whole)"
-            print(f"{r['frame']:44} {r['region']:14} {r['mean_diff_percent']:11.2f} {r['pixels_different_percent']:12.2f}{mark}")
+            print(f"{r['frame']:44} {r['region']:15} {r['mean_diff_percent']:11.2f} {r['pixels_different_percent']:12.2f}{mark}")
     print(f"\nside by side (real | ours | difference x4): {out / 'side'}")
     print(f"all regions: {out / 'report.json'}")
 
