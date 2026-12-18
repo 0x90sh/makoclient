@@ -35,6 +35,9 @@ final class Scenario {
 	/** Records the gliding and spin attack flags and the nearby rockets each tick. */
 	boolean flight;
 	boolean swim;
+	/** Records pose, box height, eye height and swim amount of every other living entity near the player each tick. */
+	@SerializedName("swim_amounts")
+	boolean swimAmounts;
 	/** Records the camera's eased eye height and its value one tick earlier each tick. */
 	@SerializedName("camera_eye")
 	boolean cameraEye;

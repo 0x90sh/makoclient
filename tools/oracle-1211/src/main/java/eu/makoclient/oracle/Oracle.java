@@ -1782,6 +1782,24 @@ public final class Oracle {
 			s.put("flying", p.getAbilities().flying);
 			s.put("fly_speed", Integer.toHexString(Float.floatToRawIntBits(p.getAbilities().getFlyingSpeed())));
 		}
+		if (scenario.swimAmounts) {
+			Minecraft client = Minecraft.getInstance();
+			List<Map<String, Object>> others = new ArrayList<>();
+			for (Entity e : client.level.getEntities((Entity) null, p.getBoundingBox().inflate(48.0),
+					other -> other instanceof LivingEntity && other != p)) {
+				LivingEntity living = (LivingEntity) e;
+				Map<String, Object> m = new LinkedHashMap<>();
+				m.put("id", living.getId());
+				m.put("pose", living.getPose().name());
+				m.put("in_water", living.isInWater());
+				m.put("swim_amount", Integer.toHexString(Float.floatToRawIntBits(living.getSwimAmount(1.0F))));
+				m.put("swim_amount_old", Integer.toHexString(Float.floatToRawIntBits(living.getSwimAmount(0.0F))));
+				m.put("bb_height", Integer.toHexString(Float.floatToRawIntBits(living.getBbHeight())));
+				m.put("eye_height", Integer.toHexString(Float.floatToRawIntBits(living.getEyeHeight())));
+				others.add(m);
+			}
+			s.put("others", others);
+		}
 		if (scenario.cameraEye) {
 			Camera camera = Minecraft.getInstance().gameRenderer.getMainCamera();
 			s.put("camera_eye_height", Integer.toHexString(Float.floatToRawIntBits(cameraFloat(camera, "eyeHeight"))));

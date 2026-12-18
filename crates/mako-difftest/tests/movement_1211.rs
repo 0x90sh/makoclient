@@ -41,6 +41,7 @@ const SETS: [&str; 18] = [
     "1.21.11-swim-more",
     "1.21.11-flow",
     "1.21.11-poses",
+    "1.21.11-eye",
     "1.21.11-climb",
     "1.21.11-stairs",
 ];
