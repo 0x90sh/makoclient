@@ -619,17 +619,19 @@ impl Player {
         let spin_hit = self.spin_attack_check(&start_box, spin_targets);
         self.push_apart(pushers);
 
+        // A cobweb the move ended in ends the fall on that tick (`cobweb_landing`).
+        let in_web = self.in_cobweb || self.touching_cobweb(world);
         // Vanilla `checkFallDamage`: on the ground the distance always resets.
         if self.on_ground {
             if self.fall_distance > 0.0
                 && collided_block != BlockKind::Slime
                 && !self.in_water
-                && !self.in_cobweb
+                && !in_web
             {
                 fall_damage = self.compute_fall_damage(collided_block);
             }
             self.fall_distance = 0.0;
-        } else if self.in_water || self.in_cobweb {
+        } else if self.in_water || in_web {
             self.fall_distance = 0.0;
         } else if self.move_dy < 0.0 {
             if self.touching_water(world) {
@@ -804,6 +806,21 @@ impl Player {
                 }
             }
         }
+    }
+
+    /// Whether a cobweb touches the player's box where it is now.
+    fn touching_cobweb(&self, world: &impl CollisionWorld) -> bool {
+        let bounds = self.aabb();
+        for y in floor_double(bounds.min_y + 0.001)..=floor_double(bounds.max_y - 0.001) {
+            for z in floor_double(bounds.min_z + 0.001)..=floor_double(bounds.max_z - 0.001) {
+                for x in floor_double(bounds.min_x + 0.001)..=floor_double(bounds.max_x - 0.001) {
+                    if world.block_physics(x, y, z).kind == BlockKind::Cobweb {
+                        return true;
+                    }
+                }
+            }
+        }
+        false
     }
 
     /// Whether water touches the player's box where it is now.
@@ -1096,7 +1113,8 @@ impl Player {
 
         if self.in_cobweb {
             self.velocity[0] *= 0.25;
-            self.velocity[1] *= 0.05;
+            // The vertical factor is a single-precision 0.05 (`cobweb_landing`).
+            self.velocity[1] *= f64::from(0.05f32);
             self.velocity[2] *= 0.25;
         }
         if self.in_powder_snow {
@@ -1115,13 +1133,21 @@ impl Player {
 
         if self.in_cobweb {
             self.velocity = [0.0; 3];
+            // Stuck in a cobweb a fall starts over (`cobweb_landing`).
+            self.fall_distance = 0.0;
         }
 
         let speed_factor = f64::from(self.movement_factor(world, |p| p.speed_factor));
         self.velocity[0] *= speed_factor;
         self.velocity[2] *= speed_factor;
 
-        if res.collided_y && pre_vy < 0.0 && support.kind == BlockKind::Slime && !input.shift {
+        // The bounce is decided by the block landed on, after the move: from above, `support`
+        // still names the air the player fell through (`slime_landing`).
+        if res.collided_y
+            && pre_vy < 0.0
+            && !input.shift
+            && self.block_below(world).kind == BlockKind::Slime
+        {
             self.velocity[1] = -pre_vy;
         }
 

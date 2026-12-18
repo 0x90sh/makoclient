@@ -2187,11 +2187,12 @@ impl LocalPlayer {
     }
 
     fn send_sprint_change(&mut self, out: &mut Vec<Outgoing>) {
-        if self.player.sprinting != self.sent_sprinting {
-            self.sent_sprinting = self.player.sprinting;
+        if let Some(start) =
+            mako_physics_v774::sprint_change(&mut self.sent_sprinting, self.player.sprinting)
+        {
             out.push(Outgoing::PlayerCommand(PlayerCommand {
                 entity_id: self.entity_id,
-                action: if self.player.sprinting {
+                action: if start {
                     COMMAND_START_SPRINTING
                 } else {
                     COMMAND_STOP_SPRINTING
