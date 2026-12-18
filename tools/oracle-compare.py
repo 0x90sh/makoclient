@@ -117,6 +117,9 @@ FOCUS = {
     "damage-effect": ["hearts+armour"],
     "damage-flash": ["hearts+armour"],
 }
+for _n in ("hearts_effects", "hearts_frozen", "hearts_hardcore", "hunger_food", "armour_bar"):
+    FOCUS[_n] = ["hearts+armour", "food+air"]
+FOCUS.update({"effect_blink": ["effects"], "ambient_effect": ["effects"], "air_bubbles": ["food+air"]})
 for _m in ("a", "b"):
     FOCUS[f"bossbar_all-{_m}"] = ["four boss bars"]
 for _m in ("number", "blank", "fixed", "styled"):

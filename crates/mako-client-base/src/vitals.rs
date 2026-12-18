@@ -105,6 +105,12 @@ impl Vitals {
         }
     }
 
+    /// Drowning: once the air is gone each bubble sits one GUI pixel lower on some ticks
+    /// (real client: offsets of 0 or 1 px, about 40 % lowered).
+    pub fn air_offset(&self, index: u32) -> f32 {
+        self.noise(index + 128, 2) as f32
+    }
+
     pub fn food_offset(&self, index: u32) -> f32 {
         if self.food_shake {
             self.noise(index + 64, 3) as f32 - 1.0

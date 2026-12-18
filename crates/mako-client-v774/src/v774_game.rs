@@ -2944,6 +2944,9 @@ impl Game {
         );
         self.server_hud.tab_held = frame.tab;
         self.chat.hold_open(frame.chat, now);
+        if frame.hardcore {
+            self.local.set_hardcore(true);
+        }
         for event in frame.events {
             self.apply(event);
         }
