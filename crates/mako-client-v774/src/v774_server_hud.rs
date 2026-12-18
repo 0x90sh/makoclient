@@ -1563,7 +1563,23 @@ mod tests {
 
     #[test]
     fn mob_name_tags_sit_at_the_hitbox_top_and_baby_scale() {
-        let mut entity = Entity::default();
+        let mut entity = Entity {
+            id: 1,
+            uuid: 1,
+            kind: 0,
+            position: [0.0; 3],
+            velocity: [0.0; 3],
+            yaw: 0.0,
+            pitch: 0.0,
+            head_yaw: 0.0,
+            on_ground: true,
+            data: 0,
+            passengers: Vec::new(),
+            attributes: FxHashMap::default(),
+            effects: FxHashMap::default(),
+            metadata: FxHashMap::default(),
+            equipment: FxHashMap::default(),
+        };
         assert_eq!(entity_height("minecraft:husk", &entity), 1.95);
         assert_eq!(entity_height("minecraft:pig", &entity), 0.9);
         entity.metadata.insert(16, EntityDataValue::Boolean(true));
