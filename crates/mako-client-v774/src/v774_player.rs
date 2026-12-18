@@ -4085,6 +4085,7 @@ mod tests {
 
     /// A player with a speed attribute, armour, health, air and the gliding flag set.
     fn worn_player() -> LocalPlayer {
+        use mako_protocol::v774::entities::clientbound::{AttributeModifier, EntityAttribute};
         let mut local = hud_state();
         local.join(5, 0, false);
         let mut out = Vec::new();
