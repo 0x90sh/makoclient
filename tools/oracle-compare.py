@@ -73,6 +73,12 @@ ENTITY_BOXES = {
                "villager": (490, 140, 110, 140), "armour stand": (600, 150, 100, 140)},
 }
 
+# Name tag lines of the nametags scenario (14): the tag boxes in the middle row, a, b and c share them.
+TAG_BOXES = {"Bluey": (0, 114, 130, 24), "Reddy": (245, 114, 80, 24), "Zed": (545, 114, 60, 24),
+             "Stand": (750, 114, 70, 24), "sky baseline": (330, 114, 100, 24), "Far Pig": (515, 180, 50, 20), "Farmer Cow": (260, 162, 100, 20)}
+for _m in ("a", "b", "c"):
+    ENTITY_BOXES[f"nametags-{_m}"] = TAG_BOXES
+
 # Which regions each frame is about; the others are printed too but marked as context.
 FOCUS = {
     "hud_basics": ["hotbar", "hearts+armour", "food+air", "effects"],

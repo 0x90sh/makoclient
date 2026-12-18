@@ -1250,6 +1250,29 @@ impl Shots {
                         });
                     }
                 }
+                if raw_type == "minecraft:item"
+                    && let Some(at) = line.find("Item:{id:\"")
+                {
+                    let from = at + 10;
+                    let name = line[from..].split('"').next().unwrap_or("");
+                    let count = line[from..]
+                        .split("count:")
+                        .nth(1)
+                        .and_then(|c| {
+                            c.chars()
+                                .take_while(char::is_ascii_digit)
+                                .collect::<String>()
+                                .parse()
+                                .ok()
+                        })
+                        .unwrap_or(1);
+                    if let Some(slot) = Self::item_slot(items, name, count) {
+                        meta.push(EntityDataEntry {
+                            index: 8,
+                            value: EntityDataValue::ItemStack(Box::new(slot)),
+                        });
+                    }
+                }
                 if line.contains("CustomNameVisible:1b") {
                     meta.push(EntityDataEntry {
                         index: 3,

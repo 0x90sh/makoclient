@@ -21,6 +21,7 @@ use mako_protocol::v774::nbt::Nbt;
 use mako_render::entities::{NAME_TAG_SCALE, label_lift};
 use mako_render::{Camera, Color, EntityMesh, LabelStyle, TextStyle, Ui, Weight, rgb, rgba};
 use mako_world::SkinModel;
+use mako_world_v774::sizes::{baby_hitbox_scale, baby_metadata_index, entity_size};
 use mako_world_v774::{
     DISPLAY_SLOT_BELOW_NAME, DISPLAY_SLOT_LIST, Entity, Motions, Objective, PlayerInfo, ScoreEntry,
     Scoreboard, Team, UiState, World,
@@ -1166,18 +1167,20 @@ pub fn entity_height(kind: &str, entity: &Entity) -> f64 {
                 1.975
             }
         }
-        "minecraft:chicken" => 0.7,
-        "minecraft:cow" => 1.4,
-        "minecraft:creeper" => 1.7,
-        "minecraft:enderman" | "minecraft:warden" => 2.9,
-        "minecraft:iron_golem" => 2.7,
-        "minecraft:phantom" => 0.5,
-        "minecraft:pig" | "minecraft:spider" => 0.9,
-        "minecraft:sheep" => 1.3,
-        "minecraft:skeleton" => 1.99,
-        "minecraft:villager" | "minecraft:witch" | "minecraft:zombie" => 1.95,
-        "minecraft:wolf" => 0.85,
-        _ => 1.8,
+        _ => {
+            let height = entity_size(kind).map_or(1.8, |size| f64::from(size.height));
+            let baby = baby_metadata_index(kind).is_some_and(|index| {
+                matches!(
+                    entity.metadata.get(&index),
+                    Some(EntityDataValue::Boolean(true))
+                )
+            });
+            if baby {
+                height * f64::from(baby_hitbox_scale(kind))
+            } else {
+                height
+            }
+        }
     }
 }
 
@@ -1366,8 +1369,9 @@ impl NameTags {
                 {
                     continue;
                 }
-            } else if (invisible && kind != ARMOR_STAND)
-                || !tag_allowed(board, scene.local_name, &uuid_string(entity.uuid))
+            } else if kind == ARMOR_STAND {
+                // Armour stands show a visible custom name whatever the team's name tag rule says.
+            } else if invisible || !tag_allowed(board, scene.local_name, &uuid_string(entity.uuid))
             {
                 continue;
             }
@@ -1535,6 +1539,32 @@ mod tests {
         let alone = team_name(&board, "Alex", &lang());
         assert_eq!(plain_text(&alone), "Alex");
         assert_eq!(alone[0].color, WHITE);
+    }
+
+    #[test]
+    fn named_mobs_take_their_team_prefix_colour_and_suffix() {
+        let uuid = 0x0123_4567_89ab_cdef_0123_4567_89ab_cdefu128;
+        assert_eq!(uuid_string(uuid), "01234567-89ab-cdef-0123-456789abcdef");
+        let owner = uuid_string(uuid);
+        let mut board = Scoreboard::default();
+        team(&mut board, "red", 12, 0, &[owner.as_str()]);
+        let spans = named_with_team(&board, &owner, &text("Zed"), &lang());
+        assert_eq!(plain_text(&spans), "[Zed]");
+        assert_eq!(spans[1].color, 0xff5555);
+        let alone = named_with_team(&board, "other", &text("Zed"), &lang());
+        assert_eq!(plain_text(&alone), "Zed");
+        assert_eq!(alone[0].color, WHITE);
+    }
+
+    #[test]
+    fn mob_name_tags_sit_at_the_hitbox_top_and_baby_scale() {
+        let mut entity = Entity::default();
+        assert_eq!(entity_height("minecraft:husk", &entity), 1.95);
+        assert_eq!(entity_height("minecraft:pig", &entity), 0.9);
+        entity
+            .metadata
+            .insert(16, EntityDataValue::Boolean(true));
+        assert_eq!(entity_height("minecraft:husk", &entity), 0.975);
     }
 
     #[test]
