@@ -476,7 +476,7 @@ fn run_tick(
     if let Some((id, position, yaw)) = steered {
         bot.world.entities.place(id, position, yaw);
     }
-    if steered.is_none() && bot.local.vehicle_id().is_some() && number % 100 == 0 {
+    if steered.is_none() && bot.local.vehicle_id().is_some() && number.is_multiple_of(100) {
         log::info!(
             "riding without steering: {}",
             bot.local.mount_report(&bot.world).unwrap_or_default()
