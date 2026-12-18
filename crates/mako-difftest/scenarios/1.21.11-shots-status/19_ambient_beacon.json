@@ -57,6 +57,12 @@
    "commands": [
     "data merge block 63 4 3 {primary_effect:\"minecraft:speed\"}"
    ]
+  },
+  {
+   "tick": 335,
+   "commands": [
+    "setblock 63 4 3 minecraft:air"
+   ]
   }
  ],
  "steps": [
@@ -69,6 +75,21 @@
    "ticks": 80,
    "keys": "",
    "screenshot": "ambient-b"
+  },
+  {
+   "ticks": 70,
+   "keys": "",
+   "screenshot": "ambient-c"
+  },
+  {
+   "ticks": 15,
+   "keys": "",
+   "screenshot": "ambient-d"
+  },
+  {
+   "ticks": 40,
+   "keys": "",
+   "screenshot": "ambient-e"
   }
  ]
 }
