@@ -389,6 +389,8 @@ FOCUS.update({
     "lm12_empty-lm12_empty": ["loom patterns", "loom banner", "loom inputs", "chest baseline"],
     "lm13_pick-lm13_pick": ["loom patterns", "loom banner", "loom inputs", "chest baseline"],
     "lm14_pattern_item-lm14_pattern_item": ["loom patterns", "loom banner", "loom inputs", "chest baseline"],
+    "fb10_furnace_closed-fb10_furnace_closed": ["furnace panel", "chest baseline"],
+    "fb11_furnace_open-fb11_furnace_open": ["furnace panel", "chest baseline"],
     "map_tooltip-tip": ["chest panel", "map tooltip", "chest baseline"],
     "t01_tip_ok-shot": ["enchant tooltip", "enchant offers", "enchant tooltip baseline"],
     "t02_tip_xp-shot": ["enchant tooltip", "enchant offers", "enchant tooltip baseline"],
