@@ -491,6 +491,8 @@ pub struct Game {
     loading: LoadingScreen,
     /// The dimension the server last put the player in, for the loading screen's backdrop.
     dimension_name: String,
+    /// The processor line of the debug screen, read once.
+    cpu_line: Option<String>,
     /// The current dimension type's `ultrawarm` flag (lava push), given to the player on join.
     ultrawarm: bool,
     hud_hidden: bool,
@@ -720,6 +722,7 @@ impl Game {
             pause,
             loading: LoadingScreen::default(),
             dimension_name: String::new(),
+            cpu_line: v774_debug::read_cpu(),
             ultrawarm: false,
             hud_hidden: false,
             fov_scale: 1.0,
@@ -4437,6 +4440,27 @@ impl Game {
             },
             biome_blend: self.biome_blend,
             memory: self.debug.frames.memory(),
+            cpu: self.cpu_line.clone(),
+            gui_scale: self.gfx.as_ref().map_or(2.0, |gfx| {
+                let (w, h) = gfx.renderer.size();
+                crate::hud::scale_for(w, h, self.options.gui_scale)
+            }),
+            gpu: self.gfx.as_ref().map(|gfx| {
+                let info = gfx.renderer.adapter_info();
+                v774_debug::GpuInfo {
+                    display: gfx.renderer.size(),
+                    vendor: match info.vendor {
+                        0x10de => "NVIDIA",
+                        0x1002 => "ATI",
+                        0x8086 => "Intel",
+                        0x10005 => "Mesa",
+                        _ => "Unknown",
+                    }
+                    .to_string(),
+                    name: info.name.clone(),
+                    api: format!("{:?} {}", info.backend, info.driver_info),
+                }
+            }),
             dimension: if self.dimension_name.is_empty() {
                 "minecraft:overworld".to_string()
             } else {
