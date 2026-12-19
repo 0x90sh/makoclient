@@ -1264,9 +1264,9 @@ pub static VEX_WING_PIN: std::sync::atomic::AtomicU32 =
     std::sync::atomic::AtomicU32::new(0x7fc0_0000);
 /// Vex wing flap, measured on 24 real frames one tick apart: period 7.85 ticks.
 const VEX_WING_RATE: f32 = 0.8;
-const VEX_WING_BASE: f32 = 1.07;
-const VEX_WING_SWING: f32 = 0.16;
-const VEX_WING_PHASE: f32 = -2.4;
+const VEX_WING_BASE: f32 = 0.7;
+const VEX_WING_SWING: f32 = 0.35;
+const VEX_WING_PHASE: f32 = 0.6;
 /// How far the wing plane is turned from the body (fitted at 1.2 against 1.57 and 0.9).
 const VEX_WING_YAW: f32 = 1.2;
 
@@ -2550,6 +2550,45 @@ mod tests {
             }
             assert!(model.tex_size[0] > 0 && model.tex_size[1] > 0);
         }
+    }
+
+    #[test]
+    fn a_vex_flaps_its_wings_on_the_ground_with_a_period_of_eight_ticks() {
+        let model = mob_model("minecraft:vex").unwrap();
+        let at = |age: f32| {
+            let pose = MobPose {
+                age,
+                on_ground: true,
+                ..MobPose::default()
+            };
+            let mut quads = Vec::new();
+            model.quads_and_parts(&pose, &mut quads, &mut [Mat4::IDENTITY; MAX_PARTS]);
+            quads
+                .iter()
+                .filter(|q| q.part.ends_with("_wing"))
+                .map(|q| q.corners[0])
+                .collect::<Vec<_>>()
+        };
+        assert_ne!(at(0.0), at(2.0));
+        let (a, b) = (at(1.0), at(1.0 + std::f32::consts::TAU / VEX_WING_RATE));
+        assert!(a.iter().zip(&b).all(|(p, q)| p.distance(*q) < 1e-3));
+    }
+
+    #[test]
+    fn the_guardian_tail_wags_and_the_creaking_arms_are_long() {
+        let guardian = mob_model("minecraft:guardian").unwrap();
+        let tip = |age: f32| {
+            let pose = MobPose {
+                age,
+                ..MobPose::default()
+            };
+            let mut quads = Vec::new();
+            guardian.quads_and_parts(&pose, &mut quads, &mut [Mat4::IDENTITY; MAX_PARTS]);
+            quads.iter().find(|q| q.part == "fin").unwrap().corners[0].x
+        };
+        assert!((tip(0.0) - tip(0.8)).abs() > 0.01);
+        assert_eq!(CREAKING_ARM_L[0].size[1], 24.0);
+        assert_eq!(CREAKING_ARM_R[0].size[1], 24.0);
     }
 
     #[test]

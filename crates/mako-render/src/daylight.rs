@@ -1387,6 +1387,13 @@ mod lighting_tests {
         let (hd, hn) = (day.light(15, 0), night.light(15, 0));
         assert!(hn[0] / hd[0] < 0.2, "{hd:?} {hn:?}");
         assert_eq!(day.light(15, 0), Lighting { sun: 1.0, ..day }.light(15, 0));
+        // Blue by block light is a further 5 % lower at night in the middle levels only.
+        let ratio = |block: u8| {
+            let (d, n) = (day.light(0, block), night.light(0, block));
+            (n[2] / d[2]) / (n[0] / d[0])
+        };
+        assert!(ratio(9) < ratio(1) - 0.02, "{} {}", ratio(9), ratio(1));
+        assert!(ratio(9) < ratio(15) - 0.02, "{} {}", ratio(9), ratio(15));
     }
 
     #[test]

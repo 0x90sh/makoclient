@@ -1153,9 +1153,9 @@ impl EntitiesV774Client {
     /// gamma and sun factor as the terrain's), relative to full daylight (noon, no rain), so an
     /// entity in full sun keeps its texture colours and one at night is dim. The colour of the
     /// light (warm for block light) is returned too, as the tint over the brightness.
-    fn light_at(&self, world: &World, pos: Vec3) -> (f32, [f32; 3]) {
+    fn light_at(&self, world: &World, pos: Vec3, eye: f32) -> (f32, [f32; 3]) {
         let x = pos.x.floor() as i32;
-        let y = (pos.y + 1.0).floor() as i32;
+        let y = (pos.y + eye).floor() as i32;
         let z = pos.z.floor() as i32;
         let sky = world.sky_light(x, y, z).unwrap_or(15);
         let block = world.block_light(x, y, z).unwrap_or(0);
@@ -1180,7 +1180,7 @@ impl EntitiesV774Client {
     }
 
     fn brightness(&self, world: &World, pos: Vec3) -> f32 {
-        self.light_at(world, pos).0
+        self.light_at(world, pos, 1.0).0
     }
 
     /// The renderer's lighting (sun, gamma, ambient light) for the next [`Self::fill`].
@@ -1484,7 +1484,10 @@ impl EntitiesV774Client {
         let (brightness, tint) = if burning {
             (1.0, None)
         } else {
-            let (brightness, tint) = self.light_at(world, absolute.as_vec3());
+            // The real client reads the light at the eye: a pig (eye 0.6) and a zombie (1.74)
+            // standing at the same spot read different cells (`probe_pig`, `probe_zombie`).
+            let eye = 0.85 * crate::v774_server_hud::entity_height(name, entity) as f32;
+            let (brightness, tint) = self.light_at(world, absolute.as_vec3(), eye);
             (brightness, Some(tint))
         };
         mesh.set_light_tint(tint);
