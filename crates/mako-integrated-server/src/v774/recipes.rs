@@ -1,7 +1,7 @@
 //! Crafting recipes read at runtime from the player's own game data: the
 //! shaped, shapeless and transmute crafting recipes of the data pack and the
-//! item tags their ingredients name. Special recipes (armor dyeing, fireworks,
-//! banners and so on) are not loaded. Nothing from the game data is stored in the repository.
+//! item tags their ingredients name. Four special recipes (decorated pot, repair, armor
+//! dyeing, firework rocket) are in `special.rs`; the others (banners and so on) are not loaded. Nothing from the game data is stored in the repository.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -11,9 +11,11 @@ use mako_protocol::v774::recipe_book::{
     CATEGORY_CRAFTING_BUILDING, CATEGORY_CRAFTING_EQUIPMENT, CATEGORY_CRAFTING_MISC,
     CATEGORY_CRAFTING_REDSTONE, RecipeBookEntry, RecipeDisplay,
 };
-use mako_protocol::v774::slot::{HolderSet, Slot};
+use mako_protocol::v774::slot::{DataComponent, HolderSet, Slot, SuspiciousStewEffect};
 use mako_world_v774::ItemRegistry;
 use serde::Deserialize;
+
+use super::special::{self, Specials};
 
 const RECIPE_SHAPED: &str = "minecraft:crafting_shaped";
 const RECIPE_SHAPELESS: &str = "minecraft:crafting_shapeless";
@@ -102,6 +104,7 @@ struct Recipe {
     shape: Shape,
     item_id: i32,
     count: i32,
+    added: Vec<DataComponent>,
     entry: RecipeBookEntry,
 }
 
@@ -140,10 +143,12 @@ impl GridFill<'_> {
 }
 
 /// What a matching recipe makes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Crafted {
     pub item_id: i32,
     pub count: i32,
+    /// Components the recipe's result carries (the suspicious stew's effects).
+    pub added: Vec<DataComponent>,
     /// Grid cell (row-major) whose item components the result keeps.
     pub components_from: Option<usize>,
 }
@@ -151,6 +156,7 @@ pub struct Crafted {
 #[derive(Debug, Clone, Default)]
 pub struct RecipeBook {
     recipes: Vec<Recipe>,
+    specials: Specials,
 }
 
 struct Resolver<'a> {
@@ -227,9 +233,13 @@ impl Resolver<'_> {
 
     fn recipe(&mut self, raw: RawRecipe) -> Option<Recipe> {
         let result = raw.result?;
-        if result.components.is_some() || !(1..=MAX_RESULT_COUNT).contains(&result.count) {
+        if !(1..=MAX_RESULT_COUNT).contains(&result.count) {
             return None;
         }
+        let added = match &result.components {
+            None => Vec::new(),
+            Some(components) => stew_components(components)?,
+        };
         let item_id = i32::from(self.items.index(&result.id)?);
         let shape = match raw.kind.as_str() {
             RECIPE_SHAPED => self.shaped(&raw.pattern, &raw.key)?,
@@ -253,7 +263,8 @@ impl Resolver<'_> {
         let result_display = SlotDisplay::ItemStack(Slot {
             count: result.count,
             item_id,
-            ..Slot::empty()
+            added: added.clone(),
+            removed: Vec::new(),
         });
         let display = match &shape {
             Shape::Shaped {
@@ -294,6 +305,7 @@ impl Resolver<'_> {
             shape,
             item_id,
             count: result.count,
+            added,
             entry: RecipeBookEntry {
                 display_id: 0,
                 display,
@@ -335,6 +347,43 @@ impl Resolver<'_> {
             cells,
         })
     }
+}
+
+/// Mob effect network ids of the effects the suspicious stew recipes use (Wiki: Effect, ID table).
+const STEW_EFFECTS: [(&str, i32); 10] = [
+    ("minecraft:jump_boost", 7),
+    ("minecraft:nausea", 8),
+    ("minecraft:regeneration", 9),
+    ("minecraft:fire_resistance", 11),
+    ("minecraft:blindness", 14),
+    ("minecraft:night_vision", 15),
+    ("minecraft:weakness", 17),
+    ("minecraft:poison", 18),
+    ("minecraft:wither", 19),
+    ("minecraft:saturation", 22),
+];
+
+/// The result components of the data pack's suspicious stew recipes; any other
+/// component makes the recipe unsupported.
+fn stew_components(components: &serde_json::Value) -> Option<Vec<DataComponent>> {
+    let object = components.as_object()?;
+    if object.len() != 1 {
+        return None;
+    }
+    let effects = object
+        .get("minecraft:suspicious_stew_effects")?
+        .as_array()?;
+    let effects = effects
+        .iter()
+        .map(|effect| {
+            let name = effect.get("id")?.as_str()?;
+            Some(SuspiciousStewEffect {
+                effect_id: STEW_EFFECTS.iter().find(|(n, _)| *n == name)?.1,
+                duration: i32::try_from(effect.get("duration")?.as_i64()?).ok()?,
+            })
+        })
+        .collect::<Option<Vec<_>>>()?;
+    Some(vec![DataComponent::SuspiciousStewEffects(effects)])
 }
 
 fn requirement(ingredient: &Ingredient) -> HolderSet {
@@ -518,6 +567,16 @@ impl RecipeBook {
             read_tag,
             tags: HashMap::new(),
         };
+        let kinds: Vec<String> = recipe_files
+            .iter()
+            .filter_map(|bytes| serde_json::from_slice::<RawRecipe>(bytes).ok())
+            .map(|raw| raw.kind)
+            .filter(|kind| special::is_special(kind))
+            .collect();
+        let kinds: Vec<&str> = kinds.iter().map(String::as_str).collect();
+        let dyeable = resolver.tag("minecraft:dyeable", 0);
+        let pot_items = resolver.tag("minecraft:decorated_pot_ingredients", 0);
+        let specials = Specials::new(items, &kinds, dyeable, pot_items);
         let mut recipes: Vec<Recipe> = recipe_files
             .iter()
             .filter_map(|bytes| serde_json::from_slice::<RawRecipe>(bytes).ok())
@@ -529,7 +588,7 @@ impl RecipeBook {
         for (index, recipe) in recipes.iter_mut().enumerate() {
             recipe.entry.display_id = index as i32;
         }
-        Self { recipes }
+        Self { recipes, specials }
     }
 
     pub fn len(&self) -> usize {
@@ -557,6 +616,11 @@ impl RecipeBook {
         Some((recipe.placement(), &recipe.entry.display))
     }
 
+    /// The result of a special recipe (pot, repair, dye, rocket) for these grid stacks.
+    pub fn find_special(&self, grid: &[&Slot], width: usize) -> Option<Slot> {
+        self.specials.craft(grid, width)
+    }
+
     /// The first recipe that fits the grid (row-major, `width` cells per
     /// row). Shaped recipes match anywhere in the grid and mirrored.
     pub fn find(&self, cells: &[Option<i32>], width: usize) -> Option<Crafted> {
@@ -564,6 +628,7 @@ impl RecipeBook {
             recipe.fit(cells, width).map(|components_from| Crafted {
                 item_id: recipe.item_id,
                 count: recipe.count,
+                added: recipe.added.clone(),
                 components_from,
             })
         })

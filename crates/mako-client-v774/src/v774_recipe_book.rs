@@ -674,13 +674,9 @@ impl RecipeBookUi {
                             .iter()
                             .any(|&other| self.suitable(other) && self.craftable[other as usize]);
                         Cell {
-                            icon: item_icon(
-                                entry.result.0,
-                                entry.result.1,
-                                lookups,
-                                items,
-                                &mut *resolve,
-                            ),
+                            // The real book draws the result icon without its count (real
+                            // frames b01, b02: arrows, planks and sticks show none).
+                            icon: item_icon(entry.result.0, 1, lookups, items, &mut *resolve),
                             craftable,
                             many: self.selected(collection).nth(1).is_some(),
                         }

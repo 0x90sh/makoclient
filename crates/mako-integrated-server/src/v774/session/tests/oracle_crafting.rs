@@ -12,6 +12,7 @@ use serde_json::Value;
 use super::*;
 use mako_protocol::v774::recipe_book::RecipeDisplay;
 use mako_protocol::v774::recipe_book::clientbound::RecipeBookAdd as RealAdd;
+use mako_protocol::v774::slot::DataComponent;
 
 type Result<T = ()> = std::result::Result<T, Box<dyn std::error::Error>>;
 
@@ -59,6 +60,10 @@ fn items() -> Result<ItemRegistry> {
             "minecraft:honey_bottle" => Some("minecraft:glass_bottle"),
             _ => None,
         };
+        // Wiki: an iron pickaxe has 250 durability.
+        if name == "minecraft:iron_pickaxe" {
+            components.insert("minecraft:max_damage".into(), serde_json::json!(250));
+        }
         if let Some(id) = remainder {
             components.insert(
                 "minecraft:use_remainder".into(),
@@ -142,6 +147,10 @@ fn replay(name: &str) -> Result<usize> {
             session.inventory.player_slots[at] = Slot {
                 count: spec["count"].as_i64().unwrap_or(1) as i32,
                 item_id: ids[spec["item"].as_str().unwrap()],
+                added: spec["damage"]
+                    .as_i64()
+                    .map(|d| vec![DataComponent::Damage(d as i32)])
+                    .unwrap_or_default(),
                 ..Slot::empty()
             };
         }
@@ -311,6 +320,9 @@ fn crafting_matches_the_real_server() {
         "c06_shift_max_limited",
         "c07_result_cursor_rules",
         "c08_inventory_2x2",
+        "c09_decorated_pot",
+        "c10_repair_and_dye",
+        "c11_firework_rocket",
         "p01_place_inventory",
         "p02_place_table",
     ] {

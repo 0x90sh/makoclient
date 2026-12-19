@@ -115,13 +115,16 @@ impl Menu<'_> {
                 (!stack.is_empty()).then_some(stack.item_id)
             })
             .collect();
+        let grid: Vec<&Slot> = self.grid().map(|slot| self.get(slot)).collect();
+        let special = recipes.find_special(&grid, self.grid_width());
         let result = match recipes.find(&cells, self.grid_width()) {
             Some(crafted) => {
                 let kept = crafted
                     .components_from
                     .map(|cell| self.get(1 + cell))
                     .map(|source| (source.added.clone(), source.removed.clone()));
-                let (added, removed) = kept.unwrap_or_default();
+                let (mut added, removed) = kept.unwrap_or_default();
+                added.extend(crafted.added.iter().cloned());
                 Slot {
                     count: crafted.count,
                     item_id: crafted.item_id,
@@ -129,7 +132,7 @@ impl Menu<'_> {
                     removed,
                 }
             }
-            None => Slot::empty(),
+            None => special.unwrap_or_else(Slot::empty),
         };
         if *self.get(RESULT) != result {
             *self.get_mut(RESULT) = result;
