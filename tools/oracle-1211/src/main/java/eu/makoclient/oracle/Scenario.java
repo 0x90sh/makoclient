@@ -157,6 +157,8 @@ final class Scenario {
 		int rows = 3;
 		String title = "Container";
 		List<Stack> items = new ArrayList<>();
+		/** Synced menu numbers in packet property order: furnace (lit, lit total, cook, cook total), brewing (time, fuel), anvil (cost), enchanting (3 costs, seed, 3 clues, 3 levels). */
+		List<Integer> data = new ArrayList<>();
 		/** Puts a copy of the player's main hand item into slot 0 (for a book with components). */
 		@SerializedName("held_item")
 		boolean heldItem;

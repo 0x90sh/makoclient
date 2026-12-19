@@ -45,7 +45,11 @@ import net.minecraft.world.SimpleMenuProvider;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.AnvilMenu;
+import net.minecraft.world.inventory.BlastFurnaceMenu;
 import net.minecraft.world.inventory.BrewingStandMenu;
+import net.minecraft.world.inventory.ContainerData;
+import net.minecraft.world.inventory.DataSlot;
+import net.minecraft.world.inventory.SmokerMenu;
 import net.minecraft.world.inventory.ChestMenu;
 import net.minecraft.world.inventory.CraftingMenu;
 import net.minecraft.world.inventory.DispenserMenu;
@@ -2162,6 +2166,8 @@ public final class Oracle {
 				case "hopper" -> new HopperMenu(id, inventory);
 				case "dispenser" -> new DispenserMenu(id, inventory);
 				case "furnace" -> new FurnaceMenu(id, inventory);
+				case "blast_furnace" -> new BlastFurnaceMenu(id, inventory);
+				case "smoker" -> new SmokerMenu(id, inventory);
 				case "anvil" -> new AnvilMenu(id, inventory);
 				case "enchanting" -> new EnchantmentMenu(id, inventory);
 				case "brewing" -> new BrewingStandMenu(id, inventory);
@@ -2177,8 +2183,66 @@ public final class Oracle {
 			if (window.heldItem) {
 				menu.getSlot(0).set(player.getMainHandItem().copy());
 			}
+			if (!window.data.isEmpty()) {
+				applyData(menu, window.kind, window.data);
+			}
 			return menu;
 		}, Component.literal(window.title)));
+	}
+
+	/** Sets the synced numbers of a menu (furnace progress, brewing time, anvil cost, enchantment offers), in packet property order. */
+	private static void applyData(AbstractContainerMenu menu, String kind, List<Integer> data) {
+		try {
+			switch (kind) {
+				case "furnace", "blast_furnace", "smoker", "brewing" -> {
+					for (Class<?> c = menu.getClass(); c != null; c = c.getSuperclass()) {
+						for (Field field : c.getDeclaredFields()) {
+							if (ContainerData.class.isAssignableFrom(field.getType())) {
+								field.setAccessible(true);
+								ContainerData target = (ContainerData) field.get(menu);
+								for (int i = 0; i < data.size(); i++) {
+									target.set(i, data.get(i));
+								}
+								return;
+							}
+						}
+					}
+					throw new IllegalStateException("no ContainerData in " + kind);
+				}
+				case "anvil" -> {
+					for (Field field : menu.getClass().getDeclaredFields()) {
+						if (DataSlot.class.isAssignableFrom(field.getType())) {
+							field.setAccessible(true);
+							((DataSlot) field.get(menu)).set(data.get(0));
+							return;
+						}
+					}
+					throw new IllegalStateException("no DataSlot in anvil menu");
+				}
+				case "enchanting" -> {
+					String[] arrays = {"costs", "enchantClue", "levelClue"};
+					int[] starts = {0, 4, 7};
+					for (int a = 0; a < 3; a++) {
+						Field field = menu.getClass().getDeclaredField(arrays[a]);
+						field.setAccessible(true);
+						int[] values = (int[]) field.get(menu);
+						for (int i = 0; i < 3; i++) {
+							if (starts[a] + i < data.size()) {
+								values[i] = data.get(starts[a] + i);
+							}
+						}
+					}
+					if (data.size() > 3) {
+						Field seed = menu.getClass().getDeclaredField("enchantmentSeed");
+						seed.setAccessible(true);
+						((DataSlot) seed.get(menu)).set(data.get(3));
+					}
+				}
+				default -> throw new IllegalStateException("window kind " + kind + " takes no data");
+			}
+		} catch (ReflectiveOperationException e) {
+			throw new IllegalStateException(e);
+		}
 	}
 
 	private static MenuType<ChestMenu> chestType(int rows) {
