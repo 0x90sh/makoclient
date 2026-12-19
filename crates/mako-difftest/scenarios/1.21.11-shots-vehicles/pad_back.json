@@ -1,0 +1,369 @@
+{
+ "harness_gamma": 0.5,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 10.0
+ },
+ "settle": 40,
+ "entity_state": true,
+ "blocks": [
+  {
+   "from": [
+    -9,
+    2,
+    -9
+   ],
+   "to": [
+    9,
+    2,
+    61
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -9,
+    3,
+    -9
+   ],
+   "to": [
+    9,
+    3,
+    61
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    60
+   ],
+   "state": "minecraft:water[level=0]"
+  }
+ ],
+ "mount": {
+  "type": "object",
+  "name": "minecraft:oak_boat",
+  "x": 0.5,
+  "y": 3.8,
+  "z": 0.5
+ },
+ "name": "pad_back",
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": "",
+   "f5": 1,
+   "screenshot": "idle"
+  },
+  {
+   "ticks": 1,
+   "keys": "W",
+   "screenshot": "w00"
+  },
+  {
+   "ticks": 1,
+   "keys": "W",
+   "screenshot": "w01"
+  },
+  {
+   "ticks": 1,
+   "keys": "W",
+   "screenshot": "w02"
+  },
+  {
+   "ticks": 1,
+   "keys": "W",
+   "screenshot": "w03"
+  },
+  {
+   "ticks": 1,
+   "keys": "W",
+   "screenshot": "w04"
+  },
+  {
+   "ticks": 1,
+   "keys": "W",
+   "screenshot": "w05"
+  },
+  {
+   "ticks": 1,
+   "keys": "W",
+   "screenshot": "w06"
+  },
+  {
+   "ticks": 1,
+   "keys": "W",
+   "screenshot": "w07"
+  },
+  {
+   "ticks": 1,
+   "keys": "W",
+   "screenshot": "w08"
+  },
+  {
+   "ticks": 1,
+   "keys": "W",
+   "screenshot": "w09"
+  },
+  {
+   "ticks": 1,
+   "keys": "W",
+   "screenshot": "w10"
+  },
+  {
+   "ticks": 1,
+   "keys": "W",
+   "screenshot": "w11"
+  },
+  {
+   "ticks": 1,
+   "keys": "W",
+   "screenshot": "w12"
+  },
+  {
+   "ticks": 1,
+   "keys": "W",
+   "screenshot": "w13"
+  },
+  {
+   "ticks": 1,
+   "keys": "W",
+   "screenshot": "w14"
+  },
+  {
+   "ticks": 1,
+   "keys": "W",
+   "screenshot": "w15"
+  },
+  {
+   "ticks": 1,
+   "keys": "W",
+   "screenshot": "w16"
+  },
+  {
+   "ticks": 1,
+   "keys": "W",
+   "screenshot": "w17"
+  },
+  {
+   "ticks": 1,
+   "keys": "W",
+   "screenshot": "w18"
+  },
+  {
+   "ticks": 1,
+   "keys": "W",
+   "screenshot": "w19"
+  },
+  {
+   "ticks": 1,
+   "keys": "WA",
+   "screenshot": "a00"
+  },
+  {
+   "ticks": 1,
+   "keys": "WA",
+   "screenshot": "a01"
+  },
+  {
+   "ticks": 1,
+   "keys": "WA",
+   "screenshot": "a02"
+  },
+  {
+   "ticks": 1,
+   "keys": "WA",
+   "screenshot": "a03"
+  },
+  {
+   "ticks": 1,
+   "keys": "WA",
+   "screenshot": "a04"
+  },
+  {
+   "ticks": 1,
+   "keys": "WA",
+   "screenshot": "a05"
+  },
+  {
+   "ticks": 1,
+   "keys": "WA",
+   "screenshot": "a06"
+  },
+  {
+   "ticks": 1,
+   "keys": "WA",
+   "screenshot": "a07"
+  },
+  {
+   "ticks": 1,
+   "keys": "WA",
+   "screenshot": "a08"
+  },
+  {
+   "ticks": 1,
+   "keys": "WA",
+   "screenshot": "a09"
+  },
+  {
+   "ticks": 1,
+   "keys": "WA",
+   "screenshot": "a10"
+  },
+  {
+   "ticks": 1,
+   "keys": "WA",
+   "screenshot": "a11"
+  },
+  {
+   "ticks": 1,
+   "keys": "WA",
+   "screenshot": "a12"
+  },
+  {
+   "ticks": 1,
+   "keys": "WA",
+   "screenshot": "a13"
+  },
+  {
+   "ticks": 1,
+   "keys": "WA",
+   "screenshot": "a14"
+  },
+  {
+   "ticks": 1,
+   "keys": "WA",
+   "screenshot": "a15"
+  },
+  {
+   "ticks": 1,
+   "keys": "WA",
+   "screenshot": "a16"
+  },
+  {
+   "ticks": 1,
+   "keys": "WA",
+   "screenshot": "a17"
+  },
+  {
+   "ticks": 1,
+   "keys": "WA",
+   "screenshot": "a18"
+  },
+  {
+   "ticks": 1,
+   "keys": "WA",
+   "screenshot": "a19"
+  },
+  {
+   "ticks": 1,
+   "keys": "WD",
+   "screenshot": "d00"
+  },
+  {
+   "ticks": 1,
+   "keys": "WD",
+   "screenshot": "d01"
+  },
+  {
+   "ticks": 1,
+   "keys": "WD",
+   "screenshot": "d02"
+  },
+  {
+   "ticks": 1,
+   "keys": "WD",
+   "screenshot": "d03"
+  },
+  {
+   "ticks": 1,
+   "keys": "WD",
+   "screenshot": "d04"
+  },
+  {
+   "ticks": 1,
+   "keys": "WD",
+   "screenshot": "d05"
+  },
+  {
+   "ticks": 1,
+   "keys": "WD",
+   "screenshot": "d06"
+  },
+  {
+   "ticks": 1,
+   "keys": "WD",
+   "screenshot": "d07"
+  },
+  {
+   "ticks": 1,
+   "keys": "WD",
+   "screenshot": "d08"
+  },
+  {
+   "ticks": 1,
+   "keys": "WD",
+   "screenshot": "d09"
+  },
+  {
+   "ticks": 1,
+   "keys": "WD",
+   "screenshot": "d10"
+  },
+  {
+   "ticks": 1,
+   "keys": "WD",
+   "screenshot": "d11"
+  },
+  {
+   "ticks": 1,
+   "keys": "WD",
+   "screenshot": "d12"
+  },
+  {
+   "ticks": 1,
+   "keys": "WD",
+   "screenshot": "d13"
+  },
+  {
+   "ticks": 1,
+   "keys": "WD",
+   "screenshot": "d14"
+  },
+  {
+   "ticks": 1,
+   "keys": "WD",
+   "screenshot": "d15"
+  },
+  {
+   "ticks": 1,
+   "keys": "WD",
+   "screenshot": "d16"
+  },
+  {
+   "ticks": 1,
+   "keys": "WD",
+   "screenshot": "d17"
+  },
+  {
+   "ticks": 1,
+   "keys": "WD",
+   "screenshot": "d18"
+  },
+  {
+   "ticks": 1,
+   "keys": "WD",
+   "screenshot": "d19"
+  }
+ ]
+}

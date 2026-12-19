@@ -844,7 +844,7 @@ impl WorldRenderer {
         self.animator = (!animator.is_empty()).then_some(animator);
     }
 
-    pub fn advance_animations(&mut self, seconds: f64) {
+    pub fn advance_animations(&mut self, seconds: f64, all: bool) {
         profiling::scope!("animated textures");
         let Some(animator) = &mut self.animator else {
             return;
@@ -853,7 +853,7 @@ impl WorldRenderer {
         let queue = &self.queue;
         let levels = texture.mip_level_count();
         let mips = &mut self.tile_mips;
-        animator.advance(seconds, |update| {
+        animator.advance(seconds, all, |update| {
             write_tile(
                 queue,
                 texture,

@@ -104,5 +104,6 @@
    "count": 64
   }
  ],
- "wire": true
+ "wire": true,
+ "harness_furnace_recipes": true
 }

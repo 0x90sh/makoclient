@@ -38,6 +38,9 @@ SIZE = (854, 480)
 # Regions in pixels at 854x480, GUI scale 2 (a 427x240 GUI): x, y, width, height.
 REGIONS = {
     "hotbar": (245, 436, 364, 44),
+    "furnace book": (45, 76, 355, 330),
+    "furnace book grid": (126, 134, 262, 210),
+    "smithing stand": (480, 120, 125, 125),
     "loom patterns": (366, 96, 150, 122),
     "loom banner": (528, 86, 48, 88),
     "loom inputs": (262, 100, 100, 110),
@@ -227,6 +230,22 @@ for _scene in ("flip_center", "upright_center"):
     for _m in "abcdefgh":
         ENTITY_BOXES[f"{_scene}-{_m}"] = {"player": (364, 100, 128, 200), "sky baseline": (330, 20, 160, 60)}
 
+# Boats, chest boats, rafts and minecarts (`1.21.11-shots-vehicles`): six vehicles in a row, the
+# first (x -4.7) on the right of the frame, 2.6 blocks (127 px) apart.
+_VEHICLE_GROUPS = {
+    "a": ["oak boat", "spruce boat", "birch boat", "jungle boat", "acacia boat", "dark oak boat"],
+    "b": ["mangrove boat", "cherry boat", "pale oak boat", "bamboo raft", "oak chest boat", "bamboo chest raft"],
+    "c": ["spruce chest boat", "birch chest boat", "jungle chest boat", "acacia chest boat", "dark oak chest boat", "mangrove chest boat"],
+    "d": ["cherry chest boat", "pale oak chest boat", "oak boat villager", "oak boat 2 riders", "raft villager", "chest boat villager"],
+    "e": ["minecart", "chest minecart", "furnace minecart", "hopper minecart", "tnt minecart", "spawner minecart"],
+    "f": ["command block minecart", "minecart villager", "minecart zombie", "chest minecart villager", "pumpkin minecart", "diamond minecart"],
+}
+for _g, _names in _VEHICLE_GROUPS.items():
+    for _v in ("side", "front"):
+        _boxes = {name: (682 - 127 * i - 62, 175, 124, 125) for i, name in enumerate(_names)}
+        _boxes["ground baseline"] = (0, 380, 300, 80)
+        ENTITY_BOXES[f"veh_{_g}_{_v}-a"] = _boxes
+
 # The objects scenario (15): dropped items, arrows, the frame row and the big painting.
 OBJECT_BOXES = {"oak logs x64": (150, 255, 85, 65), "diamond sword": (395, 255, 70, 65), "stone x5": (555, 255, 70, 65),
                 "diamond": (725, 255, 70, 65), "arrow left": (345, 200, 50, 40), "arrow right": (580, 200, 65, 40),
@@ -388,6 +407,100 @@ for _g in PASSIVE_GROUPS:
     for _v in ("front", "side", "top"):
         ENTITY_BOXES[f"passive_{_g}_{_v}-a"] = _passive_boxes(_g, _v)
 
+# Passive part 2 frames (scenarios/1.21.11-shots-passive2): six mobs per frame at world x = -4.7 + 2.6 i (camera x 0.5), z = 7.5, feet y 4.
+# Same projection as above; riders add the seat height plus the rider's body above it.
+_P2_SEAT = {"horse": 1.444, "donkey": 1.113, "mule": 1.213, "skeleton horse": 1.319, "zombie horse": 1.319, "camel": 2.0,
+            "camel husk": 2.0, "llama": 1.37, "trader llama": 1.37, "pig": 0.869, "strider": 1.7}
+_P2_SIZE = {"horse": (1.4, 1.6), "donkey": (1.4, 1.5), "mule": (1.4, 1.6), "skeleton horse": (1.4, 1.6),
+            "zombie horse": (1.4, 1.6), "llama": (0.9, 1.9), "trader llama": (0.9, 1.9), "pig": (0.9, 0.9),
+            "strider": (0.9, 1.7), "camel": (1.7, 2.4), "camel husk": (1.7, 2.4), "cat": (0.6, 0.7),
+            "wolf": (0.6, 0.85), "fox": (0.6, 0.7), "parrot": (0.5, 0.9), "goat": (0.9, 1.3), "frog": (0.5, 0.5),
+            "turtle": (1.2, 0.4), "axolotl": (0.75, 0.42), "bat": (0.5, 0.9), "tropical": (0.5, 0.4),
+            "panda": (1.3, 1.25), "baby panda": (0.7, 0.7), "sniffer": (1.9, 1.75), "baby sniffer": (1.0, 0.9),
+            "allay": (0.35, 0.6), "copper golem": (0.5, 0.98), "snow golem": (0.7, 1.9)}
+_P2 = {
+    "saddle1": ["horse", "horse", "horse", "horse", "horse", "zombie horse"],
+    "saddle2": ["donkey", "mule", "llama", "llama", "trader llama", "skeleton horse"],
+    "saddle3": ["pig", "strider", "camel", "horse", "horse", "donkey"],
+    "rider1": ["horse+", "camel+", "llama+", "pig+", "strider+", "donkey+"],
+    "rider2": ["horse+", "horse+", "camel+", "llama+", "pig+", "strider+"],
+    "rider3": ["donkey+", "mule+", "skeleton horse+", "zombie horse+", "trader llama+", "camel husk+"],
+    "amph2": ["frog", "frog", "frog", "goat", "turtle", "goat"],
+    "axo": ["axolotl"] * 5 + ["bat"],
+    "trop": ["tropical"] * 6,
+    "panda1": ["panda"] * 6,
+    "panda2": ["panda", "panda", "baby panda", "sniffer", "baby sniffer", "allay"],
+    "pose": ["cat", "wolf", "fox", "fox", "camel", "parrot"],
+    "golem": ["copper golem"] * 4 + ["snow golem"] * 2,
+}
+
+
+def _p2_boxes(group, view):
+    cam_y, pitch = 4.0, 10.0
+    sin_p, cos_p = math.sin(math.radians(pitch)), math.cos(math.radians(pitch))
+    focal = 240 / math.tan(math.radians(35))
+    eye = cam_y + 1.62
+    boxes = {}
+    for i, label in enumerate(_P2[group]):
+        rider = label.endswith("+")
+        name = label.rstrip("+")
+        width, height = _P2_SIZE[name]
+        if rider:
+            height = max(height, _P2_SEAT[name] + 1.3)
+        x = 5.2 - 2.6 * i  # yaw 0 faces +z, so screen right is -x
+        pts = []
+        for dx in (-width / 2, width / 2):
+            for y in (4.0, 4.0 + height):
+                for dz in (-width / 2, width / 2):
+                    rel_z = 7.0 + dz
+                    rel_y = y - eye
+                    depth = rel_z * cos_p - rel_y * sin_p
+                    up = rel_y * cos_p + rel_z * sin_p
+                    pts.append((427 + focal * (x + dx) / depth, 240 - focal * up / depth))
+        x0 = max(0, int(min(p[0] for p in pts)) - 6)
+        x1 = min(854, int(max(p[0] for p in pts)) + 6)
+        y0 = max(0, int(min(p[1] for p in pts)) - 6)
+        y1 = min(480, int(max(p[1] for p in pts)) + 6)
+        if x1 > x0 and y1 > y0:
+            boxes[f"{i + 1} {name}{' rider' if rider else ''}"] = (x0, y0, x1 - x0, y1 - y0)
+    boxes["stone baseline"] = (0, 400, 100, 40)
+    return boxes
+
+
+for _g in _P2:
+    for _v in ("front", "side"):
+        ENTITY_BOXES[f"p2_{_g}_{_v}-a"] = _p2_boxes(_g, _v)
+
+# Passive close-ups (scenarios/1.21.11-shots-passive3, written by tools/gen_passive3.py): one mob in the middle of the
+# frame, front / side / back. The box is the projected hitbox plus a margin of 14 px.
+_P3 = ROOT / "crates/mako-difftest/scenarios/1.21.11-shots-passive3"
+if _P3.exists():
+    import importlib.util as _ilu
+    _spec = _ilu.spec_from_file_location("gen_passive3", ROOT / "tools/gen_passive3.py")
+    _gen = _ilu.module_from_spec(_spec)
+    _spec.loader.exec_module(_gen)
+    for _group, _mobs in _gen.GROUPS.items():
+        _water = _group in _gen.WATER
+        _sin, _cos = math.sin(math.radians(0.0 if _water else 10.0)), math.cos(math.radians(0.0 if _water else 10.0))
+        _focal = 240 / math.tan(math.radians(35))
+        for _key, (_t, _n, _z, _w, _wd, _ht) in _mobs.items():
+            _y0 = 5.0 if _water else 4.0
+            _pts = []
+            for _dx in (-_wd / 2, _wd / 2):
+                for _y in (_y0, _y0 + _ht):
+                    for _dz in (-_wd / 2, _wd / 2):
+                        _rz, _ry = _z - 0.5 + _dz, _y - 5.62
+                        _d = _rz * _cos - _ry * _sin
+                        _u = _ry * _cos + _rz * _sin
+                        _pts.append((427 + _focal * _dx / _d, 240 - _focal * _u / _d))
+            _bx = (max(0, int(min(p[0] for p in _pts)) - 14), max(0, int(min(p[1] for p in _pts)) - 14))
+            _ex = (min(854, int(max(p[0] for p in _pts)) + 14), min(480, int(max(p[1] for p in _pts)) + 14))
+            for _view in ("front", "side", "back"):
+                ENTITY_BOXES[f"p3_{_group}-{_key}_{_view}"] = {
+                    "mob": (_bx[0], _bx[1], _ex[0] - _bx[0], _ex[1] - _bx[1]),
+                    "stone baseline": (0, 400, 100, 40) if not _water else (0, 400, 100, 40),
+                    "sky baseline": (0, 0, 100, 60)}
+
 # Hostile mob close-ups (scenarios/1.21.11-shots-mobs-hostile): one mob in the middle of the frame, front, side and
 # back. The mob box is the middle of the frame above the hand; the baselines are empty stone and empty sky.
 _HOSTILE = ROOT / "crates/mako-difftest/scenarios/1.21.11-shots-mobs-hostile"
@@ -483,7 +596,13 @@ FOCUS.update({
     "lm13_pick-lm13_pick": ["loom patterns", "loom banner", "loom inputs", "chest baseline"],
     "lm14_pattern_item-lm14_pattern_item": ["loom patterns", "loom banner", "loom inputs", "chest baseline"],
     "fb10_furnace_closed-fb10_furnace_closed": ["furnace panel", "chest baseline"],
-    "fb11_furnace_open-fb11_furnace_open": ["furnace panel", "chest baseline"],
+    "fb11_furnace_open-fb11_furnace_open": ["furnace book", "furnace book grid", "furnace panel", "chest baseline"],
+    "fb12_blast_open-fb12_blast_open": ["furnace book", "furnace book grid", "furnace panel", "chest baseline"],
+    "fb13_smoker_open-fb13_smoker_open": ["furnace book", "furnace book grid", "furnace panel", "chest baseline"],
+    "map_tooltip_unlocked-tip": ["chest panel", "map tooltip", "chest baseline"],
+    "map_tooltip_unlocked_scale2-tip": ["chest panel", "map tooltip", "chest baseline"],
+    "sm10_netherite_chest-sm10_netherite_chest": ["smithing stand", "furnace panel", "chest baseline"],
+    "sm11_trim-sm11_trim": ["smithing stand", "furnace panel", "chest baseline"],
     "map_tooltip-tip": ["chest panel", "map tooltip", "chest baseline"],
     "t01_tip_ok-shot": ["enchant tooltip", "enchant offers", "enchant tooltip baseline"],
     "t02_tip_xp-shot": ["enchant tooltip", "enchant offers", "enchant tooltip baseline"],

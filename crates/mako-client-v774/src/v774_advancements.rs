@@ -63,8 +63,21 @@ const LINE_H: f32 = 9.0;
 /// Where the hover box sits relative to its node, and the description box under the title bar.
 const HOVER_DX: f32 = -3.0;
 const HOVER_DY: f32 = 0.0;
+/// A flipped box ends 26 px right of its node's left edge, as in the real frames.
+const HOVER_FLIP_DX: f32 = 26.0;
+/// What the drawn sprite adds to the measured dark body of a box.
+const BODY_TO_BOX: f32 = 3.0;
 const DESC_DY: f32 = 18.0;
 const DESC_PAD: f32 = 12.5;
+/// Where a title and a description wrap, in GUI pixels (a title of 150 wraps before another 28;
+/// description lines of 117 stay whole and the next word does not fit, real frames of run 50515134089).
+const TITLE_WRAP: f32 = 163.0;
+const DESC_WRAP: f32 = 125.0;
+/// The narrowest hover box body, and what the box adds to its text (measured in runs
+/// 50515134089 and 50517608555).
+const BOX_MIN: f32 = 113.0;
+const TITLE_PAD: f32 = 33.0;
+const DESC_PADDING: f32 = 4.0;
 const TEXT_SIZE: f32 = 8.0;
 const TAB_W: f32 = 28.0;
 const TAB_H: f32 = 32.0;
@@ -121,7 +134,11 @@ struct Toast {
 
 struct Hover {
     node: usize,
-    lines: Vec<Vec<FlatSpan>>,
+    /// The title, wrapped; the description, wrapped; the `done/all` text of a node with more than
+    /// one criterion.
+    title: Vec<Vec<FlatSpan>>,
+    desc: Vec<Vec<FlatSpan>>,
+    progress: Option<String>,
 }
 
 #[derive(Default)]
@@ -615,10 +632,7 @@ impl Advancements {
         );
         if let Some(i) = self.hover_node {
             if self.hover.as_ref().map(|h| h.node) != Some(i) {
-                self.hover = Some(Hover {
-                    node: i,
-                    lines: self.tooltip(ui, i),
-                });
+                self.hover = Some(self.tooltip(ui, i));
             }
             self.draw_hover(ui, textures, i, area, root.unwrap_or(0));
         } else {
@@ -789,19 +803,36 @@ impl Advancements {
             (area.x + origin.0 + self.scroll.0 + d.x * GRID_X).floor(),
             (area.y + origin.1 + self.scroll.1 + d.y * GRID_Y).floor(),
         );
-        let title_w = spans_width(ui, &d.title);
-        let desc_w = hover
-            .lines
+        let title_w = hover
+            .title
             .iter()
-            .skip(1)
             .map(|l| spans_width(ui, l))
             .fold(0.0f32, f32::max);
-        let width = (title_w + 31.0 + 5.0)
-            .max(desc_w + 7.0)
-            .max(NODE + 4.0)
-            .ceil();
-        let rows = hover.lines.len().saturating_sub(1).max(1) as f32;
-        let x = (nx + HOVER_DX).min(ui.size().0 - width);
+        let desc_w = hover
+            .desc
+            .iter()
+            .map(|l| spans_width(ui, l))
+            .fold(0.0f32, f32::max);
+        let progress_w = hover
+            .progress
+            .as_ref()
+            .map_or(0.0, |text| ui.text_width(text, TEXT_SIZE, Weight::Regular));
+        // A node with a progress text is wider by twice the text less 10 (0/2: 26, 0/10: 38,
+        // measured).
+        let mut body = BOX_MIN.max(title_w + TITLE_PAD).max(desc_w + DESC_PADDING);
+        if hover.progress.is_some() {
+            body += 2.0 * progress_w - 10.0;
+        }
+        let width = (body + BODY_TO_BOX).ceil();
+        let extra = (hover.title.len().max(1) - 1) as f32 * LINE_H;
+        let up = (extra / 2.0).floor();
+        let rows = hover.desc.len().max(1) as f32;
+        // Past the right edge of the window the box opens to the left of the node.
+        let mut x = nx + HOVER_DX;
+        let flip = x + width + 26.0 >= ui.size().0;
+        if flip {
+            x = nx + HOVER_FLIP_DX - width;
+        }
         let y = ny + HOVER_DY;
         let (title_box, desc_box) = (
             if n.done() {
@@ -811,11 +842,12 @@ impl Advancements {
             },
             Sprite::AdvTitleBox,
         );
+        let desc_y = y + DESC_DY + (extra - up);
         if let Some(src) = textures.sprite(desc_box) {
-            nine_slice(ui, src, (x, y + DESC_DY, width, rows * LINE_H + DESC_PAD));
+            nine_slice(ui, src, (x, desc_y, width, rows * LINE_H + DESC_PAD));
         }
         if let Some(src) = textures.sprite(title_box) {
-            nine_slice(ui, src, (x, y, width, NODE));
+            nine_slice(ui, src, (x, y - up, width, NODE + extra));
         }
         let frame = Self::frame_sprite(d.frame, n.done());
         if let Some(src) = textures.sprite(frame) {
@@ -824,28 +856,30 @@ impl Advancements {
         if let Some(icon) = d.icon {
             draw_item(ui, nx + 5.0, ny + 5.0, icon);
         }
-        for (i, line) in hover.lines.iter().enumerate() {
-            if i == 0 {
-                let mut tx = x + 32.0;
-                for span in line {
-                    tx += shadow_span(ui, tx, y + 9.0, span, 0xffffff);
-                }
+        let text_x = if flip { x + 5.0 } else { x + 32.0 };
+        for (row, line) in hover.title.iter().enumerate() {
+            let mut tx = text_x;
+            for span in line {
+                tx += shadow_span(ui, tx, y + 9.0 - up + row as f32 * LINE_H, span, 0xffffff);
+            }
+        }
+        if let Some(text) = &hover.progress {
+            let tx = if flip {
+                nx + HOVER_FLIP_DX - 5.0 - progress_w - 26.0
             } else {
-                let mut tx = x + 5.0;
-                for span in line {
-                    let color = if span.color == 0xffffff {
-                        Self::frame_color(d.frame)
-                    } else {
-                        span.color
-                    };
-                    tx += shadow_span(
-                        ui,
-                        tx,
-                        y + DESC_DY + 8.0 + (i - 1) as f32 * LINE_H,
-                        span,
-                        color,
-                    );
-                }
+                x + width - 5.0 - progress_w
+            };
+            shadowed(ui, tx, y + 9.0 - up, text, 0xffffff);
+        }
+        for (row, line) in hover.desc.iter().enumerate() {
+            let mut tx = x + 5.0;
+            for span in line {
+                let color = if span.color == 0xffffff {
+                    Self::frame_color(d.frame)
+                } else {
+                    span.color
+                };
+                tx += shadow_span(ui, tx, desc_y + 8.0 + row as f32 * LINE_H, span, color);
             }
         }
     }
@@ -861,24 +895,22 @@ impl Advancements {
         false
     }
 
-    fn tooltip(&self, ui: &mut Ui, i: usize) -> Vec<Vec<FlatSpan>> {
+    fn tooltip(&self, ui: &mut Ui, i: usize) -> Hover {
         let node = &self.nodes[i];
-        let Some(d) = &node.display else {
-            return Vec::new();
+        let (title, desc) = match &node.display {
+            Some(d) => (
+                wrap_spans(ui, &d.title, TITLE_WRAP),
+                wrap_spans(ui, &d.description, DESC_WRAP),
+            ),
+            None => (Vec::new(), Vec::new()),
         };
-        let mut lines = vec![d.title.clone()];
-        lines.extend(wrap_spans(ui, &d.description, 160.0));
         let (done, all) = node.counts();
-        if all > 1 {
-            lines.push(vec![FlatSpan {
-                text: format!("{done}/{all}"),
-                color: 0xaaaaaa,
-                bold: false,
-                marks: 0,
-                events: None,
-            }]);
+        Hover {
+            node: i,
+            title,
+            desc,
+            progress: (all > 1).then(|| format!("{done}/{all}")),
         }
-        lines
     }
 }
 

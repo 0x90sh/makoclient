@@ -7,6 +7,7 @@ mod dropped;
 mod hanging;
 mod passive;
 mod projectiles;
+pub(super) mod vehicles;
 
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -522,6 +523,13 @@ pub fn glint_slot() -> u16 {
 /// The texture cell of the round ground shadow, after the glint.
 pub fn shadow_slot() -> u16 {
     glint_slot() + 1
+}
+
+/// The top left cell of the dragon head's 256 by 256 texture: a block of 2 by 2 cells in the last
+/// two rows of the sheet (cells 366, 367, 382 and 383), clear of everything else (test
+/// `the_dragon_cells_are_free`).
+pub fn dragon_slot() -> u16 {
+    SHEET_SLOTS - 2 * 16 + 14
 }
 
 const SHADOW_SIZE: u32 = 16;
@@ -1387,7 +1395,7 @@ impl EntitiesV774Client {
             let passive = if is_item {
                 None
             } else {
-                mako_render::v774::passive_model(name)
+                passive::model_of(name)
             };
             let model = if passive.is_some() {
                 None
@@ -1656,6 +1664,7 @@ impl EntitiesV774Client {
             swing_off_hand: pose.swing_off_hand,
             on_ground: entity.on_ground,
             sneaking,
+            riding: self.passive.mount_of(entity.id).is_some(),
             swim: if humanoid { pose.swim } else { 0.0 },
             swimming,
             swim_in_water,
