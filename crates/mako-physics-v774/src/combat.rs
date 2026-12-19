@@ -557,8 +557,21 @@ pub const ITEM_USES_BABY: &[(&str, &str, EntityUse)] = &[
     ("zombie", "name_tag", P),
 ];
 
-/// The same for a tamed horse, donkey or llama (run 50518267440).
+/// The same for a tamed horse, donkey or llama (run 50518267440) and an owned wolf, cat or
+/// parrot (run 50531174198).
 pub const ITEM_USES_TAMED: &[(&str, &str, EntityUse)] = &[
+    ("wolf", "bone", P),
+    ("wolf", "beef", CN),
+    ("wolf", "lead", CN),
+    ("wolf", "cod", CN),
+    ("wolf", "white_dye", P),
+    ("cat", "cod", CS),
+    ("cat", "bone", P),
+    ("cat", "lead", CN),
+    ("cat", "white_dye", P),
+    ("parrot", "cookie", CS),
+    ("parrot", "white_dye", P),
+    ("parrot", "lead", CN),
     ("donkey", "chest", CS),
     ("horse", "golden_apple", CN),
     ("horse", "lead", CN),
@@ -576,6 +589,14 @@ pub fn entity_use_item(name: &str) -> Option<&'static str> {
         .chain(ITEM_USES_TAMED)
         .map(|(_, item, _)| *item)
         .find(|item| *item == short)
+}
+
+/// The bit of entity data index 17 that says "tame".
+fn tame_bit(name: &str) -> i8 {
+    match name.strip_prefix("minecraft:").unwrap_or(name) {
+        "wolf" | "cat" | "parrot" => 0x04,
+        _ => 0x02,
+    }
 }
 
 impl EntityUseState {
@@ -598,9 +619,11 @@ impl EntityUseState {
                 entity.metadata.get(&9),
                 Some(EntityDataValue::ItemStack(stack)) if !stack.is_empty()
             ),
+            // Horses keep "tame" in bit 0x02 of index 17; wolves, cats and parrots in 0x04.
             tamed: matches!(
                 entity.metadata.get(&17),
-                Some(EntityDataValue::Byte(flags)) if flags & 0x02 != 0
+                Some(EntityDataValue::Byte(flags))
+                    if flags & tame_bit(name) != 0
             ),
             baby: baby_metadata(name, entity),
             occupied: !entity.passengers.is_empty(),

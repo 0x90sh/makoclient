@@ -64,5 +64,6 @@
    ]
   }
  ],
- "all_packets": true
+ "all_packets": true,
+ "entity_state": true
 }
