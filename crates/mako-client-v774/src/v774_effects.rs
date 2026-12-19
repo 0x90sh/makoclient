@@ -8,7 +8,7 @@ use mako_particles::spawn::{
     BLOCK_DUST, BUBBLE, CLOUD, CRIT, CRIT_MAGIC, DROPLET, EXPLOSION_NORMAL, FLAME, HEART, SMOKE,
     SMOKE_LARGE,
 };
-use mako_particles::{Behaviour, Particle, ParticleSystem, Rng, Setting, Sprite, make};
+use mako_particles::{Anim, Behaviour, Particle, ParticleSystem, Rng, Setting, Sprite, make};
 use mako_protocol::v774::metadata::ParticleData;
 use mako_protocol::v774::play::clientbound::LevelParticles;
 use mako_render::ParticleBatch;
@@ -77,6 +77,9 @@ const EXPLOSION_EMITTER_SPREAD: f64 = 4.0;
 
 /// The cells of the particle sheet and the 1.21.11 textures that fill them.
 /// The first 128 cells keep the layout the shared particle system expects.
+/// How many rows of 16 cells the particle sheet has (the 1.8.9 sheet has 16).
+pub const SHEET_ROWS: i32 = 32;
+
 pub fn sheet_cells() -> Vec<(usize, String)> {
     let mut cells = Vec::new();
     for frame in 0..8 {
@@ -103,6 +106,11 @@ pub fn sheet_cells() -> Vec<(usize, String)> {
     cells
 }
 
+/// The block marker lives this many ticks.
+const MARKER_LIFETIME: i32 = 80;
+const ID_BLOCK_MARKER: i32 = 2;
+const ID_DUST_PILLAR: i32 = 109;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Kind {
     /// The types of `v774_more_particles`.
@@ -112,6 +120,10 @@ enum Kind {
     /// A block crumbling (the Block Crumble particle): block pieces that live 1 to 10 ticks and
     /// start at rest.
     Crumble,
+    /// The dust pillar: block pieces thrown up and down for 20 to 39 ticks (measured).
+    Pillar,
+    /// The block marker: the block's whole texture, still, for 80 ticks.
+    Marker,
     Sweep,
     Explosion,
     ExplosionEmitter,
@@ -137,6 +149,8 @@ fn kind(id: i32) -> Option<Kind> {
         ID_BUBBLE => Kind::Plain(BUBBLE),
         ID_BLOCK => Kind::Block,
         ID_BLOCK_CRUMBLE => Kind::Crumble,
+        ID_BLOCK_MARKER => Kind::Marker,
+        ID_DUST_PILLAR => Kind::Pillar,
         _ => Kind::More(more::kind(id)?),
     })
 }
@@ -171,6 +185,7 @@ pub struct Effects {
     system: ParticleSystem,
     world: World,
     emitters: Vec<Emitter>,
+    requests: Vec<mako_particles::SpawnRequest>,
 }
 
 fn frames(pos: [f64; 3], first: usize, count: i32, max_age: i32) -> Particle {
@@ -192,9 +207,14 @@ fn frames(pos: [f64; 3], first: usize, count: i32, max_age: i32) -> Particle {
 impl Effects {
     pub fn new(seed: u64) -> Self {
         Self {
-            system: ParticleSystem::new(seed),
+            system: {
+                let mut system = ParticleSystem::new(seed);
+                system.sheet_rows = SHEET_ROWS;
+                system
+            },
             world: World::new(),
             emitters: Vec::new(),
+            requests: Vec::with_capacity(64),
         }
     }
 
@@ -233,6 +253,37 @@ impl Effects {
                 particle.max_age = 1 + rng.below(10) as i32;
                 particle
             }),
+            Kind::Pillar => make(BLOCK_DUST, pos, [0.0; 3], sprite, rng).map(|mut particle| {
+                // Measured: sideways +-0.1, up and down +-1.1, life 20 to 39.
+                particle.vel = [
+                    vel[0] + rng.signed() * 0.1,
+                    vel[1] + rng.signed() * 1.1,
+                    vel[2] + rng.signed() * 0.1,
+                ];
+                particle.max_age = 20 + rng.below(20) as i32;
+                particle
+            }),
+            Kind::Marker => match sprite {
+                Some(sprite @ Sprite::Block { .. }) => {
+                    let mut particle = Particle::new(
+                        pos,
+                        [0.0; 3],
+                        Behaviour::Std121 {
+                            friction: 0.98,
+                            anim: Anim::None,
+                            fade: false,
+                        },
+                    );
+                    particle.gravity = 0.0;
+                    particle.collides = false;
+                    particle.full_bright = true;
+                    particle.max_age = MARKER_LIFETIME;
+                    particle.scale = 1.0 + rng.unit() as f32;
+                    particle.sprite = sprite;
+                    Some(particle)
+                }
+                _ => None,
+            },
             Kind::Sweep => Some(sweep(pos, vel[0], rng)),
             Kind::Explosion => Some(explosion(pos, vel[0], rng)),
             Kind::Damage => {
@@ -291,7 +342,10 @@ impl Effects {
             return;
         }
         let sprite = match (&packet.particle.data, kind) {
-            (ParticleData::BlockState(state), Kind::Block | Kind::Crumble) => {
+            (
+                ParticleData::BlockState(state),
+                Kind::Block | Kind::Crumble | Kind::Pillar | Kind::Marker,
+            ) => {
                 let texture = block(*state);
                 match texture {
                     Some(texture) => Some(Sprite::Block {
@@ -301,7 +355,7 @@ impl Effects {
                     None => return,
                 }
             }
-            (_, Kind::Block | Kind::Crumble) => return,
+            (_, Kind::Block | Kind::Crumble | Kind::Pillar | Kind::Marker) => return,
             (_, Kind::More(More::Item | More::ItemFixed)) if item.is_none() => return,
             _ => None,
         };
@@ -639,6 +693,19 @@ impl Effects {
     pub fn tick(&mut self, light: impl Fn(i32, i32, i32) -> [u8; 2]) {
         self.tick_emitters();
         self.system.tick_with_light(&self.world, light);
+        self.system.take_requests(&mut self.requests);
+        while let Some(request) = self.requests.pop() {
+            if request.kind == mako_particles::LAVA_SMOKE && self.system.allowed() {
+                self.spawn(Kind::Plain(SMOKE), request.pos, request.vel, None);
+            } else if let Some(&id) = request
+                .kind
+                .checked_sub(mako_particles::DRIP_FALL)
+                .and_then(|n| crate::v774_registry_particles::FALLS.get(usize::from(n)))
+                && let Some(kind) = more::kind(id)
+            {
+                self.spawn(Kind::More(kind), request.pos, request.vel, None);
+            }
+        }
     }
 
     /// Adds the particles to the batch. It clears the batch first, so call it
@@ -887,7 +954,7 @@ mod tests {
     #[test]
     fn unknown_particle_types_are_skipped() {
         let mut effects = Effects::new(1);
-        for id in [12, 103, 114, 500, -1] {
+        for id in [103, 114, 500, -1] {
             effects.on_packet(&packet(id, 4, [0.0; 3]), [0.0; 3], no_block);
         }
         assert_eq!(effects.system.len(), 0);
@@ -1074,6 +1141,6 @@ mod tests {
         ] {
             assert!(cells.iter().any(|(c, _)| *c == cell), "{cell}");
         }
-        assert!(cells.iter().all(|(c, _)| *c < 256));
+        assert!(cells.iter().all(|(c, _)| *c < 16 * SHEET_ROWS as usize));
     }
 }

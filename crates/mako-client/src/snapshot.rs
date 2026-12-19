@@ -3678,7 +3678,7 @@ pub fn run(path: &Path, width: u32, height: u32, scene: &Scene) -> Result<()> {
         camera.yaw -= 0.9;
         camera.pitch = -0.45;
         for _ in 0..ticks {
-            renderer.advance_block_animations(1.0 / mako_render::daylight::TICKS_PER_SECOND);
+            renderer.advance_block_animations(1.0 / mako_render::daylight::TICKS_PER_SECOND, true);
         }
     }
     if scene.name == Some("particles") {

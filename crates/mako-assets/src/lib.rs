@@ -951,9 +951,15 @@ impl VersionJar {
     /// (`textures/particle/<name>.png`), each scaled to its cell. A missing
     /// texture leaves its cell empty.
     pub fn particle_sprite_sheet(&mut self, cells: &[(usize, String)]) -> Image {
+        self.particle_sprite_sheet_rows(cells, 16)
+    }
+
+    /// Like `particle_sprite_sheet` for a sheet `rows` cells tall (16 wide).
+    pub fn particle_sprite_sheet_rows(&mut self, cells: &[(usize, String)], rows: usize) -> Image {
         const CELL: usize = 32;
         const SIDE: usize = CELL * 16;
-        let mut rgba = vec![0u8; SIDE * SIDE * 4];
+        let height_px = CELL * rows;
+        let mut rgba = vec![0u8; SIDE * height_px * 4];
         for (cell, name) in cells {
             let Ok(bytes) = self.read(&format!("assets/minecraft/textures/particle/{name}.png"))
             else {
@@ -963,7 +969,7 @@ impl VersionJar {
                 continue;
             };
             let (width, height) = (image.width as usize, image.height as usize);
-            if *cell >= 256 || image.rgba.len() != width * height * 4 {
+            if *cell >= 16 * rows || image.rgba.len() != width * height * 4 {
                 continue;
             }
             let (left, top) = (cell % 16 * CELL, cell / 16 * CELL);
@@ -977,7 +983,7 @@ impl VersionJar {
         }
         Image {
             width: SIDE as u32,
-            height: SIDE as u32,
+            height: height_px as u32,
             rgba,
         }
     }
