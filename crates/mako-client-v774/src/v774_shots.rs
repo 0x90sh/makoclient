@@ -65,6 +65,9 @@ const MENU_ARMOUR: [i16; 4] = [8, 7, 6, 5];
 const MENU_HOTBAR: i16 = 36;
 const OFFHAND_MENU: i16 = 45;
 const COLOUR_RESET: i32 = 21;
+/// The entity data index of a player's displayed skin parts.
+const PLAYER_SKIN_PARTS: u8 = 16;
+
 /// Noon, the time the oracle's world is fixed at.
 const NOON: i64 = 6000;
 /// Our void world spawns the player at y -60; the oracle's platform top is at y 4.
@@ -74,6 +77,33 @@ const TELEPORT_ID: i32 = 9000;
 const MIN_Y: i32 = -64;
 const SECTIONS: usize = 24;
 const BIOME_CELLS: usize = 64;
+
+/// The picture of the oracle's `palette` map: every colour code from 0 to 247 in 8 x 8 pixel
+/// cells, left to right and top to bottom (`createMap` in the oracle's `Oracle.java`).
+pub fn palette_colours() -> Vec<u8> {
+    (0..128 * 128)
+        .map(|i| {
+            let (x, y) = (i % 128, i / 128);
+            (((y / 8) * 16 + x / 8) % 248) as u8
+        })
+        .collect()
+}
+
+fn palette_map(id: i32, scale: i8) -> play_cb::MapItemData {
+    play_cb::MapItemData {
+        map_id: id,
+        scale,
+        locked: true,
+        icons: Some(Vec::new()),
+        patch: Some(play_cb::MapPatch {
+            columns: 128,
+            rows: 128,
+            x: 0,
+            y: 0,
+            colors: palette_colours(),
+        }),
+    }
+}
 
 /// What the game hands the harness each frame.
 pub struct FrameContext<'a> {
@@ -234,6 +264,10 @@ pub struct Shots {
     /// The scenario's off hand item.
     offhand: Option<String>,
     inventory: Vec<(usize, String, i32)>,
+    /// `maps`: the maps the oracle created (id, scale), each with the palette picture.
+    maps: Vec<(i32, i8)>,
+    /// Hotbar slots that hold a filled map, with the map id (`map_id` of a hotbar entry).
+    hotbar_maps: Vec<(usize, i32)>,
     creative: bool,
     /// `harness_hardcore`: the oracle ran this scenario in a hardcore world.
     hardcore: bool,
@@ -314,6 +348,9 @@ struct Fake {
     skin: Option<String>,
     slim: bool,
     hat: bool,
+    /// The skin parts the real server's player has from the start (all shown with `hat`): the
+    /// cape layer decides whether Dinnerbone and Grumm are drawn upside down.
+    parts: i8,
     listed: bool,
     latency: i32,
     list_order: i32,
@@ -729,6 +766,28 @@ impl Shots {
             hotbar: items("hotbar"),
             offhand: json["offhand"]["item"].as_str().map(str::to_string),
             inventory: items("inventory"),
+            maps: json["maps"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|m| {
+                    Some((
+                        i32::try_from(m["id"].as_i64()?).ok()?,
+                        m["scale"].as_i64().unwrap_or(0) as i8,
+                    ))
+                })
+                .collect(),
+            hotbar_maps: json["hotbar"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|e| {
+                    Some((
+                        usize::try_from(e["slot"].as_u64()?).ok()?,
+                        i32::try_from(e["map_id"].as_i64()?).ok()?,
+                    ))
+                })
+                .collect(),
             creative: json["creative"].as_bool().unwrap_or(false),
             hardcore: json["harness_hardcore"].as_bool().unwrap_or(false),
             recipes: json["harness_recipes"].as_bool().unwrap_or(false),
@@ -1359,8 +1418,15 @@ impl Shots {
                 )));
             }
         }
+        // The maps the oracle created before the scenario: the palette picture, locked.
+        for (id, scale) in &self.maps {
+            out.push(PlayEvent::MapItemData(Box::new(palette_map(*id, *scale))));
+        }
         for (slot, item, count) in &self.hotbar {
-            if let Some(stack) = Self::item_slot(items, item, *count) {
+            if let Some(mut stack) = Self::item_slot(items, item, *count) {
+                if let Some((_, id)) = self.hotbar_maps.iter().find(|(s, _)| s == slot) {
+                    stack.added.push(DataComponent::MapId(*id));
+                }
                 out.push(PlayEvent::ContainerSetSlot(Box::new(
                     slot_cb::ContainerSetSlot {
                         container_id: 0,
@@ -2116,7 +2182,18 @@ impl Shots {
                     .copied()
                     .context("no player entity type")?;
                 let mut next = self.next_entity_id;
+                // A real server stops tracking a player that leaves its view distance (10 chunks by
+                // default): the client then removes the entity while the tab list keeps the entry.
+                let out_of_range = position[0].hypot(position[2]) > 160.0;
                 for fake in self.fakes.iter_mut().filter(|f| fake_selected(f, target)) {
+                    if out_of_range {
+                        if let Some(entity_id) = fake.entity.take() {
+                            out.push(PlayEvent::RemoveEntities(entity_cb::RemoveEntities {
+                                entity_ids: vec![entity_id],
+                            }));
+                        }
+                        continue;
+                    }
                     match fake.entity {
                         Some(entity_id) => {
                             out.push(PlayEvent::TeleportEntity(entity_cb::TeleportEntity {
@@ -2148,6 +2225,15 @@ impl Shots {
                                 head_yaw: angle(yaw),
                                 data: 0,
                             })));
+                            if fake.parts != 0 {
+                                out.push(PlayEvent::SetEntityData(meta_cb::SetEntityData {
+                                    entity_id,
+                                    entries: vec![EntityDataEntry {
+                                        index: PLAYER_SKIN_PARTS,
+                                        value: EntityDataValue::Byte(fake.parts),
+                                    }],
+                                }));
+                            }
                         }
                     }
                 }
@@ -2481,7 +2567,16 @@ impl Shots {
                 {
                     let from = at + 10;
                     let name = line[from..].split('"').next().unwrap_or("");
-                    if let Some(slot) = Self::item_slot(items, name, 1) {
+                    if let Some(mut slot) = Self::item_slot(items, name, 1) {
+                        if let Some(at) = line.find("\"minecraft:map_id\":") {
+                            let id: i32 = line[at + 19..]
+                                .chars()
+                                .take_while(char::is_ascii_digit)
+                                .collect::<String>()
+                                .parse()
+                                .unwrap_or(0);
+                            slot.added.push(DataComponent::MapId(id));
+                        }
                         meta.push(EntityDataEntry {
                             index: 9,
                             value: EntityDataValue::ItemStack(Box::new(slot)),
@@ -2820,6 +2915,7 @@ impl Shots {
                     skin,
                     slim,
                     hat: flag("hat") == Some(true),
+                    parts: if flag("hat") == Some(true) { 0x7f } else { 0 },
                     listed: flag("listed") != Some(false),
                     latency: json["latency"].as_i64().unwrap_or(0) as i32,
                     list_order: json["list_order"].as_i64().unwrap_or(0) as i32,
@@ -3130,6 +3226,17 @@ impl Shots {
                             })
                         })
                         .map(|(_, uuid, _, _)| uuid_string(*uuid))
+                        .collect()
+                } else if word(3).starts_with("@a[") {
+                    // The fake players that carry the tag, by name (a player's team member is its name).
+                    let tag = word(3)
+                        .trim_start_matches("@a[tag=")
+                        .trim_end_matches(']')
+                        .to_string();
+                    self.fakes
+                        .iter()
+                        .filter(|fake| fake.tags.contains(&tag))
+                        .map(|fake| fake.name.clone())
                         .collect()
                 } else if word(3).is_empty() || word(3) == "@p" {
                     vec![self.player_name.clone()]
@@ -3545,6 +3652,24 @@ fn passive_meta(raw_type: &str, line: &str) -> Vec<EntityDataEntry> {
             if let Some(v) = nbt_number(line, "PuffState:") {
                 out.push(entry(17, EntityDataValue::Int(v)));
             }
+        }
+        "minecraft:panda" => {
+            const GENES: [&str; 7] = [
+                "normal",
+                "lazy",
+                "worried",
+                "playful",
+                "brown",
+                "weak",
+                "aggressive",
+            ];
+            let gene = |key: &str| {
+                nbt_text(line, key)
+                    .and_then(|n| GENES.iter().position(|g| *g == n))
+                    .unwrap_or(0) as i8
+            };
+            out.push(entry(20, EntityDataValue::Byte(gene("MainGene:"))));
+            out.push(entry(21, EntityDataValue::Byte(gene("HiddenGene:"))));
         }
         "minecraft:mooshroom" => {
             let brown = nbt_text(line, "Type:") == Some("brown");

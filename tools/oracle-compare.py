@@ -160,6 +160,39 @@ PLAYER_TAG_BOXES = {"Delta": (243, 108, 74, 36), "Gamma": (393, 138, 68, 40), "B
 for _m in ("a", "b", "c"):
     ENTITY_BOXES[f"player_nametags-{_m}"] = PLAYER_TAG_BOXES
 
+# Dinnerbone and Grumm (scenarios 21 and 25): players, a husk, a pig and an armour stand, and a sky baseline.
+UPSIDE_BOXES = {"Charlie": (110, 112, 160, 215), "Bravo": (296, 112, 90, 215), "Grumm": (456, 112, 120, 215),
+                "Dinnerbone": (620, 112, 150, 215), "husk": (255, 138, 70, 120), "pig": (402, 184, 50, 75),
+                "sky baseline": (330, 30, 160, 80)}
+for _m in ("a", "b"):
+    ENTITY_BOXES[f"dinnerbone-{_m}"] = UPSIDE_BOXES
+for _m in ("c", "d"):
+    ENTITY_BOXES[f"dinnerbone-{_m}"] = {"tab heads": (344, 38, 20, 94), "tab list": (344, 14, 164, 118),
+                                        "sky baseline": (0, 30, 160, 80)}
+ENTITY_BOXES["dinnerbone_nocape-a"] = {"Bravo": (100, 112, 150, 215), "Grumm": (380, 112, 100, 215),
+                                       "Dinnerbone": (530, 112, 150, 215), "sky baseline": (330, 30, 160, 80)}
+ENTITY_BOXES["dinnerbone_nocape-b"] = {"tab list": (344, 14, 164, 118), "sky baseline": (0, 30, 160, 80)}
+# Name tags in the light (scenario 22): the tag text and the body below it, from the dark end to the glowstone.
+LIGHT_BOXES = {"Light04": (100, 126, 80, 170), "Light03": (315, 126, 80, 170), "Light02": (458, 126, 80, 170),
+               "Light01": (670, 126, 80, 170), "Light04 tag": (100, 126, 80, 22), "Light03 tag": (315, 126, 80, 22),
+               "Light02 tag": (458, 126, 80, 22), "Light01 tag": (670, 126, 80, 22)}
+ENTITY_BOXES["tag_light-a"] = LIGHT_BOXES
+# Name tags at night (scenario 23): Gamma, Beta, Alpha from left to right.
+NIGHT_BOXES = {"Gamma": (160, 126, 110, 170), "Beta": (380, 126, 110, 170), "Alpha": (590, 126, 110, 170),
+               "Gamma tag": (160, 126, 110, 22), "Beta tag": (380, 126, 110, 22), "Alpha tag": (590, 126, 110, 22),
+               "sky baseline": (330, 20, 160, 80), "ground": (0, 330, 854, 60)}
+for _m in ("a", "b", "c"):
+    ENTITY_BOXES[f"tag_night-{_m}"] = NIGHT_BOXES
+# The 18 default skins on bodies (scenario 24): the two rows of nine.
+ENTITY_BOXES["default_skin_bodies-a"] = {"front row": (0, 190, 854, 150), "back row": (0, 140, 854, 90),
+                                         "sky baseline": (330, 20, 160, 80)}
+# The tab list with scores and hearts (scenario 20): the one column list (a, b) and the two column list (c to e).
+for _m in ("a", "b"):
+    ENTITY_BOXES[f"tab_scores-{_m}"] = {"scores list": (216, 16, 424, 312), "sky baseline": (0, 20, 200, 80)}
+for _m in ("c", "d", "e"):
+    ENTITY_BOXES[f"tab_scores-{_m}"] = {"hearts list": (92, 16, 670, 312), "left hearts": (216, 40, 180, 288),
+                                        "right hearts": (550, 40, 190, 270), "sky baseline": (0, 20, 90, 80)}
+
 # The objects scenario (15): dropped items, arrows, the frame row and the big painting.
 OBJECT_BOXES = {"oak logs x64": (150, 255, 85, 65), "diamond sword": (395, 255, 70, 65), "stone x5": (555, 255, 70, 65),
                 "diamond": (725, 255, 70, 65), "arrow left": (345, 200, 50, 40), "arrow right": (580, 200, 65, 40),
@@ -193,6 +226,16 @@ ENTITY_BOXES["hanging_chains-a"] = {
 ENTITY_BOXES["head_skins-a"] = {
     "plain player head": (90, 250, 110, 110), "skinned player heads": (230, 250, 250, 110),
     "piglin heads": (460, 250, 394, 110), "wall heads": (150, 120, 560, 100), "stone wall baseline": (0, 100, 100, 40)}
+
+# Maps (scenarios/1.21.11-map-shots): the palette map in three frames (turned 0, 1 and 2 quarter turns) and a glow
+# frame above, held with both hands looking at the horizon and 45 degrees down, held with the off hand busy, and
+# a bare stone wall baseline.
+ENTITY_BOXES["map_frames-frames"] = {
+    "map turned 1": (150, 175, 90, 88), "map plain": (385, 175, 84, 88), "map turned 2": (615, 175, 90, 88),
+    "map in glow frame": (383, 10, 88, 94), "all frames": (140, 5, 580, 265), "stone wall baseline": (0, 100, 100, 40)}
+ENTITY_BOXES["map_held-held"] = {"held map and arms": (240, 360, 400, 120)}
+ENTITY_BOXES["map_held_down-held"] = {"held map and arms": (200, 20, 460, 460), "map picture": (250, 50, 360, 355)}
+ENTITY_BOXES["map_held_offhand-held"] = {"one handed map": (600, 225, 254, 255), "right arm": (660, 410, 120, 70)}
 
 # Dragon heads with the jaw shut and open, a banner on each side, then the same frame 3 ticks later (38).
 for _m in "abcdefg":
