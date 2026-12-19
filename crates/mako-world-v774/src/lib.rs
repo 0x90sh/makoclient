@@ -1139,6 +1139,25 @@ mod tests {
     }
 
     #[test]
+    fn block_light_spreads_from_a_source_and_stops_at_solid_blocks() {
+        let mut world = World::new(Dimension::OVERWORLD);
+        world.load_chunk(&flat_chunk(0, 0)).unwrap();
+        // State 1 stands for a light source (level 14), state 2 for a wall.
+        assert!(world.set_block(3, 100, 4, 1));
+        assert!(world.set_block(5, 100, 4, 2));
+        let changed =
+            world.relight_block_box([3, 100, 4], [3, 100, 4], 4, &|state| state == 2, &|state| {
+                if state == 1 { 14 } else { 0 }
+            });
+        assert!(!changed.is_empty());
+        assert_eq!(world.block_light(3, 100, 4), Some(14));
+        assert_eq!(world.block_light(4, 100, 4), Some(13));
+        assert_eq!(world.block_light(3, 100, 8), Some(10));
+        assert_eq!(world.block_light(5, 100, 4), Some(0), "the wall");
+        assert_eq!(world.block_light(6, 100, 4), Some(11), "round the wall");
+    }
+
+    #[test]
     fn set_block_switches_storage_as_the_section_fills() {
         let mut world = World::new(Dimension::OVERWORLD);
         world.load_chunk(&flat_chunk(0, 0)).unwrap();

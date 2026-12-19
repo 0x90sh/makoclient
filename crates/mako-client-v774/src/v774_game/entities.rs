@@ -2156,6 +2156,68 @@ mod tests {
     }
 
     #[test]
+    fn night_dims_entities_against_full_daylight() {
+        let world = World::new(mako_world_v774::Dimension::OVERWORLD);
+        let mut client = EntitiesV774Client::default();
+        let mut lighting = mako_render::Lighting::FULL;
+        lighting.sky_rg = 1.0;
+        lighting.sky_b = 1.0;
+        client.set_lighting(lighting);
+        let day = client.brightness(&world, Vec3::new(0.0, 64.0, 0.0));
+        lighting.sun = 0.2;
+        client.set_lighting(lighting);
+        let night = client.brightness(&world, Vec3::new(0.0, 64.0, 0.0));
+        assert_eq!(day, 1.0);
+        assert!(night < 0.5, "{night}");
+    }
+
+    #[test]
+    fn block_light_tints_an_entity_warm_until_it_is_bright() {
+        let client = EntitiesV774Client::default();
+        let mut lighting = mako_render::Lighting::FULL;
+        lighting.sky_rg = 1.0;
+        lighting.sky_b = 1.0;
+        lighting.sun = 0.0;
+        let low = lighting.light(0, 6);
+        let high = lighting.light(0, 13);
+        assert!(low[2] / low[0] < 0.7, "{low:?}");
+        assert!(high[2] / high[0] > low[2] / low[0], "{high:?}");
+        let _ = client;
+    }
+
+    #[test]
+    fn warden_heart_beats_every_forty_ticks_and_fades_in_ten() {
+        let beat = HEART_BEAT_AGE;
+        assert!((glow_alpha(GlowKind::Heart, beat) - 1.0).abs() < 1e-5);
+        assert!((glow_alpha(GlowKind::Heart, beat + 5.0) - 0.5).abs() < 1e-5);
+        assert_eq!(glow_alpha(GlowKind::Heart, beat + 20.0), 0.0);
+        assert!((glow_alpha(GlowKind::Heart, beat + 40.0) - 1.0).abs() < 1e-4);
+        let a = glow_alpha(GlowKind::Spots(0), 12.0);
+        let b = glow_alpha(GlowKind::Spots(1), 12.0);
+        assert!(
+            (a + b - 1.0).abs() < 1e-5,
+            "the two spot layers swap places"
+        );
+    }
+
+    #[test]
+    fn glow_and_zombie_villager_cells_do_not_overlap_the_rest() {
+        let plan = texture_plan();
+        let mut slots: Vec<u16> = plan.iter().map(|(slot, _, _)| *slot).collect();
+        let total = slots.len();
+        slots.sort_unstable();
+        slots.dedup();
+        assert_eq!(slots.len(), total, "every texture has its own cell");
+        assert!(zombie_villager_start() > alex_slot());
+        assert!(skin_ring_start() > zombie_villager_level_slot(1, 1).unwrap());
+        assert!(mob_glow_slot(model_index_of("minecraft:warden"), 3).is_some());
+    }
+
+    fn model_index_of(name: &str) -> usize {
+        MOB_MODELS.iter().position(|m| m.name == name).unwrap()
+    }
+
+    #[test]
     fn brightness_uses_the_better_of_sky_and_block_light() {
         let world = World::new(mako_world_v774::Dimension::OVERWORLD);
         let client = EntitiesV774Client::default();

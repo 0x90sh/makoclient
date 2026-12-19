@@ -208,6 +208,15 @@ for _n in ("mobs_more", "mobs_dark"):
         "spider": (545, 225, 110, 60), "cave spider": (700, 250, 80, 40),
         "enderman head": (385, 95, 80, 50), "spider head": (575, 230, 50, 35), "stone baseline": (0, 300, 100, 60)}
 
+# Roofed scenes (mobs_dark_more: creaking, breeze, phantom and warden under a stone roof, harness_gamma 0.5) and the
+# layer scenes (scenarios/1.21.11-shots-mobs-layers): rows of five mobs with the sky behind and stone below.
+ENTITY_BOXES["mobs_dark_more-a"] = {
+    "creaking": (30, 90, 150, 190), "breeze": (210, 130, 150, 160), "phantom": (320, 200, 120, 50),
+    "warden": (500, 80, 220, 200), "stone baseline": (0, 300, 100, 60)}
+for _n in ("zv_layers_a", "zv_layers_b", "held_items_a", "held_items_b"):
+    ENTITY_BOXES[f"{_n}-t00"] = {"mob row": (0, 130, 854, 160), "stone baseline": (0, 330, 200, 80), "sky baseline": (0, 0, 400, 80)}
+ENTITY_BOXES["zv_layers_a-t00"]["armorer"] = (205, 100, 90, 90)
+
 # Hostile mob close-ups (scenarios/1.21.11-shots-mobs-hostile): one mob in the middle of the frame, front, side and
 # back. The mob box is the middle of the frame above the hand; the baselines are empty stone and empty sky.
 _HOSTILE = ROOT / "crates/mako-difftest/scenarios/1.21.11-shots-mobs-hostile"
