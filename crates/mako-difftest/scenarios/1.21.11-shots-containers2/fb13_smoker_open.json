@@ -103,5 +103,6 @@
    "item": "minecraft:torch",
    "count": 64
   }
- ]
+ ],
+ "harness_furnace_recipes": true
 }

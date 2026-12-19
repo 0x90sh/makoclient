@@ -1377,6 +1377,30 @@ impl Game {
         let logical = (self.cursor.0 / scale, self.cursor.1 / scale);
         let size = (width as f32 / scale, height as f32 / scale);
         if self.containers.is_open(&self.world.inventory) {
+            if button == 0
+                && let Some(screen) = self.containers.book_screen()
+            {
+                let container_id = self
+                    .world
+                    .inventory
+                    .open_container
+                    .as_ref()
+                    .map_or(0, |open| open.id);
+                let ctx = crate::v774_recipe_book::Ctx {
+                    inventory: &self.world.inventory,
+                    lookups: &self.world.registries,
+                    items: &self.assets.items,
+                    language: self.chat.lang(),
+                };
+                let pressed =
+                    self.recipe_book
+                        .press(logical, size, screen, container_id, self.shift, &ctx);
+                self.send_book_packets();
+                self.containers.set_book_open(self.recipe_book.is_open());
+                if pressed == Press::Handled {
+                    return;
+                }
+            }
             let player = self.container_player();
             let packets = self.containers.press(
                 &mut self.world.inventory,
@@ -1999,7 +2023,14 @@ impl Game {
                     .open(&self.world.inventory, self.chat.lang());
                 if handled || table_open(&self.world.inventory) {
                     self.inventory_open = true;
-                    self.recipe_book.screen_opened();
+                    let book = self.containers.book_screen().unwrap_or(
+                        if table_open(&self.world.inventory) {
+                            Screen::Table
+                        } else {
+                            Screen::Inventory
+                        },
+                    );
+                    self.recipe_book.screen_opened(book);
                     self.creative = None;
                     self.set_grab(false);
                 }
@@ -3319,6 +3350,22 @@ impl Game {
                 _ => (SlotIcon::EMPTY, Vec::new()),
             };
             let container = self.inventory_open && self.containers.is_open(&self.world.inventory);
+            let smelting = if container {
+                self.containers.book_screen()
+            } else {
+                None
+            };
+            if let Some(screen) = smelting {
+                let ctx = crate::v774_recipe_book::Ctx {
+                    inventory: &self.world.inventory,
+                    lookups: &self.world.registries,
+                    items: &self.assets.items,
+                    language: self.chat.lang(),
+                };
+                self.recipe_book.advance(dt * 20.0);
+                self.recipe_book.prepare(screen, &ctx, &mut resolve);
+                self.containers.set_book_open(self.recipe_book.is_open());
+            }
             if container {
                 if self.containers.is_loom() {
                     #[cfg(feature = "dev")]
@@ -3468,14 +3515,27 @@ impl Game {
                         &tab_icons,
                         carried,
                     ),
-                    None if container => self.containers.draw(
-                        ui,
-                        &self.world.inventory,
-                        &self.assets.containers,
-                        mouse,
-                        carried,
-                        player,
-                    ),
+                    None if container => {
+                        self.containers.draw(
+                            ui,
+                            &self.world.inventory,
+                            &self.assets.containers,
+                            mouse,
+                            carried,
+                            player,
+                        );
+                        if let Some(screen) = smelting {
+                            self.recipe_book
+                                .draw(ui, &self.assets.containers, screen, mouse);
+                            self.recipe_book.draw_button(
+                                ui,
+                                &self.assets.containers,
+                                screen,
+                                mouse,
+                            );
+                            self.recipe_book.draw_ghost(ui, screen);
+                        }
+                    }
                     None => {
                         let backdrop = Backdrop {
                             layout: self.recipe_book.layout(ui.size().0),
@@ -4194,7 +4254,7 @@ impl Game {
 
     fn open_inventory_screen(&mut self) {
         self.inventory_open = true;
-        self.recipe_book.screen_opened();
+        self.recipe_book.screen_opened(Screen::Inventory);
         self.creative = (self.local.game_mode() == GAME_MODE_CREATIVE)
             .then(|| Creative::new(&self.assets.items, self.chat.lang()));
         self.set_grab(false);

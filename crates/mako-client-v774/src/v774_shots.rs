@@ -367,6 +367,9 @@ pub struct Shots {
     /// `harness_recipes`: the oracle's `recipe give` unlocks the jar's recipes and its clicks are
     /// relative to the crafting screen's panel.
     recipes: bool,
+    /// `harness_furnace_recipes`: `recipe give` unlocks the real furnace, blast furnace and
+    /// smoker recipes (the oracle's own packet, `recipe-book-furnaces-1211.hex`).
+    furnace_recipes: bool,
     /// A container window was opened by the scenario; its clicks count from the window's corner.
     window_opened: bool,
     /// The jar's crafting recipes, read the first time `recipe give` runs.
@@ -917,6 +920,7 @@ impl Shots {
             creative: json["creative"].as_bool().unwrap_or(false),
             hardcore: json["harness_hardcore"].as_bool().unwrap_or(false),
             recipes: json["harness_recipes"].as_bool().unwrap_or(false),
+            furnace_recipes: json["harness_furnace_recipes"].as_bool().unwrap_or(false),
             window_opened: false,
             recipe_book: None,
             cursor: json["harness_cursor"]
@@ -2171,6 +2175,19 @@ impl Shots {
                         replace: true,
                     },
                 )));
+            }
+            ("recipe", "give") if self.furnace_recipes => {
+                let hex =
+                    include_str!("../../mako-difftest/fixtures/recipe-book-furnaces-1211.hex");
+                let bytes: Vec<u8> = (0..hex.trim().len() / 2)
+                    .filter_map(|i| u8::from_str_radix(&hex.trim()[i * 2..i * 2 + 2], 16).ok())
+                    .collect();
+                match <recipe_cb::RecipeBookAdd as mako_protocol::Packet>::decode_body(
+                    &mut bytes.as_slice(),
+                ) {
+                    Ok(add) => out.push(PlayEvent::RecipeBookAdd(Box::new(add))),
+                    Err(error) => log::warn!("the furnace recipes do not decode: {error}"),
+                }
             }
             ("effect", "give") => {
                 let seconds: i32 = words.get(4).and_then(|s| s.parse().ok()).unwrap_or(30);
