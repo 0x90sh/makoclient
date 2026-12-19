@@ -28,6 +28,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+import numpy as np
 from PIL import Image, ImageChops
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -68,6 +69,10 @@ REGIONS = {
     "menu frame": (0, 0, 854, 480),
     "pause buttons": (222, 130, 410, 244),
     "pause title": (360, 70, 140, 36),
+    # Text-free boxes of the same size in the same frame, the noise baseline of the title boxes
+    # (blurred world and darkening only).
+    "pause title baseline": (160, 70, 140, 36),
+    "menu title baseline": (20, 0, 254, 40),
     "menu title": (300, 0, 254, 40),
     "menu list": (0, 40, 854, 380),
     "menu footer": (0, 420, 854, 60),
@@ -201,9 +206,9 @@ FOCUS.update({
 for _n in ("pause", "options", "chat", "language", "controls", "keybinds"):
     for _p in ("screen_pause", "screen_options", "screen_chat_options", "screen_language", "screen_controls", "screen_keybinds",
                "screen_pause_czech", "screen_chat_options_czech"):
-        FOCUS[f"{_p}-{_n}"] = ["menu frame", "menu title", "menu list", "menu footer"]
-FOCUS["screen_pause-pause"] = ["menu frame", "pause title", "pause buttons"]
-FOCUS["screen_pause_czech-pause"] = ["menu frame", "pause title", "pause buttons"]
+        FOCUS[f"{_p}-{_n}"] = ["menu frame", "menu title", "menu title baseline", "menu list", "menu footer"]
+FOCUS["screen_pause-pause"] = ["menu frame", "pause title", "pause title baseline", "pause buttons"]
+FOCUS["screen_pause_czech-pause"] = ["menu frame", "pause title", "pause title baseline", "pause buttons"]
 for _m in ("base", "early", "late"):
     FOCUS[f"chat_delay-{_m}"] = ["chat rows"]
 for _s in ("chat_scale", "chat_look", "chat_size", "chat_default"):
@@ -288,6 +293,30 @@ def measure(real, ours, box):
     return mean, different
 
 
+def fit_vignette(real, ours):
+    """Our frame darkened like the real frame's join-time vignette.
+
+    The real menu frames carry the HUD vignette that is still fading when the oracle opens the
+    menu: the corners are darker by an amount that differs per frame (0.09 to 0.28 of the squared
+    distance from the centre) and does not change with time. We draw none, so the menu frames
+    would differ by it everywhere. This fits real / ours = r0 - k (tx^2 + ty^2) on the left and
+    right margins of the frame (no widgets there) and multiplies our frame by it.
+    """
+    a = np.asarray(real, dtype=float)
+    b = np.asarray(ours, dtype=float)
+    height, width = a.shape[:2]
+    ys, xs = np.mgrid[0:height, 0:width]
+    tx = (xs - width / 2) / (width / 2)
+    ty = (ys - height / 2) / (height / 2)
+    margin = ((xs < 80) | (xs > width - 54)) & (ys > 8) & (ys < height - 70)
+    margin &= ~(((ys > 58) & (ys < 80)) | ((ys > 366) & (ys < 384)) | ((ys > 408) & (ys < 424)))
+    ratio = a.sum(axis=2)[margin] / np.maximum(b.sum(axis=2)[margin], 1.0)
+    design = np.stack([np.ones(ratio.size), tx[margin] ** 2 + ty[margin] ** 2], axis=1)
+    (r0, k), *_ = np.linalg.lstsq(design, ratio, rcond=None)
+    factor = np.clip(r0 + k * (tx ** 2 + ty ** 2), 0.2, 1.5)
+    return Image.fromarray(np.clip(b * factor[..., None], 0, 255).astype(np.uint8)), (float(r0), float(k))
+
+
 def side_by_side(real, ours, path):
     diff = ImageChops.difference(real, ours).point(lambda v: min(255, v * 4))
     sheet = Image.new("RGB", (SIZE[0] * 3 + 20, SIZE[1]), (30, 30, 30))
@@ -343,6 +372,16 @@ def main():
                 {"frame": stem, "region": name, "mean_diff_percent": round(mean, 2),
                  "pixels_different_percent": round(different, 2), "focus": True}
             )
+        if stem.startswith("screen_pause") or stem.startswith("screen_options") or stem.startswith("screen_chat_options") \
+                or stem.startswith(("screen_language", "screen_controls", "screen_keybinds")):
+            fitted, (r0, k) = fit_vignette(real, ours)
+            for name in ("menu frame", "menu title", "menu title baseline", "menu list", "menu footer", "pause title", "pause title baseline", "pause buttons"):
+                mean, different = measure(real, fitted, REGIONS[name])
+                rows.append(
+                    {"frame": stem, "region": name + " (vignette fitted)", "mean_diff_percent": round(mean, 2),
+                     "pixels_different_percent": round(different, 2), "focus": name in focus}
+                )
+            print(f"{stem}: fitted vignette ratio {r0:.3f} {k:+.3f} (tx^2+ty^2)", file=sys.stderr)
         side_by_side(real, ours, out / "side" / f"{stem}.png")
 
     if not rows:

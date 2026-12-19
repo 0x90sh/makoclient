@@ -2369,6 +2369,9 @@ pub mod serverbound {
     pub const INPUT_SPRINT: u8 = 1 << 6;
 
     pub const CLIENT_COMMAND_RESPAWN: i32 = 0;
+    /// Client Status / Client Command action 1: ask for the statistics (Minecraft Wiki, Java
+    /// Edition protocol).
+    pub const CLIENT_COMMAND_REQUEST_STATS: i32 = 1;
     pub const CLIENT_COMMAND_STATS: i32 = 1;
 
     #[derive(Debug, Clone, PartialEq, Eq)]
