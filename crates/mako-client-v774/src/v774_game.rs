@@ -87,9 +87,9 @@ use crate::v774_worlds::{WorldAction, WorldScreen};
 const TRIDENT_RETURN_SOUND: &str = "item.trident.return";
 const TRIDENT_RETURN_VOLUME: f32 = 10.0;
 
-/// The id of the offline player `Player919` the oracle client plays as: the player a build
+/// The id of the offline player `MakoOracle` (the oracle runs with `--username MakoOracle`) the oracle client plays as: the player a build
 /// without a session is drawn as, so its default skin is the real one's.
-const DEV_PLAYER_UUID: u128 = 0xfd31ce153baa35238ee4307bb606ee39;
+const DEV_PLAYER_UUID: u128 = 0xe6fe4328f87735aa9a4415294b77b1e6;
 
 mod banners;
 mod dirty;
