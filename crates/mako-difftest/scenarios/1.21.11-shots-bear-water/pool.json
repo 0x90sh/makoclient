@@ -1,0 +1,246 @@
+{
+ "name": "pool",
+ "start": {
+  "x": 0.5,
+  "y": 5.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 40.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -12,
+    3,
+    -6
+   ],
+   "to": [
+    12,
+    3,
+    24
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -12,
+    4,
+    -6
+   ],
+   "to": [
+    12,
+    4,
+    4
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -12,
+    4,
+    18
+   ],
+   "to": [
+    12,
+    4,
+    24
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -12,
+    4,
+    5
+   ],
+   "to": [
+    -10,
+    4,
+    17
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    10,
+    4,
+    5
+   ],
+   "to": [
+    12,
+    4,
+    17
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 5,
+   "commands": [
+    "tick freeze",
+    "setblock -7 4 11 minecraft:water[level=7]",
+    "setblock -6 4 10 minecraft:water[level=7]",
+    "setblock -6 4 11 minecraft:water[level=6]",
+    "setblock -6 4 12 minecraft:water[level=7]",
+    "setblock -5 4 9 minecraft:water[level=7]",
+    "setblock -5 4 10 minecraft:water[level=6]",
+    "setblock -5 4 11 minecraft:water[level=5]",
+    "setblock -5 4 12 minecraft:water[level=6]",
+    "setblock -5 4 13 minecraft:water[level=7]",
+    "setblock -4 4 8 minecraft:water[level=7]",
+    "setblock -4 4 9 minecraft:water[level=6]",
+    "setblock -4 4 10 minecraft:water[level=5]",
+    "setblock -4 4 11 minecraft:water[level=4]",
+    "setblock -4 4 12 minecraft:water[level=5]",
+    "setblock -4 4 13 minecraft:water[level=6]",
+    "setblock -4 4 14 minecraft:water[level=7]",
+    "setblock -3 4 7 minecraft:water[level=7]",
+    "setblock -3 4 8 minecraft:water[level=6]",
+    "setblock -3 4 9 minecraft:water[level=5]",
+    "setblock -3 4 10 minecraft:water[level=4]",
+    "setblock -3 4 11 minecraft:water[level=3]",
+    "setblock -3 4 12 minecraft:water[level=4]",
+    "setblock -3 4 13 minecraft:water[level=5]",
+    "setblock -3 4 14 minecraft:water[level=6]",
+    "setblock -3 4 15 minecraft:water[level=7]",
+    "setblock -2 4 6 minecraft:water[level=7]",
+    "setblock -2 4 7 minecraft:water[level=6]",
+    "setblock -2 4 8 minecraft:water[level=5]",
+    "setblock -2 4 9 minecraft:water[level=4]",
+    "setblock -2 4 10 minecraft:water[level=3]",
+    "setblock -2 4 11 minecraft:water[level=2]",
+    "setblock -2 4 12 minecraft:water[level=3]",
+    "setblock -2 4 13 minecraft:water[level=4]",
+    "setblock -2 4 14 minecraft:water[level=5]",
+    "setblock -2 4 15 minecraft:water[level=6]",
+    "setblock -2 4 16 minecraft:water[level=7]",
+    "setblock -1 4 5 minecraft:water[level=7]",
+    "setblock -1 4 6 minecraft:water[level=6]",
+    "setblock -1 4 7 minecraft:water[level=5]",
+    "setblock -1 4 8 minecraft:water[level=4]",
+    "setblock -1 4 9 minecraft:water[level=3]",
+    "setblock -1 4 10 minecraft:water[level=2]",
+    "setblock -1 4 11 minecraft:water[level=1]",
+    "setblock -1 4 12 minecraft:water[level=2]",
+    "setblock -1 4 13 minecraft:water[level=3]",
+    "setblock -1 4 14 minecraft:water[level=4]",
+    "setblock -1 4 15 minecraft:water[level=5]",
+    "setblock -1 4 16 minecraft:water[level=6]",
+    "setblock -1 4 17 minecraft:water[level=7]",
+    "setblock 0 4 5 minecraft:water[level=6]",
+    "setblock 0 4 6 minecraft:water[level=5]",
+    "setblock 0 4 7 minecraft:water[level=4]",
+    "setblock 0 4 8 minecraft:water[level=3]",
+    "setblock 0 4 9 minecraft:water[level=2]",
+    "setblock 0 4 10 minecraft:water[level=1]",
+    "setblock 0 4 11 minecraft:water[level=0]",
+    "setblock 0 4 12 minecraft:water[level=1]",
+    "setblock 0 4 13 minecraft:water[level=2]",
+    "setblock 0 4 14 minecraft:water[level=3]",
+    "setblock 0 4 15 minecraft:water[level=4]",
+    "setblock 0 4 16 minecraft:water[level=5]",
+    "setblock 0 4 17 minecraft:water[level=6]",
+    "setblock 1 4 5 minecraft:water[level=7]",
+    "setblock 1 4 6 minecraft:water[level=6]",
+    "setblock 1 4 7 minecraft:water[level=5]",
+    "setblock 1 4 8 minecraft:water[level=4]",
+    "setblock 1 4 9 minecraft:water[level=3]",
+    "setblock 1 4 10 minecraft:water[level=2]",
+    "setblock 1 4 11 minecraft:water[level=1]",
+    "setblock 1 4 12 minecraft:water[level=2]",
+    "setblock 1 4 13 minecraft:water[level=3]",
+    "setblock 1 4 14 minecraft:water[level=4]",
+    "setblock 1 4 15 minecraft:water[level=5]",
+    "setblock 1 4 16 minecraft:water[level=6]",
+    "setblock 1 4 17 minecraft:water[level=7]",
+    "setblock 2 4 6 minecraft:water[level=7]",
+    "setblock 2 4 7 minecraft:water[level=6]",
+    "setblock 2 4 8 minecraft:water[level=5]",
+    "setblock 2 4 9 minecraft:water[level=4]",
+    "setblock 2 4 10 minecraft:water[level=3]",
+    "setblock 2 4 11 minecraft:water[level=2]",
+    "setblock 2 4 12 minecraft:water[level=3]",
+    "setblock 2 4 13 minecraft:water[level=4]",
+    "setblock 2 4 14 minecraft:water[level=5]",
+    "setblock 2 4 15 minecraft:water[level=6]",
+    "setblock 2 4 16 minecraft:water[level=7]",
+    "setblock 3 4 7 minecraft:water[level=7]",
+    "setblock 3 4 8 minecraft:water[level=6]",
+    "setblock 3 4 9 minecraft:water[level=5]",
+    "setblock 3 4 10 minecraft:water[level=4]",
+    "setblock 3 4 11 minecraft:water[level=3]",
+    "setblock 3 4 12 minecraft:water[level=4]",
+    "setblock 3 4 13 minecraft:water[level=5]",
+    "setblock 3 4 14 minecraft:water[level=6]",
+    "setblock 3 4 15 minecraft:water[level=7]",
+    "setblock 4 4 8 minecraft:water[level=7]",
+    "setblock 4 4 9 minecraft:water[level=6]",
+    "setblock 4 4 10 minecraft:water[level=5]",
+    "setblock 4 4 11 minecraft:water[level=4]",
+    "setblock 4 4 12 minecraft:water[level=5]",
+    "setblock 4 4 13 minecraft:water[level=6]",
+    "setblock 4 4 14 minecraft:water[level=7]",
+    "setblock 5 4 9 minecraft:water[level=7]",
+    "setblock 5 4 10 minecraft:water[level=6]",
+    "setblock 5 4 11 minecraft:water[level=5]",
+    "setblock 5 4 12 minecraft:water[level=6]",
+    "setblock 5 4 13 minecraft:water[level=7]",
+    "setblock 6 4 10 minecraft:water[level=7]",
+    "setblock 6 4 11 minecraft:water[level=6]",
+    "setblock 6 4 12 minecraft:water[level=7]",
+    "setblock 7 4 11 minecraft:water[level=7]",
+    "setblock 5 4 5 minecraft:water[level=0]",
+    "setblock 5 4 6 minecraft:water[level=0]",
+    "setblock 5 4 7 minecraft:water[level=0]",
+    "setblock 5 4 8 minecraft:water[level=0]",
+    "setblock 6 4 5 minecraft:water[level=0]",
+    "setblock 6 4 6 minecraft:water[level=0]",
+    "setblock 6 4 7 minecraft:water[level=0]",
+    "setblock 6 4 8 minecraft:water[level=0]",
+    "setblock 7 4 5 minecraft:water[level=0]",
+    "setblock 7 4 6 minecraft:water[level=0]",
+    "setblock 7 4 7 minecraft:water[level=0]",
+    "setblock 7 4 8 minecraft:water[level=0]",
+    "setblock 8 4 5 minecraft:water[level=0]",
+    "setblock 8 4 6 minecraft:water[level=0]",
+    "setblock 8 4 7 minecraft:water[level=0]",
+    "setblock 8 4 8 minecraft:water[level=0]",
+    "setblock 9 4 5 minecraft:water[level=0]",
+    "setblock 9 4 6 minecraft:water[level=0]",
+    "setblock 9 4 7 minecraft:water[level=0]",
+    "setblock 9 4 8 minecraft:water[level=0]"
+   ]
+  }
+ ],
+ "cleanup": [
+  "tick unfreeze"
+ ],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": ""
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 50.0,
+   "screenshot": "pool_down"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 12.0,
+   "screenshot": "pool_low"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "yaw": 35.0,
+   "pitch": 30.0,
+   "screenshot": "pool_right"
+  }
+ ]
+}
