@@ -576,7 +576,8 @@ mod tests {
         motions.advance(TICK_SECONDS as f32, &store);
         assert!((motions.get(7).unwrap().yaw - 176.25).abs() < 1e-4);
         advance_ticks(&mut motions, &store, 2);
-        assert!((motions.get(7).unwrap().yaw - -168.75).abs() < 1e-4);
+        // The recorded client keeps the angle in 0..360 after the lerp (`1.21.11-interp`).
+        assert!((motions.get(7).unwrap().yaw - 191.25).abs() < 1e-4);
     }
 
     #[test]
@@ -598,7 +599,8 @@ mod tests {
         let pose = motions.get(7).unwrap().sample(1.0);
         assert!(pose.limb_amount > 0.5, "{pose:?}");
         assert!(pose.limb_swing > 2.0);
-        assert!(pose.body_yaw > 20.0, "{pose:?}");
+        // A moving mob's body follows its yaw (measured, `pig_walk`), here 0.
+        assert!(pose.body_yaw.abs() < 1e-4, "{pose:?}");
         advance_ticks(&mut motions, &store, 40);
         assert!(motions.get(7).unwrap().sample(1.0).limb_amount < 0.01);
     }
