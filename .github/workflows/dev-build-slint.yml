@@ -1,0 +1,90 @@
+name: Dev build (Slint)
+
+# Manual only. Builds the Dev build of the Slint launcher (offline play, no sign-in, updater off, 1.21.11 offered) as a
+# Windows installer and zip and a Linux AppImage. Unsigned, never published: the files stay workflow artifacts.
+# It installs next to the normal launcher (product "Mako Launcher Dev", identifier eu.makomc.launcher.dev).
+on:
+  workflow_dispatch:
+    inputs:
+      windows:
+        description: Build the Windows installer and zip (x64).
+        type: boolean
+        default: true
+      linux:
+        description: Build the Linux AppImage (x86_64).
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: slint-dev-build-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_INCREMENTAL: '0'
+
+jobs:
+  windows:
+    if: inputs.windows
+    runs-on: windows-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.ref }}
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: slint-dev-windows-x64
+      - name: NSIS
+        shell: pwsh
+        run: |
+          if (-not (Get-Command makensis -ErrorAction SilentlyContinue)) { choco install nsis -y --no-progress }
+          $nsis = "C:\Program Files (x86)\NSIS"
+          if (Test-Path $nsis) { $nsis | Out-File -Append -Encoding utf8 $env:GITHUB_PATH }
+      - name: Build the Dev installer and zip
+        shell: pwsh
+        run: python tools/package-launcher-slint.py windows --arch x64 --dev
+      - name: Keep as a workflow artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: slint-dev-windows-x64
+          path: |
+            .local/launcher-slint/*-setup.exe
+            .local/launcher-slint/*.zip
+          retention-days: 14
+
+  linux:
+    if: inputs.linux
+    runs-on: ubuntu-22.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.ref }}
+      - name: System libraries
+        run: |
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.*; sudo apt-get update -q
+          sudo apt-get install -yq --no-install-recommends libxkbcommon-dev libwayland-dev libfontconfig1-dev libasound2-dev libssl-dev libudev-dev pkg-config libfuse2 file
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: slint-dev-linux-x86_64
+      - name: appimagetool 1.9.1 (pinned by SHA-256)
+        run: |
+          set -euo pipefail
+          curl -fsSL -o "$RUNNER_TEMP/appimagetool" "https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-x86_64.AppImage"
+          echo "ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0  $RUNNER_TEMP/appimagetool" | sha256sum -c -
+          chmod +x "$RUNNER_TEMP/appimagetool"
+      - name: Build the Dev AppImage
+        env:
+          APPIMAGETOOL: ${{ runner.temp }}/appimagetool
+        run: python3 tools/package-launcher-slint.py linux --arch x86_64 --dev
+      - name: Keep as a workflow artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: slint-dev-linux-x86_64
+          path: .local/launcher-slint/*.AppImage
+          retention-days: 14

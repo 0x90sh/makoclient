@@ -12,8 +12,13 @@ use crate::config::ModConfig;
 use crate::launcher_theme::HudColors;
 use crate::theme::{THEME_FILE_EXTENSION, Theme};
 
-/// The launcher's folder name under the per-user config folder (`IDENTIFIER` in the launcher).
-pub const LAUNCHER_DIR_NAME: &str = "eu.makomc.launcher";
+/// The launcher's folder name under the per-user config folder (`IDENTIFIER` in the launcher): `eu.makomc.launcher.dev`
+/// in a Dev build.
+pub const LAUNCHER_DIR_NAME: &str = if cfg!(feature = "dev") {
+    "eu.makomc.launcher.dev"
+} else {
+    "eu.makomc.launcher"
+};
 /// Overrides the launcher config folder, for tests and the screenshot tools.
 pub const LAUNCHER_DIR_ENV: &str = "MAKO_LAUNCHER_CONFIG_DIR";
 pub const PREFERENCES_FILE: &str = "preferences.json";
@@ -24,7 +29,8 @@ pub const LEGACY_FILE: &str = "launcher.makotheme";
 /// The launcher's preferences are small; anything larger is not read.
 const MAX_PREFERENCES_BYTES: u64 = 256 * 1024;
 
-/// The launcher's config folder: `MAKO_LAUNCHER_CONFIG_DIR`, or `eu.makomc.launcher` in the per-user config
+/// The launcher's config folder: `MAKO_LAUNCHER_CONFIG_DIR`, or `eu.makomc.launcher` (`eu.makomc.launcher.dev` in a
+/// Dev build) in the per-user config
 /// folder (`$XDG_CONFIG_HOME` or `~/.config` on Linux, `%APPDATA%` on Windows, `~/Library/Application Support`
 /// on macOS), as the launcher resolves it.
 pub fn launcher_config_dir() -> Option<PathBuf> {

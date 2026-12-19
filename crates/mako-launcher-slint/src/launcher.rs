@@ -20,7 +20,11 @@ pub use setup::{QuickSetupView, start_quick_setup};
 
 /// The folder name under the per-user config, cache and log folders. The Tauri launcher uses the same one, so
 /// players who update keep their preferences and accounts.
-const IDENTIFIER: &str = "eu.makomc.launcher";
+const IDENTIFIER: &str = if cfg!(feature = "dev") {
+    "eu.makomc.launcher.dev"
+} else {
+    "eu.makomc.launcher"
+};
 
 /// What the Play page needs to know, copied out of the state so the lock is not held while the UI draws.
 #[derive(Clone, Debug, PartialEq)]

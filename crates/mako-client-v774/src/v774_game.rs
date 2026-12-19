@@ -4630,8 +4630,11 @@ impl Game {
         );
         self.server_hud.tab_held = frame.tab;
         if entities::SHOT_TICK_CLOCK.load(std::sync::atomic::Ordering::Relaxed) {
+            // A frame that waits for its shot carries tick 0: it says nothing about the clock.
             let behind = frame.tick.saturating_sub(self.shot_last_tick);
-            self.shot_last_tick = frame.tick;
+            if frame.tick != 0 {
+                self.shot_last_tick = frame.tick;
+            }
             let pending = f32::from_bits(
                 entities::SHOT_TICK_SECONDS.load(std::sync::atomic::Ordering::Relaxed),
             );
@@ -4642,6 +4645,11 @@ impl Game {
         }
         self.shot_jump = frame.jump_scale;
         self.shot_game_time = frame.game_time;
+        // The real client's texture animations count world ticks, so a shot that carries the
+        // real world time plays the fire frames of that tick.
+        if let Some(time) = frame.real_time {
+            self.fire_clock = time as f32;
+        }
         self.lids.force_openness(frame.lid_openness);
         // The oracle's typed text and keys reach the open chat before the step that closes it.
         for (code, text) in &frame.keys {
