@@ -125,6 +125,7 @@ import net.minecraft.world.item.TooltipFlag;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.enchantment.Enchantment;
 import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.LevelSettings;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
@@ -150,7 +151,10 @@ public final class Oracle {
 	private static final int MAX_WAIT_TICKS = 400;
 	private static final int FIRST_ENTITY_ID = 90000;
 
-	private enum Phase { BOOT, WAIT_WORLD, SETUP, WAIT_SETUP, SETTLE, RUN, DONE }
+	/** The player changed dimension for the scenario being set up: its fall distance starts again. */
+	private boolean hopped;
+
+	private enum Phase { BOOT, WAIT_WORLD, SETUP, HOP, WAIT_SETUP, SETTLE, RUN, DONE }
 
 	private final Gson gson = new GsonBuilder().disableHtmlEscaping().create();
 	private final List<File> scenarioFiles = new ArrayList<>();
@@ -276,6 +280,14 @@ public final class Oracle {
 			mc.getToastManager().clear();
 		}
 		switch (phase) {
+			case HOP:
+				if (++waited > MAX_WAIT_TICKS) {
+					fail(mc, "the dimension change did not reach the client");
+				} else if (mc.level != null && mc.player != null && mc.screen == null && waited > 5
+						&& mc.level.dimension().equals(dimensionOf(scenario))) {
+					setup(mc);
+				}
+				break;
 			case WAIT_SETUP:
 				clearServerEntities(mc);
 				if (++waited > MAX_WAIT_TICKS) {
@@ -382,6 +394,7 @@ public final class Oracle {
 				}
 				if (mc.player.getVehicle() != null) {
 					state.put("vehicle", riddenState(mc.player.getVehicle()));
+					state.put("jump_scale", Integer.toHexString(Float.floatToRawIntBits(mc.player.getJumpRidingScale())));
 				}
 				if (mounted != null && mc.player.getVehicle() != mounted) {
 					state.put("left_vehicle", vehicleState(mounted));
@@ -840,10 +853,54 @@ public final class Oracle {
 		phase = Phase.SETUP;
 	}
 
+	/** The dimension a scenario runs in: its "dimension" field, the overworld when it has none. */
+	private static ResourceKey<Level> dimensionOf(Scenario s) {
+		return s == null || s.dimension == null ? Level.OVERWORLD
+				: ResourceKey.create(Registries.DIMENSION, Identifier.parse(s.dimension));
+	}
+
+	/**
+	 * The player is in another dimension than the scenario wants: put a stone platform under the
+	 * target spot first (the Nether and End have their own terrain), then move the player there
+	 * with the game's own command. The setup goes on when the client has arrived.
+	 */
+	private void hop(Minecraft mc, ResourceKey<Level> want) {
+		IntegratedServer server = mc.getSingleplayerServer();
+		Scenario target = scenario;
+		phase = Phase.HOP;
+		hopped = true;
+		waited = 0;
+		log("moving to " + want);
+		server.execute(() -> {
+			ServerLevel world = server.getLevel(want);
+			Scenario.Box platform = new Scenario.Box();
+			platform.from = new int[] {-4, 99, -4};
+			platform.to = new int[] {4, 99, 4};
+			Scenario.Box air = new Scenario.Box();
+			air.from = new int[] {-4, 100, -4};
+			air.to = new int[] {4, 104, 4};
+			if (!want.equals(Level.OVERWORLD)) {
+				fill(world, platform, Blocks.STONE.defaultBlockState());
+				fill(world, air, Blocks.AIR.defaultBlockState());
+			}
+			String where = want.equals(Level.OVERWORLD) ? "minecraft:overworld" : target.dimension;
+			double y = want.equals(Level.OVERWORLD) ? 4.0 : 100.0;
+			server.getCommands().performPrefixedCommand(server.createCommandSourceStack(),
+					"execute as @a in " + where + " run tp @s 0.5 " + y + " 0.5 0 0");
+		});
+	}
+
 	private void setup(Minecraft mc) {
 		IntegratedServer server = mc.getSingleplayerServer();
 		Scenario clear = previous;
 		Scenario target = scenario;
+		ResourceKey<Level> wanted = dimensionOf(target);
+		if (!mc.level.dimension().equals(wanted)) {
+			hop(mc, wanted);
+			return;
+		}
+		boolean hoppedNow = hopped;
+		hopped = false;
 		phase = Phase.WAIT_SETUP;
 		waited = 0;
 		MultiPlayerGameModeAccessor digging = (MultiPlayerGameModeAccessor) mc.gameMode;
@@ -867,10 +924,11 @@ public final class Oracle {
 			mc.player.fallDistance = 0.0F;
 		}
 		server.execute(() -> {
-			ServerLevel world = server.overworld();
+			ServerLevel world = server.getLevel(wanted);
 			if (clear != null) {
+				ServerLevel before = server.getLevel(dimensionOf(clear));
 				for (Scenario.Box box : clear.blocks) {
-					fill(world, box, Blocks.AIR.defaultBlockState());
+					fill(before, box, Blocks.AIR.defaultBlockState());
 				}
 				if (clear.probe.length > 0) {
 					Scenario.Box area = new Scenario.Box();
@@ -878,6 +936,21 @@ public final class Oracle {
 					area.to = new int[] {4, 12, 8};
 					fill(world, area, Blocks.AIR.defaultBlockState());
 				}
+			}
+			if (target.dimension != null && !target.blocks.isEmpty()) {
+				// The Nether and End have terrain: clear the scenario's whole box first.
+				Scenario.Box area = new Scenario.Box();
+				int[] lo = {Integer.MAX_VALUE, Integer.MAX_VALUE, Integer.MAX_VALUE};
+				int[] hi = {Integer.MIN_VALUE, Integer.MIN_VALUE, Integer.MIN_VALUE};
+				for (Scenario.Box box : target.blocks) {
+					for (int i = 0; i < 3; i++) {
+						lo[i] = Math.min(lo[i], Math.min(box.from[i], box.to[i]));
+						hi[i] = Math.max(hi[i], Math.max(box.from[i], box.to[i]));
+					}
+				}
+				area.from = new int[] {lo[0] - 1, lo[1], lo[2] - 1};
+				area.to = new int[] {hi[0] + 1, hi[1] + 10, hi[2] + 1};
+				fill(world, area, Blocks.AIR.defaultBlockState());
 			}
 			for (Scenario.Box box : target.blocks) {
 				fill(world, box, parseState(box.state));
@@ -888,7 +961,7 @@ public final class Oracle {
 			}
 			player.getFoodData().setFoodLevel(target.food);
 			player.setHealth(20.0F);
-			if (target.fall) {
+			if (target.fall || hoppedNow) {
 				player.fallDistance = 0.0F;
 			}
 			player.clearFire();
@@ -1260,8 +1333,10 @@ public final class Oracle {
 		}
 		server.execute(() -> {
 			List<Entity> snapshot = new ArrayList<>();
-			for (Entity entity : entities(server.overworld())) {
-				snapshot.add(entity);
+			for (ServerLevel level : server.getAllLevels()) {
+				for (Entity entity : entities(level)) {
+					snapshot.add(entity);
+				}
 			}
 			for (Entity entity : snapshot) {
 				if (!(entity instanceof net.minecraft.world.entity.player.Player)) {
@@ -1694,6 +1769,16 @@ public final class Oracle {
 		Map<String, Object> v = vehicleState(e);
 		v.put("id", e.getId());
 		v.put("type", BuiltInRegistries.ENTITY_TYPE.getKey(e.getType()).toString());
+		// What the mob says about its own jump (horses and camels), looked up by name so a
+		// different spelling cannot break the build.
+		for (String method : new String[] {"canJump", "getJumpCooldown"}) {
+			try {
+				Object value = e.getClass().getMethod(method).invoke(e);
+				v.put(method, value);
+			} catch (ReflectiveOperationException | RuntimeException ignored) {
+				// the mob has no such method
+			}
+		}
 		return v;
 	}
 

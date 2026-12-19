@@ -1048,6 +1048,11 @@ impl LocalPlayer {
         self.hardcore = hardcore;
     }
 
+    /// The dimension type's `ultrawarm` flag (Join Game, Respawn): flowing lava pushes harder.
+    pub fn set_ultrawarm(&mut self, ultrawarm: bool) {
+        self.player.ultrawarm = ultrawarm;
+    }
+
     /// The loading terrain screen opens (Join Game, Respawn). The real 1.21.11 client sends only
     /// Client Tick End each tick until the screen closes (`1.21.11-dimension` traces `to_end`,
     /// `to_nether`, `death`): no input, no movement, no position reminder.
@@ -2514,7 +2519,7 @@ impl LocalPlayer {
             }
             RideKind::Mount(ride) => {
                 ride.mount.tick(moving, self.player.yaw, self.player.pitch);
-                let power = ride.charge.tick(input.jump);
+                let power = ride.charge.tick(input.jump, ride.mount.can_jump());
                 let seat = ride.rider_position();
                 let tick = self.player.ride(input, seat, false, moving);
                 // A charged jump is let go: the percentage goes to the server before the

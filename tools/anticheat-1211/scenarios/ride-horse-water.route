@@ -1,0 +1,53 @@
+# Ride a saddled tame horse into a deep pool, across it, out again and jump in the water. Own walled arena at x 396 to 434, z 420 to 444.
+# expect-log: steering mount on
+chat /effect clear Bot
+3
+chat /clear Bot
+3
+chat /kill @e[type=minecraft:horse]
+3
+chat /forceload add 395 416 435 448
+5
+chat /fill 396 66 420 434 66 444 stone
+3
+chat /fill 396 67 420 434 80 444 air
+3
+chat /fill 396 67 420 434 80 420 stone
+3
+chat /fill 396 67 444 434 80 444 stone
+3
+chat /fill 396 67 420 396 80 444 stone
+3
+chat /fill 434 67 420 434 80 444 stone
+3
+chat /kill @e[type=!minecraft:player,x=396,y=67,z=420,dx=39,dy=14,dz=25]
+3
+chat /fill 408 63 426 424 65 438 stone
+3
+chat /fill 409 64 427 423 66 437 water
+3
+chat /tp Bot 402.5 67 432.5 -90 0
+30
+chat /summon minecraft:horse 402.5 67 432.5 {Tame:1b,equipment:{saddle:{id:"minecraft:saddle",count:1}}}
+10
+chat /ride Bot mount @e[type=minecraft:horse,limit=1,sort=nearest]
+30
+20
+100 forward
+30
+20 forward left
+20 forward right
+20 back
+40
+10 jump
+30
+40 forward jump
+30
+chat /kill @e[type=minecraft:horse]
+20
+chat /tp Bot 200.5 67 0.5 -90 0
+10
+chat /fill 396 63 420 434 80 444 air
+10
+chat /forceload remove 395 416 435 448
+3
