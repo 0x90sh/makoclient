@@ -1,0 +1,78 @@
+{
+ "name": "tab_columns",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 10.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -6
+   ],
+   "to": [
+    8,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "server_fake_player": {
+    "name": "Pl",
+    "count": 24,
+    "tag": "bot"
+   }
+  },
+  {
+   "tick": 4,
+   "commands": [
+    "tp @a[tag=bot] 0 -60 300 0 0"
+   ]
+  },
+  {
+   "tick": 6,
+   "server_tab_list": {
+    "header": "Many players",
+    "footer": ""
+   }
+  },
+  {
+   "tick": 40,
+   "server_fake_player": {
+    "name": "Qq",
+    "count": 56,
+    "tag": "bot"
+   }
+  },
+  {
+   "tick": 44,
+   "commands": [
+    "tp @a[tag=bot] 0 -60 300 0 0"
+   ]
+  }
+ ],
+ "cleanup": [],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": "",
+   "tab": true,
+   "screenshot": "c25"
+  },
+  {
+   "ticks": 200,
+   "keys": "",
+   "tab": true,
+   "screenshot": "c81"
+  }
+ ],
+ "tab_state": true
+}

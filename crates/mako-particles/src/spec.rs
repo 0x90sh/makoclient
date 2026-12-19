@@ -26,8 +26,32 @@ impl BlockTexture {
     }
 }
 
+/// How a 1.21.11 particle picks its sprite from the cells of an animation as it ages
+/// (the cell is `age * (frames - 1) / max_age`, counted forward or backward).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Anim {
+    None,
+    Forward { first: i32, frames: i32 },
+    Reverse { first: i32, frames: i32 },
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Behaviour {
+    /// The common 1.21.11 particle tick, measured from the real client's recorded motion: age,
+    /// gravity (`0.04 * gravity`), the move, the friction on all three axes, 0.7 on the ground.
+    Std121 {
+        friction: f32,
+        anim: Anim,
+        /// The alpha falls from the middle of the life on (totem, end rod).
+        fade: bool,
+    },
+    /// Dust that changes colour over its life (dust color transition): the common tick with the
+    /// dust sprites and a colour moving from `from` to `to`.
+    Fade {
+        friction: f32,
+        from: [f32; 3],
+        to: [f32; 3],
+    },
     Falling,
     Smoke {
         drag: f32,
@@ -134,8 +158,51 @@ fn below_liquid_surface(world: &World, pos: [f64; 3]) -> bool {
     pos[1] < f64::from(surface)
 }
 
+fn animate(p: &mut Particle, anim: Anim) {
+    let (first, frames, reverse) = match anim {
+        Anim::None => return,
+        Anim::Forward { first, frames } => (first, frames, false),
+        Anim::Reverse { first, frames } => (first, frames, true),
+    };
+    let step = (p.age * (frames - 1) / p.max_age.max(1)).clamp(0, frames - 1);
+    p.set_index(first + if reverse { frames - 1 - step } else { step });
+}
+
 pub(crate) fn tick(p: &mut Particle, world: &World, boxes: &mut Vec<Aabb>, rng: &mut Rng) -> bool {
     match p.behaviour {
+        Behaviour::Fade { friction, from, to } => {
+            let dead = aged_out(p);
+            animate(
+                p,
+                Anim::Reverse {
+                    first: 0,
+                    frames: 8,
+                },
+            );
+            let t = p.age as f32 / (p.max_age + 1) as f32;
+            p.colour = std::array::from_fn(|i| from[i] + (to[i] - from[i]) * t);
+            p.vel[1] -= 0.04 * f64::from(p.gravity);
+            move_by(p, world, boxes);
+            scale_velocity(p, f64::from(friction));
+            ground_friction(p);
+            !dead
+        }
+        Behaviour::Std121 {
+            friction,
+            anim,
+            fade,
+        } => {
+            let dead = aged_out(p);
+            animate(p, anim);
+            if fade && p.age > p.max_age / 2 {
+                p.alpha = 1.0 - (p.age - p.max_age / 2) as f32 / p.max_age as f32;
+            }
+            p.vel[1] -= 0.04 * f64::from(p.gravity);
+            move_by(p, world, boxes);
+            scale_velocity(p, f64::from(friction));
+            ground_friction(p);
+            !dead
+        }
         Behaviour::Falling => {
             let dead = aged_out(p);
             p.vel[1] -= 0.04 * f64::from(p.gravity);
