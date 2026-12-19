@@ -1390,7 +1390,19 @@ public final class Oracle {
 				}
 				int n = 0;
 				for (Scenario.DecorationSpec deco : spec.decorations) {
-					Object holder = typesClass.getField(deco.type.toUpperCase(java.util.Locale.ROOT)).get(null);
+					Object holder = null;
+					String want = deco.type.toUpperCase(java.util.Locale.ROOT);
+					String flipped = want.startsWith("BANNER_") ? want.substring(7) + "_BANNER" : want;
+					StringBuilder names = new StringBuilder();
+					for (Field f : typesClass.getFields()) {
+						names.append(f.getName()).append(' ');
+						if (holder == null && (f.getName().equals(want) || f.getName().equals(flipped))) {
+							holder = f.get(null);
+						}
+					}
+					if (holder == null) {
+						throw new NoSuchFieldException(want + "; have " + names);
+					}
 					add.invoke(data, holder, world, "oracle_marker_" + (n++), deco.x, deco.z, deco.rotation, null);
 				}
 			}
