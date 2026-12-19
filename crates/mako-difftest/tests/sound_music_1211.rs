@@ -62,10 +62,11 @@ fn scenario_situation<'a>(name: &'a str) -> Situation<'a> {
     Situation {
         in_world: true,
         in_end: name.contains("dimension_end"),
+        // The End's dragon fight shows its boss bar the whole time.
+        boss_music: name.contains("dimension_end"),
         creative: name.contains("creative"),
         eyes_in_water: name.starts_with("underwater_"),
         biome: Some(biome.unwrap_or("plains")),
-        ..Situation::default()
     }
 }
 
@@ -105,7 +106,6 @@ fn music_choice_matches_vanilla_1_21_11() -> Result<()> {
         "underwater_frozen_ocean",
         "underwater_river",
         "dimension_end",
-        "dimension_nether",
     ];
     let mut failures = Vec::new();
     for name in names {
@@ -174,6 +174,59 @@ fn constant_music_starts_when_vanilla_does() -> Result<()> {
         );
         assert!(real.len() >= 2, "{name}: {real:?}");
         assert_eq!(ours, real, "{name}");
+    }
+    Ok(())
+}
+
+/// Changing dimension adds a hundred ticks to the wait, which the constant frequency then caps at
+/// its hundred: the real manager's wait jumps to 99 when the player arrives in the End or the
+/// Nether and when they come back, and counts down one a tick everywhere else. The dragon track
+/// in the End starts a hundred ticks after the arrival.
+#[test]
+fn changing_dimension_resets_the_wait_as_in_vanilla_1_21_11() -> Result<()> {
+    for (name, wanted) in [
+        ("dimension_nether", vec![Track::GAME]),
+        ("dimension_end", vec![Track::GAME, Track::DRAGON]),
+    ] {
+        let trace = read(name)?;
+        let real = delays(&trace)?;
+        let jumps: Vec<usize> = real
+            .windows(2)
+            .enumerate()
+            .filter(|(_, w)| w[1] > w[0])
+            .map(|(i, _)| i + 2)
+            .collect();
+        assert!(!jumps.is_empty(), "{name}: the wait never jumped");
+        let mut manager = TrackMusic::new();
+        manager.stopped_outside();
+        let mut roll = |min: i32, _max: i32| min;
+        let first = 1 - (100 - real[0]) + 1;
+        let mut track = wanted[0];
+        manager.set_frequency(Frequency::Constant, Some(&track), &mut roll);
+        let start = real
+            .iter()
+            .position(|w| *w == 0)
+            .map_or(real.len(), |i| i + 1);
+        let mut series = Vec::new();
+        let mut arrivals = 0;
+        for tick in first..(real.len() as i64 + 1) {
+            if jumps.contains(&(tick as usize)) {
+                manager.dimension_changed();
+                arrivals += 1;
+                if arrivals == 1 {
+                    track = *wanted.last().ok_or("track")?;
+                }
+            }
+            let outcome = manager.tick(Some(&track), 1.0, false, &mut roll);
+            if tick >= 1 {
+                series.push(i64::from(manager.wait()));
+            }
+            if outcome.start.is_some() {
+                break;
+            }
+        }
+        let compared = start.min(series.len()).min(real.len());
+        assert_eq!(&series[..compared - 1], &real[..compared - 1], "{name}");
     }
     Ok(())
 }
