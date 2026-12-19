@@ -39,12 +39,12 @@
     "particle minecraft:flame 1.5 7.0 5.0 0 0 0 0 100 force",
     "particle minecraft:heart 3.5 7.0 5.0 0 0 0 0 100 force",
     "particle minecraft:bubble 5.5 7.0 5.0 0 0 0 0 100 force",
-    "particle minecraft:block minecraft:stone -4.5 7.0 8.0 0 0 0 0 100 force",
-    "particle minecraft:block minecraft:oak_planks -2.5 7.0 8.0 0 0 0 0 100 force",
-    "particle minecraft:block minecraft:grass_block -0.5 7.0 8.0 0 0 0 0 100 force",
-    "particle minecraft:block_crumble minecraft:dirt 1.5 7.0 8.0 0 0 0 0 100 force",
-    "particle minecraft:item minecraft:apple 3.5 7.0 8.0 0 0 0 0 100 force",
-    "particle minecraft:item minecraft:iron_sword 5.5 7.0 8.0 0 0 0 0 100 force"
+    "particle minecraft:block{block_state:\"minecraft:stone\"} -4.5 7.0 8.0 0 0 0 0 100 force",
+    "particle minecraft:block{block_state:\"minecraft:oak_planks\"} -2.5 7.0 8.0 0 0 0 0 100 force",
+    "particle minecraft:block{block_state:\"minecraft:grass_block\"} -0.5 7.0 8.0 0 0 0 0 100 force",
+    "particle minecraft:block_crumble{block_state:\"minecraft:dirt\"} 1.5 7.0 8.0 0 0 0 0 100 force",
+    "particle minecraft:item{item:\"minecraft:apple\"} 3.5 7.0 8.0 0 0 0 0 100 force",
+    "particle minecraft:item{item:\"minecraft:iron_sword\"} 5.5 7.0 8.0 0 0 0 0 100 force"
    ]
   }
  ],
