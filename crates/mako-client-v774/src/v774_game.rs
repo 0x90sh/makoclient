@@ -4003,6 +4003,11 @@ impl Game {
             if self.creative.is_some() {
                 self.creative_click(MouseButton::Left, true);
                 self.creative_click(MouseButton::Left, false);
+            } else if self.advancements.is_open() {
+                let (_, cursor) = self.gui_geometry();
+                let out = self.advancements.press(MouseButton::Left, cursor);
+                self.screens_outcome(out);
+                self.advancements.release();
             } else if self.server_screens.is_open() {
                 let (size, cursor) = self.gui_geometry();
                 let out = self.server_screens.press(

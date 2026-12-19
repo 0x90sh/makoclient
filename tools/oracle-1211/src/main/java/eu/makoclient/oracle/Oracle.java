@@ -211,6 +211,62 @@ public final class Oracle {
 		}
 	}
 
+	/**
+	 * A folder {@code datapack/<name>} next to the scenario files is copied into the world's datapacks folder, found
+	 * with /reload and turned on with /datapack enable, so the real server sends that pack's advancement tree (or
+	 * whatever else the pack holds). Returns true once the pack is active (at once when there is none).
+	 */
+	private boolean datapackReady(Minecraft mc) {
+		if (datapackStage == 3) {
+			return true;
+		}
+		java.nio.file.Path src = java.nio.file.Path.of(System.getProperty("mako.oracle.scenarios", "."), "datapack");
+		if (!Files.isDirectory(src)) {
+			datapackStage = 3;
+			return true;
+		}
+		IntegratedServer server = mc.getSingleplayerServer();
+		datapackTicks++;
+		try {
+			if (datapackStage == 0) {
+				java.nio.file.Path dst = mc.gameDirectory.toPath().resolve("saves").resolve(WORLD).resolve("datapacks");
+				try (java.util.stream.Stream<java.nio.file.Path> walk = Files.walk(src)) {
+					for (java.nio.file.Path from : (Iterable<java.nio.file.Path>) walk::iterator) {
+						java.nio.file.Path to = dst.resolve(src.relativize(from).toString());
+						if (Files.isDirectory(from)) {
+							Files.createDirectories(to);
+						} else {
+							Files.copy(from, to, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+						}
+					}
+				}
+				server.execute(() -> server.getCommands().performPrefixedCommand(server.createCommandSourceStack(), "reload"));
+				datapackStage = 1;
+				datapackTicks = 0;
+			} else if (datapackStage == 1 && datapackTicks > 100) {
+				try (java.util.stream.Stream<java.nio.file.Path> list = Files.list(src)) {
+					for (java.nio.file.Path pack : (Iterable<java.nio.file.Path>) list::iterator) {
+						String name = pack.getFileName().toString();
+						server.execute(() -> server.getCommands().performPrefixedCommand(server.createCommandSourceStack(),
+								"datapack enable \"file/" + name + "\""));
+					}
+				}
+				datapackStage = 2;
+				datapackTicks = 0;
+			} else if (datapackStage == 2 && datapackTicks > 100) {
+				log("datapack installed");
+				datapackStage = 3;
+				return true;
+			}
+		} catch (java.io.IOException e) {
+			throw new IllegalStateException("datapack install failed", e);
+		}
+		return false;
+	}
+
+	private int datapackStage;
+	private int datapackTicks;
+
 	public void beforeTick(Minecraft mc) {
 		if (PackSession.active()) {
 			PackSession.tick(mc);
@@ -224,7 +280,7 @@ public final class Oracle {
 				boot(mc);
 				break;
 			case WAIT_WORLD:
-				if (mc.player != null && mc.level != null && serverPlayer(mc) != null) {
+				if (mc.player != null && mc.level != null && serverPlayer(mc) != null && datapackReady(mc)) {
 					IntegratedServer server = mc.getSingleplayerServer();
 					server.execute(() -> {
 						ServerLevel overworld = server.overworld();
