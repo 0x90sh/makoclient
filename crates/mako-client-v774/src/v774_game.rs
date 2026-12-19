@@ -466,6 +466,9 @@ struct Gfx {
     renderer: Renderer,
 }
 
+/// How fast the boss bar world darkening eases in and out, per second.
+const BOSS_DARKEN_RATE: f32 = 0.5;
+
 pub struct Game {
     target_name: String,
     net: Option<Net>,
@@ -491,6 +494,8 @@ pub struct Game {
     loading: LoadingScreen,
     /// The dimension the server last put the player in, for the loading screen's backdrop.
     dimension_name: String,
+    /// The boss bar darkening of the world, 0 to 1, easing toward the bars' `darken` flag.
+    boss_darken: f32,
     /// The processor line of the debug screen, read once.
     cpu_line: Option<String>,
     /// The current dimension type's `ultrawarm` flag (lava push), given to the player on join.
@@ -722,6 +727,7 @@ impl Game {
             pause,
             loading: LoadingScreen::default(),
             dimension_name: String::new(),
+            boss_darken: 0.0,
             cpu_line: v774_debug::read_cpu(),
             ultrawarm: false,
             hud_hidden: false,
@@ -3049,6 +3055,23 @@ impl Game {
         if let Some(gfx) = &mut self.gfx {
             // The sky's void darkening counts from the world floor (y 0 in
             // 1.8.9, the dimension's minimum here).
+            // The `darken` flag of any boss bar (a wither) dims the world; the amount eases at
+            // about half a unit a second (estimated from the real client's fade frames).
+            let darkening = self.world.ui.boss_bars.iter().any(|bar| bar.flags & 1 != 0);
+            let step = dt * BOSS_DARKEN_RATE;
+            self.boss_darken = if darkening {
+                (self.boss_darken + step).min(1.0)
+            } else {
+                (self.boss_darken - step).max(0.0)
+            };
+            let darken = self.boss_darken;
+            // Sky and fog colours at full darkening, fitted on the same frames.
+            let scaled = |color: Option<[f32; 3]>, factor: [f32; 3]| {
+                color.map(|c| [0, 1, 2].map(|i| c[i] * (1.0 + (factor[i] - 1.0) * darken)))
+            };
+            let biome_sky = scaled(biome_sky, [0.87, 0.84, 0.87]);
+            let biome_fog = scaled(biome_fog, [0.70, 0.60, 0.60]);
+            gfx.renderer.set_boss_darken(darken);
             gfx.renderer.set_sky_state(SkyState {
                 time: self.day.time(),
                 eye_y: (eye.y - f64::from(self.world.dimension.min_y)) as f32,

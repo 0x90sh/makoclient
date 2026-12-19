@@ -2656,6 +2656,19 @@ impl Shots {
             ("team", _) => self.team(line, &words, &mut out)?,
             ("summon", _) => {
                 let raw_type = word(1);
+                // A wither shows its boss bar with the `darken` flag (the oracle's `30_boss_wither`).
+                if raw_type == "minecraft:wither" {
+                    out.push(PlayEvent::BossEvent(Box::new(hud_cb::BossEvent {
+                        uuid: 0x77_69_74_68_65_72,
+                        action: hud_cb::BossBarAction::Add {
+                            title: Nbt::String("Wither".into()),
+                            health: 1.0,
+                            color: bar_colour("purple"),
+                            dividers: 0,
+                            flags: 1,
+                        },
+                    })));
+                }
                 let mannequin = raw_type == "minecraft:mannequin";
                 let kind = self
                     .names
