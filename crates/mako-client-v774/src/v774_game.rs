@@ -87,11 +87,16 @@ use crate::v774_worlds::{WorldAction, WorldScreen};
 const TRIDENT_RETURN_SOUND: &str = "item.trident.return";
 const TRIDENT_RETURN_VOLUME: f32 = 10.0;
 
+/// The id of the offline player `Player919` the oracle client plays as: the player a build
+/// without a session is drawn as, so its default skin is the real one's.
+const DEV_PLAYER_UUID: u128 = 0xfd31ce153baa35238ee4307bb606ee39;
+
 mod banners;
 mod dirty;
-mod entities;
+pub(crate) mod entities;
 mod lids;
 mod maps;
+mod signs;
 mod skulls;
 use dirty::DirtyQueue;
 use entities::EntitiesV774Client;
@@ -120,6 +125,10 @@ const MAX_PARTICLE_TICKS: u32 = 3;
 const LEVEL_EVENT_BLOCK_BREAK: i32 = 2001;
 const OWN_BREAK_ECHO: Duration = Duration::from_secs(1);
 const HIT_SOUND_TICKS: u32 = 4;
+const LEVEL_EVENT_SPLASH_POTION: i32 = 2002;
+const LEVEL_EVENT_INSTANT_POTION: i32 = 2007;
+/// Entity Event 35: the totem of undying pops.
+const ENTITY_EVENT_TOTEM: i8 = 35;
 const LEVEL_EVENT_RECORD_START: i32 = 1010;
 const LEVEL_EVENT_RECORD_STOP: i32 = 1011;
 const LABEL_FONT: &str = "assets/minecraft/textures/font/ascii.png";
@@ -183,6 +192,222 @@ pub enum Exit {
     /// Back to the title screen, with the disconnect reason to show.
     Menu(Option<String>),
     Quit,
+}
+
+/// Keeps the cartography table's map picture in the GUI atlas current: the map in its first
+/// slot, drawn again only when that map's data changed.
+fn refresh_map_preview(
+    world: &World,
+    maps: &maps::MapStore,
+    containers: &mut ContainerScreen,
+    textures: &ContainerTextures,
+    shown: &mut Option<(i32, u32)>,
+    renderer: &Renderer,
+) {
+    let slot = |menu: usize| world.inventory.menu_slot(menu);
+    let map_id = slot(0)
+        .filter(|stack| !stack.is_empty())
+        .filter(|stack| world.item_name(stack.item_id) == Some("minecraft:filled_map"))
+        .and_then(|stack| {
+            stack.added.iter().find_map(|c| match c {
+                mako_protocol::v774::slot::DataComponent::MapId(id) => Some(*id),
+                _ => None,
+            })
+        });
+    let paper = slot(1).is_some_and(|stack| {
+        !stack.is_empty() && world.item_name(stack.item_id) == Some("minecraft:paper")
+    });
+    let Some((id, entry)) = map_id.and_then(|id| maps.get(id).map(|entry| (id, entry))) else {
+        containers.set_map_shown(None);
+        return;
+    };
+    // A locked map cannot be made larger: the table shows the error mark over the arrow.
+    containers.set_map_shown(Some(entry.locked && paper));
+    if *shown != Some((id, entry.revision)) {
+        *shown = Some((id, entry.revision));
+        textures.write_dynamic(
+            renderer,
+            crate::v774_containers::Background::MapPreview,
+            &entry.image(),
+        );
+    }
+}
+
+/// The pattern a banner layer names, by its short texture name.
+fn layer_pattern_name(
+    world: &World,
+    layer: &mako_protocol::v774::slot::BannerPatternLayer,
+) -> Option<String> {
+    use mako_protocol::v774::slot::RegistryHolder;
+    let name = match &layer.pattern {
+        RegistryHolder::Registry(id) => world.registries.name("minecraft:banner_pattern", *id)?,
+        RegistryHolder::Direct(data) => data.asset_id.as_str(),
+    };
+    Some(name.strip_prefix("minecraft:").unwrap_or(name).to_string())
+}
+
+/// The dev shot harness has no server to craft the loom's result: this fills the result slot
+/// with the banner plus the pattern chosen on the loom, like the real menu does.
+#[cfg(feature = "dev")]
+fn fake_loom_result(world: &mut World, containers: &ContainerScreen) {
+    use mako_protocol::v774::slot::{BannerPatternLayer, DataComponent, RegistryHolder};
+    let Some(open) = world.inventory.open_container.as_ref() else {
+        return;
+    };
+    let mut chosen = open.properties.get(&0).copied().unwrap_or(-1);
+    // The real menu picks the only pattern a pattern item offers by itself.
+    if chosen < 0 && containers.loom_pattern(1).is_none() && containers.loom_pattern(0).is_some() {
+        chosen = 0;
+        if let Some(open) = world.inventory.open_container.as_mut() {
+            open.properties.insert(0, 0);
+        }
+    }
+    let Some(open) = world.inventory.open_container.as_ref() else {
+        return;
+    };
+    let pattern = usize::try_from(chosen)
+        .ok()
+        .and_then(|index| containers.loom_pattern(index));
+    let (Some(banner), Some(dye)) = (open.slots.first(), open.slots.get(1)) else {
+        return;
+    };
+    let dye = world
+        .item_name(dye.item_id)
+        .and_then(|name| name.strip_prefix("minecraft:"))
+        .and_then(|name| name.strip_suffix("_dye"))
+        .and_then(|colour| {
+            mako_render::v774::block_entities::DYE_NAMES
+                .iter()
+                .position(|d| *d == colour)
+        });
+    let result = match (pattern, dye) {
+        (Some(pattern), Some(dye)) if !banner.is_empty() => {
+            let mut stack = banner.clone();
+            stack.count = 1;
+            let mut layers = stack
+                .added
+                .iter()
+                .find_map(|c| match c {
+                    DataComponent::BannerPatterns(layers) => Some(layers.clone()),
+                    _ => None,
+                })
+                .unwrap_or_default();
+            layers.push(BannerPatternLayer {
+                pattern: RegistryHolder::Registry(pattern),
+                color: dye as i32,
+            });
+            stack
+                .added
+                .retain(|c| !matches!(c, DataComponent::BannerPatterns(_)));
+            stack.added.push(DataComponent::BannerPatterns(layers));
+            stack
+        }
+        _ => Default::default(),
+    };
+    if let Some(open) = world.inventory.open_container.as_mut()
+        && open.slots.len() > 3
+    {
+        open.slots[3] = result;
+    }
+}
+
+/// Keeps the loom's flags in the GUI atlas current: its visible patterns on a gray banner and
+/// the banner in the result slot, redrawn only when one of them changed.
+fn refresh_loom_flags(
+    world: &World,
+    containers: &ContainerScreen,
+    banners: &mut banners::Banners,
+    textures: &ContainerTextures,
+    shown: &mut u64,
+    renderer: &Renderer,
+) {
+    use std::hash::{Hash, Hasher};
+    const GRAY: usize = 7;
+    let result = world
+        .inventory
+        .menu_slot(3)
+        .filter(|stack| !stack.is_empty());
+    let layers = result.map(|stack| {
+        stack.added.iter().find_map(|c| match c {
+            mako_protocol::v774::slot::DataComponent::BannerPatterns(layers) => Some(layers),
+            _ => None,
+        })
+    });
+    let mut hasher = rustc_hash::FxHasher::default();
+    for id in containers.loom_visible() {
+        id.hash(&mut hasher);
+    }
+    if let Some(stack) = result {
+        stack.item_id.hash(&mut hasher);
+        for layer in layers.flatten().into_iter().flatten() {
+            layer.color.hash(&mut hasher);
+            layer_pattern_name(world, layer).hash(&mut hasher);
+        }
+    }
+    let key = hasher.finish();
+    if *shown == key {
+        return;
+    }
+    *shown = key;
+    let mut read = |path: &str| {
+        let dir = MinecraftDir::locate().ok()?;
+        dir.version(VERSION_ID).ok()?.read(path).ok()
+    };
+    let cells = crate::v774_containers::LOOM_FLAG_CELLS;
+    let (width, height) = (banners::FLAG_WIDTH as usize, banners::FLAG_HEIGHT as usize);
+    let mut strip = mako_assets::Image {
+        width: (width * cells) as u32,
+        height: height as u32,
+        rgba: vec![0; width * cells * height * 4],
+    };
+    let mut put = |cell: usize, flag: mako_assets::Image| {
+        for y in 0..height {
+            let from = y * width * 4;
+            let to = (y * width * cells + cell * width) * 4;
+            strip.rgba[to..to + width * 4].copy_from_slice(&flag.rgba[from..from + width * 4]);
+        }
+    };
+    for (cell, id) in containers.loom_visible().enumerate() {
+        let Some(name) = world.registries.name("minecraft:banner_pattern", id) else {
+            continue;
+        };
+        let name = name.strip_prefix("minecraft:").unwrap_or(name);
+        if let Some(flag) = banners.flag_image(GRAY, &[(name, 0)], &mut read) {
+            put(cell, flag);
+        }
+    }
+    if let Some(stack) = result {
+        let base = world
+            .item_name(stack.item_id)
+            .and_then(|name| name.strip_prefix("minecraft:"))
+            .and_then(|name| name.strip_suffix("_banner"))
+            .and_then(|colour| {
+                mako_render::v774::block_entities::DYE_NAMES
+                    .iter()
+                    .position(|dye| *dye == colour)
+            })
+            .unwrap_or(0);
+        let names: Vec<(String, usize)> = layers
+            .flatten()
+            .into_iter()
+            .flatten()
+            .filter_map(|layer| {
+                Some((
+                    layer_pattern_name(world, layer)?,
+                    usize::try_from(layer.color).ok()?,
+                ))
+            })
+            .collect();
+        let refs: Vec<(&str, usize)> = names.iter().map(|(n, d)| (n.as_str(), *d)).collect();
+        if let Some(flag) = banners.flag_image(base, &refs, &mut read) {
+            put(cells - 1, flag);
+        }
+    }
+    textures.write_dynamic(
+        renderer,
+        crate::v774_containers::Background::LoomFlags,
+        &strip,
+    );
 }
 
 struct Gfx {
@@ -255,6 +480,10 @@ pub struct Game {
     effects: Effects,
     particles: BlockParticles,
     particle_clock: f32,
+    /// The server's game time in ticks, kept running between its updates (banners wave by it).
+    game_ticks: f64,
+    /// The shot harness pins the game time to the real client's.
+    shot_game_time: Option<f64>,
     /// Game ticks since the window opened, which the fire overlay animates by.
     fire_clock: f32,
     weather: Weather,
@@ -268,7 +497,13 @@ pub struct Game {
     banners: banners::Banners,
     maps: maps::MapStore,
     map_draw: maps::MapDraw,
+    /// The map and revision the cartography table's picture shows.
+    map_preview: Option<(i32, u32)>,
+    /// What the loom's flags in the GUI atlas show (a hash of the patterns and the result).
+    loom_flags: u64,
     lids: lids::Lids,
+    signs: signs::Signs,
+    sign_dirty: Vec<[i32; 3]>,
     lid_dirty: Vec<[i32; 3]>,
     skulls: skulls::Skulls,
     /// The view distance the server sent; the renderer draws the smaller of
@@ -313,6 +548,12 @@ pub struct Game {
     shot_forward: bool,
     /// True once the measured world has loaded and the clock was restarted.
     stats_live: bool,
+}
+
+static ACTIVITY_HOOK: std::sync::OnceLock<fn(u8)> = std::sync::OnceLock::new();
+
+pub fn set_activity_hook(hook: fn(u8)) {
+    let _ = ACTIVITY_HOOK.set(hook);
 }
 
 pub fn run(start: Start, freecam: bool) -> Result<()> {
@@ -469,6 +710,8 @@ impl Game {
             effects: Effects::new(particle_seed()),
             particles: BlockParticles::new(particle_seed()),
             particle_clock: 0.0,
+            game_ticks: 0.0,
+            shot_game_time: None,
             fire_clock: 0.0,
             weather: Weather::default(),
             server_hud: ServerHud::default(),
@@ -480,7 +723,11 @@ impl Game {
             banners: banners::Banners::default(),
             maps: maps::MapStore::default(),
             map_draw: maps::MapDraw::default(),
+            map_preview: None,
+            loom_flags: u64::MAX,
             lids: lids::Lids::default(),
+            signs: signs::Signs::default(),
+            sign_dirty: Vec::new(),
             lid_dirty: Vec::new(),
             skulls: skulls::Skulls::default(),
             server_distance: DEFAULT_RENDER_DISTANCE,
@@ -663,7 +910,10 @@ pub fn load_assets_with(
         }
     };
     let text_font = load_text_font(&mut jar, dir, &packs);
-    let particle_sheet = jar.particle_sprite_sheet(&v774_effects::sheet_cells());
+    let particle_sheet = jar.particle_sprite_sheet_rows(
+        &v774_effects::sheet_cells(),
+        v774_effects::SHEET_ROWS as usize,
+    );
     let weather_textures = match jar.weather_textures() {
         Ok(textures) => Some(textures),
         Err(error) => {
@@ -1511,6 +1761,36 @@ impl Game {
                                 .set_names("minecraft:enchantment", &names);
                         }
                     }
+                    #[cfg(feature = "dev")]
+                    if self.shots.is_some()
+                        && self.world.registries.entries("minecraft:banner_pattern") == 0
+                    {
+                        // The oracle's banner pattern registry and tags stand in for what the
+                        // hosted world does not send, so the loom lists its patterns.
+                        if let Ok(patterns) =
+                            serde_json::from_slice::<serde_json::Value>(include_bytes!(
+                                "../../mako-difftest/traces/1.21.11-inventory/banner_patterns.json"
+                            ))
+                        {
+                            let registry = &mut self.world.registries;
+                            let names: Vec<String> = patterns["names"]
+                                .as_array()
+                                .into_iter()
+                                .flatten()
+                                .filter_map(|n| n.as_str().map(str::to_string))
+                                .collect();
+                            registry.set_names("minecraft:banner_pattern", &names);
+                            for (tag, ids) in patterns["tags"].as_object().into_iter().flatten() {
+                                let ids: Vec<i32> = ids
+                                    .as_array()
+                                    .into_iter()
+                                    .flatten()
+                                    .filter_map(|i| i.as_i64().map(|i| i as i32))
+                                    .collect();
+                                registry.set_tag("minecraft:banner_pattern", tag, &ids);
+                            }
+                        }
+                    }
                     self.containers.set_lookups(&self.world.registries);
                     self.weather.forget_biomes();
                 }
@@ -1550,7 +1830,10 @@ impl Game {
         self.banners.clear();
         self.maps.clear();
         self.map_draw.clear();
+        self.map_preview = None;
+        self.loom_flags = u64::MAX;
         self.lids.clear();
+        self.signs.clear();
         self.skulls.clear();
         self.dirty.clear();
         self.weather.clear();
@@ -1621,9 +1904,16 @@ impl Game {
                     shots.joined(&self.player.name);
                 }
             }
-            PlayEvent::MapItemData(packet) => self.maps.apply(&packet),
+            PlayEvent::MapItemData(packet) => {
+                self.entities.note_map(packet.map_id);
+                self.maps.apply(&packet);
+            }
             PlayEvent::ViewDistance(chunks) => self.set_render_distance(chunks),
             PlayEvent::Time(time) => {
+                // Keep our own count unless the server's is off by more than a few ticks.
+                if (time.world_age as f64 - self.game_ticks).abs() > 3.0 {
+                    self.game_ticks = time.world_age as f64;
+                }
                 if time.tick_day_time {
                     self.day.set(time.time_of_day);
                 } else {
@@ -1879,6 +2169,9 @@ impl Game {
                     self.entities.event(p.entity_id, event);
                 }
             }
+            PlayEvent::EntityEvent(p) if p.status == ENTITY_EVENT_TOTEM => {
+                self.totem_effect(p.entity_id);
+            }
             PlayEvent::HurtAnimation(p) => {
                 self.entities.event(p.entity_id, MotionEvent::Hurt);
             }
@@ -2046,7 +2339,8 @@ impl Game {
                     ParticleData::Item(slot) if !slot.is_empty() => {
                         self.item_particle_texture(slot.item_id)
                     }
-                    _ => None,
+                    _ => crate::v774_more_particles::fixed_item(packet.particle.id)
+                        .and_then(|name| self.item_particle_texture_named(name)),
                 };
                 self.effects.set_setting(self.effect_setting());
                 self.effects
@@ -2058,6 +2352,19 @@ impl Game {
 
     fn level_event(&mut self, packet: &LevelEvent) {
         let at = [packet.location.x, packet.location.y, packet.location.z];
+        if matches!(
+            packet.event,
+            LEVEL_EVENT_SPLASH_POTION | LEVEL_EVENT_INSTANT_POTION
+        ) {
+            let item = self.item_particle_texture_named("splash_potion");
+            self.effects.set_setting(self.effect_setting());
+            self.effects.splash_potion(
+                [f64::from(at[0]), f64::from(at[1]), f64::from(at[2])],
+                packet.data,
+                packet.event == LEVEL_EVENT_INSTANT_POTION,
+                item,
+            );
+        }
         match packet.event {
             LEVEL_EVENT_RECORD_START if !packet.global => {
                 let registries = &self.world.registries;
@@ -2102,6 +2409,13 @@ impl Game {
     }
 
     /// The solid tile and quarter colours an item crack particle of `item_id` is drawn from.
+    fn item_particle_texture_named(&mut self, name: &str) -> Option<ItemTexture> {
+        let quarters = self.assets.icons.quarter_colours(name)?;
+        let white = self.assets.registry.default_state("white_concrete")?;
+        let solid = self.particle_texture(white as BlockState)?.rect;
+        Some(ItemTexture { solid, quarters })
+    }
+
     fn item_particle_texture(&mut self, item_id: i32) -> Option<ItemTexture> {
         let name = self
             .world
@@ -2144,9 +2458,25 @@ impl Game {
     }
 
     fn crit_effect(&mut self, entity_id: i32, magic: bool) {
-        let Some(feet) = self.sound_position(entity_id) else {
+        let Some((feet, width, height)) = self.entity_box(entity_id) else {
             return;
         };
+        self.effects.set_setting(self.effect_setting());
+        self.effects.crit_burst(feet, width, height, magic);
+    }
+
+    /// The totem of undying burst around the entity.
+    fn totem_effect(&mut self, entity_id: i32) {
+        let Some((feet, width, height)) = self.entity_box(entity_id) else {
+            return;
+        };
+        self.effects.set_setting(self.effect_setting());
+        self.effects.totem_burst(feet, width, height);
+    }
+
+    /// The feet position and box size (width, height) of an entity.
+    fn entity_box(&self, entity_id: i32) -> Option<([f64; 3], f64, f64)> {
+        let feet = self.sound_position(entity_id)?;
         let (width, height) = self
             .world
             .entities
@@ -2162,8 +2492,7 @@ impl Game {
                 Some((f64::from(size.width), f64::from(size.height)))
             })
             .unwrap_or((0.6, 1.8));
-        self.effects.set_setting(self.effect_setting());
-        self.effects.crit_burst(feet, width, height, magic);
+        Some((feet, width, height))
     }
 
     fn sound_position(&self, entity_id: i32) -> Option<[f64; 3]> {
@@ -2229,7 +2558,15 @@ impl Game {
                 || name == "barrier"
                 || name == "light"
                 || name.contains("glass")
-                || name.contains("water"))
+                || name.contains("water")
+                // Block entities the oracle's light passes through (the real client's light at
+                // a banner is 15 and at a shulker box 14).
+                || name.ends_with("banner")
+                || name.ends_with("shulker_box")
+                || name.ends_with("chest")
+                || name.ends_with("_head")
+                || name.ends_with("_skull")
+                || name.ends_with("_sign"))
         };
         let emission = |state: mako_world_v774::BlockState| match registry.short_name(state) {
             Some("light") => registry
@@ -2539,6 +2876,15 @@ impl Game {
         let now = Instant::now();
         let dt = (now - self.last_frame).as_secs_f32().min(0.1);
         self.last_frame = now;
+        if let Some(hook) = ACTIVITY_HOOK.get() {
+            hook(if self.worlds.is_some() {
+                0
+            } else if self.singleplayer {
+                1
+            } else {
+                2
+            });
+        }
         self.stats_begin(now);
         let mut lap = Lap::start(self.stats_live);
         self.drain_network(event_loop);
@@ -2694,7 +3040,7 @@ impl Game {
                     .session
                     .as_ref()
                     .and_then(|session| parse_uuid(&session.uuid))
-                    .unwrap_or(0);
+                    .unwrap_or(DEV_PLAYER_UUID);
                 let [x, y, z] = self.local.eye().to_array().map(|v| v.floor() as i32);
                 let brightness = self.world.sky_light(x, y, z).map_or(1.0, |sky| {
                     f32::from(sky.max(self.world.block_light(x, y, z).unwrap_or(0))) / 15.0
@@ -2806,7 +3152,7 @@ impl Game {
                 .session
                 .as_ref()
                 .and_then(|session| parse_uuid(&session.uuid))
-                .unwrap_or(0);
+                .unwrap_or(DEV_PLAYER_UUID);
             self.entities.set_own(
                 third_person
                     .then(|| Self::own_view(&self.local, &self.world, own_uuid, &self.empty_slot)),
@@ -2850,6 +3196,9 @@ impl Game {
             );
             self.entities.set_lighting(gfx.renderer.world().lighting());
             self.entities.fill(&scene, gfx.renderer.entities_v774_mut());
+            let game_ticks = self.shot_game_time.unwrap_or_else(|| {
+                self.game_ticks + f64::from(self.particle_clock / PARTICLE_TICK).clamp(0.0, 1.0)
+            });
             for frame_map in self.entities.drain_frame_maps() {
                 self.map_draw.draw(
                     &self.maps,
@@ -2870,6 +3219,7 @@ impl Game {
                 &self.world,
                 &self.assets.registry,
                 [eye.x, eye.y, eye.z],
+                game_ticks,
                 gfx.renderer.entities_v774_mut(),
                 &mut |path| {
                     let dir = MinecraftDir::locate().ok()?;
@@ -3048,6 +3398,30 @@ impl Game {
             };
             let container = self.inventory_open && self.containers.is_open(&self.world.inventory);
             if container {
+                if self.containers.is_loom() {
+                    #[cfg(feature = "dev")]
+                    if self.shots.is_some() {
+                        fake_loom_result(&mut self.world, &self.containers);
+                    }
+                    refresh_loom_flags(
+                        &self.world,
+                        &self.containers,
+                        &mut self.banners,
+                        &self.assets.containers,
+                        &mut self.loom_flags,
+                        &gfx.renderer,
+                    );
+                }
+                if self.containers.is_cartography() {
+                    refresh_map_preview(
+                        &self.world,
+                        &self.maps,
+                        &mut self.containers,
+                        &self.assets.containers,
+                        &mut self.map_preview,
+                        &gfx.renderer,
+                    );
+                }
                 self.containers.prepare(
                     &self.world.inventory,
                     &self.world.registries,
@@ -3250,17 +3624,33 @@ impl Game {
                     }
                 }
                 if let Some(stack) = stack {
-                    let lines = crate::v774_tooltip::lines(
+                    let mut lines = crate::v774_tooltip::lines(
                         stack,
                         &self.world.registries,
                         &self.assets.items,
                         self.chat.lang(),
                     );
+                    if self.world.item_name(stack.item_id) == Some("minecraft:filled_map") {
+                        let data = stack
+                            .added
+                            .iter()
+                            .find_map(|c| match c {
+                                mako_protocol::v774::slot::DataComponent::MapId(id) => Some(*id),
+                                _ => None,
+                            })
+                            .and_then(|id| self.maps.get(id))
+                            .map(|entry| (entry.scale, entry.locked));
+                        crate::v774_tooltip::map_lines(stack, data, self.chat.lang(), &mut lines);
+                    }
+                    // The real client's item tooltip: pitch 10 and a 2 pixel gap under the name (the
+                    // same box as the enchanting offers', measured with a map in run 50504124983).
                     if !lines.is_empty() {
-                        crate::v774_chat::draw_tooltip(
+                        crate::v774_chat::draw_tooltip_spaced(
                             ui,
                             &crate::v774_tooltip::spans(lines),
                             logical,
+                            10.0,
+                            2.0,
                         );
                     }
                 }
@@ -3713,6 +4103,86 @@ impl Game {
         }
     }
 
+    /// Leaves the boards of signs out of the chunk mesh while they are past 64 blocks.
+    fn tick_signs(&mut self) {
+        if !self.in_world_view() {
+            return;
+        }
+        let eye = self.local.eye();
+        self.sign_dirty.clear();
+        self.signs.tick(
+            &mut self.world,
+            &self.assets.registry,
+            [eye.x, eye.y, eye.z],
+            &mut self.sign_dirty,
+        );
+        for i in 0..self.sign_dirty.len() {
+            let [x, y, z] = self.sign_dirty[i];
+            self.mark_block(x, y, z);
+        }
+    }
+
+    /// The potion swirl around every entity that has visible mob effects.
+    fn tick_effect_swirls(&mut self) {
+        if !self.in_world_view() {
+            return;
+        }
+        self.effects.set_setting(self.effect_setting());
+        for entity in self.world.entities.iter() {
+            if entity.effects.is_empty() {
+                continue;
+            }
+            // Only the effects that show particles (flag 2), none of the ambient ones (flag 1).
+            let mut colours = [0i32; 8];
+            let mut count = 0;
+            for (id, effect) in &entity.effects {
+                if effect.flags & 0x02 == 0 || effect.flags & 0x01 != 0 || count == colours.len() {
+                    continue;
+                }
+                if let Some(colour) = crate::v774_more_particles::effect_colour(*id) {
+                    colours[count] = colour;
+                    count += 1;
+                }
+            }
+            if count == 0 {
+                continue;
+            }
+            let (width, height) = self
+                .world
+                .registries
+                .entity_type_name(entity.kind)
+                .and_then(|name| {
+                    if mako_physics_v774::pose::is_posed_player(name) {
+                        let dims = mako_physics_v774::pose::remote_dimensions(entity, 1.0);
+                        return Some((f64::from(dims.width), f64::from(dims.height)));
+                    }
+                    let size = mako_world_v774::sizes::entity_size(name)?;
+                    Some((f64::from(size.width), f64::from(size.height)))
+                })
+                .unwrap_or((0.6, 1.8));
+            self.effects
+                .entity_effect_swirl(entity.position, width, height, &colours[..count]);
+        }
+        // The local player is not in the entity list: its own effects swirl around it too.
+        let mut colours = [0i32; 8];
+        let mut count = 0;
+        for (id, effect) in self.local.status_effect_ids() {
+            if !effect.show_particles || effect.ambient || count == colours.len() {
+                continue;
+            }
+            if let Some(colour) = crate::v774_more_particles::effect_colour(id) {
+                colours[count] = colour;
+                count += 1;
+            }
+        }
+        if count > 0 {
+            let feet = self.local.position();
+            let height = f64::from(self.local.height());
+            self.effects
+                .entity_effect_swirl(feet, 0.6, height, &colours[..count]);
+        }
+    }
+
     fn tick_particles(&mut self, dt: f32, hit: Option<BlockHit>) {
         self.particle_clock += dt;
         self.fire_clock += dt / PARTICLE_TICK;
@@ -3726,10 +4196,13 @@ impl Game {
             .dig_progress()
             .filter(|_| self.in_world_view())
             .and_then(|(pos, _)| hit.filter(|hit| hit.pos == [pos.x, pos.y, pos.z]));
+        self.game_ticks += f64::from(ticks);
         for _ in 0..ticks {
             self.tick_rain();
             self.tick_lids();
+            self.tick_signs();
             self.sprint_particle();
+            self.tick_effect_swirls();
         }
         let collider =
             WorldCollider::new(&self.world, &self.assets.registry).with_table(&self.assets.physics);
@@ -3869,6 +4342,8 @@ impl Game {
         );
         self.server_hud.tab_held = frame.tab;
         self.shot_jump = frame.jump_scale;
+        self.shot_game_time = frame.game_time;
+        self.lids.force_openness(frame.lid_openness);
         self.chat.hold_open(frame.chat, now);
         if frame.hardcore {
             self.local.set_hardcore(true);
@@ -3949,6 +4424,14 @@ impl Game {
             self.cursor = ((left + x) * scale, (top + y) * scale);
             self.inventory_click(MouseButton::Left);
             self.inventory_release(MouseButton::Left);
+            let (width, height) = crate::v774_shots::WINDOW;
+            self.cursor = (width as f32 / 2.0, height as f32 / 2.0);
+        }
+        for (x, y) in frame.container_clicks {
+            let scale = f32::from(crate::v774_shots::GUI_SCALE);
+            self.cursor = (x * scale, y * scale);
+            self.inventory_click(MouseButton::Left);
+            self.containers.release();
             let (width, height) = crate::v774_shots::WINDOW;
             self.cursor = (width as f32 / 2.0, height as f32 / 2.0);
         }

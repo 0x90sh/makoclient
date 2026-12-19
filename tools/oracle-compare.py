@@ -38,6 +38,9 @@ SIZE = (854, 480)
 # Regions in pixels at 854x480, GUI scale 2 (a 427x240 GUI): x, y, width, height.
 REGIONS = {
     "hotbar": (245, 436, 364, 44),
+    "loom patterns": (366, 96, 150, 122),
+    "loom banner": (528, 86, 48, 88),
+    "loom inputs": (262, 100, 100, 110),
     "hearts+armour": (245, 372, 200, 50),
     "food+air": (445, 372, 164, 50),
     "mount hearts": (520, 358, 89, 58),
@@ -72,6 +75,11 @@ REGIONS = {
     "enchant baseline": (100, 150, 80, 62),
     "enchant tooltip": (470, 80, 240, 170),
     "enchant tooltip baseline": (20, 80, 240, 170),
+    # Cartography table: the map picture with its frame, the error mark over the arrow, and the world beside.
+    "cartography preview": (380, 96, 140, 140),
+    "cartography arrow": (320, 130, 60, 56),
+    "map tooltip": (290, 90, 110, 80),
+    "chest baseline": (20, 80, 200, 170),
     "creative panel": (232, 48, 390, 384),
     "trading panel": (150, 74, 552, 332),
     "large chest panel": (250, 18, 352, 444),
@@ -197,6 +205,28 @@ for _m in ("c", "d", "e"):
     ENTITY_BOXES[f"tab_scores-{_m}"] = {"hearts list": (92, 16, 670, 312), "left hearts": (216, 40, 180, 288),
                                         "right hearts": (550, 40, 190, 270), "sky baseline": (0, 20, 90, 80)}
 
+# The tab list with long names, a wide header, a wide chat behind it and missing skins (scenario 26).
+ENTITY_BOXES["tab_wide-a"] = {"chat": (0, 300, 330, 100), "sky baseline": (330, 20, 160, 80)}
+ENTITY_BOXES["tab_wide-b"] = {"whole list": (32, 16, 790, 450), "header": (32, 16, 790, 52), "first column": (32, 72, 200, 360),
+                              "last column": (630, 72, 160, 360), "left of list": (0, 200, 32, 120), "special rows": (32, 72, 200, 60),
+                              "sky baseline": (0, 0, 854, 14)}
+ENTITY_BOXES["tab_wide-c"] = {"chat": (0, 300, 330, 100), "sky baseline": (330, 20, 160, 80)}
+
+# Name tags of players riding (scenario 28): the tags only, the vehicles and seats are the entity rows' business.
+ENTITY_BOXES["tag_riding-a"] = {"Walker tag": (140, 140, 60, 18), "RidePig tag": (240, 126, 70, 18),
+                                "RideHorse tag": (380, 96, 90, 18), "RideCart tag": (490, 162, 70, 18),
+                                "RideBoat tag": (590, 162, 80, 18), "sky baseline": (330, 20, 160, 60)}
+ENTITY_BOXES["tag_riding-b"] = ENTITY_BOXES["tag_riding-a"]
+
+# Flipped players turned to five headings (scenarios 27 to 30): the five players side by side, and the single one in the middle.
+YAW_BOXES = {"Delta": (160, 150, 80, 140), "Charlie": (270, 150, 80, 140), "Bravo": (385, 150, 80, 140),
+             "Grumm": (495, 150, 90, 140), "Dinnerbone": (610, 150, 90, 140), "sky baseline": (330, 20, 160, 80)}
+for _m in "abcde":
+    ENTITY_BOXES[f"flip_yaws-{_m}"] = YAW_BOXES
+for _scene in ("flip_center", "upright_center"):
+    for _m in "abcdefgh":
+        ENTITY_BOXES[f"{_scene}-{_m}"] = {"player": (364, 100, 128, 200), "sky baseline": (330, 20, 160, 60)}
+
 # The objects scenario (15): dropped items, arrows, the frame row and the big painting.
 OBJECT_BOXES = {"oak logs x64": (150, 255, 85, 65), "diamond sword": (395, 255, 70, 65), "stone x5": (555, 255, 70, 65),
                 "diamond": (725, 255, 70, 65), "arrow left": (345, 200, 50, 40), "arrow right": (580, 200, 65, 40),
@@ -208,6 +238,14 @@ for _m in ("a", "b"):
 ENTITY_BOXES["blockentities-a"] = {
     "double chest": (0, 170, 235, 100), "ender chest": (285, 170, 100, 100), "trapped chest": (385, 170, 90, 100),
     "shulker box": (530, 160, 150, 115), "bed": (680, 190, 174, 85), "back row": (100, 40, 640, 150)}
+
+# Frozen-time shulker and banner scenarios (1.21.11-be-rest): the blue box in the middle of three, open to
+# every tenth of its swing (s00 shut, s10 fully open), and the five banners edge on, waving (w00 to w30).
+# The baseline is bare wall.
+for _i in range(21):
+    ENTITY_BOXES[f"shulkers-s{_i:02d}"] = {"blue shulker box": (330, 100, 200, 260), "wall baseline": (300, 40, 400, 60)}
+for _i in range(31):
+    ENTITY_BOXES[f"banner_wave-w{_i:02d}"] = {"banners": (220, 220, 400, 120), "wall baseline": (300, 40, 400, 80)}
 
 # The sign scenario (34): standing, wall and hanging signs of every wood with text.
 ENTITY_BOXES["signs-a"] = {
@@ -240,6 +278,17 @@ ENTITY_BOXES["map_frames-frames"] = {
 ENTITY_BOXES["map_held-held"] = {"held map and arms": (240, 360, 400, 120)}
 ENTITY_BOXES["map_held_down-held"] = {"held map and arms": (200, 20, 460, 460), "map picture": (250, 50, 360, 355)}
 ENTITY_BOXES["map_held_offhand-held"] = {"one handed map": (600, 225, 254, 255), "right arm": (660, 410, 120, 70)}
+ENTITY_BOXES["map_held_offhand_down-held"] = {"one handed map": (560, 200, 294, 280), "right arm": (660, 410, 120, 70)}
+ENTITY_BOXES["map_held_offhand_up-held"] = {"one handed map": (560, 200, 294, 280), "right arm": (660, 410, 120, 70)}
+# Markers: a red X, a white banner, a target X and a woodland mansion on the palette map, in a plain frame (right)
+# and a glow frame (left), and held in both hands; then frames whose map has no data (shown as the item).
+ENTITY_BOXES["map_icons_frame-frames"] = {
+    "map with markers": (615, 175, 90, 88), "glow map with markers": (150, 175, 90, 88),
+    "stone wall baseline": (0, 100, 100, 40)}
+ENTITY_BOXES["map_icons_held-held"] = {"held map and markers": (240, 360, 400, 120)}
+ENTITY_BOXES["map_empty_frame-frames"] = {
+    "frame without data": (385, 175, 84, 88), "glow frame without data": (150, 175, 90, 88),
+    "frame with data": (615, 175, 90, 88), "stone wall baseline": (0, 100, 100, 40)}
 
 # Dragon heads with the jaw shut and open, a banner on each side, then the same frame 3 ticks later (38).
 for _m in "abcdefg":
@@ -264,6 +313,14 @@ ENTITY_BOXES["mobs_dark_more-a"] = {
 for _n in ("zv_layers_a", "zv_layers_b", "held_items_a", "held_items_b"):
     ENTITY_BOXES[f"{_n}-t00"] = {"mob row": (0, 130, 854, 160), "stone baseline": (0, 330, 200, 80), "sky baseline": (0, 0, 400, 80)}
 ENTITY_BOXES["zv_layers_a-t00"]["armorer"] = (205, 100, 90, 90)
+# Hostile layers 3 (scenarios/1.21.11-shots-mobs-layers3): close-ups of one mob, camera 2.4 to 3.5 blocks away.
+for _n in ("vex_close-t03", "vex_close-t04", "vex_close-t08"):
+    ENTITY_BOXES[_n] = {"vex": (335, 290, 190, 100), "stone baseline": (0, 200, 200, 60)}
+for _n in ("breeze_close-t00", "breeze_close-t05"):
+    ENTITY_BOXES[_n] = {"breeze": (330, 230, 230, 190), "wind rings": (340, 270, 190, 140), "stone baseline": (0, 300, 200, 60)}
+for _n in ("creaking_front-t00", "creaking_side-t00"):
+    ENTITY_BOXES[_n] = {"creaking": (330, 120, 230, 320), "stone baseline": (0, 300, 200, 60)}
+ENTITY_BOXES["pillager_crossbow-t00"] = {"pillagers": (150, 130, 530, 170), "stone baseline": (0, 330, 200, 80)}
 
 # Passive and neutral mobs (scenarios/1.21.11-shots-passive): groups of mobs in a row facing the camera (front),
 # turned sideways (side) or seen from above (top). Each mob gets a box from the projected size of its hitbox
@@ -410,6 +467,15 @@ FOCUS.update({
     "e02_seed_0-shot": ["enchant offers", "enchant baseline"],
     "e03_seed_1-shot": ["enchant offers", "enchant baseline"],
     "e04_seed_77777-shot": ["enchant offers", "enchant baseline"],
+    "map_cartography-cartography": ["furnace panel", "cartography preview", "cartography arrow", "chest baseline"],
+    "lm10_banner_dye-lm10_banner_dye": ["loom patterns", "loom banner", "loom inputs", "chest baseline"],
+    "lm11_banner_only-lm11_banner_only": ["loom patterns", "loom banner", "loom inputs", "chest baseline"],
+    "lm12_empty-lm12_empty": ["loom patterns", "loom banner", "loom inputs", "chest baseline"],
+    "lm13_pick-lm13_pick": ["loom patterns", "loom banner", "loom inputs", "chest baseline"],
+    "lm14_pattern_item-lm14_pattern_item": ["loom patterns", "loom banner", "loom inputs", "chest baseline"],
+    "fb10_furnace_closed-fb10_furnace_closed": ["furnace panel", "chest baseline"],
+    "fb11_furnace_open-fb11_furnace_open": ["furnace panel", "chest baseline"],
+    "map_tooltip-tip": ["chest panel", "map tooltip", "chest baseline"],
     "t01_tip_ok-shot": ["enchant tooltip", "enchant offers", "enchant tooltip baseline"],
     "t02_tip_xp-shot": ["enchant tooltip", "enchant offers", "enchant tooltip baseline"],
     "t03_tip_lapis-shot": ["enchant tooltip", "enchant offers", "enchant tooltip baseline"],

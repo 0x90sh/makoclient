@@ -85,6 +85,9 @@ fn villager_data(entity: &mako_world_v774::Entity) -> (i32, i32, i32) {
 /// cycle, read off the real client's frames in `warden_pulse`) and layer 0 peaks at this age.
 const SPOT_RATE: f32 = 0.1;
 const SPOT_PEAK_AGE: f32 = 44.5;
+const SPOT_FLOOR: f32 = 0.01;
+const SPOT_SWING: f32 = 0.05;
+const SPOT_IDLE: f32 = 0.02;
 /// The heart flashes at this age and every `HEART_PERIOD` ticks after, fading out linearly over
 /// `HEART_FADE` ticks (measured on the real client).
 const HEART_BEAT_AGE: f32 = 4.15;
@@ -92,16 +95,26 @@ const HEART_PERIOD: f32 = 40.0;
 const HEART_FADE: f32 = 10.0;
 
 /// The opacity of a pulsing glow layer `age` ticks into the entity's life.
+/// Shot harness switch (scenario key `harness_spot_force`): 0 or 1 draws only that pulsating
+/// spots layer at full strength, 255 leaves the timed pulse alone.
+pub static SPOT_FORCE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(255);
+
 fn glow_alpha(kind: GlowKind, age: f32) -> f32 {
     match kind {
         GlowKind::Steady => 1.0,
         GlowKind::Spots(which) => {
-            let phase = if which == 0 {
-                0.0
+            let force = SPOT_FORCE.load(std::sync::atomic::Ordering::Relaxed);
+            if force != 255 {
+                return if force == which { 1.0 } else { 0.0 };
+            }
+            // Measured on 40 real frames (`warden_long`, spots layers pinned in ours): only the
+            // second layer's dots pulse, peaking at age 44.5 + 63n at 6 % of full strength over
+            // a 1 % floor; the first stays at its 2 % floor.
+            if which == 1 {
+                SPOT_FLOOR + SPOT_SWING * (((age - SPOT_PEAK_AGE) * SPOT_RATE).cos() * 0.5 + 0.5)
             } else {
-                std::f32::consts::PI
-            };
-            ((age - SPOT_PEAK_AGE) * SPOT_RATE + phase).cos() * 0.5 + 0.5
+                SPOT_IDLE
+            }
         }
         GlowKind::Heart => {
             let since = (age - HEART_BEAT_AGE).rem_euclid(HEART_PERIOD);
@@ -343,7 +356,14 @@ pub fn texture_plan() -> Vec<(u16, &'static str, [u32; 2])> {
     for (i, model) in MOB_MODELS.iter().enumerate() {
         plan.push((mob_base_slot(i), model.texture, model.tex_size));
         if let (Some(slot), Some(path)) = (mob_overlay_slot(i), model.overlay_texture) {
-            plan.push((slot, path, model.tex_size));
+            // The breeze's wind is a 128 x 128 texture on a 32 x 32 model: its quads address it
+            // in its own texels.
+            let size = if model.name == "minecraft:breeze" {
+                [128, 128]
+            } else {
+                model.tex_size
+            };
+            plan.push((slot, path, size));
         }
         if let (Some(slot), Some(path)) = (mob_eyes_slot(i), model.eyes_texture) {
             plan.push((slot, path, model.tex_size));
@@ -895,6 +915,9 @@ pub struct EntitiesV774Client {
     projectiles: Projectiles,
     hanging: Hanging,
     frame_maps: Vec<FrameMap>,
+    /// The maps whose data has arrived: a frame holds a map's picture only for these (without
+    /// data the real client draws the item in a plain frame).
+    known_maps: std::collections::HashSet<i32>,
     quads: Vec<mako_render::v774::MobQuad>,
     armour_quads: Vec<mako_render::v774::MobQuad>,
     part_mats: PartMats,
@@ -956,6 +979,7 @@ impl EntitiesV774Client {
         self.motions.clear();
         self.projectiles.clear();
         self.hanging.clear();
+        self.known_maps.clear();
     }
 
     /// Flies the projectiles on the client between server updates, `dt`
@@ -1200,6 +1224,11 @@ impl EntitiesV774Client {
     }
 
     /// The maps in item frames the last `fill` met.
+    /// Notes that the data of map `id` has arrived.
+    pub fn note_map(&mut self, id: i32) {
+        self.known_maps.insert(id);
+    }
+
     pub fn drain_frame_maps(&mut self) -> std::vec::Drain<'_, FrameMap> {
         self.frame_maps.drain(..)
     }
@@ -1217,6 +1246,7 @@ impl EntitiesV774Client {
             )
         });
         self.motions.advance(scene.dt, &world.entities);
+        self.passive.collect_riders(world);
         if self.own.active {
             self.draw_own(scene, mesh);
         }
@@ -1306,7 +1336,8 @@ impl EntitiesV774Client {
                             .filter(|stack| {
                                 world.item_name(stack.item_id) == Some("minecraft:filled_map")
                             })
-                            .and_then(hanging::map_id_of);
+                            .and_then(hanging::map_id_of)
+                            .filter(|id| self.known_maps.contains(id));
                         let matrix = self.hanging.draw_frame(
                             entity,
                             kind == Kind::GlowItemFrame,
@@ -1348,9 +1379,21 @@ impl EntitiesV774Client {
             if model.is_none() && passive.is_none() && !is_item {
                 continue;
             }
-            let Some(pose) = self.motions.sample(entity.id) else {
+            let Some(mut pose) = self.motions.sample(entity.id) else {
                 continue;
             };
+            // A rider of a horse, camel, llama, pig or strider sits at the drawn seat.
+            if let Some(mount) = self.passive.mount_of(entity.id)
+                && let Some(mount_pose) = self.motions.sample(mount)
+                && let Some((height, forward)) = world.entity_name(mount).and_then(passive::seat)
+            {
+                let yaw = f64::from(mount_pose.body_yaw).to_radians();
+                pose.position = [
+                    mount_pose.position[0] - yaw.sin() * forward,
+                    mount_pose.position[1] + height - passive::rider_drop(name),
+                    mount_pose.position[2] + yaw.cos() * forward,
+                ];
+            }
             let absolute = DVec3::new(pose.position[0], pose.position[1], pose.position[2]);
             let position = (absolute - origin).as_vec3();
             if position.distance_squared(eye) > max_distance * max_distance {
@@ -2388,12 +2431,10 @@ mod tests {
         assert!((glow_alpha(GlowKind::Heart, beat + 5.0) - 0.5).abs() < 1e-5);
         assert_eq!(glow_alpha(GlowKind::Heart, beat + 20.0), 0.0);
         assert!((glow_alpha(GlowKind::Heart, beat + 40.0) - 1.0).abs() < 1e-4);
-        let a = glow_alpha(GlowKind::Spots(0), 12.0);
-        let b = glow_alpha(GlowKind::Spots(1), 12.0);
-        assert!(
-            (a + b - 1.0).abs() < 1e-5,
-            "the two spot layers swap places"
-        );
+        let peak = glow_alpha(GlowKind::Spots(1), 44.5);
+        let trough = glow_alpha(GlowKind::Spots(1), 44.5 + 31.4159);
+        assert!((peak - 0.06).abs() < 1e-4 && (trough - 0.01).abs() < 1e-3);
+        assert_eq!(glow_alpha(GlowKind::Spots(0), 12.0), 0.02);
     }
 
     #[test]

@@ -1,0 +1,50 @@
+{
+ "name": "p2_pose_front",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 10.0
+ },
+ "entity_state": true,
+ "blocks": [
+  {
+   "from": [
+    -9,
+    3,
+    -6
+   ],
+   "to": [
+    9,
+    3,
+    14
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:cat -4.7 4.0 7.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f],Sitting:1b}",
+    "summon minecraft:wolf -2.1 4.0 7.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f],Sitting:1b}",
+    "summon minecraft:fox 0.5 4.0 7.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f],Sleeping:1b}",
+    "summon minecraft:fox 3.1 4.0 7.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f],Sitting:1b}",
+    "summon minecraft:camel 5.7 4.0 7.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f],LastPoseTick:-1L}",
+    "summon minecraft:parrot 8.3 4.0 7.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f],Sitting:1b}"
+   ]
+  }
+ ],
+ "cleanup": [
+  "tp @e[type=!minecraft:player] 0 -60 0"
+ ],
+ "steps": [
+  {
+   "ticks": 100,
+   "keys": "",
+   "screenshot": "a"
+  }
+ ]
+}

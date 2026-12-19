@@ -377,6 +377,7 @@ mod tests {
             duration,
             ambient: false,
             show_icon: true,
+            show_particles: true,
         };
         let mut lines = Vec::new();
         potion_lines(

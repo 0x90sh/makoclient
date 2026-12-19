@@ -526,7 +526,11 @@ fn slots_and_components_from_the_real_server_round_trip() -> Result {
             continue;
         }
         let trace: Value = serde_json::from_slice(&fs::read(&path)?)?;
-        for tick in trace["ticks"].as_array().ok_or("ticks")?.iter().skip(1) {
+        // Registry dumps (items, enchantments, banner patterns) have no ticks.
+        let Some(ticks) = trace["ticks"].as_array() else {
+            continue;
+        };
+        for tick in ticks.iter().skip(1) {
             for p in tick["packets"].as_array().ok_or("packets")? {
                 let (Some(kind), Some(wire)) = (p["type"].as_str(), p["wire"].as_str()) else {
                     continue;
