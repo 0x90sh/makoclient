@@ -440,6 +440,78 @@ mod tests {
         [12, 3]
     }
 
+
+    /// Prints what our particles of each hit and smoke type do, to set beside the real
+    /// 1.21.11 client's recorded particles (`tools/oracle-compare.py` docs, scenario
+    /// `1.21.11-particles/01_packet_types`): lifetime, drawn half size, speed when born and the
+    /// mean displacement after 1, 3 and 5 ticks in open air.
+    /// Run: `cargo test -p mako-client-v774 print_particle_stats -- --ignored --nocapture`.
+    #[test]
+    #[ignore = "prints numbers for the particle checklist rows"]
+    fn print_particle_stats() {
+        let at = [0.0, 100.0, 0.0];
+        for (name, id) in [
+            ("crit", ID_CRIT),
+            ("enchanted_hit", ID_ENCHANTED_HIT),
+            ("damage_indicator", ID_DAMAGE_INDICATOR),
+            ("sweep_attack", ID_SWEEP_ATTACK),
+            ("smoke", ID_SMOKE),
+            ("large_smoke", ID_LARGE_SMOKE),
+            ("explosion", ID_EXPLOSION),
+            ("poof", ID_POOF),
+            ("cloud", ID_CLOUD),
+            ("flame", ID_FLAME),
+            ("heart", ID_HEART),
+            ("bubble", ID_BUBBLE),
+        ] {
+            let mut effects = Effects::new(7);
+            let mut quiet = packet(id, 400, at);
+            quiet.offset = [0.0; 3];
+            quiet.speed = 0.0;
+            effects.on_packet(&quiet, [0.0, 100.0, 0.0], no_block);
+            let born: Vec<Particle> = effects.system.particles().to_vec();
+            if born.is_empty() {
+                println!("{name}: nothing spawned");
+                continue;
+            }
+            let n = born.len() as f64;
+            let lives: Vec<i32> = born.iter().map(|p| p.max_age).collect();
+            let halves: Vec<f32> = born.iter().map(|p| 0.1 * p.scale).collect();
+            let speeds: Vec<f64> = born
+                .iter()
+                .map(|p| p.vel.iter().map(|v| v * v).sum::<f64>().sqrt())
+                .collect();
+            let mean_life = lives.iter().map(|&v| f64::from(v)).sum::<f64>() / n;
+            let mut line = format!(
+                "{name}: n={} life {}..{} mean {:.1} half {:.3}..{:.3} speed0 {:.3}..{:.3} gravity {}",
+                born.len(),
+                lives.iter().min().unwrap(),
+                lives.iter().max().unwrap(),
+                mean_life,
+                halves.iter().cloned().fold(f32::MAX, f32::min),
+                halves.iter().cloned().fold(0.0, f32::max),
+                speeds.iter().cloned().fold(f64::MAX, f64::min),
+                speeds.iter().cloned().fold(0.0, f64::max),
+                born[0].gravity,
+            );
+            for tick in 1..=5 {
+                effects.tick(lit);
+                if [1, 3, 5].contains(&tick) {
+                    let live = effects.system.particles();
+                    let m = live.len().max(1) as f64;
+                    let dy = live.iter().map(|p| p.pos[1] - at[1]).sum::<f64>() / m;
+                    let dh = live
+                        .iter()
+                        .map(|p| (p.pos[0].powi(2) + p.pos[2].powi(2)).sqrt())
+                        .sum::<f64>()
+                        / m;
+                    line += &format!(" | t{tick}: dy {dy:.3} dh {dh:.3} alive {}", live.len());
+                }
+            }
+            println!("{line}");
+        }
+    }
+
     #[test]
     fn the_hit_particle_ids_match_the_1_21_11_registry_order() {
         assert_eq!(kind(6), Some(Kind::Plain(CRIT)));
