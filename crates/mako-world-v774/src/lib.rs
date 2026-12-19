@@ -34,7 +34,7 @@ pub use inventory::{
 pub use menus::{MenuKind, PLAYER_STORAGE_SLOTS};
 pub use motion::{
     AVATAR_HEAD_LIMIT, EntityPose, HEAD_LIMIT, Motion, MotionEvent, MotionRules, Motions,
-    RawMotion, SwingState, TICK_SECONDS, motion_rules, wrap_degrees,
+    RawMotion, RiderTurn, Seat, SwingState, TICK_SECONDS, motion_rules, vehicle_seat, wrap_degrees,
 };
 pub use registry::{
     BlockEntry, BlockRegistry, BlockRenderClass, BlockStateInfo, EntityTypeEntry,

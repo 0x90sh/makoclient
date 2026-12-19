@@ -556,6 +556,7 @@ fn swing_and_hurt_fields_match_the_real_client() -> Result {
             "swing_empty_hands.json",
             "swing_types.json",
             "hurt.json",
+            "other_player.json",
         ],
         500,
     )?;
