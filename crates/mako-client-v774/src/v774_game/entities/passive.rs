@@ -422,7 +422,12 @@ pub fn look_of(name: &str, world: &World, entity: &Entity) -> Look {
             look.flag = meta(16).is_none_or(|v| matches!(v, V::Byte(b) if b & 0x10 != 0))
         }
         "bat" => look.hanging = byte(16) & 1 != 0,
-        "goat" => look.flag = flag(17),
+        "goat" => {
+            look.flag = flag(17);
+            // Entity data 18 and 19 say which horns the goat still has (both set by default).
+            look.horns = u8::from(!matches!(meta(18), Some(V::Boolean(false))))
+                | u8::from(!matches!(meta(19), Some(V::Boolean(false)))) << 1;
+        }
         "turtle" => look.flag = flag(17),
         "wolf" => {
             if let Some(name) = registry_name("minecraft:wolf_variant", 22) {
@@ -588,6 +593,10 @@ impl EntitiesV774Client {
             baby,
             ..MobPose::default()
         };
+        if name.ends_with("mooshroom") {
+            // A baby mooshroom grows no mushrooms.
+            look.flag = baby;
+        }
         let mats = self
             .passive
             .mats

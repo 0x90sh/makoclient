@@ -1635,6 +1635,7 @@ impl EntitiesV774Client {
             swing_off_hand: pose.swing_off_hand,
             on_ground: entity.on_ground,
             sneaking,
+            riding: self.passive.mount_of(entity.id).is_some(),
             swim: if humanoid { pose.swim } else { 0.0 },
             swimming,
             swim_in_water,

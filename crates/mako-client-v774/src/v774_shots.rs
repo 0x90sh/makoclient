@@ -4040,6 +4040,25 @@ fn passive_meta(raw_type: &str, line: &str) -> Vec<EntityDataEntry> {
         "minecraft:goat" if line.contains("IsScreamingGoat:1b") => {
             out.push(entry(17, EntityDataValue::Boolean(true)));
         }
+        "minecraft:goat" if line.contains("HasLeftHorn:0b") || line.contains("HasRightHorn:0b") => {
+            out.push(entry(
+                18,
+                EntityDataValue::Boolean(!line.contains("HasLeftHorn:0b")),
+            ));
+            out.push(entry(
+                19,
+                EntityDataValue::Boolean(!line.contains("HasRightHorn:0b")),
+            ));
+        }
+        "minecraft:armadillo" if line.contains("state:") => {
+            let state = match nbt_text(line, "state:") {
+                Some("rolling") => 1,
+                Some("scared") => 2,
+                Some("unrolling") => 3,
+                _ => 0,
+            };
+            out.push(entry(17, EntityDataValue::ArmadilloState(state)));
+        }
         "minecraft:turtle" if line.contains("HasEgg:1b") => {
             out.push(entry(17, EntityDataValue::Boolean(true)));
         }
