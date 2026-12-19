@@ -2715,13 +2715,12 @@ impl Shots {
                 .bytes()
                 .map(|b| (b as char).to_digit(16).unwrap_or(0) as u8)
                 .collect();
-            digits
-                .chunks_exact(4096)
+            let (sections, _) = digits.as_chunks::<4096>();
+            sections
+                .iter()
                 .map(|section| {
-                    section
-                        .chunks_exact(2)
-                        .map(|pair| pair[0] | pair[1] << 4)
-                        .collect()
+                    let (pairs, _) = section.as_chunks::<2>();
+                    pairs.iter().map(|pair| pair[0] | pair[1] << 4).collect()
                 })
                 .collect()
         };
