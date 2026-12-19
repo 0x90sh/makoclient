@@ -27,9 +27,9 @@
   {
    "tick": 3,
    "commands": [
-    "setblock 2 4 4 minecraft:note_block[note:0]",
-    "setblock -2 4 4 minecraft:note_block[note:12]",
-    "setblock 4 4 4 minecraft:note_block[note:24]"
+    "setblock 2 4 4 minecraft:note_block[note=0]",
+    "setblock -2 4 4 minecraft:note_block[note=12]",
+    "setblock 4 4 4 minecraft:note_block[note=24]"
    ]
   },
   {
