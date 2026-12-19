@@ -38,6 +38,37 @@ pub struct Snapshot {
     pub yaw: f32,
     pub pitch: f32,
     pub target: Option<Target>,
+    /// The graphics adapter and the window, for the right column.
+    pub gpu: Option<GpuInfo>,
+    /// Window pixels per GUI pixel.
+    pub gui_scale: f32,
+    /// `<cores>x <model>` of the processor, when known.
+    pub cpu: Option<String>,
+}
+
+/// What the right column says about the graphics adapter.
+pub struct GpuInfo {
+    pub display: (u32, u32),
+    /// The adapter's vendor, as the Display line names it.
+    pub vendor: String,
+    /// The adapter's name, with its driver in parentheses when it has one.
+    pub name: String,
+    /// The graphics API and its driver, as the OpenGL line gives them.
+    pub api: String,
+}
+
+/// The processor line of this machine, read once (`<cores>x <model name>`).
+pub fn read_cpu() -> Option<String> {
+    let info = std::fs::read_to_string("/proc/cpuinfo").ok()?;
+    let name = info
+        .lines()
+        .find_map(|l| l.strip_prefix("model name"))?
+        .split_once(':')?
+        .1
+        .trim()
+        .to_string();
+    let cores = info.lines().filter(|l| l.starts_with("processor")).count();
+    Some(format!("{cores}x {name}"))
 }
 
 #[derive(Debug, Default, PartialEq)]
@@ -144,7 +175,27 @@ pub fn build(snapshot: &Snapshot) -> Lines {
             .to_string(),
         "To edit: press [F3+F6]".to_string(),
     ]);
-    let right = vec![(VERSION.to_string(), TEXT_COLOR)];
+    let mut right = vec![(VERSION.to_string(), TEXT_COLOR)];
+    if snapshot.cpu.is_some() || snapshot.gpu.is_some() {
+        right.push((String::new(), TEXT_COLOR));
+        right.push((String::new(), TEXT_COLOR));
+        right.push((String::new(), TEXT_COLOR));
+        right.push((String::new(), TEXT_COLOR));
+    }
+    if let Some(cpu) = &snapshot.cpu {
+        right.push((format!("CPU: {cpu}"), TEXT_COLOR));
+    }
+    if let Some(gpu) = &snapshot.gpu {
+        right.push((
+            format!(
+                "Display: {}x{} ({})",
+                gpu.display.0, gpu.display.1, gpu.vendor
+            ),
+            TEXT_COLOR,
+        ));
+        right.push((gpu.name.clone(), TEXT_COLOR));
+        right.push((gpu.api.clone(), TEXT_COLOR));
+    }
     // The real default debug screen lists no targeted block, even with a block under the
     // crosshair (oracle run 50528887089, scenario `11_debug_target`); the snapshot keeps it.
     Lines { left, right }
@@ -299,6 +350,7 @@ impl DebugScreen {
     }
 
     pub fn draw(&self, ui: &mut Ui, snapshot: &Snapshot) {
+        draw_axes(ui, snapshot);
         let line_step = ui.line_height(TEXT_SIZE) + 1.0;
         let lines = build(snapshot);
         let (width, _) = ui.size();
@@ -338,6 +390,68 @@ impl DebugScreen {
     }
 }
 
+/// Horizontal and vertical reach of an axis of the crosshair gizmo, in window pixels, measured on
+/// the real client's frames (oracle run 50532798736, scenarios `10_gz_a` to `14_gz_e`).
+const AXIS_REACH: (f32, f32) = (7.0, 4.0);
+
+/// The three world axes as the camera sees them, drawn at the crosshair: X red, Y green, Z blue,
+/// each a 2 pixel line with a 1 pixel black outline.
+fn draw_axes(ui: &mut Ui, snapshot: &Snapshot) {
+    let (yaw, pitch) = (snapshot.yaw.to_radians(), snapshot.pitch.to_radians());
+    let forward = [
+        -yaw.sin() * pitch.cos(),
+        -pitch.sin(),
+        yaw.cos() * pitch.cos(),
+    ];
+    // right = forward x up, camera up = right x forward.
+    let right = [-forward[2], 0.0, forward[0]];
+    let norm = (right[0] * right[0] + right[2] * right[2]).sqrt().max(1e-6);
+    let right = [right[0] / norm, 0.0, right[2] / norm];
+    let up = [
+        right[1] * forward[2] - right[2] * forward[1],
+        right[2] * forward[0] - right[0] * forward[2],
+        right[0] * forward[1] - right[1] * forward[0],
+    ];
+    let (width, height) = ui.size();
+    let px = 1.0 / snapshot.gui_scale.max(1.0);
+    let (cx, cy) = ((width / 2.0).round(), (height / 2.0).round());
+    let axes = [
+        ([1.0, 0.0, 0.0], 0xff0000),
+        ([0.0, 1.0, 0.0], 0x00ff00),
+        ([0.0, 0.0, 1.0], 0x8080ff),
+    ];
+    for pass in [0, 1] {
+        for (axis, color) in axes {
+            let dot = |v: [f32; 3]| axis[0] * v[0] + axis[1] * v[1] + axis[2] * v[2];
+            let (dx, dy) = (dot(right) * AXIS_REACH.0, -dot(up) * AXIS_REACH.1);
+            let steps = dx.abs().max(dy.abs()).ceil().max(1.0) as i32;
+            for step in 0..=steps {
+                let t = step as f32 / steps as f32;
+                let (x, y) = ((dx * t).round(), (dy * t).round());
+                if pass == 0 {
+                    ui.rect(
+                        cx + (x - 1.0) * px,
+                        cy + (y - 1.0) * px,
+                        4.0 * px,
+                        4.0 * px,
+                        rgb(0x000000),
+                        0.0,
+                    );
+                } else {
+                    ui.rect(
+                        cx + x * px,
+                        cy + y * px,
+                        2.0 * px,
+                        2.0 * px,
+                        rgb(color),
+                        0.0,
+                    );
+                }
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -350,6 +464,9 @@ mod tests {
             clouds: "fancy",
             biome_blend: 2,
             memory: Some((478, 3996)),
+            gpu: None,
+            gui_scale: 2.0,
+            cpu: None,
             dimension: "minecraft:overworld".into(),
             position: [10.5, 64.0, -3.25],
             yaw: 180.0,
