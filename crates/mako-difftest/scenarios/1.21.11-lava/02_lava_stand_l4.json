@@ -139,6 +139,7 @@
   }
  ],
  "fall": true,
+ "loose": true,
  "probe": [
   [
    0,
