@@ -7,6 +7,7 @@ pub mod hanging;
 pub mod mesher;
 pub mod mob_models;
 pub mod models;
+pub mod passive_models;
 pub mod projectiles;
 
 pub use entities::{
@@ -21,6 +22,7 @@ pub use mob_models::{
     villager_layer_quads,
 };
 pub use models::{MAX_V774_TILES, ModelSetV774, TintKind, V774Model, V774Quad};
+pub use passive_models::{Layer, Layers, Look, PASSIVE_MODELS, PModel, passive_model};
 pub use projectiles::{
     PROJECTILE_TEX_SIZE, arrow_quads, flight_rotation, shake_tilt, trident_quads,
 };

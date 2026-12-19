@@ -5,6 +5,7 @@
 mod armour;
 mod dropped;
 mod hanging;
+mod passive;
 mod projectiles;
 
 use std::path::{Path, PathBuf};
@@ -802,6 +803,7 @@ struct OwnPlayer {
 #[derive(Default)]
 pub struct EntitiesV774Client {
     own: OwnPlayer,
+    passive: passive::Passive,
     pub motions: Motions,
     textures: EntityTextures,
     skins: SkinProperties,
@@ -1230,8 +1232,17 @@ impl EntitiesV774Client {
                 continue;
             }
             let is_item = name == ITEM_ENTITY;
-            let model = mob_model(name);
-            if model.is_none() && !is_item {
+            let passive = if is_item {
+                None
+            } else {
+                mako_render::v774::passive_model(name)
+            };
+            let model = if passive.is_some() {
+                None
+            } else {
+                mob_model(name)
+            };
+            if model.is_none() && passive.is_none() && !is_item {
                 continue;
             }
             let Some(pose) = self.motions.sample(entity.id) else {
@@ -1259,7 +1270,7 @@ impl EntitiesV774Client {
                 continue;
             }
             self.draw_living(
-                scene, entity, name, model, is_item, &pose, absolute, position, mesh,
+                scene, entity, name, model, passive, is_item, &pose, absolute, position, mesh,
             );
             mesh.set_light_tint(None);
         }
@@ -1282,6 +1293,7 @@ impl EntitiesV774Client {
                 entity,
                 "minecraft:player",
                 mob_model("minecraft:player"),
+                None,
                 false,
                 &pose,
                 absolute,
@@ -1302,6 +1314,7 @@ impl EntitiesV774Client {
         entity: &mako_world_v774::Entity,
         name: &str,
         model: Option<&'static MobModel>,
+        passive: Option<&'static mako_render::v774::passive_models::PModel>,
         is_item: bool,
         pose: &mako_world_v774::EntityPose,
         absolute: DVec3,
@@ -1340,6 +1353,15 @@ impl EntitiesV774Client {
                     brightness,
                 };
                 self.dropped.draw(item, &look, mesh);
+            }
+            return;
+        }
+        if let Some(passive) = passive {
+            self.draw_passive(
+                scene, entity, name, passive, pose, position, brightness, mesh,
+            );
+            if burning {
+                self.push_flames(name, entity, position, camera, mesh);
             }
             return;
         }
