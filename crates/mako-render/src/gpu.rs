@@ -1354,11 +1354,11 @@ impl Renderer {
     }
 
     /// The sun brightness of the lightmap. 1.8.9 folds the weather into it; the 1.21.11 lightmap
-    /// scales blue and red/green sky light separately (`rain_light`).
+    /// scales the sky light level per channel with the weather (`rain_light`).
     fn apply_sun(world: &mut WorldRenderer, angle: f32, weather: WeatherView, modern: bool) {
         if !modern {
             world.set_sun_brightness(weathered_sun_brightness(angle, weather));
-            world.set_sky_rg(0.0);
+            world.set_sky_scale(0.0, 0.0);
             return;
         }
         let time_only = WeatherView {
@@ -1366,11 +1366,9 @@ impl Renderer {
             thunder: 0.0,
             ..weather
         };
-        let sun = weathered_sun_brightness(angle, time_only);
+        world.set_sun_brightness(weathered_sun_brightness(angle, time_only));
         let (blue, red_green) = crate::daylight::rain_light(weather.rain, weather.thunder);
-        let blue_light = (sun * 0.95 + 0.05) * blue;
-        world.set_sun_brightness(((blue_light - 0.05) / 0.95).clamp(0.0, 1.0));
-        world.set_sky_rg((sun * 0.65 + 0.35) * red_green / blue.max(0.01));
+        world.set_sky_scale(red_green, blue);
     }
 
     pub fn set_weather(&mut self, weather: WeatherView) {
