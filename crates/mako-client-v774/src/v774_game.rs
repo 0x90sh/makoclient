@@ -4632,6 +4632,11 @@ impl Game {
         }
         self.shot_jump = frame.jump_scale;
         self.shot_game_time = frame.game_time;
+        // The real client's texture animations count world ticks, so a shot that carries the
+        // real world time plays the fire frames of that tick.
+        if let Some(time) = frame.real_time {
+            self.fire_clock = time as f32;
+        }
         self.lids.force_openness(frame.lid_openness);
         self.chat.hold_open(frame.chat, now);
         if frame.hardcore {
