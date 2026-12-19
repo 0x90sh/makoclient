@@ -594,7 +594,7 @@ public final class Oracle {
 					block = constant;
 				}
 			}
-			Method brightness = findMethod(mc.level.getClass(), "getBrightness", layerClass, BlockPos.class);
+			Method brightness = mc.level.getClass().getMethod("getBrightness", layerClass, BlockPos.class);
 			List<Object> chunks = new ArrayList<>();
 			for (int cx = Math.floorDiv(minX, 16); cx <= Math.floorDiv(maxX, 16); cx++) {
 				for (int cz = Math.floorDiv(minZ, 16); cz <= Math.floorDiv(maxZ, 16); cz++) {
