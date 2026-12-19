@@ -2001,9 +2001,30 @@ public final class Oracle {
 				changed.add(v.id());
 			}
 		}
-		List<net.minecraft.network.syncher.SynchedEntityData.DataValue<?>> all = e.getEntityData().packAll();
-		if (all == null) {
-			return out;
+		List<net.minecraft.network.syncher.SynchedEntityData.DataValue<?>> all = new ArrayList<>();
+		try {
+			// The array of entries, one per index: the public getters only list the non-default ones.
+			for (Field f : net.minecraft.network.syncher.SynchedEntityData.class.getDeclaredFields()) {
+				if (!f.getType().isArray()) {
+					continue;
+				}
+				f.setAccessible(true);
+				Object array = f.get(e.getEntityData());
+				for (int i = 0; i < java.lang.reflect.Array.getLength(array); i++) {
+					Object item = java.lang.reflect.Array.get(array, i);
+					if (item == null) {
+						continue;
+					}
+					Method value = item.getClass().getDeclaredMethod("value");
+					value.setAccessible(true);
+					all.add((net.minecraft.network.syncher.SynchedEntityData.DataValue<?>) value.invoke(item));
+				}
+			}
+		} catch (ReflectiveOperationException | RuntimeException ex) {
+			all.clear();
+			if (nonDefault != null) {
+				all.addAll(nonDefault);
+			}
 		}
 		for (net.minecraft.network.syncher.SynchedEntityData.DataValue<?> v : all) {
 			RegistryFriendlyByteBuf buf = new RegistryFriendlyByteBuf(Unpooled.buffer(), mc.level.registryAccess());
