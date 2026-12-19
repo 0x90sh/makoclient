@@ -1,5 +1,5 @@
 {
- "name": "flash04",
+ "name": "ctrl03",
  "hurt": true,
  "start": {
   "x": 0.5,
@@ -23,21 +23,14 @@
    "state": "minecraft:stone"
   }
  ],
- "events": [
-  {
-   "tick": 30,
-   "commands": [
-    "damage @e[type=minecraft:pig,limit=1] 1 minecraft:generic"
-   ]
-  }
- ],
+ "events": [],
  "steps": [
   {
    "ticks": 31,
    "keys": ""
   },
   {
-   "ticks": 4,
+   "ticks": 3,
    "keys": "",
    "screenshot": "s"
   }
