@@ -178,10 +178,6 @@ fn face_corners(name: &str, a: [f32; 3], b: [f32; 3]) -> Option<[[f32; 3]; 4]> {
 }
 
 impl FrameModel {
-    pub fn is_empty(&self) -> bool {
-        self.faces.is_empty()
-    }
-
     /// Reads the `elements` of a model JSON whose textures are `#wood` and
     /// `#back`. Anything else in the file is ignored; a file with no usable
     /// element gives `None`.

@@ -2538,9 +2538,11 @@ impl Game {
                     self.map_draw.draw(
                         &self.maps,
                         id,
-                        matrix,
-                        maps::Mount::Held,
-                        brightness,
+                        maps::Placement {
+                            matrix,
+                            mount: maps::Mount::Held,
+                            brightness,
+                        },
                         gfx.renderer.hand_v774_mut(),
                         &mut |path| {
                             let dir = MinecraftDir::locate().ok()?;
@@ -2625,9 +2627,11 @@ impl Game {
                 self.map_draw.draw(
                     &self.maps,
                     frame_map.id,
-                    frame_map.matrix,
-                    maps::Mount::Framed,
-                    frame_map.brightness,
+                    maps::Placement {
+                        matrix: frame_map.matrix,
+                        mount: maps::Mount::Framed,
+                        brightness: frame_map.brightness,
+                    },
                     gfx.renderer.entities_v774_mut(),
                     &mut |path| {
                         let dir = MinecraftDir::locate().ok()?;

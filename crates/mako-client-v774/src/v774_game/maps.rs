@@ -168,13 +168,15 @@ pub struct MapEntry {
 }
 
 impl MapEntry {
-    pub fn colours(&self) -> &[u8; MAP_PIXELS] {
+    #[cfg(test)]
+    fn colours(&self) -> &[u8; MAP_PIXELS] {
         &self.colours
     }
 
     fn write_rgba(&self, out: &mut [u8]) {
-        for (code, pixel) in self.colours.iter().zip(out.chunks_exact_mut(4)) {
-            pixel.copy_from_slice(&colour_rgba(*code));
+        let (pixels, _) = out.as_chunks_mut::<4>();
+        for (code, pixel) in self.colours.iter().zip(pixels) {
+            *pixel = colour_rgba(*code);
         }
     }
 }
@@ -195,12 +197,9 @@ impl MapStore {
         self.maps.clear();
     }
 
-    pub fn len(&self) -> usize {
+    #[cfg(test)]
+    fn len(&self) -> usize {
         self.maps.len()
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.maps.is_empty()
     }
 
     /// Applies one Map Data packet: new scale and lock, new icons when the packet has some
@@ -302,6 +301,16 @@ pub enum Mount {
     Framed,
 }
 
+/// Where and how bright a map is drawn.
+#[derive(Debug, Clone, Copy)]
+pub struct Placement {
+    /// Takes the map's own space (pixels, x right, y up, 0 to 128, z toward the viewer) to the
+    /// mesh's space.
+    pub matrix: Mat4,
+    pub mount: Mount,
+    pub brightness: f32,
+}
+
 impl MapDraw {
     pub fn clear(&mut self) {
         *self = Self::default();
@@ -386,18 +395,20 @@ impl MapDraw {
         Some(slot)
     }
 
-    /// Adds map `id` to `mesh`. `matrix` takes the map's own space (pixels, x right, y up, 0 to
-    /// 128, z toward the viewer) to the mesh's space.
+    /// Adds map `id` to `mesh`.
     pub fn draw(
         &mut self,
         store: &MapStore,
         id: i32,
-        matrix: Mat4,
-        mount: Mount,
-        brightness: f32,
+        placement: Placement,
         mesh: &mut EntityMeshV774,
         read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
     ) {
+        let Placement {
+            matrix,
+            mount,
+            brightness,
+        } = placement;
         debug_assert!(usize::from(maps_end()) <= usize::from(SHEET_SLOTS));
         if !self.loaded {
             self.load_fixed(read);
@@ -519,6 +530,14 @@ mod tests {
 
     use super::*;
 
+    fn place(mount: Mount) -> Placement {
+        Placement {
+            matrix: Mat4::IDENTITY,
+            mount,
+            brightness: 1.0,
+        }
+    }
+
     fn packet(id: i32, patch: Option<MapPatch>, icons: Option<Vec<MapIcon>>) -> MapItemData {
         MapItemData {
             map_id: id,
@@ -547,7 +566,7 @@ mod tests {
         assert_eq!(colour_rgba(4 | 1), [109, 153, 48, 255]);
         assert_eq!(colour_rgba(4 | 3), [67, 94, 29, 255]);
         // The last base colour, glow lichen.
-        assert_eq!(colour_rgba(61 * 4 | 2), [127, 167, 150, 255]);
+        assert_eq!(colour_rgba((61 * 4) | 2), [127, 167, 150, 255]);
         assert_eq!(colour_rgba(0)[3], 0);
         assert_eq!(colour_rgba(3)[3], 0);
         assert_eq!(colour_rgba(62 * 4)[3], 0);
@@ -625,65 +644,25 @@ mod tests {
         let mut draw = MapDraw::default();
         draw.begin_frame();
         let mut mesh = EntityMeshV774::default();
-        draw.draw(
-            &store,
-            1,
-            Mat4::IDENTITY,
-            Mount::Held,
-            1.0,
-            &mut mesh,
-            &mut |_| None,
-        );
+        draw.draw(&store, 1, place(Mount::Held), &mut mesh, &mut |_| None);
         assert_eq!(mesh.quad_count(), 3);
         // The picture is uploaded once, and again only after a change.
         assert!(draw.drain_uploads().count() >= 2);
         draw.begin_frame();
-        draw.draw(
-            &store,
-            1,
-            Mat4::IDENTITY,
-            Mount::Held,
-            1.0,
-            &mut mesh,
-            &mut |_| None,
-        );
+        draw.draw(&store, 1, place(Mount::Held), &mut mesh, &mut |_| None);
         assert_eq!(draw.drain_uploads().count(), 0);
         store.apply(&packet(1, Some(patch(0, 0, 1, 1, 8)), None));
         draw.begin_frame();
-        draw.draw(
-            &store,
-            1,
-            Mat4::IDENTITY,
-            Mount::Held,
-            1.0,
-            &mut mesh,
-            &mut |_| None,
-        );
+        draw.draw(&store, 1, place(Mount::Held), &mut mesh, &mut |_| None);
         assert_eq!(draw.drain_uploads().count(), 1);
         // In a frame the player marker and the paper are not drawn.
         let mut framed = EntityMeshV774::default();
         draw.begin_frame();
-        draw.draw(
-            &store,
-            1,
-            Mat4::IDENTITY,
-            Mount::Framed,
-            1.0,
-            &mut framed,
-            &mut |_| None,
-        );
+        draw.draw(&store, 1, place(Mount::Framed), &mut framed, &mut |_| None);
         assert_eq!(framed.quad_count(), 1);
         // Unknown ids draw nothing but the paper.
         let mut none = EntityMeshV774::default();
-        draw.draw(
-            &store,
-            99,
-            Mat4::IDENTITY,
-            Mount::Held,
-            1.0,
-            &mut none,
-            &mut |_| None,
-        );
+        draw.draw(&store, 99, place(Mount::Held), &mut none, &mut |_| None);
         assert_eq!(none.quad_count(), 1);
     }
 
@@ -697,15 +676,7 @@ mod tests {
         draw.begin_frame();
         let mut mesh = EntityMeshV774::default();
         for id in 0..RING_SLOTS as i32 + 3 {
-            draw.draw(
-                &store,
-                id,
-                Mat4::IDENTITY,
-                Mount::Framed,
-                1.0,
-                &mut mesh,
-                &mut |_| None,
-            );
+            draw.draw(&store, id, place(Mount::Framed), &mut mesh, &mut |_| None);
         }
         assert_eq!(mesh.quad_count(), RING_SLOTS);
     }
