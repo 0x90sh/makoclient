@@ -89,7 +89,7 @@ const TRIDENT_RETURN_VOLUME: f32 = 10.0;
 
 mod banners;
 mod dirty;
-mod entities;
+pub(crate) mod entities;
 mod lids;
 mod maps;
 mod skulls;

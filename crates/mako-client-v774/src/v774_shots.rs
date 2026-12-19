@@ -816,6 +816,11 @@ impl Shots {
                         text.push_str(&format!("{key}:{number}\n"));
                     }
                 }
+                // Only for layer pairing shots: pin one warden spots layer.
+                if let Some(force) = json["harness_spot_force"].as_u64() {
+                    crate::v774_game::entities::SPOT_FORCE
+                        .store(force as u8, std::sync::atomic::Ordering::Relaxed);
+                }
                 // The real client's default brightness is 0.5; ours starts at 0 (Moody) like 1.8.9.
                 if let Some(gamma) = json["harness_gamma"].as_f64() {
                     text.push_str(&format!("gamma:{gamma}\n"));

@@ -92,10 +92,18 @@ const HEART_PERIOD: f32 = 40.0;
 const HEART_FADE: f32 = 10.0;
 
 /// The opacity of a pulsing glow layer `age` ticks into the entity's life.
+/// Shot harness switch (scenario key `harness_spot_force`): 0 or 1 draws only that pulsating
+/// spots layer at full strength, 255 leaves the timed pulse alone.
+pub static SPOT_FORCE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(255);
+
 fn glow_alpha(kind: GlowKind, age: f32) -> f32 {
     match kind {
         GlowKind::Steady => 1.0,
         GlowKind::Spots(which) => {
+            let force = SPOT_FORCE.load(std::sync::atomic::Ordering::Relaxed);
+            if force != 255 {
+                return if force == which { 1.0 } else { 0.0 };
+            }
             let phase = if which == 0 {
                 0.0
             } else {
