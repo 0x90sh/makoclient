@@ -18,7 +18,7 @@ First filled in on 2026-12-10 from main at #229.
 | 4. Entities | 97 % | 64 % |
 | 5. Inventory and items | 82 % | 68 % |
 | 6. HUD | 85 % | 83 % |
-| 7. Screens and menus | 76 % | 70 % |
+| 7. Screens and menus | 76 % | 74 % |
 | 8. Sound | 93 % | 86 % |
 | 9. Network and protocol | 88 % | 86 % |
 | 10. Client basics | 86 % | 81 % |
