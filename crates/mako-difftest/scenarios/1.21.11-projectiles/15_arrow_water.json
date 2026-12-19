@@ -1,0 +1,82 @@
+{
+ "name": "arrow_water",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "projectiles": true,
+ "wire": true,
+ "food": 20,
+ "hotbar": [
+  {
+   "slot": 0,
+   "item": "minecraft:bow"
+  },
+  {
+   "slot": 1,
+   "item": "minecraft:arrow",
+   "count": 64
+  }
+ ],
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    5
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -8,
+    2,
+    6
+   ],
+   "to": [
+    8,
+    2,
+    60
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -8,
+    3,
+    6
+   ],
+   "to": [
+    8,
+    4,
+    60
+   ],
+   "state": "minecraft:water"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 10,
+   "keys": "",
+   "pitch": 15
+  },
+  {
+   "ticks": 25,
+   "keys": "U",
+   "pitch": 15
+  },
+  {
+   "ticks": 90,
+   "keys": "",
+   "pitch": 15
+  }
+ ]
+}

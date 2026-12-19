@@ -1,0 +1,78 @@
+{
+ "name": "splash_potion_water",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "projectiles": true,
+ "wire": true,
+ "food": 20,
+ "hotbar": [
+  {
+   "slot": 0,
+   "item": "minecraft:splash_potion",
+   "count": 16
+  }
+ ],
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    5
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -8,
+    2,
+    6
+   ],
+   "to": [
+    8,
+    2,
+    60
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -8,
+    3,
+    6
+   ],
+   "to": [
+    8,
+    4,
+    60
+   ],
+   "state": "minecraft:water"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 10,
+   "keys": "",
+   "pitch": 20
+  },
+  {
+   "ticks": 1,
+   "keys": "V",
+   "pitch": 20
+  },
+  {
+   "ticks": 70,
+   "keys": "",
+   "pitch": 20
+  }
+ ]
+}

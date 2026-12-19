@@ -398,11 +398,21 @@ public final class Oracle {
 					for (Entity e : mc.level.entitiesForRendering()) {
 						String type = BuiltInRegistries.ENTITY_TYPE.getKey(e.getType()).toString();
 						if (type.equals("minecraft:trident") || type.equals("minecraft:arrow")
-								|| type.equals("minecraft:spectral_arrow")) {
+								|| type.equals("minecraft:spectral_arrow") || type.equals("minecraft:snowball")
+								|| type.equals("minecraft:egg") || type.equals("minecraft:ender_pearl")
+								|| type.equals("minecraft:splash_potion") || type.equals("minecraft:lingering_potion")
+								|| type.equals("minecraft:experience_bottle")) {
 							flying.add(riddenState(e));
 						}
 					}
 					state.put("projectiles", flying);
+					Map<String, Object> mine = new LinkedHashMap<>();
+					mine.put("swinging", mc.player.swinging);
+					mine.put("swing_time", mc.player.swingTime);
+					mine.put("arm", mc.player.swingingArm == null ? null : mc.player.swingingArm.name());
+					mine.put("anim", floatBits(mc.player.attackAnim));
+					mine.put("anim_o", floatBits(mc.player.oAttackAnim));
+					state.put("own_swing", mine);
 				}
 				if (scenario.music) {
 					state.put("music", Capture.musicState(mc.getMusicManager()));
