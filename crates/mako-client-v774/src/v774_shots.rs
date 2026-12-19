@@ -98,6 +98,11 @@ pub struct Frame {
     pub open_inventory: bool,
     /// Left clicks at these GUI positions (the oracle's raw `ui.x`/`ui.y`, made absolute).
     pub clicks: Vec<(f32, f32)>,
+    /// Keys and typed text for the open server screen (the oracle's `ui.key` and `ui.text`).
+    pub keys: Vec<(winit::keyboard::KeyCode, Option<String>)>,
+    /// Where the mouse is (GUI pixels) for the frame: the oracle's mouse sits where the screen
+    /// opened it, which a scenario states with `harness_cursor`.
+    pub cursor: Option<(f32, f32)>,
     /// Open the pause menu or one of its options pages (the oracle's `ui.open` of `pause`,
     /// `options`, `chat_options`, `language`, `controls` or `keybinds`).
     pub menu: Option<String>,
@@ -136,6 +141,8 @@ struct Timed {
     screen: Option<Screen>,
     menu: Option<String>,
     click: Option<(f32, f32)>,
+    /// `ui.key` (a GLFW key code) or `ui.text`.
+    key: Option<(winit::keyboard::KeyCode, Option<String>)>,
     commands: Vec<String>,
     /// Blocks the server sets at this tick (`server_block` events).
     blocks: Vec<([i32; 3], String)>,
@@ -201,6 +208,8 @@ pub struct Shots {
     creative: bool,
     /// `harness_hardcore`: the oracle ran this scenario in a hardcore world.
     hardcore: bool,
+    /// `harness_cursor`: where the oracle's mouse is (GUI pixels).
+    cursor: Option<(f32, f32)>,
     /// `options.txt` lines for the scenario's `options` and `language` (the oracle sets them
     /// through its options object).
     options_text: String,
@@ -396,14 +405,31 @@ impl Shots {
                 .filter(|name| {
                     matches!(
                         *name,
-                        "pause" | "options" | "chat_options" | "language" | "controls" | "keybinds"
+                        "pause"
+                            | "options"
+                            | "chat_options"
+                            | "language"
+                            | "controls"
+                            | "keybinds"
+                            | "advancements"
                     )
                 })
-                .map(str::to_string);
+                .map(str::to_string)
+                .or_else(|| {
+                    (event["harness_quill"].as_bool() == Some(true)).then(|| "quill".to_string())
+                });
             let click = (event["ui"]["mouse"].as_str() == Some("press"))
                 .then(|| Some((event["ui"]["x"].as_f64()?, event["ui"]["y"].as_f64()?)))
                 .flatten()
                 .map(|(x, y)| (x as f32, y as f32));
+            let key = if let Some(text) = event["ui"]["text"].as_str() {
+                Some((winit::keyboard::KeyCode::KeyA, Some(text.to_string())))
+            } else {
+                event["ui"]["key"]
+                    .as_i64()
+                    .and_then(glfw_key)
+                    .map(|k| (k, None))
+            };
             let mut screens = Vec::new();
             if let Some(dialog) = event.get("harness_dialog").filter(|d| d.is_object()) {
                 screens.push(ScreenEvent::Dialog(json_nbt(dialog)));
@@ -439,12 +465,14 @@ impl Shots {
                 || screen.is_some()
                 || menu.is_some()
                 || click.is_some()
+                || key.is_some()
             {
                 events.push(Timed {
                     tick: event["tick"].as_u64().unwrap_or(0) as u32,
                     screen,
                     menu,
                     click,
+                    key,
                     commands,
                     blocks,
                     screens,
@@ -526,6 +554,9 @@ impl Shots {
             inventory: items("inventory"),
             creative: json["creative"].as_bool().unwrap_or(false),
             hardcore: json["harness_hardcore"].as_bool().unwrap_or(false),
+            cursor: json["harness_cursor"]
+                .as_array()
+                .and_then(|c| Some((c.first()?.as_f64()? as f32, c.get(1)?.as_f64()? as f32))),
             options_text: {
                 let mut text = String::new();
                 for (key, value) in json["options"].as_object().into_iter().flatten() {
@@ -658,6 +689,7 @@ impl Shots {
     pub fn frame(&mut self, now: Instant, ctx: &FrameContext) -> Frame {
         let (entity_id, items) = (ctx.entity_id, ctx.items);
         let mut frame = Frame {
+            cursor: self.cursor,
             hardcore: self.hardcore,
             ..Frame::default()
         };
@@ -703,6 +735,9 @@ impl Shots {
                 // panel (195x136 in the 427x240 GUI) is clicked this way.
                 frame.clicks.push((click.0 + 116.0, click.1 + 52.0));
             }
+            if let Some(key) = self.events[self.next_event - 1].key.take() {
+                frame.keys.push(key);
+            }
             let screens = std::mem::take(&mut self.events[self.next_event - 1].screens);
             for event in screens {
                 frame.events.extend(self.screen_event(event, items));
@@ -744,6 +779,24 @@ impl Shots {
         }
         frame
     }
+}
+
+/// The GLFW key codes the oracle's `ui.key` uses for editing screens.
+fn glfw_key(code: i64) -> Option<winit::keyboard::KeyCode> {
+    use winit::keyboard::KeyCode;
+    Some(match code {
+        256 => KeyCode::Escape,
+        257 => KeyCode::Enter,
+        259 => KeyCode::Backspace,
+        261 => KeyCode::Delete,
+        262 => KeyCode::ArrowRight,
+        263 => KeyCode::ArrowLeft,
+        264 => KeyCode::ArrowDown,
+        265 => KeyCode::ArrowUp,
+        268 => KeyCode::Home,
+        269 => KeyCode::End,
+        _ => return None,
+    })
 }
 
 /// A scenario JSON value as NBT: whole numbers are ints, other numbers floats, flags bytes.
@@ -1355,7 +1408,7 @@ impl Shots {
                     2
                 } else {
                     0
-                };
+                } | i32::from(a["background"].is_string());
                 let frame = match a["frame"].as_str() {
                     Some("challenge") => 1,
                     Some("goal") => 2,
@@ -1367,7 +1420,9 @@ impl Shots {
                     icon,
                     frame,
                     flags,
-                    background: None,
+                    background: a["background"]
+                        .as_str()
+                        .map(|name| format!("minecraft:gui/advancements/backgrounds/{name}")),
                     x: a["x"].as_f64().unwrap_or(0.0) as f32,
                     y: a["y"].as_f64().unwrap_or(0.0) as f32,
                 };

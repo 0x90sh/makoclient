@@ -64,6 +64,19 @@ REGIONS = {
     "hopper panel": (250, 106, 352, 266),
     "lectern book": (180, 0, 494, 480),
     "toast": (534, 0, 320, 64),
+    # Sign, book and advancements screens (the baselines are text-free boxes of the same size in the same frame)
+    "sign board": (332, 128, 190, 212),
+    "sign baseline": (600, 128, 190, 212),
+    "sign button": (226, 402, 400, 48),
+    "quill sheet": (274, 0, 292, 364),
+    "quill buttons": (226, 400, 400, 48),
+    "quill baseline": (20, 0, 200, 364),
+    "adv window": (172, 98, 508, 284),
+    "adv tabs": (172, 40, 330, 62),
+    "adv tooltip": (398, 224, 240, 76),
+    "adv done": (226, 426, 400, 44),
+    "adv title": (330, 14, 200, 36),
+    "adv baseline": (20, 98, 140, 284),
     "dialog": (100, 0, 654, 480),
     # Menus (scenarios/1.21.11-shots-menus): the whole window and the button area of the Game Menu.
     "menu frame": (0, 0, 854, 480),
@@ -232,9 +245,23 @@ FOCUS.update({
     "screen_dialog_inputs-inputs": ["dialog"],
     "screen_dialog_confirm-confirm": ["dialog"],
     "screen_toast-toast": ["toast"],
-    "screen_sign-sign": ["dialog"],
-    "screen_book-book": ["lectern book"],
+    "screen_sign-sign": ["sign board", "sign button", "sign baseline"],
+    "sign_typed-sign": ["sign board", "sign button", "sign baseline"],
+    "screen_book-book": ["lectern book", "quill buttons", "quill baseline"],
+    "book_quill-quill": ["quill sheet", "quill buttons", "quill baseline"],
+    "book_quill-quillb": ["quill sheet", "quill baseline"],
+    "book_quill_open-quill": ["quill sheet", "quill buttons", "quill baseline"],
+    "book_quill_done-quill": ["quill sheet", "quill buttons", "quill baseline"],
+    "advancements-adv": ["adv window", "adv done", "adv title", "adv baseline"],
+    "advancements_done-adv": ["adv window", "adv tooltip", "adv done", "adv title", "adv baseline"],
+    "advancements_tabs-adv": ["adv window", "adv tabs", "adv tooltip", "adv done", "adv title", "adv baseline"],
 })
+for _i in range(0, 34):
+    FOCUS[f"screen_toast_exit-x{_i:02d}"] = ["toast"]
+for _i in range(7, 22):
+    FOCUS[f"screen_toast_slide-s{_i}"] = ["toast"]
+for _t in (8, 10, 14, 20, 30, 50, 80, 110, 140, 170):
+    FOCUS[f"screen_toast_time-t{_t}"] = ["toast"]
 for _n in ("pause", "options", "chat", "language", "controls", "keybinds"):
     for _p in ("screen_pause", "screen_options", "screen_chat_options", "screen_language", "screen_controls", "screen_keybinds",
                "screen_pause_czech", "screen_chat_options_czech"):

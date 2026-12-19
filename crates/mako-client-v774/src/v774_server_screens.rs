@@ -7,10 +7,11 @@
 //! always the trigger, `open_url` always goes through the confirm prompt and
 //! only http and https links pass.
 //!
-//! Layout numbers: the sign board, text origin, line spacing and the 90 pixel
-//! line limit are the ones measured on the real client for the 1.8.9 sign
-//! screen (`mako_client_base::sign_editor`); the 1.21.11 screen is not yet
-//! compared with a real frame, so the checklist row stays yellow.
+//! Layout numbers: the sign board (the standing sign sheet of the jar at 62.5
+//! GUI pixels per block), text origin, line spacing and the 90 pixel line limit
+//! were measured on real 1.21.11 frames (`1.21.11-shots-books`, scenarios
+//! `32_screen_sign` and `34_sign_typed`). The line limit is checked against the
+//! font the screen draws with, not a width table.
 
 use std::collections::HashMap;
 use std::time::Instant;
@@ -31,10 +32,11 @@ use crate::text_field::{blink, edit_key};
 use crate::v774_book::{BookAction, BookScreen};
 use crate::v774_chat::{FlatSpan, draw_tooltip, flatten, wrap_spans};
 use crate::v774_chat_events::ClickEvent;
+use crate::v774_containers::{ContainerTextures, draw_dim};
 use crate::v774_dialog::{
     self as dialog, Action, AfterAction, Body, Button, Dialog, Input, Kind, Value,
 };
-use crate::v774_options::draw_button;
+use crate::v774_options::{draw_button, shadowed};
 use crate::v774_server_hud::draw_spans;
 use crate::widgets::Rect;
 
@@ -52,9 +54,14 @@ pub const MAX_SIGN_LINE_WIDTH: f32 = 90.0;
 const SIGN_LINES: usize = 4;
 const BOARD_W: f32 = 93.75;
 const BOARD_H: f32 = 46.875;
-const BOARD_TOP: f32 = 66.0;
-const TEXT_ORIGIN: f32 = 91.796_875;
-const TEXT_SCALE: f32 = 1.041_666_7;
+const BOARD_TOP: f32 = 66.55;
+/// The stick under the board: 2 by 14 model pixels at the board's scale.
+const STICK_W: f32 = 7.812_5;
+const STICK_H: f32 = 54.687_5;
+/// The lighting the real client puts on the sign model, measured (0.988 of the sheet's colour).
+const SIGN_LIGHT: u32 = 0xfcfcfc;
+const TEXT_ORIGIN: f32 = 90.1;
+const TEXT_SCALE: f32 = 0.976_562_5;
 const LINE_SPACING: f32 = 10.0;
 
 /// Something to put on the wire.
@@ -111,14 +118,25 @@ pub fn approx_width(text: &str) -> f32 {
 struct SignEditor {
     pos: BlockPos,
     front: bool,
+    /// The wood of the sign block, which picks its sheet.
+    wood: String,
     lines: [TextEdit; SIGN_LINES],
     shown: [String; SIGN_LINES],
     row: usize,
     opened: Instant,
+    /// Advance of every character the font was asked about (GUI pixels), filled when the screen is
+    /// drawn; characters it has not seen yet use the wiki's table until then.
+    widths: HashMap<char, f32>,
 }
 
 impl SignEditor {
-    fn new(pos: BlockPos, front: bool, text: [String; SIGN_LINES], now: Instant) -> Self {
+    fn new(
+        pos: BlockPos,
+        front: bool,
+        wood: String,
+        text: [String; SIGN_LINES],
+        now: Instant,
+    ) -> Self {
         let mut lines: [TextEdit; SIGN_LINES] = std::array::from_fn(|_| TextEdit::new(384));
         for (edit, line) in lines.iter_mut().zip(&text) {
             edit.set(line);
@@ -126,10 +144,12 @@ impl SignEditor {
         Self {
             pos,
             front,
+            wood,
             shown: text,
             lines,
             row: 0,
             opened: now,
+            widths: HashMap::new(),
         }
     }
 
@@ -137,20 +157,59 @@ impl SignEditor {
         self.shown[self.row] = self.lines[self.row].text();
     }
 
+    fn width_of(&self, text: &str) -> f32 {
+        text.chars()
+            .map(|c| {
+                self.widths
+                    .get(&c)
+                    .copied()
+                    .unwrap_or_else(|| approx_char_width(c))
+            })
+            .sum()
+    }
+
     fn type_text(&mut self, text: &str) {
-        let edit = &mut self.lines[self.row];
         for c in text.chars() {
-            let before = edit.text();
-            if !edit.insert(c.encode_utf8(&mut [0; 4])) {
+            let before = self.lines[self.row].text();
+            if !self.lines[self.row].insert(c.encode_utf8(&mut [0; 4])) {
                 continue;
             }
-            if approx_width(&edit.text()) > MAX_SIGN_LINE_WIDTH {
+            if self.width_of(&self.lines[self.row].text()) > MAX_SIGN_LINE_WIDTH {
+                let edit = &mut self.lines[self.row];
                 let cursor = edit.cursor();
                 edit.set(&before);
                 edit.place_cursor(cursor.saturating_sub(1), false);
             }
         }
         self.sync();
+    }
+
+    /// Learns the font's advances for the characters on the sign (and the printable ASCII range the
+    /// first time) and cuts a line that is wider than the limit with them.
+    fn measure(&mut self, ui: &mut Ui) {
+        if self.widths.is_empty() {
+            for c in ' '..='~' {
+                let width = ui.text_width(c.encode_utf8(&mut [0; 4]), TEXT_SIZE, Weight::Regular);
+                self.widths.insert(c, width);
+            }
+        }
+        for row in 0..SIGN_LINES {
+            for c in self.shown[row].chars() {
+                if let std::collections::hash_map::Entry::Vacant(slot) = self.widths.entry(c) {
+                    slot.insert(ui.text_width(
+                        c.encode_utf8(&mut [0; 4]),
+                        TEXT_SIZE,
+                        Weight::Regular,
+                    ));
+                }
+            }
+            if self.width_of(&self.shown[row]) > MAX_SIGN_LINE_WIDTH {
+                let mut text = self.lines[row].text();
+                while self.width_of(&text) > MAX_SIGN_LINE_WIDTH && text.pop().is_some() {}
+                self.lines[row].set(&text);
+                self.shown[row] = text;
+            }
+        }
     }
 
     fn packet(&self) -> UpdateSign {
@@ -550,11 +609,16 @@ impl ServerScreens {
         &mut self,
         pos: BlockPos,
         front: bool,
+        wood: &str,
         text: [String; SIGN_LINES],
         now: Instant,
     ) {
         self.screen = Some(Screen::Sign(Box::new(SignEditor::new(
-            pos, front, text, now,
+            pos,
+            front,
+            wood.to_owned(),
+            text,
+            now,
         ))));
         self.prompt = None;
     }
@@ -1051,13 +1115,20 @@ impl ServerScreens {
 
     // ---- drawing ----
 
-    pub fn draw(&mut self, ui: &mut Ui, cursor: (f32, f32), lang: &Lang, now: Instant) {
+    pub fn draw(
+        &mut self,
+        ui: &mut Ui,
+        cursor: (f32, f32),
+        lang: &Lang,
+        now: Instant,
+        textures: &ContainerTextures,
+    ) {
         let size = ui.size();
         let asking = self.prompt.is_some();
         match &mut self.screen {
             None => return,
-            Some(Screen::Sign(sign)) => draw_sign(ui, sign, size, lang, now, cursor),
-            Some(Screen::Book(book)) => book.draw(ui, cursor, lang, now),
+            Some(Screen::Sign(sign)) => draw_sign(ui, sign, size, lang, now, cursor, textures),
+            Some(Screen::Book(book)) => book.draw(ui, cursor, lang, now, textures),
             Some(Screen::Dialog(stack)) => {
                 // The real confirm screen replaces the links list instead of covering it.
                 if let Some(top) = stack.last_mut()
@@ -1152,48 +1223,66 @@ fn serde_json_text(raw: &str) -> String {
 
 fn draw_sign(
     ui: &mut Ui,
-    sign: &SignEditor,
+    sign: &mut SignEditor,
     (w, h): (f32, f32),
     lang: &Lang,
     now: Instant,
     cursor: (f32, f32),
+    textures: &ContainerTextures,
 ) {
-    ui.rect(0.0, 0.0, w, h, rgba(0x000000, 0.55), 0.0);
+    sign.measure(ui);
+    draw_dim(ui);
     let cx = (w / 2.0).floor();
     let title = translate(lang, "sign.edit", "Edit Sign Message");
     let tw = ui.text_width(title, TEXT_SIZE, Weight::Regular);
-    ui.text(
-        (cx - tw / 2.0).floor(),
-        40.0,
-        title,
-        TEXT_SIZE,
-        Weight::Regular,
-        rgb(WHITE),
-    );
-    // A flat board stands in for the sign model until the sheet is in the atlas.
-    ui.rect(
-        cx - BOARD_W / 2.0,
-        BOARD_TOP,
-        BOARD_W,
-        BOARD_H,
-        rgb(0xb8945f),
-        0.0,
-    );
+    shadowed(ui, (cx - tw / 2.0).floor(), 40.0, title, WHITE);
+    // The standing sign of the sheet in the jar: the board's front face and the stick's.
+    match textures.sign_sheet(&sign.wood) {
+        Some([u, v, _, _]) => {
+            ui.sprite(
+                cx - BOARD_W / 2.0,
+                BOARD_TOP,
+                BOARD_W,
+                BOARD_H,
+                [u + 2.0, v + 2.0, 24.0, 12.0],
+                rgb(SIGN_LIGHT),
+            );
+            ui.sprite(
+                cx - STICK_W / 2.0,
+                BOARD_TOP + BOARD_H,
+                STICK_W,
+                STICK_H,
+                [u + 2.0, v + 16.0, 2.0, 14.0],
+                rgb(SIGN_LIGHT),
+            );
+        }
+        None => ui.rect(
+            cx - BOARD_W / 2.0,
+            BOARD_TOP,
+            BOARD_W,
+            BOARD_H,
+            rgb(0xb8945f),
+            0.0,
+        ),
+    }
     let first = TEXT_ORIGIN - LINE_SPACING * SIGN_LINES as f32 / 2.0;
     let caret = blink(now.saturating_duration_since(sign.opened).as_millis());
     let start = ui.vertex_count();
     for (row, text) in sign.shown.iter().enumerate() {
         let y = first + row as f32 * LINE_SPACING;
-        let at = if row == sign.row && caret {
-            let with = format!("> {text} <");
-            let x = cx - (ui.text_width(&with, TEXT_SIZE, Weight::Regular) / 2.0).floor();
-            ui.text(x, y, &with, TEXT_SIZE, Weight::Regular, rgb(0));
-            continue;
-        } else {
-            text
-        };
-        let x = cx - (ui.text_width(at, TEXT_SIZE, Weight::Regular) / 2.0).floor();
-        ui.text(x, y, at, TEXT_SIZE, Weight::Regular, rgb(0));
+        let width = ui.text_width(text, TEXT_SIZE, Weight::Regular);
+        let x = cx + 0.5 - (width / 2.0).floor();
+        ui.text(x, y, text, TEXT_SIZE, Weight::Regular, rgb(0));
+        if row == sign.row && caret {
+            let at = sign.lines[row].cursor();
+            if at >= text.chars().count() {
+                ui.text(x + width, y, "_", TEXT_SIZE, Weight::Regular, rgb(0));
+            } else {
+                let before: String = text.chars().take(at).collect();
+                let bx = x + ui.text_width(&before, TEXT_SIZE, Weight::Regular);
+                ui.rect(bx, y - 1.0, 1.0, LINE, rgb(0), 0.0);
+            }
+        }
     }
     ui.scale_since(start, (cx, TEXT_ORIGIN), (TEXT_SCALE, TEXT_SCALE));
     let done = sign_done_button((w, h));
@@ -1202,7 +1291,7 @@ fn draw_sign(
 }
 
 pub fn sign_done_button((w, h): (f32, f32)) -> Rect {
-    Rect::new((w / 2.0).floor() - 100.0, h - 35.0, 200.0, BUTTON_H)
+    Rect::new((w / 2.0).floor() - 100.0, h - 36.0, 200.0, BUTTON_H)
 }
 
 /// Lays the dialog out for a window: wraps the text, places every widget in one centred column.
@@ -1673,7 +1762,13 @@ mod tests {
         assert!(screens.show_dialog(tag, &lang(), now()));
         let mut ui = Ui::new();
         ui.begin(854, 480, 2.0);
-        screens.draw(&mut ui, (0.0, 0.0), &lang(), now());
+        screens.draw(
+            &mut ui,
+            (0.0, 0.0),
+            &lang(),
+            now(),
+            &ContainerTextures::empty(),
+        );
     }
 
     fn click_first(screens: &mut ServerScreens) -> Outcome {
@@ -1694,7 +1789,7 @@ mod tests {
     fn sign_lines_stop_at_the_vanilla_width_and_escape_sends_the_text() {
         let mut screens = ServerScreens::new();
         let pos = BlockPos { x: 1, y: 64, z: 2 };
-        screens.open_sign(pos, true, Default::default(), now());
+        screens.open_sign(pos, true, "oak", Default::default(), now());
         screens.key(
             KeyCode::KeyA,
             Some(&"w".repeat(40)),
@@ -1721,6 +1816,7 @@ mod tests {
         screens.open_sign(
             BlockPos { x: 0, y: 0, z: 0 },
             false,
+            "oak",
             Default::default(),
             now(),
         );
@@ -1745,7 +1841,7 @@ mod tests {
             Nbt::List(vec![s("hello"), s(""), s(""), s("")]),
         )]);
         let data = c(vec![("front_text", side.clone()), ("back_text", side)]);
-        screens.open_sign(pos, true, sign_text(Some(&data), true), now());
+        screens.open_sign(pos, true, "oak", sign_text(Some(&data), true), now());
         let out = screens.key(KeyCode::Escape, None, false, false, &lang(), now());
         let [ScreenSend::UpdateSign(p)] = out.send.as_slice() else {
             panic!()
@@ -1795,7 +1891,13 @@ mod tests {
         assert!(screens.is_open());
         let mut ui = Ui::new();
         ui.begin(854, 480, 2.0);
-        screens.draw(&mut ui, (0.0, 0.0), &lang(), now());
+        screens.draw(
+            &mut ui,
+            (0.0, 0.0),
+            &lang(),
+            now(),
+            &ContainerTextures::empty(),
+        );
         // No on the prompt leaves the dialog and opens nothing.
         let no = screens.prompt.as_ref().unwrap().buttons[2];
         screens.press(
@@ -1944,7 +2046,13 @@ mod tests {
         screens.open_links(&lang(), now());
         let mut ui = Ui::new();
         ui.begin(854, 480, 2.0);
-        screens.draw(&mut ui, (0.0, 0.0), &lang(), now());
+        screens.draw(
+            &mut ui,
+            (0.0, 0.0),
+            &lang(),
+            now(),
+            &ContainerTextures::empty(),
+        );
         let out = click_first(&mut screens);
         assert!(out.send.is_empty());
         assert!(screens.prompt.is_some());
@@ -1975,5 +2083,32 @@ mod tests {
         for _ in 0..20 {
             click_first(&mut screens);
         }
+    }
+
+    /// The real 1.21.11 client's Update Sign for the same typing (oracle scenario `34_sign_typed`,
+    /// wire from `sign_typed.json`): Hello, World wide web, 32 i, then 24 W of which the font
+    /// width limit keeps 15.
+    const REAL_UPDATE_SIGN: &str = "0000000000000004010548656c6c6f0e576f726c642077696465207765622069696969696969696969696969696969696969696969696969696969696969690f575757575757575757575757575757";
+
+    /// The font width limit (15 W) needs the jar's font, which a unit test does not have; the
+    /// frame `sign_typed-sign` covers it. Here: the packet is the bytes the real client sent.
+    #[test]
+    fn update_sign_matches_the_real_clients_bytes() {
+        use mako_protocol::Packet;
+        let packet = UpdateSign {
+            pos: BlockPos { x: 0, y: 4, z: 0 },
+            front: true,
+            lines: [
+                "Hello".into(),
+                "World wide web".into(),
+                "i".repeat(32),
+                "W".repeat(15),
+            ],
+        };
+        let hex: String = packet.encode().unwrap()[1..]
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        assert_eq!(hex, REAL_UPDATE_SIGN);
     }
 }

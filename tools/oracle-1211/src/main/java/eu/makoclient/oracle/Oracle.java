@@ -271,7 +271,7 @@ public final class Oracle {
 			return;
 		}
 		collectShot(mc);
-		if (shots) {
+		if (shots && (scenario == null || !scenario.toasts)) {
 			// Advancement, recipe and tutorial toasts would sit on top of the HUD in every frame.
 			mc.getToastManager().clear();
 		}
@@ -542,7 +542,7 @@ public final class Oracle {
 		pendingShot = name;
 		Screenshot.grab(mc.gameDirectory, mc.getMainRenderTarget(), message -> { });
 		writeShotState(mc, name);
-		log("screenshot " + name);
+		log("screenshot " + name + " at_ms=" + System.currentTimeMillis());
 	}
 
 	/** Every mob effect's colour, from the real registry, for the Mako side's icon ordering. */
@@ -2413,15 +2413,69 @@ public final class Oracle {
 			KeyMapping.click(mc.options.keyInventory.getDefaultKey());
 			return;
 		}
+		if ("advancements".equals(action.open)) {
+			try {
+				KeyMapping mapping = (KeyMapping) mc.options.getClass().getField("keyAdvancements").get(mc.options);
+				KeyMapping.click(mapping.getDefaultKey());
+			} catch (ReflectiveOperationException e) {
+				throw new IllegalStateException("no advancements key", e);
+			}
+			return;
+		}
 		if (action.open != null) {
 			openOptionsScreen(mc, action.open);
+			return;
+		}
+		Screen current = mc.screen;
+		if (action.text != null && current != null) {
+			log("ui text " + action.text.length() + " chars on " + current.getClass().getName());
+			try {
+				Class<?> eventType = Class.forName("net.minecraft.client.input.CharacterEvent");
+				java.lang.reflect.Constructor<?> make = null;
+				for (java.lang.reflect.Constructor<?> c : eventType.getConstructors()) {
+					boolean ints = c.getParameterCount() >= 1;
+					for (Class<?> t : c.getParameterTypes()) {
+						ints &= t == int.class;
+					}
+					if (ints) {
+						make = c;
+					}
+				}
+				if (make == null) {
+					throw new IllegalStateException("no CharacterEvent constructor: " + java.util.Arrays.toString(eventType.getConstructors()));
+				}
+				java.lang.reflect.Method typed = null;
+				for (java.lang.reflect.Method m : Screen.class.getMethods()) {
+					if (m.getName().equals("charTyped") && m.getParameterCount() == 1) {
+						typed = m;
+					}
+				}
+				if (typed == null) {
+					throw new IllegalStateException("no charTyped on Screen");
+				}
+				for (int i = 0; i < action.text.length(); ) {
+					int cp = action.text.codePointAt(i);
+					i += Character.charCount(cp);
+					Object[] args = new Object[make.getParameterCount()];
+					java.util.Arrays.fill(args, 0);
+					args[0] = cp;
+					typed.invoke(current, make.newInstance(args));
+				}
+			} catch (ReflectiveOperationException e) {
+				throw new IllegalStateException("cannot type", e);
+			}
+			return;
+		}
+		if (action.key != null && current != null && !(current instanceof AbstractContainerScreen<?>)) {
+			int mods = (action.shift ? GLFW_SHIFT : 0) | (action.ctrl ? GLFW_CONTROL : 0);
+			log("ui key " + action.key + " on " + current.getClass().getName());
+			current.keyPressed(new KeyEvent(action.key, 0, mods));
 			return;
 		}
 		if (action.close != null && !(mc.screen instanceof AbstractContainerScreen<?>)) {
 			mc.setScreen(null);
 			return;
 		}
-		Screen current = mc.screen;
 		if (action.centered && current != null && action.mouse != null) {
 			double x = mc.getWindow().getGuiScaledWidth() / 2.0 + (action.x == null ? 0.0 : action.x);
 			double y = action.y == null ? 0.0 : action.y;
