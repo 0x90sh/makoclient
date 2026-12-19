@@ -93,9 +93,10 @@ const DEV_PLAYER_UUID: u128 = 0xe6fe4328f87735aa9a4415294b77b1e6;
 
 mod banners;
 mod dirty;
-mod entities;
+pub(crate) mod entities;
 mod lids;
 mod maps;
+mod signs;
 mod skulls;
 use dirty::DirtyQueue;
 use entities::EntitiesV774Client;
@@ -554,6 +555,8 @@ pub struct Game {
     /// The result item the smithing table's stand picture shows (-1 for none, -2 for unset).
     stand_shown: i32,
     lids: lids::Lids,
+    signs: signs::Signs,
+    sign_dirty: Vec<[i32; 3]>,
     lid_dirty: Vec<[i32; 3]>,
     skulls: skulls::Skulls,
     /// The view distance the server sent; the renderer draws the smaller of
@@ -598,6 +601,12 @@ pub struct Game {
     shot_forward: bool,
     /// True once the measured world has loaded and the clock was restarted.
     stats_live: bool,
+}
+
+static ACTIVITY_HOOK: std::sync::OnceLock<fn(u8)> = std::sync::OnceLock::new();
+
+pub fn set_activity_hook(hook: fn(u8)) {
+    let _ = ACTIVITY_HOOK.set(hook);
 }
 
 pub fn run(start: Start, freecam: bool) -> Result<()> {
@@ -771,6 +780,8 @@ impl Game {
             loom_flags: u64::MAX,
             stand_shown: -2,
             lids: lids::Lids::default(),
+            signs: signs::Signs::default(),
+            sign_dirty: Vec::new(),
             lid_dirty: Vec::new(),
             skulls: skulls::Skulls::default(),
             server_distance: DEFAULT_RENDER_DISTANCE,
@@ -953,7 +964,10 @@ pub fn load_assets_with(
         }
     };
     let text_font = load_text_font(&mut jar, dir, &packs);
-    let particle_sheet = jar.particle_sprite_sheet(&v774_effects::sheet_cells());
+    let particle_sheet = jar.particle_sprite_sheet_rows(
+        &v774_effects::sheet_cells(),
+        v774_effects::SHEET_ROWS as usize,
+    );
     let weather_textures = match jar.weather_textures() {
         Ok(textures) => Some(textures),
         Err(error) => {
@@ -1844,6 +1858,7 @@ impl Game {
         self.loom_flags = u64::MAX;
         self.stand_shown = -2;
         self.lids.clear();
+        self.signs.clear();
         self.skulls.clear();
         self.dirty.clear();
         self.weather.clear();
@@ -2893,6 +2908,15 @@ impl Game {
         let now = Instant::now();
         let dt = (now - self.last_frame).as_secs_f32().min(0.1);
         self.last_frame = now;
+        if let Some(hook) = ACTIVITY_HOOK.get() {
+            hook(if self.worlds.is_some() {
+                0
+            } else if self.singleplayer {
+                1
+            } else {
+                2
+            });
+        }
         self.stats_begin(now);
         let mut lap = Lap::start(self.stats_live);
         self.drain_network(event_loop);
@@ -4139,6 +4163,25 @@ impl Game {
         }
     }
 
+    /// Leaves the boards of signs out of the chunk mesh while they are past 64 blocks.
+    fn tick_signs(&mut self) {
+        if !self.in_world_view() {
+            return;
+        }
+        let eye = self.local.eye();
+        self.sign_dirty.clear();
+        self.signs.tick(
+            &mut self.world,
+            &self.assets.registry,
+            [eye.x, eye.y, eye.z],
+            &mut self.sign_dirty,
+        );
+        for i in 0..self.sign_dirty.len() {
+            let [x, y, z] = self.sign_dirty[i];
+            self.mark_block(x, y, z);
+        }
+    }
+
     /// The potion swirl around every entity that has visible mob effects.
     fn tick_effect_swirls(&mut self) {
         if !self.in_world_view() {
@@ -4180,6 +4223,24 @@ impl Game {
             self.effects
                 .entity_effect_swirl(entity.position, width, height, &colours[..count]);
         }
+        // The local player is not in the entity list: its own effects swirl around it too.
+        let mut colours = [0i32; 8];
+        let mut count = 0;
+        for (id, effect) in self.local.status_effect_ids() {
+            if !effect.show_particles || effect.ambient || count == colours.len() {
+                continue;
+            }
+            if let Some(colour) = crate::v774_more_particles::effect_colour(id) {
+                colours[count] = colour;
+                count += 1;
+            }
+        }
+        if count > 0 {
+            let feet = self.local.position();
+            let height = f64::from(self.local.height());
+            self.effects
+                .entity_effect_swirl(feet, 0.6, height, &colours[..count]);
+        }
     }
 
     fn tick_particles(&mut self, dt: f32, hit: Option<BlockHit>) {
@@ -4199,6 +4260,7 @@ impl Game {
         for _ in 0..ticks {
             self.tick_rain();
             self.tick_lids();
+            self.tick_signs();
             self.sprint_particle();
             self.tick_effect_swirls();
         }

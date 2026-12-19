@@ -101,6 +101,7 @@ pub fn sheet_cells() -> Vec<(usize, String)> {
     for frame in 0..SOUL_FRAMES as usize {
         cells.push((SOUL_CELL + frame, format!("soul_{frame}")));
     }
+    cells.extend(crate::v774_registry_particles::sheet_cells());
     cells
 }
 
@@ -144,6 +145,8 @@ pub enum More {
     ReversePortal,
     Enchant,
     Nautilus,
+    /// A row of the registry table of `v774_registry_particles`.
+    Registry(u16),
 }
 
 /// The type behind a 1.21.11 particle id, `None` for the ones this module does not draw.
@@ -186,7 +189,7 @@ pub fn kind(id: i32) -> Option<More> {
         ID_REVERSE_PORTAL => More::ReversePortal,
         ID_ENCHANT => More::Enchant,
         ID_NAUTILUS => More::Nautilus,
-        _ => return None,
+        _ => return crate::v774_registry_particles::find(id).map(|row| More::Registry(row as u16)),
     })
 }
 
@@ -217,22 +220,26 @@ fn kick(rng: &mut Rng, scale: f64) -> [f64; 3] {
     ]
 }
 
-fn plus(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
+pub(crate) fn plus(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
     [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
 }
 
 /// `(1..2) * 0.1` half sizes of the common particle: `scale` is the half size over 0.1.
-fn base_scale(rng: &mut Rng) -> f32 {
+pub(crate) fn base_scale(rng: &mut Rng) -> f32 {
     ((rng.unit() * 0.5 + 0.5) * 2.0) as f32
 }
 
 /// 8 over 0.2 to 1.0, the lifetime law of the smoke family.
+pub(crate) fn life_over(rng: &mut Rng, over: f64) -> i32 {
+    life(rng, over)
+}
+
 fn life(rng: &mut Rng, over: f64) -> i32 {
     (over / (rng.unit() * 0.8 + 0.2)) as i32
 }
 
 /// Uniform in `lo..hi`.
-fn uni(rng: &mut Rng, lo: f64, hi: f64) -> f64 {
+pub(crate) fn uni(rng: &mut Rng, lo: f64, hi: f64) -> f64 {
     lo + (hi - lo) * rng.unit()
 }
 
@@ -713,6 +720,9 @@ pub fn make(
             let k = (0.4 + 0.6 * rng.unit()) as f32;
             p.colour = [k * 0.9, k * 0.9, k];
             p
+        }
+        More::Registry(row) => {
+            crate::v774_registry_particles::make(usize::from(row), pos, vel, data, rng)?
         }
         More::Item | More::ItemFixed => {
             let texture = item?;

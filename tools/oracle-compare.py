@@ -208,6 +208,28 @@ for _m in ("c", "d", "e"):
     ENTITY_BOXES[f"tab_scores-{_m}"] = {"hearts list": (92, 16, 670, 312), "left hearts": (216, 40, 180, 288),
                                         "right hearts": (550, 40, 190, 270), "sky baseline": (0, 20, 90, 80)}
 
+# The tab list with long names, a wide header, a wide chat behind it and missing skins (scenario 26).
+ENTITY_BOXES["tab_wide-a"] = {"chat": (0, 300, 330, 100), "sky baseline": (330, 20, 160, 80)}
+ENTITY_BOXES["tab_wide-b"] = {"whole list": (32, 16, 790, 450), "header": (32, 16, 790, 52), "first column": (32, 72, 200, 360),
+                              "last column": (630, 72, 160, 360), "left of list": (0, 200, 32, 120), "special rows": (32, 72, 200, 60),
+                              "sky baseline": (0, 0, 854, 14)}
+ENTITY_BOXES["tab_wide-c"] = {"chat": (0, 300, 330, 100), "sky baseline": (330, 20, 160, 80)}
+
+# Name tags of players riding (scenario 28): the tags only, the vehicles and seats are the entity rows' business.
+ENTITY_BOXES["tag_riding-a"] = {"Walker tag": (140, 140, 60, 18), "RidePig tag": (240, 126, 70, 18),
+                                "RideHorse tag": (380, 96, 90, 18), "RideCart tag": (490, 162, 70, 18),
+                                "RideBoat tag": (590, 162, 80, 18), "sky baseline": (330, 20, 160, 60)}
+ENTITY_BOXES["tag_riding-b"] = ENTITY_BOXES["tag_riding-a"]
+
+# Flipped players turned to five headings (scenarios 27 to 30): the five players side by side, and the single one in the middle.
+YAW_BOXES = {"Delta": (160, 150, 80, 140), "Charlie": (270, 150, 80, 140), "Bravo": (385, 150, 80, 140),
+             "Grumm": (495, 150, 90, 140), "Dinnerbone": (610, 150, 90, 140), "sky baseline": (330, 20, 160, 80)}
+for _m in "abcde":
+    ENTITY_BOXES[f"flip_yaws-{_m}"] = YAW_BOXES
+for _scene in ("flip_center", "upright_center"):
+    for _m in "abcdefgh":
+        ENTITY_BOXES[f"{_scene}-{_m}"] = {"player": (364, 100, 128, 200), "sky baseline": (330, 20, 160, 60)}
+
 # The objects scenario (15): dropped items, arrows, the frame row and the big painting.
 OBJECT_BOXES = {"oak logs x64": (150, 255, 85, 65), "diamond sword": (395, 255, 70, 65), "stone x5": (555, 255, 70, 65),
                 "diamond": (725, 255, 70, 65), "arrow left": (345, 200, 50, 40), "arrow right": (580, 200, 65, 40),
@@ -294,6 +316,14 @@ ENTITY_BOXES["mobs_dark_more-a"] = {
 for _n in ("zv_layers_a", "zv_layers_b", "held_items_a", "held_items_b"):
     ENTITY_BOXES[f"{_n}-t00"] = {"mob row": (0, 130, 854, 160), "stone baseline": (0, 330, 200, 80), "sky baseline": (0, 0, 400, 80)}
 ENTITY_BOXES["zv_layers_a-t00"]["armorer"] = (205, 100, 90, 90)
+# Hostile layers 3 (scenarios/1.21.11-shots-mobs-layers3): close-ups of one mob, camera 2.4 to 3.5 blocks away.
+for _n in ("vex_close-t03", "vex_close-t04", "vex_close-t08"):
+    ENTITY_BOXES[_n] = {"vex": (335, 290, 190, 100), "stone baseline": (0, 200, 200, 60)}
+for _n in ("breeze_close-t00", "breeze_close-t05"):
+    ENTITY_BOXES[_n] = {"breeze": (330, 230, 230, 190), "wind rings": (340, 270, 190, 140), "stone baseline": (0, 300, 200, 60)}
+for _n in ("creaking_front-t00", "creaking_side-t00"):
+    ENTITY_BOXES[_n] = {"creaking": (330, 120, 230, 320), "stone baseline": (0, 300, 200, 60)}
+ENTITY_BOXES["pillager_crossbow-t00"] = {"pillagers": (150, 130, 530, 170), "stone baseline": (0, 330, 200, 80)}
 
 # Passive and neutral mobs (scenarios/1.21.11-shots-passive): groups of mobs in a row facing the camera (front),
 # turned sideways (side) or seen from above (top). Each mob gets a box from the projected size of its hitbox
