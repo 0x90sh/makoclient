@@ -476,6 +476,22 @@ pub const ITEM_USES: &[(&str, &str, EntityUse)] = &[
     ("wolf", "lead", CN),
     ("zombie", "name_tag", P),
     ("zombie_nautilus", "saddle", P),
+    ("cat", "bone", P),
+    ("chicken", "lead", CN),
+    ("cow", "apple", P),
+    ("cow", "bucket", CS),
+    ("creeper", "lead", CN),
+    ("horse", "lead", CN),
+    ("horse", "wheat", CN),
+    ("iron_golem", "lead", CN),
+    ("mooshroom", "bucket", CS),
+    ("pig", "apple", P),
+    ("pig", "lead", CN),
+    ("skeleton", "lead", CN),
+    ("snow_golem", "lead", CN),
+    ("villager", "lead", CN),
+    ("wolf", "cod", CN),
+    ("zombie", "lead", CN),
 ];
 
 /// The static name of a held item that [`ITEM_USES`] knows (for [`EntityUseState::item`]).
