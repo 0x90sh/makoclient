@@ -89,6 +89,9 @@ final class Scenario {
 	/** Records the camera's eased eye height and its value one tick earlier each tick. */
 	@SerializedName("camera_eye")
 	boolean cameraEye;
+	/** Records where the camera is (position, angles, whether it is detached from the eye) each tick. */
+	@SerializedName("camera_pos")
+	boolean cameraPos;
 	/** Record the physics attributes (gravity, jump, step height, scale ...) every tick. */
 	@SerializedName("attrs")
 	boolean attrs;
@@ -383,6 +386,8 @@ final class Scenario {
 		 * step, so the step's length is how long the state has to settle.
 		 */
 		String screenshot;
+		/** Presses the perspective key (F5) this many times on the first tick of this step. */
+		int f5;
 		/** Holds the player list key (Tab) during this step. */
 		boolean tab;
 		/** Holds the chat screen open during this step. */
