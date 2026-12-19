@@ -766,6 +766,28 @@ mod tests {
         );
     }
 
+    /// The bytes that get signed for a chat message, laid out as the wiki's Minecraft protocol page
+    /// describes them (version 1, sender, session, index, salt, seconds, byte length and text, last
+    /// seen count and signatures), for fixed inputs: a known-answer test of the payload.
+    #[test]
+    fn the_signed_payload_has_the_documented_layout() {
+        let payload =
+            build_signing_payload(1, 2, 3, 4, 5_999, "h\u{e9}", &[[9u8; SIGNATURE_LEN]]).unwrap();
+        let mut expected = Vec::new();
+        expected.extend(1i32.to_be_bytes());
+        expected.extend(1u128.to_be_bytes());
+        expected.extend(2u128.to_be_bytes());
+        expected.extend(3i32.to_be_bytes());
+        expected.extend(4i64.to_be_bytes());
+        expected.extend(5i64.to_be_bytes());
+        expected.extend(3i32.to_be_bytes());
+        expected.extend("h\u{e9}".as_bytes());
+        expected.extend(1i32.to_be_bytes());
+        expected.extend([9u8; SIGNATURE_LEN]);
+        assert_eq!(payload, expected);
+        assert!(build_signing_payload(1, 2, -1, 4, 0, "x", &[]).is_err());
+    }
+
     #[test]
     fn signer_signs_messages_commands_and_verifies_roundtrip() {
         let (private_der, public_der) = test_keypair(2048);
