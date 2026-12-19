@@ -329,6 +329,14 @@ for _n in ("vex_front-t05", "vex_front-t12"):
     ENTITY_BOXES[_n] = {"vex": (335, 290, 190, 100), "background": (0, 200, 150, 60)}
 for _n in ("breeze_front-t05", "breeze_front-t12"):
     ENTITY_BOXES[_n] = {"breeze": (350, 170, 160, 190), "background": (0, 200, 150, 60)}
+# Burning entities (scenarios/1.21.11-shots-fire).
+ENTITY_BOXES["01_burning-a"] = {"cow": (73, 120, 125, 165), "pig": (240, 147, 95, 150), "zombie": (527, 87, 100, 210),
+                                "skeleton": (688, 100, 62, 175), "sky baseline": (0, 20, 300, 80)}
+ENTITY_BOXES["02_baby-a"] = {"baby pig": (245, 205, 85, 95), "zombie": (385, 70, 95, 230), "baby zombie": (535, 185, 60, 110),
+                             "sky baseline": (0, 20, 300, 80)}
+ENTITY_BOXES["03_more-a"] = {"enderman": (173, 27, 85, 270), "sheep": (354, 154, 48, 100), "creeper": (400, 113, 56, 181),
+                             "villager": (491, 120, 52, 134), "spider": (574, 53, 155, 247), "sky baseline": (0, 20, 300, 80)}
+
 ENTITY_BOXES["pillager_crossbow-t00"] = {"pillagers": (150, 130, 530, 170), "stone baseline": (0, 330, 200, 80)}
 
 # Passive and neutral mobs (scenarios/1.21.11-shots-passive): groups of mobs in a row facing the camera (front),
