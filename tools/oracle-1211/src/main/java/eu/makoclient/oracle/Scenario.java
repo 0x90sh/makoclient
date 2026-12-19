@@ -37,6 +37,8 @@ final class Scenario {
 	/** Writes every packet the client received and sent since the last scenario, with its payload. */
 	@SerializedName("received_wire")
 	boolean receivedWire;
+	/** Keeps the toasts the real client shows (the shot runs clear them every tick otherwise). */
+	boolean toasts;
 	/** Writes `block-sounds.json` and `sound-events.json` next to this trace. */
 	@SerializedName("dump_block_sounds")
 	boolean dumpBlockSounds;

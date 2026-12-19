@@ -22,7 +22,6 @@
    "state": "minecraft:stone"
   }
  ],
- "wire": true,
  "events": [
   {
    "tick": 2,
@@ -101,5 +100,6 @@
    "ticks": 14,
    "keys": ""
   }
- ]
+ ],
+ "received_wire": true
 }

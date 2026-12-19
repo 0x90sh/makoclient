@@ -24,6 +24,12 @@
  ],
  "events": [
   {
+   "tick": 0,
+   "commands": [
+    "advancement revoke @a everything"
+   ]
+  },
+  {
    "tick": 2,
    "commands": [
     "advancement grant @a only minecraft:story/mine_stone"

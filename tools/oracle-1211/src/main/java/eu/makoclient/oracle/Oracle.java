@@ -271,7 +271,7 @@ public final class Oracle {
 			return;
 		}
 		collectShot(mc);
-		if (shots) {
+		if (shots && !scenario.toasts) {
 			// Advancement, recipe and tutorial toasts would sit on top of the HUD in every frame.
 			mc.getToastManager().clear();
 		}
@@ -2428,6 +2428,7 @@ public final class Oracle {
 		}
 		Screen current = mc.screen;
 		if (action.text != null && current != null) {
+			log("ui text " + action.text.length() + " chars on " + current.getClass().getName());
 			try {
 				Class<?> eventType = Class.forName("net.minecraft.client.input.CharacterEvent");
 				java.lang.reflect.Constructor<?> make = null;
@@ -2467,6 +2468,7 @@ public final class Oracle {
 		}
 		if (action.key != null && current != null && !(current instanceof AbstractContainerScreen<?>)) {
 			int mods = (action.shift ? GLFW_SHIFT : 0) | (action.ctrl ? GLFW_CONTROL : 0);
+			log("ui key " + action.key + " on " + current.getClass().getName());
 			current.keyPressed(new KeyEvent(action.key, 0, mods));
 			return;
 		}

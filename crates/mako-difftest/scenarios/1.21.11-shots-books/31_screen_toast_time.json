@@ -24,6 +24,12 @@
  ],
  "events": [
   {
+   "tick": 0,
+   "commands": [
+    "advancement revoke @a everything"
+   ]
+  },
+  {
    "tick": 1,
    "harness_advancement": {
     "id": "minecraft:story/root",
@@ -114,5 +120,6 @@
    "keys": "",
    "screenshot": "t170"
   }
- ]
+ ],
+ "toasts": true
 }

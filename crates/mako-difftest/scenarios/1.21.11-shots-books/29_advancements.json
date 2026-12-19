@@ -24,6 +24,12 @@
  ],
  "events": [
   {
+   "tick": 0,
+   "commands": [
+    "advancement revoke @a everything"
+   ]
+  },
+  {
    "tick": 10,
    "ui": {
     "open": "advancements"
