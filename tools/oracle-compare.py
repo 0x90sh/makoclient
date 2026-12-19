@@ -118,6 +118,13 @@ REGIONS = {
     "world view": (0, 60, 854, 310),
     "sky band": (0, 0, 530, 130),
     "hand": (600, 330, 254, 150),
+    # 1.21.11 first-person hands: the right hand's corner, the left hand's corner and the middle
+    # (an eaten or drunk item rises there).
+    "right hand": (500, 250, 354, 230),
+    "left hand": (0, 250, 354, 230),
+    "centre hand": (250, 150, 354, 330),
+    # Third person (scenarios/1.21.11-shots-view, f5-*): the player model stands in the middle.
+    "player model": (277, 40, 300, 400),
     # Sign scenes (`g*`): three wall signs side by side; the middle one is under the crosshair, so its outline
     # and crosshair differ.
     "signs": (80, 190, 694, 122),
@@ -335,6 +342,27 @@ for _s in ("chat_scale", "chat_look", "chat_size", "chat_default"):
         FOCUS[f"{_s}-{_m}"] = ["chat rows"]
 for _m in ("a", "b"):
     FOCUS[f"players-{_m}"] = ["mobs"]
+# 1.21.11 off hand, use poses and the F5 views (scenarios/1.21.11-shots-view).
+for _f in ("base", "apple", "torch", "shield"):
+    FOCUS[f"offhand-{_f}"] = ["left hand", "right hand"]
+for _f in ("base", "eat8", "eat18", "eat26"):
+    FOCUS[f"eat-{_f}"] = ["centre hand", "right hand"]
+for _f in ("base", "drink8", "drink18"):
+    FOCUS[f"drink-{_f}"] = ["centre hand", "right hand"]
+for _f in ("base", "lowered", "raised"):
+    FOCUS[f"shield_main-{_f}"] = ["right hand", "centre hand"]
+for _f in ("base", "raised"):
+    FOCUS[f"shield_off-{_f}"] = ["left hand", "centre hand"]
+for _f in ("base", "draw10", "draw22"):
+    FOCUS[f"bow-{_f}"] = ["right hand", "left hand", "centre hand"]
+for _f in ("first", "back", "front", "first2", "sneak_back", "sneak_front"):
+    FOCUS[f"f5-{_f}"] = ["player model", "whole frame"]
+for _f in ("walk_start", "run", "swing", "stopped"):
+    FOCUS[f"f5_swing-{_f}"] = ["player model", "whole frame"]
+for _f in ("calm", "burn_back", "burn_front", "burn_first"):
+    FOCUS[f"f5_fire-{_f}"] = ["player model", "whole frame"]
+for _f in ("before", "hurt2", "hurt5", "after"):
+    FOCUS[f"f5_hurt-{_f}"] = ["player model", "whole frame"]
 FOCUS["players_swim-full"] = ["world view"]
 FOCUS["players_swim-ramp"] = ["world view"]
 for _n in ("n1", "n5", "n10", "n18"):

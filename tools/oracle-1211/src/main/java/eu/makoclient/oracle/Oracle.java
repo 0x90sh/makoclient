@@ -531,6 +531,7 @@ public final class Oracle {
 
 	private void finishScenario(Minecraft mc) {
 		Capture.recordSounds(false);
+		mc.options.setCameraType(net.minecraft.client.CameraType.FIRST_PERSON);
 		releaseKeys(mc);
 		if (mc.screen != null) {
 			mc.player.closeContainer();
@@ -1516,6 +1517,9 @@ public final class Oracle {
 		if (input.useClick) {
 			KeyMapping.click(o.keyUse.getDefaultKey());
 		}
+		for (int i = 0; i < input.f5; i++) {
+			KeyMapping.click(o.keyTogglePerspective.getDefaultKey());
+		}
 		if (input.slot != null) {
 			mc.player.getInventory().setSelectedSlot(input.slot);
 		}
@@ -2145,6 +2149,18 @@ public final class Oracle {
 		}
 	}
 
+	/** The camera's position as raw double bits: x, y, z. */
+	private static List<String> cameraPosition(Camera camera) {
+		try {
+			Field field = Camera.class.getDeclaredField("position");
+			field.setAccessible(true);
+			Vec3 at = (Vec3) field.get(camera);
+			return Arrays.asList(bits(at.x), bits(at.y), bits(at.z));
+		} catch (ReflectiveOperationException e) {
+			throw new IllegalStateException("camera has no position field", e);
+		}
+	}
+
 	private Map<String, Object> snapshot(LocalPlayer p, int tick) {
 		Map<String, Object> s = new LinkedHashMap<>();
 		Vec3 motion = p.getDeltaMovement();
@@ -2276,6 +2292,13 @@ public final class Oracle {
 			Camera camera = Minecraft.getInstance().gameRenderer.getMainCamera();
 			s.put("camera_eye_height", Integer.toHexString(Float.floatToRawIntBits(cameraFloat(camera, "eyeHeight"))));
 			s.put("camera_eye_height_old", Integer.toHexString(Float.floatToRawIntBits(cameraFloat(camera, "eyeHeightOld"))));
+		}
+		if (scenario.cameraPos) {
+			Camera camera = Minecraft.getInstance().gameRenderer.getMainCamera();
+			s.put("camera_pos", cameraPosition(camera));
+			s.put("camera_yaw", Integer.toHexString(Float.floatToRawIntBits(cameraFloat(camera, "yRot"))));
+			s.put("camera_pitch", Integer.toHexString(Float.floatToRawIntBits(cameraFloat(camera, "xRot"))));
+			s.put("camera_type", Minecraft.getInstance().options.getCameraType().name());
 		}
 		if (scenario.fall) {
 			s.put("fall_distance", Long.toHexString(Double.doubleToRawLongBits(p.fallDistance)));
