@@ -5,6 +5,7 @@ import io.netty.channel.Channel;
 import io.netty.channel.embedded.EmbeddedChannel;
 import java.lang.reflect.Field;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 import java.util.UUID;
 import net.minecraft.network.Connection;
 import net.minecraft.network.chat.Component;
@@ -247,20 +248,21 @@ final class FakePlayer {
 		Object changed = canonical.newInstance(values);
 		@SuppressWarnings({"unchecked", "rawtypes"})
 		Object actions = java.util.EnumSet.of((Enum) Enum.valueOf((Class) actionClass, action));
-		java.lang.reflect.Constructor<?> build = null;
-		StringBuilder known = new StringBuilder();
-		for (java.lang.reflect.Constructor<?> c : packetClass.getDeclaredConstructors()) {
-			known.append(java.util.Arrays.toString(c.getParameterTypes())).append(' ');
-			if (c.getParameterCount() == 2 && c.getParameterTypes()[0] == java.util.EnumSet.class
-					&& c.getParameterTypes()[1].isAssignableFrom(java.util.ArrayList.class)) {
-				build = c;
+		// The packet has no public constructor for finished entries: build it for the player, then swap the list.
+		java.lang.reflect.Constructor<?> build = packetClass.getDeclaredConstructor(java.util.EnumSet.class, java.util.Collection.class);
+		build.setAccessible(true);
+		Object packet = build.newInstance(actions, java.util.List.of(player));
+		boolean swapped = false;
+		for (Field f : packetClass.getDeclaredFields()) {
+			if (List.class.isAssignableFrom(f.getType()) && !java.lang.reflect.Modifier.isStatic(f.getModifiers())) {
+				f.setAccessible(true);
+				f.set(packet, new java.util.ArrayList<>(java.util.List.of(changed)));
+				swapped = true;
 			}
 		}
-		if (build == null) {
-			throw new NoSuchMethodException("player info packet constructors: " + known);
+		if (!swapped) {
+			throw new NoSuchFieldException("player info packet entry list");
 		}
-		build.setAccessible(true);
-		Object packet = build.newInstance(actions, new java.util.ArrayList<>(java.util.List.of(changed)));
 		server.getPlayerList().broadcastAll((net.minecraft.network.protocol.Packet<?>) packet);
 	}
 
