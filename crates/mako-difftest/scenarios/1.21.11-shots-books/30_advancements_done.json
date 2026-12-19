@@ -1,0 +1,112 @@
+{
+ "name": "advancements_done",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "advancement revoke @a everything"
+   ]
+  },
+  {
+   "tick": 1,
+   "harness_advancement": {
+    "id": "minecraft:story/root",
+    "title": "Minecraft",
+    "description": "The heart and story of the game",
+    "item": "minecraft:grass_block",
+    "x": 0,
+    "y": 0,
+    "toast": false,
+    "done": false,
+    "background": "stone"
+   }
+  },
+  {
+   "tick": 2,
+   "commands": [
+    "advancement grant @a only minecraft:story/mine_stone"
+   ]
+  },
+  {
+   "tick": 2,
+   "harness_advancement": {
+    "id": "minecraft:story/mine_stone",
+    "title": "Stone Age",
+    "description": "Mine stone with your new pickaxe",
+    "item": "minecraft:wooden_pickaxe",
+    "x": 1,
+    "y": 0,
+    "toast": false,
+    "done": true,
+    "parent": "minecraft:story/root"
+   }
+  },
+  {
+   "tick": 2,
+   "harness_advancement": {
+    "id": "minecraft:story/upgrade_tools",
+    "title": "Getting an Upgrade",
+    "description": "Construct a better Pickaxe",
+    "item": "minecraft:stone_pickaxe",
+    "x": 2,
+    "y": 0,
+    "toast": false,
+    "done": false,
+    "parent": "minecraft:story/mine_stone"
+   }
+  },
+  {
+   "tick": 2,
+   "harness_advancement": {
+    "id": "minecraft:story/smelt_iron",
+    "title": "Acquire Hardware",
+    "description": "Smelt an iron ingot",
+    "item": "minecraft:iron_ingot",
+    "x": 3,
+    "y": 0,
+    "toast": false,
+    "done": false,
+    "parent": "minecraft:story/upgrade_tools"
+   }
+  },
+  {
+   "tick": 14,
+   "ui": {
+    "open": "advancements"
+   }
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 44,
+   "keys": "",
+   "screenshot": "adv"
+  }
+ ],
+ "harness_cursor": [
+  229,
+  124
+ ]
+}
