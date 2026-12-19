@@ -228,3 +228,7 @@ It prints a per-region difference table and writes side-by-side PNGs to the giti
 `oracle-compare/`. Known gaps: our hosted world is not the oracle's stone platform (compare HUD
 regions, not the world), our hosted server fills the hotbar with its own kit, and the 1.21.11 client
 does not draw titles yet.
+
+## Data packs in the world
+
+A folder `datapack/<name>` next to the scenario files is copied into the world's `datapacks` folder after the world opens, found with `/reload` and turned on with `/datapack enable "file/<name>"` (the run waits about 10 s for both). Used by `1.21.11-shots-ui3` to give the real server its own advancement trees (the pack replaces the vanilla roots with display-less ones). The server lays the tree out itself and orders siblings by hash, so use chains.

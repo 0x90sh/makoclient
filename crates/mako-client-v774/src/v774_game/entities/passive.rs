@@ -223,17 +223,105 @@ fn crop(image: &Image, x: u32, y: u32, w: u32, h: u32) -> Image {
     }
 }
 
+/// Where a rider sits on a mount, as the real client puts it (oracle run 50499818792, scenarios
+/// `1.21.11-shots-passive2/p2_rider*`, positions of rider and mount from the recorded entities):
+/// the seat height above the mount's feet for a rider with no vehicle offset (a villager) and
+/// how far it sits forward of the mount's centre (negative: behind).
+pub fn seat(vehicle: &str) -> Option<(f64, f64)> {
+    let short = vehicle.strip_prefix("minecraft:").unwrap_or(vehicle);
+    Some(match short {
+        "horse" => (1.44375, 0.0),
+        "donkey" => (1.1125, 0.0),
+        "mule" => (1.2125, 0.0),
+        "skeleton_horse" | "zombie_horse" => (1.31875, 0.0),
+        "camel" | "camel_husk" => (2.0, 0.5),
+        "llama" | "trader_llama" => (1.37, -0.3),
+        "pig" => (0.86875, 0.0),
+        "strider" => (1.7, 0.0),
+        _ => return None,
+    })
+}
+
+/// How far below the seat the feet of a rider hang: 0.7 for the undead humanoids and piglins
+/// (measured with zombie, skeleton and zombified piglin), nothing for a villager.
+pub fn rider_drop(rider: &str) -> f64 {
+    let short = rider.strip_prefix("minecraft:").unwrap_or(rider);
+    match short {
+        "zombie" | "husk" | "drowned" | "skeleton" | "stray" | "bogged" | "wither_skeleton"
+        | "zombified_piglin" | "piglin" | "piglin_brute" | "zombie_villager" | "parched" => 0.7,
+        "player" | "mannequin" => 0.6,
+        _ => 0.0,
+    }
+}
+
 #[derive(Default)]
 pub struct Passive {
     textures: Textures,
+    /// (rider, mount) pairs of this frame.
+    riders: Vec<(i32, i32)>,
     quads: Vec<MobQuad>,
     mats: Option<Box<[Mat4; MAX_PARTS]>>,
 }
 
 impl Passive {
+    /// Lists who rides what; call once per frame (the list is reused).
+    pub fn collect_riders(&mut self, world: &World) {
+        self.riders.clear();
+        for entity in world.entities.iter() {
+            for &rider in &entity.passengers {
+                self.riders.push((rider, entity.id));
+            }
+        }
+    }
+
+    /// The mount of `rider`, when it has one this frame.
+    pub fn mount_of(&self, rider: i32) -> Option<i32> {
+        self.riders
+            .iter()
+            .find(|(r, _)| *r == rider)
+            .map(|&(_, vehicle)| vehicle)
+    }
+
     pub fn drain_uploads(&mut self) -> std::vec::Drain<'_, (u16, Image)> {
         self.textures.uploads.drain(..)
     }
+}
+
+/// The `body_item` of a worn body item: horse armour 1 (leather) to 6 (copper), or a llama carpet
+/// 8 plus the dye index.
+fn body_item_of(item: &str) -> u8 {
+    const ARMOUR: [&str; 6] = [
+        "leather_horse_armor",
+        "iron_horse_armor",
+        "golden_horse_armor",
+        "diamond_horse_armor",
+        "netherite_horse_armor",
+        "copper_horse_armor",
+    ];
+    const DYES: [&str; 16] = [
+        "white",
+        "orange",
+        "magenta",
+        "light_blue",
+        "yellow",
+        "lime",
+        "pink",
+        "gray",
+        "light_gray",
+        "cyan",
+        "purple",
+        "blue",
+        "brown",
+        "green",
+        "red",
+        "black",
+    ];
+    if let Some(i) = ARMOUR.iter().position(|a| *a == item) {
+        return i as u8 + 1;
+    }
+    item.strip_suffix("_carpet")
+        .and_then(|dye| DYES.iter().position(|d| *d == dye))
+        .map_or(0, |i| i as u8 + 8)
 }
 
 /// What the entity data of `entity` says about its look. The indices are those of the 1.21.11
@@ -253,14 +341,41 @@ pub fn look_of(name: &str, world: &World, entity: &Entity) -> Look {
     let flag = |index: u8| matches!(meta(index), Some(V::Boolean(true)));
     let registry_name = |registry: &str, index: u8| -> Option<&str> {
         let id = match meta(index) {
-            Some(V::CatVariant(id) | V::WolfVariant(id) | V::FrogVariant(id)) => *id,
+            Some(
+                V::CatVariant(id) | V::WolfVariant(id) | V::FrogVariant(id) | V::PigVariant(id),
+            ) => *id,
             _ => return None,
         };
         world.registries.name(registry, id)
     };
     let mut look = Look::default();
+    // Equipment slots 6 (body armour or carpet) and 7 (saddle), as the real client sends them.
+    let worn = |slot: u8| {
+        entity
+            .equipment
+            .get(&slot)
+            .filter(|stack| stack.count > 0 && stack.item_id != 0)
+            .and_then(|stack| world.item_name(stack.item_id).map(|name| (name, stack)))
+    };
+    look.saddled = worn(7).is_some();
+    look.ridden = !entity.passengers.is_empty();
+    if let Some((item, stack)) = worn(6) {
+        let item = item.strip_prefix("minecraft:").unwrap_or(item);
+        look.body_item = body_item_of(item);
+        if let Some(rgb) = stack.added.iter().find_map(|c| match c {
+            mako_protocol::v774::slot::DataComponent::DyedColor(rgb) => {
+                Some(*rgb as u32 & 0xff_ffff)
+            }
+            _ => None,
+        }) {
+            look.body_rgb = rgb;
+        }
+    }
+    look.chested = matches!(short, "llama" | "trader_llama" | "donkey" | "mule") && flag(18);
     match short {
         "cat" => {
+            // A cat whose variant was never sent has the default one: black (measured).
+            look.variant = 1;
             if let Some(name) = registry_name("minecraft:cat_variant", 19) {
                 let short = name.strip_prefix("minecraft:").unwrap_or(name);
                 look.variant = CAT_NAMES.iter().position(|n| *n == short).unwrap_or(0) as u8;
@@ -283,6 +398,7 @@ pub fn look_of(name: &str, world: &World, entity: &Entity) -> Look {
         "fox" => {
             look.variant = u8::from(int(17) == Some(1));
             look.sleeping = byte(18) & 0x20 != 0;
+            look.sitting = byte(18) & 0x01 != 0;
         }
         "bee" => {
             let flags = byte(17);
@@ -294,7 +410,20 @@ pub fn look_of(name: &str, world: &World, entity: &Entity) -> Look {
             look.variant = (v & 0xff).clamp(0, 6) as u8;
             look.marking = ((v >> 8) & 0xff).clamp(0, 4) as u8;
         }
-        "llama" | "trader_llama" => look.variant = int(20).unwrap_or(0).clamp(0, 3) as u8,
+        "llama" | "trader_llama" => {
+            look.variant = int(20).unwrap_or(0).clamp(0, 3) as u8;
+        }
+        "camel" | "camel_husk" => {
+            // Negative last pose change tick: the camel sits (measured with `LastPoseTick`).
+            look.sitting = matches!(meta(19), Some(V::Long(t)) if *t < 0);
+        }
+        // The pumpkin bit is set by default (measured: the default byte is 0x10).
+        "snow_golem" => {
+            look.flag = meta(16).is_none_or(|v| matches!(v, V::Byte(b) if b & 0x10 != 0))
+        }
+        "bat" => look.hanging = byte(16) & 1 != 0,
+        "goat" => look.flag = flag(17),
+        "turtle" => look.flag = flag(17),
         "wolf" => {
             if let Some(name) = registry_name("minecraft:wolf_variant", 22) {
                 let short = name.strip_prefix("minecraft:").unwrap_or(name);
@@ -303,12 +432,72 @@ pub fn look_of(name: &str, world: &World, entity: &Entity) -> Look {
                 look.variant = 3;
             }
             look.tame = byte(17) & 4 != 0;
+            look.sitting = byte(17) & 1 != 0;
             look.angry = matches!(meta(21), Some(V::Long(t)) if *t > 0);
             if look.tame {
                 look.collar = int(20).unwrap_or(14).clamp(0, 15) as i8;
             }
         }
-        "parrot" => look.variant = int(19).unwrap_or(0).clamp(0, 4) as u8,
+        "frog" => {
+            // Measured: the variant ids are 0 cold, 1 temperate (default), 2 warm.
+            look.variant = match registry_name("minecraft:frog_variant", 17) {
+                Some(n) if n.ends_with("cold") => 0,
+                Some(n) if n.ends_with("warm") => 2,
+                Some(_) => 1,
+                None => match meta(17) {
+                    Some(V::FrogVariant(0)) => 0,
+                    Some(V::FrogVariant(2)) => 2,
+                    _ => 1,
+                },
+            };
+        }
+        "axolotl" => look.variant = int(17).unwrap_or(1).clamp(0, 4) as u8,
+        "pufferfish" => look.puff = int(17).unwrap_or(0).clamp(0, 2) as u8,
+        "tropical_fish" => {
+            let v = int(17).unwrap_or(0);
+            look.variant = u8::from(v & 0xff != 0);
+            look.marking = ((v >> 8) & 0xff).clamp(0, 5) as u8;
+            look.body_colour = ((v >> 16) & 0xff).clamp(0, 15) as u8;
+            look.pattern_colour = ((v >> 24) & 0xff).clamp(0, 15) as u8;
+        }
+        "mooshroom" => look.variant = u8::from(int(17).unwrap_or(0) != 0),
+        "panda" => {
+            let main = byte(20);
+            let hidden = byte(21);
+            let recessive = |g: i8| g == 4 || g == 5;
+            look.variant = if recessive(main) && main != hidden {
+                0
+            } else {
+                main.clamp(0, 6) as u8
+            };
+        }
+        "pig" => {
+            // Measured: 18 holds the pig variant id (0 cold, 1 temperate, 2 warm).
+            look.variant = match registry_name("minecraft:pig_variant", 18) {
+                Some(n) if n.ends_with("cold") => 0,
+                Some(n) if n.ends_with("warm") => 2,
+                Some(_) => 1,
+                None => match meta(18) {
+                    Some(V::PigVariant(0)) => 0,
+                    Some(V::PigVariant(2)) => 2,
+                    _ => 1,
+                },
+            };
+        }
+        "copper_golem" => {
+            look.variant = match meta(16) {
+                Some(V::WeatheringCopperGolemState(v)) => (*v).clamp(0, 3) as u8,
+                _ => 0,
+            };
+        }
+        "strider" => look.flag = flag(18),
+        "armadillo" => {
+            look.flag = matches!(meta(17), Some(V::ArmadilloState(1 | 2)));
+        }
+        "parrot" => {
+            look.variant = int(19).unwrap_or(0).clamp(0, 4) as u8;
+            look.sitting = byte(17) & 1 != 0;
+        }
         _ => {}
     }
     look

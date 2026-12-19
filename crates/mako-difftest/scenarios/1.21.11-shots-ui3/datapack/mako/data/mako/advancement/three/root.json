@@ -1,0 +1,24 @@
+{
+ "display": {
+  "icon": {
+   "id": "minecraft:end_stone"
+  },
+  "title": {
+   "text": "Gamma"
+  },
+  "description": {
+   "text": "Third tab"
+  },
+  "frame": "task",
+  "show_toast": false,
+  "announce_to_chat": false,
+  "x": 0,
+  "y": 0,
+  "background": "minecraft:gui/advancements/backgrounds/end"
+ },
+ "criteria": {
+  "x": {
+   "trigger": "minecraft:impossible"
+  }
+ }
+}

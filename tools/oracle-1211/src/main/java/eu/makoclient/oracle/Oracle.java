@@ -211,6 +211,62 @@ public final class Oracle {
 		}
 	}
 
+	/**
+	 * A folder {@code datapack/<name>} next to the scenario files is copied into the world's datapacks folder, found
+	 * with /reload and turned on with /datapack enable, so the real server sends that pack's advancement tree (or
+	 * whatever else the pack holds). Returns true once the pack is active (at once when there is none).
+	 */
+	private boolean datapackReady(Minecraft mc) {
+		if (datapackStage == 3) {
+			return true;
+		}
+		java.nio.file.Path src = java.nio.file.Path.of(System.getProperty("mako.oracle.scenarios", "."), "datapack");
+		if (!Files.isDirectory(src)) {
+			datapackStage = 3;
+			return true;
+		}
+		IntegratedServer server = mc.getSingleplayerServer();
+		datapackTicks++;
+		try {
+			if (datapackStage == 0) {
+				java.nio.file.Path dst = mc.gameDirectory.toPath().resolve("saves").resolve(WORLD).resolve("datapacks");
+				try (java.util.stream.Stream<java.nio.file.Path> walk = Files.walk(src)) {
+					for (java.nio.file.Path from : (Iterable<java.nio.file.Path>) walk::iterator) {
+						java.nio.file.Path to = dst.resolve(src.relativize(from).toString());
+						if (Files.isDirectory(from)) {
+							Files.createDirectories(to);
+						} else {
+							Files.copy(from, to, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+						}
+					}
+				}
+				server.execute(() -> server.getCommands().performPrefixedCommand(server.createCommandSourceStack(), "reload"));
+				datapackStage = 1;
+				datapackTicks = 0;
+			} else if (datapackStage == 1 && datapackTicks > 100) {
+				try (java.util.stream.Stream<java.nio.file.Path> list = Files.list(src)) {
+					for (java.nio.file.Path pack : (Iterable<java.nio.file.Path>) list::iterator) {
+						String name = pack.getFileName().toString();
+						server.execute(() -> server.getCommands().performPrefixedCommand(server.createCommandSourceStack(),
+								"datapack enable \"file/" + name + "\""));
+					}
+				}
+				datapackStage = 2;
+				datapackTicks = 0;
+			} else if (datapackStage == 2 && datapackTicks > 100) {
+				log("datapack installed");
+				datapackStage = 3;
+				return true;
+			}
+		} catch (java.io.IOException e) {
+			throw new IllegalStateException("datapack install failed", e);
+		}
+		return false;
+	}
+
+	private int datapackStage;
+	private int datapackTicks;
+
 	public void beforeTick(Minecraft mc) {
 		if (PackSession.active()) {
 			PackSession.tick(mc);
@@ -224,7 +280,7 @@ public final class Oracle {
 				boot(mc);
 				break;
 			case WAIT_WORLD:
-				if (mc.player != null && mc.level != null && serverPlayer(mc) != null) {
+				if (mc.player != null && mc.level != null && serverPlayer(mc) != null && datapackReady(mc)) {
 					IntegratedServer server = mc.getSingleplayerServer();
 					server.execute(() -> {
 						ServerLevel overworld = server.overworld();
@@ -697,6 +753,9 @@ public final class Oracle {
 			state.put("rain_level", (Float) findMethod(mc.level.getClass(), "getRainLevel", float.class).invoke(mc.level, 1.0F));
 			state.put("thunder_level", (Float) findMethod(mc.level.getClass(), "getThunderLevel", float.class).invoke(mc.level, 1.0F));
 			state.put("day_time", (Long) findMethod(mc.level.getClass(), "getDayTime").invoke(mc.level));
+			// The world age the banner wave and the block animations run on.
+			Object levelData = findMethod(mc.level.getClass(), "getLevelData").invoke(mc.level);
+			state.put("game_time", (Long) findMethod(levelData.getClass(), "getGameTime").invoke(levelData));
 		} catch (ReflectiveOperationException e) {
 			log("no weather levels: " + e);
 		}
@@ -994,6 +1053,9 @@ public final class Oracle {
 			}
 			if (player.containerMenu != player.inventoryMenu) {
 				player.closeContainer();
+			}
+			for (Scenario.MapSpec spec : target.maps) {
+				createMap(world, spec);
 			}
 			player.getInventory().clearContent();
 			player.containerMenu.setCarried(ItemStack.EMPTY);
@@ -1326,6 +1388,17 @@ public final class Oracle {
 		if (spec.damage != null) {
 			stack.setDamageValue(spec.damage);
 		}
+		if (spec.mapId != null) {
+			try {
+				Class<?> idClass = Class.forName("net.minecraft.world.level.saveddata.maps.MapId");
+				Object id = idClass.getConstructor(int.class).newInstance(spec.mapId);
+				@SuppressWarnings({"unchecked", "rawtypes"})
+				net.minecraft.core.component.DataComponentType type = DataComponents.MAP_ID;
+				stack.set(type, id);
+			} catch (ReflectiveOperationException e) {
+				throw new IllegalStateException("cannot set the map id", e);
+			}
+		}
 		if (spec.customName != null) {
 			stack.set(DataComponents.CUSTOM_NAME, Component.literal(spec.customName));
 		}
@@ -1333,6 +1406,46 @@ public final class Oracle {
 			stack.set(DataComponents.UNBREAKABLE, Unit.INSTANCE);
 		}
 		return stack;
+	}
+
+	/** Creates map data with a known picture under the scenario's fixed id (by reflection, no mapping lookups). */
+	private static void createMap(ServerLevel world, Scenario.MapSpec spec) {
+		try {
+			Class<?> dataClass = Class.forName("net.minecraft.world.level.saveddata.maps.MapItemSavedData");
+			Method create = null;
+			for (Method m : dataClass.getMethods()) {
+				if (m.getName().equals("createFresh") && m.getParameterCount() == 6) {
+					create = m;
+				}
+			}
+			if (create == null) {
+				throw new NoSuchMethodException("MapItemSavedData.createFresh");
+			}
+			Object data = create.invoke(null, (double) spec.x, (double) spec.z, (byte) spec.scale,
+					spec.tracking, false, world.dimension());
+			// Locked, so the server does not repaint the map from the world while it is held.
+			data = dataClass.getMethod("locked").invoke(data);
+			byte[] colors = (byte[]) dataClass.getField("colors").get(data);
+			for (int y = 0; y < 128; y++) {
+				for (int x = 0; x < 128; x++) {
+					colors[y * 128 + x] = (byte) (((y / 8) * 16 + x / 8) % 248);
+				}
+			}
+			Class<?> idClass = Class.forName("net.minecraft.world.level.saveddata.maps.MapId");
+			Object id = idClass.getConstructor(int.class).newInstance(spec.id);
+			Method set = null;
+			for (Method m : world.getClass().getMethods()) {
+				if (m.getName().equals("setMapData") && m.getParameterCount() == 2) {
+					set = m;
+				}
+			}
+			if (set == null) {
+				throw new NoSuchMethodException("Level.setMapData");
+			}
+			set.invoke(world, id, data);
+		} catch (ReflectiveOperationException e) {
+			throw new IllegalStateException("cannot create map " + spec.id, e);
+		}
 	}
 
 	private static Item item(String name) {
@@ -2440,6 +2553,9 @@ public final class Oracle {
 			m.put("type", BuiltInRegistries.ENTITY_TYPE.getKey(e.getType()).toString());
 			m.put("pose", e.getPose().name());
 			m.put("meta", entityData(mc, e));
+			m.put("pos", Arrays.asList(e.getX(), e.getY(), e.getZ()));
+			m.put("size", Arrays.asList((double) e.getBbWidth(), (double) e.getBbHeight(), (double) e.getEyeHeight()));
+			m.put("vehicle", e.getVehicle() == null ? null : e.getVehicle().getId());
 			Map<String, Object> t = new LinkedHashMap<>();
 			t.put("on_fire", e.isOnFire());
 			t.put("crouching", e.isCrouching());
@@ -2476,6 +2592,12 @@ public final class Oracle {
 				}
 				t.put("equipment", worn);
 				t.put("equipment_ids", wornIds);
+				Map<String, Object> extra = new LinkedHashMap<>();
+				for (EquipmentSlot slot : new EquipmentSlot[] {EquipmentSlot.BODY, EquipmentSlot.SADDLE}) {
+					ItemStack stack = living.getItemBySlot(slot);
+					extra.put(slot.getName(), stack.isEmpty() ? null : itemId(stack.getItem()) + "*" + stack.getCount());
+				}
+				t.put("equipment_extra", extra);
 				Map<String, Object> swing = new LinkedHashMap<>();
 				swing.put("swinging", living.swinging);
 				swing.put("swing_time", living.swingTime);
@@ -2804,6 +2926,11 @@ public final class Oracle {
 			return;
 		}
 		Screen current = mc.screen;
+		log("ui action on " + (current == null ? "no screen" : current.getClass().getName()));
+		if (current == null && (action.text != null || action.key != null || action.mouse != null)) {
+			log("ui action skipped: no screen is open");
+			return;
+		}
 		if (action.text != null && current != null) {
 			log("ui text " + action.text.length() + " chars on " + current.getClass().getName());
 			try {
@@ -2860,6 +2987,7 @@ public final class Oracle {
 			switch (action.mouse) {
 				case "press" -> current.mouseClicked(event, false);
 				case "release" -> current.mouseReleased(event);
+				case "move" -> moveCursor(mc, x, y);
 				default -> throw new IllegalStateException("unknown mouse action " + action.mouse);
 			}
 			return;

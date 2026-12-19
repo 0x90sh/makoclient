@@ -101,7 +101,7 @@ pub fn shape_of(short_name: &str, properties: &[(Box<str>, Box<str>)]) -> Option
             .find(|(name, _)| name.as_ref() == key)
             .map(|(_, value)| value.as_ref())
     };
-    if short_name.ends_with("shulker_box") {
+    if is_shulker(short_name) {
         let (quads, boxes) = shulker(property("facing").unwrap_or("up"));
         return Some(Shape {
             texture,
@@ -425,6 +425,11 @@ fn chest_part_of(short_name: &str, properties: &[(Box<str>, Box<str>)]) -> Chest
 
 /// The chest block without its lid and latch, `None` for any other block.
 pub fn lidless_shape_of(short_name: &str, properties: &[(Box<str>, Box<str>)]) -> Option<Shape> {
+    if is_shulker(short_name) {
+        let mut shape = shape_of(short_name, properties)?;
+        shape.quads.truncate(shulker_base().len());
+        return Some(shape);
+    }
     if !is_chest(short_name) {
         return None;
     }
@@ -499,18 +504,39 @@ const SHULKER_LID: f32 = 12.0;
 /// two overlap their sides are cut in notches that interlock, so both are
 /// drawn whole.
 fn shulker(facing: &str) -> (Vec<ShapeQuad>, Vec<[[f32; 3]; 2]>) {
-    let mut quads = model_box([0.0, 0.0, 0.0], 0.0, 28.0, 16.0, SHULKER_BASE, 16.0);
-    quads.extend(model_box(
+    let mut quads = shulker_base();
+    quads.extend(shulker_lid_up());
+    let turn = ShulkerTurn(facing);
+    for quad in &mut quads {
+        quad.corners = quad.corners.map(|p| turn.point(p));
+        quad.direction = turn.direction(quad.direction);
+    }
+    (quads, vec![[[0.0; 3], [16.0; 3]]])
+}
+
+fn shulker_base() -> Vec<ShapeQuad> {
+    model_box([0.0, 0.0, 0.0], 0.0, 28.0, 16.0, SHULKER_BASE, 16.0)
+}
+
+/// The lid with the box facing up; the lid sits on the base from 4 to 16.
+fn shulker_lid_up() -> Vec<ShapeQuad> {
+    model_box(
         [0.0, 16.0 - SHULKER_LID, 0.0],
         0.0,
         0.0,
         16.0,
         SHULKER_LID,
         16.0,
-    ));
-    let turn_up = |p: [f32; 3]| -> [f32; 3] {
+    )
+}
+
+/// Turns a shulker box built facing up to its `facing`.
+struct ShulkerTurn<'a>(&'a str);
+
+impl ShulkerTurn<'_> {
+    fn point(&self, p: [f32; 3]) -> [f32; 3] {
         let (x, y, z) = (p[0] - 8.0, p[1] - 8.0, p[2] - 8.0);
-        let (x, y, z) = match facing {
+        let (x, y, z) = match self.0 {
             "down" => (x, -y, -z),
             "north" => (x, z, -y),
             "south" => (x, -z, y),
@@ -519,9 +545,10 @@ fn shulker(facing: &str) -> (Vec<ShapeQuad>, Vec<[[f32; 3]; 2]>) {
             _ => (x, y, z),
         };
         [x + 8.0, y + 8.0, z + 8.0]
-    };
-    let turn_dir = |d: u8| -> u8 {
-        match (facing, d) {
+    }
+
+    fn direction(&self, d: u8) -> u8 {
+        match (self.0, d) {
             ("down", UP) => DOWN,
             ("down", DOWN) => UP,
             ("down", NORTH) => SOUTH,
@@ -544,12 +571,66 @@ fn shulker(facing: &str) -> (Vec<ShapeQuad>, Vec<[[f32; 3]; 2]>) {
             ("west", WEST) => DOWN,
             _ => d,
         }
-    };
-    for quad in &mut quads {
-        quad.corners = quad.corners.map(turn_up);
-        quad.direction = turn_dir(quad.direction);
     }
-    (quads, vec![[[0.0; 3], [16.0; 3]]])
+}
+
+/// How far a fully open shulker lid has risen, in sixteenths of a block, and how far it has
+/// turned about the box's axis, in degrees (see the checklist row: measured on real frames).
+pub const SHULKER_RISE: f32 = 8.0;
+pub const SHULKER_SPIN: f32 = 270.0;
+
+/// The lid of a shulker box block, kept apart so the game can raise and spin it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ShulkerLid {
+    /// The jar texture (a tile name without `.png`).
+    pub texture: String,
+    quads: Vec<ShapeQuad>,
+    facing: Box<str>,
+}
+
+pub fn is_shulker(short_name: &str) -> bool {
+    short_name.ends_with("shulker_box")
+}
+
+/// The lid of a shulker box block, `None` for any other block.
+pub fn shulker_lid_of(short_name: &str, properties: &[(Box<str>, Box<str>)]) -> Option<ShulkerLid> {
+    if !is_shulker(short_name) {
+        return None;
+    }
+    let facing = properties
+        .iter()
+        .find(|(name, _)| name.as_ref() == "facing")
+        .map_or("up", |(_, value)| value.as_ref());
+    Some(ShulkerLid {
+        texture: texture_of(short_name)?,
+        quads: shulker_lid_up(),
+        facing: facing.into(),
+    })
+}
+
+/// Writes the lid's quads raised and turned by `progress` (0 shut, 1 open) into `out`.
+pub fn shulker_lid_quads_into(out: &mut Vec<ShapeQuad>, lid: &ShulkerLid, progress: f32) {
+    let angle = (SHULKER_SPIN * progress).to_radians();
+    let (sin, cos) = angle.sin_cos();
+    let rise = SHULKER_RISE * progress;
+    let turn = ShulkerTurn(&lid.facing);
+    out.clear();
+    out.extend(lid.quads.iter().map(|quad| {
+        let corners = quad.corners.map(|p| {
+            let (x, z) = (p[0] - 8.0, p[2] - 8.0);
+            let spun = [
+                8.0 + x * cos - z * sin,
+                p[1] + rise,
+                8.0 + x * sin + z * cos,
+            ];
+            turn.point(spun)
+        });
+        ShapeQuad {
+            corners,
+            uvs: quad.uvs,
+            direction: turn.direction(quad.direction),
+        }
+    }));
 }
 
 /// The woods that have a sign.
@@ -941,12 +1022,45 @@ const WALL_BANNER_Z: f32 = 1.0;
 /// from 0,0 to 42,41 of the texture). Banners are drawn by the entity pass, not baked into
 /// terrain, because their texture is made per banner.
 pub fn banner_quads(wall: bool, properties: &[(Box<str>, Box<str>)]) -> Vec<ShapeQuad> {
+    banner_quads_waving(wall, properties, 0.0)
+}
+
+/// How far a banner flag swings, as a fraction of a half turn, for a banner at block `at` at
+/// game time `ticks` (whole ticks plus the part of the current one): it rests at -0.0125 and
+/// swings 0.01 either side, once every 100 ticks, each banner a different part of the way
+/// through by `7x + 9y + 13z`. Fitted to real frames of four banners over 120 ticks: the
+/// flag's lean followed it to 0.1 to 0.2 px against a 3 to 6 px swing.
+pub fn banner_wave(at: [i32; 3], ticks: f64) -> f32 {
+    let skew = i64::from(at[0]) * 7 + i64::from(at[1]) * 9 + i64::from(at[2]) * 13;
+    let whole = ticks.floor();
+    let phase = (((skew + whole as i64).rem_euclid(100)) as f64 + (ticks - whole)) / 100.0;
+    (-0.0125 + 0.01 * (std::f64::consts::TAU * phase).cos()) as f32
+}
+
+/// [`banner_quads`] with the flag leaning by `wave` (see [`banner_wave`]) about its top edge,
+/// toward the banner's front when negative.
+pub fn banner_quads_waving(
+    wall: bool,
+    properties: &[(Box<str>, Box<str>)],
+    wave: f32,
+) -> Vec<ShapeQuad> {
     let mut quads = Vec::new();
     if !wall {
         quads.extend(entity_box([-1.0, 0.0, -1.0], 44.0, 0.0, 2.0, 42.0, 2.0));
     }
     quads.extend(entity_box([-10.0, 42.0, -1.0], 0.0, 42.0, 20.0, 2.0, 2.0));
+    let flag = quads.len();
     quads.extend(entity_box([-10.0, 4.0, 1.0], 0.0, 0.0, 20.0, 40.0, 1.0));
+    if wave != 0.0 {
+        let (sin, cos) = (wave * std::f32::consts::PI).sin_cos();
+        for quad in &mut quads[flag..] {
+            for corner in &mut quad.corners {
+                let down = corner[1] - 44.0;
+                corner[1] = 44.0 + down * cos - (corner[2] - 1.0) * sin;
+                corner[2] = 1.0 + (corner[2] - 1.0) * cos + down * sin;
+            }
+        }
+    }
     if wall {
         let facing = properties
             .iter()
@@ -1493,6 +1607,62 @@ mod tests {
                 assert!((0.0..=64.0).contains(&uv[0]) && (0.0..=64.0).contains(&uv[1]));
             }
         }
+    }
+
+    #[test]
+    fn a_shut_shulker_lid_is_the_lid_of_the_closed_box_and_an_open_one_rises_and_spins() {
+        let props: Vec<(Box<str>, Box<str>)> = vec![("facing".into(), "up".into())];
+        let closed = shape_of("shulker_box", &props).unwrap();
+        let lid = shulker_lid_of("shulker_box", &props).unwrap();
+        let mut quads = Vec::new();
+        shulker_lid_quads_into(&mut quads, &lid, 0.0);
+        let base = shulker_base().len();
+        assert_eq!(quads.len(), closed.quads.len() - base);
+        for (a, b) in quads.iter().zip(&closed.quads[base..]) {
+            for (p, q) in a.corners.iter().zip(&b.corners) {
+                assert!((0..3).all(|i| (p[i] - q[i]).abs() < 1e-4));
+            }
+        }
+        // Fully open: 8 sixteenths higher, and turned three quarters round, so the lid's corner
+        // that began at the north west is at the south west.
+        shulker_lid_quads_into(&mut quads, &lid, 1.0);
+        let top = quads
+            .iter()
+            .flat_map(|q| q.corners)
+            .map(|c| c[1])
+            .fold(0.0, f32::max);
+        assert!((top - 24.0).abs() < 1e-3);
+        // The body without its lid is the base alone.
+        let lidless = lidless_shape_of("shulker_box", &props).unwrap();
+        assert_eq!(lidless.quads.len(), base);
+        assert!(shulker_lid_of("stone", &props).is_none());
+    }
+
+    #[test]
+    fn a_banner_flag_waves_once_every_hundred_ticks_and_differs_by_position() {
+        let at = [3, 70, -5];
+        assert!((banner_wave(at, 0.0) - banner_wave(at, 100.0)).abs() < 1e-6);
+        assert!((banner_wave(at, 10.5) - banner_wave(at, 110.5)).abs() < 1e-6);
+        let waves: Vec<f32> = (0..100).map(|t| banner_wave(at, f64::from(t))).collect();
+        let (lo, hi) = waves
+            .iter()
+            .fold((1.0f32, -1.0f32), |(lo, hi), &w| (lo.min(w), hi.max(w)));
+        assert!((hi - -0.0025).abs() < 1e-3 && (lo - -0.0225).abs() < 1e-3);
+        assert!(banner_wave([0, 0, 0], 0.0) != banner_wave([1, 0, 0], 0.0));
+        // The flag leans about its top edge: the top stays, the bottom moves.
+        let props: Vec<(Box<str>, Box<str>)> = vec![("rotation".into(), "0".into())];
+        let still = banner_quads(false, &props);
+        let leaning = banner_quads_waving(false, &props, -0.0225);
+        let n = still.len();
+        let (a, b) = (&still[n - 6..], &leaning[n - 6..]);
+        let lowest = |q: &[ShapeQuad]| {
+            q.iter()
+                .flat_map(|q| q.corners)
+                .min_by(|x, y| x[1].total_cmp(&y[1]))
+                .unwrap()
+        };
+        assert!((lowest(a)[2] - lowest(b)[2]).abs() > 0.01);
+        assert_eq!(still[..n - 6], leaning[..n - 6]);
     }
 
     #[test]
