@@ -146,10 +146,12 @@ pub enum Background {
     MapPreview,
     /// The loom's pattern thumbnails and the banner preview: 17 flags of 20 x 40 side by side.
     LoomFlags,
+    /// The armor stand the smithing table shows, drawn by `v774_gui_stand`.
+    SmithingStand,
 }
 
 /// Background textures with the part of each that is used (they are 256x256 or 512x256 in the jar).
-const BACKGROUNDS: [(&str, u32, u32); 58] = [
+const BACKGROUNDS: [(&str, u32, u32); 59] = [
     ("container/generic_54", 176, 222),
     ("container/shulker_box", 176, 166),
     ("container/dispenser", 176, 166),
@@ -208,6 +210,7 @@ const BACKGROUNDS: [(&str, u32, u32); 58] = [
     ("font/ascii_sga", 128, 128),
     ("dynamic/map_preview", 128, 128),
     ("dynamic/loom_flags", 340, 40),
+    ("dynamic/smithing_stand", 224, 320),
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -260,6 +263,10 @@ pub enum Sprite {
     BookFilterOnHighlighted,
     BookFilterOff,
     BookFilterOffHighlighted,
+    FurnaceFilterOn,
+    FurnaceFilterOnHighlighted,
+    FurnaceFilterOff,
+    FurnaceFilterOffHighlighted,
     BookForward,
     BookForwardHighlighted,
     BookBackward,
@@ -271,6 +278,9 @@ pub enum Sprite {
     VillagerScroller,
     VillagerScrollerDisabled,
     EmptyHelmet,
+    EmptyBanner,
+    EmptyDye,
+    EmptyBannerPattern,
     EmptyChestplate,
     EmptyLeggings,
     EmptyBoots,
@@ -348,7 +358,7 @@ pub enum Sprite {
     LoomError,
 }
 
-const SPRITES: [(&str, u32, u32); 134] = [
+const SPRITES: [(&str, u32, u32); 141] = [
     ("container/furnace/lit_progress", 14, 14),
     ("container/furnace/burn_progress", 24, 16),
     ("container/blast_furnace/lit_progress", 14, 14),
@@ -405,6 +415,10 @@ const SPRITES: [(&str, u32, u32); 134] = [
     ("recipe_book/filter_enabled_highlighted", 26, 16),
     ("recipe_book/filter_disabled", 26, 16),
     ("recipe_book/filter_disabled_highlighted", 26, 16),
+    ("recipe_book/furnace_filter_enabled", 26, 16),
+    ("recipe_book/furnace_filter_enabled_highlighted", 26, 16),
+    ("recipe_book/furnace_filter_disabled", 26, 16),
+    ("recipe_book/furnace_filter_disabled_highlighted", 26, 16),
     ("recipe_book/page_forward", 12, 17),
     ("recipe_book/page_forward_highlighted", 12, 17),
     ("recipe_book/page_backward", 12, 17),
@@ -416,6 +430,9 @@ const SPRITES: [(&str, u32, u32); 134] = [
     ("container/villager/scroller", 6, 27),
     ("container/villager/scroller_disabled", 6, 27),
     ("container/slot/helmet", 16, 16),
+    ("container/slot/banner", 16, 16),
+    ("container/slot/dye", 16, 16),
+    ("container/slot/banner_pattern", 16, 16),
     ("container/slot/chestplate", 16, 16),
     ("container/slot/leggings", 16, 16),
     ("container/slot/boots", 16, 16),
@@ -1069,6 +1086,8 @@ pub struct ContainerScreen {
     stonecutter_row: usize,
     /// The patterns the loom offers for its banner, dye and pattern item (banner pattern
     /// registry ids), the first visible row, and what the list was made from.
+    /// The recipe book of a smelting screen is open: the window sits right of the panel.
+    book_open: bool,
     loom_list: Vec<i32>,
     loom_row: usize,
     loom_key: Option<(i32, usize, i32, i32)>,
@@ -1201,6 +1220,7 @@ impl ContainerScreen {
             stonecutter_input: None,
             stonecutter_list: Vec::new(),
             stonecutter_row: 0,
+            book_open: false,
             loom_list: Vec::new(),
             loom_row: 0,
             loom_key: None,
@@ -1582,6 +1602,37 @@ impl ContainerScreen {
         self.loom_list.get(index).copied()
     }
 
+    /// The recipe book screen of an open furnace, blast furnace or smoker.
+    pub fn book_screen(&self) -> Option<crate::v774_recipe_book::Screen> {
+        use crate::v774_recipe_book::Screen;
+        match self.open?.1 {
+            MenuKind::Furnace => Some(Screen::Furnace),
+            MenuKind::BlastFurnace => Some(Screen::BlastFurnace),
+            MenuKind::Smoker => Some(Screen::Smoker),
+            _ => None,
+        }
+    }
+
+    /// Tells the window whether the recipe book beside it is open.
+    pub fn set_book_open(&mut self, open: bool) {
+        self.book_open = open;
+    }
+
+    /// The screen size the window lays itself out in: narrower than the real one while the
+    /// recipe book is open, which pushes the window right.
+    fn layout_size(&self, size: (f32, f32)) -> (f32, f32) {
+        if self.book_open && self.book_screen().is_some() {
+            (crate::v774_hud::layout_width(size.0, true), size.1)
+        } else {
+            size
+        }
+    }
+
+    /// Whether the open menu is a smithing table.
+    pub fn is_smithing(&self) -> bool {
+        matches!(self.open, Some((_, MenuKind::Smithing)))
+    }
+
     /// Whether the open menu is a loom.
     pub fn is_loom(&self) -> bool {
         matches!(self.open, Some((_, MenuKind::Loom)))
@@ -1712,7 +1763,7 @@ impl ContainerScreen {
         let Some((kind, frame)) = self.frame() else {
             return;
         };
-        let size = ui.size();
+        let size = self.layout_size(ui.size());
         self.mouse = mouse;
         self.size = size;
         let (left, top) = origin(&frame, size);
@@ -1896,8 +1947,8 @@ impl ContainerScreen {
                     MenuKind::Smoker => (Sprite::SmokerLit, Sprite::SmokerBurn),
                     _ => (Sprite::FurnaceLit, Sprite::FurnaceBurn),
                 };
-                // The recipe book button the real furnace screens carry; the smelting
-                // recipe book panel behind it is not drawn.
+                // The recipe book button the real furnace screens carry; the book panel is
+                // drawn by the recipe book itself.
                 sprite(ui, Sprite::BookButton, 20.0, 34.0);
                 let (flame, arrow) = furnace_progress(
                     Self::property(inventory, 0),
@@ -2039,8 +2090,29 @@ impl ContainerScreen {
                 if has(0) && has(1) && has(2) && !has(3) {
                     sprite(ui, Sprite::SmithingError, 65.0, 46.0);
                 }
+                // The stand wearing the result, as `v774_gui_stand` draws it.
+                if let Some(src) = textures.sheet(Background::SmithingStand) {
+                    ui.sprite(
+                        left + 112.0,
+                        top + 8.0,
+                        crate::v774_gui_stand::WIDTH as f32,
+                        crate::v774_gui_stand::HEIGHT as f32,
+                        src,
+                        rgb(WHITE),
+                    );
+                }
             }
             MenuKind::Loom => {
+                // The empty slots show what goes in them.
+                for (menu, ghost, x, y) in [
+                    (0, Sprite::EmptyBanner, 13.0, 26.0),
+                    (1, Sprite::EmptyDye, 33.0, 26.0),
+                    (2, Sprite::EmptyBannerPattern, 23.0, 45.0),
+                ] {
+                    if !has(menu) {
+                        sprite(ui, ghost, x, y);
+                    }
+                }
                 // No pattern is chosen until the server says so (it sends -1 at the start).
                 let selected = inventory
                     .open_container
@@ -2441,6 +2513,7 @@ impl ContainerScreen {
             return out;
         };
         self.mouse = point;
+        let size = self.layout_size(size);
         self.size = size;
         let (left, top) = origin(&frame, size);
         let local = (point.0 - left, point.1 - top);
@@ -2637,6 +2710,7 @@ impl ContainerScreen {
 
     pub fn drag(&mut self, point: (f32, f32), size: (f32, f32)) {
         self.mouse = point;
+        let size = self.layout_size(size);
         self.size = size;
         if !self.scrolling {
             return;

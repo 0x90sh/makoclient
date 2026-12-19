@@ -302,9 +302,17 @@ impl ServerUi {
         }
     }
 
-    pub fn resolve_tab_faces(&mut self, slot_of: impl FnMut(&str) -> Option<u16>) {
+    pub fn tab_open(&self) -> bool {
+        self.tab_down
+    }
+
+    pub fn resolve_tab_faces(
+        &mut self,
+        slot_of: impl FnMut(&str) -> Option<u16>,
+        own: Option<(u128, Option<u16>)>,
+    ) {
         if self.tab_down {
-            self.tab.resolve_faces(slot_of);
+            self.tab.resolve_faces(slot_of, own);
         }
     }
 

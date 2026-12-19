@@ -588,6 +588,19 @@ pub fn map_lines(slot: &Slot, data: Option<(i8, bool)>, lang: &Lang, out: &mut V
     };
     let text =
         |key: &str, fallback: &str| lang.get(key).cloned().unwrap_or_else(|| fallback.into());
+    let Some((scale, locked)) = data else {
+        // Without its data the map is just "Unknown Map" (real frame: an unlocked map the
+        // server never sent).
+        out.insert(
+            1.min(out.len()),
+            TooltipLine {
+                text: text("filled_map.unknown", "Unknown Map"),
+                color: GRAY,
+                italic: false,
+            },
+        );
+        return;
+    };
     out.insert(
         1.min(out.len()),
         TooltipLine {
@@ -596,9 +609,6 @@ pub fn map_lines(slot: &Slot, data: Option<(i8, bool)>, lang: &Lang, out: &mut V
             italic: false,
         },
     );
-    let Some((scale, locked)) = data else {
-        return;
-    };
     if locked {
         out.insert(
             2.min(out.len()),
@@ -1303,6 +1313,9 @@ mod tests {
         map_lines(&slot, Some((0, true)), &lang, &mut out);
         let texts: Vec<&str> = out.iter().map(|l| l.text.as_str()).collect();
         assert_eq!(texts, ["Map", "Id #100", "Locked"]);
+        let mut unknown = vec![out[0].clone()];
+        map_lines(&slot, None, &lang, &mut unknown);
+        assert_eq!(unknown[1].text, "Unknown Map");
         let mut bare = vec![out[0].clone()];
         map_lines(&Slot::default(), None, &lang, &mut bare);
         assert_eq!(bare.len(), 1);

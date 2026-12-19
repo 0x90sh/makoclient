@@ -746,6 +746,7 @@ public final class Oracle {
 			entry.put("color", effect.getEffect().value().getColor());
 			entry.put("icon", effect.showIcon());
 			entry.put("ambient", effect.isAmbient());
+			entry.put("particles", effect.isVisible());
 		}
 		state.put("effects", effects);
 		try {
@@ -1424,7 +1425,9 @@ public final class Oracle {
 			Object data = create.invoke(null, (double) spec.x, (double) spec.z, (byte) spec.scale,
 					spec.tracking, false, world.dimension());
 			// Locked, so the server does not repaint the map from the world while it is held.
-			data = dataClass.getMethod("locked").invoke(data);
+			if (!spec.unlocked) {
+				data = dataClass.getMethod("locked").invoke(data);
+			}
 			byte[] colors = (byte[]) dataClass.getField("colors").get(data);
 			for (int y = 0; y < 128; y++) {
 				for (int x = 0; x < 128; x++) {
@@ -2994,6 +2997,28 @@ public final class Oracle {
 				KeyMapping.click(mapping.getDefaultKey());
 			} catch (ReflectiveOperationException e) {
 				throw new IllegalStateException("no advancements key", e);
+			}
+			return;
+		}
+		if ("debug".equals(action.open)) {
+			// F3 through the real keyboard handler: take its GLFW key callback, call it, put it back.
+			try {
+				Object window = mc.getWindow();
+				long handle;
+				try {
+					handle = (Long) window.getClass().getMethod("handle").invoke(window);
+				} catch (NoSuchMethodException e) {
+					handle = (Long) window.getClass().getMethod("getWindow").invoke(window);
+				}
+				org.lwjgl.glfw.GLFWKeyCallback previous = org.lwjgl.glfw.GLFW.glfwSetKeyCallback(handle, null);
+				if (previous == null) {
+					throw new IllegalStateException("no key callback");
+				}
+				previous.invoke(handle, 292, 0, org.lwjgl.glfw.GLFW.GLFW_PRESS, 0);
+				previous.invoke(handle, 292, 0, org.lwjgl.glfw.GLFW.GLFW_RELEASE, 0);
+				org.lwjgl.glfw.GLFW.glfwSetKeyCallback(handle, previous);
+			} catch (ReflectiveOperationException e) {
+				throw new IllegalStateException("cannot press F3", e);
 			}
 			return;
 		}

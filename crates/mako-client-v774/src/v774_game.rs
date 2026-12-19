@@ -87,9 +87,9 @@ use crate::v774_worlds::{WorldAction, WorldScreen};
 const TRIDENT_RETURN_SOUND: &str = "item.trident.return";
 const TRIDENT_RETURN_VOLUME: f32 = 10.0;
 
-/// The id of the offline player `Player919` the oracle client plays as: the player a build
+/// The id of the offline player `MakoOracle` (the oracle runs with `--username MakoOracle`) the oracle client plays as: the player a build
 /// without a session is drawn as, so its default skin is the real one's.
-const DEV_PLAYER_UUID: u128 = 0xfd31ce153baa35238ee4307bb606ee39;
+const DEV_PLAYER_UUID: u128 = 0xe6fe4328f87735aa9a4415294b77b1e6;
 
 mod banners;
 mod dirty;
@@ -311,6 +311,57 @@ fn fake_loom_result(world: &mut World, containers: &ContainerScreen) {
     }
 }
 
+/// Keeps the smithing table's armor stand picture current: it wears what the result slot
+/// holds and is redrawn only when that item changes.
+fn refresh_smithing_stand(
+    world: &World,
+    textures: &ContainerTextures,
+    shown: &mut i32,
+    renderer: &Renderer,
+) {
+    let result = world
+        .inventory
+        .menu_slot(3)
+        .filter(|stack| !stack.is_empty())
+        .map_or(-1, |stack| stack.item_id);
+    if *shown == result {
+        return;
+    }
+    *shown = result;
+    let Ok(dir) = MinecraftDir::locate() else {
+        return;
+    };
+    let Ok(mut jar) = dir.version(VERSION_ID) else {
+        return;
+    };
+    let mut load = |path: &str| {
+        jar.read(path)
+            .ok()
+            .and_then(|bytes| mako_assets::decode_png(&bytes).ok())
+    };
+    let Some(wood) = load("assets/minecraft/textures/entity/armorstand/wood.png") else {
+        return;
+    };
+    let armour = (result >= 0)
+        .then(|| world.item_name(result))
+        .flatten()
+        .and_then(crate::v774_gui_stand::armour_of)
+        .and_then(|(piece, _, path)| load(&path).map(|texture| (piece, texture)));
+    let worn: Vec<_> = armour
+        .iter()
+        .map(|(piece, texture)| crate::v774_gui_stand::Worn {
+            piece: *piece,
+            texture,
+        })
+        .collect();
+    let picture = crate::v774_gui_stand::render(&wood, &worn);
+    textures.write_dynamic(
+        renderer,
+        crate::v774_containers::Background::SmithingStand,
+        &picture,
+    );
+}
+
 /// Keeps the loom's flags in the GUI atlas current: its visible patterns on a gray banner and
 /// the banner in the result slot, redrawn only when one of them changed.
 fn refresh_loom_flags(
@@ -410,6 +461,33 @@ fn refresh_loom_flags(
     );
 }
 
+/// The icon of a banner item: its flag from the base colour in the item name and the
+/// `pattern:dye` layers the icon key carries.
+fn banner_item_icon(
+    banners: &mut banners::Banners,
+    item: &str,
+    layers: &str,
+    read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
+) -> Option<mako_assets::Image> {
+    let base = item
+        .strip_prefix("minecraft:")
+        .and_then(|name| name.strip_suffix("_banner"))
+        .and_then(|colour| {
+            mako_render::v774::block_entities::DYE_NAMES
+                .iter()
+                .position(|dye| *dye == colour)
+        })?;
+    let layers: Vec<(&str, usize)> = layers
+        .split(',')
+        .filter_map(|layer| {
+            let (pattern, dye) = layer.rsplit_once(':')?;
+            Some((pattern, dye.parse().ok()?))
+        })
+        .collect();
+    let flag = banners.flag_image(base, &layers, read)?;
+    Some(crate::v774_icons::banner_icon(&flag))
+}
+
 struct Gfx {
     window: Arc<Window>,
     renderer: Renderer,
@@ -440,6 +518,8 @@ pub struct Game {
     loading: LoadingScreen,
     /// The dimension the server last put the player in, for the loading screen's backdrop.
     dimension_name: String,
+    /// The processor line of the debug screen, read once.
+    cpu_line: Option<String>,
     /// The current dimension type's `ultrawarm` flag (lava push), given to the player on join.
     ultrawarm: bool,
     hud_hidden: bool,
@@ -496,12 +576,16 @@ pub struct Game {
     tag_style: mako_render::LabelStyle,
     sign_text: SignTexts,
     banners: banners::Banners,
+    /// Its own flag compositor for banner item icons (the loom refresh holds `banners`).
+    icon_banners: banners::Banners,
     maps: maps::MapStore,
     map_draw: maps::MapDraw,
     /// The map and revision the cartography table's picture shows.
     map_preview: Option<(i32, u32)>,
     /// What the loom's flags in the GUI atlas show (a hash of the patterns and the result).
     loom_flags: u64,
+    /// The result item the smithing table's stand picture shows (-1 for none, -2 for unset).
+    stand_shown: i32,
     lids: lids::Lids,
     signs: signs::Signs,
     sign_dirty: Vec<[i32; 3]>,
@@ -547,6 +631,8 @@ pub struct Game {
     shot_sneak: bool,
     #[cfg(feature = "dev")]
     shot_forward: bool,
+    #[cfg(feature = "dev")]
+    shot_strafe: [bool; 3],
     /// True once the measured world has loaded and the clock was restarted.
     stats_live: bool,
 }
@@ -668,6 +754,7 @@ impl Game {
             pause,
             loading: LoadingScreen::default(),
             dimension_name: String::new(),
+            cpu_line: v774_debug::read_cpu(),
             ultrawarm: false,
             hud_hidden: false,
             fov_scale: 1.0,
@@ -723,10 +810,12 @@ impl Game {
             tag_style,
             sign_text: SignTexts::default(),
             banners: banners::Banners::default(),
+            icon_banners: banners::Banners::default(),
             maps: maps::MapStore::default(),
             map_draw: maps::MapDraw::default(),
             map_preview: None,
             loom_flags: u64::MAX,
+            stand_shown: -2,
             lids: lids::Lids::default(),
             signs: signs::Signs::default(),
             sign_dirty: Vec::new(),
@@ -757,6 +846,8 @@ impl Game {
             shot_sneak: false,
             #[cfg(feature = "dev")]
             shot_forward: false,
+            #[cfg(feature = "dev")]
+            shot_strafe: [false; 3],
             stats_live: false,
             shell: false,
             exit: None,
@@ -882,6 +973,15 @@ pub fn load_assets_with(
         } else {
             log::warn!("missing projectile texture {path}");
         }
+    }
+    if let Some(image) = jar.entity_texture(
+        "assets/minecraft/textures/entity/enderdragon/dragon.png",
+        256,
+        256,
+    ) {
+        entity_textures.push((entities::dragon_slot(), [256, 256], image.rgba));
+    } else {
+        log::warn!("missing dragon texture; dragon heads are not drawn");
     }
     if let Some(image) = jar.glint_texture_v774() {
         let size = mako_render::v774::GLINT_TEX_SIZE;
@@ -1433,6 +1533,30 @@ impl Game {
         let logical = (self.cursor.0 / scale, self.cursor.1 / scale);
         let size = (width as f32 / scale, height as f32 / scale);
         if self.containers.is_open(&self.world.inventory) {
+            if button == 0
+                && let Some(screen) = self.containers.book_screen()
+            {
+                let container_id = self
+                    .world
+                    .inventory
+                    .open_container
+                    .as_ref()
+                    .map_or(0, |open| open.id);
+                let ctx = crate::v774_recipe_book::Ctx {
+                    inventory: &self.world.inventory,
+                    lookups: &self.world.registries,
+                    items: &self.assets.items,
+                    language: self.chat.lang(),
+                };
+                let pressed =
+                    self.recipe_book
+                        .press(logical, size, screen, container_id, self.shift, &ctx);
+                self.send_book_packets();
+                self.containers.set_book_open(self.recipe_book.is_open());
+                if pressed == Press::Handled {
+                    return;
+                }
+            }
             let player = self.container_player();
             let packets = self.containers.press(
                 &mut self.world.inventory,
@@ -1834,6 +1958,7 @@ impl Game {
         self.map_draw.clear();
         self.map_preview = None;
         self.loom_flags = u64::MAX;
+        self.stand_shown = -2;
         self.lids.clear();
         self.signs.clear();
         self.skulls.clear();
@@ -2070,7 +2195,14 @@ impl Game {
                     .open(&self.world.inventory, self.chat.lang());
                 if handled || table_open(&self.world.inventory) {
                     self.inventory_open = true;
-                    self.recipe_book.screen_opened();
+                    let book = self.containers.book_screen().unwrap_or(
+                        if table_open(&self.world.inventory) {
+                            Screen::Table
+                        } else {
+                            Screen::Inventory
+                        },
+                    );
+                    self.recipe_book.screen_opened(book);
                     self.creative = None;
                     self.set_grab(false);
                 }
@@ -2735,11 +2867,22 @@ impl Game {
 
     fn step_player(&mut self, dt: f32) {
         self.hurt_view.advance(dt);
-        let input = if self.playing() {
+        #[cfg_attr(not(feature = "dev"), allow(unused_mut))]
+        let mut input = if self.playing() {
             self.controls.input()
         } else {
             Input::default()
         };
+        // The shot harness steers a boat or a mount with the `W`, `S`, `A`, `D` of a step.
+        #[cfg(feature = "dev")]
+        if self.local.vehicle_id().is_some()
+            && (self.shot_forward || self.shot_strafe.contains(&true))
+        {
+            input.forward |= self.shot_forward;
+            input.backward |= self.shot_strafe[0];
+            input.left |= self.shot_strafe[1];
+            input.right |= self.shot_strafe[2];
+        }
         self.local.gather_pushers(&self.world, &self.player.name);
         let raining = self.local.holds_riptide() && self.rain_on_player();
         self.local.set_in_rain(raining);
@@ -2760,6 +2903,32 @@ impl Game {
                 &self.assets.registry,
                 &mut self.sounds,
                 &mut self.chime,
+            );
+        }
+        // The rower's boat turns its paddles at once, as the real client sets its own boat's
+        // paddle flags (entity data 11 and 12) without waiting for the server.
+        let paddles = self.outgoing.iter().find_map(|packet| match packet {
+            Outgoing::SteerBoat(steer) => Some([steer.left_paddle, steer.right_paddle]),
+            _ => None,
+        });
+        if let Some(paddles) = paddles
+            && let Some((id, _, _)) = self.local.controlled_vehicle()
+        {
+            use mako_protocol::v774::metadata::{EntityDataEntry, EntityDataValue};
+            self.world.entities.apply_metadata(
+                &mako_protocol::v774::metadata::clientbound::SetEntityData {
+                    entity_id: id,
+                    entries: vec![
+                        EntityDataEntry {
+                            index: 11,
+                            value: EntityDataValue::Boolean(paddles[0]),
+                        },
+                        EntityDataEntry {
+                            index: 12,
+                            value: EntityDataValue::Boolean(paddles[1]),
+                        },
+                    ],
+                },
             );
         }
         let broken =
@@ -3154,7 +3323,35 @@ impl Game {
                 .session
                 .as_ref()
                 .and_then(|session| parse_uuid(&session.uuid))
-                .unwrap_or(DEV_PLAYER_UUID);
+                .unwrap_or({
+                    #[cfg(feature = "dev")]
+                    {
+                        // The oracle's player wears the default skin of its offline uuid.
+                        if self.shots.is_some() {
+                            crate::v774_shots::offline_uuid(&self.player.name)
+                        } else {
+                            DEV_PLAYER_UUID
+                        }
+                    }
+                    #[cfg(not(feature = "dev"))]
+                    DEV_PLAYER_UUID
+                });
+            let boat_yaw = self
+                .local
+                .controlled_vehicle()
+                .filter(|_| {
+                    self.world
+                        .entities
+                        .get(self.local.vehicle_id().unwrap_or(0))
+                        .is_some_and(|e| {
+                            self.world
+                                .registries
+                                .entity_type_name(e.kind)
+                                .is_some_and(|n| n.ends_with("boat") || n.ends_with("raft"))
+                        })
+                })
+                .map(|v| v.2);
+            self.entities.set_own_ride_yaw(boat_yaw);
             self.entities.set_own(
                 third_person
                     .then(|| Self::own_view(&self.local, &self.world, own_uuid, &self.empty_slot)),
@@ -3175,7 +3372,17 @@ impl Game {
                 f64::from(self.render_distance) * 16.0 + 16.0,
                 &mut |name| {
                     let dir = MinecraftDir::locate().ok()?;
-                    dir.version(VERSION_ID).ok()?.held_item_v774(name)
+                    let mut jar = dir.version(VERSION_ID).ok()?;
+                    // `model:block/hopper` is a block model an entity carries, not an item.
+                    if let Some(model) = name.strip_prefix("model:") {
+                        jar.held_model_v774(model)
+                    } else if let Some(state) = name.strip_prefix("state:") {
+                        // A cart's own block, by state id: its model file is `block/<name>`.
+                        let short = self.assets.registry.short_name(state.parse().ok()?)?;
+                        jar.held_model_v774(&format!("block/{short}"))
+                    } else {
+                        jar.held_item_v774(name)
+                    }
                 },
             );
             self.entities.prepare_hanging(
@@ -3232,6 +3439,7 @@ impl Game {
                 &self.world,
                 &self.assets.registry,
                 [eye.x, eye.y, eye.z],
+                game_ticks,
                 &mut self.entities,
                 gfx.renderer.entities_v774_mut(),
             );
@@ -3352,10 +3560,16 @@ impl Game {
             self.assets.icons.begin_frame();
             let renderer = &gfx.renderer;
             let icon_cache = &mut self.assets.icons;
+            let banner_cache = &mut self.icon_banners;
             let mut resolve = |name: &str| {
-                icon_cache.slot(name, &mut |slot, image| {
-                    renderer.set_server_icon(slot, image)
-                })
+                let mut upload =
+                    |slot, image: &mako_assets::Image| renderer.set_server_icon(slot, image);
+                match name.split_once('|') {
+                    Some((item, layers)) => icon_cache.slot_with(name, &mut upload, |read| {
+                        banner_item_icon(banner_cache, item, layers, read)
+                    }),
+                    None => icon_cache.slot(name, &mut upload),
+                }
             };
             let icons = menu_icons(
                 &self.world.inventory,
@@ -3399,7 +3613,31 @@ impl Game {
                 _ => (SlotIcon::EMPTY, Vec::new()),
             };
             let container = self.inventory_open && self.containers.is_open(&self.world.inventory);
+            let smelting = if container {
+                self.containers.book_screen()
+            } else {
+                None
+            };
+            if let Some(screen) = smelting {
+                let ctx = crate::v774_recipe_book::Ctx {
+                    inventory: &self.world.inventory,
+                    lookups: &self.world.registries,
+                    items: &self.assets.items,
+                    language: self.chat.lang(),
+                };
+                self.recipe_book.advance(dt * 20.0);
+                self.recipe_book.prepare(screen, &ctx, &mut resolve);
+                self.containers.set_book_open(self.recipe_book.is_open());
+            }
             if container {
+                if self.containers.is_smithing() {
+                    refresh_smithing_stand(
+                        &self.world,
+                        &self.assets.containers,
+                        &mut self.stand_shown,
+                        &gfx.renderer,
+                    );
+                }
                 if self.containers.is_loom() {
                     #[cfg(feature = "dev")]
                     if self.shots.is_some() {
@@ -3548,14 +3786,27 @@ impl Game {
                         &tab_icons,
                         carried,
                     ),
-                    None if container => self.containers.draw(
-                        ui,
-                        &self.world.inventory,
-                        &self.assets.containers,
-                        mouse,
-                        carried,
-                        player,
-                    ),
+                    None if container => {
+                        self.containers.draw(
+                            ui,
+                            &self.world.inventory,
+                            &self.assets.containers,
+                            mouse,
+                            carried,
+                            player,
+                        );
+                        if let Some(screen) = smelting {
+                            self.recipe_book
+                                .draw(ui, &self.assets.containers, screen, mouse);
+                            self.recipe_book.draw_button(
+                                ui,
+                                &self.assets.containers,
+                                screen,
+                                mouse,
+                            );
+                            self.recipe_book.draw_ghost(ui, screen);
+                        }
+                    }
                     None => {
                         let backdrop = Backdrop {
                             layout: self.recipe_book.layout(ui.size().0),
@@ -4277,17 +4528,6 @@ impl Game {
 
     fn debug_snapshot(&self, target: Option<[i32; 3]>) -> v774_debug::Snapshot {
         let position = self.local.position();
-        let [bx, by, bz] = position.map(|v| v.floor() as i32);
-        let light = self
-            .world
-            .sky_light(bx, by, bz)
-            .map(|sky| (sky, self.world.block_light(bx, by, bz).unwrap_or(0)));
-        let biome = self
-            .world
-            .biome(bx, by, bz)
-            .and_then(|id| i32::try_from(id).ok())
-            .and_then(|id| self.world.registries.name(v774_debug::BIOME_REGISTRY, id))
-            .map(str::to_owned);
         let target = target.and_then(|[tx, ty, tz]| {
             let state = self.world.block(tx, ty, tz)?;
             Some(v774_debug::Target {
@@ -4297,12 +4537,45 @@ impl Game {
         });
         v774_debug::Snapshot {
             fps: self.debug.frames.fps(),
+            fps_limit: (self.options.max_fps < mako_client_base::game_options::UNLIMITED_FPS)
+                .then_some(self.options.max_fps),
+            vsync: self.options.vsync,
+            clouds: match self.options.clouds {
+                mako_client_base::game_options::Clouds::Off => "off",
+                mako_client_base::game_options::Clouds::Fast => "fast",
+                mako_client_base::game_options::Clouds::Fancy => "fancy",
+            },
+            biome_blend: self.biome_blend,
+            memory: self.debug.frames.memory(),
+            cpu: self.cpu_line.clone(),
+            gui_scale: self.gfx.as_ref().map_or(2.0, |gfx| {
+                let (w, h) = gfx.renderer.size();
+                crate::hud::scale_for(w, h, self.options.gui_scale)
+            }),
+            gpu: self.gfx.as_ref().map(|gfx| {
+                let info = gfx.renderer.adapter_info();
+                v774_debug::GpuInfo {
+                    display: gfx.renderer.size(),
+                    vendor: match info.vendor {
+                        0x10de => "NVIDIA",
+                        0x1002 => "ATI",
+                        0x8086 => "Intel",
+                        0x10005 => "Mesa",
+                        _ => "Unknown",
+                    }
+                    .to_string(),
+                    name: info.name.clone(),
+                    api: format!("{:?} {}", info.backend, info.driver_info),
+                }
+            }),
+            dimension: if self.dimension_name.is_empty() {
+                "minecraft:overworld".to_string()
+            } else {
+                self.dimension_name.clone()
+            },
             position,
             yaw: self.local.yaw(),
             pitch: self.local.pitch(),
-            light,
-            biome,
-            chunks: self.world.len(),
             target,
         }
     }
@@ -4321,7 +4594,7 @@ impl Game {
 
     fn open_inventory_screen(&mut self) {
         self.inventory_open = true;
-        self.recipe_book.screen_opened();
+        self.recipe_book.screen_opened(Screen::Inventory);
         self.creative = (self.local.game_mode() == GAME_MODE_CREATIVE)
             .then(|| Creative::new(&self.assets.items, self.chat.lang()));
         self.set_grab(false);
@@ -4392,6 +4665,7 @@ impl Game {
             self.shot_forward = frame.forward;
             self.action(Action::Forward, frame.forward);
         }
+        self.shot_strafe = frame.strafe;
         if frame.use_key != self.shot_use {
             self.shot_use = frame.use_key;
             self.action(Action::Use, frame.use_key);
@@ -4399,6 +4673,9 @@ impl Game {
         if frame.attack != self.shot_attack {
             self.shot_attack = frame.attack;
             self.action(Action::Attack, frame.attack);
+        }
+        if frame.toggle_debug {
+            self.debug.toggle();
         }
         if frame.open_inventory {
             self.open_inventory_screen();

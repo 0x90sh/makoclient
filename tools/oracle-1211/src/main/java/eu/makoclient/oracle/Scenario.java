@@ -149,6 +149,8 @@ final class Scenario {
 		int x;
 		int z;
 		boolean tracking;
+		/** Leave the map unlocked (its tooltip shows the scaling line). */
+		boolean unlocked;
 		List<DecorationSpec> decorations = new ArrayList<>();
 	}
 

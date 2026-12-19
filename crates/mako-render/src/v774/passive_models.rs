@@ -171,6 +171,8 @@ pub struct Look {
     pub flop: bool,
     /// The mob has a mushroom / charged / sheared style flag of its own.
     pub flag: bool,
+    /// Goat horns present: bit 0 the first horn, bit 1 the second (entity data 18 and 19).
+    pub horns: u8,
 }
 
 impl Default for Look {
@@ -195,6 +197,7 @@ impl Default for Look {
             hanging: false,
             flop: false,
             flag: false,
+            horns: 3,
         }
     }
 }
@@ -339,6 +342,24 @@ impl PModel {
         }
         animate(&mut joints, self.parts, pose, look);
         self.state_pose(&mut joints, look);
+        self.apply_fit(&mut joints, look);
+        #[cfg(debug_assertions)]
+        {
+            let state = if look.sitting {
+                "sit"
+            } else if look.sleeping {
+                "sleep"
+            } else if look.lying {
+                "lie"
+            } else if look.hanging {
+                "hang"
+            } else {
+                "none"
+            };
+            let short = self.name.strip_prefix("minecraft:").unwrap_or(self.name);
+            let names = self.parts.iter().map(|p| p.name);
+            super::dev_pose::apply(short, state, &mut joints, names);
+        }
         let whole_baby = if pose.baby && self.baby == Baby::Whole {
             0.5
         } else {
@@ -351,9 +372,17 @@ impl PModel {
         } else {
             Mat4::IDENTITY
         };
+        // Named Dinnerbone or Grumm: the body turns over about the height of the mob.
+        let flip = if pose.upside_down > 0.0 {
+            Mat4::from_translation(Vec3::new(0.0, pose.upside_down, 0.0))
+                * Mat4::from_rotation_z(std::f32::consts::PI)
+        } else {
+            Mat4::IDENTITY
+        };
         let root = Mat4::from_translation(pose.position)
             * Mat4::from_rotation_y((180.0 - pose.body_yaw).to_radians())
             * lean
+            * flip
             * Mat4::from_scale(Vec3::new(-scale, -scale, scale))
             * Mat4::from_translation(Vec3::new(0.0, -MODEL_LIFT, 0.0));
         let babied = if pose.baby {
@@ -402,6 +431,35 @@ impl PModel {
                     let mut grown = *cube;
                     grown.inflate += grow;
                     push_cube(out, mats[i], &grown, inv, part.name, false, false);
+                }
+            }
+        }
+    }
+
+    /// Adds the `POSE_FIT` offsets of the pose the entity data asks for.
+    fn apply_fit(&self, joints: &mut [Joint], look: &Look) {
+        let state = if look.sitting {
+            "sit"
+        } else if look.sleeping {
+            "sleep"
+        } else if look.lying {
+            "lie"
+        } else if look.hanging {
+            "hang"
+        } else {
+            return;
+        };
+        let short = self.name.strip_prefix("minecraft:").unwrap_or(self.name);
+        for (mob, st, part, v) in POSE_FIT {
+            if *mob != short || *st != state {
+                continue;
+            }
+            if let Some(i) = self.part_index(part)
+                && let Some(j) = joints.get_mut(i)
+            {
+                for k in 0..3 {
+                    j.pivot[k] += v[k].unwrap_or(0.0);
+                    j.angles[k] += v[3 + k].unwrap_or(0.0);
                 }
             }
         }
@@ -578,6 +636,222 @@ impl PModel {
             * 6
     }
 }
+
+/// Offsets (pivot x y z, angle x y z) added to the sitting, sleeping and hanging poses above, found by
+/// minimising the region difference against the real frames of `1.21.11-shots-passive3` (`p3_pose`, side and
+/// front) with a random search over the joints (tools/gen_passive3.py scenarios).
+const POSE_FIT: &[(&str, &str, &str, [Option<f32>; 6])] = &[
+    (
+        "bat",
+        "hang",
+        "body",
+        [None, Some(3.109), None, Some(-0.100), None, None],
+    ),
+    (
+        "bat",
+        "hang",
+        "head",
+        [None, Some(-0.511), None, Some(0.172), None, None],
+    ),
+    (
+        "bat",
+        "hang",
+        "right_wing",
+        [None, Some(1.292), Some(-1.534), Some(0.354), None, None],
+    ),
+    (
+        "bat",
+        "hang",
+        "left_wing",
+        [None, Some(1.292), Some(-1.534), Some(0.354), None, None],
+    ),
+    (
+        "bat",
+        "hang",
+        "feet",
+        [None, None, Some(-0.947), Some(0.291), None, None],
+    ),
+    (
+        "camel",
+        "sit",
+        "body",
+        [None, None, None, Some(0.139), None, None],
+    ),
+    (
+        "camel",
+        "sit",
+        "hump",
+        [None, None, Some(1.044), None, None, None],
+    ),
+    (
+        "cat",
+        "sit",
+        "tail2",
+        [None, Some(0.572), None, Some(-0.057), None, None],
+    ),
+    (
+        "cat",
+        "sit",
+        "back_left_leg",
+        [None, None, Some(-0.374), None, None, None],
+    ),
+    (
+        "cat",
+        "sit",
+        "back_right_leg",
+        [None, None, Some(-0.374), None, None, None],
+    ),
+    (
+        "cat",
+        "sit",
+        "front_left_leg",
+        [None, Some(0.286), None, None, None, None],
+    ),
+    (
+        "cat",
+        "sit",
+        "front_right_leg",
+        [None, Some(0.286), None, None, None, None],
+    ),
+    (
+        "fox",
+        "sit",
+        "body",
+        [None, None, None, Some(0.224), None, None],
+    ),
+    (
+        "fox",
+        "sit",
+        "head",
+        [None, None, Some(0.266), Some(-0.075), None, None],
+    ),
+    (
+        "fox",
+        "sit",
+        "right_hind_leg",
+        [None, Some(0.748), None, Some(0.106), None, None],
+    ),
+    (
+        "fox",
+        "sit",
+        "left_hind_leg",
+        [None, Some(0.748), None, Some(0.106), None, None],
+    ),
+    (
+        "fox",
+        "sleep",
+        "body",
+        [None, None, None, Some(-0.088), None, None],
+    ),
+    (
+        "fox",
+        "sleep",
+        "head",
+        [None, Some(1.146), Some(-0.463), Some(0.270), None, None],
+    ),
+    (
+        "fox",
+        "sleep",
+        "tail",
+        [None, Some(-0.974), None, Some(-0.089), None, None],
+    ),
+    (
+        "fox",
+        "sleep",
+        "right_hind_leg",
+        [None, Some(-0.704), Some(1.389), Some(0.336), None, None],
+    ),
+    (
+        "fox",
+        "sleep",
+        "left_hind_leg",
+        [None, Some(-0.704), Some(1.389), Some(0.336), None, None],
+    ),
+    (
+        "fox",
+        "sleep",
+        "right_front_leg",
+        [None, None, None, Some(-0.102), None, None],
+    ),
+    (
+        "fox",
+        "sleep",
+        "left_front_leg",
+        [None, None, None, Some(-0.102), None, None],
+    ),
+    (
+        "parrot",
+        "sit",
+        "head",
+        [None, None, Some(-0.192), None, None, None],
+    ),
+    (
+        "parrot",
+        "sit",
+        "crest",
+        [None, None, Some(-0.192), None, None, None],
+    ),
+    (
+        "parrot",
+        "sit",
+        "beak_a",
+        [None, None, Some(-0.192), None, None, None],
+    ),
+    (
+        "parrot",
+        "sit",
+        "beak_b",
+        [None, None, Some(-0.192), None, None, None],
+    ),
+    (
+        "parrot",
+        "sit",
+        "tail",
+        [None, Some(0.364), Some(0.346), Some(0.346), None, None],
+    ),
+    (
+        "parrot",
+        "sit",
+        "left_wing",
+        [None, Some(-1.327), Some(-0.500), None, None, None],
+    ),
+    (
+        "parrot",
+        "sit",
+        "right_wing",
+        [None, Some(-1.327), Some(-0.500), None, None, None],
+    ),
+    (
+        "parrot",
+        "sit",
+        "left_leg",
+        [None, None, Some(-0.442), None, None, None],
+    ),
+    (
+        "parrot",
+        "sit",
+        "right_leg",
+        [None, None, Some(-0.442), None, None, None],
+    ),
+    (
+        "wolf",
+        "sit",
+        "body",
+        [None, Some(-0.500), None, None, None, None],
+    ),
+    (
+        "wolf",
+        "sit",
+        "leg_back_right",
+        [None, None, Some(0.500), None, None, None],
+    ),
+    (
+        "wolf",
+        "sit",
+        "leg_back_left",
+        [None, None, Some(0.500), None, None, None],
+    ),
+];
 
 fn animate(joints: &mut [Joint], parts: &[PPart], pose: &MobPose, look: &Look) {
     let stride = pose.limb_swing * LIMB_FREQUENCY;

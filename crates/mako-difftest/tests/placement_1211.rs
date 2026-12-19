@@ -1507,7 +1507,7 @@ fn directional_placement_probe_states_match_the_integrated_server() -> Result {
             Err(error) => failures.push(format!("{}: {error}", path.display())),
         }
     }
-    assert_eq!(scenarios, 55, "directional scenario count");
+    assert_eq!(scenarios, 67, "directional scenario count");
     assert!(failures.is_empty(), "{}", failures.join("\n"));
     Ok(())
 }

@@ -9568,13 +9568,20 @@ impl App {
                 .collect();
             self.menu.set_account_faces(faces);
         }
+        let own_face = self
+            .hud
+            .server_ui
+            .tab_open()
+            .then(|| self.net.as_ref().and_then(NetSession::uuid))
+            .flatten()
+            .map(|uuid| (uuid, self.own_skin_look().skin));
         let Some(gfx) = &mut self.gfx else { return };
         *gfx.renderer.gui_entities_mut() = gui_models;
         gfx.renderer.set_sky_preview(self.mod_menu.sky_preview());
         let skins = &self.skins;
         self.hud
             .server_ui
-            .resolve_tab_faces(|url| skins.texture(Kind::Skin, url));
+            .resolve_tab_faces(|url| skins.texture(Kind::Skin, url), own_face);
         self.skins.pump(&gfx.renderer);
         crate::cosmetics::pump_hd(&mut gfx.renderer);
         crate::model_cosmetics::pump(&gfx.renderer);

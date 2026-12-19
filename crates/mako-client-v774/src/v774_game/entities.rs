@@ -7,6 +7,7 @@ mod dropped;
 mod hanging;
 mod passive;
 mod projectiles;
+pub(super) mod vehicles;
 
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -524,6 +525,13 @@ pub fn shadow_slot() -> u16 {
     glint_slot() + 1
 }
 
+/// The top left cell of the dragon head's 256 by 256 texture: a block of 2 by 2 cells in the last
+/// two rows of the sheet (cells 366, 367, 382 and 383), clear of everything else (test
+/// `the_dragon_cells_are_free`).
+pub fn dragon_slot() -> u16 {
+    SHEET_SLOTS - 2 * 16 + 14
+}
+
 const SHADOW_SIZE: u32 = 16;
 /// The strongest the ground shadow gets, straight under an entity in full light.
 const SHADOW_ALPHA: f32 = 0.65;
@@ -989,6 +997,8 @@ struct OwnPlayer {
     motions: Motions,
     id: i32,
     active: bool,
+    /// The yaw of the boat the player sits in: the body turns with it, the head with the look.
+    ride_yaw: Option<f32>,
 }
 
 #[derive(Default)]
@@ -1101,6 +1111,11 @@ impl EntitiesV774Client {
 
     /// Puts the local player's model in the scene for this frame, or takes it out (`None`:
     /// first person).
+    /// The boat yaw the own model's body follows while it rows (`None` otherwise).
+    pub fn set_own_ride_yaw(&mut self, yaw: Option<f32>) {
+        self.own.ride_yaw = yaw;
+    }
+
     pub fn set_own(&mut self, view: Option<OwnView<'_>>) {
         let Some(view) = view else {
             self.own.active = false;
@@ -1425,7 +1440,10 @@ impl EntitiesV774Client {
                 {
                     continue;
                 }
-                let brightness = self.brightness(world, absolute.as_vec3());
+                // A frame or painting is lit by the cell it hangs in (`light_at` looks one cell up,
+                // which is the ceiling for a frame on one).
+                let brightness =
+                    self.brightness(world, absolute.as_vec3() - Vec3::new(0.0, 1.0, 0.0));
                 match kind {
                     Kind::Painting => self
                         .hanging
@@ -1469,7 +1487,7 @@ impl EntitiesV774Client {
             let passive = if is_item {
                 None
             } else {
-                mako_render::v774::passive_model(name)
+                passive::model_of(name)
             };
             let model = if passive.is_some() {
                 None
@@ -1530,7 +1548,11 @@ impl EntitiesV774Client {
             ..motion_rules("minecraft:player")
         });
         own.motions.advance(scene.dt, &own.store);
-        if let (Some(entity), Some(pose)) = (own.store.get(own.id), own.motions.sample(own.id)) {
+        if let (Some(entity), Some(mut pose)) = (own.store.get(own.id), own.motions.sample(own.id))
+        {
+            if let Some(yaw) = own.ride_yaw {
+                pose.body_yaw = yaw;
+            }
             let absolute = DVec3::from_array(entity.position);
             let origin = scene.camera.render_origin().as_dvec3();
             let position = (absolute - origin).as_vec3();
@@ -1774,6 +1796,7 @@ impl EntitiesV774Client {
             swing_off_hand: pose.swing_off_hand,
             on_ground: entity.on_ground,
             sneaking,
+            riding: self.passive.mount_of(entity.id).is_some(),
             swim: if humanoid { pose.swim } else { 0.0 },
             swimming,
             swim_in_water,

@@ -549,9 +549,14 @@ impl EntitiesV774 {
         tex_size: [u32; 2],
         rgba: &[u8],
     ) -> bool {
+        // A texture of up to two cells a side takes the block of cells to the right and below.
+        let columns = (SHEET_SIZE / CELL_SIZE) as u16;
+        let rows = (SHEET_HEIGHT / CELL_SIZE) as u16;
+        let wide = tex_size[0] > CELL_SIZE || tex_size[1] > CELL_SIZE;
         if slot >= SHEET_SLOTS
-            || tex_size[0] > CELL_SIZE
-            || tex_size[1] > CELL_SIZE
+            || tex_size[0] > 2 * CELL_SIZE
+            || tex_size[1] > 2 * CELL_SIZE
+            || (wide && (slot % columns + 1 >= columns || slot / columns + 1 >= rows))
             || tex_size[0] == 0
             || tex_size[1] == 0
             || rgba.len() != tex_size[0] as usize * tex_size[1] as usize * 4
