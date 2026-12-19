@@ -34,6 +34,12 @@ use crate::panorama::{self, PanoramaRenderer};
 use crate::particles::{ParticleBatch, ParticleRenderer};
 use crate::queue_gate::{Gate, GatedQueue, SPIN, Writes};
 use crate::render_scale::{self, ScaledScene};
+
+pub const POST_MOTION_BLUR: u8 = 1;
+pub const POST_PANORAMA: u8 = 2;
+pub const POST_MENU_BLUR: u8 = 4;
+pub const POST_HUD_BLUR: u8 = 8;
+pub const POST_RENDER_SCALE: u8 = 16;
 use crate::screen_overlay::{OverlayView, ScreenOverlay};
 use crate::shadows::{ShadowRenderer, Shadows};
 use crate::sky::SkyRenderer;
@@ -1339,10 +1345,30 @@ impl Renderer {
         self.sky_state = state;
         self.world.set_end_light(state.dimension == Dimension::End);
         self.world.set_night_vision(state.night_vision);
-        self.world.set_sun_brightness(weathered_sun_brightness(
+        Self::apply_sun(
+            &mut self.world,
             celestial_angle(state.time),
             self.weather,
-        ));
+            state.modern_water_fog,
+        );
+    }
+
+    /// The sun brightness of the lightmap. 1.8.9 folds the weather into it; the 1.21.11 lightmap
+    /// scales the sky light level per channel with the weather (`rain_light`).
+    fn apply_sun(world: &mut WorldRenderer, angle: f32, weather: WeatherView, modern: bool) {
+        if !modern {
+            world.set_sun_brightness(weathered_sun_brightness(angle, weather));
+            world.set_sky_scale(0.0, 0.0);
+            return;
+        }
+        let time_only = WeatherView {
+            rain: 0.0,
+            thunder: 0.0,
+            ..weather
+        };
+        world.set_sun_brightness(weathered_sun_brightness(angle, time_only));
+        let (blue, red_green) = crate::daylight::rain_light(weather.rain, weather.thunder);
+        world.set_sky_scale(red_green, blue);
     }
 
     pub fn set_weather(&mut self, weather: WeatherView) {
@@ -1464,6 +1490,12 @@ impl Renderer {
         self.entity_renderer.set_mob_textures(&self.queue, textures);
     }
 
+    /// Sets the glint clock for enchanted items, armour and other glints drawn
+    /// in the world, the hand and GUI entities.
+    pub fn set_glint_time(&mut self, seconds: f32) {
+        self.entity_renderer.set_glint_time(seconds);
+    }
+
     pub fn set_glint_texture(&self, image: &Image) -> bool {
         let ui = self.ui_renderer.set_glint(&self.queue, &image.rgba);
         self.entity_renderer.set_glint(&self.queue, image) && ui
@@ -1513,13 +1545,18 @@ impl Renderer {
     }
 
     fn animate_hd_capes(&mut self, now: Instant) {
+        let hold = self.gui_entities.holds_capes();
         for (index, cape) in &mut self.hd_capes {
             if !self.entities.uses_hd_cape(*index) && !self.gui_entities.uses_hd_cape(*index) {
                 continue;
             }
             let ticks =
                 now.saturating_duration_since(cape.started).as_nanos() / cape.frame.as_nanos();
-            let shown = (ticks % cape.faces.len() as u128) as usize;
+            let shown = if hold {
+                0
+            } else {
+                (ticks % cape.faces.len() as u128) as usize
+            };
             if cape.shown != Some(shown)
                 && let Some(face) = cape.faces.get(shown)
             {
@@ -1552,8 +1589,8 @@ impl Renderer {
     }
 
     pub fn set_server_icon(&self, slot: u16, image: &Image) -> bool {
-        image.width == ICON_SIZE
-            && image.height == ICON_SIZE
+        image.width == image.height
+            && (image.width == ICON_SIZE || image.width == 2 * ICON_SIZE)
             && self.ui_renderer.set_icon(&self.queue, slot, &image.rgba)
     }
 
@@ -1640,9 +1677,16 @@ impl Renderer {
         self.tiles.set_region(&self.queue, rect, image)
     }
 
-    pub fn set_tiles_static(&mut self, opaque: &[TileVertex], beams: &[TileVertex]) {
+    /// `origin` is the integer block the tile vertices (static and the
+    /// dynamic ones that follow) are relative to; zero for absolute positions.
+    pub fn set_tiles_static(
+        &mut self,
+        opaque: &[TileVertex],
+        beams: &[TileVertex],
+        origin: glam::IVec3,
+    ) {
         self.tiles
-            .upload_static(&self.device, &self.queue, opaque, beams);
+            .upload_static(&self.device, &self.queue, (opaque, beams), origin);
     }
 
     pub fn set_tiles_dynamic(&mut self, vertices: &[TileVertex]) {
@@ -1774,6 +1818,27 @@ impl Renderer {
         self.rebuild_scene_targets();
     }
 
+    /// Which full-screen post passes would run this frame, as `POST_*` bits, for frame recordings.
+    pub fn post_parts(&self) -> u8 {
+        let mut parts = 0;
+        if self.motion_weight.is_some() {
+            parts |= POST_MOTION_BLUR;
+        }
+        if self.panorama_active {
+            parts |= POST_PANORAMA;
+        }
+        if self.blur_background {
+            parts |= POST_MENU_BLUR;
+        }
+        if self.blur_regions && self.ui.has_blur() {
+            parts |= POST_HUD_BLUR;
+        }
+        if self.render_scale < render_scale::FULL_PERCENT {
+            parts |= POST_RENDER_SCALE;
+        }
+        parts
+    }
+
     pub fn render_scale(&self) -> u8 {
         self.render_scale
     }
@@ -1881,7 +1946,7 @@ impl Renderer {
         let cull_view_proj = camera.view_proj_reaching(aspect, bob, far);
         let view_proj = camera.relative_view_proj_reaching(aspect, bob, far);
         let origin = camera.render_origin();
-        self.frame_uniforms.set_origin(origin.as_vec3());
+        self.frame_uniforms.set_origin(origin);
         self.world.set_relative_view(Some(RelativeView {
             view_proj,
             origin,
@@ -1903,10 +1968,18 @@ impl Renderer {
             self.weather,
         );
         let sun = weathered_sun_brightness(environment.angle, environment.weather);
-        self.world.set_sun_brightness(sun);
+        Self::apply_sun(
+            &mut self.world,
+            environment.angle,
+            environment.weather,
+            self.sky_state.modern_water_fog,
+        );
+        // The fog eye is relative to the render origin, like every world
+        // position the shaders compare it with.
+        let fog_eye = camera.eye_offset();
         let fog = match far_chunks {
-            Some(chunks) => environment.fog_uniform_to(camera.position, chunks as f32 * 16.0),
-            None => environment.fog_uniform(camera.position),
+            Some(chunks) => environment.fog_uniform_to(fog_eye, chunks as f32 * 16.0),
+            None => environment.fog_uniform(fog_eye),
         }
         .with_hit(self.hit_colour.0, self.hit_colour.1);
         if self
@@ -1957,7 +2030,7 @@ impl Renderer {
         );
         self.weather_renderer.prepare(
             &view_proj,
-            (camera.position, origin.as_vec3()),
+            (camera.eye_offset(), origin.as_vec3()),
             environment.weather,
             sun,
             self.sky_state.dimension == Dimension::Overworld,
@@ -2274,6 +2347,25 @@ impl Renderer {
         {
             scaled.draw(&mut encoder, scene_view);
         }
+        // The HUD under a menu is part of what the full screen blur blurs.
+        let hud_under_blur =
+            full_blur && blur.is_some() && !gui_layer && self.ui_renderer.has_blur_split();
+        if hud_under_blur {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("hud under blur"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: scene_view,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Load,
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                ..Default::default()
+            });
+            self.ui_renderer.draw_under_blur(&mut pass);
+        }
         let post = motion.is_some() || self.panorama_active || blur.is_some() || scaled.is_some();
         if let (Some(motion), Some(weight)) = (&mut self.motion_blur, motion) {
             motion.draw(&mut encoder, &self.queue, view, weight);
@@ -2315,6 +2407,8 @@ impl Renderer {
             });
             if gui_layer {
                 self.ui_renderer.draw_before_models(&mut pass);
+            } else if hud_under_blur {
+                self.ui_renderer.draw_over_blur(&mut pass);
             } else {
                 self.ui_renderer.draw(&mut pass);
             }

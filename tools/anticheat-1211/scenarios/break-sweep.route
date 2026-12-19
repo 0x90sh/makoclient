@@ -1,0 +1,23 @@
+# Hold the attack key while the view sweeps across a cobblestone wall: each new target aborts the old one and starts again, then dig through.
+chat /effect clear Bot
+3
+chat /clear Bot
+3
+chat /fill 203 67 -74 203 69 -66 cobblestone
+3
+chat /give Bot iron_pickaxe 1
+10
+chat /tp Bot 201.5 67 -70.5 -90 0
+40
+1 slot=0
+6 lhold
+1 yaw=-60
+6 lhold
+1 yaw=-45
+6 lhold
+1 yaw=-120
+6 lhold
+1 yaw=-90
+40 lhold
+1 pitch=25
+40 lhold

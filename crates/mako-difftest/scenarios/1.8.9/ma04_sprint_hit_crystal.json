@@ -1,0 +1,55 @@
+{
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "wire": true,
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    14
+   ],
+   "id": 1,
+   "meta": 0
+  }
+ ],
+ "entities": [
+  {
+   "type": "object",
+   "id": 51,
+   "name": "EnderCrystal",
+   "x": 0.5,
+   "y": 4.0,
+   "z": 7.0
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 8,
+   "keys": "WR"
+  },
+  {
+   "ticks": 1,
+   "keys": "WRC"
+  },
+  {
+   "ticks": 5,
+   "keys": "WR"
+  },
+  {
+   "ticks": 3,
+   "keys": ""
+  }
+ ],
+ "name": "ma04_sprint_hit_crystal"
+}

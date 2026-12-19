@@ -1036,6 +1036,22 @@ mod tests {
     }
 
     #[test]
+    fn chunk_packets_without_their_data_do_not_fail() {
+        // strafepvp.cc sends a ground-up column with one section in the mask and no data.
+        let short = |ground_up| c::ChunkData {
+            x: 0,
+            z: 0,
+            ground_up,
+            mask: 1,
+            data: Vec::new(),
+        };
+        assert!(short(true).column(true).is_err());
+        let loaded = short(true).column_or_empty(true).unwrap().unwrap();
+        assert!(loaded.sections.iter().all(Option::is_none));
+        assert!(short(false).column_or_empty(true).unwrap().is_none());
+    }
+
+    #[test]
     fn chunk_packets_decode_columns() {
         let mut column = Column::empty();
         let mut section = Section::empty();
@@ -1050,7 +1066,7 @@ mod tests {
             decoded.sections[5].as_ref().unwrap().get(1, 2, 3),
             BlockState::new(57, 0)
         );
-        assert!(packet.column(false).is_err());
+        assert!(packet.column(false).is_ok());
 
         let bulk = c::MapChunkBulk::from_columns(
             false,

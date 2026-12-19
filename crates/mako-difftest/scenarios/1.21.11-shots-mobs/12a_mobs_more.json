@@ -1,0 +1,49 @@
+{
+ "name": "mobs_more",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 10.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -6
+   ],
+   "to": [
+    8,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:drowned 5.5 4 6.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f]}",
+    "summon minecraft:stray 3 4 6.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f]}",
+    "summon minecraft:enderman 0.5 4 6.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f]}",
+    "summon minecraft:spider -2.5 4 6.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f]}",
+    "summon minecraft:cave_spider -5 4 6.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f]}"
+   ]
+  }
+ ],
+ "cleanup": [
+  "tp @e[type=!minecraft:player] 0 -60 0"
+ ],
+ "steps": [
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "a"
+  }
+ ],
+ "harness_gamma": 0.5
+}

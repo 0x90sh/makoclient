@@ -1,0 +1,460 @@
+import { Theme, ThemeArt } from "theme.slint";
+import { StudioPart, PickZone } from "pick.slint";
+import { Pressable, FocusTrap } from "pressable.slint";
+
+export struct AccountEntry {
+    uuid: string,
+    name: string,
+    active: bool,
+}
+
+/// The account chip, the account menu and the sign-in dialog. Rust sets the properties and handles the callbacks
+/// (`src/pages/play/accounts.rs`).
+export global AccountState {
+    /// False when there is no sign-in at all (no client id and not a dev build): the chip is hidden.
+    in property <bool> chip-visible;
+    in property <string> label: "Sign in";
+    in property <bool> signed-in;
+    in property <image> head;
+    in property <bool> has-head;
+    in property <[AccountEntry]> entries;
+    /// "BETA" or "DEV" beside the chip; empty for a release.
+    in property <string> env-badge;
+    in property <bool> env-dev;
+
+    /// The sign-in dialog.
+    in property <bool> busy;
+    in property <bool> browser;
+    in property <bool> waiting;
+    in property <bool> canceling;
+    in property <string> user-code;
+    in property <string> verification;
+
+    in-out property <bool> menu-open;
+    in-out property <bool> dialog-open;
+
+    callback chip-clicked();
+    callback sign-in();
+    callback sign-in-link();
+    callback cancel-sign-in();
+    callback switch-account(string);
+    callback remove-account(string);
+    callback add-account();
+}
+
+component Icon inherits Path {
+    in property <length> size: Theme.rem;
+    width: root.size;
+    height: root.size;
+    viewbox-width: 24;
+    viewbox-height: 24;
+    stroke-width: 1.8px * root.size / 24px;
+    stroke-line-cap: round;
+    stroke-line-join: round;
+}
+
+export component AccountChip inherits Rectangle {
+    callback clicked;
+    in property <string> label;
+    in property <image> head;
+    in property <bool> has-head;
+    in property <bool> chevron;
+    in property <bool> open;
+    width: row.preferred-width;
+    height: 2.5 * Theme.rem;
+    accessible-role: button;
+    accessible-label: AccountState.signed-in ? "Account: " + root.label : root.label;
+    accessible-expanded: root.open;
+    accessible-action-default => { root.clicked(); }
+
+    row := HorizontalLayout {
+        padding-left: 4px;
+        padding-right: 4px;
+        spacing: 0.625 * Theme.rem;
+        alignment: start;
+
+        if root.has-head: Rectangle {
+            width: 1.75 * Theme.rem;
+            Image {
+                y: (parent.height - self.height) / 2;
+                width: 1.75 * Theme.rem;
+                height: 1.75 * Theme.rem;
+                source: root.head;
+                image-rendering: pixelated;
+            }
+        }
+
+        Text {
+            text: root.label;
+            max-width: 10 * Theme.rem;
+            overflow: elide;
+            color: touch.has-hover || root.open ? ThemeArt.bar.text : ThemeArt.bar.soft;
+            font-size: 0.875 * Theme.rem;
+            font-weight: Theme.semibold;
+            vertical-alignment: center;
+            animate color { duration: Theme.fast; }
+        }
+
+        if root.chevron: Rectangle {
+            width: 0.875 * Theme.rem;
+            Icon {
+                x: -1px;
+                y: (parent.height - self.height) / 2;
+                commands: "m7 10 5 5 5-5";
+                stroke: ThemeArt.bar.muted;
+            }
+        }
+    }
+
+    touch := Pressable {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+
+    PickZone {
+        part: StudioPart.buttons;
+        level: 3;
+    }
+}
+
+component MenuRow inherits Rectangle {
+    in property <string> label;
+    in property <bool> active;
+    callback clicked;
+    height: 2.3125 * Theme.rem;
+    border-radius: 6px;
+    background: touch.has-hover ? Theme.surface-3 : transparent;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-checkable: true;
+    accessible-checked: root.active;
+    accessible-action-default => { root.clicked(); }
+
+    HorizontalLayout {
+        padding-left: 0.75 * Theme.rem;
+        padding-right: 0.75 * Theme.rem;
+        spacing: Theme.rem;
+
+        Text {
+            text: root.label;
+            overflow: elide;
+            color: root.active || touch.has-hover ? Theme.text : Theme.soft;
+            font-size: 0.875 * Theme.rem;
+            font-weight: Theme.semibold;
+            vertical-alignment: center;
+        }
+
+        if root.active: Icon {
+            y: (parent.height - self.height) / 2;
+            commands: "m5 12 4 4L19 6";
+            stroke: Theme.muted;
+        }
+    }
+
+    touch := Pressable {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+component RemoveButton inherits Rectangle {
+    in property <string> label;
+    callback clicked;
+    width: 2 * Theme.rem;
+    height: 2 * Theme.rem;
+    border-radius: 6px;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { root.clicked(); }
+
+    Icon {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        size: 0.875 * Theme.rem;
+        commands: "m6 6 12 12M18 6 6 18";
+        stroke: touch.has-hover ? Theme.bad-soft : Theme.muted;
+        animate stroke { duration: Theme.fast; }
+    }
+
+    touch := Pressable {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+/// The popover under the chip. `AppWindow` places it and draws the click-away layer behind it.
+export component AccountMenu inherits Rectangle {
+    width: 17 * Theme.rem;
+    height: column.preferred-height;
+    background: Theme.surface;
+    border-radius: Theme.radius;
+    drop-shadow-color: #00000080;
+    drop-shadow-blur: 40px;
+    drop-shadow-offset-y: 18px;
+    accessible-role: groupbox;
+    accessible-label: "Accounts";
+
+    // Swallows clicks so the click-away layer does not close the menu from inside it.
+    TouchArea { }
+
+    column := VerticalLayout {
+        padding: 0.375 * Theme.rem;
+        spacing: 0.125 * Theme.rem;
+
+        for entry in AccountState.entries: HorizontalLayout {
+            spacing: 0.25 * Theme.rem;
+
+            MenuRow {
+                label: entry.name;
+                active: entry.active;
+                clicked => { AccountState.switch-account(entry.uuid); }
+            }
+            RemoveButton {
+                y: (parent.height - self.height) / 2;
+                label: "Remove " + entry.name;
+                clicked => { AccountState.remove-account(entry.uuid); }
+            }
+        }
+
+        Rectangle {
+            height: 2.3125 * Theme.rem;
+            border-radius: 6px;
+            background: add-touch.has-hover ? Theme.surface-3 : transparent;
+            accessible-role: button;
+            accessible-label: "Add account";
+            accessible-action-default => { AccountState.add-account(); }
+
+            HorizontalLayout {
+                padding-left: 0.75 * Theme.rem;
+                spacing: Theme.rem;
+                alignment: start;
+
+                Icon {
+                    y: (parent.height - self.height) / 2;
+                    commands: "M4 8h13m-4-4 4 4-4 4M20 16H7m4-4-4 4 4 4";
+                    stroke: Theme.muted;
+                }
+                Text {
+                    text: "Add account";
+                    color: add-touch.has-hover ? Theme.text : Theme.soft;
+                    font-size: 0.875 * Theme.rem;
+                    font-weight: Theme.semibold;
+                    vertical-alignment: center;
+                }
+            }
+
+            add-touch := Pressable {
+                mouse-cursor: pointer;
+                clicked => { AccountState.add-account(); }
+            }
+        }
+    }
+
+    Rectangle {
+        border-radius: Theme.radius;
+        border-width: 1px;
+        border-color: Theme.a(Theme.text, 26);
+    }
+}
+
+component MicrosoftButton inherits Rectangle {
+    in property <string> label;
+    in property <bool> enabled: true;
+    callback clicked;
+    height: 2.5 * Theme.rem;
+    width: row.preferred-width;
+    border-radius: 6px;
+    background: touch.has-hover && root.enabled ? #3b3b3b : #2f2f2f;
+    opacity: root.enabled ? 1 : 0.7;
+    animate background { duration: Theme.fast; }
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { root.clicked(); }
+
+    row := HorizontalLayout {
+        padding-left: 0.875 * Theme.rem;
+        padding-right: 0.875 * Theme.rem;
+        spacing: 0.75 * Theme.rem;
+
+        logo := Rectangle {
+            width: 1.3125 * Theme.rem;
+            // The four squares of the Microsoft logo (viewBox 21, squares 9 wide, 1 from the edge).
+            property <length> unit: self.width / 21;
+            Rectangle { x: logo.unit; y: logo.unit; width: 9 * logo.unit; height: 9 * logo.unit; background: #f25022; }
+            Rectangle { x: 11 * logo.unit; y: logo.unit; width: 9 * logo.unit; height: 9 * logo.unit; background: #7fba00; }
+            Rectangle { x: logo.unit; y: 11 * logo.unit; width: 9 * logo.unit; height: 9 * logo.unit; background: #00a4ef; }
+            Rectangle { x: 11 * logo.unit; y: 11 * logo.unit; width: 9 * logo.unit; height: 9 * logo.unit; background: #ffb900; }
+        }
+        Text {
+            text: root.label;
+            color: Theme.white;
+            font-size: 0.9375 * Theme.rem;
+            font-weight: Theme.semibold;
+            vertical-alignment: center;
+        }
+    }
+
+    touch := Pressable {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+component TextAction inherits Rectangle {
+    in property <string> label;
+    in property <bool> enabled: true;
+    callback clicked;
+    height: 2.5 * Theme.rem;
+    width: text.preferred-width;
+    opacity: root.enabled ? 1 : 0.6;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { root.clicked(); }
+
+    text := Text {
+        text: root.label;
+        color: touch.has-hover && root.enabled ? Theme.text : Theme.muted;
+        font-size: 0.875 * Theme.rem;
+        font-weight: Theme.semibold;
+        vertical-alignment: center;
+        animate color { duration: Theme.fast; }
+    }
+
+    touch := Pressable {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+/// The sign-in dialog: the full window dimmed, the panel in the middle.
+export component SignInDialog inherits Rectangle {
+    callback close;
+    background: Theme.a(Theme.bg, 153);
+
+    TouchArea {
+        clicked => { root.close(); }
+    }
+
+    FocusTrap {
+        escape => {
+            root.close();
+        }
+
+        panel := Rectangle {
+            width: min(26 * Theme.rem, root.width - 48px);
+            height: content.preferred-height;
+            x: (root.width - self.width) / 2;
+            y: (root.height - self.height) / 2;
+            background: Theme.surface;
+            border-radius: Theme.radius-lg;
+            drop-shadow-color: #0000008c;
+            drop-shadow-blur: 60px;
+            drop-shadow-offset-y: 24px;
+            accessible-role: groupbox;
+            accessible-label: "Sign in";
+
+            // Swallows clicks so the backdrop does not close the dialog from inside it.
+            TouchArea { }
+
+            content := VerticalLayout {
+                padding: 1.5 * Theme.rem;
+                spacing: 1.25 * Theme.rem;
+
+                HorizontalLayout {
+                    height: 2.5 * Theme.rem;
+
+                    Text {
+                        text: "Sign in";
+                        color: Theme.text;
+                        font-size: 1.125 * Theme.rem;
+                        font-weight: Theme.semibold;
+                        vertical-alignment: center;
+                    }
+                    Rectangle {
+                        width: 2.5 * Theme.rem;
+                        border-radius: 8px;
+                        background: close-touch.has-hover ? Theme.surface-hover : Theme.surface-3;
+                        accessible-role: button;
+                        accessible-label: "Close";
+                        accessible-action-default => { root.close(); }
+
+                        Icon {
+                            x: (parent.width - self.width) / 2;
+                            y: (parent.height - self.height) / 2;
+                            commands: "m6 6 12 12M18 6 6 18";
+                            stroke: close-touch.has-hover ? Theme.text : Theme.soft;
+                        }
+
+                        close-touch := Pressable {
+                            mouse-cursor: pointer;
+                            clicked => { root.close(); }
+                        }
+                    }
+                }
+
+                if !AccountState.waiting: Text {
+                    text: "Sign in with the Microsoft account that owns Minecraft: Java Edition.";
+                    color: Theme.soft;
+                    font-size: 0.9375 * Theme.rem;
+                    wrap: word-wrap;
+                }
+
+                if AccountState.waiting: HorizontalLayout {
+                    alignment: start;
+                    Text {
+                        text: "Enter ";
+                        color: Theme.soft;
+                        font-size: 0.9375 * Theme.rem;
+                        vertical-alignment: center;
+                    }
+                    Text {
+                        text: AccountState.user-code;
+                        color: Theme.text;
+                        font-size: 0.9375 * Theme.rem;
+                        font-weight: Theme.semibold;
+                        letter-spacing: 0.08 * 0.9375 * Theme.rem;
+                        vertical-alignment: center;
+                    }
+                    Text {
+                        text: " at " + AccountState.verification;
+                        color: Theme.soft;
+                        font-size: 0.9375 * Theme.rem;
+                        vertical-alignment: center;
+                    }
+                }
+
+                HorizontalLayout {
+                    spacing: Theme.rem;
+                    alignment: start;
+                    height: 2.5 * Theme.rem;
+
+                    if !AccountState.waiting: MicrosoftButton {
+                        label: AccountState.browser ? "Finish in your browser"
+                            : AccountState.busy ? "Signing in…" : "Sign in with Microsoft";
+                        enabled: !AccountState.busy && !AccountState.browser;
+                        clicked => { AccountState.sign-in(); }
+                    }
+                    if !AccountState.waiting && !AccountState.busy && !AccountState.browser: TextAction {
+                        label: "Use a code instead";
+                        clicked => { AccountState.sign-in-link(); }
+                    }
+                    if AccountState.waiting || AccountState.browser: TextAction {
+                        label: AccountState.canceling ? "Canceling…" : "Cancel";
+                        enabled: !AccountState.canceling;
+                        clicked => { AccountState.cancel-sign-in(); }
+                    }
+                }
+            }
+
+            Rectangle {
+                border-radius: Theme.radius-lg;
+                border-width: 1px;
+                border-color: Theme.edge;
+            }
+        }
+    }
+}

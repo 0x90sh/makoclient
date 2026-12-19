@@ -298,6 +298,9 @@ pub struct WorldRenderer {
     eye_in_solid: bool,
     render_distance: Option<u32>,
     sun_brightness: f32,
+    /// The 1.21.11 lightmap's sky light level scales for red/green and blue (0.0: the 1.8.9 formula).
+    sky_rg: f32,
+    sky_b: f32,
     gamma: f32,
     ambient_light: f32,
     torch_flicker: f32,
@@ -317,7 +320,7 @@ pub struct WorldRenderer {
     stats: WorldStats,
     generation: u64,
     prepared: Option<(Mat4, Vec3, u64)>,
-    view: Option<Frustum>,
+    view: Option<(Frustum, Vec3)>,
     ranked_forward: Vec3,
     view_turns: u64,
     cull: Option<GpuCull>,
@@ -781,6 +784,8 @@ impl WorldRenderer {
             eye_in_solid: false,
             render_distance: None,
             sun_brightness: 1.0,
+            sky_rg: 0.0,
+            sky_b: 0.0,
             gamma: 0.0,
             ambient_light: 0.0,
             torch_flicker: 0.0,
@@ -831,7 +836,7 @@ impl WorldRenderer {
             f32::from(u8::from(self.end_light)),
             self.brightening(),
             self.torch_flicker,
-            0.0,
+            self.sky_rg,
         ]
     }
 
@@ -1011,6 +1016,11 @@ impl WorldRenderer {
         self.sun_brightness = brightness.clamp(0.0, 1.0);
     }
 
+    pub fn set_sky_scale(&mut self, red_green: f32, blue: f32) {
+        self.sky_rg = red_green.clamp(0.0, 1.0);
+        self.sky_b = blue.clamp(0.0, 1.0);
+    }
+
     pub fn lighting(&self) -> crate::daylight::Lighting {
         crate::daylight::Lighting {
             sun: self.sun_brightness,
@@ -1019,6 +1029,8 @@ impl WorldRenderer {
             flicker: self.torch_flicker,
             end: self.end_light,
             night_vision: self.brightening(),
+            sky_rg: self.sky_rg,
+            sky_b: self.sky_b,
         }
     }
 
@@ -1108,6 +1120,18 @@ impl WorldRenderer {
     pub fn set_tile_table(&mut self, tiles: Vec<[f32; 4]>) {
         self.tile_override = Some(tiles);
         self.update_tiles();
+    }
+
+    /// Back to the tiles of the block atlas, as before any `set_tile_table`.
+    pub fn clear_tile_table(&mut self) {
+        self.tile_override = None;
+        self.update_tiles();
+    }
+
+    /// Drops the override without rebuilding the tiles, for a caller that
+    /// sets a new block atlas right after (that rebuilds them once).
+    pub fn forget_tile_table(&mut self) {
+        self.tile_override = None;
     }
 
     fn update_tiles(&mut self) {
@@ -1381,10 +1405,11 @@ impl WorldRenderer {
             ],
             extra: self.light_extra(),
             origin: relative.origin.extend(0).to_array(),
-            eye: relative.eye.extend(0.0).to_array(),
+            eye: relative.eye.extend(self.sky_b).to_array(),
         };
         uniforms.set(Slot::World, bytemuck::bytes_of(&uniform));
-        let frustum = Frustum::from_view_proj(view_proj);
+        let frustum = Frustum::from_view_proj(&relative.view_proj);
+        let shift = relative.origin.as_vec3();
         self.culling_now = gpu_culling_for(self.gpu_culling, self.integrated, self.render_distance)
             && self.cull.as_ref().is_some_and(GpuCull::has_depth);
         if let (false, Some(cull)) = (self.culling_now, &mut self.cull) {
@@ -1394,9 +1419,11 @@ impl WorldRenderer {
             cull.prepare(
                 &self.queue,
                 uniforms,
-                view_proj,
+                &relative.view_proj,
                 frustum.planes(),
                 eye,
+                relative.origin,
+                relative.eye,
                 self.render_distance,
                 self.slots.len() as u32,
                 self.pages.len() as u32,
@@ -1411,7 +1438,7 @@ impl WorldRenderer {
             return;
         }
         self.prepared = Some(key);
-        self.view = Some(frustum);
+        self.view = Some((frustum, shift));
         if frustum.forward().dot(self.ranked_forward) < TURN_COS {
             self.ranked_forward = frustum.forward();
             self.view_turns += 1;
@@ -1436,7 +1463,7 @@ impl WorldRenderer {
                 };
                 let (lo, hi) = s.tight_box();
                 if !within_render_distance(s.pos, eye, self.render_distance)
-                    || !frustum.intersects_aabb(lo, hi)
+                    || !frustum.intersects_aabb(lo - shift, hi - shift)
                     || reached.is_some_and(|r| !r.contains(s.pos))
                 {
                     continue;
@@ -1466,7 +1493,7 @@ impl WorldRenderer {
                 (region.max_y + 1) as f32 * SECTION_EXTENT,
                 min.z + extent,
             );
-            if !frustum.intersects_aabb(min, max) {
+            if !frustum.intersects_aabb(min - shift, max - shift) {
                 continue;
             }
             for &slot in &region.slots {
@@ -1479,7 +1506,7 @@ impl WorldRenderer {
                     continue;
                 }
                 let (lo, hi) = s.tight_box();
-                if !frustum.intersects_aabb(lo, hi) {
+                if !frustum.intersects_aabb(lo - shift, hi - shift) {
                     continue;
                 }
                 if reached.is_some_and(|r| !r.contains(s.pos)) {
@@ -1772,7 +1799,7 @@ impl WorldRenderer {
     }
 
     pub fn sees(&self, pos: SectionPos) -> bool {
-        let Some(frustum) = &self.view else {
+        let Some((frustum, shift)) = &self.view else {
             return true;
         };
         let min = Vec3::new(
@@ -1780,7 +1807,7 @@ impl WorldRenderer {
             (pos.y * 16) as f32,
             (pos.z * 16) as f32,
         );
-        frustum.intersects_aabb(min, min + Vec3::splat(SECTION_EXTENT))
+        frustum.intersects_aabb(min - *shift, min + Vec3::splat(SECTION_EXTENT) - *shift)
             && !(self.occlusion_enabled && self.occlusion.known_hidden(pos))
     }
 

@@ -1,16 +1,25 @@
 //! Crafting recipes read at runtime from the player's own game data: the
-//! shaped and shapeless crafting recipes of the data pack and the item tags
-//! their ingredients name. Special recipes (dyeing, fireworks, banners and so
-//! on) are not loaded. Nothing from the game data is stored in the repository.
+//! shaped, shapeless and transmute crafting recipes of the data pack and the
+//! item tags their ingredients name. Four special recipes (decorated pot, repair, armor
+//! dyeing, firework rocket) are in `special.rs`; the others (banners and so on) are not loaded. Nothing from the game data is stored in the repository.
 
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use mako_protocol::v774::containers::SlotDisplay;
+use mako_protocol::v774::recipe_book::{
+    CATEGORY_CRAFTING_BUILDING, CATEGORY_CRAFTING_EQUIPMENT, CATEGORY_CRAFTING_MISC,
+    CATEGORY_CRAFTING_REDSTONE, RecipeBookEntry, RecipeDisplay,
+};
+use mako_protocol::v774::slot::{DataComponent, HolderSet, Slot, SuspiciousStewEffect};
 use mako_world_v774::ItemRegistry;
 use serde::Deserialize;
 
+use super::special::{self, Specials};
+
 const RECIPE_SHAPED: &str = "minecraft:crafting_shaped";
 const RECIPE_SHAPELESS: &str = "minecraft:crafting_shapeless";
+const RECIPE_TRANSMUTE: &str = "minecraft:crafting_transmute";
 const MAX_TAG_DEPTH: u32 = 8;
 const MAX_PATTERN: usize = 3;
 const MAX_INGREDIENTS: usize = 9;
@@ -45,6 +54,10 @@ struct RawRecipe {
     key: HashMap<String, RawIngredient>,
     #[serde(default)]
     ingredients: Vec<RawIngredient>,
+    input: Option<RawIngredient>,
+    material: Option<RawIngredient>,
+    category: Option<String>,
+    group: Option<String>,
     result: Option<RawResult>,
 }
 
@@ -61,9 +74,10 @@ enum RawTagEntry {
     Object { id: String },
 }
 
-/// The item ids that fit one ingredient slot, sorted.
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct Ingredient(Arc<[i32]>);
+/// The item ids that fit one ingredient slot, sorted, and how a recipe book
+/// shows the slot.
+#[derive(Debug, Clone, PartialEq)]
+struct Ingredient(Arc<[i32]>, SlotDisplay);
 
 impl Ingredient {
     fn accepts(&self, item_id: i32) -> bool {
@@ -79,6 +93,10 @@ enum Shape {
         cells: Vec<Option<Ingredient>>,
     },
     Shapeless(Vec<Ingredient>),
+    Transmute {
+        input: Ingredient,
+        material: Ingredient,
+    },
 }
 
 #[derive(Debug, Clone)]
@@ -86,22 +104,65 @@ struct Recipe {
     shape: Shape,
     item_id: i32,
     count: i32,
+    added: Vec<DataComponent>,
+    entry: RecipeBookEntry,
+}
+
+/// Where a recipe puts its ingredients in the crafting grid: `width` by
+/// `height` cells, row-major; `None` cells stay empty.
+pub struct GridFill<'a> {
+    pub width: usize,
+    pub height: usize,
+    pub cells: Vec<Option<&'a [i32]>>,
+    /// Shapeless recipes take the first free cells in any order.
+    pub shapeless: bool,
+}
+
+impl GridFill<'_> {
+    pub fn fits(&self, grid_width: usize) -> bool {
+        if self.shapeless {
+            self.cells.len() <= grid_width * grid_width
+        } else {
+            self.width <= grid_width && self.height <= grid_width
+        }
+    }
+
+    /// The grid cell (row-major, `grid_width` per row) of ingredient `index`.
+    pub fn cell(&self, index: usize, grid_width: usize) -> usize {
+        if self.shapeless {
+            index
+        } else {
+            // A recipe smaller than the grid sits in the middle, rounded towards the
+            // top left (real server: a 1 wide recipe in the middle column, a 3x1 in the
+            // middle row, a 2 wide one at the left; oracle scenarios b02 and p02).
+            let row = (grid_width - self.height) / 2 + index / self.width;
+            let col = (grid_width - self.width) / 2 + index % self.width;
+            row * grid_width + col
+        }
+    }
 }
 
 /// What a matching recipe makes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Crafted {
     pub item_id: i32,
     pub count: i32,
+    /// Components the recipe's result carries (the suspicious stew's effects).
+    pub added: Vec<DataComponent>,
+    /// Grid cell (row-major) whose item components the result keeps.
+    pub components_from: Option<usize>,
 }
 
 #[derive(Debug, Clone, Default)]
 pub struct RecipeBook {
     recipes: Vec<Recipe>,
+    specials: Specials,
 }
 
 struct Resolver<'a> {
     items: &'a ItemRegistry,
+    station: SlotDisplay,
+    groups: HashMap<String, i32>,
     read_tag: &'a mut dyn FnMut(&str) -> Option<Vec<u8>>,
     tags: HashMap<String, Arc<[i32]>>,
 }
@@ -119,7 +180,26 @@ impl Resolver<'_> {
         }
         ids.sort_unstable();
         ids.dedup();
-        (!ids.is_empty()).then(|| Ingredient(ids.into()))
+        if ids.is_empty() {
+            return None;
+        }
+        Some(Ingredient(ids.into(), self.display(raw)))
+    }
+
+    fn display(&self, raw: &RawIngredient) -> SlotDisplay {
+        let one = |name: &str| match name.strip_prefix('#') {
+            Some(tag) => Some(SlotDisplay::Tag(tag.to_string())),
+            None => self
+                .items
+                .index(name)
+                .map(|id| SlotDisplay::Item(i32::from(id))),
+        };
+        match raw {
+            RawIngredient::One(name) => one(name).unwrap_or(SlotDisplay::Empty),
+            RawIngredient::Many(names) => {
+                SlotDisplay::Composite(names.iter().filter_map(|name| one(name)).collect())
+            }
+        }
     }
 
     fn entry(&mut self, name: &str, out: &mut Vec<i32>, depth: u32) {
@@ -153,9 +233,13 @@ impl Resolver<'_> {
 
     fn recipe(&mut self, raw: RawRecipe) -> Option<Recipe> {
         let result = raw.result?;
-        if result.components.is_some() || !(1..=MAX_RESULT_COUNT).contains(&result.count) {
+        if !(1..=MAX_RESULT_COUNT).contains(&result.count) {
             return None;
         }
+        let added = match &result.components {
+            None => Vec::new(),
+            Some(components) => stew_components(components)?,
+        };
         let item_id = i32::from(self.items.index(&result.id)?);
         let shape = match raw.kind.as_str() {
             RECIPE_SHAPED => self.shaped(&raw.pattern, &raw.key)?,
@@ -170,12 +254,66 @@ impl Resolver<'_> {
                     .collect::<Option<Vec<_>>>()?;
                 Shape::Shapeless(ingredients)
             }
+            RECIPE_TRANSMUTE => Shape::Transmute {
+                input: self.ingredient(raw.input.as_ref()?)?,
+                material: self.ingredient(raw.material.as_ref()?)?,
+            },
             _ => return None,
         };
+        let result_display = SlotDisplay::ItemStack(Slot {
+            count: result.count,
+            item_id,
+            added: added.clone(),
+            removed: Vec::new(),
+        });
+        let display = match &shape {
+            Shape::Shaped {
+                width,
+                height,
+                cells,
+            } => RecipeDisplay::Shaped {
+                width: *width as i32,
+                height: *height as i32,
+                ingredients: cells
+                    .iter()
+                    .map(|cell| cell.as_ref().map_or(SlotDisplay::Empty, |i| i.1.clone()))
+                    .collect(),
+                result: result_display,
+                station: self.station.clone(),
+            },
+            Shape::Shapeless(ingredients) => RecipeDisplay::Shapeless {
+                ingredients: ingredients.iter().map(|i| i.1.clone()).collect(),
+                result: result_display,
+                station: self.station.clone(),
+            },
+            Shape::Transmute { input, material } => RecipeDisplay::Shapeless {
+                ingredients: vec![input.1.clone(), material.1.clone()],
+                result: result_display,
+                station: self.station.clone(),
+            },
+        };
+        let requirements = match &shape {
+            Shape::Shaped { cells, .. } => cells.iter().flatten().map(requirement).collect(),
+            Shape::Shapeless(ingredients) => ingredients.iter().map(requirement).collect(),
+            Shape::Transmute { input, material } => vec![requirement(input), requirement(material)],
+        };
+        let group = raw.group.filter(|group| !group.is_empty()).map(|group| {
+            let next = self.groups.len() as i32;
+            *self.groups.entry(group).or_insert(next)
+        });
         Some(Recipe {
             shape,
             item_id,
             count: result.count,
+            added,
+            entry: RecipeBookEntry {
+                display_id: 0,
+                display,
+                group,
+                category: category_of(raw.category.as_deref()),
+                requirements: Some(requirements),
+                flags: 0,
+            },
         })
     }
 
@@ -211,7 +349,118 @@ impl Resolver<'_> {
     }
 }
 
+/// Mob effect network ids of the effects the suspicious stew recipes use (Wiki: Effect, ID table).
+const STEW_EFFECTS: [(&str, i32); 10] = [
+    ("minecraft:jump_boost", 7),
+    ("minecraft:nausea", 8),
+    ("minecraft:regeneration", 9),
+    ("minecraft:fire_resistance", 11),
+    ("minecraft:blindness", 14),
+    ("minecraft:night_vision", 15),
+    ("minecraft:weakness", 17),
+    ("minecraft:poison", 18),
+    ("minecraft:wither", 19),
+    ("minecraft:saturation", 22),
+];
+
+/// The result components of the data pack's suspicious stew recipes; any other
+/// component makes the recipe unsupported.
+fn stew_components(components: &serde_json::Value) -> Option<Vec<DataComponent>> {
+    let object = components.as_object()?;
+    if object.len() != 1 {
+        return None;
+    }
+    let effects = object
+        .get("minecraft:suspicious_stew_effects")?
+        .as_array()?;
+    let effects = effects
+        .iter()
+        .map(|effect| {
+            let name = effect.get("id")?.as_str()?;
+            Some(SuspiciousStewEffect {
+                effect_id: STEW_EFFECTS.iter().find(|(n, _)| *n == name)?.1,
+                duration: i32::try_from(effect.get("duration")?.as_i64()?).ok()?,
+            })
+        })
+        .collect::<Option<Vec<_>>>()?;
+    Some(vec![DataComponent::SuspiciousStewEffects(effects)])
+}
+
+fn requirement(ingredient: &Ingredient) -> HolderSet {
+    HolderSet::Ids(ingredient.0.to_vec())
+}
+
+fn category_of(name: Option<&str>) -> i32 {
+    match name {
+        Some("building") => CATEGORY_CRAFTING_BUILDING,
+        Some("redstone") => CATEGORY_CRAFTING_REDSTONE,
+        Some("equipment") => CATEGORY_CRAFTING_EQUIPMENT,
+        _ => CATEGORY_CRAFTING_MISC,
+    }
+}
+
 impl Recipe {
+    fn placement(&self) -> GridFill<'_> {
+        match &self.shape {
+            Shape::Shaped {
+                width,
+                height,
+                cells,
+            } => GridFill {
+                width: *width,
+                height: *height,
+                cells: cells
+                    .iter()
+                    .map(|cell| cell.as_ref().map(|i| &*i.0))
+                    .collect(),
+                shapeless: false,
+            },
+            Shape::Shapeless(ingredients) => GridFill {
+                width: ingredients.len(),
+                height: 1,
+                cells: ingredients.iter().map(|i| Some(&*i.0)).collect(),
+                shapeless: true,
+            },
+            Shape::Transmute { input, material } => GridFill {
+                width: 2,
+                height: 1,
+                cells: vec![Some(&*input.0), Some(&*material.0)],
+                shapeless: true,
+            },
+        }
+    }
+
+    /// `Some(source)` when the grid fits; `source` is the cell whose
+    /// components the result keeps.
+    fn fit(&self, cells: &[Option<i32>], width: usize) -> Option<Option<usize>> {
+        if let Shape::Transmute { input, material } = &self.shape {
+            return self.transmute(input, material, cells).map(Some);
+        }
+        self.matches(cells, width).then_some(None)
+    }
+
+    fn transmute(
+        &self,
+        input: &Ingredient,
+        material: &Ingredient,
+        cells: &[Option<i32>],
+    ) -> Option<usize> {
+        let mut present = cells
+            .iter()
+            .enumerate()
+            .filter_map(|(index, cell)| cell.map(|id| (index, id)));
+        let (a, b) = (present.next()?, present.next()?);
+        if present.next().is_some() {
+            return None;
+        }
+        [(a, b), (b, a)]
+            .into_iter()
+            .find(|((_, first), (_, second))| {
+                *first != self.item_id && input.accepts(*first) && material.accepts(*second)
+            })
+            .map(|((index, _), _)| index)
+    }
+
     fn matches(&self, cells: &[Option<i32>], width: usize) -> bool {
         let Some(area) = Area::of(cells, width) else {
             return false;
@@ -242,6 +491,7 @@ impl Recipe {
                 let present: Vec<i32> = cells.iter().flatten().copied().collect();
                 present.len() == ingredients.len() && assign(ingredients, &present, 0, 0)
             }
+            Shape::Transmute { .. } => false,
         }
     }
 }
@@ -307,18 +557,38 @@ impl RecipeBook {
         recipe_files: &[Vec<u8>],
         read_tag: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
     ) -> Self {
+        let station = items
+            .index("minecraft:crafting_table")
+            .map_or(SlotDisplay::Empty, |id| SlotDisplay::Item(i32::from(id)));
         let mut resolver = Resolver {
             items,
+            station,
+            groups: HashMap::new(),
             read_tag,
             tags: HashMap::new(),
         };
-        let recipes = recipe_files
+        let kinds: Vec<String> = recipe_files
             .iter()
             .filter_map(|bytes| serde_json::from_slice::<RawRecipe>(bytes).ok())
-            .filter(|raw| raw.kind == RECIPE_SHAPED || raw.kind == RECIPE_SHAPELESS)
+            .map(|raw| raw.kind)
+            .filter(|kind| special::is_special(kind))
+            .collect();
+        let kinds: Vec<&str> = kinds.iter().map(String::as_str).collect();
+        let dyeable = resolver.tag("minecraft:dyeable", 0);
+        let pot_items = resolver.tag("minecraft:decorated_pot_ingredients", 0);
+        let specials = Specials::new(items, &kinds, dyeable, pot_items);
+        let mut recipes: Vec<Recipe> = recipe_files
+            .iter()
+            .filter_map(|bytes| serde_json::from_slice::<RawRecipe>(bytes).ok())
+            .filter(|raw| {
+                [RECIPE_SHAPED, RECIPE_SHAPELESS, RECIPE_TRANSMUTE].contains(&raw.kind.as_str())
+            })
             .filter_map(|raw| resolver.recipe(raw))
             .collect();
-        Self { recipes }
+        for (index, recipe) in recipes.iter_mut().enumerate() {
+            recipe.entry.display_id = index as i32;
+        }
+        Self { recipes, specials }
     }
 
     pub fn len(&self) -> usize {
@@ -329,16 +599,39 @@ impl RecipeBook {
         self.recipes.is_empty()
     }
 
+    /// Every recipe as a recipe book entry, with `flags` on each.
+    pub fn entries(&self, flags: u8) -> Vec<RecipeBookEntry> {
+        self.recipes
+            .iter()
+            .map(|recipe| RecipeBookEntry {
+                flags,
+                ..recipe.entry.clone()
+            })
+            .collect()
+    }
+
+    /// The recipe the book showed under `display_id`.
+    pub fn placement(&self, display_id: i32) -> Option<(GridFill<'_>, &RecipeDisplay)> {
+        let recipe = self.recipes.get(usize::try_from(display_id).ok()?)?;
+        Some((recipe.placement(), &recipe.entry.display))
+    }
+
+    /// The result of a special recipe (pot, repair, dye, rocket) for these grid stacks.
+    pub fn find_special(&self, grid: &[&Slot], width: usize) -> Option<Slot> {
+        self.specials.craft(grid, width)
+    }
+
     /// The first recipe that fits the grid (row-major, `width` cells per
     /// row). Shaped recipes match anywhere in the grid and mirrored.
     pub fn find(&self, cells: &[Option<i32>], width: usize) -> Option<Crafted> {
-        self.recipes
-            .iter()
-            .find(|recipe| recipe.matches(cells, width))
-            .map(|recipe| Crafted {
+        self.recipes.iter().find_map(|recipe| {
+            recipe.fit(cells, width).map(|components_from| Crafted {
                 item_id: recipe.item_id,
                 count: recipe.count,
+                added: recipe.added.clone(),
+                components_from,
             })
+        })
     }
 }
 
@@ -567,6 +860,21 @@ mod tests {
         ]);
         assert_eq!(book.len(), 1);
         assert!(!book.is_empty());
+    }
+
+    #[test]
+    fn transmute_recipes_take_the_input_and_the_material_in_any_cell() {
+        let items = items();
+        let transmute = r#"{"type":"minecraft:crafting_transmute","input":"minecraft:oak_log","material":"minecraft:coal","result":{"id":"minecraft:charcoal"}}"#;
+        let book = book(&[transmute]);
+        let log = Some(id(&items, "minecraft:oak_log"));
+        let coal = Some(id(&items, "minecraft:coal"));
+        let found = |cells: &[Option<i32>]| book.find(cells, 2).map(|c| c.components_from);
+        assert_eq!(found(&[log, coal, None, None]), Some(Some(0)));
+        assert_eq!(found(&[None, coal, log, None]), Some(Some(2)));
+        assert_eq!(found(&[log, log, None, None]), None);
+        assert_eq!(found(&[log, coal, coal, None]), None);
+        assert_eq!(found(&[log, None, None, None]), None);
     }
 
     #[test]

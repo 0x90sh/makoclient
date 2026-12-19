@@ -1,0 +1,54 @@
+{
+ "name": "riptide_dry",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "flight": true,
+ "fall": true,
+ "all_packets": true,
+ "hotbar": [
+  {
+   "slot": 0,
+   "item": "minecraft:trident",
+   "ench": [
+    {
+     "id": "minecraft:riptide",
+     "level": 1
+    }
+   ]
+  }
+ ],
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    60
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 3,
+   "keys": ""
+  },
+  {
+   "ticks": 15,
+   "keys": "U"
+  },
+  {
+   "ticks": 10,
+   "keys": ""
+  }
+ ]
+}

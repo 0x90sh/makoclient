@@ -1,3 +1,6 @@
+use mako_protocol::v774::metadata::EntityDataValue;
+use mako_world_v774::Entity;
+
 use crate::aabb::Aabb;
 use crate::math::{cos, sin};
 
@@ -205,11 +208,62 @@ pub struct PickTarget {
     pub bounds: Aabb,
 }
 
+/// Whether the entity is a baby (or a small armor stand) by its metadata; its hitbox is
+/// then [`mako_world_v774::sizes::baby_hitbox_scale`] of the adult one.
+pub fn baby_metadata(name: &str, entity: &Entity) -> bool {
+    if name.strip_prefix("minecraft:").unwrap_or(name) == "armor_stand" {
+        // 1.21.11 protocol entity metadata: armor stand index 15 bit 0x01 is Is Small.
+        matches!(
+            entity.metadata.get(&15),
+            Some(EntityDataValue::Byte(flags)) if flags & 0x01 != 0
+        )
+    } else {
+        mako_world_v774::sizes::baby_metadata_index(name).is_some_and(|index| {
+            matches!(
+                entity.metadata.get(&index),
+                Some(EntityDataValue::Boolean(true))
+            )
+        })
+    }
+}
+
+impl PickTarget {
+    /// The crosshair target for one client entity, resolving its metadata and scale attribute
+    /// through the same network state the client received.
+    pub fn from_entity(name: &str, entity: &Entity, scale_attribute: Option<i32>) -> Option<Self> {
+        if !mako_world_v774::sizes::entity_size(name).is_some_and(|size| size.pickable) {
+            return None;
+        }
+        let baby = baby_metadata(name, entity);
+        let scale = scale_attribute
+            .and_then(|id| entity.attributes.get(&id))
+            .map(|attribute| attribute.value() as f32)
+            .unwrap_or(1.0);
+        let hanging_direction = match entity.metadata.get(&8) {
+            Some(EntityDataValue::Direction(direction)) => Some(*direction),
+            _ => None,
+        };
+        let bounds = if crate::pose::is_posed_player(name) {
+            // A player's box follows the pose (entity data index 6) and the scale attribute.
+            let size = crate::pose::remote_dimensions(entity, scale.clamp(0.0625, 16.0));
+            let [x, y, z] = entity.position;
+            Aabb::from_feet(x, y, z, size.width, size.height)
+        } else {
+            target_bounds(name, entity.position, baby, scale, hanging_direction)?
+        };
+        Some(Self {
+            id: entity.id,
+            bounds,
+        })
+    }
+}
+
 /// The entity under the crosshair and its squared distance from the eye.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct EntityHit {
     pub id: i32,
     pub distance_sq: f64,
+    pub bounds: Aabb,
 }
 
 /// The nearest entity on the look ray within `range` of the eye. An eye inside a box
@@ -243,6 +297,7 @@ pub fn pick_entity(
             best = Some(EntityHit {
                 id: target.id,
                 distance_sq,
+                bounds: target.bounds,
             });
         }
     }
@@ -269,6 +324,56 @@ pub fn entity_hit_point(eye: [f64; 3], look: [f64; 3], length: f64, bounds: &Aab
     ]
 }
 
+/// The bounding box the crosshair uses for a target. Most entities use their feet position
+/// and the base size table; item frames use the center position sent for hanging entities and
+/// a thin box in their facing direction. `baby` applies the type-specific factor pinned by
+/// the `babyprobe_*` traces, and `scale` multiplies both dimensions (`scale` is the entity
+/// attribute documented on minecraft.wiki).
+pub fn target_bounds(
+    name: &str,
+    position: [f64; 3],
+    baby: bool,
+    scale: f32,
+    hanging_direction: Option<i32>,
+) -> Option<Aabb> {
+    let short = name.strip_prefix("minecraft:").unwrap_or(name);
+    let [x, y, z] = position;
+    if matches!(short, "item_frame" | "glow_item_frame") {
+        // The 1.21.11 protocol wiki gives item frames 0.75 x 0.75 with 0.0625 depth;
+        // frame traces show the entity position at the center of that box.
+        const PLANE: f64 = 0.75;
+        const DEPTH: f64 = 0.0625;
+        let (sx, sy, sz) = match hanging_direction.unwrap_or(3) {
+            0 | 1 => (PLANE, DEPTH, PLANE),
+            4 | 5 => (DEPTH, PLANE, PLANE),
+            _ => (PLANE, PLANE, DEPTH),
+        };
+        return Some(Aabb::new(
+            x - sx / 2.0,
+            y - sy / 2.0,
+            z - sz / 2.0,
+            x + sx / 2.0,
+            y + sy / 2.0,
+            z + sz / 2.0,
+        ));
+    }
+    let size = mako_world_v774::sizes::entity_size(name)?;
+    // minecraft.wiki's Attribute page gives scale the range 0.0625..16. Scale 1.7 pins
+    // float multiplication: the hit face is at 0.51000005 for a 0.6-wide zombie, not the
+    // 0.51000002 that double arithmetic would give.
+    let scale = scale.clamp(0.0625, 16.0);
+    let baby_factor = mako_world_v774::sizes::baby_hitbox_scale(short);
+    let factor = scale * if baby { baby_factor } else { 1.0 };
+    let scaled = |base: f32| base * factor;
+    Some(Aabb::from_feet(
+        x,
+        y,
+        z,
+        scaled(size.width),
+        scaled(size.height),
+    ))
+}
+
 /// What a right click on an entity does on the client before the server answers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EntityUse {
@@ -276,17 +381,137 @@ pub enum EntityUse {
     Pass,
     /// An armor stand takes the Interact At and nothing else is sent.
     ConsumeAt,
-    /// A villager takes the Interact and the arm swings.
+    /// The entity takes the Interact and the arm swings.
     ConsumeSwing,
+    /// The entity takes the Interact without an arm swing.
+    ConsumeNoSwing,
+}
+
+/// Target and hand state the client can use when it decides what an entity click does.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct EntityUseState {
+    pub sneaking: bool,
+    /// The hand being tried holds any item.
+    pub held_item: bool,
+    /// The target has an item in equipment slot 7, the saddle slot in the 1.21.11
+    /// Set Equipment table on minecraft.wiki.
+    pub saddled: bool,
+    /// The target has an item in equipment slot 6, the body slot in the 1.21.11
+    /// Set Equipment table on minecraft.wiki.
+    pub harnessed: bool,
+    /// An item frame already holds an item.
+    pub frame_filled: bool,
+    /// Abstract horse metadata index 17 bit 0x02 (`Is tame` in the 1.21.11
+    /// protocol entity metadata table).
+    pub tamed: bool,
+    /// The target is a baby. Baby horses are Pass in `baby_horse_center`.
+    pub baby: bool,
+    /// The target already carries a passenger. `occupied_minecart` passes to the held item
+    /// and offhand instead of consuming the click.
+    pub occupied: bool,
+}
+
+impl EntityUseState {
+    /// The target state for one hand, read from the entity data, equipment and passenger
+    /// state the client received. `sneaking` and `held_item` describe the click and hand,
+    /// not the target.
+    pub fn from_entity(name: &str, entity: &Entity, sneaking: bool, held_item: bool) -> Self {
+        Self {
+            sneaking,
+            held_item,
+            saddled: entity
+                .equipment
+                .get(&7)
+                .is_some_and(|stack| !stack.is_empty()),
+            harnessed: entity
+                .equipment
+                .get(&6)
+                .is_some_and(|stack| !stack.is_empty()),
+            frame_filled: matches!(
+                entity.metadata.get(&9),
+                Some(EntityDataValue::ItemStack(stack)) if !stack.is_empty()
+            ),
+            tamed: matches!(
+                entity.metadata.get(&17),
+                Some(EntityDataValue::Byte(flags)) if flags & 0x02 != 0
+            ),
+            baby: baby_metadata(name, entity),
+            occupied: !entity.passengers.is_empty(),
+        }
+    }
 }
 
 impl EntityUse {
-    /// By entity type, from the `1.21.11-interact` traces. Other types are treated as
-    /// `Pass` until a trace shows otherwise.
+    /// The empty-hand, standing behavior. Kept for callers that do not have entity state.
     pub fn of(name: &str) -> Self {
-        match name.strip_prefix("minecraft:").unwrap_or(name) {
+        Self::of_state(name, EntityUseState::default())
+    }
+
+    /// By entity type and client-visible state, from the `1.21.11-interact` and
+    /// `1.21.11-entity-use` traces. Other types are Pass until their own traces pin a
+    /// different result.
+    pub fn of_state(name: &str, state: EntityUseState) -> Self {
+        let short = name.strip_prefix("minecraft:").unwrap_or(name);
+        let chest_boat = short.ends_with("_chest_boat") || short == "bamboo_chest_raft";
+        let plain_boat = (short.ends_with("_boat") && !chest_boat) || short == "bamboo_raft";
+        match short {
             "armor_stand" => Self::ConsumeAt,
-            "villager" | "wandering_trader" => Self::ConsumeSwing,
+            "villager" => Self::ConsumeSwing,
+            // `babyprobe_wandering_trader` passes to the offhand while an adult trader consumes.
+            "wandering_trader" if !state.baby => Self::ConsumeSwing,
+            _ if chest_boat => Self::ConsumeSwing,
+            _ if plain_boat || short == "minecart" => {
+                if state.sneaking || (short == "minecart" && state.occupied) {
+                    Self::Pass
+                } else {
+                    Self::ConsumeSwing
+                }
+            }
+            "chest_minecart" | "hopper_minecart" | "furnace_minecart" => Self::ConsumeSwing,
+            "horse" | "donkey" | "mule" | "llama" | "trader_llama" | "zombie_horse" => {
+                if state.baby {
+                    Self::Pass
+                } else {
+                    Self::ConsumeSwing
+                }
+            }
+            "skeleton_horse" => {
+                if state.tamed {
+                    Self::ConsumeSwing
+                } else {
+                    Self::Pass
+                }
+            }
+            "camel" | "camel_husk" => {
+                if state.sneaking {
+                    Self::ConsumeSwing
+                } else {
+                    Self::ConsumeNoSwing
+                }
+            }
+            // `happy_ghast_harnessed` consumes and swings; unharnessed and sneaking probes
+            // pass to the offhand. minecraft.wiki says baby happy ghasts cannot be ridden.
+            "happy_ghast" => {
+                if state.harnessed && !state.baby && !state.sneaking {
+                    Self::ConsumeSwing
+                } else {
+                    Self::Pass
+                }
+            }
+            "pig" | "strider" => {
+                if state.saddled && !state.sneaking && !state.baby {
+                    Self::ConsumeSwing
+                } else {
+                    Self::Pass
+                }
+            }
+            "item_frame" | "glow_item_frame" => {
+                if state.frame_filled || state.held_item {
+                    Self::ConsumeSwing
+                } else {
+                    Self::Pass
+                }
+            }
             _ => Self::Pass,
         }
     }
@@ -315,6 +540,114 @@ mod tests {
         assert_eq!(EntityUse::of("minecraft:zombie"), EntityUse::Pass);
         assert_eq!(EntityUse::of("minecraft:armor_stand"), EntityUse::ConsumeAt);
         assert_eq!(EntityUse::of("minecraft:villager"), EntityUse::ConsumeSwing);
+        assert_eq!(EntityUse::of("minecraft:oak_boat"), EntityUse::ConsumeSwing);
+        assert_eq!(EntityUse::of("minecraft:camel"), EntityUse::ConsumeNoSwing);
+    }
+
+    #[test]
+    fn entity_use_uses_client_visible_state() {
+        let sneaking = EntityUseState {
+            sneaking: true,
+            ..EntityUseState::default()
+        };
+        assert_eq!(
+            EntityUse::of_state("minecraft:oak_boat", sneaking),
+            EntityUse::Pass
+        );
+        assert_eq!(
+            EntityUse::of_state(
+                "minecraft:minecart",
+                EntityUseState {
+                    occupied: true,
+                    ..EntityUseState::default()
+                }
+            ),
+            EntityUse::Pass
+        );
+        assert_eq!(
+            EntityUse::of_state("minecraft:camel", sneaking),
+            EntityUse::ConsumeSwing
+        );
+        assert_eq!(
+            EntityUse::of_state(
+                "minecraft:pig",
+                EntityUseState {
+                    saddled: true,
+                    ..EntityUseState::default()
+                }
+            ),
+            EntityUse::ConsumeSwing
+        );
+        assert_eq!(
+            EntityUse::of_state(
+                "minecraft:item_frame",
+                EntityUseState {
+                    held_item: true,
+                    ..EntityUseState::default()
+                }
+            ),
+            EntityUse::ConsumeSwing
+        );
+        assert_eq!(
+            EntityUse::of_state(
+                "minecraft:horse",
+                EntityUseState {
+                    baby: true,
+                    ..EntityUseState::default()
+                }
+            ),
+            EntityUse::Pass
+        );
+    }
+
+    #[test]
+    fn baby_and_scale_change_target_boxes() {
+        let baby = target_bounds("minecraft:zombie", [0.5, 4.0, 2.2], true, 1.0, None).unwrap();
+        assert_eq!(baby.max_x - baby.min_x, f64::from(0.6f32 * 0.5));
+        assert_eq!(baby.max_y - baby.min_y, f64::from(1.95f32 * 0.5));
+
+        let scaled = target_bounds("minecraft:zombie", [0.5, 4.0, 2.2], false, 1.7, None).unwrap();
+        assert_eq!((scaled.min_z - 2.2) as f32, -0.51000005);
+
+        let baby_scaled =
+            target_bounds("minecraft:zombie", [0.5, 4.0, 2.2], true, 2.0, None).unwrap();
+        assert_eq!((baby_scaled.min_z - 2.2) as f32, -0.3);
+
+        let high = target_bounds("minecraft:zombie", [0.5, 4.0, 2.2], false, 20.0, None).unwrap();
+        assert_eq!(high.max_x - high.min_x, f64::from(0.6f32 * 16.0));
+        let low = target_bounds("minecraft:zombie", [0.5, 4.0, 2.2], false, 0.01, None).unwrap();
+        assert_eq!(low.max_x - low.min_x, f64::from(0.6f32 * 0.0625));
+    }
+
+    #[test]
+    fn item_frame_boxes_are_centered_and_directional() {
+        let north = target_bounds(
+            "minecraft:item_frame",
+            [0.5, 5.5, 2.03125],
+            false,
+            1.0,
+            Some(2),
+        )
+        .unwrap();
+        assert_eq!(north.min_x, 0.125);
+        assert_eq!(north.max_x, 0.875);
+        assert_eq!(north.min_y, 5.125);
+        assert_eq!(north.max_y, 5.875);
+        assert_eq!(north.min_z, 2.0);
+        assert_eq!(north.max_z, 2.0625);
+
+        let east = target_bounds(
+            "minecraft:item_frame",
+            [2.03125, 5.5, 0.5],
+            false,
+            1.0,
+            Some(5),
+        )
+        .unwrap();
+        assert_eq!(east.min_x, 2.0);
+        assert_eq!(east.max_x, 2.0625);
+        assert_eq!(east.min_z, 0.125);
+        assert_eq!(east.max_z, 0.875);
     }
 
     fn target(id: i32, z: f64) -> PickTarget {

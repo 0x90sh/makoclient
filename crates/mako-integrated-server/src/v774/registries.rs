@@ -2,7 +2,7 @@ use mako_protocol::v774::configuration::{Registry, RegistryEntry, RegistryTags};
 use mako_protocol::v774::nbt::Nbt;
 use std::collections::HashMap;
 
-use mako_world_v774::{AIR, BlockRegistry, Dimension, ItemRegistry};
+use mako_world_v774::{AIR, BlockRegistry, Dimension, ItemRegistry, placed_block_name};
 
 pub const OVERWORLD: &str = "minecraft:overworld";
 pub const REGISTRY_DIMENSION_TYPE: &str = "minecraft:dimension_type";
@@ -42,6 +42,76 @@ pub fn overworld_dimension_type(dimension: Dimension) -> Nbt {
     ])
 }
 
+/// Every biome of 1.21.11 (names only: the client has the data), plains first because the
+/// generated chunks use biome 0. A shot scene that fills biomes names any of them.
+pub const BIOME_NAMES: [&str; 65] = [
+    "minecraft:plains",
+    "minecraft:badlands",
+    "minecraft:bamboo_jungle",
+    "minecraft:basalt_deltas",
+    "minecraft:beach",
+    "minecraft:birch_forest",
+    "minecraft:cherry_grove",
+    "minecraft:cold_ocean",
+    "minecraft:crimson_forest",
+    "minecraft:dark_forest",
+    "minecraft:deep_cold_ocean",
+    "minecraft:deep_dark",
+    "minecraft:deep_frozen_ocean",
+    "minecraft:deep_lukewarm_ocean",
+    "minecraft:deep_ocean",
+    "minecraft:desert",
+    "minecraft:dripstone_caves",
+    "minecraft:end_barrens",
+    "minecraft:end_highlands",
+    "minecraft:end_midlands",
+    "minecraft:eroded_badlands",
+    "minecraft:flower_forest",
+    "minecraft:forest",
+    "minecraft:frozen_ocean",
+    "minecraft:frozen_peaks",
+    "minecraft:frozen_river",
+    "minecraft:grove",
+    "minecraft:ice_spikes",
+    "minecraft:jagged_peaks",
+    "minecraft:jungle",
+    "minecraft:lukewarm_ocean",
+    "minecraft:lush_caves",
+    "minecraft:mangrove_swamp",
+    "minecraft:meadow",
+    "minecraft:mushroom_fields",
+    "minecraft:nether_wastes",
+    "minecraft:ocean",
+    "minecraft:old_growth_birch_forest",
+    "minecraft:old_growth_pine_taiga",
+    "minecraft:old_growth_spruce_taiga",
+    "minecraft:pale_garden",
+    "minecraft:river",
+    "minecraft:savanna",
+    "minecraft:savanna_plateau",
+    "minecraft:small_end_islands",
+    "minecraft:snowy_beach",
+    "minecraft:snowy_plains",
+    "minecraft:snowy_slopes",
+    "minecraft:snowy_taiga",
+    "minecraft:soul_sand_valley",
+    "minecraft:sparse_jungle",
+    "minecraft:stony_peaks",
+    "minecraft:stony_shore",
+    "minecraft:sunflower_plains",
+    "minecraft:swamp",
+    "minecraft:taiga",
+    "minecraft:the_end",
+    "minecraft:the_void",
+    "minecraft:warm_ocean",
+    "minecraft:warped_forest",
+    "minecraft:windswept_forest",
+    "minecraft:windswept_gravelly_hills",
+    "minecraft:windswept_hills",
+    "minecraft:windswept_savanna",
+    "minecraft:wooded_badlands",
+];
+
 pub fn registries(dimension: Dimension) -> Vec<Registry> {
     vec![
         Registry {
@@ -53,10 +123,13 @@ pub fn registries(dimension: Dimension) -> Vec<Registry> {
         },
         Registry {
             id: REGISTRY_BIOME.into(),
-            entries: vec![RegistryEntry {
-                id: "minecraft:plains".into(),
-                data: None,
-            }],
+            entries: BIOME_NAMES
+                .iter()
+                .map(|name| RegistryEntry {
+                    id: (*name).into(),
+                    data: None,
+                })
+                .collect(),
         },
         Registry {
             id: REGISTRY_ENTITY_TYPE.into(),
@@ -84,10 +157,13 @@ pub fn item_blocks(items: &ItemRegistry, blocks: &BlockRegistry) -> HashMap<i32,
         let Ok(index) = u16::try_from(index) else {
             break;
         };
-        let Some(name) = items.name(index) else {
+        let Some(entry) = items.item(index) else {
             continue;
         };
-        if let Some(state) = blocks.default_state(name)
+        if !entry.is_block_item() {
+            continue;
+        }
+        if let Some(state) = blocks.default_state(placed_block_name(&entry.name))
             && state != AIR
         {
             map.insert(i32::from(index), state);

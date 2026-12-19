@@ -122,6 +122,10 @@ pub fn click_right(mut slot: Slot, mut cursor: Slot, items: &ItemRegistry) -> (S
         slot.count += 1;
         cursor.count -= 1;
         empty_when_zero(&mut cursor);
+    } else if !same_kind(&slot, &cursor) {
+        // A different item under the cursor swaps with the slot, like a left click
+        // (real client, oracle scenario c01_axe_and_mirror).
+        std::mem::swap(&mut slot, &mut cursor);
     }
     (slot, cursor)
 }
@@ -144,6 +148,11 @@ pub struct InventoryState {
     pub held_slot: u8,
     pub open_container: Option<OpenContainer>,
     pub cooldowns: FxHashMap<String, i32>,
+    /// Item ids the furnace smelts (the server's `furnace_input` property set), sorted.
+    pub furnace_inputs: Vec<i32>,
+    /// The trades of the open villager or trader screen and the one selected.
+    pub trades: Vec<mako_protocol::v774::slot::clientbound::TradeOffer>,
+    pub selected_trade: Option<usize>,
 }
 
 impl Default for InventoryState {
@@ -155,12 +164,28 @@ impl Default for InventoryState {
             held_slot: 0,
             open_container: None,
             cooldowns: FxHashMap::default(),
+            furnace_inputs: Vec::new(),
+            trades: Vec::new(),
+            selected_trade: None,
         }
     }
 }
 
 impl InventoryState {
+    /// Keeps the item sets the menus' shift-click rules use from a recipe update.
+    pub fn set_property_sets(&mut self, sets: &[mako_protocol::v774::containers::PropertySet]) {
+        if let Some(set) = sets
+            .iter()
+            .find(|set| set.name == "minecraft:furnace_input")
+        {
+            self.furnace_inputs = set.items.clone();
+            self.furnace_inputs.sort_unstable();
+        }
+    }
+
     pub fn open_screen(&mut self, p: &OpenScreen) {
+        self.trades.clear();
+        self.selected_trade = None;
         self.open_container = Some(OpenContainer {
             id: p.container_id,
             kind: p.kind,
@@ -171,11 +196,25 @@ impl InventoryState {
         });
     }
 
+    /// The trade list the server sent for the open screen.
+    pub fn set_trades(&mut self, p: &mako_protocol::v774::slot::clientbound::MerchantOffers) {
+        if self
+            .open_container
+            .as_ref()
+            .is_some_and(|open| open.id == p.container_id)
+        {
+            self.trades.clone_from(&p.offers);
+            self.selected_trade = None;
+        }
+    }
+
     pub fn close_container(&mut self, p: &CloseContainer) -> bool {
         if let Some(open) = &self.open_container
             && (p.container_id == 0 || open.id == p.container_id)
         {
             self.open_container = None;
+            self.trades.clear();
+            self.selected_trade = None;
             return true;
         }
         false
@@ -466,7 +505,7 @@ impl InventoryState {
         Some(open.slots.get(menu).unwrap_or(&EMPTY_SLOT))
     }
 
-    fn set_menu_slot(&mut self, menu: usize, stack: Slot) {
+    pub(crate) fn set_menu_slot(&mut self, menu: usize, stack: Slot) {
         let Some(open) = self.open_container.as_mut() else {
             return;
         };
@@ -780,10 +819,14 @@ mod tests {
 
         inv.player_slots[21] = item(stone + 1, 9);
         assert!(
-            !inv.click(21, CLICK_RIGHT, &registry),
-            "different kinds do not interact"
+            inv.click(21, CLICK_RIGHT, &registry),
+            "different kinds swap, as the real client does"
         );
+        assert_eq!(inv.player_slots[21], item(stone, 1));
+        assert_eq!(inv.cursor, item(stone + 1, 9));
+        assert!(inv.click(21, CLICK_RIGHT, &registry));
         assert_eq!(inv.player_slots[21], item(stone + 1, 9));
+        assert_eq!(inv.cursor, item(stone, 1));
 
         inv.player_slots[MENU_HOTBAR_FIRST as usize] = item(stone, 1);
         assert!(inv.click(MENU_HOTBAR_FIRST, CLICK_RIGHT, &registry));

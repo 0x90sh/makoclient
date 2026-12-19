@@ -27,8 +27,8 @@ jobs:
       - uses: actions/checkout@v7
       - name: System libraries
         run: |
-          sudo apt-get update -q
-          sudo apt-get install -yq --no-install-recommends libxkbcommon-dev libwayland-dev libfontconfig1-dev pkg-config
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.*; sudo apt-get update -q
+          sudo apt-get install -yq --no-install-recommends libxkbcommon-dev libwayland-dev libfontconfig1-dev libasound2-dev pkg-config
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
@@ -41,7 +41,36 @@ jobs:
           for page in play mods packs servers settings; do
             target/debug/mako-launcher-slint --screenshot "shots/$page.png" --page "$page"
           done
+          for state in performance privacy privacy-off updates import about servers error theme-editor; do
+            target/debug/mako-launcher-slint --screenshot "shots/settings-$state.png" --page settings --state "$state"
+          done
           target/debug/mako-launcher-slint --screenshot shots/play-1024x640.png --size 1024x640
+          target/debug/mako-launcher-slint --screenshot shots/mods-add.png --page mods --state add
+          target/debug/mako-launcher-slint --screenshot shots/mods-offline.png --page mods --state offline
+          target/debug/mako-launcher-slint --screenshot shots/packs-installed.png --page packs --state installed
+          target/debug/mako-launcher-slint --screenshot shots/packs-offline.png --page packs --state offline
+          for state in downloading download-started download-failed download-cancelled signed-out account-menu-open several-accounts sign-in-dialog sign-in-browser sign-in-waiting sign-in-failed beta-locked dev \
+            update-checking update-up-to-date update-available update-available-portable update-downloading \
+            update-downloading-unknown update-verifying update-ready update-ready-auto update-ready-running \
+            update-installing update-failed update-offline update-toast-ready update-toast-installing \
+            update-toast-updated crash-dialog crash-dialog-shared crash-dialog-copied consent changelog log; do
+            target/debug/mako-launcher-slint --screenshot "shots/play-$state.png" --page play --state "$state"
+          done
+          for state in import-dialog import-importing import-done import-error import-empty import-hint quick-intro quick-battery quick-running quick-done quick-failed-api quick-error; do
+            target/debug/mako-launcher-slint --screenshot "shots/$state.png" --page play --state "$state"
+          done
+          target/debug/mako-launcher-slint --screenshot shots/play-focus.png --page play --state signed-in --tab 7
+          target/debug/mako-launcher-slint --screenshot shots/crash-dialog-focus.png --page play --state crash-dialog --tab 1
+          target/debug/mako-launcher-slint --screenshot shots/settings-menu-arrows.png --page settings --tab 6 --keys down,down
+          target/debug/mako-launcher-slint --screenshot shots/mods-dropdown-keys.png --page mods --tab 8 --keys down,down
+          target/debug/mako-launcher-slint --screenshot shots/changelog-trap.png --page play --state signed-in --tab 11 --keys return,shift-tab
+          target/debug/mako-launcher-slint --screenshot shots/changelog-focus-back.png --page play --state signed-in --tab 11 --keys return,escape
+          for state in themed-petals themed-snow themed-stars themed-lilies themed-bubbles themed-video; do
+            target/debug/mako-launcher-slint --screenshot "shots/play-$state.png" --page play --state "$state"
+          done
+          for state in list empty add edit error remove locked; do
+            target/debug/mako-launcher-slint --screenshot "shots/servers-$state.png" --page servers --state "$state"
+          done
       - uses: actions/upload-artifact@v7
         with:
           name: launcher-slint-shots

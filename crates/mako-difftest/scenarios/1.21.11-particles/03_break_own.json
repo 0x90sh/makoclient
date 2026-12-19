@@ -1,0 +1,56 @@
+{
+ "name": "break_own",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    30
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    0,
+    5,
+    3
+   ],
+   "to": [
+    0,
+    5,
+    3
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "record_particles": true,
+ "steps": [
+  {
+   "ticks": 14,
+   "keys": "L"
+  },
+  {
+   "ticks": 40,
+   "keys": ""
+  }
+ ],
+ "hotbar": [
+  {
+   "slot": 0,
+   "item": "minecraft:diamond_pickaxe",
+   "count": 1
+  }
+ ]
+}

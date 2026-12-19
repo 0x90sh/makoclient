@@ -57,6 +57,18 @@ pub struct Session {
     pub crash: Option<String>,
 }
 
+/// Tells the game where the launcher program is (`mako-launcher --theme-studio`).
+pub const LAUNCHER_EXE_ENV: &str = "MAKO_LAUNCHER_EXE";
+
+/// This launcher as a program the game can start: the AppImage file when it runs from one (the mounted copy
+/// goes away with this process), else this program.
+fn launcher_exe() -> Option<std::path::PathBuf> {
+    std::env::var_os("APPIMAGE")
+        .map(std::path::PathBuf::from)
+        .filter(|path| path.is_file())
+        .or_else(|| std::env::current_exe().ok())
+}
+
 #[derive(Default)]
 pub struct ClientProcess {
     child: Option<Child>,
@@ -120,7 +132,7 @@ pub fn arguments(
     if preferences.checker && crate::account::DEV_BUILD {
         args.push("--checker".into());
     }
-    if preferences.analytics == Some(true) {
+    if preferences.analytics_allowed() {
         args.push("--analytics".into());
     }
     if !preferences.crash_reports {
@@ -309,6 +321,10 @@ impl ClientProcess {
         crate::appimage_env::clean(&mut command);
         if let Some(dir) = minecraft_dir {
             command.env("MAKO_MINECRAFT_DIR", dir);
+        }
+        // The game's "Edit theme" starts the launcher's Theme Studio window with this program.
+        if let Some(launcher) = launcher_exe() {
+            command.env(LAUNCHER_EXE_ENV, launcher);
         }
         std::thread::spawn(move || client_log::pump(reader, sink));
         #[cfg(windows)]
@@ -715,6 +731,7 @@ mod tests {
             arguments(
                 &Preferences {
                     analytics,
+                    analytics_version: crate::preferences::ANALYTICS_VERSION,
                     crash_reports,
                     daily_count: false,
                     ..Preferences::default()
@@ -733,6 +750,12 @@ mod tests {
         assert_eq!(args(None, false)?, expected);
         expected.insert(base.len(), "--analytics");
         assert_eq!(args(Some(true), false)?, expected);
+        let stale = Preferences {
+            analytics: Some(true),
+            daily_count: false,
+            ..Preferences::default()
+        };
+        assert_eq!(arguments(&stale, None, Start::Multiplayer)?, base);
         let counted = arguments(&Preferences::default(), None, Start::Multiplayer)?;
         assert_eq!(counted.last().map(String::as_str), Some("--daily-count"));
         Ok(())

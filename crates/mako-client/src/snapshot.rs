@@ -9,13 +9,14 @@ use mako_render::first_person::{HandPose, HandStyle, HandUse};
 use mako_render::objects::{arrow_direction, tnt_flash, tnt_swell};
 use mako_render::player_model::display_matrix;
 use mako_render::{
-    ARMOUR_SLOTS, Camera, Cape, CapeSwing, CartTilt, CloudSettings, Dimension, FrameContent,
-    HandArm, LabelStyle, Lighting, MAP_PIXELS, MapCard, MobInstance, MobKind, MobLook,
-    PlayerInstance, PlayerPose, Renderer, SkyState, StandInstance, WeatherState, mesh_sections,
+    ARMOUR_SLOTS, CAPE_SEGMENTS, Camera, Cape, CapeSwing, CartTilt, CloudSettings, Dimension,
+    FrameContent, HandArm, HeadItem, LabelStyle, Lighting, MAP_PIXELS, MapCard, MobInstance,
+    MobKind, MobLook, PlayerInstance, PlayerPose, Renderer, SkyState, StandInstance, WeatherState,
+    mesh_sections,
 };
 
 use crate::app::{
-    apply_video_options, block_outline, collect_cracks, load_armour, load_atlas,
+    PUMPKIN, apply_video_options, block_outline, collect_cracks, load_armour, load_atlas,
     load_cloud_texture, load_gui_atlas, load_mobs, load_panorama_textures, load_shadow_texture,
     load_skins, load_sky_textures, load_weather_textures,
 };
@@ -53,6 +54,8 @@ use mako_world::{
 pub struct Scene<'a> {
     pub name: Option<&'a str>,
     pub cursor: Option<(f32, f32)>,
+    /// `--scroll N`: scrolls the list of an options page by N pixels, or a Statistics list by N notches.
+    pub scroll: Option<f32>,
     pub skin: Option<&'a Path>,
     pub cape: Option<&'a Path>,
 }
@@ -321,11 +324,26 @@ fn options_scene(scene: &Scene) -> Option<OptionsMenu> {
     menu.open(in_game, Some(2));
     menu.show(page);
     if page == Page::Language {
-        menu.set_languages(vec![
-            ("en_US".into(), "English (US)".into()),
-            ("cs_CZ".into(), "Cestina (Cesko)".into()),
-            ("de_DE".into(), "Deutsch (Deutschland)".into()),
-        ]);
+        // The languages the installed assets list, like the real screen; three fixed rows without assets.
+        let installed: Vec<_> = crate::language::available_languages()
+            .into_iter()
+            .map(|info| {
+                let display = info.display();
+                (info.code, display)
+            })
+            .collect();
+        menu.set_languages(if installed.len() < 2 {
+            vec![
+                ("en_US".into(), "English (US)".into()),
+                ("cs_CZ".into(), "Cestina (Cesko)".into()),
+                ("de_DE".into(), "Deutsch (Deutschland)".into()),
+            ]
+        } else {
+            installed
+        });
+    }
+    if let Some(scroll) = scene.scroll {
+        menu.set_scroll(scroll);
     }
     if let Some((x, y)) = scene.cursor {
         let mut options = GameOptions::default();
@@ -445,7 +463,7 @@ fn scene_ping(
 ) -> crate::menu::Ping {
     let json = serde_json::json!({ "text": motd }).to_string();
     crate::menu::Ping::Online {
-        motd: crate::chat::parse(&json, lang),
+        motd: crate::chat::parse_with_base(&json, lang, mako_render::rgb(0x808080)),
         online: Some(online),
         max: Some(max),
         millis: Some(millis),
@@ -521,6 +539,47 @@ fn servers_scene(
         return;
     }
     let icon = crate::favicon::data_url(&scene_icon()).unwrap_or_default();
+    if matches!(
+        name,
+        "servers-compare"
+            | "servers-direct"
+            | "servers-add"
+            | "servers-edit"
+            | "servers-compare-lan"
+    ) {
+        // The two saved servers of tools/ui-servers-dat.py, as the real client shows them after
+        // pinging tools/ui-fixture-server.py: one answers, the other port is closed. No selection.
+        menu.servers = vec![
+            entry("Local test server", "127.0.0.1:25581", Some(icon)),
+            entry("Practice", "127.0.0.1:25999", None),
+        ];
+        menu.set_ping(0, scene_ping("Mako practice and duels", 12, 100, 2, lang));
+        menu.set_ping(
+            1,
+            crate::menu::Ping::Failed("could not resolve or connect".into()),
+        );
+        if name == "servers-compare-lan" {
+            // the game `tools/ui-fixture-server.py --lan` announces
+            let address = std::net::SocketAddrV4::new(std::net::Ipv4Addr::new(127, 0, 0, 1), 25565);
+            menu.set_lan_games(vec![crate::lan::Game::new("My World", address)]);
+        }
+        menu.page = crate::menu::Page::Servers {
+            selected: (name == "servers-edit").then_some(0),
+        };
+        // the three screens opened from the list: Direct Connect, Add Server and Edit Server
+        let button = match name {
+            "servers-direct" => Some("Direct Connect"),
+            "servers-add" => Some("Add server"),
+            "servers-edit" => Some("Edit"),
+            _ => None,
+        };
+        if let Some((x, y)) = button.and_then(|label| menu.button_center(size, label)) {
+            menu.set_cursor(x, y);
+            menu.click(size, lang);
+            menu.set_cursor(0.0, 0.0);
+        }
+        return;
+    }
     let mut servers = vec![
         entry("Local test server", "127.0.0.1:25570", Some(icon)),
         entry("Practice", "practice.example.net", None),
@@ -763,16 +822,19 @@ const SCENE_POTIONS: [PotionLine; 3] = [
         id: 1,
         amplifier: 1,
         ticks: 1780,
+        sprite: None,
     },
     PotionLine {
         id: 5,
         amplifier: 0,
         ticks: 610,
+        sprite: None,
     },
     PotionLine {
         id: 12,
         amplifier: 0,
         ticks: 5200,
+        sprite: None,
     },
 ];
 
@@ -1460,6 +1522,7 @@ fn interaction_world() -> Result<World> {
         yaw,
         pitch,
         adventure: false,
+        spectator: false,
         local: false,
         own_id: None,
         own_uuid: None,
@@ -1542,7 +1605,7 @@ fn interaction_particles(
 
 const SKIN_SLOT: u16 = 0;
 const CAPE_SLOT: u16 = 1;
-const FLOAT_SLOT_BASE: u16 = 2;
+const PREVIEW_CAPE_SLOT: u16 = 2;
 
 fn load_custom(renderer: &mut Renderer, scene: &Scene) -> Result<(Option<u16>, Option<u16>)> {
     let mut slots = (None, None);
@@ -1628,7 +1691,7 @@ fn snapshot_player(
         skin,
         cape: cape.map(|slot| Cape {
             slot,
-            swing: CapeSwing::new([0.0, 0.0, 0.0], body_yaw, 0.0, 0.0, false),
+            shape: [CapeSwing::REST; CAPE_SEGMENTS],
         }),
         layers: SKIN_PARTS_ALL,
         local: false,
@@ -2031,6 +2094,55 @@ fn push_players(renderer: &mut Renderer, scene: &Scene, textured: bool) -> Resul
         custom,
         textured,
     ));
+    Ok(())
+}
+
+const CAPE_SCENE_LIFT: f32 = 30.0;
+
+fn cape_scene(renderer: &mut Renderer, textured: bool) -> Result<()> {
+    let cape = crate::cosmetics::CapeChoice::from_item("mako_beta")
+        .unwrap_or_default()
+        .texture()
+        .context("no built-in cape")?;
+    let image = mako_assets::player_cape(&cape.1)?;
+    let slot = renderer
+        .set_skin_slot(CAPE_SLOT, &image)
+        .then_some(CAPE_SLOT);
+    let (x, y, z) = (SPAWN.0 as f32, SPAWN.1 as f32, SPAWN.2 as f32);
+    let mesh = renderer.entities_mut();
+    mesh.clear();
+    for (dx, yaw, step, ticks) in [
+        (2.6, 90.0, [0.0, 0.0], 20),
+        (1.3, 90.0, [0.216, 0.0], 40),
+        (0.0, 90.0, [0.28, 0.0], 40),
+        (-1.3, 90.0, [0.28, -0.5], 5),
+        (-2.6, 0.0, [0.0, 0.0], 4),
+    ] {
+        let mut feet = [0.0_f64; 3];
+        let turning = step == [0.0, 0.0] && yaw == 0.0;
+        let mut cloth = crate::cape_cloth::CapeCloth::new(feet, yaw);
+        for tick in 0..ticks {
+            feet[0] -= step[0];
+            feet[1] += step[1];
+            let turn = if turning {
+                18.0 * (3 - tick) as f32
+            } else {
+                0.0
+            };
+            cloth.tick(feet, yaw + turn, false);
+        }
+        let mut player = snapshot_player(
+            Vec3::new(x + dx, y + CAPE_SCENE_LIFT, z + 4.0),
+            yaw,
+            SkinModel::Classic,
+            (None, slot),
+            textured,
+        );
+        if let Some(cape) = &mut player.cape {
+            cape.shape = cloth.sample(1.0, ticks as f32);
+        }
+        mesh.player(&player);
+    }
     Ok(())
 }
 
@@ -2464,7 +2576,8 @@ fn trees_world(second: bool) -> SceneStart {
     (world, (0.5, 62.0, -10.0, 0.0, 5.0))
 }
 
-const OBJECT_SCENES: [&str; 13] = [
+const OBJECT_SCENES: [&str; 14] = [
+    "objects-pistons",
     "objects-banners",
     "objects-skulls",
     "objects-maps",
@@ -2597,6 +2710,7 @@ fn mob_row(name: &str) -> (f32, f32, Vec<(MobKind, MobLook)>) {
             vec![
                 plain(Snowman),
                 plain(IronGolem),
+                plain(Witch),
                 plain(Mooshroom),
                 with(Sheep, |l| l.color = 11),
                 with(Pig, |l| l.baby = true),
@@ -2754,6 +2868,51 @@ fn objects_scene(renderer: &mut Renderer, icons: &ItemIcons, name: &str, texture
                 let item = item.map_or(FrameContent::Empty, FrameContent::Item);
                 mesh.item_frame(at, 2, item, i * 2, day);
             }
+        }
+        "objects-pistons" => {
+            let draw = |mesh: &mut mako_render::EntityMesh, state: BlockState, at: Vec3| {
+                if let Some(model) = icons.block_model(state) {
+                    mesh.block_cube(at, &model, 1.0, day, 0.0);
+                }
+            };
+            for (row, id) in [33u16, 29].into_iter().enumerate() {
+                let z0 = z + 4.0 + row as f32 * 3.0;
+                for (column, progress) in [0.0f32, 0.5, 1.0].into_iter().enumerate() {
+                    let x0 = x - 8.0 + column as f32 * 5.0;
+                    let sticky = if id == 29 { 8 } else { 0 };
+                    draw(mesh, BlockState::new(id, 5 | 8), Vec3::new(x0, lift, z0));
+                    draw(
+                        mesh,
+                        BlockState::new(34, 5 | sticky),
+                        Vec3::new(x0 + progress, lift, z0),
+                    );
+                    draw(
+                        mesh,
+                        BlockState::new(53, 0),
+                        Vec3::new(x0 + 1.0 + progress, lift, z0),
+                    );
+                }
+            }
+            draw(
+                mesh,
+                BlockState::new(33, 1),
+                Vec3::new(x + 8.0, lift, z + 4.0),
+            );
+            draw(
+                mesh,
+                BlockState::new(33, 2),
+                Vec3::new(x + 10.0, lift, z + 4.0),
+            );
+            draw(
+                mesh,
+                BlockState::new(85, 0),
+                Vec3::new(x + 8.0, lift, z + 7.0),
+            );
+            draw(
+                mesh,
+                BlockState::new(50, 5),
+                Vec3::new(x + 10.0, lift, z + 7.0),
+            );
         }
         "objects-vehicles" => {
             mesh.boat(Vec3::new(x - 3.0, lift, z + 5.0), 150.0, 8.0, day, false);
@@ -3032,6 +3191,34 @@ fn mobs_scene(renderer: &mut Renderer, icons: &ItemIcons, name: &str) {
             instance.shake = 0.3;
         }
         mesh.mob(&instance);
+        if kind == MobKind::IronGolem {
+            instance.rose = 100.0;
+            if let Some(held) = icons.held(&Worn::plain(crate::app::POPPY)) {
+                mesh.mob_rose(&instance, &held);
+            }
+        }
+        if kind == MobKind::Witch
+            && let Some(held) = icons.held(&Worn::plain(373))
+        {
+            mesh.mob_held(&instance, &held);
+        }
+        if kind == MobKind::Mooshroom
+            && let Some(held) = icons.held(&Worn::plain(crate::app::RED_MUSHROOM))
+        {
+            mesh.mob_mushrooms(&instance, &held);
+        }
+        if kind == MobKind::Zombie {
+            let mut equipment = [const { None }; mako_world::EQUIPMENT_SLOTS];
+            for (slot, item) in [(4, 306), (3, 307), (2, 308), (1, 309)] {
+                equipment[slot] = Some(Worn::plain(item));
+            }
+            mesh.mob_armour(&instance, &crate::gear::armour_from(&equipment));
+        }
+        if kind == MobKind::Snowman
+            && let Some(held) = icons.held(&Worn::plain(PUMPKIN))
+        {
+            mesh.mob_crown(&instance, &HeadItem { held, skull: false });
+        }
         if kind == MobKind::Enderman
             && let Some(block) = icons.held(&Worn::plain(look.carried))
         {
@@ -3313,6 +3500,13 @@ pub fn run(path: &Path, width: u32, height: u32, scene: &Scene) -> Result<()> {
         wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle().with_env());
     let mut renderer = pollster::block_on(Renderer::offscreen(&instance, (width, height), &atlas))?;
     crate::cosmetics::install_hd(&mut renderer);
+    // `MAKO_SNAPSHOT_GLINT_TIME=<seconds>` sets the glint clock for world glints, to compare two shots of one scene.
+    if let Some(seconds) = std::env::var("MAKO_SNAPSHOT_GLINT_TIME")
+        .ok()
+        .and_then(|v| v.parse::<f32>().ok())
+    {
+        renderer.set_glint_time(seconds);
+    }
     let mut font = BitmapFont::from_atlas(&[]);
     let mut hud = Hud::new(font.clone());
     let head_scene = matches!(
@@ -3616,8 +3810,7 @@ pub fn run(path: &Path, width: u32, height: u32, scene: &Scene) -> Result<()> {
         hud.debug = true;
         renderer.capture(&camera)?;
         let player = &sim.player;
-        let frustum =
-            mako_render::Frustum::from_view_proj(&camera.view_proj(width as f32 / height as f32));
+        let frustum = camera.origin_frustum(width as f32 / height as f32, glam::Mat4::IDENTITY);
         let adapter = renderer.adapter_info();
         info.fps = 144;
         info.fps_shown = 120;
@@ -3643,17 +3836,28 @@ pub fn run(path: &Path, width: u32, height: u32, scene: &Scene) -> Result<()> {
         });
     }
     if let Some(
-        name @ ("pause" | "achievements" | "achievement-toast" | "statistics" | "statistics-blocks"
-        | "statistics-items" | "statistics-mobs"),
+        name @ ("pause"
+        | "pause-server"
+        | "achievements"
+        | "achievement-toast"
+        | "statistics"
+        | "statistics-blocks"
+        | "statistics-items"
+        | "statistics-mobs"
+        | "statistics-blocks-all"
+        | "statistics-items-all"),
     ) = scene.name
     {
         use crate::hud::Screen;
         use crate::statistics::Tab;
 
         hud.set_lang(lang.clone());
-        hud.local = true;
+        // `pause-server`: the pause menu of a multiplayer game ("Disconnect" instead of "Save and Quit to Title").
+        hud.local = name != "pause-server";
+        // The session id of the recorded real frame: it seeds the ore pattern behind the map.
+        hud.achievements = mako_client_base::achievements::Map::new("Player298");
         hud.screen = match name {
-            "pause" => Screen::Paused,
+            "pause" | "pause-server" => Screen::Paused,
             "achievements" => Screen::Achievements,
             "achievement-toast" => Screen::Playing,
             _ => Screen::Statistics,
@@ -3685,18 +3889,36 @@ pub fn run(path: &Path, width: u32, height: u32, scene: &Scene) -> Result<()> {
                 .collect(),
             now,
         );
+        if name.ends_with("-all") {
+            // Every item the table knows, with all four statistics at 1, like `--stat-names` on the fixture server.
+            let mut every = Vec::new();
+            for (item, _) in mako_client_base::stats_data::ITEM_IDS {
+                for kind in ["craftItem", "useItem", "mineBlock", "breakItem"] {
+                    every.push((format!("stat.{kind}.minecraft.{item}"), 1));
+                }
+            }
+            hud.stats.apply(every, now);
+        }
         if name == "achievement-toast" {
             hud.stats
                 .apply(vec![("achievement.buildFurnace".into(), 1)], now);
         }
         match name {
-            "statistics-blocks" => hud.stats.select(Tab::Blocks),
-            "statistics-items" => hud.stats.select(Tab::Items),
+            "statistics-blocks" | "statistics-blocks-all" => hud.stats.select(Tab::Blocks),
+            "statistics-items" | "statistics-items-all" => hud.stats.select(Tab::Items),
             "statistics-mobs" => hud.stats.select(Tab::Mobs),
             _ => {}
         }
         if let Some((x, y)) = scene.cursor {
             hud.set_cursor(x, y);
+        }
+        if let Some(scroll) = scene.scroll {
+            // `--scroll N`: N wheel notches down (10 pixels each).
+            let scale = gui_scale(width, height);
+            hud.stats.scroll(
+                (width as f32 / scale, height as f32 / scale),
+                -(scroll as i32),
+            );
         }
     }
     let menu = options_scene(scene);
@@ -3704,7 +3926,7 @@ pub fn run(path: &Path, width: u32, height: u32, scene: &Scene) -> Result<()> {
         hud.screen = crate::hud::Screen::Paused;
         hud.covered = true;
     }
-    if scene.name == Some("pause") {
+    if matches!(scene.name, Some("pause" | "pause-server")) {
         hud.screen = crate::hud::Screen::Paused;
         hud.account_switch = true;
         hud.profile
@@ -3817,6 +4039,10 @@ pub fn run(path: &Path, width: u32, height: u32, scene: &Scene) -> Result<()> {
         }
         hud.border_warning = 0.8;
     }
+    if scene.name == Some("players-cape") {
+        camera.position.y += CAPE_SCENE_LIFT;
+        cape_scene(&mut renderer, textured)?;
+    }
     if scene.name == Some("players-armour") {
         armour_scene(&mut renderer, &icons, textured);
     }
@@ -3867,7 +4093,13 @@ pub fn run(path: &Path, width: u32, height: u32, scene: &Scene) -> Result<()> {
     }
     if tiles_scene {
         let mut view = crate::tile_view::TileView::load(&atlas, &renderer);
-        view.sync(&world, &mut renderer, 0.5, camera.position.to_array());
+        view.sync(
+            &world,
+            &mut renderer,
+            0.5,
+            (camera.position.to_array(), glam::IVec3::ZERO),
+            font.unicode().map(|u| &**u),
+        );
         let reader = camera.position.to_array();
         let start = std::time::Instant::now();
         for tick in 0..=20 {
@@ -3992,6 +4224,27 @@ pub fn run(path: &Path, width: u32, height: u32, scene: &Scene) -> Result<()> {
     } else {
         None
     };
+    // `MAKO_SNAPSHOT_THEME=<file.makotheme>`: the title screen with a launcher theme, as the game shows it.
+    let snapshot_look = std::env::var_os("MAKO_SNAPSHOT_THEME").and_then(|path| {
+        let (shown, picture) = crate::launcher_look::load_file(
+            std::path::Path::new(&path),
+            (width, height),
+            false,
+            std::env::var_os("MAKO_SNAPSHOT_LIGHT").is_none(),
+        )?;
+        renderer
+            .set_theme_image(picture.size, &picture.rgba)
+            .then(|| Arc::new(shown))
+    });
+    if let (Some(look), Some((_, Some(menu)))) = (&snapshot_look, &mut mod_scene) {
+        menu.set_launcher_look(Some(look.clone()));
+        menu.set_wallpaper(Some((1.0, 1.0)));
+    }
+    let title_wallpaper = if snapshot_look.is_some() {
+        Some((1.0, 1.0))
+    } else {
+        title_wallpaper
+    };
     let ui = renderer.ui_mut();
     if let Some((mods, Some(menu))) = &mut mod_scene {
         ui.begin(width, height, scale);
@@ -4052,12 +4305,27 @@ pub fn run(path: &Path, width: u32, height: u32, scene: &Scene) -> Result<()> {
         }
     }
     #[cfg(feature = "dev")]
-    let pack_menu = if scene.name == Some("resource-packs") {
+    let pack_menu = if matches!(
+        scene.name,
+        Some("resource-packs" | "resource-packs-empty" | "resource-packs-disk")
+    ) {
         use crate::pack_menu::{PACK_ICON_X, PACK_ICON_Y, PackMenu};
 
         renderer.set_block_atlas(&atlas)?;
         let size = (width as f32 / scale, height as f32 / scale);
-        let mut menu = PackMenu::demo();
+        // `resource-packs-empty`: no pack files, only the built-in Default, like a fresh install
+        // `resource-packs-disk`: the packs found in the game's resourcepacks folder, none selected
+        let mut menu = match scene.name {
+            Some("resource-packs-empty") => PackMenu::new(Vec::new(), &[]),
+            Some("resource-packs-disk") => PackMenu::new(
+                crate::app::pack_inventory()
+                    .iter()
+                    .map(crate::pack_menu::PackEntry::from)
+                    .collect(),
+                &[],
+            ),
+            _ => PackMenu::demo(),
+        };
         if let Ok(mut jar) =
             mako_assets::MinecraftDir::locate().and_then(|dir| dir.version("1.8.9"))
         {
@@ -4067,6 +4335,9 @@ pub fn run(path: &Path, width: u32, height: u32, scene: &Scene) -> Result<()> {
             menu.set_cursor(cursor, size);
         }
         renderer.set_gui_region(PACK_ICON_X, PACK_ICON_Y, &menu.icon_sheet(size));
+        for (slot, image) in menu.icon_slots(size) {
+            renderer.set_server_icon(slot, &image);
+        }
         Some(menu)
     } else {
         None
@@ -4142,7 +4413,6 @@ pub fn run(path: &Path, width: u32, height: u32, scene: &Scene) -> Result<()> {
     let mut health_preview = None;
     let mut locker_preview = None;
     let mut sky_preview = None;
-    let mut floating_capes = Vec::new();
     let mut floating_hats = Vec::new();
     let mut preview_hat: Option<String> = None;
     if let Some((mods, menu)) = &mut mod_scene {
@@ -4159,7 +4429,6 @@ pub fn run(path: &Path, width: u32, height: u32, scene: &Scene) -> Result<()> {
             health_preview = menu.draw(ui, view, mods, &frame);
             locker_preview = menu.locker_preview();
             sky_preview = menu.sky_preview();
-            floating_capes = menu.floating_capes().to_vec();
             floating_hats = menu.floating_hats().to_vec();
             preview_hat = menu.preview_hat().map(str::to_owned);
         }
@@ -4218,16 +4487,39 @@ pub fn run(path: &Path, width: u32, height: u32, scene: &Scene) -> Result<()> {
         menu.draw(ui, &font, &GameOptions::default(), &volumes);
     }
     if let Some(
-        name @ ("title" | "title-modern" | "title-hover" | "title-sakura" | "title-autumn"
-        | "title-winter" | "title-import" | "title-safe-mode" | "servers" | "servers-drag"
-        | "servers-hover" | "servers-long" | "title-panorama" | "servers-panorama"
-        | "worlds" | "worlds-create" | "worlds-delete" | "accounts" | "accounts-remove"
-        | "accounts-adding" | "accounts-code"),
+        name @ ("title"
+        | "title-modern"
+        | "title-hover"
+        | "title-sakura"
+        | "title-autumn"
+        | "title-winter"
+        | "title-import"
+        | "title-safe-mode"
+        | "servers"
+        | "servers-drag"
+        | "servers-hover"
+        | "servers-long"
+        | "servers-compare"
+        | "servers-compare-lan"
+        | "servers-direct"
+        | "servers-add"
+        | "servers-edit"
+        | "title-panorama"
+        | "servers-panorama"
+        | "worlds"
+        | "worlds-create"
+        | "worlds-delete"
+        | "accounts"
+        | "accounts-remove"
+        | "accounts-adding"
+        | "accounts-code"),
     ) = scene.name
     {
         let mut title = crate::menu::Menu::new("MakoDev");
         title.set_wallpaper(title_wallpaper);
         title.set_panorama(panorama_ready);
+        title.set_launcher_look(snapshot_look.clone(), 1);
+        title.set_button_style(mako_mods::ButtonStyle::Vanilla);
         if name == "title-modern" {
             title.set_button_style(mako_mods::ButtonStyle::Modern);
         }
@@ -4273,11 +4565,20 @@ pub fn run(path: &Path, width: u32, height: u32, scene: &Scene) -> Result<()> {
         if let Some((x, y)) = scene.cursor {
             title.set_cursor(x, y);
         }
+        // `MAKO_SNAPSHOT_CLOCK=<seconds>`: how long the title screen has been open, to see its particles move.
+        let clock = std::env::var("MAKO_SNAPSHOT_CLOCK")
+            .ok()
+            .and_then(|v| v.parse::<f32>().ok())
+            .filter(|v| v.is_finite() && (0.0..86_400.0).contains(v))
+            .unwrap_or(0.0);
         title.draw(
             ui,
             &font,
-            std::time::Instant::now(),
-            mako_mods::DEFAULT_ACCENT,
+            std::time::Instant::now() + std::time::Duration::from_secs_f32(clock),
+            snapshot_look
+                .as_ref()
+                .and_then(|look| look.accent)
+                .unwrap_or(mako_mods::DEFAULT_ACCENT),
             &Arc::new(Translations::default()),
         );
         title.pump_icons(&renderer);
@@ -4296,23 +4597,6 @@ pub fn run(path: &Path, width: u32, height: u32, scene: &Scene) -> Result<()> {
             textured,
         );
     }
-    let mut float_slots: Vec<(crate::cosmetics::CapeChoice, u16)> = Vec::new();
-    for floating in &floating_capes {
-        let choice = floating.choice();
-        let known = float_slots.iter().find(|(c, _)| *c == choice).map(|e| e.1);
-        let hd = crate::cosmetics::hd_slot(choice);
-        let slot = hd.or(known).or_else(|| {
-            let slot = FLOAT_SLOT_BASE + float_slots.len() as u16;
-            let (_, png) = choice.texture()?;
-            let image = mako_assets::player_cape(&png).ok()?;
-            let placed = renderer.set_skin_slot(slot, &image);
-            placed.then(|| float_slots.push((choice, slot)))?;
-            Some(slot)
-        });
-        if let Some(slot) = slot {
-            floating.draw(renderer.gui_entities_mut(), slot);
-        }
-    }
     for _ in 0..4 {
         for hat in &floating_hats {
             let _ = crate::model_cosmetics::worn(hat.item());
@@ -4330,10 +4614,11 @@ pub fn run(path: &Path, width: u32, height: u32, scene: &Scene) -> Result<()> {
     if let Some(preview) = locker_preview {
         crate::model_cosmetics::wear(renderer.gui_entities_mut(), preview_hat.as_deref());
         let worn = crate::cosmetics::hd_slot(preview.cape()).or_else(|| {
-            float_slots
-                .iter()
-                .find(|(choice, _)| *choice == preview.cape())
-                .map(|entry| entry.1)
+            let (_, png) = preview.cape().texture()?;
+            let image = mako_assets::player_cape(&png).ok()?;
+            renderer
+                .set_skin_slot(PREVIEW_CAPE_SLOT, &image)
+                .then_some(PREVIEW_CAPE_SLOT)
         });
         preview.draw(
             renderer.gui_entities_mut(),

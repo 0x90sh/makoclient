@@ -12,17 +12,59 @@ tags and the third person view can be checked without the other overlays.
 
 Then run: cargo run -p mako-client -- --connect 127.0.0.1:<port>
 """
+import base64
 import json
 import socket
 import struct
 import sys
 import threading
 import time
+import zlib
 
 PROTOCOL = 47
 HOST = "127.0.0.1"
 PLAIN = "--plain" in sys.argv
 MEASURE = "--measure" in sys.argv
+STATS = "--stats" in sys.argv
+# `--stats`: answer Client Status "request stats" (0x16, 1) with these statistics, for the Achievements and Statistics screens.
+STATS_ENTRIES = [
+    ("achievement.openInventory", 1), ("achievement.mineWood", 1), ("achievement.buildWorkBench", 1),
+    ("achievement.buildPickaxe", 1), ("stat.playOneMinute", 12345), ("stat.walkOneCm", 28312),
+    ("stat.sprintOneCm", 8240), ("stat.jump", 41), ("stat.mineBlock.minecraft.log", 22),
+    ("stat.mineBlock.minecraft.stone", 90), ("stat.craftItem.minecraft.planks", 32),
+    ("stat.useItem.minecraft.planks", 15), ("stat.craftItem.minecraft.stone_pickaxe", 3),
+    ("stat.useItem.minecraft.stone_pickaxe", 129), ("stat.breakItem.minecraft.stone_pickaxe", 1),
+    ("stat.killEntity.Zombie", 3), ("stat.entityKilledBy.Skeleton", 1),
+]
+
+# `--unlocked a,b,c`: the achievements (`openInventory`, `mineWood`, ...) the statistics say are unlocked instead of the four above; `none` for no achievement.
+def _unlocked_option():
+    for i, arg in enumerate(sys.argv):
+        if arg == "--unlocked" and i + 1 < len(sys.argv):
+            return [] if sys.argv[i + 1] == "none" else sys.argv[i + 1].split(",")
+    return None
+
+
+if _unlocked_option() is not None:
+    STATS_ENTRIES = [e for e in STATS_ENTRIES if not e[0].startswith("achievement.")]
+    STATS_ENTRIES = [("achievement." + name, 1) for name in _unlocked_option()] + STATS_ENTRIES
+
+# `--stat-names FILE`: instead of the entries above, one craftItem, useItem, mineBlock and breakItem statistic of
+# value 1 for every `name id` line of FILE. The real client keeps only the statistics that exist, so the cells of its
+# Blocks and Items tabs show 1 where one exists and `-` where none does.
+def _stat_names_option():
+    for i, arg in enumerate(sys.argv):
+        if arg == "--stat-names" and i + 1 < len(sys.argv):
+            return [line.split()[0] for line in open(sys.argv[i + 1]) if line.strip()]
+    return None
+
+
+if _stat_names_option() is not None:
+    STATS_ENTRIES = [
+        (f"stat.{kind}.minecraft.{name}", 1)
+        for name in _stat_names_option()
+        for kind in ("craftItem", "useItem", "mineBlock", "breakItem")
+    ]
 
 
 def text_option(name, default):
@@ -205,9 +247,48 @@ def tab_players():
     return entries
 
 
+def server_icon():
+    """The 64x64 favicon of the status answer: teal stripes in a light border (same as the client's `servers` scene)."""
+    size = 64
+    raw = b""
+    for y in range(size):
+        raw += b"\0"
+        for x in range(size):
+            if x < 2 or y < 2 or x >= size - 2 or y >= size - 2:
+                raw += bytes([0xE0, 0xF7, 0xFA, 0xFF])
+            elif (x + y) // 10 % 2 == 0:
+                raw += bytes([0x2E, 0xC4, 0xB6, 0xFF])
+            else:
+                raw += bytes([0x0D, 0x1B, 0x2A, 0xFF])
+
+    def chunk_of(kind, data):
+        body = kind + data
+        return struct.pack(">I", len(data)) + body + struct.pack(">I", zlib.crc32(body) & 0xFFFFFFFF)
+
+    png = b"\x89PNG\r\n\x1a\n" + chunk_of(b"IHDR", struct.pack(">IIBBBBB", size, size, 8, 6, 0, 0, 0))
+    png += chunk_of(b"IDAT", zlib.compress(raw)) + chunk_of(b"IEND", b"")
+    return "data:image/png;base64," + base64.b64encode(png).decode()
+
+
+def serve_status(sock):
+    """Server list ping: one status answer (version, players, MOTD, favicon), then echo the ping payload."""
+    read_frame(sock)
+    status = {
+        "version": {"name": "1.8.9", "protocol": PROTOCOL},
+        "players": {"max": 100, "online": 12},
+        "description": {"text": "Mako practice and duels"},
+        "favicon": server_icon(),
+    }
+    sock.sendall(frame(0x00, string(json.dumps(status))))
+    sock.sendall(frame(0x01, read_frame(sock)[1:]))
+
+
 def serve(sock):
     handshake = read_frame(sock)
     state = handshake[-1]
+    if state == 1:
+        serve_status(sock)
+        return
     if state != 2:
         return
     read_frame(sock)
@@ -224,7 +305,12 @@ def serve(sock):
     def drain():
         try:
             while not stop.is_set():
-                read_frame(sock)
+                packet = read_frame(sock)
+                if STATS and packet[:2] == bytes([0x16, 1]):
+                    body = varint(len(STATS_ENTRIES))
+                    for name, value in STATS_ENTRIES:
+                        body += string(name) + varint(value)
+                    sock.sendall(frame(0x37, body))
         except (ConnectionError, OSError):
             stop.set()
 
@@ -377,20 +463,40 @@ def send_overlays(sock):
     sock.sendall(title(0, {"text": "Round 1", "color": "gold"}))
 
 
+def announce_lan():
+    """`--lan [PORT]`: announce an open-to-LAN game ("My World") on the multicast group the clients listen to."""
+    index = sys.argv.index("--lan")
+    port = sys.argv[index + 1] if index + 1 < len(sys.argv) and sys.argv[index + 1].isdigit() else "25565"
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM, socket.IPPROTO_UDP)
+    sock.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_TTL, 1)
+    sock.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_LOOP, 1)
+    message = f"[MOTD]My World[/MOTD][AD]{port}[/AD]".encode()
+    while True:
+        sock.sendto(message, ("224.0.2.60", 4445))
+        time.sleep(1.5)
+
+
 def main():
+    if "--lan" in sys.argv:
+        threading.Thread(target=announce_lan, daemon=True).start()
     listener = socket.socket()
     listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     listener.bind((HOST, PORT))
-    listener.listen(1)
+    listener.listen(4)
     print(f"ui fixture server on {HOST}:{PORT}", flush=True)
-    while True:
-        conn, _ = listener.accept()
+
+    def run(conn):
         try:
             serve(conn)
         except (ConnectionError, OSError) as error:
             print(f"connection ended: {error}", flush=True)
         finally:
             conn.close()
+
+    # one thread per connection: a server list ping must be answered while a game is running
+    while True:
+        conn, _ = listener.accept()
+        threading.Thread(target=run, args=(conn,), daemon=True).start()
 
 
 if __name__ == "__main__":

@@ -1,0 +1,74 @@
+//! The parts of the client that the 1.21.11 game and the shell both build on: settings, key binds,
+//! fonts and text, widgets, chat, the HUD and its mods, screenshots and the demo world. Kept in
+//! their own crate so that an edit in the shell or the 1.21.11 game does not recompile them.
+
+#![allow(clippy::new_without_default, clippy::len_without_is_empty)]
+
+pub mod achievements;
+pub mod banner_tex;
+pub mod block_properties;
+pub mod book;
+pub mod border_view;
+pub mod boss;
+pub mod brand;
+pub mod chat;
+pub mod chat_badge;
+pub mod chat_history;
+pub mod chat_item;
+pub mod chat_view;
+pub mod chunk_borders;
+pub mod chunk_ram;
+pub mod clipboard;
+pub mod connect_error;
+pub mod crosshair;
+pub mod debug_screen;
+pub mod demo;
+pub mod font;
+pub mod fov;
+pub mod frame_graph;
+pub mod framestats;
+pub mod game_options;
+pub mod hand;
+pub mod heads;
+pub mod held_name;
+pub mod hitbox;
+pub mod hud;
+pub mod hud_mods;
+pub mod image_clipboard;
+pub mod items;
+pub mod keybinds;
+pub mod limiter;
+pub mod links;
+pub mod menu_theme;
+pub mod mods;
+pub mod nametag;
+pub mod needles;
+pub mod net_types;
+pub mod owner_badge;
+pub mod pack_cache;
+pub mod pack_download;
+pub mod picking;
+pub mod profile_chip;
+pub mod scoreboard_ui;
+pub mod screenshot;
+pub mod screenshot_actions;
+pub mod screenshot_panel;
+pub mod screenshot_upload;
+pub mod server_packs;
+pub mod server_ui;
+pub mod sign_editor;
+pub mod skins;
+pub mod smooth_scroll;
+pub mod statistics;
+pub mod stats_data;
+pub mod text;
+pub mod text_field;
+pub mod titles;
+pub mod tooltip;
+pub mod ui_style;
+pub mod unicode_font;
+pub mod v774_settings;
+pub mod visual;
+pub mod vitals;
+pub mod wheel;
+pub mod widgets;

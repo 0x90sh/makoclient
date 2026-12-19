@@ -1,0 +1,15 @@
+# Walk sneaking, sprint, sneak out of a sprint, sneak-jump.
+chat /effect clear Bot
+3
+chat /clear Bot
+3
+chat /tp Bot 200.5 67 -40.5 -90 0
+30
+40 forward sneak
+20 forward sprint
+10 forward sneak
+20 forward sprint
+10 sneak
+20 forward sneak jump
+20 back sneak
+20 left sneak

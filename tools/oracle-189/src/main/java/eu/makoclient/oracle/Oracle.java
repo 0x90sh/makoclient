@@ -2,9 +2,12 @@ package eu.makoclient.oracle;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
+import net.minecraft.client.util.ScreenshotUtils;
+import org.lwjgl.opengl.Display;
 import io.netty.buffer.Unpooled;
 import java.io.File;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.io.Reader;
 import java.io.Writer;
 import java.nio.charset.StandardCharsets;
@@ -88,6 +91,8 @@ import net.minecraft.network.packet.c2s.play.PlayerInputC2SPacket;
 import net.minecraft.network.packet.c2s.play.PlayerMoveC2SPacket;
 import net.minecraft.network.packet.c2s.play.UpdatePlayerAbilitiesC2SPacket;
 import net.minecraft.network.packet.s2c.play.BlockUpdateS2CPacket;
+import net.minecraft.network.packet.s2c.play.EntityPositionS2CPacket;
+import net.minecraft.network.packet.s2c.play.EntityS2CPacket;
 import net.minecraft.network.packet.s2c.play.ChatMessageS2CPacket;
 import net.minecraft.network.packet.s2c.play.ChunkDeltaUpdateS2CPacket;
 import net.minecraft.network.packet.s2c.play.CloseScreenS2CPacket;
@@ -117,8 +122,11 @@ import net.minecraft.server.world.ServerWorld;
 import net.minecraft.text.TranslatableText;
 import net.minecraft.util.hit.BlockHitResult;
 import net.minecraft.util.math.BlockPos;
+import net.minecraft.world.LightType;
+import net.minecraft.world.level.LevelProperties;
 import net.minecraft.util.math.Box;
 import net.minecraft.util.math.Vec3d;
+import net.minecraft.world.border.WorldBorder;
 import net.minecraft.world.explosion.Explosion;
 import net.minecraft.world.level.LevelGeneratorType;
 import net.minecraft.world.level.LevelInfo;
@@ -126,7 +134,8 @@ import net.minecraft.world.level.LevelInfo;
 public final class Oracle {
 	private static final Oracle INSTANCE = new Oracle();
 	private static final String WORLD = "mako-oracle";
-	private static final String VOID_PRESET = "3;minecraft:air;1;";
+	/** Superflat preset with no layers; the biome id comes from -PoracleBiome (1, plains, when absent). */
+	private static final String VOID_PRESET = "3;minecraft:air;" + System.getProperty("mako.oracle.biome", "1") + ";";
 	private static final int MAX_WAIT_TICKS = 400;
 	private static final int FIRST_ENTITY_ID = 90000;
 
@@ -135,6 +144,7 @@ public final class Oracle {
 	private final Gson gson = new GsonBuilder().disableHtmlEscaping().create();
 	private final List<File> scenarioFiles = new ArrayList<>();
 	private final File outDir;
+	private final boolean shots = Boolean.getBoolean("mako.oracle.shots");
 	private final boolean enabled;
 	private final String outlineOut = System.getProperty("mako.oracle.outlines");
 
@@ -161,6 +171,7 @@ public final class Oracle {
 	private boolean focused;
 	private LevelInfo.GameMode modeNow = LevelInfo.GameMode.SURVIVAL;
 	private boolean abilitiesTouched;
+	private boolean borderTouched;
 	private final List<Object[]> modifiersAdded = new ArrayList<>();
 	private ItemStack lastHeld;
 	private Thread tickThread;
@@ -364,6 +375,17 @@ public final class Oracle {
 					}
 					state.put("probe", probed);
 				}
+				if (scenario.lightProbe.length > 0) {
+					List<List<Integer>> lights = new ArrayList<>();
+					for (int[] at : scenario.lightProbe) {
+						BlockPos lightPos = new BlockPos(at[0], at[1], at[2]);
+						List<Integer> one = new ArrayList<>();
+						one.add(mc.world.getLightAtPos(LightType.SKY, lightPos));
+						one.add(mc.world.getLightAtPos(LightType.BLOCK, lightPos));
+						lights.add(one);
+					}
+					state.put("light", lights);
+				}
 				if (scenario.windows()) {
 					state.put("ui", uiState(mc));
 				}
@@ -438,6 +460,12 @@ public final class Oracle {
 				trace.add(state);
 				tick++;
 				packets = new ArrayList<>();
+				if (shots) {
+					String shot = scenario.screenshotAt(tick - 1);
+					if (shot != null) {
+						takeShot(mc, scenario.name + "-" + shot);
+					}
+				}
 				capturing = tick < scenario.totalTicks();
 				if (tick >= scenario.totalTicks()) {
 					releaseKeys(mc);
@@ -590,6 +618,32 @@ public final class Oracle {
 		return hex.toString();
 	}
 
+	/** Saves the game's current frame and the state it was drawn in, for the comparison with our client. */
+	private void takeShot(MinecraftClient mc, String name) {
+		File shotDir = new File(outDir, "screenshots");
+		shotDir.mkdirs();
+		ScreenshotUtils.saveScreenshot(outDir, name + ".png", Display.getWidth(), Display.getHeight(), mc.getFramebuffer());
+		Map<String, Object> info = new LinkedHashMap<>();
+		info.put("x", mc.player.x);
+		info.put("y", mc.player.y);
+		info.put("z", mc.player.z);
+		info.put("yaw", mc.player.yaw);
+		info.put("pitch", mc.player.pitch);
+		info.put("fov", mc.options.fov);
+		info.put("gui_scale", mc.options.guiScale);
+		info.put("time", mc.world.getTimeOfDay());
+		info.put("raining", mc.world.isRaining());
+		info.put("thundering", mc.world.isThundering());
+		info.put("width", Display.getWidth());
+		info.put("height", Display.getHeight());
+		try {
+			Files.write(new File(shotDir, name + ".json").toPath(), new Gson().toJson(info).getBytes(StandardCharsets.UTF_8));
+		} catch (IOException e) {
+			throw new UncheckedIOException(e);
+		}
+		log("screenshot " + name);
+	}
+
 	private void boot(MinecraftClient mc) {
 		if (mc.world != null || mc.currentScreen == null) {
 			return;
@@ -597,6 +651,15 @@ public final class Oracle {
 		GameOptions options = mc.options;
 		options.pauseOnLostFocus = false;
 		options.setSoundVolume(SoundCategory.MASTER, 0.0F);
+		if (shots) {
+			// Fixed look for screenshots: GUI scale 2, FOV 70, smooth lighting maximum, fancy graphics, no bobbing.
+			options.guiScale = 2;
+			options.fov = 70.0F;
+			options.ao = 2;
+			options.fancyGraphics = true;
+			options.bobView = false;
+			options.viewDistance = 8;
+		}
 		File saves = new File(mc.runDirectory, "saves/" + WORLD);
 		deleteTree(saves);
 		LevelInfo info = new LevelInfo(0L, LevelInfo.GameMode.SURVIVAL, false, false, LevelGeneratorType.FLAT)
@@ -604,6 +667,27 @@ public final class Oracle {
 		mc.startIntegratedServer(WORLD, WORLD, info);
 		phase = Phase.WAIT_WORLD;
 		log("creating oracle world");
+	}
+
+	/** Sets the cloud option (an int, 0 off or 2 fancy, or a boolean, depending on the mapping) by name. */
+	private void setClouds(GameOptions options, boolean on) {
+		for (java.lang.reflect.Field field : GameOptions.class.getFields()) {
+			if (!field.getName().toLowerCase().contains("cloud")) {
+				continue;
+			}
+			try {
+				if (field.getType() == int.class) {
+					field.setInt(options, on ? 2 : 0);
+				} else if (field.getType() == boolean.class) {
+					field.setBoolean(options, on);
+				} else {
+					continue;
+				}
+				log("cloud option " + field.getName() + " = " + on);
+			} catch (IllegalAccessException e) {
+				log("cloud option " + field.getName() + " not writable");
+			}
+		}
 	}
 
 	private void next(MinecraftClient mc) {
@@ -644,6 +728,10 @@ public final class Oracle {
 		digging.makoSetProgress(0.0F);
 		digging.makoSetBreakingPos(new BlockPos(-1, -1, -1));
 		mc.player.inventory.selectedSlot = target.selected;
+		if (shots) {
+			mc.options.hudHidden = !target.shotHud;
+			mc.options.particle = target.shotParticles ? 0 : 2;
+		}
 		if (mc.currentScreen != null) {
 			mc.player.closeHandledScreen();
 		}
@@ -670,6 +758,20 @@ public final class Oracle {
 			}
 			for (Scenario.Box box : target.blocks) {
 				fill(world, box, Block.getById(box.id).stateFromData(box.meta));
+			}
+			for (Scenario.SignText sign : target.signs) {
+				placeSign(server, sign);
+			}
+			if (shots) {
+				world.setTimeOfDay(target.time == null ? 6000L : target.time);
+				MinecraftClient.getInstance().options.viewDistance = target.viewDistance == null ? 8 : target.viewDistance;
+				setClouds(MinecraftClient.getInstance().options, target.clouds == null || target.clouds);
+				LevelProperties levelProperties = world.getLevelProperties();
+				boolean wet = !target.weather.equals("clear");
+				levelProperties.setRaining(wet);
+				levelProperties.setRainTime(wet ? 1000000 : 0);
+				levelProperties.setThundering(target.weather.equals("thunder"));
+				levelProperties.setThunderTime(target.weather.equals("thunder") ? 1000000 : 0);
 			}
 			ServerPlayerEntity player = server.getPlayerManager().getPlayers().get(0);
 			if (player.vehicle != null) {
@@ -727,6 +829,12 @@ public final class Oracle {
 				modeNow = mode;
 				abilitiesTouched = false;
 			}
+			if (borderTouched) {
+				WorldBorder border = world.getWorldBorder();
+				border.setCenter(0.0, 0.0);
+				border.setSize(6.0E7);
+				borderTouched = false;
+			}
 			player.networkHandler.requestTeleport(target.start.x, target.start.y, target.start.z,
 					target.start.yaw, target.start.pitch);
 		});
@@ -783,7 +891,9 @@ public final class Oracle {
 				int slot = event.heldSlot;
 				server.submit(() -> {
 					ServerPlayerEntity player = serverPlayer(mc);
-					player.inventory.selectedSlot = slot;
+					if (slot >= 0) {
+						player.inventory.selectedSlot = slot;
+					}
 					player.networkHandler.sendPacket(new HeldItemChangeS2CPacket(slot));
 				});
 			}
@@ -862,6 +972,19 @@ public final class Oracle {
 					player.networkHandler.sendPacket(new PlayerAbilitiesS2CPacket(abilities));
 				});
 			}
+			if (event.border != null) {
+				Scenario.Edge spec = event.border;
+				borderTouched = true;
+				server.submit(() -> {
+					WorldBorder border = server.getWorld(0).getWorldBorder();
+					if (spec.center != null) {
+						border.setCenter(spec.center[0], spec.center[1]);
+					}
+					if (spec.size != null) {
+						border.setSize(spec.size);
+					}
+				});
+			}
 			if (event.attribute != null) {
 				Scenario.Attribute spec = event.attribute;
 				EntityAttribute attribute = "health".equals(spec.name) ? EntityAttributes.GENERIC_MAX_HEALTH
@@ -881,9 +1004,16 @@ public final class Oracle {
 			if (event.mount != null) {
 				server.submit(() -> {
 					ServerPlayerEntity player = serverPlayer(mc);
-					BoatEntity boat = new BoatEntity(player.world, player.x, player.y - 0.2, player.z);
+					double above = event.mountAbove != null ? event.mountAbove : -0.2;
+					BoatEntity boat = new BoatEntity(player.world, player.x, player.y + above, player.z);
 					player.world.spawnEntity(boat);
 					player.startRiding(boat);
+				});
+			}
+			if (event.selfSwing != null) {
+				server.submit(() -> {
+					ServerPlayerEntity player = serverPlayer(mc);
+					player.networkHandler.sendPacket(new EntityAnimationS2CPacket(player, 0));
 				});
 			}
 			if (event.dismount != null) {
@@ -933,6 +1063,40 @@ public final class Oracle {
 					throw new IllegalStateException(e);
 				}
 				mc.getNetworkHandler().onEntityTrackerUpdate(packet);
+			}
+			if (event.selfMove != null) {
+				Scenario.SelfMove spec = event.selfMove;
+				PacketByteBuf buf = new PacketByteBuf(Unpooled.buffer());
+				writeVarInt(buf, mc.player.getEntityId());
+				Map<String, Object> before = positionBits(mc.player);
+				try {
+					if (spec.teleport != null) {
+						buf.writeInt(spec.teleport[0]);
+						buf.writeInt(spec.teleport[1]);
+						buf.writeInt(spec.teleport[2]);
+						buf.writeByte(spec.yaw);
+						buf.writeByte(spec.pitch);
+						buf.writeBoolean(spec.onGround);
+						EntityPositionS2CPacket packet = new EntityPositionS2CPacket();
+						packet.read(buf);
+						packet.apply(mc.getNetworkHandler());
+					} else {
+						buf.writeByte(spec.delta[0]);
+						buf.writeByte(spec.delta[1]);
+						buf.writeByte(spec.delta[2]);
+						buf.writeBoolean(spec.onGround);
+						EntityS2CPacket.MoveRelative packet = new EntityS2CPacket.MoveRelative();
+						packet.read(buf);
+						packet.apply(mc.getNetworkHandler());
+					}
+				} catch (IOException e) {
+					throw new IllegalStateException(e);
+				}
+				Map<String, Object> r = new LinkedHashMap<>();
+				r.put("type", "self_move");
+				r.put("player_before", before);
+				r.put("player_after", positionBits(mc.player));
+				received.add(r);
 			}
 			if (event.serverSpeed != null) {
 				Scenario.ServerSpeed spec = event.serverSpeed;
@@ -1197,6 +1361,23 @@ public final class Oracle {
 			}
 		}
 		return true;
+	}
+
+	/** Places a sign with text through the server's own setblock command, as an operator would. */
+	private void placeSign(IntegratedServer server, Scenario.SignText sign) {
+		StringBuilder tag = new StringBuilder("{");
+		for (int row = 0; row < 4; row++) {
+			String line = row < sign.lines.length && sign.lines[row] != null ? sign.lines[row] : "";
+			Map<String, String> component = new LinkedHashMap<>();
+			component.put("text", line);
+			String json = gson.toJson(component).replace("\\", "\\\\").replace("\"", "\\\"");
+			tag.append(row == 0 ? "" : ",").append("Text").append(row + 1).append(":\"").append(json).append("\"");
+		}
+		tag.append("}");
+		String name = sign.id == 63 ? "standing_sign" : "wall_sign";
+		String command = "setblock " + sign.x + " " + sign.y + " " + sign.z + " " + name + " " + sign.meta + " replace " + tag;
+		server.getCommandManager().execute(server, command);
+		log("sign " + command);
 	}
 
 	private static boolean matches(BlockState state, Block block, int meta) {

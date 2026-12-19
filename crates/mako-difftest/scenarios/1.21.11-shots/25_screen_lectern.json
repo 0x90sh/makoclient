@@ -1,0 +1,53 @@
+{
+ "name": "screen_lectern",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 2,
+   "command": "give @a minecraft:written_book[written_book_content={title:\"Title\",author:\"Author\",pages:['\"page one\"','\"page two\"','\"page three\"'],generation:0,resolved:true}]"
+  },
+  {
+   "tick": 6,
+   "open": {
+    "kind": "lectern",
+    "rows": 1,
+    "title": "Lectern",
+    "items": [],
+    "held_item": true
+   }
+  }
+ ],
+ "harness_book": [
+  "page one",
+  "page two",
+  "page three"
+ ],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "lectern"
+  }
+ ]
+}

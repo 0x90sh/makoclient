@@ -1,0 +1,73 @@
+{
+ "name": "light_curve",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 10.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -30,
+    3,
+    -6
+   ],
+   "to": [
+    30,
+    3,
+    30
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -40,
+    8,
+    2
+   ],
+   "to": [
+    40,
+    8,
+    40
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:pig -6.0 4 2.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f]}",
+    "summon minecraft:pig -5.2 4 3.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f]}",
+    "summon minecraft:pig -4.4 4 4.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f]}",
+    "summon minecraft:pig -3.6 4 5.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f]}",
+    "summon minecraft:pig -2.8 4 6.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f]}",
+    "summon minecraft:pig -2.0 4 7.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f]}",
+    "summon minecraft:pig -1.2 4 8.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f]}",
+    "summon minecraft:pig -0.4 4 9.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f]}",
+    "summon minecraft:pig 0.4 4 10.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f]}",
+    "summon minecraft:pig 1.2 4 11.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f]}",
+    "summon minecraft:pig 2.0 4 12.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f]}",
+    "summon minecraft:pig 2.8 4 13.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f]}",
+    "summon minecraft:pig 3.6 4 14.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f]}",
+    "summon minecraft:pig 4.4 4 15.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f]}",
+    "summon minecraft:pig 5.2 4 16.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f]}",
+    "summon minecraft:pig 6.0 4 17.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f]}"
+   ]
+  }
+ ],
+ "cleanup": [
+  "tp @e[type=!minecraft:player] 0 -60 0"
+ ],
+ "steps": [
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "pigs"
+  }
+ ],
+ "harness_gamma": 0.5
+}

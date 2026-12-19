@@ -78,6 +78,7 @@ pub fn bolt_intensity(age: f32) -> f32 {
 #[derive(Debug, Clone, Default)]
 pub struct WeatherState {
     raining: bool,
+    held: bool,
     rain: f32,
     thunder: f32,
     time: f32,
@@ -89,7 +90,19 @@ pub struct WeatherState {
 impl WeatherState {
     pub fn set_raining(&mut self, raining: bool) {
         self.raining = raining;
+        self.held = false;
         self.rain = if raining { 0.0 } else { 1.0 };
+    }
+
+    pub fn apply_server_game_state(&mut self, reason: u8, value: f32) {
+        match reason {
+            1 => self.rain = 0.0,
+            2 => self.rain = 1.0,
+            7 => self.set_rain_strength(value),
+            8 => self.set_thunder_strength(value),
+            _ => return,
+        }
+        self.held = true;
     }
 
     pub fn set_rain_strength(&mut self, value: f32) {
@@ -137,12 +150,14 @@ impl WeatherState {
     pub fn advance(&mut self, seconds: f32) {
         let seconds = seconds.clamp(0.0, 1.0);
         self.time = (self.time + seconds) % 4096.0;
-        let step = RAIN_RATE * seconds;
-        self.rain = if self.raining {
-            (self.rain + step).min(1.0)
-        } else {
-            (self.rain - step).max(0.0)
-        };
+        if !self.held {
+            let step = RAIN_RATE * seconds;
+            self.rain = if self.raining {
+                (self.rain + step).min(1.0)
+            } else {
+                (self.rain - step).max(0.0)
+            };
+        }
         let before = self.bolts.len();
         for bolt in &mut self.bolts {
             bolt.age += seconds;
@@ -166,6 +181,13 @@ impl WeatherState {
             thunder: self.thunder,
             flash: self.flash(),
             time: self.time,
+        }
+    }
+
+    pub fn view_combined(&self) -> WeatherView {
+        WeatherView {
+            thunder: self.thunder * self.rain,
+            ..self.view()
         }
     }
 
@@ -618,6 +640,33 @@ mod tests {
             state.advance(1.0);
         }
         assert_eq!(state.view().rain, 0.0);
+    }
+
+    #[test]
+    fn server_packets_hold_their_values_between_packets() {
+        let mut state = WeatherState::default();
+        state.apply_server_game_state(1, 0.0);
+        state.advance(1.0);
+        assert_eq!(state.view().rain, 0.0);
+        state.apply_server_game_state(7, 0.5);
+        state.advance(1.0);
+        assert!(close(state.view().rain, 0.5));
+        state.apply_server_game_state(2, 0.0);
+        state.advance(10.0);
+        assert_eq!(state.view().rain, 1.0);
+        state.apply_server_game_state(7, 0.0);
+        state.advance(10.0);
+        assert_eq!(state.view().rain, 0.0);
+    }
+
+    #[test]
+    fn thunder_counts_only_as_strong_as_the_rain() {
+        let mut state = WeatherState::default();
+        state.apply_server_game_state(8, 1.0);
+        assert_eq!(state.view_combined().thunder, 0.0);
+        state.apply_server_game_state(7, 0.5);
+        assert!(close(state.view_combined().thunder, 0.5));
+        assert!(close(state.view().thunder, 1.0));
     }
 
     #[test]

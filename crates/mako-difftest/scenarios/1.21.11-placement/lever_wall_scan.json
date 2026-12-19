@@ -1,0 +1,195 @@
+{
+ "name": "lever_wall_scan",
+ "wire": true,
+ "probe": [
+  [
+   1,
+   5,
+   -1
+  ]
+ ],
+ "start": {
+  "x": 1.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 180.0,
+  "pitch": 4.8991
+ },
+ "blocks": [
+  {
+   "from": [
+    -4,
+    3,
+    -3
+   ],
+   "to": [
+    4,
+    3,
+    8
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    0,
+    4,
+    -2
+   ],
+   "to": [
+    2,
+    6,
+    -2
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    1,
+    5,
+    -1
+   ],
+   "to": [
+    1,
+    5,
+    -1
+   ],
+   "state": "minecraft:lever[face=wall,facing=south,powered=false]"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 3,
+   "keys": ""
+  },
+  {
+   "ticks": 1,
+   "keys": "V",
+   "yaw": -180.0,
+   "pitch": 4.8991
+  },
+  {
+   "ticks": 2,
+   "keys": ""
+  },
+  {
+   "ticks": 1,
+   "keys": "V",
+   "yaw": 173.8845,
+   "pitch": 4.8713
+  },
+  {
+   "ticks": 2,
+   "keys": ""
+  },
+  {
+   "ticks": 1,
+   "keys": "V",
+   "yaw": -173.8845,
+   "pitch": 4.8713
+  },
+  {
+   "ticks": 2,
+   "keys": ""
+  },
+  {
+   "ticks": 1,
+   "keys": "V",
+   "yaw": -180.0,
+   "pitch": 12.875
+  },
+  {
+   "ticks": 2,
+   "keys": ""
+  },
+  {
+   "ticks": 1,
+   "keys": "V",
+   "yaw": -180.0,
+   "pitch": -3.2705
+  },
+  {
+   "ticks": 2,
+   "keys": ""
+  },
+  {
+   "ticks": 1,
+   "keys": "V",
+   "yaw": 167.9052,
+   "pitch": 4.7909
+  },
+  {
+   "ticks": 2,
+   "keys": ""
+  },
+  {
+   "ticks": 1,
+   "keys": "V",
+   "yaw": -167.9052,
+   "pitch": 4.7909
+  },
+  {
+   "ticks": 2,
+   "keys": ""
+  },
+  {
+   "ticks": 1,
+   "keys": "V",
+   "yaw": -180.0,
+   "pitch": 20.3764
+  },
+  {
+   "ticks": 2,
+   "keys": ""
+  },
+  {
+   "ticks": 1,
+   "keys": "V",
+   "yaw": -180.0,
+   "pitch": -11.3099
+  },
+  {
+   "ticks": 2,
+   "keys": ""
+  },
+  {
+   "ticks": 1,
+   "keys": "V",
+   "yaw": 170.7398,
+   "pitch": 5.88
+  },
+  {
+   "ticks": 2,
+   "keys": ""
+  },
+  {
+   "ticks": 1,
+   "keys": "V",
+   "yaw": 176.8892,
+   "pitch": 5.9484
+  },
+  {
+   "ticks": 2,
+   "keys": ""
+  },
+  {
+   "ticks": 1,
+   "keys": "V",
+   "yaw": -176.8892,
+   "pitch": 5.9484
+  },
+  {
+   "ticks": 2,
+   "keys": ""
+  },
+  {
+   "ticks": 1,
+   "keys": "V",
+   "yaw": -170.7398,
+   "pitch": 5.88
+  },
+  {
+   "ticks": 6,
+   "keys": ""
+  }
+ ]
+}

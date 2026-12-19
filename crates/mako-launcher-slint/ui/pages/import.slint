@@ -1,0 +1,399 @@
+import { Theme, ThemeParts, UiSound } from "../theme.slint";
+import { StudioPart, PickZone } from "../pick.slint";
+import { Pressable, FocusTrap } from "../pressable.slint";
+
+/// One client the import found. `kind`: 0 offer, 1 importing, 2 done, 3 error, 4 undoing or restored (text only).
+export struct ImportRow {
+    id: string,
+    kind: int,
+    text: string,
+    summary: string,
+    logo: image,
+    has-logo: bool,
+    can-undo: bool,
+}
+
+/// Everything the import shows and every action it asks for. Rust sets the properties
+/// (`src/pages/import.rs`) and handles the callbacks.
+export global ImportState {
+    in property <[ImportRow]> rows;
+    /// Shown when there are no rows: still looking, nothing found, or nothing new.
+    in property <string> empty-text;
+    in property <string> status;
+    in property <bool> status-error;
+    in property <bool> busy;
+    /// The first-run dialog, also opened from Settings -> Import.
+    in-out property <bool> dialog-open;
+    /// "Continue" instead of "Not now" once something was imported.
+    in property <bool> imported;
+
+    /// The notice above the Play scene. `hint-kind`: 0 offer, 1 working, 2 result, 3 error.
+    in property <bool> hint-visible;
+    in property <string> hint-text;
+    in property <int> hint-kind;
+    in property <bool> hint-undo;
+
+    callback import-source(string);
+    callback undo-source(string);
+    callback later-source(string);
+    callback close-dialog();
+    callback hint-import();
+    callback hint-undo-clicked();
+    callback hint-dismiss();
+    callback open-discord();
+}
+
+component Icon inherits Path {
+    in property <length> size: Theme.rem;
+    width: root.size;
+    height: root.size;
+    viewbox-width: 24;
+    viewbox-height: 24;
+    stroke-width: 1.8px * root.size / 24px;
+    stroke-line-cap: round;
+    stroke-line-join: round;
+}
+
+export component DialogButton inherits Rectangle {
+    in property <string> label;
+    in property <bool> accent;
+    in property <bool> enabled: true;
+    /// The pointer is over it, for a parent that tracks where the pointer is.
+    out property <bool> over: touch.has-hover || touch.pressed;
+    callback clicked;
+    height: 2.5 * Theme.rem;
+    width: text.preferred-width + 2.5 * Theme.rem;
+    border-radius: ThemeParts.button-radius;
+    border-width: root.accent ? ThemeParts.button-border-width : 0px;
+    border-color: ThemeParts.button-border;
+    background: !root.enabled ? (root.accent ? ThemeParts.button : Theme.surface-3)
+        : touch.pressed && root.accent ? ThemeParts.button-pressed
+        : touch.has-hover ? (root.accent ? ThemeParts.button-hover : Theme.surface-hover)
+        : root.accent ? ThemeParts.button : Theme.surface-3;
+    opacity: root.enabled ? 1 : 0.6;
+    animate background { duration: Theme.fast; }
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { root.clicked(); }
+
+    text := Text {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        text: root.label;
+        color: root.accent ? ThemeParts.button-text : Theme.text;
+        font-size: 0.875 * Theme.rem;
+        font-weight: Theme.semibold;
+    }
+
+    touch := Pressable {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { UiSound.click(); root.clicked(); }
+        changed has-hover => { if self.has-hover { UiSound.hover(); } }
+    }
+
+    PickZone {
+        part: root.accent ? StudioPart.accent : StudioPart.buttons;
+        level: 3;
+    }
+}
+
+export component LinkAction inherits Rectangle {
+    in property <string> label;
+    in property <bool> accent;
+    in property <bool> enabled: true;
+    callback clicked;
+    height: 2.5 * Theme.rem;
+    width: text.preferred-width + 1.25 * Theme.rem;
+    opacity: root.enabled ? 1 : 0.6;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { root.clicked(); }
+
+    text := Text {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        text: root.label;
+        color: root.accent ? (touch.has-hover ? Theme.text : Theme.accent-bright)
+            : touch.has-hover ? Theme.text : Theme.muted;
+        font-size: 0.875 * Theme.rem;
+        font-weight: Theme.semibold;
+        animate color { duration: Theme.fast; }
+    }
+
+    touch := Pressable {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+component SourceRow inherits Rectangle {
+    in property <ImportRow> entry;
+    height: max(3.5 * Theme.rem, content.preferred-height);
+    border-radius: 10px;
+    background: Theme.surface-2;
+
+    content := HorizontalLayout {
+        padding: 0.5 * Theme.rem;
+        padding-left: 0.875 * Theme.rem;
+        spacing: 0.75 * Theme.rem;
+
+        Rectangle {
+            width: 1.75 * Theme.rem;
+            // The same rounded square for every client.
+            Rectangle {
+                y: (parent.height - self.height) / 2;
+                width: 1.75 * Theme.rem;
+                height: 1.75 * Theme.rem;
+                border-radius: 6px;
+                background: Theme.surface-3;
+                clip: true;
+
+                if root.entry.has-logo: Image {
+                    width: parent.width;
+                    height: parent.height;
+                    source: root.entry.logo;
+                    image-fit: contain;
+                }
+                // No logo found on this computer: a plain game controller we draw ourselves.
+                if !root.entry.has-logo: Icon {
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    size: 1.125 * Theme.rem;
+                    commands: "M6 11h4m-2-2v4m7-1h.01m2-2h.01M7 6h10a4 4 0 0 1 4 4v4a3 3 0 0 1-5.4 1.8L14.5 14h-5l-1.1 1.8A3 3 0 0 1 3 14v-4a4 4 0 0 1 4-4z";
+                    stroke: Theme.soft;
+                }
+            }
+            // Done, restored or failed: a small badge on the corner.
+            if root.entry.kind >= 2: Rectangle {
+                x: parent.width - self.width / 2 - 2px;
+                y: (parent.height - 1.75 * Theme.rem) / 2 - self.height / 2 + 2px;
+                width: 0.875 * Theme.rem;
+                height: 0.875 * Theme.rem;
+                border-radius: self.width / 2;
+                background: root.entry.kind == 3 ? Theme.bad : Theme.good;
+
+                Icon {
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    size: 0.625 * Theme.rem;
+                    commands: root.entry.kind == 3 ? "M12 6v8m0 4v.01" : "m5 12 5 5 9-10";
+                    stroke: Theme.white;
+                }
+            }
+        }
+
+        VerticalLayout {
+            alignment: center;
+            spacing: 2px;
+            Text {
+                text: root.entry.text;
+                color: Theme.text;
+                font-size: 0.875 * Theme.rem;
+                wrap: word-wrap;
+            }
+            if root.entry.summary != "": Text {
+                text: root.entry.summary;
+                color: Theme.muted;
+                font-size: 0.75 * Theme.rem;
+                wrap: word-wrap;
+            }
+        }
+
+        HorizontalLayout {
+            spacing: 0.25 * Theme.rem;
+            alignment: end;
+            if root.entry.kind == 0: DialogButton {
+                y: (parent.height - self.height) / 2;
+                label: "Import settings";
+                accent: true;
+                enabled: !ImportState.busy;
+                clicked => { ImportState.import-source(root.entry.id); }
+            }
+            if root.entry.kind == 1: DialogButton {
+                y: (parent.height - self.height) / 2;
+                label: "Importing…";
+                accent: true;
+                enabled: false;
+            }
+            if root.entry.kind == 2 && root.entry.can-undo: LinkAction {
+                y: (parent.height - self.height) / 2;
+                label: "Undo";
+                accent: true;
+                enabled: !ImportState.busy;
+                clicked => { ImportState.undo-source(root.entry.id); }
+            }
+            if root.entry.kind == 3: DialogButton {
+                y: (parent.height - self.height) / 2;
+                label: "Try again";
+                accent: true;
+                enabled: !ImportState.busy;
+                clicked => { ImportState.import-source(root.entry.id); }
+            }
+        }
+    }
+}
+
+/// The clients found, one row each. Also embedded in Settings -> Import.
+export component ImportList inherits VerticalLayout {
+    spacing: 0.5 * Theme.rem;
+
+    for row in ImportState.rows: SourceRow { entry: row; }
+
+    if ImportState.rows.length == 0 && ImportState.empty-text != "": Text {
+        text: ImportState.empty-text;
+        color: Theme.muted;
+        font-size: 0.875 * Theme.rem;
+    }
+
+    if ImportState.status != "": Text {
+        text: ImportState.status;
+        color: ImportState.status-error ? Theme.bad-soft : Theme.muted;
+        font-size: 0.75 * Theme.rem;
+        wrap: word-wrap;
+    }
+}
+
+export component MissingClientLink inherits HorizontalLayout {
+    spacing: 0px;
+    alignment: start;
+
+    Text {
+        height: 1.75 * Theme.rem;
+        text: "Missing a client?";
+        color: Theme.muted;
+        font-size: 0.8125 * Theme.rem;
+        vertical-alignment: center;
+    }
+
+    LinkAction {
+        height: 1.75 * Theme.rem;
+        label: "Join Discord and let us know";
+        accent: true;
+        clicked => { ImportState.open-discord(); }
+    }
+}
+
+/// The first-run dialog: the full window dimmed, the panel in the middle.
+export component ImportDialog inherits Rectangle {
+    background: Theme.a(Theme.bg, 153);
+
+    TouchArea {
+        clicked => {
+            if !ImportState.busy {
+                ImportState.close-dialog();
+            }
+        }
+    }
+
+    FocusTrap {
+        escape => {
+            if !ImportState.busy {
+                ImportState.close-dialog();
+            }
+        }
+
+        panel := Rectangle {
+            width: min(42 * Theme.rem, root.width - 48px);
+            height: content.preferred-height;
+            x: (root.width - self.width) / 2;
+            y: (root.height - self.height) / 2;
+            background: Theme.surface;
+            border-radius: Theme.radius-lg;
+            drop-shadow-color: #0000008c;
+            drop-shadow-blur: 60px;
+            drop-shadow-offset-y: 24px;
+            accessible-role: groupbox;
+            accessible-label: "Bring your settings";
+
+            TouchArea { }
+
+            content := VerticalLayout {
+                padding: 1.5 * Theme.rem;
+                spacing: 1.25 * Theme.rem;
+
+                Text {
+                    text: "Bring your settings";
+                    color: Theme.text;
+                    font-family: Theme.brand-font;
+                    font-size: 1.5 * Theme.rem;
+                    font-weight: Theme.semibold;
+                }
+                Text {
+                    text: "Found on this computer. One click copies keybinds, video settings, servers and mods. Your current settings are backed up first.";
+                    color: Theme.soft;
+                    font-size: 0.9375 * Theme.rem;
+                    wrap: word-wrap;
+                }
+                ImportList { }
+                HorizontalLayout {
+                    VerticalLayout {
+                        alignment: center;
+                        MissingClientLink { height: 1.75 * Theme.rem; }
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+                    DialogButton {
+                        label: ImportState.imported ? "Continue" : "Not now";
+                        accent: ImportState.imported;
+                        enabled: !ImportState.busy;
+                        clicked => { ImportState.close-dialog(); }
+                    }
+                }
+            }
+
+            Rectangle {
+                border-radius: Theme.radius-lg;
+                border-width: 1px;
+                border-color: Theme.edge;
+            }
+        }
+    }
+}
+
+/// The notice above the Play scene that offers an import.
+export component ImportHint inherits Rectangle {
+    height: 3.25 * Theme.rem;
+    width: row.preferred-width;
+    border-radius: 10px;
+    background: Theme.surface-2;
+    border-width: 1px;
+    border-color: ImportState.hint-kind == 3 ? Theme.bad : Theme.edge;
+    accessible-role: groupbox;
+    accessible-label: ImportState.hint-text;
+
+    row := HorizontalLayout {
+        padding-left: 1.25 * Theme.rem;
+        padding-right: 0.5 * Theme.rem;
+        spacing: 0.5 * Theme.rem;
+        alignment: start;
+
+        Text {
+            text: ImportState.hint-text;
+            color: ImportState.hint-kind == 3 ? Theme.bad-soft : Theme.soft;
+            font-size: 0.875 * Theme.rem;
+            vertical-alignment: center;
+        }
+        if ImportState.hint-kind == 0: DialogButton {
+            y: (parent.height - self.height) / 2;
+            label: "Import settings";
+            accent: true;
+            clicked => { ImportState.hint-import(); }
+        }
+        if ImportState.hint-undo: LinkAction {
+            y: (parent.height - self.height) / 2;
+            label: "Undo";
+            accent: true;
+            enabled: ImportState.hint-kind != 1;
+            clicked => { ImportState.hint-undo-clicked(); }
+        }
+        LinkAction {
+            y: (parent.height - self.height) / 2;
+            label: ImportState.hint-kind == 0 ? "Not now" : "Done";
+            enabled: ImportState.hint-kind != 1;
+            clicked => { ImportState.hint-dismiss(); }
+        }
+    }
+}

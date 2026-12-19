@@ -1,0 +1,22 @@
+{
+ "name": "chat_title",
+ "start": {"x": 0.5, "y": 4.0, "z": 0.5, "yaw": 0.0, "pitch": 10.0},
+ "blocks": [{"from": [-6, 3, -6], "to": [6, 3, 12], "state": "minecraft:stone"}],
+ "events": [
+  {"tick": 0, "commands": [
+   "tellraw @a {\"text\":\"\",\"extra\":[{\"text\":\"Red bold \",\"color\":\"red\",\"bold\":true},{\"text\":\"green italic \",\"color\":\"green\",\"italic\":true},{\"text\":\"blue underlined \",\"color\":\"blue\",\"underlined\":true},{\"text\":\"gold strike\",\"color\":\"gold\",\"strikethrough\":true}]}",
+   "tellraw @a {\"text\":\"Hex colour FF8800 and a second one 55AAFF\",\"color\":\"#FF8800\",\"extra\":[{\"text\":\" 55AAFF\",\"color\":\"#55AAFF\"}]}",
+   "tellraw @a [\"\",{\"text\":\"<Steve> \",\"color\":\"white\"},{\"text\":\"a long chat line that has to wrap around the edge of the chat box because it is longer than the width\",\"color\":\"gray\"}]",
+   "tellraw @a {\"text\":\"Dark red, dark aqua, light purple, yellow\",\"color\":\"dark_red\",\"extra\":[{\"text\":\" aqua\",\"color\":\"dark_aqua\"},{\"text\":\" purple\",\"color\":\"light_purple\"},{\"text\":\" yellow\",\"color\":\"yellow\"}]}",
+   "title @a times 0 1000 0",
+   "title @a subtitle {\"text\":\"A yellow subtitle\",\"color\":\"yellow\"}",
+   "title @a title {\"text\":\"Big Title\",\"color\":\"gold\",\"bold\":true}"
+  ]},
+  {"tick": 30, "commands": ["title @a actionbar {\"text\":\"Action bar text\",\"color\":\"green\"}"]}
+ ],
+ "cleanup": ["title @a clear", "title @a reset"],
+ "steps": [
+  {"ticks": 30, "keys": ""},
+  {"ticks": 30, "keys": "", "screenshot": "chat-title"}
+ ]
+}

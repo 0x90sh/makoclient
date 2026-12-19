@@ -1,5 +1,5 @@
 use bytemuck::{Pod, Zeroable};
-use glam::{Mat4, Vec3};
+use glam::{IVec3, Mat4, Vec3};
 use mako_assets::BlockAtlas;
 
 use crate::block_models::{self, Model, ModelSet};
@@ -112,20 +112,48 @@ fn face(
     }
 }
 
-fn push_box(out: &mut Vec<CrackVertex>, crack: &Crack) {
+/// The texture coordinates of a flat face: the destroy texture is projected along the face's
+/// normal, so a face looking north reads mirrored against one looking south, as the real
+/// client's block faces do. Measured on north, west, east, south, top and bottom faces.
+fn planar_uv(corners: &[Vec3; 4]) -> impl Fn(Vec3) -> [f32; 2] + use<> {
+    let normal = (corners[2] - corners[0]).cross(corners[3] - corners[1]);
+    let axis = face_axis(corners);
+    let positive = match axis {
+        0 => normal.x >= 0.0,
+        1 => normal.y >= 0.0,
+        _ => normal.z >= 0.0,
+    };
+    move |l: Vec3| match (axis, positive) {
+        (1, true) => [l.x, l.z],
+        (1, false) => [l.x, 1.0 - l.z],
+        (2, true) => [l.x, 1.0 - l.y],
+        (2, false) => [1.0 - l.x, 1.0 - l.y],
+        (_, true) => [l.z, 1.0 - l.y],
+        (_, false) => [1.0 - l.z, 1.0 - l.y],
+    }
+}
+
+/// `base` is the integer block the vertices are relative to.
+fn push_box(out: &mut Vec<CrackVertex>, crack: &Crack, base: IVec3) {
     let grow = Vec3::splat(GROW);
-    let (lo, hi) = (crack.min - grow, crack.max + grow);
-    let origin = Vec3::new(
-        crack.block[0] as f32,
-        crack.block[1] as f32,
-        crack.block[2] as f32,
-    );
+    let block = IVec3::from_array(crack.block);
+    let origin = (block - base).as_vec3();
+    // `min`/`max` are world positions: move them next to `origin` through the
+    // block's own (exact) corner.
+    let shift = origin - block.as_vec3();
+    let (lo, hi) = (crack.min + shift - grow, crack.max + shift + grow);
     let layer = u32::from(crack.stage);
-    let side_x = |l: Vec3| [l.z, 1.0 - l.y];
-    let side_z = |l: Vec3| [l.x, 1.0 - l.y];
-    let flat = |l: Vec3| [l.x, l.z];
     let at = |x: f32, y: f32, z: f32| Vec3::new(x, y, z);
-    face(
+    let quad = |out: &mut Vec<CrackVertex>, corners: [Vec3; 4]| {
+        face(
+            out,
+            corners,
+            origin,
+            layer,
+            planar_uv(&corners.map(|c| c - origin)),
+        );
+    };
+    quad(
         out,
         [
             at(hi.x, lo.y, hi.z),
@@ -133,11 +161,8 @@ fn push_box(out: &mut Vec<CrackVertex>, crack: &Crack) {
             at(hi.x, hi.y, lo.z),
             at(hi.x, hi.y, hi.z),
         ],
-        origin,
-        layer,
-        side_x,
     );
-    face(
+    quad(
         out,
         [
             at(lo.x, lo.y, lo.z),
@@ -145,11 +170,8 @@ fn push_box(out: &mut Vec<CrackVertex>, crack: &Crack) {
             at(lo.x, hi.y, hi.z),
             at(lo.x, hi.y, lo.z),
         ],
-        origin,
-        layer,
-        side_x,
     );
-    face(
+    quad(
         out,
         [
             at(lo.x, lo.y, hi.z),
@@ -157,11 +179,8 @@ fn push_box(out: &mut Vec<CrackVertex>, crack: &Crack) {
             at(hi.x, hi.y, hi.z),
             at(lo.x, hi.y, hi.z),
         ],
-        origin,
-        layer,
-        side_z,
     );
-    face(
+    quad(
         out,
         [
             at(hi.x, lo.y, lo.z),
@@ -169,11 +188,8 @@ fn push_box(out: &mut Vec<CrackVertex>, crack: &Crack) {
             at(lo.x, hi.y, lo.z),
             at(hi.x, hi.y, lo.z),
         ],
-        origin,
-        layer,
-        side_z,
     );
-    face(
+    quad(
         out,
         [
             at(lo.x, hi.y, hi.z),
@@ -181,11 +197,8 @@ fn push_box(out: &mut Vec<CrackVertex>, crack: &Crack) {
             at(hi.x, hi.y, lo.z),
             at(lo.x, hi.y, lo.z),
         ],
-        origin,
-        layer,
-        flat,
     );
-    face(
+    quad(
         out,
         [
             at(lo.x, lo.y, lo.z),
@@ -193,18 +206,16 @@ fn push_box(out: &mut Vec<CrackVertex>, crack: &Crack) {
             at(hi.x, lo.y, hi.z),
             at(lo.x, lo.y, hi.z),
         ],
-        origin,
-        layer,
-        flat,
     );
 }
 
-fn push_model(out: &mut Vec<CrackVertex>, crack: &Crack, (set, model): (&ModelSet, &Model)) {
-    let origin = Vec3::new(
-        crack.block[0] as f32,
-        crack.block[1] as f32,
-        crack.block[2] as f32,
-    );
+fn push_model(
+    out: &mut Vec<CrackVertex>,
+    crack: &Crack,
+    (set, model): (&ModelSet, &Model),
+    base: IVec3,
+) {
+    let origin = (IVec3::from_array(crack.block) - base).as_vec3();
     let layer = u32::from(crack.stage);
     let bias = MODEL_BIAS as f32;
     let scale = (POS_SCALE << MODEL_FRACTION_BITS) as f32;
@@ -216,11 +227,13 @@ fn push_model(out: &mut Vec<CrackVertex>, crack: &Crack, (set, model): (&ModelSe
                 (f32::from(c[2]) - bias) / scale,
             ) + origin
         });
-        match quad.normal {
-            0 | 1 => face(out, corners, origin, layer, |l| [l.x, l.z]),
-            2 | 3 => face(out, corners, origin, layer, |l| [l.x, 1.0 - l.y]),
-            _ => face(out, corners, origin, layer, |l| [l.z, 1.0 - l.y]),
-        }
+        face(
+            out,
+            corners,
+            origin,
+            layer,
+            planar_uv(&corners.map(|c| c - origin)),
+        );
     }
 }
 
@@ -239,21 +252,13 @@ fn face_axis(corners: &[Vec3; 4]) -> usize {
     }
 }
 
-fn push_faces(out: &mut Vec<CrackVertex>, crack: &FaceCrack) {
-    let origin = Vec3::new(
-        crack.block[0] as f32,
-        crack.block[1] as f32,
-        crack.block[2] as f32,
-    );
+fn push_faces(out: &mut Vec<CrackVertex>, crack: &FaceCrack, base: IVec3) {
+    let origin = (IVec3::from_array(crack.block) - base).as_vec3();
     let layer = u32::from(crack.stage);
     for face_corners in crack.faces.iter().take(MAX_FACE_CRACK_FACES) {
         let local = face_corners.map(Vec3::from_array);
         let corners = local.map(|c| c + origin);
-        match face_axis(&local) {
-            1 => face(out, corners, origin, layer, |l| [l.x, l.z]),
-            2 => face(out, corners, origin, layer, |l| [l.x, 1.0 - l.y]),
-            _ => face(out, corners, origin, layer, |l| [l.z, 1.0 - l.y]),
-        }
+        face(out, corners, origin, layer, planar_uv(&local));
     }
 }
 
@@ -443,10 +448,15 @@ impl CrackRenderer {
     ) {
         self.scratch.clear();
         self.vertices = None;
+        // Built relative to the render origin from integer block positions,
+        // so the shader subtracts nothing and far cracks stay precise.
+        let base = uniforms.render_origin();
         for crack in cracks.iter().filter(|crack| usable(crack)).take(MAX_CRACKS) {
             match (&crack.model, block_models::installed()) {
-                (Some(model), Some(set)) => push_model(&mut self.scratch, crack, (set, model)),
-                _ => push_box(&mut self.scratch, crack),
+                (Some(model), Some(set)) => {
+                    push_model(&mut self.scratch, crack, (set, model), base);
+                }
+                _ => push_box(&mut self.scratch, crack, base),
             }
         }
         for crack in face_cracks
@@ -454,7 +464,7 @@ impl CrackRenderer {
             .filter(|crack| usize::from(crack.stage) < STAGES)
             .take(MAX_CRACKS)
         {
-            push_faces(&mut self.scratch, crack);
+            push_faces(&mut self.scratch, crack, base);
         }
         self.count = self.scratch.len() as u32;
         if self.scratch.is_empty() {
@@ -467,7 +477,7 @@ impl CrackRenderer {
         }
         let uniform = CrackUniform {
             view_proj: view_proj.to_cols_array_2d(),
-            origin: uniforms.origin().extend(0.0).to_array(),
+            origin: [0.0; 4],
         };
         uniforms.set(Slot::Cracks, bytemuck::bytes_of(&uniform));
     }
@@ -588,7 +598,7 @@ mod tests {
                 3
             ],
         };
-        push_faces(&mut out, &crack);
+        push_faces(&mut out, &crack, IVec3::ZERO);
         assert_eq!(out.len(), 18);
         assert!(out.iter().all(|v| v.layer == 4 && v.position[1] == 64.5));
         assert_eq!(out[0].position, [3.0, 64.5, -2.0]);
@@ -616,7 +626,7 @@ mod tests {
             .copied()
             .unwrap();
         let mut out = Vec::new();
-        push_model(&mut out, &crack(3), (&set, &model));
+        push_model(&mut out, &crack(3), (&set, &model), IVec3::ZERO);
         assert_eq!(out.len(), 12);
         assert!(out.iter().all(|v| v.layer == 3));
         for v in &out {
@@ -639,7 +649,7 @@ mod tests {
     #[test]
     fn a_box_makes_six_faces_with_local_texture_coordinates() {
         let mut out = Vec::new();
-        push_box(&mut out, &crack(4));
+        push_box(&mut out, &crack(4), IVec3::ZERO);
         assert_eq!(out.len(), VERTICES_PER_CRACK);
         assert!(out.iter().all(|v| v.layer == 4));
         assert!(

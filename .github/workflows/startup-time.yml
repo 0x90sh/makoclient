@@ -43,7 +43,7 @@ jobs:
           path: base
       - name: System libraries
         run: |
-          sudo apt-get update -q
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.*; sudo apt-get update -q
           sudo apt-get install -yq --no-install-recommends libxkbcommon-dev libxkbcommon-x11-0 libwayland-dev libasound2-dev libudev-dev pkg-config xvfb mesa-vulkan-drivers libvulkan1
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2

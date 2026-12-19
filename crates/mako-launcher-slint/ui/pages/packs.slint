@@ -1,1 +1,198 @@
-export component PacksPage inherits Rectangle {}
+import { Theme, ThemeArt, Shade } from "../theme.slint";
+import { Button, Dropdown, ListItem, ListNote, ListRow, PageToast, SearchBox } from "../list.slint";
+
+/// What the Packs page shows and asks for. Rust sets the properties (`src/pages/packs.rs`) and handles the callbacks.
+export global PacksState {
+    in property <[ListRow]> rows;
+    in property <string> count-text;
+    in property <string> note: "Loading packs...";
+    in property <bool> busy;
+    in property <string> toast;
+    in-out property <string> query;
+    in-out property <int> show-index;
+    in-out property <int> sort-index;
+    /// The sort and the search only apply to the Modrinth list, not to "Installed".
+    in property <bool> search-enabled: true;
+    in property <bool> pager-visible;
+    in property <string> page-text;
+    in property <bool> has-prev;
+    in property <bool> has-next;
+
+    /// The page was opened: search for the first time.
+    callback opened();
+    /// The search text changed (Rust waits a moment before it searches).
+    callback query-edited();
+    callback sort-changed();
+    callback show-changed();
+    callback previous();
+    callback next();
+    /// The button of the row at this position was pressed.
+    callback action(int);
+}
+
+export component PacksPage inherits Rectangle {
+    init => { PacksState.opened(); }
+
+    Flickable {
+        content-width: root.width;
+        content-height: content.preferred-height;
+
+        content := VerticalLayout {
+            width: root.width;
+            padding-top: 0.5 * Theme.rem;
+            padding-bottom: 1.5 * Theme.rem;
+            spacing: 1.5 * Theme.rem;
+
+            HorizontalLayout {
+                alignment: start;
+
+                Shade {
+                    dark: ThemeArt.header-dark;
+                    strength: ThemeArt.header-scrim;
+                    inset: true;
+
+                    VerticalLayout {
+                        spacing: 0.5 * Theme.rem;
+
+                        Text {
+                            text: "Resource packs";
+                            color: ThemeArt.header.text;
+                            font-family: Theme.brand-font;
+                            font-size: 1.75 * Theme.rem;
+                            font-weight: Theme.semibold;
+                            accessible-role: text;
+                        }
+                        Text {
+                            text: "Packs for 1.8.9 from Modrinth.";
+                            color: ThemeArt.header.muted;
+                            font-size: 0.9375 * Theme.rem;
+                            wrap: word-wrap;
+                        }
+                    }
+                }
+            }
+
+            HorizontalLayout {
+                alignment: start;
+                spacing: Theme.rem;
+
+                // The search box gives up width first, so the filters fit the smallest window.
+                VerticalLayout {
+                    alignment: end;
+                    horizontal-stretch: 1;
+                    min-width: 12 * Theme.rem;
+                    preferred-width: 26 * Theme.rem;
+                    max-width: 26 * Theme.rem;
+
+                    SearchBox {
+                        placeholder: "Search packs";
+                        enabled: PacksState.search-enabled;
+                        text <=> PacksState.query;
+                        edited => { PacksState.query-edited(); }
+                    }
+                }
+                Dropdown {
+                    label: "Show";
+                    box-width: 10 * Theme.rem;
+                    options: ["All packs", "Installed"];
+                    index: PacksState.show-index;
+                    selected(i) => {
+                        PacksState.show-index = i;
+                        PacksState.show-changed();
+                    }
+                }
+                if PacksState.search-enabled: Dropdown {
+                    label: "Sort by";
+                    box-width: 12 * Theme.rem;
+                    options: ["Best match", "Most downloads", "Most follows", "Newest", "Recently updated"];
+                    index: PacksState.sort-index;
+                    selected(i) => {
+                        PacksState.sort-index = i;
+                        PacksState.sort-changed();
+                    }
+                }
+            }
+
+            if PacksState.count-text != "": HorizontalLayout {
+                alignment: start;
+
+                Shade {
+                    dark: ThemeArt.body-dark;
+                    strength: ThemeArt.body-scrim;
+                    pad-y: 0.125 * Theme.rem;
+                    inset: true;
+
+                    Text {
+                        text: PacksState.count-text;
+                        color: ThemeArt.body.muted;
+                        font-size: 0.8125 * Theme.rem;
+                    }
+                }
+            }
+            if PacksState.note != "": ListNote {
+                text: PacksState.note;
+            }
+            VerticalLayout {
+                for row[i] in PacksState.rows: ListItem {
+                    entry: row;
+                    busy: PacksState.busy;
+                    action => { PacksState.action(i); }
+                }
+                if PacksState.rows.length > 0: Rectangle {
+                    height: 1px;
+                    background: Theme.edge;
+                }
+            }
+
+            if PacksState.pager-visible: HorizontalLayout {
+                alignment: center;
+                spacing: Theme.rem;
+
+                Button {
+                    label: "Previous";
+                    enabled: PacksState.has-prev;
+                    clicked => { PacksState.previous(); }
+                }
+                Shade {
+                    dark: ThemeArt.body-dark;
+                    strength: ThemeArt.body-scrim;
+                    pad-y: 0px;
+
+                    Text {
+                        text: PacksState.page-text;
+                        color: ThemeArt.body.muted;
+                        font-size: 0.875 * Theme.rem;
+                        vertical-alignment: center;
+                    }
+                }
+                Button {
+                    label: "Next";
+                    enabled: PacksState.has-next;
+                    clicked => { PacksState.next(); }
+                }
+            }
+
+            HorizontalLayout {
+                alignment: start;
+
+                Shade {
+                    dark: ThemeArt.body-dark;
+                    strength: ThemeArt.body-scrim;
+                    inset: true;
+
+                    Text {
+                        text: "From Modrinth. Check a pack's license before sharing it.";
+                        color: ThemeArt.body.muted;
+                        font-size: 0.875 * Theme.rem;
+                        wrap: word-wrap;
+                    }
+                }
+            }
+        }
+    }
+
+    if PacksState.toast != "": PageToast {
+        x: (root.width - self.width) / 2;
+        text: PacksState.toast;
+    }
+}

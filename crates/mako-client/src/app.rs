@@ -6,7 +6,7 @@ use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
-use glam::{Mat4, Vec3};
+use glam::{DVec3, IVec3, Mat4, Vec3};
 use mako_assets::{BlockAtlas, Image, MinecraftDir, ResourcePack, VersionJar};
 use mako_audio::{MusicContext, Volumes};
 use mako_integrated_server::{
@@ -15,8 +15,8 @@ use mako_integrated_server::{
 };
 use mako_inventory::{Key, creative::KeyPress, items::armor_points, text_edit::EditKey};
 use mako_physics::{
-    Aabb, ClickAction, ClickEnv, ClickInput, Clicker, Pick, Target as AttackTarget,
-    adventure_outline, dragon_parts, entity_box, eye_medium, outline_box, pick,
+    Aabb, ClickAction, ClickEnv, ClickInput, Clicker, Pick, adventure_outline, eye_medium,
+    outline_box, pick,
 };
 use mako_protocol::client::ClientSettingsConfig;
 use mako_protocol::codec::Position;
@@ -25,22 +25,28 @@ use mako_protocol::play::{
 };
 use mako_render::crack::Crack;
 use mako_render::first_person::{Bobbing, HandUse, camera_bob, nausea_warp, view_roll};
+use mako_render::mob_model::{holds_items, wears_head_items};
 use mako_render::objects::{arrow_direction, tnt_flash, tnt_swell, wobble_degrees};
 use mako_render::player_model::display_matrix;
-use mako_render::screen_overlay::{FIRE_ALPHA, FireView, OverlayView, PortalView, portal_alpha};
+use mako_render::screen_overlay::{
+    FIRE_ALPHA, FireView, OverlayView, PortalView, portal_alpha, sleep_alpha,
+};
+use mako_render::shadows::{
+    SHADOW_RADIUS, XP_ORB_SHADOW, distance_strength, mob_radius, object_shadow,
+};
 use mako_render::{
-    Boxes, Camera, Cape, CapeSwing, CartTilt, CloudSettings, DayClock, Dimension, EntityMesh,
-    FrameContent, Frustum, HandArm, INVENTORY_MODEL_SCALE, LabelStyle, Lighting, MapCard,
-    MapCardIcon, MeshQueue, MobInstance, MobKind, MobLook, PlayerInstance, PlayerPose, Renderer,
-    Shadows, SkyState, StandInstance, TerrainSettings, WeatherState, checker_atlas, mesh_sections,
-    name_tag_anchor, rgb, rgba,
+    Boxes, Camera, Cape, CartTilt, CloudSettings, DayClock, Dimension, EntityMesh, FrameContent,
+    HandArm, HeadItem, INVENTORY_MODEL_SCALE, LabelStyle, Lighting, MapCard, MapCardIcon,
+    MeshQueue, MobInstance, MobKind, MobLook, OriginFrustum, PlayerInstance, PlayerPose, Renderer,
+    Shadows, SkyState, StandInstance, TerrainSettings, WeatherState, checker_atlas,
+    mesh_sections_with, name_tag_anchor, rgb, rgba,
 };
 use mako_world::blocks::{RenderKind, block_def};
 use mako_world::entities::META_ALWAYS_NAME;
 use mako_world::inventory::{ARMOR_SLOTS, ARMOR_START};
 use mako_world::tiles::STANDING_SIGN;
 use mako_world::{
-    BlockState, ColumnPos, EQUIPMENT_SLOTS, Entities, Entity, EntityKind, MOB_ENDER_DRAGON, Medium,
+    BlockState, ColumnPos, EQUIPMENT_SLOTS, Entity, EntityKind, MOB_ENDER_DRAGON, Medium,
     OBJECT_ARMOR_STAND, OBJECT_ITEM, OBJECT_ITEM_FRAME, PlayerInfo, PlayerListUpdate,
     SECTIONS_PER_COLUMN, SKIN_PART_CAPE, SLOT_HELD, SectionPos, TileData, TileKind, World, Worn,
     item_data::{ITEM_BOW, is_sword},
@@ -65,6 +71,7 @@ use crate::chat_badge;
 use crate::chat_history::ChatHistory;
 use crate::chat_view::ChatSettings;
 use crate::commands::{self, Change};
+pub(crate) use crate::connect_error::{friendly_connect_error, vanilla_disconnect_text};
 use crate::containers::{ContainerUi, PlayerPreview};
 use crate::debug_screen::{self, DebugInfo, DebugSample};
 use crate::demo::{SPAWN, demo_world, section_positions};
@@ -98,13 +105,16 @@ use crate::pack_browser::{BrowserAction, PackBrowser};
 use crate::pack_menu::{PACK_ICON_X, PACK_ICON_Y, PackAction, PackEntry, PackMenu, PackPrompt};
 use crate::packs;
 use crate::particles::Particles;
+pub(crate) use crate::picking::{
+    PLAYER_HEIGHT, attack_targets, block_outline, block_outline_where, crosshair_over_entity,
+};
 use crate::pickup::Flights;
 use crate::projectiles::{Projectiles, shaken_pitch};
 use crate::sandbox::{self, Practice};
 use crate::saves::{PlayerSample, SaveFlush, WorldSave};
 use crate::screen_effects::{
-    NAUSEA_EFFECT, PortalTimer, VIGNETTE_START, inside_block, touches_portal, vignette_probe_y,
-    vignette_step,
+    NAUSEA_EFFECT, PortalTimer, SleepTimer, VIGNETTE_START, inside_block, touches_portal,
+    vignette_probe_y, vignette_step,
 };
 use crate::screenshot;
 use crate::screenshot_actions::{self, ScreenshotActions};
@@ -114,7 +124,7 @@ use crate::settings::Settings;
 use crate::sign_editor::SignEdit;
 use crate::sim::{Mount, Phase, Sim, TICK_SECONDS, camera_pitch, camera_yaw};
 use crate::skins::{Kind, Look, Skins, cache_dir};
-use crate::smooth_scroll::{WheelSteps, wheel_lines};
+use crate::smooth_scroll::wheel_lines;
 use crate::sound::Sounds;
 use crate::survival::{self, Damage, Survival};
 use crate::tab_complete::TabCompletion;
@@ -128,6 +138,7 @@ use crate::view_bob::ViewBob;
 use crate::view_hurt::ViewHurt;
 use crate::waypoints::{MarkerStyle, WaypointAction, WaypointMenu};
 use crate::weather::{RainCache, rain_radius};
+pub(crate) use crate::wheel::{options_path, wheel_notches};
 use crate::widgets::Field;
 use crate::widgets::Rect;
 use mako_import::HintState;
@@ -160,7 +171,11 @@ const EFFECT_WATER_BREATHING: u8 = 13;
 const INVISIBILITY: u8 = 14;
 const OWN_FLAG_INVISIBLE: u8 = 0x20;
 const OWN_FLAG_BURNING: u8 = 0x01;
-const PUMPKIN: u16 = 86;
+pub(crate) const PUMPKIN: u16 = 86;
+const META_STUCK_ARROWS: usize = 9;
+pub(crate) const POPPY: u16 = 38;
+const JEB_TICKS: f32 = 25.0;
+pub(crate) const RED_MUSHROOM: u16 = 40;
 const DOLL_TURN: f32 = 30.0;
 const EFFECT_BLINDNESS: u8 = 15;
 const EFFECT_NIGHT_VISION: u8 = 16;
@@ -173,9 +188,6 @@ const FLY_SPEED: f32 = 8.0;
 const FAST_MULTIPLIER: f32 = 3.0;
 const ENTITY_SMOOTHING: f32 = 18.0;
 const ENTITY_SNAP_DISTANCE: f32 = 8.0;
-const PLAYER_WIDTH: f32 = 0.6;
-const PLAYER_HEIGHT: f32 = 1.8;
-const PLAYER_BORDER: f32 = 0.1;
 const NAME_TAG_RANGE: f32 = 64.0;
 const SNEAKING_NAME_TAG_RANGE: f32 = 32.0;
 const STAND_FLAGS_META: usize = 10;
@@ -227,6 +239,8 @@ pub struct Options {
     pub benchmark: Option<crate::benchmark::Settings>,
     pub backends: Vec<wgpu::Backends>,
     pub record_packets: bool,
+    /// Play 1.21.11 from this title screen instead of 1.8.9.
+    pub modern: bool,
 }
 
 struct Gfx {
@@ -250,6 +264,15 @@ impl Drop for PackDownload {
     fn drop(&mut self) {
         self.cancelled.store(true, Ordering::Relaxed);
     }
+}
+
+/// `MAKO_WINDOW_SIZE=854x480` opens the window at that size, so screenshots can be compared with
+/// the real client's frames pixel for pixel (see `tools/scene-shots-189.sh`).
+fn window_size_override() -> Option<(u32, u32)> {
+    let value = std::env::var("MAKO_WINDOW_SIZE").ok()?;
+    let (w, h) = value.split_once('x')?;
+    let (w, h): (u32, u32) = (w.parse().ok()?, h.parse().ok()?);
+    ((1..=8192).contains(&w) && (1..=8192).contains(&h)).then_some((w, h))
 }
 
 const MESH_BUDGET: std::time::Duration = std::time::Duration::from_millis(2);
@@ -294,6 +317,7 @@ pub struct App {
     chat_style: ChatStyle,
     fire_ticks: f64,
     portal: PortalTimer,
+    sleep_fade: SleepTimer,
     vignette: f32,
     input: Input,
     grabbed: bool,
@@ -333,6 +357,13 @@ pub struct App {
     container_shown: bool,
     item_icons: Arc<ItemIcons>,
     menu: Menu,
+    /// 1.21.11 assets and joins while the title screen shows (`--game-version 1.21.11`).
+    modern: Option<crate::v774_shell::Shell>,
+    /// The 1.21.11 game that has the window right now.
+    hosted: Option<Box<crate::v774_game::Game>>,
+    /// Where the mouse was last seen while the 1.21.11 game had the window,
+    /// so the title screen does not show a stale hover when it comes back.
+    hosted_cursor: Option<(f64, f64)>,
     launcher: Option<crate::launcher_link::LauncherLink>,
     in_game: bool,
     session_started_at: Instant,
@@ -340,7 +371,7 @@ pub struct App {
     waiting_for_spawn: Option<Instant>,
     server: Option<String>,
     lang: Arc<Translations>,
-    entity_view: FxHashMap<i32, Vec3>,
+    entity_view: FxHashMap<i32, DVec3>,
     use_draw: FxHashMap<i32, f32>,
     entity_buckets: EntityBuckets,
     custom_labels: CustomLabelCache,
@@ -383,6 +414,15 @@ pub struct App {
     screenshot_panel: ScreenshotPanel,
     screenshot_actions: ScreenshotActions,
     wallpaper: crate::wallpaper::Loader,
+    /// The theme chosen in the launcher, on the title screen and menus (`launcher_look.rs`).
+    launcher_look: crate::launcher_look::Loader,
+    /// The system's colour scheme, once known (`WindowEvent::ThemeChanged` keeps it current); a launcher theme
+    /// with light and dark variants follows it.
+    system_dark: Option<bool>,
+    /// The theme file applied in the game: its name and full path (`Config::theme_file`).
+    theme_file_path: Option<(String, Option<std::path::PathBuf>)>,
+    /// The theme load whose in-game colours are in `mods.config.hud_theme` (`launcher_look` generation).
+    hud_theme_generation: u64,
     panorama_loaded: bool,
     fps: u32,
     fps_shown: u32,
@@ -472,22 +512,55 @@ fn settings_path() -> Option<std::path::PathBuf> {
     config_dir().map(|dir| dir.join("settings.json"))
 }
 
-pub(crate) fn options_path() -> Option<std::path::PathBuf> {
-    config_dir().map(|dir| dir.join("options.txt"))
+/// A server swing of the player's own arm, which vanilla answers with a swing packet.
+fn is_own_swing(id: i32, event: EntityEvent, own: Option<i32>) -> bool {
+    event == EntityEvent::Swing && own == Some(id)
 }
 
-thread_local! {
-    static WHEEL: std::cell::Cell<WheelSteps> = const { std::cell::Cell::new(WheelSteps::new()) };
+/// The vehicle an Attach Entity packet seats us on. Only -1 means "none": entity ids are var
+/// ints, so a server may hand out ids above 2^31 that arrive as negative i32s (StrafePvP's join
+/// check seats the player in a boat with id 0xca7884ca).
+fn attached_vehicle(id: i32) -> Option<i32> {
+    (id != mako_world::NO_ENTITY).then_some(id)
 }
 
-/// Whole list or hotbar steps for a wheel event; small touchpad deltas add up across events.
-pub(crate) fn wheel_notches(delta: MouseScrollDelta) -> i32 {
-    WHEEL.with(|wheel| {
-        let mut steps = wheel.get();
-        let n = steps.notches(delta, Instant::now());
-        wheel.set(steps);
-        n
+/// How the player sits on `id`, or `None` while that entity is not (or no longer) in the world.
+fn mount_of(entities: &mako_world::Entities, id: i32) -> Option<Mount> {
+    let entity = entities.get(id)?;
+    let (object, mob) = match entity.kind {
+        mako_world::EntityKind::Object { kind, .. } => (Some(kind), None),
+        mako_world::EntityKind::Mob { kind } => (None, Some(kind)),
+        mako_world::EntityKind::Player { .. }
+        | mako_world::EntityKind::XpOrb { .. }
+        | mako_world::EntityKind::Painting { .. } => (None, None),
+    };
+    let horse = mob == Some(MOB_HORSE) && entity.meta_int(HORSE_FLAGS_META) & HORSE_SADDLED != 0;
+    Some(Mount {
+        vehicle: id,
+        offset: mako_physics::mounted_offset(object, mob),
+        horse,
+        boat: object == Some(OBJECT_BOAT),
     })
+}
+
+/// Where a rider stands after leaving `vehicle`: its centre, on top of its box.
+///
+/// A dropped item is the exception: the real client leaves its rider at the seat, where the
+/// client-side flight of the item put him (AstralMC's join check measures that spot).
+fn vehicle_top(entities: &mako_world::Entities, vehicle: i32) -> Option<[f64; 3]> {
+    let entity = entities.get(vehicle)?;
+    if matches!(
+        entity.kind,
+        mako_world::EntityKind::Object {
+            kind: OBJECT_DROPPED_ITEM,
+            ..
+        }
+    ) {
+        return None;
+    }
+    let (x, y, z) = entity.smoothed_position();
+    let (_, height) = crate::debug_screen::hitbox_size(entity);
+    Some([x, y + f64::from(height), z])
 }
 
 fn version(packs: Vec<ResourcePack>) -> mako_assets::Result<VersionJar> {
@@ -546,7 +619,7 @@ pub fn load_panorama_textures(renderer: &mut Renderer) -> bool {
 pub fn cloud_settings(options: &GameOptions) -> CloudSettings {
     CloudSettings {
         enabled: options.clouds != Clouds::Off,
-        fancy: options.clouds == Clouds::Fancy && options.fancy_graphics,
+        fancy: options.clouds == Clouds::Fancy,
     }
 }
 
@@ -622,7 +695,7 @@ pub fn apply_video_options(renderer: &mut Renderer, options: &GameOptions) {
         alternate_blocks: options.alternate_blocks,
     });
     renderer.set_cloud_settings(cloud_settings(options));
-    renderer.set_entity_shadows(options.entity_shadows && options.fancy_graphics);
+    renderer.set_entity_shadows(options.entity_shadows);
     renderer.set_view_bobbing(options.view_bobbing);
     renderer.set_render_scale(options.render_scale);
     mako_render::mesh_queue::set_worker_limit(usize::from(options.mesh_threads));
@@ -1003,7 +1076,7 @@ fn pack_stack(local: &[ResourcePack], server: Option<&ResourcePack>) -> Vec<Reso
     local.iter().chain(server).cloned().collect()
 }
 
-fn pack_inventory() -> Vec<ResourcePack> {
+pub(crate) fn pack_inventory() -> Vec<ResourcePack> {
     match MinecraftDir::locate().and_then(|dir| dir.resource_packs()) {
         Ok(packs) => packs,
         Err(error) => {
@@ -1061,9 +1134,11 @@ const META_CART_DIRECTION: usize = 18;
 const META_CART_DAMAGE: usize = 19;
 const META_WITHER_SKULL_BLUE: usize = 10;
 const OBJECT_BOAT: u8 = 1;
+const OBJECT_DROPPED_ITEM: u8 = 2;
 const OBJECT_MINECART: u8 = 10;
 const OBJECT_TNT: u8 = 50;
 const OBJECT_FALLING_BLOCK: u8 = 70;
+const MOVING_BLOCK_SIZE: f32 = 0.999;
 const BLOCK_TNT: u16 = 46;
 const BLOCK_SOUL_SAND: u16 = 88;
 const TNT_FUSE: f32 = crate::tnt_timer::FUSE_TICKS as f32;
@@ -1085,10 +1160,49 @@ fn hit_wobble(entity: &Entity, hit: f32, partial: f32) -> f32 {
 #[derive(Clone, Copy)]
 struct EntityView<'a> {
     camera: &'a Camera,
-    frustum: &'a Frustum,
+    /// Culls with the camera-relative view around `origin`; give it exact
+    /// (f64) world positions.
+    frustum: &'a OriginFrustum,
     forward: Vec3,
     right: Vec3,
     up: Vec3,
+    /// The render origin the entity mesh and the cull frustum are relative
+    /// to. Lighting keeps world positions.
+    origin: IVec3,
+}
+
+impl EntityView<'_> {
+    fn rel(&self, at: DVec3) -> Vec3 {
+        rel(at, self.origin)
+    }
+}
+
+/// Brings the animator up to date with a network batch: new and respawned
+/// entities, then their events. Events of an entity that a spawn later in the
+/// batch replaced are skipped, so a death status before Destroy and Spawn
+/// Player does not kill the respawned player.
+fn animate_batch(
+    animator: &mut crate::animation::Animator,
+    entities: &mako_world::entities::Entities,
+    changes: &crate::net::Changes,
+) {
+    animator.track(entities);
+    for (index, &(id, event)) in changes.entity_events.iter().enumerate() {
+        if !changes.event_replaced(index, id) {
+            animator.event(id, event);
+        }
+    }
+}
+
+/// Whether a player whose feet are at `feet` (world, f64) may be in view.
+fn player_in_view(frustum: &OriginFrustum, feet: DVec3) -> bool {
+    frustum.intersects_around(feet, -PLAYER_CULL_BELOW, PLAYER_CULL_ABOVE)
+}
+
+/// `at` relative to the render origin, subtracted in f64 so drawn geometry
+/// keeps the same precision at 900,000 blocks as at 0,0.
+fn rel(at: DVec3, origin: IVec3) -> Vec3 {
+    (at - origin.as_dvec3()).as_vec3()
 }
 
 #[derive(Default)]
@@ -1181,7 +1295,7 @@ fn draw_styled_tag(
     anchor: Vec3,
     axes: (Vec3, Vec3),
     (spans, layout): (&[crate::chat::Span], &LabelLayout),
-    flags: (bool, bool),
+    flags: (bool, mako_render::badge::Badge),
     style: LabelStyle,
 ) {
     if layout.obfuscated {
@@ -1425,6 +1539,7 @@ impl App {
             chat_style: ChatStyle::default(),
             fire_ticks: 0.0,
             portal: PortalTimer::default(),
+            sleep_fade: SleepTimer::default(),
             vignette: VIGNETTE_START,
             input: Input::default(),
             grabbed: false,
@@ -1465,10 +1580,16 @@ impl App {
             item_icons: Arc::default(),
             menu: {
                 let mut menu = Menu::new(&options.name);
-                menu.set_direct_address(game_options.last_server.replace('_', ":"));
+                menu.set_direct_address(saved_address(&game_options.last_server));
                 menu.set_safe_mode_notice(crate::safe_mode::active());
+                if options.modern {
+                    menu.set_version(mako_protocol::ProtocolVersion::V1_21_11);
+                }
                 menu
             },
+            modern: options.modern.then(crate::v774_shell::Shell::start),
+            hosted: None,
+            hosted_cursor: None,
             in_game: false,
             session_started_at: now,
             connecting: None,
@@ -1521,6 +1642,10 @@ impl App {
             screenshot_panel: ScreenshotPanel::system(publish_endpoint),
             screenshot_actions: ScreenshotActions::system(publish_endpoint),
             wallpaper: crate::wallpaper::Loader::default(),
+            launcher_look: crate::launcher_look::Loader::default(),
+            system_dark: None,
+            theme_file_path: None,
+            hud_theme_generation: 0,
             panorama_loaded: false,
             fps: 0,
             fps_shown: 0,
@@ -1657,6 +1782,7 @@ impl App {
                                 .frame_stats
                                 .as_ref()
                                 .and_then(|s| s.window)
+                                .or_else(window_size_override)
                                 .unwrap_or((1280, 720));
                             PhysicalSize::new(w, h)
                         }),
@@ -1839,6 +1965,119 @@ impl App {
         self.music_context = None;
     }
 
+    /// Hands the window to a 1.21.11 game once its assets and join are ready.
+    fn poll_modern(&mut self) {
+        let Some(polled) = self
+            .modern
+            .as_mut()
+            .and_then(crate::v774_shell::Shell::poll)
+        else {
+            return;
+        };
+        let game = match polled {
+            crate::v774_shell::Polled::Failed(reason) => {
+                log::info!("1.21.11 start failed: {reason}");
+                self.menu.page = Page::Disconnected {
+                    kind: DisconnectKind::Failed,
+                    reason,
+                };
+                return;
+            }
+            crate::v774_shell::Polled::Start(game) => game,
+        };
+        let mut game = game;
+        let Some(Gfx { window, renderer }) = self.gfx.take() else {
+            self.return_assets(game);
+            return;
+        };
+        let started = Instant::now();
+        match game.attach(Arc::clone(&window), renderer) {
+            Ok(()) => {
+                log::info!(
+                    "1.21.11 took the window in {} ms",
+                    started.elapsed().as_millis()
+                );
+                self.menu.page = Page::Title;
+                self.hosted = Some(game);
+            }
+            Err(failed) => {
+                let (error, renderer) = *failed;
+                self.gfx = Some(Gfx { window, renderer });
+                self.return_assets(game);
+                self.menu.page = Page::Disconnected {
+                    kind: DisconnectKind::Failed,
+                    reason: format!("{error:#}"),
+                };
+            }
+        }
+    }
+
+    fn return_assets(&mut self, game: Box<crate::v774_game::Game>) {
+        let (_, assets) = game.detach();
+        if let Some(shell) = &mut self.modern {
+            shell.give_back(assets);
+        }
+    }
+
+    /// Back to the title screen when the hosted 1.21.11 game ends: its
+    /// renderer gets the 1.8.9 textures again through the resource pack
+    /// reload, and the options are applied as after a settings change.
+    fn after_hosted(&mut self, event_loop: &ActiveEventLoop) {
+        let Some(exit) = self.hosted.as_mut().and_then(|game| game.take_exit()) else {
+            return;
+        };
+        let Some(game) = self.hosted.take() else {
+            return;
+        };
+        let started = Instant::now();
+        let (gfx, assets) = game.detach();
+        if let Some(shell) = &mut self.modern {
+            shell.give_back(assets);
+        }
+        // The world, its server and its renderer data are gone: hand the freed
+        // pages back before the title screen textures load, so those reuse them.
+        mako_sysmem::release_freed_memory();
+        let left = started.elapsed().as_millis();
+        if let Some((window, renderer)) = gfx {
+            let (width, height) = renderer.size();
+            let scale = self.gui_scale(width, height);
+            if let Some((x, y)) = self.hosted_cursor.take() {
+                self.menu.set_cursor(x as f32 / scale, y as f32 / scale);
+            }
+            self.gfx = Some(Gfx { window, renderer });
+            if let Err(error) = self.reload_packs(self.local_packs.clone()) {
+                log::warn!("cannot restore the title screen textures: {error:#}");
+            }
+            self.apply_options();
+        }
+        // Drop what the texture reload left behind as well.
+        mako_sysmem::release_freed_memory();
+        log::info!(
+            "1.21.11 left in {left} ms, title screen restored in {} ms",
+            started.elapsed().as_millis()
+        );
+        let now = Instant::now();
+        self.last_frame = now;
+        self.last_logic = now;
+        match exit {
+            crate::v774_game::Exit::Quit => event_loop.exit(),
+            crate::v774_game::Exit::Menu(None) => self.menu.page = Page::Title,
+            crate::v774_game::Exit::Menu(Some(reason)) => {
+                let reason = reason
+                    .strip_prefix("disconnected: ")
+                    .unwrap_or(&reason)
+                    .to_string();
+                let reason = vanilla_disconnect_text(&reason);
+                let reason = chat::sign_text(&chat::parse(&reason, &self.lang), 2048);
+                log::info!("disconnected: {reason}");
+                self.menu.page = Page::Disconnected {
+                    kind: DisconnectKind::Lost,
+                    reason,
+                };
+            }
+        }
+    }
+
     fn reload_packs(&mut self, packs: Vec<ResourcePack>) -> Result<()> {
         let assets =
             ClientAssets::load(packs.clone(), self.options.checker, &self.game_options.lang)?;
@@ -2002,7 +2241,8 @@ impl App {
                     Some(mako_protocol::Error::EncryptionRequired) => {
                         "This server requires a Minecraft account. Sign in to Microsoft in the launcher, then start the client again.".into()
                     }
-                    _ => format!("{error:#}"),
+                    _ => friendly_connect_error(&error, self.server.as_deref().unwrap_or_default())
+                        .unwrap_or_else(|| format!("{error:#}")),
                 };
                 log::info!("connection failed: {reason}");
                 self.menu.page = Page::Disconnected {
@@ -2027,6 +2267,7 @@ impl App {
         hud.set_lang(self.lang.clone());
         hud.set_chat_settings(ChatSettings::new(&self.game_options, self.mods.ui.chat));
         hud.local = self.sandbox.is_some();
+        hud.hud_theme = self.mods.config.hud_theme;
         hud
     }
 
@@ -2479,6 +2720,7 @@ impl App {
         self.view_bob.reset();
         self.view_hurt.reset();
         self.portal.reset();
+        self.sleep_fade.reset();
         self.vignette = VIGNETTE_START;
         self.day = DayClock::default();
         self.server_day = None;
@@ -2551,19 +2793,41 @@ impl App {
     fn menu_event(&mut self, event: MenuEvent, event_loop: &ActiveEventLoop) {
         match event {
             MenuEvent::Connect(target) => {
-                let last = self.menu.direct_address().replace(':', "_");
+                let last = self.menu.direct_address().to_string();
                 if self.game_options.last_server != last {
                     self.game_options.last_server = last;
                     self.save_options();
                 }
-                self.start_connect(target)
+                if self.modern.is_some() {
+                    let target = self.connect_target(target);
+                    self.menu.page = Page::Connecting {
+                        target: format!("{}:{}", target.host, target.port),
+                    };
+                    if let Some(shell) = &mut self.modern {
+                        shell.connect(target);
+                    }
+                } else {
+                    self.start_connect(target)
+                }
             }
+            MenuEvent::Singleplayer => match Target::parse("127.0.0.1", &self.options.name) {
+                Ok(player) => {
+                    let player = self.connect_target(player);
+                    if let Some(shell) = &mut self.modern {
+                        shell.open_worlds(player);
+                    }
+                }
+                Err(error) => log::warn!("cannot open the 1.21.11 worlds: {error:#}"),
+            },
             MenuEvent::PlayWorld(folder) => self.enter_world(&folder),
             MenuEvent::Copy(text) => {
                 mako_inventory::text_edit::Clipboard::set(&mut self.clipboard, &text);
             }
             MenuEvent::Quit => event_loop.exit(),
             MenuEvent::CancelConnect => {
+                if let Some(shell) = &mut self.modern {
+                    shell.cancel();
+                }
                 self.connecting = None;
                 if self.waiting_for_spawn.is_some() {
                     self.leave_game(Page::Servers { selected: None });
@@ -2683,11 +2947,16 @@ impl App {
         if let Some(reason) = changes.disconnected {
             return Err(anyhow::anyhow!(reason));
         }
-        self.animator.track(&self.world.entities);
+        animate_batch(&mut self.animator, &self.world.entities, &changes);
         self.projectiles.sync(&self.world.entities);
         let own = net.own_entity_id();
         for &(id, event) in &changes.entity_events {
-            self.animator.event(id, event);
+            if is_own_swing(id, event, own) {
+                // A server swing of our own arm is a real swing: it plays and goes back to the
+                // server like a click would (StrafePvP's join check waits for it).
+                self.self_model.swing();
+                net.send_swing()?;
+            }
             if event == EntityEvent::Hurt {
                 if own == Some(id) {
                     self.view_hurt.hurt();
@@ -2742,11 +3011,10 @@ impl App {
             self.spawn_point = Some(spawn);
         }
         for (reason, value) in std::mem::take(&mut changes.weather) {
-            self.weather.apply_game_state(reason, value);
+            self.weather.apply_server_game_state(reason, value);
         }
         for pos in std::mem::take(&mut changes.lightning) {
             self.weather.strike(pos);
-            self.sounds.thunder(pos.map(f64::from));
         }
         if let Some(flat) = changes.flat {
             self.flat_world = flat;
@@ -2803,7 +3071,29 @@ impl App {
             self.max_health = max_health;
         }
         if let Some(vehicle) = changes.vehicle {
-            self.vehicle = (vehicle >= 0).then_some(vehicle);
+            let next =
+                attached_vehicle(vehicle).filter(|id| self.world.entities.get(*id).is_some());
+            if next.is_none()
+                && let Some(top) = self
+                    .vehicle
+                    .and_then(|old| vehicle_top(&self.world.entities, old))
+            {
+                // Getting off puts the rider on top of the vehicle, not at its seat; servers
+                // check the fall that follows (AstralMC's join check rides you on an item).
+                self.sim.player.set_position(top[0], top[1], top[2]);
+            }
+            if self.vehicle.is_none() && next.is_some() && !changes.respawned {
+                let key = self.game_options.keys.get(Action::Sneak).name();
+                let json = format!("{{\"translate\":\"mount.onboard\",\"with\":[\"{key}\"]}}");
+                self.hud.server_ui.action_bar.set(&json, &self.lang);
+            }
+            self.vehicle = next;
+        }
+        if self
+            .vehicle
+            .is_some_and(|id| self.world.entities.get(id).is_none())
+        {
+            self.vehicle = None;
         }
         if let Some(bed) = changes.bed {
             self.sleeping = bed;
@@ -3417,31 +3707,19 @@ impl App {
         let projectiles = &self.projectiles;
         let held = self.attack_held && !camera_captured;
         let vehicle = self.vehicle;
-        self.sim.ride = self.vehicle.and_then(|id| {
-            let entity = self.world.entities.get(id)?;
-            let (object, mob) = match entity.kind {
-                mako_world::EntityKind::Object { kind, .. } => (Some(kind), None),
-                mako_world::EntityKind::Mob { kind } => (None, Some(kind)),
-                mako_world::EntityKind::Player { .. }
-                | mako_world::EntityKind::XpOrb { .. }
-                | mako_world::EntityKind::Painting { .. } => (None, None),
-            };
-            let horse =
-                mob == Some(MOB_HORSE) && entity.meta_int(HORSE_FLAGS_META) & HORSE_SADDLED != 0;
-            Some(Mount {
-                vehicle: id,
-                offset: mako_physics::mounted_offset(object, mob),
-                horse,
-                boat: object == Some(OBJECT_BOAT),
-            })
-        });
+        self.sim.ride = self
+            .vehicle
+            .and_then(|id| mount_of(&self.world.entities, id));
+        self.sim.ride_anchor = self
+            .vehicle
+            .and_then(|id| self.projectiles.dropped_position(id));
         self.world
             .entities
             .set_driven(self.sim.ride.filter(|m| m.boat).map(|m| m.vehicle));
         let creative = self.gamemode == 1;
         let spectator = self.gamemode == 3;
         let rain = self.weather.view().rain;
-        let thundering = self.weather.view().thunder > THUNDERING_STRENGTH;
+        let thundering = self.weather.view_combined().thunder > THUNDERING_STRENGTH;
         let fancy = self.game_options.fancy_graphics;
         let in_game = self.in_game;
         let ambient = &mut self.ambient;
@@ -3458,6 +3736,8 @@ impl App {
         let view_bob = &mut self.view_bob;
         let view_hurt = &mut self.view_hurt;
         let portal = &mut self.portal;
+        let sleep_fade = &mut self.sleep_fade;
+        let sleeping = self.sleeping.is_some();
         let needles = &mut self.needles;
         let overworld = self.dimension == Dimension::Overworld;
         let riding = self.sim.ride.is_some();
@@ -3494,6 +3774,7 @@ impl App {
                             .get(NAUSEA_EFFECT)
                             .map(|effect| effect.duration),
                     );
+                    sleep_fade.tick(sleeping);
                     world.inventory.tick_pop();
                     needles.tick(&NeedleView {
                         x: player.x,
@@ -3504,6 +3785,7 @@ impl App {
                         overworld,
                     });
                     world.breaks.tick();
+                    world.tick_moving(broken);
                     particles.tick(world);
                     if local {
                         particles.own_potion = crate::particles::OwnPotion {
@@ -3525,7 +3807,9 @@ impl App {
                     }
                     world.tiles.tick();
                     for chest in world.tiles.drain_sounds() {
-                        sounds.chest(chest.at, chest.opened);
+                        if !online {
+                            sounds.chest(chest.at, chest.opened);
+                        }
                     }
                     ambient_sounds.clear();
                     if in_game {
@@ -3606,10 +3890,6 @@ impl App {
                             }
                         }
                     }
-                    if spectator {
-                        world.entities.tick_smoothing();
-                        return Ok(());
-                    }
                     let picked = pick(
                         world,
                         player.eye_position(),
@@ -3641,6 +3921,7 @@ impl App {
                         yaw: player.yaw,
                         pitch: player.pitch,
                         adventure: self.gamemode == 2,
+                        spectator,
                         local,
                         own_id: net.as_ref().and_then(|net| net.own_entity_id()),
                         own_uuid: net.as_ref().and_then(|net| net.uuid()),
@@ -3729,6 +4010,9 @@ impl App {
                                 if let Some(net) = net {
                                     net.send_attack(id)?;
                                 }
+                                if spectator {
+                                    continue;
+                                }
                                 if other {
                                     combo.attack(id, Instant::now());
                                 }
@@ -3749,7 +4033,7 @@ impl App {
                                         survival.wear_held(world, mobs::attack_wear(held.as_ref()));
                                     }
                                 }
-                                player.attack(other);
+                                player.attack(other, world.inventory.held());
                                 if let Some(survival) = survival {
                                     survival.attacked();
                                 }
@@ -3775,7 +4059,10 @@ impl App {
                                 if let Some(net) = net {
                                     net.send_interact(id, None)?;
                                 }
-                                if local && let Some(survival) = survival {
+                                if local
+                                    && !spectator
+                                    && let Some(survival) = survival
+                                {
                                     mobs::use_on_mob(mobs, survival, world, id, adventure_mode);
                                 }
                             }
@@ -3788,7 +4075,7 @@ impl App {
                                 if let Some(stack) = &stack {
                                     cooldowns.use_item(stack.item, Instant::now());
                                 }
-                                if local {
+                                if local && !spectator {
                                     *local_use =
                                         Some((block, face, player.sneaking && stack.is_some()));
                                 }
@@ -3948,7 +4235,8 @@ impl App {
             self.broken.sort_unstable_by_key(|p| (p.x, p.z, p.y));
             self.broken.dedup();
             if let Some(gfx) = &mut self.gfx {
-                for (pos, mesh) in mesh_sections(&self.world, &self.broken) {
+                let settings = gfx.renderer.world().terrain_settings();
+                for (pos, mesh) in mesh_sections_with(&self.world, &self.broken, settings) {
                     gfx.renderer.world_mut().update_section(pos, mesh);
                 }
             }
@@ -4085,7 +4373,7 @@ impl App {
             return 1.0;
         }
         let feet = self.own_position().map(|v| v.floor() as i32);
-        eye_fog_target(self.brightness_at(feet), u32::from(self.view_chunks()))
+        eye_fog_target(self.light_at(feet, false), u32::from(self.view_chunks()))
     }
 
     fn is_burning(&self) -> bool {
@@ -4178,11 +4466,14 @@ impl App {
         let gui = !self.hud.hidden;
         let vignette = if gui && self.game_options.fancy_graphics {
             let [x, y, z] = self.own_position();
-            let light = self.brightness_at([
-                x.floor() as i32,
-                vignette_probe_y(y).floor() as i32,
-                z.floor() as i32,
-            ]);
+            let light = self.light_at(
+                [
+                    x.floor() as i32,
+                    vignette_probe_y(y).floor() as i32,
+                    z.floor() as i32,
+                ],
+                false,
+            );
             self.vignette = vignette_step(self.vignette, light);
             Some(self.vignette)
         } else {
@@ -4194,12 +4485,15 @@ impl App {
             frame: self.fire_ticks as u64,
             alpha: portal_alpha(progress),
         });
+        let sleep = Some(sleep_alpha(self.sleep_fade.sample(self.sim.alpha() as f32)))
+            .filter(|alpha| gui && *alpha > 0.0);
         OverlayView {
             fire,
             pumpkin: first && gui && helmet.is_some_and(|stack| stack.item == PUMPKIN),
             block,
             vignette,
             portal,
+            sleep,
         }
     }
 
@@ -4228,23 +4522,29 @@ impl App {
             brightness: self.brightness_at(eye),
             yaw_degrees: 180.0 - self.camera.yaw.to_degrees(),
             pitch_degrees: -self.camera.pitch.to_degrees(),
+            alpha: mako_render::water_overlay::OVERLAY_ALPHA,
         })
     }
 
-    fn brightness_at(&self, [x, y, z]: [i32; 3]) -> f32 {
+    fn brightness_at(&self, pos: [i32; 3]) -> f32 {
+        self.light_at(pos, true)
+    }
+
+    /// Light brightness at a block. The eye fog and the vignette follow it without the night-time sky light reduction: the real
+    /// client's fog stays at full strength under an open night sky.
+    fn light_at(&self, [x, y, z]: [i32; 3], night_dimmed: bool) -> f32 {
         use mako_render::daylight::{celestial_angle, light_brightness, skylight_subtracted};
         let (sky, block) = self.world.entity_light(x, y, z);
         let (sky, ambient) = match self.dimension {
             Dimension::Overworld => {
                 let look = crate::environment::Look::read(&self.mods);
                 let angle = celestial_angle(look.time(self.day.time()));
-                (
-                    sky.saturating_sub(skylight_subtracted(
-                        angle,
-                        look.weather(self.weather.view()),
-                    )),
-                    0.0,
-                )
+                let dim = if night_dimmed {
+                    skylight_subtracted(angle, look.weather(self.weather.view_combined()))
+                } else {
+                    0
+                };
+                (sky.saturating_sub(dim), 0.0)
             }
             Dimension::Nether => (0, 0.1),
             Dimension::End => (0, 0.0),
@@ -4269,6 +4569,7 @@ impl App {
         let biome = self.world.biome_at(x, z);
         state.temperature = mako_render::biome_colors::temperature_at(biome, x, y, z);
         state.eye_y = self.own_position()[1] as f32;
+        state.camera_y = eye.y;
         state.fog_brightness = self.eye_fog.value();
         state.medium = eye_medium(&self.world, eye.to_array().map(f64::from));
         state.respiration = self
@@ -4851,6 +5152,59 @@ impl App {
         self.input.clear();
     }
 
+    /// Vanilla re-reads which bound keys are physically held when the game takes focus back, so
+    /// held movement, sneak and sprint apply again at once. Attack, use, drop and hotbar keys are
+    /// not re-fired, mouse buttons stay released, and toggled states are not flipped.
+    fn resume_held_input(&mut self) {
+        for code in self.held_codes.clone() {
+            let Some(bind @ Bind::Key(_)) = Bind::from_code(code) else {
+                continue;
+            };
+            let Some(action) = self.game_options.keys.action_for(bind) else {
+                continue;
+            };
+            if matches!(
+                action,
+                Action::Forward
+                    | Action::Back
+                    | Action::Left
+                    | Action::Right
+                    | Action::Jump
+                    | Action::Sneak
+                    | Action::Sprint
+            ) {
+                self.input.set(action, true);
+            }
+        }
+    }
+
+    /// Keys pressed or released while a screen has the input still count as held afterwards.
+    fn track_screen_key(&mut self, event: &WindowEvent) {
+        let WindowEvent::KeyboardInput {
+            event,
+            is_synthetic: false,
+            ..
+        } = event
+        else {
+            return;
+        };
+        let PhysicalKey::Code(key) = event.physical_key else {
+            return;
+        };
+        let Some(code) = crate::keybinds::input_code(Some(key), None) else {
+            return;
+        };
+        self.track_code(code, event.state == ElementState::Pressed);
+    }
+
+    fn track_code(&mut self, code: i32, pressed: bool) {
+        if !pressed {
+            self.held_codes.retain(|&held| held != code);
+        } else if !self.held_codes.contains(&code) && self.held_codes.len() < 16 {
+            self.held_codes.push(code);
+        }
+    }
+
     fn focus_lost(&mut self) {
         self.sync_modifiers(ModifiersState::empty());
         self.release_held_input();
@@ -4865,7 +5219,7 @@ impl App {
             && !self.containers.is_open()
             && !self.mod_menu.is_open()
             && !self.options_menu.is_open()
-            && !self.frame_stats.as_ref().is_some_and(|s| s.benchmark)
+            && self.frame_stats.is_none()
         {
             self.open_screen(Screen::Paused);
         } else {
@@ -4977,7 +5331,11 @@ impl App {
                 }
                 self.hud.stats.open(requested, Instant::now());
                 if action == MenuAction::Achievements {
-                    self.hud.achievements = Default::default();
+                    let session_id = self.options.session.as_ref().map_or_else(
+                        || self.options.name.clone(),
+                        |session| session.uuid.replace('-', ""),
+                    );
+                    self.hud.achievements = mako_client_base::achievements::Map::new(&session_id);
                     self.open_screen(Screen::Achievements);
                 } else {
                     self.open_screen(Screen::Statistics);
@@ -5214,11 +5572,12 @@ impl App {
 
     fn render_camera(&mut self, dt: f32) -> Camera {
         let mut first = self.camera;
+        first.fov_y = fov::base_radians(first.fov_y, self.mods.visual.custom_fov);
         if self.physics_active() {
             first.fov_y *= self.fov_ease.factor(self.sim.alpha() as f32);
         }
         first.fov_y *= self.view_fov_scale();
-        first.fov_y = self.mods.zoom.apply_fov(first.fov_y, dt);
+        first.fov_y = fov::clamp_view(self.mods.zoom.apply_fov(first.fov_y, dt));
         if let Some(detached) = self.peakstone_camera() {
             first.set_eye(glam::DVec3::new(detached.x, detached.y, detached.z));
             first.yaw = camera_yaw(detached.yaw);
@@ -5621,11 +5980,16 @@ impl App {
         }
     }
 
-    fn view_frustum(&self, camera: &Camera) -> Frustum {
-        Frustum::from_view_proj(&self.view_proj(camera))
+    /// The entity cull frustum, built from the camera-relative view so it
+    /// keeps its precision far from 0,0 (the absolute f32 view lost whole
+    /// blocks at 900,000 and made players flicker out of view).
+    fn view_frustum(&self, camera: &Camera) -> OriginFrustum {
+        let (aspect, eye) = self.view_shape();
+        camera.origin_frustum(aspect, eye)
     }
 
-    fn view_proj(&self, camera: &Camera) -> Mat4 {
+    /// Aspect ratio and the eye transform (roll, bobbing, warp) of the view.
+    fn view_shape(&self) -> (f32, Mat4) {
         let aspect = self.gfx.as_ref().map_or(16.0 / 9.0, |gfx| {
             let (w, h) = gfx.renderer.size();
             w as f32 / h.max(1) as f32
@@ -5633,7 +5997,7 @@ impl App {
         let eye = view_roll(self.view_roll_sample())
             * camera_bob(self.game_options.view_bobbing, self.view_bob_sample())
             * self.view_warp_sample();
-        camera.view_proj_with(aspect, eye)
+        (aspect, eye)
     }
 
     fn move_folder_waypoints(&mut self, folder: &str, id: &str) {
@@ -5655,8 +6019,11 @@ impl App {
         }
     }
 
+    /// The waypoint marker view: camera-relative, so marker positions go in
+    /// relative to `render_camera.render_origin()`.
     fn marker_view(&self, render_camera: &Camera) -> Mat4 {
-        self.view_proj(render_camera)
+        let (aspect, eye) = self.view_shape();
+        render_camera.relative_view_proj_with(aspect, eye)
     }
 
     fn waypoint_scope(&self) -> Option<(String, &'static str)> {
@@ -5891,10 +6258,10 @@ impl App {
             };
             let (x, y, z) = entity.pos.to_blocks();
             let half = size.width / 2.0;
-            let base = Vec3::new(x as f32, y as f32, z as f32);
-            frustum.intersects_aabb(
-                base - Vec3::new(half, 0.0, half),
-                base + Vec3::new(half, size.height, half),
+            frustum.intersects_around(
+                DVec3::new(x, y, z),
+                Vec3::new(-half, 0.0, -half),
+                Vec3::new(half, size.height, half),
             )
         }
     }
@@ -6137,7 +6504,13 @@ impl App {
         }
     }
 
-    fn collect_entity_buckets(&mut self, boxes: &mut Boxes, dt: f32, frustum: &Frustum, eye: Vec3) {
+    fn collect_entity_buckets(
+        &mut self,
+        boxes: &mut Boxes,
+        dt: f32,
+        frustum: &OriginFrustum,
+        eye: Vec3,
+    ) {
         boxes.clear();
         self.entity_buckets.clear();
         self.custom_labels.prune(&self.world);
@@ -6179,9 +6552,10 @@ impl App {
                     {
                         let (x, y, z) = entity.smoothed_position();
                         let at = Vec3::new(x as f32, y as f32, z as f32);
-                        if frustum.intersects_aabb(
-                            at - Vec3::splat(OBJECT_CULL),
-                            at + Vec3::splat(OBJECT_CULL),
+                        if frustum.intersects_around(
+                            DVec3::new(x, y, z),
+                            Vec3::splat(-OBJECT_CULL),
+                            Vec3::splat(OBJECT_CULL),
                         ) {
                             self.entity_buckets.frame_maps.push((
                                 at.distance_squared(eye),
@@ -6203,13 +6577,14 @@ impl App {
                 continue;
             }
             let (x, y, z) = entity.pos.to_blocks();
-            let target = Vec3::new(x as f32, y as f32, z as f32);
+            let target = DVec3::new(x, y, z);
             let view = self.entity_view.entry(*id).or_insert(target);
-            if view.distance(target) > ENTITY_SNAP_DISTANCE {
+            if view.distance(target) > f64::from(ENTITY_SNAP_DISTANCE) {
                 *view = target;
             } else {
-                *view += (target - *view) * k;
+                *view += (target - *view) * f64::from(k);
             }
+            let view = rel(*view, boxes.origin());
             let (width, height, color) = match entity.kind {
                 EntityKind::Player { .. } | EntityKind::Mob { .. } => {
                     (0.6, 1.8, rgba(0xe5484d, 1.0))
@@ -6220,8 +6595,8 @@ impl App {
             };
             let half = width / 2.0;
             boxes.push(
-                *view - Vec3::new(half, 0.0, half),
-                *view + Vec3::new(half, height, half),
+                view - Vec3::new(half, 0.0, half),
+                view + Vec3::new(half, height, half),
                 color,
             );
         }
@@ -6360,15 +6735,17 @@ impl App {
                 }
             );
             if !always_drawn
-                && !view.frustum.intersects_aabb(
-                    sample.position - margin - Vec3::Y * MOB_CULL_BELOW,
-                    sample.position + margin + above,
+                && !view.frustum.intersects_around(
+                    sample.exact,
+                    -margin - Vec3::Y * MOB_CULL_BELOW,
+                    margin + above,
                 )
             {
                 continue;
             }
             let light = lighting.at(&self.world, sample.position + Vec3::Y * (height * 0.66));
-            let mut instance = MobInstance::new(kind, look, sample.position);
+            let at = view.rel(sample.exact);
+            let mut instance = MobInstance::new(kind, look, at);
             instance.body_yaw = sample.body_yaw;
             instance.head_yaw = sample.head_yaw;
             instance.head_pitch = sample.pitch;
@@ -6381,6 +6758,21 @@ impl App {
             instance.death = sample.death;
             instance.swell = sample.swell;
             instance.rear = sample.rear;
+            instance.flap = sample.flap;
+            instance.graze = sample.graze;
+            instance.slam = sample.slam;
+            instance.hop = sample.hop;
+            instance.rose = sample.rose;
+            instance.beg = sample.beg;
+            if let Some(name) = self.world.entities.custom_name(id) {
+                if name == "Dinnerbone" || name == "Grumm" {
+                    instance.flip = size.map_or(1.0, |size| size.height) + 0.1;
+                }
+                if name == "jeb_" && kind == MobKind::Sheep {
+                    instance.look.color =
+                        ((sample.age / JEB_TICKS) as u32 + id as u32).rem_euclid(16) as u8;
+                }
+            }
             instance.shake = sample.shake;
             instance.light = light;
             if !entity.is_invisible() {
@@ -6391,11 +6783,41 @@ impl App {
             {
                 mesh.mob_held(&instance, &held);
             }
+            if instance.rose > 0.0
+                && let Some(held) = self.item_icons.held(&Worn::plain(POPPY))
+            {
+                mesh.mob_rose(&instance, &held);
+            }
+            if kind == MobKind::Mooshroom
+                && let Some(held) = self.item_icons.held(&Worn::plain(RED_MUSHROOM))
+            {
+                mesh.mob_mushrooms(&instance, &held);
+            }
+            if holds_items(kind) {
+                let armour = gear::armour_from(&entity.equipment);
+                if armour.iter().any(Option::is_some) {
+                    mesh.mob_armour(&instance, &armour);
+                }
+            }
+            if wears_head_items(kind) {
+                let pumpkin;
+                let crown = if kind == MobKind::Snowman {
+                    pumpkin = Worn::plain(PUMPKIN);
+                    self.item_icons
+                        .held(&pumpkin)
+                        .map(|held| HeadItem { held, skull: false })
+                } else {
+                    gear::head_item(&self.item_icons, &entity.equipment)
+                };
+                if let Some(crown) = crown {
+                    mesh.mob_crown(&instance, &crown);
+                }
+            }
             self.push_mob_label(
                 mesh,
                 id,
                 entity,
-                sample.position + Vec3::Y * height,
+                at + Vec3::Y * height,
                 view,
                 health,
                 custom_labels,
@@ -6405,10 +6827,10 @@ impl App {
                 && let Some(&ticks) = self.use_draw.get(&id)
                 && let Some((target, target_height)) = self.beam_target(entity, t)
             {
-                let eye = sample.position + Vec3::Y * (height * 0.5);
+                let eye = at + Vec3::Y * (height * 0.5);
                 mesh.guardian_beam(
                     eye,
-                    target + Vec3::Y * target_height,
+                    view.rel(target) + Vec3::Y * target_height,
                     ticks / GUARDIAN_BEAM_TICKS,
                     sample.age,
                 );
@@ -6447,7 +6869,7 @@ impl App {
         if name.is_none() && health.is_none() {
             return;
         }
-        let viewer = self.label_viewer(view.camera);
+        let viewer = view.rel(self.label_viewer(view.camera));
         if top.distance_squared(viewer) >= NAME_TAG_RANGE * NAME_TAG_RANGE {
             return;
         }
@@ -6476,12 +6898,12 @@ impl App {
         }
     }
 
-    fn label_viewer(&self, camera: &Camera) -> Vec3 {
+    fn label_viewer(&self, camera: &Camera) -> DVec3 {
         if self.sim.is_active() {
             let p = &self.sim.player;
-            Vec3::new(p.x as f32, p.y as f32, p.z as f32)
+            DVec3::new(p.x, p.y, p.z)
         } else {
-            camera.position
+            camera.eye()
         }
     }
 
@@ -6505,7 +6927,8 @@ impl App {
         let Some(name) = self.world.entities.custom_name(id) else {
             return;
         };
-        if pos.distance_squared(self.label_viewer(view.camera)) >= NAME_TAG_RANGE * NAME_TAG_RANGE {
+        let viewer = view.rel(self.label_viewer(view.camera));
+        if pos.distance_squared(viewer) >= NAME_TAG_RANGE * NAME_TAG_RANGE {
             return;
         }
         let line = pos + Vec3::Y * (height + mako_render::player_model::NAME_TAG_LIFT);
@@ -6520,10 +6943,10 @@ impl App {
         );
     }
 
-    fn beam_target(&self, guardian: &Entity, t: f32) -> Option<(Vec3, f32)> {
+    fn beam_target(&self, guardian: &Entity, t: f32) -> Option<(DVec3, f32)> {
         let id = guardian.meta_int(GUARDIAN_TARGET_INDEX);
         let target = self.world.entities.get(id)?;
-        let at = self.animator.get(id)?.sample(t).position;
+        let at = self.animator.get(id)?.sample(t).exact;
         let height = match target.kind {
             EntityKind::Mob { kind } => mob_size(kind).map_or(1.0, |size| size.height),
             _ => PLAYER_HEIGHT,
@@ -6553,7 +6976,7 @@ impl App {
         let tnt_countdown = self.mods.active(mako_mods::TNT_COUNTDOWN) && !self.hud.hidden;
         let item_physics = self.mods.active(mako_mods::ITEM_PHYSICS);
         let items_2d = self.mods.active(mako_mods::ITEMS_2D);
-        let viewer = self.label_viewer(camera);
+        let viewer = view.rel(self.label_viewer(camera));
         let mut tnt_text = String::new();
         for &id in ids {
             let Some(entity) = self.world.entities.get(id) else {
@@ -6567,7 +6990,11 @@ impl App {
             }
             let sample = motion.sample(t);
             let (bx, by, bz) = entity.pos.to_blocks();
-            let block = Vec3::new(bx.floor() as f32, by.floor() as f32, bz.floor() as f32);
+            let block_exact = DVec3::new(bx, by, bz).floor();
+            // World positions (`block`, `pos`) for culling and light; the
+            // mesh gets them relative to the render origin (`block_at`, `at`).
+            let block = block_exact.as_vec3();
+            let block_at = view.rel(block_exact);
             let riding = entity
                 .vehicle
                 .is_some_and(|vehicle| self.world.entities.get(vehicle).is_some());
@@ -6576,10 +7003,9 @@ impl App {
             } else {
                 self.projectiles.sample(id)
             };
-            let pos = simulated.map_or(sample.position, |s| {
-                let [x, y, z] = s.position;
-                Vec3::new(x as f32, y as f32, z as f32)
-            });
+            let exact = simulated.map_or(sample.exact, |s| DVec3::from_array(s.position));
+            let pos = exact.as_vec3();
+            let at = view.rel(exact);
             if cap.is_some_and(|cap| pos.distance_squared(camera.position) >= cap) {
                 continue;
             }
@@ -6597,7 +7023,7 @@ impl App {
                 _ => Some(OBJECT_CULL),
             };
             if let Some(reach) = reach
-                && !frustum.intersects_aabb(pos - Vec3::splat(reach), pos + Vec3::splat(reach))
+                && !frustum.intersects_around(exact, Vec3::splat(-reach), Vec3::splat(reach))
             {
                 continue;
             }
@@ -6610,10 +7036,15 @@ impl App {
             let hurt = sample.hurt;
             match entity.kind {
                 EntityKind::XpOrb { count } => {
-                    mesh.xp_orb(pos, count, age, right, up, lamp_at(pos + Vec3::Y * 0.2));
+                    mesh.xp_orb(at, count, age, right, up, lamp_at(pos + Vec3::Y * 0.2));
                 }
                 EntityKind::Painting { motive, direction } => {
-                    mesh.painting(block, motive, direction, lamp_at(block + Vec3::splat(0.5)));
+                    mesh.painting(
+                        block_at,
+                        motive,
+                        direction,
+                        lamp_at(block + Vec3::splat(0.5)),
+                    );
                 }
                 EntityKind::Object { kind, data } => match kind {
                     OBJECT_ITEM => {
@@ -6623,13 +7054,14 @@ impl App {
                         let lamp = lamp_at(pos + Vec3::Y * 0.3);
                         if item_physics {
                             let floor = resting_floor(pos, |x, y, z| self.world.block(x, y, z));
+                            let floor = at + Vec3::Y * (floor.y - pos.y);
                             mesh.item_entity_resting(floor, hover, entity.count, held, lamp);
                         } else if items_2d && !held.model.block {
                             let basis = (right, up, -forward);
-                            mesh.item_entity_facing(pos, bob, held, basis, lamp);
+                            mesh.item_entity_facing(at, bob, held, basis, lamp);
                         } else {
                             let spin = mako_physics::item_spin_degrees(age, hover).to_radians();
-                            mesh.item_entity(pos, spin, bob, entity.count, held, lamp);
+                            mesh.item_entity(at, spin, bob, entity.count, held, lamp);
                         }
                     }
                     OBJECT_FALLING_BLOCK => {
@@ -6638,7 +7070,7 @@ impl App {
                         let Some(held) = self.item_icons.held(&worn) else {
                             continue;
                         };
-                        mesh.block_cube(pos, &held, 0.98, lamp_at(pos + Vec3::Y * 0.5), 0.0);
+                        mesh.block_cube(at, &held, 0.98, lamp_at(pos + Vec3::Y * 0.5), 0.0);
                     }
                     OBJECT_TNT => {
                         let Some(held) = self.item_icons.held(&Worn::plain(BLOCK_TNT)) else {
@@ -6647,8 +7079,8 @@ impl App {
                         let fuse = TNT_FUSE - age;
                         let lamp = lamp_at(pos + Vec3::Y * 0.5);
                         let size = 0.98 * tnt_swell(fuse);
-                        mesh.block_cube(pos, &held, size, lamp, tnt_flash(fuse));
-                        let top = pos + Vec3::Y * (0.98 + mako_render::player_model::NAME_TAG_LIFT);
+                        mesh.block_cube(at, &held, size, lamp, tnt_flash(fuse));
+                        let top = at + Vec3::Y * (0.98 + mako_render::player_model::NAME_TAG_LIFT);
                         if tnt_countdown
                             && top.distance_squared(viewer) < NAME_TAG_RANGE * NAME_TAG_RANGE
                         {
@@ -6671,13 +7103,13 @@ impl App {
                     }
                     OBJECT_BOAT => {
                         let wobble = hit_wobble(entity, sample.hit, t);
-                        mesh.boat(pos, yaw, wobble, lamp_at(pos + Vec3::Y * 0.3), hurt);
+                        mesh.boat(at, yaw, wobble, lamp_at(pos + Vec3::Y * 0.3), hurt);
                     }
                     OBJECT_ARROW => {
                         let (yaw, pitch) = simulated
                             .map_or((yaw, entity.pitch_degrees()), |s| (s.yaw, shaken_pitch(&s)));
                         let direction = arrow_direction(yaw, pitch);
-                        mesh.arrow(pos + Vec3::Y * 0.1, direction, lamp_at(pos));
+                        mesh.arrow(at + Vec3::Y * 0.1, direction, lamp_at(pos));
                     }
                     OBJECT_SNOWBALL
                     | OBJECT_EGG
@@ -6705,27 +7137,27 @@ impl App {
                             continue;
                         };
                         let basis = (right, up, -forward);
-                        let center = pos + Vec3::Y * 0.1;
-                        mesh.sprite(center, &sprite, size, basis, lamp_at(center));
+                        let center = Vec3::Y * 0.1;
+                        mesh.sprite(at + center, &sprite, size, basis, lamp_at(pos + center));
                     }
                     OBJECT_WITHER_SKULL => {
                         let blue = entity.meta_int(META_WITHER_SKULL_BLUE) != 0;
-                        let center = pos + Vec3::Y * 0.15;
+                        let center = Vec3::Y * 0.15;
                         mesh.wither_skull(
-                            center,
+                            at + center,
                             yaw,
                             entity.pitch_degrees(),
                             blue,
-                            lamp_at(center),
+                            lamp_at(pos + center),
                         );
                     }
                     OBJECT_LEASH_KNOT => {
-                        mesh.leash_knot(block + Vec3::new(0.5, 0.25, 0.5), lamp_at(block));
+                        mesh.leash_knot(block_at + Vec3::new(0.5, 0.25, 0.5), lamp_at(block));
                     }
                     OBJECT_BOBBER => {
-                        mesh.bobber(pos + Vec3::Y * 0.1, right, up, lamp_at(pos));
+                        mesh.bobber(at + Vec3::Y * 0.1, right, up, lamp_at(pos));
                         if let Some(hand) = self.owner_hand(data) {
-                            mesh.fishing_line(hand, pos + Vec3::Y * 0.1, -forward);
+                            mesh.fishing_line(view.rel(hand), at + Vec3::Y * 0.1, -forward);
                         }
                     }
                     OBJECT_MINECART => {
@@ -6744,7 +7176,7 @@ impl App {
                             pitch: entity.pitch_degrees(),
                             wobble: hit_wobble(entity, sample.hit, t),
                         };
-                        mesh.minecart(pos, tilt, content.as_ref(), lamp, hurt);
+                        mesh.minecart(at, tilt, content.as_ref(), lamp, hurt);
                     }
                     OBJECT_ITEM_FRAME => {
                         let rotation = (entity.meta_int(9) & 7) as u8;
@@ -6766,12 +7198,12 @@ impl App {
                             held.as_ref()
                                 .map_or(FrameContent::Empty, FrameContent::Item)
                         };
-                        mesh.item_frame(block, (data & 3) as u8, content, rotation, lamp);
+                        mesh.item_frame(block_at, (data & 3) as u8, content, rotation, lamp);
                     }
                     OBJECT_ARMOR_STAND => {
                         let flags = entity.meta_int(10);
                         let stand = StandInstance {
-                            position: pos,
+                            position: at,
                             yaw,
                             pose: entity.pose,
                             small: flags & 1 != 0,
@@ -6793,7 +7225,7 @@ impl App {
                 },
                 _ => {}
             }
-            self.push_object_label(mesh, id, entity, pos, view, custom_labels, label_scratch);
+            self.push_object_label(mesh, id, entity, at, view, custom_labels, label_scratch);
         }
         if self.flights.is_empty() || !self.sim.is_active() {
             return;
@@ -6804,27 +7236,39 @@ impl App {
             if own_id == Some(id) {
                 return Some([player.x, player.y, player.z]);
             }
-            let sample = self.animator.get(id)?.sample(t);
-            Some([
-                f64::from(sample.position.x),
-                f64::from(sample.position.y),
-                f64::from(sample.position.z),
-            ])
+            Some(self.animator.get(id)?.sample(t).exact.to_array())
         };
         for frame in self
             .flights
             .frames([player.x, player.y, player.z], at_collector)
         {
-            let pos = Vec3::new(frame.at[0] as f32, frame.at[1] as f32, frame.at[2] as f32);
+            let exact = DVec3::from_array(frame.at);
+            let (pos, at) = (exact.as_vec3(), view.rel(exact));
             if let Some(value) = frame.orb {
                 let lamp = lighting.at(&self.world, pos + Vec3::Y * 0.2);
-                mesh.xp_orb(pos, value, frame.age, right, up, lamp);
+                mesh.xp_orb(at, value, frame.age, right, up, lamp);
             } else if let Some((worn, count)) = frame.item
                 && let Some(held) = self.item_icons.held(&worn)
             {
                 let lamp = lighting.at(&self.world, pos + Vec3::Y * 0.3);
-                mesh.item_entity(pos, frame.age / 20.0, 0.0, count, &held, lamp);
+                mesh.item_entity(at, frame.age / 20.0, 0.0, count, &held, lamp);
             }
+        }
+        for moving in self.world.moving.iter() {
+            let [x, y, z] = moving.position(t);
+            let pos = Vec3::new(x + 0.5, y, z + 0.5);
+            let at = view.rel(pos.as_dvec3());
+            let lamp = lighting.at(&self.world, pos + Vec3::splat(0.5));
+            if let Some(held) = self.item_icons.block_model(moving.state) {
+                mesh.block_cube(at, &held, 1.0, lamp, 0.0);
+                continue;
+            }
+            let mut worn = Worn::plain(moving.state.id());
+            worn.damage = i16::from(moving.state.meta());
+            let Some(held) = self.item_icons.held(&worn) else {
+                continue;
+            };
+            mesh.block_cube(at, &held, MOVING_BLOCK_SIZE, lamp, 0.0);
         }
     }
 
@@ -6844,13 +7288,12 @@ impl App {
             && angler.is_some_and(|angler| bobber_owners.contains(&angler))
     }
 
-    fn owner_hand(&self, owner: i32) -> Option<Vec3> {
+    /// Where the owner's rod line starts, in world space (f64).
+    fn owner_hand(&self, owner: i32) -> Option<DVec3> {
         if self.world.entities.get(owner).is_some() {
             let sample = self.animator.get(owner)?.sample(self.animator.partial());
-            return Some(rod_hand(
-                sample.position + Vec3::Y * ROD_HAND_HEIGHT,
-                sample.body_yaw,
-            ));
+            let reach = rod_hand(Vec3::Y * ROD_HAND_HEIGHT, sample.body_yaw);
+            return Some(sample.exact + reach.as_dvec3());
         }
         let own = self.own_id()?;
         if own != owner || !self.sim.is_active() {
@@ -6863,32 +7306,33 @@ impl App {
         } else {
             self.sim.player.yaw
         };
-        Some(rod_hand(self.sim.eye_position() - Vec3::Y * 0.3, yaw))
+        Some(self.sim.precise_eye() + rod_hand(-Vec3::Y * 0.3, yaw).as_dvec3())
     }
 
-    fn leash_anchor(&self, id: i32, partial: f32) -> Option<Vec3> {
+    /// Where a leash ends on `id`, in world space (f64).
+    fn leash_anchor(&self, id: i32, partial: f32) -> Option<DVec3> {
         let Some(entity) = self.world.entities.get(id) else {
             let own = self.net.as_ref().and_then(NetSession::own_entity_id)?;
             return (own == id && self.sim.is_active())
-                .then(|| self.sim.eye_position() - Vec3::Y * 0.5);
+                .then(|| self.sim.precise_eye() - DVec3::Y * 0.5);
         };
         let (x, y, z) = entity.pos.to_blocks();
-        let at = Vec3::new(x as f32, y as f32, z as f32);
+        let at = DVec3::new(x, y, z);
         Some(match entity.kind {
             EntityKind::Object {
                 kind: OBJECT_LEASH_KNOT,
                 ..
-            } => at.floor() + Vec3::new(0.5, 0.5, 0.5),
+            } => at.floor() + DVec3::splat(0.5),
             EntityKind::Mob { kind } => {
                 let motion = self.animator.get(id)?;
                 let height = mob_size(kind).map_or(1.0, |s| s.height);
-                motion.sample(partial).position + Vec3::Y * height * 0.5
+                motion.sample(partial).exact + DVec3::Y * f64::from(height * 0.5)
             }
             _ => {
                 self.animator
                     .get(id)
-                    .map_or(at, |m| m.sample(partial).position)
-                    + Vec3::Y
+                    .map_or(at, |m| m.sample(partial).exact)
+                    + DVec3::Y
             }
         })
     }
@@ -6938,8 +7382,14 @@ impl App {
             else {
                 continue;
             };
-            let mid = (from + to) * 0.5;
-            mesh.leash(from, to, toward, lighting.at(&self.world, mid));
+            let mid = ((from + to) * 0.5).as_vec3();
+            let origin = mesh.origin();
+            mesh.leash(
+                rel(from, origin),
+                rel(to, origin),
+                toward,
+                lighting.at(&self.world, mid),
+            );
         }
     }
 
@@ -6971,7 +7421,7 @@ impl App {
             };
             let sample = motion.sample(t);
             mesh.fire(
-                sample.position,
+                view.rel(sample.exact),
                 width,
                 height,
                 view.right,
@@ -6980,8 +7430,8 @@ impl App {
             );
         }
         if self.is_burning() && self.view_perspective().is_third() && self.sim.is_active() {
-            let feet = self.sim.eye_position() - Vec3::Y * self.sim.player.eye_height();
-            mesh.fire(feet, 0.6, 1.8, view.right, -view.forward, tick);
+            let feet = self.own_feet();
+            mesh.fire(view.rel(feet), 0.6, 1.8, view.right, -view.forward, tick);
         }
     }
 
@@ -7037,10 +7487,7 @@ impl App {
             }) {
                 continue;
             }
-            if !frustum.intersects_aabb(
-                sample.position - PLAYER_CULL_BELOW,
-                sample.position + PLAYER_CULL_ABOVE,
-            ) {
+            if !player_in_view(frustum, sample.exact) {
                 continue;
             }
             let sneaking = entity.is_sneaking();
@@ -7063,13 +7510,7 @@ impl App {
                     .filter(|_| info.is_some() && entity.skin_parts & SKIN_PART_CAPE != 0)
                     .map(|slot| Cape {
                         slot,
-                        swing: CapeSwing::new(
-                            sample.chase,
-                            sample.body_yaw,
-                            sample.walked,
-                            sample.bob,
-                            sneaking,
-                        ),
+                        shape: sample.cape,
                     });
                 let held_item = entity.equipment[SLOT_HELD].as_ref();
                 let held = held_item.and_then(|worn| match self.use_draw.get(&id) {
@@ -7086,7 +7527,7 @@ impl App {
                     lighting.at(&self.world, sample.position + Vec3::Y * PLAYER_LIGHT_HEIGHT),
                 );
                 let instance = PlayerInstance {
-                    position: sample.position,
+                    position: view.rel(sample.exact),
                     body_yaw: sample.body_yaw,
                     pose: PlayerPose {
                         head_yaw: sample.head_yaw,
@@ -7096,6 +7537,7 @@ impl App {
                         age: sample.age,
                         swing: sample.swing,
                         sneaking,
+                        sitting: entity.vehicle.is_some(),
                         arm: gear::arm_pose(held_item, entity.is_using_item()),
                     },
                     model: look.model,
@@ -7124,6 +7566,9 @@ impl App {
                     ),
                     None => mesh.player_dressed(&instance, held.as_ref(), crown.as_ref()),
                 }
+                if let Ok(arrows) = u8::try_from(entity.meta_int(META_STUCK_ARROWS)) {
+                    mesh.stuck_arrows(&instance, arrows, id);
+                }
                 mesh.set_ghost(false);
                 mesh.set_lamp([1.0; 3]);
             }
@@ -7145,7 +7590,7 @@ impl App {
             if distance >= range * range {
                 continue;
             }
-            let anchor = name_tag_anchor(sample.position, sneaking);
+            let anchor = name_tag_anchor(view.rel(sample.exact), sneaking);
             let below = tag
                 .below
                 .as_ref()
@@ -7194,11 +7639,12 @@ impl App {
                 line,
                 (right, up),
                 (&tag.name, &tag.name_layout),
-                (sneaking, self.hud.server_ui.has_badge(uuid)),
+                (sneaking, self.hud.server_ui.badge_of(uuid)),
                 style,
             );
         }
         self.push_own_name_tag(mesh, (right, up));
+        let origin = view.origin;
         if (self.view_perspective().is_third()
             || self.camera_entity.is_some()
             || self.sleeping.is_some())
@@ -7214,7 +7660,7 @@ impl App {
                 }
             });
             mesh.set_lamp(lighting.at(&self.world, self.sim.eye_position()));
-            let instance = self.own_instance(&sample, &equipment);
+            let instance = self.own_instance(&sample, &equipment, origin);
             let crown = gear::head_item(&self.item_icons, &equipment);
             self.wear_own_hat(mesh);
             match self.sleeping {
@@ -7228,6 +7674,12 @@ impl App {
             }
             mesh.set_lamp([1.0; 3]);
         }
+    }
+
+    /// The own player's interpolated feet in world space (f64).
+    fn own_feet(&self) -> DVec3 {
+        let (x, y, z) = self.sim.player.interpolated_position(self.sim.alpha());
+        DVec3::new(x, y, z)
     }
 
     fn wear_own_hat(&self, mesh: &mut EntityMesh) {
@@ -7256,25 +7708,30 @@ impl App {
         }
         let ui = &self.hud.server_ui;
         let local = ui.local_name();
-        let Some(info) = self.world.players.iter().find(|info| info.name == local) else {
+        // The own tag is a Mako setting, so team name-tag rules (Hypixel hides tags with "never")
+        // do not apply, and it does not wait for the player list entry.
+        let Some(tag) = ui.tags.own() else {
             return;
         };
-        let Some(tag) = ui.tags.get(info.uuid) else {
-            return;
-        };
-        if !name_tag_visible(&self.world.scoreboard, local, local, false) {
-            return;
-        }
-        let player = &self.sim.player;
-        let sneaking = player.sneaking;
-        let feet = self.sim.eye_position() - Vec3::Y * player.eye_height();
+        let uuid = self
+            .world
+            .players
+            .iter()
+            .find(|info| info.name == local)
+            .map(|info| info.uuid)
+            .or_else(|| self.net.as_ref().and_then(NetSession::uuid));
+        let sneaking = self.sim.player.sneaking;
+        let feet = rel(self.own_feet(), mesh.origin());
         draw_styled_tag(
             mesh,
             &self.font,
             name_tag_anchor(feet, sneaking),
             axes,
             (&tag.name, &tag.name_layout),
-            (sneaking, ui.has_badge(info.uuid)),
+            (
+                sneaking,
+                uuid.map_or(Default::default(), |uuid| ui.badge_of(uuid)),
+            ),
             self.name_tag_style(),
         );
     }
@@ -7304,12 +7761,35 @@ impl App {
         ))
     }
 
+    fn shadow_light(&self) -> ShadowLight {
+        use mako_render::daylight::{celestial_angle, skylight_subtracted};
+        match self.dimension {
+            Dimension::Overworld => {
+                let look = crate::environment::Look::read(&self.mods);
+                let angle = celestial_angle(look.time(self.day.time()));
+                ShadowLight {
+                    sky_dim: skylight_subtracted(angle, look.weather(self.weather.view_combined())),
+                    ambient: 0.0,
+                }
+            }
+            Dimension::Nether => ShadowLight {
+                sky_dim: 15,
+                ambient: 0.1,
+            },
+            Dimension::End => ShadowLight {
+                sky_dim: 15,
+                ambient: 0.0,
+            },
+        }
+    }
+
     fn push_shadows(&self, shadows: &mut Shadows, viewer: Vec3) {
         shadows.clear();
         let options = &self.game_options;
-        if !self.in_game || !(options.entity_shadows && options.fancy_graphics) {
+        if !self.in_game || !options.entity_shadows {
             return;
         }
+        let light = self.shadow_light();
         let t = self.animator.partial();
         let own_id = self.net.as_ref().map(NetSession::entity_id);
         let board = &self.world.scoreboard;
@@ -7319,6 +7799,7 @@ impl App {
             .players
             .iter()
             .chain(&self.entity_buckets.mobs)
+            .chain(&self.entity_buckets.objects)
         {
             let Some(entity) = self.world.entities.get(id) else {
                 continue;
@@ -7326,45 +7807,55 @@ impl App {
             if Some(id) == own_id {
                 continue;
             }
-            let hidden = match entity.kind {
-                EntityKind::Player { uuid } => match self.world.players.get(uuid) {
-                    Some(info) => {
-                        invisible_to_viewer(board, local, &info.name, entity.is_invisible())
-                    }
-                    None => entity.is_invisible(),
+            let (hidden, radius, strength) = match entity.kind {
+                EntityKind::Player { uuid } => (
+                    match self.world.players.get(uuid) {
+                        Some(info) => {
+                            invisible_to_viewer(board, local, &info.name, entity.is_invisible())
+                        }
+                        None => entity.is_invisible(),
+                    },
+                    SHADOW_RADIUS,
+                    1.0,
+                ),
+                EntityKind::Mob { kind } => (
+                    entity.is_invisible(),
+                    mob_radius(kind, entity.is_baby(), entity.meta_int(SLIME_SIZE_META)),
+                    1.0,
+                ),
+                EntityKind::Object { kind, .. } => match object_shadow(kind) {
+                    Some((radius, strength)) => (false, radius, strength),
+                    None => continue,
                 },
-                EntityKind::Mob { .. } => entity.is_invisible(),
-                EntityKind::Object { .. }
-                | EntityKind::Painting { .. }
-                | EntityKind::XpOrb { .. } => continue,
+                EntityKind::XpOrb { .. } => (false, XP_ORB_SHADOW.0, XP_ORB_SHADOW.1),
+                EntityKind::Painting { .. } => continue,
             };
             if hidden {
                 continue;
             }
-            let position = self
+            let exact = self
                 .animator
                 .get(id)
-                .map(|motion| motion.sample(t).position)
+                .map(|motion| motion.sample(t).exact)
                 .unwrap_or_else(|| {
                     let (x, y, z) = entity.pos.to_blocks();
-                    Vec3::new(x as f32, y as f32, z as f32)
+                    DVec3::new(x, y, z)
                 });
+            let position = exact.as_vec3();
             if entity
                 .render_range()
                 .is_some_and(|range| position.distance_squared(viewer) >= range * range)
             {
                 continue;
             }
-            if let Some(ground_y) = shadow_ground(&self.world, position) {
-                shadows.push(position, ground_y, mako_render::shadows::SHADOW_RADIUS);
-            }
+            let fade = distance_strength(position.distance_squared(viewer));
+            push_shadow(shadows, &self.world, light, exact, radius, strength * fade);
         }
         if self.view_perspective().is_third() && self.sim.is_active() {
             let player = &self.sim.player;
-            let position = Vec3::new(player.x as f32, player.y as f32, player.z as f32);
-            if let Some(ground_y) = shadow_ground(&self.world, position) {
-                shadows.push(position, ground_y, mako_render::shadows::SHADOW_RADIUS);
-            }
+            let at = DVec3::new(player.x, player.y, player.z);
+            let fade = distance_strength(at.as_vec3().distance_squared(viewer));
+            push_shadow(shadows, &self.world, light, at, SHADOW_RADIUS, fade);
         }
     }
 
@@ -7411,15 +7902,17 @@ impl App {
         self.skins.look(uuid, profile.as_ref())
     }
 
+    /// The own player model, placed relative to `origin`.
     fn own_instance(
         &self,
         sample: &Sample,
         equipment: &[Option<Worn>; EQUIPMENT_SLOTS],
+        origin: IVec3,
     ) -> PlayerInstance {
         let player = &self.sim.player;
         let look = self.own_look();
         PlayerInstance {
-            position: self.sim.eye_position() - Vec3::Y * player.eye_height(),
+            position: rel(self.own_feet(), origin),
             body_yaw: sample.body_yaw,
             pose: PlayerPose {
                 head_yaw: sample.head_yaw,
@@ -7429,6 +7922,7 @@ impl App {
                 age: sample.age,
                 swing: sample.swing,
                 sneaking: player.sneaking,
+                sitting: self.sim.ride.is_some(),
                 arm: gear::arm_pose(equipment[SLOT_HELD].as_ref(), self.clicker.is_using()),
             },
             model: look.model,
@@ -7441,13 +7935,7 @@ impl App {
                 .filter(|_| self.game_options.skin_parts_byte() & SKIN_PART_CAPE != 0)
                 .map(|slot| Cape {
                     slot,
-                    swing: CapeSwing::new(
-                        sample.chase,
-                        sample.body_yaw,
-                        sample.walked,
-                        sample.bob,
-                        player.sneaking,
-                    ),
+                    shape: sample.cape,
                 }),
             layers: self.game_options.skin_parts_byte(),
             local: true,
@@ -7465,6 +7953,7 @@ impl App {
             .set_look(self.sim.player.yaw, self.sim.player.pitch);
         if self.view_perspective().is_third()
             || self.mods.freelook.is_active()
+            || (self.mods.zoom.is_held() && self.mods.config.flag(mako_mods::ZOOM, "hide_hand"))
             || self.hud.hidden
             || self.free_fly
             || self.camera_entity.is_some()
@@ -7543,8 +8032,10 @@ impl App {
         let eye = [f64::from(camera.position.x), f64::from(camera.position.z)];
         let scroll = border_view::scroll(now, self.session_started_at);
         let walls = border_view::walls(&self.world.border, eye, reach, now, scroll);
+        let shift = mesh.origin().as_vec3();
         for wall in walls.into_iter().flatten() {
-            mesh.border_wall(wall.corners.map(Vec3::from), wall.tile, wall.color);
+            let corners = wall.corners.map(|c| Vec3::from(c) - shift);
+            mesh.border_wall(corners, wall.tile, wall.color);
         }
     }
 
@@ -7632,7 +8123,7 @@ impl App {
             let crown = gear::head_item(&self.item_icons, &equipment);
             self.wear_own_hat(mesh);
             mesh.inventory_player_items(
-                &self.own_instance(&sample, &equipment),
+                &self.own_instance(&sample, &equipment, IVec3::ZERO),
                 preview.anchor,
                 preview.mouse,
                 preview.scale,
@@ -7742,10 +8233,14 @@ impl App {
     }
 
     fn push_debug_boxes(&self, boxes: &mut Boxes) {
+        let origin = boxes.origin();
+        // Whole blocks, so this f32 subtraction is exact.
+        let shift = origin.as_vec3();
         if let Some(borders) = &self.mods.chunk_borders {
             let player = &self.sim.player;
             borders.lines([player.x, player.y, player.z], |a, b, color| {
-                boxes.line(a, b, rgba(color >> 8, (color & 0xff) as f32 / 255.0));
+                let color = rgba(color >> 8, (color & 0xff) as f32 / 255.0);
+                boxes.line(a - shift, b - shift, color);
             });
         }
         if self.chunk_borders {
@@ -7756,7 +8251,7 @@ impl App {
             );
             for (pos, _) in self.world.columns() {
                 if (pos.x - cx).abs().max((pos.z - cz).abs()) <= CHUNK_BORDER_RADIUS {
-                    let min = Vec3::new((pos.x * 16) as f32, 0.0, (pos.z * 16) as f32);
+                    let min = (IVec3::new(pos.x * 16, 0, pos.z * 16) - origin).as_vec3();
                     boxes.wire(min, min + Vec3::new(16.0, 256.0, 16.0), rgba(0x55ff55, 1.0));
                 }
             }
@@ -7764,7 +8259,7 @@ impl App {
         if self.hitboxes {
             let colors = self.mods.hitbox.unwrap_or_default();
             for (_, entity) in self.world.entities.iter() {
-                let (min, max) = debug_screen::hitbox_bounds(entity);
+                let (min, max) = debug_screen::hitbox_bounds(entity, origin);
                 let color = colors.color(&entity.kind);
                 boxes.wire(min, max, rgba(color >> 8, (color & 0xff) as f32 / 255.0));
             }
@@ -7836,6 +8331,9 @@ impl App {
     }
 
     fn set_grab(&mut self, grab: bool) {
+        if grab {
+            self.resume_held_input();
+        }
         if !grab {
             self.cinematic_mouse = [0.0; 2];
             self.mods.zoom.cancel();
@@ -8173,7 +8671,7 @@ impl App {
                     .strip_prefix("disconnected: ")
                     .unwrap_or(&reason)
                     .to_string();
-                let reason = chat::plain(&chat::parse(&reason, &self.lang));
+                let reason = chat::sign_text(&chat::parse(&reason, &self.lang), 2048);
                 log::info!("disconnected: {reason}");
                 self.leave_game(Page::Disconnected {
                     kind: DisconnectKind::Lost,
@@ -8382,11 +8880,42 @@ impl App {
             gfx.renderer.set_cloud_settings(clouds);
             gfx.renderer.set_custom_sky(self.mods.visual.custom_sky);
             let blurred = self.in_game;
+            // The applied theme file's path, worked out only when its name changes (no allocation a frame).
+            let name = self.mods.config.theme_file();
+            if self
+                .theme_file_path
+                .as_ref()
+                .map(|(known, _)| known.as_str())
+                != name
+            {
+                self.theme_file_path = name.map(|name| {
+                    (
+                        name.to_owned(),
+                        crate::mod_menu::themes_dir(&self.mods).map(|dir| dir.join(name)),
+                    )
+                });
+            }
+            let file = self
+                .theme_file_path
+                .as_ref()
+                .and_then(|(_, path)| path.as_deref());
+            let dark = *self
+                .system_dark
+                .get_or_insert_with(|| gfx.window.theme() != Some(winit::window::Theme::Light));
+            let look_change = self.launcher_look.poll(crate::launcher_look::Want {
+                enabled: self.mods.config.launcher_theme || file.is_some(),
+                file,
+                size: gfx.renderer.size(),
+                blurred,
+                dark,
+            });
+            let themed = self.launcher_look.shown().is_some();
             let wanted = self
                 .mods
                 .config
                 .wallpaper
                 .picture(self.mods.config.menu_theme)
+                .filter(|_| !themed)
                 .map(|key| crate::wallpaper::Wanted { key, blurred });
             match self.wallpaper.poll(wanted) {
                 Some(crate::wallpaper::Change::Show(picture)) => {
@@ -8394,12 +8923,39 @@ impl App {
                     let aspect = picture.size.0 as f32 / picture.size.1 as f32;
                     self.wallpaper.set_visible(shown.then_some(aspect), now);
                 }
-                Some(crate::wallpaper::Change::Clear) => {
+                Some(crate::wallpaper::Change::Clear) if !themed => {
+                    gfx.renderer.set_theme_image((1, 1), &[0, 0, 0, 0]);
+                    self.wallpaper.set_visible(None, now);
+                }
+                _ => {}
+            }
+            match look_change {
+                Some(crate::launcher_look::Change::Show(picture)) => {
+                    let shown = gfx.renderer.set_theme_image(picture.size, &picture.rgba);
+                    // The fade of the built-in wallpaper is reused; its aspect is not, the parts carry their own.
+                    self.wallpaper.set_visible(shown.then_some(1.0), now);
+                }
+                Some(crate::launcher_look::Change::Clear) => {
+                    // The built-in wallpaper loads again and shows when it is decoded.
                     gfx.renderer.set_theme_image((1, 1), &[0, 0, 0, 0]);
                     self.wallpaper.set_visible(None, now);
                 }
                 None => {}
             }
+            let look = self.launcher_look.shown().cloned();
+            // The theme's in-game colours are copied once per theme load, never looked up per frame.
+            if self.launcher_look.generation() != self.hud_theme_generation {
+                self.hud_theme_generation = self.launcher_look.generation();
+                let colors = look.as_ref().map(|shown| shown.hud).unwrap_or_default();
+                if self.mods.config.hud_theme != colors {
+                    self.mods.config.hud_theme = colors;
+                    self.mods.sync();
+                }
+                self.hud.hud_theme = colors;
+            }
+            self.menu
+                .set_launcher_look(look.clone(), self.launcher_look.generation());
+            self.mod_menu.set_launcher_look(look);
             let view = self.wallpaper.view(now);
             self.mod_menu.set_wallpaper(view);
             self.menu.set_wallpaper(view);
@@ -8514,14 +9070,19 @@ impl App {
                 .sync(&self.world, &self.font, &self.lang, dt, gui_width, visible);
         }
         self.glint_clock = (self.glint_clock + dt * self.mods.visual.glint.speed) % 3600.0;
+        if let Some(gfx) = &mut self.gfx {
+            gfx.renderer.set_glint_time(self.glint_clock);
+        }
         self.item_icons
             .set_needles(self.needles.compass_turn(), self.needles.clock_turn());
-        figures.set_glint_time(self.glint_clock);
-        figures.set_eye(self.camera.position);
+        let origin = render_camera.render_origin();
+        figures.set_origin(origin);
+        boxes.set_origin(origin);
+        shadows.set_origin(origin);
+        figures.set_eye(rel(self.camera.eye(), origin));
         figures.set_glint_tint(self.mods.visual.glint.tint);
         let old = self.mods.visual.old;
         figures.set_old_look(old.third_person_item, old.armour_tint);
-        hand.set_glint_time(self.glint_clock);
         hand.set_glint_tint(self.mods.visual.glint.tint);
         self.item_icons
             .set_shiny_potions(self.mods.visual.glint.shiny_potions);
@@ -8535,6 +9096,7 @@ impl App {
             forward,
             right,
             up,
+            origin,
         };
         self.collect_entity_buckets(&mut boxes, dt, view.frustum, render_camera.position);
         self.push_debug_boxes(&mut boxes);
@@ -8602,7 +9164,7 @@ impl App {
             .and_then(|style| self.waypoint_scope().map(|scope| (style, scope)));
         let waypoint_view = marker_style
             .as_ref()
-            .map(|_| self.marker_view(&render_camera));
+            .map(|_| (self.marker_view(&render_camera), origin));
         let (hud_speed, hud_saturation) = (self.hud_speed(), self.hud_saturation());
         let hud_doll = self.hud_doll();
         let physics_active = self.physics_active();
@@ -8626,6 +9188,7 @@ impl App {
                 .map(|strength| mako_mods::blend_weight(strength, dt)),
         );
         self.particles.set_option(self.game_options.particles as u8);
+        gfx.renderer.particle_batch_mut().origin = origin;
         self.particles
             .system
             .fill(gfx.renderer.particle_batch_mut(), self.sim.alpha());
@@ -8634,7 +9197,8 @@ impl App {
             &self.world,
             &mut gfx.renderer,
             self.animator.partial(),
-            self.camera.position.to_array(),
+            (self.camera.position.to_array(), origin),
+            self.font.unicode().map(|u| &**u),
         );
         *gfx.renderer.boxes_mut() = boxes;
         *gfx.renderer.entities_mut() = figures;
@@ -8677,6 +9241,9 @@ impl App {
             let icons = menu.icon_sheet((width as f32 / scale, height as f32 / scale));
             gfx.renderer
                 .set_gui_region(PACK_ICON_X, PACK_ICON_Y, &icons);
+            for (slot, image) in menu.icon_slots((width as f32 / scale, height as f32 / scale)) {
+                gfx.renderer.set_server_icon(slot, &image);
+            }
             self.pack_icons_dirty = false;
         }
         let ui = gfx.renderer.ui_mut();
@@ -8802,7 +9369,7 @@ impl App {
                         ui,
                         &self.font,
                         waypoint_view,
-                        self.camera.position,
+                        self.camera.eye(),
                         self.waypoints.list(server, world),
                         style,
                     );
@@ -8866,10 +9433,15 @@ impl App {
                     now,
                     !self.grabbed,
                 );
+                self.hud.draw_chat_overlay(ui, now);
             }
         } else {
-            self.menu
-                .draw(ui, &self.font, now, self.mods.config.accent, &self.lang);
+            let accent = self
+                .launcher_look
+                .shown()
+                .and_then(|look| look.accent)
+                .unwrap_or(self.mods.config.accent);
+            self.menu.draw(ui, &self.font, now, accent, &self.lang);
         }
         self.options_menu
             .draw(ui, &self.font, &self.game_options, self.sounds.volumes());
@@ -8955,7 +9527,6 @@ impl App {
                 self.skins_loaded,
             );
         } else if self.mod_menu.locker_preview().is_some()
-            || !self.mod_menu.floating_capes().is_empty()
             || !self.mod_menu.floating_hats().is_empty()
         {
             gui_models.clear();
@@ -8968,11 +9539,6 @@ impl App {
             for floating in self.mod_menu.floating_hats() {
                 if let Some(worn) = crate::model_cosmetics::worn(floating.item()) {
                     floating.draw(&mut gui_models, &worn);
-                }
-            }
-            for floating in self.mod_menu.floating_capes() {
-                if let Some(slot) = self.cosmetic_cape(floating.choice()) {
-                    floating.draw(&mut gui_models, slot);
                 }
             }
         } else {
@@ -9261,6 +9827,7 @@ impl App {
                 players: 0,
                 chunks_loaded: count(self.net.as_ref().map_or(0, |n| n.stats().chunks_loaded)),
                 mesh_pending: count(self.mesh_queue.len()),
+                post: gfx.renderer.post_parts(),
             };
             let meshes = u32::try_from(self.chunk_updates).unwrap_or(u32::MAX);
             let packets = self.net.as_mut().map(|net| net.packets_mut());
@@ -9324,13 +9891,17 @@ impl App {
 
 impl ApplicationHandler for App {
     fn exiting(&mut self, _: &ActiveEventLoop) {
+        if let Some(game) = self.hosted.take() {
+            // Saves a 1.21.11 singleplayer world while its server shuts down.
+            drop(game.detach());
+        }
         self.close_world_save();
         self.wait_for_saves();
         self.cosmetics_sync.finish();
     }
 
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
-        if self.gfx.is_some() {
+        if self.gfx.is_some() || self.hosted.is_some() {
             return;
         }
         match self.create_gfx(event_loop) {
@@ -9353,7 +9924,21 @@ impl ApplicationHandler for App {
         }
     }
 
-    fn window_event(&mut self, event_loop: &ActiveEventLoop, _: WindowId, event: WindowEvent) {
+    fn window_event(
+        &mut self,
+        event_loop: &ActiveEventLoop,
+        window_id: WindowId,
+        event: WindowEvent,
+    ) {
+        if let Some(game) = &mut self.hosted {
+            self.window_activity.event(&event);
+            if let WindowEvent::CursorMoved { position, .. } = event {
+                self.hosted_cursor = Some((position.x, position.y));
+            }
+            game.window_event(event_loop, window_id, event);
+            self.after_hosted(event_loop);
+            return;
+        }
         self.window_activity.event(&event);
         if self.quick_setup() {
             match crate::benchmark::gate(&event) {
@@ -9381,6 +9966,9 @@ impl ApplicationHandler for App {
         }
         if self.in_game {
             self.peakstone_input(&event);
+            if !self.game_focused() {
+                self.track_screen_key(&event);
+            }
         }
         if self.global_key(&event) {
             return;
@@ -9415,7 +10003,12 @@ impl ApplicationHandler for App {
                 }
             }
             WindowEvent::ModifiersChanged(_) => {}
+            WindowEvent::ThemeChanged(theme) => {
+                self.system_dark = Some(theme == winit::window::Theme::Dark);
+            }
             WindowEvent::Focused(false) => self.focus_lost(),
+            // Back from the launcher: its theme may have changed.
+            WindowEvent::Focused(true) if !self.in_game => self.launcher_look.reload(),
             WindowEvent::CursorMoved { position, .. } => {
                 if let Some(gfx) = &self.gfx {
                     let (width, height) = gfx.renderer.size();
@@ -9726,7 +10319,11 @@ impl ApplicationHandler for App {
         }
     }
 
-    fn device_event(&mut self, _: &ActiveEventLoop, _: DeviceId, event: DeviceEvent) {
+    fn device_event(&mut self, event_loop: &ActiveEventLoop, device: DeviceId, event: DeviceEvent) {
+        if let Some(game) = &mut self.hosted {
+            game.device_event(event_loop, device, event);
+            return;
+        }
         if let DeviceEvent::MouseMotion { delta } = event
             && self.grabbed
             && self.in_game
@@ -9737,6 +10334,12 @@ impl ApplicationHandler for App {
     }
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        if let Some(game) = &mut self.hosted {
+            game.about_to_wait(event_loop);
+            self.after_hosted(event_loop);
+            return;
+        }
+        self.poll_modern();
         // Here and not in `redraw`, which stops while a minimized window draws nothing.
         crate::telemetry::heartbeat(self.activity());
         if self.options.smoke {
@@ -9949,71 +10552,45 @@ fn crack_model(world: &World, block: [i32; 3]) -> Option<mako_render::block_mode
     (!set.quads(model).is_empty()).then_some(*model)
 }
 
-pub fn block_outline(
-    world: &World,
-    eye: [f64; 3],
-    rotation: (f32, f32),
-    creative: bool,
-    vehicle: Option<i32>,
-    scratch: &mut Vec<Aabb>,
-) -> Option<(Vec3, Vec3)> {
-    block_outline_where(world, eye, rotation, creative, vehicle, scratch, |_| true)
+const SLIME_SIZE_META: usize = 16;
+const SHADOW_MIN_LIGHT: u8 = 4;
+
+#[derive(Clone, Copy)]
+struct ShadowLight {
+    sky_dim: u8,
+    ambient: f32,
 }
 
-fn block_outline_where(
+/// Adds the shadow of something standing at `exact`, relative to the
+/// shadows' origin, darker where the ground is lit and absent in the dark.
+fn push_shadow(
+    shadows: &mut Shadows,
     world: &World,
-    eye: [f64; 3],
-    (yaw, pitch): (f32, f32),
-    creative: bool,
-    vehicle: Option<i32>,
-    scratch: &mut Vec<Aabb>,
-    shown: impl Fn(u16) -> bool,
-) -> Option<(Vec3, Vec3)> {
-    if eye_medium(world, eye) == Medium::Water {
-        return None;
-    }
-    let picked = pick(
-        world,
-        eye,
-        yaw,
-        pitch,
-        creative,
-        attack_targets(&world.entities, vehicle),
-        scratch,
-    );
-    let Pick::Block { block, .. } = picked else {
-        return None;
+    light: ShadowLight,
+    exact: DVec3,
+    radius: f32,
+    strength: f32,
+) {
+    let origin = shadows.origin();
+    let Some(ground_y) = shadow_ground(world, exact.as_vec3()) else {
+        return;
     };
-    if !shown(world.block(block[0], block[1], block[2]).id()) {
-        return None;
-    }
-    let b = outline_box(world, block, scratch)?;
-    Some((
-        Vec3::new(b.min_x as f32, b.min_y as f32, b.min_z as f32),
-        Vec3::new(b.max_x as f32, b.max_y as f32, b.max_z as f32),
-    ))
+    let (sky, block) = world.entity_light(
+        exact.x.floor() as i32,
+        ground_y as i32,
+        exact.z.floor() as i32,
+    );
+    let Some(lit) = shadow_lighting((sky, block), light) else {
+        return;
+    };
+    let ground_y = ground_y - origin.y as f32;
+    shadows.push(rel(exact, origin), ground_y, radius, strength * lit);
 }
 
-fn crosshair_over_entity(
-    world: &World,
-    eye: [f64; 3],
-    (yaw, pitch): (f32, f32),
-    creative: bool,
-    vehicle: Option<i32>,
-    scratch: &mut Vec<Aabb>,
-) -> bool {
-    matches!(
-        pick(
-            world,
-            eye,
-            yaw,
-            pitch,
-            creative,
-            attack_targets(&world.entities, vehicle),
-            scratch,
-        ),
-        Pick::Entity { .. }
-    )
+fn shadow_lighting((sky, block): (u8, u8), light: ShadowLight) -> Option<f32> {
+    let level = sky.saturating_sub(light.sky_dim).max(block);
+    (level >= SHADOW_MIN_LIGHT)
+        .then(|| mako_render::daylight::light_brightness(level, light.ambient))
 }
 
 fn shadow_ground(world: &World, position: Vec3) -> Option<f32> {
@@ -10028,55 +10605,6 @@ fn shadow_ground(world: &World, position: Vec3) -> Option<f32> {
         }
     }
     None
-}
-
-pub(crate) fn attack_targets(
-    entities: &Entities,
-    vehicle: Option<i32>,
-) -> impl Iterator<Item = AttackTarget> + '_ {
-    let plain = entities.iter().filter_map(move |(id, entity)| {
-        let (width, height, border, player) = match entity.kind {
-            EntityKind::Player { .. } => (PLAYER_WIDTH, PLAYER_HEIGHT, PLAYER_BORDER, true),
-            _ => {
-                let size = entity.target_size()?;
-                (size.width, size.height, size.border, false)
-            }
-        };
-        let (origin, bb) = match entity.hanging_box() {
-            Some(hanging) => {
-                let [a, b, c, d, e, f] = hanging.bounds;
-                (hanging.center, Aabb::new(a, b, c, d, e, f))
-            }
-            None => {
-                let (x, y, z) = entity.smoothed_position();
-                ([x, y, z], entity_box(x, y, z, width, height))
-            }
-        };
-        Some(AttackTarget {
-            id: *id,
-            origin,
-            bb,
-            border,
-            player,
-            vehicle: vehicle == Some(*id),
-        })
-    });
-    let parts = entities.iter().flat_map(|(id, entity)| {
-        entities
-            .dragon_trail(*id)
-            .map(|trail| dragon_parts(*id, entity, trail))
-            .into_iter()
-            .flatten()
-            .map(|part| AttackTarget {
-                id: part.id,
-                origin: part.origin,
-                bb: part.bb,
-                border: part.border,
-                player: false,
-                vehicle: false,
-            })
-    });
-    plain.chain(parts)
 }
 
 #[cfg(test)]
@@ -10211,6 +10739,248 @@ mod tests {
     use crate::demo::SPAWN;
     use mako_mods::{ModConfig, SettingValue};
     use mako_render::first_person::hand_projection;
+    use mako_world::Entities;
+
+    #[test]
+    fn only_a_swing_of_our_own_arm_is_echoed() {
+        assert!(is_own_swing(5, EntityEvent::Swing, Some(5)));
+        assert!(!is_own_swing(6, EntityEvent::Swing, Some(5)));
+        assert!(!is_own_swing(5, EntityEvent::Hurt, Some(5)));
+        assert!(!is_own_swing(5, EntityEvent::Swing, None));
+    }
+
+    /// Server packets of StrafePvP's join check, byte for byte from two packet recordings of
+    /// 2026-12-13 (15:56 failed, 16:19 passed): join, the two teleports, the iron trapdoor platform
+    /// at y 204 of the failed run, held item -1 then 2, a swing of our own arm, then a boat at
+    /// y 3000 with the var int id 0xca7884ca (negative as an i32) and Attach Entity seating us.
+    const STRAFE_JOIN: &[&str] = &[
+        "08402000000000000040a77000000000004020000000000000000000000000000000",
+        "084020000000000000c0a5d00000000000402000000000000000000000c2b4000002",
+        "21000000000000000001000100",
+        "2200000000000000004044ccf01445ccf01446ccf01447ccf01448ccf01449ccf0144accf0144bccf01454ccf01455ccf01456ccf01457ccf01458ccf01459ccf0145accf0145bccf01464ccf01465ccf01466ccf01467ccf01468ccf01469ccf0146accf0146bccf01474ccf01475ccf01476ccf01477ccf01478ccf01479ccf0147accf0147bccf01484ccf01485ccf01486ccf01487ccf01488ccf01489ccf0148accf0148bccf01494ccf01495ccf01496ccf01497ccf01498ccf01499ccf0149accf0149bccf014a4ccf014a5ccf014a6ccf014a7ccf014a8ccf014a9ccf014aaccf014abccf014b4ccf014b5ccf014b6ccf014b7ccf014b8ccf014b9ccf014baccf014bbccf014",
+        "09ff",
+        "0902",
+        "0be0ccf1a00e00",
+        "0eca89e2d30c01000001000001770000000100000000000000",
+        "1be41c6660ca7884ca00",
+    ];
+    /// The passing run then removed the boat, seated us on a minecart (type 10) with the same id
+    /// at y 2984, and removed that too.
+    const STRAFE_REMOUNT: &[&str] = &[
+        "1301ca89e2d30c",
+        "0eca89e2d30c0a000001000001750000000100000000000000",
+        "1be41c6660ca7884ca00",
+    ];
+    const STRAFE_PLAYER: i32 = 0xe41c_6660_u32 as i32;
+    const STRAFE_VEHICLE: i32 = 0xca78_84ca_u32 as i32;
+
+    fn hex(text: &str) -> Vec<u8> {
+        (0..text.len())
+            .step_by(2)
+            .map(|i| u8::from_str_radix(&text[i..i + 2], 16).unwrap())
+            .collect()
+    }
+
+    /// Polls until the packets sent so far have reached `world`, returning the vehicle the last
+    /// Attach Entity named (resolved the way the app resolves it).
+    fn poll_until(
+        net: &mut crate::net::NetSession,
+        world: &mut mako_world::World,
+        done: impl Fn(&mako_world::World, Option<Option<i32>>) -> bool,
+    ) -> Option<Option<i32>> {
+        let start = std::time::Instant::now();
+        let mut vehicle = None;
+        while !done(world, vehicle) {
+            assert!(
+                start.elapsed() < Duration::from_secs(5),
+                "packets never arrived"
+            );
+            std::thread::sleep(Duration::from_millis(1));
+            if let Some(id) = net.poll(world).unwrap().vehicle {
+                vehicle = Some(attached_vehicle(id));
+            }
+        }
+        vehicle
+    }
+
+    #[test]
+    fn strafe_join_check_seats_us_on_its_boat_through_the_real_packet_path() {
+        let (mut net, mut server) = crate::net::tests::Server::connect(STRAFE_PLAYER);
+        let mut world = mako_world::World::new();
+        for packet in STRAFE_JOIN {
+            server.send_raw(&hex(packet));
+        }
+        let vehicle = poll_until(&mut net, &mut world, |_, v| v.is_some()).unwrap();
+        // Before the fix every negative id meant "get off", so this was None and we never rode.
+        assert_eq!(vehicle, Some(STRAFE_VEHICLE));
+        // Held Item -1 is ignored and 2 selects slot 2 (`jc_held_slot_minus_one_*`).
+        assert_eq!(world.inventory.selected(), 2);
+        let mount = mount_of(&world.entities, STRAFE_VEHICLE).expect("the boat is in the world");
+        assert!(mount.boat);
+        let boat = world.entities.get(STRAFE_VEHICLE).unwrap();
+        assert_eq!(boat.pos.to_blocks(), (8.0, 3000.0, 8.0));
+
+        server.send_raw(&hex(STRAFE_REMOUNT[0]));
+        poll_until(&mut net, &mut world, |w, _| {
+            w.entities.get(STRAFE_VEHICLE).is_none()
+        });
+        assert!(mount_of(&world.entities, STRAFE_VEHICLE).is_none());
+        for packet in &STRAFE_REMOUNT[1..] {
+            server.send_raw(&hex(packet));
+        }
+        let vehicle = poll_until(&mut net, &mut world, |_, v| v.is_some()).unwrap();
+        assert_eq!(vehicle, Some(STRAFE_VEHICLE));
+        let mount =
+            mount_of(&world.entities, STRAFE_VEHICLE).expect("the minecart is in the world");
+        assert!(!mount.boat);
+        assert_eq!(attached_vehicle(-1), None);
+    }
+
+    #[test]
+    fn leaving_a_vehicle_stands_the_rider_on_top_of_it_but_not_a_dropped_item() {
+        let mut entities = mako_world::Entities::default();
+        let pos = mako_world::FixedPos {
+            x: 3 * 32,
+            y: 244,
+            z: 3 * 32,
+        };
+        let boat = mako_world::EntityKind::Object { kind: 1, data: 0 };
+        entities.spawn(7, mako_world::Entity::new(boat, pos, 0, 0));
+        let top = vehicle_top(&entities, 7).unwrap();
+        assert!(top[1] > 7.625);
+        // AstralMC's join check rides the player on a dropped item: he stays at the seat.
+        let item = mako_world::EntityKind::Object { kind: 2, data: 1 };
+        entities.spawn(9, mako_world::Entity::new(item, pos, 0, 0));
+        assert_eq!(vehicle_top(&entities, 9), None);
+        assert_eq!(vehicle_top(&entities, 8), None);
+    }
+
+    /// The server packets of AstralMC's join check at 2965 ms to 4103 ms of the recording
+    /// (`astralmc.cc-25565-2026-12-18_12.49.34.makorec`): a dropped item (type 2, data 1,
+    /// velocity -496 1600 99) at 3 5 3, the player (entity id -100) seated on it, the item moved
+    /// 3.125 up, later 0.5 down, then Attach Entity -1.
+    const ASTRAL_RIDE: &[&str] = &[
+        "0ea18d060200000060000000a000000060005600000001fe1006400063",
+        "1ca18d06aa01040100000004000300820021012c00007f",
+        "189cffffff0f000000600000006000000060560000",
+        "1bffffff9c000186a100",
+        "15a18d0600640000",
+    ];
+    const ASTRAL_UP: &str = "15a18d0600f00000";
+    const ASTRAL_DISMOUNT: &str = "1bffffff9cffffffff00";
+    const ASTRAL_ITEM: i32 = 100_001;
+
+    /// Replays that ride through the real packet path, the item simulation and the player
+    /// simulation, ticking the way the real 1.8.9 client did on the same packets: 11 ticks until
+    /// the item moves down, 9 after, then the dismount. The real client sent PosLook 2.5873
+    /// 4.0091 3.0824 (yaw 120.9375), then Flying onGround at y 4.0, from the same packets.
+    #[test]
+    fn astral_join_check_rides_the_flying_item_and_dismounts_where_the_real_client_does() {
+        use mako_physics::{Input, MovePacket};
+        let (mut net, mut server) = crate::net::tests::Server::connect(-100);
+        let mut world = mako_world::World::new();
+        world.insert_column(
+            mako_world::ColumnPos { x: 0, z: 0 },
+            mako_world::Column::empty(),
+        );
+        for x in 0..16 {
+            for z in 0..16 {
+                world.set_block(x, 3, z, mako_world::BlockState::new(2, 0));
+                world.set_block(x, 4, z, mako_world::BlockState::new(78, 2));
+            }
+        }
+        // The join packets' fall first: it must stay what it was (8.9216 ... 4.2500).
+        let mut sim = Sim::new();
+        sim.spawn(8.0, 9.0, 8.0, 0.0, 0.0);
+        let mut fall = Vec::new();
+        // The first tick sends the join position (9.0) like the real client's first packet.
+        for _ in 0..12 {
+            sim.advance(&mut world, TICK_SECONDS as f32, &Input::default(), |_| {
+                Ok(())
+            })
+            .unwrap();
+            fall.push((sim.player.y * 1e4).round() / 1e4);
+        }
+        assert_eq!(
+            fall,
+            [
+                9.0, 8.9216, 8.7664, 8.5358, 8.2315, 7.8549, 7.4074, 6.8904, 6.3054, 5.6537,
+                4.9367, 4.25
+            ]
+        );
+        assert!(sim.player.on_ground);
+
+        for packet in ASTRAL_RIDE {
+            server.send_raw(&hex(packet));
+        }
+        let vehicle = poll_until(&mut net, &mut world, |w, v| {
+            v.is_some()
+                && w.entities
+                    .get(ASTRAL_ITEM)
+                    .is_some_and(|e| e.pos.to_blocks().1 > 8.0)
+        });
+        assert_eq!(vehicle, Some(Some(ASTRAL_ITEM)));
+        sim.ride = mount_of(&world.entities, ASTRAL_ITEM);
+        sim.spawn(3.0, 3.0, 3.0, 0.0, 0.0);
+        // The recording's look while riding (the rider turns; vanilla reports it only after).
+        sim.player.yaw = 120.9375;
+        let mut projectiles = Projectiles::default();
+        let tick = |sim: &mut Sim, world: &mut mako_world::World, projectiles: &mut Projectiles| {
+            projectiles.sync(&world.entities);
+            projectiles.advance(TICK_SECONDS as f32, world, None, None);
+            sim.ride_anchor = projectiles.dropped_position(ASTRAL_ITEM);
+            let mut packet = None;
+            sim.advance(world, TICK_SECONDS as f32, &Input::default(), |phase| {
+                if let crate::sim::Phase::After(output, _, _) = phase {
+                    packet = Some(output.packet);
+                }
+                Ok(())
+            })
+            .unwrap();
+            packet
+        };
+        for _ in 0..11 {
+            tick(&mut sim, &mut world, &mut projectiles);
+        }
+        server.send_raw(&hex(ASTRAL_UP));
+        poll_until(&mut net, &mut world, |w, _| {
+            w.entities
+                .get(ASTRAL_ITEM)
+                .is_some_and(|e| e.pos.to_blocks().1 < 8.0)
+        });
+        for _ in 0..9 {
+            let packet = tick(&mut sim, &mut world, &mut projectiles);
+            assert!(matches!(packet, Some(MovePacket::Look { .. })));
+        }
+        server.send_raw(&hex(ASTRAL_DISMOUNT));
+        let vehicle = poll_until(&mut net, &mut world, |_, v| v.is_some()).unwrap();
+        assert_eq!(vehicle, None);
+        // The app's dismount: the rider stays at the seat of a dropped item.
+        assert_eq!(vehicle_top(&world.entities, ASTRAL_ITEM), None);
+        sim.ride = None;
+        sim.ride_anchor = None;
+        let first = tick(&mut sim, &mut world, &mut projectiles);
+        let Some(MovePacket::PositionLook {
+            x,
+            y,
+            z,
+            yaw,
+            on_ground,
+            ..
+        }) = first
+        else {
+            panic!("the first tick after the dismount sends a position and look: {first:?}");
+        };
+        assert!((x - 2.5873).abs() < 5e-4, "x {x}");
+        assert!((y - 4.0091).abs() < 5e-4, "y {y}");
+        assert!((z - 3.0824).abs() < 5e-4, "z {z}");
+        assert_eq!(yaw, 120.9375);
+        assert!(!on_ground);
+        // Then it stands on the grass under the snow layer: Flying onGround, y 4.0.
+        let packet = tick(&mut sim, &mut world, &mut projectiles);
+        assert_eq!(packet, Some(MovePacket::Ground { on_ground: true }));
+        assert!((sim.player.y - 4.0).abs() < 5e-4, "y {}", sim.player.y);
+    }
 
     #[test]
     fn chat_is_trimmed_and_blank_chat_is_not_sent() {
@@ -10342,6 +11112,7 @@ mod tests {
             benchmark: None,
             backends: mako_render::backend_candidates(),
             record_packets: false,
+            modern: false,
         });
         app.game_options = GameOptions::default();
         app.mods = Mods::new(ModConfig::default(), None);
@@ -10790,6 +11561,44 @@ mod tests {
     }
 
     #[test]
+    fn shadows_scale_with_the_light_and_vanish_below_level_four() {
+        let day = ShadowLight {
+            sky_dim: 0,
+            ambient: 0.0,
+        };
+        assert_eq!(shadow_lighting((15, 0), day), Some(1.0));
+        assert_eq!(shadow_lighting((3, 3), day), None);
+        let dim = shadow_lighting((8, 0), day).unwrap();
+        assert!(dim > 0.0 && dim < 0.5, "{dim}");
+        let night = ShadowLight {
+            sky_dim: 11,
+            ambient: 0.0,
+        };
+        assert_eq!(shadow_lighting((15, 0), night), Some(dim_at(4)));
+        assert_eq!(
+            shadow_lighting((15, 12), night).map(|v| v > dim_at(11)),
+            Some(true)
+        );
+    }
+
+    fn dim_at(level: u8) -> f32 {
+        mako_render::daylight::light_brightness(level, 0.0)
+    }
+
+    #[test]
+    fn the_cloud_mode_does_not_depend_on_the_graphics_mode() {
+        let mut options = GameOptions::default();
+        for fancy_graphics in [false, true] {
+            options.fancy_graphics = fancy_graphics;
+            options.clouds = Clouds::Fancy;
+            assert!(cloud_settings(&options).fancy);
+            options.clouds = Clouds::Fast;
+            let fast = cloud_settings(&options);
+            assert!(fast.enabled && !fast.fancy);
+        }
+    }
+
+    #[test]
     fn the_bed_block_sets_the_head_direction_and_the_sleeping_view() {
         let mut app = zoom_app();
         let bed = [1, 60, 1];
@@ -10809,6 +11618,98 @@ mod tests {
         assert!((view.position.y - feet - SLEEPING_EYE_HEIGHT).abs() < 0.01);
         app.sleeping = None;
         assert!(app.render_camera(0.0).position.y > feet + 1.0);
+    }
+
+    #[test]
+    fn custom_fov_replaces_options_fov_and_zoom_divides_it() {
+        let mut app = zoom_app();
+        let normal = app.render_camera(0.0).fov_y;
+        assert_eq!(normal, app.game_options.fov_radians());
+        let fov_changer = mako_mods::FOV_CHANGER;
+        app.mods.toggle(fov_changer);
+        // The mod alone does nothing until the toggle is on.
+        app.mods.changed();
+        assert_eq!(app.render_camera(0.0).fov_y, normal);
+        for (key, value) in [
+            ("custom_fov", SettingValue::Bool(true)),
+            ("fov", SettingValue::Number(130.0)),
+        ] {
+            assert!(app.mods.config.set_value(fov_changer, key, value));
+        }
+        app.mods.changed();
+        let wide = app.render_camera(0.0).fov_y;
+        assert!((wide - 130.0_f32.to_radians()).abs() < 1e-5, "{wide}");
+        // The Options value is never touched.
+        assert_eq!(app.game_options.fov, 70.0);
+        assert!(!app.game_options.to_text().contains("fov:130"));
+
+        for (key, value) in [
+            ("fov_percent", SettingValue::Number(50.0)),
+            ("scroll", SettingValue::Bool(false)),
+            ("smooth", SettingValue::Bool(false)),
+        ] {
+            assert!(app.mods.config.set_value(mako_mods::ZOOM, key, value));
+        }
+        app.mods.changed();
+        let c = LookTrigger::Key(KeyCode::KeyC);
+        assert!(app.playing_bind(c, true, false, false));
+        assert!((app.render_camera(0.0).fov_y - wide * 0.5).abs() < 1e-5);
+        assert!(app.playing_bind(c, false, false, false));
+
+        assert!(app.mods.toggle(fov_changer));
+        app.mods.changed();
+        assert_eq!(app.render_camera(0.0).fov_y, normal);
+    }
+
+    fn key_code(key: KeyCode) -> i32 {
+        crate::keybinds::input_code(Some(key), None).unwrap()
+    }
+
+    #[test]
+    fn held_forward_resumes_after_a_screen_closes() {
+        let mut app = zoom_app();
+        let w = LookTrigger::Key(KeyCode::KeyW);
+        assert!(app.playing_bind(w, true, false, false));
+        app.set_grab(false);
+        assert!(!app.input.physics().forward);
+        app.set_grab(true);
+        assert!(app.input.physics().forward);
+    }
+
+    #[test]
+    fn forward_released_inside_a_screen_stays_released() {
+        let mut app = zoom_app();
+        assert!(app.playing_bind(LookTrigger::Key(KeyCode::KeyW), true, false, false));
+        app.set_grab(false);
+        app.track_code(key_code(KeyCode::KeyW), false);
+        app.set_grab(true);
+        assert!(!app.input.physics().forward);
+    }
+
+    #[test]
+    fn keys_pressed_inside_a_screen_apply_when_it_closes() {
+        let mut app = zoom_app();
+        app.set_grab(false);
+        app.track_code(key_code(KeyCode::KeyA), true);
+        app.set_grab(true);
+        assert!(app.input.physics().left);
+    }
+
+    #[test]
+    fn resume_does_not_refire_attack_or_use_or_flip_toggle_sneak() {
+        let mut app = zoom_app();
+        app.mods.sneak.set_enabled(true);
+        let sneak = LookTrigger::Key(KeyCode::ShiftLeft);
+        assert!(app.playing_bind(sneak, true, false, false));
+        assert!(app.mods.sneak.is_latched());
+        app.set_grab(false);
+        app.held_codes.push(key_code(KeyCode::KeyQ));
+        let clicks = (app.clicks, app.use_clicks, app.drops);
+        app.set_grab(true);
+        assert!(!app.attack_held && !app.use_held);
+        assert_eq!((app.clicks, app.use_clicks, app.drops), clicks);
+        assert!(!app.mods.sneak.is_latched());
+        assert!(!app.mods.sneak.key_down(true, false));
     }
 
     #[test]
@@ -11347,6 +12248,7 @@ mod tests {
                 forward,
                 right,
                 up,
+                origin: camera.render_origin(),
             };
             let mut boxes = Boxes::default();
             app.collect_entity_buckets(&mut boxes, 0.0, &frustum, camera.position);
@@ -11385,6 +12287,207 @@ mod tests {
         assert!(built(&mut app) > ahead);
     }
 
+    fn cull_camera(eye: DVec3, yaw: f32, pitch: f32) -> Camera {
+        let mut camera = Camera::new(eye.as_vec3(), yaw, pitch);
+        camera.set_eye(eye);
+        camera
+    }
+
+    /// Yaw every 15 degrees, pitch from -85 to 85 degrees.
+    fn cull_looks() -> impl Iterator<Item = (f32, f32)> {
+        (0..24).flat_map(|yaw| {
+            (-5..=5).map(move |pitch| {
+                (
+                    (yaw as f32 * 15.0).to_radians(),
+                    (pitch as f32 * 17.0).to_radians(),
+                )
+            })
+        })
+    }
+
+    /// Feet of a player whose body centre is `distance` blocks along the view.
+    fn player_feet_along(camera: &Camera, distance: f64) -> DVec3 {
+        camera.eye() + camera.forward().as_dvec3() * distance - DVec3::Y * 0.9
+    }
+
+    #[test]
+    fn a_player_in_front_passes_the_cull_far_from_the_origin() {
+        let app = zoom_app();
+        for base in [900_000.0, 29_999_000.0] {
+            let eye = DVec3::new(base + 0.37, 70.62, base + 0.71);
+            for (yaw, pitch) in cull_looks() {
+                let camera = cull_camera(eye, yaw, pitch);
+                let frustum = app.view_frustum(&camera);
+                assert!(
+                    player_in_view(&frustum, player_feet_along(&camera, 3.0)),
+                    "{base}: yaw {yaw} pitch {pitch}"
+                );
+                // The cull box reaches 3.5 blocks, so test one well behind.
+                assert!(
+                    !player_in_view(&frustum, player_feet_along(&camera, -8.0)),
+                    "{base}: behind, yaw {yaw} pitch {pitch}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn player_culling_near_the_origin_is_unchanged() {
+        let app = zoom_app();
+        let (aspect, eye_shape) = app.view_shape();
+        for (yaw, pitch) in cull_looks() {
+            let camera = cull_camera(DVec3::new(0.37, 70.62, -0.71), yaw, pitch);
+            let absolute =
+                mako_render::Frustum::from_view_proj(&camera.view_proj_with(aspect, eye_shape));
+            let frustum = app.view_frustum(&camera);
+            for x in -8..=8 {
+                for y in -4..=4 {
+                    for z in -8..=8 {
+                        let feet = DVec3::new(
+                            f64::from(x) * 9.3 + 0.13,
+                            70.0 + f64::from(y) * 9.3 + 0.29,
+                            f64::from(z) * 9.3 - 0.41,
+                        );
+                        let world = feet.as_vec3();
+                        assert_eq!(
+                            absolute.intersects_aabb(
+                                world - PLAYER_CULL_BELOW,
+                                world + PLAYER_CULL_ABOVE
+                            ),
+                            player_in_view(&frustum, feet),
+                            "yaw {yaw} pitch {pitch} at {feet}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    fn players_drawn(app: &mut App, camera: &Camera) -> bool {
+        let frustum = app.view_frustum(camera);
+        let forward = camera.forward();
+        let right = forward.cross(Vec3::Y).normalize_or_zero();
+        let up = right.cross(forward).normalize_or_zero();
+        let view = EntityView {
+            camera,
+            frustum: &frustum,
+            forward,
+            right,
+            up,
+            origin: camera.render_origin(),
+        };
+        let mut boxes = Boxes::default();
+        app.collect_entity_buckets(&mut boxes, 0.0, &frustum, camera.position);
+        let buckets = std::mem::take(&mut app.entity_buckets);
+        let mut mesh = EntityMesh::default();
+        app.push_players(&mut mesh, view, Lighting::FULL, &buckets);
+        app.entity_buckets = buckets;
+        !mesh.is_empty()
+    }
+
+    /// Runs `ticks` animation ticks and removes finished deaths, as frames do.
+    fn run_ticks(app: &mut App, ticks: u32) {
+        for _ in 0..ticks {
+            app.animator
+                .advance(crate::sim::TICK_SECONDS as f32, &app.world.entities);
+            app.finish_deaths();
+        }
+    }
+
+    #[test]
+    fn a_player_respawned_under_the_same_id_stays_drawn() {
+        let mut app = zoom_app();
+        let camera = cull_camera(DVec3::new(0.5, 70.62, 0.5), 0.0, 0.0);
+        let feet = player_feet_along(&camera, 3.0);
+        let at = mako_world::FixedPos {
+            x: (feet.x * 32.0).round() as i32,
+            y: (feet.y * 32.0).round() as i32,
+            z: (feet.z * 32.0).round() as i32,
+        };
+        let player = || Entity::new(EntityKind::Player { uuid: 7 }, at, 0, 0);
+        // Death status at the start of the batch: the batch must not start the
+        // old death on the respawned player (with `same_batch`), and a death
+        // already running must not finish on it (without).
+        for same_batch in [true, false] {
+            app.world = World::new();
+            let mut changes = crate::net::Changes::default();
+            crate::net::spawn_entity(&mut app.world, &mut changes, 7, player());
+            animate_batch(&mut app.animator, &app.world.entities, &changes);
+            run_ticks(&mut app, 2);
+            let mut changes = crate::net::Changes::default();
+            changes.entity_events.push((7, EntityEvent::Death));
+            if !same_batch {
+                animate_batch(&mut app.animator, &app.world.entities, &changes);
+                run_ticks(&mut app, 10);
+                changes = crate::net::Changes::default();
+            }
+            app.world.entities.remove(7);
+            crate::net::spawn_entity(&mut app.world, &mut changes, 7, player());
+            animate_batch(&mut app.animator, &app.world.entities, &changes);
+            run_ticks(&mut app, 30);
+            assert!(
+                app.world.entities.get(7).is_some(),
+                "same batch {same_batch}"
+            );
+            assert!(players_drawn(&mut app, &camera), "same batch {same_batch}");
+        }
+
+        // Without a respawn the death still ends with the player removed.
+        app.world = World::new();
+        let mut changes = crate::net::Changes::default();
+        crate::net::spawn_entity(&mut app.world, &mut changes, 7, player());
+        animate_batch(&mut app.animator, &app.world.entities, &changes);
+        let mut changes = crate::net::Changes::default();
+        changes.entity_events.push((7, EntityEvent::Death));
+        animate_batch(&mut app.animator, &app.world.entities, &changes);
+        run_ticks(&mut app, 30);
+        assert!(app.world.entities.get(7).is_none());
+        assert!(!players_drawn(&mut app, &camera));
+    }
+
+    #[test]
+    fn a_player_far_from_the_origin_is_drawn() {
+        let mut app = zoom_app();
+        let eye = DVec3::new(900_000.37, 70.62, 900_000.71);
+        for (id, yaw, pitch, drawn) in [
+            (9, 0.0, 0.0, true),
+            (10, 1.3, -0.4, true),
+            (11, 0.0, 0.0, false),
+        ] {
+            let camera = cull_camera(eye, yaw, pitch);
+            let distance = if drawn { 3.0 } else { -8.0 };
+            let feet = player_feet_along(&camera, distance);
+            app.world = World::new();
+            let at = mako_world::FixedPos {
+                x: (feet.x * 32.0).round() as i32,
+                y: (feet.y * 32.0).round() as i32,
+                z: (feet.z * 32.0).round() as i32,
+            };
+            app.world
+                .entities
+                .spawn(id, Entity::new(EntityKind::Player { uuid: 9 }, at, 0, 0));
+            app.animator.track(&app.world.entities);
+            let frustum = app.view_frustum(&camera);
+            let forward = camera.forward();
+            let right = forward.cross(Vec3::Y).normalize_or_zero();
+            let up = right.cross(forward).normalize_or_zero();
+            let view = EntityView {
+                camera: &camera,
+                frustum: &frustum,
+                forward,
+                right,
+                up,
+                origin: camera.render_origin(),
+            };
+            let mut boxes = Boxes::default();
+            app.collect_entity_buckets(&mut boxes, 0.0, &frustum, camera.position);
+            let buckets = std::mem::take(&mut app.entity_buckets);
+            let mut mesh = EntityMesh::default();
+            app.push_players(&mut mesh, view, Lighting::FULL, &buckets);
+            assert_eq!(!mesh.is_empty(), drawn, "yaw {yaw} pitch {pitch}");
+        }
+    }
+
     #[test]
     fn rod_hand_sits_half_a_block_in_front_of_the_body() {
         let base = Vec3::new(1.0, 2.0, 3.0);
@@ -11409,7 +12512,7 @@ mod tests {
         app.animator.advance(0.075, &app.world.entities);
         let sample = app.animator.get(5).unwrap().sample(app.animator.partial());
         let expected = rod_hand(sample.position + Vec3::Y * ROD_HAND_HEIGHT, sample.body_yaw);
-        let hand = app.owner_hand(5).unwrap();
+        let hand = app.owner_hand(5).unwrap().as_vec3();
         assert!((hand - expected).length() < 1e-6);
         let raw = app.world.entities.get(5).unwrap().pos.to_blocks();
         assert!((f64::from(hand.x) - raw.0).abs() > 0.01);
@@ -11635,18 +12738,24 @@ mod tests {
         app.perspective = Perspective::Front;
         let front = app.render_camera(0.0);
         let screen = (320.0, 180.0);
-        let (x, y) = crate::waypoints::project(app.marker_view(&front), eye, screen)
+        // The marker view is camera-relative: points go in relative to the
+        // camera's render origin.
+        let local = |camera: &Camera, at: Vec3| rel(at.as_dvec3(), camera.render_origin());
+        let (x, y) = crate::waypoints::project(app.marker_view(&front), local(&front, eye), screen)
             .expect("the player is in front of the front camera");
         assert!((x - 160.0).abs() < 1.0 && (y - 90.0).abs() < 1.0, "{x} {y}");
 
         app.perspective = Perspective::First;
         let normal = app.render_camera(0.0);
         let side = eye + ahead + normal.forward().cross(Vec3::Y).normalize() * 2.0;
-        let (wide, _) = crate::waypoints::project(app.marker_view(&normal), side, screen).unwrap();
+        let (wide, _) =
+            crate::waypoints::project(app.marker_view(&normal), local(&normal, side), screen)
+                .unwrap();
         app.mods.zoom.set_held(true);
         let zoomed = app.render_camera(0.5);
         let (narrow, _) =
-            crate::waypoints::project(app.marker_view(&zoomed), side, screen).unwrap();
+            crate::waypoints::project(app.marker_view(&zoomed), local(&zoomed, side), screen)
+                .unwrap();
         assert!(narrow > wide + 1.0, "{wide} {narrow}");
     }
 
@@ -12138,5 +13247,37 @@ pub(crate) fn skin_mesh_box(b: &peakstone_host::SkinBox) -> mako_render::skin_me
         min: [b.x, b.y, b.z],
         size: [b.width, b.height, b.depth],
         texel: [b.u as u8, b.v as u8],
+    }
+}
+
+/// The address saved as `lastServer`. The game writes it as typed, with the colon; older versions of this client
+/// wrote `host_port`, which is turned back into `host:port`.
+fn saved_address(saved: &str) -> String {
+    if !saved.contains(':')
+        && let Some((host, port)) = saved.rsplit_once('_')
+        && !port.is_empty()
+        && port.bytes().all(|b| b.is_ascii_digit())
+    {
+        return format!("{host}:{port}");
+    }
+    saved.to_string()
+}
+
+#[cfg(test)]
+mod saved_address_tests {
+    use super::saved_address;
+
+    #[test]
+    fn last_server_is_read_with_or_without_the_old_underscore() {
+        assert_eq!(
+            saved_address("Play.Example.com:25599"),
+            "Play.Example.com:25599"
+        );
+        assert_eq!(
+            saved_address("play.example.com_25566"),
+            "play.example.com:25566"
+        );
+        assert_eq!(saved_address("my_host"), "my_host");
+        assert_eq!(saved_address(""), "");
     }
 }

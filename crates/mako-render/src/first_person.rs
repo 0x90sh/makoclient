@@ -38,6 +38,8 @@ pub struct HandStyle {
 
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct HandPose {
+    /// The left hand (the 1.9+ off hand): the pose mirrored.
+    pub left: bool,
     pub style: HandStyle,
     pub lowered: f32,
     pub swing: f32,
@@ -189,6 +191,21 @@ fn eat_shake(remaining: f32, total: f32) -> Mat4 {
         * rot_z(tuck * 30.0)
 }
 
+/// The eating pose of the 1.9+ hand: the same bounce and tuck as 1.8, mirrored for the left.
+fn eat_shake_side(remaining: f32, total: f32, side: f32) -> Mat4 {
+    let fraction = remaining / total.max(1.0);
+    let mut bounce = cos(remaining / 4.0 * PI).abs() * 0.1;
+    if fraction >= EAT_FADE_START {
+        bounce = 0.0;
+    }
+    let tuck = 1.0 - f64::from(fraction).powf(EAT_EXPONENT) as f32;
+    shift(0.0, bounce, 0.0)
+        * shift(side * tuck * 0.6, tuck * -0.5, 0.0)
+        * rot_y(side * tuck * 90.0)
+        * rot_x(tuck * 10.0)
+        * rot_z(side * tuck * 30.0)
+}
+
 fn old_eat_tilt() -> Mat4 {
     rot_z(-10.0)
 }
@@ -269,17 +286,27 @@ impl HandPose {
 
     /// The held item's matrix in the 1.9 and later style: the arm's swing
     /// offset and turns without the 1.8 scale of 0.4, because the item's own
-    /// display transform carries the scale.
+    /// display transform carries the scale. The left hand is the right one mirrored. An item in
+    /// use (eating, drinking, a raised shield) takes no swing.
     pub fn item_modern(&self) -> Mat4 {
         let (curve, arc, wave) = swing_terms(self.swing);
-        self.bob()
-            * shift(-arc * 0.4, wave * 0.2, -sin(self.swing * PI) * 0.2)
-            * shift(0.56, -0.52, -0.72)
-            * shift(0.0, self.lowered * -0.6, 0.0)
-            * rot_y(45.0 + curve * -20.0)
-            * rot_z(arc * -20.0)
-            * rot_x(arc * -80.0)
-            * rot_y(-45.0)
+        let s = if self.left { -1.0 } else { 1.0 };
+        let arm = shift(s * 0.56, -0.52, -0.72) * shift(0.0, self.lowered * -0.6, 0.0);
+        match self.using {
+            HandUse::Eat { remaining, total } => {
+                self.bob() * eat_shake_side(remaining, total, s) * arm
+            }
+            HandUse::Block => self.bob() * arm,
+            _ => {
+                self.bob()
+                    * shift(s * -arc * 0.4, wave * 0.2, -sin(self.swing * PI) * 0.2)
+                    * arm
+                    * rot_y(s * (45.0 + curve * -20.0))
+                    * rot_z(s * arc * -20.0)
+                    * rot_x(arc * -80.0)
+                    * rot_y(s * -45.0)
+            }
+        }
     }
 
     fn map_hold(&self) -> Mat4 {
@@ -303,6 +330,20 @@ impl HandPose {
             * rot_x(arc * -20.0)
             * rot_z(arc * 80.0)
             * Mat4::from_scale(Vec3::splat(MAP_SCALE / 64.0))
+            * shift(-64.0, -64.0, 0.0)
+    }
+
+    /// A map held in one hand (the other hand has an item): flat to the view at the lower
+    /// right, a little under half the size of the two-handed map. Position and size fitted to
+    /// the real 1.21.11 frame `map_held_offhand` (`1.21.11-map-shots`): the paper spans x 620 to
+    /// 812 and y 238 to 425 of 854 x 480 at 70 degrees, which at the 0.72 depth of the other map
+    /// poses is the offset (0.609, -0.196) and the scale 0.00284 per map pixel.
+    pub fn map_one_handed(&self) -> Mat4 {
+        let (_, arc, wave) = swing_terms(self.swing);
+        self.bob()
+            * shift(-arc * 0.4, wave * 0.2, -sin(self.swing * PI) * 0.2)
+            * shift(0.609, -0.196 + self.lowered * -0.6, -0.72)
+            * Mat4::from_scale(Vec3::splat(0.00284))
             * shift(-64.0, -64.0, 0.0)
     }
 

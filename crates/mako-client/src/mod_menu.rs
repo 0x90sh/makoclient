@@ -22,7 +22,7 @@ use crate::hud_mods::{self, HudFrame};
 use crate::importer::{self, Importer, Status};
 use crate::keybinds::{RESERVED_CODE, bind_label, code_label};
 use crate::menu_theme::Palette;
-use crate::mod_preview::{self, FloatCape, FloatHat, HealthPreview, LockerPreview};
+use crate::mod_preview::{self, FloatHat, HealthPreview, LockerPreview};
 use crate::mods::Mods;
 use crate::peakstone_mods::{self, Area};
 use crate::smooth_scroll::{SmoothScroll, wheel_lines};
@@ -36,6 +36,7 @@ pub use profiles::ClipboardRequest;
 mod settings_search;
 mod theme_share;
 use theme_share::ThemeHit;
+pub(crate) use theme_share::themes_dir;
 
 pub use peakstone::PeakstoneAction;
 
@@ -440,6 +441,7 @@ fn label_value(label: String) -> String {
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Row {
+    LauncherTheme,
     Theme,
     Wallpaper,
     Accent,
@@ -461,6 +463,9 @@ enum Row {
 impl Row {
     fn help(self) -> &'static str {
         match self {
+            Self::LauncherTheme => {
+                "Shows the theme picked or made in the launcher's Theme Studio here too: its picture, figure, logo and colors. Edit theme opens the Theme Studio. Picking a built-in theme turns it off."
+            }
             Self::Theme => "Picks the picture behind the Mako menus and the title screen.",
             Self::Wallpaper => {
                 "Shows the theme picture, the spinning title panorama or no picture."
@@ -557,6 +562,7 @@ impl Row {
 
     fn text(self) -> (&'static str, &'static str) {
         match self {
+            Self::LauncherTheme => ("Launcher theme", "The theme from the launcher"),
             Self::Theme => ("Theme", "Picks the menu picture"),
             Self::Wallpaper => ("Wallpaper", "Blurred picture, or the title panorama"),
             Self::Accent => ("Accent color", "Color of switches and highlights"),
@@ -687,6 +693,8 @@ enum Hit {
     PeakstoneBind(usize, usize),
     Theme(MenuTheme),
     WallpaperMode(Wallpaper),
+    LauncherTheme(bool),
+    EditTheme,
     ButtonStyle(ButtonStyle),
     Preset(ColorTarget, usize),
     Swatch(ColorTarget),
@@ -783,6 +791,7 @@ fn help_target(hit: Hit) -> Option<Help> {
         Hit::Slider(SliderTarget::Game(slider)) => Some(Help::Row(Row::Slider(slider))),
         Hit::Slider(SliderTarget::PanelOpacity) => Some(Help::Row(Row::PanelOpacity)),
         Hit::Theme(_) => Some(Help::Row(Row::Theme)),
+        Hit::LauncherTheme(_) | Hit::EditTheme => Some(Help::Row(Row::LauncherTheme)),
         Hit::WallpaperMode(_) => Some(Help::Row(Row::Wallpaper)),
         Hit::ButtonStyle(_) => Some(Help::Row(Row::ButtonStyle)),
         Hit::Preset(ColorTarget::Accent, _) | Hit::Swatch(ColorTarget::Accent) => {
@@ -1077,6 +1086,9 @@ pub struct ModMenu {
     store_from_title: bool,
     store_from_tab: bool,
     wallpaper: Option<(f32, f32)>,
+    look: Option<std::sync::Arc<crate::launcher_look::Shown>>,
+    /// What "Edit theme" did: the studio opened, or why it could not.
+    studio_note: Option<String>,
     page: Page,
     filter: usize,
     section: usize,
@@ -1113,12 +1125,10 @@ pub struct ModMenu {
     locker_tab: usize,
     locker_preview: Option<LockerPreview>,
     sky_preview: Option<SkyPreview>,
-    float_capes: Vec<FloatCape>,
     float_hats: Vec<FloatHat>,
     locker_hat: Option<Arc<str>>,
     preview_hat: Option<Arc<str>>,
     cape_clock: f32,
-    cape_hover: Vec<(CapeChoice, f32)>,
     drawer_pinned: bool,
     drawer_hover: bool,
     rail: Rect,
@@ -1502,6 +1512,8 @@ fn ring(ui: &mut Ui, (cx, cy): (f32, f32), r: f32, width: f32, from: f32, to: f3
     }
 }
 
+const CARET_HEIGHT: f32 = 1.25;
+
 struct TextBox<'a> {
     edit: &'a TextEdit,
     text: &'a str,
@@ -1534,16 +1546,18 @@ impl TextBox<'_> {
                 .map(|c| ui.text_width(c.encode_utf8(&mut buf), size, Weight::Regular))
                 .sum::<f32>()
         };
+        let mark_h = size * CARET_HEIGHT;
+        let mark_y = rect.y + (rect.h - mark_h) / 2.0;
         if let Some((from, to)) = self.edit.selection() {
             let start = prefix(ui, self.text, from);
             let end = prefix(ui, self.text, to);
             let fill = alpha(palette.accent, 0.4);
-            ui.rect(x + start, ty, end - start, line, fill, 1.0);
+            ui.rect(x + start, mark_y, end - start, mark_h, fill, 1.0);
         }
         ui.text(x, ty, self.text, size, Weight::Regular, rgb(TEXT));
         if self.caret {
             let caret = x + prefix(ui, self.text, self.edit.cursor());
-            ui.rect(caret, ty, 0.8, line, palette.accent, 0.0);
+            ui.rect(caret, mark_y, 0.8, mark_h, palette.accent, 0.0);
         }
     }
 }
@@ -2256,6 +2270,8 @@ impl ModMenu {
             store_from_title: false,
             store_from_tab: false,
             wallpaper: None,
+            look: None,
+            studio_note: None,
             page: Page::Mods,
             filter: 0,
             section: 0,
@@ -2292,12 +2308,10 @@ impl ModMenu {
             locker_tab: 0,
             locker_preview: None,
             sky_preview: None,
-            float_capes: Vec::new(),
             float_hats: Vec::new(),
             locker_hat: None,
             preview_hat: None,
             cape_clock: 0.0,
-            cape_hover: Vec::new(),
             drawer_pinned: false,
             drawer_hover: false,
             rail: Rect::new(0.0, 0.0, 0.0, 0.0),
@@ -2394,10 +2408,6 @@ impl ModMenu {
 
     pub fn set_locker_tab(&mut self, tab: usize) {
         self.locker_tab = tab;
-    }
-
-    pub fn floating_capes(&self) -> &[FloatCape] {
-        &self.float_capes
     }
 
     pub fn locker_preview(&self) -> Option<LockerPreview> {
@@ -2836,6 +2846,23 @@ impl ModMenu {
         self.wallpaper = view;
     }
 
+    /// The launcher's theme, when the game shows it: its accent and background replace the game's own.
+    pub fn set_launcher_look(&mut self, look: Option<std::sync::Arc<crate::launcher_look::Shown>>) {
+        self.look = look;
+    }
+
+    /// The wallpaper as `(aspect, region, alpha)`: the launcher theme's background or the built-in picture.
+    fn wallpaper_part(&self) -> Option<(f32, [f32; 4], f32)> {
+        let (aspect, alpha) = self.wallpaper?;
+        match &self.look {
+            Some(look) => {
+                let part = look.background?;
+                Some((part.aspect, part.region, alpha))
+            }
+            None => Some((aspect, mako_render::ui::FULL_REGION, alpha)),
+        }
+    }
+
     pub fn open_locker(&mut self) {
         let from_editor = self.open && self.page == Page::HudEditor;
         self.open(Page::Locker);
@@ -2911,7 +2938,7 @@ impl ModMenu {
                 self.tab_anim = approach(self.tab_anim, tab, dt / TAB_SECONDS);
                 self.locker_anim = approach(self.locker_anim, locker, dt / TAB_SECONDS);
                 self.peakstone_anim = approach(self.peakstone_anim, peakstone, dt / TAB_SECONDS);
-                self.step_cape_hover(dt);
+                self.step_menu_clock(dt);
                 if self.page == Page::Store && self.store_view == StoreView::Home {
                     self.store_slide_time += dt;
                     if self.store_slide_time >= shop::SLIDE_SECONDS {
@@ -3952,6 +3979,29 @@ impl ModMenu {
                 mods.config.wallpaper = mode;
                 mods.save();
             }
+            Hit::LauncherTheme(on) => {
+                mods.config.launcher_theme = on;
+                mods.config.set_theme_file(None);
+                mods.save();
+            }
+            Hit::EditTheme => {
+                let applied = mods
+                    .config
+                    .theme_file()
+                    .and_then(|name| Some(themes_dir(mods)?.join(name)));
+                let opened = crate::theme_studio::open(applied.clone());
+                self.studio_note = Some(match &opened {
+                    Ok(()) => "The Theme Studio opens in its own window. Saved themes show here by themselves."
+                        .to_string(),
+                    Err(message) => message.clone(),
+                });
+                // Saving there picks the theme in the launcher, so it shows here too. An applied theme file stays:
+                // saved under its own name, it shows again by itself. Only when the studio really opened.
+                if opened.is_ok() && applied.is_none() {
+                    mods.config.launcher_theme = true;
+                    mods.save();
+                }
+            }
             Hit::ButtonStyle(style) => {
                 mods.config.button_style = style;
                 mods.save();
@@ -4005,6 +4055,9 @@ impl ModMenu {
             Hit::TabSettings => self.show(Page::Settings),
             Hit::Theme(theme) => {
                 mods.config.menu_theme = theme;
+                // A built-in theme is a choice of look: the launcher's theme and an applied theme file step aside.
+                mods.config.launcher_theme = false;
+                mods.config.set_theme_file(None);
                 mods.save();
             }
             Hit::EditHud => self.show(Page::HudEditor),
@@ -4172,13 +4225,17 @@ impl ModMenu {
     ) -> Option<HealthPreview> {
         self.locker_preview = None;
         self.sky_preview = None;
-        self.float_capes.clear();
         self.float_hats.clear();
         self.preview_hat = None;
         if !self.open {
             return None;
         }
-        self.palette = Palette::new(mods.config.accent);
+        let accent = self
+            .look
+            .as_ref()
+            .and_then(|look| look.accent)
+            .unwrap_or(mods.config.accent);
+        self.palette = Palette::new(accent);
         let base = ui.scale();
         let menu = view.menu_scale();
         let over_mod = self.page == Page::HudEditor && {
@@ -4287,15 +4344,15 @@ impl ModMenu {
         let p = Rect::new(((w - pw) / 2.0).round(), ((h - ph) / 2.0).round(), pw, ph);
         if self.themes_only {
             self.palette.backdrop(ui);
-            if let Some((aspect, alpha)) = self.wallpaper {
-                ui.image(0.0, 0.0, w, h, aspect, rgba(TEXT, alpha));
+            if let Some((aspect, region, alpha)) = self.wallpaper_part() {
+                ui.rounded_image_region(0.0, 0.0, w, h, aspect, region, rgba(TEXT, alpha), 0.0);
             }
             ui.rect(p.x, p.y, p.w, p.h, rgba(0x08090c, 0.62), PANEL_RADIUS);
-        } else if let Some((aspect, shown)) = self.wallpaper {
+        } else if let Some((aspect, region, shown)) = self.wallpaper_part() {
             let dark = rgba(0x08090c, 0.6 * (1.0 - shown));
             ui.rect(p.x, p.y, p.w, p.h, dark, PANEL_RADIUS);
             let tint = rgba(TEXT, shown);
-            ui.rounded_image(p.x, p.y, p.w, p.h, aspect, tint, PANEL_RADIUS);
+            ui.rounded_image_region(p.x, p.y, p.w, p.h, aspect, region, tint, PANEL_RADIUS);
             let shade = rgba(0x05070a, 0.5 * shown);
             ui.rect(p.x, p.y, p.w, p.h, shade, PANEL_RADIUS);
         } else {
@@ -4635,7 +4692,7 @@ impl ModMenu {
         for (target, label) in sliders {
             ui.text(
                 panel.x + 8.0,
-                row + 1.0,
+                row + 1.5,
                 label,
                 4.6,
                 Weight::Regular,
@@ -5509,9 +5566,9 @@ impl ModMenu {
             let w = body.w.min(300.0);
             let x = body.x + ((body.w - w) / 2.0).round();
             self.theme_sync(mods);
-            themes_rows = GENERAL_ROWS[..APPEARANCE_ROWS]
-                .iter()
-                .copied()
+            themes_rows = [Row::LauncherTheme]
+                .into_iter()
+                .chain(GENERAL_ROWS[..APPEARANCE_ROWS].iter().copied())
                 .chain([Row::ThemeCode, Row::ThemeFile])
                 .chain((0..self.theme_share.files().len()).map(Row::ThemeEntry))
                 .collect();
@@ -5943,15 +6000,37 @@ impl ModMenu {
             Some(name) => fit(ui, name, 6.0, Weight::Regular, rect.w * 0.45),
             None => label.to_string(),
         };
-        let status = (row == Row::Preset).then(|| match self.game.performance_preset() {
-            Some(preset) => format!("{} is on", preset.label()),
-            None => "Custom".to_string(),
-        });
+        let status = match row {
+            Row::Preset => Some(match self.game.performance_preset() {
+                Some(preset) => format!("{} is on", preset.label()),
+                None => "Custom".to_string(),
+            }),
+            Row::LauncherTheme => Some(match (&self.studio_note, &self.look) {
+                (Some(note), _) => note.clone(),
+                (None, Some(look)) => look.name.clone(),
+                (None, None) if mods.config.launcher_theme => {
+                    "None chosen in the launcher".to_string()
+                }
+                (None, None) => "Off".to_string(),
+            }),
+            _ => None,
+        };
         let hint = status.as_deref().unwrap_or(hint);
         let text = (label.as_str(), (!hint.is_empty()).then_some(hint));
         self.help_row(ui, rect, text, Help::Row(row));
         let editor = mods.config.hud_editor;
         match row {
+            Row::LauncherTheme => {
+                let seg = Self::right_control(rect, 72.0, 14.0);
+                let edit = Rect::new(seg.x - 62.0, seg.y, 56.0, seg.h);
+                self.button(ui, edit, Hit::EditTheme, "Edit theme", false);
+                let on = mods.config.launcher_theme;
+                let choices = [
+                    (Hit::LauncherTheme(true), "On", on),
+                    (Hit::LauncherTheme(false), "Off", !on),
+                ];
+                self.segmented(ui, seg, &choices);
+            }
             Row::Theme => {
                 let seg = Self::right_control(rect, 176.0, 14.0);
                 let themes = MenuTheme::ALL.map(|theme| {

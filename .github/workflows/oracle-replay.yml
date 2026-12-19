@@ -1,0 +1,80 @@
+name: Oracle replay
+
+# Runs the real 1.8.9 client against tools/replay-server.py and logs every packet it sends.
+# The client gets no keyboard or mouse input (an idle player).
+
+on:
+  workflow_dispatch:
+    inputs:
+      recording:
+        description: Recording in the repo, for example crates/mako-difftest/recordings/astralmc-join-check.makorec
+        required: true
+      seconds:
+        description: How long the client stays connected after its first packet
+        required: false
+        default: '15'
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: oracle-replay-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  replay:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: sudo rm -f /etc/apt/sources.list.d/microsoft-prod.*; sudo apt-get update -q && sudo apt-get install -yq --no-install-recommends xvfb x11-xserver-utils libgl1 libglx-mesa0 libgl1-mesa-dri
+      - name: Replay with the real 1.8.9 client under Xvfb
+        shell: bash
+        env:
+          RECORDING: ${{ inputs.recording }}
+          SECONDS_CONNECTED: ${{ inputs.seconds }}
+        run: |
+          case "$RECORDING" in
+            crates/mako-difftest/recordings/*.makorec) ;;
+            *) echo "recording must be a .makorec file under crates/mako-difftest/recordings"; exit 1 ;;
+          esac
+          case "$RECORDING" in *..*) echo "no .. in the path"; exit 1 ;; esac
+          case "$SECONDS_CONNECTED" in ''|*[!0-9]*) echo "seconds must be a number"; exit 1 ;; esac
+          [ -f "$RECORDING" ] || { echo "no such file: $RECORDING"; exit 1; }
+          root="$PWD"
+          out="$root/oracle-replay"
+          mkdir -p "$out"
+          port=25599
+          python3 tools/replay-server.py "$RECORDING" --port "$port" --log-client "$out/client-packets.jsonl" > "$out/server.log" 2>&1 &
+          server=$!
+          sleep 1
+          cd tools/oracle-189
+          # The old bundled Netty epoll transport cannot read on this JVM: use the plain NIO transport.
+          mkdir -p run
+          printf 'useNativeTransport:false\n' > run/options.txt
+          # The first run downloads and remaps the game, so wait for the join, then count the seconds.
+          setsid xvfb-run -a -s "-screen 0 1280x720x24" ./gradlew --no-daemon runClient -PreplayPort="$port" > "$out/gradle.log" 2>&1 &
+          game=$!
+          for _ in $(seq 1 1500); do
+            grep -q "joined, replaying" "$out/server.log" && break
+            kill -0 "$game" 2>/dev/null || break
+            sleep 2
+          done
+          sleep "$SECONDS_CONNECTED"
+          kill -- "-$game" 2>/dev/null || true
+          kill "$server" 2>/dev/null || true
+          tail -n 20 "$out/server.log"
+          ls -la "$out"
+          [ -s "$out/client-packets.jsonl" ] || { echo "the client sent no packets"; tail -n 40 "$out/gradle.log"; exit 1; }
+          wc -l "$out/client-packets.jsonl"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: oracle-replay-${{ github.run_id }}
+          path: oracle-replay/
+          retention-days: 7

@@ -1,11 +1,11 @@
 use bytemuck::{Pod, Zeroable};
-use glam::{Mat3, Mat4, Vec3};
-use mako_assets::{BlockAtlas, Image};
+use glam::{IVec3, Mat3, Mat4, Vec3};
+use mako_assets::{BlockAtlas, GUI_ICONS_EXTRA_TOP, Image};
 use mako_world::BlockState;
 use mako_world::blocks::render_tables;
 
 use crate::daylight::FogUniform;
-use crate::entities::{GUI_TOP, SHEET_HEIGHT, SHEET_WIDTH};
+use crate::entities::{ENTITY_ICONS_TOP, GUI_TOP, SHEET_HEIGHT, SHEET_WIDTH};
 use crate::frame_arena::{ArenaSlice, FrameArena};
 use crate::frame_uniforms::{FrameUniforms, Slot, slot_binding};
 use crate::queue_gate::GatedQueue;
@@ -14,17 +14,16 @@ use crate::world_renderer::MAX_TILES;
 pub const MAX_PARTICLES: usize = 4096;
 const INSTANCE_SIZE: u64 = std::mem::size_of::<ParticleInstance>() as u64;
 const LAYERS: usize = 4;
-const ICON_PIXELS: f32 = mako_assets::ICON as f32;
 
-pub fn item_icon_uv(icon: [f32; 2]) -> [f32; 4] {
+pub fn item_icon_uv(icon: [f32; 3]) -> [f32; 4] {
     let (w, h) = (SHEET_WIDTH as f32, SHEET_HEIGHT as f32);
-    let y = GUI_TOP as f32 + icon[1];
-    [
-        icon[0] / w,
-        y / h,
-        (icon[0] + ICON_PIXELS) / w,
-        (y + ICON_PIXELS) / h,
-    ]
+    let y = if icon[1] >= GUI_ICONS_EXTRA_TOP as f32 {
+        ENTITY_ICONS_TOP as f32 + (icon[1] - GUI_ICONS_EXTRA_TOP as f32)
+    } else {
+        GUI_TOP as f32 + icon[1]
+    };
+    let span = icon[2];
+    [icon[0] / w, y / h, (icon[0] + span) / w, (y + span) / h]
 }
 
 #[repr(C)]
@@ -56,6 +55,9 @@ pub struct ParticleBatch {
     pub blocks: Vec<ParticleInstance>,
     pub items: Vec<ParticleInstance>,
     pub footprints: Vec<ParticleInstance>,
+    /// The integer block particle positions are relative to; zero means
+    /// absolute world positions. `clear` keeps it.
+    pub origin: IVec3,
 }
 
 impl ParticleBatch {
@@ -371,7 +373,7 @@ impl ParticleRenderer {
             light,
             fog: *fog,
             extra,
-            origin: uniforms.origin().extend(0.0).to_array(),
+            origin: uniforms.offset(batch.origin).extend(0.0).to_array(),
         };
         uniforms.set(Slot::Particles, bytemuck::bytes_of(&uniform));
         for (index, layer) in layers.into_iter().enumerate() {
@@ -447,7 +449,7 @@ mod tests {
 
     #[test]
     fn item_icons_map_into_the_gui_part_of_the_entity_sheet() {
-        let uv = item_icon_uv([17.0, 769.0]);
+        let uv = item_icon_uv([17.0, 769.0, 16.0]);
         assert_eq!(uv[0] * SHEET_WIDTH as f32, 17.0);
         assert_eq!(uv[1] * SHEET_HEIGHT as f32, (GUI_TOP + 769) as f32);
         assert_eq!((uv[2] - uv[0]) * SHEET_WIDTH as f32, 16.0);

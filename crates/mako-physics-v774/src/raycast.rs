@@ -2,6 +2,11 @@ use crate::aabb::Aabb;
 use crate::collision::CollisionWorld;
 use crate::math::floor_double;
 
+/// Fraction of the interaction ray length by which an inside-block hit moves forward.
+/// Oracle `door_inside` moves z=0.90 to z=0.8955 at survival reach 4.5, while
+/// `door_inside_creative` moves it to z=0.895 at creative reach 5.
+const INSIDE_HIT_FRACTION: f64 = 0.001;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Direction {
     Down,
@@ -21,6 +26,29 @@ impl Direction {
             Self::South => 3,
             Self::West => 4,
             Self::East => 5,
+        }
+    }
+
+    pub fn from_id(id: i32) -> Option<Self> {
+        match id {
+            0 => Some(Self::Down),
+            1 => Some(Self::Up),
+            2 => Some(Self::North),
+            3 => Some(Self::South),
+            4 => Some(Self::West),
+            5 => Some(Self::East),
+            _ => None,
+        }
+    }
+
+    pub fn offset(self) -> (i32, i32, i32) {
+        match self {
+            Self::Down => (0, -1, 0),
+            Self::Up => (0, 1, 0),
+            Self::North => (0, 0, -1),
+            Self::South => (0, 0, 1),
+            Self::West => (-1, 0, 0),
+            Self::East => (1, 0, 0),
         }
     }
 }
@@ -88,28 +116,67 @@ struct Candidate {
     t: f64,
     pos: [i32; 3],
     face: Direction,
+    hit: [f64; 3],
+    inside: bool,
+}
+
+#[derive(Clone, Copy)]
+struct Ray {
+    origin: [f64; 3],
+    direction: [f64; 3],
+    max_distance: f64,
 }
 
 fn probe(
     world: &impl CollisionWorld,
-    origin: [f64; 3],
-    direction: [f64; 3],
-    max_distance: f64,
+    ray: Ray,
     pos: [i32; 3],
+    pick: bool,
     boxes: &mut Vec<Aabb>,
     best: &mut Option<Candidate>,
 ) {
     boxes.clear();
-    world.block_boxes(pos[0], pos[1], pos[2], boxes);
+    if pick {
+        world.pick_boxes(pos[0], pos[1], pos[2], boxes);
+    } else {
+        world.block_boxes(pos[0], pos[1], pos[2], boxes);
+    }
     for b in boxes.iter() {
-        let Some((t, face)) = intersect_aabb(origin, direction, b) else {
+        let Some((t, face)) = intersect_aabb(ray.origin, ray.direction, b) else {
             continue;
         };
-        if t > max_distance {
+        if t > ray.max_distance {
             continue;
         }
+        let inside = ray.origin[0] >= b.min_x
+            && ray.origin[0] <= b.max_x
+            && ray.origin[1] >= b.min_y
+            && ray.origin[1] <= b.max_y
+            && ray.origin[2] >= b.min_z
+            && ray.origin[2] <= b.max_z;
         if best.is_none_or(|hit| t < hit.t) {
-            *best = Some(Candidate { t, pos, face });
+            let mut hit = [
+                ray.origin[0] + ray.direction[0] * t,
+                ray.origin[1] + ray.direction[1] * t,
+                ray.origin[2] + ray.direction[2] * t,
+            ];
+            // `buttons_faces` pins wall-plane cursor coordinates to exact zero; a diagonal
+            // multiply/divide round-trip can otherwise leave them one ulp nonzero.
+            match face {
+                Direction::West => hit[0] = b.min_x,
+                Direction::East => hit[0] = b.max_x,
+                Direction::Down => hit[1] = b.min_y,
+                Direction::Up => hit[1] = b.max_y,
+                Direction::North => hit[2] = b.min_z,
+                Direction::South => hit[2] = b.max_z,
+            }
+            *best = Some(Candidate {
+                t,
+                pos,
+                face,
+                hit,
+                inside,
+            });
         }
     }
 }
@@ -120,7 +187,57 @@ pub fn raycast_block(
     direction: [f64; 3],
     max_distance: f64,
 ) -> Option<BlockHit> {
-    if direction.iter().all(|&d| d == 0.0) || max_distance <= 0.0 {
+    raycast_block_in(world, origin, direction, max_distance, &mut Vec::new())
+}
+
+/// The crosshair raycast, which uses interaction outlines rather than collision boxes.
+/// Rails, buttons and levers have those outlines without being projectile collisions.
+pub fn raycast_pick_block(
+    world: &impl CollisionWorld,
+    origin: [f64; 3],
+    direction: [f64; 3],
+    max_distance: f64,
+) -> Option<BlockHit> {
+    raycast_pick_block_in(world, origin, direction, max_distance, &mut Vec::new())
+}
+
+/// [`raycast_block`] with a caller-owned scratch list for the block boxes, for
+/// callers that trace every tick (projectiles).
+pub fn raycast_block_in(
+    world: &impl CollisionWorld,
+    origin: [f64; 3],
+    direction: [f64; 3],
+    max_distance: f64,
+    boxes: &mut Vec<Aabb>,
+) -> Option<BlockHit> {
+    raycast_block_in_mode(world, origin, direction, max_distance, false, boxes)
+}
+
+/// [`raycast_pick_block`] with a caller-owned scratch list for the outline boxes.
+pub fn raycast_pick_block_in(
+    world: &impl CollisionWorld,
+    origin: [f64; 3],
+    direction: [f64; 3],
+    max_distance: f64,
+    boxes: &mut Vec<Aabb>,
+) -> Option<BlockHit> {
+    raycast_block_in_mode(world, origin, direction, max_distance, true, boxes)
+}
+
+fn raycast_block_in_mode(
+    world: &impl CollisionWorld,
+    origin: [f64; 3],
+    direction: [f64; 3],
+    max_distance: f64,
+    pick: bool,
+    boxes: &mut Vec<Aabb>,
+) -> Option<BlockHit> {
+    // A NaN or infinite input would keep the walk below from ever ending.
+    if direction.iter().all(|&d| d == 0.0)
+        || max_distance <= 0.0
+        || !max_distance.is_finite()
+        || !origin.iter().chain(&direction).all(|v| v.is_finite())
+    {
         return None;
     }
     let start = [
@@ -128,17 +245,13 @@ pub fn raycast_block(
         floor_double(origin[1]),
         floor_double(origin[2]),
     ];
-    let mut best: Option<Candidate> = None;
-    let mut boxes = Vec::new();
-    probe(
-        world,
+    let ray = Ray {
         origin,
         direction,
         max_distance,
-        start,
-        &mut boxes,
-        &mut best,
-    );
+    };
+    let mut best: Option<Candidate> = None;
+    probe(world, ray, start, pick, boxes, &mut best);
 
     let mut step = [0i32; 3];
     let mut t_max = [f64::INFINITY; 3];
@@ -169,26 +282,32 @@ pub fn raycast_block(
         }
         block[axis] += step[axis];
         t_max[axis] += t_delta[axis];
-        probe(
-            world,
-            origin,
-            direction,
-            max_distance,
-            block,
-            &mut boxes,
-            &mut best,
-        );
+        probe(world, ray, block, pick, boxes, &mut best);
     }
 
-    best.map(|c| BlockHit {
-        pos: c.pos,
-        face: c.face,
-        hit: [
-            origin[0] + direction[0] * c.t,
-            origin[1] + direction[1] * c.t,
-            origin[2] + direction[2] * c.t,
-        ],
-        inside: c.pos == start,
+    best.map(|c| {
+        // `door_inside_diag` moves the hit by the same reach fraction along x and z;
+        // `door_outside_samecell` hits the door face exactly and sends inside=false.
+        let t = if c.inside {
+            c.t + max_distance * INSIDE_HIT_FRACTION
+        } else {
+            c.t
+        };
+        let hit = if c.inside {
+            [
+                origin[0] + direction[0] * t,
+                origin[1] + direction[1] * t,
+                origin[2] + direction[2] * t,
+            ]
+        } else {
+            c.hit
+        };
+        BlockHit {
+            pos: c.pos,
+            face: c.face,
+            hit,
+            inside: c.inside,
+        }
     })
 }
 
@@ -198,6 +317,7 @@ mod tests {
 
     use super::*;
     use crate::collision::{BlockKind, BlockPhysics, push_block_boxes};
+    use crate::pick::{PickShapeProps, push_pick_boxes};
 
     #[derive(Default)]
     struct Shapes {
@@ -241,6 +361,18 @@ mod tests {
 
     fn hit_pos(hit: &BlockHit) -> (i32, i32, i32) {
         (hit.pos[0], hit.pos[1], hit.pos[2])
+    }
+
+    #[test]
+    fn non_finite_rays_end_without_a_hit() {
+        let shapes = Shapes::default();
+        let mut boxes = Vec::new();
+        for (origin, direction) in [
+            ([f64::NAN, 64.0, 0.5], [0.3, 0.4, 0.5]),
+            ([0.5, 64.0, 0.5], [f64::INFINITY, 0.1, 0.1]),
+        ] {
+            assert!(raycast_block_in(&shapes, origin, direction, 1.0, &mut boxes).is_none());
+        }
     }
 
     #[test]
@@ -289,7 +421,7 @@ mod tests {
             raycast_block(&shapes, [0.5, 66.0, 0.5], [2.0 / len, -1.0 / len, 0.0], 8.0).unwrap();
         assert_eq!(hit_pos(&hit), (4, 64, 0));
         assert_eq!(hit.face, Direction::West);
-        assert!((hit.hit[0] - 4.0).abs() < 1e-9);
+        assert_eq!(hit.hit[0], 4.0);
         assert!((hit.hit[1] - 64.25).abs() < 1e-9);
         assert_eq!(hit.hit[2], 0.5);
     }
@@ -322,6 +454,77 @@ mod tests {
         assert_eq!(hit.cursor(), [0.5, 0.5, 0.5]);
         let above = raycast_block(&shapes, [0.5, 64.75, 0.5], [1.0, 0.0, 0.0], 8.0);
         assert!(above.is_none());
+    }
+
+    struct OutlineOnly;
+
+    impl CollisionWorld for OutlineOnly {
+        fn block_physics(&self, _x: i32, _y: i32, _z: i32) -> BlockPhysics {
+            BlockPhysics::AIR
+        }
+
+        fn block_boxes(&self, _x: i32, _y: i32, _z: i32, _out: &mut Vec<Aabb>) {}
+
+        fn pick_boxes(&self, x: i32, y: i32, z: i32, out: &mut Vec<Aabb>) {
+            if (x, y, z) == (2, 64, 0) {
+                out.push(Aabb::new(2.0, 64.0, 0.0, 3.0, 64.125, 1.0));
+            }
+        }
+
+        fn is_loaded(&self, _chunk_x: i32, _chunk_z: i32) -> bool {
+            true
+        }
+    }
+
+    #[test]
+    fn interaction_outlines_do_not_become_collision_hits() {
+        let origin = [0.5, 64.05, 0.5];
+        let direction = [1.0, 0.0, 0.0];
+        assert!(raycast_block(&OutlineOnly, origin, direction, 4.5).is_none());
+        let hit = raycast_pick_block(&OutlineOnly, origin, direction, 4.5).unwrap();
+        assert_eq!(hit_pos(&hit), (2, 64, 0));
+    }
+
+    struct ResinDown;
+
+    impl CollisionWorld for ResinDown {
+        fn block_physics(&self, _x: i32, _y: i32, _z: i32) -> BlockPhysics {
+            BlockPhysics::AIR
+        }
+
+        fn block_boxes(&self, _x: i32, _y: i32, _z: i32, _out: &mut Vec<Aabb>) {}
+
+        fn pick_boxes(&self, x: i32, y: i32, z: i32, out: &mut Vec<Aabb>) {
+            if (x, y, z) == (0, 4, 1) {
+                push_pick_boxes(
+                    "resin_clump",
+                    PickShapeProps {
+                        down: true,
+                        ..PickShapeProps::default()
+                    },
+                    BlockPhysics::AIR,
+                    x,
+                    y,
+                    z,
+                    out,
+                );
+            }
+        }
+
+        fn is_loaded(&self, _chunk_x: i32, _chunk_z: i32) -> bool {
+            true
+        }
+    }
+
+    #[test]
+    fn resin_clump_has_a_thin_pick_outline_without_collision() {
+        let direction = [0.0, 0.0, 1.0];
+        // `resin_scan_e4062` hits at eye y=4.062 and `resin_scan_e4063` misses at 4.063.
+        let hit = raycast_pick_block(&ResinDown, [0.5, 4.062, 0.5], direction, 4.5).unwrap();
+        assert_eq!(hit_pos(&hit), (0, 4, 1));
+        assert_eq!(hit.face, Direction::North);
+        assert!(raycast_pick_block(&ResinDown, [0.5, 4.063, 0.5], direction, 4.5).is_none());
+        assert!(raycast_block(&ResinDown, [0.5, 4.062, 0.5], direction, 4.5).is_none());
     }
 
     #[test]
@@ -365,7 +568,7 @@ mod tests {
         let hit = raycast_block(&shapes, [0.5, 64.5, 0.5], [0.0, -1.0, 0.0], 4.5).unwrap();
         assert_eq!(hit_pos(&hit), (0, 64, 0));
         assert!(hit.inside);
-        assert_eq!(hit.hit, [0.5, 64.5, 0.5]);
+        assert_eq!(hit.hit, [0.5, 64.4955, 0.5]);
         assert_eq!(hit.face, Direction::Up);
     }
 }

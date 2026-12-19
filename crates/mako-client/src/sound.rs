@@ -1,5 +1,4 @@
 use std::sync::Arc;
-use std::time::{Duration, Instant};
 
 use glam::Vec3;
 use mako_assets::{MinecraftDir, ResourcePack};
@@ -14,7 +13,9 @@ use crate::world_sounds;
 
 const ASSET_INDEX: &str = "1.8";
 const UI_CLICK_VOLUME: f32 = 0.25;
-const PICKUP_VOLUME: f32 = 0.2;
+const HIT_DING_VOLUME: f32 = 0.18;
+const HIT_DING_PITCH: f32 = 0.45;
+const GLOBAL_EFFECT_DISTANCE: f64 = 2.0;
 
 pub struct Rng(u64);
 
@@ -39,55 +40,10 @@ fn centre(at: [i32; 3]) -> [f64; 3] {
     at.map(|v| f64::from(v) + 0.5)
 }
 
-pub const DEDUPE_WINDOW: Duration = Duration::from_millis(150);
-const DEDUPE_RANGE: f64 = 1.6;
-const MAX_RECENT: usize = 16;
-const THUNDER_VOLUME: f32 = 10_000.0;
-const THUNDER_EXPLODE_VOLUME: f32 = 2.0;
-
-pub fn is_block_event_sound(name: &str) -> bool {
-    name.starts_with("note.")
-        || name.starts_with("tile.piston.")
-        || name.starts_with("random.chest")
-}
-
-#[derive(Debug, Default)]
-struct Recent {
-    entries: Vec<(String, [f64; 3], Instant)>,
-}
-
-impl Recent {
-    fn repeats(&mut self, name: &str, at: [f64; 3], now: Instant) -> bool {
-        if !is_block_event_sound(name) {
-            return false;
-        }
-        self.entries
-            .retain(|(_, _, when)| now.saturating_duration_since(*when) < DEDUPE_WINDOW);
-        let near = |a: [f64; 3], b: [f64; 3]| {
-            (a[0] - b[0]).abs() <= DEDUPE_RANGE
-                && (a[1] - b[1]).abs() <= DEDUPE_RANGE
-                && (a[2] - b[2]).abs() <= DEDUPE_RANGE
-        };
-        if self
-            .entries
-            .iter()
-            .any(|(n, pos, _)| n == name && near(*pos, at))
-        {
-            return true;
-        }
-        if self.entries.len() >= MAX_RECENT {
-            self.entries.remove(0);
-        }
-        self.entries.push((name.to_string(), at, now));
-        false
-    }
-}
-
 pub struct Sounds {
     audio: Audio,
     walker: Walker,
     rng: Rng,
-    recent: Recent,
     start: TickStart,
     cues: Vec<Cue>,
 }
@@ -112,7 +68,6 @@ impl Sounds {
             audio,
             walker: Walker::default(),
             rng: Rng::new(seed),
-            recent: Recent::default(),
             start: TickStart::default(),
             cues: Vec::new(),
         }
@@ -154,9 +109,6 @@ impl Sounds {
     }
 
     pub fn named(&mut self, name: &str, at: [f64; 3], volume: f32, pitch: f32) {
-        if self.recent.repeats(name, at, Instant::now()) {
-            return;
-        }
         self.audio.play(name, Some(at), volume, pitch);
     }
 
@@ -168,15 +120,6 @@ impl Sounds {
             world_sounds::CHEST_VOLUME,
             pitch,
         );
-    }
-
-    pub fn thunder(&mut self, at: [f64; 3]) {
-        let pitch = 0.8 + self.rng.next_f32() * 0.2;
-        self.audio
-            .play("ambient.weather.thunder", Some(at), THUNDER_VOLUME, pitch);
-        let pitch = 0.5 + self.rng.next_f32() * 0.2;
-        self.audio
-            .play("random.explode", Some(at), THUNDER_EXPLODE_VOLUME, pitch);
     }
 
     pub fn roll(&mut self) -> f32 {
@@ -201,36 +144,52 @@ impl Sounds {
                     self.cue(cue);
                 }
             }
-            NetSound::Entity { event, at } => {
+            NetSound::OwnHurt => {
                 let pitch = 1.0 + self.rng.spread(0.2);
-                self.named(event, at.unwrap_or(own), 1.0, pitch);
+                self.named("game.player.hurt", own, 1.0, pitch);
             }
-            NetSound::Effect { id, at, data } => self.effect(*id, *at, *data),
-            NetSound::Note {
-                at,
-                instrument,
-                pitch,
-            } => self.named(
-                world_sounds::note_event(*instrument),
-                centre(*at),
-                world_sounds::NOTE_VOLUME,
-                world_sounds::note_pitch(*pitch),
+            NetSound::GuardianCurse => self.audio.play("mob.guardian.curse", None, 1.0, 1.0),
+            NetSound::ZombieRemedy { at } => {
+                let volume = 1.0 + self.rng.next_f32();
+                let pitch = 0.3 + self.rng.next_f32() * 0.7;
+                self.named("mob.zombie.remedy", *at, volume, pitch);
+            }
+            NetSound::HitDing => self.audio.play(
+                "random.successful_hit",
+                None,
+                HIT_DING_VOLUME,
+                HIT_DING_PITCH,
             ),
-            NetSound::Piston { at, block, action } => {
-                if let Some(event) = world_sounds::piston_event(*block, *action) {
-                    let pitch = world_sounds::piston_pitch(self.rng.next_f32());
-                    self.named(event, centre(*at), world_sounds::PISTON_VOLUME, pitch);
-                }
-            }
-            NetSound::Pickup { at, orb } => {
-                let event = if *orb { "random.orb" } else { "random.pop" };
-                let pitch = (self.rng.spread(0.7) + 1.0) * 2.0;
-                self.audio.play(event, Some(*at), PICKUP_VOLUME, pitch);
-            }
+            NetSound::Effect {
+                id,
+                at,
+                data,
+                global,
+            } => self.effect(*id, *at, *data, *global, own),
         }
     }
 
-    fn effect(&mut self, id: i32, at: [i32; 3], data: i32) {
+    fn effect(&mut self, id: i32, at: [i32; 3], data: i32, global: bool, own: [f64; 3]) {
+        if global {
+            let Some(effect) = world_sounds::global_effect(id) else {
+                return;
+            };
+            let target = centre(at);
+            let delta = [target[0] - own[0], target[1] - own[1], target[2] - own[2]];
+            let length = (delta[0] * delta[0] + delta[1] * delta[1] + delta[2] * delta[2]).sqrt();
+            let scale = if length > 0.0 {
+                GLOBAL_EFFECT_DISTANCE / length
+            } else {
+                0.0
+            };
+            let at = [
+                own[0] + delta[0] * scale,
+                own[1] + delta[1] * scale,
+                own[2] + delta[2] * scale,
+            ];
+            self.named(effect.event, at, effect.volume, 1.0);
+            return;
+        }
         if id == world_sounds::EFFECT_RECORD {
             match world_sounds::record_event(data) {
                 Some(event) => self.audio.play_record(event, at),
@@ -238,8 +197,7 @@ impl Sounds {
             }
             return;
         }
-        let coin = self.rng.next_f32();
-        let Some(effect) = world_sounds::world_effect(id, coin) else {
+        let Some(effect) = world_sounds::world_effect(id) else {
             return;
         };
         let rng = &mut self.rng;
@@ -301,40 +259,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_same_block_event_sound_from_two_sources_plays_once() {
-        let mut recent = Recent::default();
-        let start = Instant::now();
-        let at = [10.5, 64.5, 3.5];
-        assert!(!recent.repeats("random.chestopen", at, start));
-        assert!(recent.repeats(
-            "random.chestopen",
-            [11.0, 64.5, 3.5],
-            start + Duration::from_millis(50)
-        ));
-        assert!(!recent.repeats(
-            "random.chestopen",
-            [30.0, 64.5, 3.5],
-            start + Duration::from_millis(60)
-        ));
-        assert!(!recent.repeats("random.chestclosed", at, start + Duration::from_millis(60)));
-        assert!(!recent.repeats("random.chestopen", at, start + Duration::from_millis(400)));
-    }
-
-    #[test]
-    fn only_block_event_sounds_are_filtered() {
-        let mut recent = Recent::default();
-        let now = Instant::now();
-        for _ in 0..3 {
-            assert!(!recent.repeats("random.pop", [0.0; 3], now));
-            assert!(!recent.repeats("mob.zombie.say", [0.0; 3], now));
-        }
-        assert!(!recent.repeats("note.harp", [1.0, 1.0, 1.0], now));
-        assert!(recent.repeats("note.harp", [1.0, 1.0, 1.0], now));
-        assert!(!recent.repeats("tile.piston.out", [1.0, 1.0, 1.0], now));
-        assert!(recent.entries.len() <= MAX_RECENT);
-    }
-
-    #[test]
     fn rng_stays_in_range_and_varies() {
         let mut rng = Rng::new(1);
         let values: Vec<f32> = (0..1000).map(|_| rng.next_f32()).collect();
@@ -362,13 +286,7 @@ mod tests {
             },
             own,
         );
-        sounds.net(
-            &NetSound::Entity {
-                event: "game.player.hurt",
-                at: None,
-            },
-            own,
-        );
+        sounds.net(&NetSound::OwnHurt, own);
         sounds.clicker(
             ClickSound::DigHit {
                 block: [1, 0, 1],

@@ -105,7 +105,7 @@ enum VideoItem {
     Fixed(&'static str),
 }
 
-const VIDEO: [VideoItem; 22] = [
+const VIDEO: [VideoItem; 23] = [
     VideoItem::Graphics,
     VideoItem::Slider(Slider::RenderDistance),
     VideoItem::SmoothLighting,
@@ -120,8 +120,9 @@ const VIDEO: [VideoItem; 22] = [
     VideoItem::Vsync,
     VideoItem::Slider(Slider::Mipmap),
     VideoItem::AlternateBlocks,
-    VideoItem::LowLatency,
+    VideoItem::Fixed("Use VBOs: OFF"),
     VideoItem::EntityShadows,
+    VideoItem::LowLatency,
     VideoItem::FarDistance,
     VideoItem::ExactDistance,
     VideoItem::FullscreenMode,
@@ -260,6 +261,11 @@ impl OptionsMenu {
         self.languages_loaded = true;
     }
 
+    /// Scroll position of the list, for screenshot scenes.
+    pub fn set_scroll(&mut self, scroll: f32) {
+        self.scroll = scroll;
+    }
+
     pub fn needs_languages(&self) -> bool {
         self.page == Some(Page::Language) && !self.languages_loaded
     }
@@ -314,6 +320,7 @@ impl OptionsMenu {
             slot: VIDEO_ROW,
             rows: VIDEO.len().div_ceil(2),
             bar_x: (w / 2.0).floor() + 156.0,
+            lead: 0.0,
         }
     }
 
@@ -324,6 +331,7 @@ impl OptionsMenu {
             slot: KEY_ROW,
             rows: self.entries.len(),
             bar_x: (w / 2.0).floor() + 139.0,
+            lead: 0.0,
         }
     }
 
@@ -333,7 +341,8 @@ impl OptionsMenu {
             bottom: h - 65.0 + 4.0,
             slot: 18.0,
             rows: self.languages.len(),
-            bar_x: w - 6.0,
+            bar_x: (w / 2.0).floor() + 124.0,
+            lead: 0.0,
         }
     }
 
@@ -1277,7 +1286,7 @@ mod tests {
         let mut options = GameOptions::default();
         menu.open(false, None);
         click(&mut menu, &mut options, Id::Video);
-        menu.wheel(-7, SIZE);
+        menu.wheel(-20, SIZE);
         assert_eq!(
             label(&menu, &options, "Render Scale: 100%").id,
             Id::RenderScale
@@ -1299,14 +1308,14 @@ mod tests {
         menu.open(false, None);
         click(&mut menu, &mut options, Id::Video);
         let list = OptionsMenu::video_list(SIZE);
-        assert_eq!(list.max_scroll(), 103.0);
+        assert_eq!(list.max_scroll(), 128.0);
         let before = find(&menu, &options, Id::Vsync);
         menu.wheel(-1, SIZE);
         assert_eq!(menu.scroll, 12.0);
-        menu.wheel(-8, SIZE);
-        assert_eq!(menu.scroll, 103.0);
+        menu.wheel(-20, SIZE);
+        assert_eq!(menu.scroll, 128.0);
         let after = find(&menu, &options, Id::Vsync);
-        assert_eq!(before.y - after.y, 103.0);
+        assert_eq!(before.y - after.y, 128.0);
         let hidden = find(&menu, &options, Id::Slider(Slider::RenderDistance));
         assert!(hidden.y + hidden.h < list.top);
         let volumes = Volumes::default();
@@ -1316,10 +1325,10 @@ mod tests {
             Outcome::default()
         );
         assert_eq!(options.render_distance, 12);
-        menu.wheel(10, SIZE);
+        menu.wheel(20, SIZE);
         assert_eq!(menu.scroll, 0.0);
-        let below = label(&menu, &options, "Entity Shadows: ON");
-        assert!(below.rect.y > list.bottom);
+        let below = find(&menu, &options, Id::LowLatency);
+        assert!(below.y > list.bottom);
     }
 
     #[test]

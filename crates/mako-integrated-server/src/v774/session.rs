@@ -2,6 +2,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 
 use mako_physics_v774::dig::{self, DigBlock, DigState};
+use mako_physics_v774::{Direction, placement_supported, snow_layer_target_override};
 
 use super::drops;
 use super::items::{BLOCK_PICKUP_DELAY, ItemDrop, Rng, THROWN_PICKUP_DELAY};
@@ -15,8 +16,9 @@ use mako_protocol::v774::chunk::UnloadChunk;
 use mako_protocol::v774::configuration::KnownPack;
 use mako_protocol::v774::configuration::clientbound as cfg_cb;
 use mako_protocol::v774::configuration::serverbound as cfg_sb;
+use mako_protocol::v774::entities::LpVec3;
 use mako_protocol::v774::entities::clientbound::{
-    AcknowledgeBlockChange, HurtAnimation, OpenScreen,
+    AcknowledgeBlockChange, HurtAnimation, OpenScreen, SetEntityMotion,
 };
 use mako_protocol::v774::entities::serverbound::{
     CloseContainer, ContainerClick, PlayerAction, UseItemOn,
@@ -27,6 +29,11 @@ use mako_protocol::v774::nbt::Nbt;
 use mako_protocol::v774::play::clientbound as play_cb;
 use mako_protocol::v774::play::serverbound as play_sb;
 use mako_protocol::v774::play::{BlockPos, GlobalPos, SpawnInfo};
+use mako_protocol::v774::recipe_book::clientbound::{
+    PlaceGhostRecipe, RecipeBookAdd, RecipeBookSettings,
+};
+use mako_protocol::v774::recipe_book::serverbound::{ChangeRecipeBookSettings, SeenRecipe};
+use mako_protocol::v774::recipe_book::{BOOK_SMOKER, BookSetting};
 use mako_protocol::v774::slot::Slot;
 use mako_protocol::v774::slot::clientbound::{
     ContainerSetContent, ContainerSetSlot, SetCursorItem,
@@ -41,6 +48,7 @@ use thiserror::Error;
 
 use super::chests::{BlockKey, CHEST_SLOTS, ChestStore, MENU_CHEST, storage_title};
 use super::crafting::{Crafting, MODE_PICKUP, MODE_QUICK_MOVE};
+use super::placement;
 use super::recipes::RecipeBook;
 use super::registries;
 use super::save::SaveTarget;
@@ -216,6 +224,7 @@ pub struct Session {
     next_teleport: i32,
     inventory: InventoryState,
     crafting: Crafting,
+    book: [BookSetting; 4],
     chest: Option<(i32, BlockKey)>,
     last_chest_id: i32,
     vitals: Vitals,
@@ -248,6 +257,7 @@ impl Session {
             next_teleport: 1,
             inventory: InventoryState::default(),
             crafting: Crafting::default(),
+            book: [BookSetting::default(); 4],
             chest: None,
             last_chest_id: 0,
             vitals: Vitals::new(),
@@ -608,7 +618,21 @@ impl Session {
             spawn: self.spawn_info(world.is_flat()),
             enforces_secure_chat: false,
         })?;
+        self.send_recipe_book(out)?;
         self.spawn_tail(world, out)
+    }
+
+    /// Every crafting recipe is known from the start, like after
+    /// `/recipe give @s *`.
+    fn send_recipe_book(&mut self, out: &mut Output) -> Result<(), SessionError> {
+        if self.config.recipes.is_empty() {
+            return Ok(());
+        }
+        out.send(&RecipeBookSettings { books: self.book })?;
+        out.send(&RecipeBookAdd {
+            entries: self.config.recipes.entries(0),
+            replace: true,
+        })
     }
 
     fn spawn_tail(
@@ -708,6 +732,13 @@ impl Session {
             out.send_all(&HurtAnimation {
                 entity_id: self.entity_id,
                 yaw: self.yaw,
+            })?;
+            // Every hurt marks the player, and the server then sends its own motion for the
+            // player: the real client's walk stops dead on the tick after a fall damage
+            // (`1.21.11-fall`).
+            out.send(&SetEntityMotion {
+                entity_id: self.entity_id,
+                velocity: LpVec3(super::vitals::HURT_MOTION),
             })?;
         }
         if change.vitals_changed {
@@ -810,6 +841,17 @@ impl Session {
         }
     }
 
+    /// The fall damage scale of the block the player lands on (the one under the feet).
+    fn landing_scale(&self, world: &mut ServerWorld, position: [f64; 3]) -> f32 {
+        let x = position[0].floor() as i32;
+        let y = (position[1] - 0.2).floor() as i32;
+        let z = position[2].floor() as i32;
+        world
+            .block(x, y, z)
+            .and_then(|state| self.config.blocks.block_name(state))
+            .map_or(1.0, super::vitals::fall_damage_scale)
+    }
+
     fn moved(
         &mut self,
         position: [f64; 3],
@@ -837,7 +879,10 @@ impl Session {
         if self.config.game_mode == GameMode::Survival {
             if let Some(from) = self.last_move {
                 let resets_fall = self.resetting_block(world, position);
-                let change = self.vitals.on_move(from, position, on_ground, resets_fall);
+                let scale = self.landing_scale(world, position);
+                let change =
+                    self.vitals
+                        .on_move_scaled(from, position, on_ground, resets_fall, scale);
                 self.send_vitals_change(change, out)?;
             }
             self.last_move = Some(position);
@@ -881,6 +926,20 @@ impl Session {
                     out,
                 )
             }
+            play_sb::MovePlayerRot::ID => {
+                let m = play_sb::MovePlayerRot::decode(payload)?;
+                if m.yaw.is_finite() && m.pitch.is_finite() {
+                    self.yaw = m.yaw;
+                    self.pitch = m.pitch;
+                }
+                self.on_ground = m.flags & 1 != 0;
+                Ok(())
+            }
+            play_sb::MovePlayerStatusOnly::ID => {
+                let m = play_sb::MovePlayerStatusOnly::decode(payload)?;
+                self.on_ground = m.flags & 1 != 0;
+                Ok(())
+            }
             play_sb::ClientCommand::ID => {
                 let command = play_sb::ClientCommand::decode(payload)?;
                 if command.action == ACTION_PERFORM_RESPAWN && self.vitals.dead {
@@ -920,6 +979,30 @@ impl Session {
                 if !self.vitals.dead {
                     self.click_container(&click, out)?;
                 }
+                Ok(())
+            }
+            play_sb::PlaceRecipe::ID => {
+                let place = play_sb::PlaceRecipe::decode(payload)?;
+                if !self.vitals.dead {
+                    self.place_recipe(&place, out)?;
+                }
+                Ok(())
+            }
+            ChangeRecipeBookSettings::ID => {
+                let change = ChangeRecipeBookSettings::decode(payload)?;
+                let book = usize::try_from(change.book)
+                    .ok()
+                    .filter(|&book| book <= BOOK_SMOKER as usize);
+                if let Some(book) = book {
+                    self.book[book] = BookSetting {
+                        open: change.open,
+                        filtering: change.filtering,
+                    };
+                }
+                Ok(())
+            }
+            SeenRecipe::ID => {
+                SeenRecipe::decode(payload)?;
                 Ok(())
             }
             CloseContainer::ID => {
@@ -978,6 +1061,17 @@ impl Session {
         if changed.is_empty() {
             return Ok(());
         }
+        self.send_menu_changes(changed, out)?;
+        out.send(&SetCursorItem {
+            item: self.inventory.cursor.clone(),
+        })
+    }
+
+    fn send_menu_changes(
+        &mut self,
+        changed: Vec<usize>,
+        out: &mut Output,
+    ) -> Result<(), SessionError> {
         let state_id = self.crafting.bump_state_id(&mut self.inventory);
         for slot in changed {
             out.send(&ContainerSetSlot {
@@ -987,9 +1081,36 @@ impl Session {
                 item: self.crafting.slot(&self.inventory, slot),
             })?;
         }
-        out.send(&SetCursorItem {
-            item: self.inventory.cursor.clone(),
-        })
+        Ok(())
+    }
+
+    fn place_recipe(
+        &mut self,
+        place: &play_sb::PlaceRecipe,
+        out: &mut Output,
+    ) -> Result<(), SessionError> {
+        if self.chest.is_some() || place.container_id != self.crafting.container_id() {
+            return Ok(());
+        }
+        let Some(outcome) = self.crafting.place_recipe(
+            &mut self.inventory,
+            &self.config.recipes,
+            &self.config.items,
+            place.recipe,
+            place.make_all,
+        ) else {
+            return Ok(());
+        };
+        if !outcome.changes.is_empty() {
+            self.send_menu_changes(outcome.changes, out)?;
+        }
+        if let Some(display) = outcome.ghost {
+            out.send(&PlaceGhostRecipe {
+                container_id: place.container_id,
+                display,
+            })?;
+        }
+        Ok(())
     }
 
     fn send_menu(&mut self, out: &mut Output) -> Result<(), SessionError> {
@@ -1485,6 +1606,26 @@ impl Session {
         self.config.item_blocks.get(&held.item_id).copied()
     }
 
+    fn snow_layers(&self, state: u32) -> Option<u8> {
+        if self.config.blocks.short_name(state) != Some("snow") {
+            return None;
+        }
+        self.config.blocks.property(state, "layers")?.parse().ok()
+    }
+
+    fn stacked_snow_state(&self, clicked: Option<u32>, placed: u32) -> Option<u32> {
+        if self.config.blocks.short_name(placed) != Some("snow") {
+            return None;
+        }
+        let layers = self.snow_layers(clicked?)?;
+        if !(1..=7).contains(&layers) {
+            return None;
+        }
+        self.config
+            .blocks
+            .state_by_name(&format!("minecraft:snow[layers={}]", layers + 1))
+    }
+
     fn place_block(
         &mut self,
         action: &UseItemOn,
@@ -1513,28 +1654,76 @@ impl Session {
                 sequence: action.sequence,
             });
         }
-        let (dx, dy, dz) = match action.direction {
-            0 => (0, -1, 0),
-            1 => (0, 1, 0),
-            2 => (0, 0, -1),
-            3 => (0, 0, 1),
-            4 => (-1, 0, 0),
-            5 => (1, 0, 0),
-            _ => return Ok(()),
+        let Some(face) = Direction::from_id(action.direction) else {
+            return Ok(());
         };
-        let target = BlockPos {
-            x: action.location.x + dx,
-            y: action.location.y + dy,
-            z: action.location.z + dz,
-        };
-        let free = world.block(target.x, target.y, target.z) == Some(AIR);
+        let (dx, dy, dz) = face.offset();
         let state = self.held_state(action.hand);
-        if let Some(state) = state
-            && free
-            && self.within_reach(target)
-            && !self.would_enclose_player(target, state)
+        if face == Direction::Up
+            && let Some(stacked) = state.and_then(|placed| self.stacked_snow_state(clicked, placed))
+            && self.within_reach(action.location)
         {
-            self.change_block(target, state, world, out)?;
+            self.change_block(action.location, stacked, world, out)?;
+            self.consume_held(out)?;
+            return out.send(&AcknowledgeBlockChange {
+                sequence: action.sequence,
+            });
+        }
+        // A snow layer item is the exception to one-layer snow replacement: clicking
+        // its top stacks it (`stack_snow_layer`), while a side click uses the ordinary
+        // neighbor cell (`stack_snow_layer_side`).
+        let use_clicked = state
+            .and_then(|placed| {
+                snow_layer_target_override(&self.config.blocks, face, clicked, placed)
+            })
+            .unwrap_or_else(|| {
+                clicked.is_some_and(|state| self.config.blocks.is_replaceable(state))
+            });
+        let target = if use_clicked {
+            action.location
+        } else {
+            BlockPos {
+                x: action.location.x + dx,
+                y: action.location.y + dy,
+                z: action.location.z + dz,
+            }
+        };
+        let placement = state.and_then(|state| {
+            placement::resolve(
+                &self.config.blocks,
+                world,
+                state,
+                placement::PlacementClick {
+                    clicked: action.location,
+                    target,
+                    face: action.direction,
+                    cursor: action.cursor,
+                    yaw: self.yaw,
+                },
+            )
+        });
+        let can_survive = state.is_some_and(|state| {
+            placement_supported(
+                &self.config.blocks,
+                |x, y, z| world.block(x, y, z),
+                face,
+                state,
+                target.x,
+                target.y,
+                target.z,
+            )
+        });
+        if let Some(plan) = placement
+            && can_survive
+            && self.within_reach(target)
+            && plan
+                .cells
+                .iter()
+                .all(|&(at, state)| !self.would_enclose_player(at, state))
+        {
+            for &(at, state) in &plan.cells {
+                self.change_block(at, state, world, out)?;
+            }
             self.consume_held(out)?;
         } else {
             self.resend_block(target, world, out)?;
@@ -1912,6 +2101,42 @@ mod tests {
     }
 
     #[test]
+    fn rotation_only_packets_update_the_server_side_view() {
+        let mut session = Session::new(ServerConfig::default());
+        let mut world = world();
+        join(&mut session, &mut world);
+        let out = feed(
+            &mut session,
+            &mut world,
+            &play_sb::MovePlayerRot {
+                yaw: 90.0,
+                pitch: 39.0,
+                flags: 1,
+            },
+        );
+        assert!(out.own.is_empty());
+        assert_eq!(session.yaw, 90.0);
+        assert_eq!(session.pitch, 39.0);
+        assert!(session.on_ground);
+    }
+
+    #[test]
+    fn status_only_packets_update_grounding_without_moving() {
+        let mut session = Session::new(ServerConfig::default());
+        let mut world = world();
+        join(&mut session, &mut world);
+        let position = session.position();
+        let out = feed(
+            &mut session,
+            &mut world,
+            &play_sb::MovePlayerStatusOnly { flags: 1 },
+        );
+        assert!(out.own.is_empty());
+        assert!(session.on_ground());
+        assert_eq!(session.position(), position);
+    }
+
+    #[test]
     fn broken_positions_are_ignored() {
         let mut session = Session::new(ServerConfig::default());
         let mut world = world();
@@ -2119,6 +2344,44 @@ mod tests {
     }
 
     #[test]
+    fn placing_a_door_through_the_session_places_both_halves() {
+        const DOOR_BLOCKS: &[u8] = br#"{
+            "minecraft:air": {"states": [{"id": 0, "default": true}]},
+            "minecraft:stone": {"states": [{"id": 1, "default": true}]},
+            "minecraft:oak_door": {"states": [
+                {"id": 200, "default": true, "properties": {"facing":"north","half":"lower","hinge":"left","open":"false","powered":"false"}},
+                {"id": 201, "properties": {"facing":"south","half":"lower","hinge":"left","open":"false","powered":"false"}},
+                {"id": 202, "properties": {"facing":"south","half":"upper","hinge":"left","open":"false","powered":"false"}}
+            ]}
+        }"#;
+        let blocks = BlockRegistry::from_blocks_report(DOOR_BLOCKS).unwrap();
+        let lower = blocks
+            .state_by_name(
+                "minecraft:oak_door[facing=south,half=lower,hinge=left,open=false,powered=false]",
+            )
+            .unwrap();
+        let upper = blocks
+            .state_by_name(
+                "minecraft:oak_door[facing=south,half=upper,hinge=left,open=false,powered=false]",
+            )
+            .unwrap();
+        let default_door = blocks.default_state("minecraft:oak_door").unwrap();
+        let mut config = ServerConfig {
+            blocks: Arc::new(blocks),
+            ..Default::default()
+        };
+        config.item_blocks.insert(77, default_door);
+        let mut session = Session::new(config);
+        let mut world = world();
+        join(&mut session, &mut world);
+        give(&mut session, &mut world, 38, 77);
+        feed(&mut session, &mut world, &play_sb::SetHeldSlot { slot: 2 });
+        place(&mut session, &mut world, pos(2, -61, 0), 1, 22);
+        assert_eq!(world.block(2, -60, 0), Some(lower));
+        assert_eq!(world.block(2, -59, 0), Some(upper));
+    }
+
+    #[test]
     fn edits_reach_chunks_streamed_later() {
         let mut session = Session::new(ServerConfig::default());
         let mut world = world();
@@ -2167,6 +2430,324 @@ mod tests {
                 .block_state,
             1234
         );
+    }
+
+    const EXCEPTION_BLOCKS_REPORT: &[u8] = br#"{
+        "minecraft:air": {"states": [{"id": 0, "default": true}]},
+        "minecraft:stone": {"states": [{"id": 1, "default": true}]},
+        "minecraft:grass_block": {"states": [{"id": 9, "default": true}]},
+        "minecraft:dirt": {"states": [{"id": 10, "default": true}]},
+        "minecraft:bedrock": {"states": [{"id": 85, "default": true}]},
+        "minecraft:redstone_wire": {"states": [{"id": 90, "default": true}]},
+        "minecraft:wheat": {"states": [{"id": 91, "default": true}]},
+        "minecraft:tripwire": {"states": [{"id": 92, "default": true}]},
+        "minecraft:farmland": {"states": [{"id": 93, "default": true}]}
+    }"#;
+
+    const EXCEPTION_ITEMS_REPORT: &[u8] = br#"{
+        "minecraft:redstone": {},
+        "minecraft:string": {},
+        "minecraft:wheat": {"components": {"minecraft:item_name": {"translate": "item.minecraft.wheat"}}},
+        "minecraft:wheat_seeds": {}
+    }"#;
+
+    fn with_placeable_exceptions() -> (Session, ServerWorld) {
+        let items = ItemRegistry::from_items_report(EXCEPTION_ITEMS_REPORT).unwrap();
+        let blocks = BlockRegistry::from_blocks_report(EXCEPTION_BLOCKS_REPORT).unwrap();
+        let config = ServerConfig {
+            item_blocks: registries::item_blocks(&items, &blocks),
+            items: Arc::new(items),
+            blocks: Arc::new(blocks),
+            ..Default::default()
+        };
+        let mut session = Session::new(config);
+        let mut world = world();
+        join(&mut session, &mut world);
+        (session, world)
+    }
+
+    #[test]
+    fn placing_maps_item_names_to_their_different_block_names() {
+        for (item, placed, support, name) in [
+            ("minecraft:redstone", 90, None, "redstone"),
+            ("minecraft:string", 92, None, "string"),
+            ("minecraft:wheat_seeds", 91, Some(93), "wheat seeds"),
+        ] {
+            let (mut session, mut world) = with_placeable_exceptions();
+            hold_item(&mut session, item, 1);
+            if let Some(support) = support {
+                assert!(world.set_block(2, -61, 0, support));
+            }
+            place(&mut session, &mut world, pos(2, -61, 0), 1, 1);
+            assert_eq!(
+                world.block(2, -60, 0),
+                Some(placed),
+                "{name}: the held item places its block"
+            );
+        }
+    }
+
+    #[test]
+    fn the_wheat_item_does_not_place_a_crop_on_farmland() {
+        let (mut session, mut world) = with_placeable_exceptions();
+        hold_item(&mut session, "minecraft:wheat", 3);
+        assert!(world.set_block(2, -61, 0, 93));
+        let out = place(&mut session, &mut world, pos(2, -61, 0), 1, 1);
+        assert_eq!(world.block(2, -60, 0), Some(AIR));
+        assert_eq!(session.inventory.player_slots[36].count, 3);
+        assert!(slot_updates(&out).is_empty());
+        assert!(out.broadcast.is_empty());
+    }
+
+    const SUPPORT_BLOCKS_REPORT: &[u8] = br#"{
+        "minecraft:air": {"states": [{"id": 0, "default": true}]},
+        "minecraft:stone": {"states": [{"id": 1, "default": true}]},
+        "minecraft:grass_block": {"states": [{"id": 9, "default": true}]},
+        "minecraft:oak_slab": {"states": [
+            {"id": 100, "default": true, "properties": {"type": "bottom", "waterlogged": "false"}},
+            {"id": 101, "properties": {"type": "top", "waterlogged": "false"}}
+        ]},
+        "minecraft:oak_stairs": {"states": [
+            {"id": 102, "default": true, "properties": {"facing": "north", "half": "bottom", "shape": "straight", "waterlogged": "false"}},
+            {"id": 103, "properties": {"facing": "north", "half": "top", "shape": "straight", "waterlogged": "false"}}
+        ]},
+        "minecraft:farmland": {"states": [{"id": 110, "default": true}]},
+        "minecraft:soul_sand": {"states": [{"id": 111, "default": true}]},
+        "minecraft:redstone_wire": {"states": [{"id": 120, "default": true}]},
+        "minecraft:wheat": {"states": [{"id": 121, "default": true}]},
+        "minecraft:nether_wart": {"states": [{"id": 122, "default": true}]},
+        "minecraft:torch": {"states": [{"id": 123, "default": true}]},
+        "minecraft:poppy": {"states": [{"id": 124, "default": true}]},
+        "minecraft:dandelion": {"states": [{"id": 125, "default": true}]}
+    }"#;
+
+    const SUPPORT_ITEMS_REPORT: &[u8] = br#"{
+        "minecraft:redstone": {},
+        "minecraft:wheat_seeds": {},
+        "minecraft:nether_wart": {},
+        "minecraft:torch": {"components": {"minecraft:item_name": {"translate": "block.minecraft.torch"}}},
+        "minecraft:poppy": {"components": {"minecraft:item_name": {"translate": "block.minecraft.poppy"}}},
+        "minecraft:dandelion": {"components": {"minecraft:item_name": {"translate": "block.minecraft.dandelion"}}}
+    }"#;
+
+    fn with_support_items() -> (Session, ServerWorld) {
+        let items = ItemRegistry::from_items_report(SUPPORT_ITEMS_REPORT).unwrap();
+        let blocks = BlockRegistry::from_blocks_report(SUPPORT_BLOCKS_REPORT).unwrap();
+        let config = ServerConfig {
+            game_mode: GameMode::Survival,
+            item_blocks: registries::item_blocks(&items, &blocks),
+            items: Arc::new(items),
+            blocks: Arc::new(blocks),
+            ..Default::default()
+        };
+        let mut session = Session::new(config);
+        let mut world = world();
+        join(&mut session, &mut world);
+        (session, world)
+    }
+
+    fn hold_item(session: &mut Session, name: &str, count: i32) {
+        let item_id = i32::from(session.config.items.index(name).unwrap());
+        session.inventory.player_slots[36] = Slot {
+            count,
+            item_id,
+            ..Default::default()
+        };
+    }
+
+    #[test]
+    fn invalid_support_sensitive_placements_are_rejected_without_consumption() {
+        for (item, support, name) in [
+            ("minecraft:redstone", 100, "redstone on a bottom slab"),
+            ("minecraft:redstone", 102, "redstone on bottom stairs"),
+            ("minecraft:wheat_seeds", 1, "wheat on stone"),
+            ("minecraft:nether_wart", 1, "nether wart on stone"),
+            ("minecraft:torch", 100, "a torch on a bottom slab"),
+            ("minecraft:torch", 102, "a torch on bottom stairs"),
+            ("minecraft:poppy", 1, "a poppy on stone"),
+            ("minecraft:dandelion", 1, "a dandelion on stone"),
+        ] {
+            let (mut session, mut world) = with_support_items();
+            hold_item(&mut session, item, 3);
+            assert!(world.set_block(2, -61, 0, support));
+            let out = place(&mut session, &mut world, pos(2, -61, 0), 1, 1);
+            assert_eq!(world.block(2, -60, 0), Some(AIR), "{name} is not written");
+            assert_eq!(
+                session.inventory.player_slots[36].count, 3,
+                "{name}: rejection does not consume the held item"
+            );
+            assert!(
+                slot_updates(&out).is_empty(),
+                "{name}: rejection sends no inventory decrement"
+            );
+            assert!(
+                out.broadcast.is_empty(),
+                "{name}: no block update is broadcast"
+            );
+        }
+    }
+
+    #[test]
+    fn valid_support_sensitive_placements_are_written_and_consumed() {
+        for (item, support, placed, name) in [
+            ("minecraft:redstone", 101, 120, "redstone on a top slab"),
+            (
+                "minecraft:redstone",
+                103,
+                120,
+                "redstone on upside-down stairs",
+            ),
+            ("minecraft:wheat_seeds", 110, 121, "wheat on farmland"),
+            (
+                "minecraft:nether_wart",
+                111,
+                122,
+                "nether wart on soul sand",
+            ),
+            ("minecraft:torch", 101, 123, "a torch on a top slab"),
+            ("minecraft:torch", 103, 123, "a torch on upside-down stairs"),
+            ("minecraft:poppy", 9, 124, "a poppy on grass"),
+            ("minecraft:dandelion", 9, 125, "a dandelion on grass"),
+        ] {
+            let (mut session, mut world) = with_support_items();
+            hold_item(&mut session, item, 3);
+            assert!(world.set_block(2, -61, 0, support));
+            let out = place(&mut session, &mut world, pos(2, -61, 0), 1, 1);
+            assert_eq!(world.block(2, -60, 0), Some(placed), "{name} is written");
+            assert_eq!(
+                session.inventory.player_slots[36].count, 2,
+                "{name}: a valid placement consumes one item"
+            );
+            assert!(
+                !out.broadcast.is_empty(),
+                "{name}: the block update is broadcast"
+            );
+        }
+    }
+
+    const SNOW_BLOCKS_REPORT: &[u8] = br#"{
+        "minecraft:air": {"states": [{"id": 0, "default": true}]},
+        "minecraft:grass_block": {"states": [{"id": 9, "default": true}]},
+        "minecraft:dirt": {"states": [{"id": 10, "default": true}]},
+        "minecraft:bedrock": {"states": [{"id": 85, "default": true}]},
+        "minecraft:snow": {"states": [
+            {"id": 87, "default": true, "properties": {"layers": "1"}},
+            {"id": 88, "properties": {"layers": "2"}},
+            {"id": 89, "properties": {"layers": "3"}},
+            {"id": 90, "properties": {"layers": "4"}},
+            {"id": 91, "properties": {"layers": "5"}},
+            {"id": 92, "properties": {"layers": "6"}},
+            {"id": 93, "properties": {"layers": "7"}},
+            {"id": 94, "properties": {"layers": "8"}}
+        ]},
+        "minecraft:ice": {"states": [{"id": 95, "default": true}]},
+        "minecraft:barrier": {"states": [{"id": 96, "default": true}]},
+        "minecraft:honey_block": {"states": [{"id": 97, "default": true}]},
+        "minecraft:soul_sand": {"states": [{"id": 98, "default": true}]},
+        "minecraft:mud": {"states": [{"id": 99, "default": true}]},
+        "minecraft:oak_slab": {"states": [
+            {"id": 100, "default": true, "properties": {"type": "bottom", "waterlogged": "false"}},
+            {"id": 101, "properties": {"type": "top", "waterlogged": "false"}}
+        ]},
+        "minecraft:oak_stairs": {"states": [
+            {"id": 102, "default": true, "properties": {"facing": "north", "half": "bottom", "shape": "straight", "waterlogged": "false"}},
+            {"id": 103, "properties": {"facing": "north", "half": "top", "shape": "straight", "waterlogged": "false"}}
+        ]}
+    }"#;
+
+    const SNOW_ITEMS_REPORT: &[u8] = br#"{
+        "minecraft:snow": {"components": {"minecraft:item_name": {"translate": "block.minecraft.snow"}}}
+    }"#;
+
+    fn with_snow_item() -> (Session, ServerWorld) {
+        let items = ItemRegistry::from_items_report(SNOW_ITEMS_REPORT).unwrap();
+        let blocks = BlockRegistry::from_blocks_report(SNOW_BLOCKS_REPORT).unwrap();
+        let config = ServerConfig {
+            game_mode: GameMode::Survival,
+            item_blocks: registries::item_blocks(&items, &blocks),
+            items: Arc::new(items),
+            blocks: Arc::new(blocks),
+            ..Default::default()
+        };
+        let mut session = Session::new(config);
+        let mut world = world();
+        join(&mut session, &mut world);
+        (session, world)
+    }
+
+    #[test]
+    fn snow_layers_stack_on_top_clicks() {
+        for (current, next, layers) in [(87, 88, 1), (93, 94, 7)] {
+            let (mut session, mut world) = with_snow_item();
+            hold_item(&mut session, "minecraft:snow", 3);
+            assert!(world.set_block(2, -60, 0, current));
+            let out = place(&mut session, &mut world, pos(2, -60, 0), 1, 1);
+            assert_eq!(
+                world.block(2, -60, 0),
+                Some(next),
+                "layers {layers} increment instead of resetting to one layer"
+            );
+            assert_eq!(session.inventory.player_slots[36].count, 2);
+            let update = play_cb::BlockUpdate::decode(&out.broadcast[0]).unwrap();
+            assert_eq!(update.location, pos(2, -60, 0));
+            assert_eq!(update.block_state, next as i32);
+        }
+    }
+
+    #[test]
+    fn a_side_click_with_snow_places_the_neighbor_layer() {
+        let (mut session, mut world) = with_snow_item();
+        hold_item(&mut session, "minecraft:snow", 3);
+        assert!(world.set_block(2, -60, 0, 87));
+        place(&mut session, &mut world, pos(2, -60, 0), 2, 1);
+        assert_eq!(world.block(2, -60, 0), Some(87));
+        assert_eq!(world.block(2, -60, -1), Some(87));
+        assert_eq!(session.inventory.player_slots[36].count, 2);
+    }
+
+    #[test]
+    fn unsupported_side_neighbor_snow_is_rejected_without_consumption() {
+        let (mut session, mut world) = with_snow_item();
+        hold_item(&mut session, "minecraft:snow", 3);
+        assert!(world.set_block(2, -60, 0, 87));
+        assert!(world.set_block(2, -61, -1, AIR));
+        let out = place(&mut session, &mut world, pos(2, -60, 0), 2, 1);
+        assert_eq!(world.block(2, -60, 0), Some(87));
+        assert_eq!(world.block(2, -60, -1), Some(AIR));
+        assert_eq!(session.inventory.player_slots[36].count, 3);
+        assert!(slot_updates(&out).is_empty());
+        assert!(out.broadcast.is_empty());
+    }
+
+    #[test]
+    fn snow_support_uses_the_pinned_wiki_exceptions() {
+        for (support, accepted, name) in [
+            (95, false, "ice"),
+            (96, false, "barrier"),
+            (97, true, "honey"),
+            (98, true, "soul sand"),
+            (99, true, "mud"),
+            (100, false, "a bottom slab"),
+            (101, true, "a top slab"),
+            (102, false, "bottom stairs"),
+            (103, true, "upside-down stairs"),
+        ] {
+            let (mut session, mut world) = with_snow_item();
+            hold_item(&mut session, "minecraft:snow", 3);
+            assert!(world.set_block(2, -60, 0, 87));
+            assert!(world.set_block(2, -61, -1, support));
+            place(&mut session, &mut world, pos(2, -60, 0), 2, 1);
+            assert_eq!(
+                world.block(2, -60, -1),
+                if accepted { Some(87) } else { Some(AIR) },
+                "{name}: unexpected neighbor snow result"
+            );
+            assert_eq!(
+                session.inventory.player_slots[36].count,
+                if accepted { 2 } else { 3 },
+                "{name}: consumption does not match placement"
+            );
+        }
     }
 
     fn survival() -> (Session, ServerWorld, Output) {
@@ -2456,11 +3037,18 @@ mod tests {
         "minecraft:grass_block": {"states": [{"id": 9, "default": true}]},
         "minecraft:dirt": {"states": [{"id": 10, "default": true}]},
         "minecraft:bedrock": {"states": [{"id": 85, "default": true}]},
-        "minecraft:short_grass": {"states": [{"id": 86, "default": true}]}
+        "minecraft:short_grass": {"states": [{"id": 86, "default": true}]},
+        "minecraft:snow": {"states": [
+            {"id": 87, "default": true, "properties": {"layers": "1"}},
+            {"id": 88, "properties": {"layers": "2"}}
+        ]}
     }"#;
 
-    const TEST_ITEMS_REPORT: &[u8] =
-        br#"{"minecraft:dirt": {}, "minecraft:grass_block": {}, "minecraft:stone": {}}"#;
+    const TEST_ITEMS_REPORT: &[u8] = br#"{
+        "minecraft:dirt": {"components": {"minecraft:item_name": {"translate": "block.minecraft.dirt"}}},
+        "minecraft:grass_block": {"components": {"minecraft:item_name": {"translate": "block.minecraft.grass_block"}}},
+        "minecraft:stone": {"components": {"minecraft:item_name": {"translate": "block.minecraft.stone"}}}
+    }"#;
 
     fn survival_with_items() -> (Session, ServerWorld, Output) {
         let items = ItemRegistry::from_items_report(TEST_ITEMS_REPORT).unwrap();
@@ -2476,6 +3064,37 @@ mod tests {
         let mut world = world();
         let out = join(&mut session, &mut world);
         (session, world, out)
+    }
+
+    #[test]
+    fn placing_replaces_a_clicked_replaceable_cell() {
+        for (cover, name) in [(86, "short grass"), (87, "one-layer snow")] {
+            let (mut session, mut world, _) = survival_with_items();
+            assert!(world.set_block(2, -60, 0, cover));
+            let out = place(&mut session, &mut world, pos(2, -60, 0), 2, 1);
+            assert_eq!(
+                world.block(2, -60, 0),
+                Some(10),
+                "{name}: the held dirt replaces the clicked cell"
+            );
+            assert_eq!(
+                world.block(2, -60, -1),
+                Some(AIR),
+                "{name}: the face neighbor stays empty"
+            );
+            let update = play_cb::BlockUpdate::decode(&out.broadcast[0]).unwrap();
+            assert_eq!(update.location, pos(2, -60, 0));
+            assert_eq!(update.block_state, 10);
+        }
+    }
+
+    #[test]
+    fn placing_beside_a_non_replaceable_snow_layer_still_uses_the_face_neighbor() {
+        let (mut session, mut world, _) = survival_with_items();
+        assert!(world.set_block(2, -60, 0, 88));
+        place(&mut session, &mut world, pos(2, -60, 0), 2, 1);
+        assert_eq!(world.block(2, -60, 0), Some(88));
+        assert_eq!(world.block(2, -60, -1), Some(10));
     }
 
     fn inventory_content(out: &Output) -> ContainerSetContent {
@@ -3222,6 +3841,121 @@ mod tests {
     }
 
     #[test]
+    fn joining_sends_the_recipe_book_and_the_empty_settings() {
+        let items = ItemRegistry::from_items_report(CRAFT_ITEMS).unwrap();
+        let files: Vec<Vec<u8>> = CRAFT_RECIPES
+            .iter()
+            .map(|r| r.as_bytes().to_vec())
+            .collect();
+        let config = ServerConfig {
+            items: Arc::new(items.clone()),
+            recipes: Arc::new(RecipeBook::load(&items, &files, &mut |_| None)),
+            ..Default::default()
+        };
+        let mut session = Session::new(config);
+        let mut world = world();
+        let out = join(&mut session, &mut world);
+        let ids = ids(&out);
+        assert!(ids.contains(&RecipeBookSettings::ID));
+        let add = out
+            .own
+            .iter()
+            .find(|p| packet_id(p).unwrap() == RecipeBookAdd::ID)
+            .map(|p| RecipeBookAdd::decode(p).unwrap())
+            .unwrap();
+        assert!(add.replace);
+        assert_eq!(add.entries.len(), CRAFT_RECIPES.len());
+        assert!(
+            !join_without_recipes().contains(&RecipeBookAdd::ID),
+            "no recipes, no book"
+        );
+    }
+
+    fn join_without_recipes() -> Vec<i32> {
+        let mut session = Session::new(ServerConfig::default());
+        let mut world = world();
+        ids(&join(&mut session, &mut world))
+    }
+
+    #[test]
+    fn a_place_recipe_packet_fills_the_grid_and_the_server_answers_with_the_slots() {
+        let (mut session, mut world) = crafting_session();
+        let planks = item(&session, "minecraft:oak_planks");
+        let sticks = item(&session, "minecraft:stick");
+        session.inventory.player_slots[36] = stack(planks, 4);
+        let out = feed(
+            &mut session,
+            &mut world,
+            &play_sb::PlaceRecipe {
+                container_id: 0,
+                recipe: 2,
+                make_all: false,
+            },
+        );
+        let updates = slot_updates(&out);
+        let result = updates.iter().find(|u| u.slot == 0).unwrap();
+        assert_eq!(result.item, stack(sticks, 4));
+        assert!(updates.iter().any(|u| u.slot == 36));
+        assert_eq!(session.inventory().player_slots[1], stack(planks, 1));
+        assert!(!ids(&out).contains(&PlaceGhostRecipe::ID));
+
+        let out = feed(
+            &mut session,
+            &mut world,
+            &play_sb::PlaceRecipe {
+                container_id: 0,
+                recipe: 0,
+                make_all: false,
+            },
+        );
+        assert!(
+            ids(&out).contains(&PlaceGhostRecipe::ID),
+            "the log recipe needs a log the player lacks"
+        );
+        let other = feed(
+            &mut session,
+            &mut world,
+            &play_sb::PlaceRecipe {
+                container_id: 9,
+                recipe: 2,
+                make_all: false,
+            },
+        );
+        assert!(other.own.is_empty(), "another container is ignored");
+    }
+
+    #[test]
+    fn the_book_settings_are_kept_per_book() {
+        let (mut session, mut world) = crafting_session();
+        feed(
+            &mut session,
+            &mut world,
+            &ChangeRecipeBookSettings {
+                book: 0,
+                open: true,
+                filtering: true,
+            },
+        );
+        feed(
+            &mut session,
+            &mut world,
+            &ChangeRecipeBookSettings {
+                book: 9,
+                open: true,
+                filtering: true,
+            },
+        );
+        assert_eq!(
+            session.book[0],
+            BookSetting {
+                open: true,
+                filtering: true
+            }
+        );
+        assert_eq!(session.book[1], BookSetting::default());
+    }
+
+    #[test]
     fn using_a_crafting_table_opens_the_three_by_three_menu() {
         let (mut session, mut world) = crafting_session();
         let planks = item(&session, "minecraft:oak_planks");
@@ -3505,4 +4239,6 @@ mod tests {
         assert!(dropped.contains(&5) && dropped.contains(&7), "{dropped:?}");
         assert!(config.chests.lock().unwrap().is_empty());
     }
+
+    mod oracle_crafting;
 }

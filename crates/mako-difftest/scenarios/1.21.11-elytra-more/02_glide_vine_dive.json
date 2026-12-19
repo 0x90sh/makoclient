@@ -1,0 +1,74 @@
+{
+ "start": {
+  "x": 0.5,
+  "y": 80.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 60.0
+ },
+ "elytra": true,
+ "flight": true,
+ "fall": true,
+ "settle": 2,
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    150
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    0,
+    50,
+    -1
+   ],
+   "to": [
+    0,
+    90,
+    -1
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    0,
+    50,
+    0
+   ],
+   "to": [
+    0,
+    90,
+    0
+   ],
+   "state": "minecraft:vine[north=true]"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 5,
+   "keys": ""
+  },
+  {
+   "ticks": 1,
+   "keys": "J"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "pitch": 60.0
+  },
+  {
+   "ticks": 20,
+   "keys": ""
+  }
+ ],
+ "name": "glide_vine_dive"
+}

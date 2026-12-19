@@ -1,0 +1,143 @@
+{
+ "name": "snow_descend",
+ "start": {
+  "x": 0.5,
+  "y": 4,
+  "z": 0.5,
+  "yaw": 0,
+  "pitch": 0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -6
+   ],
+   "to": [
+    8,
+    3,
+    60
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -2,
+    4,
+    5
+   ],
+   "to": [
+    2,
+    4,
+    5
+   ],
+   "state": "minecraft:snow[layers=8]"
+  },
+  {
+   "from": [
+    -2,
+    4,
+    6
+   ],
+   "to": [
+    2,
+    4,
+    6
+   ],
+   "state": "minecraft:snow[layers=7]"
+  },
+  {
+   "from": [
+    -2,
+    4,
+    7
+   ],
+   "to": [
+    2,
+    4,
+    7
+   ],
+   "state": "minecraft:snow[layers=6]"
+  },
+  {
+   "from": [
+    -2,
+    4,
+    8
+   ],
+   "to": [
+    2,
+    4,
+    8
+   ],
+   "state": "minecraft:snow[layers=5]"
+  },
+  {
+   "from": [
+    -2,
+    4,
+    9
+   ],
+   "to": [
+    2,
+    4,
+    9
+   ],
+   "state": "minecraft:snow[layers=4]"
+  },
+  {
+   "from": [
+    -2,
+    4,
+    10
+   ],
+   "to": [
+    2,
+    4,
+    10
+   ],
+   "state": "minecraft:snow[layers=3]"
+  },
+  {
+   "from": [
+    -2,
+    4,
+    11
+   ],
+   "to": [
+    2,
+    4,
+    11
+   ],
+   "state": "minecraft:snow[layers=2]"
+  },
+  {
+   "from": [
+    -2,
+    4,
+    12
+   ],
+   "to": [
+    2,
+    4,
+    12
+   ],
+   "state": "minecraft:snow[layers=1]"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 10,
+   "keys": ""
+  },
+  {
+   "ticks": 50,
+   "keys": "WR"
+  },
+  {
+   "ticks": 10,
+   "keys": ""
+  }
+ ]
+}

@@ -1,0 +1,75 @@
+{
+ "name": "slime_bounce",
+ "start": {
+  "x": 0.5,
+  "y": 14.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    60
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -3,
+    13,
+    -3
+   ],
+   "to": [
+    3,
+    13,
+    4
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -3,
+    3,
+    5
+   ],
+   "to": [
+    3,
+    3,
+    25
+   ],
+   "state": "minecraft:slime_block"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 10,
+   "keys": ""
+  },
+  {
+   "ticks": 40,
+   "keys": "W"
+  },
+  {
+   "ticks": 100,
+   "keys": ""
+  },
+  {
+   "ticks": 40,
+   "keys": "N"
+  },
+  {
+   "ticks": 20,
+   "keys": ""
+  }
+ ],
+ "fall": true,
+ "combat": true
+}

@@ -4,7 +4,10 @@ use glam::{Mat3, Mat4, Vec3};
 use mako_assets::MobTexture;
 use mako_world::{Entity, EntityKind};
 
-use crate::entities::{EntityMesh, Layer, MOB_TOP};
+use crate::ARMOUR_SLOTS;
+use crate::entities::{
+    Armour, EntityMesh, HEAD_ITEM_LIFT, HeadItem, Layer, MOB_TOP, head_item_lifted,
+};
 use crate::mob_parts::*;
 use crate::player_model::{
     InventoryLook, Joint, PIXEL, PartKind, SkinBox, death_tilt, display_matrix, hand_from_arm,
@@ -184,6 +187,13 @@ pub struct MobInstance {
     pub swell: f32,
     pub shake: f32,
     pub rear: f32,
+    pub flap: f32,
+    pub graze: f32,
+    pub slam: f32,
+    pub hop: f32,
+    pub rose: f32,
+    pub beg: f32,
+    pub flip: f32,
     pub light: [f32; 3],
 }
 
@@ -207,6 +217,13 @@ impl MobInstance {
             swell: 0.0,
             shake: 0.0,
             rear: 0.0,
+            flap: 0.0,
+            graze: 0.0,
+            slam: 0.0,
+            hop: 0.0,
+            rose: 0.0,
+            beg: 0.0,
+            flip: 0.0,
             light: [1.0; 3],
         }
     }
@@ -484,6 +501,87 @@ pub fn holds_items(kind: MobKind) -> bool {
     )
 }
 
+pub fn wears_head_items(kind: MobKind) -> bool {
+    kind == MobKind::Snowman || holds_items(kind)
+}
+
+const ARMOUR_HURT_TINT: f32 = 0.3;
+const MUSHROOMS: [(usize, [f32; 3], f32, f32); 3] = [
+    (QUAD_BODY, [3.5, -1.0, 2.0], 42.0, 0.0),
+    (QUAD_BODY, [-3.5, -1.0, 2.0], 0.0, 0.0),
+    (QUAD_HEAD, [0.0, -4.0, 0.0], 0.0, -12.0),
+];
+const SNOWMAN_PUMPKIN_LIFT: f32 = 0.34;
+
+fn crown_lift(kind: MobKind) -> f32 {
+    if kind == MobKind::Snowman {
+        SNOWMAN_PUMPKIN_LIFT
+    } else {
+        HEAD_ITEM_LIFT
+    }
+}
+
+const SQUID_SPEED: f32 = 0.15;
+const TENTACLE_MAX: f32 = PI / 4.0;
+
+pub fn tentacle_pitch(age: f32, on_land: bool) -> f32 {
+    if on_land {
+        return age.sin().abs() * TENTACLE_MAX;
+    }
+    let phase = (age * SQUID_SPEED).rem_euclid(TAU);
+    if phase < PI {
+        ((phase / PI) * (phase / PI) * PI).sin() * TENTACLE_MAX
+    } else {
+        0.0
+    }
+}
+
+const WITCH_NOSE_Y: f32 = -2.0;
+const WITCH_HAND: Vec3 = Vec3::new(-0.0625, 0.53125, 0.21875);
+const ROSE_HAND: [f32; 3] = [-11.0, 27.0, -5.0];
+const ROSE_SCALE: f32 = 0.6;
+
+pub const HOP_TICKS: i32 = 10;
+pub const ROSE_TICKS: i32 = 400;
+const BEG_ROLL: f32 = 0.15 * PI;
+const ROSE_ARM: f32 = -0.8;
+const ROSE_WOBBLE: f32 = 0.025;
+
+pub const SLAM_TICKS: i32 = 10;
+const SLAM_REST: f32 = -0.5;
+const SLAM_SWING: f32 = 3.0;
+
+pub fn slam_pitch(remaining: f32) -> Option<f32> {
+    if remaining <= 0.0 {
+        return None;
+    }
+    let progress = (SLAM_TICKS as f32 - remaining) / SLAM_TICKS as f32;
+    Some(SLAM_REST - SLAM_SWING * (progress * PI).sin())
+}
+
+pub const GRAZE_TICKS: i32 = 40;
+const GRAZE_DROP: f32 = 9.0;
+const GRAZE_RAMP: f32 = 4.0;
+const GRAZE_PITCH: f32 = PI / 5.0;
+const GRAZE_WOBBLE: f32 = 0.219_911_5;
+const GRAZE_WOBBLE_RATE: f32 = 28.7 / 32.0;
+
+pub fn graze_pose(remaining: f32) -> Option<(f32, f32)> {
+    if remaining <= 0.0 {
+        return None;
+    }
+    let elapsed = GRAZE_TICKS as f32 - remaining;
+    let down = (elapsed / GRAZE_RAMP)
+        .min(remaining / GRAZE_RAMP)
+        .clamp(0.0, 1.0);
+    let wobble = if elapsed > GRAZE_RAMP && remaining > GRAZE_RAMP {
+        ((elapsed - GRAZE_RAMP) * GRAZE_WOBBLE_RATE).sin() * GRAZE_WOBBLE
+    } else {
+        0.0
+    };
+    Some((down * GRAZE_DROP, GRAZE_PITCH + wobble))
+}
+
 fn triangle(p: f32, q: f32) -> f32 {
     ((p % q - q * 0.5).abs() - q * 0.25) / (q * 0.25)
 }
@@ -531,9 +629,14 @@ fn animate(rig: &mut Rig, p: &MobInstance) {
         MobKind::Sheep => {
             rig.look(QUAD_HEAD, p);
             quad_legs(rig, QUAD_LEGS, p);
+            if let Some((drop, pitch)) = graze_pose(p.graze) {
+                rig.pivot(QUAD_HEAD).y += drop;
+                rig.angles(QUAD_HEAD).x = pitch;
+            }
             for i in 6..12 {
                 rig.joints[i].angles = rig.joints[i - 6].angles;
             }
+            rig.pivot(6).y = rig.pivot(QUAD_HEAD).y;
         }
         MobKind::Chicken => {
             for i in 0..3 {
@@ -541,13 +644,8 @@ fn animate(rig: &mut Rig, p: &MobInstance) {
             }
             rig.angles(4).x = s.cos() * 1.4 * a;
             rig.angles(5).x = (s + PI).cos() * 1.4 * a;
-            let flap = if p.on_ground {
-                0.0
-            } else {
-                ((p.age * 0.9).sin() + 1.0) * 1.0
-            };
-            rig.angles(6).z = flap;
-            rig.angles(7).z = -flap;
+            rig.angles(6).z = p.flap;
+            rig.angles(7).z = -p.flap;
         }
         MobKind::Villager | MobKind::Witch => {
             rig.look(VILLAGER_HEAD, p);
@@ -562,11 +660,19 @@ fn animate(rig: &mut Rig, p: &MobInstance) {
             rig.angles(GOLEM_RIGHT_LEG).x = 1.5 * t * a;
             rig.angles(GOLEM_RIGHT_ARM).x = (-0.2 + 1.5 * t) * a;
             rig.angles(GOLEM_LEFT_ARM).x = (-0.2 - 1.5 * t) * a;
+            if p.rose > 0.0 {
+                rig.angles(GOLEM_RIGHT_ARM).x = ROSE_ARM + (p.age * 0.1).sin() * ROSE_WOBBLE;
+                rig.angles(GOLEM_LEFT_ARM).x = 0.0;
+            }
+            if let Some(pitch) = slam_pitch(p.slam) {
+                rig.angles(GOLEM_RIGHT_ARM).x = pitch;
+                rig.angles(GOLEM_LEFT_ARM).x = pitch;
+            }
         }
         MobKind::Squid => {
-            let sway = (p.age * 0.3).sin() * 0.25 + 0.45;
+            let pitch = tentacle_pitch(p.age, p.on_ground);
             for i in 1..9 {
-                rig.angles(i).x = sway + (p.age * 0.25 + i as f32).sin() * 0.08;
+                rig.angles(i).x = pitch;
                 rig.angles(i).y = (i - 1) as f32 * -TAU / 8.0 + std::f32::consts::FRAC_PI_2;
             }
         }
@@ -749,6 +855,9 @@ fn animate_wolf(rig: &mut Rig, p: &MobInstance) {
         *rig.pivot(WOLF_LEGS + 3) = Vec3::new(0.5, 21.0, -4.0);
         rig.angles(WOLF_LEGS + 3).x = 5.811_946;
     }
+    let tilt = p.beg * BEG_ROLL;
+    rig.angles(WOLF_HEAD).z += tilt;
+    rig.angles(WOLF_MANE).z += tilt;
     if p.shake > 0.0 {
         let w = (p.shake * 60.0).sin() * 0.25 * (1.0 - p.shake);
         for i in [WOLF_BODY, WOLF_MANE, WOLF_HEAD, WOLF_TAIL] {
@@ -811,21 +920,32 @@ fn animate_blaze(rig: &mut Rig, p: &MobInstance) {
 }
 
 fn animate_rabbit(rig: &mut Rig, p: &MobInstance) {
-    let hop = (p.limb_swing * 0.8).sin() * p.limb_amount.min(1.0);
     for i in [0usize, 2, 3, 4] {
         let base = rig.joints[i].angles;
         rig.joints[i].angles = Vec3::new(
-            base.x + p.head_pitch.to_radians() + hop * 0.3,
+            base.x + p.head_pitch.to_radians(),
             base.y + p.head_yaw.to_radians(),
             base.z,
         );
     }
-    rig.angles(8).x = hop * 1.2;
-    rig.angles(9).x = hop * 1.2;
-    rig.angles(10).x = hop * 1.2;
-    rig.angles(11).x = hop * 1.2;
-    rig.angles(6).x = -0.174_532_9 - hop * 0.8;
-    rig.angles(7).x = -0.174_532_9 - hop * 0.8;
+    let hop = hop_curve(p.hop);
+    for i in [1usize, 5, 8, 9, 10, 11] {
+        rig.angles(i).x += hop * RABBIT_HAUNCH_SWING;
+    }
+    for i in [6usize, 7] {
+        rig.angles(i).x -= hop * RABBIT_FOOT_SWING;
+    }
+}
+
+const RABBIT_HAUNCH_SWING: f32 = 50.0 * PI / 180.0;
+const RABBIT_FOOT_SWING: f32 = 40.0 * PI / 180.0;
+
+pub fn hop_curve(remaining: f32) -> f32 {
+    if remaining <= 0.0 {
+        return 0.0;
+    }
+    let progress = (HOP_TICKS as f32 - remaining) / HOP_TICKS as f32;
+    (progress * PI).sin()
 }
 
 pub(crate) fn cube_box(cube: &Cube) -> SkinBox {
@@ -874,6 +994,9 @@ fn root_matrix(p: &MobInstance, scale: f32) -> Mat4 {
         m *= Mat4::from_rotation_y((180.0 - p.body_yaw).to_radians());
     }
     m *= death_tilt(p.death);
+    if p.flip > 0.0 {
+        m *= Mat4::from_translation(Vec3::new(0.0, p.flip, 0.0)) * Mat4::from_rotation_z(PI);
+    }
     let swell = if p.kind == MobKind::Creeper {
         creeper_swell(p.swell)
     } else {
@@ -1021,6 +1144,10 @@ impl EntityMesh {
     }
 
     pub fn mob_held(&mut self, p: &MobInstance, held: &crate::entities::HeldItem<'_>) {
+        if p.kind == MobKind::Witch {
+            self.witch_held(p, held);
+            return;
+        }
         if !holds_items(p.kind) {
             return;
         }
@@ -1036,6 +1163,103 @@ impl EntityMesh {
         let arm = root * rig.joints[BIPED_RIGHT_ARM].matrix();
         let m = hand_from_arm(arm) * display_matrix(&held.model.third_person);
         self.held_lit(m, held, p.light, 0.0);
+    }
+
+    fn witch_held(&mut self, p: &MobInstance, held: &crate::entities::HeldItem<'_>) {
+        let spec = spec_for(p.kind, &p.look);
+        let mut rig = Rig::new(spec.parts);
+        animate(&mut rig, p);
+        let root = root_matrix(p, spec.scale);
+        let nose = root
+            * rig.joints[VILLAGER_HEAD].matrix()
+            * Mat4::from_translation(Vec3::new(0.0, WITCH_NOSE_Y, 0.0) * PIXEL);
+        let m =
+            nose * Mat4::from_translation(WITCH_HAND) * display_matrix(&held.model.third_person);
+        self.held_lit(m, held, p.light, 0.0);
+    }
+
+    pub fn mob_rose(&mut self, p: &MobInstance, rose: &crate::entities::HeldItem<'_>) {
+        if p.kind != MobKind::IronGolem || p.rose <= 0.0 {
+            return;
+        }
+        let spec = spec_for(p.kind, &p.look);
+        let mut rig = Rig::new(spec.parts);
+        animate(&mut rig, p);
+        let arm = root_matrix(p, spec.scale) * rig.joints[GOLEM_RIGHT_ARM].matrix();
+        let m = arm
+            * Mat4::from_translation(Vec3::from(ROSE_HAND) * PIXEL)
+            * Mat4::from_scale(Vec3::new(ROSE_SCALE, -ROSE_SCALE, ROSE_SCALE))
+            * Mat4::from_translation(Vec3::new(-0.5, 0.0, -0.5));
+        self.held_lit(m, rose, p.light, 0.0);
+    }
+
+    pub fn mob_mushrooms(&mut self, p: &MobInstance, mushroom: &crate::entities::HeldItem<'_>) {
+        if p.kind != MobKind::Mooshroom || p.look.baby {
+            return;
+        }
+        let spec = spec_for(p.kind, &p.look);
+        let mut rig = Rig::new(spec.parts);
+        animate(&mut rig, p);
+        let root = root_matrix(p, spec.scale);
+        let head = rig.joints[QUAD_HEAD].matrix();
+        for (joint, at, turn, tilt) in MUSHROOMS {
+            let base = if joint == QUAD_HEAD {
+                root * head
+            } else {
+                root
+            };
+            let m = base
+                * Mat4::from_translation(Vec3::from(at) * PIXEL)
+                * Mat4::from_rotation_y(turn.to_radians())
+                * Mat4::from_rotation_x(tilt.to_radians())
+                * Mat4::from_scale(Vec3::new(1.0, -1.0, 1.0))
+                * Mat4::from_translation(Vec3::new(-0.5, 0.0, -0.5));
+            self.held_lit(m, mushroom, p.light, 0.0);
+        }
+    }
+
+    pub fn mob_armour(&mut self, p: &MobInstance, armour: &[Option<Armour>; ARMOUR_SLOTS]) {
+        if !holds_items(p.kind) {
+            return;
+        }
+        let spec = spec_for(p.kind, &p.look);
+        let mut rig = Rig::new(spec.parts);
+        animate(&mut rig, p);
+        let mut root = root_matrix(p, spec.scale);
+        if p.look.baby
+            && let Some((_, body)) = baby_matrices(spec.baby)
+        {
+            root *= body;
+        }
+        let before = std::mem::replace(&mut self.lamp, p.light);
+        self.armour_set(
+            armour,
+            |part| rig.joints[part as usize].matrix(),
+            root,
+            Mat3::IDENTITY,
+            if p.hurt { ARMOUR_HURT_TINT } else { 0.0 },
+        );
+        self.lamp = before;
+    }
+
+    pub fn mob_crown(&mut self, p: &MobInstance, crown: &HeadItem<'_>) {
+        let head = match p.kind {
+            MobKind::Snowman => SNOWMAN_HEAD,
+            kind if holds_items(kind) => BIPED_HEAD,
+            _ => return,
+        };
+        let spec = spec_for(p.kind, &p.look);
+        let mut rig = Rig::new(spec.parts);
+        animate(&mut rig, p);
+        let mut root = root_matrix(p, spec.scale);
+        if p.look.baby
+            && let Some((_, body)) = baby_matrices(spec.baby)
+        {
+            root *= body;
+        }
+        let m =
+            root * rig.joints[head].matrix() * head_item_lifted(crown.skull, crown_lift(p.kind));
+        self.held_lit(m, &crown.held, p.light, 0.0);
     }
 
     pub fn mob(&mut self, p: &MobInstance) {
@@ -1217,11 +1441,62 @@ impl EntityMesh {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_rabbit_hop_peaks_mid_way_and_a_squid_tentacle_curls_only_in_the_first_half_cycle() {
+        assert_eq!(super::hop_curve(0.0), 0.0);
+        assert!((super::hop_curve(5.0) - 1.0).abs() < 1e-6);
+        assert!(super::hop_curve(10.0).abs() < 1e-6);
+        assert_eq!(super::tentacle_pitch(0.0, false), 0.0);
+        let half = PI / super::SQUID_SPEED;
+        assert_eq!(super::tentacle_pitch(half * 1.5, false), 0.0);
+        let max = (0..40)
+            .map(|i| super::tentacle_pitch(i as f32 * half / 40.0, false))
+            .fold(0.0, f32::max);
+        assert!((max - PI / 4.0).abs() < 0.05, "{max}");
+        assert!((super::tentacle_pitch(PI / 2.0, true) - PI / 4.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn a_golem_slam_swings_both_arms_from_minus_half_to_minus_three_and_a_half_radians() {
+        assert_eq!(super::slam_pitch(0.0), None);
+        assert!((super::slam_pitch(9.99).unwrap() + 0.5).abs() < 0.1);
+        assert!((super::slam_pitch(5.0).unwrap() + 3.5).abs() < 1e-5);
+    }
+
+    #[test]
+    fn a_grazing_sheep_lowers_its_head_by_nine_units_over_four_ticks() {
+        assert_eq!(super::graze_pose(0.0), None);
+        let (drop, pitch) = super::graze_pose(40.0).unwrap();
+        assert_eq!(drop, 0.0);
+        assert!((pitch - PI / 5.0).abs() < 1e-5);
+        assert!((super::graze_pose(38.0).unwrap().0 - 4.5).abs() < 1e-5);
+        assert_eq!(super::graze_pose(20.0).unwrap().0, 9.0);
+        assert!((super::graze_pose(2.0).unwrap().0 - 4.5).abs() < 1e-5);
+        let (_, nibble) = super::graze_pose(20.0).unwrap();
+        assert!((nibble - PI / 5.0).abs() <= 0.2199 + 1e-4);
+    }
+
     use super::*;
     use mako_world::FixedPos;
 
     fn instance(kind: MobKind) -> MobInstance {
         MobInstance::new(kind, MobLook::default(), Vec3::new(1.0, 64.0, 2.0))
+    }
+
+    #[test]
+    fn snow_golems_and_armed_biped_mobs_wear_head_items_at_their_own_height() {
+        assert!(wears_head_items(MobKind::Snowman));
+        assert!(wears_head_items(MobKind::Zombie));
+        assert!(wears_head_items(MobKind::Skeleton));
+        assert!(!wears_head_items(MobKind::Creeper));
+        assert_eq!(crown_lift(MobKind::Snowman), 0.34);
+        assert_eq!(crown_lift(MobKind::Zombie), 0.25);
+        let top = |lift| {
+            head_item_lifted(false, lift)
+                .transform_point3(Vec3::splat(0.5))
+                .y
+        };
+        assert!((top(0.34) - top(0.25) + 0.09).abs() < 1e-5);
     }
 
     #[test]

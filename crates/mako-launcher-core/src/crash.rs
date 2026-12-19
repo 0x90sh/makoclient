@@ -71,14 +71,9 @@ fn opener(target: &OsStr) -> Command {
     command
 }
 
-pub fn open_report(path: &Path) -> io::Result<()> {
-    if !path.is_absolute() || !path.is_file() {
-        return Err(io::Error::new(
-            io::ErrorKind::NotFound,
-            "The crash report file does not exist.",
-        ));
-    }
-    let mut child = opener(path.as_os_str())
+/// Opens a file, folder or fixed web address with the system's default program.
+pub(crate) fn spawn_opener(target: &OsStr) -> io::Result<()> {
+    let mut child = opener(target)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -87,6 +82,27 @@ pub fn open_report(path: &Path) -> io::Result<()> {
         let _ = child.wait();
     });
     Ok(())
+}
+
+pub fn open_report(path: &Path) -> io::Result<()> {
+    if !path.is_absolute() || !path.is_file() {
+        return Err(io::Error::new(
+            io::ErrorKind::NotFound,
+            "The crash report file does not exist.",
+        ));
+    }
+    spawn_opener(path.as_os_str())
+}
+
+/// Opens a folder in the system's file manager.
+pub fn open_folder(path: &Path) -> io::Result<()> {
+    if !path.is_absolute() || !path.is_dir() {
+        return Err(io::Error::new(
+            io::ErrorKind::NotFound,
+            "The folder does not exist.",
+        ));
+    }
+    spawn_opener(path.as_os_str())
 }
 
 #[cfg(test)]
@@ -129,5 +145,7 @@ mod tests {
         assert!(open_report(Path::new("relative.txt")).is_err());
         let dir = tempfile::tempdir().unwrap();
         assert!(open_report(&dir.path().join("none.txt")).is_err());
+        assert!(open_folder(Path::new("relative")).is_err());
+        assert!(open_folder(&dir.path().join("none")).is_err());
     }
 }

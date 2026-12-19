@@ -1,0 +1,27 @@
+# Sprint-jump into a honey block wall and slide down it, then jump again from the wall. Own arena at z 390 to 414.
+chat /effect clear Bot
+3
+chat /clear Bot
+3
+chat /forceload add 395 386 435 418
+5
+chat /fill 396 66 390 434 66 414 stone
+3
+chat /fill 396 67 390 434 80 414 air
+3
+chat /fill 410 67 398 410 75 406 honey_block
+3
+chat /tp Bot 402.5 67 402.5 -90 0
+30
+20 forward
+20 forward sprint jump
+60 forward
+20
+30 forward jump
+40
+chat /tp Bot 200.5 67 0.5 -90 0
+10
+chat /fill 396 66 390 434 80 414 air
+10
+chat /forceload remove 395 386 435 418
+3

@@ -77,12 +77,14 @@ impl Category {
 #[derive(Debug)]
 pub struct Volumes {
     values: [AtomicU32; 9],
+    music_gain: AtomicU32,
 }
 
 impl Default for Volumes {
     fn default() -> Self {
         Self {
             values: std::array::from_fn(|_| AtomicU32::new(1.0f32.to_bits())),
+            music_gain: AtomicU32::new(1.0f32.to_bits()),
         }
     }
 }
@@ -99,6 +101,20 @@ impl Volumes {
             1.0
         };
         self.values[category.index()].store(volume.to_bits(), Ordering::Relaxed);
+    }
+
+    /// The fade multiplier of the music category, on top of its slider.
+    pub fn music_gain(&self) -> f32 {
+        f32::from_bits(self.music_gain.load(Ordering::Relaxed))
+    }
+
+    pub fn set_music_gain(&self, gain: f32) {
+        let gain = if gain.is_finite() {
+            gain.clamp(0.0, 1.0)
+        } else {
+            1.0
+        };
+        self.music_gain.store(gain.to_bits(), Ordering::Relaxed);
     }
 
     pub fn snapshot(&self) -> [f32; 9] {
@@ -130,5 +146,10 @@ mod tests {
         assert_eq!(volumes.get(Category::Block), 1.0);
         volumes.set(Category::Music, 0.25);
         assert_eq!(volumes.snapshot()[1], 0.25);
+        assert_eq!(volumes.music_gain(), 1.0);
+        volumes.set_music_gain(0.5);
+        assert_eq!(volumes.music_gain(), 0.5);
+        volumes.set_music_gain(7.0);
+        assert_eq!(volumes.music_gain(), 1.0);
     }
 }

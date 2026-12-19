@@ -31,6 +31,10 @@ struct Dig {
     pos: BlockPos,
     face: Direction,
     progress: f32,
+    /// Looking away from the block suspends digging without an abort packet. It does not
+    /// resume, even when the same block is targeted again, until the attack key is released
+    /// (`retarget_air_abort` and `suspend_resume_same` oracle traces).
+    suspended: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -40,6 +44,8 @@ pub struct Interactor {
     destroy_delay: u8,
     selected_slot: i16,
     cooldown: AttackCooldown,
+    /// Attacks and misses so far; the first-person hand restarts its charge on each.
+    attacks: u32,
 }
 
 impl Default for Interactor {
@@ -50,12 +56,19 @@ impl Default for Interactor {
 
 impl Interactor {
     pub fn new() -> Self {
+        Self::with_sequence(0)
+    }
+
+    /// Starts with the interaction-sequence counter carried over from earlier scenarios in
+    /// the same oracle recording. New game sessions use [`Interactor::new`] instead.
+    pub fn with_sequence(sequence: i32) -> Self {
         Self {
-            sequence: 0,
+            sequence,
             digging: None,
             destroy_delay: 0,
             selected_slot: 0,
             cooldown: AttackCooldown::default(),
+            attacks: 0,
         }
     }
 
@@ -74,6 +87,11 @@ impl Interactor {
     /// held item's attack speed one tick after a slot change.
     pub fn set_attack_speed(&mut self, attack_speed: f64) {
         self.cooldown.attack_speed = attack_speed;
+    }
+
+    /// How many attacks and misses the attack key has made.
+    pub fn attacks(&self) -> u32 {
+        self.attacks
     }
 
     /// The attack charge from 0 to 1, as the attack indicator and the server see it.
@@ -99,13 +117,24 @@ impl Interactor {
         self.digging.map(|dig| (dig.pos, dig.progress.min(1.0)))
     }
 
+    /// Ticks left before a finished or creative break lets the next block start.
+    pub fn destroy_delay(&self) -> u8 {
+        self.destroy_delay
+    }
+
     fn next_sequence(&mut self) -> i32 {
         self.sequence += 1;
         self.sequence
     }
 
     fn swing(&self) -> InteractionPacket {
-        InteractionPacket::Swing(SwingArm { hand: MAIN_HAND })
+        self.swing_in(MAIN_HAND)
+    }
+
+    /// A swing in an explicitly chosen hand. Placement and block actions swing the hand
+    /// that consumed the click; placement `offhand_stone` and empty-door traces pin this.
+    pub fn swing_in(&self, hand: i32) -> InteractionPacket {
+        InteractionPacket::Swing(SwingArm { hand })
     }
 
     fn action(&mut self, status: i32, pos: BlockPos, face: Direction) -> InteractionPacket {
@@ -118,35 +147,49 @@ impl Interactor {
         })
     }
 
-    fn insta_break(&mut self, hit: &BlockHit) -> Vec<InteractionPacket> {
+    /// Aborts use sequence zero, not the next interaction sequence. Releasing the key uses
+    /// the down face; a direct block-to-block retarget uses the face currently under the
+    /// crosshair (1.21.11 digging oracle traces).
+    fn cancel_action(pos: BlockPos, face: Direction) -> InteractionPacket {
+        InteractionPacket::Action(PlayerAction {
+            status: ACTION_CANCEL_DESTROY,
+            location: pos,
+            face: face.id() as i8,
+            sequence: 0,
+        })
+    }
+
+    fn abort(&mut self, face: Direction) -> Option<InteractionPacket> {
+        let dig = self.digging.take()?;
+        Some(Self::cancel_action(dig.pos, face))
+    }
+
+    /// Starts breaking a block. START goes before the swing. A block whose first progress
+    /// step is 1 or more finishes immediately without STOP; creative breaking also only
+    /// sends START and starts the destroy delay (1.21.11 `instant_slime` and
+    /// `creative_stone_chain` oracle traces).
+    fn start_break(
+        &mut self,
+        hit: &BlockHit,
+        instabuild: bool,
+        progress: f32,
+        out: &mut Vec<InteractionPacket>,
+    ) {
         let pos = block_pos(hit);
         let start = self.action(ACTION_START_DESTROY, pos, hit.face);
-        let stop = self.action(ACTION_STOP_DESTROY, pos, hit.face);
-        self.digging = None;
-        self.destroy_delay = DESTROY_DELAY_TICKS;
-        vec![self.swing(), start, stop]
-    }
-
-    fn abort(&mut self) -> Option<InteractionPacket> {
-        let dig = self.digging.take()?;
-        Some(self.action(ACTION_CANCEL_DESTROY, dig.pos, dig.face))
-    }
-
-    /// `progress` is the break progress one tick adds to this block. A block
-    /// that breaks on the first tick only gets START, like vanilla.
-    fn start_digging(&mut self, hit: &BlockHit, progress: f32) -> Vec<InteractionPacket> {
-        let mut packets = vec![self.swing()];
-        packets.extend(self.abort());
-        let pos = block_pos(hit);
-        packets.push(self.action(ACTION_START_DESTROY, pos, hit.face));
-        if progress < 1.0 {
+        if instabuild {
+            self.digging = None;
+            self.destroy_delay = DESTROY_DELAY_TICKS;
+        } else if progress < 1.0 {
             self.digging = Some(Dig {
                 pos,
                 face: hit.face,
                 progress: 0.0,
+                suspended: false,
             });
         }
-        packets
+        out.push(start);
+        out.push(self.swing());
     }
 
     /// A click of the attack key. An entity under the crosshair is attacked (Interact then
@@ -159,25 +202,43 @@ impl Interactor {
         sneaking: bool,
         instabuild: bool,
         progress: f32,
-    ) -> Vec<InteractionPacket> {
+        out: &mut Vec<InteractionPacket>,
+    ) {
         if let Some(entity) = entity {
             self.cooldown.reset();
-            return vec![
-                InteractionPacket::Attack(Interact {
-                    target: entity.id,
-                    kind: InteractKind::Attack,
-                    sneaking,
-                }),
-                self.swing(),
-            ];
+            self.attacks = self.attacks.wrapping_add(1);
+            out.push(InteractionPacket::Attack(Interact {
+                target: entity.id,
+                kind: InteractKind::Attack,
+                sneaking,
+            }));
+            out.push(self.swing());
+            return;
         }
         match hit {
             None => {
                 self.cooldown.reset();
-                vec![self.swing()]
+                self.attacks = self.attacks.wrapping_add(1);
+                out.push(self.swing());
             }
-            Some(hit) if instabuild => self.insta_break(hit),
-            Some(hit) => self.start_digging(hit, progress),
+            Some(hit) => {
+                let pos = block_pos(hit);
+                match self.digging {
+                    // Once a dig was suspended by looking at air, clicks do not restart it
+                    // (`retarget_air_abort`); the release abort is what ends it.
+                    Some(dig) if dig.suspended => {}
+                    // A repeated click on the same in-progress block swings but does not
+                    // restart its progress (`jump_click_hand_dirt` tick 1).
+                    Some(dig) if dig.pos == pos => out.push(self.swing()),
+                    Some(_) => {
+                        if let Some(packet) = self.abort(hit.face) {
+                            out.push(packet);
+                        }
+                        self.start_break(hit, instabuild, progress, out);
+                    }
+                    None => self.start_break(hit, instabuild, progress, out),
+                }
+            }
         }
     }
 
@@ -186,35 +247,66 @@ impl Interactor {
         hit: Option<&BlockHit>,
         instabuild: bool,
         progress: f32,
-    ) -> Vec<InteractionPacket> {
+        out: &mut Vec<InteractionPacket>,
+    ) {
+        let Some(hit) = hit else {
+            // Looking at air freezes the current dig without aborting it. The abort is sent
+            // only when the attack key is released (`retarget_air_abort`).
+            if let Some(dig) = &mut self.digging {
+                dig.suspended = true;
+            }
+            return;
+        };
+        if self.digging.is_some_and(|dig| dig.suspended) {
+            return;
+        }
+        // The delay counts down only while a block is under the crosshair. The hand keeps
+        // swinging on those ticks (`finish_delay_hand_dirt`), but not over air
+        // (`tool_shovel_dirt`).
         if self.destroy_delay > 0 {
             self.destroy_delay -= 1;
-            return Vec::new();
-        }
-        let Some(hit) = hit else {
-            return self.abort().into_iter().collect();
-        };
-        if instabuild {
-            return self.insta_break(hit);
+            out.push(self.swing());
+            return;
         }
         let pos = block_pos(hit);
-        let Some(dig) = self.digging.as_mut().filter(|dig| dig.pos == pos) else {
-            return self.start_digging(hit, progress);
+        if instabuild {
+            self.start_break(hit, true, progress, out);
+            return;
+        }
+        match self.digging {
+            None => {
+                // An automatic start after the delay does not add progress until the next
+                // tick (`finish_delay_hand_dirt` tick 20).
+                self.start_break(hit, false, progress, out);
+                return;
+            }
+            Some(dig) if dig.pos != pos => {
+                if let Some(packet) = self.abort(hit.face) {
+                    out.push(packet);
+                }
+                self.start_break(hit, false, progress, out);
+            }
+            _ => {}
+        }
+        let Some(dig) = self.digging.as_mut() else {
+            return;
         };
         dig.progress += progress;
-        if dig.progress < 1.0 {
-            return vec![self.swing()];
+        if dig.progress >= 1.0 {
+            let face = dig.face;
+            self.digging = None;
+            self.destroy_delay = DESTROY_DELAY_TICKS;
+            // STOP goes before the swing on the finishing tick (`finish_delay_hand_dirt`
+            // tick 14); every unfinished digging tick only swings.
+            out.push(self.action(ACTION_STOP_DESTROY, pos, face));
         }
-        let face = dig.face;
-        self.digging = None;
-        self.destroy_delay = DESTROY_DELAY_TICKS;
-        let stop = self.action(ACTION_STOP_DESTROY, pos, face);
-        vec![self.swing(), stop]
+        out.push(self.swing());
     }
 
     /// A right click on an entity with `hand`: Interact At with the hit point relative to the
-    /// entity's feet, then Interact unless that consumed the click, then a swing for entities
-    /// that swing. The bool is true when the click was consumed and the item is not used.
+    /// position the server sends (feet for ordinary entities, center for hanging entities),
+    /// then Interact unless that consumed the click, then a swing for entities that swing.
+    /// The bool is true when the click was consumed and the item is not used.
     pub fn use_on_entity(
         &self,
         hand: i32,
@@ -243,13 +335,17 @@ impl Interactor {
         }));
         if kind == EntityUse::ConsumeSwing {
             packets.push(InteractionPacket::Swing(SwingArm { hand }));
-            return (packets, true);
         }
-        (packets, false)
+        (packets, kind != EntityUse::Pass)
     }
 
     pub fn release_attack(&mut self) -> Vec<InteractionPacket> {
-        self.abort().into_iter().collect()
+        self.abort(Direction::Down).into_iter().collect()
+    }
+
+    /// Forgets the block being dug without a packet.
+    pub fn clear_digging(&mut self) {
+        self.digging = None;
     }
 
     pub fn press_use(
@@ -315,6 +411,7 @@ fn block_pos(hit: &BlockHit) -> BlockPos {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::aabb::Aabb;
 
     fn hit(x: i32, y: i32, z: i32, face: Direction) -> BlockHit {
         BlockHit {
@@ -323,6 +420,30 @@ mod tests {
             hit: [f64::from(x) + 0.5, f64::from(y) + 1.0, f64::from(z) + 0.5],
             inside: false,
         }
+    }
+
+    fn press_packets(
+        interactor: &mut Interactor,
+        entity: Option<EntityHit>,
+        hit: Option<&BlockHit>,
+        sneaking: bool,
+        instabuild: bool,
+        progress: f32,
+    ) -> Vec<InteractionPacket> {
+        let mut out = Vec::new();
+        interactor.press_attack(entity, hit, sneaking, instabuild, progress, &mut out);
+        out
+    }
+
+    fn continue_packets(
+        interactor: &mut Interactor,
+        hit: Option<&BlockHit>,
+        instabuild: bool,
+        progress: f32,
+    ) -> Vec<InteractionPacket> {
+        let mut out = Vec::new();
+        interactor.continue_attack(hit, instabuild, progress, &mut out);
+        out
     }
 
     fn kinds(packets: &[InteractionPacket]) -> Vec<&'static str> {
@@ -355,37 +476,40 @@ mod tests {
     }
 
     #[test]
-    fn creative_press_swings_then_starts_then_stops() {
+    fn creative_press_starts_then_swings_and_never_stops() {
         let mut interactor = Interactor::new();
-        let packets =
-            interactor.press_attack(None, Some(&hit(1, -61, 1, Direction::Up)), false, true, 0.0);
-        assert_eq!(kinds(&packets), ["swing", "action", "action"]);
-        let InteractionPacket::Action(start) = packets[1] else {
+        let packets = press_packets(
+            &mut interactor,
+            None,
+            Some(&hit(1, -61, 1, Direction::Up)),
+            false,
+            true,
+            0.0,
+        );
+        assert_eq!(kinds(&packets), ["action", "swing"]);
+        let InteractionPacket::Action(start) = packets[0] else {
             panic!("expected an action");
         };
         assert_eq!(start.status, ACTION_START_DESTROY);
         assert_eq!(start.location, BlockPos { x: 1, y: -61, z: 1 });
         assert_eq!(start.face, 1);
         assert_eq!(start.sequence, 1);
-        let InteractionPacket::Action(stop) = packets[2] else {
-            panic!("expected an action");
-        };
-        assert_eq!(stop.status, ACTION_STOP_DESTROY);
-        assert_eq!(stop.sequence, 2);
         assert_eq!(interactor.digging(), None);
+        assert_eq!(interactor.destroy_delay(), DESTROY_DELAY_TICKS);
     }
 
     #[test]
-    fn survival_press_starts_and_release_cancels() {
+    fn survival_press_starts_and_release_cancels_without_a_sequence() {
         let mut interactor = Interactor::new();
-        let packets = interactor.press_attack(
+        let packets = press_packets(
+            &mut interactor,
             None,
             Some(&hit(1, -61, 1, Direction::Up)),
             false,
             false,
             0.1,
         );
-        assert_eq!(kinds(&packets), ["swing", "action"]);
+        assert_eq!(kinds(&packets), ["action", "swing"]);
         assert_eq!(interactor.digging(), Some(BlockPos { x: 1, y: -61, z: 1 }));
         let packets = interactor.release_attack();
         assert_eq!(kinds(&packets), ["action"]);
@@ -394,6 +518,8 @@ mod tests {
         };
         assert_eq!(cancel.status, ACTION_CANCEL_DESTROY);
         assert_eq!(cancel.location, BlockPos { x: 1, y: -61, z: 1 });
+        assert_eq!(cancel.face, 0);
+        assert_eq!(cancel.sequence, 0);
         assert_eq!(interactor.digging(), None);
         assert!(interactor.release_attack().is_empty());
     }
@@ -401,10 +527,22 @@ mod tests {
     #[test]
     fn attacking_air_only_swings() {
         let mut interactor = Interactor::new();
-        let packets = interactor.press_attack(None, None, false, false, 0.0);
+        let packets = press_packets(&mut interactor, None, None, false, false, 0.0);
         assert_eq!(kinds(&packets), ["swing"]);
-        let packets = interactor.press_attack(None, None, false, true, 0.0);
+        let packets = press_packets(&mut interactor, None, None, false, true, 0.0);
         assert_eq!(kinds(&packets), ["swing"]);
+    }
+
+    #[test]
+    fn clicking_the_same_dig_again_only_swings() {
+        let mut interactor = Interactor::new();
+        let target = hit(1, -61, 1, Direction::Up);
+        press_packets(&mut interactor, None, Some(&target), false, false, 0.1);
+        continue_packets(&mut interactor, Some(&target), false, 0.1);
+        let before = interactor.dig_progress();
+        let packets = press_packets(&mut interactor, None, Some(&target), false, false, 0.1);
+        assert_eq!(kinds(&packets), ["swing"]);
+        assert_eq!(interactor.dig_progress(), before);
     }
 
     #[test]
@@ -412,31 +550,50 @@ mod tests {
         let mut interactor = Interactor::new();
         let target = hit(1, -61, 1, Direction::Up);
         let other = hit(2, -61, 1, Direction::Up);
-        let packets = interactor.continue_attack(Some(&target), false, 0.1);
-        assert_eq!(kinds(&packets), ["swing", "action"]);
+        let packets = continue_packets(&mut interactor, Some(&target), false, 0.1);
+        assert_eq!(kinds(&packets), ["action", "swing"]);
         assert_eq!(interactor.digging(), Some(BlockPos { x: 1, y: -61, z: 1 }));
         assert_eq!(
-            kinds(&interactor.continue_attack(Some(&target), false, 0.1)),
+            interactor.dig_progress(),
+            Some((BlockPos { x: 1, y: -61, z: 1 }, 0.0))
+        );
+        assert_eq!(
+            kinds(&continue_packets(
+                &mut interactor,
+                Some(&target),
+                false,
+                0.1
+            )),
             ["swing"]
         );
-        let packets = interactor.continue_attack(Some(&other), false, 0.1);
-        assert_eq!(kinds(&packets), ["swing", "action", "action"]);
-        let InteractionPacket::Action(abort) = packets[1] else {
+        let packets = continue_packets(&mut interactor, Some(&other), false, 0.1);
+        assert_eq!(kinds(&packets), ["action", "action", "swing", "swing"]);
+        let InteractionPacket::Action(abort) = packets[0] else {
             panic!("expected an action");
         };
         assert_eq!(abort.status, ACTION_CANCEL_DESTROY);
         assert_eq!(abort.location, BlockPos { x: 1, y: -61, z: 1 });
-        assert_eq!(status(&packets[2]), ACTION_START_DESTROY);
+        assert_eq!(abort.face, 1);
+        assert_eq!(abort.sequence, 0);
+        assert_eq!(status(&packets[1]), ACTION_START_DESTROY);
         assert_eq!(interactor.digging(), Some(BlockPos { x: 2, y: -61, z: 1 }));
         assert_eq!(
             interactor.dig_progress(),
-            Some((BlockPos { x: 2, y: -61, z: 1 }, 0.0))
+            Some((BlockPos { x: 2, y: -61, z: 1 }, 0.1))
         );
+    }
 
-        let packets = interactor.continue_attack(None, false, 0.0);
+    #[test]
+    fn looking_at_air_suspends_the_dig_until_release() {
+        let mut interactor = Interactor::new();
+        let target = hit(1, -61, 1, Direction::Up);
+        press_packets(&mut interactor, None, Some(&target), false, false, 0.1);
+        assert!(continue_packets(&mut interactor, None, false, 0.0).is_empty());
+        assert_eq!(interactor.digging(), Some(BlockPos { x: 1, y: -61, z: 1 }));
+        assert!(continue_packets(&mut interactor, Some(&target), false, 0.1).is_empty());
+        let packets = interactor.release_attack();
         assert_eq!(statuses(&packets), [ACTION_CANCEL_DESTROY]);
         assert_eq!(interactor.digging(), None);
-        assert!(interactor.continue_attack(None, false, 0.0).is_empty());
     }
 
     #[test]
@@ -444,17 +601,17 @@ mod tests {
         let mut interactor = Interactor::new();
         let target = hit(1, -61, 1, Direction::Up);
         let per_tick = 0.25;
-        let packets = interactor.press_attack(None, Some(&target), false, false, per_tick);
+        let packets = press_packets(&mut interactor, None, Some(&target), false, false, per_tick);
         assert_eq!(statuses(&packets), [ACTION_START_DESTROY]);
         for tick in 1..4 {
-            let packets = interactor.continue_attack(Some(&target), false, per_tick);
+            let packets = continue_packets(&mut interactor, Some(&target), false, per_tick);
             assert_eq!(kinds(&packets), ["swing"], "tick {tick}");
             let (_, progress) = interactor.dig_progress().unwrap();
             assert!((progress - per_tick * tick as f32).abs() < 1e-6);
         }
-        let packets = interactor.continue_attack(Some(&target), false, per_tick);
-        assert_eq!(kinds(&packets), ["swing", "action"]);
-        let InteractionPacket::Action(stop) = packets[1] else {
+        let packets = continue_packets(&mut interactor, Some(&target), false, per_tick);
+        assert_eq!(kinds(&packets), ["action", "swing"]);
+        let InteractionPacket::Action(stop) = packets[0] else {
             panic!("expected an action");
         };
         assert_eq!(stop.status, ACTION_STOP_DESTROY);
@@ -465,40 +622,64 @@ mod tests {
     }
 
     #[test]
-    fn a_broken_block_waits_five_ticks_before_the_next_dig() {
+    fn a_broken_block_swings_through_five_delay_ticks_before_the_next_dig() {
         let target = hit(1, -61, 1, Direction::Up);
         let next = hit(1, -62, 1, Direction::Up);
         let mut survival = Interactor::new();
-        survival.press_attack(None, Some(&target), false, false, 0.5);
-        survival.continue_attack(Some(&target), false, 0.5);
-        let packets = survival.continue_attack(Some(&target), false, 0.5);
+        press_packets(&mut survival, None, Some(&target), false, false, 0.5);
+        continue_packets(&mut survival, Some(&target), false, 0.5);
+        let packets = continue_packets(&mut survival, Some(&target), false, 0.5);
         assert_eq!(statuses(&packets), [ACTION_STOP_DESTROY]);
-        for _ in 0..DESTROY_DELAY_TICKS {
-            assert!(survival.continue_attack(Some(&next), false, 0.5).is_empty());
+        for left in (0..DESTROY_DELAY_TICKS).rev() {
+            assert_eq!(survival.destroy_delay(), left + 1);
+            assert_eq!(
+                kinds(&continue_packets(&mut survival, Some(&next), false, 0.5)),
+                ["swing"]
+            );
         }
-        let packets = survival.continue_attack(Some(&next), false, 0.5);
+        assert_eq!(survival.destroy_delay(), 0);
+        let packets = continue_packets(&mut survival, Some(&next), false, 0.5);
         assert_eq!(statuses(&packets), [ACTION_START_DESTROY]);
+        assert_eq!(interactor_progress(&survival), 0.0);
 
         let other = hit(2, -61, 1, Direction::Up);
         let mut creative = Interactor::new();
-        creative.press_attack(None, Some(&target), false, true, 0.0);
+        press_packets(&mut creative, None, Some(&target), false, true, 0.0);
         for _ in 0..DESTROY_DELAY_TICKS {
-            assert!(creative.continue_attack(Some(&other), true, 0.0).is_empty());
+            assert_eq!(
+                kinds(&continue_packets(&mut creative, Some(&other), true, 0.0)),
+                ["swing"]
+            );
         }
-        let packets = creative.continue_attack(Some(&other), true, 0.0);
-        assert_eq!(kinds(&packets), ["swing", "action", "action"]);
+        let packets = continue_packets(&mut creative, Some(&other), true, 0.0);
+        assert_eq!(kinds(&packets), ["action", "swing"]);
+    }
+
+    fn interactor_progress(interactor: &Interactor) -> f32 {
+        interactor
+            .dig_progress()
+            .map(|(_, progress)| progress)
+            .unwrap_or(-1.0)
     }
 
     #[test]
     fn instant_blocks_only_send_start_and_need_no_delay() {
         let mut interactor = Interactor::new();
         let plant = hit(1, -60, 1, Direction::Up);
-        let packets = interactor.press_attack(None, Some(&plant), false, false, f32::INFINITY);
-        assert_eq!(kinds(&packets), ["swing", "action"]);
+        let packets = press_packets(
+            &mut interactor,
+            None,
+            Some(&plant),
+            false,
+            false,
+            f32::INFINITY,
+        );
+        assert_eq!(kinds(&packets), ["action", "swing"]);
         assert_eq!(statuses(&packets), [ACTION_START_DESTROY]);
         assert_eq!(interactor.digging(), None);
+        assert_eq!(interactor.destroy_delay(), 0);
         let next = hit(2, -60, 1, Direction::Up);
-        let packets = interactor.continue_attack(Some(&next), false, 1.0);
+        let packets = continue_packets(&mut interactor, Some(&next), false, 1.0);
         assert_eq!(statuses(&packets), [ACTION_START_DESTROY]);
     }
 
@@ -506,9 +687,9 @@ mod tests {
     fn an_unbreakable_block_is_dug_forever() {
         let mut interactor = Interactor::new();
         let bedrock = hit(0, -64, 0, Direction::Up);
-        interactor.press_attack(None, Some(&bedrock), false, false, 0.0);
+        press_packets(&mut interactor, None, Some(&bedrock), false, false, 0.0);
         for _ in 0..1000 {
-            let packets = interactor.continue_attack(Some(&bedrock), false, 0.0);
+            let packets = continue_packets(&mut interactor, Some(&bedrock), false, 0.0);
             assert_eq!(kinds(&packets), ["swing"]);
         }
         assert_eq!(
@@ -570,8 +751,9 @@ mod tests {
         let target = EntityHit {
             id: 1000,
             distance_sq: 4.0,
+            bounds: Aabb::from_feet(0.5, 4.0, 2.5, 0.6, 1.95),
         };
-        let packets = interactor.press_attack(Some(target), None, true, false, 0.0);
+        let packets = press_packets(&mut interactor, Some(target), None, true, false, 0.0);
         assert!(matches!(
             packets[..],
             [
@@ -591,7 +773,7 @@ mod tests {
     #[test]
     fn a_miss_and_a_held_item_change_reset_the_charge_but_holding_does_not_attack_again() {
         let mut interactor = Interactor::new();
-        let packets = interactor.press_attack(None, None, false, false, 0.0);
+        let packets = press_packets(&mut interactor, None, None, false, false, 0.0);
         assert!(matches!(packets[..], [InteractionPacket::Swing(_)]));
         for _ in 0..5 {
             interactor.tick_attack();
@@ -601,14 +783,14 @@ mod tests {
         interactor.tick_attack();
         interactor.reset_attack();
         assert_eq!(interactor.attack_strength(0.0), 0.0);
-        assert!(interactor.continue_attack(None, false, 0.0).is_empty());
+        assert!(continue_packets(&mut interactor, None, false, 0.0).is_empty());
     }
 
     #[test]
     fn the_sword_charge_takes_twelve_and_a_half_ticks() {
         let mut interactor = Interactor::new();
         interactor.set_attack_speed(1.6);
-        interactor.press_attack(None, None, false, false, 0.0);
+        press_packets(&mut interactor, None, None, false, false, 0.0);
         interactor.tick_attack();
         assert!((interactor.attack_strength(0.5) - 0.12).abs() < 1.0e-6);
     }

@@ -1,139 +1,65 @@
-import { Theme } from "theme.slint";
-import { PlayPage } from "pages/play.slint";
-import { ModsPage } from "pages/mods.slint";
-import { PacksPage } from "pages/packs.slint";
-import { ServersPage } from "pages/servers.slint";
-import { SettingsPage } from "pages/settings.slint";
+import { StudioParts, PartColorRow, PartNumberRow, PartSwatch } from "studio_parts.slint";
+import { StudioVariants } from "studio_variants.slint";
+import { Theme, ThemeParts, ThemeArt, UiSound, ThemeParticles, ParticleShape, Drift, Tip } from "theme.slint";
+import { AccountState, AccountMenu, SignInDialog } from "accounts.slint";
+import { UpdateState, CrashState, PillKind, UpdateToast, CrashDialog } from "updates.slint";
+import { PlayState } from "pages/play.slint";
+import { ImportState, ImportDialog } from "pages/import.slint";
+import { QuickSetupState, QuickSetupDialog } from "pages/quick_setup.slint";
+import { ConsentState, ConsentDialog } from "consent.slint";
+import { ChangelogState, ChangelogDialog, NoteLine } from "changelog.slint";
+import { LogState, LogDialog } from "log.slint";
+import { ModsState } from "pages/mods.slint";
+import { PacksState } from "pages/packs.slint";
+import { ServersState, Reach, ServerRow } from "pages/servers.slint";
+import { SettingsState, ThemeCard, StudioSlot } from "pages/settings.slint";
+import { ThemeStudio } from "studio.slint";
+import { FocusTrap, FocusMemory } from "pressable.slint";
+import { Page, LauncherShell } from "shell.slint";
+import { StudioPick, StudioPart, StudioEdit, StudioLayers, StudioIssues, ContrastRow } from "pick.slint";
+import { StudioCompare } from "studio_compare.slint";
+import { Snapping, SnapQuery, SnapHit } from "snap.slint";
 
-export { Theme }
+export { StudioVariants, StudioParts, PartColorRow, PartNumberRow, PartSwatch, Theme, ThemeParts, ThemeArt, UiSound, ThemeParticles, ParticleShape, Drift, PlayState, AccountState, ServersState, Reach, ServerRow, ModsState, PacksState, ImportState, QuickSetupState, UpdateState, CrashState, PillKind, SettingsState, ThemeCard, StudioSlot, ConsentState, ChangelogState, NoteLine, LogState, FocusMemory, Page, StudioPick, StudioPart, StudioEdit, StudioLayers, StudioIssues, ContrastRow, Snapping, SnapQuery, SnapHit, StudioCompare }
 
-export enum Page { play, mods, packs, servers, settings }
-
-component Brand inherits Rectangle {
-    callback clicked;
-    property <length> mark-width: 2.5 * Theme.rem;
-    width: mark.width + gap.width + mako.preferred-width + client.preferred-width;
-    accessible-role: button;
-    accessible-label: "Mako Launcher home";
-    accessible-action-default => { root.clicked(); }
-
-    mark := Image {
-        x: -1px;
-        width: root.mark-width;
-        height: root.mark-width * 302 / 462;
-        source: @image-url("../../../launcher/assets/mark.svg");
-    }
-
-    gap := Rectangle {
-        x: mark.x + mark.width;
-        width: 0.875 * Theme.rem;
-    }
-
-    mako := Text {
-        x: gap.x + gap.width;
-        y: (root.height - self.height) / 2 + 1px;
-        height: Theme.rem;
-        text: "MAKO ";
-        color: Theme.text;
-        font-family: Theme.brand-font;
-        font-size: Theme.rem;
-        font-weight: Theme.bold;
-        letter-spacing: 0.2 * Theme.rem;
-        vertical-alignment: center;
-    }
-
-    client := Text {
-        x: mako.x + mako.preferred-width;
-        y: mako.y;
-        height: mako.height;
-        text: "CLIENT";
-        color: Theme.accent-bright;
-        font-family: Theme.brand-font;
-        font-size: Theme.rem;
-        font-weight: Theme.bold;
-        letter-spacing: 0.2 * Theme.rem;
-        vertical-alignment: center;
-    }
-
-    TouchArea {
-        mouse-cursor: pointer;
-        clicked => { root.clicked(); }
-    }
-}
-
-component NavItem inherits Rectangle {
-    in property <string> label;
-    in property <bool> active;
-    in property <length> padding-x: 1.125 * Theme.rem;
-    callback clicked;
-    width: label-text.preferred-width + 2 * root.padding-x;
-    height: 2.25 * Theme.rem;
-    border-radius: 9px;
-    accessible-role: tab;
-    accessible-label: root.label;
-    accessible-item-selected: root.active;
-    accessible-action-default => { root.clicked(); }
-
-    label-text := Text {
-        x: root.padding-x;
-        height: root.height;
-        text: root.label;
-        font-size: Theme.font-size;
-        font-weight: Theme.semibold;
-        color: root.active ? Theme.white : touch.has-hover ? Theme.text : Theme.muted;
-        vertical-alignment: center;
-        animate color { duration: Theme.fast; }
-    }
-
-    touch := TouchArea {
-        mouse-cursor: pointer;
-        clicked => { root.clicked(); }
-    }
-}
-
-component WindowButton inherits Rectangle {
-    in property <string> label;
-    in property <string> icon;
-    in property <bool> close;
-    callback clicked;
-    width: 46px;
-    height: 32px;
-    background: !touch.has-hover ? transparent : root.close ? Theme.close-hover : Theme.window-hover;
-    animate background { duration: Theme.window-fast; }
-    accessible-role: button;
-    accessible-label: root.label;
-    accessible-action-default => { root.clicked(); }
-
-    Path {
-        width: 0.875 * Theme.rem;
-        height: 0.875 * Theme.rem;
-        viewbox-width: 24;
-        viewbox-height: 24;
-        commands: root.icon;
-        stroke: !touch.has-hover ? Theme.soft : root.close ? Theme.white : Theme.text;
-        stroke-width: 1.5px * 14 / 24;
-        stroke-line-cap: round;
-        stroke-line-join: round;
-        animate stroke { duration: Theme.window-fast; }
-    }
-
-    touch := TouchArea {
-        clicked => { root.clicked(); }
-    }
-}
 
 export component AppWindow inherits Window {
     in property <string> version;
     in property <bool> show-servers: false;
+    /// A left press on the empty part of the top bar.
+    callback title-bar-pressed();
+    /// The pop-out Theme Studio (`--theme-studio`): only the studio under the title bar.
+    in property <bool> studio-only: false;
     in-out property <Page> page: Page.play;
-    property <length> inline: Theme.inline(root.width);
+    // True while any dialog or the account menu is open; the button that opened it gets the focus back after.
+    property <bool> any-dialog: AccountState.menu-open || AccountState.dialog-open || ChangelogState.open
+        || CrashState.open || LogState.open || ImportState.dialog-open || QuickSetupState.dialog-open || ConsentState.open
+        || PlayState.picker-open || ServersState.form-open || ServersState.remove-open || SettingsState.studio-open;
+    changed any-dialog => {
+        if root.any-dialog {
+            FocusMemory.opener = FocusMemory.last-press;
+        } else {
+            FocusMemory.restore += 1;
+        }
+    }
+    // The studio inside this window (when its own window could not start) shows a second launcher as its preview,
+    // which tells the theme its own page; the window's launcher takes that back when the studio closes.
+    property <bool> studio-shown: SettingsState.studio-open && root.page == Page.settings && !root.studio-only;
+    changed studio-shown => {
+        if !root.studio-shown {
+            ThemeArt.on-play = root.page == Page.play;
+            ThemeArt.split = root.page == Page.settings;
+            ThemeArt.resized(root.width / 1px, root.height / 1px);
+        }
+    }
 
-    title: "Mako Launcher";
+    title: root.studio-only ? "Theme Studio" : "Mako Launcher";
     icon: @image-url("../../../launcher/assets/mark.svg");
     no-frame: true;
     resize-border-width: 6px;
-    preferred-width: 1180px;
-    preferred-height: 780px;
+    // The studio's own window is wider, so its live preview shows the launcher close to its real size.
+    preferred-width: root.studio-only ? 1600px : 1180px;
+    preferred-height: root.studio-only ? 940px : 780px;
     min-width: 1024px;
     min-height: 640px;
     background: Theme.bg;
@@ -141,121 +67,93 @@ export component AppWindow inherits Window {
     default-font-size: Theme.font-size;
     default-font-weight: Theme.regular;
 
-    title-bar := Rectangle {
-        y: 0;
-        height: Theme.bar;
+    // The pop-out studio has no launcher behind it: only the studio, which also draws the window's top bar.
+    if !root.studio-only: LauncherShell {
+        version: root.version;
+        show-servers: root.show-servers;
+        page <=> root.page;
+        title-bar-pressed => { root.title-bar-pressed(); }
+        minimize => { root.minimized = true; }
+        maximize => { root.maximized = !root.maximized; }
+        close => { root.close(); }
+    }
 
-        WindowMoveArea {
-            TouchArea {
-                double-clicked => { root.maximized = !root.maximized; }
-            }
+    if root.studio-shown: ThemeStudio {
+        y: Theme.bar;
+        height: root.height - Theme.bar;
+        show-servers: root.show-servers;
+        version: root.version;
+    }
+
+    if root.studio-only: ThemeStudio {
+        window-mode: true;
+        show-servers: root.show-servers;
+        version: root.version;
+        title-bar-pressed => { root.title-bar-pressed(); }
+        minimize => { root.minimized = true; }
+        maximize => { root.maximized = !root.maximized; }
+    }
+
+    // The studio's own window shows none of the launcher's dialogs: its preview only looks like the launcher.
+    if !root.studio-only && (AccountState.menu-open): Rectangle {
+        // Click-away layer: a click anywhere else closes the menu.
+        TouchArea {
+            clicked => { AccountState.menu-open = false; }
         }
 
-        Brand {
-            x: root.inline;
-            height: parent.height;
-            clicked => { root.page = Page.play; }
-        }
+        FocusTrap {
+            escape => {
+                AccountState.menu-open = false;
+            }
 
-        nav := HorizontalLayout {
-            x: (root.width + root.inline - self.preferred-width) / 2;
-            y: (parent.height - 2.25 * Theme.rem) / 2;
-            height: 2.25 * Theme.rem;
-            spacing: 0.25 * Theme.rem;
-            accessible-role: tab-list;
-            accessible-label: "Main navigation";
-
-            NavItem {
-                label: "Play";
-                padding-x: root.width <= 1100px ? Theme.rem : 1.125 * Theme.rem;
-                active: root.page == Page.play;
-                clicked => { root.page = Page.play; }
-            }
-            NavItem {
-                label: "Mods";
-                padding-x: root.width <= 1100px ? Theme.rem : 1.125 * Theme.rem;
-                active: root.page == Page.mods;
-                clicked => { root.page = Page.mods; }
-            }
-            NavItem {
-                label: "Packs";
-                padding-x: root.width <= 1100px ? Theme.rem : 1.125 * Theme.rem;
-                active: root.page == Page.packs;
-                clicked => { root.page = Page.packs; }
-            }
-            if root.show-servers: NavItem {
-                label: "Servers";
-                padding-x: root.width <= 1100px ? Theme.rem : 1.125 * Theme.rem;
-                active: root.page == Page.servers;
-                clicked => { root.page = Page.servers; }
-            }
-            NavItem {
-                label: "Settings";
-                padding-x: root.width <= 1100px ? Theme.rem : 1.125 * Theme.rem;
-                active: root.page == Page.settings;
-                clicked => { root.page = Page.settings; }
-            }
-        }
-
-        HorizontalLayout {
-            x: root.width - self.preferred-width;
-            y: 0;
-            height: 32px;
-
-            WindowButton {
-                label: "Minimize";
-                icon: "M5 12h14";
-                clicked => { root.minimized = true; }
-            }
-            WindowButton {
-                label: "Maximize";
-                icon: "M7 5h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z";
-                clicked => { root.maximized = !root.maximized; }
-            }
-            WindowButton {
-                label: "Close";
-                icon: "M5 5l14 14M19 5L5 19";
-                close: true;
-                clicked => { root.close(); }
+            AccountMenu {
+                x: root.width - 138px - 0.25 * Theme.rem - Theme.rem - self.width;
+                y: (Theme.bar + 2.5 * Theme.rem) / 2 + 0.5 * Theme.rem;
             }
         }
     }
 
-    main := Rectangle {
-        x: root.inline;
-        y: title-bar.height;
-        width: root.width - 2 * root.inline;
-        height: root.height - title-bar.height - footer.height;
-
-        if root.page == Page.play: PlayPage { }
-        if root.page == Page.mods: ModsPage { }
-        if root.page == Page.packs: PacksPage { }
-        if root.page == Page.servers: ServersPage { }
-        if root.page == Page.settings: SettingsPage { }
+    if !root.studio-only && (AccountState.dialog-open): SignInDialog {
+        close => { AccountState.dialog-open = false; }
     }
 
-    footer := Rectangle {
-        y: root.height - self.height;
-        height: Theme.footer-height;
+    if !root.studio-only && (ChangelogState.open): ChangelogDialog {
+        version: root.version;
+    }
 
-        Text {
-            x: root.inline;
-            y: Theme.rem;
-            height: Theme.rem;
-            text: "Mako Launcher " + root.version;
-            color: Theme.muted;
-            font-size: Theme.small-size;
-            vertical-alignment: center;
-        }
+    if !root.studio-only && (LogState.open): LogDialog { }
 
-        Text {
-            x: root.width - root.inline - self.width;
-            y: Theme.rem;
-            height: Theme.rem;
-            text: "Not affiliated with Mojang or Microsoft.";
-            color: Theme.muted;
-            font-size: Theme.small-size;
-            vertical-alignment: center;
+    if !root.studio-only && (CrashState.open): CrashDialog { }
+
+    if !root.studio-only && (UpdateState.toast != ""): UpdateToast {
+        x: (root.width - self.width) / 2;
+        y: Theme.bar + 0.5 * Theme.rem;
+    }
+
+    if !root.studio-only && (ImportState.dialog-open): ImportDialog { }
+
+    if !root.studio-only && (QuickSetupState.dialog-open): QuickSetupDialog { }
+
+    if !root.studio-only && (ConsentState.open): ConsentDialog { }
+
+    if Tip.text != "": Rectangle {
+        width: 20 * Theme.rem;
+        height: tip-text.preferred-height + 1.25 * Theme.rem;
+        x: max(0px, min(Tip.x, root.width - self.width - 0.5 * Theme.rem));
+        y: Tip.y + self.height > root.height ? Tip.y - self.height - 1.25 * Theme.rem - 16px : Tip.y;
+        background: Theme.surface-3;
+        border-radius: Theme.radius;
+        border-width: 1px;
+        border-color: Theme.a(Theme.text, 36);
+
+        tip-text := Text {
+            x: 0.875 * Theme.rem;
+            y: 0.625 * Theme.rem;
+            width: parent.width - 1.75 * Theme.rem;
+            text: Tip.text;
+            color: Theme.soft;
+            font-size: 0.8125 * Theme.rem;
+            wrap: word-wrap;
         }
     }
 

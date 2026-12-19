@@ -59,8 +59,24 @@ struct Metadata {
 
 #[derive(Deserialize)]
 struct PackInfo {
-    pack_format: u32,
+    /// Packs for 1.21.8 and older. Newer packs name `min_format` (a number or `[major, minor]`).
+    #[serde(default)]
+    pack_format: Option<u32>,
+    #[serde(default)]
+    min_format: Option<Value>,
     description: Value,
+}
+
+impl PackInfo {
+    fn format(&self) -> u32 {
+        let number = |value: &Value| value.as_u64().and_then(|n| u32::try_from(n).ok());
+        self.pack_format
+            .or_else(|| match self.min_format.as_ref()? {
+                Value::Array(parts) => number(parts.first()?),
+                other => number(other),
+            })
+            .unwrap_or(0)
+    }
 }
 
 impl MinecraftDir {
@@ -68,6 +84,9 @@ impl MinecraftDir {
         self.root().join("resourcepacks")
     }
 
+    /// The packs in the folder, in the order the file system lists them: the real client shows its
+    /// available packs in the order `File.listFiles` returns, which is the same `readdir` order
+    /// on Linux and macOS and the directory order on Windows.
     pub fn resource_packs(&self) -> Result<Vec<ResourcePack>> {
         let entries = match fs::read_dir(self.resource_pack_dir()) {
             Ok(entries) => entries,
@@ -88,7 +107,6 @@ impl MinecraftDir {
                 break;
             }
         }
-        packs.sort_by(|a, b| a.name.cmp(&b.name));
         Ok(packs)
     }
 }
@@ -176,7 +194,7 @@ impl ResourcePack {
         Ok(Self {
             name,
             description,
-            format: metadata.pack.pack_format,
+            format: metadata.pack.format(),
             icon,
             files: Arc::new(files),
         })
@@ -331,4 +349,40 @@ fn description(value: &Value) -> String {
     let mut out = String::new();
     append(value, &mut out);
     out.chars().take(512).collect()
+}
+
+#[cfg(test)]
+mod path_tests {
+    use super::*;
+
+    #[test]
+    fn entries_that_could_leave_the_pack_are_refused() {
+        for bad in [
+            "../x.png",
+            "assets/../../x.png",
+            "/etc/passwd",
+            "assets//x.png",
+            "./x.png",
+            "assets\\x.png",
+            "C:evil.png",
+            "a\0b",
+        ] {
+            assert!(!valid_path(bad), "{bad}");
+        }
+        assert!(valid_path("assets/minecraft/textures/block/stone.png"));
+    }
+
+    #[test]
+    fn format_comes_from_pack_format_or_min_format() {
+        let info: PackInfo =
+            serde_json::from_str(r#"{"pack_format":34,"description":"x"}"#).unwrap();
+        assert_eq!(info.format(), 34);
+        let info: PackInfo =
+            serde_json::from_str(r#"{"min_format":75,"max_format":75,"description":"x"}"#).unwrap();
+        assert_eq!(info.format(), 75);
+        let info: PackInfo =
+            serde_json::from_str(r#"{"min_format":[75,1],"max_format":[75,1],"description":"x"}"#)
+                .unwrap();
+        assert_eq!(info.format(), 75);
+    }
 }

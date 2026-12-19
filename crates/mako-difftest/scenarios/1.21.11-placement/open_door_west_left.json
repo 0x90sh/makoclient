@@ -1,0 +1,84 @@
+{
+ "name": "open_door_west_left",
+ "wire": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 3.5,
+  "yaw": 180.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -4,
+    3,
+    -3
+   ],
+   "to": [
+    4,
+    3,
+    8
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    0,
+    4,
+    0
+   ],
+   "to": [
+    0,
+    4,
+    0
+   ],
+   "state": "minecraft:oak_door[facing=west,half=lower,hinge=left,open=true]"
+  },
+  {
+   "from": [
+    0,
+    5,
+    0
+   ],
+   "to": [
+    0,
+    5,
+    0
+   ],
+   "state": "minecraft:oak_door[facing=west,half=upper,hinge=left,open=true]"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 3,
+   "keys": ""
+  },
+  {
+   "ticks": 1,
+   "keys": "V",
+   "yaw": -180.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 2,
+   "keys": ""
+  },
+  {
+   "ticks": 5,
+   "keys": ""
+  }
+ ],
+ "probe": [
+  [
+   0,
+   4,
+   0
+  ],
+  [
+   0,
+   5,
+   0
+  ]
+ ]
+}

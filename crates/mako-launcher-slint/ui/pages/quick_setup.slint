@@ -1,0 +1,345 @@
+import { Theme } from "../theme.slint";
+import { DialogButton } from "import.slint";
+import { Pressable, FocusTrap } from "../pressable.slint";
+
+export struct ApiRow {
+    name: string,
+    value: string,
+    failed: bool,
+    best: bool,
+}
+
+/// Quick setup ("Optimize for your PC"). Rust sets the properties (`src/pages/quick_setup.rs`) and handles the
+/// callbacks. `stage`: 0 intro, 1 running, 2 done, 3 error.
+export global QuickSetupState {
+    in-out property <bool> dialog-open;
+    in property <int> stage;
+    /// 0 Max performance, 1 Balanced, 2 Power saver.
+    in-out property <int> mode;
+    in property <bool> battery;
+    in property <string> step: "Starting…";
+    in property <float> percent;
+    in property <[ApiRow]> apis;
+    in property <string> choice;
+    in property <bool> applied;
+    in property <string> error;
+
+    /// For Settings -> Play: the last result ("Vulkan · 1,234 FPS"), whether the Optimize button works and
+    /// why not, and the "Not working?" link.
+    in property <string> summary;
+    in property <bool> can-open;
+    in property <string> wait-hint;
+    in property <bool> can-undo;
+
+    callback open();
+    callback start();
+    callback later();
+    callback cancel();
+    callback undo();
+    callback close();
+    callback not-working();
+}
+
+component ModeRow inherits Rectangle {
+    in property <string> title;
+    in property <string> hint;
+    in property <bool> selected;
+    callback clicked;
+    height: content.preferred-height + Theme.rem;
+    border-radius: 10px;
+    background: root.selected ? Theme.a(Theme.accent, 31) : touch.has-hover ? Theme.surface-3 : Theme.surface-2;
+    border-width: 1px;
+    border-color: root.selected ? Theme.accent : transparent;
+    accessible-role: radio-button;
+    accessible-label: root.title;
+    accessible-checked: root.selected;
+    accessible-action-default => { root.clicked(); }
+
+    content := HorizontalLayout {
+        padding: 0.5 * Theme.rem;
+        padding-left: 0.875 * Theme.rem;
+        spacing: 0.75 * Theme.rem;
+
+        Rectangle {
+            width: 1.125 * Theme.rem;
+            Rectangle {
+                y: 0.25 * Theme.rem;
+                width: 1.125 * Theme.rem;
+                height: self.width;
+                border-radius: self.width / 2;
+                border-width: 2px;
+                border-color: root.selected ? Theme.accent-bright : Theme.muted;
+                Rectangle {
+                    width: 0.5 * Theme.rem;
+                    height: self.width;
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    border-radius: self.width / 2;
+                    background: root.selected ? Theme.accent-bright : transparent;
+                }
+            }
+        }
+
+        VerticalLayout {
+            spacing: 2px;
+            Text {
+                text: root.title;
+                color: Theme.text;
+                font-size: 0.9375 * Theme.rem;
+                font-weight: Theme.semibold;
+            }
+            Text {
+                text: root.hint;
+                color: Theme.muted;
+                font-size: 0.8125 * Theme.rem;
+                wrap: word-wrap;
+            }
+        }
+    }
+
+    touch := Pressable {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component QuickSetupDialog inherits Rectangle {
+    // The width of one of two buttons side by side: the panel less its 3rem padding and the 0.75rem gap.
+    property <length> half: (min(32 * Theme.rem, root.width - 48px) - 3.75 * Theme.rem) / 2;
+    background: Theme.a(Theme.bg, 153);
+
+    TouchArea {
+        clicked => {
+            if QuickSetupState.stage == 0 {
+                QuickSetupState.later();
+            }
+        }
+    }
+
+    FocusTrap {
+        escape => {
+            if QuickSetupState.stage == 1 {
+                QuickSetupState.cancel();
+            } else if QuickSetupState.stage == 0 {
+                QuickSetupState.later();
+            } else {
+                QuickSetupState.close();
+            }
+        }
+
+        panel := Rectangle {
+            // Room between the title bar and the bottom edge; a taller dialog scrolls inside it.
+            property <length> room: root.height - Theme.bar - 2 * Theme.rem;
+            width: min(32 * Theme.rem, root.width - 48px);
+            height: min(content.preferred-height, self.room);
+            x: (root.width - self.width) / 2;
+            y: Theme.bar + Theme.rem + (self.room - self.height) / 2;
+            clip: true;
+            background: Theme.surface;
+            border-radius: Theme.radius-lg;
+            drop-shadow-color: #0000008c;
+            drop-shadow-blur: 60px;
+            drop-shadow-offset-y: 24px;
+            accessible-role: groupbox;
+            accessible-label: "Optimize for your PC";
+
+            TouchArea { }
+
+            Flickable {
+                content-height: content.preferred-height;
+
+            content := VerticalLayout {
+                width: panel.width;
+                padding: 1.5 * Theme.rem;
+                spacing: 1.25 * Theme.rem;
+
+                // Left out in a short window, so the dialog fits under the title bar without scrolling.
+                if root.height >= 900px: Image {
+                    height: 4.5 * Theme.rem;
+                    source: @image-url("../../../../launcher/assets/mark.svg");
+                    image-fit: contain;
+                }
+
+                Text {
+                    text: "Optimize for your PC";
+                    color: Theme.text;
+                    font-size: 1.5 * Theme.rem;
+                    font-weight: Theme.semibold;
+                    horizontal-alignment: center;
+                }
+
+                if QuickSetupState.stage == 0: VerticalLayout {
+                    spacing: 1.25 * Theme.rem;
+                    Text {
+                        text: "Pick a mode. It takes about 30 seconds in a full-screen test. Close other programs and leave the mouse alone. Esc cancels.";
+                        color: Theme.soft;
+                        font-size: 0.9375 * Theme.rem;
+                        wrap: word-wrap;
+                        horizontal-alignment: center;
+                    }
+                    if QuickSetupState.battery: Text {
+                        text: "On battery. Plug in first, or results will be low.";
+                        color: Theme.bad-soft;
+                        font-size: 0.875 * Theme.rem;
+                        wrap: word-wrap;
+                    }
+                    VerticalLayout {
+                        spacing: 0.5 * Theme.rem;
+                        ModeRow {
+                            title: "Max performance";
+                            hint: "The highest FPS. Picks the fastest graphics API and light video settings that stay playable.";
+                            selected: QuickSetupState.mode == 0;
+                            clicked => { QuickSetupState.mode = 0; }
+                        }
+                        ModeRow {
+                            title: "Balanced";
+                            hint: "The best-looking settings that stay smooth on your monitor.";
+                            selected: QuickSetupState.mode == 1;
+                            clicked => { QuickSetupState.mode = 1; }
+                        }
+                        ModeRow {
+                            title: "Power saver";
+                            hint: "Caps FPS at your monitor refresh rate and uses light settings. Less heat and battery use.";
+                            selected: QuickSetupState.mode == 2;
+                            clicked => { QuickSetupState.mode = 2; }
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 0.75 * Theme.rem;
+                        alignment: center;
+                        DialogButton {
+                            width: root.half;
+                            label: "Later";
+                            clicked => { QuickSetupState.later(); }
+                        }
+                        DialogButton {
+                            width: root.half;
+                            label: "Start";
+                            accent: true;
+                            clicked => { QuickSetupState.start(); }
+                        }
+                    }
+                }
+
+                if QuickSetupState.stage == 1: VerticalLayout {
+                    spacing: 1.25 * Theme.rem;
+                    Text {
+                        text: QuickSetupState.step;
+                        color: Theme.soft;
+                        font-size: 0.9375 * Theme.rem;
+                        wrap: word-wrap;
+                    }
+                    Rectangle {
+                        height: 6px;
+                        border-radius: 3px;
+                        background: Theme.surface-3;
+                        Rectangle {
+                            x: 0;
+                            width: parent.width * clamp(QuickSetupState.percent, 0, 1);
+                            border-radius: 3px;
+                            background: Theme.accent;
+                            animate width { duration: Theme.fast; }
+                        }
+                    }
+                    HorizontalLayout {
+                        alignment: center;
+                        DialogButton {
+                            width: root.half;
+                            label: "Cancel";
+                            clicked => { QuickSetupState.cancel(); }
+                        }
+                    }
+                }
+
+                if QuickSetupState.stage == 2: VerticalLayout {
+                    spacing: 1.25 * Theme.rem;
+                    VerticalLayout {
+                        spacing: 0.25 * Theme.rem;
+                        for api in QuickSetupState.apis: Rectangle {
+                            height: 2.25 * Theme.rem;
+                            border-radius: 8px;
+                            background: api.best ? Theme.a(Theme.accent, 31) : Theme.surface-2;
+                            HorizontalLayout {
+                                padding-left: 0.875 * Theme.rem;
+                                padding-right: 0.875 * Theme.rem;
+                                Text {
+                                    text: api.name;
+                                    color: Theme.text;
+                                    font-size: 0.875 * Theme.rem;
+                                    vertical-alignment: center;
+                                }
+                                Text {
+                                    text: api.value;
+                                    color: api.failed ? Theme.bad : api.best ? Theme.accent-bright : Theme.soft;
+                                    font-size: 0.875 * Theme.rem;
+                                    font-weight: Theme.semibold;
+                                    horizontal-alignment: right;
+                                    vertical-alignment: center;
+                                }
+                            }
+                        }
+                    }
+                    Text {
+                        text: QuickSetupState.choice;
+                        color: Theme.text;
+                        font-size: 0.9375 * Theme.rem;
+                        wrap: word-wrap;
+                    }
+                    Text {
+                        text: "Measured full screen in a heavy forest world. Other programs and a hot laptop lower the FPS.";
+                        color: Theme.muted;
+                        font-size: 0.8125 * Theme.rem;
+                        wrap: word-wrap;
+                    }
+                    HorizontalLayout {
+                        spacing: 0.75 * Theme.rem;
+                        alignment: center;
+                        if QuickSetupState.applied: DialogButton {
+                            width: root.half;
+                            label: "Undo";
+                            clicked => { QuickSetupState.undo(); }
+                        }
+                        DialogButton {
+                            width: root.half;
+                            label: "Done";
+                            accent: true;
+                            clicked => { QuickSetupState.close(); }
+                        }
+                    }
+                }
+
+                if QuickSetupState.stage == 3: VerticalLayout {
+                    spacing: 1.25 * Theme.rem;
+                    Text {
+                        text: QuickSetupState.error;
+                        color: Theme.bad-soft;
+                        font-size: 0.9375 * Theme.rem;
+                        wrap: word-wrap;
+                    }
+                    HorizontalLayout {
+                        spacing: 0.75 * Theme.rem;
+                        alignment: center;
+                        DialogButton {
+                            width: root.half;
+                            label: "Close";
+                            clicked => { QuickSetupState.close(); }
+                        }
+                        DialogButton {
+                            width: root.half;
+                            label: "Try again";
+                            accent: true;
+                            clicked => { QuickSetupState.start(); }
+                        }
+                    }
+                }
+            }
+            }
+
+            Rectangle {
+                border-radius: Theme.radius-lg;
+                border-width: 1px;
+                border-color: Theme.edge;
+            }
+        }
+    }
+}

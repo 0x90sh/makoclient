@@ -26,6 +26,7 @@ pub mod lod_cache;
 pub mod lod_layout;
 pub mod lod_mesh;
 pub mod lod_voxel;
+pub mod mc_font;
 pub mod mesh_queue;
 pub mod mesher;
 pub mod mob_model;
@@ -64,12 +65,13 @@ pub use clouds::{CloudSettings, Weather};
 pub use cosmetic_model::{Attach, CosmeticModel, ModelError};
 pub use daylight::{DayClock, Dimension, Lighting, SkyState, TorchFlicker, WeatherView};
 pub use entities::{
-    Armour, COSMETIC_TEXTURE_SIZE, COSMETIC_TEXTURES, Cape, EntityMesh, FloatingCape, FrameContent,
+    Armour, COSMETIC_TEXTURE_SIZE, COSMETIC_TEXTURES, Cape, EntityMesh, FrameContent,
     HD_CAPE_FRONT, HD_CAPE_HEIGHT, HD_CAPE_SCALE, HD_CAPE_WIDTH, HD_CAPES, HandArm, HeadItem,
     HealthLabel, HeldItem, LEATHER_DEFAULT, LabelLine, LabelStyle, MAP_PIXELS, MAP_SLOTS, MapCard,
-    MapCardIcon, PlayerInstance, SKIN_SLOTS, WornModel, hd_cape_slot, skull_gui_uv_shift,
+    MapCardIcon, PlayerInstance, SKIN_SLOTS, WorldTextPlane, WornModel, hd_cape_slot,
+    skull_gui_uv_shift,
 };
-pub use frustum::Frustum;
+pub use frustum::{Frustum, OriginFrustum};
 pub use gpu::{
     OpenedGpu, Presented, RenderError, RenderTimings, Renderer, Screenshot, backend_candidates,
     backend_candidates_preferring, gpu_timing_requested, instance_flags, request_gpu_timing,
@@ -79,8 +81,11 @@ pub use lod::LodStats;
 pub use lod_layout::{FarDetail, LodConfig};
 pub use lod_mesh::{Canopy, LodPalette, SurfaceSample, SurfaceSource};
 pub use lod_voxel::VoxelChunk;
+pub use mc_font::McFont;
 pub use mesh_queue::MeshQueue;
-pub use mesher::{Mesher, SectionMesh, TerrainSettings, mesh_sections, sections_affected_by};
+pub use mesher::{
+    Mesher, SectionMesh, TerrainSettings, mesh_sections, mesh_sections_with, sections_affected_by,
+};
 pub use mob_model::{MobInstance, MobKind, MobLook, mob_kind};
 pub use objects::{
     CartTilt, PAINTING_ART, StandInstance, arrow_direction, facing, painting_center,
@@ -89,11 +94,12 @@ pub use objects::{
 pub use occlusion::Connectivity;
 pub use particles::{BlockTiles, MAX_PARTICLES, ParticleBatch, ParticleInstance, item_icon_uv};
 pub use player_model::{
-    ARMOUR_SLOTS, ArmPose, CapeSwing, INVENTORY_MODEL_SCALE, PlayerPose, name_tag_anchor,
+    ARMOUR_SLOTS, ArmPose, CAPE_SEGMENTS, CapeShape, CapeSwing, INVENTORY_MODEL_SCALE, PlayerPose,
+    name_tag_anchor,
 };
 pub use shadows::{ShadowCaster, ShadowRenderer, Shadows};
 pub use tile_mesh::{StaticMesh, TileBuilder, TileVertex};
-pub use ui::{Color, Ui, Weight, rgb, rgba};
+pub use ui::{Color, Particle, TextStyle, Ui, Weight, mc_factor, rgb, rgba};
 pub use vertex::PackedVertex;
 pub use weather::{Bolt, RainColumn, WeatherState};
 pub use world_renderer::{WorldRenderer, WorldStats};

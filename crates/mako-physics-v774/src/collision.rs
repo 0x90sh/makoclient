@@ -2,6 +2,7 @@ use mako_world_v774::{AIR, BlockRegistry, BlockRenderClass, BlockState, BlockSta
 
 use crate::aabb::{Aabb, COLLISION_EPSILON};
 use crate::math::floor_double;
+use crate::pick::{AttachFace, DoorHinge, HorizontalFacing, PickShapeProps, push_pick_boxes};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BlockKind {
@@ -19,14 +20,190 @@ pub enum BlockKind {
     BlueIce,
     SoulSand,
     SoulSoil,
+    Farmland,
     PowderSnow,
     SweetBerryBush,
     Climbable,
+    /// A ladder; the name is the way it faces. Vines and scaffolding stay `Climbable`.
+    LadderNorth,
+    LadderSouth,
+    LadderEast,
+    LadderWest,
     SlabBottom,
     SlabTop,
+    /// A fence post with no neighbour; its arms are in `FenceArms`.
     Fence,
+    /// A fence that joins its neighbours: bit 0 north, 1 east, 2 south, 3 west.
+    FenceArms(u8),
     Wall,
+    /// A snow layer with this many layers (1 to 8); it is `layers - 1` eighths tall.
+    SnowLayer(u8),
+    Stairs(StairShape),
     Passable,
+}
+
+impl BlockKind {
+    /// A fence (with or without arms) or a wall: 1.5 blocks tall, so it holds a player up.
+    pub fn is_fence_or_wall(self) -> bool {
+        matches!(self, Self::Fence | Self::FenceArms(_) | Self::Wall)
+    }
+}
+
+/// How a stair block is cut: which way it rises, whether it hangs from the top of the
+/// cell, and whether it is a straight run or a corner.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct StairShape {
+    pub facing: HorizontalFacing,
+    pub top: bool,
+    pub corner: StairCorner,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StairCorner {
+    Straight,
+    InnerLeft,
+    InnerRight,
+    OuterLeft,
+    OuterRight,
+}
+
+impl StairShape {
+    fn parse(info: &BlockStateInfo) -> Option<Self> {
+        Self::from_properties(
+            prop_value(info, "facing")?,
+            prop_value(info, "half")?,
+            prop_value(info, "shape")?,
+        )
+    }
+
+    /// The shape for the `facing`, `half` and `shape` block state properties.
+    pub fn from_properties(facing: &str, half: &str, shape: &str) -> Option<Self> {
+        let corner = match shape {
+            "straight" => StairCorner::Straight,
+            "inner_left" => StairCorner::InnerLeft,
+            "inner_right" => StairCorner::InnerRight,
+            "outer_left" => StairCorner::OuterLeft,
+            "outer_right" => StairCorner::OuterRight,
+            _ => return None,
+        };
+        Some(Self {
+            facing: HorizontalFacing::parse(facing)?,
+            top: half == "top",
+            corner,
+        })
+    }
+
+    /// The quarters of the cell the step layer fills, as (x, z) signs around the centre
+    /// (+1 is the east or south half). The stair rises towards `facing`; left and right
+    /// are as seen looking that way.
+    fn step_quarters(self, out: &mut [(i8, i8); 3]) -> usize {
+        let (fx, fz): (i8, i8) = match self.facing {
+            HorizontalFacing::East => (1, 0),
+            HorizontalFacing::West => (-1, 0),
+            HorizontalFacing::South => (0, 1),
+            HorizontalFacing::North => (0, -1),
+        };
+        let (lx, lz) = (fz, -fx);
+        let ahead_left = (fx + lx, fz + lz);
+        let ahead_right = (fx - lx, fz - lz);
+        match self.corner {
+            StairCorner::OuterLeft => {
+                out[0] = ahead_left;
+                1
+            }
+            StairCorner::OuterRight => {
+                out[0] = ahead_right;
+                1
+            }
+            StairCorner::Straight => {
+                out[0] = ahead_left;
+                out[1] = ahead_right;
+                2
+            }
+            StairCorner::InnerLeft => {
+                out[0] = ahead_left;
+                out[1] = ahead_right;
+                out[2] = (lx - fx, lz - fz);
+                3
+            }
+            StairCorner::InnerRight => {
+                out[0] = ahead_left;
+                out[1] = ahead_right;
+                out[2] = (-lx - fx, -lz - fz);
+                3
+            }
+        }
+    }
+}
+
+fn push_stair_boxes(shape: StairShape, bx: f64, by: f64, bz: f64, out: &mut Vec<Aabb>) {
+    let (base, step) = if shape.top { (0.5, 0.0) } else { (0.0, 0.5) };
+    out.push(Aabb::new(
+        bx,
+        by + base,
+        bz,
+        bx + 1.0,
+        by + base + 0.5,
+        bz + 1.0,
+    ));
+    let mut quarters = [(0, 0); 3];
+    let count = shape.step_quarters(&mut quarters);
+    for &(qx, qz) in &quarters[..count] {
+        let (x0, x1) = if qx > 0 { (0.5, 1.0) } else { (0.0, 0.5) };
+        let (z0, z1) = if qz > 0 { (0.5, 1.0) } else { (0.0, 0.5) };
+        out.push(Aabb::new(
+            bx + x0,
+            by + step,
+            bz + z0,
+            bx + x1,
+            by + step + 0.5,
+            bz + z1,
+        ));
+    }
+}
+
+/// The water in a block: `amount` runs from 0 (none) to 8 (a source or falling water); flowing
+/// water of block state `level` 1 to 7 holds `8 - level`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct FluidState {
+    pub amount: u8,
+    pub falling: bool,
+}
+
+impl FluidState {
+    pub const NONE: Self = Self {
+        amount: 0,
+        falling: false,
+    };
+    pub const SOURCE: Self = Self {
+        amount: 8,
+        falling: false,
+    };
+
+    /// The water of a `water` block with its `level` property (0 source, 1 to 7 flowing, 8 and
+    /// above falling).
+    pub fn from_level(level: u8) -> Self {
+        match level {
+            0 => Self::SOURCE,
+            1..=7 => Self {
+                amount: 8 - level,
+                falling: false,
+            },
+            _ => Self {
+                amount: 8,
+                falling: true,
+            },
+        }
+    }
+
+    pub fn is_empty(self) -> bool {
+        self.amount == 0
+    }
+
+    /// The height of the water in its own block, in ninths of a block.
+    pub fn own_height(self) -> f32 {
+        f32::from(self.amount) / 9.0
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -35,6 +212,26 @@ pub struct BlockPhysics {
     pub friction: f32,
     pub speed_factor: f32,
     pub jump_factor: f32,
+}
+
+impl Default for BlockPhysics {
+    fn default() -> Self {
+        Self::AIR
+    }
+}
+
+impl BlockKind {
+    /// Whether standing in this block lets a player climb.
+    pub fn is_climbable(self) -> bool {
+        matches!(
+            self,
+            BlockKind::Climbable
+                | BlockKind::LadderNorth
+                | BlockKind::LadderSouth
+                | BlockKind::LadderEast
+                | BlockKind::LadderWest
+        )
+    }
 }
 
 impl BlockPhysics {
@@ -74,6 +271,10 @@ impl BlockPhysics {
                 | BlockKind::PowderSnow
                 | BlockKind::SweetBerryBush
                 | BlockKind::Climbable
+                | BlockKind::LadderNorth
+                | BlockKind::LadderSouth
+                | BlockKind::LadderEast
+                | BlockKind::LadderWest
                 | BlockKind::Passable
         )
     }
@@ -115,6 +316,36 @@ fn has_solid_cutout_shape(short_name: &str) -> bool {
     ]
     .iter()
     .any(|suffix| short_name.ends_with(suffix))
+}
+
+/// Directional properties that affect interaction outlines, parsed once per block state
+/// by [`BlockPhysicsTable`].
+pub fn pick_shape_props(registry: &BlockRegistry, state: BlockState) -> PickShapeProps {
+    let Some(info) = registry.state(state) else {
+        return PickShapeProps::default();
+    };
+    let property = |key: &str| prop_value(info, key);
+    let multiface = registry.short_name(state) == Some("resin_clump");
+    let face_enabled = |key: &str| multiface && property(key) == Some("true");
+    PickShapeProps {
+        facing: property("facing").and_then(HorizontalFacing::parse),
+        top_half: property("half") == Some("top"),
+        open: property("open") == Some("true"),
+        hinge: property("hinge").and_then(DoorHinge::parse),
+        in_wall: property("in_wall") == Some("true"),
+        face: property("face").and_then(AttachFace::parse),
+        powered: property("powered") == Some("true"),
+        ascending: property("shape").is_some_and(|shape| shape.starts_with("ascending")),
+        snow_layers: property("layers")
+            .and_then(|layers| layers.parse().ok())
+            .unwrap_or(0),
+        down: face_enabled("down"),
+        up: face_enabled("up"),
+        north: face_enabled("north"),
+        south: face_enabled("south"),
+        east: face_enabled("east"),
+        west: face_enabled("west"),
+    }
 }
 
 pub fn classify_block(registry: &BlockRegistry, state: BlockState) -> BlockPhysics {
@@ -192,6 +423,11 @@ pub fn classify_block(registry: &BlockRegistry, state: BlockState) -> BlockPhysi
             kind: BlockKind::SoulSoil,
             ..BlockPhysics::SOLID
         },
+        // `place_wheat_seeds` hits farmland's top at y=0.9375, not the full-block top.
+        "farmland" => BlockPhysics {
+            kind: BlockKind::Farmland,
+            ..BlockPhysics::SOLID
+        },
         "powder_snow" => BlockPhysics {
             kind: BlockKind::PowderSnow,
             ..BlockPhysics::AIR
@@ -200,8 +436,27 @@ pub fn classify_block(registry: &BlockRegistry, state: BlockState) -> BlockPhysi
             kind: BlockKind::SweetBerryBush,
             ..BlockPhysics::AIR
         },
-        "ladder"
-        | "vine"
+        // `resin_clump_inside_player` places the clump in the player's own cell; it has no
+        // collision box even though its render-class fallback would otherwise be solid.
+        "resin_clump" => BlockPhysics {
+            kind: BlockKind::Passable,
+            ..BlockPhysics::AIR
+        },
+        "ladder" => {
+            let facing = registry
+                .state(state)
+                .and_then(|info| prop_value(info, "facing"));
+            BlockPhysics {
+                kind: match facing {
+                    Some("south") => BlockKind::LadderSouth,
+                    Some("east") => BlockKind::LadderEast,
+                    Some("west") => BlockKind::LadderWest,
+                    _ => BlockKind::LadderNorth,
+                },
+                ..BlockPhysics::AIR
+            }
+        }
+        "vine"
         | "twisting_vines"
         | "twisting_vines_plant"
         | "weeping_vines"
@@ -226,14 +481,51 @@ pub fn classify_block(registry: &BlockRegistry, state: BlockState) -> BlockPhysi
                 ..BlockPhysics::SOLID
             }
         }
-        _ if short.ends_with("_fence") || short == "nether_brick_fence" => BlockPhysics {
-            kind: BlockKind::Fence,
-            ..BlockPhysics::SOLID
-        },
+        _ if short.ends_with("_fence") || short == "nether_brick_fence" => {
+            let info = registry.state(state);
+            let joined = |key: &str, bit: u8| {
+                if info.and_then(|info| prop_value(info, key)) == Some("true") {
+                    bit
+                } else {
+                    0
+                }
+            };
+            let arms =
+                joined("north", 1) | joined("east", 2) | joined("south", 4) | joined("west", 8);
+            BlockPhysics {
+                kind: if arms == 0 {
+                    BlockKind::Fence
+                } else {
+                    BlockKind::FenceArms(arms)
+                },
+                ..BlockPhysics::SOLID
+            }
+        }
+        "snow" => {
+            let layers = registry
+                .state(state)
+                .and_then(|info| prop_value(info, "layers"))
+                .and_then(|layers| layers.parse::<u8>().ok())
+                .unwrap_or(1)
+                .clamp(1, 8);
+            BlockPhysics {
+                kind: BlockKind::SnowLayer(layers),
+                ..BlockPhysics::SOLID
+            }
+        }
         _ if short.ends_with("_wall") => BlockPhysics {
             kind: BlockKind::Wall,
             ..BlockPhysics::SOLID
         },
+        _ if short.ends_with("_stairs") => {
+            match registry.state(state).and_then(StairShape::parse) {
+                Some(shape) => BlockPhysics {
+                    kind: BlockKind::Stairs(shape),
+                    ..BlockPhysics::SOLID
+                },
+                None => BlockPhysics::SOLID,
+            }
+        }
         _ if entry.render_class == BlockRenderClass::Cutout && !has_solid_cutout_shape(short) => {
             BlockPhysics {
                 kind: BlockKind::Passable,
@@ -246,15 +538,48 @@ pub fn classify_block(registry: &BlockRegistry, state: BlockState) -> BlockPhysi
 
 /// `classify_block` for every state of one registry, worked out once so a
 /// collision probe is a table read instead of block name matching.
+#[derive(Debug, Clone, Copy, Default)]
+struct BlockStatePhysics {
+    physics: BlockPhysics,
+    pick_props: PickShapeProps,
+    fluid: FluidState,
+}
+
+/// The water in `state`.
+pub fn classify_fluid(registry: &BlockRegistry, state: BlockState) -> FluidState {
+    let Some(entry) = registry.block(state) else {
+        return FluidState::NONE;
+    };
+    match entry.short_name.as_str() {
+        "water" => {
+            let level = registry
+                .state(state)
+                .and_then(|info| prop_value(info, "level"))
+                .and_then(|level| level.parse().ok())
+                .unwrap_or(0);
+            FluidState::from_level(level)
+        }
+        "bubble_column" => FluidState::SOURCE,
+        _ => FluidState::NONE,
+    }
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct BlockPhysicsTable {
-    states: Vec<BlockPhysics>,
+    states: Vec<BlockStatePhysics>,
 }
 
 impl BlockPhysicsTable {
     pub fn new(registry: &BlockRegistry) -> Self {
         let states = (0..registry.state_count())
-            .map(|state| classify_block(registry, state as BlockState))
+            .map(|state| {
+                let state = state as BlockState;
+                BlockStatePhysics {
+                    physics: classify_block(registry, state),
+                    pick_props: pick_shape_props(registry, state),
+                    fluid: classify_fluid(registry, state),
+                }
+            })
             .collect();
         Self { states }
     }
@@ -263,8 +588,25 @@ impl BlockPhysicsTable {
     /// built from, and answers for states past the table.
     pub fn get(&self, registry: &BlockRegistry, state: BlockState) -> BlockPhysics {
         match self.states.get(state as usize) {
-            Some(&physics) => physics,
+            Some(&cached) => cached.physics,
             None => classify_block(registry, state),
+        }
+    }
+
+    /// The water in `state`.
+    pub fn fluid(&self, registry: &BlockRegistry, state: BlockState) -> FluidState {
+        match self.states.get(state as usize) {
+            Some(&cached) => cached.fluid,
+            None => classify_fluid(registry, state),
+        }
+    }
+
+    /// Directional interaction-outline properties of `state`, parsed when the table was
+    /// built rather than again for every raycast cell.
+    pub fn pick_props(&self, registry: &BlockRegistry, state: BlockState) -> PickShapeProps {
+        match self.states.get(state as usize) {
+            Some(&cached) => cached.pick_props,
+            None => pick_shape_props(registry, state),
         }
     }
 }
@@ -281,6 +623,7 @@ pub fn push_block_boxes(physics: BlockPhysics, x: i32, y: i32, z: i32, out: &mut
         | BlockKind::BlueIce
         | BlockKind::SoulSoil => out.push(Aabb::new(bx, by, bz, bx + 1.0, by + 1.0, bz + 1.0)),
         BlockKind::SoulSand => out.push(Aabb::new(bx, by, bz, bx + 1.0, by + 0.875, bz + 1.0)),
+        BlockKind::Farmland => out.push(Aabb::new(bx, by, bz, bx + 1.0, by + 0.9375, bz + 1.0)),
         BlockKind::Honey => out.push(Aabb::new(
             bx + 0.0625,
             by,
@@ -291,7 +634,8 @@ pub fn push_block_boxes(physics: BlockPhysics, x: i32, y: i32, z: i32, out: &mut
         )),
         BlockKind::SlabBottom => out.push(Aabb::new(bx, by, bz, bx + 1.0, by + 0.5, bz + 1.0)),
         BlockKind::SlabTop => out.push(Aabb::new(bx, by + 0.5, bz, bx + 1.0, by + 1.0, bz + 1.0)),
-        BlockKind::Fence | BlockKind::Wall => out.push(Aabb::new(
+        BlockKind::Stairs(shape) => push_stair_boxes(shape, bx, by, bz, out),
+        BlockKind::Wall => out.push(Aabb::new(
             bx + 0.25,
             by,
             bz + 0.25,
@@ -299,6 +643,87 @@ pub fn push_block_boxes(physics: BlockPhysics, x: i32, y: i32, z: i32, out: &mut
             by + 1.5,
             bz + 0.75,
         )),
+        // A fence post is 4 pixels wide and 1.5 blocks tall; the arms are as wide as the post.
+        BlockKind::Fence => out.push(Aabb::new(
+            bx + 0.375,
+            by,
+            bz + 0.375,
+            bx + 0.625,
+            by + 1.5,
+            bz + 0.625,
+        )),
+        BlockKind::FenceArms(arms) => {
+            out.push(Aabb::new(
+                bx + 0.375,
+                by,
+                bz + 0.375,
+                bx + 0.625,
+                by + 1.5,
+                bz + 0.625,
+            ));
+            if arms & 1 != 0 {
+                out.push(Aabb::new(
+                    bx + 0.375,
+                    by,
+                    bz,
+                    bx + 0.625,
+                    by + 1.5,
+                    bz + 0.375,
+                ));
+            }
+            if arms & 2 != 0 {
+                out.push(Aabb::new(
+                    bx + 0.625,
+                    by,
+                    bz + 0.375,
+                    bx + 1.0,
+                    by + 1.5,
+                    bz + 0.625,
+                ));
+            }
+            if arms & 4 != 0 {
+                out.push(Aabb::new(
+                    bx + 0.375,
+                    by,
+                    bz + 0.625,
+                    bx + 0.625,
+                    by + 1.5,
+                    bz + 1.0,
+                ));
+            }
+            if arms & 8 != 0 {
+                out.push(Aabb::new(
+                    bx,
+                    by,
+                    bz + 0.375,
+                    bx + 0.375,
+                    by + 1.5,
+                    bz + 0.625,
+                ));
+            }
+        }
+        // One layer has no collision; every further layer adds an eighth.
+        BlockKind::SnowLayer(layers) => {
+            if layers > 1 {
+                out.push(Aabb::new(
+                    bx,
+                    by,
+                    bz,
+                    bx + 1.0,
+                    by + f64::from(layers - 1) * 0.125,
+                    bz + 1.0,
+                ));
+            }
+        }
+        // The ladder is a 3/16 plate on the block it hangs on.
+        BlockKind::LadderNorth => {
+            out.push(Aabb::new(bx, by, bz + 0.8125, bx + 1.0, by + 1.0, bz + 1.0))
+        }
+        BlockKind::LadderSouth => out.push(Aabb::new(bx, by, bz, bx + 1.0, by + 1.0, bz + 0.1875)),
+        BlockKind::LadderEast => out.push(Aabb::new(bx, by, bz, bx + 0.1875, by + 1.0, bz + 1.0)),
+        BlockKind::LadderWest => {
+            out.push(Aabb::new(bx + 0.8125, by, bz, bx + 1.0, by + 1.0, bz + 1.0))
+        }
         BlockKind::Air
         | BlockKind::Water
         | BlockKind::Lava
@@ -317,7 +742,33 @@ pub trait CollisionWorld {
 
     fn block_boxes(&self, x: i32, y: i32, z: i32, out: &mut Vec<Aabb>);
 
+    /// Interaction outlines used by the crosshair raycast. Most blocks use their
+    /// collision boxes; shaped or non-colliding blocks override this.
+    fn pick_boxes(&self, x: i32, y: i32, z: i32, out: &mut Vec<Aabb>) {
+        self.block_boxes(x, y, z, out);
+    }
+
     fn is_loaded(&self, chunk_x: i32, chunk_z: i32) -> bool;
+
+    /// The water in the block. Worlds that know the `level` of flowing water override this;
+    /// by default every water or bubble column block is a source.
+    fn fluid_state(&self, x: i32, y: i32, z: i32) -> FluidState {
+        match self.block_physics(x, y, z).kind {
+            BlockKind::Water | BlockKind::BubbleColumnUp | BlockKind::BubbleColumnDown => {
+                FluidState::SOURCE
+            }
+            _ => FluidState::NONE,
+        }
+    }
+
+    /// The lava in the block: like the water, a `level` 1 to 7 holds `8 - level` and lower than a
+    /// source (`lava_flow`). By default every lava block is a source.
+    fn lava_state(&self, x: i32, y: i32, z: i32) -> FluidState {
+        match self.block_physics(x, y, z).kind {
+            BlockKind::Lava => FluidState::SOURCE,
+            _ => FluidState::NONE,
+        }
+    }
 
     /// The real world behind this view, for block names, tags and the held
     /// item. Test worlds have none.
@@ -366,12 +817,103 @@ impl CollisionWorld for WorldCollider<'_> {
         push_block_boxes(physics, x, y, z, out);
     }
 
+    fn pick_boxes(&self, x: i32, y: i32, z: i32, out: &mut Vec<Aabb>) {
+        let physics = self.block_physics(x, y, z);
+        let Some(state) = self.world.block(x, y, z) else {
+            return;
+        };
+        let Some(entry) = self.registry.block(state) else {
+            push_block_boxes(physics, x, y, z, out);
+            return;
+        };
+        let props = match self.table {
+            Some(table) => table.pick_props(self.registry, state),
+            None => pick_shape_props(self.registry, state),
+        };
+        push_pick_boxes(&entry.short_name, props, physics, x, y, z, out);
+    }
+
     fn is_loaded(&self, chunk_x: i32, chunk_z: i32) -> bool {
         self.world.column(chunk_x, chunk_z).is_some()
     }
 
+    fn fluid_state(&self, x: i32, y: i32, z: i32) -> FluidState {
+        self.world
+            .block(x, y, z)
+            .map_or(FluidState::NONE, |state| match self.table {
+                Some(table) => table.fluid(self.registry, state),
+                None => classify_fluid(self.registry, state),
+            })
+    }
+
+    fn lava_state(&self, x: i32, y: i32, z: i32) -> FluidState {
+        self.world.block(x, y, z).map_or(FluidState::NONE, |state| {
+            match self.registry.block(state) {
+                Some(entry) if entry.short_name == "lava" => {
+                    let level = self
+                        .registry
+                        .state(state)
+                        .and_then(|info| prop_value(info, "level"))
+                        .and_then(|level| level.parse().ok())
+                        .unwrap_or(0);
+                    FluidState::from_level(level)
+                }
+                _ => FluidState::NONE,
+            }
+        })
+    }
+
     fn dig_world(&self) -> Option<WorldCollider<'_>> {
         Some(*self)
+    }
+}
+
+/// A world with the boxes of entities a player stands on and bumps into (boats), on top of
+/// its blocks. Each box shows up in every block cell it overlaps.
+pub struct WithEntityBoxes<'a, W> {
+    pub world: &'a W,
+    pub boxes: &'a [Aabb],
+}
+
+impl<W: CollisionWorld> CollisionWorld for WithEntityBoxes<'_, W> {
+    fn block_physics(&self, x: i32, y: i32, z: i32) -> BlockPhysics {
+        self.world.block_physics(x, y, z)
+    }
+
+    fn block_boxes(&self, x: i32, y: i32, z: i32, out: &mut Vec<Aabb>) {
+        self.world.block_boxes(x, y, z, out);
+        let (bx, by, bz) = (f64::from(x), f64::from(y), f64::from(z));
+        for b in self.boxes {
+            if b.min_x < bx + 1.0
+                && b.max_x > bx
+                && b.min_y < by + 1.0
+                && b.max_y > by
+                && b.min_z < bz + 1.0
+                && b.max_z > bz
+            {
+                out.push(*b);
+            }
+        }
+    }
+
+    fn pick_boxes(&self, x: i32, y: i32, z: i32, out: &mut Vec<Aabb>) {
+        self.world.pick_boxes(x, y, z, out);
+    }
+
+    fn is_loaded(&self, chunk_x: i32, chunk_z: i32) -> bool {
+        self.world.is_loaded(chunk_x, chunk_z)
+    }
+
+    fn fluid_state(&self, x: i32, y: i32, z: i32) -> FluidState {
+        self.world.fluid_state(x, y, z)
+    }
+
+    fn lava_state(&self, x: i32, y: i32, z: i32) -> FluidState {
+        self.world.lava_state(x, y, z)
+    }
+
+    fn dig_world(&self) -> Option<WorldCollider<'_>> {
+        self.world.dig_world()
     }
 }
 
@@ -464,15 +1006,19 @@ pub fn collide_swept(
     let collided_z = (rz - dz).abs() > COLLISION_EPSILON;
     let mut horizontal_collision = collided_x || collided_z;
 
-    let fell_onto_ground = on_ground || (collided_y && dy < 0.0);
-    if fell_onto_ground && horizontal_collision && step_height > 0.0 {
-        let step_expanded = aabb.expand_towards(dx, step_height, dz);
+    let landed = collided_y && dy < 0.0;
+    if (on_ground || landed) && horizontal_collision && step_height > 0.0 {
+        // A fall that ends on the floor lands first and steps from there: a wall taller than
+        // the step height beside the landing spot stays a wall (1.21 rule, how Grim predicts it).
+        let base_y = if landed { ry } else { 0.0 };
+        let start = aabb.offset(0.0, base_y, 0.0);
+        let step_expanded = start.expand_towards(dx, step_height, dz);
         let mut step_boxes = Vec::new();
         collect_boxes(&step_expanded, world, &mut step_boxes);
 
-        let (sx, sy, sz) = collide_axes(aabb, dx, step_height, dz, &step_boxes);
-        let up_only = collide_axes(aabb, 0.0, step_height, 0.0, &step_boxes).1;
-        let stepped = aabb.offset(0.0, up_only, 0.0);
+        let (sx, sy, sz) = collide_axes(&start, dx, step_height, dz, &step_boxes);
+        let up_only = collide_axes(&start, 0.0, step_height, 0.0, &step_boxes).1;
+        let stepped = start.offset(0.0, up_only, 0.0);
         let (lx, _, lz) = collide_axes(&stepped, dx, 0.0, dz, &step_boxes);
 
         let base_dist = rx * rx + rz * rz;
@@ -485,10 +1031,11 @@ pub fn collide_swept(
             (sx, sy, sz)
         };
         if best_x * best_x + best_z * best_z > base_dist {
-            let down_start = aabb.offset(best_x, best_y, best_z);
-            let drop_y = collide_axes(&down_start, 0.0, -best_y + ry, 0.0, &step_boxes).1;
+            let down_start = start.offset(best_x, best_y, best_z);
+            let drop_y =
+                collide_axes(&down_start, 0.0, -best_y + (ry - base_y), 0.0, &step_boxes).1;
             rx = best_x;
-            ry = best_y + drop_y;
+            ry = base_y + best_y + drop_y;
             rz = best_z;
             horizontal_collision =
                 (rx - dx).abs() > COLLISION_EPSILON || (rz - dz).abs() > COLLISION_EPSILON;
@@ -554,6 +1101,115 @@ mod tests {
         }
     }
 
+    fn stairs(facing: HorizontalFacing, top: bool, corner: StairCorner) -> BlockPhysics {
+        BlockPhysics {
+            kind: BlockKind::Stairs(StairShape {
+                facing,
+                top,
+                corner,
+            }),
+            ..BlockPhysics::SOLID
+        }
+    }
+
+    fn stair_boxes(physics: BlockPhysics) -> Vec<Aabb> {
+        let mut out = Vec::new();
+        push_block_boxes(physics, 0, 0, 0, &mut out);
+        out
+    }
+
+    #[test]
+    fn flowing_water_holds_eight_minus_its_level() {
+        assert_eq!(FluidState::from_level(0), FluidState::SOURCE);
+        assert_eq!(FluidState::from_level(3).amount, 5);
+        assert_eq!(FluidState::from_level(7).amount, 1);
+        let falling = FluidState::from_level(8);
+        assert!(falling.falling && falling.amount == 8);
+        assert!(FluidState::NONE.is_empty());
+        assert_eq!(FluidState::SOURCE.own_height(), 8.0 / 9.0);
+    }
+
+    fn covers(boxes: &[Aabb], x: f64, y: f64, z: f64) -> bool {
+        boxes.iter().any(|b| {
+            x > b.min_x && x < b.max_x && y > b.min_y && y < b.max_y && z > b.min_z && z < b.max_z
+        })
+    }
+
+    #[test]
+    fn stairs_fill_the_base_and_the_quarters_they_rise_towards() {
+        use HorizontalFacing::*;
+        let straight = stair_boxes(stairs(East, false, StairCorner::Straight));
+        assert!(covers(&straight, 0.25, 0.25, 0.25));
+        assert!(covers(&straight, 0.75, 0.75, 0.25));
+        assert!(covers(&straight, 0.75, 0.75, 0.75));
+        assert!(!covers(&straight, 0.25, 0.75, 0.25));
+        assert!(!covers(&straight, 0.25, 0.75, 0.75));
+
+        let hanging = stair_boxes(stairs(North, true, StairCorner::Straight));
+        assert!(covers(&hanging, 0.5, 0.75, 0.5));
+        assert!(covers(&hanging, 0.25, 0.25, 0.25));
+        assert!(!covers(&hanging, 0.25, 0.25, 0.75));
+
+        // Facing south, left is east.
+        let outer_left = stair_boxes(stairs(South, false, StairCorner::OuterLeft));
+        assert!(covers(&outer_left, 0.75, 0.75, 0.75));
+        assert!(!covers(&outer_left, 0.25, 0.75, 0.75));
+        assert!(!covers(&outer_left, 0.75, 0.75, 0.25));
+        let outer_right = stair_boxes(stairs(South, false, StairCorner::OuterRight));
+        assert!(covers(&outer_right, 0.25, 0.75, 0.75));
+        assert!(!covers(&outer_right, 0.75, 0.75, 0.75));
+        let inner_left = stair_boxes(stairs(South, false, StairCorner::InnerLeft));
+        assert!(covers(&inner_left, 0.75, 0.75, 0.25));
+        assert!(covers(&inner_left, 0.25, 0.75, 0.75));
+        assert!(!covers(&inner_left, 0.25, 0.75, 0.25));
+        let inner_right = stair_boxes(stairs(South, false, StairCorner::InnerRight));
+        assert!(covers(&inner_right, 0.25, 0.75, 0.25));
+        assert!(!covers(&inner_right, 0.75, 0.75, 0.25));
+    }
+
+    #[test]
+    fn a_player_walks_up_a_stair_but_not_into_the_next_full_block() {
+        let mut world = MockWorld::flat_floor(0, 8);
+        world.set(
+            3,
+            1,
+            0,
+            stairs(HorizontalFacing::East, false, StairCorner::Straight),
+        );
+        let start = Aabb::from_feet(2.6, 1.0, 0.5, 0.6, 1.8);
+        let res = collide_swept(&start, 0.28, -0.0784, 0.0, 0.6, true, &world);
+        assert!((res.dx - 0.28).abs() < 1e-9, "stepped dx {}", res.dx);
+        assert!((res.dy - 0.5).abs() < 1e-9, "stepped dy {}", res.dy);
+        assert!(!res.horizontal_collision);
+    }
+
+    #[test]
+    fn a_fall_lands_before_it_steps_so_a_tall_wall_stays_a_wall() {
+        // Floor top at 1.0, a full block beside the landing spot (top 2.0). The player falls
+        // along its face from 1.437: stepping from the landing spot (1.0) cannot clear it.
+        let mut world = MockWorld::flat_floor(0, 8);
+        world.set(2, 1, 0, BlockPhysics::SOLID);
+        let start = Aabb::from_feet(1.7, 1.437, 0.5, 0.6, 1.8);
+        let res = collide_swept(&start, 0.2, -0.85, 0.0, 0.6, false, &world);
+        assert!(res.collided_x && res.collided_y);
+        assert!(res.dx.abs() < 1e-9, "dx {}", res.dx);
+        assert!((res.dy + 0.437).abs() < 1e-9, "dy {}", res.dy);
+
+        // A half block beside the landing spot is still stepped onto.
+        world.set(
+            2,
+            1,
+            0,
+            BlockPhysics {
+                kind: BlockKind::SlabBottom,
+                ..BlockPhysics::SOLID
+            },
+        );
+        let res = collide_swept(&start, 0.2, -0.85, 0.0, 0.6, false, &world);
+        assert!((res.dx - 0.2).abs() < 1e-9, "dx {}", res.dx);
+        assert!((res.dy + 0.437 - 0.5).abs() < 1e-9, "dy {}", res.dy);
+    }
+
     #[test]
     fn swept_collision_handles_floor_walls_step_up_and_ceiling() {
         let mut world = MockWorld::flat_floor(0, 8);
@@ -611,7 +1267,13 @@ mod tests {
                 {"id": 5, "properties": {"type": "bottom"}},
                 {"id": 6, "properties": {"type": "double"}}
             ]},
-            "minecraft:short_grass": {"states": [{"id": 7, "default": true}]}
+            "minecraft:short_grass": {"states": [{"id": 7, "default": true}]},
+            "minecraft:stone_button": {"states": [
+                {"id": 8, "properties": {"face": "floor", "facing": "east", "powered": "true"}}
+            ]},
+            "minecraft:snow": {"states": [
+                {"id": 9, "properties": {"layers": "1"}}
+            ]}
         }"#;
         let reg = BlockRegistry::from_blocks_report(report).unwrap();
         assert_eq!(classify_block(&reg, 0).kind, BlockKind::Air);
@@ -625,6 +1287,11 @@ mod tests {
         assert_eq!(classify_block(&reg, 7).kind, BlockKind::Passable);
 
         let table = BlockPhysicsTable::new(&reg);
+        let button = table.pick_props(&reg, 8);
+        assert_eq!(button.face, Some(AttachFace::Floor));
+        assert_eq!(button.facing, Some(HorizontalFacing::East));
+        assert!(button.powered);
+        assert_eq!(table.pick_props(&reg, 9).snow_layers, 1);
         for state in 0..12 {
             assert_eq!(
                 table.get(&reg, state),

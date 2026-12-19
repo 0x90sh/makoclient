@@ -66,6 +66,7 @@ const CATALOGUE: Catalogue = Catalogue {
 #[derive(Serialize)]
 struct Snapshot {
     preferences: Preferences,
+    analytics_version: u32,
     catalogue: &'static Catalogue,
     client_available: bool,
     session: Session,
@@ -113,6 +114,7 @@ impl Launcher {
             .unwrap_or_default();
         Ok(Snapshot {
             preferences: self.preferences.clone(),
+            analytics_version: preferences::ANALYTICS_VERSION,
             catalogue: &CATALOGUE,
             client_available: self.client_path.is_file(),
             session: self.process.status()?,
@@ -271,7 +273,7 @@ fn finish_quick_setup(
     let Ok(mut launcher) = state.lock() else {
         return false;
     };
-    let share = launcher.preferences.analytics == Some(true);
+    let share = launcher.preferences.analytics_allowed();
     let applied = report.choice.is_some_and(|choice| {
         let mut preferences = launcher.preferences.clone();
         let undo_path = launcher.undo_path();
@@ -925,7 +927,11 @@ fn check_for_updates(app: tauri::AppHandle, state: State<'_, Mutex<Launcher>>) -
 }
 
 fn install_staged(app: &tauri::AppHandle, launcher: &mut Launcher) -> Result<()> {
-    let running = launcher.launch_in_progress || launcher.process.status()?.running;
+    let running = launcher.launch_in_progress
+        || launcher.import_in_progress
+        || launcher.quick_setup.running()
+        || launcher.downloader.running()
+        || launcher.process.status()?.running;
     let updates = launcher.updates.clone();
     let staged = updates.begin_install(running).map_err(anyhow::Error::msg)?;
     let marker = launcher.config_path.with_file_name(update::INSTALL_MARKER);
@@ -1013,6 +1019,9 @@ fn spawn_update_scheduler(app: tauri::AppHandle) {
                 let auto = launcher.preferences.auto_update;
                 let notice_shown = launcher.updates.ready_notice_shown();
                 let game_busy = launcher.launch_in_progress
+                    || launcher.import_in_progress
+                    || launcher.quick_setup.running()
+                    || launcher.downloader.running()
                     || (auto
                         && notice_shown
                         && launcher.process.status().map_or(true, |s| s.running));

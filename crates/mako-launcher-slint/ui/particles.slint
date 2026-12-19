@@ -1,0 +1,102 @@
+import { ThemeParticles, ParticleShape, Drift } from "theme.slint";
+import { StudioPart, StudioLayers, PickZone } from "pick.slint";
+
+component Particle inherits Rectangle {
+    in property <Drift> drift;
+    in property <float> phase;
+
+    property <ParticleShape> shape: ThemeParticles.shape;
+    property <color> tint: ThemeParticles.color;
+    property <length> size: root.drift.size * 1px;
+    property <float> u: mod(root.phase / 1000 * ThemeParticles.speed + root.drift.offset, root.drift.seconds) / root.drift.seconds;
+    property <float> fade: u < 0.1 ? 10 * u : u < 0.85 ? 1 : (1 - u) / 0.15;
+    property <length> sway-x: root.drift.x * root.width + root.drift.sway * 1px * sin((u * 2 + root.drift.y) * 360deg);
+    property <length> fall-y: -root.size + (root.height + 2 * root.size) * u;
+    property <length> rise-y: root.height + root.size - (root.height + 2 * root.size) * u;
+    property <float> turn: abs(cos((u * 3 + root.drift.y) * 360deg));
+    property <float> twinkle: 0.5 + 0.5 * sin((u + root.drift.y) * 360deg);
+
+    if root.shape == ParticleShape.snow: Rectangle {
+        width: root.size;
+        height: root.size;
+        x: root.sway-x;
+        y: root.fall-y;
+        border-radius: root.size / 2;
+        background: root.tint.with-alpha(0.85 * root.fade);
+    }
+
+    if root.shape == ParticleShape.petals: Path {
+        width: root.size * (0.25 + 0.75 * root.turn);
+        height: root.size * 1.4;
+        x: root.sway-x - self.width / 2;
+        y: root.fall-y;
+        viewbox-width: 10;
+        viewbox-height: 10;
+        commands: "M5 0 C10 3 8 9 5 10 C2 9 0 3 5 0 Z";
+        fill: root.tint.with-alpha(0.9 * root.fade);
+    }
+
+    if root.shape == ParticleShape.stars: Path {
+        property <length> s: root.size * (0.7 + 0.3 * root.twinkle);
+        width: self.s;
+        height: self.s;
+        x: root.drift.x * root.width - self.s / 2;
+        y: root.drift.y * root.height - self.s / 2;
+        viewbox-width: 2;
+        viewbox-height: 2;
+        commands: "M1 0 L1.25 0.75 L2 1 L1.25 1.25 L1 2 L0.75 1.25 L0 1 L0.75 0.75 Z";
+        fill: root.tint.with-alpha(0.2 + 0.8 * root.twinkle);
+    }
+
+    if root.shape == ParticleShape.lilies: Path {
+        width: root.size;
+        height: root.size;
+        x: root.sway-x - self.width / 2;
+        y: root.rise-y;
+        viewbox-width: 10;
+        viewbox-height: 10;
+        commands: "M5 1 C7 4 7 8 5 10 C3 8 3 4 5 1 Z M0.5 3 C3 5 4 8 5 10 C2 10 0 7 0.5 3 Z M9.5 3 C7 5 6 8 5 10 C8 10 10 7 9.5 3 Z";
+        fill: root.tint.with-alpha(0.8 * root.fade);
+    }
+
+    if root.shape == ParticleShape.bubbles: Rectangle {
+        width: root.size;
+        height: root.size;
+        x: root.sway-x;
+        y: root.rise-y;
+        border-radius: root.size / 2;
+        border-width: 1px;
+        border-color: root.tint.with-alpha(0.55 * root.fade);
+        background: root.tint.with-alpha(0.12 * root.fade);
+    }
+}
+
+/// The particle overlay of a theme. One timer moves everything: 25 updates a second while the window is
+/// awake and in use, none while it is hidden for the game. The pool is fixed, nothing is allocated per frame.
+export component ParticleLayer inherits Rectangle {
+    in property <bool> awake: true;
+    property <float> phase;
+    property <bool> hidden: StudioLayers.hides(StudioPart.particles, -1);
+
+    clip: true;
+    visible: !root.hidden;
+
+    Timer {
+        interval: 40ms;
+        running: root.awake && !root.hidden;
+        triggered => { root.phase = animation-tick() / 1ms; }
+    }
+
+    for drift in ThemeParticles.drifts: Particle {
+        width: root.width;
+        height: root.height;
+        drift: drift;
+        phase: root.phase;
+    }
+
+    // Only outlined when the Layers panel selects it; the particles drift over everything, so they are not picked.
+    PickZone {
+        part: StudioPart.particles;
+        pickable: false;
+    }
+}

@@ -1,0 +1,174 @@
+name: Slint launcher release
+
+# Manual only. Builds the Slint launcher (plan row 13 in docs/plans/2026-12-08-slint-launcher.md) as the AppImage
+# and the Windows installer and zip under the names the 0.1.x updater expects. The current releases
+# (release-linux.yml, release-windows-arm.yml, the founder's Windows build) are not touched until the founder
+# switches over; see "Slint launcher: packaging" in docs/launcher.md.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to attach the files to, for example v0.2.0 (run with --ref set to that tag; the Linux signing key only works for v* tags). Empty keeps everything as workflow artifacts.
+        required: false
+        default: ''
+      linux:
+        description: Build the signed Linux AppImages.
+        type: boolean
+        default: true
+      windows:
+        description: Build the unsigned Windows installers and zips (x64 and ARM64). The signed x64 installer is built on the founder's PC.
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: slint-release-${{ inputs.tag || github.run_id }}
+  cancel-in-progress: false
+
+env:
+  CARGO_INCREMENTAL: '0'
+
+jobs:
+  appimage:
+    if: inputs.linux
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-22.04
+            arch: x86_64
+            appimagetool_sha256: ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0
+          - runner: ubuntu-22.04-arm
+            arch: aarch64
+            appimagetool_sha256: f0837e7448a0c1e4e650a93bb3e85802546e60654ef287576f46c71c126a9158
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 120
+    environment: linux-release
+    env:
+      TAG: ${{ inputs.tag }}
+      REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.ref }}
+      - name: System libraries
+        run: |
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.*; sudo apt-get update -q
+          sudo apt-get install -yq --no-install-recommends libxkbcommon-dev libwayland-dev libfontconfig1-dev libasound2-dev libssl-dev libudev-dev pkg-config libfuse2 file
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: slint-release-${{ matrix.arch }}
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: tauri-cli@2
+      - name: appimagetool 1.9.1 (pinned by SHA-256)
+        run: |
+          set -euo pipefail
+          curl -fsSL -o "$RUNNER_TEMP/appimagetool" "https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-${{ matrix.arch }}.AppImage"
+          echo "${{ matrix.appimagetool_sha256 }}  $RUNNER_TEMP/appimagetool" | sha256sum -c -
+          chmod +x "$RUNNER_TEMP/appimagetool"
+      - name: Build and sign the AppImage
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.MAKO_LINUX_UPDATE_KEY }}
+          APPIMAGETOOL: ${{ runner.temp }}/appimagetool
+        run: |
+          set -euo pipefail
+          [ -n "$TAURI_SIGNING_PRIVATE_KEY" ] || { echo "MAKO_LINUX_UPDATE_KEY is missing from the linux-release environment." >&2; exit 1; }
+          version="$(python3 -c 'import json; print(json.load(open("crates/mako-launcher/tauri.conf.json"))["version"])')"
+          [ "v$version" = "${TAG:-v$version}" ] || { echo "Tag $TAG does not match version $version in tauri.conf.json." >&2; exit 1; }
+          export MAKO_UPDATE_PUBKEY="$(tr -d '\r\n' < tools/linux-update.key.pub)"
+          export MAKO_UPDATE_ENDPOINT="https://github.com/$REPO/releases/latest/download/latest-linux-{{arch}}.json"
+          python3 tools/package-launcher-slint.py linux --release --release-dir ".local/release/$version"
+          python3 tools/release-manifest.py --version "$version" \
+            --endpoint "$MAKO_UPDATE_ENDPOINT" \
+            --out ".local/release/$version" --artifact ".local/release/$version/MakoClient-$version-linux-${{ matrix.arch }}.AppImage" \
+            --name "latest-linux-${{ matrix.arch }}.json" \
+            --url "https://github.com/$REPO/releases/download/v$version/MakoClient-$version-linux-${{ matrix.arch }}.AppImage" \
+            --platform "linux-${{ matrix.arch }}" --platform "linux-${{ matrix.arch }}-appimage"
+      - name: Keep as a workflow artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: slint-appimage-${{ matrix.arch }}
+          path: |
+            .local/release/*/*.AppImage
+            .local/release/*/*.AppImage.sig
+            .local/release/*/latest-linux-*.json
+            .local/release/*/SHA256SUMS-linux
+          retention-days: 14
+      - name: Attach to the release
+        if: env.TAG != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          dir="$(ls -d .local/release/*/ | head -n1)"
+          sums="$dir/SHA256SUMS-linux"
+          if [ "${{ matrix.arch }}" != x86_64 ]; then
+            mv "$sums" "$dir/SHA256SUMS-linux-${{ matrix.arch }}"
+            sums="$dir/SHA256SUMS-linux-${{ matrix.arch }}"
+          fi
+          # The manifest goes up last, so no launcher sees it before the AppImage it points to.
+          gh release upload "$TAG" "$dir"/*.AppImage "$dir"/*.AppImage.sig "$sums" --clobber
+          gh release upload "$TAG" "$dir"/latest-linux-*.json --clobber
+
+  windows:
+    if: inputs.windows
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-latest
+            arch: x64
+          - runner: windows-11-arm
+            arch: arm64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 120
+    env:
+      TAG: ${{ inputs.tag }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.ref }}
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: slint-release-windows-${{ matrix.arch }}
+      - name: NSIS
+        shell: pwsh
+        run: |
+          if (-not (Get-Command makensis -ErrorAction SilentlyContinue)) { choco install nsis -y --no-progress }
+          $nsis = "C:\Program Files (x86)\NSIS"
+          if (Test-Path $nsis) { $nsis | Out-File -Append -Encoding utf8 $env:GITHUB_PATH }
+      - name: Build the installer and zip, unsigned (the update key stays on the founder PC)
+        shell: pwsh
+        run: python tools/package-launcher-slint.py windows --arch ${{ matrix.arch }}
+      - name: Checksums
+        shell: pwsh
+        run: |
+          $out = ".local/launcher-slint"
+          $files = Get-ChildItem $out -File | Where-Object { $_.Extension -in @(".exe", ".zip") }
+          if (-not $files) { throw "No installer in $out" }
+          $files | ForEach-Object { "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower())  $($_.Name)" } |
+            Set-Content (Join-Path $out "SHA256SUMS-windows-${{ matrix.arch }}") -Encoding ascii
+      - name: Keep as a workflow artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: slint-windows-${{ matrix.arch }}
+          path: |
+            .local/launcher-slint/*-setup.exe
+            .local/launcher-slint/*.zip
+            .local/launcher-slint/SHA256SUMS-windows-*
+          retention-days: 14
+      - name: Attach to the release
+        if: env.TAG != ''
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $out = ".local/launcher-slint"
+          $files = Get-ChildItem $out -File | Where-Object { $_.Name -like "*-windows-${{ matrix.arch }}*" -or $_.Name -like "SHA256SUMS-windows-${{ matrix.arch }}" }
+          gh release upload $env:TAG ($files | ForEach-Object FullName) --clobber
+          if ($LASTEXITCODE -ne 0) { throw "gh release upload failed" }

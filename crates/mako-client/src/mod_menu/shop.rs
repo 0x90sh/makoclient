@@ -105,6 +105,23 @@ fn entry_at(items: &[Item], index: usize) -> Option<Entry> {
     })
 }
 
+fn progress_line(status: &mako_auth::CoinStatus) -> String {
+    let days = if status.streak == 1 { "day" } else { "days" };
+    let daily = if status.daily_claimed {
+        format!(
+            "next daily reward {}",
+            crate::coins::label(status.next_daily_coins)
+        )
+    } else {
+        "daily reward ready".to_owned()
+    };
+    format!(
+        "Earned today {}. Streak {} {days}, {daily}.",
+        crate::coins::label(status.earned_today),
+        status.streak,
+    )
+}
+
 fn matches_chip(entry: &Entry, chip: usize) -> bool {
     let hd = entry.cape.is_some_and(|cape| cape.hd().is_some());
     match chip {
@@ -122,7 +139,7 @@ fn matches_chip(entry: &Entry, chip: usize) -> bool {
 
 pub(super) const SLIDE_SECONDS: f32 = 5.0;
 const OK: u32 = 0x3fcf8e;
-const HERO_H: f32 = 80.0;
+const HERO_H: f32 = 112.0;
 const CAT_H: f32 = 52.0;
 const CHIPS: [&str; 6] = ["All", "Capes", "Hats", "Animated", "HD", "Limited"];
 const BAR_H: f32 = 14.0;
@@ -346,7 +363,8 @@ impl ModMenu {
             self.push(rect, hit);
             x += w + 14.0;
         }
-        let balance = "0";
+        let balance = crate::coins::balance().map_or_else(|| "-".to_owned(), crate::coins::label);
+        let balance = balance.as_str();
         let text_w = ui.text_width(balance, size, Weight::SemiBold);
         let d = 8.0;
         let pill_w = d + text_w + 15.0;
@@ -406,7 +424,7 @@ impl ModMenu {
         let mut y = view.y - offset;
         let w = view.w - 4.0;
         self.set_clip(ui, Some(view));
-        self.draw_store_hero(ui, Rect::new(view.x, y, w, HERO_H), view, items, gui_scale);
+        self.draw_store_hero(ui, Rect::new(view.x, y, w, HERO_H), view, items);
         y += HERO_H + 4.0;
         let search = Rect::new((view.x + w - 130.0).max(view.x), y, 130.0, 12.0);
         self.draw_search_box(ui, search);
@@ -443,14 +461,7 @@ impl ModMenu {
         );
     }
 
-    fn draw_store_hero(
-        &mut self,
-        ui: &mut Ui,
-        hero: Rect,
-        view: Rect,
-        items: &[Item],
-        gui_scale: f32,
-    ) {
+    fn draw_store_hero(&mut self, ui: &mut Ui, hero: Rect, view: Rect, items: &[Item]) {
         if hero.y + hero.h <= view.y || hero.y >= view.y + view.h {
             return;
         }
@@ -479,7 +490,7 @@ impl ModMenu {
         let eyebrow = if slide == 0 { "NEW" } else { "FEATURED" };
         let meta = item.cape.and_then(|cape| cape.meta());
         let by = meta.as_ref().and_then(creator_name);
-        let mut y = hero.y + 9.0;
+        let mut y = hero.y + 14.0;
         ui.text(
             hero.x + pad,
             y,
@@ -506,7 +517,7 @@ impl ModMenu {
         ui.rect(button.x, button.y, button.w, button.h, fill, 6.0);
         centered_text(ui, button, "View", 5.2, Weight::SemiBold, rgb(TEXT));
         self.push(button, hit);
-        let h = hero.h - 2.0;
+        let h = hero.h - 8.0;
         let rect = Rect::new(
             hero.x + hero.w * 0.74 - h * 0.4,
             hero.y + (hero.h - h) / 2.0,
@@ -514,7 +525,7 @@ impl ModMenu {
             h,
         );
         if let Some(cape) = item.cape {
-            self.cape_thumb(ui, cape, rect, view, 0.6, gui_scale, true);
+            self.cape_thumb(ui, cape, rect);
         }
         let progress = (self.store_slide_time / SLIDE_SECONDS).clamp(0.0, 1.0);
         for n in 0..capes {
@@ -561,7 +572,7 @@ impl ModMenu {
             let dim = alpha(self.palette.muted, 0.45);
             if n == 0 {
                 if let Some(cape) = cape {
-                    self.cape_thumb(ui, cape, pic, view, 1.3, gui_scale, true);
+                    self.cape_thumb(ui, cape, pic);
                 }
             } else if n == 1 {
                 if let Some(hat) = hats.first() {
@@ -623,7 +634,7 @@ impl ModMenu {
         let x = strip.x + 30.0;
         ui.text(
             x,
-            strip.y + 5.0,
+            strip.y + 6.0,
             "Free coins",
             6.2,
             Weight::SemiBold,
@@ -632,7 +643,7 @@ impl ModMenu {
         let muted = self.palette.muted;
         for (n, label) in ["Daily reward", "Played today"].into_iter().enumerate() {
             let bx = x + n as f32 * 84.0;
-            ui.text(bx, strip.y + 15.0, label, 4.2, Weight::Regular, muted);
+            ui.text(bx, strip.y + 16.0, label, 4.2, Weight::Regular, muted);
             ui.rect(bx, strip.y + 24.0, 74.0, 2.0, rgba(0xffffff, 0.08), 1.0);
         }
         let button = Rect::new(strip.x + strip.w - 54.0, cy - 6.0, 46.0, 12.0);
@@ -1254,7 +1265,7 @@ impl ModMenu {
             if let Some(hat) = &entry.hat {
                 self.hat_thumb(ui, hat, cell, view, (phase, false), gui_scale);
             } else if let Some(cape) = entry.cape {
-                self.cape_thumb(ui, cape, cell, view, phase, gui_scale, true);
+                self.cape_thumb(ui, cape, cell);
             }
             self.push(zone, hit);
             shown += 1;
@@ -1332,14 +1343,48 @@ impl ModMenu {
             y += ui.line_height(5.0) + 7.0;
         }
         if y + ui.line_height(5.0) <= view.y + view.h {
+            let progress = crate::coins::status().map_or_else(
+                || Cow::Borrowed("Sign in to see your coins, today's progress and your streak."),
+                |status| Cow::Owned(progress_line(&status)),
+            );
             ui.text(
                 x,
                 y + 2.0,
-                "Your progress today and your streak will show here.",
+                &progress,
                 5.0,
                 Weight::Regular,
                 alpha(self.palette.muted, 0.7),
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn status(streak: u32, daily_claimed: bool) -> mako_auth::CoinStatus {
+        mako_auth::CoinStatus {
+            balance: 1_250,
+            earned_today: 1_050,
+            daily_cap: 60,
+            streak,
+            daily_claimed,
+            next_daily_at: 0,
+            next_daily_coins: 60,
+            earn: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn the_progress_line_shows_today_and_the_streak() {
+        assert_eq!(
+            progress_line(&status(9, true)),
+            "Earned today 1,050. Streak 9 days, next daily reward 60."
+        );
+        assert_eq!(
+            progress_line(&status(1, false)),
+            "Earned today 1,050. Streak 1 day, daily reward ready."
+        );
     }
 }

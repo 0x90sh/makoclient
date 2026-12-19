@@ -294,10 +294,16 @@ pub const BUILTIN: &[ModInfo] = &[
         new: false,
         hud: Some((1.0, 0.92)),
         settings: &[
-            toggle(
+            choice(
                 "durability",
-                "Show durability",
-                "Shows how many uses each piece has left.",
+                "Durability",
+                "Choose how each items durability is displayed.",
+                &["Remaining", "Remaining + Max", "Percentage", "Bar", "None"],
+            ),
+            toggle(
+                "durability_color",
+                "Durability color",
+                "Colors durability text by how much durability is left.",
                 true,
             ),
             toggle(
@@ -663,6 +669,12 @@ pub const BUILTIN: &[ModInfo] = &[
                 "Smooth transition",
                 "Eases into the zoom instead of jumping.",
                 true,
+            ),
+            toggle(
+                "hide_hand",
+                "Hide hand",
+                "Hides your hand while you are zooming.",
+                false,
             ),
         ],
     },
@@ -1075,11 +1087,24 @@ pub const BUILTIN: &[ModInfo] = &[
     ModInfo {
         id: crate::FOV_CHANGER,
         name: "FOV changer",
-        description: "Stops sprinting and speed effects from changing your field of view.",
+        description: "Sets a custom field of view up to 150 and stops sprinting and speed effects from changing it.",
         category: Category::Visual,
         new: true,
         hud: None,
         settings: &[
+            toggle(
+                "custom_fov",
+                "Use custom FOV",
+                "Use the field of view below instead of the Options one.",
+                false,
+            ),
+            range(
+                "fov",
+                "Field of view",
+                "Your field of view in degrees.",
+                (30.0, 150.0, 1.0),
+                90.0,
+            ),
             toggle(
                 "no_sprint",
                 "Hide sprint FOV change",

@@ -1,0 +1,85 @@
+{
+ "name": "replace_short_grass_torch",
+ "wire": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 36.7
+ },
+ "blocks": [
+  {
+   "from": [
+    -4,
+    3,
+    -3
+   ],
+   "to": [
+    4,
+    3,
+    8
+   ],
+   "state": "minecraft:grass_block[snowy=false]"
+  },
+  {
+   "from": [
+    0,
+    3,
+    1
+   ],
+   "to": [
+    0,
+    3,
+    1
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    0,
+    4,
+    2
+   ],
+   "to": [
+    0,
+    4,
+    2
+   ],
+   "state": "minecraft:short_grass"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 3,
+   "keys": ""
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 8,
+   "keys": ""
+  }
+ ],
+ "probe": [
+  [
+   0,
+   4,
+   2
+  ],
+  [
+   0,
+   4,
+   1
+  ]
+ ],
+ "hotbar": [
+  {
+   "slot": 0,
+   "item": "minecraft:torch",
+   "count": 16
+  }
+ ]
+}

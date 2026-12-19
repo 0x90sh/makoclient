@@ -1,17 +1,20 @@
 use std::marker::PhantomData;
+use std::time::Instant;
 
-use mako_world::{ColumnPos, World};
+use mako_world::{ColumnPos, EntityKind, ItemStack, World, object_size};
 
 use crate::aabb::Aabb;
 use crate::attribute::{Attribute, Modifier, OP_MULTIPLY, SPRINT_UUID};
 use crate::liquid;
-use crate::math::{cos, floor_double, sin, sqrt_float};
+use crate::math::{cos, floor_double, sin, sqrt_float, wrap_degrees};
 use crate::rules::{BlockEffect, Ruleset, V189};
 use crate::shapes::{self, Kind};
 
 const WALK_SPEED: f32 = 0.1;
 const SPEED_IN_AIR: f32 = 0.02;
 const SPRINT_MODIFIER: f64 = 0.30000001192092896;
+/// The 1.8.9 sprint ends on its own this many ticks after it started (the gate_sprint_double_tap_long trace).
+const SPRINT_TICKS_LIMIT: i32 = 600;
 const PUSH_SIDE: f64 = 0.35;
 const PUSH_HEIGHT: f64 = 0.5;
 const PUSH_SPEED: f32 = 0.1;
@@ -19,6 +22,12 @@ const WATER_JUMP: f64 = 0.03999999910593033;
 const LIQUID_HOP: f64 = 0.30000001192092896;
 const LIQUID_HOP_LIFT: f64 = 0.6000000238418579;
 const PI_F32: f32 = std::f32::consts::PI;
+const ENCHANTMENT_DEPTH_STRIDER: i16 = 8;
+const ENCHANTMENT_KNOCKBACK: i16 = 19;
+const OBJECT_BOAT: u8 = 1;
+const DEPTH_STRIDER_MAX: i16 = 3;
+/// The ground drag Depth Strider moves the water drag toward, 0.6 times 0.91 in float.
+const DEPTH_STRIDER_DRAG: f32 = 0.546_000_06;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct Input {
@@ -134,6 +143,16 @@ pub struct TickOutput {
     pub packet: MovePacket,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct ServerGlide {
+    target: [f64; 3],
+    yaw: f64,
+    pitch: f64,
+    steps: u8,
+}
+
+const GLIDE_STEPS: u8 = 3;
+
 #[derive(Debug, Clone)]
 pub struct Player<R: Ruleset = V189> {
     pub x: f64,
@@ -148,6 +167,8 @@ pub struct Player<R: Ruleset = V189> {
     pub prev_x: f64,
     pub prev_y: f64,
     pub prev_z: f64,
+    server_pos: Option<[i32; 3]>,
+    server_glide: Option<ServerGlide>,
     pub bb: Aabb,
     pub on_ground: bool,
     pub collided_horizontally: bool,
@@ -171,6 +192,8 @@ pub struct Player<R: Ruleset = V189> {
     pub(crate) move_forward: f32,
     jump_ticks: i32,
     sprint_toggle_timer: i32,
+    /// Ticks left before a 1.8.9 sprint ends on its own; 0 means no limit is running.
+    sprint_ticks_left: i32,
     jump_movement_factor: f32,
     fly_boost: f32,
     ai_move_speed: f32,
@@ -189,7 +212,7 @@ pub struct Player<R: Ruleset = V189> {
     rules: PhantomData<R>,
 }
 
-fn collect<R: Ruleset>(world: &World, bb: &Aabb, out: &mut Vec<Aabb>) {
+fn collect<R: Ruleset>(world: &World, bb: &Aabb, walls: Option<[f64; 4]>, out: &mut Vec<Aabb>) {
     out.clear();
     let i = floor_double(bb.min_x);
     let j = floor_double(bb.max_x + 1.0);
@@ -200,6 +223,19 @@ fn collect<R: Ruleset>(world: &World, bb: &Aabb, out: &mut Vec<Aabb>) {
     for x in i..j {
         for z in i1..j1 {
             for y in (k - 1)..l {
+                if let Some(bounds) = walls
+                    && outside_border(bounds, x, z)
+                {
+                    out.push(Aabb::new(
+                        f64::from(x),
+                        f64::from(y),
+                        f64::from(z),
+                        f64::from(x + 1),
+                        f64::from(y + 1),
+                        f64::from(z + 1),
+                    ));
+                    continue;
+                }
                 let state = world.block(x, y, z);
                 if !state.is_air() {
                     R::collision_boxes(world, x, y, z, state, bb, out);
@@ -207,10 +243,54 @@ fn collect<R: Ruleset>(world: &World, bb: &Aabb, out: &mut Vec<Aabb>) {
             }
         }
     }
+    boat_boxes(world, bb, out);
 }
 
-fn blocked<R: Ruleset>(world: &World, bb: &Aabb, scratch: &mut Vec<Aabb>) -> bool {
-    collect::<R>(world, bb, scratch);
+/// Boats are solid for a walking player: their boxes block like blocks, so a player walking into a boat on
+/// the ground steps up onto it. Minecarts are left out until a trace shows how they collide.
+fn boat_boxes(world: &World, bb: &Aabb, out: &mut Vec<Aabb>) {
+    for (_, entity) in world.entities.iter() {
+        let EntityKind::Object { kind, .. } = entity.kind else {
+            continue;
+        };
+        if kind != OBJECT_BOAT {
+            continue;
+        }
+        let Some(size) = object_size(kind) else {
+            continue;
+        };
+        let (x, y, z) = entity.smoothed_position();
+        let half = f64::from(size.width / 2.0);
+        let solid = Aabb::new(
+            x - half,
+            y,
+            z - half,
+            x + half,
+            y + f64::from(size.height),
+            z + half,
+        );
+        if solid.intersects(bb) {
+            out.push(solid);
+        }
+    }
+}
+
+/// The border is measured in whole cells: a cell with any part inside it is inside.
+fn outside_border(bounds: [f64; 4], x: i32, z: i32) -> bool {
+    let [min_x, min_z, max_x, max_z] = bounds;
+    f64::from(x) >= max_x
+        || f64::from(x + 1) <= min_x
+        || f64::from(z) >= max_z
+        || f64::from(z + 1) <= min_z
+}
+
+fn blocked<R: Ruleset>(
+    world: &World,
+    bb: &Aabb,
+    walls: Option<[f64; 4]>,
+    scratch: &mut Vec<Aabb>,
+) -> bool {
+    collect::<R>(world, bb, walls, scratch);
     !scratch.is_empty()
 }
 
@@ -261,7 +341,10 @@ impl<R: Ruleset> Player<R> {
             move_strafe: 0.0,
             move_forward: 0.0,
             jump_ticks: 0,
+            server_pos: None,
+            server_glide: None,
             sprint_toggle_timer: 0,
+            sprint_ticks_left: 0,
             jump_movement_factor: SPEED_IN_AIR,
             fly_boost: 1.0,
             ai_move_speed: WALK_SPEED,
@@ -288,6 +371,63 @@ impl<R: Ruleset> Player<R> {
         p.sensitivity = self.sensitivity;
         p.sprinting = self.sprinting;
         p
+    }
+
+    /// Entity Teleport for the player's own entity id: like the real 1.8.9 client, the player
+    /// glides to the new position and rotation over three ticks while it keeps moving.
+    pub fn server_teleport(&mut self, pos: [i32; 3], yaw: i8, pitch: i8) {
+        self.server_pos = Some(pos);
+        let mut target = pos.map(|v| f64::from(v) / 32.0);
+        if (self.x - target[0]).abs() < 0.03125
+            && (self.y - target[1]).abs() < 0.015625
+            && (self.z - target[2]).abs() < 0.03125
+        {
+            target = [self.x, self.y, self.z];
+        }
+        self.server_glide = Some(ServerGlide {
+            target,
+            yaw: f64::from((i32::from(yaw) * 360) as f32 / 256.0),
+            pitch: f64::from((i32::from(pitch) * 360) as f32 / 256.0),
+            steps: GLIDE_STEPS,
+        });
+    }
+
+    /// Entity Relative Move for the player's own entity id: the delta adds to the last
+    /// position the server sent for this entity, then the player glides there.
+    pub fn server_move_relative(&mut self, delta: [i8; 3]) {
+        let base = self.server_pos.unwrap_or([
+            floor_double(self.x * 32.0),
+            floor_double(self.y * 32.0),
+            floor_double(self.z * 32.0),
+        ]);
+        let pos = [0, 1, 2].map(|i| base[i].wrapping_add(i32::from(delta[i])));
+        self.server_pos = Some(pos);
+        self.server_glide = Some(ServerGlide {
+            target: pos.map(|v| f64::from(v) / 32.0),
+            yaw: f64::from(self.yaw),
+            pitch: f64::from(self.pitch),
+            steps: GLIDE_STEPS,
+        });
+    }
+
+    fn glide_step(&mut self) {
+        let Some(glide) = self.server_glide.as_mut() else {
+            return;
+        };
+        let steps = f64::from(glide.steps);
+        let x = self.x + (glide.target[0] - self.x) / steps;
+        let y = self.y + (glide.target[1] - self.y) / steps;
+        let z = self.z + (glide.target[2] - self.z) / steps;
+        let yaw =
+            (f64::from(self.yaw) + wrap_degrees(glide.yaw - f64::from(self.yaw)) / steps) as f32;
+        let pitch = (f64::from(self.pitch) + (glide.pitch - f64::from(self.pitch)) / steps) as f32;
+        glide.steps -= 1;
+        if glide.steps == 0 {
+            self.server_glide = None;
+        }
+        self.set_position(x, y, z);
+        self.yaw = yaw % 360.0;
+        self.pitch = pitch % 360.0;
     }
 
     pub fn set_position(&mut self, x: f64, y: f64, z: f64) {
@@ -331,8 +471,11 @@ impl<R: Ruleset> Player<R> {
         [self.x, self.y + f64::from(self.eye_height()), self.z]
     }
 
-    pub fn attack(&mut self, target_is_player: bool) {
-        if target_is_player && self.sprinting {
+    /// Slows the attacker after a hit on another player that knocks back: a sprint hit or a held item with
+    /// Knockback. Hits on other entities never land on the client, so they change nothing.
+    pub fn attack(&mut self, target_is_player: bool, held: Option<&ItemStack>) {
+        let knockback = held.map_or(0, |stack| stack.enchantment_level(ENCHANTMENT_KNOCKBACK));
+        if target_is_player && (self.sprinting || knockback > 0) {
             self.motion_x *= 0.6;
             self.motion_z *= 0.6;
             self.set_sprinting(false);
@@ -416,7 +559,7 @@ impl<R: Ruleset> Player<R> {
         self.prev_y = self.y;
         self.prev_z = self.z;
         self.handle_water_movement(world);
-        self.living_update(world, input);
+        self.living_update(world, input, false);
         self.walking_update()
     }
 
@@ -434,9 +577,11 @@ impl<R: Ruleset> Player<R> {
             .expand(0.0, -0.4000000059604645, 0.0)
             .contract(0.001, 0.001, 0.001);
         let (wet, push) = liquid::water_acceleration(world, &probe);
-        self.motion_x += push[0];
-        self.motion_y += push[1];
-        self.motion_z += push[2];
+        if !self.abilities.flying {
+            self.motion_x += push[0];
+            self.motion_y += push[1];
+            self.motion_z += push[2];
+        }
         if wet {
             self.fall_distance = 0.0;
         }
@@ -488,7 +633,15 @@ impl<R: Ruleset> Player<R> {
         liquid::lava_in(world, &probe)
     }
 
-    pub(crate) fn living_update(&mut self, world: &World, input: &Input) {
+    /// `riding` keeps the full movement input while an item is in use: the real client only slows a player
+    /// that uses an item on foot, so the Steer Vehicle forward value does not drop while eating in a boat.
+    pub(crate) fn living_update(&mut self, world: &World, input: &Input, riding: bool) {
+        if self.sprint_ticks_left > 0 {
+            self.sprint_ticks_left -= 1;
+            if self.sprint_ticks_left == 0 {
+                self.set_sprinting(false);
+            }
+        }
         if self.sprint_toggle_timer > 0 {
             self.sprint_toggle_timer -= 1;
         }
@@ -519,7 +672,7 @@ impl<R: Ruleset> Player<R> {
             self.move_strafe *= 0.3f32;
             self.move_forward *= 0.3f32;
         }
-        if input.using_item {
+        if input.using_item && !riding {
             self.move_strafe *= 0.2f32;
             self.move_forward *= 0.2f32;
             self.sprint_toggle_timer = 0;
@@ -584,6 +737,7 @@ impl<R: Ruleset> Player<R> {
         if self.jump_ticks > 0 {
             self.jump_ticks -= 1;
         }
+        self.glide_step();
         if self.motion_x.abs() < R::MOMENTUM_THRESHOLD {
             self.motion_x = 0.0;
         }
@@ -625,8 +779,15 @@ impl<R: Ruleset> Player<R> {
         self.movement_speed.value()
     }
 
+    /// Every 1.8.9 sprint start arms a 600 tick limit. A held sprint key starts the sprint again in the
+    /// same tick the limit runs out, so only a double-tap sprint visibly ends after 30 seconds.
     pub fn set_sprinting(&mut self, sprinting: bool) {
         self.sprinting = sprinting;
+        self.sprint_ticks_left = if sprinting && R::VERSION == crate::Version::V1_8_9 {
+            SPRINT_TICKS_LIMIT
+        } else {
+            0
+        };
         self.movement_speed.remove(SPRINT_UUID);
         if sprinting {
             self.movement_speed.apply(Modifier {
@@ -762,8 +923,21 @@ impl<R: Ruleset> Player<R> {
             }
         } else {
             let start_y = self.y;
-            let drag = 0.8f32;
-            self.move_flying(strafe, forward, 0.02f32);
+            let mut drag = 0.8f32;
+            let mut speed = 0.02f32;
+            let level = world
+                .inventory
+                .max_armor_enchantment_level(ENCHANTMENT_DEPTH_STRIDER)
+                .min(DEPTH_STRIDER_MAX);
+            let mut strider = f32::from(level);
+            if !self.on_ground {
+                strider *= 0.5f32;
+            }
+            if strider > 0.0 {
+                drag += (DEPTH_STRIDER_DRAG - drag) * strider / 3.0f32;
+                speed += (self.ai_move_speed - speed) * strider / 3.0f32;
+            }
+            self.move_flying(strafe, forward, speed);
             self.move_entity(world, self.motion_x, self.motion_y, self.motion_z);
             self.motion_x *= f64::from(drag);
             self.motion_y *= 0.800000011920929;
@@ -777,12 +951,15 @@ impl<R: Ruleset> Player<R> {
         if !self.collided_horizontally {
             return;
         }
+        let walls = self.border_walls(world);
         let probe = self.bb.offset(
             self.motion_x,
             self.motion_y + LIQUID_HOP_LIFT - self.y + start_y,
             self.motion_z,
         );
-        if !blocked::<R>(world, &probe, &mut self.scratch) && !liquid::liquid_in(world, &probe) {
+        if !blocked::<R>(world, &probe, walls, &mut self.scratch)
+            && !liquid::liquid_in(world, &probe)
+        {
             self.motion_y = LIQUID_HOP;
         }
     }
@@ -804,6 +981,15 @@ impl<R: Ruleset> Player<R> {
         }
     }
 
+    fn border_walls(&self, world: &World) -> Option<[f64; 4]> {
+        let [min_x, min_z, max_x, max_z] = world.border.wall_bounds(Instant::now())?;
+        let bounds = [min_x.floor(), min_z.floor(), max_x.ceil(), max_z.ceil()];
+        let [min_x, min_z, max_x, max_z] = bounds;
+        let bb = &self.bb;
+        (bb.min_x >= min_x && bb.max_x <= max_x && bb.min_z >= min_z && bb.max_z <= max_z)
+            .then_some(bounds)
+    }
+
     fn move_entity(&mut self, world: &World, mut vx: f64, mut vy: f64, mut vz: f64) {
         if self.spectator {
             self.bb = self.bb.offset(vx, vy, vz);
@@ -812,6 +998,7 @@ impl<R: Ruleset> Player<R> {
             self.z = (self.bb.min_z + self.bb.max_z) / 2.0;
             return;
         }
+        let walls = self.border_walls(world);
         let mut list = std::mem::take(&mut self.boxes);
         let mut other = std::mem::take(&mut self.scratch);
 
@@ -831,17 +1018,21 @@ impl<R: Ruleset> Player<R> {
         let edge_protect = self.on_ground && self.sneaking;
         if edge_protect {
             let step = 0.05;
-            while vx != 0.0 && !blocked::<R>(world, &self.bb.offset(vx, -1.0, 0.0), &mut other) {
+            while vx != 0.0
+                && !blocked::<R>(world, &self.bb.offset(vx, -1.0, 0.0), walls, &mut other)
+            {
                 edge_step(&mut vx, step);
                 d6 = vx;
             }
-            while vz != 0.0 && !blocked::<R>(world, &self.bb.offset(0.0, -1.0, vz), &mut other) {
+            while vz != 0.0
+                && !blocked::<R>(world, &self.bb.offset(0.0, -1.0, vz), walls, &mut other)
+            {
                 edge_step(&mut vz, step);
                 d8 = vz;
             }
             while vx != 0.0
                 && vz != 0.0
-                && !blocked::<R>(world, &self.bb.offset(vx, -1.0, vz), &mut other)
+                && !blocked::<R>(world, &self.bb.offset(vx, -1.0, vz), walls, &mut other)
             {
                 edge_step(&mut vx, step);
                 d6 = vx;
@@ -850,7 +1041,7 @@ impl<R: Ruleset> Player<R> {
             }
         }
 
-        collect::<R>(world, &self.bb.add_coord(vx, vy, vz), &mut list);
+        collect::<R>(world, &self.bb.add_coord(vx, vy, vz), walls, &mut list);
         let original = self.bb;
         let mut bb = self.bb;
         for b in &list {
@@ -872,7 +1063,7 @@ impl<R: Ruleset> Player<R> {
             let moved = bb;
             bb = original;
             vy = f64::from(R::STEP_HEIGHT);
-            collect::<R>(world, &bb.add_coord(d6, vy, d8), &mut other);
+            collect::<R>(world, &bb.add_coord(d6, vy, d8), walls, &mut other);
             let mut a4 = bb;
             let a5 = a4.add_coord(d6, 0.0, d8);
             let mut d14 = vy;
@@ -991,7 +1182,11 @@ impl<R: Ruleset> Player<R> {
     fn block_effect(&mut self, effect: BlockEffect) {
         match effect {
             BlockEffect::None => {}
-            BlockEffect::Web => self.in_web = true,
+            BlockEffect::Web => {
+                // Touching cobweb clears the fall distance in the same tick, so a fall into web never hurts.
+                self.in_web = true;
+                self.fall_distance = 0.0;
+            }
             BlockEffect::SoulSand => {
                 self.motion_x *= 0.4;
                 self.motion_z *= 0.4;

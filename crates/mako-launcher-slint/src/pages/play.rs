@@ -1,5 +1,618 @@
-use crate::AppWindow;
+//! The Play page: wires the Slint `PlayState` to the launcher state.
+//!
+//! Slint's event loop stays on the main thread. Every action that can block (starting the client, saving a
+//! preference, the sign-in check) runs on a worker thread and sends its result back with `upgrade_in_event_loop`.
+
+mod accounts;
+mod files;
+mod model;
+
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::{Duration, Instant};
+
+use anyhow::{Result, bail};
+use mako_launcher_core::download::Progress;
+use mako_launcher_core::process::{self, Session, WindowControl};
+use mako_launcher_core::versions;
+use slint::{ComponentHandle, ModelRc, SharedString, VecModel, Weak};
+
+use crate::launcher::{self, Files, Handle, Snapshot};
+use crate::ui::{AccountState, AppWindow, LaunchPhase, Page, PlayState, VersionCard};
+use model::{Model, Pending, Phase, Ui};
 
 pub const NAME: &str = "play";
 
+const POLL: Duration = Duration::from_millis(500);
+const TOAST_TIME: Duration = Duration::from_millis(3500);
+
 pub fn init(_app: &AppWindow) {}
+
+/// The launcher window as `process::close_until_exit` sees it: hidden while the game runs, shown again when it
+/// exits. Hiding destroys the native window and its GL context; the event loop keeps running.
+pub struct Window(pub Weak<AppWindow>);
+
+impl WindowControl for Window {
+    fn close(&self) {
+        let _ = self.0.upgrade_in_event_loop(|app| hide(&app));
+    }
+
+    fn show(&self) {
+        let _ = self.0.upgrade_in_event_loop(|app| show(&app));
+    }
+}
+
+pub fn hide(app: &AppWindow) {
+    app.global::<PlayState>().set_scene_awake(false);
+    let _ = app.hide();
+}
+
+pub fn show(app: &AppWindow) {
+    crate::appearance::game_exited();
+    app.global::<PlayState>().set_scene_awake(true);
+    if app.show().is_ok() {
+        app.window().set_minimized(false);
+    }
+}
+
+static CONTROLLER: OnceLock<Arc<Controller>> = OnceLock::new();
+
+/// Starts the game from another page with the Play page's steps: game files first, sign-in first when nobody is
+/// signed in, then the start itself. Does nothing when the Play button would be disabled.
+pub fn launch(start: process::Start) {
+    if let Some(controller) = CONTROLLER.get()
+        && controller.can_launch()
+    {
+        controller.launch(start);
+    }
+}
+
+/// Play was pressed and the files were missing: the game starts when the download finishes.
+#[derive(Default)]
+struct Wish {
+    start: Option<process::Start>,
+    downloaded: bool,
+}
+
+struct Controller {
+    launcher: Handle,
+    window: Weak<AppWindow>,
+    ui: Mutex<Ui>,
+    last: Mutex<Option<Snapshot>>,
+    shown: Mutex<Option<Model>>,
+    toasts: Arc<AtomicU64>,
+    speed: Mutex<files::Speed>,
+    wish: Mutex<Wish>,
+    /// What to start once a sign-in that Play asked for is done.
+    sign_in_start: Mutex<process::Start>,
+}
+
+/// Connects the page to the launcher state. Call once, on the main thread, before the event loop starts.
+pub fn attach(app: &AppWindow, launcher: Handle) {
+    let controller = Arc::new(Controller {
+        launcher,
+        window: app.as_weak(),
+        ui: Mutex::new(Ui::default()),
+        last: Mutex::new(None),
+        shown: Mutex::new(None),
+        toasts: Arc::new(AtomicU64::new(0)),
+        speed: Mutex::new(files::Speed::default()),
+        wish: Mutex::new(Wish::default()),
+        sign_in_start: Mutex::new(process::Start::Multiplayer),
+    });
+    let _ = CONTROLLER.set(controller.clone());
+    let state = app.global::<PlayState>();
+    state.on_launch({
+        let controller = controller.clone();
+        move || controller.launch(process::Start::Multiplayer)
+    });
+    state.on_stop({
+        let controller = controller.clone();
+        move || controller.stop()
+    });
+    state.on_pick_version({
+        let controller = controller.clone();
+        move |id| controller.pick_version(id.as_str().to_owned())
+    });
+    state.on_leave_safe_mode({
+        let controller = controller.clone();
+        move || controller.leave_safe_mode()
+    });
+    state.on_recheck_beta({
+        let controller = controller.clone();
+        move || controller.recheck_beta()
+    });
+    state.on_open_settings({
+        let window = app.as_weak();
+        move || {
+            if let Some(app) = window.upgrade() {
+                app.set_page(Page::Settings);
+            }
+        }
+    });
+    state.on_cancel_download({
+        let controller = controller.clone();
+        move || controller.cancel_download()
+    });
+    state.on_retry_download({
+        let controller = controller.clone();
+        move || {
+            if controller.can_launch() {
+                controller.launch(process::Start::Multiplayer);
+            }
+        }
+    });
+    accounts::attach(&controller, app);
+    controller.watch();
+}
+
+impl Controller {
+    /// Reads the state twice a second and shows what changed. This is also how a game that ends, crashes or is
+    /// stopped by the player reaches the page.
+    fn watch(self: &Arc<Self>) {
+        let controller = self.clone();
+        std::thread::spawn(move || {
+            loop {
+                if let Ok(mut launcher) = launcher::lock(&controller.launcher)
+                    && let Ok(snapshot) = launcher.snapshot()
+                {
+                    drop(launcher);
+                    controller.update(snapshot);
+                }
+                std::thread::sleep(POLL);
+            }
+        });
+    }
+
+    fn update(self: &Arc<Self>, snapshot: Snapshot) {
+        let before = self
+            .last
+            .lock()
+            .ok()
+            .and_then(|mut last| last.replace(snapshot.clone()));
+        let speed = self.speed.lock().map_or(0.0, |mut speed| {
+            speed.update(&snapshot.files.progress, Instant::now())
+        });
+        if let Ok(mut ui) = self.ui.lock() {
+            ui.files_speed = speed as u64;
+        }
+        self.render();
+        self.follow_sign_in(before.as_ref(), &snapshot);
+        self.follow_download(before.as_ref(), &snapshot);
+    }
+
+    /// Starts the game when the download Play asked for has finished, as soon as no other action is pending; drops
+    /// the wish when the download ended any other way.
+    fn follow_download(self: &Arc<Self>, before: Option<&Snapshot>, now: &Snapshot) {
+        let ended = before.is_some_and(|before| files::running(&before.files.progress))
+            && !files::running(&now.files.progress);
+        let start = {
+            let Ok(mut wish) = self.wish.lock() else {
+                return;
+            };
+            if ended {
+                if matches!(now.files.progress, Progress::Finished(_)) {
+                    wish.downloaded = true;
+                } else {
+                    *wish = Wish::default();
+                }
+            }
+            match &wish.start {
+                Some(start) if wish.downloaded => start.clone(),
+                _ => return,
+            }
+        };
+        if !self.is_busy() {
+            self.launch(start);
+        }
+    }
+
+    fn clear_wish(&self) {
+        if let Ok(mut wish) = self.wish.lock() {
+            *wish = Wish::default();
+        }
+    }
+
+    fn is_busy(&self) -> bool {
+        self.ui
+            .lock()
+            .is_ok_and(|ui| ui.pending != Pending::Nothing)
+    }
+
+    /// The rules of the Play button: enabled and not hidden behind the beta gate.
+    fn can_launch(&self) -> bool {
+        let (Ok(last), Ok(ui)) = (self.last.lock(), self.ui.lock()) else {
+            return false;
+        };
+        last.as_ref().is_some_and(|snapshot| {
+            let model = Model::build(snapshot, &ui);
+            model.can_launch && model.beta_locked.is_none()
+        })
+    }
+
+    /// Picks the start a finished sign-in resumes.
+    pub(super) fn resume_launch(self: &Arc<Self>) {
+        let start = self
+            .sign_in_start
+            .lock()
+            .map_or(process::Start::Multiplayer, |start| start.clone());
+        self.launch(start);
+    }
+
+    fn render(&self) {
+        let (Ok(last), Ok(ui)) = (self.last.lock(), self.ui.lock()) else {
+            return;
+        };
+        let Some(snapshot) = last.as_ref() else {
+            return;
+        };
+        let model = Model::build(snapshot, &ui);
+        drop((last, ui));
+        let Ok(mut shown) = self.shown.lock() else {
+            return;
+        };
+        if shown.as_ref() == Some(&model) {
+            return;
+        }
+        *shown = Some(model.clone());
+        drop(shown);
+        let _ = self
+            .window
+            .upgrade_in_event_loop(move |app| apply(&app, &model));
+    }
+
+    fn set_ui(&self, change: impl FnOnce(&mut Ui)) {
+        if let Ok(mut ui) = self.ui.lock() {
+            change(&mut ui);
+        }
+        self.render();
+    }
+
+    /// Marks an action as running. False when another one is, so a second click does nothing.
+    fn begin(&self, pending: Pending) -> bool {
+        let Ok(mut ui) = self.ui.lock() else {
+            return false;
+        };
+        if ui.pending != Pending::Nothing {
+            return false;
+        }
+        ui.pending = pending;
+        ui.error = None;
+        drop(ui);
+        self.render();
+        true
+    }
+
+    fn finish(&self, result: Result<Option<String>>) {
+        self.set_ui(|ui| {
+            ui.pending = Pending::Nothing;
+            if let Err(error) = &result {
+                ui.error = Some(format!("{error:#}"));
+            }
+        });
+        if let Ok(Some(message)) = result {
+            self.toast(&message);
+        }
+    }
+
+    fn toast(&self, text: &str) {
+        let seq = self.toasts.fetch_add(1, Ordering::Relaxed) + 1;
+        let current = self.toasts.clone();
+        let text = SharedString::from(text);
+        let _ = self.window.upgrade_in_event_loop(move |app| {
+            app.global::<PlayState>().set_toast(text);
+            let window = app.as_weak();
+            slint::Timer::single_shot(TOAST_TIME, move || {
+                if current.load(Ordering::Relaxed) == seq
+                    && let Some(app) = window.upgrade()
+                {
+                    app.global::<PlayState>().set_toast(SharedString::new());
+                }
+            });
+        });
+    }
+
+    fn work(
+        self: &Arc<Self>,
+        pending: Pending,
+        job: impl FnOnce(&Handle) -> Result<Option<String>> + Send + 'static,
+    ) {
+        if !self.begin(pending) {
+            return;
+        }
+        let controller = self.clone();
+        std::thread::spawn(move || {
+            let result = job(&controller.launcher);
+            if let Ok(mut launcher) = launcher::lock(&controller.launcher)
+                && let Ok(snapshot) = launcher.snapshot()
+            {
+                drop(launcher);
+                controller.update(snapshot);
+            }
+            controller.finish(result);
+        });
+    }
+
+    fn launch(self: &Arc<Self>, start: process::Start) {
+        let signed_out = self
+            .last
+            .lock()
+            .ok()
+            .and_then(|last| last.as_ref().map(model::needs_sign_in))
+            .unwrap_or(false);
+        if signed_out {
+            self.clear_wish();
+            if let Ok(mut pending) = self.sign_in_start.lock() {
+                *pending = start;
+            }
+            self.sign_in_then_launch();
+            return;
+        }
+        let window = Arc::new(Window(self.window.clone()));
+        let watched = self.launcher.clone();
+        let controller = self.clone();
+        self.work(Pending::Launching, move |handle| {
+            // Set first so a download that finishes at once still finds the wish.
+            if let Ok(mut wish) = controller.wish.lock() {
+                *wish = Wish {
+                    start: Some(start.clone()),
+                    downloaded: false,
+                };
+            }
+            match launcher::ensure_game_files(handle) {
+                Ok(true) => controller.clear_wish(),
+                Ok(false) => {
+                    let failed = launcher::lock(handle)
+                        .and_then(|mut launcher| launcher.snapshot())
+                        .is_ok_and(|snapshot| files::failed(&snapshot.files.progress));
+                    if failed {
+                        controller.clear_wish();
+                    }
+                    return Ok(None);
+                }
+                Err(error) => {
+                    controller.clear_wish();
+                    return Err(error);
+                }
+            }
+            let (_, close) = launcher::start(handle, start)?;
+            crate::ui_sound::launch();
+            if close {
+                process::close_until_exit(window, move || {
+                    launcher::lock(&watched).is_ok_and(|mut launcher| launcher.running())
+                });
+            }
+            Ok(None)
+        });
+    }
+
+    fn cancel_download(self: &Arc<Self>) {
+        self.clear_wish();
+        let controller = self.clone();
+        std::thread::spawn(
+            move || match launcher::cancel_download(&controller.launcher) {
+                Ok(()) => controller.toast("Download cancelled."),
+                Err(error) => controller.set_ui(|ui| ui.error = Some(format!("{error:#}"))),
+            },
+        );
+    }
+
+    fn stop(self: &Arc<Self>) {
+        self.work(Pending::Stopping, |handle| {
+            launcher::lock(handle)?.stop()?;
+            Ok(Some("Game stopped.".into()))
+        });
+    }
+
+    fn pick_version(self: &Arc<Self>, id: String) {
+        let _ = self.window.upgrade_in_event_loop(|app| {
+            app.global::<PlayState>().set_picker_open(false);
+        });
+        let current = self
+            .last
+            .lock()
+            .ok()
+            .and_then(|last| last.as_ref().map(|s| s.preferences.game_version.clone()));
+        if current.as_deref() == Some(id.as_str()) {
+            return;
+        }
+        self.work(Pending::Version, move |handle| {
+            launcher::lock(handle)?.select_version(&id)?;
+            let name = versions::find(&id).map_or(id.as_str(), |version| version.name);
+            Ok(Some(format!("{name} selected.")))
+        });
+    }
+
+    fn leave_safe_mode(self: &Arc<Self>) {
+        self.work(Pending::SafeMode, |handle| {
+            launcher::lock(handle)?.leave_safe_mode()?;
+            Ok(Some("Your mods and graphics settings are back on.".into()))
+        });
+    }
+
+    fn recheck_beta(self: &Arc<Self>) {
+        let controller = self.clone();
+        std::thread::spawn(move || {
+            if let Ok(launcher) = launcher::lock(&controller.launcher) {
+                launcher.recheck_beta();
+                controller.toast("Checking your beta access again.");
+            }
+        });
+    }
+}
+
+fn phase(phase: Phase) -> LaunchPhase {
+    match phase {
+        Phase::Idle => LaunchPhase::Idle,
+        Phase::Starting => LaunchPhase::Starting,
+        Phase::Running => LaunchPhase::Running,
+    }
+}
+
+/// Copies a model into the Slint properties. Runs on the main thread.
+fn apply(app: &AppWindow, model: &Model) {
+    let state = app.global::<PlayState>();
+    state.set_phase(phase(model.phase));
+    state.set_label(model.label.as_str().into());
+    state.set_version(model.version.as_str().into());
+    state.set_can_launch(model.can_launch);
+    state.set_can_pick_version(model.can_pick_version);
+    state.set_status_text(model.status.as_str().into());
+    state.set_stop_enabled(model.stop_enabled);
+    let (notice, error) = model
+        .notice
+        .as_ref()
+        .map_or(("", false), |(text, error)| (text.as_str(), *error));
+    state.set_notice(notice.into());
+    state.set_notice_error(error);
+    state.set_safe_mode(model.safe_mode);
+    state.set_safe_mode_enabled(model.safe_mode_enabled);
+    state.set_beta_locked(model.beta_locked.is_some());
+    state.set_beta_text(model.beta_locked.as_deref().unwrap_or_default().into());
+    match &model.files {
+        Some(line) => {
+            state.set_files_visible(true);
+            state.set_files_text(line.title.as_str().into());
+            state.set_files_detail(line.detail.as_str().into());
+            state.set_files_percent(line.percent.map_or(-1.0, f32::from));
+            state.set_files_failed(line.failed);
+        }
+        None => state.set_files_visible(false),
+    }
+    let cards: Vec<VersionCard> = model
+        .cards
+        .iter()
+        .map(|card| VersionCard {
+            id: card.id.as_str().into(),
+            name: card.name.as_str().into(),
+            summary: card.summary.as_str().into(),
+            art: card.art,
+            ready: card.ready,
+            selected: card.selected,
+        })
+        .collect();
+    state.set_versions(ModelRc::new(VecModel::from(cards)));
+    accounts::apply(app, &model.account);
+}
+
+/// A fixed state for `--screenshot --page play --state <name>`.
+/// Shows the release badge (BETA before 1.0) as the real top bar does, for screenshots of any page.
+pub fn show_env_badge(app: &AppWindow) {
+    if let Some((badge, dev)) = accounts::env_badge(crate::VERSION, false) {
+        let state = app.global::<AccountState>();
+        state.set_env_badge(badge.into());
+        state.set_env_dev(dev);
+    }
+}
+
+pub fn fixture(app: &AppWindow, name: &str) -> Result<()> {
+    use mako_launcher_core::account::Phase as AccountPhase;
+    use mako_launcher_core::beta;
+    use mako_launcher_core::download::DownloadPhase;
+    use mako_launcher_core::preferences::Preferences;
+
+    let mut snapshot = Snapshot {
+        preferences: Preferences::default(),
+        client_available: true,
+        session: Session::default(),
+        warning: None,
+        account: accounts::fixture_view(&["MakoPlayer"]),
+        files: Files {
+            ready: true,
+            progress: Progress::Idle,
+        },
+    };
+    let mut ui = Ui::default();
+    let state = app.global::<PlayState>();
+    match name {
+        "idle" => {}
+        "starting" => ui.pending = Pending::Launching,
+        "running" => snapshot.session.running = true,
+        "safe-mode" => {
+            snapshot.preferences.safe_mode = true;
+            snapshot.warning = Some("The game crashed twice in a row, so Mako is in safe mode. All mods are off and graphics are on default settings. Nothing was deleted. Press Turn them back on when you are ready.".into());
+        }
+        "crashed" => {
+            snapshot.session.failed = true;
+            snapshot.session.exit_code = Some(1);
+        }
+        "no-client" => snapshot.client_available = false,
+        "beta-locked" => snapshot.account.beta.state = beta::State::Locked,
+        "signed-out" => snapshot.account = accounts::fixture_view(&[]),
+        "signed-in" => {}
+        "account-menu-open" => app.global::<AccountState>().set_menu_open(true),
+        "several-accounts" => {
+            snapshot.account = accounts::fixture_view(&["MakoPlayer", "BlueShark", "Reef_Runner"]);
+            app.global::<AccountState>().set_menu_open(true);
+        }
+        "sign-in-dialog" => {
+            snapshot.account = accounts::fixture_view(&[]);
+            app.global::<AccountState>().set_dialog_open(true);
+        }
+        "sign-in-browser" => {
+            snapshot.account = accounts::fixture_view(&[]);
+            snapshot.account.phase = AccountPhase::Browser;
+            app.global::<AccountState>().set_dialog_open(true);
+        }
+        "sign-in-waiting" => {
+            snapshot.account = accounts::fixture_view(&[]);
+            snapshot.account.phase = AccountPhase::Waiting {
+                user_code: "ABCD-1234".into(),
+                verification_uri: "https://www.microsoft.com/link".into(),
+            };
+            app.global::<AccountState>().set_dialog_open(true);
+        }
+        "sign-in-failed" => {
+            snapshot.account = accounts::fixture_view(&[]);
+            snapshot.account.phase = AccountPhase::Failed {
+                message: "Your Microsoft sign-in expired. Sign in again.".into(),
+            };
+        }
+        "dev" => {
+            snapshot.account = accounts::fixture_view(&[]);
+            snapshot.account.dev_build = true;
+            snapshot.account.available = false;
+        }
+        "downloading" | "download-started" => {
+            snapshot.files = Files {
+                ready: false,
+                progress: Progress::Running {
+                    version: "1.8.9".into(),
+                    phase: if name == "downloading" {
+                        DownloadPhase::AssetObjects
+                    } else {
+                        DownloadPhase::Manifest
+                    },
+                    done: 420,
+                    total: 726,
+                    bytes_done: 44_040_192,
+                    bytes_total: 104_857_600,
+                    percent: if name == "downloading" { 45 } else { 0 },
+                },
+            };
+            if name == "downloading" {
+                ui.files_speed = 2_411_724;
+            }
+        }
+        "download-failed" => {
+            snapshot.files = Files {
+                ready: false,
+                progress: Progress::Failed {
+                    version: "1.8.9".into(),
+                    message: "network error while downloading: connection refused".into(),
+                },
+            };
+        }
+        "download-cancelled" => {
+            snapshot.files.progress = Progress::Cancelled;
+            state.set_toast("Download cancelled.".into());
+        }
+        "picker" => state.set_picker_open(true),
+        "toast" => state.set_toast("Game stopped.".into()),
+        other => bail!(
+            "unknown play state {other}, use one of idle, starting, running, safe-mode, crashed, no-client, beta-locked, signed-out, signed-in, account-menu-open, several-accounts, sign-in-dialog, sign-in-browser, sign-in-waiting, sign-in-failed, dev, downloading, download-started, download-failed, download-cancelled, picker, toast"
+        ),
+    }
+    apply(app, &Model::build(&snapshot, &ui));
+    Ok(())
+}

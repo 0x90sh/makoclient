@@ -10,6 +10,7 @@ use mako_assets::{Image, MinecraftDir};
 use mako_auth::channel::{AccountInfo, AddProgress, MAX_LISTED_ACCOUNTS};
 use mako_integrated_server::Saves;
 use mako_mods::ButtonStyle;
+use mako_protocol::ProtocolVersion;
 use mako_render::{Renderer, Ui, Weight, rgb, rgba};
 use mako_world::SkinModel;
 use serde::{Deserialize, Serialize};
@@ -21,12 +22,14 @@ use crate::coin_pill;
 use crate::coins;
 use crate::favicon;
 use crate::font::{BitmapFont, LINE};
+use crate::hud::icon;
 use crate::lan::{self, Discovery};
 use crate::menu_theme::Palette;
 use crate::mod_menu::{Glyph, glyph_icon};
 use crate::net::Target;
 use crate::profile_chip::{self, Profile};
-use crate::text::{draw_spans, wrap_spans};
+use crate::scoreboard_ui::ping_icon;
+use crate::text::{draw_spans, spans_width, wrap_spans};
 use crate::widgets::{self, BUTTON_H, FIELD_H, Field, List, Rect, background, dim};
 use crate::world_screen::{Outcome, WorldScreen};
 use mako_inventory::text_edit::Clipboard;
@@ -38,7 +41,7 @@ const MAX_ADDRESS: usize = 128;
 const ROW_H: f32 = 36.0;
 const LIST_W: f32 = 305.0;
 const ICON: f32 = 32.0;
-const ICON_X: f32 = 2.0;
+const ICON_X: f32 = 3.0;
 const TEXT_X: f32 = 38.0;
 const DRAG_START: f32 = 4.0;
 const DEFAULT_ICON: &str = "";
@@ -49,8 +52,8 @@ const RED: u32 = 0xff5555;
 const DARK_RED: u32 = 0xaa0000;
 const MOTD_Y: f32 = 12.0;
 const MOTD_LINES: usize = 2;
-const COUNT_GAP: f32 = 17.0;
-const PING_ICON_FROM_RIGHT: f32 = 15.0;
+const COUNT_GAP: f32 = 10.0;
+const PING_ICON_FROM_RIGHT: f32 = 8.0;
 const PING_ICON_W: f32 = 10.0;
 const PING_ICON_H: f32 = 8.0;
 const WHITE: u32 = 0xffffff;
@@ -215,6 +218,7 @@ pub enum Ping {
         protocol: Option<i32>,
         favicon: Option<String>,
     },
+    #[allow(dead_code)] // the reason is kept with the result; the list only shows the vanilla line
     Failed(String),
 }
 
@@ -302,6 +306,8 @@ pub enum AccountStatus {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MenuEvent {
     Connect(Target),
+    /// Singleplayer for a version whose world list is not the 1.8.9 one.
+    Singleplayer,
     PlayWorld(String),
     Copy(String),
     Quit,
@@ -315,9 +321,18 @@ pub enum MenuEvent {
     ImportLater,
     Accounts,
     SwitchAccount(AccountInfo),
-    AddAccount { code: bool },
+    AddAccount {
+        code: bool,
+    },
     CancelAdd,
     RemoveAccount(AccountInfo),
+}
+
+/// Text colours over a launcher theme's picture on the title screen.
+#[derive(Debug, Clone, Copy)]
+struct TitleInks {
+    logo: crate::launcher_look::Ink,
+    footer: crate::launcher_look::Ink,
 }
 
 pub struct Menu {
@@ -358,6 +373,12 @@ pub struct Menu {
     safe_mode_notice: bool,
     accounts_available: bool,
     button_style: ButtonStyle,
+    /// The launcher's theme, when it shows (`launcher_look.rs`), with the text colours worked out for one size.
+    look: Option<Arc<crate::launcher_look::Shown>>,
+    look_generation: u64,
+    look_inks: Option<((f32, f32), u64, TitleInks)>,
+    /// The game version servers are pinged for and joined with.
+    version: ProtocolVersion,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -430,6 +451,8 @@ fn load_default_icon() -> Option<Image> {
         mako_assets::decode_png(&bytes)
     };
     match load() {
+        // a 128x128 picture is kept as it is, like the real client draws it
+        Ok(image) if image.width == 128 && image.height == 128 => Some(image),
         Ok(image) => Some(favicon::resize(&image)),
         Err(error) => {
             log::warn!("cannot load the default server picture: {error}");
@@ -516,18 +539,19 @@ fn run_pings(
     }
 }
 
-fn ping_entry(entry: &ServerEntry, lang: &Translations) -> Ping {
+fn ping_entry(entry: &ServerEntry, lang: &Translations, version: ProtocolVersion) -> Ping {
     let target = match Target::parse(&entry.address, "") {
         Ok(t) => t,
         Err(_) => return Ping::Failed("Can't resolve hostname".into()),
     };
     let endpoint =
         mako_protocol::resolve::resolve(&target.host, target.explicit_port.then_some(target.port));
-    match mako_protocol::status::ping(&endpoint.host, endpoint.port, PING_TIMEOUT) {
+    match mako_protocol::status::ping_version(&endpoint.host, endpoint.port, PING_TIMEOUT, version)
+    {
         Ok(status) => {
             let json = serde_json::to_string(&status.description).unwrap_or_default();
             Ping::Online {
-                motd: chat::parse(&json, lang),
+                motd: chat::parse_with_base(&json, lang, rgb(DARK_GRAY)),
                 online: status.players.as_ref().map(|p| p.online),
                 max: status.players.as_ref().map(|p| p.max),
                 millis: status.latency.map(|latency| latency.as_millis()),
@@ -576,6 +600,7 @@ impl Menu {
             started_at: Instant::now(),
             wallpaper: None,
             panorama: false,
+            version: ProtocolVersion::V1_8_9,
             lang: Arc::new(Translations::default()),
             lan: None,
             lan_tried: false,
@@ -590,6 +615,9 @@ impl Menu {
             safe_mode_notice: false,
             accounts_available: false,
             button_style: ButtonStyle::default(),
+            look: None,
+            look_generation: 0,
+            look_inks: None,
         }
     }
 
@@ -678,12 +706,73 @@ impl Menu {
         self.wallpaper = view;
     }
 
+    /// Pings servers for `version`, marks the others out of date, and lets
+    /// the caller open its own world list for any version but 1.8.9.
+    pub fn set_version(&mut self, version: ProtocolVersion) {
+        self.version = version;
+    }
+
     pub fn set_panorama(&mut self, active: bool) {
         self.panorama = active;
     }
 
     pub fn set_button_style(&mut self, style: ButtonStyle) {
-        self.button_style = style;
+        // A launcher theme brings its own button shape: the modern buttons at its corner radius.
+        self.button_style = if self.look_radius().is_some() {
+            ButtonStyle::Modern
+        } else {
+            style
+        };
+    }
+
+    /// Shows the launcher's theme on the title screen (`None`: the game's own look). `generation` changes with
+    /// every new theme, so the cached text colours are worked out again.
+    pub fn set_launcher_look(
+        &mut self,
+        look: Option<Arc<crate::launcher_look::Shown>>,
+        generation: u64,
+    ) {
+        if generation != self.look_generation {
+            self.look_inks = None;
+        }
+        self.look_generation = generation;
+        self.look = look;
+    }
+
+    /// The corner radius of the title buttons from the launcher theme, in GUI units.
+    fn look_radius(&self) -> Option<f32> {
+        let radius = self.look.as_ref()?.radius?;
+        Some((radius * 0.5).clamp(0.0, 12.0))
+    }
+
+    /// The text colours over the theme picture for this size: worked out once per size and theme.
+    fn title_inks(&mut self, size: (f32, f32)) -> Option<TitleInks> {
+        let look = self.look.as_ref()?;
+        if let Some((at, generation, inks)) = self.look_inks
+            && at == size
+            && generation == self.look_generation
+        {
+            return Some(inks);
+        }
+        let (w, h) = size;
+        let layout = self.title_layout(size);
+        let logo_h = layout.logo_size * mako_render::ui::LINE_HEIGHT;
+        let area = |x: f32, y: f32, width: f32, height: f32| mako_mods::picture_contrast::Area {
+            x,
+            y,
+            width,
+            height,
+        };
+        let inks = TitleInks {
+            logo: look.light_ink(
+                w,
+                h,
+                area(w * 0.2, layout.logo_top, w * 0.6, logo_h.max(1.0)),
+            ),
+            footer: look.ink(w, h, area(0.0, h - 14.0, w, 14.0)),
+        };
+        self.look_inks = Some((size, self.look_generation, inks));
+        Some(inks)
     }
 
     fn metrics(&self) -> TitleMetrics {
@@ -816,13 +905,14 @@ impl Menu {
             .map(|(index, entry)| (self.pings[index].id, entry))
             .collect();
         let lang = Arc::clone(lang);
+        let version = self.version;
         run_pings(
             jobs,
             PING_WORKERS,
             self.generation,
             Arc::clone(&self.live_generation),
             self.sender.clone(),
-            move |entry| ping_entry(entry, &lang),
+            move |entry| ping_entry(entry, &lang, version),
         );
     }
 
@@ -934,7 +1024,7 @@ impl Menu {
 
     fn icon_rect(area: Rect, slot: usize) -> Rect {
         let row = Self::row_rect(area, slot);
-        Rect::new(row.x + ICON_X, row.y + 2.0, ICON, ICON)
+        Rect::new(row.x + ICON_X, row.y, ICON, ICON)
     }
 
     fn list(&self, size: (f32, f32)) -> List {
@@ -944,7 +1034,8 @@ impl Menu {
             bottom: area.y + area.h,
             slot: ROW_H,
             rows: self.slot_count(),
-            bar_x: area.x + area.w + 5.5,
+            bar_x: (size.0 / 2.0).floor() + 154.0,
+            lead: 0.0,
         }
     }
 
@@ -1169,7 +1260,7 @@ impl Menu {
                         Action::Edit,
                     ),
                     translated(
-                        cx - 76.0,
+                        cx - 74.0,
                         row2,
                         70.0,
                         "selectServer.delete",
@@ -1408,7 +1499,11 @@ impl Menu {
                     cx - 100.0,
                     back,
                     200.0,
-                    "Back to server list",
+                    if self.version == ProtocolVersion::V1_21_11 {
+                        "Back to Server List"
+                    } else {
+                        "Back to server list"
+                    },
                     true,
                     Action::Back,
                 ));
@@ -1577,6 +1672,9 @@ impl Menu {
     fn act(&mut self, action: Action, lang: &Arc<Translations>) -> Option<MenuEvent> {
         match (action, self.page.clone()) {
             (Action::Multiplayer, _) => self.open_servers(lang),
+            (Action::Singleplayer, _) if self.version != ProtocolVersion::V1_8_9 => {
+                return Some(MenuEvent::Singleplayer);
+            }
             (Action::Singleplayer, _) => self.open_worlds(),
             (Action::Quit, _) => return Some(MenuEvent::Quit),
             (Action::Options, _) => return Some(MenuEvent::Options),
@@ -2054,12 +2152,18 @@ impl Menu {
         let title = self.page == Page::Title;
         // The renderer draws the panorama behind the UI on these pages.
         let panorama = self.panorama && matches!(self.page, Page::Title | Page::Servers { .. });
+        let look = self.look.clone();
+        let inks = if title { self.title_inks(size) } else { None };
         if !panorama {
             if title {
                 palette.backdrop(ui);
-                if let Some((aspect, alpha)) = self.wallpaper {
-                    ui.image(0.0, 0.0, w, h, aspect, mako_render::rgba(WHITE, alpha));
-                    ui.rect(0.0, 0.0, w, h, mako_render::rgba(0, 0.22 * alpha), 0.0);
+                match (&look, self.wallpaper) {
+                    (Some(look), Some((_, alpha))) => draw_look_background(ui, look, size, alpha),
+                    (None, Some((aspect, alpha))) => {
+                        ui.image(0.0, 0.0, w, h, aspect, mako_render::rgba(WHITE, alpha));
+                        ui.rect(0.0, 0.0, w, h, mako_render::rgba(0, 0.22 * alpha), 0.0);
+                    }
+                    _ => {}
                 }
             } else {
                 widgets::background(ui);
@@ -2099,7 +2203,38 @@ impl Menu {
                         coin_pill::draw_toast(ui, font, rect, toast);
                     }
                 }
-                if layout.logo_size > 0.0 {
+                let alpha = self.wallpaper.map_or(0.0, |(_, alpha)| alpha);
+                if let Some(pool) = look.as_ref().and_then(|look| look.particles.as_deref()) {
+                    crate::theme_particles::draw(ui, pool, size, elapsed as f32 / 1000.0, alpha);
+                }
+                if let Some(look) = look.as_ref() {
+                    for figure in &look.figures {
+                        draw_look_figure(ui, *figure, size, alpha);
+                    }
+                }
+                if let Some(art) = look.as_ref().and_then(|look| look.art) {
+                    draw_look_art(ui, art, size, alpha);
+                }
+                let logo_ink = inks.map(|inks| inks.logo);
+                let theme_logo = look.as_ref().and_then(|look| look.logo);
+                if layout.logo_size > 0.0
+                    && let Some(part) = theme_logo
+                {
+                    let full = layout.logo_size * mako_render::ui::LINE_HEIGHT;
+                    let height = full.min((w - 24.0).max(0.0) / part.aspect.max(0.01));
+                    let width = height * part.aspect;
+                    let (x, y) = ((w - width) / 2.0, layout.logo_top + (full - height) / 2.0);
+                    ui.rounded_image_region(
+                        x,
+                        y,
+                        width,
+                        height,
+                        part.aspect,
+                        part.region,
+                        mako_render::rgba(WHITE, alpha),
+                        0.0,
+                    );
+                } else if layout.logo_size > 0.0 {
                     let mut logo = layout.logo_size;
                     let (width, _) = crate::brand::lockup_size(ui, logo, true);
                     if width > w - 24.0 {
@@ -2108,6 +2243,11 @@ impl Menu {
                     let (width, height) = crate::brand::lockup_size(ui, logo, true);
                     let full = layout.logo_size * mako_render::ui::LINE_HEIGHT;
                     let (x, y) = ((w - width) / 2.0, layout.logo_top + (full - height) / 2.0);
+                    // The brand mark keeps its own colours on every picture; a light picture gets a soft
+                    // dark backing of the strength it needs instead (`launcher_look::Shown::light_ink`).
+                    if let Some(ink) = logo_ink {
+                        logo_backing(ui, ink.scrim * alpha, (x, y, width, height));
+                    }
                     let shadow = crate::brand::Colors::flat(mako_render::rgba(0, 0.55));
                     crate::brand::lockup(ui, (x + 1.0, y + 1.0), logo, true, shadow);
                     crate::brand::lockup(ui, (x, y), logo, true, palette.brand);
@@ -2137,11 +2277,30 @@ impl Menu {
                     }
                 }
                 let note_y = h - 3.0 - ui.line_height(NOTE_SIZE);
-                let grey = mako_render::rgba(WHITE, 0.55);
-                let version = "Mako Client 1.8.9";
-                ui.text(6.0, note_y, version, NOTE_SIZE, Weight::Regular, grey);
+                let footer = inks.map(|inks| inks.footer);
+                let grey = footer.map_or(mako_render::rgba(WHITE, 0.55), |ink| {
+                    mako_render::rgba(ink.color, 0.8)
+                });
+                let version = match self.version {
+                    ProtocolVersion::V1_8_9 => "Mako Client 1.8.9",
+                    ProtocolVersion::V1_21_11 => "Mako Client 1.21.11",
+                };
                 let note = "Not affiliated with Mojang or Microsoft";
+                let line = ui.line_height(NOTE_SIZE);
+                let version_w = ui.text_width(version, NOTE_SIZE, Weight::Regular);
                 let width = ui.text_width(note, NOTE_SIZE, Weight::Regular);
+                if let Some(ink) = footer {
+                    // Small shades behind the two notes only, where the picture needs them.
+                    let small = |ui: &mut Ui, x: f32, text_w: f32| {
+                        if ink.scrim > 0.0 {
+                            let color = crisp_shade(ink);
+                            ui.rect(x - 3.0, note_y - 1.0, text_w + 6.0, line + 2.0, color, 3.0);
+                        }
+                    };
+                    small(ui, 6.0, version_w);
+                    small(ui, w - width - 6.0, width);
+                }
+                ui.text(6.0, note_y, version, NOTE_SIZE, Weight::Regular, grey);
                 ui.text(
                     w - width - 6.0,
                     note_y,
@@ -2262,7 +2421,7 @@ impl Menu {
                 font.draw(
                     ui,
                     fields[0].x,
-                    fields[0].y - 12.0,
+                    fields[0].y - 13.0,
                     "Server Name",
                     rgb(GRAY),
                 );
@@ -2282,7 +2441,7 @@ impl Menu {
                 font.draw(
                     ui,
                     fields[0].x,
-                    fields[0].y - 12.0,
+                    fields[0].y - 16.0,
                     "Server Address",
                     rgb(GRAY),
                 );
@@ -2435,14 +2594,32 @@ impl Menu {
                     rgb(GRAY),
                 );
                 let mut y = h / 2.0 - 20.0 - lift;
-                for line in wrap(ui, font, reason, w - 40.0).into_iter().take(5) {
-                    font.draw_centered(ui, w / 2.0, y, &line, rgb(WHITE));
-                    y += LINE;
+                if reason.contains('\u{a7}') {
+                    // A server reason with colour codes, such as "§cBanned".
+                    let spans = chat::legacy(reason, rgb(WHITE));
+                    for line in wrap_spans(font, &spans, w - 40.0).iter().take(5) {
+                        let width = spans_width(font, line);
+                        draw_spans(font, ui, ((w - width) / 2.0, y), line, 1.0, true);
+                        y += LINE;
+                    }
+                } else {
+                    for line in wrap(ui, font, reason, w - 40.0).into_iter().take(5) {
+                        font.draw_centered(ui, w / 2.0, y, &line, rgb(WHITE));
+                        y += LINE;
+                    }
                 }
             }
         }
         let mut tip = None;
         let vanilla = self.button_style == ButtonStyle::Vanilla;
+        let shape = Glass {
+            radius: self.look_radius().unwrap_or(MAIN_RADIUS),
+            hover_edge: if look.is_some() {
+                palette.accent
+            } else {
+                rgba(WHITE, 0.42)
+            },
+        };
         for item in self.items(size) {
             let hover = item.rect.contains(self.cursor);
             if title && item.id == Action::Accounts {
@@ -2459,9 +2636,9 @@ impl Menu {
             } else if title && vanilla && main_glyph(item.id).is_some() {
                 widgets::button(ui, font, item.rect, &item.label, item.enabled, self.cursor);
             } else if title && let Some(glyph) = main_glyph(item.id) {
-                main_button(ui, item.rect, glyph, &item.label, hover);
+                main_button(ui, shape, item.rect, glyph, &item.label, hover);
             } else if title && let Some(glyph) = bar_glyph(item.id) {
-                bar_button(ui, item.rect, glyph, hover, item.id == Action::Quit);
+                bar_button(ui, shape, item.rect, glyph, hover, item.id == Action::Quit);
                 if hover {
                     tip = Some((item.rect, item.label));
                 }
@@ -2548,10 +2725,13 @@ impl Menu {
                 .lang
                 .get("lanServer.scanning")
                 .unwrap_or("Scanning for games on your local network");
-            let cx = row.x + row.w / 2.0;
-            font.draw_centered(ui, cx, row.y + 12.0, scanning, rgb(WHITE));
+            // centred on the whole list, scroll bar included
+            let cx = row.x + (row.w + 4.0) / 2.0;
             let dots = SCAN_DOTS[(elapsed / 300 % 4) as usize];
-            font.draw_centered(ui, cx, row.y + 21.0, dots, rgb(DARK_GRAY));
+            for (text, y, color) in [(scanning, 12.0, WHITE), (dots, 21.0, DARK_GRAY)] {
+                let x = (cx - font.rendered_width(ui, text) / 2.0).round();
+                font.draw_flat(ui, x, row.y + y, text, rgb(color));
+            }
         } else if let Some(index) = self.lan_slot(slot) {
             self.draw_lan(ui, font, &self.lan_games()[index], row);
         }
@@ -2561,27 +2741,26 @@ impl Menu {
         let entry = &self.servers[index];
         let icon = self.pings.get(index).and_then(|slot| slot.icon);
         self.draw_icon(ui, icon, row);
-        font.draw(ui, row.x + TEXT_X, row.y + 1.0, &entry.name, rgb(WHITE));
+        font.draw_flat(ui, row.x + TEXT_X, row.y + 1.0, &entry.name, rgb(WHITE));
         self.draw_ping(ui, font, index, row);
     }
 
     fn draw_lan(&self, ui: &mut Ui, font: &BitmapFont, game: &lan::Game, row: Rect) {
-        self.draw_icon(ui, self.default_icon, row);
         let x = row.x + TEXT_X;
         let title = self.lang.get("lanServer.title").unwrap_or("LAN World");
-        font.draw(ui, x, row.y + 1.0, title, rgb(WHITE));
-        font.draw(ui, x, row.y + 12.0, &game.motd, rgb(WHITE));
-        font.draw(
+        font.draw_flat(ui, x, row.y + 1.0, title, rgb(WHITE));
+        font.draw_flat(ui, x, row.y + 12.0, &game.motd, rgb(0x808080));
+        font.draw_flat(
             ui,
             x,
             row.y + 23.0,
             &game.address.to_string(),
-            rgb(DARK_GRAY),
+            rgb(0x303030),
         );
     }
 
     fn draw_icon(&self, ui: &mut Ui, icon: Option<u16>, row: Rect) {
-        let (x, y) = (row.x + ICON_X, row.y + 2.0);
+        let (x, y) = (row.x + ICON_X, row.y);
         match icon {
             Some(slot) => ui.icon(x, y, ICON, ICON, slot, rgb(WHITE)),
             None => ui.rect(x, y, ICON, ICON, rgb(0x202020), 0.0),
@@ -2592,7 +2771,7 @@ impl Menu {
         if self.drag.is_some_and(|drag| drag.active) {
             return;
         }
-        let icon = Rect::new(row.x + ICON_X, row.y + 2.0, ICON, ICON);
+        let icon = Rect::new(row.x + ICON_X, row.y, ICON, ICON);
         if !icon.contains(self.cursor) {
             return;
         }
@@ -2641,19 +2820,21 @@ impl Menu {
                         (x, y + MOTD_Y + number as f32 * LINE),
                         line,
                         1.0,
-                        true,
+                        false,
                     );
                 }
-                let mismatch = protocol.is_some_and(|p| p != mako_protocol::PROTOCOL_VERSION);
+                let mismatch = protocol.is_some_and(|p| p != self.version.number());
                 if mismatch {
                     if let Some(version) = version {
-                        let width = font.rendered_width(ui, version);
-                        font.draw(
+                        let label = chat::legacy(version, rgb(DARK_RED));
+                        let width = spans_width(font, &label);
+                        draw_spans(
+                            font,
                             ui,
-                            row.x + row.w - width - COUNT_GAP,
-                            y + 1.0,
-                            version,
-                            rgb(DARK_RED),
+                            (row.x + row.w - width - COUNT_GAP, y + 1.0),
+                            &label,
+                            1.0,
+                            false,
                         );
                     }
                 } else if let (Some(online), Some(max)) = (online, max) {
@@ -2662,50 +2843,46 @@ impl Menu {
                         + font.rendered_width(ui, "/")
                         + font.rendered_width(ui, &max);
                     let mut pen = row.x + row.w - width - COUNT_GAP;
-                    for (text, color) in [(&online[..], GRAY), ("/", DARK_GRAY), (&max[..], GRAY)] {
-                        pen += font.draw(ui, pen, y + 1.0, text, rgb(color));
+                    for (text, color) in [
+                        (&online[..], 0xaaaaaa),
+                        ("/", 0x555555),
+                        (&max[..], 0xaaaaaa),
+                    ] {
+                        pen += font.draw_flat(ui, pen, y + 1.0, text, rgb(color));
                     }
                 }
-                let (bars, color) = if mismatch {
-                    (0, RED)
+                let level = if mismatch {
+                    5
                 } else {
-                    match millis {
-                        Some(m) if *m < 150 => (5, 0x55ff55),
-                        Some(m) if *m < 300 => (4, 0x55ff55),
-                        Some(m) if *m < 600 => (3, 0xffff55),
-                        Some(m) if *m < 1000 => (2, 0xffaa00),
-                        Some(_) => (1, RED),
-                        None => (0, GRAY),
-                    }
+                    millis.map_or(5, |m| ping_icon(m.min(i32::MAX as u128) as i32) as usize)
                 };
-                self.draw_bars(ui, row, bars, color);
+                self.draw_ping_icon(ui, row, level);
             }
-            Some(Ping::Failed(reason)) => {
-                font.draw(ui, x, y + MOTD_Y, "Can't connect to server", rgb(DARK_RED));
-                let short: String = reason.chars().take(48).collect();
-                font.draw(ui, x, y + MOTD_Y + LINE, &short, rgb(DARK_GRAY));
-                self.draw_bars(ui, row, 0, RED);
+            Some(Ping::Failed(_)) => {
+                font.draw_flat(ui, x, y + MOTD_Y, "Can't connect to server.", rgb(DARK_RED));
+                self.draw_ping_icon(ui, row, 5);
             }
             _ => {
-                font.draw(ui, x, y + MOTD_Y, "Pinging...", rgb(GRAY));
+                font.draw_flat(ui, x, y + MOTD_Y, "Pinging...", rgb(GRAY));
             }
         }
     }
 
-    fn draw_bars(&self, ui: &mut Ui, row: Rect, lit: usize, color: u32) {
-        let left = row.x + row.w - PING_ICON_FROM_RIGHT;
-        for b in 0..5 {
-            let bh = 2.0 + b as f32 * 1.5;
-            let col = if b < lit { color } else { 0x404040 };
-            ui.rect(
-                left + b as f32 * 2.0,
-                row.y + PING_ICON_H - bh,
-                1.5,
-                bh,
-                rgb(col),
+    /// The ping sprite of `icons.png`: five levels from full bars to one red bar, then the crossed-out one.
+    fn draw_ping_icon(&self, ui: &mut Ui, row: Rect, level: usize) {
+        ui.sprite(
+            row.x + row.w - PING_ICON_FROM_RIGHT,
+            row.y,
+            PING_ICON_W,
+            PING_ICON_H,
+            icon(
                 0.0,
-            );
-        }
+                176.0 + level as f32 * PING_ICON_H,
+                PING_ICON_W,
+                PING_ICON_H,
+            ),
+            rgb(WHITE),
+        );
     }
 
     fn ping_tooltip(&self, ui: &mut Ui, font: &BitmapFont, size: (f32, f32)) {
@@ -2728,7 +2905,11 @@ impl Menu {
         if !icon.contains(self.cursor) {
             return;
         }
-        let Some(text) = self.pings.get(slot as usize).map(|s| ping_hover(&s.ping)) else {
+        let Some(text) = self
+            .pings
+            .get(slot as usize)
+            .map(|s| ping_hover(&s.ping, self.version.number()))
+        else {
             return;
         };
         let spans = [Span {
@@ -2760,18 +2941,132 @@ fn bar_glyph(id: Action) -> Option<Glyph> {
     }
 }
 
-fn glass(ui: &mut Ui, rect: Rect, hover: bool) {
+/// The shape of the modern title buttons: the corner radius and the edge under the cursor.
+#[derive(Clone, Copy)]
+struct Glass {
+    radius: f32,
+    hover_edge: mako_render::Color,
+}
+
+fn glass(ui: &mut Ui, shape: Glass, rect: Rect, hover: bool) {
     let (fill, edge) = if hover {
-        (rgba(0x262a33, 0.82), rgba(WHITE, 0.42))
+        (rgba(0x262a33, 0.82), shape.hover_edge)
     } else {
         (rgba(0x0b0d11, 0.66), rgba(WHITE, 0.14))
     };
-    ui.rect(rect.x, rect.y, rect.w, rect.h, fill, MAIN_RADIUS);
-    ui.stroke(rect.x, rect.y, rect.w, rect.h, edge, MAIN_RADIUS, 0.8);
+    ui.rect(rect.x, rect.y, rect.w, rect.h, fill, shape.radius);
+    ui.stroke(rect.x, rect.y, rect.w, rect.h, edge, shape.radius, 0.8);
 }
 
-fn main_button(ui: &mut Ui, rect: Rect, glyph: Glyph, label: &str, hover: bool) {
-    glass(ui, rect, hover);
+/// The backing behind text the picture alone cannot carry: near-solid light or dark, never a milky haze.
+fn crisp_shade(ink: crate::launcher_look::Ink) -> mako_render::Color {
+    rgba(if ink.dark { 0xf5f8fc } else { 0x0a0d12 }, SHADE_ALPHA)
+}
+
+/// How solid the backing behind text over a picture is.
+const SHADE_ALPHA: f32 = 0.86;
+
+/// A soft dark glow behind the brand logo over a light picture, darkest behind the logo and fading out past
+/// its edges. `scrim` is the black backing the picture needs (`launcher_look::Shown::light_ink`).
+fn logo_backing(ui: &mut Ui, scrim: f32, (x, y, w, h): (f32, f32, f32, f32)) {
+    // The logo is large and has its own shadow, so it needs less than body text: keep the picture showing.
+    let strength = (scrim * 0.6).clamp(0.0, 0.45);
+    if strength <= 0.01 {
+        return;
+    }
+    let feather = (h * 0.6).clamp(8.0, 40.0);
+    ui.soft_rect(
+        x - feather * 0.2,
+        y,
+        w + feather * 0.4,
+        h,
+        rgba(0x05070a, strength),
+        h * 0.5,
+        feather,
+    );
+}
+
+/// The launcher theme's background over the whole title screen, with its dim.
+fn draw_look_background(
+    ui: &mut Ui,
+    look: &crate::launcher_look::Shown,
+    (w, h): (f32, f32),
+    alpha: f32,
+) {
+    let Some(part) = look.background else {
+        return;
+    };
+    let tint = rgba(WHITE, alpha);
+    if look.contain {
+        let scale = (w / part.aspect).min(h);
+        let (pw, ph) = (scale * part.aspect, scale);
+        ui.rounded_image_region(
+            (w - pw) / 2.0,
+            (h - ph) / 2.0,
+            pw,
+            ph,
+            part.aspect,
+            part.region,
+            tint,
+            0.0,
+        );
+    } else {
+        ui.rounded_image_region(0.0, 0.0, w, h, part.aspect, part.region, tint, 0.0);
+    }
+    if look.dim > 0.0 {
+        ui.rect(
+            0.0,
+            0.0,
+            w,
+            h,
+            rgba(crate::launcher_look::WINDOW_COLOUR, look.dim * alpha),
+            0.0,
+        );
+    }
+}
+
+/// The theme's figure standing at the bottom on its side, as on the launcher's Play page.
+/// A placed figure: centred on its spot, its height a share of the window's.
+fn draw_look_figure(
+    ui: &mut Ui,
+    figure: crate::launcher_look::Figure,
+    (w, h): (f32, f32),
+    alpha: f32,
+) {
+    let height = h * figure.height;
+    let width = height * figure.part.aspect;
+    ui.rounded_image_region(
+        w * figure.x - width / 2.0,
+        h * figure.y - height / 2.0,
+        width,
+        height,
+        figure.part.aspect,
+        figure.part.region,
+        rgba(WHITE, alpha * figure.opacity),
+        0.0,
+    );
+}
+
+fn draw_look_art(ui: &mut Ui, art: crate::launcher_look::Art, (w, h): (f32, f32), alpha: f32) {
+    let height = (h * 0.78 * art.scale).min(h);
+    let width = (height * art.part.aspect).min(w * 0.45);
+    let height = width / art.part.aspect.max(0.01);
+    let x = if art.left { w * 0.02 } else { w * 0.98 - width };
+    let tint = rgba(WHITE, alpha * art.opacity);
+    ui.rounded_image_region(
+        x,
+        h - height,
+        width,
+        height,
+        art.part.aspect,
+        art.part.region,
+        tint,
+        0.0,
+    );
+}
+
+fn main_button(ui: &mut Ui, shape: Glass, rect: Rect, glyph: Glyph, label: &str, hover: bool) {
+    glass(ui, shape, rect, hover);
     let color = rgba(WHITE, if hover { 1.0 } else { 0.9 });
     let icon = LABEL_SIZE * 0.7;
     let gap = 7.0;
@@ -2790,7 +3085,7 @@ fn main_button(ui: &mut Ui, rect: Rect, glyph: Glyph, label: &str, hover: bool) 
     );
 }
 
-fn bar_button(ui: &mut Ui, rect: Rect, glyph: Glyph, hover: bool, danger: bool) {
+fn bar_button(ui: &mut Ui, shape: Glass, rect: Rect, glyph: Glyph, hover: bool, danger: bool) {
     if hover && danger {
         ui.rect(
             rect.x,
@@ -2798,10 +3093,10 @@ fn bar_button(ui: &mut Ui, rect: Rect, glyph: Glyph, hover: bool, danger: bool) 
             rect.w,
             rect.h,
             rgba(DANGER, 0.85),
-            MAIN_RADIUS,
+            shape.radius,
         );
     } else {
-        glass(ui, rect, hover);
+        glass(ui, shape, rect, hover);
     }
     let color = rgba(WHITE, if hover { 1.0 } else { 0.85 });
     let center = (rect.x + rect.w / 2.0, rect.y + rect.h / 2.0);
@@ -2833,13 +3128,13 @@ fn bar_tooltip(ui: &mut Ui, rect: Rect, label: &str) {
     );
 }
 
-fn ping_hover(ping: &Ping) -> String {
+fn ping_hover(ping: &Ping, ours: i32) -> String {
     match ping {
         Ping::Pending => "Pinging...".into(),
         Ping::Failed(_) => "No connection".into(),
         Ping::Online {
             protocol, millis, ..
-        } => match protocol.map(|p| p.cmp(&mako_protocol::PROTOCOL_VERSION)) {
+        } => match protocol.map(|p| p.cmp(&ours)) {
             Some(std::cmp::Ordering::Greater) => "Client out of date!".into(),
             Some(std::cmp::Ordering::Less) => "Server out of date!".into(),
             _ => millis.map_or_else(|| "Latency unknown".into(), |ms| format!("{ms}ms")),
@@ -4043,11 +4338,11 @@ mod tests {
             favicon: None,
         };
         let ours = mako_protocol::PROTOCOL_VERSION;
-        assert_eq!(ping_hover(&online(ours + 1)), "Client out of date!");
-        assert_eq!(ping_hover(&online(ours - 1)), "Server out of date!");
-        assert_eq!(ping_hover(&online(ours)), "23ms");
-        assert_eq!(ping_hover(&Ping::Pending), "Pinging...");
-        assert_eq!(ping_hover(&Ping::Failed("x".into())), "No connection");
+        assert_eq!(ping_hover(&online(ours + 1), ours), "Client out of date!");
+        assert_eq!(ping_hover(&online(ours - 1), ours), "Server out of date!");
+        assert_eq!(ping_hover(&online(ours), ours), "23ms");
+        assert_eq!(ping_hover(&Ping::Pending, ours), "Pinging...");
+        assert_eq!(ping_hover(&Ping::Failed("x".into()), ours), "No connection");
     }
 
     #[test]

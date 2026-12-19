@@ -24,13 +24,32 @@ final class Scenario {
 	boolean loose;
 	int selected;
 	int food = 20;
+	/** Time of day in ticks for the scenario; 6000 (noon) when absent. */
+	Integer time;
+	/** Render distance in chunks for screenshot runs; 8 when absent. */
+	@SerializedName("view_distance")
+	Integer viewDistance;
+	/** Clouds in screenshot runs; true (fancy) when absent. */
+	Boolean clouds;
+	/** "clear" (default), "rain" or "thunder". */
+	String weather = "clear";
+	/** Screenshot runs show ordinary particles instead of the minimal setting. */
+	@SerializedName("shot_particles")
+	boolean shotParticles;
+	/** Screenshot runs keep the HUD and hand instead of pressing F1. */
+	@SerializedName("shot_hud")
+	boolean shotHud;
 	int[][] probe = new int[0][];
+	@SerializedName("light_probe")
+	int[][] lightProbe = new int[0][];
 	List<Stack> hotbar = new ArrayList<>();
 	List<Stack> armor = new ArrayList<>();
 	List<Stack> inventory = new ArrayList<>();
 	List<Effect> effects = new ArrayList<>();
 	List<Event> events = new ArrayList<>();
 	List<Box> blocks = new ArrayList<>();
+	/** Sign blocks with text, placed after the blocks through the server's setblock command. */
+	List<SignText> signs = new ArrayList<>();
 	List<Step> steps = new ArrayList<>();
 	List<Target> entities = new ArrayList<>();
 	Mount mount;
@@ -58,6 +77,16 @@ final class Scenario {
 		boolean container;
 	}
 
+	static final class SignText {
+		int x;
+		int y;
+		int z;
+		/** 63 standing sign or 68 wall sign. */
+		int id = 68;
+		int meta;
+		String[] lines = new String[4];
+	}
+
 	static final class Effect {
 		int id;
 		int amplifier;
@@ -77,10 +106,17 @@ final class Scenario {
 		@SerializedName("remove_effect")
 		Integer removeEffect;
 		Abilities abilities;
+		Edge border;
 		Attribute attribute;
 		String gamemode;
 		Boolean mount;
+		/** With mount: the server's boat spawns this many blocks above the player instead of just below. */
+		@SerializedName("mount_above")
+		Double mountAbove;
 		Boolean dismount;
+		/** The server sends a swing Animation (0) for the player's own entity. */
+		@SerializedName("self_swing")
+		Boolean selfSwing;
 		Ui ui;
 		Window open;
 		Stack set;
@@ -93,6 +129,8 @@ final class Scenario {
 		Boolean fallingHit;
 		Float damage;
 		Blast explosion;
+		@SerializedName("self_move")
+		SelfMove selfMove;
 		@SerializedName("server_respawn")
 		Integer serverRespawn;
 		@SerializedName("server_flags")
@@ -125,9 +163,23 @@ final class Scenario {
 		boolean syncServer = true;
 	}
 
+	static final class SelfMove {
+		int[] teleport;
+		int[] delta;
+		int yaw;
+		int pitch;
+		@SerializedName("on_ground")
+		boolean onGround = true;
+	}
+
 	static final class Blast {
 		double[] at;
 		float radius = 3;
+	}
+
+	static final class Edge {
+		double[] center;
+		Double size;
 	}
 
 	static final class Abilities {
@@ -217,9 +269,19 @@ final class Scenario {
 		Float pitch;
 		double[] velocity;
 		Integer slot;
+		/** Saves the real client's frame as screenshots/{scenario}-{name}.png on the last tick of this step. */
+		String screenshot;
 	}
 
 	void validate(String file) {
+		for (Step step : steps) {
+			if (step.screenshot != null && !step.screenshot.matches("[a-z0-9_-]+")) {
+				throw new IllegalStateException(file + ": screenshot names use a-z, 0-9, _ and -");
+			}
+		}
+		if (!weather.equals("clear") && !weather.equals("rain") && !weather.equals("thunder")) {
+			throw new IllegalStateException(file + ": weather is clear, rain or thunder");
+		}
 		if (name == null || start == null || steps.isEmpty()) {
 			throw new IllegalStateException(file + ": name, start and steps are required");
 		}
@@ -264,8 +326,8 @@ final class Scenario {
 					|| event.particle.velocity.length != 3 || event.particle.repeat < 1)) {
 				throw new IllegalStateException(file + ": particle needs at [x, y, z], velocity [x, y, z] and repeat >= 1");
 			}
-			if (event.heldSlot != null && (event.heldSlot < 0 || event.heldSlot > 8)) {
-				throw new IllegalStateException(file + ": event held slot needs 0..8");
+			if (event.heldSlot != null && (event.heldSlot < -1 || event.heldSlot > 8)) {
+				throw new IllegalStateException(file + ": event held slot needs -1..8");
 			}
 			if (event.explosion != null && (event.explosion.at == null || event.explosion.at.length != 3)) {
 				throw new IllegalStateException(file + ": explosion needs at [x, y, z]");
@@ -334,6 +396,18 @@ final class Scenario {
 			}
 		}
 		return false;
+	}
+
+	/** The screenshot name asked for on this tick, which is the last tick of its step, or null. */
+	String screenshotAt(int tick) {
+		int remaining = tick;
+		for (Step step : steps) {
+			if (remaining < step.ticks) {
+				return remaining == step.ticks - 1 ? step.screenshot : null;
+			}
+			remaining -= step.ticks;
+		}
+		return null;
 	}
 
 	int totalTicks() {

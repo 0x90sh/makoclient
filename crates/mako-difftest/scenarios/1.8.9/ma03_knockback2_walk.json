@@ -1,0 +1,65 @@
+{
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "wire": true,
+ "hotbar": [
+  {
+   "slot": 0,
+   "item": 276,
+   "ench": [
+    [
+     19,
+     2
+    ]
+   ]
+  }
+ ],
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    14
+   ],
+   "id": 1,
+   "meta": 0
+  }
+ ],
+ "entities": [
+  {
+   "type": "player",
+   "x": 0.5,
+   "y": 4.0,
+   "z": 5.5
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 12,
+   "keys": "W"
+  },
+  {
+   "ticks": 1,
+   "keys": "WC"
+  },
+  {
+   "ticks": 8,
+   "keys": "W"
+  },
+  {
+   "ticks": 3,
+   "keys": ""
+  }
+ ],
+ "name": "ma03_knockback2_walk"
+}

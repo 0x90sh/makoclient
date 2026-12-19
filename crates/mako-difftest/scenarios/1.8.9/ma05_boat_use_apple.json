@@ -1,0 +1,81 @@
+{
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "wire": true,
+ "food": 10,
+ "hotbar": [
+  {
+   "slot": 0,
+   "item": 260,
+   "count": 8
+  }
+ ],
+ "blocks": [
+  {
+   "from": [
+    -8,
+    2,
+    -8
+   ],
+   "to": [
+    8,
+    2,
+    60
+   ],
+   "id": 3,
+   "meta": 0
+  },
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    60
+   ],
+   "id": 9,
+   "meta": 0
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 3,
+   "keys": ""
+  },
+  {
+   "ticks": 20,
+   "keys": "W"
+  },
+  {
+   "ticks": 20,
+   "keys": "WU"
+  },
+  {
+   "ticks": 10,
+   "keys": "WD"
+  },
+  {
+   "ticks": 10,
+   "keys": "U"
+  },
+  {
+   "ticks": 5,
+   "keys": ""
+  }
+ ],
+ "events": [
+  {
+   "tick": 2,
+   "mount": true
+  }
+ ],
+ "name": "ma05_boat_use_apple"
+}

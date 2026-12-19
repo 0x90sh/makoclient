@@ -3,6 +3,7 @@
 mod animation;
 mod atlas;
 mod block_models;
+mod font_glyphs;
 mod install;
 mod items;
 mod lang;
@@ -13,6 +14,7 @@ mod store;
 mod tile_items;
 mod tiles;
 mod unicode_font;
+mod unicode_pages;
 
 use std::collections::HashMap;
 use std::ffi::OsString;
@@ -27,6 +29,10 @@ pub use atlas::{MAX_ATLAS_SIZE, pack_atlas};
 pub use block_models::{
     BakedModel, BakedQuad, Blockstate, Dir, ModelJsonCache, MultipartCase, Variant, When, bake,
     bake_cached, bake_variants, bake_variants_cached, blockstate_path,
+};
+pub use font_glyphs::{
+    Glyph, SHEET_CELL, SHEET_HIGH, SHEET_LEAD, SPACE_WIDTH, bold_offset, glyph_advance, glyph_for,
+    glyph_widths, sheet_code,
 };
 pub use install::{ASSET_INDEX, GAME_VERSION, MISSING_FILES_EXIT_CODE};
 pub use items::{
@@ -46,19 +52,51 @@ pub use skin::{
 pub use store::AssetStore;
 pub use tile_items::{BANNER_TEXTURE_AT, SIGN_TEXTURE_AT, SKULL_TEXTURE_AT};
 pub use tiles::{
-    BANNER_PATTERNS, SheetRect, TILE_BANNER_SLOTS, TILE_SHEET_HEIGHT, TILE_SHEET_WIDTH, TileSheet,
-    font_widths, pack_sheet, tile_banner_rect,
+    BANNER_PATTERNS, SheetRect, TILE_BANNER_SLOTS, TILE_GLYPH_SLOTS, TILE_SHEET_HEIGHT,
+    TILE_SHEET_WIDTH, TileSheet, font_widths, pack_sheet, tile_banner_rect, tile_glyph_rect,
 };
 pub use unicode_font::{
     GLYPH_CELL, GLYPH_CELL_BYTES, GLYPH_COUNT, GLYPH_SIZES_PATH, GlyphSizes, glyph_cell,
     glyph_location, glyph_page_path, page_alpha,
 };
+pub use unicode_pages::UnicodeFont;
 
 const PARTICLE_TEXTURE: &str = "assets/minecraft/textures/particle/particles.png";
 const FOOTPRINT_TEXTURE: &str = "assets/minecraft/textures/particle/footprint.png";
 pub const MAX_IMAGE_SIZE: u32 = 4096;
 const MAX_ENTRY_BYTES: u64 = 64 * 1024 * 1024;
 const MAX_VERSION_META_BYTES: u64 = 4 * 1024 * 1024;
+/// Entity texture folders whose files join the 1.21.11 block atlas.
+const ENTITY_TILE_DIRS: [&str; 10] = [
+    "entity/chest/",
+    "entity/bed/",
+    "entity/shulker/",
+    "entity/signs/",
+    "entity/signs/hanging/",
+    "entity/skeleton/",
+    "entity/zombie/",
+    "entity/creeper/",
+    "entity/piglin/",
+    "entity/player/wide/",
+];
+
+/// An entity texture twice as wide as it is tall (signs, skulls) gets transparent rows added
+/// below so it packs as a square tile; its pixels keep their place.
+fn square_entity_tile(image: Image) -> Image {
+    if image.width <= image.height
+        || image.width as usize * image.height as usize * 4 != image.rgba.len()
+    {
+        return image;
+    }
+    let mut rgba = image.rgba;
+    rgba.resize(image.width as usize * image.width as usize * 4, 0);
+    Image {
+        width: image.width,
+        height: image.width,
+        rgba,
+    }
+}
+
 const BLOCK_TEXTURE_DIRS: [&str; 2] = [
     "assets/minecraft/textures/blocks/",
     "assets/minecraft/textures/block/",
@@ -421,6 +459,32 @@ impl VersionJar {
         self.block_atlas_from(&decoded)
     }
 
+    /// The block atlas with the chest and bed entity textures added as tiles
+    /// named `entity/chest/normal`, `entity/bed/red` and so on: 1.21.11
+    /// draws those blocks from entity models, which the client rebuilds as
+    /// block quads.
+    pub fn block_atlas_with_entities(&mut self) -> Result<BlockAtlas> {
+        let decoded = self.decode_block_textures()?;
+        let mut tiles: Vec<(String, Image)> = decoded.tiles;
+        let names = self.entry_names().to_vec();
+        for name in &names {
+            let Some(tile) = ENTITY_TILE_DIRS.iter().find_map(|dir| {
+                let stem = name
+                    .strip_prefix("assets/minecraft/textures/")?
+                    .strip_prefix(dir)?
+                    .strip_suffix(".png")?;
+                (!stem.is_empty() && !stem.contains('/')).then(|| format!("{dir}{stem}"))
+            }) else {
+                continue;
+            };
+            match decode_png(&self.read(name)?) {
+                Ok(image) => tiles.push((tile, square_entity_tile(image))),
+                Err(e) => log::warn!("skipping texture {name}: {e}"),
+            }
+        }
+        pack_atlas(tiles)
+    }
+
     pub fn block_animations_from(
         &mut self,
         atlas: &BlockAtlas,
@@ -481,7 +545,9 @@ pub const GUI_WINDOWS_TOP: u32 = 1792;
 pub const GUI_GLYPH_TOP: u32 = GUI_WINDOWS_TOP + 256;
 pub const GUI_GLYPH_ROWS: u32 = 64;
 pub const GUI_SKULL_TOP: u32 = GUI_GLYPH_TOP + GUI_GLYPH_ROWS * 16;
-pub const GUI_ATLAS_HEIGHT: u32 = GUI_SKULL_TOP + 256;
+pub const GUI_ICONS_EXTRA_TOP: u32 = GUI_SKULL_TOP + 256;
+pub const GUI_ICONS_EXTRA_HEIGHT: u32 = 1792;
+pub const GUI_ATLAS_HEIGHT: u32 = GUI_ICONS_EXTRA_TOP + GUI_ICONS_EXTRA_HEIGHT;
 pub const GUI_ICONS_TOP: u32 = 768;
 pub const BANNER_CELL: u32 = 64;
 pub const BANNER_SLOTS: usize = 60;
@@ -509,7 +575,7 @@ const FOLIAGE_COLORMAP: &str = "assets/minecraft/textures/colormap/foliage.png";
 #[derive(Debug, Clone)]
 pub struct GuiAtlas {
     pub image: Image,
-    pub icons: HashMap<String, [f32; 2]>,
+    pub icons: HashMap<String, [f32; 3]>,
     pub grass: u32,
     pub foliage: u32,
 }
@@ -650,7 +716,45 @@ pub const GUI_BEACON: GuiSheet = container_sheet(
     GUI_WINDOWS_TOP,
 );
 
-pub const GUI_SHEETS: [GuiSheet; 23] = [
+const fn tile_sheet(path: &'static str, x: u32, y: u32) -> GuiSheet {
+    GuiSheet {
+        path,
+        x,
+        y,
+        size: 16,
+    }
+}
+
+/// Block textures behind the Achievements map, in the free row next to the font sheet (the last one under the statistics icons).
+pub const GUI_TILE_STONE: GuiSheet =
+    tile_sheet("assets/minecraft/textures/blocks/stone.png", 144, 256);
+pub const GUI_TILE_DIRT: GuiSheet =
+    tile_sheet("assets/minecraft/textures/blocks/dirt.png", 160, 256);
+pub const GUI_TILE_SAND: GuiSheet =
+    tile_sheet("assets/minecraft/textures/blocks/sand.png", 176, 256);
+pub const GUI_TILE_BEDROCK: GuiSheet =
+    tile_sheet("assets/minecraft/textures/blocks/bedrock.png", 192, 256);
+pub const GUI_TILE_IRON_ORE: GuiSheet =
+    tile_sheet("assets/minecraft/textures/blocks/iron_ore.png", 208, 256);
+pub const GUI_TILE_COAL_ORE: GuiSheet =
+    tile_sheet("assets/minecraft/textures/blocks/coal_ore.png", 224, 256);
+pub const GUI_TILE_DIAMOND_ORE: GuiSheet =
+    tile_sheet("assets/minecraft/textures/blocks/diamond_ore.png", 240, 256);
+pub const GUI_TILE_REDSTONE_ORE: GuiSheet = tile_sheet(
+    "assets/minecraft/textures/blocks/redstone_ore.png",
+    256,
+    1152,
+);
+
+pub const GUI_SHEETS: [GuiSheet; 31] = [
+    GUI_TILE_STONE,
+    GUI_TILE_DIRT,
+    GUI_TILE_SAND,
+    GUI_TILE_BEDROCK,
+    GUI_TILE_IRON_ORE,
+    GUI_TILE_COAL_ORE,
+    GUI_TILE_DIAMOND_ORE,
+    GUI_TILE_REDSTONE_ORE,
     GUI_WIDGETS,
     GUI_ICONS,
     GUI_FONT,
@@ -882,6 +986,12 @@ impl VersionJar {
 pub const CLOUDS_TEXTURE: &str = "assets/minecraft/textures/environment/clouds.png";
 pub const UNDERWATER_TEXTURE: &str = "assets/minecraft/textures/misc/underwater.png";
 
+fn parse_frame_ticks(meta: &[u8]) -> Option<u64> {
+    let meta: serde_json::Value = serde_json::from_slice(meta).ok()?;
+    let ticks = meta.get("animation")?.get("frametime")?.as_u64()?;
+    Some(ticks.max(1))
+}
+
 impl VersionJar {
     pub fn cloud_texture(&mut self) -> Result<Image> {
         decode_png(&self.read(CLOUDS_TEXTURE)?)
@@ -904,6 +1014,23 @@ impl VersionJar {
                 .map_err(|e| log::warn!("cannot load {path}: {e}"))
                 .ok()
         })
+    }
+
+    /// One of the two animated fire strips of 1.21.x (`0` or `1`) and how many ticks each
+    /// frame lasts.
+    pub fn fire_texture(&mut self, index: u8) -> Option<(Image, u64)> {
+        let path = format!("assets/minecraft/textures/block/fire_{index}.png");
+        let image = self
+            .read(&path)
+            .and_then(|bytes| decode_png(&bytes))
+            .map_err(|e| log::warn!("cannot load {path}: {e}"))
+            .ok()?;
+        let frame_ticks = self
+            .read(&format!("{path}.mcmeta"))
+            .ok()
+            .and_then(|bytes| parse_frame_ticks(&bytes))
+            .unwrap_or(1);
+        Some((image, frame_ticks))
     }
 
     pub fn shadow_texture(&mut self) -> Result<Image> {
@@ -1051,6 +1178,20 @@ mod tests {
     use std::sync::atomic::{AtomicU32, Ordering};
 
     use super::*;
+
+    #[test]
+    fn the_fire_frame_time_comes_from_the_animation_file() {
+        assert_eq!(
+            parse_frame_ticks(br#"{"animation":{"frametime":2}}"#),
+            Some(2)
+        );
+        assert_eq!(
+            parse_frame_ticks(br#"{"animation":{"frametime":0}}"#),
+            Some(1)
+        );
+        assert_eq!(parse_frame_ticks(br#"{"animation":{}}"#), None);
+        assert_eq!(parse_frame_ticks(b"not json"), None);
+    }
 
     fn encode(
         w: u32,

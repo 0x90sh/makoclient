@@ -1,0 +1,29 @@
+# Dies in the overworld and in the Nether; the bot presses Respawn 20 ticks after death (vanilla
+# makes the button usable after 1 s). The server answers each with a Respawn packet.
+# expect-log: respawn: dimension minecraft:overworld
+# expect-log: terrain loaded
+chat /effect clear Bot
+3
+chat /gamemode survival Bot
+3
+chat /gamerule keep_inventory true
+3
+chat /execute in minecraft:the_nether run forceload add 0 0 32 32
+60
+chat /execute in minecraft:the_nether run fill 0 99 0 31 105 31 stone hollow
+5
+chat /execute in minecraft:the_nether run kill @e[type=!minecraft:player,x=0,y=99,z=0,dx=32,dy=7,dz=32]
+5
+chat /tp Bot 212.5 67 -40.5 90 0
+40
+10 forward
+chat /kill Bot
+60
+20 forward
+chat /execute in minecraft:the_nether run tp Bot 8.5 100 8.5 0 0
+60
+10 forward
+chat /kill Bot
+60
+20 forward sprint
+10 forward sprint jump

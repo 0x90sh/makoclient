@@ -476,23 +476,43 @@ mod tests {
     }
 
     fn rings_cover_the_plane_once(cfg: LodConfig) {
+        // Tiles are looked up through coarse buckets: every tile is listed in
+        // each bucket its rectangle touches, so a point only tests the tiles
+        // of its own bucket. The checks are the same as testing every tile.
+        const BUCKET: i32 = 128;
         for (cam_x, cam_z) in [(0, 0), (31, -1), (-1234, 98765), (1000, 33)] {
             let keys = plan(&cfg, cam_x, cam_z);
             let hole = near_hole(cfg.near_chunks, cam_x, cam_z).unwrap();
+            let mut buckets: std::collections::HashMap<(i32, i32), Vec<usize>> =
+                std::collections::HashMap::new();
+            for (index, key) in keys.iter().enumerate() {
+                let rect = key.rect();
+                for bz in rect.min_z.div_euclid(BUCKET)..=(rect.max_z - 1).div_euclid(BUCKET) {
+                    for bx in rect.min_x.div_euclid(BUCKET)..=(rect.max_x - 1).div_euclid(BUCKET) {
+                        buckets.entry((bx, bz)).or_default().push(index);
+                    }
+                }
+            }
             let half = (cfg.distance() / 2).min(2000);
             let step = 7;
             let mut z = cam_z - half;
             while z < cam_z + half {
                 let mut x = cam_x - half;
                 while x < cam_x + half {
-                    let covering: Vec<_> = keys
-                        .iter()
-                        .filter(|key| key.rect().contains_point(x, z) && !key.excludes(x, z))
-                        .collect();
+                    let candidates = buckets
+                        .get(&(x.div_euclid(BUCKET), z.div_euclid(BUCKET)))
+                        .map_or(&[][..], Vec::as_slice);
+                    let covers = |&&index: &&usize| {
+                        let key = &keys[index];
+                        key.rect().contains_point(x, z) && !key.excludes(x, z)
+                    };
+                    let count = candidates.iter().filter(covers).count();
                     if hole.contains_point(x, z) {
-                        assert!(covering.is_empty(), "overlap in the hole at {x},{z}");
-                    } else {
-                        assert_eq!(covering.len(), 1, "{x},{z} is covered {covering:?}");
+                        assert_eq!(count, 0, "overlap in the hole at {x},{z}");
+                    } else if count != 1 {
+                        let covering: Vec<_> =
+                            candidates.iter().filter(covers).map(|&i| keys[i]).collect();
+                        panic!("{x},{z} is covered {covering:?}");
                     }
                     x += step;
                 }

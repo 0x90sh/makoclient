@@ -1,5 +1,5 @@
 use std::fs::{self, File};
-use std::io::{self, BufRead, BufReader, PipeReader, Read, Write};
+use std::io::{self, BufRead, BufReader, PipeReader, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 
 pub const LIMIT: u64 = 4 * 1024 * 1024;
@@ -74,6 +74,30 @@ pub fn pump(reader: PipeReader, mut log: ClientLog) {
     }
 }
 
+/// The size of a log file and when it last changed, so a viewer can skip reading a log that did not change.
+pub fn stamp(path: &Path) -> Option<(u64, std::time::SystemTime)> {
+    let meta = fs::metadata(path).ok()?;
+    Some((meta.len(), meta.modified().ok()?))
+}
+
+/// The last `limit` bytes of a log as text. When the start is cut, the cut first line is left out, so the view
+/// starts on a whole line.
+pub fn tail(path: &Path, limit: u64) -> io::Result<String> {
+    let mut file = File::open(path)?;
+    let length = file.metadata()?.len();
+    let start = length.saturating_sub(limit);
+    file.seek(SeekFrom::Start(start))?;
+    let mut bytes = Vec::new();
+    file.take(limit).read_to_end(&mut bytes)?;
+    let mut from = 0;
+    if start > 0
+        && let Some(newline) = bytes.iter().position(|&byte| byte == b'\n')
+    {
+        from = newline + 1;
+    }
+    Ok(String::from_utf8_lossy(&bytes[from..]).into_owned())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -132,5 +156,18 @@ mod tests {
         worker.join().unwrap();
         let text = fs::read_to_string(&path).unwrap();
         assert_eq!(text, "first\nsecond refresh_token=[redacted]\n");
+    }
+
+    #[test]
+    fn the_tail_starts_on_a_whole_line() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("client.log");
+        fs::write(&path, "first line\nsecond\nthird\n").unwrap();
+        assert_eq!(tail(&path, 1024).unwrap(), "first line\nsecond\nthird\n");
+        assert_eq!(tail(&path, 14).unwrap(), "second\nthird\n");
+        assert_eq!(tail(&path, 13).unwrap(), "third\n");
+        assert!(tail(&dir.path().join("none.log"), 16).is_err());
+        assert_eq!(stamp(&path).map(|(len, _)| len), Some(24));
+        assert_eq!(stamp(&dir.path().join("none.log")), None);
     }
 }

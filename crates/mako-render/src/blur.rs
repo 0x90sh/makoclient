@@ -5,6 +5,9 @@ pub struct BlurLook {
     pub radius: f32,
     pub saturation: f32,
     pub brightness: f32,
+    /// A 13 tap Gaussian with one tap per `sigma / 2` pixels instead of the five tap kernel
+    /// of the older looks, which streaks sharp detail (the HUD under the 1.21.11 menus).
+    pub smooth: bool,
 }
 
 impl Default for BlurLook {
@@ -13,6 +16,7 @@ impl Default for BlurLook {
             radius: 1.0,
             saturation: 0.45,
             brightness: 0.72,
+            smooth: false,
         }
     }
 }
@@ -22,6 +26,15 @@ impl BlurLook {
         radius: 4.0,
         saturation: 0.3,
         brightness: 0.5,
+        smooth: false,
+    };
+    /// The 1.21.11 menu background: Menu Background Blurriness 5; the darkening is drawn on top by
+    /// the menu.
+    pub const MENU: Self = Self {
+        radius: 4.0,
+        saturation: 1.0,
+        brightness: 1.0,
+        smooth: true,
     };
     pub const MAX_RADIUS: f32 = 4.0;
     pub const MAX_SATURATION: f32 = 2.0;
@@ -39,11 +52,17 @@ impl BlurLook {
             radius: clamp(self.radius, base.radius, Self::MAX_RADIUS),
             saturation: clamp(self.saturation, base.saturation, Self::MAX_SATURATION),
             brightness: clamp(self.brightness, base.brightness, 1.0),
+            smooth: self.smooth,
         }
     }
 
     fn uniform(self) -> [f32; 4] {
-        [self.radius, self.saturation, self.brightness, 0.0]
+        [
+            self.radius,
+            self.saturation,
+            self.brightness,
+            if self.smooth { 1.0 } else { 0.0 },
+        ]
     }
 }
 
@@ -303,6 +322,7 @@ mod tests {
             radius: 99.0,
             saturation: f32::NAN,
             brightness: -1.0,
+            smooth: false,
         };
         assert_eq!(
             wild.clamped(),
@@ -310,6 +330,7 @@ mod tests {
                 radius: BlurLook::MAX_RADIUS,
                 saturation: 0.45,
                 brightness: 0.0,
+                smooth: false,
             }
         );
     }

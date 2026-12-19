@@ -919,7 +919,13 @@ impl EntityMesh {
             joint.angles = angles[order[slot]];
         }
         self.set_lamp(lamp);
-        self.armour_set(&stand.armour, &skeleton, root, Mat3::IDENTITY, extra[1]);
+        self.armour_set(
+            &stand.armour,
+            |part| skeleton.joint(part).matrix(),
+            root,
+            Mat3::IDENTITY,
+            extra[1],
+        );
         if let Some(held) = held {
             let hand = hand_matrix(root, &skeleton);
             self.held_item(

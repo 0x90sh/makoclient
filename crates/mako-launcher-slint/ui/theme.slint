@@ -3,33 +3,67 @@ import "../../../launcher/assets/fonts/Poppins-SemiBold.ttf";
 import "../../../launcher/assets/fonts/Tektur-Variable.ttf";
 
 export global Theme {
-    out property <color> bg: #07090d;
-    out property <color> night: #07090d;
-    out property <color> text: #eef4fa;
-    out property <color> soft: #b8c4d6;
-    out property <color> muted: #7b889c;
-    out property <color> accent: #0772fe;
-    out property <color> accent-hover: #1f84ff;
-    out property <color> accent-bright: #5aa2ff;
-    out property <color> good: #45d483;
-    out property <color> bad: #ff6b78;
-    out property <color> surface: #0e1116;
-    out property <color> surface-2: #151a21;
-    out property <color> surface-3: #1c232c;
-    out property <color> edge: #eef4fa12;
+    // The palette. Rust sets these from the active `.makotheme` (`src/appearance.rs`); the values here are the
+    // default look and must equal `Look::default()` there (a test checks it).
+    in-out property <color> bg: #07090d;
+    in-out property <color> text: #eef4fa;
+    in-out property <color> soft: #b8c4d6;
+    in-out property <color> muted: #7b889c;
+    in-out property <color> accent: #0772fe;
+    in-out property <color> accent-hover: #1f84ff;
+    in-out property <color> accent-bright: #5aa2ff;
+    /// The Play button and its states: a deeper accent, its disabled, pressed and starting tones.
+    in-out property <color> accent-deep: #0663de;
+    in-out property <color> accent-muted: #173c69;
+    in-out property <color> accent-low: #0b4796;
+    in-out property <color> accent-shade: #011e54;
+    in-out property <color> run-top: #17406b;
+    in-out property <color> run-bottom: #11314f;
+    in-out property <color> start-top: #1478e0;
+    in-out property <color> start-bottom: #0f5fbd;
+    /// The deep blue banner of the Servers page.
+    in-out property <color> banner-top: #0a2c5a;
+    in-out property <color> banner-mid: #0b1d3a;
+    out property <color> idle-dot: #3a4350;
+    in-out property <color> good: #45d483;
+    in-out property <color> bad: #ff6b78;
+    in-out property <color> bad-soft: #ffc4ca;
+    in-out property <color> surface: #0e1116;
+    in-out property <color> surface-2: #151a21;
+    in-out property <color> surface-3: #1c232c;
+    in-out property <color> surface-hover: #26303c;
+    in-out property <color> surface-hover-2: #1a2029;
+    /// Card borders. Rust sets it (`src/theme_parts.rs`): the theme's card border, else the text colour at 7 %.
+    in-out property <color> edge: #eef4fa12;
     out property <color> white: #ffffff;
-    out property <color> frame-edge: #eef4fa0f;
-    out property <color> window-hover: #eef4fa14;
+    out property <color> frame-edge: a(text, 15);
+    out property <color> window-hover: a(text, 20);
     out property <color> close-hover: #e81123;
 
-    out property <length> radius: 10px;
-    out property <length> radius-lg: 14px;
+    /// A colour with the given opacity, 0 to 255 like the last two digits of a hex colour.
+    public pure function a(c: color, value: int) -> color {
+        c.with-alpha((value + 0.5) / 255)
+    }
+
+    /// Set from the theme: a gradient over the window background, and "light" mode, which turns the animated
+    /// scene off.
+    in-out property <bool> has-gradient: false;
+    in-out property <color> gradient-from: #07090d;
+    in-out property <color> gradient-to: #07090d;
+    in-out property <angle> gradient-angle: 180deg;
+    in-out property <bool> light: false;
+
+    in-out property <length> radius: 10px;
+    in-out property <length> radius-lg: 14px;
+    /// Buttons follow the theme's corner radius (8px with the default 10px), so a theme picks square or round buttons.
+    out property <length> button-radius: radius * 0.8;
     out property <length> rem: 16px;
     out property <length> bar: 4.5 * rem;
     out property <length> content: 140 * rem;
     out property <length> footer-height: 3.125 * rem;
 
-    out property <string> font: "Poppins";
+    /// One of the built-in fonts (`mako_mods::FONT_FAMILIES`); a theme picks it by name.
+    in-out property <string> font: "Poppins";
     out property <string> brand-font: "Tektur";
     out property <int> regular: 400;
     out property <int> semibold: 600;
@@ -40,11 +74,236 @@ export global Theme {
     out property <duration> fast: 160ms;
     out property <duration> window-fast: 140ms;
 
+    /// The backing behind text over a theme picture: near-solid light or dark, so the text reads crisply.
+    out property <color> shade-light: #f5f8fcdb;
+    out property <color> shade-dark: #0a0d12db;
+
     public pure function gutter(width: length) -> length {
         max(1.5 * rem, min(4 * rem, width * 0.016 + 0.75 * rem))
     }
 
     public pure function inline(width: length) -> length {
         max(gutter(width), (width - content) / 2)
+    }
+}
+
+/// The interface sounds of the active `.makotheme`. Controls call these; Rust plays the theme's sounds, or nothing
+/// when the theme has none (`src/ui_sound.rs`).
+export global UiSound {
+    callback click();
+    callback hover();
+}
+
+/// The three text colours of one area of the window (`ThemeArt.bar`, `.side` and so on).
+export struct Ink {
+    text: color,
+    soft: color,
+    muted: color,
+}
+
+/// One freely placed figure of a theme (`launcher.figures`): its picture (already mirrored when flipped), its
+/// centre as fractions of the Play area, its height as a fraction of that area's height, and its opacity.
+export struct Figure {
+    image: image,
+    x: float,
+    y: float,
+    height: float,
+    opacity: float,
+}
+
+/// The pictures of the active `.makotheme` launcher section. Rust decodes them once (`src/theme_art.rs`)
+/// and sets them here; the window only draws the finished images.
+export global ThemeArt {
+    in property <bool> has-background: false;
+    in property <image> background;
+    /// True for `fit: contain`, false for `cover`.
+    in property <bool> background-contain: false;
+    /// 0 to 1: how much the picture is darkened so the text stays readable.
+    in property <float> dim: 0.35;
+    in property <bool> has-art: false;
+    in property <image> art;
+    in property <bool> art-left: false;
+    in property <float> art-scale: 1;
+    in property <float> art-opacity: 1;
+    /// Freely placed figures, back to front. When there are any, `has-art` is false.
+    in property <[Figure]> figures;
+    /// The theme's own logo, drawn in place of the Mako mark in the title bar.
+    in property <bool> has-logo: false;
+    in property <image> logo;
+    /// True for a theme whose background is a plain colour or a video: the Play page shows the window
+    /// colour (and gradient) instead of the reef scene.
+    in property <bool> plain-background: false;
+    /// True when the theme asks for a video background, which only the game plays.
+    in property <bool> has-video: false;
+
+    // Text over the picture. The picture fills the window on every page but Play, where it takes the place of the
+    // reef scene in the hero. Rust looks at the picture under each text area (`src/contrast.rs`) when the theme
+    // or the window size changes and says whether that area needs dark text, and how strong a scrim behind it
+    // must be to reach 4.5:1. The areas: the top bar, the page header, the side menu column, the main column, the
+    // footer, and the body (side and main together) for pages without a side menu.
+    /// Set by the window: the Play page is shown.
+    in-out property <bool> on-play: true;
+    /// The picture is behind the page's text.
+    out property <bool> behind: has-background && !on-play;
+    in property <bool> bar-dark;
+    in property <float> bar-scrim;
+    in property <bool> header-dark;
+    in property <float> header-scrim;
+    in property <bool> side-dark;
+    in property <float> side-scrim;
+    in property <bool> main-dark;
+    in property <float> main-scrim;
+    in property <bool> footer-dark;
+    in property <float> footer-scrim;
+    /// The side and main columns together, for pages without a side menu.
+    in property <bool> body-dark;
+    in property <float> body-scrim;
+    /// The game's title screen over the same picture (`contrast::game_picks`): the dark glow its brand logo
+    /// needs, and the notes at its bottom.
+    in property <float> game-logo-scrim;
+    in property <bool> game-footer-dark;
+    in property <float> game-footer-scrim;
+    /// Set by the window: the page has its own side menu (Settings), so the scrims follow `side` and `main`
+    /// instead of `body`.
+    in-out property <bool> split: false;
+    /// The window's logical size changed; Rust works the areas out again.
+    callback resized(float, float);
+
+    out property <Ink> normal-ink: { text: Theme.text, soft: Theme.soft, muted: Theme.muted };
+    // `muted` of both must match `LIGHT_MUTED` and `DARK_MUTED` in `src/contrast.rs`.
+    out property <Ink> light-ink: { text: #f5f8fc, soft: #dfe5ee, muted: #c4cedb };
+    out property <Ink> dark-ink: { text: #0b0f14, soft: #1c2430, muted: #343e4d };
+    /// The theme sets its own colour for text over the picture (`palette.picture_text`); the `*-dark` flags
+    /// then only pick the scrim colour.
+    in property <bool> custom-text;
+    in property <color> custom-colour: #ffffff;
+    out property <Ink> custom-ink: { text: custom-colour, soft: custom-colour, muted: custom-colour.with-alpha(0.85) };
+    /// Over a picture the top bar is dark glass with light text (`contrast::BAR_GLASS`).
+    out property <float> bar-glass: 0.4;
+    /// The BETA badge's accent reads on the bar; otherwise it takes the bar's text colour.
+    in property <bool> badge-reads: true;
+    out property <Ink> bar: ThemeParts.top-bar-ink == 1 ? light-ink : ThemeParts.top-bar-ink == 2 ? dark-ink : !behind ? normal-ink : light-ink;
+    out property <Ink> header: !behind ? normal-ink : custom-text ? custom-ink : header-dark ? dark-ink : light-ink;
+    out property <Ink> side: ThemeParts.sidebar-ink == 1 ? light-ink : ThemeParts.sidebar-ink == 2 ? dark-ink : !behind ? normal-ink : custom-text ? custom-ink : side-dark ? dark-ink : light-ink;
+    out property <Ink> main: !behind ? normal-ink : custom-text ? custom-ink : main-dark ? dark-ink : light-ink;
+    out property <Ink> footer: !behind ? normal-ink : custom-text ? custom-ink : footer-dark ? dark-ink : light-ink;
+    out property <Ink> body: !behind ? normal-ink : custom-text ? custom-ink : body-dark ? dark-ink : light-ink;
+}
+
+/// Per-part looks of the active `.makotheme` (`launcher.components`, `launcher.effects`), set by Rust
+/// (`src/theme_parts.rs`). A part the theme does not style keeps the default look: each `has-` flag says whether the
+/// theme's value is used, and the `out` properties give the colour to draw.
+export global ThemeParts {
+    in property <bool> has-button;
+    in property <color> button-custom;
+    in property <bool> has-button-hover;
+    in property <color> button-hover-custom;
+    in property <bool> has-button-pressed;
+    in property <color> button-pressed-custom;
+    in property <bool> has-button-text;
+    in property <color> button-text-custom;
+    in property <bool> has-button-border;
+    in property <color> button-border-custom;
+    in property <bool> has-button-radius;
+    in property <length> button-radius-custom;
+    out property <color> button: has-button ? button-custom : Theme.accent;
+    out property <color> button-hover: has-button-hover ? button-hover-custom : has-button ? button-custom.brighter(0.15) : Theme.accent-hover;
+    out property <color> button-pressed: has-button-pressed ? button-pressed-custom : has-button ? button-custom.darker(0.15) : Theme.accent;
+    out property <color> button-text: has-button-text ? button-text-custom : Theme.white;
+    out property <color> button-border: has-button-border ? button-border-custom : transparent;
+    out property <length> button-border-width: has-button-border ? 1.5px : 0px;
+    out property <length> button-radius: has-button-radius ? button-radius-custom : Theme.button-radius;
+
+    in property <bool> has-input-bg;
+    in property <color> input-bg-custom;
+    in property <bool> has-input-border;
+    in property <color> input-border-custom;
+    in property <bool> has-input-text;
+    in property <color> input-text-custom;
+    out property <color> input-bg: has-input-bg ? input-bg-custom : Theme.bg;
+    out property <color> input-border: has-input-border ? input-border-custom : Theme.edge;
+    out property <color> input-text: has-input-text ? input-text-custom : Theme.text;
+
+    /// The top bar and the side menu: an optional colour (its opacity is in the alpha) and picture.
+    in property <bool> has-top-bar-bg;
+    in property <color> top-bar-bg;
+    in property <bool> has-top-bar-image;
+    in property <image> top-bar-image;
+    /// The text the colour of the top bar and of the side menu needs: 0 as the picture or the page decides, 1 light,
+    /// 2 dark (`src/theme_parts.rs`).
+    in property <int> top-bar-ink: 0;
+    in property <int> sidebar-ink: 0;
+    in property <bool> has-sidebar-bg;
+    in property <color> sidebar-bg;
+    in property <bool> has-sidebar-image;
+    in property <image> sidebar-image;
+    /// The Play button's picture, over its colour.
+    in property <bool> has-play-image;
+    in property <image> play-image;
+
+    /// Effects over the background picture: edge darkening (0 to 1) and a slow pan (0 is still).
+    in property <float> vignette: 0;
+    in property <float> pan: 0;
+}
+
+export enum ParticleShape { none, petals, snow, stars, lilies, bubbles }
+
+/// One particle: where it starts (`x` and `y` as 0 to 1 of the area), its size in pixels, how many seconds
+/// one fall or rise takes, when in that loop it starts, and how far it sways sideways in pixels.
+export struct Drift {
+    x: float,
+    y: float,
+    size: float,
+    seconds: float,
+    offset: float,
+    sway: float,
+}
+
+/// The particles of the active `.makotheme`. Rust fills the pool once when a theme is shown
+/// (`src/theme_particles.rs`); `ui/particles.slint` moves them from one clock.
+export global ThemeParticles {
+    in property <ParticleShape> shape: ParticleShape.none;
+    in property <color> color: #ffffff;
+    in property <float> speed: 1;
+    in property <[Drift]> drifts;
+}
+
+/// The window's one tooltip. `AppWindow` draws it above everything and it takes no input, so the
+/// button that shows it keeps its hover (a popup window took the pointer and made tips flicker).
+export global Tip {
+    in-out property <string> text;
+    in-out property <length> x;
+    in-out property <length> y;
+}
+
+/// Text over a theme picture: wraps the text and, only where the picture is too busy for 4.5:1, puts a small
+/// soft shade just around it (never a wash over the picture). `dark` and `strength` come from the area's
+/// `ThemeArt.*-dark` and `*-scrim`. The shade reaches past the text by `pad-x` and `pad-y`, so the layout does
+/// not move when it shows.
+export component Shade inherits Rectangle {
+    in property <bool> dark;
+    in property <float> strength;
+    in property <length> pad-x: 0.5 * Theme.rem;
+    in property <length> pad-y: 0.25 * Theme.rem;
+    /// For text at a clipped edge: the shade stays inside, and while it shows the text moves in by `pad-x`.
+    in property <bool> inset;
+    property <bool> shown: ThemeArt.behind && root.strength > 0.01;
+    property <length> inner: root.inset && root.shown ? root.pad-x : 0px;
+
+    Rectangle {
+        x: root.inset ? 0px : -root.pad-x;
+        y: -root.pad-y;
+        width: root.width + (root.inset ? 0px : 2 * root.pad-x);
+        height: root.height + 2 * root.pad-y;
+        visible: root.shown;
+        // Crisp, not a milky haze: once the picture needs any backing, it is near-solid light or dark.
+        background: root.dark ? Theme.shade-light : Theme.shade-dark;
+        border-radius: 0.5 * Theme.rem;
+    }
+
+    HorizontalLayout {
+        padding-left: root.inner;
+        padding-right: root.inner;
+        @children
     }
 }

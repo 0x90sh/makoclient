@@ -75,17 +75,31 @@ Same skeleton as oracle-189, with modern block states:
   sneak, bit6 sprint) — which overrides the movement letters.
 - Flags: `creative`, `adventure`, `spectator`, `fall` (record fall distance
   and health, reset it on setup), `wire` (add `wire` hex to packet entries),
-  `loose` (skip setup block verification), `elytra`, `riptide`, `swim`
+  `loose` (skip setup block verification), `projectiles` (each tick, every arrow and trident in the
+  client world as `projectiles[]`: id, type, position, motion and synced data like the vehicle state), `elytra`, `riptide`, `swim`
   (movement-mode markers understood by the replay side), `held_state`,
-  `probe` ([x, y, z] positions whose block states are recorded per tick).
+  `probe` ([x, y, z] positions whose block states are recorded per tick),
+  `hand` (per tick `hand`: both first-person hand heights and their previous
+  values, the drawn items, the held items with a component fingerprint
+  without durability, and the lagging view angles).
 - `events[]`: `tick`, `held_slot`, `effect`, `remove_effect`, `abilities`
   (allow/flying/fly_speed/walk_speed/invulnerable), `attribute`
   (name/uuid/amount/operation/remove), `gamemode`, `velocity` ([x, y, z]
-  applied client-side), `mount` (spawn an oak boat and ride it).
+  applied client-side), `mount` (spawn an oak boat and ride it),
+  `server_mount` (same fields as `mount`: the server spawns the vehicle and
+  seats the player, so Set Passengers and the teleport come from the server),
+  `server_dismount` (`true`: the server takes the player off).
 - `entities[]`: `type` `player` | `mob` | `object`, `name` (entity type id
   for mob/object), `x`, `y`, `z`. Spawned client-side so attack/use packets
-  have a real target.
-- `mount`: `name` (entity type id), `x`, `y`, `z`, `yaw`, `saddled`.
+  have a real target. `baby` and `scale` set the target's age and scale
+  attribute where the entity supports them; `server_mob` accepts the same
+  fields and applies them before the server adds the entity. `floating` sets
+  no gravity; `saddled`, `harnessed` and `tamed` control mount equipment or
+  state; `passenger` is an entity type seated on the target; `facing` controls
+  a hanging entity direction id; and `item` fills an item frame.
+- `mount`: `name` (entity type id), `x`, `y`, `z`, `yaw`, `saddled`, `tamed`.
+- `all_packets`: list the class name of every serverbound packet the recorder
+  does not classify (as `other`), not only in combat scenarios.
 - `inventory` slots are 0..26, the three main inventory rows (the recorder
   writes them into `Inventory` slots 9..35, matching the player menu order);
   `hotbar` slots are 0..8, `armor` slots are 0..3 (feet, legs, chest, head).
@@ -107,7 +121,13 @@ Packet entries classify into `ground` / `position` / `look` /
 `ServerboundPlayerCommandPacket`), `dig` (`ServerboundPlayerActionPacket`
 with `pos`, `face`, `sequence`), `swing`, `use_item`, `use`, `use_entity`,
 `click_window`, `close_window`, `creative_action`, `client_status`,
-`held_item`, `abilities`, `steer` (`ServerboundMoveVehiclePacket`). Entries
+`held_item`, `abilities`, `steer` (`ServerboundMoveVehiclePacket`, always
+with `wire`), `paddle` (`ServerboundPaddleBoatPacket`, always with `wire`).
+While the player rides, each tick also has `vehicle`: position, motion, yaw,
+pitch and ground of the vehicle, plus id and type, and for living mounts
+health, movement speed, jump strength and step height. A tick where the
+player was on a vehicle the scenario spawned but no longer is has
+`left_vehicle`. Entries
 that carry `wire` contain the packet payload re-serialized through the
 packet's `STREAM_CODEC`, excluding the varint packet id — same convention as
 oracle-189's `write(PacketByteBuf)`.
@@ -118,6 +138,17 @@ values `LocalPlayer` compares against when deciding which move packet to
 emit (`xLast`, `yLast`, `zLast`, `yRotLast`, `xRotLast`, `lastSprinting`,
 `inSneakingPose`, `lastOnGround`, `lastHorizontalCollision`,
 `ticksSinceLastPositionPacketSent`, `lastPlayerInput`).
+
+## Entity state
+
+A scenario with `"entity_state": true` records, per tick, `entity_state` for every
+non-local entity within 48 blocks: each synched data entry as wire bytes (`meta`,
+with a default flag), plus decoded flags, pose, health, equipment, swing
+(`swing_time`, arm, progress) and hurt (`hurtTime`, `deathTime`). Entity packets
+(add, set data, animate, damage event, equipment, entity event, remove) are
+recorded as `recv_*`. The event `{"tick": N, "server_swing": {"tag": "x", "hand": "main"|"off"}}`
+makes tagged mobs swing on the server. Scenarios: `crates/mako-difftest/scenarios/1.21.11-entity-state`
+(traces) and `1.21.11-entity-state-shots` (frames).
 
 ## Mixin interception points
 
@@ -133,6 +164,8 @@ emit (`xLast`, `yLast`, `zLast`, `yRotLast`, `xRotLast`, `lastSprinting`,
   `net.minecraft.client.multiplayer.MultiPlayerGameMode` dig-state fields
   (`isDestroying`, `destroyDelay`, `destroyProgress`, `destroyBlockPos`),
   reset between scenarios.
+- `MinecraftAccessor` → `net.minecraft.client.Minecraft.rightClickDelay`,
+  reset with the player's active item use between scenarios.
 
 ## Likely first-build fixes
 
@@ -170,3 +203,28 @@ most probable compile or runtime issues on the first real build:
   `packetWire` if needed.
 - `Identifier` is the renamed `ResourceLocation` in these mappings;
   `Identifier.parse` / `Identifier.fromNamespaceAndPath` are used.
+
+## Screenshots
+
+A scenario step with `"screenshot": "<name>"` saves the real client's frame on the last tick of that
+step (854x480, GUI scale 2, FOV 70, clear noon, no view bobbing) as
+`screenshots/<scenario>-<name>.png`, plus `<scenario>-<name>.state.json` (health, food, air, armour,
+effects). `"tab": true` on a step holds the player list key. `events[].commands` run vanilla commands
+on the integrated server as the console (write targets as `@p` or `@a`); `cleanup` commands run when
+the scenario ends. Run the "Oracle traces" workflow with `screenshots` ticked; the frames are only in
+the artifact. They contain Mojang textures and must never be committed (`.gitignore` and
+`tools/check-no-oracle-shots.sh` in CI guard that).
+
+Compare with our client (dev build, 1.21.11 game files, a display):
+
+```sh
+cargo build -p mako-client --features dev
+MAKO_MINECRAFT_DIR=<dir with versions/1.21.11 and reports> python3 -I tools/oracle-compare.py \
+  --run <workflow run id> --client target/debug/mako-client \
+  --wrapper "gamescope --backend headless -W 854 -H 480 -w 854 -h 480 -r 30 --"
+```
+
+It prints a per-region difference table and writes side-by-side PNGs to the gitignored
+`oracle-compare/`. Known gaps: our hosted world is not the oracle's stone platform (compare HUD
+regions, not the world), our hosted server fills the hotbar with its own kit, and the 1.21.11 client
+does not draw titles yet.

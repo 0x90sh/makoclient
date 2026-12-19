@@ -299,12 +299,15 @@ fn source(cape: &Cape) -> Option<Source> {
         None | Some("code") => Source::Code,
         Some("coins") => Source::Coins,
         Some("free") => Source::Free,
+        Some("private") => Source::Private,
         Some(_) => return None,
     };
     let priced = cape.price_coins.is_some_and(|price| price <= MAX_PRICE);
     match source {
         Source::Coins => priced.then_some(source),
-        Source::Code | Source::Free => cape.price_coins.is_none().then_some(source),
+        Source::Code | Source::Free | Source::Private => {
+            cape.price_coins.is_none().then_some(source)
+        }
     }
 }
 
@@ -682,8 +685,9 @@ fn prune(dir: &Path, catalog: &Catalog) {
 mod tests {
     use super::*;
 
-    const TEXTURE: &[u8] = include_bytes!("../assets/capes/mako-beta.png");
-    const FRAMES: &[u8] = include_bytes!("../assets/capes/mako-beta-hd.png");
+    const TEXTURE: &[u8] = include_bytes!("../../mako-client-cosmetics/assets/capes/mako-beta.png");
+    const FRAMES: &[u8] =
+        include_bytes!("../../mako-client-cosmetics/assets/capes/mako-beta-hd.png");
 
     fn catalog(capes: &str) -> String {
         format!(r#"{{"version":1,"capes":[{capes}]}}"#)

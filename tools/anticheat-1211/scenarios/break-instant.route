@@ -1,0 +1,23 @@
+# Instamine stone with a Haste II, Efficiency V netherite pickaxe: one block a tick, no delay, upper then lower row.
+chat /effect clear Bot
+3
+chat /clear Bot
+3
+chat /fill 203 67 -60 203 69 -58 stone
+3
+chat /give Bot netherite_pickaxe[enchantments={efficiency:5}] 1
+10
+chat /effect give Bot minecraft:haste 100000 2 true
+3
+chat /tp Bot 201.5 67 -59.5 -90 0
+40
+1 slot=0
+10 lclick=3
+10 lclick=3
+10 lclick=3
+1 pitch=25
+10 lclick=3
+10 lclick=3
+10 lclick=3
+chat /effect clear Bot
+5

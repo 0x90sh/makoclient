@@ -1,3 +1,4 @@
+pub mod active_theme;
 mod catalog;
 mod clicks;
 mod combo;
@@ -8,15 +9,20 @@ mod crosshair;
 mod features;
 mod fly_boost;
 mod freelook;
+mod game_theme;
 mod glint;
 mod hit_particles;
 pub mod keys;
 mod kill_sounds;
+mod launcher_theme;
 mod menu_blur;
 mod motion_blur;
 mod nick;
 mod old_animations;
+mod particle_pool;
 mod paths;
+pub mod picture_contrast;
+pub mod picture_meta;
 mod sneak;
 mod sprint;
 mod stopwatch;
@@ -40,10 +46,19 @@ pub use crosshair::{CROSSHAIR_GRID, CrosshairPixels};
 pub use features::{OTHER_FEATURES, ServerFeature, control_ids, server_features};
 pub use fly_boost::multiplier as fly_boost_multiplier;
 pub use freelook::FreeLook;
+pub use game_theme::GameTheme;
 pub use glint::{GlintStyle, VANILLA_TINT, is_shiny_potion, tint as glint_tint};
 pub use hit_particles::HitParticles;
 pub use keys::{Capture, KeyBind, KeyCapture};
 pub use kill_sounds::{KILL_SOUND_EVENTS, KILL_WINDOW, KillTracker, kill_sound_event};
+pub use launcher_theme::{
+    ArtSide, AssetKind, BackgroundFit, BackgroundKind, FIGURE_OVERHANG, FONT_FAMILIES, HudColors,
+    LauncherArt, LauncherBackground, LauncherButton, LauncherEffects, LauncherFigure,
+    LauncherGradient, LauncherPalette, LauncherPart, LauncherParticles, LauncherParts,
+    LauncherSounds, LauncherTheme, LauncherVariant, LauncherVariants, MAX_ART_SCALE, MAX_BLUR,
+    MAX_FIGURE_HEIGHT, MAX_FIGURES, MAX_PAN, MAX_PARTICLE_DENSITY, MAX_PARTICLE_SPEED, MAX_RADIUS,
+    MAX_VIGNETTE, MIN_ART_SCALE, MIN_FIGURE_HEIGHT, MIN_PARTICLE_SPEED, ParticleKind, SchemeMode,
+};
 pub use menu_blur::MenuBlur;
 pub use motion_blur::{blend_weight, strength as motion_blur_strength};
 pub use nick::{
@@ -51,13 +66,14 @@ pub use nick::{
     name_matches,
 };
 pub use old_animations::{OldAnimations, block_hit_swing, use_swing_active};
+pub use particle_pool::{DEFAULT_DENSITY, DEFAULT_SPEED, Drift, ParticlePool};
 pub use paths::{config_dir, config_dir_from, player_file};
 pub use sneak::SneakToggle;
 pub use sprint::SprintToggle;
 pub use stopwatch::Stopwatch;
 pub use theme::{
     MAX_CODE_CHARS, MAX_FILE_BYTES, MAX_THEME_BYTES, THEME_CODE_PREFIX, THEME_FILE_EXTENSION,
-    THEME_VERSION, Theme, ThemeError,
+    THEME_VERSION, Theme, ThemeBundle, ThemeError,
 };
 pub use waypoints::{
     MAX_PER_WORLD, MAX_WAYPOINT_NAME, WAYPOINT_COLORS, Waypoint, WaypointError, WaypointStore,

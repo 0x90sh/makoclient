@@ -1,0 +1,60 @@
+{
+ "name": "swing_empty_hands",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "entity_state": true,
+ "blocks": [
+  {
+   "from": [
+    -12,
+    3,
+    -6
+   ],
+   "to": [
+    12,
+    3,
+    14
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "time set midnight",
+    "summon minecraft:zombie -6 4 5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f],Tags:[\"w\"]}",
+    "summon minecraft:zombie -4 4 5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f],Tags:[\"w\"],equipment:{mainhand:{id:\"minecraft:iron_sword\",count:1}}}",
+    "summon minecraft:villager -2 4 5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f],Tags:[\"w\"]}",
+    "summon minecraft:villager 0 4 5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f],Tags:[\"w\"],equipment:{mainhand:{id:\"minecraft:apple\",count:1}}}",
+    "summon minecraft:mannequin 2 4 5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f],hide_description:1b,Tags:[\"w\"]}",
+    "summon minecraft:mannequin 4 4 5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f],hide_description:1b,Tags:[\"w\"],equipment:{mainhand:{id:\"minecraft:iron_sword\",count:1}}}",
+    "summon minecraft:pig 6 4 5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f],Tags:[\"w\"]}",
+    "summon minecraft:armor_stand 8 4 5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f],Tags:[\"w\"]}",
+    "summon minecraft:skeleton -8 4 5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f],Tags:[\"w\"]}"
+   ]
+  },
+  {
+   "tick": 5,
+   "server_swing": {
+    "tag": "w",
+    "hand": "main"
+   }
+  }
+ ],
+ "cleanup": [
+  "tp @e[type=!minecraft:player] 0 -60 0",
+  "time set noon"
+ ],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": ""
+  }
+ ]
+}

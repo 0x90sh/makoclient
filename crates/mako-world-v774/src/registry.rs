@@ -9,6 +9,7 @@ use mako_protocol::v774::ConfiguredSession;
 use mako_protocol::v774::configuration::{
     MAX_REGISTRIES, MAX_REGISTRY_ENTRIES, MAX_TAG_ENTRIES, Registry, RegistryTags,
 };
+use mako_protocol::v774::nbt::Nbt;
 
 use crate::tool::Tool;
 use crate::{AIR, BlockState};
@@ -82,6 +83,18 @@ fn read_report_bytes(path: &Path) -> Result<Vec<u8>, RegistryError> {
 
 fn strip_minecraft_prefix(name: &str) -> &str {
     name.strip_prefix("minecraft:").unwrap_or(name)
+}
+
+/// The block a block-item places when its item id differs from the block id. These
+/// exceptions are oracle-pinned: `place_redstone`, `place_wheat_seeds` and `place_string`
+/// consume their main-hand item rather than passing to the offhand.
+pub fn placed_block_name(item_name: &str) -> &str {
+    match strip_minecraft_prefix(item_name) {
+        "redstone" => "redstone_wire",
+        "wheat_seeds" => "wheat",
+        "string" => "tripwire",
+        short => short,
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -249,6 +262,14 @@ impl BlockRegistry {
         self.states.get(id as usize)?.as_ref()
     }
 
+    pub fn property(&self, id: BlockState, key: &str) -> Option<&str> {
+        self.state(id)?
+            .properties
+            .iter()
+            .find(|(name, _)| name.as_ref() == key)
+            .map(|(_, value)| value.as_ref())
+    }
+
     pub fn block(&self, id: BlockState) -> Option<&BlockEntry> {
         let info = self.state(id)?;
         self.blocks.get(usize::from(info.block))
@@ -277,6 +298,31 @@ impl BlockRegistry {
 
     pub fn is_air(&self, id: BlockState) -> bool {
         self.render_class(id) == BlockRenderClass::Air
+    }
+
+    /// Whether placement into this state replaces it rather than using the adjacent cell.
+    /// minecraft.wiki/w/Block_properties and minecraft.wiki/w/Block_tag list these
+    /// replaceable blocks; the 1.21.11 oracle pins short grass and one-layer snow in
+    /// `replace_short_grass_stone` and `replace_snow_layer_stone`.
+    pub fn is_replaceable(&self, id: BlockState) -> bool {
+        if self.is_air(id) {
+            return true;
+        }
+        match self.short_name(id) {
+            Some(
+                "water" | "lava" | "bubble_column" | "bush" | "dead_bush" | "fern" | "large_fern"
+                | "fire" | "soul_fire" | "glow_lichen" | "hanging_roots" | "leaf_litter" | "light"
+                | "nether_sprouts" | "red_shrub" | "resin_clump" | "crimson_roots" | "warped_roots"
+                | "seagrass" | "tall_seagrass" | "short_dry_grass" | "short_grass"
+                | "tall_dry_grass" | "structure_void" | "tall_grass" | "vine",
+            ) => true,
+            Some("snow") => self.state(id).is_some_and(|info| {
+                info.properties
+                    .iter()
+                    .any(|(name, value)| name.as_ref() == "layers" && value.as_ref() == "1")
+            }),
+            _ => false,
+        }
     }
 
     pub fn default_state(&self, name: &str) -> Option<BlockState> {
@@ -468,6 +514,27 @@ pub struct ItemEntry {
     pub components: serde_json::Map<String, serde_json::Value>,
 }
 
+impl ItemEntry {
+    /// Whether the report describes the item form of a block. The generated item report
+    /// names most of those translations `block.minecraft.*`; wheat shows why the registry-name
+    /// match alone is not enough, because its crop block is also `minecraft:wheat` while
+    /// the item translation is `item.minecraft.wheat`. Nether wart and resin clumps are
+    /// pinned exceptions with item translations that place their same-named blocks;
+    /// redstone, wheat seeds and string are pinned exceptions whose block ids differ
+    /// (`place_redstone`, `place_wheat_seeds` and `place_string`).
+    pub fn is_block_item(&self) -> bool {
+        matches!(
+            self.short_name.as_str(),
+            "nether_wart" | "resin_clump" | "redstone" | "wheat_seeds" | "string"
+        ) || self
+            .components
+            .get("minecraft:item_name")
+            .and_then(|name| name.get("translate"))
+            .and_then(serde_json::Value::as_str)
+            .is_some_and(|key| key.starts_with("block.minecraft."))
+    }
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct ItemRegistry {
     items: Vec<ItemEntry>,
@@ -577,6 +644,31 @@ impl ItemRegistry {
         Ok(Self { items, by_name })
     }
 
+    /// Builds a registry from `(name, max stack size, components)` in network id order.
+    pub fn from_listing(
+        listing: impl IntoIterator<Item = (String, i32, serde_json::Map<String, serde_json::Value>)>,
+    ) -> Self {
+        let mut items = Vec::new();
+        let mut by_name = FxHashMap::default();
+        for (name, max_stack_size, components) in listing {
+            by_name.insert(name.clone(), items.len() as u16);
+            items.push(ItemEntry {
+                short_name: strip_minecraft_prefix(&name).to_string(),
+                name,
+                max_stack_size,
+                max_damage: component_i64(&components, "minecraft:max_damage")
+                    .and_then(|v| i32::try_from(v).ok())
+                    .unwrap_or(0),
+                is_food: false,
+                is_equippable: components.contains_key("minecraft:equippable"),
+                is_damageable: components.contains_key("minecraft:max_damage"),
+                tool: None,
+                components,
+            });
+        }
+        Self { items, by_name }
+    }
+
     pub fn item(&self, index: u16) -> Option<&ItemEntry> {
         self.items.get(usize::from(index))
     }
@@ -602,6 +694,18 @@ impl ItemRegistry {
 
     pub fn item_count(&self) -> usize {
         self.items.len()
+    }
+
+    /// The item an item leaves behind when it is used up in a recipe (a
+    /// bucket for milk, a bowl for stew), from its `use_remainder` component.
+    pub fn use_remainder(&self, index: u16) -> Option<u16> {
+        let name = self
+            .item(index)?
+            .components
+            .get("minecraft:use_remainder")?
+            .get("id")?
+            .as_str()?;
+        self.index(name)
     }
 }
 
@@ -880,11 +984,40 @@ struct RegistryOrder {
 
 #[derive(Debug, Clone, Default)]
 pub struct RegistryLookups {
+    songs: Vec<JukeboxSong>,
     orders: FxHashMap<String, RegistryOrder>,
     tags: FxHashMap<String, FxHashMap<String, Box<[i32]>>>,
+    /// Highest level of each enchantment, by registry id, from the server's registry data.
+    enchantment_max_levels: Vec<i32>,
+}
+
+pub const REGISTRY_JUKEBOX_SONG: &str = "minecraft:jukebox_song";
+
+/// A jukebox song from the server's registry: the sound it plays and the title shown.
+#[derive(Debug, Clone, PartialEq)]
+pub struct JukeboxSong {
+    pub sound_event: String,
+    pub description: Nbt,
+}
+
+fn jukebox_song(data: &Nbt) -> Option<JukeboxSong> {
+    let sound = data.get("sound_event")?;
+    let sound_event = match sound {
+        Nbt::String(name) => name.as_str(),
+        other => other.get("sound_id")?.as_str()?,
+    };
+    Some(JukeboxSong {
+        sound_event: strip_minecraft_prefix(sound_event).to_string(),
+        description: data.get("description")?.clone(),
+    })
 }
 
 impl RegistryLookups {
+    /// The song with registry id `id`, `None` for an unknown id.
+    pub fn jukebox_song(&self, id: i32) -> Option<&JukeboxSong> {
+        self.songs.get(usize::try_from(id).ok()?)
+    }
+
     pub fn empty() -> Self {
         Self::default()
     }
@@ -901,9 +1034,40 @@ impl RegistryLookups {
             return Err(RegistryError::TooManyRegistries(registries.len()));
         }
         let mut orders = FxHashMap::default();
+        let mut songs = Vec::new();
+        let mut enchantment_max_levels = Vec::new();
         for registry in registries {
+            if registry.id == "minecraft:enchantment" {
+                for entry in &registry.entries {
+                    let max = entry
+                        .data
+                        .as_ref()
+                        .and_then(|data| data.get("max_level"))
+                        .and_then(|level| match level {
+                            Nbt::Int(v) => Some(*v),
+                            Nbt::Byte(v) => Some(i32::from(*v)),
+                            Nbt::Short(v) => Some(i32::from(*v)),
+                            _ => None,
+                        });
+                    enchantment_max_levels.push(max.unwrap_or(1));
+                }
+            }
             if registry.entries.len() > MAX_REGISTRY_ENTRIES {
                 return Err(RegistryError::TooManyEntries(registry.entries.len()));
+            }
+            if registry.id == REGISTRY_JUKEBOX_SONG {
+                for entry in &registry.entries {
+                    songs.push(
+                        entry
+                            .data
+                            .as_ref()
+                            .and_then(jukebox_song)
+                            .unwrap_or(JukeboxSong {
+                                sound_event: String::new(),
+                                description: Nbt::String(String::new()),
+                            }),
+                    );
+                }
             }
             let mut order = RegistryOrder {
                 names: Vec::with_capacity(registry.entries.len()),
@@ -934,9 +1098,25 @@ impl RegistryLookups {
             tag_map.insert(registry.registry.clone(), sets);
         }
         Ok(Self {
+            songs,
             orders,
             tags: tag_map,
+            enchantment_max_levels,
         })
+    }
+
+    /// Replaces the names of one registry, in id order. The dev shot harness uses it to give a
+    /// hosted world the whole entity type list, which the small integrated server does not send.
+    pub fn set_names(&mut self, registry: &str, names: &[String]) {
+        let order = RegistryOrder {
+            names: names.iter().map(|n| n.as_str().into()).collect(),
+            by_name: names
+                .iter()
+                .enumerate()
+                .map(|(id, n)| (n.as_str().into(), id as u32))
+                .collect(),
+        };
+        self.orders.insert(registry.to_string(), order);
     }
 
     pub fn entries(&self, registry: &str) -> usize {
@@ -964,6 +1144,13 @@ impl RegistryLookups {
                     .copied()
             })
         }
+    }
+
+    /// The highest level of enchantment `id`, if the server sent it.
+    pub fn enchantment_max_level(&self, id: i32) -> Option<i32> {
+        self.enchantment_max_levels
+            .get(usize::try_from(id).ok()?)
+            .copied()
     }
 
     pub fn item_name(&self, id: i32) -> Option<&str> {
@@ -1199,6 +1386,27 @@ mod tests {
     }
 
     #[test]
+    fn use_remainder_names_the_item_left_behind() {
+        let reg = ItemRegistry::from_items_report(
+            br#"{
+                "minecraft:bucket": {},
+                "minecraft:milk_bucket": {"components": {"minecraft:use_remainder": {"count": 1, "id": "minecraft:bucket"}}},
+                "minecraft:lost": {"components": {"minecraft:use_remainder": {"id": "minecraft:nothing"}}},
+                "minecraft:stick": {}
+            }"#,
+        )
+        .unwrap();
+        let id = |name| reg.index(name).unwrap();
+        assert_eq!(
+            reg.use_remainder(id("minecraft:milk_bucket")),
+            Some(id("minecraft:bucket"))
+        );
+        assert_eq!(reg.use_remainder(id("minecraft:stick")), None);
+        assert_eq!(reg.use_remainder(id("minecraft:lost")), None);
+        assert_eq!(reg.use_remainder(999), None);
+    }
+
+    #[test]
     fn items_move_to_network_order_and_keep_unlisted_ones_last() {
         let reg = ItemRegistry::from_items_report(ITEMS_REPORT).unwrap();
         let order =
@@ -1291,6 +1499,29 @@ mod tests {
         assert_eq!(reg.name(idx), Some("minecraft:stick"));
         assert_eq!(reg.item(idx), Some(reg.by_name("minecraft:stick").unwrap()));
         assert_eq!(reg.by_name("minecraft:missing"), None);
+    }
+
+    #[test]
+    fn block_items_use_translations_and_pinned_exceptions() {
+        let reg = ItemRegistry::from_items_report(
+            br##"{
+                "minecraft:stone": {"components": {"minecraft:item_name": {"translate": "block.minecraft.stone"}}},
+                "minecraft:wheat": {"components": {"minecraft:item_name": {"translate": "item.minecraft.wheat"}}},
+                "minecraft:nether_wart": {"components": {"minecraft:item_name": {"translate": "item.minecraft.nether_wart"}}},
+                "minecraft:resin_clump": {"components": {"minecraft:item_name": {"translate": "item.minecraft.resin_clump"}}},
+                "minecraft:redstone": {"components": {"minecraft:item_name": {"translate": "item.minecraft.redstone"}}},
+                "minecraft:wheat_seeds": {"components": {"minecraft:item_name": {"translate": "item.minecraft.wheat_seeds"}}},
+                "minecraft:string": {"components": {"minecraft:item_name": {"translate": "item.minecraft.string"}}}
+            }"##,
+        )
+        .unwrap();
+        assert!(reg.by_name("stone").unwrap().is_block_item());
+        assert!(!reg.by_name("wheat").unwrap().is_block_item());
+        assert!(reg.by_name("nether_wart").unwrap().is_block_item());
+        assert!(reg.by_name("resin_clump").unwrap().is_block_item());
+        assert!(reg.by_name("redstone").unwrap().is_block_item());
+        assert!(reg.by_name("wheat_seeds").unwrap().is_block_item());
+        assert!(reg.by_name("string").unwrap().is_block_item());
     }
 
     #[test]
@@ -1679,5 +1910,41 @@ mod tests {
         );
         assert_eq!(world.inventory.item_name(&world.registries, 9), None);
         assert!(world.registries.item_in_tag("minecraft:foods", 2));
+    }
+
+    #[test]
+    fn jukebox_songs_keep_their_sound_and_title_by_registry_order() {
+        let song = |sound: Nbt| RegistryEntry {
+            id: "minecraft:x".into(),
+            data: Some(Nbt::Compound(vec![
+                ("sound_event".into(), sound),
+                ("description".into(), Nbt::String("C418 - 13".into())),
+            ])),
+        };
+        let lookups = RegistryLookups::from_registries(
+            &[Registry {
+                id: REGISTRY_JUKEBOX_SONG.into(),
+                entries: vec![
+                    song(Nbt::String("minecraft:music_disc.13".into())),
+                    song(Nbt::Compound(vec![(
+                        "sound_id".into(),
+                        Nbt::String("custom:disc".into()),
+                    )])),
+                    RegistryEntry {
+                        id: "minecraft:broken".into(),
+                        data: None,
+                    },
+                ],
+            }],
+            &[],
+        )
+        .unwrap();
+        let first = lookups.jukebox_song(0).unwrap();
+        assert_eq!(first.sound_event, "music_disc.13");
+        assert_eq!(first.description.plain_text(), "C418 - 13");
+        assert_eq!(lookups.jukebox_song(1).unwrap().sound_event, "custom:disc");
+        assert!(lookups.jukebox_song(2).unwrap().sound_event.is_empty());
+        assert!(lookups.jukebox_song(3).is_none());
+        assert!(lookups.jukebox_song(-1).is_none());
     }
 }

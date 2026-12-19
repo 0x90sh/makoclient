@@ -8,6 +8,9 @@ use crate::queue_gate::GatedQueue;
 
 pub const GRID: usize = 256;
 pub const CELL: f32 = 12.0;
+pub const FAST_CELL: f32 = 8.0;
+pub const MIN_CHUNKS: f32 = 4.0;
+pub const Z_SHIFT_CELLS: f32 = 0.33;
 pub const HEIGHT: f64 = 128.0;
 pub const LAYER_OFFSET: f64 = 0.33;
 pub const THICKNESS: f32 = 4.0;
@@ -89,12 +92,28 @@ pub fn drift(ticks: f64) -> f64 {
     ticks * DRIFT_PER_TICK
 }
 
-pub fn center_cell(camera: f64, drift: f64) -> i64 {
-    ((camera - drift) / f64::from(CELL)).floor() as i64
+pub fn cell_size(fancy: bool) -> f32 {
+    if fancy { CELL } else { FAST_CELL }
 }
 
-pub fn cell_radius(far: f32) -> i32 {
-    (far / CELL).ceil() as i32 + 1
+pub fn z_shift(fancy: bool) -> f64 {
+    if fancy {
+        f64::from(CELL * Z_SHIFT_CELLS)
+    } else {
+        0.0
+    }
+}
+
+pub fn center_cell(camera: f64, drift: f64, cell: f32) -> i64 {
+    ((camera - drift) / f64::from(cell)).floor() as i64
+}
+
+pub fn cell_radius(far: f32, cell: f32) -> i32 {
+    (far / cell).ceil() as i32 + 1
+}
+
+pub fn shown_at(far: f32) -> bool {
+    far >= MIN_CHUNKS * 16.0
 }
 
 pub fn cloud_color(angle: f32, weather: Weather) -> [f32; 3] {
@@ -153,18 +172,19 @@ pub fn build_mesh(
     out: &mut Vec<CloudVertex>,
 ) {
     out.clear();
+    let cell = cell_size(fancy);
     let filled = |i: i32, j: i32| mask.get(center.0 + i64::from(i), center.1 + i64::from(j));
     let top = if fancy { THICKNESS } else { 0.0 };
     let span = -radius..radius + 1;
     for j in span.clone() {
-        let z0 = j as f32 * CELL;
-        let z1 = z0 + CELL;
+        let z0 = j as f32 * cell;
+        let z1 = z0 + cell;
         runs(
             span.clone(),
             |i| filled(i, j),
             |a, b| {
-                let x0 = a as f32 * CELL;
-                let x1 = b as f32 * CELL;
+                let x0 = a as f32 * cell;
+                let x1 = b as f32 * cell;
                 let quad = [[x0, top, z0], [x1, top, z0], [x1, top, z1], [x0, top, z1]];
                 push_quad(out, if fancy { flipped(quad) } else { quad }, SHADE_TOP);
                 if !fancy {
@@ -193,8 +213,8 @@ pub fn build_mesh(
                 span.clone(),
                 |i| filled(i, j) && !filled(i, j + dj),
                 |a, b| {
-                    let x0 = a as f32 * CELL;
-                    let x1 = b as f32 * CELL;
+                    let x0 = a as f32 * cell;
+                    let x1 = b as f32 * cell;
                     let quad = [[x0, 0.0, z], [x1, 0.0, z], [x1, top, z], [x0, top, z]];
                     push_quad(out, if dj > 0 { quad } else { flipped(quad) }, SHADE_Z);
                 },
@@ -204,11 +224,12 @@ pub fn build_mesh(
 }
 
 pub fn eye_inside_cloud(mask: &CloudMask, center: (i64, i64), eye: Vec3, fancy: bool) -> bool {
+    let cell = cell_size(fancy);
     let top = if fancy { THICKNESS } else { 0.0 };
     if eye.y < -NEAR_MARGIN || eye.y > top + NEAR_MARGIN {
         return false;
     }
-    let cell = |v: f32| (v / CELL).floor() as i64;
+    let cell = |v: f32| (v / cell).floor() as i64;
     let xs = [cell(eye.x - NEAR_MARGIN), cell(eye.x + NEAR_MARGIN)];
     let zs = [cell(eye.z - NEAR_MARGIN), cell(eye.z + NEAR_MARGIN)];
     xs.iter()
@@ -382,21 +403,21 @@ impl CloudRenderer {
         settings: CloudSettings,
         weather: Weather,
     ) {
-        let Some(mask) = self
-            .mask
-            .as_ref()
-            .filter(|_| settings.enabled && env.dimension == Dimension::Overworld)
-        else {
+        let Some(mask) = self.mask.as_ref().filter(|_| {
+            settings.enabled && env.dimension == Dimension::Overworld && shown_at(env.far)
+        }) else {
             self.active = false;
             return;
         };
         let drift = drift(ticks);
+        let cell = cell_size(settings.fancy);
+        let shift = z_shift(settings.fancy);
         let key = MeshKey {
             center: (
-                center_cell(f64::from(eye.x), drift),
-                center_cell(f64::from(eye.z), 0.0),
+                center_cell(f64::from(eye.x), drift, cell),
+                center_cell(f64::from(eye.z), shift, cell),
             ),
-            radius: cell_radius(env.far),
+            radius: cell_radius(env.far, cell),
             fancy: settings.fancy,
         };
         if self.built != Some(key) {
@@ -414,9 +435,9 @@ impl CloudRenderer {
         self.active = self.vertex_count > 0;
         let color = cloud_color(env.angle, weather);
         let origin = Vec3::new(
-            (key.center.0 as f64 * f64::from(CELL) + drift - f64::from(eye.x)) as f32,
+            (key.center.0 as f64 * f64::from(cell) + drift - f64::from(eye.x)) as f32,
             (HEIGHT + LAYER_OFFSET - f64::from(eye.y)) as f32,
-            (key.center.1 as f64 * f64::from(CELL) - f64::from(eye.z)) as f32,
+            (key.center.1 as f64 * f64::from(cell) + shift - f64::from(eye.z)) as f32,
         );
         self.cull = settings.fancy && !eye_inside_cloud(mask, key.center, -origin, true);
         let uniform = CloudUniform {
@@ -524,16 +545,19 @@ mod tests {
         assert_eq!(drift(0.0), 0.0);
         assert!((drift(100.0) - 3.0).abs() < 1e-12);
         assert!((drift(20.5) - 0.615).abs() < 1e-12);
-        assert_eq!(center_cell(5.0, 0.0), 0);
-        assert_eq!(center_cell(5.0, 6.0), -1);
-        assert_eq!(center_cell(-0.5, 0.0), -1);
-        assert_eq!(center_cell(12.0, 0.0), 1);
+        assert_eq!(center_cell(5.0, 0.0, CELL), 0);
+        assert_eq!(center_cell(5.0, 6.0, CELL), -1);
+        assert_eq!(center_cell(-0.5, 0.0, CELL), -1);
+        assert_eq!(center_cell(12.0, 0.0, CELL), 1);
+        assert_eq!(center_cell(12.0, 0.0, FAST_CELL), 1);
+        assert_eq!(center_cell(15.0, 0.0, FAST_CELL), 1);
     }
 
     #[test]
     fn the_radius_covers_the_render_distance() {
-        assert_eq!(cell_radius(192.0), 17);
-        assert!(cell_radius(512.0) as f32 * CELL >= 512.0);
+        assert_eq!(cell_radius(192.0, CELL), 17);
+        assert!(cell_radius(512.0, CELL) as f32 * CELL >= 512.0);
+        assert!(cell_radius(512.0, FAST_CELL) as f32 * FAST_CELL >= 512.0);
     }
 
     #[test]
@@ -567,6 +591,21 @@ mod tests {
     #[test]
     fn shading_goes_from_top_to_bottom() {
         const { assert!(SHADE_TOP > SHADE_X && SHADE_X > SHADE_Z && SHADE_Z > SHADE_BOTTOM) };
+    }
+
+    #[test]
+    fn fast_clouds_use_eight_block_cells_and_fancy_ones_twelve_with_a_sideways_shift() {
+        assert_eq!(cell_size(false), 8.0);
+        assert_eq!(cell_size(true), 12.0);
+        assert_eq!(z_shift(false), 0.0);
+        assert!((z_shift(true) - 3.96).abs() < 1e-5);
+        assert_eq!(FAST_CELL * GRID as f32, 2048.0);
+    }
+
+    #[test]
+    fn clouds_vanish_below_four_chunks_of_render_distance() {
+        assert!(!shown_at(3.0 * 16.0));
+        assert!(shown_at(4.0 * 16.0));
     }
 
     #[test]
@@ -609,7 +648,7 @@ mod tests {
         assert_eq!(mesh.len(), 6);
         let min_x = mesh.iter().map(|v| v.pos[0]).fold(f32::MAX, f32::min);
         let min_z = mesh.iter().map(|v| v.pos[2]).fold(f32::MAX, f32::min);
-        assert_eq!((min_x, min_z), (2.0 * CELL, CELL));
+        assert_eq!((min_x, min_z), (2.0 * FAST_CELL, FAST_CELL));
     }
 
     #[test]

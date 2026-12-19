@@ -5,8 +5,8 @@ use super::hud::{check_len, read_opt_nbt, read_opt_plus_one, write_opt_nbt, writ
 use super::nbt::{Nbt, read_network_nbt, write_network_nbt};
 use super::play::{BlockPos, GlobalPos};
 use super::slot::{
-    PaintingVariantData, RegistryHolder, ResolvableProfile, Slot, read_opt, read_vec, write_opt,
-    write_vec,
+    PaintingVariantData, RegistryHolder, ResolvableProfile, Slot, read_list, read_opt, write_list,
+    write_opt,
 };
 use crate::codec::{
     MAX_STRING_CHARS, read_bool, read_f32, read_f64, read_i8, read_i32, read_i64, read_string,
@@ -17,7 +17,6 @@ use crate::error::{Error, Result};
 use crate::packet::Packet;
 
 pub const MAX_METADATA_ENTRIES: usize = 256;
-pub const MAX_PARTICLES: usize = 256;
 
 const METADATA_END: u8 = 0xff;
 
@@ -351,7 +350,7 @@ impl EntityDataValue {
             14 => Ok(Self::BlockState(read_var_int(r)?)),
             15 => Ok(Self::OptionalBlockState(read_opt_plus_one(r)?)),
             16 => Ok(Self::Particle(Box::new(Particle::read(r)?))),
-            17 => Ok(Self::Particles(read_vec(r, MAX_PARTICLES, Particle::read)?)),
+            17 => Ok(Self::Particles(read_list(r, Particle::read)?)),
             18 => Ok(Self::VillagerData {
                 kind: read_var_int(r)?,
                 profession: read_var_int(r)?,
@@ -458,7 +457,7 @@ impl EntityDataValue {
                 Ok(())
             }),
             Self::Particle(p) => p.write(out),
-            Self::Particles(list) => write_vec(out, list, MAX_PARTICLES, Particle::write),
+            Self::Particles(list) => write_list(out, list, Particle::write),
             Self::VillagerData {
                 kind,
                 profession,
@@ -555,6 +554,23 @@ mod tests {
     fn round_trip<P: Packet + PartialEq + std::fmt::Debug>(packet: P) {
         let encoded = packet.encode().unwrap();
         assert_eq!(P::decode(&encoded).unwrap(), packet);
+    }
+
+    #[test]
+    fn particle_list_longer_than_256_decodes() {
+        round_trip(cb::SetEntityData {
+            entity_id: 1,
+            entries: vec![EntityDataEntry {
+                index: 10,
+                value: EntityDataValue::Particles(vec![
+                    Particle {
+                        id: 0,
+                        data: ParticleData::None,
+                    };
+                    1000
+                ]),
+            }],
+        });
     }
 
     #[test]
@@ -794,5 +810,113 @@ mod tests {
                 value: 99
             })
         ));
+    }
+    /// A tiny xorshift so the garbage is the same on every run.
+    struct Noise(u64);
+
+    impl Noise {
+        fn next(&mut self) -> u64 {
+            self.0 ^= self.0 << 13;
+            self.0 ^= self.0 >> 7;
+            self.0 ^= self.0 << 17;
+            self.0
+        }
+
+        fn bytes(&mut self, len: usize) -> Vec<u8> {
+            (0..len).map(|_| (self.next() >> 24) as u8).collect()
+        }
+    }
+
+    #[test]
+    fn every_serializer_decodes_and_cut_or_garbage_input_never_panics() {
+        let mut noise = Noise(0x9e37_79b9_7f4a_7c15);
+        for id in 0..=38 {
+            // Find a body that decodes as this type: all zero bytes, then noise with small
+            // leading bytes (lengths and counts the decoders accept).
+            let mut found = None;
+            for attempt in 0..4000 {
+                let mut body = match attempt {
+                    0 => vec![0u8; 48],
+                    1 => vec![1u8; 48],
+                    _ => noise.bytes(48),
+                };
+                if attempt >= 2 {
+                    for byte in body.iter_mut().step_by(3) {
+                        *byte &= 0x07;
+                    }
+                }
+                let mut wire = Vec::new();
+                write_var_int(&mut wire, id);
+                wire.extend_from_slice(&body);
+                let mut cursor = wire.as_slice();
+                if let Ok(value) = EntityDataValue::read(&mut cursor) {
+                    found = Some((wire.len() - cursor.len(), value));
+                    break;
+                }
+                let _ = body.pop();
+            }
+            let (used, value) = found.unwrap_or_else(|| panic!("serializer {id} never decoded"));
+            assert_eq!(value.serializer_id(), id);
+            // Writing what was read and reading it again gives the same type.
+            let mut again = Vec::new();
+            value.write(&mut again).unwrap();
+            let mut cursor = again.as_slice();
+            assert_eq!(
+                EntityDataValue::read(&mut cursor).unwrap().serializer_id(),
+                id
+            );
+            // Every cut of the encoding either decodes or errors; none panics.
+            for cut in 0..again.len() {
+                let mut cursor = &again[..cut];
+                let _ = EntityDataValue::read(&mut cursor);
+            }
+            assert!(used >= 1);
+        }
+    }
+
+    #[test]
+    fn random_set_entity_data_packets_never_panic() {
+        let mut noise = Noise(0x1234_5678_9abc_def1);
+        let mut decoded = 0usize;
+        for round in 0..20_000 {
+            let len = (noise.next() % 96) as usize;
+            let mut body = noise.bytes(len);
+            // A packet shaped like the real one: id, entity id, entries, terminator.
+            if round % 2 == 0 && !body.is_empty() {
+                body.insert(0, 0x61);
+                if body.len() > 3 {
+                    let last = body.len() - 1;
+                    body[last] = 0xff;
+                }
+            }
+            if cb::SetEntityData::decode(&body).is_ok() {
+                decoded += 1;
+            }
+            let mut cursor = body.as_slice();
+            let _ = EntityDataValue::read(&mut cursor);
+        }
+        assert!(
+            decoded > 0,
+            "some random packets are valid, so the decoder was exercised"
+        );
+        // Hostile lengths: a huge string, a huge particle list and a huge entry run.
+        let mut huge = vec![0x61u8, 1, 0, 4];
+        write_var_int(&mut huge, i32::MAX);
+        assert!(cb::SetEntityData::decode(&huge).is_err());
+        let mut list = vec![0x61u8, 1, 0, 17];
+        write_var_int(&mut list, i32::MAX);
+        assert!(cb::SetEntityData::decode(&list).is_err());
+        let mut run = vec![0x61u8, 1];
+        for _ in 0..(MAX_METADATA_ENTRIES + 5) {
+            run.extend_from_slice(&[0, 0, 0]);
+        }
+        run.push(0xff);
+        assert!(cb::SetEntityData::decode(&run).is_err());
+        let negative = {
+            let mut bytes = vec![0x61u8, 1, 0, 4];
+            write_var_int(&mut bytes, -5);
+            bytes
+        };
+        assert!(cb::SetEntityData::decode(&negative).is_err());
     }
 }

@@ -1,0 +1,146 @@
+# Build speed: splitting `mako-client`
+
+`crates/mako-client` is about 153,000 lines in 182 top-level modules. Rust compiles a crate as one
+unit, so a one-line change anywhere recompiles the whole crate. The plan is to move groups of modules
+into their own crates so that most edits touch a smaller crate. This page holds the measurements, the
+module map and the order of the steps. All builds ran on the build container through `pve-cargo`.
+
+## Measurements (2026-12-16)
+
+The container is shared: other agents were building the whole time (load 3 to 17), so wall times
+vary by a factor of three between identical runs. CPU time ("user") is steadier and is shown where
+it was usable.
+
+Cold `build -p mako-client` (dev profile, dependencies from sccache, 6 jobs, `--timings`): 176 s wall.
+
+| Unit | Wall |
+|---|---|
+| all dependencies together (wasmi 34 s, naga 26 s, wgpu-core 23 s, wgpu 16 s, winit 15 s, ...) | about 125 s before mako-client can start |
+| `mako-client` lib | 32 s |
+| `mako-client` bin (mostly linking) | 17 s |
+| `mako-integrated-server` (opt-level 2, on the path before the client) | 19 s |
+
+So in a dev build the client itself is about 30 % of a cold build, and almost all of the rest is
+dependencies that sccache keeps warm. A dev rebuild after a small edit takes 5 to 25 s whatever the
+file, and most of that is linking.
+
+`release-fast` (`incremental = true`, thin LTO, 16 codegen units) is where the crate size hurts:
+one added function in any file costs about 400 CPU seconds (80 to 100 s wall when the container is
+quiet) because the optimizer redoes most of the crate every time. Where the edit is makes no
+difference today: leaf file (`mobs/walk.rs`) 395 to 421 user seconds, `app.rs` 393 to 448.
+
+## Module map
+
+Edges are `crate::x` uses between top-level modules (counted by script, 2026-12-16). "Out" are uses
+of modules outside the group, "in" are users from outside.
+
+| Group | Lines | Out (blockers) | In | Verdict |
+|---|---|---|---|---|
+| survival, mobs, block_ticks | 17,200 | `net::EntityEvent`, `enchant_ui::JavaRandom` (both tiny) | app, snapshot, sandbox, net, local_windows, pickup, containers | Done in step 1 |
+| settings base: keybinds, limiter, chunk_ram, game_options, v774_settings, importer | 5,500 | none outside the group except `menu` (importer) | about 40 modules | Easy; foundation for the rest |
+| UI base: font, unicode_font, text, ui_style, text_field, menu_theme, widgets | 2,200 | `text` uses `chat::Translations` (move that type down) | about 45 modules | Easy after Translations moves; foundation |
+| chat family: chat, chat_view, chat_history, chat_badge, chat_item, tab_complete, commands, tooltip | 5,400 | `hud`, `hud_mods` (from tooltip and chat_view), `screenshot_actions`, `scoreboard_ui`, `containers` | 30 modules | Cycle chat - tooltip - hud_mods - scoreboard_ui; move together with HUD |
+| HUD: hud, hud_mods, boss, scoreboard_ui, titles, server_ui, crosshair, held_name, vitals | 7,000 | UI base, chat family, owner_badge, heads, debug_screen, items | v774, snapshot, mod_menu, tooltip, input | After UI base and chat family |
+| v774 (34 modules, the 1.21.11 game) | 30,700 | game_options 8, ui_style 5, widgets 5, keybinds 4, `app` 4 (only `options_path` and `wheel_notches`), mods 3, hud 3, hud_mods 3, net 3, chat 2, font 2, links 2 | only `app` (10) and `game_options` (3) | Largest win; needs settings base, UI base, HUD first |
+| store, cosmetics, coins, cape_catalog, cape_cloth, model_cosmetics, catalog_icons, owner_badge, profile_chip | 4,700 | importer, peakstone_mods, font, heads, widgets, `menu` 1 | mod_menu 23, snapshot 25, app 22 | After UI base and settings base |
+| mod_menu, mod_preview, mod_profiles, mods, peakstone_mods | 13,600 | cosmetics 16, hud_mods 5, keybinds 8, model_cosmetics 6, crosshair, visual, chat_item, ... | snapshot, app, menu, v774 (mods) | After cosmetics and HUD |
+| screenshot, screenshot_actions, screenshot_panel, screenshot_upload, image_clipboard, clipboard | 2,500 | links, chat, font, widgets, menu_theme | app 6, sandbox 2, net | Small, after UI base |
+| pack_menu, pack_browser, packs, modrinth, pack_cache | 3,500 | catalog_icons, font, widgets, chat, text_field | app, snapshot | Small, after UI base |
+| telemetry, perfrec, framestats, benchmark, crash, latency, turn_trace | 5,800 | `menu` 5, game_options 6, demo, world_start | app 46 | Needs settings base; `menu` back-edges are the blocker |
+| Stays in mako-client (the shell): app 12.9k, snapshot 4.6k, menu 4.2k, net 2.7k, headless, hand_parity, input, sim, world_screen, ... | about 50,000 after all steps | | | `snapshot` uses 47 modules, `app` 101: they are the top of the graph |
+
+Items the moves need: `pub(crate)` becomes `pub`, `cfg(test)` helpers used from another crate's
+tests become normal code, and a type that two groups share moves down into the lower crate and is
+re-exported from its old path.
+
+## Order of the next steps
+
+1. Settings base crate (keybinds, limiter, chunk_ram, game_options, v774_settings, importer). Small,
+   few blockers, everything else depends on it.
+2. UI base crate (font, unicode_font, text, ui_style, text_field, menu_theme, widgets). Move
+   `chat::Translations` down first.
+3. Chat family and HUD together (one cycle): about 12,000 lines.
+4. v774 (30,700 lines). Only `options_path` and `wheel_notches` point back at `app`; move those two
+   functions into the settings base crate.
+5. Store and cosmetics, then mod menu and peakstone_mods (about 18,000 lines together).
+6. Screenshots, packs, telemetry and benchmark (about 12,000 lines).
+
+After step 4 the client crate is about 85,000 lines, after step 6 about 50,000. The edits agents make
+most (1.21.11 game, HUD, mod menu) then land in crates of 5,000 to 30,000 lines instead of 153,000.
+Open PRs that touch `v774_*`, `app.rs`, `snapshot.rs` or `net.rs` are the reason to do step 4 in a
+quiet moment and to merge main into the branch before opening the PR.
+
+## Step 1: `mako-client-survival` (2026-12-16)
+
+Moved `survival/`, `mobs/` and `block_ticks/` (17,200 lines, 2,089 tests run for the two crates,
+all pass) plus `JavaRandom` and `EntityEvent`. `mako-client` re-exports them under the old paths
+(`crate::survival`, `crate::mobs`, `crate::block_ticks`, `net::EntityEvent`,
+`enchant_ui::JavaRandom`), so no other file changed. No trait objects or per-frame work were added.
+
+Result in `release-fast` (user CPU seconds for one added function; two runs each):
+
+| Edit in | Before | After |
+|---|---|---|
+| `mobs/walk.rs` (moved) | 421, 395 | 441, 422 |
+| `app.rs` | 448, 393 | 391, 408 |
+
+That is inside the noise: moving 11 % of the lines out cannot show here, because the optimizer
+still redoes most of what is left. The step is a base for the next ones and keeps the
+survival tests in their own test binary. The gains should come with steps 2 to 4.
+
+## Step 4: `mako-client-base` and `mako-client-v774` (2026-12-17, #387)
+
+Crate order is now `mako-client-base` (about 29,000 lines: settings, key binds, fonts and text, widgets,
+chat, the HUD and its mods, screenshots, demo world, skins, items, mod glue) <- `mako-client-v774`
+(the 35 `v774_*` modules, about 32,000 lines) <- `mako-client` (the shell: app, snapshot, menu, mod
+menu, net, sandbox, bot, ...). The old paths are re-exported from `mako-client`.
+
+Rules for new code:
+- A new `v774_*` module goes into `crates/mako-client-v774/src/` and is listed in its `lib.rs`, not
+  into `mako-client` (a file added to `mako-client/src` with a `v774_` name keeps working only as a
+  shell module such as `v774_bot`, which needs the items it uses to be `pub`).
+- Things the base needs from the shell must be moved down, not imported back. Back-edges that had to be
+  cut: `net::{Target, UiEvent, parse_uuid}` (now `net_types`), block outline picking and `attack_targets`
+  (`picking`), `options_path` and `wheel_notches` (`wheel`), `friendly_connect_error` (`connect_error`),
+  the badge generation counter (`owner_badge`).
+- Visibility in the two crates is `pub`, not `pub(crate)`; test-only helpers that shell tests use are
+  normal `pub fn`s.
+
+Timings, `build -p mako-client --profile release-fast`, wall seconds after adding one function, three
+runs each, on the shared build container while other agents built (load 6 to 22, so the spread is
+large; it never went below 6):
+
+| Edit in | Before (one crate) | After |
+|---|---|---|
+| `v774_player.rs` | 58, 56, 16 | 25, 89, 16 |
+| `app.rs` | 88, 20, 40 | 29, 131, 4.5 |
+
+Median v774 edit 56 s before, 25 s after; median `app.rs` edit 40 s before, 29 s after. The runs are
+too noisy to claim a precise gain; a rerun on a quiet container (load under 2) is still needed.
+Step 1 and step 4 together take about 80,000 of 153,000 lines out of the shell crate.
+
+Next: store and cosmetics, then mod menu and `peakstone_mods` (about 18,000 lines), then screenshots,
+packs and telemetry.
+
+Second timing run (2026-12-17, after step 5, same method, wall seconds, three runs each). The container
+was never under load 3 while the runs went (load 4 to 15), so only the runs at load 6 or less are
+comparable:
+
+| Edit in | Before, load 6 or less | After, load 6 or less | Runs at higher load (before / after) |
+|---|---|---|---|
+| `v774_player.rs` | 8 | 5, 8 (and 51 on the first run after the warm build) | 18, 63 / none |
+| `app.rs` | 14 | 6, 6, 5 | 60, 70 / none |
+
+So with little else running, a one-line edit takes about 5 to 8 s after the split against 8 to 14 s
+before; with other builds running both sides swing between 5 s and over a minute. That is a gain of
+roughly a third to a half, not yet a measurement to quote to the second.
+
+## Step 5: `mako-client-cosmetics` (2026-12-17, #411)
+
+`store`, `cosmetics`, `cosmetics_sync`, `coins`, `coin_pill`, `cape_cloth` and `model_cosmetics`
+(3,400 lines, with the cape pictures in `crates/mako-client-cosmetics/assets/capes`) moved above the base
+crate. `cape_catalog` and `catalog_icons` stay in the shell because they need `menu` and `importer`.
+`mod_menu` and `theme_share` stay until the theme work settles. The same PR made
+`mako-sysmem`'s `lower()` skip a thread that is already nicer than the target: the test
+`a_thread_can_lower_itself` failed only under `nice -n 10` (pve-cargo) because raising a priority needs
+`CAP_SYS_NICE`; it was never flaky and passes on CI.

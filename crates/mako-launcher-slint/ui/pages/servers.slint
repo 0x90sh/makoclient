@@ -1,1 +1,618 @@
-export component ServersPage inherits Rectangle {}
+import { Theme, UiSound } from "../theme.slint";
+import { StudioPart, PickZone } from "../pick.slint";
+import { PlayState } from "play.slint";
+import { Pressable, FocusTrap } from "../pressable.slint";
+
+export enum Reach { checking, online, offline }
+
+export struct ServerRow {
+    name: string,
+    address: string,
+    icon: image,
+    has-icon: bool,
+    reach: Reach,
+    meta: string,
+}
+
+/// Everything the Servers page shows and every action it asks for. Rust sets the properties
+/// (`src/pages/servers.rs`) and handles the callbacks.
+export global ServersState {
+    in property <[ServerRow]> rows;
+    /// True while the game runs or starts: the saved list must not change then.
+    in property <bool> locked;
+    in property <string> toast;
+
+    in-out property <bool> form-open;
+    in property <string> form-title: "Add server";
+    in-out property <string> form-name;
+    in-out property <string> form-address;
+    in property <string> form-error;
+    in property <bool> form-busy;
+
+    in-out property <bool> remove-open;
+    in property <string> remove-text;
+    in property <bool> remove-busy;
+
+    callback reload();
+    callback add();
+    callback edit(int);
+    callback remove(int);
+    callback join(int);
+    callback launch();
+    callback save();
+    callback cancel-form();
+    callback confirm-remove();
+    callback cancel-remove();
+}
+
+component Btn inherits Rectangle {
+    in property <string> label;
+    in property <string> icon;
+    in property <bool> accent;
+    in property <bool> danger;
+    in property <bool> enabled: true;
+    callback clicked;
+    height: 2.75 * Theme.rem;
+    width: (root.icon != "" ? 1.375 * Theme.rem : 0px) + text.preferred-width + 2.5 * Theme.rem;
+    border-radius: Theme.button-radius;
+    background: root.danger ? (touch.has-hover && root.enabled ? Theme.a(Theme.bad, 66) : Theme.a(Theme.bad, 41)) : root.accent ? (touch.has-hover && root.enabled ? Theme.accent-hover : Theme.accent) : (touch.has-hover && root.enabled ? Theme.surface-hover : Theme.surface-3);
+    opacity: root.enabled ? 1 : 0.5;
+    animate background { duration: Theme.fast; }
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { root.clicked(); }
+
+    if root.icon != "": Path {
+        x: 1.125 * Theme.rem;
+        y: (root.height - self.height) / 2;
+        width: Theme.rem;
+        height: Theme.rem;
+        viewbox-width: 24;
+        viewbox-height: 24;
+        commands: root.icon;
+        stroke: root.accent ? Theme.white : Theme.text;
+        stroke-width: 1.75px * 16 / 24;
+        stroke-line-cap: round;
+        stroke-line-join: round;
+    }
+
+    text := Text {
+        x: (root.width - self.preferred-width) / 2 + (root.icon != "" ? 0.6875 * Theme.rem : 0px);
+        height: root.height;
+        text: root.label;
+        color: root.danger ? Theme.bad-soft : root.accent ? Theme.white : Theme.text;
+        font-size: 0.9375 * Theme.rem;
+        font-weight: Theme.semibold;
+        vertical-alignment: center;
+    }
+
+    touch := Pressable {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { UiSound.click(); root.clicked(); }
+        changed has-hover => { if self.has-hover { UiSound.hover(); } }
+    }
+
+    PickZone {
+        part: root.accent ? StudioPart.accent : StudioPart.buttons;
+        level: 3;
+    }
+}
+
+component IconButton inherits Rectangle {
+    in property <string> icon;
+    in property <string> label;
+    in property <bool> enabled: true;
+    callback clicked;
+    width: 2.5 * Theme.rem;
+    height: 2.5 * Theme.rem;
+    border-radius: 8px;
+    background: touch.has-hover && root.enabled ? Theme.surface-hover : Theme.surface-3;
+    opacity: root.enabled ? 1 : 0.4;
+    animate background { duration: Theme.fast; }
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { root.clicked(); }
+
+    Path {
+        x: (root.width - self.width) / 2;
+        y: (root.height - self.height) / 2;
+        width: Theme.rem;
+        height: Theme.rem;
+        viewbox-width: 24;
+        viewbox-height: 24;
+        commands: root.icon;
+        stroke: touch.has-hover && root.enabled ? Theme.text : Theme.soft;
+        stroke-width: 1.75px * 16 / 24;
+        stroke-line-cap: round;
+        stroke-line-join: round;
+        animate stroke { duration: Theme.fast; }
+    }
+
+    touch := Pressable {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+component ServerIcon inherits Rectangle {
+    in property <image> icon;
+    in property <bool> has-icon;
+    width: 2.125 * Theme.rem;
+    height: 2.125 * Theme.rem;
+    border-radius: 9px;
+    background: Theme.surface-3;
+    clip: true;
+
+    if root.has-icon: Image {
+        width: parent.width;
+        height: parent.height;
+        source: root.icon;
+        image-rendering: pixelated;
+    }
+
+    if !root.has-icon: Path {
+        x: (root.width - self.width) / 2;
+        y: (root.height - self.height) / 2;
+        width: 0.6 * root.width;
+        height: 0.6 * root.height;
+        viewbox-width: 24;
+        viewbox-height: 24;
+        commands: "M4.5 4h15A1.5 1.5 0 0 1 21 5.5v4a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 9.5v-4A1.5 1.5 0 0 1 4.5 4zM4.5 13h15a1.5 1.5 0 0 1 1.5 1.5v4a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5v-4A1.5 1.5 0 0 1 4.5 13zM7 7.5h.01M7 16.5h.01";
+        stroke: Theme.muted;
+        stroke-width: 1.75px * 16 / 24;
+        stroke-line-cap: round;
+        stroke-line-join: round;
+    }
+}
+
+component ServerLine inherits Rectangle {
+    in property <ServerRow> server;
+    in property <bool> enabled: true;
+    in property <bool> changes-locked;
+    callback join;
+    callback edit;
+    callback remove;
+    height: 3.25 * Theme.rem + 0.75 * Theme.rem + 1px;
+
+    Rectangle {
+        y: root.height - 1px;
+        height: 1px;
+        background: Theme.edge;
+    }
+
+    join-area := Rectangle {
+        x: 0;
+        y: 0.375 * Theme.rem;
+        width: root.width - 2 * (2.5 * Theme.rem + 0.5 * Theme.rem);
+        height: 3.25 * Theme.rem;
+        border-radius: 10px;
+        background: touch.has-hover && root.enabled ? Theme.surface-2 : transparent;
+        opacity: root.enabled ? 1 : 0.55;
+        animate background { duration: Theme.fast; }
+        accessible-role: button;
+        accessible-label: "Join " + root.server.address;
+        accessible-enabled: root.enabled;
+        accessible-action-default => { root.join(); }
+
+        ServerIcon {
+            x: 0.5 * Theme.rem;
+            y: (parent.height - self.height) / 2;
+            icon: root.server.icon;
+            has-icon: root.server.has-icon;
+        }
+
+        name := Text {
+            x: 0.5 * Theme.rem + 2.125 * Theme.rem + 0.75 * Theme.rem;
+            height: parent.height;
+            width: min(self.preferred-width, parent.width - self.x - meta.width - 2 * Theme.rem);
+            text: root.server.name;
+            color: Theme.text;
+            font-size: 0.875 * Theme.rem;
+            font-weight: Theme.semibold;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+
+        address := Text {
+            x: name.x + name.width + 0.5 * Theme.rem;
+            height: parent.height;
+            width: max(0px, parent.width - self.x - meta.width - 1.25 * Theme.rem);
+            text: root.server.address;
+            color: Theme.muted;
+            font-size: 0.8125 * Theme.rem;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+
+        meta := Rectangle {
+            x: parent.width - self.width - 0.5 * Theme.rem;
+            width: dot.width + 0.375 * Theme.rem + meta-text.preferred-width;
+            height: parent.height;
+
+            dot := Rectangle {
+                x: 0;
+                y: (parent.height - self.height) / 2;
+                width: 6px;
+                height: 6px;
+                border-radius: 3px;
+                background: root.server.reach == Reach.online ? Theme.good : root.server.reach == Reach.offline ? Theme.bad : Theme.idle-dot;
+            }
+
+            meta-text := Text {
+                x: dot.width + 0.375 * Theme.rem;
+                height: parent.height;
+                text: root.server.meta;
+                color: Theme.muted;
+                font-size: 0.8125 * Theme.rem;
+                vertical-alignment: center;
+            }
+        }
+
+        touch := Pressable {
+            enabled: root.enabled;
+            mouse-cursor: pointer;
+            clicked => { root.join(); }
+        }
+    }
+
+    IconButton {
+        x: root.width - 2 * 2.5 * Theme.rem - 0.5 * Theme.rem;
+        y: (root.height - 1px - self.height) / 2;
+        icon: "M4 20h4L19 9l-4-4L4 16zM13 7l4 4";
+        label: "Edit " + root.server.name;
+        enabled: !root.changes-locked;
+        clicked => { root.edit(); }
+    }
+
+    IconButton {
+        x: root.width - 2.5 * Theme.rem;
+        y: (root.height - 1px - self.height) / 2;
+        icon: "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5";
+        label: "Remove " + root.server.name;
+        enabled: !root.changes-locked;
+        clicked => { root.remove(); }
+    }
+
+    PickZone {
+        part: StudioPart.panels;
+        level: 2;
+    }
+}
+
+component Field inherits Rectangle {
+    in property <string> label;
+    in property <string> placeholder;
+    in-out property <string> text <=> input.text;
+    callback accepted;
+    height: 0.8125 * Theme.rem * 1.5 + 0.375 * Theme.rem + 2.75 * Theme.rem;
+
+    Text {
+        x: 0;
+        y: 0;
+        height: 0.8125 * Theme.rem * 1.5;
+        text: root.label;
+        color: Theme.soft;
+        font-size: 0.8125 * Theme.rem;
+        font-weight: Theme.semibold;
+        vertical-alignment: center;
+    }
+
+    Rectangle {
+        y: parent.height - self.height;
+        height: 2.75 * Theme.rem;
+        border-radius: 8px;
+        background: area.has-hover ? Theme.surface-hover-2 : Theme.surface-2;
+        border-width: 1px;
+        border-color: input.has-focus ? Theme.accent-bright : transparent;
+        animate background, border-color { duration: Theme.fast; }
+
+        area := TouchArea {
+            mouse-cursor: MouseCursor.text;
+        }
+
+        input := TextInput {
+            x: 0.875 * Theme.rem;
+            y: 0;
+            height: parent.height;
+            vertical-alignment: center;
+            width: parent.width - 1.75 * Theme.rem;
+            color: Theme.text;
+            font-size: Theme.font-size;
+            font-weight: Theme.regular;
+            single-line: true;
+            accessible-label: root.label;
+            accepted => { root.accepted(); }
+        }
+
+        if input.text == "": Text {
+            x: 0.875 * Theme.rem;
+            y: (parent.height - self.height) / 2;
+            text: root.placeholder;
+            color: Theme.muted;
+            font-size: Theme.font-size;
+        }
+    }
+
+    public function focus-input() { input.focus(); }
+}
+
+component FormDialog inherits Rectangle {
+    background: Theme.a(Theme.bg, 224);
+
+    TouchArea { }
+
+    FocusTrap {
+        take-focus: false;
+        escape => {
+            ServersState.cancel-form();
+        }
+
+        panel := Rectangle {
+            width: min(33 * Theme.rem - 1.5 * Theme.rem, root.width - 48px);
+            height: heading.height + 1 * Theme.rem + name-field.height + 1 * Theme.rem + address-field.height + (ServersState.form-error != "" ? 1 * Theme.rem + error.preferred-height : 0px) + 0.75 * Theme.rem + 1.75 * Theme.rem + 2.75 * Theme.rem;
+            x: (root.width - self.width) / 2;
+            y: (root.height - self.height) / 2;
+            accessible-role: groupbox;
+            accessible-label: ServersState.form-title;
+
+            heading := Text {
+                x: 0;
+                y: 0;
+                height: 2.25 * Theme.rem;
+                text: ServersState.form-title;
+                color: Theme.text;
+                font-family: Theme.brand-font;
+                font-size: 1.5 * Theme.rem;
+                font-weight: Theme.semibold;
+                vertical-alignment: center;
+            }
+
+            name-field := Field {
+                y: heading.height + 1 * Theme.rem;
+                width: parent.width;
+                label: "Name";
+                placeholder: "Minecraft Server";
+                text <=> ServersState.form-name;
+                accepted => { address-field.focus-input(); }
+            }
+
+            address-field := Field {
+                y: name-field.y + name-field.height + 1 * Theme.rem;
+                width: parent.width;
+                label: "Address";
+                placeholder: "mc.example.net";
+                text <=> ServersState.form-address;
+                accepted => { ServersState.save(); }
+            }
+
+            error := Text {
+                y: address-field.y + address-field.height + 1 * Theme.rem;
+                width: parent.width;
+                visible: ServersState.form-error != "";
+                text: ServersState.form-error;
+                color: Theme.bad;
+                font-size: 0.8125 * Theme.rem;
+                wrap: word-wrap;
+            }
+
+            Rectangle {
+                y: parent.height - self.height;
+                height: 2.75 * Theme.rem;
+
+                Btn {
+                    x: parent.width - self.width - 2 * Theme.rem - save.width;
+                    label: "Cancel";
+                    clicked => { ServersState.cancel-form(); }
+                }
+
+                save := Btn {
+                    x: parent.width - self.width;
+                    label: "Save";
+                    accent: true;
+                    enabled: !ServersState.form-busy;
+                    clicked => { ServersState.save(); }
+                }
+            }
+        }
+
+        init => { name-field.focus-input(); }
+    }
+}
+
+component RemoveDialog inherits Rectangle {
+    background: Theme.a(Theme.bg, 224);
+
+    TouchArea { }
+
+    FocusTrap {
+        escape => {
+            ServersState.cancel-remove();
+        }
+
+        panel := Rectangle {
+            width: min(33 * Theme.rem - 1.5 * Theme.rem, root.width - 48px);
+            height: heading.height + 1 * Theme.rem + body.preferred-height + 1.75 * Theme.rem + 2.75 * Theme.rem;
+            x: (root.width - self.width) / 2;
+            y: (root.height - self.height) / 2;
+            accessible-role: groupbox;
+            accessible-label: "Remove server?";
+
+            heading := Text {
+                x: 0;
+                y: 0;
+                height: 2.25 * Theme.rem;
+                text: "Remove server?";
+                color: Theme.text;
+                font-family: Theme.brand-font;
+                font-size: 1.5 * Theme.rem;
+                font-weight: Theme.semibold;
+                vertical-alignment: center;
+            }
+
+            body := Text {
+                y: heading.height + 1 * Theme.rem;
+                width: parent.width;
+                text: ServersState.remove-text;
+                color: Theme.soft;
+                font-size: 0.875 * Theme.rem;
+                wrap: word-wrap;
+            }
+
+            Rectangle {
+                y: parent.height - self.height;
+                height: 2.75 * Theme.rem;
+
+                Btn {
+                    x: parent.width - self.width - 2 * Theme.rem - remove.width;
+                    label: "Cancel";
+                    clicked => { ServersState.cancel-remove(); }
+                }
+
+                remove := Btn {
+                    x: parent.width - self.width;
+                    label: "Remove";
+                    danger: true;
+                    enabled: !ServersState.remove-busy;
+                    clicked => { ServersState.confirm-remove(); }
+                }
+            }
+        }
+    }
+}
+
+export component ServersPage inherits Rectangle {
+    in property <length> window-width;
+    in property <length> window-height;
+    property <bool> can-start: PlayState.can-launch;
+
+    init => { ServersState.reload(); }
+
+    flick := Flickable {
+        content-height: stack.height + 2 * Theme.rem;
+
+        stack := VerticalLayout {
+            y: 0.5 * Theme.rem;
+            width: root.width;
+            height: self.preferred-height;
+            spacing: 1.5 * Theme.rem;
+            alignment: start;
+
+            Rectangle {
+                height: max(7 * Theme.rem, min(11 * Theme.rem, 0.17 * root.window-height));
+                border-radius: Theme.radius-lg;
+                background: @linear-gradient(160deg, Theme.banner-top 0%, Theme.banner-mid 45%, Theme.bg 100%);
+                accessible-role: none;
+            }
+
+            Rectangle {
+                height: 2.75 * Theme.rem;
+
+                Text {
+                    x: -1px;
+                    height: parent.height;
+                    text: "Servers";
+                    color: Theme.text;
+                    font-family: Theme.brand-font;
+                    font-size: 1.75 * Theme.rem;
+                    font-weight: Theme.semibold;
+                    vertical-alignment: center;
+                }
+
+                HorizontalLayout {
+                    x: parent.width - self.preferred-width;
+                    spacing: 0.75 * Theme.rem;
+
+                    Btn {
+                        label: "Add server";
+                        icon: "M12 5v14M5 12h14";
+                        enabled: !ServersState.locked;
+                        clicked => { ServersState.add(); }
+                    }
+
+                    if !PlayState.beta-locked: Btn {
+                        label: "Launch Mako";
+                        icon: "M8 5l11 7-11 7z";
+                        accent: true;
+                        enabled: root.can-start;
+                        clicked => { ServersState.launch(); }
+                    }
+                }
+            }
+
+            Text {
+                text: "Also shown in the game's Multiplayer.";
+                color: Theme.muted;
+                font-size: 0.9375 * Theme.rem;
+            }
+
+            if ServersState.rows.length == 0: Rectangle {
+                height: 1.5 * Theme.rem + 2.75 * Theme.rem + 0.5 * Theme.rem + 1px;
+
+                Text {
+                    y: 0;
+                    height: parent.height - 1px;
+                    text: "No saved servers yet";
+                    color: Theme.muted;
+                    font-size: 0.9375 * Theme.rem;
+                    font-weight: Theme.semibold;
+                    vertical-alignment: center;
+                }
+
+                Rectangle {
+                    y: parent.height - 1px;
+                    height: 1px;
+                    background: Theme.edge;
+                }
+            }
+
+            VerticalLayout {
+                accessible-role: list;
+                accessible-label: "Saved servers";
+
+                for item[index] in ServersState.rows: ServerLine {
+                    server: item;
+                    enabled: root.can-start;
+                    changes-locked: ServersState.locked;
+                    join => { ServersState.join(index); }
+                    edit => { ServersState.edit(index); }
+                    remove => { ServersState.remove(index); }
+                }
+            }
+        }
+    }
+
+    if ServersState.toast != "": Rectangle {
+        x: (root.width - self.width) / 2;
+        y: 0.5 * Theme.rem;
+        width: toast-text.preferred-width + 6 * Theme.rem;
+        height: toast-text.preferred-height + 2 * Theme.rem;
+        background: @radial-gradient(circle, Theme.a(Theme.bg, 242) 0%, Theme.a(Theme.bg, 204) 55%, Theme.a(Theme.bg, 0) 100%);
+
+        toast-text := Text {
+            x: 3 * Theme.rem;
+            y: Theme.rem;
+            text: ServersState.toast;
+            color: Theme.text;
+            font-size: 0.875 * Theme.rem;
+            font-weight: Theme.semibold;
+        }
+    }
+
+    if ServersState.form-open: FormDialog {
+        x: -(root.window-width - root.width) / 2;
+        y: -Theme.bar;
+        width: root.window-width;
+        height: root.window-height;
+    }
+
+    if ServersState.remove-open: RemoveDialog {
+        x: -(root.window-width - root.width) / 2;
+        y: -Theme.bar;
+        width: root.window-width;
+        height: root.window-height;
+    }
+}

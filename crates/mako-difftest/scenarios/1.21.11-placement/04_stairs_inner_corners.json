@@ -1,0 +1,155 @@
+{
+ "name": "stairs_inner_corners",
+ "creative": true,
+ "wire": true,
+ "held_state": true,
+ "start": {
+  "x": 0.5,
+  "y": 7.0,
+  "z": 6.5,
+  "yaw": 180.0,
+  "pitch": 0.0
+ },
+ "settle": 20,
+ "blocks": [
+  {
+   "from": [
+    -4,
+    3,
+    -3
+   ],
+   "to": [
+    4,
+    3,
+    8
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -1,
+    6,
+    6
+   ],
+   "to": [
+    1,
+    6,
+    6
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -2,
+    6,
+    2
+   ],
+   "to": [
+    -2,
+    6,
+    2
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    2,
+    6,
+    2
+   ],
+   "to": [
+    2,
+    6,
+    2
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -2,
+    6,
+    4
+   ],
+   "to": [
+    -2,
+    6,
+    4
+   ],
+   "state": "minecraft:oak_stairs[facing=west,half=bottom,shape=straight,waterlogged=false]"
+  },
+  {
+   "from": [
+    2,
+    6,
+    4
+   ],
+   "to": [
+    2,
+    6,
+    4
+   ],
+   "state": "minecraft:oak_stairs[facing=east,half=bottom,shape=straight,waterlogged=false]"
+  }
+ ],
+ "hotbar": [
+  {
+   "slot": 0,
+   "item": "minecraft:oak_stairs",
+   "count": 64
+  }
+ ],
+ "probe": [
+  [
+   -2,
+   6,
+   3
+  ],
+  [
+   2,
+   6,
+   3
+  ]
+ ],
+ "steps": [
+  {
+   "ticks": 3,
+   "keys": ""
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 150.2551,
+   "pitch": 30.4523
+  },
+  {
+   "ticks": 1,
+   "keys": "V",
+   "yaw": 150.2551,
+   "pitch": 30.4523
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "yaw": 150.2551,
+   "pitch": 30.4523
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": -150.2551,
+   "pitch": 30.4523
+  },
+  {
+   "ticks": 1,
+   "keys": "V",
+   "yaw": -150.2551,
+   "pitch": 30.4523
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "yaw": -150.2551,
+   "pitch": 30.4523
+  }
+ ]
+}

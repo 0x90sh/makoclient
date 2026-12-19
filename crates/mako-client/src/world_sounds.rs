@@ -16,22 +16,11 @@ const RECORDS: [&str; 12] = [
     "records.wait",
 ];
 
-const NOTE_EVENTS: [&str; 5] = [
-    "note.harp",
-    "note.bd",
-    "note.snare",
-    "note.hat",
-    "note.bassattack",
-];
-
-pub const NOTE_VOLUME: f32 = 3.0;
-pub const PISTON_VOLUME: f32 = 0.5;
 pub const CHEST_VOLUME: f32 = 0.5;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Pitch {
     Fixed(f32),
-    Unit { base: f32, scale: f32 },
     Spread { base: f32, scale: f32 },
     Door,
     Fizz,
@@ -41,7 +30,6 @@ impl Pitch {
     pub fn roll(self, rng: &mut dyn FnMut() -> f32) -> f32 {
         match self {
             Self::Fixed(value) => value,
-            Self::Unit { base, scale } => base + rng() * scale,
             Self::Spread { base, scale } => base + (rng() - rng()) * scale,
             Self::Door => 0.9 + rng() * 0.1,
             Self::Fizz => 2.6 + (rng() - rng()) * 0.8,
@@ -69,20 +57,13 @@ const GHAST: Pitch = Pitch::Spread {
     scale: 0.2,
 };
 
-pub fn world_effect(id: i32, coin: f32) -> Option<Effect> {
+pub fn world_effect(id: i32) -> Option<Effect> {
     match id {
         1000 => effect("random.click", 1.0, Pitch::Fixed(1.0)),
         1001 => effect("random.click", 1.0, Pitch::Fixed(1.2)),
         1002 => effect("random.bow", 1.0, Pitch::Fixed(1.2)),
-        1003 => effect(
-            if coin < 0.5 {
-                "random.door_open"
-            } else {
-                "random.door_close"
-            },
-            1.0,
-            Pitch::Door,
-        ),
+        1003 => effect("random.door_open", 1.0, Pitch::Door),
+        1006 => effect("random.door_close", 1.0, Pitch::Door),
         1004 => effect("random.fizz", 0.5, Pitch::Fizz),
         1007 => effect("mob.ghast.charge", 10.0, GHAST),
         1008 => effect("mob.ghast.fireball", 10.0, GHAST),
@@ -94,54 +75,30 @@ pub fn world_effect(id: i32, coin: f32) -> Option<Effect> {
         1015 => effect("mob.bat.takeoff", 0.05, GHAST),
         1016 => effect("mob.zombie.infect", 2.0, GHAST),
         1017 => effect("mob.zombie.unfect", 2.0, GHAST),
-        1018 => effect("mob.enderdragon.end", 5.0, GHAST),
         1020 => effect("random.anvil_break", 1.0, Pitch::Door),
         1021 => effect("random.anvil_use", 1.0, Pitch::Door),
-        1022 => effect(
-            "random.anvil_land",
-            0.3,
-            Pitch::Unit {
-                base: 0.6,
-                scale: 0.1,
-            },
-        ),
+        1022 => effect("random.anvil_land", 0.3, Pitch::Door),
         2002 => effect("game.potion.smash", 1.0, Pitch::Door),
         _ => None,
     }
 }
 
-pub fn record_event(item: i32) -> Option<&'static str> {
-    let index = usize::try_from(item.checked_sub(RECORD_FIRST)?).ok()?;
-    RECORDS.get(index).copied()
-}
-
-pub fn note_event(instrument: u8) -> &'static str {
-    NOTE_EVENTS
-        .get(usize::from(instrument))
-        .copied()
-        .unwrap_or(NOTE_EVENTS[0])
-}
-
-pub fn note_pitch(note: u8) -> f32 {
-    2f32.powf((f32::from(note.min(24)) - 12.0) / 12.0)
-}
-
-pub const BLOCK_PISTON: i32 = 33;
-pub const BLOCK_STICKY_PISTON: i32 = 29;
-
-pub fn piston_event(block: i32, byte1: u8) -> Option<&'static str> {
-    if block != BLOCK_PISTON && block != BLOCK_STICKY_PISTON {
-        return None;
-    }
-    match byte1 {
-        0 => Some("tile.piston.out"),
-        1 => Some("tile.piston.in"),
+pub fn global_effect(id: i32) -> Option<Effect> {
+    match id {
+        1013 => effect("mob.wither.spawn", 1.0, Pitch::Fixed(1.0)),
+        1018 => effect("mob.enderdragon.end", 5.0, Pitch::Fixed(1.0)),
         _ => None,
     }
 }
 
-pub fn piston_pitch(roll: f32) -> f32 {
-    roll * 0.25 + 0.6
+pub fn record_title_key(item: i32) -> Option<String> {
+    let event = record_event(item)?;
+    Some(format!("item.{event}.desc").replacen("records.", "record.", 1))
+}
+
+pub fn record_event(item: i32) -> Option<&'static str> {
+    let index = usize::try_from(item.checked_sub(RECORD_FIRST)?).ok()?;
+    RECORDS.get(index).copied()
 }
 
 pub fn chest_pitch(roll: f32) -> f32 {
@@ -163,13 +120,13 @@ mod tests {
 
     #[test]
     fn dispenser_bow_and_door_effects_have_vanilla_values() {
-        let click = world_effect(1000, 0.0).unwrap();
+        let click = world_effect(1000).unwrap();
         assert_eq!((click.event, click.volume), ("random.click", 1.0));
         assert_eq!(click.pitch.roll(&mut || 0.5), 1.0);
-        assert_eq!(world_effect(1001, 0.0).unwrap().pitch, Pitch::Fixed(1.2));
-        assert_eq!(world_effect(1002, 0.0).unwrap().event, "random.bow");
-        assert_eq!(world_effect(1003, 0.1).unwrap().event, "random.door_open");
-        assert_eq!(world_effect(1003, 0.9).unwrap().event, "random.door_close");
+        assert_eq!(world_effect(1001).unwrap().pitch, Pitch::Fixed(1.2));
+        assert_eq!(world_effect(1002).unwrap().event, "random.bow");
+        assert_eq!(world_effect(1003).unwrap().event, "random.door_open");
+        assert_eq!(world_effect(1006).unwrap().event, "random.door_close");
     }
 
     #[test]
@@ -187,19 +144,19 @@ mod tests {
 
     #[test]
     fn mob_and_anvil_effects_are_loud_or_quiet_as_in_vanilla() {
-        assert_eq!(world_effect(1007, 0.0).unwrap().volume, 10.0);
-        assert_eq!(world_effect(1015, 0.0).unwrap().volume, 0.05);
-        assert_eq!(world_effect(1018, 0.0).unwrap().volume, 5.0);
-        assert_eq!(world_effect(1022, 0.0).unwrap().volume, 0.3);
-        assert_eq!(world_effect(2002, 0.0).unwrap().event, "game.potion.smash");
+        assert_eq!(world_effect(1007).unwrap().volume, 10.0);
+        assert_eq!(world_effect(1015).unwrap().volume, 0.05);
+        assert_eq!(world_effect(1022).unwrap().pitch, Pitch::Door);
+        assert_eq!(world_effect(1022).unwrap().volume, 0.3);
+        assert_eq!(world_effect(2002).unwrap().event, "game.potion.smash");
     }
 
     #[test]
     fn unknown_and_particle_only_effects_make_no_sound() {
         for id in [
-            999, 1006, 1013, 1019, 2000, 2001, 2003, 2004, 2005, 9999, -1,
+            999, 1013, 1018, 1019, 2000, 2001, 2003, 2004, 2005, 9999, -1,
         ] {
-            assert!(world_effect(id, 0.0).is_none(), "{id}");
+            assert!(world_effect(id).is_none(), "{id}");
         }
     }
 
@@ -214,23 +171,16 @@ mod tests {
     }
 
     #[test]
-    fn note_blocks_pick_instruments_and_octave_pitches() {
-        assert_eq!(note_event(0), "note.harp");
-        assert_eq!(note_event(4), "note.bassattack");
-        assert_eq!(note_event(9), "note.harp");
-        assert_eq!(note_pitch(12), 1.0);
-        assert_eq!(note_pitch(0), 0.5);
-        assert_eq!(note_pitch(24), 2.0);
-        assert_eq!(note_pitch(200), 2.0);
+    fn global_effects_cover_the_wither_and_the_dragon() {
+        let wither = global_effect(1013).unwrap();
+        assert_eq!((wither.event, wither.volume), ("mob.wither.spawn", 1.0));
+        let dragon = global_effect(1018).unwrap();
+        assert_eq!((dragon.event, dragon.volume), ("mob.enderdragon.end", 5.0));
+        assert!(global_effect(1003).is_none());
     }
 
     #[test]
-    fn pistons_and_chests_play_their_sounds() {
-        assert_eq!(piston_event(33, 0), Some("tile.piston.out"));
-        assert_eq!(piston_event(29, 1), Some("tile.piston.in"));
-        assert_eq!(piston_event(33, 2), None);
-        assert_eq!(piston_event(1, 0), None);
-        assert!((piston_pitch(0.0) - 0.6).abs() < 1e-6);
+    fn chests_play_their_sounds() {
         assert!((chest_pitch(1.0) - 1.0).abs() < 1e-6);
         assert_eq!(chest_event(true), "random.chestopen");
         assert_eq!(chest_event(false), "random.chestclosed");

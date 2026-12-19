@@ -16,6 +16,7 @@ pub mod peakstone;
 pub mod preferences;
 pub mod process;
 pub mod quick_setup;
+pub mod release_notes;
 pub mod reports;
 pub mod roster;
 pub mod servers;

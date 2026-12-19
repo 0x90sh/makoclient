@@ -3,12 +3,18 @@ use std::collections::HashMap;
 use crate::{BlockAtlas, Error, Image, Result, VersionJar, decode_png};
 
 pub const TILE_SHEET_WIDTH: u32 = 2048;
-pub const TILE_SHEET_HEIGHT: u32 = 1024;
+pub const TILE_SHEET_HEIGHT: u32 = TILE_BANNER_BAND_END + TILE_GLYPH_ROWS * crate::GLYPH_CELL;
 pub const TILE_PACK_HEIGHT: u32 = 512;
 pub const TILE_BANNER_CELL: u32 = 64;
 const TILE_BANNER_COLUMNS: u32 = TILE_SHEET_WIDTH / TILE_BANNER_CELL;
+const TILE_BANNER_BAND_END: u32 = 1024;
+/// The last strip of the sheet, below the banner band, holds sign glyphs from the unicode pages.
+const TILE_GLYPH_ROWS: u32 = 4;
+const TILE_GLYPH_COLUMNS: u32 = TILE_SHEET_WIDTH / crate::GLYPH_CELL;
+const TILE_GLYPH_TOP: u32 = TILE_BANNER_BAND_END;
+pub const TILE_GLYPH_SLOTS: usize = (TILE_GLYPH_COLUMNS * TILE_GLYPH_ROWS) as usize;
 pub const TILE_BANNER_SLOTS: usize =
-    (TILE_BANNER_COLUMNS * ((TILE_SHEET_HEIGHT - TILE_PACK_HEIGHT) / TILE_BANNER_CELL)) as usize;
+    (TILE_BANNER_COLUMNS * ((TILE_BANNER_BAND_END - TILE_PACK_HEIGHT) / TILE_BANNER_CELL)) as usize;
 const GUTTER: u32 = 1;
 const FONT_CELL: u32 = 8;
 const TEXTURES: &str = "assets/minecraft/textures/";
@@ -92,7 +98,7 @@ pub struct SheetRect {
 pub struct TileSheet {
     pub image: Image,
     pub rects: HashMap<String, SheetRect>,
-    pub font_widths: [u8; 128],
+    pub font_widths: [u8; 256],
 }
 
 impl TileSheet {
@@ -114,30 +120,31 @@ pub fn tile_banner_rect(slot: usize) -> Option<SheetRect> {
     })
 }
 
-pub fn font_widths(font: &Image) -> [u8; 128] {
-    let mut widths = [FONT_CELL as u8; 128];
-    if font.width < FONT_CELL * 16 || font.height < FONT_CELL * 8 {
-        return widths;
+/// Where glyph `slot` of the sign glyph strip sits in the sheet.
+pub fn tile_glyph_rect(slot: usize) -> Option<SheetRect> {
+    if slot >= TILE_GLYPH_SLOTS {
+        return None;
     }
-    for (code, width) in widths.iter_mut().enumerate() {
-        let (cx, cy) = (code as u32 % 16, code as u32 / 16);
-        let mut right = 0;
-        for x in 0..FONT_CELL {
-            let used = (0..FONT_CELL).any(|y| {
-                let px = cx * FONT_CELL + x;
-                let py = cy * FONT_CELL + y;
-                font.rgba
-                    .get(((py * font.width + px) * 4 + 3) as usize)
-                    .is_some_and(|&a| a > 0)
-            });
-            if used {
-                right = x + 1;
-            }
-        }
-        *width = right as u8;
+    let slot = slot as u32;
+    Some(SheetRect {
+        x: slot % TILE_GLYPH_COLUMNS * crate::GLYPH_CELL,
+        y: TILE_GLYPH_TOP + slot / TILE_GLYPH_COLUMNS * crate::GLYPH_CELL,
+        width: crate::GLYPH_CELL,
+        height: crate::GLYPH_CELL,
+    })
+}
+
+/// Glyph widths of a lone `font/ascii.png`, the same ones the GUI font measures.
+pub fn font_widths(font: &Image) -> [u8; 256] {
+    if font.width < FONT_CELL * 16 || font.height < FONT_CELL * 16 {
+        return [FONT_CELL as u8; 256];
     }
-    widths[b' ' as usize] = 3;
-    widths
+    crate::glyph_widths(|px, py| {
+        font.rgba
+            .get(((py * font.width + px) * 4 + 3) as usize)
+            .copied()
+            .unwrap_or(0)
+    })
 }
 
 pub fn pack_sheet(mut entries: Vec<(String, Image)>) -> Option<TileSheet> {
@@ -145,7 +152,7 @@ pub fn pack_sheet(mut entries: Vec<(String, Image)>) -> Option<TileSheet> {
     let mut rgba = vec![0u8; (TILE_SHEET_WIDTH * TILE_SHEET_HEIGHT * 4) as usize];
     let mut rects = HashMap::new();
     let (mut x, mut y, mut row) = (0u32, 0u32, 0u32);
-    let mut font_widths_found = [8u8; 128];
+    let mut font_widths_found = [8u8; 256];
     for (name, image) in &entries {
         if image.width == 0
             || image.height == 0
@@ -322,7 +329,7 @@ mod tests {
         assert_eq!((first.x, first.y), (0, TILE_PACK_HEIGHT));
         let last = tile_banner_rect(TILE_BANNER_SLOTS - 1).unwrap();
         assert_eq!(last.x + last.width, TILE_SHEET_WIDTH);
-        assert_eq!(last.y + last.height, TILE_SHEET_HEIGHT);
+        assert_eq!(last.y + last.height, TILE_BANNER_BAND_END);
         assert!(tile_banner_rect(TILE_BANNER_SLOTS).is_none());
         let tall: Vec<_> = (0..20)
             .map(|i| (format!("t{i}"), solid(TILE_SHEET_WIDTH, 64, 1)))
@@ -335,6 +342,19 @@ mod tests {
                 .all(|r| r.y + r.height <= TILE_PACK_HEIGHT)
         );
         assert!(pack_sheet(tall).is_none());
+    }
+
+    #[test]
+    fn glyph_slots_fill_the_strip_below_the_banners() {
+        let first = tile_glyph_rect(0).unwrap();
+        assert_eq!(
+            (first.x, first.y, first.width),
+            (0, TILE_BANNER_BAND_END, 16)
+        );
+        let last = tile_glyph_rect(TILE_GLYPH_SLOTS - 1).unwrap();
+        assert_eq!(last.x + last.width, TILE_SHEET_WIDTH);
+        assert_eq!(last.y + last.height, TILE_SHEET_HEIGHT);
+        assert!(tile_glyph_rect(TILE_GLYPH_SLOTS).is_none());
     }
 
     #[test]
@@ -352,6 +372,9 @@ mod tests {
         assert_eq!(widths[b'i' as usize], 2);
         assert_eq!(widths[b'W' as usize], 7);
         assert_eq!(widths[b' ' as usize], 3);
+        // The extended half of the sheet is measured too.
+        set(&mut font, 0xc9, 4);
+        assert_eq!(font_widths(&font)[0xc9], 5);
         assert_eq!(font_widths(&solid(8, 8, 0))[b'a' as usize], 8);
     }
 

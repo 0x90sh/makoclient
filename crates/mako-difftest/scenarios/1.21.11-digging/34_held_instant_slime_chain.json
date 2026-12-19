@@ -1,0 +1,74 @@
+{
+ "name": "held_instant_slime_chain",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "wire": true,
+ "blocks": [
+  {
+   "from": [
+    -5,
+    3,
+    -5
+   ],
+   "to": [
+    7,
+    3,
+    8
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    0,
+    5,
+    3
+   ],
+   "to": [
+    0,
+    5,
+    3
+   ],
+   "state": "minecraft:slime_block"
+  },
+  {
+   "from": [
+    0,
+    5,
+    4
+   ],
+   "to": [
+    0,
+    5,
+    4
+   ],
+   "state": "minecraft:slime_block"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 8,
+   "keys": "L"
+  },
+  {
+   "ticks": 2,
+   "keys": ""
+  }
+ ],
+ "probe": [
+  [
+   0,
+   5,
+   3
+  ],
+  [
+   0,
+   5,
+   4
+  ]
+ ]
+}

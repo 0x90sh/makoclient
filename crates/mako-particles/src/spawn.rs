@@ -483,9 +483,97 @@ pub fn from_packet(
     }
 }
 
+const STATUS_TAME_FAILED: i8 = 6;
+const STATUS_TAMED: i8 = 7;
+const STATUS_VILLAGER_HEARTS: i8 = 12;
+const STATUS_VILLAGER_ANGRY: i8 = 13;
+const STATUS_VILLAGER_HAPPY: i8 = 14;
+const STATUS_WITCH_MAGIC: i8 = 15;
+const STATUS_IN_LOVE: i8 = 18;
+const STATUS_SPAWN_POOF: i8 = 20;
+const STATUS_BURST: i32 = 7;
+const VILLAGER_BURST: i32 = 5;
+const POOF_BURST: i32 = 20;
+const WITCH_MIN: u32 = 10;
+const WITCH_SPREAD: u32 = 35;
+const STATUS_SPEED: f64 = 0.02;
+const WITCH_LIFT: f64 = 0.4;
+const WITCH_HALF: f64 = 0.13;
+const WITCH_SPAN: f64 = 0.24;
+
+fn status_effect(status: i8) -> Option<(i32, i32, f64)> {
+    match status {
+        STATUS_TAME_FAILED => Some((SMOKE, STATUS_BURST, 0.5)),
+        STATUS_TAMED | STATUS_IN_LOVE => Some((HEART, STATUS_BURST, 0.5)),
+        STATUS_VILLAGER_HEARTS => Some((HEART, VILLAGER_BURST, 1.0)),
+        STATUS_VILLAGER_ANGRY => Some((VILLAGER_ANGRY, VILLAGER_BURST, 1.0)),
+        STATUS_VILLAGER_HAPPY => Some((VILLAGER_HAPPY, VILLAGER_BURST, 1.0)),
+        STATUS_SPAWN_POOF => Some((EXPLOSION_NORMAL, POOF_BURST, 0.0)),
+        _ => None,
+    }
+}
+
+pub fn entity_status(
+    system: &mut ParticleSystem,
+    status: i8,
+    feet: [f64; 3],
+    (width, height): (f64, f64),
+) {
+    let (id, count, lift, half, span) = match status {
+        STATUS_WITCH_MAGIC => {
+            let count = (WITCH_MIN + system.rng.below(WITCH_SPREAD)) as i32;
+            (
+                SPELL_WITCH,
+                count,
+                height + WITCH_LIFT,
+                WITCH_HALF,
+                WITCH_SPAN,
+            )
+        }
+        _ => match status_effect(status) {
+            Some((id, count, lift)) => (id, count, lift, width, height),
+            None => return,
+        },
+    };
+    for _ in 0..count {
+        if !system.allowed() {
+            return;
+        }
+        let rng = &mut system.rng;
+        let pos = [
+            feet[0] + rng.signed() * half,
+            feet[1] + lift + rng.unit() * span,
+            feet[2] + rng.signed() * half,
+        ];
+        let vel = [
+            rng.gaussian() * STATUS_SPEED,
+            rng.gaussian() * STATUS_SPEED,
+            rng.gaussian() * STATUS_SPEED,
+        ];
+        if let Some(p) = make(id, pos, vel, None, rng) {
+            system.push(p);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn entity_statuses_spawn_their_particles_around_the_box() {
+        for (status, expected) in [(7, 7), (18, 7), (6, 7), (12, 5), (13, 5), (14, 5), (20, 20)] {
+            let mut system = ParticleSystem::new(1);
+            entity_status(&mut system, status, [0.0, 64.0, 0.0], (0.6, 0.8));
+            assert_eq!(system.len(), expected, "status {status}");
+        }
+        let mut system = ParticleSystem::new(1);
+        entity_status(&mut system, 15, [0.0, 64.0, 0.0], (0.6, 1.9));
+        assert!((10..45).contains(&system.len()));
+        let mut system = ParticleSystem::new(1);
+        entity_status(&mut system, 2, [0.0, 64.0, 0.0], (0.6, 0.8));
+        assert_eq!(system.len(), 0);
+    }
 
     fn packet(id: i32, count: i32) -> Packet {
         Packet {

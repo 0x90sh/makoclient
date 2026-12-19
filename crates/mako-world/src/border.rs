@@ -113,6 +113,10 @@ impl Border {
         ]
     }
 
+    pub fn wall_bounds(&self, now: Instant) -> Option<[f64; 4]> {
+        (self.diameter(now) < DEFAULT_DIAMETER).then(|| self.bounds(now))
+    }
+
     pub fn closest_distance(&self, x: f64, z: f64, now: Instant) -> f64 {
         let [min_x, min_z, max_x, max_z] = self.bounds(now);
         (x - min_x).min(max_x - x).min(z - min_z).min(max_z - z)

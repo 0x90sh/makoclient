@@ -58,6 +58,8 @@ pub struct Preferences {
     pub game_version: String,
     pub enabled_mods: Vec<ModKey>,
     pub analytics: Option<bool>,
+    /// The consent text version the analytics answer was given for; an older answer is asked again.
+    pub analytics_version: u32,
     pub crash_reports: bool,
     /// The anonymous daily player count: on unless the player turns it off.
     pub daily_count: bool,
@@ -71,7 +73,20 @@ pub struct Preferences {
     pub start_server: Option<String>,
     pub keep_open: bool,
     pub vertical_sync: bool,
+    /// The installed launcher theme (a file name in the `themes` folder), or `None` for the default look.
+    pub launcher_theme: Option<String>,
+    /// Light launcher: no animated scene, particles or video, to save CPU and battery.
+    pub light_launcher: bool,
+    /// Colours of the launcher follow the theme the game uses.
+    pub match_game_theme: bool,
+    /// Volume of the theme's interface sounds, 0 to 100.
+    pub sound_volume: u8,
 }
+
+pub const MAX_SOUND_VOLUME: u8 = 100;
+
+/// Version 2 added the exact system, the speed settings and slow frame counts to the usage statistics.
+pub const ANALYTICS_VERSION: u32 = 2;
 
 impl Default for Preferences {
     fn default() -> Self {
@@ -83,6 +98,7 @@ impl Default for Preferences {
             game_version: versions::DEFAULT.into(),
             enabled_mods: Vec::new(),
             analytics: None,
+            analytics_version: 0,
             crash_reports: true,
             daily_count: true,
             graphics_api: None,
@@ -94,11 +110,28 @@ impl Default for Preferences {
             start_server: None,
             keep_open: false,
             vertical_sync: true,
+            launcher_theme: None,
+            light_launcher: false,
+            match_game_theme: false,
+            sound_volume: 60,
         }
     }
 }
 
 impl Preferences {
+    pub fn analytics_allowed(&self) -> bool {
+        self.analytics == Some(true) && self.analytics_version >= ANALYTICS_VERSION
+    }
+
+    pub fn analytics_unanswered(&self) -> bool {
+        self.analytics.is_none() || (self.analytics == Some(true) && !self.analytics_allowed())
+    }
+
+    pub fn answer_analytics(&mut self, share: bool) {
+        self.analytics = Some(share);
+        self.analytics_version = ANALYTICS_VERSION;
+    }
+
     pub fn validate(&self) -> Result<()> {
         if !(3..=16).contains(&self.player_name.len())
             || !self
@@ -117,6 +150,9 @@ impl Preferences {
             .is_some_and(|address| !servers::valid_address(address))
         {
             bail!("That server address is not valid.");
+        }
+        if self.sound_volume > MAX_SOUND_VOLUME {
+            bail!("The sound volume must be between 0 and 100.");
         }
         for (index, key) in self.enabled_mods.iter().enumerate() {
             if !mods::usable(key) || self.enabled_mods[..index].contains(key) {
@@ -221,6 +257,17 @@ pub fn save(path: &Path, preferences: &Preferences) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sound_volume_defaults_to_60_and_stops_at_100() {
+        let mut preferences = Preferences::default();
+        assert_eq!(preferences.sound_volume, 60);
+        assert!(!preferences.match_game_theme);
+        preferences.sound_volume = 100;
+        assert!(preferences.validate().is_ok());
+        preferences.sound_volume = 101;
+        assert!(preferences.validate().is_err());
+    }
 
     #[test]
     fn rejects_invalid_names_versions_and_mods() {
@@ -451,6 +498,22 @@ mod tests {
         let old: Preferences = serde_json::from_str(r#"{"player_name":"Jan1k"}"#)?;
         assert_eq!(old.graphics_api, None);
         assert!(serde_json::from_str::<Preferences>(r#"{"graphics_api":"metal"}"#).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn an_old_usage_statistics_consent_is_asked_again_once() -> Result<()> {
+        let old: Preferences = serde_json::from_str(r#"{"analytics":true}"#)?;
+        assert_eq!(old.analytics_version, 0);
+        assert!(!old.analytics_allowed());
+        assert!(old.analytics_unanswered());
+        let mut answered = old.clone();
+        answered.answer_analytics(true);
+        assert!(answered.analytics_allowed());
+        assert!(!answered.analytics_unanswered());
+        let declined: Preferences = serde_json::from_str(r#"{"analytics":false}"#)?;
+        assert!(!declined.analytics_unanswered());
+        assert!(Preferences::default().analytics_unanswered());
         Ok(())
     }
 

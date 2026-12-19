@@ -1,0 +1,97 @@
+{
+ "name": "armor_stands",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "entity_state": true,
+ "blocks": [
+  {
+   "from": [
+    -12,
+    3,
+    -6
+   ],
+   "to": [
+    12,
+    3,
+    14
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "time set midnight",
+    "summon minecraft:armor_stand -4 4 5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f],Tags:[\"a\"]}",
+    "summon minecraft:armor_stand -1.5 4 5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f],Tags:[\"b\"],Small:1b,ShowArms:1b,Pose:{Head:[10f,20f,30f],LeftArm:[-40f,0f,30f],RightArm:[15f,0f,-10f],Body:[0f,5f,0f],LeftLeg:[-5f,0f,0f],RightLeg:[5f,0f,0f]},equipment:{mainhand:{id:\"minecraft:diamond_sword\",count:1},offhand:{id:\"minecraft:shield\",count:1},head:{id:\"minecraft:iron_helmet\",count:1},chest:{id:\"minecraft:iron_chestplate\",count:1}}}",
+    "summon minecraft:armor_stand 1.5 4 5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f],Tags:[\"c\"],NoBasePlate:1b,ShowArms:1b,CustomName:\"Stand\",CustomNameVisible:1b}",
+    "summon minecraft:armor_stand 4 4 5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f],Tags:[\"d\"],Marker:1b,Invisible:1b}"
+   ]
+  },
+  {
+   "tick": 10,
+   "commands": [
+    "data merge entity @e[tag=a,limit=1] {Pose:{Head:[45f,90f,-30f],Body:[10f,20f,30f],LeftArm:[0f,0f,-90f],RightArm:[-90f,0f,0f],LeftLeg:[60f,0f,0f],RightLeg:[-60f,0f,0f]}}"
+   ]
+  },
+  {
+   "tick": 20,
+   "commands": [
+    "data merge entity @e[tag=a,limit=1] {Small:1b}",
+    "data merge entity @e[tag=b,limit=1] {Small:0b}"
+   ]
+  },
+  {
+   "tick": 30,
+   "commands": [
+    "data merge entity @e[tag=a,limit=1] {ShowArms:1b}",
+    "data merge entity @e[tag=c,limit=1] {NoBasePlate:0b}"
+   ]
+  },
+  {
+   "tick": 40,
+   "commands": [
+    "data merge entity @e[tag=a,limit=1] {Marker:1b}",
+    "data merge entity @e[tag=d,limit=1] {Marker:0b,Invisible:0b}"
+   ]
+  },
+  {
+   "tick": 50,
+   "commands": [
+    "data merge entity @e[tag=a,limit=1] {Invisible:1b}",
+    "data merge entity @e[tag=b,limit=1] {Glowing:1b}",
+    "data merge entity @e[tag=c,limit=1] {Fire:200s}"
+   ]
+  },
+  {
+   "tick": 60,
+   "commands": [
+    "item replace entity @e[tag=a,limit=1] weapon.mainhand with minecraft:stick",
+    "item replace entity @e[tag=b,limit=1] weapon.mainhand with minecraft:air",
+    "item replace entity @e[tag=c,limit=1] armor.feet with minecraft:diamond_boots"
+   ]
+  },
+  {
+   "tick": 70,
+   "commands": [
+    "data merge entity @e[tag=c,limit=1] {CustomName:\"Renamed\",Fire:0s}"
+   ]
+  }
+ ],
+ "cleanup": [
+  "tp @e[type=!minecraft:player] 0 -60 0",
+  "time set noon"
+ ],
+ "steps": [
+  {
+   "ticks": 90,
+   "keys": ""
+  }
+ ]
+}

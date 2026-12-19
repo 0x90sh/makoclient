@@ -1,0 +1,50 @@
+{
+ "name": "passive_canids_top",
+ "start": {
+  "x": 0.5,
+  "y": 10.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 45.0
+ },
+ "entity_state": true,
+ "blocks": [
+  {
+   "from": [
+    -9,
+    3,
+    -6
+   ],
+   "to": [
+    9,
+    3,
+    14
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:fox -3.0 4.0 2.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f],Type:\"red\"}",
+    "summon minecraft:fox -1.5999999999999996 4.0 2.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f],Type:\"snow\"}",
+    "summon minecraft:wolf -0.19999999999999996 4.0 2.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f]}",
+    "summon minecraft:wolf 1.2 4.0 2.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f],Owner:[I;1,2,3,4],CollarColor:14b}",
+    "summon minecraft:rabbit 2.5999999999999996 4.0 2.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f],RabbitType:0}",
+    "summon minecraft:rabbit 4.0 4.0 2.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f],RabbitType:1}"
+   ]
+  }
+ ],
+ "cleanup": [
+  "tp @e[type=!minecraft:player] 0 -60 0"
+ ],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "a"
+  }
+ ]
+}

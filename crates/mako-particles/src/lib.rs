@@ -8,12 +8,12 @@ use mako_render::{ParticleBatch, ParticleInstance};
 use mako_world::{BlockState, Column, ColumnPos, SECTIONS_PER_COLUMN, WORLD_HEIGHT, World};
 
 pub use effects::{
-    ambient, break_block, critical_wave, death_puff, explosion, hit_block, item_crack,
+    ambient, break_block, critical_wave, death_puff, explosion, hit_block, item_crack, note,
     potion_swirl, rain_splashes, sprint_dust, thrown_impact, water_entry, world_effect,
 };
 pub use rng::Rng;
-pub use spawn::{from_packet, make};
-pub use spec::{Behaviour, BlockTexture, Sprite, sheet_uv};
+pub use spawn::{entity_status, from_packet, make};
+pub use spec::{Anim, Behaviour, BlockTexture, Sprite, sheet_uv};
 
 pub const CAP: usize = 4000;
 const MAX_PER_PACKET: i32 = 1000;
@@ -279,12 +279,13 @@ impl ParticleSystem {
         profiling::scope!("particles fill");
         batch.clear();
         let t = partial.clamp(0.0, 1.0);
+        // Relative to the batch's origin in f64, so particles keep their
+        // precision far from 0,0.
+        let origin = batch.origin.as_dvec3().to_array();
         for p in &self.items {
-            let position = [
-                (p.prev[0] + (p.pos[0] - p.prev[0]) * t) as f32,
-                (p.prev[1] + (p.pos[1] - p.prev[1]) * t) as f32,
-                (p.prev[2] + (p.pos[2] - p.prev[2]) * t) as f32,
-            ];
+            let position: [f32; 3] = std::array::from_fn(|i| {
+                (p.prev[i] + (p.pos[i] - p.prev[i]) * t - origin[i]) as f32
+            });
             let mut light = if p.full_bright {
                 ParticleInstance::FULL_BRIGHT
             } else {

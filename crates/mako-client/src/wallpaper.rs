@@ -38,17 +38,24 @@ pub struct Wanted {
 }
 
 pub fn decode_wanted(wanted: Wanted) -> Option<Picture> {
-    let mut picture = decode(wanted.key)?;
-    if wanted.blurred {
-        while picture.size.0 > BLURRED_WIDTH && picture.size.1 >= 2 {
-            let (rgba, w, h) = halve(&picture.rgba, picture.size.0, picture.size.1);
-            picture = Picture { size: (w, h), rgba };
-        }
-        for _ in 0..3 {
-            box_blur(&mut picture.rgba, picture.size, BLUR_RADIUS);
-        }
+    let picture = decode(wanted.key)?;
+    Some(if wanted.blurred {
+        blurred(picture)
+    } else {
+        picture
+    })
+}
+
+/// The picture small and soft, as behind the menus in game.
+pub fn blurred(mut picture: Picture) -> Picture {
+    while picture.size.0 > BLURRED_WIDTH && picture.size.1 >= 2 {
+        let (rgba, w, h) = halve(&picture.rgba, picture.size.0, picture.size.1);
+        picture = Picture { size: (w, h), rgba };
     }
-    Some(picture)
+    for _ in 0..3 {
+        box_blur(&mut picture.rgba, picture.size, BLUR_RADIUS);
+    }
+    picture
 }
 
 fn box_blur(rgba: &mut [u8], (width, height): (u32, u32), radius: usize) {

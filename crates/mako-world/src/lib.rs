@@ -16,6 +16,7 @@ pub mod item_data;
 pub mod light;
 pub mod maps;
 pub mod model_state;
+pub mod pistons;
 pub mod players;
 pub mod scoreboard;
 pub mod sizes;
@@ -29,7 +30,7 @@ pub use breaks::BlockBreaks;
 pub use dragon::{DragonTrail, MOB_ENDER_DRAGON};
 pub use entities::{
     EQUIPMENT_SLOTS, Entities, Entity, EntityKind, FLAG_BURNING, FixedPos, META_SLOTS, MetaValue,
-    OBJECT_ARMOR_STAND, OBJECT_ITEM, OBJECT_ITEM_FRAME, PAINTING_TITLES, SKIN_PART_CAPE,
+    NO_ENTITY, OBJECT_ARMOR_STAND, OBJECT_ITEM, OBJECT_ITEM_FRAME, PAINTING_TITLES, SKIN_PART_CAPE,
     SKIN_PARTS_ALL, SLOT_BOOTS, SLOT_CHESTPLATE, SLOT_HELD, SLOT_HELMET, SLOT_LEGGINGS,
     STAND_DEFAULT_POSE, STAND_PARTS, Worn, angle_degrees, painting_motive,
 };
@@ -200,6 +201,7 @@ pub struct World {
     skyless: bool,
     pub breaks: BlockBreaks,
     pub tiles: Tiles,
+    pub moving: pistons::MovingBlocks,
     pub maps: Maps,
     pub border: Border,
     edited: FxHashSet<ColumnPos>,

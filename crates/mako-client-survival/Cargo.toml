@@ -1,0 +1,22 @@
+[package]
+name = "mako-client-survival"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+base64.workspace = true
+mako-integrated-server.workspace = true
+mako-inventory.workspace = true
+mako-physics.workspace = true
+mako-protocol.workspace = true
+mako-render.workspace = true
+mako-sysmem.workspace = true
+mako-world.workspace = true
+rustc-hash.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

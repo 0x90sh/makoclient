@@ -1,0 +1,19 @@
+# Place stone into short grass and snow (replaceable blocks take the block in their own cell), then on top of them.
+chat /effect clear Bot
+3
+chat /clear Bot
+3
+chat /setblock 203 67 -5 short_grass
+3
+chat /setblock 203 67 -3 snow
+3
+chat /give Bot stone 64
+10
+chat /tp Bot 201.5 67 -4.5 -90 0
+40
+1 slot=0 pitch=33
+12 rclick=4
+chat /tp Bot 201.5 67 -2.5 -90 0
+20
+1 slot=0 pitch=33
+12 rclick=4

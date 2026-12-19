@@ -1,0 +1,22 @@
+# TNT goes off behind the Bot while it stands, then while it sprints: the blast pushes it.
+# expect-log: explosion knockback
+chat /effect clear Bot
+3
+chat /clear Bot
+3
+chat /effect give Bot minecraft:resistance 100000 4 true
+3
+chat /tp Bot 212.5 67 -40.5 -90 0
+30
+chat /summon minecraft:tnt 210.5 67 -40.5 {fuse:1}
+40
+chat /summon minecraft:tnt 209.5 67 -40.5 {fuse:1}
+1 forward sprint
+10 forward sprint
+chat /summon minecraft:tnt 214.5 67 -40.5 {fuse:1}
+40 forward sprint
+40
+chat /tp Bot 212.5 67 -40.5 -90 0
+30
+chat /summon minecraft:tnt 212.5 67 -38.5 {fuse:1}
+40
