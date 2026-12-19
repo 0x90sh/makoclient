@@ -275,7 +275,7 @@ impl std::fmt::Debug for PModel {
     }
 }
 
-const fn model(
+pub(super) const fn model(
     name: &'static str,
     scale: f32,
     parts: &'static [PPart],
@@ -293,7 +293,7 @@ const fn model(
 }
 
 impl PModel {
-    const fn with_baby(mut self, baby: Baby) -> Self {
+    pub(super) const fn with_baby(mut self, baby: Baby) -> Self {
         self.baby = baby;
         self
     }
@@ -439,7 +439,7 @@ fn add_axis(a: &mut Vec3, axis: u8, v: f32) {
     }
 }
 
-const LEG_SWING: f32 = 1.4;
+pub(super) const LEG_SWING: f32 = 1.4;
 
 macro_rules! tex {
     ($p:literal) => {
@@ -467,11 +467,11 @@ pub const DYE_COLOURS: [[f32; 3]; 16] = [
     [0.114, 0.114, 0.129],
 ];
 
-fn dye(index: i8) -> [f32; 3] {
+pub(super) fn dye(index: i8) -> [f32; 3] {
     DYE_COLOURS[usize::try_from(index).unwrap_or(0).min(15)]
 }
 
-const NO_CUBES: [Cube; 0] = [];
+pub(super) const NO_CUBES: [Cube; 0] = [];
 
 fn none(_: &Look, _: &mut Layers) {}
 
@@ -1073,6 +1073,7 @@ pub fn passive_model(name: &str) -> Option<&'static PModel> {
     let short = name.strip_prefix("minecraft:").unwrap_or(name);
     PASSIVE_MODELS
         .iter()
+        .chain(super::passive_more::MORE_MODELS.iter())
         .find(|m| m.name.strip_prefix("minecraft:") == Some(short))
 }
 
