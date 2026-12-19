@@ -4447,11 +4447,7 @@ impl Game {
                         _ => "Unknown",
                     }
                     .to_string(),
-                    name: if info.driver.is_empty() {
-                        info.name.clone()
-                    } else {
-                        format!("{} ({})", info.name, info.driver)
-                    },
+                    name: info.name.clone(),
                     api: format!("{:?} {}", info.backend, info.driver_info),
                 }
             }),

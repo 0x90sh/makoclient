@@ -415,10 +415,11 @@ fn draw_axes(ui: &mut Ui, snapshot: &Snapshot) {
     let (width, height) = ui.size();
     let px = 1.0 / snapshot.gui_scale.max(1.0);
     let (cx, cy) = ((width / 2.0).round(), (height / 2.0).round());
+    // Drawn Z first, then Y, then X: an axis pointing at the camera hides under the others.
     let axes = [
-        ([1.0, 0.0, 0.0], 0xff0000),
-        ([0.0, 1.0, 0.0], 0x00ff00),
         ([0.0, 0.0, 1.0], 0x8080ff),
+        ([0.0, 1.0, 0.0], 0x00ff00),
+        ([1.0, 0.0, 0.0], 0xff0000),
     ];
     for pass in [0, 1] {
         for (axis, color) in axes {
