@@ -7,7 +7,7 @@
   "yaw": 0.0,
   "pitch": 0.0
  },
- "settle": 30,
+ "settle": 2,
  "blocks": [
   {
    "from": [
@@ -203,5 +203,6 @@
    "slot": 0,
    "item": "minecraft:carrot_on_a_stick"
   }
- ]
+ ],
+ "free_start": true
 }
