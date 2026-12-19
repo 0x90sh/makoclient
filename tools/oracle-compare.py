@@ -590,6 +590,7 @@ FOCUS.update({
     "fb11_furnace_open-fb11_furnace_open": ["furnace book", "furnace book grid", "furnace panel", "chest baseline"],
     "fb12_blast_open-fb12_blast_open": ["furnace book", "furnace book grid", "furnace panel", "chest baseline"],
     "fb13_smoker_open-fb13_smoker_open": ["furnace book", "furnace book grid", "furnace panel", "chest baseline"],
+    "fb14_furnace_place-fb14_furnace_place": ["furnace book", "furnace book grid", "furnace panel", "chest baseline"],
     "map_tooltip_unlocked-tip": ["chest panel", "map tooltip", "chest baseline"],
     "map_tooltip_unlocked_scale2-tip": ["chest panel", "map tooltip", "chest baseline"],
     "sm10_netherite_chest-sm10_netherite_chest": ["smithing stand", "furnace panel", "chest baseline"],
