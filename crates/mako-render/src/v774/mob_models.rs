@@ -24,15 +24,38 @@ pub enum Baby {
 pub enum PartAnim {
     Static,
     Look,
-    Limb { phase: f32, gain: f32, clamp: f32 },
-    Arm { phase: f32 },
-    RaisedArm { side: f32 },
-    SpiderLeg { index: u8 },
-    Wing { side: f32 },
-    GolemLeg { side: f32 },
-    GolemArm { side: f32 },
+    Limb {
+        phase: f32,
+        gain: f32,
+        clamp: f32,
+    },
+    Arm {
+        phase: f32,
+    },
+    RaisedArm {
+        side: f32,
+    },
+    /// Raised like a zombie's with empty hands; with an item in either hand (a skeleton's bow)
+    /// the arms hang and swing like a walker's, the held one lifted a little.
+    SkeletonArm {
+        side: f32,
+    },
+    SpiderLeg {
+        index: u8,
+    },
+    Wing {
+        side: f32,
+    },
+    GolemLeg {
+        side: f32,
+    },
+    GolemArm {
+        side: f32,
+    },
     Tail,
-    Stand { slot: u8 },
+    Stand {
+        slot: u8,
+    },
     Hostile(HostileAnim),
 }
 
@@ -120,6 +143,23 @@ impl MobPart {
     }
 }
 
+/// How a glowing layer's opacity behaves over time.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GlowKind {
+    /// Always fully drawn (the texture's own alpha shapes it).
+    Steady,
+    /// One of the two pulsating spot layers (0 or 1).
+    Spots(u8),
+    /// The beating heart.
+    Heart,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Glow {
+    pub texture: &'static str,
+    pub kind: GlowKind,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct MobModel {
     pub name: &'static str,
@@ -128,6 +168,9 @@ pub struct MobModel {
     pub overlay_texture: Option<&'static str>,
     /// The glowing eyes texture, drawn over the whole model at full brightness.
     pub eyes_texture: Option<&'static str>,
+    /// More full brightness layers over the base quads (the warden's glowing ribs, spots and
+    /// heart), each in its own texture cell after the eyes.
+    pub glow: &'static [Glow],
     pub scale: f32,
     pub baby: Baby,
     pub parts: &'static [MobPart],
@@ -146,6 +189,7 @@ const fn model(
         tex_size,
         overlay_texture: None,
         eyes_texture: None,
+        glow: &[],
         scale,
         baby: Baby::None,
         parts,
@@ -167,7 +211,31 @@ impl MobModel {
         self.eyes_texture = Some(texture);
         self
     }
+
+    const fn with_glow(mut self, glow: &'static [Glow]) -> Self {
+        self.glow = glow;
+        self
+    }
 }
+
+const WARDEN_GLOW: [Glow; 4] = [
+    Glow {
+        texture: "assets/minecraft/textures/entity/warden/warden_bioluminescent_layer.png",
+        kind: GlowKind::Steady,
+    },
+    Glow {
+        texture: "assets/minecraft/textures/entity/warden/warden_pulsating_spots_1.png",
+        kind: GlowKind::Spots(0),
+    },
+    Glow {
+        texture: "assets/minecraft/textures/entity/warden/warden_pulsating_spots_2.png",
+        kind: GlowKind::Spots(1),
+    },
+    Glow {
+        texture: "assets/minecraft/textures/entity/warden/warden_heart.png",
+        kind: GlowKind::Heart,
+    },
+];
 
 const BIPED_HEAD: u8 = 0;
 
@@ -196,8 +264,8 @@ const SKELETON_LEG_L: [Cube; 1] = [c([0.0, 16.0], [-1.0, 0.0, -1.0], [2.0, 12.0,
 static SKELETON_PARTS: [MobPart; 6] = [
     part("head", &ZOMBIE_HEAD, [0.0, 0.0, 0.0]).look(),
     part("body", &[ZOMBIE_BODY], [0.0, 0.0, 0.0]),
-    part("right_arm", &SKELETON_ARM, [-5.0, 2.0, 0.0]).anim(PartAnim::RaisedArm { side: 1.0 }),
-    part("left_arm", &SKELETON_ARM_L, [5.0, 2.0, 0.0]).anim(PartAnim::RaisedArm { side: -1.0 }),
+    part("right_arm", &SKELETON_ARM, [-5.0, 2.0, 0.0]).anim(PartAnim::SkeletonArm { side: 1.0 }),
+    part("left_arm", &SKELETON_ARM_L, [5.0, 2.0, 0.0]).anim(PartAnim::SkeletonArm { side: -1.0 }),
     part("right_leg", &SKELETON_LEG, [-2.0, 12.0, 0.0]).limb(0.0, LEG_SWING),
     part("left_leg", &SKELETON_LEG_L, [2.0, 12.0, 0.0]).limb(PI, LEG_SWING),
 ];
@@ -224,8 +292,8 @@ const STRAY_LEG_L_OUT: [Cube; 1] = [SKELETON_LEG_L[0].grow(OUTER)];
 static STRAY_PARTS: [MobPart; 12] = [
     part("head", &ZOMBIE_HEAD, [0.0, 0.0, 0.0]).look(),
     part("body", &[ZOMBIE_BODY], [0.0, 0.0, 0.0]),
-    part("right_arm", &SKELETON_ARM, [-5.0, 2.0, 0.0]).anim(PartAnim::RaisedArm { side: 1.0 }),
-    part("left_arm", &SKELETON_ARM_L, [5.0, 2.0, 0.0]).anim(PartAnim::RaisedArm { side: -1.0 }),
+    part("right_arm", &SKELETON_ARM, [-5.0, 2.0, 0.0]).anim(PartAnim::SkeletonArm { side: 1.0 }),
+    part("left_arm", &SKELETON_ARM_L, [5.0, 2.0, 0.0]).anim(PartAnim::SkeletonArm { side: -1.0 }),
     part("right_leg", &SKELETON_LEG, [-2.0, 12.0, 0.0]).limb(0.0, LEG_SWING),
     part("left_leg", &SKELETON_LEG_L, [2.0, 12.0, 0.0]).limb(PI, LEG_SWING),
     part("head_layer", &STRAY_HEAD_OUT, [0.0, 0.0, 0.0])
@@ -681,6 +749,7 @@ pub const MOB_MODELS: [MobModel; 49] = [
         tex_size: [64, 32],
         overlay_texture: Some("assets/minecraft/textures/entity/sheep/sheep_wool.png"),
         eyes_texture: None,
+        glow: &[],
         scale: 1.0,
         baby: Baby::Quad,
         parts: &SHEEP_PARTS,
@@ -955,7 +1024,8 @@ pub const MOB_MODELS: [MobModel; 49] = [
         [128, 128],
         1.0,
         &WARDEN_PARTS,
-    ),
+    )
+    .with_glow(&WARDEN_GLOW),
     model(
         "minecraft:breeze",
         "assets/minecraft/textures/entity/breeze/breeze.png",
@@ -1248,6 +1318,23 @@ fn animate(joints: &mut [Joint], parts: &[MobPart], pose: &MobPose) {
             }
             PartAnim::RaisedArm { side } => {
                 if side > 0.0 {
+                    *a = Vec3::new(raise + bob, -(0.1 - f * 0.6), sway);
+                } else {
+                    *a = Vec3::new(raise - bob, 0.1 - f * 0.6, -sway);
+                }
+            }
+            PartAnim::SkeletonArm { side } => {
+                if pose.holding[0] || pose.holding[1] {
+                    let (phase, held) = if side > 0.0 {
+                        (PI, pose.holding[0])
+                    } else {
+                        (0.0, pose.holding[1])
+                    };
+                    a.x = (stride + phase).cos() * amount;
+                    if held {
+                        a.x = a.x * 0.5 - PI / 10.0;
+                    }
+                } else if side > 0.0 {
                     *a = Vec3::new(raise + bob, -(0.1 - f * 0.6), sway);
                 } else {
                     *a = Vec3::new(raise - bob, 0.1 - f * 0.6, -sway);
@@ -1700,7 +1787,11 @@ const ZV_ARM_L_LAYER: [Cube; 1] = [c([44.0, 22.0], [-1.0, -2.0, -2.0], [4.0, 12.
     .grow(0.1)
     .flip()];
 
-static ZOMBIE_VILLAGER_PARTS: [MobPart; 11] = [
+const ZV_HEAD_LAYER: [Cube; 1] = [c([0.0, 0.0], [-4.0, -10.0, -4.0], [8.0, 10.0, 8.0]).grow(0.01)];
+const ZV_HAT_LAYER: [Cube; 1] = [c([32.0, 0.0], [-4.0, -10.0, -4.0], [8.0, 10.0, 8.0]).grow(0.51)];
+const ZV_BRIM_LAYER: [Cube; 1] = [c([30.0, 47.0], [-8.0, -8.0, -6.0], [16.0, 16.0, 1.0])];
+
+static ZOMBIE_VILLAGER_PARTS: [MobPart; 14] = [
     part("head", &VILLAGER_HEAD, [0.0, 0.0, 0.0]).look(),
     part("nose", &VILLAGER_NOSE, [0.0, -2.0, 0.0]).of(BIPED_HEAD),
     part("body", &[VILLAGER_BODY[0]], [0.0, 0.0, 0.0]),
@@ -1719,6 +1810,16 @@ static ZOMBIE_VILLAGER_PARTS: [MobPart; 11] = [
         .over(),
     part("left_arm_layer", &ZV_ARM_L_LAYER, [0.0, 0.0, 0.0])
         .of(4)
+        .over(),
+    part("head_layer", &ZV_HEAD_LAYER, [0.0, 0.0, 0.0])
+        .of(BIPED_HEAD)
+        .over(),
+    part("hat_layer", &ZV_HAT_LAYER, [0.0, 0.0, 0.0])
+        .of(BIPED_HEAD)
+        .over(),
+    part("brim_layer", &ZV_BRIM_LAYER, [0.0, 0.0, 0.0])
+        .rot(-std::f32::consts::FRAC_PI_2, 0.0, 0.0)
+        .of(BIPED_HEAD)
         .over(),
 ];
 
@@ -2026,8 +2127,8 @@ const BOGGED_MUSHROOM_BROWN: [Cube; 2] = [
 static BOGGED_PARTS: [MobPart; 14] = [
     part("head", &ZOMBIE_HEAD, [0.0, 0.0, 0.0]).look(),
     part("body", &[ZOMBIE_BODY], [0.0, 0.0, 0.0]),
-    part("right_arm", &SKELETON_ARM, [-5.0, 2.0, 0.0]).anim(PartAnim::RaisedArm { side: 1.0 }),
-    part("left_arm", &SKELETON_ARM_L, [5.0, 2.0, 0.0]).anim(PartAnim::RaisedArm { side: -1.0 }),
+    part("right_arm", &SKELETON_ARM, [-5.0, 2.0, 0.0]).anim(PartAnim::SkeletonArm { side: 1.0 }),
+    part("left_arm", &SKELETON_ARM_L, [5.0, 2.0, 0.0]).anim(PartAnim::SkeletonArm { side: -1.0 }),
     part("right_leg", &SKELETON_LEG, [-2.0, 12.0, 0.0]).limb(0.0, LEG_SWING),
     part("left_leg", &SKELETON_LEG_L, [2.0, 12.0, 0.0]).limb(PI, LEG_SWING),
     part("head_layer", &STRAY_HEAD_OUT, [0.0, 0.0, 0.0])

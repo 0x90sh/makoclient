@@ -1,0 +1,53 @@
+{
+ "name": "zv_layers_a",
+ "harness_gamma": 0.5,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 10.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -12,
+    3,
+    -6
+   ],
+   "to": [
+    12,
+    3,
+    20
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 5,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:zombie_villager -5.5 4 6.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],VillagerData:{type:\"minecraft:plains\",profession:\"minecraft:none\",level:0},active_effects:[{id:\"minecraft:fire_resistance\",amplifier:0b,duration:999999,show_particles:0b}]}",
+    "summon minecraft:zombie_villager -2.5 4 6.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],VillagerData:{type:\"minecraft:desert\",profession:\"minecraft:librarian\",level:3},active_effects:[{id:\"minecraft:fire_resistance\",amplifier:0b,duration:999999,show_particles:0b}]}",
+    "summon minecraft:zombie_villager 0.5 4 6.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],VillagerData:{type:\"minecraft:snow\",profession:\"minecraft:farmer\",level:1},active_effects:[{id:\"minecraft:fire_resistance\",amplifier:0b,duration:999999,show_particles:0b}]}",
+    "summon minecraft:zombie_villager 3.5 4 6.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],VillagerData:{type:\"minecraft:savanna\",profession:\"minecraft:armorer\",level:5},active_effects:[{id:\"minecraft:fire_resistance\",amplifier:0b,duration:999999,show_particles:0b}]}",
+    "summon minecraft:zombie_villager 6.5 4 6.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],VillagerData:{type:\"minecraft:jungle\",profession:\"minecraft:cleric\",level:2},active_effects:[{id:\"minecraft:fire_resistance\",amplifier:0b,duration:999999,show_particles:0b}]}"
+   ]
+  }
+ ],
+ "cleanup": [
+  "tp @e[type=!minecraft:player] 0 -60 0"
+ ],
+ "steps": [
+  {
+   "ticks": 12,
+   "keys": ""
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "screenshot": "t00"
+  }
+ ]
+}
