@@ -95,6 +95,13 @@ const HEART_PERIOD: f32 = 40.0;
 const HEART_FADE: f32 = 10.0;
 
 /// The opacity of a pulsing glow layer `age` ticks into the entity's life.
+/// Shot harness (scenario key `harness_tick_clock`): entity animation advances by the harness
+/// ticks given in `SHOT_TICK_SECONDS`, not by the wall clock.
+pub static SHOT_TICK_CLOCK: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+/// Seconds of harness ticks since the last entity pass, as `f32` bits.
+pub static SHOT_TICK_SECONDS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
 /// Shot harness switch (scenario key `harness_spot_force`): 0 or 1 draws only that pulsating
 /// spots layer at full strength, 255 leaves the timed pulse alone.
 pub static SPOT_FORCE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(255);
@@ -1236,7 +1243,18 @@ impl EntitiesV774Client {
                 world.registries.entity_type_name(entity.kind).unwrap_or(""),
             )
         });
-        self.motions.advance(scene.dt, &world.entities);
+        let dt = if SHOT_TICK_CLOCK.load(std::sync::atomic::Ordering::Relaxed) {
+            f32::from_bits(SHOT_TICK_SECONDS.swap(0, std::sync::atomic::Ordering::Relaxed))
+        } else {
+            scene.dt
+        };
+        // At most eight ticks at a time: the motions drop what is beyond ten.
+        let mut left = dt;
+        while left > 0.4 {
+            self.motions.advance(0.4, &world.entities);
+            left -= 0.4;
+        }
+        self.motions.advance(left, &world.entities);
         self.passive.collect_riders(world);
         if self.own.active {
             self.draw_own(scene, mesh);

@@ -263,6 +263,7 @@ pub struct Game {
     game_ticks: f64,
     /// The shot harness pins the game time to the real client's.
     shot_game_time: Option<f64>,
+    shot_last_tick: u32,
     /// Game ticks since the window opened, which the fire overlay animates by.
     fire_clock: f32,
     weather: Weather,
@@ -479,6 +480,7 @@ impl Game {
             particle_clock: 0.0,
             game_ticks: 0.0,
             shot_game_time: None,
+            shot_last_tick: 0,
             fire_clock: 0.0,
             weather: Weather::default(),
             server_hud: ServerHud::default(),
@@ -3911,6 +3913,17 @@ impl Game {
             },
         );
         self.server_hud.tab_held = frame.tab;
+        if entities::SHOT_TICK_CLOCK.load(std::sync::atomic::Ordering::Relaxed) {
+            let behind = frame.tick.saturating_sub(self.shot_last_tick);
+            self.shot_last_tick = frame.tick;
+            let pending = f32::from_bits(
+                entities::SHOT_TICK_SECONDS.load(std::sync::atomic::Ordering::Relaxed),
+            );
+            entities::SHOT_TICK_SECONDS.store(
+                (pending + behind as f32 * 0.05).to_bits(),
+                std::sync::atomic::Ordering::Relaxed,
+            );
+        }
         self.shot_jump = frame.jump_scale;
         self.shot_game_time = frame.game_time;
         self.lids.force_openness(frame.lid_openness);

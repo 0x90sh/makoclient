@@ -1254,6 +1254,8 @@ pub struct MobQuad {
 
 /// Shot harness: pins the vex wing angle (radians from the body) so frames can be matched
 /// against real ones; NaN (the default) leaves the flap on.
+pub static VEX_WING_YAW_PIN: std::sync::atomic::AtomicU32 =
+    std::sync::atomic::AtomicU32::new(0x7fc0_0000);
 pub static VEX_WING_PIN: std::sync::atomic::AtomicU32 =
     std::sync::atomic::AtomicU32::new(0x7fc0_0000);
 /// Vex wing flap, measured on 24 real frames one tick apart: period 7.85 ticks.
@@ -1384,6 +1386,11 @@ fn animate(joints: &mut [Joint], parts: &[MobPart], pose: &MobPose) {
                     pin
                 };
                 a.z = side * angle;
+                let yaw =
+                    f32::from_bits(VEX_WING_YAW_PIN.load(std::sync::atomic::Ordering::Relaxed));
+                if !yaw.is_nan() {
+                    a.y = -side * yaw;
+                }
             }
             PartAnim::Wing { side } => {
                 a.z = side * flap;
