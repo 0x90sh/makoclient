@@ -777,7 +777,9 @@ impl Default for ChatLook {
 impl ChatLook {
     pub fn from_options(options: &GameOptions) -> Self {
         use crate::v774_settings::Setting;
-        let line_height = LINE * (1.0 + options.modern.get(Setting::ChatLineSpacing));
+        // A whole number of GUI pixels: at spacing 50 % the real rows are 13 apart, not 13.5
+        // (oracle `47_chat_look`, rows 26 px apart at GUI scale 2).
+        let line_height = (LINE * (1.0 + options.modern.get(Setting::ChatLineSpacing))).floor();
         let lines =
             |fraction: f32| ((fraction * 160.0 + 20.0) / line_height).floor().max(1.0) as usize;
         Self {
@@ -1297,8 +1299,8 @@ impl ChatOverlay {
             );
             let alpha = fade * look.text_alpha;
             // Real frames (oracle `chat_default`, `chat_look`): the glyphs sit 1 GUI pixel below the row
-            // top at 9 px rows and 4 at 13.5 px rows, which is `5/9 * row height - 4` rounded up.
-            let y = y + (look.line_height * 5.0 / 9.0 - 4.0).ceil();
+            // top at 9 px rows and 3 at 13 px rows, which is `5/9 * row height - 4` rounded down.
+            let y = y + (look.line_height * 5.0 / 9.0 - 4.0).floor();
             let row_top = bottom - (row + 1) as f32 * look.line_height;
             let on_row = open
                 && self.prompt.is_none()

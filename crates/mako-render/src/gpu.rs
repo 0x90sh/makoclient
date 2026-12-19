@@ -2322,6 +2322,25 @@ impl Renderer {
         {
             scaled.draw(&mut encoder, scene_view);
         }
+        // The HUD under a menu is part of what the full screen blur blurs.
+        let hud_under_blur =
+            full_blur && blur.is_some() && !gui_layer && self.ui_renderer.has_blur_split();
+        if hud_under_blur {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("hud under blur"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: scene_view,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Load,
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                ..Default::default()
+            });
+            self.ui_renderer.draw_under_blur(&mut pass);
+        }
         let post = motion.is_some() || self.panorama_active || blur.is_some() || scaled.is_some();
         if let (Some(motion), Some(weight)) = (&mut self.motion_blur, motion) {
             motion.draw(&mut encoder, &self.queue, view, weight);
@@ -2363,6 +2382,8 @@ impl Renderer {
             });
             if gui_layer {
                 self.ui_renderer.draw_before_models(&mut pass);
+            } else if hud_under_blur {
+                self.ui_renderer.draw_over_blur(&mut pass);
             } else {
                 self.ui_renderer.draw(&mut pass);
             }

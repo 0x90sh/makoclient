@@ -306,6 +306,8 @@ pub struct ConfiguredSession {
     pub feature_flags: Vec<String>,
     pub server_brand: Option<String>,
     pub server_known_packs: Vec<KnownPack>,
+    /// Server Links the server sent in configuration state; play state starts with them.
+    pub server_links: Option<screens_cb::ServerLinks>,
     chat_keys: Option<ChatKeys>,
     io: SessionIo,
 }
@@ -363,6 +365,7 @@ impl ConfiguredSession {
             positioned: false,
             caller_replies: false,
             loaded: false,
+            links_due: None,
             chat: SharedChat::new(ChatState {
                 signer,
                 last_seen: LastSeenTracker::new(),
@@ -547,6 +550,8 @@ pub struct PlaySession {
     session: ConfiguredSession,
     positioned: bool,
     loaded: bool,
+    /// Configuration-state links, handed to the game right after the Joined event.
+    links_due: Option<screens_cb::ServerLinks>,
     /// The caller answers Ping and Confirm Teleportation itself, in step with the packets it
     /// sends from its game loop, like the vanilla client does on its main thread.
     caller_replies: bool,
@@ -644,10 +649,14 @@ impl PlaySession {
     }
 
     pub fn next_event(&mut self, options: &ConnectOptions) -> Result<PlayEvent> {
+        if let Some(links) = self.links_due.take() {
+            return Ok(PlayEvent::ServerLinks(Box::new(links)));
+        }
         let io = &mut self.session.io;
         let payload = io.codec.read_frame(&mut io.reader)?;
         Ok(match play_cb::decode(&payload)? {
             PlayPacket::Login(login) => {
+                self.links_due = self.session.server_links.take();
                 let mut chat = self.chat.lock();
                 chat.last_seen.reset();
                 chat.signatures.clear();
@@ -694,7 +703,9 @@ impl PlaySession {
                         chunks_per_tick: CHUNKS_PER_TICK,
                     },
                 )?;
-                if self.positioned && !self.loaded {
+                // A caller that answers for itself sends Player Loaded when its loading screen
+                // closes (the real client does that after every Join Game and Respawn).
+                if self.positioned && !self.loaded && !self.caller_replies {
                     status::send(&mut io.writer, &io.codec, &play_sb::PlayerLoaded)?;
                     self.loaded = true;
                 }
@@ -926,6 +937,7 @@ pub fn connect(
         feature_flags: Vec::new(),
         server_brand: None,
         server_known_packs: Vec::new(),
+        server_links: None,
         chat_keys: options.chat_keys.clone(),
         io: SessionIo {
             reader,
@@ -1089,6 +1101,7 @@ fn configuration_loop(session: &mut ConfiguredSession, options: &ConnectOptions)
                     session.server_brand = read_string(&mut data, MAX_BRAND_CHARS).ok();
                 }
             }
+            ConfigPacket::ServerLinks(links) => session.server_links = Some(*links),
             ConfigPacket::KnownPacks(k) => {
                 session.server_known_packs = k.packs;
                 status::send(
@@ -1576,6 +1589,112 @@ mod tests {
             let _ = std::io::Read::read_to_end(&mut s.reader, &mut sink);
         });
         (port, handle)
+    }
+
+    /// The payloads and links of the "channels" and "links_config" scenarios in
+    /// `scenarios/1.21.11-server-play`: the real client sent nothing for any of them (trace
+    /// `traces/1.21.11-server-play`), and here the session sends nothing either (the next frame
+    /// it writes is the answer to the keep alive that follows). Links sent in configuration
+    /// state reach the game as a Server Links event right after the join.
+    #[test]
+    fn payloads_are_not_answered_and_configuration_links_arrive_after_the_join() {
+        use super::super::play::clientbound as pcb;
+        use super::super::play::serverbound as psb;
+        use super::super::screens::clientbound::{ServerLink, ServerLinkLabel, ServerLinks};
+
+        let payloads: [(&str, Vec<u8>); 4] = [
+            ("minecraft:register", b"mako:test\0fixture:other".to_vec()),
+            ("minecraft:unregister", b"mako:test".to_vec()),
+            ("minecraft:brand", [&[7u8][..], b"fixture"].concat()),
+            ("fixture:unknown", vec![1, 2, 3]),
+        ];
+        let links = ServerLinks {
+            links: vec![
+                ServerLink {
+                    label: ServerLinkLabel::Known(0),
+                    url: "https://example.com/bug-report".into(),
+                },
+                ServerLink {
+                    label: ServerLinkLabel::Custom(Nbt::String("Our Discord".into())),
+                    url: "https://example.com/discord".into(),
+                },
+            ],
+        };
+        let (port, server) = after_login({
+            let payloads = payloads.clone();
+            let links = links.clone();
+            move |s| {
+                for (channel, data) in &payloads {
+                    s.send(&cb::PluginMessage {
+                        channel: (*channel).into(),
+                        data: data.clone(),
+                    });
+                }
+                let mut wire =
+                    vec![super::super::screens::clientbound::CONFIG_SERVER_LINKS_ID as u8];
+                links.write(&mut wire).unwrap();
+                s.codec.write_frame(&mut s.stream, &wire).unwrap();
+                // A body that does not parse is ignored, it never ends the connection.
+                s.codec
+                    .write_frame(
+                        &mut s.stream,
+                        &[
+                            super::super::screens::clientbound::CONFIG_SERVER_LINKS_ID as u8,
+                            9,
+                        ],
+                    )
+                    .unwrap();
+                s.send(&cb::RegistryData {
+                    registry: dimension_registry(),
+                });
+                // Finish reads the client's acknowledgement: nothing else was written before it.
+                s.finish();
+                s.send(&super::super::play::tests::login());
+                for (channel, data) in &payloads {
+                    s.send(&pcb::PluginMessage {
+                        channel: (*channel).into(),
+                        data: data.clone(),
+                    });
+                }
+                s.send(&pcb::KeepAlive { id: 5 });
+                assert_eq!(psb::KeepAlive::decode(&s.read()).unwrap().id, 5);
+                s.send(&pcb::Disconnect {
+                    reason: Nbt::String("done".into()),
+                });
+            }
+        });
+        let options = ConnectOptions::default();
+        let configured = connect_local(port).unwrap();
+        assert_eq!(configured.server_brand.as_deref(), Some("fixture"));
+        assert_eq!(configured.server_links.as_ref(), Some(&links));
+        let mut play = configured.play().unwrap();
+        let mut events = Vec::new();
+        let err = loop {
+            match play.next_event(&options) {
+                Ok(event) => events.push(event),
+                Err(e) => break e,
+            }
+        };
+        assert!(matches!(err, Error::Kicked(ref m) if m == "done"));
+        assert!(matches!(events[0], PlayEvent::Joined(_)));
+        assert_eq!(events[1], PlayEvent::ServerLinks(Box::new(links)));
+        let channels: Vec<&str> = events
+            .iter()
+            .filter_map(|e| match e {
+                PlayEvent::PluginMessage(m) => Some(m.channel.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            channels,
+            [
+                "minecraft:register",
+                "minecraft:unregister",
+                "minecraft:brand",
+                "fixture:unknown"
+            ]
+        );
+        server.join().unwrap();
     }
 
     #[test]

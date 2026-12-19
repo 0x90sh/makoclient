@@ -731,6 +731,43 @@ fn load_language(
     }
 }
 
+/// The General statistics of an Award Statistics packet: the entries of the `minecraft:custom`
+/// type, named from the registries report. Anything the report cannot name is left out.
+fn general_statistics(
+    packet: &mako_protocol::v774::hud::clientbound::Statistics,
+) -> Vec<crate::v774_pause::StatRow> {
+    const REGISTRIES: [&str; 2] = ["minecraft:stat_type", "minecraft:custom_stat"];
+    let Some(path) = mako_assets::MinecraftDir::locate()
+        .ok()
+        .and_then(|dir| dir.registries_report_path(VERSION_ID))
+    else {
+        log::warn!("no registries report: the statistics stay unnamed");
+        return Vec::new();
+    };
+    let names = match mako_world_v774::ReportNames::from_file(&path, &REGISTRIES) {
+        Ok(names) => names,
+        Err(error) => {
+            log::warn!("cannot read the statistic names: {error}");
+            return Vec::new();
+        }
+    };
+    let [types, custom] = names.as_slice() else {
+        return Vec::new();
+    };
+    packet
+        .entries
+        .iter()
+        .filter(|entry| types.name(entry.category_id) == Some("minecraft:custom"))
+        .filter_map(|entry| {
+            let name = custom.name(entry.statistic_id)?;
+            Some(crate::v774_pause::StatRow {
+                name: name.strip_prefix("minecraft:").unwrap_or(name).to_string(),
+                value: entry.value,
+            })
+        })
+        .collect()
+}
+
 /// The entity type names in id order from the game's registries report: a vanilla server does
 /// not send the entity type registry.
 pub fn report_entity_types() -> Vec<String> {
@@ -1433,6 +1470,7 @@ impl Game {
                 self.local
                     .join(login.entity_id, login.spawn.game_mode, login.hardcore);
                 self.loading.begin(Instant::now(), LoadingBackdrop::Plain);
+                self.local.begin_loading();
                 self.dimension_name = login.spawn.dimension.clone();
                 self.flat_world = login.spawn.flat;
                 #[cfg(feature = "dev")]
@@ -1543,6 +1581,7 @@ impl Game {
                     &respawn.spawn.dimension,
                 );
                 self.loading.begin(Instant::now(), backdrop);
+                self.local.begin_loading();
                 self.dimension_name = respawn.spawn.dimension.clone();
             }
             PlayEvent::Chat {
@@ -1800,6 +1839,14 @@ impl Game {
                 if self.server_screens.close_dialog_only() {
                     self.set_grab(true);
                 }
+            }
+            PlayEvent::Statistics(packet) => {
+                let rows = general_statistics(&packet);
+                self.pause.set_statistics(&rows);
+            }
+            PlayEvent::ChangeDifficulty(packet) => {
+                self.pause
+                    .set_difficulty(u8::try_from(packet.difficulty).unwrap_or(2));
             }
             PlayEvent::ServerLinks(links) => {
                 self.server_screens.set_links(&links, self.chat.lang());
@@ -2192,11 +2239,15 @@ impl Game {
         let held = false;
         let ready = !held && self.local.is_positioned() && {
             let at = self.local.position();
-            self.world
-                .column((at[0].floor() as i32) >> 4, (at[2].floor() as i32) >> 4)
-                .is_some()
+            let (cx, cz) = ((at[0].floor() as i32) >> 4, (at[2].floor() as i32) >> 4);
+            // The real screen stayed 6 to 14 ticks after the chunks arrived (the oracle's
+            // renderer): here it waits for the column under the player and its meshes.
+            self.world.column(cx, cz).is_some()
+                && (self.gfx.is_none() || !self.dirty.has_column(cx, cz))
         };
         if let Some(open) = self.loading.update(now, ready) {
+            // Player Loaded goes out ahead of this tick's movement, as in the real client.
+            self.local.finish_loading(&mut self.outgoing);
             log::info!(
                 "loading screen closed after {} ms ({})",
                 open.as_millis(),
@@ -2879,7 +2930,8 @@ impl Game {
             if self.screenshot_pending {
                 gfx.renderer.request_screenshot();
             }
-            gfx.renderer.set_background_blur(self.pause.wants_blur());
+            gfx.renderer
+                .set_background_blur(self.pause.wants_blur() || self.server_screens.wants_blur());
             gfx.renderer
                 .set_background_look(mako_render::BlurLook::MENU);
             let stats_phase = self.stats_live.then(|| lap.lap());
@@ -3434,6 +3486,24 @@ impl Game {
             if self.creative.is_some() {
                 self.creative_click(MouseButton::Left, true);
                 self.creative_click(MouseButton::Left, false);
+            } else if self.server_screens.is_open() {
+                let (size, cursor) = self.gui_geometry();
+                let out = self.server_screens.press(
+                    MouseButton::Left,
+                    cursor,
+                    size,
+                    self.chat.lang(),
+                    Instant::now(),
+                );
+                self.screens_outcome(out);
+                self.server_screens.release();
+            } else if self.pause.is_open() {
+                let (size, cursor) = self.gui_geometry();
+                let action = self
+                    .pause
+                    .press(MouseButton::Left, cursor, size, &mut self.options);
+                self.pause_action(action, event_loop);
+                self.pause.release();
             }
             // The oracle's clicks never move its mouse, which stays in the middle.
             let (width, height) = crate::v774_shots::WINDOW;
@@ -3896,6 +3966,19 @@ impl Game {
                     .open_links(self.chat.lang(), Instant::now());
                 self.screen_opened();
             }
+            PauseAction::Statistics => {
+                self.outgoing.push(Outgoing::Command(
+                    mako_protocol::v774::play::serverbound::ClientCommand {
+                        action:
+                            mako_protocol::v774::play::serverbound::CLIENT_COMMAND_REQUEST_STATS,
+                    },
+                ));
+            }
+            PauseAction::OpenUrl(url) => {
+                if let Err(error) = crate::links::open(url) {
+                    log::warn!("cannot open {url}: {error}");
+                }
+            }
             PauseAction::Quit if self.singleplayer && !self.shell => self.leave_world(),
             PauseAction::Quit => self.finish(event_loop, Exit::Menu(None)),
             PauseAction::Options { save } => self.apply_options(save),
@@ -4131,6 +4214,9 @@ impl ApplicationHandler for Game {
                         screen.scroll(cursor, size, notches);
                     }
                 } else if self.consent.is_some() {
+                } else if self.server_screens.wants_blur() {
+                    let (size, _) = self.gui_geometry();
+                    self.server_screens.scroll(notches, size);
                 } else if self.pause.is_open() {
                     let (size, _) = self.gui_geometry();
                     self.pause.scroll(notches, size);

@@ -180,6 +180,8 @@ final class Scenario {
 		String command;
 		/** The player right-clicks the nearest villager, which opens its trading screen. */
 		Boolean trade;
+		/** The player presses Respawn on the death screen (the real Perform Respawn client command). */
+		boolean respawn;
 	}
 
 	static final class FakePlayerSpec {

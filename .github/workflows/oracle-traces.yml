@@ -88,9 +88,11 @@ jobs:
             python3 -I tools/pack-fixture-server.py --scenarios "$PACK_SERVER" --zip crates/mako-difftest/fixtures/mako-test-pack.zip --out "$out/packserver.json" --port 25599 > "$out/server.log" 2>&1 &
             sleep 1
             cd tools/oracle-1211
+            shots=()
+            if [ "$SHOTS" = "true" ]; then shots+=("-PoracleShots=true"); fi
             xvfb-run -a -s "-screen 0 1280x720x24" timeout 1800 ./gradlew --no-daemon runClient \
               -PoracleScenarios="$root/crates/mako-difftest/scenarios/1.21.11-packserver" -PoracleOut="$out" \
-              -PoraclePackServer=127.0.0.1:25599 -PoraclePackScenarios="$root/$PACK_SERVER" 2>&1 | tee "$out/oracle.log" | tail -n 20 || true
+              -PoraclePackServer=127.0.0.1:25599 -PoraclePackScenarios="$root/$PACK_SERVER" "${shots[@]}" 2>&1 | tee "$out/oracle.log" | tail -n 20 || true
             cat "$out/server.log"
             grep -a "mako-oracle\]" "$out/oracle.log" | cut -c1-200
             [ -f "$out/packserver.json" ] || { echo "the server wrote no result"; exit 1; }
