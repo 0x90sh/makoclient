@@ -54,6 +54,7 @@ GROUPS = {
     },
 }
 WATER = {"fish"}
+BRAIN = {"goat", "armadillo", "sniffer", "frog", "allay"}
 VIEWS = (("front", 180), ("side", 90), ("back", 0))
 
 
@@ -68,6 +69,10 @@ def main():
                 events.append({"tick": tick, "commands": [
                     "tp @e[type=!minecraft:player] 0 -60 0",
                     f"summon minecraft:{typ} 0.5 {y} {z} {{{n + (',NoGravity:1b' if group in WATER else '')}}}"]})
+                if typ in BRAIN:
+                    # Brain mobs ignore the Rotation tag at spawn; turn them with a teleport after it.
+                    events.append({"tick": tick + 3, "commands": [
+                        f"tp @e[type=minecraft:{typ},x=0.5,y={y},z={z},distance=..2] 0.5 {y} {z} {rot} 0"]})
                 tick += wait
                 steps.append({"ticks": wait, "keys": "", "screenshot": f"{key}_{view}"})
         sc = {"name": f"p3_{group}", "start": {"x": 0.5, "y": 4.0, "z": 0.5, "yaw": 0.0, "pitch": 0.0 if group in WATER else 10.0},
