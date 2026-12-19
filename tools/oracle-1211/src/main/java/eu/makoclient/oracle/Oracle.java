@@ -1782,6 +1782,27 @@ public final class Oracle {
 		} else if (packet instanceof ServerboundSwingPacket) {
 			p.put("type", "swing");
 			p.put("hand", ((ServerboundSwingPacket) packet).getHand().name());
+		} else if (packet.getClass().getSimpleName().equals("ServerboundPlaceRecipePacket")) {
+			p.put("type", "place_recipe");
+			try {
+				p.put("wire", packetWire(packet));
+			} catch (RuntimeException e) {
+				p.put("wire_error", String.valueOf(e.getMessage()));
+			}
+		} else if (packet.getClass().getSimpleName().equals("ServerboundRecipeBookChangeSettingsPacket")) {
+			p.put("type", "recipe_settings");
+			try {
+				p.put("wire", packetWire(packet));
+			} catch (RuntimeException e) {
+				p.put("wire_error", String.valueOf(e.getMessage()));
+			}
+		} else if (packet.getClass().getSimpleName().equals("ServerboundRecipeBookSeenRecipePacket")) {
+			p.put("type", "recipe_seen");
+			try {
+				p.put("wire", packetWire(packet));
+			} catch (RuntimeException e) {
+				p.put("wire_error", String.valueOf(e.getMessage()));
+			}
 		} else if ((scenario.combat || scenario.allPackets) && packet.getClass().getName().contains(".Serverbound")) {
 			p.put("type", "other");
 			p.put("class", packet.getClass().getSimpleName());
@@ -2241,6 +2262,17 @@ public final class Oracle {
 		out.put("scenario", scenario.name);
 		out.put("version", "1.21.11");
 		out.put("ticks", trace);
+		if (!scenario.dumpResources.isEmpty()) {
+			Map<String, String> resources = new LinkedHashMap<>();
+			for (String path : scenario.dumpResources) {
+				try (java.io.InputStream in = Minecraft.class.getClassLoader().getResourceAsStream(path)) {
+					resources.put(path, in == null ? null : new String(in.readAllBytes(), StandardCharsets.UTF_8));
+				} catch (IOException e) {
+					resources.put(path, null);
+				}
+			}
+			out.put("resources", resources);
+		}
 		List<Map<String, Object>> traffic = Capture.drainTraffic();
 		if (scenario.receivedWire) {
 			out.put("traffic", traffic);

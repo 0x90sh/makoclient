@@ -104,6 +104,9 @@ final class Scenario {
 	Mount mount;
 	/** Server commands run when the scenario ends, to remove boss bars, scoreboards and the like. */
 	List<String> cleanup = new ArrayList<>();
+	/** Resource paths inside the game jar (recipes, tags) written into the trace as text, for server-side replays. */
+	@SerializedName("dump_resources")
+	List<String> dumpResources = new ArrayList<>();
 
 	static final class Start {
 		double x;
