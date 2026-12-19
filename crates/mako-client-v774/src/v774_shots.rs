@@ -2034,7 +2034,9 @@ impl Shots {
                                 id: id.clone(),
                                 parent: a["parent"].as_str().map(str::to_string),
                                 display: Some(display),
-                                requirements: vec![vec!["c".to_string()]],
+                                requirements: (0..a["criteria"].as_u64().unwrap_or(1).max(1))
+                                    .map(|i| vec![format!("c{i}")])
+                                    .collect(),
                                 sends_telemetry: false,
                             }]
                         },
@@ -2042,10 +2044,12 @@ impl Shots {
                         progress: if done {
                             vec![screens_cb::AdvancementProgress {
                                 id,
-                                criteria: vec![screens_cb::CriterionProgress {
-                                    criterion: "c".to_string(),
-                                    obtained: Some(1),
-                                }],
+                                criteria: (0..a["criteria"].as_u64().unwrap_or(1).max(1))
+                                    .map(|i| screens_cb::CriterionProgress {
+                                        criterion: format!("c{i}"),
+                                        obtained: Some(1),
+                                    })
+                                    .collect(),
                             }]
                         } else {
                             vec![]
