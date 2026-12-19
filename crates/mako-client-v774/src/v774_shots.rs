@@ -1845,17 +1845,17 @@ impl Shots {
                 name,
                 amplifier as i32,
                 duration as i32,
-                FLAG_PARTICLES
-                    | if effect["icon"].as_bool().unwrap_or(true) {
-                        FLAG_ICON
-                    } else {
-                        0
-                    }
-                    | if effect["ambient"].as_bool().unwrap_or(false) {
-                        FLAG_AMBIENT
-                    } else {
-                        0
-                    },
+                // The oracle gives every effect with its particles hidden (visible false), so
+                // the player's own swirl must not show in our frames either.
+                if effect["icon"].as_bool().unwrap_or(true) {
+                    FLAG_ICON
+                } else {
+                    0
+                } | if effect["ambient"].as_bool().unwrap_or(false) {
+                    FLAG_AMBIENT
+                } else {
+                    0
+                },
             ));
         }
         for effect_id in std::mem::replace(&mut self.effects_shown, shown) {
