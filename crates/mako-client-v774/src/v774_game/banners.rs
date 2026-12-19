@@ -6,14 +6,16 @@
 //! like the real client does with its layers. The result is uploaded to one cell of the 1.21.11
 //! entity sheet; cells are reused least recently used first. Nothing from the jar is kept
 //! beyond the decoded patterns in memory. The shape comes from
-//! `mako_render::v774::block_entities::banner_quads`. The cloth does not wave yet.
+//! `mako_render::v774::block_entities::banner_quads`. The flag waves with the game time (`banner_wave`).
 
 use std::hash::{Hash, Hasher};
 
 use glam::Vec3;
 use mako_assets::{Image, decode_png};
 use mako_protocol::v774::nbt::Nbt;
-use mako_render::v774::block_entities::{DYE_CLOTH, DYE_NAMES, ShapeQuad, banner_of, banner_quads};
+use mako_render::v774::block_entities::{
+    DYE_CLOTH, DYE_NAMES, ShapeQuad, banner_of, banner_quads_waving, banner_wave,
+};
 use mako_render::v774::{EntityMeshV774, MobQuad, SHEET_SLOTS};
 use mako_world_v774::{BlockRegistry, World};
 use rustc_hash::{FxHashMap, FxHasher};
@@ -71,6 +73,7 @@ impl Banners {
         world: &World,
         registry: &BlockRegistry,
         eye: [f64; 3],
+        game_ticks: f64,
         mesh: &mut EntityMeshV774,
         read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
     ) {
@@ -100,7 +103,8 @@ impl Banners {
             let Some(slot) = self.cell(key, base_dye, &layers, read) else {
                 continue;
             };
-            let quads = banner_quads(wall, &info.properties);
+            let wave = banner_wave(pos, game_ticks);
+            let quads = banner_quads_waving(wall, &info.properties, wave);
             let corner = Vec3::new(
                 (pos[0] - origin.x) as f32,
                 (pos[1] - origin.y) as f32,
@@ -372,7 +376,10 @@ mod tests {
 
     #[test]
     fn the_flag_front_faces_the_way_the_banner_does() {
-        let quads = banner_quads(false, &[("rotation".into(), "0".into())]);
+        let quads = mako_render::v774::block_entities::banner_quads(
+            false,
+            &[("rotation".into(), "0".into())],
+        );
         let flag = quads
             .iter()
             .filter(|q| q.uvs.iter().all(|uv| uv[0] <= 42.0 && uv[1] <= 41.0))

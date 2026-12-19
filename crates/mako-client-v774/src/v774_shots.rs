@@ -65,6 +65,9 @@ const MENU_ARMOUR: [i16; 4] = [8, 7, 6, 5];
 const MENU_HOTBAR: i16 = 36;
 const OFFHAND_MENU: i16 = 45;
 const COLOUR_RESET: i32 = 21;
+/// The entity data index of a player's displayed skin parts.
+const PLAYER_SKIN_PARTS: u8 = 16;
+
 /// Noon, the time the oracle's world is fixed at.
 const NOON: i64 = 6000;
 /// Our void world spawns the player at y -60; the oracle's platform top is at y 4.
@@ -220,6 +223,12 @@ pub struct Frame {
     pub menu: Option<String>,
     /// The real client's jump bar fill while riding (the harness presses no keys).
     pub jump_scale: Option<f32>,
+    /// The real client's game time at this frame, moved to our world's height (banners wave by
+    /// block position), so the cloth is where the real one was.
+    pub game_time: Option<f64>,
+    /// Every swinging lid drawn at this openness (`mako_lid` in the shot's state file, which
+    /// the real client does not write: a comparison puts it there).
+    pub lid_openness: Option<f32>,
     /// The attack key is held (the oracle's `L` in a step's `keys`).
     pub attack: bool,
     /// The use key is held (`U`).
@@ -265,6 +274,9 @@ struct Timed {
     screen: Option<Screen>,
     menu: Option<String>,
     click: Option<(f32, f32)>,
+    /// `ui.centered`: the mouse events' x counts from the middle of the window and y from its top, in GUI
+    /// pixels (screens without a panel: advancements, books).
+    centered: bool,
     /// `ui.mouse` `move`: the mouse goes to this spot of the open 176x166 panel (the oracle moves the
     /// real pointer there so the frame shows the hover and tooltip).
     hover: Option<(f32, f32)>,
@@ -288,6 +300,8 @@ enum ScreenEvent {
     },
     OpenBook,
     Advancement(Value),
+    /// `harness_select_tab`: the tab the real server's last Select Advancements Tab named.
+    SelectTab(String),
     /// `harness_server_links`: `[{"known": id | "label": text, "url": text}]`.
     ServerLinks(Value),
 }
@@ -396,6 +410,8 @@ pub struct Shots {
     mount: Option<(String, [f64; 3], bool)>,
     mount_id: Option<i32>,
     jump_scale: Option<f32>,
+    game_time: Option<f64>,
+    lid_openness: Option<f32>,
     player_name: String,
     /// Players the scenario's `server_fake_player` events added.
     fakes: Vec<Fake>,
@@ -427,6 +443,9 @@ struct Fake {
     skin: Option<String>,
     slim: bool,
     hat: bool,
+    /// The skin parts the real server's player has from the start (all shown with `hat`): the
+    /// cape layer decides whether Dinnerbone and Grumm are drawn upside down.
+    parts: i8,
     listed: bool,
     latency: i32,
     list_order: i32,
@@ -592,7 +611,7 @@ impl Shots {
             if event["server_tab_list"].is_object() {
                 commands.push(format!("tablist {}", event["server_tab_list"]));
             }
-            let blocks: Vec<([i32; 3], String)> = event["server_block"]
+            let mut blocks: Vec<([i32; 3], String)> = event["server_block"]
                 .as_object()
                 .and_then(|b| {
                     let pos = b["pos"].as_array()?;
@@ -730,6 +749,11 @@ impl Shots {
                         .and_then(Value::as_i64)
                         .unwrap_or(0) as i32
                 };
+                // `state`: the sign block under the editor (the real client placed it by use), which picks the
+                // wood and the standing or hanging layout.
+                if let Some(state) = sign.get("state").and_then(Value::as_str) {
+                    blocks.push(([at(0), at(1), at(2)], state.to_string()));
+                }
                 screens.push(ScreenEvent::Sign {
                     pos: [at(0), at(1), at(2)],
                     front: sign.get("front").and_then(Value::as_bool).unwrap_or(true),
@@ -748,6 +772,9 @@ impl Shots {
                     event["harness_advancement"].clone(),
                 ));
             }
+            if let Some(tab) = event["harness_select_tab"].as_str() {
+                screens.push(ScreenEvent::SelectTab(tab.to_string()));
+            }
             if !commands.is_empty()
                 || !blocks.is_empty()
                 || !block_events.is_empty()
@@ -762,6 +789,7 @@ impl Shots {
                     tick: event["tick"].as_u64().unwrap_or(0) as u32,
                     screen,
                     menu,
+                    centered: event["ui"]["centered"].as_bool() == Some(true),
                     click,
                     hover,
                     key,
@@ -955,6 +983,8 @@ impl Shots {
             }),
             mount_id: None,
             jump_scale: None,
+            game_time: None,
+            lid_openness: None,
             player_name: String::new(),
             fakes: Vec::new(),
             team_of: HashMap::new(),
@@ -1091,15 +1121,19 @@ impl Shots {
             if let Some(menu) = self.events[self.next_event - 1].menu.take() {
                 frame.menu = Some(menu);
             }
+            let centered = self.events[self.next_event - 1].centered;
+            let middle = WINDOW.0 as f32 / f32::from(GUI_SCALE) / 2.0;
             if let Some(click) = self.events[self.next_event - 1].click {
-                // The oracle's x and y are relative to the panel's corner; only the creative
-                // panel (195x136 in the 427x240 GUI) is clicked this way.
                 if self.window_opened {
                     // A 176x166 window, centred in the 427x240 GUI with integer halves.
                     frame
                         .container_clicks
                         .push((125.0 + click.0, 37.0 + click.1));
+                } else if centered {
+                    frame.clicks.push((middle + click.0, click.1));
                 } else if self.recipes {
+                    // The oracle's x and y are relative to the panel's corner; only the creative
+                    // panel (195x136 in the 427x240 GUI) is clicked this way.
                     frame.panel_clicks.push(click);
                 } else {
                     frame.clicks.push((click.0 + 116.0, click.1 + 52.0));
@@ -1107,7 +1141,11 @@ impl Shots {
             }
             if let Some((x, y)) = self.events[self.next_event - 1].hover {
                 // The 176x166 panel is centred in the 427x240 GUI with integer halves.
-                let at = (125.0 + x, 37.0 + y);
+                let at = if centered {
+                    (middle + x, y)
+                } else {
+                    (125.0 + x, 37.0 + y)
+                };
                 self.cursor = Some(at);
                 frame.cursor = Some(at);
             }
@@ -1143,6 +1181,8 @@ impl Shots {
             self.begin_step(entity_id, &mut frame.events);
         }
         frame.jump_scale = self.jump_scale;
+        frame.game_time = self.game_time;
+        frame.lid_openness = self.lid_openness;
         let Some(step) = self.steps.get(self.step) else {
             frame.done = true;
             return frame;
@@ -1692,6 +1732,11 @@ impl Shots {
             .as_ref()
             .and_then(|(name, ..)| mako_physics_v774::MountKind::of(name))
             .is_some_and(mako_physics_v774::MountKind::jumps);
+        // Banners wave by block height, and ours sit 64 lower than the oracle's.
+        self.game_time = state["game_time"]
+            .as_f64()
+            .map(|time| time - 9.0 * f64::from(Y_SHIFT));
+        self.lid_openness = state["mako_lid"].as_f64().map(|v| v as f32);
         self.jump_scale = state["jump_scale"]
             .as_f64()
             .filter(|_| jumps)
@@ -1883,6 +1928,9 @@ impl Shots {
                     links,
                 }))]
             }
+            ScreenEvent::SelectTab(id) => vec![PlayEvent::SelectAdvancementsTab(
+                screens_cb::SelectAdvancementsTab { id: Some(id) },
+            )],
             ScreenEvent::Advancement(a) => {
                 let id = a["id"]
                     .as_str()
@@ -2110,6 +2158,7 @@ impl Shots {
         let words: Vec<&str> = line.split_whitespace().collect();
         let word = |i: usize| words.get(i).copied().unwrap_or("");
         let mut out = Vec::new();
+        let player_id = entity_id;
         match (word(0), word(1)) {
             // The oracle unlocks every recipe: the jar's crafting recipes, all new.
             ("recipe", "give") if self.recipes => {
@@ -2302,7 +2351,18 @@ impl Shots {
                     .copied()
                     .context("no player entity type")?;
                 let mut next = self.next_entity_id;
+                // A real server stops tracking a player that leaves its view distance (10 chunks by
+                // default): the client then removes the entity while the tab list keeps the entry.
+                let out_of_range = position[0].hypot(position[2]) > 160.0;
                 for fake in self.fakes.iter_mut().filter(|f| fake_selected(f, target)) {
+                    if out_of_range {
+                        if let Some(entity_id) = fake.entity.take() {
+                            out.push(PlayEvent::RemoveEntities(entity_cb::RemoveEntities {
+                                entity_ids: vec![entity_id],
+                            }));
+                        }
+                        continue;
+                    }
                     match fake.entity {
                         Some(entity_id) => {
                             out.push(PlayEvent::TeleportEntity(entity_cb::TeleportEntity {
@@ -2334,6 +2394,15 @@ impl Shots {
                                 head_yaw: angle(yaw),
                                 data: 0,
                             })));
+                            if fake.parts != 0 {
+                                out.push(PlayEvent::SetEntityData(meta_cb::SetEntityData {
+                                    entity_id,
+                                    entries: vec![EntityDataEntry {
+                                        index: PLAYER_SKIN_PARTS,
+                                        value: EntityDataValue::Byte(fake.parts),
+                                    }],
+                                }));
+                            }
                         }
                     }
                 }
@@ -2411,12 +2480,13 @@ impl Shots {
                         block_state: id as i32,
                     }));
                 }
-                // A skull without a profile still gets a (nearly empty) block entity from the
-                // real server, and player heads are drawn from it.
+                // A skull without a profile and a banner without patterns still get a (nearly
+                // empty) block entity from the real server, and they are drawn from it.
                 let empty_skull = data.is_none()
                     && (state.ends_with("_head")
                         || state.contains("_head[")
-                        || state.contains("_skull"));
+                        || state.contains("_skull")
+                        || state.contains("_banner"));
                 if let Some(data) = data {
                     out.push(PlayEvent::BlockEntity(Box::new(play_cb::BlockEntityData {
                         location,
@@ -2589,13 +2659,26 @@ impl Shots {
                     ("legs", 3),
                     ("chest", 4),
                     ("head", 5),
+                    ("body", 6),
+                    ("saddle", 7),
                 ] {
                     let Some(at) = line.find(&format!("{key}:{{id:\"")) else {
                         continue;
                     };
                     let from = at + key.len() + 6;
                     let name = line[from..].split('"').next().unwrap_or("");
-                    if let Some(slot) = Self::item_slot(items, name, 1) {
+                    if let Some(mut slot) = Self::item_slot(items, name, 1) {
+                        // components:{"minecraft:dyed_color":N} of this item
+                        let item_text = line[from..].split("}}").next().unwrap_or("");
+                        if let Some(dye) = item_text.split("dyed_color\":").nth(1)
+                            && let Ok(rgb) = dye
+                                .chars()
+                                .take_while(char::is_ascii_digit)
+                                .collect::<String>()
+                                .parse::<i32>()
+                        {
+                            slot.added.push(DataComponent::DyedColor(rgb));
+                        }
                         slots.push((slot_id, slot));
                     }
                 }
@@ -2886,6 +2969,25 @@ impl Shots {
                         entries: meta,
                     }));
                 }
+                // Passengers:[{id:"minecraft:villager",...}]: one rider, summoned at the same
+                // spot and linked like the server's Set Passengers.
+                if let Some(at) = line.find("Passengers:[{id:\"") {
+                    let rider = line[at + 17..].split('"').next().unwrap_or("").to_string();
+                    let rider_line = format!(
+                        "summon {rider} {} {} {} {{NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[0f,0f]}}",
+                        word(2),
+                        word(3),
+                        word(4)
+                    );
+                    let mut events = self.command(&rider_line, player_id, (items, blocks))?;
+                    out.append(&mut events);
+                    if let Some(&(rider_id, ..)) = self.summoned.last() {
+                        out.push(PlayEvent::Passengers(entity_cb::SetPassengers {
+                            entity_id,
+                            passengers: vec![rider_id],
+                        }));
+                    }
+                }
             }
             // `tp @e[type=!player] ...` and `kill`: take away what `summon` made.
             ("kill", _) | ("tp", _) => {
@@ -3015,6 +3117,7 @@ impl Shots {
                     skin,
                     slim,
                     hat: flag("hat") == Some(true),
+                    parts: if flag("hat") == Some(true) { 0x7f } else { 0 },
                     listed: flag("listed") != Some(false),
                     latency: json["latency"].as_i64().unwrap_or(0) as i32,
                     list_order: json["list_order"].as_i64().unwrap_or(0) as i32,
@@ -3325,6 +3428,17 @@ impl Shots {
                             })
                         })
                         .map(|(_, uuid, _, _)| uuid_string(*uuid))
+                        .collect()
+                } else if word(3).starts_with("@a[") {
+                    // The fake players that carry the tag, by name (a player's team member is its name).
+                    let tag = word(3)
+                        .trim_start_matches("@a[tag=")
+                        .trim_end_matches(']')
+                        .to_string();
+                    self.fakes
+                        .iter()
+                        .filter(|fake| fake.tags.contains(&tag))
+                        .map(|fake| fake.name.clone())
                         .collect()
                 } else if word(3).is_empty() || word(3) == "@p" {
                     vec![self.player_name.clone()]
@@ -3701,6 +3815,8 @@ fn passive_meta(raw_type: &str, line: &str) -> Vec<EntityDataEntry> {
             out.push(entry(17, EntityDataValue::Int(i32::from(snow))));
             if line.contains("Sleeping:1b") {
                 out.push(entry(18, EntityDataValue::Byte(0x20)));
+            } else if line.contains("Sitting:1b") {
+                out.push(entry(18, EntityDataValue::Byte(0x01)));
             }
         }
         "minecraft:rabbit" => {
@@ -3711,6 +3827,9 @@ fn passive_meta(raw_type: &str, line: &str) -> Vec<EntityDataEntry> {
         "minecraft:parrot" => {
             if let Some(v) = nbt_number(line, "Variant:") {
                 out.push(entry(19, EntityDataValue::Int(v)));
+            }
+            if line.contains("Sitting:1b") {
+                out.push(entry(17, EntityDataValue::Byte(1)));
             }
         }
         "minecraft:bee" => {
@@ -3762,6 +3881,44 @@ fn passive_meta(raw_type: &str, line: &str) -> Vec<EntityDataEntry> {
         "minecraft:mooshroom" => {
             let brown = nbt_text(line, "Type:") == Some("brown");
             out.push(entry(17, EntityDataValue::Int(i32::from(brown))));
+        }
+        "minecraft:donkey" | "minecraft:mule" => {
+            if line.contains("ChestedHorse:1b") {
+                out.push(entry(18, EntityDataValue::Boolean(true)));
+            }
+        }
+        "minecraft:camel" | "minecraft:camel_husk" => {
+            if let Some(v) = nbt_number(line, "LastPoseTick:") {
+                out.push(entry(19, EntityDataValue::Long(i64::from(v))));
+            }
+        }
+        "minecraft:snow_golem" => {
+            if line.contains("Pumpkin:0b") {
+                out.push(entry(16, EntityDataValue::Byte(0)));
+            }
+        }
+        "minecraft:copper_golem" => {
+            let state = match nbt_text(line, "weather_state:") {
+                Some("exposed") => 1,
+                Some("weathered") => 2,
+                Some("oxidized") => 3,
+                _ => 0,
+            };
+            if state != 0 {
+                out.push(entry(
+                    16,
+                    EntityDataValue::WeatheringCopperGolemState(state),
+                ));
+            }
+        }
+        "minecraft:goat" if line.contains("IsScreamingGoat:1b") => {
+            out.push(entry(17, EntityDataValue::Boolean(true)));
+        }
+        "minecraft:turtle" if line.contains("HasEgg:1b") => {
+            out.push(entry(17, EntityDataValue::Boolean(true)));
+        }
+        "minecraft:bat" if line.contains("BatFlags:1b") => {
+            out.push(entry(16, EntityDataValue::Byte(1)));
         }
         _ => {}
     }

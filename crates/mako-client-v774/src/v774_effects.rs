@@ -66,6 +66,11 @@ const SPRINT_PUSH: f64 = 0.0711;
 const TRACKING_TICKS: i32 = 2;
 const TRACKING_ROUNDS: usize = 3;
 const TRACKING_TRIES: usize = 16;
+/// The totem burst runs 29 ticks, 30 rounds (recorded: 240 particles in ticks 11 to 39, 17 on the first).
+const TOTEM_TICKS: i32 = 29;
+const SWIRL_ONE_IN: u32 = 4;
+const SPLASH_POTION_PIECES: usize = 8;
+const SPLASH_POTION_SPELLS: usize = 100;
 const EXPLOSION_EMITTER_TICKS: i32 = 8;
 const EXPLOSION_EMITTER_CHILDREN: usize = 6;
 const EXPLOSION_EMITTER_SPREAD: f64 = 4.0;
@@ -146,6 +151,13 @@ enum EmitterKind {
     },
     Explosion {
         pos: [f64; 3],
+    },
+    /// The totem of undying burst around an entity: the crit burst's tries with totem particles,
+    /// for 29 ticks.
+    Totem {
+        base: [f64; 3],
+        width: f64,
+        height: f64,
     },
 }
 
@@ -290,7 +302,7 @@ impl Effects {
                 }
             }
             (_, Kind::Block | Kind::Crumble) => return,
-            (_, Kind::More(More::Item)) if item.is_none() => return,
+            (_, Kind::More(More::Item | More::ItemFixed)) if item.is_none() => return,
             _ => None,
         };
         if kind == Kind::ExplosionEmitter {
@@ -422,6 +434,125 @@ impl Effects {
         });
     }
 
+    /// The totem of undying burst (Entity Event 35) around an entity at `feet` with a box of
+    /// `width` x `height`.
+    pub fn totem_burst(&mut self, feet: [f64; 3], width: f64, height: f64) {
+        self.add_emitter(EmitterKind::Totem {
+            base: feet,
+            width,
+            height,
+        });
+    }
+
+    /// The burst of a splash potion breaking (Level Event 2002, or 2007 with `instant`) in the
+    /// block at `block`, with the potion's `colour`: eight pieces of the potion item at the
+    /// block's feet and a hundred effect particles inside 0.4 blocks of the block's middle, 0.3
+    /// up. Their start speed and the colour shade (0.75 to 1.0) are fitted to the real client
+    /// (`1.21.11-particles/14_splash_potion`: the sideways speed is about the distance from the
+    /// middle, the upward speed 0.1 minus 0.73 of it).
+    pub fn splash_potion(
+        &mut self,
+        block: [f64; 3],
+        colour: i32,
+        instant: bool,
+        item: Option<ItemTexture>,
+    ) {
+        let middle = [block[0] + 0.5, block[1], block[2] + 0.5];
+        if let Some(texture) = item {
+            for _ in 0..SPLASH_POTION_PIECES {
+                let rng = &mut self.system.rng;
+                // Recorded: sideways speeds spread like a gaussian of 0.16, upward 0.0 to 0.2.
+                let vel = [
+                    rng.gaussian() * 0.16,
+                    rng.unit() * 0.2,
+                    rng.gaussian() * 0.16,
+                ];
+                if let Some(mut piece) = more::make(
+                    More::ItemFixed,
+                    middle,
+                    [0.0; 3],
+                    &ParticleData::None,
+                    Some(&texture),
+                    rng,
+                ) {
+                    piece.vel = vel;
+                    self.system.push(piece);
+                }
+            }
+        }
+        let kind = if instant {
+            More::InstantEffect
+        } else {
+            More::Effect
+        };
+        for _ in 0..SPLASH_POTION_SPELLS {
+            if !self.system.allowed() {
+                continue;
+            }
+            let rng = &mut self.system.rng;
+            let (reach, angle, push) = (
+                0.4 * rng.unit(),
+                std::f64::consts::TAU * rng.unit(),
+                std::f64::consts::TAU * rng.unit(),
+            );
+            let pos = [
+                middle[0] + angle.cos() * reach,
+                middle[1] + 0.3,
+                middle[2] + angle.sin() * reach,
+            ];
+            // The sideways speed is the distance from the middle plus a gaussian of 0.07.
+            let sideways = (reach * 0.97 + rng.gaussian() * 0.07).max(0.0);
+            let vel = [
+                push.cos() * sideways,
+                0.1 - 0.73 * reach + rng.signed() * 0.03,
+                push.sin() * sideways,
+            ];
+            let shade = (0.75 + 0.25 * rng.unit()) as f32;
+            let data = ParticleData::Spell {
+                color: colour,
+                power: 1.0,
+            };
+            if let Some(mut particle) = more::make(kind, pos, [0.0; 3], &data, None, rng) {
+                particle.vel = vel;
+                particle.colour = particle.colour.map(|c| c * shade);
+                self.system.push(particle);
+            }
+        }
+    }
+
+    /// One tick of the potion swirl around an entity with active effects: a quarter of the ticks
+    /// one effect particle, in the colour of one of the visible effects (picked at random, not
+    /// blended), at a random point of the entity's box. Recorded on a player with speed and
+    /// strength: 95 particles in 414 ticks (0.23 a tick), colours exactly the effects' own.
+    pub fn entity_effect_swirl(
+        &mut self,
+        feet: [f64; 3],
+        width: f64,
+        height: f64,
+        colours: &[i32],
+    ) {
+        if colours.is_empty() || !self.system.allowed() {
+            return;
+        }
+        let rng = &mut self.system.rng;
+        if rng.below(SWIRL_ONE_IN) != 0 {
+            return;
+        }
+        let colour = colours[rng.below(colours.len() as u32) as usize];
+        let pos = [
+            feet[0] + (rng.unit() - 0.5) * width,
+            feet[1] + rng.unit() * height,
+            feet[2] + (rng.unit() - 0.5) * width,
+        ];
+        let data = ParticleData::Spell {
+            color: colour,
+            power: 1.0,
+        };
+        if let Some(particle) = more::make(More::Effect, pos, [0.0; 3], &data, None, rng) {
+            self.system.push(particle);
+        }
+    }
+
     fn tick_emitters(&mut self) {
         let mut emitters = std::mem::take(&mut self.emitters);
         for emitter in &mut emitters {
@@ -455,6 +586,30 @@ impl Effects {
                         self.spawn(Kind::Plain(id), pos, [d[0], d[1] + 0.2, d[2]], None);
                     }
                 }
+                EmitterKind::Totem {
+                    base,
+                    width,
+                    height,
+                } => {
+                    let rounds = if emitter.age == 0 {
+                        TRACKING_ROUNDS - 1
+                    } else {
+                        1
+                    };
+                    for _ in 0..TRACKING_TRIES * rounds {
+                        let rng = &mut self.system.rng;
+                        let d = [rng.signed(), rng.signed(), rng.signed()];
+                        if d.iter().map(|v| v * v).sum::<f64>() > 1.0 || !self.system.allowed() {
+                            continue;
+                        }
+                        let pos = [
+                            base[0] + width * d[0] / 4.0,
+                            base[1] + height * (0.5 + d[1] / 4.0),
+                            base[2] + width * d[2] / 4.0,
+                        ];
+                        self.spawn(Kind::More(More::Totem), pos, [d[0], d[1] + 0.2, d[2]], None);
+                    }
+                }
                 EmitterKind::Explosion { pos } => {
                     let scale = f64::from(emitter.age as f32 / EXPLOSION_EMITTER_TICKS as f32);
                     for _ in 0..EXPLOSION_EMITTER_CHILDREN {
@@ -472,6 +627,7 @@ impl Effects {
             let life = match emitter.kind {
                 EmitterKind::Tracking { .. } => TRACKING_TICKS,
                 EmitterKind::Explosion { .. } => EXPLOSION_EMITTER_TICKS,
+                EmitterKind::Totem { .. } => TOTEM_TICKS,
             };
             emitter.age < life
         });
@@ -731,7 +887,7 @@ mod tests {
     #[test]
     fn unknown_particle_types_are_skipped() {
         let mut effects = Effects::new(1);
-        for id in [5, 103, 114, 500, -1] {
+        for id in [12, 103, 114, 500, -1] {
             effects.on_packet(&packet(id, 4, [0.0; 3]), [0.0; 3], no_block);
         }
         assert_eq!(effects.system.len(), 0);

@@ -410,6 +410,10 @@ mod tests {
             let real: Vec<&str> = real.iter().filter_map(Value::as_str).collect();
             let slot = &slots[index];
             let ours = lines(slot, &lookups, &items, &lang);
+            println!(
+                "SLOT {index}\n  real {real:?}\n  ours {:?}",
+                ours.iter().map(|l| l.text.clone()).collect::<Vec<_>>()
+            );
             assert!(!ours.is_empty(), "slot {index} has no lines");
             // The probe's custom names carry literal quotes and one potion shows its
             // translation key; the first line is only compared for the plain ones.

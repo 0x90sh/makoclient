@@ -2028,6 +2028,28 @@ pub fn draw_label(ui: &mut Ui, rect: Rect, label: &str, hover: bool, enabled: bo
     ui.text(x, y, label, TEXT_SIZE, Weight::Regular, rgb(color));
 }
 
+/// A button whose label sits half a pixel right of the floored centre when the free space is odd, as on the real
+/// book title screen (measured on `70_book_sign`: "Sign and Close" and "Cancel", both odd, start 1 GUI pixel
+/// further right than `draw_button` puts them).
+pub fn draw_button_centred_up(
+    ui: &mut Ui,
+    rect: Rect,
+    label: &str,
+    enabled: bool,
+    hover: bool,
+    color: u32,
+) {
+    draw_frame(ui, rect, hover, enabled);
+    let width = ui.text_width(label, TEXT_SIZE, Weight::Regular);
+    let odd = (rect.w - width).floor() % 2.0 != 0.0;
+    let inner = if odd {
+        Rect::new(rect.x + 1.0, rect.y, rect.w - 1.0, rect.h)
+    } else {
+        rect
+    };
+    draw_label(ui, inner, label, hover, enabled, color);
+}
+
 pub fn draw_button(ui: &mut Ui, rect: Rect, label: &str, enabled: bool, hover: bool, color: u32) {
     draw_frame(ui, rect, hover, enabled);
     draw_label(ui, rect, label, hover, enabled, color);

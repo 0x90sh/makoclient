@@ -53,6 +53,23 @@ pub enum Behaviour {
         to: [f32; 3],
     },
     Falling,
+    /// Like `Std121` but the move comes first and the gravity after it (squid ink, bubble pop;
+    /// measured: the first tick keeps the particle where it was born).
+    Late {
+        friction: f32,
+        anim: Anim,
+        fade: bool,
+    },
+    /// The 1.21 portal: the age counts first, then the position follows the new age.
+    Portal121 {
+        origin: [f64; 3],
+    },
+    /// The 1.21 enchanting glyph and nautilus: the age counts first, then the position follows.
+    Enchant121 {
+        origin: [f64; 3],
+    },
+    /// The snowflake: gravity, the move, then 0.95 on x and z and 0.9 on y (measured).
+    Snow,
     Smoke {
         drag: f32,
         base: i32,
@@ -200,6 +217,63 @@ pub(crate) fn tick(p: &mut Particle, world: &World, boxes: &mut Vec<Aabb>, rng: 
             p.vel[1] -= 0.04 * f64::from(p.gravity);
             move_by(p, world, boxes);
             scale_velocity(p, f64::from(friction));
+            ground_friction(p);
+            !dead
+        }
+        Behaviour::Late {
+            friction,
+            anim,
+            fade,
+        } => {
+            let dead = aged_out(p);
+            animate(p, anim);
+            if fade && p.age > p.max_age / 2 {
+                p.alpha = 1.0 - (p.age - p.max_age / 2) as f32 / p.max_age as f32;
+            }
+            move_by(p, world, boxes);
+            p.vel[1] -= 0.04 * f64::from(p.gravity);
+            scale_velocity(p, f64::from(friction));
+            ground_friction(p);
+            !dead
+        }
+        Behaviour::Portal121 { origin } => {
+            let dead = aged_out(p);
+            let f = p.age as f32 / p.max_age as f32;
+            let g = 1.0 - (-f + f * f * 2.0);
+            p.pos = [
+                origin[0] + p.vel[0] * f64::from(g),
+                origin[1] + p.vel[1] * f64::from(g) + f64::from(1.0 - f),
+                origin[2] + p.vel[2] * f64::from(g),
+            ];
+            !dead
+        }
+        Behaviour::Enchant121 { origin } => {
+            let dead = aged_out(p);
+            let f = 1.0 - p.age as f32 / p.max_age as f32;
+            let h = 1.0 - f;
+            let h = h * h;
+            let h = h * h;
+            p.pos = [
+                origin[0] + p.vel[0] * f64::from(f),
+                origin[1] + p.vel[1] * f64::from(f) - f64::from(h * 1.2),
+                origin[2] + p.vel[2] * f64::from(f),
+            ];
+            !dead
+        }
+        Behaviour::Snow => {
+            let dead = aged_out(p);
+            animate(
+                p,
+                Anim::Reverse {
+                    first: 0,
+                    frames: 8,
+                },
+            );
+            p.vel[1] -= 0.04 * f64::from(p.gravity);
+            move_by(p, world, boxes);
+            p.vel[0] *= f64::from(0.95f32);
+            p.vel[1] *= f64::from(0.9f32);
+            p.vel[2] *= f64::from(0.95f32);
             ground_friction(p);
             !dead
         }

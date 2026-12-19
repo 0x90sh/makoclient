@@ -99,7 +99,7 @@ mod maps;
 mod skulls;
 use dirty::DirtyQueue;
 use entities::EntitiesV774Client;
-pub use entities::{default_skin_index, default_skin_model, default_skin_path};
+pub use entities::{default_skin_index, default_skin_model, default_skin_path, upside_down};
 
 pub const VERSION_ID: &str = "1.21.11";
 // Player Action statuses (minecraft-data pc/1.21.11).
@@ -124,6 +124,10 @@ const MAX_PARTICLE_TICKS: u32 = 3;
 const LEVEL_EVENT_BLOCK_BREAK: i32 = 2001;
 const OWN_BREAK_ECHO: Duration = Duration::from_secs(1);
 const HIT_SOUND_TICKS: u32 = 4;
+const LEVEL_EVENT_SPLASH_POTION: i32 = 2002;
+const LEVEL_EVENT_INSTANT_POTION: i32 = 2007;
+/// Entity Event 35: the totem of undying pops.
+const ENTITY_EVENT_TOTEM: i8 = 35;
 const LEVEL_EVENT_RECORD_START: i32 = 1010;
 const LEVEL_EVENT_RECORD_STOP: i32 = 1011;
 const LABEL_FONT: &str = "assets/minecraft/textures/font/ascii.png";
@@ -475,6 +479,10 @@ pub struct Game {
     effects: Effects,
     particles: BlockParticles,
     particle_clock: f32,
+    /// The server's game time in ticks, kept running between its updates (banners wave by it).
+    game_ticks: f64,
+    /// The shot harness pins the game time to the real client's.
+    shot_game_time: Option<f64>,
     /// Game ticks since the window opened, which the fire overlay animates by.
     fire_clock: f32,
     weather: Weather,
@@ -693,6 +701,8 @@ impl Game {
             effects: Effects::new(particle_seed()),
             particles: BlockParticles::new(particle_seed()),
             particle_clock: 0.0,
+            game_ticks: 0.0,
+            shot_game_time: None,
             fire_clock: 0.0,
             weather: Weather::default(),
             server_hud: ServerHud::default(),
@@ -1831,6 +1841,10 @@ impl Game {
             }
             PlayEvent::ViewDistance(chunks) => self.set_render_distance(chunks),
             PlayEvent::Time(time) => {
+                // Keep our own count unless the server's is off by more than a few ticks.
+                if (time.world_age as f64 - self.game_ticks).abs() > 3.0 {
+                    self.game_ticks = time.world_age as f64;
+                }
                 if time.tick_day_time {
                     self.day.set(time.time_of_day);
                 } else {
@@ -2086,6 +2100,9 @@ impl Game {
                     self.entities.event(p.entity_id, event);
                 }
             }
+            PlayEvent::EntityEvent(p) if p.status == ENTITY_EVENT_TOTEM => {
+                self.totem_effect(p.entity_id);
+            }
             PlayEvent::HurtAnimation(p) => {
                 self.entities.event(p.entity_id, MotionEvent::Hurt);
             }
@@ -2167,16 +2184,17 @@ impl Game {
                     .block_entity(packet.pos.x, packet.pos.y, packet.pos.z)
                     .and_then(|entry| entry.data.as_ref());
                 let text = crate::v774_server_screens::sign_text(data, packet.front);
-                let wood = self
+                let name = self
                     .world
                     .block(packet.pos.x, packet.pos.y, packet.pos.z)
                     .and_then(|state| self.assets.registry.state_name(state))
-                    .map(|name| sign_wood(&name))
                     .unwrap_or_default();
+                let wood = sign_wood(&name);
                 self.server_screens.open_sign(
                     packet.pos,
                     packet.front,
                     &wood,
+                    name.contains("hanging_sign"),
                     text,
                     Instant::now(),
                 );
@@ -2252,7 +2270,8 @@ impl Game {
                     ParticleData::Item(slot) if !slot.is_empty() => {
                         self.item_particle_texture(slot.item_id)
                     }
-                    _ => None,
+                    _ => crate::v774_more_particles::fixed_item(packet.particle.id)
+                        .and_then(|name| self.item_particle_texture_named(name)),
                 };
                 self.effects.set_setting(self.effect_setting());
                 self.effects
@@ -2264,6 +2283,19 @@ impl Game {
 
     fn level_event(&mut self, packet: &LevelEvent) {
         let at = [packet.location.x, packet.location.y, packet.location.z];
+        if matches!(
+            packet.event,
+            LEVEL_EVENT_SPLASH_POTION | LEVEL_EVENT_INSTANT_POTION
+        ) {
+            let item = self.item_particle_texture_named("splash_potion");
+            self.effects.set_setting(self.effect_setting());
+            self.effects.splash_potion(
+                [f64::from(at[0]), f64::from(at[1]), f64::from(at[2])],
+                packet.data,
+                packet.event == LEVEL_EVENT_INSTANT_POTION,
+                item,
+            );
+        }
         match packet.event {
             LEVEL_EVENT_RECORD_START if !packet.global => {
                 let registries = &self.world.registries;
@@ -2308,6 +2340,13 @@ impl Game {
     }
 
     /// The solid tile and quarter colours an item crack particle of `item_id` is drawn from.
+    fn item_particle_texture_named(&mut self, name: &str) -> Option<ItemTexture> {
+        let quarters = self.assets.icons.quarter_colours(name)?;
+        let white = self.assets.registry.default_state("white_concrete")?;
+        let solid = self.particle_texture(white as BlockState)?.rect;
+        Some(ItemTexture { solid, quarters })
+    }
+
     fn item_particle_texture(&mut self, item_id: i32) -> Option<ItemTexture> {
         let name = self
             .world
@@ -2350,9 +2389,25 @@ impl Game {
     }
 
     fn crit_effect(&mut self, entity_id: i32, magic: bool) {
-        let Some(feet) = self.sound_position(entity_id) else {
+        let Some((feet, width, height)) = self.entity_box(entity_id) else {
             return;
         };
+        self.effects.set_setting(self.effect_setting());
+        self.effects.crit_burst(feet, width, height, magic);
+    }
+
+    /// The totem of undying burst around the entity.
+    fn totem_effect(&mut self, entity_id: i32) {
+        let Some((feet, width, height)) = self.entity_box(entity_id) else {
+            return;
+        };
+        self.effects.set_setting(self.effect_setting());
+        self.effects.totem_burst(feet, width, height);
+    }
+
+    /// The feet position and box size (width, height) of an entity.
+    fn entity_box(&self, entity_id: i32) -> Option<([f64; 3], f64, f64)> {
+        let feet = self.sound_position(entity_id)?;
         let (width, height) = self
             .world
             .entities
@@ -2368,8 +2423,7 @@ impl Game {
                 Some((f64::from(size.width), f64::from(size.height)))
             })
             .unwrap_or((0.6, 1.8));
-        self.effects.set_setting(self.effect_setting());
-        self.effects.crit_burst(feet, width, height, magic);
+        Some((feet, width, height))
     }
 
     fn sound_position(&self, entity_id: i32) -> Option<[f64; 3]> {
@@ -2435,9 +2489,27 @@ impl Game {
                 || name == "barrier"
                 || name == "light"
                 || name.contains("glass")
-                || name.contains("water"))
+                || name.contains("water")
+                // Block entities the oracle's light passes through (the real client's light at
+                // a banner is 15 and at a shulker box 14).
+                || name.ends_with("banner")
+                || name.ends_with("shulker_box")
+                || name.ends_with("chest")
+                || name.ends_with("_head")
+                || name.ends_with("_skull")
+                || name.ends_with("_sign"))
         };
-        let changed = self.world.relight_sky_box(lo, hi, 16, &opaque);
+        let emission = |state: mako_world_v774::BlockState| match registry.short_name(state) {
+            Some("light") => registry
+                .property(state, "level")
+                .and_then(|level| level.parse().ok())
+                .unwrap_or(15),
+            Some("torch" | "wall_torch") => 14,
+            Some("glowstone" | "sea_lantern" | "shroomlight" | "lantern") => 15,
+            _ => 0,
+        };
+        let mut changed = self.world.relight_sky_box(lo, hi, 16, &opaque);
+        changed.extend(self.world.relight_block_box(lo, hi, 16, &opaque, &emission));
         for [x, y, z] in changed {
             self.mark_section_with_neighbours(SectionPos { x, y, z });
         }
@@ -3046,6 +3118,9 @@ impl Game {
             );
             self.entities.set_lighting(gfx.renderer.world().lighting());
             self.entities.fill(&scene, gfx.renderer.entities_v774_mut());
+            let game_ticks = self.shot_game_time.unwrap_or_else(|| {
+                self.game_ticks + f64::from(self.particle_clock / PARTICLE_TICK).clamp(0.0, 1.0)
+            });
             for frame_map in self.entities.drain_frame_maps() {
                 self.map_draw.draw(
                     &self.maps,
@@ -3066,6 +3141,7 @@ impl Game {
                 &self.world,
                 &self.assets.registry,
                 [eye.x, eye.y, eye.z],
+                game_ticks,
                 gfx.renderer.entities_v774_mut(),
                 &mut |path| {
                     let dir = MinecraftDir::locate().ok()?;
@@ -3151,6 +3227,7 @@ impl Game {
                     lang: self.chat.lang(),
                     style: self.tag_style,
                     scale_attribute: self.local.scale_attribute_id(),
+                    lighting: gfx.renderer.world().lighting(),
                 };
                 self.server_hud
                     .tags
@@ -3939,6 +4016,49 @@ impl Game {
         }
     }
 
+    /// The potion swirl around every entity that has visible mob effects.
+    fn tick_effect_swirls(&mut self) {
+        if !self.in_world_view() {
+            return;
+        }
+        self.effects.set_setting(self.effect_setting());
+        for entity in self.world.entities.iter() {
+            if entity.effects.is_empty() {
+                continue;
+            }
+            // Only the effects that show particles (flag 2), none of the ambient ones (flag 1).
+            let mut colours = [0i32; 8];
+            let mut count = 0;
+            for (id, effect) in &entity.effects {
+                if effect.flags & 0x02 == 0 || effect.flags & 0x01 != 0 || count == colours.len() {
+                    continue;
+                }
+                if let Some(colour) = crate::v774_more_particles::effect_colour(*id) {
+                    colours[count] = colour;
+                    count += 1;
+                }
+            }
+            if count == 0 {
+                continue;
+            }
+            let (width, height) = self
+                .world
+                .registries
+                .entity_type_name(entity.kind)
+                .and_then(|name| {
+                    if mako_physics_v774::pose::is_posed_player(name) {
+                        let dims = mako_physics_v774::pose::remote_dimensions(entity, 1.0);
+                        return Some((f64::from(dims.width), f64::from(dims.height)));
+                    }
+                    let size = mako_world_v774::sizes::entity_size(name)?;
+                    Some((f64::from(size.width), f64::from(size.height)))
+                })
+                .unwrap_or((0.6, 1.8));
+            self.effects
+                .entity_effect_swirl(entity.position, width, height, &colours[..count]);
+        }
+    }
+
     fn tick_particles(&mut self, dt: f32, hit: Option<BlockHit>) {
         self.particle_clock += dt;
         self.fire_clock += dt / PARTICLE_TICK;
@@ -3952,10 +4072,12 @@ impl Game {
             .dig_progress()
             .filter(|_| self.in_world_view())
             .and_then(|(pos, _)| hit.filter(|hit| hit.pos == [pos.x, pos.y, pos.z]));
+        self.game_ticks += f64::from(ticks);
         for _ in 0..ticks {
             self.tick_rain();
             self.tick_lids();
             self.sprint_particle();
+            self.tick_effect_swirls();
         }
         let collider =
             WorldCollider::new(&self.world, &self.assets.registry).with_table(&self.assets.physics);
@@ -4095,6 +4217,8 @@ impl Game {
         );
         self.server_hud.tab_held = frame.tab;
         self.shot_jump = frame.jump_scale;
+        self.shot_game_time = frame.game_time;
+        self.lids.force_openness(frame.lid_openness);
         self.chat.hold_open(frame.chat, now);
         if frame.hardcore {
             self.local.set_hardcore(true);
@@ -4192,6 +4316,11 @@ impl Game {
             if self.creative.is_some() {
                 self.creative_click(MouseButton::Left, true);
                 self.creative_click(MouseButton::Left, false);
+            } else if self.advancements.is_open() {
+                let (_, cursor) = self.gui_geometry();
+                let out = self.advancements.press(MouseButton::Left, cursor);
+                self.screens_outcome(out);
+                self.advancements.release();
             } else if self.server_screens.is_open() {
                 let (size, cursor) = self.gui_geometry();
                 let out = self.server_screens.press(
@@ -4511,7 +4640,7 @@ impl Game {
             })
             .unwrap_or_default();
         self.server_screens
-            .open_edit_book(pages, number, Instant::now());
+            .open_edit_book(pages, number, &self.player.name, Instant::now());
         self.screen_opened();
     }
 

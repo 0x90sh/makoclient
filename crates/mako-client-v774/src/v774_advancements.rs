@@ -20,11 +20,11 @@ use mako_protocol::v774::screens::clientbound::{
 };
 use mako_protocol::v774::screens::serverbound::AdvancementTab;
 use mako_protocol::v774::slot::Slot;
-use mako_render::{Ui, Weight, rgb};
+use mako_render::{Ui, Weight, rgb, rgba};
 use winit::event::MouseButton;
 use winit::keyboard::KeyCode;
 
-use crate::v774_chat::{FlatSpan, flatten, wrap_spans};
+use crate::v774_chat::{FlatSpan, draw_tooltip_title, flatten, wrap_spans};
 use crate::v774_containers::{Background, ContainerTextures, Sprite, draw_item};
 use crate::v774_hud::SlotIcon;
 use crate::v774_options::{draw_button, draw_title, shadowed};
@@ -49,9 +49,15 @@ const GRID_Y: f32 = 27.0;
 const AREA: (f32, f32, f32, f32) = (9.0, 18.0, 234.0, 113.0);
 /// Added to where the tree's origin sits in the area to get the background tile's corner
 /// (fitted: the tile pattern of the real frame repeats at (13, 10) when the origin is (64, 43)).
-const TILE_PHASE: (f32, f32) = (14.0, 13.0);
-/// The jar's tile is drawn this dark (measured: 0.694 of its colour).
-const TILE_LIGHT: u32 = 0xb1b1b1;
+const TILE_PHASE: (f32, f32) = (13.0, 16.0);
+/// The jar's tile is drawn at its own colour; hovering a node darkens the whole tree (tiles, lines, frames,
+/// icons) by up to 0.302 of black, measured on real frames (rest 125.5, fully hovered 87.8 on a tile).
+const TILE_LIGHT: u32 = 0xffffff;
+const FADE_ALPHA: f32 = 0.302;
+/// How fast that darkening rises and falls with a node under the mouse, per second (measured over the real
+/// frames after the mouse moved on and off a node: 1.16 and 2.17 to 2.4, about 1 : 2).
+const FADE_IN: f32 = 1.1;
+const FADE_OUT: f32 = 2.2;
 const DONE_W: f32 = 200.0;
 const LINE_H: f32 = 9.0;
 /// Where the hover box sits relative to its node, and the description box under the title bar.
@@ -133,6 +139,9 @@ pub struct Advancements {
     done_rect: Option<Rect>,
     /// The node under the mouse in the last frame drawn.
     hover_node: Option<usize>,
+    /// The tree's darkening, 0 to 1, and when it was last stepped.
+    fade: f32,
+    fade_at: Option<Instant>,
     /// Roots by node index, in the order the server listed them.
     tabs: Vec<usize>,
 }
@@ -309,6 +318,8 @@ impl Advancements {
 
     pub fn open(&mut self) -> Outcome {
         self.open = true;
+        self.fade = 0.0;
+        self.fade_at = None;
         self.scroll = (0.0, 0.0);
         self.tell_tab()
     }
@@ -524,6 +535,17 @@ impl Advancements {
         self.hover_node = None;
         if let Some(root) = root {
             self.draw_tree(ui, textures, area, root, cursor);
+            self.step_fade(Instant::now());
+            if self.fade > 0.0 {
+                ui.rect(
+                    area.x,
+                    area.y,
+                    area.w,
+                    area.h,
+                    rgba(0x000000, FADE_ALPHA * self.fade),
+                    0.0,
+                );
+            }
         } else {
             let line = tr(
                 lang,
@@ -601,7 +623,30 @@ impl Advancements {
             self.draw_hover(ui, textures, i, area, root.unwrap_or(0));
         } else {
             self.hover = None;
+            // A tab under the mouse shows its title in a tooltip (measured on `81_adv_tabs_click-tabhover`).
+            let title = self
+                .tab_rects
+                .iter()
+                .find(|(r, _)| r.contains(cursor))
+                .and_then(|&(_, node)| self.nodes[node].display.as_ref())
+                .map(|d| &d.title);
+            if let Some(title) = title {
+                draw_tooltip_title(ui, title, cursor);
+            }
         }
+    }
+
+    /// Moves the darkening toward its target for the time since the last frame.
+    fn step_fade(&mut self, now: Instant) {
+        let dt = self.fade_at.map_or(0.0, |at| {
+            now.saturating_duration_since(at).as_secs_f32().min(0.25)
+        });
+        self.fade_at = Some(now);
+        self.fade = if self.hover_node.is_some() {
+            (self.fade + dt * FADE_IN).min(1.0)
+        } else {
+            (self.fade - dt * FADE_OUT).max(0.0)
+        };
     }
 
     fn draw_tiles(
@@ -878,6 +923,7 @@ fn draw_spans_plain(ui: &mut Ui, (x, y): (f32, f32), spans: &[FlatSpan], color: 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use mako_protocol::Packet;
     use mako_protocol::v774::nbt::Nbt;
     use mako_protocol::v774::screens::clientbound::{
         AdvancementDisplay, AdvancementProgress, CriterionProgress, FLAG_BACKGROUND,
@@ -1036,6 +1082,51 @@ mod tests {
             &ContainerTextures::empty(),
         );
         a.draw_toasts(&mut ui, now, &ContainerTextures::empty());
+    }
+
+    /// The tree darkens while a node is under the mouse and lightens faster when it leaves (oracle scenario
+    /// `80_adv_fade`: 1.16 per second in, 2.2 to 2.4 out, full darkening 0.302 of black).
+    #[test]
+    fn hovering_a_node_darkens_the_tree_and_leaving_lightens_it() {
+        let mut a = Advancements::default();
+        let t0 = Instant::now();
+        a.hover_node = Some(0);
+        a.step_fade(t0);
+        a.step_fade(t0 + Duration::from_millis(200));
+        assert!((a.fade - 0.22).abs() < 0.001, "{}", a.fade);
+        for i in 2..10 {
+            a.step_fade(t0 + Duration::from_millis(200 * i));
+        }
+        assert_eq!(a.fade, 1.0);
+        a.hover_node = None;
+        let from = t0 + Duration::from_millis(1800);
+        a.step_fade(from);
+        a.step_fade(from + Duration::from_millis(100));
+        assert!((a.fade - 0.78).abs() < 0.001, "{}", a.fade);
+        a.step_fade(from + Duration::from_millis(300));
+        a.step_fade(from + Duration::from_millis(500));
+        assert_eq!(a.fade, 0.0);
+    }
+
+    /// The real client's Seen Advancements for the tab clicks of `81_adv_tabs_click`: open the first tab
+    /// when the screen opens, open the second when it is clicked, close.
+    #[test]
+    fn tab_packets_match_the_real_clients_bytes() {
+        let hex = |p: AdvancementTab| -> String {
+            p.encode().unwrap()[1..]
+                .iter()
+                .map(|b| format!("{b:02x}"))
+                .collect()
+        };
+        assert_eq!(
+            hex(AdvancementTab::Open("minecraft:story/root".into())),
+            "00146d696e6563726166743a73746f72792f726f6f74"
+        );
+        assert_eq!(
+            hex(AdvancementTab::Open("minecraft:nether/root".into())),
+            "00156d696e6563726166743a6e65746865722f726f6f74"
+        );
+        assert_eq!(hex(AdvancementTab::Close), "01");
     }
 
     #[test]
