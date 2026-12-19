@@ -1188,7 +1188,10 @@ impl LocalPlayer {
 
     /// The height of the player's box in the current pose.
     pub fn height(&self) -> f32 {
-        self.player.pose.dimensions().height
+        self.player
+            .pose
+            .scaled_dimensions(self.player.attributes.scale as f32)
+            .height
     }
 
     pub fn eye(&self) -> DVec3 {

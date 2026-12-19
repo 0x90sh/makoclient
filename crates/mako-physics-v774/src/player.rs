@@ -353,12 +353,26 @@ impl Player {
     }
 
     pub fn aabb(&self) -> Aabb {
-        self.pose
-            .aabb_at(self.position[0], self.position[1], self.position[2])
+        self.pose_aabb(self.pose)
+    }
+
+    /// The box the player would have in `pose` where they stand: the pose table times the
+    /// scale attribute.
+    fn pose_aabb(&self, pose: Pose) -> Aabb {
+        let dims = pose.scaled_dimensions(self.attributes.scale as f32);
+        Aabb::from_feet(
+            self.position[0],
+            self.position[1],
+            self.position[2],
+            dims.width,
+            dims.height,
+        )
     }
 
     pub fn eye_height(&self) -> f32 {
-        self.pose.dimensions().eye_height
+        self.pose
+            .scaled_dimensions(self.attributes.scale as f32)
+            .eye_height
     }
 
     /// The camera's eye height after the last tick: it moves half of the gap to the pose's eye
@@ -397,7 +411,7 @@ impl Player {
     }
 
     pub fn can_fit_pose(&self, pose: Pose, world: &impl CollisionWorld) -> bool {
-        let candidate = pose.aabb_at(self.position[0], self.position[1], self.position[2]);
+        let candidate = self.pose_aabb(pose);
         !has_collision(&candidate, world)
     }
 
@@ -1471,7 +1485,12 @@ impl Player {
         }
         let bounds = self.aabb();
         let eps = f64::from(1.0e-5f32);
-        let reach = 0.4375 + f64::from(self.pose.dimensions().width) / 2.0;
+        let reach = 0.4375
+            + f64::from(
+                self.pose
+                    .scaled_dimensions(self.attributes.scale as f32)
+                    .width,
+            ) / 2.0;
         for y in floor_double(bounds.min_y + eps)..=floor_double(bounds.max_y - eps) {
             for z in floor_double(bounds.min_z + eps)..=floor_double(bounds.max_z - eps) {
                 for x in floor_double(bounds.min_x + eps)..=floor_double(bounds.max_x - eps) {
