@@ -334,6 +334,26 @@ impl LightSection {
             }
         }
     }
+
+    /// Sets one cell, turning a uniform section into an array first.
+    pub fn set(&mut self, x: usize, y: usize, z: usize, level: u8) {
+        let level = level & 15;
+        if let Self::Uniform(v) = *self {
+            if v == level {
+                return;
+            }
+            *self = Self::Array(Box::new([v * 0x11; LIGHT_ARRAY_BYTES]));
+        }
+        if let Self::Array(arr) = self {
+            let i = cell(x & 15, y & 15, z & 15);
+            let byte = &mut arr[i >> 1];
+            *byte = if i & 1 == 0 {
+                (*byte & 0xf0) | level
+            } else {
+                (*byte & 0x0f) | (level << 4)
+            };
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -615,6 +635,102 @@ impl World {
                 .get(section)?
                 .get((x & 15) as usize, local_y, (z & 15) as usize),
         )
+    }
+
+    /// Recomputes the sky light inside the box `min..=max` (and a ring of `margin` blocks round
+    /// it in x and z) from the blocks `opaque` calls solid: a column with nothing solid above is
+    /// 15, and light spreads sideways and down losing one level per block. The shot harness
+    /// places blocks on the client alone, with no light update from a server; the real client
+    /// then shades whatever stands under a roof. Cells above the box keep their light. Returns
+    /// the sections (block coordinates divided by 16) whose light changed.
+    pub fn relight_sky_box(
+        &mut self,
+        min: [i32; 3],
+        max: [i32; 3],
+        margin: i32,
+        opaque: &dyn Fn(BlockState) -> bool,
+    ) -> Vec<[i32; 3]> {
+        let (x0, x1) = (min[0] - margin, max[0] + margin);
+        let (z0, z1) = (min[2] - margin, max[2] + margin);
+        let (y0, y1) = (min[1] - 1, max[1] + 16);
+        let (nx, ny, nz) = (
+            (x1 - x0 + 1) as usize,
+            (y1 - y0 + 1) as usize,
+            (z1 - z0 + 1) as usize,
+        );
+        if nx * ny * nz > 8_000_000 {
+            return Vec::new();
+        }
+        let index = |x: usize, y: usize, z: usize| (y * nz + z) * nx + x;
+        let mut level = vec![0u8; nx * ny * nz];
+        let mut solid = vec![false; nx * ny * nz];
+        let mut queue = std::collections::VecDeque::new();
+        for z in 0..nz {
+            for x in 0..nx {
+                let mut open = true;
+                for y in (0..ny).rev() {
+                    let at = [x0 + x as i32, y0 + y as i32, z0 + z as i32];
+                    let blocked = self
+                        .block(at[0], at[1], at[2])
+                        .is_some_and(|state| opaque(state));
+                    let i = index(x, y, z);
+                    solid[i] = blocked;
+                    if blocked {
+                        open = false;
+                    } else if open {
+                        level[i] = 15;
+                        queue.push_back((x, y, z));
+                    }
+                }
+            }
+        }
+        while let Some((x, y, z)) = queue.pop_front() {
+            let here = level[index(x, y, z)];
+            if here <= 1 {
+                continue;
+            }
+            for (dx, dy, dz) in [(1i32, 0i32, 0i32), (-1, 0, 0), (0, 1, 0), (0, -1, 0), (0, 0, 1), (0, 0, -1)] {
+                let (Some(nx_), Some(ny_), Some(nz_)) = (
+                    x.checked_add_signed(dx as isize).filter(|v| *v < nx),
+                    y.checked_add_signed(dy as isize).filter(|v| *v < ny),
+                    z.checked_add_signed(dz as isize).filter(|v| *v < nz),
+                ) else {
+                    continue;
+                };
+                let i = index(nx_, ny_, nz_);
+                if !solid[i] && level[i] + 1 < here {
+                    level[i] = here - 1;
+                    queue.push_back((nx_, ny_, nz_));
+                }
+            }
+        }
+        let mut changed = Vec::new();
+        for z in 0..nz {
+            for x in 0..nx {
+                for y in 0..ny {
+                    let at = [x0 + x as i32, y0 + y as i32, z0 + z as i32];
+                    let Some((section, local_y)) = self.dimension.light_section_index(at[1]) else {
+                        continue;
+                    };
+                    let Some(column) = self.columns.get_mut(&(at[0] >> 4, at[2] >> 4)) else {
+                        continue;
+                    };
+                    let Some(light) = column.sky_light.get_mut(section) else {
+                        continue;
+                    };
+                    let (lx, lz) = ((at[0] & 15) as usize, (at[2] & 15) as usize);
+                    let new = level[index(x, y, z)];
+                    if light.get(lx, local_y, lz) != new {
+                        light.set(lx, local_y, lz, new);
+                        let pos = [at[0] >> 4, at[1] >> 4, at[2] >> 4];
+                        if !changed.contains(&pos) {
+                            changed.push(pos);
+                        }
+                    }
+                }
+            }
+        }
+        changed
     }
 
     pub fn block_light(&self, x: i32, y: i32, z: i32) -> Option<u8> {

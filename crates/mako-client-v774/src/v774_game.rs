@@ -2000,6 +2000,26 @@ impl Game {
         }
     }
 
+    /// The shot harness puts the oracle's blocks into the client's world without a server, so no
+    /// light update follows: recompute the sky light round them like the real server's engine
+    /// does (a roof shades what stands under it; the entities and the terrain read it).
+    #[cfg(feature = "dev")]
+    fn relight_shot_blocks(&mut self, lo: [i32; 3], hi: [i32; 3]) {
+        let registry = &self.assets.registry;
+        let opaque = |state: mako_world_v774::BlockState| {
+            let name = registry.short_name(state).unwrap_or("air");
+            !(name.ends_with("air")
+                || name == "barrier"
+                || name == "light"
+                || name.contains("glass")
+                || name.contains("water"))
+        };
+        let changed = self.world.relight_sky_box(lo, hi, 16, &opaque);
+        for [x, y, z] in changed {
+            self.mark_section_with_neighbours(SectionPos { x, y, z });
+        }
+    }
+
     fn mark_section_with_neighbours(&mut self, pos: SectionPos) {
         self.mark_section(pos);
         for (dx, dy, dz) in [
@@ -3376,8 +3396,25 @@ impl Game {
         if frame.hardcore {
             self.local.set_hardcore(true);
         }
+        #[cfg(feature = "dev")]
+        let mut placed: Option<([i32; 3], [i32; 3])> = None;
         for event in frame.events {
+            #[cfg(feature = "dev")]
+            if let PlayEvent::BlockUpdate(update) = &event {
+                let at = [update.location.x, update.location.y, update.location.z];
+                placed = Some(match placed {
+                    None => (at, at),
+                    Some((lo, hi)) => (
+                        [lo[0].min(at[0]), lo[1].min(at[1]), lo[2].min(at[2])],
+                        [hi[0].max(at[0]), hi[1].max(at[1]), hi[2].max(at[2])],
+                    ),
+                });
+            }
             self.apply(event);
+        }
+        #[cfg(feature = "dev")]
+        if let Some((lo, hi)) = placed {
+            self.relight_shot_blocks(lo, hi);
         }
         if frame.attack != self.shot_attack {
             self.shot_attack = frame.attack;
