@@ -872,8 +872,8 @@ pub struct Skull {
     pub wide: bool,
 }
 
-/// The skull a block is, `None` for any other block. The dragon head is not
-/// drawn yet; a player head shows the default skin.
+/// The skull a block is, `None` for any other block. A player head shows the default skin; the
+/// dragon head is drawn by the entity pass (`dragon_head_quads`).
 pub fn skull_of(short_name: &str) -> Option<Skull> {
     let (stem, wall) = match short_name.strip_suffix("_wall_skull") {
         Some(stem) => (stem, true),
@@ -894,6 +894,7 @@ pub fn skull_of(short_name: &str) -> Option<Skull> {
         "creeper" => ("entity/creeper/creeper", false),
         "piglin" => ("entity/piglin/piglin", true),
         "player" => ("entity/player/wide/steve", false),
+        "dragon" => (DRAGON_TILE, false),
         _ => return None,
     };
     Some(Skull { tile, wall, wide })
@@ -901,7 +902,7 @@ pub fn skull_of(short_name: &str) -> Option<Skull> {
 
 fn skull_shape(skull: Skull, properties: &[(Box<str>, Box<str>)]) -> Shape {
     let (mut quads, boxes) = skull_quads(skull, properties, false);
-    if skull.tile == PLAYER_TILE {
+    if skull.tile == PLAYER_TILE || skull.tile == DRAGON_TILE {
         // A player head's skin comes with the block entity, so the entity pass draws it
         // (`player_head_quads`); only its outline stays here.
         quads.clear();
@@ -914,6 +915,15 @@ fn skull_shape(skull: Skull, properties: &[(Box<str>, Box<str>)]) -> Shape {
     }
 }
 
+/// The tile of the dragon head, a 256 by 256 texture the entity pass draws (the jaw moves).
+pub const DRAGON_TILE: &str = "entity/enderdragon/dragon";
+/// The side of the dragon texture.
+pub const DRAGON_TEXTURE: f32 = 256.0;
+/// How big the head is drawn against the model (the skull renderer's scale).
+const DRAGON_SCALE: f32 = 0.75;
+/// The height of the model's origin above the block's floor, in block pixels.
+const DRAGON_LIFT: f32 = 7.3;
+
 /// The tile of the default player head, Steve.
 pub const PLAYER_TILE: &str = "entity/player/wide/steve";
 
@@ -922,6 +932,123 @@ pub const PLAYER_TILE: &str = "entity/player/wide/steve";
 /// 64 by 64 skin.
 pub fn player_head_quads(skull: Skull, properties: &[(Box<str>, Box<str>)]) -> Vec<ShapeQuad> {
     skull_quads(skull, properties, true).0
+}
+
+/// One box of the dragon head in model pixels (y down, front at minus z): corner, texture offset
+/// and size. Islands of `entity/enderdragon/dragon.png`.
+struct DragonBox {
+    min: [f32; 3],
+    uv: [f32; 2],
+    size: [f32; 3],
+    jaw: bool,
+}
+
+const DRAGON_BOXES: [DragonBox; 7] = [
+    // upper lip, head, two scales, two nostrils
+    DragonBox {
+        min: [-6.0, -1.0, -24.0],
+        uv: [176.0, 44.0],
+        size: [12.0, 5.0, 16.0],
+        jaw: false,
+    },
+    DragonBox {
+        min: [-8.0, -8.0, -10.0],
+        uv: [112.0, 30.0],
+        size: [16.0, 16.0, 16.0],
+        jaw: false,
+    },
+    DragonBox {
+        min: [-5.0, -12.0, -4.0],
+        uv: [0.0, 0.0],
+        size: [2.0, 4.0, 6.0],
+        jaw: false,
+    },
+    DragonBox {
+        min: [3.0, -12.0, -4.0],
+        uv: [0.0, 0.0],
+        size: [2.0, 4.0, 6.0],
+        jaw: false,
+    },
+    DragonBox {
+        min: [-5.0, -3.0, -22.0],
+        uv: [112.0, 0.0],
+        size: [2.0, 2.0, 4.0],
+        jaw: false,
+    },
+    DragonBox {
+        min: [3.0, -3.0, -22.0],
+        uv: [112.0, 0.0],
+        size: [2.0, 2.0, 4.0],
+        jaw: false,
+    },
+    // jaw, hinged at (0, 4, -8)
+    DragonBox {
+        min: [-6.0, 4.0, -24.0],
+        uv: [176.0, 65.0],
+        size: [12.0, 4.0, 16.0],
+        jaw: true,
+    },
+];
+const DRAGON_JAW_PIVOT: [f32; 3] = [0.0, 4.0, -8.0];
+
+/// The faces of a dragon head block in block pixels with texture coordinates in pixels of the
+/// 256 by 256 texture; `jaw` is how far the jaw is open in radians.
+pub fn dragon_head_quads(
+    skull: Skull,
+    properties: &[(Box<str>, Box<str>)],
+    jaw: f32,
+) -> Vec<ShapeQuad> {
+    let (sin, cos) = jaw.sin_cos();
+    let mut quads = Vec::with_capacity(DRAGON_BOXES.len() * 6);
+    for part in &DRAGON_BOXES {
+        // Model space (y down, front at minus z) to the head frame (y up, front at plus z).
+        let min = [
+            -(part.min[0] + part.size[0]),
+            -(part.min[1] + part.size[1]),
+            -(part.min[2] + part.size[2]),
+        ];
+        let mut boxed = model_box(
+            min,
+            part.uv[0],
+            part.uv[1],
+            part.size[0],
+            part.size[1],
+            part.size[2],
+        );
+        if part.jaw && jaw != 0.0 {
+            let pivot = [
+                -DRAGON_JAW_PIVOT[0],
+                -DRAGON_JAW_PIVOT[1],
+                -DRAGON_JAW_PIVOT[2],
+            ];
+            for quad in &mut boxed {
+                quad.corners = quad.corners.map(|p| {
+                    let (dy, dz) = (p[1] - pivot[1], p[2] - pivot[2]);
+                    [
+                        p[0],
+                        pivot[1] + dy * cos - dz * sin,
+                        pivot[2] + dy * sin + dz * cos,
+                    ]
+                });
+            }
+        }
+        quads.extend(boxed);
+    }
+    let quads = place(quads, DRAGON_SCALE, [8.0, DRAGON_LIFT, 8.0]);
+    if skull.wall {
+        let facing = properties
+            .iter()
+            .find(|(name, _)| name.as_ref() == "facing")
+            .map_or("south", |(_, value)| value.as_ref());
+        let turns = turns_of(facing);
+        place(quads, 1.0, [0.0, 4.0, -4.0])
+            .into_iter()
+            .map(|q| turn(q, turns))
+            .collect()
+    } else {
+        let angle = rotation_degrees(properties) + 180.0;
+        quads.into_iter().map(|q| rotate(q, angle)).collect()
+    }
 }
 
 fn skull_quads(
@@ -1565,7 +1692,7 @@ mod tests {
             bounds(&wall.quads),
             ([4.0, 4.0, 0.0], [12.0, 12.0, 8.0])
         ));
-        assert_eq!(skull_of("dragon_head"), None);
+        assert_eq!(skull_of("dragon_head").map(|s| s.tile), Some(DRAGON_TILE));
         assert_eq!(
             skull_of("player_wall_head"),
             Some(Skull {
