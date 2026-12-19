@@ -1,0 +1,83 @@
+{
+ "name": "sign_range",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 5.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -14,
+    3,
+    -6
+   ],
+   "to": [
+    14,
+    3,
+    22
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "setblock 0 4 15 minecraft:oak_sign[rotation=8]{front_text:{messages:[\"MMMMMMMMMM\",\"MMMMMMMMMM\",\"MMMMMMMMMM\",\"MMMMMMMMMM\"],color:\"black\",has_glowing_text:0b},back_text:{messages:[\"\",\"\",\"\",\"\"],color:\"black\",has_glowing_text:0b},is_waxed:0b}",
+    "setblock 1 4 15 minecraft:oak_sign[rotation=8]{front_text:{messages:[\"MMMMMMMMMM\",\"MMMMMMMMMM\",\"MMMMMMMMMM\",\"MMMMMMMMMM\"],color:\"black\",has_glowing_text:0b},back_text:{messages:[\"\",\"\",\"\",\"\"],color:\"black\",has_glowing_text:0b},is_waxed:0b}",
+    "setblock -1 4 15 minecraft:oak_sign[rotation=8]{front_text:{messages:[\"\",\"\",\"\",\"\"],color:\"black\",has_glowing_text:0b},back_text:{messages:[\"\",\"\",\"\",\"\"],color:\"black\",has_glowing_text:0b},is_waxed:0b}",
+    "setblock 2 4 15 minecraft:oak_sign[rotation=8]{front_text:{messages:[\"MMMMMMMMMM\",\"MMMMMMMMMM\",\"MMMMMMMMMM\",\"MMMMMMMMMM\"],color:\"black\",has_glowing_text:0b},back_text:{messages:[\"\",\"\",\"\",\"\"],color:\"black\",has_glowing_text:0b},is_waxed:0b}",
+    "setblock -2 4 15 minecraft:oak_sign[rotation=8]{front_text:{messages:[\"\",\"\",\"\",\"\"],color:\"black\",has_glowing_text:0b},back_text:{messages:[\"\",\"\",\"\",\"\"],color:\"black\",has_glowing_text:0b},is_waxed:0b}",
+    "setblock 3 4 15 minecraft:oak_sign[rotation=8]{front_text:{messages:[\"MMMMMMMMMM\",\"MMMMMMMMMM\",\"MMMMMMMMMM\",\"MMMMMMMMMM\"],color:\"black\",has_glowing_text:0b},back_text:{messages:[\"\",\"\",\"\",\"\"],color:\"black\",has_glowing_text:0b},is_waxed:0b}",
+    "setblock -3 4 15 minecraft:oak_sign[rotation=8]{front_text:{messages:[\"\",\"\",\"\",\"\"],color:\"black\",has_glowing_text:0b},back_text:{messages:[\"\",\"\",\"\",\"\"],color:\"black\",has_glowing_text:0b},is_waxed:0b}",
+    "setblock 4 4 15 minecraft:oak_sign[rotation=8]{front_text:{messages:[\"MMMMMMMMMM\",\"MMMMMMMMMM\",\"MMMMMMMMMM\",\"MMMMMMMMMM\"],color:\"black\",has_glowing_text:0b},back_text:{messages:[\"\",\"\",\"\",\"\"],color:\"black\",has_glowing_text:0b},is_waxed:0b}",
+    "setblock -4 4 15 minecraft:oak_sign[rotation=8]{front_text:{messages:[\"\",\"\",\"\",\"\"],color:\"black\",has_glowing_text:0b},back_text:{messages:[\"\",\"\",\"\",\"\"],color:\"black\",has_glowing_text:0b},is_waxed:0b}",
+    "setblock 5 4 15 minecraft:oak_sign[rotation=8]{front_text:{messages:[\"MMMMMMMMMM\",\"MMMMMMMMMM\",\"MMMMMMMMMM\",\"MMMMMMMMMM\"],color:\"black\",has_glowing_text:0b},back_text:{messages:[\"\",\"\",\"\",\"\"],color:\"black\",has_glowing_text:0b},is_waxed:0b}",
+    "setblock -5 4 15 minecraft:oak_sign[rotation=8]{front_text:{messages:[\"\",\"\",\"\",\"\"],color:\"black\",has_glowing_text:0b},back_text:{messages:[\"\",\"\",\"\",\"\"],color:\"black\",has_glowing_text:0b},is_waxed:0b}",
+    "setblock 6 4 15 minecraft:oak_sign[rotation=8]{front_text:{messages:[\"MMMMMMMMMM\",\"MMMMMMMMMM\",\"MMMMMMMMMM\",\"MMMMMMMMMM\"],color:\"black\",has_glowing_text:0b},back_text:{messages:[\"\",\"\",\"\",\"\"],color:\"black\",has_glowing_text:0b},is_waxed:0b}",
+    "setblock -6 4 15 minecraft:oak_sign[rotation=8]{front_text:{messages:[\"\",\"\",\"\",\"\"],color:\"black\",has_glowing_text:0b},back_text:{messages:[\"\",\"\",\"\",\"\"],color:\"black\",has_glowing_text:0b},is_waxed:0b}",
+    "setblock 7 4 15 minecraft:oak_sign[rotation=8]{front_text:{messages:[\"MMMMMMMMMM\",\"MMMMMMMMMM\",\"MMMMMMMMMM\",\"MMMMMMMMMM\"],color:\"black\",has_glowing_text:0b},back_text:{messages:[\"\",\"\",\"\",\"\"],color:\"black\",has_glowing_text:0b},is_waxed:0b}",
+    "setblock -7 4 15 minecraft:oak_sign[rotation=8]{front_text:{messages:[\"\",\"\",\"\",\"\"],color:\"black\",has_glowing_text:0b},back_text:{messages:[\"\",\"\",\"\",\"\"],color:\"black\",has_glowing_text:0b},is_waxed:0b}",
+    "setblock 8 4 15 minecraft:oak_sign[rotation=8]{front_text:{messages:[\"MMMMMMMMMM\",\"MMMMMMMMMM\",\"MMMMMMMMMM\",\"MMMMMMMMMM\"],color:\"black\",has_glowing_text:0b},back_text:{messages:[\"\",\"\",\"\",\"\"],color:\"black\",has_glowing_text:0b},is_waxed:0b}",
+    "setblock -8 4 15 minecraft:oak_sign[rotation=8]{front_text:{messages:[\"\",\"\",\"\",\"\"],color:\"black\",has_glowing_text:0b},back_text:{messages:[\"\",\"\",\"\",\"\"],color:\"black\",has_glowing_text:0b},is_waxed:0b}",
+    "setblock 9 4 15 minecraft:oak_sign[rotation=8]{front_text:{messages:[\"MMMMMMMMMM\",\"MMMMMMMMMM\",\"MMMMMMMMMM\",\"MMMMMMMMMM\"],color:\"black\",has_glowing_text:0b},back_text:{messages:[\"\",\"\",\"\",\"\"],color:\"black\",has_glowing_text:0b},is_waxed:0b}",
+    "setblock -9 4 15 minecraft:oak_sign[rotation=8]{front_text:{messages:[\"\",\"\",\"\",\"\"],color:\"black\",has_glowing_text:0b},back_text:{messages:[\"\",\"\",\"\",\"\"],color:\"black\",has_glowing_text:0b},is_waxed:0b}",
+    "setblock 10 4 15 minecraft:oak_sign[rotation=8]{front_text:{messages:[\"MMMMMMMMMM\",\"MMMMMMMMMM\",\"MMMMMMMMMM\",\"MMMMMMMMMM\"],color:\"black\",has_glowing_text:0b},back_text:{messages:[\"\",\"\",\"\",\"\"],color:\"black\",has_glowing_text:0b},is_waxed:0b}",
+    "setblock -10 4 15 minecraft:oak_sign[rotation=8]{front_text:{messages:[\"\",\"\",\"\",\"\"],color:\"black\",has_glowing_text:0b},back_text:{messages:[\"\",\"\",\"\",\"\"],color:\"black\",has_glowing_text:0b},is_waxed:0b}"
+   ]
+  }
+ ],
+ "cleanup": [
+  "setblock 0 4 15 minecraft:air",
+  "setblock 1 4 15 minecraft:air",
+  "setblock -1 4 15 minecraft:air",
+  "setblock 2 4 15 minecraft:air",
+  "setblock -2 4 15 minecraft:air",
+  "setblock 3 4 15 minecraft:air",
+  "setblock -3 4 15 minecraft:air",
+  "setblock 4 4 15 minecraft:air",
+  "setblock -4 4 15 minecraft:air",
+  "setblock 5 4 15 minecraft:air",
+  "setblock -5 4 15 minecraft:air",
+  "setblock 6 4 15 minecraft:air",
+  "setblock -6 4 15 minecraft:air",
+  "setblock 7 4 15 minecraft:air",
+  "setblock -7 4 15 minecraft:air",
+  "setblock 8 4 15 minecraft:air",
+  "setblock -8 4 15 minecraft:air",
+  "setblock 9 4 15 minecraft:air",
+  "setblock -9 4 15 minecraft:air",
+  "setblock 10 4 15 minecraft:air",
+  "setblock -10 4 15 minecraft:air"
+ ],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "a"
+  }
+ ]
+}
