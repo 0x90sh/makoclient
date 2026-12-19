@@ -20,6 +20,19 @@
     20
    ],
    "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -1,
+    10,
+    0
+   ],
+   "to": [
+    1,
+    10,
+    16
+   ],
+   "state": "minecraft:barrier"
   }
  ],
  "events": [
@@ -27,7 +40,7 @@
    "tick": 0,
    "commands": [
     "tp @e[type=!minecraft:player] 0 -60 0",
-    "summon minecraft:breeze 0.5 4 5.0 {NoAI:1b,Silent:1b,Rotation:[180f,0f],active_effects:[{id:\"minecraft:fire_resistance\",amplifier:0b,duration:999999,show_particles:0b}]}"
+    "summon minecraft:breeze 0.5 4 3.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],active_effects:[{id:\"minecraft:fire_resistance\",amplifier:0b,duration:999999,show_particles:0b}]}"
    ]
   },
   {
@@ -41,7 +54,7 @@
    "tick": 12,
    "commands": [
     "tp @e[type=!minecraft:player] 0 -60 0",
-    "summon minecraft:breeze 0.5 4 5.0 {NoAI:1b,Silent:1b,Rotation:[90f,0f],active_effects:[{id:\"minecraft:fire_resistance\",amplifier:0b,duration:999999,show_particles:0b}]}"
+    "summon minecraft:breeze 0.5 4 3.5 {NoAI:1b,Silent:1b,Rotation:[90f,0f],active_effects:[{id:\"minecraft:fire_resistance\",amplifier:0b,duration:999999,show_particles:0b}]}"
    ]
   },
   {
@@ -55,7 +68,7 @@
    "tick": 24,
    "commands": [
     "tp @e[type=!minecraft:player] 0 -60 0",
-    "summon minecraft:breeze 0.5 4 5.0 {NoAI:1b,Silent:1b,Rotation:[0f,0f],active_effects:[{id:\"minecraft:fire_resistance\",amplifier:0b,duration:999999,show_particles:0b}]}"
+    "summon minecraft:breeze 0.5 4 3.5 {NoAI:1b,Silent:1b,Rotation:[0f,0f],active_effects:[{id:\"minecraft:fire_resistance\",amplifier:0b,duration:999999,show_particles:0b}]}"
    ]
   },
   {
@@ -69,7 +82,7 @@
    "tick": 36,
    "commands": [
     "tp @e[type=!minecraft:player] 0 -60 0",
-    "summon minecraft:creaking 0.5 4 6.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],active_effects:[{id:\"minecraft:fire_resistance\",amplifier:0b,duration:999999,show_particles:0b}]}"
+    "summon minecraft:creaking 0.5 4 5.0 {NoAI:1b,Silent:1b,Rotation:[180f,0f],active_effects:[{id:\"minecraft:fire_resistance\",amplifier:0b,duration:999999,show_particles:0b}]}"
    ]
   },
   {
@@ -83,7 +96,7 @@
    "tick": 48,
    "commands": [
     "tp @e[type=!minecraft:player] 0 -60 0",
-    "summon minecraft:creaking 0.5 4 6.5 {NoAI:1b,Silent:1b,Rotation:[90f,0f],active_effects:[{id:\"minecraft:fire_resistance\",amplifier:0b,duration:999999,show_particles:0b}]}"
+    "summon minecraft:creaking 0.5 4 5.0 {NoAI:1b,Silent:1b,Rotation:[90f,0f],active_effects:[{id:\"minecraft:fire_resistance\",amplifier:0b,duration:999999,show_particles:0b}]}"
    ]
   },
   {
@@ -97,7 +110,7 @@
    "tick": 60,
    "commands": [
     "tp @e[type=!minecraft:player] 0 -60 0",
-    "summon minecraft:creaking 0.5 4 6.5 {NoAI:1b,Silent:1b,Rotation:[0f,0f],active_effects:[{id:\"minecraft:fire_resistance\",amplifier:0b,duration:999999,show_particles:0b}]}"
+    "summon minecraft:creaking 0.5 4 5.0 {NoAI:1b,Silent:1b,Rotation:[0f,0f],active_effects:[{id:\"minecraft:fire_resistance\",amplifier:0b,duration:999999,show_particles:0b}]}"
    ]
   },
   {
@@ -111,7 +124,7 @@
    "tick": 72,
    "commands": [
     "tp @e[type=!minecraft:player] 0 -60 0",
-    "summon minecraft:endermite 0.5 4 2.6 {NoAI:1b,Silent:1b,Rotation:[180f,0f],active_effects:[{id:\"minecraft:fire_resistance\",amplifier:0b,duration:999999,show_particles:0b}]}"
+    "summon minecraft:wither 0.5 4 6.0 {NoAI:1b,Silent:1b,Rotation:[180f,0f],active_effects:[{id:\"minecraft:fire_resistance\",amplifier:0b,duration:999999,show_particles:0b}],Invul:0}"
    ]
   },
   {
@@ -125,7 +138,7 @@
    "tick": 84,
    "commands": [
     "tp @e[type=!minecraft:player] 0 -60 0",
-    "summon minecraft:endermite 0.5 4 2.6 {NoAI:1b,Silent:1b,Rotation:[90f,0f],active_effects:[{id:\"minecraft:fire_resistance\",amplifier:0b,duration:999999,show_particles:0b}]}"
+    "summon minecraft:wither 0.5 4 6.0 {NoAI:1b,Silent:1b,Rotation:[90f,0f],active_effects:[{id:\"minecraft:fire_resistance\",amplifier:0b,duration:999999,show_particles:0b}],Invul:0}"
    ]
   },
   {
@@ -139,7 +152,7 @@
    "tick": 96,
    "commands": [
     "tp @e[type=!minecraft:player] 0 -60 0",
-    "summon minecraft:endermite 0.5 4 2.6 {NoAI:1b,Silent:1b,Rotation:[0f,0f],active_effects:[{id:\"minecraft:fire_resistance\",amplifier:0b,duration:999999,show_particles:0b}]}"
+    "summon minecraft:wither 0.5 4 6.0 {NoAI:1b,Silent:1b,Rotation:[0f,0f],active_effects:[{id:\"minecraft:fire_resistance\",amplifier:0b,duration:999999,show_particles:0b}],Invul:0}"
    ]
   },
   {
@@ -153,7 +166,7 @@
    "tick": 108,
    "commands": [
     "tp @e[type=!minecraft:player] 0 -60 0",
-    "summon minecraft:silverfish 0.5 4 2.6 {NoAI:1b,Silent:1b,Rotation:[180f,0f],active_effects:[{id:\"minecraft:fire_resistance\",amplifier:0b,duration:999999,show_particles:0b}]}"
+    "summon minecraft:magma_cube 0.5 4 3.0 {NoAI:1b,Silent:1b,Rotation:[180f,0f],active_effects:[{id:\"minecraft:fire_resistance\",amplifier:0b,duration:999999,show_particles:0b}],Size:0}"
    ]
   },
   {
@@ -167,7 +180,7 @@
    "tick": 120,
    "commands": [
     "tp @e[type=!minecraft:player] 0 -60 0",
-    "summon minecraft:silverfish 0.5 4 2.6 {NoAI:1b,Silent:1b,Rotation:[90f,0f],active_effects:[{id:\"minecraft:fire_resistance\",amplifier:0b,duration:999999,show_particles:0b}]}"
+    "summon minecraft:magma_cube 0.5 4 3.0 {NoAI:1b,Silent:1b,Rotation:[90f,0f],active_effects:[{id:\"minecraft:fire_resistance\",amplifier:0b,duration:999999,show_particles:0b}],Size:0}"
    ]
   },
   {
@@ -181,95 +194,11 @@
    "tick": 132,
    "commands": [
     "tp @e[type=!minecraft:player] 0 -60 0",
-    "summon minecraft:silverfish 0.5 4 2.6 {NoAI:1b,Silent:1b,Rotation:[0f,0f],active_effects:[{id:\"minecraft:fire_resistance\",amplifier:0b,duration:999999,show_particles:0b}]}"
+    "summon minecraft:magma_cube 0.5 4 3.0 {NoAI:1b,Silent:1b,Rotation:[0f,0f],active_effects:[{id:\"minecraft:fire_resistance\",amplifier:0b,duration:999999,show_particles:0b}],Size:0}"
    ]
   },
   {
    "tick": 133,
-   "commands": [
-    "item replace entity @e[type=!minecraft:player,distance=..30] weapon.mainhand with minecraft:air",
-    "item replace entity @e[type=!minecraft:player,distance=..30] weapon.offhand with minecraft:air"
-   ]
-  },
-  {
-   "tick": 144,
-   "commands": [
-    "tp @e[type=!minecraft:player] 0 -60 0",
-    "summon minecraft:wither 0.5 4 8.0 {NoAI:1b,Silent:1b,Rotation:[180f,0f],active_effects:[{id:\"minecraft:fire_resistance\",amplifier:0b,duration:999999,show_particles:0b}]}"
-   ]
-  },
-  {
-   "tick": 145,
-   "commands": [
-    "item replace entity @e[type=!minecraft:player,distance=..30] weapon.mainhand with minecraft:air",
-    "item replace entity @e[type=!minecraft:player,distance=..30] weapon.offhand with minecraft:air"
-   ]
-  },
-  {
-   "tick": 156,
-   "commands": [
-    "tp @e[type=!minecraft:player] 0 -60 0",
-    "summon minecraft:wither 0.5 4 8.0 {NoAI:1b,Silent:1b,Rotation:[90f,0f],active_effects:[{id:\"minecraft:fire_resistance\",amplifier:0b,duration:999999,show_particles:0b}]}"
-   ]
-  },
-  {
-   "tick": 157,
-   "commands": [
-    "item replace entity @e[type=!minecraft:player,distance=..30] weapon.mainhand with minecraft:air",
-    "item replace entity @e[type=!minecraft:player,distance=..30] weapon.offhand with minecraft:air"
-   ]
-  },
-  {
-   "tick": 168,
-   "commands": [
-    "tp @e[type=!minecraft:player] 0 -60 0",
-    "summon minecraft:wither 0.5 4 8.0 {NoAI:1b,Silent:1b,Rotation:[0f,0f],active_effects:[{id:\"minecraft:fire_resistance\",amplifier:0b,duration:999999,show_particles:0b}]}"
-   ]
-  },
-  {
-   "tick": 169,
-   "commands": [
-    "item replace entity @e[type=!minecraft:player,distance=..30] weapon.mainhand with minecraft:air",
-    "item replace entity @e[type=!minecraft:player,distance=..30] weapon.offhand with minecraft:air"
-   ]
-  },
-  {
-   "tick": 180,
-   "commands": [
-    "tp @e[type=!minecraft:player] 0 -60 0",
-    "summon minecraft:magma_cube 0.5 4 4.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],active_effects:[{id:\"minecraft:fire_resistance\",amplifier:0b,duration:999999,show_particles:0b}],Size:0}"
-   ]
-  },
-  {
-   "tick": 181,
-   "commands": [
-    "item replace entity @e[type=!minecraft:player,distance=..30] weapon.mainhand with minecraft:air",
-    "item replace entity @e[type=!minecraft:player,distance=..30] weapon.offhand with minecraft:air"
-   ]
-  },
-  {
-   "tick": 192,
-   "commands": [
-    "tp @e[type=!minecraft:player] 0 -60 0",
-    "summon minecraft:magma_cube 0.5 4 4.5 {NoAI:1b,Silent:1b,Rotation:[90f,0f],active_effects:[{id:\"minecraft:fire_resistance\",amplifier:0b,duration:999999,show_particles:0b}],Size:0}"
-   ]
-  },
-  {
-   "tick": 193,
-   "commands": [
-    "item replace entity @e[type=!minecraft:player,distance=..30] weapon.mainhand with minecraft:air",
-    "item replace entity @e[type=!minecraft:player,distance=..30] weapon.offhand with minecraft:air"
-   ]
-  },
-  {
-   "tick": 204,
-   "commands": [
-    "tp @e[type=!minecraft:player] 0 -60 0",
-    "summon minecraft:magma_cube 0.5 4 4.5 {NoAI:1b,Silent:1b,Rotation:[0f,0f],active_effects:[{id:\"minecraft:fire_resistance\",amplifier:0b,duration:999999,show_particles:0b}],Size:0}"
-   ]
-  },
-  {
-   "tick": 205,
    "commands": [
     "item replace entity @e[type=!minecraft:player,distance=..30] weapon.mainhand with minecraft:air",
     "item replace entity @e[type=!minecraft:player,distance=..30] weapon.offhand with minecraft:air"
@@ -309,36 +238,6 @@
    "ticks": 12,
    "keys": "",
    "screenshot": "creaking_back"
-  },
-  {
-   "ticks": 12,
-   "keys": "",
-   "screenshot": "endermite_front"
-  },
-  {
-   "ticks": 12,
-   "keys": "",
-   "screenshot": "endermite_side"
-  },
-  {
-   "ticks": 12,
-   "keys": "",
-   "screenshot": "endermite_back"
-  },
-  {
-   "ticks": 12,
-   "keys": "",
-   "screenshot": "silverfish_front"
-  },
-  {
-   "ticks": 12,
-   "keys": "",
-   "screenshot": "silverfish_side"
-  },
-  {
-   "ticks": 12,
-   "keys": "",
-   "screenshot": "silverfish_back"
   },
   {
    "ticks": 12,

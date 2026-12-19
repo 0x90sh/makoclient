@@ -20,6 +20,19 @@
     20
    ],
    "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -1,
+    10,
+    0
+   ],
+   "to": [
+    1,
+    10,
+    16
+   ],
+   "state": "minecraft:barrier"
   }
  ],
  "events": [
@@ -27,7 +40,7 @@
    "tick": 0,
    "commands": [
     "tp @e[type=!minecraft:player] 0 -60 0",
-    "summon minecraft:bogged 0.5 4 4.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],active_effects:[{id:\"minecraft:fire_resistance\",amplifier:0b,duration:999999,show_particles:0b}]}"
+    "summon minecraft:bogged 0.5 4 3.0 {NoAI:1b,Silent:1b,Rotation:[180f,0f],active_effects:[{id:\"minecraft:fire_resistance\",amplifier:0b,duration:999999,show_particles:0b}]}"
    ]
   },
   {
@@ -41,7 +54,7 @@
    "tick": 12,
    "commands": [
     "tp @e[type=!minecraft:player] 0 -60 0",
-    "summon minecraft:bogged 0.5 4 4.5 {NoAI:1b,Silent:1b,Rotation:[90f,0f],active_effects:[{id:\"minecraft:fire_resistance\",amplifier:0b,duration:999999,show_particles:0b}]}"
+    "summon minecraft:bogged 0.5 4 3.0 {NoAI:1b,Silent:1b,Rotation:[90f,0f],active_effects:[{id:\"minecraft:fire_resistance\",amplifier:0b,duration:999999,show_particles:0b}]}"
    ]
   },
   {
@@ -55,7 +68,7 @@
    "tick": 24,
    "commands": [
     "tp @e[type=!minecraft:player] 0 -60 0",
-    "summon minecraft:bogged 0.5 4 4.5 {NoAI:1b,Silent:1b,Rotation:[0f,0f],active_effects:[{id:\"minecraft:fire_resistance\",amplifier:0b,duration:999999,show_particles:0b}]}"
+    "summon minecraft:bogged 0.5 4 3.0 {NoAI:1b,Silent:1b,Rotation:[0f,0f],active_effects:[{id:\"minecraft:fire_resistance\",amplifier:0b,duration:999999,show_particles:0b}]}"
    ]
   },
   {
@@ -69,7 +82,7 @@
    "tick": 36,
    "commands": [
     "tp @e[type=!minecraft:player] 0 -60 0",
-    "summon minecraft:parched 0.5 4 4.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],active_effects:[{id:\"minecraft:fire_resistance\",amplifier:0b,duration:999999,show_particles:0b}]}"
+    "summon minecraft:parched 0.5 4 3.0 {NoAI:1b,Silent:1b,Rotation:[180f,0f],active_effects:[{id:\"minecraft:fire_resistance\",amplifier:0b,duration:999999,show_particles:0b}]}"
    ]
   },
   {
@@ -83,7 +96,7 @@
    "tick": 48,
    "commands": [
     "tp @e[type=!minecraft:player] 0 -60 0",
-    "summon minecraft:parched 0.5 4 4.5 {NoAI:1b,Silent:1b,Rotation:[90f,0f],active_effects:[{id:\"minecraft:fire_resistance\",amplifier:0b,duration:999999,show_particles:0b}]}"
+    "summon minecraft:parched 0.5 4 3.0 {NoAI:1b,Silent:1b,Rotation:[90f,0f],active_effects:[{id:\"minecraft:fire_resistance\",amplifier:0b,duration:999999,show_particles:0b}]}"
    ]
   },
   {
@@ -97,7 +110,7 @@
    "tick": 60,
    "commands": [
     "tp @e[type=!minecraft:player] 0 -60 0",
-    "summon minecraft:parched 0.5 4 4.5 {NoAI:1b,Silent:1b,Rotation:[0f,0f],active_effects:[{id:\"minecraft:fire_resistance\",amplifier:0b,duration:999999,show_particles:0b}]}"
+    "summon minecraft:parched 0.5 4 3.0 {NoAI:1b,Silent:1b,Rotation:[0f,0f],active_effects:[{id:\"minecraft:fire_resistance\",amplifier:0b,duration:999999,show_particles:0b}]}"
    ]
   },
   {
@@ -111,7 +124,7 @@
    "tick": 72,
    "commands": [
     "tp @e[type=!minecraft:player] 0 -60 0",
-    "summon minecraft:zombie_villager 0.5 4 4.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],active_effects:[{id:\"minecraft:fire_resistance\",amplifier:0b,duration:999999,show_particles:0b}]}"
+    "summon minecraft:zombie_villager 0.5 4 3.0 {NoAI:1b,Silent:1b,Rotation:[180f,0f],active_effects:[{id:\"minecraft:fire_resistance\",amplifier:0b,duration:999999,show_particles:0b}]}"
    ]
   },
   {
@@ -125,7 +138,7 @@
    "tick": 84,
    "commands": [
     "tp @e[type=!minecraft:player] 0 -60 0",
-    "summon minecraft:zombie_villager 0.5 4 4.5 {NoAI:1b,Silent:1b,Rotation:[90f,0f],active_effects:[{id:\"minecraft:fire_resistance\",amplifier:0b,duration:999999,show_particles:0b}]}"
+    "summon minecraft:zombie_villager 0.5 4 3.0 {NoAI:1b,Silent:1b,Rotation:[90f,0f],active_effects:[{id:\"minecraft:fire_resistance\",amplifier:0b,duration:999999,show_particles:0b}]}"
    ]
   },
   {
@@ -139,7 +152,7 @@
    "tick": 96,
    "commands": [
     "tp @e[type=!minecraft:player] 0 -60 0",
-    "summon minecraft:zombie_villager 0.5 4 4.5 {NoAI:1b,Silent:1b,Rotation:[0f,0f],active_effects:[{id:\"minecraft:fire_resistance\",amplifier:0b,duration:999999,show_particles:0b}]}"
+    "summon minecraft:zombie_villager 0.5 4 3.0 {NoAI:1b,Silent:1b,Rotation:[0f,0f],active_effects:[{id:\"minecraft:fire_resistance\",amplifier:0b,duration:999999,show_particles:0b}]}"
    ]
   },
   {
@@ -153,7 +166,7 @@
    "tick": 108,
    "commands": [
     "tp @e[type=!minecraft:player] 0 -60 0",
-    "summon minecraft:zombified_piglin 0.5 4 4.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],active_effects:[{id:\"minecraft:fire_resistance\",amplifier:0b,duration:999999,show_particles:0b}],IsImmuneToZombification:1b}"
+    "summon minecraft:zombified_piglin 0.5 4 3.0 {NoAI:1b,Silent:1b,Rotation:[180f,0f],active_effects:[{id:\"minecraft:fire_resistance\",amplifier:0b,duration:999999,show_particles:0b}],IsImmuneToZombification:1b}"
    ]
   },
   {
@@ -167,7 +180,7 @@
    "tick": 120,
    "commands": [
     "tp @e[type=!minecraft:player] 0 -60 0",
-    "summon minecraft:zombified_piglin 0.5 4 4.5 {NoAI:1b,Silent:1b,Rotation:[90f,0f],active_effects:[{id:\"minecraft:fire_resistance\",amplifier:0b,duration:999999,show_particles:0b}],IsImmuneToZombification:1b}"
+    "summon minecraft:zombified_piglin 0.5 4 3.0 {NoAI:1b,Silent:1b,Rotation:[90f,0f],active_effects:[{id:\"minecraft:fire_resistance\",amplifier:0b,duration:999999,show_particles:0b}],IsImmuneToZombification:1b}"
    ]
   },
   {
@@ -181,7 +194,7 @@
    "tick": 132,
    "commands": [
     "tp @e[type=!minecraft:player] 0 -60 0",
-    "summon minecraft:zombified_piglin 0.5 4 4.5 {NoAI:1b,Silent:1b,Rotation:[0f,0f],active_effects:[{id:\"minecraft:fire_resistance\",amplifier:0b,duration:999999,show_particles:0b}],IsImmuneToZombification:1b}"
+    "summon minecraft:zombified_piglin 0.5 4 3.0 {NoAI:1b,Silent:1b,Rotation:[0f,0f],active_effects:[{id:\"minecraft:fire_resistance\",amplifier:0b,duration:999999,show_particles:0b}],IsImmuneToZombification:1b}"
    ]
   },
   {
@@ -195,7 +208,7 @@
    "tick": 144,
    "commands": [
     "tp @e[type=!minecraft:player] 0 -60 0",
-    "summon minecraft:piglin 0.5 4 4.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],active_effects:[{id:\"minecraft:fire_resistance\",amplifier:0b,duration:999999,show_particles:0b}],IsImmuneToZombification:1b}"
+    "summon minecraft:piglin 0.5 4 3.0 {NoAI:1b,Silent:1b,Rotation:[180f,0f],active_effects:[{id:\"minecraft:fire_resistance\",amplifier:0b,duration:999999,show_particles:0b}],IsImmuneToZombification:1b}"
    ]
   },
   {
@@ -209,7 +222,7 @@
    "tick": 156,
    "commands": [
     "tp @e[type=!minecraft:player] 0 -60 0",
-    "summon minecraft:piglin 0.5 4 4.5 {NoAI:1b,Silent:1b,Rotation:[90f,0f],active_effects:[{id:\"minecraft:fire_resistance\",amplifier:0b,duration:999999,show_particles:0b}],IsImmuneToZombification:1b}"
+    "summon minecraft:piglin 0.5 4 3.0 {NoAI:1b,Silent:1b,Rotation:[90f,0f],active_effects:[{id:\"minecraft:fire_resistance\",amplifier:0b,duration:999999,show_particles:0b}],IsImmuneToZombification:1b}"
    ]
   },
   {
@@ -223,7 +236,7 @@
    "tick": 168,
    "commands": [
     "tp @e[type=!minecraft:player] 0 -60 0",
-    "summon minecraft:piglin 0.5 4 4.5 {NoAI:1b,Silent:1b,Rotation:[0f,0f],active_effects:[{id:\"minecraft:fire_resistance\",amplifier:0b,duration:999999,show_particles:0b}],IsImmuneToZombification:1b}"
+    "summon minecraft:piglin 0.5 4 3.0 {NoAI:1b,Silent:1b,Rotation:[0f,0f],active_effects:[{id:\"minecraft:fire_resistance\",amplifier:0b,duration:999999,show_particles:0b}],IsImmuneToZombification:1b}"
    ]
   },
   {
@@ -237,7 +250,7 @@
    "tick": 180,
    "commands": [
     "tp @e[type=!minecraft:player] 0 -60 0",
-    "summon minecraft:piglin_brute 0.5 4 4.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],active_effects:[{id:\"minecraft:fire_resistance\",amplifier:0b,duration:999999,show_particles:0b}],IsImmuneToZombification:1b}"
+    "summon minecraft:piglin_brute 0.5 4 3.0 {NoAI:1b,Silent:1b,Rotation:[180f,0f],active_effects:[{id:\"minecraft:fire_resistance\",amplifier:0b,duration:999999,show_particles:0b}],IsImmuneToZombification:1b}"
    ]
   },
   {
@@ -251,7 +264,7 @@
    "tick": 192,
    "commands": [
     "tp @e[type=!minecraft:player] 0 -60 0",
-    "summon minecraft:piglin_brute 0.5 4 4.5 {NoAI:1b,Silent:1b,Rotation:[90f,0f],active_effects:[{id:\"minecraft:fire_resistance\",amplifier:0b,duration:999999,show_particles:0b}],IsImmuneToZombification:1b}"
+    "summon minecraft:piglin_brute 0.5 4 3.0 {NoAI:1b,Silent:1b,Rotation:[90f,0f],active_effects:[{id:\"minecraft:fire_resistance\",amplifier:0b,duration:999999,show_particles:0b}],IsImmuneToZombification:1b}"
    ]
   },
   {
@@ -265,7 +278,7 @@
    "tick": 204,
    "commands": [
     "tp @e[type=!minecraft:player] 0 -60 0",
-    "summon minecraft:piglin_brute 0.5 4 4.5 {NoAI:1b,Silent:1b,Rotation:[0f,0f],active_effects:[{id:\"minecraft:fire_resistance\",amplifier:0b,duration:999999,show_particles:0b}],IsImmuneToZombification:1b}"
+    "summon minecraft:piglin_brute 0.5 4 3.0 {NoAI:1b,Silent:1b,Rotation:[0f,0f],active_effects:[{id:\"minecraft:fire_resistance\",amplifier:0b,duration:999999,show_particles:0b}],IsImmuneToZombification:1b}"
    ]
   },
   {
