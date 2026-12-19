@@ -284,6 +284,11 @@ impl Ui {
         self.blur_split = Some(self.index_count());
     }
 
+    /// Whether something already marked where the part under the blur ends.
+    pub fn has_blur_split(&self) -> bool {
+        self.blur_split.is_some()
+    }
+
     pub fn vertex_count(&self) -> usize {
         self.vertices.len()
     }
