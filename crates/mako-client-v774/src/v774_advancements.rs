@@ -923,6 +923,7 @@ fn draw_spans_plain(ui: &mut Ui, (x, y): (f32, f32), spans: &[FlatSpan], color: 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use mako_protocol::Packet;
     use mako_protocol::v774::nbt::Nbt;
     use mako_protocol::v774::screens::clientbound::{
         AdvancementDisplay, AdvancementProgress, CriterionProgress, FLAG_BACKGROUND,
