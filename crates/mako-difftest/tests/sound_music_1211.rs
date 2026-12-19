@@ -1,0 +1,274 @@
+//! Background music of the 1.21.11 client checked against the real client's music manager in the
+//! "Oracle traces" workflow (`scenarios/1.21.11-sound-music`): which track each place asks for,
+//! when the first and the following tracks start under the three frequency options, and how the
+//! wait behaves while nothing is to play.
+//!
+//! The real client ran with its master volume at 0, so a track it starts is over by the next tick
+//! and the manager re-rolls its wait at once; the tests feed our manager the same ("not playing")
+//! and compare the start ticks. Which file of an event plays, and the default and frequent waits
+//! after a track, are random: only their ranges are checked.
+
+use std::error::Error;
+use std::fs;
+use std::path::Path;
+
+use mako_audio::{Frequency, Track, TrackMusic};
+use mako_client_v774::v774_music::{Situation, choose};
+use serde_json::Value;
+
+type Result<T> = std::result::Result<T, Box<dyn Error>>;
+
+fn read(name: &str) -> Result<Value> {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("traces/1.21.11-sound-more")
+        .join(format!("{name}.json"));
+    Ok(serde_json::from_str(&fs::read_to_string(path)?)?)
+}
+
+/// The tick and event of every music track the real client started.
+fn starts(trace: &Value) -> Result<Vec<(usize, String)>> {
+    let mut out = Vec::new();
+    for (i, tick) in trace["ticks"].as_array().ok_or("ticks")?.iter().enumerate() {
+        for s in tick["sounds"].as_array().into_iter().flatten() {
+            if s["source"] == "music" {
+                let id = s["id"].as_str().ok_or("id")?;
+                out.push((i, id.strip_prefix("minecraft:").unwrap_or(id).to_string()));
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// The wait the real manager holds after each tick.
+fn delays(trace: &Value) -> Result<Vec<i64>> {
+    trace["ticks"]
+        .as_array()
+        .ok_or("ticks")?
+        .iter()
+        .skip(1)
+        .map(|t| Ok(t["music"]["nextSongDelay"].as_i64().ok_or("delay")?))
+        .collect()
+}
+
+fn scenario_situation<'a>(name: &'a str) -> Situation<'a> {
+    let biome = name
+        .strip_prefix("biome_")
+        .or_else(|| name.strip_prefix("underwater_"))
+        .map(|b| match b {
+            "deep_ocean" | "frozen_ocean" | "river" => b,
+            "plains" => "plains",
+            other => other,
+        });
+    Situation {
+        in_world: true,
+        in_end: name.contains("dimension_end"),
+        // The End's dragon fight shows its boss bar the whole time.
+        boss_music: name.contains("dimension_end"),
+        creative: name.contains("creative"),
+        eyes_in_water: name.starts_with("underwater_"),
+        biome: Some(biome.unwrap_or("plains")),
+    }
+}
+
+/// The track the real client asks for in every place: forest, desert, caves, Nether biomes, the
+/// pale garden (nothing), the End biomes outside the End (the usual game music), creative, and
+/// under water in an ocean or a river and in a plains pool.
+#[test]
+fn music_choice_matches_vanilla_1_21_11() -> Result<()> {
+    let names = [
+        "constant_plains",
+        "constant_creative",
+        "biome_forest",
+        "biome_flower_forest",
+        "biome_old_growth_pine_taiga",
+        "biome_taiga",
+        "biome_swamp",
+        "biome_jungle",
+        "biome_bamboo_jungle",
+        "biome_desert",
+        "biome_badlands",
+        "biome_meadow",
+        "biome_cherry_grove",
+        "biome_grove",
+        "biome_frozen_peaks",
+        "biome_lush_caves",
+        "biome_dripstone_caves",
+        "biome_deep_dark",
+        "biome_nether_wastes",
+        "biome_crimson_forest",
+        "biome_soul_sand_valley",
+        "biome_pale_garden",
+        "biome_the_end",
+        "biome_end_highlands",
+        "biome_plains",
+        "underwater_deep_ocean",
+        "underwater_plains",
+        "underwater_frozen_ocean",
+        "underwater_river",
+        "dimension_end",
+    ];
+    let mut failures = Vec::new();
+    for name in names {
+        let Ok(trace) = read(name) else {
+            failures.push(format!("{name}: no trace"));
+            continue;
+        };
+        let started = starts(&trace)?;
+        let wanted = choose(&scenario_situation(name)).map(|w| w.track.event);
+        match (wanted, started.first()) {
+            (Some(ours), Some((_, real))) if ours == real => {}
+            (None, None) => {}
+            (ours, real) => failures.push(format!("{name}: ours {ours:?}, real {real:?}")),
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+    Ok(())
+}
+
+/// Plays the manager like the real client's silent run: every track is over the tick after it
+/// starts. `first` is the index of the first tick the manager runs in the trace's time.
+fn simulate(frequency: Frequency, track: Option<&Track>, first: i64, ticks: i64) -> Vec<i64> {
+    let mut manager = TrackMusic::new();
+    manager.stopped_outside();
+    let mut roll = |min: i32, max: i32| min + (max - min) / 2;
+    manager.set_frequency(frequency, track, &mut roll);
+    let mut out = Vec::new();
+    let mut playing = false;
+    for tick in first..ticks {
+        let outcome = manager.tick(track, 1.0, false, &mut roll);
+        if outcome.start.is_some() {
+            playing = true;
+            out.push(tick);
+        }
+        let _ = playing;
+    }
+    out
+}
+
+/// With the music frequency on constant the first track starts a hundred ticks after the option
+/// changed and the next ones 101 ticks apart (a wait of 100, one tick to notice the track is
+/// over): the same start ticks as ours, in the overworld, in creative, under biomes and water.
+#[test]
+fn constant_music_starts_when_vanilla_does() -> Result<()> {
+    for name in [
+        "constant_plains",
+        "constant_creative",
+        "constant_again",
+        "biome_forest",
+        "biome_desert",
+        "biome_the_end",
+        "underwater_deep_ocean",
+    ] {
+        let trace = read(name)?;
+        let real: Vec<i64> = starts(&trace)?.iter().map(|(t, _)| *t as i64).collect();
+        let wait = delays(&trace)?;
+        // The wait shown at tick 1 tells when the option changed: 100 minus the ticks since.
+        let first = 1 - (100 - wait[0]) + 1;
+        let situation = scenario_situation(name);
+        let wanted = choose(&situation).ok_or("no track")?;
+        let ours = simulate(
+            Frequency::Constant,
+            Some(&wanted.track),
+            first,
+            trace["ticks"].as_array().ok_or("ticks")?.len() as i64,
+        );
+        assert!(real.len() >= 2, "{name}: {real:?}");
+        assert_eq!(ours, real, "{name}");
+    }
+    Ok(())
+}
+
+/// Changing dimension adds a hundred ticks to the wait, which the constant frequency then caps at
+/// its hundred: the real manager's wait jumps to 99 when the player arrives in the End or the
+/// Nether and when they come back, and counts down one a tick everywhere else. The dragon track
+/// in the End starts a hundred ticks after the arrival.
+#[test]
+fn changing_dimension_resets_the_wait_as_in_vanilla_1_21_11() -> Result<()> {
+    for (name, wanted) in [
+        ("dimension_nether", vec![Track::GAME]),
+        ("dimension_end", vec![Track::GAME, Track::DRAGON]),
+    ] {
+        let trace = read(name)?;
+        let real = delays(&trace)?;
+        let jumps: Vec<usize> = real
+            .windows(2)
+            .enumerate()
+            .filter(|(_, w)| w[1] > w[0])
+            .map(|(i, _)| i + 2)
+            .collect();
+        assert!(!jumps.is_empty(), "{name}: the wait never jumped");
+        let mut manager = TrackMusic::new();
+        manager.stopped_outside();
+        let mut roll = |min: i32, _max: i32| min;
+        let first = 1 - (100 - real[0]) + 1;
+        let mut track = wanted[0];
+        manager.set_frequency(Frequency::Constant, Some(&track), &mut roll);
+        let start = real
+            .iter()
+            .position(|w| *w == 0)
+            .map_or(real.len(), |i| i + 1);
+        let mut series = Vec::new();
+        let mut arrivals = 0;
+        for tick in first..(real.len() as i64 + 1) {
+            if jumps.contains(&(tick as usize)) {
+                manager.dimension_changed();
+                arrivals += 1;
+                if arrivals == 1 {
+                    track = *wanted.last().ok_or("track")?;
+                }
+            }
+            let outcome = manager.tick(Some(&track), 1.0, false, &mut roll);
+            if tick >= 1 {
+                series.push(i64::from(manager.wait()));
+            }
+            if outcome.start.is_some() {
+                break;
+            }
+        }
+        let compared = start.min(series.len()).min(real.len());
+        assert_eq!(&series[..compared - 1], &real[..compared - 1], "{name}");
+    }
+    Ok(())
+}
+
+/// The pale garden asks for nothing: the wait is held at 100 and no track starts.
+#[test]
+fn the_pale_garden_holds_the_wait_at_a_hundred() -> Result<()> {
+    let trace = read("biome_pale_garden")?;
+    assert!(starts(&trace)?.is_empty());
+    let waits = delays(&trace)?;
+    assert!(waits.iter().skip(2).all(|w| *w == 100), "{waits:?}");
+    let mut manager = TrackMusic::new();
+    let mut roll = |min: i32, _max: i32| min;
+    manager.set_frequency(Frequency::Constant, None, &mut roll);
+    for _ in 0..50 {
+        let outcome = manager.tick(None, 0.0, false, &mut roll);
+        assert!(outcome.start.is_none());
+    }
+    Ok(())
+}
+
+/// The first wait the real manager rolls: 12000 ticks exactly on frequent, between 12000 and 24000
+/// on the default (22 ticks pass between the option and the first recorded tick).
+#[test]
+fn first_waits_follow_the_frequency_option() -> Result<()> {
+    let frequent = delays(&read("frequent_plains")?)?[0] + 22;
+    assert_eq!(frequent, 12_000);
+    let default = delays(&read("default_plains")?)?[0] + 22;
+    assert!((12_000..=24_000).contains(&default), "{default}");
+    let track = Track::GAME;
+    let mut roll = |min: i32, max: i32| (min + max) / 2;
+    let mut manager = TrackMusic::new();
+    manager.stopped_outside();
+    manager.set_frequency(Frequency::Frequent, Some(&track), &mut roll);
+    let mut waited = 0;
+    while manager
+        .tick(Some(&track), 1.0, false, &mut roll)
+        .start
+        .is_none()
+    {
+        waited += 1;
+    }
+    assert_eq!(waited, 12_000);
+    Ok(())
+}

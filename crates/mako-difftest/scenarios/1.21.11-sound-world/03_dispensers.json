@@ -1,0 +1,116 @@
+{
+ "wire": true,
+ "received_wire": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    60
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    4,
+    4,
+    4
+   ],
+   "to": [
+    4,
+    4,
+    4
+   ],
+   "state": "minecraft:dispenser[facing=up]"
+  },
+  {
+   "from": [
+    -4,
+    4,
+    4
+   ],
+   "to": [
+    -4,
+    4,
+    4
+   ],
+   "state": "minecraft:dispenser[facing=up]"
+  },
+  {
+   "from": [
+    0,
+    4,
+    8
+   ],
+   "to": [
+    0,
+    4,
+    8
+   ],
+   "state": "minecraft:dispenser[facing=up]"
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!player]"
+ ],
+ "name": "dispensers",
+ "events": [
+  {
+   "tick": 2,
+   "commands": [
+    "item replace block 4 4 4 container.0 with minecraft:arrow 4",
+    "item replace block -4 4 4 container.0 with minecraft:cobblestone 4"
+   ]
+  },
+  {
+   "tick": 10,
+   "commands": [
+    "setblock 4 4 5 minecraft:redstone_block"
+   ]
+  },
+  {
+   "tick": 20,
+   "commands": [
+    "setblock -4 4 5 minecraft:redstone_block"
+   ]
+  },
+  {
+   "tick": 30,
+   "commands": [
+    "setblock 0 4 9 minecraft:redstone_block"
+   ]
+  },
+  {
+   "tick": 45,
+   "commands": [
+    "setblock 4 4 5 minecraft:air",
+    "setblock -4 4 5 minecraft:air",
+    "setblock 0 4 9 minecraft:air"
+   ]
+  },
+  {
+   "tick": 55,
+   "commands": [
+    "setblock 4 4 5 minecraft:redstone_block"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 80,
+   "keys": ""
+  }
+ ]
+}

@@ -1,0 +1,43 @@
+{
+ "music": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    60
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "name": "default_plains",
+ "steps": [
+  {
+   "ticks": 260,
+   "keys": ""
+  }
+ ],
+ "options": {
+  "musicFrequency": 0.0
+ },
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "stopsound @a music"
+   ]
+  }
+ ]
+}

@@ -14,4 +14,9 @@ public abstract class SoundManagerMixin {
 	private void makoOracleSound(SoundInstance sound, CallbackInfoReturnable<?> ci) {
 		Capture.sound(sound);
 	}
+
+	@Inject(method = "play", at = @At("RETURN"))
+	private void makoOracleSoundResolved(SoundInstance sound, CallbackInfoReturnable<?> ci) {
+		Capture.soundResolved(sound);
+	}
 }
