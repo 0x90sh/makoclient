@@ -32,7 +32,7 @@
     "summon minecraft:wolf -2.1 4.0 7.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[90f,0f],Sitting:1b}",
     "summon minecraft:fox 0.5 4.0 7.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[90f,0f],Sleeping:1b}",
     "summon minecraft:fox 3.1 4.0 7.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[90f,0f],Sitting:1b}",
-    "summon minecraft:camel 5.7 4.0 7.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[90f,0f],LastPoseTick:-100000L}",
+    "summon minecraft:camel 5.7 4.0 7.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[90f,0f],LastPoseTick:-1L}",
     "summon minecraft:parrot 8.3 4.0 7.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[90f,0f],Sitting:1b}"
    ]
   }
@@ -42,7 +42,7 @@
  ],
  "steps": [
   {
-   "ticks": 30,
+   "ticks": 100,
    "keys": "",
    "screenshot": "a"
   }

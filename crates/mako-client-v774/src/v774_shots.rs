@@ -1924,6 +1924,7 @@ impl Shots {
         let words: Vec<&str> = line.split_whitespace().collect();
         let word = |i: usize| words.get(i).copied().unwrap_or("");
         let mut out = Vec::new();
+        let player_id = entity_id;
         match (word(0), word(1)) {
             // The oracle unlocks every recipe: the jar's crafting recipes, all new.
             ("recipe", "give") if self.recipes => {
@@ -2403,13 +2404,26 @@ impl Shots {
                     ("legs", 3),
                     ("chest", 4),
                     ("head", 5),
+                    ("body", 6),
+                    ("saddle", 7),
                 ] {
                     let Some(at) = line.find(&format!("{key}:{{id:\"")) else {
                         continue;
                     };
                     let from = at + key.len() + 6;
                     let name = line[from..].split('"').next().unwrap_or("");
-                    if let Some(slot) = Self::item_slot(items, name, 1) {
+                    if let Some(mut slot) = Self::item_slot(items, name, 1) {
+                        // components:{"minecraft:dyed_color":N} of this item
+                        let item_text = line[from..].split("}}").next().unwrap_or("");
+                        if let Some(dye) = item_text.split("dyed_color\":").nth(1)
+                            && let Ok(rgb) = dye
+                                .chars()
+                                .take_while(char::is_ascii_digit)
+                                .collect::<String>()
+                                .parse::<i32>()
+                        {
+                            slot.added.push(DataComponent::DyedColor(rgb));
+                        }
                         slots.push((slot_id, slot));
                     }
                 }
@@ -2690,6 +2704,25 @@ impl Shots {
                         entity_id,
                         entries: meta,
                     }));
+                }
+                // Passengers:[{id:"minecraft:villager",...}]: one rider, summoned at the same
+                // spot and linked like the server's Set Passengers.
+                if let Some(at) = line.find("Passengers:[{id:\"") {
+                    let rider = line[at + 17..].split('"').next().unwrap_or("").to_string();
+                    let rider_line = format!(
+                        "summon {rider} {} {} {} {{NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[0f,0f]}}",
+                        word(2),
+                        word(3),
+                        word(4)
+                    );
+                    let mut events = self.command(&rider_line, player_id, (items, blocks))?;
+                    out.append(&mut events);
+                    if let Some(&(rider_id, ..)) = self.summoned.last() {
+                        out.push(PlayEvent::Passengers(entity_cb::SetPassengers {
+                            entity_id,
+                            passengers: vec![rider_id],
+                        }));
+                    }
                 }
             }
             // `tp @e[type=!player] ...` and `kill`: take away what `summon` made.
@@ -3506,6 +3539,8 @@ fn passive_meta(raw_type: &str, line: &str) -> Vec<EntityDataEntry> {
             out.push(entry(17, EntityDataValue::Int(i32::from(snow))));
             if line.contains("Sleeping:1b") {
                 out.push(entry(18, EntityDataValue::Byte(0x20)));
+            } else if line.contains("Sitting:1b") {
+                out.push(entry(18, EntityDataValue::Byte(0x01)));
             }
         }
         "minecraft:rabbit" => {
@@ -3516,6 +3551,9 @@ fn passive_meta(raw_type: &str, line: &str) -> Vec<EntityDataEntry> {
         "minecraft:parrot" => {
             if let Some(v) = nbt_number(line, "Variant:") {
                 out.push(entry(19, EntityDataValue::Int(v)));
+            }
+            if line.contains("Sitting:1b") {
+                out.push(entry(17, EntityDataValue::Byte(1)));
             }
         }
         "minecraft:bee" => {
@@ -3567,6 +3605,44 @@ fn passive_meta(raw_type: &str, line: &str) -> Vec<EntityDataEntry> {
         "minecraft:mooshroom" => {
             let brown = nbt_text(line, "Type:") == Some("brown");
             out.push(entry(17, EntityDataValue::Int(i32::from(brown))));
+        }
+        "minecraft:donkey" | "minecraft:mule" => {
+            if line.contains("ChestedHorse:1b") {
+                out.push(entry(18, EntityDataValue::Boolean(true)));
+            }
+        }
+        "minecraft:camel" | "minecraft:camel_husk" => {
+            if let Some(v) = nbt_number(line, "LastPoseTick:") {
+                out.push(entry(19, EntityDataValue::Long(i64::from(v))));
+            }
+        }
+        "minecraft:snow_golem" => {
+            if line.contains("Pumpkin:0b") {
+                out.push(entry(16, EntityDataValue::Byte(0)));
+            }
+        }
+        "minecraft:copper_golem" => {
+            let state = match nbt_text(line, "weather_state:") {
+                Some("exposed") => 1,
+                Some("weathered") => 2,
+                Some("oxidized") => 3,
+                _ => 0,
+            };
+            if state != 0 {
+                out.push(entry(
+                    16,
+                    EntityDataValue::WeatheringCopperGolemState(state),
+                ));
+            }
+        }
+        "minecraft:goat" if line.contains("IsScreamingGoat:1b") => {
+            out.push(entry(17, EntityDataValue::Boolean(true)));
+        }
+        "minecraft:turtle" if line.contains("HasEgg:1b") => {
+            out.push(entry(17, EntityDataValue::Boolean(true)));
+        }
+        "minecraft:bat" if line.contains("BatFlags:1b") => {
+            out.push(entry(16, EntityDataValue::Byte(1)));
         }
         _ => {}
     }

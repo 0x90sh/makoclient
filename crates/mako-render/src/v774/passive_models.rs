@@ -22,6 +22,11 @@ pub const BASE: u8 = 1;
 pub const SADDLE: u8 = 2;
 pub const BODY_ARMOUR: u8 = 4;
 pub const DECOR: u8 = 8;
+/// Parts drawn only while the mob has a rider (reins).
+pub const RIDDEN: u8 = 64;
+/// Extra geometry layers some models use for their own states.
+pub const STATE_A: u8 = 16;
+pub const STATE_B: u8 = 32;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum PAnim {
@@ -61,6 +66,8 @@ pub struct PPart {
     /// Bit mask of the geometry layers the part belongs to ([`BASE`], [`SADDLE`], ...).
     pub mask: u8,
     pub anim: PAnim,
+    /// Uniform scale of the part and its cubes (1 for none), about the pivot.
+    pub scale: f32,
 }
 
 pub const fn pp(name: &'static str, cubes: &'static [Cube], pivot: [f32; 3]) -> PPart {
@@ -73,6 +80,7 @@ pub const fn pp(name: &'static str, cubes: &'static [Cube], pivot: [f32; 3]) -> 
         head: false,
         mask: BASE,
         anim: PAnim::Static,
+        scale: 1.0,
     }
 }
 
@@ -90,6 +98,11 @@ impl PPart {
     /// The part moves with the head when the model is a baby (the baby head is scaled apart).
     pub const fn head(mut self) -> Self {
         self.head = true;
+        self
+    }
+
+    pub const fn scaled(mut self, scale: f32) -> Self {
+        self.scale = scale;
         self
     }
 
@@ -144,6 +157,10 @@ pub struct Look {
     pub body_item: u8,
     pub saddled: bool,
     pub chested: bool,
+    /// A rider sits on the mob (the reins are drawn).
+    pub ridden: bool,
+    /// Dye colour (0xRRGGBB) of leather horse armour.
+    pub body_rgb: u32,
     /// Pufferfish puff state 0 to 2.
     pub puff: u8,
     pub sitting: bool,
@@ -169,6 +186,8 @@ impl Default for Look {
             body_item: 0,
             saddled: false,
             chested: false,
+            ridden: false,
+            body_rgb: 0xa0_65_40,
             puff: 0,
             sitting: false,
             sleeping: false,
@@ -319,6 +338,7 @@ impl PModel {
             joint.angles = Vec3::from(part.angles);
         }
         animate(&mut joints, self.parts, pose, look);
+        self.state_pose(&mut joints, look);
         let whole_baby = if pose.baby && self.baby == Baby::Whole {
             0.5
         } else {
@@ -352,6 +372,9 @@ impl PModel {
                 mats[usize::from(part.parent)]
             };
             mats[i] = group * joints[i].matrix();
+            if part.scale != 1.0 {
+                mats[i] *= Mat4::from_scale(Vec3::splat(part.scale));
+            }
         }
     }
 
@@ -381,6 +404,167 @@ impl PModel {
                     push_cube(out, mats[i], &grown, inv, part.name, false, false);
                 }
             }
+        }
+    }
+
+    /// Sitting, sleeping, lying and hanging poses: the part positions and angles the real
+    /// client's model takes while the entity data says so (fitted to the real frames of
+    /// `1.21.11-shots-passive2/p2_pose`).
+    fn state_pose(&self, joints: &mut [Joint], look: &Look) {
+        if !(look.sitting || look.sleeping || look.lying || look.hanging) {
+            return;
+        }
+        let short = self.name.strip_prefix("minecraft:").unwrap_or(self.name);
+        let mut set = |name: &str, pivot: Option<[f32; 3]>, angles: Option<[f32; 3]>| {
+            if let Some(i) = self.part_index(name)
+                && let Some(joint) = joints.get_mut(i)
+            {
+                if let Some(p) = pivot {
+                    joint.pivot = Vec3::from(p);
+                }
+                if let Some(a) = angles {
+                    joint.angles = Vec3::from(a);
+                }
+            }
+        };
+        match short {
+            "wolf" if look.sitting => {
+                set("mane", Some([-1.0, 16.0, -3.0]), Some([1.2566, 0.0, 0.0]));
+                set("body", Some([0.0, 18.0, 0.0]), Some([FRAC_PI_4, 0.0, 0.0]));
+                set("tail", Some([-1.0, 21.0, 6.0]), None);
+                set(
+                    "leg_back_right",
+                    Some([-2.5, 22.7, 2.0]),
+                    Some([4.7124, 0.0, 0.0]),
+                );
+                set(
+                    "leg_back_left",
+                    Some([0.5, 22.7, 2.0]),
+                    Some([4.7124, 0.0, 0.0]),
+                );
+                set(
+                    "leg_front_right",
+                    Some([-2.49, 17.0, -4.0]),
+                    Some([5.8119, 0.0, 0.0]),
+                );
+                set(
+                    "leg_front_left",
+                    Some([0.51, 17.0, -4.0]),
+                    Some([5.8119, 0.0, 0.0]),
+                );
+            }
+            "cat" | "ocelot" if look.sitting => {
+                set("body", Some([0.0, 8.0, -5.0]), Some([FRAC_PI_4, 0.0, 0.0]));
+                set("head", Some([0.0, 11.7, -8.0]), None);
+                set("tail1", Some([0.0, 23.0, 6.0]), Some([1.7279, 0.0, 0.0]));
+                set("tail2", Some([0.0, 22.0, 13.2]), Some([2.6704, 0.0, 0.0]));
+                set(
+                    "back_left_leg",
+                    Some([1.1, 21.0, 2.0]),
+                    Some([-HALF_PI, 0.0, 0.0]),
+                );
+                set(
+                    "back_right_leg",
+                    Some([-1.1, 21.0, 2.0]),
+                    Some([-HALF_PI, 0.0, 0.0]),
+                );
+                set(
+                    "front_left_leg",
+                    Some([1.2, 14.1, -5.0]),
+                    Some([-0.157, 0.0, 0.0]),
+                );
+                set(
+                    "front_right_leg",
+                    Some([-1.2, 14.1, -5.0]),
+                    Some([-0.157, 0.0, 0.0]),
+                );
+            }
+            "cat" | "ocelot" if look.lying => {
+                set("body", Some([0.0, 14.0, -10.0]), None);
+                set("head", Some([0.0, 17.0, -9.0]), None);
+            }
+            "fox" if look.sitting => {
+                set(
+                    "body",
+                    Some([0.0, 12.0, -3.0]),
+                    Some([std::f32::consts::FRAC_PI_6, 0.0, 0.0]),
+                );
+                set("head", Some([-1.0, 9.5, -2.5]), None);
+                set(
+                    "right_hind_leg",
+                    Some([-5.0, 22.0, 3.0]),
+                    Some([-HALF_PI, 0.0, 0.0]),
+                );
+                set(
+                    "left_hind_leg",
+                    Some([-1.0, 22.0, 3.0]),
+                    Some([-HALF_PI, 0.0, 0.0]),
+                );
+                set("right_front_leg", None, Some([0.0, 0.0, 0.0]));
+                set("left_front_leg", None, Some([0.0, 0.0, 0.0]));
+                set("tail", Some([-4.0, 9.5, 2.0]), Some([1.05, 0.0, 0.0]));
+            }
+            "fox" if look.sleeping => {
+                set("head", Some([-1.0, 14.5, -1.0]), Some([0.0, 0.0, 0.0]));
+                set("body", Some([0.0, 19.0, -6.0]), None);
+                set(
+                    "right_hind_leg",
+                    Some([-5.0, 21.5, 7.0]),
+                    Some([-HALF_PI, 0.0, 0.0]),
+                );
+                set(
+                    "left_hind_leg",
+                    Some([-1.0, 21.5, 7.0]),
+                    Some([-HALF_PI, 0.0, 0.0]),
+                );
+                set(
+                    "right_front_leg",
+                    Some([-5.0, 21.5, 0.0]),
+                    Some([-HALF_PI, 0.0, 0.0]),
+                );
+                set(
+                    "left_front_leg",
+                    Some([-1.0, 21.5, 0.0]),
+                    Some([-HALF_PI, 0.0, 0.0]),
+                );
+            }
+            "parrot" if look.sitting => {
+                set("body", Some([0.0, 18.5, -3.0]), None);
+                set("tail", Some([0.0, 22.5, 1.0]), None);
+                set("left_wing", Some([1.5, 18.9, -2.8]), None);
+                set("right_wing", Some([-1.5, 18.9, -2.8]), None);
+                set("head", Some([0.0, 17.7, -2.8]), None);
+                set("crest", Some([0.0, 17.7, -2.8]), None);
+                set("beak_a", Some([0.0, 18.0, -2.8]), None);
+                set("beak_b", Some([0.0, 18.0, -2.8]), None);
+            }
+            "camel" | "camel_husk" if look.sitting => {
+                set("body", Some([0.0, 14.0, 9.5]), None);
+                set(
+                    "left_hind_leg",
+                    Some([4.9, 15.0, 10.5]),
+                    Some([-HALF_PI, 0.0, 0.0]),
+                );
+                set(
+                    "right_hind_leg",
+                    Some([-4.9, 15.0, 10.5]),
+                    Some([-HALF_PI, 0.0, 0.0]),
+                );
+                set(
+                    "left_front_leg",
+                    Some([4.9, 15.0, -10.5]),
+                    Some([-HALF_PI, 0.0, 0.0]),
+                );
+                set(
+                    "right_front_leg",
+                    Some([-4.9, 15.0, -10.5]),
+                    Some([-HALF_PI, 0.0, 0.0]),
+                );
+            }
+            "bat" if look.hanging => {
+                set("body", Some([0.0, 5.0, 0.0]), Some([PI, 0.0, 0.0]));
+            }
+            _ => {}
         }
     }
 
@@ -714,8 +898,21 @@ const HORSE_LEG_M: [Cube; 1] = [c([48.0, 21.0], [-2.0, 0.0, -2.0], [4.0, 11.0, 4
 const DONKEY_EAR_L: [Cube; 1] = [c([0.0, 12.0], [-0.5, -18.0, 4.0], [2.0, 7.0, 1.0])];
 const DONKEY_EAR_R: [Cube; 1] = [c([0.0, 12.0], [-1.5, -18.0, 4.0], [2.0, 7.0, 1.0]).flip()];
 
+// net: equipment/horse_saddle/saddle.png (7 uncovered pixels)
+const HORSE_SADDLE: [Cube; 1] = [c([26.0, 0.0], [-5.0, -8.0, -9.0], [10.0, 9.0, 9.0]).grow(0.5)];
+const HORSE_HEAD_SADDLE: [Cube; 4] = [
+    c([1.0, 1.0], [-3.0, -11.0, -1.9], [6.0, 5.0, 6.0]).grow(0.2),
+    c([19.0, 0.0], [-2.0, -11.0, -4.0], [4.0, 5.0, 5.0]).grow(0.2),
+    c([29.0, 5.0], [2.0, -9.0, -6.0], [1.0, 2.0, 2.0]),
+    c([29.0, 5.0], [-3.0, -9.0, -6.0], [1.0, 2.0, 2.0]),
+];
+const HORSE_REIN_L: [Cube; 1] = [c([32.0, 2.0], [3.1, -6.0, -8.0], [0.0, 3.0, 16.0])];
+const HORSE_REIN_R: [Cube; 1] = [c([32.0, 2.0], [-3.1, -6.0, -8.0], [0.0, 3.0, 16.0])];
+// net: horse/donkey.png (chests at (26,21), 8 x 8 x 3)
+const DONKEY_CHEST: [Cube; 1] = [c([26.0, 21.0], [-4.0, 0.0, -2.0], [8.0, 8.0, 3.0])];
+
 const FRONT_GAIN: f32 = LEG_SWING;
-static HORSE_PARTS: [PPart; 13] = [
+static HORSE_PARTS: [PPart; 17] = [
     pp("body", &HORSE_BODY, [0.0, 11.0, 5.0]),
     pp("head_parts", &NO_CUBES, [0.0, 4.0, -10.0])
         .rot(FRAC_PI_6, 0.0, 0.0)
@@ -732,8 +929,20 @@ static HORSE_PARTS: [PPart; 13] = [
     pp("left_hind_leg", &HORSE_LEG, [4.0, 13.0, 7.0]).limb(PI, FRONT_GAIN),
     pp("right_front_leg", &HORSE_LEG_M, [-4.0, 13.0, -9.0]).limb(PI, FRONT_GAIN),
     pp("left_front_leg", &HORSE_LEG, [4.0, 13.0, -9.0]).limb(0.0, FRONT_GAIN),
+    pp("saddle", &HORSE_SADDLE, [0.0; 3]).of(0).mask(SADDLE),
+    pp("head_saddle", &HORSE_HEAD_SADDLE, [0.0; 3])
+        .of(1)
+        .mask(SADDLE),
+    pp("left_rein", &HORSE_REIN_L, [0.0; 3])
+        .of(1)
+        .rot(-FRAC_PI_6, 0.0, 0.0)
+        .mask(RIDDEN),
+    pp("right_rein", &HORSE_REIN_R, [0.0; 3])
+        .of(1)
+        .rot(-FRAC_PI_6, 0.0, 0.0)
+        .mask(RIDDEN),
 ];
-static DONKEY_PARTS: [PPart; 13] = [
+static DONKEY_PARTS: [PPart; 19] = [
     HORSE_PARTS[0],
     HORSE_PARTS[1],
     HORSE_PARTS[2],
@@ -751,6 +960,18 @@ static DONKEY_PARTS: [PPart; 13] = [
     HORSE_PARTS[10],
     HORSE_PARTS[11],
     HORSE_PARTS[12],
+    HORSE_PARTS[13],
+    HORSE_PARTS[14],
+    HORSE_PARTS[15],
+    HORSE_PARTS[16],
+    pp("left_chest", &DONKEY_CHEST, [6.0, -8.0, 0.0])
+        .of(0)
+        .rot(0.0, -HALF_PI, 0.0)
+        .mask(DECOR),
+    pp("right_chest", &DONKEY_CHEST, [-6.0, -8.0, 0.0])
+        .of(0)
+        .rot(0.0, HALF_PI, 0.0)
+        .mask(DECOR),
 ];
 
 const HORSE_COATS: [&str; 7] = [
@@ -769,6 +990,46 @@ const HORSE_MARKINGS: [&str; 4] = [
     tex!("horse/horse_markings_blackdots.png"),
 ];
 
+const HORSE_ARMOUR: [&str; 6] = [
+    tex!("equipment/horse_body/leather.png"),
+    tex!("equipment/horse_body/iron.png"),
+    tex!("equipment/horse_body/gold.png"),
+    tex!("equipment/horse_body/diamond.png"),
+    tex!("equipment/horse_body/netherite.png"),
+    tex!("equipment/horse_body/copper.png"),
+];
+
+fn rgb_tint(rgb: u32) -> [f32; 3] {
+    [
+        ((rgb >> 16) & 0xff) as f32 / 255.0,
+        ((rgb >> 8) & 0xff) as f32 / 255.0,
+        (rgb & 0xff) as f32 / 255.0,
+    ]
+}
+
+/// What an equine wears: body armour (1 leather to 6 copper in `body_item`), the saddle, reins
+/// and the donkey chests. `base_mask` is the geometry the coat covers.
+fn equine_layers(look: &Look, saddle: &'static str, out: &mut Layers) {
+    if (1..=6).contains(&look.body_item) {
+        let path = HORSE_ARMOUR[usize::from(look.body_item) - 1];
+        let mut layer = Layer::base(path, [64, 64]);
+        if look.body_item == 1 {
+            layer = layer.tinted(rgb_tint(look.body_rgb));
+        }
+        out.push(layer);
+        if look.body_item == 1 {
+            out.push(Layer::base(
+                tex!("equipment/horse_body/leather_overlay.png"),
+                [64, 64],
+            ));
+        }
+    }
+    if look.saddled {
+        let mask = if look.ridden { SADDLE | RIDDEN } else { SADDLE };
+        out.push(Layer::base(saddle, [64, 64]).on(mask, 0.0));
+    }
+}
+
 fn horse_layers(look: &Look, out: &mut Layers) {
     out.push(Layer::base(
         HORSE_COATS[usize::from(look.variant).min(HORSE_COATS.len() - 1)],
@@ -780,22 +1041,36 @@ fn horse_layers(look: &Look, out: &mut Layers) {
             [64, 64],
         ));
     }
+    equine_layers(look, tex!("equipment/horse_saddle/saddle.png"), out);
 }
 
-fn donkey_layers(_: &Look, out: &mut Layers) {
-    out.push(Layer::base(tex!("horse/donkey.png"), [64, 64]));
+fn chested_base(look: &Look, path: &'static str, out: &mut Layers) {
+    let mask = if look.chested { BASE | DECOR } else { BASE };
+    out.push(Layer::base(path, [64, 64]).on(mask, 0.0));
 }
 
-fn mule_layers(_: &Look, out: &mut Layers) {
-    out.push(Layer::base(tex!("horse/mule.png"), [64, 64]));
+fn donkey_layers(look: &Look, out: &mut Layers) {
+    chested_base(look, tex!("horse/donkey.png"), out);
+    equine_layers(look, tex!("equipment/donkey_saddle/saddle.png"), out);
 }
 
-fn skeleton_horse_layers(_: &Look, out: &mut Layers) {
+fn mule_layers(look: &Look, out: &mut Layers) {
+    chested_base(look, tex!("horse/mule.png"), out);
+    equine_layers(look, tex!("equipment/mule_saddle/saddle.png"), out);
+}
+
+fn skeleton_horse_layers(look: &Look, out: &mut Layers) {
     out.push(Layer::base(tex!("horse/horse_skeleton.png"), [64, 64]));
+    equine_layers(
+        look,
+        tex!("equipment/skeleton_horse_saddle/saddle.png"),
+        out,
+    );
 }
 
-fn zombie_horse_layers(_: &Look, out: &mut Layers) {
+fn zombie_horse_layers(look: &Look, out: &mut Layers) {
     out.push(Layer::base(tex!("horse/horse_zombie.png"), [64, 64]));
+    equine_layers(look, tex!("equipment/zombie_horse_saddle/saddle.png"), out);
 }
 
 // net: llama/brown.png
@@ -816,10 +1091,10 @@ static LLAMA_PARTS: [PPart; 9] = [
     pp("body", &LLAMA_BODY, [0.0, 5.0, 2.0]).rot(HALF_PI, 0.0, 0.0),
     pp("right_chest", &LLAMA_CHEST_R, [-8.5, 3.0, 3.0])
         .rot(0.0, HALF_PI, 0.0)
-        .mask(0),
+        .mask(DECOR),
     pp("left_chest", &LLAMA_CHEST_L, [5.5, 3.0, 3.0])
         .rot(0.0, HALF_PI, 0.0)
-        .mask(0),
+        .mask(DECOR),
     pp("right_hind_leg", &LLAMA_LEG, [-3.5, 10.0, 6.0]).limb(0.0, LEG_SWING),
     pp("left_hind_leg", &LLAMA_LEG, [3.5, 10.0, 6.0]).limb(PI, LEG_SWING),
     pp("right_front_leg", &LLAMA_LEG, [-3.5, 10.0, -5.0]).limb(PI, LEG_SWING),
@@ -834,15 +1109,43 @@ const LLAMA_COATS: [&str; 4] = [
     tex!("llama/gray.png"),
 ];
 
-fn llama_layers(look: &Look, out: &mut Layers) {
-    out.push(Layer::base(
-        LLAMA_COATS[usize::from(look.variant).min(3)],
-        [128, 64],
-    ));
+const LLAMA_CARPETS: [&str; 16] = [
+    tex!("equipment/llama_body/white.png"),
+    tex!("equipment/llama_body/orange.png"),
+    tex!("equipment/llama_body/magenta.png"),
+    tex!("equipment/llama_body/light_blue.png"),
+    tex!("equipment/llama_body/yellow.png"),
+    tex!("equipment/llama_body/lime.png"),
+    tex!("equipment/llama_body/pink.png"),
+    tex!("equipment/llama_body/gray.png"),
+    tex!("equipment/llama_body/light_gray.png"),
+    tex!("equipment/llama_body/cyan.png"),
+    tex!("equipment/llama_body/purple.png"),
+    tex!("equipment/llama_body/blue.png"),
+    tex!("equipment/llama_body/brown.png"),
+    tex!("equipment/llama_body/green.png"),
+    tex!("equipment/llama_body/red.png"),
+    tex!("equipment/llama_body/black.png"),
+];
+
+/// The carpet (`body_item` 8 + dye index) and the chests on a llama.
+fn llama_extra(look: &Look, out: &mut Layers) {
+    if look.body_item >= 8 {
+        let path = LLAMA_CARPETS[usize::from(look.body_item - 8).min(15)];
+        out.push(Layer::base(path, [128, 64]));
+    }
 }
 
-fn trader_llama_layers(_: &Look, out: &mut Layers) {
-    out.push(Layer::base(tex!("llama/creamy.png"), [128, 64]));
+fn llama_layers(look: &Look, out: &mut Layers) {
+    let mask = if look.chested { BASE | DECOR } else { BASE };
+    out.push(Layer::base(LLAMA_COATS[usize::from(look.variant).min(3)], [128, 64]).on(mask, 0.0));
+    llama_extra(look, out);
+}
+
+fn trader_llama_layers(look: &Look, out: &mut Layers) {
+    let mask = if look.chested { BASE | DECOR } else { BASE };
+    out.push(Layer::base(tex!("llama/creamy.png"), [128, 64]).on(mask, 0.0));
+    llama_extra(look, out);
 }
 
 // net: bear/polarbear.png
@@ -1000,16 +1303,63 @@ const SNOW_UPPER: [Cube; 1] = [c([0.0, 36.0], [-6.0, -12.0, -6.0], [12.0, 12.0, 
 const SNOW_LOWER: [Cube; 1] = [c([0.0, 16.0], [-5.0, -10.0, -5.0], [10.0, 10.0, 10.0])];
 const SNOW_ARM: [Cube; 1] = [c([32.0, 0.0], [-1.0, 0.0, -1.0], [12.0, 2.0, 2.0])];
 
-static SNOW_PARTS: [PPart; 5] = [
+// The pumpkin is a block drawn 0.625 times its size on the head: six flat 16 x 16 planes of the
+// block textures, scaled to 10 pixels.
+const PUMPKIN_PLANE: [Cube; 1] = [c([0.0, 0.0], [-8.0, -8.0, -8.0], [16.0, 16.0, 0.0])];
+const PUMPKIN_SCALE: f32 = 0.625;
+const PUMPKIN_PIVOT: [f32; 3] = [0.0, -5.5, 0.0];
+
+static SNOW_PARTS: [PPart; 10] = [
     pp("head", &SNOW_HEAD, [0.0, 2.0, 0.0]).look(),
     pp("upper_body", &SNOW_UPPER, [0.0, 14.0, 0.0]),
     pp("lower_body", &SNOW_LOWER, [0.0, 24.0, 0.0]),
     pp("left_arm", &SNOW_ARM, [5.0, 6.0, 0.0]).rot(0.0, 0.0, 1.0),
     pp("right_arm", &SNOW_ARM, [-5.0, 6.0, 0.0]).rot(0.0, PI, -1.0),
+    pp("pumpkin_front", &PUMPKIN_PLANE, PUMPKIN_PIVOT)
+        .of(0)
+        .scaled(PUMPKIN_SCALE)
+        .mask(STATE_A),
+    pp("pumpkin_back", &PUMPKIN_PLANE, PUMPKIN_PIVOT)
+        .of(0)
+        .rot(0.0, PI, 0.0)
+        .scaled(PUMPKIN_SCALE)
+        .mask(DECOR),
+    pp("pumpkin_left", &PUMPKIN_PLANE, PUMPKIN_PIVOT)
+        .of(0)
+        .rot(0.0, HALF_PI, 0.0)
+        .scaled(PUMPKIN_SCALE)
+        .mask(DECOR),
+    pp("pumpkin_right", &PUMPKIN_PLANE, PUMPKIN_PIVOT)
+        .of(0)
+        .rot(0.0, -HALF_PI, 0.0)
+        .scaled(PUMPKIN_SCALE)
+        .mask(DECOR),
+    pp("pumpkin_top", &PUMPKIN_PLANE, PUMPKIN_PIVOT)
+        .of(0)
+        .rot(HALF_PI, 0.0, 0.0)
+        .scaled(PUMPKIN_SCALE)
+        .mask(STATE_B),
 ];
 
-fn snow_golem_layers(_: &Look, out: &mut Layers) {
+fn snow_golem_layers(look: &Look, out: &mut Layers) {
     out.push(Layer::base(tex!("snow_golem.png"), [64, 64]));
+    if look.flag {
+        out.push(
+            Layer::base("assets/minecraft/textures/block/pumpkin_side.png", [16, 16])
+                .on(DECOR, 0.0),
+        );
+        out.push(
+            Layer::base(
+                "assets/minecraft/textures/block/carved_pumpkin.png",
+                [16, 16],
+            )
+            .on(STATE_A, 0.0),
+        );
+        out.push(
+            Layer::base("assets/minecraft/textures/block/pumpkin_top.png", [16, 16])
+                .on(STATE_B, 0.0),
+        );
+    }
 }
 
 pub static PASSIVE_MODELS: [PModel; 18] = [

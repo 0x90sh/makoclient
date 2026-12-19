@@ -6,15 +6,12 @@ use std::f32::consts::{FRAC_PI_2, FRAC_PI_4, FRAC_PI_6, PI};
 
 use super::mob_models::Baby;
 use super::passive_models::{
-    BASE, LEG_SWING, Layer, Layers, Look, NO_CUBES, PAnim, PModel, PPart, model, pp,
+    BASE, LEG_SWING, Layer, Layers, Look, NO_CUBES, PAnim, PModel, PPart, SADDLE, STATE_A, STATE_B,
+    model, pp,
 };
 use crate::mob_parts::{Cube, c};
 
 const HALF_PI: f32 = FRAC_PI_2;
-
-/// Geometry layers of the models with size or state variants.
-pub const STATE_A: u8 = 16;
-pub const STATE_B: u8 = 32;
 
 macro_rules! tex {
     ($p:literal) => {
@@ -455,7 +452,20 @@ const CAMEL_LEG_HR: [Cube; 1] = [c([94.0, 16.0], [-2.5, 2.0, -2.5], [5.0, 21.0, 
 const CAMEL_LEG_FL: [Cube; 1] = [c([0.0, 0.0], [-2.5, 2.0, -2.5], [5.0, 21.0, 5.0])];
 const CAMEL_LEG_FR: [Cube; 1] = [c([0.0, 26.0], [-2.5, 2.0, -2.5], [5.0, 21.0, 5.0])];
 
-static CAMEL_PARTS: [PPart; 11] = [
+// net: equipment/camel_saddle/saddle.png (59 uncovered pixels of 948: straps and reins)
+const CAMEL_SADDLE_A: [Cube; 1] =
+    [c([74.0, 64.0], [-4.5, -17.0, -15.5], [9.0, 5.0, 11.0]).grow(0.1)];
+const CAMEL_SADDLE_B: [Cube; 1] =
+    [c([92.0, 114.0], [-3.5, -20.0, -15.5], [7.0, 3.0, 11.0]).grow(0.1)];
+const CAMEL_BLANKET: [Cube; 1] =
+    [c([0.0, 89.0], [-7.5, -12.0, -23.5], [15.0, 12.0, 27.0]).grow(0.05)];
+const CAMEL_BRIDLE: [Cube; 3] = [
+    c([60.0, 87.0], [-3.5, -7.0, -15.0], [7.0, 8.0, 19.0]).grow(0.05),
+    c([21.0, 64.0], [-3.5, -21.0, -15.0], [7.0, 14.0, 7.0]).grow(0.05),
+    c([50.0, 81.0], [-2.5, -21.0, -21.0], [5.0, 5.0, 6.0]).grow(0.05),
+];
+
+static CAMEL_PARTS: [PPart; 14] = [
     pp("body", &CAMEL_BODY, [0.0, 4.0, 9.5]),
     pp("hump", &CAMEL_HUMP, [0.0, -12.0, -10.0]).of(0),
     pp("tail", &CAMEL_TAIL, [0.0, -9.0, 3.5]).of(0),
@@ -470,15 +480,30 @@ static CAMEL_PARTS: [PPart; 11] = [
     pp("right_hind_leg", &CAMEL_LEG_HR, [-4.9, 1.0, 10.5]).limb(0.0, 1.0),
     pp("left_front_leg", &CAMEL_LEG_FL, [4.9, 1.0, -10.5]).limb(0.0, 1.0),
     pp("right_front_leg", &CAMEL_LEG_FR, [-4.9, 1.0, -10.5]).limb(PI, 1.0),
-    pp("none", &NO_CUBES, [0.0; 3]),
+    pp("saddle", &CAMEL_SADDLE_A, [0.0; 3]).of(0).mask(SADDLE),
+    pp("saddle_top", &CAMEL_SADDLE_B, [0.0; 3])
+        .of(0)
+        .mask(SADDLE),
+    pp("blanket", &CAMEL_BLANKET, [0.0; 3]).of(0).mask(SADDLE),
+    pp("bridle", &CAMEL_BRIDLE, [0.0; 3]).of(3).mask(SADDLE),
 ];
 
-fn camel_layers(_: &Look, out: &mut Layers) {
+fn camel_layers(look: &Look, out: &mut Layers) {
     out.push(Layer::base(tex!("camel/camel.png"), [128, 128]));
+    if look.saddled {
+        out.push(
+            Layer::base(tex!("equipment/camel_saddle/saddle.png"), [128, 128]).on(SADDLE, 0.0),
+        );
+    }
 }
 
-fn camel_husk_layers(_: &Look, out: &mut Layers) {
+fn camel_husk_layers(look: &Look, out: &mut Layers) {
     out.push(Layer::base(tex!("camel/camel_husk.png"), [128, 128]));
+    if look.saddled {
+        out.push(
+            Layer::base(tex!("equipment/camel_husk_saddle/saddle.png"), [128, 128]).on(SADDLE, 0.0),
+        );
+    }
 }
 
 // net: armadillo.png
@@ -542,10 +567,32 @@ const STRIDER_BODY: [Cube; 1] = [c([0.0, 0.0], [-8.0, -6.0, -8.0], [16.0, 14.0, 
 const STRIDER_LEG_R: [Cube; 1] = [c([0.0, 32.0], [-2.0, 0.0, -2.0], [4.0, 16.0, 4.0])];
 const STRIDER_LEG_L: [Cube; 1] = [c([0.0, 55.0], [-2.0, 0.0, -2.0], [4.0, 16.0, 4.0])];
 
-static STRIDER_PARTS: [PPart; 3] = [
+// net: strider/strider.png (the bristles are 12 x 0 x 16 planes)
+const STRIDER_BRISTLE_R: [Cube; 3] = [
+    c([16.0, 33.0], [-12.0, 0.0, 0.0], [12.0, 0.0, 16.0]),
+    c([16.0, 49.0], [-12.0, 0.0, 0.0], [12.0, 0.0, 16.0]),
+    c([16.0, 65.0], [-12.0, 0.0, 0.0], [12.0, 0.0, 16.0]),
+];
+const STRIDER_BRISTLE_L: [Cube; 3] = [
+    c([16.0, 33.0], [0.0, 0.0, 0.0], [12.0, 0.0, 16.0]),
+    c([16.0, 49.0], [0.0, 0.0, 0.0], [12.0, 0.0, 16.0]),
+    c([16.0, 65.0], [0.0, 0.0, 0.0], [12.0, 0.0, 16.0]),
+];
+const STRIDER_SADDLE: [Cube; 1] = [c([0.0, 0.0], [-8.0, -6.0, -8.0], [16.0, 14.0, 16.0]).grow(0.5)];
+
+static STRIDER_PARTS: [PPart; 6] = [
     pp("body", &STRIDER_BODY, [0.0, 1.0, 0.0]),
     pp("right_leg", &STRIDER_LEG_R, [-4.0, 8.0, 0.0]).limb(0.0, 1.0),
     pp("left_leg", &STRIDER_LEG_L, [4.0, 8.0, 0.0]).limb(PI, 1.0),
+    pp("right_bristles", &STRIDER_BRISTLE_R, [-8.0, -2.0, -8.0])
+        .of(0)
+        .rot(0.0, 0.0, -1.0)
+        .sine(2, 0.5, 0.05, 0.0),
+    pp("left_bristles", &STRIDER_BRISTLE_L, [8.0, -2.0, -8.0])
+        .of(0)
+        .rot(0.0, 0.0, 1.0)
+        .sine(2, 0.5, -0.05, 0.0),
+    pp("saddle", &STRIDER_SADDLE, [0.0; 3]).of(0).mask(SADDLE),
 ];
 
 fn strider_layers(look: &Look, out: &mut Layers) {
@@ -555,6 +602,11 @@ fn strider_layers(look: &Look, out: &mut Layers) {
         tex!("strider/strider.png")
     };
     out.push(Layer::base(path, [64, 128]));
+    if look.saddled {
+        out.push(
+            Layer::base(tex!("equipment/strider_saddle/saddle.png"), [64, 128]).on(SADDLE, 0.0),
+        );
+    }
 }
 
 // net: sniffer/sniffer.png
@@ -656,7 +708,89 @@ fn trader_layers(_: &Look, out: &mut Layers) {
     out.push(Layer::base(tex!("wandering_trader.png"), [64, 64]));
 }
 
-pub static MORE_MODELS: [PModel; 20] = [
+// net: copper_golem/copper_golem.png (0 uncovered, 0 overlapped, 0 covered-transparent)
+const CG_HEAD: [Cube; 1] = [c([0.0, 0.0], [-4.0, -5.0, -5.0], [8.0, 5.0, 10.0])];
+const CG_NOSE: [Cube; 1] = [c([56.0, 0.0], [-1.0, -2.0, -6.0], [2.0, 3.0, 2.0])];
+const CG_ROD: [Cube; 1] = [c([37.0, 8.0], [-1.0, -9.0, -1.0], [2.0, 4.0, 2.0])];
+const CG_BALL: [Cube; 1] = [c([37.0, 0.0], [-2.0, -13.0, -2.0], [4.0, 4.0, 4.0])];
+const CG_BODY: [Cube; 1] = [c([0.0, 15.0], [-4.0, -6.0, -3.0], [8.0, 6.0, 6.0])];
+const CG_ARM_R: [Cube; 1] = [c([36.0, 16.0], [-3.0, -1.0, -2.0], [3.0, 10.0, 4.0])];
+const CG_ARM_L: [Cube; 1] = [c([50.0, 16.0], [0.0, -1.0, -2.0], [3.0, 10.0, 4.0])];
+const CG_LEG_R: [Cube; 1] = [c([0.0, 27.0], [-2.0, 0.0, -2.0], [4.0, 5.0, 4.0])];
+const CG_LEG_L: [Cube; 1] = [c([16.0, 27.0], [-2.0, 0.0, -2.0], [4.0, 5.0, 4.0])];
+
+static COPPER_GOLEM_PARTS: [PPart; 9] = [
+    pp("body", &CG_BODY, [0.0, 19.0, 0.0]),
+    pp("head", &CG_HEAD, [0.0, 15.0, 0.0]).look(),
+    pp("nose", &CG_NOSE, [0.0, 0.0, 0.0]).of(1),
+    pp("rod", &CG_ROD, [0.0, 0.0, 0.0]).of(1),
+    pp("ball", &CG_BALL, [0.0, 0.0, 0.0]).of(1),
+    pp("right_arm", &CG_ARM_R, [-4.0, 15.0, 0.0]).limb(PI, 1.0),
+    pp("left_arm", &CG_ARM_L, [4.0, 15.0, 0.0]).limb(0.0, 1.0),
+    pp("right_leg", &CG_LEG_R, [-1.5, 19.0, 0.0]).limb(0.0, 1.0),
+    pp("left_leg", &CG_LEG_L, [1.5, 19.0, 0.0]).limb(PI, 1.0),
+];
+
+const COPPER_GOLEM_TEXTURES: [(&str, &str); 4] = [
+    (
+        tex!("copper_golem/copper_golem.png"),
+        tex!("copper_golem/copper_golem_eyes.png"),
+    ),
+    (
+        tex!("copper_golem/exposed_copper_golem.png"),
+        tex!("copper_golem/exposed_copper_golem_eyes.png"),
+    ),
+    (
+        tex!("copper_golem/weathered_copper_golem.png"),
+        tex!("copper_golem/weathered_copper_golem_eyes.png"),
+    ),
+    (
+        tex!("copper_golem/oxidized_copper_golem.png"),
+        tex!("copper_golem/oxidized_copper_golem_eyes.png"),
+    ),
+];
+
+fn copper_golem_layers(look: &Look, out: &mut Layers) {
+    let (body, eyes) = COPPER_GOLEM_TEXTURES[usize::from(look.variant).min(3)];
+    out.push(Layer::base(body, [64, 64]));
+    out.push(Layer::base(eyes, [64, 64]).glowing());
+}
+
+// The pig: the same boxes as the mob table's pig (checked against `pig/temperate_pig.png`), here
+// with its variants and the saddle.
+const PIG_HEAD: [Cube; 2] = [
+    c([0.0, 0.0], [-4.0, -4.0, -8.0], [8.0, 8.0, 8.0]),
+    c([16.0, 16.0], [-2.0, 0.0, -9.0], [4.0, 3.0, 1.0]),
+];
+const PIG_BODY: [Cube; 1] = [c([28.0, 8.0], [-5.0, -10.0, -7.0], [10.0, 16.0, 8.0])];
+const PIG_SADDLE: [Cube; 1] = [c([28.0, 8.0], [-5.0, -10.0, -7.0], [10.0, 16.0, 8.0]).grow(0.5)];
+const PIG_LEG: [Cube; 1] = [c([0.0, 16.0], [-2.0, 0.0, -2.0], [4.0, 6.0, 4.0])];
+
+static PIG_PARTS: [PPart; 7] = [
+    pp("head", &PIG_HEAD, [0.0, 12.0, -6.0]).look(),
+    pp("body", &PIG_BODY, [0.0, 11.0, 2.0]).rot(HALF_PI, 0.0, 0.0),
+    pp("leg_back_right", &PIG_LEG, [-3.0, 18.0, 7.0]).limb(0.0, LEG_SWING),
+    pp("leg_back_left", &PIG_LEG, [3.0, 18.0, 7.0]).limb(PI, LEG_SWING),
+    pp("leg_front_right", &PIG_LEG, [-3.0, 18.0, -5.0]).limb(PI, LEG_SWING),
+    pp("leg_front_left", &PIG_LEG, [3.0, 18.0, -5.0]).limb(0.0, LEG_SWING),
+    pp("saddle", &PIG_SADDLE, [0.0, 11.0, 2.0])
+        .rot(HALF_PI, 0.0, 0.0)
+        .mask(SADDLE),
+];
+
+fn pig_layers(look: &Look, out: &mut Layers) {
+    let path = match look.variant {
+        0 => tex!("pig/cold_pig.png"),
+        2 => tex!("pig/warm_pig.png"),
+        _ => tex!("pig/temperate_pig.png"),
+    };
+    out.push(Layer::base(path, [64, 32]));
+    if look.saddled {
+        out.push(Layer::base(tex!("equipment/pig_saddle/saddle.png"), [64, 32]).on(SADDLE, 0.0));
+    }
+}
+
+pub static MORE_MODELS: &[PModel] = &[
     model("minecraft:bat", 1.0, &BAT_PARTS, bat_layers, 0.25),
     model("minecraft:allay", 1.0, &ALLAY_PARTS, allay_layers, 0.2),
     model(
@@ -756,6 +890,14 @@ pub static MORE_MODELS: [PModel; 20] = [
         &TROP_PARTS,
         tropical_layers,
         0.0,
+    ),
+    model("minecraft:pig", 1.0, &PIG_PARTS, pig_layers, 0.5).with_baby(Baby::Quad),
+    model(
+        "minecraft:copper_golem",
+        1.0,
+        &COPPER_GOLEM_PARTS,
+        copper_golem_layers,
+        0.3,
     ),
 ];
 
