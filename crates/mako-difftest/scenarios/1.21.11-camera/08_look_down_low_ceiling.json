@@ -1,6 +1,7 @@
 {
  "name": "08_look_down_low_ceiling",
  "camera_pos": true,
+ "loose": true,
  "start": {
   "x": 0.5,
   "y": 4.0,

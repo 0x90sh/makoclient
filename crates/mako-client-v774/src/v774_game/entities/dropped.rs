@@ -330,6 +330,7 @@ mod tests {
                 third_person: ItemDisplay::default(),
                 first_person: ItemDisplay::default(),
             },
+            first_person_left: None,
             atlas: Image {
                 width: HELD_ATLAS,
                 height: HELD_ATLAS,

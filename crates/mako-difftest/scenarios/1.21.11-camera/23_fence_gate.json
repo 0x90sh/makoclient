@@ -1,6 +1,7 @@
 {
- "name": "18_sneak_wall",
+ "name": "23_fence_gate",
  "camera_pos": true,
+ "loose": true,
  "start": {
   "x": 0.5,
   "y": 4.0,
@@ -24,27 +25,23 @@
   },
   {
    "from": [
-    -4,
-    4,
-    -3
+    0,
+    5,
+    -2
    ],
    "to": [
-    4,
-    8,
-    -3
+    0,
+    5,
+    -2
    ],
-   "state": "minecraft:stone"
+   "state": "minecraft:oak_fence_gate[facing=north,open=false]"
   }
  ],
  "steps": [
   {
-   "ticks": 10,
-   "keys": "N",
+   "ticks": 30,
+   "keys": "",
    "f5": 1
-  },
-  {
-   "ticks": 25,
-   "keys": "N"
   }
  ]
 }

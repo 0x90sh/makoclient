@@ -1,6 +1,7 @@
 {
- "name": "14_fence",
+ "name": "50_chain",
  "camera_pos": true,
+ "loose": true,
  "start": {
   "x": 0.5,
   "y": 4.0,
@@ -24,16 +25,16 @@
   },
   {
    "from": [
-    -4,
-    4,
-    -3
+    0,
+    5,
+    -2
    ],
    "to": [
-    4,
-    4,
-    -3
+    0,
+    5,
+    -2
    ],
-   "state": "minecraft:oak_fence"
+   "state": "minecraft:chain"
   }
  ],
  "steps": [

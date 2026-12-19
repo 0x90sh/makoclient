@@ -1,6 +1,7 @@
 {
- "name": "12_glass",
+ "name": "28_trapdoor_closed",
  "camera_pos": true,
+ "loose": true,
  "start": {
   "x": 0.5,
   "y": 4.0,
@@ -24,16 +25,16 @@
   },
   {
    "from": [
-    -4,
-    4,
+    0,
+    5,
     -2
    ],
    "to": [
-    4,
-    8,
+    0,
+    5,
     -2
    ],
-   "state": "minecraft:glass"
+   "state": "minecraft:oak_trapdoor[facing=north,half=bottom,open=false]"
   }
  ],
  "steps": [

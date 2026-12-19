@@ -62,6 +62,7 @@ const EQUIPMENT_SADDLE: u8 = 7;
 /// The menu slots of the player inventory: armour head to feet, then the hotbar.
 const MENU_ARMOUR: [i16; 4] = [8, 7, 6, 5];
 const MENU_HOTBAR: i16 = 36;
+const OFFHAND_MENU: i16 = 45;
 const COLOUR_RESET: i32 = 21;
 /// Noon, the time the oracle's world is fixed at.
 const NOON: i64 = 6000;
@@ -105,11 +106,17 @@ pub struct Frame {
     pub jump_scale: Option<f32>,
     /// The attack key is held (the oracle's `L` in a step's `keys`).
     pub attack: bool,
+    /// The use key is held (`U`).
+    pub use_key: bool,
+    /// F5 presses at the start of this step.
+    pub f5: u32,
 }
 
 struct Step {
     ticks: u32,
     attack: bool,
+    use_key: bool,
+    f5: u32,
     tab: bool,
     chat: bool,
     shot: Option<String>,
@@ -192,6 +199,8 @@ pub struct Shots {
     setup: Vec<(String, u32, i32)>,
     armour: Vec<(usize, String)>,
     hotbar: Vec<(usize, String, i32)>,
+    /// The scenario's off hand item.
+    offhand: Option<String>,
     inventory: Vec<(usize, String, i32)>,
     creative: bool,
     /// `harness_hardcore`: the oracle ran this scenario in a hardcore world.
@@ -290,6 +299,8 @@ impl Shots {
             steps.push(Step {
                 ticks: step["ticks"].as_u64().context("a step needs ticks")? as u32,
                 attack: step["keys"].as_str().is_some_and(|k| k.contains('L')),
+                use_key: step["keys"].as_str().is_some_and(|k| k.contains('U')),
+                f5: step["f5"].as_u64().unwrap_or(0) as u32,
                 tab: step["tab"].as_bool().unwrap_or(false),
                 chat: step["chat"].as_bool().unwrap_or(false),
                 shot: step["screenshot"].as_str().map(str::to_string),
@@ -513,6 +524,7 @@ impl Shots {
             setup,
             armour,
             hotbar: items("hotbar"),
+            offhand: json["offhand"]["item"].as_str().map(str::to_string),
             inventory: items("inventory"),
             creative: json["creative"].as_bool().unwrap_or(false),
             hardcore: json["harness_hardcore"].as_bool().unwrap_or(false),
@@ -713,6 +725,7 @@ impl Shots {
         // an effect cannot undo them, and never in the frame that takes the previous step's shot.
         if self.begin_pending {
             self.begin_pending = false;
+            frame.f5 = self.steps.get(self.step).map_or(0, |step| step.f5);
             self.begin_step(entity_id, &mut frame.events);
         }
         frame.jump_scale = self.jump_scale;
@@ -723,6 +736,7 @@ impl Shots {
         frame.tab = step.tab;
         frame.chat = step.chat;
         frame.attack = step.attack;
+        frame.use_key = step.use_key;
         if tick + 1 >= self.step_end {
             if let Some(shot) = step.shot.clone() {
                 frame.shot = Some(shot);
@@ -949,6 +963,15 @@ impl Shots {
         }
     }
 
+    fn slot_event(slot: i16, item: Slot) -> PlayEvent {
+        PlayEvent::ContainerSetSlot(Box::new(slot_cb::ContainerSetSlot {
+            container_id: 0,
+            state_id: 0,
+            slot,
+            item,
+        }))
+    }
+
     fn item_slot(items: &ItemRegistry, name: &str, count: i32) -> Option<Slot> {
         let id = items.index(name)?;
         Some(Slot {
@@ -1033,6 +1056,13 @@ impl Shots {
                     },
                 )));
             }
+        }
+        if let Some(stack) = self
+            .offhand
+            .as_deref()
+            .and_then(|item| Self::item_slot(items, item, 1))
+        {
+            out.push(Self::slot_event(OFFHAND_MENU, stack));
         }
         out.push(PlayEvent::HeldSlot(self.selected));
         if let Some(&id) = self.names.attributes.get("minecraft:armor") {
@@ -1663,6 +1693,25 @@ impl Shots {
                     }],
                 }));
             }
+            // `item replace entity @p weapon.offhand with <item>`: the server sends the slot.
+            ("item", "replace") => {
+                let slot = match word(4) {
+                    "weapon.offhand" => OFFHAND_MENU,
+                    "weapon.mainhand" => MENU_HOTBAR + self.selected as i16,
+                    "armor.head" => MENU_ARMOUR[3],
+                    "armor.chest" => MENU_ARMOUR[2],
+                    "armor.legs" => MENU_ARMOUR[1],
+                    "armor.feet" => MENU_ARMOUR[0],
+                    other => bail!("item replace slot {other} is not replayed"),
+                };
+                let item = word(6);
+                let stack = if item == "minecraft:air" {
+                    Slot::empty()
+                } else {
+                    Self::item_slot(items, item, 1).context("unknown item")?
+                };
+                out.push(Self::slot_event(slot, stack));
+            }
             ("setblock", _) => {
                 let mut parts = line.splitn(5, ' ');
                 let _ = parts.next();
@@ -1683,6 +1732,16 @@ impl Shots {
                     y: at[1] + Y_SHIFT,
                     z: at[2],
                 };
+                // Fire at the player's feet sets the player alight: the server sends the burning flag.
+                if state.contains("fire") && at == [0, 4, 0] {
+                    out.push(PlayEvent::SetEntityData(meta_cb::SetEntityData {
+                        entity_id,
+                        entries: vec![EntityDataEntry {
+                            index: 0,
+                            value: EntityDataValue::Byte(1),
+                        }],
+                    }));
+                }
                 if let Some(id) = Self::state_id(blocks, state) {
                     out.push(PlayEvent::BlockUpdate(play_cb::BlockUpdate {
                         location,

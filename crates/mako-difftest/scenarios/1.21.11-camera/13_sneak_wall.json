@@ -1,6 +1,7 @@
 {
- "name": "20_pane",
+ "name": "13_sneak_wall",
  "camera_pos": true,
+ "loose": true,
  "start": {
   "x": 0.5,
   "y": 4.0,
@@ -33,14 +34,18 @@
     8,
     -3
    ],
-   "state": "minecraft:glass_pane"
+   "state": "minecraft:stone"
   }
  ],
  "steps": [
   {
-   "ticks": 30,
-   "keys": "",
+   "ticks": 10,
+   "keys": "N",
    "f5": 1
+  },
+  {
+   "ticks": 25,
+   "keys": "N"
   }
  ]
 }

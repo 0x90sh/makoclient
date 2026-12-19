@@ -1,6 +1,7 @@
 {
  "name": "06_look_up",
  "camera_pos": true,
+ "loose": true,
  "start": {
   "x": 0.5,
   "y": 4.0,

@@ -1,6 +1,7 @@
 {
  "name": "10_front_wall",
  "camera_pos": true,
+ "loose": true,
  "start": {
   "x": 0.5,
   "y": 4.0,

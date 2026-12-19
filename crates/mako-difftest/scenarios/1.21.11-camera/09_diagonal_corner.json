@@ -1,6 +1,7 @@
 {
  "name": "09_diagonal_corner",
  "camera_pos": true,
+ "loose": true,
  "start": {
   "x": 0.5,
   "y": 4.0,

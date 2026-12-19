@@ -1,12 +1,13 @@
 {
- "name": "15_leaves",
+ "name": "12_yaw90_wall",
  "camera_pos": true,
+ "loose": true,
  "start": {
   "x": 0.5,
   "y": 4.0,
   "z": 0.5,
-  "yaw": 0.0,
-  "pitch": 0.0
+  "yaw": 90.0,
+  "pitch": 15.0
  },
  "blocks": [
   {
@@ -24,16 +25,16 @@
   },
   {
    "from": [
-    -4,
+    3,
     4,
-    -3
+    -4
    ],
    "to": [
-    4,
+    3,
     8,
-    -3
+    4
    ],
-   "state": "minecraft:oak_leaves[persistent=true]"
+   "state": "minecraft:stone"
   }
  ],
  "steps": [

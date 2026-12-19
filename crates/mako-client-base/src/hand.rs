@@ -179,6 +179,7 @@ pub fn pose(
     partial: f32,
 ) -> HandPose {
     HandPose {
+        left: false,
         style: hand_style(old, state.shown()),
         lowered: state.drawn_lowered(partial),
         swing,
