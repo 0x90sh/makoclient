@@ -87,9 +87,9 @@ use crate::v774_worlds::{WorldAction, WorldScreen};
 const TRIDENT_RETURN_SOUND: &str = "item.trident.return";
 const TRIDENT_RETURN_VOLUME: f32 = 10.0;
 
-/// The id of the offline player `Player919` the oracle client plays as: the player a build
+/// The id of the offline player `MakoOracle` (the oracle runs with `--username MakoOracle`) the oracle client plays as: the player a build
 /// without a session is drawn as, so its default skin is the real one's.
-const DEV_PLAYER_UUID: u128 = 0xfd31ce153baa35238ee4307bb606ee39;
+const DEV_PLAYER_UUID: u128 = 0xe6fe4328f87735aa9a4415294b77b1e6;
 
 mod banners;
 mod dirty;
@@ -311,6 +311,57 @@ fn fake_loom_result(world: &mut World, containers: &ContainerScreen) {
     }
 }
 
+/// Keeps the smithing table's armor stand picture current: it wears what the result slot
+/// holds and is redrawn only when that item changes.
+fn refresh_smithing_stand(
+    world: &World,
+    textures: &ContainerTextures,
+    shown: &mut i32,
+    renderer: &Renderer,
+) {
+    let result = world
+        .inventory
+        .menu_slot(3)
+        .filter(|stack| !stack.is_empty())
+        .map_or(-1, |stack| stack.item_id);
+    if *shown == result {
+        return;
+    }
+    *shown = result;
+    let Ok(dir) = MinecraftDir::locate() else {
+        return;
+    };
+    let Ok(mut jar) = dir.version(VERSION_ID) else {
+        return;
+    };
+    let mut load = |path: &str| {
+        jar.read(path)
+            .ok()
+            .and_then(|bytes| mako_assets::decode_png(&bytes).ok())
+    };
+    let Some(wood) = load("assets/minecraft/textures/entity/armorstand/wood.png") else {
+        return;
+    };
+    let armour = (result >= 0)
+        .then(|| world.item_name(result))
+        .flatten()
+        .and_then(crate::v774_gui_stand::armour_of)
+        .and_then(|(piece, _, path)| load(&path).map(|texture| (piece, texture)));
+    let worn: Vec<_> = armour
+        .iter()
+        .map(|(piece, texture)| crate::v774_gui_stand::Worn {
+            piece: *piece,
+            texture,
+        })
+        .collect();
+    let picture = crate::v774_gui_stand::render(&wood, &worn);
+    textures.write_dynamic(
+        renderer,
+        crate::v774_containers::Background::SmithingStand,
+        &picture,
+    );
+}
+
 /// Keeps the loom's flags in the GUI atlas current: its visible patterns on a gray banner and
 /// the banner in the result slot, redrawn only when one of them changed.
 fn refresh_loom_flags(
@@ -501,6 +552,8 @@ pub struct Game {
     map_preview: Option<(i32, u32)>,
     /// What the loom's flags in the GUI atlas show (a hash of the patterns and the result).
     loom_flags: u64,
+    /// The result item the smithing table's stand picture shows (-1 for none, -2 for unset).
+    stand_shown: i32,
     lids: lids::Lids,
     signs: signs::Signs,
     sign_dirty: Vec<[i32; 3]>,
@@ -725,6 +778,7 @@ impl Game {
             map_draw: maps::MapDraw::default(),
             map_preview: None,
             loom_flags: u64::MAX,
+            stand_shown: -2,
             lids: lids::Lids::default(),
             signs: signs::Signs::default(),
             sign_dirty: Vec::new(),
@@ -1431,6 +1485,30 @@ impl Game {
         let logical = (self.cursor.0 / scale, self.cursor.1 / scale);
         let size = (width as f32 / scale, height as f32 / scale);
         if self.containers.is_open(&self.world.inventory) {
+            if button == 0
+                && let Some(screen) = self.containers.book_screen()
+            {
+                let container_id = self
+                    .world
+                    .inventory
+                    .open_container
+                    .as_ref()
+                    .map_or(0, |open| open.id);
+                let ctx = crate::v774_recipe_book::Ctx {
+                    inventory: &self.world.inventory,
+                    lookups: &self.world.registries,
+                    items: &self.assets.items,
+                    language: self.chat.lang(),
+                };
+                let pressed =
+                    self.recipe_book
+                        .press(logical, size, screen, container_id, self.shift, &ctx);
+                self.send_book_packets();
+                self.containers.set_book_open(self.recipe_book.is_open());
+                if pressed == Press::Handled {
+                    return;
+                }
+            }
             let player = self.container_player();
             let packets = self.containers.press(
                 &mut self.world.inventory,
@@ -1832,6 +1910,7 @@ impl Game {
         self.map_draw.clear();
         self.map_preview = None;
         self.loom_flags = u64::MAX;
+        self.stand_shown = -2;
         self.lids.clear();
         self.signs.clear();
         self.skulls.clear();
@@ -2068,7 +2147,14 @@ impl Game {
                     .open(&self.world.inventory, self.chat.lang());
                 if handled || table_open(&self.world.inventory) {
                     self.inventory_open = true;
-                    self.recipe_book.screen_opened();
+                    let book = self.containers.book_screen().unwrap_or(
+                        if table_open(&self.world.inventory) {
+                            Screen::Table
+                        } else {
+                            Screen::Inventory
+                        },
+                    );
+                    self.recipe_book.screen_opened(book);
                     self.creative = None;
                     self.set_grab(false);
                 }
@@ -3407,7 +3493,31 @@ impl Game {
                 _ => (SlotIcon::EMPTY, Vec::new()),
             };
             let container = self.inventory_open && self.containers.is_open(&self.world.inventory);
+            let smelting = if container {
+                self.containers.book_screen()
+            } else {
+                None
+            };
+            if let Some(screen) = smelting {
+                let ctx = crate::v774_recipe_book::Ctx {
+                    inventory: &self.world.inventory,
+                    lookups: &self.world.registries,
+                    items: &self.assets.items,
+                    language: self.chat.lang(),
+                };
+                self.recipe_book.advance(dt * 20.0);
+                self.recipe_book.prepare(screen, &ctx, &mut resolve);
+                self.containers.set_book_open(self.recipe_book.is_open());
+            }
             if container {
+                if self.containers.is_smithing() {
+                    refresh_smithing_stand(
+                        &self.world,
+                        &self.assets.containers,
+                        &mut self.stand_shown,
+                        &gfx.renderer,
+                    );
+                }
                 if self.containers.is_loom() {
                     #[cfg(feature = "dev")]
                     if self.shots.is_some() {
@@ -3556,14 +3666,27 @@ impl Game {
                         &tab_icons,
                         carried,
                     ),
-                    None if container => self.containers.draw(
-                        ui,
-                        &self.world.inventory,
-                        &self.assets.containers,
-                        mouse,
-                        carried,
-                        player,
-                    ),
+                    None if container => {
+                        self.containers.draw(
+                            ui,
+                            &self.world.inventory,
+                            &self.assets.containers,
+                            mouse,
+                            carried,
+                            player,
+                        );
+                        if let Some(screen) = smelting {
+                            self.recipe_book
+                                .draw(ui, &self.assets.containers, screen, mouse);
+                            self.recipe_book.draw_button(
+                                ui,
+                                &self.assets.containers,
+                                screen,
+                                mouse,
+                            );
+                            self.recipe_book.draw_ghost(ui, screen);
+                        }
+                    }
                     None => {
                         let backdrop = Backdrop {
                             layout: self.recipe_book.layout(ui.size().0),
@@ -4329,7 +4452,7 @@ impl Game {
 
     fn open_inventory_screen(&mut self) {
         self.inventory_open = true;
-        self.recipe_book.screen_opened();
+        self.recipe_book.screen_opened(Screen::Inventory);
         self.creative = (self.local.game_mode() == GAME_MODE_CREATIVE)
             .then(|| Creative::new(&self.assets.items, self.chat.lang()));
         self.set_grab(false);
