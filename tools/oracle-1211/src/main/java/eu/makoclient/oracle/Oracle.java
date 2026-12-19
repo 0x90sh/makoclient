@@ -334,7 +334,7 @@ public final class Oracle {
 					}
 					break;
 				}
-				if (!mc.player.isAlive()) {
+				if (!mc.player.isAlive() && scenario.events.stream().noneMatch(e -> e.respawn)) {
 					fail(mc, "player died");
 					break;
 				}

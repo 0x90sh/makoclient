@@ -27,7 +27,7 @@ use mako_protocol::v774::play::BlockPos;
 use mako_protocol::v774::play::clientbound::{SetExperience, SetHealth, SyncPosition};
 use mako_protocol::v774::play::serverbound::{
     ClientCommand, ClientTickEnd, ConfirmTeleport, MovePlayerPosRot, MoveVehicle, PlayerAbilities,
-    PlayerInput, Pong, SteerBoat,
+    PlayerInput, PlayerLoaded, Pong, SteerBoat,
 };
 use mako_protocol::v774::session::PlayEvent;
 use mako_protocol::v774::slot::{DataComponent, Slot};
@@ -111,6 +111,7 @@ pub enum Outgoing {
     MoveVehicle(MoveVehicle),
     ConfirmTeleport(ConfirmTeleport),
     Pong(Pong),
+    PlayerLoaded(PlayerLoaded),
 }
 
 impl Outgoing {
@@ -135,6 +136,7 @@ impl Outgoing {
             Self::MoveVehicle(packet) => sender.send(packet),
             Self::ConfirmTeleport(packet) => sender.send(packet),
             Self::Pong(packet) => sender.send(packet),
+            Self::PlayerLoaded(packet) => sender.send(packet),
         }
     }
 }
@@ -463,6 +465,8 @@ pub struct LocalPlayer {
     motion_scratch: Vec<MotionKind>,
     motion_sounds: Vec<MotionSound>,
     tick_count: u64,
+    /// The loading terrain screen is up: ticks send only Client Tick End (see `begin_loading`).
+    loading: bool,
     /// The block the last placement check expects to set, for its sound.
     placed: Cell<Option<(mako_world_v774::BlockState, [i32; 3])>>,
     /// Blocks this client placed itself and shows at once, before the server answers.
@@ -1027,6 +1031,7 @@ impl LocalPlayer {
             motion_scratch: Vec::new(),
             motion_sounds: Vec::new(),
             tick_count: 0,
+            loading: false,
             placed: Cell::new(None),
             predicted_placements: Vec::new(),
             block_predictions: BlockPredictions::default(),
@@ -1043,6 +1048,25 @@ impl LocalPlayer {
         self.entity_id = entity_id;
         self.game_mode = game_mode;
         self.hardcore = hardcore;
+    }
+
+    /// The loading terrain screen opens (Join Game, Respawn). The real 1.21.11 client sends only
+    /// Client Tick End each tick until the screen closes (`1.21.11-dimension` traces `to_end`,
+    /// `to_nether`, `death`): no input, no movement, no position reminder.
+    pub fn begin_loading(&mut self) {
+        self.loading = true;
+    }
+
+    /// The loading screen closed: Player Loaded goes out, ahead of the tick's other packets.
+    pub fn finish_loading(&mut self, out: &mut Vec<Outgoing>) {
+        if self.loading {
+            self.loading = false;
+            out.push(Outgoing::PlayerLoaded(PlayerLoaded));
+        }
+    }
+
+    pub fn is_loading(&self) -> bool {
+        self.loading
     }
 
     /// A Respawn packet: a new player in the new dimension. `kept` is the packet's data-kept mask
@@ -2348,6 +2372,10 @@ impl LocalPlayer {
         moving: &impl CollisionWorld,
         out: &mut Vec<Outgoing>,
     ) {
+        if self.loading {
+            out.push(Outgoing::TickEnd(ClientTickEnd));
+            return;
+        }
         if let Some((hand, delay)) = &mut self.pending_use_swing {
             if *delay == 0 {
                 let hand = *hand;

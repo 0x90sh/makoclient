@@ -37,6 +37,11 @@ impl DirtyQueue {
         self.members.len()
     }
 
+    /// Whether a section of the column is still waiting for its mesh.
+    pub fn has_column(&self, x: i32, z: i32) -> bool {
+        self.members.iter().any(|pos| pos.x == x && pos.z == z)
+    }
+
     pub fn insert(&mut self, pos: SectionPos) {
         if !self.members.insert(pos) {
             return;

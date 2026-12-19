@@ -146,6 +146,8 @@ impl Bot {
                 log::info!("joined 1.21.11: entity {}", login.entity_id);
                 self.local
                     .join(login.entity_id, login.spawn.game_mode, login.hardcore);
+                self.local.begin_loading();
+                self.terrain_wait = Some(0);
             }
             PlayEvent::Respawn(respawn) => {
                 log::info!(
@@ -165,6 +167,7 @@ impl Bot {
                     hardcore,
                     respawn.copy_metadata,
                 );
+                self.local.begin_loading();
             }
             PlayEvent::Chunk(chunk) => {
                 if self.world.load_chunk(&chunk).is_ok() {
@@ -368,6 +371,7 @@ pub fn run(target: &Target, route: Option<&Route>, seconds: u64, label: &str) ->
             if loaded {
                 log::info!("terrain loaded {waited} ticks after the respawn");
                 bot.terrain_wait = None;
+                bot.local.finish_loading(&mut bot.outgoing);
             } else {
                 bot.terrain_wait = Some(waited.saturating_add(1));
             }
