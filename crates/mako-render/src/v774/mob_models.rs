@@ -40,6 +40,11 @@ pub enum PartAnim {
     SkeletonArm {
         side: f32,
     },
+    /// An illager's arm: swinging like a walker's, but both arms come forward and level
+    /// when a crossbow is held (fitted to real frames of a pillager).
+    CrossbowArm {
+        side: f32,
+    },
     SpiderLeg {
         index: u8,
     },
@@ -1336,6 +1341,14 @@ fn animate(joints: &mut [Joint], parts: &[MobPart], pose: &MobPose) {
                     *a = Vec3::new(raise - bob, 0.1 - f * 0.6, -sway);
                 }
             }
+            PartAnim::CrossbowArm { side } => {
+                let phase = if side > 0.0 { PI } else { 0.0 };
+                if pose.holding[0] || pose.holding[1] {
+                    *a = Vec3::new(-1.45, -side * 0.3, 0.0);
+                } else {
+                    a.x = (stride + phase).cos() * amount;
+                }
+            }
             PartAnim::SpiderLeg { index } => {
                 let i = usize::from(index.min(7));
                 let sign = if i % 2 == 0 { 1.0 } else { -1.0 };
@@ -1834,8 +1847,8 @@ static PILLAGER_PARTS: [MobPart; 7] = [
     part("body", &VILLAGER_BODY, [0.0, 0.0, 0.0]),
     part("right_leg", &VILLAGER_LEG_R, [-2.0, 12.0, 0.0]).limb(0.0, LEG_SWING * 0.5),
     part("left_leg", &VILLAGER_LEG_L, [2.0, 12.0, 0.0]).limb(PI, LEG_SWING * 0.5),
-    part("right_arm", &ILLAGER_ARM_R, [-5.0, 2.0, 0.0]).arm(PI),
-    part("left_arm", &ILLAGER_ARM_L, [5.0, 2.0, 0.0]).arm(0.0),
+    part("right_arm", &ILLAGER_ARM_R, [-5.0, 2.0, 0.0]).anim(PartAnim::CrossbowArm { side: 1.0 }),
+    part("left_arm", &ILLAGER_ARM_L, [5.0, 2.0, 0.0]).anim(PartAnim::CrossbowArm { side: -1.0 }),
 ];
 
 const HOGLIN_BODY: [Cube; 1] = [c([1.0, 1.0], [-8.0, -7.0, -13.0], [16.0, 14.0, 26.0])];
