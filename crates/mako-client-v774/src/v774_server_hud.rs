@@ -38,7 +38,7 @@ use crate::v774_chat::{
     FlatSpan, MARK_ITALIC, MARK_OBFUSCATED, MARK_STRIKE, MARK_UNDERLINE, flatten, flatten_in,
     named, spans_width, wrap_spans,
 };
-use crate::v774_game::default_skin_model;
+use crate::v774_game::{default_skin_index, default_skin_model};
 
 type Lang = HashMap<String, String>;
 
@@ -452,6 +452,8 @@ fn cell_src((x, y): (u32, u32)) -> [f32; 4] {
 /// list never pushes skins out of the world.
 #[derive(Debug)]
 pub struct TabHeads {
+    /// Which of the eighteen default skins have their face and hat in the atlas.
+    defaults: [bool; 18],
     cells: FxHashMap<String, usize>,
     owners: Vec<Option<String>>,
     next: usize,
@@ -462,6 +464,7 @@ pub struct TabHeads {
 impl Default for TabHeads {
     fn default() -> Self {
         Self {
+            defaults: [false; 18],
             cells: FxHashMap::default(),
             owners: vec![None; HEAD_CELLS],
             next: 0,
@@ -480,6 +483,21 @@ impl TabHeads {
             }
         }
         self.generation = self.generation.wrapping_add(1);
+    }
+
+    /// Stores the face and hat layer of default skin `index` (0 to 17).
+    pub fn set_default_skin(&mut self, index: usize, skin: &Image) {
+        let Some(known) = self.defaults.get_mut(index) else {
+            return;
+        };
+        if let Some((face, hat)) = heads::face_layers(skin) {
+            self.uploads
+                .push((heads::default_skin_origin(index, false), face));
+            self.uploads
+                .push((heads::default_skin_origin(index, true), hat));
+            *known = true;
+            self.generation = self.generation.wrapping_add(1);
+        }
     }
 
     /// Takes a loaded skin's face and hat; the oldest face makes room when
@@ -512,10 +530,22 @@ impl TabHeads {
                 face: cell_src(head_origin(cell * 2)),
                 hat: info.show_hat.then(|| cell_src(head_origin(cell * 2 + 1))),
             },
-            None => Head {
-                face: cell_src(heads::default_origin(default_skin_model(info.uuid))),
-                hat: None,
-            },
+            None => {
+                let index = default_skin_index(info.uuid);
+                if self.defaults[index] {
+                    Head {
+                        face: cell_src(heads::default_skin_origin(index, false)),
+                        hat: info
+                            .show_hat
+                            .then(|| cell_src(heads::default_skin_origin(index, true))),
+                    }
+                } else {
+                    Head {
+                        face: cell_src(heads::default_origin(default_skin_model(info.uuid))),
+                        hat: None,
+                    }
+                }
+            }
         };
         (hash.filter(|_| cell.is_none()), head)
     }
