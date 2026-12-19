@@ -605,7 +605,7 @@ pub const DEFAULT_STAND_POSES: [[f32; 3]; 6] = [
     [1.0, 0.0, 1.0],
 ];
 
-pub const MOB_MODELS: [MobModel; 32] = [
+pub const MOB_MODELS: [MobModel; 41] = [
     model(
         "minecraft:zombie",
         "assets/minecraft/textures/entity/zombie/zombie.png",
@@ -847,6 +847,70 @@ pub const MOB_MODELS: [MobModel; 32] = [
         [128, 64],
         1.0,
         &HOGLIN_PARTS,
+    ),
+    model(
+        "minecraft:silverfish",
+        "assets/minecraft/textures/entity/silverfish.png",
+        [64, 32],
+        1.0,
+        &SILVERFISH_PARTS,
+    ),
+    model(
+        "minecraft:endermite",
+        "assets/minecraft/textures/entity/endermite.png",
+        [64, 32],
+        1.0,
+        &ENDERMITE_PARTS,
+    ),
+    model(
+        "minecraft:phantom",
+        "assets/minecraft/textures/entity/phantom.png",
+        [64, 64],
+        1.0,
+        &PHANTOM_PARTS,
+    )
+    .with_eyes("assets/minecraft/textures/entity/phantom_eyes.png"),
+    model(
+        "minecraft:blaze",
+        "assets/minecraft/textures/entity/blaze.png",
+        [64, 32],
+        1.0,
+        &BLAZE_PARTS,
+    ),
+    model(
+        "minecraft:ghast",
+        "assets/minecraft/textures/entity/ghast/ghast.png",
+        [128, 64],
+        4.5,
+        &GHAST_PARTS,
+    ),
+    model(
+        "minecraft:guardian",
+        "assets/minecraft/textures/entity/guardian.png",
+        [64, 64],
+        1.0,
+        &GUARDIAN_PARTS,
+    ),
+    model(
+        "minecraft:elder_guardian",
+        "assets/minecraft/textures/entity/guardian_elder.png",
+        [64, 64],
+        2.35,
+        &GUARDIAN_PARTS,
+    ),
+    model(
+        "minecraft:shulker",
+        "assets/minecraft/textures/entity/shulker/shulker.png",
+        [64, 64],
+        1.0,
+        &SHULKER_PARTS,
+    ),
+    model(
+        "minecraft:vex",
+        "assets/minecraft/textures/entity/illager/vex.png",
+        [32, 32],
+        1.0,
+        &VEX_PARTS,
     ),
     // ---- hostile table end ----
 ];
@@ -1500,6 +1564,8 @@ pub fn build_quads(name: &str, pose: &MobPose) -> Option<Vec<MobQuad>> {
 pub enum HostileAnim {
     /// A head that looks around from a rest pitch (radians) instead of from level.
     LookFrom(f32),
+    /// One of the blaze's twelve rods, circling the head.
+    BlazeRod(u8),
 }
 
 fn hostile_anim(kind: HostileAnim, joint: &mut Joint, pose: &MobPose) {
@@ -1508,6 +1574,7 @@ fn hostile_anim(kind: HostileAnim, joint: &mut Joint, pose: &MobPose) {
             joint.angles.y = pose.head_yaw.to_radians();
             joint.angles.x = base + pose.head_pitch.to_radians();
         }
+        HostileAnim::BlazeRod(index) => blaze_rod(index, joint, pose.age),
     }
 }
 
@@ -1621,6 +1688,230 @@ static HOGLIN_PARTS: [MobPart; 11] = [
     part("left_front_leg", &HOGLIN_LEG_FL, [4.0, 10.0, -8.5]).limb(PI, 1.2),
     part("right_hind_leg", &HOGLIN_LEG_HR, [-5.0, 13.0, 10.0]).limb(PI, 1.2),
     part("left_hind_leg", &HOGLIN_LEG_HL, [5.0, 13.0, 10.0]).limb(0.0, 1.2),
+];
+
+
+// ---- Silverfish and endermite: stacked segments --------------------------------------------
+
+const SILVERFISH_SEGMENTS: [([f32; 2], [f32; 3], f32); 7] = [
+    ([0.0, 0.0], [3.0, 2.0, 2.0], -3.5),
+    ([0.0, 4.0], [4.0, 3.0, 2.0], -1.5),
+    ([0.0, 9.0], [6.0, 4.0, 3.0], 1.0),
+    ([0.0, 16.0], [3.0, 3.0, 3.0], 4.0),
+    ([0.0, 22.0], [2.0, 2.0, 3.0], 7.0),
+    ([11.0, 0.0], [2.0, 1.0, 2.0], 9.5),
+    ([13.0, 4.0], [1.0, 1.0, 2.0], 11.5),
+];
+const fn seg_cube(seg: ([f32; 2], [f32; 3], f32)) -> [Cube; 1] {
+    let (uv, size, _) = seg;
+    [c(uv, [size[0] / -2.0, 0.0, size[2] / -2.0], size)]
+}
+const SF0: [Cube; 1] = seg_cube(SILVERFISH_SEGMENTS[0]);
+const SF1: [Cube; 1] = seg_cube(SILVERFISH_SEGMENTS[1]);
+const SF2: [Cube; 1] = seg_cube(SILVERFISH_SEGMENTS[2]);
+const SF3: [Cube; 1] = seg_cube(SILVERFISH_SEGMENTS[3]);
+const SF4: [Cube; 1] = seg_cube(SILVERFISH_SEGMENTS[4]);
+const SF5: [Cube; 1] = seg_cube(SILVERFISH_SEGMENTS[5]);
+const SF6: [Cube; 1] = seg_cube(SILVERFISH_SEGMENTS[6]);
+const SF_LAYER0: [Cube; 1] = [c([20.0, 0.0], [-5.0, 0.0, -1.5], [10.0, 8.0, 3.0])];
+const SF_LAYER1: [Cube; 1] = [c([20.0, 11.0], [-3.0, 0.0, -1.5], [6.0, 4.0, 3.0])];
+const SF_LAYER2: [Cube; 1] = [c([20.0, 18.0], [-3.0, 0.0, -1.0], [6.0, 5.0, 2.0])];
+
+static SILVERFISH_PARTS: [MobPart; 10] = [
+    part("seg0", &SF0, [0.0, 22.0, -3.5]),
+    part("seg1", &SF1, [0.0, 21.0, -1.5]),
+    part("seg2", &SF2, [0.0, 20.0, 1.0]),
+    part("seg3", &SF3, [0.0, 21.0, 4.0]),
+    part("seg4", &SF4, [0.0, 22.0, 7.0]),
+    part("seg5", &SF5, [0.0, 23.0, 9.5]),
+    part("seg6", &SF6, [0.0, 23.0, 11.5]),
+    part("layer0", &SF_LAYER0, [0.0, 16.0, 1.0]),
+    part("layer1", &SF_LAYER1, [0.0, 20.0, 7.0]),
+    part("layer2", &SF_LAYER2, [0.0, 19.0, -1.5]),
+];
+
+const ENDERMITE_0: [Cube; 1] = [c([0.0, 0.0], [-2.0, 0.0, -1.0], [4.0, 3.0, 2.0])];
+const ENDERMITE_1: [Cube; 1] = [c([0.0, 5.0], [-3.0, 0.0, -2.5], [6.0, 4.0, 5.0])];
+const ENDERMITE_2: [Cube; 1] = [c([0.0, 14.0], [-1.5, 0.0, -0.5], [3.0, 3.0, 1.0])];
+const ENDERMITE_3: [Cube; 1] = [c([0.0, 18.0], [-0.5, 0.0, -0.5], [1.0, 2.0, 1.0])];
+
+static ENDERMITE_PARTS: [MobPart; 4] = [
+    part("seg0", &ENDERMITE_0, [0.0, 21.0, -3.5]),
+    part("seg1", &ENDERMITE_1, [0.0, 20.0, 0.0]),
+    part("seg2", &ENDERMITE_2, [0.0, 21.0, 3.0]),
+    part("seg3", &ENDERMITE_3, [0.0, 22.0, 4.0]),
+];
+
+// ---- Phantom -------------------------------------------------------------------------------
+
+const PHANTOM_BODY: [Cube; 1] = [c([0.0, 8.0], [-3.0, -2.0, -8.0], [5.0, 3.0, 9.0])];
+const PHANTOM_HEAD: [Cube; 1] = [c([0.0, 0.0], [-4.0, -2.0, -5.0], [7.0, 3.0, 5.0])];
+const PHANTOM_WING_L: [Cube; 1] = [c([23.0, 12.0], [0.0, 0.0, 0.0], [6.0, 2.0, 9.0])];
+const PHANTOM_TIP_L: [Cube; 1] = [c([16.0, 24.0], [0.0, 0.0, 0.0], [13.0, 1.0, 9.0])];
+const PHANTOM_WING_R: [Cube; 1] = [c([23.0, 12.0], [-6.0, 0.0, 0.0], [6.0, 2.0, 9.0]).flip()];
+const PHANTOM_TIP_R: [Cube; 1] = [c([16.0, 24.0], [-13.0, 0.0, 0.0], [13.0, 1.0, 9.0]).flip()];
+const PHANTOM_TAIL: [Cube; 1] = [c([3.0, 20.0], [-2.0, 0.0, 0.0], [3.0, 2.0, 6.0])];
+const PHANTOM_TAIL_TIP: [Cube; 1] = [c([4.0, 29.0], [-1.0, 0.0, 0.0], [1.0, 1.0, 6.0])];
+
+static PHANTOM_PARTS: [MobPart; 8] = [
+    part("body", &PHANTOM_BODY, [0.0, 0.0, 0.0]).rot(-0.1, 0.0, 0.0),
+    part("head", &PHANTOM_HEAD, [0.0, 1.0, -7.0])
+        .rot(0.2, 0.0, 0.0)
+        .of(0),
+    part("left_wing", &PHANTOM_WING_L, [2.0, -2.0, -8.0])
+        .rot(0.0, 0.0, 0.174_532_9)
+        .of(0),
+    part("left_wing_tip", &PHANTOM_TIP_L, [6.0, 0.0, 0.0])
+        .rot(0.0, 0.0, 0.174_532_9)
+        .of(2),
+    part("right_wing", &PHANTOM_WING_R, [-3.0, -2.0, -8.0])
+        .rot(0.0, 0.0, -0.174_532_9)
+        .of(0),
+    part("right_wing_tip", &PHANTOM_TIP_R, [-6.0, 0.0, 0.0])
+        .rot(0.0, 0.0, -0.174_532_9)
+        .of(4),
+    part("tail", &PHANTOM_TAIL, [0.0, -2.0, 1.0]).of(0),
+    part("tail_tip", &PHANTOM_TAIL_TIP, [0.0, 0.5, 6.0]).of(6),
+];
+
+// ---- Blaze ---------------------------------------------------------------------------------
+
+const BLAZE_HEAD: [Cube; 1] = [c([0.0, 0.0], [-4.0, -4.0, -4.0], [8.0, 8.0, 8.0])];
+const BLAZE_ROD: [Cube; 1] = [c([0.0, 16.0], [0.0, 0.0, 0.0], [2.0, 8.0, 2.0])];
+
+static BLAZE_PARTS: [MobPart; 13] = [
+    part("head", &BLAZE_HEAD, [0.0, 0.0, 0.0]).look(),
+    part("rod0", &BLAZE_ROD, [0.0; 3]).anim(PartAnim::Hostile(HostileAnim::BlazeRod(0))),
+    part("rod1", &BLAZE_ROD, [0.0; 3]).anim(PartAnim::Hostile(HostileAnim::BlazeRod(1))),
+    part("rod2", &BLAZE_ROD, [0.0; 3]).anim(PartAnim::Hostile(HostileAnim::BlazeRod(2))),
+    part("rod3", &BLAZE_ROD, [0.0; 3]).anim(PartAnim::Hostile(HostileAnim::BlazeRod(3))),
+    part("rod4", &BLAZE_ROD, [0.0; 3]).anim(PartAnim::Hostile(HostileAnim::BlazeRod(4))),
+    part("rod5", &BLAZE_ROD, [0.0; 3]).anim(PartAnim::Hostile(HostileAnim::BlazeRod(5))),
+    part("rod6", &BLAZE_ROD, [0.0; 3]).anim(PartAnim::Hostile(HostileAnim::BlazeRod(6))),
+    part("rod7", &BLAZE_ROD, [0.0; 3]).anim(PartAnim::Hostile(HostileAnim::BlazeRod(7))),
+    part("rod8", &BLAZE_ROD, [0.0; 3]).anim(PartAnim::Hostile(HostileAnim::BlazeRod(8))),
+    part("rod9", &BLAZE_ROD, [0.0; 3]).anim(PartAnim::Hostile(HostileAnim::BlazeRod(9))),
+    part("rod10", &BLAZE_ROD, [0.0; 3]).anim(PartAnim::Hostile(HostileAnim::BlazeRod(10))),
+    part("rod11", &BLAZE_ROD, [0.0; 3]).anim(PartAnim::Hostile(HostileAnim::BlazeRod(11))),
+];
+
+fn blaze_rod(index: u8, joint: &mut Joint, age: f32) {
+    let i = f32::from(index);
+    let quarter = PI / 2.0;
+    let (ring, radius, y, angle) = if index < 4 {
+        (
+            i,
+            9.0,
+            -2.0 + (i * 2.0 + age * 0.25).cos(),
+            age * PI * -0.1,
+        )
+    } else if index < 8 {
+        (
+            i - 4.0,
+            7.0,
+            2.0 + (i * 2.0 + age * 0.25).cos(),
+            PI / 4.0 + age * PI * 0.03,
+        )
+    } else {
+        (
+            i - 8.0,
+            5.0,
+            11.0 + (i * 1.5 + age * 0.5).cos(),
+            0.471_238_9 + age * PI * -0.05,
+        )
+    };
+    let a = angle + ring * quarter;
+    joint.pivot = Vec3::new(a.cos() * radius, y, a.sin() * radius);
+}
+
+// ---- Ghast ---------------------------------------------------------------------------------
+
+const GHAST_BODY: [Cube; 1] = [c([0.0, 0.0], [-8.0, -8.0, -8.0], [16.0, 16.0, 16.0])];
+const GHAST_T0: [Cube; 1] = [c([0.0, 0.0], [-1.0, 0.0, -1.0], [2.0, 9.0, 2.0])];
+const GHAST_T1: [Cube; 1] = [c([0.0, 0.0], [-1.0, 0.0, -1.0], [2.0, 11.0, 2.0])];
+const GHAST_T2: [Cube; 1] = [c([0.0, 0.0], [-1.0, 0.0, -1.0], [2.0, 13.0, 2.0])];
+
+static GHAST_PARTS: [MobPart; 10] = [
+    part("body", &GHAST_BODY, [0.0, 17.6, 0.0]),
+    part("t0", &GHAST_T0, [-5.0, 25.6, -5.0]),
+    part("t1", &GHAST_T1, [0.0, 25.6, -5.0]),
+    part("t2", &GHAST_T2, [5.0, 25.6, -5.0]),
+    part("t3", &GHAST_T1, [-2.5, 25.6, 0.0]),
+    part("t4", &GHAST_T2, [2.5, 25.6, 0.0]),
+    part("t5", &GHAST_T0, [-7.5, 25.6, 0.0]),
+    part("t6", &GHAST_T2, [-5.0, 25.6, 5.0]),
+    part("t7", &GHAST_T0, [0.0, 25.6, 5.0]),
+    part("t8", &GHAST_T1, [5.0, 25.6, 5.0]),
+];
+
+// ---- Guardians -----------------------------------------------------------------------------
+
+const GUARDIAN_HEAD: [Cube; 5] = [
+    c([0.0, 0.0], [-6.0, 10.0, -8.0], [12.0, 12.0, 16.0]),
+    c([0.0, 28.0], [-8.0, 10.0, -6.0], [2.0, 12.0, 12.0]),
+    c([0.0, 28.0], [6.0, 10.0, -6.0], [2.0, 12.0, 12.0]).flip(),
+    c([16.0, 40.0], [-6.0, 8.0, -6.0], [12.0, 2.0, 12.0]),
+    c([16.0, 40.0], [-6.0, 22.0, -6.0], [12.0, 2.0, 12.0]),
+];
+const GUARDIAN_EYE: [Cube; 1] = [c([8.0, 0.0], [-1.0, 15.0, 0.0], [2.0, 2.0, 1.0])];
+const GUARDIAN_SPIKE: [Cube; 1] = [c([0.0, 0.0], [-1.0, -4.5, -1.0], [2.0, 9.0, 2.0])];
+const GUARDIAN_TAIL0: [Cube; 1] = [c([40.0, 0.0], [-2.0, 14.0, 7.0], [4.0, 4.0, 8.0])];
+const GUARDIAN_TAIL1: [Cube; 1] = [c([0.0, 54.0], [0.0, 14.0, 0.0], [3.0, 3.0, 7.0])];
+const GUARDIAN_TAIL2: [Cube; 1] = [
+    c([41.0, 32.0], [0.0, 14.0, 0.0], [2.0, 2.0, 6.0]),
+];
+const GUARDIAN_FIN: [Cube; 1] = [c([25.0, 19.0], [1.0, 10.5, -2.0], [1.0, 9.0, 9.0])];
+
+static GUARDIAN_PARTS: [MobPart; 16] = [
+    part("head", &GUARDIAN_HEAD, [0.0, 24.0, 0.0]),
+    part("eye", &GUARDIAN_EYE, [0.0, 24.0, -8.25]).of(0),
+    part("tail0", &GUARDIAN_TAIL0, [0.0, 24.0, 0.0]).of(0),
+    part("tail1", &GUARDIAN_TAIL1, [-1.5, 0.5, 14.0]).of(2),
+    part("tail2", &GUARDIAN_TAIL2, [0.5, 0.5, 6.0]).of(3),
+    part("fin", &GUARDIAN_FIN, [0.0, 0.0, 0.0]).of(4),
+    part("spike0", &GUARDIAN_SPIKE, [-6.0, 12.0, -8.0]).of(0).rot(0.0, 0.0, -0.8),
+    part("spike1", &GUARDIAN_SPIKE, [6.0, 12.0, -8.0]).of(0).rot(0.0, 0.0, 0.8),
+    part("spike2", &GUARDIAN_SPIKE, [-6.0, 12.0, 8.0]).of(0).rot(0.0, 0.0, -0.8),
+    part("spike3", &GUARDIAN_SPIKE, [6.0, 12.0, 8.0]).of(0).rot(0.0, 0.0, 0.8),
+    part("spike4", &GUARDIAN_SPIKE, [0.0, 8.0, -8.0]).of(0).rot(-0.8, 0.0, 0.0),
+    part("spike5", &GUARDIAN_SPIKE, [0.0, 8.0, 8.0]).of(0).rot(0.8, 0.0, 0.0),
+    part("spike6", &GUARDIAN_SPIKE, [0.0, 0.0, 0.0]).of(0),
+    part("spike7", &GUARDIAN_SPIKE, [-6.0, 22.0, 0.0]).of(0).rot(0.0, 0.0, -1.2),
+    part("spike8", &GUARDIAN_SPIKE, [6.0, 22.0, 0.0]).of(0).rot(0.0, 0.0, 1.2),
+    part("spike9", &GUARDIAN_SPIKE, [0.0, 22.0, -6.0]).of(0).rot(-1.2, 0.0, 0.0),
+];
+
+// ---- Shulker -------------------------------------------------------------------------------
+
+const SHULKER_LID: [Cube; 1] = [c([0.0, 0.0], [-8.0, -16.0, -8.0], [16.0, 12.0, 16.0])];
+const SHULKER_BASE: [Cube; 1] = [c([0.0, 28.0], [-8.0, -8.0, -8.0], [16.0, 8.0, 16.0])];
+const SHULKER_HEAD: [Cube; 1] = [c([0.0, 52.0], [-3.0, 0.0, -3.0], [6.0, 6.0, 6.0])];
+
+static SHULKER_PARTS: [MobPart; 3] = [
+    part("base", &SHULKER_BASE, [0.0, 24.0, 0.0]),
+    part("lid", &SHULKER_LID, [0.0, 24.0, 0.0]),
+    part("head", &SHULKER_HEAD, [0.0, 12.0, 0.0]).look(),
+];
+
+// ---- Vex -----------------------------------------------------------------------------------
+
+const VEX_BODY: [Cube; 2] = [
+    c([0.0, 10.0], [-1.5, 0.0, -1.0], [3.0, 4.0, 2.0]).grow(-0.2),
+    c([0.0, 16.0], [-1.5, 1.0, -1.0], [3.0, 5.0, 2.0]).grow(-0.2),
+];
+const VEX_HEAD: [Cube; 1] = [c([0.0, 0.0], [-2.5, -5.0, -2.5], [5.0, 5.0, 5.0])];
+const VEX_ARM_R: [Cube; 1] = [c([23.0, 0.0], [-1.25, -0.5, -1.0], [2.0, 4.0, 2.0]).grow(-0.1)];
+const VEX_ARM_L: [Cube; 1] = [c([23.0, 6.0], [-0.75, -0.5, -1.0], [2.0, 4.0, 2.0]).grow(-0.1)];
+const VEX_WING_L: [Cube; 1] = [c([16.0, 14.0], [0.0, 0.0, 0.0], [0.0, 5.0, 8.0])];
+const VEX_WING_R: [Cube; 1] = [c([16.0, 14.0], [0.0, 0.0, 0.0], [0.0, 5.0, 8.0]).flip()];
+
+static VEX_PARTS: [MobPart; 6] = [
+    part("body", &VEX_BODY, [0.0, 20.0, 0.0]).rot(0.2, 0.0, 0.0),
+    part("head", &VEX_HEAD, [0.0, 20.0, 0.0]).look(),
+    part("right_arm", &VEX_ARM_R, [-1.75, 0.25, 0.0]).of(0),
+    part("left_arm", &VEX_ARM_L, [1.75, 0.25, 0.0]).of(0),
+    part("left_wing", &VEX_WING_L, [0.5, 1.0, 1.0]).rot(0.0, 0.0, -0.8).of(0),
+    part("right_wing", &VEX_WING_R, [-0.5, 1.0, 1.0]).rot(0.0, 0.0, 0.8).of(0),
 ];
 
 // ---- hostile block end ----
