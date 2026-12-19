@@ -1,0 +1,101 @@
+{
+ "name": "hurt_tilt",
+ "hurt": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 5.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -60,
+    3,
+    -60
+   ],
+   "to": [
+    60,
+    3,
+    20
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 30,
+   "commands": [
+    "damage @p 1 minecraft:generic"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 31,
+   "keys": "",
+   "screenshot": "before"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t1"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t2"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t3"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t4"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t5"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t6"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t7"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t8"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t9"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t10"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t11"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t12"
+  }
+ ]
+}
