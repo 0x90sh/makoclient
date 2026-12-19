@@ -1153,9 +1153,6 @@ impl Shots {
             .saturating_sub(self.paused)
             .as_millis() as u32
             / TICK.as_millis() as u32;
-        // A slow renderer can take longer than a step for one frame: the events of the next step must
-        // not fire before the screenshot of this one is taken.
-        let tick = tick.min(self.step_end.saturating_sub(1));
         while self.next_event < self.events.len() && self.events[self.next_event].tick <= tick {
             let commands = self.events[self.next_event].commands.clone();
             for (at, state) in self.events[self.next_event].blocks.clone() {
