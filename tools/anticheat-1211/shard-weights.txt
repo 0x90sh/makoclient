@@ -57,7 +57,6 @@ powder-snow 20
 respawn-death 25
 ride-horse 25
 ride-horse-gallop 20
-ride-horse-flow 30
 ride-horse-jump 29
 riptide-rain 18
 riptide-water 17
