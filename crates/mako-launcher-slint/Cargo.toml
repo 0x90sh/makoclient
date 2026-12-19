@@ -39,6 +39,9 @@ slint = { version = "1.19.1", default-features = false, features = [
 [target.'cfg(target_os = "linux")'.dependencies]
 arboard = { workspace = true, features = ["wayland-data-control"] }
 
+[features]
+dev = ["mako-launcher-core/dev"]
+
 [dev-dependencies]
 serde_json.workspace = true
 sha2 = "0.11"

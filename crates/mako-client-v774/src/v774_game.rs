@@ -461,6 +461,33 @@ fn refresh_loom_flags(
     );
 }
 
+/// The icon of a banner item: its flag from the base colour in the item name and the
+/// `pattern:dye` layers the icon key carries.
+fn banner_item_icon(
+    banners: &mut banners::Banners,
+    item: &str,
+    layers: &str,
+    read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
+) -> Option<mako_assets::Image> {
+    let base = item
+        .strip_prefix("minecraft:")
+        .and_then(|name| name.strip_suffix("_banner"))
+        .and_then(|colour| {
+            mako_render::v774::block_entities::DYE_NAMES
+                .iter()
+                .position(|dye| *dye == colour)
+        })?;
+    let layers: Vec<(&str, usize)> = layers
+        .split(',')
+        .filter_map(|layer| {
+            let (pattern, dye) = layer.rsplit_once(':')?;
+            Some((pattern, dye.parse().ok()?))
+        })
+        .collect();
+    let flag = banners.flag_image(base, &layers, read)?;
+    Some(crate::v774_icons::banner_icon(&flag))
+}
+
 struct Gfx {
     window: Arc<Window>,
     renderer: Renderer,
@@ -542,6 +569,9 @@ pub struct Game {
     game_ticks: f64,
     /// The shot harness pins the game time to the real client's.
     shot_game_time: Option<f64>,
+    /// The shot harness tick last fed to the entity clock (`harness_tick_clock`).
+    #[cfg(feature = "dev")]
+    shot_last_tick: u32,
     /// Game ticks since the window opened, which the fire overlay animates by.
     fire_clock: f32,
     weather: Weather,
@@ -553,6 +583,8 @@ pub struct Game {
     tag_style: mako_render::LabelStyle,
     sign_text: SignTexts,
     banners: banners::Banners,
+    /// Its own flag compositor for banner item icons (the loom refresh holds `banners`).
+    icon_banners: banners::Banners,
     maps: maps::MapStore,
     map_draw: maps::MapDraw,
     /// The map and revision the cartography table's picture shows.
@@ -606,6 +638,8 @@ pub struct Game {
     shot_sneak: bool,
     #[cfg(feature = "dev")]
     shot_forward: bool,
+    #[cfg(feature = "dev")]
+    shot_strafe: [bool; 3],
     /// True once the measured world has loaded and the clock was restarted.
     stats_live: bool,
 }
@@ -774,6 +808,8 @@ impl Game {
             particle_clock: 0.0,
             game_ticks: 0.0,
             shot_game_time: None,
+            #[cfg(feature = "dev")]
+            shot_last_tick: 0,
             fire_clock: 0.0,
             weather: Weather::default(),
             server_hud: ServerHud::default(),
@@ -783,6 +819,7 @@ impl Game {
             tag_style,
             sign_text: SignTexts::default(),
             banners: banners::Banners::default(),
+            icon_banners: banners::Banners::default(),
             maps: maps::MapStore::default(),
             map_draw: maps::MapDraw::default(),
             map_preview: None,
@@ -818,6 +855,8 @@ impl Game {
             shot_sneak: false,
             #[cfg(feature = "dev")]
             shot_forward: false,
+            #[cfg(feature = "dev")]
+            shot_strafe: [false; 3],
             stats_live: false,
             shell: false,
             exit: None,
@@ -943,6 +982,15 @@ pub fn load_assets_with(
         } else {
             log::warn!("missing projectile texture {path}");
         }
+    }
+    if let Some(image) = jar.entity_texture(
+        "assets/minecraft/textures/entity/enderdragon/dragon.png",
+        256,
+        256,
+    ) {
+        entity_textures.push((entities::dragon_slot(), [256, 256], image.rgba));
+    } else {
+        log::warn!("missing dragon texture; dragon heads are not drawn");
     }
     if let Some(image) = jar.glint_texture_v774() {
         let size = mako_render::v774::GLINT_TEX_SIZE;
@@ -2829,11 +2877,22 @@ impl Game {
 
     fn step_player(&mut self, dt: f32) {
         self.hurt_view.advance(dt);
-        let input = if self.playing() {
+        #[cfg_attr(not(feature = "dev"), allow(unused_mut))]
+        let mut input = if self.playing() {
             self.controls.input()
         } else {
             Input::default()
         };
+        // The shot harness steers a boat or a mount with the `W`, `S`, `A`, `D` of a step.
+        #[cfg(feature = "dev")]
+        if self.local.vehicle_id().is_some()
+            && (self.shot_forward || self.shot_strafe.contains(&true))
+        {
+            input.forward |= self.shot_forward;
+            input.backward |= self.shot_strafe[0];
+            input.left |= self.shot_strafe[1];
+            input.right |= self.shot_strafe[2];
+        }
         self.local.gather_pushers(&self.world, &self.player.name);
         let raining = self.local.holds_riptide() && self.rain_on_player();
         self.local.set_in_rain(raining);
@@ -2854,6 +2913,32 @@ impl Game {
                 &self.assets.registry,
                 &mut self.sounds,
                 &mut self.chime,
+            );
+        }
+        // The rower's boat turns its paddles at once, as the real client sets its own boat's
+        // paddle flags (entity data 11 and 12) without waiting for the server.
+        let paddles = self.outgoing.iter().find_map(|packet| match packet {
+            Outgoing::SteerBoat(steer) => Some([steer.left_paddle, steer.right_paddle]),
+            _ => None,
+        });
+        if let Some(paddles) = paddles
+            && let Some((id, _, _)) = self.local.controlled_vehicle()
+        {
+            use mako_protocol::v774::metadata::{EntityDataEntry, EntityDataValue};
+            self.world.entities.apply_metadata(
+                &mako_protocol::v774::metadata::clientbound::SetEntityData {
+                    entity_id: id,
+                    entries: vec![
+                        EntityDataEntry {
+                            index: 11,
+                            value: EntityDataValue::Boolean(paddles[0]),
+                        },
+                        EntityDataEntry {
+                            index: 12,
+                            value: EntityDataValue::Boolean(paddles[1]),
+                        },
+                    ],
+                },
             );
         }
         let broken =
@@ -3265,7 +3350,35 @@ impl Game {
                 .session
                 .as_ref()
                 .and_then(|session| parse_uuid(&session.uuid))
-                .unwrap_or(DEV_PLAYER_UUID);
+                .unwrap_or({
+                    #[cfg(feature = "dev")]
+                    {
+                        // The oracle's player wears the default skin of its offline uuid.
+                        if self.shots.is_some() {
+                            crate::v774_shots::offline_uuid(&self.player.name)
+                        } else {
+                            DEV_PLAYER_UUID
+                        }
+                    }
+                    #[cfg(not(feature = "dev"))]
+                    DEV_PLAYER_UUID
+                });
+            let boat_yaw = self
+                .local
+                .controlled_vehicle()
+                .filter(|_| {
+                    self.world
+                        .entities
+                        .get(self.local.vehicle_id().unwrap_or(0))
+                        .is_some_and(|e| {
+                            self.world
+                                .registries
+                                .entity_type_name(e.kind)
+                                .is_some_and(|n| n.ends_with("boat") || n.ends_with("raft"))
+                        })
+                })
+                .map(|v| v.2);
+            self.entities.set_own_ride_yaw(boat_yaw);
             self.entities.set_own(
                 third_person
                     .then(|| Self::own_view(&self.local, &self.world, own_uuid, &self.empty_slot)),
@@ -3353,6 +3466,7 @@ impl Game {
                 &self.world,
                 &self.assets.registry,
                 [eye.x, eye.y, eye.z],
+                game_ticks,
                 &mut self.entities,
                 gfx.renderer.entities_v774_mut(),
             );
@@ -3473,10 +3587,16 @@ impl Game {
             self.assets.icons.begin_frame();
             let renderer = &gfx.renderer;
             let icon_cache = &mut self.assets.icons;
+            let banner_cache = &mut self.icon_banners;
             let mut resolve = |name: &str| {
-                icon_cache.slot(name, &mut |slot, image| {
-                    renderer.set_server_icon(slot, image)
-                })
+                let mut upload =
+                    |slot, image: &mako_assets::Image| renderer.set_server_icon(slot, image);
+                match name.split_once('|') {
+                    Some((item, layers)) => icon_cache.slot_with(name, &mut upload, |read| {
+                        banner_item_icon(banner_cache, item, layers, read)
+                    }),
+                    None => icon_cache.slot(name, &mut upload),
+                }
             };
             let icons = menu_icons(
                 &self.world.inventory,
@@ -4512,7 +4632,17 @@ impl Game {
         for packet in packets {
             match packet {
                 BookPacket::Settings(settings) => self.send(&settings, "a recipe book setting"),
-                BookPacket::Place(place) => self.send(&place, "a recipe click"),
+                BookPacket::Place(place) => {
+                    #[cfg(feature = "dev")]
+                    if let Some(ghost) = self
+                        .shots
+                        .as_ref()
+                        .and_then(|shots| shots.ghost_for(place.recipe, place.container_id))
+                    {
+                        self.recipe_book.set_ghost(&ghost, &self.world.registries);
+                    }
+                    self.send(&place, "a recipe click")
+                }
                 BookPacket::Seen(seen) => self.send(&seen, "a seen recipe"),
             }
         }
@@ -4542,8 +4672,27 @@ impl Game {
             },
         );
         self.server_hud.tab_held = frame.tab;
+        if entities::SHOT_TICK_CLOCK.load(std::sync::atomic::Ordering::Relaxed) {
+            // A frame that waits for its shot carries tick 0: it says nothing about the clock.
+            let behind = frame.tick.saturating_sub(self.shot_last_tick);
+            if frame.tick != 0 {
+                self.shot_last_tick = frame.tick;
+            }
+            let pending = f32::from_bits(
+                entities::SHOT_TICK_SECONDS.load(std::sync::atomic::Ordering::Relaxed),
+            );
+            entities::SHOT_TICK_SECONDS.store(
+                (pending + behind as f32 * 0.05).to_bits(),
+                std::sync::atomic::Ordering::Relaxed,
+            );
+        }
         self.shot_jump = frame.jump_scale;
         self.shot_game_time = frame.game_time;
+        // The real client's texture animations count world ticks, so a shot that carries the
+        // real world time plays the fire frames of that tick.
+        if let Some(time) = frame.real_time {
+            self.fire_clock = time as f32;
+        }
         self.lids.force_openness(frame.lid_openness);
         self.chat.hold_open(frame.chat, now);
         if frame.hardcore {
@@ -4580,6 +4729,7 @@ impl Game {
             self.shot_forward = frame.forward;
             self.action(Action::Forward, frame.forward);
         }
+        self.shot_strafe = frame.strafe;
         if frame.use_key != self.shot_use {
             self.shot_use = frame.use_key;
             self.action(Action::Use, frame.use_key);

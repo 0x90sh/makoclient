@@ -1,0 +1,118 @@
+{
+ "name": "probe_enderman",
+ "start": {
+  "x": 8.5,
+  "y": 4.0,
+  "z": 24.0,
+  "yaw": 90.0,
+  "pitch": 8.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -30,
+    3,
+    -6
+   ],
+   "to": [
+    30,
+    3,
+    40
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -40,
+    8,
+    2
+   ],
+   "to": [
+    40,
+    8,
+    60
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    0,
+    4,
+    17
+   ],
+   "to": [
+    0,
+    4,
+    17
+   ],
+   "state": "minecraft:light[level=8]"
+  },
+  {
+   "from": [
+    0,
+    5,
+    21
+   ],
+   "to": [
+    0,
+    5,
+    21
+   ],
+   "state": "minecraft:light[level=8]"
+  },
+  {
+   "from": [
+    0,
+    6,
+    25
+   ],
+   "to": [
+    0,
+    6,
+    25
+   ],
+   "state": "minecraft:light[level=8]"
+  },
+  {
+   "from": [
+    0,
+    7,
+    29
+   ],
+   "to": [
+    0,
+    7,
+    29
+   ],
+   "state": "minecraft:light[level=8]"
+  }
+ ],
+ "harness_gamma": 0.5,
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "time set 6000",
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:enderman 0.5 4 17.5 {NoAI:1b,Silent:1b,Rotation:[270f,0f]}",
+    "summon minecraft:enderman 0.5 4 21.5 {NoAI:1b,Silent:1b,Rotation:[270f,0f]}",
+    "summon minecraft:enderman 0.5 4 25.5 {NoAI:1b,Silent:1b,Rotation:[270f,0f]}",
+    "summon minecraft:enderman 0.5 4 29.5 {NoAI:1b,Silent:1b,Rotation:[270f,0f]}"
+   ]
+  }
+ ],
+ "cleanup": [
+  "tp @e[type=!minecraft:player] 0 -60 0"
+ ],
+ "steps": [
+  {
+   "ticks": 18,
+   "keys": ""
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "pigs"
+  }
+ ]
+}

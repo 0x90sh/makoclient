@@ -494,13 +494,109 @@ pub const ITEM_USES: &[(&str, &str, EntityUse)] = &[
     ("zombie", "lead", CN),
 ];
 
+/// The same for a baby mob (`1.21.11-entity-use`, scenarios 301 and up, Oracle traces run
+/// 50518267440): feeding and bucket clicks differ from the adult's.
+pub const ITEM_USES_BABY: &[(&str, &str, EntityUse)] = &[
+    ("armadillo", "spider_eye", CS),
+    ("axolotl", "tropical_fish_bucket", CS),
+    ("axolotl", "water_bucket", CS),
+    ("bee", "poppy", CS),
+    ("camel", "cactus", CN),
+    ("cat", "bone", P),
+    ("cat", "cod", CS),
+    ("cat", "white_dye", P),
+    ("chicken", "lead", CN),
+    ("chicken", "wheat_seeds", CS),
+    ("cow", "apple", P),
+    ("cow", "bucket", P),
+    ("cow", "cow_spawn_egg", CN),
+    ("cow", "lead", CN),
+    ("cow", "name_tag", P),
+    ("cow", "shears", P),
+    ("cow", "wheat", CS),
+    ("donkey", "chest", CS),
+    ("fox", "sweet_berries", CS),
+    ("goat", "bucket", P),
+    ("goat", "wheat", CS),
+    ("horse", "golden_apple", CN),
+    ("horse", "lead", CN),
+    ("horse", "saddle", CS),
+    ("horse", "wheat", CN),
+    ("llama", "hay_block", CN),
+    ("mooshroom", "bowl", P),
+    ("mooshroom", "bucket", P),
+    ("mooshroom", "shears", P),
+    ("mooshroom", "wheat", CS),
+    ("nautilus", "kelp", P),
+    ("nautilus", "pufferfish_bucket", CS),
+    ("nautilus", "saddle", P),
+    ("panda", "bamboo", CN),
+    ("pig", "apple", P),
+    ("pig", "carrot", CS),
+    ("pig", "lead", CN),
+    ("pig", "saddle", P),
+    ("pig", "shears", P),
+    ("rabbit", "carrot", CS),
+    ("sheep", "bucket", P),
+    ("sheep", "lead", CN),
+    ("sheep", "shears", CN),
+    ("sheep", "wheat", CS),
+    ("sheep", "white_dye", P),
+    ("sniffer", "torchflower_seeds", CS),
+    ("squid", "lead", CN),
+    ("strider", "warped_fungus", CS),
+    ("turtle", "seagrass", CS),
+    ("villager", "emerald", CS),
+    ("villager", "lead", CN),
+    ("wolf", "beef", CS),
+    ("wolf", "bone", P),
+    ("wolf", "cod", CS),
+    ("wolf", "lead", CN),
+    ("wolf", "white_dye", P),
+    ("zombie", "lead", CN),
+    ("zombie", "name_tag", P),
+];
+
+/// The same for a tamed horse, donkey or llama (run 50518267440) and an owned wolf, cat or
+/// parrot (run 50538887815; the real client's own wolf, cat or parrot, tamed with its owner set to the player).
+pub const ITEM_USES_TAMED: &[(&str, &str, EntityUse)] = &[
+    ("wolf", "bone", CS),
+    ("wolf", "beef", CN),
+    ("wolf", "lead", CN),
+    ("wolf", "cod", CN),
+    ("wolf", "white_dye", CS),
+    ("cat", "cod", CN),
+    ("cat", "bone", CS),
+    ("cat", "lead", CN),
+    ("cat", "white_dye", CS),
+    ("parrot", "cookie", CS),
+    ("parrot", "white_dye", P),
+    ("parrot", "lead", CN),
+    ("donkey", "chest", CS),
+    ("horse", "golden_apple", CN),
+    ("horse", "lead", CN),
+    ("horse", "saddle", CS),
+    ("horse", "wheat", CN),
+    ("llama", "hay_block", CN),
+];
+
 /// The static name of a held item that [`ITEM_USES`] knows (for [`EntityUseState::item`]).
 pub fn entity_use_item(name: &str) -> Option<&'static str> {
     let short = name.strip_prefix("minecraft:").unwrap_or(name);
     ITEM_USES
         .iter()
+        .chain(ITEM_USES_BABY)
+        .chain(ITEM_USES_TAMED)
         .map(|(_, item, _)| *item)
         .find(|item| *item == short)
+}
+
+/// The bit of entity data index 17 that says "tame".
+fn tame_bit(name: &str) -> i8 {
+    match name.strip_prefix("minecraft:").unwrap_or(name) {
+        "wolf" | "cat" | "parrot" => 0x04,
+        _ => 0x02,
+    }
 }
 
 impl EntityUseState {
@@ -523,9 +619,11 @@ impl EntityUseState {
                 entity.metadata.get(&9),
                 Some(EntityDataValue::ItemStack(stack)) if !stack.is_empty()
             ),
+            // Horses keep "tame" in bit 0x02 of index 17; wolves, cats and parrots in 0x04.
             tamed: matches!(
                 entity.metadata.get(&17),
-                Some(EntityDataValue::Byte(flags)) if flags & 0x02 != 0
+                Some(EntityDataValue::Byte(flags))
+                    if flags & tame_bit(name) != 0
             ),
             baby: baby_metadata(name, entity),
             occupied: !entity.passengers.is_empty(),
@@ -545,14 +643,31 @@ impl EntityUse {
     /// different result.
     pub fn of_state(name: &str, state: EntityUseState) -> Self {
         let short = name.strip_prefix("minecraft:").unwrap_or(name);
-        if !state.baby
+        // An empty hand on the player's own wolf or cat sits it down (`owned_wolf_empty`).
+        if state.tamed
+            && !state.baby
             && !state.sneaking
+            && !state.held_item
+            && matches!(short, "wolf" | "cat")
+        {
+            return Self::ConsumeSwing;
+        }
+        if !state.sneaking
             && let Some(item) = state.item
-            && let Some((_, _, result)) = ITEM_USES
+        {
+            let table = if state.baby {
+                ITEM_USES_BABY
+            } else if state.tamed {
+                ITEM_USES_TAMED
+            } else {
+                ITEM_USES
+            };
+            if let Some((_, _, result)) = table
                 .iter()
                 .find(|(mob, held, _)| *mob == short && *held == item)
-        {
-            return *result;
+            {
+                return *result;
+            }
         }
         let chest_boat = short.ends_with("_chest_boat") || short == "bamboo_chest_raft";
         let plain_boat = (short.ends_with("_boat") && !chest_boat) || short == "bamboo_raft";

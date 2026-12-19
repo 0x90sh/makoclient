@@ -1,0 +1,59 @@
+{
+ "name": "obj_arrows",
+ "harness_gamma": 0.5,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 10.0
+ },
+ "entity_state": true,
+ "blocks": [
+  {
+   "from": [
+    -9,
+    3,
+    -6
+   ],
+   "to": [
+    9,
+    3,
+    14
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "time set noon",
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:arrow -3 5 4 {NoGravity:1b,Motion:[0.0,0.0,0.02],Silent:1b}",
+    "summon minecraft:arrow -1.5 5 4 {NoGravity:1b,Motion:[0.02,0.0,0.0],Silent:1b}",
+    "summon minecraft:arrow 0 5 4 {NoGravity:1b,Motion:[0.0,0.02,0.02],Silent:1b}",
+    "summon minecraft:spectral_arrow 1.5 5 4 {NoGravity:1b,Motion:[0.0,0.0,0.02],Silent:1b}",
+    "summon minecraft:trident 3 5 4 {NoGravity:1b,Motion:[0.0,0.0,0.02],Silent:1b}",
+    "summon minecraft:trident -3 5.9 5.5 {NoGravity:1b,Motion:[0.02,0.0,0.0],Silent:1b}",
+    "summon minecraft:arrow 1.5 5.9 5.5 {NoGravity:1b,Motion:[-0.02,-0.02,0.0],Silent:1b}",
+    "summon minecraft:spectral_arrow 3 5.9 5.5 {NoGravity:1b,Motion:[0.0,-0.02,0.02],Silent:1b}"
+   ]
+  }
+ ],
+ "cleanup": [
+  "tp @e[type=!minecraft:player] 0 -60 0"
+ ],
+ "steps": [
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "a"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "b"
+  }
+ ]
+}
