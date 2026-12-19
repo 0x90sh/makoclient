@@ -29,7 +29,7 @@
    "tick": 0,
    "commands": [
     "tp @e[type=!minecraft:player] 0 -60 0",
-    "effect clear @s",
+    "effect clear @a",
     "summon minecraft:zombie -2 4 5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],Fire:32000s}",
     "summon minecraft:pig 2 4 5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],Fire:32000s}",
     "summon minecraft:cow 5 4 6 {NoAI:1b,Silent:1b,Rotation:[180f,0f],Fire:32000s}",
@@ -39,7 +39,7 @@
  ],
  "cleanup": [
   "tp @e[type=!minecraft:player] 0 -60 0",
-  "effect clear @s"
+  "effect clear @a"
  ],
  "steps": [
   {
