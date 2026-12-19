@@ -2515,8 +2515,7 @@ impl Game {
                     dir.version(VERSION_ID).ok()?.read(path).ok()
                 },
             );
-            self.entities
-                .set_lighting(gfx.renderer.world().lighting());
+            self.entities.set_lighting(gfx.renderer.world().lighting());
             self.entities.fill(&scene, gfx.renderer.entities_v774_mut());
             self.banners.fill(
                 &self.world,

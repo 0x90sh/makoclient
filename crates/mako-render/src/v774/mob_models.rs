@@ -805,7 +805,8 @@ pub const MOB_MODELS: [MobModel; 49] = [
         0.9375,
         &ZOMBIE_VILLAGER_PARTS,
     )
-    .with_baby(Baby::Biped),
+    .with_baby(Baby::Biped)
+    .with_overlay("assets/minecraft/textures/entity/zombie_villager/type/plains.png"),
     model(
         "minecraft:pillager",
         "assets/minecraft/textures/entity/illager/pillager.png",
@@ -888,14 +889,14 @@ pub const MOB_MODELS: [MobModel; 49] = [
         "minecraft:guardian",
         "assets/minecraft/textures/entity/guardian.png",
         [64, 64],
-        1.333_333_4,
+        1.2,
         &GUARDIAN_PARTS,
     ),
     model(
         "minecraft:elder_guardian",
         "assets/minecraft/textures/entity/guardian_elder.png",
         [64, 64],
-        3.133_333_4,
+        2.7,
         &GUARDIAN_PARTS,
     ),
     model(
@@ -1681,7 +1682,14 @@ static ZOMBIFIED_PIGLIN_PARTS: [MobPart; 8] = [
 const ZV_ARM_L: [Cube; 1] = [c([44.0, 22.0], [-1.0, -2.0, -2.0], [4.0, 12.0, 4.0]).flip()];
 const ZV_ARM_R: [Cube; 1] = [c([44.0, 22.0], [-3.0, -2.0, -2.0], [4.0, 12.0, 4.0])];
 
-static ZOMBIE_VILLAGER_PARTS: [MobPart; 7] = [
+const ZV_BODY_LAYER: [Cube; 1] = [c([16.0, 22.0], [-4.0, 0.0, -2.0], [8.0, 12.0, 4.0]).grow(0.1)];
+const ZV_JACKET: [Cube; 1] = [c([0.0, 38.0], [-4.0, 0.0, -3.0], [8.0, 18.0, 6.0]).grow(0.5)];
+const ZV_ARM_R_LAYER: [Cube; 1] = [c([44.0, 22.0], [-3.0, -2.0, -2.0], [4.0, 12.0, 4.0]).grow(0.1)];
+const ZV_ARM_L_LAYER: [Cube; 1] = [c([44.0, 22.0], [-1.0, -2.0, -2.0], [4.0, 12.0, 4.0])
+    .grow(0.1)
+    .flip()];
+
+static ZOMBIE_VILLAGER_PARTS: [MobPart; 11] = [
     part("head", &VILLAGER_HEAD, [0.0, 0.0, 0.0]).look(),
     part("nose", &VILLAGER_NOSE, [0.0, -2.0, 0.0]).of(BIPED_HEAD),
     part("body", &[VILLAGER_BODY[0]], [0.0, 0.0, 0.0]),
@@ -1689,6 +1697,18 @@ static ZOMBIE_VILLAGER_PARTS: [MobPart; 7] = [
     part("left_arm", &ZV_ARM_L, [5.0, 2.0, 0.0]).anim(PartAnim::RaisedArm { side: -1.0 }),
     part("right_leg", &VILLAGER_LEG_R, [-2.0, 12.0, 0.0]).limb(0.0, LEG_SWING),
     part("left_leg", &VILLAGER_LEG_L, [2.0, 12.0, 0.0]).limb(PI, LEG_SWING),
+    part("body_layer", &ZV_BODY_LAYER, [0.0, 0.0, 0.0])
+        .of(2)
+        .over(),
+    part("jacket_layer", &ZV_JACKET, [0.0, 0.0, 0.0])
+        .of(2)
+        .over(),
+    part("right_arm_layer", &ZV_ARM_R_LAYER, [0.0, 0.0, 0.0])
+        .of(3)
+        .over(),
+    part("left_arm_layer", &ZV_ARM_L_LAYER, [0.0, 0.0, 0.0])
+        .of(4)
+        .over(),
 ];
 
 /// Illagers share the villager's body plan (crossed arms, long robe layer) in their own textures.
@@ -1748,7 +1768,6 @@ static HOGLIN_PARTS: [MobPart; 11] = [
     part("right_hind_leg", &HOGLIN_LEG_HR, [-5.0, 13.0, 10.0]).limb(PI, 1.2),
     part("left_hind_leg", &HOGLIN_LEG_HL, [5.0, 13.0, 10.0]).limb(0.0, 1.2),
 ];
-
 
 // ---- Silverfish and endermite: stacked segments --------------------------------------------
 
@@ -1858,24 +1877,19 @@ fn blaze_rod(index: u8, joint: &mut Joint, age: f32) {
     let i = f32::from(index);
     let quarter = PI / 2.0;
     let (ring, radius, y, angle) = if index < 4 {
-        (
-            i,
-            9.0,
-            -2.0 + (i * 2.0 + age * 0.25).cos(),
-            age * PI * -0.1,
-        )
+        (i, 10.5, -2.0 + (i * 2.0 + age * 0.25).cos(), age * PI * -0.1)
     } else if index < 8 {
         (
             i - 4.0,
-            7.0,
+            8.5,
             2.0 + (i * 2.0 + age * 0.25).cos(),
             PI / 4.0 + age * PI * 0.03,
         )
     } else {
         (
             i - 8.0,
-            5.0,
-            11.0 + (i * 1.5 + age * 0.5).cos(),
+            6.0,
+            8.0 + (i * 1.5 + age * 0.5).cos(),
             0.471_238_9 + age * PI * -0.05,
         )
     };
@@ -1921,28 +1935,28 @@ const QUARTER: f32 = std::f32::consts::FRAC_PI_2;
 const EIGHTH: f32 = std::f32::consts::FRAC_PI_4;
 
 static GUARDIAN_PARTS: [MobPart; 22] = [
-    part("front", &GUARDIAN_PANEL_FRONT, [0.0, 13.6, -6.0]),
-    part("back", &GUARDIAN_PANEL_BACK, [0.0, 13.6, 6.0]).rot(0.0, PI, 0.0),
-    part("left", &GUARDIAN_PANEL_SIDE, [6.0, 13.6, 0.0]).rot(0.0, -QUARTER, 0.0),
-    part("right", &GUARDIAN_PANEL_SIDE, [-6.0, 13.6, 0.0]).rot(0.0, QUARTER, 0.0),
-    part("top", &GUARDIAN_PANEL_TOP, [0.0, 7.6, 0.0]).rot(QUARTER, 0.0, 0.0),
-    part("bottom", &GUARDIAN_PANEL_BOTTOM, [0.0, 19.6, 0.0]).rot(-QUARTER, 0.0, 0.0),
-    part("eye", &GUARDIAN_EYE, [0.0, 13.6, -6.5]),
-    part("tail0", &GUARDIAN_TAIL0, [0.0, 13.6, 6.0]),
+    part("front", &GUARDIAN_PANEL_FRONT, [0.0, 17.9, -6.0]),
+    part("back", &GUARDIAN_PANEL_BACK, [0.0, 17.9, 6.0]).rot(0.0, PI, 0.0),
+    part("left", &GUARDIAN_PANEL_SIDE, [6.0, 17.9, 0.0]).rot(0.0, -QUARTER, 0.0),
+    part("right", &GUARDIAN_PANEL_SIDE, [-6.0, 17.9, 0.0]).rot(0.0, QUARTER, 0.0),
+    part("top", &GUARDIAN_PANEL_TOP, [0.0, 11.9, 0.0]).rot(QUARTER, 0.0, 0.0),
+    part("bottom", &GUARDIAN_PANEL_BOTTOM, [0.0, 23.9, 0.0]).rot(-QUARTER, 0.0, 0.0),
+    part("eye", &GUARDIAN_EYE, [0.0, 17.9, -6.5]),
+    part("tail0", &GUARDIAN_TAIL0, [0.0, 17.9, 6.0]),
     part("tail1", &GUARDIAN_TAIL1, [0.0, 0.0, 8.0]).of(7),
     part("tail2", &GUARDIAN_TAIL2, [0.0, 0.0, 7.0]).of(8),
     part("fin", &GUARDIAN_FIN, [0.0, 0.0, 6.0]).of(9),
-    part("spike0", &GUARDIAN_SPIKE, [6.0, 7.6, 0.0]).rot(0.0, 0.0, -EIGHTH),
-    part("spike1", &GUARDIAN_SPIKE, [-6.0, 7.6, 0.0]).rot(0.0, 0.0, EIGHTH),
-    part("spike2", &GUARDIAN_SPIKE, [6.0, 19.6, 0.0]).rot(0.0, 0.0, -3.0 * EIGHTH),
-    part("spike3", &GUARDIAN_SPIKE, [-6.0, 19.6, 0.0]).rot(0.0, 0.0, 3.0 * EIGHTH),
-    part("spike4", &GUARDIAN_SPIKE, [0.0, 7.6, -6.0]).rot(-EIGHTH, 0.0, 0.0),
-    part("spike5", &GUARDIAN_SPIKE, [0.0, 7.6, 6.0]).rot(EIGHTH, 0.0, 0.0),
-    part("spike6", &GUARDIAN_SPIKE, [0.0, 19.6, -6.0]).rot(-3.0 * EIGHTH, 0.0, 0.0),
-    part("spike7", &GUARDIAN_SPIKE, [0.0, 19.6, 6.0]).rot(3.0 * EIGHTH, 0.0, 0.0),
-    part("spike8", &GUARDIAN_SPIKE, [6.0, 13.6, -6.0]).rot(-QUARTER / 2.0, 0.0, -QUARTER),
-    part("spike9", &GUARDIAN_SPIKE, [-6.0, 13.6, -6.0]).rot(-QUARTER / 2.0, 0.0, QUARTER),
-    part("spike10", &GUARDIAN_SPIKE, [6.0, 13.6, 6.0]).rot(QUARTER / 2.0, 0.0, -QUARTER),
+    part("spike0", &GUARDIAN_SPIKE, [6.0, 11.9, 0.0]).rot(0.0, 0.0, -EIGHTH),
+    part("spike1", &GUARDIAN_SPIKE, [-6.0, 11.9, 0.0]).rot(0.0, 0.0, EIGHTH),
+    part("spike2", &GUARDIAN_SPIKE, [6.0, 23.9, 0.0]).rot(0.0, 0.0, -3.0 * EIGHTH),
+    part("spike3", &GUARDIAN_SPIKE, [-6.0, 23.9, 0.0]).rot(0.0, 0.0, 3.0 * EIGHTH),
+    part("spike4", &GUARDIAN_SPIKE, [0.0, 11.9, -6.0]).rot(-EIGHTH, 0.0, 0.0),
+    part("spike5", &GUARDIAN_SPIKE, [0.0, 11.9, 6.0]).rot(EIGHTH, 0.0, 0.0),
+    part("spike6", &GUARDIAN_SPIKE, [0.0, 23.9, -6.0]).rot(-3.0 * EIGHTH, 0.0, 0.0),
+    part("spike7", &GUARDIAN_SPIKE, [0.0, 23.9, 6.0]).rot(3.0 * EIGHTH, 0.0, 0.0),
+    part("spike8", &GUARDIAN_SPIKE, [6.0, 17.9, -6.0]).rot(-QUARTER / 2.0, 0.0, -QUARTER),
+    part("spike9", &GUARDIAN_SPIKE, [-6.0, 17.9, -6.0]).rot(-QUARTER / 2.0, 0.0, QUARTER),
+    part("spike10", &GUARDIAN_SPIKE, [6.0, 17.9, 6.0]).rot(QUARTER / 2.0, 0.0, -QUARTER),
 ];
 
 // ---- Shulker -------------------------------------------------------------------------------
@@ -1974,10 +1988,13 @@ static VEX_PARTS: [MobPart; 6] = [
     part("head", &VEX_HEAD, [0.0, 20.0, 0.0]).look(),
     part("right_arm", &VEX_ARM_R, [-1.75, 0.25, 0.0]).of(0),
     part("left_arm", &VEX_ARM_L, [1.75, 0.25, 0.0]).of(0),
-    part("left_wing", &VEX_WING_L, [0.5, 1.0, 1.0]).rot(0.0, 0.0, -0.8).of(0),
-    part("right_wing", &VEX_WING_R, [-0.5, 1.0, 1.0]).rot(0.0, 0.0, 0.8).of(0),
+    part("left_wing", &VEX_WING_L, [0.5, 1.0, 1.0])
+        .rot(0.0, 0.0, -0.8)
+        .of(0),
+    part("right_wing", &VEX_WING_R, [-0.5, 1.0, 1.0])
+        .rot(0.0, 0.0, 0.8)
+        .of(0),
 ];
-
 
 // ---- Bogged and parched: skeletons with their own layers ------------------------------------
 
@@ -1997,29 +2014,48 @@ static BOGGED_PARTS: [MobPart; 14] = [
     part("left_arm", &SKELETON_ARM_L, [5.0, 2.0, 0.0]).anim(PartAnim::RaisedArm { side: -1.0 }),
     part("right_leg", &SKELETON_LEG, [-2.0, 12.0, 0.0]).limb(0.0, LEG_SWING),
     part("left_leg", &SKELETON_LEG_L, [2.0, 12.0, 0.0]).limb(PI, LEG_SWING),
-    part("head_layer", &STRAY_HEAD_OUT, [0.0, 0.0, 0.0]).of(0).over(),
-    part("body_layer", &STRAY_BODY_OUT, [0.0, 0.0, 0.0]).of(1).over(),
-    part("right_arm_layer", &STRAY_ARM_OUT, [0.0, 0.0, 0.0]).of(2).over(),
-    part("left_arm_layer", &STRAY_ARM_L_OUT, [0.0, 0.0, 0.0]).of(3).over(),
-    part("right_leg_layer", &STRAY_LEG_OUT, [0.0, 0.0, 0.0]).of(4).over(),
-    part("left_leg_layer", &STRAY_LEG_L_OUT, [0.0, 0.0, 0.0]).of(5).over(),
+    part("head_layer", &STRAY_HEAD_OUT, [0.0, 0.0, 0.0])
+        .of(0)
+        .over(),
+    part("body_layer", &STRAY_BODY_OUT, [0.0, 0.0, 0.0])
+        .of(1)
+        .over(),
+    part("right_arm_layer", &STRAY_ARM_OUT, [0.0, 0.0, 0.0])
+        .of(2)
+        .over(),
+    part("left_arm_layer", &STRAY_ARM_L_OUT, [0.0, 0.0, 0.0])
+        .of(3)
+        .over(),
+    part("right_leg_layer", &STRAY_LEG_OUT, [0.0, 0.0, 0.0])
+        .of(4)
+        .over(),
+    part("left_leg_layer", &STRAY_LEG_L_OUT, [0.0, 0.0, 0.0])
+        .of(5)
+        .over(),
     part("red_mushroom", &BOGGED_MUSHROOM_RED, [3.0, -8.0, 3.0]).of(0),
     part("brown_mushroom", &BOGGED_MUSHROOM_BROWN, [-3.0, -8.0, 2.0]).of(0),
 ];
 
 const PARCHED_ARM_L: [Cube; 1] = [c([56.0, 16.0], [-1.0, -2.0, -1.0], [2.0, 12.0, 2.0])];
-const PARCHED_HEAD_CLOTH: [Cube; 1] = [c([0.0, 32.0], [-4.0, -8.0, -4.0], [8.0, 8.0, 8.0]).grow(0.2)];
-const PARCHED_BODY_CLOTH: [Cube; 1] = [c([16.0, 32.0], [-4.0, 0.0, -2.0], [8.0, 12.0, 4.0]).grow(0.2)];
-const PARCHED_ARM_CLOTH: [Cube; 1] = [c([40.0, 32.0], [-1.0, -2.0, -1.0], [2.0, 12.0, 2.0]).grow(0.2)];
-const PARCHED_ARM_L_CLOTH: [Cube; 1] = [c([48.0, 48.0], [-1.0, -2.0, -1.0], [2.0, 12.0, 2.0]).grow(0.2)];
-const PARCHED_LEG_CLOTH: [Cube; 1] = [c([0.0, 48.0], [-1.0, 0.0, -1.0], [2.0, 12.0, 2.0]).grow(0.2)];
-const PARCHED_LEG_L_CLOTH: [Cube; 1] = [c([0.0, 48.0], [-1.0, 0.0, -1.0], [2.0, 12.0, 2.0]).grow(0.2).flip()];
+const PARCHED_HEAD_CLOTH: [Cube; 1] =
+    [c([0.0, 32.0], [-4.0, -8.0, -4.0], [8.0, 8.0, 8.0]).grow(0.2)];
+const PARCHED_BODY_CLOTH: [Cube; 1] =
+    [c([16.0, 32.0], [-4.0, 0.0, -2.0], [8.0, 12.0, 4.0]).grow(0.2)];
+const PARCHED_ARM_CLOTH: [Cube; 1] =
+    [c([40.0, 32.0], [-1.0, -2.0, -1.0], [2.0, 12.0, 2.0]).grow(0.2)];
+const PARCHED_ARM_L_CLOTH: [Cube; 1] =
+    [c([48.0, 48.0], [-1.0, -2.0, -1.0], [2.0, 12.0, 2.0]).grow(0.2)];
+const PARCHED_LEG_CLOTH: [Cube; 1] =
+    [c([0.0, 48.0], [-1.0, 0.0, -1.0], [2.0, 12.0, 2.0]).grow(0.2)];
+const PARCHED_LEG_L_CLOTH: [Cube; 1] = [c([0.0, 48.0], [-1.0, 0.0, -1.0], [2.0, 12.0, 2.0])
+    .grow(0.2)
+    .flip()];
 
 static PARCHED_PARTS: [MobPart; 12] = [
     part("head", &ZOMBIE_HEAD, [0.0, 0.0, 0.0]).look(),
     part("body", &[ZOMBIE_BODY], [0.0, 0.0, 0.0]),
-    part("right_arm", &SKELETON_ARM, [-5.0, 2.0, 0.0]).anim(PartAnim::RaisedArm { side: 1.0 }),
-    part("left_arm", &PARCHED_ARM_L, [5.0, 2.0, 0.0]).anim(PartAnim::RaisedArm { side: -1.0 }),
+    part("right_arm", &SKELETON_ARM, [-5.0, 2.0, 0.0]).arm(PI),
+    part("left_arm", &PARCHED_ARM_L, [5.0, 2.0, 0.0]).arm(0.0),
     part("right_leg", &SKELETON_LEG, [-2.0, 12.0, 0.0]).limb(0.0, LEG_SWING),
     part("left_leg", &SKELETON_LEG_L, [2.0, 12.0, 0.0]).limb(PI, LEG_SWING),
     part("head_cloth", &PARCHED_HEAD_CLOTH, [0.0, 0.0, 0.0]).of(0),
@@ -2030,16 +2066,16 @@ static PARCHED_PARTS: [MobPart; 12] = [
     part("left_leg_cloth", &PARCHED_LEG_L_CLOTH, [0.0, 0.0, 0.0]).of(5),
 ];
 
-// ---- Magma cube: eight slices and a core (texture 64x64, slices at (0|32, 0|16|32|48)) ------
+// ---- Magma cube: eight 8x1x8 slices (nets stacked every 9 rows in two columns) and a 4x4x4 core
 
 const MAGMA_S0: [Cube; 1] = [c([0.0, 0.0], [-4.0, 16.0, -4.0], [8.0, 1.0, 8.0])];
-const MAGMA_S1: [Cube; 1] = [c([0.0, 16.0], [-4.0, 17.0, -4.0], [8.0, 1.0, 8.0])];
-const MAGMA_S2: [Cube; 1] = [c([0.0, 32.0], [-4.0, 18.0, -4.0], [8.0, 1.0, 8.0])];
-const MAGMA_S3: [Cube; 1] = [c([0.0, 48.0], [-4.0, 19.0, -4.0], [8.0, 1.0, 8.0])];
+const MAGMA_S1: [Cube; 1] = [c([0.0, 9.0], [-4.0, 17.0, -4.0], [8.0, 1.0, 8.0])];
+const MAGMA_S2: [Cube; 1] = [c([0.0, 18.0], [-4.0, 18.0, -4.0], [8.0, 1.0, 8.0])];
+const MAGMA_S3: [Cube; 1] = [c([0.0, 27.0], [-4.0, 19.0, -4.0], [8.0, 1.0, 8.0])];
 const MAGMA_S4: [Cube; 1] = [c([32.0, 0.0], [-4.0, 20.0, -4.0], [8.0, 1.0, 8.0])];
-const MAGMA_S5: [Cube; 1] = [c([32.0, 16.0], [-4.0, 21.0, -4.0], [8.0, 1.0, 8.0])];
-const MAGMA_S6: [Cube; 1] = [c([32.0, 32.0], [-4.0, 22.0, -4.0], [8.0, 1.0, 8.0])];
-const MAGMA_S7: [Cube; 1] = [c([32.0, 48.0], [-4.0, 23.0, -4.0], [8.0, 1.0, 8.0])];
+const MAGMA_S5: [Cube; 1] = [c([32.0, 9.0], [-4.0, 21.0, -4.0], [8.0, 1.0, 8.0])];
+const MAGMA_S6: [Cube; 1] = [c([32.0, 18.0], [-4.0, 22.0, -4.0], [8.0, 1.0, 8.0])];
+const MAGMA_S7: [Cube; 1] = [c([32.0, 27.0], [-4.0, 23.0, -4.0], [8.0, 1.0, 8.0])];
 const MAGMA_CORE: [Cube; 1] = [c([24.0, 40.0], [-2.0, 18.0, -2.0], [4.0, 4.0, 4.0])];
 
 static MAGMA_PARTS: [MobPart; 9] = [
@@ -2072,8 +2108,12 @@ static RAVAGER_PARTS: [MobPart; 10] = [
     part("body", &RAVAGER_BODY, [0.0, 1.0, 2.0]).rot(1.570_796_4, 0.0, 0.0),
     part("neck", &RAVAGER_NECK, [0.0, -7.0, 5.5]),
     part("head", &RAVAGER_HEAD, [0.0, 16.0, -17.0]).of(1).look(),
-    part("right_horn", &RAVAGER_HORN_R, [-7.0, -19.0, -10.0]).rot(1.099_557_4, 0.0, 0.0).of(2),
-    part("left_horn", &RAVAGER_HORN_L, [7.0, -19.0, -10.0]).rot(1.099_557_4, 0.0, 0.0).of(2),
+    part("right_horn", &RAVAGER_HORN_R, [-7.0, -19.0, -10.0])
+        .rot(1.099_557_4, 0.0, 0.0)
+        .of(2),
+    part("left_horn", &RAVAGER_HORN_L, [7.0, -19.0, -10.0])
+        .rot(1.099_557_4, 0.0, 0.0)
+        .of(2),
     part("mouth", &RAVAGER_MOUTH, [0.0, -1.0, 2.0]).of(2),
     part("right_hind", &RAVAGER_LEG_R, [-8.0, -13.0, 9.0]).limb(0.0, LEG_SWING),
     part("left_hind", &RAVAGER_LEG_L, [8.0, -13.0, 9.0]).limb(PI, LEG_SWING),
@@ -2120,8 +2160,12 @@ const WARDEN_TENDRIL_L: [Cube; 1] = [c([52.0, 0.0], [0.0, -13.0, 0.0], [16.0, 16
 static WARDEN_PARTS: [MobPart; 10] = [
     part("body", &WARDEN_BODY, [0.0, 3.0, 0.0]),
     part("head", &WARDEN_HEAD, [0.0, -13.0, 0.0]).of(0),
-    part("right_arm", &WARDEN_ARM_R, [-13.0, -13.0, 1.0]).of(0).arm(PI),
-    part("left_arm", &WARDEN_ARM_L, [13.0, -13.0, 1.0]).of(0).arm(0.0),
+    part("right_arm", &WARDEN_ARM_R, [-13.0, -13.0, 1.0])
+        .of(0)
+        .arm(PI),
+    part("left_arm", &WARDEN_ARM_L, [13.0, -13.0, 1.0])
+        .of(0)
+        .arm(0.0),
     part("right_leg", &WARDEN_LEG_R, [-5.9, 11.0, 0.0]).limb(0.0, LEG_SWING),
     part("left_leg", &WARDEN_LEG_L, [5.9, 11.0, 0.0]).limb(PI, LEG_SWING),
     part("right_ribs", &WARDEN_RIBS_R, [0.0, 0.0, 0.0]).of(0),
@@ -2235,7 +2279,7 @@ mod tests {
             mob_model("minecraft:zombie").unwrap().name,
             "minecraft:zombie"
         );
-        assert!(mob_model("minecraft:warden").is_none());
+        assert!(mob_model("minecraft:ender_dragon").is_none());
         assert!(mob_model("ender_dragon").is_none());
         assert!(mob_model("notamod:zombie").is_none());
         assert!(mob_model("").is_none());
@@ -2621,6 +2665,49 @@ mod tests {
     fn build_quads_by_name() {
         let quads = build_quads("minecraft:creeper", &pose()).unwrap();
         assert_eq!(quads.len(), 36);
-        assert!(build_quads("minecraft:phantom", &pose()).is_none());
+        assert!(build_quads("minecraft:ender_dragon", &pose()).is_none());
+    }
+    #[test]
+    fn hostile_models_resolve_and_stay_inside_the_part_limit() {
+        for name in [
+            "bogged",
+            "parched",
+            "zombie_villager",
+            "zombified_piglin",
+            "piglin",
+            "piglin_brute",
+            "hoglin",
+            "zoglin",
+            "pillager",
+            "vindicator",
+            "evoker",
+            "illusioner",
+            "vex",
+            "blaze",
+            "ghast",
+            "guardian",
+            "elder_guardian",
+            "shulker",
+            "warden",
+            "breeze",
+            "creaking",
+            "endermite",
+            "silverfish",
+            "phantom",
+            "ravager",
+            "wither",
+            "magma_cube",
+        ] {
+            let model = mob_model(name).unwrap_or_else(|| panic!("{name} has no model"));
+            assert!(model.parts.len() <= MAX_PARTS, "{name}");
+            for (i, part) in model.parts.iter().enumerate() {
+                assert!(
+                    part.parent == NO_PARENT || usize::from(part.parent) < i,
+                    "{name} {}",
+                    part.name
+                );
+            }
+            assert!(!model.quads(&pose()).is_empty(), "{name}");
+        }
     }
 }

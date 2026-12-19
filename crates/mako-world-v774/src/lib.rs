@@ -689,7 +689,14 @@ impl World {
             if here <= 1 {
                 continue;
             }
-            for (dx, dy, dz) in [(1i32, 0i32, 0i32), (-1, 0, 0), (0, 1, 0), (0, -1, 0), (0, 0, 1), (0, 0, -1)] {
+            for (dx, dy, dz) in [
+                (1i32, 0i32, 0i32),
+                (-1, 0, 0),
+                (0, 1, 0),
+                (0, -1, 0),
+                (0, 0, 1),
+                (0, 0, -1),
+            ] {
                 let (Some(nx_), Some(ny_), Some(nz_)) = (
                     x.checked_add_signed(dx as isize).filter(|v| *v < nx),
                     y.checked_add_signed(dy as isize).filter(|v| *v < ny),
