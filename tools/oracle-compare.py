@@ -322,7 +322,7 @@ for _g in PASSIVE_GROUPS:
     for _v in ("front", "side", "top"):
         ENTITY_BOXES[f"passive_{_g}_{_v}-a"] = _passive_boxes(_g, _v)
 
-# Passive part 2 frames (scenarios/1.21.11-shots-passive2): six mobs per frame at x = -4.7 + 2.6 i, z = 7.5, feet y 4.
+# Passive part 2 frames (scenarios/1.21.11-shots-passive2): six mobs per frame at world x = -4.7 + 2.6 i (camera x 0.5), z = 7.5, feet y 4.
 # Same projection as above; riders add the seat height plus the rider's body above it.
 _P2_SEAT = {"horse": 1.444, "donkey": 1.113, "mule": 1.213, "skeleton horse": 1.319, "zombie horse": 1.319, "camel": 2.0,
             "camel husk": 2.0, "llama": 1.37, "trader llama": 1.37, "pig": 0.869, "strider": 1.7}
@@ -362,7 +362,7 @@ def _p2_boxes(group, view):
         width, height = _P2_SIZE[name]
         if rider:
             height = max(height, _P2_SEAT[name] + 1.3)
-        x = -4.7 + 2.6 * i
+        x = 5.2 - 2.6 * i  # yaw 0 faces +z, so screen right is -x
         pts = []
         for dx in (-width / 2, width / 2):
             for y in (4.0, 4.0 + height):

@@ -15,40 +15,40 @@ Z = '{id:"minecraft:zombie",NoAI:1b,Silent:1b,Invulnerable:1b}'
 
 GROUPS = {
     "pose": {
-        "wolf_sit": ("wolf", "Sitting:1b", 3.0, 14, 0.6, 0.85),
-        "cat_sit": ("cat", "Sitting:1b", 3.0, 14, 0.6, 0.7),
-        "fox_sit": ("fox", "Sitting:1b", 3.0, 14, 0.6, 0.7),
-        "fox_sleep": ("fox", "Sleeping:1b", 3.0, 14, 0.6, 0.7),
-        "parrot_sit": ("parrot", "Sitting:1b", 3.0, 14, 0.5, 0.9),
+        "wolf_sit": ("wolf", "Sitting:1b", 3.0, 30, 0.6, 0.85),
+        "cat_sit": ("cat", "Sitting:1b", 3.0, 30, 0.6, 0.7),
+        "fox_sit": ("fox", "Sitting:1b", 3.0, 30, 0.6, 0.7),
+        "fox_sleep": ("fox", "Sleeping:1b", 3.0, 30, 0.6, 0.7),
+        "parrot_sit": ("parrot", "Sitting:1b", 3.0, 30, 0.5, 0.9),
         "camel_sit": ("camel", "LastPoseTick:-1L", 6.0, 90, 1.7, 2.4),
-        "bat_hang": ("bat", "BatFlags:1b", 3.0, 14, 0.5, 0.9),
-        "bat_fly": ("bat", "BatFlags:0b", 3.0, 14, 0.5, 0.9),
+        "bat_hang": ("bat", "BatFlags:1b", 3.0, 30, 0.5, 0.9),
+        "bat_fly": ("bat", "BatFlags:0b", 3.0, 30, 0.5, 0.9),
     },
     "shape": {
-        "goat": ("goat", "", 3.5, 14, 0.9, 1.3),
-        "goat_scream": ("goat", "IsScreamingGoat:1b", 3.5, 14, 0.9, 1.3),
-        "sniffer": ("sniffer", "", 6.0, 14, 1.9, 1.75),
-        "mooshroom": ("mooshroom", "", 4.0, 14, 0.9, 1.4),
-        "mooshroom_brown": ("mooshroom", 'Type:"brown"', 4.0, 14, 0.9, 1.4),
-        "armadillo": ("armadillo", "", 3.0, 14, 0.7, 0.65),
+        "goat": ("goat", "", 3.5, 30, 0.9, 1.3),
+        "goat_scream": ("goat", "IsScreamingGoat:1b", 3.5, 30, 0.9, 1.3),
+        "sniffer": ("sniffer", "", 6.0, 30, 1.9, 1.75),
+        "mooshroom": ("mooshroom", "", 4.0, 30, 0.9, 1.4),
+        "mooshroom_brown": ("mooshroom", 'Type:"brown"', 4.0, 30, 0.9, 1.4),
+        "armadillo": ("armadillo", "", 3.0, 30, 0.7, 0.65),
         "armadillo_rolled": ("armadillo", 'state:"scared"', 3.0, 40, 0.7, 0.65),
-        "frog": ("frog", "", 2.5, 14, 0.5, 0.5),
-        "allay": ("allay", "", 3.0, 14, 0.35, 0.6),
-        "snow_golem": ("snow_golem", "", 3.5, 14, 0.7, 1.9),
-        "snow_golem_bare": ("snow_golem", "Pumpkin:0b", 3.5, 14, 0.7, 1.9),
+        "frog": ("frog", "", 2.5, 30, 0.5, 0.5),
+        "allay": ("allay", "", 3.0, 30, 0.35, 0.6),
+        "snow_golem": ("snow_golem", "", 3.5, 30, 0.7, 1.9),
+        "snow_golem_bare": ("snow_golem", "Pumpkin:0b", 3.5, 30, 0.7, 1.9),
     },
     "fish": {
-        "tadpole": ("tadpole", "", 2.5, 14, 0.4, 0.3),
-        "cod": ("cod", "", 2.5, 14, 0.5, 0.3),
-        "salmon": ("salmon", "", 2.5, 14, 0.7, 0.4),
-        "pufferfish": ("pufferfish", "PuffState:2", 2.5, 14, 0.7, 0.7),
-        "tropical": ("tropical_fish", "Variant:65536", 2.5, 14, 0.5, 0.4),
+        "tadpole": ("tadpole", "", 2.5, 30, 0.4, 0.3),
+        "cod": ("cod", "", 2.5, 30, 0.5, 0.3),
+        "salmon": ("salmon", "", 2.5, 30, 0.7, 0.4),
+        "pufferfish": ("pufferfish", "PuffState:2", 2.5, 30, 0.7, 0.7),
+        "tropical": ("tropical_fish", "Variant:65536", 2.5, 30, 0.5, 0.4),
     },
     "riders": {
-        "horse_rider": ("horse", SADDLE + ",Passengers:[" + V + "]", 6.0, 14, 1.4, 3.0),
-        "pig_rider": ("pig", SADDLE + ",Passengers:[" + Z + "]", 5.0, 14, 0.9, 2.0),
-        "camel_rider": ("camel", SADDLE + ",Passengers:[" + V + "]", 7.0, 14, 1.7, 3.5),
-        "strider_rider": ("strider", SADDLE + ",Passengers:[" + Z + "]", 5.0, 14, 0.9, 3.0),
+        "horse_rider": ("horse", SADDLE + ",Passengers:[" + V + "]", 6.0, 30, 1.4, 3.0),
+        "pig_rider": ("pig", SADDLE + ",Passengers:[" + Z + "]", 5.0, 30, 0.9, 2.0),
+        "camel_rider": ("camel", SADDLE + ",Passengers:[" + V + "]", 7.0, 30, 1.7, 3.5),
+        "strider_rider": ("strider", SADDLE + ",Passengers:[" + Z + "]", 5.0, 30, 0.9, 3.0),
     },
 }
 WATER = {"fish"}
@@ -59,6 +59,9 @@ def main():
     OUT.mkdir(parents=True, exist_ok=True)
     for group, mobs in GROUPS.items():
         events, steps, tick = [], [{"ticks": 40, "keys": ""}], 40
+        # The real client keeps the blocks of earlier scenarios: clear the water of the fish scene.
+        events.append({"tick": 1, "commands": ["fill -8 4 -1 8 8 13 minecraft:air"]} if group not in WATER else
+                      {"tick": 1, "commands": ["fill -8 4 -1 8 8 13 minecraft:water"]})
         for key, (typ, nbt, z, wait, _w, _h) in mobs.items():
             for view, rot in VIEWS:
                 y = 5.0 if group in WATER else 4
