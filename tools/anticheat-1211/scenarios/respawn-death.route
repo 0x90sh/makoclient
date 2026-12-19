@@ -10,9 +10,9 @@ chat /gamerule keep_inventory true
 3
 chat /execute in minecraft:the_nether run forceload add 0 0 32 32
 60
-chat /execute in minecraft:the_nether run fill 0 99 0 31 99 31 stone
+chat /execute in minecraft:the_nether run fill 0 99 0 31 105 31 stone hollow
 5
-chat /execute in minecraft:the_nether run fill 0 100 0 31 104 31 air
+chat /execute in minecraft:the_nether run kill @e[type=!minecraft:player,x=0,y=99,z=0,dx=32,dy=7,dz=32]
 5
 chat /tp Bot 212.5 67 -40.5 90 0
 40
