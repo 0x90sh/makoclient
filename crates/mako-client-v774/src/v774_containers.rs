@@ -346,9 +346,11 @@ pub enum Sprite {
     LoomPatternHighlighted,
     LoomScroller,
     LoomError,
+    DialogWarningButton,
+    DialogWarningButtonHighlighted,
 }
 
-const SPRITES: [(&str, u32, u32); 134] = [
+const SPRITES: [(&str, u32, u32); 136] = [
     ("container/furnace/lit_progress", 14, 14),
     ("container/furnace/burn_progress", 24, 16),
     ("container/blast_furnace/lit_progress", 14, 14),
@@ -519,6 +521,8 @@ const SPRITES: [(&str, u32, u32); 134] = [
     ("container/loom/pattern_highlighted", 14, 14),
     ("container/loom/scroller", 12, 15),
     ("container/loom/error", 26, 26),
+    ("dialog/warning_button", 20, 20),
+    ("dialog/warning_button_highlighted", 20, 20),
 ];
 
 const GUI_TEXTURES: &str = "assets/minecraft/textures/gui/";

@@ -3119,7 +3119,7 @@ public final class Oracle {
 	 * Moves the real mouse pointer to a GUI position (the next frames hover what is there, for tooltips).
 	 * The window handle accessor is looked up by name so a rename does not stop the other scenarios.
 	 */
-	private static void moveCursor(Minecraft mc, double guiX, double guiY) {
+	static void moveCursor(Minecraft mc, double guiX, double guiY) {
 		try {
 			Object window = mc.getWindow();
 			double scale = mc.getWindow().getGuiScale();

@@ -1544,22 +1544,26 @@ fn draw_links(ui: &mut Ui, d: &mut DialogScreen, size: (f32, f32), cursor: (f32,
         Weight::Regular,
         rgb(WHITE),
     );
-    // The warning button: the real one carries a yellow triangle sprite, drawn here as stacked bars.
-    draw_button(ui, d.icon, "", true, d.icon.contains(cursor), WHITE);
-    let (ix, iy) = (d.icon.x + 3.0, d.icon.y + 3.0);
-    for row in 0..14 {
-        let half = 1.0 + row as f32 * 0.45;
-        ui.rect(
-            ix + 7.0 - half,
-            iy + row as f32,
-            half * 2.0,
-            1.0,
-            rgb(0xf5c60a),
-            0.0,
-        );
+    // The warning button is the jar's own sprite; the stacked bars only stand in when the jar has none.
+    if let Some(src) = crate::v774_options::warning_button_sprite(d.icon.contains(cursor)) {
+        ui.sprite(d.icon.x, d.icon.y, d.icon.w, d.icon.h, src, rgb(WHITE));
+    } else {
+        draw_button(ui, d.icon, "", true, d.icon.contains(cursor), WHITE);
+        let (ix, iy) = (d.icon.x + 3.0, d.icon.y + 3.0);
+        for row in 0..14 {
+            let half = 1.0 + row as f32 * 0.45;
+            ui.rect(
+                ix + 7.0 - half,
+                iy + row as f32,
+                half * 2.0,
+                1.0,
+                rgb(0xf5c60a),
+                0.0,
+            );
+        }
+        ui.rect(ix + 6.5, iy + 5.0, 1.0, 5.0, rgb(0x3a2a00), 0.0);
+        ui.rect(ix + 6.5, iy + 11.0, 1.0, 1.0, rgb(0x3a2a00), 0.0);
     }
-    ui.rect(ix + 6.5, iy + 5.0, 1.0, 5.0, rgb(0x3a2a00), 0.0);
-    ui.rect(ix + 6.5, iy + 11.0, 1.0, 1.0, rgb(0x3a2a00), 0.0);
     let area = links_area(size);
     ui.set_clip(Some((area.x, area.y, area.w, area.h)));
     for b in &d.buttons {

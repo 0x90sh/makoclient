@@ -1932,11 +1932,21 @@ pub struct ButtonSprites {
     pub slider: [[f32; 4]; 2],
     /// `widget/slider_handle`, `slider_handle_highlighted`.
     pub handle: [[f32; 4]; 2],
+    /// `dialog/warning_button`, `warning_button_highlighted`.
+    pub warning: Option<[[f32; 4]; 2]>,
 }
 
 /// Tells the menu drawing where the real widget sprites are.
 pub fn set_button_sprites(sprites: Option<ButtonSprites>) {
     BUTTON_SPRITES.with(|cell| cell.set(sprites));
+}
+
+/// The 20 square yellow warning button of the jar (`dialog/warning_button`), when the sprites are known.
+pub fn warning_button_sprite(hover: bool) -> Option<[f32; 4]> {
+    BUTTON_SPRITES
+        .with(std::cell::Cell::get)
+        .and_then(|sprites| sprites.warning)
+        .map(|pair| pair[usize::from(hover)])
 }
 
 fn sprites_for(rect: Rect) -> Option<ButtonSprites> {

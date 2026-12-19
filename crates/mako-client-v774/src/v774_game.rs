@@ -4344,6 +4344,18 @@ impl Game {
         self.shot_jump = frame.jump_scale;
         self.shot_game_time = frame.game_time;
         self.lids.force_openness(frame.lid_openness);
+        // The oracle's typed text and keys reach the open chat before the step that closes it.
+        for (code, text) in &frame.keys {
+            if self.chat.is_open() {
+                let outcome = self.chat.key(*code, text.as_deref(), false, false, false);
+                if let Some(send) = outcome.send
+                    && let Some(net) = &self.net
+                    && let Err(error) = send.deliver(&net.sender)
+                {
+                    log::warn!("cannot send a chat packet: {error}");
+                }
+            }
+        }
         self.chat.hold_open(frame.chat, now);
         if frame.hardcore {
             self.local.set_hardcore(true);
@@ -4839,6 +4851,9 @@ impl Game {
                 at(S::WidgetSliderHandle)?,
                 at(S::WidgetSliderHandleHighlighted)?,
             ],
+            warning: at(S::DialogWarningButton)
+                .zip(at(S::DialogWarningButtonHighlighted))
+                .map(|(plain, lit)| [plain, lit]),
         })
     }
 
