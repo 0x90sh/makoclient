@@ -307,6 +307,9 @@ enum ScreenEvent {
     Slots(Vec<(String, String)>),
     /// `harness_server_links`: `[{"known": id | "label": text, "url": text}]`.
     ServerLinks(Value),
+    /// `harness_player_chat`: the hex of the real server's Player Chat packet body (the echo of a line
+    /// the real client sent), decoded and shown like any other chat packet.
+    PlayerChat(String),
 }
 
 struct Start {
@@ -771,6 +774,9 @@ impl Shots {
                 screens.push(ScreenEvent::ServerLinks(
                     event["harness_server_links"].clone(),
                 ));
+            }
+            if let Some(wire) = event["harness_player_chat"].as_str() {
+                screens.push(ScreenEvent::PlayerChat(wire.to_string()));
             }
             if event["harness_advancement"].is_object() {
                 screens.push(ScreenEvent::Advancement(
@@ -1970,6 +1976,19 @@ impl Shots {
                 vec![PlayEvent::ServerLinks(Box::new(screens_cb::ServerLinks {
                     links,
                 }))]
+            }
+            ScreenEvent::PlayerChat(wire) => {
+                let bytes: Vec<u8> = (0..wire.len())
+                    .step_by(2)
+                    .filter_map(|i| u8::from_str_radix(wire.get(i..i + 2)?, 16).ok())
+                    .collect();
+                <mako_protocol::v774::hud::clientbound::PlayerChat as mako_protocol::Packet>::decode_body(
+                    &mut bytes.as_slice(),
+                )
+                .ok()
+                .map(|packet| PlayEvent::PlayerChat(Box::new(packet)))
+                .into_iter()
+                .collect()
             }
             ScreenEvent::SelectTab(id) => vec![PlayEvent::SelectAdvancementsTab(
                 screens_cb::SelectAdvancementsTab { id: Some(id) },

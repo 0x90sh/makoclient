@@ -564,6 +564,18 @@ public final class Oracle {
 			mc.getLanguageManager().setSelected(target.language);
 			mc.reloadResourcePacks();
 			log("language " + target.language + " (was " + savedLanguage + ")");
+			setLanguageCode(mc, target.language);
+		}
+	}
+
+	/** What the options screen's Done does after a language change: store the code and tell the server (Client Information). */
+	private void setLanguageCode(Minecraft mc, String code) {
+		try {
+			Options.class.getField("languageCode").set(mc.options, code);
+			Options.class.getMethod("broadcastOptions").invoke(mc.options);
+			log("client information sent for language " + code);
+		} catch (ReflectiveOperationException | RuntimeException e) {
+			log("cannot broadcast the language: " + e);
 		}
 	}
 
@@ -581,6 +593,7 @@ public final class Oracle {
 		if (savedLanguage != null) {
 			mc.getLanguageManager().setSelected(savedLanguage);
 			mc.reloadResourcePacks();
+			setLanguageCode(mc, savedLanguage);
 			savedLanguage = null;
 		}
 	}
