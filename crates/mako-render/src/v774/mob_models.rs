@@ -33,6 +33,7 @@ pub enum PartAnim {
     GolemArm { side: f32 },
     Tail,
     Stand { slot: u8 },
+    Hostile(HostileAnim),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -604,7 +605,7 @@ pub const DEFAULT_STAND_POSES: [[f32; 3]; 6] = [
     [1.0, 0.0, 1.0],
 ];
 
-pub const MOB_MODELS: [MobModel; 22] = [
+pub const MOB_MODELS: [MobModel; 32] = [
     model(
         "minecraft:zombie",
         "assets/minecraft/textures/entity/zombie/zombie.png",
@@ -775,6 +776,79 @@ pub const MOB_MODELS: [MobModel; 22] = [
         0.9375,
         &PLAYER_PARTS,
     ),
+    model(
+        "minecraft:zombified_piglin",
+        "assets/minecraft/textures/entity/piglin/zombified_piglin.png",
+        [64, 64],
+        1.0,
+        &ZOMBIFIED_PIGLIN_PARTS,
+    )
+    .with_baby(Baby::Biped),
+    model(
+        "minecraft:piglin",
+        "assets/minecraft/textures/entity/piglin/piglin.png",
+        [64, 64],
+        1.0,
+        &PIGLIN_PARTS,
+    ),
+    model(
+        "minecraft:piglin_brute",
+        "assets/minecraft/textures/entity/piglin/piglin_brute.png",
+        [64, 64],
+        1.0,
+        &PIGLIN_PARTS,
+    ),
+    model(
+        "minecraft:zombie_villager",
+        "assets/minecraft/textures/entity/zombie_villager/zombie_villager.png",
+        [64, 64],
+        0.9375,
+        &ZOMBIE_VILLAGER_PARTS,
+    )
+    .with_baby(Baby::Biped),
+    model(
+        "minecraft:pillager",
+        "assets/minecraft/textures/entity/illager/pillager.png",
+        [64, 64],
+        0.9375,
+        &PILLAGER_PARTS,
+    ),
+    model(
+        "minecraft:vindicator",
+        "assets/minecraft/textures/entity/illager/vindicator.png",
+        [64, 64],
+        0.9375,
+        &VILLAGER_PARTS,
+    ),
+    model(
+        "minecraft:evoker",
+        "assets/minecraft/textures/entity/illager/evoker.png",
+        [64, 64],
+        0.9375,
+        &VILLAGER_PARTS,
+    ),
+    model(
+        "minecraft:illusioner",
+        "assets/minecraft/textures/entity/illager/illusioner.png",
+        [64, 64],
+        0.9375,
+        &ILLUSIONER_PARTS,
+    ),
+    model(
+        "minecraft:hoglin",
+        "assets/minecraft/textures/entity/hoglin/hoglin.png",
+        [128, 64],
+        1.0,
+        &HOGLIN_PARTS,
+    ),
+    model(
+        "minecraft:zoglin",
+        "assets/minecraft/textures/entity/hoglin/zoglin.png",
+        [128, 64],
+        1.0,
+        &HOGLIN_PARTS,
+    ),
+    // ---- hostile table end ----
 ];
 
 pub(crate) fn push_cube(
@@ -1069,6 +1143,7 @@ fn animate(joints: &mut [Joint], parts: &[MobPart], pose: &MobPose) {
             PartAnim::Tail => {
                 a.x = PI / 5.0 + (pose.age * 0.1).sin() * 0.1;
             }
+            PartAnim::Hostile(kind) => hostile_anim(kind, &mut joints[i], pose),
             PartAnim::Stand { slot } => {
                 let deg = pose.stand_poses.unwrap_or(DEFAULT_STAND_POSES)[usize::from(slot)];
                 *a = Vec3::new(
@@ -1411,6 +1486,144 @@ impl MobModel {
 pub fn build_quads(name: &str, pose: &MobPose) -> Option<Vec<MobQuad>> {
     mob_model(name).map(|m| m.quads(pose))
 }
+
+// ---- hostile block begin ----
+// ---------------------------------------------------------------------------------------------
+// Hostile and nether mobs. Sizes of every box were checked against the net of its texture in the
+// player's own jar (each box's six faces lie on opaque texels and the texture holds no opaque texel
+// outside the boxes); pivots, rest poses and scales are fitted to real 1.21.11 frames (see the
+// checklist row).
+// ---------------------------------------------------------------------------------------------
+
+/// Extra animations of the hostile mobs, on [`PartAnim::Hostile`].
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum HostileAnim {
+    /// A head that looks around from a rest pitch (radians) instead of from level.
+    LookFrom(f32),
+}
+
+fn hostile_anim(kind: HostileAnim, joint: &mut Joint, pose: &MobPose) {
+    match kind {
+        HostileAnim::LookFrom(base) => {
+            joint.angles.y = pose.head_yaw.to_radians();
+            joint.angles.x = base + pose.head_pitch.to_radians();
+        }
+    }
+}
+
+const PIGLIN_HEAD: [Cube; 4] = [
+    c([0.0, 0.0], [-5.0, -8.0, -4.0], [10.0, 8.0, 8.0]),
+    c([31.0, 1.0], [-2.0, -4.0, -5.0], [4.0, 4.0, 1.0]),
+    c([2.0, 4.0], [2.0, -2.0, -5.0], [1.0, 2.0, 1.0]),
+    c([2.0, 0.0], [-3.0, -2.0, -5.0], [1.0, 2.0, 1.0]),
+];
+const PIGLIN_EAR_L: [Cube; 1] = [c([51.0, 6.0], [0.0, 0.0, -2.0], [1.0, 5.0, 4.0])];
+const PIGLIN_EAR_R: [Cube; 1] = [c([39.0, 6.0], [-1.0, 0.0, -2.0], [1.0, 5.0, 4.0])];
+const PIGLIN_ARM_L: [Cube; 1] = [c([32.0, 48.0], [-1.0, -2.0, -2.0], [4.0, 12.0, 4.0])];
+const PIGLIN_LEG_L: [Cube; 1] = [c([16.0, 48.0], [-2.0, 0.0, -2.0], [4.0, 12.0, 4.0])];
+
+static PIGLIN_PARTS: [MobPart; 8] = [
+    part("head", &PIGLIN_HEAD, [0.0, 0.0, 0.0]).look(),
+    part("body", &[ZOMBIE_BODY], [0.0, 0.0, 0.0]),
+    part("right_arm", &BIPED_ARM_R, [-5.0, 2.0, 0.0]).arm(PI),
+    part("left_arm", &PIGLIN_ARM_L, [5.0, 2.0, 0.0]).arm(0.0),
+    part("right_leg", &BIPED_LEG_R, [-1.9, 12.0, 0.0]).limb(0.0, LEG_SWING),
+    part("left_leg", &PIGLIN_LEG_L, [1.9, 12.0, 0.0]).limb(PI, LEG_SWING),
+    part("left_ear", &PIGLIN_EAR_L, [4.5, -6.0, 0.0])
+        .rot(0.0, 0.0, -0.523_598_8)
+        .of(0),
+    part("right_ear", &PIGLIN_EAR_R, [-4.5, -6.0, 0.0])
+        .rot(0.0, 0.0, 0.523_598_8)
+        .of(0),
+];
+
+static ZOMBIFIED_PIGLIN_PARTS: [MobPart; 8] = [
+    part("head", &PIGLIN_HEAD, [0.0, 0.0, 0.0]).look(),
+    part("body", &[ZOMBIE_BODY], [0.0, 0.0, 0.0]),
+    part("right_arm", &BIPED_ARM_R, [-5.0, 2.0, 0.0]).anim(PartAnim::RaisedArm { side: 1.0 }),
+    part("left_arm", &PIGLIN_ARM_L, [5.0, 2.0, 0.0]).anim(PartAnim::RaisedArm { side: -1.0 }),
+    part("right_leg", &BIPED_LEG_R, [-1.9, 12.0, 0.0]).limb(0.0, LEG_SWING),
+    part("left_leg", &PIGLIN_LEG_L, [1.9, 12.0, 0.0]).limb(PI, LEG_SWING),
+    part("left_ear", &PIGLIN_EAR_L, [4.5, -6.0, 0.0])
+        .rot(0.0, 0.0, -0.523_598_8)
+        .of(0),
+    part("right_ear", &PIGLIN_EAR_R, [-4.5, -6.0, 0.0])
+        .rot(0.0, 0.0, 0.523_598_8)
+        .of(0),
+];
+
+const ZV_ARM_L: [Cube; 1] = [c([44.0, 22.0], [-1.0, -2.0, -2.0], [4.0, 12.0, 4.0]).flip()];
+const ZV_ARM_R: [Cube; 1] = [c([44.0, 22.0], [-3.0, -2.0, -2.0], [4.0, 12.0, 4.0])];
+
+static ZOMBIE_VILLAGER_PARTS: [MobPart; 7] = [
+    part("head", &VILLAGER_HEAD, [0.0, 0.0, 0.0]).look(),
+    part("nose", &VILLAGER_NOSE, [0.0, -2.0, 0.0]).of(BIPED_HEAD),
+    part("body", &[VILLAGER_BODY[0]], [0.0, 0.0, 0.0]),
+    part("right_arm", &ZV_ARM_R, [-5.0, 2.0, 0.0]).anim(PartAnim::RaisedArm { side: 1.0 }),
+    part("left_arm", &ZV_ARM_L, [5.0, 2.0, 0.0]).anim(PartAnim::RaisedArm { side: -1.0 }),
+    part("right_leg", &VILLAGER_LEG_R, [-2.0, 12.0, 0.0]).limb(0.0, LEG_SWING),
+    part("left_leg", &VILLAGER_LEG_L, [2.0, 12.0, 0.0]).limb(PI, LEG_SWING),
+];
+
+/// Illagers share the villager's body plan (crossed arms, long robe layer) in their own textures.
+const ILLUSIONER_HEAD: [Cube; 2] = [
+    VILLAGER_HEAD[0],
+    c([32.0, 0.0], [-4.0, -10.0, -4.0], [8.0, 12.0, 8.0]).grow(0.45),
+];
+static ILLUSIONER_PARTS: [MobPart; 6] = [
+    part("head", &ILLUSIONER_HEAD, [0.0, 0.0, 0.0]).look(),
+    part("nose", &VILLAGER_NOSE, [0.0, -2.0, 0.0]).of(BIPED_HEAD),
+    part("body", &VILLAGER_BODY, [0.0, 0.0, 0.0]),
+    part("arms", &VILLAGER_ARMS, [0.0, 3.0, -1.0]).rot(-0.75, 0.0, 0.0),
+    part("right_leg", &VILLAGER_LEG_R, [-2.0, 12.0, 0.0]).limb(0.0, LEG_SWING * 0.5),
+    part("left_leg", &VILLAGER_LEG_L, [2.0, 12.0, 0.0]).limb(PI, LEG_SWING * 0.5),
+];
+
+const ILLAGER_ARM_R: [Cube; 1] = [c([40.0, 46.0], [-3.0, -2.0, -2.0], [4.0, 12.0, 4.0])];
+const ILLAGER_ARM_L: [Cube; 1] = [c([40.0, 46.0], [-1.0, -2.0, -2.0], [4.0, 12.0, 4.0]).flip()];
+static PILLAGER_PARTS: [MobPart; 7] = [
+    part("head", &VILLAGER_HEAD, [0.0, 0.0, 0.0]).look(),
+    part("nose", &VILLAGER_NOSE, [0.0, -2.0, 0.0]).of(BIPED_HEAD),
+    part("body", &VILLAGER_BODY, [0.0, 0.0, 0.0]),
+    part("right_leg", &VILLAGER_LEG_R, [-2.0, 12.0, 0.0]).limb(0.0, LEG_SWING * 0.5),
+    part("left_leg", &VILLAGER_LEG_L, [2.0, 12.0, 0.0]).limb(PI, LEG_SWING * 0.5),
+    part("right_arm", &ILLAGER_ARM_R, [-5.0, 2.0, 0.0]).arm(PI),
+    part("left_arm", &ILLAGER_ARM_L, [5.0, 2.0, 0.0]).arm(0.0),
+];
+
+const HOGLIN_BODY: [Cube; 1] = [c([1.0, 1.0], [-8.0, -7.0, -13.0], [16.0, 14.0, 26.0])];
+const HOGLIN_MANE: [Cube; 1] = [c([90.0, 33.0], [0.0, 0.0, 0.0], [0.0, 10.0, 19.0]).grow(0.001)];
+const HOGLIN_HEAD: [Cube; 1] = [c([61.0, 1.0], [-7.0, -3.0, -19.0], [14.0, 6.0, 19.0])];
+const HOGLIN_EAR_R: [Cube; 1] = [c([1.0, 1.0], [-6.0, -1.0, -2.0], [6.0, 1.0, 4.0])];
+const HOGLIN_EAR_L: [Cube; 1] = [c([1.0, 6.0], [0.0, -1.0, -2.0], [6.0, 1.0, 4.0])];
+const HOGLIN_HORN_R: [Cube; 1] = [c([10.0, 13.0], [-1.0, -11.0, -1.0], [2.0, 11.0, 2.0])];
+const HOGLIN_HORN_L: [Cube; 1] = [c([1.0, 13.0], [-1.0, -11.0, -1.0], [2.0, 11.0, 2.0])];
+const HOGLIN_LEG_FR: [Cube; 1] = [c([66.0, 42.0], [-3.0, 0.0, -3.0], [6.0, 14.0, 6.0])];
+const HOGLIN_LEG_FL: [Cube; 1] = [c([41.0, 42.0], [-3.0, 0.0, -3.0], [6.0, 14.0, 6.0])];
+const HOGLIN_LEG_HR: [Cube; 1] = [c([21.0, 45.0], [-2.5, 0.0, -2.5], [5.0, 11.0, 5.0])];
+const HOGLIN_LEG_HL: [Cube; 1] = [c([0.0, 45.0], [-2.5, 0.0, -2.5], [5.0, 11.0, 5.0])];
+
+static HOGLIN_PARTS: [MobPart; 11] = [
+    part("body", &HOGLIN_BODY, [0.0, 7.0, 0.0]),
+    part("mane", &HOGLIN_MANE, [0.0, -14.0, -7.0]).of(0),
+    part("head", &HOGLIN_HEAD, [0.0, 2.0, -12.0])
+        .rot(0.872_664_6, 0.0, 0.0)
+        .anim(PartAnim::Hostile(HostileAnim::LookFrom(0.872_664_6))),
+    part("right_ear", &HOGLIN_EAR_R, [-6.0, -2.0, -3.0])
+        .rot(0.0, 0.0, -0.698_131_7)
+        .of(2),
+    part("left_ear", &HOGLIN_EAR_L, [6.0, -2.0, -3.0])
+        .rot(0.0, 0.0, 0.698_131_7)
+        .of(2),
+    part("right_horn", &HOGLIN_HORN_R, [-7.0, 2.0, -12.0]).of(2),
+    part("left_horn", &HOGLIN_HORN_L, [7.0, 2.0, -12.0]).of(2),
+    part("right_front_leg", &HOGLIN_LEG_FR, [-4.0, 10.0, -8.5]).limb(0.0, 1.2),
+    part("left_front_leg", &HOGLIN_LEG_FL, [4.0, 10.0, -8.5]).limb(PI, 1.2),
+    part("right_hind_leg", &HOGLIN_LEG_HR, [-5.0, 13.0, 10.0]).limb(PI, 1.2),
+    part("left_hind_leg", &HOGLIN_LEG_HL, [5.0, 13.0, 10.0]).limb(0.0, 1.2),
+];
+
+// ---- hostile block end ----
 
 #[cfg(test)]
 mod tests {
