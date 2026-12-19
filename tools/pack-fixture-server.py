@@ -27,6 +27,7 @@ import argparse
 import hashlib
 import http.server
 import json
+import os
 import socket
 import struct
 import sys
@@ -285,7 +286,11 @@ def join_play(sock, scenario, join_path, url, sha1, log, t0):
         sock.sendall(frame(0x07, wire))
         if read_string(wire, 0)[0] == "minecraft:dimension_type":
             dimension_index = registry_index(wire, "minecraft:overworld")
-    sock.sendall(frame(0x0D, varint(0)))  # Update Tags: no tags
+    tags = os.path.join(os.path.dirname(join_path), "..", "..", "fixtures", "update-tags-1211.hex")
+    if os.path.exists(tags):
+        sock.sendall(frame(0x0D, bytes.fromhex(open(tags).read().strip())))
+    else:
+        sock.sendall(frame(0x0D, varint(0)))  # no tags: the client cannot finish loading its registries
     for event in scenario.get("config", []):
         sock.sendall(event_frame(event, False, url, sha1))
         log["config_events"] = log.get("config_events", 0) + 1
