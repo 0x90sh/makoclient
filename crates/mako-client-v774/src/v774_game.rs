@@ -2974,7 +2974,7 @@ impl Game {
                 ..SkyState::default()
             });
             gfx.renderer.set_water_view(water_view);
-            gfx.renderer.advance_block_animations(f64::from(dt));
+            gfx.renderer.advance_block_animations(f64::from(dt), true);
             Self::update_weather(
                 gfx,
                 &mut self.weather,
