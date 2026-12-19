@@ -1,0 +1,118 @@
+{
+ "name": "t01_tip_ok",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "inventory": [
+  {
+   "slot": 0,
+   "item": "minecraft:cobblestone",
+   "count": 32
+  },
+  {
+   "slot": 1,
+   "item": "minecraft:diamond",
+   "count": 3
+  },
+  {
+   "slot": 11,
+   "item": "minecraft:oak_planks",
+   "count": 7
+  },
+  {
+   "slot": 26,
+   "item": "minecraft:apple",
+   "count": 1
+  }
+ ],
+ "events": [
+  {
+   "tick": 1,
+   "commands": [
+    "xp set @p 25 levels"
+   ]
+  },
+  {
+   "tick": 2,
+   "open": {
+    "kind": "enchanting",
+    "title": "Enchant",
+    "items": [
+     {
+      "slot": 0,
+      "item": "minecraft:diamond_sword",
+      "count": 1
+     },
+     {
+      "slot": 1,
+      "item": "minecraft:lapis_lazuli",
+      "count": 5
+     }
+    ],
+    "data": [
+     10,
+     20,
+     30,
+     305419896,
+     8,
+     1,
+     13,
+     3,
+     2,
+     1
+    ]
+   }
+  },
+  {
+   "tick": 8,
+   "ui": {
+    "mouse": "move",
+    "x": 110,
+    "y": 23
+   }
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "shot"
+  }
+ ],
+ "hotbar": [
+  {
+   "slot": 0,
+   "item": "minecraft:iron_sword",
+   "count": 1
+  },
+  {
+   "slot": 1,
+   "item": "minecraft:bread",
+   "count": 16
+  },
+  {
+   "slot": 2,
+   "item": "minecraft:torch",
+   "count": 64
+  }
+ ]
+}

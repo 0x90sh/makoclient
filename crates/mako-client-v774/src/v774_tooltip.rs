@@ -74,6 +74,98 @@ fn enchantment_lines(
     }
 }
 
+const RED: u32 = 0xff5555;
+const WHITE: u32 = 0xffffff;
+
+/// The tooltip over an enchanting table offer, as the real client shows it (frames of run
+/// 50489123115): nothing when the offer has no clue; else the clue ("Efficiency III . . . ?",
+/// the name gray and the dots and question mark white), for a player who is not in creative an
+/// empty line and then either the level requirement in red when the levels fall short, or the
+/// lapis and level costs, gray, the lapis red when the player has too little. Every plain line
+/// is gray (168,168,168 in the real frames).
+pub fn enchant_offer_lines(
+    offer: &crate::v774_containers::EnchantOffer,
+    xp_level: i32,
+    creative: bool,
+    lookups: &RegistryLookups,
+    lang: &Lang,
+) -> Vec<Vec<FlatSpan>> {
+    let span = |text: String, color: u32| FlatSpan {
+        text,
+        color,
+        bold: false,
+        marks: 0,
+        events: None,
+    };
+    let mut out = Vec::new();
+    let Some(name) = (offer.clue >= 0)
+        .then(|| lookups.name(ENCHANTMENT_REGISTRY, offer.clue))
+        .flatten()
+    else {
+        return out;
+    };
+    let (namespace, path) = name.split_once(':').unwrap_or(("minecraft", name));
+    let key = format!("enchantment.{namespace}.{path}");
+    let mut text = lang.get(&key).cloned().unwrap_or(key);
+    if offer.clue_level >= 0 {
+        text.push(' ');
+        text.push_str(&roman(lang, offer.clue_level));
+    }
+    let pattern = lang
+        .get("container.enchant.clue")
+        .map_or("%s . . . ?", String::as_str);
+    let (before, after) = pattern.split_once("%s").unwrap_or(("", pattern));
+    let mut clue = Vec::new();
+    if !before.is_empty() {
+        clue.push(span(before.to_string(), WHITE));
+    }
+    clue.push(span(text, GRAY));
+    clue.push(span(after.to_string(), WHITE));
+    out.push(clue);
+    if creative {
+        return out;
+    }
+    out.push(vec![span(String::new(), GRAY)]);
+    let rows = offer.row as i32 + 1;
+    let counted = |one: &str, many: &str, fallback: &str, fallback_many: &str| {
+        if rows == 1 {
+            lang.get(one).map_or(fallback, String::as_str).to_string()
+        } else {
+            lang.get(many)
+                .map_or(fallback_many, String::as_str)
+                .replace("%s", &rows.to_string())
+        }
+    };
+    if xp_level < offer.cost {
+        out.push(vec![span(
+            lang.get("container.enchant.level.requirement")
+                .map_or("Level Requirement: %s", String::as_str)
+                .replace("%s", &offer.cost.to_string()),
+            RED,
+        )]);
+    } else {
+        out.push(vec![span(
+            counted(
+                "container.enchant.lapis.one",
+                "container.enchant.lapis.many",
+                "1 Lapis Lazuli",
+                "%s Lapis Lazuli",
+            ),
+            if offer.lapis >= rows { GRAY } else { RED },
+        )]);
+        out.push(vec![span(
+            counted(
+                "container.enchant.level.one",
+                "container.enchant.level.many",
+                "1 Enchantment Level",
+                "%s Enchantment Levels",
+            ),
+            GRAY,
+        )]);
+    }
+    out
+}
+
 /// The tooltip of `slot` as plain lines with their base colour; empty for an empty slot.
 pub fn lines(
     slot: &Slot,
@@ -280,5 +372,67 @@ mod tests {
         println!("{checked} stacks checked, {with_extra} extra lines matched");
         assert!(checked >= 20);
         assert!(with_extra >= 5);
+    }
+
+    #[test]
+    fn enchant_offer_lines_follow_the_real_tooltips() {
+        use crate::v774_containers::EnchantOffer;
+        let mut lang = Lang::new();
+        lang.insert(
+            "enchantment.minecraft.efficiency".into(),
+            "Efficiency".into(),
+        );
+        lang.insert("enchantment.level.3".into(), "III".into());
+        lang.insert("container.enchant.clue".into(), "%s . . . ?".into());
+        let mut lookups = RegistryLookups::default();
+        lookups.set_names(ENCHANTMENT_REGISTRY, &["minecraft:efficiency".to_string()]);
+        let offer = |row, cost, lapis, clue| EnchantOffer {
+            row,
+            cost,
+            clue,
+            clue_level: 3,
+            lapis,
+        };
+        let texts = |lines: Vec<Vec<FlatSpan>>| -> Vec<Vec<(String, u32)>> {
+            lines
+                .into_iter()
+                .map(|line| line.into_iter().map(|s| (s.text, s.color)).collect())
+                .collect()
+        };
+        // Enough levels and lapis: the clue (name gray, the rest white), an empty line, the
+        // plain costs in gray.
+        let shown = texts(enchant_offer_lines(
+            &offer(1, 20, 5, 0),
+            25,
+            false,
+            &lookups,
+            &lang,
+        ));
+        assert_eq!(
+            shown[0],
+            vec![
+                ("Efficiency III".to_string(), GRAY),
+                (" . . . ?".to_string(), WHITE)
+            ]
+        );
+        assert_eq!(shown[1], vec![(String::new(), GRAY)]);
+        assert_eq!(shown[2], vec![("2 Lapis Lazuli".to_string(), GRAY)]);
+        assert_eq!(shown[3], vec![("2 Enchantment Levels".to_string(), GRAY)]);
+        // Too few levels: only the requirement, in red.
+        let lines = enchant_offer_lines(&offer(2, 30, 5, 0), 5, false, &lookups, &lang);
+        assert_eq!(lines.len(), 3);
+        assert_eq!(
+            texts(lines)[2],
+            vec![("Level Requirement: 30".to_string(), RED)]
+        );
+        // One lapis for the second row: the lapis line turns red, the levels stay gray.
+        let lines = enchant_offer_lines(&offer(1, 20, 1, 0), 40, false, &lookups, &lang);
+        assert_eq!((lines[2][0].color, lines[3][0].color), (RED, GRAY));
+        // Creative players pay nothing: the clue alone. No clue, no tooltip.
+        assert_eq!(
+            enchant_offer_lines(&offer(0, 10, 0, 0), 0, true, &lookups, &lang).len(),
+            1
+        );
+        assert!(enchant_offer_lines(&offer(0, 10, 5, -1), 25, false, &lookups, &lang).is_empty());
     }
 }

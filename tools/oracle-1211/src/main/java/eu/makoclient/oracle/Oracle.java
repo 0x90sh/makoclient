@@ -2864,6 +2864,10 @@ public final class Oracle {
 					x = left + target.x + 8;
 					y = top + target.y + 8;
 				}
+				if (action.mouse.equals("move")) {
+					moveCursor(mc, x, y);
+					return;
+				}
 				MouseButtonEvent event = new MouseButtonEvent(x, y, new MouseButtonInfo(action.button, modifiers));
 				switch (action.mouse) {
 					case "press" -> screen.mouseClicked(event, action.doubleClick);
@@ -2881,6 +2885,39 @@ public final class Oracle {
 			}
 		} catch (ReflectiveOperationException e) {
 			throw new IllegalStateException(e);
+		}
+	}
+
+	/**
+	 * Moves the real mouse pointer to a GUI position (the next frames hover what is there, for tooltips).
+	 * The window handle accessor is looked up by name so a rename does not stop the other scenarios.
+	 */
+	private static void moveCursor(Minecraft mc, double guiX, double guiY) {
+		try {
+			Object window = mc.getWindow();
+			double scale = mc.getWindow().getGuiScale();
+			// The pointer position the game reads each frame lives in its mouse handler (the headless
+			// pointer ignores glfwSetCursorPos), so set both.
+			Object handler = Minecraft.class.getField("mouseHandler").get(mc);
+			Field xpos = handler.getClass().getDeclaredField("xpos");
+			Field ypos = handler.getClass().getDeclaredField("ypos");
+			xpos.setAccessible(true);
+			ypos.setAccessible(true);
+			xpos.setDouble(handler, guiX * scale);
+			ypos.setDouble(handler, guiY * scale);
+			try {
+				long handle;
+				try {
+					handle = (Long) window.getClass().getMethod("handle").invoke(window);
+				} catch (NoSuchMethodException e) {
+					handle = (Long) window.getClass().getMethod("getWindow").invoke(window);
+				}
+				org.lwjgl.glfw.GLFW.glfwSetCursorPos(handle, guiX * scale, guiY * scale);
+			} catch (ReflectiveOperationException ignored) {
+				// the handler fields are what counts
+			}
+		} catch (ReflectiveOperationException e) {
+			throw new IllegalStateException("cannot move the mouse", e);
 		}
 	}
 
