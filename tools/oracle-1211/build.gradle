@@ -38,7 +38,7 @@ loom {
 			if (project.hasProperty("oracleShots")) {
 				// Screenshot runs use a fixed window size so frames match the Mako side pixel for pixel.
 				vmArg "-Dmako.oracle.shots=${project.oracleShots}"
-				programArgs "--width", "854", "--height", "480"
+				programArgs "--width", "854", "--height", "480", "--username", "MakoOracle"
 			}
 		}
 	}

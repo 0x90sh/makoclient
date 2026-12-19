@@ -75,6 +75,30 @@ mod tests {
         assert_eq!(roll_degrees(0, 0, 0.5), 0.0);
     }
 
+    /// Roll of the horizon in real 1.21.11 frames (`1.21.11-shots-hurttilt`, Oracle run
+    /// 50527041803, 854x480, a frame k ticks after the damage, the floor edge's slope fitted
+    /// across the frame; one pixel over the width is about 0.14 degrees).
+    #[test]
+    fn hurt_roll_matches_measured_frames() {
+        let measured = [
+            (8, 13.584),
+            (7, 10.027),
+            (6, 5.546),
+            (5, 2.724),
+            (4, 1.141),
+            (3, 0.478),
+            (2, 0.036),
+            (0, 0.0),
+        ];
+        for (hurt_time, degrees) in measured {
+            let ours = roll_degrees(hurt_time, 0, 0.0).abs();
+            assert!(
+                (ours - degrees).abs() < 0.5,
+                "hurt time {hurt_time}: ours {ours}, real {degrees}"
+            );
+        }
+    }
+
     #[test]
     fn death_roll_grows_towards_forty_degrees() {
         let first = roll_degrees(0, 1, 0.0);
