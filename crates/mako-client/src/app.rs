@@ -8867,9 +8867,8 @@ impl App {
         let water_view = self.water_view(&sky_state);
         let overlay_view = self.overlay_view(dt);
         if let Some(gfx) = &mut self.gfx {
-            if self.game_options.animated_textures {
-                gfx.renderer.advance_block_animations(f64::from(dt));
-            }
+            gfx.renderer
+                .advance_block_animations(f64::from(dt), self.game_options.animated_textures);
             gfx.renderer.set_sky_state(sky_state);
             gfx.renderer.set_water_view(water_view);
             gfx.renderer.set_screen_overlay(overlay_view);
