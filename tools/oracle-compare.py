@@ -449,6 +449,8 @@ FOCUS.update({
     "fb11_furnace_open-fb11_furnace_open": ["furnace book", "furnace book grid", "furnace panel", "chest baseline"],
     "fb12_blast_open-fb12_blast_open": ["furnace book", "furnace book grid", "furnace panel", "chest baseline"],
     "fb13_smoker_open-fb13_smoker_open": ["furnace book", "furnace book grid", "furnace panel", "chest baseline"],
+    "map_tooltip_unlocked-tip": ["chest panel", "map tooltip", "chest baseline"],
+    "map_tooltip_unlocked_scale2-tip": ["chest panel", "map tooltip", "chest baseline"],
     "map_tooltip-tip": ["chest panel", "map tooltip", "chest baseline"],
     "t01_tip_ok-shot": ["enchant tooltip", "enchant offers", "enchant tooltip baseline"],
     "t02_tip_xp-shot": ["enchant tooltip", "enchant offers", "enchant tooltip baseline"],

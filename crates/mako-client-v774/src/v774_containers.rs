@@ -275,6 +275,9 @@ pub enum Sprite {
     VillagerScroller,
     VillagerScrollerDisabled,
     EmptyHelmet,
+    EmptyBanner,
+    EmptyDye,
+    EmptyBannerPattern,
     EmptyChestplate,
     EmptyLeggings,
     EmptyBoots,
@@ -352,7 +355,7 @@ pub enum Sprite {
     LoomError,
 }
 
-const SPRITES: [(&str, u32, u32); 138] = [
+const SPRITES: [(&str, u32, u32); 141] = [
     ("container/furnace/lit_progress", 14, 14),
     ("container/furnace/burn_progress", 24, 16),
     ("container/blast_furnace/lit_progress", 14, 14),
@@ -424,6 +427,9 @@ const SPRITES: [(&str, u32, u32); 138] = [
     ("container/villager/scroller", 6, 27),
     ("container/villager/scroller_disabled", 6, 27),
     ("container/slot/helmet", 16, 16),
+    ("container/slot/banner", 16, 16),
+    ("container/slot/dye", 16, 16),
+    ("container/slot/banner_pattern", 16, 16),
     ("container/slot/chestplate", 16, 16),
     ("container/slot/leggings", 16, 16),
     ("container/slot/boots", 16, 16),
@@ -2078,6 +2084,16 @@ impl ContainerScreen {
                 }
             }
             MenuKind::Loom => {
+                // The empty slots show what goes in them.
+                for (menu, ghost, x, y) in [
+                    (0, Sprite::EmptyBanner, 13.0, 26.0),
+                    (1, Sprite::EmptyDye, 33.0, 26.0),
+                    (2, Sprite::EmptyBannerPattern, 23.0, 45.0),
+                ] {
+                    if !has(menu) {
+                        sprite(ui, ghost, x, y);
+                    }
+                }
                 // No pattern is chosen until the server says so (it sends -1 at the start).
                 let selected = inventory
                     .open_container

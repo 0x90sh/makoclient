@@ -95,6 +95,8 @@ struct HarnessMap {
     scale: i8,
     centre: [f64; 2],
     tracking: bool,
+    /// Not locked: the tooltip shows the scale line.
+    unlocked: bool,
     /// (type id, world x, world z, turn in degrees)
     markers: Vec<(i32, f64, f64, f64)>,
 }
@@ -171,7 +173,7 @@ fn palette_map(map: &HarnessMap, player: [f64; 3], yaw: f64) -> play_cb::MapItem
     play_cb::MapItemData {
         map_id: id,
         scale,
-        locked: true,
+        locked: !map.unlocked,
         icons: Some(icons),
         patch: Some(play_cb::MapPatch {
             columns: 128,
@@ -890,6 +892,7 @@ impl Shots {
                             m["z"].as_f64().unwrap_or(0.0),
                         ],
                         tracking: m["tracking"].as_bool().unwrap_or(false),
+                        unlocked: m["unlocked"].as_bool().unwrap_or(false),
                         markers: m["decorations"]
                             .as_array()
                             .into_iter()
