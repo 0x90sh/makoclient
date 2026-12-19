@@ -13,6 +13,14 @@ const ALEX_CELL: u32 = 1;
 const FIRST_SLOT_CELL: u32 = 2;
 /// The first cell of the eighteen default skins' faces and hat layers (two cells each).
 const DEFAULT_SKINS_CELL: u32 = 288;
+/// The atlas rectangle (x, y, width, height) the player faces and default skin faces are pasted into; other
+/// atlas users keep out of it.
+pub const FACES_AREA: (u32, u32, u32, u32) = (
+    FACES_AT.0,
+    FACES_AT.1,
+    FACES_PER_ROW * HEAD_SIZE,
+    (DEFAULT_SKINS_CELL / FACES_PER_ROW + 2) * HEAD_SIZE,
+);
 pub const FACE_BYTES: usize = (HEAD_SIZE * HEAD_SIZE * 4) as usize;
 
 const fn cell_origin(cell: u32) -> (u32, u32) {

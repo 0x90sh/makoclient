@@ -1,0 +1,403 @@
+{
+ "name": "banner_wave",
+ "start": {
+  "x": 6.5,
+  "y": 4.0,
+  "z": 1.5,
+  "yaw": 90.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -14,
+    3,
+    -8
+   ],
+   "to": [
+    14,
+    3,
+    24
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -3,
+    4,
+    -8
+   ],
+   "to": [
+    -3,
+    10,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "setblock 0 4 -2 minecraft:red_banner[rotation=0]",
+    "setblock 0 4 0 minecraft:blue_banner[rotation=0]",
+    "setblock 0 4 2 minecraft:green_banner[rotation=0]",
+    "setblock 0 4 4 minecraft:yellow_banner[rotation=0]",
+    "setblock -1 4 6 minecraft:red_banner[rotation=0]",
+    "setblock 1 5 6 minecraft:red_banner[rotation=0]"
+   ]
+  },
+  {
+   "tick": 4,
+   "commands": [
+    "tick freeze"
+   ]
+  },
+  {
+   "tick": 17,
+   "commands": [
+    "tick step 4"
+   ]
+  },
+  {
+   "tick": 25,
+   "commands": [
+    "tick step 4"
+   ]
+  },
+  {
+   "tick": 33,
+   "commands": [
+    "tick step 4"
+   ]
+  },
+  {
+   "tick": 41,
+   "commands": [
+    "tick step 4"
+   ]
+  },
+  {
+   "tick": 49,
+   "commands": [
+    "tick step 4"
+   ]
+  },
+  {
+   "tick": 57,
+   "commands": [
+    "tick step 4"
+   ]
+  },
+  {
+   "tick": 65,
+   "commands": [
+    "tick step 4"
+   ]
+  },
+  {
+   "tick": 73,
+   "commands": [
+    "tick step 4"
+   ]
+  },
+  {
+   "tick": 81,
+   "commands": [
+    "tick step 4"
+   ]
+  },
+  {
+   "tick": 89,
+   "commands": [
+    "tick step 4"
+   ]
+  },
+  {
+   "tick": 97,
+   "commands": [
+    "tick step 4"
+   ]
+  },
+  {
+   "tick": 105,
+   "commands": [
+    "tick step 4"
+   ]
+  },
+  {
+   "tick": 113,
+   "commands": [
+    "tick step 4"
+   ]
+  },
+  {
+   "tick": 121,
+   "commands": [
+    "tick step 4"
+   ]
+  },
+  {
+   "tick": 129,
+   "commands": [
+    "tick step 4"
+   ]
+  },
+  {
+   "tick": 137,
+   "commands": [
+    "tick step 4"
+   ]
+  },
+  {
+   "tick": 145,
+   "commands": [
+    "tick step 4"
+   ]
+  },
+  {
+   "tick": 153,
+   "commands": [
+    "tick step 4"
+   ]
+  },
+  {
+   "tick": 161,
+   "commands": [
+    "tick step 4"
+   ]
+  },
+  {
+   "tick": 169,
+   "commands": [
+    "tick step 4"
+   ]
+  },
+  {
+   "tick": 177,
+   "commands": [
+    "tick step 4"
+   ]
+  },
+  {
+   "tick": 185,
+   "commands": [
+    "tick step 4"
+   ]
+  },
+  {
+   "tick": 193,
+   "commands": [
+    "tick step 4"
+   ]
+  },
+  {
+   "tick": 201,
+   "commands": [
+    "tick step 4"
+   ]
+  },
+  {
+   "tick": 209,
+   "commands": [
+    "tick step 4"
+   ]
+  },
+  {
+   "tick": 217,
+   "commands": [
+    "tick step 4"
+   ]
+  },
+  {
+   "tick": 225,
+   "commands": [
+    "tick step 4"
+   ]
+  },
+  {
+   "tick": 233,
+   "commands": [
+    "tick step 4"
+   ]
+  },
+  {
+   "tick": 241,
+   "commands": [
+    "tick step 4"
+   ]
+  },
+  {
+   "tick": 249,
+   "commands": [
+    "tick step 4"
+   ]
+  }
+ ],
+ "cleanup": [
+  "tick unfreeze",
+  "setblock 0 4 -2 minecraft:air",
+  "setblock 0 4 0 minecraft:air",
+  "setblock 0 4 2 minecraft:air",
+  "setblock 0 4 4 minecraft:air",
+  "setblock -1 4 6 minecraft:air",
+  "setblock 1 5 6 minecraft:air"
+ ],
+ "steps": [
+  {
+   "ticks": 14,
+   "keys": "",
+   "screenshot": "w00"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "w01"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "w02"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "w03"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "w04"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "w05"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "w06"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "w07"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "w08"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "w09"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "w10"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "w11"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "w12"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "w13"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "w14"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "w15"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "w16"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "w17"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "w18"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "w19"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "w20"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "w21"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "w22"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "w23"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "w24"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "w25"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "w26"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "w27"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "w28"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "w29"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "w30"
+  }
+ ]
+}

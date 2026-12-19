@@ -1,0 +1,50 @@
+{
+ "name": "p2_panda2_side",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 10.0
+ },
+ "entity_state": true,
+ "blocks": [
+  {
+   "from": [
+    -9,
+    3,
+    -6
+   ],
+   "to": [
+    9,
+    3,
+    14
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:panda -4.7 4.0 7.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[90f,0f],MainGene:\"aggressive\",HiddenGene:\"aggressive\"}",
+    "summon minecraft:panda -2.1 4.0 7.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[90f,0f],MainGene:\"brown\",HiddenGene:\"normal\"}",
+    "summon minecraft:panda 0.5 4.0 7.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[90f,0f],Age:-24000}",
+    "summon minecraft:sniffer 3.1 4.0 7.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[90f,0f]}",
+    "summon minecraft:sniffer 5.7 4.0 7.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[90f,0f],Age:-24000}",
+    "summon minecraft:allay 8.3 4.0 7.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[90f,0f]}"
+   ]
+  }
+ ],
+ "cleanup": [
+  "tp @e[type=!minecraft:player] 0 -60 0"
+ ],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "a"
+  }
+ ]
+}

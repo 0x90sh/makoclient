@@ -143,6 +143,12 @@ pub struct Frame {
     pub menu: Option<String>,
     /// The real client's jump bar fill while riding (the harness presses no keys).
     pub jump_scale: Option<f32>,
+    /// The real client's game time at this frame, moved to our world's height (banners wave by
+    /// block position), so the cloth is where the real one was.
+    pub game_time: Option<f64>,
+    /// Every swinging lid drawn at this openness (`mako_lid` in the shot's state file, which
+    /// the real client does not write: a comparison puts it there).
+    pub lid_openness: Option<f32>,
     /// The attack key is held (the oracle's `L` in a step's `keys`).
     pub attack: bool,
     /// The use key is held (`U`).
@@ -322,6 +328,8 @@ pub struct Shots {
     mount: Option<(String, [f64; 3], bool)>,
     mount_id: Option<i32>,
     jump_scale: Option<f32>,
+    game_time: Option<f64>,
+    lid_openness: Option<f32>,
     player_name: String,
     /// Players the scenario's `server_fake_player` events added.
     fakes: Vec<Fake>,
@@ -870,6 +878,8 @@ impl Shots {
             }),
             mount_id: None,
             jump_scale: None,
+            game_time: None,
+            lid_openness: None,
             player_name: String::new(),
             fakes: Vec::new(),
             team_of: HashMap::new(),
@@ -1058,6 +1068,8 @@ impl Shots {
             self.begin_step(entity_id, &mut frame.events);
         }
         frame.jump_scale = self.jump_scale;
+        frame.game_time = self.game_time;
+        frame.lid_openness = self.lid_openness;
         let Some(step) = self.steps.get(self.step) else {
             frame.done = true;
             return frame;
@@ -1602,6 +1614,11 @@ impl Shots {
             .as_ref()
             .and_then(|(name, ..)| mako_physics_v774::MountKind::of(name))
             .is_some_and(mako_physics_v774::MountKind::jumps);
+        // Banners wave by block height, and ours sit 64 lower than the oracle's.
+        self.game_time = state["game_time"]
+            .as_f64()
+            .map(|time| time - 9.0 * f64::from(Y_SHIFT));
+        self.lid_openness = state["mako_lid"].as_f64().map(|v| v as f32);
         self.jump_scale = state["jump_scale"]
             .as_f64()
             .filter(|_| jumps)
@@ -2015,6 +2032,7 @@ impl Shots {
         let words: Vec<&str> = line.split_whitespace().collect();
         let word = |i: usize| words.get(i).copied().unwrap_or("");
         let mut out = Vec::new();
+        let player_id = entity_id;
         match (word(0), word(1)) {
             // The oracle unlocks every recipe: the jar's crafting recipes, all new.
             ("recipe", "give") if self.recipes => {
@@ -2336,12 +2354,13 @@ impl Shots {
                         block_state: id as i32,
                     }));
                 }
-                // A skull without a profile still gets a (nearly empty) block entity from the
-                // real server, and player heads are drawn from it.
+                // A skull without a profile and a banner without patterns still get a (nearly
+                // empty) block entity from the real server, and they are drawn from it.
                 let empty_skull = data.is_none()
                     && (state.ends_with("_head")
                         || state.contains("_head[")
-                        || state.contains("_skull"));
+                        || state.contains("_skull")
+                        || state.contains("_banner"));
                 if let Some(data) = data {
                     out.push(PlayEvent::BlockEntity(Box::new(play_cb::BlockEntityData {
                         location,
@@ -2514,13 +2533,26 @@ impl Shots {
                     ("legs", 3),
                     ("chest", 4),
                     ("head", 5),
+                    ("body", 6),
+                    ("saddle", 7),
                 ] {
                     let Some(at) = line.find(&format!("{key}:{{id:\"")) else {
                         continue;
                     };
                     let from = at + key.len() + 6;
                     let name = line[from..].split('"').next().unwrap_or("");
-                    if let Some(slot) = Self::item_slot(items, name, 1) {
+                    if let Some(mut slot) = Self::item_slot(items, name, 1) {
+                        // components:{"minecraft:dyed_color":N} of this item
+                        let item_text = line[from..].split("}}").next().unwrap_or("");
+                        if let Some(dye) = item_text.split("dyed_color\":").nth(1)
+                            && let Ok(rgb) = dye
+                                .chars()
+                                .take_while(char::is_ascii_digit)
+                                .collect::<String>()
+                                .parse::<i32>()
+                        {
+                            slot.added.push(DataComponent::DyedColor(rgb));
+                        }
                         slots.push((slot_id, slot));
                     }
                 }
@@ -2810,6 +2842,25 @@ impl Shots {
                         entity_id,
                         entries: meta,
                     }));
+                }
+                // Passengers:[{id:"minecraft:villager",...}]: one rider, summoned at the same
+                // spot and linked like the server's Set Passengers.
+                if let Some(at) = line.find("Passengers:[{id:\"") {
+                    let rider = line[at + 17..].split('"').next().unwrap_or("").to_string();
+                    let rider_line = format!(
+                        "summon {rider} {} {} {} {{NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[0f,0f]}}",
+                        word(2),
+                        word(3),
+                        word(4)
+                    );
+                    let mut events = self.command(&rider_line, player_id, (items, blocks))?;
+                    out.append(&mut events);
+                    if let Some(&(rider_id, ..)) = self.summoned.last() {
+                        out.push(PlayEvent::Passengers(entity_cb::SetPassengers {
+                            entity_id,
+                            passengers: vec![rider_id],
+                        }));
+                    }
                 }
             }
             // `tp @e[type=!player] ...` and `kill`: take away what `summon` made.
@@ -3638,6 +3689,8 @@ fn passive_meta(raw_type: &str, line: &str) -> Vec<EntityDataEntry> {
             out.push(entry(17, EntityDataValue::Int(i32::from(snow))));
             if line.contains("Sleeping:1b") {
                 out.push(entry(18, EntityDataValue::Byte(0x20)));
+            } else if line.contains("Sitting:1b") {
+                out.push(entry(18, EntityDataValue::Byte(0x01)));
             }
         }
         "minecraft:rabbit" => {
@@ -3648,6 +3701,9 @@ fn passive_meta(raw_type: &str, line: &str) -> Vec<EntityDataEntry> {
         "minecraft:parrot" => {
             if let Some(v) = nbt_number(line, "Variant:") {
                 out.push(entry(19, EntityDataValue::Int(v)));
+            }
+            if line.contains("Sitting:1b") {
+                out.push(entry(17, EntityDataValue::Byte(1)));
             }
         }
         "minecraft:bee" => {
@@ -3699,6 +3755,44 @@ fn passive_meta(raw_type: &str, line: &str) -> Vec<EntityDataEntry> {
         "minecraft:mooshroom" => {
             let brown = nbt_text(line, "Type:") == Some("brown");
             out.push(entry(17, EntityDataValue::Int(i32::from(brown))));
+        }
+        "minecraft:donkey" | "minecraft:mule" => {
+            if line.contains("ChestedHorse:1b") {
+                out.push(entry(18, EntityDataValue::Boolean(true)));
+            }
+        }
+        "minecraft:camel" | "minecraft:camel_husk" => {
+            if let Some(v) = nbt_number(line, "LastPoseTick:") {
+                out.push(entry(19, EntityDataValue::Long(i64::from(v))));
+            }
+        }
+        "minecraft:snow_golem" => {
+            if line.contains("Pumpkin:0b") {
+                out.push(entry(16, EntityDataValue::Byte(0)));
+            }
+        }
+        "minecraft:copper_golem" => {
+            let state = match nbt_text(line, "weather_state:") {
+                Some("exposed") => 1,
+                Some("weathered") => 2,
+                Some("oxidized") => 3,
+                _ => 0,
+            };
+            if state != 0 {
+                out.push(entry(
+                    16,
+                    EntityDataValue::WeatheringCopperGolemState(state),
+                ));
+            }
+        }
+        "minecraft:goat" if line.contains("IsScreamingGoat:1b") => {
+            out.push(entry(17, EntityDataValue::Boolean(true)));
+        }
+        "minecraft:turtle" if line.contains("HasEgg:1b") => {
+            out.push(entry(17, EntityDataValue::Boolean(true)));
+        }
+        "minecraft:bat" if line.contains("BatFlags:1b") => {
+            out.push(entry(16, EntityDataValue::Byte(1)));
         }
         _ => {}
     }
