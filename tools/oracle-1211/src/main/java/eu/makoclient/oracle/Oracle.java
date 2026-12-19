@@ -1514,6 +1514,23 @@ public final class Oracle {
 		packets.add(p);
 	}
 
+	/** An entity move, teleport or head packet the client handled, in order with the ticks. */
+	public void receivedEntity(String name, Packet<?> packet) {
+		Minecraft mc = Minecraft.getInstance();
+		if (!capturing || !mc.isSameThread() || mc.player == null) {
+			return;
+		}
+		Map<String, Object> p = new LinkedHashMap<>();
+		p.put("type", "recv_" + name);
+		p.put("class", packet.getClass().getSimpleName());
+		try {
+			p.put("wire", packetWire(packet));
+		} catch (RuntimeException e) {
+			p.put("wire_error", String.valueOf(e.getMessage()));
+		}
+		packets.add(p);
+	}
+
 	public void sent(Packet<?> packet) {
 		if (!capturing) {
 			return;
@@ -1787,6 +1804,7 @@ public final class Oracle {
 		s.put("collided_horizontally", p.horizontalCollision);
 		Pose pose = p.getPose();
 		s.put("pose", pose.name());
+		s.put("speed", bits(p.getAttributeValue(Attributes.MOVEMENT_SPEED)));
 		s.put("eye_height", Integer.toHexString(Float.floatToRawIntBits(p.getEyeHeight())));
 		s.put("bb_width", Integer.toHexString(Float.floatToRawIntBits(p.getBbWidth())));
 		s.put("bb_height", Integer.toHexString(Float.floatToRawIntBits(p.getBbHeight())));
@@ -1843,6 +1861,33 @@ public final class Oracle {
 				others.add(m);
 			}
 			s.put("others", others);
+		}
+		if (scenario.remoteMotion) {
+			Minecraft client = Minecraft.getInstance();
+			List<Map<String, Object>> remote = new ArrayList<>();
+			for (Entity e : client.level.getEntities((Entity) null, p.getBoundingBox().inflate(48.0),
+					other -> other != p)) {
+				Map<String, Object> m = new LinkedHashMap<>();
+				m.put("id", e.getId());
+				m.put("x", bits(e.getX()));
+				m.put("y", bits(e.getY()));
+				m.put("z", bits(e.getZ()));
+				m.put("xo", bits(e.xo));
+				m.put("yo", bits(e.yo));
+				m.put("zo", bits(e.zo));
+				m.put("yaw", Integer.toHexString(Float.floatToRawIntBits(e.getYRot())));
+				m.put("yaw_o", Integer.toHexString(Float.floatToRawIntBits(e.yRotO)));
+				m.put("pitch", Integer.toHexString(Float.floatToRawIntBits(e.getXRot())));
+				m.put("pitch_o", Integer.toHexString(Float.floatToRawIntBits(e.xRotO)));
+				if (e instanceof LivingEntity living) {
+					m.put("head", Integer.toHexString(Float.floatToRawIntBits(living.yHeadRot)));
+					m.put("head_o", Integer.toHexString(Float.floatToRawIntBits(living.yHeadRotO)));
+					m.put("body", Integer.toHexString(Float.floatToRawIntBits(living.yBodyRot)));
+					m.put("body_o", Integer.toHexString(Float.floatToRawIntBits(living.yBodyRotO)));
+				}
+				remote.add(m);
+			}
+			s.put("remote", remote);
 		}
 		if (scenario.cameraEye) {
 			Camera camera = Minecraft.getInstance().gameRenderer.getMainCamera();

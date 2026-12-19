@@ -79,6 +79,7 @@ const REGISTRY_ENCHANTMENT: &str = "minecraft:enchantment";
 const ROCKET: &str = "minecraft:firework_rocket";
 /// Menu slot of the chest armour in the player inventory.
 const CHEST_MENU_SLOT: usize = 6;
+const FEET_MENU_SLOT: usize = 8;
 
 pub const MAX_AIR_SUPPLY: i32 = 300;
 const DEFAULT_MAX_HEALTH: f32 = 20.0;
@@ -1589,6 +1590,17 @@ impl LocalPlayer {
             .get(CHEST_MENU_SLOT)
             .unwrap_or(&empty);
         self.player.has_glider = self.dig_data.gliding_gear(chest, &view.world.registries);
+        let feet = view
+            .world
+            .inventory
+            .player_slots
+            .get(FEET_MENU_SLOT)
+            .unwrap_or(&empty);
+        self.player.wears_leather_boots = !feet.is_empty()
+            && self
+                .dig_data
+                .item_name(feet.item_id, &view.world.registries)
+                .is_some_and(|name| without_minecraft_prefix(name) == "leather_boots");
         let offhand = view.world.inventory.offhand_item();
         if *offhand != self.offhand {
             if self.using_offhand && offhand.item_id != self.offhand.item_id {
@@ -2713,6 +2725,14 @@ impl<W: CollisionWorld> CollisionWorld for PredictedCells<'_, W> {
             mako_physics_v774::collision::FluidState::NONE
         } else {
             self.world.fluid_state(x, y, z)
+        }
+    }
+
+    fn lava_state(&self, x: i32, y: i32, z: i32) -> mako_physics_v774::collision::FluidState {
+        if self.has_cell(x, y, z) {
+            mako_physics_v774::collision::FluidState::NONE
+        } else {
+            self.world.lava_state(x, y, z)
         }
     }
 

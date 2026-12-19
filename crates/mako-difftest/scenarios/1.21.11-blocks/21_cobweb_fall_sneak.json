@@ -1,0 +1,58 @@
+{
+ "name": "cobweb_fall_sneak",
+ "start": {
+  "x": 0.5,
+  "y": 10.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    60
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -3,
+    4,
+    -3
+   ],
+   "to": [
+    3,
+    5,
+    3
+   ],
+   "state": "minecraft:cobweb"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 40,
+   "keys": ""
+  },
+  {
+   "ticks": 20,
+   "keys": "N"
+  },
+  {
+   "ticks": 20,
+   "keys": "J"
+  },
+  {
+   "ticks": 20,
+   "keys": ""
+  }
+ ],
+ "fall": true,
+ "combat": true
+}

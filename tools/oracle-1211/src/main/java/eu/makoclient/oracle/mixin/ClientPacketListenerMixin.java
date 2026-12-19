@@ -7,7 +7,11 @@ import net.minecraft.network.protocol.game.ClientboundContainerSetContentPacket;
 import net.minecraft.network.protocol.game.ClientboundContainerSetDataPacket;
 import net.minecraft.network.protocol.game.ClientboundContainerSetSlotPacket;
 import net.minecraft.network.protocol.game.ClientboundExplodePacket;
+import net.minecraft.network.protocol.game.ClientboundEntityPositionSyncPacket;
 import net.minecraft.network.protocol.game.ClientboundMerchantOffersPacket;
+import net.minecraft.network.protocol.game.ClientboundMoveEntityPacket;
+import net.minecraft.network.protocol.game.ClientboundRotateHeadPacket;
+import net.minecraft.network.protocol.game.ClientboundTeleportEntityPacket;
 import net.minecraft.network.protocol.game.ClientboundOpenScreenPacket;
 import net.minecraft.network.protocol.game.ClientboundSetCursorItemPacket;
 import net.minecraft.network.protocol.game.ClientboundSetEntityMotionPacket;
@@ -84,5 +88,25 @@ public abstract class ClientPacketListenerMixin {
 	@Inject(method = "handleUpdateRecipes", at = @At("HEAD"))
 	private void makoOracleRecipes(ClientboundUpdateRecipesPacket packet, CallbackInfo ci) {
 		Oracle.get().recipes(packet);
+	}
+
+	@Inject(method = "handleMoveEntity", at = @At("HEAD"), require = 0)
+	private void makoOracleMoveEntity(ClientboundMoveEntityPacket packet, CallbackInfo ci) {
+		Oracle.get().receivedEntity("move_entity", packet);
+	}
+
+	@Inject(method = "handleTeleportEntity", at = @At("HEAD"), require = 0)
+	private void makoOracleTeleportEntity(ClientboundTeleportEntityPacket packet, CallbackInfo ci) {
+		Oracle.get().receivedEntity("teleport_entity", packet);
+	}
+
+	@Inject(method = "handleRotateMob", at = @At("HEAD"), require = 0)
+	private void makoOracleRotateHead(ClientboundRotateHeadPacket packet, CallbackInfo ci) {
+		Oracle.get().receivedEntity("rotate_head", packet);
+	}
+
+	@Inject(method = "handleEntityPositionSync", at = @At("HEAD"), require = 0)
+	private void makoOracleEntityPositionSync(ClientboundEntityPositionSyncPacket packet, CallbackInfo ci) {
+		Oracle.get().receivedEntity("entity_position_sync", packet);
 	}
 }
