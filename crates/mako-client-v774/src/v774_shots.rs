@@ -475,7 +475,7 @@ struct Fake {
 
 /// The id a server in offline mode gives a player: the version 3 UUID of `OfflinePlayer:<name>`.
 /// The uuid whose default skin (slim ari, index 1) is the oracle player's.
-pub(crate) const ORACLE_OWN_UUID: u128 = 1;
+pub(crate) const ORACLE_OWN_UUID: u128 = 19;
 
 pub(crate) fn offline_uuid(name: &str) -> u128 {
     let mut digest = md5(format!("OfflinePlayer:{name}").as_bytes());
@@ -2562,7 +2562,7 @@ impl Shots {
                 out.push(PlayEvent::PlayerInfoUpdate(entity_cb::PlayerInfoUpdate {
                     actions: entity_cb::ACTION_UPDATE_GAME_MODE,
                     entries: vec![entity_cb::PlayerInfoEntry {
-                        uuid: offline_uuid(&self.player_name),
+                        uuid: ORACLE_OWN_UUID,
                         game_mode: Some(mode),
                         ..Default::default()
                     }],
@@ -3958,7 +3958,7 @@ impl Shots {
                 | entity_cb::ACTION_UPDATE_LATENCY,
             entries: vec![entity_cb::PlayerInfoEntry {
                 // The oracle's player is an offline one: its id, and so its default skin, come from the name.
-                uuid: offline_uuid(&self.player_name),
+                uuid: ORACLE_OWN_UUID,
                 name: Some(self.player_name.clone()),
                 game_mode: Some(0),
                 listed: Some(true),
