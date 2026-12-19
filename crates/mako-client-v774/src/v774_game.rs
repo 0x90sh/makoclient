@@ -881,6 +881,15 @@ pub fn load_assets_with(
             log::warn!("missing projectile texture {path}");
         }
     }
+    if let Some(image) = jar.entity_texture(
+        "assets/minecraft/textures/entity/enderdragon/dragon.png",
+        256,
+        256,
+    ) {
+        entity_textures.push((entities::dragon_slot(), [256, 256], image.rgba));
+    } else {
+        log::warn!("missing dragon texture; dragon heads are not drawn");
+    }
     if let Some(image) = jar.glint_texture_v774() {
         let size = mako_render::v774::GLINT_TEX_SIZE;
         entity_textures.push((entities::glint_slot(), [size, size], image.rgba));
@@ -3176,6 +3185,7 @@ impl Game {
                 &self.world,
                 &self.assets.registry,
                 [eye.x, eye.y, eye.z],
+                game_ticks,
                 &mut self.entities,
                 gfx.renderer.entities_v774_mut(),
             );
