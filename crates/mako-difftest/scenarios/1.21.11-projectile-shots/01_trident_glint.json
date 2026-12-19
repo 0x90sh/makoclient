@@ -44,19 +44,19 @@
    "from": [
     -12,
     4,
-    9
+    5
    ],
    "to": [
     12,
     12,
-    9
+    5
    ],
    "state": "minecraft:stone"
   }
  ],
  "steps": [
   {
-   "ticks": 5,
+   "ticks": 25,
    "keys": "",
    "yaw": 25.0,
    "pitch": 0.0
