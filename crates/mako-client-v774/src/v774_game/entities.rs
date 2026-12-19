@@ -79,6 +79,16 @@ fn villager_data(entity: &mako_world_v774::Entity) -> (i32, i32, i32) {
         .unwrap_or((VILLAGER_PLAINS_INDEX as i32, 0, 1))
 }
 
+/// The warden's spot layers swap between light and dark with this angle per tick (a 63 tick
+/// cycle, read off the real client's frames in `warden_pulse`) and layer 0 peaks at this age.
+const SPOT_RATE: f32 = 0.1;
+const SPOT_PEAK_AGE: f32 = 44.5;
+/// The heart flashes at this age and every `HEART_PERIOD` ticks after, fading out linearly over
+/// `HEART_FADE` ticks (measured on the real client).
+const HEART_BEAT_AGE: f32 = 4.15;
+const HEART_PERIOD: f32 = 40.0;
+const HEART_FADE: f32 = 10.0;
+
 /// The opacity of a pulsing glow layer `age` ticks into the entity's life.
 fn glow_alpha(kind: GlowKind, age: f32) -> f32 {
     match kind {
@@ -89,9 +99,12 @@ fn glow_alpha(kind: GlowKind, age: f32) -> f32 {
             } else {
                 std::f32::consts::PI
             };
-            (age * 0.1 + phase).cos() * 0.5 + 0.5
+            ((age - SPOT_PEAK_AGE) * SPOT_RATE + phase).cos() * 0.5 + 0.5
         }
-        GlowKind::Heart => (age * 0.3).sin().max(0.0),
+        GlowKind::Heart => {
+            let since = (age - HEART_BEAT_AGE).rem_euclid(HEART_PERIOD);
+            (1.0 - since / HEART_FADE).max(0.0)
+        }
     }
 }
 
