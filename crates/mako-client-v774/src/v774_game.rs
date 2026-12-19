@@ -2796,7 +2796,8 @@ impl Game {
             if self.screenshot_pending {
                 gfx.renderer.request_screenshot();
             }
-            gfx.renderer.set_background_blur(self.pause.wants_blur());
+            gfx.renderer
+                .set_background_blur(self.pause.wants_blur() || self.server_screens.wants_blur());
             gfx.renderer
                 .set_background_look(mako_render::BlurLook::MENU);
             let stats_phase = self.stats_live.then(|| lap.lap());
@@ -3306,6 +3307,24 @@ impl Game {
             if self.creative.is_some() {
                 self.creative_click(MouseButton::Left, true);
                 self.creative_click(MouseButton::Left, false);
+            } else if self.server_screens.is_open() {
+                let (size, cursor) = self.gui_geometry();
+                let out = self.server_screens.press(
+                    MouseButton::Left,
+                    cursor,
+                    size,
+                    self.chat.lang(),
+                    Instant::now(),
+                );
+                self.screens_outcome(out);
+                self.server_screens.release();
+            } else if self.pause.is_open() {
+                let (size, cursor) = self.gui_geometry();
+                let action = self
+                    .pause
+                    .press(MouseButton::Left, cursor, size, &mut self.options);
+                self.pause_action(action, event_loop);
+                self.pause.release();
             }
             // The oracle's clicks never move its mouse, which stays in the middle.
             let (width, height) = crate::v774_shots::WINDOW;
@@ -4000,6 +4019,9 @@ impl ApplicationHandler for Game {
                         screen.scroll(cursor, size, notches);
                     }
                 } else if self.consent.is_some() {
+                } else if self.server_screens.wants_blur() {
+                    let (size, _) = self.gui_geometry();
+                    self.server_screens.scroll(notches, size);
                 } else if self.pause.is_open() {
                     let (size, _) = self.gui_geometry();
                     self.pause.scroll(notches, size);
