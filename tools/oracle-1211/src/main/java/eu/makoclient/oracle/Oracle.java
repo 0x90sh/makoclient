@@ -559,6 +559,16 @@ public final class Oracle {
 				throw new IllegalStateException("cannot set option " + entry.getKey() + " (music options:" + known + ")", e);
 			}
 		}
+		if (!target.options.isEmpty() && target.options.containsKey("chatVisibility")) {
+			// The chat, hand, particle and listing options tell the server through Client Information only when
+			// the options screen is done: do what its Done button does.
+			try {
+				Options.class.getMethod("broadcastOptions").invoke(mc.options);
+				log("client information sent for the options");
+			} catch (ReflectiveOperationException | RuntimeException e) {
+				log("cannot broadcast the options: " + e);
+			}
+		}
 		if (target.language != null) {
 			savedLanguage = mc.getLanguageManager().getSelected();
 			mc.getLanguageManager().setSelected(target.language);
