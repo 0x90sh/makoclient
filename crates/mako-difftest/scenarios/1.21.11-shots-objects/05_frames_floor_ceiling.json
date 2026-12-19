@@ -1,0 +1,66 @@
+{
+ "name": "05_frames_floor_ceiling",
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 10.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -12,
+    3,
+    -6
+   ],
+   "to": [
+    12,
+    3,
+    14
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -6,
+    8,
+    3
+   ],
+   "to": [
+    6,
+    8,
+    8
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:item_frame -4 4 5 {Facing:1b,Item:{id:\"minecraft:diamond_sword\",count:1}}",
+    "summon minecraft:item_frame -2 4 5 {Facing:1b,Item:{id:\"minecraft:compass\",count:1},ItemRotation:3b}",
+    "summon minecraft:glow_item_frame 0 4 5 {Facing:1b,Item:{id:\"minecraft:apple\",count:1}}",
+    "summon minecraft:item_frame 2 4 5 {Facing:1b}",
+    "summon minecraft:item_frame -4 7 5 {Facing:0b,Item:{id:\"minecraft:diamond_sword\",count:1}}",
+    "summon minecraft:item_frame -2 7 5 {Facing:0b,Item:{id:\"minecraft:compass\",count:1},ItemRotation:3b}",
+    "summon minecraft:glow_item_frame 0 7 5 {Facing:0b,Item:{id:\"minecraft:apple\",count:1}}",
+    "summon minecraft:item_frame 2 7 5 {Facing:0b}"
+   ]
+  }
+ ],
+ "cleanup": [
+  "tp @e[type=!minecraft:player] 0 -60 0"
+ ],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "a"
+  }
+ ]
+}
