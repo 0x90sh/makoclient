@@ -2569,7 +2569,7 @@ impl Shots {
                     z: at[2],
                 };
                 // Fire at the player's feet sets the player alight: the server sends the burning flag.
-                if state.contains("fire") && at == [0, 4, 0] {
+                if (state.contains("fire") || state.contains("lava")) && at == [0, 4, 0] {
                     out.push(PlayEvent::SetEntityData(meta_cb::SetEntityData {
                         entity_id,
                         entries: vec![EntityDataEntry {
