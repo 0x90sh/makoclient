@@ -30,7 +30,24 @@ KEEP = {
     "bubble_pop", "item_slime", "item_snowball", "dragon_breath", "white_smoke", "sneeze",
     "copper_fire_flame",
 }
+NEW = {
+    "infested", "raid_omen", "trial_omen", "entity_effect", "sculk_soul", "sculk_charge",
+    "sculk_charge_pop", "gust", "small_gust", "trial_spawner_detection",
+    "trial_spawner_detection_ominous", "underwater", "crimson_spore", "warped_spore",
+    "spore_blossom_air", "falling_spore_blossom", "dolphin", "mycelium", "egg_crack",
+    "current_down", "bubble_column_up", "fishing", "rain", "dust_plume", "firefly",
+    "cherry_leaves", "pale_oak_leaves", "tinted_leaves", "dripping_water", "falling_water",
+    "dripping_lava", "falling_lava", "landing_lava", "dripping_honey", "falling_honey",
+    "landing_honey", "falling_nectar", "dripping_obsidian_tear", "falling_obsidian_tear",
+    "landing_obsidian_tear", "dripping_dripstone_water", "falling_dripstone_water",
+    "dripping_dripstone_lava", "falling_dripstone_lava", "ominous_spawning", "shriek",
+    "sonic_boom", "flash", "block_marker", "dust_pillar", "falling_dust", "item_cobweb",
+    "campfire_cosy_smoke",
+}
+KEEP |= NEW
 TRACKS = 5
+# The types of the fourth pass keep fewer tracks and ticks (the fixture would grow by megabytes).
+LATE = set(NEW)
 TRACK_TICKS = 40
 
 
@@ -107,11 +124,12 @@ def reduce_grid(trace, scenario, out):
         name, shape = label_of(command)
         if KEEP is not None and name.split("{")[0].replace("minecraft:", "") not in KEEP:
             continue
+        small = name.split("{")[0].replace("minecraft:", "") in LATE
         label = f"{scenario['name']}|{name}|{shape}"
         tracks = []
-        for e in mine[:TRACKS]:
+        for e in mine[: 3 if small else TRACKS]:
             rows = []
-            for tick, p in e["track"][:TRACK_TICKS]:
+            for tick, p in e["track"][: 32 if small else TRACK_TICKS]:
                 rows.append(
                     [
                         p["age"],
@@ -126,6 +144,8 @@ def reduce_grid(trace, scenario, out):
             "command": command,
             "class": main,
             "count": len(mine),
+            # The other classes the command's particles gave birth to (lava leaves smoke).
+            "children": {c: n for c, n in classes.items() if c != main and n >= 20},
             "born": [born(e["full"]) for e in mine],
             "tracks": tracks,
         }
@@ -170,8 +190,29 @@ def births(trace):
     return len(ticks), seen
 
 
+def lava_smoke(path):
+    """Smoke particles born exactly at a lava spark's place in the same tick."""
+    ticks = load(path)
+    lava = set()
+    for t in ticks:
+        for p in t.get("particles", []):
+            if p["class"].endswith("LavaParticle"):
+                lava.add((t["tick"], r(p["x"], 5), r(p["y"], 5), r(p["z"], 5)))
+    seen = set()
+    count = 0
+    for t in ticks:
+        for p in t.get("particles", []):
+            if p["class"].endswith("SmokeParticle") and p["uid"] not in seen:
+                seen.add(p["uid"])
+                if (t["tick"], r(p["x"], 5), r(p["y"], 5), r(p["z"], 5)) in lava:
+                    count += 1
+    return {"smoke_born": count, "ticks": len(ticks)}
+
+
 def reduce_events(src, out):
     """The totem burst, the effect swirl on a player and the splash potion burst."""
+    if (src / "packet_more_c.json").exists():
+        out["lava_smoke"] = lava_smoke(src / "packet_more_c.json")
     if (src / "totem_use.json").exists():
         n, seen = births(src / "totem_use.json")
         mine = [(t, p) for t, p in seen.values() if p["class"].endswith("TotemParticle")]

@@ -922,6 +922,9 @@ pub struct EntitiesV774Client {
     projectiles: Projectiles,
     hanging: Hanging,
     frame_maps: Vec<FrameMap>,
+    /// The maps whose data has arrived: a frame holds a map's picture only for these (without
+    /// data the real client draws the item in a plain frame).
+    known_maps: std::collections::HashSet<i32>,
     quads: Vec<mako_render::v774::MobQuad>,
     armour_quads: Vec<mako_render::v774::MobQuad>,
     part_mats: PartMats,
@@ -983,6 +986,7 @@ impl EntitiesV774Client {
         self.motions.clear();
         self.projectiles.clear();
         self.hanging.clear();
+        self.known_maps.clear();
     }
 
     /// Flies the projectiles on the client between server updates, `dt`
@@ -1227,6 +1231,11 @@ impl EntitiesV774Client {
     }
 
     /// The maps in item frames the last `fill` met.
+    /// Notes that the data of map `id` has arrived.
+    pub fn note_map(&mut self, id: i32) {
+        self.known_maps.insert(id);
+    }
+
     pub fn drain_frame_maps(&mut self) -> std::vec::Drain<'_, FrameMap> {
         self.frame_maps.drain(..)
     }
@@ -1345,7 +1354,8 @@ impl EntitiesV774Client {
                             .filter(|stack| {
                                 world.item_name(stack.item_id) == Some("minecraft:filled_map")
                             })
-                            .and_then(hanging::map_id_of);
+                            .and_then(hanging::map_id_of)
+                            .filter(|id| self.known_maps.contains(id));
                         let matrix = self.hanging.draw_frame(
                             entity,
                             kind == Kind::GlowItemFrame,
