@@ -795,6 +795,19 @@ public final class Oracle {
 			if (!event.commands.isEmpty()) {
 				runCommands(mc, event.commands);
 			}
+			if (event.serverSwing != null) {
+				Scenario.Swing spec = event.serverSwing;
+				server.execute(() -> {
+					net.minecraft.world.InteractionHand hand = "off".equals(spec.hand)
+							? net.minecraft.world.InteractionHand.OFF_HAND : net.minecraft.world.InteractionHand.MAIN_HAND;
+					for (Entity entity : entities(server.overworld())) {
+						if (entity instanceof LivingEntity living && !(entity instanceof net.minecraft.world.entity.player.Player)
+								&& (spec.tag == null || entity.getTags().contains(spec.tag))) {
+							living.swing(hand, true);
+						}
+					}
+				});
+			}
 			if (event.velocity != null) {
 				double[] v = event.velocity;
 				mc.player.setDeltaMovement(v[0], v[1], v[2]);
@@ -1870,6 +1883,9 @@ public final class Oracle {
 			}
 			s.put("others", others);
 		}
+		if (scenario.entityState) {
+			s.put("entity_state", entityStates(Minecraft.getInstance(), p));
+		}
 		if (scenario.remoteMotion) {
 			Minecraft client = Minecraft.getInstance();
 			List<Map<String, Object>> remote = new ArrayList<>();
@@ -1907,6 +1923,99 @@ public final class Oracle {
 			s.put("health", p.getHealth());
 		}
 		return s;
+	}
+
+	private static final EquipmentSlot[] STATE_SLOTS = {EquipmentSlot.MAINHAND, EquipmentSlot.OFFHAND,
+			EquipmentSlot.FEET, EquipmentSlot.LEGS, EquipmentSlot.CHEST, EquipmentSlot.HEAD};
+
+	/** What the client holds for each other entity near the player, in entity id order. */
+	private List<Map<String, Object>> entityStates(Minecraft mc, LocalPlayer p) {
+		List<Entity> found = new ArrayList<>(mc.level.getEntities((Entity) null, p.getBoundingBox().inflate(48.0),
+				other -> other != p));
+		found.sort(java.util.Comparator.comparingInt(Entity::getId));
+		List<Map<String, Object>> out = new ArrayList<>();
+		for (Entity e : found) {
+			Map<String, Object> m = new LinkedHashMap<>();
+			m.put("id", e.getId());
+			m.put("type", BuiltInRegistries.ENTITY_TYPE.getKey(e.getType()).toString());
+			m.put("pose", e.getPose().name());
+			m.put("meta", entityData(mc, e));
+			Map<String, Object> t = new LinkedHashMap<>();
+			t.put("on_fire", e.isOnFire());
+			t.put("crouching", e.isCrouching());
+			t.put("sprinting", e.isSprinting());
+			t.put("swimming", e.isSwimming());
+			t.put("invisible", e.isInvisible());
+			t.put("glowing", e.isCurrentlyGlowing());
+			Component name = e.getCustomName();
+			t.put("custom_name", name == null ? null : name.getString());
+			t.put("name_visible", e.isCustomNameVisible());
+			t.put("silent", e.isSilent());
+			t.put("no_gravity", e.isNoGravity());
+			t.put("air", e.getAirSupply());
+			t.put("frozen", e.getTicksFrozen());
+			if (e instanceof net.minecraft.world.entity.decoration.ArmorStand stand) {
+				t.put("small", stand.isSmall());
+				t.put("marker", stand.isMarker());
+			}
+			if (e instanceof net.minecraft.world.entity.decoration.ItemFrame frame) {
+				ItemStack shown = frame.getItem();
+				t.put("frame_item", shown.isEmpty() ? null : itemId(shown.getItem()) + "*" + shown.getCount());
+				t.put("frame_rotation", frame.getRotation());
+			}
+			if (e instanceof LivingEntity living) {
+				t.put("health", floatBits(living.getHealth()));
+				t.put("baby", living.isBaby());
+				Map<String, Object> worn = new LinkedHashMap<>();
+				for (EquipmentSlot slot : STATE_SLOTS) {
+					ItemStack stack = living.getItemBySlot(slot);
+					worn.put(slot.getName(), stack.isEmpty() ? null : itemId(stack.getItem()) + "*" + stack.getCount());
+				}
+				t.put("equipment", worn);
+				Map<String, Object> swing = new LinkedHashMap<>();
+				swing.put("swinging", living.swinging);
+				swing.put("swing_time", living.swingTime);
+				swing.put("arm", living.swingingArm == null ? null : living.swingingArm.name());
+				swing.put("anim", floatBits(living.attackAnim));
+				swing.put("anim_o", floatBits(living.oAttackAnim));
+				t.put("swing", swing);
+				Map<String, Object> hurt = new LinkedHashMap<>();
+				hurt.put("time", living.hurtTime);
+				hurt.put("duration", living.hurtDuration);
+				hurt.put("death_time", living.deathTime);
+				t.put("hurt", hurt);
+			}
+			m.put("typed", t);
+			out.add(m);
+		}
+		return out;
+	}
+
+	/** Every entity data entry the client holds, as the wire bytes of its own writer, with whether it is still the default. */
+	private static List<Map<String, Object>> entityData(Minecraft mc, Entity e) {
+		List<Map<String, Object>> out = new ArrayList<>();
+		java.util.Set<Integer> changed = new java.util.HashSet<>();
+		List<net.minecraft.network.syncher.SynchedEntityData.DataValue<?>> nonDefault = e.getEntityData().getNonDefaultValues();
+		if (nonDefault != null) {
+			for (net.minecraft.network.syncher.SynchedEntityData.DataValue<?> v : nonDefault) {
+				changed.add(v.id());
+			}
+		}
+		List<net.minecraft.network.syncher.SynchedEntityData.DataValue<?>> all = e.getEntityData().packAll();
+		if (all == null) {
+			return out;
+		}
+		for (net.minecraft.network.syncher.SynchedEntityData.DataValue<?> v : all) {
+			RegistryFriendlyByteBuf buf = new RegistryFriendlyByteBuf(Unpooled.buffer(), mc.level.registryAccess());
+			v.write(buf);
+			Map<String, Object> item = new LinkedHashMap<>();
+			item.put("index", v.id());
+			item.put("wire", hex(buf));
+			item.put("default", !changed.contains(v.id()));
+			out.add(item);
+		}
+		out.sort(java.util.Comparator.comparingInt(a -> (Integer) a.get("index")));
+		return out;
 	}
 
 	/** The first-person hand: heights of both hands, the drawn items and the lagging view angles. */

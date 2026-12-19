@@ -2,6 +2,14 @@ package eu.makoclient.oracle.mixin;
 
 import eu.makoclient.oracle.Oracle;
 import net.minecraft.client.multiplayer.ClientPacketListener;
+import net.minecraft.network.protocol.game.ClientboundAddEntityPacket;
+import net.minecraft.network.protocol.game.ClientboundAnimatePacket;
+import net.minecraft.network.protocol.game.ClientboundDamageEventPacket;
+import net.minecraft.network.protocol.game.ClientboundEntityEventPacket;
+import net.minecraft.network.protocol.game.ClientboundHurtAnimationPacket;
+import net.minecraft.network.protocol.game.ClientboundRemoveEntitiesPacket;
+import net.minecraft.network.protocol.game.ClientboundSetEntityDataPacket;
+import net.minecraft.network.protocol.game.ClientboundSetEquipmentPacket;
 import net.minecraft.network.protocol.game.ClientboundContainerClosePacket;
 import net.minecraft.network.protocol.game.ClientboundContainerSetContentPacket;
 import net.minecraft.network.protocol.game.ClientboundContainerSetDataPacket;
@@ -108,5 +116,44 @@ public abstract class ClientPacketListenerMixin {
 	@Inject(method = "handleEntityPositionSync", at = @At("HEAD"), require = 0)
 	private void makoOracleEntityPositionSync(ClientboundEntityPositionSyncPacket packet, CallbackInfo ci) {
 		Oracle.get().receivedEntity("entity_position_sync", packet);
+	}
+	@Inject(method = "handleAddEntity", at = @At("HEAD"), require = 0)
+	private void makoOracleEntityAddEntity(ClientboundAddEntityPacket packet, CallbackInfo ci) {
+		Oracle.get().receivedEntity("add_entity", packet);
+	}
+
+	@Inject(method = "handleSetEntityData", at = @At("HEAD"), require = 0)
+	private void makoOracleEntitySetEntityData(ClientboundSetEntityDataPacket packet, CallbackInfo ci) {
+		Oracle.get().receivedEntity("set_entity_data", packet);
+	}
+
+	@Inject(method = "handleAnimate", at = @At("HEAD"), require = 0)
+	private void makoOracleEntityAnimate(ClientboundAnimatePacket packet, CallbackInfo ci) {
+		Oracle.get().receivedEntity("animate", packet);
+	}
+
+	@Inject(method = "handleHurtAnimation", at = @At("HEAD"), require = 0)
+	private void makoOracleEntityHurtAnimation(ClientboundHurtAnimationPacket packet, CallbackInfo ci) {
+		Oracle.get().receivedEntity("hurt_animation", packet);
+	}
+
+	@Inject(method = "handleDamageEvent", at = @At("HEAD"), require = 0)
+	private void makoOracleEntityDamageEvent(ClientboundDamageEventPacket packet, CallbackInfo ci) {
+		Oracle.get().receivedEntity("damage_event", packet);
+	}
+
+	@Inject(method = "handleSetEquipment", at = @At("HEAD"), require = 0)
+	private void makoOracleEntitySetEquipment(ClientboundSetEquipmentPacket packet, CallbackInfo ci) {
+		Oracle.get().receivedEntity("set_equipment", packet);
+	}
+
+	@Inject(method = "handleEntityEvent", at = @At("HEAD"), require = 0)
+	private void makoOracleEntityEntityEvent(ClientboundEntityEventPacket packet, CallbackInfo ci) {
+		Oracle.get().receivedEntity("entity_event", packet);
+	}
+
+	@Inject(method = "handleRemoveEntities", at = @At("HEAD"), require = 0)
+	private void makoOracleEntityRemoveEntities(ClientboundRemoveEntitiesPacket packet, CallbackInfo ci) {
+		Oracle.get().receivedEntity("remove_entities", packet);
 	}
 }

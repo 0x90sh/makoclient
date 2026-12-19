@@ -1,0 +1,87 @@
+{
+ "name": "hurt",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "entity_state": true,
+ "blocks": [
+  {
+   "from": [
+    -12,
+    3,
+    -6
+   ],
+   "to": [
+    12,
+    3,
+    14
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "time set midnight",
+    "summon minecraft:zombie -4 4 5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],Tags:[\"z\"],equipment:{head:{id:\"minecraft:iron_helmet\",count:1}}}",
+    "summon minecraft:skeleton -1.5 4 5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],Tags:[\"s\"]}",
+    "summon minecraft:mannequin 1.5 4 5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],hide_description:1b,Tags:[\"m\"]}",
+    "summon minecraft:villager 4 4 5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],Tags:[\"v\"]}"
+   ]
+  },
+  {
+   "tick": 5,
+   "commands": [
+    "damage @e[tag=z,limit=1] 1 minecraft:generic",
+    "damage @e[tag=m,limit=1] 2 minecraft:generic"
+   ]
+  },
+  {
+   "tick": 8,
+   "commands": [
+    "damage @e[tag=z,limit=1] 1 minecraft:generic"
+   ]
+  },
+  {
+   "tick": 25,
+   "commands": [
+    "damage @e[tag=s,limit=1] 3 minecraft:generic",
+    "damage @e[tag=v,limit=1] 1 minecraft:generic"
+   ]
+  },
+  {
+   "tick": 28,
+   "commands": [
+    "damage @e[tag=z,limit=1] 4 minecraft:generic"
+   ]
+  },
+  {
+   "tick": 45,
+   "commands": [
+    "damage @e[tag=m,limit=1] 1 minecraft:generic"
+   ]
+  },
+  {
+   "tick": 60,
+   "commands": [
+    "kill @e[tag=v,limit=1]",
+    "damage @e[tag=s,limit=1] 100 minecraft:generic"
+   ]
+  }
+ ],
+ "cleanup": [
+  "tp @e[type=!minecraft:player] 0 -60 0",
+  "time set noon"
+ ],
+ "steps": [
+  {
+   "ticks": 95,
+   "keys": ""
+  }
+ ]
+}
