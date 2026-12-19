@@ -4276,16 +4276,6 @@ impl Game {
     fn debug_snapshot(&self, target: Option<[i32; 3]>) -> v774_debug::Snapshot {
         let position = self.local.position();
         let [bx, by, bz] = position.map(|v| v.floor() as i32);
-        let light = self
-            .world
-            .sky_light(bx, by, bz)
-            .map(|sky| (sky, self.world.block_light(bx, by, bz).unwrap_or(0)));
-        let biome = self
-            .world
-            .biome(bx, by, bz)
-            .and_then(|id| i32::try_from(id).ok())
-            .and_then(|id| self.world.registries.name(v774_debug::BIOME_REGISTRY, id))
-            .map(str::to_owned);
         let target = target.and_then(|[tx, ty, tz]| {
             let state = self.world.block(tx, ty, tz)?;
             Some(v774_debug::Target {
@@ -4295,12 +4285,24 @@ impl Game {
         });
         v774_debug::Snapshot {
             fps: self.debug.frames.fps(),
+            fps_limit: (self.options.max_fps < mako_client_base::game_options::UNLIMITED_FPS)
+                .then_some(self.options.max_fps as u32),
+            vsync: self.options.vsync,
+            clouds: match self.options.clouds {
+                mako_client_base::game_options::Clouds::Off => "off",
+                mako_client_base::game_options::Clouds::Fast => "fast",
+                mako_client_base::game_options::Clouds::Fancy => "fancy",
+            },
+            biome_blend: self.biome_blend,
+            memory: self.debug.frames.memory(),
+            dimension: if self.dimension_name.is_empty() {
+                "minecraft:overworld".to_string()
+            } else {
+                self.dimension_name.clone()
+            },
             position,
             yaw: self.local.yaw(),
             pitch: self.local.pitch(),
-            light,
-            biome,
-            chunks: self.world.len(),
             target,
         }
     }
@@ -4386,6 +4388,9 @@ impl Game {
         if frame.attack != self.shot_attack {
             self.shot_attack = frame.attack;
             self.action(Action::Attack, frame.attack);
+        }
+        if frame.toggle_debug {
+            self.debug.toggle();
         }
         if frame.open_inventory {
             self.open_inventory_screen();

@@ -206,6 +206,8 @@ pub struct Frame {
     pub done: bool,
     /// Press E, as the oracle's `ui.open = "inventory"` does.
     pub open_inventory: bool,
+    /// Press F3.
+    pub toggle_debug: bool,
     /// Left clicks at these GUI positions (the oracle's raw `ui.x`/`ui.y`, made absolute).
     pub clicks: Vec<(f32, f32)>,
     /// Left clicks on the inventory or crafting screen at positions relative to its panel's
@@ -256,6 +258,8 @@ struct Step {
 /// A screen the oracle opens: the player inventory, or a server side window.
 enum Screen {
     Inventory,
+    /// F3, as the oracle's `ui.open = "debug"` presses it.
+    Debug,
     Window {
         kind: i32,
         title: String,
@@ -642,6 +646,8 @@ impl Shots {
                 .unwrap_or_default();
             let screen = if event["ui"]["open"].as_str() == Some("inventory") {
                 Some(Screen::Inventory)
+            } else if event["ui"]["open"].as_str() == Some("debug") {
+                Some(Screen::Debug)
             } else if event["trade"].as_bool() == Some(true) {
                 Some(Screen::Trade)
             } else if let Some(window) = event["open"].as_object() {
@@ -1187,6 +1193,7 @@ impl Shots {
             }
             match screen {
                 Some(Screen::Inventory) => frame.open_inventory = true,
+                Some(Screen::Debug) => frame.toggle_debug = true,
                 Some(screen) => {
                     self.window_opened = true;
                     self.open_window(screen, items, &mut frame.events);
