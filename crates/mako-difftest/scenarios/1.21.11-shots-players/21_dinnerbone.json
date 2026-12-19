@@ -130,10 +130,11 @@
    }
   },
   {
-   "tick": 70,
+   "tick": 80,
    "commands": [
     "tp @a[tag=bot] 0 -60 300 0 0"
    ]
   }
- ]
+ ],
+ "entity_state": true
 }

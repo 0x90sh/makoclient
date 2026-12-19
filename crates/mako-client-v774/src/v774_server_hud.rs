@@ -833,6 +833,7 @@ impl TabList {
         let list = self.cell * self.cols as f32 + (self.cols.max(1) - 1) as f32 * TAB_COLUMN_GAP;
         let left = center - (list / 2.0).floor();
         let [container, full, half_heart] = crate::v774_hud::heart_sprites();
+        let gold = crate::v774_hud::absorbing_heart_sprites();
         for slot in 0..self.cols * self.rows {
             let (col, row) = (slot / self.rows, slot % self.rows);
             let x = left + col as f32 * (self.cell + TAB_COLUMN_GAP);
@@ -873,7 +874,14 @@ impl TabList {
                     };
                 if x2 - x1 > 5.0 {
                     if hearts {
-                        draw_hearts(ui, entry.score, (x1, x2), cy, [container, full, half_heart]);
+                        draw_hearts(
+                            ui,
+                            entry.score,
+                            (x1, x2),
+                            cy,
+                            [container, full, half_heart],
+                            gold,
+                        );
                     } else {
                         draw_spans(
                             ui,
@@ -914,19 +922,40 @@ impl TabList {
     }
 }
 
-fn draw_hearts(ui: &mut Ui, score: i32, (x1, x2): (f32, f32), y: f32, sprites: [[f32; 4]; 3]) {
+/// A hearts score in the tab list: ten red hearts for the first 20 points, gold ones for the rest,
+/// 8 px apart while there are at most ten containers and closer together beyond that (stride
+/// `(width - 4) / max(10, score / 2)`, rounded down; measured on the real 1.21.11 client, scores
+/// 1 to 30). A score of 0 or less draws nothing, and a stride of 3 or less shows the number.
+fn draw_hearts(
+    ui: &mut Ui,
+    score: i32,
+    (x1, x2): (f32, f32),
+    y: f32,
+    sprites: [[f32; 4]; 3],
+    gold: [[f32; 4]; 2],
+) {
+    if score <= 0 {
+        return;
+    }
     let [container, full, half] = sprites;
-    let filled = (score.max(0) as f32 / 2.0).ceil() as i32;
-    let containers = filled.max(10);
+    let containers = ((score + 1) / 2).max(10);
+    let spread = (score / 2).max(10);
     // Whole pixels: the real client's hearts sit 8 px apart in a 90 px column (10 hearts).
-    let step = ((x2 - x1 - 4.0) / containers as f32).floor().min(HEART);
+    let step = ((x2 - x1 - 4.0) / spread as f32).floor().min(HEART);
     if step > 3.0 {
         for index in 0..containers {
             let hx = x1 + index as f32 * step;
             ui.sprite(hx, y, HEART, HEART, container, rgb(WHITE));
-            if index * 2 + 1 < score {
+            // Hearts 11 and up show the points above 20.
+            let (points, full, half) = if index < 10 {
+                (score.min(20), full, half)
+            } else {
+                (score - 20, gold[0], gold[1])
+            };
+            let local = if index < 10 { index } else { index - 10 };
+            if local * 2 + 1 < points {
                 ui.sprite(hx, y, HEART, HEART, full, rgb(WHITE));
-            } else if index * 2 + 1 == score {
+            } else if local * 2 + 1 == points {
                 ui.sprite(hx, y, HEART, HEART, half, rgb(WHITE));
             }
         }
