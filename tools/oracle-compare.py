@@ -475,7 +475,7 @@ if _P3.exists():
         _sin, _cos = math.sin(math.radians(0.0 if _water else 10.0)), math.cos(math.radians(0.0 if _water else 10.0))
         _focal = 240 / math.tan(math.radians(35))
         for _key, (_t, _n, _z, _w, _wd, _ht) in _mobs.items():
-            _y0 = 5.0 if _water else (5.0 if _key.startswith("bat") else 4.0)
+            _y0 = 5.0 if _water else 4.0
             _pts = []
             for _dx in (-_wd / 2, _wd / 2):
                 for _y in (_y0, _y0 + _ht):

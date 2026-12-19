@@ -64,7 +64,7 @@ def main():
         events, steps, tick = [], [{"ticks": 40, "keys": ""}], 40
         for key, (typ, nbt, z, wait, _w, _h) in mobs.items():
             for view, rot in VIEWS:
-                y = 5.0 if group in WATER else (6.0 if key.startswith("bat") else 4)
+                y = 5.0 if group in WATER else 4
                 n = f"NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[{rot}f,0f]" + ("," + nbt if nbt else "")
                 events.append({"tick": tick, "commands": [
                     "tp @e[type=!minecraft:player] 0 -60 0",
