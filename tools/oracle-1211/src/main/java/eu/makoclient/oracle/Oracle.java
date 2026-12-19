@@ -560,8 +560,78 @@ public final class Oracle {
 		}
 	}
 
+	/** The scenario whose light has been written (the light of a scene does not change between its frames). */
+	private String lightWrittenFor;
+
+	/**
+	 * The real client's sky and block light of every chunk column the scenario's blocks and the player touch, for
+	 * the oracle's y 0 to 31, as one hex digit per cell (index (y * 16 + z) * 16 + x), so the Mako side can draw
+	 * with the same light the real client has. Read through the level's public brightness lookup by name.
+	 */
+	private void writeLight(Minecraft mc) {
+		if (scenario.name.equals(lightWrittenFor)) {
+			return;
+		}
+		lightWrittenFor = scenario.name;
+		try {
+			int minX = (int) Math.floor(scenario.start.x);
+			int maxX = minX;
+			int minZ = (int) Math.floor(scenario.start.z);
+			int maxZ = minZ;
+			for (Scenario.Box box : scenario.blocks) {
+				minX = Math.min(minX, Math.min(box.from[0], box.to[0]));
+				maxX = Math.max(maxX, Math.max(box.from[0], box.to[0]));
+				minZ = Math.min(minZ, Math.min(box.from[2], box.to[2]));
+				maxZ = Math.max(maxZ, Math.max(box.from[2], box.to[2]));
+			}
+			Class<?> layerClass = Class.forName("net.minecraft.world.level.LightLayer");
+			Object sky = null;
+			Object block = null;
+			for (Object constant : layerClass.getEnumConstants()) {
+				if (constant.toString().equals("SKY")) {
+					sky = constant;
+				} else if (constant.toString().equals("BLOCK")) {
+					block = constant;
+				}
+			}
+			Method brightness = findMethod(mc.level.getClass(), "getBrightness", layerClass, BlockPos.class);
+			List<Object> chunks = new ArrayList<>();
+			for (int cx = Math.floorDiv(minX, 16); cx <= Math.floorDiv(maxX, 16); cx++) {
+				for (int cz = Math.floorDiv(minZ, 16); cz <= Math.floorDiv(maxZ, 16); cz++) {
+					StringBuilder skyText = new StringBuilder();
+					StringBuilder blockText = new StringBuilder();
+					for (int y = 0; y < 32; y++) {
+						for (int z = 0; z < 16; z++) {
+							for (int x = 0; x < 16; x++) {
+								BlockPos pos = new BlockPos(cx * 16 + x, y, cz * 16 + z);
+								skyText.append(Character.forDigit((Integer) brightness.invoke(mc.level, sky, pos), 16));
+								blockText.append(Character.forDigit((Integer) brightness.invoke(mc.level, block, pos), 16));
+							}
+						}
+					}
+					Map<String, Object> chunk = new LinkedHashMap<>();
+					chunk.put("x", cx);
+					chunk.put("z", cz);
+					chunk.put("sky", skyText.toString());
+					chunk.put("block", blockText.toString());
+					chunks.add(chunk);
+				}
+			}
+			Map<String, Object> out = new LinkedHashMap<>();
+			out.put("chunks", chunks);
+			File file = new File(new File(outDir, "screenshots"), scenario.name + ".light.json");
+			file.getParentFile().mkdirs();
+			try (Writer writer = Files.newBufferedWriter(file.toPath(), StandardCharsets.UTF_8)) {
+				gson.toJson(out, writer);
+			}
+		} catch (ReflectiveOperationException | IOException | RuntimeException e) {
+			log("no light dump: " + e);
+		}
+	}
+
 	/** The numbers the HUD draws, next to the picture, so the Mako side can show the same values. */
 	private void writeShotState(Minecraft mc, String name) {
+		writeLight(mc);
 		LocalPlayer p = mc.player;
 		Map<String, Object> state = new LinkedHashMap<>();
 		state.put("name", p.getName().getString());
