@@ -129,7 +129,12 @@ impl GridFill<'_> {
         if self.shapeless {
             index
         } else {
-            (index / self.width) * grid_width + index % self.width
+            // A recipe smaller than the grid sits in the middle, rounded towards the
+            // top left (real server: a 1 wide recipe in the middle column, a 3x1 in the
+            // middle row, a 2 wide one at the left; oracle scenarios b02 and p02).
+            let row = (grid_width - self.height) / 2 + index / self.width;
+            let col = (grid_width - self.width) / 2 + index % self.width;
+            row * grid_width + col
         }
     }
 }

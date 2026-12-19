@@ -1102,9 +1102,9 @@ impl Game {
                 items: &self.assets.items,
                 language: self.chat.lang(),
             };
-            let pressed = self
-                .recipe_book
-                .press(logical, size, screen, container_id, self.shift, &ctx);
+            let pressed =
+                self.recipe_book
+                    .press(logical, size, screen, container_id, self.shift, &ctx);
             self.send_book_packets();
             if pressed == Press::Handled {
                 return;

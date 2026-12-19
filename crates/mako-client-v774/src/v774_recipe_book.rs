@@ -487,7 +487,6 @@ impl RecipeBookUi {
         self.view.len().div_ceil(PAGE_SIZE).max(1)
     }
 
-
     fn count_items(&mut self, inventory: &InventoryState) {
         self.counts.clear();
         let table = inventory
@@ -579,9 +578,9 @@ impl RecipeBookUi {
                 continue;
             };
             for &collection in list {
-                let shown = self.selected(collection).any(|at| {
-                    query.is_empty() || self.names[at as usize].contains(&query)
-                });
+                let shown = self
+                    .selected(collection)
+                    .any(|at| query.is_empty() || self.names[at as usize].contains(&query));
                 if shown {
                     view.push(collection);
                 }
@@ -605,8 +604,8 @@ impl RecipeBookUi {
             for position in 0..self.collections[collection as usize].recipes.len() {
                 let at = self.collections[collection as usize].recipes[position];
                 let entry = &self.entries[at as usize];
-                let shown = entry.fit.fits(self.grid)
-                    && (!self.filtering || self.craftable[at as usize]);
+                let shown =
+                    entry.fit.fits(self.grid) && (!self.filtering || self.craftable[at as usize]);
                 if shown && entry.highlight {
                     self.outbox.push(BookPacket::Seen(SeenRecipe {
                         display_id: entry.display_id,
@@ -652,12 +651,7 @@ impl RecipeBookUi {
 
     /// Updates what the next draw shows: which recipes the player can craft
     /// right now, the page, and the icons.
-    pub fn prepare(
-        &mut self,
-        screen: Screen,
-        ctx: &Ctx,
-        resolve: IconResolver,
-    ) {
+    pub fn prepare(&mut self, screen: Screen, ctx: &Ctx, resolve: IconResolver) {
         if !self.open {
             return;
         }
@@ -675,8 +669,7 @@ impl RecipeBookUi {
                 Some(collection) => match self.current(collection) {
                     Some(at) => {
                         let entry = &self.entries[at as usize];
-                        let craftable = self
-                            .collections[collection as usize]
+                        let craftable = self.collections[collection as usize]
                             .recipes
                             .iter()
                             .any(|&other| self.suitable(other) && self.craftable[other as usize]);
@@ -794,11 +787,12 @@ impl RecipeBookUi {
     }
 
     fn send_settings(&mut self) {
-        self.outbox.push(BookPacket::Settings(ChangeRecipeBookSettings {
-            book: BOOK_CRAFTING,
-            open: self.open,
-            filtering: self.filtering,
-        }));
+        self.outbox
+            .push(BookPacket::Settings(ChangeRecipeBookSettings {
+                book: BOOK_CRAFTING,
+                open: self.open,
+                filtering: self.filtering,
+            }));
     }
 
     /// A left click at `point` on a screen of `size`. The packets it causes
@@ -1216,7 +1210,10 @@ mod tests {
     }
 
     fn sized(width: i32, height: i32, entry: RecipeBookEntry) -> RecipeBookEntry {
-        let RecipeDisplay::Shaped { result, station, .. } = entry.display.clone() else {
+        let RecipeDisplay::Shaped {
+            result, station, ..
+        } = entry.display.clone()
+        else {
             return entry;
         };
         RecipeBookEntry {
@@ -1370,7 +1367,10 @@ mod tests {
         prepare(&mut book, &InventoryState::default());
         assert_eq!(visible(&book), vec![5, 10, 20], "a group is per category");
         assert_eq!(book.collections[1].recipes.len(), 2);
-        assert_eq!(book.entries[book.collections[1].recipes[1] as usize].display_id, 30);
+        assert_eq!(
+            book.entries[book.collections[1].recipes[1] as usize].display_id,
+            30
+        );
     }
 
     #[test]
@@ -1608,7 +1608,8 @@ mod tests {
         let inventory = with_items(&[(36, stack(5, 1))]);
         let toggle = (CLOSED_PANEL.0 + bx + 2.0, CLOSED_PANEL.1 + by + 2.0);
         assert_eq!(book.layout(SIZE.0), 640.0);
-        let (pressed, packets) = press_at(&mut book, toggle, Screen::Inventory, 0, false, &inventory);
+        let (pressed, packets) =
+            press_at(&mut book, toggle, Screen::Inventory, 0, false, &inventory);
         assert_eq!(pressed, Press::Handled);
         assert_eq!(
             packets,

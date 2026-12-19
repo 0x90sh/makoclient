@@ -107,10 +107,12 @@ fn real_packets(tick: &Value) -> Result<Vec<BookPacket>> {
         let wire = p["wire"].as_str();
         match p["type"].as_str().ok_or("type")? {
             "recipe_seen" => out.push(BookPacket::Seen(decode::<SeenRecipe>(wire.ok_or("wire")?)?)),
-            "recipe_settings" => out.push(BookPacket::Settings(decode::<ChangeRecipeBookSettings>(
+            "recipe_settings" => out.push(BookPacket::Settings(
+                decode::<ChangeRecipeBookSettings>(wire.ok_or("wire")?)?,
+            )),
+            "place_recipe" => out.push(BookPacket::Place(decode::<PlaceRecipe>(
                 wire.ok_or("wire")?,
             )?)),
-            "place_recipe" => out.push(BookPacket::Place(decode::<PlaceRecipe>(wire.ok_or("wire")?)?)),
             _ => {}
         }
     }
@@ -131,11 +133,19 @@ fn replay_book(name: &str) -> Result<Outcome> {
     let language = HashMap::new();
     let events = scenario["events"].as_array().ok_or("events")?;
     let table = events.iter().any(|e| e["open"]["kind"] == "crafting");
-    let screen = if table { Screen::Table } else { Screen::Inventory };
+    let screen = if table {
+        Screen::Table
+    } else {
+        Screen::Inventory
+    };
     let mut book = RecipeBookUi::new();
     let mut inventory = InventoryState::default();
     let mut container = 0;
-    let mut outcome = Outcome { ticks: 0, packets: 0, ghosts: 0 };
+    let mut outcome = Outcome {
+        ticks: 0,
+        packets: 0,
+        ghosts: 0,
+    };
     let mut previous_slots: Option<Vec<Slot>> = None;
     for tick in trace["ticks"].as_array().ok_or("ticks")?.iter().skip(1) {
         let number = tick["tick"].as_i64().ok_or("tick")?;
@@ -187,12 +197,22 @@ fn replay_book(name: &str) -> Result<Outcome> {
                 origin.0 + ui["x"].as_f64().ok_or("x")? as f32,
                 origin.1 + ui["y"].as_f64().ok_or("y")? as f32,
             );
-            let ctx = Ctx { inventory: &inventory, lookups: &lookups, items: &items, language: &language };
+            let ctx = Ctx {
+                inventory: &inventory,
+                lookups: &lookups,
+                items: &items,
+                language: &language,
+            };
             book.press(point, GUI, screen, container, ui["shift"] == true, &ctx);
             ours.extend(book.drain());
         }
         if book.typing() || tick["ui"].is_object() {
-            let ctx = Ctx { inventory: &inventory, lookups: &lookups, items: &items, language: &language };
+            let ctx = Ctx {
+                inventory: &inventory,
+                lookups: &lookups,
+                items: &items,
+                language: &language,
+            };
             book.advance(1.0);
             book.prepare(screen, &ctx, &mut |_| None);
             ours.extend(book.drain());
