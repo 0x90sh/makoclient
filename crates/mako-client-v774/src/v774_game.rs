@@ -3373,6 +3373,23 @@ impl Game {
         if let Some(menu) = frame.menu {
             self.open_shot_menu(&menu);
         }
+        if let Some((x, y)) = frame.cursor {
+            let scale = f32::from(crate::v774_shots::GUI_SCALE);
+            self.cursor = (x * scale, y * scale);
+        }
+        for (code, text) in frame.keys {
+            if self.server_screens.is_open() {
+                let out = self.server_screens.key(
+                    code,
+                    text.as_deref(),
+                    false,
+                    false,
+                    self.chat.lang(),
+                    Instant::now(),
+                );
+                self.screens_outcome(out);
+            }
+        }
         if self.inventory_open && (frame.open_inventory || !frame.clicks.is_empty()) {
             // Like the real client, the mouse starts in the middle of the window.
             let (width, height) = crate::v774_shots::WINDOW;

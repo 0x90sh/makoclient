@@ -1,0 +1,56 @@
+{
+ "name": "advancements_tabs",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "advancement revoke @a everything"
+   ]
+  },
+  {
+   "tick": 2,
+   "commands": [
+    "advancement grant @a only minecraft:story/root",
+    "advancement grant @a only minecraft:nether/root",
+    "advancement grant @a only minecraft:end/root",
+    "advancement grant @a only minecraft:adventure/root",
+    "advancement grant @a only minecraft:husbandry/root"
+   ]
+  },
+  {
+   "tick": 14,
+   "ui": {
+    "open": "advancements"
+   }
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 50,
+   "keys": "",
+   "screenshot": "adv"
+  }
+ ]
+}
