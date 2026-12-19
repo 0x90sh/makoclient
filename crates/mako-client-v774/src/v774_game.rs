@@ -4617,8 +4617,11 @@ impl Game {
         );
         self.server_hud.tab_held = frame.tab;
         if entities::SHOT_TICK_CLOCK.load(std::sync::atomic::Ordering::Relaxed) {
+            // A frame that waits for its shot carries tick 0: it says nothing about the clock.
             let behind = frame.tick.saturating_sub(self.shot_last_tick);
-            self.shot_last_tick = frame.tick;
+            if frame.tick != 0 {
+                self.shot_last_tick = frame.tick;
+            }
             let pending = f32::from_bits(
                 entities::SHOT_TICK_SECONDS.load(std::sync::atomic::Ordering::Relaxed),
             );
