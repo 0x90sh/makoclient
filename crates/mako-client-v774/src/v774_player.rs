@@ -2382,17 +2382,9 @@ impl LocalPlayer {
         out: &mut Vec<Outgoing>,
     ) {
         if self.loading {
-            // The player keeps simulating (its speed dies away, so it stands where the server
-            // expects it when the screen closes), but nothing of it is sent but Client Tick End,
-            // and what the server was last told stays as it was: the first packet after the
-            // screen closes follows from that.
-            let sent = self.player.sent.clone();
-            let sent_sprinting = self.sent_sprinting;
-            let kept = out.len();
-            self.play_tick(input, world, moving, out);
-            out.truncate(kept);
-            self.player.sent = sent;
-            self.sent_sprinting = sent_sprinting;
+            // The real client does not move the player while the screen is up: its motion and
+            // ground flag stay as the Respawn left them (`1.21.11-dimension` traces, motion 0.0
+            // and off the ground until the tick the screen closes).
             out.push(Outgoing::TickEnd(ClientTickEnd));
             return;
         }
