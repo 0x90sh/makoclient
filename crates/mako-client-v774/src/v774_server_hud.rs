@@ -1498,6 +1498,7 @@ impl NameTags {
         let board = &world.ui.scoreboard;
         let style = LabelStyle {
             scale: scene.style.scale * TAG_SCALE,
+            modern_box: true,
             ..scene.style
         };
         let mut shown = 0usize;

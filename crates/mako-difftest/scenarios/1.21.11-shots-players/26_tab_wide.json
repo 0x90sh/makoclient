@@ -78,7 +78,7 @@
    }
   },
   {
-   "tick": 240,
+   "tick": 440,
    "commands": [
     "tellraw @a {\"text\":\"This is a very long chat line that runs past the width of the chat box so it has to wrap onto the next line and then the next one as well, and then some more words follow\",\"color\":\"yellow\"}",
     "tellraw @a {\"text\":\"Second line\",\"color\":\"aqua\"}",
@@ -91,7 +91,7 @@
  ],
  "steps": [
   {
-   "ticks": 250,
+   "ticks": 450,
    "keys": "",
    "screenshot": "a"
   },

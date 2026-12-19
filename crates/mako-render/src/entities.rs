@@ -1468,9 +1468,18 @@ impl EntityMesh {
             Layer::SeeThrough
         };
         if style.background {
+            let (x0, x1, y1) = if style.modern_box {
+                (
+                    -(width + badge_width) / 2.0 - 1.0,
+                    (width + badge_width) / 2.0,
+                    9.0,
+                )
+            } else {
+                (-half - 1.0, half + 1.0, 8.0)
+            };
             self.quad(
                 background,
-                rect(-half - 1.0, -1.0, half + 1.0, 8.0),
+                rect(x0, -1.0, x1, y1),
                 [[0.0; 2]; 4],
                 LABEL_BACKGROUND,
                 [0.0, 0.0],
@@ -1799,6 +1808,9 @@ pub struct LabelStyle {
     pub background: bool,
     pub shadow: bool,
     pub scale: f32,
+    /// The 1.21.11 box: one unit of padding either side of the exact text width and one unit
+    /// more below (measured on the real client), where 1.8.9 pads the halved width.
+    pub modern_box: bool,
 }
 
 impl Default for LabelStyle {
@@ -1807,6 +1819,7 @@ impl Default for LabelStyle {
             background: true,
             shadow: false,
             scale: 1.0,
+            modern_box: false,
         }
     }
 }
