@@ -2625,7 +2625,7 @@ impl Shots {
                     z: at[2],
                 };
                 // Fire at the player's feet sets the player alight: the server sends the burning flag.
-                if state.contains("fire") && at == [0, 4, 0] {
+                if (state.contains("fire") || state.contains("lava")) && at == [0, 4, 0] {
                     out.push(PlayEvent::SetEntityData(meta_cb::SetEntityData {
                         entity_id,
                         entries: vec![EntityDataEntry {
@@ -2882,6 +2882,34 @@ impl Shots {
                             )))),
                         });
                     }
+                }
+                // profile:{texture:"..",model:"slim",cape:"..",elytra:".."} of a mannequin.
+                if mannequin && let Some(at) = line.find("profile:{") {
+                    let body = line[at + 9..].split('}').next().unwrap_or("");
+                    let field = |key: &str| {
+                        body.find(&format!("{key}:\""))
+                            .map(|k| body[k + key.len() + 2..].split('"').next().unwrap_or(""))
+                            .map(str::to_string)
+                    };
+                    let patch = mako_protocol::v774::slot::PlayerSkinPatch {
+                        body: field("texture"),
+                        cape: field("cape"),
+                        elytra: field("elytra"),
+                        model: field("model").map(|m| i32::from(m == "slim")),
+                    };
+                    meta.push(EntityDataEntry {
+                        index: 17,
+                        value: EntityDataValue::ResolvableProfile(Box::new(
+                            mako_protocol::v774::slot::ResolvableProfile {
+                                profile: mako_protocol::v774::slot::ProfileKind::Partial {
+                                    name: None,
+                                    uuid: None,
+                                    properties: Vec::new(),
+                                },
+                                skin_patch: patch,
+                            },
+                        )),
+                    });
                 }
                 if raw_type == "minecraft:item"
                     && let Some(at) = line.find("Item:{id:\"")

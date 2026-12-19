@@ -23,6 +23,12 @@ pub enum Baby {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum PartAnim {
     Static,
+    /// A cape (bit 0 of `MobPose::accessories`) or a wing of an elytra (bit 1): not drawn unless
+    /// the bit is set.
+    Accessory {
+        bit: u8,
+        side: f32,
+    },
     Look,
     Limb {
         phase: f32,
@@ -631,13 +637,66 @@ const PLAYER_LEG_L: [Cube; 2] = [
     c([0.0, 48.0], [-2.0, 0.0, -2.0], [4.0, 12.0, 4.0]).grow(0.25),
 ];
 
-static PLAYER_PARTS: [MobPart; 6] = [
+static PLAYER_PARTS: [MobPart; 9] = [
     part("head", &PLAYER_HEAD, [0.0, 0.0, 0.0]).look(),
     part("body", &PLAYER_BODY, [0.0, 0.0, 0.0]),
     part("right_arm", &PLAYER_ARM_R, [-5.0, 2.0, 0.0]).arm(PI),
     part("left_arm", &PLAYER_ARM_L, [5.0, 2.0, 0.0]).arm(0.0),
     part("right_leg", &PLAYER_LEG_R, [-1.9, 12.0, 0.0]).limb(0.0, LEG_SWING),
     part("left_leg", &PLAYER_LEG_L, [1.9, 12.0, 0.0]).limb(PI, LEG_SWING),
+    part("cloak", &CAPE_CUBE, [0.0, 0.0, 2.0])
+        .of(1)
+        .rot(0.0, PI, 0.0)
+        .anim(PartAnim::Accessory { bit: 0, side: 0.0 }),
+    part("left_wing", &WING_L, [5.0, 0.0, 2.0])
+        .of(1)
+        .anim(PartAnim::Accessory { bit: 1, side: 1.0 }),
+    part("right_wing", &WING_R, [-5.0, 0.0, 2.0])
+        .of(1)
+        .anim(PartAnim::Accessory { bit: 1, side: -1.0 }),
+];
+
+// Cape and elytra (a 64x32 texture each, addressed in its own texels): hung on the body, drawn
+// only when `MobPose::accessories` asks for them. Rest angles are fitted to real frames.
+const CAPE_REST: f32 = 0.1;
+const WING_REST_X: f32 = 0.2618;
+const WING_REST_Z: f32 = 0.2618;
+const CAPE_CUBE: [Cube; 1] = [c([0.0, 0.0], [-5.0, 0.0, -1.0], [10.0, 16.0, 1.0])];
+const WING_L: [Cube; 1] = [c([22.0, 0.0], [-10.0, 0.0, 0.0], [10.0, 20.0, 2.0])
+    .grow(1.0)
+    .flip()];
+const WING_R: [Cube; 1] = [c([22.0, 0.0], [0.0, 0.0, 0.0], [10.0, 20.0, 2.0]).grow(1.0)];
+
+/// The elytra's own texture cell holds the picture only; the wings are parts of the players.
+static ELYTRA_PARTS: [MobPart; 0] = [];
+
+// The slim player: arms three pixels wide, same texture cells as the wide model.
+const PLAYER_SLIM_ARM_R: [Cube; 2] = [
+    c([40.0, 16.0], [-2.0, -2.0, -2.0], [3.0, 12.0, 4.0]),
+    c([40.0, 32.0], [-2.0, -2.0, -2.0], [3.0, 12.0, 4.0]).grow(0.25),
+];
+const PLAYER_SLIM_ARM_L: [Cube; 2] = [
+    c([32.0, 48.0], [-1.0, -2.0, -2.0], [3.0, 12.0, 4.0]),
+    c([48.0, 48.0], [-1.0, -2.0, -2.0], [3.0, 12.0, 4.0]).grow(0.25),
+];
+
+static PLAYER_SLIM_PARTS: [MobPart; 9] = [
+    part("head", &PLAYER_HEAD, [0.0, 0.0, 0.0]).look(),
+    part("body", &PLAYER_BODY, [0.0, 0.0, 0.0]),
+    part("right_arm", &PLAYER_SLIM_ARM_R, [-5.0, 2.0, 0.0]).arm(PI),
+    part("left_arm", &PLAYER_SLIM_ARM_L, [5.0, 2.0, 0.0]).arm(0.0),
+    part("right_leg", &PLAYER_LEG_R, [-1.9, 12.0, 0.0]).limb(0.0, LEG_SWING),
+    part("left_leg", &PLAYER_LEG_L, [1.9, 12.0, 0.0]).limb(PI, LEG_SWING),
+    part("cloak", &CAPE_CUBE, [0.0, 0.0, 2.0])
+        .of(1)
+        .rot(0.0, PI, 0.0)
+        .anim(PartAnim::Accessory { bit: 0, side: 0.0 }),
+    part("left_wing", &WING_L, [5.0, 0.0, 2.0])
+        .of(1)
+        .anim(PartAnim::Accessory { bit: 1, side: 1.0 }),
+    part("right_wing", &WING_R, [-5.0, 0.0, 2.0])
+        .of(1)
+        .anim(PartAnim::Accessory { bit: 1, side: -1.0 }),
 ];
 
 const SLIME_CUBE: [Cube; 1] = [c([0.0, 16.0], [-3.0, 17.0, -3.0], [6.0, 6.0, 6.0])];
@@ -687,7 +746,7 @@ pub const DEFAULT_STAND_POSES: [[f32; 3]; 6] = [
     [1.0, 0.0, 1.0],
 ];
 
-pub const MOB_MODELS: [MobModel; 49] = [
+pub const MOB_MODELS: [MobModel; 51] = [
     model(
         "minecraft:zombie",
         "assets/minecraft/textures/entity/zombie/zombie.png",
@@ -858,6 +917,20 @@ pub const MOB_MODELS: [MobModel; 49] = [
         [64, 64],
         0.9375,
         &PLAYER_PARTS,
+    ),
+    model(
+        "minecraft:elytra",
+        "assets/minecraft/textures/entity/equipment/wings/elytra.png",
+        [64, 32],
+        1.0,
+        &ELYTRA_PARTS,
+    ),
+    model(
+        "minecraft:player_slim",
+        "assets/minecraft/textures/entity/player/slim/alex.png",
+        [64, 64],
+        0.9375,
+        &PLAYER_SLIM_PARTS,
     ),
     model(
         "minecraft:zombified_piglin",
@@ -1218,6 +1291,8 @@ pub struct MobPose {
     /// An entity named Dinnerbone or Grumm is drawn upside down: this is its box height plus
     /// 0.1 (the body is turned half way round about the Z axis, then lifted by it). 0 is upright.
     pub upside_down: f32,
+    /// Bit 0: a cape hangs on the back; bit 1: an elytra is worn (folded wings).
+    pub accessories: u8,
 }
 
 impl Default for MobPose {
@@ -1245,6 +1320,7 @@ impl Default for MobPose {
             show_base_plate: true,
             stand_poses: None,
             upside_down: 0.0,
+            accessories: 0,
         }
     }
 }
@@ -1422,6 +1498,14 @@ fn animate(joints: &mut [Joint], parts: &[MobPart], pose: &MobPose) {
             }
             PartAnim::GuardianTail { amp } => {
                 a.y = amp * (pose.age * GUARDIAN_TAIL_RATE + GUARDIAN_TAIL_PHASE).sin();
+            }
+            PartAnim::Accessory { bit, side } => {
+                if bit == 0 {
+                    a.x = CAPE_REST;
+                } else {
+                    a.x = WING_REST_X;
+                    a.z = side * WING_REST_Z;
+                }
             }
             PartAnim::Tail => {
                 a.x = PI / 5.0 + (pose.age * 0.1).sin() * 0.1;
@@ -1730,9 +1814,11 @@ impl MobModel {
             };
             let m = group * joints[i].matrix();
             mats[i] = m;
-            let skip = armor_stand
-                && ((!pose.show_arms && matches!(part.name, "right_arm" | "left_arm"))
-                    || (!pose.show_base_plate && part.name == "base_plate"));
+            let hidden = matches!(part.anim, PartAnim::Accessory { bit, .. } if pose.accessories & (1 << bit) == 0);
+            let skip = hidden
+                || armor_stand
+                    && ((!pose.show_arms && matches!(part.name, "right_arm" | "left_arm"))
+                        || (!pose.show_base_plate && part.name == "base_plate"));
             if skip {
                 continue;
             }
@@ -1788,6 +1874,7 @@ impl MobModel {
     pub fn quad_count(&self) -> usize {
         self.parts
             .iter()
+            .filter(|p| !matches!(p.anim, PartAnim::Accessory { .. }))
             .flat_map(|p| p.cubes.iter())
             .filter(|cb| cb.size != [0.0; 3])
             .count()
@@ -2405,94 +2492,94 @@ const BREEZE_ROD: [Cube; 1] = [c([0.0, 17.0], [-1.0, 0.0, -1.0], [2.0, 9.0, 2.0]
 
 // The wind: five open rings, one per band of breeze_wind.png (128x128, UVs in its own
 // texels), drawn translucent; the real wind scrolls, this one stands still.
-const BREEZE_WIND_A: [Cube; 1] = [c([0.0, 88.0], [-4.5, -4.0, 0.0], [9.0, 8.0, 0.0])];
-const BREEZE_WIND_B: [Cube; 1] = [c([0.0, 76.0], [-5.5, -4.0, 0.0], [11.0, 8.0, 0.0])];
-const BREEZE_WIND_C: [Cube; 1] = [c([0.0, 62.0], [-6.5, -4.0, 0.0], [13.0, 8.0, 0.0])];
-const BREEZE_WIND_D: [Cube; 1] = [c([0.0, 40.0], [-7.5, -4.0, 0.0], [15.0, 8.0, 0.0])];
-const BREEZE_WIND_E: [Cube; 1] = [c([0.0, 18.0], [-8.5, -4.0, 0.0], [17.0, 8.0, 0.0])];
+const BREEZE_WIND_A: [Cube; 1] = [c([0.0, 88.0], [-3.75, -4.0, 0.0], [7.5, 8.0, 0.0])];
+const BREEZE_WIND_B: [Cube; 1] = [c([0.0, 76.0], [-6.75, -4.0, 0.0], [13.5, 8.0, 0.0])];
+const BREEZE_WIND_C: [Cube; 1] = [c([0.0, 62.0], [-9.50, -4.0, 0.0], [19.0, 8.0, 0.0])];
+const BREEZE_WIND_D: [Cube; 1] = [c([0.0, 40.0], [-9.20, -4.0, 0.0], [18.4, 8.0, 0.0])];
+const BREEZE_WIND_E: [Cube; 1] = [c([0.0, 18.0], [-7.25, -4.0, 0.0], [14.5, 8.0, 0.0])];
 
 static BREEZE_PARTS: [MobPart; 24] = [
     part("head", &BREEZE_HEAD, [0.0, 3.0, 0.0]).look(),
     part("rod0", &BREEZE_ROD, [0.0, 4.0, 3.0]).rot(-0.35, 0.0, 0.0),
     part("rod1", &BREEZE_ROD, [2.6, 4.0, -1.5]).rot(0.18, 2.094_395, 0.0),
     part("rod2", &BREEZE_ROD, [-2.6, 4.0, -1.5]).rot(0.18, -2.094_395, 0.0),
-    part("wind_a_f", &BREEZE_WIND_A, [0.0, 13.0, -4.5])
+    part("wind_a_f", &BREEZE_WIND_A, [0.00, 15.2, -3.75])
         .rot(0.0, 0.0, 0.0)
         .over()
         .translucent(),
-    part("wind_a_b", &BREEZE_WIND_A, [0.0, 13.0, 4.5])
+    part("wind_a_b", &BREEZE_WIND_A, [0.00, 15.2, 3.75])
         .rot(0.0, PI, 0.0)
         .over()
         .translucent(),
-    part("wind_a_l", &BREEZE_WIND_A, [4.5, 13.0, 0.0])
+    part("wind_a_l", &BREEZE_WIND_A, [3.75, 15.2, 0.00])
         .rot(0.0, -QUARTER, 0.0)
         .over()
         .translucent(),
-    part("wind_a_r", &BREEZE_WIND_A, [-4.5, 13.0, 0.0])
+    part("wind_a_r", &BREEZE_WIND_A, [-3.75, 15.2, 0.00])
         .rot(0.0, QUARTER, 0.0)
         .over()
         .translucent(),
-    part("wind_b_f", &BREEZE_WIND_B, [0.0, 10.5, -5.5])
+    part("wind_b_f", &BREEZE_WIND_B, [0.00, 12.7, -6.75])
         .rot(0.0, 0.0, 0.0)
         .over()
         .translucent(),
-    part("wind_b_b", &BREEZE_WIND_B, [0.0, 10.5, 5.5])
+    part("wind_b_b", &BREEZE_WIND_B, [0.00, 12.7, 6.75])
         .rot(0.0, PI, 0.0)
         .over()
         .translucent(),
-    part("wind_b_l", &BREEZE_WIND_B, [5.5, 10.5, 0.0])
+    part("wind_b_l", &BREEZE_WIND_B, [6.75, 12.7, 0.00])
         .rot(0.0, -QUARTER, 0.0)
         .over()
         .translucent(),
-    part("wind_b_r", &BREEZE_WIND_B, [-5.5, 10.5, 0.0])
+    part("wind_b_r", &BREEZE_WIND_B, [-6.75, 12.7, 0.00])
         .rot(0.0, QUARTER, 0.0)
         .over()
         .translucent(),
-    part("wind_c_f", &BREEZE_WIND_C, [0.0, 8.0, -6.5])
+    part("wind_c_f", &BREEZE_WIND_C, [0.00, 10.2, -9.50])
         .rot(0.0, 0.0, 0.0)
         .over()
         .translucent(),
-    part("wind_c_b", &BREEZE_WIND_C, [0.0, 8.0, 6.5])
+    part("wind_c_b", &BREEZE_WIND_C, [0.00, 10.2, 9.50])
         .rot(0.0, PI, 0.0)
         .over()
         .translucent(),
-    part("wind_c_l", &BREEZE_WIND_C, [6.5, 8.0, 0.0])
+    part("wind_c_l", &BREEZE_WIND_C, [9.50, 10.2, 0.00])
         .rot(0.0, -QUARTER, 0.0)
         .over()
         .translucent(),
-    part("wind_c_r", &BREEZE_WIND_C, [-6.5, 8.0, 0.0])
+    part("wind_c_r", &BREEZE_WIND_C, [-9.50, 10.2, 0.00])
         .rot(0.0, QUARTER, 0.0)
         .over()
         .translucent(),
-    part("wind_d_f", &BREEZE_WIND_D, [0.0, 5.5, -7.5])
+    part("wind_d_f", &BREEZE_WIND_D, [0.00, 7.7, -9.20])
         .rot(0.0, 0.0, 0.0)
         .over()
         .translucent(),
-    part("wind_d_b", &BREEZE_WIND_D, [0.0, 5.5, 7.5])
+    part("wind_d_b", &BREEZE_WIND_D, [0.00, 7.7, 9.20])
         .rot(0.0, PI, 0.0)
         .over()
         .translucent(),
-    part("wind_d_l", &BREEZE_WIND_D, [7.5, 5.5, 0.0])
+    part("wind_d_l", &BREEZE_WIND_D, [9.20, 7.7, 0.00])
         .rot(0.0, -QUARTER, 0.0)
         .over()
         .translucent(),
-    part("wind_d_r", &BREEZE_WIND_D, [-7.5, 5.5, 0.0])
+    part("wind_d_r", &BREEZE_WIND_D, [-9.20, 7.7, 0.00])
         .rot(0.0, QUARTER, 0.0)
         .over()
         .translucent(),
-    part("wind_e_f", &BREEZE_WIND_E, [0.0, 3.0, -8.5])
+    part("wind_e_f", &BREEZE_WIND_E, [0.00, 5.2, -7.25])
         .rot(0.0, 0.0, 0.0)
         .over()
         .translucent(),
-    part("wind_e_b", &BREEZE_WIND_E, [0.0, 3.0, 8.5])
+    part("wind_e_b", &BREEZE_WIND_E, [0.00, 5.2, 7.25])
         .rot(0.0, PI, 0.0)
         .over()
         .translucent(),
-    part("wind_e_l", &BREEZE_WIND_E, [8.5, 3.0, 0.0])
+    part("wind_e_l", &BREEZE_WIND_E, [7.25, 5.2, 0.00])
         .rot(0.0, -QUARTER, 0.0)
         .over()
         .translucent(),
-    part("wind_e_r", &BREEZE_WIND_E, [-8.5, 3.0, 0.0])
+    part("wind_e_r", &BREEZE_WIND_E, [-7.25, 5.2, 0.00])
         .rot(0.0, QUARTER, 0.0)
         .over()
         .translucent(),
@@ -2500,7 +2587,12 @@ static BREEZE_PARTS: [MobPart; 24] = [
 
 // ---- Creaking (texture 64x64): the first fit, to be measured against real frames --------------
 
-const CREAKING_HEAD: [Cube; 1] = [c([0.0, 0.0], [-3.0, -10.0, -3.0], [6.0, 10.0, 6.0])];
+// The real head stands 2.8 units taller than the box (77 px against 62 px in the white-background
+// frames): a 4 x 3 x 4 crown from the body bark.
+const CREAKING_HEAD: [Cube; 2] = [
+    c([0.0, 0.0], [-3.0, -10.0, -3.0], [6.0, 10.0, 6.0]),
+    c([0.0, 16.0], [-2.0, -12.3, -2.0], [4.0, 2.5, 4.0]),
+];
 const CREAKING_BODY: [Cube; 1] = [c([0.0, 16.0], [-3.0, -16.0, -3.0], [6.0, 16.0, 6.0])];
 const CREAKING_ARM_R: [Cube; 1] = [c([0.0, 36.0], [-3.0, 0.0, 0.0], [6.0, 24.0, 0.0])];
 const CREAKING_ARM_L: [Cube; 1] = [c([22.0, 12.0], [-3.0, 0.0, 0.0], [6.0, 24.0, 0.0])];
@@ -2527,6 +2619,32 @@ mod tests {
             on_ground: true,
             ..MobPose::default()
         }
+    }
+
+    #[test]
+    fn slim_player_arms_are_three_wide_and_accessories_follow_their_bits() {
+        assert_eq!(PLAYER_ARM_R[0].size[0], 4.0);
+        assert_eq!(PLAYER_SLIM_ARM_R[0].size[0], 3.0);
+        assert_eq!(PLAYER_SLIM_ARM_L[1].size[0], 3.0);
+        assert_eq!(
+            mob_model("minecraft:player").unwrap().quad_count(),
+            mob_model("minecraft:player_slim").unwrap().quad_count()
+        );
+        let count = |accessories: u8| {
+            let model = mob_model("minecraft:player").unwrap();
+            let mut quads = Vec::new();
+            let mut mats = [Mat4::IDENTITY; MAX_PARTS];
+            let pose = MobPose {
+                accessories,
+                ..pose()
+            };
+            model.quads_and_parts(&pose, &mut quads, &mut mats);
+            let named = |n: &str| quads.iter().filter(|quad| quad.part == n).count();
+            (named("cloak"), named("left_wing"))
+        };
+        assert_eq!(count(0), (0, 0));
+        assert!(count(1).0 > 0 && count(1).1 == 0);
+        assert!(count(2).0 == 0 && count(2).1 > 0);
     }
 
     #[test]

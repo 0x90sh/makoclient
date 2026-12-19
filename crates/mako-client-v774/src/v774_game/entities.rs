@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, Sender, channel};
 
 use glam::{DVec3, Mat4, Vec3};
-use mako_assets::{HeldSprite, Image, MAX_TEXTURE_BYTES, player_skin};
+use mako_assets::{HeldSprite, Image, MAX_TEXTURE_BYTES, player_cape, player_skin};
 use mako_auth::{Auth, Endpoints, texture_hash};
 use mako_protocol::play::players::parse_textures;
 use mako_protocol::v774::entities::LpVec3;
@@ -587,6 +587,43 @@ pub fn default_skin_path(index: usize) -> String {
     default_skin_path_static(index).to_string()
 }
 
+/// Size of a cape or elytra texture.
+const CAPE_TEX_SIZE: [u32; 2] = [64, 32];
+
+/// Whether the displayed skin parts of `entity` include the cape (a mannequin shows it always).
+fn model_shows_cape(model: &str, entity: &mako_world_v774::Entity) -> bool {
+    model == "minecraft:mannequin"
+        || !matches!(
+            entity.metadata.get(&META_PLAYER_SKIN_PARTS),
+            Some(EntityDataValue::Byte(parts)) if parts & SKIN_PART_CAPE == 0
+        )
+}
+
+/// The entity-sheet cell of a texture named by a resource location (`entity/equipment/wings/
+/// elytra`, the namespace and the `.png` left off), with its size.
+fn sheet_texture(location: &str) -> Option<(u16, [u32; 2])> {
+    let path = location.strip_prefix("minecraft:").unwrap_or(location);
+    MOB_MODELS.iter().enumerate().find_map(|(index, model)| {
+        let name = model
+            .texture
+            .strip_prefix("assets/minecraft/textures/")?
+            .strip_suffix(".png")?;
+        (name == path).then_some((mob_base_slot(index), CAPE_TEX_SIZE))
+    })
+}
+
+/// The default skin whose jar texture a resource location (`minecraft:entity/player/wide/kai`,
+/// the namespace and the `.png` left off) names.
+fn default_skin_index_of(location: &str) -> Option<usize> {
+    let path = location.strip_prefix("minecraft:").unwrap_or(location);
+    (0..18).find(|&index| {
+        default_skin_path_static(index)
+            .strip_prefix("assets/minecraft/textures/")
+            .and_then(|p| p.strip_suffix(".png"))
+            == Some(path)
+    })
+}
+
 fn default_skin_path_static(index: usize) -> &'static str {
     const PATHS: [&str; 18] = [
         "assets/minecraft/textures/entity/player/slim/alex.png",
@@ -673,11 +710,39 @@ enum SkinState {
 struct Done {
     hash: String,
     image: Option<Image>,
+    cape: bool,
 }
 
 struct Job {
     hash: String,
     url: String,
+    /// A cape (64 x 32, kept in the top half of its cell) instead of a skin.
+    cape: bool,
+}
+
+/// A 64 x 32 cape in a 64 x 64 skin cell, the rest clear.
+fn cape_cell(cape: &Image) -> Image {
+    let mut cell = Image {
+        width: 64,
+        height: 64,
+        rgba: vec![0; 64 * 64 * 4],
+    };
+    let used = cape.rgba.len().min(64 * 32 * 4);
+    cell.rgba[..used].copy_from_slice(&cape.rgba[..used]);
+    // A cape is drawn solid: clear texels show black (measured on a mannequin cape from the elytra
+    // sheet in the real client).
+    for texel in cell.rgba[..used].as_chunks_mut::<4>().0 {
+        texel[3] = 255;
+    }
+    cell
+}
+
+fn decode_job(bytes: &[u8], cape: bool) -> Option<Image> {
+    if cape {
+        player_cape(bytes).ok().map(|image| cape_cell(&image))
+    } else {
+        player_skin(bytes).ok()
+    }
 }
 
 fn read_cached(path: &Path) -> Option<Vec<u8>> {
@@ -707,7 +772,7 @@ fn load_skin(auth: Option<&Auth>, cache: Option<&Path>, job: &Job) -> Option<Ima
     if let Some(path) = &path
         && let Some(bytes) = read_cached(path)
     {
-        if let Ok(image) = player_skin(&bytes) {
+        if let Some(image) = decode_job(&bytes, job.cape) {
             return Some(image);
         }
         let _ = std::fs::remove_file(path);
@@ -719,7 +784,7 @@ fn load_skin(auth: Option<&Auth>, cache: Option<&Path>, job: &Job) -> Option<Ima
             return None;
         }
     };
-    let image = player_skin(&bytes).ok()?;
+    let image = decode_job(&bytes, job.cape)?;
     if let Some(path) = &path {
         write_cached(path, &bytes);
     }
@@ -739,6 +804,7 @@ fn spawn_worker(cache: Option<PathBuf>, done: &Sender<Done>) -> Option<Sender<Jo
                     .send(Done {
                         hash: job.hash,
                         image,
+                        cape: job.cape,
                     })
                     .is_err()
                 {
@@ -786,6 +852,15 @@ impl EntityTextures {
     }
 
     pub fn skin_slot(&mut self, url: &str) -> Option<u16> {
+        self.texture_slot(url, false)
+    }
+
+    /// The cell of a cape, loaded like a skin.
+    pub fn cape_slot(&mut self, url: &str) -> Option<u16> {
+        self.texture_slot(url, true)
+    }
+
+    fn texture_slot(&mut self, url: &str, cape: bool) -> Option<u16> {
         let hash = texture_hash(url)?;
         self.frame = self.frame.wrapping_add(1);
         match self.states.get(hash) {
@@ -808,6 +883,7 @@ impl EntityTextures {
                 let job = Job {
                     hash: hash.to_string(),
                     url: url.to_string(),
+                    cape,
                 };
                 let sent = self.jobs.as_ref().is_some_and(|j| j.send(job).is_ok());
                 let state = if sent {
@@ -835,7 +911,9 @@ impl EntityTextures {
                 self.states.remove(old);
             }
             let slot = Self::ring_slot(index);
-            if let Some((face, hat)) = crate::heads::face_layers(&image) {
+            if !done.cape
+                && let Some((face, hat)) = crate::heads::face_layers(&image)
+            {
                 self.faces.push((done.hash.clone(), face, hat));
             }
             self.ring[index] = Some((done.hash.clone(), self.frame));
@@ -851,6 +929,7 @@ struct ParsedSkin {
     /// The property value this was decoded from.
     value: String,
     url: Option<String>,
+    cape_url: Option<String>,
     model: SkinModel,
 }
 
@@ -878,6 +957,7 @@ impl SkinProperties {
                 ParsedSkin {
                     value: value.clone(),
                     model: textures.as_ref().map_or(SkinModel::Classic, |t| t.model),
+                    cape_url: textures.as_ref().and_then(|t| t.cape_url.clone()),
                     url: textures.and_then(|t| t.skin_url),
                 },
             );
@@ -937,6 +1017,8 @@ pub struct EntitiesV774Client {
     known_maps: std::collections::HashSet<i32>,
     quads: Vec<mako_render::v774::MobQuad>,
     armour_quads: Vec<mako_render::v774::MobQuad>,
+    /// Cape and elytra quads of the entity being drawn, split off its body quads.
+    accessory_quads: Vec<mako_render::v774::MobQuad>,
     part_mats: PartMats,
     flame_quads: [Vec<mako_render::v774::MobQuad>; 2],
     flames: bool,
@@ -1558,30 +1640,62 @@ impl EntitiesV774Client {
             return;
         };
         let index = Self::model_index(model);
+        let mut slim = false;
+        // The cape and elytra textures a player or mannequin carries: a cape URL to download or
+        // the name of a texture already in the entity sheet.
+        let mut cape_url: Option<String> = None;
+        let mut cape_resource: Option<String> = None;
+        let mut elytra_resource: Option<String> = None;
         let (slot, tex_size) = if model.name == "minecraft:player" {
-            let slot = world
+            let parsed = world
                 .players
                 .get(entity.uuid)
-                .and_then(|info| self.skins.get(entity.uuid, &info.properties))
+                .and_then(|info| self.skins.get(entity.uuid, &info.properties));
+            let downloaded = parsed
+                .as_ref()
                 .and_then(|parsed| parsed.url.as_deref())
-                .and_then(|url| self.textures.skin_slot(url))
-                .unwrap_or_else(|| default_slot(entity.uuid));
-            (slot, [64, 64])
-        } else if model.name == "minecraft:mannequin" {
-            let profile_slot = match entity.metadata.get(&17) {
-                Some(EntityDataValue::ResolvableProfile(resolvable)) => {
-                    let props = match &resolvable.profile {
-                        ProfileKind::Partial { properties, .. }
-                        | ProfileKind::Complete { properties, .. } => properties.as_slice(),
-                    };
-                    self.skins
-                        .get(entity.uuid, props)
-                        .and_then(|parsed| parsed.url.as_deref())
-                        .and_then(|url| self.textures.skin_slot(url))
-                }
-                _ => None,
+                .and_then(|url| self.textures.skin_slot(url));
+            cape_url = parsed.as_ref().and_then(|parsed| parsed.cape_url.clone());
+            slim = match (&downloaded, &parsed) {
+                (Some(_), Some(parsed)) => parsed.model == SkinModel::Slim,
+                _ => default_skin_model(entity.uuid) == SkinModel::Slim,
             };
-            (profile_slot.unwrap_or_else(alex_slot), [64, 64])
+            (
+                downloaded.unwrap_or_else(|| default_slot(entity.uuid)),
+                [64, 64],
+            )
+        } else if model.name == "minecraft:mannequin" {
+            let mut slot = None;
+            // Mannequins default to the slim Alex.
+            slim = true;
+            if let Some(EntityDataValue::ResolvableProfile(resolvable)) = entity.metadata.get(&17) {
+                let props = match &resolvable.profile {
+                    ProfileKind::Partial { properties, .. }
+                    | ProfileKind::Complete { properties, .. } => properties.as_slice(),
+                };
+                let parsed = self.skins.get(entity.uuid, props);
+                cape_url = parsed.as_ref().and_then(|parsed| parsed.cape_url.clone());
+                slot = parsed
+                    .as_ref()
+                    .and_then(|parsed| parsed.url.as_deref())
+                    .and_then(|url| self.textures.skin_slot(url));
+                if slot.is_some() {
+                    slim = parsed.is_some_and(|parsed| parsed.model == SkinModel::Slim);
+                }
+                // A texture and model given in the profile itself (`/summon mannequin` with
+                // `profile: {texture, model}`) name one of the jar's default skins.
+                let patch = &resolvable.skin_patch;
+                cape_resource = patch.cape.clone();
+                elytra_resource = patch.elytra.clone();
+                if let Some(index) = patch.body.as_deref().and_then(default_skin_index_of) {
+                    slot = Some(default_skin_slot(index));
+                    slim = index < 9;
+                }
+                if let Some(model) = patch.model {
+                    slim = model == 1;
+                }
+            }
+            (slot.unwrap_or_else(alex_slot), [64, 64])
         } else {
             (mob_base_slot(index), model.tex_size)
         };
@@ -1594,6 +1708,10 @@ impl EntitiesV774Client {
         };
         let hands = [held(MAIN_HAND), held(OFF_HAND)];
         let humanoid = matches!(model.name, "minecraft:player" | "minecraft:mannequin");
+        let model = match mob_model("minecraft:player_slim") {
+            Some(slim_model) if slim && humanoid => slim_model,
+            _ => model,
+        };
         // A remote player's pose comes from entity data index 6 alone, not from the flags byte.
         let remote_pose = if humanoid {
             mako_physics_v774::pose::remote_pose(entity)
@@ -1688,8 +1806,65 @@ impl EntitiesV774Client {
             show_base_plate,
             stand_poses,
             upside_down: flip,
+            accessories: 0,
+        };
+        let mut accessories = 0u8;
+        let mut cape_cell: Option<(u16, [u32; 2])> = None;
+        let mut wing_cell: Option<(u16, [u32; 2])> = None;
+        if humanoid && !entity.is_invisible() {
+            let elytra_worn = entity
+                .equipment
+                .get(&4)
+                .filter(|stack| !stack.is_empty())
+                .and_then(|stack| world.item_name(stack.item_id))
+                == Some("minecraft:elytra");
+            let shows_cape = model_shows_cape(model.name, entity);
+            let cape = if let Some(url) = cape_url.as_deref().filter(|_| shows_cape) {
+                self.textures
+                    .cape_slot(url)
+                    .map(|slot| (slot, CAPE_TEX_SIZE))
+            } else {
+                cape_resource.as_deref().and_then(sheet_texture)
+            };
+            if elytra_worn {
+                accessories |= 2;
+                wing_cell = elytra_resource
+                    .as_deref()
+                    .and_then(sheet_texture)
+                    .or(cape)
+                    .or_else(|| sheet_texture("entity/equipment/wings/elytra"));
+            } else if cape.is_some() {
+                accessories |= 1;
+                cape_cell = cape;
+            }
+        }
+        let mob_pose = MobPose {
+            accessories,
+            ..mob_pose
         };
         model.quads_and_parts(&mob_pose, &mut self.quads, &mut self.part_mats.0);
+        self.accessory_quads.clear();
+        if accessories != 0 {
+            let accessory = &mut self.accessory_quads;
+            self.quads.retain(|quad| {
+                if matches!(quad.part, "cloak" | "left_wing" | "right_wing") {
+                    accessory.push(*quad);
+                    false
+                } else {
+                    true
+                }
+            });
+            if let Some((cell, size)) = cape_cell.or(wing_cell) {
+                mesh.push(
+                    &self.accessory_quads,
+                    false,
+                    cell,
+                    size,
+                    brightness,
+                    pose.hurt,
+                );
+            }
+        }
         mesh.push(&self.quads, false, slot, tex_size, brightness, pose.hurt);
         if let Some(overlay) = mob_overlay_slot(index) {
             if model.name == "minecraft:zombie_villager" {
