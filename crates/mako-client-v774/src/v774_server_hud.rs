@@ -922,6 +922,18 @@ impl TabList {
     }
 }
 
+/// How many heart containers a hearts score shows and how many pixels apart they sit in a column
+/// `width` wide: 8 px for up to ten hearts (a 90 px column), then `(width - 4) / (score / 2)`
+/// rounded down.
+fn hearts_layout(score: i32, width: f32) -> (i32, f32) {
+    let containers = ((score + 1) / 2).max(10);
+    let spread = (score / 2).max(10);
+    (
+        containers,
+        ((width - 4.0) / spread as f32).floor().min(HEART),
+    )
+}
+
 /// A hearts score in the tab list: ten red hearts for the first 20 points, gold ones for the rest,
 /// 8 px apart while there are at most ten containers and closer together beyond that (stride
 /// `(width - 4) / max(10, score / 2)`, rounded down; measured on the real 1.21.11 client, scores
@@ -938,10 +950,7 @@ fn draw_hearts(
         return;
     }
     let [container, full, half] = sprites;
-    let containers = ((score + 1) / 2).max(10);
-    let spread = (score / 2).max(10);
-    // Whole pixels: the real client's hearts sit 8 px apart in a 90 px column (10 hearts).
-    let step = ((x2 - x1 - 4.0) / spread as f32).floor().min(HEART);
+    let (containers, step) = hearts_layout(score, x2 - x1);
     if step > 3.0 {
         for index in 0..containers {
             let hx = x1 + index as f32 * step;
@@ -1819,6 +1828,27 @@ mod tests {
         assert_eq!(&owners[..3], ["zed", "Amy", "bob"]);
         assert_eq!(rows.len(), SIDEBAR_MAX_ROWS);
         assert!(!owners.contains(&"#hidden"));
+    }
+
+    #[test]
+    fn hearts_columns_follow_the_measured_real_spacing() {
+        // Real 1.21.11 frames (`1.21.11-shots-players/20_tab_scores`, hearts objective): the stride in
+        // pixels of the hearts and how many containers each score draws.
+        for (score, containers, step) in [
+            (1, 10, 8.0),
+            (19, 10, 8.0),
+            (20, 10, 8.0),
+            (21, 11, 8.0),
+            (22, 11, 7.0),
+            (25, 13, 7.0),
+            (30, 15, 5.0),
+        ] {
+            assert_eq!(
+                hearts_layout(score, TAB_HEARTS_WIDTH),
+                (containers, step),
+                "score {score}"
+            );
+        }
     }
 
     #[test]

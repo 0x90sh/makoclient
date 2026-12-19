@@ -1,4 +1,5 @@
 {
+  "harness_gamma": 0.5,
  "name": "tab_scores",
  "start": {
   "x": 0.5,

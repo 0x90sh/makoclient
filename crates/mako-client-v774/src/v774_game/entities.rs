@@ -475,7 +475,7 @@ pub fn upside_down(world: &World, entity: &mako_world_v774::Entity, kind: &str) 
 }
 
 /// The player's displayed skin parts (entity data index 17) and the cape bit.
-const META_PLAYER_SKIN_PARTS: u8 = 17;
+const META_PLAYER_SKIN_PARTS: u8 = 16;
 const SKIN_PART_CAPE: i8 = 0x01;
 const META_CUSTOM_NAME: u8 = 2;
 
@@ -1533,18 +1533,6 @@ mod tests {
     }
 
     #[test]
-    fn slot_report() {
-        eprintln!(
-            "SLOTS ring {} held {} offhand {} fire1 {} of {}",
-            skin_ring_start(),
-            held_item_slot(),
-            offhand_item_slot(),
-            fire_slot(1),
-            SHEET_SLOTS
-        );
-    }
-
-    #[test]
     fn texture_plan_covers_models_overlays_alex_and_the_ring() {
         let plan = texture_plan();
         let mut slots: Vec<u16> = plan.iter().map(|(slot, _, _)| *slot).collect();
@@ -1677,6 +1665,57 @@ mod tests {
             &mut mesh,
         );
         assert!(mesh.is_empty());
+    }
+
+    #[test]
+    fn the_eighteen_default_skins_have_cells_of_their_own() {
+        assert_eq!(default_skin_slot(0), alex_slot());
+        assert_eq!(default_skin_slot(15), steve_slot());
+        let mut slots: Vec<u16> = (0..18).map(default_skin_slot).collect();
+        slots.sort_unstable();
+        slots.dedup();
+        assert_eq!(slots.len(), 18);
+        let planned: Vec<u16> = texture_plan().iter().map(|(slot, _, _)| *slot).collect();
+        for index in 0..18 {
+            let slot = default_skin_slot(index);
+            if index != 15 {
+                // Steve's cell is the player model's own texture, planned with the models.
+                assert!(planned.contains(&slot), "default skin {index}");
+            }
+            assert!(slot < skin_ring_start());
+        }
+    }
+
+    #[test]
+    fn dinnerbone_and_grumm_mobs_turn_upside_down_by_their_plain_name() {
+        use mako_protocol::v774::metadata::EntityDataEntry;
+        use mako_protocol::v774::metadata::clientbound::SetEntityData;
+        let mut world = world_with_entities();
+        let named = |world: &mut World, name: Nbt| {
+            world.entities.apply_metadata(&SetEntityData {
+                entity_id: 1,
+                entries: vec![EntityDataEntry {
+                    index: META_CUSTOM_NAME,
+                    value: EntityDataValue::OptionalComponent(Some(Box::new(name))),
+                }],
+            });
+        };
+        let zombie = |world: &World| {
+            let entity = world.entities.iter().find(|e| e.id == 1).unwrap();
+            upside_down(world, entity, "minecraft:zombie")
+        };
+        assert!(!zombie(&world));
+        named(&mut world, Nbt::String("Dinnerbone".into()));
+        assert!(zombie(&world));
+        named(&mut world, Nbt::String("Grumm".into()));
+        assert!(zombie(&world));
+        named(
+            &mut world,
+            Nbt::Compound(vec![("text".into(), Nbt::String("Grumm".into()))]),
+        );
+        assert!(zombie(&world));
+        named(&mut world, Nbt::String("dinnerbone".into()));
+        assert!(!zombie(&world));
     }
 
     #[test]

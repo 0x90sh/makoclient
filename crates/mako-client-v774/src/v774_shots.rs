@@ -66,7 +66,7 @@ const MENU_HOTBAR: i16 = 36;
 const OFFHAND_MENU: i16 = 45;
 const COLOUR_RESET: i32 = 21;
 /// The entity data index of a player's displayed skin parts.
-const PLAYER_SKIN_PARTS: u8 = 17;
+const PLAYER_SKIN_PARTS: u8 = 16;
 
 /// Noon, the time the oracle's world is fixed at.
 const NOON: i64 = 6000;
@@ -2122,7 +2122,18 @@ impl Shots {
                     .copied()
                     .context("no player entity type")?;
                 let mut next = self.next_entity_id;
+                // A real server stops tracking a player that leaves its view distance (10 chunks by
+                // default): the client then removes the entity while the tab list keeps the entry.
+                let out_of_range = position[0].hypot(position[2]) > 160.0;
                 for fake in self.fakes.iter_mut().filter(|f| fake_selected(f, target)) {
+                    if out_of_range {
+                        if let Some(entity_id) = fake.entity.take() {
+                            out.push(PlayEvent::RemoveEntities(entity_cb::RemoveEntities {
+                                entity_ids: vec![entity_id],
+                            }));
+                        }
+                        continue;
+                    }
                     match fake.entity {
                         Some(entity_id) => {
                             out.push(PlayEvent::TeleportEntity(entity_cb::TeleportEntity {
@@ -3154,7 +3165,7 @@ impl Shots {
                         .to_string();
                     self.fakes
                         .iter()
-                        .filter(|fake| fake.tags.iter().any(|t| *t == tag))
+                        .filter(|fake| fake.tags.contains(&tag))
                         .map(|fake| fake.name.clone())
                         .collect()
                 } else if word(3).is_empty() || word(3) == "@p" {
