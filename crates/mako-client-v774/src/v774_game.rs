@@ -830,6 +830,46 @@ pub fn report_entity_types() -> Vec<String> {
     }
 }
 
+/// Names the registries a server never sends (effects, potions, attributes, blocks) from the
+/// report, so tooltips can name what a stack holds.
+pub fn fill_static_registries(lookups: &mut RegistryLookups) {
+    const NAMED: [&str; 4] = [
+        "minecraft:mob_effect",
+        "minecraft:potion",
+        "minecraft:attribute",
+        "minecraft:block",
+    ];
+    if NAMED.iter().all(|name| lookups.entries(name) > 0) {
+        return;
+    }
+    let Some(path) = mako_assets::MinecraftDir::locate()
+        .ok()
+        .and_then(|dir| dir.registries_report_path(VERSION_ID))
+    else {
+        log::warn!("no registries report: tooltips stay unnamed for effects and potions");
+        return;
+    };
+    match mako_world_v774::ReportNames::from_file(&path, &NAMED) {
+        Ok(reports) => {
+            for (registry, names) in NAMED.iter().zip(reports) {
+                if lookups.entries(registry) == 0 {
+                    let list: Vec<String> = (0..names.len())
+                        .map(|id| {
+                            i32::try_from(id)
+                                .ok()
+                                .and_then(|id| names.name(id))
+                                .unwrap_or_default()
+                                .to_string()
+                        })
+                        .collect();
+                    lookups.set_names(registry, &list);
+                }
+            }
+        }
+        Err(error) => log::warn!("cannot read the registry names for tooltips: {error}"),
+    }
+}
+
 /// Names the entity types from the report when the session has none.
 pub fn fill_entity_types(lookups: &mut RegistryLookups) {
     if lookups.entries("minecraft:entity_type") == 0 {
@@ -1409,6 +1449,7 @@ impl Game {
                 Ok(NetMessage::Registries(lookups)) => {
                     self.world.registries = *lookups;
                     fill_entity_types(&mut self.world.registries);
+                    fill_static_registries(&mut self.world.registries);
                     #[cfg(feature = "dev")]
                     if let Some(shots) = &self.shots {
                         self.world
@@ -3195,7 +3236,13 @@ impl Game {
                         &self.assets.items,
                         self.chat.lang(),
                     );
-                    crate::v774_chat::draw_tooltip(ui, &crate::v774_tooltip::spans(lines), logical);
+                    if !lines.is_empty() {
+                        crate::v774_chat::draw_tooltip(
+                            ui,
+                            &crate::v774_tooltip::spans(lines),
+                            logical,
+                        );
+                    }
                 }
             }
             let chat_cursor = (

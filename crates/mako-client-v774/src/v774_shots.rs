@@ -216,6 +216,9 @@ enum ScreenEvent {
     Advancement(Value),
     /// `harness_select_tab`: the tab the real server's last Select Advancements Tab named.
     SelectTab(String),
+    /// `harness_slots`: `[{"slot": menu slot, "wire": hex of the real server's Set Slot packet
+    /// body}]`, the stacks the oracle's `give` commands made, byte for byte.
+    Slots(Vec<(String, String)>),
     /// `harness_server_links`: `[{"known": id | "label": text, "url": text}]`.
     ServerLinks(Value),
 }
@@ -676,6 +679,18 @@ impl Shots {
             if event["harness_advancement"].is_object() {
                 screens.push(ScreenEvent::Advancement(
                     event["harness_advancement"].clone(),
+                ));
+            }
+            if let Some(list) = event["harness_slots"].as_array() {
+                screens.push(ScreenEvent::Slots(
+                    list.iter()
+                        .filter_map(|entry| {
+                            Some((
+                                entry["wire"].as_str()?.to_string(),
+                                entry["slot"].to_string(),
+                            ))
+                        })
+                        .collect(),
                 ));
             }
             if let Some(tab) = event["harness_select_tab"].as_str() {
@@ -1727,6 +1742,20 @@ impl Shots {
         use mako_protocol::v774::screens::DialogRef;
         use mako_protocol::v774::screens::clientbound as screens_cb;
         match event {
+            ScreenEvent::Slots(list) => list
+                .into_iter()
+                .filter_map(|(wire, _)| {
+                    let bytes: Vec<u8> = (0..wire.len())
+                        .step_by(2)
+                        .filter_map(|i| u8::from_str_radix(wire.get(i..i + 2)?, 16).ok())
+                        .collect();
+                    let packet = <slot_cb::ContainerSetSlot as mako_protocol::Packet>::decode_body(
+                        &mut bytes.as_slice(),
+                    )
+                    .ok()?;
+                    Some(PlayEvent::ContainerSetSlot(Box::new(packet)))
+                })
+                .collect(),
             ScreenEvent::Dialog(dialog) => {
                 vec![PlayEvent::ShowDialog(Box::new(screens_cb::ShowDialog {
                     dialog: DialogRef::Inline(dialog),

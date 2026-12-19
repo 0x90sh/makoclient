@@ -74,7 +74,7 @@ fn removed(slot: &Slot, id: i32) -> bool {
     slot.removed.contains(&id)
 }
 
-fn defaults<'a>(
+pub(crate) fn defaults<'a>(
     slot: &Slot,
     lookups: &RegistryLookups,
     items: &'a ItemRegistry,
@@ -83,7 +83,7 @@ fn defaults<'a>(
     items.by_name(name).map(|entry| &entry.components)
 }
 
-fn registry_name<'a>(
+pub(crate) fn registry_name<'a>(
     slot: &Slot,
     lookups: &'a RegistryLookups,
     items: &'a ItemRegistry,
