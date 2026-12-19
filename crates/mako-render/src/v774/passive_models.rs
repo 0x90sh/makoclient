@@ -275,7 +275,7 @@ impl std::fmt::Debug for PModel {
     }
 }
 
-const fn model(
+pub(super) const fn model(
     name: &'static str,
     scale: f32,
     parts: &'static [PPart],
@@ -293,7 +293,7 @@ const fn model(
 }
 
 impl PModel {
-    const fn with_baby(mut self, baby: Baby) -> Self {
+    pub(super) const fn with_baby(mut self, baby: Baby) -> Self {
         self.baby = baby;
         self
     }
@@ -439,7 +439,7 @@ fn add_axis(a: &mut Vec3, axis: u8, v: f32) {
     }
 }
 
-const LEG_SWING: f32 = 1.4;
+pub(super) const LEG_SWING: f32 = 1.4;
 
 macro_rules! tex {
     ($p:literal) => {
@@ -467,11 +467,11 @@ pub const DYE_COLOURS: [[f32; 3]; 16] = [
     [0.114, 0.114, 0.129],
 ];
 
-fn dye(index: i8) -> [f32; 3] {
+pub(super) fn dye(index: i8) -> [f32; 3] {
     DYE_COLOURS[usize::try_from(index).unwrap_or(0).min(15)]
 }
 
-const NO_CUBES: [Cube; 0] = [];
+pub(super) const NO_CUBES: [Cube; 0] = [];
 
 fn none(_: &Look, _: &mut Layers) {}
 
@@ -1073,6 +1073,7 @@ pub fn passive_model(name: &str) -> Option<&'static PModel> {
     let short = name.strip_prefix("minecraft:").unwrap_or(name);
     PASSIVE_MODELS
         .iter()
+        .chain(super::passive_more::MORE_MODELS.iter())
         .find(|m| m.name.strip_prefix("minecraft:") == Some(short))
 }
 
@@ -1087,7 +1088,10 @@ mod tests {
 
     #[test]
     fn models_fit_the_part_budget() {
-        for m in PASSIVE_MODELS.iter() {
+        for m in PASSIVE_MODELS
+            .iter()
+            .chain(super::super::passive_more::MORE_MODELS.iter())
+        {
             assert!(m.parts.len() <= MAX_PARTS, "{} has too many parts", m.name);
             assert!(m.quad_count() > 0, "{} draws nothing", m.name);
             assert!(passive_model(m.name).is_some());
@@ -1096,7 +1100,10 @@ mod tests {
 
     #[test]
     fn every_model_has_a_base_layer_for_default_look() {
-        for m in PASSIVE_MODELS.iter() {
+        for m in PASSIVE_MODELS
+            .iter()
+            .chain(super::super::passive_more::MORE_MODELS.iter())
+        {
             let layers = m.layers_of(&Look::default());
             assert!(!layers.as_slice().is_empty(), "{} has no layers", m.name);
             for l in layers.as_slice() {
@@ -1107,7 +1114,10 @@ mod tests {
 
     #[test]
     fn variants_never_index_out_of_range() {
-        for m in PASSIVE_MODELS.iter() {
+        for m in PASSIVE_MODELS
+            .iter()
+            .chain(super::super::passive_more::MORE_MODELS.iter())
+        {
             for variant in [0u8, 1, 5, 11, 99, 255] {
                 let look = Look {
                     variant,
