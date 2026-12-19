@@ -2033,6 +2033,12 @@ impl Shots {
                     });
                 }
                 // A trident with enchantments in its item is synced with the glint (12) set.
+                if raw_type == "minecraft:trident" && line.contains("inGround:1b") {
+                    meta.push(EntityDataEntry {
+                        index: 10,
+                        value: EntityDataValue::Boolean(true),
+                    });
+                }
                 if raw_type == "minecraft:trident" && line.contains("minecraft:enchantments") {
                     meta.push(EntityDataEntry {
                         index: 12,

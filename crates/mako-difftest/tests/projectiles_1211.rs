@@ -211,9 +211,11 @@ fn distance(a: [f64; 3], b: [f64; 3]) -> f64 {
     (0..3).map(|i| (a[i] - b[i]).abs()).fold(0.0, f64::max)
 }
 
+type Life = (String, Vec<(usize, Seen)>);
+
 /// One projectile's life in a recording: (tick index, what it looked like).
-fn lives(ticks: &[Value]) -> Result<BTreeMap<i64, (String, Vec<(usize, Seen)>)>> {
-    let mut all: BTreeMap<i64, (String, Vec<(usize, Seen)>)> = BTreeMap::new();
+fn lives(ticks: &[Value]) -> Result<BTreeMap<i64, Life>> {
+    let mut all: BTreeMap<i64, Life> = BTreeMap::new();
     for (i, tick) in ticks.iter().enumerate() {
         for p in tick["projectiles"].as_array().into_iter().flatten() {
             let id = p["id"].as_i64().ok_or("id")?;

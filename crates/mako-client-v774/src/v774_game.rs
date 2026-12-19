@@ -581,7 +581,7 @@ pub fn load_assets_with(
             log::warn!("missing projectile texture {path}");
         }
     }
-    if let Some(image) = jar.glint_texture() {
+    if let Some(image) = jar.glint_texture_v774() {
         let size = mako_render::v774::GLINT_TEX_SIZE;
         entity_textures.push((entities::glint_slot(), [size, size], image.rgba));
     } else {
