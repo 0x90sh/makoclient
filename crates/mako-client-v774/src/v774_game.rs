@@ -843,6 +843,19 @@ pub fn spawn_network(
 
 // The server does not compare component hashes: it is authoritative for the
 // player inventory and resends any slot the click changed.
+/// The wood of a sign block state name (`minecraft:birch_wall_sign[...]` is `birch`), empty for any
+/// other block.
+fn sign_wood(name: &str) -> String {
+    let base = name.split('[').next().unwrap_or(name);
+    let base = base.strip_prefix("minecraft:").unwrap_or(base);
+    for suffix in ["_wall_hanging_sign", "_hanging_sign", "_wall_sign", "_sign"] {
+        if let Some(wood) = base.strip_suffix(suffix) {
+            return wood.to_owned();
+        }
+    }
+    String::new()
+}
+
 pub fn hashed(slot: &Slot) -> Option<HashedSlot> {
     if slot.is_empty() {
         return None;
@@ -1771,8 +1784,19 @@ impl Game {
                     .block_entity(packet.pos.x, packet.pos.y, packet.pos.z)
                     .and_then(|entry| entry.data.as_ref());
                 let text = crate::v774_server_screens::sign_text(data, packet.front);
-                self.server_screens
-                    .open_sign(packet.pos, packet.front, text, Instant::now());
+                let wood = self
+                    .world
+                    .block(packet.pos.x, packet.pos.y, packet.pos.z)
+                    .and_then(|state| self.assets.registry.state_name(state))
+                    .map(|name| sign_wood(&name))
+                    .unwrap_or_default();
+                self.server_screens.open_sign(
+                    packet.pos,
+                    packet.front,
+                    &wood,
+                    text,
+                    Instant::now(),
+                );
                 self.screen_opened();
             }
             PlayEvent::OpenBook(packet) => {
@@ -2832,7 +2856,8 @@ impl Game {
             self.death.draw(ui, self.local.hardcore(), cursor);
             self.advancements.draw_toasts(ui, now);
             self.advancements.draw(ui, cursor, self.chat.lang());
-            self.server_screens.draw(ui, cursor, self.chat.lang(), now);
+            self.server_screens
+                .draw(ui, cursor, self.chat.lang(), now, &self.assets.containers);
             self.pause.draw(ui, cursor, &self.options);
             self.loading.draw(ui, self.chat.lang());
             if let Some(screen) = &self.pack_screen {

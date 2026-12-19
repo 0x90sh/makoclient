@@ -24,12 +24,6 @@
  ],
  "events": [
   {
-   "tick": 2,
-   "commands": [
-    "give @a minecraft:writable_book"
-   ]
-  },
-  {
    "tick": 16,
    "ui": {
     "text": "The quick brown fox jumps over the lazy dog and keeps running far away"
@@ -113,5 +107,11 @@
    "keys": ""
   }
  ],
- "received_wire": true
+ "received_wire": true,
+ "hotbar": [
+  {
+   "slot": 0,
+   "item": "minecraft:writable_book"
+  }
+ ]
 }

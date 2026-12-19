@@ -1,12 +1,16 @@
 //! The book screens: reading a written book (Open Book) and writing in a book
 //! and quill (Edit Book).
 //!
-//! The page text origin (36, 30), the page counter at the right (44 from the
-//! right edge, y 16), the page buttons (43 and 116, y 157) and the Done button
-//! (200 wide at y 196) are the numbers the lectern screen already uses, which
-//! were compared with the real client. The page itself is drawn flat until the
-//! book sheet is shared with this screen. Editing only appends: there is no
-//! cursor movement inside a page yet.
+//! The page is the jar's book sheet (192 by 192, two pixels below the top of the
+//! window), the page buttons its page sprites. The page text origin (36, 30),
+//! the page counter at the right (44 from the right edge, y 16), the page
+//! buttons (43 and 116, y 157) and the Done button (200 wide at y 196) are the
+//! numbers the lectern screen uses; they were checked against real frames of
+//! the written book and the book and quill (`1.21.11-shots-books`).
+//!
+//! Editing keeps a cursor in the page: characters, Backspace, Delete, Enter go
+//! in at the cursor, Left and Right move it by a character, Up and Down by a
+//! wrapped row (to the closest pixel column), Home and End to the row ends.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -15,12 +19,13 @@ use std::time::Instant;
 use mako_protocol::v774::nbt::Nbt;
 use mako_protocol::v774::screens::MAX_BOOK_PAGES;
 use mako_protocol::v774::screens::serverbound::EditBook;
-use mako_render::{Ui, Weight, rgb, rgba};
+use mako_render::{Ui, Weight, rgb};
 use winit::keyboard::KeyCode;
 
 use crate::text_field::blink;
 use crate::v774_chat::{FlatSpan, flatten_in, wrap_spans};
 use crate::v774_chat_events::{ClickEvent, SpanEvents};
+use crate::v774_containers::{Background, ContainerTextures, Sprite, draw_dim};
 use crate::v774_options::draw_button;
 use crate::v774_server_hud::draw_spans;
 use crate::widgets::Rect;
@@ -65,6 +70,11 @@ pub struct BookScreen {
     page: usize,
     wrapped: Vec<Vec<FlatSpan>>,
     wrapped_for: Option<(usize, usize)>,
+    /// The caret as a character index into the edited page.
+    caret: usize,
+    /// Per wrapped row of the edited page: the index of its first character and, for every
+    /// character boundary in the row, the pixel offset from the row's left edge.
+    rows: Vec<(usize, Vec<f32>)>,
     hits: Vec<(Rect, Arc<SpanEvents>)>,
     opened: Instant,
 }
@@ -101,6 +111,8 @@ impl BookScreen {
             page: 0,
             wrapped: Vec::new(),
             wrapped_for: None,
+            caret: 0,
+            rows: Vec::new(),
             hits: Vec::new(),
             opened: now,
         }
@@ -149,6 +161,59 @@ impl BookScreen {
     fn go(&mut self, page: usize) {
         self.page = page.min(self.count().saturating_sub(1));
         self.wrapped_for = None;
+        self.caret = self.pages.get(self.page).map_or(0, |p| p.chars().count());
+    }
+
+    /// Byte index of character `at` of the edited page.
+    fn byte_at(&self, at: usize) -> usize {
+        let page = &self.pages[self.page];
+        page.char_indices().nth(at).map_or(page.len(), |(i, _)| i)
+    }
+
+    fn insert(&mut self, text: &str, newlines: bool) {
+        for c in text.chars() {
+            let allowed = if newlines {
+                c == '\n' || !c.is_control()
+            } else {
+                !c.is_control()
+            };
+            if !allowed || c == '\u{a7}' || self.pages[self.page].chars().count() >= PAGE_CHARS {
+                continue;
+            }
+            let at = self.byte_at(self.caret);
+            self.pages[self.page].insert(at, c);
+            self.caret += 1;
+            self.dirty = true;
+        }
+        self.wrapped_for = None;
+    }
+
+    /// The wrapped row the caret is on.
+    fn caret_row(&self) -> usize {
+        self.rows
+            .iter()
+            .rposition(|(start, _)| *start <= self.caret)
+            .unwrap_or(0)
+    }
+
+    /// Moves the caret `by` rows, keeping its pixel column.
+    fn move_rows(&mut self, by: isize) {
+        let row = self.caret_row();
+        let Some((start, edges)) = self.rows.get(row) else {
+            return;
+        };
+        let x = edges
+            .get(self.caret.saturating_sub(*start))
+            .copied()
+            .unwrap_or(0.0);
+        let Some(target) = row.checked_add_signed(by).filter(|t| *t < self.rows.len()) else {
+            return;
+        };
+        let (tstart, tedges) = &self.rows[target];
+        let col = (0..tedges.len())
+            .min_by(|a, b| (tedges[*a] - x).abs().total_cmp(&(tedges[*b] - x).abs()))
+            .unwrap_or(0);
+        self.caret = tstart + col;
     }
 
     /// The edit pages as the packet carries them.
@@ -196,28 +261,43 @@ impl BookScreen {
             KeyCode::ArrowLeft if !self.editing => self.go(self.page.saturating_sub(1)),
             KeyCode::ArrowRight if !self.editing => self.next_page(),
             _ if self.editing => {
-                let page = &mut self.pages[self.page];
+                let len = self.pages[self.page].chars().count();
                 match code {
-                    KeyCode::Backspace => {
-                        self.dirty |= page.pop().is_some();
+                    KeyCode::ArrowLeft => self.caret = self.caret.saturating_sub(1),
+                    KeyCode::ArrowRight => self.caret = (self.caret + 1).min(len),
+                    KeyCode::ArrowUp => self.move_rows(-1),
+                    KeyCode::ArrowDown => self.move_rows(1),
+                    KeyCode::Home => {
+                        let row = self.caret_row();
+                        self.caret = self.rows.get(row).map_or(0, |r| r.0);
                     }
-                    KeyCode::Enter | KeyCode::NumpadEnter => {
-                        if page.chars().count() < PAGE_CHARS {
-                            page.push('\n');
-                            self.dirty = true;
-                        }
+                    KeyCode::End => {
+                        let row = self.caret_row();
+                        self.caret = self
+                            .rows
+                            .get(row)
+                            .map_or(len, |(start, edges)| start + edges.len().saturating_sub(1));
                     }
-                    _ if !ctrl => {
-                        for c in text.unwrap_or("").chars().filter(|c| !c.is_control()) {
-                            if page.chars().count() < PAGE_CHARS && c != '\u{a7}' {
-                                page.push(c);
-                                self.dirty = true;
-                            }
-                        }
+                    KeyCode::Backspace if self.caret > 0 => {
+                        let from = self.byte_at(self.caret - 1);
+                        let to = self.byte_at(self.caret);
+                        self.pages[self.page].replace_range(from..to, "");
+                        self.caret -= 1;
+                        self.dirty = true;
+                        self.wrapped_for = None;
                     }
+                    KeyCode::Delete if self.caret < len => {
+                        let from = self.byte_at(self.caret);
+                        let to = self.byte_at(self.caret + 1);
+                        self.pages[self.page].replace_range(from..to, "");
+                        self.dirty = true;
+                        self.wrapped_for = None;
+                    }
+                    KeyCode::Enter | KeyCode::NumpadEnter => self.insert("\n", true),
+                    KeyCode::Backspace | KeyCode::Delete => {}
+                    _ if !ctrl => self.insert(text.unwrap_or(""), false),
                     _ => {}
                 }
-                self.wrapped_for = None;
             }
             _ => {}
         }
@@ -241,14 +321,7 @@ impl BookScreen {
                 }
             }
         } else if self.editing {
-            let page = &mut self.pages[self.page];
-            for c in text.chars().filter(|c| !c.is_control() || *c == '\n') {
-                if page.chars().count() < PAGE_CHARS {
-                    page.push(c);
-                    self.dirty = true;
-                }
-            }
-            self.wrapped_for = None;
+            self.insert(text, true);
         }
     }
 
@@ -308,14 +381,57 @@ impl BookScreen {
         self.wrapped = wrap_spans(ui, &spans, WRAP);
         self.wrapped.truncate(MAX_LINES);
         self.wrapped_for = Some(key);
+        if self.editing {
+            self.rows.clear();
+            let page = &self.pages[self.page];
+            let total = page.chars().count();
+            let mut chars = page.chars().peekable();
+            let mut at = 0;
+            for line in &self.wrapped {
+                let mut edges = vec![0.0];
+                let mut text = String::new();
+                for span in line {
+                    for c in span.text.chars() {
+                        text.push(c);
+                        edges.push(ui.text_width(&text, TEXT_SIZE, Weight::Regular));
+                        chars.next();
+                    }
+                }
+                let len = edges.len() - 1;
+                self.rows.push((at, edges));
+                at += len;
+                // A newline ends the row it follows.
+                if chars.peek() == Some(&'\n') {
+                    chars.next();
+                    at += 1;
+                }
+            }
+            self.caret = self.caret.min(total);
+        }
     }
 
-    pub fn draw(&mut self, ui: &mut Ui, cursor: (f32, f32), lang: &Lang, now: Instant) {
+    pub fn draw(
+        &mut self,
+        ui: &mut Ui,
+        cursor: (f32, f32),
+        lang: &Lang,
+        now: Instant,
+        textures: &ContainerTextures,
+    ) {
         let size = ui.size();
-        let (w, h) = size;
-        ui.rect(0.0, 0.0, w, h, rgba(0x101010, 0.75), 0.0);
+        draw_dim(ui);
         let left = Self::left(size);
-        ui.rect(left + 20.0, TOP, 146.0, 180.0, rgb(0xe8d8b0), 0.0);
+        match textures.sheet(Background::BookPage) {
+            Some([u, v, _, _]) => ui.sprite(
+                left,
+                TOP,
+                SHEET_W,
+                SHEET_W,
+                [u, v, SHEET_W, SHEET_W],
+                rgb(0xffffff),
+            ),
+            None => ui.rect(left + 20.0, TOP, 146.0, 180.0, rgb(0xe8d8b0), 0.0),
+        }
         let tr = |key: &str, fallback: &'static str| -> String {
             lang.get(key)
                 .cloned()
@@ -395,29 +511,30 @@ impl BookScreen {
             }
         }
         if self.editing && blink(now.saturating_duration_since(self.opened).as_millis()) {
-            let row = self.wrapped.len().saturating_sub(1);
-            let last = self.wrapped.get(row);
-            let width: f32 = last
-                .map(|l| {
-                    l.iter()
-                        .map(|s| ui.text_width(&s.text, TEXT_SIZE, Weight::Regular))
-                        .sum()
-                })
-                .unwrap_or(0.0);
-            let on_new_line = self.pages[self.page].ends_with('\n');
-            let (cx, cy) = if on_new_line {
-                (0.0, (row + 1) as f32)
+            let row = self.caret_row();
+            if let Some((start, edges)) = self.rows.get(row) {
+                let x = left
+                    + TEXT_X
+                    + edges
+                        .get(self.caret.saturating_sub(*start))
+                        .copied()
+                        .unwrap_or(0.0);
+                let y = TOP + TEXT_Y + row as f32 * LINE;
+                if self.caret >= self.pages[self.page].chars().count() {
+                    ui.text(x, y, "_", TEXT_SIZE, Weight::Regular, rgb(BLACK));
+                } else {
+                    ui.rect(x, y - 1.0, 1.0, LINE, rgb(BLACK), 0.0);
+                }
             } else {
-                (width, row as f32)
-            };
-            ui.text(
-                left + TEXT_X + cx,
-                TOP + TEXT_Y + cy * LINE,
-                "_",
-                TEXT_SIZE,
-                Weight::Regular,
-                rgb(BLACK),
-            );
+                ui.text(
+                    left + TEXT_X,
+                    TOP + TEXT_Y,
+                    "_",
+                    TEXT_SIZE,
+                    Weight::Regular,
+                    rgb(BLACK),
+                );
+            }
         }
         if count > 0 {
             let template = tr("book.pageIndicator", "Page %1$s of %2$s");
@@ -440,25 +557,15 @@ impl BookScreen {
         ] {
             if show {
                 let rect = Self::arrow(size, forward);
-                let lit = rect.contains(cursor);
-                let glyph = if forward { ">" } else { "<" };
-                ui.rect(
-                    rect.x,
-                    rect.y,
-                    rect.w,
-                    rect.h,
-                    rgb(if lit { 0x806040 } else { 0x604020 }),
-                    0.0,
-                );
-                let gw = ui.text_width(glyph, TEXT_SIZE, Weight::Regular);
-                ui.text(
-                    rect.x + (rect.w - gw) / 2.0,
-                    rect.y + 2.0,
-                    glyph,
-                    TEXT_SIZE,
-                    Weight::Regular,
-                    rgb(0xffffff),
-                );
+                let (plain, lit) = if forward {
+                    (Sprite::PageForward, Sprite::PageForwardHighlighted)
+                } else {
+                    (Sprite::PageBackward, Sprite::PageBackwardHighlighted)
+                };
+                let sprite = if rect.contains(cursor) { lit } else { plain };
+                if let Some(src) = textures.sprite(sprite) {
+                    ui.sprite(rect.x, rect.y, rect.w, rect.h, src, rgb(0xffffff));
+                }
             }
         }
         draw_button(
@@ -500,7 +607,13 @@ mod tests {
     fn draw(book: &mut BookScreen) {
         let mut ui = Ui::new();
         ui.begin(854, 480, 2.0);
-        book.draw(&mut ui, (0.0, 0.0), &Lang::new(), now());
+        book.draw(
+            &mut ui,
+            (0.0, 0.0),
+            &Lang::new(),
+            now(),
+            &ContainerTextures::empty(),
+        );
     }
 
     #[test]

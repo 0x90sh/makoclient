@@ -22,14 +22,7 @@
    "state": "minecraft:stone"
   }
  ],
- "events": [
-  {
-   "tick": 2,
-   "commands": [
-    "give @a minecraft:writable_book"
-   ]
-  }
- ],
+ "events": [],
  "steps": [
   {
    "ticks": 8,
@@ -45,5 +38,11 @@
    "screenshot": "quill"
   }
  ],
- "received_wire": true
+ "received_wire": true,
+ "hotbar": [
+  {
+   "slot": 0,
+   "item": "minecraft:writable_book"
+  }
+ ]
 }
