@@ -9,6 +9,7 @@ import net.minecraft.network.protocol.game.ClientboundEntityEventPacket;
 import net.minecraft.network.protocol.game.ClientboundHurtAnimationPacket;
 import net.minecraft.network.protocol.game.ClientboundRemoveEntitiesPacket;
 import net.minecraft.network.protocol.game.ClientboundSetEntityDataPacket;
+import net.minecraft.network.protocol.game.ClientboundSetPassengersPacket;
 import net.minecraft.network.protocol.game.ClientboundSetEquipmentPacket;
 import net.minecraft.network.protocol.game.ClientboundContainerClosePacket;
 import net.minecraft.network.protocol.game.ClientboundContainerSetContentPacket;
@@ -155,5 +156,10 @@ public abstract class ClientPacketListenerMixin {
 	@Inject(method = "handleRemoveEntities", at = @At("HEAD"), require = 0)
 	private void makoOracleEntityRemoveEntities(ClientboundRemoveEntitiesPacket packet, CallbackInfo ci) {
 		Oracle.get().receivedEntity("remove_entities", packet);
+	}
+
+	@Inject(method = "handleSetEntityPassengersPacket", at = @At("HEAD"), require = 0)
+	private void makoOracleEntityPassengers(ClientboundSetPassengersPacket packet, CallbackInfo ci) {
+		Oracle.get().receivedEntity("set_passengers", packet);
 	}
 }

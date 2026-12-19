@@ -1,9 +1,9 @@
 //! The loading screen the 1.21.11 client shows after Join Game and Respawn, until the chunks around
 //! the player have arrived (the vanilla "Loading terrain..." screen, `multiplayer.downloadingTerrain`).
 //!
-//! The screen is only a cover: the client keeps ticking underneath, as the grim routes need, because
-//! a vanilla server expects Client Tick End and movement packets from the moment it places the
-//! player.
+//! The screen is only a cover: the player keeps simulating underneath, but sends only Client Tick End
+//! each tick until the screen closes, and Player Loaded when it does (`LocalPlayer::begin_loading`),
+//! as the real client does in the `1.21.11-dimension` traces.
 
 use std::time::{Duration, Instant};
 

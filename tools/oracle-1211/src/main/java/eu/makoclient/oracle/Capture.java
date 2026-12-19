@@ -129,7 +129,7 @@ public final class Capture {
 		p.put("tick", tickNow);
 		try {
 			String wire = wire(packet);
-			if (wire.length() / 2 > MAX_WIRE) {
+			if (wire.length() / 2 > MAX_WIRE && !kind.endsWith("update_tags")) {
 				p.put("size", wire.length() / 2);
 			} else {
 				p.put("wire", wire);

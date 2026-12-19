@@ -509,6 +509,8 @@ fn entity_data_and_typed_facts_match_the_real_client() -> Result {
             "frames_items.json",
             "mannequins.json",
             "serializers.json",
+            "command_minecart.json",
+            "other_player.json",
         ],
         2000,
     )?;
@@ -521,8 +523,8 @@ fn entity_data_and_typed_facts_match_the_real_client() -> Result {
 }
 
 /// Which entity data serializers the real server used in the recordings (the type id after the
-/// index in each entry's bytes): every one but `String` (4) and `OptionalGlobalPos` (29), which no
-/// entity of the scenarios carries.
+/// index in each entry's bytes): every one but `OptionalGlobalPos` (29), which no entity of the
+/// scenarios carries (`String` (4) is the command block minecart's command).
 #[test]
 fn recordings_cover_the_serializers() -> Result {
     let mut seen = std::collections::BTreeSet::new();
@@ -542,7 +544,7 @@ fn recordings_cover_the_serializers() -> Result {
         }
     }
     let missing: Vec<i32> = (0..39).filter(|id| !seen.contains(id)).collect();
-    assert_eq!(missing, vec![4, 29]);
+    assert_eq!(missing, vec![29]);
     Ok(())
 }
 
@@ -554,6 +556,7 @@ fn swing_and_hurt_fields_match_the_real_client() -> Result {
             "swing_empty_hands.json",
             "swing_types.json",
             "hurt.json",
+            "other_player.json",
         ],
         500,
     )?;

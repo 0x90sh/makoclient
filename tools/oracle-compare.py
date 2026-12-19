@@ -68,6 +68,9 @@ REGIONS = {
     # Menus (scenarios/1.21.11-shots-menus): the whole window and the button area of the Game Menu.
     "menu frame": (0, 0, 854, 480),
     "pause buttons": (222, 130, 410, 244),
+    "links header": (300, 0, 260, 66),
+    "links list": (110, 62, 650, 350),
+    "links back": (220, 420, 420, 50),
     "pause title": (360, 70, 140, 36),
     # Text-free boxes of the same size in the same frame, the noise baseline of the title boxes
     # (blurred world and darkening only).
@@ -209,6 +212,9 @@ for _n in ("pause", "options", "chat", "language", "controls", "keybinds"):
         FOCUS[f"{_p}-{_n}"] = ["menu frame", "menu title", "menu title baseline", "menu list", "menu footer"]
 FOCUS["screen_pause-pause"] = ["menu frame", "pause title", "pause title baseline", "pause buttons"]
 FOCUS["screen_pause_czech-pause"] = ["menu frame", "pause title", "pause title baseline", "pause buttons"]
+FOCUS["server_links-pause"] = ["pause buttons"]
+FOCUS["server_links-screen"] = ["links header", "links list", "links back"]
+FOCUS["server_links-confirm"] = ["dialog"]
 for _m in ("base", "early", "late"):
     FOCUS[f"chat_delay-{_m}"] = ["chat rows"]
 for _s in ("chat_scale", "chat_look", "chat_size", "chat_default"):

@@ -146,9 +146,14 @@ struct Timed {
 
 enum ScreenEvent {
     Dialog(Nbt),
-    Sign { pos: [i32; 3], front: bool },
+    Sign {
+        pos: [i32; 3],
+        front: bool,
+    },
     OpenBook,
     Advancement(Value),
+    /// `harness_server_links`: `[{"known": id | "label": text, "url": text}]`.
+    ServerLinks(Value),
 }
 
 struct Start {
@@ -417,6 +422,11 @@ impl Shots {
             }
             if event["harness_open_book"].as_bool() == Some(true) {
                 screens.push(ScreenEvent::OpenBook);
+            }
+            if event["harness_server_links"].is_array() {
+                screens.push(ScreenEvent::ServerLinks(
+                    event["harness_server_links"].clone(),
+                ));
             }
             if event["harness_advancement"].is_object() {
                 screens.push(ScreenEvent::Advancement(
@@ -1314,6 +1324,25 @@ impl Shots {
                 }
                 out.push(PlayEvent::OpenBook(screens_cb::OpenBook { hand: 0 }));
                 out
+            }
+            ScreenEvent::ServerLinks(links) => {
+                let links = links
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .map(|link| screens_cb::ServerLink {
+                        label: match link["known"].as_i64() {
+                            Some(id) => screens_cb::ServerLinkLabel::Known(id as i32),
+                            None => screens_cb::ServerLinkLabel::Custom(text(
+                                link["label"].as_str().unwrap_or(""),
+                            )),
+                        },
+                        url: link["url"].as_str().unwrap_or("").to_string(),
+                    })
+                    .collect();
+                vec![PlayEvent::ServerLinks(Box::new(screens_cb::ServerLinks {
+                    links,
+                }))]
             }
             ScreenEvent::Advancement(a) => {
                 let id = a["id"]

@@ -1448,6 +1448,7 @@ impl Game {
                 self.local
                     .join(login.entity_id, login.spawn.game_mode, login.hardcore);
                 self.loading.begin(Instant::now(), LoadingBackdrop::Plain);
+                self.local.begin_loading();
                 self.dimension_name = login.spawn.dimension.clone();
                 self.flat_world = login.spawn.flat;
                 #[cfg(feature = "dev")]
@@ -1558,6 +1559,7 @@ impl Game {
                     &respawn.spawn.dimension,
                 );
                 self.loading.begin(Instant::now(), backdrop);
+                self.local.begin_loading();
                 self.dimension_name = respawn.spawn.dimension.clone();
             }
             PlayEvent::Chat {
@@ -2204,11 +2206,15 @@ impl Game {
         let held = false;
         let ready = !held && self.local.is_positioned() && {
             let at = self.local.position();
-            self.world
-                .column((at[0].floor() as i32) >> 4, (at[2].floor() as i32) >> 4)
-                .is_some()
+            let (cx, cz) = ((at[0].floor() as i32) >> 4, (at[2].floor() as i32) >> 4);
+            // The real screen stayed 6 to 14 ticks after the chunks arrived (the oracle's
+            // renderer): here it waits for the column under the player and its meshes.
+            self.world.column(cx, cz).is_some()
+                && (self.gfx.is_none() || !self.dirty.has_column(cx, cz))
         };
         if let Some(open) = self.loading.update(now, ready) {
+            // Player Loaded goes out ahead of this tick's movement, as in the real client.
+            self.local.finish_loading(&mut self.outgoing);
             log::info!(
                 "loading screen closed after {} ms ({})",
                 open.as_millis(),
@@ -2841,7 +2847,8 @@ impl Game {
             if self.screenshot_pending {
                 gfx.renderer.request_screenshot();
             }
-            gfx.renderer.set_background_blur(self.pause.wants_blur());
+            gfx.renderer
+                .set_background_blur(self.pause.wants_blur() || self.server_screens.wants_blur());
             gfx.renderer
                 .set_background_look(mako_render::BlurLook::MENU);
             let stats_phase = self.stats_live.then(|| lap.lap());
@@ -3351,6 +3358,24 @@ impl Game {
             if self.creative.is_some() {
                 self.creative_click(MouseButton::Left, true);
                 self.creative_click(MouseButton::Left, false);
+            } else if self.server_screens.is_open() {
+                let (size, cursor) = self.gui_geometry();
+                let out = self.server_screens.press(
+                    MouseButton::Left,
+                    cursor,
+                    size,
+                    self.chat.lang(),
+                    Instant::now(),
+                );
+                self.screens_outcome(out);
+                self.server_screens.release();
+            } else if self.pause.is_open() {
+                let (size, cursor) = self.gui_geometry();
+                let action = self
+                    .pause
+                    .press(MouseButton::Left, cursor, size, &mut self.options);
+                self.pause_action(action, event_loop);
+                self.pause.release();
             }
             // The oracle's clicks never move its mouse, which stays in the middle.
             let (width, height) = crate::v774_shots::WINDOW;
@@ -4058,6 +4083,9 @@ impl ApplicationHandler for Game {
                         screen.scroll(cursor, size, notches);
                     }
                 } else if self.consent.is_some() {
+                } else if self.server_screens.wants_blur() {
+                    let (size, _) = self.gui_geometry();
+                    self.server_screens.scroll(notches, size);
                 } else if self.pause.is_open() {
                     let (size, _) = self.gui_geometry();
                     self.pause.scroll(notches, size);

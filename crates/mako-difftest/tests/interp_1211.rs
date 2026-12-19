@@ -13,10 +13,10 @@ use std::path::Path;
 use mako_protocol::Packet;
 use mako_protocol::v774::entities::LpVec3;
 use mako_protocol::v774::entities::clientbound::{
-    MoveEntityPos, MoveEntityPosRot, MoveEntityRot, RotateHead, SpawnEntity, SyncEntityPosition,
-    TeleportEntity,
+    MoveEntityPos, MoveEntityPosRot, MoveEntityRot, RotateHead, SetPassengers, SpawnEntity,
+    SyncEntityPosition, TeleportEntity,
 };
-use mako_world_v774::{AVATAR_HEAD_LIMIT, EntityStore, HEAD_LIMIT, Motions, TICK_SECONDS};
+use mako_world_v774::{EntityStore, Motions, TICK_SECONDS, motion_rules};
 use serde_json::Value;
 
 type Result<T = ()> = std::result::Result<T, Box<dyn Error>>;
@@ -50,37 +50,48 @@ fn byte_of(angle: f32) -> i8 {
     (angle * 256.0 / 360.0).round() as i32 as i8
 }
 
+/// Angles of players and mannequins that turn toward where they walk come from the real client's
+/// own `atan2` approximation, which differs from the exact one by up to this many degrees.
+const WALK_ANGLE_TOLERANCE: f32 = 2e-4;
+
 /// Replays one trace; returns the first mismatch per scenario, or none.
 fn replay(file: &str) -> Result<Option<String>> {
     let trace = read("traces", file)?;
     let mut store = EntityStore::new();
     let mut motions = Motions::default();
-    let mut spawned = None;
+    let mut names: std::collections::HashMap<i64, String> = std::collections::HashMap::new();
     let mut compared = 0;
     for tick in trace["ticks"].as_array().ok_or("ticks")? {
         let n = tick["tick"].as_i64().unwrap_or(-1);
-        let remote = tick["remote"].as_array();
-        let Some(theirs) = remote.and_then(|r| r.first()) else {
+        let Some(remote) = tick["remote"].as_array().filter(|r| !r.is_empty()) else {
             continue;
         };
-        let id = theirs["id"].as_i64().ok_or("id")? as i32;
-        if spawned.is_none() {
-            store.spawn(&SpawnEntity {
-                entity_id: id,
-                uuid: 1,
-                kind: 1,
-                position: [
-                    f64::from_bits(hex64(&theirs["x"])?),
-                    f64::from_bits(hex64(&theirs["y"])?),
-                    f64::from_bits(hex64(&theirs["z"])?),
-                ],
-                velocity: LpVec3([0.0; 3]),
-                pitch: byte_of(f32::from_bits(hex32(&theirs["pitch"])?)),
-                yaw: byte_of(f32::from_bits(hex32(&theirs["yaw"])?)),
-                head_yaw: byte_of(f32::from_bits(hex32(&theirs["head"])?)),
-                data: 0,
-            });
-            spawned = Some(id);
+        for theirs in remote {
+            let id = theirs["id"].as_i64().ok_or("id")?;
+            if let Some(kind) = theirs["type"].as_str() {
+                names.insert(id, kind.to_string());
+            }
+            if store.get(id as i32).is_none() {
+                store.spawn(&SpawnEntity {
+                    entity_id: id as i32,
+                    uuid: id as u128,
+                    kind: 1,
+                    position: [
+                        f64::from_bits(hex64(&theirs["xo"])?),
+                        f64::from_bits(hex64(&theirs["yo"])?),
+                        f64::from_bits(hex64(&theirs["zo"])?),
+                    ],
+                    velocity: LpVec3([0.0; 3]),
+                    pitch: byte_of(f32::from_bits(hex32(&theirs["pitch"])?)),
+                    yaw: byte_of(f32::from_bits(hex32(
+                        theirs.get("body_o").unwrap_or(&theirs["yaw_o"]),
+                    )?)),
+                    head_yaw: byte_of(f32::from_bits(hex32(
+                        theirs.get("head").unwrap_or(&theirs["yaw"]),
+                    )?)),
+                    data: 0,
+                });
+            }
         }
         for packet in tick["packets"].as_array().into_iter().flatten() {
             let Some(kind) = packet["type"].as_str() else {
@@ -110,66 +121,87 @@ fn replay(file: &str) -> Result<Option<String>> {
                 ("recv_entity_position_sync", _) => {
                     store.sync_position(&SyncEntityPosition::decode_body(&mut r)?);
                 }
+                ("recv_set_passengers", _) => {
+                    store.set_passengers(&SetPassengers::decode_body(&mut r)?);
+                }
                 _ => {}
             }
         }
-        let limit = if file.starts_with("mannequin") {
-            AVATAR_HEAD_LIMIT
-        } else {
-            HEAD_LIMIT
-        };
-        motions.track_with(&store, |_| limit);
+        motions.track_rules(&store, |entity| {
+            let name = names.get(&i64::from(entity.id)).map_or("", String::as_str);
+            motion_rules(if name.is_empty() {
+                "minecraft:pig"
+            } else {
+                name
+            })
+        });
         motions.advance(TICK_SECONDS as f32, &store);
-        let motion = motions.get(id).ok_or("tracked")?;
-        let now = motion.sample(1.0);
-        let before = motion.sample(0.0);
-        let r = motion.raw();
-        let checks: [(&str, u64, u64); 6] = [
-            ("x", now.position[0].to_bits(), hex64(&theirs["x"])?),
-            ("y", now.position[1].to_bits(), hex64(&theirs["y"])?),
-            ("z", now.position[2].to_bits(), hex64(&theirs["z"])?),
-            ("xo", before.position[0].to_bits(), hex64(&theirs["xo"])?),
-            ("yo", before.position[1].to_bits(), hex64(&theirs["yo"])?),
-            ("zo", before.position[2].to_bits(), hex64(&theirs["zo"])?),
-        ];
-        for (name, ours, vanilla) in checks {
-            if ours != vanilla {
-                return Ok(Some(format!(
-                    "{file} tick {n}: {name} ours {} vs vanilla {}",
-                    f64::from_bits(ours),
-                    f64::from_bits(vanilla)
-                )));
-            }
-        }
-        let angles: [(&str, f32, &str); 8] = [
-            ("yaw", r.yaw, "yaw"),
-            ("pitch", r.pitch, "pitch"),
-            ("pitch_o", r.prev_pitch, "pitch_o"),
-            ("head", r.head_yaw, "head"),
-            ("head_o", r.prev_head_yaw, "head_o"),
-            ("body", r.body_yaw, "body"),
-            ("body_o", r.prev_body_yaw, "body_o"),
-            ("yaw_o", r.prev_yaw, "yaw_o"),
-        ];
-        for (name, ours, key) in angles {
-            if let Some(v) = theirs.get(key) {
-                let vanilla = hex32(v)?;
-                if ours.to_bits() != vanilla {
-                    if std::env::var("INTERP_ALL").is_ok() {
-                        eprintln!(
-                            "{file} tick {n}: {name} ours {ours:?} vs vanilla {:?}",
-                            f32::from_bits(vanilla)
-                        );
+        for theirs in remote {
+            let id = theirs["id"].as_i64().ok_or("id")? as i32;
+            let avatar = matches!(
+                names.get(&i64::from(id)).map(String::as_str),
+                Some("minecraft:mannequin" | "minecraft:player")
+            );
+            let motion = motions.get(id).ok_or("tracked")?;
+            let now = motion.sample(1.0);
+            let before = motion.sample(0.0);
+            let r = motion.raw();
+            let checks: [(&str, u64, u64); 6] = [
+                ("x", now.position[0].to_bits(), hex64(&theirs["x"])?),
+                ("y", now.position[1].to_bits(), hex64(&theirs["y"])?),
+                ("z", now.position[2].to_bits(), hex64(&theirs["z"])?),
+                ("xo", before.position[0].to_bits(), hex64(&theirs["xo"])?),
+                ("yo", before.position[1].to_bits(), hex64(&theirs["yo"])?),
+                ("zo", before.position[2].to_bits(), hex64(&theirs["zo"])?),
+            ];
+            let seated = motion.rides_offset();
+            for (name, ours, vanilla) in checks {
+                if ours != vanilla {
+                    // A seat with a sideways or forward offset is turned with the vehicle's yaw
+                    // by the real client's own sine table.
+                    let close =
+                        seated && (f64::from_bits(ours) - f64::from_bits(vanilla)).abs() < 1e-4;
+                    if close {
                         continue;
                     }
                     return Ok(Some(format!(
-                        "{file} tick {n}: {name} ours {ours} vs vanilla {}",
-                        f32::from_bits(vanilla)
+                        "{file} tick {n} entity {id}: {name} ours {} vs vanilla {}",
+                        f64::from_bits(ours),
+                        f64::from_bits(vanilla)
                     )));
                 }
             }
+            let angles: [(&str, f32, &str); 8] = [
+                ("yaw", r.yaw, "yaw"),
+                ("pitch", r.pitch, "pitch"),
+                ("pitch_o", r.prev_pitch, "pitch_o"),
+                ("head", r.head_yaw, "head"),
+                ("head_o", r.prev_head_yaw, "head_o"),
+                ("body", r.body_yaw, "body"),
+                ("body_o", r.prev_body_yaw, "body_o"),
+                ("yaw_o", r.prev_yaw, "yaw_o"),
+            ];
+            for (name, ours, key) in angles {
+                if let Some(v) = theirs.get(key) {
+                    let vanilla = f32::from_bits(hex32(v)?);
+                    let tolerant = avatar && name.starts_with("body");
+                    let same = ours.to_bits() == vanilla.to_bits()
+                        || (tolerant && (ours - vanilla).abs() < WALK_ANGLE_TOLERANCE);
+                    if !same {
+                        if std::env::var("INTERP_ALL").is_ok() {
+                            eprintln!(
+                                "{file} tick {n} entity {id}: {name} ours {ours:?} vs vanilla {vanilla:?}"
+                            );
+                            continue;
+                        }
+                        return Ok(Some(format!(
+                            "{file} tick {n} entity {id}: {name} ours {ours} vs vanilla {vanilla}"
+                        )));
+                    }
+                }
+            }
+            compared += 1;
         }
-        compared += 1;
     }
     if compared < 20 {
         return Err(format!("{file}: only {compared} ticks compared").into());
