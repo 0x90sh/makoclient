@@ -122,13 +122,13 @@
    ]
   },
   {
-   "tick": 40,
+   "tick": 300,
    "commands": [
     "weather rain 100000"
    ]
   },
   {
-   "tick": 190,
+   "tick": 450,
    "commands": [
     "weather thunder 100000"
    ]
@@ -141,7 +141,7 @@
  ],
  "steps": [
   {
-   "ticks": 40,
+   "ticks": 300,
    "keys": "",
    "screenshot": "r000"
   },

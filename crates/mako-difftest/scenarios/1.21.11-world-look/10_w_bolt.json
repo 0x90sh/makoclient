@@ -122,7 +122,7 @@
    ]
   },
   {
-   "tick": 159,
+   "tick": 299,
    "commands": [
     "summon minecraft:lightning_bolt 0 4 14"
    ]
@@ -134,7 +134,7 @@
  ],
  "steps": [
   {
-   "ticks": 160,
+   "ticks": 300,
    "keys": "",
    "screenshot": "pre"
   },

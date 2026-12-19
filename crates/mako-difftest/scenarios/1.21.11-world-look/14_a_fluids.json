@@ -545,7 +545,7 @@
  ],
  "steps": [
   {
-   "ticks": 30,
+   "ticks": 300,
    "keys": "",
    "screenshot": "f00"
   },

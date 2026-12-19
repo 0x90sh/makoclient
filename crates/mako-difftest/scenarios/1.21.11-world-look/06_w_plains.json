@@ -116,19 +116,19 @@
  ],
  "events": [
   {
-   "tick": 40,
+   "tick": 300,
    "commands": [
     "weather rain 100000"
    ]
   },
   {
-   "tick": 180,
+   "tick": 440,
    "commands": [
     "weather thunder 100000"
    ]
   },
   {
-   "tick": 280,
+   "tick": 540,
    "commands": [
     "weather clear 1000000"
    ]
@@ -140,7 +140,7 @@
  ],
  "steps": [
   {
-   "ticks": 40,
+   "ticks": 300,
    "keys": "",
    "screenshot": "r000"
   },

@@ -113,6 +113,8 @@ struct Step {
     tab: bool,
     chat: bool,
     shot: Option<String>,
+    /// The step turns the player to this yaw and pitch (either may stay as it was).
+    look: Option<(Option<f32>, Option<f32>)>,
 }
 
 /// A screen the oracle opens: the player inventory, or a server side window.
@@ -300,6 +302,12 @@ impl Shots {
                 tab: step["tab"].as_bool().unwrap_or(false),
                 chat: step["chat"].as_bool().unwrap_or(false),
                 shot: step["screenshot"].as_str().map(str::to_string),
+                look: (step["yaw"].is_number() || step["pitch"].is_number()).then(|| {
+                    (
+                        step["yaw"].as_f64().map(|v| v as f32),
+                        step["pitch"].as_f64().map(|v| v as f32),
+                    )
+                }),
             });
         }
         let mut events = Vec::new();
@@ -1196,6 +1204,19 @@ impl Shots {
 
     /// The oracle's own numbers for the frame of this step, when its state file is at hand.
     fn begin_step(&mut self, entity_id: i32, out: &mut Vec<PlayEvent>) {
+        if let Some((yaw, pitch)) = self.steps.get(self.step).and_then(|s| s.look) {
+            self.start.yaw = yaw.unwrap_or(self.start.yaw);
+            self.start.pitch = pitch.unwrap_or(self.start.pitch);
+            let [x, y, z] = self.start.position;
+            out.push(PlayEvent::Position(play_cb::SyncPosition {
+                teleport_id: TELEPORT_ID + 1 + self.step as i32,
+                position: [x, y + f64::from(Y_SHIFT), z],
+                motion: [0.0; 3],
+                yaw: self.start.yaw,
+                pitch: self.start.pitch,
+                relative: 0,
+            }));
+        }
         let Some(shot) = self.steps.get(self.step).and_then(|s| s.shot.clone()) else {
             return;
         };
