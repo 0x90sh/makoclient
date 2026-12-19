@@ -23,6 +23,8 @@ const SNEAK_EDGE_STEP: f64 = 0.05;
 pub const SPIN_ATTACK_TICKS: u8 = 20;
 /// How hard water pushes along its flow.
 const WATER_PUSH: f64 = 0.014;
+/// How hard flowing lava pushes in the overworld (the Minecraft Wiki; the Nether's is 0.007).
+const LAVA_PUSH: f64 = 0.0023333333333333335;
 /// The weakest push a nearly still player gets from water that flows at all (one step above
 /// 0.0045, as the real client computes it).
 const MIN_WATER_PUSH: f64 = 0.0045000000000000005;
@@ -586,6 +588,7 @@ impl Player {
         self.powder_last_tick = self.in_powder_snow;
         self.scan_mediums(world);
         self.push_by_water(world);
+        self.push_by_fluid(world, true, LAVA_PUSH);
 
         let eyes_before = self.eyes_in_water;
         let first_tick = !self.eyes_seen;
@@ -913,12 +916,12 @@ impl Player {
     /// start of each tick and, for a player who came into the water during the move, once more
     /// where the move ended.
     fn push_by_water(&mut self, world: &impl CollisionWorld) {
-        self.water_height = self.push_by_fluid(world, WATER_PUSH);
+        self.water_height = self.push_by_fluid(world, false, WATER_PUSH);
     }
 
     /// The flow push of whichever fluid `world` calls its fluid; returns how deep the fluid
     /// stands over the feet.
-    fn push_by_fluid(&mut self, world: &impl CollisionWorld, strength: f64) -> f64 {
+    fn push_by_fluid(&mut self, world: &impl CollisionWorld, lava: bool, strength: f64) -> f64 {
         let bounds = self.aabb();
         let (min_x, max_x) = (
             floor_double(bounds.min_x + 0.001),
@@ -939,10 +942,10 @@ impl Player {
         for x in min_x..max_x {
             for y in min_y..max_y {
                 for z in min_z..max_z {
-                    if world.fluid_state(x, y, z).is_empty() {
+                    if fluid_in(world, lava, x, y, z).is_empty() {
                         continue;
                     }
-                    let top = f64::from(y as f32 + fluid_height(world, x, y, z));
+                    let top = f64::from(y as f32 + fluid_height_of(world, lava, x, y, z));
                     if top < feet {
                         continue;
                     }
@@ -950,7 +953,7 @@ impl Player {
                     if self.abilities.flying {
                         continue;
                     }
-                    let mut flow = water_flow(world, x, y, z);
+                    let mut flow = water_flow(world, lava, x, y, z);
                     if height < 0.4 {
                         for axis in &mut flow {
                             *axis *= height;
@@ -1826,10 +1829,29 @@ impl Player {
 /// The height of the water in a block: a full block when water sits above it, else the
 /// block's own level.
 fn fluid_height(world: &impl CollisionWorld, x: i32, y: i32, z: i32) -> f32 {
-    let fluid = world.fluid_state(x, y, z);
+    fluid_height_of(world, false, x, y, z)
+}
+
+/// The fluid in a block: the water, or the lava when `lava` is set.
+fn fluid_in(
+    world: &impl CollisionWorld,
+    lava: bool,
+    x: i32,
+    y: i32,
+    z: i32,
+) -> crate::collision::FluidState {
+    if lava {
+        world.lava_state(x, y, z)
+    } else {
+        world.fluid_state(x, y, z)
+    }
+}
+
+fn fluid_height_of(world: &impl CollisionWorld, lava: bool, x: i32, y: i32, z: i32) -> f32 {
+    let fluid = fluid_in(world, lava, x, y, z);
     if fluid.is_empty() {
         0.0
-    } else if world.fluid_state(x, y + 1, z).is_empty() {
+    } else if fluid_in(world, lava, x, y + 1, z).is_empty() {
         fluid.own_height()
     } else {
         1.0
@@ -1847,8 +1869,8 @@ fn blocks_motion(world: &impl CollisionWorld, x: i32, y: i32, z: i32) -> bool {
 }
 
 /// Whether the block shows a full, sturdy face to water beside it.
-fn solid_face(world: &impl CollisionWorld, x: i32, y: i32, z: i32) -> bool {
-    world.fluid_state(x, y, z).is_empty()
+fn solid_face(world: &impl CollisionWorld, lava: bool, x: i32, y: i32, z: i32) -> bool {
+    fluid_in(world, lava, x, y, z).is_empty()
         && matches!(
             world.block_physics(x, y, z).kind,
             BlockKind::Solid
@@ -1863,16 +1885,16 @@ const HORIZONTAL: [(i32, i32); 4] = [(0, -1), (1, 0), (0, 1), (-1, 0)];
 
 /// The unit vector water in the block flows along: towards lower neighbours, down a drop and,
 /// for falling water against a wall, straight down.
-fn water_flow(world: &impl CollisionWorld, x: i32, y: i32, z: i32) -> [f64; 3] {
-    let own = world.fluid_state(x, y, z);
+fn water_flow(world: &impl CollisionWorld, lava: bool, x: i32, y: i32, z: i32) -> [f64; 3] {
+    let own = fluid_in(world, lava, x, y, z);
     let (mut fx, mut fz) = (0.0f64, 0.0f64);
     for (dx, dz) in HORIZONTAL {
-        let beside = world.fluid_state(x + dx, y, z + dz);
+        let beside = fluid_in(world, lava, x + dx, y, z + dz);
         let mut height = beside.own_height();
         let mut diff = 0.0f32;
         if height == 0.0 {
             if !blocks_motion(world, x + dx, y, z + dz) {
-                let below = world.fluid_state(x + dx, y - 1, z + dz);
+                let below = fluid_in(world, lava, x + dx, y - 1, z + dz);
                 height = below.own_height();
                 if height > 0.0 {
                     diff = own.own_height() - (height - 0.8888889f32);
@@ -1889,7 +1911,8 @@ fn water_flow(world: &impl CollisionWorld, x: i32, y: i32, z: i32) -> [f64; 3] {
     let mut flow = [fx, 0.0, fz];
     if own.falling
         && HORIZONTAL.iter().any(|&(dx, dz)| {
-            solid_face(world, x + dx, y, z + dz) || solid_face(world, x + dx, y + 1, z + dz)
+            solid_face(world, lava, x + dx, y, z + dz)
+                || solid_face(world, lava, x + dx, y + 1, z + dz)
         })
     {
         let length = (fx * fx + fz * fz).sqrt();

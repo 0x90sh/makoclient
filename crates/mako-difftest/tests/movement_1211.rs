@@ -1580,10 +1580,6 @@ fn replay(path: &Path, set: &str) -> Result<Vec<String>> {
     let mut explosion_done = false;
     for step in steps(&scenario)? {
         for n in 0..step.ticks {
-            if explosion_done && set == "1.21.11-explode" {
-                // Only the tick that takes the knockback is fitted (see the checklist row).
-                return Ok(Vec::new());
-            }
             if proven_ticks.is_some_and(|limit| tick >= limit) {
                 return Ok(Vec::new());
             }

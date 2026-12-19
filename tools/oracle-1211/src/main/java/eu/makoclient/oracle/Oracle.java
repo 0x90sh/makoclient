@@ -177,6 +177,8 @@ public final class Oracle {
 	private ItemStack lastHeld;
 	private final List<Entity> serverMobs = new CopyOnWriteArrayList<>();
 	private Vec3 motionAfterPacket;
+	/** The motion the player had when the tick began, before this tick's packets and input. */
+	private Vec3 motionHead;
 	private int interactionSequence;
 	private final boolean shots = Boolean.getBoolean("mako.oracle.shots");
 	private String pendingShot;
@@ -249,6 +251,9 @@ public final class Oracle {
 					break;
 				}
 				Capture.tick(tick);
+				if (scenario.attrs && mc.player != null) {
+					motionHead = mc.player.getDeltaMovement();
+				}
 				runEvents(mc);
 				applyInput(mc, scenario.inputAt(tick));
 				capturing = true;
@@ -962,8 +967,16 @@ public final class Oracle {
 			}
 			if (event.attribute != null) {
 				Scenario.Attribute spec = event.attribute;
-				Holder<Attribute> attribute = "health".equals(spec.name)
-						? Attributes.MAX_HEALTH : Attributes.MOVEMENT_SPEED;
+				Holder<Attribute> attribute = switch (spec.name == null ? "" : spec.name) {
+					case "health" -> Attributes.MAX_HEALTH;
+					case "gravity" -> Attributes.GRAVITY;
+					case "jump_strength" -> Attributes.JUMP_STRENGTH;
+					case "step_height" -> Attributes.STEP_HEIGHT;
+					case "scale" -> Attributes.SCALE;
+					case "safe_fall_distance" -> Attributes.SAFE_FALL_DISTANCE;
+					case "sneaking_speed" -> Attributes.SNEAKING_SPEED;
+					default -> Attributes.MOVEMENT_SPEED;
+				};
 				AttributeModifier modifier = new AttributeModifier(Identifier.fromNamespaceAndPath("mako",
 						"oracle-" + spec.uuid), spec.amount, operation(spec.operation));
 				server.execute(() -> {
@@ -1898,6 +1911,20 @@ public final class Oracle {
 		s.put("bb_height", Integer.toHexString(Float.floatToRawIntBits(p.getBbHeight())));
 		s.put("input", inputBits(p.input.keyPresses));
 		s.put("attack_progress", Integer.toHexString(Float.floatToRawIntBits(p.getAttackStrengthScale(0.5F))));
+		s.put("frozen", p.getTicksFrozen());
+		if (scenario.attrs) {
+			if (motionHead != null) {
+				s.put("motion_head", Arrays.asList(bits(motionHead.x), bits(motionHead.y), bits(motionHead.z)));
+			}
+			Map<String, Object> attrs = new LinkedHashMap<>();
+			attrs.put("gravity", bits(p.getAttributeValue(Attributes.GRAVITY)));
+			attrs.put("jump_strength", bits(p.getAttributeValue(Attributes.JUMP_STRENGTH)));
+			attrs.put("step_height", bits(p.getAttributeValue(Attributes.STEP_HEIGHT)));
+			attrs.put("scale", bits(p.getAttributeValue(Attributes.SCALE)));
+			attrs.put("safe_fall_distance", bits(p.getAttributeValue(Attributes.SAFE_FALL_DISTANCE)));
+			attrs.put("sneaking_speed", bits(p.getAttributeValue(Attributes.SNEAKING_SPEED)));
+			s.put("attrs", attrs);
+		}
 		s.put("creative_mode", p.getAbilities().instabuild);
 		s.put("game_mode", Minecraft.getInstance().gameMode.getPlayerMode().name());
 		MultiPlayerGameModeAccessor digging = (MultiPlayerGameModeAccessor) Minecraft.getInstance().gameMode;
