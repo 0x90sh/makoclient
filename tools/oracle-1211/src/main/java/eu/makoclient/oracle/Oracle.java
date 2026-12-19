@@ -19,6 +19,8 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -394,6 +396,9 @@ public final class Oracle {
 						}
 					}
 					state.put("projectiles", flying);
+				}
+				if (scenario.particles) {
+					state.put("particles", recordParticles(mc));
 				}
 				if (scenario.hasUi()) {
 					state.put("ui", uiState(mc));
@@ -2188,6 +2193,92 @@ public final class Oracle {
 			}
 			return menu;
 		}, Component.literal(window.title)));
+	}
+
+	/**
+	 * Every particle the client's particle engine holds, found by reflection (no names of the engine's own
+	 * containers are assumed): its class, a stable id, the name of its sprite and every numeric field of the
+	 * particle classes (position, previous position, motion, age, lifetime, size, gravity, friction, ...).
+	 */
+	private static List<Map<String, Object>> recordParticles(Minecraft mc) {
+		List<Object> found = new ArrayList<>();
+		Set<Object> seen = Collections.newSetFromMap(new IdentityHashMap<>());
+		try {
+			Field engine = Minecraft.class.getDeclaredField("particleEngine");
+			engine.setAccessible(true);
+			collectParticles(engine.get(mc), found, 0, seen);
+		} catch (ReflectiveOperationException e) {
+			throw new IllegalStateException(e);
+		}
+		List<Map<String, Object>> out = new ArrayList<>();
+		for (Object particle : found) {
+			if (out.size() >= 400) {
+				break;
+			}
+			Map<String, Object> entry = new LinkedHashMap<>();
+			entry.put("class", particle.getClass().getName());
+			entry.put("uid", System.identityHashCode(particle));
+			try {
+				for (Class<?> c = particle.getClass(); c != null && c.getName().startsWith("net.minecraft.client.particle."); c = c.getSuperclass()) {
+					for (Field field : c.getDeclaredFields()) {
+						if (java.lang.reflect.Modifier.isStatic(field.getModifiers())) {
+							continue;
+						}
+						field.setAccessible(true);
+						Class<?> type = field.getType();
+						if (type == int.class || type == float.class || type == double.class || type == boolean.class
+								|| type == long.class) {
+							entry.putIfAbsent(field.getName(), field.get(particle));
+						} else if (type.getSimpleName().equals("TextureAtlasSprite") && field.get(particle) != null) {
+							Object sprite = field.get(particle);
+							Object contents = sprite.getClass().getMethod("contents").invoke(sprite);
+							entry.put("sprite", String.valueOf(contents.getClass().getMethod("name").invoke(contents)));
+						}
+					}
+				}
+			} catch (ReflectiveOperationException e) {
+				throw new IllegalStateException(e);
+			}
+			out.add(entry);
+		}
+		return out;
+	}
+
+	private static void collectParticles(Object o, List<Object> out, int depth, Set<Object> seen)
+			throws ReflectiveOperationException {
+		if (o == null || depth > 5 || !seen.add(o)) {
+			return;
+		}
+		for (Class<?> c = o.getClass(); c != null; c = c.getSuperclass()) {
+			if (c.getName().equals("net.minecraft.client.particle.Particle")) {
+				out.add(o);
+				return;
+			}
+		}
+		if (o instanceof Map<?, ?> map) {
+			for (Object value : new ArrayList<>(map.values())) {
+				collectParticles(value, out, depth + 1, seen);
+			}
+			return;
+		}
+		if (o instanceof Iterable<?> iterable) {
+			for (Object value : iterable) {
+				collectParticles(value, out, depth + 1, seen);
+			}
+			return;
+		}
+		if (!o.getClass().getName().startsWith("net.minecraft.client.particle.")) {
+			return;
+		}
+		for (Class<?> c = o.getClass(); c != null && c != Object.class; c = c.getSuperclass()) {
+			for (Field field : c.getDeclaredFields()) {
+				if (java.lang.reflect.Modifier.isStatic(field.getModifiers()) || field.getType().isPrimitive()) {
+					continue;
+				}
+				field.setAccessible(true);
+				collectParticles(field.get(o), out, depth + 1, seen);
+			}
+		}
 	}
 
 	/** Sets the synced numbers of a menu (furnace progress, brewing time, anvil cost, enchantment offers), in packet property order. */

@@ -58,6 +58,8 @@ final class Scenario {
 	boolean recordTargets;
 	/** Writes the arrows and tridents in the client world (position, motion, synced data) each tick. */
 	boolean projectiles;
+	/** Writes every particle of the client's particle engine each tick: class, sprite and all numeric fields. */
+	boolean particles;
 	@SerializedName("held_state")
 	boolean heldState;
 	int selected;
