@@ -1332,15 +1332,6 @@ impl LocalPlayer {
     pub fn apply_velocity(&mut self, entity_id: i32, velocity: [f64; 3]) {
         if entity_id == self.entity_id {
             self.player.velocity = velocity;
-        } else if let Some(Riding {
-            vehicle_id,
-            kind: RideKind::Mount(ride),
-        }) = &mut self.riding
-        {
-            // The steered mob takes the server's motion (knockback, a push the server saw).
-            if *vehicle_id == entity_id {
-                ride.mount.velocity = velocity;
-            }
         }
     }
 
