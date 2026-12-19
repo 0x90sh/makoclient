@@ -139,6 +139,64 @@ pub struct SwingState {
     pub off_hand: bool,
 }
 
+/// What differs between entity types in how the real client moves them.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct MotionRules {
+    /// How far the head may turn from the body.
+    pub head_limit: f32,
+    /// Whether the swing timer advances. The real client only counts a swing down for the
+    /// entities whose per-tick update calls it (players and the hostile mobs); every other living
+    /// entity keeps `swingTime` at -1 after an Animate packet and never draws the swing.
+    pub ticks_swing: bool,
+}
+
+impl MotionRules {
+    pub const DEFAULT: Self = Self {
+        head_limit: HEAD_LIMIT,
+        ticks_swing: true,
+    };
+}
+
+/// The rules of an entity type by its registry name.
+pub fn motion_rules(name: &str) -> MotionRules {
+    MotionRules {
+        head_limit: if matches!(name, "minecraft:player" | "minecraft:mannequin") {
+            AVATAR_HEAD_LIMIT
+        } else {
+            HEAD_LIMIT
+        },
+        ticks_swing: !STILL_SWING_TYPES.contains(&name),
+    }
+}
+
+/// Entity types whose swing the real client never counts down (measured: after an Animate
+/// packet `swingTime` stays -1; `swing_types` and `swing_empty_hands` traces). All 29 hostile
+/// types measured (zombie, husk, drowned, skeletons, creeper, spiders, enderman, witch, illagers,
+/// vex, blaze, piglins, warden, ...) do count down, so a type missing from here does too.
+const STILL_SWING_TYPES: &[&str] = &[
+    "minecraft:allay",
+    "minecraft:armor_stand",
+    "minecraft:bat",
+    "minecraft:cat",
+    "minecraft:chicken",
+    "minecraft:cow",
+    "minecraft:ghast",
+    "minecraft:hoglin",
+    "minecraft:horse",
+    "minecraft:iron_golem",
+    "minecraft:magma_cube",
+    "minecraft:mannequin",
+    "minecraft:phantom",
+    "minecraft:pig",
+    "minecraft:rabbit",
+    "minecraft:sheep",
+    "minecraft:slime",
+    "minecraft:snow_golem",
+    "minecraft:villager",
+    "minecraft:wandering_trader",
+    "minecraft:wolf",
+];
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Motion {
     uuid: u128,
@@ -166,6 +224,7 @@ pub struct Motion {
     limb_swing: f32,
     limb_amount: f32,
     prev_limb_amount: f32,
+    ticks_swing: bool,
     swinging: bool,
     swing_off_hand: bool,
     swing_ticks: i32,
@@ -206,6 +265,7 @@ impl Motion {
             limb_swing: 0.0,
             limb_amount: 0.0,
             prev_limb_amount: 0.0,
+            ticks_swing: true,
             swinging: false,
             swing_off_hand: false,
             swing_ticks: 0,
@@ -217,6 +277,11 @@ impl Motion {
             swim: 0.0,
             prev_swim: 0.0,
         }
+    }
+
+    fn apply_rules(&mut self, rules: MotionRules) {
+        self.head_limit = rules.head_limit;
+        self.ticks_swing = rules.ticks_swing;
     }
 
     pub fn event(&mut self, event: MotionEvent) {
@@ -284,16 +349,18 @@ impl Motion {
             self.head_steps -= 1;
         }
 
-        if self.swinging {
-            self.swing_ticks += 1;
-            if self.swing_ticks >= SWING_TICKS {
+        if self.ticks_swing {
+            if self.swinging {
+                self.swing_ticks += 1;
+                if self.swing_ticks >= SWING_TICKS {
+                    self.swing_ticks = 0;
+                    self.swinging = false;
+                }
+            } else {
                 self.swing_ticks = 0;
-                self.swinging = false;
             }
-        } else {
-            self.swing_ticks = 0;
+            self.swing = self.swing_ticks as f32 / SWING_TICKS as f32;
         }
-        self.swing = self.swing_ticks as f32 / SWING_TICKS as f32;
 
         let dx = self.pos[0] - self.prev_pos[0];
         let dz = self.pos[2] - self.prev_pos[2];
@@ -446,16 +513,24 @@ impl Motions {
     /// Like `track`, with each entity's head limit (players and mannequins turn their heads
     /// 50 degrees from the body, everything else 75).
     pub fn track_with(&mut self, entities: &EntityStore, head_limit: impl Fn(&Entity) -> f32) {
+        self.track_rules(entities, |entity| MotionRules {
+            head_limit: head_limit(entity),
+            ..MotionRules::DEFAULT
+        });
+    }
+
+    /// Like `track`, with each entity's rules (`motion_rules` by type name).
+    pub fn track_rules(&mut self, entities: &EntityStore, rules: impl Fn(&Entity) -> MotionRules) {
         self.motions.retain(|id, _| entities.get(*id).is_some());
         for entity in entities.iter() {
             let motion = self.motions.entry(entity.id).or_insert_with(|| {
                 let mut motion = Motion::new(entity);
-                motion.head_limit = head_limit(entity);
+                motion.apply_rules(rules(entity));
                 motion
             });
             if motion.uuid != entity.uuid {
                 *motion = Motion::new(entity);
-                motion.head_limit = head_limit(entity);
+                motion.apply_rules(rules(entity));
             }
         }
     }

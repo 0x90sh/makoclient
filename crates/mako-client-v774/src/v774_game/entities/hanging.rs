@@ -114,8 +114,15 @@ pub fn orb_value(entity: &Entity) -> i32 {
     own_int(entity).unwrap_or(0)
 }
 
+/// The rotation of an item frame's stack in eighths of a turn: entity data 10, after the facing
+/// (8) and the item (9) (measured with the real client, `1.21.11-entity-state` `frames_items`).
+const FRAME_ROTATION_INDEX: u8 = 10;
+
 pub fn frame_rotation(entity: &Entity) -> i32 {
-    own_int(entity).unwrap_or(0)
+    match entity.metadata.get(&FRAME_ROTATION_INDEX) {
+        Some(EntityDataValue::Int(n)) => *n,
+        _ => 0,
+    }
 }
 
 /// A painting's picture and size in blocks.

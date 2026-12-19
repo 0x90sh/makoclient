@@ -9,6 +9,7 @@
 //! Our `EntityStore` and `Motions` take the same packets in the same order; every tick each entry,
 //! typed fact, swing and hurt field must agree.
 
+use std::collections::HashMap;
 use std::error::Error;
 use std::fs;
 use std::path::Path;
@@ -19,7 +20,7 @@ use mako_protocol::v774::hud::clientbound::{Animate, DamageEvent};
 use mako_protocol::v774::metadata::EntityDataValue;
 use mako_protocol::v774::metadata::clientbound::SetEntityData;
 use mako_protocol::v774::slot::clientbound::SetEquipment;
-use mako_world_v774::{EntityStore, Motion, MotionEvent, Motions, TICK_SECONDS};
+use mako_world_v774::{EntityStore, Motion, MotionEvent, Motions, TICK_SECONDS, motion_rules};
 use serde_json::Value;
 
 type Result<T = ()> = std::result::Result<T, Box<dyn Error>>;
@@ -82,6 +83,7 @@ fn replay(file: &str) -> Result<Report> {
     let mut store = EntityStore::new();
     let mut motions = Motions::default();
     let mut report = Report::default();
+    let mut names: HashMap<i32, String> = HashMap::new();
     for tick in trace["ticks"].as_array().ok_or("ticks")? {
         let n = tick["tick"].as_i64().unwrap_or(-1);
         for packet in tick["packets"].as_array().into_iter().flatten() {
@@ -106,7 +108,10 @@ fn replay(file: &str) -> Result<Report> {
                     }
                 }
                 "recv_damage_event" => {
-                    motions.event(DamageEvent::decode_body(&mut r)?.entity_id, MotionEvent::Hurt);
+                    motions.event(
+                        DamageEvent::decode_body(&mut r)?.entity_id,
+                        MotionEvent::Hurt,
+                    );
                 }
                 "recv_hurt_animation" => {
                     motions.event(
@@ -120,7 +125,15 @@ fn replay(file: &str) -> Result<Report> {
                 _ => {}
             }
         }
-        motions.track(&store);
+        // The trace names each entity's type; the client reads it from the registry.
+        for entity in tick["entity_state"].as_array().into_iter().flatten() {
+            if let (Some(id), Some(name)) = (entity["id"].as_i64(), entity["type"].as_str()) {
+                names.insert(id as i32, name.to_string());
+            }
+        }
+        motions.track_rules(&store, |entity| {
+            motion_rules(names.get(&entity.id).map_or("", String::as_str))
+        });
         motions.advance(TICK_SECONDS as f32, &store);
         let Some(theirs) = tick["entity_state"].as_array() else {
             continue;
@@ -133,9 +146,9 @@ fn replay(file: &str) -> Result<Report> {
             .collect();
         real.sort_unstable();
         if ours != real {
-            report
-                .problems
-                .push(format!("{file} tick {n}: entities ours {ours:?} vs real {real:?}"));
+            report.problems.push(format!(
+                "{file} tick {n}: entities ours {ours:?} vs real {real:?}"
+            ));
             continue;
         }
         for entity in theirs {
@@ -172,12 +185,15 @@ fn compare(
                 value.write(&mut out)?;
                 let ours_hex: String = out.iter().map(|b| format!("{b:02x}")).collect();
                 if ours_hex != wire {
-                    report
-                        .problems
-                        .push(format!("{at}: entry {index} ours {ours_hex} vs real {wire}"));
+                    report.problems.push(format!(
+                        "{at}: entry {index} ours {ours_hex} vs real {wire}"
+                    ));
                 }
             }
             None if default => {}
+            // The real client's own constructor sets this before the server's entity data
+            // arrives (a vex floats); we only hold what the server sent.
+            None if kind == "minecraft:vex" && index == 5 => {}
             None => report
                 .problems
                 .push(format!("{at}: entry {index} missing, real holds {wire}")),
@@ -185,9 +201,9 @@ fn compare(
     }
     for index in ours.metadata.keys() {
         if !seen.contains(index) {
-            report
-                .problems
-                .push(format!("{at}: we hold entry {index}, the real client has none"));
+            report.problems.push(format!(
+                "{at}: we hold entry {index}, the real client has none"
+            ));
         }
     }
 
@@ -223,9 +239,12 @@ fn compare(
         matches!(ours.metadata.get(&4), Some(EntityDataValue::Boolean(true))).to_string(),
         b("silent"),
     );
+    // A vex is created without gravity by the real client's own constructor.
+    let floats = kind == "minecraft:vex" && !ours.metadata.contains_key(&5);
     check(
         "no_gravity",
-        matches!(ours.metadata.get(&5), Some(EntityDataValue::Boolean(true))).to_string(),
+        (floats || matches!(ours.metadata.get(&5), Some(EntityDataValue::Boolean(true))))
+            .to_string(),
         b("no_gravity"),
     );
     let air = match ours.metadata.get(&1) {
@@ -299,7 +318,8 @@ fn compare(
         check("marker", (stand & 16 != 0).to_string(), b("marker"));
     }
     if kind == "minecraft:item_frame" || kind == "minecraft:glow_item_frame" {
-        let rotation = match ours.metadata.get(&9) {
+        // Entity data 8 is the facing, 9 the item and 10 the rotation (measured).
+        let rotation = match ours.metadata.get(&10) {
             Some(EntityDataValue::Int(rotation)) => *rotation,
             _ => 0,
         };
@@ -320,7 +340,10 @@ fn compare(
                 .map_or((0, 0), |s| (s.item_id, s.count.max(0)));
             let (item, count) = if count == 0 { (0, 0) } else { (item, count) };
             report.equipment += 1;
-            let want = (real[0].as_i64().ok_or("id")?, real[1].as_i64().ok_or("count")?);
+            let want = (
+                real[0].as_i64().ok_or("id")?,
+                real[1].as_i64().ok_or("count")?,
+            );
             if (i64::from(item), i64::from(count)) != want {
                 report.problems.push(format!(
                     "{at}: {name} ours {item}x{count} vs real {}x{}",
@@ -360,14 +383,22 @@ fn compare_swing(at: &str, swing: &Value, motion: &Motion, report: &mut Report) 
             ours.off_hand
         ));
     }
-    for (name, t, key) in [("anim", 1.0, "anim"), ("anim_o", 0.0, "anim_o")] {
-        let theirs = hex32(&swing[key])?;
+    // The drawn progress between the previous and the current tick (`getAttackAnim`): from
+    // `oAttackAnim` to `attackAnim`, the long way round when it wrapped to 0.
+    let (prev, now) = (hex32(&swing["anim_o"])?, hex32(&swing["anim"])?);
+    let delta = if now < prev {
+        now - prev + 1.0
+    } else {
+        now - prev
+    };
+    for t in [0.0, 0.5, 1.0] {
+        let theirs = prev + delta * t;
         let mine = motion.sample(t).swing;
         report.swing += 1;
         if (mine - theirs).abs() > 1e-6 {
             report
                 .problems
-                .push(format!("{at}: {name} ours {mine} vs real {theirs}"));
+                .push(format!("{at}: swing at {t} ours {mine} vs real {theirs}"));
         }
     }
     Ok(())
@@ -387,9 +418,10 @@ fn compare_hurt(at: &str, hurt: &Value, motion: &Motion, report: &mut Report) ->
     let flash = motion.sample(1.0).hurt;
     report.hurt += 1;
     if flash != (time > 0 || dead > 0) {
-        report
-            .problems
-            .push(format!("{at}: hurt flash ours {flash} vs real {}", time > 0 || dead > 0));
+        report.problems.push(format!(
+            "{at}: hurt flash ours {flash} vs real {}",
+            time > 0 || dead > 0
+        ));
     }
     Ok(())
 }
@@ -405,7 +437,11 @@ fn run(files: &[&str], min_entries: usize) -> Result<Report> {
         all.hurt += one.hurt;
         all.equipment += one.equipment;
     }
-    assert!(all.entries >= min_entries, "{} entries compared", all.entries);
+    assert!(
+        all.entries >= min_entries,
+        "{} entries compared",
+        all.entries
+    );
     Ok(all)
 }
 
@@ -440,7 +476,15 @@ fn entity_data_and_typed_facts_match_the_real_client() -> Result {
 
 #[test]
 fn swing_and_hurt_fields_match_the_real_client() -> Result {
-    let report = run(&["swing.json", "swing_empty_hands.json", "hurt.json"], 500)?;
+    let report = run(
+        &[
+            "swing.json",
+            "swing_empty_hands.json",
+            "swing_types.json",
+            "hurt.json",
+        ],
+        500,
+    )?;
     eprintln!("swing {} hurt {}", report.swing, report.hurt);
     assert!(report.swing > 200 && report.hurt > 200);
     assert_clean(&report);
