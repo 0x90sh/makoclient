@@ -144,6 +144,8 @@
  ],
  "fall": true,
  "loose": true,
+ "free_start": true,
+ "settle": 2,
  "probe": [
   [
    0,
