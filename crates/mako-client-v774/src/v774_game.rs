@@ -228,6 +228,118 @@ fn refresh_map_preview(
     }
 }
 
+/// The pattern a banner layer names, by its short texture name.
+fn layer_pattern_name(
+    world: &World,
+    layer: &mako_protocol::v774::slot::BannerPatternLayer,
+) -> Option<String> {
+    use mako_protocol::v774::slot::RegistryHolder;
+    let name = match &layer.pattern {
+        RegistryHolder::Registry(id) => world.registries.name("minecraft:banner_pattern", *id)?,
+        RegistryHolder::Direct(data) => data.asset_id.as_str(),
+    };
+    Some(name.strip_prefix("minecraft:").unwrap_or(name).to_string())
+}
+
+/// Keeps the loom's flags in the GUI atlas current: its visible patterns on a gray banner and
+/// the banner in the result slot, redrawn only when one of them changed.
+fn refresh_loom_flags(
+    world: &World,
+    containers: &ContainerScreen,
+    banners: &mut banners::Banners,
+    textures: &ContainerTextures,
+    shown: &mut u64,
+    renderer: &Renderer,
+) {
+    use std::hash::{Hash, Hasher};
+    const GRAY: usize = 7;
+    let result = world
+        .inventory
+        .menu_slot(3)
+        .filter(|stack| !stack.is_empty());
+    let layers = result.map(|stack| {
+        stack.added.iter().find_map(|c| match c {
+            mako_protocol::v774::slot::DataComponent::BannerPatterns(layers) => Some(layers),
+            _ => None,
+        })
+    });
+    let mut hasher = rustc_hash::FxHasher::default();
+    for id in containers.loom_visible() {
+        id.hash(&mut hasher);
+    }
+    if let Some(stack) = result {
+        stack.item_id.hash(&mut hasher);
+        for layer in layers.flatten().into_iter().flatten() {
+            layer.color.hash(&mut hasher);
+            layer_pattern_name(world, layer).hash(&mut hasher);
+        }
+    }
+    let key = hasher.finish();
+    if *shown == key {
+        return;
+    }
+    *shown = key;
+    let mut read = |path: &str| {
+        let dir = MinecraftDir::locate().ok()?;
+        dir.version(VERSION_ID).ok()?.read(path).ok()
+    };
+    let cells = crate::v774_containers::LOOM_FLAG_CELLS;
+    let (width, height) = (banners::FLAG_WIDTH as usize, banners::FLAG_HEIGHT as usize);
+    let mut strip = mako_assets::Image {
+        width: (width * cells) as u32,
+        height: height as u32,
+        rgba: vec![0; width * cells * height * 4],
+    };
+    let mut put = |cell: usize, flag: mako_assets::Image| {
+        for y in 0..height {
+            let from = y * width * 4;
+            let to = (y * width * cells + cell * width) * 4;
+            strip.rgba[to..to + width * 4].copy_from_slice(&flag.rgba[from..from + width * 4]);
+        }
+    };
+    for (cell, id) in containers.loom_visible().enumerate() {
+        let Some(name) = world.registries.name("minecraft:banner_pattern", id) else {
+            continue;
+        };
+        let name = name.strip_prefix("minecraft:").unwrap_or(name);
+        if let Some(flag) = banners.flag_image(GRAY, &[(name, 0)], &mut read) {
+            put(cell, flag);
+        }
+    }
+    if let Some(stack) = result {
+        let base = world
+            .item_name(stack.item_id)
+            .and_then(|name| name.strip_prefix("minecraft:"))
+            .and_then(|name| name.strip_suffix("_banner"))
+            .and_then(|colour| {
+                mako_render::v774::block_entities::DYE_NAMES
+                    .iter()
+                    .position(|dye| *dye == colour)
+            })
+            .unwrap_or(0);
+        let names: Vec<(String, usize)> = layers
+            .flatten()
+            .into_iter()
+            .flatten()
+            .filter_map(|layer| {
+                Some((
+                    layer_pattern_name(world, layer)?,
+                    usize::try_from(layer.color).ok()?,
+                ))
+            })
+            .collect();
+        let refs: Vec<(&str, usize)> = names.iter().map(|(n, d)| (n.as_str(), *d)).collect();
+        if let Some(flag) = banners.flag_image(base, &refs, &mut read) {
+            put(cells - 1, flag);
+        }
+    }
+    textures.write_dynamic(
+        renderer,
+        crate::v774_containers::Background::LoomFlags,
+        &strip,
+    );
+}
+
 struct Gfx {
     window: Arc<Window>,
     renderer: Renderer,
@@ -313,6 +425,8 @@ pub struct Game {
     map_draw: maps::MapDraw,
     /// The map and revision the cartography table's picture shows.
     map_preview: Option<(i32, u32)>,
+    /// What the loom's flags in the GUI atlas show (a hash of the patterns and the result).
+    loom_flags: u64,
     lids: lids::Lids,
     lid_dirty: Vec<[i32; 3]>,
     skulls: skulls::Skulls,
@@ -526,6 +640,7 @@ impl Game {
             maps: maps::MapStore::default(),
             map_draw: maps::MapDraw::default(),
             map_preview: None,
+            loom_flags: u64::MAX,
             lids: lids::Lids::default(),
             lid_dirty: Vec::new(),
             skulls: skulls::Skulls::default(),
@@ -1543,6 +1658,7 @@ impl Game {
         self.maps.clear();
         self.map_draw.clear();
         self.map_preview = None;
+        self.loom_flags = u64::MAX;
         self.lids.clear();
         self.skulls.clear();
         self.dirty.clear();
@@ -3032,6 +3148,16 @@ impl Game {
             };
             let container = self.inventory_open && self.containers.is_open(&self.world.inventory);
             if container {
+                if self.containers.is_loom() {
+                    refresh_loom_flags(
+                        &self.world,
+                        &self.containers,
+                        &mut self.banners,
+                        &self.assets.containers,
+                        &mut self.loom_flags,
+                        &gfx.renderer,
+                    );
+                }
                 if self.containers.is_cartography() {
                     refresh_map_preview(
                         &self.world,
@@ -3255,7 +3381,15 @@ impl Game {
                             .map(|entry| (entry.scale, entry.locked));
                         crate::v774_tooltip::map_lines(stack, data, self.chat.lang(), &mut lines);
                     }
-                    crate::v774_chat::draw_tooltip(ui, &crate::v774_tooltip::spans(lines), logical);
+                    // The real client's item tooltip: pitch 10 and a 2 pixel gap under the name (the
+                    // same box as the enchanting offers', measured with a map in run 50504124983).
+                    crate::v774_chat::draw_tooltip_spaced(
+                        ui,
+                        &crate::v774_tooltip::spans(lines),
+                        logical,
+                        10.0,
+                        2.0,
+                    );
                 }
             }
             let chat_cursor = (
