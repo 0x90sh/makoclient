@@ -161,7 +161,7 @@ const FROG_ARM_R: [Cube; 1] = [c([0.0, 32.0], [-1.0, 0.0, -1.5], [2.0, 3.0, 3.0]
 const FROG_ARM_L: [Cube; 1] = [c([0.0, 38.0], [-1.0, 0.0, -1.5], [2.0, 3.0, 3.0])];
 
 static FROG_PARTS: [PPart; 9] = [
-    pp("body", &FROG_BODY, [0.0, 22.0, 4.0]).rot(-0.7, 0.0, 0.0),
+    pp("body", &FROG_BODY, [0.0, 23.0, 4.0]).rot(-0.7, 0.0, 0.0),
     pp("head", &FROG_HEAD, [0.0, 21.0, -3.0])
         .rot(-0.7, 0.0, 0.0)
         .look(),
@@ -170,8 +170,8 @@ static FROG_PARTS: [PPart; 9] = [
     pp("tongue", &FROG_TONGUE, [0.0, 1.0, -1.0]).of(1).mask(0),
     pp("right_hind_leg", &FROG_THIGH_R, [-3.5, 21.0, 4.0]).limb(0.0, 0.6),
     pp("left_hind_leg", &FROG_THIGH_L, [3.5, 21.0, 4.0]).limb(PI, 0.6),
-    pp("right_arm", &FROG_ARM_R, [-4.0, 21.0, -2.0]).limb(PI, 0.6),
-    pp("left_arm", &FROG_ARM_L, [4.0, 21.0, -2.0]).limb(0.0, 0.6),
+    pp("right_arm", &FROG_ARM_R, [-4.0, 21.5, -2.0]).limb(PI, 0.6),
+    pp("left_arm", &FROG_ARM_L, [4.0, 21.5, -2.0]).limb(0.0, 0.6),
 ];
 
 fn frog_layers(look: &Look, out: &mut Layers) {
@@ -528,7 +528,7 @@ static ARMADILLO_PARTS: [PPart; 9] = [
     pp("left_hind_leg", &ARMA_LEG_HL, [3.0, 21.0, 5.0]).limb(PI, LEG_SWING),
     pp("right_front_leg", &ARMA_LEG_FR, [-3.0, 21.0, -5.0]).limb(PI, LEG_SWING),
     pp("left_front_leg", &ARMA_LEG_FL, [3.0, 21.0, -5.0]).limb(0.0, LEG_SWING),
-    pp("cube", &ARMA_CUBE, [0.0, 24.0, 0.0]).mask(STATE_A),
+    pp("cube", &ARMA_CUBE, [0.43, 24.45, 0.52]).mask(STATE_A),
 ];
 
 fn armadillo_layers(look: &Look, out: &mut Layers) {
@@ -551,11 +551,13 @@ const GOAT_LEG_HR: [Cube; 1] = [c([49.0, 29.0], [-1.5, 0.0, -1.5], [3.0, 6.0, 3.
 
 static GOAT_PARTS: [PPart; 8] = [
     pp("body", &GOAT_BODY, [0.0, 24.0, 0.0]),
-    pp("head", &GOAT_HEAD, [0.0, 13.0, -6.0]).look(),
-    pp("right_horn", &GOAT_HORN, [-2.0, -3.5, -4.0])
+    pp("head", &GOAT_HEAD, [0.0, 10.4, -8.24])
+        .rot(-0.148, 0.0, 0.0)
+        .look(),
+    pp("right_horn", &GOAT_HORN, [-2.0, -1.69, -4.0])
         .of(1)
         .mask(STATE_A),
-    pp("left_horn", &GOAT_HORN, [2.0, -3.5, -4.0])
+    pp("left_horn", &GOAT_HORN, [2.0, -1.69, -4.0])
         .of(1)
         .mask(STATE_B),
     pp("front_left_leg", &GOAT_LEG_FL, [2.5, 14.0, -4.5]).limb(PI, LEG_SWING),
@@ -640,7 +642,9 @@ const SNIFFER_EAR_R: [Cube; 1] = [c([48.0, 0.0], [-1.0, 0.0, -3.0], [1.0, 19.0, 
 
 static SNIFFER_PARTS: [PPart; 10] = [
     pp("body", &SNIFFER_BODY, [0.0, 5.0, 0.0]),
-    pp("head", &SNIFFER_HEAD, [0.0, 11.5, -19.5]).look(),
+    pp("head", &SNIFFER_HEAD, [0.0, 12.5, -18.0])
+        .rot(-0.25, 0.0, 0.0)
+        .look(),
     pp("left_ear", &SNIFFER_EAR_L, [6.5, 4.0, -2.5]).of(1),
     pp("right_ear", &SNIFFER_EAR_R, [-6.5, 4.0, -2.5]).of(1),
     pp("right_front_leg", &SNIFFER_LEG_R, [-7.5, 15.0, -15.0]).limb(0.0, LEG_SWING),
@@ -690,18 +694,18 @@ static MOOSHROOM_PARTS: [PPart; 22] = [
     mush("m1_1", [3.5, 2.0, 8.0], PI * 5.0 / 4.0),
     mush("m1_2", [3.5, 2.0, 8.0], -PI / 4.0),
     mush("m1_3", [3.5, 2.0, 8.0], PI * 3.0 / 4.0),
-    mush("m2_0", [-4.5, 2.0, 2.0], PI / 4.0),
-    mush("m2_1", [-4.5, 2.0, 2.0], PI * 5.0 / 4.0),
-    mush("m2_2", [-4.5, 2.0, 2.0], -PI / 4.0),
-    mush("m2_3", [-4.5, 2.0, 2.0], PI * 3.0 / 4.0),
-    mush("m3_0", [3.5, 2.0, -4.0], PI / 4.0),
-    mush("m3_1", [3.5, 2.0, -4.0], PI * 5.0 / 4.0),
-    mush("m3_2", [3.5, 2.0, -4.0], -PI / 4.0),
-    mush("m3_3", [3.5, 2.0, -4.0], PI * 3.0 / 4.0),
-    mush("m4_0", [0.0, -2.0, -9.0], PI / 4.0),
-    mush("m4_1", [0.0, -2.0, -9.0], PI * 5.0 / 4.0),
-    mush("m4_2", [0.0, -2.0, -9.0], -PI / 4.0),
-    mush("m4_3", [0.0, -2.0, -9.0], PI * 3.0 / 4.0),
+    mush("m2_0", [-0.68, 2.0, 0.61], PI / 4.0),
+    mush("m2_1", [-0.68, 2.0, 0.61], PI * 5.0 / 4.0),
+    mush("m2_2", [-0.68, 2.0, 0.61], -PI / 4.0),
+    mush("m2_3", [-0.68, 2.0, 0.61], PI * 3.0 / 4.0),
+    mush("m3_0", [3.5, 2.0, -2.27], PI / 4.0),
+    mush("m3_1", [3.5, 2.0, -2.27], PI * 5.0 / 4.0),
+    mush("m3_2", [3.5, 2.0, -2.27], -PI / 4.0),
+    mush("m3_3", [3.5, 2.0, -2.27], PI * 3.0 / 4.0),
+    mush("m4_0", [3.12, -2.0, -9.47], PI / 4.0),
+    mush("m4_1", [3.12, -2.0, -9.47], PI * 5.0 / 4.0),
+    mush("m4_2", [3.12, -2.0, -9.47], -PI / 4.0),
+    mush("m4_3", [3.12, -2.0, -9.47], PI * 3.0 / 4.0),
 ];
 
 fn mooshroom_layers(look: &Look, out: &mut Layers) {
