@@ -209,7 +209,11 @@ fn first_waits_follow_the_frequency_option() -> Result<()> {
     manager.stopped_outside();
     manager.set_frequency(Frequency::Frequent, Some(&track), &mut roll);
     let mut waited = 0;
-    while manager.tick(Some(&track), 1.0, false, &mut roll).start.is_none() {
+    while manager
+        .tick(Some(&track), 1.0, false, &mut roll)
+        .start
+        .is_none()
+    {
         waited += 1;
     }
     assert_eq!(waited, 12_000);

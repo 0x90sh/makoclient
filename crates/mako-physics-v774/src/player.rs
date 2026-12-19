@@ -221,6 +221,9 @@ pub struct Player {
     /// The local spin attack counter, 20 at a Riptide release.
     pub spin_ticks: u8,
     pub in_water: bool,
+    /// The velocity the last move used (after this tick's acceleration, before friction and
+    /// gravity): what the splash and swim sounds measure.
+    pub move_velocity: [f64; 3],
     /// The eyes were under water at the last refresh; the swim start reads it one tick late.
     pub eyes_in_water: bool,
     eyes_seen: bool,
@@ -287,6 +290,7 @@ impl Player {
             spin_attack: false,
             spin_ticks: 0,
             in_water: false,
+            move_velocity: [0.0; 3],
             eyes_in_water: false,
             eyes_seen: false,
             in_lava: false,
@@ -1636,6 +1640,7 @@ impl Player {
         check_sneak_edge: bool,
     ) -> crate::collision::CollisionResult {
         let (mut dx, dy, mut dz) = (self.velocity[0], self.velocity[1], self.velocity[2]);
+        self.move_velocity = self.velocity;
         let start = self.aabb();
         let view = PowderView {
             inner: world,

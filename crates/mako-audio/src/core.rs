@@ -97,7 +97,7 @@ struct Record {
 }
 
 pub const MAX_RECORDS: usize = 8;
-const RECORD_VOLUME: f32 = 4.0;
+pub const RECORD_VOLUME: f32 = 4.0;
 
 fn refill(buffer: &StreamBuffer, stream: &mut OggStream, frames: &mut Vec<[f32; 2]>) -> bool {
     while buffer.queue.len() + STREAM_REFILL_MARGIN < STREAM_QUEUE_FRAMES {

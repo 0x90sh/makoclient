@@ -2577,12 +2577,11 @@ impl LocalPlayer {
         moving: &impl CollisionWorld,
         out: &mut Vec<Outgoing>,
     ) {
-        let prior_velocity = self.player.velocity;
         let tick = self
             .player
             .tick_pushed(input, moving, &self.pushers, &self.spin_targets);
         self.report_flight(out);
-        self.track_motion_sounds(world, prior_velocity, tick.fall_damage);
+        self.track_motion_sounds(world, tick.fall_damage);
         for _ in 0..self.rockets {
             self.player.apply_rocket_boost();
         }
@@ -2607,12 +2606,7 @@ impl LocalPlayer {
         out.push(Outgoing::TickEnd(tick.client_tick_end));
     }
 
-    fn track_motion_sounds(
-        &mut self,
-        world: &impl CollisionWorld,
-        prior_velocity: [f64; 3],
-        fall_damage: f32,
-    ) {
+    fn track_motion_sounds(&mut self, world: &impl CollisionWorld, fall_damage: f32) {
         self.tick_count += 1;
         let player = &self.player;
         let position = player.position;
@@ -2622,8 +2616,7 @@ impl LocalPlayer {
             world.block_physics(bx, (y - 1e-5).floor() as i32, bz).kind == BlockKind::Air;
         let motion = Motion {
             moved: [0, 1, 2].map(|axis| position[axis] - self.previous[axis]),
-            velocity: player.velocity,
-            prior_velocity,
+            velocity: player.move_velocity,
             on_ground: player.on_ground,
             climbing: player.on_climbable,
             sneaking: player.crouching,

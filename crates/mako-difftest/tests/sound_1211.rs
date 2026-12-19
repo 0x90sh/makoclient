@@ -241,34 +241,41 @@ fn pos_of(tick: &Value) -> Result<[f64; 3]> {
     ])
 }
 
-fn motion_of(tick: &Value) -> Result<[f64; 3]> {
-    Ok([
-        bits64(&tick["motion_x"])?,
-        bits64(&tick["motion_y"])?,
-        bits64(&tick["motion_z"])?,
-    ])
-}
-
 /// What our step tracker makes of the real client's movement, as the sounds it would play.
 fn ours(trace: &Value, stage: &Stage, phase: f64) -> Result<Vec<Heard>> {
     let ticks = trace["ticks"].as_array().ok_or("ticks")?;
     let mut tracker = StepTracker::with_phase(phase);
     let mut chime = Chime::default();
     let mut previous = pos_of(&ticks[0])?;
-    let mut previous_motion = motion_of(&ticks[0])?;
     let mut out = Vec::new();
     let mut kinds = Vec::new();
+    // The first recorded tick tells whether the player starts in the water.
+    {
+        let first = pos_of(&ticks[0])?;
+        let (bx, bz) = (first[0].floor() as i32, first[2].floor() as i32);
+        let start = Motion {
+            in_water: (0..=2).any(|up| {
+                let cell = first[1].floor() as i32 + up;
+                stage.block(bx, cell, bz) == Some("water")
+                    && first[1] < f64::from(cell) + 0.8889
+                    && first[1] + 1.8 > f64::from(cell)
+            }),
+            on_ground: ticks[0]["on_ground"].as_bool().unwrap_or(true),
+            ..Motion::default()
+        };
+        tracker.tick(&start, &mut kinds);
+        kinds.clear();
+    }
     for (i, tick) in ticks.iter().enumerate().skip(1) {
         let position = pos_of(tick)?;
-        let velocity = motion_of(tick)?;
         let (bx, bz) = (position[0].floor() as i32, position[2].floor() as i32);
         let support_air = stage
             .block(bx, (position[1] - 1e-5).floor() as i32, bz)
             .is_none();
         let motion = Motion {
             moved: [0, 1, 2].map(|axis| position[axis] - previous[axis]),
-            velocity,
-            prior_velocity: previous_motion,
+            // The velocity the move used is the distance it covered.
+            velocity: [0, 1, 2].map(|axis| position[axis] - previous[axis]),
             on_ground: tick["on_ground"].as_bool().ok_or("on_ground")?,
             sneaking: tick["sneaking"].as_bool().ok_or("sneaking")?,
             swimming: tick["pose"].as_str() == Some("SWIMMING"),
@@ -345,7 +352,6 @@ fn ours(trace: &Value, stage: &Stage, phase: f64) -> Result<Vec<Heard>> {
             }
         }
         previous = position;
-        previous_motion = velocity;
     }
     Ok(out)
 }
@@ -454,7 +460,7 @@ fn footsteps_match_vanilla_1_21_11() -> Result<()> {
             failures.extend(best.map(|(_, text)| text));
         }
         assert!(
-            name == "sneak_walk" || vanilla.len() >= 3,
+            matches!(name, "sneak_walk" | "jump_in_water") || vanilla.len() >= 3,
             "{name}: the real client made {} steps",
             vanilla.len()
         );
@@ -770,5 +776,35 @@ fn server_sound_packets_play_as_in_vanilla_1_21_11() -> Result<()> {
         }
     }
     assert!(checked >= 6, "only {checked} sound packets");
+    Ok(())
+}
+
+/// A jump has no sound of its own: standing jumps on stone are silent from the takeoff to the
+/// landing, and the only sounds of a sprinting bunny hop are footsteps on the ticks the player
+/// stands on the ground, never on a takeoff or in the air.
+#[test]
+fn jumping_makes_no_sound_of_its_own_in_vanilla_1_21_11() -> Result<()> {
+    let trace = read("jump_stone.json")?;
+    let sounds = heard(&trace)?;
+    // Two standing jumps in the first 60 ticks, walking jumps after them.
+    assert!(sounds.iter().all(|s| s.tick >= 60), "{sounds:?}");
+    let ticks = trace["ticks"].as_array().ok_or("ticks")?;
+    let airborne = ticks[..60]
+        .iter()
+        .filter(|t| t["on_ground"].as_bool() == Some(false))
+        .count();
+    assert!(airborne >= 10, "the jumps never left the ground");
+    let trace = read("sprint_jump.json")?;
+    let ticks = trace["ticks"].as_array().ok_or("ticks")?;
+    let sounds = heard(&trace)?;
+    assert!(sounds.len() >= 4);
+    for sound in &sounds {
+        assert!(sound.event.ends_with(".step"), "{sound:?}");
+        assert_eq!(
+            ticks[sound.tick]["on_ground"].as_bool(),
+            Some(true),
+            "{sound:?}"
+        );
+    }
     Ok(())
 }
