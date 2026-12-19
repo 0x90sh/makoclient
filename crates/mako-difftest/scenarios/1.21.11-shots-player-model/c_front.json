@@ -42,12 +42,12 @@
    "tick": 0,
    "commands": [
     "tp @e[type=!minecraft:player] 0 -60 0",
-    "summon minecraft:mannequin -3.0 4 4.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],hide_description:1b,profile:{texture:\"minecraft:entity/player/wide/kai\",cape:\"minecraft:entity/equipment/wings/elytra\"}}",
-    "summon minecraft:mannequin -1.8 4 4.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],hide_description:1b,profile:{texture:\"minecraft:entity/player/wide/kai\"},equipment:{chest:{id:\"minecraft:elytra\",count:1}}}",
-    "summon minecraft:mannequin -0.6 4 4.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],hide_description:1b,profile:{texture:\"minecraft:entity/player/wide/kai\",cape:\"minecraft:entity/equipment/wings/elytra\"},equipment:{chest:{id:\"minecraft:elytra\",count:1}}}",
-    "summon minecraft:mannequin 0.6 4 4.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],hide_description:1b,profile:{texture:\"minecraft:entity/player/slim/zuri\",elytra:\"minecraft:entity/equipment/wings/elytra\"},equipment:{chest:{id:\"minecraft:elytra\",count:1}}}",
-    "summon minecraft:mannequin 1.8 4 4.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],hide_description:1b,profile:{texture:\"minecraft:entity/player/wide/steve\"},equipment:{chest:{id:\"minecraft:iron_chestplate\",count:1}}}",
-    "summon minecraft:mannequin 3.0 4 4.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],hide_description:1b,profile:{texture:\"minecraft:entity/player/wide/steve\",cape:\"minecraft:entity/equipment/wings/elytra\"},equipment:{chest:{id:\"minecraft:iron_chestplate\",count:1}}}"
+    "summon minecraft:mannequin -3.0 4 4.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],hide_description:1b,profile:{model:\"wide\",texture:\"minecraft:entity/player/wide/kai\",cape:\"minecraft:entity/equipment/wings/elytra\"}}",
+    "summon minecraft:mannequin -1.8 4 4.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],hide_description:1b,profile:{model:\"wide\",texture:\"minecraft:entity/player/wide/kai\"},equipment:{chest:{id:\"minecraft:elytra\",count:1}}}",
+    "summon minecraft:mannequin -0.6 4 4.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],hide_description:1b,profile:{model:\"wide\",texture:\"minecraft:entity/player/wide/kai\",cape:\"minecraft:entity/equipment/wings/elytra\"},equipment:{chest:{id:\"minecraft:elytra\",count:1}}}",
+    "summon minecraft:mannequin 0.6 4 4.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],hide_description:1b,profile:{model:\"slim\",texture:\"minecraft:entity/player/slim/zuri\",elytra:\"minecraft:entity/equipment/wings/elytra\"},equipment:{chest:{id:\"minecraft:elytra\",count:1}}}",
+    "summon minecraft:mannequin 1.8 4 4.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],hide_description:1b,profile:{model:\"wide\",texture:\"minecraft:entity/player/wide/steve\"},equipment:{chest:{id:\"minecraft:iron_chestplate\",count:1}}}",
+    "summon minecraft:mannequin 3.0 4 4.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],hide_description:1b,profile:{model:\"wide\",texture:\"minecraft:entity/player/wide/steve\",cape:\"minecraft:entity/equipment/wings/elytra\"},equipment:{chest:{id:\"minecraft:iron_chestplate\",count:1}}}"
    ]
   }
  ],
