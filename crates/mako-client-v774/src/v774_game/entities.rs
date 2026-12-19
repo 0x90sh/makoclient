@@ -807,6 +807,11 @@ impl EntitiesV774Client {
         if world.entities.is_empty() {
             return;
         }
+        let local_spectator = world
+            .entities
+            .get(scene.local_id)
+            .and_then(|e| world.players.get(e.uuid))
+            .is_some_and(|i| i.game_mode == 3);
         let max_distance = scene.render_distance as f32 * 16.0 + DISTANCE_MARGIN;
         let view_proj =
             camera.relative_view_proj_reaching(scene.aspect, Mat4::IDENTITY, max_distance);
@@ -928,7 +933,14 @@ impl EntitiesV774Client {
             } else {
                 Self::brightness(world, absolute.as_vec3())
             };
-            if entity.is_invisible() {
+            // A spectator is not drawn for players of other game modes.
+            let hidden_spectator = name == "minecraft:player"
+                && world
+                    .players
+                    .get(entity.uuid)
+                    .is_some_and(|i| i.game_mode == 3)
+                && !local_spectator;
+            if entity.is_invisible() || hidden_spectator {
                 // Fire is not part of the model: an invisible burning entity still shows it.
                 if burning {
                     self.push_flames(name, entity, position, camera, mesh);

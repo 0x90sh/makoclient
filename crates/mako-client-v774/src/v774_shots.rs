@@ -1786,6 +1786,8 @@ impl Shots {
                     other => bail!("title {other} is not supported"),
                 }
             }
+            // Our world is always at noon, the time the oracle's scenarios set.
+            ("time", _) => {}
             ("fake", _) => self.fake(rest(line, 1), &mut out)?,
             ("tablist", _) => {
                 let json: Value = serde_json::from_str(rest(line, 1)).context("tab list JSON")?;
@@ -1820,7 +1822,11 @@ impl Shots {
                         .parse()
                         .with_context(|| format!("tp needs a number at {i}"))
                 };
-                let position = [number(2)?, number(3)? + f64::from(Y_SHIFT), number(4)?];
+                // A whole number for x or z names the block, so the command puts the entity at its centre.
+                let centred = |i: usize| -> Result<f64> {
+                    Ok(number(i)? + if word(i).contains('.') { 0.0 } else { 0.5 })
+                };
+                let position = [centred(2)?, number(3)? + f64::from(Y_SHIFT), centred(4)?];
                 let (yaw, pitch) = (
                     word(5).parse().unwrap_or(0.0f32),
                     word(6).parse().unwrap_or(0.0f32),

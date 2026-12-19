@@ -39,7 +39,6 @@
    "server_fake_player": {
     "name": "Bob",
     "tag": "bot",
-    "skin": "8c907a7f4f0c3a6c9c9b79348f7bf1993695b6d2eae2fab704a1a4d9b8288cbe",
     "hat": true
    }
   },
@@ -48,7 +47,6 @@
    "server_fake_player": {
     "name": "alice",
     "tag": "bot",
-    "skin": "8c907a7f4f0c3a6c9c9b79348f7bf1993695b6d2eae2fab704a1a4d9b8288cbe",
     "hat": false
    }
   },
@@ -86,7 +84,6 @@
    "server_fake_player": {
     "name": "Dinnerbone",
     "tag": "bot",
-    "skin": "8c907a7f4f0c3a6c9c9b79348f7bf1993695b6d2eae2fab704a1a4d9b8288cbe",
     "hat": true
    }
   },

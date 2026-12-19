@@ -1413,6 +1413,10 @@ impl NameTags {
             ..scene.style
         };
         let mut shown = 0usize;
+        let local_spectator = world
+            .players
+            .iter()
+            .any(|p| p.name == scene.local_name && p.game_mode == GAME_MODE_SPECTATOR);
         for entity in world.entities.iter() {
             if entity.id == scene.local_id || !entity.passengers.is_empty() {
                 continue;
@@ -1427,7 +1431,9 @@ impl NameTags {
                 let Some(info) = world.players.get(entity.uuid) else {
                     continue;
                 };
-                if !tag_allowed(board, scene.local_name, &info.name)
+                // A spectator is not drawn for players of other modes, name tag included.
+                if info.game_mode == GAME_MODE_SPECTATOR && !local_spectator
+                    || !tag_allowed(board, scene.local_name, &info.name)
                     || (invisible && !sees_invisible(board, scene.local_name, &info.name))
                 {
                     continue;
@@ -1462,7 +1468,14 @@ impl NameTags {
             } else {
                 entity_height(kind, entity)
             };
-            let anchor = feet + DVec3::Y * (height + NAME_TAG_LIFT) - origin;
+            // A crouching player is drawn an eighth of a block lower, and its tag moves with it
+            // (measured: the real tag sits 9 px, 0.125 blocks at 5 blocks, below ours without it).
+            let crouch_drop = if kind == PLAYER && sneaking {
+                0.125
+            } else {
+                0.0
+            };
+            let anchor = feet + DVec3::Y * (height + NAME_TAG_LIFT - crouch_drop) - origin;
             if !self.refresh(scene, entity, kind) {
                 continue;
             }
