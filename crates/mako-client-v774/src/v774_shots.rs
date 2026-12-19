@@ -95,6 +95,8 @@ struct HarnessMap {
     scale: i8,
     centre: [f64; 2],
     tracking: bool,
+    /// Not locked: the tooltip shows the scale line.
+    unlocked: bool,
     /// (type id, world x, world z, turn in degrees)
     markers: Vec<(i32, f64, f64, f64)>,
 }
@@ -171,7 +173,7 @@ fn palette_map(map: &HarnessMap, player: [f64; 3], yaw: f64) -> play_cb::MapItem
     play_cb::MapItemData {
         map_id: id,
         scale,
-        locked: true,
+        locked: !map.unlocked,
         icons: Some(icons),
         patch: Some(play_cb::MapPatch {
             columns: 128,
@@ -206,6 +208,8 @@ pub struct Frame {
     pub done: bool,
     /// Press E, as the oracle's `ui.open = "inventory"` does.
     pub open_inventory: bool,
+    /// Press F3.
+    pub toggle_debug: bool,
     /// Left clicks at these GUI positions (the oracle's raw `ui.x`/`ui.y`, made absolute).
     pub clicks: Vec<(f32, f32)>,
     /// Left clicks on the inventory or crafting screen at positions relative to its panel's
@@ -259,6 +263,8 @@ struct Step {
 /// A screen the oracle opens: the player inventory, or a server side window.
 enum Screen {
     Inventory,
+    /// F3, as the oracle's `ui.open = "debug"` presses it.
+    Debug,
     Window {
         kind: i32,
         title: String,
@@ -373,6 +379,9 @@ pub struct Shots {
     /// `harness_recipes`: the oracle's `recipe give` unlocks the jar's recipes and its clicks are
     /// relative to the crafting screen's panel.
     recipes: bool,
+    /// `harness_furnace_recipes`: `recipe give` unlocks the real furnace, blast furnace and
+    /// smoker recipes (the oracle's own packet, `recipe-book-furnaces-1211.hex`).
+    furnace_recipes: bool,
     /// A container window was opened by the scenario; its clicks count from the window's corner.
     window_opened: bool,
     /// The jar's crafting recipes, read the first time `recipe give` runs.
@@ -647,6 +656,8 @@ impl Shots {
                 .unwrap_or_default();
             let screen = if event["ui"]["open"].as_str() == Some("inventory") {
                 Some(Screen::Inventory)
+            } else if event["ui"]["open"].as_str() == Some("debug") {
+                Some(Screen::Debug)
             } else if event["trade"].as_bool() == Some(true) {
                 Some(Screen::Trade)
             } else if let Some(window) = event["open"].as_object() {
@@ -909,6 +920,7 @@ impl Shots {
                             m["z"].as_f64().unwrap_or(0.0),
                         ],
                         tracking: m["tracking"].as_bool().unwrap_or(false),
+                        unlocked: m["unlocked"].as_bool().unwrap_or(false),
                         markers: m["decorations"]
                             .as_array()
                             .into_iter()
@@ -939,6 +951,7 @@ impl Shots {
             creative: json["creative"].as_bool().unwrap_or(false),
             hardcore: json["harness_hardcore"].as_bool().unwrap_or(false),
             recipes: json["harness_recipes"].as_bool().unwrap_or(false),
+            furnace_recipes: json["harness_furnace_recipes"].as_bool().unwrap_or(false),
             window_opened: false,
             recipe_book: None,
             cursor: json["harness_cursor"]
@@ -1192,6 +1205,7 @@ impl Shots {
             }
             match screen {
                 Some(Screen::Inventory) => frame.open_inventory = true,
+                Some(Screen::Debug) => frame.toggle_debug = true,
                 Some(screen) => {
                     self.window_opened = true;
                     self.open_window(screen, items, &mut frame.events);
@@ -1601,7 +1615,7 @@ impl Shots {
             }
         }
         // The maps the oracle created before the scenario: the palette picture, locked.
-        for map in &self.maps {
+        for map in self.maps.iter().filter(|map| !map.unlocked) {
             let player = self.start.position;
             out.push(PlayEvent::MapItemData(Box::new(palette_map(
                 map,
@@ -1866,17 +1880,17 @@ impl Shots {
                 name,
                 amplifier as i32,
                 duration as i32,
-                FLAG_PARTICLES
-                    | if effect["icon"].as_bool().unwrap_or(true) {
-                        FLAG_ICON
-                    } else {
-                        0
-                    }
-                    | if effect["ambient"].as_bool().unwrap_or(false) {
-                        FLAG_AMBIENT
-                    } else {
-                        0
-                    },
+                // The oracle gives every effect with its particles hidden (visible false), so
+                // the player's own swirl must not show in our frames either.
+                if effect["icon"].as_bool().unwrap_or(true) {
+                    FLAG_ICON
+                } else {
+                    0
+                } | if effect["ambient"].as_bool().unwrap_or(false) {
+                    FLAG_AMBIENT
+                } else {
+                    0
+                },
             ));
         }
         for effect_id in std::mem::replace(&mut self.effects_shown, shown) {
@@ -2055,7 +2069,7 @@ impl Shots {
                 data,
             } => (kind, title, items, book, data),
             Screen::Trade => (19, "Farmer".to_string(), Vec::new(), false, Vec::new()),
-            Screen::Inventory => return,
+            Screen::Inventory | Screen::Debug => return,
         };
         let count = match kind {
             0..=5 => (kind as usize + 1) * 9,
@@ -2220,6 +2234,19 @@ impl Shots {
                         replace: true,
                     },
                 )));
+            }
+            ("recipe", "give") if self.furnace_recipes => {
+                let hex =
+                    include_str!("../../mako-difftest/fixtures/recipe-book-furnaces-1211.hex");
+                let bytes: Vec<u8> = (0..hex.trim().len() / 2)
+                    .filter_map(|i| u8::from_str_radix(&hex.trim()[i * 2..i * 2 + 2], 16).ok())
+                    .collect();
+                match <recipe_cb::RecipeBookAdd as mako_protocol::Packet>::decode_body(
+                    &mut bytes.as_slice(),
+                ) {
+                    Ok(add) => out.push(PlayEvent::RecipeBookAdd(Box::new(add))),
+                    Err(error) => log::warn!("the furnace recipes do not decode: {error}"),
+                }
             }
             ("effect", "give") => {
                 let seconds: i32 = words.get(4).and_then(|s| s.parse().ok()).unwrap_or(30);

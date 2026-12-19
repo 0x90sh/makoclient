@@ -518,6 +518,13 @@ pub fn shadow_slot() -> u16 {
     glint_slot() + 1
 }
 
+/// The top left cell of the dragon head's 256 by 256 texture: a block of 2 by 2 cells in the last
+/// two rows of the sheet (cells 366, 367, 382 and 383), clear of everything else (test
+/// `the_dragon_cells_are_free`).
+pub fn dragon_slot() -> u16 {
+    SHEET_SLOTS - 2 * 16 + 14
+}
+
 const SHADOW_SIZE: u32 = 16;
 /// The strongest the ground shadow gets, straight under an entity in full light.
 const SHADOW_ALPHA: f32 = 0.65;
