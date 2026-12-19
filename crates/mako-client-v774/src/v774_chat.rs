@@ -1476,6 +1476,33 @@ pub fn draw_tooltip(ui: &mut Ui, lines: &[Vec<FlatSpan>], cursor: (f32, f32)) {
     draw_tooltip_spaced(ui, lines, cursor, LINE, 0.0);
 }
 
+/// The real client's one line widget tooltip (the advancement tab titles): the real-style frame of the
+/// enchanting offer tooltip, 8 px wider than its text and 15 px tall, at the cursor plus (8, -16) GUI px
+/// (measured on `81_adv_tabs_click-tabhover`, run 50498370824).
+pub fn draw_tooltip_title(ui: &mut Ui, line: &[FlatSpan], cursor: (f32, f32)) {
+    let (screen_w, screen_h) = ui.size();
+    let w = spans_width(ui, line) + 2.0 * TOOLTIP_PAD;
+    let h = LINE + 6.0;
+    let mut x = cursor.0 + 12.0 - TOOLTIP_PAD;
+    if x + w > screen_w {
+        x = cursor.0 - 12.0 - w;
+    }
+    let x = x.max(2.0);
+    let y = (cursor.1 - 12.0 - TOOLTIP_PAD)
+        .min(screen_h - h - 2.0)
+        .max(2.0);
+    ui.rect(x, y, w, h, rgba(0x100010, 0.94), 0.0);
+    let (from, to) = (rgba(0x5000ff, 0.31), rgba(0x28007f, 0.31));
+    ui.rect(x + 1.0, y + 1.0, w - 2.0, 1.0, from, 0.0);
+    ui.rect(x + 1.0, y + h - 2.0, w - 2.0, 1.0, to, 0.0);
+    ui.gradient_rect((x + 1.0, y + 1.0, 1.0, h - 2.0), (from, to), 0.0);
+    ui.gradient_rect((x + w - 2.0, y + 1.0, 1.0, h - 2.0), (from, to), 0.0);
+    let mut pen = x + TOOLTIP_PAD;
+    for piece in line {
+        pen += ChatOverlay::draw_piece(ui, pen, y + TOOLTIP_PAD, piece, 1.0);
+    }
+}
+
 /// `draw_tooltip` with its own line pitch and an extra gap after the first line (the real
 /// client's enchanting offer tooltip: pitch 10 and a 2 pixel gap, boxes of 38 and 48 pixels for
 /// three and four lines, measured in run 50489123115).
