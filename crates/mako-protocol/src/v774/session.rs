@@ -306,6 +306,8 @@ pub struct ConfiguredSession {
     pub feature_flags: Vec<String>,
     pub server_brand: Option<String>,
     pub server_known_packs: Vec<KnownPack>,
+    /// Server Links the server sent in configuration state; play state starts with them.
+    pub server_links: Option<screens_cb::ServerLinks>,
     chat_keys: Option<ChatKeys>,
     io: SessionIo,
 }
@@ -363,6 +365,7 @@ impl ConfiguredSession {
             positioned: false,
             caller_replies: false,
             loaded: false,
+            links_due: None,
             chat: SharedChat::new(ChatState {
                 signer,
                 last_seen: LastSeenTracker::new(),
@@ -547,6 +550,8 @@ pub struct PlaySession {
     session: ConfiguredSession,
     positioned: bool,
     loaded: bool,
+    /// Configuration-state links, handed to the game right after the Joined event.
+    links_due: Option<screens_cb::ServerLinks>,
     /// The caller answers Ping and Confirm Teleportation itself, in step with the packets it
     /// sends from its game loop, like the vanilla client does on its main thread.
     caller_replies: bool,
@@ -644,10 +649,14 @@ impl PlaySession {
     }
 
     pub fn next_event(&mut self, options: &ConnectOptions) -> Result<PlayEvent> {
+        if let Some(links) = self.links_due.take() {
+            return Ok(PlayEvent::ServerLinks(Box::new(links)));
+        }
         let io = &mut self.session.io;
         let payload = io.codec.read_frame(&mut io.reader)?;
         Ok(match play_cb::decode(&payload)? {
             PlayPacket::Login(login) => {
+                self.links_due = self.session.server_links.take();
                 let mut chat = self.chat.lock();
                 chat.last_seen.reset();
                 chat.signatures.clear();
@@ -926,6 +935,7 @@ pub fn connect(
         feature_flags: Vec::new(),
         server_brand: None,
         server_known_packs: Vec::new(),
+        server_links: None,
         chat_keys: options.chat_keys.clone(),
         io: SessionIo {
             reader,
@@ -1089,6 +1099,7 @@ fn configuration_loop(session: &mut ConfiguredSession, options: &ConnectOptions)
                     session.server_brand = read_string(&mut data, MAX_BRAND_CHARS).ok();
                 }
             }
+            ConfigPacket::ServerLinks(links) => session.server_links = Some(*links),
             ConfigPacket::KnownPacks(k) => {
                 session.server_known_packs = k.packs;
                 status::send(
