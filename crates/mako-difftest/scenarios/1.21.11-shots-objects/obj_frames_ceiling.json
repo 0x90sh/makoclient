@@ -1,0 +1,65 @@
+{
+ "name": "obj_frames_ceiling",
+ "harness_gamma": 0.5,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": -45.0
+ },
+ "entity_state": true,
+ "blocks": [
+  {
+   "from": [
+    -9,
+    3,
+    -6
+   ],
+   "to": [
+    9,
+    3,
+    14
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -6,
+    8,
+    -2
+   ],
+   "to": [
+    6,
+    8,
+    9
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "time set noon",
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:item_frame -2 7 3.5 {Facing:0b,Item:{id:\"minecraft:diamond_sword\",count:1},ItemRotation:0b}",
+    "summon minecraft:item_frame 0 7 3.5 {Facing:0b,Item:{id:\"minecraft:compass\",count:1},ItemRotation:3b}",
+    "summon minecraft:glow_item_frame 2 7 3.5 {Facing:0b,Item:{id:\"minecraft:diamond\",count:1},ItemRotation:0b}",
+    "summon minecraft:item_frame -2 7 5.5 {Facing:0b,Item:{id:\"minecraft:oak_log\",count:1},ItemRotation:1b}",
+    "summon minecraft:item_frame 0 7 5.5 {Facing:0b,Item:{id:\"minecraft:stone\",count:1},ItemRotation:5b}",
+    "summon minecraft:item_frame 2 7 5.5 {Facing:0b}"
+   ]
+  }
+ ],
+ "cleanup": [
+  "tp @e[type=!minecraft:player] 0 -60 0"
+ ],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "a"
+  }
+ ]
+}

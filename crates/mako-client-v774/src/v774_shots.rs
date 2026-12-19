@@ -241,6 +241,8 @@ pub struct Frame {
     pub use_key: bool,
     pub sneak: bool,
     pub forward: bool,
+    /// Back, left and right (`S`, `A`, `D`).
+    pub strafe: [bool; 3],
     /// F5 presses at the start of this step.
     pub f5: u32,
 }
@@ -251,6 +253,7 @@ struct Step {
     use_key: bool,
     sneak: bool,
     forward: bool,
+    strafe: [bool; 3],
     f5: u32,
     tab: bool,
     chat: bool,
@@ -381,6 +384,9 @@ pub struct Shots {
     /// `harness_furnace_recipes`: `recipe give` unlocks the real furnace, blast furnace and
     /// smoker recipes (the oracle's own packet, `recipe-book-furnaces-1211.hex`).
     furnace_recipes: bool,
+    /// `harness_furnace_book_open`: the furnace book starts open, as the oracle's saved world
+    /// keeps it after an earlier scenario opened it.
+    furnace_book_open: bool,
     /// A container window was opened by the scenario; its clicks count from the window's corner.
     window_opened: bool,
     /// The jar's crafting recipes, read the first time `recipe give` runs.
@@ -469,7 +475,7 @@ struct Fake {
 }
 
 /// The id a server in offline mode gives a player: the version 3 UUID of `OfflinePlayer:<name>`.
-fn offline_uuid(name: &str) -> u128 {
+pub(crate) fn offline_uuid(name: &str) -> u128 {
     let mut digest = md5(format!("OfflinePlayer:{name}").as_bytes());
     digest[6] = digest[6] & 0x0f | 0x30;
     digest[8] = digest[8] & 0x3f | 0x80;
@@ -592,6 +598,8 @@ impl Shots {
                 use_key: step["keys"].as_str().is_some_and(|k| k.contains('U')),
                 sneak: step["keys"].as_str().is_some_and(|k| k.contains('N')),
                 forward: step["keys"].as_str().is_some_and(|k| k.contains('W')),
+                strafe: ['S', 'A', 'D']
+                    .map(|c| step["keys"].as_str().is_some_and(|k| k.contains(c))),
                 f5: step["f5"].as_u64().unwrap_or(0) as u32,
                 tab: step["tab"].as_bool().unwrap_or(false),
                 chat: step["chat"].as_bool().unwrap_or(false),
@@ -949,6 +957,7 @@ impl Shots {
             hardcore: json["harness_hardcore"].as_bool().unwrap_or(false),
             recipes: json["harness_recipes"].as_bool().unwrap_or(false),
             furnace_recipes: json["harness_furnace_recipes"].as_bool().unwrap_or(false),
+            furnace_book_open: json["harness_furnace_book_open"].as_bool().unwrap_or(false),
             window_opened: false,
             recipe_book: None,
             cursor: json["harness_cursor"]
@@ -1180,10 +1189,12 @@ impl Shots {
             let middle = WINDOW.0 as f32 / f32::from(GUI_SCALE) / 2.0;
             if let Some(click) = self.events[self.next_event - 1].click {
                 if self.window_opened {
-                    // A 176x166 window, centred in the 427x240 GUI with integer halves.
+                    // A 176x166 window, centred in the 427x240 GUI with integer halves; an open
+                    // furnace book pushes it 77 to the right.
+                    let shift = if self.furnace_book_open { 77.0 } else { 0.0 };
                     frame
                         .container_clicks
-                        .push((125.0 + click.0, 37.0 + click.1));
+                        .push((125.0 + shift + click.0, 37.0 + click.1));
                 } else if centered {
                     frame.clicks.push((middle + click.0, click.1));
                 } else if self.recipes {
@@ -1249,6 +1260,7 @@ impl Shots {
         frame.use_key = step.use_key;
         frame.sneak = step.sneak;
         frame.forward = step.forward;
+        frame.strafe = step.strafe;
         if tick + 1 >= self.step_end {
             if let Some(shot) = step.shot.clone() {
                 frame.shot = Some(shot);
@@ -1887,9 +1899,13 @@ impl Shots {
                 name,
                 amplifier as i32,
                 duration as i32,
-                // The oracle gives every effect with its particles hidden (visible false), so
-                // the player's own swirl must not show in our frames either.
-                if effect["icon"].as_bool().unwrap_or(true) {
+                // The oracle gives its own effects with the particles hidden and records
+                // `particles` (visible) per effect; older state files have none, so hidden.
+                if effect["particles"].as_bool().unwrap_or(false) {
+                    FLAG_PARTICLES
+                } else {
+                    0
+                } | if effect["icon"].as_bool().unwrap_or(true) {
                     FLAG_ICON
                 } else {
                     0
@@ -2251,8 +2267,21 @@ impl Shots {
                 match <recipe_cb::RecipeBookAdd as mako_protocol::Packet>::decode_body(
                     &mut bytes.as_slice(),
                 ) {
-                    Ok(add) => out.push(PlayEvent::RecipeBookAdd(Box::new(add))),
+                    // Replace what the harness's own server sent at join (its crafting and,
+                    // since the server loads smelting recipes, smelting entries): the oracle's
+                    // book holds the real packet only.
+                    Ok(mut add) => {
+                        add.replace = true;
+                        out.push(PlayEvent::RecipeBookAdd(Box::new(add)));
+                    }
                     Err(error) => log::warn!("the furnace recipes do not decode: {error}"),
+                }
+                if self.furnace_book_open {
+                    let mut books = [mako_protocol::v774::recipe_book::BookSetting::default(); 4];
+                    books[1].open = true;
+                    out.push(PlayEvent::RecipeBookSettings(
+                        recipe_cb::RecipeBookSettings { books },
+                    ));
                 }
             }
             ("effect", "give") => {
@@ -2971,7 +3000,9 @@ impl Shots {
                 // Fire:<ticks>, Invisible:1b or an invisibility effect, and pose:"crouching" are
                 // bits of the shared flags byte (index 0); one entry so none overwrites another.
                 let mut flags = 0u8;
-                if line.contains("Fire:") {
+                // What a rider carries in `Passengers` is the rider's, not the vehicle's.
+                let own_line = line.split("Passengers:[").next().unwrap_or(line);
+                if own_line.contains("Fire:") {
                     flags |= 0x01;
                 }
                 if line.contains("pose:\"crouching\"") {
@@ -3136,15 +3167,21 @@ impl Shots {
                 // spot and all linked like the server's Set Passengers.
                 if let Some(at) = line.find("Passengers:[") {
                     let list = line[at..].split("}]").next().unwrap_or("");
-                    let riders: Vec<String> = list
+                    let riders: Vec<(String, bool)> = list
                         .split("id:\"")
                         .skip(1)
-                        .map(|r| r.split('"').next().unwrap_or("").to_string())
+                        .map(|r| {
+                            (
+                                r.split('"').next().unwrap_or("").to_string(),
+                                r.contains("Fire:"),
+                            )
+                        })
                         .collect();
                     let mut ids = Vec::new();
-                    for rider in riders {
+                    for (rider, burning) in riders {
+                        let fire = if burning { "Fire:32000s," } else { "" };
                         let rider_line = format!(
-                            "summon {rider} {} {} {} {{NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[0f,0f]}}",
+                            "summon {rider} {} {} {} {{{fire}NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[0f,0f]}}",
                             word(2),
                             word(3),
                             word(4)

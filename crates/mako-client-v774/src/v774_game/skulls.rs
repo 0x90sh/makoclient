@@ -21,7 +21,7 @@ use super::entities::{EntitiesV774Client, dragon_slot, steve_slot};
 const RANGE: f64 = 64.0;
 const TEXTURE: f32 = 64.0;
 const MAX_VALUES: usize = 256;
-/// How far a powered dragon head's jaw opens at most: `(sin(t * 0.2 pi) + 1) * 0.2` radians.
+/// The jaw angle is `(sin((t - 1) * 0.2 pi) + 1) * 0.2` radians, time `t` in game ticks.
 const JAW_SWING: f32 = 0.2;
 
 #[derive(Debug, Default)]
@@ -115,11 +115,7 @@ impl Skulls {
                     .properties
                     .iter()
                     .any(|(name, value)| name.as_ref() == "powered" && value.as_ref() == "true");
-                let jaw = if powered {
-                    (((ticks as f32) * std::f32::consts::PI * 0.2).sin() + 1.0) * JAW_SWING
-                } else {
-                    0.0
-                };
+                let jaw = jaw_angle(powered, ticks);
                 (
                     DRAGON_TEXTURE,
                     dragon_head_quads(skull, &info.properties, jaw),
@@ -139,6 +135,19 @@ impl Skulls {
             mesh.push(&self.quads, false, slot, [size, size], brightness, false);
         }
     }
+}
+
+/// The jaw of a dragon head in radians. A shut head holds the animation time at 0, so its jaw
+/// rests at 0.2; a powered one swings between 0 and 0.4 with a period of 10 ticks (real frames,
+/// run 50508045144: the snout's dark pixel count per tick has its minimum at game time 118.5,
+/// its maximum at 113.5, and the shut head sits at the middle of the swing).
+fn jaw_angle(powered: bool, ticks: f64) -> f32 {
+    let swing = if powered {
+        (((ticks - 1.0) * 0.2).rem_euclid(2.0) * std::f64::consts::PI).sin() as f32
+    } else {
+        0.0
+    };
+    (swing + 1.0) * JAW_SWING
 }
 
 fn mob_quad(corners: [[f32; 3]; 4], uvs: [[f32; 2]; 4], corner: Vec3, texture: f32) -> MobQuad {
@@ -161,6 +170,15 @@ fn mob_quad(corners: [[f32; 3]; 4], uvs: [[f32; 2]; 4], corner: Vec3, texture: f
 #[cfg(test)]
 mod tests {
     use base64::Engine;
+
+    #[test]
+    fn the_jaw_swings_around_the_shut_heads_angle() {
+        assert!((jaw_angle(false, 118.5) - 0.2).abs() < 1e-6);
+        assert!((jaw_angle(false, 5.0) - 0.2).abs() < 1e-6);
+        assert!(jaw_angle(true, 118.5).abs() < 1e-3);
+        assert!((jaw_angle(true, 113.5) - 0.4).abs() < 1e-3);
+        assert!((jaw_angle(true, 123.5) - jaw_angle(true, 113.5)).abs() < 1e-4);
+    }
 
     #[test]
     fn the_dragon_cells_are_free() {
