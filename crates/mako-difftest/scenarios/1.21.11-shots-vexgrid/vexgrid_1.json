@@ -46,6 +46,6 @@
    "screenshot": "t00"
   }
  ],
- "harness_vex_wing": 1.4,
- "harness_vex_wing_yaw": 0.9
+ "harness_vex_wing": 0.95,
+ "harness_vex_wing_yaw": 1.2
 }
