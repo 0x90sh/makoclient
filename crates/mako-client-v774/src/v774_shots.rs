@@ -2710,6 +2710,7 @@ impl Shots {
                         },
                     });
                 }
+                meta.extend(passive_meta(raw_type, line));
                 if !meta.is_empty() {
                     out.push(PlayEvent::SetEntityData(meta_cb::SetEntityData {
                         entity_id,
@@ -3443,4 +3444,151 @@ impl Shots {
             relative: 0,
         }));
     }
+}
+
+/// The integer after `key` in a summon line (`Variant:257`, `PuffState:2b`), if there is one.
+fn nbt_number(line: &str, key: &str) -> Option<i32> {
+    let at = line.find(key)? + key.len();
+    let digits: String = line[at..]
+        .chars()
+        .take_while(|c| c.is_ascii_digit() || *c == '-')
+        .collect();
+    digits.parse().ok()
+}
+
+/// The text between the quotes after `key` (`Type:"snow"`, `variant:"minecraft:cold"`), if any.
+fn nbt_text<'a>(line: &'a str, key: &str) -> Option<&'a str> {
+    let at = line.find(key)? + key.len();
+    let rest = line[at..].strip_prefix('"')?;
+    let name = rest.split('"').next()?;
+    Some(name.strip_prefix("minecraft:").unwrap_or(name))
+}
+
+/// The id of `name` in a variant registry the harness names in alphabetical order (the real
+/// server's order, measured with the oracle's entity data).
+fn variant_id(names: &[&str], name: &str) -> Option<i32> {
+    names.iter().position(|n| *n == name).map(|i| i as i32)
+}
+
+pub const CAT_VARIANTS: [&str; 11] = [
+    "all_black",
+    "black",
+    "british_shorthair",
+    "calico",
+    "jellie",
+    "persian",
+    "ragdoll",
+    "red",
+    "siamese",
+    "tabby",
+    "white",
+];
+pub const WOLF_VARIANTS: [&str; 9] = [
+    "ashen", "black", "chestnut", "pale", "rusty", "snowy", "spotted", "striped", "woods",
+];
+pub const FROG_VARIANTS: [&str; 3] = ["cold", "temperate", "warm"];
+
+/// The entity data the real server sends for the variant, state and colour NBT of the passive
+/// mobs (indices of the 1.21.11 entity data, read from the real client's synced data).
+fn passive_meta(raw_type: &str, line: &str) -> Vec<EntityDataEntry> {
+    let entry = |index: u8, value: EntityDataValue| EntityDataEntry { index, value };
+    let mut out = Vec::new();
+    let tamed = line.contains("Owner:");
+    let mut tame_flags = 0i8;
+    if tamed {
+        tame_flags |= 0x04;
+    }
+    if line.contains("Sitting:1b") {
+        tame_flags |= 0x01;
+    }
+    let collar = nbt_number(line, "CollarColor:");
+    match raw_type {
+        "minecraft:horse" => {
+            if let Some(v) = nbt_number(line, "Variant:") {
+                out.push(entry(18, EntityDataValue::Int(v)));
+            }
+        }
+        "minecraft:llama" | "minecraft:trader_llama" => {
+            if let Some(v) = nbt_number(line, "Variant:") {
+                out.push(entry(20, EntityDataValue::Int(v)));
+            }
+        }
+        "minecraft:cat" => {
+            if let Some(id) = nbt_text(line, "variant:").and_then(|n| variant_id(&CAT_VARIANTS, n))
+            {
+                out.push(entry(19, EntityDataValue::CatVariant(id)));
+            }
+            if tame_flags != 0 {
+                out.push(entry(17, EntityDataValue::Byte(tame_flags)));
+                out.push(entry(22, EntityDataValue::Int(collar.unwrap_or(14))));
+            }
+            if line.contains("Lying:1b") {
+                out.push(entry(20, EntityDataValue::Boolean(true)));
+            }
+        }
+        "minecraft:wolf" => {
+            if let Some(id) = nbt_text(line, "variant:").and_then(|n| variant_id(&WOLF_VARIANTS, n))
+            {
+                out.push(entry(22, EntityDataValue::WolfVariant(id)));
+            }
+            if tame_flags != 0 {
+                out.push(entry(17, EntityDataValue::Byte(tame_flags)));
+                out.push(entry(20, EntityDataValue::Int(collar.unwrap_or(14))));
+            }
+            if line.contains("AngerTime:") {
+                out.push(entry(21, EntityDataValue::Long(600)));
+            }
+        }
+        "minecraft:fox" => {
+            let snow = nbt_text(line, "Type:") == Some("snow");
+            out.push(entry(17, EntityDataValue::Int(i32::from(snow))));
+            if line.contains("Sleeping:1b") {
+                out.push(entry(18, EntityDataValue::Byte(0x20)));
+            }
+        }
+        "minecraft:rabbit" => {
+            if let Some(v) = nbt_number(line, "RabbitType:") {
+                out.push(entry(17, EntityDataValue::Int(v)));
+            }
+        }
+        "minecraft:parrot" => {
+            if let Some(v) = nbt_number(line, "Variant:") {
+                out.push(entry(19, EntityDataValue::Int(v)));
+            }
+        }
+        "minecraft:bee" => {
+            let mut flags = 0i8;
+            if line.contains("HasNectar:1b") {
+                flags |= 0x08;
+            }
+            if line.contains("AngerTime:") {
+                flags |= 0x02;
+            }
+            if flags != 0 {
+                out.push(entry(17, EntityDataValue::Byte(flags)));
+            }
+        }
+        "minecraft:frog" => {
+            if let Some(id) = nbt_text(line, "variant:").and_then(|n| variant_id(&FROG_VARIANTS, n))
+            {
+                out.push(entry(17, EntityDataValue::FrogVariant(id)));
+            }
+        }
+        "minecraft:axolotl" | "minecraft:tropical_fish" => {
+            if let Some(v) = nbt_number(line, "Variant:") {
+                out.push(entry(17, EntityDataValue::Int(v)));
+            }
+        }
+        "minecraft:pufferfish" => {
+            if let Some(v) = nbt_number(line, "PuffState:") {
+                out.push(entry(17, EntityDataValue::Int(v)));
+            }
+        }
+        "minecraft:mooshroom" => {
+            let brown = nbt_text(line, "Type:") == Some("brown");
+            out.push(entry(17, EntityDataValue::Int(i32::from(brown))));
+        }
+        _ => {}
+    }
+    out
 }

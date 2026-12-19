@@ -1421,6 +1421,24 @@ impl Game {
                         self.world
                             .registries
                             .set_names("minecraft:item", &item_names);
+                        for (registry, names) in [
+                            (
+                                "minecraft:cat_variant",
+                                &crate::v774_shots::CAT_VARIANTS[..],
+                            ),
+                            (
+                                "minecraft:wolf_variant",
+                                &crate::v774_shots::WOLF_VARIANTS[..],
+                            ),
+                            (
+                                "minecraft:frog_variant",
+                                &crate::v774_shots::FROG_VARIANTS[..],
+                            ),
+                        ] {
+                            let names: Vec<String> =
+                                names.iter().map(|n| format!("minecraft:{n}")).collect();
+                            self.world.registries.set_names(registry, &names);
+                        }
                         // The hosted world does not send the enchantments; the oracle's own
                         // registry order stands in so the harness can name an offer's clue.
                         if self.world.registries.entries("minecraft:enchantment") == 0
@@ -2713,6 +2731,15 @@ impl Game {
                     dir.version(VERSION_ID).ok()?.read(path).ok()
                 },
             );
+            self.entities.prepare_passive(
+                &self.world,
+                [eye.x, eye.y, eye.z],
+                f64::from(self.render_distance) * 16.0 + 16.0,
+                &mut |path| {
+                    let dir = MinecraftDir::locate().ok()?;
+                    dir.version(VERSION_ID).ok()?.read(path).ok()
+                },
+            );
             self.entities.set_lighting(gfx.renderer.world().lighting());
             self.entities.fill(&scene, gfx.renderer.entities_v774_mut());
             self.banners.fill(
@@ -2757,6 +2784,13 @@ impl Game {
                 );
             }
             for (slot, image) in self.entities.drain_item_uploads() {
+                gfx.renderer.write_entity_v774_texture(
+                    slot,
+                    [image.width, image.height],
+                    &image.rgba,
+                );
+            }
+            for (slot, image) in self.entities.drain_passive_uploads() {
                 gfx.renderer.write_entity_v774_texture(
                     slot,
                     [image.width, image.height],
