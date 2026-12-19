@@ -1,6 +1,7 @@
 {
  "name": "to_end",
  "all_packets": true,
+ "received_wire": true,
  "start": {
   "x": 0.5,
   "y": 4.0,
@@ -25,13 +26,27 @@
  ],
  "events": [
   {
-   "tick": 9,
+   "tick": 0,
    "commands": [
-    "execute as @a in minecraft:the_end run tp @s 0.5 90 0.5 0 0"
+    "execute in minecraft:the_end run forceload add -32 -32 32 32",
+    "execute in minecraft:the_nether run forceload add -32 -32 32 32"
    ]
   },
   {
-   "tick": 150,
+   "tick": 10,
+   "commands": [
+    "execute in minecraft:the_end run fill -4 79 -4 4 79 4 minecraft:stone",
+    "execute in minecraft:the_nether run fill -4 63 -4 4 63 4 minecraft:stone"
+   ]
+  },
+  {
+   "tick": 29,
+   "commands": [
+    "execute as @a in minecraft:the_end run tp @s 0.5 80 0.5 0 0"
+   ]
+  },
+  {
+   "tick": 170,
    "commands": [
     "execute as @a in minecraft:overworld run tp @s 0.5 4 0.5 0 0"
    ]
@@ -39,7 +54,7 @@
  ],
  "steps": [
   {
-   "ticks": 10,
+   "ticks": 30,
    "keys": "",
    "screenshot": "before"
   },

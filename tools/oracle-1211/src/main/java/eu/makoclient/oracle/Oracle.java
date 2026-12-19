@@ -400,6 +400,10 @@ public final class Oracle {
 					state.put("stack_changed", held != lastHeld);
 					lastHeld = held;
 				}
+				if (scenario.allPackets) {
+					// The loading and death screens are screens of their own: the tick they close is data.
+					state.put("screen", mc.screen == null ? "" : mc.screen.getClass().getSimpleName());
+				}
 				trace.add(state);
 				tick++;
 				packets = new ArrayList<>();
@@ -838,6 +842,10 @@ public final class Oracle {
 						}
 					}
 				});
+			}
+			if (event.respawn && mc.getConnection() != null) {
+				mc.getConnection().send(new ServerboundClientCommandPacket(
+						ServerboundClientCommandPacket.Action.PERFORM_RESPAWN));
 			}
 			if (event.heldSlot != null) {
 				int slot = event.heldSlot;
