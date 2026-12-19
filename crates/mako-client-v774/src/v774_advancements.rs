@@ -24,7 +24,7 @@ use mako_render::{Ui, Weight, rgb, rgba};
 use winit::event::MouseButton;
 use winit::keyboard::KeyCode;
 
-use crate::v774_chat::{FlatSpan, flatten, wrap_spans};
+use crate::v774_chat::{FlatSpan, draw_tooltip, flatten, wrap_spans};
 use crate::v774_containers::{Background, ContainerTextures, Sprite, draw_item};
 use crate::v774_hud::SlotIcon;
 use crate::v774_options::{draw_button, draw_title, shadowed};
@@ -623,6 +623,16 @@ impl Advancements {
             self.draw_hover(ui, textures, i, area, root.unwrap_or(0));
         } else {
             self.hover = None;
+            // A tab under the mouse shows its title in a tooltip (measured on `81_adv_tabs_click-tabhover`).
+            let title = self
+                .tab_rects
+                .iter()
+                .find(|(r, _)| r.contains(cursor))
+                .and_then(|&(_, node)| self.nodes[node].display.as_ref())
+                .map(|d| &d.title);
+            if let Some(title) = title {
+                draw_tooltip(ui, std::slice::from_ref(title), cursor);
+            }
         }
     }
 
