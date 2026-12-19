@@ -474,6 +474,9 @@ struct Fake {
 }
 
 /// The id a server in offline mode gives a player: the version 3 UUID of `OfflinePlayer:<name>`.
+/// The uuid whose default skin (slim ari, index 1) is the oracle player's.
+pub(crate) const ORACLE_OWN_UUID: u128 = 1;
+
 pub(crate) fn offline_uuid(name: &str) -> u128 {
     let mut digest = md5(format!("OfflinePlayer:{name}").as_bytes());
     digest[6] = digest[6] & 0x0f | 0x30;

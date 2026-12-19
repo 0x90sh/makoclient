@@ -2830,6 +2830,16 @@ impl Game {
         }
     }
 
+    /// The uuid of the player without a session: the dev one, and in the shot harness the one
+    /// the oracle's player has (measured: its skin is the default "ari" in every oracle run).
+    fn dev_own_uuid(&self) -> u128 {
+        #[cfg(feature = "dev")]
+        if self.shots.is_some() {
+            return crate::v774_shots::ORACLE_OWN_UUID;
+        }
+        DEV_PLAYER_UUID
+    }
+
     fn step_player(&mut self, dt: f32) {
         self.hurt_view.advance(dt);
         #[cfg_attr(not(feature = "dev"), allow(unused_mut))]
@@ -3182,7 +3192,7 @@ impl Game {
                     .session
                     .as_ref()
                     .and_then(|session| parse_uuid(&session.uuid))
-                    .unwrap_or(DEV_PLAYER_UUID);
+                    .unwrap_or(self.dev_own_uuid());
                 let [x, y, z] = self.local.eye().to_array().map(|v| v.floor() as i32);
                 let brightness = self.world.sky_light(x, y, z).map_or(1.0, |sky| {
                     f32::from(sky.max(self.world.block_light(x, y, z).unwrap_or(0))) / 15.0
@@ -3294,19 +3304,7 @@ impl Game {
                 .session
                 .as_ref()
                 .and_then(|session| parse_uuid(&session.uuid))
-                .unwrap_or({
-                    #[cfg(feature = "dev")]
-                    {
-                        // The oracle's player wears the default skin of its offline uuid.
-                        if self.shots.is_some() {
-                            crate::v774_shots::offline_uuid(&self.player.name)
-                        } else {
-                            DEV_PLAYER_UUID
-                        }
-                    }
-                    #[cfg(not(feature = "dev"))]
-                    DEV_PLAYER_UUID
-                });
+                .unwrap_or(self.dev_own_uuid());
             let boat_yaw = self
                 .local
                 .controlled_vehicle()
