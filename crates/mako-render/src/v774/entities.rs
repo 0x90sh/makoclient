@@ -80,6 +80,7 @@ pub struct EntityMeshV774 {
     glint_vertices: Vec<EntityVertex>,
     glint_indices: Vec<u32>,
     origin: IVec3,
+    light_tint: Option<[f32; 3]>,
 }
 
 impl EntityMeshV774 {
@@ -91,6 +92,12 @@ impl EntityMeshV774 {
 
     pub fn origin(&self) -> IVec3 {
         self.origin
+    }
+
+    /// The colour of the light the next quads are lit with, on top of their brightness (the warm
+    /// tint of block light); `None` is white. Glowing layers ignore it.
+    pub fn set_light_tint(&mut self, tint: Option<[f32; 3]>) {
+        self.light_tint = tint;
     }
 
     pub fn clear(&mut self) {
@@ -198,6 +205,10 @@ impl EntityMeshV774 {
         tint: [f32; 3],
         alpha: f32,
     ) {
+        let tint = match self.light_tint {
+            Some(light) => [tint[0] * light[0], tint[1] * light[1], tint[2] * light[2]],
+            None => tint,
+        };
         for quad in quads {
             if quad.overlay != overlay || !quad.corners.iter().all(|c| c.is_finite()) {
                 continue;

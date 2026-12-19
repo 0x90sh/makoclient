@@ -1293,8 +1293,14 @@ impl Lighting {
         };
         let b = self.level(f32::from(block)) * (self.flicker * 0.1 + 1.5);
         let warm = if modern {
-            // The 1.21.11 torch tint measured on the real client (see shader.wgsl).
-            [b, b * 0.65, b * (0.41 - 0.14 * b).max(0.3)]
+            // The 1.21.11 torch tint measured on the real client (see shader.wgsl for the
+            // terrain). Entities lit by block light 10 to 15 (pigs in light blocks, `light_block`
+            // scenarios) turn whiter than that: green and blue rise with the level.
+            [
+                b,
+                b * (0.52 + 0.43 * b).max(0.65),
+                b * (0.41 - 0.14 * b).max(0.2 + 0.51 * b),
+            ]
         } else {
             [
                 b,

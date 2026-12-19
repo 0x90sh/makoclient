@@ -888,16 +888,37 @@ impl EntitiesV774Client {
     }
 
     /// The light an entity is drawn with: the lightmap at the entity's cell (the same curve,
-    /// gamma and sun factor as the terrain's), relative to full light so an entity in full sun
-    /// keeps its texture colours. The warm tint of block light is left out.
-    fn brightness(&self, world: &World, pos: Vec3) -> f32 {
+    /// gamma and sun factor as the terrain's), relative to full daylight (noon, no rain), so an
+    /// entity in full sun keeps its texture colours and one at night is dim. The colour of the
+    /// light (warm for block light) is returned too, as the tint over the brightness.
+    fn light_at(&self, world: &World, pos: Vec3) -> (f32, [f32; 3]) {
         let x = pos.x.floor() as i32;
         let y = (pos.y + 1.0).floor() as i32;
         let z = pos.z.floor() as i32;
         let sky = world.sky_light(x, y, z).unwrap_or(15);
         let block = world.block_light(x, y, z).unwrap_or(0);
-        let full = self.lighting.0.light(15, 0)[1].max(f32::EPSILON);
-        (self.lighting.0.light(sky, block)[1] / full).clamp(0.0, 1.0)
+        let lighting = self.lighting.0;
+        let mut day = lighting;
+        day.sun = 1.0;
+        day.flicker = 0.0;
+        day.night_vision = 0.0;
+        if day.sky_rg > 0.0 {
+            day.sky_rg = 1.0;
+            day.sky_b = 1.0;
+        }
+        let full = day.light(15, 0)[1].max(f32::EPSILON);
+        let rgb = lighting
+            .light(sky, block)
+            .map(|c| (c / full).clamp(0.0, 1.0));
+        let peak = rgb[0].max(rgb[1]).max(rgb[2]);
+        if peak <= f32::EPSILON {
+            return (0.0, [1.0; 3]);
+        }
+        (peak, rgb.map(|c| c / peak))
+    }
+
+    fn brightness(&self, world: &World, pos: Vec3) -> f32 {
+        self.light_at(world, pos).0
     }
 
     /// The renderer's lighting (sun, gamma, ambient light) for the next [`Self::fill`].
@@ -1091,6 +1112,7 @@ impl EntitiesV774Client {
             self.draw_living(
                 scene, entity, name, model, is_item, &pose, absolute, position, mesh,
             );
+            mesh.set_light_tint(None);
         }
     }
 
@@ -1117,6 +1139,7 @@ impl EntitiesV774Client {
                 position,
                 mesh,
             );
+            mesh.set_light_tint(None);
         }
         self.own = own;
     }
@@ -1142,11 +1165,13 @@ impl EntitiesV774Client {
             && !is_item
             && matches!(entity.metadata.get(&0), Some(EntityDataValue::Byte(flags)) if flags & 1 != 0)
             && !fire_immune(name);
-        let brightness = if burning {
-            1.0
+        let (brightness, tint) = if burning {
+            (1.0, None)
         } else {
-            self.brightness(world, absolute.as_vec3())
+            let (brightness, tint) = self.light_at(world, absolute.as_vec3());
+            (brightness, Some(tint))
         };
+        mesh.set_light_tint(tint);
         if entity.is_invisible() {
             // Fire is not part of the model: an invisible burning entity still shows it.
             if burning {
