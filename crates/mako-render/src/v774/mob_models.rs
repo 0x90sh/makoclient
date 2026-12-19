@@ -662,8 +662,10 @@ const CAPE_REST: f32 = 0.1;
 const WING_REST_X: f32 = 0.2618;
 const WING_REST_Z: f32 = 0.2618;
 const CAPE_CUBE: [Cube; 1] = [c([0.0, 0.0], [-5.0, 0.0, -1.0], [10.0, 16.0, 1.0])];
-const WING_L: [Cube; 1] = [c([22.0, 0.0], [-10.0, 0.0, 0.0], [10.0, 20.0, 2.0]).flip()];
-const WING_R: [Cube; 1] = [c([22.0, 0.0], [0.0, 0.0, 0.0], [10.0, 20.0, 2.0])];
+const WING_L: [Cube; 1] = [c([22.0, 0.0], [-10.0, 0.0, 0.0], [10.0, 20.0, 2.0])
+    .grow(1.0)
+    .flip()];
+const WING_R: [Cube; 1] = [c([22.0, 0.0], [0.0, 0.0, 0.0], [10.0, 20.0, 2.0]).grow(1.0)];
 
 /// The elytra's own texture cell holds the picture only; the wings are parts of the players.
 static ELYTRA_PARTS: [MobPart; 0] = [];
@@ -2586,6 +2588,39 @@ mod tests {
             on_ground: true,
             ..MobPose::default()
         }
+    }
+
+    #[test]
+    fn slim_player_arms_are_three_wide_and_accessories_follow_their_bits() {
+        let width = |name: &str| {
+            let model = mob_model(name).unwrap();
+            let mut quads = Vec::new();
+            let mut mats = [Mat4::IDENTITY; MAX_PARTS];
+            model.quads_and_parts(&pose(), &mut quads, &mut mats);
+            quads
+                .iter()
+                .filter(|quad| quad.part == "right_arm")
+                .flat_map(|quad| quad.corners.iter().map(|corner| corner[0]))
+                .fold((f32::MAX, f32::MIN), |(lo, hi), x| (lo.min(x), hi.max(x)))
+        };
+        let (wide_lo, wide_hi) = width("minecraft:player");
+        let (slim_lo, slim_hi) = width("minecraft:player_slim");
+        assert!(((wide_hi - wide_lo) - (slim_hi - slim_lo) - 1.0 / 16.0).abs() < 1e-4);
+        let count = |accessories: u8| {
+            let model = mob_model("minecraft:player").unwrap();
+            let mut quads = Vec::new();
+            let mut mats = [Mat4::IDENTITY; MAX_PARTS];
+            let pose = MobPose {
+                accessories,
+                ..pose()
+            };
+            model.quads_and_parts(&pose, &mut quads, &mut mats);
+            let named = |n: &str| quads.iter().filter(|quad| quad.part == n).count();
+            (named("cloak"), named("left_wing"))
+        };
+        assert_eq!(count(0), (0, 0));
+        assert!(count(1).0 > 0 && count(1).1 == 0);
+        assert!(count(2).0 == 0 && count(2).1 > 0);
     }
 
     #[test]
