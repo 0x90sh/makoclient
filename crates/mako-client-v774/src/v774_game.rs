@@ -2832,6 +2832,7 @@ impl Game {
 
     fn step_player(&mut self, dt: f32) {
         self.hurt_view.advance(dt);
+        #[cfg_attr(not(feature = "dev"), allow(unused_mut))]
         let mut input = if self.playing() {
             self.controls.input()
         } else {
@@ -3287,12 +3288,17 @@ impl Game {
                 .session
                 .as_ref()
                 .and_then(|session| parse_uuid(&session.uuid))
-                .unwrap_or_else(|| {
-                    // The oracle's player wears the default skin of its offline uuid.
+                .unwrap_or({
                     #[cfg(feature = "dev")]
-                    if self.shots.is_some() {
-                        return crate::v774_shots::offline_uuid(&self.player.name);
+                    {
+                        // The oracle's player wears the default skin of its offline uuid.
+                        if self.shots.is_some() {
+                            crate::v774_shots::offline_uuid(&self.player.name)
+                        } else {
+                            DEV_PLAYER_UUID
+                        }
                     }
+                    #[cfg(not(feature = "dev"))]
                     DEV_PLAYER_UUID
                 });
             let boat_yaw = self

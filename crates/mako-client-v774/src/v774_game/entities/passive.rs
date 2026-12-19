@@ -748,6 +748,18 @@ impl EntitiesV774Client {
     }
 }
 
+/// The rowing time gained a tick; the dev builds read `MAKO_ROW_STEP` to fit it to real frames.
+fn row_step() -> f32 {
+    #[cfg(feature = "dev")]
+    if let Some(step) = std::env::var("MAKO_ROW_STEP")
+        .ok()
+        .and_then(|v| v.parse::<f32>().ok())
+    {
+        return step;
+    }
+    ROW_STEP
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -763,16 +775,4 @@ mod tests {
             region_start() + REGION_SLOTS
         );
     }
-}
-
-/// The rowing time gained a tick; the dev builds read `MAKO_ROW_STEP` to fit it to real frames.
-fn row_step() -> f32 {
-    #[cfg(feature = "dev")]
-    if let Some(step) = std::env::var("MAKO_ROW_STEP")
-        .ok()
-        .and_then(|v| v.parse::<f32>().ok())
-    {
-        return step;
-    }
-    ROW_STEP
 }
