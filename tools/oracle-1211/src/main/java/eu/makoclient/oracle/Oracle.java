@@ -1375,13 +1375,18 @@ public final class Oracle {
 			if (!spec.decorations.isEmpty()) {
 				Class<?> typesClass = Class.forName("net.minecraft.world.level.saveddata.maps.MapDecorationTypes");
 				Method add = null;
-				for (Method m : dataClass.getMethods()) {
+				StringBuilder seen = new StringBuilder();
+				for (Method m : dataClass.getDeclaredMethods()) {
+					if (m.getName().toLowerCase(java.util.Locale.ROOT).contains("decoration")) {
+						seen.append(m.getName()).append('/').append(m.getParameterCount()).append(' ');
+					}
 					if (m.getName().equals("addDecoration") && m.getParameterCount() == 7) {
 						add = m;
+						add.setAccessible(true);
 					}
 				}
 				if (add == null) {
-					throw new NoSuchMethodException("MapItemSavedData.addDecoration");
+					throw new NoSuchMethodException("MapItemSavedData.addDecoration; have " + seen);
 				}
 				int n = 0;
 				for (Scenario.DecorationSpec deco : spec.decorations) {

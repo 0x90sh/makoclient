@@ -86,12 +86,90 @@ pub fn palette_colours() -> Vec<u8> {
         .collect()
 }
 
-fn palette_map(id: i32, scale: i8) -> play_cb::MapItemData {
+/// A map the oracle created: where it is centred, whether it tracks the player, and its markers.
+struct HarnessMap {
+    id: i32,
+    scale: i8,
+    centre: [f64; 2],
+    tracking: bool,
+    /// (type id, world x, world z, turn in degrees)
+    markers: Vec<(i32, f64, f64, f64)>,
+}
+
+/// The id of a map marker type by the oracle's name for it (`MapDecorationTypes` constants,
+/// lower case), as in the Map Data packet.
+fn marker_type(name: &str) -> Option<i32> {
+    const COLOURS: [&str; 16] = [
+        "white",
+        "orange",
+        "magenta",
+        "light_blue",
+        "yellow",
+        "lime",
+        "pink",
+        "gray",
+        "light_gray",
+        "cyan",
+        "purple",
+        "blue",
+        "brown",
+        "green",
+        "red",
+        "black",
+    ];
+    if let Some(colour) = name.strip_prefix("banner_") {
+        return COLOURS
+            .iter()
+            .position(|c| *c == colour)
+            .map(|i| 10 + i as i32);
+    }
+    Some(match name {
+        "player" => 0,
+        "frame" => 1,
+        "red_marker" => 2,
+        "blue_marker" => 3,
+        "target_x" => 4,
+        "target_point" => 5,
+        "player_off_map" => 6,
+        "player_off_limits" => 7,
+        "mansion" => 8,
+        "monument" => 9,
+        "red_x" => 26,
+        _ => return None,
+    })
+}
+
+/// A marker's packet form: the half-pixel offset from the map centre and the sixteenth turn
+/// (the server's own rounding).
+fn map_icon(kind: i32, x: f64, z: f64, rotation: f64, map: &HarnessMap) -> play_cb::MapIcon {
+    let unit = f64::from(1u32 << map.scale.clamp(0, 4));
+    let half = |d: f64| ((d - 0.0) / unit * 2.0 + 0.5) as i8;
+    let turn = (rotation + if rotation < 0.0 { -8.0 } else { 8.0 }) * 16.0 / 360.0;
+    play_cb::MapIcon {
+        kind,
+        x: half(x - map.centre[0]),
+        z: half(z - map.centre[1]),
+        direction: (turn as i8 & 15) as u8,
+        name: None,
+    }
+}
+
+fn palette_map(map: &HarnessMap, player: [f64; 3], yaw: f64) -> play_cb::MapItemData {
+    let mut icons: Vec<play_cb::MapIcon> = map
+        .markers
+        .iter()
+        .map(|&(kind, x, z, rotation)| map_icon(kind, x, z, rotation, map))
+        .collect();
+    if map.tracking {
+        // The carrier's own marker comes last, so it is drawn on top.
+        icons.push(map_icon(0, player[0], player[2], yaw, map));
+    }
+    let (id, scale) = (map.id, map.scale);
     play_cb::MapItemData {
         map_id: id,
         scale,
         locked: true,
-        icons: Some(Vec::new()),
+        icons: Some(icons),
         patch: Some(play_cb::MapPatch {
             columns: 128,
             rows: 128,
@@ -262,7 +340,7 @@ pub struct Shots {
     offhand: Option<String>,
     inventory: Vec<(usize, String, i32)>,
     /// `maps`: the maps the oracle created (id, scale), each with the palette picture.
-    maps: Vec<(i32, i8)>,
+    maps: Vec<HarnessMap>,
     /// Hotbar slots that hold a filled map, with the map id (`map_id` of a hotbar entry).
     hotbar_maps: Vec<(usize, i32)>,
     creative: bool,
@@ -765,10 +843,28 @@ impl Shots {
                 .into_iter()
                 .flatten()
                 .filter_map(|m| {
-                    Some((
-                        i32::try_from(m["id"].as_i64()?).ok()?,
-                        m["scale"].as_i64().unwrap_or(0) as i8,
-                    ))
+                    Some(HarnessMap {
+                        id: i32::try_from(m["id"].as_i64()?).ok()?,
+                        scale: m["scale"].as_i64().unwrap_or(0) as i8,
+                        centre: [
+                            m["x"].as_f64().unwrap_or(0.0),
+                            m["z"].as_f64().unwrap_or(0.0),
+                        ],
+                        tracking: m["tracking"].as_bool().unwrap_or(false),
+                        markers: m["decorations"]
+                            .as_array()
+                            .into_iter()
+                            .flatten()
+                            .filter_map(|d| {
+                                Some((
+                                    marker_type(d["type"].as_str()?)?,
+                                    d["x"].as_f64()?,
+                                    d["z"].as_f64()?,
+                                    d["rotation"].as_f64().unwrap_or(0.0),
+                                ))
+                            })
+                            .collect(),
+                    })
                 })
                 .collect(),
             hotbar_maps: json["hotbar"]
@@ -1413,8 +1509,13 @@ impl Shots {
             }
         }
         // The maps the oracle created before the scenario: the palette picture, locked.
-        for (id, scale) in &self.maps {
-            out.push(PlayEvent::MapItemData(Box::new(palette_map(*id, *scale))));
+        for map in &self.maps {
+            let player = self.start.position;
+            out.push(PlayEvent::MapItemData(Box::new(palette_map(
+                map,
+                player,
+                f64::from(self.start.yaw),
+            ))));
         }
         for (slot, item, count) in &self.hotbar {
             if let Some(mut stack) = Self::item_slot(items, item, *count) {
