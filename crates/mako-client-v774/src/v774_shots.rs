@@ -3615,6 +3615,24 @@ fn passive_meta(raw_type: &str, line: &str) -> Vec<EntityDataEntry> {
                 out.push(entry(17, EntityDataValue::Int(v)));
             }
         }
+        "minecraft:panda" => {
+            const GENES: [&str; 7] = [
+                "normal",
+                "lazy",
+                "worried",
+                "playful",
+                "brown",
+                "weak",
+                "aggressive",
+            ];
+            let gene = |key: &str| {
+                nbt_text(line, key)
+                    .and_then(|n| GENES.iter().position(|g| *g == n))
+                    .unwrap_or(0) as i8
+            };
+            out.push(entry(20, EntityDataValue::Byte(gene("MainGene:"))));
+            out.push(entry(21, EntityDataValue::Byte(gene("HiddenGene:"))));
+        }
         "minecraft:mooshroom" => {
             let brown = nbt_text(line, "Type:") == Some("brown");
             out.push(entry(17, EntityDataValue::Int(i32::from(brown))));
