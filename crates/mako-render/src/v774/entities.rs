@@ -223,6 +223,28 @@ impl EntityMeshV774 {
         }
     }
 
+    /// A glowing layer (the eyes of a spider, enderman or phantom): the model's base quads again
+    /// with `slot`, at full brightness and without face shading or the hurt flash. They share the
+    /// base geometry, which the pass's less-or-equal depth test lets through; the texture is
+    /// transparent but for the eyes.
+    pub fn push_emissive(&mut self, quads: &[MobQuad], slot: u16, tex_size: [u32; 2]) {
+        for quad in quads {
+            if quad.overlay || quad.translucent || !quad.corners.iter().all(|c| c.is_finite()) {
+                continue;
+            }
+            let base = self.vertices.len() as u32;
+            for (corner, uv) in quad.corners.iter().zip(quad.uvs) {
+                self.vertices.push(EntityVertex {
+                    pos: corner.to_array(),
+                    uv: sheet_uv(slot, tex_size, uv),
+                    color: [1.0; 4],
+                });
+            }
+            self.indices
+                .extend_from_slice(&[base, base + 3, base + 2, base, base + 2, base + 1]);
+        }
+    }
+
     #[cfg(test)]
     pub fn vertices(&self) -> &[EntityVertex] {
         &self.vertices
