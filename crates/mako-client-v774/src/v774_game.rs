@@ -965,6 +965,15 @@ pub fn load_assets_with(
             log::warn!("missing projectile texture {path}");
         }
     }
+    if let Some(image) = jar.entity_texture(
+        "assets/minecraft/textures/entity/enderdragon/dragon.png",
+        256,
+        256,
+    ) {
+        entity_textures.push((entities::dragon_slot(), [256, 256], image.rgba));
+    } else {
+        log::warn!("missing dragon texture; dragon heads are not drawn");
+    }
     if let Some(image) = jar.glint_texture_v774() {
         let size = mako_render::v774::GLINT_TEX_SIZE;
         entity_textures.push((entities::glint_slot(), [size, size], image.rgba));
@@ -3289,7 +3298,17 @@ impl Game {
                 f64::from(self.render_distance) * 16.0 + 16.0,
                 &mut |name| {
                     let dir = MinecraftDir::locate().ok()?;
-                    dir.version(VERSION_ID).ok()?.held_item_v774(name)
+                    let mut jar = dir.version(VERSION_ID).ok()?;
+                    // `model:block/hopper` is a block model an entity carries, not an item.
+                    if let Some(model) = name.strip_prefix("model:") {
+                        jar.held_model_v774(model)
+                    } else if let Some(state) = name.strip_prefix("state:") {
+                        // A cart's own block, by state id: its model file is `block/<name>`.
+                        let short = self.assets.registry.short_name(state.parse().ok()?)?;
+                        jar.held_model_v774(&format!("block/{short}"))
+                    } else {
+                        jar.held_item_v774(name)
+                    }
                 },
             );
             self.entities.prepare_hanging(
@@ -3346,6 +3365,7 @@ impl Game {
                 &self.world,
                 &self.assets.registry,
                 [eye.x, eye.y, eye.z],
+                game_ticks,
                 &mut self.entities,
                 gfx.renderer.entities_v774_mut(),
             );
@@ -4434,17 +4454,6 @@ impl Game {
 
     fn debug_snapshot(&self, target: Option<[i32; 3]>) -> v774_debug::Snapshot {
         let position = self.local.position();
-        let [bx, by, bz] = position.map(|v| v.floor() as i32);
-        let light = self
-            .world
-            .sky_light(bx, by, bz)
-            .map(|sky| (sky, self.world.block_light(bx, by, bz).unwrap_or(0)));
-        let biome = self
-            .world
-            .biome(bx, by, bz)
-            .and_then(|id| i32::try_from(id).ok())
-            .and_then(|id| self.world.registries.name(v774_debug::BIOME_REGISTRY, id))
-            .map(str::to_owned);
         let target = target.and_then(|[tx, ty, tz]| {
             let state = self.world.block(tx, ty, tz)?;
             Some(v774_debug::Target {
@@ -4454,12 +4463,24 @@ impl Game {
         });
         v774_debug::Snapshot {
             fps: self.debug.frames.fps(),
+            fps_limit: (self.options.max_fps < mako_client_base::game_options::UNLIMITED_FPS)
+                .then_some(self.options.max_fps),
+            vsync: self.options.vsync,
+            clouds: match self.options.clouds {
+                mako_client_base::game_options::Clouds::Off => "off",
+                mako_client_base::game_options::Clouds::Fast => "fast",
+                mako_client_base::game_options::Clouds::Fancy => "fancy",
+            },
+            biome_blend: self.biome_blend,
+            memory: self.debug.frames.memory(),
+            dimension: if self.dimension_name.is_empty() {
+                "minecraft:overworld".to_string()
+            } else {
+                self.dimension_name.clone()
+            },
             position,
             yaw: self.local.yaw(),
             pitch: self.local.pitch(),
-            light,
-            biome,
-            chunks: self.world.len(),
             target,
         }
     }
@@ -4545,6 +4566,9 @@ impl Game {
         if frame.attack != self.shot_attack {
             self.shot_attack = frame.attack;
             self.action(Action::Attack, frame.attack);
+        }
+        if frame.toggle_debug {
+            self.debug.toggle();
         }
         if frame.open_inventory {
             self.open_inventory_screen();

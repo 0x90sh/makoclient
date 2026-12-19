@@ -6,8 +6,8 @@ use std::f32::consts::{FRAC_PI_2, FRAC_PI_4, FRAC_PI_6, PI};
 
 use super::mob_models::Baby;
 use super::passive_models::{
-    BASE, LEG_SWING, Layer, Layers, Look, NO_CUBES, PAnim, PModel, PPart, SADDLE, STATE_A, STATE_B,
-    model, pp,
+    BASE, DECOR, LEG_SWING, Layer, Layers, Look, NO_CUBES, PAnim, PModel, PPart, SADDLE, STATE_A,
+    STATE_B, model, pp,
 };
 use crate::mob_parts::{Cube, c};
 
@@ -161,7 +161,7 @@ const FROG_ARM_R: [Cube; 1] = [c([0.0, 32.0], [-1.0, 0.0, -1.5], [2.0, 3.0, 3.0]
 const FROG_ARM_L: [Cube; 1] = [c([0.0, 38.0], [-1.0, 0.0, -1.5], [2.0, 3.0, 3.0])];
 
 static FROG_PARTS: [PPart; 9] = [
-    pp("body", &FROG_BODY, [0.0, 22.0, 4.0]).rot(-0.7, 0.0, 0.0),
+    pp("body", &FROG_BODY, [0.0, 23.0, 4.0]).rot(-0.7, 0.0, 0.0),
     pp("head", &FROG_HEAD, [0.0, 21.0, -3.0])
         .rot(-0.7, 0.0, 0.0)
         .look(),
@@ -170,8 +170,8 @@ static FROG_PARTS: [PPart; 9] = [
     pp("tongue", &FROG_TONGUE, [0.0, 1.0, -1.0]).of(1).mask(0),
     pp("right_hind_leg", &FROG_THIGH_R, [-3.5, 21.0, 4.0]).limb(0.0, 0.6),
     pp("left_hind_leg", &FROG_THIGH_L, [3.5, 21.0, 4.0]).limb(PI, 0.6),
-    pp("right_arm", &FROG_ARM_R, [-4.0, 21.0, -2.0]).limb(PI, 0.6),
-    pp("left_arm", &FROG_ARM_L, [4.0, 21.0, -2.0]).limb(0.0, 0.6),
+    pp("right_arm", &FROG_ARM_R, [-4.0, 21.5, -2.0]).limb(PI, 0.6),
+    pp("left_arm", &FROG_ARM_L, [4.0, 21.5, -2.0]).limb(0.0, 0.6),
 ];
 
 fn frog_layers(look: &Look, out: &mut Layers) {
@@ -528,11 +528,13 @@ static ARMADILLO_PARTS: [PPart; 9] = [
     pp("left_hind_leg", &ARMA_LEG_HL, [3.0, 21.0, 5.0]).limb(PI, LEG_SWING),
     pp("right_front_leg", &ARMA_LEG_FR, [-3.0, 21.0, -5.0]).limb(PI, LEG_SWING),
     pp("left_front_leg", &ARMA_LEG_FL, [3.0, 21.0, -5.0]).limb(0.0, LEG_SWING),
-    pp("cube", &ARMA_CUBE, [0.0, 24.0, 0.0]).mask(0),
+    pp("cube", &ARMA_CUBE, [0.43, 24.45, 0.52]).mask(STATE_A),
 ];
 
-fn armadillo_layers(_: &Look, out: &mut Layers) {
-    out.push(Layer::base(tex!("armadillo.png"), [64, 64]));
+fn armadillo_layers(look: &Look, out: &mut Layers) {
+    // Rolled up (entity data 17 is 1 or 2) only the ball is drawn.
+    let mask = if look.flag { STATE_A } else { BASE };
+    out.push(Layer::base(tex!("armadillo.png"), [64, 64]).on(mask, 0.0));
 }
 
 // net: goat/goat.png
@@ -549,17 +551,26 @@ const GOAT_LEG_HR: [Cube; 1] = [c([49.0, 29.0], [-1.5, 0.0, -1.5], [3.0, 6.0, 3.
 
 static GOAT_PARTS: [PPart; 8] = [
     pp("body", &GOAT_BODY, [0.0, 24.0, 0.0]),
-    pp("head", &GOAT_HEAD, [0.0, 13.0, -6.0]).look(),
-    pp("right_horn", &GOAT_HORN, [-2.0, -3.5, -4.0]).of(1),
-    pp("left_horn", &GOAT_HORN, [2.0, -3.5, -4.0]).of(1),
+    pp("head", &GOAT_HEAD, [0.0, 10.4, -8.24])
+        .rot(-0.148, 0.0, 0.0)
+        .look(),
+    pp("right_horn", &GOAT_HORN, [-2.0, -1.69, -4.0])
+        .of(1)
+        .mask(STATE_A),
+    pp("left_horn", &GOAT_HORN, [2.0, -1.69, -4.0])
+        .of(1)
+        .mask(STATE_B),
     pp("front_left_leg", &GOAT_LEG_FL, [2.5, 14.0, -4.5]).limb(PI, LEG_SWING),
     pp("front_right_leg", &GOAT_LEG_FR, [-2.5, 14.0, -4.5]).limb(0.0, LEG_SWING),
     pp("hind_left_leg", &GOAT_LEG_HL, [2.5, 18.0, 6.0]).limb(0.0, LEG_SWING),
     pp("hind_right_leg", &GOAT_LEG_HR, [-2.5, 18.0, 6.0]).limb(PI, LEG_SWING),
 ];
 
-fn goat_layers(_: &Look, out: &mut Layers) {
-    out.push(Layer::base(tex!("goat/goat.png"), [64, 64]));
+fn goat_layers(look: &Look, out: &mut Layers) {
+    let mask = BASE
+        | if look.horns & 1 != 0 { STATE_A } else { 0 }
+        | if look.horns & 2 != 0 { STATE_B } else { 0 };
+    out.push(Layer::base(tex!("goat/goat.png"), [64, 64]).on(mask, 0.0));
 }
 
 // net: strider/strider.png
@@ -631,7 +642,9 @@ const SNIFFER_EAR_R: [Cube; 1] = [c([48.0, 0.0], [-1.0, 0.0, -3.0], [1.0, 19.0, 
 
 static SNIFFER_PARTS: [PPart; 10] = [
     pp("body", &SNIFFER_BODY, [0.0, 5.0, 0.0]),
-    pp("head", &SNIFFER_HEAD, [0.0, 11.5, -19.5]).look(),
+    pp("head", &SNIFFER_HEAD, [0.0, 12.5, -18.0])
+        .rot(-0.25, 0.0, 0.0)
+        .look(),
     pp("left_ear", &SNIFFER_EAR_L, [6.5, 4.0, -2.5]).of(1),
     pp("right_ear", &SNIFFER_EAR_R, [-6.5, 4.0, -2.5]).of(1),
     pp("right_front_leg", &SNIFFER_LEG_R, [-7.5, 15.0, -15.0]).limb(0.0, LEG_SWING),
@@ -659,13 +672,40 @@ const MOO_BODY: [Cube; 2] = [
 ];
 const MOO_LEG: [Cube; 1] = [c([0.0, 16.0], [-2.0, 0.0, -2.0], [4.0, 12.0, 4.0])];
 
-static MOOSHROOM_PARTS: [PPart; 6] = [
+// The mushrooms on a mooshroom: crossed planes of the block texture (16 x 16), each plane twice so both
+// sides show, half size. Pivots are fitted against the real frames (`1.21.11-shots-passive3` mooshroom).
+const MUSH_PLANE: [Cube; 1] = [c([0.0, 0.0], [-8.0, -16.0, 0.0], [16.0, 16.0, 0.0])];
+const MUSH_SCALE: f32 = 0.5;
+const fn mush(name: &'static str, pivot: [f32; 3], yaw: f32) -> PPart {
+    pp(name, &MUSH_PLANE, pivot)
+        .rot(0.0, yaw, 0.0)
+        .scaled(MUSH_SCALE)
+        .mask(DECOR)
+}
+
+static MOOSHROOM_PARTS: [PPart; 22] = [
     pp("head", &MOO_HEAD, [0.0, 4.0, -8.0]).look(),
     pp("body", &MOO_BODY, [0.0, 5.0, 2.0]).rot(HALF_PI, 0.0, 0.0),
     pp("leg_back_right", &MOO_LEG, [-4.0, 12.0, 7.0]).limb(0.0, LEG_SWING),
     pp("leg_back_left", &MOO_LEG, [4.0, 12.0, 7.0]).limb(PI, LEG_SWING),
     pp("leg_front_right", &MOO_LEG, [-4.0, 12.0, -6.0]).limb(PI, LEG_SWING),
     pp("leg_front_left", &MOO_LEG, [4.0, 12.0, -6.0]).limb(0.0, LEG_SWING),
+    mush("m1_0", [3.5, 2.0, 8.0], PI / 4.0),
+    mush("m1_1", [3.5, 2.0, 8.0], PI * 5.0 / 4.0),
+    mush("m1_2", [3.5, 2.0, 8.0], -PI / 4.0),
+    mush("m1_3", [3.5, 2.0, 8.0], PI * 3.0 / 4.0),
+    mush("m2_0", [-0.68, 2.0, 0.61], PI / 4.0),
+    mush("m2_1", [-0.68, 2.0, 0.61], PI * 5.0 / 4.0),
+    mush("m2_2", [-0.68, 2.0, 0.61], -PI / 4.0),
+    mush("m2_3", [-0.68, 2.0, 0.61], PI * 3.0 / 4.0),
+    mush("m3_0", [3.5, 2.0, -2.27], PI / 4.0),
+    mush("m3_1", [3.5, 2.0, -2.27], PI * 5.0 / 4.0),
+    mush("m3_2", [3.5, 2.0, -2.27], -PI / 4.0),
+    mush("m3_3", [3.5, 2.0, -2.27], PI * 3.0 / 4.0),
+    mush("m4_0", [3.12, -2.0, -9.47], PI / 4.0),
+    mush("m4_1", [3.12, -2.0, -9.47], PI * 5.0 / 4.0),
+    mush("m4_2", [3.12, -2.0, -9.47], -PI / 4.0),
+    mush("m4_3", [3.12, -2.0, -9.47], PI * 3.0 / 4.0),
 ];
 
 fn mooshroom_layers(look: &Look, out: &mut Layers) {
@@ -675,6 +715,15 @@ fn mooshroom_layers(look: &Look, out: &mut Layers) {
         tex!("cow/brown_mooshroom.png")
     };
     out.push(Layer::base(path, [64, 64]));
+    // A baby has no mushrooms (look.flag).
+    if !look.flag {
+        let mushroom = if look.variant == 0 {
+            "assets/minecraft/textures/block/red_mushroom.png"
+        } else {
+            "assets/minecraft/textures/block/brown_mushroom.png"
+        };
+        out.push(Layer::base(mushroom, [16, 16]).on(DECOR, 0.0));
+    }
 }
 
 // net: wandering_trader.png
