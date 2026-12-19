@@ -197,6 +197,28 @@ for _m in ("c", "d", "e"):
     ENTITY_BOXES[f"tab_scores-{_m}"] = {"hearts list": (92, 16, 670, 312), "left hearts": (216, 40, 180, 288),
                                         "right hearts": (550, 40, 190, 270), "sky baseline": (0, 20, 90, 80)}
 
+# The tab list with long names, a wide header, a wide chat behind it and missing skins (scenario 26).
+ENTITY_BOXES["tab_wide-a"] = {"chat": (0, 300, 330, 100), "sky baseline": (330, 20, 160, 80)}
+ENTITY_BOXES["tab_wide-b"] = {"whole list": (32, 16, 790, 450), "header": (32, 16, 790, 52), "first column": (32, 72, 200, 360),
+                              "last column": (630, 72, 160, 360), "left of list": (0, 200, 32, 120), "special rows": (32, 72, 200, 60),
+                              "sky baseline": (0, 0, 854, 14)}
+ENTITY_BOXES["tab_wide-c"] = {"chat": (0, 300, 330, 100), "sky baseline": (330, 20, 160, 80)}
+
+# Name tags of players riding (scenario 28): the tags only, the vehicles and seats are the entity rows' business.
+ENTITY_BOXES["tag_riding-a"] = {"Walker tag": (140, 140, 60, 18), "RidePig tag": (240, 126, 70, 18),
+                                "RideHorse tag": (380, 96, 90, 18), "RideCart tag": (490, 162, 70, 18),
+                                "RideBoat tag": (590, 162, 80, 18), "sky baseline": (330, 20, 160, 60)}
+ENTITY_BOXES["tag_riding-b"] = ENTITY_BOXES["tag_riding-a"]
+
+# Flipped players turned to five headings (scenarios 27 to 30): the five players side by side, and the single one in the middle.
+YAW_BOXES = {"Delta": (160, 150, 80, 140), "Charlie": (270, 150, 80, 140), "Bravo": (385, 150, 80, 140),
+             "Grumm": (495, 150, 90, 140), "Dinnerbone": (610, 150, 90, 140), "sky baseline": (330, 20, 160, 80)}
+for _m in "abcde":
+    ENTITY_BOXES[f"flip_yaws-{_m}"] = YAW_BOXES
+for _scene in ("flip_center", "upright_center"):
+    for _m in "abcdefgh":
+        ENTITY_BOXES[f"{_scene}-{_m}"] = {"player": (364, 100, 128, 200), "sky baseline": (330, 20, 160, 60)}
+
 # The objects scenario (15): dropped items, arrows, the frame row and the big painting.
 OBJECT_BOXES = {"oak logs x64": (150, 255, 85, 65), "diamond sword": (395, 255, 70, 65), "stone x5": (555, 255, 70, 65),
                 "diamond": (725, 255, 70, 65), "arrow left": (345, 200, 50, 40), "arrow right": (580, 200, 65, 40),
@@ -208,6 +230,14 @@ for _m in ("a", "b"):
 ENTITY_BOXES["blockentities-a"] = {
     "double chest": (0, 170, 235, 100), "ender chest": (285, 170, 100, 100), "trapped chest": (385, 170, 90, 100),
     "shulker box": (530, 160, 150, 115), "bed": (680, 190, 174, 85), "back row": (100, 40, 640, 150)}
+
+# Frozen-time shulker and banner scenarios (1.21.11-be-rest): the blue box in the middle of three, open to
+# every tenth of its swing (s00 shut, s10 fully open), and the five banners edge on, waving (w00 to w30).
+# The baseline is bare wall.
+for _i in range(21):
+    ENTITY_BOXES[f"shulkers-s{_i:02d}"] = {"blue shulker box": (330, 100, 200, 260), "wall baseline": (300, 40, 400, 60)}
+for _i in range(31):
+    ENTITY_BOXES[f"banner_wave-w{_i:02d}"] = {"banners": (220, 220, 400, 120), "wall baseline": (300, 40, 400, 80)}
 
 # The sign scenario (34): standing, wall and hanging signs of every wood with text.
 ENTITY_BOXES["signs-a"] = {
@@ -450,6 +480,8 @@ for _n in ("book_sign", "book_sign_cancel", "book_sign_esc", "book_sign_enter"):
     FOCUS[_n] = ["quill sheet", "quill buttons", "quill baseline"]
 FOCUS["adv_fade"] = ["adv tree", "adv window", "adv tooltip", "adv done", "adv baseline"]
 FOCUS["adv_tabs_click"] = ["adv tree", "adv window", "adv tabs", "adv tooltip", "adv done", "adv baseline"]
+FOCUS["adv_tree"] = ["adv tree", "adv window", "adv tabs", "adv tooltip", "adv done", "adv baseline"]
+FOCUS["adv_tooltips"] = ["adv tree", "adv window", "adv tooltip", "adv baseline"]
 for _i in range(0, 34):
     FOCUS[f"screen_toast_exit-x{_i:02d}"] = ["toast"]
 for _i in range(7, 22):

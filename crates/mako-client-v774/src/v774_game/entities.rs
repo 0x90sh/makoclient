@@ -1237,6 +1237,7 @@ impl EntitiesV774Client {
             )
         });
         self.motions.advance(scene.dt, &world.entities);
+        self.passive.collect_riders(world);
         if self.own.active {
             self.draw_own(scene, mesh);
         }
@@ -1368,9 +1369,21 @@ impl EntitiesV774Client {
             if model.is_none() && passive.is_none() && !is_item {
                 continue;
             }
-            let Some(pose) = self.motions.sample(entity.id) else {
+            let Some(mut pose) = self.motions.sample(entity.id) else {
                 continue;
             };
+            // A rider of a horse, camel, llama, pig or strider sits at the drawn seat.
+            if let Some(mount) = self.passive.mount_of(entity.id)
+                && let Some(mount_pose) = self.motions.sample(mount)
+                && let Some((height, forward)) = world.entity_name(mount).and_then(passive::seat)
+            {
+                let yaw = f64::from(mount_pose.body_yaw).to_radians();
+                pose.position = [
+                    mount_pose.position[0] - yaw.sin() * forward,
+                    mount_pose.position[1] + height - passive::rider_drop(name),
+                    mount_pose.position[2] + yaw.cos() * forward,
+                ];
+            }
             let absolute = DVec3::new(pose.position[0], pose.position[1], pose.position[2]);
             let position = (absolute - origin).as_vec3();
             if position.distance_squared(eye) > max_distance * max_distance {
