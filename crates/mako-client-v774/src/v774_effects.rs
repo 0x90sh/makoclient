@@ -290,7 +290,7 @@ impl Effects {
                 }
             }
             (_, Kind::Block | Kind::Crumble) => return,
-            (_, Kind::More(More::Item)) if item.is_none() => return,
+            (_, Kind::More(More::Item | More::ItemFixed)) if item.is_none() => return,
             _ => None,
         };
         if kind == Kind::ExplosionEmitter {

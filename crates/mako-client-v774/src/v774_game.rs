@@ -1943,7 +1943,8 @@ impl Game {
                     ParticleData::Item(slot) if !slot.is_empty() => {
                         self.item_particle_texture(slot.item_id)
                     }
-                    _ => None,
+                    _ => crate::v774_more_particles::fixed_item(packet.particle.id)
+                        .and_then(|name| self.item_particle_texture_named(name)),
                 };
                 self.effects.set_setting(self.effect_setting());
                 self.effects
@@ -1999,6 +2000,13 @@ impl Game {
     }
 
     /// The solid tile and quarter colours an item crack particle of `item_id` is drawn from.
+    fn item_particle_texture_named(&mut self, name: &str) -> Option<ItemTexture> {
+        let quarters = self.assets.icons.quarter_colours(name)?;
+        let white = self.assets.registry.default_state("white_concrete")?;
+        let solid = self.particle_texture(white as BlockState)?.rect;
+        Some(ItemTexture { solid, quarters })
+    }
+
     fn item_particle_texture(&mut self, item_id: i32) -> Option<ItemTexture> {
         let name = self
             .world

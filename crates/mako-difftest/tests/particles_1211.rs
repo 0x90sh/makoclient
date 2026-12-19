@@ -111,6 +111,29 @@ fn parse(command: &str) -> Option<Command> {
         "soul" => (41, ParticleData::None),
         "soul_fire_flame" => (40, ParticleData::None),
         "small_flame" => (91, ParticleData::None),
+        "copper_fire_flame" => (5, ParticleData::None),
+        "dragon_breath" => (8, ParticleData::None),
+        "enchant" => (19, ParticleData::None),
+        "firework" => (30, ParticleData::None),
+        "item_slime" => (50, ParticleData::None),
+        "item_snowball" => (52, ParticleData::None),
+        "portal" => (58, ParticleData::None),
+        "white_smoke" => (61, ParticleData::None),
+        "sneeze" => (62, ParticleData::None),
+        "spit" => (63, ParticleData::None),
+        "squid_ink" => (64, ParticleData::None),
+        "bubble_pop" => (70, ParticleData::None),
+        "nautilus" => (73, ParticleData::None),
+        "ash" => (82, ParticleData::None),
+        "reverse_portal" => (89, ParticleData::None),
+        "white_ash" => (90, ParticleData::None),
+        "snowflake" => (92, ParticleData::None),
+        "glow_squid_ink" => (97, ParticleData::None),
+        "glow" => (98, ParticleData::None),
+        "wax_on" => (99, ParticleData::None),
+        "wax_off" => (100, ParticleData::None),
+        "electric_spark" => (101, ParticleData::None),
+        "scrape" => (102, ParticleData::None),
         _ => return None,
     };
     Some(Command {
@@ -192,7 +215,7 @@ fn born_stats(born: &Value) -> [Vec<f64>; 6] {
     out
 }
 
-const SPAWN_KINDS: [&str; 14] = [
+const SPAWN_KINDS: [&str; 35] = [
     "dust",
     "dust_color_transition",
     "note",
@@ -207,7 +230,33 @@ const SPAWN_KINDS: [&str; 14] = [
     "soul",
     "soul_fire_flame",
     "small_flame",
+    "copper_fire_flame",
+    "dragon_breath",
+    "enchant",
+    "firework",
+    "portal",
+    "white_smoke",
+    "sneeze",
+    "spit",
+    "squid_ink",
+    "bubble_pop",
+    "nautilus",
+    "ash",
+    "reverse_portal",
+    "white_ash",
+    "snowflake",
+    "glow_squid_ink",
+    "glow",
+    "wax_on",
+    "wax_off",
+    "electric_spark",
+    "scrape",
 ];
+
+/// Types whose sprite is picked at random at birth (so the first sprite is not compared).
+const RANDOM_SPRITE: [&str; 3] = ["portal", "reverse_portal", "enchant"];
+/// Types the real class gives a gravity field that its tick does not use the common way.
+const OWN_GRAVITY: [&str; 3] = ["squid_ink", "glow_squid_ink", "bubble_pop"];
 
 fn short(label: &str) -> &str {
     label
@@ -220,7 +269,7 @@ fn short(label: &str) -> &str {
 fn is_ours(label: &str) -> bool {
     let name = short(label);
     let base = name.split('{').next().unwrap();
-    SPAWN_KINDS.contains(&base) || base == "item"
+    SPAWN_KINDS.contains(&base) || base.starts_with("item")
 }
 
 #[test]
@@ -270,11 +319,19 @@ fn born_state_matches_the_real_particles() {
             // Colours the recorded particle keeps white at birth (transition) are not compared.
             // A note's colour follows the packet's x velocity; with a speed the real blue channel
             // stays under 0.42 in 100 samples where ours reaches 0.77 (not explained, see the checklist).
+            // Two fixed palettes are drawn at random (the median would flip on the split).
+            if matches!(short(label), "glow" | "scrape") && i >= 3 {
+                continue;
+            }
             if (short(label).starts_with("note") && c.speed > 0.0 && i >= 3)
                 || (short(label).starts_with("dust_color_transition")
                     || short(label).starts_with("item"))
                     && i >= 3
             {
+                continue;
+            }
+            // Two or three lifetimes only: the median flips with the sample.
+            if i == 0 && short(label) == "electric_spark" {
                 continue;
             }
             if let Some(f) = compare(names[i], &mut mine[i], &mut rec[i], floor) {
@@ -284,7 +341,7 @@ fn born_state_matches_the_real_particles() {
         // The sprite of the first frame.
         let sheet = sheet_cells();
         let want = entry["born"][0]["sprite"].as_str().unwrap();
-        if !want.starts_with("splash") {
+        if !want.starts_with("splash") && !RANDOM_SPRITE.contains(&short(label)) {
             let cell = match ours[0].sprite {
                 Sprite::Sheet { cell } => (cell[1] * 16 + cell[0]) as usize,
                 _ => usize::MAX,
@@ -320,7 +377,10 @@ fn motion_matches_the_real_particles_tick_by_tick() {
         let Some(kind) = more::kind(c.id) else {
             continue;
         };
-        let flame = matches!(base, "soul_fire_flame" | "small_flame" | "soul");
+        let flame = matches!(
+            base,
+            "soul_fire_flame" | "small_flame" | "soul" | "copper_fire_flame"
+        );
         let mut ticks_checked = 0;
         for track in entry["tracks"].as_array().unwrap() {
             let rows = track["ticks"].as_array().unwrap();
@@ -349,7 +409,17 @@ fn motion_matches_the_real_particles_tick_by_tick() {
                 num(&row[10]) as f32,
             ];
             p.alpha = num(&row[11]) as f32;
-            if (f64::from(p.gravity) - num(&born["gravity"])).abs() > 1e-4 && base != "splash" {
+            if RANDOM_SPRITE.contains(&base) {
+                // The recorded sprite is the one picked at birth.
+                let want = row[7].as_str().unwrap();
+                if let Some((cell, _)) = sheet.iter().find(|(_, n)| n == want) {
+                    p.set_index(*cell as i32);
+                }
+            }
+            if (f64::from(p.gravity) - num(&born["gravity"])).abs() > 1e-4
+                && base != "splash"
+                && !OWN_GRAVITY.contains(&base)
+            {
                 failures.push(format!(
                     "{label}: gravity {} real {}",
                     p.gravity, born["gravity"]
