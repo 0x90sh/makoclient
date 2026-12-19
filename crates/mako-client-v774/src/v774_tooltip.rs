@@ -252,19 +252,51 @@ const FIREWORK_COLORS: [i32; 16] = [
     0x001d_1d21,
 ];
 
-const TROPICAL_PATTERNS: [&str; 12] = [
-    "kob",
-    "sunstreak",
-    "snooper",
-    "dasher",
-    "brinely",
-    "spotty",
+/// Pattern names by packed id (wire value): low byte 0 small shape / 1 large shape, the next
+/// byte the pattern within the shape. Names are the real client's lines for the oracle's fish.
+const TROPICAL_PATTERNS_SMALL: [&str; 6] =
+    ["kob", "sunstreak", "snooper", "dasher", "brinely", "spotty"];
+const TROPICAL_PATTERNS_LARGE: [&str; 6] = [
     "flopper",
     "stripey",
     "glitter",
     "blockfish",
     "betty",
     "clayfish",
+];
+
+fn tropical_pattern(id: i32) -> Option<&'static str> {
+    let (shape, index) = (id & 0xff, usize::try_from(id >> 8).ok()?);
+    match shape {
+        0 => TROPICAL_PATTERNS_SMALL.get(index).copied(),
+        1 => TROPICAL_PATTERNS_LARGE.get(index).copied(),
+        _ => None,
+    }
+}
+
+const TROPICAL_PREDEFINED: [(&str, &str, &str); 22] = [
+    ("stripey", "orange", "gray"),
+    ("flopper", "gray", "gray"),
+    ("flopper", "gray", "blue"),
+    ("clayfish", "white", "gray"),
+    ("sunstreak", "blue", "gray"),
+    ("kob", "orange", "white"),
+    ("spotty", "pink", "light_blue"),
+    ("blockfish", "purple", "yellow"),
+    ("clayfish", "white", "red"),
+    ("spotty", "white", "yellow"),
+    ("glitter", "white", "gray"),
+    ("clayfish", "white", "orange"),
+    ("dasher", "cyan", "pink"),
+    ("brinely", "lime", "light_blue"),
+    ("betty", "red", "white"),
+    ("snooper", "gray", "red"),
+    ("blockfish", "red", "white"),
+    ("flopper", "white", "yellow"),
+    ("kob", "red", "white"),
+    ("sunstreak", "gray", "white"),
+    ("dasher", "cyan", "yellow"),
+    ("flopper", "yellow", "yellow"),
 ];
 
 const ATTRIBUTE_SLOTS: [&str; 11] = [
@@ -417,7 +449,7 @@ fn effect_line(
         text.push(' ');
         text.push_str(&tr(lang, &format!("potion.potency.{amplifier}")));
     }
-    if !effect_is_instant(path) {
+    if !(effect_is_instant(path) && ticks == 1) {
         let shown = if ticks < 0 {
             tr(lang, "effect.duration.infinite")
         } else {
@@ -870,6 +902,19 @@ pub fn lines(
                         tr(lang, "item.minecraft.crossbow.projectile"),
                         item_text(stack, lookups, items, lang)
                     )));
+                    // A loaded firework rocket lists its flight and stars, indented (real client).
+                    for c in &stack.added {
+                        if let DataComponent::Fireworks(fireworks) = c {
+                            out.push(gray(format!(
+                                "  {} {}",
+                                tr(lang, "item.minecraft.firework_rocket.flight"),
+                                fireworks.flight_duration
+                            )));
+                            for explosion in &fireworks.explosions {
+                                explosion_lines(explosion, "    ", lang, &mut out);
+                            }
+                        }
+                    }
                 }
             }
             DataComponent::Instrument(instrument) => {
@@ -1050,10 +1095,29 @@ fn tropical_fish_lines(slot: &Slot, lang: &Lang, out: &mut Vec<TooltipLine>) {
             .and_then(|i| DYES.get(i))
             .map(|dye| tr(lang, &format!("color.minecraft.{dye}")))
     };
-    if let Some(pattern) = pattern
-        .and_then(|id| usize::try_from(id).ok())
-        .and_then(|id| TROPICAL_PATTERNS.get(id))
+    let pattern_name = pattern.and_then(tropical_pattern);
+    let color_name = |id: Option<i32>| {
+        id.and_then(|id| usize::try_from(id).ok())
+            .and_then(|i| DYES.get(i))
+    };
+    // The 22 fish the game names: one line with that name, nothing else (real 1.21.11 client).
+    if let (Some(pattern), Some(base), Some(over)) =
+        (pattern_name, color_name(base), color_name(pattern_color))
+        && let Some(index) = TROPICAL_PREDEFINED
+            .iter()
+            .position(|known| *known == (pattern, *base, *over))
     {
+        out.push(TooltipLine {
+            text: tr(
+                lang,
+                &format!("entity.minecraft.tropical_fish.predefined.{index}"),
+            ),
+            color: GRAY,
+            italic: true,
+        });
+        return;
+    }
+    if let Some(pattern) = pattern_name {
         out.push(TooltipLine {
             text: tr(
                 lang,

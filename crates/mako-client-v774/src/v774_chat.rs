@@ -1527,8 +1527,11 @@ pub fn draw_tooltip_spaced(
         x = cursor.0 - 12.0 - w;
     }
     let x = x.max(2.0);
+    // The bottom edge: the real client's framed tooltips end one pixel above the screen edge
+    // (real 1.21.11 frames of a tall potion tooltip, oracle run 50515828661).
+    let bottom = if gap > 0.0 { 1.0 } else { 2.0 };
     let y = (cursor.1 - 12.0 - TOOLTIP_PAD)
-        .min(screen_h - h - 2.0)
+        .min(screen_h - h - bottom)
         .max(2.0);
     if gap > 0.0 {
         // The real frame: the background alone, and a one pixel purple outline fading from
