@@ -2854,8 +2854,10 @@ impl Game {
             );
             crate::v774_options::set_button_sprites(button_sprites);
             self.death.draw(ui, self.local.hardcore(), cursor);
-            self.advancements.draw_toasts(ui, now);
-            self.advancements.draw(ui, cursor, self.chat.lang());
+            self.advancements
+                .draw_toasts(ui, now, &self.assets.containers);
+            self.advancements
+                .draw(ui, cursor, self.chat.lang(), &self.assets.containers);
             self.server_screens
                 .draw(ui, cursor, self.chat.lang(), now, &self.assets.containers);
             self.pause.draw(ui, cursor, &self.options);
@@ -2872,8 +2874,11 @@ impl Game {
             if self.screenshot_pending {
                 gfx.renderer.request_screenshot();
             }
-            gfx.renderer
-                .set_background_blur(self.pause.wants_blur() || self.server_screens.wants_blur());
+            gfx.renderer.set_background_blur(
+                self.pause.wants_blur()
+                    || self.server_screens.wants_blur()
+                    || self.advancements.wants_blur(),
+            );
             gfx.renderer
                 .set_background_look(mako_render::BlurLook::MENU);
             let stats_phase = self.stats_live.then(|| lap.lap());
@@ -3757,6 +3762,12 @@ impl Game {
     /// the window as the real client leaves it.
     #[cfg(feature = "dev")]
     fn open_shot_menu(&mut self, menu: &str) {
+        if menu == "advancements" {
+            self.open_advancements();
+            let (width, height) = crate::v774_shots::WINDOW;
+            self.cursor = (width as f32 / 2.0, height as f32 / 2.0);
+            return;
+        }
         self.open_pause();
         // The oracle's world is singleplayer; ours is hosted over a socket.
         self.pause.set_singleplayer(true);

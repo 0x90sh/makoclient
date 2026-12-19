@@ -2,10 +2,14 @@
 //! the toasts ("Advancement Made!") and the advancements screen.
 //!
 //! The packet layout and the toast and frame names follow the Minecraft Wiki
-//! (Advancement, Java Edition protocol). Frames and the window are drawn flat
-//! for now: the sprites are not in the atlas yet. Everything a server sends is
-//! capped in the packet decoder; here the tab and node counts are capped once
-//! more so one packet cannot make the screen slow.
+//! (Advancement, Java Edition protocol). The window, tabs, frames, tooltip
+//! boxes, tiled background and toast are the jar's sprites; their places were
+//! fitted to real frames (`1.21.11-shots-books`, scenarios `28` to `31`): the
+//! window at 252 by 140 centred, the tree area 234 by 113 inside it at (9, 18),
+//! the root of a tree centred in it, nodes 28 by 27 apart, the background tile
+//! darkened to 0.694, the toast sliding in by `1 - p^2` over 600 ms. Everything
+//! a server sends is capped in the packet decoder; here the tab and node counts
+//! are capped once more so one packet cannot make the screen slow.
 
 use std::collections::{HashMap, VecDeque};
 use std::time::{Duration, Instant};
@@ -16,13 +20,14 @@ use mako_protocol::v774::screens::clientbound::{
 };
 use mako_protocol::v774::screens::serverbound::AdvancementTab;
 use mako_protocol::v774::slot::Slot;
-use mako_render::{Ui, Weight, rgb, rgba};
+use mako_render::{Ui, Weight, rgb};
 use winit::event::MouseButton;
 use winit::keyboard::KeyCode;
 
-use crate::v774_chat::{FlatSpan, draw_tooltip, flatten, wrap_spans};
-use crate::v774_containers::draw_item;
+use crate::v774_chat::{FlatSpan, flatten, wrap_spans};
+use crate::v774_containers::{Background, ContainerTextures, Sprite, draw_item};
 use crate::v774_hud::SlotIcon;
+use crate::v774_options::{draw_button, draw_title, shadowed};
 use crate::v774_server_hud::draw_spans;
 use crate::v774_server_screens::{Outcome, ScreenSend};
 use crate::widgets::Rect;
@@ -40,6 +45,20 @@ const WINDOW_H: f32 = 140.0;
 const NODE: f32 = 26.0;
 const GRID_X: f32 = 28.0;
 const GRID_Y: f32 = 27.0;
+/// The tree area inside the window.
+const AREA: (f32, f32, f32, f32) = (9.0, 18.0, 234.0, 113.0);
+/// Added to where the tree's origin sits in the area to get the background tile's corner
+/// (fitted: the tile pattern of the real frame repeats at (13, 10) when the origin is (64, 43)).
+const TILE_PHASE: (f32, f32) = (13.0, 15.0);
+/// The jar's tile is drawn this dark (measured: 0.694 of its colour).
+const TILE_LIGHT: u32 = 0xb1b1b1;
+const DONE_W: f32 = 200.0;
+const LINE_H: f32 = 9.0;
+/// Where the hover box sits relative to its node, and the description box under the title bar.
+const HOVER_DX: f32 = -2.0;
+const HOVER_DY: f32 = 0.0;
+const DESC_DY: f32 = 19.0;
+const DESC_PAD: f32 = 13.0;
 const TEXT_SIZE: f32 = 8.0;
 const TAB_W: f32 = 28.0;
 const TAB_H: f32 = 32.0;
@@ -52,6 +71,7 @@ struct Display {
     frame: i32,
     toast: bool,
     hidden: bool,
+    background: Background,
     x: f32,
     y: f32,
 }
@@ -109,6 +129,10 @@ pub struct Advancements {
     drag: Option<(f32, f32)>,
     hover: Option<Hover>,
     tab_rects: Vec<(Rect, usize)>,
+    /// The Done button of the last frame drawn.
+    done_rect: Option<Rect>,
+    /// The node under the mouse in the last frame drawn.
+    hover_node: Option<usize>,
     /// Roots by node index, in the order the server listed them.
     tabs: Vec<usize>,
 }
@@ -180,6 +204,13 @@ impl Advancements {
             frame: d.frame,
             toast: d.flags & FLAG_TOAST != 0,
             hidden: d.flags & FLAG_HIDDEN != 0,
+            background: match d.background.as_deref().unwrap_or("") {
+                n if n.ends_with("/adventure") => Background::AdvancementsTileAdventure,
+                n if n.ends_with("/nether") => Background::AdvancementsTileNether,
+                n if n.ends_with("/end") => Background::AdvancementsTileEnd,
+                n if n.ends_with("/husbandry") => Background::AdvancementsTileHusbandry,
+                _ => Background::AdvancementsTileStone,
+            },
             x: d.x,
             y: d.y,
         });
@@ -318,6 +349,9 @@ impl Advancements {
         if button != MouseButton::Left {
             return Outcome::default();
         }
+        if self.done_rect.is_some_and(|r| r.contains(cursor)) {
+            return self.close();
+        }
         if let Some(&(_, node)) = self.tab_rects.iter().find(|(r, _)| r.contains(cursor)) {
             let id = self.nodes[node].id.clone();
             if self.selected.as_deref() != Some(&id) {
@@ -345,51 +379,58 @@ impl Advancements {
 
     // ---- drawing ----
 
+    /// The text colour the frame gives a description (and a challenge's toast title).
     fn frame_color(frame: i32) -> u32 {
         match frame {
-            FRAME_CHALLENGE => 0xa24bd6,
-            FRAME_GOAL => 0xd6b04b,
-            _ => 0xb0b0b0,
+            FRAME_CHALLENGE => 0xaa00aa,
+            _ => 0x55ff55,
         }
     }
 
-    pub fn draw_toasts(&mut self, ui: &mut Ui, now: Instant) {
-        while self
-            .toasts
-            .front()
-            .is_some_and(|t| now.saturating_duration_since(t.shown) > TOAST_SHOWN + TOAST_SLIDE)
-        {
+    /// How far a toast is still off the right edge, as a fraction of its width: it comes in on
+    /// `1 - p^2` of its 600 ms slide (fitted to the real client's frames) and leaves the same
+    /// way backwards after its 5 s on screen.
+    fn toast_offset(age: Duration) -> f32 {
+        let slide = TOAST_SLIDE.as_secs_f32();
+        let t = age.as_secs_f32();
+        let shown_until = slide + TOAST_SHOWN.as_secs_f32();
+        let p = if t < slide {
+            t / slide
+        } else if t > shown_until {
+            1.0 - (t - shown_until) / slide
+        } else {
+            1.0
+        };
+        1.0 - p.clamp(0.0, 1.0).powi(2)
+    }
+
+    pub fn draw_toasts(&mut self, ui: &mut Ui, now: Instant, textures: &ContainerTextures) {
+        while self.toasts.front().is_some_and(|t| {
+            now.saturating_duration_since(t.shown) > TOAST_SHOWN + TOAST_SLIDE + TOAST_SLIDE
+        }) {
             self.toasts.pop_front();
         }
         let (w, _) = ui.size();
         for (row, toast) in self.toasts.iter().take(5).enumerate() {
             let age = now.saturating_duration_since(toast.shown);
-            let slide = (age.as_secs_f32() / TOAST_SLIDE.as_secs_f32()).min(1.0);
-            let out = age.saturating_sub(TOAST_SHOWN).as_secs_f32() / TOAST_SLIDE.as_secs_f32();
-            let shift = TOAST_W * (1.0 - slide.min(1.0 - out.min(1.0)).max(0.0));
-            let x = w - TOAST_W + shift;
+            let x = w - TOAST_W + TOAST_W * Self::toast_offset(age);
             let y = row as f32 * TOAST_H;
-            ui.rect(x, y, TOAST_W, TOAST_H, rgb(0x2b2b2b), 0.0);
-            ui.stroke(
-                x,
-                y,
-                TOAST_W,
-                TOAST_H,
-                rgb(Self::frame_color(toast.frame)),
-                0.0,
-                1.0,
-            );
+            match textures.sprite(Sprite::ToastAdvancement) {
+                Some(src) => ui.sprite(x, y, TOAST_W, TOAST_H, src, rgb(0xffffff)),
+                None => ui.rect(x, y, TOAST_W, TOAST_H, rgb(0x2b2b2b), 0.0),
+            }
+            let heading = if toast.frame == FRAME_CHALLENGE {
+                0xff55ff
+            } else {
+                0xffff00
+            };
             ui.text(
                 x + 30.0,
                 y + 7.0,
                 &toast.title,
                 TEXT_SIZE,
                 Weight::Regular,
-                rgb(if toast.frame == FRAME_CHALLENGE {
-                    0xff55ff
-                } else {
-                    0xffff00
-                }),
+                rgb(heading),
             );
             draw_spans(ui, (x + 30.0, y + 18.0), &toast.name, 1.0, true);
             if let Some(icon) = toast.icon {
@@ -398,120 +439,369 @@ impl Advancements {
         }
     }
 
-    pub fn draw(&mut self, ui: &mut Ui, cursor: (f32, f32), lang: &Lang) {
-        if !self.open {
-            return;
-        }
-        let (w, h) = ui.size();
-        ui.rect(0.0, 0.0, w, h, rgba(0x101010, 0.7), 0.0);
-        let left = ((w - WINDOW_W) / 2.0).floor();
-        let top = ((h - WINDOW_H) / 2.0).floor();
-        ui.rect(left, top, WINDOW_W, WINDOW_H, rgb(0x2a2a2a), 0.0);
-        ui.stroke(left, top, WINDOW_W, WINDOW_H, rgb(0x707070), 0.0, 1.0);
-        let title = tr(lang, "gui.advancements", "Advancements");
-        ui.text(
-            left + 8.0,
-            top + 6.0,
-            title,
-            TEXT_SIZE,
-            Weight::Regular,
-            rgb(0x404040),
-        );
-        self.tab_rects.clear();
-        for (i, &node) in self.tabs.iter().enumerate() {
-            let rect = Rect::new(
-                left + i as f32 * (TAB_W + 1.0),
-                top - TAB_H + 4.0,
-                TAB_W,
-                TAB_H - 4.0,
-            );
-            let on = self.selected.as_deref() == Some(self.nodes[node].id.as_str());
-            ui.rect(
-                rect.x,
-                rect.y,
-                rect.w,
-                rect.h,
-                rgb(if on { 0x4a4a4a } else { 0x333333 }),
-                0.0,
-            );
-            if let Some(Some(icon)) = self.nodes[node].display.as_ref().map(|d| d.icon) {
-                draw_item(ui, rect.x + 6.0, rect.y + 8.0, icon);
-            }
-            self.tab_rects.push((rect, node));
-        }
-        let area = Rect::new(left + 9.0, top + 18.0, 234.0, 113.0);
-        ui.set_clip(Some((area.x, area.y, area.w, area.h)));
-        let Some(root) = self
-            .selected
-            .as_ref()
-            .and_then(|id| self.index.get(id))
-            .copied()
-        else {
-            ui.set_clip(None);
-            return;
-        };
-        let origin = (
-            area.x + 117.0 - NODE / 2.0 + self.scroll.0,
-            area.y + 56.0 - NODE / 2.0 + self.scroll.1,
-        );
-        let mut hovered = None;
-        // Parent lines first so the frames sit on top.
+    /// The blurred world behind the screen.
+    pub fn wants_blur(&self) -> bool {
+        self.open
+    }
+
+    /// The window's top left corner.
+    fn window(size: (f32, f32)) -> (f32, f32) {
+        (
+            ((size.0 - WINDOW_W) / 2.0).floor(),
+            ((size.1 - WINDOW_H) / 2.0).floor(),
+        )
+    }
+
+    fn done_button(size: (f32, f32)) -> Rect {
+        Rect::new(
+            (size.0 / 2.0).floor() - DONE_W / 2.0,
+            size.1 - 26.0,
+            DONE_W,
+            20.0,
+        )
+    }
+
+    /// Where a tree's root sits in its area before the player drags it: the tree is centred.
+    fn tree_origin(&self, root: usize) -> (f32, f32) {
+        let (mut min, mut max) = ((f32::MAX, f32::MAX), (f32::MIN, f32::MIN));
         for node in &self.nodes {
-            let Some(d) = &node.display else { continue };
-            let Some(parent) = node.parent.as_ref().and_then(|p| self.index.get(p)) else {
-                continue;
-            };
-            if !self.in_tab(node, root) {
-                continue;
-            }
-            let Some(pd) = &self.nodes[*parent].display else {
-                continue;
-            };
-            let (ax, ay) = (
-                origin.0 + pd.x * GRID_X + NODE / 2.0,
-                origin.1 + pd.y * GRID_Y + NODE / 2.0,
-            );
-            let (bx, by) = (
-                origin.0 + d.x * GRID_X + NODE / 2.0,
-                origin.1 + d.y * GRID_Y + NODE / 2.0,
-            );
-            ui.line(
-                (ax, ay),
-                (bx, by),
-                2.0,
-                rgb(if node.done() { 0xffffff } else { 0x606060 }),
-            );
-        }
-        for (i, node) in self.nodes.iter().enumerate() {
             let Some(d) = &node.display else { continue };
             if !self.in_tab(node, root) || (d.hidden && !node.done()) {
                 continue;
             }
-            let (x, y) = (origin.0 + d.x * GRID_X, origin.1 + d.y * GRID_Y);
-            let color = Self::frame_color(d.frame);
-            let shade = if node.done() { color } else { 0x505050 };
-            ui.rect(x, y, NODE, NODE, rgb(shade), 0.0);
-            ui.rect(x + 2.0, y + 2.0, NODE - 4.0, NODE - 4.0, rgb(0x303030), 0.0);
-            if let Some(icon) = d.icon {
-                draw_item(ui, x + 5.0, y + 5.0, icon);
-            }
-            if Rect::new(x, y, NODE, NODE).contains(cursor) && area.contains(cursor) {
-                hovered = Some(i);
-            }
+            min = (min.0.min(d.x * GRID_X), min.1.min(d.y * GRID_Y));
+            max = (max.0.max(d.x * GRID_X), max.1.max(d.y * GRID_Y));
         }
-        ui.set_clip(None);
-        if let Some(i) = hovered {
+        if min.0 > max.0 {
+            return (0.0, 0.0);
+        }
+        (
+            (AREA.2 / 2.0 - (min.0 + max.0 + 22.0) / 2.0).floor(),
+            (AREA.3 / 2.0 - (min.1 + max.1 + NODE) / 2.0).floor(),
+        )
+    }
+
+    fn frame_sprite(frame: i32, obtained: bool) -> Sprite {
+        match (frame, obtained) {
+            (FRAME_CHALLENGE, true) => Sprite::AdvChallengeFrameObtained,
+            (FRAME_CHALLENGE, false) => Sprite::AdvChallengeFrameUnobtained,
+            (FRAME_GOAL, true) => Sprite::AdvGoalFrameObtained,
+            (FRAME_GOAL, false) => Sprite::AdvGoalFrameUnobtained,
+            (_, true) => Sprite::AdvTaskFrameObtained,
+            (_, false) => Sprite::AdvTaskFrameUnobtained,
+        }
+    }
+
+    pub fn draw(
+        &mut self,
+        ui: &mut Ui,
+        cursor: (f32, f32),
+        lang: &Lang,
+        textures: &ContainerTextures,
+    ) {
+        if !self.open {
+            return;
+        }
+        let size = ui.size();
+        crate::v774_pause::Pause::draw_shade(ui);
+        draw_title(ui, tr(lang, "gui.advancements", "Advancements"));
+        let (left, top) = Self::window(size);
+        let area = Rect::new(left + AREA.0, top + AREA.1, AREA.2, AREA.3);
+        let root = self
+            .selected
+            .as_ref()
+            .and_then(|id| self.index.get(id))
+            .copied();
+        // The area first, then the window's frame over its edges.
+        match root.and_then(|r| self.nodes[r].display.as_ref()) {
+            Some(d) => {
+                self.draw_tiles(ui, textures, area, d.background, root.unwrap_or(0));
+            }
+            None => ui.rect(area.x, area.y, area.w, area.h, rgb(0), 0.0),
+        }
+        let window = textures.sheet(Background::AdvancementsWindow);
+        // The tree is clipped to the area; the window frame is drawn after it.
+        self.hover_node = None;
+        if let Some(root) = root {
+            self.draw_tree(ui, textures, area, root, cursor);
+        } else {
+            let line = tr(
+                lang,
+                "advancements.empty",
+                "There doesn't seem to be anything here...",
+            );
+            let width = ui.text_width(line, TEXT_SIZE, Weight::Regular);
+            let cx = area.x + area.w / 2.0;
+            let cy = area.y + area.h / 2.0;
+            ui.text(
+                (cx - width / 2.0).floor(),
+                cy - 4.5,
+                line,
+                TEXT_SIZE,
+                Weight::Regular,
+                rgb(0xffffff),
+            );
+            let sad = ":(";
+            let sw = ui.text_width(sad, TEXT_SIZE, Weight::Regular);
+            ui.text(
+                (cx - sw / 2.0).floor(),
+                area.y + area.h - 9.0,
+                sad,
+                TEXT_SIZE,
+                Weight::Regular,
+                rgb(0xffffff),
+            );
+        }
+        if let Some([u, v, _, _]) = window {
+            ui.sprite(
+                left,
+                top,
+                WINDOW_W,
+                WINDOW_H,
+                [u, v, WINDOW_W, WINDOW_H],
+                rgb(0xffffff),
+            );
+        } else {
+            ui.stroke(left, top, WINDOW_W, WINDOW_H, rgb(0x707070), 0.0, 1.0);
+        }
+        let title = root
+            .and_then(|r| self.nodes[r].display.as_ref())
+            .map(|d| d.title.clone());
+        let heading = tr(lang, "gui.advancements", "Advancements");
+        if let Some(title) = title {
+            draw_spans_plain(ui, (left + 8.0, top + 6.0), &title, 0x404040);
+        } else {
+            ui.text(
+                left + 8.0,
+                top + 6.0,
+                heading,
+                TEXT_SIZE,
+                Weight::Regular,
+                rgb(0x404040),
+            );
+        }
+        self.draw_tabs(ui, textures, (left, top));
+        let done = Self::done_button(size);
+        self.done_rect = Some(done);
+        draw_button(
+            ui,
+            done,
+            tr(lang, "gui.done", "Done"),
+            true,
+            done.contains(cursor),
+            0xffffff,
+        );
+        if let Some(i) = self.hover_node {
             if self.hover.as_ref().map(|h| h.node) != Some(i) {
                 self.hover = Some(Hover {
                     node: i,
                     lines: self.tooltip(ui, i),
                 });
             }
-            if let Some(hover) = &self.hover {
-                draw_tooltip(ui, &hover.lines, cursor);
-            }
+            self.draw_hover(ui, textures, i, area, root.unwrap_or(0));
         } else {
             self.hover = None;
+        }
+    }
+
+    fn draw_tiles(
+        &self,
+        ui: &mut Ui,
+        textures: &ContainerTextures,
+        area: Rect,
+        background: Background,
+        root: usize,
+    ) {
+        let Some([u, v, _, _]) = textures.sheet(background) else {
+            ui.rect(area.x, area.y, area.w, area.h, rgb(0x303030), 0.0);
+            return;
+        };
+        let origin = self.tree_origin(root);
+        let (sx, sy) = (origin.0 + self.scroll.0, origin.1 + self.scroll.1);
+        let px = (TILE_PHASE.0 + sx).rem_euclid(16.0);
+        let py = (TILE_PHASE.1 + sy).rem_euclid(16.0);
+        ui.set_clip(Some((area.x, area.y, area.w, area.h)));
+        let mut y = area.y + py - 16.0;
+        while y < area.y + area.h {
+            let mut x = area.x + px - 16.0;
+            while x < area.x + area.w {
+                ui.sprite(x, y, 16.0, 16.0, [u, v, 16.0, 16.0], rgb(TILE_LIGHT));
+                x += 16.0;
+            }
+            y += 16.0;
+        }
+        ui.set_clip(None);
+    }
+
+    fn draw_tree(
+        &mut self,
+        ui: &mut Ui,
+        textures: &ContainerTextures,
+        area: Rect,
+        root: usize,
+        cursor: (f32, f32),
+    ) {
+        let origin = self.tree_origin(root);
+        let base = (
+            area.x + origin.0 + self.scroll.0,
+            area.y + origin.1 + self.scroll.1,
+        );
+        ui.set_clip(Some((area.x, area.y, area.w, area.h)));
+        // Parent lines first so the frames sit on top: a 3 pixel black line with the colour on it.
+        for node in &self.nodes {
+            let Some(d) = &node.display else { continue };
+            let Some(parent) = node.parent.as_ref().and_then(|p| self.index.get(p)) else {
+                continue;
+            };
+            if !self.in_tab(node, root) || (d.hidden && !node.done()) {
+                continue;
+            }
+            let Some(pd) = &self.nodes[*parent].display else {
+                continue;
+            };
+            let (ax, ay) = (
+                (base.0 + pd.x * GRID_X + NODE / 2.0).floor(),
+                (base.1 + pd.y * GRID_Y + NODE / 2.0).floor(),
+            );
+            let (bx, by) = (
+                (base.0 + d.x * GRID_X + NODE / 2.0).floor(),
+                (base.1 + d.y * GRID_Y + NODE / 2.0).floor(),
+            );
+            let mid = ((ax + bx) / 2.0).floor();
+            let color = if node.done() { 0xffffff } else { 0x808080 };
+            for (thick, c) in [(3.0, 0x000000), (1.0, color)] {
+                let half = ((thick - 1.0f32) / 2.0).floor();
+                let (x0, x1) = (ax.min(mid), ax.max(mid));
+                ui.rect(x0 - half, ay - half, x1 - x0 + thick, thick, rgb(c), 0.0);
+                let (y0, y1) = (ay.min(by), ay.max(by));
+                ui.rect(mid - half, y0 - half, thick, y1 - y0 + thick, rgb(c), 0.0);
+                let (x0, x1) = (mid.min(bx), mid.max(bx));
+                ui.rect(x0 - half, by - half, x1 - x0 + thick, thick, rgb(c), 0.0);
+            }
+        }
+        for (i, node) in self.nodes.iter().enumerate() {
+            let Some(d) = &node.display else { continue };
+            if !self.in_tab(node, root) || (d.hidden && !node.done()) {
+                continue;
+            }
+            let (x, y) = (
+                (base.0 + d.x * GRID_X).floor(),
+                (base.1 + d.y * GRID_Y).floor(),
+            );
+            if let Some(src) = textures.sprite(Self::frame_sprite(d.frame, node.done())) {
+                ui.sprite(x, y, NODE, NODE, src, rgb(0xffffff));
+            }
+            if let Some(icon) = d.icon {
+                draw_item(ui, x + 5.0, y + 5.0, icon);
+            }
+            if Rect::new(x, y, NODE, NODE).contains(cursor) && area.contains(cursor) {
+                self.hover_node = Some(i);
+            }
+        }
+        ui.set_clip(None);
+    }
+
+    fn draw_tabs(&mut self, ui: &mut Ui, textures: &ContainerTextures, (left, top): (f32, f32)) {
+        self.tab_rects.clear();
+        if self.tabs.len() < 2 {
+            return;
+        }
+        for (i, &node) in self.tabs.iter().enumerate() {
+            let on = self.selected.as_deref() == Some(self.nodes[node].id.as_str());
+            let rect = Rect::new(left + 3.0 + i as f32 * 29.0, top - 28.0, TAB_W, TAB_H);
+            let sprite = match (i, on) {
+                (0, false) => Sprite::AdvTabAboveLeft,
+                (0, true) => Sprite::AdvTabAboveLeftSelected,
+                (_, false) => Sprite::AdvTabAboveMiddle,
+                (_, true) => Sprite::AdvTabAboveMiddleSelected,
+            };
+            if let Some(src) = textures.sprite(sprite) {
+                ui.sprite(rect.x, rect.y, rect.w, rect.h, src, rgb(0xffffff));
+            }
+            if let Some(Some(icon)) = self.nodes[node].display.as_ref().map(|d| d.icon) {
+                draw_item(ui, rect.x + 6.0, rect.y + 9.0, icon);
+            }
+            self.tab_rects.push((rect, node));
+        }
+    }
+
+    /// The hover box of a node: a title bar on the node's row and the description under it.
+    fn draw_hover(
+        &mut self,
+        ui: &mut Ui,
+        textures: &ContainerTextures,
+        node: usize,
+        area: Rect,
+        root: usize,
+    ) {
+        let Some(hover) = self.hover.as_ref() else {
+            return;
+        };
+        let n = &self.nodes[node];
+        let Some(d) = &n.display else { return };
+        let origin = self.tree_origin(root);
+        let (nx, ny) = (
+            (area.x + origin.0 + self.scroll.0 + d.x * GRID_X).floor(),
+            (area.y + origin.1 + self.scroll.1 + d.y * GRID_Y).floor(),
+        );
+        let title_w = spans_width(ui, &d.title);
+        let desc_w = hover
+            .lines
+            .iter()
+            .skip(1)
+            .map(|l| spans_width(ui, l))
+            .fold(0.0f32, f32::max);
+        let width = (title_w + 31.0 + 5.0)
+            .max(desc_w + 7.0)
+            .max(NODE + 4.0)
+            .ceil();
+        let rows = hover.lines.len().saturating_sub(1).max(1) as f32;
+        let x = (nx + HOVER_DX).min(ui.size().0 - width);
+        let y = ny + HOVER_DY;
+        let (title_box, desc_box) = (
+            if n.done() {
+                Sprite::AdvBoxObtained
+            } else {
+                Sprite::AdvBoxUnobtained
+            },
+            Sprite::AdvTitleBox,
+        );
+        if let Some(src) = textures.sprite(desc_box) {
+            nine_slice(ui, src, (x, y + DESC_DY, width, rows * LINE_H + DESC_PAD));
+        }
+        if let Some(src) = textures.sprite(title_box) {
+            nine_slice(ui, src, (x, y, width, NODE));
+        }
+        let frame = Self::frame_sprite(d.frame, n.done());
+        if let Some(src) = textures.sprite(frame) {
+            ui.sprite(nx, ny, NODE, NODE, src, rgb(0xffffff));
+        }
+        if let Some(icon) = d.icon {
+            draw_item(ui, nx + 5.0, ny + 5.0, icon);
+        }
+        for (i, line) in hover.lines.iter().enumerate() {
+            if i == 0 {
+                let mut tx = x + 31.0;
+                for span in line {
+                    tx += shadow_span(ui, tx, y + 9.0, span, 0xffffff);
+                }
+            } else {
+                let mut tx = x + 4.0;
+                for span in line {
+                    let color = if span.color == 0xffffff {
+                        Self::frame_color(d.frame)
+                    } else {
+                        span.color
+                    };
+                    tx += shadow_span(
+                        ui,
+                        tx,
+                        y + DESC_DY + 8.0 + (i - 1) as f32 * LINE_H,
+                        span,
+                        color,
+                    );
+                }
+            }
         }
     }
 
@@ -544,6 +834,44 @@ impl Advancements {
             }]);
         }
         lines
+    }
+}
+
+/// A 200 by 26 sprite with a 10 pixel border stretched to `w` by `h`.
+fn nine_slice(ui: &mut Ui, src: [f32; 4], (x, y, w, h): (f32, f32, f32, f32)) {
+    const B: f32 = 10.0;
+    let [u, v, sw, sh] = src;
+    let white = rgb(0xffffff);
+    let (mw, mh) = (w - 2.0 * B, h - 2.0 * B);
+    let (smw, smh) = (sw - 2.0 * B, sh - 2.0 * B);
+    for (dx, dw, su, ssw) in [(0.0, B, 0.0, B), (B, mw, B, smw), (B + mw, B, sw - B, B)] {
+        for (dy, dh, sv, ssh) in [(0.0, B, 0.0, B), (B, mh, B, smh), (B + mh, B, sh - B, B)] {
+            if dw > 0.0 && dh > 0.0 {
+                ui.sprite(x + dx, y + dy, dw, dh, [u + su, v + sv, ssw, ssh], white);
+            }
+        }
+    }
+}
+
+fn spans_width(ui: &mut Ui, spans: &[FlatSpan]) -> f32 {
+    spans
+        .iter()
+        .map(|s| ui.text_width(&s.text, TEXT_SIZE, Weight::Regular))
+        .sum()
+}
+
+/// One span with the menu text shadow; the advance.
+fn shadow_span(ui: &mut Ui, x: f32, y: f32, span: &FlatSpan, color: u32) -> f32 {
+    shadowed(ui, x, y, &span.text, color);
+    ui.text_width(&span.text, TEXT_SIZE, Weight::Regular)
+}
+
+/// Spans without a shadow in one colour.
+fn draw_spans_plain(ui: &mut Ui, (x, y): (f32, f32), spans: &[FlatSpan], color: u32) {
+    let mut pen = x;
+    for span in spans {
+        ui.text(pen, y, &span.text, TEXT_SIZE, Weight::Regular, rgb(color));
+        pen += ui.text_width(&span.text, TEXT_SIZE, Weight::Regular);
     }
 }
 
@@ -701,8 +1029,13 @@ mod tests {
         a.open();
         let mut ui = Ui::new();
         ui.begin(854, 480, 2.0);
-        a.draw(&mut ui, (100.0, 100.0), &Lang::new());
-        a.draw_toasts(&mut ui, now);
+        a.draw(
+            &mut ui,
+            (100.0, 100.0),
+            &Lang::new(),
+            &ContainerTextures::empty(),
+        );
+        a.draw_toasts(&mut ui, now, &ContainerTextures::empty());
     }
 
     #[test]

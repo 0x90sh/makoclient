@@ -405,7 +405,13 @@ impl Shots {
                 .filter(|name| {
                     matches!(
                         *name,
-                        "pause" | "options" | "chat_options" | "language" | "controls" | "keybinds"
+                        "pause"
+                            | "options"
+                            | "chat_options"
+                            | "language"
+                            | "controls"
+                            | "keybinds"
+                            | "advancements"
                     )
                 })
                 .map(str::to_string);
@@ -1399,7 +1405,7 @@ impl Shots {
                     2
                 } else {
                     0
-                };
+                } | i32::from(a["background"].is_string());
                 let frame = match a["frame"].as_str() {
                     Some("challenge") => 1,
                     Some("goal") => 2,
@@ -1411,7 +1417,9 @@ impl Shots {
                     icon,
                     frame,
                     flags,
-                    background: None,
+                    background: a["background"]
+                        .as_str()
+                        .map(|name| format!("minecraft:gui/advancements/backgrounds/{name}")),
                     x: a["x"].as_f64().unwrap_or(0.0) as f32,
                     y: a["y"].as_f64().unwrap_or(0.0) as f32,
                 };
