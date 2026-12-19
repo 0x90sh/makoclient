@@ -20,7 +20,12 @@ use serde_json::Value;
 
 type Result<T = ()> = std::result::Result<T, Box<dyn Error>>;
 
-const SETS: &[&str] = &["1.21.11-ride-mobs", "1.21.11-ride-mobs-more"];
+const SETS: &[&str] = &[
+    "1.21.11-ride-mobs",
+    "1.21.11-ride-mobs-more",
+    "1.21.11-ride-camel",
+    "1.21.11-ride-water",
+];
 
 fn dir(kind: &str, set: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join(kind).join(set)
@@ -459,21 +464,8 @@ fn replay(path: &Path, set: &str) -> Result<Vec<String>> {
     let mut last_cold = initial.get("vehicle").and_then(|v| data_of(v, "18"));
     let mut expected = recorded.iter();
     let mut tick = 0usize;
-    // The second dash of a camel is not fitted yet. A jump key released while the dash rests
-    // sends a power that depends on when it was pressed: held for two ticks and pressed two
-    // ticks before the rest ends it sends 0, one tick before it sends -80, and at the end it
-    // sends the normal 10 (`ride_camel_cd3`, `cd4`, `cd5`, `cd7`). So these replay only up to
-    // the end of the first rest.
-    let limit = if name.starts_with("ride_camel_cd") {
-        60
-    } else {
-        usize::MAX
-    };
     for step in steps(&scenario)? {
         for _ in 0..step.ticks {
-            if tick >= limit {
-                return Ok(Vec::new());
-            }
             let want = expected
                 .next()
                 .ok_or_else(|| format!("{name}: trace has fewer ticks than the scenario"))?;
@@ -587,20 +579,28 @@ fn replay(path: &Path, set: &str) -> Result<Vec<String>> {
                 feet[1] + attachment - PLAYER_RIDING_OFFSET,
                 feet[2] + f64::from(rad.cos()) * forward_offset,
             ];
-            let jump_before = charge.tick(step.input.jump);
+            // The mob says whether it can jump (a camel resting from its dash, a saddle that
+            // has not reached the client yet).
+            let can_jump = m.can_jump() && v.get("canJump").and_then(Value::as_bool) != Some(false);
+            let jump_before = charge.tick(step.input.jump, can_jump);
+            if let Some(scale) = want.get("jump_scale")
+                && m.kind.jumps()
+                && charge.scale().to_bits() != hex32(scale)?
+            {
+                diffs.push(format!(
+                    "jump bar: ours {} vs vanilla {}",
+                    charge.scale(),
+                    f32::from_bits(hex32(scale)?)
+                ));
+            }
             let out = player.ride(step.input, seat, false, &world);
             let mut jump_sent = None;
             if controlled
                 && m.kind.jumps()
                 && let Some(power) = jump_before
             {
-                // A camel that is resting does not send the jump.
-                if m.can_jump() {
-                    m.rider_jumped(power);
-                    jump_sent = Some(power);
-                } else if m.kind == MountKind::Horse {
-                    jump_sent = Some(power);
-                }
+                m.rider_jumped(power);
+                jump_sent = Some(power);
             }
             since_jump += 1;
             if let Some(power) = jump_sent {
