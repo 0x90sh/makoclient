@@ -1451,7 +1451,10 @@ impl EntitiesV774Client {
         if let (Some(entity), Some(mut pose)) = (own.store.get(own.id), own.motions.sample(own.id))
         {
             if let Some(yaw) = own.ride_yaw {
+                // The head keeps looking where the player looks, the body turns with the boat.
+                let look = pose.body_yaw + pose.head_yaw;
                 pose.body_yaw = yaw;
+                pose.head_yaw = (look - yaw + 180.0).rem_euclid(360.0) - 180.0;
             }
             let absolute = DVec3::from_array(entity.position);
             let origin = scene.camera.render_origin().as_dvec3();
