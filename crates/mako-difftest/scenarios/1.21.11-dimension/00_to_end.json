@@ -25,13 +25,20 @@
  ],
  "events": [
   {
-   "tick": 9,
+   "tick": 0,
+   "commands": [
+    "execute in minecraft:the_end run forceload add -2 -2 2 2",
+    "execute in minecraft:the_nether run forceload add -2 -2 2 2"
+   ]
+  },
+  {
+   "tick": 39,
    "commands": [
     "execute as @a in minecraft:the_end run tp @s 0.5 90 0.5 0 0"
    ]
   },
   {
-   "tick": 150,
+   "tick": 120,
    "commands": [
     "execute as @a in minecraft:overworld run tp @s 0.5 4 0.5 0 0"
    ]
@@ -39,7 +46,7 @@
  ],
  "steps": [
   {
-   "ticks": 10,
+   "ticks": 40,
    "keys": "",
    "screenshot": "before"
   },
@@ -69,24 +76,19 @@
    "screenshot": "t20"
   },
   {
-   "ticks": 10,
-   "keys": "",
-   "screenshot": "t30"
-  },
-  {
    "ticks": 20,
    "keys": "",
-   "screenshot": "t50"
+   "screenshot": "t40"
   },
   {
-   "ticks": 30,
+   "ticks": 40,
    "keys": "",
    "screenshot": "t80"
   },
   {
-   "ticks": 60,
+   "ticks": 4,
    "keys": "",
-   "screenshot": "t140"
+   "screenshot": "back_t4"
   },
   {
    "ticks": 60,
