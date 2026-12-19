@@ -1214,7 +1214,9 @@ impl ChatOverlay {
             let Some(message) = self.messages.remove(next) else {
                 break;
             };
-            for pieces in wrap_chat_spans(ui, &message.spans, (self.look.width / scale).floor() - 4.0) {
+            for pieces in
+                wrap_chat_spans(ui, &message.spans, (self.look.width / scale).floor() - 4.0)
+            {
                 self.lines.push_back(Line {
                     pieces,
                     signature: message.signature.clone(),
@@ -2482,7 +2484,10 @@ mod tests {
             vec!["now".to_string(), "late".to_string()]
         );
         // The fade starts when it shows, not when it arrived.
-        assert_eq!(overlay.lines.back().unwrap().at, now + Duration::from_secs(2));
+        assert_eq!(
+            overlay.lines.back().unwrap().at,
+            now + Duration::from_secs(2)
+        );
     }
 
     #[test]
@@ -2544,7 +2549,12 @@ mod tests {
         assert!(overlay.hover.is_some());
         draw_at(&mut overlay, &mut ui, now, (TEXT_ORIGIN + ab + cd + 0.5, y));
         assert!(overlay.hover.is_none());
-        draw_at(&mut overlay, &mut ui, now, (TEXT_ORIGIN + ab + 0.5, y - LINE));
+        draw_at(
+            &mut overlay,
+            &mut ui,
+            now,
+            (TEXT_ORIGIN + ab + 0.5, y - LINE),
+        );
         assert!(overlay.hover.is_none());
         draw_at(&mut overlay, &mut ui, now, (TEXT_ORIGIN + ab + 0.5, y));
         let outcome = overlay.press((TEXT_ORIGIN + ab + 0.5, y));

@@ -4215,7 +4215,10 @@ impl ApplicationHandler for Game {
                     }
                     return;
                 }
-                if self.debug.key(code, pressed, event.repeat, &self.options.modern) {
+                if self
+                    .debug
+                    .key(code, pressed, event.repeat, &self.options.modern)
+                {
                     return;
                 }
                 if pressed

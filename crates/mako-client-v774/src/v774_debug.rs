@@ -211,7 +211,13 @@ impl DebugScreen {
 
     /// Feeds a key event. Returns true when the debug screen used the key, so
     /// the game must not act on it (the overlay and modifier keys and the keys of a combo).
-    pub fn key(&mut self, code: KeyCode, pressed: bool, repeat: bool, binds: &ModernOptions) -> bool {
+    pub fn key(
+        &mut self,
+        code: KeyCode,
+        pressed: bool,
+        repeat: bool,
+        binds: &ModernOptions,
+    ) -> bool {
         let key = Bind::Key(code);
         let is_overlay = binds.bind(ModernBind::DebugOverlay) == key;
         let is_modifier = binds.bind(ModernBind::DebugModifier) == key;

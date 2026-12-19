@@ -1828,7 +1828,14 @@ pub fn draw_label(ui: &mut Ui, rect: Rect, label: &str, hover: bool, enabled: bo
             (true, other) => other,
         };
         let shadow = (color & 0xfcfcfc) >> 2;
-        ui.text(x + 1.0, y + 1.0, label, TEXT_SIZE, Weight::Regular, rgb(shadow));
+        ui.text(
+            x + 1.0,
+            y + 1.0,
+            label,
+            TEXT_SIZE,
+            Weight::Regular,
+            rgb(shadow),
+        );
         ui.text(x, y, label, TEXT_SIZE, Weight::Regular, rgb(color));
         return;
     }

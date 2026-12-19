@@ -284,7 +284,8 @@ impl Ui {
     pub fn extent_since(&self, start: usize) -> Option<[f32; 4]> {
         let mut it = self.vertices.iter().skip(start);
         let first = it.next()?;
-        let (mut x0, mut y0, mut x1, mut y1) = (first.pos[0], first.pos[1], first.pos[0], first.pos[1]);
+        let (mut x0, mut y0, mut x1, mut y1) =
+            (first.pos[0], first.pos[1], first.pos[0], first.pos[1]);
         for v in it {
             x0 = x0.min(v.pos[0]);
             y0 = y0.min(v.pos[1]);
