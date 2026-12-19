@@ -310,12 +310,12 @@ impl HandPose {
     /// right, a little under half the size of the two-handed map. Position and size fitted to
     /// the real 1.21.11 frame `map_held_offhand` (`1.21.11-map-shots`): the paper spans x 620 to
     /// 812 and y 238 to 425 of 854 x 480 at 70 degrees, which at the 0.72 depth of the other map
-    /// poses is the offset (0.607, -0.192) and the scale 0.00284 per map pixel.
+    /// poses is the offset (0.609, -0.196) and the scale 0.00284 per map pixel.
     pub fn map_one_handed(&self) -> Mat4 {
         let (_, arc, wave) = swing_terms(self.swing);
         self.bob()
             * shift(-arc * 0.4, wave * 0.2, -sin(self.swing * PI) * 0.2)
-            * shift(0.607, -0.192 + self.lowered * -0.6, -0.72)
+            * shift(0.609, -0.196 + self.lowered * -0.6, -0.72)
             * Mat4::from_scale(Vec3::splat(0.00284))
             * shift(-64.0, -64.0, 0.0)
     }

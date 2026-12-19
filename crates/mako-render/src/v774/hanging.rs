@@ -268,8 +268,7 @@ const FRAME_MAP_LIFT: f32 = FRAME_ITEM_LIFT + 1.0 / 256.0;
 /// to a frame: one block big, centred on the box, turned about the facing axis by `rotation`
 /// quarter turns (a map turns by `rotation % 4`, not in eighths).
 pub fn frame_map_matrix(center: Vec3, direction: i32, rotation: i32) -> Mat4 {
-    let turn =
-        Mat4::from_rotation_z(-(rotation.rem_euclid(4) as f32) * std::f32::consts::FRAC_PI_2);
+    let turn = Mat4::from_rotation_z((rotation.rem_euclid(4) as f32) * std::f32::consts::FRAC_PI_2);
     Mat4::from_translation(center)
         * facing_rotation(direction)
         * Mat4::from_translation(Vec3::new(0.0, 0.0, -FRAME_MAP_LIFT))
