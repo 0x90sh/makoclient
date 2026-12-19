@@ -169,7 +169,13 @@ fn potion_name(slot: &Slot, item: &str, lookups: &RegistryLookups, lang: &Lang) 
         },
         None => "empty".to_string(),
     };
-    translated(lang, &format!("item.minecraft.{item}.effect.{base}"))
+    let key = format!("item.minecraft.{item}.effect.{base}");
+    // A key the language file lacks shows as the key, as in the real client.
+    match translated(lang, &key) {
+        Some(text) => Some(text),
+        None if contents.is_some_and(|c| c.custom_name.is_some()) => Some(key),
+        None => None,
+    }
 }
 
 /// `long_swiftness` and `strong_swiftness` share the name of `swiftness`.

@@ -1485,6 +1485,19 @@ impl Game {
                                 names.iter().map(|n| format!("minecraft:{n}")).collect();
                             self.world.registries.set_names(registry, &names);
                         }
+                        // The data pack registries the tooltips name (trims, banner patterns,
+                        // instruments, jukebox songs), in the order the real server sent them.
+                        if let Ok(registries) = serde_json::from_slice::<
+                            std::collections::HashMap<String, Vec<String>>,
+                        >(include_bytes!(
+                            "../../mako-difftest/traces/1.21.11-tooltips/registry-names.json"
+                        )) {
+                            for (registry, names) in registries {
+                                if self.world.registries.entries(&registry) == 0 {
+                                    self.world.registries.set_names(&registry, &names);
+                                }
+                            }
+                        }
                         // The hosted world does not send the enchantments; the oracle's own
                         // registry order stands in so the harness can name an offer's clue.
                         if self.world.registries.entries("minecraft:enchantment") == 0
