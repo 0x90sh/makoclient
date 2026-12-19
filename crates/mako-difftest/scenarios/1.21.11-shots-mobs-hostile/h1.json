@@ -1,0 +1,374 @@
+{
+ "name": "h1",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 10.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -6
+   ],
+   "to": [
+    8,
+    3,
+    20
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:bogged 0.5 4 4.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],active_effects:[{id:\"minecraft:fire_resistance\",amplifier:0b,duration:999999,show_particles:0b}]}"
+   ]
+  },
+  {
+   "tick": 1,
+   "commands": [
+    "item replace entity @e[type=!minecraft:player,distance=..30] weapon.mainhand with minecraft:air",
+    "item replace entity @e[type=!minecraft:player,distance=..30] weapon.offhand with minecraft:air"
+   ]
+  },
+  {
+   "tick": 12,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:bogged 0.5 4 4.5 {NoAI:1b,Silent:1b,Rotation:[90f,0f],active_effects:[{id:\"minecraft:fire_resistance\",amplifier:0b,duration:999999,show_particles:0b}]}"
+   ]
+  },
+  {
+   "tick": 13,
+   "commands": [
+    "item replace entity @e[type=!minecraft:player,distance=..30] weapon.mainhand with minecraft:air",
+    "item replace entity @e[type=!minecraft:player,distance=..30] weapon.offhand with minecraft:air"
+   ]
+  },
+  {
+   "tick": 24,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:bogged 0.5 4 4.5 {NoAI:1b,Silent:1b,Rotation:[0f,0f],active_effects:[{id:\"minecraft:fire_resistance\",amplifier:0b,duration:999999,show_particles:0b}]}"
+   ]
+  },
+  {
+   "tick": 25,
+   "commands": [
+    "item replace entity @e[type=!minecraft:player,distance=..30] weapon.mainhand with minecraft:air",
+    "item replace entity @e[type=!minecraft:player,distance=..30] weapon.offhand with minecraft:air"
+   ]
+  },
+  {
+   "tick": 36,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:parched 0.5 4 4.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],active_effects:[{id:\"minecraft:fire_resistance\",amplifier:0b,duration:999999,show_particles:0b}]}"
+   ]
+  },
+  {
+   "tick": 37,
+   "commands": [
+    "item replace entity @e[type=!minecraft:player,distance=..30] weapon.mainhand with minecraft:air",
+    "item replace entity @e[type=!minecraft:player,distance=..30] weapon.offhand with minecraft:air"
+   ]
+  },
+  {
+   "tick": 48,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:parched 0.5 4 4.5 {NoAI:1b,Silent:1b,Rotation:[90f,0f],active_effects:[{id:\"minecraft:fire_resistance\",amplifier:0b,duration:999999,show_particles:0b}]}"
+   ]
+  },
+  {
+   "tick": 49,
+   "commands": [
+    "item replace entity @e[type=!minecraft:player,distance=..30] weapon.mainhand with minecraft:air",
+    "item replace entity @e[type=!minecraft:player,distance=..30] weapon.offhand with minecraft:air"
+   ]
+  },
+  {
+   "tick": 60,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:parched 0.5 4 4.5 {NoAI:1b,Silent:1b,Rotation:[0f,0f],active_effects:[{id:\"minecraft:fire_resistance\",amplifier:0b,duration:999999,show_particles:0b}]}"
+   ]
+  },
+  {
+   "tick": 61,
+   "commands": [
+    "item replace entity @e[type=!minecraft:player,distance=..30] weapon.mainhand with minecraft:air",
+    "item replace entity @e[type=!minecraft:player,distance=..30] weapon.offhand with minecraft:air"
+   ]
+  },
+  {
+   "tick": 72,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:zombie_villager 0.5 4 4.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],active_effects:[{id:\"minecraft:fire_resistance\",amplifier:0b,duration:999999,show_particles:0b}]}"
+   ]
+  },
+  {
+   "tick": 73,
+   "commands": [
+    "item replace entity @e[type=!minecraft:player,distance=..30] weapon.mainhand with minecraft:air",
+    "item replace entity @e[type=!minecraft:player,distance=..30] weapon.offhand with minecraft:air"
+   ]
+  },
+  {
+   "tick": 84,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:zombie_villager 0.5 4 4.5 {NoAI:1b,Silent:1b,Rotation:[90f,0f],active_effects:[{id:\"minecraft:fire_resistance\",amplifier:0b,duration:999999,show_particles:0b}]}"
+   ]
+  },
+  {
+   "tick": 85,
+   "commands": [
+    "item replace entity @e[type=!minecraft:player,distance=..30] weapon.mainhand with minecraft:air",
+    "item replace entity @e[type=!minecraft:player,distance=..30] weapon.offhand with minecraft:air"
+   ]
+  },
+  {
+   "tick": 96,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:zombie_villager 0.5 4 4.5 {NoAI:1b,Silent:1b,Rotation:[0f,0f],active_effects:[{id:\"minecraft:fire_resistance\",amplifier:0b,duration:999999,show_particles:0b}]}"
+   ]
+  },
+  {
+   "tick": 97,
+   "commands": [
+    "item replace entity @e[type=!minecraft:player,distance=..30] weapon.mainhand with minecraft:air",
+    "item replace entity @e[type=!minecraft:player,distance=..30] weapon.offhand with minecraft:air"
+   ]
+  },
+  {
+   "tick": 108,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:zombified_piglin 0.5 4 4.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],active_effects:[{id:\"minecraft:fire_resistance\",amplifier:0b,duration:999999,show_particles:0b}],IsImmuneToZombification:1b}"
+   ]
+  },
+  {
+   "tick": 109,
+   "commands": [
+    "item replace entity @e[type=!minecraft:player,distance=..30] weapon.mainhand with minecraft:air",
+    "item replace entity @e[type=!minecraft:player,distance=..30] weapon.offhand with minecraft:air"
+   ]
+  },
+  {
+   "tick": 120,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:zombified_piglin 0.5 4 4.5 {NoAI:1b,Silent:1b,Rotation:[90f,0f],active_effects:[{id:\"minecraft:fire_resistance\",amplifier:0b,duration:999999,show_particles:0b}],IsImmuneToZombification:1b}"
+   ]
+  },
+  {
+   "tick": 121,
+   "commands": [
+    "item replace entity @e[type=!minecraft:player,distance=..30] weapon.mainhand with minecraft:air",
+    "item replace entity @e[type=!minecraft:player,distance=..30] weapon.offhand with minecraft:air"
+   ]
+  },
+  {
+   "tick": 132,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:zombified_piglin 0.5 4 4.5 {NoAI:1b,Silent:1b,Rotation:[0f,0f],active_effects:[{id:\"minecraft:fire_resistance\",amplifier:0b,duration:999999,show_particles:0b}],IsImmuneToZombification:1b}"
+   ]
+  },
+  {
+   "tick": 133,
+   "commands": [
+    "item replace entity @e[type=!minecraft:player,distance=..30] weapon.mainhand with minecraft:air",
+    "item replace entity @e[type=!minecraft:player,distance=..30] weapon.offhand with minecraft:air"
+   ]
+  },
+  {
+   "tick": 144,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:piglin 0.5 4 4.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],active_effects:[{id:\"minecraft:fire_resistance\",amplifier:0b,duration:999999,show_particles:0b}],IsImmuneToZombification:1b}"
+   ]
+  },
+  {
+   "tick": 145,
+   "commands": [
+    "item replace entity @e[type=!minecraft:player,distance=..30] weapon.mainhand with minecraft:air",
+    "item replace entity @e[type=!minecraft:player,distance=..30] weapon.offhand with minecraft:air"
+   ]
+  },
+  {
+   "tick": 156,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:piglin 0.5 4 4.5 {NoAI:1b,Silent:1b,Rotation:[90f,0f],active_effects:[{id:\"minecraft:fire_resistance\",amplifier:0b,duration:999999,show_particles:0b}],IsImmuneToZombification:1b}"
+   ]
+  },
+  {
+   "tick": 157,
+   "commands": [
+    "item replace entity @e[type=!minecraft:player,distance=..30] weapon.mainhand with minecraft:air",
+    "item replace entity @e[type=!minecraft:player,distance=..30] weapon.offhand with minecraft:air"
+   ]
+  },
+  {
+   "tick": 168,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:piglin 0.5 4 4.5 {NoAI:1b,Silent:1b,Rotation:[0f,0f],active_effects:[{id:\"minecraft:fire_resistance\",amplifier:0b,duration:999999,show_particles:0b}],IsImmuneToZombification:1b}"
+   ]
+  },
+  {
+   "tick": 169,
+   "commands": [
+    "item replace entity @e[type=!minecraft:player,distance=..30] weapon.mainhand with minecraft:air",
+    "item replace entity @e[type=!minecraft:player,distance=..30] weapon.offhand with minecraft:air"
+   ]
+  },
+  {
+   "tick": 180,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:piglin_brute 0.5 4 4.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],active_effects:[{id:\"minecraft:fire_resistance\",amplifier:0b,duration:999999,show_particles:0b}],IsImmuneToZombification:1b}"
+   ]
+  },
+  {
+   "tick": 181,
+   "commands": [
+    "item replace entity @e[type=!minecraft:player,distance=..30] weapon.mainhand with minecraft:air",
+    "item replace entity @e[type=!minecraft:player,distance=..30] weapon.offhand with minecraft:air"
+   ]
+  },
+  {
+   "tick": 192,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:piglin_brute 0.5 4 4.5 {NoAI:1b,Silent:1b,Rotation:[90f,0f],active_effects:[{id:\"minecraft:fire_resistance\",amplifier:0b,duration:999999,show_particles:0b}],IsImmuneToZombification:1b}"
+   ]
+  },
+  {
+   "tick": 193,
+   "commands": [
+    "item replace entity @e[type=!minecraft:player,distance=..30] weapon.mainhand with minecraft:air",
+    "item replace entity @e[type=!minecraft:player,distance=..30] weapon.offhand with minecraft:air"
+   ]
+  },
+  {
+   "tick": 204,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:piglin_brute 0.5 4 4.5 {NoAI:1b,Silent:1b,Rotation:[0f,0f],active_effects:[{id:\"minecraft:fire_resistance\",amplifier:0b,duration:999999,show_particles:0b}],IsImmuneToZombification:1b}"
+   ]
+  },
+  {
+   "tick": 205,
+   "commands": [
+    "item replace entity @e[type=!minecraft:player,distance=..30] weapon.mainhand with minecraft:air",
+    "item replace entity @e[type=!minecraft:player,distance=..30] weapon.offhand with minecraft:air"
+   ]
+  }
+ ],
+ "cleanup": [
+  "tp @e[type=!minecraft:player] 0 -60 0"
+ ],
+ "steps": [
+  {
+   "ticks": 12,
+   "keys": "",
+   "screenshot": "bogged_front"
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "screenshot": "bogged_side"
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "screenshot": "bogged_back"
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "screenshot": "parched_front"
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "screenshot": "parched_side"
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "screenshot": "parched_back"
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "screenshot": "zombie_villager_front"
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "screenshot": "zombie_villager_side"
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "screenshot": "zombie_villager_back"
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "screenshot": "zombified_piglin_front"
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "screenshot": "zombified_piglin_side"
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "screenshot": "zombified_piglin_back"
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "screenshot": "piglin_front"
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "screenshot": "piglin_side"
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "screenshot": "piglin_back"
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "screenshot": "piglin_brute_front"
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "screenshot": "piglin_brute_side"
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "screenshot": "piglin_brute_back"
+  }
+ ]
+}
