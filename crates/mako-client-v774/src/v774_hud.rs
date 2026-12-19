@@ -2,7 +2,7 @@ use std::cmp::Ordering;
 use std::collections::HashMap;
 
 use mako_assets::{Image, VersionJar, decode_png};
-use mako_protocol::v774::slot::{DataComponent, RegistryHolder, Slot};
+use mako_protocol::v774::slot::{BannerPatternLayer, DataComponent, RegistryHolder, Slot};
 use mako_render::{Renderer, Ui, Weight, rgb, rgba};
 use mako_world_v774::{InventoryState, ItemRegistry, PLAYER_MENU_SLOTS, RegistryLookups};
 
@@ -154,7 +154,7 @@ thread_local! {
     static BANNER_KEY: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
 }
 
-/// A banner with pattern layers is asked for as `minecraft:red_banner|pattern:dye,...` (the
+/// A banner is asked for as `minecraft:red_banner|pattern:dye,...` (the
 /// layers' names and dye ids), so the icon shows its flag. The key is built in a reused buffer.
 fn banner_slot_icon(
     slot: &Slot,
@@ -162,10 +162,14 @@ fn banner_slot_icon(
     resolve: IconResolver,
 ) -> Option<SlotIcon> {
     use std::fmt::Write;
-    let layers = slot.added.iter().find_map(|c| match c {
-        DataComponent::BannerPatterns(layers) if !layers.is_empty() => Some(layers),
-        _ => None,
-    })?;
+    let layers: &[BannerPatternLayer] = slot
+        .added
+        .iter()
+        .find_map(|c| match c {
+            DataComponent::BannerPatterns(layers) => Some(layers.as_slice()),
+            _ => None,
+        })
+        .unwrap_or(&[]);
     let name = lookups.item_name(slot.item_id)?;
     if !name.ends_with("_banner") {
         return None;
@@ -2584,7 +2588,6 @@ mod tests {
 
     #[test]
     fn a_patterned_banner_asks_for_its_own_icon_key() {
-        use mako_protocol::v774::slot::BannerPatternLayer;
         let mut lookups = RegistryLookups::empty();
         lookups.set_names(
             "minecraft:item",
@@ -2611,12 +2614,12 @@ mod tests {
         };
         let icon = slot_icon(&banner, &lookups, &items, &mut resolve);
         assert_eq!(icon.slot, Some(3));
-        // A plain banner keeps the item name.
+        // A plain banner asks for its bare flag.
         banner.added.clear();
         let _ = slot_icon(&banner, &lookups, &items, &mut resolve);
         assert_eq!(
             *asked.borrow(),
-            ["minecraft:red_banner|stripe_top:11", "minecraft:red_banner"]
+            ["minecraft:red_banner|stripe_top:11", "minecraft:red_banner|"]
         );
     }
 

@@ -4584,7 +4584,17 @@ impl Game {
         for packet in packets {
             match packet {
                 BookPacket::Settings(settings) => self.send(&settings, "a recipe book setting"),
-                BookPacket::Place(place) => self.send(&place, "a recipe click"),
+                BookPacket::Place(place) => {
+                    #[cfg(feature = "dev")]
+                    if let Some(ghost) = self
+                        .shots
+                        .as_ref()
+                        .and_then(|shots| shots.ghost_for(place.recipe, place.container_id))
+                    {
+                        self.recipe_book.set_ghost(&ghost, &self.world.registries);
+                    }
+                    self.send(&place, "a recipe click")
+                }
                 BookPacket::Seen(seen) => self.send(&seen, "a seen recipe"),
             }
         }
