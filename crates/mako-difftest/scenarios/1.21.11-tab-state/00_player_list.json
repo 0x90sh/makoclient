@@ -38,31 +38,31 @@
    ]
   },
   {
-   "tick": 2,
+   "tick": 4,
    "server_fake_player": {
     "name": "Bob"
    }
   },
   {
-   "tick": 3,
+   "tick": 6,
    "server_fake_player": {
     "name": "alice"
    }
   },
   {
-   "tick": 4,
+   "tick": 8,
    "server_fake_player": {
     "name": "Zed"
    }
   },
   {
-   "tick": 5,
+   "tick": 10,
    "server_fake_player": {
     "name": "Mallory"
    }
   },
   {
-   "tick": 10,
+   "tick": 20,
    "server_fake_player": {
     "name": "Bob",
     "update": true,
@@ -70,7 +70,7 @@
    }
   },
   {
-   "tick": 10,
+   "tick": 20,
    "server_fake_player": {
     "name": "alice",
     "update": true,
@@ -78,7 +78,7 @@
    }
   },
   {
-   "tick": 11,
+   "tick": 22,
    "server_fake_player": {
     "name": "Zed",
     "update": true,
@@ -86,26 +86,26 @@
    }
   },
   {
-   "tick": 14,
+   "tick": 28,
    "commands": [
     "gamemode spectator Mallory"
    ]
   },
   {
-   "tick": 18,
+   "tick": 36,
    "commands": [
     "team join red Bob"
    ]
   },
   {
-   "tick": 22,
+   "tick": 44,
    "commands": [
     "team join blue alice",
     "team join blue Mallory"
    ]
   },
   {
-   "tick": 26,
+   "tick": 52,
    "server_fake_player": {
     "name": "Zed",
     "update": true,
@@ -113,7 +113,7 @@
    }
   },
   {
-   "tick": 26,
+   "tick": 52,
    "server_fake_player": {
     "name": "Zed",
     "update": true,
@@ -121,7 +121,7 @@
    }
   },
   {
-   "tick": 27,
+   "tick": 54,
    "server_fake_player": {
     "name": "Bob",
     "update": true,
@@ -129,7 +129,7 @@
    }
   },
   {
-   "tick": 30,
+   "tick": 60,
    "server_fake_player": {
     "name": "alice",
     "update": true,
@@ -137,7 +137,7 @@
    }
   },
   {
-   "tick": 30,
+   "tick": 60,
    "server_fake_player": {
     "name": "Mallory",
     "update": true,
@@ -145,13 +145,13 @@
    }
   },
   {
-   "tick": 31,
+   "tick": 62,
    "commands": [
     "team join red @p"
    ]
   },
   {
-   "tick": 34,
+   "tick": 68,
    "server_fake_player": {
     "name": "Zed",
     "update": true,
@@ -159,40 +159,40 @@
    }
   },
   {
-   "tick": 34,
+   "tick": 68,
    "commands": [
     "gamemode creative Mallory"
    ]
   },
   {
-   "tick": 38,
+   "tick": 76,
    "server_fake_player": {
     "name": "alice",
     "remove": true
    }
   },
   {
-   "tick": 38,
+   "tick": 76,
    "commands": [
     "team leave Bob"
    ]
   },
   {
-   "tick": 42,
+   "tick": 84,
    "server_fake_player": {
     "name": "Zed",
     "remove": true
    }
   },
   {
-   "tick": 46,
+   "tick": 92,
    "server_fake_player": {
     "name": "Zed",
     "latency": 50
    }
   },
   {
-   "tick": 46,
+   "tick": 92,
    "server_fake_player": {
     "name": "Amy",
     "latency": 1500,
@@ -200,33 +200,33 @@
    }
   },
   {
-   "tick": 46,
+   "tick": 92,
    "server_fake_player": {
     "name": "amy2",
     "latency": -1
    }
   },
   {
-   "tick": 52,
+   "tick": 104,
    "commands": [
     "team remove red",
     "team remove blue"
    ]
   },
   {
-   "tick": 56,
+   "tick": 112,
    "server_fake_player": {
     "all": true
    }
   },
   {
-   "tick": 24,
+   "tick": 48,
    "commands": [
     "team join red Zed"
    ]
   },
   {
-   "tick": 36,
+   "tick": 72,
    "commands": [
     "team leave Zed"
    ]
@@ -239,7 +239,7 @@
  ],
  "steps": [
   {
-   "ticks": 64,
+   "ticks": 130,
    "keys": ""
   }
  ]

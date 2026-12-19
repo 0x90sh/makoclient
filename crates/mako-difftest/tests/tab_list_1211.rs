@@ -116,8 +116,9 @@ fn replay(file: &str) -> Result<Report> {
         let Some(real) = tick["tab_state"].as_object() else {
             continue;
         };
-        // A packet handled between two snapshots can land on either side of the boundary.
-        if quiet_after.contains(&n) || quiet_after.contains(&(n + 1)) {
+        // The recorder stamps a packet when it arrives on the network thread; the client handles it
+        // one or two ticks later, so compare only when nothing arrived around this tick.
+        if (n - 2..=n + 1).any(|t| quiet_after.contains(&t)) {
             continue;
         }
         report.ticks += 1;
@@ -191,7 +192,7 @@ fn replay(file: &str) -> Result<Report> {
 #[test]
 fn player_list_matches_the_real_client() -> Result {
     let report = replay("player_list.json")?;
-    assert!(report.ticks > 20, "only {} ticks compared", report.ticks);
+    assert!(report.ticks > 40, "only {} ticks compared", report.ticks);
     assert!(
         report.entries > 40,
         "only {} entries compared",
