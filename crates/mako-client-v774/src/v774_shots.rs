@@ -3143,6 +3143,9 @@ impl Shots {
                     }
                 }
             }
+            // `tp @e[type=minecraft:goat,x=..,distance=..2] x y z yaw pitch`: the oracle turns a mob that
+            // ignored the spawn rotation. Ours is already spawned at that yaw, so nothing to do.
+            ("tp", target) if target.contains("distance=") => {}
             // `tp @e[type=!player] ...` and `kill`: take away what `summon` made.
             ("kill", _) | ("tp", _) => {
                 self.summoned.clear();
