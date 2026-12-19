@@ -1048,7 +1048,7 @@ impl LocalPlayer {
     /// (protocol wiki, Respawn): bit 0 keeps the attributes, bit 1 keeps the entity data. What a
     /// bit does not keep starts over, as `join` does. Bits above those two mean nothing.
     pub fn respawn(&mut self, entity_id: i32, game_mode: i8, hardcore: bool, kept: u8) {
-        let attributes = (kept & KEEP_ATTRIBUTES != 0).then(|| {
+        let attributes = (kept & KEEP_ATTRIBUTES != 0).then_some({
             (
                 self.player.attributes,
                 self.armor,
@@ -1058,7 +1058,7 @@ impl LocalPlayer {
                 self.dig_state.submerged_mining_speed,
             )
         });
-        let data = (kept & KEEP_METADATA != 0).then(|| {
+        let data = (kept & KEEP_METADATA != 0).then_some({
             (
                 self.vitals.health,
                 self.absorption,
