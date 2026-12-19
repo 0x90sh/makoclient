@@ -595,11 +595,26 @@ impl EntitiesV774Client {
                 ))
             )
         });
+        let upside_down = super::upside_down(world, entity, name);
         let pose = MobPose {
             position,
             body_yaw: motion.body_yaw,
-            head_yaw: motion.head_yaw,
-            head_pitch: motion.pitch,
+            // The head turns the other way on an upside-down body.
+            head_yaw: if upside_down {
+                -motion.head_yaw
+            } else {
+                motion.head_yaw
+            },
+            head_pitch: if upside_down {
+                -motion.pitch
+            } else {
+                motion.pitch
+            },
+            upside_down: if upside_down {
+                crate::v774_server_hud::entity_height(name, entity) as f32 + 0.1
+            } else {
+                0.0
+            },
             limb_swing: motion.limb_swing,
             limb_amount: motion.limb_amount,
             age: motion.age,

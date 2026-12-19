@@ -1040,6 +1040,33 @@ mod tests {
     }
 
     #[test]
+    fn boats_rafts_and_minecarts_seat_their_riders_as_measured() {
+        // Measured with the real client (`1.21.11-shots-vehicles` seat_a..f, rider minus vehicle):
+        // zombie, mannequin and villager riders sit at -0.5125, -0.4125 and 0.1875 on every boat,
+        // 0.31 higher on a raft, and level with the floor on a minecart.
+        let boat = vehicle_seat("minecraft:oak_boat").unwrap();
+        assert!((boat.y[2] - 0.1875).abs() < 1e-9 && (boat.y[0] + 0.5125).abs() < 1e-9);
+        assert_eq!(boat.z, 0.0);
+        let chest = vehicle_seat("minecraft:cherry_chest_boat").unwrap();
+        assert_eq!(chest.z, 0.15);
+        assert_eq!(boat.pair, Some([0.2, -0.6]));
+        let raft = vehicle_seat("minecraft:bamboo_raft").unwrap();
+        assert!((raft.y[2] - 0.5).abs() < 1e-9 && (raft.y[0] + 0.2).abs() < 1e-9);
+        for cart in [
+            "minecraft:minecart",
+            "minecraft:chest_minecart",
+            "minecraft:furnace_minecart",
+            "minecraft:hopper_minecart",
+            "minecraft:tnt_minecart",
+            "minecraft:spawner_minecart",
+            "minecraft:command_block_minecart",
+        ] {
+            let seat = vehicle_seat(cart).unwrap();
+            assert!(seat.y[2].abs() < 1e-9 && seat.pair.is_none(), "{cart}");
+        }
+    }
+
+    #[test]
     fn swing_runs_six_ticks_and_hurt_flashes_ten() {
         let mut store = EntityStore::new();
         store.spawn(&spawn(7, 1, 0.0, 64.0, 0.0, 0));
