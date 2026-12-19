@@ -1283,11 +1283,16 @@ impl Lighting {
         } else {
             self.sun * 0.65 + 0.35
         };
-        let warm = [
-            b,
-            b * ((b * 0.6 + 0.4) * 0.6 + 0.4),
-            b * (b * b * 0.6 + 0.4),
-        ];
+        let warm = if self.sky_rg > 0.0 {
+            // The 1.21.11 torch tint measured on the real client (see shader.wgsl).
+            [b, b * 0.65, b * (0.41 - 0.14 * b).max(0.3)]
+        } else {
+            [
+                b,
+                b * ((b * 0.6 + 0.4) * 0.6 + 0.4),
+                b * (b * b * 0.6 + 0.4),
+            ]
+        };
         let base = [s_rg + warm[0], s_rg + warm[1], s + warm[2]];
         let mut mixed = [0.0; 3];
         for ((out, v), end) in mixed.iter_mut().zip(base).zip(END_LIGHT) {
