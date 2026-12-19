@@ -13,8 +13,6 @@ const MARGIN: f32 = 2.0;
 const TEXT_COLOR: u32 = 0xe0e0e0;
 const BACKGROUND: u32 = 0x505050;
 const BACKGROUND_ALPHA: f32 = 0.56;
-const TRUE_COLOR: u32 = 0x55ff55;
-const FALSE_COLOR: u32 = 0xff5555;
 pub const VERSION: &str = "Minecraft 1.21.11 (Mako Client)";
 pub const BIOME_REGISTRY: &str = "minecraft:worldgen/biome";
 
@@ -146,22 +144,9 @@ pub fn build(snapshot: &Snapshot) -> Lines {
             .to_string(),
         "To edit: press [F3+F6]".to_string(),
     ]);
-    let mut right = vec![(VERSION.to_string(), TEXT_COLOR)];
-    if let Some(target) = &snapshot.target {
-        right.push((String::new(), TEXT_COLOR));
-        let [tx, ty, tz] = target.block;
-        let (name, properties) = split_state(&target.state_name);
-        right.push((format!("Targeted Block: {tx}, {ty}, {tz}"), TEXT_COLOR));
-        right.push((name.to_string(), TEXT_COLOR));
-        for (key, value) in properties {
-            let color = match value {
-                "true" => TRUE_COLOR,
-                "false" => FALSE_COLOR,
-                _ => TEXT_COLOR,
-            };
-            right.push((format!("{key}: {value}"), color));
-        }
-    }
+    let right = vec![(VERSION.to_string(), TEXT_COLOR)];
+    // The real default debug screen lists no targeted block, even with a block under the
+    // crosshair (oracle run 50528887089, scenario `11_debug_target`); the snapshot keeps it.
     Lines { left, right }
 }
 
@@ -429,28 +414,12 @@ mod tests {
     }
 
     #[test]
-    fn target_lines_show_the_name_and_colored_properties() {
+    fn a_targeted_block_adds_no_line_to_the_default_screen() {
         let target = Target {
             block: [1, 70, -2],
-            state_name: "minecraft:oak_stairs[facing=east,waterlogged=false,lit=true]".into(),
+            state_name: "minecraft:lever[face=wall]".into(),
         };
-        let lines = build(&snapshot(Some(target)));
-        let text: Vec<&str> = lines.right.iter().map(|(t, _)| t.as_str()).collect();
-        assert_eq!(
-            text,
-            [
-                VERSION,
-                "",
-                "Targeted Block: 1, 70, -2",
-                "minecraft:oak_stairs",
-                "facing: east",
-                "waterlogged: false",
-                "lit: true"
-            ]
-        );
-        assert_eq!(lines.right[4].1, TEXT_COLOR);
-        assert_eq!(lines.right[5].1, FALSE_COLOR);
-        assert_eq!(lines.right[6].1, TRUE_COLOR);
+        assert_eq!(build(&snapshot(Some(target))), build(&snapshot(None)));
     }
 
     #[test]
