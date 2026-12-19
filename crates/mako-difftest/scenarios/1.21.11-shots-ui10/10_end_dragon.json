@@ -10,6 +10,11 @@
  "blocks": [],
  "steps": [
   {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "before"
+  },
+  {
    "ticks": 100,
    "keys": "",
    "screenshot": "a"
@@ -18,24 +23,26 @@
    "ticks": 150,
    "keys": "",
    "screenshot": "b"
-  },
-  {
-   "ticks": 200,
-   "keys": "",
-   "screenshot": "c"
   }
  ],
  "events": [
   {
-   "tick": 3,
+   "tick": 0,
    "commands": [
-    "gamemode spectator"
+    "execute in minecraft:the_end run forceload add -32 -32 32 32"
    ]
   },
   {
-   "tick": 5,
+   "tick": 20,
    "commands": [
-    "execute in minecraft:the_end run tp @s 100 70 0 90 0"
+    "execute in minecraft:the_end run fill -4 99 -4 4 99 4 minecraft:stone",
+    "execute in minecraft:the_end run fill -4 100 -4 4 104 4 minecraft:air"
+   ]
+  },
+  {
+   "tick": 29,
+   "commands": [
+    "execute as @a in minecraft:the_end run tp @s 0.5 100 0.5 0 0"
    ]
   }
  ],
