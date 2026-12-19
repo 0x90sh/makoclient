@@ -40,13 +40,6 @@
     "tag": "w",
     "hand": "main"
    }
-  },
-  {
-   "tick": 40,
-   "server_swing": {
-    "tag": "w",
-    "hand": "off"
-   }
   }
  ],
  "cleanup": [
@@ -59,38 +52,44 @@
    "screenshot": "idle"
   },
   {
-   "ticks": 2,
+   "ticks": 1,
    "keys": "",
-   "screenshot": "main2"
+   "screenshot": "m1"
   },
   {
    "ticks": 1,
    "keys": "",
-   "screenshot": "main3"
+   "screenshot": "m2"
   },
   {
    "ticks": 1,
    "keys": "",
-   "screenshot": "main4"
-  },
-  {
-   "ticks": 16,
-   "keys": ""
-  },
-  {
-   "ticks": 2,
-   "keys": "",
-   "screenshot": "off2"
+   "screenshot": "m3"
   },
   {
    "ticks": 1,
    "keys": "",
-   "screenshot": "off3"
+   "screenshot": "m4"
   },
   {
    "ticks": 1,
    "keys": "",
-   "screenshot": "off4"
+   "screenshot": "m5"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "m6"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "m7"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "m8"
   }
  ]
 }
