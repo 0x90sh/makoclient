@@ -26,6 +26,8 @@ GROUPS = {
     },
     "shape": {
         "goat": ("goat", "", 3.5, 100, 0.9, 1.3),
+        "goat_no_left": ("goat", "HasLeftHorn:0b", 3.5, 100, 0.9, 1.3),
+        "goat_no_right": ("goat", "HasRightHorn:0b", 3.5, 100, 0.9, 1.3),
         "goat_scream": ("goat", "IsScreamingGoat:1b", 3.5, 100, 0.9, 1.3),
         "sniffer": ("sniffer", "", 6.0, 100, 1.9, 1.75),
         "mooshroom": ("mooshroom", "", 4.0, 100, 0.9, 1.4),
