@@ -617,8 +617,8 @@ impl RecipeBookUi {
                     furnace: true,
                     width: 1,
                     shapeless: true,
-                    // Any fuel shows as coal (the real book cycles the fuels; the frame
-                    // caught coal).
+                    // Any fuel shows as a coal block (the real book cycles the fuels; the frame
+                    // caught a dark hexagon).
                     items: vec![
                         shown_item(ingredient, lookups),
                         Some(FUEL_GHOST),
@@ -869,7 +869,7 @@ impl RecipeBookUi {
                         .flatten()
                         .map_or(SlotIcon::EMPTY, |id| {
                             if id == FUEL_GHOST {
-                                icon_named("minecraft:coal", lookups, items, &mut *resolve)
+                                icon_named("minecraft:coal_block", lookups, items, &mut *resolve)
                             } else {
                                 item_icon(id, 1, lookups, items, &mut *resolve)
                             }

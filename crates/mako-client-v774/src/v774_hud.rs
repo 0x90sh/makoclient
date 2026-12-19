@@ -2619,7 +2619,10 @@ mod tests {
         let _ = slot_icon(&banner, &lookups, &items, &mut resolve);
         assert_eq!(
             *asked.borrow(),
-            ["minecraft:red_banner|stripe_top:11", "minecraft:red_banner|"]
+            [
+                "minecraft:red_banner|stripe_top:11",
+                "minecraft:red_banner|"
+            ]
         );
     }
 
