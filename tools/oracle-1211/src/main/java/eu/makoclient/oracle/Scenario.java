@@ -105,6 +105,8 @@ final class Scenario {
 	int food = 20;
 	int[][] probe = new int[0][];
 	List<Stack> hotbar = new ArrayList<>();
+	/** Maps the server creates before the scenario: known colours under a fixed map id. */
+	List<MapSpec> maps = new ArrayList<>();
 	List<Stack> armor = new ArrayList<>();
 	List<Stack> inventory = new ArrayList<>();
 	Stack offhand;
@@ -128,7 +130,20 @@ final class Scenario {
 		float pitch;
 	}
 
+	static final class MapSpec {
+		int id;
+		/** "palette": every colour code 0..247 in 8 x 8 pixel cells, left to right, top to bottom. */
+		String pattern = "palette";
+		int scale;
+		int x;
+		int z;
+		boolean tracking;
+	}
+
 	static final class Stack {
+		/** A filled map's id (a map from "maps"). */
+		@SerializedName("map_id")
+		Integer mapId;
 		int slot;
 		String item;
 		int count = 1;
