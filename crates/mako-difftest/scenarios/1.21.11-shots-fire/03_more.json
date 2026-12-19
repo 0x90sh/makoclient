@@ -29,6 +29,7 @@
    "tick": 0,
    "commands": [
     "tp @e[type=!minecraft:player] 0 -60 0",
+    "effect clear @s",
     "summon minecraft:spider -3 4 5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],Fire:32000s}",
     "summon minecraft:creeper 0 4 5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],Fire:32000s}",
     "summon minecraft:enderman 3 4 5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],Fire:32000s}",
@@ -38,7 +39,8 @@
   }
  ],
  "cleanup": [
-  "tp @e[type=!minecraft:player] 0 -60 0"
+  "tp @e[type=!minecraft:player] 0 -60 0",
+  "effect clear @s"
  ],
  "steps": [
   {

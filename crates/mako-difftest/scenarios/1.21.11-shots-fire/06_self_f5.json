@@ -29,6 +29,7 @@
    "tick": 0,
    "commands": [
     "tp @e[type=!minecraft:player] 0 -60 0",
+    "effect clear @s",
     "difficulty easy",
     "gamerule fire_spread_radius_around_player 0",
     "summon minecraft:lightning_bolt 0.5 4 0.5"
@@ -36,7 +37,8 @@
   }
  ],
  "cleanup": [
-  "tp @e[type=!minecraft:player] 0 -60 0"
+  "tp @e[type=!minecraft:player] 0 -60 0",
+  "effect clear @s"
  ],
  "steps": [
   {
