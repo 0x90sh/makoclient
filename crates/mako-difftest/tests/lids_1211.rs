@@ -35,6 +35,9 @@ fn every_lid_moves_like_the_real_one() -> Result {
     let first = |f: &dyn Fn(f32, f32) -> bool| -> Result<i64> {
         for t in ticks {
             let lid = &t["lids"][0];
+            if lid["open_0"].is_null() {
+                continue;
+            }
             let (a, b) = (
                 f32::from_bits(bits(&lid["open_0"])?),
                 f32::from_bits(bits(&lid["open_1"])?),
@@ -55,6 +58,10 @@ fn every_lid_moves_like_the_real_one() -> Result {
     for t in ticks {
         let tick = t["tick"].as_i64().ok_or("tick")?;
         for (i, real) in t["lids"].as_array().ok_or("lids")?.iter().enumerate() {
+            if real["open_0"].is_null() {
+                // The block is not placed yet.
+                continue;
+            }
             let lid = &mut lids[i];
             if tick == opens {
                 lid.set_users(1);

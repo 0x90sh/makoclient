@@ -1537,12 +1537,14 @@ mod tests {
             .iter()
             .flat_map(|q| q.corners)
             .fold((f32::MAX, f32::MIN), |(lo, hi), p| (lo.min(p[1]), hi.max(p[1])));
-        // The lid is 14 deep and stood on its hinge at 9: it reaches up to 23 sixteenths.
-        assert!((high - 23.0).abs() < 1e-3, "{high}");
-        assert!(low > 2.0, "{low}");
+        // The lid is 14 deep and the latch reaches 1 further: stood on its hinge at 9 it
+        // reaches up to 24 sixteenths.
+        assert!((high - 24.0).abs() < 1e-3, "{high}");
+        assert!(low > 8.9, "{low}");
         for q in &out {
             for p in q.corners {
-                assert!(p[2] <= 2.0 + 1e-3, "the lid hangs over the hinge, not the front");
+                // Behind the front of the chest: the lid leans back over its hinge.
+                assert!(p[2] <= 3.01, "{p:?}");
             }
         }
     }
