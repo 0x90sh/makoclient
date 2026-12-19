@@ -121,10 +121,12 @@ pub enum Background {
     AdvancementsTileHusbandry,
     EnchantBook,
     SgaFont,
+    /// The picture of a map in the cartography table, rewritten when the map changes.
+    MapPreview,
 }
 
 /// Background textures with the part of each that is used (they are 256x256 or 512x256 in the jar).
-const BACKGROUNDS: [(&str, u32, u32); 44] = [
+const BACKGROUNDS: [(&str, u32, u32); 45] = [
     ("container/generic_54", 176, 222),
     ("container/shulker_box", 176, 166),
     ("container/dispenser", 176, 166),
@@ -169,6 +171,7 @@ const BACKGROUNDS: [(&str, u32, u32); 44] = [
     ("advancements/backgrounds/husbandry", 16, 16),
     ("entity/enchanting_table_book", 64, 32),
     ("font/ascii_sga", 128, 128),
+    ("dynamic/map_preview", 128, 128),
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -300,9 +303,16 @@ pub enum Sprite {
     AdvBoxObtained,
     AdvBoxUnobtained,
     ToastAdvancement,
+    CartographyMap,
+    CartographyError,
+    LoomPattern,
+    LoomPatternSelected,
+    LoomPatternHighlighted,
+    LoomScroller,
+    LoomError,
 }
 
-const SPRITES: [(&str, u32, u32); 127] = [
+const SPRITES: [(&str, u32, u32); 134] = [
     ("container/furnace/lit_progress", 14, 14),
     ("container/furnace/burn_progress", 24, 16),
     ("container/blast_furnace/lit_progress", 14, 14),
@@ -466,6 +476,13 @@ const SPRITES: [(&str, u32, u32); 127] = [
     ("advancements/box_obtained", 200, 26),
     ("advancements/box_unobtained", 200, 26),
     ("toast/advancement", 160, 32),
+    ("container/cartography_table/map", 66, 66),
+    ("container/cartography_table/error", 28, 21),
+    ("container/loom/pattern", 14, 14),
+    ("container/loom/pattern_selected", 14, 14),
+    ("container/loom/pattern_highlighted", 14, 14),
+    ("container/loom/scroller", 12, 15),
+    ("container/loom/error", 26, 26),
 ];
 
 const GUI_TEXTURES: &str = "assets/minecraft/textures/gui/";
@@ -585,6 +602,11 @@ impl ContainerTextures {
             let Some((x, y)) = sheet_origins[index] else {
                 continue;
             };
+            if name.starts_with("dynamic/") {
+                // Drawn by the game, not read from the jar.
+                textures.sheets[index] = Some([x as f32, y as f32, w as f32, h as f32]);
+                continue;
+            }
             let path = match (name.strip_prefix("entity/"), name.strip_prefix("font/")) {
                 (Some(rest), _) => format!("{ENTITY_TEXTURES}{rest}.png"),
                 (_, Some(rest)) => format!("{FONT_TEXTURES}{rest}.png"),
@@ -615,6 +637,15 @@ impl ContainerTextures {
             }
         }
         textures
+    }
+
+    /// Writes a picture the game made into the atlas region of a dynamic background.
+    pub fn write_dynamic(&self, renderer: &Renderer, background: Background, image: &Image) {
+        if let Some([x, y, ..]) = self.sheet(background)
+            && !renderer.set_gui_region(x as u32, y as u32, image)
+        {
+            log::warn!("cannot write the {background:?} region");
+        }
     }
 
     pub fn upload(&self, renderer: &Renderer) {
@@ -976,6 +1007,9 @@ pub struct ContainerScreen {
     trade_count: usize,
     villager_level: i32,
     villager_xp: i32,
+    /// The cartography table's map picture is up to date in the atlas: whether the error mark
+    /// shows, `None` while the table holds no map the client has data for.
+    map_shown: Option<bool>,
     show_progress: bool,
     trade_icons: Vec<[SlotIcon; 3]>,
     /// The count the first payment costs after demand and special price, when it differs.
@@ -1102,6 +1136,7 @@ impl ContainerScreen {
             trade_count: 0,
             villager_level: 1,
             villager_xp: 0,
+            map_shown: None,
             show_progress: false,
             trade_icons: Vec::new(),
             trade_adjusted: Vec::new(),
@@ -1399,6 +1434,16 @@ impl ContainerScreen {
                 self.stonecutter_list.push(*shown);
             }
         }
+    }
+
+    /// Whether the open menu is a cartography table.
+    pub fn is_cartography(&self) -> bool {
+        matches!(self.open, Some((_, MenuKind::CartographyTable)))
+    }
+
+    /// Sets whether the cartography table shows the map picture (and the error mark).
+    pub fn set_map_shown(&mut self, shown: Option<bool>) {
+        self.map_shown = shown;
     }
 
     fn frame(&self) -> Option<(MenuKind, Frame)> {
@@ -1715,6 +1760,18 @@ impl ContainerScreen {
                     let w = arrow as f32;
                     let cut = [src[0], src[1], w, 16.0];
                     ui.sprite(left + 79.0, top + 34.0, w, 16.0, cut, rgb(WHITE));
+                }
+            }
+            MenuKind::CartographyTable => {
+                if let Some(error) = self.map_shown {
+                    // The frame, then the 128 pixel picture at 0.45 inside it.
+                    sprite(ui, Sprite::CartographyMap, 67.0, 13.0);
+                    if let Some(src) = textures.sheet(Background::MapPreview) {
+                        ui.sprite(left + 71.0, top + 17.0, 57.6, 57.6, src, rgb(WHITE));
+                    }
+                    if error {
+                        sprite(ui, Sprite::CartographyError, 35.0, 31.0);
+                    }
                 }
             }
             MenuKind::BrewingStand => {

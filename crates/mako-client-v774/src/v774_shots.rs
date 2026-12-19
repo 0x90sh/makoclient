@@ -631,6 +631,8 @@ impl Shots {
                     "enchanting" => 13,
                     "hopper" => 16,
                     "smithing" => 21,
+                    "loom" => 18,
+                    "cartography" => 23,
                     "crafting" => 12,
                     "lectern" => 17,
                     _ => window.get("rows").and_then(Value::as_i64).unwrap_or(3) as i32 - 1,
@@ -642,9 +644,11 @@ impl Shots {
                     .flatten()
                     .filter_map(|s| {
                         // A damaged tool is written `item#damage`, split again in `open_window`.
-                        let item = match s["damage"].as_i64() {
-                            Some(damage) => format!("{}#{damage}", s["item"].as_str()?),
-                            None => s["item"].as_str()?.to_string(),
+                        let item = match (s["damage"].as_i64(), s["map_id"].as_i64()) {
+                            (Some(damage), _) => format!("{}#{damage}", s["item"].as_str()?),
+                            // A filled map is written `item@id`, split again in `open_window`.
+                            (None, Some(map)) => format!("{}@{map}", s["item"].as_str()?),
+                            _ => s["item"].as_str()?.to_string(),
                         };
                         Some((
                             s["slot"].as_u64()? as usize,
@@ -1950,20 +1954,28 @@ impl Shots {
             11 | 16 => 5,
             12 => 10,
             13 => 2,
-            21 => 4,
+            21 | 18 => 4,
+            23 => 3,
             _ => 1,
         };
         let mut content = vec![Slot::empty(); count];
         for (slot, item, n) in &slots {
+            let (item, map) = match item.split_once('@') {
+                Some((name, map)) => (name, map.parse::<i32>().ok()),
+                None => (item.as_str(), None),
+            };
             let (name, damage) = match item.split_once('#') {
                 Some((name, damage)) => (name, damage.parse::<i32>().ok()),
-                None => (item.as_str(), None),
+                None => (item, None),
             };
             if let (Some(cell), Some(mut stack)) =
                 (content.get_mut(*slot), Self::item_slot(items, name, *n))
             {
                 if let Some(damage) = damage {
                     stack.added.push(DataComponent::Damage(damage));
+                }
+                if let Some(map) = map {
+                    stack.added.push(DataComponent::MapId(map));
                 }
                 *cell = stack;
             }

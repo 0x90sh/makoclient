@@ -189,6 +189,45 @@ pub enum Exit {
     Quit,
 }
 
+/// Keeps the cartography table's map picture in the GUI atlas current: the map in its first
+/// slot, drawn again only when that map's data changed.
+fn refresh_map_preview(
+    world: &World,
+    maps: &maps::MapStore,
+    containers: &mut ContainerScreen,
+    textures: &ContainerTextures,
+    shown: &mut Option<(i32, u32)>,
+    renderer: &Renderer,
+) {
+    let slot = |menu: usize| world.inventory.menu_slot(menu);
+    let map_id = slot(0)
+        .filter(|stack| !stack.is_empty())
+        .filter(|stack| world.item_name(stack.item_id) == Some("minecraft:filled_map"))
+        .and_then(|stack| {
+            stack.added.iter().find_map(|c| match c {
+                mako_protocol::v774::slot::DataComponent::MapId(id) => Some(*id),
+                _ => None,
+            })
+        });
+    let paper = slot(1).is_some_and(|stack| {
+        !stack.is_empty() && world.item_name(stack.item_id) == Some("minecraft:paper")
+    });
+    let Some((id, entry)) = map_id.and_then(|id| maps.get(id).map(|entry| (id, entry))) else {
+        containers.set_map_shown(None);
+        return;
+    };
+    // A locked map cannot be made larger: the table shows the error mark over the arrow.
+    containers.set_map_shown(Some(entry.locked && paper));
+    if *shown != Some((id, entry.revision)) {
+        *shown = Some((id, entry.revision));
+        textures.write_dynamic(
+            renderer,
+            crate::v774_containers::Background::MapPreview,
+            &entry.image(),
+        );
+    }
+}
+
 struct Gfx {
     window: Arc<Window>,
     renderer: Renderer,
@@ -272,6 +311,8 @@ pub struct Game {
     banners: banners::Banners,
     maps: maps::MapStore,
     map_draw: maps::MapDraw,
+    /// The map and revision the cartography table's picture shows.
+    map_preview: Option<(i32, u32)>,
     lids: lids::Lids,
     lid_dirty: Vec<[i32; 3]>,
     skulls: skulls::Skulls,
@@ -484,6 +525,7 @@ impl Game {
             banners: banners::Banners::default(),
             maps: maps::MapStore::default(),
             map_draw: maps::MapDraw::default(),
+            map_preview: None,
             lids: lids::Lids::default(),
             lid_dirty: Vec::new(),
             skulls: skulls::Skulls::default(),
@@ -1500,6 +1542,7 @@ impl Game {
         self.banners.clear();
         self.maps.clear();
         self.map_draw.clear();
+        self.map_preview = None;
         self.lids.clear();
         self.skulls.clear();
         self.dirty.clear();
@@ -2989,6 +3032,16 @@ impl Game {
             };
             let container = self.inventory_open && self.containers.is_open(&self.world.inventory);
             if container {
+                if self.containers.is_cartography() {
+                    refresh_map_preview(
+                        &self.world,
+                        &self.maps,
+                        &mut self.containers,
+                        &self.assets.containers,
+                        &mut self.map_preview,
+                        &gfx.renderer,
+                    );
+                }
                 self.containers.prepare(
                     &self.world.inventory,
                     &self.world.registries,
@@ -3184,12 +3237,24 @@ impl Game {
                     }
                 }
                 if let Some(stack) = stack {
-                    let lines = crate::v774_tooltip::lines(
+                    let mut lines = crate::v774_tooltip::lines(
                         stack,
                         &self.world.registries,
                         &self.assets.items,
                         self.chat.lang(),
                     );
+                    if self.world.item_name(stack.item_id) == Some("minecraft:filled_map") {
+                        let data = stack
+                            .added
+                            .iter()
+                            .find_map(|c| match c {
+                                mako_protocol::v774::slot::DataComponent::MapId(id) => Some(*id),
+                                _ => None,
+                            })
+                            .and_then(|id| self.maps.get(id))
+                            .map(|entry| (entry.scale, entry.locked));
+                        crate::v774_tooltip::map_lines(stack, data, self.chat.lang(), &mut lines);
+                    }
                     crate::v774_chat::draw_tooltip(ui, &crate::v774_tooltip::spans(lines), logical);
                 }
             }

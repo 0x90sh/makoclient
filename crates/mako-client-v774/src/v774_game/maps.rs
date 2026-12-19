@@ -14,7 +14,6 @@ use mako_protocol::v774::play::clientbound::MapItemData;
 use mako_render::v774::{EntityMeshV774, MobQuad, SHEET_SLOTS};
 use rustc_hash::FxHashMap;
 
-
 pub const MAP_SIZE: usize = 128;
 pub const MAP_PIXELS: usize = MAP_SIZE * MAP_SIZE;
 /// Maps kept in memory; the oldest goes first.
@@ -170,6 +169,18 @@ impl MapEntry {
     #[cfg(test)]
     fn colours(&self) -> &[u8; MAP_PIXELS] {
         &self.colours
+    }
+
+    /// The picture as a 128 x 128 image (transparent where the map has no colour), for screens
+    /// that draw a map from the GUI atlas.
+    pub fn image(&self) -> Image {
+        let mut rgba = vec![0u8; MAP_PIXELS * 4];
+        self.write_rgba(&mut rgba);
+        Image {
+            width: 128,
+            height: 128,
+            rgba,
+        }
     }
 
     fn write_rgba(&self, out: &mut [u8]) {
