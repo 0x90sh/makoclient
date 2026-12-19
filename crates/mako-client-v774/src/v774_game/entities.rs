@@ -1671,10 +1671,14 @@ mod tests {
         let count = model_count()
             + overlay_count()
             + eyes_count()
+            + glow_count()
             + 1
             + VILLAGER_TYPES.len() as u16
             + VILLAGER_PROFESSIONS.len() as u16
-            + VILLAGER_LEVELS.len() as u16;
+            + VILLAGER_LEVELS.len() as u16
+            + ZOMBIE_VILLAGER_TYPES.len() as u16
+            + ZOMBIE_VILLAGER_PROFESSIONS.len() as u16
+            + ZOMBIE_VILLAGER_LEVELS.len() as u16;
         assert_eq!(slots.len(), usize::from(count));
         assert!(skin_ring_start() as usize + SKIN_RING_SLOTS <= usize::from(SHEET_SLOTS));
         assert!(skin_ring_start() > alex_slot());
