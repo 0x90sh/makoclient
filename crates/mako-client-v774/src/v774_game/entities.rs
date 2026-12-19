@@ -903,6 +903,8 @@ struct OwnPlayer {
     motions: Motions,
     id: i32,
     active: bool,
+    /// The yaw of the boat the player sits in: the body turns with it, the head with the look.
+    ride_yaw: Option<f32>,
 }
 
 #[derive(Default)]
@@ -1013,6 +1015,11 @@ impl EntitiesV774Client {
 
     /// Puts the local player's model in the scene for this frame, or takes it out (`None`:
     /// first person).
+    /// The boat yaw the own model's body follows while it rows (`None` otherwise).
+    pub fn set_own_ride_yaw(&mut self, yaw: Option<f32>) {
+        self.own.ride_yaw = yaw;
+    }
+
     pub fn set_own(&mut self, view: Option<OwnView<'_>>) {
         let Some(view) = view else {
             self.own.active = false;
@@ -1431,7 +1438,11 @@ impl EntitiesV774Client {
             ..motion_rules("minecraft:player")
         });
         own.motions.advance(scene.dt, &own.store);
-        if let (Some(entity), Some(pose)) = (own.store.get(own.id), own.motions.sample(own.id)) {
+        if let (Some(entity), Some(mut pose)) = (own.store.get(own.id), own.motions.sample(own.id))
+        {
+            if let Some(yaw) = own.ride_yaw {
+                pose.body_yaw = yaw;
+            }
             let absolute = DVec3::from_array(entity.position);
             let origin = scene.camera.render_origin().as_dvec3();
             let position = (absolute - origin).as_vec3();

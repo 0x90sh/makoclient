@@ -235,6 +235,8 @@ pub struct Frame {
     pub use_key: bool,
     pub sneak: bool,
     pub forward: bool,
+    /// Back, left and right (`S`, `A`, `D`).
+    pub strafe: [bool; 3],
     /// F5 presses at the start of this step.
     pub f5: u32,
 }
@@ -245,6 +247,7 @@ struct Step {
     use_key: bool,
     sneak: bool,
     forward: bool,
+    strafe: [bool; 3],
     f5: u32,
     tab: bool,
     chat: bool,
@@ -458,7 +461,7 @@ struct Fake {
 }
 
 /// The id a server in offline mode gives a player: the version 3 UUID of `OfflinePlayer:<name>`.
-fn offline_uuid(name: &str) -> u128 {
+pub(crate) fn offline_uuid(name: &str) -> u128 {
     let mut digest = md5(format!("OfflinePlayer:{name}").as_bytes());
     digest[6] = digest[6] & 0x0f | 0x30;
     digest[8] = digest[8] & 0x3f | 0x80;
@@ -581,6 +584,8 @@ impl Shots {
                 use_key: step["keys"].as_str().is_some_and(|k| k.contains('U')),
                 sneak: step["keys"].as_str().is_some_and(|k| k.contains('N')),
                 forward: step["keys"].as_str().is_some_and(|k| k.contains('W')),
+                strafe: ['S', 'A', 'D']
+                    .map(|c| step["keys"].as_str().is_some_and(|k| k.contains(c))),
                 f5: step["f5"].as_u64().unwrap_or(0) as u32,
                 tab: step["tab"].as_bool().unwrap_or(false),
                 chat: step["chat"].as_bool().unwrap_or(false),
@@ -1222,6 +1227,7 @@ impl Shots {
         frame.use_key = step.use_key;
         frame.sneak = step.sneak;
         frame.forward = step.forward;
+        frame.strafe = step.strafe;
         if tick + 1 >= self.step_end {
             if let Some(shot) = step.shot.clone() {
                 frame.shot = Some(shot);
