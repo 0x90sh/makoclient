@@ -137,6 +137,24 @@ ENTITY_BOXES["banners_heads-a"] = {
     "standing banners": (80, 90, 700, 130), "heads": (0, 190, 854, 90), "wall banners": (170, 50, 500, 80),
     "hanging signs left over": (0, 0, 854, 90)}
 
+# Hanging sign chains (36): the top of the signs, where the chains are (a ceiling row of three straight and three
+# attached signs), the wall hanging signs at the back and a bare stone baseline.
+ENTITY_BOXES["hanging_chains-a"] = {
+    "straight chains": (110, 0, 330, 70), "attached chains": (420, 0, 330, 70), "signs": (110, 60, 640, 90),
+    "wall hanging signs": (150, 140, 560, 80), "stone wall baseline": (0, 240, 100, 40)}
+
+# Player and piglin heads (37): two plain and two skinned player heads, three piglin heads seen from the left,
+# behind and the right, and the wall heads at the back.
+ENTITY_BOXES["head_skins-a"] = {
+    "plain player head": (90, 250, 110, 110), "skinned player heads": (230, 250, 250, 110),
+    "piglin heads": (460, 250, 394, 110), "wall heads": (150, 120, 560, 100), "stone wall baseline": (0, 100, 100, 40)}
+
+# Dragon heads with the jaw shut and open, a banner on each side, then the same frame 3 ticks later (38).
+for _m in "abcdefg":
+    ENTITY_BOXES[f"dragon_wave-{_m}"] = {
+        "dragon heads": (100, 230, 650, 150), "dragon wall head": (500, 120, 300, 110),
+        "left banner": (0, 60, 330, 200), "right banner": (560, 60, 294, 200), "stone wall baseline": (0, 20, 100, 30)}
+
 # Which regions each frame is about; the others are printed too but marked as context.
 FOCUS = {
     "hud_basics": ["hotbar", "hearts+armour", "food+air", "effects"],
