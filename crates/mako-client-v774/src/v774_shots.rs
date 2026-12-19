@@ -1845,9 +1845,13 @@ impl Shots {
                 name,
                 amplifier as i32,
                 duration as i32,
-                // The oracle gives every effect with its particles hidden (visible false), so
-                // the player's own swirl must not show in our frames either.
-                if effect["icon"].as_bool().unwrap_or(true) {
+                // The oracle gives its own effects with the particles hidden and records
+                // `particles` (visible) per effect; older state files have none, so hidden.
+                if effect["particles"].as_bool().unwrap_or(false) {
+                    FLAG_PARTICLES
+                } else {
+                    0
+                } | if effect["icon"].as_bool().unwrap_or(true) {
                     FLAG_ICON
                 } else {
                     0
