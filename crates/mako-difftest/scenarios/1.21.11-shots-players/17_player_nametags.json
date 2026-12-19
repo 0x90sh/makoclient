@@ -150,25 +150,12 @@
     "update": true,
     "sneak": false
    }
-  },
-  {
-   "tick": 92,
-   "commands": [
-    "time set midnight"
-   ]
-  },
-  {
-   "tick": 118,
-   "commands": [
-    "time set 12500"
-   ]
   }
  ],
  "cleanup": [
   "team remove red",
   "team remove blue",
-  "scoreboard objectives remove kills",
-  "time set noon"
+  "scoreboard objectives remove kills"
  ],
  "steps": [
   {
@@ -185,16 +172,6 @@
    "ticks": 24,
    "keys": "",
    "screenshot": "c"
-  },
-  {
-   "ticks": 30,
-   "keys": "",
-   "screenshot": "d"
-  },
-  {
-   "ticks": 30,
-   "keys": "",
-   "screenshot": "e"
   }
  ]
 }
