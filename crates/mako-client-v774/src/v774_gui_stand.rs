@@ -55,18 +55,31 @@ pub fn armour_of(item: &str) -> Option<(ArmourPiece, &'static str, String)> {
 
 /// Draws the armor stand without its base plate, with arms, wearing `worn`.
 pub fn render(stand: &Image, worn: &[Worn<'_>]) -> Image {
+    render_with(stand, worn, YAW, PITCH, BLOCK, FEET)
+}
+
+/// [`render`] with the view given: turn and tilt in degrees, the size of a block and the
+/// position of the stand's feet in GUI pixels.
+pub fn render_with(
+    stand: &Image,
+    worn: &[Worn<'_>],
+    yaw: f32,
+    pitch: f32,
+    block: f32,
+    feet: (f32, f32),
+) -> Image {
     let (width, height) = (WIDTH * DETAIL, HEIGHT * DETAIL);
     let mut canvas = Canvas {
         width: width as usize,
         height: height as usize,
         colour: vec![0; (width * height * 4) as usize],
-        depth: vec![f32::MAX; (width * height) as usize],
+        depth: vec![f32::MIN; (width * height) as usize],
     };
     let Some(model) = mob_model("minecraft:armor_stand") else {
         return canvas.into_image();
     };
     let pose = MobPose {
-        body_yaw: YAW,
+        body_yaw: yaw,
         show_arms: true,
         show_base_plate: false,
         ..MobPose::default()
@@ -75,10 +88,10 @@ pub fn render(stand: &Image, worn: &[Worn<'_>]) -> Image {
     let mut mats = [Mat4::IDENTITY; MAX_PARTS];
     model.quads_and_parts(&pose, &mut quads, &mut mats);
     // Block units to picture pixels: tilted towards the viewer, y up on the screen.
-    let tilt = Mat4::from_rotation_x(PITCH.to_radians());
+    let tilt = Mat4::from_rotation_x(pitch.to_radians());
     let detail = DETAIL as f32;
-    let place = Mat4::from_translation(Vec3::new(FEET.0 * detail, FEET.1 * detail, 0.0))
-        * Mat4::from_scale(Vec3::new(BLOCK * detail, -BLOCK * detail, BLOCK * detail))
+    let place = Mat4::from_translation(Vec3::new(feet.0 * detail, feet.1 * detail, 0.0))
+        * Mat4::from_scale(Vec3::new(block * detail, -block * detail, block * detail))
         * tilt;
     for quad in &quads {
         if quad.part == "base_plate" {
@@ -189,7 +202,8 @@ impl Canvas {
                 }
                 let z = w0 * p[0].z + w1 * p[1].z + w2 * p[2].z;
                 let at = y * self.width + x;
-                if z >= self.depth[at] {
+                // The viewer is on the +z side: a larger z is nearer.
+                if z <= self.depth[at] {
                     continue;
                 }
                 let u = (w0 * uv[0][0] + w1 * uv[1][0] + w2 * uv[2][0]) * tex_size[0];
@@ -246,5 +260,38 @@ mod tests {
         let opaque = picture.rgba.chunks(4).filter(|px| px[3] == 255).count();
         assert!(opaque > 500, "{opaque}");
         assert!(opaque < (WIDTH * HEIGHT * DETAIL * DETAIL) as usize / 2);
+    }
+
+    /// Prints bare stands for several turns (raw RGBA in base64) to fit the view offline.
+    #[test]
+    #[ignore]
+    fn dump_fit_pictures() {
+        let Ok(dir) = mako_assets::MinecraftDir::locate() else {
+            return;
+        };
+        let Ok(mut jar) = dir.version("1.21.11") else {
+            return;
+        };
+        let bytes = jar
+            .read("assets/minecraft/textures/entity/armorstand/wood.png")
+            .unwrap();
+        let wood = mako_assets::decode_png(&bytes).unwrap();
+        const TABLE: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        for yaw in [-40.0, -30.0, -20.0, 20.0, 30.0, 40.0] {
+            let picture = render_with(&wood, &[], yaw, PITCH, BLOCK, FEET);
+            let mut text = String::new();
+            for chunk in picture.rgba.chunks(3) {
+                let b = [
+                    chunk[0],
+                    *chunk.get(1).unwrap_or(&0),
+                    *chunk.get(2).unwrap_or(&0),
+                ];
+                let n = (u32::from(b[0]) << 16) | (u32::from(b[1]) << 8) | u32::from(b[2]);
+                for shift in [18, 12, 6, 0] {
+                    text.push(TABLE[((n >> shift) & 63) as usize] as char);
+                }
+            }
+            println!("PIC {yaw} {} {} {text}", picture.width, picture.height);
+        }
     }
 }
