@@ -62,6 +62,9 @@ pub struct ModelSetV774 {
     boxes: Vec<[[f32; 3]; 2]>,
     models: Vec<V774Model>,
     state_to_model: Vec<u32>,
+    /// For a state that holds water without being water (waterlogged blocks, kelp, seagrass), the
+    /// water model drawn in its cell as well.
+    state_to_water: Vec<u32>,
     textures: Vec<String>,
 }
 
@@ -78,6 +81,7 @@ impl ModelSetV774 {
             boxes: Vec::new(),
             models: Vec::new(),
             state_to_model: Vec::new(),
+            state_to_water: Vec::new(),
             textures: vec!["stone".to_string()],
         }
     }
@@ -88,6 +92,7 @@ impl ModelSetV774 {
             boxes: Vec::new(),
             models: Vec::new(),
             state_to_model: vec![NO_MODEL; registry.state_count()],
+            state_to_water: vec![NO_MODEL; registry.state_count()],
             textures: vec!["stone".to_string()],
         };
         let mut builder = Builder {
@@ -131,8 +136,34 @@ impl ModelSetV774 {
             if let Some(idx) = model_idx {
                 set.state_to_model[state_id as usize] = idx;
             }
+            // Waterlogged blocks and the plants that always grow in water hold a water source.
+            let holds_water = entry.render_class != BlockRenderClass::Liquid
+                && (matches!(
+                    entry.short_name.as_str(),
+                    "kelp" | "kelp_plant" | "seagrass" | "tall_seagrass"
+                ) || info
+                    .properties
+                    .iter()
+                    .any(|(k, v)| k.as_ref() == "waterlogged" && v.as_ref() == "true"));
+            if holds_water && let Some(water) = builder.liquid(&mut set, "water", "0") {
+                set.state_to_water[state_id as usize] = water;
+            }
         }
         set
+    }
+
+    /// The water model drawn inside a waterlogged block or a water plant, if the state holds water.
+    pub fn water_model(&self, state: BlockState) -> Option<&V774Model> {
+        let slot = *self.state_to_water.get(state as usize)?;
+        self.models.get(slot as usize)
+    }
+
+    /// Whether the cell is full of water: a water block or a state that holds water.
+    pub fn holds_water(&self, state: BlockState) -> bool {
+        self.water_model(state).is_some()
+            || self
+                .model(state)
+                .is_some_and(|m| m.is_liquid && m.is_translucent)
     }
 
     pub fn model(&self, state: BlockState) -> Option<&V774Model> {
