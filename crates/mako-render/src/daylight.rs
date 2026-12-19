@@ -116,6 +116,18 @@ pub fn skylight_subtracted(angle: f32, weather: WeatherView) -> u8 {
     ((1.0 - day) * SKYLIGHT_SUBTRACT_MAX) as u8
 }
 
+/// How rain and thunder scale the sky light of the 1.21.11 lightmap: `(blue, red and green)`, 1.0 each
+/// when dry. Fitted to the real client's lit white concrete at sky level 15 over the rain ramp
+/// (0.25, 0.5, 1.0) and the thunder ramp (0.3, 1.0): red and green fall faster than blue, so
+/// storms look blue grey. `thunder` is the combined level (thunder times rain).
+pub fn rain_light(rain: f32, thunder: f32) -> (f32, f32) {
+    let (r, t) = (rain.clamp(0.0, 1.0), thunder.clamp(0.0, 1.0));
+    (
+        (1.0 - 0.1575 * r.powf(1.8) - 0.18 * t.powf(1.1)).max(0.2),
+        (1.0 - 0.33 * r.powf(1.2) - 0.2125 * t.powf(1.3)).max(0.1),
+    )
+}
+
 pub fn light_brightness(level: u8, ambient: f32) -> f32 {
     let dark = 1.0 - f32::from(level.min(15)) / 15.0;
     (1.0 - dark) / (dark * 3.0 + 1.0) * (1.0 - ambient) + ambient
@@ -1167,6 +1179,8 @@ pub struct Lighting {
     pub flicker: f32,
     pub end: bool,
     pub night_vision: f32,
+    /// The scale of the red and green sky light; 0.0 is the 1.8.9 formula from `sun`.
+    pub sky_rg: f32,
 }
 
 const END_LIGHT: [f32; 3] = [0.22, 0.28, 0.25];
@@ -1244,6 +1258,7 @@ impl Lighting {
         flicker: 0.0,
         end: false,
         night_vision: 0.0,
+        sky_rg: 0.0,
     };
 
     fn level(&self, level: f32) -> f32 {
@@ -1263,7 +1278,11 @@ impl Lighting {
     pub fn light(&self, sky: u8, block: u8) -> [f32; 3] {
         let s = self.level(f32::from(sky)) * (self.sun * 0.95 + 0.05);
         let b = self.level(f32::from(block)) * (self.flicker * 0.1 + 1.5);
-        let s_rg = s * (self.sun * 0.65 + 0.35);
+        let s_rg = s * if self.sky_rg > 0.0 {
+            self.sky_rg
+        } else {
+            self.sun * 0.65 + 0.35
+        };
         let warm = [
             b,
             b * ((b * 0.6 + 0.4) * 0.6 + 0.4),

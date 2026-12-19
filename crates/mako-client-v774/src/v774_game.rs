@@ -3156,7 +3156,8 @@ impl Game {
         eye: [f32; 3],
         dt: f32,
     ) {
-        let mut view = weather.state().view();
+        // Thunder is only felt where it rains: the game's thunder level is thunder times rain.
+        let mut view = weather.state().view_combined();
         let follows = Weather::sky_follows(world, eye);
         if !follows {
             view = WeatherView::default();

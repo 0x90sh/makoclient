@@ -298,6 +298,8 @@ pub struct WorldRenderer {
     eye_in_solid: bool,
     render_distance: Option<u32>,
     sun_brightness: f32,
+    /// The red and green sky light scale of the 1.21.11 lightmap (0.0: the 1.8.9 formula).
+    sky_rg: f32,
     gamma: f32,
     ambient_light: f32,
     torch_flicker: f32,
@@ -781,6 +783,7 @@ impl WorldRenderer {
             eye_in_solid: false,
             render_distance: None,
             sun_brightness: 1.0,
+            sky_rg: 0.0,
             gamma: 0.0,
             ambient_light: 0.0,
             torch_flicker: 0.0,
@@ -831,7 +834,7 @@ impl WorldRenderer {
             f32::from(u8::from(self.end_light)),
             self.brightening(),
             self.torch_flicker,
-            0.0,
+            self.sky_rg,
         ]
     }
 
@@ -1011,6 +1014,10 @@ impl WorldRenderer {
         self.sun_brightness = brightness.clamp(0.0, 1.0);
     }
 
+    pub fn set_sky_rg(&mut self, scale: f32) {
+        self.sky_rg = scale.clamp(0.0, 2.0);
+    }
+
     pub fn lighting(&self) -> crate::daylight::Lighting {
         crate::daylight::Lighting {
             sun: self.sun_brightness,
@@ -1019,6 +1026,7 @@ impl WorldRenderer {
             flicker: self.torch_flicker,
             end: self.end_light,
             night_vision: self.brightening(),
+            sky_rg: self.sky_rg,
         }
     }
 
