@@ -1786,7 +1786,11 @@ impl Shots {
                     .iter()
                     .position(|m| *m == word(1))
                     .context("game mode")? as i32;
-                let uuid = self.fakes.iter().find(|f| f.name == word(2)).map(|f| f.uuid);
+                let uuid = self
+                    .fakes
+                    .iter()
+                    .find(|f| f.name == word(2))
+                    .map(|f| f.uuid);
                 out.push(PlayEvent::PlayerInfoUpdate(entity_cb::PlayerInfoUpdate {
                     actions: entity_cb::ACTION_UPDATE_GAME_MODE,
                     entries: vec![entity_cb::PlayerInfoEntry {
@@ -1798,7 +1802,9 @@ impl Shots {
             }
             ("tp", target) if self.fakes.iter().any(|f| fake_selected(f, target)) => {
                 let number = |i: usize| -> Result<f64> {
-                    word(i).parse().with_context(|| format!("tp needs a number at {i}"))
+                    word(i)
+                        .parse()
+                        .with_context(|| format!("tp needs a number at {i}"))
                 };
                 let position = [number(2)?, number(3)? + f64::from(Y_SHIFT), number(4)?];
                 let (yaw, pitch) = (
@@ -2363,7 +2369,9 @@ impl Shots {
             let players: Vec<u128> = self.fakes.iter().map(|f| f.uuid).collect();
             let entities: Vec<i32> = self.fakes.iter().filter_map(|f| f.entity).collect();
             self.fakes.clear();
-            out.push(PlayEvent::PlayerInfoRemove(entity_cb::PlayerInfoRemove { players }));
+            out.push(PlayEvent::PlayerInfoRemove(entity_cb::PlayerInfoRemove {
+                players,
+            }));
             if !entities.is_empty() {
                 out.push(PlayEvent::RemoveEntities(entity_cb::RemoveEntities {
                     entity_ids: entities,
@@ -2448,7 +2456,11 @@ impl Shots {
                     uuid: offline_uuid(&name),
                     name,
                     entity: None,
-                    tags: json["tag"].as_str().map(str::to_string).into_iter().collect(),
+                    tags: json["tag"]
+                        .as_str()
+                        .map(str::to_string)
+                        .into_iter()
+                        .collect(),
                     skin,
                     slim,
                     hat: flag("hat") == Some(true),

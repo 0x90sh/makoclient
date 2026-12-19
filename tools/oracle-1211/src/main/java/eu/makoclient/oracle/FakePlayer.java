@@ -247,9 +247,20 @@ final class FakePlayer {
 		Object changed = canonical.newInstance(values);
 		@SuppressWarnings({"unchecked", "rawtypes"})
 		Object actions = java.util.EnumSet.of((Enum) Enum.valueOf((Class) actionClass, action));
-		java.lang.reflect.Constructor<?> build = packetClass.getDeclaredConstructor(java.util.EnumSet.class, java.util.List.class);
+		java.lang.reflect.Constructor<?> build = null;
+		StringBuilder known = new StringBuilder();
+		for (java.lang.reflect.Constructor<?> c : packetClass.getDeclaredConstructors()) {
+			known.append(java.util.Arrays.toString(c.getParameterTypes())).append(' ');
+			if (c.getParameterCount() == 2 && c.getParameterTypes()[0] == java.util.EnumSet.class
+					&& c.getParameterTypes()[1].isAssignableFrom(java.util.ArrayList.class)) {
+				build = c;
+			}
+		}
+		if (build == null) {
+			throw new NoSuchMethodException("player info packet constructors: " + known);
+		}
 		build.setAccessible(true);
-		Object packet = build.newInstance(actions, java.util.List.of(changed));
+		Object packet = build.newInstance(actions, new java.util.ArrayList<>(java.util.List.of(changed)));
 		server.getPlayerList().broadcastAll((net.minecraft.network.protocol.Packet<?>) packet);
 	}
 
