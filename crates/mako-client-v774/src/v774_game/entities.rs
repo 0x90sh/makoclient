@@ -85,6 +85,9 @@ fn villager_data(entity: &mako_world_v774::Entity) -> (i32, i32, i32) {
 /// cycle, read off the real client's frames in `warden_pulse`) and layer 0 peaks at this age.
 const SPOT_RATE: f32 = 0.1;
 const SPOT_PEAK_AGE: f32 = 44.5;
+const SPOT_FLOOR: f32 = 0.01;
+const SPOT_SWING: f32 = 0.05;
+const SPOT_IDLE: f32 = 0.02;
 /// The heart flashes at this age and every `HEART_PERIOD` ticks after, fading out linearly over
 /// `HEART_FADE` ticks (measured on the real client).
 const HEART_BEAT_AGE: f32 = 4.15;
@@ -104,12 +107,14 @@ fn glow_alpha(kind: GlowKind, age: f32) -> f32 {
             if force != 255 {
                 return if force == which { 1.0 } else { 0.0 };
             }
-            let phase = if which == 0 {
-                0.0
+            // Measured on 40 real frames (`warden_long`, spots layers pinned in ours): only the
+            // second layer's dots pulse, peaking at age 44.5 + 63n at 6 % of full strength over
+            // a 1 % floor; the first stays at its 2 % floor.
+            if which == 1 {
+                SPOT_FLOOR + SPOT_SWING * (((age - SPOT_PEAK_AGE) * SPOT_RATE).cos() * 0.5 + 0.5)
             } else {
-                std::f32::consts::PI
-            };
-            ((age - SPOT_PEAK_AGE) * SPOT_RATE + phase).cos() * 0.5 + 0.5
+                SPOT_IDLE
+            }
         }
         GlowKind::Heart => {
             let since = (age - HEART_BEAT_AGE).rem_euclid(HEART_PERIOD);
@@ -2396,12 +2401,10 @@ mod tests {
         assert!((glow_alpha(GlowKind::Heart, beat + 5.0) - 0.5).abs() < 1e-5);
         assert_eq!(glow_alpha(GlowKind::Heart, beat + 20.0), 0.0);
         assert!((glow_alpha(GlowKind::Heart, beat + 40.0) - 1.0).abs() < 1e-4);
-        let a = glow_alpha(GlowKind::Spots(0), 12.0);
-        let b = glow_alpha(GlowKind::Spots(1), 12.0);
-        assert!(
-            (a + b - 1.0).abs() < 1e-5,
-            "the two spot layers swap places"
-        );
+        let peak = glow_alpha(GlowKind::Spots(1), 44.5);
+        let trough = glow_alpha(GlowKind::Spots(1), 44.5 + 31.4159);
+        assert!((peak - 0.06).abs() < 1e-4 && (trough - 0.01).abs() < 1e-3);
+        assert_eq!(glow_alpha(GlowKind::Spots(0), 12.0), 0.02);
     }
 
     #[test]
