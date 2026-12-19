@@ -13,20 +13,25 @@
  "hotbar": [
   {
    "slot": 0,
-   "item": "minecraft:splash_potion",
+   "item": "minecraft:snowball",
    "count": 4
   },
   {
    "slot": 1,
-   "item": "minecraft:bow"
+   "item": "minecraft:splash_potion",
+   "count": 4
   },
   {
    "slot": 2,
+   "item": "minecraft:bow"
+  },
+  {
+   "slot": 3,
    "item": "minecraft:arrow",
    "count": 64
   },
   {
-   "slot": 3,
+   "slot": 4,
    "item": "minecraft:trident",
    "ench": [
     {
@@ -81,17 +86,17 @@
   {
    "ticks": 10,
    "keys": "",
-   "pitch": 20
+   "pitch": 8
   },
   {
    "ticks": 1,
    "keys": "V",
-   "pitch": 20
+   "pitch": 8
   },
   {
-   "ticks": 40,
+   "ticks": 30,
    "keys": "",
-   "pitch": 20
+   "pitch": 8
   },
   {
    "ticks": 2,
@@ -100,20 +105,36 @@
    "slot": 1
   },
   {
-   "ticks": 25,
-   "keys": "U",
+   "ticks": 1,
+   "keys": "V",
    "pitch": 15
   },
   {
-   "ticks": 60,
+   "ticks": 30,
    "keys": "",
    "pitch": 15
   },
   {
    "ticks": 2,
    "keys": "",
+   "pitch": 12,
+   "slot": 2
+  },
+  {
+   "ticks": 25,
+   "keys": "U",
+   "pitch": 12
+  },
+  {
+   "ticks": 50,
+   "keys": "",
+   "pitch": 12
+  },
+  {
+   "ticks": 2,
+   "keys": "",
    "pitch": 25,
-   "slot": 3
+   "slot": 4
   },
   {
    "ticks": 15,

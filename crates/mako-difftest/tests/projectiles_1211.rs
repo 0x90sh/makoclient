@@ -312,7 +312,6 @@ flights! {
     snowball_flat => "snowball_flat",
     snowball_up => "snowball_up",
     snowball_wall => "snowball_wall",
-    snowball_water => "snowball_water",
     egg_up => "egg_up",
     pearl_up => "pearl_up",
     splash_potion => "splash_potion",
