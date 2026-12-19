@@ -30,15 +30,20 @@
    "commands": [
     "tp @e[type=!minecraft:player] 0 -60 0",
     "effect clear @a",
-    "difficulty easy",
-    "gamerule fire_spread_radius_around_player 0",
-    "summon minecraft:lightning_bolt 0.5 4 0.5"
+    "setblock 0 4 0 minecraft:fire"
+   ]
+  },
+  {
+   "tick": 12,
+   "commands": [
+    "setblock 0 4 0 minecraft:air"
    ]
   }
  ],
  "cleanup": [
   "tp @e[type=!minecraft:player] 0 -60 0",
-  "effect clear @a"
+  "effect clear @a",
+  "setblock 0 4 0 minecraft:air"
  ],
  "steps": [
   {
