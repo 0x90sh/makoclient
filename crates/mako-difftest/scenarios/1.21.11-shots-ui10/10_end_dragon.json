@@ -29,7 +29,7 @@
   {
    "tick": 5,
    "commands": [
-    "execute in minecraft:the_end run tp @s 0 75 0 0 0"
+    "execute in minecraft:the_end run tp @s 100 50 0 90 0"
    ]
   }
  ],
