@@ -2804,6 +2804,11 @@ public final class Oracle {
 			return;
 		}
 		Screen current = mc.screen;
+		log("ui action on " + (current == null ? "no screen" : current.getClass().getName()));
+		if (current == null && (action.text != null || action.key != null || action.mouse != null)) {
+			log("ui action skipped: no screen is open");
+			return;
+		}
 		if (action.text != null && current != null) {
 			log("ui text " + action.text.length() + " chars on " + current.getClass().getName());
 			try {
@@ -2860,6 +2865,7 @@ public final class Oracle {
 			switch (action.mouse) {
 				case "press" -> current.mouseClicked(event, false);
 				case "release" -> current.mouseReleased(event);
+				case "move" -> moveCursor(mc, x, y);
 				default -> throw new IllegalStateException("unknown mouse action " + action.mouse);
 			}
 			return;
