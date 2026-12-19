@@ -3108,6 +3108,7 @@ impl Game {
         };
         let button_sprites = self.button_sprites();
         self.send_book_packets();
+        let own_default_uuid = self.dev_own_uuid();
         if let Some(gfx) = &mut self.gfx {
             // The sky's void darkening counts from the world floor (y 0 in
             // 1.8.9, the dimension's minimum here).
@@ -3192,7 +3193,7 @@ impl Game {
                     .session
                     .as_ref()
                     .and_then(|session| parse_uuid(&session.uuid))
-                    .unwrap_or(self.dev_own_uuid());
+                    .unwrap_or(own_default_uuid);
                 let [x, y, z] = self.local.eye().to_array().map(|v| v.floor() as i32);
                 let brightness = self.world.sky_light(x, y, z).map_or(1.0, |sky| {
                     f32::from(sky.max(self.world.block_light(x, y, z).unwrap_or(0))) / 15.0
@@ -3304,7 +3305,7 @@ impl Game {
                 .session
                 .as_ref()
                 .and_then(|session| parse_uuid(&session.uuid))
-                .unwrap_or(self.dev_own_uuid());
+                .unwrap_or(own_default_uuid);
             let boat_yaw = self
                 .local
                 .controlled_vehicle()
