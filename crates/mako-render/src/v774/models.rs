@@ -95,6 +95,7 @@ impl ModelSetV774 {
             baked: HashMap::new(),
             tile_map: HashMap::from([("stone".to_string(), 0u16)]),
             entity_models: HashMap::new(),
+            clear_pixels: HashMap::new(),
         };
 
         for state_id in 0..registry.state_count() as u32 {
@@ -208,9 +209,29 @@ struct Builder {
     baked: HashMap<BakeKey, Option<u32>>,
     tile_map: HashMap<String, u16>,
     entity_models: HashMap<String, u32>,
+    /// Whether a block texture (animation strips included) has fully clear pixels.
+    clear_pixels: HashMap<String, bool>,
 }
 
 impl Builder {
+    /// Whether the block texture `name` has a fully transparent pixel, so a solid class block
+    /// that uses it (a campfire's flames, a sculk sensor's tendrils, a candle) needs alpha
+    /// testing or the clear pixels draw black.
+    fn has_clear_pixels(
+        &mut self,
+        read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
+        name: &str,
+    ) -> bool {
+        if let Some(&known) = self.clear_pixels.get(name) {
+            return known;
+        }
+        let clear = read(&format!("assets/minecraft/textures/block/{name}.png"))
+            .and_then(|bytes| mako_assets::decode_png(&bytes).ok())
+            .is_some_and(|image| image.rgba.chunks_exact(4).any(|px| px[3] == 0));
+        self.clear_pixels.insert(name.to_string(), clear);
+        clear
+    }
+
     /// A chest or bed, built in code because the game draws it as a block
     /// entity.
     fn entity_model(
@@ -457,8 +478,16 @@ impl Builder {
                 .quads
                 .iter()
                 .any(|quad| quad.texture.ends_with("_overlay"));
+            let clear = matches!(render_class, BlockRenderClass::Opaque)
+                && !overlay
+                && baked_model
+                    .quads
+                    .iter()
+                    .any(|quad| self.has_clear_pixels(read, &quad.texture));
             let pass = match render_class {
-                BlockRenderClass::Opaque | BlockRenderClass::Air if overlay => PASS_CUTOUT as u8,
+                BlockRenderClass::Opaque | BlockRenderClass::Air if overlay || clear => {
+                    PASS_CUTOUT as u8
+                }
                 BlockRenderClass::Opaque | BlockRenderClass::Air => PASS_OPAQUE as u8,
                 BlockRenderClass::Cutout => PASS_CUTOUT as u8,
                 BlockRenderClass::Translucent | BlockRenderClass::Liquid => PASS_TRANSLUCENT as u8,
