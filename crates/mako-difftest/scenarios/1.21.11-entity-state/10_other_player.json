@@ -1,0 +1,103 @@
+{
+ "name": "other_player",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "entity_state": true,
+ "blocks": [
+  {
+   "from": [
+    -12,
+    3,
+    -6
+   ],
+   "to": [
+    12,
+    3,
+    24
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "time set midnight"
+   ],
+   "server_fake_player": {
+    "name": "Bot",
+    "tag": "b"
+   }
+  },
+  {
+   "tick": 4,
+   "commands": [
+    "tp Bot 3 4 5 180 0",
+    "item replace entity Bot weapon.mainhand with minecraft:iron_sword",
+    "item replace entity Bot armor.head with minecraft:iron_helmet"
+   ]
+  },
+  {
+   "tick": 12,
+   "server_swing": {
+    "tag": "b",
+    "hand": "main"
+   }
+  },
+  {
+   "tick": 24,
+   "server_swing": {
+    "tag": "b",
+    "hand": "off"
+   }
+  },
+  {
+   "tick": 34,
+   "server_swing": {
+    "tag": "b",
+    "hand": "main"
+   }
+  },
+  {
+   "tick": 36,
+   "server_swing": {
+    "tag": "b",
+    "hand": "main"
+   }
+  },
+  {
+   "tick": 50,
+   "commands": [
+    "damage Bot 2 minecraft:generic"
+   ]
+  },
+  {
+   "tick": 62,
+   "commands": [
+    "effect give Bot minecraft:glowing 100 0 true"
+   ]
+  },
+  {
+   "tick": 72,
+   "server_fake_player": {
+    "name": "Bot",
+    "remove": true
+   }
+  }
+ ],
+ "cleanup": [
+  "tp @e[type=!minecraft:player] 0 -60 0",
+  "time set noon"
+ ],
+ "steps": [
+  {
+   "ticks": 90,
+   "keys": ""
+  }
+ ]
+}

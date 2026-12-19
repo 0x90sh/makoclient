@@ -250,6 +250,7 @@ public final class Oracle {
 				}
 				Capture.tick(tick);
 				runEvents(mc);
+				FakePlayer.tick(mc.getSingleplayerServer());
 				applyInput(mc, scenario.inputAt(tick));
 				capturing = true;
 				break;
@@ -862,13 +863,29 @@ public final class Oracle {
 			if (!event.commands.isEmpty()) {
 				runCommands(mc, event.commands);
 			}
+			if (event.serverFakePlayer != null) {
+				Scenario.FakePlayerSpec fake = event.serverFakePlayer;
+				server.execute(() -> {
+					try {
+						if (fake.remove) {
+							FakePlayer.remove(server, fake.name);
+						} else {
+							FakePlayer.spawn(server, fake.name, fake.tag);
+						}
+					} catch (Exception e) {
+						e.printStackTrace();
+						log("FAILED fake player " + e);
+					}
+				});
+			}
 			if (event.serverSwing != null) {
 				Scenario.Swing spec = event.serverSwing;
 				server.execute(() -> {
 					net.minecraft.world.InteractionHand hand = "off".equals(spec.hand)
 							? net.minecraft.world.InteractionHand.OFF_HAND : net.minecraft.world.InteractionHand.MAIN_HAND;
 					for (Entity entity : entities(server.overworld())) {
-						if (entity instanceof LivingEntity living && !(entity instanceof net.minecraft.world.entity.player.Player)
+						if (entity instanceof LivingEntity living
+								&& (!(entity instanceof net.minecraft.world.entity.player.Player) || spec.tag != null)
 								&& (spec.tag == null || entity.getTags().contains(spec.tag))) {
 							living.swing(hand, true);
 						}
@@ -1960,6 +1977,7 @@ public final class Oracle {
 					other -> other != p)) {
 				Map<String, Object> m = new LinkedHashMap<>();
 				m.put("id", e.getId());
+				m.put("type", BuiltInRegistries.ENTITY_TYPE.getKey(e.getType()).toString());
 				m.put("x", bits(e.getX()));
 				m.put("y", bits(e.getY()));
 				m.put("z", bits(e.getZ()));
