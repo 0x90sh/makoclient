@@ -1725,6 +1725,11 @@ public final class Oracle {
 			} catch (ReflectiveOperationException e) {
 				throw new IllegalStateException(t.name + " cannot be tamed (setTame)", e);
 			}
+			try {
+				findMethod(entity.getClass(), "setOwner", LivingEntity.class).invoke(entity, Minecraft.getInstance().player);
+			} catch (ReflectiveOperationException e) {
+				System.out.println("[mako-oracle] owned " + t.name + ": no setOwner(LivingEntity): " + e);
+			}
 			if (entity instanceof LivingEntity living) {
 				living.refreshDimensions();
 			}
