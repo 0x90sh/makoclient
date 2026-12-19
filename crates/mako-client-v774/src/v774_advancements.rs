@@ -24,7 +24,7 @@ use mako_render::{Ui, Weight, rgb, rgba};
 use winit::event::MouseButton;
 use winit::keyboard::KeyCode;
 
-use crate::v774_chat::{FlatSpan, draw_tooltip, draw_tooltip_title, flatten, wrap_spans};
+use crate::v774_chat::{FlatSpan, draw_tooltip_title, flatten, wrap_spans};
 use crate::v774_containers::{Background, ContainerTextures, Sprite, draw_item};
 use crate::v774_hud::SlotIcon;
 use crate::v774_options::{draw_button, draw_title, shadowed};

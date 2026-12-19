@@ -525,6 +525,16 @@ fn atlas_origins() -> (
             y += shelf + 1;
             shelf = 0;
         }
+        // Keep out of the rectangle the player faces are pasted into.
+        let (fx, fy, fw, fh) = mako_client_base::heads::FACES_AREA;
+        while x < fx + fw && x + w > fx && y < fy + fh && y + h > fy {
+            x = fx + fw + 1;
+            if x + w > ATLAS_WIDTH {
+                x = 0;
+                y += shelf + 1;
+                shelf = 0;
+            }
+        }
         if y + h > SPRITE_BOTTOM {
             continue;
         }
@@ -3260,6 +3270,14 @@ mod tests {
                     a.0 + a.2 <= b.0 || b.0 + b.2 <= a.0 || a.1 + a.3 <= b.1 || b.1 + b.3 <= a.1;
                 assert!(apart, "{a:?} overlaps {b:?}");
             }
+        }
+        let (fx, fy, fw, fh) = mako_client_base::heads::FACES_AREA;
+        for &(x, y, w, h) in &rects {
+            assert!(
+                x + w <= fx || fx + fw <= x || y + h <= fy || fy + fh <= y,
+                "{:?} sits on the player faces",
+                (x, y, w, h)
+            );
         }
         // A background drawn at its panel size must lie inside what was uploaded.
         let used: usize = rects.iter().map(|r| (r.2 * r.3) as usize).sum();
