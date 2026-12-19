@@ -3011,6 +3011,12 @@ impl Game {
     fn frame(&mut self, event_loop: &ActiveEventLoop) {
         let now = Instant::now();
         let dt = (now - self.last_frame).as_secs_f32().min(0.1);
+        #[cfg(feature = "dev")]
+        let dt = self
+            .shots
+            .as_ref()
+            .and_then(crate::v774_shots::Shots::fixed_dt)
+            .unwrap_or(dt);
         self.last_frame = now;
         if let Some(hook) = ACTIVITY_HOOK.get() {
             hook(if self.worlds.is_some() {

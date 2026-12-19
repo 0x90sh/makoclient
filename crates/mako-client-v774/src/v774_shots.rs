@@ -408,6 +408,10 @@ pub struct Shots {
     step: usize,
     step_end: u32,
     waiting_for_shot: bool,
+    /// `"fixed_ticks": true`: after the start one frame is one 50 ms tick, whatever the frame
+    /// took, and nothing ticks while a shot is saved, so item ages repeat from run to run.
+    fixed_ticks: bool,
+    frame_ticks: u32,
     health: f32,
     bars: HashMap<String, BossBar>,
     objectives: HashMap<String, (String, i32)>,
@@ -1008,6 +1012,8 @@ impl Shots {
             step: 0,
             step_end: 0,
             waiting_for_shot: false,
+            fixed_ticks: json["fixed_ticks"].as_bool().unwrap_or(false),
+            frame_ticks: 0,
             health: 20.0,
             bars: HashMap::new(),
             objectives: HashMap::new(),
@@ -1061,6 +1067,12 @@ impl Shots {
     pub fn joined(&mut self, name: &str) {
         self.joined_at.get_or_insert_with(Instant::now);
         self.player_name = name.to_string();
+    }
+
+    /// The frame time the game runs on: 50 ms a frame once the steps began (none while a shot is
+    /// saved) in a `fixed_ticks` scenario, the real one otherwise.
+    pub fn fixed_dt(&self) -> Option<f32> {
+        (self.fixed_ticks && self.started).then(|| if self.waiting_for_shot { 0.0 } else { 0.05 })
     }
 
     /// The frame was saved (or could not be): the next step may start.
@@ -1149,8 +1161,12 @@ impl Shots {
             self.setup_events(entity_id, (items, ctx.blocks), &mut frame.events);
             self.begin_pending = true;
         }
-        let tick =
-            (now - self.started_at.unwrap_or(now)).as_millis() as u32 / TICK.as_millis() as u32;
+        let tick = if self.fixed_ticks {
+            self.frame_ticks += 1;
+            self.frame_ticks - 1
+        } else {
+            (now - self.started_at.unwrap_or(now)).as_millis() as u32 / TICK.as_millis() as u32
+        };
         while self.next_event < self.events.len() && self.events[self.next_event].tick <= tick {
             let commands = self.events[self.next_event].commands.clone();
             for (at, state) in self.events[self.next_event].blocks.clone() {

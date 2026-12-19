@@ -209,5 +209,6 @@
    "keys": "",
    "screenshot": "t31"
   }
- ]
+ ],
+ "fixed_ticks": true
 }
