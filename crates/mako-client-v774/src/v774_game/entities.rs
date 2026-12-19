@@ -80,8 +80,29 @@ pub fn mob_overlay_slot(index: usize) -> Option<u16> {
     None
 }
 
+fn eyes_count() -> u16 {
+    MOB_MODELS
+        .iter()
+        .filter(|m| m.eyes_texture.is_some())
+        .count() as u16
+}
+
+/// The texture cell of the glowing eyes of model `index`, after the overlay cells.
+pub fn mob_eyes_slot(index: usize) -> Option<u16> {
+    let mut next = model_count() + overlay_count();
+    for (i, model) in MOB_MODELS.iter().enumerate() {
+        if model.eyes_texture.is_some() {
+            if i == index {
+                return Some(next);
+            }
+            next += 1;
+        }
+    }
+    None
+}
+
 pub fn alex_slot() -> u16 {
-    model_count() + overlay_count()
+    model_count() + overlay_count() + eyes_count()
 }
 
 const VILLAGER_TYPES: [&str; 7] = [
@@ -162,6 +183,9 @@ pub fn texture_plan() -> Vec<(u16, &'static str, [u32; 2])> {
     for (i, model) in MOB_MODELS.iter().enumerate() {
         plan.push((mob_base_slot(i), model.texture, model.tex_size));
         if let (Some(slot), Some(path)) = (mob_overlay_slot(i), model.overlay_texture) {
+            plan.push((slot, path, model.tex_size));
+        }
+        if let (Some(slot), Some(path)) = (mob_eyes_slot(i), model.eyes_texture) {
             plan.push((slot, path, model.tex_size));
         }
     }
@@ -1095,6 +1119,9 @@ impl EntitiesV774Client {
             if let Some(overlay) = mob_overlay_slot(index) {
                 mesh.push(&self.quads, true, overlay, tex_size, brightness, pose.hurt);
             }
+            if let Some(eyes) = mob_eyes_slot(index) {
+                mesh.push_emissive(&self.quads, eyes, tex_size);
+            }
             if model.name == "minecraft:villager" {
                 let (kind, profession, level) = match entity.metadata.get(&18) {
                     Some(EntityDataValue::VillagerData {
@@ -1251,6 +1278,7 @@ mod tests {
         assert_eq!(slots.len(), plan.len(), "slots must be unique");
         let count = model_count()
             + overlay_count()
+            + eyes_count()
             + 1
             + VILLAGER_TYPES.len() as u16
             + VILLAGER_PROFESSIONS.len() as u16
