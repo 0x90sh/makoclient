@@ -168,7 +168,10 @@ fn period(trace: &Value, nth_respawn: Option<usize>) -> Result<Period> {
             break;
         }
     }
-    assert!(loaded && status, "the stream never reached the status packet");
+    assert!(
+        loaded && status,
+        "the stream never reached the status packet"
+    );
     Ok(Period {
         sent,
         positions,
@@ -190,7 +193,9 @@ fn replay(period: &Period) -> Result<Vec<(String, Vec<u8>)>> {
     for (name, _) in &period.sent {
         match name.as_str() {
             "accept_teleportation" => {
-                let sync = positions.next().ok_or("more confirmations than positions")?;
+                let sync = positions
+                    .next()
+                    .ok_or("more confirmations than positions")?;
                 ground.top = sync.position[1].floor() as i32;
                 local.apply_position(sync, &mut ours);
             }
@@ -214,7 +219,11 @@ fn check(label: &str, period: &Period) -> Result {
     };
     assert_eq!(
         ours.iter().map(|(n, _)| n.as_str()).collect::<Vec<_>>(),
-        period.sent.iter().map(|(n, _)| n.as_str()).collect::<Vec<_>>(),
+        period
+            .sent
+            .iter()
+            .map(|(n, _)| n.as_str())
+            .collect::<Vec<_>>(),
         "{label}: packet order\n ours: {}\n real: {}",
         show(&ours),
         show(&period.sent)
@@ -222,18 +231,21 @@ fn check(label: &str, period: &Period) -> Result {
     for (i, (ours, real)) in ours.iter().zip(&period.sent).enumerate() {
         assert_eq!(ours.1, real.1, "{label}: packet {i} ({}) body", real.0);
     }
-    // While the screen is up the only packet per tick is Client Tick End.
+    // While the screen is up the only packets are the teleport answers and Client Tick End.
     let closed = period
         .sent
         .iter()
         .position(|(n, _)| n == "player_loaded")
         .ok_or("no player_loaded")?;
-    assert!(
-        period.sent[2..closed]
-            .iter()
-            .all(|(n, _)| n == "client_tick_end"),
-        "{label}: something besides Client Tick End while loading"
-    );
+    let mut answering = false;
+    for (n, _) in &period.sent[..closed] {
+        match n.as_str() {
+            "accept_teleportation" => answering = true,
+            "move_player_pos_rot" if answering => answering = false,
+            "client_tick_end" if !answering => {}
+            other => panic!("{label}: {other} while loading"),
+        }
+    }
     Ok(())
 }
 
@@ -262,9 +274,9 @@ fn death_respawn_loading_sends_the_real_packets() -> Result {
     check("death", &period)
 }
 
-/// The Client Tick End a loading tick sends is the same empty packet as in play.
+/// Before the server has placed the player nothing goes out, loading or not.
 #[test]
-fn a_loading_tick_is_one_client_tick_end() -> Result {
+fn an_unpositioned_loading_player_sends_nothing() -> Result {
     let mut local = LocalPlayer::new();
     local.join(1, 0, false);
     local.begin_loading();
