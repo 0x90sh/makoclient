@@ -174,6 +174,7 @@ pub struct Effects {
     system: ParticleSystem,
     world: World,
     emitters: Vec<Emitter>,
+    requests: Vec<mako_particles::SpawnRequest>,
 }
 
 fn frames(pos: [f64; 3], first: usize, count: i32, max_age: i32) -> Particle {
@@ -202,6 +203,7 @@ impl Effects {
             },
             world: World::new(),
             emitters: Vec::new(),
+            requests: Vec::with_capacity(64),
         }
     }
 
@@ -646,6 +648,12 @@ impl Effects {
     pub fn tick(&mut self, light: impl Fn(i32, i32, i32) -> [u8; 2]) {
         self.tick_emitters();
         self.system.tick_with_light(&self.world, light);
+        self.system.take_requests(&mut self.requests);
+        while let Some(request) = self.requests.pop() {
+            if request.kind == mako_particles::LAVA_SMOKE && self.system.allowed() {
+                self.spawn(Kind::Plain(SMOKE), request.pos, request.vel, None);
+            }
+        }
     }
 
     /// Adds the particles to the batch. It clears the batch first, so call it

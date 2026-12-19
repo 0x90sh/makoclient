@@ -144,6 +144,8 @@ def reduce_grid(trace, scenario, out):
             "command": command,
             "class": main,
             "count": len(mine),
+            # The other classes the command's particles gave birth to (lava leaves smoke).
+            "children": {c: n for c, n in classes.items() if c != main and n >= 20},
             "born": [born(e["full"]) for e in mine],
             "tracks": tracks,
         }
@@ -188,8 +190,29 @@ def births(trace):
     return len(ticks), seen
 
 
+def lava_smoke(path):
+    """Smoke particles born exactly at a lava spark's place in the same tick."""
+    ticks = load(path)
+    lava = set()
+    for t in ticks:
+        for p in t.get("particles", []):
+            if p["class"].endswith("LavaParticle"):
+                lava.add((t["tick"], r(p["x"], 5), r(p["y"], 5), r(p["z"], 5)))
+    seen = set()
+    count = 0
+    for t in ticks:
+        for p in t.get("particles", []):
+            if p["class"].endswith("SmokeParticle") and p["uid"] not in seen:
+                seen.add(p["uid"])
+                if (t["tick"], r(p["x"], 5), r(p["y"], 5), r(p["z"], 5)) in lava:
+                    count += 1
+    return {"smoke_born": count, "ticks": len(ticks)}
+
+
 def reduce_events(src, out):
     """The totem burst, the effect swirl on a player and the splash potion burst."""
+    if (src / "packet_more_c.json").exists():
+        out["lava_smoke"] = lava_smoke(src / "packet_more_c.json")
     if (src / "totem_use.json").exists():
         n, seen = births(src / "totem_use.json")
         mine = [(t, p) for t, p in seen.values() if p["class"].endswith("TotemParticle")]

@@ -70,6 +70,9 @@ pub struct Particle {
     pub light_cell: [i32; 3],
 }
 
+/// The request kind of the smoke a 1.21.11 lava spark leaves.
+pub const LAVA_SMOKE: u8 = 1;
+
 /// A request for a new particle: `kind` is the owner's own code.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct SpawnRequest {
