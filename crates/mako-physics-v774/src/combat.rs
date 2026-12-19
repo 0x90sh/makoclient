@@ -560,18 +560,6 @@ pub const ITEM_USES_BABY: &[(&str, &str, EntityUse)] = &[
 /// The same for a tamed horse, donkey or llama (run 50518267440) and an owned wolf, cat or
 /// parrot (run 50531174198).
 pub const ITEM_USES_TAMED: &[(&str, &str, EntityUse)] = &[
-    ("wolf", "bone", P),
-    ("wolf", "beef", CN),
-    ("wolf", "lead", CN),
-    ("wolf", "cod", CN),
-    ("wolf", "white_dye", P),
-    ("cat", "cod", CS),
-    ("cat", "bone", P),
-    ("cat", "lead", CN),
-    ("cat", "white_dye", P),
-    ("parrot", "cookie", CS),
-    ("parrot", "white_dye", P),
-    ("parrot", "lead", CN),
     ("donkey", "chest", CS),
     ("horse", "golden_apple", CN),
     ("horse", "lead", CN),

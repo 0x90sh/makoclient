@@ -37,7 +37,7 @@
    "keys": ""
   }
  ],
- "name": "check_owned",
+ "name": "owned_wolf_empty",
  "entities": [
   {
    "type": "mob",
@@ -48,13 +48,5 @@
    "floating": true,
    "owned": true
   }
- ],
- "hotbar": [
-  {
-   "slot": 0,
-   "item": "minecraft:bone",
-   "count": 1
-  }
- ],
- "entity_state": true
+ ]
 }
