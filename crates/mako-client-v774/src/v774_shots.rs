@@ -197,6 +197,9 @@ pub struct Shots {
     spawned: Vec<i32>,
     /// The server's weather: what `weather` asked for and where the levels are on their way.
     weather: WeatherRamp,
+    /// The time of day `time set` chose: sent again every frame, because our integrated server
+    /// keeps its own clock and sends it once a second.
+    time_pin: Option<i64>,
     next_entity_id: i32,
     setup: Vec<(String, u32, i32)>,
     armour: Vec<(usize, String)>,
@@ -582,6 +585,7 @@ impl Shots {
             team_text: HashMap::new(),
             summoned: Vec::new(),
             weather: WeatherRamp::default(),
+            time_pin: None,
             mount: json["mount"]["name"].as_str().map(|name| {
                 let at = |key: &str| json["mount"][key].as_f64().unwrap_or(0.0);
                 (
@@ -665,6 +669,16 @@ impl Shots {
         names.into_iter().map(|(_, n)| n.clone()).collect()
     }
 
+    fn pinned_time(&self) -> Option<PlayEvent> {
+        self.time_pin.map(|time_of_day| {
+            PlayEvent::Time(play_cb::UpdateTime {
+                world_age: 0,
+                time_of_day,
+                tick_day_time: false,
+            })
+        })
+    }
+
     /// One frame: the events whose tick came, whether Tab is held, and a screenshot request.
     pub fn frame(&mut self, now: Instant, ctx: &FrameContext) -> Frame {
         let (entity_id, items) = (ctx.entity_id, ctx.items);
@@ -684,6 +698,7 @@ impl Shots {
             return frame;
         }
         if now < joined + SETTLE || self.waiting_for_shot {
+            frame.events.extend(self.pinned_time());
             frame.tab = self.step < self.steps.len() && self.steps[self.step].tab;
             frame.chat = self.step < self.steps.len() && self.steps[self.step].chat;
             return frame;
@@ -731,6 +746,7 @@ impl Shots {
             }
         }
         frame.events.extend(self.weather.advance(tick));
+        frame.events.extend(self.pinned_time());
         // The oracle's numbers for a step go in after the commands, so a command that replays
         // an effect cannot undo them, and never in the frame that takes the previous step's shot.
         if self.begin_pending {
@@ -1732,11 +1748,7 @@ impl Shots {
                     "midnight" => 18000,
                     number => number.parse().context("time set needs a number")?,
                 };
-                out.push(PlayEvent::Time(play_cb::UpdateTime {
-                    world_age: 0,
-                    time_of_day,
-                    tick_day_time: false,
-                }));
+                self.time_pin = Some(time_of_day);
             }
             ("weather", kind) => out.extend(self.weather.set(kind)),
             ("tellraw", _) => {
@@ -2681,6 +2693,65 @@ impl Shots {
 
     /// The oracle's stone platform, noon, and the player put where the scenario starts. Our hosted
     /// world is empty air in this mode, like the oracle's void world.
+    /// The real client's sky and block light of the scene (`<scenario>.light.json` next to the
+    /// oracle's frames: hex digits for the oracle's y 0 to 31 of every chunk column, index
+    /// `(y * 16 + z) * 16 + x`) as the light updates a vanilla server sends. Our integrated
+    /// server only lights straight down and has no block light, so without this the frames would
+    /// compare the light engines, not the drawing. The oracle's y 0 is our section -4.
+    fn light_events(&self) -> Vec<PlayEvent> {
+        use mako_protocol::v774::chunk::LightData;
+        let Some(dir) = &self.state_dir else {
+            return Vec::new();
+        };
+        let path = dir.join(format!("{}.light.json", self.scenario));
+        let Some(json) = std::fs::read(&path)
+            .ok()
+            .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+        else {
+            return Vec::new();
+        };
+        let nibbles = |text: &str| -> Vec<Vec<u8>> {
+            let digits: Vec<u8> = text
+                .bytes()
+                .map(|b| (b as char).to_digit(16).unwrap_or(0) as u8)
+                .collect();
+            digits
+                .chunks_exact(4096)
+                .map(|section| {
+                    section
+                        .chunks_exact(2)
+                        .map(|pair| pair[0] | pair[1] << 4)
+                        .collect()
+                })
+                .collect()
+        };
+        let mut out = Vec::new();
+        for chunk in json["chunks"].as_array().into_iter().flatten() {
+            let (Some(x), Some(z)) = (chunk["x"].as_i64(), chunk["z"].as_i64()) else {
+                continue;
+            };
+            let sky = nibbles(chunk["sky"].as_str().unwrap_or(""));
+            let block = nibbles(chunk["block"].as_str().unwrap_or(""));
+            if sky.len() != 2 || block.len() != 2 {
+                continue;
+            }
+            // Light section bit 0 is section -5, so sections -4 and -3 are bits 1 and 2.
+            out.push(PlayEvent::LightUpdate(Box::new(play_cb::UpdateLight {
+                chunk_x: x as i32,
+                chunk_z: z as i32,
+                light: LightData {
+                    sky_mask: vec![0b110],
+                    block_mask: vec![0b110],
+                    empty_sky_mask: vec![0],
+                    empty_block_mask: vec![0],
+                    sky,
+                    block,
+                },
+            })));
+        }
+        out
+    }
+
     fn place_world(&self, ctx: &FrameContext, out: &mut Vec<PlayEvent>) {
         for (from, to, state) in &self.boxes {
             for x in from[0].min(to[0])..=from[0].max(to[0]) {
@@ -2691,6 +2762,7 @@ impl Shots {
                 }
             }
         }
+        out.extend(self.light_events());
         // A vanilla server lists the joining player with game mode, ping and the listed flag; our
         // integrated server does not, and the tab list is empty without it.
         out.push(PlayEvent::PlayerInfoUpdate(entity_cb::PlayerInfoUpdate {
