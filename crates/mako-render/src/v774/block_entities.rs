@@ -608,8 +608,9 @@ fn chain_plane(
 }
 
 /// The chains of a hanging sign between `y0` and `y1` (block pixels, around x 0 and z 0): two
-/// straight chains of two crossed planes each, or, when the sign is attached to the block above,
-/// the pair of diagonal pieces that meet over the middle. The planes' sizes and offsets are the
+/// straight chains of two crossed planes each, or, when the sign is `attached`, the arch of two
+/// diagonal pieces that meet over the middle (real client, oracle scenario 36: attached signs
+/// hang from the arch, the others from two straight chains). The planes' sizes and offsets are the
 /// islands of the hanging sign texture (0, 6 and 6, 6: 3 wide; 14, 6 and 20, 6: 6 wide).
 fn chains(y0: f32, y1: f32, attached: bool) -> Vec<ShapeQuad> {
     let mut quads = Vec::new();
@@ -741,12 +742,12 @@ fn skull_quads(
     hat: bool,
 ) -> (Vec<ShapeQuad>, Vec<[[f32; 3]; 2]>) {
     let (width, x) = if skull.wide { (10.0, 3.0) } else { (8.0, 4.0) };
-    let mut quads = entity_box([x, 0.0, 4.0], 0.0, 0.0, width, 8.0, 8.0);
+    let mut quads = model_box([x, 0.0, 4.0], 0.0, 0.0, width, 8.0, 8.0);
     if skull.wide {
         quads.extend(piglin_parts());
     }
     if hat {
-        let mut layer = entity_box([4.0, 0.0, 4.0], 32.0, 0.0, 8.0, 8.0, 8.0);
+        let mut layer = model_box([4.0, 0.0, 4.0], 32.0, 0.0, 8.0, 8.0, 8.0);
         for quad in &mut layer {
             quad.corners = quad.corners.map(|c| {
                 [
@@ -784,18 +785,18 @@ const HAT_GROW: f32 = 4.25 / 4.0;
 
 /// The piglin head's snout (a 4 by 4 by 1 box on the lower half of the face, texture 31, 1), its
 /// two tusks and its two ears (1 by 5 by 4 boxes at texture 39, 6 and 51, 6, hanging from the
-/// side of the head and tilted out by 30 degrees). The box sizes and texture offsets are the
+/// side of the head and tilted out by 45 degrees). The box sizes and texture offsets are the
 /// islands of `entity/piglin/piglin.png` in the jar; the positions and the tilt are measured on
 /// real frames (oracle scenario 35).
 fn piglin_parts() -> Vec<ShapeQuad> {
-    let mut quads = entity_box([6.0, 0.0, 12.0], 31.0, 1.0, 4.0, 4.0, 1.0);
-    quads.extend(entity_box([5.0, 0.0, 12.0], 2.0, 0.0, 1.0, 2.0, 1.0));
-    quads.extend(entity_box([10.0, 0.0, 12.0], 2.0, 4.0, 1.0, 2.0, 1.0));
+    let mut quads = model_box([6.0, 0.0, 12.0], 31.0, 1.0, 4.0, 4.0, 1.0);
+    quads.extend(model_box([5.0, 0.0, 12.0], 2.0, 0.0, 1.0, 2.0, 1.0));
+    quads.extend(model_box([10.0, 0.0, 12.0], 2.0, 4.0, 1.0, 2.0, 1.0));
     for (side, u) in [(-1.0_f32, 39.0), (1.0, 51.0)] {
         let x = if side < 0.0 { 2.0 } else { 13.0 };
-        let ear = entity_box([x, 1.0, 6.0], u, 6.0, 1.0, 5.0, 4.0);
+        let ear = model_box([x, 1.0, 6.0], u, 6.0, 1.0, 5.0, 4.0);
         let pivot = [8.0 + 5.5 * side, 6.0, 8.0];
-        quads.extend(ear.into_iter().map(|q| tilt_z(q, pivot, -30.0 * side)));
+        quads.extend(ear.into_iter().map(|q| tilt_z(q, pivot, 45.0 * side)));
     }
     quads
 }
@@ -1371,9 +1372,9 @@ mod tests {
             }
         }
         let straight = shape_of("oak_hanging_sign", &props(&[("attached", "false")])).unwrap();
-        let v = shape_of("oak_hanging_sign", &props(&[("attached", "true")])).unwrap();
+        let arch = shape_of("oak_hanging_sign", &props(&[("attached", "true")])).unwrap();
+        assert_eq!(arch.quads.len(), 6 + 4);
         assert_eq!(straight.quads.len(), 6 + 8);
-        assert_eq!(v.quads.len(), 6 + 4);
     }
 
     #[test]
