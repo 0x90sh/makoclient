@@ -6,7 +6,7 @@
 //! no fixed cell. The geometry is fitted to real 1.21.11 frames (see the checklist row for the
 //! numbers); the texture nets (box sizes and UVs) come from the game's own textures.
 
-use std::f32::consts::{FRAC_PI_2, PI};
+use std::f32::consts::{FRAC_PI_2, FRAC_PI_4, FRAC_PI_6, FRAC_PI_8, PI};
 
 use glam::{Mat4, Vec3};
 
@@ -561,7 +561,7 @@ const RABBIT_TAIL: [Cube; 1] = [c([52.0, 6.0], [-1.5, -1.5, 0.0], [3.0, 3.0, 2.0
 
 static RABBIT_PARTS: [PPart; 11] = [
     pp("head", &RABBIT_HEAD, [0.0, 16.0, -1.0]).look(),
-    pp("body", &RABBIT_BODY, [0.0, 19.0, 8.0]).rot(-0.3927, 0.0, 0.0),
+    pp("body", &RABBIT_BODY, [0.0, 19.0, 8.0]).rot(-FRAC_PI_8, 0.0, 0.0),
     pp("left_foot", &RABBIT_FOOT, [3.0, 17.5, 3.7]),
     pp("right_foot", &RABBIT_FOOT_R, [-3.0, 17.5, 3.7]),
     pp("left_haunch", &RABBIT_HAUNCH_L, [3.0, 17.5, 3.7]),
@@ -718,7 +718,7 @@ const FRONT_GAIN: f32 = LEG_SWING;
 static HORSE_PARTS: [PPart; 13] = [
     pp("body", &HORSE_BODY, [0.0, 11.0, 5.0]),
     pp("head_parts", &NO_CUBES, [0.0, 4.0, -10.0])
-        .rot(0.5236, 0.0, 0.0)
+        .rot(FRAC_PI_6, 0.0, 0.0)
         .anim(PAnim::LookAdd)
         .head(),
     pp("head", &HORSE_HEAD, [0.0; 3]).of(1),
@@ -727,7 +727,7 @@ static HORSE_PARTS: [PPart; 13] = [
     pp("mane", &HORSE_MANE, [0.0; 3]).of(1),
     pp("left_ear", &HORSE_EAR_L, [0.0; 3]).of(1),
     pp("right_ear", &HORSE_EAR_R, [0.0; 3]).of(1),
-    pp("tail", &HORSE_TAIL, [0.0, 4.0, 10.0]).rot(0.5236, 0.0, 0.0),
+    pp("tail", &HORSE_TAIL, [0.0, 4.0, 10.0]).rot(FRAC_PI_6, 0.0, 0.0),
     pp("right_hind_leg", &HORSE_LEG_M, [-4.0, 13.0, 7.0]).limb(0.0, FRONT_GAIN),
     pp("left_hind_leg", &HORSE_LEG, [4.0, 13.0, 7.0]).limb(PI, FRONT_GAIN),
     pp("right_front_leg", &HORSE_LEG_M, [-4.0, 13.0, -9.0]).limb(PI, FRONT_GAIN),
@@ -842,7 +842,7 @@ fn llama_layers(look: &Look, out: &mut Layers) {
 }
 
 fn trader_llama_layers(_: &Look, out: &mut Layers) {
-    out.push(Layer::base(tex!("llama/brown.png"), [128, 64]));
+    out.push(Layer::base(tex!("llama/creamy.png"), [128, 64]));
 }
 
 // net: bear/polarbear.png
@@ -954,7 +954,65 @@ fn wolf_layers(look: &Look, out: &mut Layers) {
     }
 }
 
-pub static PASSIVE_MODELS: [PModel; 15] = [
+// net: squid/squid.png
+const SQUID_BODY: [Cube; 1] = [c([0.0, 0.0], [-6.0, -8.0, -6.0], [12.0, 16.0, 12.0])];
+const SQUID_TENTACLE: [Cube; 1] = [c([48.0, 0.0], [-1.0, 0.0, -1.0], [2.0, 18.0, 2.0])];
+
+static SQUID_PARTS: [PPart; 9] = [
+    pp("body", &SQUID_BODY, [0.0, 16.0, 0.0]),
+    pp("tentacle0", &SQUID_TENTACLE, [5.000, 23.0, 0.000])
+        .rot(0.0, FRAC_PI_2, 0.0)
+        .sine(0, 0.15, 0.2, 0.0),
+    pp("tentacle1", &SQUID_TENTACLE, [3.536, 23.0, 3.536])
+        .rot(0.0, FRAC_PI_4, 0.0)
+        .sine(0, 0.15, 0.2, 1.0),
+    pp("tentacle2", &SQUID_TENTACLE, [0.000, 23.0, 5.000])
+        .rot(0.0, 0.0000, 0.0)
+        .sine(0, 0.15, 0.2, 2.0),
+    pp("tentacle3", &SQUID_TENTACLE, [-3.536, 23.0, 3.536])
+        .rot(0.0, -FRAC_PI_4, 0.0)
+        .sine(0, 0.15, 0.2, 3.0),
+    pp("tentacle4", &SQUID_TENTACLE, [-5.000, 23.0, 0.000])
+        .rot(0.0, -FRAC_PI_2, 0.0)
+        .sine(0, 0.15, 0.2, 4.0),
+    pp("tentacle5", &SQUID_TENTACLE, [-3.536, 23.0, -3.536])
+        .rot(0.0, -2.3562, 0.0)
+        .sine(0, 0.15, 0.2, 5.0),
+    pp("tentacle6", &SQUID_TENTACLE, [-0.000, 23.0, -5.000])
+        .rot(0.0, -PI, 0.0)
+        .sine(0, 0.15, 0.2, 6.0),
+    pp("tentacle7", &SQUID_TENTACLE, [3.536, 23.0, -3.536])
+        .rot(0.0, -3.9270, 0.0)
+        .sine(0, 0.15, 0.2, 7.0),
+];
+
+fn squid_layers(_: &Look, out: &mut Layers) {
+    out.push(Layer::base(tex!("squid/squid.png"), [64, 32]));
+}
+
+fn glow_squid_layers(_: &Look, out: &mut Layers) {
+    out.push(Layer::base(tex!("squid/glow_squid.png"), [64, 32]).glowing());
+}
+
+// net: snow_golem.png
+const SNOW_HEAD: [Cube; 1] = [c([0.0, 0.0], [-4.0, -8.0, -4.0], [8.0, 8.0, 8.0])];
+const SNOW_UPPER: [Cube; 1] = [c([0.0, 36.0], [-6.0, -12.0, -6.0], [12.0, 12.0, 12.0])];
+const SNOW_LOWER: [Cube; 1] = [c([0.0, 16.0], [-5.0, -10.0, -5.0], [10.0, 10.0, 10.0])];
+const SNOW_ARM: [Cube; 1] = [c([32.0, 0.0], [-1.0, 0.0, -1.0], [12.0, 2.0, 2.0])];
+
+static SNOW_PARTS: [PPart; 5] = [
+    pp("head", &SNOW_HEAD, [0.0, 2.0, 0.0]).look(),
+    pp("upper_body", &SNOW_UPPER, [0.0, 14.0, 0.0]),
+    pp("lower_body", &SNOW_LOWER, [0.0, 24.0, 0.0]),
+    pp("left_arm", &SNOW_ARM, [5.0, 6.0, 0.0]).rot(0.0, 0.0, 1.0),
+    pp("right_arm", &SNOW_ARM, [-5.0, 6.0, 0.0]).rot(0.0, PI, -1.0),
+];
+
+fn snow_golem_layers(_: &Look, out: &mut Layers) {
+    out.push(Layer::base(tex!("snow_golem.png"), [64, 64]));
+}
+
+pub static PASSIVE_MODELS: [PModel; 18] = [
     model("minecraft:cat", 0.8, &CAT_PARTS, cat_layers, 0.4).with_baby(Baby::Whole),
     model("minecraft:ocelot", 1.0, &CAT_PARTS, ocelot_layers, 0.4).with_baby(Baby::Whole),
     model("minecraft:rabbit", 1.0, &RABBIT_PARTS, rabbit_layers, 0.3).with_baby(Baby::Whole),
@@ -991,6 +1049,23 @@ pub static PASSIVE_MODELS: [PModel; 15] = [
     .with_baby(Baby::Whole),
     model("minecraft:polar_bear", 1.2, &BEAR_PARTS, bear_layers, 1.0).with_baby(Baby::Quad),
     model("minecraft:wolf", 1.0, &WOLF_PARTS_P, wolf_layers, 0.5).with_baby(Baby::Quad),
+    model(
+        "minecraft:snow_golem",
+        1.0,
+        &SNOW_PARTS,
+        snow_golem_layers,
+        0.5,
+    )
+    .with_baby(Baby::Whole),
+    model("minecraft:squid", 1.0, &SQUID_PARTS, squid_layers, 0.0).with_baby(Baby::Whole),
+    model(
+        "minecraft:glow_squid",
+        1.0,
+        &SQUID_PARTS,
+        glow_squid_layers,
+        0.0,
+    )
+    .with_baby(Baby::Whole),
 ];
 
 /// The passive model called `name` (`minecraft:` prefix optional).
@@ -1004,4 +1079,45 @@ pub fn passive_model(name: &str) -> Option<&'static PModel> {
 #[allow(dead_code)]
 fn unused() {
     let _ = none;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn models_fit_the_part_budget() {
+        for m in PASSIVE_MODELS.iter() {
+            assert!(m.parts.len() <= MAX_PARTS, "{} has too many parts", m.name);
+            assert!(m.quad_count() > 0, "{} draws nothing", m.name);
+            assert!(passive_model(m.name).is_some());
+        }
+    }
+
+    #[test]
+    fn every_model_has_a_base_layer_for_default_look() {
+        for m in PASSIVE_MODELS.iter() {
+            let layers = m.layers_of(&Look::default());
+            assert!(!layers.as_slice().is_empty(), "{} has no layers", m.name);
+            for l in layers.as_slice() {
+                assert!(l.path.ends_with(".png"), "{}: {}", m.name, l.path);
+            }
+        }
+    }
+
+    #[test]
+    fn variants_never_index_out_of_range() {
+        for m in PASSIVE_MODELS.iter() {
+            for variant in [0u8, 1, 5, 11, 99, 255] {
+                let look = Look {
+                    variant,
+                    marking: variant,
+                    collar: 15,
+                    tame: true,
+                    ..Look::default()
+                };
+                let _ = m.layers_of(&look);
+            }
+        }
+    }
 }
