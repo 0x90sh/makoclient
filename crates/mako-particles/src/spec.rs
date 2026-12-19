@@ -77,6 +77,13 @@ pub enum Behaviour {
     /// The 1.21.11 lava spark: the lava motion, and a smoke particle at its place most ticks
     /// (a request with kind `LAVA_SMOKE`).
     LavaSmoke,
+    /// A hanging drip (1.21.11): gravity first, the move, then 0.02 on every axis; the cooling
+    /// lava drip fades its green and blue by the age. At the end of its life it asks for the
+    /// falling drip `fall` (a request kind, see `DRIP_FALL`).
+    Hang {
+        cooling: bool,
+        fall: u8,
+    },
     /// A picture that stays where it is while its frames run (sonic boom).
     Still {
         anim: Anim,
@@ -309,6 +316,25 @@ pub(crate) fn tick(p: &mut Particle, world: &World, boxes: &mut Vec<Aabb>, rng: 
                     kind: crate::LAVA_SMOKE,
                     pos: p.pos,
                     vel: p.vel,
+                });
+            }
+            !dead
+        }
+        Behaviour::Hang { cooling, fall } => {
+            let dead = aged_out(p);
+            if cooling {
+                let age = p.age as f32;
+                p.colour[1] = 16.0 / (age + 15.0);
+                p.colour[2] = 8.0 / (14.0 + 2.0 * age);
+            }
+            p.vel[1] -= 0.04 * f64::from(p.gravity);
+            move_by(p, world, boxes);
+            scale_velocity(p, f64::from(0.02f32));
+            if dead {
+                p.spawn = Some(crate::SpawnRequest {
+                    kind: fall,
+                    pos: p.pos,
+                    vel: [0.0; 3],
                 });
             }
             !dead
