@@ -746,6 +746,7 @@ public final class Oracle {
 			entry.put("color", effect.getEffect().value().getColor());
 			entry.put("icon", effect.showIcon());
 			entry.put("ambient", effect.isAmbient());
+			entry.put("particles", effect.isVisible());
 		}
 		state.put("effects", effects);
 		try {
