@@ -1967,11 +1967,15 @@ public final class Oracle {
 				t.put("health", floatBits(living.getHealth()));
 				t.put("baby", living.isBaby());
 				Map<String, Object> worn = new LinkedHashMap<>();
+				Map<String, Object> wornIds = new LinkedHashMap<>();
 				for (EquipmentSlot slot : STATE_SLOTS) {
 					ItemStack stack = living.getItemBySlot(slot);
 					worn.put(slot.getName(), stack.isEmpty() ? null : itemId(stack.getItem()) + "*" + stack.getCount());
+					wornIds.put(slot.getName(), stack.isEmpty() ? Arrays.asList(0, 0)
+							: Arrays.asList(BuiltInRegistries.ITEM.getId(stack.getItem()), stack.getCount()));
 				}
 				t.put("equipment", worn);
+				t.put("equipment_ids", wornIds);
 				Map<String, Object> swing = new LinkedHashMap<>();
 				swing.put("swinging", living.swinging);
 				swing.put("swing_time", living.swingTime);

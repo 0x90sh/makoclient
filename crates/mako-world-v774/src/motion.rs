@@ -12,6 +12,8 @@ pub const TICK_SECONDS: f64 = 0.05;
 const LERP_STEPS: u32 = 3;
 const SWING_TICKS: i32 = 6;
 const HURT_TICKS: i32 = 10;
+/// The living-entity health entry of the entity data.
+const HEALTH_INDEX: u8 = 9;
 const MAX_CATCH_UP_TICKS: u32 = 10;
 /// How far the head may turn from the body, and the head turn that counts as a new rest.
 pub const HEAD_LIMIT: f32 = 75.0;
@@ -170,6 +172,7 @@ pub struct Motion {
     swing: f32,
     prev_swing: f32,
     hurt_time: i32,
+    death_time: i32,
     age: u32,
     swim: f32,
     prev_swim: f32,
@@ -209,6 +212,7 @@ impl Motion {
             swing: 0.0,
             prev_swing: 0.0,
             hurt_time: 0,
+            death_time: 0,
             age: 0,
             swim: 0.0,
             prev_swim: 0.0,
@@ -310,6 +314,12 @@ impl Motion {
         if self.hurt_time > 0 {
             self.hurt_time -= 1;
         }
+        // A living entity whose health (entity data 9) is zero or less keeps flashing red while
+        // the server lets it lie there: the real client counts its death time up every tick.
+        if matches!(entity.metadata.get(&HEALTH_INDEX), Some(EntityDataValue::Float(health)) if *health <= 0.0)
+        {
+            self.death_time = self.death_time.saturating_add(1);
+        }
         self.age = self.age.wrapping_add(1);
     }
 
@@ -382,6 +392,11 @@ impl Motion {
         self.hurt_time
     }
 
+    /// Ticks since the entity's health went to zero (0 while it lives).
+    pub fn death_time(&self) -> i32 {
+        self.death_time
+    }
+
     pub fn sample(&self, t: f32) -> EntityPose {
         let lerp = |a: f64, b: f64| a + (b - a) * f64::from(t);
         let body_yaw = lerp_angle(self.prev_body_yaw, self.body_yaw, t);
@@ -406,7 +421,7 @@ impl Motion {
             age: self.age as f32 + t,
             swing: self.prev_swing + swing_delta * t,
             swing_off_hand: self.swing_off_hand,
-            hurt: self.hurt_time > 0,
+            hurt: self.hurt_time > 0 || self.death_time > 0,
             swim: self.prev_swim + (self.swim - self.prev_swim) * t,
         }
     }
