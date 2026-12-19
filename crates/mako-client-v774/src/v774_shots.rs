@@ -2241,7 +2241,7 @@ impl Shots {
                 out.push(PlayEvent::PlayerInfoUpdate(entity_cb::PlayerInfoUpdate {
                     actions: entity_cb::ACTION_UPDATE_GAME_MODE,
                     entries: vec![entity_cb::PlayerInfoEntry {
-                        uuid: 0,
+                        uuid: offline_uuid(&self.player_name),
                         game_mode: Some(mode),
                         ..Default::default()
                     }],
@@ -2962,8 +2962,9 @@ impl Shots {
                         position: [0.0, f64::from(Y_SHIFT), 0.0],
                         velocity: mako_protocol::v774::entities::LpVec3([0.0; 3]),
                         pitch: 0,
-                        yaw: 0,
-                        head_yaw: 0,
+                        // Facing 1.4 degrees, as the oracle's players spawn.
+                        yaw: 1,
+                        head_yaw: 1,
                         data: 0,
                     })));
                     if fake.parts != 0 {
@@ -3505,7 +3506,8 @@ impl Shots {
                 | entity_cb::ACTION_UPDATE_LISTED
                 | entity_cb::ACTION_UPDATE_LATENCY,
             entries: vec![entity_cb::PlayerInfoEntry {
-                uuid: 0,
+                // The oracle's player is an offline one: its id, and so its default skin, come from the name.
+                uuid: offline_uuid(&self.player_name),
                 name: Some(self.player_name.clone()),
                 game_mode: Some(0),
                 listed: Some(true),

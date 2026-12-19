@@ -206,6 +206,15 @@ ENTITY_BOXES["tag_riding-a"] = {"Walker tag": (140, 140, 60, 18), "RidePig tag":
                                 "RideBoat tag": (590, 162, 80, 18), "sky baseline": (330, 20, 160, 60)}
 ENTITY_BOXES["tag_riding-b"] = ENTITY_BOXES["tag_riding-a"]
 
+# Flipped players turned to five headings (scenarios 27 to 30): the five players side by side, and the single one in the middle.
+YAW_BOXES = {"Delta": (160, 150, 80, 140), "Charlie": (270, 150, 80, 140), "Bravo": (385, 150, 80, 140),
+             "Grumm": (495, 150, 90, 140), "Dinnerbone": (610, 150, 90, 140), "sky baseline": (330, 20, 160, 80)}
+for _m in "abcde":
+    ENTITY_BOXES[f"flip_yaws-{_m}"] = YAW_BOXES
+for _scene in ("flip_center", "upright_center"):
+    for _m in "abcdefgh":
+        ENTITY_BOXES[f"{_scene}-{_m}"] = {"player": (364, 100, 128, 200), "sky baseline": (330, 20, 160, 60)}
+
 # The objects scenario (15): dropped items, arrows, the frame row and the big painting.
 OBJECT_BOXES = {"oak logs x64": (150, 255, 85, 65), "diamond sword": (395, 255, 70, 65), "stone x5": (555, 255, 70, 65),
                 "diamond": (725, 255, 70, 65), "arrow left": (345, 200, 50, 40), "arrow right": (580, 200, 65, 40),

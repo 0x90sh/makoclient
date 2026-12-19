@@ -596,7 +596,7 @@ pub struct TabList {
     key: Option<TabKey>,
     entries: Vec<TabEntry>,
     hearts: Option<bool>,
-    /// The list objective's display name: it follows the number a crowded hearts row shows.
+    /// The list objective's name (not its display name): it follows the number a crowded hearts row shows.
     hearts_label: String,
     max_name: f32,
     max_score: f32,
@@ -695,14 +695,7 @@ impl TabList {
         let board = &world.ui.scoreboard;
         let objective = board.display_objective(DISPLAY_SLOT_LIST);
         self.hearts = objective.map(|o| o.render_type == RENDER_HEARTS);
-        self.hearts_label = objective
-            .map(|o| {
-                flatten(&o.display_name, lang)
-                    .iter()
-                    .map(|span| span.text.as_str())
-                    .collect()
-            })
-            .unwrap_or_default();
+        self.hearts_label = objective.map(|o| o.name.clone()).unwrap_or_default();
         self.entries.clear();
         self.max_name = 0.0;
         self.max_score = 0.0;
@@ -954,7 +947,7 @@ fn hearts_text(score: i32, label: &str) -> String {
 /// A hearts score in the tab list: ten red hearts for the first 20 points, gold ones for the rest,
 /// 8 px apart while there are at most ten containers and closer together beyond that (stride
 /// `(width - 4) / max(10, score / 2)`, rounded down; measured on the real 1.21.11 client, scores
-/// 1 to 30). A score of 0 or less draws nothing, and a stride of 3 or less shows the number (`22.0hp`, green, centred).
+/// 1 to 30). A score of 0 or less draws nothing, and a stride of 3 or less shows the number (`22.0hp`, pure green, centred).
 fn draw_hearts(
     ui: &mut Ui,
     score: i32,
@@ -988,7 +981,7 @@ fn draw_hearts(
         }
     } else {
         // Measured on the real client: the half-point count as a decimal (`22.0`) and the
-        // objective's name, green, centred in the column.
+        // objective's name (the id: `hp` still shows after a display name `Life` is set), pure green, centred in the column.
         let text = hearts_text(score, label);
         let width = ui.text_width(&text, TEXT_SIZE, Weight::Regular);
         ui.text(
@@ -997,7 +990,7 @@ fn draw_hearts(
             &text,
             TEXT_SIZE,
             Weight::Regular,
-            rgb(0x55ff55),
+            rgb(0x00ff00),
         );
     }
 }
@@ -1878,7 +1871,7 @@ mod tests {
         // Real 1.21.11 frames (`20_tab_scores`, step e): 44, 50 and 64 points read 22.0hp, 25.0hp
         // and 32.0hp, and 40 points (stride 4) still draws hearts.
         assert_eq!(hearts_text(44, "hp"), "22.0hp");
-        assert_eq!(hearts_text(50, "Life"), "25.0Life");
+        assert_eq!(hearts_text(50, "kills"), "25.0kills");
         assert_eq!(hearts_text(101, ""), "50.5");
         assert_eq!(hearts_layout(40, TAB_HEARTS_WIDTH).1, 4.0);
         assert_eq!(hearts_layout(44, TAB_HEARTS_WIDTH).1, 3.0);

@@ -974,7 +974,15 @@ impl EntitiesV774Client {
         let z = pos.z.floor() as i32;
         let sky = world.sky_light(x, y, z).unwrap_or(15);
         let block = world.block_light(x, y, z).unwrap_or(0);
-        let full = self.lighting.0.light(15, 0)[1].max(f32::EPSILON);
+        // Full light is a clear noon: at night or in rain even a sky-lit entity is darker, as the
+        // real client's lightmap makes it.
+        let noon = mako_render::Lighting {
+            sun: 1.0,
+            sky_rg: self.lighting.0.sky_rg.signum().max(0.0),
+            sky_b: self.lighting.0.sky_b.signum().max(0.0),
+            ..self.lighting.0
+        };
+        let full = noon.light(15, 0)[1].max(f32::EPSILON);
         (self.lighting.0.light(sky, block)[1] / full).clamp(0.0, 1.0)
     }
 
@@ -2131,6 +2139,20 @@ mod tests {
         let client = EntitiesV774Client::default();
         let bright = client.brightness(&world, Vec3::new(0.0, 64.0, 0.0));
         assert_eq!(bright, 1.0);
+    }
+
+    #[test]
+    fn a_sky_lit_entity_is_darker_at_night() {
+        // Real 1.21.11 frames (`23_tag_night`): bodies in full sky light read about a third of
+        // their noon colours at midnight.
+        let world = World::new(mako_world_v774::Dimension::OVERWORLD);
+        let mut client = EntitiesV774Client::default();
+        client.set_lighting(mako_render::Lighting {
+            sun: 0.0,
+            ..mako_render::Lighting::FULL
+        });
+        let night = client.brightness(&world, Vec3::new(0.0, 64.0, 0.0));
+        assert!(night < 0.6, "{night}");
     }
 
     fn textures_property(json: &str) -> Vec<ProfileProperty> {

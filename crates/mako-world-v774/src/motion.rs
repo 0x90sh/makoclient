@@ -968,7 +968,7 @@ mod tests {
         // 180 degrees): the body ends 50 degrees behind the head and is never turned toward the
         // jump.
         let mut store = EntityStore::new();
-        store.spawn(&spawn(7, 1, 0.0, 64.0, 0.0, 0));
+        store.spawn(&spawn(7, 1, 0.0, 64.0, 0.0, 1));
         let mut motions = Motions::default();
         motions.track_with(&store, |_| AVATAR_HEAD_LIMIT);
         advance_ticks(&mut motions, &store, 2);
