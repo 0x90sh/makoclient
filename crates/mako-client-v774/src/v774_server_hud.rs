@@ -18,7 +18,7 @@ use mako_protocol::v774::hud::NumberFormat;
 use mako_protocol::v774::login::ProfileProperty;
 use mako_protocol::v774::metadata::EntityDataValue;
 use mako_protocol::v774::nbt::Nbt;
-use mako_render::entities::{NAME_TAG_SCALE, label_lift};
+use mako_render::entities::{LabelLine, NAME_TAG_SCALE, label_lift};
 use mako_render::{Camera, Color, EntityMesh, LabelStyle, TextStyle, Ui, Weight, rgb, rgba};
 use mako_world::SkinModel;
 use mako_world_v774::sizes::{baby_hitbox_scale, baby_metadata_index, entity_size};
@@ -559,6 +559,11 @@ struct Head {
 
 #[derive(Debug, Clone, PartialEq)]
 struct TabEntry {
+    uuid: u128,
+    /// The player is named Dinnerbone or Grumm: its head is drawn upside down while the player is
+    /// in the world with the cape layer shown (see `flipped`).
+    flip_name: bool,
+    flipped: bool,
     name: Vec<FlatSpan>,
     spectator: bool,
     ping: i32,
@@ -656,11 +661,25 @@ impl TabList {
             scale: ui.scale().to_bits(),
             style: (style.header, style.footer, style.ping_numbers),
         };
-        if self.key == Some(key) {
+        if self.key != Some(key) {
+            self.key = Some(key);
+            self.rebuild(ui, source, style, request);
+        }
+        self.refresh_flips(world);
+    }
+
+    /// Marks the heads that are upside down: the player is loaded in the world, so the real client
+    /// has its entity, which Dinnerbone and Grumm turn over.
+    fn refresh_flips(&mut self, world: &World) {
+        if !self.entries.iter().any(|entry| entry.flip_name) {
             return;
         }
-        self.key = Some(key);
-        self.rebuild(ui, source, style, request);
+        for entry in &mut self.entries {
+            entry.flipped = entry.flip_name
+                && world.entities.iter().any(|e| {
+                    e.uuid == entry.uuid && crate::v774_game::upside_down(world, e, PLAYER)
+                });
+        }
     }
 
     fn rebuild(
@@ -709,6 +728,9 @@ impl TabList {
                 request(info.uuid, &info.properties);
             }
             self.entries.push(TabEntry {
+                uuid: info.uuid,
+                flip_name: matches!(info.name.as_str(), "Dinnerbone" | "Grumm"),
+                flipped: false,
                 name,
                 spectator,
                 ping: info.latency,
@@ -826,9 +848,16 @@ impl TabList {
             };
             // The real client draws a spectator's head at full strength; only the name is dimmed.
             let tint = [1.0; 4];
-            ui.sprite(x, cy, HEAD, HEAD, entry.head.face, tint);
+            let turned = |src: [f32; 4]| {
+                if entry.flipped {
+                    [src[0], src[1] + src[3], src[2], -src[3]]
+                } else {
+                    src
+                }
+            };
+            ui.sprite(x, cy, HEAD, HEAD, turned(entry.head.face), tint);
             if let Some(hat) = entry.head.hat {
-                ui.sprite(x, cy, HEAD, HEAD, hat, tint);
+                ui.sprite(x, cy, HEAD, HEAD, turned(hat), tint);
             }
             let tx = x + HEAD_ADVANCE;
             draw_spans(ui, (tx, cy), &entry.name, alpha, true);
@@ -1280,6 +1309,13 @@ pub struct TagScene<'a> {
     pub style: LabelStyle,
     /// The id of the scale attribute, which sizes a player's box (and so the tag's height).
     pub scale_attribute: Option<i32>,
+    /// The renderer's light curve: tag text is lit like the entity it belongs to.
+    pub lighting: mako_render::Lighting,
+}
+
+/// The colour with the light at an entity's cell multiplied in.
+fn lit([r, g, b, a]: [f32; 4], light: [f32; 3]) -> [f32; 4] {
+    [r * light[0], g * light[1], b * light[2], a]
 }
 
 /// Name tags above players and named mobs, drawn with the jar's
@@ -1483,6 +1519,13 @@ impl NameTags {
                 continue;
             };
             shown += 1;
+            let light = {
+                let cell = |v: f64, lift: f64| (v + lift).floor() as i32;
+                let (x, y, z) = (cell(feet.x, 0.0), cell(feet.y, 1.0), cell(feet.z, 0.0));
+                let sky = world.sky_light(x, y, z).unwrap_or(15);
+                let block = world.block_light(x, y, z).unwrap_or(0);
+                scene.lighting.light(sky, block)
+            };
             let mut line = anchor.as_vec3() - up * label_lift(sneaking, style);
             if let Some((below, width)) = &tag.below
                 && distance < BELOW_NAME_RANGE * BELOW_NAME_RANGE
@@ -1492,8 +1535,12 @@ impl NameTags {
                     (right, up),
                     *width,
                     (
-                        colored_glyphs(&self.font, below),
-                        span_lines(&self.font, below),
+                        colored_glyphs(&self.font, below)
+                            .map(move |(c, x, color, i)| (c, x, lit(color, light), i)),
+                        span_lines(&self.font, below).map(move |l| LabelLine {
+                            color: lit(l.color, light),
+                            ..l
+                        }),
                     ),
                     (sneaking, false),
                     style,
@@ -1505,8 +1552,12 @@ impl NameTags {
                 (right, up),
                 tag.width,
                 (
-                    colored_glyphs(&self.font, &tag.name),
-                    span_lines(&self.font, &tag.name),
+                    colored_glyphs(&self.font, &tag.name)
+                        .map(move |(c, x, color, i)| (c, x, lit(color, light), i)),
+                    span_lines(&self.font, &tag.name).map(move |l| LabelLine {
+                        color: lit(l.color, light),
+                        ..l
+                    }),
                 ),
                 (sneaking, false),
                 style,

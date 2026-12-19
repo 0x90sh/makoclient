@@ -51,6 +51,12 @@
    "keys": "",
    "tab": true,
    "screenshot": "d"
+  },
+  {
+   "ticks": 42,
+   "keys": "",
+   "tab": true,
+   "screenshot": "e"
   }
  ],
  "tab_state": true,
@@ -178,6 +184,31 @@
    "commands": [
     "scoreboard players display numberformat Sc03 hp blank",
     "scoreboard players display numberformat Sc04 hp fixed {\"text\":\"7\"}"
+   ]
+  },
+  {
+   "tick": 368,
+   "commands": [
+    "scoreboard players set Sc01 hp 23",
+    "scoreboard players set Sc02 hp 24",
+    "scoreboard players set Sc03 hp 26",
+    "scoreboard players set Sc04 hp 27",
+    "scoreboard players set Sc05 hp 28",
+    "scoreboard players set Sc06 hp 29",
+    "scoreboard players set Sc07 hp 31",
+    "scoreboard players set Sc08 hp 32",
+    "scoreboard players set Sc09 hp 34",
+    "scoreboard players set Sc10 hp 36",
+    "scoreboard players set Sc11 hp 38",
+    "scoreboard players set Sc12 hp 40",
+    "scoreboard players set Sc13 hp 44",
+    "scoreboard players set Sc14 hp 50",
+    "scoreboard players set Sc15 hp 64",
+    "scoreboard players set Sc16 hp 100",
+    "scoreboard players set Sc17 hp -5",
+    "scoreboard players set Sc18 hp 3",
+    "scoreboard players set Sc19 hp 0",
+    "scoreboard players set Sc20 hp 12"
    ]
   }
  ]

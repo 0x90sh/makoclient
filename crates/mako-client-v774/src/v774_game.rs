@@ -94,7 +94,7 @@ mod lids;
 mod skulls;
 use dirty::DirtyQueue;
 use entities::EntitiesV774Client;
-pub use entities::{default_skin_index, default_skin_model, default_skin_path};
+pub use entities::{default_skin_index, default_skin_model, default_skin_path, upside_down};
 
 pub const VERSION_ID: &str = "1.21.11";
 // Player Action statuses (minecraft-data pc/1.21.11).
@@ -2790,6 +2790,7 @@ impl Game {
                     lang: self.chat.lang(),
                     style: self.tag_style,
                     scale_attribute: self.local.scale_attribute_id(),
+                    lighting: gfx.renderer.world().lighting(),
                 };
                 self.server_hud
                     .tags

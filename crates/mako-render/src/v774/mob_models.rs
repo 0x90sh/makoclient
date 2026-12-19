@@ -1128,6 +1128,9 @@ pub struct MobPose {
     pub show_arms: bool,
     pub show_base_plate: bool,
     pub stand_poses: Option<[[f32; 3]; 6]>,
+    /// An entity named Dinnerbone or Grumm is drawn upside down: this is its box height plus
+    /// 0.1 (the body is turned half way round about the Z axis, then lifted by it). 0 is upright.
+    pub upside_down: f32,
 }
 
 impl Default for MobPose {
@@ -1153,6 +1156,7 @@ impl Default for MobPose {
             show_arms: false,
             show_base_plate: true,
             stand_poses: None,
+            upside_down: 0.0,
         }
     }
 }
@@ -1517,9 +1521,16 @@ impl MobModel {
             1.0
         };
         let scale = self.scale * pose.scale * whole_baby;
+        let flip = if pose.upside_down > 0.0 {
+            Mat4::from_translation(Vec3::new(0.0, pose.upside_down, 0.0))
+                * Mat4::from_rotation_z(std::f32::consts::PI)
+        } else {
+            Mat4::IDENTITY
+        };
         let root = Mat4::from_translation(pose.position)
             * Mat4::from_rotation_y((180.0 - pose.body_yaw).to_radians())
             * swim_lean(pose)
+            * flip
             * Mat4::from_scale(Vec3::new(-scale, -scale, scale))
             * Mat4::from_translation(Vec3::new(0.0, -MODEL_LIFT, 0.0));
         let babied = if pose.baby {
