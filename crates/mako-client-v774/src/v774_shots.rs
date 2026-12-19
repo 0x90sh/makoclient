@@ -98,6 +98,11 @@ pub struct Frame {
     pub open_inventory: bool,
     /// Left clicks at these GUI positions (the oracle's raw `ui.x`/`ui.y`, made absolute).
     pub clicks: Vec<(f32, f32)>,
+    /// Keys and typed text for the open server screen (the oracle's `ui.key` and `ui.text`).
+    pub keys: Vec<(winit::keyboard::KeyCode, Option<String>)>,
+    /// Where the mouse is (GUI pixels) for the frame: the oracle's mouse sits where the screen
+    /// opened it, which a scenario states with `harness_cursor`.
+    pub cursor: Option<(f32, f32)>,
     /// Open the pause menu or one of its options pages (the oracle's `ui.open` of `pause`,
     /// `options`, `chat_options`, `language`, `controls` or `keybinds`).
     pub menu: Option<String>,
@@ -136,6 +141,8 @@ struct Timed {
     screen: Option<Screen>,
     menu: Option<String>,
     click: Option<(f32, f32)>,
+    /// `ui.key` (a GLFW key code) or `ui.text`.
+    key: Option<(winit::keyboard::KeyCode, Option<String>)>,
     commands: Vec<String>,
     /// Blocks the server sets at this tick (`server_block` events).
     blocks: Vec<([i32; 3], String)>,
@@ -201,6 +208,8 @@ pub struct Shots {
     creative: bool,
     /// `harness_hardcore`: the oracle ran this scenario in a hardcore world.
     hardcore: bool,
+    /// `harness_cursor`: where the oracle's mouse is (GUI pixels).
+    cursor: Option<(f32, f32)>,
     /// `options.txt` lines for the scenario's `options` and `language` (the oracle sets them
     /// through its options object).
     options_text: String,
@@ -241,9 +250,112 @@ pub struct Shots {
     mount_id: Option<i32>,
     jump_scale: Option<f32>,
     player_name: String,
+    /// Players the scenario's `server_fake_player` events added.
+    fakes: Vec<Fake>,
+    /// The team each named member joined, for `team leave`.
+    team_of: HashMap<String, String>,
     /// The biome of every 4x4x4 cell of the chunks `fillbiome` changed (24 sections of 64
     /// cells, ids of the hosted server's biome registry); chunks not here are all plains.
     biome_cells: HashMap<(i32, i32), Vec<[i32; BIOME_CELLS]>>,
+}
+
+/// The yellow system line a vanilla server broadcasts when a player joins or leaves.
+fn presence_line(name: &str, joined: bool) -> PlayEvent {
+    let text = format!("{name} {} the game", if joined { "joined" } else { "left" });
+    let json = serde_json::json!({"text": text, "color": "yellow"});
+    PlayEvent::Chat {
+        text,
+        content: component(&json),
+        action_bar: false,
+    }
+}
+
+/// A second player on the oracle's server: what the real client gets from `server_fake_player`.
+struct Fake {
+    name: String,
+    uuid: u128,
+    /// The entity id once a teleport placed the player in the world.
+    entity: Option<i32>,
+    tags: Vec<String>,
+    skin: Option<String>,
+    slim: bool,
+    hat: bool,
+    listed: bool,
+    latency: i32,
+    list_order: i32,
+    list_name: Option<Nbt>,
+}
+
+/// The id a server in offline mode gives a player: the version 3 UUID of `OfflinePlayer:<name>`.
+fn offline_uuid(name: &str) -> u128 {
+    let mut digest = md5(format!("OfflinePlayer:{name}").as_bytes());
+    digest[6] = digest[6] & 0x0f | 0x30;
+    digest[8] = digest[8] & 0x3f | 0x80;
+    u128::from_be_bytes(digest)
+}
+
+/// Whether a `tp` or `kill` target (a name, or `@a[tag=x]` / `@e[tag=x]`) names this fake player.
+fn fake_selected(fake: &Fake, target: &str) -> bool {
+    if target.starts_with('@') {
+        return target
+            .split("tag=")
+            .nth(1)
+            .and_then(|t| t.split([',', ']']).next())
+            .is_some_and(|tag| fake.tags.iter().any(|t| t == tag));
+    }
+    fake.name == target
+}
+
+/// MD5 (RFC 1321), only for `offline_uuid`.
+fn md5(input: &[u8]) -> [u8; 16] {
+    const S: [u32; 64] = [
+        7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 5, 9, 14, 20, 5, 9, 14, 20, 5,
+        9, 14, 20, 5, 9, 14, 20, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 6, 10,
+        15, 21, 6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21,
+    ];
+    let k: Vec<u32> = (0..64)
+        .map(|i| ((i as f64 + 1.0).sin().abs() * 4_294_967_296.0) as u32)
+        .collect();
+    let mut state: [u32; 4] = [0x6745_2301, 0xefcd_ab89, 0x98ba_dcfe, 0x1032_5476];
+    let mut data = input.to_vec();
+    data.push(0x80);
+    while data.len() % 64 != 56 {
+        data.push(0);
+    }
+    data.extend_from_slice(&((input.len() as u64) * 8).to_le_bytes());
+    for block in data.chunks(64) {
+        let m: Vec<u32> = block
+            .chunks(4)
+            .map(|w| u32::from_le_bytes([w[0], w[1], w[2], w[3]]))
+            .collect();
+        let [mut a, mut b, mut c, mut d] = state;
+        for i in 0..64 {
+            let (f, g) = match i / 16 {
+                0 => ((b & c) | (!b & d), i),
+                1 => ((d & b) | (!d & c), (5 * i + 1) % 16),
+                2 => (b ^ c ^ d, (3 * i + 5) % 16),
+                _ => (c ^ (b | !d), (7 * i) % 16),
+            };
+            let rotated = a
+                .wrapping_add(f)
+                .wrapping_add(k[i])
+                .wrapping_add(m[g])
+                .rotate_left(S[i]);
+            a = d;
+            d = c;
+            c = b;
+            b = b.wrapping_add(rotated);
+        }
+        state[0] = state[0].wrapping_add(a);
+        state[1] = state[1].wrapping_add(b);
+        state[2] = state[2].wrapping_add(c);
+        state[3] = state[3].wrapping_add(d);
+    }
+    let mut out = [0u8; 16];
+    for (i, word) in state.iter().enumerate() {
+        out[i * 4..i * 4 + 4].copy_from_slice(&word.to_le_bytes());
+    }
+    out
 }
 
 /// What a score entry shows besides its owner: the score, a replacement name and a number format.
@@ -315,6 +427,12 @@ impl Shots {
                     swing.get("tag").and_then(Value::as_str).unwrap_or(""),
                     swing.get("hand").and_then(Value::as_str).unwrap_or("main"),
                 ));
+            }
+            if event["server_fake_player"].is_object() {
+                commands.push(format!("fake {}", event["server_fake_player"]));
+            }
+            if event["server_tab_list"].is_object() {
+                commands.push(format!("tablist {}", event["server_tab_list"]));
             }
             let blocks: Vec<([i32; 3], String)> = event["server_block"]
                 .as_object()
@@ -396,14 +514,31 @@ impl Shots {
                 .filter(|name| {
                     matches!(
                         *name,
-                        "pause" | "options" | "chat_options" | "language" | "controls" | "keybinds"
+                        "pause"
+                            | "options"
+                            | "chat_options"
+                            | "language"
+                            | "controls"
+                            | "keybinds"
+                            | "advancements"
                     )
                 })
-                .map(str::to_string);
+                .map(str::to_string)
+                .or_else(|| {
+                    (event["harness_quill"].as_bool() == Some(true)).then(|| "quill".to_string())
+                });
             let click = (event["ui"]["mouse"].as_str() == Some("press"))
                 .then(|| Some((event["ui"]["x"].as_f64()?, event["ui"]["y"].as_f64()?)))
                 .flatten()
                 .map(|(x, y)| (x as f32, y as f32));
+            let key = if let Some(text) = event["ui"]["text"].as_str() {
+                Some((winit::keyboard::KeyCode::KeyA, Some(text.to_string())))
+            } else {
+                event["ui"]["key"]
+                    .as_i64()
+                    .and_then(glfw_key)
+                    .map(|k| (k, None))
+            };
             let mut screens = Vec::new();
             if let Some(dialog) = event.get("harness_dialog").filter(|d| d.is_object()) {
                 screens.push(ScreenEvent::Dialog(json_nbt(dialog)));
@@ -439,12 +574,14 @@ impl Shots {
                 || screen.is_some()
                 || menu.is_some()
                 || click.is_some()
+                || key.is_some()
             {
                 events.push(Timed {
                     tick: event["tick"].as_u64().unwrap_or(0) as u32,
                     screen,
                     menu,
                     click,
+                    key,
                     commands,
                     blocks,
                     screens,
@@ -526,6 +663,9 @@ impl Shots {
             inventory: items("inventory"),
             creative: json["creative"].as_bool().unwrap_or(false),
             hardcore: json["harness_hardcore"].as_bool().unwrap_or(false),
+            cursor: json["harness_cursor"]
+                .as_array()
+                .and_then(|c| Some((c.first()?.as_f64()? as f32, c.get(1)?.as_f64()? as f32))),
             options_text: {
                 let mut text = String::new();
                 for (key, value) in json["options"].as_object().into_iter().flatten() {
@@ -582,6 +722,8 @@ impl Shots {
             mount_id: None,
             jump_scale: None,
             player_name: String::new(),
+            fakes: Vec::new(),
+            team_of: HashMap::new(),
             biome_cells: HashMap::new(),
         })
     }
@@ -658,6 +800,7 @@ impl Shots {
     pub fn frame(&mut self, now: Instant, ctx: &FrameContext) -> Frame {
         let (entity_id, items) = (ctx.entity_id, ctx.items);
         let mut frame = Frame {
+            cursor: self.cursor,
             hardcore: self.hardcore,
             ..Frame::default()
         };
@@ -703,6 +846,9 @@ impl Shots {
                 // panel (195x136 in the 427x240 GUI) is clicked this way.
                 frame.clicks.push((click.0 + 116.0, click.1 + 52.0));
             }
+            if let Some(key) = self.events[self.next_event - 1].key.take() {
+                frame.keys.push(key);
+            }
             let screens = std::mem::take(&mut self.events[self.next_event - 1].screens);
             for event in screens {
                 frame.events.extend(self.screen_event(event, items));
@@ -744,6 +890,24 @@ impl Shots {
         }
         frame
     }
+}
+
+/// The GLFW key codes the oracle's `ui.key` uses for editing screens.
+fn glfw_key(code: i64) -> Option<winit::keyboard::KeyCode> {
+    use winit::keyboard::KeyCode;
+    Some(match code {
+        256 => KeyCode::Escape,
+        257 => KeyCode::Enter,
+        259 => KeyCode::Backspace,
+        261 => KeyCode::Delete,
+        262 => KeyCode::ArrowRight,
+        263 => KeyCode::ArrowLeft,
+        264 => KeyCode::ArrowDown,
+        265 => KeyCode::ArrowUp,
+        268 => KeyCode::Home,
+        269 => KeyCode::End,
+        _ => return None,
+    })
 }
 
 /// A scenario JSON value as NBT: whole numbers are ints, other numbers floats, flags bytes.
@@ -1355,7 +1519,7 @@ impl Shots {
                     2
                 } else {
                     0
-                };
+                } | i32::from(a["background"].is_string());
                 let frame = match a["frame"].as_str() {
                     Some("challenge") => 1,
                     Some("goal") => 2,
@@ -1367,7 +1531,9 @@ impl Shots {
                     icon,
                     frame,
                     flags,
-                    background: None,
+                    background: a["background"]
+                        .as_str()
+                        .map(|name| format!("minecraft:gui/advancements/backgrounds/{name}")),
                     x: a["x"].as_f64().unwrap_or(0.0) as f32,
                     y: a["y"].as_f64().unwrap_or(0.0) as f32,
                 };
@@ -1674,6 +1840,96 @@ impl Shots {
                     })),
                     other => bail!("title {other} is not supported"),
                 }
+            }
+            // Our world is always at noon, the time the oracle's scenarios set.
+            ("time", _) => {}
+            ("fake", _) => self.fake(rest(line, 1), &mut out)?,
+            ("tablist", _) => {
+                let json: Value = serde_json::from_str(rest(line, 1)).context("tab list JSON")?;
+                let line = |key: &str| json[key].as_str().unwrap_or("").to_string();
+                out.push(PlayEvent::TabList(Box::new(hud_cb::TabList {
+                    header: Nbt::String(line("header")),
+                    footer: Nbt::String(line("footer")),
+                })));
+            }
+            ("gamemode", _) if self.fakes.iter().any(|f| f.name == word(2)) => {
+                let mode = ["survival", "creative", "adventure", "spectator"]
+                    .iter()
+                    .position(|m| *m == word(1))
+                    .context("game mode")? as i32;
+                let uuid = self
+                    .fakes
+                    .iter()
+                    .find(|f| f.name == word(2))
+                    .map(|f| f.uuid);
+                out.push(PlayEvent::PlayerInfoUpdate(entity_cb::PlayerInfoUpdate {
+                    actions: entity_cb::ACTION_UPDATE_GAME_MODE,
+                    entries: vec![entity_cb::PlayerInfoEntry {
+                        uuid: uuid.unwrap_or(0),
+                        game_mode: Some(mode),
+                        ..Default::default()
+                    }],
+                }));
+            }
+            ("tp", target) if self.fakes.iter().any(|f| fake_selected(f, target)) => {
+                let number = |i: usize| -> Result<f64> {
+                    word(i)
+                        .parse()
+                        .with_context(|| format!("tp needs a number at {i}"))
+                };
+                // A whole number for x or z names the block, so the command puts the entity at its centre.
+                let centred = |i: usize| -> Result<f64> {
+                    Ok(number(i)? + if word(i).contains('.') { 0.0 } else { 0.5 })
+                };
+                let position = [centred(2)?, number(3)? + f64::from(Y_SHIFT), centred(4)?];
+                let (yaw, pitch) = (
+                    word(5).parse().unwrap_or(0.0f32),
+                    word(6).parse().unwrap_or(0.0f32),
+                );
+                let angle = |degrees: f32| (degrees / 360.0 * 256.0).round() as i32 as i8;
+                let kind = self
+                    .names
+                    .entity_types
+                    .get("minecraft:player")
+                    .copied()
+                    .context("no player entity type")?;
+                let mut next = self.next_entity_id;
+                for fake in self.fakes.iter_mut().filter(|f| fake_selected(f, target)) {
+                    match fake.entity {
+                        Some(entity_id) => {
+                            out.push(PlayEvent::TeleportEntity(entity_cb::TeleportEntity {
+                                entity_id,
+                                position,
+                                motion: [0.0; 3],
+                                yaw,
+                                pitch,
+                                relative: 0,
+                                on_ground: true,
+                            }));
+                            out.push(PlayEvent::RotateHead(entity_cb::RotateHead {
+                                entity_id,
+                                head_yaw: angle(yaw),
+                            }));
+                        }
+                        None => {
+                            let entity_id = next;
+                            next += 1;
+                            fake.entity = Some(entity_id);
+                            out.push(PlayEvent::SpawnEntity(Box::new(entity_cb::SpawnEntity {
+                                entity_id,
+                                uuid: fake.uuid,
+                                kind,
+                                position,
+                                velocity: mako_protocol::v774::entities::LpVec3([0.0; 3]),
+                                pitch: angle(pitch),
+                                yaw: angle(yaw),
+                                head_yaw: angle(yaw),
+                                data: 0,
+                            })));
+                        }
+                    }
+                }
+                self.next_entity_id = next;
             }
             ("gamemode", _) => {
                 let mode = match word(1) {
@@ -2198,6 +2454,171 @@ impl Shots {
         Ok(out)
     }
 
+    /// `server_fake_player`: add, change or remove second players the way the oracle's server does.
+    fn fake(&mut self, spec: &str, out: &mut Vec<PlayEvent>) -> Result<()> {
+        use base64::Engine as _;
+        let json: Value = serde_json::from_str(spec).context("fake player JSON")?;
+        let name = json["name"].as_str().unwrap_or("Bot").to_string();
+        let flag = |key: &str| json[key].as_bool();
+        let list_name = |value: &str| {
+            (value != "none")
+                .then(|| serde_json::from_str::<Value>(value).map(|v| component(&v)))
+                .transpose()
+        };
+        if flag("all") == Some(true) {
+            for fake in &self.fakes {
+                out.push(presence_line(&fake.name, false));
+            }
+            let players: Vec<u128> = self.fakes.iter().map(|f| f.uuid).collect();
+            let entities: Vec<i32> = self.fakes.iter().filter_map(|f| f.entity).collect();
+            self.fakes.clear();
+            out.push(PlayEvent::PlayerInfoRemove(entity_cb::PlayerInfoRemove {
+                players,
+            }));
+            if !entities.is_empty() {
+                out.push(PlayEvent::RemoveEntities(entity_cb::RemoveEntities {
+                    entity_ids: entities,
+                }));
+            }
+        } else if flag("remove") == Some(true) {
+            if let Some(at) = self.fakes.iter().position(|f| f.name == name) {
+                let fake = self.fakes.remove(at);
+                out.push(presence_line(&fake.name, false));
+                out.push(PlayEvent::PlayerInfoRemove(entity_cb::PlayerInfoRemove {
+                    players: vec![fake.uuid],
+                }));
+                if let Some(entity_id) = fake.entity {
+                    out.push(PlayEvent::RemoveEntities(entity_cb::RemoveEntities {
+                        entity_ids: vec![entity_id],
+                    }));
+                }
+            }
+        } else if flag("update") == Some(true) {
+            let Some(fake) = self.fakes.iter_mut().find(|f| f.name == name) else {
+                bail!("no fake player {name}");
+            };
+            let mut actions = 0u8;
+            let mut entry = entity_cb::PlayerInfoEntry {
+                uuid: fake.uuid,
+                ..Default::default()
+            };
+            if let Some(latency) = json["latency"].as_i64() {
+                fake.latency = latency as i32;
+                actions |= entity_cb::ACTION_UPDATE_LATENCY;
+                entry.latency = Some(fake.latency);
+            }
+            if let Some(listed) = flag("listed") {
+                fake.listed = listed;
+                actions |= entity_cb::ACTION_UPDATE_LISTED;
+                entry.listed = Some(listed);
+            }
+            if let Some(hat) = flag("hat") {
+                fake.hat = hat;
+                actions |= entity_cb::ACTION_UPDATE_HAT;
+                entry.show_hat = Some(hat);
+            }
+            if let Some(order) = json["list_order"].as_i64() {
+                fake.list_order = order as i32;
+                actions |= entity_cb::ACTION_UPDATE_LIST_ORDER;
+                entry.list_order = Some(fake.list_order);
+            }
+            if let Some(value) = json["list_name"].as_str() {
+                fake.list_name = list_name(value)?;
+                actions |= entity_cb::ACTION_UPDATE_DISPLAY_NAME;
+                entry.display_name = Some(fake.list_name.clone());
+            }
+            if actions != 0 {
+                out.push(PlayEvent::PlayerInfoUpdate(entity_cb::PlayerInfoUpdate {
+                    actions,
+                    entries: vec![entry],
+                }));
+            }
+            if let (Some(sneak), Some(entity_id)) = (flag("sneak"), fake.entity) {
+                out.push(PlayEvent::SetEntityData(meta_cb::SetEntityData {
+                    entity_id,
+                    entries: vec![
+                        EntityDataEntry {
+                            index: 0,
+                            value: EntityDataValue::Byte(if sneak { 0x02 } else { 0 }),
+                        },
+                        EntityDataEntry {
+                            index: 6,
+                            value: EntityDataValue::Pose(if sneak { 5 } else { 0 }),
+                        },
+                    ],
+                }));
+            }
+        } else {
+            let names: Vec<String> = match json["count"].as_u64().filter(|c| *c > 0) {
+                Some(count) => (1..=count).map(|i| format!("{name}{i:02}")).collect(),
+                None => vec![name],
+            };
+            for name in names {
+                let skin = json["skin"].as_str().map(str::to_string);
+                let slim = flag("slim") == Some(true);
+                let fake = Fake {
+                    uuid: offline_uuid(&name),
+                    name,
+                    entity: None,
+                    tags: json["tag"]
+                        .as_str()
+                        .map(str::to_string)
+                        .into_iter()
+                        .collect(),
+                    skin,
+                    slim,
+                    hat: flag("hat") == Some(true),
+                    listed: flag("listed") != Some(false),
+                    latency: json["latency"].as_i64().unwrap_or(0) as i32,
+                    list_order: json["list_order"].as_i64().unwrap_or(0) as i32,
+                    list_name: match json["list_name"].as_str() {
+                        Some(value) => list_name(value)?,
+                        None => None,
+                    },
+                };
+                let properties = fake.skin.iter().map(|hash| {
+                    let metadata = if fake.slim {
+                        r#","metadata":{"model":"slim"}"#
+                    } else {
+                        ""
+                    };
+                    let textures = format!(
+                        r#"{{"textures":{{"SKIN":{{"url":"http://textures.minecraft.net/texture/{hash}"{metadata}}}}}}}"#
+                    );
+                    mako_protocol::v774::login::ProfileProperty {
+                        name: "textures".to_string(),
+                        value: base64::engine::general_purpose::STANDARD.encode(textures),
+                        signature: None,
+                    }
+                });
+                out.push(PlayEvent::PlayerInfoUpdate(entity_cb::PlayerInfoUpdate {
+                    actions: entity_cb::ACTION_ADD_PLAYER
+                        | entity_cb::ACTION_UPDATE_GAME_MODE
+                        | entity_cb::ACTION_UPDATE_LISTED
+                        | entity_cb::ACTION_UPDATE_LATENCY
+                        | entity_cb::ACTION_UPDATE_DISPLAY_NAME
+                        | entity_cb::ACTION_UPDATE_LIST_ORDER
+                        | entity_cb::ACTION_UPDATE_HAT,
+                    entries: vec![entity_cb::PlayerInfoEntry {
+                        uuid: fake.uuid,
+                        name: Some(fake.name.clone()),
+                        properties: properties.collect(),
+                        game_mode: Some(0),
+                        listed: Some(fake.listed),
+                        latency: Some(fake.latency),
+                        display_name: Some(fake.list_name.clone()),
+                        list_order: Some(fake.list_order),
+                        show_hat: Some(fake.hat),
+                        ..Default::default()
+                    }],
+                }));
+                out.push(presence_line(&fake.name, true));
+                self.fakes.push(fake);
+            }
+        }
+        Ok(())
+    }
+
     fn bar_events(bar: &BossBar) -> PlayEvent {
         PlayEvent::BossEvent(Box::new(hud_cb::BossEvent {
             uuid: bar.uuid,
@@ -2463,10 +2884,29 @@ impl Shots {
                 } else {
                     words[3..].iter().map(|w| (*w).to_string()).collect()
                 };
+                for member in &members {
+                    self.team_of.insert(member.clone(), name.clone());
+                }
                 out.push(PlayEvent::Team(Box::new(hud_cb::SetPlayerTeam {
                     name,
                     action: hud_cb::TeamAction::AddPlayers(members),
                 })));
+            }
+            // `team leave <member>`: one Remove Players packet for the team the member is in.
+            "leave" => {
+                let members: Vec<String> = if word(2).is_empty() || word(2) == "@p" {
+                    vec![self.player_name.clone()]
+                } else {
+                    words[2..].iter().map(|w| (*w).to_string()).collect()
+                };
+                for member in members {
+                    if let Some(team) = self.team_of.remove(&member) {
+                        out.push(PlayEvent::Team(Box::new(hud_cb::SetPlayerTeam {
+                            name: team,
+                            action: hud_cb::TeamAction::RemovePlayers(vec![member]),
+                        })));
+                    }
+                }
             }
             "remove" => out.push(PlayEvent::Team(Box::new(hud_cb::SetPlayerTeam {
                 name,
