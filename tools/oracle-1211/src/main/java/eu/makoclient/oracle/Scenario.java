@@ -89,6 +89,9 @@ final class Scenario {
 	/** Records the camera's eased eye height and its value one tick earlier each tick. */
 	@SerializedName("camera_eye")
 	boolean cameraEye;
+	/** Records where the camera is (position, angles, whether it is detached from the eye) each tick. */
+	@SerializedName("camera_pos")
+	boolean cameraPos;
 	/** Record the physics attributes (gravity, jump, step height, scale ...) every tick. */
 	@SerializedName("attrs")
 	boolean attrs;
@@ -113,6 +116,8 @@ final class Scenario {
 	int food = 20;
 	int[][] probe = new int[0][];
 	List<Stack> hotbar = new ArrayList<>();
+	/** Maps the server creates before the scenario: known colours under a fixed map id. */
+	List<MapSpec> maps = new ArrayList<>();
 	List<Stack> armor = new ArrayList<>();
 	List<Stack> inventory = new ArrayList<>();
 	Stack offhand;
@@ -136,7 +141,20 @@ final class Scenario {
 		float pitch;
 	}
 
+	static final class MapSpec {
+		int id;
+		/** "palette": every colour code 0..247 in 8 x 8 pixel cells, left to right, top to bottom. */
+		String pattern = "palette";
+		int scale;
+		int x;
+		int z;
+		boolean tracking;
+	}
+
 	static final class Stack {
+		/** A filled map's id (a map from "maps"). */
+		@SerializedName("map_id")
+		Integer mapId;
 		int slot;
 		String item;
 		int count = 1;
@@ -383,6 +401,8 @@ final class Scenario {
 		 * step, so the step's length is how long the state has to settle.
 		 */
 		String screenshot;
+		/** Presses the perspective key (F5) this many times on the first tick of this step. */
+		int f5;
 		/** Holds the player list key (Tab) during this step. */
 		boolean tab;
 		/** Holds the chat screen open during this step. */

@@ -531,6 +531,7 @@ public final class Oracle {
 
 	private void finishScenario(Minecraft mc) {
 		Capture.recordSounds(false);
+		mc.options.setCameraType(net.minecraft.client.CameraType.FIRST_PERSON);
 		releaseKeys(mc);
 		if (mc.screen != null) {
 			mc.player.closeContainer();
@@ -997,6 +998,9 @@ public final class Oracle {
 			if (player.containerMenu != player.inventoryMenu) {
 				player.closeContainer();
 			}
+			for (Scenario.MapSpec spec : target.maps) {
+				createMap(world, spec);
+			}
 			player.getInventory().clearContent();
 			player.containerMenu.setCarried(ItemStack.EMPTY);
 			player.setItemSlot(EquipmentSlot.HEAD, ItemStack.EMPTY);
@@ -1328,6 +1332,17 @@ public final class Oracle {
 		if (spec.damage != null) {
 			stack.setDamageValue(spec.damage);
 		}
+		if (spec.mapId != null) {
+			try {
+				Class<?> idClass = Class.forName("net.minecraft.world.level.saveddata.maps.MapId");
+				Object id = idClass.getConstructor(int.class).newInstance(spec.mapId);
+				@SuppressWarnings({"unchecked", "rawtypes"})
+				net.minecraft.core.component.DataComponentType type = DataComponents.MAP_ID;
+				stack.set(type, id);
+			} catch (ReflectiveOperationException e) {
+				throw new IllegalStateException("cannot set the map id", e);
+			}
+		}
 		if (spec.customName != null) {
 			stack.set(DataComponents.CUSTOM_NAME, Component.literal(spec.customName));
 		}
@@ -1335,6 +1350,46 @@ public final class Oracle {
 			stack.set(DataComponents.UNBREAKABLE, Unit.INSTANCE);
 		}
 		return stack;
+	}
+
+	/** Creates map data with a known picture under the scenario's fixed id (by reflection, no mapping lookups). */
+	private static void createMap(ServerLevel world, Scenario.MapSpec spec) {
+		try {
+			Class<?> dataClass = Class.forName("net.minecraft.world.level.saveddata.maps.MapItemSavedData");
+			Method create = null;
+			for (Method m : dataClass.getMethods()) {
+				if (m.getName().equals("createFresh") && m.getParameterCount() == 6) {
+					create = m;
+				}
+			}
+			if (create == null) {
+				throw new NoSuchMethodException("MapItemSavedData.createFresh");
+			}
+			Object data = create.invoke(null, (double) spec.x, (double) spec.z, (byte) spec.scale,
+					spec.tracking, false, world.dimension());
+			// Locked, so the server does not repaint the map from the world while it is held.
+			data = dataClass.getMethod("locked").invoke(data);
+			byte[] colors = (byte[]) dataClass.getField("colors").get(data);
+			for (int y = 0; y < 128; y++) {
+				for (int x = 0; x < 128; x++) {
+					colors[y * 128 + x] = (byte) (((y / 8) * 16 + x / 8) % 248);
+				}
+			}
+			Class<?> idClass = Class.forName("net.minecraft.world.level.saveddata.maps.MapId");
+			Object id = idClass.getConstructor(int.class).newInstance(spec.id);
+			Method set = null;
+			for (Method m : world.getClass().getMethods()) {
+				if (m.getName().equals("setMapData") && m.getParameterCount() == 2) {
+					set = m;
+				}
+			}
+			if (set == null) {
+				throw new NoSuchMethodException("Level.setMapData");
+			}
+			set.invoke(world, id, data);
+		} catch (ReflectiveOperationException e) {
+			throw new IllegalStateException("cannot create map " + spec.id, e);
+		}
 	}
 
 	private static Item item(String name) {
@@ -1518,6 +1573,9 @@ public final class Oracle {
 		}
 		if (input.useClick) {
 			KeyMapping.click(o.keyUse.getDefaultKey());
+		}
+		for (int i = 0; i < input.f5; i++) {
+			KeyMapping.click(o.keyTogglePerspective.getDefaultKey());
 		}
 		if (input.slot != null) {
 			mc.player.getInventory().setSelectedSlot(input.slot);
@@ -2148,6 +2206,18 @@ public final class Oracle {
 		}
 	}
 
+	/** The camera's position as raw double bits: x, y, z. */
+	private static List<String> cameraPosition(Camera camera) {
+		try {
+			Field field = Camera.class.getDeclaredField("position");
+			field.setAccessible(true);
+			Vec3 at = (Vec3) field.get(camera);
+			return Arrays.asList(bits(at.x), bits(at.y), bits(at.z));
+		} catch (ReflectiveOperationException e) {
+			throw new IllegalStateException("camera has no position field", e);
+		}
+	}
+
 	private Map<String, Object> snapshot(LocalPlayer p, int tick) {
 		Map<String, Object> s = new LinkedHashMap<>();
 		Vec3 motion = p.getDeltaMovement();
@@ -2279,6 +2349,13 @@ public final class Oracle {
 			Camera camera = Minecraft.getInstance().gameRenderer.getMainCamera();
 			s.put("camera_eye_height", Integer.toHexString(Float.floatToRawIntBits(cameraFloat(camera, "eyeHeight"))));
 			s.put("camera_eye_height_old", Integer.toHexString(Float.floatToRawIntBits(cameraFloat(camera, "eyeHeightOld"))));
+		}
+		if (scenario.cameraPos) {
+			Camera camera = Minecraft.getInstance().gameRenderer.getMainCamera();
+			s.put("camera_pos", cameraPosition(camera));
+			s.put("camera_yaw", Integer.toHexString(Float.floatToRawIntBits(cameraFloat(camera, "yRot"))));
+			s.put("camera_pitch", Integer.toHexString(Float.floatToRawIntBits(cameraFloat(camera, "xRot"))));
+			s.put("camera_type", Minecraft.getInstance().options.getCameraType().name());
 		}
 		if (scenario.fall) {
 			s.put("fall_distance", Long.toHexString(Double.doubleToRawLongBits(p.fallDistance)));
@@ -2784,6 +2861,11 @@ public final class Oracle {
 			return;
 		}
 		Screen current = mc.screen;
+		log("ui action on " + (current == null ? "no screen" : current.getClass().getName()));
+		if (current == null && (action.text != null || action.key != null || action.mouse != null)) {
+			log("ui action skipped: no screen is open");
+			return;
+		}
 		if (action.text != null && current != null) {
 			log("ui text " + action.text.length() + " chars on " + current.getClass().getName());
 			try {
@@ -2840,6 +2922,7 @@ public final class Oracle {
 			switch (action.mouse) {
 				case "press" -> current.mouseClicked(event, false);
 				case "release" -> current.mouseReleased(event);
+				case "move" -> moveCursor(mc, x, y);
 				default -> throw new IllegalStateException("unknown mouse action " + action.mouse);
 			}
 			return;

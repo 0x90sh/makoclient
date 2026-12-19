@@ -937,6 +937,8 @@ const MAX_DEFINITION_DEPTH: u8 = 8;
 pub struct HeldSprite {
     pub model: HeldModel,
     pub atlas: Image,
+    /// The model's own first-person left-hand display, when it has one (`firstperson_lefthand`).
+    pub first_person_left: Option<ItemDisplay>,
 }
 
 fn without_namespace(name: &str) -> &str {
@@ -991,6 +993,10 @@ fn bake_held_v774(read: &mut dyn FnMut(&str) -> Option<Vec<u8>>, item: &str) -> 
     let item = without_namespace(item);
     if !safe_name(item) {
         return None;
+    }
+    // Shields have no model file; `shield_blocking` is the raised one.
+    if matches!(item, "shield" | "shield_blocking") {
+        return bake_shield(read, item == "shield_blocking");
     }
     let definition: Value =
         serde_json::from_slice(&read(&format!("{ITEM_DEFINITIONS}{item}.json"))?).ok()?;
@@ -1114,7 +1120,118 @@ fn bake_held_v774(read: &mut dyn FnMut(&str) -> Option<Vec<u8>>, item: &str) -> 
             height: HELD_ATLAS,
             rgba,
         },
+        first_person_left: chain
+            .iter()
+            .find_map(|m| m.get("display")?.get("firstperson_lefthand"))
+            .map(|value| ItemDisplay::from_json(Some(value))),
     })
+}
+
+/// The shield is drawn by its own renderer, not from a model file: a plate and a handle with the
+/// texture's layout (the plate's front and back faces side by side, the handle's net after them).
+/// Only the base shield texture is used, without banner patterns.
+fn bake_shield(
+    read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
+    blocking: bool,
+) -> Option<HeldSprite> {
+    let texture = crate::decode_png(&read(
+        "assets/minecraft/textures/entity/shield_base_nopattern.png",
+    )?)
+    .ok()?;
+    if texture.width != 64 || texture.height != 64 {
+        return None;
+    }
+    let mut rgba = vec![0u8; (HELD_ATLAS * HELD_ATLAS * 4) as usize];
+    for y in 0..64usize {
+        let from = y * 64 * 4;
+        let to = y * HELD_ATLAS as usize * 4;
+        rgba[to..to + 64 * 4].copy_from_slice(&texture.rgba[from..from + 64 * 4]);
+    }
+    let model: Value = serde_json::from_slice(&read(&format!(
+        "{ITEM_MODELS}{}.json",
+        if blocking {
+            "shield_blocking"
+        } else {
+            "shield"
+        }
+    ))?)
+    .ok()?;
+    let display = |key: &str| model.get("display").and_then(|d| d.get(key));
+    // Boxes of the entity model in its own pixel units (x right, y down, z toward the viewer):
+    // origin, size and the texture corner they unfold from.
+    let boxes: [([f32; 3], [f32; 3], [f32; 2]); 2] = [
+        ([-6.0, -11.0, -2.0], [12.0, 22.0, 1.0], [0.0, 0.0]),
+        ([-1.0, -3.0, -1.0], [2.0, 6.0, 6.0], [26.0, 0.0]),
+    ];
+    let mut quads = Vec::new();
+    for (origin, size, uv) in boxes {
+        push_box(origin, size, uv, &mut quads);
+    }
+    Some(HeldSprite {
+        model: HeldModel {
+            quads,
+            block: true,
+            frame_turned: false,
+            third_person: ItemDisplay::from_json(display("thirdperson_righthand")),
+            first_person: ItemDisplay::from_json(display("firstperson_righthand")),
+        },
+        atlas: Image {
+            width: HELD_ATLAS,
+            height: HELD_ATLAS,
+            rgba,
+        },
+        first_person_left: display("firstperson_lefthand").map(|v| ItemDisplay::from_json(Some(v))),
+    })
+}
+
+/// The six faces of an entity-model box as held quads. The renderer turns the model over
+/// (scale 1, -1, -1) and a pixel is 1/16, so a point (x, y, z) lands at (x, -y, -z) / 16.
+fn push_box(origin: Vec3, size: Vec3, uv: [f32; 2], out: &mut Vec<HeldQuad>) {
+    let (x0, y0, z0) = (origin[0], origin[1], origin[2]);
+    let (x1, y1, z1) = (x0 + size[0], y0 + size[1], z0 + size[2]);
+    let [u, v] = uv;
+    let (w, h, d) = (size[0], size[1], size[2]);
+    let p = |x: f32, y: f32, z: f32| [x, y, z];
+    let faces: [([Vec3; 4], [f32; 4], Vec3); 6] = [
+        (
+            [p(x0, y0, z0), p(x1, y0, z0), p(x1, y1, z0), p(x0, y1, z0)],
+            [u + d, v + d, u + d + w, v + d + h],
+            [0.0, 0.0, -1.0],
+        ),
+        (
+            [p(x1, y0, z1), p(x0, y0, z1), p(x0, y1, z1), p(x1, y1, z1)],
+            [u + 2.0 * d + w, v + d, u + 2.0 * d + 2.0 * w, v + d + h],
+            [0.0, 0.0, 1.0],
+        ),
+        (
+            [p(x0, y0, z1), p(x0, y0, z0), p(x0, y1, z0), p(x0, y1, z1)],
+            [u, v + d, u + d, v + d + h],
+            [-1.0, 0.0, 0.0],
+        ),
+        (
+            [p(x1, y0, z0), p(x1, y0, z1), p(x1, y1, z1), p(x1, y1, z0)],
+            [u + d + w, v + d, u + 2.0 * d + w, v + d + h],
+            [1.0, 0.0, 0.0],
+        ),
+        (
+            [p(x0, y0, z1), p(x1, y0, z1), p(x1, y0, z0), p(x0, y0, z0)],
+            [u + d, v, u + d + w, v + d],
+            [0.0, -1.0, 0.0],
+        ),
+        (
+            [p(x0, y1, z0), p(x1, y1, z0), p(x1, y1, z1), p(x0, y1, z1)],
+            [u + d + w, v, u + d + 2.0 * w, v + d],
+            [0.0, 1.0, 0.0],
+        ),
+    ];
+    for (corners, [u0, v0, u1, v1], normal) in faces {
+        out.push(HeldQuad {
+            corners: corners.map(|c| [c[0] / 16.0, -c[1] / 16.0, -c[2] / 16.0]),
+            uv: [[u0, v0], [u1, v0], [u1, v1], [u0, v1]],
+            normal: [normal[0], -normal[1], -normal[2]],
+            tint: TINT_NONE,
+        });
+    }
 }
 
 impl VersionJar {

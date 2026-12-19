@@ -1,0 +1,531 @@
+//! The passive and neutral mobs (horses, cats, fish, golems, ...): models from
+//! `mako_render::v774::passive_models`, drawn with layered, variant-dependent textures that are
+//! loaded from the player's jar on demand into a small region of the entity sheet.
+//!
+//! The region sits behind every other cell (banners last) and starts on a row, so the sniffer's
+//! 192 x 192 texture can take a 2 x 2 block of cells; everything else shares the other cells:
+//! textures up to 64 x 64 take a quarter of a cell, bigger ones a whole cell. A texture stays
+//! while it was used within the last frames; the cell with the oldest use is replaced.
+
+use glam::{Mat4, Vec3};
+use mako_assets::{Image, decode_png};
+use mako_render::v774::passive_models::{BASE, CAT_NAMES, PModel, WOLF_NAMES};
+use mako_render::v774::{EntityMeshV774, Look, MAX_PARTS, MobPose, MobQuad, SHEET_SLOTS};
+use mako_world_v774::Entity;
+use mako_world_v774::World;
+use rustc_hash::{FxHashMap, FxHashSet};
+
+use super::{EntitiesV774Client, EntityScene, entity_in_water};
+use crate::v774_game::banners::{RING_SLOTS as BANNER_SLOTS, banner_start};
+
+/// Cells with four 64 x 64 quarters each.
+const SMALL_CELLS: usize = 8;
+/// Cells that hold one texture of up to 128 x 128.
+const BIG_CELLS: usize = 20;
+const CELL: u32 = 128;
+const QUARTER: u32 = 64;
+/// Slots of the region: two sheet rows.
+const REGION_SLOTS: u16 = 32;
+const COLUMNS: u16 = 16;
+
+/// The first cell of the region, a row start behind the banner ring.
+pub fn region_start() -> u16 {
+    (banner_start() + BANNER_SLOTS as u16).div_ceil(COLUMNS) * COLUMNS
+}
+
+/// Whether the region fits in the sheet (it is switched off when other cells grew into it).
+pub fn region_fits() -> bool {
+    usize::from(region_start() + REGION_SLOTS) <= usize::from(SHEET_SLOTS)
+}
+
+/// The slot of the `index`-th cell outside the sniffer block.
+fn pool_slot(index: usize) -> u16 {
+    let start = region_start();
+    if index < 14 {
+        start + 2 + index as u16
+    } else {
+        start + COLUMNS + 2 + (index - 14) as u16
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Placement {
+    slot: u16,
+    /// Where the texture starts inside its cell, in texels.
+    shift: [u32; 2],
+    size: [u32; 2],
+}
+
+#[derive(Default)]
+struct Textures {
+    resident: FxHashMap<&'static str, Placement>,
+    small: Vec<Option<(&'static str, u64)>>,
+    small_pixels: Vec<Vec<u8>>,
+    big: Vec<Option<(&'static str, u64)>>,
+    sniffer: Option<(&'static str, u64)>,
+    failed: FxHashSet<&'static str>,
+    uploads: Vec<(u16, Image)>,
+    frame: u64,
+}
+
+impl Textures {
+    fn begin(&mut self) {
+        self.frame += 1;
+        if self.small.is_empty() {
+            self.small = vec![None; SMALL_CELLS * 4];
+            self.small_pixels = vec![Vec::new(); SMALL_CELLS];
+            self.big = vec![None; BIG_CELLS];
+        }
+    }
+
+    fn touch(&mut self, path: &'static str, placement: Placement) {
+        let frame = self.frame;
+        let entry = if placement.size == [192, 192] {
+            Some(&mut self.sniffer)
+        } else if placement.size[0] <= QUARTER && placement.size[1] <= QUARTER {
+            let cell = usize::from(placement.slot - pool_slot(0));
+            let _ = cell;
+            self.small
+                .iter_mut()
+                .find(|e| e.as_ref().is_some_and(|(p, _)| *p == path))
+        } else {
+            self.big
+                .iter_mut()
+                .find(|e| e.as_ref().is_some_and(|(p, _)| *p == path))
+        };
+        if let Some(Some((_, used))) = entry {
+            *used = frame;
+        }
+    }
+
+    fn get(&self, path: &'static str) -> Option<Placement> {
+        self.resident.get(path).copied()
+    }
+
+    /// Makes `path` resident, loading it with `read` when it is not.
+    fn ensure(
+        &mut self,
+        path: &'static str,
+        read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
+    ) -> Option<Placement> {
+        if let Some(placement) = self.resident.get(path).copied() {
+            self.touch(path, placement);
+            return Some(placement);
+        }
+        if self.failed.contains(path) {
+            return None;
+        }
+        let image = read(path).and_then(|bytes| decode_png(&bytes).ok());
+        let Some(image) = image else {
+            self.failed.insert(path);
+            return None;
+        };
+        let size = [image.width, image.height];
+        let frame = self.frame;
+        if size == [192, 192] {
+            if self.sniffer.is_some_and(|(_, used)| used >= frame) {
+                return None;
+            }
+            if let Some((old, _)) = self.sniffer.take() {
+                self.resident.remove(old);
+            }
+            let start = region_start();
+            // The four tiles of the texture: 128 x 128, 64 x 128, 128 x 64 and 64 x 64.
+            for (slot, x, y, w, h) in [
+                (start, 0, 0, 128, 128),
+                (start + 1, 128, 0, 64, 128),
+                (start + COLUMNS, 0, 128, 128, 64),
+                (start + COLUMNS + 1, 128, 128, 64, 64),
+            ] {
+                self.uploads.push((slot, crop(&image, x, y, w, h)));
+            }
+            self.sniffer = Some((path, frame));
+            let placement = Placement {
+                slot: start,
+                shift: [0, 0],
+                size,
+            };
+            self.resident.insert(path, placement);
+            return Some(placement);
+        }
+        if size[0] == 0 || size[1] == 0 || size[0] > CELL || size[1] > CELL {
+            self.failed.insert(path);
+            return None;
+        }
+        let placement = if size[0] <= QUARTER && size[1] <= QUARTER {
+            let index = (0..self.small.len())
+                .filter(|&i| self.small[i].is_none_or(|(_, used)| used < frame))
+                .min_by_key(|&i| self.small[i].map_or(0, |(_, used)| used))?;
+            if let Some((old, _)) = self.small[index].take() {
+                self.resident.remove(old);
+            }
+            let cell = index / 4;
+            let shift = [
+                (index % 2) as u32 * QUARTER,
+                (index / 2 % 2) as u32 * QUARTER,
+            ];
+            let pixels = &mut self.small_pixels[cell];
+            if pixels.is_empty() {
+                pixels.resize((CELL * CELL * 4) as usize, 0);
+            }
+            for row in 0..QUARTER {
+                let at = (((shift[1] + row) * CELL + shift[0]) * 4) as usize;
+                pixels[at..at + (QUARTER * 4) as usize].fill(0);
+            }
+            for row in 0..size[1] {
+                let from = (row * size[0] * 4) as usize;
+                let to = (((shift[1] + row) * CELL + shift[0]) * 4) as usize;
+                let len = (size[0] * 4) as usize;
+                pixels[to..to + len].copy_from_slice(&image.rgba[from..from + len]);
+            }
+            let slot = pool_slot(cell);
+            self.uploads.push((
+                slot,
+                Image {
+                    width: CELL,
+                    height: CELL,
+                    rgba: pixels.clone(),
+                },
+            ));
+            self.small[index] = Some((path, frame));
+            Placement { slot, shift, size }
+        } else {
+            let index = (0..self.big.len())
+                .filter(|&i| self.big[i].is_none_or(|(_, used)| used < frame))
+                .min_by_key(|&i| self.big[i].map_or(0, |(_, used)| used))?;
+            if let Some((old, _)) = self.big[index].take() {
+                self.resident.remove(old);
+            }
+            let slot = pool_slot(SMALL_CELLS + index);
+            self.uploads.push((slot, image));
+            self.big[index] = Some((path, frame));
+            Placement {
+                slot,
+                shift: [0, 0],
+                size,
+            }
+        };
+        self.resident.insert(path, placement);
+        Some(placement)
+    }
+}
+
+fn crop(image: &Image, x: u32, y: u32, w: u32, h: u32) -> Image {
+    let mut rgba = Vec::with_capacity((w * h * 4) as usize);
+    for row in 0..h {
+        let at = (((y + row) * image.width + x) * 4) as usize;
+        rgba.extend_from_slice(&image.rgba[at..at + (w * 4) as usize]);
+    }
+    Image {
+        width: w,
+        height: h,
+        rgba,
+    }
+}
+
+#[derive(Default)]
+pub struct Passive {
+    textures: Textures,
+    quads: Vec<MobQuad>,
+    mats: Option<Box<[Mat4; MAX_PARTS]>>,
+}
+
+impl Passive {
+    pub fn drain_uploads(&mut self) -> std::vec::Drain<'_, (u16, Image)> {
+        self.textures.uploads.drain(..)
+    }
+}
+
+/// What the entity data of `entity` says about its look. The indices are those of the 1.21.11
+/// entity data of each type, read from the real client's synced data (checklist row).
+pub fn look_of(name: &str, world: &World, entity: &Entity) -> Look {
+    use mako_protocol::v774::metadata::EntityDataValue as V;
+    let short = name.strip_prefix("minecraft:").unwrap_or(name);
+    let meta = |index: u8| entity.metadata.get(&index);
+    let int = |index: u8| match meta(index) {
+        Some(V::Int(v)) => Some(*v),
+        _ => None,
+    };
+    let byte = |index: u8| match meta(index) {
+        Some(V::Byte(v)) => *v,
+        _ => 0,
+    };
+    let flag = |index: u8| matches!(meta(index), Some(V::Boolean(true)));
+    let registry_name = |registry: &str, index: u8| -> Option<&str> {
+        let id = match meta(index) {
+            Some(V::CatVariant(id) | V::WolfVariant(id) | V::FrogVariant(id)) => *id,
+            _ => return None,
+        };
+        world.registries.name(registry, id)
+    };
+    let mut look = Look::default();
+    match short {
+        "cat" => {
+            if let Some(name) = registry_name("minecraft:cat_variant", 19) {
+                let short = name.strip_prefix("minecraft:").unwrap_or(name);
+                look.variant = CAT_NAMES.iter().position(|n| *n == short).unwrap_or(0) as u8;
+            }
+            let flags = byte(17);
+            look.sitting = flags & 1 != 0;
+            look.tame = flags & 4 != 0;
+            look.lying = flag(20);
+            if look.tame {
+                look.collar = int(22).unwrap_or(14).clamp(0, 15) as i8;
+            }
+        }
+        "rabbit" => {
+            look.variant = match int(17) {
+                Some(99) => 7,
+                Some(v) => v.clamp(0, 6) as u8,
+                None => 0,
+            };
+        }
+        "fox" => {
+            look.variant = u8::from(int(17) == Some(1));
+            look.sleeping = byte(18) & 0x20 != 0;
+        }
+        "bee" => {
+            let flags = byte(17);
+            look.angry = flags & 0x02 != 0;
+            look.flag = flags & 0x08 != 0;
+        }
+        "horse" => {
+            let v = int(18).unwrap_or(0);
+            look.variant = (v & 0xff).clamp(0, 6) as u8;
+            look.marking = ((v >> 8) & 0xff).clamp(0, 4) as u8;
+        }
+        "llama" | "trader_llama" => look.variant = int(20).unwrap_or(0).clamp(0, 3) as u8,
+        "wolf" => {
+            if let Some(name) = registry_name("minecraft:wolf_variant", 22) {
+                let short = name.strip_prefix("minecraft:").unwrap_or(name);
+                look.variant = WOLF_NAMES.iter().position(|n| *n == short).unwrap_or(3) as u8;
+            } else {
+                look.variant = 3;
+            }
+            look.tame = byte(17) & 4 != 0;
+            look.angry = matches!(meta(21), Some(V::Long(t)) if *t > 0);
+            if look.tame {
+                look.collar = int(20).unwrap_or(14).clamp(0, 15) as i8;
+            }
+        }
+        "frog" => {
+            look.variant = match registry_name("minecraft:frog_variant", 17) {
+                Some(n) if n.ends_with("cold") => 0,
+                Some(n) if n.ends_with("warm") => 2,
+                _ => 1,
+            };
+        }
+        "axolotl" => look.variant = int(17).unwrap_or(1).clamp(0, 4) as u8,
+        "pufferfish" => look.puff = int(17).unwrap_or(0).clamp(0, 2) as u8,
+        "tropical_fish" => {
+            let v = int(17).unwrap_or(0);
+            look.variant = u8::from(v & 0xff != 0);
+            look.marking = ((v >> 8) & 0xff).clamp(0, 5) as u8;
+            look.body_colour = ((v >> 16) & 0xff).clamp(0, 15) as u8;
+            look.pattern_colour = ((v >> 24) & 0xff).clamp(0, 15) as u8;
+        }
+        "mooshroom" => {
+            look.variant = match meta(17) {
+                Some(V::Int(v)) => u8::from(*v != 0),
+                Some(V::String(t)) => u8::from(t.contains("brown")),
+                _ => 0,
+            };
+        }
+        "panda" => {
+            let main = byte(20);
+            let hidden = byte(21);
+            let recessive = |g: i8| g == 4 || g == 5;
+            look.variant = if recessive(main) && main != hidden {
+                0
+            } else {
+                main.clamp(0, 6) as u8
+            };
+        }
+        "strider" => look.flag = flag(18),
+        "armadillo" => {
+            look.flag = matches!(meta(17), Some(V::ArmadilloState(1 | 2)));
+        }
+        "parrot" => look.variant = int(19).unwrap_or(0).clamp(0, 4) as u8,
+        _ => {}
+    }
+    look
+}
+
+impl EntitiesV774Client {
+    /// Loads the textures the passive mobs within `range` of `center` need.
+    pub fn prepare_passive(
+        &mut self,
+        world: &World,
+        center: [f64; 3],
+        range: f64,
+        read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
+    ) {
+        if !region_fits() {
+            return;
+        }
+        self.passive.textures.begin();
+        for entity in world.entities.iter() {
+            let Some(name) = world.entity_name(entity.id) else {
+                continue;
+            };
+            let Some(model) = mako_render::v774::passive_model(name) else {
+                continue;
+            };
+            let distance: f64 = entity
+                .position
+                .iter()
+                .zip(center)
+                .map(|(a, b)| (a - b) * (a - b))
+                .sum();
+            if distance > range * range {
+                continue;
+            }
+            let look = look_of(name, world, entity);
+            for layer in model.layers_of(&look).as_slice() {
+                let _ = self.passive.textures.ensure(layer.path, read);
+            }
+        }
+    }
+
+    pub fn drain_passive_uploads(&mut self) -> std::vec::Drain<'_, (u16, Image)> {
+        self.passive.drain_uploads()
+    }
+
+    /// Draws one passive mob; false when its textures are not loaded yet.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn draw_passive(
+        &mut self,
+        scene: &EntityScene<'_>,
+        entity: &Entity,
+        name: &str,
+        model: &'static PModel,
+        motion: &mako_world_v774::EntityPose,
+        position: Vec3,
+        brightness: f32,
+        mesh: &mut EntityMeshV774,
+    ) {
+        if !region_fits() {
+            return;
+        }
+        let world = scene.world;
+        let mut look = look_of(name, world, entity);
+        let swimming_water = scene
+            .water
+            .as_ref()
+            .is_some_and(|blocks| entity_in_water(blocks, motion.position));
+        look.flop = look.flop && !swimming_water;
+        let baby = mako_world_v774::sizes::baby_metadata_index(name).is_some_and(|idx| {
+            matches!(
+                entity.metadata.get(&idx),
+                Some(mako_protocol::v774::metadata::EntityDataValue::Boolean(
+                    true
+                ))
+            )
+        });
+        let pose = MobPose {
+            position,
+            body_yaw: motion.body_yaw,
+            head_yaw: motion.head_yaw,
+            head_pitch: motion.pitch,
+            limb_swing: motion.limb_swing,
+            limb_amount: motion.limb_amount,
+            age: motion.age,
+            swing: motion.swing,
+            swing_off_hand: motion.swing_off_hand,
+            on_ground: entity.on_ground,
+            baby,
+            ..MobPose::default()
+        };
+        let mats = self
+            .passive
+            .mats
+            .get_or_insert_with(|| Box::new([Mat4::IDENTITY; MAX_PARTS]));
+        model.pose_parts(&pose, &look, mats);
+        let layers = model.layers_of(&look);
+        for layer in layers.as_slice() {
+            let Some(placement) = self.passive.textures.get(layer.path) else {
+                continue;
+            };
+            model.emit(
+                mats,
+                layer.mask,
+                layer.grow,
+                placement.size,
+                &mut self.passive.quads,
+            );
+            let shift = [
+                placement.shift[0] as f32 / placement.size[0] as f32,
+                placement.shift[1] as f32 / placement.size[1] as f32,
+            ];
+            if shift != [0.0, 0.0] {
+                for quad in &mut self.passive.quads {
+                    for uv in &mut quad.uvs {
+                        uv[0] += shift[0];
+                        uv[1] += shift[1];
+                    }
+                }
+            }
+            if layer.emissive {
+                mesh.push_emissive(&self.passive.quads, placement.slot, placement.size);
+            } else {
+                mesh.push_tinted(
+                    &self.passive.quads,
+                    false,
+                    placement.slot,
+                    placement.size,
+                    brightness,
+                    motion.hurt,
+                    layer.tint,
+                );
+            }
+        }
+        let _ = BASE;
+        if model.shadow > 0.0 {
+            let radius = if baby {
+                model.shadow * 0.5
+            } else {
+                model.shadow
+            };
+            let centre = position + Vec3::Y * 0.01;
+            let (x, z) = (Vec3::X * radius, Vec3::Z * radius);
+            let quad = MobQuad {
+                corners: [
+                    centre + x + z,
+                    centre - x + z,
+                    centre - x - z,
+                    centre + x - z,
+                ],
+                uvs: [[1.0, 0.0], [0.0, 0.0], [0.0, 1.0], [1.0, 1.0]],
+                normal: Vec3::Y,
+                part: "shadow",
+                overlay: false,
+                translucent: false,
+            };
+            mesh.push(
+                &[quad],
+                false,
+                super::shadow_slot(),
+                [super::SHADOW_SIZE, super::SHADOW_SIZE],
+                1.0,
+                false,
+            );
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_passive_region_fits_in_the_entity_sheet() {
+        // The region switches itself off when other cells grow into it; that must not happen
+        // silently, or every passive mob disappears.
+        assert!(
+            region_fits(),
+            "region {}..{} past {SHEET_SLOTS}",
+            region_start(),
+            region_start() + REGION_SLOTS
+        );
+    }
+}

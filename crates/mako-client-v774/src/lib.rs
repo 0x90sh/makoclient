@@ -65,5 +65,6 @@ pub mod v774_sign_text;
 pub mod v774_sounds;
 pub mod v774_titles;
 pub mod v774_tooltip;
+pub mod v774_view;
 pub mod v774_weather;
 pub mod v774_worlds;

@@ -338,6 +338,10 @@ impl EntityStore {
         true
     }
 
+    pub fn get_mut(&mut self, id: i32) -> Option<&mut Entity> {
+        self.entities.get_mut(&id)
+    }
+
     pub fn get(&self, id: i32) -> Option<&Entity> {
         self.entities.get(&id)
     }

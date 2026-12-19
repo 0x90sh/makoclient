@@ -1,0 +1,116 @@
+{
+ "name": "sign_hanging_crimson",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": -90.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -1,
+    7,
+    -1
+   ],
+   "to": [
+    1,
+    7,
+    1
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "hotbar": [
+  {
+   "slot": 0,
+   "item": "minecraft:crimson_hanging_sign"
+  }
+ ],
+ "events": [
+  {
+   "tick": 8,
+   "harness_sign": {
+    "pos": [
+     0,
+     6,
+     0
+    ],
+    "front": true,
+    "state": "minecraft:crimson_hanging_sign[attached=false,rotation=0,waterlogged=false]"
+   }
+  },
+  {
+   "tick": 20,
+   "ui": {
+    "text": "Hello"
+   }
+  },
+  {
+   "tick": 21,
+   "ui": {
+    "key": 264
+   }
+  },
+  {
+   "tick": 22,
+   "ui": {
+    "text": "World wide web"
+   }
+  },
+  {
+   "tick": 23,
+   "ui": {
+    "key": 264
+   }
+  },
+  {
+   "tick": 24,
+   "ui": {
+    "text": "iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii"
+   }
+  },
+  {
+   "tick": 25,
+   "ui": {
+    "key": 264
+   }
+  },
+  {
+   "tick": 26,
+   "ui": {
+    "text": "WWWWWWWWWWWWWWWWWWWWWWWW"
+   }
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 4,
+   "keys": "V"
+  },
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "sign"
+  },
+  {
+   "ticks": 10,
+   "keys": ""
+  }
+ ],
+ "received_wire": true
+}

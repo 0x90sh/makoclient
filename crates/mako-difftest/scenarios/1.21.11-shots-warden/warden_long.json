@@ -1,0 +1,263 @@
+{
+ "name": "warden_long",
+ "harness_gamma": 0.5,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": -8.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -6
+   ],
+   "to": [
+    8,
+    3,
+    20
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -14,
+    8,
+    -4
+   ],
+   "to": [
+    14,
+    8,
+    16
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 10,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:warden 0.5 4 4.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],active_effects:[{id:\"minecraft:fire_resistance\",amplifier:0b,duration:999999,show_particles:0b}]}"
+   ]
+  },
+  {
+   "tick": 11,
+   "commands": [
+    "item replace entity @e[type=!minecraft:player,distance=..30] weapon.mainhand with minecraft:air"
+   ]
+  }
+ ],
+ "cleanup": [
+  "tp @e[type=!minecraft:player] 0 -60 0"
+ ],
+ "steps": [
+  {
+   "ticks": 10,
+   "keys": ""
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "screenshot": "t00"
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "screenshot": "t01"
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "screenshot": "t02"
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "screenshot": "t03"
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "screenshot": "t04"
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "screenshot": "t05"
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "screenshot": "t06"
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "screenshot": "t07"
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "screenshot": "t08"
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "screenshot": "t09"
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "screenshot": "t10"
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "screenshot": "t11"
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "screenshot": "t12"
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "screenshot": "t13"
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "screenshot": "t14"
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "screenshot": "t15"
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "screenshot": "t16"
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "screenshot": "t17"
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "screenshot": "t18"
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "screenshot": "t19"
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "screenshot": "t20"
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "screenshot": "t21"
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "screenshot": "t22"
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "screenshot": "t23"
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "screenshot": "t24"
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "screenshot": "t25"
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "screenshot": "t26"
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "screenshot": "t27"
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "screenshot": "t28"
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "screenshot": "t29"
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "screenshot": "t30"
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "screenshot": "t31"
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "screenshot": "t32"
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "screenshot": "t33"
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "screenshot": "t34"
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "screenshot": "t35"
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "screenshot": "t36"
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "screenshot": "t37"
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "screenshot": "t38"
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "screenshot": "t39"
+  }
+ ]
+}
