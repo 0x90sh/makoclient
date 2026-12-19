@@ -1,0 +1,84 @@
+{
+ "name": "swim_pool",
+ "swim": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    60
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -3,
+    -1,
+    4
+   ],
+   "to": [
+    3,
+    3,
+    15
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -2,
+    0,
+    5
+   ],
+   "to": [
+    2,
+    3,
+    14
+   ],
+   "state": "minecraft:water[level=0]"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 25,
+   "keys": "W"
+  },
+  {
+   "ticks": 30,
+   "keys": "WR"
+  },
+  {
+   "ticks": 20,
+   "keys": "WR",
+   "pitch": 70.0
+  },
+  {
+   "ticks": 20,
+   "keys": "J"
+  },
+  {
+   "ticks": 20,
+   "keys": "WR",
+   "pitch": -30.0
+  },
+  {
+   "ticks": 15,
+   "keys": "N"
+  },
+  {
+   "ticks": 20,
+   "keys": ""
+  }
+ ]
+}

@@ -1,0 +1,71 @@
+{
+ "wire": true,
+ "received_wire": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    60
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    0,
+    3,
+    2
+   ],
+   "to": [
+    0,
+    3,
+    2
+   ],
+   "state": "minecraft:netherrack"
+  },
+  {
+   "from": [
+    0,
+    4,
+    2
+   ],
+   "to": [
+    0,
+    4,
+    2
+   ],
+   "state": "minecraft:fire"
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!player]"
+ ],
+ "name": "fire_punch",
+ "steps": [
+  {
+   "ticks": 5,
+   "keys": "",
+   "pitch": 39.0
+  },
+  {
+   "ticks": 2,
+   "keys": "C"
+  },
+  {
+   "ticks": 20,
+   "keys": ""
+  }
+ ]
+}

@@ -399,6 +399,9 @@ public final class Oracle {
 					}
 					state.put("projectiles", flying);
 				}
+				if (scenario.music) {
+					state.put("music", Capture.musicState(mc.getMusicManager()));
+				}
 				if (scenario.recordParticles) {
 					state.put("particles", recordParticles(mc));
 				}
@@ -453,6 +456,8 @@ public final class Oracle {
 					value = (int) Math.round(wanted);
 				} else if (current instanceof Boolean) {
 					value = wanted != 0.0;
+				} else if (current instanceof Enum<?> constant) {
+					value = constant.getDeclaringClass().getEnumConstants()[(int) Math.round(wanted)];
 				} else {
 					value = wanted;
 				}
@@ -460,7 +465,14 @@ public final class Oracle {
 				instance.set(value);
 				log("option " + entry.getKey() + " = " + value + " (was " + current + ")");
 			} catch (ReflectiveOperationException | RuntimeException e) {
-				throw new IllegalStateException("cannot set option " + entry.getKey(), e);
+				StringBuilder known = new StringBuilder();
+				for (Method m : Options.class.getMethods()) {
+					if (m.getParameterCount() == 0 && net.minecraft.client.OptionInstance.class.isAssignableFrom(m.getReturnType())
+							&& m.getName().toLowerCase().contains("music")) {
+						known.append(' ').append(m.getName());
+					}
+				}
+				throw new IllegalStateException("cannot set option " + entry.getKey() + " (music options:" + known + ")", e);
 			}
 		}
 		if (target.language != null) {
@@ -2207,6 +2219,7 @@ public final class Oracle {
 		}
 		writeExtra("block-sounds.json", scenario.dumpBlockSounds ? Capture.blockSounds() : null);
 		writeExtra("sound-events.json", scenario.dumpBlockSounds ? Capture.soundEvents() : null);
+		writeExtra("sounds-catalog.json", scenario.dumpSoundCatalog ? Capture.soundCatalog() : null);
 		writeExtra("net-fixtures.json", scenario.netFixtures ? Capture.netFixtures() : null);
 		File file = new File(outDir, scenario.name + ".json");
 		try (Writer writer = Files.newBufferedWriter(file.toPath(), StandardCharsets.UTF_8)) {

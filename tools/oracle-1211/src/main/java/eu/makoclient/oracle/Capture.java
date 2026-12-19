@@ -94,7 +94,101 @@ public final class Capture {
 		s.put("y", Long.toHexString(Double.doubleToRawLongBits(sound.getY())));
 		s.put("z", Long.toHexString(Double.doubleToRawLongBits(sound.getZ())));
 		s.put("relative", sound.isRelative());
+		s.put("attenuation", String.valueOf(sound.getAttenuation()));
+		s.put("looping", sound.isLooping());
+		s.put("delay", sound.getDelay());
+		s.put("class", sound.getClass().getSimpleName());
 		SOUNDS.add(s);
+		LAST.set(s);
+	}
+
+	private static final ThreadLocal<Map<String, Object>> LAST = new ThreadLocal<>();
+
+	/** After the engine resolved the instance: the sound file it picked, its weight and attenuation distance. */
+	public static void soundResolved(SoundInstance sound) {
+		Map<String, Object> s = LAST.get();
+		LAST.remove();
+		if (s == null || !recordingSounds) {
+			return;
+		}
+		try {
+			Object picked = sound.getSound();
+			if (picked == null) {
+				return;
+			}
+			s.put("file", String.valueOf(call(picked, "getLocation", "getIdentifier")));
+			s.put("weight", call(picked, "getWeight"));
+			s.put("attenuation_distance", call(picked, "getAttenuationDistance"));
+			s.put("stream", call(picked, "shouldStream"));
+		} catch (RuntimeException e) {
+			s.put("file_error", String.valueOf(e));
+		}
+	}
+
+	/**
+	 * The ints, floats, booleans and set object fields of the music manager, by field name: the
+	 * timer between tracks and whether a track is current, as the real client holds them.
+	 */
+	public static Map<String, Object> musicState(Object manager) {
+		Map<String, Object> out = new LinkedHashMap<>();
+		for (Field f : manager.getClass().getDeclaredFields()) {
+			if (java.lang.reflect.Modifier.isStatic(f.getModifiers())) {
+				continue;
+			}
+			try {
+				f.setAccessible(true);
+				Object v = f.get(manager);
+				if (v instanceof Number || v instanceof Boolean) {
+					out.put(f.getName(), v instanceof Float ? bits((Float) v) : v);
+				} else {
+					out.put(f.getName(), v == null ? null : v.getClass().getSimpleName());
+					if (v != null && f.getName().toLowerCase().contains("music")) {
+						try {
+							out.put(f.getName() + "_event", String.valueOf(call(v, "getIdentifier", "getLocation")));
+						} catch (RuntimeException e) {
+							// not a music record
+						}
+					}
+				}
+			} catch (ReflectiveOperationException | RuntimeException e) {
+				out.put(f.getName(), "error");
+			}
+		}
+		return out;
+	}
+
+	/**
+	 * The game's own sounds.json reduced to what the sound logic needs: every event with an entry
+	 * that has its own attenuation distance, and every music event with its entries.
+	 */
+	public static Map<String, Object> soundCatalog() {
+		Map<String, Object> out = new LinkedHashMap<>();
+		try {
+			var stack = Minecraft.getInstance().getResourceManager().getResourceStack(Identifier.parse("minecraft:sounds.json"));
+			if (stack.isEmpty()) {
+				return out;
+			}
+			try (java.io.Reader reader = stack.get(0).openAsReader()) {
+				com.google.gson.JsonObject root = com.google.gson.JsonParser.parseReader(reader).getAsJsonObject();
+				for (Map.Entry<String, com.google.gson.JsonElement> e : root.entrySet()) {
+					com.google.gson.JsonObject event = e.getValue().getAsJsonObject();
+					boolean keep = e.getKey().startsWith("music.") || e.getKey().startsWith("music_disc.");
+					if (event.has("sounds")) {
+						for (com.google.gson.JsonElement sound : event.getAsJsonArray("sounds")) {
+							if (sound.isJsonObject() && sound.getAsJsonObject().has("attenuation_distance")) {
+								keep = true;
+							}
+						}
+					}
+					if (keep) {
+						out.put(e.getKey(), com.google.gson.JsonParser.parseString(e.getValue().toString()));
+					}
+				}
+			}
+		} catch (java.io.IOException | RuntimeException e) {
+			out.put("error", String.valueOf(e));
+		}
+		return out;
 	}
 
 	/** A packet the client received (clientbound) in any protocol state. */

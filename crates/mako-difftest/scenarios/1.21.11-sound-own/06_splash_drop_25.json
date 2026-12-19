@@ -1,0 +1,64 @@
+{
+ "name": "splash_drop_25",
+ "settle": 1,
+ "fall": true,
+ "swim": true,
+ "start": {
+  "x": 0.5,
+  "y": 28.0,
+  "z": 9.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    60
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -3,
+    -1,
+    4
+   ],
+   "to": [
+    3,
+    3,
+    15
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -2,
+    0,
+    5
+   ],
+   "to": [
+    2,
+    3,
+    14
+   ],
+   "state": "minecraft:water[level=0]"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 50,
+   "keys": ""
+  },
+  {
+   "ticks": 20,
+   "keys": "W"
+  }
+ ]
+}
