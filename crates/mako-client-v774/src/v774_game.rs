@@ -4285,7 +4285,7 @@ impl Game {
         v774_debug::Snapshot {
             fps: self.debug.frames.fps(),
             fps_limit: (self.options.max_fps < mako_client_base::game_options::UNLIMITED_FPS)
-                .then_some(self.options.max_fps as u32),
+                .then_some(self.options.max_fps),
             vsync: self.options.vsync,
             clouds: match self.options.clouds {
                 mako_client_base::game_options::Clouds::Off => "off",
