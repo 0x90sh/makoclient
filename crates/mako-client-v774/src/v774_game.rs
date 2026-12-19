@@ -86,6 +86,7 @@ const TRIDENT_RETURN_SOUND: &str = "item.trident.return";
 const TRIDENT_RETURN_VOLUME: f32 = 10.0;
 
 mod banners;
+mod lids;
 mod dirty;
 mod entities;
 mod skulls;
@@ -251,6 +252,8 @@ pub struct Game {
     tag_style: mako_render::LabelStyle,
     sign_text: SignTexts,
     banners: banners::Banners,
+    lids: lids::Lids,
+    lid_dirty: Vec<[i32; 3]>,
     skulls: skulls::Skulls,
     /// The view distance the server sent; the renderer draws the smaller of
     /// it and the Render Distance option.
@@ -448,6 +451,8 @@ impl Game {
             tag_style,
             sign_text: SignTexts::default(),
             banners: banners::Banners::default(),
+            lids: lids::Lids::default(),
+            lid_dirty: Vec::new(),
             skulls: skulls::Skulls::default(),
             server_distance: DEFAULT_RENDER_DISTANCE,
             sent_information,
@@ -1391,6 +1396,7 @@ impl Game {
         self.world.reset(dimension);
         self.entities.clear();
         self.banners.clear();
+        self.lids.clear();
         self.skulls.clear();
         self.dirty.clear();
         self.weather.clear();
@@ -1768,6 +1774,19 @@ impl Game {
             }
             PlayEvent::BlockEntity(packet) => {
                 self.world.set_block_entity(&packet);
+            }
+            PlayEvent::BlockEvent(event) => {
+                let at = [event.location.x, event.location.y, event.location.z];
+                if self.lids.on_event(
+                    &mut self.world,
+                    &self.assets.registry,
+                    at,
+                    event.b0,
+                    event.b1,
+                    event.block_id,
+                ) {
+                    self.mark_block(at[0], at[1], at[2]);
+                }
             }
             PlayEvent::OpenSignEditor(packet) => {
                 let data = self
@@ -2489,6 +2508,23 @@ impl Game {
                 &mut self.entities,
                 gfx.renderer.entities_v774_mut(),
             );
+            self.lids.fill(
+                &self.world,
+                [eye.x, eye.y, eye.z],
+                (self.particle_clock / PARTICLE_TICK).clamp(0.0, 1.0),
+                gfx.renderer.entities_v774_mut(),
+                &mut |path| {
+                    let dir = MinecraftDir::locate().ok()?;
+                    dir.version(VERSION_ID).ok()?.read(path).ok()
+                },
+            );
+            for (slot, image) in self.lids.drain_uploads() {
+                gfx.renderer.write_entity_v774_texture(
+                    slot,
+                    [image.width, image.height],
+                    &image.rgba,
+                );
+            }
             for (slot, image) in self.banners.drain_uploads() {
                 gfx.renderer.write_entity_v774_texture(
                     slot,
@@ -3200,6 +3236,20 @@ impl Game {
         }
     }
 
+    /// Moves the swinging chest lids one client tick; chests whose lid shut go back to the mesh.
+    fn tick_lids(&mut self) {
+        if self.lids.is_empty() {
+            return;
+        }
+        self.lid_dirty.clear();
+        self.lids
+            .tick(&mut self.world, &self.assets.registry, &mut self.lid_dirty);
+        for i in 0..self.lid_dirty.len() {
+            let [x, y, z] = self.lid_dirty[i];
+            self.mark_block(x, y, z);
+        }
+    }
+
     fn tick_particles(&mut self, dt: f32, hit: Option<BlockHit>) {
         self.particle_clock += dt;
         self.fire_clock += dt / PARTICLE_TICK;
@@ -3215,6 +3265,7 @@ impl Game {
             .and_then(|(pos, _)| hit.filter(|hit| hit.pos == [pos.x, pos.y, pos.z]));
         for _ in 0..ticks {
             self.tick_rain();
+            self.tick_lids();
         }
         let collider =
             WorldCollider::new(&self.world, &self.assets.registry).with_table(&self.assets.physics);

@@ -66,6 +66,12 @@ final class Scenario {
 	 */
 	@SerializedName("entity_state")
 	boolean entityState;
+	/**
+	 * Block positions of chests and shulker boxes: each tick the client's lid openness there is recorded
+	 * (`lids`: position, class, and the lid controller's value at partial tick 0 and 1 as float bits).
+	 */
+	@SerializedName("probe_lids")
+	List<int[]> probeLids = new ArrayList<>();
 	/** Records the camera's eased eye height and its value one tick earlier each tick. */
 	@SerializedName("camera_eye")
 	boolean cameraEye;
@@ -168,6 +174,12 @@ final class Scenario {
 		/** The integrated server makes entities swing an arm: the client then handles an Animate packet. */
 		@SerializedName("server_swing")
 		Swing serverSwing;
+		/**
+		 * The integrated server queues a block event (what a chest sends when a player opens it) without anyone
+		 * opening a screen: the client gets a Block Event packet and moves the lid.
+		 */
+		@SerializedName("server_block_event")
+		BlockEventSpec serverBlockEvent;
 		/** The integrated server adds (or removes) a second connected player. */
 		@SerializedName("server_fake_player")
 		FakePlayerSpec serverFakePlayer;
@@ -187,6 +199,15 @@ final class Scenario {
 		Boolean trade;
 		/** The player presses Respawn on the death screen (the real Perform Respawn client command). */
 		boolean respawn;
+	}
+
+	static final class BlockEventSpec {
+		int[] pos;
+		/** The block's name, for our replay harness (the real server reads the block at the position). */
+		String block;
+		/** Event id: 1 is "viewer count" for chests and the open or close flag for shulker boxes. */
+		int type = 1;
+		int param = 1;
 	}
 
 	static final class FakePlayerSpec {
