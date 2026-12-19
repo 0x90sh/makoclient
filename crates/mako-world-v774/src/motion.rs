@@ -320,8 +320,11 @@ impl Motion {
             self.head_stable += 1;
             if self.head_stable > HEAD_STABLE_TICKS {
                 let ramp = ((self.head_stable - HEAD_STABLE_TICKS) as f32 / 10.0).clamp(0.0, 1.0);
-                self.body_yaw =
-                    rotate_if_necessary(self.body_yaw, self.head_yaw, self.head_limit * (1.0 - ramp));
+                self.body_yaw = rotate_if_necessary(
+                    self.body_yaw,
+                    self.head_yaw,
+                    self.head_limit * (1.0 - ramp),
+                );
             }
         }
     }

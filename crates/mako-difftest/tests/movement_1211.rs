@@ -1547,7 +1547,8 @@ fn replay(path: &Path, set: &str) -> Result<Vec<String>> {
         .into_iter()
         .flatten()
         .any(|slot| {
-            slot["slot"].as_i64() == Some(0) && slot["item"].as_str() == Some("minecraft:leather_boots")
+            slot["slot"].as_i64() == Some(0)
+                && slot["item"].as_str() == Some("minecraft:leather_boots")
         });
     let spin_targets: Vec<SpinTarget> = combat
         .targets

@@ -857,9 +857,7 @@ impl Player {
                                 + if world.block_physics(x, y + 1, z).kind == BlockKind::Lava {
                                     1.0
                                 } else {
-                                    f64::from(
-                                        f32::from(world.lava_state(x, y, z).amount) / 9.0f32,
-                                    )
+                                    f64::from(f32::from(world.lava_state(x, y, z).amount) / 9.0f32)
                                 };
                             let feet = box_now.min_y + 0.001;
                             if top >= feet {
@@ -1210,8 +1208,7 @@ impl Player {
 
         // Leather boots climb out of powder snow like a ladder (`powder_walk_boots`).
         if (res.horizontal_collision || input.jump)
-            && (self.feet_climbable(world)
-                || (self.wears_leather_boots && self.powder_last_tick))
+            && (self.feet_climbable(world) || (self.wears_leather_boots && self.powder_last_tick))
         {
             self.velocity[1] = 0.2;
         }

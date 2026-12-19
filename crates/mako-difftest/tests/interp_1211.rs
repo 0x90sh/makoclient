@@ -156,7 +156,10 @@ fn replay(file: &str) -> Result<Option<String>> {
                 let vanilla = hex32(v)?;
                 if ours.to_bits() != vanilla {
                     if std::env::var("INTERP_ALL").is_ok() {
-                        eprintln!("{file} tick {n}: {name} ours {ours:?} vs vanilla {:?}", f32::from_bits(vanilla));
+                        eprintln!(
+                            "{file} tick {n}: {name} ours {ours:?} vs vanilla {:?}",
+                            f32::from_bits(vanilla)
+                        );
                         continue;
                     }
                     return Ok(Some(format!(

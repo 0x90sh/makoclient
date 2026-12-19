@@ -847,9 +847,8 @@ impl CollisionWorld for WorldCollider<'_> {
     }
 
     fn lava_state(&self, x: i32, y: i32, z: i32) -> FluidState {
-        self.world
-            .block(x, y, z)
-            .map_or(FluidState::NONE, |state| match self.registry.block(state) {
+        self.world.block(x, y, z).map_or(FluidState::NONE, |state| {
+            match self.registry.block(state) {
                 Some(entry) if entry.short_name == "lava" => {
                     let level = self
                         .registry
@@ -860,7 +859,8 @@ impl CollisionWorld for WorldCollider<'_> {
                     FluidState::from_level(level)
                 }
                 _ => FluidState::NONE,
-            })
+            }
+        })
     }
 
     fn dig_world(&self) -> Option<WorldCollider<'_>> {
