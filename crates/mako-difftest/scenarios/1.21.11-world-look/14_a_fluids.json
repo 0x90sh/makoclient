@@ -784,5 +784,13 @@
    "keys": "",
    "screenshot": "f47"
   }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "fillbiome -16 0 -12 16 12 34 minecraft:plains"
+   ]
+  }
  ]
 }
