@@ -955,11 +955,7 @@ impl VersionJar {
     }
 
     /// Like `particle_sprite_sheet` for a sheet `rows` cells tall (16 wide).
-    pub fn particle_sprite_sheet_rows(
-        &mut self,
-        cells: &[(usize, String)],
-        rows: usize,
-    ) -> Image {
+    pub fn particle_sprite_sheet_rows(&mut self, cells: &[(usize, String)], rows: usize) -> Image {
         const CELL: usize = 32;
         const SIDE: usize = CELL * 16;
         let height_px = CELL * rows;

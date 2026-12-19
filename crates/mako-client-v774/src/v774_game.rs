@@ -92,6 +92,7 @@ mod dirty;
 mod entities;
 mod lids;
 mod maps;
+mod signs;
 mod skulls;
 use dirty::DirtyQueue;
 use entities::EntitiesV774Client;
@@ -277,6 +278,8 @@ pub struct Game {
     maps: maps::MapStore,
     map_draw: maps::MapDraw,
     lids: lids::Lids,
+    signs: signs::Signs,
+    sign_dirty: Vec<[i32; 3]>,
     lid_dirty: Vec<[i32; 3]>,
     skulls: skulls::Skulls,
     /// The view distance the server sent; the renderer draws the smaller of
@@ -491,6 +494,8 @@ impl Game {
             maps: maps::MapStore::default(),
             map_draw: maps::MapDraw::default(),
             lids: lids::Lids::default(),
+            signs: signs::Signs::default(),
+            sign_dirty: Vec::new(),
             lid_dirty: Vec::new(),
             skulls: skulls::Skulls::default(),
             server_distance: DEFAULT_RENDER_DISTANCE,
@@ -1510,6 +1515,7 @@ impl Game {
         self.maps.clear();
         self.map_draw.clear();
         self.lids.clear();
+        self.signs.clear();
         self.skulls.clear();
         self.dirty.clear();
         self.weather.clear();
@@ -3714,6 +3720,25 @@ impl Game {
         }
     }
 
+    /// Leaves the boards of signs out of the chunk mesh while they are past 64 blocks.
+    fn tick_signs(&mut self) {
+        if !self.in_world_view() {
+            return;
+        }
+        let eye = self.local.eye();
+        self.sign_dirty.clear();
+        self.signs.tick(
+            &mut self.world,
+            &self.assets.registry,
+            [eye.x, eye.y, eye.z],
+            &mut self.sign_dirty,
+        );
+        for i in 0..self.sign_dirty.len() {
+            let [x, y, z] = self.sign_dirty[i];
+            self.mark_block(x, y, z);
+        }
+    }
+
     /// The potion swirl around every entity that has visible mob effects.
     fn tick_effect_swirls(&mut self) {
         if !self.in_world_view() {
@@ -3792,6 +3817,7 @@ impl Game {
         for _ in 0..ticks {
             self.tick_rain();
             self.tick_lids();
+            self.tick_signs();
             self.sprint_particle();
             self.tick_effect_swirls();
         }

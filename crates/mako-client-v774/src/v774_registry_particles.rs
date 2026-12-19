@@ -161,7 +161,10 @@ const fn still(id: i32, first: usize, frames: i32, life: Life, size: Size) -> Sp
         law: Law::Std,
         pick: 0,
         alpha_range: None,
-        anim: Anim::Forward { first: first as i32, frames },
+        anim: Anim::Forward {
+            first: first as i32,
+            frames,
+        },
         friction: 0.98,
         gravity: 0.0,
         collides: false,
@@ -224,7 +227,10 @@ const SPECS: &[Spec] = &[
     spell(112, TRIAL_OMEN),
     // entity effect: the effect sprites with the packet's colour.
     Spec {
-        anim: Anim::Reverse { first: 192, frames: 8 },
+        anim: Anim::Reverse {
+            first: 192,
+            frames: 8,
+        },
         colour: Colour::Data,
         ..spell(21, 199)
     },
@@ -235,7 +241,10 @@ const SPECS: &[Spec] = &[
         law: Law::Std,
         pick: 0,
         alpha_range: None,
-        anim: Anim::Forward { first: SCULK_SOUL as i32, frames: 11 },
+        anim: Anim::Forward {
+            first: SCULK_SOUL as i32,
+            frames: 11,
+        },
         friction: 0.96,
         gravity: 0.0,
         collides: true,
@@ -274,7 +283,13 @@ const SPECS: &[Spec] = &[
         gravity: -0.1,
         collides: true,
         vel: [[0.0, 0.0], [-0.0428, 0.2066], [0.0, 0.0]],
-        ..still(107, TRIAL_OMINOUS, 5, Life::Range(12, 23), Size::Base(1.125))
+        ..still(
+            107,
+            TRIAL_OMINOUS,
+            5,
+            Life::Range(12, 23),
+            Size::Base(1.125),
+        )
     },
     // underwater and the nether spores
     Spec {
@@ -311,12 +326,30 @@ const SPECS: &[Spec] = &[
         vel: [[0.0, 0.09], [-0.02, 0.05], [0.003, 0.09]],
         normal: true,
         anim: Anim::None,
-        ..still(85, DRIP_FALL, 1, Life::Range(504, 989), Size::Skew(0.677, 2.208, 1.0))
+        ..still(
+            85,
+            DRIP_FALL,
+            1,
+            Life::Range(504, 989),
+            Size::Skew(0.677, 2.208, 1.0),
+        )
     },
     // the town aura: composter, mycelium, dolphin, egg crack
     town(44, GLINT, Life::Range(3, 7), Colour::White, None),
-    town(55, GENERIC, Life::Over(20.0, 0), Colour::Grey(0.2, 0.3), None),
-    town(74, GENERIC, Life::Over(10.0, 0), Colour::Fixed([0.3, 0.5, 1.0]), Some([0.3, 1.0])),
+    town(
+        55,
+        GENERIC,
+        Life::Over(20.0, 0),
+        Colour::Grey(0.2, 0.3),
+        None,
+    ),
+    town(
+        74,
+        GENERIC,
+        Life::Over(10.0, 0),
+        Colour::Fixed([0.3, 0.5, 1.0]),
+        Some([0.3, 1.0]),
+    ),
     town(104, GLINT, Life::Over(20.0, 0), Colour::White, None),
     // campfire smoke: a sprite of twelve at random
     campfire(75, Life::Range(80, 129), 0.9),
@@ -428,7 +461,14 @@ pub fn make(
     let first = match s.anim {
         Anim::Reverse { first, frames } => first + frames - 1,
         Anim::Forward { first, .. } => first,
-        Anim::None => s.first as i32 + if s.pick > 1 { rng.below(s.pick) as i32 } else { 0 },
+        Anim::None => {
+            s.first as i32
+                + if s.pick > 1 {
+                    rng.below(s.pick) as i32
+                } else {
+                    0
+                }
+        }
     };
     p.set_index(first);
     p.scale = match s.size {

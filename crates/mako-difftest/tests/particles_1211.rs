@@ -993,7 +993,9 @@ fn campfire_wobble_matches_the_real_smoke() {
         let (rm, om) = (median(&mut real), median(&mut ours));
         let rmax = real[real.len() - 1];
         let omax = ours[ours.len() - 1];
-        println!("{label}: median step real {rm:.6} ours {om:.6}, largest real {rmax:.6} ours {omax:.6}");
+        println!(
+            "{label}: median step real {rm:.6} ours {om:.6}, largest real {rmax:.6} ours {omax:.6}"
+        );
         assert!((rm - om).abs() < 0.2 * rm, "{label}: median {rm} vs {om}");
         assert!(omax <= 0.0002 + 1e-9 && rmax <= 0.0002 + 1e-9, "{label}");
     }
