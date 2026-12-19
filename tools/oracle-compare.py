@@ -424,6 +424,7 @@ for _n in ("book_sign", "book_sign_cancel", "book_sign_esc", "book_sign_enter"):
 FOCUS["adv_fade"] = ["adv tree", "adv window", "adv tooltip", "adv done", "adv baseline"]
 FOCUS["adv_tabs_click"] = ["adv tree", "adv window", "adv tabs", "adv tooltip", "adv done", "adv baseline"]
 FOCUS["adv_tree"] = ["adv tree", "adv window", "adv tabs", "adv tooltip", "adv done", "adv baseline"]
+FOCUS["adv_tooltips"] = ["adv tree", "adv window", "adv tooltip", "adv baseline"]
 for _i in range(0, 34):
     FOCUS[f"screen_toast_exit-x{_i:02d}"] = ["toast"]
 for _i in range(7, 22):
