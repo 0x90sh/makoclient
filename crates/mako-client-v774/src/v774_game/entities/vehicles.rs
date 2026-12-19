@@ -71,9 +71,26 @@ pub fn display_offset(kind: &str, entity: &Entity) -> f32 {
 mod tests {
     use super::*;
 
+    fn entity() -> Entity {
+        use mako_protocol::v774::entities::{LpVec3, clientbound::SpawnEntity};
+        let mut store = mako_world_v774::EntityStore::new();
+        store.spawn(&SpawnEntity {
+            entity_id: 1,
+            uuid: 1,
+            kind: 0,
+            position: [0.0; 3],
+            velocity: LpVec3([0.0; 3]),
+            pitch: 0,
+            yaw: 0,
+            head_yaw: 0,
+            data: 0,
+        });
+        store.get(1).unwrap().clone()
+    }
+
     #[test]
     fn the_default_offsets_are_the_measured_ones() {
-        let entity = mako_world_v774::Entity::default();
+        let entity = entity();
         assert_eq!(display_offset("minecraft:chest_minecart", &entity), 8.0);
         assert_eq!(display_offset("minecraft:hopper_minecart", &entity), 1.0);
         assert_eq!(display_offset("minecraft:tnt_minecart", &entity), 6.0);
@@ -81,7 +98,7 @@ mod tests {
 
     #[test]
     fn each_block_cart_names_its_model() {
-        let entity = mako_world_v774::Entity::default();
+        let entity = entity();
         assert_eq!(
             content("minecraft:tnt_minecart", &entity).as_deref(),
             Some(TNT)
