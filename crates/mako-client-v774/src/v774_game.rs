@@ -3755,6 +3755,24 @@ impl Game {
             self.effects
                 .entity_effect_swirl(entity.position, width, height, &colours[..count]);
         }
+        // The local player is not in the entity list: its own effects swirl around it too.
+        let mut colours = [0i32; 8];
+        let mut count = 0;
+        for (id, effect) in self.local.status_effect_ids() {
+            if !effect.show_particles || effect.ambient || count == colours.len() {
+                continue;
+            }
+            if let Some(colour) = crate::v774_more_particles::effect_colour(id) {
+                colours[count] = colour;
+                count += 1;
+            }
+        }
+        if count > 0 {
+            let feet = self.local.position();
+            let height = f64::from(self.local.height());
+            self.effects
+                .entity_effect_swirl(feet, 0.6, height, &colours[..count]);
+        }
     }
 
     fn tick_particles(&mut self, dt: f32, hit: Option<BlockHit>) {
