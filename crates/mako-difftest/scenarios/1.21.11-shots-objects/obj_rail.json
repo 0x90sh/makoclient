@@ -147,11 +147,11 @@
    "commands": [
     "time set noon",
     "tp @e[type=!minecraft:player] 0 -60 0",
-    "summon minecraft:minecart -6.5 4.0 5.5 {Silent:1b,Invulnerable:1b,Rotation:[90f,0f]}",
-    "summon minecraft:minecart -2.5 4.0 5.5 {Silent:1b,Invulnerable:1b,Rotation:[90f,0f]}",
-    "summon minecraft:minecart 0.5 4.0 5.5 {Silent:1b,Invulnerable:1b,Rotation:[90f,0f]}",
-    "summon minecraft:minecart 4.5 4.0 5.5 {Silent:1b,Invulnerable:1b,Rotation:[90f,0f]}",
-    "summon minecraft:minecart 8.5 4.0 5.5 {Silent:1b,Invulnerable:1b,Rotation:[90f,0f]}"
+    "summon minecraft:minecart -6.5 4.5625 5.5 {Silent:1b,Invulnerable:1b,Rotation:[90f,45f]}",
+    "summon minecraft:minecart -2.5 4.5625 5.5 {Silent:1b,Invulnerable:1b,Rotation:[90f,-45f]}",
+    "summon minecraft:minecart 0.5 4.0625 5.5 {Silent:1b,Invulnerable:1b,Rotation:[90f,0f]}",
+    "summon minecraft:minecart 4.5 4.5625 5.5 {Silent:1b,Invulnerable:1b,Rotation:[90f,45f]}",
+    "summon minecraft:minecart 8.5 4.5625 5.5 {Silent:1b,Invulnerable:1b,Rotation:[90f,-45f]}"
    ]
   }
  ],
