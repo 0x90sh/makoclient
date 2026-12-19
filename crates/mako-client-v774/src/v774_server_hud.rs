@@ -945,6 +945,12 @@ fn hearts_layout(score: i32, width: f32) -> (i32, f32) {
     )
 }
 
+/// What a crowded hearts row shows instead of hearts: the half-point count as a decimal and the
+/// objective's name (`22.0hp`).
+fn hearts_text(score: i32, label: &str) -> String {
+    format!("{:?}{label}", score as f32 / 2.0)
+}
+
 /// A hearts score in the tab list: ten red hearts for the first 20 points, gold ones for the rest,
 /// 8 px apart while there are at most ten containers and closer together beyond that (stride
 /// `(width - 4) / max(10, score / 2)`, rounded down; measured on the real 1.21.11 client, scores
@@ -983,7 +989,7 @@ fn draw_hearts(
     } else {
         // Measured on the real client: the half-point count as a decimal (`22.0`) and the
         // objective's name, green, centred in the column.
-        let text = format!("{:?}{label}", score as f32 / 2.0);
+        let text = hearts_text(score, label);
         let width = ui.text_width(&text, TEXT_SIZE, Weight::Regular);
         ui.text(
             ((x1 + x2 - width) / 2.0).floor(),
@@ -1763,6 +1769,7 @@ mod tests {
             effects: FxHashMap::default(),
             metadata: FxHashMap::default(),
             equipment: FxHashMap::default(),
+            teleports: 0,
         };
         assert!((entity_height("minecraft:husk", &entity) - 1.95).abs() < 1e-6);
         assert!((entity_height("minecraft:pig", &entity) - 0.9).abs() < 1e-6);
@@ -1867,6 +1874,17 @@ mod tests {
     }
 
     #[test]
+    fn a_crowded_hearts_row_shows_the_decimal_and_the_objective_name() {
+        // Real 1.21.11 frames (`20_tab_scores`, step e): 44, 50 and 64 points read 22.0hp, 25.0hp
+        // and 32.0hp, and 40 points (stride 4) still draws hearts.
+        assert_eq!(hearts_text(44, "hp"), "22.0hp");
+        assert_eq!(hearts_text(50, "Life"), "25.0Life");
+        assert_eq!(hearts_text(101, ""), "50.5");
+        assert_eq!(hearts_layout(40, TAB_HEARTS_WIDTH).1, 4.0);
+        assert_eq!(hearts_layout(44, TAB_HEARTS_WIDTH).1, 3.0);
+    }
+
+    #[test]
     fn tab_order_uses_list_order_spectators_teams_and_names() {
         let mut board = Scoreboard::default();
         team(&mut board, "b-team", 21, 0, &["Zed"]);
@@ -1928,6 +1946,7 @@ mod tests {
             effects: FxHashMap::default(),
             metadata: FxHashMap::default(),
             equipment: FxHashMap::default(),
+            teleports: 0,
         };
         assert!((entity_height(PLAYER, &entity) - 1.8).abs() < 1e-6);
         entity

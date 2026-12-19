@@ -2954,12 +2954,12 @@ impl Shots {
                     let entity_id = self.next_entity_id;
                     self.next_entity_id += 1;
                     fake.entity = Some(entity_id);
-                    let [x, y, z] = self.start.position;
                     out.push(PlayEvent::SpawnEntity(Box::new(entity_cb::SpawnEntity {
                         entity_id,
                         uuid: fake.uuid,
                         kind,
-                        position: [x, y + f64::from(Y_SHIFT), z],
+                        // The oracle's server spawns its players at the world origin.
+                        position: [0.0, f64::from(Y_SHIFT), 0.0],
                         velocity: mako_protocol::v774::entities::LpVec3([0.0; 3]),
                         pitch: 0,
                         yaw: 0,
