@@ -77,9 +77,9 @@ def main():
                 steps.append({"ticks": wait, "keys": "", "screenshot": f"{key}_{view}"})
         sc = {"name": f"p3_{group}", "start": {"x": 0.5, "y": 4.0, "z": 0.5, "yaw": 0.0, "pitch": 0.0 if group in WATER else 10.0},
               "entity_state": True,
-              "blocks": [{"from": [-8, 3, -6], "to": [8, 3, 20], "state": "minecraft:stone"}]
+              "blocks": [{"from": [-16, 3, -6], "to": [16, 3, 30], "state": "minecraft:stone"}]
               # The real client keeps the blocks of earlier scenarios, so the water of the fish scene is cleared.
-              + [{"from": [-8, 4, -1], "to": [8, 8, 13],
+              + [{"from": [-16, 4, -1], "to": [16, 12, 30],
                   "state": "minecraft:water" if group in WATER else "minecraft:air"}],
               "cleanup": ["tp @e[type=!minecraft:player] 0 -60 0"], "events": events, "steps": steps}
         (OUT / f"p3_{group}.json").write_text(json.dumps(sc, indent=1))
