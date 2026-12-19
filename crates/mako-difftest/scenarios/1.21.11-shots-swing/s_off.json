@@ -43,11 +43,11 @@
    "tick": 0,
    "commands": [
     "tp @e[type=!minecraft:player] 0 -60 0",
-    "summon minecraft:skeleton -3 4 4 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f],Tags:[\"w\"],equipment:{mainhand:{id:\"minecraft:bow\",count:1}}}",
-    "summon minecraft:zombie -1.5 4 4 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f],Tags:[\"w\"]}",
-    "summon minecraft:wither_skeleton 0 4 4 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f],Tags:[\"w\"],equipment:{mainhand:{id:\"minecraft:iron_sword\",count:1}}}",
-    "summon minecraft:stray 1.5 4 4 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f],Tags:[\"w\"],equipment:{mainhand:{id:\"minecraft:bow\",count:1}}}",
-    "summon minecraft:drowned 3 4 4 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f],Tags:[\"w\"]}"
+    "summon minecraft:skeleton -3 4 4 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f],Tags:[\"w\"],active_effects:[{id:\"minecraft:fire_resistance\",amplifier:0b,duration:999999,show_particles:0b}],equipment:{mainhand:{id:\"minecraft:bow\",count:1}}}",
+    "summon minecraft:zombie -1.5 4 4 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f],Tags:[\"w\"],active_effects:[{id:\"minecraft:fire_resistance\",amplifier:0b,duration:999999,show_particles:0b}]}",
+    "summon minecraft:wither_skeleton 0 4 4 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f],Tags:[\"w\"],active_effects:[{id:\"minecraft:fire_resistance\",amplifier:0b,duration:999999,show_particles:0b}],equipment:{mainhand:{id:\"minecraft:iron_sword\",count:1}}}",
+    "summon minecraft:stray 1.5 4 4 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f],Tags:[\"w\"],active_effects:[{id:\"minecraft:fire_resistance\",amplifier:0b,duration:999999,show_particles:0b}],equipment:{mainhand:{id:\"minecraft:bow\",count:1}}}",
+    "summon minecraft:drowned 3 4 4 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f],Tags:[\"w\"],active_effects:[{id:\"minecraft:fire_resistance\",amplifier:0b,duration:999999,show_particles:0b}]}"
    ]
   },
   {
