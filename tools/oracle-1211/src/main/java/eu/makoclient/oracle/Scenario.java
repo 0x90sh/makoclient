@@ -64,6 +64,9 @@ final class Scenario {
 	/** Records the camera's eased eye height and its value one tick earlier each tick. */
 	@SerializedName("camera_eye")
 	boolean cameraEye;
+	/** Record the physics attributes (gravity, jump, step height, scale ...) every tick. */
+	@SerializedName("attrs")
+	boolean attrs;
 	/** A current moves the player during setup, so the start position is not waited for. */
 	@SerializedName("free_start")
 	boolean freeStart;

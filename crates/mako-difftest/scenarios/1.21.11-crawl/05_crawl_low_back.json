@@ -1,0 +1,69 @@
+{
+ "name": "crawl_low_back",
+ "start": {
+  "x": 0.5,
+  "y": 4.375,
+  "z": 8.0,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "swim": true,
+ "fall": true,
+ "camera_eye": true,
+ "blocks": [
+  {
+   "from": [
+    -4,
+    3,
+    -4
+   ],
+   "to": [
+    4,
+    3,
+    60
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -4,
+    5,
+    4
+   ],
+   "to": [
+    4,
+    5,
+    9
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -4,
+    4,
+    4
+   ],
+   "to": [
+    4,
+    4,
+    9
+   ],
+   "state": "minecraft:snow[layers=4]"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 40,
+   "keys": "S"
+  },
+  {
+   "ticks": 60,
+   "keys": "S"
+  },
+  {
+   "ticks": 10,
+   "keys": ""
+  }
+ ],
+ "free_start": true
+}
