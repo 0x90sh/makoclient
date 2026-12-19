@@ -239,6 +239,8 @@ pub struct Frame {
     pub use_key: bool,
     pub sneak: bool,
     pub forward: bool,
+    /// Back, left and right (`S`, `A`, `D`).
+    pub strafe: [bool; 3],
     /// F5 presses at the start of this step.
     pub f5: u32,
 }
@@ -249,6 +251,7 @@ struct Step {
     use_key: bool,
     sneak: bool,
     forward: bool,
+    strafe: [bool; 3],
     f5: u32,
     tab: bool,
     chat: bool,
@@ -467,7 +470,7 @@ struct Fake {
 }
 
 /// The id a server in offline mode gives a player: the version 3 UUID of `OfflinePlayer:<name>`.
-fn offline_uuid(name: &str) -> u128 {
+pub(crate) fn offline_uuid(name: &str) -> u128 {
     let mut digest = md5(format!("OfflinePlayer:{name}").as_bytes());
     digest[6] = digest[6] & 0x0f | 0x30;
     digest[8] = digest[8] & 0x3f | 0x80;
@@ -590,6 +593,8 @@ impl Shots {
                 use_key: step["keys"].as_str().is_some_and(|k| k.contains('U')),
                 sneak: step["keys"].as_str().is_some_and(|k| k.contains('N')),
                 forward: step["keys"].as_str().is_some_and(|k| k.contains('W')),
+                strafe: ['S', 'A', 'D']
+                    .map(|c| step["keys"].as_str().is_some_and(|k| k.contains(c))),
                 f5: step["f5"].as_u64().unwrap_or(0) as u32,
                 tab: step["tab"].as_bool().unwrap_or(false),
                 chat: step["chat"].as_bool().unwrap_or(false),
@@ -1236,6 +1241,7 @@ impl Shots {
         frame.use_key = step.use_key;
         frame.sneak = step.sneak;
         frame.forward = step.forward;
+        frame.strafe = step.strafe;
         if tick + 1 >= self.step_end {
             if let Some(shot) = step.shot.clone() {
                 frame.shot = Some(shot);
@@ -2958,7 +2964,9 @@ impl Shots {
                 // Fire:<ticks>, Invisible:1b or an invisibility effect, and pose:"crouching" are
                 // bits of the shared flags byte (index 0); one entry so none overwrites another.
                 let mut flags = 0u8;
-                if line.contains("Fire:") {
+                // What a rider carries in `Passengers` is the rider's, not the vehicle's.
+                let own_line = line.split("Passengers:[").next().unwrap_or(line);
+                if own_line.contains("Fire:") {
                     flags |= 0x01;
                 }
                 if line.contains("pose:\"crouching\"") {
@@ -3123,15 +3131,21 @@ impl Shots {
                 // spot and all linked like the server's Set Passengers.
                 if let Some(at) = line.find("Passengers:[") {
                     let list = line[at..].split("}]").next().unwrap_or("");
-                    let riders: Vec<String> = list
+                    let riders: Vec<(String, bool)> = list
                         .split("id:\"")
                         .skip(1)
-                        .map(|r| r.split('"').next().unwrap_or("").to_string())
+                        .map(|r| {
+                            (
+                                r.split('"').next().unwrap_or("").to_string(),
+                                r.contains("Fire:"),
+                            )
+                        })
                         .collect();
                     let mut ids = Vec::new();
-                    for rider in riders {
+                    for (rider, burning) in riders {
+                        let fire = if burning { "Fire:32000s," } else { "" };
                         let rider_line = format!(
-                            "summon {rider} {} {} {} {{NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[0f,0f]}}",
+                            "summon {rider} {} {} {} {{{fire}NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[0f,0f]}}",
                             word(2),
                             word(3),
                             word(4)
