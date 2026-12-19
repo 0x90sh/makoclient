@@ -54,10 +54,11 @@ const SETS: &[&str] = &[
     "1.21.11-trident",
     "1.21.11-explode",
     "1.21.11-blocks",
-    //"1.21.11-crawl",
+    "1.21.11-crawl",
     "1.21.11-scale",
     "1.21.11-explode-after",
     "1.21.11-freeze",
+    "1.21.11-lava",
 ];
 
 /// Ticks a shield needs to be held before it blocks (`blocks_attacks` block delay 0.25 s).
@@ -350,6 +351,43 @@ fn steps(scenario: &Value) -> Result<Vec<Step>> {
             })
         })
         .collect()
+}
+
+/// The freeze counter an Entity Data packet for the player carries (index 7, an int), if the
+/// packet has one; `wire` is the recorded packet body.
+fn frozen_in_entity_data(wire: &str) -> Option<i32> {
+    let bytes = (0..wire.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(wire.get(i..i + 2)?, 16).ok())
+        .collect::<Option<Vec<u8>>>()?;
+    let mut at = 0;
+    let var_int = |at: &mut usize| -> Option<i32> {
+        let mut value = 0i32;
+        for shift in (0..35).step_by(7) {
+            let byte = *bytes.get(*at)?;
+            *at += 1;
+            value |= i32::from(byte & 0x7f) << shift;
+            if byte & 0x80 == 0 {
+                return Some(value);
+            }
+        }
+        None
+    };
+    var_int(&mut at)?;
+    let mut frozen = None;
+    while *bytes.get(at)? != 0xff {
+        let index = bytes[at];
+        at += 1;
+        let kind = var_int(&mut at)?;
+        if kind != 1 {
+            return frozen;
+        }
+        let value = var_int(&mut at)?;
+        if index == 7 {
+            frozen = Some(value);
+        }
+    }
+    frozen
 }
 
 fn pose_name(pose: Pose) -> &'static str {
@@ -748,6 +786,12 @@ fn build_player(initial: &Value) -> Result<Player> {
         f64::from_bits(hex64(&initial["motion_z"])?),
     ];
     player.on_ground = initial["on_ground"].as_bool().ok_or("on_ground")?;
+    // A scenario may start inside a low gap, where the real client already crawls.
+    player.pose = match initial["pose"].as_str() {
+        Some("CROUCHING") => Pose::Crouching,
+        Some("SWIMMING") => Pose::Swimming,
+        _ => Pose::Standing,
+    };
     if let Some(abilities) = initial.get("abilities") {
         player.abilities.may_fly = abilities["allow_flying"].as_bool().unwrap_or(false);
         player.abilities.flying = abilities["flying"].as_bool().unwrap_or(false);
@@ -1576,6 +1620,18 @@ fn replay(path: &Path, set: &str) -> Result<Vec<String>> {
     // A scenario may be proven only up to a tick (`lava_flow`: the push of flowing lava).
     let proven_ticks = scenario["proven_ticks"].as_u64().map(|n| n as usize);
     let freezing = scenario["freeze"].as_bool().unwrap_or(false);
+    if let Some(frozen) = initial.get("frozen").and_then(Value::as_i64) {
+        player.ticks_frozen = i32::try_from(frozen)?;
+        player.prime_powder_contact(&world);
+    }
+    // Ticks whose freeze counter is not compared (`powder_route_bare`: the real client's count
+    // for the two ticks after a jump out of powder snow is one off the rule, 121 and 122).
+    let frozen_skip: Vec<i64> = scenario["frozen_skip"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_i64)
+        .collect();
     let mut expected = recorded.iter();
     let mut tick = 0usize;
     let mut cooling = false;
@@ -1637,9 +1693,7 @@ fn replay(path: &Path, set: &str) -> Result<Vec<String>> {
             // The tick after an explosion starts from the motion the real client had when it
             // began (`motion_head`): it differs from the end of the explosion tick by up to
             // 3e-5 for a reason the recording does not show (checklist row, Knockback).
-            if exploded_last
-                && let Some(head) = want.get("motion_head").and_then(Value::as_array)
-            {
+            if exploded_last && let Some(head) = want.get("motion_head").and_then(Value::as_array) {
                 for (axis, value) in player.velocity.iter_mut().enumerate() {
                     *value = f64::from_bits(hex64(&head[axis])?);
                 }
@@ -1685,6 +1739,14 @@ fn replay(path: &Path, set: &str) -> Result<Vec<String>> {
                 && let Some(v) = step.velocity
             {
                 player.velocity = v;
+            }
+            // The server's freeze counter replaces the client's when its entity data arrives.
+            for packet in want["packets"].as_array().into_iter().flatten() {
+                if packet["type"].as_str() == Some("recv_set_entity_data")
+                    && let Some(frozen) = packet["wire"].as_str().and_then(frozen_in_entity_data)
+                {
+                    player.set_ticks_frozen(frozen);
+                }
             }
             apply_effect_events(&scenario, tick, &mut player)?;
             // Freezing in powder snow changes the speed attribute on the server's schedule:
@@ -1740,7 +1802,16 @@ fn replay(path: &Path, set: &str) -> Result<Vec<String>> {
                 block_check = Some((combat.user.blocking(), player.position, player.yaw));
             }
             let sprint = sprint_change(&mut sent_sprinting, player.sprinting);
-            let diffs = compare_tick(&player, &out, step.input, &combat, sprint, want)?;
+            let mut diffs = compare_tick(&player, &out, step.input, &combat, sprint, want)?;
+            if let Some(frozen) = want.get("frozen").and_then(Value::as_i64)
+                && !frozen_skip.contains(&(tick as i64))
+                && i64::from(player.ticks_frozen) != frozen
+            {
+                diffs.push(format!(
+                    "frozen: ours {} vs vanilla {frozen}",
+                    player.ticks_frozen
+                ));
+            }
             if let Some(first) = diffs.first() {
                 return Ok(vec![format!("{name} tick {tick}: {first}")]);
             }

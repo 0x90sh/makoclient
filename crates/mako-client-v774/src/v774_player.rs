@@ -438,7 +438,6 @@ pub struct LocalPlayer {
     max_health: f32,
     absorption: f32,
     air: i32,
-    frozen_ticks: i32,
     eyes_in_water: bool,
     status: BTreeMap<i32, ActiveEffect>,
     /// Entities close enough to push the player, gathered once a frame.
@@ -1009,7 +1008,6 @@ impl LocalPlayer {
             max_health: DEFAULT_MAX_HEALTH,
             absorption: 0.0,
             air: MAX_AIR_SUPPLY,
-            frozen_ticks: 0,
             eyes_in_water: false,
             status: BTreeMap::new(),
             pushers: Vec::new(),
@@ -1064,7 +1062,7 @@ impl LocalPlayer {
                 self.vitals.health,
                 self.absorption,
                 self.air,
-                self.frozen_ticks,
+                self.player.ticks_frozen,
                 self.on_fire,
                 self.player.fall_flying,
             )
@@ -1084,7 +1082,7 @@ impl LocalPlayer {
             self.vitals.health = health;
             self.absorption = absorption;
             self.air = air;
-            self.frozen_ticks = frozen_ticks;
+            self.player.ticks_frozen = frozen_ticks;
             self.on_fire = on_fire;
             self.player.fall_flying = fall_flying;
         }
@@ -1366,7 +1364,7 @@ impl LocalPlayer {
     }
 
     pub fn frozen_ticks(&self) -> i32 {
-        self.frozen_ticks
+        self.player.ticks_frozen
     }
 
     pub fn eyes_in_water(&self) -> bool {
@@ -1518,7 +1516,9 @@ impl LocalPlayer {
                     self.on_fire = (*flags as u8) & SHARED_FLAG_ON_FIRE != 0;
                 }
                 (METADATA_AIR_SUPPLY, EntityDataValue::Int(air)) => self.air = *air,
-                (METADATA_FROZEN_TICKS, EntityDataValue::Int(ticks)) => self.frozen_ticks = *ticks,
+                (METADATA_FROZEN_TICKS, EntityDataValue::Int(ticks)) => {
+                    self.player.set_ticks_frozen(*ticks)
+                }
                 (METADATA_ADDITIONAL_HEARTS, EntityDataValue::Float(hearts)) => {
                     self.absorption = *hearts;
                 }
@@ -4144,7 +4144,7 @@ mod tests {
             saturation: 1.0,
         });
         local.air = 100;
-        local.frozen_ticks = 40;
+        local.player.ticks_frozen = 40;
         local.absorption = 4.0;
         local.on_fire = true;
         local.player.fall_flying = true;
@@ -4165,7 +4165,7 @@ mod tests {
         );
         assert_eq!((local.armor, local.max_health), (0.0, DEFAULT_MAX_HEALTH));
         assert_eq!(local.vitals(), VitalSigns::default());
-        assert_eq!((local.air, local.frozen_ticks), (MAX_AIR_SUPPLY, 0));
+        assert_eq!((local.air, local.player.ticks_frozen), (MAX_AIR_SUPPLY, 0));
         assert!(!local.on_fire && !local.player.fall_flying && local.absorption == 0.0);
         assert!(!local.is_positioned());
 
@@ -4175,7 +4175,7 @@ mod tests {
         assert!((local.player.attributes.movement_speed - speed).abs() < 1e-12);
         assert_eq!((local.armor, local.max_health), (8.0, 30.0));
         assert_eq!(local.vitals(), VitalSigns::default());
-        assert_eq!((local.air, local.frozen_ticks), (MAX_AIR_SUPPLY, 0));
+        assert_eq!((local.air, local.player.ticks_frozen), (MAX_AIR_SUPPLY, 0));
         assert!(!local.on_fire && !local.player.fall_flying);
 
         // 0x02: entity data only.
@@ -4189,7 +4189,7 @@ mod tests {
         assert_eq!(local.vitals().health, 7.5);
         assert_eq!(local.vitals().food, VitalSigns::default().food);
         assert_eq!(
-            (local.air, local.frozen_ticks, local.absorption),
+            (local.air, local.player.ticks_frozen, local.absorption),
             (100, 40, 4.0)
         );
         assert!(local.on_fire && local.player.fall_flying);

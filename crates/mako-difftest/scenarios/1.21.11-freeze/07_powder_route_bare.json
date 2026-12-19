@@ -62,5 +62,8 @@
    "ticks": 40,
    "keys": ""
   }
+ ],
+ "frozen_skip": [
+  121
  ]
 }

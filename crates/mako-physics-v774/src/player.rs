@@ -24,6 +24,8 @@ pub const SPIN_ATTACK_TICKS: u8 = 20;
 /// How hard water pushes along its flow.
 const WATER_PUSH: f64 = 0.014;
 /// How hard flowing lava pushes in the overworld (the Minecraft Wiki; the Nether's is 0.007).
+/// Ticks of freezing that fill the body.
+const FREEZE_TICKS: i32 = 140;
 const LAVA_PUSH: f64 = 0.0023333333333333335;
 /// The weakest push a nearly still player gets from water that flows at all (one step above
 /// 0.0045, as the real client computes it).
@@ -237,6 +239,13 @@ pub struct Player {
     /// Whether the last tick began in powder snow: the climb out of it lags the stuck test by
     /// one tick (`powder_walk_boots`).
     powder_last_tick: bool,
+    /// The client's own freeze counter (`ticks_frozen`, entity data 7): it counts up in powder
+    /// snow and down outside it, and the server's value replaces it whenever one arrives.
+    pub ticks_frozen: i32,
+    /// A server value reached the counter since the last tick: the drain is skipped then.
+    frozen_set: bool,
+    /// Whether the body touched powder snow where the last tick ended.
+    powder_touched: bool,
     pub on_climbable: bool,
     pub fall_distance: f64,
     pub jump_cooldown: u8,
@@ -299,6 +308,9 @@ impl Player {
             in_cobweb: false,
             in_powder_snow: false,
             powder_last_tick: false,
+            ticks_frozen: 0,
+            frozen_set: false,
+            powder_touched: false,
             on_climbable: false,
             fall_distance: 0.0,
             jump_cooldown: 0,
@@ -613,6 +625,10 @@ impl Player {
         self.scan_mediums(world);
         self.push_by_water(world);
         self.push_by_fluid(world, true, LAVA_PUSH);
+        // Lava halves the fall distance each tick the player starts in it (`lava_swim_up`).
+        if self.in_lava {
+            self.fall_distance *= 0.5;
+        }
 
         let eyes_before = self.eyes_in_water;
         let first_tick = !self.eyes_seen;
@@ -698,6 +714,7 @@ impl Player {
         self.apply_bubble_columns(world, &start_box);
         let spin_hit = self.spin_attack_check(&start_box, spin_targets);
         self.push_apart(pushers);
+        self.update_frozen(world, &start_box);
 
         // A cobweb the move ended in ends the fall on that tick (`cobweb_landing`).
         let in_web = self.in_cobweb || self.in_powder_snow || self.touching_cobweb(world);
@@ -822,6 +839,45 @@ impl Player {
             )
             .kind
             .is_climbable()
+    }
+
+    /// The server's freeze counter (entity data 7) replaces the client's.
+    pub fn set_ticks_frozen(&mut self, ticks: i32) {
+        self.ticks_frozen = ticks;
+        self.frozen_set = true;
+    }
+
+    /// Notes whether the body already touches powder snow (a player placed into the world or
+    /// a replay that starts mid-scenario), so the first tick counts it like the later ones.
+    pub fn prime_powder_contact(&mut self, world: &impl CollisionWorld) {
+        let now = self.aabb();
+        self.powder_touched = powder_contact(world, &now, &now).0;
+    }
+
+    /// How far the body has frozen, 0 to 1 (140 ticks is all the way).
+    pub fn percent_frozen(&self) -> f32 {
+        self.ticks_frozen.clamp(0, FREEZE_TICKS) as f32 / FREEZE_TICKS as f32
+    }
+
+    /// One tick of the freeze counter after the move (`freeze_stand`, `freeze_walk_out`,
+    /// `powder_route_bare` against the real client): the counter drains by 2 unless the body
+    /// touched powder snow where the last tick ended or a server value arrived; then it counts
+    /// 1 for that touch and 1 more when the move took the body into a powder snow block it was
+    /// not in before. Leather boots stop both. It tops out at 140.
+    fn update_frozen(&mut self, world: &impl CollisionWorld, start: &Aabb) {
+        let touched_before = self.powder_touched;
+        let (touched, entered) = powder_contact(world, start, &self.aabb());
+        self.powder_touched = touched;
+        let mut ticks = self.ticks_frozen;
+        if !touched_before && !self.frozen_set {
+            ticks = (ticks - 2).max(0);
+        }
+        self.frozen_set = false;
+        if !self.wears_leather_boots {
+            ticks += i32::from(touched_before) + i32::from(entered);
+            ticks = ticks.min(FREEZE_TICKS.max(self.ticks_frozen));
+        }
+        self.ticks_frozen = ticks;
     }
 
     fn feet_in_powder_snow(&self, world: &impl CollisionWorld) -> bool {
@@ -1857,6 +1913,35 @@ impl Player {
         self.sent.horizontal_collision = self.horizontal_collision;
         pkt
     }
+}
+
+/// Whether `now` touches powder snow, and whether it touches a powder snow block that `before`
+/// did not (boxes shrunk by 1e-5 like the real client's inside-block check).
+fn powder_contact(world: &impl CollisionWorld, before: &Aabb, now: &Aabb) -> (bool, bool) {
+    const EPS: f64 = 1.0e-5;
+    let range = |lo: f64, hi: f64| (floor_double(lo + EPS), floor_double(hi - EPS));
+    let (bx0, bx1) = range(before.min_x, before.max_x);
+    let (by0, by1) = range(before.min_y, before.max_y);
+    let (bz0, bz1) = range(before.min_z, before.max_z);
+    let (x0, x1) = range(now.min_x, now.max_x);
+    let (y0, y1) = range(now.min_y, now.max_y);
+    let (z0, z1) = range(now.min_z, now.max_z);
+    let (mut touched, mut entered) = (false, false);
+    for y in y0..=y1 {
+        for z in z0..=z1 {
+            for x in x0..=x1 {
+                if world.block_physics(x, y, z).kind != BlockKind::PowderSnow {
+                    continue;
+                }
+                touched = true;
+                let was_in = (bx0..=bx1).contains(&x)
+                    && (by0..=by1).contains(&y)
+                    && (bz0..=bz1).contains(&z);
+                entered |= !was_in;
+            }
+        }
+    }
+    (touched, entered)
 }
 
 /// Whether the water in block `(x, y, z)` reaches up to a box whose bottom is at `min_y`.
