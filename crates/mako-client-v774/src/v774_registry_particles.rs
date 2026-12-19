@@ -46,6 +46,7 @@ pub const TRIAL: usize = 361;
 pub const TRIAL_OMINOUS: usize = 366;
 pub const DRIP_FALL: usize = 372;
 const DRIP_LAND: usize = 373;
+const DRIP_HANG: usize = 371;
 pub const INFESTED: usize = 374;
 pub const RAID_OMEN: usize = 375;
 pub const TRIAL_OMEN: usize = 376;
@@ -85,6 +86,8 @@ enum Law {
     Campfire,
     Lava,
     Still,
+    /// A hanging drip: the falling kind it becomes (an index into `FALLS`) and whether it cools.
+    Hang(u8, bool),
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -175,6 +178,27 @@ const fn still(id: i32, first: usize, frames: i32, life: Life, size: Size) -> Sp
         colour: Colour::White,
         alpha: 1.0,
         fade: false,
+    }
+}
+
+/// The falling drip each hanging drip becomes, by particle id (`DRIP_FALL + index`).
+pub const FALLS: [i32; 6] = [13, 10, 78, 87, 96, 94];
+
+const fn hang(id: i32, colour: [f32; 3], fall: u8, cooling: bool, life: i32, gravity: f32) -> Spec {
+    Spec {
+        law: Law::Hang(fall, cooling),
+        gravity,
+        collides: true,
+        colour: Colour::Fixed(colour),
+        anim: Anim::None,
+        friction: 0.02,
+        ..still(
+            id,
+            DRIP_HANG,
+            1,
+            Life::Range(life, life),
+            Size::Skew(1.0, 2.0, 1.0),
+        )
     }
 }
 
@@ -382,6 +406,13 @@ const SPECS: &[Spec] = &[
         vel: [[-0.04, 0.04], [0.1, 0.3], [-0.04, 0.04]],
         ..still(59, SPLASH, 1, Life::Over(8.0, 0), Size::Skew(1.0, 2.0, 1.0))
     },
+    // the hanging drips
+    hang(12, WATER, 0, false, 40, 0.03),
+    hang(9, [1.0; 3], 1, true, 40, 0.03),
+    hang(77, [0.622, 0.508, 0.082], 2, false, 100, 0.0003),
+    hang(86, OBSIDIAN, 3, false, 100, 0.0003),
+    hang(95, WATER, 4, false, 40, 0.03),
+    hang(93, [1.0; 3], 5, true, 40, 0.03),
     // the falling drips: a gravity of 0.06 a tick (1.5 of the common 0.04 scale)
     drip(13, DRIP_FALL, WATER, 64.0, 1.5),
     drip(96, DRIP_FALL, WATER, 64.0, 1.5),
@@ -454,6 +485,10 @@ pub fn make(
         Law::Campfire => Behaviour::Campfire,
         Law::Lava => Behaviour::LavaSmoke,
         Law::Still => Behaviour::Still { anim: s.anim },
+        Law::Hang(fall, cooling) => Behaviour::Hang {
+            cooling,
+            fall: mako_particles::DRIP_FALL + fall,
+        },
     };
     let mut p = Particle::new(pos, v, behaviour);
     p.gravity = s.gravity;

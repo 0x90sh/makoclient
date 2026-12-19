@@ -170,6 +170,12 @@ fn parse(command: &str) -> Option<Command> {
         "landing_obsidian_tear" => (88, ParticleData::None),
         "falling_nectar" => (80, ParticleData::None),
         "falling_spore_blossom" => (81, ParticleData::None),
+        "dripping_water" => (12, ParticleData::None),
+        "dripping_lava" => (9, ParticleData::None),
+        "dripping_honey" => (77, ParticleData::None),
+        "dripping_obsidian_tear" => (86, ParticleData::None),
+        "dripping_dripstone_water" => (95, ParticleData::None),
+        "dripping_dripstone_lava" => (93, ParticleData::None),
         _ => return None,
     };
     Some(Command {
@@ -251,7 +257,7 @@ fn born_stats(born: &Value) -> [Vec<f64>; 6] {
     out
 }
 
-const SPAWN_KINDS: [&str; 71] = [
+const SPAWN_KINDS: [&str; 77] = [
     "dust",
     "dust_color_transition",
     "note",
@@ -323,6 +329,12 @@ const SPAWN_KINDS: [&str; 71] = [
     "landing_obsidian_tear",
     "falling_nectar",
     "falling_spore_blossom",
+    "dripping_water",
+    "dripping_lava",
+    "dripping_honey",
+    "dripping_obsidian_tear",
+    "dripping_dripstone_water",
+    "dripping_dripstone_lava",
 ];
 
 /// Types whose sprite is picked at random at birth (so the first sprite is not compared).
@@ -335,7 +347,7 @@ const RANDOM_SPRITE: [&str; 6] = [
     "campfire_signal_smoke",
 ];
 /// Types the real class gives a gravity field that its tick does not use the common way.
-const OWN_GRAVITY: [&str; 17] = [
+const OWN_GRAVITY: [&str; 23] = [
     "squid_ink",
     "glow_squid_ink",
     "bubble_pop",
@@ -353,6 +365,12 @@ const OWN_GRAVITY: [&str; 17] = [
     "falling_nectar",
     "falling_spore_blossom",
     "campfire_cosy_smoke",
+    "dripping_water",
+    "dripping_lava",
+    "dripping_honey",
+    "dripping_obsidian_tear",
+    "dripping_dripstone_water",
+    "dripping_dripstone_lava",
 ];
 
 fn short(label: &str) -> &str {
@@ -1040,4 +1058,89 @@ fn lava_smoke_count_matches_the_real_sparks() {
     let ours = total / f64::from(runs);
     println!("lava smoke per 100 sparks: real {real}, ours {ours:.0}");
     assert!((ours - real).abs() < 0.08 * real, "{ours} vs {real}");
+}
+
+/// A hanging drip lets go at the end of its life: it asks for the falling drip of its kind (the
+/// real client's 100 dripping water gave 100 falling drips).
+#[test]
+fn a_hanging_drip_becomes_a_falling_one() {
+    let world = World::new();
+    let mut rng = Rng::new(4);
+    let mut boxes = Vec::new();
+    for (id, fall) in [(12, 0u8), (9, 1), (77, 2), (86, 3), (95, 4), (93, 5)] {
+        let kind = more::kind(id).unwrap();
+        let mut p = more::make(
+            kind,
+            [0.5, 70.0, 0.5],
+            [0.0; 3],
+            &ParticleData::None,
+            None,
+            &mut rng,
+        )
+        .unwrap();
+        let mut asked = None;
+        while step(&mut p, &world, &mut boxes, &mut rng) {
+            assert!(p.spawn.is_none());
+        }
+        if let Some(r) = p.spawn.take() {
+            asked = Some(r.kind);
+        }
+        assert_eq!(asked, Some(mako_particles::DRIP_FALL + fall), "{id}");
+    }
+}
+
+/// The dust pillar and the block marker carry a block state; their born state against the 100
+/// real particles of each.
+#[test]
+fn block_state_types_match_the_real_ones() {
+    let data = fixture();
+    for (name, id) in [("dust_pillar", 109), ("block_marker", 2)] {
+        let (label, entry) = data["types"]
+            .as_object()
+            .unwrap()
+            .iter()
+            .find(|(l, _)| short(l).starts_with(name))
+            .unwrap();
+        let mut effects = Effects::new(8);
+        let packet = LevelParticles {
+            long_distance: false,
+            always_show: true,
+            position: [0.5, 70.0, 0.5],
+            offset: [0.0; 3],
+            speed: 0.0,
+            count: 100,
+            particle: WireParticle {
+                id,
+                data: ParticleData::BlockState(1),
+            },
+        };
+        let texture = mako_client_v774::v774_particles::Texture {
+            rect: [0.0, 0.0, 0.1, 0.1],
+            tint: [1.0; 3],
+        };
+        for _ in 0..20 {
+            effects.on_packet(&packet, [0.5, 70.0, 0.5], |_| Some(texture));
+        }
+        let ours = effects.particles();
+        assert_eq!(ours.len(), 2000, "{label}");
+        let mut rec = born_stats(&entry["born"]);
+        let mut mine: [Vec<f64>; 3] = Default::default();
+        for p in ours {
+            mine[0].push(f64::from(p.max_age));
+            mine[1].push(f64::from(0.1 * p.scale));
+            mine[2].push(p.vel.iter().map(|v| v * v).sum::<f64>().sqrt());
+        }
+        let mut failures = Vec::new();
+        for (i, floor) in [1.0, 0.002, 0.008].iter().enumerate() {
+            if let Some(f) = compare(
+                ["life", "half size", "start speed"][i],
+                &mut mine[i],
+                &mut rec[i],
+                *floor,
+            ) {
+                failures.push(f);
+            }
+        }
+        assert!(failures.is_empty(), "{label}: {}", failures.join("; "));
+    }
 }

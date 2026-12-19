@@ -1,0 +1,527 @@
+{
+ "name": "item_tooltips",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 90.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 200,
+   "keys": ""
+  },
+  {
+   "ticks": 100,
+   "keys": "",
+   "screenshot": "s36"
+  },
+  {
+   "ticks": 100,
+   "keys": "",
+   "screenshot": "s37"
+  },
+  {
+   "ticks": 100,
+   "keys": "",
+   "screenshot": "s40"
+  },
+  {
+   "ticks": 100,
+   "keys": "",
+   "screenshot": "s41"
+  },
+  {
+   "ticks": 100,
+   "keys": "",
+   "screenshot": "s42"
+  },
+  {
+   "ticks": 100,
+   "keys": "",
+   "screenshot": "s43"
+  },
+  {
+   "ticks": 100,
+   "keys": "",
+   "screenshot": "s44"
+  },
+  {
+   "ticks": 100,
+   "keys": "",
+   "screenshot": "s9"
+  },
+  {
+   "ticks": 100,
+   "keys": "",
+   "screenshot": "s13"
+  },
+  {
+   "ticks": 100,
+   "keys": "",
+   "screenshot": "s15"
+  },
+  {
+   "ticks": 100,
+   "keys": "",
+   "screenshot": "s16"
+  },
+  {
+   "ticks": 100,
+   "keys": "",
+   "screenshot": "s22"
+  },
+  {
+   "ticks": 100,
+   "keys": "",
+   "screenshot": "s23"
+  },
+  {
+   "ticks": 100,
+   "keys": "",
+   "screenshot": "s28"
+  },
+  {
+   "ticks": 100,
+   "keys": "",
+   "screenshot": "s30"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "gamemode": "survival"
+  },
+  {
+   "tick": 2,
+   "commands": [
+    "give @a minecraft:diamond_sword[enchantments={sharpness:5,unbreaking:3},damage=10,custom_name='\"Named\"',lore=['\"line one\"','\"line two\"'],unbreakable={}]"
+   ]
+  },
+  {
+   "tick": 3,
+   "harness_slots": [
+    {
+     "slot": 36,
+     "wire": "0002002401a80705000d0228032105030a06080007224e616d6564220b0208000a226c696e65206f6e652208000a226c696e652074776f2204"
+    },
+    {
+     "slot": 37,
+     "wire": "0003002501a3070300100102066d616b6f3a61400400000000000000010013070c03"
+    },
+    {
+     "slot": 40,
+     "wire": "00060028010102000e01010209000000000f010103010900000000"
+    },
+    {
+     "slot": 41,
+     "wire": "0007002901e108010031011901000000ff0100016400010100010178"
+    },
+    {
+     "slot": 42,
+     "wire": "0008002a01dc090100290217012103"
+    },
+    {
+     "slot": 43,
+     "wire": "0009002b01f20901004602050e0d0b"
+    },
+    {
+     "slot": 44,
+     "wire": "000a002c018f0a0200470e46010e00"
+    },
+    {
+     "slot": 9,
+     "wire": "000b000901da0901004302010202000000ff0000ff000100ff00000101"
+    },
+    {
+     "slot": 13,
+     "wire": "000f000d01c50402004906030100000000000001a807010003040608000522426f7822"
+    },
+    {
+     "slot": 15,
+     "wire": "0011000f01bb0701002a00ff0000"
+    },
+    {
+     "slot": 16,
+     "wire": "0012001001c7070100360502"
+    },
+    {
+     "slot": 22,
+     "wire": "0018001601e40a02004b010b0a0001024a010b686f6e65795f6c6576656c0133"
+    },
+    {
+     "slot": 23,
+     "wire": "0019001701fe0704005600570e580b390a0100044e6f41490100"
+    },
+    {
+     "slot": 28,
+     "wire": "001f001c019d0a01003e0102"
+    },
+    {
+     "slot": 30,
+     "wire": "0021001e01e00b01003d02"
+    }
+   ]
+  },
+  {
+   "tick": 5,
+   "commands": [
+    "give @a minecraft:iron_sword[attribute_modifiers=[{type:\"minecraft:attack_damage\",id:\"mako:a\",amount:2.5,operation:\"add_value\",slot:\"mainhand\"}],repair_cost=7,rarity=\"epic\"]"
+   ]
+  },
+  {
+   "tick": 8,
+   "commands": [
+    "give @a minecraft:stone[custom_data={a:1,b:\"x\",c:[1,2,3]},custom_model_data={floats:[1.5],strings:[\"s\"],flags:[true],colors:[255]},item_model=\"minecraft:dirt\",max_stack_size=16]"
+   ]
+  },
+  {
+   "tick": 11,
+   "commands": [
+    "give @a minecraft:stone[enchantment_glint_override=true,tooltip_display={hide_tooltip:false,hidden_components:[\"minecraft:enchantments\"]},tooltip_style=\"mako:t\"]"
+   ]
+  },
+  {
+   "tick": 14,
+   "commands": [
+    "give @a minecraft:stone[can_place_on={blocks:\"minecraft:dirt\"},can_break={blocks:[\"minecraft:stone\",\"minecraft:dirt\"]}]"
+   ]
+  },
+  {
+   "tick": 17,
+   "commands": [
+    "give @a minecraft:potion[potion_contents={potion:\"minecraft:strong_healing\",custom_color:255,custom_effects:[{id:\"minecraft:speed\",duration:100,amplifier:1}],custom_name:\"x\"}]"
+   ]
+  },
+  {
+   "tick": 20,
+   "commands": [
+    "give @a minecraft:enchanted_book[stored_enchantments={mending:1,sharpness:3}]"
+   ]
+  },
+  {
+   "tick": 23,
+   "commands": [
+    "give @a minecraft:white_banner[banner_patterns=[{pattern:\"minecraft:creeper\",color:\"red\"},{pattern:\"minecraft:flower\",color:\"blue\"}]]"
+   ]
+  },
+  {
+   "tick": 26,
+   "commands": [
+    "give @a minecraft:shield[base_color=\"red\",banner_patterns=[{pattern:\"minecraft:globe\",color:\"white\"}]]"
+   ]
+  },
+  {
+   "tick": 29,
+   "commands": [
+    "give @a minecraft:firework_rocket[fireworks={flight_duration:2,explosions:[{shape:\"star\",colors:[255,65280],fade_colors:[16711680],has_trail:true,has_twinkle:true}]}]"
+   ]
+  },
+  {
+   "tick": 32,
+   "commands": [
+    "give @a minecraft:firework_star[firework_explosion={shape:\"creeper\",colors:[1,2]}]"
+   ]
+  },
+  {
+   "tick": 35,
+   "commands": [
+    "give @a minecraft:written_book[written_book_content={title:\"Title\",author:\"Author\",pages:['\"page one\"','\"page two\"'],generation:1,resolved:true}]"
+   ]
+  },
+  {
+   "tick": 38,
+   "commands": [
+    "give @a minecraft:writable_book[writable_book_content={pages:[\"abc\",\"def\"]}]"
+   ]
+  },
+  {
+   "tick": 41,
+   "commands": [
+    "give @a minecraft:shulker_box[container=[{slot:0,item:{id:\"minecraft:stone\",count:3}},{slot:5,item:{id:\"minecraft:diamond_sword\",count:1,components:{\"minecraft:damage\":4}}}],custom_name='\"Box\"']"
+   ]
+  },
+  {
+   "tick": 44,
+   "commands": [
+    "give @a minecraft:bundle[bundle_contents=[{id:\"minecraft:apple\",count:2},{id:\"minecraft:stick\",count:9}]]"
+   ]
+  },
+  {
+   "tick": 47,
+   "commands": [
+    "give @a minecraft:leather_chestplate[dyed_color=16711680]"
+   ]
+  },
+  {
+   "tick": 50,
+   "commands": [
+    "give @a minecraft:iron_chestplate[trim={material:\"minecraft:gold\",pattern:\"minecraft:coast\"},equippable={slot:\"chest\",equip_sound:\"minecraft:item.armor.equip_iron\",asset_id:\"minecraft:iron\",damage_on_hurt:true}]"
+   ]
+  },
+  {
+   "tick": 53,
+   "commands": [
+    "give @a minecraft:crossbow[charged_projectiles=[{id:\"minecraft:arrow\",count:1}]]"
+   ]
+  },
+  {
+   "tick": 56,
+   "commands": [
+    "give @a minecraft:goat_horn[instrument=\"minecraft:ponder_goat_horn\"]"
+   ]
+  },
+  {
+   "tick": 59,
+   "commands": [
+    "give @a minecraft:suspicious_stew[suspicious_stew_effects=[{id:\"minecraft:night_vision\",duration:100},{id:\"minecraft:jump_boost\",duration:50}]]"
+   ]
+  },
+  {
+   "tick": 62,
+   "commands": [
+    "give @a minecraft:apple[food={nutrition:4,saturation:2.5,can_always_eat:true},consumable={consume_seconds:1.5,animation:\"drink\",sound:\"minecraft:entity.generic.drink\",has_consume_particles:true,on_consume_effects:[{type:\"minecraft:apply_effects\",effects:[{id:\"minecraft:speed\",duration:100}],probability:0.5}]},use_remainder={id:\"minecraft:bowl\",count:1},use_cooldown={seconds:2,cooldown_group:\"mako:c\"}]"
+   ]
+  },
+  {
+   "tick": 65,
+   "commands": [
+    "give @a minecraft:diamond_pickaxe[tool={rules:[{blocks:\"minecraft:stone\",speed:2.0,correct_for_drops:true}],default_mining_speed:1.0,damage_per_block:2},enchantable={value:10},repairable={items:\"minecraft:diamond\"},damage_resistant={types:\"minecraft:is_fire\"},max_damage=500,weapon={item_damage_per_attack:2}]"
+   ]
+  },
+  {
+   "tick": 68,
+   "commands": [
+    "give @a minecraft:decorated_pot[pot_decorations=[\"minecraft:brick\",\"minecraft:brick\",\"minecraft:brick\",\"minecraft:brick\"]]"
+   ]
+  },
+  {
+   "tick": 71,
+   "commands": [
+    "give @a minecraft:beehive[bees=[{entity_data:{id:\"minecraft:bee\"},ticks_in_hive:1,min_ticks_in_hive:2}],block_state={honey_level:\"3\"}]"
+   ]
+  },
+  {
+   "tick": 74,
+   "commands": [
+    "give @a minecraft:tropical_fish_bucket[tropical_fish/pattern=\"kob\",tropical_fish/base_color=\"red\",tropical_fish/pattern_color=\"blue\",bucket_entity_data={NoAI:1b}]"
+   ]
+  },
+  {
+   "tick": 77,
+   "commands": [
+    "give @a minecraft:axolotl_bucket[axolotl/variant=\"blue\"]"
+   ]
+  },
+  {
+   "tick": 80,
+   "commands": [
+    "give @a minecraft:wolf_spawn_egg[entity_data={id:\"minecraft:wolf\"}]"
+   ]
+  },
+  {
+   "tick": 83,
+   "commands": [
+    "give @a minecraft:player_head[profile={name:\"Notch\"}]"
+   ]
+  },
+  {
+   "tick": 86,
+   "commands": [
+    "give @a minecraft:filled_map[map_id=1,map_color=255,map_post_processing=1]"
+   ]
+  },
+  {
+   "tick": 89,
+   "commands": [
+    "give @a minecraft:compass[lodestone_tracker={target:{pos:[1,2,3],dimension:\"minecraft:overworld\"},tracked:true}]"
+   ]
+  },
+  {
+   "tick": 92,
+   "commands": [
+    "give @a minecraft:sheep_spawn_egg[item_name='\"Egg\"',creative_slot_lock={},intangible_projectile={},glider={},minimum_attack_charge=0.5,piercing_weapon={}]"
+   ]
+  },
+  {
+   "tick": 95,
+   "commands": [
+    "give @a minecraft:music_disc_13[jukebox_playable=\"minecraft:13\"]"
+   ]
+  },
+  {
+   "tick": 98,
+   "commands": [
+    "give @a minecraft:note_block[note_block_sound=\"minecraft:block.note_block.bell\"]"
+   ]
+  },
+  {
+   "tick": 101,
+   "commands": [
+    "give @a minecraft:ominous_bottle[ominous_bottle_amplifier=2]"
+   ]
+  },
+  {
+   "tick": 104,
+   "commands": [
+    "give @a minecraft:cod_bucket[bucket_entity_data={}]"
+   ]
+  },
+  {
+   "tick": 107,
+   "commands": [
+    "give @a minecraft:stone[lock=\"key\",container_loot={loot_table:\"minecraft:chests/simple_dungeon\"}]"
+   ]
+  },
+  {
+   "tick": 110,
+   "commands": [
+    "give @a minecraft:cow_spawn_egg[block_entity_data={id:\"minecraft:chest\"}]"
+   ]
+  },
+  {
+   "tick": 140,
+   "ui": {
+    "open": "inventory"
+   }
+  },
+  {
+   "tick": 205,
+   "ui": {
+    "mouse": "move",
+    "x": 16,
+    "y": 150
+   }
+  },
+  {
+   "tick": 305,
+   "ui": {
+    "mouse": "move",
+    "x": 34,
+    "y": 150
+   }
+  },
+  {
+   "tick": 405,
+   "ui": {
+    "mouse": "move",
+    "x": 88,
+    "y": 150
+   }
+  },
+  {
+   "tick": 505,
+   "ui": {
+    "mouse": "move",
+    "x": 106,
+    "y": 150
+   }
+  },
+  {
+   "tick": 605,
+   "ui": {
+    "mouse": "move",
+    "x": 124,
+    "y": 150
+   }
+  },
+  {
+   "tick": 705,
+   "ui": {
+    "mouse": "move",
+    "x": 142,
+    "y": 150
+   }
+  },
+  {
+   "tick": 805,
+   "ui": {
+    "mouse": "move",
+    "x": 160,
+    "y": 150
+   }
+  },
+  {
+   "tick": 905,
+   "ui": {
+    "mouse": "move",
+    "x": 16,
+    "y": 92
+   }
+  },
+  {
+   "tick": 1005,
+   "ui": {
+    "mouse": "move",
+    "x": 88,
+    "y": 92
+   }
+  },
+  {
+   "tick": 1105,
+   "ui": {
+    "mouse": "move",
+    "x": 124,
+    "y": 92
+   }
+  },
+  {
+   "tick": 1205,
+   "ui": {
+    "mouse": "move",
+    "x": 142,
+    "y": 92
+   }
+  },
+  {
+   "tick": 1305,
+   "ui": {
+    "mouse": "move",
+    "x": 88,
+    "y": 110
+   }
+  },
+  {
+   "tick": 1405,
+   "ui": {
+    "mouse": "move",
+    "x": 106,
+    "y": 110
+   }
+  },
+  {
+   "tick": 1505,
+   "ui": {
+    "mouse": "move",
+    "x": 34,
+    "y": 128
+   }
+  },
+  {
+   "tick": 1605,
+   "ui": {
+    "mouse": "move",
+    "x": 70,
+    "y": 128
+   }
+  }
+ ],
+ "received_wire": true,
+ "tooltips": false
+}
