@@ -115,6 +115,8 @@ impl Menu<'_> {
                 (!stack.is_empty()).then_some(stack.item_id)
             })
             .collect();
+        let grid: Vec<&Slot> = self.grid().map(|slot| self.get(slot)).collect();
+        let special = recipes.find_special(&grid, self.grid_width());
         let result = match recipes.find(&cells, self.grid_width()) {
             Some(crafted) => {
                 let kept = crafted
@@ -129,7 +131,7 @@ impl Menu<'_> {
                     removed,
                 }
             }
-            None => Slot::empty(),
+            None => special.unwrap_or_else(Slot::empty),
         };
         if *self.get(RESULT) != result {
             *self.get_mut(RESULT) = result;
