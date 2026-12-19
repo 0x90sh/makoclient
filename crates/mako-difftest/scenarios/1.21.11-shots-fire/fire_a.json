@@ -30,16 +30,14 @@
    "commands": [
     "time set noon",
     "tp @e[type=!minecraft:player] 0 -60 0",
-    "summon minecraft:zombie -3 4 5 {NoAI:1b,Silent:1b,Fire:32000s,Rotation:[180f,0f]}",
-    "summon minecraft:husk -1 4 5 {NoAI:1b,Silent:1b,Fire:32000s,Rotation:[90f,0f]}",
-    "summon minecraft:villager 1 4 5 {NoAI:1b,Silent:1b,Fire:32000s,Rotation:[0f,0f]}",
-    "summon minecraft:pig 3 4 5 {NoAI:1b,Silent:1b,Fire:32000s,Rotation:[180f,0f]}",
-    "summon minecraft:cow -3 4 8 {NoAI:1b,Silent:1b,Fire:32000s,Rotation:[180f,0f]}",
-    "summon minecraft:creeper -1 4 8 {NoAI:1b,Silent:1b,Fire:32000s,Rotation:[90f,0f]}",
-    "summon minecraft:skeleton 1 4 8 {NoAI:1b,Silent:1b,Fire:32000s,Rotation:[0f,0f]}",
-    "summon minecraft:spider 3 4 8 {NoAI:1b,Silent:1b,Fire:32000s,Rotation:[180f,0f]}",
-    "summon minecraft:minecart 5 4 5 {NoAI:1b,Silent:1b,Fire:32000s,Rotation:[90f,0f]}",
-    "summon minecraft:oak_boat 5 4 8 {NoAI:1b,Silent:1b,Fire:32000s,Rotation:[90f,0f]}"
+    "summon minecraft:zombie -3 4 5 {NoAI:1b,Silent:1b,Fire:32000s,Invulnerable:1b,Rotation:[180f,0f]}",
+    "summon minecraft:husk -1 4 5 {NoAI:1b,Silent:1b,Fire:32000s,Invulnerable:1b,Rotation:[90f,0f]}",
+    "summon minecraft:villager 1 4 5 {NoAI:1b,Silent:1b,Fire:32000s,Invulnerable:1b,Rotation:[0f,0f]}",
+    "summon minecraft:pig 3 4 5 {NoAI:1b,Silent:1b,Fire:32000s,Invulnerable:1b,Rotation:[180f,0f]}",
+    "summon minecraft:cow -3 4 8 {NoAI:1b,Silent:1b,Fire:32000s,Invulnerable:1b,Rotation:[180f,0f]}",
+    "summon minecraft:creeper -1 4 8 {NoAI:1b,Silent:1b,Fire:32000s,Invulnerable:1b,Rotation:[90f,0f]}",
+    "summon minecraft:skeleton 1 4 8 {NoAI:1b,Silent:1b,Fire:32000s,Invulnerable:1b,Rotation:[0f,0f]}",
+    "summon minecraft:spider 3 4 8 {NoAI:1b,Silent:1b,Fire:32000s,Invulnerable:1b,Rotation:[180f,0f]}"
    ]
   }
  ],

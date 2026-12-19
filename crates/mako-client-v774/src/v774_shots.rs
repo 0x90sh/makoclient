@@ -2937,7 +2937,9 @@ impl Shots {
                 // Fire:<ticks>, Invisible:1b or an invisibility effect, and pose:"crouching" are
                 // bits of the shared flags byte (index 0); one entry so none overwrites another.
                 let mut flags = 0u8;
-                if line.contains("Fire:") {
+                // What a rider carries in `Passengers` is the rider's, not the vehicle's.
+                let own_line = line.split("Passengers:[").next().unwrap_or(line);
+                if own_line.contains("Fire:") {
                     flags |= 0x01;
                 }
                 if line.contains("pose:\"crouching\"") {
@@ -3102,15 +3104,21 @@ impl Shots {
                 // spot and all linked like the server's Set Passengers.
                 if let Some(at) = line.find("Passengers:[") {
                     let list = line[at..].split("}]").next().unwrap_or("");
-                    let riders: Vec<String> = list
+                    let riders: Vec<(String, bool)> = list
                         .split("id:\"")
                         .skip(1)
-                        .map(|r| r.split('"').next().unwrap_or("").to_string())
+                        .map(|r| {
+                            (
+                                r.split('"').next().unwrap_or("").to_string(),
+                                r.contains("Fire:"),
+                            )
+                        })
                         .collect();
                     let mut ids = Vec::new();
-                    for rider in riders {
+                    for (rider, burning) in riders {
+                        let fire = if burning { "Fire:32000s," } else { "" };
                         let rider_line = format!(
-                            "summon {rider} {} {} {} {{NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[0f,0f]}}",
+                            "summon {rider} {} {} {} {{{fire}NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[0f,0f]}}",
                             word(2),
                             word(3),
                             word(4)
