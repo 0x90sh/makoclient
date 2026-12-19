@@ -159,5 +159,6 @@
    "screenshot": "e"
   }
  ],
- "entity_state": true
+ "entity_state": true,
+ "remote_motion": true
 }
