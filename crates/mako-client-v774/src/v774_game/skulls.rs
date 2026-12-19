@@ -1,0 +1,193 @@
+//! Player heads: the skin comes from the block entity's `profile` (its `textures` property),
+//! so they are drawn by the entity pass with the skin cell of the entity sheet, like a player.
+//!
+//! The skin is fetched by the same worker as other players' skins (`textures.minecraft.net`
+//! only, size limited, never on the frame thread); until it is ready, and for a head with no
+//! profile, the head wears Steve. The shape (head box and hat layer) comes from
+//! `mako_render::v774::block_entities::player_head_quads`.
+
+use glam::Vec3;
+use mako_protocol::skull::skin_url;
+use mako_protocol::v774::nbt::Nbt;
+use mako_render::v774::block_entities::{PLAYER_TILE, player_head_quads, skull_of};
+use mako_render::v774::{EntityMeshV774, MobQuad};
+use mako_world_v774::{BlockRegistry, World};
+use rustc_hash::FxHashMap;
+
+use super::entities::{EntitiesV774Client, steve_slot};
+
+const RANGE: f64 = 64.0;
+const TEXTURE: f32 = 64.0;
+const MAX_VALUES: usize = 256;
+
+#[derive(Debug, Default)]
+pub struct Skulls {
+    /// The skin URL of each `textures` property value seen, `None` when it has none.
+    urls: FxHashMap<Box<str>, Option<Box<str>>>,
+    quads: Vec<MobQuad>,
+}
+
+/// The base64 `textures` value of a skull's `profile`: a compound whose `properties` list holds
+/// `{name, value}` entries. A profile that is only a name has none.
+pub fn profile_textures(data: &Nbt) -> Option<&str> {
+    let Nbt::List(properties) = data.get("profile")?.get("properties")? else {
+        return None;
+    };
+    properties
+        .iter()
+        .find(|p| p.get("name").and_then(Nbt::as_str) == Some("textures"))?
+        .get("value")?
+        .as_str()
+}
+
+impl Skulls {
+    pub fn clear(&mut self) {
+        self.urls.clear();
+    }
+
+    fn url(&mut self, value: &str) -> Option<&str> {
+        if !self.urls.contains_key(value) {
+            if self.urls.len() >= MAX_VALUES {
+                self.urls.clear();
+            }
+            self.urls
+                .insert(value.into(), skin_url(value).map(Into::into));
+        }
+        self.urls.get(value)?.as_deref()
+    }
+
+    /// Adds the player heads near `eye` to `mesh`.
+    pub fn fill(
+        &mut self,
+        world: &World,
+        registry: &BlockRegistry,
+        eye: [f64; 3],
+        entities: &mut EntitiesV774Client,
+        mesh: &mut EntityMeshV774,
+    ) {
+        let origin = mesh.origin();
+        for (pos, entry) in world.block_entities_near(eye[0], eye[2], RANGE) {
+            let Some(state) = world.block(pos[0], pos[1], pos[2]) else {
+                continue;
+            };
+            let (Some(block), Some(info)) = (registry.block(state), registry.state(state)) else {
+                continue;
+            };
+            let Some(skull) = skull_of(&block.short_name).filter(|s| s.tile == PLAYER_TILE) else {
+                continue;
+            };
+            let (dx, dy, dz) = (
+                f64::from(pos[0]) + 0.5 - eye[0],
+                f64::from(pos[1]) + 0.5 - eye[1],
+                f64::from(pos[2]) + 0.5 - eye[2],
+            );
+            if dx * dx + dy * dy + dz * dz > RANGE * RANGE {
+                continue;
+            }
+            let slot = entry
+                .data
+                .as_ref()
+                .and_then(profile_textures)
+                .and_then(|value| self.url(value))
+                .and_then(|url| entities.head_skin_slot(url))
+                .unwrap_or_else(steve_slot);
+            let corner = Vec3::new(
+                (pos[0] - origin.x) as f32,
+                (pos[1] - origin.y) as f32,
+                (pos[2] - origin.z) as f32,
+            );
+            self.quads.clear();
+            self.quads.extend(
+                player_head_quads(skull, &info.properties)
+                    .iter()
+                    .map(|q| mob_quad(q.corners, q.uvs, corner)),
+            );
+            let sky = world.sky_light(pos[0], pos[1], pos[2]).unwrap_or(15);
+            let block_light = world.block_light(pos[0], pos[1], pos[2]).unwrap_or(0);
+            let brightness = f32::from(sky.max(block_light)) / 15.0;
+            mesh.push(&self.quads, false, slot, [64, 64], brightness, false);
+        }
+    }
+}
+
+fn mob_quad(corners: [[f32; 3]; 4], uvs: [[f32; 2]; 4], corner: Vec3) -> MobQuad {
+    let at = |i: usize| corner + Vec3::from_array(corners[i]) / 16.0;
+    let uv = |i: usize| uvs[i].map(|v| v / TEXTURE);
+    let corners = [at(0), at(3), at(2), at(1)];
+    let normal = (corners[3] - corners[0])
+        .cross(corners[2] - corners[0])
+        .normalize_or_zero();
+    MobQuad {
+        corners,
+        uvs: [uv(0), uv(3), uv(2), uv(1)],
+        normal,
+        part: "skull",
+        overlay: false,
+        translucent: false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use base64::Engine;
+
+    use super::*;
+
+    fn profile(properties: Vec<Nbt>) -> Nbt {
+        Nbt::Compound(vec![(
+            "profile".into(),
+            Nbt::Compound(vec![("properties".into(), Nbt::List(properties))]),
+        )])
+    }
+
+    fn property(name: &str, value: &str) -> Nbt {
+        Nbt::Compound(vec![
+            ("name".into(), Nbt::String(name.into())),
+            ("value".into(), Nbt::String(value.into())),
+        ])
+    }
+
+    fn textures(url: &str) -> String {
+        let json = format!(r#"{{"textures":{{"SKIN":{{"url":"{url}"}}}}}}"#);
+        base64::engine::general_purpose::STANDARD.encode(json)
+    }
+
+    #[test]
+    fn the_textures_value_is_read_from_the_profile() {
+        let nbt = profile(vec![property("other", "x"), property("textures", "abc")]);
+        assert_eq!(profile_textures(&nbt), Some("abc"));
+        assert_eq!(profile_textures(&profile(vec![])), None);
+        let name_only = Nbt::Compound(vec![("profile".into(), Nbt::String("Steve".into()))]);
+        assert_eq!(profile_textures(&name_only), None);
+        assert_eq!(profile_textures(&Nbt::Compound(vec![])), None);
+    }
+
+    #[test]
+    fn only_textures_minecraft_net_urls_are_followed() {
+        let mut skulls = Skulls::default();
+        let good = textures("http://textures.minecraft.net/texture/ab12cd");
+        assert_eq!(
+            skulls.url(&good),
+            Some("http://textures.minecraft.net/texture/ab12cd")
+        );
+        for bad in [
+            "http://evil.example/texture/ab12cd",
+            "http://textures.minecraft.net.evil.example/texture/ab12cd",
+            "http://textures.minecraft.net/texture/not-hex",
+            "file:///etc/passwd",
+        ] {
+            assert_eq!(skulls.url(&textures(bad)), None, "{bad}");
+        }
+        assert_eq!(skulls.url("not base64 at all"), None);
+        assert_eq!(skulls.url(&"A".repeat(5000)), None);
+    }
+
+    #[test]
+    fn the_value_cache_stays_bounded() {
+        let mut skulls = Skulls::default();
+        for i in 0..(MAX_VALUES * 3) {
+            skulls.url(&format!("value{i}"));
+        }
+        assert!(skulls.urls.len() <= MAX_VALUES);
+    }
+}

@@ -1718,11 +1718,23 @@ impl Shots {
                         block_state: id as i32,
                     }));
                 }
+                // A skull without a profile still gets a (nearly empty) block entity from the
+                // real server, and player heads are drawn from it.
+                let empty_skull = data.is_none()
+                    && (state.ends_with("_head")
+                        || state.contains("_head[")
+                        || state.contains("_skull"));
                 if let Some(data) = data {
                     out.push(PlayEvent::BlockEntity(Box::new(play_cb::BlockEntityData {
                         location,
                         kind: 0,
                         data: Some(crate::v774_shots_snbt::parse(data)?),
+                    })));
+                } else if empty_skull {
+                    out.push(PlayEvent::BlockEntity(Box::new(play_cb::BlockEntityData {
+                        location,
+                        kind: 0,
+                        data: Some(mako_protocol::v774::nbt::Nbt::Compound(Vec::new())),
                     })));
                 }
             }
