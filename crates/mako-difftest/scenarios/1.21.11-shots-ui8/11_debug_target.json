@@ -40,6 +40,12 @@
    "ui": {
     "open": "debug"
    }
+  },
+  {
+   "tick": 72,
+   "ui": {
+    "open": "debug"
+   }
   }
  ],
  "received_wire": true
