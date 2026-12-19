@@ -93,7 +93,7 @@ const DEV_PLAYER_UUID: u128 = 0xfd31ce153baa35238ee4307bb606ee39;
 
 mod banners;
 mod dirty;
-mod entities;
+pub(crate) mod entities;
 mod lids;
 mod maps;
 mod signs;
