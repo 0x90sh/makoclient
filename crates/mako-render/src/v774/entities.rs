@@ -1,4 +1,4 @@
-//! v774 entity pass: mob and player models drawn from a 2048x2048 sheet of
+//! v774 entity pass: mob and player models drawn from a 2048x3072 sheet of
 //! 128x128 texture cells. Vertex colors carry directional shading, brightness
 //! and the hurt tint, so the shader stays a plain textured-quad pass.
 
@@ -14,9 +14,13 @@ use crate::queue_gate::GatedQueue;
 
 use super::mob_models::MobQuad;
 
+/// Sheet width in texels.
 pub const SHEET_SIZE: u32 = 2048;
+/// Sheet height in texels: 24 rows of cells, grown from 16 when the zombie villager layers,
+/// the extra default skins and the passive mob region no longer fitted.
+pub const SHEET_HEIGHT: u32 = 3072;
 pub const CELL_SIZE: u32 = 128;
-pub const SHEET_SLOTS: u16 = (SHEET_SIZE / CELL_SIZE) as u16 * (SHEET_SIZE / CELL_SIZE) as u16;
+pub const SHEET_SLOTS: u16 = (SHEET_SIZE / CELL_SIZE) as u16 * (SHEET_HEIGHT / CELL_SIZE) as u16;
 
 const VERTEX_SIZE: usize = std::mem::size_of::<EntityVertex>();
 
@@ -30,7 +34,7 @@ pub struct EntityVertex {
 
 fn cell_origin(slot: u16) -> [u32; 2] {
     let columns = SHEET_SIZE / CELL_SIZE;
-    let slot = u32::from(slot) % (columns * columns);
+    let slot = u32::from(slot) % u32::from(SHEET_SLOTS);
     [slot % columns * CELL_SIZE, slot / columns * CELL_SIZE]
 }
 
@@ -38,7 +42,7 @@ pub fn sheet_uv(slot: u16, tex_size: [u32; 2], uv: [f32; 2]) -> [f32; 2] {
     let [ox, oy] = cell_origin(slot);
     [
         (ox as f32 + uv[0] * tex_size[0] as f32) / SHEET_SIZE as f32,
-        (oy as f32 + uv[1] * tex_size[1] as f32) / SHEET_SIZE as f32,
+        (oy as f32 + uv[1] * tex_size[1] as f32) / SHEET_HEIGHT as f32,
     ]
 }
 
@@ -127,7 +131,10 @@ impl EntityMeshV774 {
         scroll: [f32; 4],
     ) {
         let [ox, oy] = cell_origin(slot);
-        let origin = [ox as f32 / SHEET_SIZE as f32, oy as f32 / SHEET_SIZE as f32];
+        let origin = [
+            ox as f32 / SHEET_SIZE as f32,
+            oy as f32 / SHEET_HEIGHT as f32,
+        ];
         for layer in 0..2 {
             let (sin, cos) = GLINT_LAYER_ANGLES[layer].to_radians().sin_cos();
             let shift = [scroll[layer * 2], scroll[layer * 2 + 1]];
@@ -360,7 +367,7 @@ impl EntitiesV774 {
             label: Some("v774 entity sheet"),
             size: wgpu::Extent3d {
                 width: SHEET_SIZE,
-                height: SHEET_SIZE,
+                height: SHEET_HEIGHT,
                 depth_or_array_layers: 1,
             },
             mip_level_count: 1,
@@ -688,7 +695,7 @@ mod tests {
         assert!(!mesh.is_empty());
         let [ox, oy] = cell_origin(7);
         let v = mesh.glint_vertices[0];
-        assert_eq!(v.color[..2], [ox as f32 / 2048.0, oy as f32 / 2048.0]);
+        assert_eq!(v.color[..2], [ox as f32 / 2048.0, oy as f32 / 3072.0]);
         mesh.clear();
         assert!(mesh.is_empty());
     }
@@ -758,12 +765,12 @@ mod tests {
         let columns = (SHEET_SIZE / CELL_SIZE) as u16;
         assert_eq!(
             sheet_uv(0, [64, 64], [1.0, 1.0]),
-            [64.0 / size, 64.0 / size]
+            [64.0 / size, 64.0 / SHEET_HEIGHT as f32]
         );
         let top_right = sheet_uv(columns - 1, [128, 128], [1.0, 0.0]);
         assert_eq!(top_right, [1.0, 0.0]);
         let second_row = sheet_uv(columns, [64, 64], [0.0, 1.0]);
-        assert_eq!(second_row, [0.0, (128.0 + 64.0) / size]);
+        assert_eq!(second_row, [0.0, (128.0 + 64.0) / SHEET_HEIGHT as f32]);
     }
 
     #[test]
@@ -796,7 +803,7 @@ mod tests {
         for v in mesh.vertices() {
             assert!(v.uv[0] >= 0.0 && v.uv[0] <= 1.0 && v.uv[1] >= 0.0 && v.uv[1] <= 1.0);
             let cell_x = v.uv[0] * SHEET_SIZE as f32 / CELL_SIZE as f32;
-            let cell_y = v.uv[1] * SHEET_SIZE as f32 / CELL_SIZE as f32;
+            let cell_y = v.uv[1] * SHEET_HEIGHT as f32 / CELL_SIZE as f32;
             assert!((3.0..4.0).contains(&cell_x), "{:?}", v.uv);
             assert!((0.0..1.0).contains(&cell_y), "{:?}", v.uv);
         }

@@ -308,6 +308,43 @@ pub fn look_of(name: &str, world: &World, entity: &Entity) -> Look {
                 look.collar = int(20).unwrap_or(14).clamp(0, 15) as i8;
             }
         }
+        "frog" => {
+            look.variant = match registry_name("minecraft:frog_variant", 17) {
+                Some(n) if n.ends_with("cold") => 0,
+                Some(n) if n.ends_with("warm") => 2,
+                _ => 1,
+            };
+        }
+        "axolotl" => look.variant = int(17).unwrap_or(1).clamp(0, 4) as u8,
+        "pufferfish" => look.puff = int(17).unwrap_or(0).clamp(0, 2) as u8,
+        "tropical_fish" => {
+            let v = int(17).unwrap_or(0);
+            look.variant = u8::from(v & 0xff != 0);
+            look.marking = ((v >> 8) & 0xff).clamp(0, 5) as u8;
+            look.body_colour = ((v >> 16) & 0xff).clamp(0, 15) as u8;
+            look.pattern_colour = ((v >> 24) & 0xff).clamp(0, 15) as u8;
+        }
+        "mooshroom" => {
+            look.variant = match meta(17) {
+                Some(V::Int(v)) => u8::from(*v != 0),
+                Some(V::String(t)) => u8::from(t.contains("brown")),
+                _ => 0,
+            };
+        }
+        "panda" => {
+            let main = byte(20);
+            let hidden = byte(21);
+            let recessive = |g: i8| g == 4 || g == 5;
+            look.variant = if recessive(main) && main != hidden {
+                0
+            } else {
+                main.clamp(0, 6) as u8
+            };
+        }
+        "strider" => look.flag = flag(18),
+        "armadillo" => {
+            look.flag = matches!(meta(17), Some(V::ArmadilloState(1 | 2)));
+        }
         "parrot" => look.variant = int(19).unwrap_or(0).clamp(0, 4) as u8,
         _ => {}
     }
