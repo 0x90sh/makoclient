@@ -15,14 +15,14 @@ First filled in on 2026-12-10 from main at #229.
 | 1. Movement and physics | 96 % | 88 % |
 | 2. Combat | 86 % | 84 % |
 | 3. World and blocks | 73 % | 73 % |
-| 4. Entities | 97 % | 64 % |
+| 4. Entities | 97 % | 68 % |
 | 5. Inventory and items | 82 % | 68 % |
-| 6. HUD | 85 % | 83 % |
+| 6. HUD | 85 % | 87 % |
 | 7. Screens and menus | 76 % | 74 % |
 | 8. Sound | 93 % | 86 % |
 | 9. Network and protocol | 88 % | 86 % |
 | 10. Client basics | 86 % | 81 % |
-| **All** | **83 %** | **78 %** |
+| **All** | **83 %** | **79 %** |
 
 Update the score when a row changes.
 
