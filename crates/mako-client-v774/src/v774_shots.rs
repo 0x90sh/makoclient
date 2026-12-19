@@ -2846,7 +2846,11 @@ impl Shots {
                     skin,
                     slim,
                     hat: flag("hat") == Some(true),
-                    parts: if flag("hat") == Some(true) { 0x7f } else { 0 },
+                    parts: match json["parts"].as_i64() {
+                        Some(bits) => bits as i8,
+                        None if flag("hat") == Some(true) => 0x7f,
+                        None => 0,
+                    },
                     listed: flag("listed") != Some(false),
                     latency: json["latency"].as_i64().unwrap_or(0) as i32,
                     list_order: json["list_order"].as_i64().unwrap_or(0) as i32,

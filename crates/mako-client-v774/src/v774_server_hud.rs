@@ -596,6 +596,8 @@ pub struct TabList {
     key: Option<TabKey>,
     entries: Vec<TabEntry>,
     hearts: Option<bool>,
+    /// The list objective's display name: it follows the number a crowded hearts row shows.
+    hearts_label: String,
     max_name: f32,
     max_score: f32,
     header: Vec<(Vec<FlatSpan>, f32)>,
@@ -693,6 +695,14 @@ impl TabList {
         let board = &world.ui.scoreboard;
         let objective = board.display_objective(DISPLAY_SLOT_LIST);
         self.hearts = objective.map(|o| o.render_type == RENDER_HEARTS);
+        self.hearts_label = objective
+            .map(|o| {
+                flatten(&o.display_name, lang)
+                    .iter()
+                    .map(|span| span.text.as_str())
+                    .collect()
+            })
+            .unwrap_or_default();
         self.entries.clear();
         self.max_name = 0.0;
         self.max_score = 0.0;
@@ -881,6 +891,7 @@ impl TabList {
                             cy,
                             [container, full, half_heart],
                             gold,
+                            &self.hearts_label,
                         );
                     } else {
                         draw_spans(
@@ -937,7 +948,7 @@ fn hearts_layout(score: i32, width: f32) -> (i32, f32) {
 /// A hearts score in the tab list: ten red hearts for the first 20 points, gold ones for the rest,
 /// 8 px apart while there are at most ten containers and closer together beyond that (stride
 /// `(width - 4) / max(10, score / 2)`, rounded down; measured on the real 1.21.11 client, scores
-/// 1 to 30). A score of 0 or less draws nothing, and a stride of 3 or less shows the number.
+/// 1 to 30). A score of 0 or less draws nothing, and a stride of 3 or less shows the number (`22.0hp`, green, centred).
 fn draw_hearts(
     ui: &mut Ui,
     score: i32,
@@ -945,6 +956,7 @@ fn draw_hearts(
     y: f32,
     sprites: [[f32; 4]; 3],
     gold: [[f32; 4]; 2],
+    label: &str,
 ) {
     if score <= 0 {
         return;
@@ -969,15 +981,17 @@ fn draw_hearts(
             }
         }
     } else {
-        let text = format!("{}", score as f32 / 2.0);
+        // Measured on the real client: the half-point count as a decimal (`22.0`) and the
+        // objective's name, green, centred in the column.
+        let text = format!("{:?}{label}", score as f32 / 2.0);
         let width = ui.text_width(&text, TEXT_SIZE, Weight::Regular);
         ui.text(
-            x2 - width,
+            ((x1 + x2 - width) / 2.0).floor(),
             y,
             &text,
             TEXT_SIZE,
             Weight::Regular,
-            rgb(0xff5555),
+            rgb(0x55ff55),
         );
     }
 }
