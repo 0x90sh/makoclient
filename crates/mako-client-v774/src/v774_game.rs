@@ -63,6 +63,7 @@ use crate::v774_item_name;
 use crate::v774_join;
 use crate::v774_level_events::LevelEvents;
 use crate::v774_loading::{LoadingBackdrop, LoadingScreen};
+use crate::v774_more_particles::ItemTexture;
 use crate::v774_motion_sounds::{self, Chime};
 use crate::v774_music::{BOSS_MUSIC_FLAG, Music, Situation};
 use crate::v774_overlay;
@@ -1839,15 +1840,33 @@ impl Game {
                     .update(&packet, self.chat.lang(), Instant::now());
             }
             PlayEvent::SelectAdvancementsTab(packet) => self.advancements.select(&packet),
+            PlayEvent::BlockEvent(event) => {
+                let at = [event.location.x, event.location.y, event.location.z];
+                let note_block = self
+                    .world
+                    .block(at[0], at[1], at[2])
+                    .and_then(|state| self.assets.registry.short_name(state))
+                    == Some("note_block");
+                if note_block {
+                    self.effects.set_setting(self.effect_setting());
+                    self.effects.note_block(at, event.b1.min(24));
+                }
+            }
             PlayEvent::LevelParticles(packet) => {
                 let eye = self.local.eye();
                 let block = match packet.particle.data {
                     ParticleData::BlockState(state) => self.particle_texture(state as BlockState),
                     _ => None,
                 };
+                let item = match &packet.particle.data {
+                    ParticleData::Item(slot) if !slot.is_empty() => {
+                        self.item_particle_texture(slot.item_id)
+                    }
+                    _ => None,
+                };
                 self.effects.set_setting(self.effect_setting());
                 self.effects
-                    .on_packet(&packet, [eye.x, eye.y, eye.z], |_| block);
+                    .on_packet_with_item(&packet, [eye.x, eye.y, eye.z], |_| block, item);
             }
             _ => {}
         }
@@ -1896,6 +1915,44 @@ impl Game {
                 );
             }
         }
+    }
+
+    /// The solid tile and quarter colours an item crack particle of `item_id` is drawn from.
+    fn item_particle_texture(&mut self, item_id: i32) -> Option<ItemTexture> {
+        let name = self
+            .world
+            .registries
+            .item_name(item_id)
+            .map(str::to_string)
+            .or_else(|| {
+                u16::try_from(item_id)
+                    .ok()
+                    .and_then(|id| self.assets.items.name(id).map(str::to_string))
+            })?;
+        let quarters = self.assets.icons.quarter_colours(&name)?;
+        let white = self.assets.registry.default_state("white_concrete")?;
+        let solid = self.particle_texture(white as BlockState)?.rect;
+        Some(ItemTexture { solid, quarters })
+    }
+
+    /// The block piece a sprinting player kicks up this tick.
+    fn sprint_particle(&mut self) {
+        if !self.local.sprinting() || !self.in_world_view() {
+            return;
+        }
+        let [x, y, z] = self.local.position();
+        let Some(state) =
+            self.world
+                .block(x.floor() as i32, (y - 0.2).floor() as i32, z.floor() as i32)
+        else {
+            return;
+        };
+        let Some(texture) = self.particle_texture(state) else {
+            return;
+        };
+        let motion = self.local.velocity();
+        self.effects.set_setting(self.effect_setting());
+        self.effects.sprint([x, y, z], motion, 0.6, texture);
     }
 
     fn effect_setting(&self) -> mako_particles::Setting {
@@ -3215,6 +3272,7 @@ impl Game {
             .and_then(|(pos, _)| hit.filter(|hit| hit.pos == [pos.x, pos.y, pos.z]));
         for _ in 0..ticks {
             self.tick_rain();
+            self.sprint_particle();
         }
         let collider =
             WorldCollider::new(&self.world, &self.assets.registry).with_table(&self.assets.physics);

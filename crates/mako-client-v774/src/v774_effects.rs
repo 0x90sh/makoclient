@@ -15,6 +15,7 @@ use mako_render::ParticleBatch;
 use mako_world::World;
 
 use crate::v774_level_events::Dust;
+use crate::v774_more_particles::{self as more, ItemTexture, More};
 use crate::v774_particles::Texture;
 
 const ID_BLOCK: i32 = 1;
@@ -58,6 +59,8 @@ const NEAR_SQUARED: f64 = 32.0 * 32.0;
 const FAR_SQUARED: f64 = 512.0 * 512.0;
 const MAX_PER_PACKET: i32 = 1000;
 const MAX_EMITTERS: usize = 64;
+/// How much of the player's motion a sprint piece takes (fitted to the real client).
+const SPRINT_PUSH: f64 = 0.0711;
 /// The real client's burst runs three rounds of sixteen tries: two on its first tick and one on
 /// the next (recorded: 14 then 7 crit particles, `1.21.11-particles/05_crit_jump`).
 const TRACKING_TICKS: i32 = 2;
@@ -91,11 +94,14 @@ pub fn sheet_cells() -> Vec<(usize, String)> {
     ] {
         cells.push((cell, name.to_string()));
     }
+    cells.extend(more::sheet_cells());
     cells
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Kind {
+    /// The types of `v774_more_particles`.
+    More(More),
     Plain(i32),
     Block,
     /// A block crumbling (the Block Crumble particle): block pieces that live 1 to 10 ticks and
@@ -126,7 +132,7 @@ fn kind(id: i32) -> Option<Kind> {
         ID_BUBBLE => Kind::Plain(BUBBLE),
         ID_BLOCK => Kind::Block,
         ID_BLOCK_CRUMBLE => Kind::Crumble,
-        _ => return None,
+        _ => Kind::More(more::kind(id)?),
     })
 }
 
@@ -190,8 +196,21 @@ impl Effects {
     }
 
     fn spawn(&mut self, kind: Kind, pos: [f64; 3], vel: [f64; 3], sprite: Option<Sprite>) {
+        self.spawn_with(kind, pos, vel, sprite, &ParticleData::None, None);
+    }
+
+    fn spawn_with(
+        &mut self,
+        kind: Kind,
+        pos: [f64; 3],
+        vel: [f64; 3],
+        sprite: Option<Sprite>,
+        data: &ParticleData,
+        item: Option<&ItemTexture>,
+    ) {
         let rng = &mut self.system.rng;
         let particle = match kind {
+            Kind::More(kind) => more::make(kind, pos, vel, data, item, rng),
             Kind::Plain(id) => make(id, pos, vel, None, rng).map(|p| modern(id, p, vel, rng)),
             Kind::Block => {
                 make(BLOCK_DUST, pos, vel, sprite, rng).map(|p| modern(BLOCK_DUST, p, vel, rng))
@@ -227,6 +246,22 @@ impl Effects {
         eye: [f64; 3],
         block: impl Fn(i32) -> Option<Texture>,
     ) {
+        self.on_packet_with_item(packet, eye, block, None);
+    }
+
+    /// The live particles, for tests and statistics.
+    pub fn particles(&self) -> &[Particle] {
+        self.system.particles()
+    }
+
+    /// Like `on_packet`, with the texture of the item an Item particle carries.
+    pub fn on_packet_with_item(
+        &mut self,
+        packet: &LevelParticles,
+        eye: [f64; 3],
+        block: impl Fn(i32) -> Option<Texture>,
+        item: Option<ItemTexture>,
+    ) {
         let Some(kind) = kind(packet.particle.id) else {
             return;
         };
@@ -255,6 +290,7 @@ impl Effects {
                 }
             }
             (_, Kind::Block | Kind::Crumble) => return,
+            (_, Kind::More(More::Item)) if item.is_none() => return,
             _ => None,
         };
         if kind == Kind::ExplosionEmitter {
@@ -268,7 +304,7 @@ impl Effects {
         if packet.count <= 0 {
             let vel = [0, 1, 2].map(|axis| f64::from(packet.offset[axis] * packet.speed));
             if always || self.system.allowed() {
-                self.spawn(kind, at, vel, sprite);
+                self.spawn_with(kind, at, vel, sprite, &packet.particle.data, item.as_ref());
             }
             return;
         }
@@ -286,8 +322,55 @@ impl Effects {
                 rng.gaussian() * speed,
                 rng.gaussian() * speed,
             ];
-            self.spawn(kind, pos, vel, sprite);
+            self.spawn_with(kind, pos, vel, sprite, &packet.particle.data, item.as_ref());
         }
+    }
+
+    /// The block pieces a sprinting player kicks up: one a tick, at a random spot under the feet
+    /// (`width` wide, 0.1 above the ground), thrown up and back from the player's `motion`
+    /// (numbers fitted to the real client's recorded sprint, scenario `12_sprint`).
+    pub fn sprint(&mut self, feet: [f64; 3], motion: [f64; 3], width: f64, texture: Texture) {
+        if !self.system.allowed() {
+            return;
+        }
+        let rng = &mut self.system.rng;
+        let pos = [
+            feet[0] + (rng.unit() - 0.5) * width,
+            feet[1] + 0.1,
+            feet[2] + (rng.unit() - 0.5) * width,
+        ];
+        let sprite = Sprite::Block {
+            rect: texture.rect,
+            tint: texture.tint,
+        };
+        if let Some(mut particle) = make(BLOCK_DUST, pos, [0.0; 3], Some(sprite), rng) {
+            particle.vel = [
+                rng.signed() * 0.032 + SPRINT_PUSH * -4.0 * motion[0],
+                0.1 + rng.signed() * 0.05 + SPRINT_PUSH * 1.5,
+                rng.signed() * 0.032 + SPRINT_PUSH * -4.0 * motion[2],
+            ];
+            self.system.push(particle);
+        }
+    }
+
+    /// The note a note block plays (0 to 24) rising above it at `block`.
+    pub fn note_block(&mut self, block: [i32; 3], note: u8) {
+        if !self.system.allowed() {
+            return;
+        }
+        let at = [
+            f64::from(block[0]) + 0.5,
+            f64::from(block[1]) + 1.2,
+            f64::from(block[2]) + 0.5,
+        ];
+        self.spawn_with(
+            Kind::More(More::Note),
+            at,
+            [f64::from(note) / 24.0, 0.0, 0.0],
+            None,
+            &ParticleData::None,
+            None,
+        );
     }
 
     /// One particle of a level event. Particles allowed by the setting only.
@@ -305,7 +388,7 @@ impl Effects {
         if kind == Kind::ExplosionEmitter {
             self.add_emitter(EmitterKind::Explosion { pos });
         } else if self.system.allowed() {
-            self.spawn(kind, pos, velocity, None);
+            self.spawn_with(kind, pos, velocity, None, &ParticleData::None, None);
         }
     }
 
@@ -648,7 +731,7 @@ mod tests {
     #[test]
     fn unknown_particle_types_are_skipped() {
         let mut effects = Effects::new(1);
-        for id in [0, 5, 14, 47, 103, 114, 500, -1] {
+        for id in [5, 103, 114, 500, -1] {
             effects.on_packet(&packet(id, 4, [0.0; 3]), [0.0; 3], no_block);
         }
         assert_eq!(effects.system.len(), 0);

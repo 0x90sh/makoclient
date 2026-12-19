@@ -41,10 +41,7 @@
     "particle minecraft:entity_effect 5.5 7.0 5.0 0 0 0 0 100 force",
     "particle minecraft:witch -4.5 7.0 8.0 0 0 0 0 100 force",
     "particle minecraft:soul -2.5 7.0 8.0 0 0 0 0 100 force",
-    "particle minecraft:soul_fire_flame -0.5 7.0 8.0 0 0 0 0 100 force",
-    "particle minecraft:lava 1.5 7.0 8.0 0 0 0 0 100 force",
-    "particle minecraft:portal 3.5 7.0 8.0 0 0 0 0 100 force",
-    "particle minecraft:enchant 5.5 7.0 8.0 0 0 0 0 100 force"
+    "particle minecraft:soul_fire_flame -0.5 7.0 8.0 0 0 0 0 100 force"
    ]
   }
  ],
