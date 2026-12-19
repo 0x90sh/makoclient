@@ -62,7 +62,7 @@ use crate::v774_icons::ItemIcons;
 use crate::v774_item_name;
 use crate::v774_join;
 use crate::v774_level_events::LevelEvents;
-use crate::v774_loading::LoadingScreen;
+use crate::v774_loading::{LoadingBackdrop, LoadingScreen};
 use crate::v774_motion_sounds::{self, Chime};
 use crate::v774_music::{BOSS_MUSIC_FLAG, Music, Situation};
 use crate::v774_overlay;
@@ -199,6 +199,8 @@ pub struct Game {
     options: GameOptions,
     pause: Pause,
     loading: LoadingScreen,
+    /// The dimension the server last put the player in, for the loading screen's backdrop.
+    dimension_name: String,
     hud_hidden: bool,
     fov_scale: f32,
     screenshot_pending: bool,
@@ -389,6 +391,7 @@ impl Game {
             options,
             pause,
             loading: LoadingScreen::default(),
+            dimension_name: String::new(),
             hud_hidden: false,
             fov_scale: 1.0,
             screenshot_pending: false,
@@ -1404,7 +1407,8 @@ impl Game {
                 self.set_render_distance(login.view_distance);
                 self.local
                     .join(login.entity_id, login.spawn.game_mode, login.hardcore);
-                self.loading.begin(Instant::now());
+                self.loading.begin(Instant::now(), LoadingBackdrop::Plain);
+                self.dimension_name = login.spawn.dimension.clone();
                 self.flat_world = login.spawn.flat;
                 #[cfg(feature = "dev")]
                 if let Some(shots) = &mut self.shots {
@@ -1509,7 +1513,12 @@ impl Game {
                     respawn.copy_metadata,
                 );
                 self.flat_world = respawn.spawn.flat;
-                self.loading.begin(Instant::now());
+                let backdrop = LoadingBackdrop::for_change(
+                    Some(self.dimension_name.as_str()),
+                    &respawn.spawn.dimension,
+                );
+                self.loading.begin(Instant::now(), backdrop);
+                self.dimension_name = respawn.spawn.dimension.clone();
             }
             PlayEvent::Chat {
                 text,
@@ -2136,7 +2145,14 @@ impl Game {
         if !self.loading.is_open() {
             return;
         }
-        let ready = self.local.is_positioned() && {
+        #[cfg(feature = "dev")]
+        let held = self
+            .shots
+            .as_ref()
+            .is_some_and(|shots| shots.holds_loading());
+        #[cfg(not(feature = "dev"))]
+        let held = false;
+        let ready = !held && self.local.is_positioned() && {
             let at = self.local.position();
             self.world
                 .column((at[0].floor() as i32) >> 4, (at[2].floor() as i32) >> 4)
