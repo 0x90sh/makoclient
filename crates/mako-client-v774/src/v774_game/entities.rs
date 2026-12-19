@@ -1333,7 +1333,10 @@ impl EntitiesV774Client {
                 {
                     continue;
                 }
-                let brightness = self.brightness(world, absolute.as_vec3());
+                // A frame or painting is lit by the cell it hangs in (`light_at` looks one cell up,
+                // which is the ceiling for a frame on one).
+                let brightness =
+                    self.brightness(world, absolute.as_vec3() - Vec3::new(0.0, 1.0, 0.0));
                 match kind {
                     Kind::Painting => self
                         .hanging

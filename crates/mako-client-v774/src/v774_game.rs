@@ -3197,7 +3197,6 @@ impl Game {
                         DEV_PLAYER_UUID
                     }
                 });
-            log::info!("DBG own uuid {own_uuid:032x} name {}", self.player.name);
             let boat_yaw = self
                 .local
                 .controlled_vehicle()
