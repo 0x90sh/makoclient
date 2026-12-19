@@ -1001,6 +1001,15 @@ fn bake_held_v774(read: &mut dyn FnMut(&str) -> Option<Vec<u8>>, item: &str) -> 
     let definition: Value =
         serde_json::from_slice(&read(&format!("{ITEM_DEFINITIONS}{item}.json"))?).ok()?;
     let model = without_namespace(definition_model(&definition, 0)?).to_string();
+    bake_model_v774(read, &model)
+}
+
+/// A model file (`block/hopper`) baked like a held item: its quads and the atlas of its textures.
+fn bake_model_v774(
+    read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
+    model: &str,
+) -> Option<HeldSprite> {
+    let model = model.to_string();
     if !safe_name(&model) {
         return None;
     }
@@ -1239,6 +1248,11 @@ impl VersionJar {
     /// or `None` for items drawn by special renderers and unknown items.
     pub fn held_item_v774(&mut self, item: &str) -> Option<HeldSprite> {
         bake_held_v774(&mut |path| self.read(path).ok(), item)
+    }
+
+    /// A model file of the jar (`block/hopper`) baked the same way, for blocks an entity carries.
+    pub fn held_model_v774(&mut self, model: &str) -> Option<HeldSprite> {
+        bake_model_v774(&mut |path| self.read(path).ok(), without_namespace(model))
     }
 }
 

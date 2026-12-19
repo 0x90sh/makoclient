@@ -95,6 +95,8 @@ struct HarnessMap {
     scale: i8,
     centre: [f64; 2],
     tracking: bool,
+    /// Not locked: the tooltip shows the scale line.
+    unlocked: bool,
     /// (type id, world x, world z, turn in degrees)
     markers: Vec<(i32, f64, f64, f64)>,
 }
@@ -171,7 +173,7 @@ fn palette_map(map: &HarnessMap, player: [f64; 3], yaw: f64) -> play_cb::MapItem
     play_cb::MapItemData {
         map_id: id,
         scale,
-        locked: true,
+        locked: !map.unlocked,
         icons: Some(icons),
         patch: Some(play_cb::MapPatch {
             columns: 128,
@@ -302,6 +304,9 @@ enum ScreenEvent {
     Advancement(Value),
     /// `harness_select_tab`: the tab the real server's last Select Advancements Tab named.
     SelectTab(String),
+    /// `harness_slots`: `[{"slot": menu slot, "wire": hex of the real server's Set Slot packet
+    /// body}]`, the stacks the oracle's `give` commands made, byte for byte.
+    Slots(Vec<(String, String)>),
     /// `harness_server_links`: `[{"known": id | "label": text, "url": text}]`.
     ServerLinks(Value),
 }
@@ -367,6 +372,9 @@ pub struct Shots {
     /// `harness_recipes`: the oracle's `recipe give` unlocks the jar's recipes and its clicks are
     /// relative to the crafting screen's panel.
     recipes: bool,
+    /// `harness_furnace_recipes`: `recipe give` unlocks the real furnace, blast furnace and
+    /// smoker recipes (the oracle's own packet, `recipe-book-furnaces-1211.hex`).
+    furnace_recipes: bool,
     /// A container window was opened by the scenario; its clicks count from the window's corner.
     window_opened: bool,
     /// The jar's crafting recipes, read the first time `recipe give` runs.
@@ -774,6 +782,18 @@ impl Shots {
                     event["harness_advancement"].clone(),
                 ));
             }
+            if let Some(list) = event["harness_slots"].as_array() {
+                screens.push(ScreenEvent::Slots(
+                    list.iter()
+                        .filter_map(|entry| {
+                            Some((
+                                entry["wire"].as_str()?.to_string(),
+                                entry["slot"].to_string(),
+                            ))
+                        })
+                        .collect(),
+                ));
+            }
             if let Some(tab) = event["harness_select_tab"].as_str() {
                 screens.push(ScreenEvent::SelectTab(tab.to_string()));
             }
@@ -889,6 +909,7 @@ impl Shots {
                             m["z"].as_f64().unwrap_or(0.0),
                         ],
                         tracking: m["tracking"].as_bool().unwrap_or(false),
+                        unlocked: m["unlocked"].as_bool().unwrap_or(false),
                         markers: m["decorations"]
                             .as_array()
                             .into_iter()
@@ -919,6 +940,7 @@ impl Shots {
             creative: json["creative"].as_bool().unwrap_or(false),
             hardcore: json["harness_hardcore"].as_bool().unwrap_or(false),
             recipes: json["harness_recipes"].as_bool().unwrap_or(false),
+            furnace_recipes: json["harness_furnace_recipes"].as_bool().unwrap_or(false),
             window_opened: false,
             recipe_book: None,
             cursor: json["harness_cursor"]
@@ -1580,7 +1602,7 @@ impl Shots {
             }
         }
         // The maps the oracle created before the scenario: the palette picture, locked.
-        for map in &self.maps {
+        for map in self.maps.iter().filter(|map| !map.unlocked) {
             let player = self.start.position;
             out.push(PlayEvent::MapItemData(Box::new(palette_map(
                 map,
@@ -1876,6 +1898,20 @@ impl Shots {
         use mako_protocol::v774::screens::DialogRef;
         use mako_protocol::v774::screens::clientbound as screens_cb;
         match event {
+            ScreenEvent::Slots(list) => list
+                .into_iter()
+                .filter_map(|(wire, _)| {
+                    let bytes: Vec<u8> = (0..wire.len())
+                        .step_by(2)
+                        .filter_map(|i| u8::from_str_radix(wire.get(i..i + 2)?, 16).ok())
+                        .collect();
+                    let packet = <slot_cb::ContainerSetSlot as mako_protocol::Packet>::decode_body(
+                        &mut bytes.as_slice(),
+                    )
+                    .ok()?;
+                    Some(PlayEvent::ContainerSetSlot(Box::new(packet)))
+                })
+                .collect(),
             ScreenEvent::Dialog(dialog) => {
                 vec![PlayEvent::ShowDialog(Box::new(screens_cb::ShowDialog {
                     dialog: DialogRef::Inline(dialog),
@@ -2185,6 +2221,19 @@ impl Shots {
                         replace: true,
                     },
                 )));
+            }
+            ("recipe", "give") if self.furnace_recipes => {
+                let hex =
+                    include_str!("../../mako-difftest/fixtures/recipe-book-furnaces-1211.hex");
+                let bytes: Vec<u8> = (0..hex.trim().len() / 2)
+                    .filter_map(|i| u8::from_str_radix(&hex.trim()[i * 2..i * 2 + 2], 16).ok())
+                    .collect();
+                match <recipe_cb::RecipeBookAdd as mako_protocol::Packet>::decode_body(
+                    &mut bytes.as_slice(),
+                ) {
+                    Ok(add) => out.push(PlayEvent::RecipeBookAdd(Box::new(add))),
+                    Err(error) => log::warn!("the furnace recipes do not decode: {error}"),
+                }
             }
             ("effect", "give") => {
                 let seconds: i32 = words.get(4).and_then(|s| s.parse().ok()).unwrap_or(30);
@@ -3025,6 +3074,37 @@ impl Shots {
                         },
                     });
                 }
+                if raw_type.ends_with("boat") || raw_type.ends_with("raft") {
+                    // The paddle flags the oracle's boats carry in entity data 11 and 12.
+                    for (key, index) in
+                        [("LeftPaddleTurning:1b", 11), ("RightPaddleTurning:1b", 12)]
+                    {
+                        if line.contains(key) {
+                            meta.push(EntityDataEntry {
+                                index,
+                                value: EntityDataValue::Boolean(true),
+                            });
+                        }
+                    }
+                }
+                if raw_type.ends_with("minecart") {
+                    // DisplayState:{Name:"minecraft:pumpkin"} and DisplayOffset:2.
+                    if let Some(at) = line.find("DisplayState:{Name:\"") {
+                        let name = line[at + 20..].split('"').next().unwrap_or("");
+                        if let Some(state) = Self::state_id(blocks, name) {
+                            meta.push(EntityDataEntry {
+                                index: 11,
+                                value: EntityDataValue::BlockState(state as i32),
+                            });
+                        }
+                    }
+                    if let Some(offset) = nbt_number(line, "DisplayOffset:") {
+                        meta.push(EntityDataEntry {
+                            index: 12,
+                            value: EntityDataValue::Int(offset),
+                        });
+                    }
+                }
                 meta.extend(passive_meta(raw_type, line));
                 if !meta.is_empty() {
                     out.push(PlayEvent::SetEntityData(meta_cb::SetEntityData {
@@ -3032,22 +3112,33 @@ impl Shots {
                         entries: meta,
                     }));
                 }
-                // Passengers:[{id:"minecraft:villager",...}]: one rider, summoned at the same
-                // spot and linked like the server's Set Passengers.
-                if let Some(at) = line.find("Passengers:[{id:\"") {
-                    let rider = line[at + 17..].split('"').next().unwrap_or("").to_string();
-                    let rider_line = format!(
-                        "summon {rider} {} {} {} {{NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[0f,0f]}}",
-                        word(2),
-                        word(3),
-                        word(4)
-                    );
-                    let mut events = self.command(&rider_line, player_id, (items, blocks))?;
-                    out.append(&mut events);
-                    if let Some(&(rider_id, ..)) = self.summoned.last() {
+                // Passengers:[{id:"minecraft:villager",...},...]: each rider summoned at the same
+                // spot and all linked like the server's Set Passengers.
+                if let Some(at) = line.find("Passengers:[") {
+                    let list = line[at..].split("}]").next().unwrap_or("");
+                    let riders: Vec<String> = list
+                        .split("id:\"")
+                        .skip(1)
+                        .map(|r| r.split('"').next().unwrap_or("").to_string())
+                        .collect();
+                    let mut ids = Vec::new();
+                    for rider in riders {
+                        let rider_line = format!(
+                            "summon {rider} {} {} {} {{NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[0f,0f]}}",
+                            word(2),
+                            word(3),
+                            word(4)
+                        );
+                        let mut events = self.command(&rider_line, player_id, (items, blocks))?;
+                        out.append(&mut events);
+                        if let Some(&(rider_id, ..)) = self.summoned.last() {
+                            ids.push(rider_id);
+                        }
+                    }
+                    if !ids.is_empty() {
                         out.push(PlayEvent::Passengers(entity_cb::SetPassengers {
                             entity_id,
-                            passengers: vec![rider_id],
+                            passengers: ids,
                         }));
                     }
                 }

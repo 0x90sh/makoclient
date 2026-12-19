@@ -38,6 +38,9 @@ SIZE = (854, 480)
 # Regions in pixels at 854x480, GUI scale 2 (a 427x240 GUI): x, y, width, height.
 REGIONS = {
     "hotbar": (245, 436, 364, 44),
+    "furnace book": (45, 76, 355, 330),
+    "furnace book grid": (126, 134, 262, 210),
+    "smithing stand": (480, 120, 125, 125),
     "loom patterns": (366, 96, 150, 122),
     "loom banner": (528, 86, 48, 88),
     "loom inputs": (262, 100, 100, 110),
@@ -226,6 +229,22 @@ for _m in "abcde":
 for _scene in ("flip_center", "upright_center"):
     for _m in "abcdefgh":
         ENTITY_BOXES[f"{_scene}-{_m}"] = {"player": (364, 100, 128, 200), "sky baseline": (330, 20, 160, 60)}
+
+# Boats, chest boats, rafts and minecarts (`1.21.11-shots-vehicles`): six vehicles in a row, the
+# first (x -4.7) on the right of the frame, 2.6 blocks (127 px) apart.
+_VEHICLE_GROUPS = {
+    "a": ["oak boat", "spruce boat", "birch boat", "jungle boat", "acacia boat", "dark oak boat"],
+    "b": ["mangrove boat", "cherry boat", "pale oak boat", "bamboo raft", "oak chest boat", "bamboo chest raft"],
+    "c": ["spruce chest boat", "birch chest boat", "jungle chest boat", "acacia chest boat", "dark oak chest boat", "mangrove chest boat"],
+    "d": ["cherry chest boat", "pale oak chest boat", "oak boat villager", "oak boat 2 riders", "raft villager", "chest boat villager"],
+    "e": ["minecart", "chest minecart", "furnace minecart", "hopper minecart", "tnt minecart", "spawner minecart"],
+    "f": ["command block minecart", "minecart villager", "minecart zombie", "chest minecart villager", "pumpkin minecart", "diamond minecart"],
+}
+for _g, _names in _VEHICLE_GROUPS.items():
+    for _v in ("side", "front"):
+        _boxes = {name: (682 - 127 * i - 62, 175, 124, 125) for i, name in enumerate(_names)}
+        _boxes["ground baseline"] = (0, 380, 300, 80)
+        ENTITY_BOXES[f"veh_{_g}_{_v}-a"] = _boxes
 
 # The objects scenario (15): dropped items, arrows, the frame row and the big painting.
 OBJECT_BOXES = {"oak logs x64": (150, 255, 85, 65), "diamond sword": (395, 255, 70, 65), "stone x5": (555, 255, 70, 65),
@@ -568,7 +587,13 @@ FOCUS.update({
     "lm13_pick-lm13_pick": ["loom patterns", "loom banner", "loom inputs", "chest baseline"],
     "lm14_pattern_item-lm14_pattern_item": ["loom patterns", "loom banner", "loom inputs", "chest baseline"],
     "fb10_furnace_closed-fb10_furnace_closed": ["furnace panel", "chest baseline"],
-    "fb11_furnace_open-fb11_furnace_open": ["furnace panel", "chest baseline"],
+    "fb11_furnace_open-fb11_furnace_open": ["furnace book", "furnace book grid", "furnace panel", "chest baseline"],
+    "fb12_blast_open-fb12_blast_open": ["furnace book", "furnace book grid", "furnace panel", "chest baseline"],
+    "fb13_smoker_open-fb13_smoker_open": ["furnace book", "furnace book grid", "furnace panel", "chest baseline"],
+    "map_tooltip_unlocked-tip": ["chest panel", "map tooltip", "chest baseline"],
+    "map_tooltip_unlocked_scale2-tip": ["chest panel", "map tooltip", "chest baseline"],
+    "sm10_netherite_chest-sm10_netherite_chest": ["smithing stand", "furnace panel", "chest baseline"],
+    "sm11_trim-sm11_trim": ["smithing stand", "furnace panel", "chest baseline"],
     "map_tooltip-tip": ["chest panel", "map tooltip", "chest baseline"],
     "t01_tip_ok-shot": ["enchant tooltip", "enchant offers", "enchant tooltip baseline"],
     "t02_tip_xp-shot": ["enchant tooltip", "enchant offers", "enchant tooltip baseline"],
