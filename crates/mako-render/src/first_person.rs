@@ -177,12 +177,19 @@ fn item_base(lowered: f32, swing: f32) -> Mat4 {
         * Mat4::from_scale(Vec3::splat(0.4))
 }
 
+/// How far a meal or drink bounces in the hand: `|cos(remaining / 4 pi)| * 0.1` once less than
+/// `EAT_FADE_START` of the time is left.
+fn eat_bounce(remaining: f32, total: f32) -> f32 {
+    if remaining / total.max(1.0) >= EAT_FADE_START {
+        0.0
+    } else {
+        cos(remaining / 4.0 * PI).abs() * 0.1
+    }
+}
+
 fn eat_shake(remaining: f32, total: f32) -> Mat4 {
     let fraction = remaining / total.max(1.0);
-    let mut bounce = cos(remaining / 4.0 * PI).abs() * 0.1;
-    if fraction >= EAT_FADE_START {
-        bounce = 0.0;
-    }
+    let bounce = eat_bounce(remaining, total);
     let tuck = 1.0 - f64::from(fraction).powf(EAT_EXPONENT) as f32;
     shift(0.0, bounce, 0.0)
         * shift(tuck * 0.6, tuck * -0.5, 0.0)
@@ -194,10 +201,7 @@ fn eat_shake(remaining: f32, total: f32) -> Mat4 {
 /// The eating pose of the 1.9+ hand: the same bounce and tuck as 1.8, mirrored for the left.
 fn eat_shake_side(remaining: f32, total: f32, side: f32) -> Mat4 {
     let fraction = remaining / total.max(1.0);
-    let mut bounce = cos(remaining / 4.0 * PI).abs() * 0.1;
-    if fraction >= EAT_FADE_START {
-        bounce = 0.0;
-    }
+    let bounce = eat_bounce(remaining, total);
     let tuck = 1.0 - f64::from(fraction).powf(EAT_EXPONENT) as f32;
     shift(0.0, bounce, 0.0)
         * shift(side * tuck * 0.6, tuck * -0.5, 0.0)
@@ -398,6 +402,35 @@ impl HandPose {
 
 #[cfg(test)]
 mod tests {
+
+    /// The steak in the real client's hand, one frame per tick of the meal (`1.21.11-shots-use`
+    /// `eat1`, Oracle run 50547519847, 854x480): its top edge sat at row 301 to 308 until the 7th
+    /// tick of use, then rose to 250 on the 9th, fell to 296 on the 11th and rose again to 262 on
+    /// the 12th. With the use counter u and `remaining = 32 - u + 1` the bounce is flat up to
+    /// u = 7, peaks at 9 and 13, is zero at 11 and 15, and halfway on the even ticks.
+    #[test]
+    fn eat_bounce_follows_the_real_frames_tick_for_tick() {
+        let at = |u: u32| eat_bounce(32.0 - u as f32 + 1.0, 32.0);
+        for u in 0..=7 {
+            assert_eq!(at(u), 0.0, "u {u}");
+        }
+        for (u, bounce) in [
+            (9, 0.1),
+            (10, 0.0707),
+            (11, 0.0),
+            (12, 0.0707),
+            (13, 0.1),
+            (15, 0.0),
+        ] {
+            assert!((at(u) - bounce).abs() < 1e-3, "u {u}: {}", at(u));
+        }
+        // The rise between the 11th and the 9th frame, in rows, over 0.1 block: 46 rows, so the
+        // 10th and 12th (0.0707) sit about 13 rows under the peak.
+        let rows = |u: u32| 296.0 - 460.0 * f64::from(at(u));
+        for (u, real) in [(9, 250.0), (10, 264.0), (11, 296.0), (12, 262.0)] {
+            assert!((rows(u) - real).abs() < 3.0, "u {u}: {} vs {real}", rows(u));
+        }
+    }
     use super::*;
 
     #[test]
