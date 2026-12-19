@@ -564,6 +564,7 @@ pub struct Game {
     game_ticks: f64,
     /// The shot harness pins the game time to the real client's.
     shot_game_time: Option<f64>,
+    #[cfg(feature = "dev")]
     shot_last_tick: u32,
     /// Game ticks since the window opened, which the fire overlay animates by.
     fire_clock: f32,
@@ -800,6 +801,7 @@ impl Game {
             particle_clock: 0.0,
             game_ticks: 0.0,
             shot_game_time: None,
+            #[cfg(feature = "dev")]
             shot_last_tick: 0,
             fire_clock: 0.0,
             weather: Weather::default(),
