@@ -965,7 +965,7 @@ pub struct ContainerScreen {
     anvil_input: Option<Slot>,
     anvil_cost: NumberText,
     enchant_costs: [NumberText; 3],
-    enchant_names: [GalacticName; 3],
+    enchant_names: GalacticNames,
     stonecutter: Vec<(HolderSet, Option<(i32, i32)>)>,
     stonecutter_input: Option<i32>,
     stonecutter_list: Vec<(i32, i32)>,
@@ -1862,10 +1862,10 @@ impl ContainerScreen {
                     sprite(ui, slot, x, y);
                     sprite(ui, level, x + 1.0, y + 1.0);
                     let seed = Self::property(inventory, 3);
-                    let name = &mut self.enchant_names[row];
-                    if name.seed != Some(seed) {
-                        textures.galactic_phrase(seed, row, &mut name.text);
-                        name.seed = Some(seed);
+                    let names = &mut self.enchant_names;
+                    if names.seed != Some(seed) {
+                        textures.galactic_phrases(seed, &mut names.text);
+                        names.seed = Some(seed);
                     }
                     let galactic = if usable {
                         GALACTIC_COLOR
@@ -1876,7 +1876,7 @@ impl ContainerScreen {
                         ui,
                         left + x + 20.0,
                         top + y + 2.0,
-                        &name.text,
+                        &self.enchant_names.text[row],
                         galactic,
                     );
                     let text = self.enchant_costs[row].get(cost, "");
@@ -2800,11 +2800,11 @@ const GALACTIC_WORDS: [&str; 62] = [
 const GALACTIC_COLOR: u32 = 0x685e4a;
 const GALACTIC_DISABLED: u32 = 0x342f25;
 
-/// The galactic name of one offer, rebuilt only when the enchantment seed changes.
+/// The galactic names of the three offers, rebuilt only when the enchantment seed changes.
 #[derive(Default)]
-struct GalacticName {
+struct GalacticNames {
     seed: Option<i32>,
-    text: String,
+    text: [String; 3],
 }
 
 /// The linear congruential generator the game's random numbers come from (public algorithm).
@@ -2893,76 +2893,77 @@ impl ContainerTextures {
         }
     }
 
-    /// The words of an offer's name: a random draw from the word list, seeded with the
-    /// enchantment seed plus the row, as many as fit on one line of the slot.
-    fn galactic_phrase(&self, seed: i32, row: usize, out: &mut String) {
-        out.clear();
-        let mut random = JavaRandom::new(i64::from(seed) + row as i64);
-        let mut width = 0;
-        for _ in 0..16 {
-            let word = GALACTIC_WORDS[random.next_int(GALACTIC_WORDS.len() as i32) as usize];
-            let add = self.galactic_width(word) + if out.is_empty() { 0 } else { GALACTIC_SPACE };
-            if !out.is_empty() && width + add > GALACTIC_WIDTH {
-                break;
+    /// The names of the three offers, drawn from the words list with one random generator
+    /// seeded with the enchantment seed (the 16 bits the server sends, sign extended): for each
+    /// row the count of words (3 or 4), then that many words. The slot shows the words that
+    /// fit on one line. Measured: the real frames of seeds 0, 1, 22136 and 12241 (run 50487250579
+    /// and the earlier 50436191965) read exactly like this.
+    fn galactic_phrases(&self, seed: i32, out: &mut [String; 3]) {
+        let mut random = JavaRandom::new(i64::from(seed));
+        for text in out.iter_mut() {
+            text.clear();
+            let count = random.next_int(2) + 3;
+            let mut width = 0;
+            let mut full = false;
+            for _ in 0..count {
+                let word = GALACTIC_WORDS[random.next_int(GALACTIC_WORDS.len() as i32) as usize];
+                let add =
+                    self.galactic_width(word) + if text.is_empty() { 0 } else { GALACTIC_SPACE };
+                if full || (!text.is_empty() && width + add > GALACTIC_WIDTH) {
+                    full = true;
+                    continue;
+                }
+                if !text.is_empty() {
+                    text.push(' ');
+                }
+                text.push_str(word);
+                width += add;
             }
-            if !out.is_empty() {
-                out.push(' ');
-            }
-            out.push_str(word);
-            width += add;
         }
     }
 }
 
 /// The open book above the enchanting table's slots, drawn as flat textured pieces of the
-/// jar's `enchanting_table_book.png` at panel offsets measured in the real frame
-/// (`screen_enchanting-enchant`, GUI scale 2: the book fills x 16.5 to 49.5 and y 17.5 to 40.5
-/// of the panel): a cover on each side seen nearly edge on, five page strips per side whose top
-/// and bottom edges dip towards the spine, and the spine's bottom.
+/// jar's `enchanting_table_book.png` at panel offsets measured in the real frames
+/// (`screen_enchanting-enchant`, GUI scale 2: the book fills x 16.5 to 49.5 and y 17.5 to 42.5
+/// of the panel). Each cover shows two texture columns (its side and the first column of its
+/// face, found by matching the real frame against every window of the texture), the pages are
+/// five strips a side whose top and bottom edges dip towards the spine, with the page block's
+/// dark lower edge, the covers' lit lower edge below it and the spine's end.
 fn draw_enchant_book(ui: &mut Ui, textures: &ContainerTextures, left: f32, top: f32) {
     let Some([u, v, _, _]) = textures.sheet(Background::EnchantBook) else {
         return;
     };
     let white = rgb(WHITE);
-    // Covers: the 6x10 face of each cover box.
-    ui.quad(
-        left + 16.5,
-        top + 17.5,
-        &[[0.0, 0.0], [4.5, 0.5], [4.5, 22.5], [0.0, 23.0]],
-        &[
-            [u + 1.0, v + 1.0],
-            [u + 7.0, v + 1.0],
-            [u + 7.0, v + 11.0],
-            [u + 1.0, v + 11.0],
-        ],
-        white,
-    );
-    ui.quad(
-        left + 45.0,
-        top + 17.5,
-        &[[0.0, 0.5], [4.5, 0.0], [4.5, 23.0], [0.0, 22.5]],
-        &[
-            [u + 17.0, v + 1.0],
-            [u + 23.0, v + 1.0],
-            [u + 23.0, v + 11.0],
-            [u + 17.0, v + 11.0],
-        ],
-        white,
-    );
-    // Pages: five texel columns per side, edges curved towards the spine.
+    let column = |ui: &mut Ui, x: f32, y0: f32, y1: f32, col: f32| {
+        ui.quad(
+            left + x,
+            top,
+            &[[0.0, y0], [2.0, y0], [2.0, y1], [0.0, y1]],
+            &[
+                [u + col, v + 1.0],
+                [u + col + 1.0, v + 1.0],
+                [u + col + 1.0, v + 11.0],
+                [u + col, v + 11.0],
+            ],
+            white,
+        );
+    };
+    column(ui, 16.5, 17.5, 38.1, 0.0);
+    column(ui, 18.5, 17.9, 38.1, 1.0);
+    column(ui, 45.5, 17.9, 38.1, 20.0);
+    column(ui, 47.5, 17.5, 38.1, 21.0);
+    // Pages: five texel columns per side, edges curved towards the spine at x 33.
     const STRIPS: usize = 5;
-    const PAGE_X: [(f32, f32); 2] = [(21.0, 33.0), (33.0, 45.0)];
+    const PAGE_X: [(f32, f32); 2] = [(20.5, 33.0), (33.0, 45.5)];
     const PAGE_U: [f32; 2] = [1.0, 13.0];
     for (side, (x0, x1)) in PAGE_X.into_iter().enumerate() {
-        let spine = if side == 0 { x1 } else { x0 };
-        let edge = |x: f32| {
-            let dip = 1.0 - (x - spine).abs() / 12.0;
-            (18.5 + 1.5 * dip, 38.0 + 1.0 * dip)
-        };
+        let dip = |x: f32| 1.0 - (x - 33.0).abs() / 12.5;
         let width = (x1 - x0) / STRIPS as f32;
         for i in 0..STRIPS {
             let (a, b) = (x0 + width * i as f32, x0 + width * (i + 1) as f32);
-            let ((ta, ba), (tb, bb)) = (edge(a), edge(b));
+            let top_at = |x: f32| 18.75 + 0.85 * dip(x);
+            let bottom_at = |x: f32| 37.5 + 1.5 * dip(x);
             let (ua, ub) = (
                 u + PAGE_U[side] + i as f32,
                 u + PAGE_U[side] + i as f32 + 1.0,
@@ -2970,7 +2971,12 @@ fn draw_enchant_book(ui: &mut Ui, textures: &ContainerTextures, left: f32, top: 
             ui.quad(
                 left,
                 top,
-                &[[a, ta], [b, tb], [b, bb], [a, ba]],
+                &[
+                    [a, top_at(a)],
+                    [b, top_at(b)],
+                    [b, bottom_at(b)],
+                    [a, bottom_at(a)],
+                ],
                 &[
                     [ua, v + 11.0],
                     [ub, v + 11.0],
@@ -2979,18 +2985,47 @@ fn draw_enchant_book(ui: &mut Ui, textures: &ContainerTextures, left: f32, top: 
                 ],
                 white,
             );
+            // The page block's lower edge in shadow, measured as 73,69,57 in the real frame.
+            let mid = (a + b) / 2.0;
+            ui.rect(
+                left + a,
+                top + bottom_at(mid),
+                b - a,
+                1.5,
+                rgb(0x494539),
+                0.0,
+            );
+            // The covers' lower edge: the first texture row of the cover, lit.
+            let lower = |x: f32| 40.6 + 1.9 * dip(x);
+            ui.quad(
+                left,
+                top,
+                &[
+                    [a, bottom_at(a) + 1.5],
+                    [b, bottom_at(b) + 1.5],
+                    [b, lower(b)],
+                    [a, lower(a)],
+                ],
+                &[
+                    [u + 2.0, v + 0.5],
+                    [u + 4.0, v + 0.5],
+                    [u + 4.0, v + 0.9],
+                    [u + 2.0, v + 0.9],
+                ],
+                white,
+            );
         }
     }
     // The spine's lower end.
     ui.quad(
         left + 30.5,
-        top + 38.8,
-        &[[0.0, 0.0], [5.0, 0.0], [5.0, 3.5], [0.0, 3.5]],
+        top + 39.4,
+        &[[0.0, 0.0], [5.0, 0.0], [5.0, 3.1], [0.0, 3.1]],
         &[
-            [u + 2.0, v + 2.0],
-            [u + 5.0, v + 2.0],
-            [u + 5.0, v + 5.0],
-            [u + 2.0, v + 5.0],
+            [u + 2.0, v + 3.0],
+            [u + 4.0, v + 3.0],
+            [u + 4.0, v + 6.0],
+            [u + 2.0, v + 6.0],
         ],
         white,
     );
@@ -3324,6 +3359,44 @@ mod tests {
         assert_eq!((click.slot, click.mode), (1, MODE_QUICK_MOVE));
         assert!(click.changed_slots.is_empty());
         assert_eq!(inventory.cursor, stack(5, 3));
+    }
+
+    #[test]
+    fn the_random_generator_matches_the_public_sequence() {
+        // The first 31 bit draw of the seed 42 (the well known first int of that seed is
+        // -1170105035, whose top 31 bits are this).
+        assert_eq!(JavaRandom::new(42).next(31), 1_562_431_130);
+        let mut random = JavaRandom::new(42);
+        for _ in 0..100 {
+            assert!((0..62).contains(&random.next_int(62)));
+            assert!((0..8).contains(&random.next_int(8)));
+        }
+    }
+
+    #[test]
+    fn galactic_names_follow_the_real_frames() {
+        let mut textures = ContainerTextures::empty();
+        for code in (b'a'..=b'z').chain(b'A'..=b'Z') {
+            textures.sga_advance[usize::from(code)] = 5;
+        }
+        let mut names: [String; 3] = Default::default();
+        // Seed 0 and 1 and the truncated seeds 22136 (0x5678) and 12241 (77777 as 16 bits):
+        // the words read from the real client's frames, each row's first line.
+        textures.galactic_phrases(1, &mut names);
+        assert!(names[0].starts_with("the spirit"), "{names:?}");
+        assert!(names[1].starts_with("berata wet"), "{names:?}");
+        assert!(names[2].starts_with("light wgahnagl"), "{names:?}");
+        textures.galactic_phrases(22136, &mut names);
+        assert!(names[0].starts_with("demon stretch"), "{names:?}");
+        assert!(names[1].starts_with("spirit scrolls"), "{names:?}");
+        assert!(names[2].starts_with("berata berata"), "{names:?}");
+        for seed in [0, 12241, -7] {
+            textures.galactic_phrases(seed, &mut names);
+            for text in &names {
+                assert!(!text.is_empty());
+                assert!(textures.galactic_width(text) <= GALACTIC_WIDTH, "{text}");
+            }
+        }
     }
 
     #[test]

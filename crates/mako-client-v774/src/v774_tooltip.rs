@@ -358,4 +358,52 @@ mod tests {
         assert!(checked >= 20);
         assert!(with_extra >= 5);
     }
+
+    #[test]
+    fn enchant_offer_lines_follow_the_player_s_means() {
+        use crate::v774_containers::EnchantOffer;
+        let lookups = RegistryLookups::default();
+        let lang = Lang::new();
+        let offer = |row, cost, lapis| EnchantOffer {
+            row,
+            cost,
+            clue: -1,
+            clue_level: -1,
+            lapis,
+        };
+        let texts = |lines: Vec<TooltipLine>| -> Vec<(String, u32)> {
+            lines.into_iter().map(|l| (l.text, l.color)).collect()
+        };
+        // Enough levels and lapis: the plain costs in gray.
+        assert_eq!(
+            texts(enchant_offer_lines(
+                &offer(1, 20, 5),
+                25,
+                false,
+                &lookups,
+                &lang
+            )),
+            vec![
+                ("2 Lapis Lazuli".to_string(), GRAY),
+                ("2 Enchantment Levels".to_string(), GRAY)
+            ]
+        );
+        // Too few levels: only the requirement, in red.
+        assert_eq!(
+            texts(enchant_offer_lines(
+                &offer(2, 30, 5),
+                5,
+                false,
+                &lookups,
+                &lang
+            )),
+            vec![("Level Requirement: 30".to_string(), RED)]
+        );
+        // One lapis for the second row: the lapis line turns red.
+        let lines = enchant_offer_lines(&offer(1, 20, 1), 40, false, &lookups, &lang);
+        assert_eq!(lines[0].color, RED);
+        assert_eq!(lines[1].color, GRAY);
+        // Creative players pay nothing.
+        assert!(enchant_offer_lines(&offer(0, 10, 0), 0, true, &lookups, &lang).is_empty());
+    }
 }

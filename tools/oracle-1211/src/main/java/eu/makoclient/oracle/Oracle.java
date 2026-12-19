@@ -2679,14 +2679,27 @@ public final class Oracle {
 	private static void moveCursor(Minecraft mc, double guiX, double guiY) {
 		try {
 			Object window = mc.getWindow();
-			long handle;
-			try {
-				handle = (Long) window.getClass().getMethod("handle").invoke(window);
-			} catch (NoSuchMethodException e) {
-				handle = (Long) window.getClass().getMethod("getWindow").invoke(window);
-			}
 			double scale = mc.getWindow().getGuiScale();
-			org.lwjgl.glfw.GLFW.glfwSetCursorPos(handle, guiX * scale, guiY * scale);
+			// The pointer position the game reads each frame lives in its mouse handler (the headless
+			// pointer ignores glfwSetCursorPos), so set both.
+			Object handler = Minecraft.class.getField("mouseHandler").get(mc);
+			Field xpos = handler.getClass().getDeclaredField("xpos");
+			Field ypos = handler.getClass().getDeclaredField("ypos");
+			xpos.setAccessible(true);
+			ypos.setAccessible(true);
+			xpos.setDouble(handler, guiX * scale);
+			ypos.setDouble(handler, guiY * scale);
+			try {
+				long handle;
+				try {
+					handle = (Long) window.getClass().getMethod("handle").invoke(window);
+				} catch (NoSuchMethodException e) {
+					handle = (Long) window.getClass().getMethod("getWindow").invoke(window);
+				}
+				org.lwjgl.glfw.GLFW.glfwSetCursorPos(handle, guiX * scale, guiY * scale);
+			} catch (ReflectiveOperationException ignored) {
+				// the handler fields are what counts
+			}
 		} catch (ReflectiveOperationException e) {
 			throw new IllegalStateException("cannot move the mouse", e);
 		}
