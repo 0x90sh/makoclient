@@ -1,0 +1,370 @@
+{
+ "name": "shulkers",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 25.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -14,
+    3,
+    -8
+   ],
+   "to": [
+    14,
+    3,
+    24
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -14,
+    4,
+    10
+   ],
+   "to": [
+    14,
+    10,
+    10
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "probe_lids": [
+  [
+   -2,
+   4,
+   3
+  ],
+  [
+   0,
+   4,
+   3
+  ],
+  [
+   2,
+   4,
+   3
+  ]
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "setblock -2 4 3 minecraft:shulker_box[facing=up]",
+    "setblock 0 4 3 minecraft:blue_shulker_box[facing=north]",
+    "setblock 2 4 3 minecraft:purple_shulker_box[facing=east]"
+   ]
+  },
+  {
+   "tick": 10,
+   "server_block_event": {
+    "pos": [
+     -2,
+     4,
+     3
+    ],
+    "type": 1,
+    "param": 1,
+    "block": "minecraft:shulker_box"
+   }
+  },
+  {
+   "tick": 30,
+   "server_block_event": {
+    "pos": [
+     -2,
+     4,
+     3
+    ],
+    "type": 1,
+    "param": 0,
+    "block": "minecraft:shulker_box"
+   }
+  },
+  {
+   "tick": 10,
+   "server_block_event": {
+    "pos": [
+     0,
+     4,
+     3
+    ],
+    "type": 1,
+    "param": 1,
+    "block": "minecraft:blue_shulker_box"
+   }
+  },
+  {
+   "tick": 30,
+   "server_block_event": {
+    "pos": [
+     0,
+     4,
+     3
+    ],
+    "type": 1,
+    "param": 0,
+    "block": "minecraft:blue_shulker_box"
+   }
+  },
+  {
+   "tick": 10,
+   "server_block_event": {
+    "pos": [
+     2,
+     4,
+     3
+    ],
+    "type": 1,
+    "param": 1,
+    "block": "minecraft:purple_shulker_box"
+   }
+  },
+  {
+   "tick": 30,
+   "server_block_event": {
+    "pos": [
+     2,
+     4,
+     3
+    ],
+    "type": 1,
+    "param": 0,
+    "block": "minecraft:purple_shulker_box"
+   }
+  }
+ ],
+ "cleanup": [
+  "setblock -2 4 3 minecraft:air",
+  "setblock 0 4 3 minecraft:air",
+  "setblock 2 4 3 minecraft:air"
+ ],
+ "steps": [
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "c00"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c01"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c02"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c03"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c04"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c05"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c06"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c07"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c08"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c09"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c10"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c11"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c12"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c13"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c14"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c15"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c16"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c17"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c18"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c19"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c20"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c21"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c22"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c23"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c24"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c25"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c26"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c27"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c28"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c29"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c30"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c31"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c32"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c33"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c34"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c35"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c36"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c37"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c38"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c39"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c40"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c41"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c42"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c43"
+  }
+ ]
+}
