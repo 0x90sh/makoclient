@@ -1977,6 +1977,7 @@ public final class Oracle {
 					other -> other != p)) {
 				Map<String, Object> m = new LinkedHashMap<>();
 				m.put("id", e.getId());
+				m.put("type", BuiltInRegistries.ENTITY_TYPE.getKey(e.getType()).toString());
 				m.put("x", bits(e.getX()));
 				m.put("y", bits(e.getY()));
 				m.put("z", bits(e.getZ()));
