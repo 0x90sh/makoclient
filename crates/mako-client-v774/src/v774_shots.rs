@@ -230,6 +230,8 @@ pub struct Frame {
     /// The real client's game time at this frame, moved to our world's height (banners wave by
     /// block position), so the cloth is where the real one was.
     pub game_time: Option<f64>,
+    /// The harness tick of this frame (20 a second from the first frame).
+    pub tick: u32,
     /// Every swinging lid drawn at this openness (`mako_lid` in the shot's state file, which
     /// the real client does not write: a comparison puts it there).
     pub lid_openness: Option<f32>,
@@ -989,11 +991,21 @@ impl Shots {
                         text.push_str(&format!("{key}:{number}\n"));
                     }
                 }
+                if let Some(yaw) = json["harness_vex_wing_yaw"].as_f64() {
+                    mako_render::v774::mob_models::VEX_WING_YAW_PIN
+                        .store((yaw as f32).to_bits(), std::sync::atomic::Ordering::Relaxed);
+                }
                 if let Some(angle) = json["harness_vex_wing"].as_f64() {
                     mako_render::v774::mob_models::VEX_WING_PIN.store(
                         (angle as f32).to_bits(),
                         std::sync::atomic::Ordering::Relaxed,
                     );
+                }
+                // Entity animation follows harness ticks, not the wall clock (slow frames do not
+                // push an animation phase ahead).
+                if json["harness_tick_clock"].as_bool().unwrap_or(false) {
+                    crate::v774_game::entities::SHOT_TICK_CLOCK
+                        .store(true, std::sync::atomic::Ordering::Relaxed);
                 }
                 // Only for layer pairing shots: pin one warden spots layer.
                 if let Some(force) = json["harness_spot_force"].as_u64() {
@@ -1176,6 +1188,7 @@ impl Shots {
         }
         let tick =
             (now - self.started_at.unwrap_or(now)).as_millis() as u32 / TICK.as_millis() as u32;
+        frame.tick = tick;
         while self.next_event < self.events.len() && self.events[self.next_event].tick <= tick {
             let commands = self.events[self.next_event].commands.clone();
             for (at, state) in self.events[self.next_event].blocks.clone() {
@@ -2638,7 +2651,7 @@ impl Shots {
                     z: at[2],
                 };
                 // Fire at the player's feet sets the player alight: the server sends the burning flag.
-                if state.contains("fire") && at == [0, 4, 0] {
+                if (state.contains("fire") || state.contains("lava")) && at == [0, 4, 0] {
                     out.push(PlayEvent::SetEntityData(meta_cb::SetEntityData {
                         entity_id,
                         entries: vec![EntityDataEntry {
@@ -2895,6 +2908,34 @@ impl Shots {
                             )))),
                         });
                     }
+                }
+                // profile:{texture:"..",model:"slim",cape:"..",elytra:".."} of a mannequin.
+                if mannequin && let Some(at) = line.find("profile:{") {
+                    let body = line[at + 9..].split('}').next().unwrap_or("");
+                    let field = |key: &str| {
+                        body.find(&format!("{key}:\""))
+                            .map(|k| body[k + key.len() + 2..].split('"').next().unwrap_or(""))
+                            .map(str::to_string)
+                    };
+                    let patch = mako_protocol::v774::slot::PlayerSkinPatch {
+                        body: field("texture"),
+                        cape: field("cape"),
+                        elytra: field("elytra"),
+                        model: field("model").map(|m| i32::from(m == "slim")),
+                    };
+                    meta.push(EntityDataEntry {
+                        index: 17,
+                        value: EntityDataValue::ResolvableProfile(Box::new(
+                            mako_protocol::v774::slot::ResolvableProfile {
+                                profile: mako_protocol::v774::slot::ProfileKind::Partial {
+                                    name: None,
+                                    uuid: None,
+                                    properties: Vec::new(),
+                                },
+                                skin_patch: patch,
+                            },
+                        )),
+                    });
                 }
                 if raw_type == "minecraft:item"
                     && let Some(at) = line.find("Item:{id:\"")
