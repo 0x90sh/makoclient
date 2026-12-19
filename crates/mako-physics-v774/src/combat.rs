@@ -558,8 +558,20 @@ pub const ITEM_USES_BABY: &[(&str, &str, EntityUse)] = &[
 ];
 
 /// The same for a tamed horse, donkey or llama (run 50518267440) and an owned wolf, cat or
-/// parrot (run 50531174198).
+/// parrot (run 50538887815; the real client's own wolf, cat or parrot, tamed with its owner set to the player).
 pub const ITEM_USES_TAMED: &[(&str, &str, EntityUse)] = &[
+    ("wolf", "bone", CS),
+    ("wolf", "beef", CN),
+    ("wolf", "lead", CN),
+    ("wolf", "cod", CN),
+    ("wolf", "white_dye", CS),
+    ("cat", "cod", CN),
+    ("cat", "bone", CS),
+    ("cat", "lead", CN),
+    ("cat", "white_dye", CS),
+    ("parrot", "cookie", CS),
+    ("parrot", "white_dye", P),
+    ("parrot", "lead", CN),
     ("donkey", "chest", CS),
     ("horse", "golden_apple", CN),
     ("horse", "lead", CN),
@@ -631,6 +643,15 @@ impl EntityUse {
     /// different result.
     pub fn of_state(name: &str, state: EntityUseState) -> Self {
         let short = name.strip_prefix("minecraft:").unwrap_or(name);
+        // An empty hand on the player's own wolf or cat sits it down (`owned_wolf_empty`).
+        if state.tamed
+            && !state.baby
+            && !state.sneaking
+            && !state.held_item
+            && matches!(short, "wolf" | "cat")
+        {
+            return Self::ConsumeSwing;
+        }
         if !state.sneaking
             && let Some(item) = state.item
         {
