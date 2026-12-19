@@ -564,6 +564,7 @@ pub struct Game {
     game_ticks: f64,
     /// The shot harness pins the game time to the real client's.
     shot_game_time: Option<f64>,
+    /// The shot harness tick last fed to the entity clock (`harness_tick_clock`).
     #[cfg(feature = "dev")]
     shot_last_tick: u32,
     /// Game ticks since the window opened, which the fire overlay animates by.
@@ -4588,7 +4589,17 @@ impl Game {
         for packet in packets {
             match packet {
                 BookPacket::Settings(settings) => self.send(&settings, "a recipe book setting"),
-                BookPacket::Place(place) => self.send(&place, "a recipe click"),
+                BookPacket::Place(place) => {
+                    #[cfg(feature = "dev")]
+                    if let Some(ghost) = self
+                        .shots
+                        .as_ref()
+                        .and_then(|shots| shots.ghost_for(place.recipe, place.container_id))
+                    {
+                        self.recipe_book.set_ghost(&ghost, &self.world.registries);
+                    }
+                    self.send(&place, "a recipe click")
+                }
                 BookPacket::Seen(seen) => self.send(&seen, "a seen recipe"),
             }
         }
