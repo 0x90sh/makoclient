@@ -151,15 +151,17 @@ pub fn build(snapshot: &Snapshot) -> Lines {
         ),
         String::new(),
         format!(" {}-clouds B: {}", snapshot.clouds, snapshot.biome_blend),
+        // Row 3 is the real client's `Filtering:` line; there is no such filtering mode here.
+        String::new(),
         String::new(),
     ];
-    if let Some((used, total)) = snapshot.memory {
-        left.push(format!(
-            "Mem: {}% {used}/{total}MB",
-            used * 100 / total.max(1)
-        ));
-        left.push(String::new());
-    }
+    // Row 5 memory; rows 6 and 7 are the JVM's allocation rate and allocated lines, which have no
+    // equivalent in a Rust process, so they stay empty and keep the rows below where the real
+    // client has them.
+    left.push(snapshot.memory.map_or_else(String::new, |(used, total)| {
+        format!("Mem: {}% {used}/{total}MB", used * 100 / total.max(1))
+    }));
+    left.extend([String::new(), String::new(), String::new()]);
     left.extend([
         format!("XYZ: {x:.3} / {y:.5} / {z:.3}"),
         format!("Block: {} {} {}", block[0], block[1], block[2]),

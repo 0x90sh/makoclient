@@ -3069,8 +3069,8 @@ impl Game {
             let scaled = |color: Option<[f32; 3]>, factor: [f32; 3]| {
                 color.map(|c| [0, 1, 2].map(|i| c[i] * (1.0 + (factor[i] - 1.0) * darken)))
             };
-            let biome_sky = scaled(biome_sky, [0.87, 0.84, 0.87]);
-            let biome_fog = scaled(biome_fog, [0.70, 0.60, 0.60]);
+            let biome_sky = scaled(biome_sky, [0.945, 0.93, 0.95]);
+            let biome_fog = scaled(biome_fog, [0.69, 0.585, 0.57]);
             gfx.renderer.set_boss_darken(darken);
             gfx.renderer.set_sky_state(SkyState {
                 time: self.day.time(),
