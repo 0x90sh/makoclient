@@ -310,7 +310,7 @@ def join_play(sock, scenario, join_path, url, sha1, log, t0):
     login = struct.pack(">i", 1) + b"\x00" + varint(1) + string("minecraft:overworld")
     login += varint(1) + varint(8) + varint(8) + b"\x00\x01\x00"
     login += varint(dimension_index) + string("minecraft:overworld") + struct.pack(">q", 0)
-    login += struct.pack(">bBBB", 0, 255, 0, 0) + b"\x00" + varint(0) + varint(63) + b"\x00"
+    login += struct.pack(">bBBB", 0, 255, 0, 0) + b"\x00" + varint(0) + varint(63) + b"\x01"
     sock.sendall(frame(0x30, login))
     sock.sendall(frame(0x26, bytes([13]) + struct.pack(">f", 0.0)))
     sock.sendall(frame(0x5C, varint(0) + varint(0)))
