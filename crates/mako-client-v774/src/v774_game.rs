@@ -673,7 +673,10 @@ pub fn load_assets_with(
         }
     };
     let text_font = load_text_font(&mut jar, dir, &packs);
-    let particle_sheet = jar.particle_sprite_sheet(&v774_effects::sheet_cells());
+    let particle_sheet = jar.particle_sprite_sheet_rows(
+        &v774_effects::sheet_cells(),
+        v774_effects::SHEET_ROWS as usize,
+    );
     let weather_textures = match jar.weather_textures() {
         Ok(textures) => Some(textures),
         Err(error) => {

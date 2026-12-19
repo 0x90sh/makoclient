@@ -43,6 +43,7 @@ pub mod v774_join;
 pub mod v774_level_events;
 pub mod v774_loading;
 pub mod v774_more_particles;
+pub mod v774_registry_particles;
 pub mod v774_motion_sounds;
 pub mod v774_music;
 pub mod v774_options;

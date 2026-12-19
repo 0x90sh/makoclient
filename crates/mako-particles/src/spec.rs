@@ -120,6 +120,14 @@ pub fn sheet_uv(cell: [i32; 2]) -> [f32; 4] {
     [u, v, u + 1.0 / 16.0, v + 1.0 / 16.0]
 }
 
+/// The sheet's uv rectangle of a cell for a sheet `rows` cells tall (16 wide).
+pub fn sheet_uv_rows(cell: [i32; 2], rows: i32) -> [f32; 4] {
+    let rows = rows.max(1);
+    let u = cell[0].rem_euclid(16) as f32 / 16.0;
+    let v = cell[1].rem_euclid(rows) as f32 / rows as f32;
+    [u, v, u + 1.0 / 16.0, v + 1.0 / rows as f32]
+}
+
 fn aged_out(p: &mut Particle) -> bool {
     let old = p.age;
     p.age += 1;

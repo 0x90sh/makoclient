@@ -77,6 +77,9 @@ const EXPLOSION_EMITTER_SPREAD: f64 = 4.0;
 
 /// The cells of the particle sheet and the 1.21.11 textures that fill them.
 /// The first 128 cells keep the layout the shared particle system expects.
+/// How many rows of 16 cells the particle sheet has (the 1.8.9 sheet has 16).
+pub const SHEET_ROWS: i32 = 32;
+
 pub fn sheet_cells() -> Vec<(usize, String)> {
     let mut cells = Vec::new();
     for frame in 0..8 {
@@ -192,7 +195,11 @@ fn frames(pos: [f64; 3], first: usize, count: i32, max_age: i32) -> Particle {
 impl Effects {
     pub fn new(seed: u64) -> Self {
         Self {
-            system: ParticleSystem::new(seed),
+            system: {
+                let mut system = ParticleSystem::new(seed);
+                system.sheet_rows = SHEET_ROWS;
+                system
+            },
             world: World::new(),
             emitters: Vec::new(),
         }
@@ -1074,6 +1081,6 @@ mod tests {
         ] {
             assert!(cells.iter().any(|(c, _)| *c == cell), "{cell}");
         }
-        assert!(cells.iter().all(|(c, _)| *c < 256));
+        assert!(cells.iter().all(|(c, _)| *c < 16 * SHEET_ROWS as usize));
     }
 }
