@@ -335,6 +335,72 @@ mod tests {
         }))
     }
 
+    /// Prints our break and mining particles to set beside the real client's recorded ones
+    /// (`1.21.11-particles/03_break_own`, `04_break_server`).
+    /// Run: `cargo test -p mako-client-v774 print_block_particle_stats -- --ignored --nocapture`.
+    #[test]
+    #[ignore = "prints numbers for the particle checklist rows"]
+    fn print_block_particle_stats() {
+        let world = Floor { top: 0 };
+        for (label, hits) in [("break", false), ("mining speck", true)] {
+            let mut particles = BlockParticles::new(11);
+            for _ in 0..(if hits { 300 } else { 6 }) {
+                if hits {
+                    particles.hit([0, 100, 0], 1, CUBE, STONE);
+                } else {
+                    particles.destroy([0, 100, 0], STONE);
+                }
+            }
+            let born: Vec<Particle> = particles.items.clone();
+            let n = born.len() as f64;
+            let life: Vec<i32> = born.iter().map(|p| p.max_age).collect();
+            let half: Vec<f32> = born.iter().map(|p| p.half_size).collect();
+            let speed: Vec<f64> = born
+                .iter()
+                .map(|p| p.vel.iter().map(|v| v * v).sum::<f64>().sqrt())
+                .collect();
+            let mut line = format!(
+                "{label}: n={} life {}..{} mean {:.1} half {:.3}..{:.3} mean {:.3} speed0 {:.3}..{:.3} mean {:.3}",
+                born.len(),
+                life.iter().min().unwrap(),
+                life.iter().max().unwrap(),
+                life.iter().map(|&v| f64::from(v)).sum::<f64>() / n,
+                half.iter().cloned().fold(f32::MAX, f32::min),
+                half.iter().cloned().fold(0.0, f32::max),
+                half.iter().map(|&v| f64::from(v)).sum::<f64>() / n,
+                speed.iter().cloned().fold(f64::MAX, f64::min),
+                speed.iter().cloned().fold(0.0, f64::max),
+                speed.iter().sum::<f64>() / n,
+            );
+            let start: Vec<[f64; 3]> = born.iter().map(|p| p.pos).collect();
+            for tick in 1..=3 {
+                particles.tick(&world, |_, _, _| [15, 0]);
+                // Later ticks would only show the particles that live on; the real side is cut the same way.
+                if [1, 3].contains(&tick) {
+                    let m = particles.items.len() as f64;
+                    let dy = particles
+                        .items
+                        .iter()
+                        .zip(&start)
+                        .map(|(p, s)| p.pos[1] - s[1])
+                        .sum::<f64>()
+                        / m;
+                    let dh = particles
+                        .items
+                        .iter()
+                        .zip(&start)
+                        .map(|(p, s)| {
+                            ((p.pos[0] - s[0]).powi(2) + (p.pos[2] - s[2]).powi(2)).sqrt()
+                        })
+                        .sum::<f64>()
+                        / m;
+                    line += &format!(" | t{tick}: dy {dy:.3} dh {dh:.3}");
+                }
+            }
+            println!("{line}");
+        }
+    }
+
     #[test]
     fn a_stop_destroy_breaks_a_block_and_a_lone_start_only_when_no_dig_goes_on() {
         let stop = [action(0, 1), action(2, 1)];

@@ -185,12 +185,13 @@ impl Effects {
     fn spawn(&mut self, kind: Kind, pos: [f64; 3], vel: [f64; 3], sprite: Option<Sprite>) {
         let rng = &mut self.system.rng;
         let particle = match kind {
-            Kind::Plain(id) => make(id, pos, vel, None, rng),
+            Kind::Plain(id) => make(id, pos, vel, None, rng).map(|p| modern(id, p, vel, rng)),
             Kind::Block => make(BLOCK_DUST, pos, vel, sprite, rng),
             Kind::Sweep => Some(sweep(pos, vel[0], rng)),
             Kind::Explosion => Some(explosion(pos, vel[0], rng)),
             Kind::Damage => {
-                make(CRIT, pos, [vel[0], vel[1] + 1.0, vel[2]], None, rng).map(|mut particle| {
+                make(CRIT, pos, [vel[0], vel[1] + 1.0, vel[2]], None, rng).map(|particle| {
+                    let mut particle = modern(CRIT, particle, vel, rng);
                     particle.max_age = DAMAGE_LIFETIME;
                     particle.set_index(DAMAGE_CELL as i32);
                     particle
@@ -388,6 +389,70 @@ impl Effects {
     }
 }
 
+/// Cuts a random number `u` in [0, 1) through the deciles of a measured distribution.
+fn quantile(deciles: &[f32; 11], u: f64) -> f32 {
+    let at = u * 10.0;
+    let low = (at.floor() as usize).min(9);
+    let t = (at - low as f64) as f32;
+    deciles[low] + (deciles[low + 1] - deciles[low]) * t
+}
+
+/// Half sizes of 100 real poof particles at the 0, 10, ... 100 % marks.
+const POOF_SIZE: [f32; 11] = [
+    0.101, 0.114, 0.133, 0.159, 0.191, 0.234, 0.269, 0.316, 0.365, 0.505, 0.616,
+];
+
+/// The speed a smoke type is born with: the packet's velocity plus a tenth of the random kick
+/// every particle gets, and a small lift (the real client's measured start velocities).
+fn born_slowly(vel: [f64; 3], rng: &mut Rng) -> [f64; 3] {
+    let mut kick = [rng.signed() * 0.4, rng.signed() * 0.4, rng.signed() * 0.4];
+    let length = kick.iter().map(|v| v * v).sum::<f64>().sqrt();
+    let speed = (rng.unit() + rng.unit() + 1.0) * 0.15;
+    if length > 0.0 {
+        kick = kick.map(|v| v / length * speed * 0.4);
+    }
+    [
+        vel[0] + kick[0] * 0.1,
+        vel[1] + kick[1] * 0.1 + 0.01,
+        vel[2] + kick[2] * 0.1,
+    ]
+}
+
+/// What the 1.21.11 client does differently from the 1.8.9 particle the shared system makes:
+/// numbers measured from the real client's particle engine (scenario
+/// `1.21.11-particles/01_packet_types`, 100 particles of each type, see the checklist).
+fn modern(id: i32, mut particle: Particle, vel: [f64; 3], rng: &mut Rng) -> Particle {
+    // The lifetime of the smoke family: 8, 16 or 18 over 0.2 to 1.0.
+    let life = |rng: &mut Rng, over: f64| (over / (rng.unit() * 0.8 + 0.2)) as i32;
+    match id {
+        CRIT | CRIT_MAGIC => {
+            particle.behaviour = Behaviour::Crit121;
+            particle.collides = false;
+        }
+        SMOKE => {
+            particle.scale *= 0.75;
+            particle.vel = born_slowly(vel, rng);
+        }
+        SMOKE_LARGE => {
+            particle.scale *= 0.75;
+            particle.max_age = (life(rng, 8.0) as f64 * 2.5) as i32;
+            particle.vel = born_slowly(vel, rng);
+        }
+        CLOUD => {
+            particle.scale = (rng.unit() * 0.5 + 0.5) as f32 * 2.0 * 0.75 * 2.5;
+            particle.max_age = life(rng, 16.0);
+            particle.collides = false;
+            particle.vel = born_slowly(vel, rng);
+        }
+        EXPLOSION_NORMAL => {
+            particle.max_age = life(rng, 18.0);
+            particle.scale = quantile(&POOF_SIZE, rng.unit()) * 10.0;
+        }
+        _ => {}
+    }
+    particle
+}
+
 fn sweep(pos: [f64; 3], strength: f64, rng: &mut Rng) -> Particle {
     let mut particle = frames(pos, SWEEP_CELL, SWEEP_FRAMES, SWEEP_LIFETIME);
     let shade = (rng.unit() * 0.6 + 0.4) as f32;
@@ -439,7 +504,6 @@ mod tests {
     fn lit(_: i32, _: i32, _: i32) -> [u8; 2] {
         [12, 3]
     }
-
 
     /// Prints what our particles of each hit and smoke type do, to set beside the real
     /// 1.21.11 client's recorded particles (`tools/oracle-compare.py` docs, scenario
