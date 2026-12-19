@@ -1,0 +1,31 @@
+{
+ "name": "pause_feedback",
+ "events": [
+  {
+   "tick": 4,
+   "ui": {
+    "open": "pause"
+   }
+  },
+  {
+   "tick": 8,
+   "ui": {
+    "centered": true,
+    "mouse": "press",
+    "x": -53,
+    "y": 126
+   }
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 4,
+   "keys": ""
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "screenshot": "confirm"
+  }
+ ]
+}

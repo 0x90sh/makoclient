@@ -1,0 +1,36 @@
+{
+ "name": "pause_stats",
+ "events": [
+  {
+   "tick": 4,
+   "ui": {
+    "open": "pause"
+   }
+  },
+  {
+   "tick": 8,
+   "ui": {
+    "centered": true,
+    "mouse": "press",
+    "x": 52,
+    "y": 102
+   }
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 4,
+   "keys": ""
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "early"
+  },
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "stats"
+  }
+ ]
+}
