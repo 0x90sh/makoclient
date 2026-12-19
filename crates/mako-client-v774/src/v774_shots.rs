@@ -193,6 +193,8 @@ pub struct Shots {
     begin_pending: bool,
     /// Entities our `summon` commands made, so `kill` can remove them.
     spawned: Vec<i32>,
+    /// The server's weather: what `weather` asked for and where the levels are on their way.
+    weather: WeatherRamp,
     next_entity_id: i32,
     setup: Vec<(String, u32, i32)>,
     armour: Vec<(usize, String)>,
@@ -571,6 +573,7 @@ impl Shots {
             team_visibility: HashMap::new(),
             team_text: HashMap::new(),
             summoned: Vec::new(),
+            weather: WeatherRamp::default(),
             mount: json["mount"]["name"].as_str().map(|name| {
                 let at = |key: &str| json["mount"][key].as_f64().unwrap_or(0.0);
                 (
@@ -719,6 +722,7 @@ impl Shots {
                 }
             }
         }
+        frame.events.extend(self.weather.advance(tick));
         // The oracle's numbers for a step go in after the commands, so a command that replays
         // an effect cannot undo them, and never in the frame that takes the previous step's shot.
         if self.begin_pending {
@@ -743,6 +747,66 @@ impl Shots {
             self.begin_pending = true;
         }
         frame
+    }
+}
+
+/// The levels a vanilla server ramps by 0.01 a tick towards what `weather` set, and the Game
+/// Event packets it sends when they move (begin and end raining when the state flips).
+#[derive(Debug, Default)]
+struct WeatherRamp {
+    raining: bool,
+    thundering: bool,
+    rain: f32,
+    thunder: f32,
+    /// The last scenario tick the levels moved on.
+    tick: Option<u32>,
+}
+
+impl WeatherRamp {
+    const STEP: f32 = 0.01;
+
+    fn set(&mut self, kind: &str) -> Vec<PlayEvent> {
+        let was = self.raining;
+        self.raining = kind != "clear";
+        self.thundering = kind == "thunder";
+        let mut out = Vec::new();
+        if was != self.raining {
+            out.push(Self::event(if self.raining { 1 } else { 2 }, 0.0));
+            out.push(Self::event(7, self.rain));
+            out.push(Self::event(8, self.thunder));
+        }
+        out
+    }
+
+    fn event(reason: u8, value: f32) -> PlayEvent {
+        PlayEvent::GameEvent(play_cb::GameEvent { reason, value })
+    }
+
+    /// Moves the levels once for every scenario tick that passed since the last call.
+    fn advance(&mut self, tick: u32) -> Vec<PlayEvent> {
+        let mut out = Vec::new();
+        let from = self.tick.replace(tick).unwrap_or(tick);
+        for _ in from..tick {
+            let rain = Self::towards(self.rain, self.raining);
+            let thunder = Self::towards(self.thunder, self.thundering);
+            if rain != self.rain {
+                self.rain = rain;
+                out.push(Self::event(7, rain));
+            }
+            if thunder != self.thunder {
+                self.thunder = thunder;
+                out.push(Self::event(8, thunder));
+            }
+        }
+        out
+    }
+
+    fn towards(level: f32, up: bool) -> f32 {
+        if up {
+            (level + Self::STEP).min(1.0)
+        } else {
+            (level - Self::STEP).max(0.0)
+        }
     }
 }
 
@@ -1638,6 +1702,22 @@ impl Shots {
                 }));
             }
             ("fillbiome", _) => out.extend(self.fill_biome(&words)?),
+            // `time set <ticks|day|noon|night|midnight>`: the clock a vanilla server sends.
+            ("time", "set") => {
+                let time_of_day = match word(2) {
+                    "day" => 1000,
+                    "noon" => 6000,
+                    "night" => 13000,
+                    "midnight" => 18000,
+                    number => number.parse().context("time set needs a number")?,
+                };
+                out.push(PlayEvent::Time(play_cb::UpdateTime {
+                    world_age: 0,
+                    time_of_day,
+                    tick_day_time: false,
+                }));
+            }
+            ("weather", kind) => out.extend(self.weather.set(kind)),
             ("tellraw", _) => {
                 let json: Value = serde_json::from_str(rest(line, 2)).context("tellraw JSON")?;
                 out.push(PlayEvent::Chat {
