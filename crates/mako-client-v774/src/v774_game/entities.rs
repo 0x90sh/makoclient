@@ -1036,7 +1036,7 @@ impl EntitiesV774Client {
                     Some(EntityDataValue::Boolean(true))
                 )
             });
-            let slime_size = if model.name == "minecraft:slime" {
+            let slime_size = if matches!(model.name, "minecraft:slime" | "minecraft:magma_cube") {
                 match entity.metadata.get(&16) {
                     Some(EntityDataValue::Int(size)) => (*size).max(1),
                     _ => 1,
@@ -1067,7 +1067,7 @@ impl EntitiesV774Client {
                 } else {
                     (1.0, false, true, None)
                 };
-            let scale = if model.name == "minecraft:slime" {
+            let scale = if matches!(model.name, "minecraft:slime" | "minecraft:magma_cube") {
                 slime_size as f32
             } else {
                 stand_scale
