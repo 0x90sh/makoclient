@@ -63,7 +63,7 @@
     "x": 0,
     "y": 0,
     "toast": false,
-    "done": false,
+    "done": true,
     "background": "nether"
    }
   },
@@ -77,7 +77,7 @@
     "x": 0,
     "y": 0,
     "toast": false,
-    "done": false,
+    "done": true,
     "background": "husbandry"
    }
   },
@@ -91,7 +91,7 @@
     "x": 0,
     "y": 0,
     "toast": false,
-    "done": false,
+    "done": true,
     "background": "adventure"
    }
   },
@@ -105,7 +105,7 @@
     "x": 0,
     "y": 0,
     "toast": false,
-    "done": false,
+    "done": true,
     "background": "story"
    }
   },
@@ -197,6 +197,38 @@
     "x": 1.5,
     "y": 124.0
    }
+  },
+  {
+   "tick": 4,
+   "harness_advancement": {
+    "id": "minecraft:story/mine_stone",
+    "title": "Stone Age",
+    "description": "Mine stone with your new pickaxe",
+    "item": "minecraft:wooden_pickaxe",
+    "x": 1,
+    "y": 0,
+    "toast": false,
+    "done": false,
+    "parent": "minecraft:story/root"
+   }
+  },
+  {
+   "tick": 4,
+   "harness_advancement": {
+    "id": "minecraft:story/upgrade_tools",
+    "title": "Getting an Upgrade",
+    "description": "Construct a better Pickaxe",
+    "item": "minecraft:stone_pickaxe",
+    "x": 2,
+    "y": 0,
+    "toast": false,
+    "done": false,
+    "parent": "minecraft:story/mine_stone"
+   }
+  },
+  {
+   "tick": 5,
+   "harness_select_tab": "minecraft:story/root"
   },
   {
    "tick": 60,

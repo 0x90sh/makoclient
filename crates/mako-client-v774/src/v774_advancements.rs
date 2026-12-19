@@ -1102,7 +1102,10 @@ mod tests {
     #[test]
     fn tab_packets_match_the_real_clients_bytes() {
         let hex = |p: AdvancementTab| -> String {
-            p.encode().unwrap()[1..].iter().map(|b| format!("{b:02x}")).collect()
+            p.encode().unwrap()[1..]
+                .iter()
+                .map(|b| format!("{b:02x}"))
+                .collect()
         };
         assert_eq!(
             hex(AdvancementTab::Open("minecraft:story/root".into())),

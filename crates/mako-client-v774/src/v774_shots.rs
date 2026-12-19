@@ -173,6 +173,8 @@ enum ScreenEvent {
     },
     OpenBook,
     Advancement(Value),
+    /// `harness_select_tab`: the tab the real server's last Select Advancements Tab named.
+    SelectTab(String),
     /// `harness_server_links`: `[{"known": id | "label": text, "url": text}]`.
     ServerLinks(Value),
 }
@@ -621,6 +623,9 @@ impl Shots {
                 screens.push(ScreenEvent::Advancement(
                     event["harness_advancement"].clone(),
                 ));
+            }
+            if let Some(tab) = event["harness_select_tab"].as_str() {
+                screens.push(ScreenEvent::SelectTab(tab.to_string()));
             }
             if !commands.is_empty()
                 || !blocks.is_empty()
@@ -1684,6 +1689,9 @@ impl Shots {
                     links,
                 }))]
             }
+            ScreenEvent::SelectTab(id) => vec![PlayEvent::SelectAdvancementsTab(
+                screens_cb::SelectAdvancementsTab { id: Some(id) },
+            )],
             ScreenEvent::Advancement(a) => {
                 let id = a["id"]
                     .as_str()
