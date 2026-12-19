@@ -2430,7 +2430,19 @@ public final class Oracle {
 		if (action.text != null && current != null) {
 			try {
 				Class<?> eventType = Class.forName("net.minecraft.client.input.CharacterEvent");
-				java.lang.reflect.Constructor<?> make = eventType.getConstructor(int.class);
+				java.lang.reflect.Constructor<?> make = null;
+				for (java.lang.reflect.Constructor<?> c : eventType.getConstructors()) {
+					boolean ints = c.getParameterCount() >= 1;
+					for (Class<?> t : c.getParameterTypes()) {
+						ints &= t == int.class;
+					}
+					if (ints) {
+						make = c;
+					}
+				}
+				if (make == null) {
+					throw new IllegalStateException("no CharacterEvent constructor: " + java.util.Arrays.toString(eventType.getConstructors()));
+				}
 				java.lang.reflect.Method typed = null;
 				for (java.lang.reflect.Method m : Screen.class.getMethods()) {
 					if (m.getName().equals("charTyped") && m.getParameterCount() == 1) {
@@ -2443,7 +2455,10 @@ public final class Oracle {
 				for (int i = 0; i < action.text.length(); ) {
 					int cp = action.text.codePointAt(i);
 					i += Character.charCount(cp);
-					typed.invoke(current, make.newInstance(cp));
+					Object[] args = new Object[make.getParameterCount()];
+					java.util.Arrays.fill(args, 0);
+					args[0] = cp;
+					typed.invoke(current, make.newInstance(args));
 				}
 			} catch (ReflectiveOperationException e) {
 				throw new IllegalStateException("cannot type", e);
