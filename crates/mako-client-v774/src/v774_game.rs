@@ -3971,7 +3971,7 @@ impl Game {
             })
             .unwrap_or_default();
         self.server_screens
-            .open_edit_book(pages, number, Instant::now());
+            .open_edit_book(pages, number, &self.player.name, Instant::now());
         self.screen_opened();
     }
 

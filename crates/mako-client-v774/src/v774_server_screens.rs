@@ -68,7 +68,7 @@ const LINE_SPACING: f32 = 10.0;
 /// The hanging sign picture: drawn 72 by 72 (16 texels of 4.5), its top at 76 (measured on real frames).
 const HANG_SIZE: f32 = 72.0;
 const HANG_TOP: f32 = 76.0;
-const HANG_TEXT_TOP: f32 = 106.0;
+const HANG_TEXT_TOP: f32 = 107.0;
 const HANG_LINE_SPACING: f32 = 9.0;
 
 /// Something to put on the wire.
@@ -653,10 +653,10 @@ impl ServerScreens {
     }
 
     /// A book and quill used: `slot` is the hotbar slot, or 40 for the off hand.
-    pub fn open_edit_book(&mut self, pages: Vec<String>, slot: i32, now: Instant) {
-        self.screen = Some(Screen::Book(Box::new(BookScreen::editable(
-            pages, slot, now,
-        ))));
+    pub fn open_edit_book(&mut self, pages: Vec<String>, slot: i32, author: &str, now: Instant) {
+        let mut book = BookScreen::editable(pages, slot, now);
+        book.set_author(author);
+        self.screen = Some(Screen::Book(Box::new(book)));
         self.prompt = None;
     }
 
@@ -1888,6 +1888,40 @@ mod tests {
         assert!(approx_width(&p.lines[0]) <= MAX_SIGN_LINE_WIDTH);
         assert!(p.lines[0].len() >= 10);
         assert!(!screens.is_open());
+    }
+
+    /// A hanging sign line stops at 60 pixels (10 W of 6), as in the real frame of `62_sign_hanging_oak`.
+    #[test]
+    fn hanging_sign_lines_stop_at_sixty_pixels() {
+        let mut screens = ServerScreens::new();
+        let pos = BlockPos { x: 0, y: 0, z: 0 };
+        screens.open_sign(pos, true, "oak", true, Default::default(), now());
+        screens.key(
+            KeyCode::KeyA,
+            Some(&"W".repeat(24)),
+            false,
+            false,
+            &lang(),
+            now(),
+        );
+        let out = screens.key(KeyCode::Escape, None, false, false, &lang(), now());
+        let [ScreenSend::UpdateSign(p)] = out.send.as_slice() else {
+            panic!("{out:?}")
+        };
+        assert_eq!(p.lines[0], "W".repeat(10));
+    }
+
+    /// The caret of the real sign editor (oracle scenario `67_sign_caret`, one frame per tick from tick 16,
+    /// the screen opened at tick 1): visible for 6 ticks, hidden for 6, from the moment it opens; typing
+    /// and moving between lines do not restart it (`68_sign_caret_type`).
+    #[test]
+    fn the_sign_caret_blinks_like_the_real_client() {
+        let real = "###......######......######......######......######......######......#";
+        for (frame, mark) in real.chars().enumerate() {
+            let ticks_since_open = frame as u128 + 15;
+            let visible = crate::text_field::blink(ticks_since_open * 50);
+            assert_eq!(visible, mark == '#', "frame c{frame:02}");
+        }
     }
 
     #[test]

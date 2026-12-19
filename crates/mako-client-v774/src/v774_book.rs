@@ -69,6 +69,8 @@ pub struct BookScreen {
     slot: i32,
     titling: bool,
     title: String,
+    /// The signing player's name, for the "by" line of the title screen.
+    author: String,
     page: usize,
     wrapped: Vec<Vec<FlatSpan>>,
     wrapped_for: Option<(usize, usize)>,
@@ -110,6 +112,7 @@ impl BookScreen {
             slot,
             titling: false,
             title: String::new(),
+            author: String::new(),
             page: 0,
             wrapped: Vec::new(),
             wrapped_for: None,
@@ -118,6 +121,10 @@ impl BookScreen {
             hits: Vec::new(),
             opened: now,
         }
+    }
+
+    pub fn set_author(&mut self, name: &str) {
+        self.author = name.to_owned();
     }
 
     pub fn is_editing(&self) -> bool {
@@ -334,6 +341,8 @@ impl BookScreen {
     pub fn press(&mut self, cursor: (f32, f32), size: (f32, f32)) -> BookAction {
         let [first, second] = self.buttons(size);
         if self.titling {
+            // "Sign and Close" is the left button, Cancel the right one.
+            let (first, second) = (second, first);
             if first.contains(cursor) && !self.title.is_empty() {
                 return BookAction::Edit(self.edit_packet(Some(self.title.clone())));
             }
@@ -451,52 +460,79 @@ impl BookScreen {
         };
         let [first, second] = self.buttons(size);
         if self.titling {
-            let heading = tr("book.editTitle", "Enter Book Title:");
-            ui.text(
-                left + TEXT_X,
-                TOP + TEXT_Y,
-                &heading,
-                TEXT_SIZE,
-                Weight::Regular,
-                rgb(BLACK),
-            );
-            let caret = if blink(now.saturating_duration_since(self.opened).as_millis()) {
-                "_"
-            } else {
-                ""
+            // Measured on the real BookSignScreen: every line is centred on the text column; the note wraps to it.
+            let mid = left + TEXT_X + WRAP / 2.0;
+            let centred = |ui: &mut Ui, y: f32, text: &str, color: u32| {
+                let width = ui.text_width(text, TEXT_SIZE, Weight::Regular);
+                ui.text(
+                    (mid - width / 2.0).floor(),
+                    y,
+                    text,
+                    TEXT_SIZE,
+                    Weight::Regular,
+                    rgb(color),
+                );
             };
-            let shown = format!("{}{caret}", self.title);
+            centred(ui, 34.0, &tr("book.editTitle", "Enter Book Title:"), BLACK);
+            let shown = self.title.clone();
+            let width = ui.text_width(&shown, TEXT_SIZE, Weight::Regular);
+            let x = (mid - width / 2.0).floor();
+            ui.text(x, 50.0, &shown, TEXT_SIZE, Weight::Regular, rgb(BLACK));
+            if blink(now.saturating_duration_since(self.opened).as_millis()) {
+                ui.text(x + width, 50.0, "_", TEXT_SIZE, Weight::Regular, rgb(BLACK));
+            }
+            let by = tr("book.byAuthor", "by %1$s").replace("%1$s", &self.author);
+            centred(ui, 60.0, &by, 0x404040);
+            let note = tr(
+                "book.finalizeWarning",
+                "Note! When you sign the book, it will no longer be editable.",
+            );
+            let mut line = String::new();
+            let mut y = 82.0;
+            for word in note.split(' ') {
+                let tried = if line.is_empty() {
+                    word.to_owned()
+                } else {
+                    format!("{line} {word}")
+                };
+                if !line.is_empty() && ui.text_width(&tried, TEXT_SIZE, Weight::Regular) > WRAP {
+                    ui.text(
+                        left + TEXT_X,
+                        y,
+                        &line,
+                        TEXT_SIZE,
+                        Weight::Regular,
+                        rgb(BLACK),
+                    );
+                    y += LINE;
+                    line = word.to_owned();
+                } else {
+                    line = tried;
+                }
+            }
             ui.text(
                 left + TEXT_X,
-                TOP + TEXT_Y + 2.0 * LINE,
-                &shown,
+                y,
+                &line,
                 TEXT_SIZE,
                 Weight::Regular,
                 rgb(BLACK),
             );
-            let note = tr("book.byPlayer", "by Player");
-            ui.text(
-                left + TEXT_X,
-                TOP + TEXT_Y + 4.0 * LINE,
-                &note,
-                TEXT_SIZE,
-                Weight::Regular,
-                rgb(0x404040),
-            );
+            let (finalize, cancel) = (second, first);
             draw_button(
                 ui,
-                first,
-                &tr("book.finalizeButton", "Sign"),
+                finalize,
+                &tr("book.finalizeButton", "Sign and Close"),
                 !self.title.is_empty(),
-                first.contains(cursor),
+                finalize.contains(cursor),
                 0xffffff,
             );
             draw_button(
                 ui,
-                second,
+                cancel,
                 &tr("gui.cancel", "Cancel"),
                 true,
-                second.contains(cursor),
+                cancel.contains(cursor),
                 0xffffff,
             );
             return;
@@ -772,6 +808,27 @@ mod tests {
             .map(|b| format!("{b:02x}"))
             .collect();
         assert_eq!(hex, REAL_EDIT_BOOK);
+    }
+
+    /// The real client's Edit Book when the same page is signed as "My Book" (oracle scenario
+    /// `70_book_sign`, wire from `book_sign.json`): the page, then a present title.
+    #[test]
+    fn signing_matches_the_real_clients_bytes() {
+        let packet = EditBook {
+            slot: 0,
+            pages: vec![
+                "The quick brown fox jumps over the lazy dog and keepsY running far aXway".into(),
+            ],
+            title: Some("My Book".into()),
+        };
+        let hex: String = packet.encode().unwrap()[1..]
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        assert_eq!(
+            hex,
+            "00014854686520717569636b2062726f776e20666f78206a756d7073206f76657220746865206c617a7920646f6720616e64206b65657073592072756e6e696e672066617220615877617901074d7920426f6f6b"
+        );
     }
 
     #[test]
