@@ -23,9 +23,9 @@ const SNEAK_EDGE_STEP: f64 = 0.05;
 pub const SPIN_ATTACK_TICKS: u8 = 20;
 /// How hard water pushes along its flow.
 const WATER_PUSH: f64 = 0.014;
-/// How hard flowing lava pushes in the overworld (the Minecraft Wiki; the Nether's is 0.007).
 /// Ticks of freezing that fill the body.
 const FREEZE_TICKS: i32 = 140;
+/// How hard flowing lava pushes in the overworld (the Minecraft Wiki; the Nether's is 0.007).
 const LAVA_PUSH: f64 = 0.0023333333333333335;
 /// The weakest push a nearly still player gets from water that flows at all (one step above
 /// 0.0045, as the real client computes it).
