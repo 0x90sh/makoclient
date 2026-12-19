@@ -11,6 +11,11 @@ the launcher's own build script.
 Without --launcher/--client the tool builds them with cargo (--release). With --release it also signs the installer or
 AppImage with `cargo tauri signer sign --app-version`, using the key in TAURI_SIGNING_PRIVATE_KEY (text or file path)
 and TAURI_SIGNING_PRIVATE_KEY_PASSWORD. Nothing here reads or stores key material.
+
+--dev builds the Dev launcher: cargo features mako-client/dev and mako-launcher-slint/dev (offline play, 1.21.11,
+updater off) under the product name "Mako Launcher Dev" and the identifier eu.makomc.launcher.dev, with its own install
+folder, shortcuts and uninstall entry, so it installs next to the normal app and never touches it. Files are named
+MakoClient-Dev-<version>-... A Dev build is never published, so --dev with --release is an error.
 """
 import argparse
 import hashlib
@@ -32,6 +37,8 @@ PACKAGING = CRATE / 'packaging'
 SLINT_BIN = 'mako-launcher-slint'
 DEFAULT_ENDPOINT = 'https://updates.makoclient.com/{channel}/latest.json'
 DELTA_MAX_BYTES = 25 * 1024 * 1024
+DEV_PRODUCT = 'Mako Launcher Dev'
+DEV_IDENTIFIER = 'eu.makomc.launcher.dev'
 
 
 def run(command, **kwargs):
@@ -71,6 +78,8 @@ def build_binaries(args, suffix):
     if args.launcher and args.client:
         return Path(args.launcher), Path(args.client)
     command = ['cargo', 'build', '--release', '-p', 'mako-client', '-p', 'mako-launcher-slint']
+    if args.dev:
+        command += ['--features', 'mako-client/dev,mako-launcher-slint/dev']
     if args.target:
         command += ['--target', args.target]
     run(command, cwd=ROOT)
@@ -122,14 +131,15 @@ def write_nsis_includes(work, stage, installed):
     return files, unfiles, unlock
 
 
-def build_installer(stage, installed, out_file, ver):
+def build_installer(stage, installed, out_file, ver, dev=False):
     makensis = shutil.which('makensis')
     if not makensis:
         raise SystemExit('makensis is not installed (Windows: choco install nsis; Fedora: dnf install mingw32-nsis).')
     with tempfile.TemporaryDirectory(prefix='mako-nsis-') as work_name:
         work = Path(work_name)
         files, unfiles, unlock = write_nsis_includes(work, stage, installed)
-        run([makensis, '-V2', f'-DVERSION={ver}', f'-DVERSION_QUAD={version_quad(ver)}',
+        defines = [f'-DPRODUCT={DEV_PRODUCT}', f'-DIDENTIFIER={DEV_IDENTIFIER}', '-DDEV'] if dev else []
+        run([makensis, '-V2', *defines, f'-DVERSION={ver}', f'-DVERSION_QUAD={version_quad(ver)}',
              f'-DOUT_FILE={nsis_path(out_file)}', f'-DICON={nsis_path(CRATE / "assets/icon.ico")}',
              f'-DFILES_INC={nsis_path(files)}', f'-DUNFILES_INC={nsis_path(unfiles)}',
              f'-DUNLOCK_INC={nsis_path(unlock)}', PACKAGING / 'windows/installer.nsi'])
@@ -137,11 +147,23 @@ def build_installer(stage, installed, out_file, ver):
         raise SystemExit(f'makensis did not write {out_file}')
 
 
+def package_prefix(args):
+    return 'MakoClient-Dev' if args.dev else 'MakoClient'
+
+
+def dev_desktop_entry(source, destination):
+    text = source.read_text(encoding='utf-8')
+    if 'Name=Mako Launcher\n' not in text:
+        raise SystemExit(f'{source} has no Name=Mako Launcher line.')
+    destination.write_text(text.replace('Name=Mako Launcher\n', f'Name={DEV_PRODUCT}\n', 1), encoding='utf-8')
+    destination.chmod(0o644)
+
+
 def package_windows(args):
     ver = version()
     arch = args.arch or ('arm64' if host_arch() == 'aarch64' else 'x64')
     platform_key = 'windows-aarch64' if arch == 'arm64' else 'windows-x86_64'
-    name = f'MakoClient-{ver}-windows-{arch}'
+    name = f'{package_prefix(args)}-{ver}-windows-{arch}'
     launcher, client = build_binaries(args, '.exe')
     out = Path(args.out)
     stage = out / name
@@ -166,7 +188,7 @@ def package_windows(args):
             archive.write(entry, entry.name)
     setup = out / f'{name}-setup.exe'
     setup.unlink(missing_ok=True)
-    build_installer(stage, installed, setup, ver)
+    build_installer(stage, installed, setup, ver, args.dev)
     print(f'Portable zip: {zip_path}\nInstaller: {setup}')
 
     if not args.release:
@@ -202,7 +224,7 @@ def package_linux(args):
     arch = host_arch() if not args.arch else args.arch
     if arch not in ('x86_64', 'aarch64'):
         raise SystemExit(f'Unsupported architecture: {arch}')
-    name = f'MakoClient-{ver}-linux-{arch}'
+    name = f'{package_prefix(args)}-{ver}-linux-{arch}'
     launcher, client = build_binaries(args, '')
     tool = args.appimagetool or os.environ.get('APPIMAGETOOL') or shutil.which('appimagetool')
     if not tool:
@@ -216,7 +238,11 @@ def package_linux(args):
         if args.client_v3:
             install_file(args.client_v3, appdir / 'usr/bin/mako-client-v3')
         install_file(PACKAGING / 'linux/AppRun', appdir / 'AppRun')
-        install_file(PACKAGING / 'linux/mako-launcher.desktop', appdir / 'mako-launcher.desktop', 0o644)
+        desktop = PACKAGING / 'linux/mako-launcher.desktop'
+        if args.dev:
+            dev_desktop_entry(desktop, appdir / 'mako-launcher.desktop')
+        else:
+            install_file(desktop, appdir / 'mako-launcher.desktop', 0o644)
         install_file(CRATE / 'assets/icon.png', appdir / 'mako-launcher.png', 0o644)
         (appdir / '.DirIcon').symlink_to('mako-launcher.png')
         notices = appdir / 'usr/share/doc/mako-launcher/THIRD_PARTY_NOTICES.md'
@@ -264,11 +290,14 @@ def main():
         p.add_argument('--out', default=str(ROOT / '.local/launcher-slint'))
         p.add_argument('--release', action='store_true', help='sign and write the release folder')
         p.add_argument('--release-dir', help='release folder (default .local/release-slint/...)')
+        p.add_argument('--dev', action='store_true', help='Dev launcher: offline play, own product name and identifier')
         if command == 'windows':
             p.add_argument('--channel', choices=('stable', 'experimental'), default='experimental')
         else:
             p.add_argument('--appimagetool')
     args = parser.parse_args()
+    if args.dev and args.release:
+        parser.error('--dev cannot be used with --release: Dev builds are never published')
     if bool(args.launcher) != bool(args.client):
         parser.error('--launcher and --client go together')
     (package_windows if args.command == 'windows' else package_linux)(args)
