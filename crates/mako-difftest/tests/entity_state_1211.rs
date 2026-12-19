@@ -60,6 +60,20 @@ const SLOTS: [(&str, u8); 6] = [
     ("head", 5),
 ];
 
+/// Entries the real client changes itself every tick or derives from the spawn packet, so they
+/// differ from what the server sent: the air supply of mobs out of the water (a squid loses air,
+/// dolphins and axolotls start with their own, longer maximum), a primed TNT's fuse counting
+/// down, a falling block's start position taken from where it spawned. We keep what the server
+/// sent; nothing we draw reads these.
+const CLIENT_OWNED: &[(&str, u8)] = &[
+    ("minecraft:squid", 1),
+    ("minecraft:glow_squid", 1),
+    ("minecraft:axolotl", 1),
+    ("minecraft:dolphin", 1),
+    ("minecraft:tnt", 8),
+    ("minecraft:falling_block", 8),
+];
+
 /// What one replay found: the problems, and how many facts were compared.
 #[derive(Default)]
 struct Report {
@@ -178,6 +192,9 @@ fn compare(
         let wire = item["wire"].as_str().ok_or("wire")?;
         let default = item["default"].as_bool().ok_or("default")?;
         seen.push(index);
+        if CLIENT_OWNED.contains(&(kind, index)) {
+            continue;
+        }
         report.entries += 1;
         match ours.metadata.get(&index) {
             Some(value) => {
@@ -200,7 +217,7 @@ fn compare(
         }
     }
     for index in ours.metadata.keys() {
-        if !seen.contains(index) {
+        if !seen.contains(index) && !CLIENT_OWNED.contains(&(kind, *index)) {
             report.problems.push(format!(
                 "{at}: we hold entry {index}, the real client has none"
             ));
@@ -251,7 +268,9 @@ fn compare(
         Some(EntityDataValue::Int(air)) => *air,
         _ => 300,
     };
-    check("air", air.to_string(), typed["air"].to_string());
+    if !CLIENT_OWNED.contains(&(kind, 1)) {
+        check("air", air.to_string(), typed["air"].to_string());
+    }
     let frozen = match ours.metadata.get(&7) {
         Some(EntityDataValue::Int(frozen)) => *frozen,
         _ => 0,
@@ -446,12 +465,38 @@ fn run(files: &[&str], min_entries: usize) -> Result<Report> {
 }
 
 fn assert_clean(report: &Report) {
-    let shown: Vec<_> = report.problems.iter().take(40).cloned().collect();
+    // One line per kind of difference (type and what differs), with how often it happened.
+    let mut kinds: std::collections::BTreeMap<String, usize> = std::collections::BTreeMap::new();
+    for problem in &report.problems {
+        let rest = problem
+            .split_once(" tick ")
+            .map_or(problem.as_str(), |(_, r)| r);
+        let rest = rest.split_once(' ').map_or(rest, |(_, r)| r);
+        let key: String = rest
+            .split(" ours ")
+            .next()
+            .unwrap_or(rest)
+            .split(" missing")
+            .next()
+            .unwrap_or(rest)
+            .chars()
+            .filter(|c| !c.is_ascii_digit() && *c != '#')
+            .collect();
+        *kinds.entry(key).or_default() += 1;
+    }
+    let summary: Vec<String> = kinds.iter().map(|(k, n)| format!("{n:5} x {k}")).collect();
     assert!(
         report.problems.is_empty(),
-        "{} differences:\n{}",
+        "{} differences:\n{}\nfirst ones:\n{}",
         report.problems.len(),
-        shown.join("\n")
+        summary.join("\n"),
+        report
+            .problems
+            .iter()
+            .take(6)
+            .cloned()
+            .collect::<Vec<_>>()
+            .join("\n")
     );
 }
 
@@ -463,6 +508,7 @@ fn entity_data_and_typed_facts_match_the_real_client() -> Result {
             "armor_stands.json",
             "frames_items.json",
             "mannequins.json",
+            "serializers.json",
         ],
         2000,
     )?;
@@ -471,6 +517,32 @@ fn entity_data_and_typed_facts_match_the_real_client() -> Result {
         report.entries, report.typed, report.equipment
     );
     assert_clean(&report);
+    Ok(())
+}
+
+/// Which entity data serializers the real server used in the recordings (the type id after the
+/// index in each entry's bytes): every one but `String` (4) and `OptionalGlobalPos` (29), which no
+/// entity of the scenarios carries.
+#[test]
+fn recordings_cover_the_serializers() -> Result {
+    let mut seen = std::collections::BTreeSet::new();
+    for file in fs::read_dir(
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("traces")
+            .join(SET),
+    )? {
+        let name = file?.file_name().to_string_lossy().into_owned();
+        for tick in read("traces", &name)?["ticks"].as_array().ok_or("ticks")? {
+            for entity in tick["entity_state"].as_array().into_iter().flatten() {
+                for item in entity["meta"].as_array().ok_or("meta")? {
+                    let wire = item["wire"].as_str().ok_or("wire")?;
+                    seen.insert(i32::from(u8::from_str_radix(&wire[2..4], 16)?));
+                }
+            }
+        }
+    }
+    let missing: Vec<i32> = (0..39).filter(|id| !seen.contains(id)).collect();
+    assert_eq!(missing, vec![4, 29]);
     Ok(())
 }
 
