@@ -1165,10 +1165,12 @@ impl Shots {
             let middle = WINDOW.0 as f32 / f32::from(GUI_SCALE) / 2.0;
             if let Some(click) = self.events[self.next_event - 1].click {
                 if self.window_opened {
-                    // A 176x166 window, centred in the 427x240 GUI with integer halves.
+                    // A 176x166 window, centred in the 427x240 GUI with integer halves; an open
+                    // furnace book pushes it 77 to the right.
+                    let shift = if self.furnace_book_open { 77.0 } else { 0.0 };
                     frame
                         .container_clicks
-                        .push((125.0 + click.0, 37.0 + click.1));
+                        .push((125.0 + shift + click.0, 37.0 + click.1));
                 } else if centered {
                     frame.clicks.push((middle + click.0, click.1));
                 } else if self.recipes {
@@ -2239,7 +2241,7 @@ impl Shots {
                     Err(error) => log::warn!("the furnace recipes do not decode: {error}"),
                 }
                 if self.furnace_book_open {
-                    let mut books = [recipe_cb::BookSetting::default(); 4];
+                    let mut books = [mako_protocol::v774::recipe_book::BookSetting::default(); 4];
                     books[1].open = true;
                     out.push(PlayEvent::RecipeBookSettings(
                         recipe_cb::RecipeBookSettings { books },
