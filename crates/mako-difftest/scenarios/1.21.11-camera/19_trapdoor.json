@@ -1,0 +1,46 @@
+{
+ "name": "19_trapdoor",
+ "camera_pos": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    16
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -4,
+    4,
+    -3
+   ],
+   "to": [
+    4,
+    4,
+    -3
+   ],
+   "state": "minecraft:oak_trapdoor[facing=north,half=top,open=false]"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": "",
+   "f5": 1
+  }
+ ]
+}
