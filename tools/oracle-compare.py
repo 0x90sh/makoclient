@@ -62,6 +62,14 @@ REGIONS = {
     "lectern book": (180, 0, 494, 480),
     "toast": (534, 0, 320, 64),
     "dialog": (100, 0, 654, 480),
+    # Menus (scenarios/1.21.11-shots-menus): the whole window and the button area of the Game Menu.
+    "menu frame": (0, 0, 854, 480),
+    "pause buttons": (222, 130, 410, 244),
+    "pause title": (360, 70, 140, 36),
+    "menu title": (300, 0, 254, 40),
+    "menu list": (0, 40, 854, 380),
+    "menu footer": (0, 420, 854, 60),
+    "chat rows": (0, 230, 700, 190),
     # The "Loading terrain..." line of a dimension change (scenarios 1.21.11-dimension*).
     "loading text": (330, 135, 190, 30),
     # 1.8.9 world frames (854x480, GUI scale 2): the crosshair area, the world without the HUD
@@ -172,6 +180,17 @@ FOCUS.update({
     "screen_sign-sign": ["dialog"],
     "screen_book-book": ["lectern book"],
 })
+for _n in ("pause", "options", "chat", "language", "controls", "keybinds"):
+    for _p in ("screen_pause", "screen_options", "screen_chat_options", "screen_language", "screen_controls", "screen_keybinds",
+               "screen_pause_czech", "screen_chat_options_czech"):
+        FOCUS[f"{_p}-{_n}"] = ["menu frame", "menu title", "menu list", "menu footer"]
+FOCUS["screen_pause-pause"] = ["menu frame", "pause title", "pause buttons"]
+FOCUS["screen_pause_czech-pause"] = ["menu frame", "pause title", "pause buttons"]
+for _m in ("base", "early", "late"):
+    FOCUS[f"chat_delay-{_m}"] = ["chat rows"]
+for _s in ("chat_scale", "chat_look", "chat_size", "chat_default"):
+    for _m in ("closed", "open"):
+        FOCUS[f"{_s}-{_m}"] = ["chat rows"]
 for _m in ("a", "b"):
     FOCUS[f"players-{_m}"] = ["mobs"]
 FOCUS["players_swim-full"] = ["world view"]

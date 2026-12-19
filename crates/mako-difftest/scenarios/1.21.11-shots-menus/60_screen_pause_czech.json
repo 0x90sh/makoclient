@@ -1,0 +1,45 @@
+{
+ "name": "screen_pause_czech",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 100,
+   "ui": {
+    "open": "pause"
+   }
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 100,
+   "keys": ""
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "pause"
+  }
+ ],
+ "language": "cs_cz"
+}

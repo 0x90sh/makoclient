@@ -23,6 +23,13 @@ impl BlurLook {
         saturation: 0.3,
         brightness: 0.5,
     };
+    /// The 1.21.11 menu background: Menu Background Blurriness 5; the darkening is drawn on top by
+    /// the menu.
+    pub const MENU: Self = Self {
+        radius: 4.0,
+        saturation: 1.0,
+        brightness: 1.0,
+    };
     pub const MAX_RADIUS: f32 = 4.0;
     pub const MAX_SATURATION: f32 = 2.0;
 

@@ -87,6 +87,23 @@ pub struct Creative {
     cursor: Slot,
 }
 
+/// The translation key of a vanilla tab by its English name (Minecraft Wiki, Language: `itemGroup.*`).
+fn tab_key(english: &str) -> Option<&'static str> {
+    Some(match english {
+        "Building Blocks" => "itemGroup.buildingBlocks",
+        "Colored Blocks" => "itemGroup.coloredBlocks",
+        "Natural Blocks" => "itemGroup.natural",
+        "Functional Blocks" => "itemGroup.functional",
+        "Redstone Blocks" => "itemGroup.redstone",
+        "Tools & Utilities" => "itemGroup.tools",
+        "Combat" => "itemGroup.combat",
+        "Food & Drinks" => "itemGroup.foodAndDrink",
+        "Ingredients" => "itemGroup.ingredients",
+        "Spawn Eggs" => "itemGroup.spawnEggs",
+        _ => return None,
+    })
+}
+
 fn title_case(path: &str) -> String {
     path.split('_')
         .map(|word| {
@@ -156,7 +173,9 @@ impl Creative {
                     .filter_map(|item| by_name.get(item.as_str()?).copied())
                     .collect();
                 (name != OPERATOR_TAB && !listed.is_empty()).then(|| Tab {
-                    name: name.to_string(),
+                    name: tab_key(name)
+                        .and_then(|key| language.get(key))
+                        .map_or_else(|| name.to_string(), Clone::clone),
                     icon: by_name.get(icon).map_or(0, |&index| entries[index].id),
                     items: listed,
                 })
@@ -768,6 +787,22 @@ mod tests {
         assert_eq!(creative.entries[0].id, 1);
         assert_eq!(creative.entries[0].label, "Item 001");
         assert_eq!(creative.total_rows(), 11);
+    }
+
+    #[test]
+    fn tab_names_follow_the_language() {
+        let items = ItemRegistry::from_items_report(
+            br#"{"minecraft:air": {}, "minecraft:oak_log": {}, "minecraft:bricks": {}}"#,
+        )
+        .unwrap();
+        let english = Creative::new(&items, &HashMap::new());
+        assert_eq!(english.tabs[0].name, "Building Blocks");
+        let language = HashMap::from([(
+            "itemGroup.buildingBlocks".to_string(),
+            "Stavebni bloky".to_string(),
+        )]);
+        let translated = Creative::new(&items, &language);
+        assert_eq!(translated.tabs[0].name, "Stavebni bloky");
     }
 
     #[test]

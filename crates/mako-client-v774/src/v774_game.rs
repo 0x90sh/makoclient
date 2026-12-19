@@ -310,6 +310,7 @@ impl Game {
             Ok(Some(mut shots)) => {
                 options.gui_scale = crate::v774_shots::GUI_SCALE;
                 options.fov = crate::v774_shots::FOV;
+                options.apply_lines(shots.options_text());
                 match MinecraftDir::locate()
                     .ok()
                     .and_then(|dir| dir.registries_report_path(VERSION_ID))
@@ -366,6 +367,8 @@ impl Game {
         }
         let mut pause = Pause::new(singleplayer);
         pause.set_language(language.clone());
+        // Item names, creative tab names, the recipe book and dialogs read this table.
+        assets.language.clone_from(&language);
         let terrain = terrain_settings(&options);
         if !terrain.fancy {
             assets.tiles = assets.models.tile_table(&assets.atlas, false);
@@ -2237,6 +2240,7 @@ impl Game {
             }
             _ => (None, None),
         };
+        let button_sprites = self.button_sprites();
         if let Some(gfx) = &mut self.gfx {
             // The sky's void darkening counts from the world floor (y 0 in
             // 1.8.9, the dimension's minimum here).
@@ -2771,6 +2775,7 @@ impl Game {
                 self.cursor.0 / scale.max(1.0),
                 self.cursor.1 / scale.max(1.0),
             );
+            crate::v774_options::set_button_sprites(button_sprites);
             self.death.draw(ui, self.local.hardcore(), cursor);
             self.advancements.draw_toasts(ui, now);
             self.advancements.draw(ui, cursor, &self.assets.language);
@@ -2790,6 +2795,9 @@ impl Game {
             if self.screenshot_pending {
                 gfx.renderer.request_screenshot();
             }
+            gfx.renderer.set_background_blur(self.pause.wants_blur());
+            gfx.renderer
+                .set_background_look(mako_render::BlurLook::MENU);
             let stats_phase = self.stats_live.then(|| lap.lap());
             let rendered = gfx.renderer.render(&self.camera);
             if let Some(s) = self.frame_stats.as_mut().filter(|_| rendered) {
@@ -2967,6 +2975,7 @@ impl Game {
         } else {
             crate::v774_options::load_translations(&locale)
         };
+        self.assets.language.clone_from(&lang);
         self.chat.set_language(lang.clone());
         self.pause.set_language(lang);
         Ok(())
@@ -3281,6 +3290,9 @@ impl Game {
         }
         if frame.open_inventory {
             self.open_inventory_screen();
+        }
+        if let Some(menu) = frame.menu {
+            self.open_shot_menu(&menu);
         }
         if self.inventory_open && (frame.open_inventory || !frame.clicks.is_empty()) {
             // Like the real client, the mouse starts in the middle of the window.
@@ -3627,6 +3639,36 @@ impl Game {
         });
     }
 
+    /// The shot harness opens the pause menu or an options page, with the mouse in the middle of
+    /// the window as the real client leaves it.
+    #[cfg(feature = "dev")]
+    fn open_shot_menu(&mut self, menu: &str) {
+        self.open_pause();
+        // The oracle's world is singleplayer; ours is hosted over a socket.
+        self.pause.set_singleplayer(true);
+        self.pause.open_page_for_shot(menu, &self.options);
+        let (width, height) = crate::v774_shots::WINDOW;
+        self.cursor = (width as f32 / 2.0, height as f32 / 2.0);
+    }
+
+    /// Where the widget sprites of the jar are in the GUI atlas, once they are loaded.
+    fn button_sprites(&self) -> Option<crate::v774_options::ButtonSprites> {
+        use crate::v774_containers::Sprite as S;
+        let at = |sprite| self.assets.containers.sprite(sprite);
+        Some(crate::v774_options::ButtonSprites {
+            button: [
+                at(S::WidgetButton)?,
+                at(S::WidgetButtonHighlighted)?,
+                at(S::WidgetButtonDisabled)?,
+            ],
+            slider: [at(S::WidgetSlider)?, at(S::WidgetSliderHighlighted)?],
+            handle: [
+                at(S::WidgetSliderHandle)?,
+                at(S::WidgetSliderHandleHighlighted)?,
+            ],
+        })
+    }
+
     fn open_pause(&mut self) {
         self.close_inventory();
         self.pause.open();
@@ -3650,6 +3692,7 @@ impl Game {
         let information = v774_settings::client_information(&self.options);
         if information.locale != self.loaded_locale {
             let lang = crate::v774_options::load_translations(&information.locale);
+            self.assets.language.clone_from(&lang);
             self.chat.set_language(lang.clone());
             self.pause.set_language(lang);
             self.loaded_locale.clone_from(&information.locale);
@@ -4219,7 +4262,10 @@ impl ApplicationHandler for Game {
                     }
                     return;
                 }
-                if self.debug.key(code, pressed, event.repeat) {
+                if self
+                    .debug
+                    .key(code, pressed, event.repeat, &self.options.modern)
+                {
                     return;
                 }
                 if pressed

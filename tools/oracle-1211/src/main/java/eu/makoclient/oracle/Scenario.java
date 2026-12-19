@@ -2,7 +2,9 @@ package eu.makoclient.oracle;
 
 import com.google.gson.annotations.SerializedName;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 final class Scenario {
 	String name;
@@ -17,6 +19,14 @@ final class Scenario {
 	/** Records, for each slot of the first open container menu, which items it accepts. */
 	@com.google.gson.annotations.SerializedName("slot_rules")
 	boolean slotRules;
+	/**
+	 * Client options set for this scenario and put back when it ends, by their name in the options object
+	 * (chatScale, chatOpacity, textBackgroundOpacity, chatLineSpacing, chatWidth, chatHeightFocused, chatDelay, ...).
+	 * Sliders take the number; whole-number and on/off options take it rounded or as 0 and 1.
+	 */
+	Map<String, Double> options = new LinkedHashMap<>();
+	/** A language code (cs_cz) the client switches to for this scenario and back from. */
+	String language;
 	boolean particles;
 	boolean fall;
 	boolean loose;

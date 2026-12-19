@@ -5,6 +5,9 @@
 use mako_render::{Ui, Weight, rgb, rgba};
 use winit::keyboard::KeyCode;
 
+use crate::keybinds::Bind;
+use crate::v774_settings::{BindCategory, ModernBind, ModernOptions};
+
 const TEXT_SIZE: f32 = 8.0;
 const MARGIN: f32 = 2.0;
 const TEXT_COLOR: u32 = 0xe0e0e0;
@@ -159,40 +162,46 @@ impl FpsCounter {
     }
 }
 
-/// F3 state: a tap toggles the screen, a combo with another key does not.
+/// F3 state: a tap of the Toggle Overlay key shows the screen, a combo with another debug key
+/// does not. Both keys are binds (`key.debug.overlay`, `key.debug.modifier`, F3 by default), and
+/// every bound debug key is a combo key while the modifier is held.
 #[derive(Debug, Default)]
 pub struct DebugScreen {
     shown: bool,
-    f3_down: bool,
+    /// The modifier key is held.
+    modifier_down: bool,
+    /// The overlay key is held.
+    overlay_down: bool,
     combo: bool,
     pub frames: FpsCounter,
 }
 
-fn combo_key(code: KeyCode) -> bool {
+/// Keys that count as combo keys whatever the debug binds say: the vanilla F3 combo keys that
+/// have no bind of their own.
+fn fixed_combo_key(code: KeyCode) -> bool {
     matches!(
         code,
         KeyCode::F1
             | KeyCode::F2
-            | KeyCode::F4
             | KeyCode::F5
-            | KeyCode::F6
             | KeyCode::F7
             | KeyCode::F8
             | KeyCode::F9
             | KeyCode::F10
             | KeyCode::F11
             | KeyCode::F12
-            | KeyCode::KeyA
-            | KeyCode::KeyB
-            | KeyCode::KeyC
-            | KeyCode::KeyD
-            | KeyCode::KeyG
-            | KeyCode::KeyH
-            | KeyCode::KeyN
-            | KeyCode::KeyP
             | KeyCode::KeyQ
-            | KeyCode::KeyT
     )
+}
+
+fn is_combo_key(code: KeyCode, binds: &ModernOptions) -> bool {
+    let key = Bind::Key(code);
+    fixed_combo_key(code)
+        || ModernBind::ALL.iter().any(|&bind| {
+            bind.category() == BindCategory::Debug
+                && !matches!(bind, ModernBind::DebugOverlay | ModernBind::DebugModifier)
+                && binds.bind(bind) == key
+        })
 }
 
 impl DebugScreen {
@@ -201,24 +210,39 @@ impl DebugScreen {
     }
 
     /// Feeds a key event. Returns true when the debug screen used the key, so
-    /// the game must not act on it (F3 itself and the keys of an F3 combo).
-    pub fn key(&mut self, code: KeyCode, pressed: bool, repeat: bool) -> bool {
-        if code == KeyCode::F3 {
+    /// the game must not act on it (the overlay and modifier keys and the keys of a combo).
+    pub fn key(
+        &mut self,
+        code: KeyCode,
+        pressed: bool,
+        repeat: bool,
+        binds: &ModernOptions,
+    ) -> bool {
+        let key = Bind::Key(code);
+        let is_overlay = binds.bind(ModernBind::DebugOverlay) == key;
+        let is_modifier = binds.bind(ModernBind::DebugModifier) == key;
+        if is_overlay || is_modifier {
             if repeat {
                 return true;
             }
             if pressed {
-                self.f3_down = true;
                 self.combo = false;
+                self.modifier_down |= is_modifier;
+                self.overlay_down |= is_overlay;
             } else {
-                if self.f3_down && !self.combo {
+                if is_overlay && self.overlay_down && !self.combo {
                     self.shown = !self.shown;
                 }
-                self.f3_down = false;
+                if is_overlay {
+                    self.overlay_down = false;
+                }
+                if is_modifier {
+                    self.modifier_down = false;
+                }
             }
             return true;
         }
-        if self.f3_down && pressed && combo_key(code) {
+        if self.modifier_down && pressed && is_combo_key(code, binds) {
             self.combo = true;
             return true;
         }
@@ -226,7 +250,8 @@ impl DebugScreen {
     }
 
     pub fn release_keys(&mut self) {
-        self.f3_down = false;
+        self.modifier_down = false;
+        self.overlay_down = false;
         self.combo = false;
     }
 
@@ -382,35 +407,77 @@ mod tests {
     #[test]
     fn tapping_f3_toggles_the_screen() {
         let mut screen = DebugScreen::default();
-        assert!(screen.key(KeyCode::F3, true, false));
+        let binds = ModernOptions::default();
+        assert!(screen.key(KeyCode::F3, true, false, &binds));
         assert!(!screen.shown());
-        assert!(screen.key(KeyCode::F3, false, false));
+        assert!(screen.key(KeyCode::F3, false, false, &binds));
         assert!(screen.shown());
-        screen.key(KeyCode::F3, true, false);
-        screen.key(KeyCode::F3, false, false);
+        screen.key(KeyCode::F3, true, false, &binds);
+        screen.key(KeyCode::F3, false, false, &binds);
         assert!(!screen.shown());
     }
 
     #[test]
     fn a_combo_swallows_the_key_and_does_not_toggle() {
         let mut screen = DebugScreen::default();
-        screen.key(KeyCode::F3, true, false);
-        assert!(screen.key(KeyCode::F2, true, false));
-        assert!(screen.key(KeyCode::F1, true, false));
-        assert!(screen.key(KeyCode::KeyB, true, false));
-        assert!(!screen.key(KeyCode::KeyW, true, false));
-        screen.key(KeyCode::F3, false, false);
+        let binds = ModernOptions::default();
+        screen.key(KeyCode::F3, true, false, &binds);
+        assert!(screen.key(KeyCode::F2, true, false, &binds));
+        assert!(screen.key(KeyCode::F1, true, false, &binds));
+        assert!(screen.key(KeyCode::KeyB, true, false, &binds));
+        assert!(!screen.key(KeyCode::KeyW, true, false, &binds));
+        screen.key(KeyCode::F3, false, false, &binds);
         assert!(!screen.shown());
-        assert!(!screen.key(KeyCode::F2, true, false));
+        assert!(!screen.key(KeyCode::F2, true, false, &binds));
     }
 
     #[test]
     fn repeats_of_f3_do_not_start_a_new_press() {
         let mut screen = DebugScreen::default();
-        screen.key(KeyCode::F3, true, false);
-        screen.key(KeyCode::KeyG, true, false);
-        screen.key(KeyCode::F3, true, true);
-        screen.key(KeyCode::F3, false, false);
+        let binds = ModernOptions::default();
+        screen.key(KeyCode::F3, true, false, &binds);
+        screen.key(KeyCode::KeyG, true, false, &binds);
+        screen.key(KeyCode::F3, true, true, &binds);
+        screen.key(KeyCode::F3, false, false, &binds);
         assert!(!screen.shown());
+    }
+
+    #[test]
+    fn rebinding_the_overlay_and_modifier_keys_moves_f3() {
+        let mut binds = ModernOptions::default();
+        binds.set_bind(ModernBind::DebugOverlay, Bind::Key(KeyCode::F9));
+        binds.set_bind(ModernBind::DebugModifier, Bind::Key(KeyCode::F8));
+        let mut screen = DebugScreen::default();
+        // F3 is an ordinary key now.
+        assert!(!screen.key(KeyCode::F3, true, false, &binds));
+        assert!(!screen.key(KeyCode::F3, false, false, &binds));
+        assert!(!screen.shown());
+        // F9 taps the screen on and off.
+        assert!(screen.key(KeyCode::F9, true, false, &binds));
+        assert!(screen.key(KeyCode::F9, false, false, &binds));
+        assert!(screen.shown());
+        screen.key(KeyCode::F9, true, false, &binds);
+        screen.key(KeyCode::F9, false, false, &binds);
+        assert!(!screen.shown());
+        // F8 is the modifier: a bound debug key is swallowed while it is held, not before.
+        assert!(!screen.key(KeyCode::KeyB, true, false, &binds));
+        screen.key(KeyCode::F8, true, false, &binds);
+        assert!(screen.key(KeyCode::KeyB, true, false, &binds));
+        assert!(!screen.key(KeyCode::KeyW, true, false, &binds));
+        screen.key(KeyCode::F8, false, false, &binds);
+        assert!(!screen.key(KeyCode::KeyB, true, false, &binds));
+    }
+
+    #[test]
+    fn a_rebound_combo_key_is_the_one_swallowed() {
+        let mut binds = ModernOptions::default();
+        binds.set_bind(ModernBind::DebugShowHitboxes, Bind::Key(KeyCode::KeyX));
+        let mut screen = DebugScreen::default();
+        screen.key(KeyCode::F3, true, false, &binds);
+        assert!(screen.key(KeyCode::KeyX, true, false, &binds));
+        // Hitboxes used to be B; with nothing else on B it is a plain key now.
+        assert!(!screen.key(KeyCode::KeyB, true, false, &binds));
+        screen.key(KeyCode::F3, false, false, &binds);
+        assert!(!screen.shown(), "the combo key cancelled the tap");
     }
 }

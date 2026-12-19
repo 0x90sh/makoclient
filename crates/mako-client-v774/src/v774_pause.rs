@@ -14,8 +14,18 @@ use crate::v774_options::{Lang, OptionsScreen, Outcome, Page as OptionsPage, dra
 use crate::widgets::Rect;
 
 const TITLE_SIZE: f32 = 8.0;
-const BUTTON_W: f32 = 200.0;
+/// A full row is 204 wide: two 98 wide buttons and an 8 wide gap (measured on the real frame).
+const BUTTON_W: f32 = 204.0;
 const BUTTON_H: f32 = 20.0;
+const HALF_W: f32 = 98.0;
+const COLUMN_GAP: f32 = 8.0;
+const ROW_STEP: f32 = 24.0;
+/// The title's top, measured on the real 1.21.11 Game Menu (oracle `screen_pause`).
+const TITLE_Y: f32 = 40.0;
+/// Black laid over the blurred world (alpha at the top, middle and bottom row of the window).
+const SHADE_TOP: f32 = 0.58;
+const SHADE_MIDDLE: f32 = 0.38;
+const SHADE_BOTTOM: f32 = 0.62;
 
 const WHITE: u32 = 0xffffff;
 const TEXT: u32 = 0xe0e0e0;
@@ -32,7 +42,11 @@ enum Page {
 enum Widget {
     Resume,
     Advancements,
+    Statistics,
+    Feedback,
+    Bugs,
     Options,
+    OpenToLan,
     ServerLinks,
     Quit,
 }
@@ -82,9 +96,18 @@ impl Pause {
         }
     }
 
+    pub fn set_singleplayer(&mut self, singleplayer: bool) {
+        self.singleplayer = singleplayer;
+    }
+
     /// The 1.21.11 translations the menus show.
     pub fn set_language(&mut self, lang: Lang) {
         self.options.set_language(lang);
+    }
+
+    /// The renderer should blur the world behind this screen (Menu Background Blurriness).
+    pub fn wants_blur(&self) -> bool {
+        self.is_open()
     }
 
     pub fn is_open(&self) -> bool {
@@ -98,6 +121,22 @@ impl Pause {
     pub fn open(&mut self) {
         self.page = Page::Main;
         self.options.release();
+    }
+
+    /// The screenshot harness: shows an options page (`options`, `chat_options`, `language`,
+    /// `controls`, `keybinds`) straight from the pause menu; `pause` stays on the main page.
+    #[cfg(feature = "dev")]
+    pub fn open_page_for_shot(&mut self, name: &str, options: &GameOptions) {
+        let page = match name {
+            "options" => OptionsPage::Options,
+            "chat_options" => OptionsPage::Chat,
+            "language" => OptionsPage::Language,
+            "controls" => OptionsPage::Controls,
+            "keybinds" => OptionsPage::KeyBinds,
+            _ => return,
+        };
+        self.page = Page::Options;
+        self.options.open(page, options);
     }
 
     pub fn close(&mut self) {
@@ -132,30 +171,45 @@ impl Pause {
         outcome.into()
     }
 
+    /// The buttons as the real 1.21.11 Game Menu lays them out: a full width Back to Game, then
+    /// rows of two 98 wide buttons 8 apart, then a full width Save and Quit.
     fn widgets(&self, (w, h): (f32, f32)) -> Vec<(Widget, Rect)> {
         let centre = (w / 2.0).floor();
         let top = (h / 4.0).floor() + 8.0;
         let full = |row: f32| {
             Rect::new(
                 centre - BUTTON_W / 2.0,
-                top + row * 24.0,
+                top + row * ROW_STEP,
                 BUTTON_W,
                 BUTTON_H,
             )
         };
-        let mut rows = vec![Widget::Resume];
-        if !self.singleplayer {
-            rows.push(Widget::Advancements);
-        }
-        rows.push(Widget::Options);
+        let half = |row: f32, column: f32| {
+            Rect::new(
+                centre - BUTTON_W / 2.0 + column * (HALF_W + COLUMN_GAP),
+                top + row * ROW_STEP,
+                HALF_W,
+                BUTTON_H,
+            )
+        };
+        let mut out = vec![
+            (Widget::Resume, full(0.0)),
+            (Widget::Advancements, half(1.0, 0.0)),
+            (Widget::Statistics, half(1.0, 1.0)),
+            (Widget::Feedback, half(2.0, 0.0)),
+            (Widget::Bugs, half(2.0, 1.0)),
+        ];
         if self.has_links {
-            rows.push(Widget::ServerLinks);
+            out.push((Widget::Options, half(3.0, 0.0)));
+            out.push((Widget::ServerLinks, half(3.0, 1.0)));
+        } else if self.singleplayer {
+            out.push((Widget::Options, half(3.0, 0.0)));
+            out.push((Widget::OpenToLan, half(3.0, 1.0)));
+        } else {
+            out.push((Widget::Options, full(3.0)));
         }
-        rows.push(Widget::Quit);
-        rows.into_iter()
-            .enumerate()
-            .map(|(row, widget)| (widget, full(row as f32)))
-            .collect()
+        out.push((Widget::Quit, full(4.0)));
+        out
     }
 
     /// Mouse button press at `cursor` (GUI units) on a window of `size` (GUI units).
@@ -201,6 +255,10 @@ impl Pause {
                         PauseAction::ServerLinks
                     }
                     Widget::Quit => PauseAction::Quit,
+                    // Not built yet: the buttons are drawn like the real menu, pressing does nothing.
+                    Widget::Statistics | Widget::Feedback | Widget::Bugs | Widget::OpenToLan => {
+                        PauseAction::None
+                    }
                 }
             }
         }
@@ -233,9 +291,18 @@ impl Pause {
             return;
         }
         let (w, h) = ui.size();
+        // The world behind is blurred by the renderer (`wants_blur`). What the real menu leaves of
+        // it, measured by row on the real Game Menu frame: black at 58 % at the top, 38 % in the
+        // middle, 62 % at the bottom edge.
+        let middle = (h / 2.0).floor();
         ui.gradient_rect(
-            (0.0, 0.0, w, h),
-            (rgba(0x101010, 0.75), rgba(0x101010, 0.82)),
+            (0.0, 0.0, w, middle),
+            (rgba(0, SHADE_TOP), rgba(0, SHADE_MIDDLE)),
+            0.0,
+        );
+        ui.gradient_rect(
+            (0.0, middle, w, h - middle),
+            (rgba(0, SHADE_MIDDLE), rgba(0, SHADE_BOTTOM)),
             0.0,
         );
         if self.page == Page::Options {
@@ -246,7 +313,7 @@ impl Pause {
         let title_w = ui.text_width(title, TITLE_SIZE, Weight::Regular);
         ui.text(
             (w / 2.0 - title_w / 2.0).floor(),
-            (h / 4.0).floor() - 16.0,
+            TITLE_Y,
             title,
             TITLE_SIZE,
             Weight::Regular,
@@ -257,6 +324,10 @@ impl Pause {
             let label = match widget {
                 Widget::Resume => self.options.tr("menu.returnToGame", "Back to Game"),
                 Widget::Advancements => self.options.tr("gui.advancements", "Advancements"),
+                Widget::Statistics => self.options.tr("gui.stats", "Statistics"),
+                Widget::Feedback => self.options.tr("menu.sendFeedback", "Give Feedback"),
+                Widget::Bugs => self.options.tr("menu.reportBugs", "Report Bugs"),
+                Widget::OpenToLan => self.options.tr("menu.shareToLan", "Open to LAN"),
                 Widget::Options => self.options.tr("menu.options", "Options..."),
                 Widget::ServerLinks => self.options.tr("menu.server_links", "Server Links..."),
                 Widget::Quit if self.singleplayer => self

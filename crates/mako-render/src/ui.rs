@@ -279,6 +279,28 @@ impl Ui {
         self.vertices.len()
     }
 
+    /// The box (x, y, width, height in GUI units) around the vertices from `start` on, for tests
+    /// and layout checks.
+    pub fn extent_since(&self, start: usize) -> Option<[f32; 4]> {
+        let mut it = self.vertices.iter().skip(start);
+        let first = it.next()?;
+        let (mut x0, mut y0, mut x1, mut y1) =
+            (first.pos[0], first.pos[1], first.pos[0], first.pos[1]);
+        for v in it {
+            x0 = x0.min(v.pos[0]);
+            y0 = y0.min(v.pos[1]);
+            x1 = x1.max(v.pos[0]);
+            y1 = y1.max(v.pos[1]);
+        }
+        let s = self.scale;
+        Some([x0 / s, y0 / s, (x1 - x0) / s, (y1 - y0) / s])
+    }
+
+    /// The colour of one vertex.
+    pub fn vertex_color(&self, index: usize) -> Option<Color> {
+        self.vertices.get(index).map(|v| v.color)
+    }
+
     pub fn scale_since(&mut self, start: usize, center: (f32, f32), factor: (f32, f32)) {
         let s = self.scale;
         let (cx, cy) = (center.0 * s, center.1 * s);
