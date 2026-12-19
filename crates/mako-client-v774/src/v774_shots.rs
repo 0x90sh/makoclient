@@ -78,6 +78,33 @@ const MIN_Y: i32 = -64;
 const SECTIONS: usize = 24;
 const BIOME_CELLS: usize = 64;
 
+/// The picture of the oracle's `palette` map: every colour code from 0 to 247 in 8 x 8 pixel
+/// cells, left to right and top to bottom (`createMap` in the oracle's `Oracle.java`).
+pub fn palette_colours() -> Vec<u8> {
+    (0..128 * 128)
+        .map(|i| {
+            let (x, y) = (i % 128, i / 128);
+            (((y / 8) * 16 + x / 8) % 248) as u8
+        })
+        .collect()
+}
+
+fn palette_map(id: i32, scale: i8) -> play_cb::MapItemData {
+    play_cb::MapItemData {
+        map_id: id,
+        scale,
+        locked: true,
+        icons: Some(Vec::new()),
+        patch: Some(play_cb::MapPatch {
+            columns: 128,
+            rows: 128,
+            x: 0,
+            y: 0,
+            colors: palette_colours(),
+        }),
+    }
+}
+
 /// What the game hands the harness each frame.
 pub struct FrameContext<'a> {
     pub entity_id: i32,
@@ -242,6 +269,10 @@ pub struct Shots {
     /// The scenario's off hand item.
     offhand: Option<String>,
     inventory: Vec<(usize, String, i32)>,
+    /// `maps`: the maps the oracle created (id, scale), each with the palette picture.
+    maps: Vec<(i32, i8)>,
+    /// Hotbar slots that hold a filled map, with the map id (`map_id` of a hotbar entry).
+    hotbar_maps: Vec<(usize, i32)>,
     creative: bool,
     /// `harness_hardcore`: the oracle ran this scenario in a hardcore world.
     hardcore: bool,
@@ -749,6 +780,28 @@ impl Shots {
             hotbar: items("hotbar"),
             offhand: json["offhand"]["item"].as_str().map(str::to_string),
             inventory: items("inventory"),
+            maps: json["maps"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|m| {
+                    Some((
+                        i32::try_from(m["id"].as_i64()?).ok()?,
+                        m["scale"].as_i64().unwrap_or(0) as i8,
+                    ))
+                })
+                .collect(),
+            hotbar_maps: json["hotbar"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|e| {
+                    Some((
+                        usize::try_from(e["slot"].as_u64()?).ok()?,
+                        i32::try_from(e["map_id"].as_i64()?).ok()?,
+                    ))
+                })
+                .collect(),
             creative: json["creative"].as_bool().unwrap_or(false),
             hardcore: json["harness_hardcore"].as_bool().unwrap_or(false),
             recipes: json["harness_recipes"].as_bool().unwrap_or(false),
@@ -1387,8 +1440,15 @@ impl Shots {
                 )));
             }
         }
+        // The maps the oracle created before the scenario: the palette picture, locked.
+        for (id, scale) in &self.maps {
+            out.push(PlayEvent::MapItemData(Box::new(palette_map(*id, *scale))));
+        }
         for (slot, item, count) in &self.hotbar {
-            if let Some(stack) = Self::item_slot(items, item, *count) {
+            if let Some(mut stack) = Self::item_slot(items, item, *count) {
+                if let Some((_, id)) = self.hotbar_maps.iter().find(|(s, _)| s == slot) {
+                    stack.added.push(DataComponent::MapId(*id));
+                }
                 out.push(PlayEvent::ContainerSetSlot(Box::new(
                     slot_cb::ContainerSetSlot {
                         container_id: 0,
@@ -2532,7 +2592,16 @@ impl Shots {
                 {
                     let from = at + 10;
                     let name = line[from..].split('"').next().unwrap_or("");
-                    if let Some(slot) = Self::item_slot(items, name, 1) {
+                    if let Some(mut slot) = Self::item_slot(items, name, 1) {
+                        if let Some(at) = line.find("\"minecraft:map_id\":") {
+                            let id: i32 = line[at + 19..]
+                                .chars()
+                                .take_while(char::is_ascii_digit)
+                                .collect::<String>()
+                                .parse()
+                                .unwrap_or(0);
+                            slot.added.push(DataComponent::MapId(id));
+                        }
                         meta.push(EntityDataEntry {
                             index: 9,
                             value: EntityDataValue::ItemStack(Box::new(slot)),

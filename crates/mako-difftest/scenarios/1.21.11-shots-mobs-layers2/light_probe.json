@@ -1,0 +1,103 @@
+{
+ "name": "light_probe",
+ "harness_gamma": 0.5,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 8.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -12,
+    3,
+    -6
+   ],
+   "to": [
+    12,
+    3,
+    20
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -14,
+    8,
+    -6
+   ],
+   "to": [
+    14,
+    8,
+    30
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -4,
+    6,
+    14
+   ],
+   "to": [
+    -4,
+    6,
+    14
+   ],
+   "state": "minecraft:light[level=9]"
+  },
+  {
+   "from": [
+    0,
+    6,
+    14
+   ],
+   "to": [
+    0,
+    6,
+    14
+   ],
+   "state": "minecraft:light[level=9]"
+  },
+  {
+   "from": [
+    4,
+    6,
+    14
+   ],
+   "to": [
+    4,
+    6,
+    14
+   ],
+   "state": "minecraft:light[level=9]"
+  }
+ ],
+ "events": [
+  {
+   "tick": 5,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:pig -3.5 4 14.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],active_effects:[{id:\"minecraft:fire_resistance\",amplifier:0b,duration:999999,show_particles:0b}]}",
+    "summon minecraft:zombie 0.5 4 14.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],active_effects:[{id:\"minecraft:fire_resistance\",amplifier:0b,duration:999999,show_particles:0b}]}",
+    "summon minecraft:enderman 4.5 4 14.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],active_effects:[{id:\"minecraft:fire_resistance\",amplifier:0b,duration:999999,show_particles:0b}]}"
+   ]
+  }
+ ],
+ "cleanup": [
+  "tp @e[type=!minecraft:player] 0 -60 0"
+ ],
+ "steps": [
+  {
+   "ticks": 12,
+   "keys": ""
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "screenshot": "t00"
+  }
+ ]
+}

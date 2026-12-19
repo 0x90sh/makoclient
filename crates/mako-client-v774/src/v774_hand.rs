@@ -7,7 +7,8 @@ use std::collections::HashMap;
 use glam::Mat4;
 use mako_assets::{HELD_ATLAS, HeldSprite, ItemDisplay};
 use mako_render::first_person::{Bobbing, HandPose, HandUse};
-use mako_render::v774::hand::{arm_quads, display_matrix, held_quads};
+use mako_render::player_model::{ArmPose, PartKind};
+use mako_render::v774::hand::{arm_part_quads, arm_quads, display_matrix, held_quads};
 use mako_render::v774::{EntityMeshV774, MobQuad};
 use mako_world::SkinModel;
 
@@ -114,6 +115,56 @@ impl Hand {
     pub fn forget_items(&mut self) {
         self.baked.clear();
         self.uploaded = [None, None];
+    }
+
+    /// Fills `mesh` with the arms that hold a map and returns the matrix of the map's own
+    /// space (128 pixels, y up, z toward the viewer) and the off hand's atlas upload. With
+    /// `two_handed` (nothing in the off hand) both arms hold the map; otherwise the right arm
+    /// is bare under a smaller map and the off hand's item is drawn as usual.
+    pub fn fill_map(
+        &mut self,
+        scene: &HandScene<'_>,
+        two_handed: bool,
+        off_slot: u16,
+        mut bake: impl FnMut(&str) -> Option<HeldSprite>,
+        mesh: &mut EntityMeshV774,
+    ) -> (Mat4, Option<HandUpload>) {
+        mesh.clear();
+        self.quads.clear();
+        let pose = HandPose {
+            swing: self.swings[0].progress(),
+            pitch: scene.pitch,
+            bobbing: scene.bobbing,
+            lowered: scene.main.lowered,
+            sway: scene.sway,
+            ..HandPose::default()
+        };
+        let light = pose.light(scene.yaw);
+        let (slot, model) = scene.skin;
+        if !two_handed {
+            let upload = self.fill_side(scene, true, off_slot, &mut bake, mesh);
+            self.quads.clear();
+            arm_quads(pose.arm(), model, true, light, &mut self.quads);
+            mesh.push(&self.quads, false, slot, [64, 64], scene.brightness, false);
+            return (pose.map_one_handed(), upload);
+        }
+        let arms = pose.map_arms();
+        for (matrix, part) in [
+            (arms.right, PartKind::RightArm),
+            (arms.left, PartKind::LeftArm),
+        ] {
+            arm_part_quads(
+                matrix,
+                model,
+                part,
+                ArmPose::Holding,
+                true,
+                light,
+                &mut self.quads,
+            );
+        }
+        mesh.push(&self.quads, false, slot, [64, 64], scene.brightness, false);
+        (pose.map(), None)
     }
 
     /// Fills `mesh` with both hands and returns the held item atlases that have to be
