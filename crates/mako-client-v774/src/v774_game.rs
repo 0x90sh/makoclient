@@ -599,6 +599,7 @@ pub struct Game {
     shot_sneak: bool,
     #[cfg(feature = "dev")]
     shot_forward: bool,
+    #[cfg(feature = "dev")]
     shot_strafe: [bool; 3],
     /// True once the measured world has loaded and the clock was restarted.
     stats_live: bool,
@@ -810,6 +811,7 @@ impl Game {
             shot_sneak: false,
             #[cfg(feature = "dev")]
             shot_forward: false,
+            #[cfg(feature = "dev")]
             shot_strafe: [false; 3],
             stats_live: false,
             shell: false,
@@ -2836,6 +2838,7 @@ impl Game {
             Input::default()
         };
         // The shot harness steers a boat or a mount with the `W`, `S`, `A`, `D` of a step.
+        #[cfg(feature = "dev")]
         if self.local.vehicle_id().is_some()
             && (self.shot_forward || self.shot_strafe.contains(&true))
         {
@@ -3286,11 +3289,11 @@ impl Game {
                 .and_then(|session| parse_uuid(&session.uuid))
                 .unwrap_or_else(|| {
                     // The oracle's player wears the default skin of its offline uuid.
+                    #[cfg(feature = "dev")]
                     if self.shots.is_some() {
-                        crate::v774_shots::offline_uuid(&self.player.name)
-                    } else {
-                        DEV_PLAYER_UUID
+                        return crate::v774_shots::offline_uuid(&self.player.name);
                     }
+                    DEV_PLAYER_UUID
                 });
             let boat_yaw = self
                 .local
