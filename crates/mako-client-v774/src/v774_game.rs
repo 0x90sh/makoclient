@@ -3307,6 +3307,24 @@ impl Game {
             if self.creative.is_some() {
                 self.creative_click(MouseButton::Left, true);
                 self.creative_click(MouseButton::Left, false);
+            } else if self.server_screens.is_open() {
+                let (size, cursor) = self.gui_geometry();
+                let out = self.server_screens.press(
+                    MouseButton::Left,
+                    cursor,
+                    size,
+                    self.chat.lang(),
+                    Instant::now(),
+                );
+                self.screens_outcome(out);
+                self.server_screens.release();
+            } else if self.pause.is_open() {
+                let (size, cursor) = self.gui_geometry();
+                let action = self
+                    .pause
+                    .press(MouseButton::Left, cursor, size, &mut self.options);
+                self.pause_action(action, event_loop);
+                self.pause.release();
             }
             // The oracle's clicks never move its mouse, which stays in the middle.
             let (width, height) = crate::v774_shots::WINDOW;

@@ -84,7 +84,7 @@ pub struct Flow {
     entries: Vec<Entry>,
     reloading: bool,
     /// Play state: a required pack whose download failed gets no status and no disconnect
-    /// (recorded: `play_forced_bad_hash` in `traces/1.21.11-packs-play/packserver.json`; in
+    /// (recorded: `play_forced_bad_hash` in `traces/1.21.11-server-play/packserver.json`; in
     /// configuration state the client sends FAILED_DOWNLOAD and leaves).
     play: bool,
 }

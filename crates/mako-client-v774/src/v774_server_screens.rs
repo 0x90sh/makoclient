@@ -43,7 +43,6 @@ type Lang = HashMap<String, String>;
 const TEXT_SIZE: f32 = 8.0;
 const LINE: f32 = 9.0;
 const WHITE: u32 = 0xffffff;
-const GRAY: u32 = 0xaaaaaa;
 const GAP: f32 = 4.0;
 const BUTTON_H: f32 = 20.0;
 /// What a dialog may stack: a button that opens a dialog that opens a dialog...
@@ -510,8 +509,9 @@ impl ServerScreens {
 
     /// The Server Links screen is open: the world behind it is blurred like behind the pause menu.
     pub fn wants_blur(&self) -> bool {
-        matches!(&self.screen, Some(Screen::Dialog(stack))
-            if stack.last().is_some_and(|d| matches!(d.dialog.kind, Kind::ServerLinks { .. })))
+        self.prompt.is_some()
+            || matches!(&self.screen, Some(Screen::Dialog(stack))
+                if stack.last().is_some_and(|d| matches!(d.dialog.kind, Kind::ServerLinks { .. })))
     }
 
     /// Mouse wheel over the Server Links list (a notch is half a row).
@@ -1053,12 +1053,16 @@ impl ServerScreens {
 
     pub fn draw(&mut self, ui: &mut Ui, cursor: (f32, f32), lang: &Lang, now: Instant) {
         let size = ui.size();
+        let asking = self.prompt.is_some();
         match &mut self.screen {
             None => return,
             Some(Screen::Sign(sign)) => draw_sign(ui, sign, size, lang, now, cursor),
             Some(Screen::Book(book)) => book.draw(ui, cursor, lang, now),
             Some(Screen::Dialog(stack)) => {
-                if let Some(top) = stack.last_mut() {
+                // The real confirm screen replaces the links list instead of covering it.
+                if let Some(top) = stack.last_mut()
+                    && !(asking && matches!(top.dialog.kind, Kind::ServerLinks { .. }))
+                {
                     draw_dialog(ui, top, size, cursor, now);
                 }
             }
@@ -1577,8 +1581,11 @@ fn draw_prompt(
     cursor: (f32, f32),
     lang: &Lang,
 ) {
-    ui.rect(0.0, 0.0, w, h, rgba(0x000000, 0.7), 0.0);
-    let top = h / 2.0 - 40.0;
+    // The real ConfirmLinkScreen (oracle run 50455189593, scenario `links_play`, 427 x 240 GUI):
+    // the menu shade over the blurred world, three centred lines 17 apart from y 75 (the url
+    // white, the warning pink 0xffcccc), and three 100 wide buttons 4 apart at y 144.
+    crate::v774_pause::Pause::draw_shade(ui);
+    let top = 75.0;
     let lines = [
         (
             translate(
@@ -1589,22 +1596,22 @@ fn draw_prompt(
             top,
             WHITE,
         ),
-        (prompt.url.as_str(), top + 14.0, GRAY),
+        (prompt.url.as_str(), top + 17.0, WHITE),
         (
             translate(
                 lang,
                 "chat.link.warning",
-                "Never open links from people you don't trust!",
+                "Never open links from people that you don't trust!",
             ),
-            top + 28.0,
-            0xff5555,
+            top + 34.0,
+            0xffcccc,
         ),
     ];
     for (text, y, color) in lines {
         let tw = ui.text_width(text, TEXT_SIZE, Weight::Regular);
         ui.set_clip(Some((8.0, y, w - 16.0, LINE)));
         ui.text(
-            ((w - tw) / 2.0).max(8.0),
+            ((w - tw) / 2.0).max(8.0).floor(),
             y,
             text,
             TEXT_SIZE,
@@ -1613,6 +1620,7 @@ fn draw_prompt(
         );
         ui.set_clip(None);
     }
+    let _ = h;
     let labels = [
         translate(lang, "gui.yes", "Yes"),
         translate(lang, "chat.copy", "Copy to Clipboard"),
@@ -1620,7 +1628,12 @@ fn draw_prompt(
     ];
     let left = (w - (3.0 * 100.0 + 2.0 * GAP)) / 2.0;
     for (i, label) in labels.into_iter().enumerate() {
-        let rect = Rect::new(left + i as f32 * (100.0 + GAP), top + 48.0, 100.0, BUTTON_H);
+        let rect = Rect::new(
+            left.floor() + i as f32 * (100.0 + GAP),
+            144.0,
+            100.0,
+            BUTTON_H,
+        );
         prompt.buttons[i] = rect;
         draw_button(ui, rect, label, true, rect.contains(cursor), WHITE);
     }
