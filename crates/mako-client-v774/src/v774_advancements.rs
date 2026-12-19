@@ -49,7 +49,7 @@ const GRID_Y: f32 = 27.0;
 const AREA: (f32, f32, f32, f32) = (9.0, 18.0, 234.0, 113.0);
 /// Added to where the tree's origin sits in the area to get the background tile's corner
 /// (fitted: the tile pattern of the real frame repeats at (13, 10) when the origin is (64, 43)).
-const TILE_PHASE: (f32, f32) = (14.0, 13.0);
+const TILE_PHASE: (f32, f32) = (13.0, 16.0);
 /// The jar's tile is drawn at its own colour; hovering a node darkens the whole tree (tiles, lines, frames,
 /// icons) by up to 0.302 of black, measured on real frames (rest 125.5, fully hovered 87.8 on a tile).
 const TILE_LIGHT: u32 = 0xffffff;
