@@ -1767,6 +1767,7 @@ impl Game {
             };
             match net.rx.try_recv() {
                 Ok(NetMessage::Event(event)) => {
+                    self.debug.frames.count_rx();
                     // The shot harness builds the oracle's world on the client only; our hosted
                     // server has air there and would take the dug block away at the first click.
                     #[cfg(feature = "dev")]
@@ -4409,8 +4410,21 @@ impl Game {
         (outline, crack)
     }
 
+    /// The oracle screenshot harness drives this game (dev builds only).
+    fn in_harness(&self) -> bool {
+        #[cfg(feature = "dev")]
+        return self.shots.is_some();
+        #[cfg(not(feature = "dev"))]
+        false
+    }
+
     fn debug_snapshot(&self, target: Option<[i32; 3]>) -> v774_debug::Snapshot {
-        let position = self.local.position();
+        #[allow(unused_mut)]
+        let mut position = self.local.position();
+        #[cfg(feature = "dev")]
+        if let Some(shots) = &self.shots {
+            position[1] += shots.debug_y_offset();
+        }
         let target = target.and_then(|[tx, ty, tz]| {
             let state = self.world.block(tx, ty, tz)?;
             Some(v774_debug::Target {
@@ -4431,6 +4445,12 @@ impl Game {
             biome_blend: self.biome_blend,
             memory: self.debug.frames.memory(),
             cpu: self.cpu_line.clone(),
+            server: (self.hosted.is_some() || self.in_harness()).then(|| {
+                (
+                    mako_integrated_server::v774::tick_millis(),
+                    self.debug.frames.packets(),
+                )
+            }),
             gui_scale: self.gfx.as_ref().map_or(2.0, |gfx| {
                 let (w, h) = gfx.renderer.size();
                 crate::hud::scale_for(w, h, self.options.gui_scale)
@@ -4717,6 +4737,7 @@ impl Game {
     }
 
     fn send<P: Packet>(&self, packet: &P, what: &str) {
+        self.debug.frames.count_tx();
         if let Some(net) = &self.net
             && let Err(error) = net.sender.send(packet)
         {

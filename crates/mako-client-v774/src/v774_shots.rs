@@ -1102,6 +1102,12 @@ impl Shots {
         names.into_iter().map(|(_, n)| n.clone()).collect()
     }
 
+    /// What the debug screen adds to the player's height to show the oracle's coordinates (the
+    /// harness world sits `Y_SHIFT` blocks below the oracle's).
+    pub fn debug_y_offset(&self) -> f64 {
+        -f64::from(Y_SHIFT)
+    }
+
     fn pinned_time(&self) -> Option<PlayEvent> {
         self.time_pin.map(|time_of_day| {
             PlayEvent::Time(play_cb::UpdateTime {
