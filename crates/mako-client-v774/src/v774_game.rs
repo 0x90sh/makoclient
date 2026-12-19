@@ -87,6 +87,10 @@ use crate::v774_worlds::{WorldAction, WorldScreen};
 const TRIDENT_RETURN_SOUND: &str = "item.trident.return";
 const TRIDENT_RETURN_VOLUME: f32 = 10.0;
 
+/// The id of the offline player `Player919` the oracle client plays as: the player a build
+/// without a session is drawn as, so its default skin is the real one's.
+const DEV_PLAYER_UUID: u128 = 0xfd31ce153baa35238ee4307bb606ee39;
+
 mod banners;
 mod dirty;
 mod entities;
@@ -2629,7 +2633,7 @@ impl Game {
                     .session
                     .as_ref()
                     .and_then(|session| parse_uuid(&session.uuid))
-                    .unwrap_or(0);
+                    .unwrap_or(DEV_PLAYER_UUID);
                 let [x, y, z] = self.local.eye().to_array().map(|v| v.floor() as i32);
                 let brightness = self.world.sky_light(x, y, z).map_or(1.0, |sky| {
                     f32::from(sky.max(self.world.block_light(x, y, z).unwrap_or(0))) / 15.0
@@ -2741,7 +2745,7 @@ impl Game {
                 .session
                 .as_ref()
                 .and_then(|session| parse_uuid(&session.uuid))
-                .unwrap_or(0);
+                .unwrap_or(DEV_PLAYER_UUID);
             self.entities.set_own(
                 third_person
                     .then(|| Self::own_view(&self.local, &self.world, own_uuid, &self.empty_slot)),

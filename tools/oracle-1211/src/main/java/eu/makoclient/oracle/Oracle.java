@@ -1372,6 +1372,23 @@ public final class Oracle {
 					colors[y * 128 + x] = (byte) (((y / 8) * 16 + x / 8) % 248);
 				}
 			}
+			if (!spec.decorations.isEmpty()) {
+				Class<?> typesClass = Class.forName("net.minecraft.world.level.saveddata.maps.MapDecorationTypes");
+				Method add = null;
+				for (Method m : dataClass.getMethods()) {
+					if (m.getName().equals("addDecoration") && m.getParameterCount() == 7) {
+						add = m;
+					}
+				}
+				if (add == null) {
+					throw new NoSuchMethodException("MapItemSavedData.addDecoration");
+				}
+				int n = 0;
+				for (Scenario.DecorationSpec deco : spec.decorations) {
+					Object holder = typesClass.getField(deco.type.toUpperCase(java.util.Locale.ROOT)).get(null);
+					add.invoke(data, holder, world, "oracle_marker_" + (n++), deco.x, deco.z, deco.rotation, null);
+				}
+			}
 			Class<?> idClass = Class.forName("net.minecraft.world.level.saveddata.maps.MapId");
 			Object id = idClass.getConstructor(int.class).newInstance(spec.id);
 			Method set = null;
@@ -3018,6 +3035,7 @@ public final class Oracle {
 						: new CraftingMenu(id, inventory, net.minecraft.world.inventory.ContainerLevelAccess.create(
 								player.level(), new BlockPos(window.pos[0], window.pos[1], window.pos[2])));
 				case "loom" -> new LoomMenu(id, inventory);
+				case "cartography" -> new net.minecraft.world.inventory.CartographyTableMenu(id, inventory);
 				case "lectern" -> new LecternMenu(id);
 				default -> throw new IllegalStateException("unknown window kind " + window.kind);
 			};
