@@ -33,6 +33,7 @@ use mako_protocol::v774::metadata::{EntityDataEntry, EntityDataValue, clientboun
 use mako_protocol::v774::nbt::Nbt;
 use mako_protocol::v774::play::BlockPos;
 use mako_protocol::v774::play::clientbound as play_cb;
+use mako_protocol::v774::recipe_book::clientbound as recipe_cb;
 use mako_protocol::v774::slot::clientbound as slot_cb;
 use mako_protocol::v774::slot::clientbound::{ItemCost, MerchantOffers, TradeOffer};
 use mako_protocol::v774::slot::{
@@ -99,6 +100,9 @@ pub struct Frame {
     pub open_inventory: bool,
     /// Left clicks at these GUI positions (the oracle's raw `ui.x`/`ui.y`, made absolute).
     pub clicks: Vec<(f32, f32)>,
+    /// Left clicks on the inventory or crafting screen at positions relative to its panel's
+    /// top left corner (the oracle's `ui.x` and `ui.y` there), for scenarios with `harness_recipes`.
+    pub panel_clicks: Vec<(f32, f32)>,
     /// Keys and typed text for the open server screen (the oracle's `ui.key` and `ui.text`).
     pub keys: Vec<(winit::keyboard::KeyCode, Option<String>)>,
     /// Where the mouse is (GUI pixels) for the frame: the oracle's mouse sits where the screen
@@ -154,6 +158,9 @@ struct Timed {
     screen: Option<Screen>,
     menu: Option<String>,
     click: Option<(f32, f32)>,
+    /// `ui.mouse` `move`: the mouse goes to this spot of the open 176x166 panel (the oracle moves the
+    /// real pointer there so the frame shows the hover and tooltip).
+    hover: Option<(f32, f32)>,
     /// `ui.key` (a GLFW key code) or `ui.text`.
     key: Option<(winit::keyboard::KeyCode, Option<String>)>,
     commands: Vec<String>,
@@ -232,6 +239,11 @@ pub struct Shots {
     hardcore: bool,
     /// `harness_cursor`: where the oracle's mouse is (GUI pixels).
     cursor: Option<(f32, f32)>,
+    /// `harness_recipes`: the oracle's `recipe give` unlocks the jar's recipes and its clicks are
+    /// relative to the crafting screen's panel.
+    recipes: bool,
+    /// The jar's crafting recipes, read the first time `recipe give` runs.
+    recipe_book: Option<mako_integrated_server::v774::RecipeBook>,
     /// `options.txt` lines for the scenario's `options` and `language` (the oracle sets them
     /// through its options object).
     options_text: String,
@@ -452,6 +464,7 @@ impl Shots {
                 .flatten()
                 .filter_map(|c| c.as_str().map(str::to_string))
                 .collect();
+            commands.extend(event["command"].as_str().map(str::to_string));
             // `server_swing` makes the tagged entities swing: an internal `swing <tag> <hand>`.
             if let Some(swing) = event["server_swing"].as_object() {
                 commands.push(format!(
@@ -509,6 +522,7 @@ impl Shots {
                     "enchanting" => 13,
                     "hopper" => 16,
                     "smithing" => 21,
+                    "crafting" => 12,
                     "lectern" => 17,
                     _ => window.get("rows").and_then(Value::as_i64).unwrap_or(3) as i32 - 1,
                 };
@@ -576,6 +590,10 @@ impl Shots {
                 .then(|| Some((event["ui"]["x"].as_f64()?, event["ui"]["y"].as_f64()?)))
                 .flatten()
                 .map(|(x, y)| (x as f32, y as f32));
+            let hover = (event["ui"]["mouse"].as_str() == Some("move"))
+                .then(|| Some((event["ui"]["x"].as_f64()?, event["ui"]["y"].as_f64()?)))
+                .flatten()
+                .map(|(x, y)| (x as f32, y as f32));
             let key = if let Some(text) = event["ui"]["text"].as_str() {
                 Some((winit::keyboard::KeyCode::KeyA, Some(text.to_string())))
             } else {
@@ -620,6 +638,7 @@ impl Shots {
                 || screen.is_some()
                 || menu.is_some()
                 || click.is_some()
+                || hover.is_some()
                 || key.is_some()
             {
                 events.push(Timed {
@@ -627,6 +646,7 @@ impl Shots {
                     screen,
                     menu,
                     click,
+                    hover,
                     key,
                     commands,
                     blocks,
@@ -711,6 +731,8 @@ impl Shots {
             inventory: items("inventory"),
             creative: json["creative"].as_bool().unwrap_or(false),
             hardcore: json["harness_hardcore"].as_bool().unwrap_or(false),
+            recipes: json["harness_recipes"].as_bool().unwrap_or(false),
+            recipe_book: None,
             cursor: json["harness_cursor"]
                 .as_array()
                 .and_then(|c| Some((c.first()?.as_f64()? as f32, c.get(1)?.as_f64()? as f32))),
@@ -914,7 +936,17 @@ impl Shots {
             if let Some(click) = self.events[self.next_event - 1].click {
                 // The oracle's x and y are relative to the panel's corner; only the creative
                 // panel (195x136 in the 427x240 GUI) is clicked this way.
-                frame.clicks.push((click.0 + 116.0, click.1 + 52.0));
+                if self.recipes {
+                    frame.panel_clicks.push(click);
+                } else {
+                    frame.clicks.push((click.0 + 116.0, click.1 + 52.0));
+                }
+            }
+            if let Some((x, y)) = self.events[self.next_event - 1].hover {
+                // The 176x166 panel is centred in the 427x240 GUI with integer halves.
+                let at = (125.0 + x, 37.0 + y);
+                self.cursor = Some(at);
+                frame.cursor = Some(at);
             }
             if let Some(key) = self.events[self.next_event - 1].key.take() {
                 frame.keys.push(key);
@@ -1755,6 +1787,7 @@ impl Shots {
             6 => 9,
             8 | 10 | 14 | 19 | 22 => 3,
             11 | 16 => 5,
+            12 => 10,
             13 => 2,
             21 => 4,
             _ => 1,
@@ -1892,6 +1925,18 @@ impl Shots {
         let word = |i: usize| words.get(i).copied().unwrap_or("");
         let mut out = Vec::new();
         match (word(0), word(1)) {
+            // The oracle unlocks every recipe: the jar's crafting recipes, all new.
+            ("recipe", "give") if self.recipes => {
+                let book = self
+                    .recipe_book
+                    .get_or_insert_with(|| crate::v774_host::read_recipes(items));
+                out.push(PlayEvent::RecipeBookAdd(Box::new(
+                    recipe_cb::RecipeBookAdd {
+                        entries: book.entries(0),
+                        replace: true,
+                    },
+                )));
+            }
             ("effect", "give") => {
                 let seconds: i32 = words.get(4).and_then(|s| s.parse().ok()).unwrap_or(30);
                 let amplifier: i32 = words.get(5).and_then(|s| s.parse().ok()).unwrap_or(0);

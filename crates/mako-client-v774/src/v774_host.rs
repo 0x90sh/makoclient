@@ -30,7 +30,7 @@ fn read_registries() -> Option<(BlockRegistry, Option<ItemRegistry>)> {
 }
 
 /// The crafting recipes of the player's own 1.21.11 jar. Without the jar there is no crafting.
-fn read_recipes(items: &ItemRegistry) -> RecipeBook {
+pub(crate) fn read_recipes(items: &ItemRegistry) -> RecipeBook {
     let Some(mut jar) = MinecraftDir::locate()
         .ok()
         .and_then(|dir| dir.version(VERSION_ID).ok())

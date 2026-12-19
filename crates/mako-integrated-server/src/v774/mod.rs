@@ -9,6 +9,7 @@ mod registries;
 mod save;
 mod server;
 mod session;
+mod special;
 mod tcp;
 mod terrain;
 mod vitals;

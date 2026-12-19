@@ -25,6 +25,10 @@ import net.minecraft.network.protocol.game.ClientboundOpenScreenPacket;
 import net.minecraft.network.protocol.game.ClientboundSetCursorItemPacket;
 import net.minecraft.network.protocol.game.ClientboundSetEntityMotionPacket;
 import net.minecraft.network.protocol.game.ClientboundSetPlayerInventoryPacket;
+import net.minecraft.network.protocol.game.ClientboundPlaceGhostRecipePacket;
+import net.minecraft.network.protocol.game.ClientboundRecipeBookAddPacket;
+import net.minecraft.network.protocol.game.ClientboundRecipeBookRemovePacket;
+import net.minecraft.network.protocol.game.ClientboundRecipeBookSettingsPacket;
 import net.minecraft.network.protocol.game.ClientboundUpdateRecipesPacket;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
@@ -92,6 +96,26 @@ public abstract class ClientPacketListenerMixin {
 	@Inject(method = "handleMerchantOffers", at = @At("HEAD"))
 	private void makoOracleMerchant(ClientboundMerchantOffersPacket packet, CallbackInfo ci) {
 		Oracle.get().received("merchant_offers", packet);
+	}
+
+	@Inject(method = "handleRecipeBookAdd", at = @At("HEAD"), require = 0)
+	private void makoOracleRecipeAdd(ClientboundRecipeBookAddPacket packet, CallbackInfo ci) {
+		Oracle.get().received("recipe_book_add", packet);
+	}
+
+	@Inject(method = "handleRecipeBookRemove", at = @At("HEAD"), require = 0)
+	private void makoOracleRecipeRemove(ClientboundRecipeBookRemovePacket packet, CallbackInfo ci) {
+		Oracle.get().received("recipe_book_remove", packet);
+	}
+
+	@Inject(method = "handleRecipeBookSettings", at = @At("HEAD"), require = 0)
+	private void makoOracleRecipeSettings(ClientboundRecipeBookSettingsPacket packet, CallbackInfo ci) {
+		Oracle.get().received("recipe_book_settings", packet);
+	}
+
+	@Inject(method = "handlePlaceRecipe", at = @At("HEAD"), require = 0)
+	private void makoOracleGhostRecipe(ClientboundPlaceGhostRecipePacket packet, CallbackInfo ci) {
+		Oracle.get().received("place_ghost_recipe", packet);
 	}
 
 	@Inject(method = "handleUpdateRecipes", at = @At("HEAD"))

@@ -64,12 +64,23 @@ REGIONS = {
     "inventory panel": (250, 74, 352, 332),
     "chest panel": (250, 72, 352, 336),
     "furnace panel": (250, 74, 352, 332),
+    # Enchanting table: the open book, the three offer rows with their galactic names and level numbers,
+    # and a book-sized box of the world beside the panel as the baseline.
+    "enchant book": (276, 104, 80, 62),
+    "enchant offers": (368, 100, 220, 118),
+    "enchant baseline": (100, 150, 80, 62),
+    "enchant tooltip": (470, 80, 240, 170),
+    "enchant tooltip baseline": (20, 80, 240, 170),
     "creative panel": (232, 48, 390, 384),
     "trading panel": (150, 74, 552, 332),
     "large chest panel": (250, 18, 352, 444),
     "hopper panel": (250, 106, 352, 266),
     "lectern book": (180, 0, 494, 480),
     "toast": (534, 0, 320, 64),
+    # Recipe book beside the crafting screens (scenarios b01 and b02 of 1.21.11-crafting): the book's
+    # panel with its tabs, and its 5x4 grid with the page line.
+    "book panel": (46, 74, 348, 332),
+    "book list": (126, 132, 258, 210),
     # Sign, book and advancements screens (the baselines are text-free boxes of the same size in the same frame)
     "sign board": (332, 128, 190, 212),
     "sign baseline": (600, 128, 190, 212),
@@ -274,8 +285,18 @@ FOCUS.update({
     "screen_smoker-smoker": ["furnace panel"],
     "screen_brewing-brewing": ["furnace panel"],
     "screen_brewing_idle-idle": ["furnace panel"],
-    "screen_enchanting-enchant": ["furnace panel"],
-    "screen_enchanting_poor-poor": ["furnace panel"],
+    "screen_enchanting-enchant": ["furnace panel", "enchant book", "enchant offers", "enchant baseline"],
+    "screen_enchanting_poor-poor": ["furnace panel", "enchant book", "enchant offers", "enchant baseline"],
+    "e01_book_anim-a03": ["enchant book", "enchant baseline"],
+    "e01_book_anim-a07": ["enchant book", "enchant baseline"],
+    "e01_book_anim-a11": ["enchant book", "enchant baseline"],
+    "e02_seed_0-shot": ["enchant offers", "enchant baseline"],
+    "e03_seed_1-shot": ["enchant offers", "enchant baseline"],
+    "e04_seed_77777-shot": ["enchant offers", "enchant baseline"],
+    "t01_tip_ok-shot": ["enchant tooltip", "enchant offers", "enchant tooltip baseline"],
+    "t02_tip_xp-shot": ["enchant tooltip", "enchant offers", "enchant tooltip baseline"],
+    "t03_tip_lapis-shot": ["enchant tooltip", "enchant offers", "enchant tooltip baseline"],
+    "t04_tip_noclue-shot": ["enchant tooltip", "enchant offers", "enchant tooltip baseline"],
     "screen_anvil-anvil": ["furnace panel"],
     "screen_anvil_poor-poor": ["furnace panel"],
     "screen_smithing-smithing": ["furnace panel"],
@@ -308,6 +329,9 @@ for _n in ("pause", "options", "chat", "language", "controls", "keybinds"):
         FOCUS[f"{_p}-{_n}"] = ["menu frame", "menu title", "menu title baseline", "menu list", "menu footer"]
 FOCUS["screen_pause-pause"] = ["menu frame", "pause title", "pause title baseline", "pause buttons"]
 FOCUS["screen_pause_czech-pause"] = ["menu frame", "pause title", "pause title baseline", "pause buttons"]
+for _shot in ("open", "ghost", "tab_equipment", "craftable", "placed", "page2"):
+    FOCUS[f"b01_book_inventory-{_shot}"] = ["book panel", "book list"]
+    FOCUS[f"b02_book_table-{_shot}"] = ["book panel", "book list"]
 FOCUS["server_links-pause"] = ["pause buttons"]
 FOCUS["server_links-screen"] = ["links header", "links list", "links back"]
 FOCUS["server_links-confirm"] = ["dialog"]

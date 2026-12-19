@@ -4239,4 +4239,6 @@ mod tests {
         assert!(dropped.contains(&5) && dropped.contains(&7), "{dropped:?}");
         assert!(config.chests.lock().unwrap().is_empty());
     }
+
+    mod oracle_crafting;
 }

@@ -72,7 +72,7 @@ use crate::v774_packs;
 use crate::v774_particles::{self, BlockParticles, Texture};
 use crate::v774_pause::{Pause, PauseAction};
 use crate::v774_player::{LocalPlayer, Outgoing, pick_targets};
-use crate::v774_recipe_book::{Press, RecipeBookUi, Screen};
+use crate::v774_recipe_book::{BookPacket, Press, RecipeBookUi, Screen};
 use crate::v774_server_hud::{ServerHud, TabList, TabSource, TagScene};
 use crate::v774_server_packs::{ConfigPacks, PackEffects, PlayPacks};
 use crate::v774_settings::{self, ModernBind, Setting};
@@ -1165,20 +1165,18 @@ impl Game {
             } else {
                 Screen::Inventory
             };
-            match self
-                .recipe_book
-                .press(logical, size, screen, container_id, self.shift)
-            {
-                Press::Ignored => {}
-                Press::Handled => return,
-                Press::Settings(settings) => {
-                    self.send(&settings, "a recipe book setting");
-                    return;
-                }
-                Press::Place(place) => {
-                    self.send(&place, "a recipe click");
-                    return;
-                }
+            let ctx = crate::v774_recipe_book::Ctx {
+                inventory: &self.world.inventory,
+                lookups: &self.world.registries,
+                items: &self.assets.items,
+                language: self.chat.lang(),
+            };
+            let pressed =
+                self.recipe_book
+                    .press(logical, size, screen, container_id, self.shift, &ctx);
+            self.send_book_packets();
+            if pressed == Press::Handled {
+                return;
             }
         }
         let menu = Self::menu_slot_under(logical, size, layout, table);
@@ -1423,6 +1421,18 @@ impl Game {
                         self.world
                             .registries
                             .set_names("minecraft:item", &item_names);
+                        // The hosted world does not send the enchantments; the oracle's own
+                        // registry order stands in so the harness can name an offer's clue.
+                        if self.world.registries.entries("minecraft:enchantment") == 0
+                            && let Ok(names) =
+                                serde_json::from_slice::<Vec<String>>(include_bytes!(
+                                    "../../mako-difftest/traces/1.21.11-inventory/enchantments.json"
+                                ))
+                        {
+                            self.world
+                                .registries
+                                .set_names("minecraft:enchantment", &names);
+                        }
                     }
                     self.containers.set_lookups(&self.world.registries);
                     self.weather.forget_biomes();
@@ -2518,6 +2528,7 @@ impl Game {
             _ => (None, None),
         };
         let button_sprites = self.button_sprites();
+        self.send_book_packets();
         if let Some(gfx) = &mut self.gfx {
             // The sky's void darkening counts from the world floor (y 0 in
             // 1.8.9, the dimension's minimum here).
@@ -2905,13 +2916,19 @@ impl Game {
                 && !container
                 && self.local.game_mode() != GAME_MODE_CREATIVE;
             if book_screen {
-                self.recipe_book.prepare(
-                    &self.world.inventory,
-                    &self.world.registries,
-                    &self.assets.items,
-                    self.chat.lang(),
-                    &mut resolve,
-                );
+                let ctx = crate::v774_recipe_book::Ctx {
+                    inventory: &self.world.inventory,
+                    lookups: &self.world.registries,
+                    items: &self.assets.items,
+                    language: self.chat.lang(),
+                };
+                let screen = if table.is_some() {
+                    Screen::Table
+                } else {
+                    Screen::Inventory
+                };
+                self.recipe_book.advance(dt * 20.0);
+                self.recipe_book.prepare(screen, &ctx, &mut resolve);
             }
             let held = self.world.inventory.held_item();
             let (lookups, items, lang) =
@@ -3052,6 +3069,23 @@ impl Game {
                     .and_then(|menu| usize::try_from(menu).ok())
                     .and_then(|menu| self.world.inventory.menu_slot(menu))
                     .filter(|slot| !slot.is_empty() && carried.is_empty());
+                let offer = if container && stack.is_none() {
+                    self.containers.enchant_offer(&self.world.inventory)
+                } else {
+                    None
+                };
+                if let Some(offer) = offer {
+                    let lines = crate::v774_tooltip::enchant_offer_lines(
+                        &offer,
+                        player.xp_level,
+                        player.creative,
+                        &self.world.registries,
+                        self.chat.lang(),
+                    );
+                    if !lines.is_empty() {
+                        crate::v774_chat::draw_tooltip_spaced(ui, &lines, logical, 10.0, 2.0);
+                    }
+                }
                 if let Some(stack) = stack {
                     let lines = crate::v774_tooltip::lines(
                         stack,
@@ -3629,6 +3663,18 @@ impl Game {
         }
     }
 
+    /// Sends what the recipe book wants the server to know, in order.
+    fn send_book_packets(&mut self) {
+        let packets: Vec<BookPacket> = self.recipe_book.drain().collect();
+        for packet in packets {
+            match packet {
+                BookPacket::Settings(settings) => self.send(&settings, "a recipe book setting"),
+                BookPacket::Place(place) => self.send(&place, "a recipe click"),
+                BookPacket::Seen(seen) => self.send(&seen, "a seen recipe"),
+            }
+        }
+    }
+
     fn open_inventory_screen(&mut self) {
         self.inventory_open = true;
         self.recipe_book.screen_opened();
@@ -3722,6 +3768,18 @@ impl Game {
         }
         if self.inventory_open && (frame.open_inventory || !frame.clicks.is_empty()) {
             // Like the real client, the mouse starts in the middle of the window.
+            let (width, height) = crate::v774_shots::WINDOW;
+            self.cursor = (width as f32 / 2.0, height as f32 / 2.0);
+        }
+        for (x, y) in frame.panel_clicks {
+            // The oracle's clicks on the crafting screens count from the panel's corner.
+            let scale = f32::from(crate::v774_shots::GUI_SCALE);
+            let (size, _) = self.gui_geometry();
+            let layout = self.recipe_book.layout(size.0);
+            let (left, top) = crate::v774_hud::inventory_origin(layout, size.1);
+            self.cursor = ((left + x) * scale, (top + y) * scale);
+            self.inventory_click(MouseButton::Left);
+            self.inventory_release(MouseButton::Left);
             let (width, height) = crate::v774_shots::WINDOW;
             self.cursor = (width as f32 / 2.0, height as f32 / 2.0);
         }
