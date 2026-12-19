@@ -41,11 +41,14 @@ const POT_CELLS: [usize; 4] = [1, 3, 5, 7];
 /// Percent of an item's durability added by repairing (Wiki: Crafting, repairing).
 const REPAIR_BONUS_PERCENT: i32 = 5;
 
+/// Item ids and the (id, value) pairs a recipe looks up.
+type Pairs = Vec<(i32, i32)>;
+
 /// Which special recipes the data pack holds, and the ids they need.
 #[derive(Debug, Clone, Default)]
 pub struct Specials {
-    repair: Option<Vec<(i32, i32)>>,
-    dye: Option<(Arc<[i32]>, Vec<(i32, i32)>)>,
+    repair: Option<Pairs>,
+    dye: Option<(Arc<[i32]>, Pairs)>,
     rocket: Option<[i32; 4]>,
     pot: Option<(Arc<[i32]>, i32)>,
 }
@@ -73,7 +76,7 @@ impl Specials {
         let id = |name: &str| items.index(name).map(i32::from);
         let mut specials = Self::default();
         if has(REPAIR) {
-            let damageable: Vec<(i32, i32)> = (0..items.item_count())
+            let damageable: Pairs = (0..items.item_count())
                 .filter_map(|index| {
                     let entry = items.item(u16::try_from(index).ok()?)?;
                     (entry.is_damageable && entry.max_damage > 0)
