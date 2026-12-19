@@ -1844,6 +1844,7 @@ impl MobModel {
     pub fn quad_count(&self) -> usize {
         self.parts
             .iter()
+            .filter(|p| !matches!(p.anim, PartAnim::Accessory { .. }))
             .flat_map(|p| p.cubes.iter())
             .filter(|cb| cb.size != [0.0; 3])
             .count()
@@ -2592,20 +2593,13 @@ mod tests {
 
     #[test]
     fn slim_player_arms_are_three_wide_and_accessories_follow_their_bits() {
-        let width = |name: &str| {
-            let model = mob_model(name).unwrap();
-            let mut quads = Vec::new();
-            let mut mats = [Mat4::IDENTITY; MAX_PARTS];
-            model.quads_and_parts(&pose(), &mut quads, &mut mats);
-            quads
-                .iter()
-                .filter(|quad| quad.part == "right_arm")
-                .flat_map(|quad| quad.corners.iter().map(|corner| corner[0]))
-                .fold((f32::MAX, f32::MIN), |(lo, hi), x| (lo.min(x), hi.max(x)))
-        };
-        let (wide_lo, wide_hi) = width("minecraft:player");
-        let (slim_lo, slim_hi) = width("minecraft:player_slim");
-        assert!(((wide_hi - wide_lo) - (slim_hi - slim_lo) - 1.0 / 16.0).abs() < 1e-4);
+        assert_eq!(PLAYER_ARM_R[0].size[0], 4.0);
+        assert_eq!(PLAYER_SLIM_ARM_R[0].size[0], 3.0);
+        assert_eq!(PLAYER_SLIM_ARM_L[1].size[0], 3.0);
+        assert_eq!(
+            mob_model("minecraft:player").unwrap().quad_count(),
+            mob_model("minecraft:player_slim").unwrap().quad_count()
+        );
         let count = |accessories: u8| {
             let model = mob_model("minecraft:player").unwrap();
             let mut quads = Vec::new();

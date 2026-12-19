@@ -723,7 +723,7 @@ fn cape_cell(cape: &Image) -> Image {
     cell.rgba[..used].copy_from_slice(&cape.rgba[..used]);
     // A cape is drawn solid: clear texels show black (measured on a mannequin cape from the elytra
     // sheet in the real client).
-    for texel in cell.rgba[..used].chunks_exact_mut(4) {
+    for texel in cell.rgba[..used].as_chunks_mut::<4>().0 {
         texel[3] = 255;
     }
     cell
