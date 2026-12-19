@@ -68,7 +68,7 @@ def main():
                 n = f"NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[{rot}f,0f]" + ("," + nbt if nbt else "")
                 events.append({"tick": tick, "commands": [
                     "tp @e[type=!minecraft:player] 0 -60 0",
-                    f"summon minecraft:{typ} 0.5 {y} {z} {{{n + (',NoGravity:1b' if group in WATER else '')}}}"]})
+                    f"summon minecraft:{typ} 0.5 {y} {z} {{{n + (',NoGravity:1b' if group in WATER or typ == 'bat' else '')}}}"]})
                 if typ in BRAIN:
                     # Brain mobs ignore the Rotation tag at spawn; turn them with a teleport after it.
                     events.append({"tick": tick + 3, "commands": [
