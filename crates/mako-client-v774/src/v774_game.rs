@@ -91,7 +91,7 @@ mod entities;
 mod skulls;
 use dirty::DirtyQueue;
 use entities::EntitiesV774Client;
-pub use entities::default_skin_model;
+pub use entities::{default_skin_index, default_skin_model, default_skin_path};
 
 pub const VERSION_ID: &str = "1.21.11";
 // Player Action statuses (minecraft-data pc/1.21.11).
@@ -142,6 +142,8 @@ pub struct Assets {
     containers: ContainerTextures,
     language: std::collections::HashMap<String, String>,
     entity_textures: Vec<(u16, [u32; 2], Vec<u8>)>,
+    /// The eighteen default skins (index, 64x64 image) for the tab list's faces.
+    default_faces: Vec<(usize, mako_assets::Image)>,
     particle_sheet: mako_assets::Image,
     weather_textures: Option<(mako_assets::Image, mako_assets::Image)>,
     underwater: Option<mako_assets::Image>,
@@ -573,6 +575,19 @@ pub fn load_assets_with(
             log::warn!("missing entity texture {path}");
         }
     }
+    let default_faces: Vec<(usize, mako_assets::Image)> = (0..18)
+        .filter_map(|index| {
+            let image = jar.entity_texture(&entities::default_skin_path(index), 64, 64)?;
+            Some((
+                index,
+                mako_assets::Image {
+                    width: 64,
+                    height: 64,
+                    rgba: image.rgba,
+                },
+            ))
+        })
+        .collect();
     for (slot, path) in entities::projectile_textures() {
         let [w, h] = mako_render::v774::PROJECTILE_TEX_SIZE;
         if let Some(image) = jar.entity_texture(path, w, h) {
@@ -643,6 +658,7 @@ pub fn load_assets_with(
         containers,
         language,
         entity_textures,
+        default_faces,
         particle_sheet,
         weather_textures,
         underwater,
@@ -1012,6 +1028,9 @@ impl Game {
             default_skin(entities::alex_slot()),
         ) {
             self.server_hud.heads.set_defaults(&steve, &alex);
+        }
+        for (index, skin) in &self.assets.default_faces {
+            self.server_hud.heads.set_default_skin(*index, skin);
         }
         if let Some(fire) = &mut self.assets.fire {
             fire.reset();

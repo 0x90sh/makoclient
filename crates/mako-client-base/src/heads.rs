@@ -11,6 +11,8 @@ const FACES_PER_ROW: u32 = 32;
 const STEVE_CELL: u32 = 0;
 const ALEX_CELL: u32 = 1;
 const FIRST_SLOT_CELL: u32 = 2;
+/// The first cell of the eighteen default skins' faces and hat layers (two cells each).
+const DEFAULT_SKINS_CELL: u32 = 288;
 pub const FACE_BYTES: usize = (HEAD_SIZE * HEAD_SIZE * 4) as usize;
 
 const fn cell_origin(cell: u32) -> (u32, u32) {
@@ -84,6 +86,11 @@ pub const fn default_origin(model: SkinModel) -> (u32, u32) {
         SkinModel::Classic => STEVE_CELL,
         SkinModel::Slim => ALEX_CELL,
     })
+}
+
+/// Where the face (`hat` false) or hat layer of default skin `index` (0 to 17) sits in the atlas.
+pub const fn default_skin_origin(index: usize, hat: bool) -> (u32, u32) {
+    cell_origin(DEFAULT_SKINS_CELL + index as u32 * 2 + hat as u32)
 }
 
 pub fn paste(gui: &mut [u8], steve: &Image, alex: &Image) -> bool {

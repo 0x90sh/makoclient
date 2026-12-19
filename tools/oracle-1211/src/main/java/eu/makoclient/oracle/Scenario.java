@@ -68,6 +68,13 @@ final class Scenario {
 	 */
 	@SerializedName("entity_state")
 	boolean entityState;
+	/**
+	 * Records, each tick, the client's player list as the tab list shows it: the entries in display order with
+	 * game mode, ping, listed flag, hat, list order, display name, the name drawn (team decorated) and the
+	 * skin the client picked, plus every entry by id.
+	 */
+	@SerializedName("tab_state")
+	boolean tabState;
 	/** Records the camera's eased eye height and its value one tick earlier each tick. */
 	@SerializedName("camera_eye")
 	boolean cameraEye;
@@ -173,6 +180,8 @@ final class Scenario {
 		/** The integrated server adds (or removes) a second connected player. */
 		@SerializedName("server_fake_player")
 		FakePlayerSpec serverFakePlayer;
+		@SerializedName("server_tab_list")
+		TabText serverTabList;
 		/** Vanilla commands run on the integrated server at this tick, such as "effect give @p minecraft:poison 1000". */
 		List<String> commands = new ArrayList<>();
 		/** A real screen action: open the inventory, press, drag or release a mouse button on a slot, press a key. */
@@ -195,6 +204,30 @@ final class Scenario {
 		String name = "Bot";
 		String tag;
 		boolean remove;
+		/** Remove every fake player. */
+		boolean all;
+		/** Change the connected player of this name instead of adding one. */
+		boolean update;
+		/** Add this many players, named `name` plus a two digit number. */
+		int count;
+		Integer latency;
+		Boolean listed;
+		Boolean hat;
+		/** Tab list display name as JSON text, or `none`. */
+		@SerializedName("list_name")
+		String listName;
+		@SerializedName("list_order")
+		Integer listOrder;
+		Boolean sneak;
+		/** Skin texture hash from textures.minecraft.net (otherwise the default skin of the id). */
+		String skin;
+		boolean slim;
+	}
+
+	/** The integrated server sets the tab list header and footer (no vanilla command does). */
+	static final class TabText {
+		String header = "";
+		String footer = "";
 	}
 
 	static final class Swing {

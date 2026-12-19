@@ -54,6 +54,12 @@ REGIONS = {
     "chat full": (0, 60, 640, 350),
     "mobs": (0, 120, 854, 300),
     "whole frame": (0, 0, 854, 480),
+    # Player scenarios (scenarios/1.21.11-shots-players): the tab list of seven players with header and
+    # footer, the 80 row grid with the chat on top of it, and a bare strip of the same frames as baseline.
+    "tab players": (326, 14, 202, 232),
+    "tab columns": (112, 14, 630, 395),
+    "tab baseline": (0, 0, 854, 12),
+    "tab heads": (330, 56, 14, 150),
     # Screen panels at GUI scale 2 (a 427x240 GUI, panels centred with integer halves).
     "inventory panel": (250, 74, 352, 332),
     "chest panel": (250, 72, 352, 336),
@@ -128,6 +134,13 @@ TAG_BOXES = {"Bluey": (0, 114, 130, 24), "Reddy": (245, 114, 80, 24), "Zed": (54
 for _m in ("a", "b", "c"):
     ENTITY_BOXES[f"nametags-{_m}"] = TAG_BOXES
 
+# Name tags of other players (scenario 17): Delta, Gamma (sneaking), Beta, Alpha from left to right, each with
+# its below-name score line; the baseline is a tag-sized box of bare sky.
+PLAYER_TAG_BOXES = {"Delta": (243, 108, 74, 36), "Gamma": (393, 138, 68, 40), "Beta": (526, 108, 90, 36),
+                    "Alpha": (684, 108, 62, 36), "sky baseline": (330, 60, 74, 36)}
+for _m in ("a", "b", "c"):
+    ENTITY_BOXES[f"player_nametags-{_m}"] = PLAYER_TAG_BOXES
+
 # The objects scenario (15): dropped items, arrows, the frame row and the big painting.
 OBJECT_BOXES = {"oak logs x64": (150, 255, 85, 65), "diamond sword": (395, 255, 70, 65), "stone x5": (555, 255, 70, 65),
                 "diamond": (725, 255, 70, 65), "arrow left": (345, 200, 50, 40), "arrow right": (580, 200, 65, 40),
@@ -200,6 +213,10 @@ for _m in ("a", "b"):
     FOCUS[f"bossbar_all-{_m}"] = ["four boss bars"]
 for _m in ("number", "blank", "fixed", "styled"):
     FOCUS[f"sidebar_rows-{_m}"] = ["sidebar full"]
+for _m in ("a", "b"):
+    FOCUS[f"tab_players-{_m}"] = ["tab players", "tab baseline"]
+for _m in ("c25", "c81"):
+    FOCUS[f"tab_columns-{_m}"] = ["tab columns", "tab baseline"]
 for _m in ("hearts", "score", "spectator"):
     FOCUS[f"tab_list-{_m}"] = ["tab rows"]
 for _m in ("a", "b", "c", "d"):
