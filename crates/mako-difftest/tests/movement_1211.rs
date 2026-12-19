@@ -1675,7 +1675,6 @@ fn replay(path: &Path, set: &str) -> Result<Vec<String>> {
             if freezing && let Some(speed) = want.get("speed") {
                 player.attributes.movement_speed = f64::from_bits(hex64(speed)?);
             }
-            }
             // The server's glide and spin flags reach the client in entity data: the glide ends
             // when the server clears it, the spin pose follows the server's flag.
             let gliding = want.get("fall_flying").and_then(Value::as_bool);
