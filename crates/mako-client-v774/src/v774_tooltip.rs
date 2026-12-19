@@ -255,7 +255,7 @@ const FIREWORK_COLORS: [i32; 16] = [
 const TROPICAL_PATTERNS: [&str; 12] = [
     "kob",
     "sunstreak",
-    "snooty",
+    "snooper",
     "dasher",
     "brinely",
     "spotty",
@@ -323,7 +323,7 @@ fn potion_effects(name: &str) -> &'static [(&'static str, i32, i32)] {
 }
 
 fn effect_is_instant(path: &str) -> bool {
-    matches!(path, "instant_health" | "instant_damage" | "saturation")
+    matches!(path, "instant_health" | "instant_damage")
 }
 
 fn effect_is_harmful(path: &str) -> bool {
