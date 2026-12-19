@@ -26,7 +26,7 @@ pub const FAILED_RELOAD: i32 = 6;
 pub const DISCARDED: i32 = 7;
 
 /// What the disconnect screen says when the player turns down a pack the server requires.
-pub const REQUIRED_DISCONNECT: &str = "Server requires a custom resource pack";
+pub const REQUIRED_DISCONNECT: &str = "This server requires a custom resource pack";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Offer {
@@ -83,6 +83,10 @@ pub struct Flow {
     consent: Consent,
     entries: Vec<Entry>,
     reloading: bool,
+    /// Play state: a required pack whose download failed gets no status and no disconnect
+    /// (recorded: `play_forced_bad_hash` in `traces/1.21.11-packs-play/packserver.json`; in
+    /// configuration state the client sends FAILED_DOWNLOAD and leaves).
+    play: bool,
 }
 
 /// True for an address the client may fetch: http or https with a host and no credentials.
@@ -93,6 +97,11 @@ pub fn valid_url(address: &str) -> bool {
 impl Flow {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// The connection is in play state from now on.
+    pub fn enter_play(&mut self) {
+        self.play = true;
     }
 
     pub fn consent(&self) -> Consent {
@@ -126,7 +135,10 @@ impl Flow {
     /// The pack will not be used. The real client sends nothing when the player turns down a
     /// pack the server requires; it just leaves (recorded: `forced_decline` in
     /// `traces/1.21.11-packs/packserver.json`).
-    fn refuse(offer: &Offer, status: i32, steps: &mut Vec<Step>) {
+    fn refuse(&self, offer: &Offer, status: i32, steps: &mut Vec<Step>) {
+        if self.play && offer.forced && status == FAILED_DOWNLOAD {
+            return;
+        }
         if !(offer.forced && status == DECLINED) {
             steps.push(Step::Reply(offer.uuid, status));
         }
@@ -152,7 +164,7 @@ impl Flow {
             }
         }
         match self.consent {
-            Consent::Denied => Self::refuse(&offer, DECLINED, &mut steps),
+            Consent::Denied => self.refuse(&offer, DECLINED, &mut steps),
             Consent::Allowed => {
                 self.accept(offer, &mut steps);
             }
@@ -202,7 +214,7 @@ impl Flow {
                 self.accept(offer, &mut steps);
             } else {
                 self.entries.remove(i);
-                Self::refuse(&offer, DECLINED, &mut steps);
+                self.refuse(&offer, DECLINED, &mut steps);
             }
         }
         let _ = uuid;
@@ -230,7 +242,7 @@ impl Flow {
             }
             Err(_) => {
                 let offer = self.entries.remove(i).offer;
-                Self::refuse(&offer, FAILED_DOWNLOAD, &mut steps);
+                self.refuse(&offer, FAILED_DOWNLOAD, &mut steps);
             }
         }
         steps
@@ -253,7 +265,7 @@ impl Flow {
                 steps.push(Step::Reply(id, LOADED));
             } else {
                 let offer = self.entries.remove(i).offer;
-                Self::refuse(&offer, FAILED_RELOAD, &mut steps);
+                self.refuse(&offer, FAILED_RELOAD, &mut steps);
             }
         }
         steps

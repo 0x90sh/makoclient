@@ -366,7 +366,8 @@
   ],
   "end": 9000,
   "end_ticks": 200,
-  "config": []
+  "config": [],
+  "prompt_shot": "pack_consent-prompt"
  },
  {
   "name": "play_decline",
@@ -383,7 +384,8 @@
   ],
   "end": 7000,
   "end_ticks": 200,
-  "config": []
+  "config": [],
+  "prompt_shot": "pack_consent-plain"
  },
  {
   "name": "play_bad_hash",
@@ -443,7 +445,8 @@
   ],
   "end": 9000,
   "end_ticks": 200,
-  "config": []
+  "config": [],
+  "prompt_shot": "pack_consent-forced"
  },
  {
   "name": "play_forced_decline",
@@ -468,7 +471,8 @@
     "name": "before_decline"
    }
   ],
-  "config": []
+  "config": [],
+  "prompt_shot": "pack_consent-forced_plain"
  },
  {
   "name": "play_forced_bad_hash",
@@ -485,8 +489,8 @@
   "presses": [
    0
   ],
-  "end": 7000,
-  "end_ticks": 200,
+  "end": 14000,
+  "end_ticks": 290,
   "config": [],
   "steps": [
    {
@@ -495,7 +499,7 @@
     "name": "after_press"
    },
    {
-    "tick": 120,
+    "tick": 260,
     "do": "probe",
     "name": "later"
    }

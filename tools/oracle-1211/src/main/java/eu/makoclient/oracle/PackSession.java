@@ -183,6 +183,9 @@ final class PackSession {
 				probe(mc, "prompt-" + promptsSeen);
 			}
 			promptAge++;
+			if (promptAge == 10 && promptsSeen == 0 && scenario.get("prompt_shot") != null) {
+				takeShot(mc, (String) scenario.get("prompt_shot"));
+			}
 			List<Number> presses = (List<Number>) scenario.getOrDefault("presses", List.of());
 			if (promptAge == 25 && promptsSeen < presses.size() && presses.get(promptsSeen).intValue() >= 0) {
 				press(screen, presses.get(promptsSeen).intValue());

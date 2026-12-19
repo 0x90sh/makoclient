@@ -60,7 +60,8 @@ pub struct PlayPacks {
 
 impl PlayPacks {
     /// Continues from the packs the configuration state accepted, if any.
-    pub fn new(flow: Flow) -> Self {
+    pub fn new(mut flow: Flow) -> Self {
+        flow.enter_play();
         let (sender, done) = channel();
         Self {
             flow,

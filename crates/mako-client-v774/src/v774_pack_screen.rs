@@ -49,32 +49,99 @@ fn fitted(ui: &mut Ui, text: &str, width: f32) -> String {
     format!("{cut}...")
 }
 
+/// Lines of the message, each paragraph (split at `\n`) wrapped at `width` on word breaks.
+fn wrap(ui: &mut Ui, text: &str, width: f32) -> Vec<String> {
+    let mut lines = Vec::new();
+    for paragraph in text.split('\n') {
+        let mut line = String::new();
+        for word in paragraph.split(' ') {
+            let joined = if line.is_empty() {
+                word.to_string()
+            } else {
+                format!("{line} {word}")
+            };
+            if !line.is_empty() && ui.text_width(&joined, SIZE, Weight::Regular) > width {
+                lines.push(std::mem::take(&mut line));
+                line = word.to_string();
+            } else {
+                line = joined;
+            }
+        }
+        lines.push(line);
+    }
+    lines
+}
+
 /// "Do you want this server's pack?" Yes / No, or Proceed / Disconnect for a required pack.
+///
+/// Texts and layout are from the real 1.21.11 screen (oracle pack server mode, scenarios
+/// `play_accept`, `play_decline`, `play_forced_accept`, `play_forced_decline`): the title, the
+/// wrapped message and the buttons form one column, centred as a whole (9 + 8 + 9 per message
+/// line + 24 + 20 GUI units); the server's prompt follows "Message from server:".
 pub struct Consent {
     offer: Offer,
+    /// Message lines of the last draw, for the button row (one line until drawn).
+    lines: std::cell::Cell<usize>,
 }
+
+const LINE_H: f32 = 9.0;
+const TITLE_GAP: f32 = 8.0;
+const BUTTON_GAP: f32 = 24.0;
+const BUTTON_SPACING: f32 = 4.0;
 
 impl Consent {
     pub fn new(offer: Offer) -> Self {
-        Self { offer }
+        Self {
+            offer,
+            lines: std::cell::Cell::new(1),
+        }
     }
 
     pub fn offer(&self) -> &Offer {
         &self.offer
     }
 
-    fn buttons(size: (f32, f32)) -> [Rect; 2] {
-        let y = (size.1 / 2.0).floor() + 30.0;
-        let left = (size.0 / 2.0).floor() - BUTTON_W - 5.0;
+    fn texts(&self) -> (&'static str, String) {
+        let (title, message) = if self.offer.forced {
+            (
+                "This server requires the use of a custom resource pack.",
+                "Rejecting this custom resource pack will disconnect you from this server.",
+            )
+        } else {
+            (
+                "This server recommends the use of a custom resource pack.",
+                "Would you like to download and install it automagically?",
+            )
+        };
+        let message = match &self.offer.prompt {
+            Some(prompt) => format!("{message}\n\nMessage from server:\n{prompt}"),
+            None => message.to_string(),
+        };
+        (title, message)
+    }
+
+    /// The column's top: title, message and buttons are centred as one block.
+    fn top(size: (f32, f32), lines: usize) -> f32 {
+        let total = LINE_H + TITLE_GAP + LINE_H * lines as f32 + BUTTON_GAP + BUTTON_H;
+        ((size.1 - total) / 2.0).floor()
+    }
+
+    fn buttons(&self, size: (f32, f32)) -> [Rect; 2] {
+        let y = Self::top(size, self.lines.get())
+            + LINE_H
+            + TITLE_GAP
+            + LINE_H * self.lines.get() as f32
+            + BUTTON_GAP;
+        let left = ((size.0 - 2.0 * BUTTON_W - BUTTON_SPACING) / 2.0).floor();
         [
             Rect::new(left, y, BUTTON_W, BUTTON_H),
-            Rect::new(left + BUTTON_W + 10.0, y, BUTTON_W, BUTTON_H),
+            Rect::new(left + BUTTON_W + BUTTON_SPACING, y, BUTTON_W, BUTTON_H),
         ]
     }
 
     /// `Some(true)` for the first button, `Some(false)` for the second.
     pub fn press(&self, cursor: (f32, f32), size: (f32, f32)) -> Option<bool> {
-        let [yes, no] = Self::buttons(size);
+        let [yes, no] = self.buttons(size);
         if yes.contains(cursor) {
             Some(true)
         } else if no.contains(cursor) {
@@ -87,30 +154,20 @@ impl Consent {
     pub fn draw(&self, ui: &mut Ui, cursor: (f32, f32)) {
         dim(ui);
         let (w, h) = ui.size();
-        let top = (h / 2.0).floor() - 40.0;
-        let (line1, line2) = if self.offer.forced {
-            (
-                "This server requires the use of a custom resource pack.",
-                "Declining this custom resource pack will disconnect you from this server.",
-            )
-        } else {
-            (
-                "This server recommends the use of a custom resource pack.",
-                "Would you like to download and install it automagically?",
-            )
-        };
-        centered(ui, top, line1, WHITE);
-        centered(ui, top + 12.0, line2, WHITE);
-        if let Some(message) = &self.offer.prompt {
-            let message = fitted(ui, message, w - 40.0);
-            centered(ui, top + 28.0, &message, GRAY);
+        let (title, message) = self.texts();
+        let lines = wrap(ui, &message, (w - 50.0).max(100.0));
+        self.lines.set(lines.len());
+        let top = Self::top((w, h), lines.len());
+        centered(ui, top, title, WHITE);
+        for (i, line) in lines.iter().enumerate() {
+            centered(ui, top + LINE_H + TITLE_GAP + LINE_H * i as f32, line, WHITE);
         }
         let labels = if self.offer.forced {
             ["Proceed", "Disconnect"]
         } else {
             ["Yes", "No"]
         };
-        for (rect, label) in Self::buttons((w, h)).into_iter().zip(labels) {
+        for (rect, label) in self.buttons((w, h)).into_iter().zip(labels) {
             draw_button(ui, rect, label, true, rect.contains(cursor), TEXT);
         }
     }
@@ -427,9 +484,51 @@ mod tests {
             forced: false,
             prompt: None,
         });
-        let [yes, no] = Consent::buttons(SIZE);
+        let [yes, no] = consent.buttons(SIZE);
         assert_eq!(consent.press((yes.x + 1.0, yes.y + 1.0), SIZE), Some(true));
         assert_eq!(consent.press((no.x + 1.0, no.y + 1.0), SIZE), Some(false));
         assert_eq!(consent.press((0.0, 0.0), SIZE), None);
+    }
+
+    #[test]
+    fn consent_layout_is_the_real_screens() {
+        // Real 1.21.11 frame, 427 x 240 GUI: Yes at (61, 135) and No at (215, 135), 150 x 20,
+        // with a one line message; four message lines move the row to y 148.
+        let consent = Consent::new(Offer {
+            uuid: 1,
+            url: String::new(),
+            hash: String::new(),
+            forced: false,
+            prompt: None,
+        });
+        let [yes, no] = consent.buttons((427.0, 240.0));
+        assert_eq!((yes.x, yes.y, yes.w), (61.0, 135.0, 150.0));
+        assert_eq!((no.x, no.y), (215.0, 135.0));
+        consent.lines.set(4);
+        assert_eq!(consent.buttons((427.0, 240.0))[0].y, 148.0);
+        consent.lines.set(5);
+        assert_eq!(consent.buttons((427.0, 240.0))[0].y, 153.0);
+    }
+
+    #[test]
+    fn consent_texts_are_the_real_ones() {
+        let mut offer = Offer {
+            uuid: 1,
+            url: String::new(),
+            hash: String::new(),
+            forced: true,
+            prompt: Some("Required".into()),
+        };
+        let (title, message) = Consent::new(offer.clone()).texts();
+        assert_eq!(title, "This server requires the use of a custom resource pack.");
+        assert_eq!(
+            message,
+            "Rejecting this custom resource pack will disconnect you from this server.\n\nMessage from server:\nRequired"
+        );
+        offer.forced = false;
+        offer.prompt = None;
+        let (title, message) = Consent::new(offer).texts();
+        assert_eq!(title, "This server recommends the use of a custom resource pack.");
+        assert_eq!(message, "Would you like to download and install it automagically?");
     }
 }
