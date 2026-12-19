@@ -361,6 +361,8 @@ fn effect_modifier(path: &str) -> Option<(&'static str, f64, i32)> {
         "absorption" => ("max_absorption", 4.0, 0),
         "luck" => ("luck", 1.0, 0),
         "unluck" => ("luck", -1.0, 0),
+        "invisibility" => ("waypoint_transmit_range", -1.0, 2),
+        "jump_boost" => ("safe_fall_distance", 1.0, 0),
         _ => return None,
     })
 }
@@ -1323,6 +1325,17 @@ mod tests {
 
     #[test]
     fn lines_match_the_real_clients_tooltips() {
+        check_trace(&["1.21.11-components", "components_give.json"], 20, 60);
+    }
+
+    #[test]
+    fn more_stacks_match_the_real_clients_tooltips() {
+        check_trace(&["1.21.11-tooltips2", "tooltips_potions.json"], 30, 60);
+        check_trace(&["1.21.11-tooltips2", "tooltips_misc.json"], 20, 60);
+    }
+
+    /// Checks the stacks of one trace against the lines the real client listed for them.
+    fn check_trace(trace_file: &[&str], min_stacks: usize, min_extra: usize) {
         let list: Value =
             serde_json::from_slice(&crate_file(&["1.21.11-inventory", "items.json"])).unwrap();
         let mut listing = Vec::new();
@@ -1385,6 +1398,63 @@ mod tests {
             );
         }
         lang.insert("item.unbreakable".into(), "Unbreakable".into());
+        // The jar's own strings for effects, attributes, trims, fish and containers.
+        let jar_lang: std::collections::HashMap<String, String> =
+            serde_json::from_slice(&crate_file(&["1.21.11-tooltips", "lang.json"])).unwrap();
+        for (key, text) in jar_lang {
+            lang.insert(key, text);
+        }
+        // Names of the effects, attributes, trims and fish the new traces show.
+        for effect in [
+            "speed",
+            "slowness",
+            "haste",
+            "mining_fatigue",
+            "strength",
+            "instant_health",
+            "instant_damage",
+            "jump_boost",
+            "nausea",
+            "regeneration",
+            "resistance",
+            "fire_resistance",
+            "water_breathing",
+            "invisibility",
+            "blindness",
+            "night_vision",
+            "hunger",
+            "weakness",
+            "poison",
+            "wither",
+            "health_boost",
+            "absorption",
+            "saturation",
+            "glowing",
+            "levitation",
+            "luck",
+            "slow_falling",
+            "conduit_power",
+            "darkness",
+            "infested",
+        ] {
+            lang.insert(format!("effect.minecraft.{effect}"), title(effect));
+        }
+        for (key, text) in [
+            ("item.minecraft.potion.effect.empty", "Uncraftable Potion"),
+            ("effect.minecraft.unluck", "Bad Luck"),
+            ("effect.minecraft.dolphins_grace", "Dolphin's Grace"),
+            (
+                "effect.minecraft.hero_of_the_village",
+                "Hero of the Village",
+            ),
+            (
+                "attribute.name.waypoint_transmit_range",
+                "Waypoint Transmit Range",
+            ),
+            ("attribute.name.safe_fall_distance", "Safe Fall Distance"),
+        ] {
+            lang.insert(key.into(), text.into());
+        }
         for (key, text) in TOOLTIP_LANG {
             lang.insert((*key).into(), (*text).into());
         }
@@ -1428,10 +1498,14 @@ mod tests {
             &at(&[(0, "armor"), (2, "attack_damage"), (4, "attack_speed")]),
         );
         lookups.set_names("minecraft:block", &at(&[(1, "stone"), (9, "dirt")]));
-
-        let trace: Value =
-            serde_json::from_slice(&crate_file(&["1.21.11-components", "components_give.json"]))
+        let statics: std::collections::HashMap<String, Vec<String>> =
+            serde_json::from_slice(&crate_file(&["1.21.11-tooltips", "static-registries.json"]))
                 .unwrap();
+        for (registry, names) in &statics {
+            lookups.set_names(registry, names);
+        }
+
+        let trace: Value = serde_json::from_slice(&crate_file(trace_file)).unwrap();
         let ticks = trace["ticks"].as_array().unwrap();
         let mut slots = vec![Slot::default(); 46];
         for tick in ticks {
@@ -1487,8 +1561,8 @@ mod tests {
         }
         assert_eq!(name_misses, 0, "names differ");
         println!("{checked} stacks checked, {with_extra} extra lines matched");
-        assert!(checked >= 20);
-        assert!(with_extra >= 60);
+        assert!(checked >= min_stacks);
+        assert!(with_extra >= min_extra);
     }
 
     #[test]
