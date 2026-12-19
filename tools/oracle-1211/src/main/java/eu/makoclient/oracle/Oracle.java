@@ -542,7 +542,7 @@ public final class Oracle {
 		pendingShot = name;
 		Screenshot.grab(mc.gameDirectory, mc.getMainRenderTarget(), message -> { });
 		writeShotState(mc, name);
-		log("screenshot " + name);
+		log("screenshot " + name + " at_ms=" + System.currentTimeMillis());
 	}
 
 	/** Every mob effect's colour, from the real registry, for the Mako side's icon ordering. */
