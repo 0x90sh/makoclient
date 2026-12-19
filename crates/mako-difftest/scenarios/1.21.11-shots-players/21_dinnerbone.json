@@ -24,7 +24,8 @@
  ],
  "cleanup": [
   "tp @e[type=!minecraft:player] 0 -60 0",
-  "team remove blue"
+  "team remove blue",
+  "gamerule showDeathMessages true"
  ],
  "steps": [
   {
@@ -56,6 +57,7 @@
    "tick": 0,
    "commands": [
     "time set noon",
+    "gamerule showDeathMessages false",
     "tp @e[type=!minecraft:player] 0 -60 0",
     "summon minecraft:husk 3 4 8.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],CustomName:\"Dinnerbone\",CustomNameVisible:1b}",
     "summon minecraft:pig 0.5 4 8.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],CustomName:\"Grumm\",CustomNameVisible:1b}",

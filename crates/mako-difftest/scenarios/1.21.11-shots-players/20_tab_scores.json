@@ -24,11 +24,12 @@
  ],
  "cleanup": [
   "scoreboard objectives remove kills",
-  "scoreboard objectives remove hp"
+  "scoreboard objectives remove hp",
+  "gamerule showDeathMessages true"
  ],
  "steps": [
   {
-   "ticks": 34,
+   "ticks": 260,
    "keys": "",
    "tab": true,
    "screenshot": "a"
@@ -40,13 +41,13 @@
    "screenshot": "b"
   },
   {
-   "ticks": 62,
+   "ticks": 34,
    "keys": "",
    "tab": true,
    "screenshot": "c"
   },
   {
-   "ticks": 30,
+   "ticks": 40,
    "keys": "",
    "tab": true,
    "screenshot": "d"
@@ -58,6 +59,7 @@
    "tick": 0,
    "commands": [
     "time set noon",
+    "gamerule showDeathMessages false",
     "scoreboard objectives add kills dummy {\"text\":\"kills\"}",
     "scoreboard objectives setdisplay list kills"
    ]
@@ -119,7 +121,7 @@
    ]
   },
   {
-   "tick": 36,
+   "tick": 266,
    "commands": [
     "scoreboard players display numberformat Sc02 kills blank",
     "scoreboard players display numberformat Sc03 kills fixed {\"text\":\"Gold\",\"color\":\"gold\"}",
@@ -129,7 +131,7 @@
    ]
   },
   {
-   "tick": 66,
+   "tick": 296,
    "commands": [
     "scoreboard objectives add hp dummy {\"text\":\"hp\"}",
     "scoreboard objectives modify hp rendertype hearts",
@@ -137,7 +139,7 @@
    ]
   },
   {
-   "tick": 68,
+   "tick": 298,
    "commands": [
     "scoreboard players set Sc01 hp 0",
     "scoreboard players set Sc02 hp 1",
@@ -172,7 +174,7 @@
    ]
   },
   {
-   "tick": 98,
+   "tick": 330,
    "commands": [
     "scoreboard players display numberformat Sc03 hp blank",
     "scoreboard players display numberformat Sc04 hp fixed {\"text\":\"7\"}"
