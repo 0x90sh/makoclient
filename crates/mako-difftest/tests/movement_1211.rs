@@ -1672,10 +1672,9 @@ fn replay(path: &Path, set: &str) -> Result<Vec<String>> {
             apply_effect_events(&scenario, tick, &mut player)?;
             // Freezing in powder snow changes the speed attribute on the server's schedule:
             // the traces that record it carry the value the client had.
-            if freezing {
-                if let Some(speed) = want.get("speed") {
-                    player.attributes.movement_speed = f64::from_bits(hex64(speed)?);
-                }
+            if freezing && let Some(speed) = want.get("speed") {
+                player.attributes.movement_speed = f64::from_bits(hex64(speed)?);
+            }
             }
             // The server's glide and spin flags reach the client in entity data: the glide ends
             // when the server clears it, the spin pose follows the server's flag.
