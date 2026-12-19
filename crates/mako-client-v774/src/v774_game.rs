@@ -2140,7 +2140,17 @@ impl Game {
                 || name.contains("glass")
                 || name.contains("water"))
         };
-        let changed = self.world.relight_sky_box(lo, hi, 16, &opaque);
+        let emission = |state: mako_world_v774::BlockState| match registry.short_name(state) {
+            Some("light") => registry
+                .property(state, "level")
+                .and_then(|level| level.parse().ok())
+                .unwrap_or(15),
+            Some("torch" | "wall_torch") => 14,
+            Some("glowstone" | "sea_lantern" | "shroomlight" | "lantern") => 15,
+            _ => 0,
+        };
+        let mut changed = self.world.relight_sky_box(lo, hi, 16, &opaque);
+        changed.extend(self.world.relight_block_box(lo, hi, 16, &opaque, &emission));
         for [x, y, z] in changed {
             self.mark_section_with_neighbours(SectionPos { x, y, z });
         }
