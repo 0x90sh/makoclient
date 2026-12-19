@@ -89,6 +89,8 @@ pub struct EntityPose {
     pub limb_amount: f32,
     pub age: f32,
     pub swing: f32,
+    /// The swing uses the off hand (Animate action 3), so the other arm moves.
+    pub swing_off_hand: bool,
     pub hurt: bool,
     /// The swim lean, 0 (upright) to 1 (fully leant), blended by the partial tick.
     pub swim: f32,
@@ -111,7 +113,28 @@ pub struct RawMotion {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MotionEvent {
     Swing,
+    SwingOffHand,
     Hurt,
+}
+
+impl MotionEvent {
+    /// The event an Animate action starts (0 swings the main hand, 3 the off hand).
+    pub const fn from_animation(animation: u8) -> Option<Self> {
+        match animation {
+            0 => Some(Self::Swing),
+            3 => Some(Self::SwingOffHand),
+            _ => None,
+        }
+    }
+}
+
+/// The swing fields of one entity as the real client keeps them (`swinging`, `swingTime`,
+/// `swingingArm`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SwingState {
+    pub swinging: bool,
+    pub ticks: i32,
+    pub off_hand: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -142,6 +165,7 @@ pub struct Motion {
     limb_amount: f32,
     prev_limb_amount: f32,
     swinging: bool,
+    swing_off_hand: bool,
     swing_ticks: i32,
     swing: f32,
     prev_swing: f32,
@@ -180,6 +204,7 @@ impl Motion {
             limb_amount: 0.0,
             prev_limb_amount: 0.0,
             swinging: false,
+            swing_off_hand: false,
             swing_ticks: 0,
             swing: 0.0,
             prev_swing: 0.0,
@@ -192,10 +217,11 @@ impl Motion {
 
     pub fn event(&mut self, event: MotionEvent) {
         match event {
-            MotionEvent::Swing => {
+            MotionEvent::Swing | MotionEvent::SwingOffHand => {
                 if !self.swinging || self.swing_ticks >= SWING_TICKS / 2 || self.swing_ticks < 0 {
                     self.swing_ticks = -1;
                     self.swinging = true;
+                    self.swing_off_hand = event == MotionEvent::SwingOffHand;
                 }
             }
             MotionEvent::Hurt => self.hurt_time = HURT_TICKS,
@@ -342,6 +368,20 @@ impl Motion {
         }
     }
 
+    /// The swing fields and the hurt countdown the real client keeps (`swinging`, `swingTime`,
+    /// `swingingArm`, `hurtTime`).
+    pub fn swing_state(&self) -> SwingState {
+        SwingState {
+            swinging: self.swinging,
+            ticks: self.swing_ticks,
+            off_hand: self.swing_off_hand,
+        }
+    }
+
+    pub fn hurt_time(&self) -> i32 {
+        self.hurt_time
+    }
+
     pub fn sample(&self, t: f32) -> EntityPose {
         let lerp = |a: f64, b: f64| a + (b - a) * f64::from(t);
         let body_yaw = lerp_angle(self.prev_body_yaw, self.body_yaw, t);
@@ -365,6 +405,7 @@ impl Motion {
             limb_amount,
             age: self.age as f32 + t,
             swing: self.prev_swing + swing_delta * t,
+            swing_off_hand: self.swing_off_hand,
             hurt: self.hurt_time > 0,
             swim: self.prev_swim + (self.swim - self.prev_swim) * t,
         }
