@@ -72,5 +72,6 @@
    "item": "minecraft:leather_boots"
   }
  ],
- "combat": true
+ "combat": true,
+ "freeze": true
 }

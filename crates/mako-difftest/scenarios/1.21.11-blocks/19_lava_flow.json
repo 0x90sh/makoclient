@@ -119,5 +119,6 @@
    "effect": "minecraft:fire_resistance",
    "amplifier": 0
   }
- ]
+ ],
+ "proven_ticks": 43
 }

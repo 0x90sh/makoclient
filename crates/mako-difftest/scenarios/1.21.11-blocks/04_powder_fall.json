@@ -66,5 +66,6 @@
   }
  ],
  "fall": true,
- "combat": true
+ "combat": true,
+ "freeze": true
 }

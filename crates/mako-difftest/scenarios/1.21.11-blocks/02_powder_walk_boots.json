@@ -66,5 +66,6 @@
    "slot": 0,
    "item": "minecraft:leather_boots"
   }
- ]
+ ],
+ "freeze": true
 }

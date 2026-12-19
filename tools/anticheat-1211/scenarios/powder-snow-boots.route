@@ -1,0 +1,29 @@
+# Leather boots on powder snow: walk onto it, jump up out of it, walk across the top and sneak down into it. Own arena at z 330 to 354.
+chat /effect clear Bot
+3
+chat /clear Bot
+3
+chat /forceload add 395 326 435 358
+5
+chat /fill 396 66 330 434 66 354 stone
+3
+chat /fill 396 67 330 434 80 354 air
+3
+chat /fill 404 67 338 412 69 346 powder_snow
+3
+chat /item replace entity Bot armor.feet with minecraft:leather_boots
+3
+chat /tp Bot 400.5 67 342.5 -90 0
+30
+40 forward
+40 forward jump
+30 forward
+20 forward sneak
+40 forward jump
+40
+chat /tp Bot 200.5 67 0.5 -90 0
+10
+chat /fill 396 66 330 434 80 354 air
+10
+chat /forceload remove 395 326 435 358
+3

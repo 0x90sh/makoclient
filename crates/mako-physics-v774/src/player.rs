@@ -232,6 +232,9 @@ pub struct Player {
     pub main_support: Option<[i32; 3]>,
     pub in_cobweb: bool,
     pub in_powder_snow: bool,
+    /// Whether the last tick began in powder snow: the climb out of it lags the stuck test by
+    /// one tick (`powder_walk_boots`).
+    powder_last_tick: bool,
     pub on_climbable: bool,
     pub fall_distance: f64,
     pub jump_cooldown: u8,
@@ -290,6 +293,7 @@ impl Player {
             main_support: None,
             in_cobweb: false,
             in_powder_snow: false,
+            powder_last_tick: false,
             on_climbable: false,
             fall_distance: 0.0,
             jump_cooldown: 0,
@@ -579,6 +583,7 @@ impl Player {
         }
 
         let prev_pose = self.pose;
+        self.powder_last_tick = self.in_powder_snow;
         self.scan_mediums(world);
         self.push_by_water(world);
 
@@ -668,7 +673,7 @@ impl Player {
         self.push_apart(pushers);
 
         // A cobweb the move ended in ends the fall on that tick (`cobweb_landing`).
-        let in_web = self.in_cobweb || self.touching_cobweb(world);
+        let in_web = self.in_cobweb || self.in_powder_snow || self.touching_cobweb(world);
         // Vanilla `checkFallDamage`: on the ground the distance always resets.
         if self.on_ground {
             if self.fall_distance > 0.0
@@ -852,7 +857,9 @@ impl Player {
                                 + if world.block_physics(x, y + 1, z).kind == BlockKind::Lava {
                                     1.0
                                 } else {
-                                    f64::from(8.0f32 / 9.0f32)
+                                    f64::from(
+                                        f32::from(world.lava_state(x, y, z).amount) / 9.0f32,
+                                    )
                                 };
                             let feet = box_now.min_y + 0.001;
                             if top >= feet {
@@ -908,6 +915,12 @@ impl Player {
     /// start of each tick and, for a player who came into the water during the move, once more
     /// where the move ended.
     fn push_by_water(&mut self, world: &impl CollisionWorld) {
+        self.water_height = self.push_by_fluid(world, WATER_PUSH);
+    }
+
+    /// The flow push of whichever fluid `world` calls its fluid; returns how deep the fluid
+    /// stands over the feet.
+    fn push_by_fluid(&mut self, world: &impl CollisionWorld, strength: f64) -> f64 {
         let bounds = self.aabb();
         let (min_x, max_x) = (
             floor_double(bounds.min_x + 0.001),
@@ -952,13 +965,12 @@ impl Player {
                 }
             }
         }
-        self.water_height = height;
         let length = (push[0] * push[0] + push[1] * push[1] + push[2] * push[2]).sqrt();
         if length <= 0.0 {
-            return;
+            return height;
         }
         let share = 1.0 / f64::from(count);
-        let mut push = push.map(|axis| axis * share * WATER_PUSH);
+        let mut push = push.map(|axis| axis * share * strength);
         let push_length = (push[0] * push[0] + push[1] * push[1] + push[2] * push[2]).sqrt();
         if self.velocity[0].abs() < 0.003
             && self.velocity[2].abs() < 0.003
@@ -969,6 +981,7 @@ impl Player {
         for (velocity, delta) in self.velocity.iter_mut().zip(push) {
             *velocity += delta;
         }
+        height
     }
 
     fn handle_jump(&mut self, input: Input, world: &impl CollisionWorld) {
@@ -1178,9 +1191,10 @@ impl Player {
             self.velocity[2] *= 0.25;
         }
         if self.in_powder_snow {
-            self.velocity[0] *= 0.9;
+            // Single precision 0.9, as the real client has it (`powder_walk`).
+            self.velocity[0] *= f64::from(0.9f32);
             self.velocity[1] *= 1.5;
-            self.velocity[2] *= 0.9;
+            self.velocity[2] *= f64::from(0.9f32);
         }
 
         let pre_vy = self.velocity[1];
@@ -1197,7 +1211,7 @@ impl Player {
         // Leather boots climb out of powder snow like a ladder (`powder_walk_boots`).
         if (res.horizontal_collision || input.jump)
             && (self.feet_climbable(world)
-                || (self.wears_leather_boots && self.feet_in_powder_snow(world)))
+                || (self.wears_leather_boots && self.powder_last_tick))
         {
             self.velocity[1] = 0.2;
         }
@@ -1222,7 +1236,7 @@ impl Player {
             self.velocity[1] = -pre_vy;
         }
 
-        self.slide_down_honey(world);
+        let slide_scale = self.slide_down_honey(world);
 
         if self.effects.levitation > 0 {
             self.velocity[1] +=
@@ -1238,6 +1252,12 @@ impl Player {
         self.velocity[0] *= drag_xz;
         self.velocity[1] *= 0.9800000190734863;
         self.velocity[2] *= drag_xz;
+        // The sideways part of a honey slide lands on the motion after the drag, which is the
+        // order of operations that gives the real client's last bit (`honey_wall`).
+        if let Some(scale) = slide_scale {
+            self.velocity[0] *= scale;
+            self.velocity[2] *= scale;
+        }
 
         // Walking on slime slows the player by how little they move vertically, from the
         // motion that is left at the end of the tick (`slime_walk`).
@@ -1445,9 +1465,9 @@ impl Player {
     /// A falling player pressed against the side of a honey block slides at 0.05 a tick: the
     /// move's end sets the fall to that, and a faster fall takes its sideways motion with it
     /// (`honey_wall`).
-    fn slide_down_honey(&mut self, world: &impl CollisionWorld) {
+    fn slide_down_honey(&mut self, world: &impl CollisionWorld) -> Option<f64> {
         if self.on_ground || self.velocity[1] >= -0.08 {
-            return;
+            return None;
         }
         let bounds = self.aabb();
         let eps = f64::from(1.0e-5f32);
@@ -1466,17 +1486,14 @@ impl Player {
                     if dx + 1.0e-7 <= reach && dz + 1.0e-7 <= reach {
                         continue;
                     }
-                    if self.velocity[1] < -0.13 {
-                        let scale = -0.05 / self.velocity[1];
-                        self.velocity[0] *= scale;
-                        self.velocity[2] *= scale;
-                    }
+                    let scale = (self.velocity[1] < -0.13).then(|| -0.05 / self.velocity[1]);
                     self.velocity[1] = -0.05;
                     self.fall_distance = 0.0;
-                    return;
+                    return scale;
                 }
             }
         }
+        None
     }
 
     fn movement_factor(
@@ -1994,6 +2011,10 @@ impl<W: CollisionWorld> CollisionWorld for PowderView<'_, W> {
 
     fn fluid_state(&self, x: i32, y: i32, z: i32) -> crate::collision::FluidState {
         self.inner.fluid_state(x, y, z)
+    }
+
+    fn lava_state(&self, x: i32, y: i32, z: i32) -> crate::collision::FluidState {
+        self.inner.lava_state(x, y, z)
     }
 
     fn dig_world(&self) -> Option<crate::collision::WorldCollider<'_>> {

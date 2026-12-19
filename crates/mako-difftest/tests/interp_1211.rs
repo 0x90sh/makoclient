@@ -16,7 +16,7 @@ use mako_protocol::v774::entities::clientbound::{
     MoveEntityPos, MoveEntityPosRot, MoveEntityRot, RotateHead, SpawnEntity, SyncEntityPosition,
     TeleportEntity,
 };
-use mako_world_v774::{EntityStore, Motions, TICK_SECONDS};
+use mako_world_v774::{AVATAR_HEAD_LIMIT, EntityStore, HEAD_LIMIT, Motions, TICK_SECONDS};
 use serde_json::Value;
 
 type Result<T = ()> = std::result::Result<T, Box<dyn Error>>;
@@ -113,7 +113,12 @@ fn replay(file: &str) -> Result<Option<String>> {
                 _ => {}
             }
         }
-        motions.track(&store);
+        let limit = if file.starts_with("mannequin") {
+            AVATAR_HEAD_LIMIT
+        } else {
+            HEAD_LIMIT
+        };
+        motions.track_with(&store, |_| limit);
         motions.advance(TICK_SECONDS as f32, &store);
         let motion = motions.get(id).ok_or("tracked")?;
         let now = motion.sample(1.0);
@@ -150,6 +155,10 @@ fn replay(file: &str) -> Result<Option<String>> {
             if let Some(v) = theirs.get(key) {
                 let vanilla = hex32(v)?;
                 if ours.to_bits() != vanilla {
+                    if std::env::var("INTERP_ALL").is_ok() {
+                        eprintln!("{file} tick {n}: {name} ours {ours:?} vs vanilla {:?}", f32::from_bits(vanilla));
+                        continue;
+                    }
                     return Ok(Some(format!(
                         "{file} tick {n}: {name} ours {ours} vs vanilla {}",
                         f32::from_bits(vanilla)

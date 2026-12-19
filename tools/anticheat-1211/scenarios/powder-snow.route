@@ -1,0 +1,27 @@
+# Walk into a block of powder snow without boots: sink, jump inside, sneak and jump out. Own arena at x 396 to 434, z 300 to 324.
+chat /effect clear Bot
+3
+chat /clear Bot
+3
+chat /forceload add 395 296 435 328
+5
+chat /fill 396 66 300 434 66 324 stone
+3
+chat /fill 396 67 300 434 80 324 air
+3
+chat /fill 404 67 308 412 69 316 powder_snow
+3
+chat /tp Bot 400.5 67 312.5 -90 0
+30
+40 forward
+40 forward jump
+20 forward
+20 forward sneak
+30 forward jump
+40
+chat /tp Bot 200.5 67 0.5 -90 0
+10
+chat /fill 396 66 300 434 80 324 air
+10
+chat /forceload remove 395 296 435 328
+3

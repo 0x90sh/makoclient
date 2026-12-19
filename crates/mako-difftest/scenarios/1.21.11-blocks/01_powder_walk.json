@@ -60,5 +60,6 @@
    "ticks": 20,
    "keys": ""
   }
- ]
+ ],
+ "freeze": true
 }
