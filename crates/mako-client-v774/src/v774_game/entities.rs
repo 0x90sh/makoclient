@@ -1593,8 +1593,11 @@ mod tests {
             assert!(path.ends_with(&format!("{skin}.png")), "{id}: {path}");
             let slim = skin.starts_with("slim");
             assert_eq!(default_skin_model(uuid) == SkinModel::Slim, slim, "{id}");
-            let body = if slim { alex_slot() } else { steve_slot() };
-            assert_eq!(default_slot(uuid), body, "{id}");
+            assert_eq!(
+                default_slot(uuid),
+                default_skin_slot(default_skin_index(uuid)),
+                "{id}"
+            );
         }
     }
 
