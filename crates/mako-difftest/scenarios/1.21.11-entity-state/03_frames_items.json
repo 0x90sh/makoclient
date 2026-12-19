@@ -1,0 +1,90 @@
+{
+ "name": "frames_items",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 10.0
+ },
+ "entity_state": true,
+ "blocks": [
+  {
+   "from": [
+    -12,
+    3,
+    -6
+   ],
+   "to": [
+    12,
+    3,
+    14
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -12,
+    4,
+    9
+   ],
+   "to": [
+    12,
+    8,
+    9
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "time set midnight",
+    "summon minecraft:item_frame -4 5 8 {Facing:2b,Tags:[\"f\"],Item:{id:\"minecraft:apple\",count:1},ItemRotation:1b}",
+    "summon minecraft:item_frame -1.5 5 8 {Facing:2b,Tags:[\"g\"]}",
+    "summon minecraft:glow_item_frame 1.5 5 8 {Facing:2b,Tags:[\"h\"],Item:{id:\"minecraft:compass\",count:1}}",
+    "summon minecraft:item 4 4 4 {Item:{id:\"minecraft:diamond\",count:3},PickupDelay:32767,Motion:[0.0,0.0,0.0]}",
+    "summon minecraft:item -4 4 4 {Item:{id:\"minecraft:stone\",count:64},PickupDelay:32767,Motion:[0.0,0.0,0.0],CustomName:\"Rock\",CustomNameVisible:1b}"
+   ]
+  },
+  {
+   "tick": 15,
+   "commands": [
+    "data merge entity @e[tag=f,limit=1] {Item:{id:\"minecraft:diamond\",count:1}}",
+    "data merge entity @e[tag=g,limit=1] {Item:{id:\"minecraft:diamond_sword\",count:1}}"
+   ]
+  },
+  {
+   "tick": 30,
+   "commands": [
+    "data merge entity @e[tag=f,limit=1] {ItemRotation:3b}",
+    "data merge entity @e[tag=h,limit=1] {ItemRotation:5b}"
+   ]
+  },
+  {
+   "tick": 45,
+   "commands": [
+    "data merge entity @e[tag=g,limit=1] {Invisible:1b}",
+    "data merge entity @e[tag=h,limit=1] {Glowing:1b}"
+   ]
+  },
+  {
+   "tick": 60,
+   "commands": [
+    "data merge entity @e[tag=f,limit=1] {Item:{id:\"minecraft:air\",count:1}}",
+    "data merge entity @e[tag=h,limit=1] {Fire:100s}"
+   ]
+  }
+ ],
+ "cleanup": [
+  "tp @e[type=!minecraft:player] 0 -60 0",
+  "time set noon"
+ ],
+ "steps": [
+  {
+   "ticks": 80,
+   "keys": ""
+  }
+ ]
+}

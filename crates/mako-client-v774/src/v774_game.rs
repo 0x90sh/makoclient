@@ -1668,8 +1668,10 @@ impl Game {
             PlayEvent::Animate(p) if p.animation == 4 || p.animation == 5 => {
                 self.crit_effect(p.entity_id, p.animation == 5);
             }
-            PlayEvent::Animate(p) if p.animation == 0 || p.animation == 3 => {
-                self.entities.event(p.entity_id, MotionEvent::Swing);
+            PlayEvent::Animate(p) if MotionEvent::from_animation(p.animation).is_some() => {
+                if let Some(event) = MotionEvent::from_animation(p.animation) {
+                    self.entities.event(p.entity_id, event);
+                }
             }
             PlayEvent::HurtAnimation(p) => {
                 self.entities.event(p.entity_id, MotionEvent::Hurt);

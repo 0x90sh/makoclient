@@ -53,6 +53,14 @@ final class Scenario {
 	/** Records the client's own position, previous position, rotations and head and body yaw of every other entity near the player each tick, and the move, teleport and head packets it handles. */
 	@SerializedName("remote_motion")
 	boolean remoteMotion;
+	/**
+	 * Records, each tick, what the client holds for every other entity near the player after it handled
+	 * the server's packets: its entity data entries (index, type, wire bytes, whether still the default),
+	 * the flags, name, pose, health, baby and held and worn items through the entity's public getters,
+	 * the swing and hurt fields of living entities, and the entity packets handled that tick (wire bytes).
+	 */
+	@SerializedName("entity_state")
+	boolean entityState;
 	/** Records the camera's eased eye height and its value one tick earlier each tick. */
 	@SerializedName("camera_eye")
 	boolean cameraEye;
@@ -149,6 +157,9 @@ final class Scenario {
 		/** The integrated server replaces this block, normally to break it without client input. */
 		@SerializedName("server_block")
 		ServerBlock serverBlock;
+		/** The integrated server makes entities swing an arm: the client then handles an Animate packet. */
+		@SerializedName("server_swing")
+		Swing serverSwing;
 		/** Vanilla commands run on the integrated server at this tick, such as "effect give @p minecraft:poison 1000". */
 		List<String> commands = new ArrayList<>();
 		/** A real screen action: open the inventory, press, drag or release a mouse button on a slot, press a key. */
@@ -163,6 +174,13 @@ final class Scenario {
 		String command;
 		/** The player right-clicks the nearest villager, which opens its trading screen. */
 		Boolean trade;
+	}
+
+	static final class Swing {
+		/** Entities carrying this tag swing (all living entities when absent). */
+		String tag;
+		/** `main` or `off`. */
+		String hand = "main";
 	}
 
 	static final class Window {

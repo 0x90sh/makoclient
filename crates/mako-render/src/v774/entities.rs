@@ -44,16 +44,15 @@ pub fn sheet_uv(slot: u16, tex_size: [u32; 2], uv: [f32; 2]) -> [f32; 2] {
 
 fn vertex_color(normal: Vec3, brightness: f32, hurt: bool, tint: [f32; 3], alpha: f32) -> [f32; 4] {
     let shade = entity_shade(normal) * brightness;
-    let gb = if hurt { HURT_TINT_GB } else { 1.0 };
-    [
-        shade * tint[0],
-        shade * gb * tint[1],
-        shade * gb * tint[2],
-        alpha,
-    ]
+    // A hurt entity is marked by a negative alpha; the shader mixes its texture with the hit
+    // colour before the shading, as the real client's overlay does.
+    let alpha = if hurt { -alpha } else { alpha };
+    [shade * tint[0], shade * tint[1], shade * tint[2], alpha]
 }
 
-const HURT_TINT_GB: f32 = 0.7;
+/// How far a hurt entity's texture is mixed toward the hit colour (measured on the real client:
+/// red channel up, green and blue down by about 0.3 of the way to pure red).
+pub const HURT_MIX: f32 = 0.3;
 
 /// Glint tiles per block of model space, the same as the 1.8.9 pass (`entities.rs`).
 const GLINT_SCALE: f32 = 1.0;
@@ -706,13 +705,13 @@ mod tests {
     }
 
     #[test]
-    fn hurt_tint_keeps_red_and_dims_green_blue() {
+    fn hurt_is_marked_by_a_negative_alpha() {
         let normal = Vec3::Y;
-        let plain = vertex_color(normal, 1.0, false, [1.0; 3], 1.0);
-        let hurt = vertex_color(normal, 1.0, true, [1.0; 3], 1.0);
-        assert_eq!(plain[0], plain[1]);
-        assert_eq!(hurt[0], plain[0]);
-        assert!(hurt[1] < plain[1] && hurt[2] < plain[2]);
+        let plain = vertex_color(normal, 1.0, false, [1.0; 3], 0.5);
+        let hurt = vertex_color(normal, 1.0, true, [1.0; 3], 0.5);
+        assert_eq!(plain[3], 0.5);
+        assert_eq!(hurt[3], -0.5);
+        assert_eq!(hurt[..3], plain[..3]);
     }
 
     #[test]

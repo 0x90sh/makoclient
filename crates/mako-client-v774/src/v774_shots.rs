@@ -303,6 +303,14 @@ impl Shots {
                 .flatten()
                 .filter_map(|c| c.as_str().map(str::to_string))
                 .collect();
+            // `server_swing` makes the tagged entities swing: an internal `swing <tag> <hand>`.
+            if let Some(swing) = event["server_swing"].as_object() {
+                commands.push(format!(
+                    "swing {} {}",
+                    swing.get("tag").and_then(Value::as_str).unwrap_or(""),
+                    swing.get("hand").and_then(Value::as_str).unwrap_or("main"),
+                ));
+            }
             let blocks: Vec<([i32; 3], String)> = event["server_block"]
                 .as_object()
                 .and_then(|b| {
@@ -1560,6 +1568,36 @@ impl Shots {
             }
             // With the oracle's numbers loaded, health comes from them; the command would take
             // the damage a second time.
+            // `damage @e[tag=x,...] <amount>`: the server tells the client the entity was hurt.
+            ("damage", target) if target.starts_with("@e[") => {
+                let tag = target
+                    .split("tag=")
+                    .nth(1)
+                    .and_then(|t| t.split([',', ']']).next())
+                    .unwrap_or("");
+                for (id, .., tags) in &self.summoned {
+                    if tags.iter().any(|t| t == tag) {
+                        out.push(PlayEvent::DamageEvent(Box::new(hud_cb::DamageEvent {
+                            entity_id: *id,
+                            source_type_id: 0,
+                            source_cause_id: None,
+                            source_direct_id: None,
+                            source_position: None,
+                        })));
+                    }
+                }
+            }
+            ("swing", tag) => {
+                let animation = if word(2) == "off" { 3 } else { 0 };
+                for (id, .., tags) in &self.summoned {
+                    if tags.iter().any(|t| t == tag) {
+                        out.push(PlayEvent::Animate(hud_cb::Animate {
+                            entity_id: *id,
+                            animation,
+                        }));
+                    }
+                }
+            }
             ("damage", _) if self.state_dir.is_some() => {}
             ("damage", _) => {
                 let amount: f32 = word(2).parse().context("damage needs an amount")?;
@@ -1897,7 +1935,7 @@ impl Shots {
                     let name = line[from..].split('"').next().unwrap_or("");
                     if let Some(slot) = Self::item_slot(items, name, 1) {
                         meta.push(EntityDataEntry {
-                            index: 8,
+                            index: 9,
                             value: EntityDataValue::ItemStack(Box::new(slot)),
                         });
                     }
@@ -1911,7 +1949,7 @@ impl Shots {
                         .parse()
                         .unwrap_or(0);
                     meta.push(EntityDataEntry {
-                        index: 9,
+                        index: 10,
                         value: EntityDataValue::Int(rotation),
                     });
                 }

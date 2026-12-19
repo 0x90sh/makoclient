@@ -139,6 +139,17 @@ emit (`xLast`, `yLast`, `zLast`, `yRotLast`, `xRotLast`, `lastSprinting`,
 `inSneakingPose`, `lastOnGround`, `lastHorizontalCollision`,
 `ticksSinceLastPositionPacketSent`, `lastPlayerInput`).
 
+## Entity state
+
+A scenario with `"entity_state": true` records, per tick, `entity_state` for every
+non-local entity within 48 blocks: each synched data entry as wire bytes (`meta`,
+with a default flag), plus decoded flags, pose, health, equipment, swing
+(`swing_time`, arm, progress) and hurt (`hurtTime`, `deathTime`). Entity packets
+(add, set data, animate, damage event, equipment, entity event, remove) are
+recorded as `recv_*`. The event `{"tick": N, "server_swing": {"tag": "x", "hand": "main"|"off"}}`
+makes tagged mobs swing on the server. Scenarios: `crates/mako-difftest/scenarios/1.21.11-entity-state`
+(traces) and `1.21.11-entity-state-shots` (frames).
+
 ## Mixin interception points
 
 - `MinecraftMixin` → `net.minecraft.client.Minecraft.tick()` at HEAD and

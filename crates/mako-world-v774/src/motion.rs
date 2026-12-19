@@ -12,6 +12,8 @@ pub const TICK_SECONDS: f64 = 0.05;
 const LERP_STEPS: u32 = 3;
 const SWING_TICKS: i32 = 6;
 const HURT_TICKS: i32 = 10;
+/// The living-entity health entry of the entity data.
+const HEALTH_INDEX: u8 = 9;
 const MAX_CATCH_UP_TICKS: u32 = 10;
 /// How far the head may turn from the body, and the head turn that counts as a new rest.
 pub const HEAD_LIMIT: f32 = 75.0;
@@ -89,6 +91,8 @@ pub struct EntityPose {
     pub limb_amount: f32,
     pub age: f32,
     pub swing: f32,
+    /// The swing uses the off hand (Animate action 3), so the other arm moves.
+    pub swing_off_hand: bool,
     pub hurt: bool,
     /// The swim lean, 0 (upright) to 1 (fully leant), blended by the partial tick.
     pub swim: f32,
@@ -111,8 +115,87 @@ pub struct RawMotion {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MotionEvent {
     Swing,
+    SwingOffHand,
     Hurt,
 }
+
+impl MotionEvent {
+    /// The event an Animate action starts (0 swings the main hand, 3 the off hand).
+    pub const fn from_animation(animation: u8) -> Option<Self> {
+        match animation {
+            0 => Some(Self::Swing),
+            3 => Some(Self::SwingOffHand),
+            _ => None,
+        }
+    }
+}
+
+/// The swing fields of one entity as the real client keeps them (`swinging`, `swingTime`,
+/// `swingingArm`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SwingState {
+    pub swinging: bool,
+    pub ticks: i32,
+    pub off_hand: bool,
+}
+
+/// What differs between entity types in how the real client moves them.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct MotionRules {
+    /// How far the head may turn from the body.
+    pub head_limit: f32,
+    /// Whether the swing timer advances. The real client only counts a swing down for the
+    /// entities whose per-tick update calls it (players and the hostile mobs); every other living
+    /// entity keeps `swingTime` at -1 after an Animate packet and never draws the swing.
+    pub ticks_swing: bool,
+}
+
+impl MotionRules {
+    pub const DEFAULT: Self = Self {
+        head_limit: HEAD_LIMIT,
+        ticks_swing: true,
+    };
+}
+
+/// The rules of an entity type by its registry name.
+pub fn motion_rules(name: &str) -> MotionRules {
+    MotionRules {
+        head_limit: if matches!(name, "minecraft:player" | "minecraft:mannequin") {
+            AVATAR_HEAD_LIMIT
+        } else {
+            HEAD_LIMIT
+        },
+        ticks_swing: !STILL_SWING_TYPES.contains(&name),
+    }
+}
+
+/// Entity types whose swing the real client never counts down (measured: after an Animate
+/// packet `swingTime` stays -1; `swing_types` and `swing_empty_hands` traces). All 29 hostile
+/// types measured (zombie, husk, drowned, skeletons, creeper, spiders, enderman, witch, illagers,
+/// vex, blaze, piglins, warden, ...) do count down, so a type missing from here does too.
+const STILL_SWING_TYPES: &[&str] = &[
+    "minecraft:allay",
+    "minecraft:armor_stand",
+    "minecraft:bat",
+    "minecraft:cat",
+    "minecraft:chicken",
+    "minecraft:cow",
+    "minecraft:ghast",
+    "minecraft:hoglin",
+    "minecraft:horse",
+    "minecraft:iron_golem",
+    "minecraft:magma_cube",
+    "minecraft:mannequin",
+    "minecraft:phantom",
+    "minecraft:pig",
+    "minecraft:rabbit",
+    "minecraft:sheep",
+    "minecraft:slime",
+    "minecraft:snow_golem",
+    "minecraft:villager",
+    "minecraft:wandering_trader",
+    "minecraft:wolf",
+];
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Motion {
@@ -141,11 +224,14 @@ pub struct Motion {
     limb_swing: f32,
     limb_amount: f32,
     prev_limb_amount: f32,
+    ticks_swing: bool,
     swinging: bool,
+    swing_off_hand: bool,
     swing_ticks: i32,
     swing: f32,
     prev_swing: f32,
     hurt_time: i32,
+    death_time: i32,
     age: u32,
     swim: f32,
     prev_swim: f32,
@@ -179,23 +265,32 @@ impl Motion {
             limb_swing: 0.0,
             limb_amount: 0.0,
             prev_limb_amount: 0.0,
+            ticks_swing: true,
             swinging: false,
+            swing_off_hand: false,
             swing_ticks: 0,
             swing: 0.0,
             prev_swing: 0.0,
             hurt_time: 0,
+            death_time: 0,
             age: 0,
             swim: 0.0,
             prev_swim: 0.0,
         }
     }
 
+    fn apply_rules(&mut self, rules: MotionRules) {
+        self.head_limit = rules.head_limit;
+        self.ticks_swing = rules.ticks_swing;
+    }
+
     pub fn event(&mut self, event: MotionEvent) {
         match event {
-            MotionEvent::Swing => {
+            MotionEvent::Swing | MotionEvent::SwingOffHand => {
                 if !self.swinging || self.swing_ticks >= SWING_TICKS / 2 || self.swing_ticks < 0 {
                     self.swing_ticks = -1;
                     self.swinging = true;
+                    self.swing_off_hand = event == MotionEvent::SwingOffHand;
                 }
             }
             MotionEvent::Hurt => self.hurt_time = HURT_TICKS,
@@ -254,16 +349,18 @@ impl Motion {
             self.head_steps -= 1;
         }
 
-        if self.swinging {
-            self.swing_ticks += 1;
-            if self.swing_ticks >= SWING_TICKS {
+        if self.ticks_swing {
+            if self.swinging {
+                self.swing_ticks += 1;
+                if self.swing_ticks >= SWING_TICKS {
+                    self.swing_ticks = 0;
+                    self.swinging = false;
+                }
+            } else {
                 self.swing_ticks = 0;
-                self.swinging = false;
             }
-        } else {
-            self.swing_ticks = 0;
+            self.swing = self.swing_ticks as f32 / SWING_TICKS as f32;
         }
-        self.swing = self.swing_ticks as f32 / SWING_TICKS as f32;
 
         let dx = self.pos[0] - self.prev_pos[0];
         let dz = self.pos[2] - self.prev_pos[2];
@@ -283,6 +380,12 @@ impl Motion {
 
         if self.hurt_time > 0 {
             self.hurt_time -= 1;
+        }
+        // A living entity whose health (entity data 9) is zero or less keeps flashing red while
+        // the server lets it lie there: the real client counts its death time up every tick.
+        if matches!(entity.metadata.get(&HEALTH_INDEX), Some(EntityDataValue::Float(health)) if *health <= 0.0)
+        {
+            self.death_time = self.death_time.saturating_add(1);
         }
         self.age = self.age.wrapping_add(1);
     }
@@ -342,6 +445,25 @@ impl Motion {
         }
     }
 
+    /// The swing fields and the hurt countdown the real client keeps (`swinging`, `swingTime`,
+    /// `swingingArm`, `hurtTime`).
+    pub fn swing_state(&self) -> SwingState {
+        SwingState {
+            swinging: self.swinging,
+            ticks: self.swing_ticks,
+            off_hand: self.swing_off_hand,
+        }
+    }
+
+    pub fn hurt_time(&self) -> i32 {
+        self.hurt_time
+    }
+
+    /// Ticks since the entity's health went to zero (0 while it lives).
+    pub fn death_time(&self) -> i32 {
+        self.death_time
+    }
+
     pub fn sample(&self, t: f32) -> EntityPose {
         let lerp = |a: f64, b: f64| a + (b - a) * f64::from(t);
         let body_yaw = lerp_angle(self.prev_body_yaw, self.body_yaw, t);
@@ -365,7 +487,8 @@ impl Motion {
             limb_amount,
             age: self.age as f32 + t,
             swing: self.prev_swing + swing_delta * t,
-            hurt: self.hurt_time > 0,
+            swing_off_hand: self.swing_off_hand,
+            hurt: self.hurt_time > 0 || self.death_time > 0,
             swim: self.prev_swim + (self.swim - self.prev_swim) * t,
         }
     }
@@ -390,16 +513,24 @@ impl Motions {
     /// Like `track`, with each entity's head limit (players and mannequins turn their heads
     /// 50 degrees from the body, everything else 75).
     pub fn track_with(&mut self, entities: &EntityStore, head_limit: impl Fn(&Entity) -> f32) {
+        self.track_rules(entities, |entity| MotionRules {
+            head_limit: head_limit(entity),
+            ..MotionRules::DEFAULT
+        });
+    }
+
+    /// Like `track`, with each entity's rules (`motion_rules` by type name).
+    pub fn track_rules(&mut self, entities: &EntityStore, rules: impl Fn(&Entity) -> MotionRules) {
         self.motions.retain(|id, _| entities.get(*id).is_some());
         for entity in entities.iter() {
             let motion = self.motions.entry(entity.id).or_insert_with(|| {
                 let mut motion = Motion::new(entity);
-                motion.head_limit = head_limit(entity);
+                motion.apply_rules(rules(entity));
                 motion
             });
             if motion.uuid != entity.uuid {
                 *motion = Motion::new(entity);
-                motion.head_limit = head_limit(entity);
+                motion.apply_rules(rules(entity));
             }
         }
     }

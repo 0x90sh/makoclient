@@ -27,6 +27,8 @@ struct VertexOut {
     @location(2) rel: vec3<f32>,
 };
 
+const HURT_MIX: f32 = 0.3;
+
 fn fog_factor(distance: f32) -> f32 {
     if fog.eye_start.w < 0.0 {
         return 1.0 - exp(-fog.color_end.w * distance);
@@ -51,12 +53,15 @@ fn vs_main(v: VertexIn) -> VertexOut {
 @fragment
 fn fs_main(v: VertexOut) -> @location(0) vec4<f32> {
     let texel = textureSample(sheet, sheet_sampler, v.uv);
-    if (texel.a * v.color.a < 0.1) {
+    let alpha = abs(v.color.a);
+    if (texel.a * alpha < 0.1) {
         discard;
     }
-    let shaded = texel.rgb * v.color.rgb;
+    // A negative alpha marks a hurt entity: mix toward the hit colour before the shading.
+    let flash = select(0.0, clamp(fog.hit.w * HURT_MIX, 0.0, 1.0), v.color.a < 0.0);
+    let shaded = mix(texel.rgb, fog.hit.rgb, flash) * v.color.rgb;
     let f = fog_factor(length(v.rel));
-    return vec4<f32>(mix(shaded, fog.color_end.rgb, f), texel.a * v.color.a);
+    return vec4<f32>(mix(shaded, fog.color_end.rgb, f), texel.a * alpha);
 }
 
 // The enchantment glint: v.uv holds glint tiles (turned and scrolled on the CPU), v.color.xy the
