@@ -1410,8 +1410,8 @@ impl OptionsScreen {
         } else {
             h - FOOTER + ((FOOTER - BUTTON_H) / 2.0).ceil()
         };
-        let left = Rect::new(x - 155.0, y, HALF_W, BUTTON_H);
-        let right = Rect::new(x + 5.0, y, HALF_W, BUTTON_H);
+        let left = Rect::new(x - 154.0, y, HALF_W, BUTTON_H);
+        let right = Rect::new(x + 4.0, y, HALF_W, BUTTON_H);
         match self.page {
             Page::KeyBinds => [Some((Hit::ResetKeys, left)), Some((Hit::Done, right))],
             Page::Language => [Some((Hit::FontSettings, left)), Some((Hit::Done, right))],
@@ -1497,6 +1497,11 @@ impl OptionsScreen {
         };
         match hit {
             Hit::Done => self.back(options),
+            // The real button is greyed out while every bind is at its default (measured frame
+            // `screen_keybinds-keybinds`).
+            Hit::ResetKeys if options.keys.all_default() && options.modern.binds_default() => {
+                Outcome::None
+            }
             Hit::ResetKeys => {
                 options.keys.reset_all();
                 options.modern.reset_binds();
@@ -1702,7 +1707,17 @@ impl OptionsScreen {
                 _ => ("gui.done", "Done"),
             };
             let label = tr(&self.lang, key, fallback);
-            draw_button(ui, rect, label, true, rect.contains(cursor), TEXT);
+            let enabled = hit != Hit::ResetKeys
+                || !(options.keys.all_default() && options.modern.binds_default());
+            let color = if enabled { TEXT } else { 0xa0a0a0 };
+            draw_button(
+                ui,
+                rect,
+                label,
+                enabled,
+                enabled && rect.contains(cursor),
+                color,
+            );
         }
     }
 

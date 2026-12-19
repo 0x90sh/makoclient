@@ -81,3 +81,44 @@ fn the_echo_of_the_real_server_decodes_and_re_encodes_to_the_same_bytes() {
     chat.encode_body(&mut bytes).unwrap();
     assert_eq!(bytes, real);
 }
+
+/// Client Information as the real client sends it after the options it was set to change
+/// (`traces/1.21.11-client-info/client_info.json`, oracle scenarios `62_client_info_cs` and
+/// `63_client_info_opts`: the language switched to cs_cz, and chat "commands only", colours off, left
+/// hand, minimal particles, server listing off, each followed by the options screen's broadcast).
+#[test]
+fn client_information_matches_the_real_wires_for_changed_options() {
+    use mako_client_base::game_options::{ChatVisibility, GameOptions, Particles};
+    use mako_client_base::v774_settings::{Setting, client_information};
+
+    let path =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("traces/1.21.11-client-info/client_info.json");
+    let trace: Value = serde_json::from_str(&fs::read_to_string(path).unwrap()).unwrap();
+    let wires = |name: &str| -> Vec<Vec<u8>> {
+        trace[name]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|f| unhex(f["wire"].as_str().unwrap()))
+            .collect()
+    };
+    let encode = |options: &GameOptions| {
+        let mut body = Vec::new();
+        client_information(options).encode_body(&mut body).unwrap();
+        body
+    };
+    let mut options = GameOptions::default();
+    options.render_distance = 16;
+    // The real client's first packet of the scenario is the default English one.
+    assert_eq!(encode(&options), wires("client_info_cs")[0]);
+    options.lang = "cs_CZ".into();
+    assert_eq!(encode(&options), wires("client_info_cs")[1]);
+    let mut options = GameOptions::default();
+    options.render_distance = 16;
+    options.chat_visibility = ChatVisibility::CommandsOnly;
+    options.chat_colors = false;
+    options.particles = Particles::Minimal;
+    options.modern.set(Setting::MainHand, 0.0);
+    options.modern.toggle(Setting::AllowServerListing);
+    assert_eq!(encode(&options), wires("client_info_opts")[0]);
+}

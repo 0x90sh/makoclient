@@ -297,6 +297,9 @@ struct UrlPrompt {
     url: String,
     /// Close the dialog under it once the link opened.
     then_close: bool,
+    /// The pause menu's own links (Give Feedback, Report Bugs): "Open in Browser" instead of Yes
+    /// and no warning line, and it ends back in the pause menu.
+    trusted: bool,
     buttons: [Rect; 3],
 }
 
@@ -314,6 +317,8 @@ enum Screen {
 pub struct ServerScreens {
     screen: Option<Screen>,
     prompt: Option<UrlPrompt>,
+    /// A link prompt that came from the pause menu ended: the pause menu is shown again.
+    reopen_pause: bool,
     links: Vec<LinkEntry>,
     clipboard: Option<SystemClipboard>,
 }
@@ -567,13 +572,36 @@ impl ServerScreens {
         Self {
             screen: None,
             prompt: None,
+            reopen_pause: false,
             links: Vec::new(),
             clipboard: None,
         }
     }
 
     pub fn is_open(&self) -> bool {
-        self.screen.is_some()
+        self.screen.is_some() || self.prompt.is_some()
+    }
+
+    /// The pause menu's Give Feedback and Report Bugs: the real client asks first whether to open the
+    /// link or copy it (measured: two lines, "Open in Browser", "Copy to Clipboard", "Cancel"), and
+    /// Copy and Cancel both lead back to the pause menu.
+    /// The pause menu's link prompt ended (Copy, Cancel, Escape or Open): show the pause menu again.
+    pub fn take_reopen_pause(&mut self) -> bool {
+        std::mem::take(&mut self.reopen_pause)
+    }
+
+    pub fn open_link_prompt(&mut self, url: &str) -> bool {
+        if !crate::links::is_allowed(url) {
+            return false;
+        }
+        self.screen = None;
+        self.prompt = Some(UrlPrompt {
+            url: url.to_owned(),
+            then_close: false,
+            trusted: true,
+            buttons: [Rect::new(0.0, 0.0, 0.0, 0.0); 3],
+        });
+        true
     }
 
     pub fn has_links(&self) -> bool {
@@ -772,8 +800,9 @@ impl ServerScreens {
         now: Instant,
     ) -> Outcome {
         let _ = now;
-        if self.prompt.is_some() {
+        if let Some(prompt) = &self.prompt {
             if code == KeyCode::Escape {
+                self.reopen_pause = prompt.trusted;
                 self.prompt = None;
             }
             return Outcome::default();
@@ -897,18 +926,29 @@ impl ServerScreens {
             let hit = prompt.buttons.iter().position(|r| r.contains(cursor));
             let url = prompt.url.clone();
             let then_close = prompt.then_close;
+            let trusted = prompt.trusted;
             match hit {
                 Some(0) => {
                     if let Err(error) = crate::links::open(&url) {
                         log::warn!("cannot open {}: {error}", mako_auth::redact(&url));
                     }
                     self.prompt = None;
+                    self.reopen_pause = trusted;
                     if then_close {
                         self.pop(&mut out);
                     }
                 }
-                Some(1) => self.clipboard().set(&url),
-                Some(_) => self.prompt = None,
+                Some(1) => {
+                    self.clipboard().set(&url);
+                    if trusted {
+                        self.prompt = None;
+                        self.reopen_pause = true;
+                    }
+                }
+                Some(_) => {
+                    self.prompt = None;
+                    self.reopen_pause = trusted;
+                }
                 None => {}
             }
             return out;
@@ -1072,6 +1112,7 @@ impl ServerScreens {
                 if crate::links::is_allowed(&url) {
                     self.prompt = Some(UrlPrompt {
                         url,
+                        trusted: false,
                         then_close: apply_after,
                         buttons: [Rect::new(0.0, 0.0, 0.0, 0.0); 3],
                     });
@@ -1147,7 +1188,7 @@ impl ServerScreens {
         let size = ui.size();
         let asking = self.prompt.is_some();
         match &mut self.screen {
-            None => return,
+            None => {}
             Some(Screen::Sign(sign)) => draw_sign(ui, sign, size, lang, now, cursor, textures),
             Some(Screen::Book(book)) => book.draw(ui, cursor, lang, now, textures),
             Some(Screen::Dialog(stack)) => {
@@ -1536,14 +1577,7 @@ fn layout_links(ui: &mut Ui, d: &mut DialogScreen, size: (f32, f32)) {
 fn draw_links(ui: &mut Ui, d: &mut DialogScreen, size: (f32, f32), cursor: (f32, f32)) {
     crate::v774_pause::Pause::draw_shade(ui);
     let title: String = d.title.iter().flatten().map(|s| s.text.as_str()).collect();
-    ui.text(
-        d.title_x,
-        d.title_y,
-        &title,
-        TEXT_SIZE,
-        Weight::Regular,
-        rgb(WHITE),
-    );
+    crate::v774_options::shadowed(ui, d.title_x, d.title_y, &title, WHITE);
     // The warning button is the jar's own sprite; the stacked bars only stand in when the jar has none.
     if let Some(src) = crate::v774_options::warning_button_sprite(d.icon.contains(cursor)) {
         ui.sprite(d.icon.x, d.icon.y, d.icon.w, d.icon.h, src, rgb(WHITE));
@@ -1758,14 +1792,25 @@ fn draw_prompt(
     // the menu shade over the blurred world, three centred lines 17 apart from y 75 (the url
     // white, the warning pink 0xffcccc), and three 100 wide buttons 4 apart at y 144.
     crate::v774_pause::Pause::draw_shade(ui);
-    let top = 75.0;
+    // The pause menu's own links (oracle run 50527630411, scenario `feedback_play`, widgets
+    // measured): two lines from y 85 and the buttons at y 135.
+    let top = if prompt.trusted { 85.0 } else { 75.0 };
+    let button_y = if prompt.trusted { 135.0 } else { 144.0 };
     let lines = [
         (
-            translate(
-                lang,
-                "chat.link.confirm",
-                "Are you sure you want to open the following website?",
-            ),
+            if prompt.trusted {
+                translate(
+                    lang,
+                    "chat.link.confirmTrusted",
+                    "Do you want to open this link or copy it to your clipboard?",
+                )
+            } else {
+                translate(
+                    lang,
+                    "chat.link.confirm",
+                    "Are you sure you want to open the following website?",
+                )
+            },
             top,
             WHITE,
         ),
@@ -1780,7 +1825,8 @@ fn draw_prompt(
             0xffcccc,
         ),
     ];
-    for (text, y, color) in lines {
+    let shown = if prompt.trusted { 2 } else { 3 };
+    for &(text, y, color) in &lines[..shown] {
         let tw = ui.text_width(text, TEXT_SIZE, Weight::Regular);
         ui.set_clip(Some((8.0, y, w - 16.0, LINE)));
         ui.text(
@@ -1794,16 +1840,24 @@ fn draw_prompt(
         ui.set_clip(None);
     }
     let _ = h;
-    let labels = [
-        translate(lang, "gui.yes", "Yes"),
-        translate(lang, "chat.copy", "Copy to Clipboard"),
-        translate(lang, "gui.no", "No"),
-    ];
+    let labels = if prompt.trusted {
+        [
+            translate(lang, "chat.link.open", "Open in Browser"),
+            translate(lang, "chat.copy", "Copy to Clipboard"),
+            translate(lang, "gui.cancel", "Cancel"),
+        ]
+    } else {
+        [
+            translate(lang, "gui.yes", "Yes"),
+            translate(lang, "chat.copy", "Copy to Clipboard"),
+            translate(lang, "gui.no", "No"),
+        ]
+    };
     let left = (w - (3.0 * 100.0 + 2.0 * GAP)) / 2.0;
     for (i, label) in labels.into_iter().enumerate() {
         let rect = Rect::new(
             left.floor() + i as f32 * (100.0 + GAP),
-            144.0,
+            button_y,
             100.0,
             BUTTON_H,
         );
@@ -1994,6 +2048,52 @@ mod tests {
                 payload: Some(c(vec![("k", Nbt::Int(3))])),
             })]
         );
+    }
+
+    /// The pause menu's Give Feedback: three buttons at y 135 (Open in Browser, Copy to Clipboard,
+    /// Cancel) and Copy, Cancel and Escape all lead back to the pause menu, as on the real client.
+    #[test]
+    fn the_pause_menus_link_prompt_leads_back_to_the_pause_menu() {
+        let mut screens = ServerScreens::new();
+        assert!(!screens.open_link_prompt("file:///etc/passwd"));
+        assert!(!screens.is_open());
+        for (index, label) in [(1usize, "copy"), (2, "cancel")] {
+            assert!(screens.open_link_prompt("https://aka.ms/javafeedback?ref=game"));
+            assert!(screens.is_open() && screens.wants_blur());
+            let mut ui = Ui::new();
+            ui.begin(854, 480, 2.0);
+            screens.draw(
+                &mut ui,
+                (0.0, 0.0),
+                &lang(),
+                now(),
+                &ContainerTextures::empty(),
+            );
+            let rects = screens.prompt.as_ref().unwrap().buttons;
+            assert_eq!(
+                rects.map(|r| (r.x, r.y, r.w)),
+                [
+                    (59.0, 135.0, 100.0),
+                    (163.0, 135.0, 100.0),
+                    (267.0, 135.0, 100.0)
+                ]
+            );
+            let r = rects[index];
+            let out = screens.press(
+                MouseButton::Left,
+                (r.x + 2.0, r.y + 2.0),
+                SIZE,
+                &lang(),
+                now(),
+            );
+            let _ = out;
+            assert!(screens.take_reopen_pause(), "{label}");
+            assert!(!screens.is_open(), "{label}");
+        }
+        assert!(screens.open_link_prompt("https://aka.ms/snapshotbugs?ref=game"));
+        let out = screens.key(KeyCode::Escape, None, false, false, &lang(), now());
+        let _ = out;
+        assert!(screens.take_reopen_pause() && !screens.is_open());
     }
 
     #[test]

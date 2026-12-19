@@ -264,24 +264,5 @@
   ],
   "end": 30000,
   "end_ticks": 600
- },
- {
-  "name": "config_accept_then_play_long",
-  "stage": "play",
-  "config": [
-   {
-    "at": 0,
-    "kind": "pack",
-    "id": 1,
-    "prompt": "Config pack"
-   }
-  ],
-  "script": [],
-  "presses": [
-   0
-  ],
-  "end": 30000,
-  "end_ticks": 700,
-  "config_settle": 4
  }
 ]

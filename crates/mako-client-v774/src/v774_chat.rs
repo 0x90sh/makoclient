@@ -44,6 +44,8 @@ const MAX_SERVER_SUGGESTIONS: usize = 4096;
 const CHAT_SHOW: Duration = Duration::from_secs(10);
 const ACTION_BAR_SHOW: Duration = Duration::from_secs(3);
 const LINE: f32 = 9.0;
+/// The typed text's colour: 221 on every channel in the real 1.21.11 frames (`chat_input-typed`).
+const INPUT_TEXT: u32 = 0xdddddd;
 /// The grey bar left of a server message.
 const TAG_BAR_WIDTH: f32 = 2.0;
 /// Chat Text Size 0 would divide by zero; nothing is drawn below this anyway.
@@ -1249,9 +1251,7 @@ impl ChatOverlay {
             let Some(message) = self.messages.remove(next) else {
                 break;
             };
-            for pieces in
-                wrap_chat_spans(ui, &message.spans, (self.look.width / scale).floor() - 4.0)
-            {
+            for pieces in wrap_chat_spans(ui, &message.spans, (self.look.width / scale).floor()) {
                 self.lines.push_back(Line {
                     pieces,
                     signature: message.signature.clone(),
@@ -1417,14 +1417,7 @@ impl ChatOverlay {
         }
         input.scroll = first;
         let shown = input.edit.slice(first, last);
-        ui.text(
-            INPUT_LEFT,
-            y,
-            &shown,
-            TEXT_SIZE,
-            Weight::Regular,
-            rgb(WHITE),
-        );
+        shadowed_text(ui, INPUT_LEFT, y, &shown, INPUT_TEXT);
         if text_field::blink(input.opened_at.elapsed().as_millis()) {
             let cursor_x = INPUT_LEFT
                 + ui.text_width(
@@ -1433,9 +1426,9 @@ impl ChatOverlay {
                     Weight::Regular,
                 );
             if cursor_at < count {
-                ui.rect(cursor_x, y - 1.0, 1.0, LINE + 1.0, rgb(WHITE), 0.0);
+                ui.rect(cursor_x, y - 1.0, 1.0, LINE + 1.0, rgb(INPUT_TEXT), 0.0);
             } else {
-                shadowed_text(ui, cursor_x, y, "_", WHITE);
+                shadowed_text(ui, cursor_x, y, "_", INPUT_TEXT);
             }
         }
         if let Some(completion) = &input.completion {
