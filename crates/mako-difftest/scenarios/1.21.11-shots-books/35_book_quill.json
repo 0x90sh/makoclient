@@ -70,12 +70,6 @@
    "ui": {
     "text": "Y"
    }
-  },
-  {
-   "tick": 44,
-   "ui": {
-    "key": 256
-   }
   }
  ],
  "steps": [
@@ -92,12 +86,17 @@
    "keys": ""
   },
   {
-   "ticks": 22,
+   "ticks": 14,
    "keys": "",
    "screenshot": "quill"
   },
   {
-   "ticks": 14,
+   "ticks": 6,
+   "keys": "",
+   "screenshot": "quillb"
+  },
+  {
+   "ticks": 10,
    "keys": ""
   }
  ],
