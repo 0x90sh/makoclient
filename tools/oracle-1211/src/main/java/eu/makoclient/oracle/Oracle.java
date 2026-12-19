@@ -635,6 +635,14 @@ public final class Oracle {
 					types.getOrThrow(BuiltinDimensionTypes.OVERWORLD);
 			Map<ResourceKey<LevelStem>, LevelStem> stems = new HashMap<>();
 			stems.put(LevelStem.OVERWORLD, new LevelStem(overworld, new FlatLevelSource(settings)));
+			// Scenario folders with "dimension" in their name change dimension, so the Nether and
+			// the End exist too, as empty void worlds (chunks load at once).
+			if (System.getProperty("mako.oracle.scenarios", "").contains("dimension")) {
+				stems.put(LevelStem.NETHER, new LevelStem(types.getOrThrow(BuiltinDimensionTypes.NETHER),
+						new FlatLevelSource(settings)));
+				stems.put(LevelStem.END, new LevelStem(types.getOrThrow(BuiltinDimensionTypes.END),
+						new FlatLevelSource(settings)));
+			}
 			return new WorldDimensions(stems);
 		}, mc.screen);
 		phase = Phase.WAIT_WORLD;

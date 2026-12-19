@@ -118,6 +118,18 @@ use winit::event_loop::{ControlFlow, EventLoop};
 
 const OFFLINE_ALLOWED: bool = cfg!(any(debug_assertions, feature = "dev"));
 
+/// Development and debug builds only: `MAKO_TEST_PANIC=<stage>` panics when the client reaches that
+/// stage (`startup`, `1.8.9` or `1.21.11`, the headless game paths), so a test can check the crash
+/// report and the log of a child process. Release builds ignore the variable.
+fn test_panic(stage: &str) {
+    if cfg!(any(debug_assertions, feature = "dev"))
+        && std::env::var("MAKO_TEST_PANIC").is_ok_and(|wanted| wanted == stage)
+    {
+        log::info!("test panic requested at stage {stage}");
+        panic!("test panic requested by MAKO_TEST_PANIC ({stage})");
+    }
+}
+
 /// Run the graphical client with the command-line arguments of this process.
 pub fn run() -> Result<()> {
     startup::begin();
@@ -129,10 +141,7 @@ pub fn run() -> Result<()> {
 
     crash::install();
 
-    #[cfg(feature = "dev")]
-    if std::env::var_os("MAKO_TEST_PANIC").is_some() {
-        panic!("test panic requested by MAKO_TEST_PANIC");
-    }
+    test_panic("startup");
 
     let args: Vec<String> = std::env::args().skip(1).collect();
     let has = |flag: &str| args.iter().any(|a| a == flag);
@@ -269,6 +278,8 @@ pub fn run() -> Result<()> {
             .transpose()
             .context("invalid --seconds")?
             .unwrap_or(15);
+        log::info!("starting the 1.21.11 headless game");
+        test_panic("1.21.11");
         if let Some(path) = value("--bot-route") {
             let route = bot::route::Route::load(std::path::Path::new(path))?;
             let seconds = value("--seconds")
@@ -313,6 +324,8 @@ pub fn run() -> Result<()> {
         }
         let scenario_name = scenario_name.unwrap_or("idle");
         let scenario = bot::Scenario::parse(scenario_name)?;
+        log::info!("starting the 1.8.9 headless game");
+        test_panic("1.8.9");
         let seconds = value("--seconds")
             .map(str::parse)
             .transpose()

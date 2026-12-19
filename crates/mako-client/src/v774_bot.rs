@@ -159,8 +159,12 @@ impl Bot {
                 self.terrain_wait = Some(0);
                 let entity_id = self.local.entity_id();
                 let hardcore = self.local.hardcore();
-                self.local
-                    .join(entity_id, respawn.spawn.game_mode, hardcore);
+                self.local.respawn(
+                    entity_id,
+                    respawn.spawn.game_mode,
+                    hardcore,
+                    respawn.copy_metadata,
+                );
             }
             PlayEvent::Chunk(chunk) => {
                 if self.world.load_chunk(&chunk).is_ok() {
