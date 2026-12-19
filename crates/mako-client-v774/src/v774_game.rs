@@ -461,6 +461,33 @@ fn refresh_loom_flags(
     );
 }
 
+/// The icon of a banner item: its flag from the base colour in the item name and the
+/// `pattern:dye` layers the icon key carries.
+fn banner_item_icon(
+    banners: &mut banners::Banners,
+    item: &str,
+    layers: &str,
+    read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
+) -> Option<mako_assets::Image> {
+    let base = item
+        .strip_prefix("minecraft:")
+        .and_then(|name| name.strip_suffix("_banner"))
+        .and_then(|colour| {
+            mako_render::v774::block_entities::DYE_NAMES
+                .iter()
+                .position(|dye| *dye == colour)
+        })?;
+    let layers: Vec<(&str, usize)> = layers
+        .split(',')
+        .filter_map(|layer| {
+            let (pattern, dye) = layer.rsplit_once(':')?;
+            Some((pattern, dye.parse().ok()?))
+        })
+        .collect();
+    let flag = banners.flag_image(base, &layers, read)?;
+    Some(crate::v774_icons::banner_icon(&flag))
+}
+
 struct Gfx {
     window: Arc<Window>,
     renderer: Renderer,
@@ -546,6 +573,8 @@ pub struct Game {
     tag_style: mako_render::LabelStyle,
     sign_text: SignTexts,
     banners: banners::Banners,
+    /// Its own flag compositor for banner item icons (the loom refresh holds `banners`).
+    icon_banners: banners::Banners,
     maps: maps::MapStore,
     map_draw: maps::MapDraw,
     /// The map and revision the cartography table's picture shows.
@@ -774,6 +803,7 @@ impl Game {
             tag_style,
             sign_text: SignTexts::default(),
             banners: banners::Banners::default(),
+            icon_banners: banners::Banners::default(),
             maps: maps::MapStore::default(),
             map_draw: maps::MapDraw::default(),
             map_preview: None,
@@ -3436,10 +3466,16 @@ impl Game {
             self.assets.icons.begin_frame();
             let renderer = &gfx.renderer;
             let icon_cache = &mut self.assets.icons;
+            let banner_cache = &mut self.icon_banners;
             let mut resolve = |name: &str| {
-                icon_cache.slot(name, &mut |slot, image| {
-                    renderer.set_server_icon(slot, image)
-                })
+                let mut upload =
+                    |slot, image: &mako_assets::Image| renderer.set_server_icon(slot, image);
+                match name.split_once('|') {
+                    Some((item, layers)) => icon_cache.slot_with(name, &mut upload, |read| {
+                        banner_item_icon(banner_cache, item, layers, read)
+                    }),
+                    None => icon_cache.slot(name, &mut upload),
+                }
             };
             let icons = menu_icons(
                 &self.world.inventory,

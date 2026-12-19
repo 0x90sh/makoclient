@@ -596,6 +596,7 @@ pub fn map_lines(slot: &Slot, data: Option<(i8, bool)>, lang: &Lang, out: &mut V
             TooltipLine {
                 text: text("filled_map.unknown", "Unknown Map"),
                 color: GRAY,
+                italic: false,
             },
         );
         return;

@@ -2,7 +2,7 @@ use std::cmp::Ordering;
 use std::collections::HashMap;
 
 use mako_assets::{Image, VersionJar, decode_png};
-use mako_protocol::v774::slot::Slot;
+use mako_protocol::v774::slot::{DataComponent, RegistryHolder, Slot};
 use mako_render::{Renderer, Ui, Weight, rgb, rgba};
 use mako_world_v774::{InventoryState, ItemRegistry, PLAYER_MENU_SLOTS, RegistryLookups};
 
@@ -144,7 +144,55 @@ pub fn slot_icon(
     if slot.is_empty() {
         return SlotIcon::EMPTY;
     }
+    if let Some(icon) = banner_slot_icon(slot, lookups, resolve) {
+        return icon;
+    }
     item_icon(slot.item_id, slot.count, lookups, items, resolve)
+}
+
+thread_local! {
+    static BANNER_KEY: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
+}
+
+/// A banner with pattern layers is asked for as `minecraft:red_banner|pattern:dye,...` (the
+/// layers' names and dye ids), so the icon shows its flag. The key is built in a reused buffer.
+fn banner_slot_icon(
+    slot: &Slot,
+    lookups: &RegistryLookups,
+    resolve: IconResolver,
+) -> Option<SlotIcon> {
+    use std::fmt::Write;
+    let layers = slot.added.iter().find_map(|c| match c {
+        DataComponent::BannerPatterns(layers) if !layers.is_empty() => Some(layers),
+        _ => None,
+    })?;
+    let name = lookups.item_name(slot.item_id)?;
+    if !name.ends_with("_banner") {
+        return None;
+    }
+    let found = BANNER_KEY.with(|key| {
+        let mut key = key.borrow_mut();
+        key.clear();
+        key.push_str(name);
+        key.push('|');
+        for (index, layer) in layers.iter().enumerate() {
+            let pattern = match &layer.pattern {
+                RegistryHolder::Registry(id) => lookups.name("minecraft:banner_pattern", *id),
+                RegistryHolder::Direct(data) => Some(data.asset_id.as_str()),
+            }?;
+            if index > 0 {
+                key.push(',');
+            }
+            let pattern = pattern.strip_prefix("minecraft:").unwrap_or(pattern);
+            let _ = write!(key, "{pattern}:{}", layer.color);
+        }
+        Some(resolve(&key))
+    })?;
+    Some(SlotIcon {
+        rgb: color_of(name.as_bytes()),
+        count: slot.count,
+        slot: found,
+    })
 }
 
 pub fn menu_icons(
@@ -2532,6 +2580,44 @@ mod tests {
         assert_eq!(unknown.slot, None);
         assert_eq!(unknown.rgb, color_of(&50_i32.to_le_bytes()));
         assert_eq!(asked, vec!["minecraft:dirt".to_string()]);
+    }
+
+    #[test]
+    fn a_patterned_banner_asks_for_its_own_icon_key() {
+        use mako_protocol::v774::slot::BannerPatternLayer;
+        let mut lookups = RegistryLookups::empty();
+        lookups.set_names(
+            "minecraft:item",
+            &["minecraft:air".into(), "minecraft:red_banner".into()],
+        );
+        lookups.set_names(
+            "minecraft:banner_pattern",
+            &["minecraft:base".into(), "minecraft:stripe_top".into()],
+        );
+        let items = ItemRegistry::empty();
+        let mut banner = Slot {
+            item_id: 1,
+            count: 1,
+            added: vec![DataComponent::BannerPatterns(vec![BannerPatternLayer {
+                pattern: RegistryHolder::Registry(1),
+                color: 11,
+            }])],
+            ..Slot::default()
+        };
+        let asked = std::cell::RefCell::new(Vec::new());
+        let mut resolve = |name: &str| {
+            asked.borrow_mut().push(name.to_string());
+            Some(3)
+        };
+        let icon = slot_icon(&banner, &lookups, &items, &mut resolve);
+        assert_eq!(icon.slot, Some(3));
+        // A plain banner keeps the item name.
+        banner.added.clear();
+        let _ = slot_icon(&banner, &lookups, &items, &mut resolve);
+        assert_eq!(
+            *asked.borrow(),
+            ["minecraft:red_banner|stripe_top:11", "minecraft:red_banner"]
+        );
     }
 
     #[test]
