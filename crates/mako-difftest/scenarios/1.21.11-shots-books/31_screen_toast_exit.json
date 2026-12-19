@@ -1,0 +1,249 @@
+{
+ "name": "screen_toast_exit",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "advancement revoke @a everything"
+   ]
+  },
+  {
+   "tick": 1,
+   "harness_advancement": {
+    "id": "minecraft:story/root",
+    "title": "Minecraft",
+    "description": "The heart and story of the game",
+    "item": "minecraft:crafting_table",
+    "toast": false,
+    "done": false
+   }
+  },
+  {
+   "tick": 2,
+   "harness_advancement": {
+    "id": "minecraft:story/mine_stone",
+    "parent": "minecraft:story/root",
+    "title": "Stone Age",
+    "description": "Mine stone with your new pickaxe",
+    "item": "minecraft:wooden_pickaxe",
+    "x": 1.0,
+    "y": 0.0,
+    "toast": true,
+    "done": false
+   }
+  },
+  {
+   "tick": 6,
+   "harness_advancement": {
+    "id": "minecraft:story/mine_stone",
+    "update_only": true,
+    "title": "Stone Age",
+    "description": "x",
+    "done": true,
+    "show": true
+   },
+   "commands": [
+    "advancement grant @a only minecraft:story/mine_stone"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 108,
+   "keys": ""
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "x00"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "x01"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "x02"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "x03"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "x04"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "x05"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "x06"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "x07"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "x08"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "x09"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "x10"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "x11"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "x12"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "x13"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "x14"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "x15"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "x16"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "x17"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "x18"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "x19"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "x20"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "x21"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "x22"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "x23"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "x24"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "x25"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "x26"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "x27"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "x28"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "x29"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "x30"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "x31"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "x32"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "x33"
+  }
+ ],
+ "toasts": true
+}

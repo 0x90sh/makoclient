@@ -54,6 +54,12 @@ REGIONS = {
     "chat full": (0, 60, 640, 350),
     "mobs": (0, 120, 854, 300),
     "whole frame": (0, 0, 854, 480),
+    # Player scenarios (scenarios/1.21.11-shots-players): the tab list of seven players with header and
+    # footer, the 80 row grid with the chat on top of it, and a bare strip of the same frames as baseline.
+    "tab players": (326, 14, 202, 232),
+    "tab columns": (112, 14, 630, 395),
+    "tab baseline": (0, 0, 854, 12),
+    "tab heads": (330, 56, 14, 150),
     # Screen panels at GUI scale 2 (a 427x240 GUI, panels centred with integer halves).
     "inventory panel": (250, 74, 352, 332),
     "chest panel": (250, 72, 352, 336),
@@ -64,6 +70,19 @@ REGIONS = {
     "hopper panel": (250, 106, 352, 266),
     "lectern book": (180, 0, 494, 480),
     "toast": (534, 0, 320, 64),
+    # Sign, book and advancements screens (the baselines are text-free boxes of the same size in the same frame)
+    "sign board": (332, 128, 190, 212),
+    "sign baseline": (600, 128, 190, 212),
+    "sign button": (226, 402, 400, 48),
+    "quill sheet": (274, 0, 292, 364),
+    "quill buttons": (226, 400, 400, 48),
+    "quill baseline": (20, 0, 200, 364),
+    "adv window": (172, 98, 508, 284),
+    "adv tabs": (172, 40, 330, 62),
+    "adv tooltip": (398, 224, 240, 76),
+    "adv done": (226, 426, 400, 44),
+    "adv title": (330, 14, 200, 36),
+    "adv baseline": (20, 98, 140, 284),
     "dialog": (100, 0, 654, 480),
     # Menus (scenarios/1.21.11-shots-menus): the whole window and the button area of the Game Menu.
     "menu frame": (0, 0, 854, 480),
@@ -121,6 +140,13 @@ TAG_BOXES = {"Bluey": (0, 114, 130, 24), "Reddy": (245, 114, 80, 24), "Zed": (54
              "Stand": (750, 114, 70, 24), "sky baseline": (330, 114, 100, 24), "Far Pig": (515, 180, 50, 20), "Farmer Cow": (260, 162, 100, 20)}
 for _m in ("a", "b", "c"):
     ENTITY_BOXES[f"nametags-{_m}"] = TAG_BOXES
+
+# Name tags of other players (scenario 17): Delta, Gamma (sneaking), Beta, Alpha from left to right, each with
+# its below-name score line; the baseline is a tag-sized box of bare sky.
+PLAYER_TAG_BOXES = {"Delta": (243, 108, 74, 36), "Gamma": (393, 138, 68, 40), "Beta": (526, 108, 90, 36),
+                    "Alpha": (684, 108, 62, 36), "sky baseline": (330, 60, 74, 36)}
+for _m in ("a", "b", "c"):
+    ENTITY_BOXES[f"player_nametags-{_m}"] = PLAYER_TAG_BOXES
 
 # The objects scenario (15): dropped items, arrows, the frame row and the big painting.
 OBJECT_BOXES = {"oak logs x64": (150, 255, 85, 65), "diamond sword": (395, 255, 70, 65), "stone x5": (555, 255, 70, 65),
@@ -194,6 +220,10 @@ for _m in ("a", "b"):
     FOCUS[f"bossbar_all-{_m}"] = ["four boss bars"]
 for _m in ("number", "blank", "fixed", "styled"):
     FOCUS[f"sidebar_rows-{_m}"] = ["sidebar full"]
+for _m in ("a", "b"):
+    FOCUS[f"tab_players-{_m}"] = ["tab players", "tab baseline"]
+for _m in ("c25", "c81"):
+    FOCUS[f"tab_columns-{_m}"] = ["tab columns", "tab baseline"]
 for _m in ("hearts", "score", "spectator"):
     FOCUS[f"tab_list-{_m}"] = ["tab rows"]
 for _m in ("a", "b", "c", "d"):
@@ -228,9 +258,23 @@ FOCUS.update({
     "screen_dialog_inputs-inputs": ["dialog"],
     "screen_dialog_confirm-confirm": ["dialog"],
     "screen_toast-toast": ["toast"],
-    "screen_sign-sign": ["dialog"],
-    "screen_book-book": ["lectern book"],
+    "screen_sign-sign": ["sign board", "sign button", "sign baseline"],
+    "sign_typed-sign": ["sign board", "sign button", "sign baseline"],
+    "screen_book-book": ["lectern book", "quill buttons", "quill baseline"],
+    "book_quill-quill": ["quill sheet", "quill buttons", "quill baseline"],
+    "book_quill-quillb": ["quill sheet", "quill baseline"],
+    "book_quill_open-quill": ["quill sheet", "quill buttons", "quill baseline"],
+    "book_quill_done-quill": ["quill sheet", "quill buttons", "quill baseline"],
+    "advancements-adv": ["adv window", "adv done", "adv title", "adv baseline"],
+    "advancements_done-adv": ["adv window", "adv tooltip", "adv done", "adv title", "adv baseline"],
+    "advancements_tabs-adv": ["adv window", "adv tabs", "adv tooltip", "adv done", "adv title", "adv baseline"],
 })
+for _i in range(0, 34):
+    FOCUS[f"screen_toast_exit-x{_i:02d}"] = ["toast"]
+for _i in range(7, 22):
+    FOCUS[f"screen_toast_slide-s{_i}"] = ["toast"]
+for _t in (8, 10, 14, 20, 30, 50, 80, 110, 140, 170):
+    FOCUS[f"screen_toast_time-t{_t}"] = ["toast"]
 for _n in ("pause", "options", "chat", "language", "controls", "keybinds"):
     for _p in ("screen_pause", "screen_options", "screen_chat_options", "screen_language", "screen_controls", "screen_keybinds",
                "screen_pause_czech", "screen_chat_options_czech"):

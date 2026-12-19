@@ -92,7 +92,7 @@ mod entities;
 mod skulls;
 use dirty::DirtyQueue;
 use entities::EntitiesV774Client;
-pub use entities::default_skin_model;
+pub use entities::{default_skin_index, default_skin_model, default_skin_path};
 
 pub const VERSION_ID: &str = "1.21.11";
 // Player Action statuses (minecraft-data pc/1.21.11).
@@ -143,6 +143,8 @@ pub struct Assets {
     containers: ContainerTextures,
     language: std::collections::HashMap<String, String>,
     entity_textures: Vec<(u16, [u32; 2], Vec<u8>)>,
+    /// The eighteen default skins (index, 64x64 image) for the tab list's faces.
+    default_faces: Vec<(usize, mako_assets::Image)>,
     particle_sheet: mako_assets::Image,
     weather_textures: Option<(mako_assets::Image, mako_assets::Image)>,
     underwater: Option<mako_assets::Image>,
@@ -595,6 +597,19 @@ pub fn load_assets_with(
             log::warn!("missing entity texture {path}");
         }
     }
+    let default_faces: Vec<(usize, mako_assets::Image)> = (0..18)
+        .filter_map(|index| {
+            let image = jar.entity_texture(&entities::default_skin_path(index), 64, 64)?;
+            Some((
+                index,
+                mako_assets::Image {
+                    width: 64,
+                    height: 64,
+                    rgba: image.rgba,
+                },
+            ))
+        })
+        .collect();
     for (slot, path) in entities::projectile_textures() {
         let [w, h] = mako_render::v774::PROJECTILE_TEX_SIZE;
         if let Some(image) = jar.entity_texture(path, w, h) {
@@ -665,6 +680,7 @@ pub fn load_assets_with(
         containers,
         language,
         entity_textures,
+        default_faces,
         particle_sheet,
         weather_textures,
         underwater,
@@ -868,6 +884,19 @@ pub fn spawn_network(
 
 // The server does not compare component hashes: it is authoritative for the
 // player inventory and resends any slot the click changed.
+/// The wood of a sign block state name (`minecraft:birch_wall_sign[...]` is `birch`), empty for any
+/// other block.
+fn sign_wood(name: &str) -> String {
+    let base = name.split('[').next().unwrap_or(name);
+    let base = base.strip_prefix("minecraft:").unwrap_or(base);
+    for suffix in ["_wall_hanging_sign", "_hanging_sign", "_wall_sign", "_sign"] {
+        if let Some(wood) = base.strip_suffix(suffix) {
+            return wood.to_owned();
+        }
+    }
+    String::new()
+}
+
 pub fn hashed(slot: &Slot) -> Option<HashedSlot> {
     if slot.is_empty() {
         return None;
@@ -1021,6 +1050,9 @@ impl Game {
             default_skin(entities::alex_slot()),
         ) {
             self.server_hud.heads.set_defaults(&steve, &alex);
+        }
+        for (index, skin) in &self.assets.default_faces {
+            self.server_hud.heads.set_default_skin(*index, skin);
         }
         if let Some(fire) = &mut self.assets.fire {
             fire.reset();
@@ -1797,8 +1829,19 @@ impl Game {
                     .block_entity(packet.pos.x, packet.pos.y, packet.pos.z)
                     .and_then(|entry| entry.data.as_ref());
                 let text = crate::v774_server_screens::sign_text(data, packet.front);
-                self.server_screens
-                    .open_sign(packet.pos, packet.front, text, Instant::now());
+                let wood = self
+                    .world
+                    .block(packet.pos.x, packet.pos.y, packet.pos.z)
+                    .and_then(|state| self.assets.registry.state_name(state))
+                    .map(|name| sign_wood(&name))
+                    .unwrap_or_default();
+                self.server_screens.open_sign(
+                    packet.pos,
+                    packet.front,
+                    &wood,
+                    text,
+                    Instant::now(),
+                );
                 self.screen_opened();
             }
             PlayEvent::OpenBook(packet) => {
@@ -2924,9 +2967,12 @@ impl Game {
             );
             crate::v774_options::set_button_sprites(button_sprites);
             self.death.draw(ui, self.local.hardcore(), cursor);
-            self.advancements.draw_toasts(ui, now);
-            self.advancements.draw(ui, cursor, self.chat.lang());
-            self.server_screens.draw(ui, cursor, self.chat.lang(), now);
+            self.advancements
+                .draw_toasts(ui, now, &self.assets.containers);
+            self.advancements
+                .draw(ui, cursor, self.chat.lang(), &self.assets.containers);
+            self.server_screens
+                .draw(ui, cursor, self.chat.lang(), now, &self.assets.containers);
             self.pause.draw(ui, cursor, &self.options);
             self.loading.draw(ui, self.chat.lang());
             if let Some(screen) = &self.pack_screen {
@@ -2941,8 +2987,11 @@ impl Game {
             if self.screenshot_pending {
                 gfx.renderer.request_screenshot();
             }
-            gfx.renderer
-                .set_background_blur(self.pause.wants_blur() || self.server_screens.wants_blur());
+            gfx.renderer.set_background_blur(
+                self.pause.wants_blur()
+                    || self.server_screens.wants_blur()
+                    || self.advancements.wants_blur(),
+            );
             gfx.renderer
                 .set_background_look(mako_render::BlurLook::MENU);
             let stats_phase = self.stats_live.then(|| lap.lap());
@@ -3487,6 +3536,23 @@ impl Game {
         if let Some(menu) = frame.menu {
             self.open_shot_menu(&menu);
         }
+        if let Some((x, y)) = frame.cursor {
+            let scale = f32::from(crate::v774_shots::GUI_SCALE);
+            self.cursor = (x * scale, y * scale);
+        }
+        for (code, text) in frame.keys {
+            if self.server_screens.is_open() {
+                let out = self.server_screens.key(
+                    code,
+                    text.as_deref(),
+                    false,
+                    false,
+                    self.chat.lang(),
+                    Instant::now(),
+                );
+                self.screens_outcome(out);
+            }
+        }
         if self.inventory_open && (frame.open_inventory || !frame.clicks.is_empty()) {
             // Like the real client, the mouse starts in the middle of the window.
             let (width, height) = crate::v774_shots::WINDOW;
@@ -3781,9 +3847,13 @@ impl Game {
             Outgoing::Interact(InteractionPacket::UseItem(use_item)) => Some(use_item.hand),
             _ => None,
         });
-        let Some(hand) = hand else {
-            return;
-        };
+        if let Some(hand) = hand {
+            self.open_book_editor(hand);
+        }
+    }
+
+    /// Shows the pages of the book and quill in `hand` (0 main, 1 off hand).
+    fn open_book_editor(&mut self, hand: i32) {
         let inventory = &self.world.inventory;
         let (slot, number) = if hand == 1 {
             (
@@ -3854,6 +3924,16 @@ impl Game {
     /// the window as the real client leaves it.
     #[cfg(feature = "dev")]
     fn open_shot_menu(&mut self, menu: &str) {
+        if menu == "quill" {
+            self.open_book_editor(0);
+            return;
+        }
+        if menu == "advancements" {
+            self.open_advancements();
+            let (width, height) = crate::v774_shots::WINDOW;
+            self.cursor = (width as f32 / 2.0, height as f32 / 2.0);
+            return;
+        }
         self.open_pause();
         // The oracle's world is singleplayer; ours is hosted over a socket.
         self.pause.set_singleplayer(true);
