@@ -1240,7 +1240,7 @@ impl Game {
             &self.world.inventory,
             &self.world.registries,
             &self.assets.items,
-            &self.assets.language,
+            self.chat.lang(),
         ) {
             self.container_packets(vec![packet]);
         }
@@ -1569,7 +1569,7 @@ impl Game {
                 self.world.inventory.open_screen(&screen);
                 let handled = self
                     .containers
-                    .open(&self.world.inventory, &self.assets.language);
+                    .open(&self.world.inventory, self.chat.lang());
                 if handled || table_open(&self.world.inventory) {
                     self.inventory_open = true;
                     self.recipe_book.screen_opened();
@@ -1753,7 +1753,7 @@ impl Game {
                 });
                 if let Some(pages) = pages {
                     self.server_screens
-                        .open_book(&pages, &self.assets.language, Instant::now());
+                        .open_book(&pages, self.chat.lang(), Instant::now());
                     self.screen_opened();
                 }
             }
@@ -1761,7 +1761,7 @@ impl Game {
                 DialogRef::Inline(tag) => {
                     if self
                         .server_screens
-                        .show_dialog(tag, &self.assets.language, Instant::now())
+                        .show_dialog(tag, self.chat.lang(), Instant::now())
                     {
                         self.screen_opened();
                     }
@@ -1778,12 +1778,12 @@ impl Game {
                 }
             }
             PlayEvent::ServerLinks(links) => {
-                self.server_screens.set_links(&links, &self.assets.language);
+                self.server_screens.set_links(&links, self.chat.lang());
                 self.pause.set_links(self.server_screens.has_links());
             }
             PlayEvent::UpdateAdvancements(packet) => {
                 self.advancements
-                    .update(&packet, &self.assets.language, Instant::now());
+                    .update(&packet, self.chat.lang(), Instant::now());
             }
             PlayEvent::SelectAdvancementsTab(packet) => self.advancements.select(&packet),
             PlayEvent::LevelParticles(packet) => {
@@ -2586,7 +2586,7 @@ impl Game {
                     &self.world.inventory,
                     &self.world.registries,
                     &self.assets.items,
-                    &self.assets.language,
+                    self.chat.lang(),
                     &mut resolve,
                 );
             }
@@ -2688,7 +2688,7 @@ impl Game {
                         let backdrop = Backdrop {
                             layout: self.recipe_book.layout(ui.size().0),
                             textures: Some(&self.assets.containers),
-                            language: Some(&self.assets.language),
+                            language: Some(self.chat.lang()),
                         };
                         let screen = if table.is_some() {
                             Screen::Table
@@ -2778,11 +2778,10 @@ impl Game {
             crate::v774_options::set_button_sprites(button_sprites);
             self.death.draw(ui, self.local.hardcore(), cursor);
             self.advancements.draw_toasts(ui, now);
-            self.advancements.draw(ui, cursor, &self.assets.language);
-            self.server_screens
-                .draw(ui, cursor, &self.assets.language, now);
+            self.advancements.draw(ui, cursor, self.chat.lang());
+            self.server_screens.draw(ui, cursor, self.chat.lang(), now);
             self.pause.draw(ui, cursor, &self.options);
-            self.loading.draw(ui, &self.assets.language);
+            self.loading.draw(ui, self.chat.lang());
             if let Some(screen) = &self.pack_screen {
                 screen.draw(ui, cursor);
             }
@@ -3256,7 +3255,7 @@ impl Game {
         self.inventory_open = true;
         self.recipe_book.screen_opened();
         self.creative = (self.local.game_mode() == GAME_MODE_CREATIVE)
-            .then(|| Creative::new(&self.assets.items, &self.assets.language));
+            .then(|| Creative::new(&self.assets.items, self.chat.lang()));
         self.set_grab(false);
     }
 
@@ -3764,7 +3763,7 @@ impl Game {
             PauseAction::Advancements => self.open_advancements(),
             PauseAction::ServerLinks => {
                 self.server_screens
-                    .open_links(&self.assets.language, Instant::now());
+                    .open_links(self.chat.lang(), Instant::now());
                 self.screen_opened();
             }
             PauseAction::Quit if self.singleplayer && !self.shell => self.leave_world(),
@@ -4067,7 +4066,7 @@ impl ApplicationHandler for Game {
                             button,
                             cursor,
                             size,
-                            &self.assets.language,
+                            self.chat.lang(),
                             Instant::now(),
                         );
                         self.screens_outcome(out);
@@ -4169,7 +4168,7 @@ impl ApplicationHandler for Game {
                             event.text.as_deref(),
                             self.ctrl,
                             self.shift,
-                            &self.assets.language,
+                            self.chat.lang(),
                             Instant::now(),
                         );
                         self.screens_outcome(out);

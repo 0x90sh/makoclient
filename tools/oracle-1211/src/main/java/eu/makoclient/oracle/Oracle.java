@@ -19,6 +19,8 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -45,7 +47,11 @@ import net.minecraft.world.SimpleMenuProvider;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.AnvilMenu;
+import net.minecraft.world.inventory.BlastFurnaceMenu;
 import net.minecraft.world.inventory.BrewingStandMenu;
+import net.minecraft.world.inventory.ContainerData;
+import net.minecraft.world.inventory.DataSlot;
+import net.minecraft.world.inventory.SmokerMenu;
 import net.minecraft.world.inventory.ChestMenu;
 import net.minecraft.world.inventory.CraftingMenu;
 import net.minecraft.world.inventory.DispenserMenu;
@@ -391,6 +397,9 @@ public final class Oracle {
 					}
 					state.put("projectiles", flying);
 				}
+				if (scenario.recordParticles) {
+					state.put("particles", recordParticles(mc));
+				}
 				if (scenario.hasUi()) {
 					state.put("ui", uiState(mc));
 				}
@@ -716,6 +725,7 @@ public final class Oracle {
 		File file = scenarioFiles.get(index);
 		try (Reader reader = Files.newBufferedReader(file.toPath(), StandardCharsets.UTF_8)) {
 			scenario = gson.fromJson(reader, Scenario.class);
+			seenParticles.clear();
 		} catch (IOException e) {
 			throw new IllegalStateException("cannot read " + file, e);
 		}
@@ -2273,6 +2283,8 @@ public final class Oracle {
 				case "hopper" -> new HopperMenu(id, inventory);
 				case "dispenser" -> new DispenserMenu(id, inventory);
 				case "furnace" -> new FurnaceMenu(id, inventory);
+				case "blast_furnace" -> new BlastFurnaceMenu(id, inventory);
+				case "smoker" -> new SmokerMenu(id, inventory);
 				case "anvil" -> new AnvilMenu(id, inventory);
 				case "enchanting" -> new EnchantmentMenu(id, inventory);
 				case "brewing" -> new BrewingStandMenu(id, inventory);
@@ -2288,8 +2300,162 @@ public final class Oracle {
 			if (window.heldItem) {
 				menu.getSlot(0).set(player.getMainHandItem().copy());
 			}
+			if (!window.data.isEmpty()) {
+				applyData(menu, window.kind, window.data);
+			}
 			return menu;
 		}, Component.literal(window.title)));
+	}
+
+	/**
+	 * Every particle the client's particle engine holds, found by reflection (no names of the engine's own
+	 * containers are assumed): its class, a stable id, the name of its sprite and every numeric field of the
+	 * particle classes (position, previous position, motion, age, lifetime, size, gravity, friction, ...).
+	 */
+	/** Particles seen in earlier ticks of this scenario: they are written again with these fields only. */
+	private final Set<Integer> seenParticles = new java.util.HashSet<>();
+	private static final Set<String> COMPACT_PARTICLE_FIELDS = Set.of("quadSize", "x", "y", "z", "xd", "yd", "zd",
+			"age", "alpha", "rCol", "gCol", "bCol", "onGround", "removed");
+
+	private List<Map<String, Object>> recordParticles(Minecraft mc) {
+		List<Object> found = new ArrayList<>();
+		Set<Object> seen = Collections.newSetFromMap(new IdentityHashMap<>());
+		try {
+			Field engine = Minecraft.class.getDeclaredField("particleEngine");
+			engine.setAccessible(true);
+			collectParticles(engine.get(mc), found, 0, seen);
+		} catch (ReflectiveOperationException e) {
+			throw new IllegalStateException(e);
+		}
+		List<Map<String, Object>> out = new ArrayList<>();
+		for (Object particle : found) {
+			if (out.size() >= 4000) {
+				break;
+			}
+			Map<String, Object> entry = new LinkedHashMap<>();
+			boolean again = !seenParticles.add(System.identityHashCode(particle));
+			entry.put("class", particle.getClass().getName());
+			entry.put("uid", System.identityHashCode(particle));
+			try {
+				for (Class<?> c = particle.getClass(); c != null && c.getName().startsWith("net.minecraft.client.particle."); c = c.getSuperclass()) {
+					for (Field field : c.getDeclaredFields()) {
+						if (java.lang.reflect.Modifier.isStatic(field.getModifiers())) {
+							continue;
+						}
+						field.setAccessible(true);
+						Class<?> type = field.getType();
+						if (again && !COMPACT_PARTICLE_FIELDS.contains(field.getName())
+								&& !type.getSimpleName().equals("TextureAtlasSprite")) {
+							continue;
+						}
+						if (type == int.class || type == float.class || type == double.class || type == boolean.class
+								|| type == long.class) {
+							entry.putIfAbsent(field.getName(), field.get(particle));
+						} else if (type.getSimpleName().equals("TextureAtlasSprite") && field.get(particle) != null) {
+							Object sprite = field.get(particle);
+							Object contents = sprite.getClass().getMethod("contents").invoke(sprite);
+							entry.put("sprite", String.valueOf(contents.getClass().getMethod("name").invoke(contents)));
+						}
+					}
+				}
+			} catch (ReflectiveOperationException e) {
+				throw new IllegalStateException(e);
+			}
+			out.add(entry);
+		}
+		return out;
+	}
+
+	private static void collectParticles(Object o, List<Object> out, int depth, Set<Object> seen)
+			throws ReflectiveOperationException {
+		if (o == null || depth > 5 || !seen.add(o)) {
+			return;
+		}
+		for (Class<?> c = o.getClass(); c != null; c = c.getSuperclass()) {
+			if (c.getName().equals("net.minecraft.client.particle.Particle")) {
+				out.add(o);
+				return;
+			}
+		}
+		if (o instanceof Map<?, ?> map) {
+			for (Object value : new ArrayList<>(map.values())) {
+				collectParticles(value, out, depth + 1, seen);
+			}
+			return;
+		}
+		if (o instanceof Iterable<?> iterable) {
+			for (Object value : iterable) {
+				collectParticles(value, out, depth + 1, seen);
+			}
+			return;
+		}
+		if (!o.getClass().getName().startsWith("net.minecraft.client.particle.")) {
+			return;
+		}
+		for (Class<?> c = o.getClass(); c != null && c != Object.class; c = c.getSuperclass()) {
+			for (Field field : c.getDeclaredFields()) {
+				if (java.lang.reflect.Modifier.isStatic(field.getModifiers()) || field.getType().isPrimitive()) {
+					continue;
+				}
+				field.setAccessible(true);
+				collectParticles(field.get(o), out, depth + 1, seen);
+			}
+		}
+	}
+
+	/** Sets the synced numbers of a menu (furnace progress, brewing time, anvil cost, enchantment offers), in packet property order. */
+	private static void applyData(AbstractContainerMenu menu, String kind, List<Integer> data) {
+		try {
+			switch (kind) {
+				case "furnace", "blast_furnace", "smoker", "brewing" -> {
+					for (Class<?> c = menu.getClass(); c != null; c = c.getSuperclass()) {
+						for (Field field : c.getDeclaredFields()) {
+							if (ContainerData.class.isAssignableFrom(field.getType())) {
+								field.setAccessible(true);
+								ContainerData target = (ContainerData) field.get(menu);
+								for (int i = 0; i < data.size(); i++) {
+									target.set(i, data.get(i));
+								}
+								return;
+							}
+						}
+					}
+					throw new IllegalStateException("no ContainerData in " + kind);
+				}
+				case "anvil" -> {
+					for (Field field : menu.getClass().getDeclaredFields()) {
+						if (DataSlot.class.isAssignableFrom(field.getType())) {
+							field.setAccessible(true);
+							((DataSlot) field.get(menu)).set(data.get(0));
+							return;
+						}
+					}
+					throw new IllegalStateException("no DataSlot in anvil menu");
+				}
+				case "enchanting" -> {
+					String[] arrays = {"costs", "enchantClue", "levelClue"};
+					int[] starts = {0, 4, 7};
+					for (int a = 0; a < 3; a++) {
+						Field field = menu.getClass().getDeclaredField(arrays[a]);
+						field.setAccessible(true);
+						int[] values = (int[]) field.get(menu);
+						for (int i = 0; i < 3; i++) {
+							if (starts[a] + i < data.size()) {
+								values[i] = data.get(starts[a] + i);
+							}
+						}
+					}
+					if (data.size() > 3) {
+						Field seed = menu.getClass().getDeclaredField("enchantmentSeed");
+						seed.setAccessible(true);
+						((DataSlot) seed.get(menu)).set(data.get(3));
+					}
+				}
+				default -> throw new IllegalStateException("window kind " + kind + " takes no data");
+			}
+		} catch (ReflectiveOperationException e) {
+			throw new IllegalStateException(e);
+		}
 	}
 
 	private static MenuType<ChestMenu> chestType(int rows) {

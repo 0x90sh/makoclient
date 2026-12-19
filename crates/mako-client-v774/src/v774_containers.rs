@@ -1573,6 +1573,9 @@ impl ContainerScreen {
                     MenuKind::Smoker => (Sprite::SmokerLit, Sprite::SmokerBurn),
                     _ => (Sprite::FurnaceLit, Sprite::FurnaceBurn),
                 };
+                // The recipe book button the real furnace screens carry; the smelting
+                // recipe book panel behind it is not drawn.
+                sprite(ui, Sprite::BookButton, 20.0, 34.0);
                 let (flame, arrow) = furnace_progress(
                     Self::property(inventory, 0),
                     Self::property(inventory, 1),

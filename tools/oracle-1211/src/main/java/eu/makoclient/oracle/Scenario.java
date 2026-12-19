@@ -68,6 +68,9 @@ final class Scenario {
 	boolean recordTargets;
 	/** Writes the arrows and tridents in the client world (position, motion, synced data) each tick. */
 	boolean projectiles;
+	/** Writes every particle of the client's particle engine each tick: class, sprite and all numeric fields. */
+	@SerializedName("record_particles")
+	boolean recordParticles;
 	@SerializedName("held_state")
 	boolean heldState;
 	int selected;
@@ -167,6 +170,8 @@ final class Scenario {
 		int rows = 3;
 		String title = "Container";
 		List<Stack> items = new ArrayList<>();
+		/** Synced menu numbers in packet property order: furnace (lit, lit total, cook, cook total), brewing (time, fuel), anvil (cost), enchanting (3 costs, seed, 3 clues, 3 levels). */
+		List<Integer> data = new ArrayList<>();
 		/** Puts a copy of the player's main hand item into slot 0 (for a book with components). */
 		@SerializedName("held_item")
 		boolean heldItem;

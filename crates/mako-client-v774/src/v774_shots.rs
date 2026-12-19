@@ -124,6 +124,9 @@ enum Screen {
         items: Vec<(usize, String, i32)>,
         /// The first slot holds the scenario's book (`harness_book`).
         book: bool,
+        /// Container data the server sends right after the contents (furnace progress,
+        /// brewing time, enchantment costs, anvil cost), by property index.
+        data: Vec<i16>,
     },
     Trade,
 }
@@ -322,6 +325,14 @@ impl Shots {
                     .unwrap_or("chest")
                 {
                     "furnace" => 14,
+                    "blast_furnace" => 10,
+                    "smoker" => 22,
+                    "dispenser" => 6,
+                    "anvil" => 8,
+                    "brewing" => 11,
+                    "enchanting" => 13,
+                    "hopper" => 16,
+                    "smithing" => 21,
                     "lectern" => 17,
                     _ => window.get("rows").and_then(Value::as_i64).unwrap_or(3) as i32 - 1,
                 };
@@ -331,9 +342,14 @@ impl Shots {
                     .into_iter()
                     .flatten()
                     .filter_map(|s| {
+                        // A damaged tool is written `item#damage`, split again in `open_window`.
+                        let item = match s["damage"].as_i64() {
+                            Some(damage) => format!("{}#{damage}", s["item"].as_str()?),
+                            None => s["item"].as_str()?.to_string(),
+                        };
                         Some((
                             s["slot"].as_u64()? as usize,
-                            s["item"].as_str()?.to_string(),
+                            item,
                             s["count"].as_i64().unwrap_or(1) as i32,
                         ))
                     })
@@ -347,6 +363,13 @@ impl Shots {
                         .to_string(),
                     items,
                     book: window.get("held_item").and_then(Value::as_bool) == Some(true),
+                    data: window
+                        .get("data")
+                        .and_then(Value::as_array)
+                        .into_iter()
+                        .flatten()
+                        .map(|v| v.as_i64().unwrap_or(0) as i16)
+                        .collect(),
                 })
             } else {
                 None
@@ -1348,27 +1371,38 @@ impl Shots {
     fn open_window(&mut self, screen: Screen, items: &ItemRegistry, out: &mut Vec<PlayEvent>) {
         self.window_id += 1;
         let id = self.window_id;
-        let (kind, title, slots, book) = match screen {
+        let (kind, title, slots, book, data) = match screen {
             Screen::Window {
                 kind,
                 title,
                 items,
                 book,
-            } => (kind, title, items, book),
-            Screen::Trade => (19, "Farmer".to_string(), Vec::new(), false),
+                data,
+            } => (kind, title, items, book, data),
+            Screen::Trade => (19, "Farmer".to_string(), Vec::new(), false, Vec::new()),
             Screen::Inventory => return,
         };
         let count = match kind {
             0..=5 => (kind as usize + 1) * 9,
-            14 => 3,
-            19 => 3,
+            6 => 9,
+            8 | 10 | 14 | 19 | 22 => 3,
+            11 | 16 => 5,
+            13 => 2,
+            21 => 4,
             _ => 1,
         };
         let mut content = vec![Slot::empty(); count];
         for (slot, item, n) in &slots {
-            if let (Some(cell), Some(stack)) =
-                (content.get_mut(*slot), Self::item_slot(items, item, *n))
+            let (name, damage) = match item.split_once('#') {
+                Some((name, damage)) => (name, damage.parse::<i32>().ok()),
+                None => (item.as_str(), None),
+            };
+            if let (Some(cell), Some(mut stack)) =
+                (content.get_mut(*slot), Self::item_slot(items, name, *n))
             {
+                if let Some(damage) = damage {
+                    stack.added.push(DataComponent::Damage(damage));
+                }
                 *cell = stack;
             }
         }
@@ -1429,6 +1463,13 @@ impl Shots {
                 carried_item: Slot::empty(),
             },
         )));
+        for (property, value) in data.iter().enumerate() {
+            out.push(PlayEvent::ContainerSetData(slot_cb::ContainerSetData {
+                container_id: id,
+                property: property as i16,
+                value: *value,
+            }));
+        }
         if kind == 19 {
             let cost = |value: &Value| -> Option<ItemCost> {
                 Some(ItemCost {
@@ -1498,6 +1539,15 @@ impl Shots {
                     }));
                 }
                 out.extend(self.effect_event(entity_id, word(3), amplifier, seconds * 20, flags));
+            }
+            // `xp set @p <n> levels`: the whole levels, no bar progress.
+            ("xp", "set") => {
+                let level: i32 = word(3).parse().unwrap_or(0);
+                out.push(PlayEvent::Experience(play_cb::SetExperience {
+                    progress: 0.0,
+                    level,
+                    total: level,
+                }));
             }
             ("effect", "clear") => {
                 let ids: Vec<i32> = self.names.effects.values().copied().collect();
