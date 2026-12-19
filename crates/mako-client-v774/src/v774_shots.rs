@@ -243,6 +243,8 @@ pub struct Shots {
     player_name: String,
     /// Players the scenario's `server_fake_player` events added.
     fakes: Vec<Fake>,
+    /// The team each named member joined, for `team leave`.
+    team_of: HashMap<String, String>,
     /// The biome of every 4x4x4 cell of the chunks `fillbiome` changed (24 sections of 64
     /// cells, ids of the hosted server's biome registry); chunks not here are all plains.
     biome_cells: HashMap<(i32, i32), Vec<[i32; BIOME_CELLS]>>,
@@ -690,6 +692,7 @@ impl Shots {
             jump_scale: None,
             player_name: String::new(),
             fakes: Vec::new(),
+            team_of: HashMap::new(),
             biome_cells: HashMap::new(),
         })
     }
@@ -2795,10 +2798,29 @@ impl Shots {
                 } else {
                     words[3..].iter().map(|w| (*w).to_string()).collect()
                 };
+                for member in &members {
+                    self.team_of.insert(member.clone(), name.clone());
+                }
                 out.push(PlayEvent::Team(Box::new(hud_cb::SetPlayerTeam {
                     name,
                     action: hud_cb::TeamAction::AddPlayers(members),
                 })));
+            }
+            // `team leave <member>`: one Remove Players packet for the team the member is in.
+            "leave" => {
+                let members: Vec<String> = if word(2).is_empty() || word(2) == "@p" {
+                    vec![self.player_name.clone()]
+                } else {
+                    words[2..].iter().map(|w| (*w).to_string()).collect()
+                };
+                for member in members {
+                    if let Some(team) = self.team_of.remove(&member) {
+                        out.push(PlayEvent::Team(Box::new(hud_cb::SetPlayerTeam {
+                            name: team,
+                            action: hud_cb::TeamAction::RemovePlayers(vec![member]),
+                        })));
+                    }
+                }
             }
             "remove" => out.push(PlayEvent::Team(Box::new(hud_cb::SetPlayerTeam {
                 name,

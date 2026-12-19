@@ -157,7 +157,8 @@
    "commands": [
     "gamemode spectator Mallory",
     "team join red Bob",
-    "team join blue alice Mallory"
+    "team join blue alice",
+    "team join blue Mallory"
    ]
   },
   {
