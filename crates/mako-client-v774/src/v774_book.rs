@@ -71,6 +71,9 @@ pub struct BookScreen {
     title: String,
     /// The signing player's name, for the "by" line of the title screen.
     author: String,
+    /// The pages the book had when the screen opened: Escape on the title screen goes back to them (the real
+    /// client builds a fresh edit screen from the item, so the unsent typing is gone).
+    original: Vec<String>,
     page: usize,
     wrapped: Vec<Vec<FlatSpan>>,
     wrapped_for: Option<(usize, usize)>,
@@ -106,6 +109,7 @@ impl BookScreen {
         }
         Self {
             written: Vec::new(),
+            original: pages.clone(),
             pages,
             editing,
             dirty: false,
@@ -231,9 +235,14 @@ impl BookScreen {
 
     /// The edit pages as the packet carries them.
     fn edit_packet(&self, title: Option<String>) -> EditBook {
+        // Trailing empty pages are not sent (the real client's Done on an empty book sent no pages).
+        let mut pages = self.pages.clone();
+        while pages.last().is_some_and(String::is_empty) {
+            pages.pop();
+        }
         EditBook {
             slot: self.slot,
-            pages: self.pages.clone(),
+            pages,
             title,
         }
     }
@@ -249,7 +258,18 @@ impl BookScreen {
     pub fn key(&mut self, code: KeyCode, text: Option<&str>, ctrl: bool) -> BookAction {
         if self.titling {
             match code {
-                KeyCode::Escape => self.titling = false,
+                KeyCode::Escape => {
+                    // Measured (`72_book_sign_esc`): the edit screen comes back empty and its Done still sends.
+                    self.titling = false;
+                    self.pages = self.original.clone();
+                    if self.pages.is_empty() {
+                        self.pages.push(String::new());
+                    }
+                    self.page = 0;
+                    self.caret = self.pages[0].chars().count();
+                    self.wrapped_for = None;
+                    self.dirty = true;
+                }
                 KeyCode::Enter | KeyCode::NumpadEnter if !self.title.is_empty() => {
                     return BookAction::Edit(self.edit_packet(Some(self.title.clone())));
                 }
@@ -829,6 +849,26 @@ mod tests {
             hex,
             "00014854686520717569636b2062726f776e20666f78206a756d7073206f76657220746865206c617a7920646f6720616e64206b65657073592072756e6e696e672066617220615877617901074d7920426f6f6b"
         );
+    }
+
+    /// Escape on the title screen (`72_book_sign_esc`) brings back an edit screen built from the item, so the
+    /// typing is gone, and Done sends no pages (wire `000000`); Cancel (`71_book_sign_cancel`) keeps the text.
+    #[test]
+    fn escape_on_the_title_screen_drops_the_typing_and_cancel_keeps_it() {
+        let mut book = BookScreen::editable(vec![], 0, now());
+        book.key(KeyCode::KeyA, Some("typed"), false);
+        book.titling = true;
+        book.titling = false; // Cancel
+        assert_eq!(book.pages[0], "typed");
+        book.titling = true;
+        book.key(KeyCode::Escape, None, false);
+        assert!(!book.titling);
+        assert_eq!(book.pages, vec![String::new()]);
+        let BookAction::Edit(p) = book.key(KeyCode::Escape, None, false) else {
+            panic!("Done must send")
+        };
+        assert!(p.pages.is_empty());
+        assert_eq!(p.encode().unwrap()[1..], [0, 0, 0]);
     }
 
     #[test]

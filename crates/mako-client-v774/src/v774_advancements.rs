@@ -1088,13 +1088,31 @@ mod tests {
         }
         assert_eq!(a.fade, 1.0);
         a.hover_node = None;
-        let from = t0 + Duration::from_millis(2000);
+        let from = t0 + Duration::from_millis(1800);
         a.step_fade(from);
         a.step_fade(from + Duration::from_millis(100));
         assert!((a.fade - 0.78).abs() < 0.001, "{}", a.fade);
         a.step_fade(from + Duration::from_millis(300));
         a.step_fade(from + Duration::from_millis(500));
         assert_eq!(a.fade, 0.0);
+    }
+
+    /// The real client's Seen Advancements for the tab clicks of `81_adv_tabs_click`: open the first tab
+    /// when the screen opens, open the second when it is clicked, close.
+    #[test]
+    fn tab_packets_match_the_real_clients_bytes() {
+        let hex = |p: AdvancementTab| -> String {
+            p.encode().unwrap()[1..].iter().map(|b| format!("{b:02x}")).collect()
+        };
+        assert_eq!(
+            hex(AdvancementTab::Open("minecraft:story/root".into())),
+            "00146d696e6563726166743a73746f72792f726f6f74"
+        );
+        assert_eq!(
+            hex(AdvancementTab::Open("minecraft:nether/root".into())),
+            "00156d696e6563726166743a6e65746865722f726f6f74"
+        );
+        assert_eq!(hex(AdvancementTab::Close), "01");
     }
 
     #[test]
