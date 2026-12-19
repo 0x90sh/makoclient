@@ -1201,18 +1201,13 @@ impl Shots {
             self.setup_events(entity_id, (items, ctx.blocks), &mut frame.events);
             self.begin_pending = true;
         }
-<<<<<<< HEAD
         let tick = if self.fixed_ticks {
             self.frame_ticks += 1;
             self.frame_ticks - 1
         } else {
             (now - self.started_at.unwrap_or(now)).as_millis() as u32 / TICK.as_millis() as u32
         };
-=======
-        let tick =
-            (now - self.started_at.unwrap_or(now)).as_millis() as u32 / TICK.as_millis() as u32;
         frame.tick = tick;
->>>>>>> origin/main
         while self.next_event < self.events.len() && self.events[self.next_event].tick <= tick {
             let commands = self.events[self.next_event].commands.clone();
             for (at, state) in self.events[self.next_event].blocks.clone() {
