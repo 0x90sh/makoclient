@@ -83,6 +83,7 @@ jobs:
           name: mako-client-debug
           path: client-bin/mako-client
           retention-days: 1
+          overwrite: true
           compression-level: 1
 
   grim-shard:
@@ -154,12 +155,14 @@ jobs:
           name: grim-189-runs-${{ matrix.shard }}
           path: .local/grim-server/runs/
           retention-days: 7
+          overwrite: true
       - uses: actions/upload-artifact@v7
         if: always() && steps.list.outputs.scenarios != ''
         with:
           name: grim-189-result-${{ matrix.shard }}
           path: shard/
           retention-days: 7
+          overwrite: true
       - name: Fail on flags or client errors
         if: steps.list.outputs.scenarios != ''
         run: exit "$(cat shard/exit-code)"
@@ -273,12 +276,14 @@ jobs:
           name: grim-1211-runs-${{ matrix.shard }}
           path: .local/grim-server/runs/
           retention-days: 7
+          overwrite: true
       - uses: actions/upload-artifact@v7
         if: always() && steps.list.outputs.scenarios != ''
         with:
           name: grim-1211-result-${{ matrix.shard }}
           path: shard/
           retention-days: 7
+          overwrite: true
       - name: Fail on flags or client errors
         if: steps.list.outputs.scenarios != ''
         run: exit "$(cat shard/exit-code)"
