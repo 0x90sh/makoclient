@@ -22,6 +22,7 @@ oracle-compare/side/.
 """
 import argparse
 import json
+import math
 import os
 import shlex
 import subprocess
@@ -208,6 +209,63 @@ for _n in ("mobs_more", "mobs_dark"):
         "spider": (545, 225, 110, 60), "cave spider": (700, 250, 80, 40),
         "enderman head": (385, 95, 80, 50), "spider head": (575, 230, 50, 35), "stone baseline": (0, 300, 100, 60)}
 
+# Passive and neutral mobs (scenarios/1.21.11-shots-passive): groups of mobs in a row facing the camera (front),
+# turned sideways (side) or seen from above (top). Each mob gets a box from the projected size of its hitbox
+# (plus a margin), and "stone baseline" is empty ground of the same frame.
+_PASSIVE_VIEWS = {"front": (4.0, 10.0, 0.0), "side": (4.0, 10.0, 0.0), "top": (10.0, 45.0, -2.0)}
+
+
+def _passive_boxes(group, view):
+    z, spacing, mobs, base_y = PASSIVE_GROUPS[group]
+    cam_y, pitch, z_shift = _PASSIVE_VIEWS[view]
+    if group in PASSIVE_WATER and view != "top":
+        pitch = 0.0
+    sin_p, cos_p = math.sin(math.radians(pitch)), math.cos(math.radians(pitch))
+    focal = 240 / math.tan(math.radians(35))
+    eye = cam_y + 1.62
+    boxes = {}
+    for i, (label, width, height) in enumerate(mobs):
+        x = (i - (len(mobs) - 1) / 2) * spacing
+        pts = []
+        for dx in (-width / 2, width / 2):
+            for y in (base_y, base_y + height):
+                for dz in (-width / 2, width / 2):
+                    rel_z = z + z_shift + dz - 0.5
+                    rel_y = y - eye
+                    depth = rel_z * cos_p - rel_y * sin_p
+                    up = rel_y * cos_p + rel_z * sin_p
+                    pts.append((427 + focal * (x + dx) / depth, 240 - focal * up / depth))
+        x0 = max(0, int(min(p[0] for p in pts)) - 6)
+        x1 = min(854, int(max(p[0] for p in pts)) + 6)
+        y0 = max(0, int(min(p[1] for p in pts)) - 6)
+        y1 = min(480, int(max(p[1] for p in pts)) + 6)
+        if x1 > x0 and y1 > y0:
+            boxes[label] = (x0, y0, x1 - x0, y1 - y0)
+    boxes["stone baseline"] = (0, 400, 100, 40)
+    return boxes
+
+
+# group: (mob distance, spacing, [(label, width, height)], feet y). Sizes are hitbox sizes in blocks.
+PASSIVE_GROUPS = {
+    "horses": (7.0, 2.6, [("horse", 1.4, 1.6), ("donkey", 1.4, 1.5), ("mule", 1.4, 1.6), ("skeleton horse", 1.4, 1.6), ("zombie horse", 1.4, 1.6)], 4.0),
+    "horsev": (7.0, 2.6, [("horse a", 1.4, 1.6), ("horse b", 1.4, 1.6), ("horse c", 1.4, 1.6), ("horse d", 1.4, 1.6), ("baby horse", 0.8, 0.9)], 4.0),
+    "llamas": (7.0, 2.6, [("llama creamy", 0.9, 1.9), ("llama white", 0.9, 1.9), ("llama brown", 0.9, 1.9), ("llama gray", 0.9, 1.9), ("trader llama", 0.9, 1.9)], 4.0),
+    "cats": (4.5, 1.3, [(f"cat {n}", 0.6, 0.7) for n in "123456"], 4.0),
+    "cats2": (4.5, 1.3, [(f"cat {n}", 0.6, 0.7) for n in "12345"] + [("ocelot", 0.6, 0.7)], 4.0),
+    "canids": (4.5, 1.4, [("fox red", 0.6, 0.7), ("fox snow", 0.6, 0.7), ("wolf", 0.6, 0.85), ("wolf tame", 0.6, 0.85), ("rabbit brown", 0.4, 0.5), ("rabbit white", 0.4, 0.5)], 4.0),
+    "small": (4.0, 1.2, [("bee", 0.7, 0.6), ("parrot red", 0.5, 0.9), ("parrot grey", 0.5, 0.9), ("bat", 0.5, 0.9), ("allay", 0.35, 0.6), ("tadpole", 0.4, 0.3)], 4.0),
+    "amph": (4.5, 1.5, [("turtle", 1.2, 0.4), ("frog a", 0.5, 0.5), ("frog b", 0.5, 0.5), ("axolotl a", 0.75, 0.42), ("axolotl b", 0.75, 0.42), ("goat", 0.9, 1.3)], 4.0),
+    "big": (7.5, 3.0, [("panda", 1.3, 1.25), ("polar bear", 1.4, 1.4), ("camel", 1.7, 2.4), ("sniffer", 1.9, 1.75)], 4.0),
+    "big2": (7.5, 2.6, [("armadillo", 0.7, 0.65), ("strider", 0.9, 1.7), ("mooshroom red", 0.9, 1.4), ("mooshroom brown", 0.9, 1.4), ("snow golem", 0.7, 1.9)], 4.0),
+    "folk": (6.0, 2.0, [("wandering trader", 0.6, 1.95), ("copper golem", 0.5, 0.5), ("iron golem", 1.4, 2.7), ("baby villager", 0.6, 1.0), ("baby armadillo", 0.4, 0.4)], 4.0),
+    "fish": (5.0, 1.3, [("cod", 0.5, 0.3), ("salmon", 0.7, 0.4), ("puffer small", 0.35, 0.35), ("puffer mid", 0.5, 0.5), ("puffer big", 0.7, 0.7), ("tropical a", 0.5, 0.4), ("tropical b", 0.5, 0.4)], 5.0),
+    "sea": (7.5, 2.6, [("squid", 0.8, 0.8), ("glow squid", 0.8, 0.8), ("dolphin", 0.9, 0.6), ("turtle", 1.2, 0.4), ("axolotl", 0.75, 0.42)], 5.0),
+}
+PASSIVE_WATER = {"fish", "sea"}
+for _g in PASSIVE_GROUPS:
+    for _v in ("front", "side", "top"):
+        ENTITY_BOXES[f"passive_{_g}_{_v}-a"] = _passive_boxes(_g, _v)
+
 # Hostile mob close-ups (scenarios/1.21.11-shots-mobs-hostile): one mob in the middle of the frame, front, side and
 # back. The mob box is the middle of the frame above the hand; the baselines are empty stone and empty sky.
 _HOSTILE = ROOT / "crates/mako-difftest/scenarios/1.21.11-shots-mobs-hostile"
@@ -266,6 +324,9 @@ for _m in ("a", "b", "c", "d"):
     FOCUS[f"mobs-{_m}"] = ["mobs"]
 for _n in ("mobs_more", "mobs_dark"):
     FOCUS[f"{_n}-a"] = ["mobs"]
+for _g in PASSIVE_GROUPS:
+    for _v in ("front", "side", "top"):
+        FOCUS[f"passive_{_g}_{_v}-a"] = [k for k in ENTITY_BOXES[f"passive_{_g}_{_v}-a"]]
 FOCUS.update({
     "pack_scene-scene": ["whole frame", "hotbar"],
     "screen_inventory-inventory": ["inventory panel"],
