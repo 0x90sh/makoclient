@@ -898,8 +898,8 @@ mod tests {
             for p in effects.particles() {
                 let d = [p.pos[0] - eye[0], p.pos[1] - eye[1], p.pos[2] - eye[2]];
                 // Back into the look's frame: yaw first, then pitch.
-                let (x, z) = (d[0] * cy - d[2] * sy, d[0] * sy + d[2] * cy);
-                let (y, z) = (d[1] * cp - z * sp, z * cp + d[1] * sp);
+                let (x, z) = (d[0] * cy + d[2] * sy, d[2] * cy - d[0] * sy);
+                let (y, z) = (d[1] * cp + z * sp, z * cp - d[1] * sp);
                 assert!(x.abs() <= 0.15 + 1e-9, "side {x}");
                 assert!((-0.9 - 1e-9..=-0.3 + 1e-9).contains(&y), "down {y}");
                 assert!((z - 0.6).abs() < 1e-9, "ahead {z}");
