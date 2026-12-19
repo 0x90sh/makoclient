@@ -7,7 +7,8 @@ use std::collections::HashMap;
 use glam::Mat4;
 use mako_assets::{HELD_ATLAS, HeldSprite};
 use mako_render::first_person::{Bobbing, HandPose};
-use mako_render::v774::hand::{arm_quads, display_matrix, held_quads};
+use mako_render::player_model::{ArmPose, PartKind};
+use mako_render::v774::hand::{arm_part_quads, arm_quads, display_matrix, held_quads};
 use mako_render::v774::{EntityMeshV774, MobQuad};
 use mako_world::SkinModel;
 
@@ -80,6 +81,52 @@ impl Hand {
 
     pub fn advance(&mut self, dt: f32) {
         self.swing.advance(dt);
+    }
+
+    /// Fills `mesh` with the arms that hold a map and returns the matrix of the map's own
+    /// space (128 pixels, y up, z toward the viewer). `two_handed` is a map held with both
+    /// hands (nothing in the off hand).
+    pub fn fill_map(
+        &mut self,
+        scene: &HandScene<'_>,
+        two_handed: bool,
+        mesh: &mut EntityMeshV774,
+    ) -> Mat4 {
+        mesh.clear();
+        self.quads.clear();
+        let pose = HandPose {
+            swing: self.swing.progress(),
+            pitch: scene.pitch,
+            bobbing: scene.bobbing,
+            lowered: scene.lowered,
+            sway: scene.sway,
+            ..HandPose::default()
+        };
+        let light = pose.light(scene.yaw);
+        let (slot, model) = scene.skin;
+        let arms = pose.map_arms();
+        arm_part_quads(
+            arms.right,
+            model,
+            PartKind::RightArm,
+            ArmPose::Holding,
+            true,
+            light,
+            &mut self.quads,
+        );
+        if two_handed {
+            arm_part_quads(
+                arms.left,
+                model,
+                PartKind::LeftArm,
+                ArmPose::Holding,
+                true,
+                light,
+                &mut self.quads,
+            );
+        }
+        mesh.push(&self.quads, false, slot, [64, 64], scene.brightness, false);
+        pose.map()
     }
 
     /// Fills `mesh` with the hand and returns the held item atlas when it

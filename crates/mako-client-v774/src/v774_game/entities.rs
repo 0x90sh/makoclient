@@ -592,6 +592,13 @@ impl SkinProperties {
     }
 }
 
+/// A map in an item frame, drawn after the entities by the map module.
+pub struct FrameMap {
+    pub matrix: Mat4,
+    pub id: i32,
+    pub brightness: f32,
+}
+
 #[derive(Default)]
 pub struct EntitiesV774Client {
     pub motions: Motions,
@@ -600,6 +607,7 @@ pub struct EntitiesV774Client {
     dropped: DroppedItems,
     projectiles: Projectiles,
     hanging: Hanging,
+    frame_maps: Vec<FrameMap>,
     quads: Vec<mako_render::v774::MobQuad>,
     armour_quads: Vec<mako_render::v774::MobQuad>,
     part_mats: PartMats,
@@ -798,10 +806,16 @@ impl EntitiesV774Client {
         }
     }
 
+    /// The maps in item frames the last `fill` met.
+    pub fn drain_frame_maps(&mut self) -> std::vec::Drain<'_, FrameMap> {
+        self.frame_maps.drain(..)
+    }
+
     pub fn fill(&mut self, scene: &EntityScene<'_>, mesh: &mut EntityMeshV774) {
         let world = scene.world;
         let camera = scene.camera;
         mesh.clear();
+        self.frame_maps.clear();
         // Positions below are relative to the render origin (f64 maths).
         mesh.set_origin(camera.render_origin());
         self.motions.track_rules(&world.entities, |entity| {
@@ -891,15 +905,28 @@ impl EntitiesV774Client {
                         .hanging
                         .draw_painting(world, entity, position, brightness, mesh),
                     Kind::ItemFrame | Kind::GlowItemFrame => {
+                        let stack = hanging::frame_stack(entity);
+                        let map_id = stack
+                            .filter(|stack| {
+                                world.item_name(stack.item_id) == Some("minecraft:filled_map")
+                            })
+                            .and_then(hanging::map_id_of);
                         let matrix = self.hanging.draw_frame(
                             entity,
                             kind == Kind::GlowItemFrame,
                             position,
                             brightness,
+                            map_id.is_some(),
                             mesh,
                         );
-                        if let Some(item) = hanging::frame_stack(entity)
-                            .and_then(|stack| world.item_name(stack.item_id))
+                        if let Some(id) = map_id {
+                            self.frame_maps.push(FrameMap {
+                                matrix: hanging::map_matrix(entity, position),
+                                id,
+                                brightness,
+                            });
+                        } else if let Some(item) =
+                            stack.and_then(|stack| world.item_name(stack.item_id))
                         {
                             self.dropped.draw_sprite(item, matrix, brightness, mesh);
                         }

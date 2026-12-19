@@ -89,6 +89,7 @@ const TRIDENT_RETURN_VOLUME: f32 = 10.0;
 mod banners;
 mod dirty;
 mod entities;
+mod maps;
 mod skulls;
 use dirty::DirtyQueue;
 use entities::EntitiesV774Client;
@@ -254,6 +255,8 @@ pub struct Game {
     tag_style: mako_render::LabelStyle,
     sign_text: SignTexts,
     banners: banners::Banners,
+    maps: maps::MapStore,
+    map_draw: maps::MapDraw,
     skulls: skulls::Skulls,
     /// The view distance the server sent; the renderer draws the smaller of
     /// it and the Render Distance option.
@@ -451,6 +454,8 @@ impl Game {
             tag_style,
             sign_text: SignTexts::default(),
             banners: banners::Banners::default(),
+            maps: maps::MapStore::default(),
+            map_draw: maps::MapDraw::default(),
             skulls: skulls::Skulls::default(),
             server_distance: DEFAULT_RENDER_DISTANCE,
             sent_information,
@@ -1434,6 +1439,8 @@ impl Game {
         self.world.reset(dimension);
         self.entities.clear();
         self.banners.clear();
+        self.maps.clear();
+        self.map_draw.clear();
         self.skulls.clear();
         self.dirty.clear();
         self.weather.clear();
@@ -1503,6 +1510,7 @@ impl Game {
                     shots.joined(&self.player.name);
                 }
             }
+            PlayEvent::MapItemData(packet) => self.maps.apply(&packet),
             PlayEvent::ViewDistance(chunks) => self.set_render_distance(chunks),
             PlayEvent::Time(time) => {
                 if time.tick_day_time {
@@ -2486,6 +2494,7 @@ impl Game {
                 }),
                 ..OverlayView::default()
             });
+            self.map_draw.begin_frame();
             if hand_visible {
                 let uuid = self
                     .player
@@ -2512,18 +2521,47 @@ impl Game {
                     pitch: self.local.pitch(),
                     bobbing,
                 };
-                let upload = self.hand.fill(
-                    &scene,
-                    entities::held_item_slot(),
-                    |name| {
-                        let dir = MinecraftDir::locate().ok()?;
-                        dir.version(VERSION_ID)
-                            .ok()?
-                            .with_packs(v774_packs::current_stack())
-                            .held_item_v774(name)
-                    },
-                    gfx.renderer.hand_v774_mut(),
-                );
+                let held_map = (!frame.visible.is_empty()
+                    && scene.item == Some("minecraft:filled_map"))
+                .then(|| {
+                    frame.visible.added.iter().find_map(|c| match c {
+                        mako_protocol::v774::slot::DataComponent::MapId(id) => Some(*id),
+                        _ => None,
+                    })
+                })
+                .flatten();
+                let upload = if let Some(id) = held_map {
+                    let two_handed = self.world.inventory.offhand_item().is_empty();
+                    let matrix =
+                        self.hand
+                            .fill_map(&scene, two_handed, gfx.renderer.hand_v774_mut());
+                    self.map_draw.draw(
+                        &self.maps,
+                        id,
+                        matrix,
+                        maps::Mount::Held,
+                        brightness,
+                        gfx.renderer.hand_v774_mut(),
+                        &mut |path| {
+                            let dir = MinecraftDir::locate().ok()?;
+                            dir.version(VERSION_ID).ok()?.read(path).ok()
+                        },
+                    );
+                    None
+                } else {
+                    self.hand.fill(
+                        &scene,
+                        entities::held_item_slot(),
+                        |name| {
+                            let dir = MinecraftDir::locate().ok()?;
+                            dir.version(VERSION_ID)
+                                .ok()?
+                                .with_packs(v774_packs::current_stack())
+                                .held_item_v774(name)
+                        },
+                        gfx.renderer.hand_v774_mut(),
+                    )
+                };
                 if let Some(upload) = upload
                     && !gfx.renderer.write_entity_v774_texture(
                         upload.slot,
@@ -2583,6 +2621,20 @@ impl Game {
                 },
             );
             self.entities.fill(&scene, gfx.renderer.entities_v774_mut());
+            for frame_map in self.entities.drain_frame_maps() {
+                self.map_draw.draw(
+                    &self.maps,
+                    frame_map.id,
+                    frame_map.matrix,
+                    maps::Mount::Framed,
+                    frame_map.brightness,
+                    gfx.renderer.entities_v774_mut(),
+                    &mut |path| {
+                        let dir = MinecraftDir::locate().ok()?;
+                        dir.version(VERSION_ID).ok()?.read(path).ok()
+                    },
+                );
+            }
             self.banners.fill(
                 &self.world,
                 &self.assets.registry,
@@ -2600,6 +2652,13 @@ impl Game {
                 &mut self.entities,
                 gfx.renderer.entities_v774_mut(),
             );
+            for (slot, image) in self.map_draw.drain_uploads() {
+                gfx.renderer.write_entity_v774_texture(
+                    slot,
+                    [image.width, image.height],
+                    &image.rgba,
+                );
+            }
             for (slot, image) in self.banners.drain_uploads() {
                 gfx.renderer.write_entity_v774_texture(
                     slot,

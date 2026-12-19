@@ -1192,6 +1192,8 @@ public final class Oracle {
 			}
 			Object data = create.invoke(null, (double) spec.x, (double) spec.z, (byte) spec.scale,
 					spec.tracking, false, world.dimension());
+			// Locked, so the server does not repaint the map from the world while it is held.
+			dataClass.getField("locked").setBoolean(data, true);
 			byte[] colors = (byte[]) dataClass.getField("colors").get(data);
 			for (int y = 0; y < 128; y++) {
 				for (int x = 0; x < 128; x++) {
