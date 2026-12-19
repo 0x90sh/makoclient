@@ -187,6 +187,8 @@ pub enum Sprite {
     BookBackwardHighlighted,
     BookSlotCraftable,
     BookSlotUncraftable,
+    BookSlotManyCraftable,
+    BookSlotManyUncraftable,
     VillagerScroller,
     VillagerScrollerDisabled,
     EmptyHelmet,
@@ -244,7 +246,7 @@ pub enum Sprite {
     WidgetSliderHandleHighlighted,
 }
 
-const SPRITES: [(&str, u32, u32); 109] = [
+const SPRITES: [(&str, u32, u32); 111] = [
     ("container/furnace/lit_progress", 14, 14),
     ("container/furnace/burn_progress", 24, 16),
     ("container/blast_furnace/lit_progress", 14, 14),
@@ -307,6 +309,8 @@ const SPRITES: [(&str, u32, u32); 109] = [
     ("recipe_book/page_backward_highlighted", 12, 17),
     ("recipe_book/slot_craftable", 25, 25),
     ("recipe_book/slot_uncraftable", 25, 25),
+    ("recipe_book/slot_many_craftable", 25, 25),
+    ("recipe_book/slot_many_uncraftable", 25, 25),
     ("container/villager/scroller", 6, 27),
     ("container/villager/scroller_disabled", 6, 27),
     ("container/slot/helmet", 16, 16),
