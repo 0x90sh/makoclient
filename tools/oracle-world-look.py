@@ -228,9 +228,46 @@ def run_anim(real, ours, out, scenario_dir):
     (out / "anim.json").write_text(json.dumps(rows, indent=1))
 
 
+def top_box(x, y, z, eye, yaw, pitch, shrink=0.3):
+    """The screen box of the top face of the block at (x, y, z), shrunk towards its middle."""
+    pts = [project((x + dx, y + 1, z + dz), eye, yaw, pitch) for dx in (0, 1) for dz in (0, 1)]
+    if any(p is None for p in pts):
+        return None
+    xs, ys = [p[0] for p in pts], [p[1] for p in pts]
+    x0, x1, y0, y1 = min(xs), max(xs), min(ys), max(ys)
+    w, h = x1 - x0, y1 - y0
+    x0, x1, y0, y1 = x0 + w * shrink, x1 - w * shrink, y0 + h * shrink, y1 - h * shrink
+    if x0 < 0 or y0 < 0 or x1 > SIZE[0] or y1 > 400 or y1 - y0 < 2 or x1 - x0 < 2:
+        return None
+    return int(x0), int(y0), int(x1 - x0), int(y1 - y0)
+
+
+def run_ramp(real, ours, out):
+    """The white concrete floor of a corridor lit by one light block or by the open far end: one cell
+    per light level, so the real client's brightness for every level can be read off and compared."""
+    rows = []
+    print(f"{'scene':18} {'view':5} {'cell z':>6} {'level':>5} {'real':>6} {'ours':>6} {'ratio':>6}")
+    for scene, level_of in (("l_ramp_block", lambda z: z - 2), ("l_ramp_sky", lambda z: z - 5),
+                            ("l_ramp_sky_night", lambda z: z - 5)):
+        for view, pitch in (("near", 38.0), ("far", 16.0)):
+            a, b = load(real, f"{scene}-{view}"), load(ours, f"{scene}-{view}")
+            if a is None or b is None:
+                continue
+            eye = np.array([0.5, 5.62, 0.5])
+            for z in range(1, 20):
+                box = top_box(0, 3, z, eye, 0.0, pitch)
+                level = level_of(z)
+                if box is None or level < 0 or level > 15:
+                    continue
+                ra, rb = float(box_mean(a, box).mean()), float(box_mean(b, box).mean())
+                print(f"{scene:18} {view:5} {z:6d} {level:5d} {ra:6.1f} {rb:6.1f} {rb / max(ra, 1e-6):6.3f}")
+                rows.append({"scene": scene, "view": view, "z": z, "level": level, "real": ra, "ours": rb})
+    (out / "ramp.json").write_text(json.dumps(rows, indent=1))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("mode", choices=["light", "weather", "anim"])
+    parser.add_argument("mode", choices=["light", "weather", "anim", "ramp"])
     parser.add_argument("--real", default=str(ROOT / "oracle-compare/real"))
     parser.add_argument("--ours", default=str(ROOT / "oracle-compare/ours"))
     parser.add_argument("--out", default=str(ROOT / "oracle-compare"))
@@ -240,6 +277,8 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     if args.mode == "light":
         run_light(args.real, args.ours, out)
+    elif args.mode == "ramp":
+        run_ramp(args.real, args.ours, out)
     elif args.mode == "weather":
         run_weather(args.real, args.ours, out)
     else:
