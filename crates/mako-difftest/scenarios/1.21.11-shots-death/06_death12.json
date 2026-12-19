@@ -29,6 +29,10 @@
    "commands": [
     "kill @p"
    ]
+  },
+  {
+   "tick": 900,
+   "respawn": true
   }
  ],
  "steps": [
