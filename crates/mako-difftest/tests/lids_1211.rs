@@ -31,7 +31,10 @@ fn every_lid_moves_like_the_real_one() -> Result {
     let trace = trace()?;
     let ticks = trace["ticks"].as_array().ok_or("no ticks")?;
     let count = ticks[0]["lids"].as_array().ok_or("no lids")?.len();
-    assert_eq!(count, 7, "three chests, a double chest and two shulker boxes");
+    assert_eq!(
+        count, 7,
+        "three chests, a double chest and two shulker boxes"
+    );
     let first = |f: &dyn Fn(f32, f32) -> bool| -> Result<i64> {
         for t in ticks {
             let lid = &t["lids"][0];

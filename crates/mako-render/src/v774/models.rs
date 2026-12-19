@@ -134,7 +134,8 @@ impl ModelSetV774 {
             if let Some(idx) = model_idx {
                 set.state_to_model[state_id as usize] = idx;
             }
-            if let Some(shape) = block_entities::lidless_shape_of(&entry.short_name, &info.properties)
+            if let Some(shape) =
+                block_entities::lidless_shape_of(&entry.short_name, &info.properties)
             {
                 let name = format!("{}-lidless", entry.short_name);
                 if let Some(idx) = builder.entity_model(&mut set, &name, &info.properties, shape) {

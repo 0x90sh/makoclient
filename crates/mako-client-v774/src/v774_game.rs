@@ -86,9 +86,9 @@ const TRIDENT_RETURN_SOUND: &str = "item.trident.return";
 const TRIDENT_RETURN_VOLUME: f32 = 10.0;
 
 mod banners;
-mod lids;
 mod dirty;
 mod entities;
+mod lids;
 mod skulls;
 use dirty::DirtyQueue;
 use entities::EntitiesV774Client;
