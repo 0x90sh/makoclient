@@ -271,7 +271,7 @@ public final class Oracle {
 			return;
 		}
 		collectShot(mc);
-		if (shots && !scenario.toasts) {
+		if (shots && (scenario == null || !scenario.toasts)) {
 			// Advancement, recipe and tutorial toasts would sit on top of the HUD in every frame.
 			mc.getToastManager().clear();
 		}
