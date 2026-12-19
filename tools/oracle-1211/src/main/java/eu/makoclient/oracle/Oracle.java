@@ -2440,6 +2440,9 @@ public final class Oracle {
 			m.put("type", BuiltInRegistries.ENTITY_TYPE.getKey(e.getType()).toString());
 			m.put("pose", e.getPose().name());
 			m.put("meta", entityData(mc, e));
+			m.put("pos", Arrays.asList(e.getX(), e.getY(), e.getZ()));
+			m.put("size", Arrays.asList((double) e.getBbWidth(), (double) e.getBbHeight(), (double) e.getEyeHeight()));
+			m.put("vehicle", e.getVehicle() == null ? null : e.getVehicle().getId());
 			Map<String, Object> t = new LinkedHashMap<>();
 			t.put("on_fire", e.isOnFire());
 			t.put("crouching", e.isCrouching());
@@ -2476,6 +2479,12 @@ public final class Oracle {
 				}
 				t.put("equipment", worn);
 				t.put("equipment_ids", wornIds);
+				Map<String, Object> extra = new LinkedHashMap<>();
+				for (EquipmentSlot slot : new EquipmentSlot[] {EquipmentSlot.BODY, EquipmentSlot.SADDLE}) {
+					ItemStack stack = living.getItemBySlot(slot);
+					extra.put(slot.getName(), stack.isEmpty() ? null : itemId(stack.getItem()) + "*" + stack.getCount());
+				}
+				t.put("equipment_extra", extra);
 				Map<String, Object> swing = new LinkedHashMap<>();
 				swing.put("swinging", living.swinging);
 				swing.put("swing_time", living.swingTime);
