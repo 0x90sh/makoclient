@@ -25,7 +25,7 @@
  ],
  "steps": [
   {
-   "ticks": 3,
+   "ticks": 8,
    "keys": ""
   },
   {
@@ -58,7 +58,7 @@
  ],
  "events": [
   {
-   "tick": 0,
+   "tick": 2,
    "commands": [
     "data modify entity @e[type=minecraft:wolf,limit=1] Owner set from entity @p UUID"
    ]
