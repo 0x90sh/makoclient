@@ -41,12 +41,6 @@
  ],
  "events": [
   {
-   "tick": 1,
-   "commands": [
-    "fill -8 4 -1 8 8 13 minecraft:water"
-   ]
-  },
-  {
    "tick": 40,
    "commands": [
     "tp @e[type=!minecraft:player] 0 -60 0",

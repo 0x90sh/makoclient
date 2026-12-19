@@ -21,18 +21,25 @@
     20
    ],
    "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -8,
+    4,
+    -1
+   ],
+   "to": [
+    8,
+    8,
+    13
+   ],
+   "state": "minecraft:air"
   }
  ],
  "cleanup": [
   "tp @e[type=!minecraft:player] 0 -60 0"
  ],
  "events": [
-  {
-   "tick": 1,
-   "commands": [
-    "fill -8 4 -1 8 8 13 minecraft:air"
-   ]
-  },
   {
    "tick": 40,
    "commands": [

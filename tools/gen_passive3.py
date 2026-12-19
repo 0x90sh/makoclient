@@ -59,9 +59,6 @@ def main():
     OUT.mkdir(parents=True, exist_ok=True)
     for group, mobs in GROUPS.items():
         events, steps, tick = [], [{"ticks": 40, "keys": ""}], 40
-        # The real client keeps the blocks of earlier scenarios: clear the water of the fish scene.
-        events.append({"tick": 1, "commands": ["fill -8 4 -1 8 8 13 minecraft:air"]} if group not in WATER else
-                      {"tick": 1, "commands": ["fill -8 4 -1 8 8 13 minecraft:water"]})
         for key, (typ, nbt, z, wait, _w, _h) in mobs.items():
             for view, rot in VIEWS:
                 y = 5.0 if group in WATER else 4
@@ -74,7 +71,9 @@ def main():
         sc = {"name": f"p3_{group}", "start": {"x": 0.5, "y": 4.0, "z": 0.5, "yaw": 0.0, "pitch": 0.0 if group in WATER else 10.0},
               "entity_state": True,
               "blocks": [{"from": [-8, 3, -6], "to": [8, 3, 20], "state": "minecraft:stone"}]
-              + ([{"from": [-8, 4, -1], "to": [8, 8, 13], "state": "minecraft:water"}] if group in WATER else []),
+              # The real client keeps the blocks of earlier scenarios, so the water of the fish scene is cleared.
+              + [{"from": [-8, 4, -1], "to": [8, 8, 13],
+                  "state": "minecraft:water" if group in WATER else "minecraft:air"}],
               "cleanup": ["tp @e[type=!minecraft:player] 0 -60 0"], "events": events, "steps": steps}
         (OUT / f"p3_{group}.json").write_text(json.dumps(sc, indent=1))
 
