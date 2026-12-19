@@ -254,8 +254,25 @@ pub fn rider_drop(rider: &str) -> f64 {
     }
 }
 
+/// The passive or vehicle model of the entity type `name`.
+pub fn model_of(name: &str) -> Option<&'static PModel> {
+    mako_render::v774::passive_model(name)
+        .or_else(|| mako_render::v774::vehicle_model(name).map(|(model, _)| model))
+}
+
+/// How far each paddle of a boat has rowed, in radians, and the age it was last advanced at.
+#[derive(Debug, Clone, Copy, Default)]
+struct Rowing {
+    time: [f32; 2],
+    age: f32,
+}
+
+/// The rowing time gained a tick while a paddle is in the water.
+const ROW_STEP: f32 = std::f32::consts::PI / 8.0;
+
 #[derive(Default)]
 pub struct Passive {
+    rowing: FxHashMap<i32, Rowing>,
     textures: Textures,
     /// (rider, mount) pairs of this frame.
     riders: Vec<(i32, i32)>,
@@ -349,6 +366,10 @@ pub fn look_of(name: &str, world: &World, entity: &Entity) -> Look {
         world.registries.name(registry, id)
     };
     let mut look = Look::default();
+    if let Some((_, wood)) = mako_render::v774::vehicle_model(name) {
+        look.variant = wood;
+        return look;
+    }
     // Equipment slots 6 (body armour or carpet) and 7 (saddle), as the real client sends them.
     let worn = |slot: u8| {
         entity
@@ -525,7 +546,7 @@ impl EntitiesV774Client {
             let Some(name) = world.entity_name(entity.id) else {
                 continue;
             };
-            let Some(model) = mako_render::v774::passive_model(name) else {
+            let Some(model) = model_of(name) else {
                 continue;
             };
             let distance: f64 = entity
@@ -579,11 +600,26 @@ impl EntitiesV774Client {
                 ))
             )
         });
+        let upside_down = super::upside_down(world, entity, name);
         let pose = MobPose {
             position,
             body_yaw: motion.body_yaw,
-            head_yaw: motion.head_yaw,
-            head_pitch: motion.pitch,
+            // The head turns the other way on an upside-down body.
+            head_yaw: if upside_down {
+                -motion.head_yaw
+            } else {
+                motion.head_yaw
+            },
+            head_pitch: if upside_down {
+                -motion.pitch
+            } else {
+                motion.pitch
+            },
+            upside_down: if upside_down {
+                crate::v774_server_hud::entity_height(name, entity) as f32 + 0.1
+            } else {
+                0.0
+            },
             limb_swing: motion.limb_swing,
             limb_amount: motion.limb_amount,
             age: motion.age,
@@ -593,6 +629,35 @@ impl EntitiesV774Client {
             baby,
             ..MobPose::default()
         };
+        let vehicle = mako_render::v774::is_vehicle(model).then(|| {
+            let flag = |index: u8| {
+                matches!(
+                    entity.metadata.get(&index),
+                    Some(mako_protocol::v774::metadata::EntityDataValue::Boolean(
+                        true
+                    ))
+                )
+            };
+            let rowing = self.passive.rowing.entry(entity.id).or_default();
+            let ticks = (motion.age - rowing.age).clamp(0.0, 4.0);
+            rowing.age = motion.age;
+            for (time, paddled) in rowing.time.iter_mut().zip([flag(11), flag(12)]) {
+                *time = if paddled {
+                    *time + ticks * ROW_STEP
+                } else {
+                    0.0
+                };
+            }
+            mako_render::v774::VehiclePose {
+                position,
+                yaw: self
+                    .motions
+                    .sample_yaw(entity.id)
+                    .unwrap_or(motion.body_yaw),
+                rowing: rowing.time,
+                offset: super::vehicles::display_offset(name, entity),
+            }
+        });
         if name.ends_with("mooshroom") {
             // A baby mooshroom grows no mushrooms.
             look.flag = baby;
@@ -601,7 +666,10 @@ impl EntitiesV774Client {
             .passive
             .mats
             .get_or_insert_with(|| Box::new([Mat4::IDENTITY; MAX_PARTS]));
-        model.pose_parts(&pose, &look, mats);
+        match &vehicle {
+            Some(vehicle) => mako_render::v774::pose_vehicle(model, vehicle, mats),
+            None => model.pose_parts(&pose, &look, mats),
+        }
         let layers = model.layers_of(&look);
         for layer in layers.as_slice() {
             let Some(placement) = self.passive.textures.get(layer.path) else {
@@ -641,6 +709,12 @@ impl EntitiesV774Client {
             }
         }
         let _ = BASE;
+        if let Some(vehicle) = &vehicle
+            && let Some(block) = super::vehicles::content(name, entity)
+        {
+            let matrix = mako_render::v774::vehicles::content_matrix(vehicle);
+            self.dropped.draw_sprite(&block, matrix, brightness, mesh);
+        }
         if model.shadow > 0.0 {
             let radius = if baby {
                 model.shadow * 0.5

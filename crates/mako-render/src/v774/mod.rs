@@ -11,6 +11,7 @@ pub mod models;
 pub mod passive_models;
 mod passive_more;
 pub mod projectiles;
+pub mod vehicles;
 
 pub use entities::{
     CELL_SIZE, EntitiesV774, EntityMeshV774, EntityVertex, GLINT_TEX_SIZE, SHEET_HEIGHT,
@@ -28,3 +29,4 @@ pub use passive_models::{Layer, Layers, Look, PASSIVE_MODELS, PModel, passive_mo
 pub use projectiles::{
     PROJECTILE_TEX_SIZE, arrow_quads, flight_rotation, shake_tilt, trident_quads,
 };
+pub use vehicles::{VEHICLE_MODELS, VehiclePose, is_vehicle, pose_vehicle, vehicle_model};

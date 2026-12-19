@@ -372,9 +372,17 @@ impl PModel {
         } else {
             Mat4::IDENTITY
         };
+        // Named Dinnerbone or Grumm: the body turns over about the height of the mob.
+        let flip = if pose.upside_down > 0.0 {
+            Mat4::from_translation(Vec3::new(0.0, pose.upside_down, 0.0))
+                * Mat4::from_rotation_z(std::f32::consts::PI)
+        } else {
+            Mat4::IDENTITY
+        };
         let root = Mat4::from_translation(pose.position)
             * Mat4::from_rotation_y((180.0 - pose.body_yaw).to_radians())
             * lean
+            * flip
             * Mat4::from_scale(Vec3::new(-scale, -scale, scale))
             * Mat4::from_translation(Vec3::new(0.0, -MODEL_LIFT, 0.0));
         let babied = if pose.baby {

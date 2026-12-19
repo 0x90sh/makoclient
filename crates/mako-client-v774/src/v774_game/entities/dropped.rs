@@ -150,6 +150,9 @@ impl DroppedItems {
             let Some(kind) = world.entity_name(entity.id) else {
                 continue;
             };
+            if let Some(model) = super::vehicles::content(kind, entity) {
+                self.ensure(&model, bake);
+            }
             let item = if kind == ITEM_ENTITY {
                 stack_of(entity).and_then(|stack| world.item_name(stack.item_id))
             } else if ProjectileKind::of_entity(kind).is_some_and(ProjectileKind::is_item) {

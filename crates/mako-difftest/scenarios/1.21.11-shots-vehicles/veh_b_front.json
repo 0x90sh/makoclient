@@ -1,0 +1,52 @@
+{
+ "name": "veh_b_front",
+ "harness_gamma": 0.5,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 10.0
+ },
+ "entity_state": true,
+ "blocks": [
+  {
+   "from": [
+    -9,
+    3,
+    -6
+   ],
+   "to": [
+    9,
+    3,
+    14
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "time set noon",
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:mangrove_boat -4.7 4.0 7.5 {Invulnerable:1b,Silent:1b,Rotation:[180f,0f]}",
+    "summon minecraft:cherry_boat -2.1 4.0 7.5 {Invulnerable:1b,Silent:1b,Rotation:[180f,0f]}",
+    "summon minecraft:pale_oak_boat 0.5 4.0 7.5 {Invulnerable:1b,Silent:1b,Rotation:[180f,0f]}",
+    "summon minecraft:bamboo_raft 3.1 4.0 7.5 {Invulnerable:1b,Silent:1b,Rotation:[180f,0f]}",
+    "summon minecraft:oak_chest_boat 5.7 4.0 7.5 {Invulnerable:1b,Silent:1b,Rotation:[180f,0f]}",
+    "summon minecraft:bamboo_chest_raft 8.3 4.0 7.5 {Invulnerable:1b,Silent:1b,Rotation:[180f,0f]}"
+   ]
+  }
+ ],
+ "cleanup": [
+  "tp @e[type=!minecraft:player] 0 -60 0"
+ ],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "a"
+  }
+ ]
+}

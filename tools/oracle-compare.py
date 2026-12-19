@@ -227,6 +227,22 @@ for _scene in ("flip_center", "upright_center"):
     for _m in "abcdefgh":
         ENTITY_BOXES[f"{_scene}-{_m}"] = {"player": (364, 100, 128, 200), "sky baseline": (330, 20, 160, 60)}
 
+# Boats, chest boats, rafts and minecarts (`1.21.11-shots-vehicles`): six vehicles in a row, the
+# first (x -4.7) on the right of the frame, 2.6 blocks (127 px) apart.
+_VEHICLE_GROUPS = {
+    "a": ["oak boat", "spruce boat", "birch boat", "jungle boat", "acacia boat", "dark oak boat"],
+    "b": ["mangrove boat", "cherry boat", "pale oak boat", "bamboo raft", "oak chest boat", "bamboo chest raft"],
+    "c": ["spruce chest boat", "birch chest boat", "jungle chest boat", "acacia chest boat", "dark oak chest boat", "mangrove chest boat"],
+    "d": ["cherry chest boat", "pale oak chest boat", "oak boat villager", "oak boat 2 riders", "raft villager", "chest boat villager"],
+    "e": ["minecart", "chest minecart", "furnace minecart", "hopper minecart", "tnt minecart", "spawner minecart"],
+    "f": ["command block minecart", "minecart villager", "minecart zombie", "chest minecart villager", "pumpkin minecart", "diamond minecart"],
+}
+for _g, _names in _VEHICLE_GROUPS.items():
+    for _v in ("side", "front"):
+        _boxes = {name: (682 - 127 * i - 62, 175, 124, 125) for i, name in enumerate(_names)}
+        _boxes["ground baseline"] = (0, 380, 300, 80)
+        ENTITY_BOXES[f"veh_{_g}_{_v}-a"] = _boxes
+
 # The objects scenario (15): dropped items, arrows, the frame row and the big painting.
 OBJECT_BOXES = {"oak logs x64": (150, 255, 85, 65), "diamond sword": (395, 255, 70, 65), "stone x5": (555, 255, 70, 65),
                 "diamond": (725, 255, 70, 65), "arrow left": (345, 200, 50, 40), "arrow right": (580, 200, 65, 40),
