@@ -1,0 +1,75 @@
+{
+ "name": "swing_hurt",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 10.0
+ },
+ "entity_state": true,
+ "blocks": [
+  {
+   "from": [
+    -12,
+    3,
+    -6
+   ],
+   "to": [
+    12,
+    3,
+    14
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:husk -3 4 3.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],Tags:[\"w\",\"h\"]}",
+    "summon minecraft:wither_skeleton -1 4 3.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],Tags:[\"w\",\"h\"]}",
+    "summon minecraft:mannequin 1 4 3.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],hide_description:1b,Tags:[\"w\",\"h\"]}",
+    "summon minecraft:villager 3 4 3.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],Tags:[\"w\",\"h\"]}"
+   ]
+  },
+  {
+   "tick": 20,
+   "commands": [
+    "damage @e[tag=h] 1 minecraft:generic"
+   ]
+  },
+  {
+   "tick": 36,
+   "server_swing": {
+    "tag": "w",
+    "hand": "main"
+   }
+  }
+ ],
+ "cleanup": [
+  "tp @e[type=!minecraft:player] 0 -60 0"
+ ],
+ "steps": [
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "idle"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "screenshot": "hurt"
+  },
+  {
+   "ticks": 12,
+   "keys": ""
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "swing"
+  }
+ ]
+}
