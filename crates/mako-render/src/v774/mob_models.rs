@@ -1375,7 +1375,9 @@ fn animate(joints: &mut [Joint], parts: &[MobPart], pose: &MobPose) {
     let f1 = ((1.0 - (1.0 - pose.swing) * (1.0 - pose.swing)) * PI).sin();
     let sway = (pose.age * 0.09).cos() * 0.05 + 0.05;
     let bob = (pose.age * 0.067).sin() * 0.05;
-    let raise = -FRAC_PI_2 - (f * 1.2 - f1 * 0.4);
+    // Measured on the real client (`1.21.11-shots-swing`, run 50550152530): held-out zombie arms
+    // drop during a swing, about 45 degrees one tick in and 60 at the middle.
+    let raise = -FRAC_PI_2 + (f * 1.2 - f1 * 0.4);
     let golem_t = triangle(pose.limb_swing, 13.0);
     const SPIDER_Z: [f32; 8] = [
         -PI / 4.0,

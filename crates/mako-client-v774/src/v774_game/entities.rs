@@ -1823,9 +1823,7 @@ impl EntitiesV774Client {
                 == Some("minecraft:elytra");
             let shows_cape = model_shows_cape(model.name, entity);
             let cape = if let Some(url) = cape_url.as_deref().filter(|_| shows_cape) {
-                self.textures
-                    .cape_slot(url)
-                    .map(|slot| (slot, CAPE_TEX_SIZE))
+                self.textures.cape_slot(url).map(|slot| (slot, [64, 64]))
             } else {
                 cape_resource.as_deref().and_then(sheet_texture)
             };
@@ -1858,6 +1856,15 @@ impl EntitiesV774Client {
                 }
             });
             if let Some((cell, size)) = cape_cell.or(wing_cell) {
+                // The player model's texels are normalised by 64 x 64; a 64 x 32 sheet texture
+                // (the elytra) needs its v stretched back.
+                if size[1] == 32 {
+                    for quad in &mut self.accessory_quads {
+                        for uv in &mut quad.uvs {
+                            uv[1] *= 2.0;
+                        }
+                    }
+                }
                 mesh.push(
                     &self.accessory_quads,
                     false,

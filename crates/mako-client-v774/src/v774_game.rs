@@ -3059,12 +3059,6 @@ impl Game {
     fn frame(&mut self, event_loop: &ActiveEventLoop) {
         let now = Instant::now();
         let dt = (now - self.last_frame).as_secs_f32().min(0.1);
-        #[cfg(feature = "dev")]
-        let dt = self
-            .shots
-            .as_ref()
-            .and_then(crate::v774_shots::Shots::fixed_dt)
-            .unwrap_or(dt);
         self.last_frame = now;
         if let Some(hook) = ACTIVITY_HOOK.get() {
             hook(if self.worlds.is_some() {
@@ -4635,8 +4629,11 @@ impl Game {
         );
         self.server_hud.tab_held = frame.tab;
         if entities::SHOT_TICK_CLOCK.load(std::sync::atomic::Ordering::Relaxed) {
+            // A frame that waits for its shot carries tick 0: it says nothing about the clock.
             let behind = frame.tick.saturating_sub(self.shot_last_tick);
-            self.shot_last_tick = frame.tick;
+            if frame.tick != 0 {
+                self.shot_last_tick = frame.tick;
+            }
             let pending = f32::from_bits(
                 entities::SHOT_TICK_SECONDS.load(std::sync::atomic::Ordering::Relaxed),
             );
@@ -4647,6 +4644,11 @@ impl Game {
         }
         self.shot_jump = frame.jump_scale;
         self.shot_game_time = frame.game_time;
+        // The real client's texture animations count world ticks, so a shot that carries the
+        // real world time plays the fire frames of that tick.
+        if let Some(time) = frame.real_time {
+            self.fire_clock = time as f32;
+        }
         self.lids.force_openness(frame.lid_openness);
         self.chat.hold_open(frame.chat, now);
         if frame.hardcore {

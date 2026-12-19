@@ -210,5 +210,5 @@
    "screenshot": "t31"
   }
  ],
- "fixed_ticks": true
+ "harness_tick_clock": true
 }

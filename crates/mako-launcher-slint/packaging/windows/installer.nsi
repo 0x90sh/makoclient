@@ -1,7 +1,9 @@
 ; Per-user installer of the Slint launcher. It replaces the NSIS installer that the Tauri bundler wrote and keeps
 ; everything the 0.1.x updater and the old installs rely on: the install folder, the uninstall entry, the shortcuts,
 ; the /P /UPDATE /R /ARGS arguments of the updater and uninstall.exe. Built by tools/package-launcher-slint.py.
-; Defines from the build script: VERSION, VERSION_QUAD, OUT_FILE, ICON, FILES_INC, UNFILES_INC.
+; Defines from the build script: VERSION, VERSION_QUAD, OUT_FILE, ICON, FILES_INC, UNFILES_INC, UNLOCK_INC.
+; A Dev build also defines DEV, PRODUCT and IDENTIFIER: it installs next to the normal app, never touches or migrates
+; the old "Mako Client" install and never stops a running normal launcher.
 
 Unicode true
 ManifestDPIAware true
@@ -12,10 +14,14 @@ SetCompressor /SOLID lzma
 !include "LogicLib.nsh"
 !include "nsDialogs.nsh"
 
-!define PRODUCT "Mako Launcher"
+!ifndef PRODUCT
+  !define PRODUCT "Mako Launcher"
+!endif
 !define PUBLISHER "Mako Client"
 !define MAIN_EXE "mako-launcher.exe"
-!define IDENTIFIER "eu.makomc.launcher"
+!ifndef IDENTIFIER
+  !define IDENTIFIER "eu.makomc.launcher"
+!endif
 !define MANUKEY "Software\${PUBLISHER}"
 !define MANUPRODUCTKEY "${MANUKEY}\${PRODUCT}"
 !define UNINSTKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\${PRODUCT}"
@@ -151,6 +157,7 @@ Function WaitUnlocked
   Pop $R0
 FunctionEnd
 
+!ifndef DEV
 ; Removes the per-user "Mako Client" install of the first 0.1.x builds, which used another name and folder.
 Function RemoveOldInstall
   ReadRegStr $2 HKCU "${OLDUNINSTKEY}" "DisplayName"
@@ -184,6 +191,7 @@ Function RemoveOldInstall
     DeleteRegKey /ifempty HKCU "Software\Mako Client"
   ${EndIf}
 FunctionEnd
+!endif
 
 Function CreateDesktopShortcut
   CreateShortcut "$DESKTOP\${PRODUCT}.lnk" "$INSTDIR\${MAIN_EXE}"
@@ -195,10 +203,12 @@ FunctionEnd
 
 Section "Install"
   SetOutPath "$INSTDIR"
+!ifndef DEV
   ${If} $UpdateMode = 1
     nsExec::Exec 'taskkill /F /IM "${MAIN_EXE}"'
     Pop $0
   ${EndIf}
+!endif
   !include "${UNLOCK_INC}"
   SetOverwrite on
   !include "${FILES_INC}"
@@ -230,7 +240,9 @@ Section "Install"
   ${ElseIf} $PassiveMode = 1
     Call CreateDesktopShortcut
   ${EndIf}
+!ifndef DEV
   Call RemoveOldInstall
+!endif
 SectionEnd
 
 Function .onInstSuccess
@@ -267,8 +279,10 @@ Function un.DataPageLeave
 FunctionEnd
 
 Section "Uninstall"
+!ifndef DEV
   nsExec::Exec 'taskkill /F /IM "${MAIN_EXE}"'
   Pop $0
+!endif
   RMDir /r "$INSTDIR\.mako-update"
   !include "${UNFILES_INC}"
   Delete "$INSTDIR\uninstall.exe"

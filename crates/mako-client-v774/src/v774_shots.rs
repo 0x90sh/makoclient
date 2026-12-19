@@ -230,6 +230,8 @@ pub struct Frame {
     /// The real client's game time at this frame, moved to our world's height (banners wave by
     /// block position), so the cloth is where the real one was.
     pub game_time: Option<f64>,
+    /// The world time of the real shot, as the state file has it.
+    pub real_time: Option<f64>,
     /// The harness tick of this frame (20 a second from the first frame).
     pub tick: u32,
     /// Every swinging lid drawn at this openness (`mako_lid` in the shot's state file, which
@@ -416,10 +418,6 @@ pub struct Shots {
     step: usize,
     step_end: u32,
     waiting_for_shot: bool,
-    /// `"fixed_ticks": true`: after the start one frame is one 50 ms tick, whatever the frame
-    /// took, and nothing ticks while a shot is saved, so item ages repeat from run to run.
-    fixed_ticks: bool,
-    frame_ticks: u32,
     health: f32,
     bars: HashMap<String, BossBar>,
     objectives: HashMap<String, (String, i32)>,
@@ -440,6 +438,7 @@ pub struct Shots {
     mount_id: Option<i32>,
     jump_scale: Option<f32>,
     game_time: Option<f64>,
+    real_time: Option<f64>,
     lid_openness: Option<f32>,
     player_name: String,
     /// Players the scenario's `server_fake_player` events added.
@@ -1052,8 +1051,6 @@ impl Shots {
             step: 0,
             step_end: 0,
             waiting_for_shot: false,
-            fixed_ticks: json["fixed_ticks"].as_bool().unwrap_or(false),
-            frame_ticks: 0,
             health: 20.0,
             bars: HashMap::new(),
             objectives: HashMap::new(),
@@ -1077,6 +1074,7 @@ impl Shots {
             mount_id: None,
             jump_scale: None,
             game_time: None,
+            real_time: None,
             lid_openness: None,
             player_name: String::new(),
             fakes: Vec::new(),
@@ -1107,12 +1105,6 @@ impl Shots {
     pub fn joined(&mut self, name: &str) {
         self.joined_at.get_or_insert_with(Instant::now);
         self.player_name = name.to_string();
-    }
-
-    /// The frame time the game runs on: 50 ms a frame once the steps began (none while a shot is
-    /// saved) in a `fixed_ticks` scenario, the real one otherwise.
-    pub fn fixed_dt(&self) -> Option<f32> {
-        (self.fixed_ticks && self.started).then(|| if self.waiting_for_shot { 0.0 } else { 0.05 })
     }
 
     /// The frame was saved (or could not be): the next step may start.
@@ -1201,12 +1193,13 @@ impl Shots {
             self.setup_events(entity_id, (items, ctx.blocks), &mut frame.events);
             self.begin_pending = true;
         }
-        let tick = if self.fixed_ticks {
-            self.frame_ticks += 1;
-            self.frame_ticks - 1
-        } else {
-            (now - self.started_at.unwrap_or(now)).as_millis() as u32 / TICK.as_millis() as u32
-        };
+        let mut tick =
+            (now - self.started_at.unwrap_or(now)).as_millis() as u32 / TICK.as_millis() as u32;
+        // With the harness tick clock a slow frame never skips ticks: a step ends on its own
+        // tick and the next one starts there, so one-tick steps show one tick each.
+        if crate::v774_game::entities::SHOT_TICK_CLOCK.load(std::sync::atomic::Ordering::Relaxed) {
+            tick = tick.min(self.step_end.saturating_sub(1));
+        }
         frame.tick = tick;
         while self.next_event < self.events.len() && self.events[self.next_event].tick <= tick {
             let commands = self.events[self.next_event].commands.clone();
@@ -1289,6 +1282,7 @@ impl Shots {
         }
         frame.jump_scale = self.jump_scale;
         frame.game_time = self.game_time;
+        frame.real_time = self.real_time;
         frame.lid_openness = self.lid_openness;
         let Some(step) = self.steps.get(self.step) else {
             frame.done = true;
@@ -1841,6 +1835,7 @@ impl Shots {
             .and_then(|(name, ..)| mako_physics_v774::MountKind::of(name))
             .is_some_and(mako_physics_v774::MountKind::jumps);
         // Banners wave by block height, and ours sit 64 lower than the oracle's.
+        self.real_time = state["game_time"].as_f64();
         self.game_time = state["game_time"]
             .as_f64()
             .map(|time| time - 9.0 * f64::from(Y_SHIFT));
