@@ -1,9 +1,9 @@
 {
- "name": "ride_horse_flow_against",
+ "name": "ride_horse_flow_drift",
  "start": {
   "x": 0.5,
   "y": 4.0,
-  "z": 6.0,
+  "z": 2.5,
   "yaw": 0.0,
   "pitch": 0.0
  },
@@ -186,7 +186,7 @@
   "tamed": true,
   "x": 0.5,
   "y": 4.0,
-  "z": 6.0
+  "z": 2.5
  },
  "steps": [
   {
@@ -194,13 +194,51 @@
    "keys": ""
   },
   {
-   "ticks": 40,
-   "keys": "S"
-  },
-  {
-   "ticks": 20,
+   "ticks": 60,
    "keys": ""
   }
  ],
- "free_start": true
+ "free_start": true,
+ "probe": [
+  [
+   0,
+   4,
+   0
+  ],
+  [
+   0,
+   4,
+   1
+  ],
+  [
+   0,
+   4,
+   2
+  ],
+  [
+   0,
+   4,
+   3
+  ],
+  [
+   0,
+   4,
+   4
+  ],
+  [
+   0,
+   4,
+   5
+  ],
+  [
+   0,
+   4,
+   6
+  ],
+  [
+   0,
+   4,
+   7
+  ]
+ ]
 }
