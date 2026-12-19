@@ -113,6 +113,18 @@ pub enum Background {
     SignCrimson,
     SignWarped,
     SignPaleOak,
+    HangingSignOak,
+    HangingSignSpruce,
+    HangingSignBirch,
+    HangingSignAcacia,
+    HangingSignJungle,
+    HangingSignDarkOak,
+    HangingSignMangrove,
+    HangingSignCherry,
+    HangingSignBamboo,
+    HangingSignCrimson,
+    HangingSignWarped,
+    HangingSignPaleOak,
     AdvancementsWindow,
     AdvancementsTileStone,
     AdvancementsTileAdventure,
@@ -124,7 +136,7 @@ pub enum Background {
 }
 
 /// Background textures with the part of each that is used (they are 256x256 or 512x256 in the jar).
-const BACKGROUNDS: [(&str, u32, u32); 44] = [
+const BACKGROUNDS: [(&str, u32, u32); 56] = [
     ("container/generic_54", 176, 222),
     ("container/shulker_box", 176, 166),
     ("container/dispenser", 176, 166),
@@ -161,6 +173,18 @@ const BACKGROUNDS: [(&str, u32, u32); 44] = [
     ("entity/signs/crimson", 64, 32),
     ("entity/signs/warped", 64, 32),
     ("entity/signs/pale_oak", 64, 32),
+    ("hanging_signs/oak", 16, 16),
+    ("hanging_signs/spruce", 16, 16),
+    ("hanging_signs/birch", 16, 16),
+    ("hanging_signs/acacia", 16, 16),
+    ("hanging_signs/jungle", 16, 16),
+    ("hanging_signs/dark_oak", 16, 16),
+    ("hanging_signs/mangrove", 16, 16),
+    ("hanging_signs/cherry", 16, 16),
+    ("hanging_signs/bamboo", 16, 16),
+    ("hanging_signs/crimson", 16, 16),
+    ("hanging_signs/warped", 16, 16),
+    ("hanging_signs/pale_oak", 16, 16),
     ("advancements/window", 252, 140),
     ("advancements/backgrounds/stone", 16, 16),
     ("advancements/backgrounds/adventure", 16, 16),
@@ -644,6 +668,26 @@ impl ContainerTextures {
             "warped" => Background::SignWarped,
             "pale_oak" => Background::SignPaleOak,
             _ => Background::SignOak,
+        };
+        self.sheet(background)
+    }
+
+    /// The hanging sign picture (`gui/hanging_signs/<wood>`: beam, chains and board in 16 by 16) of a
+    /// wood (`oak` for any name the jar has no sign for).
+    pub fn hanging_sign_sheet(&self, wood: &str) -> Option<[f32; 4]> {
+        let background = match wood {
+            "spruce" => Background::HangingSignSpruce,
+            "birch" => Background::HangingSignBirch,
+            "acacia" => Background::HangingSignAcacia,
+            "jungle" => Background::HangingSignJungle,
+            "dark_oak" => Background::HangingSignDarkOak,
+            "mangrove" => Background::HangingSignMangrove,
+            "cherry" => Background::HangingSignCherry,
+            "bamboo" => Background::HangingSignBamboo,
+            "crimson" => Background::HangingSignCrimson,
+            "warped" => Background::HangingSignWarped,
+            "pale_oak" => Background::HangingSignPaleOak,
+            _ => Background::HangingSignOak,
         };
         self.sheet(background)
     }

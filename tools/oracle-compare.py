@@ -89,6 +89,10 @@ REGIONS = {
     "quill sheet": (274, 0, 292, 364),
     "quill buttons": (226, 400, 400, 48),
     "quill baseline": (20, 0, 200, 364),
+    # Hanging sign editor (scenarios/1.21.11-shots-screens2): the picture with its text, and a same-size box of the world
+    "hang board": (340, 140, 174, 170),
+    "hang baseline": (620, 140, 174, 170),
+    "adv tree": (192, 136, 468, 226),
     "adv window": (172, 98, 508, 284),
     "adv tabs": (172, 40, 330, 62),
     "adv tooltip": (398, 224, 240, 76),
@@ -430,6 +434,14 @@ FOCUS.update({
     "advancements_done-adv": ["adv window", "adv tooltip", "adv done", "adv title", "adv baseline"],
     "advancements_tabs-adv": ["adv window", "adv tabs", "adv tooltip", "adv done", "adv title", "adv baseline"],
 })
+for _w in ("spruce", "crimson", "cherry"):
+    FOCUS[f"sign_{_w}"] = ["sign board", "sign button", "sign baseline"]
+for _w in ("oak", "spruce", "crimson", "bamboo"):
+    FOCUS[f"sign_hanging_{_w}"] = ["hang board", "sign button", "hang baseline"]
+for _n in ("book_sign", "book_sign_cancel", "book_sign_esc", "book_sign_enter"):
+    FOCUS[_n] = ["quill sheet", "quill buttons", "quill baseline"]
+FOCUS["adv_fade"] = ["adv tree", "adv window", "adv tooltip", "adv done", "adv baseline"]
+FOCUS["adv_tabs_click"] = ["adv tree", "adv window", "adv tabs", "adv tooltip", "adv done", "adv baseline"]
 for _i in range(0, 34):
     FOCUS[f"screen_toast_exit-x{_i:02d}"] = ["toast"]
 for _i in range(7, 22):
