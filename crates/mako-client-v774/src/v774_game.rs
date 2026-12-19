@@ -92,6 +92,7 @@ mod dirty;
 mod entities;
 mod lids;
 mod maps;
+mod signs;
 mod skulls;
 use dirty::DirtyQueue;
 use entities::EntitiesV774Client;
@@ -277,6 +278,8 @@ pub struct Game {
     maps: maps::MapStore,
     map_draw: maps::MapDraw,
     lids: lids::Lids,
+    signs: signs::Signs,
+    sign_dirty: Vec<[i32; 3]>,
     lid_dirty: Vec<[i32; 3]>,
     skulls: skulls::Skulls,
     /// The view distance the server sent; the renderer draws the smaller of
@@ -491,6 +494,8 @@ impl Game {
             maps: maps::MapStore::default(),
             map_draw: maps::MapDraw::default(),
             lids: lids::Lids::default(),
+            signs: signs::Signs::default(),
+            sign_dirty: Vec::new(),
             lid_dirty: Vec::new(),
             skulls: skulls::Skulls::default(),
             server_distance: DEFAULT_RENDER_DISTANCE,
@@ -673,7 +678,10 @@ pub fn load_assets_with(
         }
     };
     let text_font = load_text_font(&mut jar, dir, &packs);
-    let particle_sheet = jar.particle_sprite_sheet(&v774_effects::sheet_cells());
+    let particle_sheet = jar.particle_sprite_sheet_rows(
+        &v774_effects::sheet_cells(),
+        v774_effects::SHEET_ROWS as usize,
+    );
     let weather_textures = match jar.weather_textures() {
         Ok(textures) => Some(textures),
         Err(error) => {
@@ -1507,6 +1515,7 @@ impl Game {
         self.maps.clear();
         self.map_draw.clear();
         self.lids.clear();
+        self.signs.clear();
         self.skulls.clear();
         self.dirty.clear();
         self.weather.clear();
@@ -3711,6 +3720,25 @@ impl Game {
         }
     }
 
+    /// Leaves the boards of signs out of the chunk mesh while they are past 64 blocks.
+    fn tick_signs(&mut self) {
+        if !self.in_world_view() {
+            return;
+        }
+        let eye = self.local.eye();
+        self.sign_dirty.clear();
+        self.signs.tick(
+            &mut self.world,
+            &self.assets.registry,
+            [eye.x, eye.y, eye.z],
+            &mut self.sign_dirty,
+        );
+        for i in 0..self.sign_dirty.len() {
+            let [x, y, z] = self.sign_dirty[i];
+            self.mark_block(x, y, z);
+        }
+    }
+
     /// The potion swirl around every entity that has visible mob effects.
     fn tick_effect_swirls(&mut self) {
         if !self.in_world_view() {
@@ -3752,6 +3780,24 @@ impl Game {
             self.effects
                 .entity_effect_swirl(entity.position, width, height, &colours[..count]);
         }
+        // The local player is not in the entity list: its own effects swirl around it too.
+        let mut colours = [0i32; 8];
+        let mut count = 0;
+        for (id, effect) in self.local.status_effect_ids() {
+            if !effect.show_particles || effect.ambient || count == colours.len() {
+                continue;
+            }
+            if let Some(colour) = crate::v774_more_particles::effect_colour(id) {
+                colours[count] = colour;
+                count += 1;
+            }
+        }
+        if count > 0 {
+            let feet = self.local.position();
+            let height = f64::from(self.local.height());
+            self.effects
+                .entity_effect_swirl(feet, 0.6, height, &colours[..count]);
+        }
     }
 
     fn tick_particles(&mut self, dt: f32, hit: Option<BlockHit>) {
@@ -3771,6 +3817,7 @@ impl Game {
         for _ in 0..ticks {
             self.tick_rain();
             self.tick_lids();
+            self.tick_signs();
             self.sprint_particle();
             self.tick_effect_swirls();
         }

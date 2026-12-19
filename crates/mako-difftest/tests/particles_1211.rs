@@ -134,6 +134,42 @@ fn parse(command: &str) -> Option<Command> {
         "wax_off" => (100, ParticleData::None),
         "electric_spark" => (101, ParticleData::None),
         "scrape" => (102, ParticleData::None),
+        "infested" => (33, ParticleData::None),
+        "raid_omen" => (111, ParticleData::None),
+        "trial_omen" => (112, ParticleData::None),
+        "sculk_soul" => (37, ParticleData::None),
+        "sculk_charge_pop" => (39, ParticleData::None),
+        "gust" => (24, ParticleData::None),
+        "small_gust" => (25, ParticleData::None),
+        "trial_spawner_detection" => (106, ParticleData::None),
+        "trial_spawner_detection_ominous" => (107, ParticleData::None),
+        "underwater" => (67, ParticleData::None),
+        "crimson_spore" => (83, ParticleData::None),
+        "warped_spore" => (84, ParticleData::None),
+        "spore_blossom_air" => (85, ParticleData::None),
+        "sculk_charge" => (38, ParticleData::SculkCharge(0.0)),
+        "entity_effect" => (21, ParticleData::Color(0xFF8000)),
+        "composter" => (44, ParticleData::None),
+        "mycelium" => (55, ParticleData::None),
+        "dolphin" => (74, ParticleData::None),
+        "egg_crack" => (104, ParticleData::None),
+        "campfire_cosy_smoke" => (75, ParticleData::None),
+        "campfire_signal_smoke" => (76, ParticleData::None),
+        "lava" => (54, ParticleData::None),
+        "sonic_boom" => (28, ParticleData::None),
+        "rain" => (59, ParticleData::None),
+        "falling_water" => (13, ParticleData::None),
+        "falling_dripstone_water" => (96, ParticleData::None),
+        "falling_lava" => (10, ParticleData::None),
+        "landing_lava" => (11, ParticleData::None),
+        "falling_dripstone_lava" => (94, ParticleData::None),
+        "falling_honey" => (78, ParticleData::None),
+        "landing_honey" => (79, ParticleData::None),
+        "ominous_spawning" => (110, ParticleData::None),
+        "falling_obsidian_tear" => (87, ParticleData::None),
+        "landing_obsidian_tear" => (88, ParticleData::None),
+        "falling_nectar" => (80, ParticleData::None),
+        "falling_spore_blossom" => (81, ParticleData::None),
         _ => return None,
     };
     Some(Command {
@@ -215,7 +251,7 @@ fn born_stats(born: &Value) -> [Vec<f64>; 6] {
     out
 }
 
-const SPAWN_KINDS: [&str; 35] = [
+const SPAWN_KINDS: [&str; 71] = [
     "dust",
     "dust_color_transition",
     "note",
@@ -251,12 +287,73 @@ const SPAWN_KINDS: [&str; 35] = [
     "wax_off",
     "electric_spark",
     "scrape",
+    "infested",
+    "raid_omen",
+    "trial_omen",
+    "sculk_soul",
+    "sculk_charge_pop",
+    "gust",
+    "small_gust",
+    "trial_spawner_detection",
+    "trial_spawner_detection_ominous",
+    "underwater",
+    "crimson_spore",
+    "warped_spore",
+    "spore_blossom_air",
+    "sculk_charge",
+    "entity_effect",
+    "composter",
+    "mycelium",
+    "dolphin",
+    "egg_crack",
+    "campfire_cosy_smoke",
+    "campfire_signal_smoke",
+    "lava",
+    "sonic_boom",
+    "rain",
+    "falling_water",
+    "falling_dripstone_water",
+    "falling_lava",
+    "landing_lava",
+    "falling_dripstone_lava",
+    "falling_honey",
+    "landing_honey",
+    "ominous_spawning",
+    "falling_obsidian_tear",
+    "landing_obsidian_tear",
+    "falling_nectar",
+    "falling_spore_blossom",
 ];
 
 /// Types whose sprite is picked at random at birth (so the first sprite is not compared).
-const RANDOM_SPRITE: [&str; 3] = ["portal", "reverse_portal", "enchant"];
+const RANDOM_SPRITE: [&str; 6] = [
+    "portal",
+    "reverse_portal",
+    "enchant",
+    "rain",
+    "campfire_cosy_smoke",
+    "campfire_signal_smoke",
+];
 /// Types the real class gives a gravity field that its tick does not use the common way.
-const OWN_GRAVITY: [&str; 3] = ["squid_ink", "glow_squid_ink", "bubble_pop"];
+const OWN_GRAVITY: [&str; 17] = [
+    "squid_ink",
+    "glow_squid_ink",
+    "bubble_pop",
+    "rain",
+    "falling_water",
+    "falling_dripstone_water",
+    "falling_lava",
+    "landing_lava",
+    "falling_dripstone_lava",
+    "falling_honey",
+    "landing_honey",
+    "ominous_spawning",
+    "falling_obsidian_tear",
+    "landing_obsidian_tear",
+    "falling_nectar",
+    "falling_spore_blossom",
+    "campfire_cosy_smoke",
+];
 
 fn short(label: &str) -> &str {
     label
@@ -348,7 +445,7 @@ fn born_state_matches_the_real_particles() {
                 continue;
             }
             // Two or three lifetimes only: the median flips with the sample.
-            if i == 0 && short(label) == "electric_spark" {
+            if i == 0 && matches!(short(label), "electric_spark" | "small_gust") {
                 continue;
             }
             if let Some(f) = compare(names[i], &mut mine[i], &mut rec[i], floor) {
@@ -396,7 +493,7 @@ fn motion_matches_the_real_particles_tick_by_tick() {
         };
         let flame = matches!(
             base,
-            "soul_fire_flame" | "small_flame" | "soul" | "copper_fire_flame"
+            "soul_fire_flame" | "small_flame" | "soul" | "copper_fire_flame" | "sculk_soul"
         );
         let mut ticks_checked = 0;
         for track in entry["tracks"].as_array().unwrap() {
@@ -488,6 +585,10 @@ fn motion_matches_the_real_particles_tick_by_tick() {
                 let real_pos = [num(&row[1]), num(&row[2]), num(&row[3])];
                 let real_vel = [num(&row[4]), num(&row[5]), num(&row[6])];
                 for a in 0..3 {
+                    // The campfire smoke's sideways wobble is random: see the wobble test.
+                    if base.starts_with("campfire") && a != 1 {
+                        continue;
+                    }
                     if (p.pos[a] - real_pos[a]).abs() > 3e-5
                         || (p.vel[a] - real_vel[a]).abs() > 3e-5
                     {
@@ -846,4 +947,97 @@ fn the_splash_potion_burst_matches_the_real_one() {
         );
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// The campfire smoke nudges x and z by a random amount each tick: the per-tick change must
+/// have the recorded size (uniform up to 0.0002).
+#[test]
+fn campfire_wobble_matches_the_real_smoke() {
+    let data = fixture();
+    let world = World::new();
+    for name in ["campfire_cosy_smoke", "campfire_signal_smoke"] {
+        let (label, entry) = data["types"]
+            .as_object()
+            .unwrap()
+            .iter()
+            .find(|(l, _)| short(l) == name)
+            .unwrap();
+        let mut real: Vec<f64> = Vec::new();
+        for track in entry["tracks"].as_array().unwrap() {
+            let rows = track["ticks"].as_array().unwrap();
+            for pair in rows.windows(2) {
+                real.push((num(&pair[1][4]) - num(&pair[0][4])).abs());
+                real.push((num(&pair[1][6]) - num(&pair[0][6])).abs());
+            }
+        }
+        let c = parse(entry["command"].as_str().unwrap()).unwrap();
+        let kind = more::kind(c.id).unwrap();
+        let mut rng = Rng::new(3);
+        let mut ours: Vec<f64> = Vec::new();
+        let mut boxes = Vec::new();
+        for _ in 0..4 {
+            let mut p =
+                more::make(kind, [0.5, 70.0, 0.5], [0.0; 3], &c.data, None, &mut rng).unwrap();
+            let mut last = p.vel;
+            for _ in 0..60 {
+                if !step(&mut p, &world, &mut boxes, &mut rng) {
+                    break;
+                }
+                ours.push((p.vel[0] - last[0]).abs());
+                ours.push((p.vel[2] - last[2]).abs());
+                last = p.vel;
+            }
+        }
+        real.sort_by(|a, b| a.partial_cmp(b).unwrap());
+        ours.sort_by(|a, b| a.partial_cmp(b).unwrap());
+        let (rm, om) = (median(&mut real), median(&mut ours));
+        let rmax = real[real.len() - 1];
+        let omax = ours[ours.len() - 1];
+        println!(
+            "{label}: median step real {rm:.6} ours {om:.6}, largest real {rmax:.6} ours {omax:.6}"
+        );
+        assert!((rm - om).abs() < 0.2 * rm, "{label}: median {rm} vs {om}");
+        assert!(omax <= 0.0002 + 1e-9 && rmax <= 0.0002 + 1e-9, "{label}");
+    }
+}
+
+/// A lava spark leaves a smoke particle at its place on most ticks (the chance falls with its
+/// age): 100 sparks gave 1,608 smoke particles in the 61 recorded ticks.
+#[test]
+fn lava_smoke_count_matches_the_real_sparks() {
+    let data = fixture();
+    let real = num(&data["events"]["lava_smoke"]["smoke_born"]);
+    let ticks = data["events"]["lava_smoke"]["ticks"].as_u64().unwrap() as usize;
+    let world = World::new();
+    let kind = more::kind(54).unwrap();
+    let mut rng = Rng::new(21);
+    let mut boxes = Vec::new();
+    let runs = 30;
+    let mut total = 0.0;
+    for _ in 0..runs {
+        let mut smoke = 0;
+        for _ in 0..100 {
+            let mut p = more::make(
+                kind,
+                [1.5, 7.0, 2.0],
+                [0.0; 3],
+                &ParticleData::None,
+                None,
+                &mut rng,
+            )
+            .unwrap();
+            for _ in 0..ticks - 1 {
+                if !step(&mut p, &world, &mut boxes, &mut rng) {
+                    break;
+                }
+                if p.spawn.take().is_some() {
+                    smoke += 1;
+                }
+            }
+        }
+        total += f64::from(smoke);
+    }
+    let ours = total / f64::from(runs);
+    println!("lava smoke per 100 sparks: real {real}, ours {ours:.0}");
+    assert!((ours - real).abs() < 0.08 * real, "{ours} vs {real}");
 }

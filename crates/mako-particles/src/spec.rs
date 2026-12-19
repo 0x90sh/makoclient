@@ -68,6 +68,19 @@ pub enum Behaviour {
     Enchant121 {
         origin: [f64; 3],
     },
+    /// The 1.21.11 town aura (composter, mycelium, dolphin, egg crack): the move, then 0.99 on
+    /// every axis, no gravity (measured).
+    Town,
+    /// The 1.21.11 campfire smoke: a random nudge of up to 0.0002 on x and z and the tiny gravity
+    /// first, then the move without friction; the alpha falls by 0.015 a tick in the last 60 ticks.
+    Campfire,
+    /// The 1.21.11 lava spark: the lava motion, and a smoke particle at its place most ticks
+    /// (a request with kind `LAVA_SMOKE`).
+    LavaSmoke,
+    /// A picture that stays where it is while its frames run (sonic boom).
+    Still {
+        anim: Anim,
+    },
     /// The snowflake: gravity, the move, then 0.95 on x and z and 0.9 on y (measured).
     Snow,
     Smoke {
@@ -118,6 +131,14 @@ pub fn sheet_uv(cell: [i32; 2]) -> [f32; 4] {
     let u = cell[0].rem_euclid(16) as f32 / 16.0;
     let v = cell[1].rem_euclid(16) as f32 / 16.0;
     [u, v, u + 1.0 / 16.0, v + 1.0 / 16.0]
+}
+
+/// The sheet's uv rectangle of a cell for a sheet `rows` cells tall (16 wide).
+pub fn sheet_uv_rows(cell: [i32; 2], rows: i32) -> [f32; 4] {
+    let rows = rows.max(1);
+    let u = cell[0].rem_euclid(16) as f32 / 16.0;
+    let v = cell[1].rem_euclid(rows) as f32 / rows as f32;
+    [u, v, u + 1.0 / 16.0, v + 1.0 / rows as f32]
 }
 
 fn aged_out(p: &mut Particle) -> bool {
@@ -258,6 +279,43 @@ pub(crate) fn tick(p: &mut Particle, world: &World, boxes: &mut Vec<Aabb>, rng: 
                 origin[1] + p.vel[1] * f64::from(f) - f64::from(h * 1.2),
                 origin[2] + p.vel[2] * f64::from(f),
             ];
+            !dead
+        }
+        Behaviour::Town => {
+            let dead = aged_out(p);
+            move_by(p, world, boxes);
+            scale_velocity(p, f64::from(0.99f32));
+            !dead
+        }
+        Behaviour::Campfire => {
+            let dead = aged_out(p);
+            p.vel[0] += rng.signed() * 0.0002;
+            p.vel[2] += rng.signed() * 0.0002;
+            p.vel[1] -= 0.04 * f64::from(p.gravity);
+            move_by(p, world, boxes);
+            if p.age >= p.max_age - 60 && p.alpha > 0.01 {
+                p.alpha -= 0.015;
+            }
+            !dead
+        }
+        Behaviour::LavaSmoke => {
+            let dead = aged_out(p);
+            p.vel[1] -= 0.03;
+            move_by(p, world, boxes);
+            scale_velocity(p, f64::from(0.999f32));
+            ground_friction(p);
+            if rng.unit() as f32 > p.age as f32 / p.max_age as f32 {
+                p.spawn = Some(crate::SpawnRequest {
+                    kind: crate::LAVA_SMOKE,
+                    pos: p.pos,
+                    vel: p.vel,
+                });
+            }
+            !dead
+        }
+        Behaviour::Still { anim } => {
+            let dead = aged_out(p);
+            animate(p, anim);
             !dead
         }
         Behaviour::Snow => {

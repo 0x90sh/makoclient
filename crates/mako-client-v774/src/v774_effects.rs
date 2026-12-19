@@ -77,6 +77,9 @@ const EXPLOSION_EMITTER_SPREAD: f64 = 4.0;
 
 /// The cells of the particle sheet and the 1.21.11 textures that fill them.
 /// The first 128 cells keep the layout the shared particle system expects.
+/// How many rows of 16 cells the particle sheet has (the 1.8.9 sheet has 16).
+pub const SHEET_ROWS: i32 = 32;
+
 pub fn sheet_cells() -> Vec<(usize, String)> {
     let mut cells = Vec::new();
     for frame in 0..8 {
@@ -171,6 +174,7 @@ pub struct Effects {
     system: ParticleSystem,
     world: World,
     emitters: Vec<Emitter>,
+    requests: Vec<mako_particles::SpawnRequest>,
 }
 
 fn frames(pos: [f64; 3], first: usize, count: i32, max_age: i32) -> Particle {
@@ -192,9 +196,14 @@ fn frames(pos: [f64; 3], first: usize, count: i32, max_age: i32) -> Particle {
 impl Effects {
     pub fn new(seed: u64) -> Self {
         Self {
-            system: ParticleSystem::new(seed),
+            system: {
+                let mut system = ParticleSystem::new(seed);
+                system.sheet_rows = SHEET_ROWS;
+                system
+            },
             world: World::new(),
             emitters: Vec::new(),
+            requests: Vec::with_capacity(64),
         }
     }
 
@@ -639,6 +648,12 @@ impl Effects {
     pub fn tick(&mut self, light: impl Fn(i32, i32, i32) -> [u8; 2]) {
         self.tick_emitters();
         self.system.tick_with_light(&self.world, light);
+        self.system.take_requests(&mut self.requests);
+        while let Some(request) = self.requests.pop() {
+            if request.kind == mako_particles::LAVA_SMOKE && self.system.allowed() {
+                self.spawn(Kind::Plain(SMOKE), request.pos, request.vel, None);
+            }
+        }
     }
 
     /// Adds the particles to the batch. It clears the batch first, so call it
@@ -1074,6 +1089,6 @@ mod tests {
         ] {
             assert!(cells.iter().any(|(c, _)| *c == cell), "{cell}");
         }
-        assert!(cells.iter().all(|(c, _)| *c < 256));
+        assert!(cells.iter().all(|(c, _)| *c < 16 * SHEET_ROWS as usize));
     }
 }
