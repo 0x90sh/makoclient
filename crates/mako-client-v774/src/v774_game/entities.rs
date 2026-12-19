@@ -356,7 +356,14 @@ pub fn texture_plan() -> Vec<(u16, &'static str, [u32; 2])> {
     for (i, model) in MOB_MODELS.iter().enumerate() {
         plan.push((mob_base_slot(i), model.texture, model.tex_size));
         if let (Some(slot), Some(path)) = (mob_overlay_slot(i), model.overlay_texture) {
-            plan.push((slot, path, model.tex_size));
+            // The breeze's wind is a 128 x 128 texture on a 32 x 32 model: its quads address it
+            // in its own texels.
+            let size = if model.name == "minecraft:breeze" {
+                [128, 128]
+            } else {
+                model.tex_size
+            };
+            plan.push((slot, path, size));
         }
         if let (Some(slot), Some(path)) = (mob_eyes_slot(i), model.eyes_texture) {
             plan.push((slot, path, model.tex_size));

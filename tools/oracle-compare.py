@@ -264,6 +264,14 @@ ENTITY_BOXES["mobs_dark_more-a"] = {
 for _n in ("zv_layers_a", "zv_layers_b", "held_items_a", "held_items_b"):
     ENTITY_BOXES[f"{_n}-t00"] = {"mob row": (0, 130, 854, 160), "stone baseline": (0, 330, 200, 80), "sky baseline": (0, 0, 400, 80)}
 ENTITY_BOXES["zv_layers_a-t00"]["armorer"] = (205, 100, 90, 90)
+# Hostile layers 3 (scenarios/1.21.11-shots-mobs-layers3): close-ups of one mob, camera 2.4 to 3.5 blocks away.
+for _n in ("vex_close-t03", "vex_close-t04", "vex_close-t08"):
+    ENTITY_BOXES[_n] = {"vex": (335, 290, 190, 100), "stone baseline": (0, 200, 200, 60)}
+for _n in ("breeze_close-t00", "breeze_close-t05"):
+    ENTITY_BOXES[_n] = {"breeze": (330, 230, 230, 190), "wind rings": (340, 270, 190, 140), "stone baseline": (0, 300, 200, 60)}
+for _n in ("creaking_front-t00", "creaking_side-t00"):
+    ENTITY_BOXES[_n] = {"creaking": (330, 120, 230, 320), "stone baseline": (0, 300, 200, 60)}
+ENTITY_BOXES["pillager_crossbow-t00"] = {"pillagers": (150, 130, 530, 170), "stone baseline": (0, 330, 200, 80)}
 
 # Passive and neutral mobs (scenarios/1.21.11-shots-passive): groups of mobs in a row facing the camera (front),
 # turned sideways (side) or seen from above (top). Each mob gets a box from the projected size of its hitbox

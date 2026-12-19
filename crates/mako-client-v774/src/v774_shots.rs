@@ -816,6 +816,12 @@ impl Shots {
                         text.push_str(&format!("{key}:{number}\n"));
                     }
                 }
+                if let Some(angle) = json["harness_vex_wing"].as_f64() {
+                    mako_render::v774::mob_models::VEX_WING_PIN.store(
+                        (angle as f32).to_bits(),
+                        std::sync::atomic::Ordering::Relaxed,
+                    );
+                }
                 // Only for layer pairing shots: pin one warden spots layer.
                 if let Some(force) = json["harness_spot_force"].as_u64() {
                     crate::v774_game::entities::SPOT_FORCE
