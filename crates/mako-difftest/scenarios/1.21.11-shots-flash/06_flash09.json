@@ -1,24 +1,24 @@
 {
- "name": "death20",
+ "name": "flash09",
  "hurt": true,
  "start": {
   "x": 0.5,
   "y": 4.0,
   "z": 0.5,
   "yaw": 0.0,
-  "pitch": 5.0
+  "pitch": 0.0
  },
  "blocks": [
   {
    "from": [
-    -60,
+    -8,
     3,
-    -60
+    -8
    ],
    "to": [
-    60,
+    8,
     3,
-    20
+    16
    ],
    "state": "minecraft:stone"
   }
@@ -27,12 +27,8 @@
   {
    "tick": 30,
    "commands": [
-    "kill @p"
+    "damage @e[type=minecraft:pig,limit=1] 1 minecraft:generic"
    ]
-  },
-  {
-   "tick": 900,
-   "respawn": true
   }
  ],
  "steps": [
@@ -41,9 +37,19 @@
    "keys": ""
   },
   {
-   "ticks": 20,
+   "ticks": 9,
    "keys": "",
    "screenshot": "s"
+  }
+ ],
+ "entities": [
+  {
+   "type": "mob",
+   "x": 0.5,
+   "y": 4.0,
+   "z": 2.4,
+   "name": "minecraft:pig",
+   "floating": true
   }
  ]
 }
