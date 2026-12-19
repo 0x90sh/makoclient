@@ -26,7 +26,7 @@ use crate::text_field::blink;
 use crate::v774_chat::{FlatSpan, flatten_in, wrap_spans};
 use crate::v774_chat_events::{ClickEvent, SpanEvents};
 use crate::v774_containers::{Background, ContainerTextures, Sprite, draw_dim};
-use crate::v774_options::draw_button;
+use crate::v774_options::{draw_button, draw_button_centred_up};
 use crate::v774_server_hud::draw_spans;
 use crate::widgets::Rect;
 
@@ -69,6 +69,11 @@ pub struct BookScreen {
     slot: i32,
     titling: bool,
     title: String,
+    /// The signing player's name, for the "by" line of the title screen.
+    author: String,
+    /// The pages the book had when the screen opened: Escape on the title screen goes back to them (the real
+    /// client builds a fresh edit screen from the item, so the unsent typing is gone).
+    original: Vec<String>,
     page: usize,
     wrapped: Vec<Vec<FlatSpan>>,
     wrapped_for: Option<(usize, usize)>,
@@ -104,12 +109,14 @@ impl BookScreen {
         }
         Self {
             written: Vec::new(),
+            original: pages.clone(),
             pages,
             editing,
             dirty: false,
             slot,
             titling: false,
             title: String::new(),
+            author: String::new(),
             page: 0,
             wrapped: Vec::new(),
             wrapped_for: None,
@@ -118,6 +125,10 @@ impl BookScreen {
             hits: Vec::new(),
             opened: now,
         }
+    }
+
+    pub fn set_author(&mut self, name: &str) {
+        self.author = name.to_owned();
     }
 
     pub fn is_editing(&self) -> bool {
@@ -224,9 +235,14 @@ impl BookScreen {
 
     /// The edit pages as the packet carries them.
     fn edit_packet(&self, title: Option<String>) -> EditBook {
+        // Trailing empty pages are not sent (the real client's Done on an empty book sent no pages).
+        let mut pages = self.pages.clone();
+        while pages.last().is_some_and(String::is_empty) {
+            pages.pop();
+        }
         EditBook {
             slot: self.slot,
-            pages: self.pages.clone(),
+            pages,
             title,
         }
     }
@@ -242,7 +258,18 @@ impl BookScreen {
     pub fn key(&mut self, code: KeyCode, text: Option<&str>, ctrl: bool) -> BookAction {
         if self.titling {
             match code {
-                KeyCode::Escape => self.titling = false,
+                KeyCode::Escape => {
+                    // Measured (`72_book_sign_esc`): the edit screen comes back empty and its Done still sends.
+                    self.titling = false;
+                    self.pages = self.original.clone();
+                    if self.pages.is_empty() {
+                        self.pages.push(String::new());
+                    }
+                    self.page = 0;
+                    self.caret = self.pages[0].chars().count();
+                    self.wrapped_for = None;
+                    self.dirty = true;
+                }
                 KeyCode::Enter | KeyCode::NumpadEnter if !self.title.is_empty() => {
                     return BookAction::Edit(self.edit_packet(Some(self.title.clone())));
                 }
@@ -334,6 +361,8 @@ impl BookScreen {
     pub fn press(&mut self, cursor: (f32, f32), size: (f32, f32)) -> BookAction {
         let [first, second] = self.buttons(size);
         if self.titling {
+            // "Sign and Close" is the left button, Cancel the right one.
+            let (first, second) = (second, first);
             if first.contains(cursor) && !self.title.is_empty() {
                 return BookAction::Edit(self.edit_packet(Some(self.title.clone())));
             }
@@ -451,52 +480,79 @@ impl BookScreen {
         };
         let [first, second] = self.buttons(size);
         if self.titling {
-            let heading = tr("book.editTitle", "Enter Book Title:");
-            ui.text(
-                left + TEXT_X,
-                TOP + TEXT_Y,
-                &heading,
-                TEXT_SIZE,
-                Weight::Regular,
-                rgb(BLACK),
-            );
-            let caret = if blink(now.saturating_duration_since(self.opened).as_millis()) {
-                "_"
-            } else {
-                ""
+            // Measured on the real BookSignScreen: every line is centred on the text column; the note wraps to it.
+            let mid = left + TEXT_X + WRAP / 2.0;
+            let centred = |ui: &mut Ui, y: f32, text: &str, color: u32| {
+                let width = ui.text_width(text, TEXT_SIZE, Weight::Regular);
+                ui.text(
+                    (mid - width / 2.0).floor(),
+                    y,
+                    text,
+                    TEXT_SIZE,
+                    Weight::Regular,
+                    rgb(color),
+                );
             };
-            let shown = format!("{}{caret}", self.title);
+            centred(ui, 34.0, &tr("book.editTitle", "Enter Book Title:"), BLACK);
+            let shown = self.title.clone();
+            let width = ui.text_width(&shown, TEXT_SIZE, Weight::Regular);
+            let x = (mid - width / 2.0).floor();
+            ui.text(x, 50.0, &shown, TEXT_SIZE, Weight::Regular, rgb(BLACK));
+            if blink(now.saturating_duration_since(self.opened).as_millis()) {
+                ui.text(x + width, 50.0, "_", TEXT_SIZE, Weight::Regular, rgb(BLACK));
+            }
+            let by = tr("book.byAuthor", "by %1$s").replace("%1$s", &self.author);
+            centred(ui, 60.0, &by, 0x404040);
+            let note = tr(
+                "book.finalizeWarning",
+                "Note! When you sign the book, it will no longer be editable.",
+            );
+            let mut line = String::new();
+            let mut y = 82.0;
+            for word in note.split(' ') {
+                let tried = if line.is_empty() {
+                    word.to_owned()
+                } else {
+                    format!("{line} {word}")
+                };
+                if !line.is_empty() && ui.text_width(&tried, TEXT_SIZE, Weight::Regular) > WRAP {
+                    ui.text(
+                        left + TEXT_X,
+                        y,
+                        &line,
+                        TEXT_SIZE,
+                        Weight::Regular,
+                        rgb(BLACK),
+                    );
+                    y += LINE;
+                    line = word.to_owned();
+                } else {
+                    line = tried;
+                }
+            }
             ui.text(
                 left + TEXT_X,
-                TOP + TEXT_Y + 2.0 * LINE,
-                &shown,
+                y,
+                &line,
                 TEXT_SIZE,
                 Weight::Regular,
                 rgb(BLACK),
             );
-            let note = tr("book.byPlayer", "by Player");
-            ui.text(
-                left + TEXT_X,
-                TOP + TEXT_Y + 4.0 * LINE,
-                &note,
-                TEXT_SIZE,
-                Weight::Regular,
-                rgb(0x404040),
-            );
-            draw_button(
+            let (finalize, cancel) = (second, first);
+            draw_button_centred_up(
                 ui,
-                first,
-                &tr("book.finalizeButton", "Sign"),
+                finalize,
+                &tr("book.finalizeButton", "Sign and Close"),
                 !self.title.is_empty(),
-                first.contains(cursor),
+                finalize.contains(cursor),
                 0xffffff,
             );
-            draw_button(
+            draw_button_centred_up(
                 ui,
-                second,
+                cancel,
                 &tr("gui.cancel", "Cancel"),
                 true,
-                second.contains(cursor),
+                cancel.contains(cursor),
                 0xffffff,
             );
             return;
@@ -772,6 +828,47 @@ mod tests {
             .map(|b| format!("{b:02x}"))
             .collect();
         assert_eq!(hex, REAL_EDIT_BOOK);
+    }
+
+    /// The real client's Edit Book when the same page is signed as "My Book" (oracle scenario
+    /// `70_book_sign`, wire from `book_sign.json`): the page, then a present title.
+    #[test]
+    fn signing_matches_the_real_clients_bytes() {
+        let packet = EditBook {
+            slot: 0,
+            pages: vec![
+                "The quick brown fox jumps over the lazy dog and keepsY running far aXway".into(),
+            ],
+            title: Some("My Book".into()),
+        };
+        let hex: String = packet.encode().unwrap()[1..]
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        assert_eq!(
+            hex,
+            "00014854686520717569636b2062726f776e20666f78206a756d7073206f76657220746865206c617a7920646f6720616e64206b65657073592072756e6e696e672066617220615877617901074d7920426f6f6b"
+        );
+    }
+
+    /// Escape on the title screen (`72_book_sign_esc`) brings back an edit screen built from the item, so the
+    /// typing is gone, and Done sends no pages (wire `000000`); Cancel (`71_book_sign_cancel`) keeps the text.
+    #[test]
+    fn escape_on_the_title_screen_drops_the_typing_and_cancel_keeps_it() {
+        let mut book = BookScreen::editable(vec![], 0, now());
+        book.key(KeyCode::KeyA, Some("typed"), false);
+        book.titling = true;
+        book.titling = false; // Cancel
+        assert_eq!(book.pages[0], "typed");
+        book.titling = true;
+        book.key(KeyCode::Escape, None, false);
+        assert!(!book.titling);
+        assert_eq!(book.pages, vec![String::new()]);
+        let BookAction::Edit(p) = book.key(KeyCode::Escape, None, false) else {
+            panic!("Done must send")
+        };
+        assert!(p.pages.is_empty());
+        assert_eq!(p.encode().unwrap()[1..], [0, 0, 0]);
     }
 
     #[test]
