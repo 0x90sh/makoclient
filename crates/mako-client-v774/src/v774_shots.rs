@@ -2735,6 +2735,7 @@ impl Shots {
                         2 => (0.0, -1.0),
                         4 => (-1.0, 0.0),
                         5 => (1.0, 0.0),
+                        0 | 1 => (0.0, 0.0),
                         _ => (0.0, 1.0),
                     };
                     let block = position.map(f64::floor);
@@ -2744,7 +2745,12 @@ impl Shots {
                     let lift = if painting_size.1 % 2 == 0 { 0.5 } else { 0.0 };
                     position = [
                         block[0] + 0.5 - fx * 0.46875 + fz * sideways,
-                        block[1] + 0.5 + lift,
+                        // Facing up the frame lies on the floor of its cell, facing down it hangs
+                        // from the ceiling of it.
+                        block[1]
+                            + 0.5
+                            + lift
+                            + [0.46875, -0.46875, 0.0, 0.0, 0.0, 0.0][direction as usize % 6],
                         block[2] + 0.5 - fz * 0.46875 - fx * sideways,
                     ];
                 }
@@ -2758,6 +2764,19 @@ impl Shots {
                     yaw = angles.next().unwrap_or(0.0);
                     pitch = angles.next().unwrap_or(0.0);
                 }
+                let motion: [f64; 3] = line.find("Motion:[").map_or([0.0; 3], |at| {
+                    let mut v = line[at + 8..]
+                        .split(']')
+                        .next()
+                        .unwrap_or("")
+                        .split(',')
+                        .filter_map(|a| a.trim().parse::<f64>().ok());
+                    [
+                        v.next().unwrap_or(0.0),
+                        v.next().unwrap_or(0.0),
+                        v.next().unwrap_or(0.0),
+                    ]
+                });
                 let angle = |degrees: f32| (degrees / 360.0 * 256.0).round() as i32 as i8;
                 let entity_id = self.next_entity_id;
                 self.next_entity_id += 1;
@@ -2794,7 +2813,17 @@ impl Shots {
                     uuid,
                     kind,
                     position,
-                    velocity: mako_protocol::v774::entities::LpVec3([0.0; 3]),
+                    // A shot arrow flies along its Motion: the client turns it from this.
+                    velocity: mako_protocol::v774::entities::LpVec3(
+                        if matches!(
+                            raw_type,
+                            "minecraft:arrow" | "minecraft:spectral_arrow" | "minecraft:trident"
+                        ) {
+                            motion
+                        } else {
+                            [0.0; 3]
+                        },
+                    ),
                     pitch: angle(pitch),
                     yaw: angle(yaw),
                     head_yaw: angle(yaw),
