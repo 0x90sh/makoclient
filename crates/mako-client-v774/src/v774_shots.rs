@@ -2056,7 +2056,7 @@ impl Shots {
                 data,
             } => (kind, title, items, book, data),
             Screen::Trade => (19, "Farmer".to_string(), Vec::new(), false, Vec::new()),
-            Screen::Inventory => return,
+            Screen::Inventory | Screen::Debug => return,
         };
         let count = match kind {
             0..=5 => (kind as usize + 1) * 9,

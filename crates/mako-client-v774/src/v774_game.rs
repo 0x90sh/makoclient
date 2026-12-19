@@ -4275,7 +4275,6 @@ impl Game {
 
     fn debug_snapshot(&self, target: Option<[i32; 3]>) -> v774_debug::Snapshot {
         let position = self.local.position();
-        let [bx, by, bz] = position.map(|v| v.floor() as i32);
         let target = target.and_then(|[tx, ty, tz]| {
             let state = self.world.block(tx, ty, tz)?;
             Some(v774_debug::Target {
