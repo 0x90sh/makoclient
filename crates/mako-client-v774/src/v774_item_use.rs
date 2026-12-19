@@ -24,6 +24,19 @@ pub fn is_thrown(name: &str) -> bool {
     )
 }
 
+/// Thrown items whose successful throw swings the arm (recorded: `use` then `swing` in one tick).
+pub fn swings_when_thrown(name: &str) -> bool {
+    matches!(
+        name.strip_prefix("minecraft:").unwrap_or(name),
+        "snowball"
+            | "egg"
+            | "ender_pearl"
+            | "experience_bottle"
+            | "splash_potion"
+            | "lingering_potion"
+    )
+}
+
 /// Component id of `minecraft:use_effects` in a slot's removed list.
 const USE_EFFECTS_ID: i32 = 5;
 

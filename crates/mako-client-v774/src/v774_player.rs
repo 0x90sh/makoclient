@@ -2175,6 +2175,17 @@ impl LocalPlayer {
             }) {
                 self.hand_motion.used(offhand);
             }
+            // The real client swings in the same tick right after Use Item when a throw
+            // succeeds (`1.21.11-projectiles` traces: `use`, `swing` for a snowball, egg, ender
+            // pearl, splash and lingering potion and bottle o' enchanting; a bow or trident
+            // sends no swing).
+            if world.dig_world().is_some_and(|view| {
+                self.dig_data
+                    .item_name(stack.item_id, &view.world.registries)
+                    .is_some_and(v774_item_use::swings_when_thrown)
+            }) {
+                out.push(Outgoing::Interact(self.interactor.swing_in(hand)));
+            }
             if held.action == UseAction::Rocket && self.player.fall_flying {
                 self.hand_motion.used(offhand);
                 out.push(Outgoing::Interact(self.interactor.swing_in(hand)));
