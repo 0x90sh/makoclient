@@ -462,7 +462,7 @@ impl Shots {
             if event["server_tab_list"].is_object() {
                 commands.push(format!("tablist {}", event["server_tab_list"]));
             }
-            let blocks: Vec<([i32; 3], String)> = event["server_block"]
+            let mut blocks: Vec<([i32; 3], String)> = event["server_block"]
                 .as_object()
                 .and_then(|b| {
                     let pos = b["pos"].as_array()?;
@@ -596,6 +596,11 @@ impl Shots {
                         .and_then(Value::as_i64)
                         .unwrap_or(0) as i32
                 };
+                // `state`: the sign block under the editor (the real client placed it by use), which picks the
+                // wood and the standing or hanging layout.
+                if let Some(state) = sign.get("state").and_then(Value::as_str) {
+                    blocks.push(([at(0), at(1), at(2)], state.to_string()));
+                }
                 screens.push(ScreenEvent::Sign {
                     pos: [at(0), at(1), at(2)],
                     front: sign.get("front").and_then(Value::as_bool).unwrap_or(true),
