@@ -205,10 +205,13 @@ pub fn make(
             let shade = dust_shade(rng);
             p.colour = from.map(|c| c * shade);
             if kind == More::DustTransition {
+                // Each end of the fade has its own random shade (recorded: the red end 0.72, the
+                // blue end 0.77 on one particle).
+                let end_shade = dust_shade(rng);
                 p.behaviour = Behaviour::Fade {
                     friction: 0.96,
                     from: p.colour,
-                    to: to.map(|c| c * shade),
+                    to: to.map(|c| c * end_shade),
                 };
             }
             p
@@ -268,7 +271,7 @@ pub fn make(
             if totem {
                 // Two palettes were recorded: greens and yellows.
                 let t = rng.unit() as f32;
-                p.colour = if rng.below(2) == 0 {
+                p.colour = if rng.below(4) != 0 {
                     [0.1 + 0.18 * t, 0.4 + 0.3 * t, rng.unit() as f32 * 0.2]
                 } else {
                     [0.62 + 0.17 * t, 0.65 + 0.24 * t, rng.unit() as f32 * 0.2]
@@ -319,13 +322,15 @@ pub fn make(
         More::Angry => {
             // The heart's motion with the angry cloud sprite, born half a block higher.
             let mut p = make_old(HEART, [pos[0], pos[1] + 0.5, pos[2]], [0.0; 3], None, rng)?;
+            let k = kick(rng, 0.0035);
+            p.vel = plus(p.vel, k);
             p.set_index(ANGRY_CELL as i32);
             p.collides = false;
             p
         }
         More::Note => {
             let mut p = std(pos, [0.0; 3], 0.66, 0.0, Anim::None, NOTE_CELL);
-            let k = kick(rng, 0.01);
+            let k = kick(rng, 0.0035);
             p.vel = [k[0], k[1] + 0.2, k[2]];
             let hue = vel[0] as f32 * std::f32::consts::TAU;
             let third = std::f32::consts::TAU / 3.0;

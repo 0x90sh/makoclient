@@ -93,7 +93,7 @@ def reduce_grid(trace, scenario, out):
         if not entries:
             continue
         classes = Counter(e["full"]["class"].split(".")[-1] for e in entries)
-        want = 1 if command.split(" ")[-3] == "0" and " 0 force" not in command else 100
+        want = 1 if command.split(" ")[-2] == "0" else 100
         # The command's own particles are the class with about as many as the command asked for.
         close = [(abs(n - want), -n, c) for c, n in classes.items()]
         main = sorted(close)[0][2]
