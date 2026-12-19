@@ -2524,7 +2524,9 @@ public final class Oracle {
 				case "enchanting" -> new EnchantmentMenu(id, inventory);
 				case "brewing" -> new BrewingStandMenu(id, inventory);
 				case "smithing" -> new SmithingMenu(id, inventory);
-				case "crafting" -> new CraftingMenu(id, inventory);
+				case "crafting" -> window.pos == null ? new CraftingMenu(id, inventory)
+						: new CraftingMenu(id, inventory, net.minecraft.world.inventory.ContainerLevelAccess.create(
+								player.level(), new BlockPos(window.pos[0], window.pos[1], window.pos[2])));
 				case "loom" -> new LoomMenu(id, inventory);
 				case "lectern" -> new LecternMenu(id);
 				default -> throw new IllegalStateException("unknown window kind " + window.kind);

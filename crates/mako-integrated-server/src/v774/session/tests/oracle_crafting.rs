@@ -1,0 +1,298 @@
+//! Crafting against the real 1.21.11 server: the clicks and recipe book placements the real
+//! client sent in the oracle scenarios `1.21.11-crafting` (`tools/oracle-1211`) go through our
+//! session, and after every click the menu (all 46 slots and the cursor) must hold what the real
+//! client's menu held once the real server had answered. The recipes are the real ones, dumped
+//! from the game jar into the trace.
+
+use std::fs;
+use std::path::PathBuf;
+
+use serde_json::Value;
+
+use super::*;
+use mako_protocol::v774::recipe_book::RecipeDisplay;
+use mako_protocol::v774::recipe_book::clientbound::RecipeBookAdd as RealAdd;
+
+type Result<T = ()> = std::result::Result<T, Box<dyn std::error::Error>>;
+
+fn dir(kind: &str) -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../mako-difftest")
+        .join(kind)
+        .join("1.21.11-crafting")
+}
+
+fn json(kind: &str, name: &str) -> Result<Value> {
+    Ok(serde_json::from_slice(&fs::read(
+        dir(kind).join(format!("{name}.json")),
+    )?)?)
+}
+
+fn from_hex(text: &str) -> Vec<u8> {
+    (0..text.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(&text[i..i + 2], 16).unwrap())
+        .collect()
+}
+
+fn with_id(id: i32, wire: &str) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    let mut id = id as u32;
+    while id >= 0x80 {
+        bytes.push((id & 0x7f) as u8 | 0x80);
+        id >>= 7;
+    }
+    bytes.push(id as u8);
+    bytes.extend(from_hex(wire));
+    bytes
+}
+
+fn items() -> Result<ItemRegistry> {
+    let list = json("traces", "items")?;
+    let mut listing = Vec::new();
+    for entry in list.as_array().ok_or("items.json")? {
+        let name = entry["name"].as_str().ok_or("name")?.to_string();
+        let mut components = serde_json::Map::new();
+        // What the jar's item components say: the container a recipe leaves behind.
+        let remainder = match name.as_str() {
+            "minecraft:milk_bucket" => Some("minecraft:bucket"),
+            "minecraft:honey_bottle" => Some("minecraft:glass_bottle"),
+            _ => None,
+        };
+        if let Some(id) = remainder {
+            components.insert(
+                "minecraft:use_remainder".into(),
+                serde_json::json!({"id": id, "count": 1}),
+            );
+        }
+        listing.push((name, i32::try_from(entry["max"].as_i64().ok_or("max")?)?, components));
+    }
+    Ok(ItemRegistry::from_listing(listing))
+}
+
+fn recipes(items: &ItemRegistry, trace: &Value) -> RecipeBook {
+    let resources = trace["resources"].as_object().cloned().unwrap_or_default();
+    let files: Vec<Vec<u8>> = resources
+        .iter()
+        .filter(|(path, text)| path.contains("/recipe/") && text.is_string())
+        .map(|(_, text)| text.as_str().unwrap().as_bytes().to_vec())
+        .collect();
+    RecipeBook::load(items, &files, &mut |tag| {
+        let path = format!(
+            "data/minecraft/tags/item/{}.json",
+            tag.strip_prefix("minecraft:")?
+        );
+        resources.get(&path)?.as_str().map(|text| text.as_bytes().to_vec())
+    })
+}
+
+fn text_of(ids: &HashMap<String, i32>, text: &Value) -> Slot {
+    let Some(text) = text.as_str() else {
+        return Slot::empty();
+    };
+    let (name, count) = text.split_once('*').unwrap_or((text, "1"));
+    Slot {
+        count: count.parse().unwrap(),
+        item_id: ids[name],
+        ..Slot::empty()
+    }
+}
+
+/// What a click of the real client asked of the server.
+enum Action {
+    Click { slot: i16, button: i8, mode: i32 },
+    Place { recipe: i32, make_all: bool },
+    Close,
+}
+
+fn replay(name: &str) -> Result<usize> {
+    let scenario = json("scenarios", name)?;
+    let trace = json("traces", name)?;
+    let items = items()?;
+    let ids: HashMap<String, i32> = json("traces", "items")?
+        .as_array()
+        .ok_or("items")?
+        .iter()
+        .enumerate()
+        .map(|(i, e)| (e["name"].as_str().unwrap().to_string(), i as i32))
+        .collect();
+    let recipes = recipes(&items, &trace);
+    let blocks = BlockRegistry::from_blocks_report(CRAFT_BLOCKS).unwrap();
+    let config = ServerConfig {
+        game_mode: GameMode::Survival,
+        items: Arc::new(items),
+        blocks: Arc::new(blocks),
+        recipes: Arc::new(recipes),
+        ..Default::default()
+    };
+    let mut session = Session::new(config);
+    let mut world = world();
+    join(&mut session, &mut world);
+    session.inventory.player_slots = vec![Slot::empty(); PLAYER_MENU_SLOTS];
+    let stacks = |list: &Value, offset: usize, session: &mut Session| {
+        for spec in list.as_array().into_iter().flatten() {
+            let at = offset + spec["slot"].as_u64().unwrap() as usize;
+            session.inventory.player_slots[at] = Slot {
+                count: spec["count"].as_i64().unwrap_or(1) as i32,
+                item_id: ids[spec["item"].as_str().unwrap()],
+                ..Slot::empty()
+            };
+        }
+    };
+    stacks(&scenario["inventory"], 9, &mut session);
+    stacks(&scenario["hotbar"], 36, &mut session);
+    let table = scenario["events"]
+        .as_array()
+        .ok_or("events")?
+        .iter()
+        .any(|e| e["open"]["kind"] == "crafting");
+    if table {
+        open_table(&mut session, &mut world);
+    }
+
+    // The real display ids of the recipes the real book showed, mapped to ours by result.
+    let mut real_entries = Vec::new();
+    for tick in trace["ticks"].as_array().ok_or("ticks")? {
+        for p in tick["packets"].as_array().into_iter().flatten() {
+            if p["type"] == "recv_recipe_book_add" {
+                let add = RealAdd::decode(&with_id(RealAdd::ID, p["wire"].as_str().unwrap()))?;
+                real_entries.extend(add.entries);
+            }
+        }
+    }
+    let ours = session.config.recipes.entries(0);
+    let our_id = |real: i32| -> Option<i32> {
+        let wanted = real_entries.iter().find(|e| e.display_id == real)?;
+        let key = |d: &RecipeDisplay| (std::mem::discriminant(d), format!("{:?}", d.result()));
+        ours.iter()
+            .find(|e| key(&e.display) == key(&wanted.display))
+            .map(|e| e.display_id)
+    };
+
+    let tick_list = trace["ticks"].as_array().ok_or("ticks")?;
+    let mut groups: Vec<(i64, Vec<Action>)> = Vec::new();
+    for tick in tick_list {
+        let mut actions = Vec::new();
+        for p in tick["packets"].as_array().into_iter().flatten() {
+            let wire = p["wire"].as_str();
+            match p["type"].as_str().unwrap() {
+                "click_window" => {
+                    let click =
+                        ContainerClick::decode(&with_id(ContainerClick::ID, wire.unwrap()))?;
+                    actions.push(Action::Click {
+                        slot: click.slot,
+                        button: click.button,
+                        mode: click.mode,
+                    });
+                }
+                "place_recipe" => {
+                    let place =
+                        play_sb::PlaceRecipe::decode(&with_id(play_sb::PlaceRecipe::ID, wire.unwrap()))?;
+                    let recipe = our_id(place.recipe).ok_or("a recipe the dump does not hold")?;
+                    actions.push(Action::Place { recipe, make_all: place.make_all });
+                }
+                "close_window" => actions.push(Action::Close),
+                _ => {}
+            }
+        }
+        if !actions.is_empty() {
+            groups.push((tick["tick"].as_i64().unwrap(), actions));
+        }
+    }
+    let last_tick = tick_list.last().ok_or("no ticks")?["tick"].as_i64().unwrap();
+    let mut compared = 0;
+    for (index, (_, actions)) in groups.iter().enumerate() {
+        for action in actions {
+            match action {
+                Action::Click { slot, button, mode } => {
+                    menu_click(&mut session, &mut world, *slot, *button, *mode);
+                }
+                Action::Place { recipe, make_all } => {
+                    let container_id = session.crafting.container_id();
+                    feed(
+                        &mut session,
+                        &mut world,
+                        &play_sb::PlaceRecipe {
+                            container_id,
+                            recipe: *recipe,
+                            make_all: *make_all,
+                        },
+                    );
+                }
+                Action::Close => {
+                    let container_id = session.crafting.container_id();
+                    feed(&mut session, &mut world, &CloseContainer { container_id });
+                }
+            }
+        }
+        if matches!(actions.last(), Some(Action::Close)) {
+            continue;
+        }
+        // The real client's menu once the real server had answered: the tick before the next action.
+        let settle = groups.get(index + 1).map_or(last_tick, |(tick, _)| tick - 1);
+        let real = tick_list
+            .iter()
+            .find(|t| t["tick"].as_i64() == Some(settle))
+            .ok_or("settle tick")?;
+        let real_slots: Vec<Slot> = real["ui"]["slots"]
+            .as_array()
+            .ok_or("slots")?
+            .iter()
+            .map(|t| text_of(&ids, t))
+            .collect();
+        let ours = session.crafting.contents(&session.inventory);
+        let norm = |s: &Slot| if s.is_empty() { (0, 0) } else { (s.item_id, s.count) };
+        for (slot, (a, b)) in ours.iter().zip(&real_slots).enumerate() {
+            assert_eq!(
+                norm(a),
+                norm(b),
+                "{name}: group {index} (tick {}), menu slot {slot}: ours {a:?} real {b:?}",
+                groups[index].0
+            );
+        }
+        assert_eq!(ours.len(), real_slots.len(), "{name}: menu size");
+        assert_eq!(
+            norm(&session.inventory.cursor),
+            norm(&text_of(&ids, &real["ui"]["cursor"])),
+            "{name}: group {index} (tick {}) cursor",
+            groups[index].0
+        );
+        compared += 1;
+    }
+    Ok(compared)
+}
+
+#[test]
+fn crafting_matches_the_real_server() {
+    let mut total = 0;
+    let mut failures = Vec::new();
+    for name in [
+        "c01_axe_and_mirror",
+        "c02_shapeless_book",
+        "c03_transmute_shulker",
+        "c04_cake_remainders",
+        "c05_shift_max_sticks",
+        "c06_shift_max_limited",
+        "c07_result_cursor_rules",
+        "c08_inventory_2x2",
+        "p01_place_inventory",
+        "p02_place_table",
+    ] {
+        let result = std::panic::catch_unwind(|| replay(name));
+        match result {
+            Ok(Ok(n)) => {
+                println!("{name}: {n} menu states match the real client");
+                total += n;
+            }
+            Ok(Err(e)) => failures.push(format!("{name}: {e}")),
+            Err(panic) => failures.push(
+                panic
+                    .downcast_ref::<String>()
+                    .cloned()
+                    .unwrap_or_else(|| format!("{name} panicked")),
+            ),
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+    assert!(total > 100, "only {total} menu states compared");
+}
