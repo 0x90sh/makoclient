@@ -423,11 +423,19 @@ fn chest_part_of(short_name: &str, properties: &[(Box<str>, Box<str>)]) -> Chest
     }
 }
 
-/// The chest block without its lid and latch, `None` for any other block.
+/// The chest block without its lid and latch (a sign without its board), `None` for any other
+/// block.
 pub fn lidless_shape_of(short_name: &str, properties: &[(Box<str>, Box<str>)]) -> Option<Shape> {
     if is_shulker(short_name) {
         let mut shape = shape_of(short_name, properties)?;
         shape.quads.truncate(shulker_base().len());
+        return Some(shape);
+    }
+    if sign_of(short_name).is_some() {
+        // A sign past the draw range of block entities (64 blocks) is not drawn at all: the
+        // board has no faces, the outline stays.
+        let mut shape = shape_of(short_name, properties)?;
+        shape.quads.clear();
         return Some(shape);
     }
     if !is_chest(short_name) {
@@ -1456,6 +1464,22 @@ mod tests {
                     (0.0..=TEXTURE_SIZE).contains(&uv[0]) && (0.0..=TEXTURE_SIZE).contains(&uv[1])
                 );
             }
+        }
+    }
+
+    #[test]
+    fn a_sign_out_of_range_has_no_board_but_keeps_its_outline() {
+        for name in [
+            "oak_sign",
+            "birch_wall_sign",
+            "oak_hanging_sign",
+            "oak_wall_hanging_sign",
+        ] {
+            let full = shape_of(name, &[]).unwrap();
+            let bare = lidless_shape_of(name, &[]).unwrap();
+            assert!(!full.quads.is_empty(), "{name}");
+            assert!(bare.quads.is_empty(), "{name}");
+            assert_eq!(bare.boxes, full.boxes, "{name}");
         }
     }
 
