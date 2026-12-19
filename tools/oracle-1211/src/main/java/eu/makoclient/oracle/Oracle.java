@@ -2766,11 +2766,53 @@ public final class Oracle {
 			names[registry.getId(value)] = registry.getKey(value).toString();
 		}
 		writeCreativeTabs();
+		writeBannerPatterns(outDir);
 		File enchantments = new File(outDir, "enchantments.json");
 		try (Writer writer = Files.newBufferedWriter(enchantments.toPath(), StandardCharsets.UTF_8)) {
 			gson.toJson(names, writer);
 		} catch (IOException e) {
 			throw new IllegalStateException("cannot write " + enchantments, e);
+		}
+	}
+
+	/** The banner pattern registry in network id order with every tag's contents in the tag's order (the loom's lists). */
+	private void writeBannerPatterns(File outDir) {
+		try {
+			var registry = Minecraft.getInstance().level.registryAccess().lookupOrThrow(Registries.BANNER_PATTERN);
+			Map<String, Object> out = new LinkedHashMap<>();
+			String[] names = new String[registry.size()];
+			for (var value : registry) {
+				names[registry.getId(value)] = registry.getKey(value).toString();
+			}
+			out.put("names", names);
+			Map<String, List<Integer>> tags = new LinkedHashMap<>();
+			Method listTags = null;
+			for (Method m : registry.getClass().getMethods()) {
+				if ((m.getName().equals("listTags") || m.getName().equals("getTags")) && m.getParameterCount() == 0) {
+					listTags = m;
+				}
+			}
+			if (listTags != null) {
+				@SuppressWarnings("unchecked")
+				java.util.stream.Stream<Object> stream = (java.util.stream.Stream<Object>) listTags.invoke(registry);
+				for (Object named : (Iterable<Object>) stream::iterator) {
+					Object key = named.getClass().getMethod("key").invoke(named);
+					String tag = String.valueOf(key.getClass().getMethod("location").invoke(key));
+					List<Integer> ids = new ArrayList<>();
+					@SuppressWarnings("unchecked")
+					java.util.stream.Stream<Object> holders = (java.util.stream.Stream<Object>) named.getClass().getMethod("stream").invoke(named);
+					for (Object holder : (Iterable<Object>) holders::iterator) {
+						ids.add(registry.getId((net.minecraft.world.level.block.entity.BannerPattern) holder.getClass().getMethod("value").invoke(holder)));
+					}
+					tags.put(tag, ids);
+				}
+			}
+			out.put("tags", tags);
+			try (Writer writer = Files.newBufferedWriter(new File(outDir, "banner_patterns.json").toPath(), StandardCharsets.UTF_8)) {
+				gson.toJson(out, writer);
+			}
+		} catch (ReflectiveOperationException | IOException e) {
+			throw new IllegalStateException("cannot write the banner patterns", e);
 		}
 	}
 
