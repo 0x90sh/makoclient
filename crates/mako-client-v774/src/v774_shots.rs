@@ -112,6 +112,12 @@ pub struct Frame {
     pub menu: Option<String>,
     /// The real client's jump bar fill while riding (the harness presses no keys).
     pub jump_scale: Option<f32>,
+    /// The real client's game time at this frame, moved to our world's height (banners wave by
+    /// block position), so the cloth is where the real one was.
+    pub game_time: Option<f64>,
+    /// Every swinging lid drawn at this openness (`mako_lid` in the shot's state file, which
+    /// the real client does not write: a comparison puts it there).
+    pub lid_openness: Option<f32>,
     /// The attack key is held (the oracle's `L` in a step's `keys`).
     pub attack: bool,
 }
@@ -270,6 +276,8 @@ pub struct Shots {
     mount: Option<(String, [f64; 3], bool)>,
     mount_id: Option<i32>,
     jump_scale: Option<f32>,
+    game_time: Option<f64>,
+    lid_openness: Option<f32>,
     player_name: String,
     /// Players the scenario's `server_fake_player` events added.
     fakes: Vec<Fake>,
@@ -779,6 +787,8 @@ impl Shots {
             }),
             mount_id: None,
             jump_scale: None,
+            game_time: None,
+            lid_openness: None,
             player_name: String::new(),
             fakes: Vec::new(),
             team_of: HashMap::new(),
@@ -958,6 +968,8 @@ impl Shots {
             self.begin_step(entity_id, &mut frame.events);
         }
         frame.jump_scale = self.jump_scale;
+        frame.game_time = self.game_time;
+        frame.lid_openness = self.lid_openness;
         let Some(step) = self.steps.get(self.step) else {
             frame.done = true;
             return frame;
@@ -1476,6 +1488,11 @@ impl Shots {
             .as_ref()
             .and_then(|(name, ..)| mako_physics_v774::MountKind::of(name))
             .is_some_and(mako_physics_v774::MountKind::jumps);
+        // Banners wave by block height, and ours sit 64 lower than the oracle's.
+        self.game_time = state["game_time"]
+            .as_f64()
+            .map(|time| time - 9.0 * f64::from(Y_SHIFT));
+        self.lid_openness = state["mako_lid"].as_f64().map(|v| v as f32);
         self.jump_scale = state["jump_scale"]
             .as_f64()
             .filter(|_| jumps)
@@ -2158,12 +2175,13 @@ impl Shots {
                         block_state: id as i32,
                     }));
                 }
-                // A skull without a profile still gets a (nearly empty) block entity from the
-                // real server, and player heads are drawn from it.
+                // A skull without a profile and a banner without patterns still get a (nearly
+                // empty) block entity from the real server, and they are drawn from it.
                 let empty_skull = data.is_none()
                     && (state.ends_with("_head")
                         || state.contains("_head[")
-                        || state.contains("_skull"));
+                        || state.contains("_skull")
+                        || state.contains("_banner"));
                 if let Some(data) = data {
                     out.push(PlayEvent::BlockEntity(Box::new(play_cb::BlockEntityData {
                         location,

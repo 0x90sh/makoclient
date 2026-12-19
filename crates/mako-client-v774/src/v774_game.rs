@@ -252,6 +252,10 @@ pub struct Game {
     effects: Effects,
     particles: BlockParticles,
     particle_clock: f32,
+    /// The server's game time in ticks, kept running between its updates (banners wave by it).
+    game_ticks: f64,
+    /// The shot harness pins the game time to the real client's.
+    shot_game_time: Option<f64>,
     /// Game ticks since the window opened, which the fire overlay animates by.
     fire_clock: f32,
     weather: Weather,
@@ -454,6 +458,8 @@ impl Game {
             effects: Effects::new(particle_seed()),
             particles: BlockParticles::new(particle_seed()),
             particle_clock: 0.0,
+            game_ticks: 0.0,
+            shot_game_time: None,
             fire_clock: 0.0,
             weather: Weather::default(),
             server_hud: ServerHud::default(),
@@ -1526,6 +1532,10 @@ impl Game {
             }
             PlayEvent::ViewDistance(chunks) => self.set_render_distance(chunks),
             PlayEvent::Time(time) => {
+                // Keep our own count unless the server's is off by more than a few ticks.
+                if (time.world_age as f64 - self.game_ticks).abs() > 3.0 {
+                    self.game_ticks = time.world_age as f64;
+                }
                 if time.tick_day_time {
                     self.day.set(time.time_of_day);
                 } else {
@@ -2169,7 +2179,15 @@ impl Game {
                 || name == "barrier"
                 || name == "light"
                 || name.contains("glass")
-                || name.contains("water"))
+                || name.contains("water")
+                // Block entities the oracle's light passes through (the real client's light at
+                // a banner is 15 and at a shulker box 14).
+                || name.ends_with("banner")
+                || name.ends_with("shulker_box")
+                || name.ends_with("chest")
+                || name.ends_with("_head")
+                || name.ends_with("_skull")
+                || name.ends_with("_sign"))
         };
         let changed = self.world.relight_sky_box(lo, hi, 16, &opaque);
         for [x, y, z] in changed {
@@ -2675,10 +2693,14 @@ impl Game {
             );
             self.entities.set_lighting(gfx.renderer.world().lighting());
             self.entities.fill(&scene, gfx.renderer.entities_v774_mut());
+            let game_ticks = self.shot_game_time.unwrap_or_else(|| {
+                self.game_ticks + f64::from(self.particle_clock / PARTICLE_TICK).clamp(0.0, 1.0)
+            });
             self.banners.fill(
                 &self.world,
                 &self.assets.registry,
                 [eye.x, eye.y, eye.z],
+                game_ticks,
                 gfx.renderer.entities_v774_mut(),
                 &mut |path| {
                     let dir = MinecraftDir::locate().ok()?;
@@ -3520,6 +3542,7 @@ impl Game {
             .dig_progress()
             .filter(|_| self.in_world_view())
             .and_then(|(pos, _)| hit.filter(|hit| hit.pos == [pos.x, pos.y, pos.z]));
+        self.game_ticks += f64::from(ticks);
         for _ in 0..ticks {
             self.tick_rain();
             self.tick_lids();
@@ -3664,6 +3687,8 @@ impl Game {
         );
         self.server_hud.tab_held = frame.tab;
         self.shot_jump = frame.jump_scale;
+        self.shot_game_time = frame.game_time;
+        self.lids.force_openness(frame.lid_openness);
         self.chat.hold_open(frame.chat, now);
         if frame.hardcore {
             self.local.set_hardcore(true);
