@@ -33,6 +33,7 @@ use mako_protocol::v774::metadata::{EntityDataEntry, EntityDataValue, clientboun
 use mako_protocol::v774::nbt::Nbt;
 use mako_protocol::v774::play::BlockPos;
 use mako_protocol::v774::play::clientbound as play_cb;
+use mako_protocol::v774::recipe_book::clientbound as recipe_cb;
 use mako_protocol::v774::slot::clientbound as slot_cb;
 use mako_protocol::v774::slot::clientbound::{ItemCost, MerchantOffers, TradeOffer};
 use mako_protocol::v774::slot::{
@@ -62,6 +63,7 @@ const EQUIPMENT_SADDLE: u8 = 7;
 /// The menu slots of the player inventory: armour head to feet, then the hotbar.
 const MENU_ARMOUR: [i16; 4] = [8, 7, 6, 5];
 const MENU_HOTBAR: i16 = 36;
+const OFFHAND_MENU: i16 = 45;
 const COLOUR_RESET: i32 = 21;
 /// Noon, the time the oracle's world is fixed at.
 const NOON: i64 = 6000;
@@ -98,6 +100,9 @@ pub struct Frame {
     pub open_inventory: bool,
     /// Left clicks at these GUI positions (the oracle's raw `ui.x`/`ui.y`, made absolute).
     pub clicks: Vec<(f32, f32)>,
+    /// Left clicks on the inventory or crafting screen at positions relative to its panel's
+    /// top left corner (the oracle's `ui.x` and `ui.y` there), for scenarios with `harness_recipes`.
+    pub panel_clicks: Vec<(f32, f32)>,
     /// Keys and typed text for the open server screen (the oracle's `ui.key` and `ui.text`).
     pub keys: Vec<(winit::keyboard::KeyCode, Option<String>)>,
     /// Where the mouse is (GUI pixels) for the frame: the oracle's mouse sits where the screen
@@ -110,11 +115,21 @@ pub struct Frame {
     pub jump_scale: Option<f32>,
     /// The attack key is held (the oracle's `L` in a step's `keys`).
     pub attack: bool,
+    /// The use key is held (`U`).
+    pub use_key: bool,
+    pub sneak: bool,
+    pub forward: bool,
+    /// F5 presses at the start of this step.
+    pub f5: u32,
 }
 
 struct Step {
     ticks: u32,
     attack: bool,
+    use_key: bool,
+    sneak: bool,
+    forward: bool,
+    f5: u32,
     tab: bool,
     chat: bool,
     shot: Option<String>,
@@ -143,6 +158,9 @@ struct Timed {
     screen: Option<Screen>,
     menu: Option<String>,
     click: Option<(f32, f32)>,
+    /// `ui.mouse` `move`: the mouse goes to this spot of the open 176x166 panel (the oracle moves the
+    /// real pointer there so the frame shows the hover and tooltip).
+    hover: Option<(f32, f32)>,
     /// `ui.key` (a GLFW key code) or `ui.text`.
     key: Option<(winit::keyboard::KeyCode, Option<String>)>,
     commands: Vec<String>,
@@ -213,12 +231,19 @@ pub struct Shots {
     setup: Vec<(String, u32, i32)>,
     armour: Vec<(usize, String)>,
     hotbar: Vec<(usize, String, i32)>,
+    /// The scenario's off hand item.
+    offhand: Option<String>,
     inventory: Vec<(usize, String, i32)>,
     creative: bool,
     /// `harness_hardcore`: the oracle ran this scenario in a hardcore world.
     hardcore: bool,
     /// `harness_cursor`: where the oracle's mouse is (GUI pixels).
     cursor: Option<(f32, f32)>,
+    /// `harness_recipes`: the oracle's `recipe give` unlocks the jar's recipes and its clicks are
+    /// relative to the crafting screen's panel.
+    recipes: bool,
+    /// The jar's crafting recipes, read the first time `recipe give` runs.
+    recipe_book: Option<mako_integrated_server::v774::RecipeBook>,
     /// `options.txt` lines for the scenario's `options` and `language` (the oracle sets them
     /// through its options object).
     options_text: String,
@@ -416,6 +441,10 @@ impl Shots {
             steps.push(Step {
                 ticks: step["ticks"].as_u64().context("a step needs ticks")? as u32,
                 attack: step["keys"].as_str().is_some_and(|k| k.contains('L')),
+                use_key: step["keys"].as_str().is_some_and(|k| k.contains('U')),
+                sneak: step["keys"].as_str().is_some_and(|k| k.contains('N')),
+                forward: step["keys"].as_str().is_some_and(|k| k.contains('W')),
+                f5: step["f5"].as_u64().unwrap_or(0) as u32,
                 tab: step["tab"].as_bool().unwrap_or(false),
                 chat: step["chat"].as_bool().unwrap_or(false),
                 shot: step["screenshot"].as_str().map(str::to_string),
@@ -435,6 +464,7 @@ impl Shots {
                 .flatten()
                 .filter_map(|c| c.as_str().map(str::to_string))
                 .collect();
+            commands.extend(event["command"].as_str().map(str::to_string));
             // `server_swing` makes the tagged entities swing: an internal `swing <tag> <hand>`.
             if let Some(swing) = event["server_swing"].as_object() {
                 commands.push(format!(
@@ -492,6 +522,7 @@ impl Shots {
                     "enchanting" => 13,
                     "hopper" => 16,
                     "smithing" => 21,
+                    "crafting" => 12,
                     "lectern" => 17,
                     _ => window.get("rows").and_then(Value::as_i64).unwrap_or(3) as i32 - 1,
                 };
@@ -559,6 +590,10 @@ impl Shots {
                 .then(|| Some((event["ui"]["x"].as_f64()?, event["ui"]["y"].as_f64()?)))
                 .flatten()
                 .map(|(x, y)| (x as f32, y as f32));
+            let hover = (event["ui"]["mouse"].as_str() == Some("move"))
+                .then(|| Some((event["ui"]["x"].as_f64()?, event["ui"]["y"].as_f64()?)))
+                .flatten()
+                .map(|(x, y)| (x as f32, y as f32));
             let key = if let Some(text) = event["ui"]["text"].as_str() {
                 Some((winit::keyboard::KeyCode::KeyA, Some(text.to_string())))
             } else {
@@ -603,6 +638,7 @@ impl Shots {
                 || screen.is_some()
                 || menu.is_some()
                 || click.is_some()
+                || hover.is_some()
                 || key.is_some()
             {
                 events.push(Timed {
@@ -610,6 +646,7 @@ impl Shots {
                     screen,
                     menu,
                     click,
+                    hover,
                     key,
                     commands,
                     blocks,
@@ -690,9 +727,12 @@ impl Shots {
             setup,
             armour,
             hotbar: items("hotbar"),
+            offhand: json["offhand"]["item"].as_str().map(str::to_string),
             inventory: items("inventory"),
             creative: json["creative"].as_bool().unwrap_or(false),
             hardcore: json["harness_hardcore"].as_bool().unwrap_or(false),
+            recipes: json["harness_recipes"].as_bool().unwrap_or(false),
+            recipe_book: None,
             cursor: json["harness_cursor"]
                 .as_array()
                 .and_then(|c| Some((c.first()?.as_f64()? as f32, c.get(1)?.as_f64()? as f32))),
@@ -896,7 +936,17 @@ impl Shots {
             if let Some(click) = self.events[self.next_event - 1].click {
                 // The oracle's x and y are relative to the panel's corner; only the creative
                 // panel (195x136 in the 427x240 GUI) is clicked this way.
-                frame.clicks.push((click.0 + 116.0, click.1 + 52.0));
+                if self.recipes {
+                    frame.panel_clicks.push(click);
+                } else {
+                    frame.clicks.push((click.0 + 116.0, click.1 + 52.0));
+                }
+            }
+            if let Some((x, y)) = self.events[self.next_event - 1].hover {
+                // The 176x166 panel is centred in the 427x240 GUI with integer halves.
+                let at = (125.0 + x, 37.0 + y);
+                self.cursor = Some(at);
+                frame.cursor = Some(at);
             }
             if let Some(key) = self.events[self.next_event - 1].key.take() {
                 frame.keys.push(key);
@@ -923,6 +973,7 @@ impl Shots {
         // an effect cannot undo them, and never in the frame that takes the previous step's shot.
         if self.begin_pending {
             self.begin_pending = false;
+            frame.f5 = self.steps.get(self.step).map_or(0, |step| step.f5);
             self.begin_step(entity_id, &mut frame.events);
         }
         frame.jump_scale = self.jump_scale;
@@ -933,6 +984,9 @@ impl Shots {
         frame.tab = step.tab;
         frame.chat = step.chat;
         frame.attack = step.attack;
+        frame.use_key = step.use_key;
+        frame.sneak = step.sneak;
+        frame.forward = step.forward;
         if tick + 1 >= self.step_end {
             if let Some(shot) = step.shot.clone() {
                 frame.shot = Some(shot);
@@ -1237,6 +1291,15 @@ impl Shots {
         }
     }
 
+    fn slot_event(slot: i16, item: Slot) -> PlayEvent {
+        PlayEvent::ContainerSetSlot(Box::new(slot_cb::ContainerSetSlot {
+            container_id: 0,
+            state_id: 0,
+            slot,
+            item,
+        }))
+    }
+
     fn item_slot(items: &ItemRegistry, name: &str, count: i32) -> Option<Slot> {
         let id = items.index(name)?;
         Some(Slot {
@@ -1321,6 +1384,13 @@ impl Shots {
                     },
                 )));
             }
+        }
+        if let Some(stack) = self
+            .offhand
+            .as_deref()
+            .and_then(|item| Self::item_slot(items, item, 1))
+        {
+            out.push(Self::slot_event(OFFHAND_MENU, stack));
         }
         out.push(PlayEvent::HeldSlot(self.selected));
         if let Some(&id) = self.names.attributes.get("minecraft:armor") {
@@ -1717,6 +1787,7 @@ impl Shots {
             6 => 9,
             8 | 10 | 14 | 19 | 22 => 3,
             11 | 16 => 5,
+            12 => 10,
             13 => 2,
             21 => 4,
             _ => 1,
@@ -1854,6 +1925,18 @@ impl Shots {
         let word = |i: usize| words.get(i).copied().unwrap_or("");
         let mut out = Vec::new();
         match (word(0), word(1)) {
+            // The oracle unlocks every recipe: the jar's crafting recipes, all new.
+            ("recipe", "give") if self.recipes => {
+                let book = self
+                    .recipe_book
+                    .get_or_insert_with(|| crate::v774_host::read_recipes(items));
+                out.push(PlayEvent::RecipeBookAdd(Box::new(
+                    recipe_cb::RecipeBookAdd {
+                        entries: book.entries(0),
+                        replace: true,
+                    },
+                )));
+            }
             ("effect", "give") => {
                 let seconds: i32 = words.get(4).and_then(|s| s.parse().ok()).unwrap_or(30);
                 let amplifier: i32 = words.get(5).and_then(|s| s.parse().ok()).unwrap_or(0);
@@ -2087,6 +2170,25 @@ impl Shots {
                     }],
                 }));
             }
+            // `item replace entity @p weapon.offhand with <item>`: the server sends the slot.
+            ("item", "replace") => {
+                let slot = match word(4) {
+                    "weapon.offhand" => OFFHAND_MENU,
+                    "weapon.mainhand" => MENU_HOTBAR + self.selected as i16,
+                    "armor.head" => MENU_ARMOUR[3],
+                    "armor.chest" => MENU_ARMOUR[2],
+                    "armor.legs" => MENU_ARMOUR[1],
+                    "armor.feet" => MENU_ARMOUR[0],
+                    other => bail!("item replace slot {other} is not replayed"),
+                };
+                let item = word(6);
+                let stack = if item == "minecraft:air" {
+                    Slot::empty()
+                } else {
+                    Self::item_slot(items, item, 1).context("unknown item")?
+                };
+                out.push(Self::slot_event(slot, stack));
+            }
             ("setblock", _) => {
                 let mut parts = line.splitn(5, ' ');
                 let _ = parts.next();
@@ -2107,6 +2209,16 @@ impl Shots {
                     y: at[1] + Y_SHIFT,
                     z: at[2],
                 };
+                // Fire at the player's feet sets the player alight: the server sends the burning flag.
+                if state.contains("fire") && at == [0, 4, 0] {
+                    out.push(PlayEvent::SetEntityData(meta_cb::SetEntityData {
+                        entity_id,
+                        entries: vec![EntityDataEntry {
+                            index: 0,
+                            value: EntityDataValue::Byte(1),
+                        }],
+                    }));
+                }
                 if let Some(id) = Self::state_id(blocks, state) {
                     out.push(PlayEvent::BlockUpdate(play_cb::BlockUpdate {
                         location,

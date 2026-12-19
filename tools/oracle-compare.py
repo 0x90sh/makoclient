@@ -65,12 +65,23 @@ REGIONS = {
     "inventory panel": (250, 74, 352, 332),
     "chest panel": (250, 72, 352, 336),
     "furnace panel": (250, 74, 352, 332),
+    # Enchanting table: the open book, the three offer rows with their galactic names and level numbers,
+    # and a book-sized box of the world beside the panel as the baseline.
+    "enchant book": (276, 104, 80, 62),
+    "enchant offers": (368, 100, 220, 118),
+    "enchant baseline": (100, 150, 80, 62),
+    "enchant tooltip": (470, 80, 240, 170),
+    "enchant tooltip baseline": (20, 80, 240, 170),
     "creative panel": (232, 48, 390, 384),
     "trading panel": (150, 74, 552, 332),
     "large chest panel": (250, 18, 352, 444),
     "hopper panel": (250, 106, 352, 266),
     "lectern book": (180, 0, 494, 480),
     "toast": (534, 0, 320, 64),
+    # Recipe book beside the crafting screens (scenarios b01 and b02 of 1.21.11-crafting): the book's
+    # panel with its tabs, and its 5x4 grid with the page line.
+    "book panel": (46, 74, 348, 332),
+    "book list": (126, 132, 258, 210),
     # Sign, book and advancements screens (the baselines are text-free boxes of the same size in the same frame)
     "sign board": (332, 128, 190, 212),
     "sign baseline": (600, 128, 190, 212),
@@ -108,6 +119,13 @@ REGIONS = {
     "world view": (0, 60, 854, 310),
     "sky band": (0, 0, 530, 130),
     "hand": (600, 330, 254, 150),
+    # 1.21.11 first-person hands: the right hand's corner, the left hand's corner and the middle
+    # (an eaten or drunk item rises there).
+    "right hand": (500, 250, 354, 230),
+    "left hand": (0, 250, 354, 230),
+    "centre hand": (250, 150, 354, 330),
+    # Third person (scenarios/1.21.11-shots-view, f5-*): the player model stands in the middle.
+    "player model": (277, 40, 300, 400),
     # Sign scenes (`g*`): three wall signs side by side; the middle one is under the crosshair, so its outline
     # and crosshair differ.
     "signs": (80, 190, 694, 122),
@@ -328,8 +346,18 @@ FOCUS.update({
     "screen_smoker-smoker": ["furnace panel"],
     "screen_brewing-brewing": ["furnace panel"],
     "screen_brewing_idle-idle": ["furnace panel"],
-    "screen_enchanting-enchant": ["furnace panel"],
-    "screen_enchanting_poor-poor": ["furnace panel"],
+    "screen_enchanting-enchant": ["furnace panel", "enchant book", "enchant offers", "enchant baseline"],
+    "screen_enchanting_poor-poor": ["furnace panel", "enchant book", "enchant offers", "enchant baseline"],
+    "e01_book_anim-a03": ["enchant book", "enchant baseline"],
+    "e01_book_anim-a07": ["enchant book", "enchant baseline"],
+    "e01_book_anim-a11": ["enchant book", "enchant baseline"],
+    "e02_seed_0-shot": ["enchant offers", "enchant baseline"],
+    "e03_seed_1-shot": ["enchant offers", "enchant baseline"],
+    "e04_seed_77777-shot": ["enchant offers", "enchant baseline"],
+    "t01_tip_ok-shot": ["enchant tooltip", "enchant offers", "enchant tooltip baseline"],
+    "t02_tip_xp-shot": ["enchant tooltip", "enchant offers", "enchant tooltip baseline"],
+    "t03_tip_lapis-shot": ["enchant tooltip", "enchant offers", "enchant tooltip baseline"],
+    "t04_tip_noclue-shot": ["enchant tooltip", "enchant offers", "enchant tooltip baseline"],
     "screen_anvil-anvil": ["furnace panel"],
     "screen_anvil_poor-poor": ["furnace panel"],
     "screen_smithing-smithing": ["furnace panel"],
@@ -362,6 +390,9 @@ for _n in ("pause", "options", "chat", "language", "controls", "keybinds"):
         FOCUS[f"{_p}-{_n}"] = ["menu frame", "menu title", "menu title baseline", "menu list", "menu footer"]
 FOCUS["screen_pause-pause"] = ["menu frame", "pause title", "pause title baseline", "pause buttons"]
 FOCUS["screen_pause_czech-pause"] = ["menu frame", "pause title", "pause title baseline", "pause buttons"]
+for _shot in ("open", "ghost", "tab_equipment", "craftable", "placed", "page2"):
+    FOCUS[f"b01_book_inventory-{_shot}"] = ["book panel", "book list"]
+    FOCUS[f"b02_book_table-{_shot}"] = ["book panel", "book list"]
 FOCUS["server_links-pause"] = ["pause buttons"]
 FOCUS["server_links-screen"] = ["links header", "links list", "links back"]
 FOCUS["server_links-confirm"] = ["dialog"]
@@ -372,6 +403,27 @@ for _s in ("chat_scale", "chat_look", "chat_size", "chat_default"):
         FOCUS[f"{_s}-{_m}"] = ["chat rows"]
 for _m in ("a", "b"):
     FOCUS[f"players-{_m}"] = ["mobs"]
+# 1.21.11 off hand, use poses and the F5 views (scenarios/1.21.11-shots-view).
+for _f in ("base", "apple", "torch", "shield"):
+    FOCUS[f"offhand-{_f}"] = ["left hand", "right hand"]
+for _f in ("base", "eat8", "eat18", "eat26"):
+    FOCUS[f"eat-{_f}"] = ["centre hand", "right hand"]
+for _f in ("base", "drink8", "drink18"):
+    FOCUS[f"drink-{_f}"] = ["centre hand", "right hand"]
+for _f in ("base", "lowered", "raised"):
+    FOCUS[f"shield_main-{_f}"] = ["right hand", "centre hand"]
+for _f in ("base", "raised"):
+    FOCUS[f"shield_off-{_f}"] = ["left hand", "centre hand"]
+for _f in ("base", "draw10", "draw22"):
+    FOCUS[f"bow-{_f}"] = ["right hand", "left hand", "centre hand"]
+for _f in ("first", "back", "front", "first2", "sneak_back", "sneak_front"):
+    FOCUS[f"f5-{_f}"] = ["player model", "whole frame"]
+for _f in ("walk_start", "run", "swing", "stopped"):
+    FOCUS[f"f5_swing-{_f}"] = ["player model", "whole frame"]
+for _f in ("calm", "burn_back", "burn_front", "burn_first"):
+    FOCUS[f"f5_fire-{_f}"] = ["player model", "whole frame"]
+for _f in ("before", "hurt2", "hurt5", "after"):
+    FOCUS[f"f5_hurt-{_f}"] = ["player model", "whole frame"]
 FOCUS["players_swim-full"] = ["world view"]
 FOCUS["players_swim-ramp"] = ["world view"]
 for _n in ("n1", "n5", "n10", "n18"):

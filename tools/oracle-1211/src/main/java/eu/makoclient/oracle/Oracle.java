@@ -531,6 +531,7 @@ public final class Oracle {
 
 	private void finishScenario(Minecraft mc) {
 		Capture.recordSounds(false);
+		mc.options.setCameraType(net.minecraft.client.CameraType.FIRST_PERSON);
 		releaseKeys(mc);
 		if (mc.screen != null) {
 			mc.player.closeContainer();
@@ -1516,6 +1517,9 @@ public final class Oracle {
 		if (input.useClick) {
 			KeyMapping.click(o.keyUse.getDefaultKey());
 		}
+		for (int i = 0; i < input.f5; i++) {
+			KeyMapping.click(o.keyTogglePerspective.getDefaultKey());
+		}
 		if (input.slot != null) {
 			mc.player.getInventory().setSelectedSlot(input.slot);
 		}
@@ -1979,6 +1983,27 @@ public final class Oracle {
 		} else if (packet instanceof ServerboundSwingPacket) {
 			p.put("type", "swing");
 			p.put("hand", ((ServerboundSwingPacket) packet).getHand().name());
+		} else if (packet.getClass().getSimpleName().equals("ServerboundPlaceRecipePacket")) {
+			p.put("type", "place_recipe");
+			try {
+				p.put("wire", packetWire(packet));
+			} catch (RuntimeException e) {
+				p.put("wire_error", String.valueOf(e.getMessage()));
+			}
+		} else if (packet.getClass().getSimpleName().equals("ServerboundRecipeBookChangeSettingsPacket")) {
+			p.put("type", "recipe_settings");
+			try {
+				p.put("wire", packetWire(packet));
+			} catch (RuntimeException e) {
+				p.put("wire_error", String.valueOf(e.getMessage()));
+			}
+		} else if (packet.getClass().getSimpleName().equals("ServerboundRecipeBookSeenRecipePacket")) {
+			p.put("type", "recipe_seen");
+			try {
+				p.put("wire", packetWire(packet));
+			} catch (RuntimeException e) {
+				p.put("wire_error", String.valueOf(e.getMessage()));
+			}
 		} else if ((scenario.combat || scenario.allPackets) && packet.getClass().getName().contains(".Serverbound")) {
 			p.put("type", "other");
 			p.put("class", packet.getClass().getSimpleName());
@@ -2124,6 +2149,18 @@ public final class Oracle {
 		}
 	}
 
+	/** The camera's position as raw double bits: x, y, z. */
+	private static List<String> cameraPosition(Camera camera) {
+		try {
+			Field field = Camera.class.getDeclaredField("position");
+			field.setAccessible(true);
+			Vec3 at = (Vec3) field.get(camera);
+			return Arrays.asList(bits(at.x), bits(at.y), bits(at.z));
+		} catch (ReflectiveOperationException e) {
+			throw new IllegalStateException("camera has no position field", e);
+		}
+	}
+
 	private Map<String, Object> snapshot(LocalPlayer p, int tick) {
 		Map<String, Object> s = new LinkedHashMap<>();
 		Vec3 motion = p.getDeltaMovement();
@@ -2255,6 +2292,13 @@ public final class Oracle {
 			Camera camera = Minecraft.getInstance().gameRenderer.getMainCamera();
 			s.put("camera_eye_height", Integer.toHexString(Float.floatToRawIntBits(cameraFloat(camera, "eyeHeight"))));
 			s.put("camera_eye_height_old", Integer.toHexString(Float.floatToRawIntBits(cameraFloat(camera, "eyeHeightOld"))));
+		}
+		if (scenario.cameraPos) {
+			Camera camera = Minecraft.getInstance().gameRenderer.getMainCamera();
+			s.put("camera_pos", cameraPosition(camera));
+			s.put("camera_yaw", Integer.toHexString(Float.floatToRawIntBits(cameraFloat(camera, "yRot"))));
+			s.put("camera_pitch", Integer.toHexString(Float.floatToRawIntBits(cameraFloat(camera, "xRot"))));
+			s.put("camera_type", Minecraft.getInstance().options.getCameraType().name());
 		}
 		if (scenario.fall) {
 			s.put("fall_distance", Long.toHexString(Double.doubleToRawLongBits(p.fallDistance)));
@@ -2562,6 +2606,17 @@ public final class Oracle {
 		out.put("scenario", scenario.name);
 		out.put("version", "1.21.11");
 		out.put("ticks", trace);
+		if (!scenario.dumpResources.isEmpty()) {
+			Map<String, String> resources = new LinkedHashMap<>();
+			for (String path : scenario.dumpResources) {
+				try (java.io.InputStream in = Minecraft.class.getClassLoader().getResourceAsStream(path)) {
+					resources.put(path, in == null ? null : new String(in.readAllBytes(), StandardCharsets.UTF_8));
+				} catch (IOException e) {
+					resources.put(path, null);
+				}
+			}
+			out.put("resources", resources);
+		}
 		List<Map<String, Object>> traffic = Capture.drainTraffic();
 		if (scenario.receivedWire) {
 			out.put("traffic", traffic);
@@ -2832,6 +2887,10 @@ public final class Oracle {
 					x = left + target.x + 8;
 					y = top + target.y + 8;
 				}
+				if (action.mouse.equals("move")) {
+					moveCursor(mc, x, y);
+					return;
+				}
 				MouseButtonEvent event = new MouseButtonEvent(x, y, new MouseButtonInfo(action.button, modifiers));
 				switch (action.mouse) {
 					case "press" -> screen.mouseClicked(event, action.doubleClick);
@@ -2852,6 +2911,39 @@ public final class Oracle {
 		}
 	}
 
+	/**
+	 * Moves the real mouse pointer to a GUI position (the next frames hover what is there, for tooltips).
+	 * The window handle accessor is looked up by name so a rename does not stop the other scenarios.
+	 */
+	private static void moveCursor(Minecraft mc, double guiX, double guiY) {
+		try {
+			Object window = mc.getWindow();
+			double scale = mc.getWindow().getGuiScale();
+			// The pointer position the game reads each frame lives in its mouse handler (the headless
+			// pointer ignores glfwSetCursorPos), so set both.
+			Object handler = Minecraft.class.getField("mouseHandler").get(mc);
+			Field xpos = handler.getClass().getDeclaredField("xpos");
+			Field ypos = handler.getClass().getDeclaredField("ypos");
+			xpos.setAccessible(true);
+			ypos.setAccessible(true);
+			xpos.setDouble(handler, guiX * scale);
+			ypos.setDouble(handler, guiY * scale);
+			try {
+				long handle;
+				try {
+					handle = (Long) window.getClass().getMethod("handle").invoke(window);
+				} catch (NoSuchMethodException e) {
+					handle = (Long) window.getClass().getMethod("getWindow").invoke(window);
+				}
+				org.lwjgl.glfw.GLFW.glfwSetCursorPos(handle, guiX * scale, guiY * scale);
+			} catch (ReflectiveOperationException ignored) {
+				// the handler fields are what counts
+			}
+		} catch (ReflectiveOperationException e) {
+			throw new IllegalStateException("cannot move the mouse", e);
+		}
+	}
+
 	private void openWindow(Minecraft mc, Scenario.Window window) {
 		ServerPlayer player = serverPlayer(mc);
 		player.openMenu(new SimpleMenuProvider((id, inventory, ignored) -> {
@@ -2868,7 +2960,9 @@ public final class Oracle {
 				case "enchanting" -> new EnchantmentMenu(id, inventory);
 				case "brewing" -> new BrewingStandMenu(id, inventory);
 				case "smithing" -> new SmithingMenu(id, inventory);
-				case "crafting" -> new CraftingMenu(id, inventory);
+				case "crafting" -> window.pos == null ? new CraftingMenu(id, inventory)
+						: new CraftingMenu(id, inventory, net.minecraft.world.inventory.ContainerLevelAccess.create(
+								player.level(), new BlockPos(window.pos[0], window.pos[1], window.pos[2])));
 				case "loom" -> new LoomMenu(id, inventory);
 				case "lectern" -> new LecternMenu(id);
 				default -> throw new IllegalStateException("unknown window kind " + window.kind);

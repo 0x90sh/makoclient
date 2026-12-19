@@ -115,13 +115,16 @@ impl Menu<'_> {
                 (!stack.is_empty()).then_some(stack.item_id)
             })
             .collect();
+        let grid: Vec<&Slot> = self.grid().map(|slot| self.get(slot)).collect();
+        let special = recipes.find_special(&grid, self.grid_width());
         let result = match recipes.find(&cells, self.grid_width()) {
             Some(crafted) => {
                 let kept = crafted
                     .components_from
                     .map(|cell| self.get(1 + cell))
                     .map(|source| (source.added.clone(), source.removed.clone()));
-                let (added, removed) = kept.unwrap_or_default();
+                let (mut added, removed) = kept.unwrap_or_default();
+                added.extend(crafted.added.iter().cloned());
                 Slot {
                     count: crafted.count,
                     item_id: crafted.item_id,
@@ -129,30 +132,12 @@ impl Menu<'_> {
                     removed,
                 }
             }
-            None => Slot::empty(),
+            None => special.unwrap_or_else(Slot::empty),
         };
         if *self.get(RESULT) != result {
             *self.get_mut(RESULT) = result;
             note(changes, RESULT);
         }
-    }
-
-    fn room_for(&self, order: &[usize], stack: &Slot, items: &ItemRegistry) -> bool {
-        let max = max_stack_size(items, stack.item_id);
-        let free: i32 = order
-            .iter()
-            .map(|&slot| {
-                let held = self.get(slot);
-                if held.is_empty() {
-                    max
-                } else if same_kind(held, stack) {
-                    (max - held.count).max(0)
-                } else {
-                    0
-                }
-            })
-            .sum();
-        free >= stack.count
     }
 
     /// Merges into matching stacks first, then fills empty slots, both in
@@ -259,10 +244,15 @@ impl Menu<'_> {
         let order: Vec<usize> = self.main_slots().chain(self.hotbar_slots()).rev().collect();
         loop {
             let result = self.get(RESULT).clone();
-            if result.is_empty() || !self.room_for(&order, &result, items) {
+            if result.is_empty() {
                 break;
             }
-            self.insert(&order, result, items, &mut changes);
+            // A craft counts when any of it fits; what does not fit is lost (real server,
+            // oracle scenario c06_shift_max_limited: the last craft is cut short).
+            let left = self.insert(&order, result.clone(), items, &mut changes);
+            if left.count == result.count {
+                break;
+            }
             self.consume_grid(items, &mut changes);
             self.refresh_result(recipes, &mut changes);
         }
@@ -825,11 +815,11 @@ mod tests {
         f.inventory.player_slots[10] = f.stack("minecraft:oak_planks", 3);
         let outcome = fill(&mut f, 1, false);
         assert!(outcome.ghost.is_none());
-        assert_eq!(f.grid(1), f.stack("minecraft:oak_planks", 1));
-        assert_eq!(f.grid(4), f.stack("minecraft:oak_planks", 1));
+        assert_eq!(f.grid(2), f.stack("minecraft:oak_planks", 1));
+        assert_eq!(f.grid(5), f.stack("minecraft:oak_planks", 1));
         assert_eq!(f.grid(0), f.stack("minecraft:stick", 4));
         assert_eq!(f.total_in_storage("minecraft:oak_planks"), 6);
-        for slot in [0, 1, 4] {
+        for slot in [0, 2, 5] {
             assert!(outcome.changes.contains(&slot), "slot {slot}");
         }
     }
@@ -840,8 +830,8 @@ mod tests {
         f.inventory.player_slots[36] = f.stack("minecraft:oak_planks", 5);
         f.inventory.player_slots[10] = f.stack("minecraft:oak_planks", 3);
         fill(&mut f, 1, true);
-        assert_eq!(f.grid(1), f.stack("minecraft:oak_planks", 4));
-        assert_eq!(f.grid(4), f.stack("minecraft:oak_planks", 4));
+        assert_eq!(f.grid(2), f.stack("minecraft:oak_planks", 4));
+        assert_eq!(f.grid(5), f.stack("minecraft:oak_planks", 4));
         assert_eq!(f.total_in_storage("minecraft:oak_planks"), 0);
     }
 

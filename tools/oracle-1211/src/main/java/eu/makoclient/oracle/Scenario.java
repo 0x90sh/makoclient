@@ -89,6 +89,9 @@ final class Scenario {
 	/** Records the camera's eased eye height and its value one tick earlier each tick. */
 	@SerializedName("camera_eye")
 	boolean cameraEye;
+	/** Records where the camera is (position, angles, whether it is detached from the eye) each tick. */
+	@SerializedName("camera_pos")
+	boolean cameraPos;
 	/** Record the physics attributes (gravity, jump, step height, scale ...) every tick. */
 	@SerializedName("attrs")
 	boolean attrs;
@@ -124,6 +127,9 @@ final class Scenario {
 	Mount mount;
 	/** Server commands run when the scenario ends, to remove boss bars, scoreboards and the like. */
 	List<String> cleanup = new ArrayList<>();
+	/** Resource paths inside the game jar (recipes, tags) written into the trace as text, for server-side replays. */
+	@SerializedName("dump_resources")
+	List<String> dumpResources = new ArrayList<>();
 
 	static final class Start {
 		double x;
@@ -273,6 +279,8 @@ final class Scenario {
 		/** Puts a copy of the player's main hand item into slot 0 (for a book with components). */
 		@SerializedName("held_item")
 		boolean heldItem;
+		/** The block the menu belongs to (a crafting table must stand there): without it the menu has no world access and crafts nothing. */
+		int[] pos;
 	}
 
 	static final class Ui {
@@ -378,6 +386,8 @@ final class Scenario {
 		 * step, so the step's length is how long the state has to settle.
 		 */
 		String screenshot;
+		/** Presses the perspective key (F5) this many times on the first tick of this step. */
+		int f5;
 		/** Holds the player list key (Tab) during this step. */
 		boolean tab;
 		/** Holds the chat screen open during this step. */
