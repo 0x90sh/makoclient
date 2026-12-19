@@ -37,7 +37,7 @@
    "keys": ""
   }
  ],
- "name": "check_a_health",
+ "name": "check_e_owner_sit_t2",
  "entities": [
   {
    "type": "mob",
@@ -52,7 +52,7 @@
  "hotbar": [
   {
    "slot": 0,
-   "item": "minecraft:beef",
+   "item": "minecraft:bone",
    "count": 1
   }
  ],
@@ -60,10 +60,10 @@
   {
    "tick": 2,
    "commands": [
-    "data merge entity @e[type=minecraft:wolf,limit=1] {Health:30f}"
+    "data modify entity @e[type=minecraft:wolf,limit=1] Owner set from entity @p UUID",
+    "data merge entity @e[type=minecraft:wolf,limit=1] {Sitting:1b,Health:30f}"
    ]
   }
  ],
- "all_packets": true,
  "entity_state": true
 }

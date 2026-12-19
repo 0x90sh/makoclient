@@ -37,7 +37,7 @@
    "keys": ""
   }
  ],
- "name": "check_b_owner_exec",
+ "name": "check_f_owner_t0",
  "entities": [
   {
    "type": "mob",
@@ -52,18 +52,17 @@
  "hotbar": [
   {
    "slot": 0,
-   "item": "minecraft:beef",
+   "item": "minecraft:bone",
    "count": 1
   }
  ],
  "events": [
   {
-   "tick": 2,
+   "tick": 0,
    "commands": [
-    "execute as @e[type=minecraft:wolf,limit=1] run data modify entity @s Owner set from entity @p UUID"
+    "data modify entity @e[type=minecraft:wolf,limit=1] Owner set from entity @p UUID"
    ]
   }
  ],
- "all_packets": true,
  "entity_state": true
 }

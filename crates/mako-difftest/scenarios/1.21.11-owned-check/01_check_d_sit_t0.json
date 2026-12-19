@@ -37,7 +37,7 @@
    "keys": ""
   }
  ],
- "name": "check_c_merge_uuid",
+ "name": "check_d_sit_t0",
  "entities": [
   {
    "type": "mob",
@@ -52,19 +52,17 @@
  "hotbar": [
   {
    "slot": 0,
-   "item": "minecraft:beef",
+   "item": "minecraft:bone",
    "count": 1
   }
  ],
  "events": [
   {
-   "tick": 2,
+   "tick": 0,
    "commands": [
-    "data modify entity @e[type=minecraft:wolf,limit=1] Owner set from entity @p UUID",
-    "data merge entity @e[type=minecraft:wolf,limit=1] {Health:30f}"
+    "data merge entity @e[type=minecraft:wolf,limit=1] {Sitting:1b}"
    ]
   }
  ],
- "all_packets": true,
  "entity_state": true
 }
