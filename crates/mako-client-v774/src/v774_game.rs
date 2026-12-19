@@ -2541,7 +2541,7 @@ impl Game {
                         maps::Placement {
                             matrix,
                             mount: maps::Mount::Held,
-                            brightness,
+                            brightness: brightness * maps::HELD_LIGHT,
                         },
                         gfx.renderer.hand_v774_mut(),
                         &mut |path| {

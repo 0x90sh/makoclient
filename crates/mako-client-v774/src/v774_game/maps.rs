@@ -258,6 +258,11 @@ impl MapStore {
     }
 }
 
+/// How bright the held map is in daylight against its texture colours: the real client's
+/// parchment pixel is 201 where the texture has 214, a red cell 211 where 220 is the shade
+/// (about 0.94 and 0.96; `1.21.11-map-shots` run 50494032577).
+pub const HELD_LIGHT: f32 = 0.94;
+
 /// The first cell of the map pictures, after the banners.
 pub fn map_start() -> u16 {
     banner_start() + BANNER_SLOTS as u16
@@ -417,7 +422,8 @@ impl MapDraw {
             Mount::Held => (0.0, 0.1, 0.2, 0.05),
             Mount::Framed => (0.0, 0.4, 0.8, 0.05),
         };
-        let normal = matrix.transform_vector3(Vec3::Z).normalize_or_zero();
+        // A map is not shaded by its direction: the normal is one the entity shading lights fully.
+        let normal = Vec3::Y;
         let rect = |x0: f32, y0: f32, x1: f32, y1: f32, z: f32, uv: [f32; 4]| MobQuad {
             corners: [
                 matrix.transform_point3(Vec3::new(x0, y1, z)),
@@ -562,7 +568,7 @@ mod tests {
     fn colours_follow_the_wiki_table() {
         // Grass base 127, 178, 56 at the four shades (180, 220, 255, 135).
         assert_eq!(colour_rgba(4 | 2), [127, 178, 56, 255]);
-        assert_eq!(colour_rgba(4), [90, 125, 39, 255]);
+        assert_eq!(colour_rgba(4), [89, 125, 39, 255]);
         assert_eq!(colour_rgba(4 | 1), [109, 153, 48, 255]);
         assert_eq!(colour_rgba(4 | 3), [67, 94, 29, 255]);
         // The last base colour, glow lichen.

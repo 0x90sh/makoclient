@@ -2352,7 +2352,7 @@ impl Shots {
                     let name = line[from..].split('"').next().unwrap_or("");
                     if let Some(mut slot) = Self::item_slot(items, name, 1) {
                         if let Some(at) = line.find("\"minecraft:map_id\":") {
-                            let id: i32 = line[at + 20..]
+                            let id: i32 = line[at + 19..]
                                 .chars()
                                 .take_while(char::is_ascii_digit)
                                 .collect::<String>()

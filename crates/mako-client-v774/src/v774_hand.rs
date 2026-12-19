@@ -104,6 +104,11 @@ impl Hand {
         };
         let light = pose.light(scene.yaw);
         let (slot, model) = scene.skin;
+        if !two_handed {
+            arm_quads(pose.arm(), model, true, light, &mut self.quads);
+            mesh.push(&self.quads, false, slot, [64, 64], scene.brightness, false);
+            return pose.map_one_handed();
+        }
         let arms = pose.map_arms();
         arm_part_quads(
             arms.right,
@@ -114,17 +119,15 @@ impl Hand {
             light,
             &mut self.quads,
         );
-        if two_handed {
-            arm_part_quads(
-                arms.left,
-                model,
-                PartKind::LeftArm,
-                ArmPose::Holding,
-                true,
-                light,
-                &mut self.quads,
-            );
-        }
+        arm_part_quads(
+            arms.left,
+            model,
+            PartKind::LeftArm,
+            ArmPose::Holding,
+            true,
+            light,
+            &mut self.quads,
+        );
         mesh.push(&self.quads, false, slot, [64, 64], scene.brightness, false);
         pose.map()
     }
