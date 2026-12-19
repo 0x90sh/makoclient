@@ -172,6 +172,8 @@ struct Names {
 }
 
 pub struct Shots {
+    /// A dimension change was replayed: the loading screen stays open.
+    hold_loading: bool,
     scenario: String,
     dir: PathBuf,
     state_dir: Option<PathBuf>,
@@ -465,6 +467,7 @@ impl Shots {
             })
             .collect();
         Ok(Self {
+            hold_loading: false,
             scenario,
             dir,
             state_dir,
@@ -553,6 +556,11 @@ impl Shots {
 
     pub fn file_for(&self, shot: &str) -> PathBuf {
         self.dir.join(format!("{}-{shot}.png", self.scenario))
+    }
+
+    /// Whether the loading screen must stay open (a replayed dimension change).
+    pub fn holds_loading(&self) -> bool {
+        self.hold_loading
     }
 
     /// The join happened: the countdown to the first tick starts.
@@ -1600,6 +1608,32 @@ impl Shots {
                         data: Some(crate::v774_shots_snbt::parse(data)?),
                     })));
                 }
+            }
+            // `execute as @a in <dimension> run tp ...`: the server sends a Respawn for the new
+            // dimension. The real client's loading screen never closed in the oracle's empty
+            // worlds, so the harness keeps ours open too.
+            ("execute", _) if line.contains(" run tp ") => {
+                let dimension = line
+                    .split(" in ")
+                    .nth(1)
+                    .and_then(|rest| rest.split_whitespace().next())
+                    .context("execute needs a dimension after in")?;
+                self.hold_loading = true;
+                out.push(PlayEvent::Respawn(Box::new(play_cb::Respawn {
+                    spawn: mako_protocol::v774::play::SpawnInfo {
+                        dimension_type: 0,
+                        dimension: dimension.to_string(),
+                        hashed_seed: 0,
+                        game_mode: 0,
+                        previous_game_mode: 255,
+                        debug: false,
+                        flat: true,
+                        death: None,
+                        portal_cooldown: 0,
+                        sea_level: 63,
+                    },
+                    copy_metadata: 0x03,
+                })));
             }
             ("bossbar", _) => self.bossbar(line, &words, &mut out)?,
             ("scoreboard", _) => self.scoreboard(line, &words, entity_id, &mut out)?,

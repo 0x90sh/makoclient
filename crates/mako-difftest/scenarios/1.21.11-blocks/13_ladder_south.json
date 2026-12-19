@@ -1,0 +1,85 @@
+{
+ "name": "ladder_south",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 30.5,
+  "yaw": 180.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    60
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    0,
+    4,
+    27
+   ],
+   "to": [
+    0,
+    13,
+    27
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    0,
+    4,
+    28
+   ],
+   "to": [
+    0,
+    13,
+    28
+   ],
+   "state": "minecraft:ladder[facing=south]"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 5,
+   "keys": "W"
+  },
+  {
+   "ticks": 40,
+   "keys": "W"
+  },
+  {
+   "ticks": 10,
+   "keys": "WJ"
+  },
+  {
+   "ticks": 15,
+   "keys": "N"
+  },
+  {
+   "ticks": 20,
+   "keys": ""
+  },
+  {
+   "ticks": 15,
+   "keys": "N"
+  },
+  {
+   "ticks": 40,
+   "keys": ""
+  },
+  {
+   "ticks": 10,
+   "keys": "S"
+  }
+ ]
+}

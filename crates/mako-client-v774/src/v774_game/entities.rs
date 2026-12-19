@@ -777,7 +777,17 @@ impl EntitiesV774Client {
         mesh.clear();
         // Positions below are relative to the render origin (f64 maths).
         mesh.set_origin(camera.render_origin());
-        self.motions.track(&world.entities);
+        self.motions.track_with(&world.entities, |entity| {
+            let avatar = world
+                .registries
+                .entity_type_name(entity.kind)
+                .is_some_and(|name| matches!(name, "minecraft:player" | "minecraft:mannequin"));
+            if avatar {
+                mako_world_v774::AVATAR_HEAD_LIMIT
+            } else {
+                mako_world_v774::HEAD_LIMIT
+            }
+        });
         self.motions.advance(scene.dt, &world.entities);
         if world.entities.is_empty() {
             return;

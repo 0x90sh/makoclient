@@ -1,0 +1,27 @@
+# Walk, sprint, sprint-jump and sneak across a slime block floor. Own arena at z 360 to 384.
+chat /effect clear Bot
+3
+chat /clear Bot
+3
+chat /forceload add 395 356 435 388
+5
+chat /fill 396 66 360 434 66 384 stone
+3
+chat /fill 396 67 360 434 80 384 air
+3
+chat /fill 404 66 368 424 66 376 slime_block
+3
+chat /tp Bot 400.5 67 372.5 -90 0
+30
+40 forward
+30 forward sprint
+30 forward sprint jump
+20 forward sneak
+30 back
+40
+chat /tp Bot 200.5 67 0.5 -90 0
+10
+chat /fill 396 66 360 434 80 384 air
+10
+chat /forceload remove 395 356 435 388
+3

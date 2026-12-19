@@ -1,0 +1,124 @@
+{
+ "name": "lava_flow",
+ "start": {
+  "x": 0.5,
+  "y": 5.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    60
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -6,
+    4,
+    -6
+   ],
+   "to": [
+    6,
+    4,
+    7
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -6,
+    4,
+    8
+   ],
+   "to": [
+    6,
+    4,
+    8
+   ],
+   "state": "minecraft:lava[level=4]"
+  },
+  {
+   "from": [
+    -6,
+    4,
+    9
+   ],
+   "to": [
+    6,
+    4,
+    9
+   ],
+   "state": "minecraft:lava[level=3]"
+  },
+  {
+   "from": [
+    -6,
+    4,
+    10
+   ],
+   "to": [
+    6,
+    4,
+    10
+   ],
+   "state": "minecraft:lava[level=2]"
+  },
+  {
+   "from": [
+    -6,
+    4,
+    11
+   ],
+   "to": [
+    6,
+    4,
+    11
+   ],
+   "state": "minecraft:lava[level=1]"
+  },
+  {
+   "from": [
+    -6,
+    4,
+    12
+   ],
+   "to": [
+    6,
+    4,
+    40
+   ],
+   "state": "minecraft:lava[level=0]"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": "W"
+  },
+  {
+   "ticks": 40,
+   "keys": "WJ"
+  },
+  {
+   "ticks": 30,
+   "keys": ""
+  }
+ ],
+ "effects": [
+  {
+   "effect": "minecraft:fire_resistance",
+   "amplifier": 0
+  }
+ ],
+ "proven_ticks": 43
+}

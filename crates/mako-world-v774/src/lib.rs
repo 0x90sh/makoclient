@@ -32,7 +32,10 @@ pub use inventory::{
     max_stack_size, menu_index_to_player_inventory_slot, player_inventory_slot_to_menu_index,
 };
 pub use menus::{MenuKind, PLAYER_STORAGE_SLOTS};
-pub use motion::{EntityPose, Motion, MotionEvent, Motions, TICK_SECONDS, wrap_degrees};
+pub use motion::{
+    AVATAR_HEAD_LIMIT, EntityPose, HEAD_LIMIT, Motion, MotionEvent, Motions, RawMotion,
+    TICK_SECONDS, wrap_degrees,
+};
 pub use registry::{
     BlockEntry, BlockRegistry, BlockRenderClass, BlockStateInfo, EntityTypeEntry,
     EntityTypeRegistry, ItemEntry, ItemRegistry, RegistryError, RegistryLookups, ReportNames,

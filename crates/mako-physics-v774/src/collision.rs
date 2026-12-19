@@ -761,6 +761,15 @@ pub trait CollisionWorld {
         }
     }
 
+    /// The lava in the block: like the water, a `level` 1 to 7 holds `8 - level` and lower than a
+    /// source (`lava_flow`). By default every lava block is a source.
+    fn lava_state(&self, x: i32, y: i32, z: i32) -> FluidState {
+        match self.block_physics(x, y, z).kind {
+            BlockKind::Lava => FluidState::SOURCE,
+            _ => FluidState::NONE,
+        }
+    }
+
     /// The real world behind this view, for block names, tags and the held
     /// item. Test worlds have none.
     fn dig_world(&self) -> Option<WorldCollider<'_>> {
@@ -837,6 +846,23 @@ impl CollisionWorld for WorldCollider<'_> {
             })
     }
 
+    fn lava_state(&self, x: i32, y: i32, z: i32) -> FluidState {
+        self.world.block(x, y, z).map_or(FluidState::NONE, |state| {
+            match self.registry.block(state) {
+                Some(entry) if entry.short_name == "lava" => {
+                    let level = self
+                        .registry
+                        .state(state)
+                        .and_then(|info| prop_value(info, "level"))
+                        .and_then(|level| level.parse().ok())
+                        .unwrap_or(0);
+                    FluidState::from_level(level)
+                }
+                _ => FluidState::NONE,
+            }
+        })
+    }
+
     fn dig_world(&self) -> Option<WorldCollider<'_>> {
         Some(*self)
     }
@@ -880,6 +906,10 @@ impl<W: CollisionWorld> CollisionWorld for WithEntityBoxes<'_, W> {
 
     fn fluid_state(&self, x: i32, y: i32, z: i32) -> FluidState {
         self.world.fluid_state(x, y, z)
+    }
+
+    fn lava_state(&self, x: i32, y: i32, z: i32) -> FluidState {
+        self.world.lava_state(x, y, z)
     }
 
     fn dig_world(&self) -> Option<WorldCollider<'_>> {

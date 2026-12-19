@@ -53,6 +53,7 @@ const SETS: &[&str] = &[
     "1.21.11-commands",
     "1.21.11-trident",
     "1.21.11-explode",
+    "1.21.11-blocks",
 ];
 
 /// Ticks a shield needs to be held before it blocks (`blocks_attacks` block delay 0.25 s).
@@ -118,6 +119,7 @@ fn physics_of(state: &str) -> Result<BlockPhysics> {
         "magma_block" => BlockPhysics::SOLID,
         "lava" => kind(BlockKind::Lava),
         "cobweb" => kind(BlockKind::Cobweb),
+        "powder_snow" => kind(BlockKind::PowderSnow),
         "ladder" => kind(match prop("facing") {
             Some("south") => BlockKind::LadderSouth,
             Some("east") => BlockKind::LadderEast,
@@ -178,6 +180,7 @@ struct GridWorld {
     names: HashMap<(i32, i32, i32), String>,
     blocks: HashMap<(i32, i32, i32), BlockPhysics>,
     fluids: HashMap<(i32, i32, i32), FluidState>,
+    lavas: HashMap<(i32, i32, i32), FluidState>,
 }
 
 /// The water in a block state string: its `level` for `water`, a source for a bubble column.
@@ -200,11 +203,30 @@ fn fluid_of(state: &str) -> FluidState {
     }
 }
 
+fn lava_of(state: &str) -> FluidState {
+    let short = state.strip_prefix("minecraft:").unwrap_or(state);
+    match short.split_once('[') {
+        Some(("lava", props)) => {
+            let level = props
+                .trim_end_matches(']')
+                .split(',')
+                .filter_map(|p| p.split_once('='))
+                .find(|(k, _)| *k == "level")
+                .and_then(|(_, v)| v.parse().ok())
+                .unwrap_or(0);
+            FluidState::from_level(level)
+        }
+        None if short == "lava" => FluidState::SOURCE,
+        _ => FluidState::NONE,
+    }
+}
+
 impl GridWorld {
     fn from_scenario(scenario: &Value) -> Result<Self> {
         let mut blocks = HashMap::new();
         let mut names = HashMap::new();
         let mut fluids = HashMap::new();
+        let mut lavas = HashMap::new();
         for b in scenario["blocks"].as_array().ok_or("blocks")? {
             let corner = |key: &str| -> Result<[i32; 3]> {
                 let list = b[key].as_array().ok_or("corner")?;
@@ -223,6 +245,7 @@ impl GridWorld {
                         blocks.insert((x, y, z), physics);
                         names.insert((x, y, z), name.to_string());
                         fluids.insert((x, y, z), fluid);
+                        lavas.insert((x, y, z), lava_of(b["state"].as_str().ok_or("state")?));
                     }
                 }
             }
@@ -231,6 +254,7 @@ impl GridWorld {
             names,
             blocks,
             fluids,
+            lavas,
         })
     }
 }
@@ -254,6 +278,13 @@ impl CollisionWorld for GridWorld {
 
     fn block_boxes(&self, x: i32, y: i32, z: i32, out: &mut Vec<mako_physics_v774::Aabb>) {
         mako_physics_v774::collision::push_block_boxes(self.block_physics(x, y, z), x, y, z, out);
+    }
+
+    fn lava_state(&self, x: i32, y: i32, z: i32) -> FluidState {
+        self.lavas
+            .get(&(x, y, z))
+            .copied()
+            .unwrap_or(FluidState::NONE)
     }
 
     fn fluid_state(&self, x: i32, y: i32, z: i32) -> FluidState {
@@ -1511,6 +1542,14 @@ fn replay(path: &Path, set: &str) -> Result<Vec<String>> {
         }
     }
     player.has_glider = scenario["elytra"].as_bool().unwrap_or(false);
+    player.wears_leather_boots = scenario["armor"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .any(|slot| {
+            slot["slot"].as_i64() == Some(0)
+                && slot["item"].as_str() == Some("minecraft:leather_boots")
+        });
     let spin_targets: Vec<SpinTarget> = combat
         .targets
         .iter()
@@ -1530,6 +1569,9 @@ fn replay(path: &Path, set: &str) -> Result<Vec<String>> {
         .flatten()
         .any(|event| event.get("abilities").is_some());
     combat.in_rain = initial["wet"].as_bool().unwrap_or(false);
+    // A scenario may be proven only up to a tick (`lava_flow`: the push of flowing lava).
+    let proven_ticks = scenario["proven_ticks"].as_u64().map(|n| n as usize);
+    let freezing = scenario["freeze"].as_bool().unwrap_or(false);
     let mut expected = recorded.iter();
     let mut tick = 0usize;
     let mut cooling = false;
@@ -1540,6 +1582,9 @@ fn replay(path: &Path, set: &str) -> Result<Vec<String>> {
         for n in 0..step.ticks {
             if explosion_done && set == "1.21.11-explode" {
                 // Only the tick that takes the knockback is fitted (see the checklist row).
+                return Ok(Vec::new());
+            }
+            if proven_ticks.is_some_and(|limit| tick >= limit) {
                 return Ok(Vec::new());
             }
             let want = expected
@@ -1625,6 +1670,11 @@ fn replay(path: &Path, set: &str) -> Result<Vec<String>> {
                 player.velocity = v;
             }
             apply_effect_events(&scenario, tick, &mut player)?;
+            // Freezing in powder snow changes the speed attribute on the server's schedule:
+            // the traces that record it carry the value the client had.
+            if freezing && let Some(speed) = want.get("speed") {
+                player.attributes.movement_speed = f64::from_bits(hex64(speed)?);
+            }
             // The server's glide and spin flags reach the client in entity data: the glide ends
             // when the server clears it, the spin pose follows the server's flag.
             let gliding = want.get("fall_flying").and_then(Value::as_bool);

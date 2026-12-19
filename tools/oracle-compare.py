@@ -70,6 +70,8 @@ REGIONS = {
     "menu list": (0, 40, 854, 380),
     "menu footer": (0, 420, 854, 60),
     "chat rows": (0, 230, 700, 190),
+    # The "Loading terrain..." line of a dimension change (scenarios 1.21.11-dimension*).
+    "loading text": (330, 135, 190, 30),
     # 1.8.9 world frames (854x480, GUI scale 2): the crosshair area, the world without the HUD
     # rows and toast, the sky band and the held hand.
     "crosshair box": (317, 130, 220, 220),
@@ -143,6 +145,9 @@ FOCUS = {
     "damage-effect": ["hearts+armour"],
     "damage-flash": ["hearts+armour"],
 }
+for _scenario in ("to_end", "to_nether"):
+    for _m in ("t2", "t4", "t6", "t10", "t20", "t30", "t50", "t80", "t140"):
+        FOCUS[f"{_scenario}-{_m}"] = ["loading text", "whole frame"]
 for _m in ("idle", "charge2", "charge5", "charge8", "charge12", "charge32", "released", "charge4"):
     FOCUS[f"mount_horse-{_m}"] = ["mount hearts", "jump bar"]
     FOCUS[f"mount_camel-{_m}"] = ["mount hearts", "jump bar"]

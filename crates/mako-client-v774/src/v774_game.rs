@@ -62,6 +62,7 @@ use crate::v774_icons::ItemIcons;
 use crate::v774_item_name;
 use crate::v774_join;
 use crate::v774_level_events::LevelEvents;
+use crate::v774_loading::{LoadingBackdrop, LoadingScreen};
 use crate::v774_motion_sounds::{self, Chime};
 use crate::v774_music::{BOSS_MUSIC_FLAG, Music, Situation};
 use crate::v774_overlay;
@@ -197,6 +198,9 @@ pub struct Game {
     held_keys: Vec<KeyCode>,
     options: GameOptions,
     pause: Pause,
+    loading: LoadingScreen,
+    /// The dimension the server last put the player in, for the loading screen's backdrop.
+    dimension_name: String,
     hud_hidden: bool,
     fov_scale: f32,
     screenshot_pending: bool,
@@ -389,6 +393,8 @@ impl Game {
             held_keys: Vec::new(),
             options,
             pause,
+            loading: LoadingScreen::default(),
+            dimension_name: String::new(),
             hud_hidden: false,
             fov_scale: 1.0,
             screenshot_pending: false,
@@ -1404,6 +1410,8 @@ impl Game {
                 self.set_render_distance(login.view_distance);
                 self.local
                     .join(login.entity_id, login.spawn.game_mode, login.hardcore);
+                self.loading.begin(Instant::now(), LoadingBackdrop::Plain);
+                self.dimension_name = login.spawn.dimension.clone();
                 self.flat_world = login.spawn.flat;
                 #[cfg(feature = "dev")]
                 if let Some(shots) = &mut self.shots {
@@ -1501,9 +1509,19 @@ impl Game {
                 self.weather.clear();
                 let entity_id = self.local.entity_id();
                 let hardcore = self.local.hardcore();
-                self.local
-                    .join(entity_id, respawn.spawn.game_mode, hardcore);
+                self.local.respawn(
+                    entity_id,
+                    respawn.spawn.game_mode,
+                    hardcore,
+                    respawn.copy_metadata,
+                );
                 self.flat_world = respawn.spawn.flat;
+                let backdrop = LoadingBackdrop::for_change(
+                    Some(self.dimension_name.as_str()),
+                    &respawn.spawn.dimension,
+                );
+                self.loading.begin(Instant::now(), backdrop);
+                self.dimension_name = respawn.spawn.dimension.clone();
             }
             PlayEvent::Chat {
                 text,
@@ -2125,6 +2143,33 @@ impl Game {
         }
     }
 
+    /// Closes the loading screen once the chunk column under the player is in.
+    fn update_loading(&mut self, now: Instant) {
+        if !self.loading.is_open() {
+            return;
+        }
+        #[cfg(feature = "dev")]
+        let held = self
+            .shots
+            .as_ref()
+            .is_some_and(|shots| shots.holds_loading());
+        #[cfg(not(feature = "dev"))]
+        let held = false;
+        let ready = !held && self.local.is_positioned() && {
+            let at = self.local.position();
+            self.world
+                .column((at[0].floor() as i32) >> 4, (at[2].floor() as i32) >> 4)
+                .is_some()
+        };
+        if let Some(open) = self.loading.update(now, ready) {
+            log::info!(
+                "loading screen closed after {} ms ({})",
+                open.as_millis(),
+                if ready { "terrain loaded" } else { "timed out" }
+            );
+        }
+    }
+
     fn frame(&mut self, event_loop: &ActiveEventLoop) {
         let now = Instant::now();
         let dt = (now - self.last_frame).as_secs_f32().min(0.1);
@@ -2133,6 +2178,7 @@ impl Game {
         let mut lap = Lap::start(self.stats_live);
         self.drain_network(event_loop);
         self.poll_packs(event_loop);
+        self.update_loading(now);
         if self.freecam {
             let speed = if self.controls.fast() {
                 FLY_SPEED * FAST_FLY_FACTOR
@@ -2736,6 +2782,7 @@ impl Game {
             self.server_screens
                 .draw(ui, cursor, &self.assets.language, now);
             self.pause.draw(ui, cursor, &self.options);
+            self.loading.draw(ui, &self.assets.language);
             if let Some(screen) = &self.pack_screen {
                 screen.draw(ui, cursor);
             }

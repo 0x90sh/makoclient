@@ -79,6 +79,7 @@ const REGISTRY_ENCHANTMENT: &str = "minecraft:enchantment";
 const ROCKET: &str = "minecraft:firework_rocket";
 /// Menu slot of the chest armour in the player inventory.
 const CHEST_MENU_SLOT: usize = 6;
+const FEET_MENU_SLOT: usize = 8;
 
 pub const MAX_AIR_SUPPLY: i32 = 300;
 const DEFAULT_MAX_HEALTH: f32 = 20.0;
@@ -390,6 +391,10 @@ enum HitUseResult {
     /// This hand consumed the click without a swing (failed placement or a powered button).
     Fail,
 }
+
+/// Respawn data-kept mask bits (protocol wiki, Respawn).
+const KEEP_ATTRIBUTES: u8 = 0x01;
+const KEEP_METADATA: u8 = 0x02;
 
 pub struct LocalPlayer {
     entity_id: i32,
@@ -1040,6 +1045,51 @@ impl LocalPlayer {
         self.hardcore = hardcore;
     }
 
+    /// A Respawn packet: a new player in the new dimension. `kept` is the packet's data-kept mask
+    /// (protocol wiki, Respawn): bit 0 keeps the attributes, bit 1 keeps the entity data. What a
+    /// bit does not keep starts over, as `join` does. Bits above those two mean nothing.
+    pub fn respawn(&mut self, entity_id: i32, game_mode: i8, hardcore: bool, kept: u8) {
+        let attributes = (kept & KEEP_ATTRIBUTES != 0).then_some({
+            (
+                self.player.attributes,
+                self.armor,
+                self.max_health,
+                self.dig_state.block_break_speed,
+                self.dig_state.mining_efficiency,
+                self.dig_state.submerged_mining_speed,
+            )
+        });
+        let data = (kept & KEEP_METADATA != 0).then_some({
+            (
+                self.vitals.health,
+                self.absorption,
+                self.air,
+                self.frozen_ticks,
+                self.on_fire,
+                self.player.fall_flying,
+            )
+        });
+        self.join(entity_id, game_mode, hardcore);
+        if let Some((attributes, armor, max_health, break_speed, efficiency, submerged)) =
+            attributes
+        {
+            self.player.attributes = attributes;
+            self.armor = armor;
+            self.max_health = max_health;
+            self.dig_state.block_break_speed = break_speed;
+            self.dig_state.mining_efficiency = efficiency;
+            self.dig_state.submerged_mining_speed = submerged;
+        }
+        if let Some((health, absorption, air, frozen_ticks, on_fire, fall_flying)) = data {
+            self.vitals.health = health;
+            self.absorption = absorption;
+            self.air = air;
+            self.frozen_ticks = frozen_ticks;
+            self.on_fire = on_fire;
+            self.player.fall_flying = fall_flying;
+        }
+    }
+
     /// The shot harness's hosted world is never hardcore; its hardcore scenarios turn it on.
     #[cfg(feature = "dev")]
     pub fn set_hardcore(&mut self, hardcore: bool) {
@@ -1589,6 +1639,17 @@ impl LocalPlayer {
             .get(CHEST_MENU_SLOT)
             .unwrap_or(&empty);
         self.player.has_glider = self.dig_data.gliding_gear(chest, &view.world.registries);
+        let feet = view
+            .world
+            .inventory
+            .player_slots
+            .get(FEET_MENU_SLOT)
+            .unwrap_or(&empty);
+        self.player.wears_leather_boots = !feet.is_empty()
+            && self
+                .dig_data
+                .item_name(feet.item_id, &view.world.registries)
+                .is_some_and(|name| without_minecraft_prefix(name) == "leather_boots");
         let offhand = view.world.inventory.offhand_item();
         if *offhand != self.offhand {
             if self.using_offhand && offhand.item_id != self.offhand.item_id {
@@ -2713,6 +2774,14 @@ impl<W: CollisionWorld> CollisionWorld for PredictedCells<'_, W> {
             mako_physics_v774::collision::FluidState::NONE
         } else {
             self.world.fluid_state(x, y, z)
+        }
+    }
+
+    fn lava_state(&self, x: i32, y: i32, z: i32) -> mako_physics_v774::collision::FluidState {
+        if self.has_cell(x, y, z) {
+            mako_physics_v774::collision::FluidState::NONE
+        } else {
+            self.world.lava_state(x, y, z)
         }
     }
 
@@ -4032,6 +4101,114 @@ mod tests {
         assert!(!local.hardcore());
         assert_eq!(local.vitals(), VitalSigns::default());
         assert!(!local.is_positioned());
+    }
+
+    /// A player with a speed attribute, armour, health, air and the gliding flag set.
+    fn worn_player() -> LocalPlayer {
+        use mako_protocol::v774::entities::clientbound::{AttributeModifier, EntityAttribute};
+        let mut local = hud_state();
+        local.join(5, 0, false);
+        let mut out = Vec::new();
+        local.apply_position(&sync([0.5, 64.0, 0.5]), &mut out);
+        let packet = UpdateAttributes {
+            entity_id: 5,
+            attributes: vec![
+                EntityAttribute {
+                    id: 3,
+                    base: 0.1,
+                    modifiers: vec![AttributeModifier {
+                        id: "test:speed".into(),
+                        amount: 0.5,
+                        operation: 1,
+                    }],
+                },
+                EntityAttribute {
+                    id: 1,
+                    base: 8.0,
+                    modifiers: Vec::new(),
+                },
+                EntityAttribute {
+                    id: 2,
+                    base: 30.0,
+                    modifiers: Vec::new(),
+                },
+            ],
+        };
+        assert!(local.apply_event(&PlayEvent::Attributes(packet), &mut out));
+        local.apply_health(&SetHealth {
+            health: 7.5,
+            food: 12,
+            saturation: 1.0,
+        });
+        local.air = 100;
+        local.frozen_ticks = 40;
+        local.absorption = 4.0;
+        local.on_fire = true;
+        local.player.fall_flying = true;
+        local
+    }
+
+    #[test]
+    fn respawn_keeps_what_the_data_kept_mask_says_and_resets_the_rest() {
+        let speed = worn_player().player.attributes.movement_speed;
+        assert!((speed - 0.15).abs() < 1e-9, "{speed}");
+
+        // 0x00 (a death): everything starts over, like a join.
+        let mut local = worn_player();
+        local.respawn(5, 0, false, 0x00);
+        assert_eq!(
+            local.player.attributes,
+            mako_physics_v774::PlayerAttributes::default()
+        );
+        assert_eq!((local.armor, local.max_health), (0.0, DEFAULT_MAX_HEALTH));
+        assert_eq!(local.vitals(), VitalSigns::default());
+        assert_eq!((local.air, local.frozen_ticks), (MAX_AIR_SUPPLY, 0));
+        assert!(!local.on_fire && !local.player.fall_flying && local.absorption == 0.0);
+        assert!(!local.is_positioned());
+
+        // 0x01: attributes only.
+        let mut local = worn_player();
+        local.respawn(5, 0, false, 0x01);
+        assert!((local.player.attributes.movement_speed - speed).abs() < 1e-12);
+        assert_eq!((local.armor, local.max_health), (8.0, 30.0));
+        assert_eq!(local.vitals(), VitalSigns::default());
+        assert_eq!((local.air, local.frozen_ticks), (MAX_AIR_SUPPLY, 0));
+        assert!(!local.on_fire && !local.player.fall_flying);
+
+        // 0x02: entity data only.
+        let mut local = worn_player();
+        local.respawn(5, 0, false, 0x02);
+        assert_eq!(
+            local.player.attributes,
+            mako_physics_v774::PlayerAttributes::default()
+        );
+        assert_eq!((local.armor, local.max_health), (0.0, DEFAULT_MAX_HEALTH));
+        assert_eq!(local.vitals().health, 7.5);
+        assert_eq!(local.vitals().food, VitalSigns::default().food);
+        assert_eq!(
+            (local.air, local.frozen_ticks, local.absorption),
+            (100, 40, 4.0)
+        );
+        assert!(local.on_fire && local.player.fall_flying);
+
+        // 0x03 (a dimension change) keeps both; the position is the server's to send again.
+        let mut local = worn_player();
+        local.respawn(9, 1, true, 0x03);
+        assert!((local.player.attributes.movement_speed - speed).abs() < 1e-12);
+        assert_eq!(local.vitals().health, 7.5);
+        assert_eq!(
+            (local.entity_id(), local.game_mode(), local.hardcore()),
+            (9, 1, true)
+        );
+        assert!(!local.is_positioned());
+
+        // Bits the protocol does not define change nothing.
+        let mut local = worn_player();
+        local.respawn(5, 0, false, 0xfc);
+        assert_eq!(
+            local.player.attributes,
+            mako_physics_v774::PlayerAttributes::default()
+        );
     }
 
     #[test]
