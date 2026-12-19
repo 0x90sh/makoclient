@@ -1165,8 +1165,13 @@ impl Shots {
             self.setup_events(entity_id, (items, ctx.blocks), &mut frame.events);
             self.begin_pending = true;
         }
-        let tick =
+        let mut tick =
             (now - self.started_at.unwrap_or(now)).as_millis() as u32 / TICK.as_millis() as u32;
+        // With the harness tick clock a slow frame never skips ticks: a step ends on its own
+        // tick and the next one starts there, so one-tick steps show one tick each.
+        if crate::v774_game::entities::SHOT_TICK_CLOCK.load(std::sync::atomic::Ordering::Relaxed) {
+            tick = tick.min(self.step_end.saturating_sub(1));
+        }
         frame.tick = tick;
         while self.next_event < self.events.len() && self.events[self.next_event].tick <= tick {
             let commands = self.events[self.next_event].commands.clone();
