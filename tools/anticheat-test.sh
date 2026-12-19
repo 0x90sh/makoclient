@@ -115,8 +115,13 @@ done
 grep -q "Done (" "$log" 2>/dev/null || { echo "timed out waiting for 'Done' in $log" >&2; exit 1; }
 
 cd "$root"
-cargo build -q -p mako-client
-exe="${CARGO_TARGET_DIR:-$root/target}/debug/mako-client"
+# CI builds the client once and hands the binary to every shard (MAKO_CLIENT_BIN).
+if [[ -n "${MAKO_CLIENT_BIN:-}" && -x "$MAKO_CLIENT_BIN" ]]; then
+  exe="$MAKO_CLIENT_BIN"
+else
+  cargo build -q -p mako-client
+  exe="${CARGO_TARGET_DIR:-$root/target}/debug/mako-client"
+fi
 
 if [[ "$skip_world" == 0 ]]; then
   echo "building the test world"
@@ -285,6 +290,8 @@ for scenario in "${scenarios[@]}"; do
   fi
 done
 
+# Raw rows for the shard merge (tools/anticheat-merge.sh).
+[[ -n "${MAKO_ANTICHEAT_ROWS:-}" ]] && printf '%s\n' "${rows[@]}" > "$MAKO_ANTICHEAT_ROWS"
 echo
 {
   echo "SCENARIO|STATUS|BOT_FLAGS|BOT_CHECKS|TARGET_FLAGS|TARGET_CHECKS|ACTIONS"
