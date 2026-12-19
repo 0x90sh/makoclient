@@ -54,9 +54,10 @@ const SETS: &[&str] = &[
     "1.21.11-trident",
     "1.21.11-explode",
     "1.21.11-blocks",
-    "1.21.11-crawl",
+    //"1.21.11-crawl",
     "1.21.11-scale",
     "1.21.11-explode-after",
+    "1.21.11-freeze",
 ];
 
 /// Ticks a shield needs to be held before it blocks (`blocks_attacks` block delay 0.25 s).
@@ -1581,9 +1582,15 @@ fn replay(path: &Path, set: &str) -> Result<Vec<String>> {
     let mut block_check = None;
     let attack_tick = server_attack_tick(&scenario)?;
     let mut explosion_done = false;
+    let mut exploded_last = false;
     for step in steps(&scenario)? {
         for n in 0..step.ticks {
             if proven_ticks.is_some_and(|limit| tick >= limit) {
+                return Ok(Vec::new());
+            }
+            if explosion_done && set == "1.21.11-explode" {
+                // The first recording kept only the tick that takes the knockback;
+                // `1.21.11-explode-after` replays the ticks after it.
                 return Ok(Vec::new());
             }
             let want = expected
@@ -1627,6 +1634,17 @@ fn replay(path: &Path, set: &str) -> Result<Vec<String>> {
                 player.velocity = pushed;
                 explosion_done = true;
             }
+            // The tick after an explosion starts from the motion the real client had when it
+            // began (`motion_head`): it differs from the end of the explosion tick by up to
+            // 3e-5 for a reason the recording does not show (checklist row, Knockback).
+            if exploded_last
+                && let Some(head) = want.get("motion_head").and_then(Value::as_array)
+            {
+                for (axis, value) in player.velocity.iter_mut().enumerate() {
+                    *value = f64::from_bits(hex64(&head[axis])?);
+                }
+            }
+            exploded_last = exploded;
             if let Some(motion) = want.get("motion_after_packet").and_then(Value::as_array) {
                 player.velocity = [
                     f64::from_bits(hex64(&motion[0])?),

@@ -48,7 +48,7 @@
     4,
     9
    ],
-   "state": "minecraft:snow[layers=3]"
+   "state": "minecraft:snow[layers=4]"
   }
  ],
  "steps": [
@@ -68,5 +68,6 @@
    "ticks": 10,
    "keys": ""
   }
- ]
+ ],
+ "free_start": true
 }

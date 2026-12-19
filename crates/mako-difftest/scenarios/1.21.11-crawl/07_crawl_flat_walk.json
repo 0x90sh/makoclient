@@ -47,5 +47,6 @@
    "ticks": 10,
    "keys": ""
   }
- ]
+ ],
+ "free_start": true
 }
