@@ -339,6 +339,15 @@ for _n in ("breeze_close-t00", "breeze_close-t05"):
     ENTITY_BOXES[_n] = {"breeze": (330, 230, 230, 190), "wind rings": (340, 270, 190, 140), "stone baseline": (0, 300, 200, 60)}
 for _n in ("creaking_front-t00", "creaking_side-t00"):
     ENTITY_BOXES[_n] = {"creaking": (330, 120, 230, 320), "stone baseline": (0, 300, 200, 60)}
+# Plain backgrounds (scenarios/1.21.11-shots-mobs-white and -mobs-black: white or black concrete floor and wall).
+for _n in ("creaking_front-t00", "creaking_side-t00", "creaking_back-t00"):
+    ENTITY_BOXES[_n] = {"creaking": (330, 60, 230, 250), "background": (0, 200, 150, 60)}
+for _n in ("guardian_front-t05", "guardian_front-t12", "guardian_back-t05", "guardian_back-t12"):
+    ENTITY_BOXES[_n] = {"guardian": (340, 90, 200, 220), "background": (0, 200, 150, 60)}
+for _n in ("vex_front-t05", "vex_front-t12"):
+    ENTITY_BOXES[_n] = {"vex": (335, 290, 190, 100), "background": (0, 200, 150, 60)}
+for _n in ("breeze_front-t05", "breeze_front-t12"):
+    ENTITY_BOXES[_n] = {"breeze": (350, 170, 160, 190), "background": (0, 200, 150, 60)}
 ENTITY_BOXES["pillager_crossbow-t00"] = {"pillagers": (150, 130, 530, 170), "stone baseline": (0, 330, 200, 80)}
 
 # Passive and neutral mobs (scenarios/1.21.11-shots-passive): groups of mobs in a row facing the camera (front),

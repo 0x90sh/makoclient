@@ -96,6 +96,13 @@ const HEART_PERIOD: f32 = 40.0;
 const HEART_FADE: f32 = 10.0;
 
 /// The opacity of a pulsing glow layer `age` ticks into the entity's life.
+/// Shot harness (scenario key `harness_tick_clock`): entity animation advances by the harness
+/// ticks given in `SHOT_TICK_SECONDS`, not by the wall clock.
+pub static SHOT_TICK_CLOCK: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+/// Seconds of harness ticks since the last entity pass, as `f32` bits.
+pub static SHOT_TICK_SECONDS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
 /// Shot harness switch (scenario key `harness_spot_force`): 0 or 1 draws only that pulsating
 /// spots layer at full strength, 255 leaves the timed pulse alone.
 pub static SPOT_FORCE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(255);
@@ -1165,9 +1172,9 @@ impl EntitiesV774Client {
     /// gamma and sun factor as the terrain's), relative to full daylight (noon, no rain), so an
     /// entity in full sun keeps its texture colours and one at night is dim. The colour of the
     /// light (warm for block light) is returned too, as the tint over the brightness.
-    fn light_at(&self, world: &World, pos: Vec3) -> (f32, [f32; 3]) {
+    fn light_at(&self, world: &World, pos: Vec3, eye: f32) -> (f32, [f32; 3]) {
         let x = pos.x.floor() as i32;
-        let y = (pos.y + 1.0).floor() as i32;
+        let y = (pos.y + eye).floor() as i32;
         let z = pos.z.floor() as i32;
         let sky = world.sky_light(x, y, z).unwrap_or(15);
         let block = world.block_light(x, y, z).unwrap_or(0);
@@ -1192,7 +1199,7 @@ impl EntitiesV774Client {
     }
 
     fn brightness(&self, world: &World, pos: Vec3) -> f32 {
-        self.light_at(world, pos).0
+        self.light_at(world, pos, 1.0).0
     }
 
     /// The renderer's lighting (sun, gamma, ambient light) for the next [`Self::fill`].
@@ -1260,7 +1267,18 @@ impl EntitiesV774Client {
                 world.registries.entity_type_name(entity.kind).unwrap_or(""),
             )
         });
-        self.motions.advance(scene.dt, &world.entities);
+        let dt = if SHOT_TICK_CLOCK.load(std::sync::atomic::Ordering::Relaxed) {
+            f32::from_bits(SHOT_TICK_SECONDS.swap(0, std::sync::atomic::Ordering::Relaxed))
+        } else {
+            scene.dt
+        };
+        // At most eight ticks at a time: the motions drop what is beyond ten.
+        let mut left = dt;
+        while left > 0.4 {
+            self.motions.advance(0.4, &world.entities);
+            left -= 0.4;
+        }
+        self.motions.advance(left, &world.entities);
         self.passive.collect_riders(world);
         if self.own.active {
             self.draw_own(scene, mesh);
@@ -1498,7 +1516,10 @@ impl EntitiesV774Client {
         let (brightness, tint) = if burning {
             (1.0, None)
         } else {
-            let (brightness, tint) = self.light_at(world, absolute.as_vec3());
+            // The real client reads the light at the eye: a pig (eye 0.6) and a zombie (1.74)
+            // standing at the same spot read different cells (`probe_pig`, `probe_zombie`).
+            let eye = 0.85 * crate::v774_server_hud::entity_height(name, entity) as f32;
+            let (brightness, tint) = self.light_at(world, absolute.as_vec3(), eye);
             (brightness, Some(tint))
         };
         mesh.set_light_tint(tint);
