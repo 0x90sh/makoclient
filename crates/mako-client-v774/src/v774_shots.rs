@@ -375,6 +375,9 @@ pub struct Shots {
     /// `harness_furnace_recipes`: `recipe give` unlocks the real furnace, blast furnace and
     /// smoker recipes (the oracle's own packet, `recipe-book-furnaces-1211.hex`).
     furnace_recipes: bool,
+    /// `harness_furnace_book_open`: the furnace book starts open, as the oracle's saved world
+    /// keeps it after an earlier scenario opened it.
+    furnace_book_open: bool,
     /// A container window was opened by the scenario; its clicks count from the window's corner.
     window_opened: bool,
     /// The jar's crafting recipes, read the first time `recipe give` runs.
@@ -941,6 +944,7 @@ impl Shots {
             hardcore: json["harness_hardcore"].as_bool().unwrap_or(false),
             recipes: json["harness_recipes"].as_bool().unwrap_or(false),
             furnace_recipes: json["harness_furnace_recipes"].as_bool().unwrap_or(false),
+            furnace_book_open: json["harness_furnace_book_open"].as_bool().unwrap_or(false),
             window_opened: false,
             recipe_book: None,
             cursor: json["harness_cursor"]
@@ -2233,6 +2237,13 @@ impl Shots {
                 ) {
                     Ok(add) => out.push(PlayEvent::RecipeBookAdd(Box::new(add))),
                     Err(error) => log::warn!("the furnace recipes do not decode: {error}"),
+                }
+                if self.furnace_book_open {
+                    let mut books = [recipe_cb::BookSetting::default(); 4];
+                    books[1].open = true;
+                    out.push(PlayEvent::RecipeBookSettings(
+                        recipe_cb::RecipeBookSettings { books },
+                    ));
                 }
             }
             ("effect", "give") => {

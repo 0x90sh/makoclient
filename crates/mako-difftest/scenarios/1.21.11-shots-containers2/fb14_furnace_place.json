@@ -62,29 +62,11 @@
    }
   },
   {
-   "tick": 10,
-   "ui": {
-    "mouse": "press",
-    "button": 0,
-    "x": 30,
-    "y": 43
-   }
-  },
-  {
-   "tick": 11,
-   "ui": {
-    "mouse": "release",
-    "button": 0,
-    "x": 30,
-    "y": 43
-   }
-  },
-  {
    "tick": 16,
    "ui": {
     "mouse": "press",
     "button": 0,
-    "x": -47,
+    "x": -124,
     "y": 43
    }
   },
@@ -93,7 +75,7 @@
    "ui": {
     "mouse": "release",
     "button": 0,
-    "x": -47,
+    "x": -124,
     "y": 43
    }
   }
@@ -123,5 +105,6 @@
   }
  ],
  "wire": true,
- "harness_furnace_recipes": true
+ "harness_furnace_recipes": true,
+ "harness_furnace_book_open": true
 }
