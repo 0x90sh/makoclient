@@ -48,77 +48,77 @@
    ]
   },
   {
-   "tick": 70,
+   "tick": 100,
    "commands": [
     "tp @e[type=!minecraft:player] 0 -60 0",
     "summon minecraft:horse 0.5 4 6.0 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[90f,0f],equipment:{saddle:{id:\"minecraft:saddle\",count:1}},Passengers:[{id:\"minecraft:villager\",NoAI:1b,Silent:1b,Invulnerable:1b}]}"
    ]
   },
   {
-   "tick": 100,
+   "tick": 160,
    "commands": [
     "tp @e[type=!minecraft:player] 0 -60 0",
     "summon minecraft:horse 0.5 4 6.0 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[0f,0f],equipment:{saddle:{id:\"minecraft:saddle\",count:1}},Passengers:[{id:\"minecraft:villager\",NoAI:1b,Silent:1b,Invulnerable:1b}]}"
    ]
   },
   {
-   "tick": 130,
+   "tick": 220,
    "commands": [
     "tp @e[type=!minecraft:player] 0 -60 0",
     "summon minecraft:pig 0.5 4 5.0 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f],equipment:{saddle:{id:\"minecraft:saddle\",count:1}},Passengers:[{id:\"minecraft:zombie\",NoAI:1b,Silent:1b,Invulnerable:1b}]}"
    ]
   },
   {
-   "tick": 160,
+   "tick": 280,
    "commands": [
     "tp @e[type=!minecraft:player] 0 -60 0",
     "summon minecraft:pig 0.5 4 5.0 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[90f,0f],equipment:{saddle:{id:\"minecraft:saddle\",count:1}},Passengers:[{id:\"minecraft:zombie\",NoAI:1b,Silent:1b,Invulnerable:1b}]}"
    ]
   },
   {
-   "tick": 190,
+   "tick": 340,
    "commands": [
     "tp @e[type=!minecraft:player] 0 -60 0",
     "summon minecraft:pig 0.5 4 5.0 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[0f,0f],equipment:{saddle:{id:\"minecraft:saddle\",count:1}},Passengers:[{id:\"minecraft:zombie\",NoAI:1b,Silent:1b,Invulnerable:1b}]}"
    ]
   },
   {
-   "tick": 220,
+   "tick": 400,
    "commands": [
     "tp @e[type=!minecraft:player] 0 -60 0",
     "summon minecraft:camel 0.5 4 7.0 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f],equipment:{saddle:{id:\"minecraft:saddle\",count:1}},Passengers:[{id:\"minecraft:villager\",NoAI:1b,Silent:1b,Invulnerable:1b}]}"
    ]
   },
   {
-   "tick": 250,
+   "tick": 460,
    "commands": [
     "tp @e[type=!minecraft:player] 0 -60 0",
     "summon minecraft:camel 0.5 4 7.0 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[90f,0f],equipment:{saddle:{id:\"minecraft:saddle\",count:1}},Passengers:[{id:\"minecraft:villager\",NoAI:1b,Silent:1b,Invulnerable:1b}]}"
    ]
   },
   {
-   "tick": 280,
+   "tick": 520,
    "commands": [
     "tp @e[type=!minecraft:player] 0 -60 0",
     "summon minecraft:camel 0.5 4 7.0 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[0f,0f],equipment:{saddle:{id:\"minecraft:saddle\",count:1}},Passengers:[{id:\"minecraft:villager\",NoAI:1b,Silent:1b,Invulnerable:1b}]}"
    ]
   },
   {
-   "tick": 310,
+   "tick": 580,
    "commands": [
     "tp @e[type=!minecraft:player] 0 -60 0",
     "summon minecraft:strider 0.5 4 5.0 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f],equipment:{saddle:{id:\"minecraft:saddle\",count:1}},Passengers:[{id:\"minecraft:zombie\",NoAI:1b,Silent:1b,Invulnerable:1b}]}"
    ]
   },
   {
-   "tick": 340,
+   "tick": 640,
    "commands": [
     "tp @e[type=!minecraft:player] 0 -60 0",
     "summon minecraft:strider 0.5 4 5.0 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[90f,0f],equipment:{saddle:{id:\"minecraft:saddle\",count:1}},Passengers:[{id:\"minecraft:zombie\",NoAI:1b,Silent:1b,Invulnerable:1b}]}"
    ]
   },
   {
-   "tick": 370,
+   "tick": 700,
    "commands": [
     "tp @e[type=!minecraft:player] 0 -60 0",
     "summon minecraft:strider 0.5 4 5.0 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[0f,0f],equipment:{saddle:{id:\"minecraft:saddle\",count:1}},Passengers:[{id:\"minecraft:zombie\",NoAI:1b,Silent:1b,Invulnerable:1b}]}"
@@ -131,62 +131,62 @@
    "keys": ""
   },
   {
-   "ticks": 30,
+   "ticks": 60,
    "keys": "",
    "screenshot": "horse_rider_front"
   },
   {
-   "ticks": 30,
+   "ticks": 60,
    "keys": "",
    "screenshot": "horse_rider_side"
   },
   {
-   "ticks": 30,
+   "ticks": 60,
    "keys": "",
    "screenshot": "horse_rider_back"
   },
   {
-   "ticks": 30,
+   "ticks": 60,
    "keys": "",
    "screenshot": "pig_rider_front"
   },
   {
-   "ticks": 30,
+   "ticks": 60,
    "keys": "",
    "screenshot": "pig_rider_side"
   },
   {
-   "ticks": 30,
+   "ticks": 60,
    "keys": "",
    "screenshot": "pig_rider_back"
   },
   {
-   "ticks": 30,
+   "ticks": 60,
    "keys": "",
    "screenshot": "camel_rider_front"
   },
   {
-   "ticks": 30,
+   "ticks": 60,
    "keys": "",
    "screenshot": "camel_rider_side"
   },
   {
-   "ticks": 30,
+   "ticks": 60,
    "keys": "",
    "screenshot": "camel_rider_back"
   },
   {
-   "ticks": 30,
+   "ticks": 60,
    "keys": "",
    "screenshot": "strider_rider_front"
   },
   {
-   "ticks": 30,
+   "ticks": 60,
    "keys": "",
    "screenshot": "strider_rider_side"
   },
   {
-   "ticks": 30,
+   "ticks": 60,
    "keys": "",
    "screenshot": "strider_rider_back"
   }

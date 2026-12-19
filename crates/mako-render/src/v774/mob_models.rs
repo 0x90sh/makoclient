@@ -1192,6 +1192,8 @@ pub struct MobPose {
     pub holding: [bool; 2],
     /// A player crouching: the body leans, the arms and legs follow.
     pub sneaking: bool,
+    /// A rider on a mount: the legs are bent forward and spread, the arms follow a little.
+    pub riding: bool,
     /// The swim lean, 0 (upright) to 1, and whether the pose is swimming now (the body is
     /// also shifted while it is) and whether the player is in water (it then leans along the
     /// look direction instead of lying flat).
@@ -1223,6 +1225,7 @@ impl Default for MobPose {
             on_ground: false,
             holding: [false; 2],
             sneaking: false,
+            riding: false,
             swim: 0.0,
             swimming: false,
             swim_in_water: false,
@@ -1249,6 +1252,11 @@ pub struct MobQuad {
 fn triangle(p: f32, q: f32) -> f32 {
     ((p % q - q * 0.5).abs() - q * 0.25) / (q * 0.25)
 }
+
+/// A rider's thigh pitch and spread, and the arm pitch added, fitted against the real frames of
+/// `1.21.11-shots-passive2/p2_rider*`.
+const RIDING_LEG: (f32, f32) = (-1.4137, 0.3142);
+const RIDING_ARM: f32 = -0.6283;
 
 fn animate(joints: &mut [Joint], parts: &[MobPart], pose: &MobPose) {
     let stride = pose.limb_swing * LIMB_FREQUENCY;
@@ -1379,6 +1387,17 @@ fn animate(joints: &mut [Joint], parts: &[MobPart], pose: &MobPose) {
                     deg[1].to_radians(),
                     deg[2].to_radians(),
                 );
+            }
+        }
+        if pose.riding && !pose.sneaking {
+            let joint = &mut joints[i];
+            match part.name {
+                "right_leg" => joint.angles = Vec3::new(RIDING_LEG.0, -RIDING_LEG.1, 0.0),
+                "left_leg" => joint.angles = Vec3::new(RIDING_LEG.0, RIDING_LEG.1, 0.0),
+                "right_arm" | "left_arm" if matches!(part.anim, PartAnim::Arm { .. }) => {
+                    joint.angles.x += RIDING_ARM;
+                }
+                _ => {}
             }
         }
         if pose.sneaking {
@@ -1615,6 +1634,17 @@ impl MobModel {
         }
         animate(&mut joints, self.parts, pose);
         attack_swing(&mut joints, self.parts, pose);
+        #[cfg(debug_assertions)]
+        {
+            let names = self.parts.iter().map(|p| p.name);
+            let short = self.name.strip_prefix("minecraft:").unwrap_or(self.name);
+            super::dev_pose::apply(
+                short,
+                if pose.riding { "ride" } else { "none" },
+                &mut joints,
+                names,
+            );
+        }
         let whole_baby = if pose.baby && self.baby == Baby::Whole {
             0.5
         } else {

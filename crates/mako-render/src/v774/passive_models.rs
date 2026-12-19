@@ -340,7 +340,22 @@ impl PModel {
         animate(&mut joints, self.parts, pose, look);
         self.state_pose(&mut joints, look);
         #[cfg(debug_assertions)]
-        self.dev_override(&mut joints, look);
+        {
+            let state = if look.sitting {
+                "sit"
+            } else if look.sleeping {
+                "sleep"
+            } else if look.lying {
+                "lie"
+            } else if look.hanging {
+                "hang"
+            } else {
+                "none"
+            };
+            let short = self.name.strip_prefix("minecraft:").unwrap_or(self.name);
+            let names = self.parts.iter().map(|p| p.name);
+            super::dev_pose::apply(short, state, &mut joints, names);
+        }
         let whole_baby = if pose.baby && self.baby == Baby::Whole {
             0.5
         } else {
@@ -404,65 +419,6 @@ impl PModel {
                     let mut grown = *cube;
                     grown.inflate += grow;
                     push_cube(out, mats[i], &grown, inv, part.name, false, false);
-                }
-            }
-        }
-    }
-
-    /// Debug builds only: `MAKO_POSE_OVERRIDE=<file>` replaces pivots and angles after the poses so a fit
-    /// against the real frames needs no rebuild. Lines are `<mob>@<sit|sleep|lie|hang|any> <part> px py pz rx ry rz`
-    /// with `-` for a value that stays as it is; `#` starts a comment.
-    #[cfg(debug_assertions)]
-    fn dev_override(&self, joints: &mut [Joint], look: &Look) {
-        use std::sync::OnceLock;
-        type Row = (String, String, [Option<f32>; 6]);
-        static ROWS: OnceLock<Vec<Row>> = OnceLock::new();
-        let rows = ROWS.get_or_init(|| {
-            let Ok(path) = std::env::var("MAKO_POSE_OVERRIDE") else {
-                return Vec::new();
-            };
-            let text = std::fs::read_to_string(path).unwrap_or_default();
-            text.lines()
-                .filter_map(|line| {
-                    let line = line.split('#').next()?.trim();
-                    let mut it = line.split_whitespace();
-                    let who = it.next()?.to_string();
-                    let part = it.next()?.to_string();
-                    let mut v = [None; 6];
-                    for slot in &mut v {
-                        *slot = it.next().and_then(|t| t.parse::<f32>().ok());
-                    }
-                    Some((who, part, v))
-                })
-                .collect()
-        });
-        let short = self.name.strip_prefix("minecraft:").unwrap_or(self.name);
-        let state = if look.sitting {
-            "sit"
-        } else if look.sleeping {
-            "sleep"
-        } else if look.lying {
-            "lie"
-        } else if look.hanging {
-            "hang"
-        } else {
-            "none"
-        };
-        for (who, part, v) in rows {
-            let (mob, st) = who.split_once('@').unwrap_or((who, "any"));
-            if mob != short || (st != "any" && st != state) {
-                continue;
-            }
-            if let Some(i) = self.part_index(part)
-                && let Some(j) = joints.get_mut(i)
-            {
-                for k in 0..3 {
-                    if let Some(x) = v[k] {
-                        j.pivot[k] = x;
-                    }
-                    if let Some(x) = v[3 + k] {
-                        j.angles[k] = x;
-                    }
                 }
             }
         }
