@@ -1345,7 +1345,8 @@ impl Renderer {
         self.sky_state = state;
         self.world.set_end_light(state.dimension == Dimension::End);
         self.world.set_night_vision(state.night_vision);
-        self.apply_sun(
+        Self::apply_sun(
+            &mut self.world,
             celestial_angle(state.time),
             self.weather,
             state.modern_water_fog,
@@ -1354,11 +1355,10 @@ impl Renderer {
 
     /// The sun brightness of the lightmap. 1.8.9 folds the weather into it; the 1.21.11 lightmap
     /// scales blue and red/green sky light separately (`rain_light`).
-    fn apply_sun(&mut self, angle: f32, weather: WeatherView, modern: bool) {
+    fn apply_sun(world: &mut WorldRenderer, angle: f32, weather: WeatherView, modern: bool) {
         if !modern {
-            self.world
-                .set_sun_brightness(weathered_sun_brightness(angle, weather));
-            self.world.set_sky_rg(0.0);
+            world.set_sun_brightness(weathered_sun_brightness(angle, weather));
+            world.set_sky_rg(0.0);
             return;
         }
         let time_only = WeatherView {
@@ -1369,10 +1369,8 @@ impl Renderer {
         let sun = weathered_sun_brightness(angle, time_only);
         let (blue, red_green) = crate::daylight::rain_light(weather.rain, weather.thunder);
         let blue_light = (sun * 0.95 + 0.05) * blue;
-        self.world
-            .set_sun_brightness(((blue_light - 0.05) / 0.95).clamp(0.0, 1.0));
-        self.world
-            .set_sky_rg((sun * 0.65 + 0.35) * red_green / blue.max(0.01));
+        world.set_sun_brightness(((blue_light - 0.05) / 0.95).clamp(0.0, 1.0));
+        world.set_sky_rg((sun * 0.65 + 0.35) * red_green / blue.max(0.01));
     }
 
     pub fn set_weather(&mut self, weather: WeatherView) {
@@ -1972,7 +1970,8 @@ impl Renderer {
             self.weather,
         );
         let sun = weathered_sun_brightness(environment.angle, environment.weather);
-        self.apply_sun(
+        Self::apply_sun(
+            &mut self.world,
             environment.angle,
             environment.weather,
             self.sky_state.modern_water_fog,
