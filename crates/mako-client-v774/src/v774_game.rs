@@ -1571,7 +1571,10 @@ impl Game {
                     shots.joined(&self.player.name);
                 }
             }
-            PlayEvent::MapItemData(packet) => self.maps.apply(&packet),
+            PlayEvent::MapItemData(packet) => {
+                self.entities.note_map(packet.map_id);
+                self.maps.apply(&packet);
+            }
             PlayEvent::ViewDistance(chunks) => self.set_render_distance(chunks),
             PlayEvent::Time(time) => {
                 if time.tick_day_time {

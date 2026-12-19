@@ -203,6 +203,17 @@ ENTITY_BOXES["map_frames-frames"] = {
 ENTITY_BOXES["map_held-held"] = {"held map and arms": (240, 360, 400, 120)}
 ENTITY_BOXES["map_held_down-held"] = {"held map and arms": (200, 20, 460, 460), "map picture": (250, 50, 360, 355)}
 ENTITY_BOXES["map_held_offhand-held"] = {"one handed map": (600, 225, 254, 255), "right arm": (660, 410, 120, 70)}
+ENTITY_BOXES["map_held_offhand_down-held"] = {"one handed map": (560, 200, 294, 280), "right arm": (660, 410, 120, 70)}
+ENTITY_BOXES["map_held_offhand_up-held"] = {"one handed map": (560, 200, 294, 280), "right arm": (660, 410, 120, 70)}
+# Markers: a red X, a white banner, a target X and a woodland mansion on the palette map, in a plain frame (right)
+# and a glow frame (left), and held in both hands; then frames whose map has no data (shown as the item).
+ENTITY_BOXES["map_icons_frame-frames"] = {
+    "map with markers": (615, 175, 90, 88), "glow map with markers": (150, 175, 90, 88),
+    "stone wall baseline": (0, 100, 100, 40)}
+ENTITY_BOXES["map_icons_held-held"] = {"held map and markers": (240, 360, 400, 120)}
+ENTITY_BOXES["map_empty_frame-frames"] = {
+    "frame without data": (385, 175, 84, 88), "glow frame without data": (150, 175, 90, 88),
+    "frame with data": (615, 175, 90, 88), "stone wall baseline": (0, 100, 100, 40)}
 
 # Dragon heads with the jaw shut and open, a banner on each side, then the same frame 3 ticks later (38).
 for _m in "abcdefg":

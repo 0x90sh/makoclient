@@ -29,7 +29,7 @@
    "scale": 0,
    "x": 0,
    "z": 0,
-   "tracking": true,
+   "tracking": false,
    "decorations": [
     {
      "type": "red_x",
