@@ -27,9 +27,15 @@
  ],
  "events": [
   {
+   "tick": 3,
+   "commands": [
+    "gamemode spectator"
+   ]
+  },
+  {
    "tick": 5,
    "commands": [
-    "execute in minecraft:the_end run tp @s 100 50 0 90 0"
+    "execute in minecraft:the_end run tp @s 100 70 0 90 0"
    ]
   }
  ],
