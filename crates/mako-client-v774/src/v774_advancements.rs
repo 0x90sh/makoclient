@@ -37,7 +37,7 @@ type Lang = HashMap<String, String>;
 const MAX_TABS: usize = 32;
 const TOAST_W: f32 = 160.0;
 const TOAST_H: f32 = 32.0;
-const TOAST_SHOWN: Duration = Duration::from_millis(5000);
+const TOAST_SHOWN: Duration = Duration::from_millis(5300);
 const TOAST_SLIDE: Duration = Duration::from_millis(600);
 const MAX_TOASTS: usize = 16;
 const WINDOW_W: f32 = 252.0;
@@ -49,16 +49,16 @@ const GRID_Y: f32 = 27.0;
 const AREA: (f32, f32, f32, f32) = (9.0, 18.0, 234.0, 113.0);
 /// Added to where the tree's origin sits in the area to get the background tile's corner
 /// (fitted: the tile pattern of the real frame repeats at (13, 10) when the origin is (64, 43)).
-const TILE_PHASE: (f32, f32) = (13.0, 15.0);
+const TILE_PHASE: (f32, f32) = (14.0, 13.0);
 /// The jar's tile is drawn this dark (measured: 0.694 of its colour).
 const TILE_LIGHT: u32 = 0xb1b1b1;
 const DONE_W: f32 = 200.0;
 const LINE_H: f32 = 9.0;
 /// Where the hover box sits relative to its node, and the description box under the title bar.
-const HOVER_DX: f32 = -2.0;
+const HOVER_DX: f32 = -3.0;
 const HOVER_DY: f32 = 0.0;
-const DESC_DY: f32 = 19.0;
-const DESC_PAD: f32 = 13.0;
+const DESC_DY: f32 = 18.0;
+const DESC_PAD: f32 = 12.5;
 const TEXT_SIZE: f32 = 8.0;
 const TAB_W: f32 = 28.0;
 const TAB_H: f32 = 32.0;
@@ -388,20 +388,20 @@ impl Advancements {
     }
 
     /// How far a toast is still off the right edge, as a fraction of its width: it comes in on
-    /// `1 - p^2` of its 600 ms slide (fitted to the real client's frames) and leaves the same
-    /// way backwards after its 5 s on screen.
+    /// `1 - p^2` of its 600 ms slide (fitted to the real client's frames) and leaves on `q^2`
+    /// 5.9 s after the slide in began (measured on the exit series).
     fn toast_offset(age: Duration) -> f32 {
         let slide = TOAST_SLIDE.as_secs_f32();
         let t = age.as_secs_f32();
         let shown_until = slide + TOAST_SHOWN.as_secs_f32();
-        let p = if t < slide {
-            t / slide
-        } else if t > shown_until {
-            1.0 - (t - shown_until) / slide
+        if t > shown_until {
+            // Out it speeds up: the offset is the progress squared.
+            let q = ((t - shown_until) / slide).clamp(0.0, 1.0);
+            q * q
         } else {
-            1.0
-        };
-        1.0 - p.clamp(0.0, 1.0).powi(2)
+            let p = (t / slide).clamp(0.0, 1.0);
+            1.0 - p * p
+        }
     }
 
     pub fn draw_toasts(&mut self, ui: &mut Ui, now: Instant, textures: &ContainerTextures) {
@@ -708,7 +708,7 @@ impl Advancements {
         }
         for (i, &node) in self.tabs.iter().enumerate() {
             let on = self.selected.as_deref() == Some(self.nodes[node].id.as_str());
-            let rect = Rect::new(left + 3.0 + i as f32 * 29.0, top - 28.0, TAB_W, TAB_H);
+            let rect = Rect::new(left + i as f32 * 32.0, top - 28.0, TAB_W, TAB_H);
             let sprite = match (i, on) {
                 (0, false) => Sprite::AdvTabAboveLeft,
                 (0, true) => Sprite::AdvTabAboveLeftSelected,
@@ -781,12 +781,12 @@ impl Advancements {
         }
         for (i, line) in hover.lines.iter().enumerate() {
             if i == 0 {
-                let mut tx = x + 31.0;
+                let mut tx = x + 32.0;
                 for span in line {
                     tx += shadow_span(ui, tx, y + 9.0, span, 0xffffff);
                 }
             } else {
-                let mut tx = x + 4.0;
+                let mut tx = x + 5.0;
                 for span in line {
                     let color = if span.color == 0xffffff {
                         Self::frame_color(d.frame)
@@ -1052,5 +1052,24 @@ mod tests {
         a.update(&p, &Lang::new(), now);
         assert!(a.tabs.is_empty());
         assert!(a.selected.is_none());
+    }
+
+    #[test]
+    fn a_toast_slides_on_the_curve_measured_on_the_real_client() {
+        // Real frames: the toast's left edge was 0.040, 0.256, 0.475 and 0.856 of its width in
+        // from the end of its slide out, 110, 290, 400 and 540 ms into it (`31_screen_toast_exit`).
+        let out_start = TOAST_SLIDE + TOAST_SHOWN;
+        for (ms, offset) in [(110, 0.04), (290, 0.256), (400, 0.475), (540, 0.856)] {
+            let got = Advancements::toast_offset(out_start + Duration::from_millis(ms));
+            assert!((got - offset).abs() < 0.06, "{ms} ms: {got} vs {offset}");
+        }
+        // The slide in is `1 - p^2`.
+        let half = Advancements::toast_offset(TOAST_SLIDE / 2);
+        assert!((half - 0.75).abs() < 0.01);
+        assert_eq!(
+            Advancements::toast_offset(TOAST_SLIDE + TOAST_SHOWN / 2),
+            0.0
+        );
+        assert!(Advancements::toast_offset(TOAST_SLIDE + TOAST_SHOWN + TOAST_SLIDE) > 0.999);
     }
 }

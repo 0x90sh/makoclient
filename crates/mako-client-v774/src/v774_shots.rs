@@ -414,7 +414,10 @@ impl Shots {
                             | "advancements"
                     )
                 })
-                .map(str::to_string);
+                .map(str::to_string)
+                .or_else(|| {
+                    (event["harness_quill"].as_bool() == Some(true)).then(|| "quill".to_string())
+                });
             let click = (event["ui"]["mouse"].as_str() == Some("press"))
                 .then(|| Some((event["ui"]["x"].as_f64()?, event["ui"]["y"].as_f64()?)))
                 .flatten()

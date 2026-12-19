@@ -3689,9 +3689,13 @@ impl Game {
             Outgoing::Interact(InteractionPacket::UseItem(use_item)) => Some(use_item.hand),
             _ => None,
         });
-        let Some(hand) = hand else {
-            return;
-        };
+        if let Some(hand) = hand {
+            self.open_book_editor(hand);
+        }
+    }
+
+    /// Shows the pages of the book and quill in `hand` (0 main, 1 off hand).
+    fn open_book_editor(&mut self, hand: i32) {
         let inventory = &self.world.inventory;
         let (slot, number) = if hand == 1 {
             (
@@ -3762,6 +3766,10 @@ impl Game {
     /// the window as the real client leaves it.
     #[cfg(feature = "dev")]
     fn open_shot_menu(&mut self, menu: &str) {
+        if menu == "quill" {
+            self.open_book_editor(0);
+            return;
+        }
         if menu == "advancements" {
             self.open_advancements();
             let (width, height) = crate::v774_shots::WINDOW;

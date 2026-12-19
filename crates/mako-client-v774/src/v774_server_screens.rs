@@ -60,8 +60,8 @@ const STICK_W: f32 = 7.812_5;
 const STICK_H: f32 = 54.687_5;
 /// The lighting the real client puts on the sign model, measured (0.988 of the sheet's colour).
 const SIGN_LIGHT: u32 = 0xfcfcfc;
-const TEXT_ORIGIN: f32 = 91.796_875;
-const TEXT_SCALE: f32 = 1.041_666_7;
+const TEXT_ORIGIN: f32 = 90.1;
+const TEXT_SCALE: f32 = 0.976_562_5;
 const LINE_SPACING: f32 = 10.0;
 
 /// Something to put on the wire.
@@ -1271,7 +1271,7 @@ fn draw_sign(
     for (row, text) in sign.shown.iter().enumerate() {
         let y = first + row as f32 * LINE_SPACING;
         let width = ui.text_width(text, TEXT_SIZE, Weight::Regular);
-        let x = cx - (width / 2.0).floor();
+        let x = cx + 0.5 - (width / 2.0).floor();
         ui.text(x, y, text, TEXT_SIZE, Weight::Regular, rgb(0));
         if row == sign.row && caret {
             let at = sign.lines[row].cursor();
@@ -1291,7 +1291,7 @@ fn draw_sign(
 }
 
 pub fn sign_done_button((w, h): (f32, f32)) -> Rect {
-    Rect::new((w / 2.0).floor() - 100.0, h - 35.0, 200.0, BUTTON_H)
+    Rect::new((w / 2.0).floor() - 100.0, h - 36.0, 200.0, BUTTON_H)
 }
 
 /// Lays the dialog out for a window: wraps the text, places every widget in one centred column.
@@ -2083,5 +2083,32 @@ mod tests {
         for _ in 0..20 {
             click_first(&mut screens);
         }
+    }
+
+    /// The real 1.21.11 client's Update Sign for the same typing (oracle scenario `34_sign_typed`,
+    /// wire from `sign_typed.json`): Hello, World wide web, 32 i, then 24 W of which the font
+    /// width limit keeps 15.
+    const REAL_UPDATE_SIGN: &str = "0000000000000004010548656c6c6f0e576f726c642077696465207765622069696969696969696969696969696969696969696969696969696969696969690f575757575757575757575757575757";
+
+    /// The font width limit (15 W) needs the jar's font, which a unit test does not have; the
+    /// frame `sign_typed-sign` covers it. Here: the packet is the bytes the real client sent.
+    #[test]
+    fn update_sign_matches_the_real_clients_bytes() {
+        use mako_protocol::Packet;
+        let packet = UpdateSign {
+            pos: BlockPos { x: 0, y: 4, z: 0 },
+            front: true,
+            lines: [
+                "Hello".into(),
+                "World wide web".into(),
+                "i".repeat(32),
+                "W".repeat(15),
+            ],
+        };
+        let hex: String = packet.encode().unwrap()[1..]
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        assert_eq!(hex, REAL_UPDATE_SIGN);
     }
 }

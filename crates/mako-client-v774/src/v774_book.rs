@@ -37,6 +37,8 @@ pub const TITLE_CHARS: usize = 15;
 const SHEET_W: f32 = 192.0;
 const TOP: f32 = 2.0;
 const TEXT_X: f32 = 36.0;
+/// The edit screen's text starts one pixel further left than the read-only book's (measured).
+const EDIT_TEXT_X: f32 = 35.0;
 const TEXT_Y: f32 = 30.0;
 const WRAP: f32 = 114.0;
 const MAX_LINES: usize = 14;
@@ -143,12 +145,16 @@ impl BookScreen {
         )
     }
 
+    fn text_x(&self) -> f32 {
+        if self.editing { EDIT_TEXT_X } else { TEXT_X }
+    }
+
     fn buttons(&self, size: (f32, f32)) -> [Rect; 2] {
         let cx = (size.0 / 2.0).floor();
         if self.editing {
             [
-                Rect::new(cx - 100.0, 196.0, 98.0, BUTTON_H),
                 Rect::new(cx + 2.0, 196.0, 98.0, BUTTON_H),
+                Rect::new(cx - 100.0, 196.0, 98.0, BUTTON_H),
             ]
         } else {
             [
@@ -397,6 +403,12 @@ impl BookScreen {
                         chars.next();
                     }
                 }
+                // The wrap drops the space it breaks at; the caret can still stand after it.
+                if chars.peek() == Some(&' ') {
+                    chars.next();
+                    text.push(' ');
+                    edges.push(ui.text_width(&text, TEXT_SIZE, Weight::Regular));
+                }
                 let len = edges.len() - 1;
                 self.rows.push((at, edges));
                 at += len;
@@ -495,7 +507,7 @@ impl BookScreen {
         }
         self.hits.clear();
         for (row, line) in self.wrapped.iter().enumerate() {
-            let x = left + TEXT_X;
+            let x = left + self.text_x();
             let y = TOP + TEXT_Y + row as f32 * LINE;
             draw_spans(ui, (x, y), line, 1.0, false);
             let mut pen = x;
@@ -514,7 +526,7 @@ impl BookScreen {
             let row = self.caret_row();
             if let Some((start, edges)) = self.rows.get(row) {
                 let x = left
-                    + TEXT_X
+                    + self.text_x()
                     + edges
                         .get(self.caret.saturating_sub(*start))
                         .copied()
@@ -527,7 +539,7 @@ impl BookScreen {
                 }
             } else {
                 ui.text(
-                    left + TEXT_X,
+                    left + self.text_x(),
                     TOP + TEXT_Y,
                     "_",
                     TEXT_SIZE,
@@ -592,6 +604,7 @@ impl BookScreen {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use mako_protocol::Packet;
 
     const SIZE: (f32, f32) = (427.0, 240.0);
 
@@ -736,5 +749,43 @@ mod tests {
         let mut book = BookScreen::editable(vec![], 0, now());
         book.paste(&"x".repeat(5000));
         assert_eq!(book.pages[0].chars().count(), PAGE_CHARS);
+    }
+
+    /// The real 1.21.11 client's Edit Book for the same typing (oracle scenario
+    /// `35_book_quill`, wire from `book_quill_done.json`): the text, three Left, X, Up, Y.
+    const REAL_EDIT_BOOK: &str = "00014854686520717569636b2062726f776e20666f78206a756d7073206f76657220746865206c617a7920646f6720616e64206b65657073592072756e6e696e672066617220615877617900";
+
+    /// The Up key needs the font's widths, which a unit test does not have; the frame of
+    /// `book_quill-quill` (the Y lands after "keeps") covers it. Here: the packet is the bytes
+    /// the real client sent for the page the real run ended with.
+    #[test]
+    fn edit_book_matches_the_real_clients_bytes() {
+        let packet = EditBook {
+            slot: 0,
+            pages: vec![
+                "The quick brown fox jumps over the lazy dog and keepsY running far aXway".into(),
+            ],
+            title: None,
+        };
+        let hex: String = packet.encode().unwrap()[1..]
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        assert_eq!(hex, REAL_EDIT_BOOK);
+    }
+
+    #[test]
+    fn the_cursor_moves_within_a_page() {
+        let mut book = BookScreen::editable(vec!["abc".into()], 0, now());
+        draw(&mut book);
+        book.key(KeyCode::Home, None, false);
+        book.key(KeyCode::KeyZ, Some("Z"), false);
+        draw(&mut book);
+        book.key(KeyCode::End, None, false);
+        book.key(KeyCode::KeyE, Some("E"), false);
+        book.key(KeyCode::ArrowLeft, None, false);
+        book.key(KeyCode::Delete, None, false);
+        book.key(KeyCode::Backspace, None, false);
+        assert_eq!(book.pages[0], "Zab");
     }
 }
