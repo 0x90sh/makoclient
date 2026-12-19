@@ -37,7 +37,7 @@
    "keys": ""
   }
  ],
- "name": "check_wolf",
+ "name": "check_c_merge_uuid",
  "entities": [
   {
    "type": "mob",
@@ -60,7 +60,8 @@
   {
    "tick": 2,
    "commands": [
-    "data modify entity @e[type=minecraft:wolf,limit=1] Owner set from entity @p UUID"
+    "data modify entity @e[type=minecraft:wolf,limit=1] Owner set from entity @p UUID",
+    "data merge entity @e[type=minecraft:wolf,limit=1] {Health:30f}"
    ]
   }
  ],

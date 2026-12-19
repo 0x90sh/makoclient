@@ -1,0 +1,69 @@
+{
+ "wire": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "settle": 20,
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 8,
+   "keys": ""
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 8,
+   "keys": ""
+  }
+ ],
+ "name": "check_b_owner_exec",
+ "entities": [
+  {
+   "type": "mob",
+   "x": 0.5,
+   "y": 5.195,
+   "z": 2.2,
+   "name": "minecraft:wolf",
+   "floating": true,
+   "owned": true
+  }
+ ],
+ "hotbar": [
+  {
+   "slot": 0,
+   "item": "minecraft:beef",
+   "count": 1
+  }
+ ],
+ "events": [
+  {
+   "tick": 2,
+   "commands": [
+    "execute as @e[type=minecraft:wolf,limit=1] run data modify entity @s Owner set from entity @p UUID"
+   ]
+  }
+ ],
+ "all_packets": true,
+ "entity_state": true
+}

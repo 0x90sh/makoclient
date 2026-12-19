@@ -1,0 +1,69 @@
+{
+ "wire": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "settle": 20,
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 8,
+   "keys": ""
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 8,
+   "keys": ""
+  }
+ ],
+ "name": "check_a_health",
+ "entities": [
+  {
+   "type": "mob",
+   "x": 0.5,
+   "y": 5.195,
+   "z": 2.2,
+   "name": "minecraft:wolf",
+   "floating": true,
+   "owned": true
+  }
+ ],
+ "hotbar": [
+  {
+   "slot": 0,
+   "item": "minecraft:beef",
+   "count": 1
+  }
+ ],
+ "events": [
+  {
+   "tick": 2,
+   "commands": [
+    "data merge entity @e[type=minecraft:wolf,limit=1] {Health:30f}"
+   ]
+  }
+ ],
+ "all_packets": true,
+ "entity_state": true
+}
