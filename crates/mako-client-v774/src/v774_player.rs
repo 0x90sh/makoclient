@@ -31,7 +31,7 @@ use mako_protocol::v774::play::serverbound::{
 };
 use mako_protocol::v774::session::PlayEvent;
 use mako_protocol::v774::slot::{DataComponent, Slot};
-use mako_render::first_person::Bobbing;
+use mako_render::first_person::{Bobbing, HandUse};
 use mako_world_v774::{
     AttributeInstance, ItemRegistry, RegistryLookups, ReportNames, Team, Tool, World,
     placed_block_name, player_inventory_slot_to_menu_index, sizes,
@@ -1048,6 +1048,11 @@ impl LocalPlayer {
         self.hardcore = hardcore;
     }
 
+    /// The dimension type's `ultrawarm` flag (Join Game, Respawn): flowing lava pushes harder.
+    pub fn set_ultrawarm(&mut self, ultrawarm: bool) {
+        self.player.ultrawarm = ultrawarm;
+    }
+
     /// The loading terrain screen opens (Join Game, Respawn). The real 1.21.11 client sends only
     /// Client Tick End each tick until the screen closes (`1.21.11-dimension` traces `to_end`,
     /// `to_nether`, `death`): no input, no movement, no position reminder.
@@ -1221,6 +1226,17 @@ impl LocalPlayer {
             .height
     }
 
+    /// The feet this frame, between the last two ticks.
+    pub fn feet(&self) -> [f64; 3] {
+        let alpha = f64::from(self.tick_fraction());
+        let lerp = |from: f64, to: f64| from + (to - from) * alpha;
+        [
+            lerp(self.previous[0], self.player.position[0]),
+            lerp(self.previous[1], self.player.position[1]),
+            lerp(self.previous[2], self.player.position[2]),
+        ]
+    }
+
     pub fn eye(&self) -> DVec3 {
         let alpha = f64::from(self.tick_fraction());
         let lerp = |from: f64, to: f64| from + (to - from) * alpha;
@@ -1384,6 +1400,34 @@ impl LocalPlayer {
     pub fn hand_frame(&self) -> HandFrame<'_> {
         self.hand_motion
             .main_frame(self.tick_fraction(), self.player.yaw, self.player.pitch)
+    }
+
+    /// The off hand for this frame.
+    pub fn off_hand_frame(&self) -> HandFrame<'_> {
+        self.hand_motion.off_frame(self.tick_fraction())
+    }
+
+    /// The hand an item is in use in (`true`: the off hand) and what the use looks like in
+    /// first person: a meal or a drink shakes and tucks in, a raised shield sits still. Other
+    /// uses (a bow, a spyglass) have no pose of their own yet.
+    pub fn hand_use(&self) -> Option<(bool, HandUse)> {
+        if !self.item_user.is_using() {
+            return None;
+        }
+        let held = self.active_use();
+        let kind = match held.action {
+            UseAction::Consume { .. } if held.consume_ticks > 0 => {
+                let total = held.consume_ticks as f32;
+                let used = self.item_user.use_ticks() as f32 + self.tick_fraction();
+                HandUse::Eat {
+                    remaining: total - used + 1.0,
+                    total,
+                }
+            }
+            UseAction::Hold if held.block_delay.is_some() => HandUse::Block,
+            _ => return None,
+        };
+        Some((self.using_offhand, kind))
     }
 
     /// Whether the fire overlay covers the view: the server says the player burns and the
@@ -2170,6 +2214,17 @@ impl LocalPlayer {
             }) {
                 self.hand_motion.used(offhand);
             }
+            // The real client swings in the same tick right after Use Item when a throw
+            // succeeds (`1.21.11-projectiles` traces: `use`, `swing` for a snowball, egg, ender
+            // pearl, splash and lingering potion and bottle o' enchanting; a bow or trident
+            // sends no swing).
+            if world.dig_world().is_some_and(|view| {
+                self.dig_data
+                    .item_name(stack.item_id, &view.world.registries)
+                    .is_some_and(v774_item_use::swings_when_thrown)
+            }) {
+                out.push(Outgoing::Interact(self.interactor.swing_in(hand)));
+            }
             if held.action == UseAction::Rocket && self.player.fall_flying {
                 self.hand_motion.used(offhand);
                 out.push(Outgoing::Interact(self.interactor.swing_in(hand)));
@@ -2514,7 +2569,7 @@ impl LocalPlayer {
             }
             RideKind::Mount(ride) => {
                 ride.mount.tick(moving, self.player.yaw, self.player.pitch);
-                let power = ride.charge.tick(input.jump);
+                let power = ride.charge.tick(input.jump, ride.mount.can_jump());
                 let seat = ride.rider_position();
                 let tick = self.player.ride(input, seat, false, moving);
                 // A charged jump is let go: the percentage goes to the server before the

@@ -1,0 +1,48 @@
+{
+ "name": "drink",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 20.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    16
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "hotbar": [
+  {
+   "slot": 0,
+   "item": "minecraft:potion"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "base"
+  },
+  {
+   "ticks": 8,
+   "keys": "U",
+   "screenshot": "drink8"
+  },
+  {
+   "ticks": 10,
+   "keys": "U",
+   "screenshot": "drink18"
+  }
+ ]
+}

@@ -152,6 +152,9 @@ pub struct MotionRules {
     pub seat: Option<Seat>,
     /// Which seat height this entity uses as a rider (`rider_class`).
     pub rider: u8,
+    /// The entity's own position and angles are exact each tick, not steps toward network
+    /// updates: the local player, whose model is drawn where the camera is.
+    pub exact: bool,
 }
 
 impl MotionRules {
@@ -160,6 +163,7 @@ impl MotionRules {
         ticks_swing: true,
         seat: None,
         rider: 0,
+        exact: false,
     };
 }
 
@@ -273,6 +277,7 @@ pub fn motion_rules(name: &str) -> MotionRules {
         ticks_swing: !STILL_SWING_TYPES.contains(&name),
         seat: vehicle_seat(name),
         rider: rider_class(name),
+        exact: false,
     }
 }
 
@@ -344,6 +349,7 @@ pub struct Motion {
     prev_swim: f32,
     seat: Option<Seat>,
     rider: u8,
+    exact: bool,
     /// Seated in a vehicle this tick (and the tick before).
     riding: bool,
     was_riding: bool,
@@ -391,6 +397,7 @@ impl Motion {
             prev_swim: 0.0,
             seat: None,
             rider: 0,
+            exact: false,
             riding: false,
             was_riding: false,
             seat_offset: false,
@@ -402,6 +409,7 @@ impl Motion {
         self.ticks_swing = rules.ticks_swing;
         self.seat = rules.seat;
         self.rider = rules.rider;
+        self.exact = rules.exact;
     }
 
     /// Whether this tick it sits in a seat with a sideways or forward offset (which the real client
@@ -486,6 +494,14 @@ impl Motion {
             (self.swim - SWIM_LEAN_STEP).max(0.0)
         };
 
+        if self.exact {
+            self.pos = entity.position;
+            self.yaw = entity.yaw;
+            self.pitch = entity.pitch;
+            self.head_yaw = entity.head_yaw;
+            self.steps = 0;
+            self.head_steps = 0;
+        }
         if self.steps > 0 {
             let delta = 1.0 / f64::from(self.steps);
             for (p, t) in self.pos.iter_mut().zip(self.target) {

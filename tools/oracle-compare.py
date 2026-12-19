@@ -22,6 +22,7 @@ oracle-compare/side/.
 """
 import argparse
 import json
+import math
 import os
 import shlex
 import subprocess
@@ -118,6 +119,13 @@ REGIONS = {
     "world view": (0, 60, 854, 310),
     "sky band": (0, 0, 530, 130),
     "hand": (600, 330, 254, 150),
+    # 1.21.11 first-person hands: the right hand's corner, the left hand's corner and the middle
+    # (an eaten or drunk item rises there).
+    "right hand": (500, 250, 354, 230),
+    "left hand": (0, 250, 354, 230),
+    "centre hand": (250, 150, 354, 330),
+    # Third person (scenarios/1.21.11-shots-view, f5-*): the player model stands in the middle.
+    "player model": (277, 40, 300, 400),
     # Sign scenes (`g*`): three wall signs side by side; the middle one is under the crosshair, so its outline
     # and crosshair differ.
     "signs": (80, 190, 694, 122),
@@ -202,6 +210,88 @@ for _m in "abcdefg":
         "dragon heads": (100, 230, 650, 150), "dragon wall head": (500, 120, 300, 110),
         "left banner": (0, 60, 330, 200), "right banner": (560, 60, 294, 200), "stone wall baseline": (0, 20, 100, 30)}
 
+# Drowned, stray, enderman, spider and cave spider facing the camera (scenarios/1.21.11-shots-mobs: day, and
+# under a stone roof where the mobs are dark and only glowing eyes stay bright). Eye boxes are the heads of the
+# spider, cave spider and enderman.
+for _n in ("mobs_more", "mobs_dark"):
+    ENTITY_BOXES[f"{_n}-a"] = {
+        "drowned": (100, 160, 90, 130), "stray": (240, 160, 90, 130), "enderman": (370, 95, 110, 190),
+        "spider": (545, 225, 110, 60), "cave spider": (700, 250, 80, 40),
+        "enderman head": (385, 95, 80, 50), "spider head": (575, 230, 50, 35), "stone baseline": (0, 300, 100, 60)}
+
+# Passive and neutral mobs (scenarios/1.21.11-shots-passive): groups of mobs in a row facing the camera (front),
+# turned sideways (side) or seen from above (top). Each mob gets a box from the projected size of its hitbox
+# (plus a margin), and "stone baseline" is empty ground of the same frame.
+_PASSIVE_VIEWS = {"front": (4.0, 10.0, 0.0), "side": (4.0, 10.0, 0.0), "top": (10.0, 45.0, -2.0)}
+
+
+def _passive_boxes(group, view):
+    z, spacing, mobs, base_y = PASSIVE_GROUPS[group]
+    cam_y, pitch, z_shift = _PASSIVE_VIEWS[view]
+    if group in PASSIVE_WATER and view != "top":
+        pitch = 0.0
+    sin_p, cos_p = math.sin(math.radians(pitch)), math.cos(math.radians(pitch))
+    focal = 240 / math.tan(math.radians(35))
+    eye = cam_y + 1.62
+    boxes = {}
+    for i, (label, width, height) in enumerate(mobs):
+        x = (i - (len(mobs) - 1) / 2) * spacing
+        pts = []
+        for dx in (-width / 2, width / 2):
+            for y in (base_y, base_y + height):
+                for dz in (-width / 2, width / 2):
+                    rel_z = z + z_shift + dz - 0.5
+                    rel_y = y - eye
+                    depth = rel_z * cos_p - rel_y * sin_p
+                    up = rel_y * cos_p + rel_z * sin_p
+                    pts.append((427 + focal * (x + dx) / depth, 240 - focal * up / depth))
+        x0 = max(0, int(min(p[0] for p in pts)) - 6)
+        x1 = min(854, int(max(p[0] for p in pts)) + 6)
+        y0 = max(0, int(min(p[1] for p in pts)) - 6)
+        y1 = min(480, int(max(p[1] for p in pts)) + 6)
+        if x1 > x0 and y1 > y0:
+            boxes[label] = (x0, y0, x1 - x0, y1 - y0)
+    boxes["stone baseline"] = (0, 400, 100, 40)
+    return boxes
+
+
+# group: (mob distance, spacing, [(label, width, height)], feet y). Sizes are hitbox sizes in blocks.
+PASSIVE_GROUPS = {
+    "horses": (7.0, 2.6, [("horse", 1.4, 1.6), ("donkey", 1.4, 1.5), ("mule", 1.4, 1.6), ("skeleton horse", 1.4, 1.6), ("zombie horse", 1.4, 1.6)], 4.0),
+    "horsev": (7.0, 2.6, [("horse a", 1.4, 1.6), ("horse b", 1.4, 1.6), ("horse c", 1.4, 1.6), ("horse d", 1.4, 1.6), ("baby horse", 0.8, 0.9)], 4.0),
+    "llamas": (7.0, 2.6, [("llama creamy", 0.9, 1.9), ("llama white", 0.9, 1.9), ("llama brown", 0.9, 1.9), ("llama gray", 0.9, 1.9), ("trader llama", 0.9, 1.9)], 4.0),
+    "cats": (4.5, 1.3, [(f"cat {n}", 0.6, 0.7) for n in "123456"], 4.0),
+    "cats2": (4.5, 1.3, [(f"cat {n}", 0.6, 0.7) for n in "12345"] + [("ocelot", 0.6, 0.7)], 4.0),
+    "canids": (4.5, 1.4, [("fox red", 0.6, 0.7), ("fox snow", 0.6, 0.7), ("wolf", 0.6, 0.85), ("wolf tame", 0.6, 0.85), ("rabbit brown", 0.4, 0.5), ("rabbit white", 0.4, 0.5)], 4.0),
+    "small": (4.0, 1.2, [("bee", 0.7, 0.6), ("parrot red", 0.5, 0.9), ("parrot grey", 0.5, 0.9), ("bat", 0.5, 0.9), ("allay", 0.35, 0.6), ("tadpole", 0.4, 0.3)], 4.0),
+    "amph": (4.5, 1.5, [("turtle", 1.2, 0.4), ("frog a", 0.5, 0.5), ("frog b", 0.5, 0.5), ("axolotl a", 0.75, 0.42), ("axolotl b", 0.75, 0.42), ("goat", 0.9, 1.3)], 4.0),
+    "big": (7.5, 3.0, [("panda", 1.3, 1.25), ("polar bear", 1.4, 1.4), ("camel", 1.7, 2.4), ("sniffer", 1.9, 1.75)], 4.0),
+    "big2": (7.5, 2.6, [("armadillo", 0.7, 0.65), ("strider", 0.9, 1.7), ("mooshroom red", 0.9, 1.4), ("mooshroom brown", 0.9, 1.4), ("snow golem", 0.7, 1.9)], 4.0),
+    "folk": (6.0, 2.0, [("wandering trader", 0.6, 1.95), ("copper golem", 0.5, 0.5), ("iron golem", 1.4, 2.7), ("baby villager", 0.6, 1.0), ("baby armadillo", 0.4, 0.4)], 4.0),
+    "fish": (5.0, 1.3, [("cod", 0.5, 0.3), ("salmon", 0.7, 0.4), ("puffer small", 0.35, 0.35), ("puffer mid", 0.5, 0.5), ("puffer big", 0.7, 0.7), ("tropical a", 0.5, 0.4), ("tropical b", 0.5, 0.4)], 5.0),
+    "sea": (7.5, 2.6, [("squid", 0.8, 0.8), ("glow squid", 0.8, 0.8), ("dolphin", 0.9, 0.6), ("turtle", 1.2, 0.4), ("axolotl", 0.75, 0.42)], 5.0),
+}
+PASSIVE_WATER = {"fish", "sea"}
+for _g in PASSIVE_GROUPS:
+    for _v in ("front", "side", "top"):
+        ENTITY_BOXES[f"passive_{_g}_{_v}-a"] = _passive_boxes(_g, _v)
+
+# Hostile mob close-ups (scenarios/1.21.11-shots-mobs-hostile): one mob in the middle of the frame, front, side and
+# back. The mob box is the middle of the frame above the hand; the baselines are empty stone and empty sky.
+_HOSTILE = ROOT / "crates/mako-difftest/scenarios/1.21.11-shots-mobs-hostile"
+_WIDE = {"ghast": (127, 0, 600, 330), "elder_guardian": (127, 20, 600, 380), "ravager": (127, 20, 600, 400),
+         "phantom": (127, 120, 600, 220), "wither": (127, 60, 600, 360), "warden": (177, 20, 500, 400)}
+for _file in sorted(_HOSTILE.glob("*.json")) if _HOSTILE.exists() else []:
+    _sc = json.loads(_file.read_text())
+    for _step in _sc["steps"]:
+        _shot = _step.get("screenshot")
+        if not _shot:
+            continue
+        _mob = _shot.rsplit("_", 1)[0].removesuffix("_s0") if _shot.rsplit("_", 1)[-1] in ("front", "side", "back") else _shot
+        ENTITY_BOXES[f"{_sc['name']}-{_shot}"] = {
+            "mob": _WIDE.get(_mob, (227, 60, 400, 340)),
+            "stone baseline": (0, 380, 120, 80), "sky baseline": (0, 0, 120, 100)}
+
 # Which regions each frame is about; the others are printed too but marked as context.
 FOCUS = {
     "hud_basics": ["hotbar", "hearts+armour", "food+air", "effects"],
@@ -242,6 +332,11 @@ for _m in ("hearts", "score", "spectator"):
     FOCUS[f"tab_list-{_m}"] = ["tab rows"]
 for _m in ("a", "b", "c", "d"):
     FOCUS[f"mobs-{_m}"] = ["mobs"]
+for _n in ("mobs_more", "mobs_dark"):
+    FOCUS[f"{_n}-a"] = ["mobs"]
+for _g in PASSIVE_GROUPS:
+    for _v in ("front", "side", "top"):
+        FOCUS[f"passive_{_g}_{_v}-a"] = [k for k in ENTITY_BOXES[f"passive_{_g}_{_v}-a"]]
 FOCUS.update({
     "pack_scene-scene": ["whole frame", "hotbar"],
     "screen_inventory-inventory": ["inventory panel"],
@@ -318,6 +413,27 @@ for _s in ("chat_scale", "chat_look", "chat_size", "chat_default"):
         FOCUS[f"{_s}-{_m}"] = ["chat rows"]
 for _m in ("a", "b"):
     FOCUS[f"players-{_m}"] = ["mobs"]
+# 1.21.11 off hand, use poses and the F5 views (scenarios/1.21.11-shots-view).
+for _f in ("base", "apple", "torch", "shield"):
+    FOCUS[f"offhand-{_f}"] = ["left hand", "right hand"]
+for _f in ("base", "eat8", "eat18", "eat26"):
+    FOCUS[f"eat-{_f}"] = ["centre hand", "right hand"]
+for _f in ("base", "drink8", "drink18"):
+    FOCUS[f"drink-{_f}"] = ["centre hand", "right hand"]
+for _f in ("base", "lowered", "raised"):
+    FOCUS[f"shield_main-{_f}"] = ["right hand", "centre hand"]
+for _f in ("base", "raised"):
+    FOCUS[f"shield_off-{_f}"] = ["left hand", "centre hand"]
+for _f in ("base", "draw10", "draw22"):
+    FOCUS[f"bow-{_f}"] = ["right hand", "left hand", "centre hand"]
+for _f in ("first", "back", "front", "first2", "sneak_back", "sneak_front"):
+    FOCUS[f"f5-{_f}"] = ["player model", "whole frame"]
+for _f in ("walk_start", "run", "swing", "stopped"):
+    FOCUS[f"f5_swing-{_f}"] = ["player model", "whole frame"]
+for _f in ("calm", "burn_back", "burn_front", "burn_first"):
+    FOCUS[f"f5_fire-{_f}"] = ["player model", "whole frame"]
+for _f in ("before", "hurt2", "hurt5", "after"):
+    FOCUS[f"f5_hurt-{_f}"] = ["player model", "whole frame"]
 FOCUS["players_swim-full"] = ["world view"]
 FOCUS["players_swim-ramp"] = ["world view"]
 for _n in ("n1", "n5", "n10", "n18"):

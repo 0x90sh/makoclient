@@ -1345,10 +1345,30 @@ impl Renderer {
         self.sky_state = state;
         self.world.set_end_light(state.dimension == Dimension::End);
         self.world.set_night_vision(state.night_vision);
-        self.world.set_sun_brightness(weathered_sun_brightness(
+        Self::apply_sun(
+            &mut self.world,
             celestial_angle(state.time),
             self.weather,
-        ));
+            state.modern_water_fog,
+        );
+    }
+
+    /// The sun brightness of the lightmap. 1.8.9 folds the weather into it; the 1.21.11 lightmap
+    /// scales the sky light level per channel with the weather (`rain_light`).
+    fn apply_sun(world: &mut WorldRenderer, angle: f32, weather: WeatherView, modern: bool) {
+        if !modern {
+            world.set_sun_brightness(weathered_sun_brightness(angle, weather));
+            world.set_sky_scale(0.0, 0.0);
+            return;
+        }
+        let time_only = WeatherView {
+            rain: 0.0,
+            thunder: 0.0,
+            ..weather
+        };
+        world.set_sun_brightness(weathered_sun_brightness(angle, time_only));
+        let (blue, red_green) = crate::daylight::rain_light(weather.rain, weather.thunder);
+        world.set_sky_scale(red_green, blue);
     }
 
     pub fn set_weather(&mut self, weather: WeatherView) {
@@ -1948,7 +1968,12 @@ impl Renderer {
             self.weather,
         );
         let sun = weathered_sun_brightness(environment.angle, environment.weather);
-        self.world.set_sun_brightness(sun);
+        Self::apply_sun(
+            &mut self.world,
+            environment.angle,
+            environment.weather,
+            self.sky_state.modern_water_fog,
+        );
         // The fog eye is relative to the render origin, like every world
         // position the shaders compare it with.
         let fog_eye = camera.eye_offset();

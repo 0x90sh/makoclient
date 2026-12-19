@@ -63,6 +63,7 @@ const EQUIPMENT_SADDLE: u8 = 7;
 /// The menu slots of the player inventory: armour head to feet, then the hotbar.
 const MENU_ARMOUR: [i16; 4] = [8, 7, 6, 5];
 const MENU_HOTBAR: i16 = 36;
+const OFFHAND_MENU: i16 = 45;
 const COLOUR_RESET: i32 = 21;
 /// Noon, the time the oracle's world is fixed at.
 const NOON: i64 = 6000;
@@ -141,14 +142,26 @@ pub struct Frame {
     pub jump_scale: Option<f32>,
     /// The attack key is held (the oracle's `L` in a step's `keys`).
     pub attack: bool,
+    /// The use key is held (`U`).
+    pub use_key: bool,
+    pub sneak: bool,
+    pub forward: bool,
+    /// F5 presses at the start of this step.
+    pub f5: u32,
 }
 
 struct Step {
     ticks: u32,
     attack: bool,
+    use_key: bool,
+    sneak: bool,
+    forward: bool,
+    f5: u32,
     tab: bool,
     chat: bool,
     shot: Option<String>,
+    /// The step turns the player to this yaw and pitch (either may stay as it was).
+    look: Option<(Option<f32>, Option<f32>)>,
 }
 
 /// A screen the oracle opens: the player inventory, or a server side window.
@@ -180,6 +193,8 @@ struct Timed {
     commands: Vec<String>,
     /// Blocks the server sets at this tick (`server_block` events).
     blocks: Vec<([i32; 3], String)>,
+    /// Block events the server sends at this tick (`server_block_event`: position, event, parameter).
+    block_events: Vec<([i32; 3], String, u8, u8)>,
     /// Server screens the oracle's real server opens: `harness_dialog`, `harness_sign`,
     /// `harness_advancement` and `harness_open_book` events.
     screens: Vec<ScreenEvent>,
@@ -234,17 +249,22 @@ pub struct Shots {
     begin_pending: bool,
     /// Entities our `summon` commands made, so `kill` can remove them.
     spawned: Vec<i32>,
+    /// The server's weather: what `weather` asked for and where the levels are on their way.
+    weather: WeatherRamp,
+    /// The time of day `time set` chose: sent again every frame, because our integrated server
+    /// keeps its own clock and sends it once a second.
+    time_pin: Option<i64>,
     next_entity_id: i32,
     setup: Vec<(String, u32, i32)>,
     armour: Vec<(usize, String)>,
     hotbar: Vec<(usize, String, i32)>,
+    /// The scenario's off hand item.
+    offhand: Option<String>,
     inventory: Vec<(usize, String, i32)>,
     /// `maps`: the maps the oracle created (id, scale), each with the palette picture.
     maps: Vec<(i32, i8)>,
     /// Hotbar slots that hold a filled map, with the map id (`map_id` of a hotbar entry).
     hotbar_maps: Vec<(usize, i32)>,
-    /// `offhand`: the item in the off hand.
-    offhand: Option<String>,
     creative: bool,
     /// `harness_hardcore`: the oracle ran this scenario in a hardcore world.
     hardcore: bool,
@@ -452,9 +472,19 @@ impl Shots {
             steps.push(Step {
                 ticks: step["ticks"].as_u64().context("a step needs ticks")? as u32,
                 attack: step["keys"].as_str().is_some_and(|k| k.contains('L')),
+                use_key: step["keys"].as_str().is_some_and(|k| k.contains('U')),
+                sneak: step["keys"].as_str().is_some_and(|k| k.contains('N')),
+                forward: step["keys"].as_str().is_some_and(|k| k.contains('W')),
+                f5: step["f5"].as_u64().unwrap_or(0) as u32,
                 tab: step["tab"].as_bool().unwrap_or(false),
                 chat: step["chat"].as_bool().unwrap_or(false),
                 shot: step["screenshot"].as_str().map(str::to_string),
+                look: (step["yaw"].is_number() || step["pitch"].is_number()).then(|| {
+                    (
+                        step["yaw"].as_f64().map(|v| v as f32),
+                        step["pitch"].as_f64().map(|v| v as f32),
+                    )
+                }),
             });
         }
         let mut events = Vec::new();
@@ -488,6 +518,19 @@ impl Shots {
                     Some(vec![(
                         [at(0)?, at(1)?, at(2)?],
                         b["state"].as_str().unwrap_or("minecraft:air").to_string(),
+                    )])
+                })
+                .unwrap_or_default();
+            let block_events: Vec<([i32; 3], String, u8, u8)> = event["server_block_event"]
+                .as_object()
+                .and_then(|b| {
+                    let pos = b["pos"].as_array()?;
+                    let at = |i: usize| pos.get(i).and_then(Value::as_i64).map(|v| v as i32);
+                    Some(vec![(
+                        [at(0)?, at(1)?, at(2)?],
+                        b["block"].as_str()?.to_string(),
+                        b["type"].as_u64().unwrap_or(1) as u8,
+                        b["param"].as_u64().unwrap_or(1) as u8,
                     )])
                 })
                 .unwrap_or_default();
@@ -621,6 +664,7 @@ impl Shots {
             }
             if !commands.is_empty()
                 || !blocks.is_empty()
+                || !block_events.is_empty()
                 || !screens.is_empty()
                 || screen.is_some()
                 || menu.is_some()
@@ -637,6 +681,7 @@ impl Shots {
                     key,
                     commands,
                     blocks,
+                    block_events,
                     screens,
                 });
             }
@@ -713,6 +758,7 @@ impl Shots {
             setup,
             armour,
             hotbar: items("hotbar"),
+            offhand: json["offhand"]["item"].as_str().map(str::to_string),
             inventory: items("inventory"),
             maps: json["maps"]
                 .as_array()
@@ -736,7 +782,6 @@ impl Shots {
                     ))
                 })
                 .collect(),
-            offhand: json["offhand"]["item"].as_str().map(str::to_string),
             creative: json["creative"].as_bool().unwrap_or(false),
             hardcore: json["harness_hardcore"].as_bool().unwrap_or(false),
             recipes: json["harness_recipes"].as_bool().unwrap_or(false),
@@ -750,6 +795,10 @@ impl Shots {
                     if let Some(number) = value.as_f64() {
                         text.push_str(&format!("{key}:{number}\n"));
                     }
+                }
+                // The real client's default brightness is 0.5; ours starts at 0 (Moody) like 1.8.9.
+                if let Some(gamma) = json["harness_gamma"].as_f64() {
+                    text.push_str(&format!("gamma:{gamma}\n"));
                 }
                 if let Some(code) = json["language"].as_str() {
                     text.push_str(&format!("lang:{code}\n"));
@@ -789,6 +838,8 @@ impl Shots {
             team_visibility: HashMap::new(),
             team_text: HashMap::new(),
             summoned: Vec::new(),
+            weather: WeatherRamp::default(),
+            time_pin: None,
             mount: json["mount"]["name"].as_str().map(|name| {
                 let at = |key: &str| json["mount"][key].as_f64().unwrap_or(0.0);
                 (
@@ -874,6 +925,16 @@ impl Shots {
         names.into_iter().map(|(_, n)| n.clone()).collect()
     }
 
+    fn pinned_time(&self) -> Option<PlayEvent> {
+        self.time_pin.map(|time_of_day| {
+            PlayEvent::Time(play_cb::UpdateTime {
+                world_age: 0,
+                time_of_day,
+                tick_day_time: false,
+            })
+        })
+    }
+
     /// One frame: the events whose tick came, whether Tab is held, and a screenshot request.
     pub fn frame(&mut self, now: Instant, ctx: &FrameContext) -> Frame {
         let (entity_id, items) = (ctx.entity_id, ctx.items);
@@ -894,6 +955,7 @@ impl Shots {
             return frame;
         }
         if now < joined + SETTLE || self.waiting_for_shot {
+            frame.events.extend(self.pinned_time());
             frame.tab = self.step < self.steps.len() && self.steps[self.step].tab;
             frame.chat = self.step < self.steps.len() && self.steps[self.step].chat;
             return frame;
@@ -913,6 +975,11 @@ impl Shots {
                 frame
                     .events
                     .extend(Self::block_event(ctx.blocks, at, &state));
+            }
+            for (at, block, kind, param) in self.events[self.next_event].block_events.clone() {
+                frame
+                    .events
+                    .extend(Self::block_action(ctx.blocks, at, &block, kind, param));
             }
             self.next_event += 1;
             let screen = self.events[self.next_event - 1].screen.take();
@@ -953,10 +1020,13 @@ impl Shots {
                 }
             }
         }
+        frame.events.extend(self.weather.advance(tick));
+        frame.events.extend(self.pinned_time());
         // The oracle's numbers for a step go in after the commands, so a command that replays
         // an effect cannot undo them, and never in the frame that takes the previous step's shot.
         if self.begin_pending {
             self.begin_pending = false;
+            frame.f5 = self.steps.get(self.step).map_or(0, |step| step.f5);
             self.begin_step(entity_id, &mut frame.events);
         }
         frame.jump_scale = self.jump_scale;
@@ -967,6 +1037,9 @@ impl Shots {
         frame.tab = step.tab;
         frame.chat = step.chat;
         frame.attack = step.attack;
+        frame.use_key = step.use_key;
+        frame.sneak = step.sneak;
+        frame.forward = step.forward;
         if tick + 1 >= self.step_end {
             if let Some(shot) = step.shot.clone() {
                 frame.shot = Some(shot);
@@ -977,6 +1050,66 @@ impl Shots {
             self.begin_pending = true;
         }
         frame
+    }
+}
+
+/// The levels a vanilla server ramps by 0.01 a tick towards what `weather` set, and the Game
+/// Event packets it sends when they move (begin and end raining when the state flips).
+#[derive(Debug, Default)]
+struct WeatherRamp {
+    raining: bool,
+    thundering: bool,
+    rain: f32,
+    thunder: f32,
+    /// The last scenario tick the levels moved on.
+    tick: Option<u32>,
+}
+
+impl WeatherRamp {
+    const STEP: f32 = 0.01;
+
+    fn set(&mut self, kind: &str) -> Vec<PlayEvent> {
+        let was = self.raining;
+        self.raining = kind != "clear";
+        self.thundering = kind == "thunder";
+        let mut out = Vec::new();
+        if was != self.raining {
+            out.push(Self::event(if self.raining { 1 } else { 2 }, 0.0));
+            out.push(Self::event(7, self.rain));
+            out.push(Self::event(8, self.thunder));
+        }
+        out
+    }
+
+    fn event(reason: u8, value: f32) -> PlayEvent {
+        PlayEvent::GameEvent(play_cb::GameEvent { reason, value })
+    }
+
+    /// Moves the levels once for every scenario tick that passed since the last call.
+    fn advance(&mut self, tick: u32) -> Vec<PlayEvent> {
+        let mut out = Vec::new();
+        let from = self.tick.replace(tick).unwrap_or(tick);
+        for _ in from..tick {
+            let rain = Self::towards(self.rain, self.raining);
+            let thunder = Self::towards(self.thunder, self.thundering);
+            if rain != self.rain {
+                self.rain = rain;
+                out.push(Self::event(7, rain));
+            }
+            if thunder != self.thunder {
+                self.thunder = thunder;
+                out.push(Self::event(8, thunder));
+            }
+        }
+        out
+    }
+
+    fn towards(level: f32, up: bool) -> f32 {
+        if up {
+            (level + Self::STEP).min(1.0)
+        } else {
+            (level - Self::STEP).max(0.0)
+        }
     }
 }
 
@@ -1211,6 +1344,15 @@ impl Shots {
         }
     }
 
+    fn slot_event(slot: i16, item: Slot) -> PlayEvent {
+        PlayEvent::ContainerSetSlot(Box::new(slot_cb::ContainerSetSlot {
+            container_id: 0,
+            state_id: 0,
+            slot,
+            item,
+        }))
+    }
+
     fn item_slot(items: &ItemRegistry, name: &str, count: i32) -> Option<Slot> {
         let id = items.index(name)?;
         Some(Slot {
@@ -1274,18 +1416,6 @@ impl Shots {
         for (id, scale) in &self.maps {
             out.push(PlayEvent::MapItemData(Box::new(palette_map(*id, *scale))));
         }
-        if let Some(item) = &self.offhand
-            && let Some(stack) = Self::item_slot(items, item, 1)
-        {
-            out.push(PlayEvent::ContainerSetSlot(Box::new(
-                slot_cb::ContainerSetSlot {
-                    container_id: 0,
-                    state_id: 0,
-                    slot: 45,
-                    item: stack,
-                },
-            )));
-        }
         for (slot, item, count) in &self.hotbar {
             if let Some(mut stack) = Self::item_slot(items, item, *count) {
                 if let Some((_, id)) = self.hotbar_maps.iter().find(|(s, _)| s == slot) {
@@ -1314,6 +1444,13 @@ impl Shots {
                     },
                 )));
             }
+        }
+        if let Some(stack) = self
+            .offhand
+            .as_deref()
+            .and_then(|item| Self::item_slot(items, item, 1))
+        {
+            out.push(Self::slot_event(OFFHAND_MENU, stack));
         }
         out.push(PlayEvent::HeldSlot(self.selected));
         if let Some(&id) = self.names.attributes.get("minecraft:armor") {
@@ -1403,6 +1540,19 @@ impl Shots {
 
     /// The oracle's own numbers for the frame of this step, when its state file is at hand.
     fn begin_step(&mut self, entity_id: i32, out: &mut Vec<PlayEvent>) {
+        if let Some((yaw, pitch)) = self.steps.get(self.step).and_then(|s| s.look) {
+            self.start.yaw = yaw.unwrap_or(self.start.yaw);
+            self.start.pitch = pitch.unwrap_or(self.start.pitch);
+            let [x, y, z] = self.start.position;
+            out.push(PlayEvent::Position(play_cb::SyncPosition {
+                teleport_id: TELEPORT_ID + 1 + self.step as i32,
+                position: [x, y + f64::from(Y_SHIFT), z],
+                motion: [0.0; 3],
+                yaw: self.start.yaw,
+                pitch: self.start.pitch,
+                relative: 0,
+            }));
+        }
         let Some(shot) = self.steps.get(self.step).and_then(|s| s.shot.clone()) else {
             return;
         };
@@ -1924,6 +2074,18 @@ impl Shots {
                 }));
             }
             ("fillbiome", _) => out.extend(self.fill_biome(&words)?),
+            // `time set <ticks|day|noon|night|midnight>`: the clock a vanilla server sends.
+            ("time", "set") => {
+                let time_of_day = match word(2) {
+                    "day" => 1000,
+                    "noon" => 6000,
+                    "night" => 13000,
+                    "midnight" => 18000,
+                    number => number.parse().context("time set needs a number")?,
+                };
+                self.time_pin = Some(time_of_day);
+            }
+            ("weather", kind) => out.extend(self.weather.set(kind)),
             ("tellraw", _) => {
                 let json: Value = serde_json::from_str(rest(line, 2)).context("tellraw JSON")?;
                 out.push(PlayEvent::Chat {
@@ -2068,6 +2230,25 @@ impl Shots {
                     }],
                 }));
             }
+            // `item replace entity @p weapon.offhand with <item>`: the server sends the slot.
+            ("item", "replace") => {
+                let slot = match word(4) {
+                    "weapon.offhand" => OFFHAND_MENU,
+                    "weapon.mainhand" => MENU_HOTBAR + self.selected as i16,
+                    "armor.head" => MENU_ARMOUR[3],
+                    "armor.chest" => MENU_ARMOUR[2],
+                    "armor.legs" => MENU_ARMOUR[1],
+                    "armor.feet" => MENU_ARMOUR[0],
+                    other => bail!("item replace slot {other} is not replayed"),
+                };
+                let item = word(6);
+                let stack = if item == "minecraft:air" {
+                    Slot::empty()
+                } else {
+                    Self::item_slot(items, item, 1).context("unknown item")?
+                };
+                out.push(Self::slot_event(slot, stack));
+            }
             ("setblock", _) => {
                 let mut parts = line.splitn(5, ' ');
                 let _ = parts.next();
@@ -2088,6 +2269,16 @@ impl Shots {
                     y: at[1] + Y_SHIFT,
                     z: at[2],
                 };
+                // Fire at the player's feet sets the player alight: the server sends the burning flag.
+                if state.contains("fire") && at == [0, 4, 0] {
+                    out.push(PlayEvent::SetEntityData(meta_cb::SetEntityData {
+                        entity_id,
+                        entries: vec![EntityDataEntry {
+                            index: 0,
+                            value: EntityDataValue::Byte(1),
+                        }],
+                    }));
+                }
                 if let Some(id) = Self::state_id(blocks, state) {
                     out.push(PlayEvent::BlockUpdate(play_cb::BlockUpdate {
                         location,
@@ -2417,6 +2608,19 @@ impl Shots {
                         value: EntityDataValue::Boolean(true),
                     });
                 }
+                // A trident with enchantments in its item is synced with the glint (12) set.
+                if raw_type == "minecraft:trident" && line.contains("inGround:1b") {
+                    meta.push(EntityDataEntry {
+                        index: 10,
+                        value: EntityDataValue::Boolean(true),
+                    });
+                }
+                if raw_type == "minecraft:trident" && line.contains("minecraft:enchantments") {
+                    meta.push(EntityDataEntry {
+                        index: 12,
+                        value: EntityDataValue::Boolean(true),
+                    });
+                }
                 if line.contains("CustomNameVisible:1b") {
                     meta.push(EntityDataEntry {
                         index: 3,
@@ -2549,6 +2753,7 @@ impl Shots {
                         },
                     });
                 }
+                meta.extend(passive_meta(raw_type, line));
                 if !meta.is_empty() {
                     out.push(PlayEvent::SetEntityData(meta_cb::SetEntityData {
                         entity_id,
@@ -3135,6 +3340,27 @@ impl Shots {
         Some(blocks.state_by_name(&full).unwrap_or(default))
     }
 
+    /// A Block Event packet for `block` at `at` (shifted like the blocks are).
+    fn block_action(
+        blocks: &BlockRegistry,
+        at: [i32; 3],
+        block: &str,
+        kind: u8,
+        param: u8,
+    ) -> Option<PlayEvent> {
+        let state = blocks.default_state(block)?;
+        Some(PlayEvent::BlockEvent(hud_cb::BlockEvent {
+            location: BlockPos {
+                x: at[0],
+                y: at[1] + Y_SHIFT,
+                z: at[2],
+            },
+            b0: kind,
+            b1: param,
+            block_id: blocks.block_protocol_id(state)?,
+        }))
+    }
+
     fn block_event(blocks: &BlockRegistry, at: [i32; 3], state: &str) -> Option<PlayEvent> {
         let id = Self::state_id(blocks, state)?;
         Some(PlayEvent::BlockUpdate(play_cb::BlockUpdate {
@@ -3149,6 +3375,64 @@ impl Shots {
 
     /// The oracle's stone platform, noon, and the player put where the scenario starts. Our hosted
     /// world is empty air in this mode, like the oracle's void world.
+    /// The real client's sky and block light of the scene (`<scenario>.light.json` next to the
+    /// oracle's frames: hex digits for the oracle's y 0 to 31 of every chunk column, index
+    /// `(y * 16 + z) * 16 + x`) as the light updates a vanilla server sends. Our integrated
+    /// server only lights straight down and has no block light, so without this the frames would
+    /// compare the light engines, not the drawing. The oracle's y 0 is our section -4.
+    fn light_events(&self) -> Vec<PlayEvent> {
+        use mako_protocol::v774::chunk::LightData;
+        let Some(dir) = &self.state_dir else {
+            return Vec::new();
+        };
+        let path = dir.join(format!("{}.light.json", self.scenario));
+        let Some(json) = std::fs::read(&path)
+            .ok()
+            .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+        else {
+            return Vec::new();
+        };
+        let nibbles = |text: &str| -> Vec<Vec<u8>> {
+            let digits: Vec<u8> = text
+                .bytes()
+                .map(|b| (b as char).to_digit(16).unwrap_or(0) as u8)
+                .collect();
+            let (sections, _) = digits.as_chunks::<4096>();
+            sections
+                .iter()
+                .map(|section| {
+                    let (pairs, _) = section.as_chunks::<2>();
+                    pairs.iter().map(|pair| pair[0] | pair[1] << 4).collect()
+                })
+                .collect()
+        };
+        let mut out = Vec::new();
+        for chunk in json["chunks"].as_array().into_iter().flatten() {
+            let (Some(x), Some(z)) = (chunk["x"].as_i64(), chunk["z"].as_i64()) else {
+                continue;
+            };
+            let sky = nibbles(chunk["sky"].as_str().unwrap_or(""));
+            let block = nibbles(chunk["block"].as_str().unwrap_or(""));
+            if sky.len() != 2 || block.len() != 2 {
+                continue;
+            }
+            // Light section bit 0 is section -5, so sections -4 and -3 are bits 1 and 2.
+            out.push(PlayEvent::LightUpdate(Box::new(play_cb::UpdateLight {
+                chunk_x: x as i32,
+                chunk_z: z as i32,
+                light: LightData {
+                    sky_mask: vec![0b110],
+                    block_mask: vec![0b110],
+                    empty_sky_mask: vec![0],
+                    empty_block_mask: vec![0],
+                    sky,
+                    block,
+                },
+            })));
+        }
+        out
+    }
+
     fn place_world(&self, ctx: &FrameContext, out: &mut Vec<PlayEvent>) {
         for (from, to, state) in &self.boxes {
             for x in from[0].min(to[0])..=from[0].max(to[0]) {
@@ -3159,6 +3443,7 @@ impl Shots {
                 }
             }
         }
+        out.extend(self.light_events());
         // A vanilla server lists the joining player with game mode, ping and the listed flag; our
         // integrated server does not, and the tab list is empty without it.
         out.push(PlayEvent::PlayerInfoUpdate(entity_cb::PlayerInfoUpdate {
@@ -3190,4 +3475,151 @@ impl Shots {
             relative: 0,
         }));
     }
+}
+
+/// The integer after `key` in a summon line (`Variant:257`, `PuffState:2b`), if there is one.
+fn nbt_number(line: &str, key: &str) -> Option<i32> {
+    let at = line.find(key)? + key.len();
+    let digits: String = line[at..]
+        .chars()
+        .take_while(|c| c.is_ascii_digit() || *c == '-')
+        .collect();
+    digits.parse().ok()
+}
+
+/// The text between the quotes after `key` (`Type:"snow"`, `variant:"minecraft:cold"`), if any.
+fn nbt_text<'a>(line: &'a str, key: &str) -> Option<&'a str> {
+    let at = line.find(key)? + key.len();
+    let rest = line[at..].strip_prefix('"')?;
+    let name = rest.split('"').next()?;
+    Some(name.strip_prefix("minecraft:").unwrap_or(name))
+}
+
+/// The id of `name` in a variant registry the harness names in alphabetical order (the real
+/// server's order, measured with the oracle's entity data).
+fn variant_id(names: &[&str], name: &str) -> Option<i32> {
+    names.iter().position(|n| *n == name).map(|i| i as i32)
+}
+
+pub const CAT_VARIANTS: [&str; 11] = [
+    "all_black",
+    "black",
+    "british_shorthair",
+    "calico",
+    "jellie",
+    "persian",
+    "ragdoll",
+    "red",
+    "siamese",
+    "tabby",
+    "white",
+];
+pub const WOLF_VARIANTS: [&str; 9] = [
+    "ashen", "black", "chestnut", "pale", "rusty", "snowy", "spotted", "striped", "woods",
+];
+pub const FROG_VARIANTS: [&str; 3] = ["cold", "temperate", "warm"];
+
+/// The entity data the real server sends for the variant, state and colour NBT of the passive
+/// mobs (indices of the 1.21.11 entity data, read from the real client's synced data).
+fn passive_meta(raw_type: &str, line: &str) -> Vec<EntityDataEntry> {
+    let entry = |index: u8, value: EntityDataValue| EntityDataEntry { index, value };
+    let mut out = Vec::new();
+    let tamed = line.contains("Owner:");
+    let mut tame_flags = 0i8;
+    if tamed {
+        tame_flags |= 0x04;
+    }
+    if line.contains("Sitting:1b") {
+        tame_flags |= 0x01;
+    }
+    let collar = nbt_number(line, "CollarColor:");
+    match raw_type {
+        "minecraft:horse" => {
+            if let Some(v) = nbt_number(line, "Variant:") {
+                out.push(entry(18, EntityDataValue::Int(v)));
+            }
+        }
+        "minecraft:llama" | "minecraft:trader_llama" => {
+            if let Some(v) = nbt_number(line, "Variant:") {
+                out.push(entry(20, EntityDataValue::Int(v)));
+            }
+        }
+        "minecraft:cat" => {
+            if let Some(id) = nbt_text(line, "variant:").and_then(|n| variant_id(&CAT_VARIANTS, n))
+            {
+                out.push(entry(19, EntityDataValue::CatVariant(id)));
+            }
+            if tame_flags != 0 {
+                out.push(entry(17, EntityDataValue::Byte(tame_flags)));
+                out.push(entry(22, EntityDataValue::Int(collar.unwrap_or(14))));
+            }
+            if line.contains("Lying:1b") {
+                out.push(entry(20, EntityDataValue::Boolean(true)));
+            }
+        }
+        "minecraft:wolf" => {
+            if let Some(id) = nbt_text(line, "variant:").and_then(|n| variant_id(&WOLF_VARIANTS, n))
+            {
+                out.push(entry(22, EntityDataValue::WolfVariant(id)));
+            }
+            if tame_flags != 0 {
+                out.push(entry(17, EntityDataValue::Byte(tame_flags)));
+                out.push(entry(20, EntityDataValue::Int(collar.unwrap_or(14))));
+            }
+            if line.contains("AngerTime:") {
+                out.push(entry(21, EntityDataValue::Long(600)));
+            }
+        }
+        "minecraft:fox" => {
+            let snow = nbt_text(line, "Type:") == Some("snow");
+            out.push(entry(17, EntityDataValue::Int(i32::from(snow))));
+            if line.contains("Sleeping:1b") {
+                out.push(entry(18, EntityDataValue::Byte(0x20)));
+            }
+        }
+        "minecraft:rabbit" => {
+            if let Some(v) = nbt_number(line, "RabbitType:") {
+                out.push(entry(17, EntityDataValue::Int(v)));
+            }
+        }
+        "minecraft:parrot" => {
+            if let Some(v) = nbt_number(line, "Variant:") {
+                out.push(entry(19, EntityDataValue::Int(v)));
+            }
+        }
+        "minecraft:bee" => {
+            let mut flags = 0i8;
+            if line.contains("HasNectar:1b") {
+                flags |= 0x08;
+            }
+            if line.contains("AngerTime:") {
+                flags |= 0x02;
+            }
+            if flags != 0 {
+                out.push(entry(17, EntityDataValue::Byte(flags)));
+            }
+        }
+        "minecraft:frog" => {
+            if let Some(id) = nbt_text(line, "variant:").and_then(|n| variant_id(&FROG_VARIANTS, n))
+            {
+                out.push(entry(17, EntityDataValue::FrogVariant(id)));
+            }
+        }
+        "minecraft:axolotl" | "minecraft:tropical_fish" => {
+            if let Some(v) = nbt_number(line, "Variant:") {
+                out.push(entry(17, EntityDataValue::Int(v)));
+            }
+        }
+        "minecraft:pufferfish" => {
+            if let Some(v) = nbt_number(line, "PuffState:") {
+                out.push(entry(17, EntityDataValue::Int(v)));
+            }
+        }
+        "minecraft:mooshroom" => {
+            let brown = nbt_text(line, "Type:") == Some("brown");
+            out.push(entry(17, EntityDataValue::Int(i32::from(brown))));
+        }
+        _ => {}
+    }
+    out
 }

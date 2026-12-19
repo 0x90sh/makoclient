@@ -85,6 +85,8 @@ struct Bot {
     trace: bool,
     /// The player steers a mount of its own (logged once, so a route can expect it).
     steering: bool,
+    /// The current dimension type's `ultrawarm` flag, given to the player on join.
+    ultrawarm: bool,
 }
 
 impl Bot {
@@ -155,6 +157,7 @@ impl Bot {
                 log::info!("joined 1.21.11: entity {}", login.entity_id);
                 self.local
                     .join(login.entity_id, login.spawn.game_mode, login.hardcore);
+                self.local.set_ultrawarm(self.ultrawarm);
                 self.local.begin_loading();
                 self.terrain_wait = Some(0);
             }
@@ -176,6 +179,7 @@ impl Bot {
                     hardcore,
                     respawn.copy_metadata,
                 );
+                self.local.set_ultrawarm(self.ultrawarm);
                 self.local.begin_loading();
             }
             PlayEvent::Chunk(chunk) => {
@@ -300,6 +304,7 @@ fn drain(rx: &Receiver<NetMessage>, bot: &mut Bot) -> Result<()> {
         match rx.try_recv() {
             Ok(NetMessage::Event(event)) => bot.apply(*event),
             Ok(NetMessage::Dimension(dimension)) => bot.world.reset(dimension),
+            Ok(NetMessage::Ultrawarm(flag)) => bot.ultrawarm = flag,
             Ok(NetMessage::Registries(lookups)) => {
                 bot.world.registries = *lookups;
                 // Only the local player's mount lookup gets the names: the rest of the bot keeps
@@ -336,6 +341,7 @@ pub fn run(target: &Target, route: Option<&Route>, seconds: u64, label: &str) ->
         terrain_wait: None,
         trace: false,
         steering: false,
+        ultrawarm: false,
     };
     let trace = std::env::var_os("MAKO_BOT_TICKS").is_some();
     bot.trace = trace;

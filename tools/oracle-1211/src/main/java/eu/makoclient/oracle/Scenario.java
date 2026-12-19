@@ -8,6 +8,8 @@ import java.util.Map;
 
 final class Scenario {
 	String name;
+	/** Dimension id the scenario runs in (minecraft:the_nether); the overworld when absent. */
+	String dimension;
 	Start start;
 	int settle = 20;
 	boolean creative;
@@ -72,6 +74,12 @@ final class Scenario {
 	@SerializedName("entity_state")
 	boolean entityState;
 	/**
+	 * Block positions of chests and shulker boxes: each tick the client's lid openness there is recorded
+	 * (`lids`: position, class, and the lid controller's value at partial tick 0 and 1 as float bits).
+	 */
+	@SerializedName("probe_lids")
+	List<int[]> probeLids = new ArrayList<>();
+	/**
 	 * Records, each tick, the client's player list as the tab list shows it: the entries in display order with
 	 * game mode, ping, listed flag, hat, list order, display name, the name drawn (team decorated) and the
 	 * skin the client picked, plus every entry by id.
@@ -81,6 +89,9 @@ final class Scenario {
 	/** Records the camera's eased eye height and its value one tick earlier each tick. */
 	@SerializedName("camera_eye")
 	boolean cameraEye;
+	/** Records where the camera is (position, angles, whether it is detached from the eye) each tick. */
+	@SerializedName("camera_pos")
+	boolean cameraPos;
 	/** Record the physics attributes (gravity, jump, step height, scale ...) every tick. */
 	@SerializedName("attrs")
 	boolean attrs;
@@ -198,6 +209,12 @@ final class Scenario {
 		/** The integrated server makes entities swing an arm: the client then handles an Animate packet. */
 		@SerializedName("server_swing")
 		Swing serverSwing;
+		/**
+		 * The integrated server queues a block event (what a chest sends when a player opens it) without anyone
+		 * opening a screen: the client gets a Block Event packet and moves the lid.
+		 */
+		@SerializedName("server_block_event")
+		BlockEventSpec serverBlockEvent;
 		/** The integrated server adds (or removes) a second connected player. */
 		@SerializedName("server_fake_player")
 		FakePlayerSpec serverFakePlayer;
@@ -219,6 +236,15 @@ final class Scenario {
 		Boolean trade;
 		/** The player presses Respawn on the death screen (the real Perform Respawn client command). */
 		boolean respawn;
+	}
+
+	static final class BlockEventSpec {
+		int[] pos;
+		/** The block's name, for our replay harness (the real server reads the block at the position). */
+		String block;
+		/** Event id: 1 is "viewer count" for chests and the open or close flag for shulker boxes. */
+		int type = 1;
+		int param = 1;
 	}
 
 	static final class FakePlayerSpec {
@@ -375,6 +401,8 @@ final class Scenario {
 		 * step, so the step's length is how long the state has to settle.
 		 */
 		String screenshot;
+		/** Presses the perspective key (F5) this many times on the first tick of this step. */
+		int f5;
 		/** Holds the player list key (Tab) during this step. */
 		boolean tab;
 		/** Holds the chat screen open during this step. */

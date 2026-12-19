@@ -59,6 +59,7 @@ const SETS: &[&str] = &[
     "1.21.11-explode-after",
     "1.21.11-freeze",
     "1.21.11-lava",
+    "1.21.11-dimension-lava",
 ];
 
 /// Ticks a shield needs to be held before it blocks (`blocks_attacks` block delay 0.25 s).
@@ -1554,6 +1555,8 @@ fn replay(path: &Path, set: &str) -> Result<Vec<String>> {
     let (initial, recorded) = ticks.split_first().ok_or("empty trace")?;
     let world = GridWorld::from_scenario(&scenario)?;
     let mut player = build_player(initial)?;
+    // The Nether is ultra warm: lava flows faster there.
+    player.ultrawarm = scenario["dimension"].as_str() == Some("minecraft:the_nether");
     if let (Some(now), Some(old)) = (
         initial.get("camera_eye_height"),
         initial.get("camera_eye_height_old"),

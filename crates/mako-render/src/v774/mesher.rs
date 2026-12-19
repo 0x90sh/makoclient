@@ -520,92 +520,111 @@ impl MesherV774 {
                     if registry.is_air(state) {
                         continue;
                     }
-                    let Some(model) = models.model(state) else {
+                    let Some(primary) = models.model(state) else {
                         continue;
                     };
-                    let pass = if !fancy && model.is_leaves {
-                        PASS_OPAQUE
+                    // A chest whose lid swings as an entity is meshed without it.
+                    let primary = if world.is_lidless([
+                        pos.x * 16 + x as i32,
+                        pos.y * 16 + y as i32,
+                        pos.z * 16 + z as i32,
+                    ]) {
+                        models.lidless_model(state).unwrap_or(primary)
                     } else {
-                        usize::from(model.pass)
+                        primary
                     };
                     let origin = [x as u32, y as u32, z as u32];
                     let base = origin.map(|o| o * MODEL_UNITS);
                     let own = cells.flat_light(i);
                     let mut cached: [Option<[VertexLight; 4]>; 6] = [None; 6];
-                    let mut block_tint: Option<u8> = None;
 
-                    for quad in models.quads(model) {
-                        let cull = usize::from(quad.cull);
-                        let neighbour =
-                            (cull < 6).then(|| i.wrapping_add_signed(FACE_OFFSETS[cull]));
-                        if let Some(n) = neighbour {
-                            let n_state = cells.padded[n];
-                            if let Some(n_model) = models.model(n_state) {
-                                if n_model.occludes || (!fancy && n_model.is_leaves) {
+                    // A waterlogged block or a water plant is drawn with the water that fills its cell.
+                    for model in std::iter::once(primary).chain(models.water_model(state)) {
+                        let water_overlay = !std::ptr::eq(model, primary);
+                        let pass = if !fancy && model.is_leaves {
+                            PASS_OPAQUE
+                        } else {
+                            usize::from(model.pass)
+                        };
+                        let mut block_tint: Option<u8> = None;
+
+                        for quad in models.quads(model) {
+                            let cull = usize::from(quad.cull);
+                            let neighbour =
+                                (cull < 6).then(|| i.wrapping_add_signed(FACE_OFFSETS[cull]));
+                            if let Some(n) = neighbour {
+                                let n_state = cells.padded[n];
+                                if water_overlay && models.holds_water(n_state) {
                                     continue;
                                 }
-                                if model.is_liquid
-                                    && n_model.is_liquid
-                                    && same_block(registry, state, n_state)
-                                {
-                                    continue;
-                                }
-                                if model.is_translucent && !model.is_liquid && n_state == state {
-                                    continue;
+                                if let Some(n_model) = models.model(n_state) {
+                                    if n_model.occludes || (!fancy && n_model.is_leaves) {
+                                        continue;
+                                    }
+                                    if model.is_liquid
+                                        && n_model.is_liquid
+                                        && same_block(registry, state, n_state)
+                                    {
+                                        continue;
+                                    }
+                                    if model.is_translucent && !model.is_liquid && n_state == state
+                                    {
+                                        continue;
+                                    }
                                 }
                             }
-                        }
 
-                        let smooth_lights = match neighbour {
-                            Some(n) if model.ambient_occlusion && smooth > 0 => Some(
-                                *cached[cull]
-                                    .get_or_insert_with(|| cells.face_lights(n, cull, smooth)),
-                            ),
-                            _ => None,
-                        };
-                        let flat = neighbour.map_or(own, |n| cells.flat_light(n));
-                        let tint = if quad.tint_index >= 0 {
-                            *block_tint.get_or_insert_with(|| {
-                                self.tinter
-                                    .tint(model.tint_kind, world, biome_tints, [x, y, z])
-                            })
-                        } else {
-                            0
-                        };
-                        let slot = if quad.cull < 6 && quad.normal == quad.cull {
-                            usize::from(quad.cull)
-                        } else {
-                            FACE_CROSS as usize
-                        };
-                        let list = &mut self.lists[pass][slot];
-                        for (corner, uv) in quad.corners.iter().zip(&quad.uvs) {
-                            let light = match smooth_lights {
-                                Some(lights) => {
-                                    let [t1, t2] = FACE_AXES[cull];
-                                    let cslot = [
-                                        if u32::from(corner[t1]) > half { 2 } else { 0 },
-                                        if u32::from(corner[t2]) > half { 2 } else { 0 },
-                                    ];
-                                    FACE_CORNER_SLOTS[cull]
-                                        .iter()
-                                        .position(|s| *s == cslot)
-                                        .map_or(flat, |idx| lights[idx])
-                                }
-                                None => flat,
+                            let smooth_lights = match neighbour {
+                                Some(n) if model.ambient_occlusion && smooth > 0 => Some(
+                                    *cached[cull]
+                                        .get_or_insert_with(|| cells.face_lights(n, cull, smooth)),
+                                ),
+                                _ => None,
                             };
-                            list.push(PackedVertex::pack_model(ModelVertexFields {
-                                x: base[0] + u32::from(corner[0]),
-                                y: base[1] + u32::from(corner[1]),
-                                z: base[2] + u32::from(corner[2]),
-                                u: u32::from(uv[0]),
-                                v: u32::from(uv[1]),
-                                tile: u32::from(quad.tile),
-                                tint: u32::from(tint),
-                                shade: u32::from(quad.shade),
-                                sky: light.sky,
-                                block: light.block,
-                                ao: light.ao,
-                            }));
+                            let flat = neighbour.map_or(own, |n| cells.flat_light(n));
+                            let tint = if quad.tint_index >= 0 {
+                                *block_tint.get_or_insert_with(|| {
+                                    self.tinter
+                                        .tint(model.tint_kind, world, biome_tints, [x, y, z])
+                                })
+                            } else {
+                                0
+                            };
+                            let slot = if quad.cull < 6 && quad.normal == quad.cull {
+                                usize::from(quad.cull)
+                            } else {
+                                FACE_CROSS as usize
+                            };
+                            let list = &mut self.lists[pass][slot];
+                            for (corner, uv) in quad.corners.iter().zip(&quad.uvs) {
+                                let light = match smooth_lights {
+                                    Some(lights) => {
+                                        let [t1, t2] = FACE_AXES[cull];
+                                        let cslot = [
+                                            if u32::from(corner[t1]) > half { 2 } else { 0 },
+                                            if u32::from(corner[t2]) > half { 2 } else { 0 },
+                                        ];
+                                        FACE_CORNER_SLOTS[cull]
+                                            .iter()
+                                            .position(|s| *s == cslot)
+                                            .map_or(flat, |idx| lights[idx])
+                                    }
+                                    None => flat,
+                                };
+                                list.push(PackedVertex::pack_model(ModelVertexFields {
+                                    x: base[0] + u32::from(corner[0]),
+                                    y: base[1] + u32::from(corner[1]),
+                                    z: base[2] + u32::from(corner[2]),
+                                    u: u32::from(uv[0]),
+                                    v: u32::from(uv[1]),
+                                    tile: u32::from(quad.tile),
+                                    tint: u32::from(tint),
+                                    shade: u32::from(quad.shade),
+                                    sky: light.sky,
+                                    block: light.block,
+                                    ao: light.ao,
+                                }));
+                            }
                         }
                     }
                 }
