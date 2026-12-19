@@ -30,11 +30,11 @@
    "commands": [
     "time set noon",
     "tp @e[type=!minecraft:player] 0 -60 0",
-    "summon minecraft:experience_orb -2 4 3.5 {Value:1}",
-    "summon minecraft:experience_orb -1 4 3.5 {Value:5}",
-    "summon minecraft:experience_orb 0.5 4 3.5 {Value:20}",
-    "summon minecraft:experience_orb 2 4 3.5 {Value:100}",
-    "summon minecraft:experience_orb 3 4 3.5 {Value:2477}"
+    "summon minecraft:experience_orb -3 4 9.5 {Value:1}",
+    "summon minecraft:experience_orb -1.5 4 9.5 {Value:5}",
+    "summon minecraft:experience_orb 0.5 4 9.5 {Value:20}",
+    "summon minecraft:experience_orb 2 4 9.5 {Value:100}",
+    "summon minecraft:experience_orb 3.5 4 9.5 {Value:2477}"
    ]
   }
  ],
