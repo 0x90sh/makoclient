@@ -138,6 +138,15 @@ impl Bot {
         if let PlayEvent::EntityMotion(motion) = &event {
             self.world.entities.set_velocity(motion);
         }
+        if let PlayEvent::Position(sync) = &event {
+            log::info!(
+                "position {} at {:?} motion {:?} relative {:#x}",
+                sync.teleport_id,
+                sync.position,
+                sync.motion,
+                sync.relative
+            );
+        }
         if self.local.apply_event(&event, &mut self.outgoing) {
             return;
         }
@@ -510,14 +519,16 @@ fn run_tick(
     if trace {
         let p = bot.local.position();
         log::info!(
-            "tick trace {number} pos {:.6} {:.6} {:.6} yaw {:.3} pitch {:.3} sprint {} sneak {}",
+            "tick trace {number} pos {:.6} {:.6} {:.6} yaw {:.3} pitch {:.3} sprint {} sneak {} vel {:?} loading {}",
             p[0],
             p[1],
             p[2],
             bot.local.yaw(),
             bot.local.pitch(),
             bot.local.sprinting(),
-            bot.local.crouching()
+            bot.local.crouching(),
+            bot.local.velocity(),
+            bot.local.is_loading()
         );
     }
     Ok(())

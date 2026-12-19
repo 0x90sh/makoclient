@@ -1065,6 +1065,11 @@ impl LocalPlayer {
         }
     }
 
+    /// The player's velocity, for traces.
+    pub fn velocity(&self) -> [f64; 3] {
+        self.player.velocity
+    }
+
     pub fn is_loading(&self) -> bool {
         self.loading
     }
@@ -2325,7 +2330,11 @@ impl LocalPlayer {
         // While dead the keyboard belongs to the death screen: movement input
         // reads as zero and the body stays where it died. The physics tick
         // and its packets keep their usual cadence; the server ignores them.
-        let input = if self.dead { Input::default() } else { input };
+        let input = if self.dead || self.loading {
+            Input::default()
+        } else {
+            input
+        };
         self.clock_us = self
             .clock_us
             .saturating_add((f64::from(dt.max(0.0)) * 1.0e6).round() as u32);
@@ -2373,9 +2382,30 @@ impl LocalPlayer {
         out: &mut Vec<Outgoing>,
     ) {
         if self.loading {
+            // The player keeps simulating (its speed dies away, so it stands where the server
+            // expects it when the screen closes), but nothing of it is sent but Client Tick End,
+            // and what the server was last told stays as it was: the first packet after the
+            // screen closes follows from that.
+            let sent = self.player.sent.clone();
+            let sent_sprinting = self.sent_sprinting;
+            let kept = out.len();
+            self.play_tick(input, world, moving, out);
+            out.truncate(kept);
+            self.player.sent = sent;
+            self.sent_sprinting = sent_sprinting;
             out.push(Outgoing::TickEnd(ClientTickEnd));
             return;
         }
+        self.play_tick(input, world, moving, out);
+    }
+
+    fn play_tick(
+        &mut self,
+        input: Input,
+        world: &impl CollisionWorld,
+        moving: &impl CollisionWorld,
+        out: &mut Vec<Outgoing>,
+    ) {
         if let Some((hand, delay)) = &mut self.pending_use_swing {
             if *delay == 0 {
                 let hand = *hand;
