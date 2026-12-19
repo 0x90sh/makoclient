@@ -670,9 +670,7 @@ impl World {
                 let mut open = true;
                 for y in (0..ny).rev() {
                     let at = [x0 + x as i32, y0 + y as i32, z0 + z as i32];
-                    let blocked = self
-                        .block(at[0], at[1], at[2])
-                        .is_some_and(|state| opaque(state));
+                    let blocked = self.block(at[0], at[1], at[2]).is_some_and(opaque);
                     let i = index(x, y, z);
                     solid[i] = blocked;
                     if blocked {

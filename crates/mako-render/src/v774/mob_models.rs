@@ -1657,10 +1657,10 @@ static PIGLIN_PARTS: [MobPart; 8] = [
     part("right_leg", &BIPED_LEG_R, [-1.9, 12.0, 0.0]).limb(0.0, LEG_SWING),
     part("left_leg", &PIGLIN_LEG_L, [1.9, 12.0, 0.0]).limb(PI, LEG_SWING),
     part("left_ear", &PIGLIN_EAR_L, [4.5, -6.0, 0.0])
-        .rot(0.0, 0.0, -0.523_598_8)
+        .rot(0.0, 0.0, -std::f32::consts::FRAC_PI_6)
         .of(0),
     part("right_ear", &PIGLIN_EAR_R, [-4.5, -6.0, 0.0])
-        .rot(0.0, 0.0, 0.523_598_8)
+        .rot(0.0, 0.0, std::f32::consts::FRAC_PI_6)
         .of(0),
 ];
 
@@ -1672,10 +1672,10 @@ static ZOMBIFIED_PIGLIN_PARTS: [MobPart; 8] = [
     part("right_leg", &BIPED_LEG_R, [-1.9, 12.0, 0.0]).limb(0.0, LEG_SWING),
     part("left_leg", &PIGLIN_LEG_L, [1.9, 12.0, 0.0]).limb(PI, LEG_SWING),
     part("left_ear", &PIGLIN_EAR_L, [4.5, -6.0, 0.0])
-        .rot(0.0, 0.0, -0.523_598_8)
+        .rot(0.0, 0.0, -std::f32::consts::FRAC_PI_6)
         .of(0),
     part("right_ear", &PIGLIN_EAR_R, [-4.5, -6.0, 0.0])
-        .rot(0.0, 0.0, 0.523_598_8)
+        .rot(0.0, 0.0, std::f32::consts::FRAC_PI_6)
         .of(0),
 ];
 
@@ -1877,7 +1877,12 @@ fn blaze_rod(index: u8, joint: &mut Joint, age: f32) {
     let i = f32::from(index);
     let quarter = PI / 2.0;
     let (ring, radius, y, angle) = if index < 4 {
-        (i, 10.5, -2.0 + (i * 2.0 + age * 0.25).cos(), age * PI * -0.1)
+        (
+            i,
+            10.5,
+            -2.0 + (i * 2.0 + age * 0.25).cos(),
+            age * PI * -0.1,
+        )
     } else if index < 8 {
         (
             i - 4.0,
@@ -1920,7 +1925,7 @@ static GHAST_PARTS: [MobPart; 10] = [
 // ---- Guardians: the head is six 12x12 panels (the 1.21.11 texture has no classic net) ----------
 
 const GUARDIAN_PANEL_FRONT: [Cube; 1] = [c([16.0, 16.0], [-6.0, -6.0, 0.0], [12.0, 12.0, 0.0])];
-const GUARDIAN_PANEL_BACK: [Cube; 1] = [c([42.0, 16.0], [-6.0, -6.0, 0.0], [12.0, 12.0, 0.0])];
+const GUARDIAN_PANEL_BACK: [Cube; 1] = [c([30.0, 16.0], [-6.0, -6.0, 0.0], [12.0, 12.0, 0.0])];
 const GUARDIAN_PANEL_SIDE: [Cube; 1] = [c([26.0, 40.0], [-6.0, -6.0, 0.0], [12.0, 12.0, 0.0])];
 const GUARDIAN_PANEL_TOP: [Cube; 1] = [c([28.0, 40.0], [-6.0, -6.0, 0.0], [12.0, 12.0, 0.0])];
 const GUARDIAN_PANEL_BOTTOM: [Cube; 1] = [c([40.0, 40.0], [-6.0, -6.0, 0.0], [12.0, 12.0, 0.0])];
@@ -1936,7 +1941,7 @@ const EIGHTH: f32 = std::f32::consts::FRAC_PI_4;
 
 static GUARDIAN_PARTS: [MobPart; 22] = [
     part("front", &GUARDIAN_PANEL_FRONT, [0.0, 17.9, -6.0]),
-    part("back", &GUARDIAN_PANEL_BACK, [0.0, 17.9, 6.0]).rot(0.0, PI, 0.0),
+    part("back", &GUARDIAN_PANEL_BACK, [0.0, 17.9, 6.0]),
     part("left", &GUARDIAN_PANEL_SIDE, [6.0, 17.9, 0.0]).rot(0.0, -QUARTER, 0.0),
     part("right", &GUARDIAN_PANEL_SIDE, [-6.0, 17.9, 0.0]).rot(0.0, QUARTER, 0.0),
     part("top", &GUARDIAN_PANEL_TOP, [0.0, 11.9, 0.0]).rot(QUARTER, 0.0, 0.0),
@@ -2605,7 +2610,10 @@ mod tests {
                 assert!(
                     q.uvs
                         .iter()
-                        .all(|uv| { uv[0] >= 0.0 && uv[0] <= 1.0 && uv[1] >= 0.0 && uv[1] <= 1.0 })
+                        .all(|uv| { uv[0] >= 0.0 && uv[0] <= 1.0 && uv[1] >= 0.0 && uv[1] <= 1.0 }),
+                    "{} {:?}",
+                    m.name,
+                    q.uvs
                 );
             }
         }
