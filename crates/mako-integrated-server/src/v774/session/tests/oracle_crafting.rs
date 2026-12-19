@@ -116,7 +116,7 @@ fn replay(name: &str) -> Result<usize> {
         .enumerate()
         .map(|(i, e)| (e["name"].as_str().unwrap().to_string(), i as i32))
         .collect();
-    let recipes = recipes(&items, &trace);
+    let recipes = recipes(&items, &json("traces", "c01_axe_and_mirror")?);
     let blocks = BlockRegistry::from_blocks_report(CRAFT_BLOCKS).unwrap();
     let config = ServerConfig {
         game_mode: GameMode::Survival,
