@@ -33,16 +33,18 @@
    ]
   },
   {
-   "tick": 10,
+   "tick": 20,
    "commands": [
-    "execute in minecraft:the_end run fill -4 79 -4 4 79 4 minecraft:stone",
-    "execute in minecraft:the_nether run fill -4 63 -4 4 63 4 minecraft:stone"
+    "execute in minecraft:the_end run fill -4 99 -4 4 99 4 minecraft:stone",
+    "execute in minecraft:the_end run fill -4 100 -4 4 104 4 minecraft:air",
+    "execute in minecraft:the_nether run fill -4 99 -4 4 99 4 minecraft:stone",
+    "execute in minecraft:the_nether run fill -4 100 -4 4 104 4 minecraft:air"
    ]
   },
   {
    "tick": 29,
    "commands": [
-    "execute as @a in minecraft:the_nether run tp @s 0.5 64 0.5 0 0"
+    "execute as @a in minecraft:the_nether run tp @s 0.5 100 0.5 0 0"
    ]
   },
   {
