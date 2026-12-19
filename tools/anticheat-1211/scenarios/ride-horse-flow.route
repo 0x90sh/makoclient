@@ -1,4 +1,4 @@
-# Ride a saddled tame horse along a 3 wide channel of flowing water, with and against the flow. Own walled arena at x 396 to 434, z 450 to 474.
+# Ride a saddled tame horse from dry land into a walled channel of flowing water (against the flow) and back out (with it). Own walled arena at x 396 to 434, z 450 to 474.
 # expect-log: steering mount on
 chat /effect clear Bot
 3
@@ -26,23 +26,20 @@ chat /fill 400 67 458 400 69 466 stone
 3
 chat /fill 404 67 458 404 69 466 stone
 3
-chat /fill 400 67 458 404 69 458 stone
-3
 chat /fill 400 67 466 404 69 466 stone
 3
-chat /setblock 402 67 459 water
+chat /setblock 402 67 462 water
 60
-chat /tp Bot 402.5 67 460.5 0 0
+chat /tp Bot 402.5 67 455.5 0 0
 30
-chat /summon minecraft:horse 402.5 67 460.5 {Tame:1b,equipment:{saddle:{id:"minecraft:saddle",count:1}}}
+chat /summon minecraft:horse 402.5 67 455.5 {Tame:1b,equipment:{saddle:{id:"minecraft:saddle",count:1}}}
 10
 chat /ride Bot mount @e[type=minecraft:horse,limit=1,sort=nearest]
 30
 20
-40
-40 forward
+30 forward
 20
-40 back
+30 back
 30
 chat /kill @e[type=minecraft:horse]
 20
