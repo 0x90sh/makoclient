@@ -1048,6 +1048,11 @@ impl LocalPlayer {
         self.hardcore = hardcore;
     }
 
+    /// The dimension type's `ultrawarm` flag (Join Game, Respawn): flowing lava pushes harder.
+    pub fn set_ultrawarm(&mut self, ultrawarm: bool) {
+        self.player.ultrawarm = ultrawarm;
+    }
+
     /// The loading terrain screen opens (Join Game, Respawn). The real 1.21.11 client sends only
     /// Client Tick End each tick until the screen closes (`1.21.11-dimension` traces `to_end`,
     /// `to_nether`, `death`): no input, no movement, no position reminder.
@@ -2209,6 +2214,17 @@ impl LocalPlayer {
             }) {
                 self.hand_motion.used(offhand);
             }
+            // The real client swings in the same tick right after Use Item when a throw
+            // succeeds (`1.21.11-projectiles` traces: `use`, `swing` for a snowball, egg, ender
+            // pearl, splash and lingering potion and bottle o' enchanting; a bow or trident
+            // sends no swing).
+            if world.dig_world().is_some_and(|view| {
+                self.dig_data
+                    .item_name(stack.item_id, &view.world.registries)
+                    .is_some_and(v774_item_use::swings_when_thrown)
+            }) {
+                out.push(Outgoing::Interact(self.interactor.swing_in(hand)));
+            }
             if held.action == UseAction::Rocket && self.player.fall_flying {
                 self.hand_motion.used(offhand);
                 out.push(Outgoing::Interact(self.interactor.swing_in(hand)));
@@ -2553,7 +2569,7 @@ impl LocalPlayer {
             }
             RideKind::Mount(ride) => {
                 ride.mount.tick(moving, self.player.yaw, self.player.pitch);
-                let power = ride.charge.tick(input.jump);
+                let power = ride.charge.tick(input.jump, ride.mount.can_jump());
                 let seat = ride.rider_position();
                 let tick = self.player.ride(input, seat, false, moving);
                 // A charged jump is let go: the percentage goes to the server before the

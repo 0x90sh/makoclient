@@ -129,6 +129,8 @@ struct Step {
     tab: bool,
     chat: bool,
     shot: Option<String>,
+    /// The step turns the player to this yaw and pitch (either may stay as it was).
+    look: Option<(Option<f32>, Option<f32>)>,
 }
 
 /// A screen the oracle opens: the player inventory, or a server side window.
@@ -213,6 +215,11 @@ pub struct Shots {
     begin_pending: bool,
     /// Entities our `summon` commands made, so `kill` can remove them.
     spawned: Vec<i32>,
+    /// The server's weather: what `weather` asked for and where the levels are on their way.
+    weather: WeatherRamp,
+    /// The time of day `time set` chose: sent again every frame, because our integrated server
+    /// keeps its own clock and sends it once a second.
+    time_pin: Option<i64>,
     next_entity_id: i32,
     setup: Vec<(String, u32, i32)>,
     armour: Vec<(usize, String)>,
@@ -429,6 +436,12 @@ impl Shots {
                 tab: step["tab"].as_bool().unwrap_or(false),
                 chat: step["chat"].as_bool().unwrap_or(false),
                 shot: step["screenshot"].as_str().map(str::to_string),
+                look: (step["yaw"].is_number() || step["pitch"].is_number()).then(|| {
+                    (
+                        step["yaw"].as_f64().map(|v| v as f32),
+                        step["pitch"].as_f64().map(|v| v as f32),
+                    )
+                }),
             });
         }
         let mut events = Vec::new();
@@ -708,6 +721,10 @@ impl Shots {
                         text.push_str(&format!("{key}:{number}\n"));
                     }
                 }
+                // The real client's default brightness is 0.5; ours starts at 0 (Moody) like 1.8.9.
+                if let Some(gamma) = json["harness_gamma"].as_f64() {
+                    text.push_str(&format!("gamma:{gamma}\n"));
+                }
                 if let Some(code) = json["language"].as_str() {
                     text.push_str(&format!("lang:{code}\n"));
                 }
@@ -746,6 +763,8 @@ impl Shots {
             team_visibility: HashMap::new(),
             team_text: HashMap::new(),
             summoned: Vec::new(),
+            weather: WeatherRamp::default(),
+            time_pin: None,
             mount: json["mount"]["name"].as_str().map(|name| {
                 let at = |key: &str| json["mount"][key].as_f64().unwrap_or(0.0);
                 (
@@ -831,6 +850,16 @@ impl Shots {
         names.into_iter().map(|(_, n)| n.clone()).collect()
     }
 
+    fn pinned_time(&self) -> Option<PlayEvent> {
+        self.time_pin.map(|time_of_day| {
+            PlayEvent::Time(play_cb::UpdateTime {
+                world_age: 0,
+                time_of_day,
+                tick_day_time: false,
+            })
+        })
+    }
+
     /// One frame: the events whose tick came, whether Tab is held, and a screenshot request.
     pub fn frame(&mut self, now: Instant, ctx: &FrameContext) -> Frame {
         let (entity_id, items) = (ctx.entity_id, ctx.items);
@@ -851,6 +880,7 @@ impl Shots {
             return frame;
         }
         if now < joined + SETTLE || self.waiting_for_shot {
+            frame.events.extend(self.pinned_time());
             frame.tab = self.step < self.steps.len() && self.steps[self.step].tab;
             frame.chat = self.step < self.steps.len() && self.steps[self.step].chat;
             return frame;
@@ -905,6 +935,8 @@ impl Shots {
                 }
             }
         }
+        frame.events.extend(self.weather.advance(tick));
+        frame.events.extend(self.pinned_time());
         // The oracle's numbers for a step go in after the commands, so a command that replays
         // an effect cannot undo them, and never in the frame that takes the previous step's shot.
         if self.begin_pending {
@@ -933,6 +965,66 @@ impl Shots {
             self.begin_pending = true;
         }
         frame
+    }
+}
+
+/// The levels a vanilla server ramps by 0.01 a tick towards what `weather` set, and the Game
+/// Event packets it sends when they move (begin and end raining when the state flips).
+#[derive(Debug, Default)]
+struct WeatherRamp {
+    raining: bool,
+    thundering: bool,
+    rain: f32,
+    thunder: f32,
+    /// The last scenario tick the levels moved on.
+    tick: Option<u32>,
+}
+
+impl WeatherRamp {
+    const STEP: f32 = 0.01;
+
+    fn set(&mut self, kind: &str) -> Vec<PlayEvent> {
+        let was = self.raining;
+        self.raining = kind != "clear";
+        self.thundering = kind == "thunder";
+        let mut out = Vec::new();
+        if was != self.raining {
+            out.push(Self::event(if self.raining { 1 } else { 2 }, 0.0));
+            out.push(Self::event(7, self.rain));
+            out.push(Self::event(8, self.thunder));
+        }
+        out
+    }
+
+    fn event(reason: u8, value: f32) -> PlayEvent {
+        PlayEvent::GameEvent(play_cb::GameEvent { reason, value })
+    }
+
+    /// Moves the levels once for every scenario tick that passed since the last call.
+    fn advance(&mut self, tick: u32) -> Vec<PlayEvent> {
+        let mut out = Vec::new();
+        let from = self.tick.replace(tick).unwrap_or(tick);
+        for _ in from..tick {
+            let rain = Self::towards(self.rain, self.raining);
+            let thunder = Self::towards(self.thunder, self.thundering);
+            if rain != self.rain {
+                self.rain = rain;
+                out.push(Self::event(7, rain));
+            }
+            if thunder != self.thunder {
+                self.thunder = thunder;
+                out.push(Self::event(8, thunder));
+            }
+        }
+        out
+    }
+
+    fn towards(level: f32, up: bool) -> f32 {
+        if up {
+            (level + Self::STEP).min(1.0)
+        } else {
+            (level - Self::STEP).max(0.0)
+        }
     }
 }
 
@@ -1356,6 +1448,19 @@ impl Shots {
 
     /// The oracle's own numbers for the frame of this step, when its state file is at hand.
     fn begin_step(&mut self, entity_id: i32, out: &mut Vec<PlayEvent>) {
+        if let Some((yaw, pitch)) = self.steps.get(self.step).and_then(|s| s.look) {
+            self.start.yaw = yaw.unwrap_or(self.start.yaw);
+            self.start.pitch = pitch.unwrap_or(self.start.pitch);
+            let [x, y, z] = self.start.position;
+            out.push(PlayEvent::Position(play_cb::SyncPosition {
+                teleport_id: TELEPORT_ID + 1 + self.step as i32,
+                position: [x, y + f64::from(Y_SHIFT), z],
+                motion: [0.0; 3],
+                yaw: self.start.yaw,
+                pitch: self.start.pitch,
+                relative: 0,
+            }));
+        }
         let Some(shot) = self.steps.get(self.step).and_then(|s| s.shot.clone()) else {
             return;
         };
@@ -1864,6 +1969,18 @@ impl Shots {
                 }));
             }
             ("fillbiome", _) => out.extend(self.fill_biome(&words)?),
+            // `time set <ticks|day|noon|night|midnight>`: the clock a vanilla server sends.
+            ("time", "set") => {
+                let time_of_day = match word(2) {
+                    "day" => 1000,
+                    "noon" => 6000,
+                    "night" => 13000,
+                    "midnight" => 18000,
+                    number => number.parse().context("time set needs a number")?,
+                };
+                self.time_pin = Some(time_of_day);
+            }
+            ("weather", kind) => out.extend(self.weather.set(kind)),
             ("tellraw", _) => {
                 let json: Value = serde_json::from_str(rest(line, 2)).context("tellraw JSON")?;
                 out.push(PlayEvent::Chat {
@@ -2374,6 +2491,19 @@ impl Shots {
                 if line.contains("NoGravity:1b") {
                     meta.push(EntityDataEntry {
                         index: 5,
+                        value: EntityDataValue::Boolean(true),
+                    });
+                }
+                // A trident with enchantments in its item is synced with the glint (12) set.
+                if raw_type == "minecraft:trident" && line.contains("inGround:1b") {
+                    meta.push(EntityDataEntry {
+                        index: 10,
+                        value: EntityDataValue::Boolean(true),
+                    });
+                }
+                if raw_type == "minecraft:trident" && line.contains("minecraft:enchantments") {
+                    meta.push(EntityDataEntry {
+                        index: 12,
                         value: EntityDataValue::Boolean(true),
                     });
                 }
@@ -3130,6 +3260,64 @@ impl Shots {
 
     /// The oracle's stone platform, noon, and the player put where the scenario starts. Our hosted
     /// world is empty air in this mode, like the oracle's void world.
+    /// The real client's sky and block light of the scene (`<scenario>.light.json` next to the
+    /// oracle's frames: hex digits for the oracle's y 0 to 31 of every chunk column, index
+    /// `(y * 16 + z) * 16 + x`) as the light updates a vanilla server sends. Our integrated
+    /// server only lights straight down and has no block light, so without this the frames would
+    /// compare the light engines, not the drawing. The oracle's y 0 is our section -4.
+    fn light_events(&self) -> Vec<PlayEvent> {
+        use mako_protocol::v774::chunk::LightData;
+        let Some(dir) = &self.state_dir else {
+            return Vec::new();
+        };
+        let path = dir.join(format!("{}.light.json", self.scenario));
+        let Some(json) = std::fs::read(&path)
+            .ok()
+            .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+        else {
+            return Vec::new();
+        };
+        let nibbles = |text: &str| -> Vec<Vec<u8>> {
+            let digits: Vec<u8> = text
+                .bytes()
+                .map(|b| (b as char).to_digit(16).unwrap_or(0) as u8)
+                .collect();
+            let (sections, _) = digits.as_chunks::<4096>();
+            sections
+                .iter()
+                .map(|section| {
+                    let (pairs, _) = section.as_chunks::<2>();
+                    pairs.iter().map(|pair| pair[0] | pair[1] << 4).collect()
+                })
+                .collect()
+        };
+        let mut out = Vec::new();
+        for chunk in json["chunks"].as_array().into_iter().flatten() {
+            let (Some(x), Some(z)) = (chunk["x"].as_i64(), chunk["z"].as_i64()) else {
+                continue;
+            };
+            let sky = nibbles(chunk["sky"].as_str().unwrap_or(""));
+            let block = nibbles(chunk["block"].as_str().unwrap_or(""));
+            if sky.len() != 2 || block.len() != 2 {
+                continue;
+            }
+            // Light section bit 0 is section -5, so sections -4 and -3 are bits 1 and 2.
+            out.push(PlayEvent::LightUpdate(Box::new(play_cb::UpdateLight {
+                chunk_x: x as i32,
+                chunk_z: z as i32,
+                light: LightData {
+                    sky_mask: vec![0b110],
+                    block_mask: vec![0b110],
+                    empty_sky_mask: vec![0],
+                    empty_block_mask: vec![0],
+                    sky,
+                    block,
+                },
+            })));
+        }
+        out
+    }
+
     fn place_world(&self, ctx: &FrameContext, out: &mut Vec<PlayEvent>) {
         for (from, to, state) in &self.boxes {
             for x in from[0].min(to[0])..=from[0].max(to[0]) {
@@ -3140,6 +3328,7 @@ impl Shots {
                 }
             }
         }
+        out.extend(self.light_events());
         // A vanilla server lists the joining player with game mode, ping and the listed flag; our
         // integrated server does not, and the tab list is empty without it.
         out.push(PlayEvent::PlayerInfoUpdate(entity_cb::PlayerInfoUpdate {

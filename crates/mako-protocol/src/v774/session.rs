@@ -349,6 +349,23 @@ impl ConfiguredSession {
         Some((min_y, height as u32))
     }
 
+    /// Whether the dimension type is ultra warm (lava flows faster and farther, as in the Nether):
+    /// its `ultrawarm` flag in the registry data, or by name when the server left the data out
+    /// because the client knows the vanilla pack.
+    pub fn dimension_ultrawarm(&self, dimension_type: i32) -> bool {
+        let Some(entry) = self
+            .registry("minecraft:dimension_type")
+            .zip(usize::try_from(dimension_type).ok())
+            .and_then(|(registry, index)| registry.entries.get(index))
+        else {
+            return false;
+        };
+        match entry.data.as_ref().and_then(|data| data.get("ultrawarm")) {
+            Some(super::nbt::Nbt::Byte(flag)) => *flag != 0,
+            _ => entry.id == "minecraft:the_nether",
+        }
+    }
+
     pub fn dimension_sections(&self, dimension_type: i32) -> Option<usize> {
         self.dimension_info(dimension_type)
             .map(|(_, height)| (height / 16) as usize)

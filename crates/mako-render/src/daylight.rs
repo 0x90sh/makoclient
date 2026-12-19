@@ -116,6 +116,19 @@ pub fn skylight_subtracted(angle: f32, weather: WeatherView) -> u8 {
     ((1.0 - day) * SKYLIGHT_SUBTRACT_MAX) as u8
 }
 
+/// How rain and thunder scale the sky light level (0 to 15 divided by 15, before the brightness
+/// curve) in the 1.21.11 lightmap: `(blue, red and green)`, 1.0 each when dry. Fitted to the real
+/// client's white concrete under open sky over the rain ramp (0.25, 0.5, 1.0) and the thunder ramp
+/// (0.3, 0.6, 1.0): red and green fall faster than blue, so storms look blue grey. `thunder` is the
+/// combined level (thunder times rain).
+pub fn rain_light(rain: f32, thunder: f32) -> (f32, f32) {
+    let (r, t) = (rain.clamp(0.0, 1.0), thunder.clamp(0.0, 1.0));
+    (
+        (1.0 - 0.107 * r.powf(1.6) - 0.132 * t.powf(1.5)).max(0.2),
+        (1.0 - 0.254 * r.powf(1.3) - 0.181 * t.powf(1.5)).max(0.2),
+    )
+}
+
 pub fn light_brightness(level: u8, ambient: f32) -> f32 {
     let dark = 1.0 - f32::from(level.min(15)) / 15.0;
     (1.0 - dark) / (dark * 3.0 + 1.0) * (1.0 - ambient) + ambient
@@ -1167,6 +1180,10 @@ pub struct Lighting {
     pub flicker: f32,
     pub end: bool,
     pub night_vision: f32,
+    /// The 1.21.11 sky light level scale for red and green, and for blue (`rain_light`); 0.0 is the
+    /// 1.8.9 formula, which folds the weather into `sun`.
+    pub sky_rg: f32,
+    pub sky_b: f32,
 }
 
 const END_LIGHT: [f32; 3] = [0.22, 0.28, 0.25];
@@ -1244,6 +1261,8 @@ impl Lighting {
         flicker: 0.0,
         end: false,
         night_vision: 0.0,
+        sky_rg: 0.0,
+        sky_b: 0.0,
     };
 
     fn level(&self, level: f32) -> f32 {
@@ -1261,14 +1280,28 @@ impl Lighting {
     }
 
     pub fn light(&self, sky: u8, block: u8) -> [f32; 3] {
-        let s = self.level(f32::from(sky)) * (self.sun * 0.95 + 0.05);
+        let modern = self.sky_rg > 0.0;
+        let time = self.sun * 0.95 + 0.05;
+        let (s, s_rg) = if modern {
+            (
+                self.level(f32::from(sky) * self.sky_b) * time,
+                self.level(f32::from(sky) * self.sky_rg) * time * (self.sun * 0.65 + 0.35),
+            )
+        } else {
+            let s = self.level(f32::from(sky)) * time;
+            (s, s * (self.sun * 0.65 + 0.35))
+        };
         let b = self.level(f32::from(block)) * (self.flicker * 0.1 + 1.5);
-        let s_rg = s * (self.sun * 0.65 + 0.35);
-        let warm = [
-            b,
-            b * ((b * 0.6 + 0.4) * 0.6 + 0.4),
-            b * (b * b * 0.6 + 0.4),
-        ];
+        let warm = if modern {
+            // The 1.21.11 torch tint measured on the real client (see shader.wgsl).
+            [b, b * 0.65, b * (0.41 - 0.14 * b).max(0.3)]
+        } else {
+            [
+                b,
+                b * ((b * 0.6 + 0.4) * 0.6 + 0.4),
+                b * (b * b * 0.6 + 0.4),
+            ]
+        };
         let base = [s_rg + warm[0], s_rg + warm[1], s + warm[2]];
         let mut mixed = [0.0; 3];
         for ((out, v), end) in mixed.iter_mut().zip(base).zip(END_LIGHT) {

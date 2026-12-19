@@ -62,6 +62,9 @@ pub struct ModelSetV774 {
     boxes: Vec<[[f32; 3]; 2]>,
     models: Vec<V774Model>,
     state_to_model: Vec<u32>,
+    /// For a state that holds water without being water (waterlogged blocks, kelp, seagrass), the
+    /// water model drawn in its cell as well.
+    state_to_water: Vec<u32>,
     /// A chest state's model without the lid, drawn while the lid swings as its own entity.
     lidless: HashMap<u32, u32>,
     textures: Vec<String>,
@@ -80,6 +83,7 @@ impl ModelSetV774 {
             boxes: Vec::new(),
             models: Vec::new(),
             state_to_model: Vec::new(),
+            state_to_water: Vec::new(),
             lidless: Default::default(),
             textures: vec!["stone".to_string()],
         }
@@ -91,6 +95,7 @@ impl ModelSetV774 {
             boxes: Vec::new(),
             models: Vec::new(),
             state_to_model: vec![NO_MODEL; registry.state_count()],
+            state_to_water: vec![NO_MODEL; registry.state_count()],
             lidless: Default::default(),
             textures: vec!["stone".to_string()],
         };
@@ -99,6 +104,7 @@ impl ModelSetV774 {
             baked: HashMap::new(),
             tile_map: HashMap::from([("stone".to_string(), 0u16)]),
             entity_models: HashMap::new(),
+            clear_pixels: HashMap::new(),
         };
 
         for state_id in 0..registry.state_count() as u32 {
@@ -134,6 +140,18 @@ impl ModelSetV774 {
             if let Some(idx) = model_idx {
                 set.state_to_model[state_id as usize] = idx;
             }
+            // Waterlogged blocks and the plants that always grow in water hold a water source.
+            let holds_water = entry.render_class != BlockRenderClass::Liquid
+                && (matches!(
+                    entry.short_name.as_str(),
+                    "kelp" | "kelp_plant" | "seagrass" | "tall_seagrass"
+                ) || info
+                    .properties
+                    .iter()
+                    .any(|(k, v)| k.as_ref() == "waterlogged" && v.as_ref() == "true"));
+            if holds_water && let Some(water) = builder.liquid(&mut set, "water", "0") {
+                set.state_to_water[state_id as usize] = water;
+            }
             if let Some(shape) =
                 block_entities::lidless_shape_of(&entry.short_name, &info.properties)
             {
@@ -144,6 +162,20 @@ impl ModelSetV774 {
             }
         }
         set
+    }
+
+    /// The water model drawn inside a waterlogged block or a water plant, if the state holds water.
+    pub fn water_model(&self, state: BlockState) -> Option<&V774Model> {
+        let slot = *self.state_to_water.get(state as usize)?;
+        self.models.get(slot as usize)
+    }
+
+    /// Whether the cell is full of water: a water block or a state that holds water.
+    pub fn holds_water(&self, state: BlockState) -> bool {
+        self.water_model(state).is_some()
+            || self
+                .model(state)
+                .is_some_and(|m| m.is_liquid && m.is_translucent)
     }
 
     pub fn model(&self, state: BlockState) -> Option<&V774Model> {
@@ -226,9 +258,29 @@ struct Builder {
     baked: HashMap<BakeKey, Option<u32>>,
     tile_map: HashMap<String, u16>,
     entity_models: HashMap<String, u32>,
+    /// Whether a block texture (animation strips included) has fully clear pixels.
+    clear_pixels: HashMap<String, bool>,
 }
 
 impl Builder {
+    /// Whether the block texture `name` has a fully transparent pixel, so a solid class block
+    /// that uses it (a campfire's flames, a sculk sensor's tendrils, a candle) needs alpha
+    /// testing or the clear pixels draw black.
+    fn has_clear_pixels(
+        &mut self,
+        read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
+        name: &str,
+    ) -> bool {
+        if let Some(&known) = self.clear_pixels.get(name) {
+            return known;
+        }
+        let clear = read(&format!("assets/minecraft/textures/block/{name}.png"))
+            .and_then(|bytes| mako_assets::decode_png(&bytes).ok())
+            .is_some_and(|image| image.rgba.iter().skip(3).step_by(4).any(|a| *a == 0));
+        self.clear_pixels.insert(name.to_string(), clear);
+        clear
+    }
+
     /// A chest or bed, built in code because the game draws it as a block
     /// entity.
     fn entity_model(
@@ -475,8 +527,16 @@ impl Builder {
                 .quads
                 .iter()
                 .any(|quad| quad.texture.ends_with("_overlay"));
+            let clear = matches!(render_class, BlockRenderClass::Opaque)
+                && !overlay
+                && baked_model
+                    .quads
+                    .iter()
+                    .any(|quad| self.has_clear_pixels(read, &quad.texture));
             let pass = match render_class {
-                BlockRenderClass::Opaque | BlockRenderClass::Air if overlay => PASS_CUTOUT as u8,
+                BlockRenderClass::Opaque | BlockRenderClass::Air if overlay || clear => {
+                    PASS_CUTOUT as u8
+                }
                 BlockRenderClass::Opaque | BlockRenderClass::Air => PASS_OPAQUE as u8,
                 BlockRenderClass::Cutout => PASS_CUTOUT as u8,
                 BlockRenderClass::Translucent | BlockRenderClass::Liquid => PASS_TRANSLUCENT as u8,

@@ -114,10 +114,18 @@ fn level_brightness(level: f32) -> f32 {
 
 fn lightmap(sky: f32, block: f32) -> vec3<f32> {
     let sun = frame.light.x;
-    let s = level_brightness(sky) * (sun * 0.95 + 0.05);
+    let modern = frame.extra.w > 0.0;
+    let time = sun * 0.95 + 0.05;
+    // The 1.21.11 lightmap scales the sky level per channel with the weather before the curve.
+    let s = level_brightness(select(sky, sky * frame.eye.w, modern)) * time;
     let b = level_brightness(block) * (frame.light.w * 0.1 + 1.5);
-    let s_rg = s * (sun * 0.65 + 0.35);
-    let warm = vec3<f32>(b, b * ((b * 0.6 + 0.4) * 0.6 + 0.4), b * (b * b * 0.6 + 0.4));
+    let s_rg = select(s * (sun * 0.65 + 0.35), level_brightness(sky * frame.extra.w) * time * (sun * 0.65 + 0.35), modern);
+    var warm = vec3<f32>(b, b * ((b * 0.6 + 0.4) * 0.6 + 0.4), b * (b * b * 0.6 + 0.4));
+    if modern {
+        // The 1.21.11 torch tint measured on the real client: green 0.65 and blue 0.41 minus 0.14 per
+        // unit of the red, to a floor of 0.3, instead of the 1.8.9 curve that whitens faster.
+        warm = vec3<f32>(b, b * 0.65, b * max(0.41 - 0.14 * b, 0.3));
+    }
     var c = clamp((vec3<f32>(s_rg, s_rg, s) + warm) * 0.96 + 0.03, vec3<f32>(0.0), vec3<f32>(1.0));
     if frame.extra.x > 0.5 {
         c = clamp(vec3<f32>(0.22, 0.28, 0.25) + c * 0.75, vec3<f32>(0.0), vec3<f32>(1.0));

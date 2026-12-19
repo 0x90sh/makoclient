@@ -8,6 +8,8 @@ import java.util.Map;
 
 final class Scenario {
 	String name;
+	/** Dimension id the scenario runs in (minecraft:the_nether); the overworld when absent. */
+	String dimension;
 	Start start;
 	int settle = 20;
 	boolean creative;

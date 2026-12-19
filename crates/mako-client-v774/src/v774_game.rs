@@ -126,6 +126,8 @@ const LABEL_FONT: &str = "assets/minecraft/textures/font/ascii.png";
 pub enum NetMessage {
     Event(Box<PlayEvent>),
     Dimension(Dimension),
+    /// The dimension type's `ultrawarm` flag, sent before the Join Game or Respawn it belongs to.
+    Ultrawarm(bool),
     Registries(Box<RegistryLookups>),
     ChatTypes(Vec<ChatFormat>),
     Closed(String),
@@ -212,6 +214,8 @@ pub struct Game {
     loading: LoadingScreen,
     /// The dimension the server last put the player in, for the loading screen's backdrop.
     dimension_name: String,
+    /// The current dimension type's `ultrawarm` flag (lava push), given to the player on join.
+    ultrawarm: bool,
     hud_hidden: bool,
     fov_scale: f32,
     screenshot_pending: bool,
@@ -419,6 +423,7 @@ impl Game {
             pause,
             loading: LoadingScreen::default(),
             dimension_name: String::new(),
+            ultrawarm: false,
             hud_hidden: false,
             fov_scale: 1.0,
             screenshot_pending: false,
@@ -624,7 +629,7 @@ pub fn load_assets_with(
             log::warn!("missing projectile texture {path}");
         }
     }
-    if let Some(image) = jar.glint_texture() {
+    if let Some(image) = jar.glint_texture_v774() {
         let size = mako_render::v774::GLINT_TEX_SIZE;
         entity_textures.push((entities::glint_slot(), [size, size], image.rgba));
     } else {
@@ -850,6 +855,10 @@ pub fn spawn_network(
                     _ => None,
                 };
                 if let Some(kind) = dimension_type {
+                    let ultrawarm = play.configured().dimension_ultrawarm(kind);
+                    if tx.send(NetMessage::Ultrawarm(ultrawarm)).is_err() {
+                        break "window closed".to_string();
+                    }
                     let dimension = play
                         .configured()
                         .dimension_info(kind)
@@ -1393,6 +1402,7 @@ impl Game {
                     self.apply(*event);
                 }
                 Ok(NetMessage::Dimension(dimension)) => self.reset_world(dimension),
+                Ok(NetMessage::Ultrawarm(flag)) => self.ultrawarm = flag,
                 Ok(NetMessage::Registries(lookups)) => {
                     self.world.registries = *lookups;
                     fill_entity_types(&mut self.world.registries);
@@ -1512,6 +1522,7 @@ impl Game {
                 self.set_render_distance(login.view_distance);
                 self.local
                     .join(login.entity_id, login.spawn.game_mode, login.hardcore);
+                self.local.set_ultrawarm(self.ultrawarm);
                 self.loading.begin(Instant::now(), LoadingBackdrop::Plain);
                 self.local.begin_loading();
                 self.dimension_name = login.spawn.dimension.clone();
@@ -1618,6 +1629,7 @@ impl Game {
                     hardcore,
                     respawn.copy_metadata,
                 );
+                self.local.set_ultrawarm(self.ultrawarm);
                 self.flat_world = respawn.spawn.flat;
                 let backdrop = LoadingBackdrop::for_change(
                     Some(self.dimension_name.as_str()),
@@ -2111,6 +2123,26 @@ impl Game {
         let sections = self.world.dimension.sections() as i32;
         if pos.y >= min && pos.y < min + sections {
             self.dirty.insert(pos);
+        }
+    }
+
+    /// The shot harness puts the oracle's blocks into the client's world without a server, so no
+    /// light update follows: recompute the sky light round them like the real server's engine
+    /// does (a roof shades what stands under it; the entities and the terrain read it).
+    #[cfg(feature = "dev")]
+    fn relight_shot_blocks(&mut self, lo: [i32; 3], hi: [i32; 3]) {
+        let registry = &self.assets.registry;
+        let opaque = |state: mako_world_v774::BlockState| {
+            let name = registry.short_name(state).unwrap_or("air");
+            !(name.ends_with("air")
+                || name == "barrier"
+                || name == "light"
+                || name.contains("glass")
+                || name.contains("water"))
+        };
+        let changed = self.world.relight_sky_box(lo, hi, 16, &opaque);
+        for [x, y, z] in changed {
+            self.mark_section_with_neighbours(SectionPos { x, y, z });
         }
     }
 
@@ -2670,6 +2702,7 @@ impl Game {
                     dir.version(VERSION_ID).ok()?.read(path).ok()
                 },
             );
+            self.entities.set_lighting(gfx.renderer.world().lighting());
             self.entities.fill(&scene, gfx.renderer.entities_v774_mut());
             self.banners.fill(
                 &self.world,
@@ -3408,7 +3441,8 @@ impl Game {
         eye: [f32; 3],
         dt: f32,
     ) {
-        let mut view = weather.state().view();
+        // Thunder is only felt where it rains: the game's thunder level is thunder times rain.
+        let mut view = weather.state().view_combined();
         let follows = Weather::sky_follows(world, eye);
         if !follows {
             view = WeatherView::default();
@@ -3614,8 +3648,25 @@ impl Game {
         if frame.hardcore {
             self.local.set_hardcore(true);
         }
+        #[cfg(feature = "dev")]
+        let mut placed: Option<([i32; 3], [i32; 3])> = None;
         for event in frame.events {
+            #[cfg(feature = "dev")]
+            if let PlayEvent::BlockUpdate(update) = &event {
+                let at = [update.location.x, update.location.y, update.location.z];
+                placed = Some(match placed {
+                    None => (at, at),
+                    Some((lo, hi)) => (
+                        [lo[0].min(at[0]), lo[1].min(at[1]), lo[2].min(at[2])],
+                        [hi[0].max(at[0]), hi[1].max(at[1]), hi[2].max(at[2])],
+                    ),
+                });
+            }
             self.apply(event);
+        }
+        #[cfg(feature = "dev")]
+        if let Some((lo, hi)) = placed {
+            self.relight_shot_blocks(lo, hi);
         }
         for _ in 0..frame.f5 {
             self.perspective = self.perspective.next();

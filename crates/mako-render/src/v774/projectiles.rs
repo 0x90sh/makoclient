@@ -141,6 +141,11 @@ pub fn arrow_quads(position: Vec3, rotation: Mat4, out: &mut Vec<MobQuad>) {
     );
 }
 
+/// The prongs' flat side stands upright in the flight direction in the real client: a trident
+/// thrown straight away from the player shows a vertical bar of prongs (the `trident_glint` frames
+/// of `1.21.11-projectile-shots`); without this roll ours lay on its side.
+const TRIDENT_ROLL: f32 = std::f32::consts::FRAC_PI_2;
+
 /// Pushes a thrown trident at `position` with its prongs along `rotation`
 /// ([`flight_rotation`]); the prongs start at the position. Clears `out`.
 pub fn trident_quads(position: Vec3, rotation: Mat4, out: &mut Vec<MobQuad>) {
@@ -149,6 +154,7 @@ pub fn trident_quads(position: Vec3, rotation: Mat4, out: &mut Vec<MobQuad>) {
     // then turn up (+Y) into the flight direction (+Z).
     let m = Mat4::from_translation(position)
         * rotation
+        * Mat4::from_rotation_z(TRIDENT_ROLL)
         * Mat4::from_rotation_x(std::f32::consts::FRAC_PI_2)
         * Mat4::from_scale(Vec3::new(-1.0, -1.0, 1.0));
     let inv = [
@@ -249,8 +255,9 @@ mod tests {
             "prongs reach 4 texels: {hi}"
         );
         assert!((lo + 27.0 / 16.0).abs() < 1e-5, "pole reaches back: {lo}");
-        let (x_lo, x_hi) = extent_along(&quads, Vec3::X);
-        assert!((x_hi - 2.5 / 16.0).abs() < 1e-5 && (x_lo + 2.5 / 16.0).abs() < 1e-5);
+        // The prongs spread up and down (the real client's frames), not sideways.
+        let (y_lo, y_hi) = extent_along(&quads, Vec3::Y);
+        assert!((y_hi - 2.5 / 16.0).abs() < 1e-5 && (y_lo + 2.5 / 16.0).abs() < 1e-5);
         assert!(centre(&quads).z < 0.0);
     }
 
