@@ -227,6 +227,16 @@ ENTITY_BOXES["head_skins-a"] = {
     "plain player head": (90, 250, 110, 110), "skinned player heads": (230, 250, 250, 110),
     "piglin heads": (460, 250, 394, 110), "wall heads": (150, 120, 560, 100), "stone wall baseline": (0, 100, 100, 40)}
 
+# Maps (scenarios/1.21.11-map-shots): the palette map in three frames (turned 0, 1 and 2 quarter turns) and a glow
+# frame above, held with both hands looking at the horizon and 45 degrees down, held with the off hand busy, and
+# a bare stone wall baseline.
+ENTITY_BOXES["map_frames-frames"] = {
+    "map turned 1": (150, 175, 90, 88), "map plain": (385, 175, 84, 88), "map turned 2": (615, 175, 90, 88),
+    "map in glow frame": (383, 10, 88, 94), "all frames": (140, 5, 580, 265), "stone wall baseline": (0, 100, 100, 40)}
+ENTITY_BOXES["map_held-held"] = {"held map and arms": (240, 360, 400, 120)}
+ENTITY_BOXES["map_held_down-held"] = {"held map and arms": (200, 20, 460, 460), "map picture": (250, 50, 360, 355)}
+ENTITY_BOXES["map_held_offhand-held"] = {"one handed map": (600, 225, 254, 255), "right arm": (660, 410, 120, 70)}
+
 # Dragon heads with the jaw shut and open, a banner on each side, then the same frame 3 ticks later (38).
 for _m in "abcdefg":
     ENTITY_BOXES[f"dragon_wave-{_m}"] = {

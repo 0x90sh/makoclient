@@ -91,6 +91,7 @@ mod banners;
 mod dirty;
 mod entities;
 mod lids;
+mod maps;
 mod skulls;
 use dirty::DirtyQueue;
 use entities::EntitiesV774Client;
@@ -265,6 +266,8 @@ pub struct Game {
     tag_style: mako_render::LabelStyle,
     sign_text: SignTexts,
     banners: banners::Banners,
+    maps: maps::MapStore,
+    map_draw: maps::MapDraw,
     lids: lids::Lids,
     lid_dirty: Vec<[i32; 3]>,
     skulls: skulls::Skulls,
@@ -475,6 +478,8 @@ impl Game {
             tag_style,
             sign_text: SignTexts::default(),
             banners: banners::Banners::default(),
+            maps: maps::MapStore::default(),
+            map_draw: maps::MapDraw::default(),
             lids: lids::Lids::default(),
             lid_dirty: Vec::new(),
             skulls: skulls::Skulls::default(),
@@ -1489,6 +1494,8 @@ impl Game {
         self.world.reset(dimension);
         self.entities.clear();
         self.banners.clear();
+        self.maps.clear();
+        self.map_draw.clear();
         self.lids.clear();
         self.skulls.clear();
         self.dirty.clear();
@@ -1560,6 +1567,7 @@ impl Game {
                     shots.joined(&self.player.name);
                 }
             }
+            PlayEvent::MapItemData(packet) => self.maps.apply(&packet),
             PlayEvent::ViewDistance(chunks) => self.set_render_distance(chunks),
             PlayEvent::Time(time) => {
                 if time.tick_day_time {
@@ -2614,6 +2622,7 @@ impl Game {
                 }),
                 ..OverlayView::default()
             });
+            self.map_draw.begin_frame();
             if hand_visible {
                 let uuid = self
                     .player
@@ -2651,18 +2660,52 @@ impl Game {
                     bobbing,
                     using: self.local.hand_use(),
                 };
-                let uploads = self.hand.fill(
-                    &scene,
-                    [entities::held_item_slot(), entities::offhand_item_slot()],
-                    |name| {
-                        let dir = MinecraftDir::locate().ok()?;
-                        dir.version(VERSION_ID)
-                            .ok()?
-                            .with_packs(v774_packs::current_stack())
-                            .held_item_v774(name)
-                    },
-                    gfx.renderer.hand_v774_mut(),
-                );
+                let held_map = (scene.main.name == Some("minecraft:filled_map"))
+                    .then(|| {
+                        frame.visible.added.iter().find_map(|c| match c {
+                            mako_protocol::v774::slot::DataComponent::MapId(id) => Some(*id),
+                            _ => None,
+                        })
+                    })
+                    .flatten();
+                let bake = |name: &str| {
+                    let dir = MinecraftDir::locate().ok()?;
+                    dir.version(VERSION_ID)
+                        .ok()?
+                        .with_packs(v774_packs::current_stack())
+                        .held_item_v774(name)
+                };
+                let uploads = if let Some(id) = held_map {
+                    let (matrix, off_upload) = self.hand.fill_map(
+                        &scene,
+                        scene.off.name.is_none(),
+                        entities::offhand_item_slot(),
+                        bake,
+                        gfx.renderer.hand_v774_mut(),
+                    );
+                    self.map_draw.draw(
+                        &self.maps,
+                        id,
+                        maps::Placement {
+                            matrix,
+                            mount: maps::Mount::Held,
+                            brightness: brightness * maps::HELD_LIGHT,
+                        },
+                        gfx.renderer.hand_v774_mut(),
+                        &mut |path| {
+                            let dir = MinecraftDir::locate().ok()?;
+                            dir.version(VERSION_ID).ok()?.read(path).ok()
+                        },
+                    );
+                    [None, off_upload]
+                } else {
+                    self.hand.fill(
+                        &scene,
+                        [entities::held_item_slot(), entities::offhand_item_slot()],
+                        bake,
+                        gfx.renderer.hand_v774_mut(),
+                    )
+                };
                 for upload in uploads.into_iter().flatten() {
                     if !gfx.renderer.write_entity_v774_texture(
                         upload.slot,
@@ -2742,6 +2785,22 @@ impl Game {
             );
             self.entities.set_lighting(gfx.renderer.world().lighting());
             self.entities.fill(&scene, gfx.renderer.entities_v774_mut());
+            for frame_map in self.entities.drain_frame_maps() {
+                self.map_draw.draw(
+                    &self.maps,
+                    frame_map.id,
+                    maps::Placement {
+                        matrix: frame_map.matrix,
+                        mount: maps::Mount::Framed,
+                        brightness: frame_map.brightness,
+                    },
+                    gfx.renderer.entities_v774_mut(),
+                    &mut |path| {
+                        let dir = MinecraftDir::locate().ok()?;
+                        dir.version(VERSION_ID).ok()?.read(path).ok()
+                    },
+                );
+            }
             self.banners.fill(
                 &self.world,
                 &self.assets.registry,
@@ -2769,6 +2828,13 @@ impl Game {
                     dir.version(VERSION_ID).ok()?.read(path).ok()
                 },
             );
+            for (slot, image) in self.map_draw.drain_uploads() {
+                gfx.renderer.write_entity_v774_texture(
+                    slot,
+                    [image.width, image.height],
+                    &image.rgba,
+                );
+            }
             for (slot, image) in self.lids.drain_uploads() {
                 gfx.renderer.write_entity_v774_texture(
                     slot,
