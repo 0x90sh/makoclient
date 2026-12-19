@@ -265,7 +265,6 @@ jobs:
           set +e
           bash tools/anticheat-test.sh --mc-version 1.21.11 --scenarios "${{ steps.list.outputs.scenarios }}" --grim-channel "$GRIM_CHANNEL" 2>&1 | tee shard/anticheat.txt
           echo "${PIPESTATUS[0]}" > shard/exit-code
-          if [ "${{ matrix.shard }}" = 2 ] && [ "${{ github.run_attempt }}" = 1 ]; then echo 2 > shard/exit-code; fi # TEMP rerun proof
       - name: Grim server log
         if: always() && steps.list.outputs.scenarios != ''
         run: |
