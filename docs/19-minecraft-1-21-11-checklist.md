@@ -15,14 +15,14 @@ First filled in on 2026-12-10 from main at #229.
 | 1. Movement and physics | 96 % | 82 % |
 | 2. Combat | 86 % | 75 % |
 | 3. World and blocks | 73 % | 73 % |
-| 4. Entities | 97 % | 64 % |
+| 4. Entities | 97 % | 61 % |
 | 5. Inventory and items | 82 % | 70 % |
 | 6. HUD | 85 % | 83 % |
 | 7. Screens and menus | 76 % | 68 % |
 | 8. Sound | 93 % | 71 % |
 | 9. Network and protocol | 88 % | 82 % |
 | 10. Client basics | 86 % | 79 % |
-| **All** | **83 %** | **75 %** |
+| **All** | **83 %** | **74 %** |
 
 Update the score when a row changes.
 
@@ -92,7 +92,7 @@ Update the score when a row changes.
 | Item | Status | Parity | Who |
 | --- | --- | --- | --- |
 | Track spawn, move, look, teleport, destroy | ✅ | | |
-| Interpolated movement: three-step position, body, head and pitch lerp for other entities, relative move packets rounded to 1/4096, Teleport and Entity Position Sync, head rotation, body turning of mobs (head limit 75, stable ramp) and of players and mannequins (limit 50). Not yet: a player or mannequin walking in another direction than its yaw (body turn kept from the old rule, unproven), riding and vehicles | ✅ | trace (`1.21.11-interp`, 9 scenarios, run 50413274213: pig walk, slow updates, diagonal turn, spin, teleport, hop, slow look; mannequin walk and spin), `interp_1211` replays the recorded packets and compares x, y, z, yaw, pitch, head and body with their previous values bit for bit every tick | |
+| Interpolated movement: three-step position, body, head and pitch lerp for other entities, relative move packets rounded to 1/4096, Teleport and Entity Position Sync, head rotation, body turning of mobs (head limit 75, stable ramp) and of players and mannequins (limit 50). Not yet: a player or mannequin walking in another direction than its yaw (body turn kept from the old rule, unproven), riding and vehicles | 🟡 | trace (`1.21.11-interp`, 9 scenarios, run 50413274213: pig walk, slow updates, diagonal turn, spin, teleport, hop, slow look; mannequin walk and spin), `interp_1211` replays the recorded packets and compares x, y, z, yaw, pitch, head and body with their previous values bit for bit every tick | |
 | Player model: classic and slim (slim is drawn on the wide model), outer layers | 🟡 | visual: oracle mannequin with the default Alex skin, standing, against our default-skin player (scenario 12 frame d, run 49911160568, lavapipe): 2.89 % mean diff, 6.38 % pixels off, mostly the missing ground shadow. Crouching (lean, lower body, 0.125 block drop) is drawn and compared with the same frames (5.25 % / 10.12 %). Swimming, outer layers on a downloaded skin and the classic model are not compared | |
 | Skins and capes | 🟡 | | |
 | Name tags (players, custom-named mobs, armour stands; team colour and visibility; below-name line; no crosshair-only mob names, ASCII glyphs only) | 🟡 | visual: oracle scenario 14 (`1.21.11-entity-shots`, run 50322252814, our side with lavapipe on LXC 110): husks, armour stands, a pig and a cow with custom names, teams `red` (colour red, rule `never`) and `blue` (prefix, suffix, colour aqua, rule `hideForOtherTeams`), three frames. Tag boxes sit on the same pixels as the real client's (hitbox height from the size table, so a husk tag is level with an armour stand's); which tags show matches in all three frames: a named mob on the crosshair shows nothing, a `never` team hides a mob's tag, an armour stand ignores the team rule, a far tag shrinks, team prefix, suffix and colour apply to mob names. Region diff against a 5.45 % mean / 0 % pixels-off bare-sky baseline (the sky differs): `Zed` 8.06 / 5.97 %, `Reddy` 7.03 / 4.64 %, `Farmer Cow` 1.70 / 4.55 %, `Far Pig` 8.15 / 27.00 % (our husk arm differs under it); `Stand` and `Bluey` stay at 20.72 / 97.98 % and 21.22 / 98.97 % because the real text is 75 to 93 % bright (white reads 192 to 241, aqua 66,197,197) and ours is full colour: the brightness changed between frames (200 then 219 on `Stand`) and differs per tag, which fits the light level at the entity while the oracle world was still lighting up, and ours ignores light (not confirmed). Not proven: below-name scores (vanilla only shows them on players, the oracle has one), tags of other real players, light-dimmed text | |
