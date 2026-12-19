@@ -13,7 +13,7 @@ pub use effects::{
 };
 pub use rng::Rng;
 pub use spawn::{entity_status, from_packet, make};
-pub use spec::{Behaviour, BlockTexture, Sprite, sheet_uv};
+pub use spec::{Anim, Behaviour, BlockTexture, Sprite, sheet_uv};
 
 pub const CAP: usize = 4000;
 const MAX_PER_PACKET: i32 = 1000;

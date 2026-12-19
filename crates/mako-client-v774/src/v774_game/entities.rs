@@ -80,8 +80,29 @@ pub fn mob_overlay_slot(index: usize) -> Option<u16> {
     None
 }
 
+fn eyes_count() -> u16 {
+    MOB_MODELS
+        .iter()
+        .filter(|m| m.eyes_texture.is_some())
+        .count() as u16
+}
+
+/// The texture cell of the glowing eyes of model `index`, after the overlay cells.
+pub fn mob_eyes_slot(index: usize) -> Option<u16> {
+    let mut next = model_count() + overlay_count();
+    for (i, model) in MOB_MODELS.iter().enumerate() {
+        if model.eyes_texture.is_some() {
+            if i == index {
+                return Some(next);
+            }
+            next += 1;
+        }
+    }
+    None
+}
+
 pub fn alex_slot() -> u16 {
-    model_count() + overlay_count()
+    model_count() + overlay_count() + eyes_count()
 }
 
 const VILLAGER_TYPES: [&str; 7] = [
@@ -162,6 +183,9 @@ pub fn texture_plan() -> Vec<(u16, &'static str, [u32; 2])> {
     for (i, model) in MOB_MODELS.iter().enumerate() {
         plan.push((mob_base_slot(i), model.texture, model.tex_size));
         if let (Some(slot), Some(path)) = (mob_overlay_slot(i), model.overlay_texture) {
+            plan.push((slot, path, model.tex_size));
+        }
+        if let (Some(slot), Some(path)) = (mob_eyes_slot(i), model.eyes_texture) {
             plan.push((slot, path, model.tex_size));
         }
     }
@@ -329,10 +353,31 @@ pub fn steve_slot() -> u16 {
         .unwrap_or(0) as u16
 }
 
-fn default_slot(uuid: u128) -> u16 {
+/// The default skins of 1.21.11 by name, each in a slim and a wide version.
+pub const DEFAULT_SKIN_NAMES: [&str; 9] = [
+    "alex", "ari", "efe", "kai", "makena", "noor", "steve", "sunny", "zuri",
+];
+
+/// Which of the eighteen default skins a player without a downloaded one wears: the slim ones
+/// first, then the wide ones, both in the order of `DEFAULT_SKIN_NAMES`, picked by the UUID's
+/// Java hash modulo 18 (measured on the real 1.21.11 client, 67 ids).
+pub fn default_skin_index(uuid: u128) -> usize {
     let bits = (uuid >> 64) as u64 ^ uuid as u64;
     let hash = (bits >> 32) as i32 ^ bits as i32;
-    if hash & 1 == 1 {
+    hash.rem_euclid(18) as usize
+}
+
+/// The jar path of default skin `index` (0 to 17).
+pub fn default_skin_path(index: usize) -> String {
+    let kind = if index < 9 { "slim" } else { "wide" };
+    format!(
+        "assets/minecraft/textures/entity/player/{kind}/{}.png",
+        DEFAULT_SKIN_NAMES[index % 9]
+    )
+}
+
+fn default_slot(uuid: u128) -> u16 {
+    if default_skin_index(uuid) < 9 {
         alex_slot()
     } else {
         steve_slot()
@@ -342,7 +387,7 @@ fn default_slot(uuid: u128) -> u16 {
 /// The default skin a player without a downloaded one wears, the way the
 /// entity renderer picks it.
 pub fn default_skin_model(uuid: u128) -> SkinModel {
-    if default_slot(uuid) == alex_slot() {
+    if default_skin_index(uuid) < 9 {
         SkinModel::Slim
     } else {
         SkinModel::Classic
@@ -792,6 +837,11 @@ impl EntitiesV774Client {
         if world.entities.is_empty() {
             return;
         }
+        let local_spectator = world
+            .entities
+            .get(scene.local_id)
+            .and_then(|e| world.players.get(e.uuid))
+            .is_some_and(|i| i.game_mode == 3);
         let max_distance = scene.render_distance as f32 * 16.0 + DISTANCE_MARGIN;
         let view_proj =
             camera.relative_view_proj_reaching(scene.aspect, Mat4::IDENTITY, max_distance);
@@ -913,7 +963,14 @@ impl EntitiesV774Client {
             } else {
                 Self::brightness(world, absolute.as_vec3())
             };
-            if entity.is_invisible() {
+            // A spectator is not drawn for players of other game modes.
+            let hidden_spectator = name == "minecraft:player"
+                && world
+                    .players
+                    .get(entity.uuid)
+                    .is_some_and(|i| i.game_mode == 3)
+                && !local_spectator;
+            if entity.is_invisible() || hidden_spectator {
                 // Fire is not part of the model: an invisible burning entity still shows it.
                 if burning {
                     self.push_flames(name, entity, position, camera, mesh);
@@ -1061,6 +1118,9 @@ impl EntitiesV774Client {
             mesh.push(&self.quads, false, slot, tex_size, brightness, pose.hurt);
             if let Some(overlay) = mob_overlay_slot(index) {
                 mesh.push(&self.quads, true, overlay, tex_size, brightness, pose.hurt);
+            }
+            if let Some(eyes) = mob_eyes_slot(index) {
+                mesh.push_emissive(&self.quads, eyes, tex_size);
             }
             if model.name == "minecraft:villager" {
                 let (kind, profession, level) = match entity.metadata.get(&18) {
@@ -1218,6 +1278,7 @@ mod tests {
         assert_eq!(slots.len(), plan.len(), "slots must be unique");
         let count = model_count()
             + overlay_count()
+            + eyes_count()
             + 1
             + VILLAGER_TYPES.len() as u16
             + VILLAGER_PROFESSIONS.len() as u16
@@ -1230,17 +1291,24 @@ mod tests {
     }
 
     #[test]
-    fn default_slot_picks_steve_or_alex_by_uuid_parity() {
-        let mut steve = 0;
-        let mut alex = 0;
-        for uuid in 0..64u128 {
-            match default_slot(uuid) {
-                s if s == steve_slot() => steve += 1,
-                s if s == alex_slot() => alex += 1,
-                other => panic!("unexpected slot {other}"),
-            }
+    fn default_skins_follow_the_uuid_hash_the_way_the_real_client_does() {
+        // Ids and the skins the real 1.21.11 client gave them (oracle run 50471418579).
+        let measured = [
+            ("03ba29a1-d6bd-32ba-90b2-375e4d65abc9", "slim/efe"),
+            ("faa5dca3-c3d4-354b-ae1b-dde9e5a14b3b", "slim/makena"),
+            ("15e4f325-c748-36a3-8c9a-e454e9162eca", "wide/ari"),
+            ("40f5db53-a47a-33ee-b1f6-db0e20deded4", "wide/steve"),
+            ("4b94bf2e-50a0-3844-9e30-ef8ab8d7544b", "slim/noor"),
+        ];
+        for (id, skin) in measured {
+            let uuid = u128::from_str_radix(&id.replace('-', ""), 16).unwrap();
+            let path = default_skin_path(default_skin_index(uuid));
+            assert!(path.ends_with(&format!("{skin}.png")), "{id}: {path}");
+            let slim = skin.starts_with("slim");
+            assert_eq!(default_skin_model(uuid) == SkinModel::Slim, slim, "{id}");
+            let body = if slim { alex_slot() } else { steve_slot() };
+            assert_eq!(default_slot(uuid), body, "{id}");
         }
-        assert!(steve > 0 && alex > 0);
     }
 
     fn world_with_entities() -> World {

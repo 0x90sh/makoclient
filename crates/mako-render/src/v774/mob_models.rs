@@ -125,6 +125,8 @@ pub struct MobModel {
     pub texture: &'static str,
     pub tex_size: [u32; 2],
     pub overlay_texture: Option<&'static str>,
+    /// The glowing eyes texture, drawn over the whole model at full brightness.
+    pub eyes_texture: Option<&'static str>,
     pub scale: f32,
     pub baby: Baby,
     pub parts: &'static [MobPart],
@@ -142,6 +144,7 @@ const fn model(
         texture,
         tex_size,
         overlay_texture: None,
+        eyes_texture: None,
         scale,
         baby: Baby::None,
         parts,
@@ -151,6 +154,16 @@ const fn model(
 impl MobModel {
     const fn with_baby(mut self, baby: Baby) -> Self {
         self.baby = baby;
+        self
+    }
+
+    const fn with_overlay(mut self, texture: &'static str) -> Self {
+        self.overlay_texture = Some(texture);
+        self
+    }
+
+    const fn with_eyes(mut self, texture: &'static str) -> Self {
+        self.eyes_texture = Some(texture);
         self
     }
 }
@@ -196,6 +209,80 @@ static WITHER_PARTS: [MobPart; 6] = [
     part("left_arm", &SKELETON_ARM_L, [5.0, 2.0, 0.0]).arm(0.0),
     part("right_leg", &SKELETON_LEG, [-2.0, 12.0, 0.0]).limb(0.0, LEG_SWING),
     part("left_leg", &SKELETON_LEG_L, [2.0, 12.0, 0.0]).limb(PI, LEG_SWING),
+];
+
+const OUTER: f32 = 0.25;
+const STRAY_HEAD_OUT: [Cube; 1] = [ZOMBIE_HEAD[0].grow(OUTER)];
+const STRAY_BODY_OUT: [Cube; 1] = [ZOMBIE_BODY.grow(OUTER)];
+const STRAY_ARM_OUT: [Cube; 1] = [SKELETON_ARM[0].grow(OUTER)];
+const STRAY_ARM_L_OUT: [Cube; 1] = [SKELETON_ARM_L[0].grow(OUTER)];
+const STRAY_LEG_OUT: [Cube; 1] = [SKELETON_LEG[0].grow(OUTER)];
+const STRAY_LEG_L_OUT: [Cube; 1] = [SKELETON_LEG_L[0].grow(OUTER)];
+
+/// The stray: a skeleton with a clothing layer in its own texture, inflated by a quarter pixel.
+static STRAY_PARTS: [MobPart; 12] = [
+    part("head", &ZOMBIE_HEAD, [0.0, 0.0, 0.0]).look(),
+    part("body", &[ZOMBIE_BODY], [0.0, 0.0, 0.0]),
+    part("right_arm", &SKELETON_ARM, [-5.0, 2.0, 0.0]).anim(PartAnim::RaisedArm { side: 1.0 }),
+    part("left_arm", &SKELETON_ARM_L, [5.0, 2.0, 0.0]).anim(PartAnim::RaisedArm { side: -1.0 }),
+    part("right_leg", &SKELETON_LEG, [-2.0, 12.0, 0.0]).limb(0.0, LEG_SWING),
+    part("left_leg", &SKELETON_LEG_L, [2.0, 12.0, 0.0]).limb(PI, LEG_SWING),
+    part("head_layer", &STRAY_HEAD_OUT, [0.0, 0.0, 0.0])
+        .of(0)
+        .over(),
+    part("body_layer", &STRAY_BODY_OUT, [0.0, 0.0, 0.0])
+        .of(1)
+        .over(),
+    part("right_arm_layer", &STRAY_ARM_OUT, [0.0, 0.0, 0.0])
+        .of(2)
+        .over(),
+    part("left_arm_layer", &STRAY_ARM_L_OUT, [0.0, 0.0, 0.0])
+        .of(3)
+        .over(),
+    part("right_leg_layer", &STRAY_LEG_OUT, [0.0, 0.0, 0.0])
+        .of(4)
+        .over(),
+    part("left_leg_layer", &STRAY_LEG_L_OUT, [0.0, 0.0, 0.0])
+        .of(5)
+        .over(),
+];
+
+// The drowned keeps its left limbs at their own texture offsets (32, 48) and (16, 48) instead of
+// mirroring the right ones (read off its texture: the zombie's lower left quarter is empty).
+const DROWNED_ARM_L: [Cube; 1] = [c([32.0, 48.0], [-1.0, -2.0, -2.0], [4.0, 12.0, 4.0])];
+const DROWNED_LEG_L: [Cube; 1] = [c([16.0, 48.0], [-2.0, 0.0, -2.0], [4.0, 12.0, 4.0])];
+const DROWNED_HEAD_OUT: [Cube; 1] = [ZOMBIE_HEAD[0].grow(OUTER)];
+const DROWNED_BODY_OUT: [Cube; 1] = [ZOMBIE_BODY.grow(OUTER)];
+const DROWNED_ARM_R_OUT: [Cube; 1] = [BIPED_ARM_R[0].grow(OUTER)];
+const DROWNED_ARM_L_OUT: [Cube; 1] = [DROWNED_ARM_L[0].grow(OUTER)];
+const DROWNED_LEG_R_OUT: [Cube; 1] = [BIPED_LEG_R[0].grow(OUTER)];
+const DROWNED_LEG_L_OUT: [Cube; 1] = [DROWNED_LEG_L[0].grow(OUTER)];
+
+static DROWNED_PARTS: [MobPart; 12] = [
+    part("head", &ZOMBIE_HEAD, [0.0, 0.0, 0.0]).look(),
+    part("body", &[ZOMBIE_BODY], [0.0, 0.0, 0.0]),
+    part("right_arm", &BIPED_ARM_R, [-5.0, 2.0, 0.0]).anim(PartAnim::RaisedArm { side: 1.0 }),
+    part("left_arm", &DROWNED_ARM_L, [5.0, 2.0, 0.0]).anim(PartAnim::RaisedArm { side: -1.0 }),
+    part("right_leg", &BIPED_LEG_R, [-1.9, 12.0, 0.0]).limb(0.0, LEG_SWING),
+    part("left_leg", &DROWNED_LEG_L, [1.9, 12.0, 0.0]).limb(PI, LEG_SWING),
+    part("head_layer", &DROWNED_HEAD_OUT, [0.0, 0.0, 0.0])
+        .of(0)
+        .over(),
+    part("body_layer", &DROWNED_BODY_OUT, [0.0, 0.0, 0.0])
+        .of(1)
+        .over(),
+    part("right_arm_layer", &DROWNED_ARM_R_OUT, [0.0, 0.0, 0.0])
+        .of(2)
+        .over(),
+    part("left_arm_layer", &DROWNED_ARM_L_OUT, [0.0, 0.0, 0.0])
+        .of(3)
+        .over(),
+    part("right_leg_layer", &DROWNED_LEG_R_OUT, [0.0, 0.0, 0.0])
+        .of(4)
+        .over(),
+    part("left_leg_layer", &DROWNED_LEG_L_OUT, [0.0, 0.0, 0.0])
+        .of(5)
+        .over(),
 ];
 
 const CREEPER_LEG: [Cube; 1] = [c([0.0, 16.0], [-2.0, 0.0, -2.0], [4.0, 6.0, 4.0])];
@@ -517,7 +604,7 @@ pub const DEFAULT_STAND_POSES: [[f32; 3]; 6] = [
     [1.0, 0.0, 1.0],
 ];
 
-pub const MOB_MODELS: [MobModel; 19] = [
+pub const MOB_MODELS: [MobModel; 22] = [
     model(
         "minecraft:zombie",
         "assets/minecraft/textures/entity/zombie/zombie.png",
@@ -546,14 +633,24 @@ pub const MOB_MODELS: [MobModel; 19] = [
         [64, 32],
         1.0,
         &SPIDER_PARTS,
-    ),
+    )
+    .with_eyes("assets/minecraft/textures/entity/spider_eyes.png"),
+    model(
+        "minecraft:cave_spider",
+        "assets/minecraft/textures/entity/spider/cave_spider.png",
+        [64, 32],
+        0.7,
+        &SPIDER_PARTS,
+    )
+    .with_eyes("assets/minecraft/textures/entity/spider_eyes.png"),
     model(
         "minecraft:enderman",
         "assets/minecraft/textures/entity/enderman/enderman.png",
         [64, 32],
         1.0,
         &ENDERMAN_PARTS,
-    ),
+    )
+    .with_eyes("assets/minecraft/textures/entity/enderman/enderman_eyes.png"),
     model(
         "minecraft:witch",
         "assets/minecraft/textures/entity/witch.png",
@@ -582,6 +679,7 @@ pub const MOB_MODELS: [MobModel; 19] = [
         texture: "assets/minecraft/textures/entity/sheep/sheep.png",
         tex_size: [64, 32],
         overlay_texture: Some("assets/minecraft/textures/entity/sheep/sheep_wool.png"),
+        eyes_texture: None,
         scale: 1.0,
         baby: Baby::Quad,
         parts: &SHEEP_PARTS,
@@ -632,6 +730,23 @@ pub const MOB_MODELS: [MobModel; 19] = [
         1.2,
         &WITHER_PARTS,
     ),
+    model(
+        "minecraft:stray",
+        "assets/minecraft/textures/entity/skeleton/stray.png",
+        [64, 32],
+        1.0,
+        &STRAY_PARTS,
+    )
+    .with_overlay("assets/minecraft/textures/entity/skeleton/stray_overlay.png"),
+    model(
+        "minecraft:drowned",
+        "assets/minecraft/textures/entity/zombie/drowned.png",
+        [64, 64],
+        1.0,
+        &DROWNED_PARTS,
+    )
+    .with_baby(Baby::Biped)
+    .with_overlay("assets/minecraft/textures/entity/zombie/drowned_outer_layer.png"),
     model(
         "minecraft:slime",
         "assets/minecraft/textures/entity/slime/slime.png",
