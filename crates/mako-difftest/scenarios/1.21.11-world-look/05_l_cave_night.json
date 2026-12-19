@@ -1,0 +1,210 @@
+{
+ "name": "l_cave_night",
+ "loose": true,
+  "harness_gamma": 0.5,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 8.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -4
+   ],
+   "to": [
+    6,
+    10,
+    22
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -3,
+    4,
+    -2
+   ],
+   "to": [
+    3,
+    6,
+    20
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    -3,
+    4,
+    8
+   ],
+   "to": [
+    0,
+    6,
+    20
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -2,
+    4,
+    8
+   ],
+   "to": [
+    3,
+    6,
+    14
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    3,
+    5,
+    4
+   ],
+   "to": [
+    3,
+    5,
+    4
+   ],
+   "state": "minecraft:wall_torch[facing=west]"
+  },
+  {
+   "from": [
+    -3,
+    5,
+    6
+   ],
+   "to": [
+    -3,
+    5,
+    6
+   ],
+   "state": "minecraft:wall_torch[facing=east]"
+  },
+  {
+   "from": [
+    2,
+    6,
+    12
+   ],
+   "to": [
+    2,
+    6,
+    12
+   ],
+   "state": "minecraft:glowstone"
+  },
+  {
+   "from": [
+    -1,
+    3,
+    15
+   ],
+   "to": [
+    1,
+    3,
+    18
+   ],
+   "state": "minecraft:lava[level=0]"
+  },
+  {
+   "from": [
+    0,
+    4,
+    10
+   ],
+   "to": [
+    0,
+    4,
+    10
+   ],
+   "state": "minecraft:torch"
+  },
+  {
+   "from": [
+    1,
+    4,
+    2
+   ],
+   "to": [
+    1,
+    4,
+    2
+   ],
+   "state": "minecraft:redstone_torch[lit=true]"
+  },
+  {
+   "from": [
+    -2,
+    4,
+    12
+   ],
+   "to": [
+    -2,
+    4,
+    12
+   ],
+   "state": "minecraft:sea_lantern"
+  },
+  {
+   "from": [
+    2,
+    4,
+    16
+   ],
+   "to": [
+    2,
+    4,
+    16
+   ],
+   "state": "minecraft:shroomlight"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "fillbiome -16 0 -12 16 12 34 minecraft:plains",
+    "time set 18000"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 300,
+   "keys": "",
+   "screenshot": "view"
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "yaw": 50.0,
+   "pitch": 15.0,
+   "screenshot": "right"
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "yaw": -50.0,
+   "pitch": 15.0,
+   "screenshot": "left"
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 60.0,
+   "screenshot": "down"
+  }
+ ],
+ "cleanup": [
+  "time set 6000"
+ ]
+}

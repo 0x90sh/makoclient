@@ -248,6 +248,22 @@ for _g in PASSIVE_GROUPS:
     for _v in ("front", "side", "top"):
         ENTITY_BOXES[f"passive_{_g}_{_v}-a"] = _passive_boxes(_g, _v)
 
+# Hostile mob close-ups (scenarios/1.21.11-shots-mobs-hostile): one mob in the middle of the frame, front, side and
+# back. The mob box is the middle of the frame above the hand; the baselines are empty stone and empty sky.
+_HOSTILE = ROOT / "crates/mako-difftest/scenarios/1.21.11-shots-mobs-hostile"
+_WIDE = {"ghast": (127, 0, 600, 330), "elder_guardian": (127, 20, 600, 380), "ravager": (127, 20, 600, 400),
+         "phantom": (127, 120, 600, 220), "wither": (127, 60, 600, 360), "warden": (177, 20, 500, 400)}
+for _file in sorted(_HOSTILE.glob("*.json")) if _HOSTILE.exists() else []:
+    _sc = json.loads(_file.read_text())
+    for _step in _sc["steps"]:
+        _shot = _step.get("screenshot")
+        if not _shot:
+            continue
+        _mob = _shot.rsplit("_", 1)[0].removesuffix("_s0") if _shot.rsplit("_", 1)[-1] in ("front", "side", "back") else _shot
+        ENTITY_BOXES[f"{_sc['name']}-{_shot}"] = {
+            "mob": _WIDE.get(_mob, (227, 60, 400, 340)),
+            "stone baseline": (0, 380, 120, 80), "sky baseline": (0, 0, 120, 100)}
+
 # Which regions each frame is about; the others are printed too but marked as context.
 FOCUS = {
     "hud_basics": ["hotbar", "hearts+armour", "food+air", "effects"],

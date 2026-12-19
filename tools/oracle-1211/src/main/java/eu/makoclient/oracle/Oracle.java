@@ -125,6 +125,7 @@ import net.minecraft.world.item.TooltipFlag;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.enchantment.Enchantment;
 import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.LevelSettings;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
@@ -150,7 +151,10 @@ public final class Oracle {
 	private static final int MAX_WAIT_TICKS = 400;
 	private static final int FIRST_ENTITY_ID = 90000;
 
-	private enum Phase { BOOT, WAIT_WORLD, SETUP, WAIT_SETUP, SETTLE, RUN, DONE }
+	/** The player changed dimension for the scenario being set up: its fall distance starts again. */
+	private boolean hopped;
+
+	private enum Phase { BOOT, WAIT_WORLD, SETUP, HOP, WAIT_SETUP, SETTLE, RUN, DONE }
 
 	private final Gson gson = new GsonBuilder().disableHtmlEscaping().create();
 	private final List<File> scenarioFiles = new ArrayList<>();
@@ -276,6 +280,14 @@ public final class Oracle {
 			mc.getToastManager().clear();
 		}
 		switch (phase) {
+			case HOP:
+				if (++waited > MAX_WAIT_TICKS) {
+					fail(mc, "the dimension change did not reach the client");
+				} else if (mc.level != null && mc.player != null && mc.screen == null && waited > 5
+						&& mc.level.dimension().equals(dimensionOf(scenario))) {
+					setup(mc);
+				}
+				break;
 			case WAIT_SETUP:
 				clearServerEntities(mc);
 				if (++waited > MAX_WAIT_TICKS) {
@@ -382,6 +394,7 @@ public final class Oracle {
 				}
 				if (mc.player.getVehicle() != null) {
 					state.put("vehicle", riddenState(mc.player.getVehicle()));
+					state.put("jump_scale", Integer.toHexString(Float.floatToRawIntBits(mc.player.getJumpRidingScale())));
 				}
 				if (mounted != null && mc.player.getVehicle() != mounted) {
 					state.put("left_vehicle", vehicleState(mounted));
@@ -398,11 +411,21 @@ public final class Oracle {
 					for (Entity e : mc.level.entitiesForRendering()) {
 						String type = BuiltInRegistries.ENTITY_TYPE.getKey(e.getType()).toString();
 						if (type.equals("minecraft:trident") || type.equals("minecraft:arrow")
-								|| type.equals("minecraft:spectral_arrow")) {
+								|| type.equals("minecraft:spectral_arrow") || type.equals("minecraft:snowball")
+								|| type.equals("minecraft:egg") || type.equals("minecraft:ender_pearl")
+								|| type.equals("minecraft:splash_potion") || type.equals("minecraft:lingering_potion")
+								|| type.equals("minecraft:experience_bottle")) {
 							flying.add(riddenState(e));
 						}
 					}
 					state.put("projectiles", flying);
+					Map<String, Object> mine = new LinkedHashMap<>();
+					mine.put("swinging", mc.player.swinging);
+					mine.put("swing_time", mc.player.swingTime);
+					mine.put("arm", mc.player.swingingArm == null ? null : mc.player.swingingArm.name());
+					mine.put("anim", floatBits(mc.player.attackAnim));
+					mine.put("anim_o", floatBits(mc.player.oAttackAnim));
+					state.put("own_swing", mine);
 				}
 				if (scenario.music) {
 					state.put("music", Capture.musicState(mc.getMusicManager()));
@@ -564,8 +587,78 @@ public final class Oracle {
 		}
 	}
 
+	/** The scenario whose light has been written (the light of a scene does not change between its frames). */
+	private String lightWrittenFor;
+
+	/**
+	 * The real client's sky and block light of every chunk column the scenario's blocks and the player touch, for
+	 * the oracle's y 0 to 31, as one hex digit per cell (index (y * 16 + z) * 16 + x), so the Mako side can draw
+	 * with the same light the real client has. Read through the level's public brightness lookup by name.
+	 */
+	private void writeLight(Minecraft mc) {
+		if (scenario.name.equals(lightWrittenFor)) {
+			return;
+		}
+		lightWrittenFor = scenario.name;
+		try {
+			int minX = (int) Math.floor(scenario.start.x);
+			int maxX = minX;
+			int minZ = (int) Math.floor(scenario.start.z);
+			int maxZ = minZ;
+			for (Scenario.Box box : scenario.blocks) {
+				minX = Math.min(minX, Math.min(box.from[0], box.to[0]));
+				maxX = Math.max(maxX, Math.max(box.from[0], box.to[0]));
+				minZ = Math.min(minZ, Math.min(box.from[2], box.to[2]));
+				maxZ = Math.max(maxZ, Math.max(box.from[2], box.to[2]));
+			}
+			Class<?> layerClass = Class.forName("net.minecraft.world.level.LightLayer");
+			Object sky = null;
+			Object block = null;
+			for (Object constant : layerClass.getEnumConstants()) {
+				if (constant.toString().equals("SKY")) {
+					sky = constant;
+				} else if (constant.toString().equals("BLOCK")) {
+					block = constant;
+				}
+			}
+			Method brightness = mc.level.getClass().getMethod("getBrightness", layerClass, BlockPos.class);
+			List<Object> chunks = new ArrayList<>();
+			for (int cx = Math.floorDiv(minX, 16); cx <= Math.floorDiv(maxX, 16); cx++) {
+				for (int cz = Math.floorDiv(minZ, 16); cz <= Math.floorDiv(maxZ, 16); cz++) {
+					StringBuilder skyText = new StringBuilder();
+					StringBuilder blockText = new StringBuilder();
+					for (int y = 0; y < 32; y++) {
+						for (int z = 0; z < 16; z++) {
+							for (int x = 0; x < 16; x++) {
+								BlockPos pos = new BlockPos(cx * 16 + x, y, cz * 16 + z);
+								skyText.append(Character.forDigit((Integer) brightness.invoke(mc.level, sky, pos), 16));
+								blockText.append(Character.forDigit((Integer) brightness.invoke(mc.level, block, pos), 16));
+							}
+						}
+					}
+					Map<String, Object> chunk = new LinkedHashMap<>();
+					chunk.put("x", cx);
+					chunk.put("z", cz);
+					chunk.put("sky", skyText.toString());
+					chunk.put("block", blockText.toString());
+					chunks.add(chunk);
+				}
+			}
+			Map<String, Object> out = new LinkedHashMap<>();
+			out.put("chunks", chunks);
+			File file = new File(new File(outDir, "screenshots"), scenario.name + ".light.json");
+			file.getParentFile().mkdirs();
+			try (Writer writer = Files.newBufferedWriter(file.toPath(), StandardCharsets.UTF_8)) {
+				gson.toJson(out, writer);
+			}
+		} catch (ReflectiveOperationException | IOException | RuntimeException e) {
+			log("no light dump: " + e);
+		}
+	}
+
 	/** The numbers the HUD draws, next to the picture, so the Mako side can show the same values. */
 	private void writeShotState(Minecraft mc, String name) {
+		writeLight(mc);
 		LocalPlayer p = mc.player;
 		Map<String, Object> state = new LinkedHashMap<>();
 		state.put("name", p.getName().getString());
@@ -577,6 +670,8 @@ public final class Oracle {
 		state.put("armor", p.getArmorValue());
 		state.put("frozen", p.getTicksFrozen());
 		state.put("selected", p.getInventory().getSelectedSlot());
+		// The glint scrolls with this clock (System.nanoTime, the one Util.getMillis reads): taken as the shot is asked for.
+		state.put("nano_millis", System.nanoTime() / 1_000_000L);
 		if (p.getVehicle() instanceof LivingEntity vehicle) {
 			state.put("vehicle_health", vehicle.getHealth());
 			state.put("vehicle_max_health", vehicle.getMaxHealth());
@@ -596,6 +691,14 @@ public final class Oracle {
 			entry.put("ambient", effect.isAmbient());
 		}
 		state.put("effects", effects);
+		try {
+			// The levels the sky, fog and clouds are drawn with (the client's smoothed values at the frame's partial tick).
+			state.put("rain_level", (Float) findMethod(mc.level.getClass(), "getRainLevel", float.class).invoke(mc.level, 1.0F));
+			state.put("thunder_level", (Float) findMethod(mc.level.getClass(), "getThunderLevel", float.class).invoke(mc.level, 1.0F));
+			state.put("day_time", (Long) findMethod(mc.level.getClass(), "getDayTime").invoke(mc.level));
+		} catch (ReflectiveOperationException e) {
+			log("no weather levels: " + e);
+		}
 		File file = new File(new File(outDir, "screenshots"), name + ".state.json");
 		file.getParentFile().mkdirs();
 		try (Writer writer = Files.newBufferedWriter(file.toPath(), StandardCharsets.UTF_8)) {
@@ -762,10 +865,54 @@ public final class Oracle {
 		phase = Phase.SETUP;
 	}
 
+	/** The dimension a scenario runs in: its "dimension" field, the overworld when it has none. */
+	private static ResourceKey<Level> dimensionOf(Scenario s) {
+		return s == null || s.dimension == null ? Level.OVERWORLD
+				: ResourceKey.create(Registries.DIMENSION, Identifier.parse(s.dimension));
+	}
+
+	/**
+	 * The player is in another dimension than the scenario wants: put a stone platform under the
+	 * target spot first (the Nether and End have their own terrain), then move the player there
+	 * with the game's own command. The setup goes on when the client has arrived.
+	 */
+	private void hop(Minecraft mc, ResourceKey<Level> want) {
+		IntegratedServer server = mc.getSingleplayerServer();
+		Scenario target = scenario;
+		phase = Phase.HOP;
+		hopped = true;
+		waited = 0;
+		log("moving to " + want);
+		server.execute(() -> {
+			ServerLevel world = server.getLevel(want);
+			Scenario.Box platform = new Scenario.Box();
+			platform.from = new int[] {-4, 99, -4};
+			platform.to = new int[] {4, 99, 4};
+			Scenario.Box air = new Scenario.Box();
+			air.from = new int[] {-4, 100, -4};
+			air.to = new int[] {4, 104, 4};
+			if (!want.equals(Level.OVERWORLD)) {
+				fill(world, platform, Blocks.STONE.defaultBlockState());
+				fill(world, air, Blocks.AIR.defaultBlockState());
+			}
+			String where = want.equals(Level.OVERWORLD) ? "minecraft:overworld" : target.dimension;
+			double y = want.equals(Level.OVERWORLD) ? 4.0 : 100.0;
+			server.getCommands().performPrefixedCommand(server.createCommandSourceStack(),
+					"execute as @a in " + where + " run tp @s 0.5 " + y + " 0.5 0 0");
+		});
+	}
+
 	private void setup(Minecraft mc) {
 		IntegratedServer server = mc.getSingleplayerServer();
 		Scenario clear = previous;
 		Scenario target = scenario;
+		ResourceKey<Level> wanted = dimensionOf(target);
+		if (!mc.level.dimension().equals(wanted)) {
+			hop(mc, wanted);
+			return;
+		}
+		boolean hoppedNow = hopped;
+		hopped = false;
 		phase = Phase.WAIT_SETUP;
 		waited = 0;
 		MultiPlayerGameModeAccessor digging = (MultiPlayerGameModeAccessor) mc.gameMode;
@@ -789,10 +936,11 @@ public final class Oracle {
 			mc.player.fallDistance = 0.0F;
 		}
 		server.execute(() -> {
-			ServerLevel world = server.overworld();
+			ServerLevel world = server.getLevel(wanted);
 			if (clear != null) {
+				ServerLevel before = server.getLevel(dimensionOf(clear));
 				for (Scenario.Box box : clear.blocks) {
-					fill(world, box, Blocks.AIR.defaultBlockState());
+					fill(before, box, Blocks.AIR.defaultBlockState());
 				}
 				if (clear.probe.length > 0) {
 					Scenario.Box area = new Scenario.Box();
@@ -800,6 +948,21 @@ public final class Oracle {
 					area.to = new int[] {4, 12, 8};
 					fill(world, area, Blocks.AIR.defaultBlockState());
 				}
+			}
+			if (target.dimension != null && !target.blocks.isEmpty()) {
+				// The Nether and End have terrain: clear the scenario's whole box first.
+				Scenario.Box area = new Scenario.Box();
+				int[] lo = {Integer.MAX_VALUE, Integer.MAX_VALUE, Integer.MAX_VALUE};
+				int[] hi = {Integer.MIN_VALUE, Integer.MIN_VALUE, Integer.MIN_VALUE};
+				for (Scenario.Box box : target.blocks) {
+					for (int i = 0; i < 3; i++) {
+						lo[i] = Math.min(lo[i], Math.min(box.from[i], box.to[i]));
+						hi[i] = Math.max(hi[i], Math.max(box.from[i], box.to[i]));
+					}
+				}
+				area.from = new int[] {lo[0] - 1, lo[1], lo[2] - 1};
+				area.to = new int[] {hi[0] + 1, hi[1] + 10, hi[2] + 1};
+				fill(world, area, Blocks.AIR.defaultBlockState());
 			}
 			for (Scenario.Box box : target.blocks) {
 				fill(world, box, parseState(box.state));
@@ -810,7 +973,7 @@ public final class Oracle {
 			}
 			player.getFoodData().setFoodLevel(target.food);
 			player.setHealth(20.0F);
-			if (target.fall) {
+			if (target.fall || hoppedNow) {
 				player.fallDistance = 0.0F;
 			}
 			player.clearFire();
@@ -1182,8 +1345,10 @@ public final class Oracle {
 		}
 		server.execute(() -> {
 			List<Entity> snapshot = new ArrayList<>();
-			for (Entity entity : entities(server.overworld())) {
-				snapshot.add(entity);
+			for (ServerLevel level : server.getAllLevels()) {
+				for (Entity entity : entities(level)) {
+					snapshot.add(entity);
+				}
 			}
 			for (Entity entity : snapshot) {
 				if (!(entity instanceof net.minecraft.world.entity.player.Player)) {
@@ -1616,6 +1781,16 @@ public final class Oracle {
 		Map<String, Object> v = vehicleState(e);
 		v.put("id", e.getId());
 		v.put("type", BuiltInRegistries.ENTITY_TYPE.getKey(e.getType()).toString());
+		// What the mob says about its own jump (horses and camels), looked up by name so a
+		// different spelling cannot break the build.
+		for (String method : new String[] {"canJump", "getJumpCooldown"}) {
+			try {
+				Object value = e.getClass().getMethod(method).invoke(e);
+				v.put(method, value);
+			} catch (ReflectiveOperationException | RuntimeException ignored) {
+				// the mob has no such method
+			}
+		}
 		return v;
 	}
 

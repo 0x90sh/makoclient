@@ -25,8 +25,11 @@ pub const SPIN_ATTACK_TICKS: u8 = 20;
 const WATER_PUSH: f64 = 0.014;
 /// Ticks of freezing that fill the body.
 const FREEZE_TICKS: i32 = 140;
-/// How hard flowing lava pushes in the overworld (the Minecraft Wiki; the Nether's is 0.007).
+/// How hard flowing lava pushes in a dimension that is not ultra warm (the Minecraft Wiki).
 const LAVA_PUSH: f64 = 0.0023333333333333335;
+/// How hard flowing lava pushes in an ultra warm dimension, the Nether (the Minecraft Wiki;
+/// `1.21.11-dimension-lava` traces).
+const LAVA_PUSH_ULTRAWARM: f64 = 0.007;
 /// The weakest push a nearly still player gets from water that flows at all (one step above
 /// 0.0045, as the real client computes it).
 const MIN_WATER_PUSH: f64 = 0.0045000000000000005;
@@ -232,6 +235,9 @@ pub struct Player {
     pub eyes_in_water: bool,
     eyes_seen: bool,
     pub in_lava: bool,
+    /// The dimension's `ultrawarm` property from the server's dimension type registry: lava
+    /// flows faster there, as in the Nether. Set when the player joins or respawns.
+    pub ultrawarm: bool,
     /// How far the lava reaches above the feet, from the scan at the start of the tick.
     pub lava_height: f64,
     /// How far the water reaches above the feet (the highest block of the water the box touches).
@@ -308,6 +314,7 @@ impl Player {
             eyes_in_water: false,
             eyes_seen: false,
             in_lava: false,
+            ultrawarm: false,
             lava_height: 0.0,
             water_height: 0.0,
             main_support: None,
@@ -630,7 +637,12 @@ impl Player {
         self.powder_last_tick = self.in_powder_snow;
         self.scan_mediums(world);
         self.push_by_water(world);
-        self.push_by_fluid(world, true, LAVA_PUSH);
+        let lava_push = if self.ultrawarm {
+            LAVA_PUSH_ULTRAWARM
+        } else {
+            LAVA_PUSH
+        };
+        self.push_by_fluid(world, true, lava_push);
         // Lava halves the fall distance each tick the player starts in it (`lava_swim_up`).
         if self.in_lava {
             self.fall_distance *= 0.5;
@@ -1954,6 +1966,36 @@ fn powder_contact(world: &impl CollisionWorld, before: &Aabb, now: &Aabb) -> (bo
 /// Whether the water in block `(x, y, z)` reaches up to a box whose bottom is at `min_y`.
 /// The height of the water in a block: a full block when water sits above it, else the
 /// block's own level.
+/// How far the water reaches over the feet of `bounds` (0 when the box touches none): the
+/// highest water surface among the blocks the box overlaps, less the feet plus a thousandth.
+pub(crate) fn water_depth(world: &impl CollisionWorld, bounds: &Aabb) -> f64 {
+    let feet = bounds.min_y + 0.001;
+    let (min_x, max_x) = (
+        floor_double(bounds.min_x + 0.001),
+        (bounds.max_x - 0.001).ceil() as i32,
+    );
+    let (min_y, max_y) = (floor_double(feet), (bounds.max_y - 0.001).ceil() as i32);
+    let (min_z, max_z) = (
+        floor_double(bounds.min_z + 0.001),
+        (bounds.max_z - 0.001).ceil() as i32,
+    );
+    let mut depth = 0.0f64;
+    for x in min_x..max_x {
+        for y in min_y..max_y {
+            for z in min_z..max_z {
+                if world.fluid_state(x, y, z).is_empty() {
+                    continue;
+                }
+                let top = f64::from(y as f32 + fluid_height(world, x, y, z));
+                if top >= feet {
+                    depth = depth.max(top - feet);
+                }
+            }
+        }
+    }
+    depth
+}
+
 fn fluid_height(world: &impl CollisionWorld, x: i32, y: i32, z: i32) -> f32 {
     fluid_height_of(world, false, x, y, z)
 }

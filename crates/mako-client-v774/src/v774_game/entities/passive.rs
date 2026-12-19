@@ -475,3 +475,20 @@ impl EntitiesV774Client {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_passive_region_fits_in_the_entity_sheet() {
+        // The region switches itself off when other cells grow into it; that must not happen
+        // silently, or every passive mob disappears.
+        assert!(
+            region_fits(),
+            "region {}..{} past {SHEET_SLOTS}",
+            region_start(),
+            region_start() + REGION_SLOTS
+        );
+    }
+}

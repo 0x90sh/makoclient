@@ -15,7 +15,7 @@ use mako_protocol::v774::play::serverbound::MoveVehicle;
 use crate::aabb::Aabb;
 use crate::collision::{BlockKind, BlockPhysics, CollisionWorld, collide_swept};
 use crate::math::{cos, floor_double, sin};
-use crate::player::Input;
+use crate::player::{Input, water_depth};
 
 const DEG_TO_RAD: f32 = std::f32::consts::PI / 180.0;
 const GRAVITY: f64 = 0.08;
@@ -38,6 +38,10 @@ const STRIDER_COLD_SPEED_FACTOR: f64 = 0.35;
 /// How far above its feet a lava cell holds a strider up.
 const LAVA_FLOOR: f64 = 0.5;
 const MIN_MOTION: f64 = 0.003;
+/// How deep a swimming mob stands in the water before it is pushed up, and the push (a float
+/// 0.04).
+const WATER_SWIM_THRESHOLD: f64 = 0.4;
+const WATER_SWIM_PUSH: f64 = 0.03999999910593033;
 
 /// The entity data index of the boost time of a pig and of a strider.
 pub const BOOST_DATA_INDEX: u8 = 17;
@@ -313,7 +317,6 @@ impl Mount {
                 self.boost = None;
             }
         }
-        self.dash_cooldown = self.dash_cooldown.saturating_sub(1);
         self.yaw = yaw;
         self.pitch = pitch * 0.5;
         if matches!(self.kind, MountKind::Horse | MountKind::Camel) && self.on_ground {
@@ -324,6 +327,9 @@ impl Mount {
             self.pending_jump = 0.0;
         }
         self.travel(world, strafe, forward);
+        // The rest counts down in the tick of the dash too: 54 after it, 0 in the 54th tick
+        // after (`getJumpCooldown` in `1.21.11-ride-camel`).
+        self.dash_cooldown = self.dash_cooldown.saturating_sub(1);
     }
 
     fn run_jump(&mut self, world: &impl CollisionWorld, forward: f32) {
@@ -408,7 +414,70 @@ impl Mount {
         }
     }
 
+    /// A horse or camel with its legs in water swims the way a mob does: the keys push with a
+    /// fixed 0.02, the water slows every axis by 0.8 and sinks it a sixteenth of gravity, and
+    /// a mob that stands deeper than 0.4 in the water is pushed up by 0.04 after the move
+    /// (the depth from where it stood at the start of the tick). Fitted to `1.21.11-ride-water`.
+    fn travel_in_water(
+        &mut self,
+        world: &impl CollisionWorld,
+        depth: f64,
+        strafe: f32,
+        forward: f32,
+    ) {
+        self.move_relative(f64::from(0.02f32), strafe, forward);
+        let falling = self.velocity[1] <= 0.0;
+        let [dx, dy, dz] = self.velocity;
+        let start = self.aabb();
+        let res = collide_swept(
+            &start,
+            dx,
+            dy,
+            dz,
+            self.step_height(),
+            self.on_ground,
+            world,
+        );
+        self.position[0] += res.dx;
+        self.position[1] += res.dy;
+        self.position[2] += res.dz;
+        self.horizontal_collision = res.horizontal_collision;
+        self.on_ground = res.collided_y && dy < 0.0;
+        if res.collided_x {
+            self.velocity[0] = 0.0;
+        }
+        if res.collided_y {
+            self.velocity[1] = 0.0;
+        }
+        if res.collided_z {
+            self.velocity[2] = 0.0;
+        }
+        let drag = f64::from(0.8f32);
+        self.velocity[0] *= drag;
+        self.velocity[1] *= drag;
+        self.velocity[2] *= drag;
+        let sink = GRAVITY / 16.0;
+        self.velocity[1] = if falling
+            && (self.velocity[1] - 0.005).abs() >= 0.003
+            && (self.velocity[1] - sink).abs() < 0.003
+        {
+            -0.003
+        } else {
+            self.velocity[1] - sink
+        };
+        if depth > WATER_SWIM_THRESHOLD {
+            self.velocity[1] += WATER_SWIM_PUSH;
+        }
+    }
+
     fn travel(&mut self, world: &impl CollisionWorld, strafe: f32, forward: f32) {
+        if matches!(self.kind, MountKind::Horse | MountKind::Camel) {
+            let depth = water_depth(world, &self.aabb());
+            if depth > 0.0 {
+                self.travel_in_water(world, depth, strafe, forward);
+                return;
+            }
+        }
         let speed = self.ridden_speed();
         let floor = LavaFloor {
             world,
@@ -582,7 +651,22 @@ impl JumpCharge {
     }
 
     /// One rider tick. Returns the percentage to send when the key was just let go.
-    pub fn tick(&mut self, jump_held: bool) -> Option<i32> {
+    ///
+    /// While the mount cannot jump (a camel resting from its dash, or not yet saddled on the
+    /// client) the charge is held at its post-release state: the count stays at -10, the bar
+    /// at 0, nothing is sent, and a key pressed in that time still counts as held. The tick
+    /// the rest ends the count starts from -10 and rises by two (the rest and the held
+    /// charge both count): a key held through the end of the rest charges -0.8, -0.6, ... 0.0,
+    /// 0.1 ..., a key released at the first free tick sends 0, one released a tick later -80
+    /// (`1.21.11-ride-camel`: `ride_camel_cd3`, `cd4`, `cd5`, `cd7`, `hold`, `taps`, `tap1`,
+    /// `edge`, the jump bar every tick).
+    pub fn tick(&mut self, jump_held: bool, can_jump: bool) -> Option<i32> {
+        if !can_jump {
+            self.ticks = -10;
+            self.scale = 0.0;
+            self.was_jumping = jump_held;
+            return None;
+        }
         let mut sent = None;
         if self.ticks < 0 {
             self.ticks += 1;

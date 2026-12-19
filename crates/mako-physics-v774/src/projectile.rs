@@ -13,8 +13,9 @@
 //!   drag 0.99 applied before gravity (terminal velocity 5.00 = 0.05 / 0.01);
 //!   eggs, snowballs and ender pearls fall 0.03 with drag 0.99 and tick
 //!   "acceleration, drag, position" since 1.21.2.
-//! - "Arrow": velocity times 0.6 in water; a block hit moves the arrow 0.05
-//!   blocks back from the hit point and it sticks (`inGround`).
+//! - "Arrow": velocity times 0.6 in water; a block hit moves the arrow back from
+//!   the hit point and it sticks (`inGround`): 0.05 on each axis it moves along,
+//!   against the sign of its motion (measured on 1.21.11, `projectiles_1211`).
 //! - "Trident": a thrown trident does not slow down in water.
 //! - "Java Edition protocol/Entity metadata": Abstract Arrow index 8 flags
 //!   (0x01 critical, 0x02 no-clip, used by returning loyalty tridents),
@@ -38,11 +39,15 @@ const THROWN_GRAVITY: f64 = 0.03;
 /// Minecraft Wiki "Entity", motion table: thrown potions 0.05, bottle o' enchanting 0.07.
 const POTION_GRAVITY: f64 = 0.05;
 const EXPERIENCE_BOTTLE_GRAVITY: f64 = 0.07;
-const DRAG: f64 = 0.99;
-const ARROW_WATER_DRAG: f64 = 0.6;
+/// The drags are single precision numbers in the real client: 0.99 as an f32 differs from 0.99 by
+/// 9.5e-9, which is 2.5e-8 blocks a tick at arrow speed and the whole drift the 1.21.11
+/// recordings showed over a 40 tick flight (`projectiles_1211`: 4e-6 blocks with f64 0.99,
+/// 1e-9 with the f32 value).
+const DRAG: f64 = 0.99_f32 as f64;
+const ARROW_WATER_DRAG: f64 = 0.6_f32 as f64;
 /// Thrown items in water: the 1.8.9 recordings (`1.8.9-projectiles`,
 /// `snowball_water`) measured 0.8; not re-measured on 1.21.11.
-const THROWN_WATER_DRAG: f64 = 0.8;
+const THROWN_WATER_DRAG: f64 = 0.8_f32 as f64;
 const STICK_BACK_OFF: f64 = 0.05;
 /// A loyalty trident starts back once it sat in the ground more than this many ticks.
 pub const RETURN_GROUND_TICKS: u32 = 4;
@@ -53,10 +58,6 @@ const RETURN_PULL: f64 = 0.05;
 const RETURN_KEEP: f64 = 0.95;
 /// Ticks an arrow quivers after it sticks (the 1.8.9 recordings).
 pub const SHAKE_TICKS: u32 = 7;
-/// Ticks over which a server position is blended in.
-const CORRECTION_TICKS: u32 = 3;
-/// A server position further than this from ours is taken at once.
-const SNAP_DISTANCE_SQ: f64 = 4.0 * 4.0;
 /// Share of the turn towards the flight direction per tick (visual only).
 const ROTATION_FOLLOW: f32 = 0.2;
 
@@ -162,8 +163,6 @@ pub struct Projectile {
     prev_yaw: f32,
     prev_pitch: f32,
     /// Server position still to blend in, and the ticks left to do it.
-    correction: [f64; 3],
-    correction_ticks: u32,
     stuck: bool,
     /// A thrown item that reached a wall: it waits there for its removal.
     stopped: bool,
@@ -237,8 +236,6 @@ impl Projectile {
             pitch,
             prev_yaw: yaw,
             prev_pitch: pitch,
-            correction: [0.0; 3],
-            correction_ticks: 0,
             stuck: server.in_ground,
             stopped: false,
             no_clip: server.no_clip,
@@ -303,15 +300,11 @@ impl Projectile {
             }
         }
         if server.position != seen.position {
-            let gap = [0, 1, 2].map(|i| server.position[i] - self.pos[i]);
-            if length_sq(gap) > SNAP_DISTANCE_SQ {
-                self.pos = server.position;
-                self.prev = server.position;
-                self.correction_ticks = 0;
-            } else {
-                self.correction = gap;
-                self.correction_ticks = CORRECTION_TICKS;
-            }
+            // The server's position replaces ours at once: the real client's entity takes every
+            // position sync exactly (the recorded flights of `projectiles_1211` match to 1e-9 on
+            // the ticks after one, and miss by 0.5e-3 to 0.2 blocks when it is blended instead).
+            self.pos = server.position;
+            self.prev = server.position;
         }
         if server.in_ground != seen.in_ground {
             if server.in_ground {
@@ -348,15 +341,6 @@ impl Projectile {
         self.prev_yaw = self.yaw;
         self.prev_pitch = self.pitch;
         self.shake = self.shake.saturating_sub(1);
-        if self.correction_ticks > 0 {
-            let share = 1.0 / f64::from(self.correction_ticks);
-            for i in 0..3 {
-                let step = self.correction[i] * share;
-                self.pos[i] += step;
-                self.correction[i] -= step;
-            }
-            self.correction_ticks -= 1;
-        }
         // The count runs after the check: a trident the server put in the ground on
         // tick F starts back on tick F + 5 (`loyalty_1_wall`).
         let sat_long = self.ground_ticks > RETURN_GROUND_TICKS;
@@ -455,8 +439,18 @@ impl Projectile {
             return;
         }
         if let Some(hit) = self.trace(world, scratch) {
-            let length = length_sq(self.velocity).sqrt();
-            let back = self.velocity.map(|v| v / length * STICK_BACK_OFF);
+            // 0.05 back on each axis the arrow moves along, in the sign of its motion, not 0.05
+            // along the motion (`projectiles_1211`: measured on 1.21.11 arrows and tridents in
+            // walls and floors; an axis with no motion stays).
+            let back = self.velocity.map(|v| {
+                if v > 0.0 {
+                    STICK_BACK_OFF
+                } else if v < 0.0 {
+                    -STICK_BACK_OFF
+                } else {
+                    0.0
+                }
+            });
             self.follow_motion();
             self.pos = [0, 1, 2].map(|i| hit[i] - back[i]);
             self.velocity = [0.0; 3];
@@ -672,6 +666,30 @@ mod tests {
     }
 
     #[test]
+    fn a_stuck_arrow_steps_back_a_twentieth_on_each_axis_of_its_motion() {
+        // Measured on 1.21.11 (`projectiles_1211`): the stuck position is the hit point minus
+        // 0.05 times the sign of the motion on each axis, not 0.05 along the motion.
+        let wall = TestWorld {
+            wall: Some(3),
+            water_top: -1000,
+        };
+        let mut p = Projectile::new(
+            ProjectileKind::Arrow,
+            server([2.5, 10.5, 0.5], [1.0, -0.2, 1.0]),
+            0.0,
+            0.0,
+        );
+        let mut scratch = Vec::new();
+        p.tick(&wall, None, &mut scratch);
+        assert!(p.is_stuck());
+        let at = p.position();
+        // The hit is at x 3, 0.5 of the way: z 1.0, y 10.4.
+        assert!((at[0] - 2.95).abs() < 1e-9, "{at:?}");
+        assert!((at[1] - 10.45).abs() < 1e-9, "{at:?}");
+        assert!((at[2] - 0.95).abs() < 1e-9, "{at:?}");
+    }
+
+    #[test]
     fn an_arrow_sticks_a_twentieth_back_from_the_wall_and_quivers() {
         let wall = TestWorld {
             wall: Some(5),
@@ -765,28 +783,22 @@ mod tests {
     }
 
     #[test]
-    fn a_server_position_is_blended_in_over_three_ticks() {
+    fn a_server_position_is_taken_at_once() {
         let start = server([0.0, 100.0, 0.0], [0.0; 3]);
         let mut p = Projectile::new(ProjectileKind::Arrow, start, 0.0, 0.0);
         let mut scratch = Vec::new();
         p.sync(ServerState {
-            in_ground: true,
+            position: [0.0003, 100.0, 0.0],
             ..start
         });
+        assert_eq!(p.position(), [0.0003, 100.0, 0.0]);
         p.sync(ServerState {
             position: [0.3, 100.0, 0.0],
             in_ground: true,
             ..start
         });
-        let mut xs = Vec::new();
-        for _ in 0..4 {
-            p.tick(&OPEN, None, &mut scratch);
-            xs.push(p.position()[0]);
-        }
-        assert!((xs[0] - 0.1).abs() < 1e-9, "{xs:?}");
-        assert!((xs[1] - 0.2).abs() < 1e-9, "{xs:?}");
-        assert!((xs[2] - 0.3).abs() < 1e-9, "{xs:?}");
-        assert!((xs[3] - 0.3).abs() < 1e-9, "{xs:?}");
+        p.tick(&OPEN, None, &mut scratch);
+        assert_eq!(p.position()[0], 0.3);
     }
 
     #[test]

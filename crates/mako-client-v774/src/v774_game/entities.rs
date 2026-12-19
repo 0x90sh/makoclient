@@ -631,6 +631,15 @@ pub struct EntitiesV774Client {
     part_mats: PartMats,
     flame_quads: [Vec<mako_render::v774::MobQuad>; 2],
     flames: bool,
+    lighting: LightingState,
+}
+
+struct LightingState(mako_render::Lighting);
+
+impl Default for LightingState {
+    fn default() -> Self {
+        Self(mako_render::Lighting::FULL)
+    }
 }
 
 /// A dye overlay sits this far above its base layer, so the two never z-fight.
@@ -777,13 +786,22 @@ impl EntitiesV774Client {
         }
     }
 
-    fn brightness(world: &World, pos: Vec3) -> f32 {
+    /// The light an entity is drawn with: the lightmap at the entity's cell (the same curve,
+    /// gamma and sun factor as the terrain's), relative to full light so an entity in full sun
+    /// keeps its texture colours. The warm tint of block light is left out.
+    fn brightness(&self, world: &World, pos: Vec3) -> f32 {
         let x = pos.x.floor() as i32;
         let y = (pos.y + 1.0).floor() as i32;
         let z = pos.z.floor() as i32;
         let sky = world.sky_light(x, y, z).unwrap_or(15);
         let block = world.block_light(x, y, z).unwrap_or(0);
-        f32::from(sky.max(block)) / 15.0
+        let full = self.lighting.0.light(15, 0)[1].max(f32::EPSILON);
+        (self.lighting.0.light(sky, block)[1] / full).clamp(0.0, 1.0)
+    }
+
+    /// The renderer's lighting (sun, gamma, ambient light) for the next [`Self::fill`].
+    pub fn set_lighting(&mut self, lighting: mako_render::Lighting) {
+        self.lighting = LightingState(lighting);
     }
 
     fn model_index(model: &MobModel) -> usize {
@@ -872,7 +890,7 @@ impl EntitiesV774Client {
                 {
                     continue;
                 }
-                let brightness = Self::brightness(world, absolute.as_vec3());
+                let brightness = self.brightness(world, absolute.as_vec3());
                 if kind.is_item() {
                     if let Some(item) = thrown_item(world, entity, name) {
                         let matrix = thrown_matrix(position, eye);
@@ -911,7 +929,7 @@ impl EntitiesV774Client {
                 {
                     continue;
                 }
-                let brightness = Self::brightness(world, absolute.as_vec3());
+                let brightness = self.brightness(world, absolute.as_vec3());
                 match kind {
                     Kind::Painting => self
                         .hanging
@@ -972,7 +990,7 @@ impl EntitiesV774Client {
             let brightness = if burning {
                 1.0
             } else {
-                Self::brightness(world, absolute.as_vec3())
+                self.brightness(world, absolute.as_vec3())
             };
             // A spectator is not drawn for players of other game modes.
             let hidden_spectator = name == "minecraft:player"
@@ -1071,7 +1089,7 @@ impl EntitiesV774Client {
                     Some(EntityDataValue::Boolean(true))
                 )
             });
-            let slime_size = if model.name == "minecraft:slime" {
+            let slime_size = if matches!(model.name, "minecraft:slime" | "minecraft:magma_cube") {
                 match entity.metadata.get(&16) {
                     Some(EntityDataValue::Int(size)) => (*size).max(1),
                     _ => 1,
@@ -1102,7 +1120,7 @@ impl EntitiesV774Client {
                 } else {
                     (1.0, false, true, None)
                 };
-            let scale = if model.name == "minecraft:slime" {
+            let scale = if matches!(model.name, "minecraft:slime" | "minecraft:magma_cube") {
                 slime_size as f32
             } else {
                 stand_scale
@@ -1806,7 +1824,8 @@ mod tests {
     #[test]
     fn brightness_uses_the_better_of_sky_and_block_light() {
         let world = World::new(mako_world_v774::Dimension::OVERWORLD);
-        let bright = EntitiesV774Client::brightness(&world, Vec3::new(0.0, 64.0, 0.0));
+        let client = EntitiesV774Client::default();
+        let bright = client.brightness(&world, Vec3::new(0.0, 64.0, 0.0));
         assert_eq!(bright, 1.0);
     }
 
