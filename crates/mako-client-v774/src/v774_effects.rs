@@ -58,7 +58,10 @@ const NEAR_SQUARED: f64 = 32.0 * 32.0;
 const FAR_SQUARED: f64 = 512.0 * 512.0;
 const MAX_PER_PACKET: i32 = 1000;
 const MAX_EMITTERS: usize = 64;
-const TRACKING_TICKS: i32 = 3;
+/// The real client's burst runs three rounds of sixteen tries: two on its first tick and one on
+/// the next (recorded: 14 then 7 crit particles, `1.21.11-particles/05_crit_jump`).
+const TRACKING_TICKS: i32 = 2;
+const TRACKING_ROUNDS: usize = 3;
 const TRACKING_TRIES: usize = 16;
 const EXPLOSION_EMITTER_TICKS: i32 = 8;
 const EXPLOSION_EMITTER_CHILDREN: usize = 6;
@@ -95,6 +98,9 @@ pub fn sheet_cells() -> Vec<(usize, String)> {
 enum Kind {
     Plain(i32),
     Block,
+    /// A block crumbling (the Block Crumble particle): block pieces that live 1 to 10 ticks and
+    /// start at rest.
+    Crumble,
     Sweep,
     Explosion,
     ExplosionEmitter,
@@ -118,7 +124,8 @@ fn kind(id: i32) -> Option<Kind> {
         ID_FLAME => Kind::Plain(FLAME),
         ID_HEART => Kind::Plain(HEART),
         ID_BUBBLE => Kind::Plain(BUBBLE),
-        ID_BLOCK | ID_BLOCK_CRUMBLE => Kind::Block,
+        ID_BLOCK => Kind::Block,
+        ID_BLOCK_CRUMBLE => Kind::Crumble,
         _ => return None,
     })
 }
@@ -186,7 +193,15 @@ impl Effects {
         let rng = &mut self.system.rng;
         let particle = match kind {
             Kind::Plain(id) => make(id, pos, vel, None, rng).map(|p| modern(id, p, vel, rng)),
-            Kind::Block => make(BLOCK_DUST, pos, vel, sprite, rng),
+            Kind::Block => {
+                make(BLOCK_DUST, pos, vel, sprite, rng).map(|p| modern(BLOCK_DUST, p, vel, rng))
+            }
+            Kind::Crumble => make(BLOCK_DUST, pos, vel, sprite, rng).map(|mut particle| {
+                // Measured on the real client: life 1 to 10 ticks, no start speed.
+                particle.vel = vel;
+                particle.max_age = 1 + rng.below(10) as i32;
+                particle
+            }),
             Kind::Sweep => Some(sweep(pos, vel[0], rng)),
             Kind::Explosion => Some(explosion(pos, vel[0], rng)),
             Kind::Damage => {
@@ -229,7 +244,7 @@ impl Effects {
             return;
         }
         let sprite = match (&packet.particle.data, kind) {
-            (ParticleData::BlockState(state), Kind::Block) => {
+            (ParticleData::BlockState(state), Kind::Block | Kind::Crumble) => {
                 let texture = block(*state);
                 match texture {
                     Some(texture) => Some(Sprite::Block {
@@ -239,7 +254,7 @@ impl Effects {
                     None => return,
                 }
             }
-            (_, Kind::Block) => return,
+            (_, Kind::Block | Kind::Crumble) => return,
             _ => None,
         };
         if kind == Kind::ExplosionEmitter {
@@ -312,7 +327,7 @@ impl Effects {
     }
 
     /// The burst of critical hit (or, with `magic`, enchanted hit) particles
-    /// around a struck entity: three ticks of up to sixteen particles inside
+    /// around a struck entity: three rounds of up to sixteen tries (two on the first tick) inside
     /// its box, like the server's Animate packet with action 4 or 5 makes.
     /// `feet` is the entity position, `width` and `height` its box.
     pub fn crit_burst(&mut self, feet: [f64; 3], width: f64, height: f64, magic: bool) {
@@ -335,7 +350,12 @@ impl Effects {
                     magic,
                 } => {
                     let id = if magic { CRIT_MAGIC } else { CRIT };
-                    for _ in 0..TRACKING_TRIES {
+                    let rounds = if emitter.age == 0 {
+                        TRACKING_ROUNDS - 1
+                    } else {
+                        1
+                    };
+                    for _ in 0..TRACKING_TRIES * rounds {
                         let rng = &mut self.system.rng;
                         let d = [rng.signed(), rng.signed(), rng.signed()];
                         if d.iter().map(|v| v * v).sum::<f64>() > 1.0 {
@@ -443,6 +463,12 @@ fn modern(id: i32, mut particle: Particle, vel: [f64; 3], rng: &mut Rng) -> Part
             particle.max_age = life(rng, 16.0);
             particle.collides = false;
             particle.vel = born_slowly(vel, rng);
+        }
+        BLOCK_DUST => {
+            // Block pieces are thrown like the ones of a broken block: the same random kick
+            // with a lift of 0.1 (measured start speeds 0.02 to 0.25).
+            let kick = born_slowly([0.0; 3], rng).map(|v| v * 10.0);
+            particle.vel = [vel[0] + kick[0], vel[1] + kick[1], vel[2] + kick[2]];
         }
         EXPLOSION_NORMAL => {
             particle.max_age = life(rng, 18.0);
@@ -574,6 +600,35 @@ mod tests {
             }
             println!("{line}");
         }
+        for (name, id) in [("block", ID_BLOCK), ("block_crumble", ID_BLOCK_CRUMBLE)] {
+            let mut effects = Effects::new(7);
+            let mut quiet = packet(id, 400, at);
+            quiet.offset = [0.0; 3];
+            quiet.speed = 0.0;
+            quiet.particle.data = ParticleData::BlockState(9);
+            let texture = Texture {
+                rect: [0.25, 0.5, 0.5, 0.75],
+                tint: [1.0; 3],
+            };
+            effects.on_packet(&quiet, [0.0, 100.0, 0.0], |_| Some(texture));
+            let born = effects.system.particles();
+            let lives: Vec<i32> = born.iter().map(|p| p.max_age).collect();
+            let halves: Vec<f32> = born.iter().map(|p| 0.1 * p.scale).collect();
+            let speeds: Vec<f64> = born
+                .iter()
+                .map(|p| p.vel.iter().map(|v| v * v).sum::<f64>().sqrt())
+                .collect();
+            println!(
+                "{name}: n={} life {}..{} half {:.3}..{:.3} speed0 {:.3}..{:.3}",
+                born.len(),
+                lives.iter().min().unwrap(),
+                lives.iter().max().unwrap(),
+                halves.iter().cloned().fold(f32::MAX, f32::min),
+                halves.iter().cloned().fold(0.0, f32::max),
+                speeds.iter().cloned().fold(f64::MAX, f64::min),
+                speeds.iter().cloned().fold(0.0, f64::max),
+            );
+        }
     }
 
     #[test]
@@ -587,7 +642,7 @@ mod tests {
         assert_eq!(kind(60), Some(Kind::Plain(SMOKE)));
         assert_eq!(kind(53), Some(Kind::Plain(SMOKE_LARGE)));
         assert_eq!(kind(1), Some(Kind::Block));
-        assert_eq!(kind(113), Some(Kind::Block));
+        assert_eq!(kind(113), Some(Kind::Crumble));
     }
 
     #[test]
@@ -713,17 +768,25 @@ mod tests {
     }
 
     #[test]
-    fn a_crit_burst_spawns_for_three_ticks_inside_the_entity() {
+    fn a_crit_burst_runs_three_rounds_over_two_ticks_inside_the_entity() {
         let mut effects = Effects::new(2);
         effects.crit_burst([10.0, 64.0, 10.0], 0.6, 1.8, false);
         let mut total = 0;
+        let mut first = 0;
         for tick in 0..5 {
             effects.tick(lit);
+            if tick == 0 {
+                first = effects.system.len();
+            }
             if tick == 2 {
                 total = effects.system.len();
             }
         }
-        assert!(total > 10 && total <= 3 * TRACKING_TRIES, "{total}");
+        assert!(
+            total > 10 && total <= TRACKING_ROUNDS * TRACKING_TRIES,
+            "{total}"
+        );
+        assert!(first > total / 2, "{first} of {total} on the first tick");
         assert!(effects.emitters.is_empty());
         for particle in effects.system.particles() {
             assert!((particle.pos[0] - 10.0).abs() < 3.0);
