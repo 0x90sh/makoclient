@@ -228,10 +228,7 @@ fn horizontal_named(name: &str) -> Option<Horizontal> {
 }
 
 /// A stairs block's facing and half, when `state` is one.
-fn stairs_facing_half<'a>(
-    registry: &'a BlockRegistry,
-    state: BlockState,
-) -> Option<(Horizontal, &'a str)> {
+fn stairs_facing_half(registry: &BlockRegistry, state: BlockState) -> Option<(Horizontal, &str)> {
     if !is_stairs(registry, state) {
         return None;
     }
@@ -250,7 +247,7 @@ fn stair_shape(
     facing: Horizontal,
     half: &str,
 ) -> &'static str {
-    let mut can_take = |cell: &mut dyn FnMut(BlockPos) -> Option<BlockState>, side: Horizontal| {
+    let can_take = |cell: &mut dyn FnMut(BlockPos) -> Option<BlockState>, side: Horizontal| {
         !cell(pos(at, side, 0))
             .and_then(|state| stairs_facing_half(registry, state))
             .is_some_and(|(f, h)| f == facing && h == half)
