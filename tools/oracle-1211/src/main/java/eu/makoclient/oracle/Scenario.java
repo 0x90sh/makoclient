@@ -67,6 +67,9 @@ final class Scenario {
 	/** Records where the camera is (position, angles, whether it is detached from the eye) each tick. */
 	@SerializedName("camera_pos")
 	boolean cameraPos;
+	/** Record the physics attributes (gravity, jump, step height, scale ...) every tick. */
+	@SerializedName("attrs")
+	boolean attrs;
 	/** A current moves the player during setup, so the start position is not waited for. */
 	@SerializedName("free_start")
 	boolean freeStart;

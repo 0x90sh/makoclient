@@ -1,0 +1,167 @@
+{
+ "name": "lava_stand_l4",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 12.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    60
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -3,
+    4,
+    5
+   ],
+   "to": [
+    -3,
+    8,
+    30
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    3,
+    4,
+    5
+   ],
+   "to": [
+    3,
+    8,
+    30
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -3,
+    4,
+    10
+   ],
+   "to": [
+    3,
+    8,
+    10
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -3,
+    4,
+    31
+   ],
+   "to": [
+    3,
+    8,
+    31
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -2,
+    4,
+    11
+   ],
+   "to": [
+    2,
+    4,
+    11
+   ],
+   "state": "minecraft:lava[level=6]"
+  },
+  {
+   "from": [
+    -2,
+    4,
+    12
+   ],
+   "to": [
+    2,
+    4,
+    12
+   ],
+   "state": "minecraft:lava[level=4]"
+  },
+  {
+   "from": [
+    -2,
+    4,
+    13
+   ],
+   "to": [
+    2,
+    4,
+    13
+   ],
+   "state": "minecraft:lava[level=2]"
+  },
+  {
+   "from": [
+    -2,
+    4,
+    14
+   ],
+   "to": [
+    2,
+    4,
+    30
+   ],
+   "state": "minecraft:lava[level=0]"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 50,
+   "keys": ""
+  }
+ ],
+ "effects": [
+  {
+   "effect": "minecraft:fire_resistance",
+   "amplifier": 0
+  }
+ ],
+ "fall": true,
+ "loose": true,
+ "free_start": true,
+ "settle": 2,
+ "probe": [
+  [
+   0,
+   4,
+   11
+  ],
+  [
+   0,
+   4,
+   12
+  ],
+  [
+   0,
+   4,
+   13
+  ],
+  [
+   0,
+   4,
+   14
+  ]
+ ]
+}

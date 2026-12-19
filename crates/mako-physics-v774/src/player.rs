@@ -23,6 +23,10 @@ const SNEAK_EDGE_STEP: f64 = 0.05;
 pub const SPIN_ATTACK_TICKS: u8 = 20;
 /// How hard water pushes along its flow.
 const WATER_PUSH: f64 = 0.014;
+/// Ticks of freezing that fill the body.
+const FREEZE_TICKS: i32 = 140;
+/// How hard flowing lava pushes in the overworld (the Minecraft Wiki; the Nether's is 0.007).
+const LAVA_PUSH: f64 = 0.0023333333333333335;
 /// The weakest push a nearly still player gets from water that flows at all (one step above
 /// 0.0045, as the real client computes it).
 const MIN_WATER_PUSH: f64 = 0.0045000000000000005;
@@ -237,6 +241,13 @@ pub struct Player {
     /// Whether the last tick began in powder snow: the climb out of it lags the stuck test by
     /// one tick (`powder_walk_boots`).
     powder_last_tick: bool,
+    /// The client's own freeze counter (`ticks_frozen`, entity data 7): it counts up in powder
+    /// snow and down outside it, and the server's value replaces it whenever one arrives.
+    pub ticks_frozen: i32,
+    /// A server value reached the counter since the last tick: the drain is skipped then.
+    frozen_set: bool,
+    /// Whether the body touched powder snow where the last tick ended.
+    powder_touched: bool,
     pub on_climbable: bool,
     pub fall_distance: f64,
     pub jump_cooldown: u8,
@@ -255,6 +266,9 @@ pub struct Player {
     /// and its value one tick earlier (for blending by the frame's partial tick).
     camera_eye: f32,
     camera_eye_old: f32,
+    /// The scale attribute the camera saw: it ticks before the packets of the same tick, so a
+    /// new scale reaches the eye height one tick later than the box (`scale_2_walk`).
+    camera_scale: f64,
 }
 
 const STANDING_EYE_HEIGHT: f32 = 1.62;
@@ -296,6 +310,9 @@ impl Player {
             in_cobweb: false,
             in_powder_snow: false,
             powder_last_tick: false,
+            ticks_frozen: 0,
+            frozen_set: false,
+            powder_touched: false,
             on_climbable: false,
             fall_distance: 0.0,
             jump_cooldown: 0,
@@ -310,6 +327,7 @@ impl Player {
             move_dy: 0.0,
             camera_eye: STANDING_EYE_HEIGHT,
             camera_eye_old: STANDING_EYE_HEIGHT,
+            camera_scale: 1.0,
         }
     }
 
@@ -353,12 +371,26 @@ impl Player {
     }
 
     pub fn aabb(&self) -> Aabb {
-        self.pose
-            .aabb_at(self.position[0], self.position[1], self.position[2])
+        self.pose_aabb(self.pose)
+    }
+
+    /// The box the player would have in `pose` where they stand: the pose table times the
+    /// scale attribute.
+    fn pose_aabb(&self, pose: Pose) -> Aabb {
+        let dims = pose.scaled_dimensions(self.attributes.scale as f32);
+        Aabb::from_feet(
+            self.position[0],
+            self.position[1],
+            self.position[2],
+            dims.width,
+            dims.height,
+        )
     }
 
     pub fn eye_height(&self) -> f32 {
-        self.pose.dimensions().eye_height
+        self.pose
+            .scaled_dimensions(self.attributes.scale as f32)
+            .eye_height
     }
 
     /// The camera's eye height after the last tick: it moves half of the gap to the pose's eye
@@ -380,7 +412,12 @@ impl Player {
     /// One camera tick: the eye height moves half of the remaining gap toward the pose's.
     pub fn ease_camera_eye(&mut self) {
         self.camera_eye_old = self.camera_eye;
-        self.camera_eye += (self.eye_height() - self.camera_eye) * 0.5;
+        let target = self
+            .pose
+            .scaled_dimensions(self.camera_scale as f32)
+            .eye_height;
+        self.camera_eye += (target - self.camera_eye) * 0.5;
+        self.camera_scale = self.attributes.scale;
     }
 
     /// Sets the camera's eye height and its value a tick earlier (a replay starts from the
@@ -392,12 +429,13 @@ impl Player {
 
     /// Puts the camera straight on the pose's eye height (a new player or a teleport).
     pub fn snap_camera_eye(&mut self) {
+        self.camera_scale = self.attributes.scale;
         self.camera_eye = self.eye_height();
         self.camera_eye_old = self.camera_eye;
     }
 
     pub fn can_fit_pose(&self, pose: Pose, world: &impl CollisionWorld) -> bool {
-        let candidate = pose.aabb_at(self.position[0], self.position[1], self.position[2]);
+        let candidate = self.pose_aabb(pose);
         !has_collision(&candidate, world)
     }
 
@@ -588,6 +626,11 @@ impl Player {
         self.powder_last_tick = self.in_powder_snow;
         self.scan_mediums(world);
         self.push_by_water(world);
+        self.push_by_fluid(world, true, LAVA_PUSH);
+        // Lava halves the fall distance each tick the player starts in it (`lava_swim_up`).
+        if self.in_lava {
+            self.fall_distance *= 0.5;
+        }
 
         let eyes_before = self.eyes_in_water;
         let first_tick = !self.eyes_seen;
@@ -673,6 +716,7 @@ impl Player {
         self.apply_bubble_columns(world, &start_box);
         let spin_hit = self.spin_attack_check(&start_box, spin_targets);
         self.push_apart(pushers);
+        self.update_frozen(world, &start_box);
 
         // A cobweb the move ended in ends the fall on that tick (`cobweb_landing`).
         let in_web = self.in_cobweb || self.in_powder_snow || self.touching_cobweb(world);
@@ -799,6 +843,45 @@ impl Player {
             .is_climbable()
     }
 
+    /// The server's freeze counter (entity data 7) replaces the client's.
+    pub fn set_ticks_frozen(&mut self, ticks: i32) {
+        self.ticks_frozen = ticks;
+        self.frozen_set = true;
+    }
+
+    /// Notes whether the body already touches powder snow (a player placed into the world or
+    /// a replay that starts mid-scenario), so the first tick counts it like the later ones.
+    pub fn prime_powder_contact(&mut self, world: &impl CollisionWorld) {
+        let now = self.aabb();
+        self.powder_touched = powder_contact(world, &now, &now).0;
+    }
+
+    /// How far the body has frozen, 0 to 1 (140 ticks is all the way).
+    pub fn percent_frozen(&self) -> f32 {
+        self.ticks_frozen.clamp(0, FREEZE_TICKS) as f32 / FREEZE_TICKS as f32
+    }
+
+    /// One tick of the freeze counter after the move (`freeze_stand`, `freeze_walk_out`,
+    /// `powder_route_bare` against the real client): the counter drains by 2 unless the body
+    /// touched powder snow where the last tick ended or a server value arrived; then it counts
+    /// 1 for that touch and 1 more when the move took the body into a powder snow block it was
+    /// not in before. Leather boots stop both. It tops out at 140.
+    fn update_frozen(&mut self, world: &impl CollisionWorld, start: &Aabb) {
+        let touched_before = self.powder_touched;
+        let (touched, entered) = powder_contact(world, start, &self.aabb());
+        self.powder_touched = touched;
+        let mut ticks = self.ticks_frozen;
+        if !touched_before && !self.frozen_set {
+            ticks = (ticks - 2).max(0);
+        }
+        self.frozen_set = false;
+        if !self.wears_leather_boots {
+            ticks += i32::from(touched_before) + i32::from(entered);
+            ticks = ticks.min(FREEZE_TICKS.max(self.ticks_frozen));
+        }
+        self.ticks_frozen = ticks;
+    }
+
     fn feet_in_powder_snow(&self, world: &impl CollisionWorld) -> bool {
         world
             .block_physics(
@@ -915,12 +998,12 @@ impl Player {
     /// start of each tick and, for a player who came into the water during the move, once more
     /// where the move ended.
     fn push_by_water(&mut self, world: &impl CollisionWorld) {
-        self.water_height = self.push_by_fluid(world, WATER_PUSH);
+        self.water_height = self.push_by_fluid(world, false, WATER_PUSH);
     }
 
     /// The flow push of whichever fluid `world` calls its fluid; returns how deep the fluid
     /// stands over the feet.
-    fn push_by_fluid(&mut self, world: &impl CollisionWorld, strength: f64) -> f64 {
+    fn push_by_fluid(&mut self, world: &impl CollisionWorld, lava: bool, strength: f64) -> f64 {
         let bounds = self.aabb();
         let (min_x, max_x) = (
             floor_double(bounds.min_x + 0.001),
@@ -941,10 +1024,10 @@ impl Player {
         for x in min_x..max_x {
             for y in min_y..max_y {
                 for z in min_z..max_z {
-                    if world.fluid_state(x, y, z).is_empty() {
+                    if fluid_in(world, lava, x, y, z).is_empty() {
                         continue;
                     }
-                    let top = f64::from(y as f32 + fluid_height(world, x, y, z));
+                    let top = f64::from(y as f32 + fluid_height_of(world, lava, x, y, z));
                     if top < feet {
                         continue;
                     }
@@ -952,7 +1035,7 @@ impl Player {
                     if self.abilities.flying {
                         continue;
                     }
-                    let mut flow = water_flow(world, x, y, z);
+                    let mut flow = water_flow(world, lava, x, y, z);
                     if height < 0.4 {
                         for axis in &mut flow {
                             *axis *= height;
@@ -1008,7 +1091,12 @@ impl Player {
                 0.0
             };
             let factor = self.movement_factor(world, |p| p.jump_factor);
-            self.velocity[1] = f64::from(self.attributes.jump_strength as f32 * factor + boost);
+            let power = self.attributes.jump_strength as f32 * factor + boost;
+            // No jump power, no jump: the player stays on the ground (`jump_strength_zero`).
+            if power <= 1.0e-5 {
+                return;
+            }
+            self.velocity[1] = f64::from(power);
             if self.sprinting {
                 let rad = self.yaw * DEG_TO_RAD;
                 self.velocity[0] -= f64::from(sin(rad)) * 0.2;
@@ -1470,7 +1558,12 @@ impl Player {
         }
         let bounds = self.aabb();
         let eps = f64::from(1.0e-5f32);
-        let reach = 0.4375 + f64::from(self.pose.dimensions().width) / 2.0;
+        let reach = 0.4375
+            + f64::from(
+                self.pose
+                    .scaled_dimensions(self.attributes.scale as f32)
+                    .width,
+            ) / 2.0;
         for y in floor_double(bounds.min_y + eps)..=floor_double(bounds.max_y - eps) {
             for z in floor_double(bounds.min_z + eps)..=floor_double(bounds.max_z - eps) {
                 for x in floor_double(bounds.min_x + eps)..=floor_double(bounds.max_x - eps) {
@@ -1824,14 +1917,62 @@ impl Player {
     }
 }
 
+/// Whether `now` touches powder snow, and whether it touches a powder snow block that `before`
+/// did not (boxes shrunk by 1e-5 like the real client's inside-block check).
+fn powder_contact(world: &impl CollisionWorld, before: &Aabb, now: &Aabb) -> (bool, bool) {
+    const EPS: f64 = 1.0e-5;
+    let range = |lo: f64, hi: f64| (floor_double(lo + EPS), floor_double(hi - EPS));
+    let (bx0, bx1) = range(before.min_x, before.max_x);
+    let (by0, by1) = range(before.min_y, before.max_y);
+    let (bz0, bz1) = range(before.min_z, before.max_z);
+    let (x0, x1) = range(now.min_x, now.max_x);
+    let (y0, y1) = range(now.min_y, now.max_y);
+    let (z0, z1) = range(now.min_z, now.max_z);
+    let (mut touched, mut entered) = (false, false);
+    for y in y0..=y1 {
+        for z in z0..=z1 {
+            for x in x0..=x1 {
+                if world.block_physics(x, y, z).kind != BlockKind::PowderSnow {
+                    continue;
+                }
+                touched = true;
+                let was_in = (bx0..=bx1).contains(&x)
+                    && (by0..=by1).contains(&y)
+                    && (bz0..=bz1).contains(&z);
+                entered |= !was_in;
+            }
+        }
+    }
+    (touched, entered)
+}
+
 /// Whether the water in block `(x, y, z)` reaches up to a box whose bottom is at `min_y`.
 /// The height of the water in a block: a full block when water sits above it, else the
 /// block's own level.
 fn fluid_height(world: &impl CollisionWorld, x: i32, y: i32, z: i32) -> f32 {
-    let fluid = world.fluid_state(x, y, z);
+    fluid_height_of(world, false, x, y, z)
+}
+
+/// The fluid in a block: the water, or the lava when `lava` is set.
+fn fluid_in(
+    world: &impl CollisionWorld,
+    lava: bool,
+    x: i32,
+    y: i32,
+    z: i32,
+) -> crate::collision::FluidState {
+    if lava {
+        world.lava_state(x, y, z)
+    } else {
+        world.fluid_state(x, y, z)
+    }
+}
+
+fn fluid_height_of(world: &impl CollisionWorld, lava: bool, x: i32, y: i32, z: i32) -> f32 {
+    let fluid = fluid_in(world, lava, x, y, z);
     if fluid.is_empty() {
         0.0
-    } else if world.fluid_state(x, y + 1, z).is_empty() {
+    } else if fluid_in(world, lava, x, y + 1, z).is_empty() {
         fluid.own_height()
     } else {
         1.0
@@ -1849,8 +1990,8 @@ fn blocks_motion(world: &impl CollisionWorld, x: i32, y: i32, z: i32) -> bool {
 }
 
 /// Whether the block shows a full, sturdy face to water beside it.
-fn solid_face(world: &impl CollisionWorld, x: i32, y: i32, z: i32) -> bool {
-    world.fluid_state(x, y, z).is_empty()
+fn solid_face(world: &impl CollisionWorld, lava: bool, x: i32, y: i32, z: i32) -> bool {
+    fluid_in(world, lava, x, y, z).is_empty()
         && matches!(
             world.block_physics(x, y, z).kind,
             BlockKind::Solid
@@ -1865,16 +2006,16 @@ const HORIZONTAL: [(i32, i32); 4] = [(0, -1), (1, 0), (0, 1), (-1, 0)];
 
 /// The unit vector water in the block flows along: towards lower neighbours, down a drop and,
 /// for falling water against a wall, straight down.
-fn water_flow(world: &impl CollisionWorld, x: i32, y: i32, z: i32) -> [f64; 3] {
-    let own = world.fluid_state(x, y, z);
+fn water_flow(world: &impl CollisionWorld, lava: bool, x: i32, y: i32, z: i32) -> [f64; 3] {
+    let own = fluid_in(world, lava, x, y, z);
     let (mut fx, mut fz) = (0.0f64, 0.0f64);
     for (dx, dz) in HORIZONTAL {
-        let beside = world.fluid_state(x + dx, y, z + dz);
+        let beside = fluid_in(world, lava, x + dx, y, z + dz);
         let mut height = beside.own_height();
         let mut diff = 0.0f32;
         if height == 0.0 {
             if !blocks_motion(world, x + dx, y, z + dz) {
-                let below = world.fluid_state(x + dx, y - 1, z + dz);
+                let below = fluid_in(world, lava, x + dx, y - 1, z + dz);
                 height = below.own_height();
                 if height > 0.0 {
                     diff = own.own_height() - (height - 0.8888889f32);
@@ -1891,7 +2032,8 @@ fn water_flow(world: &impl CollisionWorld, x: i32, y: i32, z: i32) -> [f64; 3] {
     let mut flow = [fx, 0.0, fz];
     if own.falling
         && HORIZONTAL.iter().any(|&(dx, dz)| {
-            solid_face(world, x + dx, y, z + dz) || solid_face(world, x + dx, y + 1, z + dz)
+            solid_face(world, lava, x + dx, y, z + dz)
+                || solid_face(world, lava, x + dx, y + 1, z + dz)
         })
     {
         let length = (fx * fx + fz * fz).sqrt();
