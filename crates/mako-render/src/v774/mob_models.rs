@@ -1194,7 +1194,7 @@ fn cube_box(cube: &Cube) -> SkinBox {
     }
 }
 
-fn baby_matrices(style: Baby) -> Option<(Mat4, Mat4)> {
+pub(super) fn baby_matrices(style: Baby) -> Option<(Mat4, Mat4)> {
     let shift = |x: f32, y: f32, z: f32| Mat4::from_translation(Vec3::new(x, y, z) * PIXEL);
     match style {
         Baby::Biped => Some((

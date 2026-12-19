@@ -5,6 +5,7 @@
 mod armour;
 mod dropped;
 mod hanging;
+mod passive;
 mod projectiles;
 
 use std::path::{Path, PathBuf};
@@ -603,6 +604,7 @@ pub struct EntitiesV774Client {
     dropped: DroppedItems,
     projectiles: Projectiles,
     hanging: Hanging,
+    passive: passive::Passive,
     quads: Vec<mako_render::v774::MobQuad>,
     armour_quads: Vec<mako_render::v774::MobQuad>,
     part_mats: PartMats,
@@ -910,8 +912,17 @@ impl EntitiesV774Client {
                 continue;
             }
             let is_item = name == ITEM_ENTITY;
-            let model = mob_model(name);
-            if model.is_none() && !is_item {
+            let passive = if is_item {
+                None
+            } else {
+                mako_render::v774::passive_model(name)
+            };
+            let model = if passive.is_some() {
+                None
+            } else {
+                mob_model(name)
+            };
+            if model.is_none() && passive.is_none() && !is_item {
                 continue;
             }
             let Some(pose) = self.motions.sample(entity.id) else {
@@ -956,6 +967,15 @@ impl EntitiesV774Client {
                         brightness,
                     };
                     self.dropped.draw(item, &look, mesh);
+                }
+                continue;
+            }
+            if let Some(passive) = passive {
+                self.draw_passive(
+                    scene, entity, name, passive, &pose, position, brightness, mesh,
+                );
+                if burning {
+                    self.push_flames(name, entity, position, camera, mesh);
                 }
                 continue;
             }
