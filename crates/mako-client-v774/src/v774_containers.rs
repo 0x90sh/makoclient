@@ -1523,6 +1523,11 @@ impl ContainerScreen {
             .copied()
     }
 
+    /// The banner pattern id at `index` of the loom's list.
+    pub fn loom_pattern(&self, index: usize) -> Option<i32> {
+        self.loom_list.get(index).copied()
+    }
+
     /// Whether the open menu is a loom.
     pub fn is_loom(&self) -> bool {
         matches!(self.open, Some((_, MenuKind::Loom)))
@@ -1982,7 +1987,12 @@ impl ContainerScreen {
                 }
             }
             MenuKind::Loom => {
-                let selected = Self::property(inventory, 0);
+                // No pattern is chosen until the server says so (it sends -1 at the start).
+                let selected = inventory
+                    .open_container
+                    .as_ref()
+                    .and_then(|open| open.properties.get(&0))
+                    .map_or(-1, |&value| i32::from(value));
                 let flags = textures.sheet(Background::LoomFlags);
                 let first = self.loom_row * LOOM_COLUMNS;
                 for index in 0..LOOM_VISIBLE {

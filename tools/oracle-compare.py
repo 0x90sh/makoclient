@@ -38,6 +38,9 @@ SIZE = (854, 480)
 # Regions in pixels at 854x480, GUI scale 2 (a 427x240 GUI): x, y, width, height.
 REGIONS = {
     "hotbar": (245, 436, 364, 44),
+    "loom patterns": (366, 96, 150, 122),
+    "loom banner": (528, 86, 48, 88),
+    "loom inputs": (262, 100, 100, 110),
     "hearts+armour": (245, 372, 200, 50),
     "food+air": (445, 372, 164, 50),
     "mount hearts": (520, 358, 89, 58),
@@ -381,6 +384,11 @@ FOCUS.update({
     "e03_seed_1-shot": ["enchant offers", "enchant baseline"],
     "e04_seed_77777-shot": ["enchant offers", "enchant baseline"],
     "map_cartography-cartography": ["furnace panel", "cartography preview", "cartography arrow", "chest baseline"],
+    "lm10_banner_dye-lm10_banner_dye": ["loom patterns", "loom banner", "loom inputs", "chest baseline"],
+    "lm11_banner_only-lm11_banner_only": ["loom patterns", "loom banner", "loom inputs", "chest baseline"],
+    "lm12_empty-lm12_empty": ["loom patterns", "loom banner", "loom inputs", "chest baseline"],
+    "lm13_pick-lm13_pick": ["loom patterns", "loom banner", "loom inputs", "chest baseline"],
+    "lm14_pattern_item-lm14_pattern_item": ["loom patterns", "loom banner", "loom inputs", "chest baseline"],
     "map_tooltip-tip": ["chest panel", "map tooltip", "chest baseline"],
     "t01_tip_ok-shot": ["enchant tooltip", "enchant offers", "enchant tooltip baseline"],
     "t02_tip_xp-shot": ["enchant tooltip", "enchant offers", "enchant tooltip baseline"],

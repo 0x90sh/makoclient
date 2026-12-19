@@ -241,6 +241,71 @@ fn layer_pattern_name(
     Some(name.strip_prefix("minecraft:").unwrap_or(name).to_string())
 }
 
+/// The dev shot harness has no server to craft the loom's result: this fills the result slot
+/// with the banner plus the pattern chosen on the loom, like the real menu does.
+#[cfg(feature = "dev")]
+fn fake_loom_result(world: &mut World, containers: &ContainerScreen) {
+    use mako_protocol::v774::slot::{BannerPatternLayer, DataComponent, RegistryHolder};
+    let Some(open) = world.inventory.open_container.as_ref() else {
+        return;
+    };
+    let mut chosen = open.properties.get(&0).copied().unwrap_or(-1);
+    // The real menu picks the only pattern a pattern item offers by itself.
+    if chosen < 0 && containers.loom_pattern(1).is_none() && containers.loom_pattern(0).is_some() {
+        chosen = 0;
+        if let Some(open) = world.inventory.open_container.as_mut() {
+            open.properties.insert(0, 0);
+        }
+    }
+    let Some(open) = world.inventory.open_container.as_ref() else {
+        return;
+    };
+    let pattern = usize::try_from(chosen)
+        .ok()
+        .and_then(|index| containers.loom_pattern(index));
+    let (Some(banner), Some(dye)) = (open.slots.first(), open.slots.get(1)) else {
+        return;
+    };
+    let dye = world
+        .item_name(dye.item_id)
+        .and_then(|name| name.strip_prefix("minecraft:"))
+        .and_then(|name| name.strip_suffix("_dye"))
+        .and_then(|colour| {
+            mako_render::v774::block_entities::DYE_NAMES
+                .iter()
+                .position(|d| *d == colour)
+        });
+    let result = match (pattern, dye) {
+        (Some(pattern), Some(dye)) if !banner.is_empty() => {
+            let mut stack = banner.clone();
+            stack.count = 1;
+            let mut layers = stack
+                .added
+                .iter()
+                .find_map(|c| match c {
+                    DataComponent::BannerPatterns(layers) => Some(layers.clone()),
+                    _ => None,
+                })
+                .unwrap_or_default();
+            layers.push(BannerPatternLayer {
+                pattern: RegistryHolder::Registry(pattern),
+                color: dye as i32,
+            });
+            stack
+                .added
+                .retain(|c| !matches!(c, DataComponent::BannerPatterns(_)));
+            stack.added.push(DataComponent::BannerPatterns(layers));
+            stack
+        }
+        _ => Default::default(),
+    };
+    if let Some(open) = world.inventory.open_container.as_mut()
+        && open.slots.len() > 3
+    {
+        open.slots[3] = result;
+    }
+}
+
 /// Keeps the loom's flags in the GUI atlas current: its visible patterns on a gray banner and
 /// the banner in the result slot, redrawn only when one of them changed.
 fn refresh_loom_flags(
@@ -1616,6 +1681,36 @@ impl Game {
                             self.world
                                 .registries
                                 .set_names("minecraft:enchantment", &names);
+                        }
+                    }
+                    #[cfg(feature = "dev")]
+                    if self.shots.is_some()
+                        && self.world.registries.entries("minecraft:banner_pattern") == 0
+                    {
+                        // The oracle's banner pattern registry and tags stand in for what the
+                        // hosted world does not send, so the loom lists its patterns.
+                        if let Ok(patterns) =
+                            serde_json::from_slice::<serde_json::Value>(include_bytes!(
+                                "../../mako-difftest/traces/1.21.11-inventory/banner_patterns.json"
+                            ))
+                        {
+                            let registry = &mut self.world.registries;
+                            let names: Vec<String> = patterns["names"]
+                                .as_array()
+                                .into_iter()
+                                .flatten()
+                                .filter_map(|n| n.as_str().map(str::to_string))
+                                .collect();
+                            registry.set_names("minecraft:banner_pattern", &names);
+                            for (tag, ids) in patterns["tags"].as_object().into_iter().flatten() {
+                                let ids: Vec<i32> = ids
+                                    .as_array()
+                                    .into_iter()
+                                    .flatten()
+                                    .filter_map(|i| i.as_i64().map(|i| i as i32))
+                                    .collect();
+                                registry.set_tag("minecraft:banner_pattern", tag, &ids);
+                            }
                         }
                     }
                     self.containers.set_lookups(&self.world.registries);
@@ -3149,6 +3244,10 @@ impl Game {
             let container = self.inventory_open && self.containers.is_open(&self.world.inventory);
             if container {
                 if self.containers.is_loom() {
+                    #[cfg(feature = "dev")]
+                    if self.shots.is_some() {
+                        fake_loom_result(&mut self.world, &self.containers);
+                    }
                     refresh_loom_flags(
                         &self.world,
                         &self.containers,
@@ -4076,6 +4175,14 @@ impl Game {
             self.cursor = ((left + x) * scale, (top + y) * scale);
             self.inventory_click(MouseButton::Left);
             self.inventory_release(MouseButton::Left);
+            let (width, height) = crate::v774_shots::WINDOW;
+            self.cursor = (width as f32 / 2.0, height as f32 / 2.0);
+        }
+        for (x, y) in frame.container_clicks {
+            let scale = f32::from(crate::v774_shots::GUI_SCALE);
+            self.cursor = (x * scale, y * scale);
+            self.inventory_click(MouseButton::Left);
+            self.containers.release();
             let (width, height) = crate::v774_shots::WINDOW;
             self.cursor = (width as f32 / 2.0, height as f32 / 2.0);
         }

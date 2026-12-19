@@ -208,6 +208,8 @@ pub struct Frame {
     /// Left clicks on the inventory or crafting screen at positions relative to its panel's
     /// top left corner (the oracle's `ui.x` and `ui.y` there), for scenarios with `harness_recipes`.
     pub panel_clicks: Vec<(f32, f32)>,
+    /// Clicks on an open container window, in GUI pixels of the whole screen.
+    pub container_clicks: Vec<(f32, f32)>,
     /// Keys and typed text for the open server screen (the oracle's `ui.key` and `ui.text`).
     pub keys: Vec<(winit::keyboard::KeyCode, Option<String>)>,
     /// Where the mouse is (GUI pixels) for the frame: the oracle's mouse sits where the screen
@@ -351,6 +353,8 @@ pub struct Shots {
     /// `harness_recipes`: the oracle's `recipe give` unlocks the jar's recipes and its clicks are
     /// relative to the crafting screen's panel.
     recipes: bool,
+    /// A container window was opened by the scenario; its clicks count from the window's corner.
+    window_opened: bool,
     /// The jar's crafting recipes, read the first time `recipe give` runs.
     recipe_book: Option<mako_integrated_server::v774::RecipeBook>,
     /// `options.txt` lines for the scenario's `options` and `language` (the oracle sets them
@@ -885,6 +889,7 @@ impl Shots {
             creative: json["creative"].as_bool().unwrap_or(false),
             hardcore: json["harness_hardcore"].as_bool().unwrap_or(false),
             recipes: json["harness_recipes"].as_bool().unwrap_or(false),
+            window_opened: false,
             recipe_book: None,
             cursor: json["harness_cursor"]
                 .as_array()
@@ -1089,7 +1094,12 @@ impl Shots {
             if let Some(click) = self.events[self.next_event - 1].click {
                 // The oracle's x and y are relative to the panel's corner; only the creative
                 // panel (195x136 in the 427x240 GUI) is clicked this way.
-                if self.recipes {
+                if self.window_opened {
+                    // A 176x166 window, centred in the 427x240 GUI with integer halves.
+                    frame
+                        .container_clicks
+                        .push((125.0 + click.0, 37.0 + click.1));
+                } else if self.recipes {
                     frame.panel_clicks.push(click);
                 } else {
                     frame.clicks.push((click.0 + 116.0, click.1 + 52.0));
@@ -1110,7 +1120,10 @@ impl Shots {
             }
             match screen {
                 Some(Screen::Inventory) => frame.open_inventory = true,
-                Some(screen) => self.open_window(screen, items, &mut frame.events),
+                Some(screen) => {
+                    self.window_opened = true;
+                    self.open_window(screen, items, &mut frame.events);
+                }
                 None => {}
             }
             for command in commands {
