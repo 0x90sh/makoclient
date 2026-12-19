@@ -101,10 +101,28 @@ pub enum Background {
     BookPage,
     CreativeItems,
     CreativeSearch,
+    SignOak,
+    SignSpruce,
+    SignBirch,
+    SignAcacia,
+    SignJungle,
+    SignDarkOak,
+    SignMangrove,
+    SignCherry,
+    SignBamboo,
+    SignCrimson,
+    SignWarped,
+    SignPaleOak,
+    AdvancementsWindow,
+    AdvancementsTileStone,
+    AdvancementsTileAdventure,
+    AdvancementsTileNether,
+    AdvancementsTileEnd,
+    AdvancementsTileHusbandry,
 }
 
 /// Background textures with the part of each that is used (they are 256x256 or 512x256 in the jar).
-const BACKGROUNDS: [(&str, u32, u32); 24] = [
+const BACKGROUNDS: [(&str, u32, u32); 42] = [
     ("container/generic_54", 176, 222),
     ("container/shulker_box", 176, 166),
     ("container/dispenser", 176, 166),
@@ -129,6 +147,24 @@ const BACKGROUNDS: [(&str, u32, u32); 24] = [
     ("book", 192, 192),
     ("container/creative_inventory/tab_items", 195, 136),
     ("container/creative_inventory/tab_item_search", 195, 136),
+    ("entity/signs/oak", 64, 32),
+    ("entity/signs/spruce", 64, 32),
+    ("entity/signs/birch", 64, 32),
+    ("entity/signs/acacia", 64, 32),
+    ("entity/signs/jungle", 64, 32),
+    ("entity/signs/dark_oak", 64, 32),
+    ("entity/signs/mangrove", 64, 32),
+    ("entity/signs/cherry", 64, 32),
+    ("entity/signs/bamboo", 64, 32),
+    ("entity/signs/crimson", 64, 32),
+    ("entity/signs/warped", 64, 32),
+    ("entity/signs/pale_oak", 64, 32),
+    ("advancements/window", 252, 140),
+    ("advancements/backgrounds/stone", 16, 16),
+    ("advancements/backgrounds/adventure", 16, 16),
+    ("advancements/backgrounds/nether", 16, 16),
+    ("advancements/backgrounds/end", 16, 16),
+    ("advancements/backgrounds/husbandry", 16, 16),
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -244,9 +280,25 @@ pub enum Sprite {
     WidgetSliderHighlighted,
     WidgetSliderHandle,
     WidgetSliderHandleHighlighted,
+    AdvTabAboveLeft,
+    AdvTabAboveLeftSelected,
+    AdvTabAboveMiddle,
+    AdvTabAboveMiddleSelected,
+    AdvTabAboveRight,
+    AdvTabAboveRightSelected,
+    AdvTaskFrameObtained,
+    AdvTaskFrameUnobtained,
+    AdvGoalFrameObtained,
+    AdvGoalFrameUnobtained,
+    AdvChallengeFrameObtained,
+    AdvChallengeFrameUnobtained,
+    AdvTitleBox,
+    AdvBoxObtained,
+    AdvBoxUnobtained,
+    ToastAdvancement,
 }
 
-const SPRITES: [(&str, u32, u32); 111] = [
+const SPRITES: [(&str, u32, u32); 127] = [
     ("container/furnace/lit_progress", 14, 14),
     ("container/furnace/burn_progress", 24, 16),
     ("container/blast_furnace/lit_progress", 14, 14),
@@ -394,9 +446,26 @@ const SPRITES: [(&str, u32, u32); 111] = [
     ("widget/slider_highlighted", 200, 20),
     ("widget/slider_handle", 8, 20),
     ("widget/slider_handle_highlighted", 8, 20),
+    ("advancements/tab_above_left", 28, 32),
+    ("advancements/tab_above_left_selected", 28, 32),
+    ("advancements/tab_above_middle", 28, 32),
+    ("advancements/tab_above_middle_selected", 28, 32),
+    ("advancements/tab_above_right", 28, 32),
+    ("advancements/tab_above_right_selected", 28, 32),
+    ("advancements/task_frame_obtained", 26, 26),
+    ("advancements/task_frame_unobtained", 26, 26),
+    ("advancements/goal_frame_obtained", 26, 26),
+    ("advancements/goal_frame_unobtained", 26, 26),
+    ("advancements/challenge_frame_obtained", 26, 26),
+    ("advancements/challenge_frame_unobtained", 26, 26),
+    ("advancements/title_box", 200, 26),
+    ("advancements/box_obtained", 200, 26),
+    ("advancements/box_unobtained", 200, 26),
+    ("toast/advancement", 160, 32),
 ];
 
 const GUI_TEXTURES: &str = "assets/minecraft/textures/gui/";
+const ENTITY_TEXTURES: &str = "assets/minecraft/textures/entity/";
 const GUI_SPRITES: &str = "assets/minecraft/textures/gui/sprites/";
 
 /// Shelf-packs every background and sprite into the atlas rows from `SHEET_TOP`
@@ -508,7 +577,10 @@ impl ContainerTextures {
             let Some((x, y)) = sheet_origins[index] else {
                 continue;
             };
-            let path = format!("{GUI_TEXTURES}{name}.png");
+            let path = match name.strip_prefix("entity/") {
+                Some(rest) => format!("{ENTITY_TEXTURES}{rest}.png"),
+                None => format!("{GUI_TEXTURES}{name}.png"),
+            };
             if let Some(image) = read(&path, 0, 0).and_then(|image| crop(image, w, h)) {
                 textures.sheets[index] = Some([x as f32, y as f32, w as f32, h as f32]);
                 textures.uploads.push((x, y, image));
@@ -543,6 +615,25 @@ impl ContainerTextures {
 
     pub fn sheet(&self, background: Background) -> Option<[f32; 4]> {
         self.sheets.get(background as usize).copied().flatten()
+    }
+
+    /// The standing sign sheet of a wood (`oak` for any name the jar has no sign for).
+    pub fn sign_sheet(&self, wood: &str) -> Option<[f32; 4]> {
+        let background = match wood {
+            "spruce" => Background::SignSpruce,
+            "birch" => Background::SignBirch,
+            "acacia" => Background::SignAcacia,
+            "jungle" => Background::SignJungle,
+            "dark_oak" => Background::SignDarkOak,
+            "mangrove" => Background::SignMangrove,
+            "cherry" => Background::SignCherry,
+            "bamboo" => Background::SignBamboo,
+            "crimson" => Background::SignCrimson,
+            "warped" => Background::SignWarped,
+            "pale_oak" => Background::SignPaleOak,
+            _ => Background::SignOak,
+        };
+        self.sheet(background)
     }
 
     pub fn sprite(&self, sprite: Sprite) -> Option<[f32; 4]> {

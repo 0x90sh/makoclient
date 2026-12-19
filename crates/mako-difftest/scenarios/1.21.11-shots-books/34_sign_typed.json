@@ -1,0 +1,108 @@
+{
+ "name": "sign_typed",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 90.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "hotbar": [
+  {
+   "slot": 0,
+   "item": "minecraft:oak_sign"
+  }
+ ],
+ "events": [
+  {
+   "tick": 8,
+   "harness_sign": {
+    "pos": [
+     0,
+     4,
+     0
+    ],
+    "front": true
+   }
+  },
+  {
+   "tick": 12,
+   "ui": {
+    "text": "Hello"
+   }
+  },
+  {
+   "tick": 13,
+   "ui": {
+    "key": 264
+   }
+  },
+  {
+   "tick": 14,
+   "ui": {
+    "text": "World wide web"
+   }
+  },
+  {
+   "tick": 15,
+   "ui": {
+    "key": 264
+   }
+  },
+  {
+   "tick": 16,
+   "ui": {
+    "text": "iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii"
+   }
+  },
+  {
+   "tick": 17,
+   "ui": {
+    "key": 264
+   }
+  },
+  {
+   "tick": 18,
+   "ui": {
+    "text": "WWWWWWWWWWWWWWWWWWWWWWWW"
+   }
+  },
+  {
+   "tick": 40,
+   "ui": {
+    "key": 256
+   }
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 4,
+   "keys": "V"
+  },
+  {
+   "ticks": 34,
+   "keys": "",
+   "screenshot": "sign"
+  },
+  {
+   "ticks": 10,
+   "keys": ""
+  }
+ ],
+ "received_wire": true
+}
