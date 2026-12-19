@@ -1713,16 +1713,6 @@ impl Session {
                 target.z,
             )
         });
-        eprintln!(
-            "DBG place target {:?} face {} state {:?} plan {} survive {} reach {} pos {:?}",
-            target,
-            action.direction,
-            state,
-            placement.is_some(),
-            can_survive,
-            self.within_reach(target),
-            self.position
-        );
         if let Some(plan) = placement
             && can_survive
             && self.within_reach(target)
