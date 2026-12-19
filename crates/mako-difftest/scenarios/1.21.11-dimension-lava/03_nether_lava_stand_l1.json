@@ -1,0 +1,168 @@
+{
+ "name": "nether_lava_stand_l1",
+ "start": {
+  "x": 0.5,
+  "y": 100.0,
+  "z": 13.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    99,
+    -8
+   ],
+   "to": [
+    8,
+    99,
+    60
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -3,
+    100,
+    5
+   ],
+   "to": [
+    -3,
+    104,
+    30
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    3,
+    100,
+    5
+   ],
+   "to": [
+    3,
+    104,
+    30
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -3,
+    100,
+    10
+   ],
+   "to": [
+    3,
+    104,
+    10
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -3,
+    100,
+    31
+   ],
+   "to": [
+    3,
+    104,
+    31
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -2,
+    100,
+    11
+   ],
+   "to": [
+    2,
+    100,
+    11
+   ],
+   "state": "minecraft:lava[level=3]"
+  },
+  {
+   "from": [
+    -2,
+    100,
+    12
+   ],
+   "to": [
+    2,
+    100,
+    12
+   ],
+   "state": "minecraft:lava[level=2]"
+  },
+  {
+   "from": [
+    -2,
+    100,
+    13
+   ],
+   "to": [
+    2,
+    100,
+    13
+   ],
+   "state": "minecraft:lava[level=1]"
+  },
+  {
+   "from": [
+    -2,
+    100,
+    14
+   ],
+   "to": [
+    2,
+    100,
+    30
+   ],
+   "state": "minecraft:lava[level=0]"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 50,
+   "keys": ""
+  }
+ ],
+ "effects": [
+  {
+   "effect": "minecraft:fire_resistance",
+   "amplifier": 0
+  }
+ ],
+ "fall": true,
+ "loose": true,
+ "free_start": true,
+ "settle": 2,
+ "probe": [
+  [
+   0,
+   100,
+   11
+  ],
+  [
+   0,
+   100,
+   12
+  ],
+  [
+   0,
+   100,
+   13
+  ],
+  [
+   0,
+   100,
+   14
+  ]
+ ],
+ "dimension": "minecraft:the_nether"
+}

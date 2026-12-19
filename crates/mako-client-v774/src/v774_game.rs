@@ -123,6 +123,8 @@ const LABEL_FONT: &str = "assets/minecraft/textures/font/ascii.png";
 pub enum NetMessage {
     Event(Box<PlayEvent>),
     Dimension(Dimension),
+    /// The dimension type's `ultrawarm` flag, sent before the Join Game or Respawn it belongs to.
+    Ultrawarm(bool),
     Registries(Box<RegistryLookups>),
     ChatTypes(Vec<ChatFormat>),
     Closed(String),
@@ -204,6 +206,8 @@ pub struct Game {
     loading: LoadingScreen,
     /// The dimension the server last put the player in, for the loading screen's backdrop.
     dimension_name: String,
+    /// The current dimension type's `ultrawarm` flag (lava push), given to the player on join.
+    ultrawarm: bool,
     hud_hidden: bool,
     fov_scale: f32,
     screenshot_pending: bool,
@@ -399,6 +403,7 @@ impl Game {
             pause,
             loading: LoadingScreen::default(),
             dimension_name: String::new(),
+            ultrawarm: false,
             hud_hidden: false,
             fov_scale: 1.0,
             screenshot_pending: false,
@@ -822,6 +827,10 @@ pub fn spawn_network(
                     _ => None,
                 };
                 if let Some(kind) = dimension_type {
+                    let ultrawarm = play.configured().dimension_ultrawarm(kind);
+                    if tx.send(NetMessage::Ultrawarm(ultrawarm)).is_err() {
+                        break "window closed".to_string();
+                    }
                     let dimension = play
                         .configured()
                         .dimension_info(kind)
@@ -1365,6 +1374,7 @@ impl Game {
                     self.apply(*event);
                 }
                 Ok(NetMessage::Dimension(dimension)) => self.reset_world(dimension),
+                Ok(NetMessage::Ultrawarm(flag)) => self.ultrawarm = flag,
                 Ok(NetMessage::Registries(lookups)) => {
                     self.world.registries = *lookups;
                     fill_entity_types(&mut self.world.registries);
@@ -1483,6 +1493,7 @@ impl Game {
                 self.set_render_distance(login.view_distance);
                 self.local
                     .join(login.entity_id, login.spawn.game_mode, login.hardcore);
+                self.local.set_ultrawarm(self.ultrawarm);
                 self.loading.begin(Instant::now(), LoadingBackdrop::Plain);
                 self.local.begin_loading();
                 self.dimension_name = login.spawn.dimension.clone();
@@ -1589,6 +1600,7 @@ impl Game {
                     hardcore,
                     respawn.copy_metadata,
                 );
+                self.local.set_ultrawarm(self.ultrawarm);
                 self.flat_world = respawn.spawn.flat;
                 let backdrop = LoadingBackdrop::for_change(
                     Some(self.dimension_name.as_str()),
