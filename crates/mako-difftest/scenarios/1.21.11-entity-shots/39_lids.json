@@ -1,0 +1,337 @@
+{
+ "name": "lids",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 20.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -12,
+    3,
+    -6
+   ],
+   "to": [
+    12,
+    3,
+    14
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -12,
+    4,
+    9
+   ],
+   "to": [
+    12,
+    9,
+    9
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "probe_lids": [
+  [
+   -4,
+   4,
+   5
+  ],
+  [
+   0,
+   4,
+   5
+  ],
+  [
+   4,
+   4,
+   5
+  ],
+  [
+   -1,
+   4,
+   8
+  ],
+  [
+   -2,
+   4,
+   8
+  ],
+  [
+   -7,
+   4,
+   5
+  ],
+  [
+   7,
+   4,
+   5
+  ]
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "setblock -4 4 5 minecraft:chest[facing=north]",
+    "setblock 0 4 5 minecraft:ender_chest[facing=north]",
+    "setblock 4 4 5 minecraft:trapped_chest[facing=north]",
+    "setblock -1 4 8 minecraft:chest[facing=north,type=left]",
+    "setblock -2 4 8 minecraft:chest[facing=north,type=right]",
+    "setblock -7 4 5 minecraft:shulker_box[facing=up]",
+    "setblock 7 4 5 minecraft:red_shulker_box[facing=up]"
+   ]
+  },
+  {
+   "tick": 22,
+   "server_block_event": {
+    "pos": [
+     -4,
+     4,
+     5
+    ],
+    "type": 1,
+    "param": 1,
+    "block": "minecraft:chest"
+   }
+  },
+  {
+   "tick": 22,
+   "server_block_event": {
+    "pos": [
+     0,
+     4,
+     5
+    ],
+    "type": 1,
+    "param": 1,
+    "block": "minecraft:ender_chest"
+   }
+  },
+  {
+   "tick": 22,
+   "server_block_event": {
+    "pos": [
+     4,
+     4,
+     5
+    ],
+    "type": 1,
+    "param": 1,
+    "block": "minecraft:trapped_chest"
+   }
+  },
+  {
+   "tick": 22,
+   "server_block_event": {
+    "pos": [
+     -1,
+     4,
+     8
+    ],
+    "type": 1,
+    "param": 1,
+    "block": "minecraft:chest"
+   }
+  },
+  {
+   "tick": 22,
+   "server_block_event": {
+    "pos": [
+     -2,
+     4,
+     8
+    ],
+    "type": 1,
+    "param": 1,
+    "block": "minecraft:chest"
+   }
+  },
+  {
+   "tick": 22,
+   "server_block_event": {
+    "pos": [
+     -7,
+     4,
+     5
+    ],
+    "type": 1,
+    "param": 1,
+    "block": "minecraft:shulker_box"
+   }
+  },
+  {
+   "tick": 22,
+   "server_block_event": {
+    "pos": [
+     7,
+     4,
+     5
+    ],
+    "type": 1,
+    "param": 1,
+    "block": "minecraft:red_shulker_box"
+   }
+  },
+  {
+   "tick": 43,
+   "server_block_event": {
+    "pos": [
+     -4,
+     4,
+     5
+    ],
+    "type": 1,
+    "param": 0,
+    "block": "minecraft:chest"
+   }
+  },
+  {
+   "tick": 43,
+   "server_block_event": {
+    "pos": [
+     0,
+     4,
+     5
+    ],
+    "type": 1,
+    "param": 0,
+    "block": "minecraft:ender_chest"
+   }
+  },
+  {
+   "tick": 43,
+   "server_block_event": {
+    "pos": [
+     4,
+     4,
+     5
+    ],
+    "type": 1,
+    "param": 0,
+    "block": "minecraft:trapped_chest"
+   }
+  },
+  {
+   "tick": 43,
+   "server_block_event": {
+    "pos": [
+     -1,
+     4,
+     8
+    ],
+    "type": 1,
+    "param": 0,
+    "block": "minecraft:chest"
+   }
+  },
+  {
+   "tick": 43,
+   "server_block_event": {
+    "pos": [
+     -2,
+     4,
+     8
+    ],
+    "type": 1,
+    "param": 0,
+    "block": "minecraft:chest"
+   }
+  },
+  {
+   "tick": 43,
+   "server_block_event": {
+    "pos": [
+     -7,
+     4,
+     5
+    ],
+    "type": 1,
+    "param": 0,
+    "block": "minecraft:shulker_box"
+   }
+  },
+  {
+   "tick": 43,
+   "server_block_event": {
+    "pos": [
+     7,
+     4,
+     5
+    ],
+    "type": 1,
+    "param": 0,
+    "block": "minecraft:red_shulker_box"
+   }
+  }
+ ],
+ "cleanup": [
+  "setblock -4 4 5 minecraft:air",
+  "setblock 0 4 5 minecraft:air",
+  "setblock 4 4 5 minecraft:air",
+  "setblock -1 4 8 minecraft:air",
+  "setblock -2 4 8 minecraft:air",
+  "setblock -7 4 5 minecraft:air",
+  "setblock 7 4 5 minecraft:air"
+ ],
+ "steps": [
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "a"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "screenshot": "b"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "screenshot": "c"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "screenshot": "d"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "screenshot": "e"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "screenshot": "f"
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "screenshot": "g"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "screenshot": "h"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "screenshot": "i"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "screenshot": "j"
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "screenshot": "k"
+  }
+ ]
+}

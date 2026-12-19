@@ -366,6 +366,15 @@ public final class Capture {
 		return out;
 	}
 
+	/** The particle type registry: name to network id. */
+	public static Map<String, Object> particleTypes() {
+		Map<String, Object> out = new LinkedHashMap<>();
+		for (net.minecraft.core.particles.ParticleType<?> type : BuiltInRegistries.PARTICLE_TYPE) {
+			out.put(String.valueOf(BuiltInRegistries.PARTICLE_TYPE.getKey(type)), BuiltInRegistries.PARTICLE_TYPE.getId(type));
+		}
+		return out;
+	}
+
 	/** The vanilla encoding of packets the integrated server never sends on its own. */
 	public static Map<String, Object> netFixtures() {
 		Map<String, Object> out = new LinkedHashMap<>();

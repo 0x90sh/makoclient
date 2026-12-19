@@ -63,6 +63,7 @@ use crate::v774_item_name;
 use crate::v774_join;
 use crate::v774_level_events::LevelEvents;
 use crate::v774_loading::{LoadingBackdrop, LoadingScreen};
+use crate::v774_more_particles::ItemTexture;
 use crate::v774_motion_sounds::{self, Chime};
 use crate::v774_music::{BOSS_MUSIC_FLAG, Music, Situation};
 use crate::v774_overlay;
@@ -88,6 +89,7 @@ const TRIDENT_RETURN_VOLUME: f32 = 10.0;
 mod banners;
 mod dirty;
 mod entities;
+mod lids;
 mod skulls;
 use dirty::DirtyQueue;
 use entities::EntitiesV774Client;
@@ -257,6 +259,8 @@ pub struct Game {
     tag_style: mako_render::LabelStyle,
     sign_text: SignTexts,
     banners: banners::Banners,
+    lids: lids::Lids,
+    lid_dirty: Vec<[i32; 3]>,
     skulls: skulls::Skulls,
     /// The view distance the server sent; the renderer draws the smaller of
     /// it and the Render Distance option.
@@ -455,6 +459,8 @@ impl Game {
             tag_style,
             sign_text: SignTexts::default(),
             banners: banners::Banners::default(),
+            lids: lids::Lids::default(),
+            lid_dirty: Vec::new(),
             skulls: skulls::Skulls::default(),
             server_distance: DEFAULT_RENDER_DISTANCE,
             sent_information,
@@ -1433,6 +1439,7 @@ impl Game {
         self.world.reset(dimension);
         self.entities.clear();
         self.banners.clear();
+        self.lids.clear();
         self.skulls.clear();
         self.dirty.clear();
         self.weather.clear();
@@ -1813,6 +1820,28 @@ impl Game {
             PlayEvent::BlockEntity(packet) => {
                 self.world.set_block_entity(&packet);
             }
+            PlayEvent::BlockEvent(event) => {
+                let at = [event.location.x, event.location.y, event.location.z];
+                if self.lids.on_event(
+                    &mut self.world,
+                    &self.assets.registry,
+                    at,
+                    event.b0,
+                    event.b1,
+                    event.block_id,
+                ) {
+                    self.mark_block(at[0], at[1], at[2]);
+                }
+                let note_block = self
+                    .world
+                    .block(at[0], at[1], at[2])
+                    .and_then(|state| self.assets.registry.short_name(state))
+                    == Some("note_block");
+                if note_block {
+                    self.effects.set_setting(self.effect_setting());
+                    self.effects.note_block(at, event.b1.min(24));
+                }
+            }
             PlayEvent::OpenSignEditor(packet) => {
                 let data = self
                     .world
@@ -1900,9 +1929,15 @@ impl Game {
                     ParticleData::BlockState(state) => self.particle_texture(state as BlockState),
                     _ => None,
                 };
+                let item = match &packet.particle.data {
+                    ParticleData::Item(slot) if !slot.is_empty() => {
+                        self.item_particle_texture(slot.item_id)
+                    }
+                    _ => None,
+                };
                 self.effects.set_setting(self.effect_setting());
                 self.effects
-                    .on_packet(&packet, [eye.x, eye.y, eye.z], |_| block);
+                    .on_packet_with_item(&packet, [eye.x, eye.y, eye.z], |_| block, item);
             }
             _ => {}
         }
@@ -1951,6 +1986,44 @@ impl Game {
                 );
             }
         }
+    }
+
+    /// The solid tile and quarter colours an item crack particle of `item_id` is drawn from.
+    fn item_particle_texture(&mut self, item_id: i32) -> Option<ItemTexture> {
+        let name = self
+            .world
+            .registries
+            .item_name(item_id)
+            .map(str::to_string)
+            .or_else(|| {
+                u16::try_from(item_id)
+                    .ok()
+                    .and_then(|id| self.assets.items.name(id).map(str::to_string))
+            })?;
+        let quarters = self.assets.icons.quarter_colours(&name)?;
+        let white = self.assets.registry.default_state("white_concrete")?;
+        let solid = self.particle_texture(white as BlockState)?.rect;
+        Some(ItemTexture { solid, quarters })
+    }
+
+    /// The block piece a sprinting player kicks up this tick.
+    fn sprint_particle(&mut self) {
+        if !self.local.sprinting() || !self.in_world_view() {
+            return;
+        }
+        let [x, y, z] = self.local.position();
+        let Some(state) =
+            self.world
+                .block(x.floor() as i32, (y - 0.2).floor() as i32, z.floor() as i32)
+        else {
+            return;
+        };
+        let Some(texture) = self.particle_texture(state) else {
+            return;
+        };
+        let motion = self.local.velocity();
+        self.effects.set_setting(self.effect_setting());
+        self.effects.sprint([x, y, z], motion, 0.6, texture);
     }
 
     fn effect_setting(&self) -> mako_particles::Setting {
@@ -2028,6 +2101,26 @@ impl Game {
         let sections = self.world.dimension.sections() as i32;
         if pos.y >= min && pos.y < min + sections {
             self.dirty.insert(pos);
+        }
+    }
+
+    /// The shot harness puts the oracle's blocks into the client's world without a server, so no
+    /// light update follows: recompute the sky light round them like the real server's engine
+    /// does (a roof shades what stands under it; the entities and the terrain read it).
+    #[cfg(feature = "dev")]
+    fn relight_shot_blocks(&mut self, lo: [i32; 3], hi: [i32; 3]) {
+        let registry = &self.assets.registry;
+        let opaque = |state: mako_world_v774::BlockState| {
+            let name = registry.short_name(state).unwrap_or("air");
+            !(name.ends_with("air")
+                || name == "barrier"
+                || name == "light"
+                || name.contains("glass")
+                || name.contains("water"))
+        };
+        let changed = self.world.relight_sky_box(lo, hi, 16, &opaque);
+        for [x, y, z] in changed {
+            self.mark_section_with_neighbours(SectionPos { x, y, z });
         }
     }
 
@@ -2526,6 +2619,7 @@ impl Game {
                     dir.version(VERSION_ID).ok()?.read(path).ok()
                 },
             );
+            self.entities.set_lighting(gfx.renderer.world().lighting());
             self.entities.fill(&scene, gfx.renderer.entities_v774_mut());
             self.banners.fill(
                 &self.world,
@@ -2544,6 +2638,23 @@ impl Game {
                 &mut self.entities,
                 gfx.renderer.entities_v774_mut(),
             );
+            self.lids.fill(
+                &self.world,
+                [eye.x, eye.y, eye.z],
+                (self.particle_clock / PARTICLE_TICK).clamp(0.0, 1.0),
+                gfx.renderer.entities_v774_mut(),
+                &mut |path| {
+                    let dir = MinecraftDir::locate().ok()?;
+                    dir.version(VERSION_ID).ok()?.read(path).ok()
+                },
+            );
+            for (slot, image) in self.lids.drain_uploads() {
+                gfx.renderer.write_entity_v774_texture(
+                    slot,
+                    [image.width, image.height],
+                    &image.rgba,
+                );
+            }
             for (slot, image) in self.banners.drain_uploads() {
                 gfx.renderer.write_entity_v774_texture(
                     slot,
@@ -3261,6 +3372,20 @@ impl Game {
         }
     }
 
+    /// Moves the swinging chest lids one client tick; chests whose lid shut go back to the mesh.
+    fn tick_lids(&mut self) {
+        if self.lids.is_empty() {
+            return;
+        }
+        self.lid_dirty.clear();
+        self.lids
+            .tick(&mut self.world, &self.assets.registry, &mut self.lid_dirty);
+        for i in 0..self.lid_dirty.len() {
+            let [x, y, z] = self.lid_dirty[i];
+            self.mark_block(x, y, z);
+        }
+    }
+
     fn tick_particles(&mut self, dt: f32, hit: Option<BlockHit>) {
         self.particle_clock += dt;
         self.fire_clock += dt / PARTICLE_TICK;
@@ -3276,6 +3401,8 @@ impl Game {
             .and_then(|(pos, _)| hit.filter(|hit| hit.pos == [pos.x, pos.y, pos.z]));
         for _ in 0..ticks {
             self.tick_rain();
+            self.tick_lids();
+            self.sprint_particle();
         }
         let collider =
             WorldCollider::new(&self.world, &self.assets.registry).with_table(&self.assets.physics);
@@ -3407,8 +3534,25 @@ impl Game {
         if frame.hardcore {
             self.local.set_hardcore(true);
         }
+        #[cfg(feature = "dev")]
+        let mut placed: Option<([i32; 3], [i32; 3])> = None;
         for event in frame.events {
+            #[cfg(feature = "dev")]
+            if let PlayEvent::BlockUpdate(update) = &event {
+                let at = [update.location.x, update.location.y, update.location.z];
+                placed = Some(match placed {
+                    None => (at, at),
+                    Some((lo, hi)) => (
+                        [lo[0].min(at[0]), lo[1].min(at[1]), lo[2].min(at[2])],
+                        [hi[0].max(at[0]), hi[1].max(at[1]), hi[2].max(at[2])],
+                    ),
+                });
+            }
             self.apply(event);
+        }
+        #[cfg(feature = "dev")]
+        if let Some((lo, hi)) = placed {
+            self.relight_shot_blocks(lo, hi);
         }
         if frame.attack != self.shot_attack {
             self.shot_attack = frame.attack;

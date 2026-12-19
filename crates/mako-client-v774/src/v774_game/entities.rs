@@ -80,8 +80,29 @@ pub fn mob_overlay_slot(index: usize) -> Option<u16> {
     None
 }
 
+fn eyes_count() -> u16 {
+    MOB_MODELS
+        .iter()
+        .filter(|m| m.eyes_texture.is_some())
+        .count() as u16
+}
+
+/// The texture cell of the glowing eyes of model `index`, after the overlay cells.
+pub fn mob_eyes_slot(index: usize) -> Option<u16> {
+    let mut next = model_count() + overlay_count();
+    for (i, model) in MOB_MODELS.iter().enumerate() {
+        if model.eyes_texture.is_some() {
+            if i == index {
+                return Some(next);
+            }
+            next += 1;
+        }
+    }
+    None
+}
+
 pub fn alex_slot() -> u16 {
-    model_count() + overlay_count()
+    model_count() + overlay_count() + eyes_count()
 }
 
 const VILLAGER_TYPES: [&str; 7] = [
@@ -162,6 +183,9 @@ pub fn texture_plan() -> Vec<(u16, &'static str, [u32; 2])> {
     for (i, model) in MOB_MODELS.iter().enumerate() {
         plan.push((mob_base_slot(i), model.texture, model.tex_size));
         if let (Some(slot), Some(path)) = (mob_overlay_slot(i), model.overlay_texture) {
+            plan.push((slot, path, model.tex_size));
+        }
+        if let (Some(slot), Some(path)) = (mob_eyes_slot(i), model.eyes_texture) {
             plan.push((slot, path, model.tex_size));
         }
     }
@@ -605,6 +629,15 @@ pub struct EntitiesV774Client {
     part_mats: PartMats,
     flame_quads: [Vec<mako_render::v774::MobQuad>; 2],
     flames: bool,
+    lighting: LightingState,
+}
+
+struct LightingState(mako_render::Lighting);
+
+impl Default for LightingState {
+    fn default() -> Self {
+        Self(mako_render::Lighting::FULL)
+    }
 }
 
 /// A dye overlay sits this far above its base layer, so the two never z-fight.
@@ -751,13 +784,22 @@ impl EntitiesV774Client {
         }
     }
 
-    fn brightness(world: &World, pos: Vec3) -> f32 {
+    /// The light an entity is drawn with: the lightmap at the entity's cell (the same curve,
+    /// gamma and sun factor as the terrain's), relative to full light so an entity in full sun
+    /// keeps its texture colours. The warm tint of block light is left out.
+    fn brightness(&self, world: &World, pos: Vec3) -> f32 {
         let x = pos.x.floor() as i32;
         let y = (pos.y + 1.0).floor() as i32;
         let z = pos.z.floor() as i32;
         let sky = world.sky_light(x, y, z).unwrap_or(15);
         let block = world.block_light(x, y, z).unwrap_or(0);
-        f32::from(sky.max(block)) / 15.0
+        let full = self.lighting.0.light(15, 0)[1].max(f32::EPSILON);
+        (self.lighting.0.light(sky, block)[1] / full).clamp(0.0, 1.0)
+    }
+
+    /// The renderer's lighting (sun, gamma, ambient light) for the next [`Self::fill`].
+    pub fn set_lighting(&mut self, lighting: mako_render::Lighting) {
+        self.lighting = LightingState(lighting);
     }
 
     fn model_index(model: &MobModel) -> usize {
@@ -846,7 +888,7 @@ impl EntitiesV774Client {
                 {
                     continue;
                 }
-                let brightness = Self::brightness(world, absolute.as_vec3());
+                let brightness = self.brightness(world, absolute.as_vec3());
                 if kind.is_item() {
                     if let Some(item) = thrown_item(world, entity, name) {
                         let matrix = thrown_matrix(position, eye);
@@ -885,7 +927,7 @@ impl EntitiesV774Client {
                 {
                     continue;
                 }
-                let brightness = Self::brightness(world, absolute.as_vec3());
+                let brightness = self.brightness(world, absolute.as_vec3());
                 match kind {
                     Kind::Painting => self
                         .hanging
@@ -937,7 +979,7 @@ impl EntitiesV774Client {
             let brightness = if burning {
                 1.0
             } else {
-                Self::brightness(world, absolute.as_vec3())
+                self.brightness(world, absolute.as_vec3())
             };
             // A spectator is not drawn for players of other game modes.
             let hidden_spectator = name == "minecraft:player"
@@ -1027,7 +1069,7 @@ impl EntitiesV774Client {
                     Some(EntityDataValue::Boolean(true))
                 )
             });
-            let slime_size = if model.name == "minecraft:slime" {
+            let slime_size = if matches!(model.name, "minecraft:slime" | "minecraft:magma_cube") {
                 match entity.metadata.get(&16) {
                     Some(EntityDataValue::Int(size)) => (*size).max(1),
                     _ => 1,
@@ -1058,7 +1100,7 @@ impl EntitiesV774Client {
                 } else {
                     (1.0, false, true, None)
                 };
-            let scale = if model.name == "minecraft:slime" {
+            let scale = if matches!(model.name, "minecraft:slime" | "minecraft:magma_cube") {
                 slime_size as f32
             } else {
                 stand_scale
@@ -1094,6 +1136,9 @@ impl EntitiesV774Client {
             mesh.push(&self.quads, false, slot, tex_size, brightness, pose.hurt);
             if let Some(overlay) = mob_overlay_slot(index) {
                 mesh.push(&self.quads, true, overlay, tex_size, brightness, pose.hurt);
+            }
+            if let Some(eyes) = mob_eyes_slot(index) {
+                mesh.push_emissive(&self.quads, eyes, tex_size);
             }
             if model.name == "minecraft:villager" {
                 let (kind, profession, level) = match entity.metadata.get(&18) {
@@ -1251,6 +1296,7 @@ mod tests {
         assert_eq!(slots.len(), plan.len(), "slots must be unique");
         let count = model_count()
             + overlay_count()
+            + eyes_count()
             + 1
             + VILLAGER_TYPES.len() as u16
             + VILLAGER_PROFESSIONS.len() as u16
@@ -1758,7 +1804,8 @@ mod tests {
     #[test]
     fn brightness_uses_the_better_of_sky_and_block_light() {
         let world = World::new(mako_world_v774::Dimension::OVERWORLD);
-        let bright = EntitiesV774Client::brightness(&world, Vec3::new(0.0, 64.0, 0.0));
+        let client = EntitiesV774Client::default();
+        let bright = client.brightness(&world, Vec3::new(0.0, 64.0, 0.0));
         assert_eq!(bright, 1.0);
     }
 

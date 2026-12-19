@@ -181,6 +181,31 @@ for _m in "abcdefg":
         "dragon heads": (100, 230, 650, 150), "dragon wall head": (500, 120, 300, 110),
         "left banner": (0, 60, 330, 200), "right banner": (560, 60, 294, 200), "stone wall baseline": (0, 20, 100, 30)}
 
+# Drowned, stray, enderman, spider and cave spider facing the camera (scenarios/1.21.11-shots-mobs: day, and
+# under a stone roof where the mobs are dark and only glowing eyes stay bright). Eye boxes are the heads of the
+# spider, cave spider and enderman.
+for _n in ("mobs_more", "mobs_dark"):
+    ENTITY_BOXES[f"{_n}-a"] = {
+        "drowned": (100, 160, 90, 130), "stray": (240, 160, 90, 130), "enderman": (370, 95, 110, 190),
+        "spider": (545, 225, 110, 60), "cave spider": (700, 250, 80, 40),
+        "enderman head": (385, 95, 80, 50), "spider head": (575, 230, 50, 35), "stone baseline": (0, 300, 100, 60)}
+
+# Hostile mob close-ups (scenarios/1.21.11-shots-mobs-hostile): one mob in the middle of the frame, front, side and
+# back. The mob box is the middle of the frame above the hand; the baselines are empty stone and empty sky.
+_HOSTILE = ROOT / "crates/mako-difftest/scenarios/1.21.11-shots-mobs-hostile"
+_WIDE = {"ghast": (127, 0, 600, 330), "elder_guardian": (127, 20, 600, 380), "ravager": (127, 20, 600, 400),
+         "phantom": (127, 120, 600, 220), "wither": (127, 60, 600, 360), "warden": (177, 20, 500, 400)}
+for _file in sorted(_HOSTILE.glob("*.json")) if _HOSTILE.exists() else []:
+    _sc = json.loads(_file.read_text())
+    for _step in _sc["steps"]:
+        _shot = _step.get("screenshot")
+        if not _shot:
+            continue
+        _mob = _shot.rsplit("_", 1)[0].removesuffix("_s0") if _shot.rsplit("_", 1)[-1] in ("front", "side", "back") else _shot
+        ENTITY_BOXES[f"{_sc['name']}-{_shot}"] = {
+            "mob": _WIDE.get(_mob, (227, 60, 400, 340)),
+            "stone baseline": (0, 380, 120, 80), "sky baseline": (0, 0, 120, 100)}
+
 # Which regions each frame is about; the others are printed too but marked as context.
 FOCUS = {
     "hud_basics": ["hotbar", "hearts+armour", "food+air", "effects"],
@@ -221,6 +246,8 @@ for _m in ("hearts", "score", "spectator"):
     FOCUS[f"tab_list-{_m}"] = ["tab rows"]
 for _m in ("a", "b", "c", "d"):
     FOCUS[f"mobs-{_m}"] = ["mobs"]
+for _n in ("mobs_more", "mobs_dark"):
+    FOCUS[f"{_n}-a"] = ["mobs"]
 FOCUS.update({
     "pack_scene-scene": ["whole frame", "hotbar"],
     "screen_inventory-inventory": ["inventory panel"],
