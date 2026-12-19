@@ -1,0 +1,80 @@
+#!/usr/bin/env python3
+"""Writes the close-up passive mob scenarios (scenarios/1.21.11-shots-passive3).
+
+One mob in the middle of the frame, front / side / back. Table is also read by tools/oracle-compare.py.
+Entry: key -> (summon type, nbt, distance z, wait ticks, width, height)."""
+import json
+import os
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+OUT = ROOT / "crates/mako-difftest/scenarios/1.21.11-shots-passive3"
+SADDLE = 'equipment:{saddle:{id:"minecraft:saddle",count:1}}'
+V = '{id:"minecraft:villager",NoAI:1b,Silent:1b,Invulnerable:1b}'
+Z = '{id:"minecraft:zombie",NoAI:1b,Silent:1b,Invulnerable:1b}'
+
+GROUPS = {
+    "pose": {
+        "wolf_sit": ("wolf", "Sitting:1b", 3.0, 14, 0.6, 0.85),
+        "cat_sit": ("cat", "Sitting:1b", 3.0, 14, 0.6, 0.7),
+        "fox_sit": ("fox", "Sitting:1b", 3.0, 14, 0.6, 0.7),
+        "fox_sleep": ("fox", "Sleeping:1b", 3.0, 14, 0.6, 0.7),
+        "parrot_sit": ("parrot", "Sitting:1b", 3.0, 14, 0.5, 0.9),
+        "camel_sit": ("camel", "LastPoseTick:-1L", 6.0, 90, 1.7, 2.4),
+        "bat_hang": ("bat", "BatFlags:1b", 3.0, 14, 0.5, 0.9),
+        "bat_fly": ("bat", "BatFlags:0b", 3.0, 14, 0.5, 0.9),
+    },
+    "shape": {
+        "goat": ("goat", "", 3.5, 14, 0.9, 1.3),
+        "goat_scream": ("goat", "IsScreamingGoat:1b", 3.5, 14, 0.9, 1.3),
+        "sniffer": ("sniffer", "", 6.0, 14, 1.9, 1.75),
+        "mooshroom": ("mooshroom", "", 4.0, 14, 0.9, 1.4),
+        "mooshroom_brown": ("mooshroom", 'Type:"brown"', 4.0, 14, 0.9, 1.4),
+        "armadillo": ("armadillo", "", 3.0, 14, 0.7, 0.65),
+        "armadillo_rolled": ("armadillo", 'state:"scared"', 3.0, 40, 0.7, 0.65),
+        "frog": ("frog", "", 2.5, 14, 0.5, 0.5),
+        "allay": ("allay", "", 3.0, 14, 0.35, 0.6),
+        "snow_golem": ("snow_golem", "", 3.5, 14, 0.7, 1.9),
+        "snow_golem_bare": ("snow_golem", "Pumpkin:0b", 3.5, 14, 0.7, 1.9),
+    },
+    "fish": {
+        "tadpole": ("tadpole", "", 2.5, 14, 0.4, 0.3),
+        "cod": ("cod", "", 2.5, 14, 0.5, 0.3),
+        "salmon": ("salmon", "", 2.5, 14, 0.7, 0.4),
+        "pufferfish": ("pufferfish", "PuffState:2", 2.5, 14, 0.7, 0.7),
+        "tropical": ("tropical_fish", "Variant:65536", 2.5, 14, 0.5, 0.4),
+    },
+    "riders": {
+        "horse_rider": ("horse", SADDLE + ",Passengers:[" + V + "]", 6.0, 14, 1.4, 3.0),
+        "pig_rider": ("pig", SADDLE + ",Passengers:[" + Z + "]", 5.0, 14, 0.9, 2.0),
+        "camel_rider": ("camel", SADDLE + ",Passengers:[" + V + "]", 7.0, 14, 1.7, 3.5),
+        "strider_rider": ("strider", SADDLE + ",Passengers:[" + Z + "]", 5.0, 14, 0.9, 3.0),
+    },
+}
+WATER = {"fish"}
+VIEWS = (("front", 180), ("side", 90), ("back", 0))
+
+
+def main():
+    OUT.mkdir(parents=True, exist_ok=True)
+    for group, mobs in GROUPS.items():
+        events, steps, tick = [], [{"ticks": 40, "keys": ""}], 40
+        for key, (typ, nbt, z, wait, _w, _h) in mobs.items():
+            for view, rot in VIEWS:
+                y = 5.0 if group in WATER else 4
+                n = f"NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[{rot}f,0f]" + ("," + nbt if nbt else "")
+                events.append({"tick": tick, "commands": [
+                    "tp @e[type=!minecraft:player] 0 -60 0",
+                    f"summon minecraft:{typ} 0.5 {y} {z} {{{n + (',NoGravity:1b' if group in WATER else '')}}}"]})
+                tick += wait
+                steps.append({"ticks": wait, "keys": "", "screenshot": f"{key}_{view}"})
+        sc = {"name": f"p3_{group}", "start": {"x": 0.5, "y": 4.0, "z": 0.5, "yaw": 0.0, "pitch": 0.0 if group in WATER else 10.0},
+              "entity_state": True,
+              "blocks": [{"from": [-8, 3, -6], "to": [8, 3, 20], "state": "minecraft:stone"}]
+              + ([{"from": [-8, 4, -1], "to": [8, 8, 13], "state": "minecraft:water"}] if group in WATER else []),
+              "cleanup": ["tp @e[type=!minecraft:player] 0 -60 0"], "events": events, "steps": steps}
+        (OUT / f"p3_{group}.json").write_text(json.dumps(sc, indent=1))
+
+
+if __name__ == "__main__":
+    main()

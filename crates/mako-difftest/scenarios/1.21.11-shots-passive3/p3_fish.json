@@ -1,0 +1,230 @@
+{
+ "name": "p3_fish",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "entity_state": true,
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -6
+   ],
+   "to": [
+    8,
+    3,
+    20
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -8,
+    4,
+    -1
+   ],
+   "to": [
+    8,
+    8,
+    13
+   ],
+   "state": "minecraft:water"
+  }
+ ],
+ "cleanup": [
+  "tp @e[type=!minecraft:player] 0 -60 0"
+ ],
+ "events": [
+  {
+   "tick": 40,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:tadpole 0.5 5.0 2.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f],NoGravity:1b}"
+   ]
+  },
+  {
+   "tick": 54,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:tadpole 0.5 5.0 2.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[90f,0f],NoGravity:1b}"
+   ]
+  },
+  {
+   "tick": 68,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:tadpole 0.5 5.0 2.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[0f,0f],NoGravity:1b}"
+   ]
+  },
+  {
+   "tick": 82,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:cod 0.5 5.0 2.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f],NoGravity:1b}"
+   ]
+  },
+  {
+   "tick": 96,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:cod 0.5 5.0 2.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[90f,0f],NoGravity:1b}"
+   ]
+  },
+  {
+   "tick": 110,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:cod 0.5 5.0 2.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[0f,0f],NoGravity:1b}"
+   ]
+  },
+  {
+   "tick": 124,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:salmon 0.5 5.0 2.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f],NoGravity:1b}"
+   ]
+  },
+  {
+   "tick": 138,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:salmon 0.5 5.0 2.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[90f,0f],NoGravity:1b}"
+   ]
+  },
+  {
+   "tick": 152,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:salmon 0.5 5.0 2.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[0f,0f],NoGravity:1b}"
+   ]
+  },
+  {
+   "tick": 166,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:pufferfish 0.5 5.0 2.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f],PuffState:2,NoGravity:1b}"
+   ]
+  },
+  {
+   "tick": 180,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:pufferfish 0.5 5.0 2.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[90f,0f],PuffState:2,NoGravity:1b}"
+   ]
+  },
+  {
+   "tick": 194,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:pufferfish 0.5 5.0 2.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[0f,0f],PuffState:2,NoGravity:1b}"
+   ]
+  },
+  {
+   "tick": 208,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:tropical_fish 0.5 5.0 2.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f],Variant:65536,NoGravity:1b}"
+   ]
+  },
+  {
+   "tick": 222,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:tropical_fish 0.5 5.0 2.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[90f,0f],Variant:65536,NoGravity:1b}"
+   ]
+  },
+  {
+   "tick": 236,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:tropical_fish 0.5 5.0 2.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[0f,0f],Variant:65536,NoGravity:1b}"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 40,
+   "keys": ""
+  },
+  {
+   "ticks": 14,
+   "keys": "",
+   "screenshot": "tadpole_front"
+  },
+  {
+   "ticks": 14,
+   "keys": "",
+   "screenshot": "tadpole_side"
+  },
+  {
+   "ticks": 14,
+   "keys": "",
+   "screenshot": "tadpole_back"
+  },
+  {
+   "ticks": 14,
+   "keys": "",
+   "screenshot": "cod_front"
+  },
+  {
+   "ticks": 14,
+   "keys": "",
+   "screenshot": "cod_side"
+  },
+  {
+   "ticks": 14,
+   "keys": "",
+   "screenshot": "cod_back"
+  },
+  {
+   "ticks": 14,
+   "keys": "",
+   "screenshot": "salmon_front"
+  },
+  {
+   "ticks": 14,
+   "keys": "",
+   "screenshot": "salmon_side"
+  },
+  {
+   "ticks": 14,
+   "keys": "",
+   "screenshot": "salmon_back"
+  },
+  {
+   "ticks": 14,
+   "keys": "",
+   "screenshot": "pufferfish_front"
+  },
+  {
+   "ticks": 14,
+   "keys": "",
+   "screenshot": "pufferfish_side"
+  },
+  {
+   "ticks": 14,
+   "keys": "",
+   "screenshot": "pufferfish_back"
+  },
+  {
+   "ticks": 14,
+   "keys": "",
+   "screenshot": "tropical_front"
+  },
+  {
+   "ticks": 14,
+   "keys": "",
+   "screenshot": "tropical_side"
+  },
+  {
+   "ticks": 14,
+   "keys": "",
+   "screenshot": "tropical_back"
+  }
+ ]
+}
