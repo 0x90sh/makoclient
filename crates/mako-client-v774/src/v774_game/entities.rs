@@ -1393,6 +1393,8 @@ impl EntitiesV774Client {
                     mount_pose.position[1] + height - passive::rider_drop(name),
                     mount_pose.position[2] + yaw.cos() * forward,
                 ];
+                // The body of a rider follows the body of its mount; the head keeps its own look.
+                pose.body_yaw = mount_pose.body_yaw;
             }
             let absolute = DVec3::new(pose.position[0], pose.position[1], pose.position[2]);
             let position = (absolute - origin).as_vec3();

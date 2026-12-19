@@ -1565,19 +1565,21 @@ fn glow_squid_layers(_: &Look, out: &mut Layers) {
 
 // net: snow_golem.png
 const SNOW_HEAD: [Cube; 1] = [c([0.0, 0.0], [-4.0, -8.0, -4.0], [8.0, 8.0, 8.0])];
-const SNOW_UPPER: [Cube; 1] = [c([0.0, 36.0], [-6.0, -12.0, -6.0], [12.0, 12.0, 12.0])];
-const SNOW_LOWER: [Cube; 1] = [c([0.0, 16.0], [-5.0, -10.0, -5.0], [10.0, 10.0, 10.0])];
+// Measured against the real frames (`p3_shape` snow golem): the middle section is the 10 wide one and the
+// bottom the 12 wide one, and the whole model is drawn at 0.844 of its box size.
+const SNOW_UPPER: [Cube; 1] = [c([0.0, 16.0], [-5.0, -10.0, -5.0], [10.0, 10.0, 10.0])];
+const SNOW_LOWER: [Cube; 1] = [c([0.0, 36.0], [-6.0, -12.0, -6.0], [12.0, 12.0, 12.0])];
 const SNOW_ARM: [Cube; 1] = [c([32.0, 0.0], [-1.0, 0.0, -1.0], [12.0, 2.0, 2.0])];
 
 // The pumpkin is a block drawn 0.625 times its size on the head: six flat 16 x 16 planes of the
 // block textures, scaled to 10 pixels.
 const PUMPKIN_PLANE: [Cube; 1] = [c([0.0, 0.0], [-8.0, -8.0, -8.0], [16.0, 16.0, 0.0])];
-const PUMPKIN_SCALE: f32 = 0.625;
+const PUMPKIN_SCALE: f32 = 0.74;
 const PUMPKIN_PIVOT: [f32; 3] = [0.0, -5.5, 0.0];
 
 static SNOW_PARTS: [PPart; 10] = [
     pp("head", &SNOW_HEAD, [0.0, 2.0, 0.0]).look(),
-    pp("upper_body", &SNOW_UPPER, [0.0, 14.0, 0.0]),
+    pp("upper_body", &SNOW_UPPER, [0.0, 12.0, 0.0]),
     pp("lower_body", &SNOW_LOWER, [0.0, 24.0, 0.0]),
     pp("left_arm", &SNOW_ARM, [5.0, 6.0, 0.0]).rot(0.0, 0.0, 1.0),
     pp("right_arm", &SNOW_ARM, [-5.0, 6.0, 0.0]).rot(0.0, PI, -1.0),
@@ -1667,7 +1669,7 @@ pub static PASSIVE_MODELS: [PModel; 18] = [
     model("minecraft:wolf", 1.0, &WOLF_PARTS_P, wolf_layers, 0.5).with_baby(Baby::Quad),
     model(
         "minecraft:snow_golem",
-        1.0,
+        0.844,
         &SNOW_PARTS,
         snow_golem_layers,
         0.5,
