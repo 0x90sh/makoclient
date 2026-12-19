@@ -8,8 +8,10 @@ use std::sync::Arc;
 
 use mako_protocol::v774::containers::SlotDisplay;
 use mako_protocol::v774::recipe_book::{
-    CATEGORY_CRAFTING_BUILDING, CATEGORY_CRAFTING_EQUIPMENT, CATEGORY_CRAFTING_MISC,
-    CATEGORY_CRAFTING_REDSTONE, RecipeBookEntry, RecipeDisplay,
+    CATEGORY_BLAST_FURNACE_BLOCKS, CATEGORY_BLAST_FURNACE_MISC, CATEGORY_CRAFTING_BUILDING,
+    CATEGORY_CRAFTING_EQUIPMENT, CATEGORY_CRAFTING_MISC, CATEGORY_CRAFTING_REDSTONE,
+    CATEGORY_FURNACE_BLOCKS, CATEGORY_FURNACE_FOOD, CATEGORY_FURNACE_MISC, CATEGORY_SMOKER_FOOD,
+    RecipeBookEntry, RecipeDisplay,
 };
 use mako_protocol::v774::slot::{DataComponent, HolderSet, Slot, SuspiciousStewEffect};
 use mako_world_v774::ItemRegistry;
@@ -20,6 +22,9 @@ use super::special::{self, Specials};
 const RECIPE_SHAPED: &str = "minecraft:crafting_shaped";
 const RECIPE_SHAPELESS: &str = "minecraft:crafting_shapeless";
 const RECIPE_TRANSMUTE: &str = "minecraft:crafting_transmute";
+const RECIPE_SMELTING: &str = "minecraft:smelting";
+const RECIPE_BLASTING: &str = "minecraft:blasting";
+const RECIPE_SMOKING: &str = "minecraft:smoking";
 const MAX_TAG_DEPTH: u32 = 8;
 const MAX_PATTERN: usize = 3;
 const MAX_INGREDIENTS: usize = 9;
@@ -56,6 +61,9 @@ struct RawRecipe {
     ingredients: Vec<RawIngredient>,
     input: Option<RawIngredient>,
     material: Option<RawIngredient>,
+    ingredient: Option<RawIngredient>,
+    cookingtime: Option<i32>,
+    experience: Option<f32>,
     category: Option<String>,
     group: Option<String>,
     result: Option<RawResult>,
@@ -97,6 +105,9 @@ enum Shape {
         input: Ingredient,
         material: Ingredient,
     },
+    /// A furnace, blast furnace or smoker recipe: shown in their books, never crafted in a
+    /// grid.
+    Cooking(Ingredient),
 }
 
 #[derive(Debug, Clone)]
@@ -258,6 +269,9 @@ impl Resolver<'_> {
                 input: self.ingredient(raw.input.as_ref()?)?,
                 material: self.ingredient(raw.material.as_ref()?)?,
             },
+            RECIPE_SMELTING | RECIPE_BLASTING | RECIPE_SMOKING => {
+                Shape::Cooking(self.ingredient(raw.ingredient.as_ref()?)?)
+            }
             _ => return None,
         };
         let result_display = SlotDisplay::ItemStack(Slot {
@@ -291,11 +305,35 @@ impl Resolver<'_> {
                 result: result_display,
                 station: self.station.clone(),
             },
+            Shape::Cooking(ingredient) => {
+                let (station, default_time) = match raw.kind.as_str() {
+                    RECIPE_BLASTING => ("minecraft:blast_furnace", 100),
+                    RECIPE_SMOKING => ("minecraft:smoker", 100),
+                    _ => ("minecraft:furnace", 200),
+                };
+                RecipeDisplay::Furnace {
+                    // The real packet lists even one item as a composite of one (the
+                    // oracle's furnace entries, `recipe-book-furnaces-1211.hex`).
+                    ingredient: match &ingredient.1 {
+                        SlotDisplay::Composite(_) => ingredient.1.clone(),
+                        single => SlotDisplay::Composite(vec![single.clone()]),
+                    },
+                    fuel: SlotDisplay::AnyFuel,
+                    result: result_display,
+                    station: self
+                        .items
+                        .index(station)
+                        .map_or(SlotDisplay::Empty, |id| SlotDisplay::Item(i32::from(id))),
+                    duration: raw.cookingtime.unwrap_or(default_time).clamp(1, 1_000_000),
+                    experience: raw.experience.filter(|xp| xp.is_finite()).unwrap_or(0.0),
+                }
+            }
         };
         let requirements = match &shape {
             Shape::Shaped { cells, .. } => cells.iter().flatten().map(requirement).collect(),
             Shape::Shapeless(ingredients) => ingredients.iter().map(requirement).collect(),
             Shape::Transmute { input, material } => vec![requirement(input), requirement(material)],
+            Shape::Cooking(ingredient) => vec![requirement(ingredient)],
         };
         let group = raw.group.filter(|group| !group.is_empty()).map(|group| {
             let next = self.groups.len() as i32;
@@ -310,7 +348,19 @@ impl Resolver<'_> {
                 display_id: 0,
                 display,
                 group,
-                category: category_of(raw.category.as_deref()),
+                category: match raw.kind.as_str() {
+                    RECIPE_SMELTING => match raw.category.as_deref() {
+                        Some("food") => CATEGORY_FURNACE_FOOD,
+                        Some("blocks") => CATEGORY_FURNACE_BLOCKS,
+                        _ => CATEGORY_FURNACE_MISC,
+                    },
+                    RECIPE_BLASTING => match raw.category.as_deref() {
+                        Some("blocks") => CATEGORY_BLAST_FURNACE_BLOCKS,
+                        _ => CATEGORY_BLAST_FURNACE_MISC,
+                    },
+                    RECIPE_SMOKING => CATEGORY_SMOKER_FOOD,
+                    _ => category_of(raw.category.as_deref()),
+                },
                 requirements: Some(requirements),
                 flags: 0,
             },
@@ -427,6 +477,12 @@ impl Recipe {
                 cells: vec![Some(&*input.0), Some(&*material.0)],
                 shapeless: true,
             },
+            Shape::Cooking(_) => GridFill {
+                width: 1,
+                height: 1,
+                cells: Vec::new(),
+                shapeless: true,
+            },
         }
     }
 
@@ -491,7 +547,7 @@ impl Recipe {
                 let present: Vec<i32> = cells.iter().flatten().copied().collect();
                 present.len() == ingredients.len() && assign(ingredients, &present, 0, 0)
             }
-            Shape::Transmute { .. } => false,
+            Shape::Transmute { .. } | Shape::Cooking(_) => false,
         }
     }
 }
@@ -581,7 +637,15 @@ impl RecipeBook {
             .iter()
             .filter_map(|bytes| serde_json::from_slice::<RawRecipe>(bytes).ok())
             .filter(|raw| {
-                [RECIPE_SHAPED, RECIPE_SHAPELESS, RECIPE_TRANSMUTE].contains(&raw.kind.as_str())
+                [
+                    RECIPE_SHAPED,
+                    RECIPE_SHAPELESS,
+                    RECIPE_TRANSMUTE,
+                    RECIPE_SMELTING,
+                    RECIPE_BLASTING,
+                    RECIPE_SMOKING,
+                ]
+                .contains(&raw.kind.as_str())
             })
             .filter_map(|raw| resolver.recipe(raw))
             .collect();
@@ -613,6 +677,9 @@ impl RecipeBook {
     /// The recipe the book showed under `display_id`.
     pub fn placement(&self, display_id: i32) -> Option<(GridFill<'_>, &RecipeDisplay)> {
         let recipe = self.recipes.get(usize::try_from(display_id).ok()?)?;
+        if matches!(recipe.shape, Shape::Cooking(_)) {
+            return None;
+        }
         Some((recipe.placement(), &recipe.entry.display))
     }
 
@@ -835,9 +902,43 @@ mod tests {
     }
 
     #[test]
+    fn smelting_recipes_fill_the_furnace_books_only() {
+        let smelting = r#"{"type":"minecraft:smelting","category":"misc","ingredient":"minecraft:oak_log","experience":0.15,"cookingtime":150,"result":{"id":"minecraft:charcoal"}}"#;
+        let blasting = r#"{"type":"minecraft:blasting","category":"blocks","ingredient":["minecraft:coal"],"result":{"id":"minecraft:charcoal"}}"#;
+        let smoking = r#"{"type":"minecraft:smoking","ingredient":"minecraft:birch_log","result":{"id":"minecraft:charcoal"}}"#;
+        let book = book(&[TABLE, smelting, blasting, smoking]);
+        let entries = book.entries(0);
+        let cats: Vec<i32> = entries.iter().map(|e| e.category).collect();
+        assert_eq!(cats, [3, 6, 7, 9]);
+        match &entries[1].display {
+            RecipeDisplay::Furnace {
+                duration,
+                experience,
+                ingredient,
+                fuel,
+                ..
+            } => {
+                assert_eq!((*duration, *experience), (150, 0.15));
+                assert!(matches!(ingredient, SlotDisplay::Composite(v) if v.len() == 1));
+                assert_eq!(*fuel, SlotDisplay::AnyFuel);
+            }
+            other => panic!("not a furnace display: {other:?}"),
+        }
+        assert!(matches!(
+            entries[2].display,
+            RecipeDisplay::Furnace { duration: 100, .. }
+        ));
+        // They never craft in a grid and never place into one.
+        let log = Some(id(&items(), "minecraft:oak_log"));
+        assert_eq!(crafted(&book, &[log], 1), None);
+        assert!(book.placement(1).is_none());
+        assert!(book.placement(0).is_some());
+    }
+
+    #[test]
     fn special_and_broken_recipes_are_skipped() {
         let special = r#"{"type":"minecraft:crafting_special_firework_rocket","category":"misc"}"#;
-        let smelting = r#"{"type":"minecraft:smelting","ingredient":"minecraft:oak_log","result":{"id":"minecraft:charcoal"}}"#;
+        let smelting = r#"{"type":"minecraft:stonecutting","ingredient":"minecraft:oak_log","result":{"id":"minecraft:charcoal"}}"#;
         let unknown_item = r#"{"type":"minecraft:crafting_shapeless","ingredients":["minecraft:oak_log"],"result":{"id":"minecraft:bedrock_sword"}}"#;
         let missing_key = r###"{"type":"minecraft:crafting_shaped","key":{},"pattern":["#"],"result":{"id":"minecraft:torch"}}"###;
         let ragged = r###"{"type":"minecraft:crafting_shaped","key":{"#":"minecraft:coal"},"pattern":["##","#"],"result":{"id":"minecraft:torch"}}"###;

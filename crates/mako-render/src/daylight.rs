@@ -1332,9 +1332,16 @@ impl Lighting {
             // lower for sky light 13 to 15; by day it matches.
             let night = (1.0 - self.sun).clamp(0.0, 1.0);
             let k = 1.0 - night * (0.05 + 0.035 * (f32::from(sky) - 11.0).max(0.0));
-            for c in &mut out {
-                *c *= k;
-            }
+            // Blue by block light at night: a further 5 % lower for levels 6 to 12
+            // (`light_block_night` real / ours blue 0.91 to 0.95 there, 0.99 to 1.03 elsewhere),
+            // fading in over levels 3 to 6 and out over 12 to 14.
+            let b = f32::from(block);
+            let ramp = ((b - 3.0) / 3.0)
+                .clamp(0.0, 1.0)
+                .min(((14.0 - b) / 2.0).clamp(0.0, 1.0));
+            out[0] *= k;
+            out[1] *= k;
+            out[2] *= k * (1.0 - 0.05 * night * ramp);
         }
         out
     }
@@ -1380,6 +1387,13 @@ mod lighting_tests {
         let (hd, hn) = (day.light(15, 0), night.light(15, 0));
         assert!(hn[0] / hd[0] < 0.2, "{hd:?} {hn:?}");
         assert_eq!(day.light(15, 0), Lighting { sun: 1.0, ..day }.light(15, 0));
+        // Blue by block light is a further 5 % lower at night in the middle levels only.
+        let ratio = |block: u8| {
+            let (d, n) = (day.light(0, block), night.light(0, block));
+            (n[2] / d[2]) / (n[0] / d[0])
+        };
+        assert!(ratio(9) < ratio(1) - 0.02, "{} {}", ratio(9), ratio(1));
+        assert!(ratio(9) < ratio(15) - 0.02, "{} {}", ratio(9), ratio(15));
     }
 
     #[test]

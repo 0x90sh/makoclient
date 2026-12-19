@@ -302,6 +302,8 @@ struct Collection {
 
 #[derive(Debug)]
 struct Ghost {
+    /// A furnace ghost: the ingredient, a fuel and the result, each in its own slot.
+    furnace: bool,
     width: usize,
     shapeless: bool,
     items: Vec<Option<i32>>,
@@ -357,6 +359,9 @@ impl Default for RecipeBookUi {
         Self::new()
     }
 }
+
+/// The ghost's stand-in for "any fuel".
+const FUEL_GHOST: i32 = -1;
 
 fn shown_item(display: &SlotDisplay, lookups: &RegistryLookups) -> Option<i32> {
     match display {
@@ -605,17 +610,27 @@ impl RecipeBookUi {
                 ingredients,
             ),
             RecipeDisplay::Shapeless { ingredients, .. } => (1, true, ingredients),
-            RecipeDisplay::Furnace { ingredient, .. } => {
+            RecipeDisplay::Furnace {
+                ingredient, result, ..
+            } => {
                 self.ghost = Some(Ghost {
+                    furnace: true,
                     width: 1,
                     shapeless: true,
-                    items: vec![shown_item(ingredient, lookups)],
+                    // Any fuel shows as a coal block (the real book cycles the fuels; the frame
+                    // caught a dark hexagon).
+                    items: vec![
+                        shown_item(ingredient, lookups),
+                        Some(FUEL_GHOST),
+                        shown_item(result, lookups),
+                    ],
                 });
                 return;
             }
             _ => return,
         };
         self.ghost = Some(Ghost {
+            furnace: false,
             width,
             shapeless,
             items: ingredients
@@ -846,14 +861,20 @@ impl RecipeBookUi {
         }
         for (index, icon) in self.ghost_icons.iter_mut().enumerate() {
             *icon = match &self.ghost {
-                Some(ghost) => ghost
-                    .items
-                    .get(index)
-                    .copied()
-                    .flatten()
-                    .map_or(SlotIcon::EMPTY, |id| {
-                        item_icon(id, 1, lookups, items, &mut *resolve)
-                    }),
+                Some(ghost) => {
+                    ghost
+                        .items
+                        .get(index)
+                        .copied()
+                        .flatten()
+                        .map_or(SlotIcon::EMPTY, |id| {
+                            if id == FUEL_GHOST {
+                                icon_named("minecraft:coal_block", lookups, items, &mut *resolve)
+                            } else {
+                                item_icon(id, 1, lookups, items, &mut *resolve)
+                            }
+                        })
+                }
                 None => SlotIcon::EMPTY,
             };
         }
@@ -1283,6 +1304,10 @@ impl RecipeBookUi {
             return;
         };
         let panel = self.panel(ui.size());
+        if ghost.furnace {
+            self.draw_furnace_ghost(ui, panel);
+            return;
+        }
         let width = screen.grid_width();
         for (index, icon) in self.ghost_icons.iter().enumerate().take(ghost.items.len()) {
             if icon.is_empty() {
@@ -1307,6 +1332,32 @@ impl RecipeBookUi {
             match icon.slot {
                 Some(slot) => ui.icon(x + 1.0, y + 1.0, ICON, ICON, slot, rgba(WHITE, 0.5)),
                 None => ui.rect(x + 1.0, y + 1.0, ICON, ICON, rgba(icon.rgb, 0.5), 0.0),
+            }
+        }
+    }
+}
+
+impl RecipeBookUi {
+    /// The furnace's ghost: the ingredient, fuel and result slots tinted red, each with its
+    /// item at half strength (colours measured on the real fb14 frame: a grey slot (139) goes
+    /// to 179,140,140, the result slot's shaded part (113) to 161,113,113).
+    fn draw_furnace_ghost(&self, ui: &mut Ui, panel: (f32, f32)) {
+        let light = rgba(0xff8b8b, 0.345);
+        let dark = rgba(0xff7171, 0.338);
+        let slots = [(56.0, 17.0), (56.0, 53.0), (116.0, 35.0)];
+        ui.rect(panel.0 + 112.0, panel.1 + 31.0, 24.0, 4.0, dark, 0.0);
+        ui.rect(panel.0 + 112.0, panel.1 + 51.0, 24.0, 4.0, dark, 0.0);
+        ui.rect(panel.0 + 112.0, panel.1 + 35.0, 4.0, 16.0, dark, 0.0);
+        ui.rect(panel.0 + 132.0, panel.1 + 35.0, 4.0, 16.0, dark, 0.0);
+        for ((x, y), icon) in slots.into_iter().zip(&self.ghost_icons) {
+            let (x, y) = (panel.0 + x, panel.1 + y);
+            ui.rect(x, y, ICON, ICON, light, 0.0);
+            if icon.is_empty() {
+                continue;
+            }
+            match icon.slot {
+                Some(slot) => ui.icon(x, y, ICON, ICON, slot, rgba(WHITE, 0.6)),
+                None => ui.rect(x, y, ICON, ICON, rgba(icon.rgb, 0.6), 0.0),
             }
         }
     }

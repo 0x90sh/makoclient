@@ -461,6 +461,33 @@ fn refresh_loom_flags(
     );
 }
 
+/// The icon of a banner item: its flag from the base colour in the item name and the
+/// `pattern:dye` layers the icon key carries.
+fn banner_item_icon(
+    banners: &mut banners::Banners,
+    item: &str,
+    layers: &str,
+    read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
+) -> Option<mako_assets::Image> {
+    let base = item
+        .strip_prefix("minecraft:")
+        .and_then(|name| name.strip_suffix("_banner"))
+        .and_then(|colour| {
+            mako_render::v774::block_entities::DYE_NAMES
+                .iter()
+                .position(|dye| *dye == colour)
+        })?;
+    let layers: Vec<(&str, usize)> = layers
+        .split(',')
+        .filter_map(|layer| {
+            let (pattern, dye) = layer.rsplit_once(':')?;
+            Some((pattern, dye.parse().ok()?))
+        })
+        .collect();
+    let flag = banners.flag_image(base, &layers, read)?;
+    Some(crate::v774_icons::banner_icon(&flag))
+}
+
 struct Gfx {
     window: Arc<Window>,
     renderer: Renderer,
@@ -491,6 +518,8 @@ pub struct Game {
     loading: LoadingScreen,
     /// The dimension the server last put the player in, for the loading screen's backdrop.
     dimension_name: String,
+    /// The processor line of the debug screen, read once.
+    cpu_line: Option<String>,
     /// The current dimension type's `ultrawarm` flag (lava push), given to the player on join.
     ultrawarm: bool,
     hud_hidden: bool,
@@ -535,6 +564,9 @@ pub struct Game {
     game_ticks: f64,
     /// The shot harness pins the game time to the real client's.
     shot_game_time: Option<f64>,
+    /// The shot harness tick last fed to the entity clock (`harness_tick_clock`).
+    #[cfg(feature = "dev")]
+    shot_last_tick: u32,
     /// Game ticks since the window opened, which the fire overlay animates by.
     fire_clock: f32,
     weather: Weather,
@@ -546,6 +578,8 @@ pub struct Game {
     tag_style: mako_render::LabelStyle,
     sign_text: SignTexts,
     banners: banners::Banners,
+    /// Its own flag compositor for banner item icons (the loom refresh holds `banners`).
+    icon_banners: banners::Banners,
     maps: maps::MapStore,
     map_draw: maps::MapDraw,
     /// The map and revision the cartography table's picture shows.
@@ -722,6 +756,7 @@ impl Game {
             pause,
             loading: LoadingScreen::default(),
             dimension_name: String::new(),
+            cpu_line: v774_debug::read_cpu(),
             ultrawarm: false,
             hud_hidden: false,
             fov_scale: 1.0,
@@ -767,6 +802,8 @@ impl Game {
             particle_clock: 0.0,
             game_ticks: 0.0,
             shot_game_time: None,
+            #[cfg(feature = "dev")]
+            shot_last_tick: 0,
             fire_clock: 0.0,
             weather: Weather::default(),
             server_hud: ServerHud::default(),
@@ -776,6 +813,7 @@ impl Game {
             tag_style,
             sign_text: SignTexts::default(),
             banners: banners::Banners::default(),
+            icon_banners: banners::Banners::default(),
             maps: maps::MapStore::default(),
             map_draw: maps::MapDraw::default(),
             map_preview: None,
@@ -3530,10 +3568,16 @@ impl Game {
             self.assets.icons.begin_frame();
             let renderer = &gfx.renderer;
             let icon_cache = &mut self.assets.icons;
+            let banner_cache = &mut self.icon_banners;
             let mut resolve = |name: &str| {
-                icon_cache.slot(name, &mut |slot, image| {
-                    renderer.set_server_icon(slot, image)
-                })
+                let mut upload =
+                    |slot, image: &mako_assets::Image| renderer.set_server_icon(slot, image);
+                match name.split_once('|') {
+                    Some((item, layers)) => icon_cache.slot_with(name, &mut upload, |read| {
+                        banner_item_icon(banner_cache, item, layers, read)
+                    }),
+                    None => icon_cache.slot(name, &mut upload),
+                }
             };
             let icons = menu_icons(
                 &self.world.inventory,
@@ -4511,6 +4555,27 @@ impl Game {
             },
             biome_blend: self.biome_blend,
             memory: self.debug.frames.memory(),
+            cpu: self.cpu_line.clone(),
+            gui_scale: self.gfx.as_ref().map_or(2.0, |gfx| {
+                let (w, h) = gfx.renderer.size();
+                crate::hud::scale_for(w, h, self.options.gui_scale)
+            }),
+            gpu: self.gfx.as_ref().map(|gfx| {
+                let info = gfx.renderer.adapter_info();
+                v774_debug::GpuInfo {
+                    display: gfx.renderer.size(),
+                    vendor: match info.vendor {
+                        0x10de => "NVIDIA",
+                        0x1002 => "ATI",
+                        0x8086 => "Intel",
+                        0x10005 => "Mesa",
+                        _ => "Unknown",
+                    }
+                    .to_string(),
+                    name: info.name.clone(),
+                    api: format!("{:?} {}", info.backend, info.driver_info),
+                }
+            }),
             dimension: if self.dimension_name.is_empty() {
                 "minecraft:overworld".to_string()
             } else {
@@ -4529,7 +4594,17 @@ impl Game {
         for packet in packets {
             match packet {
                 BookPacket::Settings(settings) => self.send(&settings, "a recipe book setting"),
-                BookPacket::Place(place) => self.send(&place, "a recipe click"),
+                BookPacket::Place(place) => {
+                    #[cfg(feature = "dev")]
+                    if let Some(ghost) = self
+                        .shots
+                        .as_ref()
+                        .and_then(|shots| shots.ghost_for(place.recipe, place.container_id))
+                    {
+                        self.recipe_book.set_ghost(&ghost, &self.world.registries);
+                    }
+                    self.send(&place, "a recipe click")
+                }
                 BookPacket::Seen(seen) => self.send(&seen, "a seen recipe"),
             }
         }
@@ -4559,6 +4634,17 @@ impl Game {
             },
         );
         self.server_hud.tab_held = frame.tab;
+        if entities::SHOT_TICK_CLOCK.load(std::sync::atomic::Ordering::Relaxed) {
+            let behind = frame.tick.saturating_sub(self.shot_last_tick);
+            self.shot_last_tick = frame.tick;
+            let pending = f32::from_bits(
+                entities::SHOT_TICK_SECONDS.load(std::sync::atomic::Ordering::Relaxed),
+            );
+            entities::SHOT_TICK_SECONDS.store(
+                (pending + behind as f32 * 0.05).to_bits(),
+                std::sync::atomic::Ordering::Relaxed,
+            );
+        }
         self.shot_jump = frame.jump_scale;
         self.shot_game_time = frame.game_time;
         self.lids.force_openness(frame.lid_openness);
