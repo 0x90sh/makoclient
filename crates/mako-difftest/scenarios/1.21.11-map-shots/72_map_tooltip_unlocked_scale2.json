@@ -56,7 +56,7 @@
       "slot": 0,
       "item": "minecraft:filled_map",
       "count": 1,
-      "map_id": 100
+      "map_id": 111
      }
     ]
    }
@@ -97,7 +97,7 @@
  ],
  "maps": [
   {
-   "id": 100,
+   "id": 111,
    "pattern": "palette",
    "scale": 2,
    "x": 0,

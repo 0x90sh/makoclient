@@ -30,6 +30,7 @@ pub mod v774_dialog;
 pub mod v774_effect_colors;
 pub mod v774_effects;
 pub mod v774_game;
+pub mod v774_gui_stand;
 pub mod v774_hand;
 pub mod v774_hand_motion;
 pub mod v774_host;

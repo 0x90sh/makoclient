@@ -146,10 +146,12 @@ pub enum Background {
     MapPreview,
     /// The loom's pattern thumbnails and the banner preview: 17 flags of 20 x 40 side by side.
     LoomFlags,
+    /// The armor stand the smithing table shows, drawn by `v774_gui_stand`.
+    SmithingStand,
 }
 
 /// Background textures with the part of each that is used (they are 256x256 or 512x256 in the jar).
-const BACKGROUNDS: [(&str, u32, u32); 58] = [
+const BACKGROUNDS: [(&str, u32, u32); 59] = [
     ("container/generic_54", 176, 222),
     ("container/shulker_box", 176, 166),
     ("container/dispenser", 176, 166),
@@ -208,6 +210,7 @@ const BACKGROUNDS: [(&str, u32, u32); 58] = [
     ("font/ascii_sga", 128, 128),
     ("dynamic/map_preview", 128, 128),
     ("dynamic/loom_flags", 340, 40),
+    ("dynamic/smithing_stand", 224, 320),
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1625,6 +1628,11 @@ impl ContainerScreen {
         }
     }
 
+    /// Whether the open menu is a smithing table.
+    pub fn is_smithing(&self) -> bool {
+        matches!(self.open, Some((_, MenuKind::Smithing)))
+    }
+
     /// Whether the open menu is a loom.
     pub fn is_loom(&self) -> bool {
         matches!(self.open, Some((_, MenuKind::Loom)))
@@ -2081,6 +2089,17 @@ impl ContainerScreen {
             MenuKind::Smithing => {
                 if has(0) && has(1) && has(2) && !has(3) {
                     sprite(ui, Sprite::SmithingError, 65.0, 46.0);
+                }
+                // The stand wearing the result, as `v774_gui_stand` draws it.
+                if let Some(src) = textures.sheet(Background::SmithingStand) {
+                    ui.sprite(
+                        left + 112.0,
+                        top + 8.0,
+                        crate::v774_gui_stand::WIDTH as f32,
+                        crate::v774_gui_stand::HEIGHT as f32,
+                        src,
+                        rgb(WHITE),
+                    );
                 }
             }
             MenuKind::Loom => {
