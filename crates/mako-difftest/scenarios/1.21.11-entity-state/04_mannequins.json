@@ -51,7 +51,7 @@
   {
    "tick": 30,
    "commands": [
-    "data merge entity @e[tag=b,limit=1] {Invisible:1b}",
+    "effect give @e[tag=b,limit=1] minecraft:invisibility 1000 0 true",
     "data merge entity @e[tag=d,limit=1] {pose:\"standing\"}"
    ]
   },
@@ -65,7 +65,8 @@
   {
    "tick": 50,
    "commands": [
-    "data merge entity @e[tag=b,limit=1] {CustomName:\"Other\",Invisible:0b}",
+    "data merge entity @e[tag=b,limit=1] {CustomName:\"Other\"}",
+    "effect clear @e[tag=b,limit=1] minecraft:invisibility",
     "data merge entity @e[tag=a,limit=1] {Fire:0s}"
    ]
   },

@@ -51,8 +51,8 @@
   {
    "tick": 30,
    "commands": [
-    "data merge entity @e[tag=z,limit=1] {Invisible:1b}",
-    "data merge entity @e[tag=v,limit=1] {Invisible:1b}"
+    "effect give @e[tag=z,limit=1] minecraft:invisibility 1000 0 true",
+    "effect give @e[tag=v,limit=1] minecraft:invisibility 1000 0 true"
    ]
   },
   {
@@ -81,7 +81,8 @@
   {
    "tick": 70,
    "commands": [
-    "data merge entity @e[tag=z,limit=1] {CustomName:\"\",CustomNameVisible:0b,Fire:0s,Invisible:0b}",
+    "data merge entity @e[tag=z,limit=1] {CustomName:\"\",CustomNameVisible:0b,Fire:0s}",
+    "effect clear @e[tag=z,limit=1] minecraft:invisibility",
     "data merge entity @e[tag=p,limit=1] {NoGravity:1b,Glowing:0b}",
     "item replace entity @e[tag=s,limit=1] weapon.mainhand with minecraft:air",
     "item replace entity @e[tag=s,limit=1] weapon.offhand with minecraft:air"
