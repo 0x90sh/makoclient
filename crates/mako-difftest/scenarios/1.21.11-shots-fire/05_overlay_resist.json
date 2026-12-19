@@ -31,11 +31,11 @@
     "tp @e[type=!minecraft:player] 0 -60 0",
     "effect clear @a",
     "effect give @a minecraft:fire_resistance 60 0 true",
-    "setblock 0 4 0 minecraft:fire"
+    "setblock 0 4 0 minecraft:lava"
    ]
   },
   {
-   "tick": 12,
+   "tick": 5,
    "commands": [
     "setblock 0 4 0 minecraft:air"
    ]
@@ -48,14 +48,24 @@
  ],
  "steps": [
   {
-   "ticks": 25,
+   "ticks": 15,
    "keys": "",
    "screenshot": "a"
   },
   {
-   "ticks": 10,
+   "ticks": 20,
    "keys": "",
    "screenshot": "b"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "c"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "d"
   }
  ]
 }
