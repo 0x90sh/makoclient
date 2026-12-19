@@ -1278,6 +1278,7 @@ mod tests {
         assert_eq!(slots.len(), plan.len(), "slots must be unique");
         let count = model_count()
             + overlay_count()
+            + eyes_count()
             + 1
             + VILLAGER_TYPES.len() as u16
             + VILLAGER_PROFESSIONS.len() as u16
