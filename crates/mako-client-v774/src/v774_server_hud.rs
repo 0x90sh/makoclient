@@ -18,7 +18,7 @@ use mako_protocol::v774::hud::NumberFormat;
 use mako_protocol::v774::login::ProfileProperty;
 use mako_protocol::v774::metadata::EntityDataValue;
 use mako_protocol::v774::nbt::Nbt;
-use mako_render::entities::{NAME_TAG_SCALE, label_lift};
+use mako_render::entities::{LabelLine, NAME_TAG_SCALE, label_lift};
 use mako_render::{Camera, Color, EntityMesh, LabelStyle, TextStyle, Ui, Weight, rgb, rgba};
 use mako_world::SkinModel;
 use mako_world_v774::sizes::{baby_hitbox_scale, baby_metadata_index, entity_size};
@@ -559,6 +559,11 @@ struct Head {
 
 #[derive(Debug, Clone, PartialEq)]
 struct TabEntry {
+    uuid: u128,
+    /// The player is named Dinnerbone or Grumm: its head is drawn upside down while the player is
+    /// in the world with the cape layer shown (see `flipped`).
+    flip_name: bool,
+    flipped: bool,
     name: Vec<FlatSpan>,
     spectator: bool,
     ping: i32,
@@ -656,11 +661,25 @@ impl TabList {
             scale: ui.scale().to_bits(),
             style: (style.header, style.footer, style.ping_numbers),
         };
-        if self.key == Some(key) {
+        if self.key != Some(key) {
+            self.key = Some(key);
+            self.rebuild(ui, source, style, request);
+        }
+        self.refresh_flips(world);
+    }
+
+    /// Marks the heads that are upside down: the player is loaded in the world, so the real client
+    /// has its entity, which Dinnerbone and Grumm turn over.
+    fn refresh_flips(&mut self, world: &World) {
+        if !self.entries.iter().any(|entry| entry.flip_name) {
             return;
         }
-        self.key = Some(key);
-        self.rebuild(ui, source, style, request);
+        for entry in &mut self.entries {
+            entry.flipped = entry.flip_name
+                && world.entities.iter().any(|e| {
+                    e.uuid == entry.uuid && crate::v774_game::upside_down(world, e, PLAYER)
+                });
+        }
     }
 
     fn rebuild(
@@ -709,6 +728,9 @@ impl TabList {
                 request(info.uuid, &info.properties);
             }
             self.entries.push(TabEntry {
+                uuid: info.uuid,
+                flip_name: matches!(info.name.as_str(), "Dinnerbone" | "Grumm"),
+                flipped: false,
                 name,
                 spectator,
                 ping: info.latency,
@@ -811,6 +833,7 @@ impl TabList {
         let list = self.cell * self.cols as f32 + (self.cols.max(1) - 1) as f32 * TAB_COLUMN_GAP;
         let left = center - (list / 2.0).floor();
         let [container, full, half_heart] = crate::v774_hud::heart_sprites();
+        let gold = crate::v774_hud::absorbing_heart_sprites();
         for slot in 0..self.cols * self.rows {
             let (col, row) = (slot / self.rows, slot % self.rows);
             let x = left + col as f32 * (self.cell + TAB_COLUMN_GAP);
@@ -826,9 +849,16 @@ impl TabList {
             };
             // The real client draws a spectator's head at full strength; only the name is dimmed.
             let tint = [1.0; 4];
-            ui.sprite(x, cy, HEAD, HEAD, entry.head.face, tint);
+            let turned = |src: [f32; 4]| {
+                if entry.flipped {
+                    [src[0], src[1] + src[3], src[2], -src[3]]
+                } else {
+                    src
+                }
+            };
+            ui.sprite(x, cy, HEAD, HEAD, turned(entry.head.face), tint);
             if let Some(hat) = entry.head.hat {
-                ui.sprite(x, cy, HEAD, HEAD, hat, tint);
+                ui.sprite(x, cy, HEAD, HEAD, turned(hat), tint);
             }
             let tx = x + HEAD_ADVANCE;
             draw_spans(ui, (tx, cy), &entry.name, alpha, true);
@@ -844,7 +874,14 @@ impl TabList {
                     };
                 if x2 - x1 > 5.0 {
                     if hearts {
-                        draw_hearts(ui, entry.score, (x1, x2), cy, [container, full, half_heart]);
+                        draw_hearts(
+                            ui,
+                            entry.score,
+                            (x1, x2),
+                            cy,
+                            [container, full, half_heart],
+                            gold,
+                        );
                     } else {
                         draw_spans(
                             ui,
@@ -885,19 +922,49 @@ impl TabList {
     }
 }
 
-fn draw_hearts(ui: &mut Ui, score: i32, (x1, x2): (f32, f32), y: f32, sprites: [[f32; 4]; 3]) {
+/// How many heart containers a hearts score shows and how many pixels apart they sit in a column
+/// `width` wide: 8 px for up to ten hearts (a 90 px column), then `(width - 4) / (score / 2)`
+/// rounded down.
+fn hearts_layout(score: i32, width: f32) -> (i32, f32) {
+    let containers = ((score + 1) / 2).max(10);
+    let spread = (score / 2).max(10);
+    (
+        containers,
+        ((width - 4.0) / spread as f32).floor().min(HEART),
+    )
+}
+
+/// A hearts score in the tab list: ten red hearts for the first 20 points, gold ones for the rest,
+/// 8 px apart while there are at most ten containers and closer together beyond that (stride
+/// `(width - 4) / max(10, score / 2)`, rounded down; measured on the real 1.21.11 client, scores
+/// 1 to 30). A score of 0 or less draws nothing, and a stride of 3 or less shows the number.
+fn draw_hearts(
+    ui: &mut Ui,
+    score: i32,
+    (x1, x2): (f32, f32),
+    y: f32,
+    sprites: [[f32; 4]; 3],
+    gold: [[f32; 4]; 2],
+) {
+    if score <= 0 {
+        return;
+    }
     let [container, full, half] = sprites;
-    let filled = (score.max(0) as f32 / 2.0).ceil() as i32;
-    let containers = filled.max(10);
-    // Whole pixels: the real client's hearts sit 8 px apart in a 90 px column (10 hearts).
-    let step = ((x2 - x1 - 4.0) / containers as f32).floor().min(HEART);
+    let (containers, step) = hearts_layout(score, x2 - x1);
     if step > 3.0 {
         for index in 0..containers {
             let hx = x1 + index as f32 * step;
             ui.sprite(hx, y, HEART, HEART, container, rgb(WHITE));
-            if index * 2 + 1 < score {
+            // Hearts 11 and up show the points above 20.
+            let (points, full, half) = if index < 10 {
+                (score.min(20), full, half)
+            } else {
+                (score - 20, gold[0], gold[1])
+            };
+            let local = if index < 10 { index } else { index - 10 };
+            if local * 2 + 1 < points {
                 ui.sprite(hx, y, HEART, HEART, full, rgb(WHITE));
-            } else if index * 2 + 1 == score {
+            } else if local * 2 + 1 == points {
                 ui.sprite(hx, y, HEART, HEART, half, rgb(WHITE));
             }
         }
@@ -1280,6 +1347,13 @@ pub struct TagScene<'a> {
     pub style: LabelStyle,
     /// The id of the scale attribute, which sizes a player's box (and so the tag's height).
     pub scale_attribute: Option<i32>,
+    /// The renderer's light curve: tag text is lit like the entity it belongs to.
+    pub lighting: mako_render::Lighting,
+}
+
+/// The colour with the light at an entity's cell multiplied in.
+fn lit([r, g, b, a]: [f32; 4], light: [f32; 3]) -> [f32; 4] {
+    [r * light[0], g * light[1], b * light[2], a]
 }
 
 /// Name tags above players and named mobs, drawn with the jar's
@@ -1483,6 +1557,13 @@ impl NameTags {
                 continue;
             };
             shown += 1;
+            let light = {
+                let cell = |v: f64, lift: f64| (v + lift).floor() as i32;
+                let (x, y, z) = (cell(feet.x, 0.0), cell(feet.y, 1.0), cell(feet.z, 0.0));
+                let sky = world.sky_light(x, y, z).unwrap_or(15);
+                let block = world.block_light(x, y, z).unwrap_or(0);
+                scene.lighting.light(sky, block)
+            };
             let mut line = anchor.as_vec3() - up * label_lift(sneaking, style);
             if let Some((below, width)) = &tag.below
                 && distance < BELOW_NAME_RANGE * BELOW_NAME_RANGE
@@ -1492,8 +1573,12 @@ impl NameTags {
                     (right, up),
                     *width,
                     (
-                        colored_glyphs(&self.font, below),
-                        span_lines(&self.font, below),
+                        colored_glyphs(&self.font, below)
+                            .map(move |(c, x, color, i)| (c, x, lit(color, light), i)),
+                        span_lines(&self.font, below).map(move |l| LabelLine {
+                            color: lit(l.color, light),
+                            ..l
+                        }),
                     ),
                     (sneaking, false),
                     style,
@@ -1505,8 +1590,12 @@ impl NameTags {
                 (right, up),
                 tag.width,
                 (
-                    colored_glyphs(&self.font, &tag.name),
-                    span_lines(&self.font, &tag.name),
+                    colored_glyphs(&self.font, &tag.name)
+                        .map(move |(c, x, color, i)| (c, x, lit(color, light), i)),
+                    span_lines(&self.font, &tag.name).map(move |l| LabelLine {
+                        color: lit(l.color, light),
+                        ..l
+                    }),
                 ),
                 (sneaking, false),
                 style,
@@ -1739,6 +1828,27 @@ mod tests {
         assert_eq!(&owners[..3], ["zed", "Amy", "bob"]);
         assert_eq!(rows.len(), SIDEBAR_MAX_ROWS);
         assert!(!owners.contains(&"#hidden"));
+    }
+
+    #[test]
+    fn hearts_columns_follow_the_measured_real_spacing() {
+        // Real 1.21.11 frames (`1.21.11-shots-players/20_tab_scores`, hearts objective): the stride in
+        // pixels of the hearts and how many containers each score draws.
+        for (score, containers, step) in [
+            (1, 10, 8.0),
+            (19, 10, 8.0),
+            (20, 10, 8.0),
+            (21, 11, 8.0),
+            (22, 11, 7.0),
+            (25, 13, 7.0),
+            (30, 15, 5.0),
+        ] {
+            assert_eq!(
+                hearts_layout(score, TAB_HEARTS_WIDTH),
+                (containers, step),
+                "score {score}"
+            );
+        }
     }
 
     #[test]

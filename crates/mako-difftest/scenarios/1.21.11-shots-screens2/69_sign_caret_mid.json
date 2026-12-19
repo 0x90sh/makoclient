@@ -1,0 +1,138 @@
+{
+ "name": "sign_caret_mid",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 90.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "hotbar": [
+  {
+   "slot": 0,
+   "item": "minecraft:oak_sign"
+  }
+ ],
+ "events": [
+  {
+   "tick": 8,
+   "harness_sign": {
+    "pos": [
+     0,
+     4,
+     0
+    ],
+    "front": true,
+    "state": "minecraft:oak_sign[rotation=0,waterlogged=false]"
+   }
+  },
+  {
+   "tick": 12,
+   "ui": {
+    "text": "Hello"
+   }
+  },
+  {
+   "tick": 13,
+   "ui": {
+    "key": 263
+   }
+  },
+  {
+   "tick": 14,
+   "ui": {
+    "key": 263
+   }
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 4,
+   "keys": "V"
+  },
+  {
+   "ticks": 12,
+   "keys": ""
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "m00"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "m01"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "m02"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "m03"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "m04"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "m05"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "m06"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "m07"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "m08"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "m09"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "m10"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "m11"
+  },
+  {
+   "ticks": 4,
+   "keys": ""
+  }
+ ],
+ "received_wire": true
+}

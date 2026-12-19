@@ -875,6 +875,14 @@ pub fn heart_sprites() -> [[f32; 4]; 3] {
     [HEART_CONTAINER.src(), HEART_FULL.src(), HEART_HALF.src()]
 }
 
+/// The gold (absorbing) heart, full and half, for scores above 20 in the tab list.
+pub fn absorbing_heart_sprites() -> [[f32; 4]; 2] {
+    [
+        heart_src(HeartKind::Absorbing, false, Fill::Full, false).unwrap_or_default(),
+        heart_src(HeartKind::Absorbing, false, Fill::Half, false).unwrap_or_default(),
+    ]
+}
+
 pub fn effect_src(icon: u16) -> [f32; 4] {
     [
         (u32::from(icon) * EFFECT_ICON_SIZE as u32) as f32,
