@@ -696,6 +696,8 @@ public final class Oracle {
 			state.put("rain_level", (Float) findMethod(mc.level.getClass(), "getRainLevel", float.class).invoke(mc.level, 1.0F));
 			state.put("thunder_level", (Float) findMethod(mc.level.getClass(), "getThunderLevel", float.class).invoke(mc.level, 1.0F));
 			state.put("day_time", (Long) findMethod(mc.level.getClass(), "getDayTime").invoke(mc.level));
+			// The world age the banner wave and the block animations run on.
+			state.put("game_time", (Long) findMethod(mc.level.getClass(), "getGameTime").invoke(mc.level));
 		} catch (ReflectiveOperationException e) {
 			log("no weather levels: " + e);
 		}
