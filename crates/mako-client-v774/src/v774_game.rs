@@ -1411,6 +1411,7 @@ impl Game {
                 self.local
                     .join(login.entity_id, login.spawn.game_mode, login.hardcore);
                 self.loading.begin(Instant::now(), LoadingBackdrop::Plain);
+                self.local.begin_loading();
                 self.dimension_name = login.spawn.dimension.clone();
                 self.flat_world = login.spawn.flat;
                 #[cfg(feature = "dev")]
@@ -1521,6 +1522,7 @@ impl Game {
                     &respawn.spawn.dimension,
                 );
                 self.loading.begin(Instant::now(), backdrop);
+                self.local.begin_loading();
                 self.dimension_name = respawn.spawn.dimension.clone();
             }
             PlayEvent::Chat {
@@ -2159,11 +2161,15 @@ impl Game {
         let held = false;
         let ready = !held && self.local.is_positioned() && {
             let at = self.local.position();
-            self.world
-                .column((at[0].floor() as i32) >> 4, (at[2].floor() as i32) >> 4)
-                .is_some()
+            let (cx, cz) = ((at[0].floor() as i32) >> 4, (at[2].floor() as i32) >> 4);
+            // The real screen stayed 6 to 14 ticks after the chunks arrived (the oracle's
+            // renderer): here it waits for the column under the player and its meshes.
+            self.world.column(cx, cz).is_some()
+                && (self.gfx.is_none() || !self.dirty.has_column(cx, cz))
         };
         if let Some(open) = self.loading.update(now, ready) {
+            // Player Loaded goes out ahead of this tick's movement, as in the real client.
+            self.local.finish_loading(&mut self.outgoing);
             log::info!(
                 "loading screen closed after {} ms ({})",
                 open.as_millis(),

@@ -138,6 +138,15 @@ impl Bot {
         if let PlayEvent::EntityMotion(motion) = &event {
             self.world.entities.set_velocity(motion);
         }
+        if let PlayEvent::Position(sync) = &event {
+            log::info!(
+                "position {} at {:?} motion {:?} relative {:#x}",
+                sync.teleport_id,
+                sync.position,
+                sync.motion,
+                sync.relative
+            );
+        }
         if self.local.apply_event(&event, &mut self.outgoing) {
             return;
         }
@@ -146,6 +155,8 @@ impl Bot {
                 log::info!("joined 1.21.11: entity {}", login.entity_id);
                 self.local
                     .join(login.entity_id, login.spawn.game_mode, login.hardcore);
+                self.local.begin_loading();
+                self.terrain_wait = Some(0);
             }
             PlayEvent::Respawn(respawn) => {
                 log::info!(
@@ -165,6 +176,7 @@ impl Bot {
                     hardcore,
                     respawn.copy_metadata,
                 );
+                self.local.begin_loading();
             }
             PlayEvent::Chunk(chunk) => {
                 if self.world.load_chunk(&chunk).is_ok() {
@@ -368,6 +380,7 @@ pub fn run(target: &Target, route: Option<&Route>, seconds: u64, label: &str) ->
             if loaded {
                 log::info!("terrain loaded {waited} ticks after the respawn");
                 bot.terrain_wait = None;
+                bot.local.finish_loading(&mut bot.outgoing);
             } else {
                 bot.terrain_wait = Some(waited.saturating_add(1));
             }
@@ -506,14 +519,16 @@ fn run_tick(
     if trace {
         let p = bot.local.position();
         log::info!(
-            "tick trace {number} pos {:.6} {:.6} {:.6} yaw {:.3} pitch {:.3} sprint {} sneak {}",
+            "tick trace {number} pos {:.6} {:.6} {:.6} yaw {:.3} pitch {:.3} sprint {} sneak {} vel {:?} loading {}",
             p[0],
             p[1],
             p[2],
             bot.local.yaw(),
             bot.local.pitch(),
             bot.local.sprinting(),
-            bot.local.crouching()
+            bot.local.crouching(),
+            bot.local.velocity(),
+            bot.local.is_loading()
         );
     }
     Ok(())

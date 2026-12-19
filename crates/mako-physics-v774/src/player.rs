@@ -175,7 +175,9 @@ impl SentState {
             on_ground: false,
             horizontal_collision: false,
             ticks_since_position: 0,
-            inputs: None,
+            // A fresh client has sent no keys yet: the first packet follows the first key press
+            // (no Player Input in the 1.21.11 join and respawn captures).
+            inputs: Some(0),
         }
     }
 }

@@ -703,7 +703,9 @@ impl PlaySession {
                         chunks_per_tick: CHUNKS_PER_TICK,
                     },
                 )?;
-                if self.positioned && !self.loaded {
+                // A caller that answers for itself sends Player Loaded when its loading screen
+                // closes (the real client does that after every Join Game and Respawn).
+                if self.positioned && !self.loaded && !self.caller_replies {
                     status::send(&mut io.writer, &io.codec, &play_sb::PlayerLoaded)?;
                     self.loaded = true;
                 }
