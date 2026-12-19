@@ -37,6 +37,8 @@ final class Scenario {
 	/** Writes every packet the client received and sent since the last scenario, with its payload. */
 	@SerializedName("received_wire")
 	boolean receivedWire;
+	/** Keeps the toasts the real client shows (the shot runs clear them every tick otherwise). */
+	boolean toasts;
 	/** Writes `block-sounds.json` and `sound-events.json` next to this trace. */
 	@SerializedName("dump_block_sounds")
 	boolean dumpBlockSounds;
@@ -236,6 +238,8 @@ final class Scenario {
 		Double y;
 		/** Vertical scroll amount sent to the screen with the mouse at x, y. */
 		Double scroll;
+		/** Characters typed into the open screen one by one (the real charTyped path), for sign and book editors. */
+		String text;
 	}
 
 	static final class ServerBlock {
