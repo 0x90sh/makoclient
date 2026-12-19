@@ -63,6 +63,10 @@ pub enum PartAnim {
         side: f32,
     },
     Tail,
+    /// A guardian's tail segment wagging about the vertical axis with this amplitude (radians).
+    GuardianTail {
+        amp: f32,
+    },
     Stand {
         slot: u8,
     },
@@ -1254,13 +1258,22 @@ pub struct MobQuad {
 
 /// Shot harness: pins the vex wing angle (radians from the body) so frames can be matched
 /// against real ones; NaN (the default) leaves the flap on.
+pub static VEX_WING_YAW_PIN: std::sync::atomic::AtomicU32 =
+    std::sync::atomic::AtomicU32::new(0x7fc0_0000);
 pub static VEX_WING_PIN: std::sync::atomic::AtomicU32 =
     std::sync::atomic::AtomicU32::new(0x7fc0_0000);
 /// Vex wing flap, measured on 24 real frames one tick apart: period 7.85 ticks.
 const VEX_WING_RATE: f32 = 0.8;
-const VEX_WING_BASE: f32 = 1.35;
-const VEX_WING_SWING: f32 = 0.1;
-const VEX_WING_PHASE: f32 = 0.0;
+const VEX_WING_BASE: f32 = 0.7;
+const VEX_WING_SWING: f32 = 0.35;
+const VEX_WING_PHASE: f32 = 0.6;
+/// How far the wing plane is turned from the body (fitted at 1.2 against 1.57 and 0.9).
+const VEX_WING_YAW: f32 = 1.2;
+
+/// Guardian tail wag: 2.0 rad per tick fitted to the tail's centroid in 24 real frames one tick
+/// apart (explains 65 % of its variance).
+const GUARDIAN_TAIL_RATE: f32 = 2.0;
+const GUARDIAN_TAIL_PHASE: f32 = 0.0;
 
 fn triangle(p: f32, q: f32) -> f32 {
     ((p % q - q * 0.5).abs() - q * 0.25) / (q * 0.25)
@@ -1384,6 +1397,11 @@ fn animate(joints: &mut [Joint], parts: &[MobPart], pose: &MobPose) {
                     pin
                 };
                 a.z = side * angle;
+                let yaw =
+                    f32::from_bits(VEX_WING_YAW_PIN.load(std::sync::atomic::Ordering::Relaxed));
+                if !yaw.is_nan() {
+                    a.y = -side * yaw;
+                }
             }
             PartAnim::Wing { side } => {
                 a.z = side * flap;
@@ -1393,6 +1411,9 @@ fn animate(joints: &mut [Joint], parts: &[MobPart], pose: &MobPose) {
             }
             PartAnim::GolemArm { side } => {
                 a.x = (-0.2 + side * 1.5 * golem_t) * amount;
+            }
+            PartAnim::GuardianTail { amp } => {
+                a.y = amp * (pose.age * GUARDIAN_TAIL_RATE + GUARDIAN_TAIL_PHASE).sin();
             }
             PartAnim::Tail => {
                 a.x = PI / 5.0 + (pose.age * 0.1).sin() * 0.1;
@@ -2081,7 +2102,10 @@ const GUARDIAN_PANEL_SIDE: [Cube; 1] = [c([26.0, 40.0], [-6.0, -6.0, 0.0], [12.0
 const GUARDIAN_PANEL_TOP: [Cube; 1] = [c([28.0, 40.0], [-6.0, -6.0, 0.0], [12.0, 12.0, 0.0])];
 const GUARDIAN_PANEL_BOTTOM: [Cube; 1] = [c([40.0, 40.0], [-6.0, -6.0, 0.0], [12.0, 12.0, 0.0])];
 const GUARDIAN_EYE: [Cube; 1] = [c([8.0, 0.0], [-1.0, -1.0, 0.0], [2.0, 2.0, 1.0])];
-const GUARDIAN_SPIKE: [Cube; 1] = [c([0.0, 0.0], [-1.0, -3.0, -1.0], [2.0, 6.0, 2.0])];
+// The real spikes extend and retract at random; the span across the mid spikes in 24 real
+// frames averaged 112 px against 96 px with the cube centred on the surface, so the mean sits
+// 1.5 units further out.
+const GUARDIAN_SPIKE: [Cube; 1] = [c([0.0, 0.0], [-1.0, -4.5, -1.0], [2.0, 6.0, 2.0])];
 const GUARDIAN_TAIL0: [Cube; 1] = [c([40.0, 0.0], [-2.0, -2.0, 0.0], [4.0, 4.0, 8.0])];
 const GUARDIAN_TAIL1: [Cube; 1] = [c([0.0, 54.0], [-1.5, -1.5, 0.0], [3.0, 3.0, 7.0])];
 const GUARDIAN_TAIL2: [Cube; 1] = [c([41.0, 32.0], [-1.0, -1.0, 0.0], [2.0, 2.0, 6.0])];
@@ -2098,9 +2122,13 @@ static GUARDIAN_PARTS: [MobPart; 22] = [
     part("top", &GUARDIAN_PANEL_TOP, [0.0, 11.9, 0.0]).rot(QUARTER, 0.0, 0.0),
     part("bottom", &GUARDIAN_PANEL_BOTTOM, [0.0, 23.9, 0.0]).rot(-QUARTER, 0.0, 0.0),
     part("eye", &GUARDIAN_EYE, [0.0, 17.9, -6.5]),
-    part("tail0", &GUARDIAN_TAIL0, [0.0, 17.9, 6.0]),
-    part("tail1", &GUARDIAN_TAIL1, [0.0, 0.0, 8.0]).of(7),
-    part("tail2", &GUARDIAN_TAIL2, [0.0, 0.0, 7.0]).of(8),
+    part("tail0", &GUARDIAN_TAIL0, [0.0, 17.9, 6.0]).anim(PartAnim::GuardianTail { amp: 0.15 }),
+    part("tail1", &GUARDIAN_TAIL1, [0.0, 0.0, 8.0])
+        .of(7)
+        .anim(PartAnim::GuardianTail { amp: 0.2 }),
+    part("tail2", &GUARDIAN_TAIL2, [0.0, 0.0, 7.0])
+        .of(8)
+        .anim(PartAnim::GuardianTail { amp: 0.2 }),
     part("fin", &GUARDIAN_FIN, [0.0, 0.0, 6.0]).of(9),
     part("spike0", &GUARDIAN_SPIKE, [6.0, 11.9, 0.0]).rot(0.0, 0.0, -EIGHTH),
     part("spike1", &GUARDIAN_SPIKE, [-6.0, 11.9, 0.0]).rot(0.0, 0.0, EIGHTH),
@@ -2136,15 +2164,15 @@ const VEX_BODY: [Cube; 2] = [
 const VEX_HEAD: [Cube; 1] = [c([0.0, 0.0], [-2.5, -5.0, -2.5], [5.0, 5.0, 5.0])];
 const VEX_ARM_R: [Cube; 1] = [c([23.0, 0.0], [-1.25, -0.5, -1.0], [2.0, 4.0, 2.0]).grow(-0.1)];
 const VEX_ARM_L: [Cube; 1] = [c([23.0, 6.0], [-0.75, -0.5, -1.0], [2.0, 4.0, 2.0]).grow(-0.1)];
-// The wing texture sits on one face of a flat box (u 16 to 24, v 22 to 27); the second box
-// puts it on the other face so the wing shows from both sides.
+// The wing texture sits on one face of a flat box (u 16 to 24, v 22 to 27); a mirrored copy
+// puts it on the other face, so the wing shows from both sides and nothing else is drawn.
 const VEX_WING_L: [Cube; 2] = [
     c([16.0, 14.0], [0.0, 0.0, 0.0], [0.0, 5.0, 8.0]),
-    c([8.0, 14.0], [0.0, 0.0, 0.0], [0.0, 5.0, 8.0]),
+    c([16.0, 14.0], [0.02, 0.0, 0.0], [0.0, 5.0, 8.0]).flip(),
 ];
 const VEX_WING_R: [Cube; 2] = [
-    c([16.0, 14.0], [0.0, 0.0, 0.0], [0.0, 5.0, 8.0]).flip(),
-    c([8.0, 14.0], [0.0, 0.0, 0.0], [0.0, 5.0, 8.0]).flip(),
+    c([16.0, 14.0], [0.02, 0.0, 0.0], [0.0, 5.0, 8.0]).flip(),
+    c([16.0, 14.0], [0.0, 0.0, 0.0], [0.0, 5.0, 8.0]),
 ];
 
 static VEX_PARTS: [MobPart; 6] = [
@@ -2153,11 +2181,11 @@ static VEX_PARTS: [MobPart; 6] = [
     part("right_arm", &VEX_ARM_R, [-1.75, 0.25, 0.0]).of(0),
     part("left_arm", &VEX_ARM_L, [1.75, 0.25, 0.0]).of(0),
     part("left_wing", &VEX_WING_L, [0.5, 1.0, 1.0])
-        .rot(0.0, QUARTER, -0.8)
+        .rot(0.0, VEX_WING_YAW, -0.8)
         .anim(PartAnim::VexWing { side: -1.0 })
         .of(0),
     part("right_wing", &VEX_WING_R, [-0.5, 1.0, 1.0])
-        .rot(0.0, -QUARTER, 0.8)
+        .rot(0.0, -VEX_WING_YAW, 0.8)
         .anim(PartAnim::VexWing { side: 1.0 })
         .of(0),
 ];
@@ -2444,8 +2472,8 @@ static BREEZE_PARTS: [MobPart; 24] = [
 
 const CREAKING_HEAD: [Cube; 1] = [c([0.0, 0.0], [-3.0, -10.0, -3.0], [6.0, 10.0, 6.0])];
 const CREAKING_BODY: [Cube; 1] = [c([0.0, 16.0], [-3.0, -16.0, -3.0], [6.0, 16.0, 6.0])];
-const CREAKING_ARM_R: [Cube; 1] = [c([0.0, 38.0], [-3.0, 0.0, 0.0], [6.0, 13.0, 0.0])];
-const CREAKING_ARM_L: [Cube; 1] = [c([22.0, 16.0], [-3.0, 0.0, 0.0], [6.0, 13.0, 0.0])];
+const CREAKING_ARM_R: [Cube; 1] = [c([0.0, 36.0], [-3.0, 0.0, 0.0], [6.0, 24.0, 0.0])];
+const CREAKING_ARM_L: [Cube; 1] = [c([22.0, 12.0], [-3.0, 0.0, 0.0], [6.0, 24.0, 0.0])];
 const CREAKING_LEG: [Cube; 1] = [c([40.0, 38.0], [-1.5, 0.0, -2.0], [3.0, 13.0, 4.0])];
 
 static CREAKING_PARTS: [MobPart; 6] = [
@@ -2522,6 +2550,45 @@ mod tests {
             }
             assert!(model.tex_size[0] > 0 && model.tex_size[1] > 0);
         }
+    }
+
+    #[test]
+    fn a_vex_flaps_its_wings_on_the_ground_with_a_period_of_eight_ticks() {
+        let model = mob_model("minecraft:vex").unwrap();
+        let at = |age: f32| {
+            let pose = MobPose {
+                age,
+                on_ground: true,
+                ..MobPose::default()
+            };
+            let mut quads = Vec::new();
+            model.quads_and_parts(&pose, &mut quads, &mut [Mat4::IDENTITY; MAX_PARTS]);
+            quads
+                .iter()
+                .filter(|q| q.part.ends_with("_wing"))
+                .map(|q| q.corners[0])
+                .collect::<Vec<_>>()
+        };
+        assert_ne!(at(0.0), at(2.0));
+        let (a, b) = (at(1.0), at(1.0 + std::f32::consts::TAU / VEX_WING_RATE));
+        assert!(a.iter().zip(&b).all(|(p, q)| p.distance(*q) < 1e-3));
+    }
+
+    #[test]
+    fn the_guardian_tail_wags_and_the_creaking_arms_are_long() {
+        let guardian = mob_model("minecraft:guardian").unwrap();
+        let tip = |age: f32| {
+            let pose = MobPose {
+                age,
+                ..MobPose::default()
+            };
+            let mut quads = Vec::new();
+            guardian.quads_and_parts(&pose, &mut quads, &mut [Mat4::IDENTITY; MAX_PARTS]);
+            quads.iter().find(|q| q.part == "fin").unwrap().corners[0].x
+        };
+        assert!((tip(0.0) - tip(0.8)).abs() > 0.01);
+        assert_eq!(CREAKING_ARM_L[0].size[1], 24.0);
+        assert_eq!(CREAKING_ARM_R[0].size[1], 24.0);
     }
 
     #[test]
