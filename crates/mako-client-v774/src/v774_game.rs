@@ -62,6 +62,7 @@ use crate::v774_icons::ItemIcons;
 use crate::v774_item_name;
 use crate::v774_join;
 use crate::v774_level_events::LevelEvents;
+use crate::v774_loading::LoadingScreen;
 use crate::v774_motion_sounds::{self, Chime};
 use crate::v774_music::{BOSS_MUSIC_FLAG, Music, Situation};
 use crate::v774_overlay;
@@ -197,6 +198,7 @@ pub struct Game {
     held_keys: Vec<KeyCode>,
     options: GameOptions,
     pause: Pause,
+    loading: LoadingScreen,
     hud_hidden: bool,
     fov_scale: f32,
     screenshot_pending: bool,
@@ -386,6 +388,7 @@ impl Game {
             held_keys: Vec::new(),
             options,
             pause,
+            loading: LoadingScreen::default(),
             hud_hidden: false,
             fov_scale: 1.0,
             screenshot_pending: false,
@@ -1401,6 +1404,7 @@ impl Game {
                 self.set_render_distance(login.view_distance);
                 self.local
                     .join(login.entity_id, login.spawn.game_mode, login.hardcore);
+                self.loading.begin(Instant::now());
                 self.flat_world = login.spawn.flat;
                 #[cfg(feature = "dev")]
                 if let Some(shots) = &mut self.shots {
@@ -1505,6 +1509,7 @@ impl Game {
                     respawn.copy_metadata,
                 );
                 self.flat_world = respawn.spawn.flat;
+                self.loading.begin(Instant::now());
             }
             PlayEvent::Chat {
                 text,
@@ -2126,6 +2131,26 @@ impl Game {
         }
     }
 
+    /// Closes the loading screen once the chunk column under the player is in.
+    fn update_loading(&mut self, now: Instant) {
+        if !self.loading.is_open() {
+            return;
+        }
+        let ready = self.local.is_positioned() && {
+            let at = self.local.position();
+            self.world
+                .column((at[0].floor() as i32) >> 4, (at[2].floor() as i32) >> 4)
+                .is_some()
+        };
+        if let Some(open) = self.loading.update(now, ready) {
+            log::info!(
+                "loading screen closed after {} ms ({})",
+                open.as_millis(),
+                if ready { "terrain loaded" } else { "timed out" }
+            );
+        }
+    }
+
     fn frame(&mut self, event_loop: &ActiveEventLoop) {
         let now = Instant::now();
         let dt = (now - self.last_frame).as_secs_f32().min(0.1);
@@ -2134,6 +2159,7 @@ impl Game {
         let mut lap = Lap::start(self.stats_live);
         self.drain_network(event_loop);
         self.poll_packs(event_loop);
+        self.update_loading(now);
         if self.freecam {
             let speed = if self.controls.fast() {
                 FLY_SPEED * FAST_FLY_FACTOR
@@ -2735,6 +2761,7 @@ impl Game {
             self.server_screens
                 .draw(ui, cursor, &self.assets.language, now);
             self.pause.draw(ui, cursor, &self.options);
+            self.loading.draw(ui, &self.assets.language);
             if let Some(screen) = &self.pack_screen {
                 screen.draw(ui, cursor);
             }
