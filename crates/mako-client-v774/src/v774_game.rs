@@ -2136,7 +2136,15 @@ impl Game {
                 || name == "barrier"
                 || name == "light"
                 || name.contains("glass")
-                || name.contains("water"))
+                || name.contains("water")
+                // Block entities the oracle's light passes through (the real client's light at
+                // a banner is 15 and at a shulker box 14).
+                || name.ends_with("banner")
+                || name.ends_with("shulker_box")
+                || name.ends_with("chest")
+                || name.ends_with("_head")
+                || name.ends_with("_skull")
+                || name.ends_with("_sign"))
         };
         let changed = self.world.relight_sky_box(lo, hi, 16, &opaque);
         for [x, y, z] in changed {

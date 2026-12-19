@@ -1610,6 +1610,62 @@ mod tests {
     }
 
     #[test]
+    fn a_shut_shulker_lid_is_the_lid_of_the_closed_box_and_an_open_one_rises_and_spins() {
+        let props: Vec<(Box<str>, Box<str>)> = vec![("facing".into(), "up".into())];
+        let closed = shape_of("shulker_box", &props).unwrap();
+        let lid = shulker_lid_of("shulker_box", &props).unwrap();
+        let mut quads = Vec::new();
+        shulker_lid_quads_into(&mut quads, &lid, 0.0);
+        let base = shulker_base().len();
+        assert_eq!(quads.len(), closed.quads.len() - base);
+        for (a, b) in quads.iter().zip(&closed.quads[base..]) {
+            for (p, q) in a.corners.iter().zip(&b.corners) {
+                assert!((0..3).all(|i| (p[i] - q[i]).abs() < 1e-4));
+            }
+        }
+        // Fully open: 8 sixteenths higher, and turned three quarters round, so the lid's corner
+        // that began at the north west is at the south west.
+        shulker_lid_quads_into(&mut quads, &lid, 1.0);
+        let top = quads
+            .iter()
+            .flat_map(|q| q.corners)
+            .map(|c| c[1])
+            .fold(0.0, f32::max);
+        assert!((top - 24.0).abs() < 1e-3);
+        // The body without its lid is the base alone.
+        let lidless = lidless_shape_of("shulker_box", &props).unwrap();
+        assert_eq!(lidless.quads.len(), base);
+        assert!(shulker_lid_of("stone", &props).is_none());
+    }
+
+    #[test]
+    fn a_banner_flag_waves_once_every_hundred_ticks_and_differs_by_position() {
+        let at = [3, 70, -5];
+        assert!((banner_wave(at, 0.0) - banner_wave(at, 100.0)).abs() < 1e-6);
+        assert!((banner_wave(at, 10.5) - banner_wave(at, 110.5)).abs() < 1e-6);
+        let waves: Vec<f32> = (0..100).map(|t| banner_wave(at, f64::from(t))).collect();
+        let (lo, hi) = waves
+            .iter()
+            .fold((1.0f32, -1.0f32), |(lo, hi), &w| (lo.min(w), hi.max(w)));
+        assert!((hi - -0.0025).abs() < 1e-3 && (lo - -0.0225).abs() < 1e-3);
+        assert!(banner_wave([0, 0, 0], 0.0) != banner_wave([1, 0, 0], 0.0));
+        // The flag leans about its top edge: the top stays, the bottom moves.
+        let props: Vec<(Box<str>, Box<str>)> = vec![("rotation".into(), "0".into())];
+        let still = banner_quads(false, &props);
+        let leaning = banner_quads_waving(false, &props, -0.0225);
+        let n = still.len();
+        let (a, b) = (&still[n - 6..], &leaning[n - 6..]);
+        let lowest = |q: &[ShapeQuad]| {
+            q.iter()
+                .flat_map(|q| q.corners)
+                .min_by(|x, y| x[1].total_cmp(&y[1]))
+                .unwrap()
+        };
+        assert!((lowest(a)[2] - lowest(b)[2]).abs() > 0.01);
+        assert_eq!(still[..n - 6], leaning[..n - 6]);
+    }
+
+    #[test]
     fn a_lidless_chest_keeps_the_body_and_the_lid_alone_has_the_rest() {
         let props = props(&[("facing", "north")]);
         let whole = shape_of("chest", &props).unwrap();

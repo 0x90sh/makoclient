@@ -164,6 +164,14 @@ ENTITY_BOXES["blockentities-a"] = {
     "double chest": (0, 170, 235, 100), "ender chest": (285, 170, 100, 100), "trapped chest": (385, 170, 90, 100),
     "shulker box": (530, 160, 150, 115), "bed": (680, 190, 174, 85), "back row": (100, 40, 640, 150)}
 
+# Frozen-time shulker and banner scenarios (1.21.11-be-rest): the blue box in the middle of three, open to
+# every tenth of its swing (s00 shut, s10 fully open), and the five banners edge on, waving (w00 to w30).
+# The baseline is bare wall.
+for _i in range(21):
+    ENTITY_BOXES[f"shulkers-s{_i:02d}"] = {"blue shulker box": (330, 100, 200, 260), "wall baseline": (300, 40, 400, 60)}
+for _i in range(31):
+    ENTITY_BOXES[f"banner_wave-w{_i:02d}"] = {"banners": (220, 220, 400, 120), "wall baseline": (300, 40, 400, 80)}
+
 # The sign scenario (34): standing, wall and hanging signs of every wood with text.
 ENTITY_BOXES["signs-a"] = {
     "standing signs": (30, 150, 824, 85), "standing text": (30, 152, 824, 45), "wall signs": (105, 100, 700, 40),

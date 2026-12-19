@@ -228,25 +228,8 @@ impl Lids {
             self.quads.clear();
             self.quads
                 .extend(self.shape.iter().map(|q| mob_quad(q, corner)));
-            let light_at = |x, y, z| {
-                let sky = world.sky_light(x, y, z).unwrap_or(15);
-                sky.max(world.block_light(x, y, z).unwrap_or(0))
-            };
-            let mut light = light_at(at[0], at[1], at[2]);
-            if light == 0 && matches!(active.lid, Lid::Shulker(_)) {
-                // A shulker box is a whole block, which holds no light itself: take the air
-                // around it, as its neighbours do.
-                for [dx, dy, dz] in [
-                    [0, 1, 0],
-                    [0, -1, 0],
-                    [1, 0, 0],
-                    [-1, 0, 0],
-                    [0, 0, 1],
-                    [0, 0, -1],
-                ] {
-                    light = light.max(light_at(at[0] + dx, at[1] + dy, at[2] + dz));
-                }
-            }
+            let sky = world.sky_light(at[0], at[1], at[2]).unwrap_or(15);
+            let light = sky.max(world.block_light(at[0], at[1], at[2]).unwrap_or(0));
             let brightness = f32::from(light) / 15.0;
             mesh.push(
                 &self.quads,
