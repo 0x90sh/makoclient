@@ -1581,7 +1581,7 @@ impl Shots {
                     .and_then(|rest| rest.split_whitespace().next())
                     .context("execute needs a dimension after in")?;
                 self.hold_loading = true;
-                out.push(PlayEvent::Respawn(play_cb::Respawn {
+                out.push(PlayEvent::Respawn(Box::new(play_cb::Respawn {
                     spawn: mako_protocol::v774::play::SpawnInfo {
                         dimension_type: 0,
                         dimension: dimension.to_string(),
@@ -1595,7 +1595,7 @@ impl Shots {
                         sea_level: 63,
                     },
                     copy_metadata: 0x03,
-                }));
+                })));
             }
             ("bossbar", _) => self.bossbar(line, &words, &mut out)?,
             ("scoreboard", _) => self.scoreboard(line, &words, entity_id, &mut out)?,

@@ -16,6 +16,7 @@ const TIMEOUT: Duration = Duration::from_secs(30);
 
 const TITLE_SIZE: f32 = 8.0;
 const WHITE: u32 = 0xffffff;
+const SHADOW: u32 = 0x3f3f3f;
 
 /// What the screen is drawn over. The real client picks it from the dimension the player comes
 /// from or goes to: the Nether shows the portal texture, the End shows the end portal's starfield,
@@ -96,14 +97,19 @@ impl LoadingScreen {
             .get("multiplayer.downloadingTerrain")
             .map_or("Loading terrain...", String::as_str);
         let width = ui.text_width(text, TITLE_SIZE, Weight::Regular);
-        ui.text(
-            (w / 2.0 - width / 2.0).floor(),
-            (h / 2.0 - 50.0).floor(),
-            text,
-            TITLE_SIZE,
-            Weight::Regular,
-            rgb(WHITE),
-        );
+        let x = (w / 2.0 - width / 2.0).floor();
+        let y = (h / 2.0 - 50.0).floor();
+        // The real screen's line has the usual one pixel drop shadow.
+        for (dx, colour) in [(1.0, SHADOW), (0.0, WHITE)] {
+            ui.text(
+                x + dx,
+                y + dx,
+                text,
+                TITLE_SIZE,
+                Weight::Regular,
+                rgb(colour),
+            );
+        }
     }
 }
 
