@@ -1,6 +1,7 @@
 {
  "name": "w_taiga",
  "loose": true,
+  "harness_gamma": 0.5,
  "start": {
   "x": 0.5,
   "y": 4.0,
