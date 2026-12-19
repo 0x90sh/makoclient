@@ -181,6 +181,8 @@ for _n in ("pause", "options", "chat", "language", "controls", "keybinds"):
         FOCUS[f"{_p}-{_n}"] = ["menu frame", "menu title", "menu list", "menu footer"]
 FOCUS["screen_pause-pause"] = ["menu frame", "pause title", "pause buttons"]
 FOCUS["screen_pause_czech-pause"] = ["menu frame", "pause title", "pause buttons"]
+for _m in ("base", "early", "late"):
+    FOCUS[f"chat_delay-{_m}"] = ["chat rows"]
 for _s in ("chat_scale", "chat_look", "chat_size", "chat_default"):
     for _m in ("closed", "open"):
         FOCUS[f"{_s}-{_m}"] = ["chat rows"]

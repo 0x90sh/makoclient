@@ -1294,7 +1294,9 @@ impl ChatOverlay {
                 0.0,
             );
             let alpha = fade * look.text_alpha;
-            let y = y + ((look.line_height - LINE) / 2.0).floor();
+            // Real frames (oracle `chat_default`, `chat_look`): the glyphs sit 1 GUI pixel below the row
+            // top at 9 px rows and 4 at 13.5 px rows, which is `5/9 * row height - 4` rounded up.
+            let y = y + (look.line_height * 5.0 / 9.0 - 4.0).ceil();
             let row_top = bottom - (row + 1) as f32 * look.line_height;
             let on_row = open
                 && self.prompt.is_none()

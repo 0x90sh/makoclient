@@ -22,8 +22,10 @@ const COLUMN_GAP: f32 = 8.0;
 const ROW_STEP: f32 = 24.0;
 /// The title's top, measured on the real 1.21.11 Game Menu (oracle `screen_pause`).
 const TITLE_Y: f32 = 40.0;
-/// Black laid over the blurred world; tuned against the real frame.
-const SHADE: f32 = 0.0;
+/// Black laid over the blurred world (alpha at the top, middle and bottom row of the window).
+const SHADE_TOP: f32 = 0.58;
+const SHADE_MIDDLE: f32 = 0.38;
+const SHADE_BOTTOM: f32 = 0.62;
 
 const WHITE: u32 = 0xffffff;
 const TEXT: u32 = 0xe0e0e0;
@@ -289,9 +291,20 @@ impl Pause {
             return;
         }
         let (w, h) = ui.size();
-        // The world behind is blurred by the renderer (`wants_blur`); the shade is what the real
-        // menu background leaves of it.
-        ui.rect(0.0, 0.0, w, h, rgba(0x000000, SHADE), 0.0);
+        // The world behind is blurred by the renderer (`wants_blur`). What the real menu leaves of
+        // it, measured by row on the real Game Menu frame: black at 58 % at the top, 38 % in the
+        // middle, 62 % at the bottom edge.
+        let middle = (h / 2.0).floor();
+        ui.gradient_rect(
+            (0.0, 0.0, w, middle),
+            (rgba(0, SHADE_TOP), rgba(0, SHADE_MIDDLE)),
+            0.0,
+        );
+        ui.gradient_rect(
+            (0.0, middle, w, h - middle),
+            (rgba(0, SHADE_MIDDLE), rgba(0, SHADE_BOTTOM)),
+            0.0,
+        );
         if self.page == Page::Options {
             self.options.draw(ui, cursor, options);
             return;
