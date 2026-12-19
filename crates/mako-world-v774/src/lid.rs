@@ -45,7 +45,7 @@ impl LidAnimation {
 
     /// The openness between the last two ticks (0 shut, 1 fully open), `partial` 0 to 1.
     pub fn openness(&self, partial: f32) -> f32 {
-        self.old + (self.open - self.old) * partial
+        self.old * (1.0 - partial) + self.open * partial
     }
 
     /// True when the lid is shut, at rest and nobody holds it open: nothing to animate.
