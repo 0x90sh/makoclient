@@ -2,8 +2,8 @@
  "name": "crawl_low_back",
  "start": {
   "x": 0.5,
-  "y": 4.0,
-  "z": 0.5,
+  "y": 4.375,
+  "z": 8.5,
   "yaw": 0.0,
   "pitch": 0.0
  },
@@ -53,8 +53,8 @@
  ],
  "steps": [
   {
-   "ticks": 80,
-   "keys": "W"
+   "ticks": 40,
+   "keys": "S"
   },
   {
    "ticks": 60,

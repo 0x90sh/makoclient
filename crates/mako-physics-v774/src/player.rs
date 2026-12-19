@@ -255,6 +255,9 @@ pub struct Player {
     /// and its value one tick earlier (for blending by the frame's partial tick).
     camera_eye: f32,
     camera_eye_old: f32,
+    /// The scale attribute the camera saw: it ticks before the packets of the same tick, so a
+    /// new scale reaches the eye height one tick later than the box (`scale_2_walk`).
+    camera_scale: f64,
 }
 
 const STANDING_EYE_HEIGHT: f32 = 1.62;
@@ -310,6 +313,7 @@ impl Player {
             move_dy: 0.0,
             camera_eye: STANDING_EYE_HEIGHT,
             camera_eye_old: STANDING_EYE_HEIGHT,
+            camera_scale: 1.0,
         }
     }
 
@@ -394,7 +398,12 @@ impl Player {
     /// One camera tick: the eye height moves half of the remaining gap toward the pose's.
     pub fn ease_camera_eye(&mut self) {
         self.camera_eye_old = self.camera_eye;
-        self.camera_eye += (self.eye_height() - self.camera_eye) * 0.5;
+        let target = self
+            .pose
+            .scaled_dimensions(self.camera_scale as f32)
+            .eye_height;
+        self.camera_eye += (target - self.camera_eye) * 0.5;
+        self.camera_scale = self.attributes.scale;
     }
 
     /// Sets the camera's eye height and its value a tick earlier (a replay starts from the
@@ -406,6 +415,7 @@ impl Player {
 
     /// Puts the camera straight on the pose's eye height (a new player or a teleport).
     pub fn snap_camera_eye(&mut self) {
+        self.camera_scale = self.attributes.scale;
         self.camera_eye = self.eye_height();
         self.camera_eye_old = self.camera_eye;
     }
@@ -1023,7 +1033,12 @@ impl Player {
                 0.0
             };
             let factor = self.movement_factor(world, |p| p.jump_factor);
-            self.velocity[1] = f64::from(self.attributes.jump_strength as f32 * factor + boost);
+            let power = self.attributes.jump_strength as f32 * factor + boost;
+            // No jump power, no jump: the player stays on the ground (`jump_strength_zero`).
+            if power <= 1.0e-5 {
+                return;
+            }
+            self.velocity[1] = f64::from(power);
             if self.sprinting {
                 let rad = self.yaw * DEG_TO_RAD;
                 self.velocity[0] -= f64::from(sin(rad)) * 0.2;
