@@ -1326,6 +1326,16 @@ impl Lighting {
             let c = c + (boosted - c) * self.gamma;
             *out = (c * 0.96 + 0.03).clamp(0.0, 1.0);
         }
+        if modern {
+            // Measured on pig bodies in the real client (`light_sky_night`, `light_block_night`):
+            // at night the real colour is about 5 % lower than the curve above, and 10 to 19 %
+            // lower for sky light 13 to 15; by day it matches.
+            let night = (1.0 - self.sun).clamp(0.0, 1.0);
+            let k = 1.0 - night * (0.05 + 0.035 * (f32::from(sky) - 11.0).max(0.0));
+            for c in &mut out {
+                *c *= k;
+            }
+        }
         out
     }
 }
@@ -1353,6 +1363,23 @@ mod lighting_tests {
         let torch = night.light(0, 14);
         assert!(torch[0] >= torch[2]);
         assert!(torch[0] > sky[0]);
+    }
+
+    #[test]
+    fn modern_night_is_a_little_dimmer_than_the_curve_and_day_is_untouched() {
+        let day = Lighting {
+            sky_rg: 1.0,
+            sky_b: 1.0,
+            ..Lighting::FULL
+        };
+        let night = Lighting { sun: 0.0, ..day };
+        // Block light only: 5 % lower at night, as measured on the real client.
+        let (d, n) = (day.light(0, 8), night.light(0, 8));
+        assert!((n[0] / d[0] - 0.95).abs() < 0.01, "{d:?} {n:?}");
+        // High sky light drops further at night.
+        let (hd, hn) = (day.light(15, 0), night.light(15, 0));
+        assert!(hn[0] / hd[0] < 0.2, "{hd:?} {hn:?}");
+        assert_eq!(day.light(15, 0), Lighting { sun: 1.0, ..day }.light(15, 0));
     }
 
     #[test]

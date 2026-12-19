@@ -1,0 +1,57 @@
+{
+ "name": "packet_more_e",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    30
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "record_particles": true,
+ "events": [
+  {
+   "tick": 3,
+   "commands": [
+    "particle minecraft:dripping_water -4.5 7.0 2.0 0 0 0 0 100 force",
+    "particle minecraft:falling_water -2.5 7.0 2.0 0 0 0 0 100 force",
+    "particle minecraft:dripping_lava -0.5 7.0 2.0 0 0 0 0 100 force",
+    "particle minecraft:falling_lava 1.5 7.0 2.0 0 0 0 0 100 force",
+    "particle minecraft:landing_lava 3.5 7.0 2.0 0 0 0 0 100 force",
+    "particle minecraft:dripping_honey 5.5 7.0 2.0 0 0 0 0 100 force",
+    "particle minecraft:falling_honey -4.5 7.0 5.0 0 0 0 0 100 force",
+    "particle minecraft:landing_honey -2.5 7.0 5.0 0 0 0 0 100 force",
+    "particle minecraft:falling_nectar -0.5 7.0 5.0 0 0 0 0 100 force",
+    "particle minecraft:dripping_obsidian_tear 1.5 7.0 5.0 0 0 0 0 100 force",
+    "particle minecraft:falling_obsidian_tear 3.5 7.0 5.0 0 0 0 0 100 force",
+    "particle minecraft:landing_obsidian_tear 5.5 7.0 5.0 0 0 0 0 100 force",
+    "particle minecraft:dripping_dripstone_water -4.5 7.0 8.0 0 0 0 0 100 force",
+    "particle minecraft:falling_dripstone_water -2.5 7.0 8.0 0 0 0 0 100 force",
+    "particle minecraft:dripping_dripstone_lava -0.5 7.0 8.0 0 0 0 0 100 force",
+    "particle minecraft:falling_dripstone_lava 1.5 7.0 8.0 0 0 0 0 100 force",
+    "particle minecraft:falling_dust{block_state:\"minecraft:sand\"} 3.5 7.0 8.0 0 0 0 0 100 force",
+    "particle minecraft:entity_effect{color:[1.0,0.5,0.0,1.0]} 5.5 7.0 8.0 0 0 0 0 100 force"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 60,
+   "keys": ""
+  }
+ ]
+}

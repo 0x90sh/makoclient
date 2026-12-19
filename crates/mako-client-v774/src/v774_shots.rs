@@ -89,12 +89,90 @@ pub fn palette_colours() -> Vec<u8> {
         .collect()
 }
 
-fn palette_map(id: i32, scale: i8) -> play_cb::MapItemData {
+/// A map the oracle created: where it is centred, whether it tracks the player, and its markers.
+struct HarnessMap {
+    id: i32,
+    scale: i8,
+    centre: [f64; 2],
+    tracking: bool,
+    /// (type id, world x, world z, turn in degrees)
+    markers: Vec<(i32, f64, f64, f64)>,
+}
+
+/// The id of a map marker type by the oracle's name for it (`MapDecorationTypes` constants,
+/// lower case), as in the Map Data packet.
+fn marker_type(name: &str) -> Option<i32> {
+    const COLOURS: [&str; 16] = [
+        "white",
+        "orange",
+        "magenta",
+        "light_blue",
+        "yellow",
+        "lime",
+        "pink",
+        "gray",
+        "light_gray",
+        "cyan",
+        "purple",
+        "blue",
+        "brown",
+        "green",
+        "red",
+        "black",
+    ];
+    if let Some(colour) = name.strip_prefix("banner_") {
+        return COLOURS
+            .iter()
+            .position(|c| *c == colour)
+            .map(|i| 10 + i as i32);
+    }
+    Some(match name {
+        "player" => 0,
+        "frame" => 1,
+        "red_marker" => 2,
+        "blue_marker" => 3,
+        "target_x" => 4,
+        "target_point" => 5,
+        "player_off_map" => 6,
+        "player_off_limits" => 7,
+        "woodland_mansion" => 8,
+        "ocean_monument" => 9,
+        "red_x" => 26,
+        _ => return None,
+    })
+}
+
+/// A marker's packet form: the half-pixel offset from the map centre and the sixteenth turn
+/// (the server's own rounding).
+fn map_icon(kind: i32, x: f64, z: f64, rotation: f64, map: &HarnessMap) -> play_cb::MapIcon {
+    let unit = f64::from(1u32 << map.scale.clamp(0, 4));
+    let half = |d: f64| ((d - 0.0) / unit * 2.0 + 0.5) as i8;
+    let turn = (rotation + if rotation < 0.0 { -8.0 } else { 8.0 }) * 16.0 / 360.0;
+    play_cb::MapIcon {
+        kind,
+        x: half(x - map.centre[0]),
+        z: half(z - map.centre[1]),
+        direction: (turn as i8 & 15) as u8,
+        name: None,
+    }
+}
+
+fn palette_map(map: &HarnessMap, player: [f64; 3], yaw: f64) -> play_cb::MapItemData {
+    let mut icons: Vec<play_cb::MapIcon> = map
+        .markers
+        .iter()
+        .map(|&(kind, x, z, rotation)| map_icon(kind, x, z, rotation, map))
+        .collect();
+    if map.tracking {
+        // The carrier's own marker comes last, so it is drawn on top.
+        icons.push(map_icon(0, player[0], player[2], yaw, map));
+    }
+    let (id, scale) = (map.id, map.scale);
     play_cb::MapItemData {
         map_id: id,
         scale,
         locked: true,
-        icons: Some(Vec::new()),
+        icons: Some(icons),
         patch: Some(play_cb::MapPatch {
             columns: 128,
             rows: 128,
@@ -133,6 +211,8 @@ pub struct Frame {
     /// Left clicks on the inventory or crafting screen at positions relative to its panel's
     /// top left corner (the oracle's `ui.x` and `ui.y` there), for scenarios with `harness_recipes`.
     pub panel_clicks: Vec<(f32, f32)>,
+    /// Clicks on an open container window, in GUI pixels of the whole screen.
+    pub container_clicks: Vec<(f32, f32)>,
     /// Keys and typed text for the open server screen (the oracle's `ui.key` and `ui.text`).
     pub keys: Vec<(winit::keyboard::KeyCode, Option<String>)>,
     /// Where the mouse is (GUI pixels) for the frame: the oracle's mouse sits where the screen
@@ -143,6 +223,12 @@ pub struct Frame {
     pub menu: Option<String>,
     /// The real client's jump bar fill while riding (the harness presses no keys).
     pub jump_scale: Option<f32>,
+    /// The real client's game time at this frame, moved to our world's height (banners wave by
+    /// block position), so the cloth is where the real one was.
+    pub game_time: Option<f64>,
+    /// Every swinging lid drawn at this openness (`mako_lid` in the shot's state file, which
+    /// the real client does not write: a comparison puts it there).
+    pub lid_openness: Option<f32>,
     /// The attack key is held (the oracle's `L` in a step's `keys`).
     pub attack: bool,
     /// The use key is held (`U`).
@@ -270,7 +356,7 @@ pub struct Shots {
     offhand: Option<String>,
     inventory: Vec<(usize, String, i32)>,
     /// `maps`: the maps the oracle created (id, scale), each with the palette picture.
-    maps: Vec<(i32, i8)>,
+    maps: Vec<HarnessMap>,
     /// Hotbar slots that hold a filled map, with the map id (`map_id` of a hotbar entry).
     hotbar_maps: Vec<(usize, i32)>,
     creative: bool,
@@ -281,6 +367,8 @@ pub struct Shots {
     /// `harness_recipes`: the oracle's `recipe give` unlocks the jar's recipes and its clicks are
     /// relative to the crafting screen's panel.
     recipes: bool,
+    /// A container window was opened by the scenario; its clicks count from the window's corner.
+    window_opened: bool,
     /// The jar's crafting recipes, read the first time `recipe give` runs.
     recipe_book: Option<mako_integrated_server::v774::RecipeBook>,
     /// `options.txt` lines for the scenario's `options` and `language` (the oracle sets them
@@ -317,11 +405,15 @@ pub struct Shots {
     team_text: HashMap<String, (Nbt, Nbt)>,
     /// Entities our `summon` commands made: id, UUID, type and `Tags`, for `@e[...]` selectors.
     summoned: Vec<(i32, u128, String, Vec<String>)>,
+    /// Where each summoned entity stood when it was made, for `ride`.
+    summoned_at: HashMap<i32, [f64; 3]>,
     /// The scenario's `mount`: the mob the player rides (type, feet, saddled) and, once it is
     /// spawned, its entity id.
     mount: Option<(String, [f64; 3], bool)>,
     mount_id: Option<i32>,
     jump_scale: Option<f32>,
+    game_time: Option<f64>,
+    lid_openness: Option<f32>,
     player_name: String,
     /// Players the scenario's `server_fake_player` events added.
     fakes: Vec<Fake>,
@@ -564,6 +656,8 @@ impl Shots {
                     "enchanting" => 13,
                     "hopper" => 16,
                     "smithing" => 21,
+                    "loom" => 18,
+                    "cartography" => 23,
                     "crafting" => 12,
                     "lectern" => 17,
                     _ => window.get("rows").and_then(Value::as_i64).unwrap_or(3) as i32 - 1,
@@ -575,9 +669,11 @@ impl Shots {
                     .flatten()
                     .filter_map(|s| {
                         // A damaged tool is written `item#damage`, split again in `open_window`.
-                        let item = match s["damage"].as_i64() {
-                            Some(damage) => format!("{}#{damage}", s["item"].as_str()?),
-                            None => s["item"].as_str()?.to_string(),
+                        let item = match (s["damage"].as_i64(), s["map_id"].as_i64()) {
+                            (Some(damage), _) => format!("{}#{damage}", s["item"].as_str()?),
+                            // A filled map is written `item@id`, split again in `open_window`.
+                            (None, Some(map)) => format!("{}@{map}", s["item"].as_str()?),
+                            _ => s["item"].as_str()?.to_string(),
                         };
                         Some((
                             s["slot"].as_u64()? as usize,
@@ -785,10 +881,28 @@ impl Shots {
                 .into_iter()
                 .flatten()
                 .filter_map(|m| {
-                    Some((
-                        i32::try_from(m["id"].as_i64()?).ok()?,
-                        m["scale"].as_i64().unwrap_or(0) as i8,
-                    ))
+                    Some(HarnessMap {
+                        id: i32::try_from(m["id"].as_i64()?).ok()?,
+                        scale: m["scale"].as_i64().unwrap_or(0) as i8,
+                        centre: [
+                            m["x"].as_f64().unwrap_or(0.0),
+                            m["z"].as_f64().unwrap_or(0.0),
+                        ],
+                        tracking: m["tracking"].as_bool().unwrap_or(false),
+                        markers: m["decorations"]
+                            .as_array()
+                            .into_iter()
+                            .flatten()
+                            .filter_map(|d| {
+                                Some((
+                                    marker_type(d["type"].as_str()?)?,
+                                    d["x"].as_f64()?,
+                                    d["z"].as_f64()?,
+                                    d["rotation"].as_f64().unwrap_or(0.0),
+                                ))
+                            })
+                            .collect(),
+                    })
                 })
                 .collect(),
             hotbar_maps: json["hotbar"]
@@ -805,6 +919,7 @@ impl Shots {
             creative: json["creative"].as_bool().unwrap_or(false),
             hardcore: json["harness_hardcore"].as_bool().unwrap_or(false),
             recipes: json["harness_recipes"].as_bool().unwrap_or(false),
+            window_opened: false,
             recipe_book: None,
             cursor: json["harness_cursor"]
                 .as_array()
@@ -815,6 +930,17 @@ impl Shots {
                     if let Some(number) = value.as_f64() {
                         text.push_str(&format!("{key}:{number}\n"));
                     }
+                }
+                if let Some(angle) = json["harness_vex_wing"].as_f64() {
+                    mako_render::v774::mob_models::VEX_WING_PIN.store(
+                        (angle as f32).to_bits(),
+                        std::sync::atomic::Ordering::Relaxed,
+                    );
+                }
+                // Only for layer pairing shots: pin one warden spots layer.
+                if let Some(force) = json["harness_spot_force"].as_u64() {
+                    crate::v774_game::entities::SPOT_FORCE
+                        .store(force as u8, std::sync::atomic::Ordering::Relaxed);
                 }
                 // The real client's default brightness is 0.5; ours starts at 0 (Moody) like 1.8.9.
                 if let Some(gamma) = json["harness_gamma"].as_f64() {
@@ -858,6 +984,7 @@ impl Shots {
             team_visibility: HashMap::new(),
             team_text: HashMap::new(),
             summoned: Vec::new(),
+            summoned_at: HashMap::new(),
             weather: WeatherRamp::default(),
             time_pin: None,
             mount: json["mount"]["name"].as_str().map(|name| {
@@ -870,6 +997,8 @@ impl Shots {
             }),
             mount_id: None,
             jump_scale: None,
+            game_time: None,
+            lid_openness: None,
             player_name: String::new(),
             fakes: Vec::new(),
             team_of: HashMap::new(),
@@ -1009,7 +1138,12 @@ impl Shots {
             let centered = self.events[self.next_event - 1].centered;
             let middle = WINDOW.0 as f32 / f32::from(GUI_SCALE) / 2.0;
             if let Some(click) = self.events[self.next_event - 1].click {
-                if centered {
+                if self.window_opened {
+                    // A 176x166 window, centred in the 427x240 GUI with integer halves.
+                    frame
+                        .container_clicks
+                        .push((125.0 + click.0, 37.0 + click.1));
+                } else if centered {
                     frame.clicks.push((middle + click.0, click.1));
                 } else if self.recipes {
                     // The oracle's x and y are relative to the panel's corner; only the creative
@@ -1038,7 +1172,10 @@ impl Shots {
             }
             match screen {
                 Some(Screen::Inventory) => frame.open_inventory = true,
-                Some(screen) => self.open_window(screen, items, &mut frame.events),
+                Some(screen) => {
+                    self.window_opened = true;
+                    self.open_window(screen, items, &mut frame.events);
+                }
                 None => {}
             }
             for command in commands {
@@ -1058,6 +1195,8 @@ impl Shots {
             self.begin_step(entity_id, &mut frame.events);
         }
         frame.jump_scale = self.jump_scale;
+        frame.game_time = self.game_time;
+        frame.lid_openness = self.lid_openness;
         let Some(step) = self.steps.get(self.step) else {
             frame.done = true;
             return frame;
@@ -1441,8 +1580,13 @@ impl Shots {
             }
         }
         // The maps the oracle created before the scenario: the palette picture, locked.
-        for (id, scale) in &self.maps {
-            out.push(PlayEvent::MapItemData(Box::new(palette_map(*id, *scale))));
+        for map in &self.maps {
+            let player = self.start.position;
+            out.push(PlayEvent::MapItemData(Box::new(palette_map(
+                map,
+                player,
+                f64::from(self.start.yaw),
+            ))));
         }
         for (slot, item, count) in &self.hotbar {
             if let Some(mut stack) = Self::item_slot(items, item, *count) {
@@ -1602,6 +1746,11 @@ impl Shots {
             .as_ref()
             .and_then(|(name, ..)| mako_physics_v774::MountKind::of(name))
             .is_some_and(mako_physics_v774::MountKind::jumps);
+        // Banners wave by block height, and ours sit 64 lower than the oracle's.
+        self.game_time = state["game_time"]
+            .as_f64()
+            .map(|time| time - 9.0 * f64::from(Y_SHIFT));
+        self.lid_openness = state["mako_lid"].as_f64().map(|v| v as f32);
         self.jump_scale = state["jump_scale"]
             .as_f64()
             .filter(|_| jumps)
@@ -1880,20 +2029,28 @@ impl Shots {
             11 | 16 => 5,
             12 => 10,
             13 => 2,
-            21 => 4,
+            21 | 18 => 4,
+            23 => 3,
             _ => 1,
         };
         let mut content = vec![Slot::empty(); count];
         for (slot, item, n) in &slots {
+            let (item, map) = match item.split_once('@') {
+                Some((name, map)) => (name, map.parse::<i32>().ok()),
+                None => (item.as_str(), None),
+            };
             let (name, damage) = match item.split_once('#') {
                 Some((name, damage)) => (name, damage.parse::<i32>().ok()),
-                None => (item.as_str(), None),
+                None => (item, None),
             };
             if let (Some(cell), Some(mut stack)) =
                 (content.get_mut(*slot), Self::item_slot(items, name, *n))
             {
                 if let Some(damage) = damage {
                     stack.added.push(DataComponent::Damage(damage));
+                }
+                if let Some(map) = map {
+                    stack.added.push(DataComponent::MapId(map));
                 }
                 *cell = stack;
             }
@@ -2246,11 +2403,28 @@ impl Shots {
                                 kind,
                                 position,
                                 velocity: mako_protocol::v774::entities::LpVec3([0.0; 3]),
-                                pitch: angle(pitch),
-                                yaw: angle(yaw),
-                                head_yaw: angle(yaw),
+                                pitch: 0,
+                                yaw: 0,
+                                head_yaw: 0,
                                 data: 0,
                             })));
+                            // The real server adds a player facing 0 and turns it with the teleport, so the
+                            // body trails the head the way it does for a player that was already there.
+                            if yaw != 0.0 || pitch != 0.0 {
+                                out.push(PlayEvent::TeleportEntity(entity_cb::TeleportEntity {
+                                    entity_id,
+                                    position,
+                                    motion: [0.0; 3],
+                                    yaw,
+                                    pitch,
+                                    relative: 0,
+                                    on_ground: true,
+                                }));
+                                out.push(PlayEvent::RotateHead(entity_cb::RotateHead {
+                                    entity_id,
+                                    head_yaw: angle(yaw),
+                                }));
+                            }
                             if fake.parts != 0 {
                                 out.push(PlayEvent::SetEntityData(meta_cb::SetEntityData {
                                     entity_id,
@@ -2265,6 +2439,37 @@ impl Shots {
                 }
                 self.next_entity_id = next;
             }
+            // `ride <player> mount @e[tag=x,limit=1]`: the fake player sits on the summoned entity. The
+            // client puts a rider in the seat itself; the server only lists it as a passenger.
+            ("ride", target)
+                if word(2) == "mount" && self.fakes.iter().any(|f| fake_selected(f, target)) =>
+            {
+                let tag = word(3)
+                    .split("tag=")
+                    .nth(1)
+                    .and_then(|t| t.split([',', ']']).next())
+                    .unwrap_or("");
+                let vehicle = self
+                    .summoned
+                    .iter()
+                    .find(|(.., tags)| tags.iter().any(|t| t == tag))
+                    .map(|(id, ..)| *id)
+                    .context("ride: no summoned entity with that tag")?;
+                let at = self.summoned_at.get(&vehicle).copied().unwrap_or_default();
+                let at_y = at[1] - f64::from(Y_SHIFT);
+                let spawn = format!("tp {target} {} {at_y} {} 180 0", at[0], at[2]);
+                out.extend(self.command(&spawn, entity_id, (items, blocks))?);
+                let rider = self
+                    .fakes
+                    .iter()
+                    .find(|f| fake_selected(f, target))
+                    .and_then(|f| f.entity)
+                    .context("ride: the player has no entity")?;
+                out.push(PlayEvent::Passengers(entity_cb::SetPassengers {
+                    entity_id: vehicle,
+                    passengers: vec![rider],
+                }));
+            }
             ("gamemode", _) => {
                 let mode = match word(1) {
                     "survival" => 0,
@@ -2276,7 +2481,7 @@ impl Shots {
                 out.push(PlayEvent::PlayerInfoUpdate(entity_cb::PlayerInfoUpdate {
                     actions: entity_cb::ACTION_UPDATE_GAME_MODE,
                     entries: vec![entity_cb::PlayerInfoEntry {
-                        uuid: 0,
+                        uuid: offline_uuid(&self.player_name),
                         game_mode: Some(mode),
                         ..Default::default()
                     }],
@@ -2337,12 +2542,13 @@ impl Shots {
                         block_state: id as i32,
                     }));
                 }
-                // A skull without a profile still gets a (nearly empty) block entity from the
-                // real server, and player heads are drawn from it.
+                // A skull without a profile and a banner without patterns still get a (nearly
+                // empty) block entity from the real server, and they are drawn from it.
                 let empty_skull = data.is_none()
                     && (state.ends_with("_head")
                         || state.contains("_head[")
-                        || state.contains("_skull"));
+                        || state.contains("_skull")
+                        || state.contains("_banner"));
                 if let Some(data) = data {
                     out.push(PlayEvent::BlockEntity(Box::new(play_cb::BlockEntityData {
                         location,
@@ -2494,6 +2700,7 @@ impl Shots {
                 };
                 self.summoned
                     .push((entity_id, uuid, raw_type.to_string(), tags));
+                self.summoned_at.insert(entity_id, position);
                 out.push(PlayEvent::SpawnEntity(Box::new(entity_cb::SpawnEntity {
                     entity_id,
                     // An odd default-skin hash gives the slim Alex skin, which the real mannequin wears.
@@ -2961,7 +3168,7 @@ impl Shots {
             for name in names {
                 let skin = json["skin"].as_str().map(str::to_string);
                 let slim = flag("slim") == Some(true);
-                let fake = Fake {
+                let mut fake = Fake {
                     uuid: offline_uuid(&name),
                     name,
                     entity: None,
@@ -2973,7 +3180,11 @@ impl Shots {
                     skin,
                     slim,
                     hat: flag("hat") == Some(true),
-                    parts: if flag("hat") == Some(true) { 0x7f } else { 0 },
+                    parts: match json["parts"].as_i64() {
+                        Some(bits) => bits as i8,
+                        None if flag("hat") == Some(true) => 0x7f,
+                        None => 0,
+                    },
                     listed: flag("listed") != Some(false),
                     latency: json["latency"].as_i64().unwrap_or(0) as i32,
                     list_order: json["list_order"].as_i64().unwrap_or(0) as i32,
@@ -3019,6 +3230,35 @@ impl Shots {
                     }],
                 }));
                 out.push(presence_line(&fake.name, true));
+                // The real server adds the player where the world spawns it, facing 0, and a later
+                // `tp` turns it: its body then trails the head instead of starting turned.
+                if let Some(kind) = self.names.entity_types.get("minecraft:player").copied() {
+                    let entity_id = self.next_entity_id;
+                    self.next_entity_id += 1;
+                    fake.entity = Some(entity_id);
+                    out.push(PlayEvent::SpawnEntity(Box::new(entity_cb::SpawnEntity {
+                        entity_id,
+                        uuid: fake.uuid,
+                        kind,
+                        // The oracle's server spawns its players at the world origin.
+                        position: [0.0, f64::from(Y_SHIFT), 0.0],
+                        velocity: mako_protocol::v774::entities::LpVec3([0.0; 3]),
+                        pitch: 0,
+                        // Facing 1.4 degrees, as the oracle's players spawn.
+                        yaw: 1,
+                        head_yaw: 1,
+                        data: 0,
+                    })));
+                    if fake.parts != 0 {
+                        out.push(PlayEvent::SetEntityData(meta_cb::SetEntityData {
+                            entity_id,
+                            entries: vec![EntityDataEntry {
+                                index: PLAYER_SKIN_PARTS,
+                                value: EntityDataValue::Byte(fake.parts),
+                            }],
+                        }));
+                    }
+                }
                 self.fakes.push(fake);
             }
         }
@@ -3548,7 +3788,8 @@ impl Shots {
                 | entity_cb::ACTION_UPDATE_LISTED
                 | entity_cb::ACTION_UPDATE_LATENCY,
             entries: vec![entity_cb::PlayerInfoEntry {
-                uuid: 0,
+                // The oracle's player is an offline one: its id, and so its default skin, come from the name.
+                uuid: offline_uuid(&self.player_name),
                 name: Some(self.player_name.clone()),
                 game_mode: Some(0),
                 listed: Some(true),

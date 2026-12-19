@@ -1,0 +1,57 @@
+{
+ "name": "packet_more_c",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    30
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "record_particles": true,
+ "events": [
+  {
+   "tick": 3,
+   "commands": [
+    "particle minecraft:portal -4.5 7.0 2.0 0 0 0 0 100 force",
+    "particle minecraft:reverse_portal -2.5 7.0 2.0 0 0 0 0 100 force",
+    "particle minecraft:enchant -0.5 7.0 2.0 0 0 0 0 100 force",
+    "particle minecraft:lava 1.5 7.0 2.0 0 0 0 0 100 force",
+    "particle minecraft:wax_off 3.5 7.0 2.0 0 0 0 0 100 force",
+    "particle minecraft:glow_squid_ink 5.5 7.0 2.0 0 0 0 0 100 force",
+    "particle minecraft:dolphin -4.5 7.0 5.0 0 0 0 0 100 force",
+    "particle minecraft:underwater -2.5 7.0 5.0 0 0 0 0 100 force",
+    "particle minecraft:mycelium -0.5 7.0 5.0 0 0 0 0 100 force",
+    "particle minecraft:crimson_spore 1.5 7.0 5.0 0 0 0 0 100 force",
+    "particle minecraft:warped_spore 3.5 7.0 5.0 0 0 0 0 100 force",
+    "particle minecraft:spore_blossom_air 5.5 7.0 5.0 0 0 0 0 100 force",
+    "particle minecraft:falling_spore_blossom -4.5 7.0 8.0 0 0 0 0 100 force",
+    "particle minecraft:sneeze -2.5 7.0 8.0 0 0 0 0 100 force",
+    "particle minecraft:white_smoke -0.5 7.0 8.0 0 0 0 0 100 force",
+    "particle minecraft:copper_fire_flame 1.5 7.0 8.0 0 0 0 0 100 force",
+    "particle minecraft:campfire_signal_smoke 3.5 7.0 8.0 0 0 0 0 100 force",
+    "particle minecraft:bubble_column_up 5.5 7.0 8.0 0 0 0 0 100 force"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 60,
+   "keys": ""
+  }
+ ]
+}

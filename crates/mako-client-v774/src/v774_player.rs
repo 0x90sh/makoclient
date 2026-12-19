@@ -86,6 +86,7 @@ const DEFAULT_MAX_HEALTH: f32 = 20.0;
 const EFFECT_FLAG_AMBIENT: u8 = 0x01;
 const GAME_EVENT_CHANGE_GAME_MODE: u8 = 3;
 const EFFECT_FLAG_ICON: u8 = 0x04;
+const EFFECT_FLAG_PARTICLES: u8 = 0x02;
 const EFFECT_INFINITE: i32 = -1;
 
 /// A mob effect on the local player as the Update Mob Effect packet describes it.
@@ -96,6 +97,8 @@ pub struct ActiveEffect {
     pub duration: i32,
     pub ambient: bool,
     pub show_icon: bool,
+    /// Flag 2: the effect swirls around the player.
+    pub show_particles: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -1448,6 +1451,11 @@ impl LocalPlayer {
         self.max_health
     }
 
+    /// Active mob effects by registry id, in id order.
+    pub fn status_effect_ids(&self) -> impl Iterator<Item = (i32, ActiveEffect)> + '_ {
+        self.status.iter().map(|(id, effect)| (*id, *effect))
+    }
+
     /// Active mob effects by registry name, in id order.
     pub fn status_effects(&self) -> impl Iterator<Item = (&str, ActiveEffect)> + '_ {
         self.status
@@ -1637,6 +1645,7 @@ impl LocalPlayer {
                 duration: packet.duration,
                 ambient: packet.flags & EFFECT_FLAG_AMBIENT != 0,
                 show_icon: packet.flags & EFFECT_FLAG_ICON != 0,
+                show_particles: packet.flags & EFFECT_FLAG_PARTICLES != 0,
             },
         );
         if let Some(slot) = self.effect_slot(packet.effect_id) {
@@ -2311,6 +2320,15 @@ impl LocalPlayer {
                     self.held_use.action.starts(context) && !self.cooling_down(&self.held, world),
                 )
             };
+            let held_slot = if offhand { &self.offhand } else { &self.held };
+            let held_slot_item = if stack_empty {
+                None
+            } else {
+                world
+                    .dig_world()
+                    .and_then(|view| view.world.registries.item_name(held_slot.item_id))
+                    .and_then(mako_physics_v774::entity_use_item)
+            };
             let kind = target_state
                 .as_ref()
                 .map(|(name, state)| {
@@ -2318,6 +2336,7 @@ impl LocalPlayer {
                         name,
                         EntityUseState {
                             held_item: !stack_empty,
+                            item: held_slot_item,
                             ..*state
                         },
                     )
@@ -3992,6 +4011,8 @@ mod tests {
         assert_eq!(effects[1].0, "minecraft:poison");
         assert_eq!(effects[1].1.duration, 600);
         assert!(effects[1].1.ambient && effects[1].1.show_icon);
+        // Flag 2 is the swirl: only the first effect (flags 2) has it.
+        assert!(effects[0].1.show_particles && !effects[1].1.show_particles);
         assert!(local.has_effect("minecraft:poison"));
         assert!(local.apply_event(&PlayEvent::MobEffect(effect_packet(3, 40, 0x04)), &mut out));
         assert_eq!(local.status_effects().nth(1).unwrap().1.duration, 40);

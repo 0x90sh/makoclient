@@ -1,0 +1,271 @@
+{
+ "name": "adv_tree",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 90.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "advancement revoke @a everything"
+   ]
+  },
+  {
+   "tick": 2,
+   "commands": [
+    "advancement grant @a only mako:one/root",
+    "advancement grant @a only mako:one/a",
+    "advancement grant @a only mako:two/root",
+    "advancement grant @a only mako:three/root"
+   ]
+  },
+  {
+   "tick": 14,
+   "ui": {
+    "open": "advancements"
+   }
+  },
+  {
+   "tick": 3,
+   "harness_advancement": {
+    "id": "mako:one/root",
+    "title": "Alpha",
+    "description": "First tab",
+    "item": "minecraft:stone",
+    "x": 0,
+    "y": 0,
+    "toast": false,
+    "done": true,
+    "background": "stone"
+   }
+  },
+  {
+   "tick": 3,
+   "harness_advancement": {
+    "id": "mako:one/a",
+    "title": "Iron Thing",
+    "description": "Do the first thing",
+    "item": "minecraft:iron_ingot",
+    "x": 1,
+    "y": 0,
+    "toast": false,
+    "done": true,
+    "parent": "mako:one/root"
+   }
+  },
+  {
+   "tick": 3,
+   "harness_advancement": {
+    "id": "mako:one/b",
+    "title": "Shiny",
+    "description": "Find a shiny",
+    "item": "minecraft:diamond",
+    "x": 2,
+    "y": 0,
+    "toast": false,
+    "done": false,
+    "parent": "mako:one/a",
+    "frame": "goal"
+   }
+  },
+  {
+   "tick": 3,
+   "harness_advancement": {
+    "id": "mako:one/c",
+    "title": "Feast",
+    "description": "Eat well",
+    "item": "minecraft:golden_apple",
+    "x": 3,
+    "y": 0,
+    "toast": false,
+    "done": false,
+    "parent": "mako:one/b",
+    "frame": "challenge"
+   }
+  },
+  {
+   "tick": 3,
+   "harness_advancement": {
+    "id": "mako:three/root",
+    "title": "Gamma",
+    "description": "Third tab",
+    "item": "minecraft:end_stone",
+    "x": 0,
+    "y": 0,
+    "toast": false,
+    "done": true,
+    "background": "end"
+   }
+  },
+  {
+   "tick": 3,
+   "harness_advancement": {
+    "id": "mako:three/a",
+    "title": "Pearl",
+    "description": "Throw it",
+    "item": "minecraft:ender_pearl",
+    "x": 1,
+    "y": 0,
+    "toast": false,
+    "done": false,
+    "parent": "mako:three/root"
+   }
+  },
+  {
+   "tick": 3,
+   "harness_advancement": {
+    "id": "mako:two/root",
+    "title": "Beta",
+    "description": "Second tab",
+    "item": "minecraft:netherrack",
+    "x": 0,
+    "y": 0,
+    "toast": false,
+    "done": true,
+    "background": "nether"
+   }
+  },
+  {
+   "tick": 3,
+   "harness_advancement": {
+    "id": "mako:two/a",
+    "title": "Rods",
+    "description": "Collect a rod",
+    "item": "minecraft:blaze_rod",
+    "x": 1,
+    "y": 0,
+    "toast": false,
+    "done": false,
+    "parent": "mako:two/root"
+   }
+  },
+  {
+   "tick": 15,
+   "ui": {
+    "mouse": "move",
+    "centered": true,
+    "x": -150.0,
+    "y": 200.0
+   }
+  },
+  {
+   "tick": 15,
+   "ui": {
+    "mouse": "move",
+    "centered": true,
+    "x": -150.0,
+    "y": 200.0
+   }
+  },
+  {
+   "tick": 120,
+   "ui": {
+    "mouse": "move",
+    "centered": true,
+    "x": -13.5,
+    "y": 122.5
+   }
+  },
+  {
+   "tick": 260,
+   "ui": {
+    "mouse": "move",
+    "centered": true,
+    "x": -49.0,
+    "y": 38.0
+   }
+  },
+  {
+   "tick": 400,
+   "ui": {
+    "mouse": "press",
+    "centered": true,
+    "x": -81.0,
+    "y": 38.0
+   }
+  },
+  {
+   "tick": 401,
+   "ui": {
+    "mouse": "release",
+    "centered": true,
+    "x": -81.0,
+    "y": 38.0
+   }
+  },
+  {
+   "tick": 402,
+   "ui": {
+    "mouse": "move",
+    "centered": true,
+    "x": -150.0,
+    "y": 200.0
+   }
+  },
+  {
+   "tick": 540,
+   "ui": {
+    "mouse": "press",
+    "centered": true,
+    "x": 0.0,
+    "y": 224.0
+   }
+  },
+  {
+   "tick": 541,
+   "ui": {
+    "mouse": "release",
+    "centered": true,
+    "x": 0.0,
+    "y": 224.0
+   }
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 60,
+   "keys": "",
+   "screenshot": "rest"
+  },
+  {
+   "ticks": 140,
+   "keys": "",
+   "screenshot": "nodehover"
+  },
+  {
+   "ticks": 120,
+   "keys": "",
+   "screenshot": "tabhover"
+  },
+  {
+   "ticks": 140,
+   "keys": "",
+   "screenshot": "tab2"
+  },
+  {
+   "ticks": 160,
+   "keys": "",
+   "screenshot": "closed"
+  }
+ ],
+ "received_wire": true
+}

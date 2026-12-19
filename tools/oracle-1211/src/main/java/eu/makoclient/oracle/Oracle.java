@@ -211,6 +211,62 @@ public final class Oracle {
 		}
 	}
 
+	/**
+	 * A folder {@code datapack/<name>} next to the scenario files is copied into the world's datapacks folder, found
+	 * with /reload and turned on with /datapack enable, so the real server sends that pack's advancement tree (or
+	 * whatever else the pack holds). Returns true once the pack is active (at once when there is none).
+	 */
+	private boolean datapackReady(Minecraft mc) {
+		if (datapackStage == 3) {
+			return true;
+		}
+		java.nio.file.Path src = java.nio.file.Path.of(System.getProperty("mako.oracle.scenarios", "."), "datapack");
+		if (!Files.isDirectory(src)) {
+			datapackStage = 3;
+			return true;
+		}
+		IntegratedServer server = mc.getSingleplayerServer();
+		datapackTicks++;
+		try {
+			if (datapackStage == 0) {
+				java.nio.file.Path dst = mc.gameDirectory.toPath().resolve("saves").resolve(WORLD).resolve("datapacks");
+				try (java.util.stream.Stream<java.nio.file.Path> walk = Files.walk(src)) {
+					for (java.nio.file.Path from : (Iterable<java.nio.file.Path>) walk::iterator) {
+						java.nio.file.Path to = dst.resolve(src.relativize(from).toString());
+						if (Files.isDirectory(from)) {
+							Files.createDirectories(to);
+						} else {
+							Files.copy(from, to, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+						}
+					}
+				}
+				server.execute(() -> server.getCommands().performPrefixedCommand(server.createCommandSourceStack(), "reload"));
+				datapackStage = 1;
+				datapackTicks = 0;
+			} else if (datapackStage == 1 && datapackTicks > 100) {
+				try (java.util.stream.Stream<java.nio.file.Path> list = Files.list(src)) {
+					for (java.nio.file.Path pack : (Iterable<java.nio.file.Path>) list::iterator) {
+						String name = pack.getFileName().toString();
+						server.execute(() -> server.getCommands().performPrefixedCommand(server.createCommandSourceStack(),
+								"datapack enable \"file/" + name + "\""));
+					}
+				}
+				datapackStage = 2;
+				datapackTicks = 0;
+			} else if (datapackStage == 2 && datapackTicks > 100) {
+				log("datapack installed");
+				datapackStage = 3;
+				return true;
+			}
+		} catch (java.io.IOException e) {
+			throw new IllegalStateException("datapack install failed", e);
+		}
+		return false;
+	}
+
+	private int datapackStage;
+	private int datapackTicks;
+
 	public void beforeTick(Minecraft mc) {
 		if (PackSession.active()) {
 			PackSession.tick(mc);
@@ -224,7 +280,7 @@ public final class Oracle {
 				boot(mc);
 				break;
 			case WAIT_WORLD:
-				if (mc.player != null && mc.level != null && serverPlayer(mc) != null) {
+				if (mc.player != null && mc.level != null && serverPlayer(mc) != null && datapackReady(mc)) {
 					IntegratedServer server = mc.getSingleplayerServer();
 					server.execute(() -> {
 						ServerLevel overworld = server.overworld();
@@ -697,6 +753,9 @@ public final class Oracle {
 			state.put("rain_level", (Float) findMethod(mc.level.getClass(), "getRainLevel", float.class).invoke(mc.level, 1.0F));
 			state.put("thunder_level", (Float) findMethod(mc.level.getClass(), "getThunderLevel", float.class).invoke(mc.level, 1.0F));
 			state.put("day_time", (Long) findMethod(mc.level.getClass(), "getDayTime").invoke(mc.level));
+			// The world age the banner wave and the block animations run on.
+			Object levelData = findMethod(mc.level.getClass(), "getLevelData").invoke(mc.level);
+			state.put("game_time", (Long) findMethod(levelData.getClass(), "getGameTime").invoke(levelData));
 		} catch (ReflectiveOperationException e) {
 			log("no weather levels: " + e);
 		}
@@ -1370,6 +1429,40 @@ public final class Oracle {
 			for (int y = 0; y < 128; y++) {
 				for (int x = 0; x < 128; x++) {
 					colors[y * 128 + x] = (byte) (((y / 8) * 16 + x / 8) % 248);
+				}
+			}
+			if (!spec.decorations.isEmpty()) {
+				Class<?> typesClass = Class.forName("net.minecraft.world.level.saveddata.maps.MapDecorationTypes");
+				Method add = null;
+				StringBuilder seen = new StringBuilder();
+				for (Method m : dataClass.getDeclaredMethods()) {
+					if (m.getName().toLowerCase(java.util.Locale.ROOT).contains("decoration")) {
+						seen.append(m.getName()).append('/').append(m.getParameterCount()).append(' ');
+					}
+					if (m.getName().equals("addDecoration") && m.getParameterCount() == 7) {
+						add = m;
+						add.setAccessible(true);
+					}
+				}
+				if (add == null) {
+					throw new NoSuchMethodException("MapItemSavedData.addDecoration; have " + seen);
+				}
+				int n = 0;
+				for (Scenario.DecorationSpec deco : spec.decorations) {
+					Object holder = null;
+					String want = deco.type.toUpperCase(java.util.Locale.ROOT);
+					String flipped = want.startsWith("BANNER_") ? want.substring(7) + "_BANNER" : want;
+					StringBuilder names = new StringBuilder();
+					for (Field f : typesClass.getFields()) {
+						names.append(f.getName()).append(' ');
+						if (holder == null && (f.getName().equals(want) || f.getName().equals(flipped))) {
+							holder = f.get(null);
+						}
+					}
+					if (holder == null) {
+						throw new NoSuchFieldException(want + "; have " + names);
+					}
+					add.invoke(data, holder, world, "oracle_marker_" + (n++), deco.x, deco.z, deco.rotation, null);
 				}
 			}
 			Class<?> idClass = Class.forName("net.minecraft.world.level.saveddata.maps.MapId");
@@ -2741,11 +2834,53 @@ public final class Oracle {
 			names[registry.getId(value)] = registry.getKey(value).toString();
 		}
 		writeCreativeTabs();
+		writeBannerPatterns(outDir);
 		File enchantments = new File(outDir, "enchantments.json");
 		try (Writer writer = Files.newBufferedWriter(enchantments.toPath(), StandardCharsets.UTF_8)) {
 			gson.toJson(names, writer);
 		} catch (IOException e) {
 			throw new IllegalStateException("cannot write " + enchantments, e);
+		}
+	}
+
+	/** The banner pattern registry in network id order with every tag's contents in the tag's order (the loom's lists). */
+	private void writeBannerPatterns(File outDir) {
+		try {
+			var registry = Minecraft.getInstance().level.registryAccess().lookupOrThrow(Registries.BANNER_PATTERN);
+			Map<String, Object> out = new LinkedHashMap<>();
+			String[] names = new String[registry.size()];
+			for (var value : registry) {
+				names[registry.getId(value)] = registry.getKey(value).toString();
+			}
+			out.put("names", names);
+			Map<String, List<Integer>> tags = new LinkedHashMap<>();
+			Method listTags = null;
+			for (Method m : registry.getClass().getMethods()) {
+				if ((m.getName().equals("listTags") || m.getName().equals("getTags")) && m.getParameterCount() == 0) {
+					listTags = m;
+				}
+			}
+			if (listTags != null) {
+				@SuppressWarnings("unchecked")
+				java.util.stream.Stream<Object> stream = (java.util.stream.Stream<Object>) listTags.invoke(registry);
+				for (Object named : (Iterable<Object>) stream::iterator) {
+					Object key = named.getClass().getMethod("key").invoke(named);
+					String tag = String.valueOf(key.getClass().getMethod("location").invoke(key));
+					List<Integer> ids = new ArrayList<>();
+					@SuppressWarnings("unchecked")
+					java.util.stream.Stream<Object> holders = (java.util.stream.Stream<Object>) named.getClass().getMethod("stream").invoke(named);
+					for (Object holder : (Iterable<Object>) holders::iterator) {
+						ids.add(registry.getId((net.minecraft.world.level.block.entity.BannerPattern) holder.getClass().getMethod("value").invoke(holder)));
+					}
+					tags.put(tag, ids);
+				}
+			}
+			out.put("tags", tags);
+			try (Writer writer = Files.newBufferedWriter(new File(outDir, "banner_patterns.json").toPath(), StandardCharsets.UTF_8)) {
+				gson.toJson(out, writer);
+			}
+		} catch (ReflectiveOperationException | IOException e) {
+			throw new IllegalStateException("cannot write the banner patterns", e);
 		}
 	}
 
@@ -3033,6 +3168,7 @@ public final class Oracle {
 						: new CraftingMenu(id, inventory, net.minecraft.world.inventory.ContainerLevelAccess.create(
 								player.level(), new BlockPos(window.pos[0], window.pos[1], window.pos[2])));
 				case "loom" -> new LoomMenu(id, inventory);
+				case "cartography" -> new net.minecraft.world.inventory.CartographyTableMenu(id, inventory);
 				case "lectern" -> new LecternMenu(id);
 				default -> throw new IllegalStateException("unknown window kind " + window.kind);
 			};

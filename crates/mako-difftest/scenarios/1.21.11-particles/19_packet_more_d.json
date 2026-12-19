@@ -1,0 +1,57 @@
+{
+ "name": "packet_more_d",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    30
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "record_particles": true,
+ "events": [
+  {
+   "tick": 3,
+   "commands": [
+    "particle minecraft:current_down -4.5 7.0 2.0 0 0 0 0 100 force",
+    "particle minecraft:fishing -2.5 7.0 2.0 0 0 0 0 100 force",
+    "particle minecraft:rain -0.5 7.0 2.0 0 0 0 0 100 force",
+    "particle minecraft:infested 1.5 7.0 2.0 0 0 0 0 100 force",
+    "particle minecraft:egg_crack 3.5 7.0 2.0 0 0 0 0 100 force",
+    "particle minecraft:sculk_soul 5.5 7.0 2.0 0 0 0 0 100 force",
+    "particle minecraft:sculk_charge{roll:0.0f} -4.5 7.0 5.0 0 0 0 0 100 force",
+    "particle minecraft:sculk_charge_pop -2.5 7.0 5.0 0 0 0 0 100 force",
+    "particle minecraft:shriek{delay:0} -0.5 7.0 5.0 0 0 0 0 100 force",
+    "particle minecraft:gust 1.5 7.0 5.0 0 0 0 0 100 force",
+    "particle minecraft:small_gust 3.5 7.0 5.0 0 0 0 0 100 force",
+    "particle minecraft:elder_guardian 5.5 7.0 5.0 0 0 0 0 100 force",
+    "particle minecraft:sonic_boom -4.5 7.0 8.0 0 0 0 0 100 force",
+    "particle minecraft:flash{color:[1.0,1.0,1.0,1.0]} -2.5 7.0 8.0 0 0 0 0 100 force",
+    "particle minecraft:cherry_leaves -0.5 7.0 8.0 0 0 0 0 100 force",
+    "particle minecraft:pale_oak_leaves 1.5 7.0 8.0 0 0 0 0 100 force",
+    "particle minecraft:tinted_leaves{color:[0.4,0.8,0.3,1.0]} 3.5 7.0 8.0 0 0 0 0 100 force",
+    "particle minecraft:firefly 5.5 7.0 8.0 0 0 0 0 100 force"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 60,
+   "keys": ""
+  }
+ ]
+}

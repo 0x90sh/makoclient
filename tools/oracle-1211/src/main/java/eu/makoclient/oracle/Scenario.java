@@ -149,6 +149,15 @@ final class Scenario {
 		int x;
 		int z;
 		boolean tracking;
+		List<DecorationSpec> decorations = new ArrayList<>();
+	}
+
+	/** A map marker: a decoration type name (red_x, banner_white, ...), a world position and a turn in degrees. */
+	static final class DecorationSpec {
+		String type;
+		double x;
+		double z;
+		double rotation;
 	}
 
 	static final class Stack {
@@ -260,6 +269,8 @@ final class Scenario {
 		Integer latency;
 		Boolean listed;
 		Boolean hat;
+		/** The skin parts byte at spawn (1 cape, 2 jacket, ...; 127 all), overriding `hat`. */
+		Integer parts;
 		/** Tab list display name as JSON text, or `none`. */
 		@SerializedName("list_name")
 		String listName;

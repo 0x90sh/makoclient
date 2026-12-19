@@ -51,6 +51,11 @@ pub enum PartAnim {
     Wing {
         side: f32,
     },
+    /// A vex's wing: flaps all the time (also when the server says on ground), `side` is +1
+    /// for the right wing and -1 for the left.
+    VexWing {
+        side: f32,
+    },
     GolemLeg {
         side: f32,
     },
@@ -1038,7 +1043,8 @@ pub const MOB_MODELS: [MobModel; 49] = [
         1.0,
         &BREEZE_PARTS,
     )
-    .with_eyes("assets/minecraft/textures/entity/breeze/breeze_eyes.png"),
+    .with_eyes("assets/minecraft/textures/entity/breeze/breeze_eyes.png")
+    .with_overlay("assets/minecraft/textures/entity/breeze/breeze_wind.png"),
     model(
         "minecraft:creaking",
         "assets/minecraft/textures/entity/creaking/creaking.png",
@@ -1249,6 +1255,16 @@ pub struct MobQuad {
     pub translucent: bool,
 }
 
+/// Shot harness: pins the vex wing angle (radians from the body) so frames can be matched
+/// against real ones; NaN (the default) leaves the flap on.
+pub static VEX_WING_PIN: std::sync::atomic::AtomicU32 =
+    std::sync::atomic::AtomicU32::new(0x7fc0_0000);
+/// Vex wing flap, measured on 24 real frames one tick apart: period 7.85 ticks.
+const VEX_WING_RATE: f32 = 0.8;
+const VEX_WING_BASE: f32 = 1.35;
+const VEX_WING_SWING: f32 = 0.1;
+const VEX_WING_PHASE: f32 = 0.0;
+
 fn triangle(p: f32, q: f32) -> f32 {
     ((p % q - q * 0.5).abs() - q * 0.25) / (q * 0.25)
 }
@@ -1366,6 +1382,16 @@ fn animate(joints: &mut [Joint], parts: &[MobPart], pose: &MobPose) {
                 let sign = if i % 2 == 0 { 1.0 } else { -1.0 };
                 a.z = SPIDER_Z[i] + sign * spider_l[i / 2];
                 a.y = SPIDER_Y[i] + sign * spider_d[i / 2];
+            }
+            PartAnim::VexWing { side } => {
+                let pin = f32::from_bits(VEX_WING_PIN.load(std::sync::atomic::Ordering::Relaxed));
+                let angle = if pin.is_nan() {
+                    VEX_WING_BASE
+                        + VEX_WING_SWING * (pose.age * VEX_WING_RATE + VEX_WING_PHASE).sin()
+                } else {
+                    pin
+                };
+                a.z = side * angle;
             }
             PartAnim::Wing { side } => {
                 a.z = side * flap;
@@ -2140,19 +2166,29 @@ const VEX_BODY: [Cube; 2] = [
 const VEX_HEAD: [Cube; 1] = [c([0.0, 0.0], [-2.5, -5.0, -2.5], [5.0, 5.0, 5.0])];
 const VEX_ARM_R: [Cube; 1] = [c([23.0, 0.0], [-1.25, -0.5, -1.0], [2.0, 4.0, 2.0]).grow(-0.1)];
 const VEX_ARM_L: [Cube; 1] = [c([23.0, 6.0], [-0.75, -0.5, -1.0], [2.0, 4.0, 2.0]).grow(-0.1)];
-const VEX_WING_L: [Cube; 1] = [c([16.0, 14.0], [0.0, 0.0, 0.0], [0.0, 5.0, 8.0])];
-const VEX_WING_R: [Cube; 1] = [c([16.0, 14.0], [0.0, 0.0, 0.0], [0.0, 5.0, 8.0]).flip()];
+// The wing texture sits on one face of a flat box (u 16 to 24, v 22 to 27); the second box
+// puts it on the other face so the wing shows from both sides.
+const VEX_WING_L: [Cube; 2] = [
+    c([16.0, 14.0], [0.0, 0.0, 0.0], [0.0, 5.0, 8.0]),
+    c([8.0, 14.0], [0.0, 0.0, 0.0], [0.0, 5.0, 8.0]),
+];
+const VEX_WING_R: [Cube; 2] = [
+    c([16.0, 14.0], [0.0, 0.0, 0.0], [0.0, 5.0, 8.0]).flip(),
+    c([8.0, 14.0], [0.0, 0.0, 0.0], [0.0, 5.0, 8.0]).flip(),
+];
 
 static VEX_PARTS: [MobPart; 6] = [
-    part("body", &VEX_BODY, [0.0, 20.0, 0.0]).rot(0.2, 0.0, 0.0),
-    part("head", &VEX_HEAD, [0.0, 20.0, 0.0]).look(),
+    part("body", &VEX_BODY, [0.0, 17.8, 0.0]).rot(0.2, 0.0, 0.0),
+    part("head", &VEX_HEAD, [0.0, 17.8, 0.0]).look(),
     part("right_arm", &VEX_ARM_R, [-1.75, 0.25, 0.0]).of(0),
     part("left_arm", &VEX_ARM_L, [1.75, 0.25, 0.0]).of(0),
     part("left_wing", &VEX_WING_L, [0.5, 1.0, 1.0])
-        .rot(0.0, 0.0, -0.8)
+        .rot(0.0, QUARTER, -0.8)
+        .anim(PartAnim::VexWing { side: -1.0 })
         .of(0),
     part("right_wing", &VEX_WING_R, [-0.5, 1.0, 1.0])
-        .rot(0.0, 0.0, 0.8)
+        .rot(0.0, -QUARTER, 0.8)
+        .anim(PartAnim::VexWing { side: 1.0 })
         .of(0),
 ];
 
@@ -2339,11 +2375,99 @@ static WARDEN_PARTS: [MobPart; 10] = [
 const BREEZE_HEAD: [Cube; 1] = [c([0.0, 0.0], [-4.0, -8.0, -4.0], [8.0, 8.0, 8.0])];
 const BREEZE_ROD: [Cube; 1] = [c([0.0, 17.0], [-1.0, 0.0, -1.0], [2.0, 9.0, 2.0])];
 
-static BREEZE_PARTS: [MobPart; 4] = [
+// The wind: five open rings, one per band of breeze_wind.png (128x128, UVs in its own
+// texels), drawn translucent; the real wind scrolls, this one stands still.
+const BREEZE_WIND_A: [Cube; 1] = [c([0.0, 88.0], [-4.5, -4.0, 0.0], [9.0, 8.0, 0.0])];
+const BREEZE_WIND_B: [Cube; 1] = [c([0.0, 76.0], [-5.5, -4.0, 0.0], [11.0, 8.0, 0.0])];
+const BREEZE_WIND_C: [Cube; 1] = [c([0.0, 62.0], [-6.5, -4.0, 0.0], [13.0, 8.0, 0.0])];
+const BREEZE_WIND_D: [Cube; 1] = [c([0.0, 40.0], [-7.5, -4.0, 0.0], [15.0, 8.0, 0.0])];
+const BREEZE_WIND_E: [Cube; 1] = [c([0.0, 18.0], [-8.5, -4.0, 0.0], [17.0, 8.0, 0.0])];
+
+static BREEZE_PARTS: [MobPart; 24] = [
     part("head", &BREEZE_HEAD, [0.0, 3.0, 0.0]).look(),
     part("rod0", &BREEZE_ROD, [0.0, 4.0, 3.0]).rot(-0.35, 0.0, 0.0),
     part("rod1", &BREEZE_ROD, [2.6, 4.0, -1.5]).rot(0.18, 2.094_395, 0.0),
     part("rod2", &BREEZE_ROD, [-2.6, 4.0, -1.5]).rot(0.18, -2.094_395, 0.0),
+    part("wind_a_f", &BREEZE_WIND_A, [0.0, 13.0, -4.5])
+        .rot(0.0, 0.0, 0.0)
+        .over()
+        .translucent(),
+    part("wind_a_b", &BREEZE_WIND_A, [0.0, 13.0, 4.5])
+        .rot(0.0, PI, 0.0)
+        .over()
+        .translucent(),
+    part("wind_a_l", &BREEZE_WIND_A, [4.5, 13.0, 0.0])
+        .rot(0.0, -QUARTER, 0.0)
+        .over()
+        .translucent(),
+    part("wind_a_r", &BREEZE_WIND_A, [-4.5, 13.0, 0.0])
+        .rot(0.0, QUARTER, 0.0)
+        .over()
+        .translucent(),
+    part("wind_b_f", &BREEZE_WIND_B, [0.0, 10.5, -5.5])
+        .rot(0.0, 0.0, 0.0)
+        .over()
+        .translucent(),
+    part("wind_b_b", &BREEZE_WIND_B, [0.0, 10.5, 5.5])
+        .rot(0.0, PI, 0.0)
+        .over()
+        .translucent(),
+    part("wind_b_l", &BREEZE_WIND_B, [5.5, 10.5, 0.0])
+        .rot(0.0, -QUARTER, 0.0)
+        .over()
+        .translucent(),
+    part("wind_b_r", &BREEZE_WIND_B, [-5.5, 10.5, 0.0])
+        .rot(0.0, QUARTER, 0.0)
+        .over()
+        .translucent(),
+    part("wind_c_f", &BREEZE_WIND_C, [0.0, 8.0, -6.5])
+        .rot(0.0, 0.0, 0.0)
+        .over()
+        .translucent(),
+    part("wind_c_b", &BREEZE_WIND_C, [0.0, 8.0, 6.5])
+        .rot(0.0, PI, 0.0)
+        .over()
+        .translucent(),
+    part("wind_c_l", &BREEZE_WIND_C, [6.5, 8.0, 0.0])
+        .rot(0.0, -QUARTER, 0.0)
+        .over()
+        .translucent(),
+    part("wind_c_r", &BREEZE_WIND_C, [-6.5, 8.0, 0.0])
+        .rot(0.0, QUARTER, 0.0)
+        .over()
+        .translucent(),
+    part("wind_d_f", &BREEZE_WIND_D, [0.0, 5.5, -7.5])
+        .rot(0.0, 0.0, 0.0)
+        .over()
+        .translucent(),
+    part("wind_d_b", &BREEZE_WIND_D, [0.0, 5.5, 7.5])
+        .rot(0.0, PI, 0.0)
+        .over()
+        .translucent(),
+    part("wind_d_l", &BREEZE_WIND_D, [7.5, 5.5, 0.0])
+        .rot(0.0, -QUARTER, 0.0)
+        .over()
+        .translucent(),
+    part("wind_d_r", &BREEZE_WIND_D, [-7.5, 5.5, 0.0])
+        .rot(0.0, QUARTER, 0.0)
+        .over()
+        .translucent(),
+    part("wind_e_f", &BREEZE_WIND_E, [0.0, 3.0, -8.5])
+        .rot(0.0, 0.0, 0.0)
+        .over()
+        .translucent(),
+    part("wind_e_b", &BREEZE_WIND_E, [0.0, 3.0, 8.5])
+        .rot(0.0, PI, 0.0)
+        .over()
+        .translucent(),
+    part("wind_e_l", &BREEZE_WIND_E, [8.5, 3.0, 0.0])
+        .rot(0.0, -QUARTER, 0.0)
+        .over()
+        .translucent(),
+    part("wind_e_r", &BREEZE_WIND_E, [-8.5, 3.0, 0.0])
+        .rot(0.0, QUARTER, 0.0)
+        .over()
+        .translucent(),
 ];
 
 // ---- Creaking (texture 64x64): the first fit, to be measured against real frames --------------
@@ -2428,6 +2552,20 @@ mod tests {
             }
             assert!(model.tex_size[0] > 0 && model.tex_size[1] > 0);
         }
+    }
+
+    #[test]
+    fn breeze_wind_is_drawn_as_translucent_overlay_quads() {
+        let model = mob_model("minecraft:breeze").unwrap();
+        let mut quads = Vec::new();
+        model.quads_and_parts(
+            &MobPose::default(),
+            &mut quads,
+            &mut [Mat4::IDENTITY; MAX_PARTS],
+        );
+        let wind = quads.iter().filter(|q| q.overlay && q.translucent).count();
+        assert_eq!(wind, 20 * 6, "twenty flat panels, six faces each");
+        assert!(quads.iter().any(|q| !q.overlay));
     }
 
     #[test]
@@ -2762,6 +2900,10 @@ mod tests {
         for m in &MOB_MODELS {
             for q in m.quads(&moving) {
                 assert!(q.corners.iter().all(|c| c.is_finite()));
+                // The breeze's wind addresses its own 128 x 128 texture in texels.
+                if q.part.starts_with("wind_") {
+                    continue;
+                }
                 assert!(
                     q.uvs
                         .iter()

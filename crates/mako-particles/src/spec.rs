@@ -53,6 +53,43 @@ pub enum Behaviour {
         to: [f32; 3],
     },
     Falling,
+    /// Like `Std121` but the move comes first and the gravity after it (squid ink, bubble pop;
+    /// measured: the first tick keeps the particle where it was born).
+    Late {
+        friction: f32,
+        anim: Anim,
+        fade: bool,
+    },
+    /// The 1.21 portal: the age counts first, then the position follows the new age.
+    Portal121 {
+        origin: [f64; 3],
+    },
+    /// The 1.21 enchanting glyph and nautilus: the age counts first, then the position follows.
+    Enchant121 {
+        origin: [f64; 3],
+    },
+    /// The 1.21.11 town aura (composter, mycelium, dolphin, egg crack): the move, then 0.99 on
+    /// every axis, no gravity (measured).
+    Town,
+    /// The 1.21.11 campfire smoke: a random nudge of up to 0.0002 on x and z and the tiny gravity
+    /// first, then the move without friction; the alpha falls by 0.015 a tick in the last 60 ticks.
+    Campfire,
+    /// The 1.21.11 lava spark: the lava motion, and a smoke particle at its place most ticks
+    /// (a request with kind `LAVA_SMOKE`).
+    LavaSmoke,
+    /// A hanging drip (1.21.11): gravity first, the move, then 0.02 on every axis; the cooling
+    /// lava drip fades its green and blue by the age. At the end of its life it asks for the
+    /// falling drip `fall` (a request kind, see `DRIP_FALL`).
+    Hang {
+        cooling: bool,
+        fall: u8,
+    },
+    /// A picture that stays where it is while its frames run (sonic boom).
+    Still {
+        anim: Anim,
+    },
+    /// The snowflake: gravity, the move, then 0.95 on x and z and 0.9 on y (measured).
+    Snow,
     Smoke {
         drag: f32,
         base: i32,
@@ -101,6 +138,14 @@ pub fn sheet_uv(cell: [i32; 2]) -> [f32; 4] {
     let u = cell[0].rem_euclid(16) as f32 / 16.0;
     let v = cell[1].rem_euclid(16) as f32 / 16.0;
     [u, v, u + 1.0 / 16.0, v + 1.0 / 16.0]
+}
+
+/// The sheet's uv rectangle of a cell for a sheet `rows` cells tall (16 wide).
+pub fn sheet_uv_rows(cell: [i32; 2], rows: i32) -> [f32; 4] {
+    let rows = rows.max(1);
+    let u = cell[0].rem_euclid(16) as f32 / 16.0;
+    let v = cell[1].rem_euclid(rows) as f32 / rows as f32;
+    [u, v, u + 1.0 / 16.0, v + 1.0 / rows as f32]
 }
 
 fn aged_out(p: &mut Particle) -> bool {
@@ -200,6 +245,119 @@ pub(crate) fn tick(p: &mut Particle, world: &World, boxes: &mut Vec<Aabb>, rng: 
             p.vel[1] -= 0.04 * f64::from(p.gravity);
             move_by(p, world, boxes);
             scale_velocity(p, f64::from(friction));
+            ground_friction(p);
+            !dead
+        }
+        Behaviour::Late {
+            friction,
+            anim,
+            fade,
+        } => {
+            let dead = aged_out(p);
+            animate(p, anim);
+            if fade && p.age > p.max_age / 2 {
+                p.alpha = 1.0 - (p.age - p.max_age / 2) as f32 / p.max_age as f32;
+            }
+            move_by(p, world, boxes);
+            p.vel[1] -= 0.04 * f64::from(p.gravity);
+            scale_velocity(p, f64::from(friction));
+            ground_friction(p);
+            !dead
+        }
+        Behaviour::Portal121 { origin } => {
+            let dead = aged_out(p);
+            let f = p.age as f32 / p.max_age as f32;
+            let g = 1.0 - (-f + f * f * 2.0);
+            p.pos = [
+                origin[0] + p.vel[0] * f64::from(g),
+                origin[1] + p.vel[1] * f64::from(g) + f64::from(1.0 - f),
+                origin[2] + p.vel[2] * f64::from(g),
+            ];
+            !dead
+        }
+        Behaviour::Enchant121 { origin } => {
+            let dead = aged_out(p);
+            let f = 1.0 - p.age as f32 / p.max_age as f32;
+            let h = 1.0 - f;
+            let h = h * h;
+            let h = h * h;
+            p.pos = [
+                origin[0] + p.vel[0] * f64::from(f),
+                origin[1] + p.vel[1] * f64::from(f) - f64::from(h * 1.2),
+                origin[2] + p.vel[2] * f64::from(f),
+            ];
+            !dead
+        }
+        Behaviour::Town => {
+            let dead = aged_out(p);
+            move_by(p, world, boxes);
+            scale_velocity(p, f64::from(0.99f32));
+            !dead
+        }
+        Behaviour::Campfire => {
+            let dead = aged_out(p);
+            p.vel[0] += rng.signed() * 0.0002;
+            p.vel[2] += rng.signed() * 0.0002;
+            p.vel[1] -= 0.04 * f64::from(p.gravity);
+            move_by(p, world, boxes);
+            if p.age >= p.max_age - 60 && p.alpha > 0.01 {
+                p.alpha -= 0.015;
+            }
+            !dead
+        }
+        Behaviour::LavaSmoke => {
+            let dead = aged_out(p);
+            p.vel[1] -= 0.03;
+            move_by(p, world, boxes);
+            scale_velocity(p, f64::from(0.999f32));
+            ground_friction(p);
+            if rng.unit() as f32 > p.age as f32 / p.max_age as f32 {
+                p.spawn = Some(crate::SpawnRequest {
+                    kind: crate::LAVA_SMOKE,
+                    pos: p.pos,
+                    vel: p.vel,
+                });
+            }
+            !dead
+        }
+        Behaviour::Hang { cooling, fall } => {
+            let dead = aged_out(p);
+            if cooling {
+                let age = p.age as f32;
+                p.colour[1] = 16.0 / (age + 15.0);
+                p.colour[2] = 8.0 / (14.0 + 2.0 * age);
+            }
+            p.vel[1] -= 0.04 * f64::from(p.gravity);
+            move_by(p, world, boxes);
+            scale_velocity(p, f64::from(0.02f32));
+            if dead {
+                p.spawn = Some(crate::SpawnRequest {
+                    kind: fall,
+                    pos: p.pos,
+                    vel: [0.0; 3],
+                });
+            }
+            !dead
+        }
+        Behaviour::Still { anim } => {
+            let dead = aged_out(p);
+            animate(p, anim);
+            !dead
+        }
+        Behaviour::Snow => {
+            let dead = aged_out(p);
+            animate(
+                p,
+                Anim::Reverse {
+                    first: 0,
+                    frames: 8,
+                },
+            );
+            p.vel[1] -= 0.04 * f64::from(p.gravity);
+            move_by(p, world, boxes);
+            p.vel[0] *= f64::from(0.95f32);
+            p.vel[1] *= f64::from(0.9f32);
+            p.vel[2] *= f64::from(0.95f32);
             ground_friction(p);
             !dead
         }
