@@ -140,6 +140,8 @@ public final class Capture {
 				Object v = f.get(manager);
 				if (v instanceof Number || v instanceof Boolean) {
 					out.put(f.getName(), v instanceof Float ? bits((Float) v) : v);
+				} else if (v instanceof Enum<?> constant) {
+					out.put(f.getName(), constant.name());
 				} else {
 					out.put(f.getName(), v == null ? null : v.getClass().getSimpleName());
 					if (v != null && f.getName().toLowerCase().contains("music")) {

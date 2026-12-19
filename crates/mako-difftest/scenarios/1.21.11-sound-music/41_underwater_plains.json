@@ -63,8 +63,17 @@
   {
    "tick": 0,
    "commands": [
+    "effect give @p minecraft:water_breathing 1000 0 true"
+   ]
+  },
+  {
+   "tick": 0,
+   "commands": [
     "stopsound @a music"
    ]
   }
+ ],
+ "cleanup": [
+  "effect clear @p"
  ]
 }

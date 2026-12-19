@@ -47,6 +47,7 @@
   }
  ],
  "cleanup": [
+  "effect clear @p",
   "fillbiome -12 0 -12 12 12 12 minecraft:plains"
  ]
 }

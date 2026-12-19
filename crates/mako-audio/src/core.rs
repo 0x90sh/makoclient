@@ -232,7 +232,7 @@ impl<F: SoundFiles> Core<F> {
         let pitch = clamp_pitch(request.pitch * picked.pitch);
         let spatial = request.at.map(|pos| match request.range {
             Some(range) if range.is_finite() && range > 0.0 => Spatial { pos, range },
-            _ => Spatial::new(pos, requested),
+            _ => Spatial::with_distance(pos, requested, picked.attenuation),
         });
         let voice = Voice::sample(sample, self.out_rate, pitch, volume, category, spatial)
             .named(&request.event);

@@ -63,6 +63,12 @@
   {
    "tick": 0,
    "commands": [
+    "effect give @p minecraft:water_breathing 1000 0 true"
+   ]
+  },
+  {
+   "tick": 0,
+   "commands": [
     "fillbiome -12 0 -12 12 12 12 minecraft:deep_ocean"
    ]
   },
@@ -74,6 +80,7 @@
   }
  ],
  "cleanup": [
+  "effect clear @p",
   "fillbiome -12 0 -12 12 12 12 minecraft:plains"
  ]
 }
