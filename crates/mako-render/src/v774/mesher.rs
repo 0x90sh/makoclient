@@ -523,6 +523,16 @@ impl MesherV774 {
                     let Some(model) = models.model(state) else {
                         continue;
                     };
+                    // A chest whose lid swings as an entity is meshed without it.
+                    let model = if world.is_lidless([
+                        pos.x * 16 + x as i32,
+                        pos.y * 16 + y as i32,
+                        pos.z * 16 + z as i32,
+                    ]) {
+                        models.lidless_model(state).unwrap_or(model)
+                    } else {
+                        model
+                    };
                     let pass = if !fancy && model.is_leaves {
                         PASS_OPAQUE
                     } else {

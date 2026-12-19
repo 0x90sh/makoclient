@@ -188,6 +188,15 @@ for _m in "abcdefg":
         "dragon heads": (100, 230, 650, 150), "dragon wall head": (500, 120, 300, 110),
         "left banner": (0, 60, 330, 200), "right banner": (560, 60, 294, 200), "stone wall baseline": (0, 20, 100, 30)}
 
+# Drowned, stray, enderman, spider and cave spider facing the camera (scenarios/1.21.11-shots-mobs: day, and
+# under a stone roof where the mobs are dark and only glowing eyes stay bright). Eye boxes are the heads of the
+# spider, cave spider and enderman.
+for _n in ("mobs_more", "mobs_dark"):
+    ENTITY_BOXES[f"{_n}-a"] = {
+        "drowned": (100, 160, 90, 130), "stray": (240, 160, 90, 130), "enderman": (370, 95, 110, 190),
+        "spider": (545, 225, 110, 60), "cave spider": (700, 250, 80, 40),
+        "enderman head": (385, 95, 80, 50), "spider head": (575, 230, 50, 35), "stone baseline": (0, 300, 100, 60)}
+
 # Which regions each frame is about; the others are printed too but marked as context.
 FOCUS = {
     "hud_basics": ["hotbar", "hearts+armour", "food+air", "effects"],
@@ -228,6 +237,8 @@ for _m in ("hearts", "score", "spectator"):
     FOCUS[f"tab_list-{_m}"] = ["tab rows"]
 for _m in ("a", "b", "c", "d"):
     FOCUS[f"mobs-{_m}"] = ["mobs"]
+for _n in ("mobs_more", "mobs_dark"):
+    FOCUS[f"{_n}-a"] = ["mobs"]
 FOCUS.update({
     "pack_scene-scene": ["whole frame", "hotbar"],
     "screen_inventory-inventory": ["inventory panel"],
