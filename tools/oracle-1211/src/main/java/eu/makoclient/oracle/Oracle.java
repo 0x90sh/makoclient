@@ -271,7 +271,7 @@ public final class Oracle {
 			return;
 		}
 		collectShot(mc);
-		if (shots) {
+		if (shots && (scenario == null || !scenario.toasts)) {
 			// Advancement, recipe and tutorial toasts would sit on top of the HUD in every frame.
 			mc.getToastManager().clear();
 		}
@@ -520,6 +520,10 @@ public final class Oracle {
 		if (!scenario.cleanup.isEmpty()) {
 			runCommands(mc, scenario.cleanup);
 		}
+		IntegratedServer fakeServer = mc.getSingleplayerServer();
+		if (fakeServer != null) {
+			fakeServer.execute(() -> FakePlayer.removeAll(fakeServer));
+		}
 		write();
 		next(mc);
 	}
@@ -542,7 +546,7 @@ public final class Oracle {
 		pendingShot = name;
 		Screenshot.grab(mc.gameDirectory, mc.getMainRenderTarget(), message -> { });
 		writeShotState(mc, name);
-		log("screenshot " + name);
+		log("screenshot " + name + " at_ms=" + System.currentTimeMillis());
 	}
 
 	/** Every mob effect's colour, from the real registry, for the Mako side's icon ordering. */
@@ -890,16 +894,34 @@ public final class Oracle {
 				Scenario.FakePlayerSpec fake = event.serverFakePlayer;
 				server.execute(() -> {
 					try {
-						if (fake.remove) {
+						if (fake.all) {
+							FakePlayer.removeAll(server);
+						} else if (fake.remove) {
 							FakePlayer.remove(server, fake.name);
+						} else if (fake.update) {
+							FakePlayer.update(server, fake);
 						} else {
-							FakePlayer.spawn(server, fake.name, fake.tag);
+							FakePlayer.spawn(server, fake);
 						}
 					} catch (Exception e) {
 						e.printStackTrace();
 						log("FAILED fake player " + e);
 					}
 				});
+			}
+			if (event.serverBlockEvent != null) {
+				Scenario.BlockEventSpec spec = event.serverBlockEvent;
+				server.execute(() -> {
+					net.minecraft.core.BlockPos at = new net.minecraft.core.BlockPos(spec.pos[0], spec.pos[1], spec.pos[2]);
+					net.minecraft.server.level.ServerLevel level = server.overworld();
+					level.blockEvent(at, level.getBlockState(at).getBlock(), spec.type, spec.param);
+				});
+			}
+			if (event.serverTabList != null) {
+				Scenario.TabText text = event.serverTabList;
+				server.execute(() -> server.getPlayerList().broadcastAll(
+						new net.minecraft.network.protocol.game.ClientboundTabListPacket(
+								Component.literal(text.header), Component.literal(text.footer))));
 			}
 			if (event.serverSwing != null) {
 				Scenario.Swing spec = event.serverSwing;
@@ -2020,6 +2042,12 @@ public final class Oracle {
 		if (scenario.entityState) {
 			s.put("entity_state", entityStates(Minecraft.getInstance(), p));
 		}
+		if (!scenario.probeLids.isEmpty()) {
+			s.put("lids", lidStates(Minecraft.getInstance()));
+		}
+		if (scenario.tabState) {
+			s.put("tab_state", tabState(Minecraft.getInstance()));
+		}
 		if (scenario.remoteMotion) {
 			Minecraft client = Minecraft.getInstance();
 			List<Map<String, Object>> remote = new ArrayList<>();
@@ -2058,6 +2086,124 @@ public final class Oracle {
 			s.put("health", p.getHealth());
 		}
 		return s;
+	}
+
+	/** The lid openness the client's block entity reports at partial tick 0 and 1, by reflection on its public getter. */
+	private List<Map<String, Object>> lidStates(Minecraft mc) {
+		List<Map<String, Object>> out = new ArrayList<>();
+		for (int[] at : scenario.probeLids) {
+			Map<String, Object> m = new LinkedHashMap<>();
+			m.put("pos", at);
+			net.minecraft.world.level.block.entity.BlockEntity entity =
+					mc.level.getBlockEntity(new net.minecraft.core.BlockPos(at[0], at[1], at[2]));
+			if (entity == null) {
+				m.put("class", "none");
+				out.add(m);
+				continue;
+			}
+			m.put("class", entity.getClass().getSimpleName());
+			for (String name : new String[] {"getOpenNess", "getProgress"}) {
+				try {
+					Method getter = entity.getClass().getMethod(name, float.class);
+					m.put("getter", name);
+					m.put("open_0", Integer.toHexString(Float.floatToRawIntBits((Float) getter.invoke(entity, 0.0F))));
+					m.put("open_1", Integer.toHexString(Float.floatToRawIntBits((Float) getter.invoke(entity, 1.0F))));
+					break;
+				} catch (ReflectiveOperationException e) {
+					// try the next name
+				}
+			}
+			out.add(m);
+		}
+		return out;
+	}
+
+	/** Calls a no-argument method by name, or returns null when it is not there. */
+	private static Object reflect(Object target, String name) {
+		if (target == null) {
+			return null;
+		}
+		for (Method m : target.getClass().getMethods()) {
+			if (m.getName().equals(name) && m.getParameterCount() == 0) {
+				try {
+					m.setAccessible(true);
+					return m.invoke(target);
+				} catch (ReflectiveOperationException | RuntimeException e) {
+					return null;
+				}
+			}
+		}
+		return null;
+	}
+
+	private static String textOf(Object component) {
+		return component instanceof Component c ? c.getString() : null;
+	}
+
+	/** The player list the way the tab overlay shows it, and every entry the client holds. */
+	private Map<String, Object> tabState(Minecraft mc) {
+		Map<String, Object> out = new LinkedHashMap<>();
+		var connection = mc.getConnection();
+		if (connection == null) {
+			return out;
+		}
+		java.util.Collection<net.minecraft.client.multiplayer.PlayerInfo> all = connection.getOnlinePlayers();
+		java.util.Collection<net.minecraft.client.multiplayer.PlayerInfo> listed = connection.getListedOnlinePlayers();
+		Object overlay = mc.gui.getTabList();
+		List<net.minecraft.client.multiplayer.PlayerInfo> shown = null;
+		for (Method m : overlay.getClass().getDeclaredMethods()) {
+			if (m.getParameterCount() == 0 && List.class.isAssignableFrom(m.getReturnType())
+					&& m.getName().toLowerCase().contains("playerinfo")) {
+				try {
+					m.setAccessible(true);
+					@SuppressWarnings("unchecked")
+					List<net.minecraft.client.multiplayer.PlayerInfo> got =
+							(List<net.minecraft.client.multiplayer.PlayerInfo>) m.invoke(overlay);
+					shown = got;
+				} catch (ReflectiveOperationException | RuntimeException e) {
+					out.put("order_error", String.valueOf(e));
+				}
+			}
+		}
+		List<Map<String, Object>> order = new ArrayList<>();
+		if (shown != null) {
+			for (net.minecraft.client.multiplayer.PlayerInfo info : shown) {
+				order.add(tabEntry(overlay, info, listed.contains(info)));
+			}
+		}
+		out.put("order", shown == null ? null : order);
+		List<net.minecraft.client.multiplayer.PlayerInfo> sorted = new ArrayList<>(all);
+		sorted.sort(java.util.Comparator.comparing(i -> String.valueOf(reflect(reflect(i, "getProfile"), "name"))));
+		List<Map<String, Object>> every = new ArrayList<>();
+		for (net.minecraft.client.multiplayer.PlayerInfo info : sorted) {
+			every.add(tabEntry(overlay, info, listed.contains(info)));
+		}
+		out.put("all", every);
+		return out;
+	}
+
+	private Map<String, Object> tabEntry(Object overlay, net.minecraft.client.multiplayer.PlayerInfo info, boolean listed) {
+		Map<String, Object> m = new LinkedHashMap<>();
+		Object profile = reflect(info, "getProfile");
+		m.put("name", reflect(profile, "name"));
+		m.put("uuid", String.valueOf(reflect(profile, "id")));
+		m.put("listed", listed);
+		m.put("mode", String.valueOf(reflect(info, "getGameMode")));
+		m.put("latency", reflect(info, "getLatency"));
+		m.put("hat", reflect(info, "showHat"));
+		m.put("list_order", reflect(info, "getTabListOrder"));
+		m.put("display_name", textOf(reflect(info, "getTabListDisplayName")));
+		for (Method method : overlay.getClass().getMethods()) {
+			if (method.getName().equals("getNameForDisplay") && method.getParameterCount() == 1) {
+				try {
+					m.put("shown_name", textOf(method.invoke(overlay, info)));
+				} catch (ReflectiveOperationException | RuntimeException e) {
+					m.put("shown_name_error", String.valueOf(e));
+				}
+			}
+		}
+		m.put("skin", String.valueOf(reflect(info, "getSkin")));
+		return m;
 	}
 
 	private static final EquipmentSlot[] STATE_SLOTS = {EquipmentSlot.MAINHAND, EquipmentSlot.OFFHAND,
@@ -2248,6 +2394,7 @@ public final class Oracle {
 		writeExtra("block-sounds.json", scenario.dumpBlockSounds ? Capture.blockSounds() : null);
 		writeExtra("sound-events.json", scenario.dumpBlockSounds ? Capture.soundEvents() : null);
 		writeExtra("sounds-catalog.json", scenario.dumpSoundCatalog ? Capture.soundCatalog() : null);
+		writeExtra("particle-types.json", scenario.dumpParticleTypes ? Capture.particleTypes() : null);
 		writeExtra("net-fixtures.json", scenario.netFixtures ? Capture.netFixtures() : null);
 		File file = new File(outDir, scenario.name + ".json");
 		try (Writer writer = Files.newBufferedWriter(file.toPath(), StandardCharsets.UTF_8)) {
@@ -2413,15 +2560,69 @@ public final class Oracle {
 			KeyMapping.click(mc.options.keyInventory.getDefaultKey());
 			return;
 		}
+		if ("advancements".equals(action.open)) {
+			try {
+				KeyMapping mapping = (KeyMapping) mc.options.getClass().getField("keyAdvancements").get(mc.options);
+				KeyMapping.click(mapping.getDefaultKey());
+			} catch (ReflectiveOperationException e) {
+				throw new IllegalStateException("no advancements key", e);
+			}
+			return;
+		}
 		if (action.open != null) {
 			openOptionsScreen(mc, action.open);
+			return;
+		}
+		Screen current = mc.screen;
+		if (action.text != null && current != null) {
+			log("ui text " + action.text.length() + " chars on " + current.getClass().getName());
+			try {
+				Class<?> eventType = Class.forName("net.minecraft.client.input.CharacterEvent");
+				java.lang.reflect.Constructor<?> make = null;
+				for (java.lang.reflect.Constructor<?> c : eventType.getConstructors()) {
+					boolean ints = c.getParameterCount() >= 1;
+					for (Class<?> t : c.getParameterTypes()) {
+						ints &= t == int.class;
+					}
+					if (ints) {
+						make = c;
+					}
+				}
+				if (make == null) {
+					throw new IllegalStateException("no CharacterEvent constructor: " + java.util.Arrays.toString(eventType.getConstructors()));
+				}
+				java.lang.reflect.Method typed = null;
+				for (java.lang.reflect.Method m : Screen.class.getMethods()) {
+					if (m.getName().equals("charTyped") && m.getParameterCount() == 1) {
+						typed = m;
+					}
+				}
+				if (typed == null) {
+					throw new IllegalStateException("no charTyped on Screen");
+				}
+				for (int i = 0; i < action.text.length(); ) {
+					int cp = action.text.codePointAt(i);
+					i += Character.charCount(cp);
+					Object[] args = new Object[make.getParameterCount()];
+					java.util.Arrays.fill(args, 0);
+					args[0] = cp;
+					typed.invoke(current, make.newInstance(args));
+				}
+			} catch (ReflectiveOperationException e) {
+				throw new IllegalStateException("cannot type", e);
+			}
+			return;
+		}
+		if (action.key != null && current != null && !(current instanceof AbstractContainerScreen<?>)) {
+			int mods = (action.shift ? GLFW_SHIFT : 0) | (action.ctrl ? GLFW_CONTROL : 0);
+			log("ui key " + action.key + " on " + current.getClass().getName());
+			current.keyPressed(new KeyEvent(action.key, 0, mods));
 			return;
 		}
 		if (action.close != null && !(mc.screen instanceof AbstractContainerScreen<?>)) {
 			mc.setScreen(null);
 			return;
 		}
-		Screen current = mc.screen;
 		if (action.centered && current != null && action.mouse != null) {
 			double x = mc.getWindow().getGuiScaledWidth() / 2.0 + (action.x == null ? 0.0 : action.x);
 			double y = action.y == null ? 0.0 : action.y;

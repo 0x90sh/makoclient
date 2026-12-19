@@ -6,7 +6,8 @@
 //! board. Sizes follow the sign board: a font pixel is 1/96 block on a
 //! standing or wall sign (the board is one block wide and takes 90 pixels of
 //! text, lines 10 pixels apart); hanging signs use their own numbers, see the
-//! constants. Text shows within 16 blocks, like the real client.
+//! constants. Text shows within 64 blocks, like the real client (real frames show it on signs 15
+//! to 63.6 blocks away; at 76 the whole sign is gone: scenarios `40_sign_range` to `45_sign_range_76`).
 
 use std::collections::HashMap;
 
@@ -26,7 +27,7 @@ type Lang = HashMap<String, String>;
 
 const SIGN_LINES: usize = 4;
 /// Sign text shows within this many blocks.
-const TEXT_RANGE: f64 = 16.0;
+const TEXT_RANGE: f64 = 64.0;
 /// Standing and wall signs: font pixel in blocks (1/64 of the model, which is drawn 2/3 size).
 const PX: f32 = 0.015_625 * 2.0 / 3.0;
 const LINE_HEIGHT: f32 = 10.0;

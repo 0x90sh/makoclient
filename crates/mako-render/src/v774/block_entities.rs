@@ -366,6 +366,14 @@ fn entity_box(min: [f32; 3], u: f32, v: f32, w: f32, h: f32, d: f32) -> Vec<Shap
 /// and its texture lays the sides out mirrored, so the side faces swap
 /// their texture squares.
 fn chest(part: ChestPart) -> (Vec<ShapeQuad>, Vec<[[f32; 3]; 2]>) {
+    let (mut quads, lid, boxes) = chest_parts(part);
+    quads.extend(lid);
+    (quads, boxes)
+}
+
+/// The chest's body, its lid with the latch (the part that swings open) and
+/// the outline box.
+fn chest_parts(part: ChestPart) -> (Vec<ShapeQuad>, Vec<ShapeQuad>, Vec<[[f32; 3]; 2]>) {
     let (x, w, lock_x, lock_w) = match part {
         ChestPart::Single => (1.0, 14.0, 7.0, 2.0),
         ChestPart::Left => (1.0, 15.0, 15.0, 1.0),
@@ -384,10 +392,101 @@ fn chest(part: ChestPart) -> (Vec<ShapeQuad>, Vec<[[f32; 3]; 2]>) {
             boxed.remove(joined);
         }
     }
-    let mut quads = body;
-    quads.extend(lid);
-    quads.extend(entity_box([lock_x, 7.0, 15.0], 0.0, 0.0, lock_w, 4.0, 1.0));
-    (quads, vec![[[x, 0.0, 1.0], [x + w, 14.0, 15.0]]])
+    lid.extend(entity_box([lock_x, 7.0, 15.0], 0.0, 0.0, lock_w, 4.0, 1.0));
+    (body, lid, vec![[[x, 0.0, 1.0], [x + w, 14.0, 15.0]]])
+}
+
+/// The lid and latch of a chest block, kept apart from its body so the game
+/// can swing them open: `quads` face south, the lid's hinge is its back edge.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ChestLid {
+    /// The jar texture (a tile name without `.png`) the lid is drawn with.
+    pub texture: &'static str,
+    pub quads: Vec<ShapeQuad>,
+    turns: u8,
+}
+
+/// Whether a block name is one of the three chests (not a shulker box).
+pub fn is_chest(short_name: &str) -> bool {
+    matches!(short_name, "chest" | "trapped_chest" | "ender_chest")
+}
+
+fn chest_part_of(short_name: &str, properties: &[(Box<str>, Box<str>)]) -> ChestPart {
+    let property = properties
+        .iter()
+        .find(|(name, _)| name.as_ref() == "type")
+        .map(|(_, value)| value.as_ref());
+    match property {
+        Some("left") if short_name != "ender_chest" => ChestPart::Left,
+        Some("right") if short_name != "ender_chest" => ChestPart::Right,
+        _ => ChestPart::Single,
+    }
+}
+
+/// The chest block without its lid and latch, `None` for any other block.
+pub fn lidless_shape_of(short_name: &str, properties: &[(Box<str>, Box<str>)]) -> Option<Shape> {
+    if !is_chest(short_name) {
+        return None;
+    }
+    let mut shape = shape_of(short_name, properties)?;
+    let part = chest_part_of(short_name, properties);
+    let (_, lid, _) = chest_parts(part);
+    let keep = shape.quads.len().checked_sub(lid.len())?;
+    shape.quads.truncate(keep);
+    Some(shape)
+}
+
+/// The lid of a chest block, `None` for any other block.
+pub fn chest_lid_of(short_name: &str, properties: &[(Box<str>, Box<str>)]) -> Option<ChestLid> {
+    if !is_chest(short_name) {
+        return None;
+    }
+    let part = chest_part_of(short_name, properties);
+    let texture = match (short_name, part) {
+        ("chest", ChestPart::Single) => "entity/chest/normal",
+        ("chest", ChestPart::Left) => "entity/chest/normal_left",
+        ("chest", ChestPart::Right) => "entity/chest/normal_right",
+        ("trapped_chest", ChestPart::Single) => "entity/chest/trapped",
+        ("trapped_chest", ChestPart::Left) => "entity/chest/trapped_left",
+        ("trapped_chest", ChestPart::Right) => "entity/chest/trapped_right",
+        _ => "entity/chest/ender",
+    };
+    let facing = properties
+        .iter()
+        .find(|(name, _)| name.as_ref() == "facing")
+        .map_or("south", |(_, value)| value.as_ref());
+    let (_, quads, _) = chest_parts(part);
+    Some(ChestLid {
+        texture,
+        quads,
+        turns: turns_of(facing),
+    })
+}
+
+/// Where the lid's hinge lies, in sixteenths: the back edge at the top of the body.
+const LID_HINGE: [f32; 2] = [9.0, 1.0];
+
+/// Writes the lid's quads swung open by `angle` radians (0 shut, a quarter
+/// turn standing upright) and turned to the chest's facing into `out`.
+pub fn lid_quads_into(out: &mut Vec<ShapeQuad>, lid: &ChestLid, angle: f32) {
+    let (sin, cos) = angle.sin_cos();
+    out.clear();
+    out.extend(lid.quads.iter().map(|quad| {
+        let corners = quad.corners.map(|p| {
+            let (dy, dz) = (p[1] - LID_HINGE[0], p[2] - LID_HINGE[1]);
+            let swung = [
+                p[0],
+                LID_HINGE[0] + dy * cos + dz * sin,
+                LID_HINGE[1] + dz * cos - dy * sin,
+            ];
+            turn_point(swung, lid.turns)
+        });
+        ShapeQuad {
+            corners,
+            uvs: quad.uvs,
+            direction: turn_direction(quad.direction, lid.turns),
+        }
+    }));
 }
 
 const SHULKER_BASE: f32 = 8.0;
@@ -1392,6 +1491,62 @@ mod tests {
         for q in &piglin.quads {
             for uv in q.uvs {
                 assert!((0.0..=64.0).contains(&uv[0]) && (0.0..=64.0).contains(&uv[1]));
+            }
+        }
+    }
+
+    #[test]
+    fn a_lidless_chest_keeps_the_body_and_the_lid_alone_has_the_rest() {
+        let props = props(&[("facing", "north")]);
+        let whole = shape_of("chest", &props).unwrap();
+        let body = lidless_shape_of("chest", &props).unwrap();
+        let lid = chest_lid_of("chest", &props).unwrap();
+        assert_eq!(body.quads.len(), 6, "a body is six faces");
+        assert_eq!(lid.quads.len(), whole.quads.len() - body.quads.len());
+        assert_eq!(body.boxes, whole.boxes);
+        assert!(lidless_shape_of("stone", &props).is_none());
+        assert!(chest_lid_of("shulker_box", &props).is_none());
+    }
+
+    #[test]
+    fn a_shut_lid_lies_where_the_whole_chest_has_it() {
+        for facing in ["south", "west", "north", "east"] {
+            let props = props(&[("facing", facing)]);
+            let whole = shape_of("chest", &props).unwrap();
+            let lid = chest_lid_of("chest", &props).unwrap();
+            let mut out = Vec::new();
+            lid_quads_into(&mut out, &lid, 0.0);
+            let tail = &whole.quads[whole.quads.len() - out.len()..];
+            for (a, b) in out.iter().zip(tail) {
+                for (p, q) in a.corners.iter().zip(&b.corners) {
+                    for k in 0..3 {
+                        assert!((p[k] - q[k]).abs() < 1e-4, "{facing} {a:?} {b:?}");
+                    }
+                }
+                assert_eq!(a.direction, b.direction);
+            }
+        }
+    }
+
+    #[test]
+    fn an_open_lid_stands_up_at_the_back_of_the_chest() {
+        let lid = chest_lid_of("chest", &props(&[("facing", "south")])).unwrap();
+        let mut out = Vec::new();
+        lid_quads_into(&mut out, &lid, std::f32::consts::FRAC_PI_2);
+        let (low, high) = out
+            .iter()
+            .flat_map(|q| q.corners)
+            .fold((f32::MAX, f32::MIN), |(lo, hi), p| {
+                (lo.min(p[1]), hi.max(p[1]))
+            });
+        // The lid is 14 deep and the latch reaches 1 further: stood on its hinge at 9 it
+        // reaches up to 24 sixteenths.
+        assert!((high - 24.0).abs() < 1e-3, "{high}");
+        assert!(low > 8.9, "{low}");
+        for q in &out {
+            for p in q.corners {
+                // Behind the front of the chest: the lid leans back over its hinge.
+                assert!(p[2] <= 3.01, "{p:?}");
             }
         }
     }

@@ -62,6 +62,8 @@ pub struct ModelSetV774 {
     boxes: Vec<[[f32; 3]; 2]>,
     models: Vec<V774Model>,
     state_to_model: Vec<u32>,
+    /// A chest state's model without the lid, drawn while the lid swings as its own entity.
+    lidless: HashMap<u32, u32>,
     textures: Vec<String>,
 }
 
@@ -78,6 +80,7 @@ impl ModelSetV774 {
             boxes: Vec::new(),
             models: Vec::new(),
             state_to_model: Vec::new(),
+            lidless: Default::default(),
             textures: vec!["stone".to_string()],
         }
     }
@@ -88,6 +91,7 @@ impl ModelSetV774 {
             boxes: Vec::new(),
             models: Vec::new(),
             state_to_model: vec![NO_MODEL; registry.state_count()],
+            lidless: Default::default(),
             textures: vec!["stone".to_string()],
         };
         let mut builder = Builder {
@@ -130,12 +134,26 @@ impl ModelSetV774 {
             if let Some(idx) = model_idx {
                 set.state_to_model[state_id as usize] = idx;
             }
+            if let Some(shape) =
+                block_entities::lidless_shape_of(&entry.short_name, &info.properties)
+            {
+                let name = format!("{}-lidless", entry.short_name);
+                if let Some(idx) = builder.entity_model(&mut set, &name, &info.properties, shape) {
+                    set.lidless.insert(state_id, idx);
+                }
+            }
         }
         set
     }
 
     pub fn model(&self, state: BlockState) -> Option<&V774Model> {
         let slot = *self.state_to_model.get(state as usize)?;
+        self.models.get(slot as usize)
+    }
+
+    /// The model of a chest state with its lid left out, `None` for other states.
+    pub fn lidless_model(&self, state: BlockState) -> Option<&V774Model> {
+        let slot = *self.lidless.get(&state)?;
         self.models.get(slot as usize)
     }
 
