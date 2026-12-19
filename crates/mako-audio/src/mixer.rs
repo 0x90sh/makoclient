@@ -32,13 +32,15 @@ pub struct Spatial {
 
 impl Spatial {
     pub fn new(pos: [f64; 3], volume: f32) -> Self {
+        Self::with_distance(pos, volume, BASE_RANGE)
+    }
+
+    /// A sound whose sounds.json entry has its own `attenuation_distance`: a volume above 1
+    /// stretches that distance.
+    pub fn with_distance(pos: [f64; 3], volume: f32, distance: f32) -> Self {
         Self {
             pos,
-            range: if volume > 1.0 {
-                BASE_RANGE * volume
-            } else {
-                BASE_RANGE
-            },
+            range: distance * volume.max(1.0),
         }
     }
 }
@@ -523,6 +525,8 @@ mod tests {
     fn loud_sounds_carry_further() {
         assert_eq!(Spatial::new([0.0; 3], 0.5).range, 16.0);
         assert_eq!(Spatial::new([0.0; 3], 4.0).range, 64.0);
+        assert_eq!(Spatial::with_distance([0.0; 3], 0.5, 64.0).range, 64.0);
+        assert_eq!(Spatial::with_distance([0.0; 3], 2.0, 64.0).range, 128.0);
     }
 
     #[test]

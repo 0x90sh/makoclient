@@ -64,7 +64,6 @@ pub struct MotionSound {
 pub struct Motion {
     pub moved: [f64; 3],
     pub velocity: [f64; 3],
-    pub prior_velocity: [f64; 3],
     pub on_ground: bool,
     pub climbing: bool,
     pub sneaking: bool,
@@ -115,7 +114,7 @@ impl StepTracker {
         }
         let was_in_water = self.was_in_water.replace(motion.in_water);
         if was_in_water == Some(false) && motion.in_water {
-            let volume = (speed(motion.prior_velocity, 0.2) * SPLASH_FACTOR).min(1.0) as f32;
+            let volume = (speed(motion.velocity, 0.2) * SPLASH_FACTOR).min(1.0) as f32;
             out.push(MotionKind::Splash { volume });
         }
         if motion.fall_damage >= 1.0 && !motion.may_fly {
@@ -512,7 +511,7 @@ mod tests {
         let mut tracker = StepTracker::new();
         run(&mut tracker, &Motion::default(), 1);
         let diving = Motion {
-            prior_velocity: [0.0, -1.0, 0.0],
+            velocity: [0.0, -1.0, 0.0],
             ..wet
         };
         let out = run(&mut tracker, &diving, 2);

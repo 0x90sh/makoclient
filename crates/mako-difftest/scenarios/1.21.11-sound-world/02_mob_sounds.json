@@ -1,0 +1,89 @@
+{
+ "wire": true,
+ "received_wire": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    60
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!player]"
+ ],
+ "name": "mob_sounds",
+ "events": [
+  {
+   "tick": 2,
+   "commands": [
+    "summon minecraft:cow 4 4 4 {NoAI:1b,PersistenceRequired:1b}",
+    "summon minecraft:pig -4 4 4 {NoAI:1b,PersistenceRequired:1b}",
+    "summon minecraft:sheep 0 4 6 {NoAI:1b,PersistenceRequired:1b}",
+    "summon minecraft:chicken 3 4 -3 {NoAI:1b,PersistenceRequired:1b}"
+   ]
+  },
+  {
+   "tick": 60,
+   "commands": [
+    "damage @e[type=cow,limit=1] 1"
+   ]
+  },
+  {
+   "tick": 66,
+   "commands": [
+    "damage @e[type=pig,limit=1] 1"
+   ]
+  },
+  {
+   "tick": 72,
+   "commands": [
+    "damage @e[type=sheep,limit=1] 1 minecraft:generic"
+   ]
+  },
+  {
+   "tick": 90,
+   "commands": [
+    "kill @e[type=cow]"
+   ]
+  },
+  {
+   "tick": 95,
+   "commands": [
+    "kill @e[type=pig]"
+   ]
+  },
+  {
+   "tick": 100,
+   "commands": [
+    "kill @e[type=sheep]"
+   ]
+  },
+  {
+   "tick": 105,
+   "commands": [
+    "kill @e[type=chicken]"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 400,
+   "keys": ""
+  }
+ ]
+}

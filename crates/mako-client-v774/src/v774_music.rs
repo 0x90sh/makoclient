@@ -19,13 +19,6 @@ const TOAST_TAIL: f32 = 7.0;
 const TOAST_TEXT_SIZE: f32 = 8.0;
 const TOAST_MODE_PAUSE: i32 = 1;
 const TOAST_MODE_ALWAYS: i32 = 2;
-const END_BIOMES: [&str; 5] = [
-    "the_end",
-    "end_highlands",
-    "end_midlands",
-    "small_end_islands",
-    "end_barrens",
-];
 const WATER_BIOMES: [&str; 12] = [
     "ocean",
     "deep_ocean",
@@ -46,6 +39,8 @@ pub const BOSS_MUSIC_FLAG: u8 = 0x02;
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Situation<'a> {
     pub in_world: bool,
+    /// The level is the End dimension (the End biomes elsewhere play the usual music).
+    pub in_end: bool,
     pub creative: bool,
     pub eyes_in_water: bool,
     pub boss_music: bool,
@@ -100,11 +95,10 @@ pub fn choose(situation: &Situation<'_>) -> Option<Wanted> {
         return full(Track::MENU);
     }
     let biome = situation.biome.map(short).unwrap_or_default();
-    let in_end = END_BIOMES.contains(&biome);
-    if in_end && situation.boss_music {
+    if situation.in_end && situation.boss_music {
         return full(Track::DRAGON);
     }
-    if in_end {
+    if situation.in_end {
         return full(Track::END);
     }
     if biome == "pale_garden" {
@@ -341,12 +335,18 @@ mod tests {
 
     #[test]
     fn the_end_plays_end_music_and_the_dragon_fight_its_own() {
-        assert_eq!(event(&at("minecraft:the_end")), Some("music.end"));
+        let end = Situation {
+            in_end: true,
+            ..at("minecraft:the_end")
+        };
+        assert_eq!(event(&end), Some("music.end"));
         let fight = Situation {
             boss_music: true,
-            ..at("minecraft:end_highlands")
+            ..end
         };
         assert_eq!(event(&fight), Some("music.dragon"));
+        // The End biomes in another dimension are plain places.
+        assert_eq!(event(&at("minecraft:the_end")), Some("music.game"));
         let elsewhere = Situation {
             boss_music: true,
             ..at("minecraft:plains")

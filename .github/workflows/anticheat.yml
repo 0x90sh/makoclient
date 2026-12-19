@@ -93,7 +93,7 @@ jobs:
         env:
           GRIM_CHANNEL: ${{ inputs.grim_channel || 'release' }}
           MAKO_ACCEPT_EULA: '1'
-          MAKO_TICK_TRACE: ${{ inputs.scenarios != '' && '1' || '' }}
+          MAKO_TICK_TRACE: '1'
         run: |
           set +e
           bash tools/anticheat-test.sh --scenarios "${{ steps.list.outputs.scenarios }}" --grim-channel "$GRIM_CHANNEL" 2>&1 | tee anticheat.txt
@@ -103,6 +103,12 @@ jobs:
         run: |
           tail -n 80 .local/grim-server/logs/latest.log 2>/dev/null || ls -la .local/grim-server 2>/dev/null || true
           tail -n 40 .local/grim-server/console.log 2>/dev/null || true
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: grim-189-runs
+          path: .local/grim-server/runs/
+          retention-days: 7
       - name: Summary
         if: always()
         run: |

@@ -89,6 +89,7 @@ const TRIDENT_RETURN_VOLUME: f32 = 10.0;
 mod banners;
 mod dirty;
 mod entities;
+mod skulls;
 use dirty::DirtyQueue;
 use entities::EntitiesV774Client;
 pub use entities::default_skin_model;
@@ -256,6 +257,7 @@ pub struct Game {
     tag_style: mako_render::LabelStyle,
     sign_text: SignTexts,
     banners: banners::Banners,
+    skulls: skulls::Skulls,
     /// The view distance the server sent; the renderer draws the smaller of
     /// it and the Render Distance option.
     server_distance: u32,
@@ -462,6 +464,7 @@ impl Game {
             tag_style,
             sign_text: SignTexts::default(),
             banners: banners::Banners::default(),
+            skulls: skulls::Skulls::default(),
             server_distance: DEFAULT_RENDER_DISTANCE,
             sent_information,
             terrain,
@@ -1410,6 +1413,7 @@ impl Game {
         self.world.reset(dimension);
         self.entities.clear();
         self.banners.clear();
+        self.skulls.clear();
         self.dirty.clear();
         self.weather.clear();
         if let Some(gfx) = &mut self.gfx {
@@ -2561,6 +2565,13 @@ impl Game {
                     dir.version(VERSION_ID).ok()?.read(path).ok()
                 },
             );
+            self.skulls.fill(
+                &self.world,
+                &self.assets.registry,
+                [eye.x, eye.y, eye.z],
+                &mut self.entities,
+                gfx.renderer.entities_v774_mut(),
+            );
             for (slot, image) in self.banners.drain_uploads() {
                 gfx.renderer.write_entity_v774_texture(
                     slot,
@@ -3035,6 +3046,7 @@ impl Game {
             .flatten();
         let situation = Situation {
             in_world: positioned,
+            in_end: self.dimension_name == "minecraft:the_end",
             creative: self.local.game_mode() == GAME_MODE_CREATIVE,
             eyes_in_water: self.local.eyes_in_water(),
             boss_music: self

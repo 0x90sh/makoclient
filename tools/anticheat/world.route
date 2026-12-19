@@ -122,6 +122,11 @@ chat /fill 202 131 159 214 137 159 glass
 3
 chat /fill 202 131 161 214 137 161 glass
 3
+# wide fight pool lane z=200: 46 blocks long, so knockback never pushes a fighter against the pool wall
+chat /tp Bot 212.5 131 195.5 0 0
+100
+chat /fill 190 127 198 235 130 202 water
+3
 chat /tp Bot 212.5 131 65.5 0 0
 30
 40

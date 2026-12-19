@@ -7,6 +7,7 @@ use crate::category::Category;
 const MAX_EVENTS: usize = 1 << 14;
 const MAX_VARIANTS: usize = 1 << 10;
 const MAX_REDIRECTS: u8 = 4;
+const DEFAULT_ATTENUATION: f32 = 16.0;
 
 #[derive(Debug, thiserror::Error)]
 pub enum CatalogError {
@@ -30,6 +31,7 @@ struct RawFull {
     pitch: Option<f32>,
     weight: Option<u32>,
     stream: Option<bool>,
+    attenuation_distance: Option<f32>,
     #[serde(rename = "type")]
     kind: Option<String>,
 }
@@ -51,6 +53,8 @@ pub struct Variant {
     pub weight: u32,
     pub stream: bool,
     pub redirect: bool,
+    /// Blocks at which a sound of volume 1 falls silent (`attenuation_distance`).
+    pub attenuation: f32,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -66,6 +70,7 @@ pub struct Picked {
     pub volume: f32,
     pub pitch: f32,
     pub stream: bool,
+    pub attenuation: f32,
 }
 
 #[derive(Debug, Default)]
@@ -123,6 +128,7 @@ impl Catalog {
                         weight: 1,
                         stream: false,
                         redirect: false,
+                        attenuation: DEFAULT_ATTENUATION,
                     },
                     RawSound::Full(full) => Variant {
                         name: bare(&full.name).to_string(),
@@ -131,6 +137,10 @@ impl Catalog {
                         weight: full.weight.unwrap_or(1).max(1),
                         stream: full.stream.unwrap_or(false),
                         redirect: full.kind.as_deref() == Some("event"),
+                        attenuation: full
+                            .attenuation_distance
+                            .filter(|d| d.is_finite() && *d > 0.0)
+                            .unwrap_or(DEFAULT_ATTENUATION),
                     },
                 })
                 .collect();
@@ -199,6 +209,7 @@ impl Catalog {
             volume: chosen.volume,
             pitch: chosen.pitch,
             stream: chosen.stream,
+            attenuation: chosen.attenuation,
         })
     }
 }
@@ -333,6 +344,20 @@ mod tests {
         assert_eq!((heavy.volume, heavy.pitch), (4.0, 0.5));
         assert!(catalog.pick("music.game", 0.0).unwrap().stream);
         assert!(catalog.event("block.chest.open").is_some());
+    }
+
+    #[test]
+    fn entries_carry_their_attenuation_distance() {
+        let catalog = Catalog::parse(
+            br#"{
+            "a": {"sounds": [{"name": "a1", "attenuation_distance": 64}, "a2"]},
+            "b": {"sounds": [{"name": "a", "type": "event", "attenuation_distance": 9}]}
+        }"#,
+        )
+        .unwrap();
+        assert_eq!(catalog.pick("a", 0.0).unwrap().attenuation, 64.0);
+        assert_eq!(catalog.pick("a", 0.9).unwrap().attenuation, 16.0);
+        assert_eq!(catalog.pick("b", 0.0).unwrap().attenuation, 64.0);
     }
 
     #[test]
