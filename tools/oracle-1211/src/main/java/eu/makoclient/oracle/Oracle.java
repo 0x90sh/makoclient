@@ -583,6 +583,8 @@ public final class Oracle {
 		state.put("armor", p.getArmorValue());
 		state.put("frozen", p.getTicksFrozen());
 		state.put("selected", p.getInventory().getSelectedSlot());
+		// The glint scrolls with this clock (System.nanoTime, the one Util.getMillis reads): taken as the shot is asked for.
+		state.put("nano_millis", System.nanoTime() / 1_000_000L);
 		if (p.getVehicle() instanceof LivingEntity vehicle) {
 			state.put("vehicle_health", vehicle.getHealth());
 			state.put("vehicle_max_health", vehicle.getMaxHealth());

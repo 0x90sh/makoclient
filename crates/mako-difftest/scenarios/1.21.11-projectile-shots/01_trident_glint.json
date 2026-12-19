@@ -1,0 +1,72 @@
+{
+ "name": "trident_glint",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    20
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -8,
+    4,
+    8
+   ],
+   "to": [
+    8,
+    12,
+    8
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "summon minecraft:trident -0.5 5 4 {NoGravity:1b,Motion:[0.0,0.0,0.0],Rotation:[90f,0f],item:{id:\"minecraft:trident\",count:1}}",
+    "summon minecraft:trident 1.5 5 4 {NoGravity:1b,Motion:[0.0,0.0,0.0],Rotation:[90f,0f],item:{id:\"minecraft:trident\",count:1,components:{\"minecraft:enchantments\":{\"minecraft:loyalty\":1}}}}"
+   ]
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=minecraft:trident]"
+ ],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "a"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "b"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "c"
+  },
+  {
+   "ticks": 40,
+   "keys": "",
+   "screenshot": "d"
+  }
+ ]
+}

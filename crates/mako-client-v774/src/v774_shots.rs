@@ -2032,6 +2032,13 @@ impl Shots {
                         value: EntityDataValue::Boolean(true),
                     });
                 }
+                // A trident with enchantments in its item is synced with the glint (12) set.
+                if raw_type == "minecraft:trident" && line.contains("minecraft:enchantments") {
+                    meta.push(EntityDataEntry {
+                        index: 12,
+                        value: EntityDataValue::Boolean(true),
+                    });
+                }
                 if line.contains("CustomNameVisible:1b") {
                     meta.push(EntityDataEntry {
                         index: 3,
