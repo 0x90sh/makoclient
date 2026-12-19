@@ -598,7 +598,7 @@ pub mod clientbound {
             SERVER_LINKS => {
                 // Links are a convenience: a body that does not parse is ignored, it never
                 // ends the connection.
-                let mut body = &payload[..];
+                let mut body = payload;
                 let parsed = read_var_int(&mut body).and_then(|_| {
                     let links = crate::v774::screens::clientbound::ServerLinks::read(&mut body)?;
                     if body.is_empty() {

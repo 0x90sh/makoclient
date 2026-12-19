@@ -1845,7 +1845,7 @@ mod tests {
         use mako_protocol::v774::screens::clientbound::ServerLink;
         let links = (0..11)
             .map(|i| ServerLink {
-                label: ServerLinkLabel::Known((i % 10) as i32),
+                label: ServerLinkLabel::Known(i % 10),
                 url: format!("https://example.com/{i}"),
             })
             .collect();

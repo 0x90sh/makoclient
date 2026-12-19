@@ -19,9 +19,9 @@ use std::time::Instant;
 
 use mako_client_base::pack_download::download;
 use mako_client_base::server_packs::{Flow, Offer, REQUIRED_DISCONNECT, Step};
+use mako_client_v774::mods::Mods;
 use mako_client_v774::v774_hud_mods::ModHud;
 use mako_client_v774::v774_server_screens::ServerScreens;
-use mako_mods::Mods;
 use mako_protocol::Packet;
 use mako_protocol::v774::play::serverbound::ResourcePackResponse;
 use mako_protocol::v774::screens::clientbound::{ServerLink, ServerLinkLabel, ServerLinks};
@@ -206,7 +206,7 @@ fn run(scenario: &Value, base: &str, sha1: &str) -> Outcome {
             "pop" => {
                 let uuid = event["id"]
                     .as_u64()
-                    .map(|id| offer_of(event, base, sha1).uuid);
+                    .map(|_| offer_of(event, base, sha1).uuid);
                 flow.pop(uuid)
             }
             other => panic!("{other}"),
