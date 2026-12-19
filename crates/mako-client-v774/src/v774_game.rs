@@ -2951,6 +2951,7 @@ impl Game {
             .flatten();
         let situation = Situation {
             in_world: positioned,
+            in_end: self.dimension_name == "minecraft:the_end",
             creative: self.local.game_mode() == GAME_MODE_CREATIVE,
             eyes_in_water: self.local.eyes_in_water(),
             boss_music: self

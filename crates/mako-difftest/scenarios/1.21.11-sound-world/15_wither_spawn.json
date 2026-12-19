@@ -31,7 +31,7 @@
   {
    "tick": 2,
    "commands": [
-    "summon minecraft:wither 0 6 40 {NoAI:1b,Invul:40}"
+    "summon minecraft:wither 0 6 70 {Invul:40}"
    ]
   }
  ],

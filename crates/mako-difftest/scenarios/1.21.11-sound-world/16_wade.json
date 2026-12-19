@@ -25,12 +25,12 @@
   {
    "from": [
     -3,
-    4,
+    2,
     4
    ],
    "to": [
     3,
-    4,
+    2,
     15
    ],
    "state": "minecraft:stone"
@@ -38,12 +38,12 @@
   {
    "from": [
     -2,
-    4,
+    3,
     5
    ],
    "to": [
     2,
-    4,
+    3,
     14
    ],
    "state": "minecraft:water[level=0]"

@@ -404,6 +404,14 @@ fn footsteps_match_vanilla_1_21_11() -> Result<()> {
         "walk_covered",
         "sneak_walk",
         "jump_stone",
+        "swim_pool",
+        "wade",
+        "splash_drop_2",
+        "splash_drop_4",
+        "splash_drop_9",
+        "splash_drop_25",
+        "jump_in_water",
+        "sprint_jump",
     ] {
         let (stage, _) = Stage::load(name)?;
         let trace = read(&format!("{name}.json"))?;
