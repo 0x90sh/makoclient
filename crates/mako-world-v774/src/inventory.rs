@@ -122,6 +122,10 @@ pub fn click_right(mut slot: Slot, mut cursor: Slot, items: &ItemRegistry) -> (S
         slot.count += 1;
         cursor.count -= 1;
         empty_when_zero(&mut cursor);
+    } else if !same_kind(&slot, &cursor) {
+        // A different item under the cursor swaps with the slot, like a left click
+        // (real client, oracle scenario c01_axe_and_mirror).
+        std::mem::swap(&mut slot, &mut cursor);
     }
     (slot, cursor)
 }
@@ -815,10 +819,14 @@ mod tests {
 
         inv.player_slots[21] = item(stone + 1, 9);
         assert!(
-            !inv.click(21, CLICK_RIGHT, &registry),
-            "different kinds do not interact"
+            inv.click(21, CLICK_RIGHT, &registry),
+            "different kinds swap, as the real client does"
         );
+        assert_eq!(inv.player_slots[21], item(stone, 1));
+        assert_eq!(inv.cursor, item(stone + 1, 9));
+        assert!(inv.click(21, CLICK_RIGHT, &registry));
         assert_eq!(inv.player_slots[21], item(stone + 1, 9));
+        assert_eq!(inv.cursor, item(stone, 1));
 
         inv.player_slots[MENU_HOTBAR_FIRST as usize] = item(stone, 1);
         assert!(inv.click(MENU_HOTBAR_FIRST, CLICK_RIGHT, &registry));

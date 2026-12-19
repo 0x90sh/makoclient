@@ -124,6 +124,9 @@ final class Scenario {
 	Mount mount;
 	/** Server commands run when the scenario ends, to remove boss bars, scoreboards and the like. */
 	List<String> cleanup = new ArrayList<>();
+	/** Resource paths inside the game jar (recipes, tags) written into the trace as text, for server-side replays. */
+	@SerializedName("dump_resources")
+	List<String> dumpResources = new ArrayList<>();
 
 	static final class Start {
 		double x;
@@ -273,6 +276,8 @@ final class Scenario {
 		/** Puts a copy of the player's main hand item into slot 0 (for a book with components). */
 		@SerializedName("held_item")
 		boolean heldItem;
+		/** The block the menu belongs to (a crafting table must stand there): without it the menu has no world access and crafts nothing. */
+		int[] pos;
 	}
 
 	static final class Ui {

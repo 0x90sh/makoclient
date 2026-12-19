@@ -72,7 +72,7 @@ use crate::v774_packs;
 use crate::v774_particles::{self, BlockParticles, Texture};
 use crate::v774_pause::{Pause, PauseAction};
 use crate::v774_player::{LocalPlayer, Outgoing, pick_targets};
-use crate::v774_recipe_book::{Press, RecipeBookUi, Screen};
+use crate::v774_recipe_book::{BookPacket, Press, RecipeBookUi, Screen};
 use crate::v774_server_hud::{ServerHud, TabList, TabSource, TagScene};
 use crate::v774_server_packs::{ConfigPacks, PackEffects, PlayPacks};
 use crate::v774_settings::{self, ModernBind, Setting};
@@ -1143,20 +1143,18 @@ impl Game {
             } else {
                 Screen::Inventory
             };
-            match self
-                .recipe_book
-                .press(logical, size, screen, container_id, self.shift)
-            {
-                Press::Ignored => {}
-                Press::Handled => return,
-                Press::Settings(settings) => {
-                    self.send(&settings, "a recipe book setting");
-                    return;
-                }
-                Press::Place(place) => {
-                    self.send(&place, "a recipe click");
-                    return;
-                }
+            let ctx = crate::v774_recipe_book::Ctx {
+                inventory: &self.world.inventory,
+                lookups: &self.world.registries,
+                items: &self.assets.items,
+                language: self.chat.lang(),
+            };
+            let pressed =
+                self.recipe_book
+                    .press(logical, size, screen, container_id, self.shift, &ctx);
+            self.send_book_packets();
+            if pressed == Press::Handled {
+                return;
             }
         }
         let menu = Self::menu_slot_under(logical, size, layout, table);
@@ -2446,6 +2444,7 @@ impl Game {
             _ => (None, None),
         };
         let button_sprites = self.button_sprites();
+        self.send_book_packets();
         if let Some(gfx) = &mut self.gfx {
             // The sky's void darkening counts from the world floor (y 0 in
             // 1.8.9, the dimension's minimum here).
@@ -2812,13 +2811,19 @@ impl Game {
                 && !container
                 && self.local.game_mode() != GAME_MODE_CREATIVE;
             if book_screen {
-                self.recipe_book.prepare(
-                    &self.world.inventory,
-                    &self.world.registries,
-                    &self.assets.items,
-                    self.chat.lang(),
-                    &mut resolve,
-                );
+                let ctx = crate::v774_recipe_book::Ctx {
+                    inventory: &self.world.inventory,
+                    lookups: &self.world.registries,
+                    items: &self.assets.items,
+                    language: self.chat.lang(),
+                };
+                let screen = if table.is_some() {
+                    Screen::Table
+                } else {
+                    Screen::Inventory
+                };
+                self.recipe_book.advance(dt * 20.0);
+                self.recipe_book.prepare(screen, &ctx, &mut resolve);
             }
             let held = self.world.inventory.held_item();
             let (lookups, items, lang) =
@@ -3503,6 +3508,18 @@ impl Game {
             biome,
             chunks: self.world.len(),
             target,
+        }
+    }
+
+    /// Sends what the recipe book wants the server to know, in order.
+    fn send_book_packets(&mut self) {
+        let packets: Vec<BookPacket> = self.recipe_book.drain().collect();
+        for packet in packets {
+            match packet {
+                BookPacket::Settings(settings) => self.send(&settings, "a recipe book setting"),
+                BookPacket::Place(place) => self.send(&place, "a recipe click"),
+                BookPacket::Seen(seen) => self.send(&seen, "a seen recipe"),
+            }
         }
     }
 

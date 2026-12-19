@@ -9,10 +9,11 @@ use std::collections::HashMap;
 
 use mako_protocol::v774::containers::SlotDisplay;
 use mako_protocol::v774::play::serverbound::PlaceRecipe;
+use mako_protocol::v774::recipe_book::FLAG_HIGHLIGHT;
 use mako_protocol::v774::recipe_book::clientbound::{
     PlaceGhostRecipe, RecipeBookAdd, RecipeBookSettings,
 };
-use mako_protocol::v774::recipe_book::serverbound::ChangeRecipeBookSettings;
+use mako_protocol::v774::recipe_book::serverbound::{ChangeRecipeBookSettings, SeenRecipe};
 use mako_protocol::v774::recipe_book::{
     BOOK_CRAFTING, CATEGORY_CRAFTING_BUILDING, CATEGORY_CRAFTING_EQUIPMENT, CATEGORY_CRAFTING_MISC,
     CATEGORY_CRAFTING_REDSTONE, RecipeDisplay,
@@ -84,13 +85,26 @@ const TAB_ITEMS: [(&str, Option<&str>); TAB_COUNT] = [
     ("minecraft:lava_bucket", Some("minecraft:apple")),
     ("minecraft:redstone", None),
 ];
-const TAB_CATEGORIES: [Option<i32>; TAB_COUNT] = [
-    None,
-    Some(CATEGORY_CRAFTING_EQUIPMENT),
-    Some(CATEGORY_CRAFTING_BUILDING),
-    Some(CATEGORY_CRAFTING_MISC),
-    Some(CATEGORY_CRAFTING_REDSTONE),
+/// The categories each tab lists, in the order it lists them. The search tab
+/// lists equipment, building blocks, misc and redstone one after the other
+/// (real client: the first page of the inventory book starts with the bundles
+/// and harnesses, which are equipment; run 50476090248).
+const TAB_CATEGORIES: [&[i32]; TAB_COUNT] = [
+    &[
+        CATEGORY_CRAFTING_EQUIPMENT,
+        CATEGORY_CRAFTING_BUILDING,
+        CATEGORY_CRAFTING_MISC,
+        CATEGORY_CRAFTING_REDSTONE,
+    ],
+    &[CATEGORY_CRAFTING_EQUIPMENT],
+    &[CATEGORY_CRAFTING_BUILDING],
+    &[CATEGORY_CRAFTING_MISC],
+    &[CATEGORY_CRAFTING_REDSTONE],
 ];
+/// The recipes of a collection that is shown with several recipes change their
+/// icon every 30 ticks.
+const CYCLE_TICKS: f32 = 30.0;
+const CATEGORIES: usize = 4;
 
 /// Which crafting screen the book is attached to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -120,9 +134,24 @@ impl Screen {
 pub enum Press {
     /// Not on the book: the screen handles the click.
     Ignored,
+    /// The book took the click; what it sends waits in [`RecipeBookUi::drain`].
     Handled,
+}
+
+/// What the book sends to the server, in the order it wants it sent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BookPacket {
     Settings(ChangeRecipeBookSettings),
     Place(PlaceRecipe),
+    Seen(SeenRecipe),
+}
+
+/// What the book needs to know about the player to tell craftable recipes.
+pub struct Ctx<'a> {
+    pub inventory: &'a InventoryState,
+    pub lookups: &'a RegistryLookups,
+    pub items: &'a ItemRegistry,
+    pub language: &'a HashMap<String, String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -137,13 +166,40 @@ enum Hit {
     Panel,
 }
 
+/// The grid a recipe needs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Fit {
+    Shaped(usize, usize),
+    Shapeless(usize),
+}
+
+impl Fit {
+    fn fits(self, grid: usize) -> bool {
+        match self {
+            Self::Shaped(width, height) => width <= grid && height <= grid,
+            Self::Shapeless(count) => count <= grid * grid,
+        }
+    }
+}
+
 #[derive(Debug)]
 struct Entry {
     display_id: i32,
     category: i32,
+    group: Option<i32>,
     result: (i32, i32),
     /// The item sets the recipe needs, the smallest set first.
     needs: Vec<Box<[i32]>>,
+    fit: Fit,
+    /// The server flagged it as new; cleared once the book told the server it was seen.
+    highlight: bool,
+}
+
+/// Recipes of one category that share a group (or one recipe without a group): one
+/// cell of the book. `recipes` are indices into `entries`, in display id order.
+#[derive(Debug)]
+struct Collection {
+    recipes: Vec<u32>,
 }
 
 #[derive(Debug)]
@@ -157,18 +213,27 @@ struct Ghost {
 struct Cell {
     icon: SlotIcon,
     craftable: bool,
+    many: bool,
 }
 
 const EMPTY_CELL: Cell = Cell {
     icon: SlotIcon::EMPTY,
     craftable: false,
+    many: false,
 };
 
 #[derive(Debug)]
 pub struct RecipeBookUi {
     entries: Vec<Entry>,
     craftable: Vec<bool>,
+    collections: Vec<Collection>,
+    by_category: [Vec<u32>; CATEGORIES],
+    /// The grid the open screen has: 2 for the player inventory, 3 for the table.
+    grid: usize,
+    /// Collections shown for the tab, search and filter, in order.
     view: Vec<u32>,
+    time: f32,
+    outbox: Vec<BookPacket>,
     open: bool,
     filtering: bool,
     tab: usize,
@@ -236,7 +301,12 @@ impl RecipeBookUi {
         Self {
             entries: Vec::new(),
             craftable: Vec::new(),
+            collections: Vec::new(),
+            by_category: Default::default(),
+            grid: GRID_PLAYER,
             view: Vec::new(),
+            time: 0.0,
+            outbox: Vec::new(),
             open: false,
             filtering: false,
             tab: 0,
@@ -288,6 +358,14 @@ impl RecipeBookUi {
             let Some(result) = entry.display.result().shown_item() else {
                 continue;
             };
+            let fit = match &entry.display {
+                RecipeDisplay::Shaped { width, height, .. } => Fit::Shaped(
+                    usize::try_from(*width).unwrap_or(usize::MAX),
+                    usize::try_from(*height).unwrap_or(usize::MAX),
+                ),
+                RecipeDisplay::Shapeless { ingredients, .. } => Fit::Shapeless(ingredients.len()),
+                _ => continue,
+            };
             let mut needs: Vec<Box<[i32]>> = entry
                 .requirements
                 .iter()
@@ -309,8 +387,11 @@ impl RecipeBookUi {
             let kept = Entry {
                 display_id: entry.display_id,
                 category: entry.category,
+                group: entry.group,
                 result,
                 needs,
+                fit,
+                highlight: entry.flags & FLAG_HIGHLIGHT != 0,
             };
             match self
                 .entries
@@ -330,10 +411,42 @@ impl RecipeBookUi {
         self.entries_changed();
     }
 
+    /// The entries are kept in display id order (the real client walks its
+    /// recipes in that order); collections are built from them.
     fn entries_changed(&mut self) {
+        self.entries.sort_by_key(|entry| entry.display_id);
         self.craftable.clear();
         self.craftable.resize(self.entries.len(), false);
         self.names.clear();
+        self.collections.clear();
+        for list in &mut self.by_category {
+            list.clear();
+        }
+        let mut groups: HashMap<(i32, i32), u32> = HashMap::new();
+        for (at, entry) in self.entries.iter().enumerate() {
+            let Some(list) = usize::try_from(entry.category)
+                .ok()
+                .and_then(|category| self.by_category.get_mut(category))
+            else {
+                continue;
+            };
+            let existing = entry
+                .group
+                .and_then(|group| groups.get(&(entry.category, group)).copied());
+            match existing {
+                Some(index) => self.collections[index as usize].recipes.push(at as u32),
+                None => {
+                    let index = self.collections.len() as u32;
+                    self.collections.push(Collection {
+                        recipes: vec![at as u32],
+                    });
+                    list.push(index);
+                    if let Some(group) = entry.group {
+                        groups.insert((entry.category, group), index);
+                    }
+                }
+            }
+        }
         self.dirty = true;
     }
 
@@ -413,6 +526,34 @@ impl RecipeBookUi {
         })
     }
 
+    /// Whether a recipe is listed for the open screen's grid.
+    fn suitable(&self, at: u32) -> bool {
+        self.entries[at as usize].fit.fits(self.grid)
+    }
+
+    /// The recipes of a collection a cell offers: those that fit the grid, and
+    /// only the craftable ones while the filter is on.
+    fn selected(&self, collection: u32) -> impl Iterator<Item = u32> + '_ {
+        self.collections[collection as usize]
+            .recipes
+            .iter()
+            .copied()
+            .filter(move |&at| {
+                self.suitable(at) && (!self.filtering || self.craftable[at as usize])
+            })
+    }
+
+    /// The recipe a cell offers right now: the book cycles through the
+    /// selected ones every 30 ticks.
+    fn current(&self, collection: u32) -> Option<u32> {
+        let count = self.selected(collection).count();
+        if count == 0 {
+            return None;
+        }
+        let turn = (self.time / CYCLE_TICKS).floor() as usize % count;
+        self.selected(collection).nth(turn)
+    }
+
     fn rebuild_view(
         &mut self,
         lookups: &RegistryLookups,
@@ -427,49 +568,95 @@ impl RecipeBookUi {
                 .map(|entry| item_label(entry.result.0, lookups, items, language).to_lowercase())
                 .collect();
         }
-        self.view.clear();
-        let wanted = TAB_CATEGORIES[self.tab];
-        for (at, entry) in self.entries.iter().enumerate() {
-            let shown = wanted.is_none_or(|category| entry.category == category)
-                && (!self.filtering || self.craftable[at])
-                && (query.is_empty() || self.names[at].contains(&query));
-            if shown {
-                self.view.push(at as u32);
+        let mut view = std::mem::take(&mut self.view);
+        view.clear();
+        for &category in TAB_CATEGORIES[self.tab] {
+            let Some(list) = usize::try_from(category)
+                .ok()
+                .and_then(|category| self.by_category.get(category))
+            else {
+                continue;
+            };
+            for &collection in list {
+                let shown = self
+                    .selected(collection)
+                    .any(|at| query.is_empty() || self.names[at as usize].contains(&query));
+                if shown {
+                    view.push(collection);
+                }
             }
         }
+        self.view = view;
         self.page = self.page.min(self.pages() - 1);
         self.page_label.clear();
         let label = format!("{}/{}", self.page + 1, self.pages());
         self.page_label.push_str(&label);
         self.dirty = false;
+        self.mark_seen();
     }
 
-    /// Updates what the next draw shows: which recipes the player can craft
-    /// right now, the page, and the icons.
-    pub fn prepare(
-        &mut self,
-        inventory: &InventoryState,
-        lookups: &RegistryLookups,
-        items: &ItemRegistry,
-        language: &HashMap<String, String>,
-        resolve: IconResolver,
-    ) {
-        if !self.open {
-            return;
+    /// Tells the server about every new recipe the page now shows, like the
+    /// real client does whenever it lays out a page.
+    fn mark_seen(&mut self) {
+        let first = self.page * PAGE_SIZE;
+        for index in first..(first + PAGE_SIZE).min(self.view.len()) {
+            let collection = self.view[index];
+            for position in 0..self.collections[collection as usize].recipes.len() {
+                let at = self.collections[collection as usize].recipes[position];
+                let entry = &self.entries[at as usize];
+                let shown =
+                    entry.fit.fits(self.grid) && (!self.filtering || self.craftable[at as usize]);
+                if shown && entry.highlight {
+                    self.outbox.push(BookPacket::Seen(SeenRecipe {
+                        display_id: entry.display_id,
+                    }));
+                    self.entries[at as usize].highlight = false;
+                }
+            }
         }
-        self.count_items(inventory);
+    }
+
+    /// Counts what the player can craft and rebuilds the list when something changed.
+    fn refresh(&mut self, screen: Screen, ctx: &Ctx) {
+        if self.grid != screen.grid_width() {
+            self.grid = screen.grid_width();
+            self.dirty = true;
+        }
+        self.count_items(ctx.inventory);
         self.used.clear();
         self.used.resize(self.counts.len(), 0);
-        for (at, entry) in self.entries.iter().enumerate() {
-            let now = Self::can_craft(entry, &self.counts, &mut self.used);
+        for at in 0..self.entries.len() {
+            let now = Self::can_craft(&self.entries[at], &self.counts, &mut self.used);
             if self.craftable[at] != now {
                 self.craftable[at] = now;
                 self.dirty = true;
             }
         }
         if self.dirty {
-            self.rebuild_view(lookups, items, language);
+            self.rebuild_view(ctx.lookups, ctx.items, ctx.language);
         }
+    }
+
+    /// Time passes while the book is on screen (`ticks` of 1/20 s).
+    pub fn advance(&mut self, ticks: f32) {
+        if self.open {
+            self.time += ticks;
+        }
+    }
+
+    /// What the book wants sent, oldest first.
+    pub fn drain(&mut self) -> std::vec::Drain<'_, BookPacket> {
+        self.outbox.drain(..)
+    }
+
+    /// Updates what the next draw shows: which recipes the player can craft
+    /// right now, the page, and the icons.
+    pub fn prepare(&mut self, screen: Screen, ctx: &Ctx, resolve: IconResolver) {
+        if !self.open {
+            return;
+        }
+        self.refresh(screen, ctx);
+        let (lookups, items) = (ctx.lookups, ctx.items);
         for (icons, (first, second)) in self.tab_icons.iter_mut().zip(TAB_ITEMS) {
             icons[0] = icon_named(first, lookups, items, &mut *resolve);
             icons[1] = second.map_or(SlotIcon::EMPTY, |name| {
@@ -477,23 +664,32 @@ impl RecipeBookUi {
             });
         }
         let first = self.page * PAGE_SIZE;
-        for (index, cell) in self.cells.iter_mut().enumerate() {
-            *cell = match self.view.get(first + index) {
-                Some(&at) => {
-                    let entry = &self.entries[at as usize];
-                    Cell {
-                        icon: item_icon(
-                            entry.result.0,
-                            entry.result.1,
-                            lookups,
-                            items,
-                            &mut *resolve,
-                        ),
-                        craftable: self.craftable[at as usize],
+        for index in 0..PAGE_SIZE {
+            let cell = match self.view.get(first + index).copied() {
+                Some(collection) => match self.current(collection) {
+                    Some(at) => {
+                        let entry = &self.entries[at as usize];
+                        let craftable = self.collections[collection as usize]
+                            .recipes
+                            .iter()
+                            .any(|&other| self.suitable(other) && self.craftable[other as usize]);
+                        Cell {
+                            icon: item_icon(
+                                entry.result.0,
+                                entry.result.1,
+                                lookups,
+                                items,
+                                &mut *resolve,
+                            ),
+                            craftable,
+                            many: self.selected(collection).nth(1).is_some(),
+                        }
                     }
-                }
+                    None => EMPTY_CELL,
+                },
                 None => EMPTY_CELL,
             };
+            self.cells[index] = cell;
         }
         for (index, icon) in self.ghost_icons.iter_mut().enumerate() {
             *icon = match &self.ghost {
@@ -590,15 +786,17 @@ impl RecipeBookUi {
         Some(Hit::Panel)
     }
 
-    fn settings_packet(&self) -> Press {
-        Press::Settings(ChangeRecipeBookSettings {
-            book: BOOK_CRAFTING,
-            open: self.open,
-            filtering: self.filtering,
-        })
+    fn send_settings(&mut self) {
+        self.outbox
+            .push(BookPacket::Settings(ChangeRecipeBookSettings {
+                book: BOOK_CRAFTING,
+                open: self.open,
+                filtering: self.filtering,
+            }));
     }
 
-    /// A left click at `point` on a screen of `size`.
+    /// A left click at `point` on a screen of `size`. The packets it causes
+    /// wait in [`Self::drain`].
     pub fn press(
         &mut self,
         point: (f32, f32),
@@ -606,6 +804,7 @@ impl RecipeBookUi {
         screen: Screen,
         container_id: i32,
         make_all: bool,
+        ctx: &Ctx,
     ) -> Press {
         self.ghost = None;
         let hit = self.hit(point, size, screen);
@@ -618,46 +817,52 @@ impl RecipeBookUi {
                 self.open = !self.open;
                 self.focused = self.open;
                 self.dirty = true;
-                self.settings_packet()
+                // The page is laid out first (and tells the server which
+                // recipes it showed), then the setting goes out.
+                if self.open {
+                    self.refresh(screen, ctx);
+                }
+                self.send_settings();
             }
             Hit::Tab(tab) => {
                 self.tab = tab;
                 self.page = 0;
                 self.dirty = true;
-                Press::Handled
+                self.refresh(screen, ctx);
             }
             Hit::Filter => {
                 self.filtering = !self.filtering;
                 self.page = 0;
                 self.dirty = true;
-                self.settings_packet()
+                self.send_settings();
+                self.refresh(screen, ctx);
             }
             Hit::Backward => {
                 self.page = self.page.saturating_sub(1);
                 self.dirty = true;
-                Press::Handled
+                self.refresh(screen, ctx);
             }
             Hit::Forward => {
                 self.page = (self.page + 1).min(self.pages() - 1);
                 self.dirty = true;
-                Press::Handled
+                self.refresh(screen, ctx);
             }
             Hit::Recipe(index) => {
-                let entry = self
+                let at = self
                     .view
                     .get(self.page * PAGE_SIZE + index)
-                    .map(|&at| &self.entries[at as usize]);
-                match entry {
-                    Some(entry) => Press::Place(PlaceRecipe {
+                    .and_then(|&collection| self.current(collection));
+                if let Some(at) = at {
+                    self.outbox.push(BookPacket::Place(PlaceRecipe {
                         container_id,
-                        recipe: entry.display_id,
+                        recipe: self.entries[at as usize].display_id,
                         make_all,
-                    }),
-                    None => Press::Handled,
+                    }));
                 }
             }
-            Hit::Search | Hit::Panel => Press::Handled,
+            Hit::Search | Hit::Panel => {}
         }
+        Press::Handled
     }
 
     /// A key press while the search box has the focus. True when the box took it.
@@ -793,10 +998,11 @@ impl RecipeBookUi {
             }
             let x = book.0 + GRID_X + (index % COLUMNS) as f32 * CELL;
             let y = book.1 + GRID_Y + (index / COLUMNS) as f32 * CELL;
-            let sprite = if cell.craftable {
-                Sprite::BookSlotCraftable
-            } else {
-                Sprite::BookSlotUncraftable
+            let sprite = match (cell.craftable, cell.many) {
+                (true, false) => Sprite::BookSlotCraftable,
+                (false, false) => Sprite::BookSlotUncraftable,
+                (true, true) => Sprite::BookSlotManyCraftable,
+                (false, true) => Sprite::BookSlotManyUncraftable,
             };
             sprite_or_fill(ui, textures, sprite, (x, y), (CELL, CELL), 0x8b8b8b);
             draw_item(ui, x + 4.0, y + 4.0, cell.icon);
@@ -973,10 +1179,13 @@ mod tests {
         }
     }
 
+    /// A 1x1 shaped recipe that is not new.
     fn entry(display_id: i32, category: i32, result: i32, needs: &[&[i32]]) -> RecipeBookEntry {
         RecipeBookEntry {
             display_id,
-            display: RecipeDisplay::Shapeless {
+            display: RecipeDisplay::Shaped {
+                width: 1,
+                height: 1,
                 ingredients: Vec::new(),
                 result: SlotDisplay::ItemStack(stack(result, 1)),
                 station: SlotDisplay::Empty,
@@ -990,6 +1199,39 @@ mod tests {
                     .collect(),
             ),
             flags: 0,
+        }
+    }
+
+    fn grouped(group: i32, entry: RecipeBookEntry) -> RecipeBookEntry {
+        RecipeBookEntry {
+            group: Some(group),
+            ..entry
+        }
+    }
+
+    fn sized(width: i32, height: i32, entry: RecipeBookEntry) -> RecipeBookEntry {
+        let RecipeDisplay::Shaped {
+            result, station, ..
+        } = entry.display.clone()
+        else {
+            return entry;
+        };
+        RecipeBookEntry {
+            display: RecipeDisplay::Shaped {
+                width,
+                height,
+                ingredients: Vec::new(),
+                result,
+                station,
+            },
+            ..entry
+        }
+    }
+
+    fn new_recipe(entry: RecipeBookEntry) -> RecipeBookEntry {
+        RecipeBookEntry {
+            flags: FLAG_HIGHLIGHT,
+            ..entry
         }
     }
 
@@ -1016,14 +1258,45 @@ mod tests {
         book
     }
 
-    fn prepare(book: &mut RecipeBookUi, inventory: &InventoryState) {
-        book.prepare(
+    fn with_ctx<R>(
+        inventory: &InventoryState,
+        items: &ItemRegistry,
+        language: &HashMap<String, String>,
+        run: impl FnOnce(&Ctx) -> R,
+    ) -> R {
+        let lookups = RegistryLookups::empty();
+        run(&Ctx {
             inventory,
-            &RegistryLookups::empty(),
-            &ItemRegistry::empty(),
-            &HashMap::new(),
-            &mut |_| None,
-        );
+            lookups: &lookups,
+            items,
+            language,
+        })
+    }
+
+    fn prepare_on(book: &mut RecipeBookUi, screen: Screen, inventory: &InventoryState) {
+        let items = ItemRegistry::empty();
+        with_ctx(inventory, &items, &HashMap::new(), |ctx| {
+            book.prepare(screen, ctx, &mut |_| None);
+        });
+    }
+
+    fn prepare(book: &mut RecipeBookUi, inventory: &InventoryState) {
+        prepare_on(book, Screen::Table, inventory);
+    }
+
+    fn press_at(
+        book: &mut RecipeBookUi,
+        point: (f32, f32),
+        screen: Screen,
+        container_id: i32,
+        make_all: bool,
+        inventory: &InventoryState,
+    ) -> (Press, Vec<BookPacket>) {
+        let items = ItemRegistry::empty();
+        let pressed = with_ctx(inventory, &items, &HashMap::new(), |ctx| {
+            book.press(point, SIZE, screen, container_id, make_all, ctx)
+        });
+        (pressed, book.drain().collect())
     }
 
     fn with_items(stacks: &[(usize, Slot)]) -> InventoryState {
@@ -1034,10 +1307,11 @@ mod tests {
         inventory
     }
 
+    /// The display id of the first recipe of every collection shown, in order.
     fn visible(book: &RecipeBookUi) -> Vec<i32> {
         book.view
             .iter()
-            .map(|&at| book.entries[at as usize].display_id)
+            .map(|&c| book.entries[book.collections[c as usize].recipes[0] as usize].display_id)
             .collect()
     }
 
@@ -1080,6 +1354,59 @@ mod tests {
         book.remove(&[1]);
         assert_eq!(book.entries.len(), 1);
         assert_eq!(book.entries[0].display_id, 4);
+    }
+
+    #[test]
+    fn recipes_of_one_group_share_a_cell_and_cells_follow_the_display_ids() {
+        let mut book = book_with(vec![
+            grouped(7, entry(30, CATEGORY_CRAFTING_BUILDING, 10, &[])),
+            entry(5, CATEGORY_CRAFTING_BUILDING, 11, &[]),
+            grouped(7, entry(10, CATEGORY_CRAFTING_BUILDING, 12, &[])),
+            grouped(7, entry(20, CATEGORY_CRAFTING_REDSTONE, 13, &[])),
+        ]);
+        prepare(&mut book, &InventoryState::default());
+        assert_eq!(visible(&book), vec![5, 10, 20], "a group is per category");
+        assert_eq!(book.collections[1].recipes.len(), 2);
+        assert_eq!(
+            book.entries[book.collections[1].recipes[1] as usize].display_id,
+            30
+        );
+    }
+
+    #[test]
+    fn the_search_tab_lists_equipment_then_building_then_misc_then_redstone() {
+        let mut book = book_with(vec![
+            entry(1, CATEGORY_CRAFTING_REDSTONE, 10, &[]),
+            entry(2, CATEGORY_CRAFTING_MISC, 11, &[]),
+            entry(3, CATEGORY_CRAFTING_BUILDING, 12, &[]),
+            entry(4, CATEGORY_CRAFTING_EQUIPMENT, 13, &[]),
+            entry(5, CATEGORY_CRAFTING_EQUIPMENT, 14, &[]),
+        ]);
+        prepare(&mut book, &InventoryState::default());
+        assert_eq!(visible(&book), vec![4, 5, 3, 2, 1]);
+    }
+
+    #[test]
+    fn the_player_screen_lists_only_recipes_that_fit_two_by_two() {
+        let shapeless = RecipeBookEntry {
+            display: RecipeDisplay::Shapeless {
+                ingredients: vec![SlotDisplay::Empty; 5],
+                result: SlotDisplay::ItemStack(stack(15, 1)),
+                station: SlotDisplay::Empty,
+            },
+            ..entry(4, CATEGORY_CRAFTING_MISC, 15, &[])
+        };
+        let mut book = book_with(vec![
+            entry(1, CATEGORY_CRAFTING_MISC, 10, &[]),
+            sized(2, 2, entry(2, CATEGORY_CRAFTING_MISC, 11, &[])),
+            sized(1, 3, entry(3, CATEGORY_CRAFTING_MISC, 12, &[])),
+            shapeless,
+        ]);
+        let inventory = InventoryState::default();
+        prepare_on(&mut book, Screen::Inventory, &inventory);
+        assert_eq!(visible(&book), vec![1, 2]);
+        prepare_on(&mut book, Screen::Table, &inventory);
+        assert_eq!(visible(&book), vec![1, 2, 3, 4]);
     }
 
     #[test]
@@ -1142,7 +1469,7 @@ mod tests {
         ]);
         let inventory = with_items(&[(36, stack(5, 1))]);
         prepare(&mut book, &inventory);
-        assert_eq!(visible(&book), vec![1, 2, 3]);
+        assert_eq!(visible(&book), vec![1, 3, 2]);
         book.tab = 2;
         book.dirty = true;
         prepare(&mut book, &inventory);
@@ -1158,7 +1485,7 @@ mod tests {
     }
 
     #[test]
-    fn pages_hold_twenty_recipes() {
+    fn pages_hold_twenty_collections() {
         let entries = (0..45)
             .map(|id| entry(id, CATEGORY_CRAFTING_MISC, 10 + id, &[]))
             .collect();
@@ -1169,7 +1496,7 @@ mod tests {
         assert_eq!(book.page_label, "1/3");
         let next = book_point(FORWARD_X + 2.0, PAGE_BUTTON_Y + 2.0);
         for _ in 0..5 {
-            book.press(next, SIZE, Screen::Inventory, 0, false);
+            press_at(&mut book, next, Screen::Inventory, 0, false, &inventory);
             prepare(&mut book, &inventory);
         }
         assert_eq!(book.page, 2);
@@ -1187,76 +1514,152 @@ mod tests {
             entry(40, CATEGORY_CRAFTING_MISC, 10, &[]),
             entry(41, CATEGORY_CRAFTING_MISC, 11, &[]),
         ]);
-        prepare(&mut book, &InventoryState::default());
+        let inventory = InventoryState::default();
+        prepare(&mut book, &inventory);
         let second = book_point(GRID_X + CELL + 3.0, GRID_Y + 3.0);
+        let (pressed, packets) = press_at(&mut book, second, Screen::Table, 5, true, &inventory);
+        assert_eq!(pressed, Press::Handled);
         assert_eq!(
-            book.press(second, SIZE, Screen::Table, 5, true),
-            Press::Place(PlaceRecipe {
+            packets,
+            vec![BookPacket::Place(PlaceRecipe {
                 container_id: 5,
                 recipe: 41,
                 make_all: true
-            })
+            })]
         );
         let empty = book_point(GRID_X + 4.0 * CELL + 3.0, GRID_Y + 3.0 * CELL + 3.0);
-        assert_eq!(
-            book.press(empty, SIZE, Screen::Table, 5, false),
-            Press::Handled
-        );
+        let (pressed, packets) = press_at(&mut book, empty, Screen::Table, 5, false, &inventory);
+        assert_eq!((pressed, packets.len()), (Press::Handled, 0));
     }
 
     #[test]
-    fn the_toggle_and_the_filter_send_the_book_settings() {
+    fn a_cell_with_several_recipes_cycles_through_them_and_places_the_shown_one() {
+        let mut book = book_with(vec![
+            grouped(1, entry(40, CATEGORY_CRAFTING_MISC, 10, &[&[5]])),
+            grouped(1, entry(41, CATEGORY_CRAFTING_MISC, 11, &[&[6]])),
+            grouped(1, entry(42, CATEGORY_CRAFTING_MISC, 12, &[&[6]])),
+        ]);
+        let inventory = InventoryState::default();
+        prepare(&mut book, &inventory);
+        assert!(book.cells[0].many && !book.cells[0].craftable);
+        let first = book_point(GRID_X + 3.0, GRID_Y + 3.0);
+        let place = |book: &mut RecipeBookUi| match press_at(
+            book,
+            first,
+            Screen::Table,
+            1,
+            false,
+            &inventory,
+        )
+        .1[..]
+        {
+            [BookPacket::Place(place)] => place.recipe,
+            _ => panic!("no place packet"),
+        };
+        assert_eq!(place(&mut book), 40);
+        book.advance(31.0);
+        assert_eq!(place(&mut book), 41);
+        book.advance(30.0);
+        assert_eq!(place(&mut book), 42);
+        book.advance(30.0);
+        assert_eq!(place(&mut book), 40, "it wraps around");
+        book.filtering = true;
+        book.dirty = true;
+        prepare(&mut book, &inventory);
+        assert_eq!(visible(&book), Vec::<i32>::new(), "nothing is craftable");
+    }
+
+    #[test]
+    fn the_book_tells_the_server_which_new_recipes_it_showed() {
+        let mut book = book_with(vec![
+            new_recipe(entry(1, CATEGORY_CRAFTING_MISC, 10, &[])),
+            entry(2, CATEGORY_CRAFTING_MISC, 11, &[]),
+            grouped(3, new_recipe(entry(3, CATEGORY_CRAFTING_MISC, 12, &[]))),
+            grouped(3, new_recipe(entry(4, CATEGORY_CRAFTING_MISC, 13, &[&[9]]))),
+        ]);
+        let inventory = InventoryState::default();
+        prepare(&mut book, &inventory);
+        let seen: Vec<i32> = book
+            .drain()
+            .map(|packet| match packet {
+                BookPacket::Seen(seen) => seen.display_id,
+                other => panic!("{other:?}"),
+            })
+            .collect();
+        assert_eq!(seen, vec![1, 3, 4], "in cell order, each recipe once");
+        prepare(&mut book, &inventory);
+        assert_eq!(book.drain().count(), 0, "seen recipes are not sent again");
+    }
+
+    #[test]
+    fn opening_sends_the_seen_recipes_before_the_setting_and_the_filter_the_setting_first() {
         let mut book = RecipeBookUi::new();
+        book.add(
+            &RecipeBookAdd {
+                entries: vec![
+                    new_recipe(entry(1, CATEGORY_CRAFTING_MISC, 10, &[&[5]])),
+                    new_recipe(entry(2, CATEGORY_CRAFTING_MISC, 11, &[&[6]])),
+                ],
+                replace: true,
+            },
+            &RegistryLookups::empty(),
+        );
         let (bx, by) = Screen::Inventory.button();
+        let inventory = with_items(&[(36, stack(5, 1))]);
         let toggle = (CLOSED_PANEL.0 + bx + 2.0, CLOSED_PANEL.1 + by + 2.0);
         assert_eq!(book.layout(SIZE.0), 640.0);
-        let opened = book.press(toggle, SIZE, Screen::Inventory, 0, false);
+        let (pressed, packets) =
+            press_at(&mut book, toggle, Screen::Inventory, 0, false, &inventory);
+        assert_eq!(pressed, Press::Handled);
         assert_eq!(
-            opened,
-            Press::Settings(ChangeRecipeBookSettings {
-                book: BOOK_CRAFTING,
-                open: true,
-                filtering: false
-            })
+            packets,
+            vec![
+                BookPacket::Seen(SeenRecipe { display_id: 1 }),
+                BookPacket::Seen(SeenRecipe { display_id: 2 }),
+                BookPacket::Settings(ChangeRecipeBookSettings {
+                    book: BOOK_CRAFTING,
+                    open: true,
+                    filtering: false
+                }),
+            ]
         );
         assert_eq!(book.layout(SIZE.0), 2.0 * 309.0 + 176.0);
         let filter = book_point(FILTER_X + 2.0, FILTER_Y + 2.0);
+        let (_, packets) = press_at(&mut book, filter, Screen::Inventory, 0, false, &inventory);
         assert_eq!(
-            book.press(filter, SIZE, Screen::Inventory, 0, false),
-            Press::Settings(ChangeRecipeBookSettings {
+            packets,
+            vec![BookPacket::Settings(ChangeRecipeBookSettings {
                 book: BOOK_CRAFTING,
                 open: true,
                 filtering: true
-            })
+            })]
         );
         let toggle = (309.0 + bx + 2.0, 97.0 + by + 2.0);
-        let closed = book.press(toggle, SIZE, Screen::Inventory, 0, false);
-        assert!(matches!(closed, Press::Settings(s) if !s.open));
+        let (_, packets) = press_at(&mut book, toggle, Screen::Inventory, 0, false, &inventory);
+        assert!(matches!(packets[..], [BookPacket::Settings(s)] if !s.open));
         assert_eq!(book.layout(SIZE.0), 640.0);
     }
 
     #[test]
     fn clicks_outside_the_book_are_left_to_the_screen() {
         let mut book = book_with(vec![entry(1, CATEGORY_CRAFTING_MISC, 10, &[])]);
+        let inventory = InventoryState::default();
+        let outside = (309.0 + 20.0, 97.0 + 100.0);
         assert_eq!(
-            book.press(
-                (309.0 + 20.0, 97.0 + 100.0),
-                SIZE,
-                Screen::Inventory,
-                0,
-                false
-            ),
+            press_at(&mut book, outside, Screen::Inventory, 0, false, &inventory).0,
             Press::Ignored
         );
         let mut closed = RecipeBookUi::new();
         assert_eq!(
-            closed.press(
+            press_at(
+                &mut closed,
                 book_point(GRID_X + 3.0, GRID_Y + 3.0),
-                SIZE,
                 Screen::Inventory,
                 0,
-                false
-            ),
+                false,
+                &inventory
+            )
+            .0,
             Press::Ignored,
             "a closed book has no panel to click"
         );
@@ -1286,7 +1689,14 @@ mod tests {
             (ghost.width, ghost.items.clone()),
             (2, vec![Some(8), Some(9)])
         );
-        book.press((0.0, 0.0), SIZE, Screen::Inventory, 0, false);
+        press_at(
+            &mut book,
+            (0.0, 0.0),
+            Screen::Inventory,
+            0,
+            false,
+            &InventoryState::default(),
+        );
         assert!(book.ghost.is_none());
     }
 
@@ -1308,13 +1718,9 @@ mod tests {
         ]);
         let inventory = InventoryState::default();
         let run = |book: &mut RecipeBookUi| {
-            book.prepare(
-                &inventory,
-                &RegistryLookups::empty(),
-                &items,
-                &language,
-                &mut |_| None,
-            );
+            with_ctx(&inventory, &items, &language, |ctx| {
+                book.prepare(Screen::Table, ctx, &mut |_| None);
+            });
         };
         assert!(
             !book.key(KeyCode::KeyS, Some("s")),
@@ -1332,17 +1738,18 @@ mod tests {
         run(&mut book);
         assert_eq!(visible(&book), vec![1, 2]);
         assert!(!book.key(KeyCode::Escape, None), "escape closes the screen");
-        book.press(
+        press_at(
+            &mut book,
             book_point(FILTER_X - 5.0, FILTER_Y - 6.0),
-            SIZE,
             Screen::Inventory,
             0,
             false,
+            &inventory,
         );
         assert!(!book.typing(), "a click elsewhere drops the focus");
         let search = book_point(SEARCH_X + 3.0, SEARCH_Y + 3.0);
         assert_eq!(
-            book.press(search, SIZE, Screen::Inventory, 0, false),
+            press_at(&mut book, search, Screen::Inventory, 0, false, &inventory).0,
             Press::Handled
         );
         assert!(book.typing());
