@@ -132,8 +132,8 @@ fn marker_type(name: &str) -> Option<i32> {
         "target_point" => 5,
         "player_off_map" => 6,
         "player_off_limits" => 7,
-        "mansion" => 8,
-        "monument" => 9,
+        "woodland_mansion" => 8,
+        "ocean_monument" => 9,
         "red_x" => 26,
         _ => return None,
     })
