@@ -895,7 +895,10 @@ mod tests {
             let mut cursor = body.as_slice();
             let _ = EntityDataValue::read(&mut cursor);
         }
-        assert!(decoded > 0, "some random packets are valid, so the decoder was exercised");
+        assert!(
+            decoded > 0,
+            "some random packets are valid, so the decoder was exercised"
+        );
         // Hostile lengths: a huge string, a huge particle list and a huge entry run.
         let mut huge = vec![0x61u8, 1, 0, 4];
         write_var_int(&mut huge, i32::MAX);
