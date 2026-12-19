@@ -1867,10 +1867,10 @@ impl ContainerScreen {
                         textures.galactic_phrases(seed, &mut names.text);
                         names.seed = Some(seed);
                     }
-                    let galactic = if usable {
-                        GALACTIC_COLOR
-                    } else {
-                        GALACTIC_DISABLED
+                    let galactic = match (usable, hovered) {
+                        (false, _) => GALACTIC_DISABLED,
+                        (true, false) => GALACTIC_COLOR,
+                        (true, true) => GALACTIC_HOVERED,
                     };
                     textures.galactic_text(
                         ui,
@@ -2799,6 +2799,8 @@ const GALACTIC_WORDS: [&str; 62] = [
 /// table; measured in the real frame as 103,93,73 and 51,46,37).
 const GALACTIC_COLOR: u32 = 0x685e4a;
 const GALACTIC_DISABLED: u32 = 0x342f25;
+/// Under the mouse a usable row's name turns light yellow (252,252,126 in the real frame).
+const GALACTIC_HOVERED: u32 = 0xffff80;
 
 /// The galactic names of the three offers, rebuilt only when the enchantment seed changes.
 #[derive(Default)]
@@ -2941,10 +2943,10 @@ fn draw_enchant_book(ui: &mut Ui, textures: &ContainerTextures, left: f32, top: 
             top,
             &[[0.0, y0], [2.0, y0], [2.0, y1], [0.0, y1]],
             &[
-                [u + col, v + 1.0],
-                [u + col + 1.0, v + 1.0],
-                [u + col + 1.0, v + 11.0],
-                [u + col, v + 11.0],
+                [u + col, v],
+                [u + col + 1.0, v],
+                [u + col + 1.0, v + 10.0],
+                [u + col, v + 10.0],
             ],
             white,
         );
@@ -3007,16 +3009,17 @@ fn draw_enchant_book(ui: &mut Ui, textures: &ContainerTextures, left: f32, top: 
                     [a, lower(a)],
                 ],
                 &[
-                    [u + 2.0, v + 0.5],
-                    [u + 4.0, v + 0.5],
-                    [u + 4.0, v + 0.9],
-                    [u + 2.0, v + 0.9],
+                    [u + 2.25, v + 0.25],
+                    [u + 3.75, v + 0.25],
+                    [u + 3.75, v + 0.75],
+                    [u + 2.25, v + 0.75],
                 ],
                 white,
             );
         }
     }
-    // The spine's lower end.
+    // The spine's upper end behind the pages and its lower end (the cover's dark brown, 118,77,34).
+    ui.rect(left + 30.5, top + 19.5, 7.0, 1.1, rgb(0x764d22), 0.0);
     ui.quad(
         left + 30.5,
         top + 39.4,

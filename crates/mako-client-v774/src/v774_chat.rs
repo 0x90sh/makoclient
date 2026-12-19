@@ -1473,13 +1473,27 @@ fn contains(rect: [f32; 4], point: (f32, f32)) -> bool {
 }
 
 pub fn draw_tooltip(ui: &mut Ui, lines: &[Vec<FlatSpan>], cursor: (f32, f32)) {
+    draw_tooltip_spaced(ui, lines, cursor, LINE, 0.0);
+}
+
+/// `draw_tooltip` with its own line pitch and an extra gap after the first line (the real
+/// client's enchanting offer tooltip: pitch 10 and a 2 pixel gap, boxes of 38 and 48 pixels for
+/// three and four lines, measured in run 50489123115).
+pub fn draw_tooltip_spaced(
+    ui: &mut Ui,
+    lines: &[Vec<FlatSpan>],
+    cursor: (f32, f32),
+    pitch: f32,
+    gap: f32,
+) {
     let (screen_w, screen_h) = ui.size();
     let widest = lines
         .iter()
         .map(|line| spans_width(ui, line))
         .fold(0.0f32, f32::max);
     let w = widest + 2.0 * TOOLTIP_PAD;
-    let h = lines.len() as f32 * LINE + 2.0 * TOOLTIP_PAD - 1.0;
+    let gap = if lines.len() > 1 { gap } else { 0.0 };
+    let h = lines.len() as f32 * pitch + 2.0 * TOOLTIP_PAD - 1.0 + (gap - 1.0).max(0.0);
     // Vanilla puts the text at the cursor plus (12, -12); the padding sits around it.
     let mut x = cursor.0 + 12.0 - TOOLTIP_PAD;
     if x + w > screen_w {
@@ -1489,18 +1503,29 @@ pub fn draw_tooltip(ui: &mut Ui, lines: &[Vec<FlatSpan>], cursor: (f32, f32)) {
     let y = (cursor.1 - 12.0 - TOOLTIP_PAD)
         .min(screen_h - h - 2.0)
         .max(2.0);
-    ui.rect(
-        x - 1.0,
-        y - 1.0,
-        w + 2.0,
-        h + 2.0,
-        rgba(0x2a0a5e, 0.95),
-        0.0,
-    );
-    ui.rect(x, y, w, h, rgba(0x100010, 0.94), 0.0);
+    if gap > 0.0 {
+        // The real frame: the background alone, and a one pixel purple outline fading from
+        // 80,0,255 to 40,0,127 (31 % opaque) one pixel inside its edge.
+        ui.rect(x, y, w, h, rgba(0x100010, 0.94), 0.0);
+        let (from, to) = (rgba(0x5000ff, 0.31), rgba(0x28007f, 0.31));
+        ui.rect(x + 1.0, y + 1.0, w - 2.0, 1.0, from, 0.0);
+        ui.rect(x + 1.0, y + h - 2.0, w - 2.0, 1.0, to, 0.0);
+        ui.gradient_rect((x + 1.0, y + 1.0, 1.0, h - 2.0), (from, to), 0.0);
+        ui.gradient_rect((x + w - 2.0, y + 1.0, 1.0, h - 2.0), (from, to), 0.0);
+    } else {
+        ui.rect(
+            x - 1.0,
+            y - 1.0,
+            w + 2.0,
+            h + 2.0,
+            rgba(0x2a0a5e, 0.95),
+            0.0,
+        );
+        ui.rect(x, y, w, h, rgba(0x100010, 0.94), 0.0);
+    }
     for (row, line) in lines.iter().enumerate() {
         let mut pen = x + TOOLTIP_PAD;
-        let line_y = y + TOOLTIP_PAD + row as f32 * LINE;
+        let line_y = y + TOOLTIP_PAD + row as f32 * pitch + if row > 0 { gap } else { 0.0 };
         for piece in line {
             pen += ChatOverlay::draw_piece(ui, pen, line_y, piece, 1.0);
         }

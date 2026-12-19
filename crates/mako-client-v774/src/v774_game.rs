@@ -1384,6 +1384,18 @@ impl Game {
                         self.world
                             .registries
                             .set_names("minecraft:item", &item_names);
+                        // The hosted world does not send the enchantments; the oracle's own
+                        // registry order stands in so the harness can name an offer's clue.
+                        if self.world.registries.entries("minecraft:enchantment") == 0
+                            && let Ok(names) =
+                                serde_json::from_slice::<Vec<String>>(include_bytes!(
+                                    "../../mako-difftest/traces/1.21.11-inventory/enchantments.json"
+                                ))
+                        {
+                            self.world
+                                .registries
+                                .set_names("minecraft:enchantment", &names);
+                        }
                     }
                     self.containers.set_lookups(&self.world.registries);
                     self.weather.forget_biomes();
@@ -2911,7 +2923,9 @@ impl Game {
                         &self.world.registries,
                         self.chat.lang(),
                     );
-                    crate::v774_chat::draw_tooltip(ui, &crate::v774_tooltip::spans(lines), logical);
+                    if !lines.is_empty() {
+                        crate::v774_chat::draw_tooltip_spaced(ui, &lines, logical, 10.0, 2.0);
+                    }
                 }
                 if let Some(stack) = stack {
                     let lines = crate::v774_tooltip::lines(
