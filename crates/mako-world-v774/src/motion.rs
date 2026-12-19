@@ -148,13 +148,118 @@ pub struct MotionRules {
     /// entities whose per-tick update calls it (players and the hostile mobs); every other living
     /// entity keeps `swingTime` at -1 after an Animate packet and never draws the swing.
     pub ticks_swing: bool,
+    /// Where this entity's rider sits, for the vehicle types measured (`ride_matrix`).
+    pub seat: Option<Seat>,
+    /// Which seat height this entity uses as a rider (`rider_class`).
+    pub rider: u8,
 }
 
 impl MotionRules {
     pub const DEFAULT: Self = Self {
         head_limit: HEAD_LIMIT,
         ticks_swing: true,
+        seat: None,
+        rider: 0,
     };
+}
+
+/// What a vehicle does to a rider's turning.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RiderTurn {
+    /// The rider keeps its own angles (pig, strider, minecart, ravager).
+    Own,
+    /// The rider's body turns to the vehicle's yaw (boats).
+    Body,
+    /// The rider's yaw and body take the vehicle's yaw (horses, camels, llamas).
+    Yaw,
+}
+
+/// A rider's seat in a vehicle: its height above the vehicle's feet for a zombie, a mannequin
+/// and a villager as the rider (`rider_class`), and the offset forward (z) in the vehicle's own
+/// frame, turned by its yaw. The heights are the real client's own doubles, measured in
+/// `1.21.11-interp` (`ride_matrix`, `ride_matrix_30`) on a vehicle standing at y 4.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Seat {
+    pub x: f32,
+    pub y: [f64; 3],
+    pub z: f32,
+    pub turn: RiderTurn,
+}
+
+fn seat(y: [f64; 3], z: f32, turn: RiderTurn) -> Option<Seat> {
+    Some(Seat { x: 0.0, y, z, turn })
+}
+
+/// The seat of a vehicle type (registry name), when it was measured.
+pub fn vehicle_seat(name: &str) -> Option<Seat> {
+    match name {
+        "minecraft:pig" => seat(
+            [0.16874998807907104, 0.26874997615814245, 0.8687499761581421],
+            0.0,
+            RiderTurn::Own,
+        ),
+        "minecraft:horse" => seat(
+            [0.7437500357627869, 0.8437500238418583, 1.443750023841858],
+            0.0,
+            RiderTurn::Yaw,
+        ),
+        "minecraft:donkey" => seat(
+            [0.41249996423721313, 0.5124999523162845, 1.1124999523162842],
+            0.0,
+            RiderTurn::Yaw,
+        ),
+        "minecraft:mule" => seat(
+            [0.512499988079071, 0.6124999761581424, 1.212499976158142],
+            0.0,
+            RiderTurn::Yaw,
+        ),
+        "minecraft:skeleton_horse" | "minecraft:zombie_horse" => seat(
+            [0.6187500357627869, 0.7187500238418583, 1.318750023841858],
+            0.0,
+            RiderTurn::Yaw,
+        ),
+        "minecraft:camel" => seat(
+            [1.300000011920929, 1.4000000000000004, 2.0],
+            0.5,
+            RiderTurn::Yaw,
+        ),
+        "minecraft:strider" => seat(
+            [1.0000000596046448, 1.1000000476837162, 1.7000000476837158],
+            0.0,
+            RiderTurn::Own,
+        ),
+        "minecraft:llama" => seat(
+            [0.6700000119209291, 0.7700000000000005, 1.37],
+            -0.3,
+            RiderTurn::Yaw,
+        ),
+        "minecraft:oak_boat" => seat(
+            [-0.512499988079071, -0.4125000000000001, 0.1875],
+            0.0,
+            RiderTurn::Body,
+        ),
+        "minecraft:minecart" => seat(
+            [-0.512499988079071, -0.4125000000000001, 0.0],
+            0.0,
+            RiderTurn::Own,
+        ),
+        "minecraft:ravager" => seat(
+            [1.5625000119209291, 1.6625000000000005, 2.2625],
+            -0.0625,
+            RiderTurn::Own,
+        ),
+        _ => None,
+    }
+}
+
+/// Which of the three measured riders a type sits like: a zombie (also any type not measured),
+/// a mannequin or a villager.
+fn rider_class(name: &str) -> u8 {
+    match name {
+        "minecraft:mannequin" | "minecraft:player" => 1,
+        "minecraft:villager" => 2,
+        _ => 0,
+    }
 }
 
 /// The rules of an entity type by its registry name.
@@ -166,6 +271,8 @@ pub fn motion_rules(name: &str) -> MotionRules {
             HEAD_LIMIT
         },
         ticks_swing: !STILL_SWING_TYPES.contains(&name),
+        seat: vehicle_seat(name),
+        rider: rider_class(name),
     }
 }
 
@@ -235,6 +342,12 @@ pub struct Motion {
     age: u32,
     swim: f32,
     prev_swim: f32,
+    seat: Option<Seat>,
+    rider: u8,
+    /// Seated in a vehicle this tick (and the tick before).
+    riding: bool,
+    was_riding: bool,
+    seat_offset: bool,
 }
 
 impl Motion {
@@ -276,12 +389,51 @@ impl Motion {
             age: 0,
             swim: 0.0,
             prev_swim: 0.0,
+            seat: None,
+            rider: 0,
+            riding: false,
+            was_riding: false,
+            seat_offset: false,
         }
     }
 
     fn apply_rules(&mut self, rules: MotionRules) {
         self.head_limit = rules.head_limit;
         self.ticks_swing = rules.ticks_swing;
+        self.seat = rules.seat;
+        self.rider = rules.rider;
+    }
+
+    /// Whether this tick it sits in a seat with a sideways or forward offset (which the real client
+    /// turns with its own sine table, so positions agree to a few millionths only).
+    pub fn rides_offset(&self) -> bool {
+        self.riding && self.seat_offset
+    }
+
+    /// Sits this entity in `vehicle`'s seat for the tick: the position follows the vehicle's, the
+    /// interpolation toward packet positions stops, and the vehicle may turn the rider.
+    fn ride(&mut self, vehicle: &Motion, seat: Seat) {
+        let a = f64::from(-vehicle.yaw).to_radians();
+        let (sin, cos) = a.sin_cos();
+        let (x, z) = (f64::from(seat.x), f64::from(seat.z));
+        let y = vehicle.pos[1] + seat.y[usize::from(self.rider.min(2))];
+        self.pos = [
+            vehicle.pos[0] + x * cos + z * sin,
+            y,
+            vehicle.pos[2] + z * cos - x * sin,
+        ];
+        self.steps = 0;
+        self.seat_offset = seat.x != 0.0 || seat.z != 0.0;
+        match seat.turn {
+            RiderTurn::Own => {}
+            RiderTurn::Body => self.body_yaw = vehicle.yaw,
+            RiderTurn::Yaw => {
+                self.yaw = vehicle.yaw;
+                self.prev_yaw = vehicle.yaw;
+                self.body_yaw = vehicle.yaw;
+            }
+        }
+        self.riding = true;
     }
 
     pub fn event(&mut self, event: MotionEvent) {
@@ -313,6 +465,8 @@ impl Motion {
             self.head_steps = LERP_STEPS;
         }
 
+        self.was_riding = self.riding;
+        self.riding = false;
         self.prev_pos = self.pos;
         self.prev_yaw = self.yaw;
         self.prev_pitch = self.pitch;
@@ -366,7 +520,9 @@ impl Motion {
         let dz = self.pos[2] - self.prev_pos[2];
         let moved_sq = dx * dx + dz * dz;
 
-        self.turn_body(moved_sq, dx, dz);
+        if !self.was_riding {
+            self.turn_body(moved_sq, dx, dz);
+        }
         // The previous angles are moved by whole turns to sit within half a turn of the
         // new ones, so a blend between them never spins the long way round.
         self.prev_yaw = nearest_turn(self.prev_yaw, self.yaw);
@@ -402,6 +558,11 @@ impl Motion {
             let mut facing = self.body_yaw;
             if moved_sq > MOVING_SQ {
                 facing = (dz.atan2(dx).to_degrees() - 90.0) as f32;
+                // Walking backwards: more than a quarter turn from where it looks, the body
+                // faces the other way along the walk (`mannequin_walk_back`, `_diagonal`).
+                if wrap_degrees(facing - self.yaw).abs() > 90.0 {
+                    facing += 180.0;
+                }
             }
             if self.swing > 0.0 {
                 facing = self.yaw;
@@ -498,6 +659,8 @@ impl Motion {
 pub struct Motions {
     accumulator: f64,
     motions: FxHashMap<i32, Motion>,
+    /// Scratch for `seat_riders`: (vehicle, passenger) pairs of the tick.
+    riders: Vec<(i32, i32)>,
 }
 
 impl Motions {
@@ -555,6 +718,31 @@ impl Motions {
                 if let Some(entity) = entities.get(*id) {
                     motion.tick(entity);
                 }
+            }
+            self.seat_riders(entities);
+        }
+    }
+
+    /// After every entity stepped, seats each passenger of a measured vehicle at its seat.
+    fn seat_riders(&mut self, entities: &EntityStore) {
+        self.riders.clear();
+        for (id, motion) in &self.motions {
+            if motion.seat.is_some()
+                && let Some(entity) = entities.get(*id)
+            {
+                for passenger in &entity.passengers {
+                    self.riders.push((*id, *passenger));
+                }
+            }
+        }
+        for i in 0..self.riders.len() {
+            let (vehicle, passenger) = self.riders[i];
+            let Some(&driver) = self.motions.get(&vehicle) else {
+                continue;
+            };
+            let Some(seat) = driver.seat else { continue };
+            if let Some(rider) = self.motions.get_mut(&passenger) {
+                rider.ride(&driver, seat);
             }
         }
     }

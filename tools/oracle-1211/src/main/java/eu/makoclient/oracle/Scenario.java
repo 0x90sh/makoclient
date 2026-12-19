@@ -163,6 +163,9 @@ final class Scenario {
 		/** The integrated server makes entities swing an arm: the client then handles an Animate packet. */
 		@SerializedName("server_swing")
 		Swing serverSwing;
+		/** The integrated server adds (or removes) a second connected player. */
+		@SerializedName("server_fake_player")
+		FakePlayerSpec serverFakePlayer;
 		/** Vanilla commands run on the integrated server at this tick, such as "effect give @p minecraft:poison 1000". */
 		List<String> commands = new ArrayList<>();
 		/** A real screen action: open the inventory, press, drag or release a mouse button on a slot, press a key. */
@@ -177,6 +180,14 @@ final class Scenario {
 		String command;
 		/** The player right-clicks the nearest villager, which opens its trading screen. */
 		Boolean trade;
+		/** The player presses Respawn on the death screen (the real Perform Respawn client command). */
+		boolean respawn;
+	}
+
+	static final class FakePlayerSpec {
+		String name = "Bot";
+		String tag;
+		boolean remove;
 	}
 
 	static final class Swing {

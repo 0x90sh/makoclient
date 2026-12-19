@@ -27,7 +27,7 @@ use mako_protocol::v774::play::BlockPos;
 use mako_protocol::v774::play::clientbound::{SetExperience, SetHealth, SyncPosition};
 use mako_protocol::v774::play::serverbound::{
     ClientCommand, ClientTickEnd, ConfirmTeleport, MovePlayerPosRot, MoveVehicle, PlayerAbilities,
-    PlayerInput, Pong, SteerBoat,
+    PlayerInput, PlayerLoaded, Pong, SteerBoat,
 };
 use mako_protocol::v774::session::PlayEvent;
 use mako_protocol::v774::slot::{DataComponent, Slot};
@@ -111,6 +111,7 @@ pub enum Outgoing {
     MoveVehicle(MoveVehicle),
     ConfirmTeleport(ConfirmTeleport),
     Pong(Pong),
+    PlayerLoaded(PlayerLoaded),
 }
 
 impl Outgoing {
@@ -135,6 +136,7 @@ impl Outgoing {
             Self::MoveVehicle(packet) => sender.send(packet),
             Self::ConfirmTeleport(packet) => sender.send(packet),
             Self::Pong(packet) => sender.send(packet),
+            Self::PlayerLoaded(packet) => sender.send(packet),
         }
     }
 }
@@ -462,6 +464,8 @@ pub struct LocalPlayer {
     motion_scratch: Vec<MotionKind>,
     motion_sounds: Vec<MotionSound>,
     tick_count: u64,
+    /// The loading terrain screen is up: ticks send only Client Tick End (see `begin_loading`).
+    loading: bool,
     /// The block the last placement check expects to set, for its sound.
     placed: Cell<Option<(mako_world_v774::BlockState, [i32; 3])>>,
     /// Blocks this client placed itself and shows at once, before the server answers.
@@ -1025,6 +1029,7 @@ impl LocalPlayer {
             motion_scratch: Vec::new(),
             motion_sounds: Vec::new(),
             tick_count: 0,
+            loading: false,
             placed: Cell::new(None),
             predicted_placements: Vec::new(),
             block_predictions: BlockPredictions::default(),
@@ -1041,6 +1046,30 @@ impl LocalPlayer {
         self.entity_id = entity_id;
         self.game_mode = game_mode;
         self.hardcore = hardcore;
+    }
+
+    /// The loading terrain screen opens (Join Game, Respawn). The real 1.21.11 client sends only
+    /// Client Tick End each tick until the screen closes (`1.21.11-dimension` traces `to_end`,
+    /// `to_nether`, `death`): no input, no movement, no position reminder.
+    pub fn begin_loading(&mut self) {
+        self.loading = true;
+    }
+
+    /// The loading screen closed: Player Loaded goes out, ahead of the tick's other packets.
+    pub fn finish_loading(&mut self, out: &mut Vec<Outgoing>) {
+        if self.loading {
+            self.loading = false;
+            out.push(Outgoing::PlayerLoaded(PlayerLoaded));
+        }
+    }
+
+    /// The player's velocity, for traces.
+    pub fn velocity(&self) -> [f64; 3] {
+        self.player.velocity
+    }
+
+    pub fn is_loading(&self) -> bool {
+        self.loading
     }
 
     /// A Respawn packet: a new player in the new dimension. `kept` is the packet's data-kept mask
@@ -2304,7 +2333,11 @@ impl LocalPlayer {
         // While dead the keyboard belongs to the death screen: movement input
         // reads as zero and the body stays where it died. The physics tick
         // and its packets keep their usual cadence; the server ignores them.
-        let input = if self.dead { Input::default() } else { input };
+        let input = if self.dead || self.loading {
+            Input::default()
+        } else {
+            input
+        };
         self.clock_us = self
             .clock_us
             .saturating_add((f64::from(dt.max(0.0)) * 1.0e6).round() as u32);
@@ -2345,6 +2378,23 @@ impl LocalPlayer {
     }
 
     fn tick(
+        &mut self,
+        input: Input,
+        world: &impl CollisionWorld,
+        moving: &impl CollisionWorld,
+        out: &mut Vec<Outgoing>,
+    ) {
+        if self.loading {
+            // The real client does not move the player while the screen is up: its motion and
+            // ground flag stay as the Respawn left them (`1.21.11-dimension` traces, motion 0.0
+            // and off the ground until the tick the screen closes).
+            out.push(Outgoing::TickEnd(ClientTickEnd));
+            return;
+        }
+        self.play_tick(input, world, moving, out);
+    }
+
+    fn play_tick(
         &mut self,
         input: Input,
         world: &impl CollisionWorld,

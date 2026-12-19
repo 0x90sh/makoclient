@@ -1039,6 +1039,7 @@ impl EntitiesV774Client {
                 limb_amount: pose.limb_amount,
                 age: pose.age,
                 swing: pose.swing,
+                swing_off_hand: pose.swing_off_hand,
                 on_ground: entity.on_ground,
                 sneaking,
                 swim: if humanoid { pose.swim } else { 0.0 },

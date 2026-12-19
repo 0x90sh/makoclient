@@ -1,0 +1,622 @@
+[
+  {
+    "scenario": "channels",
+    "label": "disconnected",
+    "levelTicks": 85,
+    "class": "net.minecraft.client.gui.screens.DisconnectedScreen",
+    "title": "Connection Lost",
+    "texts": [
+      "DisconnectedScreen.TO_SERVER_LIST\u003dBack to Server List",
+      "DisconnectedScreen.TO_TITLE\u003dBack to Title Screen",
+      "DisconnectedScreen.REPORT_TO_SERVER_TITLE\u003dReport To Server",
+      "DisconnectedScreen.OPEN_REPORT_DIR_TITLE\u003dOpen Report Directory",
+      "DisconnectedScreen.buttonText\u003dBack to Server List",
+      "Screen.USAGE_NARRATION\u003dUse mouse cursor or Tab button to select element",
+      "Screen.title\u003dConnection Lost"
+    ],
+    "widgets": [
+      "StringWidget|Connection Lost|173,89,80,9",
+      "MultiLineTextWidget|Disconnected|180,118,66,9",
+      "Plain|Back to Server List|113,139,200,20"
+    ]
+  },
+  {
+    "scenario": "links_config",
+    "label": "pause",
+    "levelTicks": 130,
+    "class": "net.minecraft.client.gui.screens.PauseScreen",
+    "title": "Game Menu",
+    "texts": [
+      "PauseScreen.RETURN_TO_GAME\u003dBack to Game",
+      "PauseScreen.ADVANCEMENTS\u003dAdvancements",
+      "PauseScreen.STATS\u003dStatistics",
+      "PauseScreen.SEND_FEEDBACK\u003dGive Feedback",
+      "PauseScreen.REPORT_BUGS\u003dReport Bugs",
+      "PauseScreen.FEEDBACK_SUBSCREEN\u003dFeedback...",
+      "PauseScreen.OPTIONS\u003dOptions...",
+      "PauseScreen.SHARE_TO_LAN\u003dOpen to LAN",
+      "PauseScreen.PLAYER_REPORTING\u003dPlayer Reporting",
+      "PauseScreen.GAME\u003dGame Menu",
+      "PauseScreen.PAUSED\u003dGame Paused",
+      "Screen.USAGE_NARRATION\u003dUse mouse cursor or Tab button to select element",
+      "Screen.title\u003dGame Menu"
+    ],
+    "widgets": [
+      "Plain|Back to Game|111,68,204,20",
+      "Plain|Advancements|111,92,98,20",
+      "Plain|Statistics|217,92,98,20",
+      "Plain|Feedback...|111,116,98,20",
+      "Plain|Server Links...|217,116,98,20",
+      "Plain|Options...|111,140,98,20",
+      "Plain|Player Reporting|217,140,98,20",
+      "Plain|Disconnect|111,164,204,20",
+      "StringWidget|Game Menu|187,40,52,9"
+    ]
+  },
+  {
+    "scenario": "links_config",
+    "label": "links",
+    "levelTicks": 170,
+    "class": "net.minecraft.client.gui.screens.dialog.ServerLinksDialogScreen",
+    "title": "Server Links",
+    "texts": [
+      "DialogScreen.DISCONNECT\u003dCustom screen rejected",
+      "Screen.USAGE_NARRATION\u003dUse mouse cursor or Tab button to select element",
+      "Screen.title\u003dServer Links"
+    ],
+    "widgets": [
+      "StringWidget|Server Links|166,13,65,9",
+      "Container||48,33,330,174",
+      "Plain|Report Server Bug|58,33,310,20",
+      "Plain|Community Guidelines|58,55,310,20",
+      "Plain|Support|58,77,310,20",
+      "Plain|Status|58,99,310,20",
+      "Plain|Feedback|58,121,310,20",
+      "Plain|Community|58,143,310,20",
+      "Plain|Website|58,165,310,20",
+      "Plain|Forums|58,187,310,20",
+      "Plain|News|58,209,310,20",
+      "Plain|Announcements|58,231,310,20",
+      "Plain|Our Discord|58,253,310,20",
+      "Plain|Back|113,214,200,20",
+      "ImageButton|This is a custom screen. Learn more.|241,7,20,20"
+    ]
+  },
+  {
+    "scenario": "links_config",
+    "label": "confirm",
+    "levelTicks": 200,
+    "class": "net.minecraft.client.gui.screens.ConfirmLinkScreen",
+    "title": "Are you sure you want to open the following website?",
+    "texts": [
+      "ConfirmLinkScreen.WARNING_TEXT\u003dNever open links from people that you don\u0027t trust!",
+      "ConfirmScreen.message\u003dhttps://example.com/support",
+      "ConfirmScreen.yesButtonComponent\u003dYes",
+      "ConfirmScreen.noButtonComponent\u003dNo",
+      "Screen.USAGE_NARRATION\u003dUse mouse cursor or Tab button to select element",
+      "Screen.title\u003dAre you sure you want to open the following website?"
+    ],
+    "widgets": [
+      "StringWidget|Are you sure you want to open the following website?|77,76,271,9",
+      "MultiLineTextWidget|https://example.com/support|140,93,145,9",
+      "StringWidget|Never open links from people that you don\u0027t trust!|86,110,254,9",
+      "Plain|Yes|59,143,100,20",
+      "Plain|Copy to Clipboard|163,143,100,20",
+      "Plain|No|267,143,100,20"
+    ]
+  },
+  {
+    "scenario": "links_play",
+    "label": "pause",
+    "levelTicks": 130,
+    "class": "net.minecraft.client.gui.screens.PauseScreen",
+    "title": "Game Menu",
+    "texts": [
+      "PauseScreen.RETURN_TO_GAME\u003dBack to Game",
+      "PauseScreen.ADVANCEMENTS\u003dAdvancements",
+      "PauseScreen.STATS\u003dStatistics",
+      "PauseScreen.SEND_FEEDBACK\u003dGive Feedback",
+      "PauseScreen.REPORT_BUGS\u003dReport Bugs",
+      "PauseScreen.FEEDBACK_SUBSCREEN\u003dFeedback...",
+      "PauseScreen.OPTIONS\u003dOptions...",
+      "PauseScreen.SHARE_TO_LAN\u003dOpen to LAN",
+      "PauseScreen.PLAYER_REPORTING\u003dPlayer Reporting",
+      "PauseScreen.GAME\u003dGame Menu",
+      "PauseScreen.PAUSED\u003dGame Paused",
+      "Screen.USAGE_NARRATION\u003dUse mouse cursor or Tab button to select element",
+      "Screen.title\u003dGame Menu"
+    ],
+    "widgets": [
+      "Plain|Back to Game|111,68,204,20",
+      "Plain|Advancements|111,92,98,20",
+      "Plain|Statistics|217,92,98,20",
+      "Plain|Feedback...|111,116,98,20",
+      "Plain|Server Links...|217,116,98,20",
+      "Plain|Options...|111,140,98,20",
+      "Plain|Player Reporting|217,140,98,20",
+      "Plain|Disconnect|111,164,204,20",
+      "StringWidget|Game Menu|187,40,52,9"
+    ]
+  },
+  {
+    "scenario": "links_play",
+    "label": "links",
+    "levelTicks": 170,
+    "class": "net.minecraft.client.gui.screens.dialog.ServerLinksDialogScreen",
+    "title": "Server Links",
+    "texts": [
+      "DialogScreen.DISCONNECT\u003dCustom screen rejected",
+      "Screen.USAGE_NARRATION\u003dUse mouse cursor or Tab button to select element",
+      "Screen.title\u003dServer Links"
+    ],
+    "widgets": [
+      "StringWidget|Server Links|166,13,65,9",
+      "Container||48,33,330,174",
+      "Plain|Report Server Bug|58,33,310,20",
+      "Plain|Community Guidelines|58,55,310,20",
+      "Plain|Support|58,77,310,20",
+      "Plain|Status|58,99,310,20",
+      "Plain|Feedback|58,121,310,20",
+      "Plain|Community|58,143,310,20",
+      "Plain|Website|58,165,310,20",
+      "Plain|Forums|58,187,310,20",
+      "Plain|News|58,209,310,20",
+      "Plain|Announcements|58,231,310,20",
+      "Plain|Our Discord|58,253,310,20",
+      "Plain|Back|113,214,200,20",
+      "ImageButton|This is a custom screen. Learn more.|241,7,20,20"
+    ]
+  },
+  {
+    "scenario": "links_play",
+    "label": "confirm",
+    "levelTicks": 200,
+    "class": "net.minecraft.client.gui.screens.ConfirmLinkScreen",
+    "title": "Are you sure you want to open the following website?",
+    "texts": [
+      "ConfirmLinkScreen.WARNING_TEXT\u003dNever open links from people that you don\u0027t trust!",
+      "ConfirmScreen.message\u003dhttps://example.com/support",
+      "ConfirmScreen.yesButtonComponent\u003dYes",
+      "ConfirmScreen.noButtonComponent\u003dNo",
+      "Screen.USAGE_NARRATION\u003dUse mouse cursor or Tab button to select element",
+      "Screen.title\u003dAre you sure you want to open the following website?"
+    ],
+    "widgets": [
+      "StringWidget|Are you sure you want to open the following website?|77,76,271,9",
+      "MultiLineTextWidget|https://example.com/support|140,93,145,9",
+      "StringWidget|Never open links from people that you don\u0027t trust!|86,110,254,9",
+      "Plain|Yes|59,143,100,20",
+      "Plain|Copy to Clipboard|163,143,100,20",
+      "Plain|No|267,143,100,20"
+    ]
+  },
+  {
+    "scenario": "links_none",
+    "label": "pause",
+    "levelTicks": 130,
+    "class": "net.minecraft.client.gui.screens.PauseScreen",
+    "title": "Game Menu",
+    "texts": [
+      "PauseScreen.RETURN_TO_GAME\u003dBack to Game",
+      "PauseScreen.ADVANCEMENTS\u003dAdvancements",
+      "PauseScreen.STATS\u003dStatistics",
+      "PauseScreen.SEND_FEEDBACK\u003dGive Feedback",
+      "PauseScreen.REPORT_BUGS\u003dReport Bugs",
+      "PauseScreen.FEEDBACK_SUBSCREEN\u003dFeedback...",
+      "PauseScreen.OPTIONS\u003dOptions...",
+      "PauseScreen.SHARE_TO_LAN\u003dOpen to LAN",
+      "PauseScreen.PLAYER_REPORTING\u003dPlayer Reporting",
+      "PauseScreen.GAME\u003dGame Menu",
+      "PauseScreen.PAUSED\u003dGame Paused",
+      "Screen.USAGE_NARRATION\u003dUse mouse cursor or Tab button to select element",
+      "Screen.title\u003dGame Menu"
+    ],
+    "widgets": [
+      "Plain|Back to Game|111,68,204,20",
+      "Plain|Advancements|111,92,98,20",
+      "Plain|Statistics|217,92,98,20",
+      "Plain|Give Feedback|111,116,98,20",
+      "Plain|Report Bugs|217,116,98,20",
+      "Plain|Options...|111,140,98,20",
+      "Plain|Player Reporting|217,140,98,20",
+      "Plain|Disconnect|111,164,204,20",
+      "StringWidget|Game Menu|187,40,52,9"
+    ]
+  },
+  {
+    "scenario": "links_replaced",
+    "label": "pause",
+    "levelTicks": 130,
+    "class": "net.minecraft.client.gui.screens.PauseScreen",
+    "title": "Game Menu",
+    "texts": [
+      "PauseScreen.RETURN_TO_GAME\u003dBack to Game",
+      "PauseScreen.ADVANCEMENTS\u003dAdvancements",
+      "PauseScreen.STATS\u003dStatistics",
+      "PauseScreen.SEND_FEEDBACK\u003dGive Feedback",
+      "PauseScreen.REPORT_BUGS\u003dReport Bugs",
+      "PauseScreen.FEEDBACK_SUBSCREEN\u003dFeedback...",
+      "PauseScreen.OPTIONS\u003dOptions...",
+      "PauseScreen.SHARE_TO_LAN\u003dOpen to LAN",
+      "PauseScreen.PLAYER_REPORTING\u003dPlayer Reporting",
+      "PauseScreen.GAME\u003dGame Menu",
+      "PauseScreen.PAUSED\u003dGame Paused",
+      "Screen.USAGE_NARRATION\u003dUse mouse cursor or Tab button to select element",
+      "Screen.title\u003dGame Menu"
+    ],
+    "widgets": [
+      "Plain|Back to Game|111,68,204,20",
+      "Plain|Advancements|111,92,98,20",
+      "Plain|Statistics|217,92,98,20",
+      "Plain|Feedback...|111,116,98,20",
+      "Plain|Server Links...|217,116,98,20",
+      "Plain|Options...|111,140,98,20",
+      "Plain|Player Reporting|217,140,98,20",
+      "Plain|Disconnect|111,164,204,20",
+      "StringWidget|Game Menu|187,40,52,9"
+    ]
+  },
+  {
+    "scenario": "links_replaced",
+    "label": "links",
+    "levelTicks": 170,
+    "class": "net.minecraft.client.gui.screens.dialog.ServerLinksDialogScreen",
+    "title": "Server Links",
+    "texts": [
+      "DialogScreen.DISCONNECT\u003dCustom screen rejected",
+      "Screen.USAGE_NARRATION\u003dUse mouse cursor or Tab button to select element",
+      "Screen.title\u003dServer Links"
+    ],
+    "widgets": [
+      "StringWidget|Server Links|166,13,65,9",
+      "Container||48,63,330,20",
+      "Plain|Custom|58,63,310,20",
+      "Plain|Back|113,214,200,20",
+      "ImageButton|This is a custom screen. Learn more.|241,7,20,20"
+    ]
+  },
+  {
+    "scenario": "play_accept",
+    "label": "prompt-0",
+    "levelTicks": 7,
+    "class": "net.minecraft.client.multiplayer.ClientCommonPacketListenerImpl$PackConfirmScreen",
+    "title": "This server recommends the use of a custom resource pack.",
+    "texts": [
+      "ConfirmScreen.message\u003dWould you like to download and install it automagically?\n\nMessage from server:\nUse the Mako test pack?",
+      "ConfirmScreen.yesButtonComponent\u003dYes",
+      "ConfirmScreen.noButtonComponent\u003dNo",
+      "Screen.USAGE_NARRATION\u003dUse mouse cursor or Tab button to select element",
+      "Screen.title\u003dThis server recommends the use of a custom resource pack."
+    ],
+    "widgets": [
+      "StringWidget|This server recommends the use of a custom resource pack.|58,71,310,9",
+      "MultiLineTextWidget|Would you like to download and install it automagically?\n\nMessage from server:\nUse the Mako test pack?|76,88,274,36",
+      "Plain|Yes|61,148,150,20",
+      "Plain|No|215,148,150,20"
+    ]
+  },
+  {
+    "scenario": "play_accept",
+    "label": "disconnected",
+    "levelTicks": 181,
+    "class": "net.minecraft.client.gui.screens.DisconnectedScreen",
+    "title": "Connection Lost",
+    "texts": [
+      "DisconnectedScreen.TO_SERVER_LIST\u003dBack to Server List",
+      "DisconnectedScreen.TO_TITLE\u003dBack to Title Screen",
+      "DisconnectedScreen.REPORT_TO_SERVER_TITLE\u003dReport To Server",
+      "DisconnectedScreen.OPEN_REPORT_DIR_TITLE\u003dOpen Report Directory",
+      "DisconnectedScreen.buttonText\u003dBack to Server List",
+      "Screen.USAGE_NARRATION\u003dUse mouse cursor or Tab button to select element",
+      "Screen.title\u003dConnection Lost"
+    ],
+    "widgets": [
+      "StringWidget|Connection Lost|173,89,80,9",
+      "MultiLineTextWidget|Disconnected|180,118,66,9",
+      "Plain|Back to Server List|113,139,200,20"
+    ]
+  },
+  {
+    "scenario": "play_decline",
+    "label": "prompt-0",
+    "levelTicks": 7,
+    "class": "net.minecraft.client.multiplayer.ClientCommonPacketListenerImpl$PackConfirmScreen",
+    "title": "This server recommends the use of a custom resource pack.",
+    "texts": [
+      "ConfirmScreen.message\u003dWould you like to download and install it automagically?",
+      "ConfirmScreen.yesButtonComponent\u003dYes",
+      "ConfirmScreen.noButtonComponent\u003dNo",
+      "Screen.USAGE_NARRATION\u003dUse mouse cursor or Tab button to select element",
+      "Screen.title\u003dThis server recommends the use of a custom resource pack."
+    ],
+    "widgets": [
+      "StringWidget|This server recommends the use of a custom resource pack.|58,85,310,9",
+      "MultiLineTextWidget|Would you like to download and install it automagically?|76,102,274,9",
+      "Plain|Yes|61,135,150,20",
+      "Plain|No|215,135,150,20"
+    ]
+  },
+  {
+    "scenario": "play_decline",
+    "label": "disconnected",
+    "levelTicks": 141,
+    "class": "net.minecraft.client.gui.screens.DisconnectedScreen",
+    "title": "Connection Lost",
+    "texts": [
+      "DisconnectedScreen.TO_SERVER_LIST\u003dBack to Server List",
+      "DisconnectedScreen.TO_TITLE\u003dBack to Title Screen",
+      "DisconnectedScreen.REPORT_TO_SERVER_TITLE\u003dReport To Server",
+      "DisconnectedScreen.OPEN_REPORT_DIR_TITLE\u003dOpen Report Directory",
+      "DisconnectedScreen.buttonText\u003dBack to Server List",
+      "Screen.USAGE_NARRATION\u003dUse mouse cursor or Tab button to select element",
+      "Screen.title\u003dConnection Lost"
+    ],
+    "widgets": [
+      "StringWidget|Connection Lost|173,89,80,9",
+      "MultiLineTextWidget|Disconnected|180,118,66,9",
+      "Plain|Back to Server List|113,139,200,20"
+    ]
+  },
+  {
+    "scenario": "play_bad_hash",
+    "label": "prompt-0",
+    "levelTicks": 7,
+    "class": "net.minecraft.client.multiplayer.ClientCommonPacketListenerImpl$PackConfirmScreen",
+    "title": "This server recommends the use of a custom resource pack.",
+    "texts": [
+      "ConfirmScreen.message\u003dWould you like to download and install it automagically?",
+      "ConfirmScreen.yesButtonComponent\u003dYes",
+      "ConfirmScreen.noButtonComponent\u003dNo",
+      "Screen.USAGE_NARRATION\u003dUse mouse cursor or Tab button to select element",
+      "Screen.title\u003dThis server recommends the use of a custom resource pack."
+    ],
+    "widgets": [
+      "StringWidget|This server recommends the use of a custom resource pack.|58,85,310,9",
+      "MultiLineTextWidget|Would you like to download and install it automagically?|76,102,274,9",
+      "Plain|Yes|61,135,150,20",
+      "Plain|No|215,135,150,20"
+    ]
+  },
+  {
+    "scenario": "play_bad_hash",
+    "label": "disconnected",
+    "levelTicks": 147,
+    "class": "net.minecraft.client.gui.screens.DisconnectedScreen",
+    "title": "Connection Lost",
+    "texts": [
+      "DisconnectedScreen.TO_SERVER_LIST\u003dBack to Server List",
+      "DisconnectedScreen.TO_TITLE\u003dBack to Title Screen",
+      "DisconnectedScreen.REPORT_TO_SERVER_TITLE\u003dReport To Server",
+      "DisconnectedScreen.OPEN_REPORT_DIR_TITLE\u003dOpen Report Directory",
+      "DisconnectedScreen.buttonText\u003dBack to Server List",
+      "Screen.USAGE_NARRATION\u003dUse mouse cursor or Tab button to select element",
+      "Screen.title\u003dConnection Lost"
+    ],
+    "widgets": [
+      "StringWidget|Connection Lost|173,72,80,9",
+      "MultiLineTextWidget|Internal Exception: io.netty.channel.unix.Errors$NativeIoException: recvAddress(..) failed with error(-104): Connection reset by peer|46,101,334,18",
+      "Plain|Open Report Directory|113,131,200,20",
+      "Plain|Back to Server List|113,155,200,20"
+    ]
+  },
+  {
+    "scenario": "play_invalid_url",
+    "label": "disconnected",
+    "levelTicks": 147,
+    "class": "net.minecraft.client.gui.screens.DisconnectedScreen",
+    "title": "Connection Lost",
+    "texts": [
+      "DisconnectedScreen.TO_SERVER_LIST\u003dBack to Server List",
+      "DisconnectedScreen.TO_TITLE\u003dBack to Title Screen",
+      "DisconnectedScreen.REPORT_TO_SERVER_TITLE\u003dReport To Server",
+      "DisconnectedScreen.OPEN_REPORT_DIR_TITLE\u003dOpen Report Directory",
+      "DisconnectedScreen.buttonText\u003dBack to Server List",
+      "Screen.USAGE_NARRATION\u003dUse mouse cursor or Tab button to select element",
+      "Screen.title\u003dConnection Lost"
+    ],
+    "widgets": [
+      "StringWidget|Connection Lost|173,72,80,9",
+      "MultiLineTextWidget|Internal Exception: io.netty.channel.unix.Errors$NativeIoException: recvAddress(..) failed with error(-104): Connection reset by peer|46,101,334,18",
+      "Plain|Open Report Directory|113,131,200,20",
+      "Plain|Back to Server List|113,155,200,20"
+    ]
+  },
+  {
+    "scenario": "play_forced_accept",
+    "label": "prompt-0",
+    "levelTicks": 8,
+    "class": "net.minecraft.client.multiplayer.ClientCommonPacketListenerImpl$PackConfirmScreen",
+    "title": "This server requires the use of a custom resource pack.",
+    "texts": [
+      "ConfirmScreen.message\u003dRejecting this custom resource pack will disconnect you from this server.\n\nMessage from server:\nRequired",
+      "ConfirmScreen.yesButtonComponent\u003dProceed",
+      "ConfirmScreen.noButtonComponent\u003dDisconnect",
+      "Screen.USAGE_NARRATION\u003dUse mouse cursor or Tab button to select element",
+      "Screen.title\u003dThis server requires the use of a custom resource pack."
+    ],
+    "widgets": [
+      "StringWidget|This server requires the use of a custom resource pack.|66,67,294,9",
+      "MultiLineTextWidget|Rejecting this custom resource pack will disconnect you from this server.\n\nMessage from server:\nRequired|27,84,372,45",
+      "Plain|Proceed|61,153,150,20",
+      "Plain|Disconnect|215,153,150,20"
+    ]
+  },
+  {
+    "scenario": "play_forced_accept",
+    "label": "disconnected",
+    "levelTicks": 187,
+    "class": "net.minecraft.client.gui.screens.DisconnectedScreen",
+    "title": "Connection Lost",
+    "texts": [
+      "DisconnectedScreen.TO_SERVER_LIST\u003dBack to Server List",
+      "DisconnectedScreen.TO_TITLE\u003dBack to Title Screen",
+      "DisconnectedScreen.REPORT_TO_SERVER_TITLE\u003dReport To Server",
+      "DisconnectedScreen.OPEN_REPORT_DIR_TITLE\u003dOpen Report Directory",
+      "DisconnectedScreen.buttonText\u003dBack to Server List",
+      "Screen.USAGE_NARRATION\u003dUse mouse cursor or Tab button to select element",
+      "Screen.title\u003dConnection Lost"
+    ],
+    "widgets": [
+      "StringWidget|Connection Lost|173,72,80,9",
+      "MultiLineTextWidget|Internal Exception: io.netty.channel.unix.Errors$NativeIoException: recvAddress(..) failed with error(-104): Connection reset by peer|46,101,334,18",
+      "Plain|Open Report Directory|113,131,200,20",
+      "Plain|Back to Server List|113,155,200,20"
+    ]
+  },
+  {
+    "scenario": "play_forced_decline",
+    "label": "prompt-0",
+    "levelTicks": 8,
+    "class": "net.minecraft.client.multiplayer.ClientCommonPacketListenerImpl$PackConfirmScreen",
+    "title": "This server requires the use of a custom resource pack.",
+    "texts": [
+      "ConfirmScreen.message\u003dRejecting this custom resource pack will disconnect you from this server.",
+      "ConfirmScreen.yesButtonComponent\u003dProceed",
+      "ConfirmScreen.noButtonComponent\u003dDisconnect",
+      "Screen.USAGE_NARRATION\u003dUse mouse cursor or Tab button to select element",
+      "Screen.title\u003dThis server requires the use of a custom resource pack."
+    ],
+    "widgets": [
+      "StringWidget|This server requires the use of a custom resource pack.|66,80,294,9",
+      "MultiLineTextWidget|Rejecting this custom resource pack will disconnect you from this server.|27,97,372,18",
+      "Plain|Proceed|61,139,150,20",
+      "Plain|Disconnect|215,139,150,20"
+    ]
+  },
+  {
+    "scenario": "play_forced_decline",
+    "label": "disconnected",
+    "levelTicks": 32,
+    "class": "net.minecraft.client.gui.screens.DisconnectedScreen",
+    "title": "Connection Lost",
+    "texts": [
+      "DisconnectedScreen.TO_SERVER_LIST\u003dBack to Server List",
+      "DisconnectedScreen.TO_TITLE\u003dBack to Title Screen",
+      "DisconnectedScreen.REPORT_TO_SERVER_TITLE\u003dReport To Server",
+      "DisconnectedScreen.OPEN_REPORT_DIR_TITLE\u003dOpen Report Directory",
+      "DisconnectedScreen.buttonText\u003dBack to Server List",
+      "Screen.USAGE_NARRATION\u003dUse mouse cursor or Tab button to select element",
+      "Screen.title\u003dConnection Lost"
+    ],
+    "widgets": [
+      "StringWidget|Connection Lost|173,89,80,9",
+      "MultiLineTextWidget|This server requires a custom resource pack|96,118,235,9",
+      "Plain|Back to Server List|113,139,200,20"
+    ]
+  },
+  {
+    "scenario": "play_forced_bad_hash",
+    "label": "prompt-0",
+    "levelTicks": 7,
+    "class": "net.minecraft.client.multiplayer.ClientCommonPacketListenerImpl$PackConfirmScreen",
+    "title": "This server requires the use of a custom resource pack.",
+    "texts": [
+      "ConfirmScreen.message\u003dRejecting this custom resource pack will disconnect you from this server.",
+      "ConfirmScreen.yesButtonComponent\u003dProceed",
+      "ConfirmScreen.noButtonComponent\u003dDisconnect",
+      "Screen.USAGE_NARRATION\u003dUse mouse cursor or Tab button to select element",
+      "Screen.title\u003dThis server requires the use of a custom resource pack."
+    ],
+    "widgets": [
+      "StringWidget|This server requires the use of a custom resource pack.|66,80,294,9",
+      "MultiLineTextWidget|Rejecting this custom resource pack will disconnect you from this server.|27,97,372,18",
+      "Plain|Proceed|61,139,150,20",
+      "Plain|Disconnect|215,139,150,20"
+    ]
+  },
+  {
+    "scenario": "play_forced_bad_hash",
+    "label": "after_press",
+    "levelTicks": 60
+  },
+  {
+    "scenario": "play_forced_bad_hash",
+    "label": "later",
+    "levelTicks": 260
+  },
+  {
+    "scenario": "play_forced_bad_hash",
+    "label": "disconnected",
+    "levelTicks": 287,
+    "class": "net.minecraft.client.gui.screens.DisconnectedScreen",
+    "title": "Connection Lost",
+    "texts": [
+      "DisconnectedScreen.TO_SERVER_LIST\u003dBack to Server List",
+      "DisconnectedScreen.TO_TITLE\u003dBack to Title Screen",
+      "DisconnectedScreen.REPORT_TO_SERVER_TITLE\u003dReport To Server",
+      "DisconnectedScreen.OPEN_REPORT_DIR_TITLE\u003dOpen Report Directory",
+      "DisconnectedScreen.buttonText\u003dBack to Server List",
+      "Screen.USAGE_NARRATION\u003dUse mouse cursor or Tab button to select element",
+      "Screen.title\u003dConnection Lost"
+    ],
+    "widgets": [
+      "StringWidget|Connection Lost|173,72,80,9",
+      "MultiLineTextWidget|Internal Exception: io.netty.channel.unix.Errors$NativeIoException: recvAddress(..) failed with error(-104): Connection reset by peer|46,101,334,18",
+      "Plain|Open Report Directory|113,131,200,20",
+      "Plain|Back to Server List|113,155,200,20"
+    ]
+  },
+  {
+    "scenario": "play_pop_unknown",
+    "label": "disconnected",
+    "levelTicks": 62,
+    "class": "net.minecraft.client.gui.screens.DisconnectedScreen",
+    "title": "Connection Lost",
+    "texts": [
+      "DisconnectedScreen.TO_SERVER_LIST\u003dBack to Server List",
+      "DisconnectedScreen.TO_TITLE\u003dBack to Title Screen",
+      "DisconnectedScreen.REPORT_TO_SERVER_TITLE\u003dReport To Server",
+      "DisconnectedScreen.OPEN_REPORT_DIR_TITLE\u003dOpen Report Directory",
+      "DisconnectedScreen.buttonText\u003dBack to Server List",
+      "Screen.USAGE_NARRATION\u003dUse mouse cursor or Tab button to select element",
+      "Screen.title\u003dConnection Lost"
+    ],
+    "widgets": [
+      "StringWidget|Connection Lost|173,89,80,9",
+      "MultiLineTextWidget|Disconnected|180,118,66,9",
+      "Plain|Back to Server List|113,139,200,20"
+    ]
+  },
+  {
+    "scenario": "config_accept_then_play",
+    "label": "prompt-0",
+    "levelTicks": 0,
+    "class": "net.minecraft.client.multiplayer.ClientCommonPacketListenerImpl$PackConfirmScreen",
+    "title": "This server recommends the use of a custom resource pack.",
+    "texts": [
+      "ConfirmScreen.message\u003dWould you like to download and install it automagically?\n\nMessage from server:\nConfig pack",
+      "ConfirmScreen.yesButtonComponent\u003dYes",
+      "ConfirmScreen.noButtonComponent\u003dNo",
+      "Screen.USAGE_NARRATION\u003dUse mouse cursor or Tab button to select element",
+      "Screen.title\u003dThis server recommends the use of a custom resource pack."
+    ],
+    "widgets": [
+      "StringWidget|This server recommends the use of a custom resource pack.|58,71,310,9",
+      "MultiLineTextWidget|Would you like to download and install it automagically?\n\nMessage from server:\nConfig pack|76,88,274,36",
+      "Plain|Yes|61,148,150,20",
+      "Plain|No|215,148,150,20"
+    ]
+  },
+  {
+    "scenario": "config_accept_then_play",
+    "label": "disconnected",
+    "levelTicks": 167,
+    "class": "net.minecraft.client.gui.screens.DisconnectedScreen",
+    "title": "Connection Lost",
+    "texts": [
+      "DisconnectedScreen.TO_SERVER_LIST\u003dBack to Server List",
+      "DisconnectedScreen.TO_TITLE\u003dBack to Title Screen",
+      "DisconnectedScreen.REPORT_TO_SERVER_TITLE\u003dReport To Server",
+      "DisconnectedScreen.OPEN_REPORT_DIR_TITLE\u003dOpen Report Directory",
+      "DisconnectedScreen.buttonText\u003dBack to Server List",
+      "Screen.USAGE_NARRATION\u003dUse mouse cursor or Tab button to select element",
+      "Screen.title\u003dConnection Lost"
+    ],
+    "widgets": [
+      "StringWidget|Connection Lost|173,72,80,9",
+      "MultiLineTextWidget|Internal Exception: io.netty.channel.unix.Errors$NativeIoException: recvAddress(..) failed with error(-104): Connection reset by peer|46,101,334,18",
+      "Plain|Open Report Directory|113,131,200,20",
+      "Plain|Back to Server List|113,155,200,20"
+    ]
+  }
+]

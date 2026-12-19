@@ -1,4 +1,4 @@
-use std::f32::consts::{FRAC_PI_2, FRAC_PI_8, PI};
+use std::f32::consts::{FRAC_PI_2, FRAC_PI_8, PI, TAU};
 
 use glam::{Mat4, Vec3};
 use mako_assets::{Image, VersionJar};
@@ -795,6 +795,9 @@ pub struct MobPose {
     pub limb_amount: f32,
     pub age: f32,
     pub swing: f32,
+    /// The swing uses the off hand (Animate action 3): the left arm swings and the body twists
+    /// the other way.
+    pub swing_off_hand: bool,
     pub on_ground: bool,
     /// An item in the right and left hand: the arm is raised a little
     /// (vanilla `ArmPose.ITEM`).
@@ -825,6 +828,7 @@ impl Default for MobPose {
             limb_amount: 0.0,
             age: 0.0,
             swing: 0.0,
+            swing_off_hand: false,
             on_ground: false,
             holding: [false; 2],
             sneaking: false,
@@ -981,6 +985,63 @@ fn animate(joints: &mut [Joint], parts: &[MobPart], pose: &MobPose) {
     }
 }
 
+/// The attack swing of the humanoid models (players, mannequins, zombies, skeletons and the
+/// like): the body twists, the arms move out from the shoulders and the swinging arm sweeps
+/// down and across. A model counts as humanoid when it has a head, a body and both arms driven
+/// by `Arm` or `RaisedArm` (a raised zombie arm keeps its own angles, the swing only twists
+/// the body and shifts the shoulders).
+fn attack_swing(joints: &mut [Joint], parts: &[MobPart], pose: &MobPose) {
+    if pose.swing <= 0.0 {
+        return;
+    }
+    let find = |name: &str| parts.iter().position(|p| p.name == name);
+    let (Some(body), Some(right), Some(left)) = (find("body"), find("right_arm"), find("left_arm"))
+    else {
+        return;
+    };
+    let raised = |i: usize| matches!(parts[i].anim, PartAnim::RaisedArm { .. });
+    let swings = |i: usize| {
+        matches!(
+            parts[i].anim,
+            PartAnim::Arm { .. } | PartAnim::RaisedArm { .. }
+        )
+    };
+    if !swings(right) || !swings(left) {
+        return;
+    }
+    let progress = pose.swing.min(1.0);
+    let mut twist = (progress.sqrt() * TAU).sin() * 0.2;
+    if pose.swing_off_hand {
+        twist = -twist;
+    }
+    joints[body].angles.y = twist;
+    let (sin, cos) = twist.sin_cos();
+    joints[right].pivot.z = sin * 5.0;
+    joints[right].pivot.x = -cos * 5.0;
+    joints[left].pivot.z = -sin * 5.0;
+    joints[left].pivot.x = cos * 5.0;
+    let arm = if pose.swing_off_hand { left } else { right };
+    if !raised(right) {
+        joints[right].angles.y += twist;
+    }
+    if !raised(left) {
+        joints[left].angles.y += twist;
+        joints[left].angles.x += twist;
+    }
+    if raised(arm) {
+        return;
+    }
+    let rest = 1.0 - progress;
+    let eased = 1.0 - rest * rest * rest * rest;
+    let lift = (eased * PI).sin();
+    let arc = (progress * PI).sin();
+    let follow = arc * -(pose.head_pitch.to_radians() - 0.7) * 0.75;
+    let a = &mut joints[arm].angles;
+    a.x -= lift * 1.2 + follow;
+    a.y += twist * 2.0;
+    a.z += arc * -0.4;
+}
+
 /// The lean of a swimming or crawling player, applied on the entity before the model is flipped:
 /// the body turns from upright toward lying along the ground (crawling) or along the look
 /// direction (in water) by the swim amount.
@@ -1135,6 +1196,7 @@ impl MobModel {
             joint.angles = Vec3::from(part.angles);
         }
         animate(&mut joints, self.parts, pose);
+        attack_swing(&mut joints, self.parts, pose);
         let whole_baby = if pose.baby && self.baby == Baby::Whole {
             0.5
         } else {
@@ -1647,6 +1709,48 @@ mod tests {
             .map(|c| c.distance(moving.position))
             .fold(f32::MAX, f32::min);
         assert!(near < 3.0);
+    }
+
+    #[test]
+    fn humanoid_attack_swing_lifts_the_swinging_arm_and_twists_the_body() {
+        for name in [
+            "minecraft:wither_skeleton",
+            "minecraft:player",
+            "minecraft:mannequin",
+        ] {
+            let model = mob_model(name).unwrap();
+            let arm_pivot = |swing: f32, off: bool, mats: &mut [Mat4; MAX_PARTS]| {
+                let pose = MobPose {
+                    swing,
+                    swing_off_hand: off,
+                    ..pose()
+                };
+                let mut quads = Vec::new();
+                model.quads_and_parts(&pose, &mut quads, mats);
+                let right = model.part_index("right_arm").unwrap();
+                let left = model.part_index("left_arm").unwrap();
+                (
+                    mats[right].transform_vector3(-Vec3::Y),
+                    mats[left].transform_vector3(-Vec3::Y),
+                )
+            };
+            let mut mats = [Mat4::IDENTITY; MAX_PARTS];
+            let (rest_r, rest_l) = arm_pivot(0.0, false, &mut mats);
+            let (mid_r, mid_l) = arm_pivot(0.5, false, &mut mats);
+            assert!((mid_r - rest_r).length() > 0.3, "{name} right arm moves");
+            assert!(
+                (mid_l - rest_l).length() > 0.01,
+                "{name} left arm follows the twist"
+            );
+            let (off_r, off_l) = arm_pivot(0.5, true, &mut mats);
+            assert!(
+                (off_l - rest_l).length() > 0.3,
+                "{name} off hand swings the left arm"
+            );
+            assert!((off_r - rest_r).length() < (mid_r - rest_r).length());
+            let (end_r, end_l) = arm_pivot(0.0, true, &mut mats);
+            assert!((end_r - rest_r).length() < 1e-5 && (end_l - rest_l).length() < 1e-5);
+        }
     }
 
     #[test]

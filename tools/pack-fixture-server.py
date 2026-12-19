@@ -12,11 +12,22 @@ push the server reads until the client has sent a final status (loaded, declined
 download, invalid URL, failed reload, discarded), optionally pops the pack, reads a little more,
 and ends the connection with a disconnect. OUT.json holds, per scenario, every client packet
 (milliseconds since the push, packet id, hex body) and the Resource Pack Response statuses.
+
+Play scenarios ("stage": "play") go on to a real join: configuration (registries replayed from
+the recorded join in `--join`, default traces/1.21.11-sound/join.json, which needs the repo
+root as working directory), then play with one empty chunk. "config" lists events sent in
+configuration, "script" events sent "at" milliseconds after the player position, "end" is the
+run time in milliseconds. An event is {"kind": "payload", "channel", "data" (hex)},
+{"kind": "links", "links": [{"known": id | "label": text, "url"}]},
+{"kind": "pack", "id", "url", "hash", "forced", "prompt"}, {"kind": "pop", "id": N | null} or
+{"kind": "disconnect", "text"}. The same file drives the oracle (PackSession), whose "steps"
+(tick since the world appeared; open, press, probe, shot) are ignored here.
 """
 import argparse
 import hashlib
 import http.server
 import json
+import os
 import socket
 import struct
 import sys
@@ -164,6 +175,185 @@ def login(sock):
             return name
 
 
+def uuid_of(number):
+    return struct.pack(">QQ", PACK_ID, number)
+
+
+def nbt_text(text):
+    return text_nbt(text)
+
+
+def event_frame(event, play, url, sha1):
+    """The packet for a scripted event, with the ids of configuration or play state."""
+    kind = event["kind"]
+    if kind == "payload":
+        return frame(0x18 if play else 0x01, string(event["channel"]) + bytes.fromhex(event.get("data", "")))
+    if kind == "links":
+        body = varint(len(event["links"]))
+        for link in event["links"]:
+            if "known" in link:
+                body += b"\x01" + varint(link["known"])
+            else:
+                body += b"\x00" + nbt_text(link["label"])
+            body += string(link["url"])
+        return frame(0x87 if play else 0x10, body)
+    if kind == "pack":
+        pack_url = url if event.get("url", "pack") == "pack" else "not a url"
+        pack_hash = {"good": sha1, "bad": "0123456789abcdef0123456789abcdef01234567", "none": ""}[
+            event.get("hash", "good")
+        ]
+        body = uuid_of(event.get("id", 1)) + string(pack_url) + string(pack_hash)
+        body += bytes([1 if event.get("forced") else 0])
+        prompt = event.get("prompt")
+        body += bytes([1]) + text_nbt(prompt) if prompt else bytes([0])
+        return frame(0x4F if play else 0x09, body)
+    if kind == "pop":
+        body = bytes([0]) if event.get("id") is None else bytes([1]) + uuid_of(event["id"])
+        return frame(0x4E if play else 0x08, body)
+    if kind == "disconnect":
+        return frame(0x20 if play else 0x02, text_nbt(event.get("text", "pack fixture done")))
+    raise ValueError(kind)
+
+
+NOISE = {0x0C, 0x1D, 0x1E, 0x1F, 0x20}
+
+
+def registry_index(wire, wanted):
+    """Index of `wanted` in a Registry Data body whose entries carry no inline data."""
+    name, i = read_string(wire, 0)
+    count = 0
+    for shift in range(0, 35, 7):
+        byte = wire[i]
+        i += 1
+        count |= (byte & 0x7F) << shift
+        if not byte & 0x80:
+            break
+    for index in range(count):
+        entry, i = read_string(wire, i)
+        has_data = wire[i]
+        i += 1
+        if has_data:
+            raise ValueError("registry entry with data")
+        if entry == wanted:
+            return index
+    raise ValueError(wanted)
+
+
+def empty_chunk(x, z):
+    section = b"\x00\x00" + b"\x00\x00\x00" + b"\x00\x00\x00"
+    data = section * 24
+    body = struct.pack(">ii", x, z) + varint(0) + varint(len(data)) + data + varint(0)
+    body += varint(0) * 4 + varint(0) * 2  # four empty masks, no sky and no block light arrays
+    return frame(0x2C, body)
+
+
+def join_play(sock, scenario, join_path, url, sha1, log, t0):
+    """Configuration (registries replayed from a recorded real join) and the start of play."""
+    traffic = json.load(open(join_path))["traffic"]
+    wires = {}
+    for entry in traffic[:40]:
+        if entry["dir"] == "clientbound" and "wire" in entry:
+            wires.setdefault(entry["name"], []).append(bytes.fromhex(entry["wire"]))
+    dimension_index = 0
+
+    def ms():
+        return int((time.monotonic() - t0) * 1000)
+
+    def note(packet_id, data, state):
+        if state == "play" and packet_id in NOISE:
+            return
+        log["frames"].append({"ms": ms(), "state": state, "id": packet_id, "hex": data.hex()})
+        if state == "config" and packet_id == 0x06 and len(data) >= 17 or state == "play" and packet_id == 0x30:
+            log["statuses"].append({"ms": ms(), "state": state, "uuid": data[:16].hex(), "status": data[16]})
+
+    def wait_for(packet_id, state, seconds=20):
+        deadline = time.monotonic() + seconds
+        sock.settimeout(0.5)
+        while time.monotonic() < deadline:
+            try:
+                pid, data = read_frame(sock)
+            except socket.timeout:
+                continue
+            note(pid, data, state)
+            if pid == packet_id:
+                return
+        raise Closed()
+
+    sock.sendall(frame(0x0C, wires["minecraft:update_enabled_features"][0]))
+    sock.sendall(frame(0x0E, wires["minecraft:select_known_packs"][0]))
+    wait_for(0x07, "config")
+    for wire in wires["minecraft:registry_data"]:
+        sock.sendall(frame(0x07, wire))
+        if read_string(wire, 0)[0] == "minecraft:dimension_type":
+            dimension_index = registry_index(wire, "minecraft:overworld")
+    tags = os.path.join(os.path.dirname(join_path), "..", "..", "fixtures", "update-tags-1211.hex")
+    if os.path.exists(tags):
+        sock.sendall(frame(0x0D, bytes.fromhex(open(tags).read().strip())))
+    else:
+        sock.sendall(frame(0x0D, varint(0)))  # no tags: the client cannot finish loading its registries
+    for event in scenario.get("config", []):
+        sock.sendall(event_frame(event, False, url, sha1))
+        log["config_events"] = log.get("config_events", 0) + 1
+    # Let the client answer what config events ask for before configuration ends.
+    settle = time.monotonic() + scenario.get("config_settle", 1.5)
+    sock.settimeout(0.25)
+    while time.monotonic() < settle:
+        try:
+            pid, data = read_frame(sock)
+        except socket.timeout:
+            continue
+        note(pid, data, "config")
+    sock.sendall(frame(0x03))
+    wait_for(0x03, "config")
+    t0 = time.monotonic()
+    log["play_start"] = ms()
+    login = struct.pack(">i", 1) + b"\x00" + varint(1) + string("minecraft:overworld")
+    login += varint(1) + varint(8) + varint(8) + b"\x00\x01\x00"
+    login += varint(dimension_index) + string("minecraft:overworld") + struct.pack(">q", 0)
+    login += struct.pack(">bBBB", 0, 255, 0, 0) + b"\x00" + varint(0) + varint(63) + b"\x01"
+    sock.sendall(frame(0x30, login))
+    sock.sendall(frame(0x26, bytes([13]) + struct.pack(">f", 0.0)))
+    sock.sendall(frame(0x5C, varint(0) + varint(0)))
+    sock.sendall(frame(0x0C))
+    sock.sendall(empty_chunk(0, 0))
+    sock.sendall(frame(0x0B, varint(1)))
+    position = varint(1) + struct.pack(">dddddd", 0.5, 4.0, 0.5, 0, 0, 0) + struct.pack(">ff", 0.0, 0.0) + struct.pack(">i", 0)
+    sock.sendall(frame(0x46, position))
+    return t0, note
+
+
+def run_play_scenario(sock, scenario, url, sha1, join_path):
+    log = {"name": scenario["name"], "stage": "play", "frames": [], "statuses": []}
+    t0 = time.monotonic()
+    try:
+        t0, note = join_play(sock, scenario, join_path, url, sha1, log, t0)
+        script = sorted(scenario.get("script", []), key=lambda e: e["at"])
+        end = scenario.get("end", 12000)
+        log["sent"] = []
+        last_keepalive = time.monotonic()
+        sock.settimeout(0.05)
+        while int((time.monotonic() - t0) * 1000) < end:
+            now_ms = int((time.monotonic() - t0) * 1000)
+            while script and script[0]["at"] <= now_ms:
+                event = script.pop(0)
+                packet = event_frame(event, True, url, sha1)
+                sock.sendall(packet)
+                log["sent"].append({"ms": now_ms, "kind": event["kind"]})
+            if time.monotonic() - last_keepalive > 10:
+                sock.sendall(frame(0x2B, struct.pack(">q", now_ms)))
+                last_keepalive = time.monotonic()
+            try:
+                pid, data = read_frame(sock)
+            except socket.timeout:
+                continue
+            note(pid, data, "play")
+        log["final"] = True
+    except (Closed, OSError, ConnectionError, ValueError):
+        log["closed_by_client"] = True
+        log["final"] = False
+    return log
+
+
 def run_scenario(sock, scenario, url, sha1, started):
     log = {"name": scenario["name"], "frames": [], "statuses": []}
     pack_url = url if scenario.get("url", "pack") == "pack" else "not a url"
@@ -221,6 +411,7 @@ def main():
     parser.add_argument("--out", required=True)
     parser.add_argument("--port", type=int, default=25599)
     parser.add_argument("--http-port", type=int, default=0)
+    parser.add_argument("--join", default="crates/mako-difftest/traces/1.21.11-sound/join.json")
     args = parser.parse_args()
     scenarios = json.load(open(args.scenarios))
     zip_bytes = open(args.zip, "rb").read()
@@ -243,7 +434,10 @@ def main():
             except (Closed, OSError, IndexError):
                 conn.close()
                 continue
-            log = run_scenario(conn, scenarios[index], url, sha1, time.monotonic())
+            if scenarios[index].get("stage") == "play":
+                log = run_play_scenario(conn, scenarios[index], url, sha1, args.join)
+            else:
+                log = run_scenario(conn, scenarios[index], url, sha1, time.monotonic())
             results.append(log)
             print(f"scenario {scenarios[index]['name']}: {[s['status'] for s in log['statuses']]}", flush=True)
             index += 1

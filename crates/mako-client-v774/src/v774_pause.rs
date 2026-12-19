@@ -48,6 +48,7 @@ enum Widget {
     Options,
     OpenToLan,
     ServerLinks,
+    PlayerReporting,
     Quit,
 }
 
@@ -192,21 +193,28 @@ impl Pause {
                 BUTTON_H,
             )
         };
+        // Rows measured on the real frames (oracle pack server mode, scenarios `links_play` and
+        // `links_none`): with server links the second row is Feedback... and Server Links...;
+        // a server menu always ends with Options and Player Reporting.
         let mut out = vec![
             (Widget::Resume, full(0.0)),
             (Widget::Advancements, half(1.0, 0.0)),
             (Widget::Statistics, half(1.0, 1.0)),
             (Widget::Feedback, half(2.0, 0.0)),
-            (Widget::Bugs, half(2.0, 1.0)),
+            (
+                if self.has_links {
+                    Widget::ServerLinks
+                } else {
+                    Widget::Bugs
+                },
+                half(2.0, 1.0),
+            ),
+            (Widget::Options, half(3.0, 0.0)),
         ];
-        if self.has_links {
-            out.push((Widget::Options, half(3.0, 0.0)));
-            out.push((Widget::ServerLinks, half(3.0, 1.0)));
-        } else if self.singleplayer {
-            out.push((Widget::Options, half(3.0, 0.0)));
+        if self.singleplayer {
             out.push((Widget::OpenToLan, half(3.0, 1.0)));
         } else {
-            out.push((Widget::Options, full(3.0)));
+            out.push((Widget::PlayerReporting, half(3.0, 1.0)));
         }
         out.push((Widget::Quit, full(4.0)));
         out
@@ -256,9 +264,11 @@ impl Pause {
                     }
                     Widget::Quit => PauseAction::Quit,
                     // Not built yet: the buttons are drawn like the real menu, pressing does nothing.
-                    Widget::Statistics | Widget::Feedback | Widget::Bugs | Widget::OpenToLan => {
-                        PauseAction::None
-                    }
+                    Widget::Statistics
+                    | Widget::Feedback
+                    | Widget::Bugs
+                    | Widget::OpenToLan
+                    | Widget::PlayerReporting => PauseAction::None,
                 }
             }
         }
@@ -284,6 +294,22 @@ impl Pause {
         if self.page == Page::Options {
             self.options.scroll(notches, size);
         }
+    }
+
+    /// The darkening laid over the blurred world, shared with the other menu screens.
+    pub fn draw_shade(ui: &mut Ui) {
+        let (w, h) = ui.size();
+        let middle = (h / 2.0).floor();
+        ui.gradient_rect(
+            (0.0, 0.0, w, middle),
+            (rgba(0, SHADE_TOP), rgba(0, SHADE_MIDDLE)),
+            0.0,
+        );
+        ui.gradient_rect(
+            (0.0, middle, w, h - middle),
+            (rgba(0, SHADE_MIDDLE), rgba(0, SHADE_BOTTOM)),
+            0.0,
+        );
     }
 
     pub fn draw(&mut self, ui: &mut Ui, cursor: (f32, f32), options: &GameOptions) {
@@ -325,11 +351,17 @@ impl Pause {
                 Widget::Resume => self.options.tr("menu.returnToGame", "Back to Game"),
                 Widget::Advancements => self.options.tr("gui.advancements", "Advancements"),
                 Widget::Statistics => self.options.tr("gui.stats", "Statistics"),
+                Widget::Feedback if self.has_links => {
+                    self.options.tr("menu.feedback", "Feedback...")
+                }
                 Widget::Feedback => self.options.tr("menu.sendFeedback", "Give Feedback"),
                 Widget::Bugs => self.options.tr("menu.reportBugs", "Report Bugs"),
                 Widget::OpenToLan => self.options.tr("menu.shareToLan", "Open to LAN"),
                 Widget::Options => self.options.tr("menu.options", "Options..."),
                 Widget::ServerLinks => self.options.tr("menu.server_links", "Server Links..."),
+                Widget::PlayerReporting => {
+                    self.options.tr("menu.playerReporting", "Player Reporting")
+                }
                 Widget::Quit if self.singleplayer => self
                     .options
                     .tr("menu.returnToMenu", "Save and Quit to Title"),
@@ -353,6 +385,37 @@ mod tests {
             .find(|(w, _)| *w == widget)
             .unwrap();
         (rect.x + rect.w / 2.0, rect.y + rect.h / 2.0)
+    }
+
+    /// (widget, x, y, w) of the real 1.21.11 Game Menu on a server, 427 x 240 GUI (oracle pack
+    /// server mode: `links_none` has no server links, `links_play` has some).
+    #[test]
+    fn server_menu_rows_are_the_real_ones() {
+        let mut pause = Pause::new(false);
+        let rows = |pause: &Pause| -> Vec<(Widget, f32, f32, f32)> {
+            pause
+                .widgets(SIZE)
+                .into_iter()
+                .map(|(widget, r)| (widget, r.x, r.y, r.w))
+                .collect()
+        };
+        assert_eq!(
+            rows(&pause),
+            [
+                (Widget::Resume, 111.0, 68.0, 204.0),
+                (Widget::Advancements, 111.0, 92.0, 98.0),
+                (Widget::Statistics, 217.0, 92.0, 98.0),
+                (Widget::Feedback, 111.0, 116.0, 98.0),
+                (Widget::Bugs, 217.0, 116.0, 98.0),
+                (Widget::Options, 111.0, 140.0, 98.0),
+                (Widget::PlayerReporting, 217.0, 140.0, 98.0),
+                (Widget::Quit, 111.0, 164.0, 204.0),
+            ]
+        );
+        pause.set_links(true);
+        let linked = rows(&pause);
+        assert_eq!(linked[4], (Widget::ServerLinks, 217.0, 116.0, 98.0));
+        assert_eq!(linked.len(), 8);
     }
 
     #[test]
