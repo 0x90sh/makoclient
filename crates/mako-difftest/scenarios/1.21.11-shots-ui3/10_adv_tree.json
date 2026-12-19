@@ -61,27 +61,12 @@
   {
    "tick": 3,
    "harness_advancement": {
-    "id": "mako:one/c",
-    "title": "Feast",
-    "description": "Eat well",
-    "item": "minecraft:golden_apple",
-    "x": 1,
-    "y": -0.5,
-    "toast": false,
-    "done": false,
-    "parent": "mako:one/root",
-    "frame": "challenge"
-   }
-  },
-  {
-   "tick": 3,
-   "harness_advancement": {
     "id": "mako:one/a",
     "title": "Iron Thing",
     "description": "Do the first thing",
     "item": "minecraft:iron_ingot",
     "x": 1,
-    "y": 0.5,
+    "y": 0,
     "toast": false,
     "done": true,
     "parent": "mako:one/root"
@@ -95,11 +80,26 @@
     "description": "Find a shiny",
     "item": "minecraft:diamond",
     "x": 2,
-    "y": 0.5,
+    "y": 0,
     "toast": false,
     "done": false,
     "parent": "mako:one/a",
     "frame": "goal"
+   }
+  },
+  {
+   "tick": 3,
+   "harness_advancement": {
+    "id": "mako:one/c",
+    "title": "Feast",
+    "description": "Eat well",
+    "item": "minecraft:golden_apple",
+    "x": 3,
+    "y": 0,
+    "toast": false,
+    "done": false,
+    "parent": "mako:one/b",
+    "frame": "challenge"
    }
   },
   {
@@ -182,7 +182,7 @@
     "mouse": "move",
     "centered": true,
     "x": 1.5,
-    "y": 136.5
+    "y": 122.5
    }
   },
   {

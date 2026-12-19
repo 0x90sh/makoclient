@@ -12,13 +12,13 @@
   "frame": "challenge",
   "show_toast": false,
   "announce_to_chat": false,
-  "x": 1,
-  "y": 1
+  "x": 3,
+  "y": 0
  },
  "criteria": {
   "x": {
    "trigger": "minecraft:impossible"
   }
  },
- "parent": "mako:one/root"
+ "parent": "mako:one/b"
 }
