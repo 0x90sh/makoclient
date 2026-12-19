@@ -463,7 +463,13 @@ pub fn make(
         }
         More::Glow | More::WaxOn | More::WaxOff | More::Scrape | More::ElectricSpark => {
             let v = if kind == More::Glow {
-                spread(rng, vel, [-0.0143, 0.0147], [-0.0041, 0.0479], [-0.0143, 0.0151])
+                spread(
+                    rng,
+                    vel,
+                    [-0.0143, 0.0147],
+                    [-0.0041, 0.0479],
+                    [-0.0143, 0.0151],
+                )
             } else {
                 vel
             };
@@ -496,19 +502,19 @@ pub fn make(
                 generic(),
                 GENERIC_CELL + 7,
             );
-            p.behaviour = if snow {
-                Behaviour::Snow
-            } else {
-                p.behaviour
-            };
+            p.behaviour = if snow { Behaviour::Snow } else { p.behaviour };
             p.collides = true;
-            let v = [rng.signed() * 0.0497, rng.signed() * 0.0497, rng.signed() * 0.0497];
+            let v = [
+                rng.signed() * 0.0497,
+                rng.signed() * 0.0497,
+                rng.signed() * 0.0497,
+            ];
             p.vel = plus(v, vel);
             p.scale = if snow {
                 {
-                let u = rng.unit() as f32;
-                1.0 + 0.88 * u * u
-            }
+                    let u = rng.unit() as f32;
+                    1.0 + 0.88 * u * u
+                }
             } else {
                 let u = rng.unit() as f32;
                 1.0 + 4.8 * u * u
@@ -575,7 +581,13 @@ pub fn make(
                     ]
                 }
             } else {
-                spread(rng, vel, [-0.0111, 0.0103], [-0.0208, 0.0016], [-0.0116, 0.0104])
+                spread(
+                    rng,
+                    vel,
+                    [-0.0111, 0.0103],
+                    [-0.0208, 0.0016],
+                    [-0.0116, 0.0104],
+                )
             };
             let mut p = std(
                 pos,
@@ -595,7 +607,13 @@ pub fn make(
             p
         }
         More::WhiteSmoke => {
-            let v = spread(rng, vel, [-0.0146, 0.012], [-0.0044, 0.0248], [-0.0141, 0.0169]);
+            let v = spread(
+                rng,
+                vel,
+                [-0.0146, 0.012],
+                [-0.0044, 0.0248],
+                [-0.0141, 0.0169],
+            );
             let mut p = std(pos, v, 0.96, -0.1, generic(), GENERIC_CELL + 7);
             p.collides = true;
             p.scale = base_scale(rng) * 0.75;
@@ -604,7 +622,13 @@ pub fn make(
             p
         }
         More::Sneeze => {
-            let v = spread(rng, vel, [-0.0165, 0.0133], [-0.0029, 0.0239], [-0.0136, 0.0126]);
+            let v = spread(
+                rng,
+                vel,
+                [-0.0165, 0.0133],
+                [-0.0029, 0.0239],
+                [-0.0136, 0.0126],
+            );
             let mut p = std(pos, v, 0.96, 0.0, generic(), GENERIC_CELL + 7);
             p.scale = base_scale(rng) * 1.85;
             p.max_age = life(rng, 13.0) + 4;
@@ -648,7 +672,13 @@ pub fn make(
             p
         }
         More::CopperFire => {
-            let v = spread(rng, vel, [-0.0015, 0.0013], [-0.0005, 0.0026], [-0.0015, 0.0015]);
+            let v = spread(
+                rng,
+                vel,
+                [-0.0015, 0.0013],
+                [-0.0005, 0.0026],
+                [-0.0015, 0.0015],
+            );
             let mut p = std(pos, v, 0.96, 0.0, Anim::None, COPPER_FIRE_CELL);
             p.scale = base_scale(rng);
             p.max_age = life(rng, 8.0) + 4;
@@ -713,4 +743,48 @@ pub fn make(
     };
     p.max_age = p.max_age.max(1);
     Some(p)
+}
+
+/// The particle colour of a mob effect by its 1.21.11 registry id (the Minecraft Wiki's table),
+/// `None` for the instant effects, which have no swirl, and for ids it does not know.
+pub fn effect_colour(id: i32) -> Option<i32> {
+    Some(match id {
+        1 => 0x33EBFF,
+        2 => 0x8BAFE0,
+        3 => 0xD9C043,
+        4 => 0x4A4217,
+        5 => 0xFFC700,
+        8 => 0xFDFF84,
+        9 => 0x551D4A,
+        10 => 0xCD5CAB,
+        11 => 0x99453A,
+        12 => 0xFF9900,
+        13 => 0x98DAC0,
+        14 => 0xF6F6F6,
+        15 => 0x1F1F23,
+        16 => 0xC2FF66,
+        17 => 0x587653,
+        18 => 0x484D48,
+        19 => 0x87A363,
+        20 => 0x352A27,
+        21 => 0xF87D23,
+        22 => 0x2552A5,
+        24 => 0x94A061,
+        25 => 0xCEFFFF,
+        26 => 0x59C106,
+        27 => 0xC0A44D,
+        28 => 0xF3CFB9,
+        29 => 0x1DC2D1,
+        30 => 0x88A3BE,
+        31 => 0x0B6138,
+        32 => 0x44FF44,
+        33 => 0x292929,
+        34 => 0x16A6A6,
+        35 => 0xDE4058,
+        36 => 0xBDC9FF,
+        37 => 0x78695A,
+        38 => 0x99FFA3,
+        39 => 0x8C9B8C,
+        _ => return None,
+    })
 }

@@ -118,6 +118,10 @@ const MAX_PARTICLE_TICKS: u32 = 3;
 const LEVEL_EVENT_BLOCK_BREAK: i32 = 2001;
 const OWN_BREAK_ECHO: Duration = Duration::from_secs(1);
 const HIT_SOUND_TICKS: u32 = 4;
+const LEVEL_EVENT_SPLASH_POTION: i32 = 2002;
+const LEVEL_EVENT_INSTANT_POTION: i32 = 2007;
+/// Entity Event 35: the totem of undying pops.
+const ENTITY_EVENT_TOTEM: i8 = 35;
 const LEVEL_EVENT_RECORD_START: i32 = 1010;
 const LEVEL_EVENT_RECORD_STOP: i32 = 1011;
 const LABEL_FONT: &str = "assets/minecraft/textures/font/ascii.png";
@@ -1777,6 +1781,9 @@ impl Game {
                     self.entities.event(p.entity_id, event);
                 }
             }
+            PlayEvent::EntityEvent(p) if p.status == ENTITY_EVENT_TOTEM => {
+                self.totem_effect(p.entity_id);
+            }
             PlayEvent::HurtAnimation(p) => {
                 self.entities.event(p.entity_id, MotionEvent::Hurt);
             }
@@ -1956,6 +1963,19 @@ impl Game {
 
     fn level_event(&mut self, packet: &LevelEvent) {
         let at = [packet.location.x, packet.location.y, packet.location.z];
+        if matches!(
+            packet.event,
+            LEVEL_EVENT_SPLASH_POTION | LEVEL_EVENT_INSTANT_POTION
+        ) {
+            let item = self.item_particle_texture_named("splash_potion");
+            self.effects.set_setting(self.effect_setting());
+            self.effects.splash_potion(
+                [f64::from(at[0]), f64::from(at[1]), f64::from(at[2])],
+                packet.data,
+                packet.event == LEVEL_EVENT_INSTANT_POTION,
+                item,
+            );
+        }
         match packet.event {
             LEVEL_EVENT_RECORD_START if !packet.global => {
                 let registries = &self.world.registries;
@@ -2049,9 +2069,25 @@ impl Game {
     }
 
     fn crit_effect(&mut self, entity_id: i32, magic: bool) {
-        let Some(feet) = self.sound_position(entity_id) else {
+        let Some((feet, width, height)) = self.entity_box(entity_id) else {
             return;
         };
+        self.effects.set_setting(self.effect_setting());
+        self.effects.crit_burst(feet, width, height, magic);
+    }
+
+    /// The totem of undying burst around the entity.
+    fn totem_effect(&mut self, entity_id: i32) {
+        let Some((feet, width, height)) = self.entity_box(entity_id) else {
+            return;
+        };
+        self.effects.set_setting(self.effect_setting());
+        self.effects.totem_burst(feet, width, height);
+    }
+
+    /// The feet position and box size (width, height) of an entity.
+    fn entity_box(&self, entity_id: i32) -> Option<([f64; 3], f64, f64)> {
+        let feet = self.sound_position(entity_id)?;
         let (width, height) = self
             .world
             .entities
@@ -2067,8 +2103,7 @@ impl Game {
                 Some((f64::from(size.width), f64::from(size.height)))
             })
             .unwrap_or((0.6, 1.8));
-        self.effects.set_setting(self.effect_setting());
-        self.effects.crit_burst(feet, width, height, magic);
+        Some((feet, width, height))
     }
 
     fn sound_position(&self, entity_id: i32) -> Option<[f64; 3]> {
@@ -3429,6 +3464,49 @@ impl Game {
         }
     }
 
+    /// The potion swirl around every entity that has visible mob effects.
+    fn tick_effect_swirls(&mut self) {
+        if !self.in_world_view() {
+            return;
+        }
+        self.effects.set_setting(self.effect_setting());
+        for entity in self.world.entities.iter() {
+            if entity.effects.is_empty() {
+                continue;
+            }
+            // Only the effects that show particles (flag 2), none of the ambient ones (flag 1).
+            let mut colours = [0i32; 8];
+            let mut count = 0;
+            for (id, effect) in &entity.effects {
+                if effect.flags & 0x02 == 0 || effect.flags & 0x01 != 0 || count == colours.len() {
+                    continue;
+                }
+                if let Some(colour) = crate::v774_more_particles::effect_colour(*id) {
+                    colours[count] = colour;
+                    count += 1;
+                }
+            }
+            if count == 0 {
+                continue;
+            }
+            let (width, height) = self
+                .world
+                .registries
+                .entity_type_name(entity.kind)
+                .and_then(|name| {
+                    if mako_physics_v774::pose::is_posed_player(name) {
+                        let dims = mako_physics_v774::pose::remote_dimensions(entity, 1.0);
+                        return Some((f64::from(dims.width), f64::from(dims.height)));
+                    }
+                    let size = mako_world_v774::sizes::entity_size(name)?;
+                    Some((f64::from(size.width), f64::from(size.height)))
+                })
+                .unwrap_or((0.6, 1.8));
+            self.effects
+                .entity_effect_swirl(entity.position, width, height, &colours[..count]);
+        }
+    }
+
     fn tick_particles(&mut self, dt: f32, hit: Option<BlockHit>) {
         self.particle_clock += dt;
         self.fire_clock += dt / PARTICLE_TICK;
@@ -3446,6 +3524,7 @@ impl Game {
             self.tick_rain();
             self.tick_lids();
             self.sprint_particle();
+            self.tick_effect_swirls();
         }
         let collider =
             WorldCollider::new(&self.world, &self.assets.registry).with_table(&self.assets.physics);

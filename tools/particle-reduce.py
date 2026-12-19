@@ -158,6 +158,53 @@ def reduce_walk(trace, out, name):
     out[name] = rows
 
 
+def births(trace):
+    """First-seen particles of a recording: (tick offset, particle)."""
+    ticks = load(trace)
+    t0 = ticks[0]["tick"]
+    seen = OrderedDict()
+    for t in ticks:
+        for p in t.get("particles", []):
+            if p["uid"] not in seen:
+                seen[p["uid"]] = (t["tick"] - t0, p)
+    return len(ticks), seen
+
+
+def reduce_events(src, out):
+    """The totem burst, the effect swirl on a player and the splash potion burst."""
+    if (src / "totem_use.json").exists():
+        n, seen = births(src / "totem_use.json")
+        mine = [(t, p) for t, p in seen.values() if p["class"].endswith("TotemParticle")]
+        out["totem"] = {
+            "births_per_tick": [[t, c] for t, c in sorted(Counter(t for t, _ in mine).items())],
+            "born": [born(p) for _, p in mine[:100]],
+        }
+    if (src / "effect_long.json").exists():
+        n, seen = births(src / "effect_long.json")
+        mine = [(t, p) for t, p in seen.values() if p["class"].endswith("SpellParticle")]
+        mine = [(t, p) for t, p in mine if t > 1]
+        out["effect_swirl"] = {
+            "ticks": n - 2,
+            "births": [t for t, _ in mine],
+            "born": [born(p) | {"pos_in_box": [r(p["x"]), r(p["y"]), r(p["z"])]} for _, p in mine],
+        }
+    if (src / "splash_potion.json").exists():
+        n, seen = births(src / "splash_potion.json")
+        spells = [p for _, p in seen.values() if p["class"].endswith("SpellParticle")]
+        pieces = [p for _, p in seen.values() if p["class"].endswith("BreakingItemParticle")]
+        groups = {}
+        for p in spells:
+            groups.setdefault((round(p["xo"] / 2), round(p["zo"] / 2)), []).append(p)
+        out["splash_potion"] = {
+            "spells": [
+                [born(p), r(p["xo"] - sum(q["xo"] for q in g) / len(g), 5),
+                 r(p["zo"] - sum(q["zo"] for q in g) / len(g), 5), r(p["yo"], 5)]
+                for g in groups.values() for p in g
+            ],
+            "pieces": [born(p) for p in pieces],
+        }
+
+
 def main():
     src = Path(sys.argv[1])
     dst = Path(sys.argv[2])
@@ -179,8 +226,10 @@ def main():
     for trace, name in [("sprint_walk.json", "sprint_walk")]:
         if (src / trace).exists():
             reduce_walk(src / trace, walks, name)
+    events = OrderedDict()
+    reduce_events(src, events)
     dst.parent.mkdir(parents=True, exist_ok=True)
-    json.dump({"types": out, "walks": walks}, open(dst, "w"), separators=(",", ":"))
+    json.dump({"types": out, "walks": walks, "events": events}, open(dst, "w"), separators=(",", ":"))
     print(len(out), "labels,", dst.stat().st_size, "bytes")
 
 

@@ -317,16 +317,33 @@ fn born_state_matches_the_real_particles() {
         for i in 0..6 {
             let floor = [1.0, 0.002, 0.008, 0.02, 0.02, 0.02][i];
             // Colours the recorded particle keeps white at birth (transition) are not compared.
-            // A note's colour follows the packet's x velocity; with a speed the real blue channel
-            // stays under 0.42 in 100 samples where ours reaches 0.77 (not explained, see the checklist).
+            // Colours the recorded particle keeps white at birth (transition) are not compared.
             // Two fixed palettes are drawn at random (the median would flip on the split).
             if matches!(short(label), "glow" | "scrape") && i >= 3 {
                 continue;
             }
-            if (short(label).starts_with("note") && c.speed > 0.0 && i >= 3)
-                || (short(label).starts_with("dust_color_transition")
-                    || short(label).starts_with("item"))
-                    && i >= 3
+            // A note's colour follows the packet's x velocity (a gaussian of the speed): with 100
+            // samples the blue channel, high only for large velocities, is a luck of the draw
+            // (0.42 at most in one recording, 0.80 in the other). With a speed it is compared
+            // against the real samples of every note recording with a speed, pooled.
+            if short(label).starts_with("note") && c.speed > 0.0 && i >= 3 {
+                let mut pooled: Vec<f64> = Vec::new();
+                for (other, e) in data["types"].as_object().unwrap() {
+                    if short(other).starts_with("note")
+                        && parse(e["command"].as_str().unwrap()).is_some_and(|o| o.speed > 0.0)
+                    {
+                        pooled.extend(born_stats(&e["born"])[i].iter());
+                    }
+                }
+                pooled.sort_by(|a, b| a.partial_cmp(b).unwrap());
+                if let Some(f) = compare(names[i], &mut mine[i], &mut pooled, floor) {
+                    failures.push(format!("{label}: {f}"));
+                }
+                continue;
+            }
+            if (short(label).starts_with("dust_color_transition")
+                || short(label).starts_with("item"))
+                && i >= 3
             {
                 continue;
             }
@@ -560,6 +577,273 @@ fn sprint_pieces_match_the_real_ones() {
         if let Some(f) = compare(name, &mut mine[i], &mut real[i], 0.02) {
             failures.push(f);
         }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+fn lit(_: i32, _: i32, _: i32) -> [u8; 2] {
+    [15, 0]
+}
+
+fn sorted(mut v: Vec<f64>) -> Vec<f64> {
+    v.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    v
+}
+
+fn fail_if(failures: &mut Vec<String>, what: &str, problem: Option<String>) {
+    if let Some(p) = problem {
+        failures.push(format!("{what}: {p}"));
+    }
+}
+
+#[test]
+fn the_totem_burst_matches_the_real_one() {
+    let data = fixture();
+    let real = &data["events"]["totem"];
+    let per_tick = real["births_per_tick"].as_array().unwrap();
+    let real_total: f64 = per_tick.iter().map(|r| num(&r[1])).sum();
+    let real_first = num(&per_tick[0][1]);
+    let real_ticks = per_tick.len();
+    let runs = 60;
+    let (mut total, mut first, mut ticks) = (0.0, 0.0, 0);
+    let mut mine: [Vec<f64>; 6] = Default::default();
+    for seed in 0..runs {
+        let mut effects = Effects::new(100 + seed);
+        effects.totem_burst([0.5, 4.0, 0.5], 0.6, 1.8);
+        let mut last_birth = 0;
+        for tick in 0..45 {
+            effects.tick(lit);
+            // Particles born this tick have been ticked once.
+            let born = effects.particles().iter().filter(|p| p.age == 1).count();
+            if tick == 0 {
+                first += born as f64;
+            }
+            if born > 0 {
+                last_birth = tick + 1;
+            }
+            total += born as f64;
+            if seed == 0 {
+                for p in effects.particles().iter().filter(|p| p.age == 1) {
+                    mine[0].push(f64::from(p.max_age));
+                    mine[1].push(f64::from(0.1 * p.scale));
+                    for k in 0..3 {
+                        mine[2 + k].push(f64::from(p.colour[k]));
+                    }
+                }
+            }
+        }
+        ticks = ticks.max(last_birth);
+    }
+    let total = total / runs as f64;
+    let first = first / runs as f64;
+    println!(
+        "totem: real {real_total} in {real_ticks} ticks (first {real_first}), ours {total:.1} in {ticks} ticks (first {first:.1})"
+    );
+    assert_eq!(ticks, real_ticks, "burst length");
+    // 30 rounds of sixteen tries: the mean is 251, the recorded count is within two sigma of it.
+    assert!(
+        (total - real_total).abs() < 0.12 * real_total,
+        "total births"
+    );
+    assert!((first - real_first).abs() < 3.5, "first tick births");
+    let mut rec = born_stats(&real["born"]);
+    let mut failures = Vec::new();
+    let names = ["life", "half size", "", "red", "green", "blue"];
+    let floors = [1.0, 0.002, 0.0, 0.02, 0.02, 0.02];
+    let mut ours: [Vec<f64>; 6] = Default::default();
+    ours[0] = sorted(mine[0].clone());
+    ours[1] = sorted(mine[1].clone());
+    ours[3] = sorted(mine[2].clone());
+    ours[4] = sorted(mine[3].clone());
+    ours[5] = sorted(mine[4].clone());
+    for i in [0, 1, 3, 4, 5] {
+        rec[i] = sorted(rec[i].clone());
+        fail_if(
+            &mut failures,
+            names[i],
+            compare(names[i], &mut ours[i], &mut rec[i], floors[i]),
+        );
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[test]
+fn the_effect_swirl_matches_the_real_one() {
+    let data = fixture();
+    let real = &data["events"]["effect_swirl"];
+    let real_ticks = num(&real["ticks"]);
+    let births = real["births"].as_array().unwrap().len() as f64;
+    let rate = births / real_ticks;
+    let (speed, strength) = (
+        more::effect_colour(1).unwrap(),
+        more::effect_colour(5).unwrap(),
+    );
+    let mut effects = Effects::new(77);
+    let ticks = 4000;
+    for _ in 0..ticks {
+        effects.entity_effect_swirl([0.5, 4.0, 0.5], 0.6, 1.8, &[speed, strength]);
+    }
+    let ours = effects.particles();
+    let our_rate = ours.len() as f64 / f64::from(ticks);
+    println!("swirl: real {births} in {real_ticks} ticks ({rate:.3} a tick), ours {our_rate:.3}");
+    // 95 births have a standard deviation of about 9 (0.022 a tick).
+    assert!((our_rate - rate).abs() < 0.05, "births per tick");
+    let mut failures = Vec::new();
+    let rec = born_stats(&real["born"]);
+    let mut mine: [Vec<f64>; 6] = Default::default();
+    for p in ours {
+        mine[0].push(f64::from(p.max_age));
+        mine[1].push(f64::from(0.1 * p.scale));
+        for k in 0..3 {
+            mine[3 + k].push(f64::from(p.colour[k]));
+        }
+        // Inside the box: 0.6 wide, 1.8 high, from the feet.
+        assert!((p.pos[0] - 0.5).abs() <= 0.3 && (p.pos[2] - 0.5).abs() <= 0.3);
+        assert!(p.pos[1] >= 4.0 && p.pos[1] <= 5.8);
+    }
+    // The recorded colours are exactly the effects' own, no shade.
+    let real_colours: std::collections::BTreeSet<i32> = real["born"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|b| color(&[num(&b["rgb"][0]), num(&b["rgb"][1]), num(&b["rgb"][2])]))
+        .collect();
+    let our_colours: std::collections::BTreeSet<i32> = ours
+        .iter()
+        .map(|p| color(&p.colour.map(f64::from)))
+        .collect();
+    assert_eq!(real_colours, our_colours, "colours");
+    let names = ["life", "half size"];
+    for i in 0..2 {
+        let floor = [1.0, 0.002][i];
+        let (mut a, mut b) = (sorted(mine[i].clone()), sorted(rec[i].clone()));
+        fail_if(
+            &mut failures,
+            names[i],
+            compare(names[i], &mut a, &mut b, floor),
+        );
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[test]
+fn the_splash_potion_burst_matches_the_real_one() {
+    let data = fixture();
+    let real = &data["events"]["splash_potion"];
+    let spells = real["spells"].as_array().unwrap();
+    let pieces = real["pieces"].as_array().unwrap();
+    let mut effects = Effects::new(5);
+    let potions = 20;
+    for _ in 0..potions {
+        effects.splash_potion([3.0, 4.0, 5.0], 0x33EBFF, false, Some(item()));
+    }
+    let (mut ours_spell, mut ours_piece) = (Vec::new(), Vec::new());
+    for p in effects.particles() {
+        match p.sprite {
+            Sprite::Sheet { .. } => ours_spell.push(p),
+            _ => ours_piece.push(p),
+        }
+    }
+    assert_eq!(ours_spell.len(), 100 * potions, "spells per potion");
+    assert_eq!(ours_piece.len(), 8 * potions, "pieces per potion");
+    assert_eq!(spells.len(), 300);
+    assert_eq!(pieces.len(), 24);
+    let mut failures = Vec::new();
+    // Spell particles: life, size, offset from the middle, speeds, colour shade.
+    let mut rec: [Vec<f64>; 6] = Default::default();
+    let mut mine: [Vec<f64>; 6] = Default::default();
+    for s in spells {
+        let b = &s[0];
+        rec[0].push(num(&b["life"]));
+        rec[1].push(num(&b["quad"]));
+        rec[2].push(num(&s[1]).hypot(num(&s[2])));
+        rec[3].push(num(&b["v"][0]).hypot(num(&b["v"][2])));
+        rec[4].push(num(&b["v"][1]));
+        assert!(
+            (num(&s[3]) - 4.3).abs() < 1e-4,
+            "spells start 0.3 above the block"
+        );
+    }
+    for p in &ours_spell {
+        mine[0].push(f64::from(p.max_age));
+        mine[1].push(f64::from(0.1 * p.scale));
+        mine[2].push((p.pos[0] - 3.5).hypot(p.pos[2] - 5.5));
+        mine[3].push(p.vel[0].hypot(p.vel[2]));
+        mine[4].push(p.vel[1]);
+        assert!((p.pos[1] - 4.3).abs() < 1e-9);
+    }
+    let names = ["life", "half size", "offset", "sideways speed", "up speed"];
+    let floors = [1.0, 0.002, 0.02, 0.02, 0.02];
+    for i in 0..5 {
+        let (mut a, mut b) = (sorted(mine[i].clone()), sorted(rec[i].clone()));
+        fail_if(
+            &mut failures,
+            names[i],
+            compare(names[i], &mut a, &mut b, floors[i]),
+        );
+    }
+    // The colour shade: each potion's channel over its brightest recorded one (one third of the
+    // recorded particles each) against ours over the potion colour.
+    let mut shade_rec = Vec::new();
+    for group in spells.chunks(100) {
+        let peak = |c: usize| {
+            group
+                .iter()
+                .map(|s| num(&s[0]["rgb"][c]))
+                .fold(0.0, f64::max)
+        };
+        let c = (0..3)
+            .max_by(|a, b| peak(*a).partial_cmp(&peak(*b)).unwrap())
+            .unwrap();
+        for s in group {
+            shade_rec.push(num(&s[0]["rgb"][c]) / peak(c));
+        }
+    }
+    let shade_ours: Vec<f64> = ours_spell
+        .iter()
+        .map(|p| f64::from(p.colour[1]) / 0.9216)
+        .collect();
+    let (mut a, mut b) = (sorted(shade_ours), sorted(shade_rec));
+    fail_if(
+        &mut failures,
+        "shade",
+        compare("shade", &mut a, &mut b, 0.05),
+    );
+    // The item pieces: life, size and start speed.
+    let mut rec: [Vec<f64>; 3] = Default::default();
+    let mut mine: [Vec<f64>; 3] = Default::default();
+    for b in pieces {
+        rec[0].push(num(&b["life"]));
+        rec[1].push(num(&b["quad"]));
+        rec[2].push(
+            b["v"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|x| num(x).powi(2))
+                .sum::<f64>()
+                .sqrt(),
+        );
+    }
+    for p in &ours_piece {
+        mine[0].push(f64::from(p.max_age));
+        mine[1].push(f64::from(0.1 * p.scale));
+        mine[2].push(p.vel.iter().map(|v| v * v).sum::<f64>().sqrt());
+    }
+    for (i, name) in ["piece life", "piece half size", "piece speed"]
+        .iter()
+        .enumerate()
+    {
+        // 24 recorded pieces say too little about the tail of the life law (see the item types).
+        if i == 0 {
+            continue;
+        }
+        let (mut a, mut b) = (sorted(mine[i].clone()), sorted(rec[i].clone()));
+        fail_if(
+            &mut failures,
+            name,
+            compare(name, &mut a, &mut b, [1.0, 0.002, 0.02][i]),
+        );
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
