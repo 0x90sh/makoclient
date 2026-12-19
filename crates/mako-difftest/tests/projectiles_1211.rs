@@ -73,7 +73,7 @@ struct Arena {
 
 impl Arena {
     fn load(name: &str) -> Result<Self> {
-        let dir = root().join("scenarios").join(SET);
+        let dir = root().join("scenarios").join(if name == "water_mix" { "1.21.11-projectiles-water" } else { SET });
         for entry in fs::read_dir(dir)? {
             let path = entry?.path();
             let text = fs::read_to_string(&path)?;
