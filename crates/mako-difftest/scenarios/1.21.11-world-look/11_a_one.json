@@ -1,0 +1,446 @@
+{
+ "name": "a_one",
+ "loose": true,
+  "harness_gamma": 0.5,
+ "start": {
+  "x": 0.5,
+  "y": 7.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 33.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -12,
+    3,
+    -6
+   ],
+   "to": [
+    12,
+    3,
+    30
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    0,
+    4,
+    0
+   ],
+   "to": [
+    0,
+    6,
+    0
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -5,
+    4,
+    4
+   ],
+   "to": [
+    -5,
+    4,
+    4
+   ],
+   "state": "minecraft:blast_furnace[facing=north,lit=true]"
+  },
+  {
+   "from": [
+    -3,
+    4,
+    4
+   ],
+   "to": [
+    -3,
+    4,
+    4
+   ],
+   "state": "minecraft:smoker[facing=north,lit=true]"
+  },
+  {
+   "from": [
+    -1,
+    4,
+    4
+   ],
+   "to": [
+    -1,
+    4,
+    4
+   ],
+   "state": "minecraft:campfire[facing=north,lit=true]"
+  },
+  {
+   "from": [
+    1,
+    4,
+    4
+   ],
+   "to": [
+    1,
+    4,
+    4
+   ],
+   "state": "minecraft:soul_campfire[facing=north,lit=true]"
+  },
+  {
+   "from": [
+    3,
+    4,
+    4
+   ],
+   "to": [
+    3,
+    4,
+    4
+   ],
+   "state": "minecraft:command_block[facing=north,conditional=false]"
+  },
+  {
+   "from": [
+    5,
+    4,
+    4
+   ],
+   "to": [
+    5,
+    4,
+    4
+   ],
+   "state": "minecraft:command_block[facing=north,conditional=true]"
+  },
+  {
+   "from": [
+    -5,
+    4,
+    7
+   ],
+   "to": [
+    -5,
+    4,
+    7
+   ],
+   "state": "minecraft:chain_command_block[facing=north,conditional=false]"
+  },
+  {
+   "from": [
+    -3,
+    4,
+    7
+   ],
+   "to": [
+    -3,
+    4,
+    7
+   ],
+   "state": "minecraft:chain_command_block[facing=north,conditional=true]"
+  },
+  {
+   "from": [
+    -1,
+    4,
+    7
+   ],
+   "to": [
+    -1,
+    4,
+    7
+   ],
+   "state": "minecraft:repeating_command_block[facing=north,conditional=false]"
+  },
+  {
+   "from": [
+    1,
+    4,
+    7
+   ],
+   "to": [
+    1,
+    4,
+    7
+   ],
+   "state": "minecraft:repeating_command_block[facing=north,conditional=true]"
+  },
+  {
+   "from": [
+    3,
+    4,
+    7
+   ],
+   "to": [
+    3,
+    4,
+    7
+   ],
+   "state": "minecraft:crimson_stem[axis=y]"
+  },
+  {
+   "from": [
+    5,
+    4,
+    7
+   ],
+   "to": [
+    5,
+    4,
+    7
+   ],
+   "state": "minecraft:warped_stem[axis=y]"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 300,
+   "keys": "",
+   "screenshot": "f00"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "f01"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "f02"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "f03"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "f04"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "f05"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "f06"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "f07"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "f08"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "f09"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "f10"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "f11"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "f12"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "f13"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "f14"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "f15"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "f16"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "f17"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "f18"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "f19"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "f20"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "f21"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "f22"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "f23"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "f24"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "f25"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "f26"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "f27"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "f28"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "f29"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "f30"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "f31"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "f32"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "f33"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "f34"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "f35"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "f36"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "f37"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "f38"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "f39"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "f40"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "f41"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "f42"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "f43"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "f44"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "f45"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "f46"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "f47"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "fillbiome -16 0 -12 16 12 34 minecraft:plains"
+   ]
+  }
+ ]
+}
