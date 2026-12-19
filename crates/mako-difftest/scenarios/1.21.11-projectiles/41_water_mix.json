@@ -1,5 +1,5 @@
 {
- "name": "splash_potion_water",
+ "name": "water_mix",
  "start": {
   "x": 0.5,
   "y": 4.0,
@@ -14,7 +14,26 @@
   {
    "slot": 0,
    "item": "minecraft:splash_potion",
-   "count": 16
+   "count": 4
+  },
+  {
+   "slot": 1,
+   "item": "minecraft:bow"
+  },
+  {
+   "slot": 2,
+   "item": "minecraft:arrow",
+   "count": 64
+  },
+  {
+   "slot": 3,
+   "item": "minecraft:trident",
+   "ench": [
+    {
+     "id": "minecraft:loyalty",
+     "level": 2
+    }
+   ]
   }
  ],
  "blocks": [
@@ -70,9 +89,41 @@
    "pitch": 20
   },
   {
-   "ticks": 70,
+   "ticks": 40,
    "keys": "",
    "pitch": 20
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "pitch": 15,
+   "slot": 1
+  },
+  {
+   "ticks": 25,
+   "keys": "U",
+   "pitch": 15
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "pitch": 15
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "pitch": 25,
+   "slot": 3
+  },
+  {
+   "ticks": 15,
+   "keys": "U",
+   "pitch": 25
+  },
+  {
+   "ticks": 140,
+   "keys": "",
+   "pitch": 25
   }
  ]
 }
