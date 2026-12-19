@@ -119,10 +119,12 @@ pub enum Background {
     AdvancementsTileNether,
     AdvancementsTileEnd,
     AdvancementsTileHusbandry,
+    EnchantBook,
+    SgaFont,
 }
 
 /// Background textures with the part of each that is used (they are 256x256 or 512x256 in the jar).
-const BACKGROUNDS: [(&str, u32, u32); 42] = [
+const BACKGROUNDS: [(&str, u32, u32); 44] = [
     ("container/generic_54", 176, 222),
     ("container/shulker_box", 176, 166),
     ("container/dispenser", 176, 166),
@@ -165,6 +167,8 @@ const BACKGROUNDS: [(&str, u32, u32); 42] = [
     ("advancements/backgrounds/nether", 16, 16),
     ("advancements/backgrounds/end", 16, 16),
     ("advancements/backgrounds/husbandry", 16, 16),
+    ("entity/enchanting_table_book", 64, 32),
+    ("font/ascii_sga", 128, 128),
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -466,6 +470,7 @@ const SPRITES: [(&str, u32, u32); 127] = [
 
 const GUI_TEXTURES: &str = "assets/minecraft/textures/gui/";
 const ENTITY_TEXTURES: &str = "assets/minecraft/textures/entity/";
+const FONT_TEXTURES: &str = "assets/minecraft/textures/font/";
 const GUI_SPRITES: &str = "assets/minecraft/textures/gui/sprites/";
 
 /// Shelf-packs every background and sprite into the atlas rows from `SHEET_TOP`
@@ -539,6 +544,8 @@ pub struct ContainerTextures {
     sprites: [Option<[f32; 4]>; SPRITES.len()],
     uploads: Vec<(u32, u32, Image)>,
     beacon_effects: [Option<i32>; BEACON_EFFECTS.len()],
+    /// Advance in GUI pixels of each standard galactic alphabet letter (by ASCII code).
+    sga_advance: [u8; 128],
 }
 
 impl ContainerTextures {
@@ -548,6 +555,7 @@ impl ContainerTextures {
             sprites: [None; SPRITES.len()],
             uploads: Vec::new(),
             beacon_effects: [None; BEACON_EFFECTS.len()],
+            sga_advance: [0; 128],
         }
     }
 
@@ -577,11 +585,15 @@ impl ContainerTextures {
             let Some((x, y)) = sheet_origins[index] else {
                 continue;
             };
-            let path = match name.strip_prefix("entity/") {
-                Some(rest) => format!("{ENTITY_TEXTURES}{rest}.png"),
-                None => format!("{GUI_TEXTURES}{name}.png"),
+            let path = match (name.strip_prefix("entity/"), name.strip_prefix("font/")) {
+                (Some(rest), _) => format!("{ENTITY_TEXTURES}{rest}.png"),
+                (_, Some(rest)) => format!("{FONT_TEXTURES}{rest}.png"),
+                _ => format!("{GUI_TEXTURES}{name}.png"),
             };
             if let Some(image) = read(&path, 0, 0).and_then(|image| crop(image, w, h)) {
+                if index == Background::SgaFont as usize {
+                    textures.sga_advance = sga_advances(&image);
+                }
                 textures.sheets[index] = Some([x as f32, y as f32, w as f32, h as f32]);
                 textures.uploads.push((x, y, image));
             }
@@ -916,6 +928,17 @@ impl NumberText {
     }
 }
 
+/// One enchanting offer under the mouse: its level cost, the clue (an enchantment id and level,
+/// negative when none), and the lapis in the slot.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct EnchantOffer {
+    pub row: usize,
+    pub cost: i32,
+    pub clue: i32,
+    pub clue_level: i32,
+    pub lapis: i32,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PlayerView {
     pub xp_level: i32,
@@ -942,6 +965,7 @@ pub struct ContainerScreen {
     anvil_input: Option<Slot>,
     anvil_cost: NumberText,
     enchant_costs: [NumberText; 3],
+    enchant_names: [GalacticName; 3],
     stonecutter: Vec<(HolderSet, Option<(i32, i32)>)>,
     stonecutter_input: Option<i32>,
     stonecutter_list: Vec<(i32, i32)>,
@@ -1067,6 +1091,7 @@ impl ContainerScreen {
             anvil_input: None,
             anvil_cost: NumberText::default(),
             enchant_costs: Default::default(),
+            enchant_names: Default::default(),
             stonecutter: Vec::new(),
             stonecutter_input: None,
             stonecutter_list: Vec::new(),
@@ -1803,6 +1828,7 @@ impl ContainerScreen {
             MenuKind::Loom => sprite(ui, Sprite::LoomScrollerDisabled, 119.0, 13.0),
             MenuKind::Enchantment => {
                 let lapis = inventory.menu_slot(1).map_or(0, |slot| slot.count);
+                draw_enchant_book(ui, textures, left, top);
                 for row in 0..3 {
                     let cost = Self::property(inventory, row as i16);
                     let (x, y) = (60.0, 14.0 + 19.0 * row as f32);
@@ -1835,6 +1861,24 @@ impl ContainerScreen {
                     };
                     sprite(ui, slot, x, y);
                     sprite(ui, level, x + 1.0, y + 1.0);
+                    let seed = Self::property(inventory, 3);
+                    let name = &mut self.enchant_names[row];
+                    if name.seed != Some(seed) {
+                        textures.galactic_phrase(seed, row, &mut name.text);
+                        name.seed = Some(seed);
+                    }
+                    let galactic = if usable {
+                        GALACTIC_COLOR
+                    } else {
+                        GALACTIC_DISABLED
+                    };
+                    textures.galactic_text(
+                        ui,
+                        left + x + 20.0,
+                        top + y + 2.0,
+                        &name.text,
+                        galactic,
+                    );
                     let text = self.enchant_costs[row].get(cost, "");
                     let width = ui.text_width(text, TEXT_SIZE, Weight::Regular).ceil();
                     label(
@@ -2364,6 +2408,27 @@ impl ContainerScreen {
         self.stonecutter_row = row.clamp(0, self.max_stonecutter_row() as i32) as usize;
     }
 
+    /// The offer row of an open enchanting table the mouse is on, with what its hover tooltip
+    /// is made of; `None` for an empty row or anywhere else.
+    pub fn enchant_offer(&self, inventory: &InventoryState) -> Option<EnchantOffer> {
+        let (kind, frame) = self.frame()?;
+        if kind != MenuKind::Enchantment {
+            return None;
+        }
+        let (left, top) = origin(&frame, self.size);
+        let (x, y) = (self.mouse.0 - left, self.mouse.1 - top);
+        let row =
+            (0..3usize).find(|&row| inside((x, y), 60.0, 14.0 + 19.0 * row as f32, 108.0, 19.0))?;
+        let cost = Self::property(inventory, row as i16);
+        (cost > 0).then(|| EnchantOffer {
+            row,
+            cost,
+            clue: Self::property(inventory, 4 + row as i16),
+            clue_level: Self::property(inventory, 7 + row as i16),
+            lapis: inventory.menu_slot(1).map_or(0, |slot| slot.count),
+        })
+    }
+
     pub fn hovered(&self) -> Option<i16> {
         let (kind, frame) = self.frame()?;
         let (left, top) = origin(&frame, self.size);
@@ -2661,6 +2726,274 @@ fn draw_count(ui: &mut Ui, x: f32, y: f32, count: i32) {
             );
         }
     }
+}
+
+/// Width in GUI pixels the galactic name of an enchantment offer wraps at.
+const GALACTIC_WIDTH: u32 = 86;
+const GALACTIC_SPACE: u32 = 4;
+const GALACTIC_WORDS: [&str; 62] = [
+    "the",
+    "elder",
+    "scrolls",
+    "klaatu",
+    "berata",
+    "niktu",
+    "xyzzy",
+    "bless",
+    "curse",
+    "light",
+    "darkness",
+    "fire",
+    "air",
+    "earth",
+    "water",
+    "hot",
+    "dry",
+    "cold",
+    "wet",
+    "ignite",
+    "snuff",
+    "embiggen",
+    "twist",
+    "shorten",
+    "stretch",
+    "fiddle",
+    "destroy",
+    "imbue",
+    "galvanize",
+    "enchant",
+    "free",
+    "limited",
+    "range",
+    "of",
+    "towards",
+    "inside",
+    "sphere",
+    "cube",
+    "self",
+    "other",
+    "ball",
+    "mental",
+    "physical",
+    "grow",
+    "shrink",
+    "demon",
+    "elemental",
+    "spirit",
+    "animal",
+    "creature",
+    "beast",
+    "humanoid",
+    "undead",
+    "fresh",
+    "stale",
+    "phnglui",
+    "mglwnafh",
+    "cthulhu",
+    "rlyeh",
+    "wgahnagl",
+    "fhtagn",
+    "baguette",
+];
+/// Text colours of an offer's galactic name: usable and not usable (Minecraft Wiki, Enchanting
+/// table; measured in the real frame as 103,93,73 and 51,46,37).
+const GALACTIC_COLOR: u32 = 0x685e4a;
+const GALACTIC_DISABLED: u32 = 0x342f25;
+
+/// The galactic name of one offer, rebuilt only when the enchantment seed changes.
+#[derive(Default)]
+struct GalacticName {
+    seed: Option<i32>,
+    text: String,
+}
+
+/// The linear congruential generator the game's random numbers come from (public algorithm).
+struct JavaRandom(u64);
+
+impl JavaRandom {
+    const MASK: u64 = (1 << 48) - 1;
+
+    fn new(seed: i64) -> Self {
+        Self((seed as u64 ^ 0x5_DEEC_E66D) & Self::MASK)
+    }
+
+    fn next(&mut self, bits: u32) -> i32 {
+        self.0 = (self.0.wrapping_mul(0x5_DEEC_E66D).wrapping_add(0xB)) & Self::MASK;
+        (self.0 >> (48 - bits)) as i32
+    }
+
+    fn next_int(&mut self, bound: i32) -> i32 {
+        if bound & -bound == bound {
+            return ((i64::from(bound) * i64::from(self.next(31))) >> 31) as i32;
+        }
+        loop {
+            let bits = self.next(31);
+            let value = bits % bound;
+            if bits.wrapping_sub(value).wrapping_add(bound - 1) >= 0 {
+                return value;
+            }
+        }
+    }
+}
+
+/// Advance of every letter of the galactic font sheet: the inked width plus one pixel.
+fn sga_advances(image: &Image) -> [u8; 128] {
+    let mut advance = [0u8; 128];
+    for code in (b'A'..=b'Z').chain(b'a'..=b'z') {
+        let (row, col) = (u32::from(code >> 4), u32::from(code & 15));
+        let mut right = 0;
+        for y in row * 8..row * 8 + 8 {
+            for x in col * 8..col * 8 + 8 {
+                let alpha = image.rgba.get(((y * image.width + x) * 4 + 3) as usize);
+                if alpha.is_some_and(|&a| a > 0) {
+                    right = right.max(x - col * 8 + 1);
+                }
+            }
+        }
+        advance[usize::from(code)] = if right == 0 { 4 } else { (right + 1) as u8 };
+    }
+    advance
+}
+
+impl ContainerTextures {
+    fn galactic_width(&self, text: &str) -> u32 {
+        text.bytes()
+            .map(|b| match b {
+                b' ' => GALACTIC_SPACE,
+                b if b < 128 => u32::from(self.sga_advance[usize::from(b)]),
+                _ => 0,
+            })
+            .sum()
+    }
+
+    /// Draws `text` in the galactic alphabet with its 8 pixel cell top at `y`.
+    fn galactic_text(&self, ui: &mut Ui, x: f32, y: f32, text: &str, color: u32) {
+        let Some([u, v, _, _]) = self.sheet(Background::SgaFont) else {
+            return;
+        };
+        let mut pen = x;
+        for b in text.bytes() {
+            if b == b' ' {
+                pen += GALACTIC_SPACE as f32;
+                continue;
+            }
+            if b >= 128 || self.sga_advance[usize::from(b)] == 0 {
+                continue;
+            }
+            let (row, col) = (f32::from(b >> 4), f32::from(b & 15));
+            ui.sprite(
+                pen,
+                y,
+                8.0,
+                8.0,
+                [u + col * 8.0, v + row * 8.0, 8.0, 8.0],
+                rgb(color),
+            );
+            pen += f32::from(self.sga_advance[usize::from(b)]);
+        }
+    }
+
+    /// The words of an offer's name: a random draw from the word list, seeded with the
+    /// enchantment seed plus the row, as many as fit on one line of the slot.
+    fn galactic_phrase(&self, seed: i32, row: usize, out: &mut String) {
+        out.clear();
+        let mut random = JavaRandom::new(i64::from(seed) + row as i64);
+        let mut width = 0;
+        for _ in 0..16 {
+            let word = GALACTIC_WORDS[random.next_int(GALACTIC_WORDS.len() as i32) as usize];
+            let add = self.galactic_width(word) + if out.is_empty() { 0 } else { GALACTIC_SPACE };
+            if !out.is_empty() && width + add > GALACTIC_WIDTH {
+                break;
+            }
+            if !out.is_empty() {
+                out.push(' ');
+            }
+            out.push_str(word);
+            width += add;
+        }
+    }
+}
+
+/// The open book above the enchanting table's slots, drawn as flat textured pieces of the
+/// jar's `enchanting_table_book.png` at panel offsets measured in the real frame
+/// (`screen_enchanting-enchant`, GUI scale 2: the book fills x 16.5 to 49.5 and y 17.5 to 40.5
+/// of the panel): a cover on each side seen nearly edge on, five page strips per side whose top
+/// and bottom edges dip towards the spine, and the spine's bottom.
+fn draw_enchant_book(ui: &mut Ui, textures: &ContainerTextures, left: f32, top: f32) {
+    let Some([u, v, _, _]) = textures.sheet(Background::EnchantBook) else {
+        return;
+    };
+    let white = rgb(WHITE);
+    // Covers: the 6x10 face of each cover box.
+    ui.quad(
+        left + 16.5,
+        top + 17.5,
+        &[[0.0, 0.0], [4.5, 0.5], [4.5, 22.5], [0.0, 23.0]],
+        &[
+            [u + 1.0, v + 1.0],
+            [u + 7.0, v + 1.0],
+            [u + 7.0, v + 11.0],
+            [u + 1.0, v + 11.0],
+        ],
+        white,
+    );
+    ui.quad(
+        left + 45.0,
+        top + 17.5,
+        &[[0.0, 0.5], [4.5, 0.0], [4.5, 23.0], [0.0, 22.5]],
+        &[
+            [u + 17.0, v + 1.0],
+            [u + 23.0, v + 1.0],
+            [u + 23.0, v + 11.0],
+            [u + 17.0, v + 11.0],
+        ],
+        white,
+    );
+    // Pages: five texel columns per side, edges curved towards the spine.
+    const STRIPS: usize = 5;
+    const PAGE_X: [(f32, f32); 2] = [(21.0, 33.0), (33.0, 45.0)];
+    const PAGE_U: [f32; 2] = [1.0, 13.0];
+    for (side, (x0, x1)) in PAGE_X.into_iter().enumerate() {
+        let spine = if side == 0 { x1 } else { x0 };
+        let edge = |x: f32| {
+            let dip = 1.0 - (x - spine).abs() / 12.0;
+            (18.5 + 1.5 * dip, 38.0 + 1.0 * dip)
+        };
+        let width = (x1 - x0) / STRIPS as f32;
+        for i in 0..STRIPS {
+            let (a, b) = (x0 + width * i as f32, x0 + width * (i + 1) as f32);
+            let ((ta, ba), (tb, bb)) = (edge(a), edge(b));
+            let (ua, ub) = (
+                u + PAGE_U[side] + i as f32,
+                u + PAGE_U[side] + i as f32 + 1.0,
+            );
+            ui.quad(
+                left,
+                top,
+                &[[a, ta], [b, tb], [b, bb], [a, ba]],
+                &[
+                    [ua, v + 11.0],
+                    [ub, v + 11.0],
+                    [ub, v + 19.0],
+                    [ua, v + 19.0],
+                ],
+                white,
+            );
+        }
+    }
+    // The spine's lower end.
+    ui.quad(
+        left + 30.5,
+        top + 38.8,
+        &[[0.0, 0.0], [5.0, 0.0], [5.0, 3.5], [0.0, 3.5]],
+        &[
+            [u + 2.0, v + 2.0],
+            [u + 5.0, v + 2.0],
+            [u + 5.0, v + 5.0],
+            [u + 2.0, v + 5.0],
+        ],
+        white,
+    );
 }
 
 /// Text placed like the vanilla font: `y` is the top of a 7 pixel cap.

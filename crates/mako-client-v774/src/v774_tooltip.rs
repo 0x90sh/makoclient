@@ -74,6 +74,83 @@ fn enchantment_lines(
     }
 }
 
+const RED: u32 = 0xff5555;
+const WHITE: u32 = 0xffffff;
+
+/// The tooltip over an enchanting table offer: the clue ("Efficiency III . . . ?"), then
+/// what the offer costs, red where the player falls short.
+pub fn enchant_offer_lines(
+    offer: &crate::v774_containers::EnchantOffer,
+    xp_level: i32,
+    creative: bool,
+    lookups: &RegistryLookups,
+    lang: &Lang,
+) -> Vec<TooltipLine> {
+    let mut out = Vec::new();
+    if offer.clue >= 0
+        && let Some(name) = lookups.name(ENCHANTMENT_REGISTRY, offer.clue)
+    {
+        let (namespace, path) = name.split_once(':').unwrap_or(("minecraft", name));
+        let key = format!("enchantment.{namespace}.{path}");
+        let mut text = lang.get(&key).cloned().unwrap_or(key);
+        if offer.clue_level >= 0 {
+            text.push(' ');
+            text.push_str(&roman(lang, offer.clue_level));
+        }
+        let pattern = lang
+            .get("container.enchant.clue")
+            .map_or("%s . . . ?", String::as_str);
+        out.push(TooltipLine {
+            text: pattern.replace("%s", &text),
+            color: WHITE,
+        });
+    }
+    if creative {
+        return out;
+    }
+    let rows = offer.row as i32 + 1;
+    let text = |one: &str, many: &str, fallback: &str, fallback_many: &str, count: i32| {
+        if count == 1 {
+            lang.get(one).map_or(fallback, String::as_str).to_string()
+        } else {
+            lang.get(many)
+                .map_or(fallback_many, String::as_str)
+                .replace("%s", &count.to_string())
+        }
+    };
+    if xp_level < offer.cost {
+        out.push(TooltipLine {
+            text: lang
+                .get("container.enchant.level.requirement")
+                .map_or("Level Requirement: %s", String::as_str)
+                .replace("%s", &offer.cost.to_string()),
+            color: RED,
+        });
+    } else {
+        out.push(TooltipLine {
+            text: text(
+                "container.enchant.lapis.one",
+                "container.enchant.lapis.many",
+                "1 Lapis Lazuli",
+                "%s Lapis Lazuli",
+                rows,
+            ),
+            color: if offer.lapis >= rows { GRAY } else { RED },
+        });
+        out.push(TooltipLine {
+            text: text(
+                "container.enchant.level.one",
+                "container.enchant.level.many",
+                "1 Enchantment Level",
+                "%s Enchantment Levels",
+                rows,
+            ),
+            color: GRAY,
+        });
+    }
+    out
+}
+
 /// The tooltip of `slot` as plain lines with their base colour; empty for an empty slot.
 pub fn lines(
     slot: &Slot,

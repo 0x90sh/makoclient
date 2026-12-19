@@ -145,6 +145,9 @@ struct Timed {
     screen: Option<Screen>,
     menu: Option<String>,
     click: Option<(f32, f32)>,
+    /// `ui.mouse` `move`: the mouse goes to this spot of the open 176x166 panel (the oracle moves the
+    /// real pointer there so the frame shows the hover and tooltip).
+    hover: Option<(f32, f32)>,
     /// `ui.key` (a GLFW key code) or `ui.text`.
     key: Option<(winit::keyboard::KeyCode, Option<String>)>,
     commands: Vec<String>,
@@ -542,6 +545,10 @@ impl Shots {
                 .then(|| Some((event["ui"]["x"].as_f64()?, event["ui"]["y"].as_f64()?)))
                 .flatten()
                 .map(|(x, y)| (x as f32, y as f32));
+            let hover = (event["ui"]["mouse"].as_str() == Some("move"))
+                .then(|| Some((event["ui"]["x"].as_f64()?, event["ui"]["y"].as_f64()?)))
+                .flatten()
+                .map(|(x, y)| (x as f32, y as f32));
             let key = if let Some(text) = event["ui"]["text"].as_str() {
                 Some((winit::keyboard::KeyCode::KeyA, Some(text.to_string())))
             } else {
@@ -585,6 +592,7 @@ impl Shots {
                 || screen.is_some()
                 || menu.is_some()
                 || click.is_some()
+                || hover.is_some()
                 || key.is_some()
             {
                 events.push(Timed {
@@ -592,6 +600,7 @@ impl Shots {
                     screen,
                     menu,
                     click,
+                    hover,
                     key,
                     commands,
                     blocks,
@@ -862,6 +871,12 @@ impl Shots {
                 } else {
                     frame.clicks.push((click.0 + 116.0, click.1 + 52.0));
                 }
+            }
+            if let Some((x, y)) = self.events[self.next_event - 1].hover {
+                // The 176x166 panel is centred in the 427x240 GUI with integer halves.
+                let at = (125.0 + x, 37.0 + y);
+                self.cursor = Some(at);
+                frame.cursor = Some(at);
             }
             if let Some(key) = self.events[self.next_event - 1].key.take() {
                 frame.keys.push(key);

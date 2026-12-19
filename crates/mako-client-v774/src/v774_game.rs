@@ -2898,6 +2898,21 @@ impl Game {
                     .and_then(|menu| usize::try_from(menu).ok())
                     .and_then(|menu| self.world.inventory.menu_slot(menu))
                     .filter(|slot| !slot.is_empty() && carried.is_empty());
+                let offer = if container && stack.is_none() {
+                    self.containers.enchant_offer(&self.world.inventory)
+                } else {
+                    None
+                };
+                if let Some(offer) = offer {
+                    let lines = crate::v774_tooltip::enchant_offer_lines(
+                        &offer,
+                        player.xp_level,
+                        player.creative,
+                        &self.world.registries,
+                        self.chat.lang(),
+                    );
+                    crate::v774_chat::draw_tooltip(ui, &crate::v774_tooltip::spans(lines), logical);
+                }
                 if let Some(stack) = stack {
                     let lines = crate::v774_tooltip::lines(
                         stack,
