@@ -2834,7 +2834,17 @@ impl Game {
                 f64::from(self.render_distance) * 16.0 + 16.0,
                 &mut |name| {
                     let dir = MinecraftDir::locate().ok()?;
-                    dir.version(VERSION_ID).ok()?.held_item_v774(name)
+                    let mut jar = dir.version(VERSION_ID).ok()?;
+                    // `model:block/hopper` is a block model an entity carries, not an item.
+                    if let Some(model) = name.strip_prefix("model:") {
+                        jar.held_model_v774(model)
+                    } else if let Some(state) = name.strip_prefix("state:") {
+                        // A cart's own block, by state id: its model file is `block/<name>`.
+                        let short = self.assets.registry.short_name(state.parse().ok()?)?;
+                        jar.held_model_v774(&format!("block/{short}"))
+                    } else {
+                        jar.held_item_v774(name)
+                    }
                 },
             );
             self.entities.prepare_hanging(

@@ -188,10 +188,27 @@ pub struct Seat {
     pub y: [f64; 3],
     pub z: f32,
     pub turn: RiderTurn,
+    /// The forward offsets of the first and the second rider when two sit in the vehicle (a boat
+    /// seats two, one in front and one behind the middle).
+    pub pair: Option<[f32; 2]>,
 }
 
 fn seat(y: [f64; 3], z: f32, turn: RiderTurn) -> Option<Seat> {
-    Some(Seat { x: 0.0, y, z, turn })
+    Some(Seat {
+        x: 0.0,
+        y,
+        z,
+        turn,
+        pair: None,
+    })
+}
+
+/// A boat's seat: the rider turns with the boat; two riders sit 0.2 forward and 0.6 back.
+fn boat_seat(y: [f64; 3], z: f32) -> Option<Seat> {
+    seat(y, z, RiderTurn::Body).map(|s| Seat {
+        pair: Some([0.2, -0.6]),
+        ..s
+    })
 }
 
 /// The seat of a vehicle type (registry name), when it was measured.
@@ -237,12 +254,23 @@ pub fn vehicle_seat(name: &str) -> Option<Seat> {
             -0.3,
             RiderTurn::Yaw,
         ),
-        "minecraft:oak_boat" => seat(
-            [-0.512499988079071, -0.4125000000000001, 0.1875],
-            0.0,
-            RiderTurn::Body,
-        ),
+        // Boats of every wood, chest boats (the rider sits 0.15 forward, one rider only) and
+        // the bamboo rafts, which sit higher (measured in `1.21.11-shots-vehicles/seat_*`).
+        "minecraft:bamboo_raft" => boat_seat([-0.2, -0.1, 0.5], 0.0),
+        "minecraft:bamboo_chest_raft" => boat_seat([-0.2, -0.1, 0.5], 0.15),
+        _ if name.ends_with("_chest_boat") => {
+            boat_seat([-0.512499988079071, -0.4125000000000001, 0.1875], 0.15)
+        }
+        _ if name.ends_with("_boat") => {
+            boat_seat([-0.512499988079071, -0.4125000000000001, 0.1875], 0.0)
+        }
         "minecraft:minecart" => seat(
+            [-0.512499988079071, -0.4125000000000001, 0.0],
+            0.0,
+            RiderTurn::Own,
+        ),
+        // The other minecarts seat like the plain one (measured with all six variants).
+        _ if name.ends_with("_minecart") => seat(
             [-0.512499988079071, -0.4125000000000001, 0.0],
             0.0,
             RiderTurn::Own,
@@ -778,7 +806,19 @@ impl Motions {
             let Some(&driver) = self.motions.get(&vehicle) else {
                 continue;
             };
-            let Some(seat) = driver.seat else { continue };
+            let Some(mut seat) = driver.seat else {
+                continue;
+            };
+            if let Some(pair) = seat.pair {
+                // Two riders: the passenger list order gives each its place.
+                let mut mine = self.riders.iter().filter(|(v, _)| *v == vehicle);
+                let count = mine.clone().count();
+                if count == 2
+                    && let Some(index) = mine.position(|(_, p)| *p == passenger)
+                {
+                    seat.z = pair[index];
+                }
+            }
             if let Some(rider) = self.motions.get_mut(&passenger) {
                 rider.ride(&driver, seat);
             }
@@ -795,6 +835,12 @@ impl Motions {
 
     pub fn sample(&self, id: i32) -> Option<EntityPose> {
         self.motions.get(&id).map(|m| m.sample(self.partial()))
+    }
+
+    /// The entity's own yaw at the partial tick (a boat or a minecart is drawn at it).
+    pub fn sample_yaw(&self, id: i32) -> Option<f32> {
+        let m = self.motions.get(&id)?;
+        Some(lerp_angle(m.prev_yaw, m.yaw, self.partial()))
     }
 
     #[cfg(test)]

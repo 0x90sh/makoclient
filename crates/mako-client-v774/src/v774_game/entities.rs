@@ -7,6 +7,7 @@ mod dropped;
 mod hanging;
 mod passive;
 mod projectiles;
+pub(super) mod vehicles;
 
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -1339,7 +1340,7 @@ impl EntitiesV774Client {
             let passive = if is_item {
                 None
             } else {
-                mako_render::v774::passive_model(name)
+                passive::model_of(name)
             };
             let model = if passive.is_some() {
                 None

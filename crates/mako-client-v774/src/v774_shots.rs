@@ -2888,6 +2888,37 @@ impl Shots {
                         },
                     });
                 }
+                if raw_type.ends_with("boat") || raw_type.ends_with("raft") {
+                    // The paddle flags the oracle's boats carry in entity data 11 and 12.
+                    for (key, index) in
+                        [("LeftPaddleTurning:1b", 11), ("RightPaddleTurning:1b", 12)]
+                    {
+                        if line.contains(key) {
+                            meta.push(EntityDataEntry {
+                                index,
+                                value: EntityDataValue::Boolean(true),
+                            });
+                        }
+                    }
+                }
+                if raw_type.ends_with("minecart") {
+                    // DisplayState:{Name:"minecraft:pumpkin"} and DisplayOffset:2.
+                    if let Some(at) = line.find("DisplayState:{Name:\"") {
+                        let name = line[at + 20..].split('"').next().unwrap_or("");
+                        if let Some(state) = Self::state_id(blocks, name) {
+                            meta.push(EntityDataEntry {
+                                index: 11,
+                                value: EntityDataValue::BlockState(state as i32),
+                            });
+                        }
+                    }
+                    if let Some(offset) = nbt_number(line, "DisplayOffset:") {
+                        meta.push(EntityDataEntry {
+                            index: 12,
+                            value: EntityDataValue::Int(offset),
+                        });
+                    }
+                }
                 meta.extend(passive_meta(raw_type, line));
                 if !meta.is_empty() {
                     out.push(PlayEvent::SetEntityData(meta_cb::SetEntityData {
@@ -2895,22 +2926,33 @@ impl Shots {
                         entries: meta,
                     }));
                 }
-                // Passengers:[{id:"minecraft:villager",...}]: one rider, summoned at the same
-                // spot and linked like the server's Set Passengers.
-                if let Some(at) = line.find("Passengers:[{id:\"") {
-                    let rider = line[at + 17..].split('"').next().unwrap_or("").to_string();
-                    let rider_line = format!(
-                        "summon {rider} {} {} {} {{NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[0f,0f]}}",
-                        word(2),
-                        word(3),
-                        word(4)
-                    );
-                    let mut events = self.command(&rider_line, player_id, (items, blocks))?;
-                    out.append(&mut events);
-                    if let Some(&(rider_id, ..)) = self.summoned.last() {
+                // Passengers:[{id:"minecraft:villager",...},...]: each rider summoned at the same
+                // spot and all linked like the server's Set Passengers.
+                if let Some(at) = line.find("Passengers:[") {
+                    let list = line[at..].split("}]").next().unwrap_or("");
+                    let riders: Vec<String> = list
+                        .split("id:\"")
+                        .skip(1)
+                        .map(|r| r.split('"').next().unwrap_or("").to_string())
+                        .collect();
+                    let mut ids = Vec::new();
+                    for rider in riders {
+                        let rider_line = format!(
+                            "summon {rider} {} {} {} {{NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[0f,0f]}}",
+                            word(2),
+                            word(3),
+                            word(4)
+                        );
+                        let mut events = self.command(&rider_line, player_id, (items, blocks))?;
+                        out.append(&mut events);
+                        if let Some(&(rider_id, ..)) = self.summoned.last() {
+                            ids.push(rider_id);
+                        }
+                    }
+                    if !ids.is_empty() {
                         out.push(PlayEvent::Passengers(entity_cb::SetPassengers {
                             entity_id,
-                            passengers: vec![rider_id],
+                            passengers: ids,
                         }));
                     }
                 }
