@@ -531,7 +531,11 @@ fn sign_shape(wood: &str, kind: SignKind, properties: &[(Box<str>, Box<str>)]) -
             (quads, vec![[[0.0, 4.5, 0.0], [16.0, 12.5, 2.0]]])
         }
         SignKind::Hanging => {
-            let quads = entity_box([-7.0, 0.0, -1.0], 0.0, 12.0, 14.0, 10.0, 2.0);
+            let mut quads = entity_box([-7.0, 0.0, -1.0], 0.0, 12.0, 14.0, 10.0, 2.0);
+            let attached = properties
+                .iter()
+                .any(|(k, v)| k.as_ref() == "attached" && v.as_ref() == "true");
+            quads.extend(chains(10.0, 16.0, attached));
             let quads = place(quads, 1.0, [8.0, 0.0, 8.0]);
             let quads = quads
                 .into_iter()
@@ -542,6 +546,7 @@ fn sign_shape(wood: &str, kind: SignKind, properties: &[(Box<str>, Box<str>)]) -
         SignKind::WallHanging => {
             let mut quads = entity_box([-7.0, 0.0, -1.0], 0.0, 12.0, 14.0, 10.0, 2.0);
             quads.extend(entity_box([-8.0, 14.0, -2.0], 0.0, 0.0, 16.0, 2.0, 4.0));
+            quads.extend(chains(10.0, 14.0, false));
             let quads = place(quads, 1.0, [8.0, 0.0, 8.0]);
             (
                 quads,
@@ -566,6 +571,64 @@ fn sign_shape(wood: &str, kind: SignKind, properties: &[(Box<str>, Box<str>)]) -
         quads,
         boxes,
     }
+}
+
+/// One flat, double-sided plane of the hanging sign texture, `w` by `h` pixels at `u`, `v`,
+/// spanning from `bottom` to `top` (centre points, block pixels before `place`) and turned
+/// `yaw` degrees about the vertical.
+fn chain_plane(
+    bottom: [f32; 3],
+    top: [f32; 3],
+    yaw: f32,
+    (u, v, w, h): (f32, f32, f32, f32),
+) -> [ShapeQuad; 2] {
+    let (sin, cos) = yaw.to_radians().sin_cos();
+    let half = [cos * w / 2.0, sin * w / 2.0];
+    let at = |c: [f32; 3], side: f32| [c[0] + half[0] * side, c[1], c[2] + half[1] * side];
+    let (tl, bl, br, tr) = (
+        at(top, -1.0),
+        at(bottom, -1.0),
+        at(bottom, 1.0),
+        at(top, 1.0),
+    );
+    let uvs = [[u, v], [u, v + h], [u + w, v + h], [u + w, v]];
+    let front = if sin.abs() > 0.7 { EAST } else { SOUTH };
+    [
+        ShapeQuad {
+            corners: [tl, bl, br, tr],
+            uvs,
+            direction: front,
+        },
+        ShapeQuad {
+            corners: [tr, br, bl, tl],
+            uvs,
+            direction: front ^ 1,
+        },
+    ]
+}
+
+/// The chains of a hanging sign between `y0` and `y1` (block pixels, around x 0 and z 0): two
+/// straight chains of two crossed planes each, or, when the sign is attached to the block above,
+/// the pair of diagonal pieces that meet over the middle. The planes' sizes and offsets are the
+/// islands of the hanging sign texture (0, 6 and 6, 6: 3 wide; 14, 6 and 20, 6: 6 wide).
+fn chains(y0: f32, y1: f32, attached: bool) -> Vec<ShapeQuad> {
+    let mut quads = Vec::new();
+    if attached {
+        let c = [0.0, 0.0, 0.0];
+        for (x, u) in [(-3.0, 14.0), (3.0, 20.0)] {
+            let bottom = [c[0] + x, y0, c[2]];
+            let top = [c[0] + x, y1, c[2]];
+            quads.extend(chain_plane(bottom, top, 0.0, (u, 6.0, 6.0, y1 - y0)));
+        }
+    } else {
+        for x in [-5.0, 5.0] {
+            let bottom = [x, y0, 0.0];
+            let top = [x, y1, 0.0];
+            quads.extend(chain_plane(bottom, top, 45.0, (0.0, 6.0, 3.0, y1 - y0)));
+            quads.extend(chain_plane(bottom, top, -45.0, (6.0, 6.0, 3.0, y1 - y0)));
+        }
+    }
+    quads
 }
 
 /// Scales the quads about the origin, then moves them by `offset`.
@@ -649,7 +712,10 @@ pub fn skull_of(short_name: &str) -> Option<Skull> {
 
 fn skull_shape(skull: Skull, properties: &[(Box<str>, Box<str>)]) -> Shape {
     let (width, x) = if skull.wide { (10.0, 3.0) } else { (8.0, 4.0) };
-    let quads = entity_box([x, 0.0, 4.0], 0.0, 0.0, width, 8.0, 8.0);
+    let mut quads = entity_box([x, 0.0, 4.0], 0.0, 0.0, width, 8.0, 8.0);
+    if skull.wide {
+        quads.extend(piglin_parts());
+    }
     let (quads, boxes) = if skull.wall {
         let facing = properties
             .iter()
@@ -675,6 +741,54 @@ fn skull_shape(skull: Skull, properties: &[(Box<str>, Box<str>)]) -> Shape {
         quads,
         boxes,
     }
+}
+
+/// The piglin head's snout (a 4 by 4 by 1 box on the lower half of the face, texture 31, 1), its
+/// two tusks and its two ears (1 by 5 by 4 boxes at texture 39, 6 and 51, 6, hanging from the
+/// side of the head and tilted out by 30 degrees). The box sizes and texture offsets are the
+/// islands of `entity/piglin/piglin.png` in the jar; the positions and the tilt are measured on
+/// real frames (oracle scenario 35).
+fn piglin_parts() -> Vec<ShapeQuad> {
+    let mut quads = entity_box([6.0, 0.0, 12.0], 31.0, 1.0, 4.0, 4.0, 1.0);
+    quads.extend(entity_box([5.0, 0.0, 12.0], 2.0, 0.0, 1.0, 2.0, 1.0));
+    quads.extend(entity_box([10.0, 0.0, 12.0], 2.0, 4.0, 1.0, 2.0, 1.0));
+    for (side, u) in [(-1.0_f32, 39.0), (1.0, 51.0)] {
+        let x = if side < 0.0 { 2.0 } else { 13.0 };
+        let ear = entity_box([x, 1.0, 6.0], u, 6.0, 1.0, 5.0, 4.0);
+        let pivot = [8.0 + 5.5 * side, 6.0, 8.0];
+        quads.extend(ear.into_iter().map(|q| tilt_z(q, pivot, -30.0 * side)));
+    }
+    quads
+}
+
+/// Turns a quad about a line through `pivot` along z by `degrees` (counter-clockwise seen from
+/// the south); its shading direction becomes the nearest side.
+fn tilt_z(mut quad: ShapeQuad, pivot: [f32; 3], degrees: f32) -> ShapeQuad {
+    let (sin, cos) = degrees.to_radians().sin_cos();
+    quad.corners = quad.corners.map(|p| {
+        let (x, y) = (p[0] - pivot[0], p[1] - pivot[1]);
+        [
+            x * cos - y * sin + pivot[0],
+            x * sin + y * cos + pivot[1],
+            p[2],
+        ]
+    });
+    let (nx, ny) = match quad.direction {
+        EAST => (1.0, 0.0),
+        WEST => (-1.0, 0.0),
+        UP => (0.0, 1.0),
+        DOWN => (0.0, -1.0),
+        _ => return quad,
+    };
+    let (x, y) = (nx * cos - ny * sin, nx * sin + ny * cos);
+    quad.direction = if x.abs() > y.abs() {
+        if x > 0.0 { EAST } else { WEST }
+    } else if y > 0.0 {
+        UP
+    } else {
+        DOWN
+    };
+    quad
 }
 
 /// Where a wall banner's root sits: its bar tops out at the block's top edge and its middle
@@ -1194,5 +1308,51 @@ mod tests {
         };
         assert!(end(&head, SOUTH) && !end(&head, NORTH));
         assert!(end(&foot, NORTH) && !end(&foot, SOUTH));
+    }
+
+    #[test]
+    fn a_hanging_sign_has_chains_above_its_board_inside_the_block() {
+        for attached in ["false", "true"] {
+            let shape = shape_of(
+                "oak_hanging_sign",
+                &props(&[("rotation", "0"), ("attached", attached)]),
+            )
+            .unwrap();
+            // The board's six faces, then at least four flat chain faces.
+            assert!(shape.quads.len() >= 6 + 4, "{attached}");
+            let chain_quads = &shape.quads[6..];
+            for q in chain_quads {
+                for c in q.corners {
+                    assert!(c.iter().all(|v| (-0.01..=16.01).contains(v)), "{c:?}");
+                    assert!((10.0..=16.0).contains(&c[1]), "{c:?}");
+                }
+                for uv in q.uvs {
+                    assert!((0.0..=26.0).contains(&uv[0]) && (6.0..=12.0).contains(&uv[1]));
+                }
+            }
+        }
+        let straight = shape_of("oak_hanging_sign", &props(&[("attached", "false")])).unwrap();
+        let v = shape_of("oak_hanging_sign", &props(&[("attached", "true")])).unwrap();
+        assert_eq!(straight.quads.len(), 6 + 8);
+        assert_eq!(v.quads.len(), 6 + 4);
+    }
+
+    #[test]
+    fn a_wall_hanging_sign_chains_reach_the_beam() {
+        let shape = shape_of("oak_wall_hanging_sign", &props(&[("facing", "south")])).unwrap();
+        assert_eq!(shape.quads.len(), 12 + 8);
+    }
+
+    #[test]
+    fn a_piglin_head_has_a_snout_tusks_and_ears() {
+        let piglin = shape_of("piglin_head", &props(&[("rotation", "0")])).unwrap();
+        let skeleton = shape_of("skeleton_skull", &props(&[("rotation", "0")])).unwrap();
+        assert_eq!(skeleton.quads.len(), 6);
+        assert_eq!(piglin.quads.len(), 6 + 6 + 12 + 12);
+        for q in &piglin.quads {
+            for uv in q.uvs {
+                assert!((0.0..=64.0).contains(&uv[0]) && (0.0..=64.0).contains(&uv[1]));
+            }
+        }
     }
 }
