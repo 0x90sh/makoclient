@@ -21,9 +21,9 @@ use mako_protocol::v774::metadata::EntityDataValue;
 use mako_protocol::v774::slot::ProfileKind;
 use mako_protocol::v774::slot::Slot;
 use mako_render::v774::{
-    ARMOUR_TEX_SIZE, ArmourPiece, DEFAULT_STAND_POSES, EntityMeshV774, FLAME_TEX_SIZE, MAX_PARTS,
-    MOB_MODELS, MobModel, MobPose, SHEET_SLOTS, VILLAGER_TEX_SIZE, fire_immune, flame_quads,
-    mob_model, villager_layer_quads,
+    ARMOUR_TEX_SIZE, ArmourPiece, DEFAULT_STAND_POSES, EntityMeshV774, FLAME_TEX_SIZE, GlowKind,
+    MAX_PARTS, MOB_MODELS, MobModel, MobPose, SHEET_SLOTS, VILLAGER_TEX_SIZE, fire_immune,
+    flame_quads, mob_model, villager_layer_quads,
 };
 use mako_render::{Camera, Frustum};
 use mako_world::SkinModel;
@@ -60,6 +60,43 @@ fn overlay_count() -> u16 {
         .iter()
         .filter(|m| m.overlay_texture.is_some())
         .count() as u16
+}
+
+/// The biome type, profession and level of a villager or zombie villager, plains and no
+/// profession when the server sent none.
+fn villager_data(entity: &mako_world_v774::Entity) -> (i32, i32, i32) {
+    entity
+        .metadata
+        .values()
+        .find_map(|value| match value {
+            EntityDataValue::VillagerData {
+                kind,
+                profession,
+                level,
+            } => Some((*kind, *profession, *level)),
+            _ => None,
+        })
+        .unwrap_or((VILLAGER_PLAINS_INDEX as i32, 0, 1))
+}
+
+/// The opacity of a pulsing glow layer `age` ticks into the entity's life.
+fn glow_alpha(kind: GlowKind, age: f32) -> f32 {
+    match kind {
+        GlowKind::Steady => 1.0,
+        GlowKind::Spots(which) => {
+            let phase = if which == 0 {
+                0.0
+            } else {
+                std::f32::consts::PI
+            };
+            (age * 0.1 + phase).cos() * 0.5 + 0.5
+        }
+        GlowKind::Heart => (age * 0.3).sin().max(0.0),
+    }
+}
+
+fn glow_count() -> u16 {
+    MOB_MODELS.iter().map(|m| m.glow.len() as u16).sum()
 }
 
 fn model_count() -> u16 {
@@ -104,8 +141,20 @@ pub fn mob_eyes_slot(index: usize) -> Option<u16> {
     None
 }
 
+/// The texture cell of glowing layer `layer` of model `index`, after the eyes cells.
+pub fn mob_glow_slot(index: usize, layer: usize) -> Option<u16> {
+    let mut next = model_count() + overlay_count() + eyes_count();
+    for (i, model) in MOB_MODELS.iter().enumerate() {
+        if i == index {
+            return (layer < model.glow.len()).then(|| next + layer as u16);
+        }
+        next += model.glow.len() as u16;
+    }
+    None
+}
+
 pub fn alex_slot() -> u16 {
-    model_count() + overlay_count() + eyes_count()
+    model_count() + overlay_count() + eyes_count() + glow_count()
 }
 
 const VILLAGER_TYPES: [&str; 7] = [
@@ -144,6 +193,41 @@ const VILLAGER_LEVELS: [&str; 5] = [
     "assets/minecraft/textures/entity/villager/profession_level/diamond.png",
 ];
 
+const ZOMBIE_VILLAGER_TYPES: [&str; 7] = [
+    "assets/minecraft/textures/entity/zombie_villager/type/desert.png",
+    "assets/minecraft/textures/entity/zombie_villager/type/jungle.png",
+    "assets/minecraft/textures/entity/zombie_villager/type/plains.png",
+    "assets/minecraft/textures/entity/zombie_villager/type/savanna.png",
+    "assets/minecraft/textures/entity/zombie_villager/type/snow.png",
+    "assets/minecraft/textures/entity/zombie_villager/type/swamp.png",
+    "assets/minecraft/textures/entity/zombie_villager/type/taiga.png",
+];
+
+const ZOMBIE_VILLAGER_PROFESSIONS: [&str; 14] = [
+    "assets/minecraft/textures/entity/zombie_villager/profession/armorer.png",
+    "assets/minecraft/textures/entity/zombie_villager/profession/butcher.png",
+    "assets/minecraft/textures/entity/zombie_villager/profession/cartographer.png",
+    "assets/minecraft/textures/entity/zombie_villager/profession/cleric.png",
+    "assets/minecraft/textures/entity/zombie_villager/profession/farmer.png",
+    "assets/minecraft/textures/entity/zombie_villager/profession/fisherman.png",
+    "assets/minecraft/textures/entity/zombie_villager/profession/fletcher.png",
+    "assets/minecraft/textures/entity/zombie_villager/profession/leatherworker.png",
+    "assets/minecraft/textures/entity/zombie_villager/profession/librarian.png",
+    "assets/minecraft/textures/entity/zombie_villager/profession/mason.png",
+    "assets/minecraft/textures/entity/zombie_villager/profession/nitwit.png",
+    "assets/minecraft/textures/entity/zombie_villager/profession/shepherd.png",
+    "assets/minecraft/textures/entity/zombie_villager/profession/toolsmith.png",
+    "assets/minecraft/textures/entity/zombie_villager/profession/weaponsmith.png",
+];
+
+const ZOMBIE_VILLAGER_LEVELS: [&str; 5] = [
+    "assets/minecraft/textures/entity/zombie_villager/profession_level/stone.png",
+    "assets/minecraft/textures/entity/zombie_villager/profession_level/iron.png",
+    "assets/minecraft/textures/entity/zombie_villager/profession_level/gold.png",
+    "assets/minecraft/textures/entity/zombie_villager/profession_level/emerald.png",
+    "assets/minecraft/textures/entity/zombie_villager/profession_level/diamond.png",
+];
+
 pub fn villager_type_slot(kind: i32) -> u16 {
     let start = alex_slot() + 1;
     let index = usize::try_from(kind)
@@ -173,12 +257,51 @@ pub fn villager_level_slot(profession: i32, level: i32) -> Option<u16> {
     Some(start + index as u16)
 }
 
-pub fn skin_ring_start() -> u16 {
+/// The first texture cell of the zombie villager's biome types, professions and level badges
+/// (the same order as the villager's), after the villager's.
+fn zombie_villager_start() -> u16 {
     alex_slot()
         + 1
         + VILLAGER_TYPES.len() as u16
         + VILLAGER_PROFESSIONS.len() as u16
         + VILLAGER_LEVELS.len() as u16
+}
+
+pub fn zombie_villager_type_slot(kind: i32) -> u16 {
+    let index = usize::try_from(kind)
+        .ok()
+        .filter(|&i| i < ZOMBIE_VILLAGER_TYPES.len())
+        .unwrap_or(VILLAGER_PLAINS_INDEX);
+    zombie_villager_start() + index as u16
+}
+
+pub fn zombie_villager_profession_slot(profession: i32) -> Option<u16> {
+    let index = match profession {
+        1..=14 => profession as usize - 1,
+        _ => return None,
+    };
+    Some(zombie_villager_start() + ZOMBIE_VILLAGER_TYPES.len() as u16 + index as u16)
+}
+
+pub fn zombie_villager_level_slot(profession: i32, level: i32) -> Option<u16> {
+    if profession <= 0 || profession == 11 {
+        return None;
+    }
+    let index = usize::try_from(level - 1)
+        .ok()
+        .filter(|&i| i < ZOMBIE_VILLAGER_LEVELS.len())?;
+    Some(
+        zombie_villager_start()
+            + (ZOMBIE_VILLAGER_TYPES.len() + ZOMBIE_VILLAGER_PROFESSIONS.len()) as u16
+            + index as u16,
+    )
+}
+
+pub fn skin_ring_start() -> u16 {
+    zombie_villager_start()
+        + (ZOMBIE_VILLAGER_TYPES.len()
+            + ZOMBIE_VILLAGER_PROFESSIONS.len()
+            + ZOMBIE_VILLAGER_LEVELS.len()) as u16
 }
 
 pub fn texture_plan() -> Vec<(u16, &'static str, [u32; 2])> {
@@ -191,6 +314,11 @@ pub fn texture_plan() -> Vec<(u16, &'static str, [u32; 2])> {
         if let (Some(slot), Some(path)) = (mob_eyes_slot(i), model.eyes_texture) {
             plan.push((slot, path, model.tex_size));
         }
+        for (layer, glow) in model.glow.iter().enumerate() {
+            if let Some(slot) = mob_glow_slot(i, layer) {
+                plan.push((slot, glow.texture, model.tex_size));
+            }
+        }
     }
     plan.push((alex_slot(), ALEX_TEXTURE, [64, 64]));
     for (next, path) in (alex_slot() + 1..).zip(
@@ -198,6 +326,14 @@ pub fn texture_plan() -> Vec<(u16, &'static str, [u32; 2])> {
             .iter()
             .chain(VILLAGER_PROFESSIONS.iter())
             .chain(VILLAGER_LEVELS.iter()),
+    ) {
+        plan.push((next, *path, VILLAGER_TEX_SIZE));
+    }
+    for (next, path) in (zombie_villager_start()..).zip(
+        ZOMBIE_VILLAGER_TYPES
+            .iter()
+            .chain(ZOMBIE_VILLAGER_PROFESSIONS.iter())
+            .chain(ZOMBIE_VILLAGER_LEVELS.iter()),
     ) {
         plan.push((next, *path, VILLAGER_TEX_SIZE));
     }
@@ -1319,10 +1455,31 @@ impl EntitiesV774Client {
         model.quads_and_parts(&mob_pose, &mut self.quads, &mut self.part_mats.0);
         mesh.push(&self.quads, false, slot, tex_size, brightness, pose.hurt);
         if let Some(overlay) = mob_overlay_slot(index) {
-            mesh.push(&self.quads, true, overlay, tex_size, brightness, pose.hurt);
+            if model.name == "minecraft:zombie_villager" {
+                let (kind, profession, level) = villager_data(entity);
+                let layers = [
+                    Some(zombie_villager_type_slot(kind)),
+                    zombie_villager_profession_slot(profession),
+                    zombie_villager_level_slot(profession, level),
+                ];
+                for slot in layers.into_iter().flatten() {
+                    mesh.push(&self.quads, true, slot, tex_size, brightness, pose.hurt);
+                }
+            } else {
+                mesh.push(&self.quads, true, overlay, tex_size, brightness, pose.hurt);
+            }
         }
         if let Some(eyes) = mob_eyes_slot(index) {
             mesh.push_emissive(&self.quads, eyes, tex_size);
+        }
+        for (layer, glow) in model.glow.iter().enumerate() {
+            let Some(slot) = mob_glow_slot(index, layer) else {
+                continue;
+            };
+            match glow.kind {
+                GlowKind::Steady => mesh.push_emissive(&self.quads, slot, tex_size),
+                kind => mesh.push_glow(&self.quads, slot, tex_size, glow_alpha(kind, pose.age)),
+            }
         }
         if model.name == "minecraft:villager" {
             let (kind, profession, level) = match entity.metadata.get(&18) {

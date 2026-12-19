@@ -256,6 +256,35 @@ impl EntityMeshV774 {
         }
     }
 
+    /// A glowing layer drawn at `alpha` (the warden's pulsing spots and heart): the model's base
+    /// quads again with `slot`, blended over what is behind them, at full brightness.
+    pub fn push_glow(&mut self, quads: &[MobQuad], slot: u16, tex_size: [u32; 2], alpha: f32) {
+        if alpha <= 0.0 {
+            return;
+        }
+        for quad in quads {
+            if quad.overlay || quad.translucent || !quad.corners.iter().all(|c| c.is_finite()) {
+                continue;
+            }
+            let base = self.translucent_vertices.len() as u32;
+            for (corner, uv) in quad.corners.iter().zip(quad.uvs) {
+                self.translucent_vertices.push(EntityVertex {
+                    pos: corner.to_array(),
+                    uv: sheet_uv(slot, tex_size, uv),
+                    color: [1.0, 1.0, 1.0, alpha.min(1.0)],
+                });
+            }
+            self.translucent_indices.extend_from_slice(&[
+                base,
+                base + 3,
+                base + 2,
+                base,
+                base + 2,
+                base + 1,
+            ]);
+        }
+    }
+
     #[cfg(test)]
     pub fn vertices(&self) -> &[EntityVertex] {
         &self.vertices

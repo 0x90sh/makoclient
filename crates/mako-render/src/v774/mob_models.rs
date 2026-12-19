@@ -120,6 +120,23 @@ impl MobPart {
     }
 }
 
+/// How a glowing layer's opacity behaves over time.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GlowKind {
+    /// Always fully drawn (the texture's own alpha shapes it).
+    Steady,
+    /// One of the two pulsating spot layers (0 or 1).
+    Spots(u8),
+    /// The beating heart.
+    Heart,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Glow {
+    pub texture: &'static str,
+    pub kind: GlowKind,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct MobModel {
     pub name: &'static str,
@@ -128,6 +145,9 @@ pub struct MobModel {
     pub overlay_texture: Option<&'static str>,
     /// The glowing eyes texture, drawn over the whole model at full brightness.
     pub eyes_texture: Option<&'static str>,
+    /// More full brightness layers over the base quads (the warden's glowing ribs, spots and
+    /// heart), each in its own texture cell after the eyes.
+    pub glow: &'static [Glow],
     pub scale: f32,
     pub baby: Baby,
     pub parts: &'static [MobPart],
@@ -146,6 +166,7 @@ const fn model(
         tex_size,
         overlay_texture: None,
         eyes_texture: None,
+        glow: &[],
         scale,
         baby: Baby::None,
         parts,
@@ -167,7 +188,31 @@ impl MobModel {
         self.eyes_texture = Some(texture);
         self
     }
+
+    const fn with_glow(mut self, glow: &'static [Glow]) -> Self {
+        self.glow = glow;
+        self
+    }
 }
+
+const WARDEN_GLOW: [Glow; 4] = [
+    Glow {
+        texture: "assets/minecraft/textures/entity/warden/warden_bioluminescent_layer.png",
+        kind: GlowKind::Steady,
+    },
+    Glow {
+        texture: "assets/minecraft/textures/entity/warden/warden_pulsating_spots_1.png",
+        kind: GlowKind::Spots(0),
+    },
+    Glow {
+        texture: "assets/minecraft/textures/entity/warden/warden_pulsating_spots_2.png",
+        kind: GlowKind::Spots(1),
+    },
+    Glow {
+        texture: "assets/minecraft/textures/entity/warden/warden_heart.png",
+        kind: GlowKind::Heart,
+    },
+];
 
 const BIPED_HEAD: u8 = 0;
 
@@ -681,6 +726,7 @@ pub const MOB_MODELS: [MobModel; 49] = [
         tex_size: [64, 32],
         overlay_texture: Some("assets/minecraft/textures/entity/sheep/sheep_wool.png"),
         eyes_texture: None,
+        glow: &[],
         scale: 1.0,
         baby: Baby::Quad,
         parts: &SHEEP_PARTS,
@@ -955,7 +1001,8 @@ pub const MOB_MODELS: [MobModel; 49] = [
         [128, 128],
         1.0,
         &WARDEN_PARTS,
-    ),
+    )
+    .with_glow(&WARDEN_GLOW),
     model(
         "minecraft:breeze",
         "assets/minecraft/textures/entity/breeze/breeze.png",
