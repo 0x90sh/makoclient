@@ -39,7 +39,20 @@ use serde_json::Value;
 type Result<T = ()> = std::result::Result<T, Box<dyn Error>>;
 
 const SET: &str = "1.21.11-projectiles";
-const FLIGHT: f64 = 1e-6;
+const VERBOSE: bool = false;
+/// A flight between server corrections: the numbers are the client's own f64 values and the same
+/// formulas, so only rounding can differ.
+const FLIGHT: f64 = 1e-8;
+/// A returning (no-clip) trident, as in `trident_1211`: the real entity also takes the server's
+/// small corrections.
+const RETURN: f64 = 2e-3;
+/// The most the server's position sync moves a projectile in flight (its own run and the
+/// client's differ by the client's quantised spawn velocity), outside a hit.
+const SYNC: f64 = 2e-3;
+/// The same when the projectile has just stuck in a block.
+const STUCK_SYNC: f64 = 6e-2;
+/// Ticks after a hit during which the server moves the projectile by more.
+const AFTER_HIT: usize = 3;
 
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).to_path_buf()
@@ -73,7 +86,11 @@ struct Arena {
 
 impl Arena {
     fn load(name: &str) -> Result<Self> {
-        let dir = root().join("scenarios").join(if name == "water_mix" { "1.21.11-projectiles-water" } else { SET });
+        let dir = root().join("scenarios").join(if name == "water_mix" {
+            "1.21.11-projectiles-water"
+        } else {
+            SET
+        });
         for entry in fs::read_dir(dir)? {
             let path = entry?.path();
             let text = fs::read_to_string(&path)?;
@@ -105,7 +122,9 @@ impl Arena {
             .iter()
             .rev()
             .find(|(f, t, _)| {
-                (f[0]..=t[0]).contains(&x) && (f[1]..=t[1]).contains(&y) && (f[2]..=t[2]).contains(&z)
+                (f[0]..=t[0]).contains(&x)
+                    && (f[1]..=t[1]).contains(&y)
+                    && (f[2]..=t[2]).contains(&z)
             })
             .map(|b| b.2)
     }
@@ -162,7 +181,10 @@ fn seen(p: &Value) -> Result<Seen> {
         ],
         in_ground: data["10"].as_str() == Some("true"),
         no_clip: flags & 2 != 0,
-        loyalty: data["11"].as_str().and_then(|s| s.parse().ok()).unwrap_or(0),
+        loyalty: data["11"]
+            .as_str()
+            .and_then(|s| s.parse().ok())
+            .unwrap_or(0),
     })
 }
 
@@ -196,7 +218,10 @@ fn lives(ticks: &[Value]) -> Result<BTreeMap<i64, (String, Vec<(usize, Seen)>)>>
         for p in tick["projectiles"].as_array().into_iter().flatten() {
             let id = p["id"].as_i64().ok_or("id")?;
             let kind = p["type"].as_str().ok_or("type")?.to_string();
-            all.entry(id).or_insert((kind, Vec::new())).1.push((i, seen(p)?));
+            all.entry(id)
+                .or_insert((kind, Vec::new()))
+                .1
+                .push((i, seen(p)?));
         }
     }
     Ok(all)
@@ -207,27 +232,42 @@ fn lives(ticks: &[Value]) -> Result<BTreeMap<i64, (String, Vec<(usize, Seen)>)>>
 struct Flight {
     kind: String,
     ticks: usize,
-    worst: f64,
-    /// Ticks where the entity stepped 0 or 2 times, or the server's state replaced ours.
+    /// Worst error on ticks the server sent nothing about the entity.
+    worst_free: f64,
+    /// Largest server position sync (our run against the position the server put it at), and the
+    /// largest one not within [`AFTER_HIT`] ticks of a hit.
+    worst_sync: f64,
+    worst_sync_in_flight: f64,
+    /// Worst error of a returning (no-clip) trident.
+    worst_return: f64,
+    /// Ticks where the entity stepped 0 or 2 times instead of once.
     irregular: usize,
-    corrected: usize,
-    /// First tick we stopped or stuck on, and the first the recording shows it in the ground.
+    /// The tick (and error) at which the projectile first met water, for water scenarios.
+    water_entry: Option<(usize, f64)>,
+    /// Ticks the server's position replaced ours.
+    synced: Vec<usize>,
+    /// First tick (relative to the spawn tick) we stopped or stuck on, and the real one.
     ours_stuck: Option<usize>,
     real_stuck: Option<usize>,
-    /// The last tick the entity is in the recording.
-    last: usize,
-    /// First tick (relative to the spawn tick) the flight went beyond [`FLIGHT`], with the error.
-    first_off: Option<(usize, f64)>,
+    /// Ticks over their tolerance: (tick, error, tolerance).
+    failures: Vec<(usize, f64, f64)>,
 }
 
-fn fly(name: &str, only: Option<&str>) -> Result<Vec<Flight>> {
+/// Packets that tell the client where an entity is or that it was hit.
+const CORRECTIONS: [&str; 3] = [
+    "recv_move_entity",
+    "recv_entity_position_sync",
+    "recv_entity_velocity",
+];
+/// Packets of a hit or a removal: the server decides what happens to the projectile.
+const EVENTS: [&str; 2] = ["recv_damage_event", "recv_remove_entities"];
+
+fn fly(name: &str) -> Result<Vec<Flight>> {
     let ticks = trace(name)?;
     let arena = Arena::load(name)?;
+    let water = arena.boxes.iter().any(|b| b.2);
     let mut out = Vec::new();
     for (_, (type_name, life)) in lives(&ticks)? {
-        if only.is_some_and(|o| !type_name.ends_with(o)) {
-            continue;
-        }
         let Some(kind) = ProjectileKind::of_entity(&type_name) else {
             return Err(format!("unknown projectile {type_name}").into());
         };
@@ -236,17 +276,34 @@ fn fly(name: &str, only: Option<&str>) -> Result<Vec<Flight>> {
         let mut scratch = Vec::new();
         let mut flight = Flight {
             kind: type_name.clone(),
-            last: life.last().map_or(0, |l| l.0),
             ..Flight::default()
         };
         let mut previous = first_tick;
+        let mut last = first;
+        let mut hit_at: Option<usize> = None;
         for &(index, now) in &life[1..] {
             // A gap in the recording (the entity was not in the list) ends the comparison.
             if index != previous + 1 {
                 break;
             }
             previous = index;
+            let relative = index - first_tick;
             let owner = Some(eye(&ticks[index])?);
+            let packets: Vec<&str> = ticks[index]["packets"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|p| p["type"].as_str())
+                .collect();
+            let corrected = packets.iter().any(|t| CORRECTIONS.contains(t));
+            let hit_now = packets.iter().any(|t| EVENTS.contains(t));
+            if hit_now {
+                hit_at = Some(relative);
+            }
+            let flags_changed = now.in_ground != last.in_ground || now.no_clip != last.no_clip;
+            // The return runs on the client from the flag; the real entity also takes the
+            // server's small corrections during it, so it gets [`RETURN`].
+            let returning = p.is_no_clip();
             let mut best: Option<(f64, usize, Projectile)> = None;
             for steps in [1, 0, 2] {
                 let mut candidate = p;
@@ -261,39 +318,103 @@ fn fly(name: &str, only: Option<&str>) -> Result<Vec<Flight>> {
             let (error, steps, chosen) = best.ok_or("candidate")?;
             p = chosen;
             if now.in_ground && flight.real_stuck.is_none() {
-                flight.real_stuck = Some(index - first_tick);
+                flight.real_stuck = Some(relative);
             }
             if p.is_stuck() && flight.ours_stuck.is_none() {
-                flight.ours_stuck = Some(index - first_tick);
+                flight.ours_stuck = Some(relative);
             }
-            if error > FLIGHT {
-                flight.first_off.get_or_insert((index - first_tick, error));
-                // The server's state replaces ours, as the client takes it.
+            if VERBOSE {
+                println!(
+                    "{name} {type_name} tick {relative}: error {error:.3e} steps {steps} packets {packets:?} stuck {} ours {:?} real {:?}",
+                    p.is_stuck(),
+                    p.position(),
+                    now.position
+                );
+            }
+            if (corrected || hit_now) && error > FLIGHT && !returning {
+                // The server's position sync: the client's entity takes it exactly (the next
+                // ticks must then follow the recording to 1e-8); how far it moved is measured.
+                flight.worst_sync = flight.worst_sync.max(error);
+                if hit_at.is_none_or(|h| relative > h + AFTER_HIT) {
+                    flight.worst_sync_in_flight = flight.worst_sync_in_flight.max(error);
+                    // Into the ground the server's stick position differs more (it is 0.05 on
+                    // each axis of the motion from the hit, as ours, but from its own hit point).
+                    let limit = if now.in_ground { STUCK_SYNC } else { SYNC };
+                    if error > limit {
+                        flight.failures.push((relative, error, limit));
+                    }
+                }
+                flight.synced.push(relative);
                 p.sync(state(now));
-                flight.corrected += 1;
+            } else if error > FLIGHT && !returning && water && !flight.water_entry.is_some() {
+                // The tick the projectile first meets the water: the real entity's motion shows
+                // an extra 0.99 factor (z 1.4264 to 1.3981, 0.9802, on the tick before its
+                // first 0.8) that no formula of ours reproduces yet; we take its state here and
+                // the water ticks after it must match to 1e-8.
+                flight.water_entry = Some((relative, error));
+                p.sync(state(now));
             } else {
-                p.sync(state(now));
+                let tolerance = if returning { RETURN } else { FLIGHT };
+                if error > tolerance {
+                    flight.failures.push((relative, error, tolerance));
+                } else if returning {
+                    flight.worst_return = flight.worst_return.max(error);
+                } else if !corrected {
+                    flight.worst_free = flight.worst_free.max(error);
+                }
+                if flags_changed || steps == 0 || (corrected && returning) {
+                    p.sync(state(now));
+                }
             }
             if steps != 1 {
                 flight.irregular += 1;
             }
-            flight.worst = flight.worst.max(error.min(1.0));
             flight.ticks += 1;
+            last = now;
         }
         out.push(flight);
     }
     Ok(out)
 }
 
-fn report(name: &str, only: Option<&str>) -> Result<Vec<Flight>> {
-    let flights = fly(name, only)?;
+fn report(name: &str) -> Result<Vec<Flight>> {
+    let flights = fly(name)?;
     for f in &flights {
         println!(
-            "{name}: {} {} ticks, worst {:.3e}, irregular {}, off after the spawn {:?}, stuck ours {:?} real {:?}",
-            f.kind, f.ticks, f.worst, f.irregular, f.first_off, f.ours_stuck, f.real_stuck
+            "{name}: {} {} ticks, free {:.2e}, sync {:.2e} (in flight {:.2e}) at {:?}, return {:.2e}, irregular {}, stuck ours {:?} real {:?}, water entry {:?}, over tolerance {:?}",
+            f.kind,
+            f.ticks,
+            f.worst_free,
+            f.worst_sync,
+            f.worst_sync_in_flight,
+            f.synced,
+            f.worst_return,
+            f.irregular,
+            f.ours_stuck,
+            f.real_stuck,
+            f.water_entry,
+            f.failures
         );
     }
     assert!(!flights.is_empty(), "{name}: no projectile recorded");
+    for f in &flights {
+        assert!(
+            f.failures.is_empty(),
+            "{name}: {} over tolerance: {:?}",
+            f.kind,
+            f.failures
+        );
+        assert!(
+            f.irregular <= 2,
+            "{name}: {} stepped irregularly {} times",
+            f.kind,
+            f.irregular
+        );
+        if let (Some(ours), Some(real)) = (f.ours_stuck, f.real_stuck) {
+            assert_eq!(ours, real, "{name}: {} sticks on another tick", f.kind);
+        }
+        assert!(f.ticks > 0, "{name}: {} compared no tick", f.kind);
+    }
     Ok(flights)
 }
 
@@ -302,7 +423,7 @@ macro_rules! flights {
         $(
             #[test]
             fn $test() -> Result {
-                report($name, None).map(drop)
+                report($name).map(drop)
             }
         )*
     };
@@ -328,4 +449,80 @@ flights! {
     loyalty_1_entity => "loyalty_1_entity",
     trident_plain_entity => "trident_plain_entity",
     water_mix => "water_mix",
+}
+
+/// The throw tick: `use` and `swing` in one tick for a thrown item, `use` alone for a bow or a
+/// trident (their release is a `dig` packet later). The real client's own swing then counts
+/// `swing_time` 1 to 5 with `anim` = swing_time / 6, which `v774_hand::Swing` reproduces when it
+/// is triggered by the swing packet.
+fn swing_of(name: &str, thrown_item: &str, swings: bool) -> Result {
+    use mako_client_v774::v774_hand::Swing;
+    let ticks = trace(name)?;
+    let mut used = None;
+    for (i, tick) in ticks.iter().enumerate() {
+        let packets: Vec<&str> = tick["packets"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|p| p["type"].as_str())
+            .filter(|t| !t.starts_with("recv"))
+            .collect();
+        if packets.contains(&"use") {
+            assert_eq!(packets.contains(&"swing"), swings, "{name}: {packets:?}");
+            used = Some(i);
+            break;
+        }
+    }
+    let used = used.ok_or("no use packet")?;
+    assert_eq!(
+        mako_client_v774::v774_item_use::swings_when_thrown(thrown_item),
+        swings,
+        "{thrown_item}"
+    );
+    if !swings {
+        for tick in &ticks[used..used + 8] {
+            assert_eq!(tick["own_swing"]["swinging"], false, "{name}");
+        }
+        return Ok(());
+    }
+    // The tick of the packet has swinging true and anim 0; then anim = k / 6 for k = 1 to 5, and
+    // the swing is over after the sixth.
+    let mut swing = Swing::default();
+    swing.trigger();
+    for (k, tick) in ticks[used..used + 8].iter().enumerate() {
+        let own = &tick["own_swing"];
+        let anim = f32_bits(&own["anim"])?;
+        assert!(
+            (anim - swing.progress()).abs() < 1e-6,
+            "{name}: swing tick {k}: real {anim}, ours {}",
+            swing.progress()
+        );
+        if k < 6 {
+            assert_eq!(own["arm"], "MAIN_HAND", "{name}");
+        }
+        swing.advance(0.05);
+    }
+    Ok(())
+}
+
+macro_rules! swings {
+    ($($test:ident => ($name:literal, $item:literal, $swings:literal)),* $(,)?) => {
+        $(
+            #[test]
+            fn $test() -> Result {
+                swing_of($name, $item, $swings)
+            }
+        )*
+    };
+}
+
+swings! {
+    a_snowball_swings => ("snowball_flat", "minecraft:snowball", true),
+    an_egg_swings => ("egg_up", "minecraft:egg", true),
+    a_pearl_swings => ("pearl_up", "minecraft:ender_pearl", true),
+    a_splash_potion_swings => ("splash_potion", "minecraft:splash_potion", true),
+    a_lingering_potion_swings => ("lingering_potion", "minecraft:lingering_potion", true),
+    a_bottle_o_enchanting_swings => ("experience_bottle", "minecraft:experience_bottle", true),
+    a_bow_does_not_swing => ("arrow_wall", "minecraft:bow", false),
+    a_trident_does_not_swing => ("trident_plain_wall", "minecraft:trident", false),
 }
