@@ -143,13 +143,14 @@ final class FakePlayer {
 				f.set(connection, new EmbeddedChannel());
 			}
 		}
-		if (spec.latency != null) {
-			setLatency(player, spec.latency);
-		}
 		server.getPlayerList().placeNewPlayer(connection, player,
 				new CommonListenerCookie(profile, spec.latency == null ? 0 : spec.latency, player.clientInformation(), false));
 		if (tag != null) {
 			player.addTag(tag);
+		}
+		if (spec.latency != null) {
+			setLatency(player, spec.latency);
+			sendInfo(server, player, "UPDATE_LATENCY", java.util.Map.of("latency", spec.latency));
 		}
 		markLoaded(player);
 		PLAYERS.add(player);
