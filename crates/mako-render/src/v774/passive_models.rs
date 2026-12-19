@@ -1088,7 +1088,10 @@ mod tests {
 
     #[test]
     fn models_fit_the_part_budget() {
-        for m in PASSIVE_MODELS.iter() {
+        for m in PASSIVE_MODELS
+            .iter()
+            .chain(super::super::passive_more::MORE_MODELS.iter())
+        {
             assert!(m.parts.len() <= MAX_PARTS, "{} has too many parts", m.name);
             assert!(m.quad_count() > 0, "{} draws nothing", m.name);
             assert!(passive_model(m.name).is_some());
@@ -1097,7 +1100,10 @@ mod tests {
 
     #[test]
     fn every_model_has_a_base_layer_for_default_look() {
-        for m in PASSIVE_MODELS.iter() {
+        for m in PASSIVE_MODELS
+            .iter()
+            .chain(super::super::passive_more::MORE_MODELS.iter())
+        {
             let layers = m.layers_of(&Look::default());
             assert!(!layers.as_slice().is_empty(), "{} has no layers", m.name);
             for l in layers.as_slice() {
@@ -1108,7 +1114,10 @@ mod tests {
 
     #[test]
     fn variants_never_index_out_of_range() {
-        for m in PASSIVE_MODELS.iter() {
+        for m in PASSIVE_MODELS
+            .iter()
+            .chain(super::super::passive_more::MORE_MODELS.iter())
+        {
             for variant in [0u8, 1, 5, 11, 99, 255] {
                 let look = Look {
                     variant,

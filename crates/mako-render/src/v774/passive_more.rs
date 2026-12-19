@@ -67,7 +67,7 @@ const ALLAY_ARM_R: [Cube; 1] = [c([23.0, 0.0], [-0.75, -0.5, -1.0], [1.0, 4.0, 2
 const ALLAY_ARM_L: [Cube; 1] = [c([23.0, 6.0], [-0.25, -0.5, -1.0], [1.0, 4.0, 2.0])];
 const ALLAY_WING: [Cube; 1] = [c([16.0, 14.0], [0.0, 1.0, 0.0], [0.0, 5.0, 8.0])];
 
-static ALLAY_PARTS: [PPart; 5] = [
+static ALLAY_PARTS: [PPart; 6] = [
     pp("head", &ALLAY_HEAD, [0.0, 19.5, 0.0]).look(),
     pp("body", &ALLAY_BODY, [0.0, 19.5, 0.0]),
     pp("right_arm", &ALLAY_ARM_R, [-1.75, 20.0, 0.0])
@@ -76,7 +76,12 @@ static ALLAY_PARTS: [PPart; 5] = [
     pp("left_arm", &ALLAY_ARM_L, [1.75, 20.0, 0.0])
         .rot(0.0, 0.0, -0.2)
         .sine(2, 0.2, -0.05, 0.0),
-    pp("wings", &NO_CUBES, [0.0, 19.5, 0.6]),
+    pp("right_wing", &ALLAY_WING, [-0.5, 21.0, 2.0])
+        .rot(0.0, 0.6, 0.0)
+        .sine(1, 0.7, 0.4, 0.0),
+    pp("left_wing", &ALLAY_WING, [0.5, 21.0, 2.0])
+        .rot(0.0, -0.6, 0.0)
+        .sine(1, 0.7, -0.4, 0.0),
 ];
 
 fn allay_layers(_: &Look, out: &mut Layers) {
@@ -279,7 +284,7 @@ const SALMON_TAIL: [Cube; 1] = [c([20.0, 21.0], [0.0, -2.5, 0.0], [0.0, 5.0, 6.0
 const SALMON_FIN_R: [Cube; 1] = [c([-4.0, 0.0], [-2.0, 0.0, 0.0], [2.0, 0.0, 2.0])];
 const SALMON_FIN_L: [Cube; 1] = [c([0.0, 0.0], [0.0, 0.0, 0.0], [2.0, 0.0, 2.0])];
 
-static SALMON_PARTS: [PPart; 6] = [
+static SALMON_PARTS: [PPart; 8] = [
     pp("body_front", &SALMON_FRONT, [0.0, 20.0, -8.0]),
     pp("body_back", &SALMON_BACK, [0.0, 20.0, 0.0]).sine(1, 0.3, 0.2, 0.0),
     pp("head", &SALMON_HEAD, [0.0, 20.0, -8.0]),
@@ -288,6 +293,8 @@ static SALMON_PARTS: [PPart; 6] = [
         .sine(1, 0.3, 0.3, 0.0),
     pp("right_fin", &SALMON_FIN_R, [-1.5, 21.5, -7.0]).rot(0.0, 0.0, -FRAC_PI_4),
     pp("left_fin", &SALMON_FIN_L, [1.5, 21.5, -7.0]).rot(0.0, 0.0, FRAC_PI_4),
+    pp("dorsal_front", &SALMON_FIN1, [0.0, 16.0, -4.0]),
+    pp("dorsal_back", &SALMON_FIN2, [0.0, 16.0, 0.0]).sine(1, 0.3, 0.2, 0.0),
 ];
 
 fn salmon_layers(_: &Look, out: &mut Layers) {
@@ -552,7 +559,7 @@ fn strider_layers(look: &Look, out: &mut Layers) {
 
 // net: sniffer/sniffer.png
 const SNIFFER_BODY: [Cube; 2] = [
-    c([62.0, 68.0], [-12.5, -14.0, -20.0], [25.0, 24.0, 40.0]),
+    c([62.0, 68.0], [-12.5, -14.0, -20.0], [25.0, 28.0, 40.0]),
     c([62.0, 0.0], [-12.5, -14.0, -20.0], [25.0, 29.0, 40.0]).grow(0.5),
 ];
 const SNIFFER_LEG_R: [Cube; 1] = [c([32.0, 87.0], [-3.5, -1.0, -4.0], [7.0, 10.0, 8.0])];
@@ -561,10 +568,11 @@ const SNIFFER_LEG_RH: [Cube; 1] = [c([32.0, 123.0], [-3.5, -1.0, -4.0], [7.0, 10
 const SNIFFER_LEG_L: [Cube; 1] = [c([0.0, 87.0], [-3.5, -1.0, -4.0], [7.0, 10.0, 8.0])];
 const SNIFFER_LEG_LM: [Cube; 1] = [c([0.0, 105.0], [-3.5, -1.0, -4.0], [7.0, 10.0, 8.0])];
 const SNIFFER_LEG_LH: [Cube; 1] = [c([0.0, 123.0], [-3.5, -1.0, -4.0], [7.0, 10.0, 8.0])];
-const SNIFFER_HEAD: [Cube; 3] = [
+const SNIFFER_HEAD: [Cube; 4] = [
     c([8.0, 15.0], [-6.5, -7.5, -11.5], [13.0, 18.0, 11.0]),
     c([8.0, 4.0], [-6.5, 7.5, -11.5], [13.0, 2.0, 11.0]),
-    c([10.0, 45.0], [-6.5, 7.5, -11.5], [13.0, 12.0, 11.0]),
+    c([10.0, 45.0], [-6.5, -3.5, -20.5], [13.0, 2.0, 9.0]),
+    c([10.0, 57.0], [-6.5, -1.5, -20.5], [13.0, 12.0, 9.0]),
 ];
 const SNIFFER_EAR_L: [Cube; 1] = [c([2.0, 0.0], [0.0, 0.0, -3.0], [1.0, 19.0, 7.0])];
 const SNIFFER_EAR_R: [Cube; 1] = [c([48.0, 0.0], [-1.0, 0.0, -3.0], [1.0, 19.0, 7.0])];
