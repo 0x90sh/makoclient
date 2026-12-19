@@ -1006,15 +1006,19 @@ pub fn collide_swept(
     let collided_z = (rz - dz).abs() > COLLISION_EPSILON;
     let mut horizontal_collision = collided_x || collided_z;
 
-    let fell_onto_ground = on_ground || (collided_y && dy < 0.0);
-    if fell_onto_ground && horizontal_collision && step_height > 0.0 {
-        let step_expanded = aabb.expand_towards(dx, step_height, dz);
+    let landed = collided_y && dy < 0.0;
+    if (on_ground || landed) && horizontal_collision && step_height > 0.0 {
+        // A fall that ends on the floor lands first and steps from there: a wall taller than
+        // the step height beside the landing spot stays a wall (1.21 rule, how Grim predicts it).
+        let base_y = if landed { ry } else { 0.0 };
+        let start = aabb.offset(0.0, base_y, 0.0);
+        let step_expanded = start.expand_towards(dx, step_height, dz);
         let mut step_boxes = Vec::new();
         collect_boxes(&step_expanded, world, &mut step_boxes);
 
-        let (sx, sy, sz) = collide_axes(aabb, dx, step_height, dz, &step_boxes);
-        let up_only = collide_axes(aabb, 0.0, step_height, 0.0, &step_boxes).1;
-        let stepped = aabb.offset(0.0, up_only, 0.0);
+        let (sx, sy, sz) = collide_axes(&start, dx, step_height, dz, &step_boxes);
+        let up_only = collide_axes(&start, 0.0, step_height, 0.0, &step_boxes).1;
+        let stepped = start.offset(0.0, up_only, 0.0);
         let (lx, _, lz) = collide_axes(&stepped, dx, 0.0, dz, &step_boxes);
 
         let base_dist = rx * rx + rz * rz;
@@ -1027,10 +1031,11 @@ pub fn collide_swept(
             (sx, sy, sz)
         };
         if best_x * best_x + best_z * best_z > base_dist {
-            let down_start = aabb.offset(best_x, best_y, best_z);
-            let drop_y = collide_axes(&down_start, 0.0, -best_y + ry, 0.0, &step_boxes).1;
+            let down_start = start.offset(best_x, best_y, best_z);
+            let drop_y =
+                collide_axes(&down_start, 0.0, -best_y + (ry - base_y), 0.0, &step_boxes).1;
             rx = best_x;
-            ry = best_y + drop_y;
+            ry = base_y + best_y + drop_y;
             rz = best_z;
             horizontal_collision =
                 (rx - dx).abs() > COLLISION_EPSILON || (rz - dz).abs() > COLLISION_EPSILON;
@@ -1176,6 +1181,33 @@ mod tests {
         assert!((res.dx - 0.28).abs() < 1e-9, "stepped dx {}", res.dx);
         assert!((res.dy - 0.5).abs() < 1e-9, "stepped dy {}", res.dy);
         assert!(!res.horizontal_collision);
+    }
+
+    #[test]
+    fn a_fall_lands_before_it_steps_so_a_tall_wall_stays_a_wall() {
+        // Floor top at 1.0, a full block beside the landing spot (top 2.0). The player falls
+        // along its face from 1.437: stepping from the landing spot (1.0) cannot clear it.
+        let mut world = MockWorld::flat_floor(0, 8);
+        world.set(2, 1, 0, BlockPhysics::SOLID);
+        let start = Aabb::from_feet(1.7, 1.437, 0.5, 0.6, 1.8);
+        let res = collide_swept(&start, 0.2, -0.85, 0.0, 0.6, false, &world);
+        assert!(res.collided_x && res.collided_y);
+        assert!(res.dx.abs() < 1e-9, "dx {}", res.dx);
+        assert!((res.dy + 0.437).abs() < 1e-9, "dy {}", res.dy);
+
+        // A half block beside the landing spot is still stepped onto.
+        world.set(
+            2,
+            1,
+            0,
+            BlockPhysics {
+                kind: BlockKind::SlabBottom,
+                ..BlockPhysics::SOLID
+            },
+        );
+        let res = collide_swept(&start, 0.2, -0.85, 0.0, 0.6, false, &world);
+        assert!((res.dx - 0.2).abs() < 1e-9, "dx {}", res.dx);
+        assert!((res.dy + 0.437 - 0.5).abs() < 1e-9, "dy {}", res.dy);
     }
 
     #[test]
