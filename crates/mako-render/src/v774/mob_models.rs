@@ -2624,24 +2624,18 @@ mod tests {
     }
 
     #[test]
-    fn dbg_drowned_swing_angles() {
+    fn a_swing_lowers_held_out_zombie_arms() {
         let model = mob_model("minecraft:drowned").unwrap();
-        for swing in [0.0f32, 0.17, 0.5, 0.83] {
+        let arm_x = |swing: f32| {
             let mut joints = [Joint {
                 pivot: Vec3::ZERO,
                 angles: Vec3::ZERO,
             }; MAX_PARTS];
-            let pose = MobPose {
-                swing,
-                swing_off_hand: true,
-                ..pose()
-            };
+            let pose = MobPose { swing, ..pose() };
             animate(&mut joints, model.parts, &pose);
-            attack_swing(&mut joints, model.parts, &pose);
-            let r = model.part_index("right_arm").unwrap();
-            let l = model.part_index("left_arm").unwrap();
-            eprintln!("DBG {swing} r={:?} l={:?}", joints[r].angles, joints[l].angles);
-        }
+            joints[model.part_index("right_arm").unwrap()].angles.x
+        };
+        assert!(arm_x(0.5) > arm_x(0.0) + 0.7);
     }
 
     #[test]
