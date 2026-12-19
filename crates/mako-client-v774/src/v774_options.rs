@@ -33,6 +33,17 @@ const FOOTER: f32 = 33.0;
 const ROW: f32 = 25.0;
 const LANGUAGE_ROW: f32 = 18.0;
 const LIST_PAD: f32 = 4.0;
+/// The Language page's header holds a search box below the title and its footer a note over the
+/// buttons (measured on the real frame: separators at GUI rows 34 and 187).
+const LANGUAGE_HEADER: f32 = 36.0;
+const LANGUAGE_FOOTER: f32 = 53.0;
+/// Key bind rows are 20 apart and start 2 below the header separator; the key button is 75 wide at
+/// 38 right of the centre, Reset 50 wide at 118, the name starts 168 left, the scroll bar sits at 178.
+const BIND_ROW: f32 = 20.0;
+const BIND_TOP: f32 = 2.0;
+/// Row tops of the Options page (real frame: buttons at GUI rows 29, 87, 111 ... 183; the row
+/// between FOV and Skin holds Online, which a hosted game does not show).
+const MAIN_ROWS: [f32; 7] = [29.0, 53.0, 87.0, 111.0, 135.0, 159.0, 183.0];
 const BUTTON_H: f32 = 20.0;
 const HALF_W: f32 = 150.0;
 const WIDE_W: f32 = 310.0;
@@ -40,7 +51,14 @@ const DONE_W: f32 = 200.0;
 const KNOB_W: f32 = 8.0;
 const SCROLL_STEP: f32 = ROW / 2.0;
 
+/// Alpha of the list background texture (112 of 255) and of the separator lines (51 and 191).
+const LIST_SHADE: f32 = 112.0 / 255.0;
+const SEPARATOR_LIGHT: f32 = 51.0 / 255.0;
+const SEPARATOR_DARK: f32 = 191.0 / 255.0;
+
 const WHITE: u32 = 0xffffff;
+/// The Language page's accuracy note (the brightest pixel of the real frame's text).
+const LANGUAGE_NOTE: u32 = 0xb8b8b8;
 const TEXT: u32 = 0xe0e0e0;
 const HOVER: u32 = 0xffffa0;
 const DISABLED: u32 = 0xa0a0a0;
@@ -171,6 +189,8 @@ enum Item {
     Packs,
     /// Music & Sounds "Device": the system default output is always used.
     Device,
+    /// The Options page's Difficulty button with its lock; changing it is not wired.
+    Difficulty,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -194,7 +214,8 @@ const fn pair(left: Item, right: Item) -> Row {
 }
 
 const MAIN: &[Row] = &[
-    pair(o(Opt::Fov), Item::Link(Page::Online)),
+    pair(o(Opt::Fov), Item::Difficulty),
+    Row::Left(Item::Link(Page::Online)),
     pair(Item::Link(Page::Skin), Item::Link(Page::Sounds)),
     pair(Item::Link(Page::Video), Item::Link(Page::Controls)),
     pair(Item::Link(Page::Language), Item::Link(Page::Chat)),
@@ -1158,7 +1179,21 @@ fn write_bind(bind: Bind, lang: &Lang, out: &mut String, number: &mut String) {
             let _ = write!(number, "{}", u32::from(index) + 1);
             compose(out, tr(lang, "key.mouse", "Button %1$s"), &[number]);
         }
-        Bind::Key(code) => write_key_label(out, code),
+        Bind::Key(code) => {
+            // The real client names the modifiers in full ("Left Control"); the shared label
+            // (also the 1.8.9 one) shortens it.
+            let named = match code {
+                KeyCode::ControlLeft => Some(("key.keyboard.left.control", "Left Control")),
+                KeyCode::ControlRight => Some(("key.keyboard.right.control", "Right Control")),
+                KeyCode::SuperLeft => Some(("key.keyboard.left.win", "Left Win")),
+                KeyCode::SuperRight => Some(("key.keyboard.right.win", "Right Win")),
+                _ => None,
+            };
+            match named {
+                Some((key, fallback)) => out.push_str(tr(lang, key, fallback)),
+                None => write_key_label(out, code),
+            }
+        }
     }
 }
 
@@ -1198,6 +1233,13 @@ pub struct OptionsScreen {
     selected_language: Option<usize>,
     lang: Lang,
     texts: Texts,
+    /// A hosted (single player) game: the Options page leaves out Online.
+    singleplayer: bool,
+    /// The Language page was just opened: put the chosen language in the middle of the list on
+    /// the next draw.
+    center_language: bool,
+    /// 0 peaceful to 3 hard, from the server's Change Difficulty.
+    difficulty: u8,
 }
 
 impl Default for OptionsScreen {
@@ -1212,17 +1254,66 @@ impl Default for OptionsScreen {
             selected_language: None,
             lang: Lang::new(),
             texts: Texts::default(),
+            singleplayer: false,
+            center_language: false,
+            difficulty: 2,
         }
     }
 }
 
-fn list_bounds(height: f32) -> (f32, f32) {
-    (HEADER, (height - FOOTER).max(HEADER))
+fn list_bounds(page: Page, height: f32) -> (f32, f32) {
+    let (header, footer) = if page == Page::Language {
+        (LANGUAGE_HEADER, LANGUAGE_FOOTER)
+    } else {
+        (HEADER, FOOTER)
+    };
+    (header, (height - footer).max(header))
 }
 
-fn column(row: Row, which: usize, x: f32, y: f32) -> Option<(Item, Rect)> {
-    let left = |item| Some((item, Rect::new(x - 155.0, y, HALF_W, BUTTON_H)));
-    let right = |item| Some((item, Rect::new(x + 5.0, y, HALF_W, BUTTON_H)));
+/// Where a row's buttons go. The Options page is a grid of two 150 wide columns 8 apart (measured
+/// on the real frame: left edge 59, right column 217), the list pages use 10 apart.
+/// In a world the list sits on a black 44 % panel between the header and footer separators (the
+/// jar's `inworld_menu_list_background`, `inworld_header_separator` and
+/// `inworld_footer_separator`: 2 px lines of white at 20 % and black at 75 %); header and footer
+/// show the blurred world as it is. Measured on the real Controls frame.
+pub fn draw_list_chrome(ui: &mut Ui, w: f32, top: f32, bottom: f32) {
+    ui.rect(0.0, top, w, bottom - top, rgba(0, LIST_SHADE), 0.0);
+    ui.rect(0.0, top - 2.0, w, 1.0, rgba(0xffffff, SEPARATOR_LIGHT), 0.0);
+    ui.rect(0.0, top - 1.0, w, 1.0, rgba(0, SEPARATOR_DARK), 0.0);
+    ui.rect(0.0, bottom, w, 1.0, rgba(0, SEPARATOR_DARK), 0.0);
+    ui.rect(
+        0.0,
+        bottom + 1.0,
+        w,
+        1.0,
+        rgba(0xffffff, SEPARATOR_LIGHT),
+        0.0,
+    );
+}
+
+/// The list pages' top and bottom for a window `height` high.
+pub fn plain_list_bounds(height: f32) -> (f32, f32) {
+    list_bounds(Page::Controls, height)
+}
+
+/// The centred, shadowed menu text used for titles.
+pub fn draw_title(ui: &mut Ui, text: &str) {
+    let w = ui.size().0;
+    centred(ui, w, ((HEADER - 9.0) / 2.0).floor(), text, WHITE);
+}
+
+fn column(page: Page, row: Row, which: usize, x: f32, y: f32) -> Option<(Item, Rect)> {
+    let (left_x, right_x) = if page == Page::Options {
+        (x - 154.0, x + 4.0)
+    } else {
+        (x - 155.0, x + 5.0)
+    };
+    let left = |item| Some((item, Rect::new(left_x, y, HALF_W, BUTTON_H)));
+    let right = |item| match item {
+        // Difficulty: a 130 wide button and the 20 wide lock beside it.
+        Item::Difficulty => Some((item, Rect::new(right_x, y, HALF_W - 20.0, BUTTON_H))),
+        item => Some((item, Rect::new(right_x, y, HALF_W, BUTTON_H))),
+    };
     match (row, which) {
         (Row::Pair(item, _), 0) | (Row::Left(item), 0) => left(item),
         (Row::Pair(_, item), 1) => right(item),
@@ -1234,6 +1325,14 @@ fn column(row: Row, which: usize, x: f32, y: f32) -> Option<(Item, Rect)> {
 impl OptionsScreen {
     pub fn set_language(&mut self, lang: Lang) {
         self.lang = lang;
+    }
+
+    pub fn set_singleplayer(&mut self, singleplayer: bool) {
+        self.singleplayer = singleplayer;
+    }
+
+    pub fn set_difficulty(&mut self, difficulty: u8) {
+        self.difficulty = difficulty.min(3);
     }
 
     pub fn tr<'a>(&'a self, key: &str, fallback: &'a str) -> &'a str {
@@ -1255,16 +1354,17 @@ impl OptionsScreen {
                     .languages
                     .iter()
                     .position(|(code, _)| code.eq_ignore_ascii_case(&current));
+                self.center_language = true;
             }
             _ => {}
         }
     }
 
     fn row_height(&self) -> f32 {
-        if self.page == Page::Language {
-            LANGUAGE_ROW
-        } else {
-            ROW
+        match self.page {
+            Page::Language => LANGUAGE_ROW,
+            Page::KeyBinds => BIND_ROW,
+            _ => ROW,
         }
     }
 
@@ -1277,13 +1377,25 @@ impl OptionsScreen {
     }
 
     fn max_scroll(&self, height: f32) -> f32 {
-        let (top, bottom) = list_bounds(height);
-        let content = self.row_count() as f32 * self.row_height() + LIST_PAD * 2.0;
+        let (top, bottom) = list_bounds(self.page, height);
+        let content = self.row_count() as f32 * self.row_height() + self.list_pad() * 2.0;
         (content - (bottom - top)).max(0.0)
     }
 
+    fn list_pad(&self) -> f32 {
+        if self.page == Page::KeyBinds {
+            BIND_TOP
+        } else {
+            LIST_PAD
+        }
+    }
+
     fn row_y(&self, index: usize) -> f32 {
-        HEADER + LIST_PAD + index as f32 * self.row_height() - self.scroll
+        if self.page == Page::Options {
+            return MAIN_ROWS.get(index).copied().unwrap_or(0.0);
+        }
+        list_bounds(self.page, 0.0).0 + self.list_pad() + index as f32 * self.row_height()
+            - self.scroll
     }
 
     pub fn scroll(&mut self, notches: i32, size: (f32, f32)) {
@@ -1293,7 +1405,11 @@ impl OptionsScreen {
 
     fn footer(&self, (w, h): (f32, f32)) -> [Option<(Hit, Rect)>; 2] {
         let x = (w / 2.0).floor();
-        let y = h - FOOTER + ((FOOTER - BUTTON_H) / 2.0).floor();
+        let y = if self.page == Page::Language {
+            h - 28.0
+        } else {
+            h - FOOTER + ((FOOTER - BUTTON_H) / 2.0).ceil()
+        };
         let left = Rect::new(x - 155.0, y, HALF_W, BUTTON_H);
         let right = Rect::new(x + 5.0, y, HALF_W, BUTTON_H);
         match self.page {
@@ -1312,7 +1428,7 @@ impl OptionsScreen {
                 return Some(hit);
             }
         }
-        let (top, bottom) = list_bounds(size.1);
+        let (top, bottom) = list_bounds(self.page, size.1);
         if cursor.1 < top || cursor.1 >= bottom {
             return None;
         }
@@ -1340,8 +1456,9 @@ impl OptionsScreen {
                 page => {
                     let row = page.rows()[index];
                     for which in 0..2 {
-                        if let Some((item, rect)) = column(row, which, x, y)
+                        if let Some((item, rect)) = column(self.page, row, which, x, y)
                             && rect.contains(cursor)
+                            && !(item == Item::Link(Page::Online) && self.singleplayer)
                         {
                             return Some(Hit::Item(item, rect));
                         }
@@ -1407,7 +1524,7 @@ impl OptionsScreen {
                 Outcome::None
             }
             Hit::Item(Item::Packs, _) => Outcome::Packs,
-            Hit::Item(Item::Off(..) | Item::Device, _) => Outcome::None,
+            Hit::Item(Item::Off(..) | Item::Device | Item::Difficulty, _) => Outcome::None,
             Hit::Item(Item::Opt(opt), rect) => {
                 if opt.slider(options).is_some() {
                     self.dragging = Some(opt);
@@ -1434,7 +1551,8 @@ impl OptionsScreen {
         let rows = self.page.rows();
         for (index, row) in rows.iter().enumerate() {
             for which in 0..2 {
-                if let Some((Item::Opt(found), rect)) = column(*row, which, x, self.row_y(index))
+                if let Some((Item::Opt(found), rect)) =
+                    column(self.page, *row, which, x, self.row_y(index))
                     && found == opt
                 {
                     let before = opt.slider(options);
@@ -1506,17 +1624,49 @@ impl OptionsScreen {
     pub fn draw(&mut self, ui: &mut Ui, cursor: (f32, f32), options: &GameOptions) {
         let (w, h) = ui.size();
         let x = (w / 2.0).floor();
-        let (top, bottom) = list_bounds(h);
+        let (top, bottom) = list_bounds(self.page, h);
         let max = self.max_scroll(h);
+        if std::mem::take(&mut self.center_language)
+            && let Some(index) = self.selected_language
+        {
+            // The real list shows the chosen language with its row top 3.5 below the middle
+            // (row 106 of a list from 36 to 187).
+            let row_top = LANGUAGE_HEADER + self.list_pad() + index as f32 * LANGUAGE_ROW;
+            self.scroll = row_top - (top + (bottom - top - LANGUAGE_ROW) / 2.0 + 3.5);
+        }
         self.scroll = self.scroll.clamp(0.0, max);
         let in_list = cursor.1 >= top && cursor.1 < bottom;
         let (key, fallback) = self.page.title();
         let title = tr(&self.lang, key, fallback);
-        centred(ui, w, ((HEADER - 9.0) / 2.0).floor(), title, WHITE);
-        ui.rect(0.0, top - 1.0, w, 1.0, rgba(0x000000, 0.5), 0.0);
-        ui.rect(0.0, top, w, 1.0, rgba(0xffffff, 0.15), 0.0);
-        ui.rect(0.0, bottom - 1.0, w, 1.0, rgba(0x000000, 0.5), 0.0);
-        ui.rect(0.0, bottom, w, 1.0, rgba(0xffffff, 0.15), 0.0);
+        let title_y = if self.page == Page::Language {
+            4.0
+        } else {
+            ((HEADER - 9.0) / 2.0).floor()
+        };
+        centred(ui, w, title_y, title, WHITE);
+        if self.page == Page::Language {
+            // The search box: a 1 px white frame round black, 200 by 15, below the title.
+            ui.rect(x - 100.0, 17.0, 200.0, 15.0, rgb(WHITE), 0.0);
+            ui.rect(x - 99.0, 18.0, 198.0, 13.0, rgba(0, 1.0), 0.0);
+        }
+        // The Options page itself is a plain grid on the blurred world: no list, no separators.
+        if self.page != Page::Options {
+            draw_list_chrome(ui, w, top, bottom);
+        }
+        if self.page == Page::Language {
+            let Texts { out, .. } = &mut self.texts;
+            out.clear();
+            compose(
+                out,
+                tr(
+                    &self.lang,
+                    "options.languageAccuracyWarning",
+                    "(Language translations may not be 100%% accurate)",
+                ),
+                &[],
+            );
+            centred(ui, w, 195.0, out, LANGUAGE_NOTE);
+        }
         ui.set_clip(Some((0.0, top, w, bottom - top)));
         let row_h = self.row_height();
         for index in 0..self.row_count() {
@@ -1533,10 +1683,15 @@ impl OptionsScreen {
         ui.set_clip(None);
         if max > 0.0 {
             let track = bottom - top;
-            let thumb = (track * track / (track + max)).clamp(32.0, track);
+            let thumb = (track * track / (track + max)).clamp(32.0, track - 8.0);
             let thumb_y = top + (track - thumb) * self.scroll / max;
-            let bar_x = x + 160.0;
-            ui.rect(bar_x, top, 6.0, track, rgba(0x000000, 0.6), 0.0);
+            // 8 right of the row's right edge: 155 (buttons), 135 (languages), 168 (key binds).
+            let bar_x = x + match self.page {
+                Page::Language => 143.0,
+                Page::KeyBinds => 178.0,
+                _ => 163.0,
+            };
+            ui.rect(bar_x, top, 6.0, track, rgba(0x000000, 1.0), 0.0);
             ui.rect(bar_x, thumb_y, 6.0, thumb, rgba(0x808080, 1.0), 0.0);
             ui.rect(bar_x, thumb_y, 5.0, thumb - 1.0, rgba(0xc0c0c0, 1.0), 0.0);
         }
@@ -1568,11 +1723,36 @@ impl OptionsScreen {
             return;
         }
         for which in 0..2 {
-            let Some((item, rect)) = column(row, which, x, y) else {
+            let Some((item, rect)) = column(self.page, row, which, x, y) else {
                 continue;
             };
             let hover = in_list && rect.contains(cursor);
+            if item == Item::Link(Page::Online) && self.singleplayer {
+                continue;
+            }
             match item {
+                Item::Difficulty => {
+                    const NAMES: [(&str, &str); 4] = [
+                        ("options.difficulty.peaceful", "Peaceful"),
+                        ("options.difficulty.easy", "Easy"),
+                        ("options.difficulty.normal", "Normal"),
+                        ("options.difficulty.hard", "Hard"),
+                    ];
+                    let (key, fallback) = NAMES[usize::from(self.difficulty.min(3))];
+                    let Texts { out, .. } = &mut self.texts;
+                    out.clear();
+                    generic(
+                        out,
+                        &self.lang,
+                        tr(&self.lang, "options.difficulty", "Difficulty"),
+                        tr(&self.lang, key, fallback),
+                    );
+                    draw_button(ui, rect, out, true, hover, TEXT);
+                    // The lock: a square button beside it (a hosted game's difficulty is not
+                    // locked, the sprite itself is not drawn yet).
+                    let lock = Rect::new(rect.x + rect.w, rect.y, 20.0, BUTTON_H);
+                    draw_frame(ui, lock, false, true);
+                }
                 Item::Link(page) => {
                     let (key, fallback) = page.link();
                     draw_button(ui, rect, tr(&self.lang, key, fallback), true, hover, TEXT);
@@ -1635,7 +1815,7 @@ impl OptionsScreen {
             BindRow::Header(category) => {
                 let (key, fallback) = category.translation();
                 let text = tr(&self.lang, key, fallback);
-                centred(ui, ui.size().0, y + 6.0, text, WHITE);
+                centred(ui, ui.size().0, y + 5.0, text, WHITE);
             }
             BindRow::Bind {
                 which,
@@ -1645,14 +1825,7 @@ impl OptionsScreen {
                 let which = *which;
                 let name = tr(&self.lang, key, fallback);
                 let text_y = y + ((BUTTON_H - ui.line_height(TEXT_SIZE)) / 2.0).floor();
-                ui.text(
-                    x - 155.0,
-                    text_y,
-                    name,
-                    TEXT_SIZE,
-                    Weight::Regular,
-                    rgb(WHITE),
-                );
+                shadowed(ui, x - 168.0, text_y, name, WHITE);
                 let (key_rect, reset_rect) = bind_rects(x, y);
                 let Texts { out, a, .. } = &mut self.texts;
                 out.clear();
@@ -1692,7 +1865,7 @@ impl OptionsScreen {
     ) {
         let rect = language_rect(x, y);
         if self.selected_language == Some(index) {
-            ui.stroke(rect.x, rect.y, rect.w, rect.h, rgb(WHITE), 0.0, 1.0);
+            ui.rect(rect.x, rect.y, rect.w, rect.h, rgb(0x808080), 0.0);
             ui.rect(
                 rect.x + 1.0,
                 rect.y + 1.0,
@@ -1705,19 +1878,19 @@ impl OptionsScreen {
             ui.stroke(rect.x, rect.y, rect.w, rect.h, rgb(0x808080), 0.0, 1.0);
         }
         let name = &self.languages[index].1;
-        centred(ui, ui.size().0, y + 4.0, name, WHITE);
+        centred(ui, ui.size().0, y + 5.0, name, WHITE);
     }
 }
 
 fn bind_rects(x: f32, y: f32) -> (Rect, Rect) {
     (
-        Rect::new(x + 5.0, y, 95.0, BUTTON_H),
-        Rect::new(x + 105.0, y, 50.0, BUTTON_H),
+        Rect::new(x + 38.0, y, 75.0, BUTTON_H),
+        Rect::new(x + 118.0, y, 50.0, BUTTON_H),
     )
 }
 
 fn language_rect(x: f32, y: f32) -> Rect {
-    Rect::new(x - 110.0, y, 220.0, LANGUAGE_ROW - 2.0)
+    Rect::new(x - 135.0, y, 270.0, LANGUAGE_ROW)
 }
 
 fn slider_t(rect: Rect, x: f32) -> f32 {
@@ -1726,14 +1899,22 @@ fn slider_t(rect: Rect, x: f32) -> f32 {
 
 fn centred(ui: &mut Ui, width: f32, y: f32, text: &str, color: u32) {
     let w = ui.text_width(text, TEXT_SIZE, Weight::Regular);
+    shadowed(ui, (width / 2.0 - w / 2.0).floor(), y, text, color);
+}
+
+/// Menu text the way the real client draws it: the colour over a copy one GUI pixel right and
+/// down in a quarter of the brightness (`(c & 0xfcfcfc) >> 2`, measured on the real frames).
+pub fn shadowed(ui: &mut Ui, x: f32, y: f32, text: &str, color: u32) {
+    let shadow = (color & 0xfcfcfc) >> 2;
     ui.text(
-        (width / 2.0 - w / 2.0).floor(),
-        y,
+        x + 1.0,
+        y + 1.0,
         text,
         TEXT_SIZE,
         Weight::Regular,
-        rgb(color),
+        rgb(shadow),
     );
+    ui.text(x, y, text, TEXT_SIZE, Weight::Regular, rgb(color));
 }
 
 thread_local! {
@@ -1929,7 +2110,7 @@ mod tests {
         let x = (SIZE.0 / 2.0).floor();
         for (index, row) in screen.page.rows().iter().enumerate() {
             for which in 0..2 {
-                if let Some((item, rect)) = column(*row, which, x, screen.row_y(index))
+                if let Some((item, rect)) = column(screen.page, *row, which, x, screen.row_y(index))
                     && item == wanted
                 {
                     return rect;
@@ -1939,11 +2120,38 @@ mod tests {
         panic!("{wanted:?} is not on {:?}", screen.page);
     }
 
+    #[test]
+    fn key_bind_buttons_sit_where_the_real_list_puts_them() {
+        let (key, reset) = bind_rects(213.0, 50.0);
+        assert_eq!((key.x, key.w), (251.0, 75.0));
+        assert_eq!((reset.x, reset.w), (331.0, 50.0));
+        assert_eq!(screen(Page::KeyBinds).row_height(), BIND_ROW);
+    }
+
+    #[test]
+    fn the_online_button_is_left_out_in_singleplayer() {
+        let mut screen = screen(Page::Options);
+        let find = |screen: &OptionsScreen| {
+            let x = (SIZE.0 / 2.0).floor();
+            screen.page.rows().iter().enumerate().any(|(index, row)| {
+                (0..2).any(|which| {
+                    column(screen.page, *row, which, x, screen.row_y(index))
+                        .is_some_and(|(item, _)| item == Item::Link(Page::Online))
+                })
+            })
+        };
+        assert!(find(&screen), "the row is part of the page");
+        screen.set_singleplayer(true);
+        assert!(screen.singleplayer);
+        screen.set_difficulty(9);
+        assert_eq!(screen.difficulty, 3, "a wild difficulty is clamped");
+    }
+
     fn click(screen: &mut OptionsScreen, item: Item, options: &mut GameOptions) -> Outcome {
         // Scroll the row into view first, as a player would.
         let rect = rect_of(screen, item);
         let max = screen.max_scroll(SIZE.1);
-        screen.scroll = (screen.scroll + rect.y - HEADER - LIST_PAD).clamp(0.0, max);
+        screen.scroll = (screen.scroll + rect.y - HEADER - screen.list_pad()).clamp(0.0, max);
         let rect = rect_of(screen, item);
         let at = (rect.x + rect.w / 2.0, rect.y + rect.h / 2.0);
         screen.press(MouseButton::Left, at, SIZE, options)

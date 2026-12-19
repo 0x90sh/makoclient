@@ -112,6 +112,7 @@ pub struct Ui {
     dirty: Option<Dirty>,
     vertices: Vec<UiVertex>,
     model_split: Option<u32>,
+    blur_split: Option<u32>,
     invert: std::ops::Range<u32>,
     scale: f32,
     width: f32,
@@ -147,6 +148,7 @@ impl Ui {
             dirty: None,
             vertices: Vec::new(),
             model_split: None,
+            blur_split: None,
             invert: 0..0,
             scale: 1.0,
             width: 1.0,
@@ -179,6 +181,7 @@ impl Ui {
         self.vertices.clear();
         self.blurs = false;
         self.model_split = None;
+        self.blur_split = None;
         self.invert = 0..0;
         self.clip = NO_CLIP;
         if self.cells_full {
@@ -273,6 +276,17 @@ impl Ui {
 
     pub fn split_for_models(&mut self) {
         self.model_split = Some(self.index_count());
+    }
+
+    /// Everything drawn before this call is part of the scene the full screen background blur
+    /// blurs (the HUD under a menu); everything after it is drawn sharp on top of the blur.
+    pub fn split_for_blur(&mut self) {
+        self.blur_split = Some(self.index_count());
+    }
+
+    /// Whether something already marked where the part under the blur ends.
+    pub fn has_blur_split(&self) -> bool {
+        self.blur_split.is_some()
     }
 
     pub fn vertex_count(&self) -> usize {
@@ -1178,6 +1192,7 @@ pub struct UiRenderer {
     repeat: wgpu::Sampler,
     index_count: u32,
     split: u32,
+    blur_split: Option<u32>,
     invert: std::ops::Range<u32>,
 }
 
@@ -1487,6 +1502,7 @@ impl UiRenderer {
             repeat,
             index_count: 0,
             split: 0,
+            blur_split: None,
             invert: 0..0,
         }
     }
@@ -1890,6 +1906,7 @@ impl UiRenderer {
         self.split = ui
             .model_split
             .map_or(self.index_count, |s| s.min(self.index_count));
+        self.blur_split = ui.blur_split.map(|s| s.min(self.index_count));
         let end = ui.invert.end.min(self.index_count);
         self.invert = ui.invert.start.min(end)..end;
     }
@@ -1900,6 +1917,21 @@ impl UiRenderer {
 
     pub fn draw_in_depth_pass(&self, pass: &mut wgpu::RenderPass<'_>) {
         self.draw_range(true, pass, 0..self.index_count);
+    }
+
+    /// Whether the interface has a part that belongs under the background blur.
+    pub fn has_blur_split(&self) -> bool {
+        self.blur_split.is_some()
+    }
+
+    /// The part drawn into the scene before the background blur.
+    pub fn draw_under_blur(&self, pass: &mut wgpu::RenderPass<'_>) {
+        self.draw_range(false, pass, 0..self.blur_split.unwrap_or(0));
+    }
+
+    /// The part drawn sharp over the blurred scene.
+    pub fn draw_over_blur(&self, pass: &mut wgpu::RenderPass<'_>) {
+        self.draw_range(false, pass, self.blur_split.unwrap_or(0)..self.index_count);
     }
 
     pub fn draw_before_models(&self, pass: &mut wgpu::RenderPass<'_>) {

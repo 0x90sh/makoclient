@@ -709,6 +709,43 @@ fn load_language(
     }
 }
 
+/// The General statistics of an Award Statistics packet: the entries of the `minecraft:custom`
+/// type, named from the registries report. Anything the report cannot name is left out.
+fn general_statistics(
+    packet: &mako_protocol::v774::hud::clientbound::Statistics,
+) -> Vec<crate::v774_pause::StatRow> {
+    const REGISTRIES: [&str; 2] = ["minecraft:stat_type", "minecraft:custom_stat"];
+    let Some(path) = mako_assets::MinecraftDir::locate()
+        .ok()
+        .and_then(|dir| dir.registries_report_path(VERSION_ID))
+    else {
+        log::warn!("no registries report: the statistics stay unnamed");
+        return Vec::new();
+    };
+    let names = match mako_world_v774::ReportNames::from_file(&path, &REGISTRIES) {
+        Ok(names) => names,
+        Err(error) => {
+            log::warn!("cannot read the statistic names: {error}");
+            return Vec::new();
+        }
+    };
+    let [types, custom] = names.as_slice() else {
+        return Vec::new();
+    };
+    packet
+        .entries
+        .iter()
+        .filter(|entry| types.name(entry.category_id) == Some("minecraft:custom"))
+        .filter_map(|entry| {
+            let name = custom.name(entry.statistic_id)?;
+            Some(crate::v774_pause::StatRow {
+                name: name.strip_prefix("minecraft:").unwrap_or(name).to_string(),
+                value: entry.value,
+            })
+        })
+        .collect()
+}
+
 /// The entity type names in id order from the game's registries report: a vanilla server does
 /// not send the entity type registry.
 pub fn report_entity_types() -> Vec<String> {
@@ -1780,6 +1817,14 @@ impl Game {
                 if self.server_screens.close_dialog_only() {
                     self.set_grab(true);
                 }
+            }
+            PlayEvent::Statistics(packet) => {
+                let rows = general_statistics(&packet);
+                self.pause.set_statistics(&rows);
+            }
+            PlayEvent::ChangeDifficulty(packet) => {
+                self.pause
+                    .set_difficulty(u8::try_from(packet.difficulty).unwrap_or(2));
             }
             PlayEvent::ServerLinks(links) => {
                 self.server_screens.set_links(&links, self.chat.lang());
@@ -3792,6 +3837,19 @@ impl Game {
                 self.server_screens
                     .open_links(self.chat.lang(), Instant::now());
                 self.screen_opened();
+            }
+            PauseAction::Statistics => {
+                self.outgoing.push(Outgoing::Command(
+                    mako_protocol::v774::play::serverbound::ClientCommand {
+                        action:
+                            mako_protocol::v774::play::serverbound::CLIENT_COMMAND_REQUEST_STATS,
+                    },
+                ));
+            }
+            PauseAction::OpenUrl(url) => {
+                if let Err(error) = crate::links::open(url) {
+                    log::warn!("cannot open {url}: {error}");
+                }
             }
             PauseAction::Quit if self.singleplayer && !self.shell => self.leave_world(),
             PauseAction::Quit => self.finish(event_loop, Exit::Menu(None)),
