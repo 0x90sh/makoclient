@@ -366,18 +366,12 @@ impl Pause {
 
     /// The darkening laid over the blurred world, shared with the other menu screens.
     pub fn draw_shade(ui: &mut Ui) {
+        // The HUD drawn so far goes under the blur, as under the pause menu.
+        if !ui.has_blur_split() {
+            ui.split_for_blur();
+        }
         let (w, h) = ui.size();
-        let middle = (h / 2.0).floor();
-        ui.gradient_rect(
-            (0.0, 0.0, w, middle),
-            (rgba(0, SHADE_TOP), rgba(0, SHADE_MIDDLE)),
-            0.0,
-        );
-        ui.gradient_rect(
-            (0.0, middle, w, h - middle),
-            (rgba(0, SHADE_MIDDLE), rgba(0, SHADE_BOTTOM)),
-            0.0,
-        );
+        ui.rect(0.0, 0.0, w, h, rgba(0, SHADE), 0.0);
     }
 
     pub fn draw(&mut self, ui: &mut Ui, cursor: (f32, f32), options: &GameOptions) {
