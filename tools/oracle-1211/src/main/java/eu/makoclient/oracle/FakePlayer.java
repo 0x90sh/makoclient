@@ -60,11 +60,51 @@ final class FakePlayer {
 		if (tag != null) {
 			player.addTag(tag);
 		}
+		markLoaded(player);
+		PLAYERS.add(player);
+	}
+
+	private static final java.util.List<ServerPlayer> PLAYERS = new java.util.ArrayList<>();
+
+	/** A real client tells the server it finished loading; without that the server treats the player as not there yet. */
+	private static void markLoaded(ServerPlayer player) {
+		try {
+			Class<?> packet = Class.forName("net.minecraft.network.protocol.game.ServerboundPlayerLoadedPacket");
+			Object instance;
+			try {
+				java.lang.reflect.Constructor<?> c = packet.getDeclaredConstructor();
+				c.setAccessible(true);
+				instance = c.newInstance();
+			} catch (NoSuchMethodException e) {
+				Field f = packet.getDeclaredField("INSTANCE");
+				instance = f.get(null);
+			}
+			for (java.lang.reflect.Method m : player.connection.getClass().getMethods()) {
+				if (m.getParameterCount() == 1 && m.getParameterTypes()[0] == packet) {
+					m.invoke(player.connection, instance);
+				}
+			}
+		} catch (ReflectiveOperationException | RuntimeException e) {
+			System.out.println("[mako-oracle] fake player loaded flag: " + e);
+		}
+	}
+
+	/** The server ticks a connected player from its connection; ours has none, so tick it by hand. */
+	static void tick(MinecraftServer server) {
+		if (server == null || PLAYERS.isEmpty()) {
+			return;
+		}
+		server.execute(() -> {
+			for (ServerPlayer p : new java.util.ArrayList<>(PLAYERS)) {
+				p.doTick();
+			}
+		});
 	}
 
 	static void remove(MinecraftServer server, String name) {
 		ServerPlayer player = server.getPlayerList().getPlayerByName(name);
 		if (player != null) {
+			PLAYERS.remove(player);
 			server.getPlayerList().remove(player);
 		}
 	}

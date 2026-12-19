@@ -250,6 +250,7 @@ public final class Oracle {
 				}
 				Capture.tick(tick);
 				runEvents(mc);
+				FakePlayer.tick(mc.getSingleplayerServer());
 				applyInput(mc, scenario.inputAt(tick));
 				capturing = true;
 				break;
