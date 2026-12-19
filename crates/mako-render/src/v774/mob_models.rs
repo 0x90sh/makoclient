@@ -16,6 +16,8 @@ pub enum Baby {
     None,
     Biped,
     Quad,
+    /// A quadruped whose baby head shrinks less than its body (polar bear).
+    Bear,
     Chicken,
     Whole,
 }
@@ -1658,6 +1660,10 @@ pub(super) fn baby_matrices(style: Baby) -> Option<(Mat4, Mat4)> {
         )),
         Baby::Quad => Some((
             shift(0.0, 8.0, 4.0),
+            Mat4::from_scale(Vec3::splat(0.5)) * shift(0.0, 24.0, 0.0),
+        )),
+        Baby::Bear => Some((
+            Mat4::from_scale(Vec3::splat(1.5 / 2.25)) * shift(0.0, 16.0, 4.0),
             Mat4::from_scale(Vec3::splat(0.5)) * shift(0.0, 24.0, 0.0),
         )),
         Baby::Chicken => Some((

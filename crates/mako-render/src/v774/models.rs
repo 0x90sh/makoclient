@@ -56,6 +56,41 @@ pub struct V774Model {
     pub particle: u16,
 }
 
+/// The fluid in a cell: its kind, its amount (1 to 8, a source and falling fluid are 8) and
+/// whether it falls.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Fluid {
+    pub lava: bool,
+    pub amount: u8,
+    pub falling: bool,
+}
+
+impl Fluid {
+    const WATER_SOURCE: Fluid = Fluid {
+        lava: false,
+        amount: 8,
+        falling: false,
+    };
+
+    fn from_level(lava: bool, level: u8) -> Self {
+        let amount = if level == 0 || level >= 8 {
+            8
+        } else {
+            8 - level
+        };
+        Self {
+            lava,
+            amount,
+            falling: level >= 8,
+        }
+    }
+
+    /// The fluid's own surface height in blocks, without the fluid above it.
+    pub fn own_height(self) -> f32 {
+        f32::from(self.amount) / 9.0
+    }
+}
+
 #[derive(Debug)]
 pub struct ModelSetV774 {
     quads: Vec<V774Quad>,
@@ -68,6 +103,10 @@ pub struct ModelSetV774 {
     /// A chest state's model without the lid, drawn while the lid swings as its own entity.
     lidless: HashMap<u32, u32>,
     textures: Vec<String>,
+    /// Per state: 0 for no fluid, else 1 + the fluid's level property, plus 32 for lava.
+    fluids: Vec<u8>,
+    /// Still and flowing tiles of water and lava.
+    fluid_tiles: [[u16; 2]; 2],
 }
 
 impl Default for ModelSetV774 {
@@ -86,6 +125,8 @@ impl ModelSetV774 {
             state_to_water: Vec::new(),
             lidless: Default::default(),
             textures: vec!["stone".to_string()],
+            fluids: Vec::new(),
+            fluid_tiles: [[0; 2]; 2],
         }
     }
 
@@ -98,6 +139,8 @@ impl ModelSetV774 {
             state_to_water: vec![NO_MODEL; registry.state_count()],
             lidless: Default::default(),
             textures: vec!["stone".to_string()],
+            fluids: vec![0; registry.state_count()],
+            fluid_tiles: [[0; 2]; 2],
         };
         let mut builder = Builder {
             states: HashMap::new(),
@@ -123,6 +166,9 @@ impl ModelSetV774 {
                     .iter()
                     .find(|(k, _)| k.as_ref() == "level")
                     .map_or("0", |(_, v)| v.as_ref());
+                let lava = entry.short_name == "lava";
+                set.fluids[state_id as usize] =
+                    1 + level.parse::<u8>().unwrap_or(0).min(15) + if lava { 32 } else { 0 };
                 builder.liquid(&mut set, &entry.short_name, level)
             } else if let Some(shape) =
                 block_entities::shape_of(&entry.short_name, &info.properties)
@@ -161,7 +207,31 @@ impl ModelSetV774 {
                 }
             }
         }
+        for (slot, name) in ["water_still", "water_flow", "lava_still", "lava_flow"]
+            .into_iter()
+            .enumerate()
+        {
+            set.fluid_tiles[slot / 2][slot % 2] = builder.tile(&mut set, name).unwrap_or(0);
+        }
         set
+    }
+
+    /// The fluid in a cell of this state: water for waterlogged blocks and water plants.
+    pub fn fluid(&self, state: BlockState) -> Option<Fluid> {
+        if self
+            .state_to_water
+            .get(state as usize)
+            .is_some_and(|&slot| slot != NO_MODEL)
+        {
+            return Some(Fluid::WATER_SOURCE);
+        }
+        let code = *self.fluids.get(state as usize)?;
+        (code != 0).then(|| Fluid::from_level(code & 32 != 0, (code - 1) & 15))
+    }
+
+    /// The still and the flowing tile of water or lava.
+    pub fn fluid_tiles(&self, lava: bool) -> [u16; 2] {
+        self.fluid_tiles[usize::from(lava)]
     }
 
     /// The water model drawn inside a waterlogged block or a water plant, if the state holds water.
