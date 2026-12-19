@@ -2244,7 +2244,13 @@ impl Shots {
                 match <recipe_cb::RecipeBookAdd as mako_protocol::Packet>::decode_body(
                     &mut bytes.as_slice(),
                 ) {
-                    Ok(add) => out.push(PlayEvent::RecipeBookAdd(Box::new(add))),
+                    // Replace what the harness's own server sent at join (its crafting and,
+                    // since the server loads smelting recipes, smelting entries): the oracle's
+                    // book holds the real packet only.
+                    Ok(mut add) => {
+                        add.replace = true;
+                        out.push(PlayEvent::RecipeBookAdd(Box::new(add)));
+                    }
                     Err(error) => log::warn!("the furnace recipes do not decode: {error}"),
                 }
                 if self.furnace_book_open {
