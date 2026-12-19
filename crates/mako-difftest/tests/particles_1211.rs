@@ -11,6 +11,8 @@
 //!   reproduce the recorded position, velocity, sprite and alpha of every later tick (no random
 //!   part is involved, so this is exact up to float rounding).
 
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
 use std::fs;
 use std::path::Path;
 
