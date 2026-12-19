@@ -7,7 +7,7 @@
   "yaw": 0.0,
   "pitch": 0.0
  },
- "settle": 2,
+ "settle": 20,
  "blocks": [
   {
    "from": [

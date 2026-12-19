@@ -539,6 +539,13 @@ impl Mount {
         if res.collided_z {
             self.velocity[2] = 0.0;
         }
+        // A mob that was out of the water at the start and ends the move in flowing water is
+        // pushed once, after the move and before the tick's drag (`1.21.11-ride-flow`: the
+        // horse falling back into the channel on the tick after it left it).
+        let (_, flow) = water_touch(world, &self.aabb());
+        for (v, f) in self.velocity.iter_mut().zip(flow) {
+            *v += f * FLOW_PUSH;
+        }
         let factor = f64::from(self.speed_factor(&floor));
         self.velocity[0] *= factor;
         self.velocity[2] *= factor;
