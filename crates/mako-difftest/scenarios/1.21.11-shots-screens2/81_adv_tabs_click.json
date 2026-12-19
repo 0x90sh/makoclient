@@ -201,6 +201,15 @@
   {
    "tick": 60,
    "ui": {
+    "mouse": "move",
+    "centered": true,
+    "x": -80.5,
+    "y": 38.0
+   }
+  },
+  {
+   "tick": 72,
+   "ui": {
     "mouse": "press",
     "centered": true,
     "x": -80.5,
@@ -208,7 +217,7 @@
    }
   },
   {
-   "tick": 61,
+   "tick": 73,
    "ui": {
     "mouse": "release",
     "centered": true,
@@ -217,7 +226,7 @@
    }
   },
   {
-   "tick": 62,
+   "tick": 92,
    "ui": {
     "mouse": "move",
     "centered": true,
@@ -226,7 +235,7 @@
    }
   },
   {
-   "tick": 90,
+   "tick": 112,
    "ui": {
     "mouse": "press",
     "centered": true,
@@ -235,7 +244,7 @@
    }
   },
   {
-   "tick": 91,
+   "tick": 113,
    "ui": {
     "mouse": "release",
     "centered": true,
@@ -253,15 +262,20 @@
   {
    "ticks": 20,
    "keys": "",
-   "screenshot": "tab2"
-  },
-  {
-   "ticks": 28,
-   "keys": "",
-   "screenshot": "away"
+   "screenshot": "tabhover"
   },
   {
    "ticks": 20,
+   "keys": "",
+   "screenshot": "tab2hover"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "tab2"
+  },
+  {
+   "ticks": 30,
    "keys": "",
    "screenshot": "closed"
   }

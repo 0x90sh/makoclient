@@ -1858,16 +1858,17 @@ impl Game {
                     .block_entity(packet.pos.x, packet.pos.y, packet.pos.z)
                     .and_then(|entry| entry.data.as_ref());
                 let text = crate::v774_server_screens::sign_text(data, packet.front);
-                let wood = self
+                let name = self
                     .world
                     .block(packet.pos.x, packet.pos.y, packet.pos.z)
                     .and_then(|state| self.assets.registry.state_name(state))
-                    .map(|name| sign_wood(&name))
                     .unwrap_or_default();
+                let wood = sign_wood(&name);
                 self.server_screens.open_sign(
                     packet.pos,
                     packet.front,
                     &wood,
+                    name.contains("hanging_sign"),
                     text,
                     Instant::now(),
                 );

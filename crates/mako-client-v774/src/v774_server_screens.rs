@@ -51,6 +51,8 @@ const BUTTON_H: f32 = 20.0;
 const MAX_STACK: usize = dialog::MAX_NESTING;
 
 pub const MAX_SIGN_LINE_WIDTH: f32 = 90.0;
+/// The line limit of a hanging sign (measured: 10 W of 6 pixels fit, 11 do not).
+pub const MAX_HANGING_LINE_WIDTH: f32 = 60.0;
 const SIGN_LINES: usize = 4;
 const BOARD_W: f32 = 93.75;
 const BOARD_H: f32 = 46.875;
@@ -63,6 +65,11 @@ const SIGN_LIGHT: u32 = 0xfcfcfc;
 const TEXT_ORIGIN: f32 = 90.1;
 const TEXT_SCALE: f32 = 0.976_562_5;
 const LINE_SPACING: f32 = 10.0;
+/// The hanging sign picture: drawn 72 by 72 (16 texels of 4.5), its top at 76 (measured on real frames).
+const HANG_SIZE: f32 = 72.0;
+const HANG_TOP: f32 = 76.0;
+const HANG_TEXT_TOP: f32 = 106.0;
+const HANG_LINE_SPACING: f32 = 9.0;
 
 /// Something to put on the wire.
 #[derive(Debug, Clone, PartialEq)]
@@ -120,6 +127,8 @@ struct SignEditor {
     front: bool,
     /// The wood of the sign block, which picks its sheet.
     wood: String,
+    /// A hanging sign has its own picture, line spacing and line limit.
+    hanging: bool,
     lines: [TextEdit; SIGN_LINES],
     shown: [String; SIGN_LINES],
     row: usize,
@@ -134,6 +143,7 @@ impl SignEditor {
         pos: BlockPos,
         front: bool,
         wood: String,
+        hanging: bool,
         text: [String; SIGN_LINES],
         now: Instant,
     ) -> Self {
@@ -145,6 +155,7 @@ impl SignEditor {
             pos,
             front,
             wood,
+            hanging,
             shown: text,
             lines,
             row: 0,
@@ -155,6 +166,14 @@ impl SignEditor {
 
     fn sync(&mut self) {
         self.shown[self.row] = self.lines[self.row].text();
+    }
+
+    fn limit(&self) -> f32 {
+        if self.hanging {
+            MAX_HANGING_LINE_WIDTH
+        } else {
+            MAX_SIGN_LINE_WIDTH
+        }
     }
 
     fn width_of(&self, text: &str) -> f32 {
@@ -174,7 +193,7 @@ impl SignEditor {
             if !self.lines[self.row].insert(c.encode_utf8(&mut [0; 4])) {
                 continue;
             }
-            if self.width_of(&self.lines[self.row].text()) > MAX_SIGN_LINE_WIDTH {
+            if self.width_of(&self.lines[self.row].text()) > self.limit() {
                 let edit = &mut self.lines[self.row];
                 let cursor = edit.cursor();
                 edit.set(&before);
@@ -203,9 +222,9 @@ impl SignEditor {
                     ));
                 }
             }
-            if self.width_of(&self.shown[row]) > MAX_SIGN_LINE_WIDTH {
+            if self.width_of(&self.shown[row]) > self.limit() {
                 let mut text = self.lines[row].text();
-                while self.width_of(&text) > MAX_SIGN_LINE_WIDTH && text.pop().is_some() {}
+                while self.width_of(&text) > self.limit() && text.pop().is_some() {}
                 self.lines[row].set(&text);
                 self.shown[row] = text;
             }
@@ -610,6 +629,7 @@ impl ServerScreens {
         pos: BlockPos,
         front: bool,
         wood: &str,
+        hanging: bool,
         text: [String; SIGN_LINES],
         now: Instant,
     ) {
@@ -617,6 +637,7 @@ impl ServerScreens {
             pos,
             front,
             wood.to_owned(),
+            hanging,
             text,
             now,
         ))));
@@ -1233,6 +1254,10 @@ fn draw_sign(
     sign.measure(ui);
     draw_dim(ui);
     let cx = (w / 2.0).floor();
+    if sign.hanging {
+        draw_hanging_sign(ui, sign, (w, h), lang, now, cursor, textures);
+        return;
+    }
     let title = translate(lang, "sign.edit", "Edit Sign Message");
     let tw = ui.text_width(title, TEXT_SIZE, Weight::Regular);
     shadowed(ui, (cx - tw / 2.0).floor(), 40.0, title, WHITE);
@@ -1285,6 +1310,61 @@ fn draw_sign(
         }
     }
     ui.scale_since(start, (cx, TEXT_ORIGIN), (TEXT_SCALE, TEXT_SCALE));
+    let done = sign_done_button((w, h));
+    let label = translate(lang, "gui.done", "Done");
+    draw_button(ui, done, label, true, done.contains(cursor), WHITE);
+}
+
+/// The hanging sign editor: the jar's 16 by 16 picture (beam, chains, board) at 4.5 GUI pixels a texel, the
+/// lines 9 pixels apart.
+fn draw_hanging_sign(
+    ui: &mut Ui,
+    sign: &mut SignEditor,
+    (w, h): (f32, f32),
+    lang: &Lang,
+    now: Instant,
+    cursor: (f32, f32),
+    textures: &ContainerTextures,
+) {
+    let cx = (w / 2.0).floor();
+    let title = translate(lang, "hanging_sign.edit", "Edit Hanging Sign Message");
+    let tw = ui.text_width(title, TEXT_SIZE, Weight::Regular);
+    shadowed(ui, (cx - tw / 2.0).floor(), 40.0, title, WHITE);
+    match textures.hanging_sign_sheet(&sign.wood) {
+        Some([u, v, uw, vh]) => ui.sprite(
+            cx - HANG_SIZE / 2.0,
+            HANG_TOP,
+            HANG_SIZE,
+            HANG_SIZE,
+            [u, v, uw, vh],
+            rgb(WHITE),
+        ),
+        None => ui.rect(
+            cx - HANG_SIZE * 7.0 / 16.0,
+            HANG_TOP + HANG_SIZE * 6.0 / 16.0,
+            HANG_SIZE * 14.0 / 16.0,
+            HANG_SIZE * 10.0 / 16.0,
+            rgb(0xb8945f),
+            0.0,
+        ),
+    }
+    let caret = blink(now.saturating_duration_since(sign.opened).as_millis());
+    for (row, text) in sign.shown.iter().enumerate() {
+        let y = HANG_TEXT_TOP + row as f32 * HANG_LINE_SPACING;
+        let width = ui.text_width(text, TEXT_SIZE, Weight::Regular);
+        let x = cx + 0.5 - (width / 2.0).floor();
+        ui.text(x, y, text, TEXT_SIZE, Weight::Regular, rgb(0));
+        if row == sign.row && caret {
+            let at = sign.lines[row].cursor();
+            if at >= text.chars().count() {
+                ui.text(x + width, y, "_", TEXT_SIZE, Weight::Regular, rgb(0));
+            } else {
+                let before: String = text.chars().take(at).collect();
+                let bx = x + ui.text_width(&before, TEXT_SIZE, Weight::Regular);
+                ui.rect(bx, y - 1.0, 1.0, LINE, rgb(0), 0.0);
+            }
+        }
+    }
     let done = sign_done_button((w, h));
     let label = translate(lang, "gui.done", "Done");
     draw_button(ui, done, label, true, done.contains(cursor), WHITE);
@@ -1789,7 +1869,7 @@ mod tests {
     fn sign_lines_stop_at_the_vanilla_width_and_escape_sends_the_text() {
         let mut screens = ServerScreens::new();
         let pos = BlockPos { x: 1, y: 64, z: 2 };
-        screens.open_sign(pos, true, "oak", Default::default(), now());
+        screens.open_sign(pos, true, "oak", false, Default::default(), now());
         screens.key(
             KeyCode::KeyA,
             Some(&"w".repeat(40)),
@@ -1817,6 +1897,7 @@ mod tests {
             BlockPos { x: 0, y: 0, z: 0 },
             false,
             "oak",
+            false,
             Default::default(),
             now(),
         );
@@ -1841,7 +1922,7 @@ mod tests {
             Nbt::List(vec![s("hello"), s(""), s(""), s("")]),
         )]);
         let data = c(vec![("front_text", side.clone()), ("back_text", side)]);
-        screens.open_sign(pos, true, "oak", sign_text(Some(&data), true), now());
+        screens.open_sign(pos, true, "oak", false, sign_text(Some(&data), true), now());
         let out = screens.key(KeyCode::Escape, None, false, false, &lang(), now());
         let [ScreenSend::UpdateSign(p)] = out.send.as_slice() else {
             panic!()

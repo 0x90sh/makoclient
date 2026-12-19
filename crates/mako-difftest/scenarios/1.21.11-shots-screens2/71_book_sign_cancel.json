@@ -110,6 +110,24 @@
     "x": 50.0,
     "y": 207.0
    }
+  },
+  {
+   "tick": 100,
+   "ui": {
+    "mouse": "press",
+    "centered": true,
+    "x": 50.0,
+    "y": 207.0
+   }
+  },
+  {
+   "tick": 101,
+   "ui": {
+    "mouse": "release",
+    "centered": true,
+    "x": 50.0,
+    "y": 207.0
+   }
   }
  ],
  "steps": [
@@ -139,6 +157,11 @@
    "ticks": 20,
    "keys": "",
    "screenshot": "back"
+  },
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "done"
   },
   {
    "ticks": 10,
