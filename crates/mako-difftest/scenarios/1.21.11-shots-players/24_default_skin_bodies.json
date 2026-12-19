@@ -1,0 +1,83 @@
+{
+  "harness_gamma": 0.5,
+ "name": "default_skin_bodies",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 10.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -6
+   ],
+   "to": [
+    8,
+    3,
+    14
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "cleanup": [
+  "team remove hid"
+ ],
+ "steps": [
+  {
+   "ticks": 260,
+   "keys": "",
+   "screenshot": "a"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "time set noon",
+    "team add hid",
+    "team modify hid nametagVisibility never"
+   ]
+  },
+  {
+   "tick": 0,
+   "server_fake_player": {
+    "name": "Sk",
+    "count": 18,
+    "tag": "bot"
+   }
+  },
+  {
+   "tick": 2,
+   "commands": [
+    "team join hid @a[tag=bot]"
+   ]
+  },
+  {
+   "tick": 6,
+   "commands": [
+    "tp Sk01 -5.0 4 4.5 180 0",
+    "tp Sk02 -3.75 4 4.5 180 0",
+    "tp Sk03 -2.5 4 4.5 180 0",
+    "tp Sk04 -1.25 4 4.5 180 0",
+    "tp Sk05 0.0 4 4.5 180 0",
+    "tp Sk06 1.25 4 4.5 180 0",
+    "tp Sk07 2.5 4 4.5 180 0",
+    "tp Sk08 3.75 4 4.5 180 0",
+    "tp Sk09 5.0 4 4.5 180 0",
+    "tp Sk10 -4.4 4 7.5 180 0",
+    "tp Sk11 -3.15 4 7.5 180 0",
+    "tp Sk12 -1.9 4 7.5 180 0",
+    "tp Sk13 -0.65 4 7.5 180 0",
+    "tp Sk14 0.6 4 7.5 180 0",
+    "tp Sk15 1.85 4 7.5 180 0",
+    "tp Sk16 3.1 4 7.5 180 0",
+    "tp Sk17 4.35 4 7.5 180 0",
+    "tp Sk18 5.6 4 7.5 180 0"
+   ]
+  }
+ ]
+}

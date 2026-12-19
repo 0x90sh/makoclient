@@ -19,12 +19,13 @@ use mako_protocol::v774::entities::LpVec3;
 use mako_protocol::v774::entities::clientbound::SpawnEntity;
 use mako_protocol::v774::login::ProfileProperty;
 use mako_protocol::v774::metadata::EntityDataValue;
+use mako_protocol::v774::nbt::Nbt;
 use mako_protocol::v774::slot::ProfileKind;
 use mako_protocol::v774::slot::Slot;
 use mako_render::v774::{
-    ARMOUR_TEX_SIZE, ArmourPiece, DEFAULT_STAND_POSES, EntityMeshV774, FLAME_TEX_SIZE, MAX_PARTS,
-    MOB_MODELS, MobModel, MobPose, SHEET_SLOTS, VILLAGER_TEX_SIZE, fire_immune, flame_quads,
-    mob_model, villager_layer_quads,
+    ARMOUR_TEX_SIZE, ArmourPiece, DEFAULT_STAND_POSES, EntityMeshV774, FLAME_TEX_SIZE, GlowKind,
+    MAX_PARTS, MOB_MODELS, MobModel, MobPose, SHEET_SLOTS, VILLAGER_TEX_SIZE, fire_immune,
+    flame_quads, mob_model, villager_layer_quads,
 };
 use mako_render::{Camera, Frustum};
 use mako_world::SkinModel;
@@ -61,6 +62,56 @@ fn overlay_count() -> u16 {
         .iter()
         .filter(|m| m.overlay_texture.is_some())
         .count() as u16
+}
+
+/// The biome type, profession and level of a villager or zombie villager, plains and no
+/// profession when the server sent none.
+fn villager_data(entity: &mako_world_v774::Entity) -> (i32, i32, i32) {
+    entity
+        .metadata
+        .values()
+        .find_map(|value| match value {
+            EntityDataValue::VillagerData {
+                kind,
+                profession,
+                level,
+            } => Some((*kind, *profession, *level)),
+            _ => None,
+        })
+        .unwrap_or((VILLAGER_PLAINS_INDEX as i32, 0, 1))
+}
+
+/// The warden's spot layers swap between light and dark with this angle per tick (a 63 tick
+/// cycle, read off the real client's frames in `warden_pulse`) and layer 0 peaks at this age.
+const SPOT_RATE: f32 = 0.1;
+const SPOT_PEAK_AGE: f32 = 44.5;
+/// The heart flashes at this age and every `HEART_PERIOD` ticks after, fading out linearly over
+/// `HEART_FADE` ticks (measured on the real client).
+const HEART_BEAT_AGE: f32 = 4.15;
+const HEART_PERIOD: f32 = 40.0;
+const HEART_FADE: f32 = 10.0;
+
+/// The opacity of a pulsing glow layer `age` ticks into the entity's life.
+fn glow_alpha(kind: GlowKind, age: f32) -> f32 {
+    match kind {
+        GlowKind::Steady => 1.0,
+        GlowKind::Spots(which) => {
+            let phase = if which == 0 {
+                0.0
+            } else {
+                std::f32::consts::PI
+            };
+            ((age - SPOT_PEAK_AGE) * SPOT_RATE + phase).cos() * 0.5 + 0.5
+        }
+        GlowKind::Heart => {
+            let since = (age - HEART_BEAT_AGE).rem_euclid(HEART_PERIOD);
+            (1.0 - since / HEART_FADE).max(0.0)
+        }
+    }
+}
+
+fn glow_count() -> u16 {
+    MOB_MODELS.iter().map(|m| m.glow.len() as u16).sum()
 }
 
 fn model_count() -> u16 {
@@ -105,8 +156,20 @@ pub fn mob_eyes_slot(index: usize) -> Option<u16> {
     None
 }
 
+/// The texture cell of glowing layer `layer` of model `index`, after the eyes cells.
+pub fn mob_glow_slot(index: usize, layer: usize) -> Option<u16> {
+    let mut next = model_count() + overlay_count() + eyes_count();
+    for (i, model) in MOB_MODELS.iter().enumerate() {
+        if i == index {
+            return (layer < model.glow.len()).then(|| next + layer as u16);
+        }
+        next += model.glow.len() as u16;
+    }
+    None
+}
+
 pub fn alex_slot() -> u16 {
-    model_count() + overlay_count() + eyes_count()
+    model_count() + overlay_count() + eyes_count() + glow_count()
 }
 
 const VILLAGER_TYPES: [&str; 7] = [
@@ -145,6 +208,41 @@ const VILLAGER_LEVELS: [&str; 5] = [
     "assets/minecraft/textures/entity/villager/profession_level/diamond.png",
 ];
 
+const ZOMBIE_VILLAGER_TYPES: [&str; 7] = [
+    "assets/minecraft/textures/entity/zombie_villager/type/desert.png",
+    "assets/minecraft/textures/entity/zombie_villager/type/jungle.png",
+    "assets/minecraft/textures/entity/zombie_villager/type/plains.png",
+    "assets/minecraft/textures/entity/zombie_villager/type/savanna.png",
+    "assets/minecraft/textures/entity/zombie_villager/type/snow.png",
+    "assets/minecraft/textures/entity/zombie_villager/type/swamp.png",
+    "assets/minecraft/textures/entity/zombie_villager/type/taiga.png",
+];
+
+const ZOMBIE_VILLAGER_PROFESSIONS: [&str; 14] = [
+    "assets/minecraft/textures/entity/zombie_villager/profession/armorer.png",
+    "assets/minecraft/textures/entity/zombie_villager/profession/butcher.png",
+    "assets/minecraft/textures/entity/zombie_villager/profession/cartographer.png",
+    "assets/minecraft/textures/entity/zombie_villager/profession/cleric.png",
+    "assets/minecraft/textures/entity/zombie_villager/profession/farmer.png",
+    "assets/minecraft/textures/entity/zombie_villager/profession/fisherman.png",
+    "assets/minecraft/textures/entity/zombie_villager/profession/fletcher.png",
+    "assets/minecraft/textures/entity/zombie_villager/profession/leatherworker.png",
+    "assets/minecraft/textures/entity/zombie_villager/profession/librarian.png",
+    "assets/minecraft/textures/entity/zombie_villager/profession/mason.png",
+    "assets/minecraft/textures/entity/zombie_villager/profession/nitwit.png",
+    "assets/minecraft/textures/entity/zombie_villager/profession/shepherd.png",
+    "assets/minecraft/textures/entity/zombie_villager/profession/toolsmith.png",
+    "assets/minecraft/textures/entity/zombie_villager/profession/weaponsmith.png",
+];
+
+const ZOMBIE_VILLAGER_LEVELS: [&str; 5] = [
+    "assets/minecraft/textures/entity/zombie_villager/profession_level/stone.png",
+    "assets/minecraft/textures/entity/zombie_villager/profession_level/iron.png",
+    "assets/minecraft/textures/entity/zombie_villager/profession_level/gold.png",
+    "assets/minecraft/textures/entity/zombie_villager/profession_level/emerald.png",
+    "assets/minecraft/textures/entity/zombie_villager/profession_level/diamond.png",
+];
+
 pub fn villager_type_slot(kind: i32) -> u16 {
     let start = alex_slot() + 1;
     let index = usize::try_from(kind)
@@ -174,12 +272,70 @@ pub fn villager_level_slot(profession: i32, level: i32) -> Option<u16> {
     Some(start + index as u16)
 }
 
-pub fn skin_ring_start() -> u16 {
+/// The first texture cell of the zombie villager's biome types, professions and level badges
+/// (the same order as the villager's), after the villager's.
+fn zombie_villager_start() -> u16 {
     alex_slot()
         + 1
         + VILLAGER_TYPES.len() as u16
         + VILLAGER_PROFESSIONS.len() as u16
         + VILLAGER_LEVELS.len() as u16
+}
+
+pub fn zombie_villager_type_slot(kind: i32) -> u16 {
+    let index = usize::try_from(kind)
+        .ok()
+        .filter(|&i| i < ZOMBIE_VILLAGER_TYPES.len())
+        .unwrap_or(VILLAGER_PLAINS_INDEX);
+    zombie_villager_start() + index as u16
+}
+
+pub fn zombie_villager_profession_slot(profession: i32) -> Option<u16> {
+    let index = match profession {
+        1..=14 => profession as usize - 1,
+        _ => return None,
+    };
+    Some(zombie_villager_start() + ZOMBIE_VILLAGER_TYPES.len() as u16 + index as u16)
+}
+
+pub fn zombie_villager_level_slot(profession: i32, level: i32) -> Option<u16> {
+    if profession <= 0 || profession == 11 {
+        return None;
+    }
+    let index = usize::try_from(level - 1)
+        .ok()
+        .filter(|&i| i < ZOMBIE_VILLAGER_LEVELS.len())?;
+    Some(
+        zombie_villager_start()
+            + (ZOMBIE_VILLAGER_TYPES.len() + ZOMBIE_VILLAGER_PROFESSIONS.len()) as u16
+            + index as u16,
+    )
+}
+
+/// Texture cells of the sixteen default skins that have none of their own: the slim Alex and the
+/// wide Steve (indices 0 and 15) use the Alex and player cells, the rest follow the villager
+/// layers.
+pub const EXTRA_DEFAULT_SKINS: usize = 16;
+
+fn extra_default_start() -> u16 {
+    zombie_villager_start()
+        + (ZOMBIE_VILLAGER_TYPES.len()
+            + ZOMBIE_VILLAGER_PROFESSIONS.len()
+            + ZOMBIE_VILLAGER_LEVELS.len()) as u16
+}
+
+/// The body texture cell of default skin `index` (0 to 17, see [`default_skin_index`]).
+pub fn default_skin_slot(index: usize) -> u16 {
+    match index {
+        0 => alex_slot(),
+        15 => steve_slot(),
+        1..=14 => extra_default_start() + index as u16 - 1,
+        _ => extra_default_start() + index.min(17) as u16 - 2,
+    }
+}
+
+pub fn skin_ring_start() -> u16 {
+    extra_default_start() + EXTRA_DEFAULT_SKINS as u16
 }
 
 pub fn texture_plan() -> Vec<(u16, &'static str, [u32; 2])> {
@@ -192,6 +348,11 @@ pub fn texture_plan() -> Vec<(u16, &'static str, [u32; 2])> {
         if let (Some(slot), Some(path)) = (mob_eyes_slot(i), model.eyes_texture) {
             plan.push((slot, path, model.tex_size));
         }
+        for (layer, glow) in model.glow.iter().enumerate() {
+            if let Some(slot) = mob_glow_slot(i, layer) {
+                plan.push((slot, glow.texture, model.tex_size));
+            }
+        }
     }
     plan.push((alex_slot(), ALEX_TEXTURE, [64, 64]));
     for (next, path) in (alex_slot() + 1..).zip(
@@ -201,6 +362,21 @@ pub fn texture_plan() -> Vec<(u16, &'static str, [u32; 2])> {
             .chain(VILLAGER_LEVELS.iter()),
     ) {
         plan.push((next, *path, VILLAGER_TEX_SIZE));
+    }
+    for (next, path) in (zombie_villager_start()..).zip(
+        ZOMBIE_VILLAGER_TYPES
+            .iter()
+            .chain(ZOMBIE_VILLAGER_PROFESSIONS.iter())
+            .chain(ZOMBIE_VILLAGER_LEVELS.iter()),
+    ) {
+        plan.push((next, *path, VILLAGER_TEX_SIZE));
+    }
+    for index in (1..=14).chain(16..=17) {
+        plan.push((
+            default_skin_slot(index),
+            default_skin_path_static(index),
+            [64, 64],
+        ));
     }
     debug_assert!(usize::from(fire_slot(1)) < usize::from(SHEET_SLOTS));
     plan
@@ -362,11 +538,6 @@ pub fn steve_slot() -> u16 {
         .unwrap_or(0) as u16
 }
 
-/// The default skins of 1.21.11 by name, each in a slim and a wide version.
-pub const DEFAULT_SKIN_NAMES: [&str; 9] = [
-    "alex", "ari", "efe", "kai", "makena", "noor", "steve", "sunny", "zuri",
-];
-
 /// Which of the eighteen default skins a player without a downloaded one wears: the slim ones
 /// first, then the wide ones, both in the order of `DEFAULT_SKIN_NAMES`, picked by the UUID's
 /// Java hash modulo 18 (measured on the real 1.21.11 client, 67 ids).
@@ -378,19 +549,35 @@ pub fn default_skin_index(uuid: u128) -> usize {
 
 /// The jar path of default skin `index` (0 to 17).
 pub fn default_skin_path(index: usize) -> String {
-    let kind = if index < 9 { "slim" } else { "wide" };
-    format!(
-        "assets/minecraft/textures/entity/player/{kind}/{}.png",
-        DEFAULT_SKIN_NAMES[index % 9]
-    )
+    default_skin_path_static(index).to_string()
+}
+
+fn default_skin_path_static(index: usize) -> &'static str {
+    const PATHS: [&str; 18] = [
+        "assets/minecraft/textures/entity/player/slim/alex.png",
+        "assets/minecraft/textures/entity/player/slim/ari.png",
+        "assets/minecraft/textures/entity/player/slim/efe.png",
+        "assets/minecraft/textures/entity/player/slim/kai.png",
+        "assets/minecraft/textures/entity/player/slim/makena.png",
+        "assets/minecraft/textures/entity/player/slim/noor.png",
+        "assets/minecraft/textures/entity/player/slim/steve.png",
+        "assets/minecraft/textures/entity/player/slim/sunny.png",
+        "assets/minecraft/textures/entity/player/slim/zuri.png",
+        "assets/minecraft/textures/entity/player/wide/alex.png",
+        "assets/minecraft/textures/entity/player/wide/ari.png",
+        "assets/minecraft/textures/entity/player/wide/efe.png",
+        "assets/minecraft/textures/entity/player/wide/kai.png",
+        "assets/minecraft/textures/entity/player/wide/makena.png",
+        "assets/minecraft/textures/entity/player/wide/noor.png",
+        "assets/minecraft/textures/entity/player/wide/steve.png",
+        "assets/minecraft/textures/entity/player/wide/sunny.png",
+        "assets/minecraft/textures/entity/player/wide/zuri.png",
+    ];
+    PATHS[index.min(17)]
 }
 
 fn default_slot(uuid: u128) -> u16 {
-    if default_skin_index(uuid) < 9 {
-        alex_slot()
-    } else {
-        steve_slot()
-    }
+    default_skin_slot(default_skin_index(uuid))
 }
 
 /// The default skin a player without a downloaded one wears, the way the
@@ -402,6 +589,45 @@ pub fn default_skin_model(uuid: u128) -> SkinModel {
         SkinModel::Classic
     }
 }
+
+/// Entities named Dinnerbone or Grumm are drawn upside down (Minecraft Wiki, "Easter eggs").
+fn is_upside_down_name(name: &str) -> bool {
+    matches!(name, "Dinnerbone" | "Grumm")
+}
+
+/// Whether the real client turns `entity` upside down: a player named Dinnerbone or Grumm whose
+/// skin shows the cape layer (measured: oracle run of `1.21.11-shots-players` 21 and 25), or a
+/// living entity whose custom name is plain text of one of the two names.
+pub fn upside_down(world: &World, entity: &mako_world_v774::Entity, kind: &str) -> bool {
+    if kind == "minecraft:player" {
+        return world
+            .players
+            .get(entity.uuid)
+            .is_some_and(|info| is_upside_down_name(&info.name))
+            && matches!(
+                entity.metadata.get(&META_PLAYER_SKIN_PARTS),
+                Some(EntityDataValue::Byte(parts)) if parts & SKIN_PART_CAPE != 0
+            );
+    }
+    let Some(EntityDataValue::OptionalComponent(Some(name))) =
+        entity.metadata.get(&META_CUSTOM_NAME)
+    else {
+        return false;
+    };
+    match name.as_ref() {
+        Nbt::String(text) => is_upside_down_name(text),
+        Nbt::Compound(_) => {
+            matches!(name.get("text"), Some(Nbt::String(text)) if is_upside_down_name(text))
+                && name.get("extra").is_none()
+        }
+        _ => false,
+    }
+}
+
+/// The player's displayed skin parts (entity data index 17) and the cape bit.
+const META_PLAYER_SKIN_PARTS: u8 = 16;
+const SKIN_PART_CAPE: i8 = 0x01;
+const META_CUSTOM_NAME: u8 = 2;
 
 enum SkinState {
     Loading,
@@ -625,6 +851,13 @@ impl SkinProperties {
     }
 }
 
+/// A map in an item frame, drawn after the entities by the map module.
+pub struct FrameMap {
+    pub matrix: Mat4,
+    pub id: i32,
+    pub brightness: f32,
+}
+
 /// What the local player's model is drawn from in third person: where the player stands this
 /// frame and what the player wears and holds.
 pub struct OwnView<'a> {
@@ -661,6 +894,7 @@ pub struct EntitiesV774Client {
     dropped: DroppedItems,
     projectiles: Projectiles,
     hanging: Hanging,
+    frame_maps: Vec<FrameMap>,
     quads: Vec<mako_render::v774::MobQuad>,
     armour_quads: Vec<mako_render::v774::MobQuad>,
     part_mats: PartMats,
@@ -884,22 +1118,42 @@ impl EntitiesV774Client {
         let url = parsed.and_then(|p| p.url.as_deref());
         match url.and_then(|url| self.textures.skin_slot(url)) {
             Some(slot) => (slot, model),
-            None if default_slot(uuid) == alex_slot() => (alex_slot(), SkinModel::Slim),
-            None => (steve_slot(), SkinModel::Classic),
+            None => (default_slot(uuid), default_skin_model(uuid)),
         }
     }
 
     /// The light an entity is drawn with: the lightmap at the entity's cell (the same curve,
-    /// gamma and sun factor as the terrain's), relative to full light so an entity in full sun
-    /// keeps its texture colours. The warm tint of block light is left out.
-    fn brightness(&self, world: &World, pos: Vec3) -> f32 {
+    /// gamma and sun factor as the terrain's), relative to full daylight (noon, no rain), so an
+    /// entity in full sun keeps its texture colours and one at night is dim. The colour of the
+    /// light (warm for block light) is returned too, as the tint over the brightness.
+    fn light_at(&self, world: &World, pos: Vec3) -> (f32, [f32; 3]) {
         let x = pos.x.floor() as i32;
         let y = (pos.y + 1.0).floor() as i32;
         let z = pos.z.floor() as i32;
         let sky = world.sky_light(x, y, z).unwrap_or(15);
         let block = world.block_light(x, y, z).unwrap_or(0);
-        let full = self.lighting.0.light(15, 0)[1].max(f32::EPSILON);
-        (self.lighting.0.light(sky, block)[1] / full).clamp(0.0, 1.0)
+        let lighting = self.lighting.0;
+        let mut day = lighting;
+        day.sun = 1.0;
+        day.flicker = 0.0;
+        day.night_vision = 0.0;
+        if day.sky_rg > 0.0 {
+            day.sky_rg = 1.0;
+            day.sky_b = 1.0;
+        }
+        let full = day.light(15, 0)[1].max(f32::EPSILON);
+        let rgb = lighting
+            .light(sky, block)
+            .map(|c| (c / full).clamp(0.0, 1.0));
+        let peak = rgb[0].max(rgb[1]).max(rgb[2]);
+        if peak <= f32::EPSILON {
+            return (0.0, [1.0; 3]);
+        }
+        (peak, rgb.map(|c| c / peak))
+    }
+
+    fn brightness(&self, world: &World, pos: Vec3) -> f32 {
+        self.light_at(world, pos).0
     }
 
     /// The renderer's lighting (sun, gamma, ambient light) for the next [`Self::fill`].
@@ -945,10 +1199,16 @@ impl EntitiesV774Client {
         }
     }
 
+    /// The maps in item frames the last `fill` met.
+    pub fn drain_frame_maps(&mut self) -> std::vec::Drain<'_, FrameMap> {
+        self.frame_maps.drain(..)
+    }
+
     pub fn fill(&mut self, scene: &EntityScene<'_>, mesh: &mut EntityMeshV774) {
         let world = scene.world;
         let camera = scene.camera;
         mesh.clear();
+        self.frame_maps.clear();
         // Positions below are relative to the render origin (f64 maths).
         mesh.set_origin(camera.render_origin());
         self.motions.track_rules(&world.entities, |entity| {
@@ -1042,15 +1302,28 @@ impl EntitiesV774Client {
                         .hanging
                         .draw_painting(world, entity, position, brightness, mesh),
                     Kind::ItemFrame | Kind::GlowItemFrame => {
+                        let stack = hanging::frame_stack(entity);
+                        let map_id = stack
+                            .filter(|stack| {
+                                world.item_name(stack.item_id) == Some("minecraft:filled_map")
+                            })
+                            .and_then(hanging::map_id_of);
                         let matrix = self.hanging.draw_frame(
                             entity,
                             kind == Kind::GlowItemFrame,
                             position,
                             brightness,
+                            map_id.is_some(),
                             mesh,
                         );
-                        if let Some(item) = hanging::frame_stack(entity)
-                            .and_then(|stack| world.item_name(stack.item_id))
+                        if let Some(id) = map_id {
+                            self.frame_maps.push(FrameMap {
+                                matrix: hanging::map_matrix(entity, position),
+                                id,
+                                brightness,
+                            });
+                        } else if let Some(item) =
+                            stack.and_then(|stack| world.item_name(stack.item_id))
                         {
                             self.dropped.draw_sprite(item, matrix, brightness, mesh);
                         }
@@ -1115,6 +1388,7 @@ impl EntitiesV774Client {
             self.draw_living(
                 scene, entity, name, model, passive, is_item, &pose, absolute, position, mesh,
             );
+            mesh.set_light_tint(None);
         }
     }
 
@@ -1142,6 +1416,7 @@ impl EntitiesV774Client {
                 position,
                 mesh,
             );
+            mesh.set_light_tint(None);
         }
         self.own = own;
     }
@@ -1168,11 +1443,13 @@ impl EntitiesV774Client {
             && !is_item
             && matches!(entity.metadata.get(&0), Some(EntityDataValue::Byte(flags)) if flags & 1 != 0)
             && !fire_immune(name);
-        let brightness = if burning {
-            1.0
+        let (brightness, tint) = if burning {
+            (1.0, None)
         } else {
-            self.brightness(world, absolute.as_vec3())
+            let (brightness, tint) = self.light_at(world, absolute.as_vec3());
+            (brightness, Some(tint))
         };
+        mesh.set_light_tint(tint);
         if entity.is_invisible() {
             // Fire is not part of the model: an invisible burning entity still shows it.
             if burning {
@@ -1299,6 +1576,12 @@ impl EntitiesV774Client {
         } else {
             stand_scale
         };
+        let upside_down = upside_down(world, entity, name);
+        let flip = if upside_down {
+            crate::v774_server_hud::entity_height(name, entity) as f32 + 0.1
+        } else {
+            0.0
+        };
         let mob_pose = MobPose {
             holding: hands.map(|item| item.is_some()),
             // A crouching player is drawn an eighth of a block lower.
@@ -1308,8 +1591,13 @@ impl EntitiesV774Client {
                 position
             },
             body_yaw: pose.body_yaw,
-            head_yaw: pose.head_yaw,
-            head_pitch: pose.pitch,
+            // The head turns the other way on an upside-down body.
+            head_yaw: if upside_down {
+                -pose.head_yaw
+            } else {
+                pose.head_yaw
+            },
+            head_pitch: if upside_down { -pose.pitch } else { pose.pitch },
             limb_swing: pose.limb_swing,
             limb_amount: pose.limb_amount,
             age: pose.age,
@@ -1325,14 +1613,36 @@ impl EntitiesV774Client {
             show_arms,
             show_base_plate,
             stand_poses,
+            upside_down: flip,
         };
         model.quads_and_parts(&mob_pose, &mut self.quads, &mut self.part_mats.0);
         mesh.push(&self.quads, false, slot, tex_size, brightness, pose.hurt);
         if let Some(overlay) = mob_overlay_slot(index) {
-            mesh.push(&self.quads, true, overlay, tex_size, brightness, pose.hurt);
+            if model.name == "minecraft:zombie_villager" {
+                let (kind, profession, level) = villager_data(entity);
+                let layers = [
+                    Some(zombie_villager_type_slot(kind)),
+                    zombie_villager_profession_slot(profession),
+                    zombie_villager_level_slot(profession, level),
+                ];
+                for slot in layers.into_iter().flatten() {
+                    mesh.push(&self.quads, true, slot, tex_size, brightness, pose.hurt);
+                }
+            } else {
+                mesh.push(&self.quads, true, overlay, tex_size, brightness, pose.hurt);
+            }
         }
         if let Some(eyes) = mob_eyes_slot(index) {
             mesh.push_emissive(&self.quads, eyes, tex_size);
+        }
+        for (layer, glow) in model.glow.iter().enumerate() {
+            let Some(slot) = mob_glow_slot(index, layer) else {
+                continue;
+            };
+            match glow.kind {
+                GlowKind::Steady => mesh.push_emissive(&self.quads, slot, tex_size),
+                kind => mesh.push_glow(&self.quads, slot, tex_size, glow_alpha(kind, pose.age)),
+            }
         }
         if model.name == "minecraft:villager" {
             let (kind, profession, level) = match entity.metadata.get(&18) {
@@ -1489,10 +1799,15 @@ mod tests {
         let count = model_count()
             + overlay_count()
             + eyes_count()
+            + glow_count()
             + 1
             + VILLAGER_TYPES.len() as u16
             + VILLAGER_PROFESSIONS.len() as u16
-            + VILLAGER_LEVELS.len() as u16;
+            + VILLAGER_LEVELS.len() as u16
+            + ZOMBIE_VILLAGER_TYPES.len() as u16
+            + ZOMBIE_VILLAGER_PROFESSIONS.len() as u16
+            + ZOMBIE_VILLAGER_LEVELS.len() as u16
+            + EXTRA_DEFAULT_SKINS as u16;
         assert_eq!(slots.len(), usize::from(count));
         assert!(skin_ring_start() as usize + SKIN_RING_SLOTS <= usize::from(SHEET_SLOTS));
         assert!(skin_ring_start() > alex_slot());
@@ -1517,8 +1832,11 @@ mod tests {
             assert!(path.ends_with(&format!("{skin}.png")), "{id}: {path}");
             let slim = skin.starts_with("slim");
             assert_eq!(default_skin_model(uuid) == SkinModel::Slim, slim, "{id}");
-            let body = if slim { alex_slot() } else { steve_slot() };
-            assert_eq!(default_slot(uuid), body, "{id}");
+            assert_eq!(
+                default_slot(uuid),
+                default_skin_slot(default_skin_index(uuid)),
+                "{id}"
+            );
         }
     }
 
@@ -1611,6 +1929,57 @@ mod tests {
             &mut mesh,
         );
         assert!(mesh.is_empty());
+    }
+
+    #[test]
+    fn the_eighteen_default_skins_have_cells_of_their_own() {
+        assert_eq!(default_skin_slot(0), alex_slot());
+        assert_eq!(default_skin_slot(15), steve_slot());
+        let mut slots: Vec<u16> = (0..18).map(default_skin_slot).collect();
+        slots.sort_unstable();
+        slots.dedup();
+        assert_eq!(slots.len(), 18);
+        let planned: Vec<u16> = texture_plan().iter().map(|(slot, _, _)| *slot).collect();
+        for index in 0..18 {
+            let slot = default_skin_slot(index);
+            if index != 15 {
+                // Steve's cell is the player model's own texture, planned with the models.
+                assert!(planned.contains(&slot), "default skin {index}");
+            }
+            assert!(slot < skin_ring_start());
+        }
+    }
+
+    #[test]
+    fn dinnerbone_and_grumm_mobs_turn_upside_down_by_their_plain_name() {
+        use mako_protocol::v774::metadata::EntityDataEntry;
+        use mako_protocol::v774::metadata::clientbound::SetEntityData;
+        let mut world = world_with_entities();
+        let named = |world: &mut World, name: Nbt| {
+            world.entities.apply_metadata(&SetEntityData {
+                entity_id: 1,
+                entries: vec![EntityDataEntry {
+                    index: META_CUSTOM_NAME,
+                    value: EntityDataValue::OptionalComponent(Some(Box::new(name))),
+                }],
+            });
+        };
+        let zombie = |world: &World| {
+            let entity = world.entities.iter().find(|e| e.id == 1).unwrap();
+            upside_down(world, entity, "minecraft:zombie")
+        };
+        assert!(!zombie(&world));
+        named(&mut world, Nbt::String("Dinnerbone".into()));
+        assert!(zombie(&world));
+        named(&mut world, Nbt::String("Grumm".into()));
+        assert!(zombie(&world));
+        named(
+            &mut world,
+            Nbt::Compound(vec![("text".into(), Nbt::String("Grumm".into()))]),
+        );
+        assert!(zombie(&world));
+        named(&mut world, Nbt::String("dinnerbone".into()));
+        assert!(!zombie(&world));
     }
 
     #[test]
@@ -1993,6 +2362,68 @@ mod tests {
         );
         assert_eq!(shadow_slot(), glint_slot() + 1);
         assert!(usize::from(fire_slot(1)) < usize::from(SHEET_SLOTS));
+    }
+
+    #[test]
+    fn night_dims_entities_against_full_daylight() {
+        let world = World::new(mako_world_v774::Dimension::OVERWORLD);
+        let mut client = EntitiesV774Client::default();
+        let mut lighting = mako_render::Lighting::FULL;
+        lighting.sky_rg = 1.0;
+        lighting.sky_b = 1.0;
+        client.set_lighting(lighting);
+        let day = client.brightness(&world, Vec3::new(0.0, 64.0, 0.0));
+        lighting.sun = 0.2;
+        client.set_lighting(lighting);
+        let night = client.brightness(&world, Vec3::new(0.0, 64.0, 0.0));
+        assert_eq!(day, 1.0);
+        assert!(night < 0.5, "{night}");
+    }
+
+    #[test]
+    fn block_light_tints_an_entity_warm_until_it_is_bright() {
+        let client = EntitiesV774Client::default();
+        let mut lighting = mako_render::Lighting::FULL;
+        lighting.sky_rg = 1.0;
+        lighting.sky_b = 1.0;
+        lighting.sun = 0.0;
+        let low = lighting.light(0, 6);
+        let high = lighting.light(0, 13);
+        assert!(low[2] / low[0] < 0.7, "{low:?}");
+        assert!(high[2] / high[0] > low[2] / low[0], "{high:?}");
+        let _ = client;
+    }
+
+    #[test]
+    fn warden_heart_beats_every_forty_ticks_and_fades_in_ten() {
+        let beat = HEART_BEAT_AGE;
+        assert!((glow_alpha(GlowKind::Heart, beat) - 1.0).abs() < 1e-5);
+        assert!((glow_alpha(GlowKind::Heart, beat + 5.0) - 0.5).abs() < 1e-5);
+        assert_eq!(glow_alpha(GlowKind::Heart, beat + 20.0), 0.0);
+        assert!((glow_alpha(GlowKind::Heart, beat + 40.0) - 1.0).abs() < 1e-4);
+        let a = glow_alpha(GlowKind::Spots(0), 12.0);
+        let b = glow_alpha(GlowKind::Spots(1), 12.0);
+        assert!(
+            (a + b - 1.0).abs() < 1e-5,
+            "the two spot layers swap places"
+        );
+    }
+
+    #[test]
+    fn glow_and_zombie_villager_cells_do_not_overlap_the_rest() {
+        let plan = texture_plan();
+        let mut slots: Vec<u16> = plan.iter().map(|(slot, _, _)| *slot).collect();
+        let total = slots.len();
+        slots.sort_unstable();
+        slots.dedup();
+        assert_eq!(slots.len(), total, "every texture has its own cell");
+        assert!(zombie_villager_start() > alex_slot());
+        assert!(skin_ring_start() > zombie_villager_level_slot(1, 1).unwrap());
+        assert!(mob_glow_slot(model_index_of("minecraft:warden"), 3).is_some());
+    }
+
+    fn model_index_of(name: &str) -> usize {
+        MOB_MODELS.iter().position(|m| m.name == name).unwrap()
     }
 
     #[test]

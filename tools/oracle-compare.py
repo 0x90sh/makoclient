@@ -89,6 +89,10 @@ REGIONS = {
     "quill sheet": (274, 0, 292, 364),
     "quill buttons": (226, 400, 400, 48),
     "quill baseline": (20, 0, 200, 364),
+    # Hanging sign editor (scenarios/1.21.11-shots-screens2): the picture with its text, and a same-size box of the world
+    "hang board": (340, 140, 174, 170),
+    "hang baseline": (620, 140, 174, 170),
+    "adv tree": (192, 136, 468, 226),
     "adv window": (172, 98, 508, 284),
     "adv tabs": (172, 40, 330, 62),
     "adv tooltip": (398, 224, 240, 76),
@@ -160,6 +164,39 @@ PLAYER_TAG_BOXES = {"Delta": (243, 108, 74, 36), "Gamma": (393, 138, 68, 40), "B
 for _m in ("a", "b", "c"):
     ENTITY_BOXES[f"player_nametags-{_m}"] = PLAYER_TAG_BOXES
 
+# Dinnerbone and Grumm (scenarios 21 and 25): players, a husk, a pig and an armour stand, and a sky baseline.
+UPSIDE_BOXES = {"Charlie": (110, 112, 160, 215), "Bravo": (296, 112, 90, 215), "Grumm": (456, 112, 120, 215),
+                "Dinnerbone": (620, 112, 150, 215), "husk": (255, 138, 70, 120), "pig": (402, 184, 50, 75),
+                "sky baseline": (330, 30, 160, 80)}
+for _m in ("a", "b"):
+    ENTITY_BOXES[f"dinnerbone-{_m}"] = UPSIDE_BOXES
+for _m in ("c", "d"):
+    ENTITY_BOXES[f"dinnerbone-{_m}"] = {"tab heads": (344, 38, 20, 94), "tab list": (344, 14, 164, 118),
+                                        "sky baseline": (0, 30, 160, 80)}
+ENTITY_BOXES["dinnerbone_nocape-a"] = {"Bravo": (100, 112, 150, 215), "Grumm": (380, 112, 100, 215),
+                                       "Dinnerbone": (530, 112, 150, 215), "sky baseline": (330, 30, 160, 80)}
+ENTITY_BOXES["dinnerbone_nocape-b"] = {"tab list": (344, 14, 164, 118), "sky baseline": (0, 30, 160, 80)}
+# Name tags in the light (scenario 22): the tag text and the body below it, from the dark end to the glowstone.
+LIGHT_BOXES = {"Light04": (100, 126, 80, 170), "Light03": (315, 126, 80, 170), "Light02": (458, 126, 80, 170),
+               "Light01": (670, 126, 80, 170), "Light04 tag": (100, 126, 80, 22), "Light03 tag": (315, 126, 80, 22),
+               "Light02 tag": (458, 126, 80, 22), "Light01 tag": (670, 126, 80, 22)}
+ENTITY_BOXES["tag_light-a"] = LIGHT_BOXES
+# Name tags at night (scenario 23): Gamma, Beta, Alpha from left to right.
+NIGHT_BOXES = {"Gamma": (160, 126, 110, 170), "Beta": (380, 126, 110, 170), "Alpha": (590, 126, 110, 170),
+               "Gamma tag": (160, 126, 110, 22), "Beta tag": (380, 126, 110, 22), "Alpha tag": (590, 126, 110, 22),
+               "sky baseline": (330, 20, 160, 80), "ground": (0, 330, 854, 60)}
+for _m in ("a", "b", "c"):
+    ENTITY_BOXES[f"tag_night-{_m}"] = NIGHT_BOXES
+# The 18 default skins on bodies (scenario 24): the two rows of nine.
+ENTITY_BOXES["default_skin_bodies-a"] = {"front row": (0, 190, 854, 150), "back row": (0, 140, 854, 90),
+                                         "sky baseline": (330, 20, 160, 80)}
+# The tab list with scores and hearts (scenario 20): the one column list (a, b) and the two column list (c to e).
+for _m in ("a", "b"):
+    ENTITY_BOXES[f"tab_scores-{_m}"] = {"scores list": (216, 16, 424, 312), "sky baseline": (0, 20, 200, 80)}
+for _m in ("c", "d", "e"):
+    ENTITY_BOXES[f"tab_scores-{_m}"] = {"hearts list": (92, 16, 670, 312), "left hearts": (216, 40, 180, 288),
+                                        "right hearts": (550, 40, 190, 270), "sky baseline": (0, 20, 90, 80)}
+
 # The objects scenario (15): dropped items, arrows, the frame row and the big painting.
 OBJECT_BOXES = {"oak logs x64": (150, 255, 85, 65), "diamond sword": (395, 255, 70, 65), "stone x5": (555, 255, 70, 65),
                 "diamond": (725, 255, 70, 65), "arrow left": (345, 200, 50, 40), "arrow right": (580, 200, 65, 40),
@@ -194,6 +231,16 @@ ENTITY_BOXES["head_skins-a"] = {
     "plain player head": (90, 250, 110, 110), "skinned player heads": (230, 250, 250, 110),
     "piglin heads": (460, 250, 394, 110), "wall heads": (150, 120, 560, 100), "stone wall baseline": (0, 100, 100, 40)}
 
+# Maps (scenarios/1.21.11-map-shots): the palette map in three frames (turned 0, 1 and 2 quarter turns) and a glow
+# frame above, held with both hands looking at the horizon and 45 degrees down, held with the off hand busy, and
+# a bare stone wall baseline.
+ENTITY_BOXES["map_frames-frames"] = {
+    "map turned 1": (150, 175, 90, 88), "map plain": (385, 175, 84, 88), "map turned 2": (615, 175, 90, 88),
+    "map in glow frame": (383, 10, 88, 94), "all frames": (140, 5, 580, 265), "stone wall baseline": (0, 100, 100, 40)}
+ENTITY_BOXES["map_held-held"] = {"held map and arms": (240, 360, 400, 120)}
+ENTITY_BOXES["map_held_down-held"] = {"held map and arms": (200, 20, 460, 460), "map picture": (250, 50, 360, 355)}
+ENTITY_BOXES["map_held_offhand-held"] = {"one handed map": (600, 225, 254, 255), "right arm": (660, 410, 120, 70)}
+
 # Dragon heads with the jaw shut and open, a banner on each side, then the same frame 3 ticks later (38).
 for _m in "abcdefg":
     ENTITY_BOXES[f"dragon_wave-{_m}"] = {
@@ -208,6 +255,15 @@ for _n in ("mobs_more", "mobs_dark"):
         "drowned": (100, 160, 90, 130), "stray": (240, 160, 90, 130), "enderman": (370, 95, 110, 190),
         "spider": (545, 225, 110, 60), "cave spider": (700, 250, 80, 40),
         "enderman head": (385, 95, 80, 50), "spider head": (575, 230, 50, 35), "stone baseline": (0, 300, 100, 60)}
+
+# Roofed scenes (mobs_dark_more: creaking, breeze, phantom and warden under a stone roof, harness_gamma 0.5) and the
+# layer scenes (scenarios/1.21.11-shots-mobs-layers): rows of five mobs with the sky behind and stone below.
+ENTITY_BOXES["mobs_dark_more-a"] = {
+    "creaking": (30, 90, 150, 190), "breeze": (210, 130, 150, 160), "phantom": (320, 200, 120, 50),
+    "warden": (500, 80, 220, 200), "stone baseline": (0, 300, 100, 60)}
+for _n in ("zv_layers_a", "zv_layers_b", "held_items_a", "held_items_b"):
+    ENTITY_BOXES[f"{_n}-t00"] = {"mob row": (0, 130, 854, 160), "stone baseline": (0, 330, 200, 80), "sky baseline": (0, 0, 400, 80)}
+ENTITY_BOXES["zv_layers_a-t00"]["armorer"] = (205, 100, 90, 90)
 
 # Passive and neutral mobs (scenarios/1.21.11-shots-passive): groups of mobs in a row facing the camera (front),
 # turned sideways (side) or seen from above (top). Each mob gets a box from the projected size of its hitbox
@@ -378,6 +434,14 @@ FOCUS.update({
     "advancements_done-adv": ["adv window", "adv tooltip", "adv done", "adv title", "adv baseline"],
     "advancements_tabs-adv": ["adv window", "adv tabs", "adv tooltip", "adv done", "adv title", "adv baseline"],
 })
+for _w in ("spruce", "crimson", "cherry"):
+    FOCUS[f"sign_{_w}"] = ["sign board", "sign button", "sign baseline"]
+for _w in ("oak", "spruce", "crimson", "bamboo"):
+    FOCUS[f"sign_hanging_{_w}"] = ["hang board", "sign button", "hang baseline"]
+for _n in ("book_sign", "book_sign_cancel", "book_sign_esc", "book_sign_enter"):
+    FOCUS[_n] = ["quill sheet", "quill buttons", "quill baseline"]
+FOCUS["adv_fade"] = ["adv tree", "adv window", "adv tooltip", "adv done", "adv baseline"]
+FOCUS["adv_tabs_click"] = ["adv tree", "adv window", "adv tabs", "adv tooltip", "adv done", "adv baseline"]
 for _i in range(0, 34):
     FOCUS[f"screen_toast_exit-x{_i:02d}"] = ["toast"]
 for _i in range(7, 22):
