@@ -290,8 +290,11 @@ pub struct Game {
     /// The harness holds the attack key (a shot step with `L` in its keys).
     #[cfg(feature = "dev")]
     shot_attack: bool,
+    #[cfg(feature = "dev")]
     shot_use: bool,
+    #[cfg(feature = "dev")]
     shot_sneak: bool,
+    #[cfg(feature = "dev")]
     shot_forward: bool,
     /// True once the measured world has loaded and the clock was restarted.
     stats_live: bool,
@@ -478,8 +481,11 @@ impl Game {
             shot_jump: None,
             #[cfg(feature = "dev")]
             shot_attack: false,
+            #[cfg(feature = "dev")]
             shot_use: false,
+            #[cfg(feature = "dev")]
             shot_sneak: false,
+            #[cfg(feature = "dev")]
             shot_forward: false,
             stats_live: false,
             shell: false,
