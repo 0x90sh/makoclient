@@ -2194,6 +2194,7 @@ impl Game {
             }
             _ => (None, None),
         };
+        let button_sprites = self.button_sprites();
         if let Some(gfx) = &mut self.gfx {
             // The sky's void darkening counts from the world floor (y 0 in
             // 1.8.9, the dimension's minimum here).
@@ -2728,6 +2729,7 @@ impl Game {
                 self.cursor.0 / scale.max(1.0),
                 self.cursor.1 / scale.max(1.0),
             );
+            crate::v774_options::set_button_sprites(button_sprites);
             self.death.draw(ui, self.local.hardcore(), cursor);
             self.advancements.draw_toasts(ui, now);
             self.advancements.draw(ui, cursor, &self.assets.language);
@@ -2746,6 +2748,9 @@ impl Game {
             if self.screenshot_pending {
                 gfx.renderer.request_screenshot();
             }
+            gfx.renderer.set_background_blur(self.pause.wants_blur());
+            gfx.renderer
+                .set_background_look(mako_render::BlurLook::MENU);
             let stats_phase = self.stats_live.then(|| lap.lap());
             let rendered = gfx.renderer.render(&self.camera);
             if let Some(s) = self.frame_stats.as_mut().filter(|_| rendered) {
@@ -3592,9 +3597,29 @@ impl Game {
     #[cfg(feature = "dev")]
     fn open_shot_menu(&mut self, menu: &str) {
         self.open_pause();
+        // The oracle's world is singleplayer; ours is hosted over a socket.
+        self.pause.set_singleplayer(true);
         self.pause.open_page_for_shot(menu, &self.options);
         let (width, height) = crate::v774_shots::WINDOW;
         self.cursor = (width as f32 / 2.0, height as f32 / 2.0);
+    }
+
+    /// Where the widget sprites of the jar are in the GUI atlas, once they are loaded.
+    fn button_sprites(&self) -> Option<crate::v774_options::ButtonSprites> {
+        use crate::v774_containers::Sprite as S;
+        let at = |sprite| self.assets.containers.sprite(sprite);
+        Some(crate::v774_options::ButtonSprites {
+            button: [
+                at(S::WidgetButton)?,
+                at(S::WidgetButtonHighlighted)?,
+                at(S::WidgetButtonDisabled)?,
+            ],
+            slider: [at(S::WidgetSlider)?, at(S::WidgetSliderHighlighted)?],
+            handle: [
+                at(S::WidgetSliderHandle)?,
+                at(S::WidgetSliderHandleHighlighted)?,
+            ],
+        })
     }
 
     fn open_pause(&mut self) {

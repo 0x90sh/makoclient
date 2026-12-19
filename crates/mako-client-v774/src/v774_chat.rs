@@ -46,6 +46,9 @@ const ACTION_BAR_SHOW: Duration = Duration::from_secs(3);
 const LINE: f32 = 9.0;
 /// Chat Text Size 0 would divide by zero; nothing is drawn below this anyway.
 const MIN_SCALE: f32 = 0.01;
+const BACKGROUND_EXTRA: f32 = 12.0;
+/// Where the text starts on screen: the chat is moved 4 GUI pixels in before it is scaled.
+const TEXT_ORIGIN: f32 = 4.0;
 const TEXT_SIZE: f32 = 8.0;
 const TEXT_LEFT: f32 = 2.0;
 const INPUT_LEFT: f32 = 4.0;
@@ -1211,7 +1214,7 @@ impl ChatOverlay {
             let Some(message) = self.messages.remove(next) else {
                 break;
             };
-            for pieces in wrap_spans(ui, &message.spans, (self.look.width / scale).floor() - 4.0) {
+            for pieces in wrap_chat_spans(ui, &message.spans, (self.look.width / scale).floor() - 4.0) {
                 self.lines.push_back(Line {
                     pieces,
                     signature: message.signature.clone(),
@@ -1274,7 +1277,9 @@ impl ChatOverlay {
         let scale = look.scale.max(MIN_SCALE);
         let first_vertex = ui.vertex_count();
         let line_cursor = (cursor.0 / scale, bottom - (bottom - cursor.1) / scale);
-        let chat_width = (look.width / scale).floor();
+        // Real frames (oracle `chat_default`, `chat_scale`, `chat_size`): the row backgrounds end
+        // 12 chat pixels past the chat width, whatever the text size.
+        let chat_width = (look.width / scale).floor() + BACKGROUND_EXTRA;
         for (row, line) in self.lines.iter().rev().take(limit).enumerate() {
             let Some(fade) = Self::fade_alpha(line.at, open, now) else {
                 continue;
@@ -1295,7 +1300,7 @@ impl ChatOverlay {
                 && self.prompt.is_none()
                 && line_cursor.1 >= row_top
                 && line_cursor.1 < row_top + look.line_height;
-            let mut pen = TEXT_LEFT;
+            let mut pen = TEXT_ORIGIN / scale;
             for piece in &line.pieces {
                 let start = pen;
                 pen += Self::draw_piece(ui, pen, y, piece, alpha);
@@ -1527,6 +1532,22 @@ fn push_wrapped(piece: &mut String, span: &FlatSpan, lines: &mut [Vec<FlatSpan>]
 
 /// Splits `spans` at newlines and wraps them at word boundaries.
 pub fn wrap_spans(ui: &mut Ui, spans: &[FlatSpan], wrap_width: f32) -> Vec<Vec<FlatSpan>> {
+    wrap_spans_with(ui, spans, wrap_width, false)
+}
+
+/// Like `wrap_spans` with the chat's quirk: a line that breaks at a space gives the space to the
+/// start of the next line (real 1.21.11 chat frames, oracle `chat_default`).
+pub fn wrap_chat_spans(ui: &mut Ui, spans: &[FlatSpan], wrap_width: f32) -> Vec<Vec<FlatSpan>> {
+    wrap_spans_with(ui, spans, wrap_width, true)
+}
+
+fn wrap_spans_with(
+    ui: &mut Ui,
+    spans: &[FlatSpan],
+    wrap_width: f32,
+    keep_space: bool,
+) -> Vec<Vec<FlatSpan>> {
+    let space_width = ui.text_width(" ", TEXT_SIZE, Weight::Regular);
     let mut lines: Vec<Vec<FlatSpan>> = vec![Vec::new()];
     let mut width = 0.0f32;
     let mut at_line_start = true;
@@ -1545,10 +1566,24 @@ pub fn wrap_spans(ui: &mut Ui, spans: &[FlatSpan], wrap_width: f32) -> Vec<Vec<F
                 return;
             }
             if *width + *word_width > wrap_width && !*at_line_start {
+                if keep_space {
+                    if piece.ends_with(' ') {
+                        piece.pop();
+                    } else if let Some(last) = lines.last_mut().and_then(|line| line.last_mut())
+                        && last.text.ends_with(' ')
+                    {
+                        last.text.pop();
+                    }
+                }
                 push_wrapped(piece, span, lines);
                 lines.push(Vec::new());
                 *width = 0.0;
                 *at_line_start = true;
+                if keep_space {
+                    piece.push(' ');
+                    *width = space_width;
+                    *at_line_start = false;
+                }
             }
             piece.push_str(word);
             *width += *word_width;
@@ -2396,8 +2431,9 @@ mod tests {
         options.chat_scale = 0.5;
         let half = draw_rows(&options);
         // The row background is the widest and tallest thing drawn: width 320 and 9 high.
-        assert!((full[2] - 320.0).abs() < 1.5, "{full:?}");
-        assert!((half[2] - 160.0).abs() < 1.5, "{half:?}");
+        assert!((full[2] - 332.0).abs() < 1.5, "{full:?}");
+        // 320 / 0.5 + 12 chat pixels at half size: 326 on screen.
+        assert!((half[2] - 326.0).abs() < 1.5, "{half:?}");
         assert!((half[3] - full[3] / 2.0).abs() < 1.0, "{half:?} {full:?}");
         // Bottom left stays put.
         assert!((half[1] + half[3] - (full[1] + full[3])).abs() < 1.0);
@@ -2500,16 +2536,16 @@ mod tests {
         let ab = ui.text_width("ab", TEXT_SIZE, Weight::Regular);
         let cd = ui.text_width("cd", TEXT_SIZE, Weight::Regular);
         let y = row_y(0);
-        draw_at(&mut overlay, &mut ui, now, (TEXT_LEFT + ab - 0.5, y));
+        draw_at(&mut overlay, &mut ui, now, (TEXT_ORIGIN + ab - 0.5, y));
         assert!(overlay.hover.is_none());
-        draw_at(&mut overlay, &mut ui, now, (TEXT_LEFT + ab + 0.5, y));
+        draw_at(&mut overlay, &mut ui, now, (TEXT_ORIGIN + ab + 0.5, y));
         assert!(overlay.hover.is_some());
-        draw_at(&mut overlay, &mut ui, now, (TEXT_LEFT + ab + cd + 0.5, y));
+        draw_at(&mut overlay, &mut ui, now, (TEXT_ORIGIN + ab + cd + 0.5, y));
         assert!(overlay.hover.is_none());
-        draw_at(&mut overlay, &mut ui, now, (TEXT_LEFT + ab + 0.5, y - LINE));
+        draw_at(&mut overlay, &mut ui, now, (TEXT_ORIGIN + ab + 0.5, y - LINE));
         assert!(overlay.hover.is_none());
-        draw_at(&mut overlay, &mut ui, now, (TEXT_LEFT + ab + 0.5, y));
-        let outcome = overlay.press((TEXT_LEFT + ab + 0.5, y));
+        draw_at(&mut overlay, &mut ui, now, (TEXT_ORIGIN + ab + 0.5, y));
+        let outcome = overlay.press((TEXT_ORIGIN + ab + 0.5, y));
         assert_eq!(outcome.send, Some(Send::Command("go".into())));
     }
 
@@ -2528,10 +2564,10 @@ mod tests {
         draw_at(&mut overlay, &mut ui, now, (0.0, 0.0));
         assert!(overlay.lines.len() > 2);
         for row in 0..3 {
-            draw_at(&mut overlay, &mut ui, now, (TEXT_LEFT + 1.0, row_y(row)));
+            draw_at(&mut overlay, &mut ui, now, (TEXT_ORIGIN + 1.0, row_y(row)));
             assert!(overlay.hover.is_some(), "row {row}");
         }
-        draw_at(&mut overlay, &mut ui, now, (TEXT_LEFT + 1.0, row_y(0)));
+        draw_at(&mut overlay, &mut ui, now, (TEXT_ORIGIN + 1.0, row_y(0)));
         assert!(overlay.hover.is_some());
     }
 
@@ -2549,7 +2585,7 @@ mod tests {
             &mut overlay,
             &mut ui,
             now,
-            (TEXT_LEFT + 1.0, 240.0 - BOTTOM_MARGIN - 4.0),
+            (TEXT_ORIGIN + 1.0, 240.0 - BOTTOM_MARGIN - 4.0),
         );
         assert!(overlay.hover.is_none());
         assert_eq!(overlay.press((3.0, 3.0)), ClickOutcome::default());
@@ -2566,9 +2602,9 @@ mod tests {
         );
         overlay.open("", now);
         let mut ui = Ui::new();
-        draw_at(&mut overlay, &mut ui, now, (TEXT_LEFT + 1.0, row_y(0)));
+        draw_at(&mut overlay, &mut ui, now, (TEXT_ORIGIN + 1.0, row_y(0)));
         assert_eq!(
-            overlay.press((TEXT_LEFT + 1.0, row_y(0))),
+            overlay.press((TEXT_ORIGIN + 1.0, row_y(0))),
             ClickOutcome::default()
         );
         let sent = overlay.key(KeyCode::Enter, None, false, false, false);
@@ -2581,7 +2617,7 @@ mod tests {
         overlay.system(&event_component("link", "open_url", "url", url), false, now);
         overlay.open("", now);
         let mut ui = Ui::new();
-        let at = (TEXT_LEFT + 1.0, row_y(0));
+        let at = (TEXT_ORIGIN + 1.0, row_y(0));
         draw_at(&mut overlay, &mut ui, now, at);
         overlay.press(at);
         draw_at(&mut overlay, &mut ui, now, (0.0, 0.0));
@@ -2639,7 +2675,7 @@ mod tests {
         );
         overlay.open("", now);
         let mut ui = Ui::new();
-        let at = (TEXT_LEFT + 1.0, row_y(0));
+        let at = (TEXT_ORIGIN + 1.0, row_y(0));
         draw_at(&mut overlay, &mut ui, now, at);
         assert_eq!(overlay.press(at), ClickOutcome::default());
         assert!(overlay.prompt.is_none());
@@ -2662,7 +2698,7 @@ mod tests {
         overlay.system(&message, false, now);
         overlay.open("", now);
         let mut ui = Ui::new();
-        let at = (TEXT_LEFT + 1.0, row_y(0));
+        let at = (TEXT_ORIGIN + 1.0, row_y(0));
         draw_at(&mut overlay, &mut ui, now, (0.0, 0.0));
         let quiet = ui.vertex_count();
         draw_at(&mut overlay, &mut ui, now, at);

@@ -238,9 +238,13 @@ pub enum Sprite {
     TabBottomSelected5,
     TabBottomSelected6,
     TabBottomSelected7,
+    WidgetSlider,
+    WidgetSliderHighlighted,
+    WidgetSliderHandle,
+    WidgetSliderHandleHighlighted,
 }
 
-const SPRITES: [(&str, u32, u32); 105] = [
+const SPRITES: [(&str, u32, u32); 109] = [
     ("container/furnace/lit_progress", 14, 14),
     ("container/furnace/burn_progress", 24, 16),
     ("container/blast_furnace/lit_progress", 14, 14),
@@ -382,6 +386,10 @@ const SPRITES: [(&str, u32, u32); 105] = [
     ("container/creative_inventory/tab_bottom_selected_5", 26, 32),
     ("container/creative_inventory/tab_bottom_selected_6", 26, 32),
     ("container/creative_inventory/tab_bottom_selected_7", 26, 32),
+    ("widget/slider", 200, 20),
+    ("widget/slider_highlighted", 200, 20),
+    ("widget/slider_handle", 8, 20),
+    ("widget/slider_handle_highlighted", 8, 20),
 ];
 
 const GUI_TEXTURES: &str = "assets/minecraft/textures/gui/";

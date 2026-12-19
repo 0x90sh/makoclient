@@ -1070,7 +1070,7 @@ impl Shots {
             return;
         };
         self.mount_id = Some(id);
-        if saddled && let Some(saddle) = Self::item_slot(items, "minecraft:saddle", 1) {
+        if saddled && let Some(saddle) = Self::item_slot(items.0, "minecraft:saddle", 1) {
             out.push(PlayEvent::SetEquipment(slot_cb::SetEquipment {
                 entity_id: id,
                 slots: vec![(EQUIPMENT_SADDLE, saddle)],

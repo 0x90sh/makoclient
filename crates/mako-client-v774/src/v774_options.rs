@@ -1601,10 +1601,16 @@ impl OptionsScreen {
                     match opt.slider(options) {
                         Some(t) => {
                             let active = hover || self.dragging == Some(opt);
-                            draw_frame(ui, rect, false, true);
-                            let knob =
-                                Rect::new(rect.x + t * (rect.w - KNOB_W), rect.y, KNOB_W, rect.h);
-                            draw_frame(ui, knob, active, true);
+                            if !draw_slider_widget(ui, rect, t, active) {
+                                draw_frame(ui, rect, false, true);
+                                let knob = Rect::new(
+                                    rect.x + t * (rect.w - KNOB_W),
+                                    rect.y,
+                                    KNOB_W,
+                                    rect.h,
+                                );
+                                draw_frame(ui, knob, active, true);
+                            }
                             draw_label(ui, rect, label, active, true, TEXT);
                         }
                         None => draw_button(ui, rect, label, true, hover, TEXT),
@@ -1730,7 +1736,69 @@ fn centred(ui: &mut Ui, width: f32, y: f32, text: &str, color: u32) {
     );
 }
 
+thread_local! {
+    /// Where the jar's `widget/button`, `widget/button_highlighted` and `widget/button_disabled`
+    /// sprites sit in the GUI atlas, set by the game every frame; without them buttons are flat.
+    static BUTTON_SPRITES: std::cell::Cell<Option<ButtonSprites>> = const { std::cell::Cell::new(None) };
+}
+
+/// Atlas places of the widget sprites of the jar.
+#[derive(Debug, Clone, Copy)]
+pub struct ButtonSprites {
+    /// `widget/button`, `button_highlighted`, `button_disabled`.
+    pub button: [[f32; 4]; 3],
+    /// `widget/slider`, `slider_highlighted`.
+    pub slider: [[f32; 4]; 2],
+    /// `widget/slider_handle`, `slider_handle_highlighted`.
+    pub handle: [[f32; 4]; 2],
+}
+
+/// Tells the menu drawing where the real widget sprites are.
+pub fn set_button_sprites(sprites: Option<ButtonSprites>) {
+    BUTTON_SPRITES.with(|cell| cell.set(sprites));
+}
+
+fn sprites_for(rect: Rect) -> Option<ButtonSprites> {
+    BUTTON_SPRITES
+        .with(std::cell::Cell::get)
+        .filter(|_| (rect.h - BUTTON_H).abs() < 0.5)
+}
+
+fn button_sprites(rect: Rect) -> Option<[[f32; 4]; 3]> {
+    sprites_for(rect).map(|sprites| sprites.button)
+}
+
+/// A slider of the real client: the dark track and the 8 wide handle at `t` (0 to 1).
+fn draw_slider_widget(ui: &mut Ui, rect: Rect, t: f32, active: bool) -> bool {
+    let Some(sprites) = sprites_for(rect) else {
+        return false;
+    };
+    let which = usize::from(active);
+    crate::v774_containers::draw_button(ui, sprites.slider[which], rect.x, rect.y, rect.w);
+    let [u, v, _, _] = sprites.handle[which];
+    ui.sprite(
+        rect.x + (t * (rect.w - KNOB_W)).floor(),
+        rect.y,
+        KNOB_W,
+        BUTTON_H,
+        [u, v, KNOB_W, BUTTON_H],
+        rgb(WHITE),
+    );
+    true
+}
+
 pub fn draw_frame(ui: &mut Ui, rect: Rect, hover: bool, enabled: bool) {
+    if let Some(sprites) = button_sprites(rect) {
+        let src = sprites[if !enabled {
+            2
+        } else if hover {
+            1
+        } else {
+            0
+        }];
+        crate::v774_containers::draw_button(ui, src, rect.x, rect.y, rect.w);
+        return;
+    }
     ui.stroke(
         rect.x - 1.0,
         rect.y - 1.0,
@@ -1752,6 +1820,18 @@ pub fn draw_label(ui: &mut Ui, rect: Rect, label: &str, hover: bool, enabled: bo
     let width = ui.text_width(label, TEXT_SIZE, Weight::Regular);
     let x = rect.x + ((rect.w - width) / 2.0).floor();
     let y = rect.y + ((rect.h - ui.line_height(TEXT_SIZE)) / 2.0).floor();
+    if button_sprites(rect).is_some() {
+        // Real buttons: white text with a shadow, grey when disabled; hover changes the sprite.
+        let color = match (enabled, color) {
+            (false, _) => DISABLED,
+            (true, TEXT) => WHITE,
+            (true, other) => other,
+        };
+        let shadow = (color & 0xfcfcfc) >> 2;
+        ui.text(x + 1.0, y + 1.0, label, TEXT_SIZE, Weight::Regular, rgb(shadow));
+        ui.text(x, y, label, TEXT_SIZE, Weight::Regular, rgb(color));
+        return;
+    }
     let color = match (enabled, hover) {
         (false, _) => DISABLED,
         (true, true) if color == TEXT => HOVER,
