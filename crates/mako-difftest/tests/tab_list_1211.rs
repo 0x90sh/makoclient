@@ -206,3 +206,37 @@ fn player_list_matches_the_real_client() -> Result {
     );
     Ok(())
 }
+
+/// Which default skin the real client gives each id: the id's Java hash modulo 18, slim skins
+/// first, then wide, in the order of the nine names.
+#[test]
+fn default_skins_follow_the_uuid_the_way_the_real_client_picks() -> Result {
+    use mako_client_v774::v774_game::{default_skin_index, default_skin_path};
+    let trace = read("default_skins.json")?;
+    let mut seen: HashMap<String, String> = HashMap::new();
+    for tick in trace["ticks"].as_array().ok_or("ticks")? {
+        for entry in tick["tab_state"]["all"].as_array().into_iter().flatten() {
+            if let (Some(uuid), Some(skin)) = (entry["uuid"].as_str(), entry["skin"].as_str()) {
+                seen.insert(uuid.to_string(), skin.to_string());
+            }
+        }
+    }
+    assert!(seen.len() > 50, "only {} players recorded", seen.len());
+    let mut picked = HashSet::new();
+    for (uuid, skin) in &seen {
+        let id = u128::from_str_radix(&uuid.replace('-', ""), 16)?;
+        let index = default_skin_index(id);
+        picked.insert(index);
+        let path = default_skin_path(index);
+        let wanted = path
+            .strip_prefix("assets/minecraft/textures/")
+            .and_then(|p| p.strip_suffix(".png"))
+            .ok_or("path")?;
+        assert!(
+            skin.contains(&format!("id=minecraft:{wanted},")),
+            "{uuid}: ours {wanted}, real {skin}"
+        );
+    }
+    assert!(picked.len() >= 16, "only {} skins covered", picked.len());
+    Ok(())
+}

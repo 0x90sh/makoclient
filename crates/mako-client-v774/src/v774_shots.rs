@@ -248,6 +248,17 @@ pub struct Shots {
     biome_cells: HashMap<(i32, i32), Vec<[i32; BIOME_CELLS]>>,
 }
 
+/// The yellow system line a vanilla server broadcasts when a player joins or leaves.
+fn presence_line(name: &str, joined: bool) -> PlayEvent {
+    let text = format!("{name} {} the game", if joined { "joined" } else { "left" });
+    let json = serde_json::json!({"text": text, "color": "yellow"});
+    PlayEvent::Chat {
+        text,
+        content: component(&json),
+        action_bar: false,
+    }
+}
+
 /// A second player on the oracle's server: what the real client gets from `server_fake_player`.
 struct Fake {
     name: String,
@@ -2366,6 +2377,9 @@ impl Shots {
                 .transpose()
         };
         if flag("all") == Some(true) {
+            for fake in &self.fakes {
+                out.push(presence_line(&fake.name, false));
+            }
             let players: Vec<u128> = self.fakes.iter().map(|f| f.uuid).collect();
             let entities: Vec<i32> = self.fakes.iter().filter_map(|f| f.entity).collect();
             self.fakes.clear();
@@ -2380,6 +2394,7 @@ impl Shots {
         } else if flag("remove") == Some(true) {
             if let Some(at) = self.fakes.iter().position(|f| f.name == name) {
                 let fake = self.fakes.remove(at);
+                out.push(presence_line(&fake.name, false));
                 out.push(PlayEvent::PlayerInfoRemove(entity_cb::PlayerInfoRemove {
                     players: vec![fake.uuid],
                 }));
@@ -2508,6 +2523,7 @@ impl Shots {
                         ..Default::default()
                     }],
                 }));
+                out.push(presence_line(&fake.name, true));
                 self.fakes.push(fake);
             }
         }
