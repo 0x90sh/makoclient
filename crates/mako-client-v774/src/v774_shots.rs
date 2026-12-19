@@ -387,6 +387,9 @@ pub struct Shots {
     /// `harness_furnace_book_open`: the furnace book starts open, as the oracle's saved world
     /// keeps it after an earlier scenario opened it.
     furnace_book_open: bool,
+    /// The furnace recipes of the harness's fake server, to answer a place click with the real
+    /// server's ghost.
+    furnace_displays: Vec<(i32, mako_protocol::v774::recipe_book::RecipeDisplay)>,
     /// A container window was opened by the scenario; its clicks count from the window's corner.
     window_opened: bool,
     /// The jar's crafting recipes, read the first time `recipe give` runs.
@@ -570,6 +573,23 @@ fn number_format(kind: &str, line: &str, from: usize) -> Result<Option<NumberFor
 
 impl Shots {
     /// `MAKO_SHOT_SCENARIO` (a scenario file) and `MAKO_SHOT_DIR` (where the frames go) turn it on.
+    /// The ghost the real server answers a place click with: the recipe's display, in the
+    /// open window.
+    pub fn ghost_for(
+        &self,
+        display_id: i32,
+        container_id: i32,
+    ) -> Option<recipe_cb::PlaceGhostRecipe> {
+        let (_, display) = self
+            .furnace_displays
+            .iter()
+            .find(|(id, _)| *id == display_id)?;
+        Some(recipe_cb::PlaceGhostRecipe {
+            container_id,
+            display: display.clone(),
+        })
+    }
+
     pub fn from_env() -> Result<Option<Self>> {
         let Some(file) = std::env::var_os("MAKO_SHOT_SCENARIO") else {
             return Ok(None);
@@ -957,6 +977,7 @@ impl Shots {
             hardcore: json["harness_hardcore"].as_bool().unwrap_or(false),
             recipes: json["harness_recipes"].as_bool().unwrap_or(false),
             furnace_recipes: json["harness_furnace_recipes"].as_bool().unwrap_or(false),
+            furnace_displays: Vec::new(),
             furnace_book_open: json["harness_furnace_book_open"].as_bool().unwrap_or(false),
             window_opened: false,
             recipe_book: None,
@@ -2272,6 +2293,11 @@ impl Shots {
                     // book holds the real packet only.
                     Ok(mut add) => {
                         add.replace = true;
+                        self.furnace_displays = add
+                            .entries
+                            .iter()
+                            .map(|e| (e.display_id, e.display.clone()))
+                            .collect();
                         out.push(PlayEvent::RecipeBookAdd(Box::new(add)));
                     }
                     Err(error) => log::warn!("the furnace recipes do not decode: {error}"),
