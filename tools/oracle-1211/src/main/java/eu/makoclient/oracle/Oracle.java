@@ -1756,7 +1756,8 @@ public final class Oracle {
 
 	public void beforeMotion() {
 		Minecraft mc = Minecraft.getInstance();
-		if (capturing && mc.isSameThread() && mc.player != null) {
+		// Packets handled between two ticks count too: they show up in the next tick's entry.
+		if ((capturing || phase == Phase.RUN) && mc.isSameThread() && mc.player != null) {
 			motionBefore = mc.player.getDeltaMovement();
 		}
 	}

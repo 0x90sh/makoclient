@@ -54,6 +54,9 @@ const SETS: &[&str] = &[
     "1.21.11-trident",
     "1.21.11-explode",
     "1.21.11-blocks",
+    "1.21.11-crawl",
+    "1.21.11-scale",
+    "1.21.11-explode-after",
 ];
 
 /// Ticks a shield needs to be held before it blocks (`blocks_attacks` block delay 0.25 s).
@@ -1670,6 +1673,17 @@ fn replay(path: &Path, set: &str) -> Result<Vec<String>> {
             // the traces that record it carry the value the client had.
             if freezing && let Some(speed) = want.get("speed") {
                 player.attributes.movement_speed = f64::from_bits(hex64(speed)?);
+            }
+            // The physics attributes the client had this tick (recorded when the scenario sets
+            // "attrs"): what Update Attributes leaves in the attribute map.
+            if let Some(attrs) = want.get("attrs") {
+                let value = |key: &str| -> Result<f64> { Ok(f64::from_bits(hex64(&attrs[key])?)) };
+                player.attributes.gravity = value("gravity")?;
+                player.attributes.jump_strength = value("jump_strength")?;
+                player.attributes.step_height = value("step_height")?;
+                player.attributes.scale = value("scale")?;
+                player.attributes.safe_fall_distance = value("safe_fall_distance")?;
+                player.attributes.sneaking_speed = value("sneaking_speed")?;
             }
             // The server's glide and spin flags reach the client in entity data: the glide ends
             // when the server clears it, the spin pose follows the server's flag.
