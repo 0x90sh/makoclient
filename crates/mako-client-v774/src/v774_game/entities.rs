@@ -19,6 +19,7 @@ use mako_protocol::v774::entities::LpVec3;
 use mako_protocol::v774::entities::clientbound::SpawnEntity;
 use mako_protocol::v774::login::ProfileProperty;
 use mako_protocol::v774::metadata::EntityDataValue;
+use mako_protocol::v774::nbt::Nbt;
 use mako_protocol::v774::slot::ProfileKind;
 use mako_protocol::v774::slot::Slot;
 use mako_render::v774::{
@@ -174,12 +175,31 @@ pub fn villager_level_slot(profession: i32, level: i32) -> Option<u16> {
     Some(start + index as u16)
 }
 
-pub fn skin_ring_start() -> u16 {
+/// Texture cells of the sixteen default skins that have none of their own: the slim Alex and the
+/// wide Steve (indices 0 and 15) use the Alex and player cells, the rest follow the villager
+/// layers.
+pub const EXTRA_DEFAULT_SKINS: usize = 16;
+
+fn extra_default_start() -> u16 {
     alex_slot()
         + 1
         + VILLAGER_TYPES.len() as u16
         + VILLAGER_PROFESSIONS.len() as u16
         + VILLAGER_LEVELS.len() as u16
+}
+
+/// The body texture cell of default skin `index` (0 to 17, see [`default_skin_index`]).
+pub fn default_skin_slot(index: usize) -> u16 {
+    match index {
+        0 => alex_slot(),
+        15 => steve_slot(),
+        1..=14 => extra_default_start() + index as u16 - 1,
+        _ => extra_default_start() + index.min(17) as u16 - 2,
+    }
+}
+
+pub fn skin_ring_start() -> u16 {
+    extra_default_start() + EXTRA_DEFAULT_SKINS as u16
 }
 
 pub fn texture_plan() -> Vec<(u16, &'static str, [u32; 2])> {
@@ -201,6 +221,13 @@ pub fn texture_plan() -> Vec<(u16, &'static str, [u32; 2])> {
             .chain(VILLAGER_LEVELS.iter()),
     ) {
         plan.push((next, *path, VILLAGER_TEX_SIZE));
+    }
+    for index in (1..=14).chain(16..=17) {
+        plan.push((
+            default_skin_slot(index),
+            default_skin_path_static(index),
+            [64, 64],
+        ));
     }
     debug_assert!(usize::from(fire_slot(1)) < usize::from(SHEET_SLOTS));
     plan
@@ -362,11 +389,6 @@ pub fn steve_slot() -> u16 {
         .unwrap_or(0) as u16
 }
 
-/// The default skins of 1.21.11 by name, each in a slim and a wide version.
-pub const DEFAULT_SKIN_NAMES: [&str; 9] = [
-    "alex", "ari", "efe", "kai", "makena", "noor", "steve", "sunny", "zuri",
-];
-
 /// Which of the eighteen default skins a player without a downloaded one wears: the slim ones
 /// first, then the wide ones, both in the order of `DEFAULT_SKIN_NAMES`, picked by the UUID's
 /// Java hash modulo 18 (measured on the real 1.21.11 client, 67 ids).
@@ -378,19 +400,35 @@ pub fn default_skin_index(uuid: u128) -> usize {
 
 /// The jar path of default skin `index` (0 to 17).
 pub fn default_skin_path(index: usize) -> String {
-    let kind = if index < 9 { "slim" } else { "wide" };
-    format!(
-        "assets/minecraft/textures/entity/player/{kind}/{}.png",
-        DEFAULT_SKIN_NAMES[index % 9]
-    )
+    default_skin_path_static(index).to_string()
+}
+
+fn default_skin_path_static(index: usize) -> &'static str {
+    const PATHS: [&str; 18] = [
+        "assets/minecraft/textures/entity/player/slim/alex.png",
+        "assets/minecraft/textures/entity/player/slim/ari.png",
+        "assets/minecraft/textures/entity/player/slim/efe.png",
+        "assets/minecraft/textures/entity/player/slim/kai.png",
+        "assets/minecraft/textures/entity/player/slim/makena.png",
+        "assets/minecraft/textures/entity/player/slim/noor.png",
+        "assets/minecraft/textures/entity/player/slim/steve.png",
+        "assets/minecraft/textures/entity/player/slim/sunny.png",
+        "assets/minecraft/textures/entity/player/slim/zuri.png",
+        "assets/minecraft/textures/entity/player/wide/alex.png",
+        "assets/minecraft/textures/entity/player/wide/ari.png",
+        "assets/minecraft/textures/entity/player/wide/efe.png",
+        "assets/minecraft/textures/entity/player/wide/kai.png",
+        "assets/minecraft/textures/entity/player/wide/makena.png",
+        "assets/minecraft/textures/entity/player/wide/noor.png",
+        "assets/minecraft/textures/entity/player/wide/steve.png",
+        "assets/minecraft/textures/entity/player/wide/sunny.png",
+        "assets/minecraft/textures/entity/player/wide/zuri.png",
+    ];
+    PATHS[index.min(17)]
 }
 
 fn default_slot(uuid: u128) -> u16 {
-    if default_skin_index(uuid) < 9 {
-        alex_slot()
-    } else {
-        steve_slot()
-    }
+    default_skin_slot(default_skin_index(uuid))
 }
 
 /// The default skin a player without a downloaded one wears, the way the
@@ -402,6 +440,45 @@ pub fn default_skin_model(uuid: u128) -> SkinModel {
         SkinModel::Classic
     }
 }
+
+/// Entities named Dinnerbone or Grumm are drawn upside down (Minecraft Wiki, "Easter eggs").
+fn is_upside_down_name(name: &str) -> bool {
+    matches!(name, "Dinnerbone" | "Grumm")
+}
+
+/// Whether the real client turns `entity` upside down: a player named Dinnerbone or Grumm whose
+/// skin shows the cape layer (measured: oracle run of `1.21.11-shots-players` 21 and 25), or a
+/// living entity whose custom name is plain text of one of the two names.
+pub fn upside_down(world: &World, entity: &mako_world_v774::Entity, kind: &str) -> bool {
+    if kind == "minecraft:player" {
+        return world
+            .players
+            .get(entity.uuid)
+            .is_some_and(|info| is_upside_down_name(&info.name))
+            && matches!(
+                entity.metadata.get(&META_PLAYER_SKIN_PARTS),
+                Some(EntityDataValue::Byte(parts)) if parts & SKIN_PART_CAPE != 0
+            );
+    }
+    let Some(EntityDataValue::OptionalComponent(Some(name))) =
+        entity.metadata.get(&META_CUSTOM_NAME)
+    else {
+        return false;
+    };
+    match name.as_ref() {
+        Nbt::String(text) => is_upside_down_name(text),
+        Nbt::Compound(_) => {
+            matches!(name.get("text"), Some(Nbt::String(text)) if is_upside_down_name(text))
+                && name.get("extra").is_none()
+        }
+        _ => false,
+    }
+}
+
+/// The player's displayed skin parts (entity data index 17) and the cape bit.
+const META_PLAYER_SKIN_PARTS: u8 = 16;
+const SKIN_PART_CAPE: i8 = 0x01;
+const META_CUSTOM_NAME: u8 = 2;
 
 enum SkinState {
     Loading,
@@ -884,8 +961,7 @@ impl EntitiesV774Client {
         let url = parsed.and_then(|p| p.url.as_deref());
         match url.and_then(|url| self.textures.skin_slot(url)) {
             Some(slot) => (slot, model),
-            None if default_slot(uuid) == alex_slot() => (alex_slot(), SkinModel::Slim),
-            None => (steve_slot(), SkinModel::Classic),
+            None => (default_slot(uuid), default_skin_model(uuid)),
         }
     }
 
@@ -1286,6 +1362,12 @@ impl EntitiesV774Client {
         } else {
             stand_scale
         };
+        let upside_down = upside_down(world, entity, name);
+        let flip = if upside_down {
+            crate::v774_server_hud::entity_height(name, entity) as f32 + 0.1
+        } else {
+            0.0
+        };
         let mob_pose = MobPose {
             holding: hands.map(|item| item.is_some()),
             // A crouching player is drawn an eighth of a block lower.
@@ -1295,8 +1377,13 @@ impl EntitiesV774Client {
                 position
             },
             body_yaw: pose.body_yaw,
-            head_yaw: pose.head_yaw,
-            head_pitch: pose.pitch,
+            // The head turns the other way on an upside-down body.
+            head_yaw: if upside_down {
+                -pose.head_yaw
+            } else {
+                pose.head_yaw
+            },
+            head_pitch: if upside_down { -pose.pitch } else { pose.pitch },
             limb_swing: pose.limb_swing,
             limb_amount: pose.limb_amount,
             age: pose.age,
@@ -1312,6 +1399,7 @@ impl EntitiesV774Client {
             show_arms,
             show_base_plate,
             stand_poses,
+            upside_down: flip,
         };
         model.quads_and_parts(&mob_pose, &mut self.quads, &mut self.part_mats.0);
         mesh.push(&self.quads, false, slot, tex_size, brightness, pose.hurt);
@@ -1479,7 +1567,8 @@ mod tests {
             + 1
             + VILLAGER_TYPES.len() as u16
             + VILLAGER_PROFESSIONS.len() as u16
-            + VILLAGER_LEVELS.len() as u16;
+            + VILLAGER_LEVELS.len() as u16
+            + EXTRA_DEFAULT_SKINS as u16;
         assert_eq!(slots.len(), usize::from(count));
         assert!(skin_ring_start() as usize + SKIN_RING_SLOTS <= usize::from(SHEET_SLOTS));
         assert!(skin_ring_start() > alex_slot());
@@ -1504,8 +1593,11 @@ mod tests {
             assert!(path.ends_with(&format!("{skin}.png")), "{id}: {path}");
             let slim = skin.starts_with("slim");
             assert_eq!(default_skin_model(uuid) == SkinModel::Slim, slim, "{id}");
-            let body = if slim { alex_slot() } else { steve_slot() };
-            assert_eq!(default_slot(uuid), body, "{id}");
+            assert_eq!(
+                default_slot(uuid),
+                default_skin_slot(default_skin_index(uuid)),
+                "{id}"
+            );
         }
     }
 
@@ -1598,6 +1690,57 @@ mod tests {
             &mut mesh,
         );
         assert!(mesh.is_empty());
+    }
+
+    #[test]
+    fn the_eighteen_default_skins_have_cells_of_their_own() {
+        assert_eq!(default_skin_slot(0), alex_slot());
+        assert_eq!(default_skin_slot(15), steve_slot());
+        let mut slots: Vec<u16> = (0..18).map(default_skin_slot).collect();
+        slots.sort_unstable();
+        slots.dedup();
+        assert_eq!(slots.len(), 18);
+        let planned: Vec<u16> = texture_plan().iter().map(|(slot, _, _)| *slot).collect();
+        for index in 0..18 {
+            let slot = default_skin_slot(index);
+            if index != 15 {
+                // Steve's cell is the player model's own texture, planned with the models.
+                assert!(planned.contains(&slot), "default skin {index}");
+            }
+            assert!(slot < skin_ring_start());
+        }
+    }
+
+    #[test]
+    fn dinnerbone_and_grumm_mobs_turn_upside_down_by_their_plain_name() {
+        use mako_protocol::v774::metadata::EntityDataEntry;
+        use mako_protocol::v774::metadata::clientbound::SetEntityData;
+        let mut world = world_with_entities();
+        let named = |world: &mut World, name: Nbt| {
+            world.entities.apply_metadata(&SetEntityData {
+                entity_id: 1,
+                entries: vec![EntityDataEntry {
+                    index: META_CUSTOM_NAME,
+                    value: EntityDataValue::OptionalComponent(Some(Box::new(name))),
+                }],
+            });
+        };
+        let zombie = |world: &World| {
+            let entity = world.entities.iter().find(|e| e.id == 1).unwrap();
+            upside_down(world, entity, "minecraft:zombie")
+        };
+        assert!(!zombie(&world));
+        named(&mut world, Nbt::String("Dinnerbone".into()));
+        assert!(zombie(&world));
+        named(&mut world, Nbt::String("Grumm".into()));
+        assert!(zombie(&world));
+        named(
+            &mut world,
+            Nbt::Compound(vec![("text".into(), Nbt::String("Grumm".into()))]),
+        );
+        assert!(zombie(&world));
+        named(&mut world, Nbt::String("dinnerbone".into()));
+        assert!(!zombie(&world));
     }
 
     #[test]
