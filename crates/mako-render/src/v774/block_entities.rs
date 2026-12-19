@@ -711,12 +711,54 @@ pub fn skull_of(short_name: &str) -> Option<Skull> {
 }
 
 fn skull_shape(skull: Skull, properties: &[(Box<str>, Box<str>)]) -> Shape {
+    let (mut quads, boxes) = skull_quads(skull, properties, false);
+    if skull.tile == PLAYER_TILE {
+        // A player head's skin comes with the block entity, so the entity pass draws it
+        // (`player_head_quads`); only its outline stays here.
+        quads.clear();
+    }
+    Shape {
+        texture: skull.tile.to_string(),
+        size: [TEXTURE_SIZE; 2],
+        quads,
+        boxes,
+    }
+}
+
+/// The tile of the default player head, Steve.
+pub const PLAYER_TILE: &str = "entity/player/wide/steve";
+
+/// The faces of a player head block with the skin's hat layer (the head box grown by a quarter
+/// pixel on every side, texture 32, 0) in block pixels with texture coordinates in pixels of the
+/// 64 by 64 skin.
+pub fn player_head_quads(skull: Skull, properties: &[(Box<str>, Box<str>)]) -> Vec<ShapeQuad> {
+    skull_quads(skull, properties, true).0
+}
+
+fn skull_quads(
+    skull: Skull,
+    properties: &[(Box<str>, Box<str>)],
+    hat: bool,
+) -> (Vec<ShapeQuad>, Vec<[[f32; 3]; 2]>) {
     let (width, x) = if skull.wide { (10.0, 3.0) } else { (8.0, 4.0) };
     let mut quads = entity_box([x, 0.0, 4.0], 0.0, 0.0, width, 8.0, 8.0);
     if skull.wide {
         quads.extend(piglin_parts());
     }
-    let (quads, boxes) = if skull.wall {
+    if hat {
+        let mut layer = entity_box([4.0, 0.0, 4.0], 32.0, 0.0, 8.0, 8.0, 8.0);
+        for quad in &mut layer {
+            quad.corners = quad.corners.map(|c| {
+                [
+                    8.0 + (c[0] - 8.0) * HAT_GROW,
+                    4.0 + (c[1] - 4.0) * HAT_GROW,
+                    8.0 + (c[2] - 8.0) * HAT_GROW,
+                ]
+            });
+        }
+        quads.extend(layer);
+    }
+    if skull.wall {
         let facing = properties
             .iter()
             .find(|(name, _)| name.as_ref() == "facing")
@@ -734,14 +776,11 @@ fn skull_shape(skull: Skull, properties: &[(Box<str>, Box<str>)]) -> Shape {
         let angle = rotation_degrees(properties) + 180.0;
         let quads = quads.into_iter().map(|q| rotate(q, angle)).collect();
         (quads, vec![[[4.0, 0.0, 4.0], [12.0, 8.0, 12.0]]])
-    };
-    Shape {
-        texture: skull.tile.to_string(),
-        size: [TEXTURE_SIZE; 2],
-        quads,
-        boxes,
     }
 }
+
+/// The hat layer is the head box with a quarter pixel added on each side of a half-size of 4.
+const HAT_GROW: f32 = 4.25 / 4.0;
 
 /// The piglin head's snout (a 4 by 4 by 1 box on the lower half of the face, texture 31, 1), its
 /// two tusks and its two ears (1 by 5 by 4 boxes at texture 39, 6 and 51, 6, hanging from the
@@ -1354,5 +1393,23 @@ mod tests {
                 assert!((0.0..=64.0).contains(&uv[0]) && (0.0..=64.0).contains(&uv[1]));
             }
         }
+    }
+
+    #[test]
+    fn a_player_head_is_drawn_by_the_entity_pass_with_a_hat_layer() {
+        let shape = shape_of("player_head", &props(&[("rotation", "0")])).unwrap();
+        assert!(shape.quads.is_empty());
+        assert_eq!(shape.boxes.len(), 1);
+        let skull = skull_of("player_head").unwrap();
+        let quads = player_head_quads(skull, &props(&[("rotation", "0")]));
+        assert_eq!(quads.len(), 12);
+        // The hat layer is a hair wider than the head and uses the second texture box.
+        let (head, hat) = quads.split_at(6);
+        let width = |q: &[ShapeQuad]| {
+            let xs = q.iter().flat_map(|q| q.corners.map(|c| c[0]));
+            xs.clone().fold(f32::MIN, f32::max) - xs.fold(f32::MAX, f32::min)
+        };
+        assert!(width(hat) > width(head) && width(hat) < width(head) + 1.0);
+        assert!(hat.iter().all(|q| q.uvs.iter().all(|uv| uv[0] >= 32.0)));
     }
 }

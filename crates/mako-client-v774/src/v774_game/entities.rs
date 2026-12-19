@@ -665,6 +665,12 @@ impl EntitiesV774Client {
         self.textures.faces.drain(..)
     }
 
+    /// The texture cell of a skin that a player head block wears, once it has loaded; it is
+    /// requested the first time. `url` must be a `textures.minecraft.net` skin URL.
+    pub fn head_skin_slot(&mut self, url: &str) -> Option<u16> {
+        self.textures.skin_slot(url)
+    }
+
     /// Starts loading a skin that is only shown as a face (the tab list).
     pub fn request_skin(&mut self, uuid: u128, properties: &[ProfileProperty]) {
         if let Some(url) = self
