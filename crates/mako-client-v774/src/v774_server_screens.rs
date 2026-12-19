@@ -210,6 +210,10 @@ struct DialogScreen {
     dragging: Option<usize>,
     waiting: bool,
     opened: Instant,
+    /// Server Links list: pixels scrolled, the warning button beside the title and the title's x.
+    scroll: f32,
+    icon: Rect,
+    title_x: f32,
 }
 
 struct UrlPrompt {
@@ -279,7 +283,7 @@ pub fn known_link_key(id: i32) -> Option<&'static str> {
 
 fn known_link_fallback(id: i32) -> &'static str {
     match id {
-        0 => "Report Bug",
+        0 => "Report Server Bug",
         1 => "Community Guidelines",
         2 => "Support",
         3 => "Status",
@@ -392,6 +396,9 @@ impl DialogScreen {
             dragging: None,
             waiting: false,
             opened: now,
+            scroll: 0.0,
+            icon: Rect::new(0.0, 0.0, 0.0, 0.0),
+            title_x: 0.0,
         }
     }
 }
@@ -494,6 +501,28 @@ impl ServerScreens {
 
     pub fn has_links(&self) -> bool {
         !self.links.is_empty()
+    }
+
+    /// The labels of the links, as the pause menu's Server Links screen shows them.
+    pub fn link_labels(&self) -> Vec<&str> {
+        self.links.iter().map(|l| l.label.as_str()).collect()
+    }
+
+    /// The Server Links screen is open: the world behind it is blurred like behind the pause menu.
+    pub fn wants_blur(&self) -> bool {
+        matches!(&self.screen, Some(Screen::Dialog(stack))
+            if stack.last().is_some_and(|d| matches!(d.dialog.kind, Kind::ServerLinks { .. })))
+    }
+
+    /// Mouse wheel over the Server Links list (a notch is half a row).
+    pub fn scroll(&mut self, notches: i32, size: (f32, f32)) {
+        if let Some(Screen::Dialog(stack)) = &mut self.screen
+            && let Some(top) = stack.last_mut()
+            && matches!(top.dialog.kind, Kind::ServerLinks { .. })
+        {
+            top.scroll -= notches as f32 * LINKS_ROW / 2.0;
+            place_links(top, size);
+        }
     }
 
     /// Server Links: the known label ids and custom labels, translated once.
@@ -847,11 +876,13 @@ impl ServerScreens {
         if let Some(index) = top.dragging {
             set_range(top, index, cursor.0);
         }
+        let in_list = !matches!(top.dialog.kind, Kind::ServerLinks { .. })
+            || links_area(size).contains(cursor);
         if button == MouseButton::Left {
             let hit = top
                 .buttons
                 .iter()
-                .position(|b| b.rect.contains(cursor))
+                .position(|b| in_list && b.rect.contains(cursor))
                 .map(|i| top.buttons[i].action.clone())
                 .or_else(|| {
                     top.exit
@@ -1172,6 +1203,10 @@ pub fn sign_done_button((w, h): (f32, f32)) -> Rect {
 
 /// Lays the dialog out for a window: wraps the text, places every widget in one centred column.
 fn layout(ui: &mut Ui, d: &mut DialogScreen, (w, h): (f32, f32)) {
+    if matches!(d.dialog.kind, Kind::ServerLinks { .. }) {
+        layout_links(ui, d, (w, h));
+        return;
+    }
     let cx = (w / 2.0).floor();
     let mut y = 0.0f32;
     let wrap = |ui: &mut Ui, lines: &[Vec<FlatSpan>], width: f32| -> Vec<Vec<FlatSpan>> {
@@ -1262,6 +1297,133 @@ fn layout(ui: &mut Ui, d: &mut DialogScreen, (w, h): (f32, f32)) {
     d.laid_out = Some((w, h));
 }
 
+/// The Server Links screen as the real 1.21.11 client lays it out (oracle pack server mode,
+/// scenario `links_play`, 427 x 240 GUI): header and footer 33 high, the title and a 20 square
+/// warning button centred as one row at y 13 and 7, one column of 310 wide buttons 22 apart
+/// from y 33 in a 330 wide scroll area with a 6 wide scroll bar at its right edge, and a 200
+/// wide Back button at y 214.
+const LINKS_HEADER: f32 = 33.0;
+const LINKS_ROW: f32 = 22.0;
+const LINKS_BUTTON_W: f32 = 310.0;
+const LINKS_AREA_W: f32 = 330.0;
+const LINKS_BAR_W: f32 = 6.0;
+
+fn links_area(size: (f32, f32)) -> Rect {
+    let cx = (size.0 / 2.0).floor();
+    Rect::new(
+        cx - LINKS_AREA_W / 2.0,
+        LINKS_HEADER,
+        LINKS_AREA_W,
+        size.1 - 2.0 * LINKS_HEADER,
+    )
+}
+
+fn links_content(d: &DialogScreen) -> f32 {
+    (d.buttons.len() as f32 * LINKS_ROW - (LINKS_ROW - BUTTON_H)).max(0.0)
+}
+
+fn links_max_scroll(d: &DialogScreen, size: (f32, f32)) -> f32 {
+    (links_content(d) - links_area(size).h).max(0.0)
+}
+
+/// Puts the buttons where the current scroll leaves them.
+fn place_links(d: &mut DialogScreen, size: (f32, f32)) {
+    let area = links_area(size);
+    d.scroll = d.scroll.clamp(0.0, links_max_scroll(d, size));
+    for (i, b) in d.buttons.iter_mut().enumerate() {
+        b.rect = Rect::new(
+            area.x + 10.0,
+            area.y + i as f32 * LINKS_ROW - d.scroll,
+            LINKS_BUTTON_W,
+            BUTTON_H,
+        );
+    }
+}
+
+fn layout_links(ui: &mut Ui, d: &mut DialogScreen, size: (f32, f32)) {
+    let (w, h) = size;
+    let title: String = d.title.iter().flatten().map(|s| s.text.as_str()).collect();
+    let tw = ui.text_width(&title, TEXT_SIZE, Weight::Regular);
+    let row = tw + 10.0 + BUTTON_H;
+    d.title_x = ((w - row) / 2.0).floor();
+    d.title_y = 13.0;
+    d.icon = Rect::new(d.title_x + tw + 10.0, 7.0, BUTTON_H, BUTTON_H);
+    place_links(d, size);
+    if let Some(exit) = &mut d.exit {
+        exit.rect = Rect::new(
+            (w / 2.0).floor() - exit.width / 2.0,
+            h - 26.0,
+            exit.width,
+            BUTTON_H,
+        );
+    }
+    d.laid_out = Some(size);
+}
+
+fn draw_links(ui: &mut Ui, d: &mut DialogScreen, size: (f32, f32), cursor: (f32, f32)) {
+    crate::v774_pause::Pause::draw_shade(ui);
+    let title: String = d.title.iter().flatten().map(|s| s.text.as_str()).collect();
+    ui.text(
+        d.title_x,
+        d.title_y,
+        &title,
+        TEXT_SIZE,
+        Weight::Regular,
+        rgb(WHITE),
+    );
+    // The warning button: the real one carries a yellow triangle sprite, drawn here as stacked bars.
+    draw_button(ui, d.icon, "", true, d.icon.contains(cursor), WHITE);
+    let (ix, iy) = (d.icon.x + 3.0, d.icon.y + 3.0);
+    for row in 0..14 {
+        let half = 1.0 + row as f32 * 0.45;
+        ui.rect(
+            ix + 7.0 - half,
+            iy + row as f32,
+            half * 2.0,
+            1.0,
+            rgb(0xf5c60a),
+            0.0,
+        );
+    }
+    ui.rect(ix + 6.5, iy + 5.0, 1.0, 5.0, rgb(0x3a2a00), 0.0);
+    ui.rect(ix + 6.5, iy + 11.0, 1.0, 1.0, rgb(0x3a2a00), 0.0);
+    let area = links_area(size);
+    ui.set_clip(Some((area.x, area.y, area.w, area.h)));
+    for b in &d.buttons {
+        if b.rect.y + b.rect.h > area.y && b.rect.y < area.y + area.h {
+            let hover = b.rect.contains(cursor) && area.contains(cursor);
+            draw_button(ui, b.rect, &b.label, !d.waiting, hover, WHITE);
+        }
+    }
+    ui.set_clip(None);
+    let max = links_max_scroll(d, size);
+    if max > 0.0 {
+        let bar_x = area.x + area.w - LINKS_BAR_W;
+        ui.rect(bar_x, area.y, LINKS_BAR_W, area.h, rgb(0x000000), 0.0);
+        let handle = (area.h * area.h / links_content(d)).clamp(32.0, area.h);
+        let y = area.y + (area.h - handle) * d.scroll / max;
+        ui.rect(bar_x, y, LINKS_BAR_W, handle, rgb(0x808080), 0.0);
+        ui.rect(
+            bar_x,
+            y,
+            LINKS_BAR_W - 1.0,
+            handle - 1.0,
+            rgb(0xc0c0c0),
+            0.0,
+        );
+    }
+    if let Some(exit) = &d.exit {
+        draw_button(
+            ui,
+            exit.rect,
+            &exit.label,
+            !d.waiting,
+            exit.rect.contains(cursor),
+            WHITE,
+        );
+    }
+}
+
 fn draw_dialog(
     ui: &mut Ui,
     d: &mut DialogScreen,
@@ -1271,6 +1433,10 @@ fn draw_dialog(
 ) {
     if d.laid_out != Some(size) {
         layout(ui, d, size);
+    }
+    if matches!(d.dialog.kind, Kind::ServerLinks { .. }) {
+        draw_links(ui, d, size, cursor);
+        return;
     }
     let (w, h) = size;
     ui.rect(0.0, 0.0, w, h, rgba(0x101010, 0.7), 0.0);
@@ -1657,6 +1823,44 @@ mod tests {
         let out = screens.key(KeyCode::Escape, None, false, false, &lang(), now());
         assert!(out.send.is_empty() && !out.closed);
         assert!(screens.is_open());
+    }
+
+    /// The real 1.21.11 Server Links screen, 427 x 240 GUI (oracle pack server mode, scenario
+    /// `links_play`: eleven links, the first at (58, 33) 310 x 20, 22 apart, Back at (113, 214)).
+    #[test]
+    fn server_links_list_sits_where_the_real_one_does() {
+        use mako_protocol::v774::screens::clientbound::ServerLink;
+        let links = (0..11)
+            .map(|i| ServerLink {
+                label: ServerLinkLabel::Known((i % 10) as i32),
+                url: format!("https://example.com/{i}"),
+            })
+            .collect();
+        let mut screens = ServerScreens::new();
+        screens.set_links(&ServerLinks { links }, &Lang::new());
+        assert_eq!(screens.link_labels()[0], "Report Server Bug");
+        screens.open_links(&Lang::new(), Instant::now());
+        let Some(Screen::Dialog(stack)) = &mut screens.screen else {
+            panic!("no dialog");
+        };
+        let top = stack.last_mut().unwrap();
+        let size = (427.0, 240.0);
+        place_links(top, size);
+        let rects: Vec<_> = top.buttons.iter().map(|b| b.rect).collect();
+        assert_eq!(
+            (rects[0].x, rects[0].y, rects[0].w, rects[0].h),
+            (58.0, 33.0, 310.0, 20.0)
+        );
+        assert_eq!(rects[1].y, 55.0);
+        assert_eq!(rects[7].y, 187.0);
+        let area = links_area(size);
+        assert_eq!((area.x, area.y, area.w, area.h), (48.0, 33.0, 330.0, 174.0));
+        // 11 rows of 22 less the gap after the last one, in a 174 high area.
+        assert_eq!(links_max_scroll(top, size), 66.0);
+        top.scroll = 1000.0;
+        place_links(top, size);
+        assert_eq!(top.scroll, 66.0);
+        assert_eq!(top.buttons[10].rect.y, 33.0 + 220.0 - 66.0);
     }
 
     #[test]

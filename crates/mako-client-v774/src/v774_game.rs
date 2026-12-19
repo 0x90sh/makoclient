@@ -2796,7 +2796,8 @@ impl Game {
             if self.screenshot_pending {
                 gfx.renderer.request_screenshot();
             }
-            gfx.renderer.set_background_blur(self.pause.wants_blur());
+            gfx.renderer
+                .set_background_blur(self.pause.wants_blur() || self.server_screens.wants_blur());
             gfx.renderer
                 .set_background_look(mako_render::BlurLook::MENU);
             let stats_phase = self.stats_live.then(|| lap.lap());
@@ -4000,6 +4001,9 @@ impl ApplicationHandler for Game {
                         screen.scroll(cursor, size, notches);
                     }
                 } else if self.consent.is_some() {
+                } else if self.server_screens.wants_blur() {
+                    let (size, _) = self.gui_geometry();
+                    self.server_screens.scroll(notches, size);
                 } else if self.pause.is_open() {
                     let (size, _) = self.gui_geometry();
                     self.pause.scroll(notches, size);

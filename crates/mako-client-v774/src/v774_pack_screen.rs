@@ -160,7 +160,12 @@ impl Consent {
         let top = Self::top((w, h), lines.len());
         centered(ui, top, title, WHITE);
         for (i, line) in lines.iter().enumerate() {
-            centered(ui, top + LINE_H + TITLE_GAP + LINE_H * i as f32, line, WHITE);
+            centered(
+                ui,
+                top + LINE_H + TITLE_GAP + LINE_H * i as f32,
+                line,
+                WHITE,
+            );
         }
         let labels = if self.offer.forced {
             ["Proceed", "Disconnect"]
@@ -520,7 +525,10 @@ mod tests {
             prompt: Some("Required".into()),
         };
         let (title, message) = Consent::new(offer.clone()).texts();
-        assert_eq!(title, "This server requires the use of a custom resource pack.");
+        assert_eq!(
+            title,
+            "This server requires the use of a custom resource pack."
+        );
         assert_eq!(
             message,
             "Rejecting this custom resource pack will disconnect you from this server.\n\nMessage from server:\nRequired"
@@ -528,7 +536,13 @@ mod tests {
         offer.forced = false;
         offer.prompt = None;
         let (title, message) = Consent::new(offer).texts();
-        assert_eq!(title, "This server recommends the use of a custom resource pack.");
-        assert_eq!(message, "Would you like to download and install it automagically?");
+        assert_eq!(
+            title,
+            "This server recommends the use of a custom resource pack."
+        );
+        assert_eq!(
+            message,
+            "Would you like to download and install it automagically?"
+        );
     }
 }

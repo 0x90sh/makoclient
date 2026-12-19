@@ -296,6 +296,22 @@ impl Pause {
         }
     }
 
+    /// The darkening laid over the blurred world, shared with the other menu screens.
+    pub fn draw_shade(ui: &mut Ui) {
+        let (w, h) = ui.size();
+        let middle = (h / 2.0).floor();
+        ui.gradient_rect(
+            (0.0, 0.0, w, middle),
+            (rgba(0, SHADE_TOP), rgba(0, SHADE_MIDDLE)),
+            0.0,
+        );
+        ui.gradient_rect(
+            (0.0, middle, w, h - middle),
+            (rgba(0, SHADE_MIDDLE), rgba(0, SHADE_BOTTOM)),
+            0.0,
+        );
+    }
+
     pub fn draw(&mut self, ui: &mut Ui, cursor: (f32, f32), options: &GameOptions) {
         if !self.is_open() {
             return;
