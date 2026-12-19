@@ -605,7 +605,7 @@ impl Shots {
             self.started = true;
             self.started_at = Some(now);
             self.step_end = self.steps.first().map_or(0, |s| s.ticks);
-            self.setup_events(entity_id, items, &mut frame.events);
+            self.setup_events(entity_id, (items, ctx.blocks), &mut frame.events);
             self.begin_pending = true;
         }
         let tick =
@@ -891,13 +891,18 @@ impl Shots {
     }
 
     /// The inventory, armour, food and the effects listed in the scenario itself.
-    fn setup_events(&mut self, entity_id: i32, items: &ItemRegistry, out: &mut Vec<PlayEvent>) {
+    fn setup_events(
+        &mut self,
+        entity_id: i32,
+        (items, blocks): (&ItemRegistry, &BlockRegistry),
+        out: &mut Vec<PlayEvent>,
+    ) {
         // The oracle's player is in survival; our hosted world starts creative.
         out.push(PlayEvent::GameEvent(play_cb::GameEvent {
             reason: 3,
             value: if self.creative { 1.0 } else { 0.0 },
         }));
-        self.seat_on_mount(entity_id, items, out);
+        self.seat_on_mount(entity_id, (items, blocks), out);
         // Digging needs the survival abilities too: the hosted creative player breaks at once.
         if !self.creative && self.steps.iter().any(|step| step.attack) {
             out.push(PlayEvent::Abilities(play_cb::PlayerAbilities {
@@ -1010,7 +1015,12 @@ impl Shots {
 
     /// The mob of the scenario's `mount`: spawned where the oracle puts it, saddled, with the
     /// player as its passenger, as a real server's packets would leave it.
-    fn seat_on_mount(&mut self, entity_id: i32, items: &ItemRegistry, out: &mut Vec<PlayEvent>) {
+    fn seat_on_mount(
+        &mut self,
+        entity_id: i32,
+        registries: (&ItemRegistry, &BlockRegistry),
+        out: &mut Vec<PlayEvent>,
+    ) {
         let Some((name, at, saddled)) = self.mount.clone() else {
             return;
         };
@@ -1018,7 +1028,7 @@ impl Shots {
             "summon {name} {} {} {} {{NoAI:1b,Silent:1b,Rotation:[0f,0f]}}",
             at[0], at[1], at[2]
         );
-        match self.command(&command, entity_id, items) {
+        match self.command(&command, entity_id, registries) {
             Ok(mut events) => out.append(&mut events),
             Err(error) => {
                 log::warn!("shot scenario mount {name}: {error:#}");
@@ -1029,7 +1039,7 @@ impl Shots {
             return;
         };
         self.mount_id = Some(id);
-        if saddled && let Some(saddle) = Self::item_slot(items, "minecraft:saddle", 1) {
+        if saddled && let Some(saddle) = Self::item_slot(registries.0, "minecraft:saddle", 1) {
             out.push(PlayEvent::SetEquipment(slot_cb::SetEquipment {
                 entity_id: id,
                 slots: vec![(EQUIPMENT_SADDLE, saddle)],
