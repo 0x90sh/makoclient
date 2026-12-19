@@ -22,7 +22,7 @@
    "state": "minecraft:stone"
   }
  ],
- "particles": true,
+ "record_particles": true,
  "events": [
   {
    "tick": 3,

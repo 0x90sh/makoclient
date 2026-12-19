@@ -61,7 +61,7 @@
    "state": "minecraft:oak_leaves"
   }
  ],
- "particles": true,
+ "record_particles": true,
  "events": [
   {
    "tick": 5,

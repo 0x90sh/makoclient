@@ -35,7 +35,7 @@
    "state": "minecraft:stone"
   }
  ],
- "particles": true,
+ "record_particles": true,
  "steps": [
   {
    "ticks": 14,

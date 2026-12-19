@@ -397,7 +397,7 @@ public final class Oracle {
 					}
 					state.put("projectiles", flying);
 				}
-				if (scenario.particles) {
+				if (scenario.recordParticles) {
 					state.put("particles", recordParticles(mc));
 				}
 				if (scenario.hasUi()) {

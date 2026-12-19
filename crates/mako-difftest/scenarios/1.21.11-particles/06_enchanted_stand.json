@@ -23,7 +23,7 @@
    "state": "minecraft:stone"
   }
  ],
- "particles": true,
+ "record_particles": true,
  "combat": true,
  "events": [
   {
