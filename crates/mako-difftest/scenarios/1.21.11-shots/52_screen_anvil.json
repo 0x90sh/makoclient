@@ -60,7 +60,8 @@
      {
       "slot": 0,
       "item": "minecraft:iron_pickaxe",
-      "count": 1
+      "count": 1,
+      "damage": 100
      },
      {
       "slot": 1,
@@ -74,7 +75,7 @@
      }
     ],
     "data": [
-     3
+     2
     ]
    }
   }

@@ -48,7 +48,7 @@
   {
    "tick": 1,
    "commands": [
-    "xp set @p 5 levels"
+    "xp set @p 1 levels"
    ]
   },
   {
@@ -60,7 +60,8 @@
      {
       "slot": 0,
       "item": "minecraft:iron_pickaxe",
-      "count": 1
+      "count": 1,
+      "damage": 100
      },
      {
       "slot": 1,
@@ -74,7 +75,7 @@
      }
     ],
     "data": [
-     30
+     2
     ]
    }
   }

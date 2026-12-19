@@ -335,9 +335,14 @@ impl Shots {
                     .into_iter()
                     .flatten()
                     .filter_map(|s| {
+                        // A damaged tool is written `item#damage`, split again in `open_window`.
+                        let item = match s["damage"].as_i64() {
+                            Some(damage) => format!("{}#{damage}", s["item"].as_str()?),
+                            None => s["item"].as_str()?.to_string(),
+                        };
                         Some((
                             s["slot"].as_u64()? as usize,
-                            s["item"].as_str()?.to_string(),
+                            item,
                             s["count"].as_i64().unwrap_or(1) as i32,
                         ))
                     })
@@ -1350,9 +1355,16 @@ impl Shots {
         };
         let mut content = vec![Slot::empty(); count];
         for (slot, item, n) in &slots {
-            if let (Some(cell), Some(stack)) =
-                (content.get_mut(*slot), Self::item_slot(items, item, *n))
+            let (name, damage) = match item.split_once('#') {
+                Some((name, damage)) => (name, damage.parse::<i32>().ok()),
+                None => (item.as_str(), None),
+            };
+            if let (Some(cell), Some(mut stack)) =
+                (content.get_mut(*slot), Self::item_slot(items, name, *n))
             {
+                if let Some(damage) = damage {
+                    stack.added.push(DataComponent::Damage(damage));
+                }
                 *cell = stack;
             }
         }

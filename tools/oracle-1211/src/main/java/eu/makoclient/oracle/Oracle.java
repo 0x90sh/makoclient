@@ -670,6 +670,7 @@ public final class Oracle {
 		File file = scenarioFiles.get(index);
 		try (Reader reader = Files.newBufferedReader(file.toPath(), StandardCharsets.UTF_8)) {
 			scenario = gson.fromJson(reader, Scenario.class);
+			seenParticles.clear();
 		} catch (IOException e) {
 			throw new IllegalStateException("cannot read " + file, e);
 		}
@@ -2200,7 +2201,12 @@ public final class Oracle {
 	 * containers are assumed): its class, a stable id, the name of its sprite and every numeric field of the
 	 * particle classes (position, previous position, motion, age, lifetime, size, gravity, friction, ...).
 	 */
-	private static List<Map<String, Object>> recordParticles(Minecraft mc) {
+	/** Particles seen in earlier ticks of this scenario: they are written again with these fields only. */
+	private final Set<Integer> seenParticles = new java.util.HashSet<>();
+	private static final Set<String> COMPACT_PARTICLE_FIELDS = Set.of("quadSize", "x", "y", "z", "xd", "yd", "zd",
+			"age", "alpha", "rCol", "gCol", "bCol", "onGround", "removed");
+
+	private List<Map<String, Object>> recordParticles(Minecraft mc) {
 		List<Object> found = new ArrayList<>();
 		Set<Object> seen = Collections.newSetFromMap(new IdentityHashMap<>());
 		try {
@@ -2212,10 +2218,11 @@ public final class Oracle {
 		}
 		List<Map<String, Object>> out = new ArrayList<>();
 		for (Object particle : found) {
-			if (out.size() >= 400) {
+			if (out.size() >= 4000) {
 				break;
 			}
 			Map<String, Object> entry = new LinkedHashMap<>();
+			boolean again = !seenParticles.add(System.identityHashCode(particle));
 			entry.put("class", particle.getClass().getName());
 			entry.put("uid", System.identityHashCode(particle));
 			try {
@@ -2226,6 +2233,10 @@ public final class Oracle {
 						}
 						field.setAccessible(true);
 						Class<?> type = field.getType();
+						if (again && !COMPACT_PARTICLE_FIELDS.contains(field.getName())
+								&& !type.getSimpleName().equals("TextureAtlasSprite")) {
+							continue;
+						}
 						if (type == int.class || type == float.class || type == double.class || type == boolean.class
 								|| type == long.class) {
 							entry.putIfAbsent(field.getName(), field.get(particle));
