@@ -1,0 +1,46 @@
+{
+ "name": "advancements_done",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 2,
+   "commands": [
+    "advancement grant @a only minecraft:story/mine_stone"
+   ]
+  },
+  {
+   "tick": 14,
+   "ui": {
+    "open": "advancements"
+   }
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 44,
+   "keys": "",
+   "screenshot": "adv"
+  }
+ ]
+}

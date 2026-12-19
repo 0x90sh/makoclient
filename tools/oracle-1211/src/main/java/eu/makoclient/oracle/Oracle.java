@@ -2413,15 +2413,52 @@ public final class Oracle {
 			KeyMapping.click(mc.options.keyInventory.getDefaultKey());
 			return;
 		}
+		if ("advancements".equals(action.open)) {
+			try {
+				KeyMapping mapping = (KeyMapping) mc.options.getClass().getField("keyAdvancements").get(mc.options);
+				KeyMapping.click(mapping.getDefaultKey());
+			} catch (ReflectiveOperationException e) {
+				throw new IllegalStateException("no advancements key", e);
+			}
+			return;
+		}
 		if (action.open != null) {
 			openOptionsScreen(mc, action.open);
+			return;
+		}
+		Screen current = mc.screen;
+		if (action.text != null && current != null) {
+			try {
+				Class<?> eventType = Class.forName("net.minecraft.client.input.CharacterEvent");
+				java.lang.reflect.Constructor<?> make = eventType.getConstructor(int.class);
+				java.lang.reflect.Method typed = null;
+				for (java.lang.reflect.Method m : Screen.class.getMethods()) {
+					if (m.getName().equals("charTyped") && m.getParameterCount() == 1) {
+						typed = m;
+					}
+				}
+				if (typed == null) {
+					throw new IllegalStateException("no charTyped on Screen");
+				}
+				for (int i = 0; i < action.text.length(); ) {
+					int cp = action.text.codePointAt(i);
+					i += Character.charCount(cp);
+					typed.invoke(current, make.newInstance(cp));
+				}
+			} catch (ReflectiveOperationException e) {
+				throw new IllegalStateException("cannot type", e);
+			}
+			return;
+		}
+		if (action.key != null && current != null && !(current instanceof AbstractContainerScreen<?>)) {
+			int mods = (action.shift ? GLFW_SHIFT : 0) | (action.ctrl ? GLFW_CONTROL : 0);
+			current.keyPressed(new KeyEvent(action.key, 0, mods));
 			return;
 		}
 		if (action.close != null && !(mc.screen instanceof AbstractContainerScreen<?>)) {
 			mc.setScreen(null);
 			return;
 		}
-		Screen current = mc.screen;
 		if (action.centered && current != null && action.mouse != null) {
 			double x = mc.getWindow().getGuiScaledWidth() / 2.0 + (action.x == null ? 0.0 : action.x);
 			double y = action.y == null ? 0.0 : action.y;

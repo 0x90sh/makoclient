@@ -236,6 +236,8 @@ final class Scenario {
 		Double y;
 		/** Vertical scroll amount sent to the screen with the mouse at x, y. */
 		Double scroll;
+		/** Characters typed into the open screen one by one (the real charTyped path), for sign and book editors. */
+		String text;
 	}
 
 	static final class ServerBlock {
