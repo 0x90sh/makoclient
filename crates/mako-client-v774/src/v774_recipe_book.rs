@@ -457,12 +457,12 @@ impl RecipeBookUi {
         let (open, filtering) = self.books[screen.book()];
         self.open = open;
         self.filtering = filtering;
+        self.dirty = true;
         if screen.book() != old {
             self.tab = 0;
+            self.page = 0;
+            self.ghost = None;
         }
-        self.page = 0;
-        self.dirty = true;
-        self.ghost = None;
     }
 
     /// The width the screen lays itself out in: wider while the book is open.
@@ -475,14 +475,18 @@ impl RecipeBookUi {
             self.entries.clear();
         }
         for entry in &packet.entries {
-            if !(CATEGORY_CRAFTING_BUILDING..=CATEGORY_SMOKER_FOOD).contains(&entry.category)
-                || !matches!(
-                    entry.display,
-                    RecipeDisplay::Shaped { .. }
-                        | RecipeDisplay::Shapeless { .. }
-                        | RecipeDisplay::Furnace { .. }
-                )
-            {
+            // Crafting displays sit in the crafting categories, smelting ones in the smelting
+            // categories; anything else is not a book recipe.
+            let fits_category = match entry.display {
+                RecipeDisplay::Shaped { .. } | RecipeDisplay::Shapeless { .. } => {
+                    (CATEGORY_CRAFTING_BUILDING..=CATEGORY_CRAFTING_MISC).contains(&entry.category)
+                }
+                RecipeDisplay::Furnace { .. } => {
+                    (CATEGORY_FURNACE_FOOD..=CATEGORY_SMOKER_FOOD).contains(&entry.category)
+                }
+                _ => false,
+            };
+            if !fits_category {
                 continue;
             }
             let Some(result) = entry.display.result().shown_item() else {
