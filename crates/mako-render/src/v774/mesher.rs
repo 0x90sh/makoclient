@@ -523,6 +523,16 @@ impl MesherV774 {
                     let Some(primary) = models.model(state) else {
                         continue;
                     };
+                    // A chest whose lid swings as an entity is meshed without it.
+                    let primary = if world.is_lidless([
+                        pos.x * 16 + x as i32,
+                        pos.y * 16 + y as i32,
+                        pos.z * 16 + z as i32,
+                    ]) {
+                        models.lidless_model(state).unwrap_or(primary)
+                    } else {
+                        primary
+                    };
                     let origin = [x as u32, y as u32, z as u32];
                     let base = origin.map(|o| o * MODEL_UNITS);
                     let own = cells.flat_light(i);

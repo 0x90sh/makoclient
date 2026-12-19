@@ -4,6 +4,7 @@ pub mod component_hash;
 pub mod entities;
 pub mod inventory;
 pub mod lectern_ui;
+pub mod lid;
 pub mod machine_rules;
 pub mod menu_click;
 pub mod menu_pointer;
@@ -417,6 +418,8 @@ pub struct World {
     pub ui: UiState,
     pub inventory: InventoryState,
     pub registries: RegistryLookups,
+    /// Chests whose lid swings as its own entity: the chunk mesh leaves their lid out.
+    lidless: rustc_hash::FxHashSet<[i32; 3]>,
 }
 
 impl World {
@@ -429,7 +432,21 @@ impl World {
             ui: UiState::default(),
             inventory: InventoryState::default(),
             registries: RegistryLookups::empty(),
+            lidless: Default::default(),
         }
+    }
+
+    /// Marks a chest as drawn without its lid by the chunk mesh (or not), true when that changed.
+    pub fn set_lidless(&mut self, at: [i32; 3], lidless: bool) -> bool {
+        if lidless {
+            self.lidless.insert(at)
+        } else {
+            self.lidless.remove(&at)
+        }
+    }
+
+    pub fn is_lidless(&self, at: [i32; 3]) -> bool {
+        !self.lidless.is_empty() && self.lidless.contains(&at)
     }
 
     pub fn apply_registries(&mut self, session: &ConfiguredSession) -> Result<(), RegistryError> {
@@ -463,6 +480,7 @@ impl World {
     pub fn reset(&mut self, dimension: Dimension) {
         self.dimension = dimension;
         self.columns.clear();
+        self.lidless.clear();
         self.entities.clear();
         self.inventory.open_container = None;
     }

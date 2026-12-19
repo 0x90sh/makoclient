@@ -987,6 +987,14 @@ public final class Oracle {
 					}
 				});
 			}
+			if (event.serverBlockEvent != null) {
+				Scenario.BlockEventSpec spec = event.serverBlockEvent;
+				server.execute(() -> {
+					net.minecraft.core.BlockPos at = new net.minecraft.core.BlockPos(spec.pos[0], spec.pos[1], spec.pos[2]);
+					net.minecraft.server.level.ServerLevel level = server.overworld();
+					level.blockEvent(at, level.getBlockState(at).getBlock(), spec.type, spec.param);
+				});
+			}
 			if (event.serverTabList != null) {
 				Scenario.TabText text = event.serverTabList;
 				server.execute(() -> server.getPlayerList().broadcastAll(
@@ -2112,6 +2120,9 @@ public final class Oracle {
 		if (scenario.entityState) {
 			s.put("entity_state", entityStates(Minecraft.getInstance(), p));
 		}
+		if (!scenario.probeLids.isEmpty()) {
+			s.put("lids", lidStates(Minecraft.getInstance()));
+		}
 		if (scenario.tabState) {
 			s.put("tab_state", tabState(Minecraft.getInstance()));
 		}
@@ -2153,6 +2164,36 @@ public final class Oracle {
 			s.put("health", p.getHealth());
 		}
 		return s;
+	}
+
+	/** The lid openness the client's block entity reports at partial tick 0 and 1, by reflection on its public getter. */
+	private List<Map<String, Object>> lidStates(Minecraft mc) {
+		List<Map<String, Object>> out = new ArrayList<>();
+		for (int[] at : scenario.probeLids) {
+			Map<String, Object> m = new LinkedHashMap<>();
+			m.put("pos", at);
+			net.minecraft.world.level.block.entity.BlockEntity entity =
+					mc.level.getBlockEntity(new net.minecraft.core.BlockPos(at[0], at[1], at[2]));
+			if (entity == null) {
+				m.put("class", "none");
+				out.add(m);
+				continue;
+			}
+			m.put("class", entity.getClass().getSimpleName());
+			for (String name : new String[] {"getOpenNess", "getProgress"}) {
+				try {
+					Method getter = entity.getClass().getMethod(name, float.class);
+					m.put("getter", name);
+					m.put("open_0", Integer.toHexString(Float.floatToRawIntBits((Float) getter.invoke(entity, 0.0F))));
+					m.put("open_1", Integer.toHexString(Float.floatToRawIntBits((Float) getter.invoke(entity, 1.0F))));
+					break;
+				} catch (ReflectiveOperationException e) {
+					// try the next name
+				}
+			}
+			out.add(m);
+		}
+		return out;
 	}
 
 	/** Calls a no-argument method by name, or returns null when it is not there. */

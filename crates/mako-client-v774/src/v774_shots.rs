@@ -148,6 +148,8 @@ struct Timed {
     commands: Vec<String>,
     /// Blocks the server sets at this tick (`server_block` events).
     blocks: Vec<([i32; 3], String)>,
+    /// Block events the server sends at this tick (`server_block_event`: position, event, parameter).
+    block_events: Vec<([i32; 3], String, u8, u8)>,
     /// Server screens the oracle's real server opens: `harness_dialog`, `harness_sign`,
     /// `harness_advancement` and `harness_open_book` events.
     screens: Vec<ScreenEvent>,
@@ -458,6 +460,19 @@ impl Shots {
                     )])
                 })
                 .unwrap_or_default();
+            let block_events: Vec<([i32; 3], String, u8, u8)> = event["server_block_event"]
+                .as_object()
+                .and_then(|b| {
+                    let pos = b["pos"].as_array()?;
+                    let at = |i: usize| pos.get(i).and_then(Value::as_i64).map(|v| v as i32);
+                    Some(vec![(
+                        [at(0)?, at(1)?, at(2)?],
+                        b["block"].as_str()?.to_string(),
+                        b["type"].as_u64().unwrap_or(1) as u8,
+                        b["param"].as_u64().unwrap_or(1) as u8,
+                    )])
+                })
+                .unwrap_or_default();
             let screen = if event["ui"]["open"].as_str() == Some("inventory") {
                 Some(Screen::Inventory)
             } else if event["trade"].as_bool() == Some(true) {
@@ -583,6 +598,7 @@ impl Shots {
             }
             if !commands.is_empty()
                 || !blocks.is_empty()
+                || !block_events.is_empty()
                 || !screens.is_empty()
                 || screen.is_some()
                 || menu.is_some()
@@ -597,6 +613,7 @@ impl Shots {
                     key,
                     commands,
                     blocks,
+                    block_events,
                     screens,
                 });
             }
@@ -865,6 +882,11 @@ impl Shots {
                 frame
                     .events
                     .extend(Self::block_event(ctx.blocks, at, &state));
+            }
+            for (at, block, kind, param) in self.events[self.next_event].block_events.clone() {
+                frame
+                    .events
+                    .extend(Self::block_action(ctx.blocks, at, &block, kind, param));
             }
             self.next_event += 1;
             let screen = self.events[self.next_event - 1].screen.take();
@@ -3121,6 +3143,27 @@ impl Shots {
             .collect();
         let full = format!("{}[{}]", blocks.block_name(default)?, key.join(","));
         Some(blocks.state_by_name(&full).unwrap_or(default))
+    }
+
+    /// A Block Event packet for `block` at `at` (shifted like the blocks are).
+    fn block_action(
+        blocks: &BlockRegistry,
+        at: [i32; 3],
+        block: &str,
+        kind: u8,
+        param: u8,
+    ) -> Option<PlayEvent> {
+        let state = blocks.default_state(block)?;
+        Some(PlayEvent::BlockEvent(hud_cb::BlockEvent {
+            location: BlockPos {
+                x: at[0],
+                y: at[1] + Y_SHIFT,
+                z: at[2],
+            },
+            b0: kind,
+            b1: param,
+            block_id: blocks.block_protocol_id(state)?,
+        }))
     }
 
     fn block_event(blocks: &BlockRegistry, at: [i32; 3], state: &str) -> Option<PlayEvent> {
