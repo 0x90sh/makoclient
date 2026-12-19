@@ -1,0 +1,51 @@
+{
+ "name": "command_minecart",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "entity_state": true,
+ "blocks": [
+  {
+   "from": [
+    -12,
+    3,
+    -6
+   ],
+   "to": [
+    12,
+    3,
+    24
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "time set midnight",
+    "summon minecraft:command_block_minecart 0.5 4 5 {NoGravity:1b,Silent:1b,Invulnerable:1b,Command:\"say oracle\",LastOutput:\"hello\"}"
+   ]
+  },
+  {
+   "tick": 10,
+   "commands": [
+    "data merge entity @e[type=minecraft:command_block_minecart,limit=1] {Command:\"say second\"}"
+   ]
+  }
+ ],
+ "cleanup": [
+  "tp @e[type=!minecraft:player] 0 -60 0",
+  "time set noon"
+ ],
+ "steps": [
+  {
+   "ticks": 40,
+   "keys": ""
+  }
+ ]
+}
