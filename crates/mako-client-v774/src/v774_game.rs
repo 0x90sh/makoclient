@@ -3210,7 +3210,14 @@ impl Game {
                 };
                 let stack = hovered
                     .and_then(|menu| usize::try_from(menu).ok())
-                    .and_then(|menu| self.world.inventory.menu_slot(menu))
+                    .and_then(|menu| {
+                        // The plain inventory screen is menu 0, which is no open container: its
+                        // stacks are the player's own slots.
+                        self.world
+                            .inventory
+                            .menu_slot(menu)
+                            .or_else(|| self.world.inventory.player_slots.get(menu))
+                    })
                     .filter(|slot| !slot.is_empty() && carried.is_empty());
                 let offer = if container && stack.is_none() {
                     self.containers.enchant_offer(&self.world.inventory)

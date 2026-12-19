@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use mako_protocol::v774::slot::{DataComponent, Slot};
 use mako_world_v774::{ItemRegistry, RegistryLookups};
 
-use crate::v774_chat::{FlatSpan, flatten_in};
+use crate::v774_chat::{FlatSpan, MARK_ITALIC, flatten_in};
 use crate::v774_item_name::{defaults, display_name, rarity, registry_name};
 
 type Lang = HashMap<String, String>;
@@ -22,7 +22,7 @@ pub fn spans(lines: Vec<TooltipLine>) -> Vec<Vec<FlatSpan>> {
                 text: line.text,
                 color: line.color,
                 bold: false,
-                marks: 0,
+                marks: if line.italic { MARK_ITALIC } else { 0 },
                 events: None,
             }]
         })
@@ -37,6 +37,7 @@ const ENCHANTMENT_REGISTRY: &str = "minecraft:enchantment";
 pub struct TooltipLine {
     pub text: String,
     pub color: u32,
+    pub italic: bool,
 }
 
 fn roman(lang: &Lang, level: i32) -> String {
@@ -71,7 +72,11 @@ fn enchantment_lines(
             text.push(' ');
             text.push_str(&roman(lang, level));
         }
-        out.push(TooltipLine { text, color: GRAY });
+        out.push(TooltipLine {
+            text,
+            color: GRAY,
+            italic: false,
+        });
     }
 }
 
@@ -168,6 +173,26 @@ pub fn enchant_offer_lines(
 }
 
 const BLUE: u32 = 0x5555ff;
+const DARK_PURPLE: u32 = 0xaa00aa;
+
+/// The colour of a trim material's name (Minecraft Wiki, Armor Trim; gold measured on the real
+/// client's frame, the others not yet).
+fn trim_material_color(material: &str) -> u32 {
+    match material {
+        "amethyst" => 0x9a5cc6,
+        "copper" => 0xb4684d,
+        "diamond" => 0x6eecd2,
+        "emerald" => 0x11a036,
+        "gold" => 0xdeb12d,
+        "iron" => 0xececec,
+        "lapis" => 0x416e97,
+        "netherite" => 0x625859,
+        "quartz" => 0xe3d4c4,
+        "redstone" => 0x971607,
+        "resin" => 0xfc7812,
+        _ => GRAY,
+    }
+}
 const DARK_GREEN: u32 = 0x00aa00;
 const DARK_GRAY: u32 = 0x555555;
 
@@ -399,7 +424,11 @@ fn effect_line(
         text = format!("{text} ({shown})");
     }
     let color = if effect_is_harmful(path) { RED } else { BLUE };
-    out.push(TooltipLine { text, color });
+    out.push(TooltipLine {
+        text,
+        color,
+        italic: false,
+    });
 }
 
 /// One attribute change as a line: `+3 Armor`, `-4 Attack Damage`, `+40% Speed`, and the
@@ -422,6 +451,7 @@ fn modifier_line(
         return Some(TooltipLine {
             text: format!(" {text}"),
             color: DARK_GREEN,
+            italic: false,
         });
     }
     if path == "knockback_resistance" && !percent {
@@ -451,6 +481,7 @@ fn modifier_line(
     Some(TooltipLine {
         text,
         color: if negative { RED } else { BLUE },
+        italic: false,
     })
 }
 
@@ -503,6 +534,7 @@ fn explosion_lines(
         out.push(TooltipLine {
             text: format!("{indent}{text}"),
             color: GRAY,
+            italic: false,
         });
     };
     push(shape, "");
@@ -598,9 +630,17 @@ pub fn lines(
     out.push(TooltipLine {
         text: name,
         color: rarity(slot, lookups, items).color(),
+        italic: slot
+            .added
+            .iter()
+            .any(|c| matches!(c, DataComponent::CustomName(_))),
     });
     let shown = |id: i32| !hidden(slot, id);
-    let gray = |text: String| TooltipLine { text, color: GRAY };
+    let gray = |text: String| TooltipLine {
+        text,
+        color: GRAY,
+        italic: false,
+    };
 
     // Potions: the base potion's effects, then the stack's own, then their attribute changes.
     let potion_item = matches!(
@@ -676,7 +716,11 @@ pub fn lines(
         }
         if !modifiers.is_empty() {
             out.push(gray(String::new()));
-            out.push(gray(tr(lang, "potion.whenDrank")));
+            out.push(TooltipLine {
+                text: tr(lang, "potion.whenDrank"),
+                color: DARK_PURPLE,
+                italic: false,
+            });
             out.extend(modifiers);
         }
     }
@@ -711,38 +755,53 @@ pub fn lines(
                 for stack in contents.iter().filter(|stack| !stack.is_empty()) {
                     if shown_count < 5 {
                         shown_count += 1;
-                        out.push(gray(
-                            tr(lang, "container.shulkerBox.itemCount")
+                        out.push(TooltipLine {
+                            text: tr(lang, "container.shulkerBox.itemCount")
                                 .replacen("%s", &item_text(stack, lookups, items, lang), 1)
                                 .replacen("%s", &stack.count.to_string(), 1),
-                        ));
+                            color: WHITE,
+                            italic: false,
+                        });
                     } else {
                         more += 1;
                     }
                 }
                 if more > 0 {
-                    out.push(gray(
-                        tr(lang, "container.shulkerBox.more").replace("%s", &more.to_string()),
-                    ));
+                    out.push(TooltipLine {
+                        text: tr(lang, "container.shulkerBox.more")
+                            .replace("%s", &more.to_string()),
+                        color: WHITE,
+                        italic: true,
+                    });
                 }
             }
-            DataComponent::DyedColor(_) if shown(42) => out.push(gray(tr(lang, "item.dyed"))),
+            DataComponent::DyedColor(_) if shown(42) => out.push(TooltipLine {
+                text: tr(lang, "item.dyed"),
+                color: GRAY,
+                italic: true,
+            }),
             DataComponent::Trim(trim) if shown(54) => {
                 out.push(gray(tr(lang, "item.minecraft.smithing_template.upgrade")));
+                // Both lines take the colour of the trim material.
+                let material = holder_name(&trim.material, TRIM_MATERIAL_REGISTRY, lookups);
+                let color = material
+                    .as_deref()
+                    .map_or(GRAY, |name| trim_material_color(split_name(name).1));
                 if let Some(pattern) = holder_name(&trim.pattern, TRIM_PATTERN_REGISTRY, lookups) {
                     let (ns, path) = split_name(&pattern);
-                    out.push(gray(format!(
-                        " {}",
-                        tr(lang, &format!("trim_pattern.{ns}.{path}"))
-                    )));
+                    out.push(TooltipLine {
+                        text: format!(" {}", tr(lang, &format!("trim_pattern.{ns}.{path}"))),
+                        color,
+                        italic: false,
+                    });
                 }
-                if let Some(material) = holder_name(&trim.material, TRIM_MATERIAL_REGISTRY, lookups)
-                {
+                if let Some(material) = material {
                     let (ns, path) = split_name(&material);
-                    out.push(gray(format!(
-                        " {}",
-                        tr(lang, &format!("trim_material.{ns}.{path}"))
-                    )));
+                    out.push(TooltipLine {
+                        text: format!(" {}", tr(lang, &format!("trim_material.{ns}.{path}"))),
+                        color,
+                        italic: false,
+                    });
                 }
             }
             DataComponent::ChargedProjectiles(list) => {
@@ -850,7 +909,11 @@ pub fn lines(
     }
     if let Some(DataComponent::Lore(list)) = component(slot, COMPONENT_LORE) {
         for line in list {
-            out.push(gray(plain(flatten_in(line, lang, GRAY))));
+            out.push(TooltipLine {
+                text: plain(flatten_in(line, lang, DARK_PURPLE)),
+                color: DARK_PURPLE,
+                italic: true,
+            });
         }
     }
     if shown(COMPONENT_ATTRIBUTES) {
@@ -860,6 +923,7 @@ pub fn lines(
         out.push(TooltipLine {
             text: tr(lang, "item.unbreakable"),
             color: BLUE,
+            italic: false,
         });
     }
     for (id, header_key) in [
@@ -875,7 +939,8 @@ pub fn lines(
         out.push(gray(String::new()));
         out.push(TooltipLine {
             text: tr(lang, header_key),
-            color: DARK_GRAY,
+            color: GRAY,
+            italic: false,
         });
         for predicate in list {
             match &predicate.blocks {
@@ -886,6 +951,7 @@ pub fn lines(
                             out.push(TooltipLine {
                                 text: tr(lang, &format!("block.{ns}.{path}")),
                                 color: DARK_GRAY,
+                                italic: false,
                             });
                         }
                     }
@@ -894,6 +960,7 @@ pub fn lines(
                     out.push(TooltipLine {
                         text: format!("#{tag}"),
                         color: DARK_GRAY,
+                        italic: false,
                     });
                 }
                 None => {}
@@ -934,6 +1001,7 @@ fn tropical_fish_lines(slot: &Slot, lang: &Lang, out: &mut Vec<TooltipLine>) {
                 &format!("entity.minecraft.tropical_fish.type.{pattern}"),
             ),
             color: GRAY,
+            italic: true,
         });
     }
     if let (Some(base), Some(over)) = (base.and_then(dye), pattern_color.and_then(dye)) {
@@ -942,7 +1010,11 @@ fn tropical_fish_lines(slot: &Slot, lang: &Lang, out: &mut Vec<TooltipLine>) {
         } else {
             format!("{base}, {over}")
         };
-        out.push(TooltipLine { text, color: GRAY });
+        out.push(TooltipLine {
+            text,
+            color: GRAY,
+            italic: true,
+        });
     }
 }
 
@@ -1023,10 +1095,12 @@ fn attribute_lines(
         out.push(TooltipLine {
             text: String::new(),
             color: GRAY,
+            italic: false,
         });
         out.push(TooltipLine {
             text: tr(lang, &format!("item.modifiers.{group_name}")),
             color: GRAY,
+            italic: false,
         });
         out.extend(lines);
     }
