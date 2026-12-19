@@ -11,7 +11,7 @@ use mako_protocol::v774::recipe_book::{
     CATEGORY_CRAFTING_BUILDING, CATEGORY_CRAFTING_EQUIPMENT, CATEGORY_CRAFTING_MISC,
     CATEGORY_CRAFTING_REDSTONE, RecipeBookEntry, RecipeDisplay,
 };
-use mako_protocol::v774::slot::{HolderSet, Slot};
+use mako_protocol::v774::slot::{DataComponent, HolderSet, Slot, SuspiciousStewEffect};
 use mako_world_v774::ItemRegistry;
 use serde::Deserialize;
 
@@ -104,6 +104,7 @@ struct Recipe {
     shape: Shape,
     item_id: i32,
     count: i32,
+    added: Vec<DataComponent>,
     entry: RecipeBookEntry,
 }
 
@@ -142,10 +143,12 @@ impl GridFill<'_> {
 }
 
 /// What a matching recipe makes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Crafted {
     pub item_id: i32,
     pub count: i32,
+    /// Components the recipe's result carries (the suspicious stew's effects).
+    pub added: Vec<DataComponent>,
     /// Grid cell (row-major) whose item components the result keeps.
     pub components_from: Option<usize>,
 }
@@ -230,9 +233,13 @@ impl Resolver<'_> {
 
     fn recipe(&mut self, raw: RawRecipe) -> Option<Recipe> {
         let result = raw.result?;
-        if result.components.is_some() || !(1..=MAX_RESULT_COUNT).contains(&result.count) {
+        if !(1..=MAX_RESULT_COUNT).contains(&result.count) {
             return None;
         }
+        let added = match &result.components {
+            None => Vec::new(),
+            Some(components) => stew_components(components)?,
+        };
         let item_id = i32::from(self.items.index(&result.id)?);
         let shape = match raw.kind.as_str() {
             RECIPE_SHAPED => self.shaped(&raw.pattern, &raw.key)?,
@@ -256,7 +263,8 @@ impl Resolver<'_> {
         let result_display = SlotDisplay::ItemStack(Slot {
             count: result.count,
             item_id,
-            ..Slot::empty()
+            added: added.clone(),
+            removed: Vec::new(),
         });
         let display = match &shape {
             Shape::Shaped {
@@ -297,6 +305,7 @@ impl Resolver<'_> {
             shape,
             item_id,
             count: result.count,
+            added,
             entry: RecipeBookEntry {
                 display_id: 0,
                 display,
@@ -338,6 +347,43 @@ impl Resolver<'_> {
             cells,
         })
     }
+}
+
+/// Mob effect network ids of the effects the suspicious stew recipes use (Wiki: Effect, ID table).
+const STEW_EFFECTS: [(&str, i32); 10] = [
+    ("minecraft:jump_boost", 7),
+    ("minecraft:nausea", 8),
+    ("minecraft:regeneration", 9),
+    ("minecraft:fire_resistance", 11),
+    ("minecraft:blindness", 14),
+    ("minecraft:night_vision", 15),
+    ("minecraft:weakness", 17),
+    ("minecraft:poison", 18),
+    ("minecraft:wither", 19),
+    ("minecraft:saturation", 22),
+];
+
+/// The result components of the data pack's suspicious stew recipes; any other
+/// component makes the recipe unsupported.
+fn stew_components(components: &serde_json::Value) -> Option<Vec<DataComponent>> {
+    let object = components.as_object()?;
+    if object.len() != 1 {
+        return None;
+    }
+    let effects = object
+        .get("minecraft:suspicious_stew_effects")?
+        .as_array()?;
+    let effects = effects
+        .iter()
+        .map(|effect| {
+            let name = effect.get("id")?.as_str()?;
+            Some(SuspiciousStewEffect {
+                effect_id: STEW_EFFECTS.iter().find(|(n, _)| *n == name)?.1,
+                duration: i32::try_from(effect.get("duration")?.as_i64()?).ok()?,
+            })
+        })
+        .collect::<Option<Vec<_>>>()?;
+    Some(vec![DataComponent::SuspiciousStewEffects(effects)])
 }
 
 fn requirement(ingredient: &Ingredient) -> HolderSet {
@@ -582,6 +628,7 @@ impl RecipeBook {
             recipe.fit(cells, width).map(|components_from| Crafted {
                 item_id: recipe.item_id,
                 count: recipe.count,
+                added: recipe.added.clone(),
                 components_from,
             })
         })

@@ -123,7 +123,8 @@ impl Menu<'_> {
                     .components_from
                     .map(|cell| self.get(1 + cell))
                     .map(|source| (source.added.clone(), source.removed.clone()));
-                let (added, removed) = kept.unwrap_or_default();
+                let (mut added, removed) = kept.unwrap_or_default();
+                added.extend(crafted.added.iter().cloned());
                 Slot {
                     count: crafted.count,
                     item_id: crafted.item_id,

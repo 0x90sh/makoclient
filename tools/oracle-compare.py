@@ -70,6 +70,10 @@ REGIONS = {
     "hopper panel": (250, 106, 352, 266),
     "lectern book": (180, 0, 494, 480),
     "toast": (534, 0, 320, 64),
+    # Recipe book beside the crafting screens (scenarios b01 and b02 of 1.21.11-crafting): the book's
+    # panel with its tabs, and its 5x4 grid with the page line.
+    "book panel": (46, 74, 348, 332),
+    "book list": (126, 132, 258, 210),
     # Sign, book and advancements screens (the baselines are text-free boxes of the same size in the same frame)
     "sign board": (332, 128, 190, 212),
     "sign baseline": (600, 128, 190, 212),
@@ -274,6 +278,9 @@ for _n in ("pause", "options", "chat", "language", "controls", "keybinds"):
         FOCUS[f"{_p}-{_n}"] = ["menu frame", "menu title", "menu title baseline", "menu list", "menu footer"]
 FOCUS["screen_pause-pause"] = ["menu frame", "pause title", "pause title baseline", "pause buttons"]
 FOCUS["screen_pause_czech-pause"] = ["menu frame", "pause title", "pause title baseline", "pause buttons"]
+for _shot in ("open", "ghost", "tab_equipment", "craftable", "placed", "page2"):
+    FOCUS[f"b01_book_inventory-{_shot}"] = ["book panel", "book list"]
+    FOCUS[f"b02_book_table-{_shot}"] = ["book panel", "book list"]
 FOCUS["server_links-pause"] = ["pause buttons"]
 FOCUS["server_links-screen"] = ["links header", "links list", "links back"]
 FOCUS["server_links-confirm"] = ["dialog"]
