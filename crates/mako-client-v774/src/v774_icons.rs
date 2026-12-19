@@ -808,6 +808,41 @@ pub fn build_icon(read: &mut Reader, item: &str) -> Option<Image> {
     Some(canvas.into_image())
 }
 
+fn quarters_of(image: &Image) -> Option<[[f32; 3]; 4]> {
+    let (w, h) = (image.width as usize, image.height as usize);
+    let mut sums = [[0.0f32; 3]; 4];
+    let mut counts = [0.0f32; 4];
+    for y in 0..h {
+        for x in 0..w {
+            let at = (y * w + x) * 4;
+            let Some(pixel) = image.rgba.get(at..at + 4) else {
+                continue;
+            };
+            if pixel[3] < 128 {
+                continue;
+            }
+            let quarter = usize::from(x >= w / 2) + 2 * usize::from(y >= h / 2);
+            for c in 0..3 {
+                sums[quarter][c] += f32::from(pixel[c]) / 255.0;
+            }
+            counts[quarter] += 1.0;
+        }
+    }
+    // A quarter with no visible pixel takes the mean of the others.
+    let total: f32 = counts.iter().sum();
+    if total == 0.0 {
+        return None;
+    }
+    let mean: [f32; 3] = std::array::from_fn(|c| sums.iter().map(|s| s[c]).sum::<f32>() / total);
+    Some(std::array::from_fn(|q| {
+        if counts[q] == 0.0 {
+            mean
+        } else {
+            sums[q].map(|v| v / counts[q])
+        }
+    }))
+}
+
 enum Entry {
     Slot(u16),
     Missing,
@@ -817,6 +852,7 @@ enum Entry {
 /// is full the least recently drawn icon that was not used this frame goes.
 pub struct ItemIcons {
     read: Reader,
+    quarters: HashMap<String, Option<[[f32; 3]; 4]>>,
     entries: HashMap<String, Entry>,
     owners: Vec<Option<String>>,
     last_used: Vec<u64>,
@@ -834,11 +870,23 @@ impl ItemIcons {
     ) -> Self {
         Self {
             read: Box::new(read),
+            quarters: HashMap::new(),
             entries: HashMap::new(),
             owners: vec![None; usize::from(slots)],
             last_used: vec![0; usize::from(slots)],
             frame: 1,
         }
+    }
+
+    /// The average colour of each quarter of the item's icon (top left, top right, bottom left,
+    /// bottom right) over its visible pixels, for item crack particles. Cached per item.
+    pub fn quarter_colours(&mut self, item: &str) -> Option<[[f32; 3]; 4]> {
+        if let Some(known) = self.quarters.get(item) {
+            return *known;
+        }
+        let colours = build_icon(&mut self.read, item).and_then(|image| quarters_of(&image));
+        self.quarters.insert(item.to_string(), colours);
+        colours
     }
 
     pub fn begin_frame(&mut self) {

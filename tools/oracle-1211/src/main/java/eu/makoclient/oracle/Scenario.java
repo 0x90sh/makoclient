@@ -45,6 +45,9 @@ final class Scenario {
 	/** Writes `sounds-catalog.json`: the game's sounds.json reduced to attenuation distances and music events. */
 	@SerializedName("dump_sound_catalog")
 	boolean dumpSoundCatalog;
+	/** Writes `particle-types.json`: the particle type registry with network ids. */
+	@SerializedName("dump_particle_types")
+	boolean dumpParticleTypes;
 	/** Records the music manager's fields (timers, current track) each tick. */
 	boolean music;
 	/** Writes `net-fixtures.json`: vanilla's encoding of packets the integrated server never sends. */
