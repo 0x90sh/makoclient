@@ -37,7 +37,7 @@
    "keys": ""
   }
  ],
- "name": "owned_wolf_cod",
+ "name": "check_owned",
  "entities": [
   {
    "type": "mob",
@@ -52,16 +52,9 @@
  "hotbar": [
   {
    "slot": 0,
-   "item": "minecraft:cod",
+   "item": "minecraft:bone",
    "count": 1
   }
  ],
- "events": [
-  {
-   "tick": 0,
-   "commands": [
-    "data modify entity @e[type=minecraft:wolf,limit=1] Owner set from entity @p UUID"
-   ]
-  }
- ]
+ "entity_state": true
 }

@@ -1719,6 +1719,16 @@ public final class Oracle {
 		if (t.tamed) {
 			invokeBoolean(entity, "setTamed", true, t.name + " cannot be tamed");
 		}
+		if (t.owned) {
+			try {
+				findMethod(entity.getClass(), "setTame", boolean.class, boolean.class).invoke(entity, true, false);
+			} catch (ReflectiveOperationException e) {
+				throw new IllegalStateException(t.name + " cannot be tamed (setTame)", e);
+			}
+			if (entity instanceof LivingEntity living) {
+				living.refreshDimensions();
+			}
+		}
 		if (t.facing >= 0) {
 			setFacing(entity, t.facing, t.name);
 		}

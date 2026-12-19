@@ -380,6 +380,8 @@ final class Scenario {
 		int facing = -1;
 		boolean saddled;
 		boolean tamed;
+		/** Wolves, cats and parrots: tamed through their own setTame(boolean, boolean). */
+		boolean owned;
 		boolean harnessed;
 		Boolean baby;
 		Double scale;
