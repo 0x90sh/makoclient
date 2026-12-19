@@ -13,8 +13,6 @@ const MARGIN: f32 = 2.0;
 const TEXT_COLOR: u32 = 0xe0e0e0;
 const BACKGROUND: u32 = 0x505050;
 const BACKGROUND_ALPHA: f32 = 0.56;
-const TRUE_COLOR: u32 = 0x55ff55;
-const FALSE_COLOR: u32 = 0xff5555;
 pub const VERSION: &str = "Minecraft 1.21.11 (Mako Client)";
 pub const BIOME_REGISTRY: &str = "minecraft:worldgen/biome";
 
@@ -27,13 +25,50 @@ pub struct Target {
 
 pub struct Snapshot {
     pub fps: u32,
+    /// The frame limit; `None` for unlimited.
+    pub fps_limit: Option<u32>,
+    pub vsync: bool,
+    /// `off`, `fast` or `fancy`.
+    pub clouds: &'static str,
+    pub biome_blend: u8,
+    /// Resident memory and total memory of the machine, in MB, when known.
+    pub memory: Option<(u64, u64)>,
+    pub dimension: String,
     pub position: [f64; 3],
     pub yaw: f32,
     pub pitch: f32,
-    pub light: Option<(u8, u8)>,
-    pub biome: Option<String>,
-    pub chunks: usize,
     pub target: Option<Target>,
+    /// The graphics adapter and the window, for the right column.
+    pub gpu: Option<GpuInfo>,
+    /// Window pixels per GUI pixel.
+    pub gui_scale: f32,
+    /// `<cores>x <model>` of the processor, when known.
+    pub cpu: Option<String>,
+}
+
+/// What the right column says about the graphics adapter.
+pub struct GpuInfo {
+    pub display: (u32, u32),
+    /// The adapter's vendor, as the Display line names it.
+    pub vendor: String,
+    /// The adapter's name, with its driver in parentheses when it has one.
+    pub name: String,
+    /// The graphics API and its driver, as the OpenGL line gives them.
+    pub api: String,
+}
+
+/// The processor line of this machine, read once (`<cores>x <model name>`).
+pub fn read_cpu() -> Option<String> {
+    let info = std::fs::read_to_string("/proc/cpuinfo").ok()?;
+    let name = info
+        .lines()
+        .find_map(|l| l.strip_prefix("model name"))?
+        .split_once(':')?
+        .1
+        .trim()
+        .to_string();
+    let cores = info.lines().filter(|l| l.starts_with("processor")).count();
+    Some(format!("{cores}x {name}"))
 }
 
 #[derive(Debug, Default, PartialEq)]
@@ -62,24 +97,27 @@ fn wrapped(degrees: f32) -> f32 {
     }
 }
 
+/// `Chunk: <chunk x> <section> <chunk z> [<x> <z> in r.<rx>.<rz>.mca]`, the position's chunk and the
+/// region file that holds it (real 1.21.11 frame, oracle run 50525203301).
 pub fn chunk_line(block: [i32; 3]) -> String {
     let [x, y, z] = block;
+    let (cx, cz) = (x.div_euclid(16), z.div_euclid(16));
     format!(
-        "Chunk: {} {} {} in {} {} {}",
-        x.rem_euclid(16),
-        y.rem_euclid(16),
-        z.rem_euclid(16),
-        x.div_euclid(16),
+        "Chunk: {} {} {} [{} {} in r.{}.{}.mca]",
+        cx,
         y.div_euclid(16),
-        z.div_euclid(16)
+        cz,
+        cx.rem_euclid(32),
+        cz.rem_euclid(32),
+        cx.div_euclid(32),
+        cz.div_euclid(32)
     )
 }
 
-pub fn light_line(sky: u8, block: u8) -> String {
-    format!(
-        "Client Light: {} ({sky} sky, {block} block)",
-        sky.max(block)
-    )
+/// `Section-relative: 00 04 00`, the position inside its 16 block section, two digits each.
+pub fn section_line(block: [i32; 3]) -> String {
+    let [x, y, z] = block.map(|v| v.rem_euclid(16));
+    format!("Section-relative: {x:02} {y:02} {z:02}")
 }
 
 /// Splits `minecraft:oak_stairs[facing=east,half=bottom]` into the block name
@@ -99,10 +137,27 @@ pub fn split_state(name: &str) -> (&str, Vec<(&str, &str)>) {
 pub fn build(snapshot: &Snapshot) -> Lines {
     let [x, y, z] = snapshot.position;
     let block = [x, y, z].map(|v| v.floor() as i32);
+    let limit = snapshot
+        .fps_limit
+        .map_or_else(|| "inf".to_string(), |limit| limit.to_string());
     let mut left = vec![
-        VERSION.to_string(),
-        format!("{} fps", snapshot.fps),
+        format!(
+            "{} fps T: {limit}{}",
+            snapshot.fps,
+            if snapshot.vsync { " vsync" } else { "" }
+        ),
         String::new(),
+        format!(" {}-clouds B: {}", snapshot.clouds, snapshot.biome_blend),
+        String::new(),
+    ];
+    if let Some((used, total)) = snapshot.memory {
+        left.push(format!(
+            "Mem: {}% {used}/{total}MB",
+            used * 100 / total.max(1)
+        ));
+        left.push(String::new());
+    }
+    left.extend([
         format!("XYZ: {x:.3} / {y:.3} / {z:.3}"),
         format!("Block: {} {} {}", block[0], block[1], block[2]),
         chunk_line(block),
@@ -112,29 +167,37 @@ pub fn build(snapshot: &Snapshot) -> Lines {
             wrapped(snapshot.yaw),
             snapshot.pitch
         ),
-    ];
-    if let Some((sky, light)) = snapshot.light {
-        left.push(light_line(sky, light));
+        format!("{} FC: 0", snapshot.dimension),
+        section_line(block),
+        String::new(),
+        String::new(),
+        "Debug charts: [F3+1] Profiler hidden; [F3+2] FPS + TPS hidden; [F3+3] Ping hidden"
+            .to_string(),
+        "To edit: press [F3+F6]".to_string(),
+    ]);
+    let mut right = vec![(VERSION.to_string(), TEXT_COLOR)];
+    if snapshot.cpu.is_some() || snapshot.gpu.is_some() {
+        right.push((String::new(), TEXT_COLOR));
+        right.push((String::new(), TEXT_COLOR));
+        right.push((String::new(), TEXT_COLOR));
+        right.push((String::new(), TEXT_COLOR));
     }
-    if let Some(biome) = &snapshot.biome {
-        left.push(format!("Biome: {biome}"));
+    if let Some(cpu) = &snapshot.cpu {
+        right.push((format!("CPU: {cpu}"), TEXT_COLOR));
     }
-    left.push(format!("Chunks: {} loaded", snapshot.chunks));
-    let mut right = Vec::new();
-    if let Some(target) = &snapshot.target {
-        let [tx, ty, tz] = target.block;
-        let (name, properties) = split_state(&target.state_name);
-        right.push((format!("Targeted Block: {tx}, {ty}, {tz}"), TEXT_COLOR));
-        right.push((name.to_string(), TEXT_COLOR));
-        for (key, value) in properties {
-            let color = match value {
-                "true" => TRUE_COLOR,
-                "false" => FALSE_COLOR,
-                _ => TEXT_COLOR,
-            };
-            right.push((format!("{key}: {value}"), color));
-        }
+    if let Some(gpu) = &snapshot.gpu {
+        right.push((
+            format!(
+                "Display: {}x{} ({})",
+                gpu.display.0, gpu.display.1, gpu.vendor
+            ),
+            TEXT_COLOR,
+        ));
+        right.push((gpu.name.clone(), TEXT_COLOR));
+        right.push((gpu.api.clone(), TEXT_COLOR));
     }
+    // The real default debug screen lists no targeted block, even with a block under the
+    // crosshair (oracle run 50528887089, scenario `11_debug_target`); the snapshot keeps it.
     Lines { left, right }
 }
 
@@ -144,6 +207,27 @@ pub struct FpsCounter {
     frames: u32,
     elapsed: f32,
     shown: u32,
+    /// Resident and total memory in MB, read once a second.
+    memory: Option<(u64, u64)>,
+}
+
+/// This process's resident memory and the machine's total, in MB (Linux; `None` elsewhere).
+fn read_memory() -> Option<(u64, u64)> {
+    let pages: u64 = std::fs::read_to_string("/proc/self/statm")
+        .ok()?
+        .split_whitespace()
+        .nth(1)?
+        .parse()
+        .ok()?;
+    let total_kb: u64 = std::fs::read_to_string("/proc/meminfo")
+        .ok()?
+        .lines()
+        .find_map(|l| l.strip_prefix("MemTotal:"))?
+        .split_whitespace()
+        .next()?
+        .parse()
+        .ok()?;
+    Some((pages * 4096 / (1024 * 1024), total_kb / 1024))
 }
 
 impl FpsCounter {
@@ -154,11 +238,16 @@ impl FpsCounter {
             self.shown = (self.frames as f32 / self.elapsed).round() as u32;
             self.frames = 0;
             self.elapsed = 0.0;
+            self.memory = read_memory();
         }
     }
 
     pub fn fps(&self) -> u32 {
         self.shown
+    }
+
+    pub fn memory(&self) -> Option<(u64, u64)> {
+        self.memory
     }
 }
 
@@ -205,6 +294,11 @@ fn is_combo_key(code: KeyCode, binds: &ModernOptions) -> bool {
 }
 
 impl DebugScreen {
+    /// Flips the screen as a tap of the overlay key does.
+    pub fn toggle(&mut self) {
+        self.shown = !self.shown;
+    }
+
     pub fn shown(&self) -> bool {
         self.shown
     }
@@ -256,6 +350,7 @@ impl DebugScreen {
     }
 
     pub fn draw(&self, ui: &mut Ui, snapshot: &Snapshot) {
+        draw_axes(ui, snapshot);
         let line_step = ui.line_height(TEXT_SIZE) + 1.0;
         let lines = build(snapshot);
         let (width, _) = ui.size();
@@ -276,6 +371,9 @@ impl DebugScreen {
             ui.text(MARGIN, y, line, TEXT_SIZE, Weight::Regular, rgb(TEXT_COLOR));
         }
         for (row, (line, color)) in lines.right.iter().enumerate() {
+            if line.is_empty() {
+                continue;
+            }
             let y = MARGIN + row as f32 * line_step;
             let text_width = ui.text_width(line, TEXT_SIZE, Weight::Regular);
             let x = width - text_width - MARGIN;
@@ -292,6 +390,69 @@ impl DebugScreen {
     }
 }
 
+/// Horizontal and vertical reach of an axis of the crosshair gizmo, in window pixels, measured on
+/// the real client's frames (oracle run 50532798736, scenarios `10_gz_a` to `14_gz_e`).
+const AXIS_REACH: (f32, f32) = (7.0, 4.0);
+
+/// The three world axes as the camera sees them, drawn at the crosshair: X red, Y green, Z blue,
+/// each a 2 pixel line with a 1 pixel black outline.
+fn draw_axes(ui: &mut Ui, snapshot: &Snapshot) {
+    let (yaw, pitch) = (snapshot.yaw.to_radians(), snapshot.pitch.to_radians());
+    let forward = [
+        -yaw.sin() * pitch.cos(),
+        -pitch.sin(),
+        yaw.cos() * pitch.cos(),
+    ];
+    // right = forward x up, camera up = right x forward.
+    let right = [-forward[2], 0.0, forward[0]];
+    let norm = (right[0] * right[0] + right[2] * right[2]).sqrt().max(1e-6);
+    let right = [right[0] / norm, 0.0, right[2] / norm];
+    let up = [
+        right[1] * forward[2] - right[2] * forward[1],
+        right[2] * forward[0] - right[0] * forward[2],
+        right[0] * forward[1] - right[1] * forward[0],
+    ];
+    let (width, height) = ui.size();
+    let px = 1.0 / snapshot.gui_scale.max(1.0);
+    let (cx, cy) = ((width / 2.0).round(), (height / 2.0).round());
+    // Drawn Z first, then Y, then X: an axis pointing at the camera hides under the others.
+    let axes = [
+        ([0.0, 0.0, 1.0], 0x8080ff),
+        ([0.0, 1.0, 0.0], 0x00ff00),
+        ([1.0, 0.0, 0.0], 0xff0000),
+    ];
+    for pass in [0, 1] {
+        for (axis, color) in axes {
+            let dot = |v: [f32; 3]| axis[0] * v[0] + axis[1] * v[1] + axis[2] * v[2];
+            let (dx, dy) = (dot(right) * AXIS_REACH.0, -dot(up) * AXIS_REACH.1);
+            let steps = dx.abs().max(dy.abs()).ceil().max(1.0) as i32;
+            for step in 0..=steps {
+                let t = step as f32 / steps as f32;
+                let (x, y) = ((dx * t).round(), (dy * t).round());
+                if pass == 0 {
+                    ui.rect(
+                        cx + (x - 1.0) * px,
+                        cy + (y - 1.0) * px,
+                        4.0 * px,
+                        4.0 * px,
+                        rgb(0x000000),
+                        0.0,
+                    );
+                } else {
+                    ui.rect(
+                        cx + x * px,
+                        cy + y * px,
+                        2.0 * px,
+                        2.0 * px,
+                        rgb(color),
+                        0.0,
+                    );
+                }
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -299,12 +460,18 @@ mod tests {
     fn snapshot(target: Option<Target>) -> Snapshot {
         Snapshot {
             fps: 144,
+            fps_limit: Some(120),
+            vsync: true,
+            clouds: "fancy",
+            biome_blend: 2,
+            memory: Some((478, 3996)),
+            gpu: None,
+            gui_scale: 2.0,
+            cpu: None,
+            dimension: "minecraft:overworld".into(),
             position: [10.5, 64.0, -3.25],
             yaw: 180.0,
             pitch: 12.34,
-            light: Some((15, 3)),
-            biome: Some("minecraft:plains".into()),
-            chunks: 81,
             target,
         }
     }
@@ -312,15 +479,20 @@ mod tests {
     #[test]
     fn left_column_lists_the_player_state() {
         let lines = build(&snapshot(None));
-        assert_eq!(lines.left[0], "Minecraft 1.21.11 (Mako Client)");
-        assert_eq!(lines.left[1], "144 fps");
+        assert_eq!(lines.left[0], "144 fps T: 120 vsync");
+        assert_eq!(lines.left[2], " fancy-clouds B: 2");
+        assert!(lines.left.contains(&"Mem: 11% 478/3996MB".to_string()));
         assert!(
             lines
                 .left
                 .contains(&"XYZ: 10.500 / 64.000 / -3.250".to_string())
         );
         assert!(lines.left.contains(&"Block: 10 64 -4".to_string()));
-        assert!(lines.left.contains(&"Chunk: 10 0 12 in 0 4 -1".to_string()));
+        assert!(
+            lines
+                .left
+                .contains(&"Chunk: 0 4 -1 [0 31 in r.0.-1.mca]".to_string())
+        );
         assert!(
             lines
                 .left
@@ -329,21 +501,15 @@ mod tests {
         assert!(
             lines
                 .left
-                .contains(&"Client Light: 15 (15 sky, 3 block)".to_string())
+                .contains(&"minecraft:overworld FC: 0".to_string())
         );
-        assert!(lines.left.contains(&"Biome: minecraft:plains".to_string()));
-        assert_eq!(lines.left.last().unwrap(), "Chunks: 81 loaded");
-        assert!(lines.right.is_empty());
-    }
-
-    #[test]
-    fn missing_light_and_biome_leave_their_lines_out() {
-        let mut snap = snapshot(None);
-        snap.light = None;
-        snap.biome = None;
-        let lines = build(&snap);
-        assert!(!lines.left.iter().any(|l| l.starts_with("Client Light")));
-        assert!(!lines.left.iter().any(|l| l.starts_with("Biome")));
+        assert!(
+            lines
+                .left
+                .contains(&"Section-relative: 10 00 12".to_string())
+        );
+        assert_eq!(lines.left.last().unwrap(), "To edit: press [F3+F6]");
+        assert_eq!(lines.right, [(VERSION.to_string(), TEXT_COLOR)]);
     }
 
     #[test]
@@ -357,31 +523,21 @@ mod tests {
     }
 
     #[test]
-    fn chunk_line_uses_section_relative_coordinates_below_zero() {
-        assert_eq!(chunk_line([-1, -64, -17]), "Chunk: 15 0 15 in -1 -4 -2");
+    fn chunk_line_names_the_region_file_below_zero() {
+        assert_eq!(
+            chunk_line([-1, -64, -17]),
+            "Chunk: -1 -4 -2 [31 30 in r.-1.-1.mca]"
+        );
+        assert_eq!(section_line([-1, -64, -17]), "Section-relative: 15 00 15");
     }
 
     #[test]
-    fn target_lines_show_the_name_and_colored_properties() {
+    fn a_targeted_block_adds_no_line_to_the_default_screen() {
         let target = Target {
             block: [1, 70, -2],
-            state_name: "minecraft:oak_stairs[facing=east,waterlogged=false,lit=true]".into(),
+            state_name: "minecraft:lever[face=wall]".into(),
         };
-        let lines = build(&snapshot(Some(target)));
-        let text: Vec<&str> = lines.right.iter().map(|(t, _)| t.as_str()).collect();
-        assert_eq!(
-            text,
-            [
-                "Targeted Block: 1, 70, -2",
-                "minecraft:oak_stairs",
-                "facing: east",
-                "waterlogged: false",
-                "lit: true"
-            ]
-        );
-        assert_eq!(lines.right[2].1, TEXT_COLOR);
-        assert_eq!(lines.right[3].1, FALSE_COLOR);
-        assert_eq!(lines.right[4].1, TRUE_COLOR);
+        assert_eq!(build(&snapshot(Some(target))), build(&snapshot(None)));
     }
 
     #[test]

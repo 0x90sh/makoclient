@@ -95,6 +95,8 @@ struct HarnessMap {
     scale: i8,
     centre: [f64; 2],
     tracking: bool,
+    /// Not locked: the tooltip shows the scale line.
+    unlocked: bool,
     /// (type id, world x, world z, turn in degrees)
     markers: Vec<(i32, f64, f64, f64)>,
 }
@@ -171,7 +173,7 @@ fn palette_map(map: &HarnessMap, player: [f64; 3], yaw: f64) -> play_cb::MapItem
     play_cb::MapItemData {
         map_id: id,
         scale,
-        locked: true,
+        locked: !map.unlocked,
         icons: Some(icons),
         patch: Some(play_cb::MapPatch {
             columns: 128,
@@ -206,6 +208,8 @@ pub struct Frame {
     pub done: bool,
     /// Press E, as the oracle's `ui.open = "inventory"` does.
     pub open_inventory: bool,
+    /// Press F3.
+    pub toggle_debug: bool,
     /// Left clicks at these GUI positions (the oracle's raw `ui.x`/`ui.y`, made absolute).
     pub clicks: Vec<(f32, f32)>,
     /// Left clicks on the inventory or crafting screen at positions relative to its panel's
@@ -226,6 +230,8 @@ pub struct Frame {
     /// The real client's game time at this frame, moved to our world's height (banners wave by
     /// block position), so the cloth is where the real one was.
     pub game_time: Option<f64>,
+    /// The harness tick of this frame (20 a second from the first frame).
+    pub tick: u32,
     /// Every swinging lid drawn at this openness (`mako_lid` in the shot's state file, which
     /// the real client does not write: a comparison puts it there).
     pub lid_openness: Option<f32>,
@@ -235,6 +241,8 @@ pub struct Frame {
     pub use_key: bool,
     pub sneak: bool,
     pub forward: bool,
+    /// Back, left and right (`S`, `A`, `D`).
+    pub strafe: [bool; 3],
     /// F5 presses at the start of this step.
     pub f5: u32,
 }
@@ -245,6 +253,7 @@ struct Step {
     use_key: bool,
     sneak: bool,
     forward: bool,
+    strafe: [bool; 3],
     f5: u32,
     tab: bool,
     chat: bool,
@@ -256,6 +265,8 @@ struct Step {
 /// A screen the oracle opens: the player inventory, or a server side window.
 enum Screen {
     Inventory,
+    /// F3, as the oracle's `ui.open = "debug"` presses it.
+    Debug,
     Window {
         kind: i32,
         title: String,
@@ -373,6 +384,15 @@ pub struct Shots {
     /// `harness_recipes`: the oracle's `recipe give` unlocks the jar's recipes and its clicks are
     /// relative to the crafting screen's panel.
     recipes: bool,
+    /// `harness_furnace_recipes`: `recipe give` unlocks the real furnace, blast furnace and
+    /// smoker recipes (the oracle's own packet, `recipe-book-furnaces-1211.hex`).
+    furnace_recipes: bool,
+    /// `harness_furnace_book_open`: the furnace book starts open, as the oracle's saved world
+    /// keeps it after an earlier scenario opened it.
+    furnace_book_open: bool,
+    /// The furnace recipes of the harness's fake server, to answer a place click with the real
+    /// server's ghost.
+    furnace_displays: Vec<(i32, mako_protocol::v774::recipe_book::RecipeDisplay)>,
     /// A container window was opened by the scenario; its clicks count from the window's corner.
     window_opened: bool,
     /// The jar's crafting recipes, read the first time `recipe give` runs.
@@ -461,7 +481,7 @@ struct Fake {
 }
 
 /// The id a server in offline mode gives a player: the version 3 UUID of `OfflinePlayer:<name>`.
-fn offline_uuid(name: &str) -> u128 {
+pub(crate) fn offline_uuid(name: &str) -> u128 {
     let mut digest = md5(format!("OfflinePlayer:{name}").as_bytes());
     digest[6] = digest[6] & 0x0f | 0x30;
     digest[8] = digest[8] & 0x3f | 0x80;
@@ -556,6 +576,23 @@ fn number_format(kind: &str, line: &str, from: usize) -> Result<Option<NumberFor
 
 impl Shots {
     /// `MAKO_SHOT_SCENARIO` (a scenario file) and `MAKO_SHOT_DIR` (where the frames go) turn it on.
+    /// The ghost the real server answers a place click with: the recipe's display, in the
+    /// open window.
+    pub fn ghost_for(
+        &self,
+        display_id: i32,
+        container_id: i32,
+    ) -> Option<recipe_cb::PlaceGhostRecipe> {
+        let (_, display) = self
+            .furnace_displays
+            .iter()
+            .find(|(id, _)| *id == display_id)?;
+        Some(recipe_cb::PlaceGhostRecipe {
+            container_id,
+            display: display.clone(),
+        })
+    }
+
     pub fn from_env() -> Result<Option<Self>> {
         let Some(file) = std::env::var_os("MAKO_SHOT_SCENARIO") else {
             return Ok(None);
@@ -584,6 +621,8 @@ impl Shots {
                 use_key: step["keys"].as_str().is_some_and(|k| k.contains('U')),
                 sneak: step["keys"].as_str().is_some_and(|k| k.contains('N')),
                 forward: step["keys"].as_str().is_some_and(|k| k.contains('W')),
+                strafe: ['S', 'A', 'D']
+                    .map(|c| step["keys"].as_str().is_some_and(|k| k.contains(c))),
                 f5: step["f5"].as_u64().unwrap_or(0) as u32,
                 tab: step["tab"].as_bool().unwrap_or(false),
                 chat: step["chat"].as_bool().unwrap_or(false),
@@ -645,6 +684,8 @@ impl Shots {
                 .unwrap_or_default();
             let screen = if event["ui"]["open"].as_str() == Some("inventory") {
                 Some(Screen::Inventory)
+            } else if event["ui"]["open"].as_str() == Some("debug") {
+                Some(Screen::Debug)
             } else if event["trade"].as_bool() == Some(true) {
                 Some(Screen::Trade)
             } else if let Some(window) = event["open"].as_object() {
@@ -910,6 +951,7 @@ impl Shots {
                             m["z"].as_f64().unwrap_or(0.0),
                         ],
                         tracking: m["tracking"].as_bool().unwrap_or(false),
+                        unlocked: m["unlocked"].as_bool().unwrap_or(false),
                         markers: m["decorations"]
                             .as_array()
                             .into_iter()
@@ -940,6 +982,9 @@ impl Shots {
             creative: json["creative"].as_bool().unwrap_or(false),
             hardcore: json["harness_hardcore"].as_bool().unwrap_or(false),
             recipes: json["harness_recipes"].as_bool().unwrap_or(false),
+            furnace_recipes: json["harness_furnace_recipes"].as_bool().unwrap_or(false),
+            furnace_displays: Vec::new(),
+            furnace_book_open: json["harness_furnace_book_open"].as_bool().unwrap_or(false),
             window_opened: false,
             recipe_book: None,
             cursor: json["harness_cursor"]
@@ -952,11 +997,21 @@ impl Shots {
                         text.push_str(&format!("{key}:{number}\n"));
                     }
                 }
+                if let Some(yaw) = json["harness_vex_wing_yaw"].as_f64() {
+                    mako_render::v774::mob_models::VEX_WING_YAW_PIN
+                        .store((yaw as f32).to_bits(), std::sync::atomic::Ordering::Relaxed);
+                }
                 if let Some(angle) = json["harness_vex_wing"].as_f64() {
                     mako_render::v774::mob_models::VEX_WING_PIN.store(
                         (angle as f32).to_bits(),
                         std::sync::atomic::Ordering::Relaxed,
                     );
+                }
+                // Entity animation follows harness ticks, not the wall clock (slow frames do not
+                // push an animation phase ahead).
+                if json["harness_tick_clock"].as_bool().unwrap_or(false) {
+                    crate::v774_game::entities::SHOT_TICK_CLOCK
+                        .store(true, std::sync::atomic::Ordering::Relaxed);
                 }
                 // Only for layer pairing shots: pin one warden spots layer.
                 if let Some(force) = json["harness_spot_force"].as_u64() {
@@ -1139,6 +1194,7 @@ impl Shots {
         }
         let tick =
             (now - self.started_at.unwrap_or(now)).as_millis() as u32 / TICK.as_millis() as u32;
+        frame.tick = tick;
         while self.next_event < self.events.len() && self.events[self.next_event].tick <= tick {
             let commands = self.events[self.next_event].commands.clone();
             for (at, state) in self.events[self.next_event].blocks.clone() {
@@ -1160,10 +1216,12 @@ impl Shots {
             let middle = WINDOW.0 as f32 / f32::from(GUI_SCALE) / 2.0;
             if let Some(click) = self.events[self.next_event - 1].click {
                 if self.window_opened {
-                    // A 176x166 window, centred in the 427x240 GUI with integer halves.
+                    // A 176x166 window, centred in the 427x240 GUI with integer halves; an open
+                    // furnace book pushes it 77 to the right.
+                    let shift = if self.furnace_book_open { 77.0 } else { 0.0 };
                     frame
                         .container_clicks
-                        .push((125.0 + click.0, 37.0 + click.1));
+                        .push((125.0 + shift + click.0, 37.0 + click.1));
                 } else if centered {
                     frame.clicks.push((middle + click.0, click.1));
                 } else if self.recipes {
@@ -1193,6 +1251,7 @@ impl Shots {
             }
             match screen {
                 Some(Screen::Inventory) => frame.open_inventory = true,
+                Some(Screen::Debug) => frame.toggle_debug = true,
                 Some(screen) => {
                     self.window_opened = true;
                     self.open_window(screen, items, &mut frame.events);
@@ -1228,6 +1287,7 @@ impl Shots {
         frame.use_key = step.use_key;
         frame.sneak = step.sneak;
         frame.forward = step.forward;
+        frame.strafe = step.strafe;
         if tick + 1 >= self.step_end {
             if let Some(shot) = step.shot.clone() {
                 frame.shot = Some(shot);
@@ -1601,7 +1661,7 @@ impl Shots {
             }
         }
         // The maps the oracle created before the scenario: the palette picture, locked.
-        for map in &self.maps {
+        for map in self.maps.iter().filter(|map| !map.unlocked) {
             let player = self.start.position;
             out.push(PlayEvent::MapItemData(Box::new(palette_map(
                 map,
@@ -1866,17 +1926,21 @@ impl Shots {
                 name,
                 amplifier as i32,
                 duration as i32,
-                FLAG_PARTICLES
-                    | if effect["icon"].as_bool().unwrap_or(true) {
-                        FLAG_ICON
-                    } else {
-                        0
-                    }
-                    | if effect["ambient"].as_bool().unwrap_or(false) {
-                        FLAG_AMBIENT
-                    } else {
-                        0
-                    },
+                // The oracle gives its own effects with the particles hidden and records
+                // `particles` (visible) per effect; older state files have none, so hidden.
+                if effect["particles"].as_bool().unwrap_or(false) {
+                    FLAG_PARTICLES
+                } else {
+                    0
+                } | if effect["icon"].as_bool().unwrap_or(true) {
+                    FLAG_ICON
+                } else {
+                    0
+                } | if effect["ambient"].as_bool().unwrap_or(false) {
+                    FLAG_AMBIENT
+                } else {
+                    0
+                },
             ));
         }
         for effect_id in std::mem::replace(&mut self.effects_shown, shown) {
@@ -2068,7 +2132,7 @@ impl Shots {
                 data,
             } => (kind, title, items, book, data),
             Screen::Trade => (19, "Farmer".to_string(), Vec::new(), false, Vec::new()),
-            Screen::Inventory => return,
+            Screen::Inventory | Screen::Debug => return,
         };
         let count = match kind {
             0..=5 => (kind as usize + 1) * 9,
@@ -2233,6 +2297,37 @@ impl Shots {
                         replace: true,
                     },
                 )));
+            }
+            ("recipe", "give") if self.furnace_recipes => {
+                let hex =
+                    include_str!("../../mako-difftest/fixtures/recipe-book-furnaces-1211.hex");
+                let bytes: Vec<u8> = (0..hex.trim().len() / 2)
+                    .filter_map(|i| u8::from_str_radix(&hex.trim()[i * 2..i * 2 + 2], 16).ok())
+                    .collect();
+                match <recipe_cb::RecipeBookAdd as mako_protocol::Packet>::decode_body(
+                    &mut bytes.as_slice(),
+                ) {
+                    // Replace what the harness's own server sent at join (its crafting and,
+                    // since the server loads smelting recipes, smelting entries): the oracle's
+                    // book holds the real packet only.
+                    Ok(mut add) => {
+                        add.replace = true;
+                        self.furnace_displays = add
+                            .entries
+                            .iter()
+                            .map(|e| (e.display_id, e.display.clone()))
+                            .collect();
+                        out.push(PlayEvent::RecipeBookAdd(Box::new(add)));
+                    }
+                    Err(error) => log::warn!("the furnace recipes do not decode: {error}"),
+                }
+                if self.furnace_book_open {
+                    let mut books = [mako_protocol::v774::recipe_book::BookSetting::default(); 4];
+                    books[1].open = true;
+                    out.push(PlayEvent::RecipeBookSettings(
+                        recipe_cb::RecipeBookSettings { books },
+                    ));
+                }
             }
             ("effect", "give") => {
                 let seconds: i32 = words.get(4).and_then(|s| s.parse().ok()).unwrap_or(30);
@@ -2575,7 +2670,7 @@ impl Shots {
                     z: at[2],
                 };
                 // Fire at the player's feet sets the player alight: the server sends the burning flag.
-                if state.contains("fire") && at == [0, 4, 0] {
+                if (state.contains("fire") || state.contains("lava")) && at == [0, 4, 0] {
                     out.push(PlayEvent::SetEntityData(meta_cb::SetEntityData {
                         entity_id,
                         entries: vec![EntityDataEntry {
@@ -2833,6 +2928,34 @@ impl Shots {
                         });
                     }
                 }
+                // profile:{texture:"..",model:"slim",cape:"..",elytra:".."} of a mannequin.
+                if mannequin && let Some(at) = line.find("profile:{") {
+                    let body = line[at + 9..].split('}').next().unwrap_or("");
+                    let field = |key: &str| {
+                        body.find(&format!("{key}:\""))
+                            .map(|k| body[k + key.len() + 2..].split('"').next().unwrap_or(""))
+                            .map(str::to_string)
+                    };
+                    let patch = mako_protocol::v774::slot::PlayerSkinPatch {
+                        body: field("texture"),
+                        cape: field("cape"),
+                        elytra: field("elytra"),
+                        model: field("model").map(|m| i32::from(m == "slim")),
+                    };
+                    meta.push(EntityDataEntry {
+                        index: 17,
+                        value: EntityDataValue::ResolvableProfile(Box::new(
+                            mako_protocol::v774::slot::ResolvableProfile {
+                                profile: mako_protocol::v774::slot::ProfileKind::Partial {
+                                    name: None,
+                                    uuid: None,
+                                    properties: Vec::new(),
+                                },
+                                skin_patch: patch,
+                            },
+                        )),
+                    });
+                }
                 if raw_type == "minecraft:item"
                     && let Some(at) = line.find("Item:{id:\"")
                 {
@@ -2950,7 +3073,9 @@ impl Shots {
                 // Fire:<ticks>, Invisible:1b or an invisibility effect, and pose:"crouching" are
                 // bits of the shared flags byte (index 0); one entry so none overwrites another.
                 let mut flags = 0u8;
-                if line.contains("Fire:") {
+                // What a rider carries in `Passengers` is the rider's, not the vehicle's.
+                let own_line = line.split("Passengers:[").next().unwrap_or(line);
+                if own_line.contains("Fire:") {
                     flags |= 0x01;
                 }
                 if line.contains("pose:\"crouching\"") {
@@ -3073,6 +3198,37 @@ impl Shots {
                         },
                     });
                 }
+                if raw_type.ends_with("boat") || raw_type.ends_with("raft") {
+                    // The paddle flags the oracle's boats carry in entity data 11 and 12.
+                    for (key, index) in
+                        [("LeftPaddleTurning:1b", 11), ("RightPaddleTurning:1b", 12)]
+                    {
+                        if line.contains(key) {
+                            meta.push(EntityDataEntry {
+                                index,
+                                value: EntityDataValue::Boolean(true),
+                            });
+                        }
+                    }
+                }
+                if raw_type.ends_with("minecart") {
+                    // DisplayState:{Name:"minecraft:pumpkin"} and DisplayOffset:2.
+                    if let Some(at) = line.find("DisplayState:{Name:\"") {
+                        let name = line[at + 20..].split('"').next().unwrap_or("");
+                        if let Some(state) = Self::state_id(blocks, name) {
+                            meta.push(EntityDataEntry {
+                                index: 11,
+                                value: EntityDataValue::BlockState(state as i32),
+                            });
+                        }
+                    }
+                    if let Some(offset) = nbt_number(line, "DisplayOffset:") {
+                        meta.push(EntityDataEntry {
+                            index: 12,
+                            value: EntityDataValue::Int(offset),
+                        });
+                    }
+                }
                 meta.extend(passive_meta(raw_type, line));
                 if !meta.is_empty() {
                     out.push(PlayEvent::SetEntityData(meta_cb::SetEntityData {
@@ -3080,22 +3236,39 @@ impl Shots {
                         entries: meta,
                     }));
                 }
-                // Passengers:[{id:"minecraft:villager",...}]: one rider, summoned at the same
-                // spot and linked like the server's Set Passengers.
-                if let Some(at) = line.find("Passengers:[{id:\"") {
-                    let rider = line[at + 17..].split('"').next().unwrap_or("").to_string();
-                    let rider_line = format!(
-                        "summon {rider} {} {} {} {{NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[0f,0f]}}",
-                        word(2),
-                        word(3),
-                        word(4)
-                    );
-                    let mut events = self.command(&rider_line, player_id, (items, blocks))?;
-                    out.append(&mut events);
-                    if let Some(&(rider_id, ..)) = self.summoned.last() {
+                // Passengers:[{id:"minecraft:villager",...},...]: each rider summoned at the same
+                // spot and all linked like the server's Set Passengers.
+                if let Some(at) = line.find("Passengers:[") {
+                    let list = line[at..].split("}]").next().unwrap_or("");
+                    let riders: Vec<(String, bool)> = list
+                        .split("id:\"")
+                        .skip(1)
+                        .map(|r| {
+                            (
+                                r.split('"').next().unwrap_or("").to_string(),
+                                r.contains("Fire:"),
+                            )
+                        })
+                        .collect();
+                    let mut ids = Vec::new();
+                    for (rider, burning) in riders {
+                        let fire = if burning { "Fire:32000s," } else { "" };
+                        let rider_line = format!(
+                            "summon {rider} {} {} {} {{{fire}NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[0f,0f]}}",
+                            word(2),
+                            word(3),
+                            word(4)
+                        );
+                        let mut events = self.command(&rider_line, player_id, (items, blocks))?;
+                        out.append(&mut events);
+                        if let Some(&(rider_id, ..)) = self.summoned.last() {
+                            ids.push(rider_id);
+                        }
+                    }
+                    if !ids.is_empty() {
                         out.push(PlayEvent::Passengers(entity_cb::SetPassengers {
                             entity_id,
-                            passengers: vec![rider_id],
+                            passengers: ids,
                         }));
                     }
                 }
@@ -4058,6 +4231,25 @@ fn passive_meta(raw_type: &str, line: &str) -> Vec<EntityDataEntry> {
         }
         "minecraft:goat" if line.contains("IsScreamingGoat:1b") => {
             out.push(entry(17, EntityDataValue::Boolean(true)));
+        }
+        "minecraft:goat" if line.contains("HasLeftHorn:0b") || line.contains("HasRightHorn:0b") => {
+            out.push(entry(
+                18,
+                EntityDataValue::Boolean(!line.contains("HasLeftHorn:0b")),
+            ));
+            out.push(entry(
+                19,
+                EntityDataValue::Boolean(!line.contains("HasRightHorn:0b")),
+            ));
+        }
+        "minecraft:armadillo" if line.contains("state:") => {
+            let state = match nbt_text(line, "state:") {
+                Some("rolling") => 1,
+                Some("scared") => 2,
+                Some("unrolling") => 3,
+                _ => 0,
+            };
+            out.push(entry(17, EntityDataValue::ArmadilloState(state)));
         }
         "minecraft:turtle" if line.contains("HasEgg:1b") => {
             out.push(entry(17, EntityDataValue::Boolean(true)));
