@@ -258,7 +258,7 @@ impl Builder {
         }
         let clear = read(&format!("assets/minecraft/textures/block/{name}.png"))
             .and_then(|bytes| mako_assets::decode_png(&bytes).ok())
-            .is_some_and(|image| image.rgba.chunks_exact(4).any(|px| px[3] == 0));
+            .is_some_and(|image| image.rgba.iter().skip(3).step_by(4).any(|a| *a == 0));
         self.clear_pixels.insert(name.to_string(), clear);
         clear
     }
