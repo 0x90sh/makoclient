@@ -1573,7 +1573,7 @@ impl Shots {
             }
         }
         // The maps the oracle created before the scenario: the palette picture, locked.
-        for map in &self.maps {
+        for map in self.maps.iter().filter(|map| !map.unlocked) {
             let player = self.start.position;
             out.push(PlayEvent::MapItemData(Box::new(palette_map(
                 map,
