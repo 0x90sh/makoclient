@@ -218,6 +218,18 @@
    "server_fake_player": {
     "all": true
    }
+  },
+  {
+   "tick": 24,
+   "commands": [
+    "team join red Zed"
+   ]
+  },
+  {
+   "tick": 36,
+   "commands": [
+    "team leave Zed"
+   ]
   }
  ],
  "cleanup": [
