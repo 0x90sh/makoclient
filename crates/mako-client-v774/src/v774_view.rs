@@ -3,7 +3,7 @@
 //! it would sit in. Nothing here changes what the player does or sends: the view only moves where
 //! the picture is taken from.
 
-use mako_physics_v774::{Aabb, CollisionWorld, raycast_block_in, view_vector};
+use mako_physics_v774::{Aabb, CollisionWorld, WorldCollider, raycast_block_in, view_vector};
 
 /// How far the third-person camera sits from the eye in the open.
 pub const THIRD_PERSON_DISTANCE: f64 = 4.0;
@@ -39,6 +39,37 @@ pub struct View {
     pub eye: [f64; 3],
     pub yaw: f32,
     pub pitch: f32,
+}
+
+/// Blocks the camera sees through although the player cannot walk through them: glass, tinted
+/// glass and stained glass (measured with the real client; panes and bars are not among them).
+pub fn camera_sees_through(short_name: &str) -> bool {
+    short_name == "glass" || short_name == "tinted_glass" || short_name.ends_with("_stained_glass")
+}
+
+/// The world as the camera sees it: the collision shapes of the blocks, minus clear glass.
+pub struct CameraWorld<'a>(pub WorldCollider<'a>);
+
+impl CollisionWorld for CameraWorld<'_> {
+    fn block_physics(&self, x: i32, y: i32, z: i32) -> mako_physics_v774::BlockPhysics {
+        self.0.block_physics(x, y, z)
+    }
+
+    fn block_boxes(&self, x: i32, y: i32, z: i32, out: &mut Vec<Aabb>) {
+        let clear = self
+            .0
+            .world
+            .block(x, y, z)
+            .and_then(|state| self.0.registry.block(state))
+            .is_some_and(|entry| camera_sees_through(&entry.short_name));
+        if !clear {
+            self.0.block_boxes(x, y, z, out);
+        }
+    }
+
+    fn is_loaded(&self, chunk_x: i32, chunk_z: i32) -> bool {
+        self.0.is_loaded(chunk_x, chunk_z)
+    }
 }
 
 /// The distance the camera may back off along `back` (a unit vector from the eye) before a
@@ -131,6 +162,22 @@ mod tests {
     }
 
     #[test]
+    fn only_clear_glass_is_seen_through() {
+        for name in ["glass", "tinted_glass", "red_stained_glass"] {
+            assert!(camera_sees_through(name), "{name}");
+        }
+        for name in [
+            "glass_pane",
+            "red_stained_glass_pane",
+            "ice",
+            "oak_leaves",
+            "barrier",
+        ] {
+            assert!(!camera_sees_through(name), "{name}");
+        }
+    }
+
+    #[test]
     fn f5_cycles_back_front_first() {
         let mut view = Perspective::First;
         let mut seen = Vec::new();
@@ -182,7 +229,9 @@ mod tests {
             0.0,
             &mut boxes,
         );
-        // The wall's face is at z -1, 1.5 blocks behind the eye.
-        assert!((view.eye[2] - -1.0).abs() < 1e-6, "{view:?}");
+        // The wall's face is at z -1, 1.5 blocks behind the eye. The corner rays are measured to
+        // the eye, so the camera backs off sqrt(1.5^2 + 0.1^2 + 0.1^2) = 1.5067 (the real client
+        // puts it at z -1.0067 in `1.21.11-camera/02_wall_2`).
+        assert!((view.eye[2] - -1.00665).abs() < 1e-4, "{view:?}");
     }
 }

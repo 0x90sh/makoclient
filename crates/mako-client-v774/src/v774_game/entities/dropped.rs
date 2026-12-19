@@ -168,7 +168,7 @@ impl DroppedItems {
         }
     }
 
-    fn ensure(&mut self, name: &str, bake: &mut dyn FnMut(&str) -> Option<HeldSprite>) {
+    pub fn ensure(&mut self, name: &str, bake: &mut dyn FnMut(&str) -> Option<HeldSprite>) {
         if let Some(&slot) = self.resident.get(name) {
             let index = usize::from(slot - item_ring_start());
             if let Some((_, used)) = &mut self.ring[index] {

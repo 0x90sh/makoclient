@@ -291,6 +291,8 @@ pub struct Game {
     #[cfg(feature = "dev")]
     shot_attack: bool,
     shot_use: bool,
+    shot_sneak: bool,
+    shot_forward: bool,
     /// True once the measured world has loaded and the clock was restarted.
     stats_live: bool,
 }
@@ -477,6 +479,8 @@ impl Game {
             #[cfg(feature = "dev")]
             shot_attack: false,
             shot_use: false,
+            shot_sneak: false,
+            shot_forward: false,
             stats_live: false,
             shell: false,
             exit: None,
@@ -2202,8 +2206,9 @@ impl Game {
         if self.perspective.is_first() || !self.in_world_view() {
             return;
         }
-        let collider =
-            WorldCollider::new(&self.world, &self.assets.registry).with_table(&self.assets.physics);
+        let collider = crate::v774_view::CameraWorld(
+            WorldCollider::new(&self.world, &self.assets.registry).with_table(&self.assets.physics),
+        );
         let eye = self.camera.eye();
         let view = view_for(
             self.perspective,
@@ -3389,6 +3394,14 @@ impl Game {
         }
         for _ in 0..frame.f5 {
             self.perspective = self.perspective.next();
+        }
+        if frame.sneak != self.shot_sneak {
+            self.shot_sneak = frame.sneak;
+            self.action(Action::Sneak, frame.sneak);
+        }
+        if frame.forward != self.shot_forward {
+            self.shot_forward = frame.forward;
+            self.action(Action::Forward, frame.forward);
         }
         if frame.use_key != self.shot_use {
             self.shot_use = frame.use_key;

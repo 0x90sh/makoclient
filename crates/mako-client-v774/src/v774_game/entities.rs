@@ -774,6 +774,21 @@ impl EntitiesV774Client {
         bake: &mut dyn FnMut(&str) -> Option<HeldSprite>,
     ) {
         self.dropped.prepare(world, center, range, bake);
+        // The own model's held items (third person) need cells too.
+        if self.own.active
+            && let Some(entity) = self.own.store.iter().next()
+        {
+            for hand in [dropped::MAIN_HAND, dropped::OFF_HAND] {
+                if let Some(name) = entity
+                    .equipment
+                    .get(&hand)
+                    .filter(|stack| !stack.is_empty())
+                    .and_then(|stack| world.item_name(stack.item_id))
+                {
+                    self.dropped.ensure(name, bake);
+                }
+            }
+        }
     }
 
     pub fn drain_item_uploads(&mut self) -> std::vec::Drain<'_, (u16, Image)> {

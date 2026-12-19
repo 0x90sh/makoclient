@@ -108,6 +108,8 @@ pub struct Frame {
     pub attack: bool,
     /// The use key is held (`U`).
     pub use_key: bool,
+    pub sneak: bool,
+    pub forward: bool,
     /// F5 presses at the start of this step.
     pub f5: u32,
 }
@@ -116,6 +118,8 @@ struct Step {
     ticks: u32,
     attack: bool,
     use_key: bool,
+    sneak: bool,
+    forward: bool,
     f5: u32,
     tab: bool,
     chat: bool,
@@ -300,6 +304,8 @@ impl Shots {
                 ticks: step["ticks"].as_u64().context("a step needs ticks")? as u32,
                 attack: step["keys"].as_str().is_some_and(|k| k.contains('L')),
                 use_key: step["keys"].as_str().is_some_and(|k| k.contains('U')),
+                sneak: step["keys"].as_str().is_some_and(|k| k.contains('N')),
+                forward: step["keys"].as_str().is_some_and(|k| k.contains('W')),
                 f5: step["f5"].as_u64().unwrap_or(0) as u32,
                 tab: step["tab"].as_bool().unwrap_or(false),
                 chat: step["chat"].as_bool().unwrap_or(false),
@@ -737,6 +743,8 @@ impl Shots {
         frame.chat = step.chat;
         frame.attack = step.attack;
         frame.use_key = step.use_key;
+        frame.sneak = step.sneak;
+        frame.forward = step.forward;
         if tick + 1 >= self.step_end {
             if let Some(shot) = step.shot.clone() {
                 frame.shot = Some(shot);
