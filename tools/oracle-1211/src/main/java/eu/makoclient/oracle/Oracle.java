@@ -2997,6 +2997,28 @@ public final class Oracle {
 			}
 			return;
 		}
+		if ("debug".equals(action.open)) {
+			// F3 through the real keyboard handler: take its GLFW key callback, call it, put it back.
+			try {
+				Object window = mc.getWindow();
+				long handle;
+				try {
+					handle = (Long) window.getClass().getMethod("handle").invoke(window);
+				} catch (NoSuchMethodException e) {
+					handle = (Long) window.getClass().getMethod("getWindow").invoke(window);
+				}
+				org.lwjgl.glfw.GLFWKeyCallback previous = org.lwjgl.glfw.GLFW.glfwSetKeyCallback(handle, null);
+				if (previous == null) {
+					throw new IllegalStateException("no key callback");
+				}
+				previous.invoke(handle, 292, 0, org.lwjgl.glfw.GLFW.GLFW_PRESS, 0);
+				previous.invoke(handle, 292, 0, org.lwjgl.glfw.GLFW.GLFW_RELEASE, 0);
+				org.lwjgl.glfw.GLFW.glfwSetKeyCallback(handle, previous);
+			} catch (ReflectiveOperationException e) {
+				throw new IllegalStateException("cannot press F3", e);
+			}
+			return;
+		}
 		if (action.open != null) {
 			openOptionsScreen(mc, action.open);
 			return;
