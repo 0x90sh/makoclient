@@ -319,6 +319,10 @@ pub struct ServerScreens {
     prompt: Option<UrlPrompt>,
     /// A link prompt that came from the pause menu ended: the pause menu is shown again.
     reopen_pause: bool,
+    /// The "Note about custom screens" over the Server Links list (the warning button), its two
+    /// buttons (Disconnect, Back), and whether Disconnect was pressed.
+    info: Option<[Rect; 2]>,
+    disconnect: bool,
     links: Vec<LinkEntry>,
     clipboard: Option<SystemClipboard>,
 }
@@ -573,6 +577,8 @@ impl ServerScreens {
             screen: None,
             prompt: None,
             reopen_pause: false,
+            info: None,
+            disconnect: false,
             links: Vec::new(),
             clipboard: None,
         }
@@ -586,6 +592,11 @@ impl ServerScreens {
     /// link or copy it (measured: two lines, "Open in Browser", "Copy to Clipboard", "Cancel"), and
     /// Copy and Cancel both lead back to the pause menu.
     /// The pause menu's link prompt ended (Copy, Cancel, Escape or Open): show the pause menu again.
+    /// Disconnect on the custom screen note was pressed: the game leaves the server.
+    pub fn take_disconnect(&mut self) -> bool {
+        std::mem::take(&mut self.disconnect)
+    }
+
     pub fn take_reopen_pause(&mut self) -> bool {
         std::mem::take(&mut self.reopen_pause)
     }
@@ -800,6 +811,12 @@ impl ServerScreens {
         now: Instant,
     ) -> Outcome {
         let _ = now;
+        if self.info.is_some() {
+            if code == KeyCode::Escape {
+                self.info = None;
+            }
+            return Outcome::default();
+        }
         if let Some(prompt) = &self.prompt {
             if code == KeyCode::Escape {
                 self.reopen_pause = prompt.trusted;
@@ -919,6 +936,27 @@ impl ServerScreens {
         now: Instant,
     ) -> Outcome {
         let mut out = Outcome::default();
+        if let Some(buttons) = self.info {
+            if button == MouseButton::Left {
+                if buttons[0].contains(cursor) {
+                    self.disconnect = true;
+                    self.info = None;
+                } else if buttons[1].contains(cursor) {
+                    self.info = None;
+                }
+            }
+            return out;
+        }
+        if let Some(Screen::Dialog(stack)) = &self.screen
+            && button == MouseButton::Left
+            && self.prompt.is_none()
+            && let Some(top) = stack.last()
+            && matches!(top.dialog.kind, Kind::ServerLinks { .. })
+            && top.icon.contains(cursor)
+        {
+            self.info = Some([Rect::new(0.0, 0.0, 0.0, 0.0); 2]);
+            return out;
+        }
         if let Some(prompt) = &self.prompt {
             if button != MouseButton::Left {
                 return out;
@@ -1186,7 +1224,7 @@ impl ServerScreens {
         textures: &ContainerTextures,
     ) {
         let size = ui.size();
-        let asking = self.prompt.is_some();
+        let asking = self.prompt.is_some() || self.info.is_some();
         match &mut self.screen {
             None => {}
             Some(Screen::Sign(sign)) => draw_sign(ui, sign, size, lang, now, cursor, textures),
@@ -1202,6 +1240,20 @@ impl ServerScreens {
         }
         if let Some(prompt) = &mut self.prompt {
             draw_prompt(ui, prompt, size, cursor, lang);
+        } else if let Some(buttons) = &mut self.info {
+            draw_info(ui, buttons, size, cursor, lang);
+        } else if let Some(Screen::Dialog(stack)) = &self.screen
+            && let Some(top) = stack.last()
+            && matches!(top.dialog.kind, Kind::ServerLinks { .. })
+            && top.icon.contains(cursor)
+        {
+            // The warning button's tooltip (measured on the real client, oracle run 50527630411).
+            let text = translate(
+                lang,
+                "menu.custom_screen_info.tooltip",
+                "This is a custom screen. Click here to learn more.",
+            );
+            draw_tooltip(ui, &[vec![plain_span(text)]], cursor);
         }
     }
 }
@@ -1781,6 +1833,55 @@ fn draw_dialog(
     }
 }
 
+/// The note about custom screens (real frame `links_info`, oracle run 50527630411): the title from y 49,
+/// the text wrapped at about 366 and centred from y 66 with a blank row between paragraphs, and Disconnect
+/// and Back (150 wide, 4 apart) at y 171.
+fn draw_info(
+    ui: &mut Ui,
+    buttons: &mut [Rect; 2],
+    (w, _h): (f32, f32),
+    cursor: (f32, f32),
+    lang: &Lang,
+) {
+    crate::v774_pause::Pause::draw_shade(ui);
+    let cx = (w / 2.0).floor();
+    let title = translate(
+        lang,
+        "menu.custom_screen_info.title",
+        "Note about custom screens",
+    );
+    let tw = ui.text_width(title, TEXT_SIZE, Weight::Regular);
+    crate::v774_options::shadowed(ui, (cx - tw / 2.0).floor(), 49.0, title, WHITE);
+    let contents = translate(
+        lang,
+        "menu.custom_screen_info.contents",
+        "The contents of this screen are controlled by third-party servers and maps that are not owned, operated, or supervised by Mojang Studios or Microsoft.\n\nHandle with care! Always be careful when following links and never give away your personal information, including login details.\n\nIf this screen prevents you from playing, you can also disconnect from the current server by using the button below.",
+    );
+    let mut y = 65.0;
+    for paragraph in contents.split('\n') {
+        if paragraph.is_empty() {
+            y += LINE;
+            continue;
+        }
+        for line in wrap_spans(ui, &[plain_span(paragraph)], 367.0) {
+            let text: String = line.iter().map(|span| span.text.as_str()).collect();
+            let text = text.trim_end();
+            let lw = ui.text_width(text, TEXT_SIZE, Weight::Regular);
+            crate::v774_options::shadowed(ui, (cx - lw / 2.0).floor() + 1.0, y, text, WHITE);
+            y += LINE;
+        }
+    }
+    buttons[0] = Rect::new(cx - 152.0, 171.0, 150.0, BUTTON_H);
+    buttons[1] = Rect::new(cx + 2.0, 171.0, 150.0, BUTTON_H);
+    let labels = [
+        translate(lang, "menu.disconnect", "Disconnect"),
+        translate(lang, "gui.back", "Back"),
+    ];
+    for (rect, label) in buttons.iter().zip(labels) {
+        draw_button(ui, *rect, label, true, rect.contains(cursor), WHITE);
+    }
+}
+
 fn draw_prompt(
     ui: &mut Ui,
     prompt: &mut UrlPrompt,
@@ -2275,6 +2376,68 @@ mod tests {
         let out = click_first(&mut screens);
         assert!(out.send.is_empty());
         assert!(screens.prompt.is_some());
+    }
+
+    /// The warning button opens the note about custom screens (real frame `links_info`): Back returns
+    /// to the list, Disconnect asks the game to leave, Escape closes it.
+    #[test]
+    fn the_warning_button_opens_the_custom_screen_note() {
+        let mut screens = ServerScreens::new();
+        screens.set_links(
+            &ServerLinks {
+                links: vec![mako_protocol::v774::screens::clientbound::ServerLink {
+                    label: ServerLinkLabel::Known(6),
+                    url: "https://example.com".into(),
+                }],
+            },
+            &lang(),
+        );
+        screens.open_links(&lang(), now());
+        let draw = |screens: &mut ServerScreens, cursor: (f32, f32)| {
+            let mut ui = Ui::new();
+            ui.begin(854, 480, 2.0);
+            screens.draw(&mut ui, cursor, &lang(), now(), &ContainerTextures::empty());
+        };
+        draw(&mut screens, (0.0, 0.0));
+        let icon = {
+            let Some(Screen::Dialog(stack)) = &screens.screen else {
+                panic!("no links screen")
+            };
+            stack.last().unwrap().icon
+        };
+        let at = (icon.x + 3.0, icon.y + 3.0);
+        draw(&mut screens, at);
+        screens.press(MouseButton::Left, at, SIZE, &lang(), now());
+        assert!(screens.info.is_some());
+        draw(&mut screens, (0.0, 0.0));
+        let [disconnect, back] = screens.info.unwrap();
+        assert_eq!(
+            [disconnect, back].map(|r| (r.x, r.y, r.w)),
+            [(61.0, 171.0, 150.0), (215.0, 171.0, 150.0)]
+        );
+        screens.press(
+            MouseButton::Left,
+            (back.x + 2.0, back.y + 2.0),
+            SIZE,
+            &lang(),
+            now(),
+        );
+        assert!(screens.info.is_none() && screens.is_open());
+        assert!(!screens.take_disconnect());
+        screens.press(MouseButton::Left, at, SIZE, &lang(), now());
+        draw(&mut screens, (0.0, 0.0));
+        screens.key(KeyCode::Escape, None, false, false, &lang(), now());
+        assert!(screens.info.is_none());
+        screens.press(MouseButton::Left, at, SIZE, &lang(), now());
+        draw(&mut screens, (0.0, 0.0));
+        screens.press(
+            MouseButton::Left,
+            (disconnect.x + 2.0, disconnect.y + 2.0),
+            SIZE,
+            &lang(),
+            now(),
+        );
+        assert!(screens.take_disconnect());
     }
 
     #[test]

@@ -5283,6 +5283,9 @@ impl ApplicationHandler for Game {
                             Instant::now(),
                         );
                         self.screens_outcome(out);
+                        if self.server_screens.take_disconnect() {
+                            self.pause_action(PauseAction::Quit, event_loop);
+                        }
                     } else if button == MouseButton::Left {
                         self.server_screens.release();
                     }

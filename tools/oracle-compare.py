@@ -114,6 +114,8 @@ REGIONS = {
     "links header": (300, 0, 260, 66),
     "links list": (110, 62, 650, 350),
     "links back": (220, 420, 420, 50),
+    "links note text": (40, 125, 770, 175),
+    "links note buttons": (110, 335, 630, 55),
     "pause title": (360, 70, 140, 36),
     # Text-free boxes of the same size in the same frame, the noise baseline of the title boxes
     # (blurred world and darkening only).
@@ -533,6 +535,7 @@ for _shot in ("open", "ghost", "tab_equipment", "craftable", "placed", "page2"):
 FOCUS["server_links-pause"] = ["pause buttons"]
 FOCUS["server_links-screen"] = ["links header", "links list", "links back"]
 FOCUS["server_links-confirm"] = ["dialog"]
+FOCUS["server_links_info-info"] = ["links note text", "links note buttons"]
 for _m in ("base", "early", "late"):
     FOCUS[f"chat_delay-{_m}"] = ["chat rows"]
 for _s in ("chat_scale", "chat_look", "chat_size", "chat_default"):
