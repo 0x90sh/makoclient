@@ -177,7 +177,7 @@
    }
   },
   {
-   "tick": 60,
+   "tick": 120,
    "ui": {
     "mouse": "move",
     "centered": true,
@@ -186,7 +186,7 @@
    }
   },
   {
-   "tick": 86,
+   "tick": 260,
    "ui": {
     "mouse": "move",
     "centered": true,
@@ -195,7 +195,7 @@
    }
   },
   {
-   "tick": 106,
+   "tick": 400,
    "ui": {
     "mouse": "press",
     "centered": true,
@@ -204,7 +204,7 @@
    }
   },
   {
-   "tick": 107,
+   "tick": 401,
    "ui": {
     "mouse": "release",
     "centered": true,
@@ -213,7 +213,7 @@
    }
   },
   {
-   "tick": 108,
+   "tick": 402,
    "ui": {
     "mouse": "move",
     "centered": true,
@@ -222,7 +222,7 @@
    }
   },
   {
-   "tick": 126,
+   "tick": 540,
    "ui": {
     "mouse": "press",
     "centered": true,
@@ -231,7 +231,7 @@
    }
   },
   {
-   "tick": 127,
+   "tick": 541,
    "ui": {
     "mouse": "release",
     "centered": true,
@@ -242,27 +242,27 @@
  ],
  "steps": [
   {
-   "ticks": 55,
+   "ticks": 60,
    "keys": "",
    "screenshot": "rest"
   },
   {
-   "ticks": 30,
+   "ticks": 140,
    "keys": "",
    "screenshot": "nodehover"
   },
   {
-   "ticks": 20,
+   "ticks": 120,
    "keys": "",
    "screenshot": "tabhover"
   },
   {
-   "ticks": 20,
+   "ticks": 140,
    "keys": "",
    "screenshot": "tab2"
   },
   {
-   "ticks": 30,
+   "ticks": 160,
    "keys": "",
    "screenshot": "closed"
   }
