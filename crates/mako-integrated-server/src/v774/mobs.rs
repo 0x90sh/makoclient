@@ -92,9 +92,10 @@ const MAX_ORBS: usize = 256;
 const TARGET_DELAY: u32 = 22;
 /// Ticks a mob pushes against something before it asks for a path.
 const STUCK_TICKS: u32 = 6;
-/// Ticks a zombie pushes on a wooden door before it breaks, on Hard (the Wiki's door page gives
-/// 240 ticks of attempts).
-const DOOR_BREAK_TICKS: u32 = 240;
+/// Ticks a zombie takes to break a door: "approximately 10 seconds", whatever the door's type
+/// (Minecraft Wiki, Zombie, "Breaking doors"). Only on Hard, only wooden and copper doors, and
+/// only for up to 10 % of zombies (every tenth id here).
+const DOOR_BREAK_TICKS: u32 = 200;
 const PATH_COOLDOWN: u32 = 40;
 const PATH_GOAL_DRIFT: f64 = 3.0;
 const WAYPOINT_REACHED: f64 = 0.45;
@@ -1542,7 +1543,10 @@ impl Mobs {
         let before = mob.position;
         let pushing = intent.walk_to.is_some();
         Self::physics(mob, ctx, intent);
-        if mob.kind == MobKind::Zombie && self.difficulty == Difficulty::Hard {
+        if mob.kind == MobKind::Zombie
+            && self.difficulty == Difficulty::Hard
+            && mob.id.rem_euclid(10) == 0
+        {
             Self::break_door(mob, ctx, pushing, out);
         } else {
             mob.door_ticks = 0;
@@ -1594,7 +1598,8 @@ impl Mobs {
     }
 
     /// A zombie on Hard that keeps walking into a wooden door breaks it after a while (iron doors
-    /// hold). Both halves go.
+    /// hold; the Wiki lists wooden and copper doors). Both halves go. The Wiki names no drop for
+    /// a door a zombie breaks, so nothing drops (Minecraft Wiki, Zombie, "Breaking doors").
     fn break_door(mob: &mut Mob, ctx: &mut World, pushing: bool, out: &mut MobOutput) {
         if !pushing || !mob.blocked {
             mob.door_ticks = 0;
@@ -3995,7 +4000,10 @@ mod tests {
         fx.world.set_block(0, ground + 1, 3, door);
         let mut mobs = quiet();
         mobs.set_difficulty(difficulty);
-        let (zombie, _) = mobs.spawn(MobKind::Zombie, [0.5, f64::from(ground), 0.5], 0.0);
+        // Ten zombies: one in ten can break doors.
+        for _ in 0..10 {
+            mobs.spawn(MobKind::Zombie, [0.5, f64::from(ground), 0.5], 0.0);
+        }
         let players = [player([0.5, f64::from(ground), 8.5])];
         for tick in 0..700 {
             let mut out = MobOutput::default();
@@ -4013,7 +4021,7 @@ mod tests {
     #[test]
     fn a_zombie_breaks_a_wooden_door_only_on_hard() {
         let tick = door_run(Difficulty::Hard, 40).expect("a Hard zombie breaks the door");
-        assert!(tick >= 240, "it takes a while: {tick}");
+        assert!(tick >= 200, "it takes a while: {tick}");
         assert!(door_run(Difficulty::Normal, 40).is_none());
         assert!(door_run(Difficulty::Hard, 41).is_none(), "iron holds");
     }
