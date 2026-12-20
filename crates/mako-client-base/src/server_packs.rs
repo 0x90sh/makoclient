@@ -276,7 +276,7 @@ impl Flow {
         let mut steps = Vec::new();
         let before = self.active().len();
         // A pack that was only offered or still loading is discarded; one that is on the stack
-        // leaves it without an answer (the real client sent none for a pop in configuration state).
+        // leaves it without an answer of its own.
         let (dropped, kept): (Vec<_>, Vec<_>) = std::mem::take(&mut self.entries)
             .into_iter()
             .partition(|entry| uuid.is_none_or(|id| entry.offer.uuid == id));
@@ -287,6 +287,15 @@ impl Flow {
             }
         }
         if self.active().len() != before {
+            // The reload brings the remaining packs in again and the real client reports each of
+            // them as loaded once more (recorded: `play_two_packs`, status 0 for the second pack
+            // after the first was removed).
+            for entry in &mut self.entries {
+                if entry.state == State::Active {
+                    entry.state = State::Applying;
+                }
+            }
+            self.reloading = true;
             steps.push(Step::Reload);
         }
         steps

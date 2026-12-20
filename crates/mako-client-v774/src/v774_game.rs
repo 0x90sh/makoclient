@@ -493,6 +493,9 @@ struct Gfx {
     renderer: Renderer,
 }
 
+/// How fast the boss bar world darkening eases in and out, per second.
+const BOSS_DARKEN_RATE: f32 = 0.5;
+
 pub struct Game {
     target_name: String,
     net: Option<Net>,
@@ -518,6 +521,8 @@ pub struct Game {
     loading: LoadingScreen,
     /// The dimension the server last put the player in, for the loading screen's backdrop.
     dimension_name: String,
+    /// The boss bar darkening of the world, 0 to 1, easing toward the bars' `darken` flag.
+    boss_darken: f32,
     /// The processor line of the debug screen, read once.
     cpu_line: Option<String>,
     /// The current dimension type's `ultrawarm` flag (lava push), given to the player on join.
@@ -756,6 +761,7 @@ impl Game {
             pause,
             loading: LoadingScreen::default(),
             dimension_name: String::new(),
+            boss_darken: 0.0,
             cpu_line: v774_debug::read_cpu(),
             ultrawarm: false,
             hud_hidden: false,
@@ -1815,6 +1821,7 @@ impl Game {
             };
             match net.rx.try_recv() {
                 Ok(NetMessage::Event(event)) => {
+                    self.debug.frames.count_rx();
                     // The shot harness builds the oracle's world on the client only; our hosted
                     // server has air there and would take the dug block away at the first click.
                     #[cfg(feature = "dev")]
@@ -2909,6 +2916,14 @@ impl Game {
         if let Some((id, position, yaw)) = self.local.controlled_vehicle() {
             self.world.entities.place(id, position, yaw);
         }
+        let crumbs: Vec<_> = self.local.drain_eat_crumbs().collect();
+        for bite in crumbs {
+            if let Some(texture) = self.item_particle_texture(bite.item_id) {
+                self.effects.set_setting(self.effect_setting());
+                self.effects
+                    .eat_crumbs(bite.eye, bite.yaw, bite.pitch, bite.count, texture);
+            }
+        }
         for sound in self.local.drain_motion_sounds() {
             v774_motion_sounds::play(
                 &sound,
@@ -3144,6 +3159,23 @@ impl Game {
         if let Some(gfx) = &mut self.gfx {
             // The sky's void darkening counts from the world floor (y 0 in
             // 1.8.9, the dimension's minimum here).
+            // The `darken` flag of any boss bar (a wither) dims the world; the amount eases at
+            // about half a unit a second (estimated from the real client's fade frames).
+            let darkening = self.world.ui.boss_bars.iter().any(|bar| bar.flags & 1 != 0);
+            let step = dt * BOSS_DARKEN_RATE;
+            self.boss_darken = if darkening {
+                (self.boss_darken + step).min(1.0)
+            } else {
+                (self.boss_darken - step).max(0.0)
+            };
+            let darken = self.boss_darken;
+            // Sky and fog colours at full darkening, fitted on the same frames.
+            let scaled = |color: Option<[f32; 3]>, factor: [f32; 3]| {
+                color.map(|c| [0, 1, 2].map(|i| c[i] * (1.0 + (factor[i] - 1.0) * darken)))
+            };
+            let biome_sky = scaled(biome_sky, [0.945, 0.93, 0.95]);
+            let biome_fog = scaled(biome_fog, [0.69, 0.585, 0.57]);
+            gfx.renderer.set_boss_darken(darken);
             gfx.renderer.set_sky_state(SkyState {
                 time: self.day.time(),
                 eye_y: (eye.y - f64::from(self.world.dimension.min_y)) as f32,
@@ -4528,8 +4560,21 @@ impl Game {
         (outline, crack)
     }
 
+    /// The oracle screenshot harness drives this game (dev builds only).
+    fn in_harness(&self) -> bool {
+        #[cfg(feature = "dev")]
+        return self.shots.is_some();
+        #[cfg(not(feature = "dev"))]
+        false
+    }
+
     fn debug_snapshot(&self, target: Option<[i32; 3]>) -> v774_debug::Snapshot {
-        let position = self.local.position();
+        #[allow(unused_mut)]
+        let mut position = self.local.position();
+        #[cfg(feature = "dev")]
+        if let Some(shots) = &self.shots {
+            position[1] += shots.debug_y_offset();
+        }
         let target = target.and_then(|[tx, ty, tz]| {
             let state = self.world.block(tx, ty, tz)?;
             Some(v774_debug::Target {
@@ -4550,6 +4595,12 @@ impl Game {
             biome_blend: self.biome_blend,
             memory: self.debug.frames.memory(),
             cpu: self.cpu_line.clone(),
+            server: (self.hosted.is_some() || self.in_harness()).then(|| {
+                (
+                    mako_integrated_server::v774::tick_millis(),
+                    self.debug.frames.packets(),
+                )
+            }),
             gui_scale: self.gfx.as_ref().map_or(2.0, |gfx| {
                 let (w, h) = gfx.renderer.size();
                 crate::hud::scale_for(w, h, self.options.gui_scale)
@@ -4650,6 +4701,18 @@ impl Game {
             self.fire_clock = time as f32;
         }
         self.lids.force_openness(frame.lid_openness);
+        // The oracle's typed text and keys reach the open chat before the step that closes it.
+        for (code, text) in &frame.keys {
+            if self.chat.is_open() {
+                let outcome = self.chat.key(*code, text.as_deref(), false, false, false);
+                if let Some(send) = outcome.send
+                    && let Some(net) = &self.net
+                    && let Err(error) = send.deliver(&net.sender)
+                {
+                    log::warn!("cannot send a chat packet: {error}");
+                }
+            }
+        }
         self.chat.hold_open(frame.chat, now);
         if frame.hardcore {
             self.local.set_hardcore(true);
@@ -4866,6 +4929,7 @@ impl Game {
     }
 
     fn send<P: Packet>(&self, packet: &P, what: &str) {
+        self.debug.frames.count_tx();
         if let Some(net) = &self.net
             && let Err(error) = net.sender.send(packet)
         {
@@ -5097,6 +5161,9 @@ impl Game {
         if let Some(text) = out.suggest {
             self.chat.open(&text, Instant::now());
         }
+        if self.server_screens.take_reopen_pause() {
+            self.pause.open();
+        }
         if out.closed {
             self.set_grab(true);
         }
@@ -5127,8 +5194,10 @@ impl Game {
             return;
         }
         self.open_pause();
-        // The oracle's world is singleplayer; ours is hosted over a socket.
-        self.pause.set_singleplayer(true);
+        // The oracle's world is singleplayer; ours is hosted over a socket. The Server Links scenarios
+        // were recorded on the fixture server (a multiplayer pause menu: Player Reporting and Disconnect).
+        self.pause
+            .set_singleplayer(!self.server_screens.has_links());
         self.pause.open_page_for_shot(menu, &self.options);
         let (width, height) = crate::v774_shots::WINDOW;
         self.cursor = (width as f32 / 2.0, height as f32 / 2.0);
@@ -5149,6 +5218,9 @@ impl Game {
                 at(S::WidgetSliderHandle)?,
                 at(S::WidgetSliderHandleHighlighted)?,
             ],
+            warning: at(S::DialogWarningButton)
+                .zip(at(S::DialogWarningButtonHighlighted))
+                .map(|(plain, lit)| [plain, lit]),
         })
     }
 
@@ -5259,8 +5331,8 @@ impl Game {
                 ));
             }
             PauseAction::OpenUrl(url) => {
-                if let Err(error) = crate::links::open(url) {
-                    log::warn!("cannot open {url}: {error}");
+                if self.server_screens.open_link_prompt(url) {
+                    self.screen_opened();
                 }
             }
             PauseAction::Quit if self.singleplayer && !self.shell => self.leave_world(),
@@ -5573,6 +5645,9 @@ impl ApplicationHandler for Game {
                             Instant::now(),
                         );
                         self.screens_outcome(out);
+                        if self.server_screens.take_disconnect() {
+                            self.pause_action(PauseAction::Quit, event_loop);
+                        }
                     } else if button == MouseButton::Left {
                         self.server_screens.release();
                     }
