@@ -354,14 +354,6 @@ impl State {
             own.extend(info_payload(&peer.session));
             own.extend(spawn_payload(&peer.session));
         }
-        own.extend(
-            (mako_protocol::v774::hud::clientbound::ChangeDifficulty {
-                difficulty: i32::from(self.mobs.difficulty().index()),
-                locked: false,
-            })
-            .encode()
-            .ok(),
-        );
         own.extend(self.items.announce());
         own.extend(self.mobs.announce());
         let mut about: Vec<Vec<u8>> = Vec::new();
@@ -1015,6 +1007,7 @@ impl State {
             Inbound::Open(id, tx) => {
                 let mut session = Session::new(self.config.clone());
                 session.set_entity_id(id as i32);
+                session.set_difficulty(self.mobs.difficulty().index());
                 session.set_time(self.world_age, self.time_of_day);
                 self.peers.insert(
                     id,
