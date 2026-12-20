@@ -1400,6 +1400,92 @@ impl EntitiesV774Client {
         self.hanging.drain_uploads()
     }
 
+    /// Rebuilds `mesh` as the player the inventory shows: the own skin and the armour in menu
+    /// slots 5 to 8, posed by `look` and placed by `matrix` (the GUI transform without its
+    /// translation). The mesh is kept between frames, so call this only when something changed.
+    pub fn fill_inventory_player(
+        &mut self,
+        world: &World,
+        uuid: u128,
+        look: mako_render::player_model::InventoryLook,
+        matrix: Mat4,
+        mesh: &mut EntityMeshV774,
+    ) {
+        mesh.clear();
+        let (slot, skin_model) = self.own_skin(world, uuid);
+        let name = if skin_model == SkinModel::Slim {
+            "minecraft:player_slim"
+        } else {
+            "minecraft:player"
+        };
+        let Some(model) = mob_model(name) else {
+            return;
+        };
+        let pose = MobPose {
+            body_yaw: look.body_yaw,
+            head_yaw: look.head_yaw,
+            head_pitch: look.head_pitch,
+            ..MobPose::default()
+        };
+        model.quads_and_parts(&pose, &mut self.quads, &mut self.part_mats.0);
+        let place = |quads: &mut Vec<mako_render::v774::MobQuad>| {
+            for quad in quads {
+                for corner in &mut quad.corners {
+                    *corner = matrix.transform_point3(*corner);
+                }
+            }
+        };
+        place(&mut self.quads);
+        mesh.push(&self.quads, false, slot, [64, 64], 1.0, false);
+        for piece in ArmourPiece::ALL {
+            let menu = match piece {
+                ArmourPiece::Head => 5,
+                ArmourPiece::Chest => 6,
+                ArmourPiece::Legs => 7,
+                ArmourPiece::Feet => 8,
+            };
+            let Some(stack) = world
+                .inventory
+                .menu_slot(menu)
+                .filter(|stack| !stack.is_empty())
+            else {
+                continue;
+            };
+            let Some(worn) = world
+                .item_name(stack.item_id)
+                .and_then(|item| armour::worn(item, stack, piece))
+            else {
+                continue;
+            };
+            let mats = &self.part_mats.0;
+            if !model.armour_quads(mats, piece, 0.0, &mut self.armour_quads) {
+                break;
+            }
+            place(&mut self.armour_quads);
+            mesh.push_tinted(
+                &self.armour_quads,
+                false,
+                worn.cell,
+                ARMOUR_TEX_SIZE,
+                1.0,
+                false,
+                worn.tint,
+            );
+            if let Some(overlay) = worn.overlay {
+                model.armour_quads(mats, piece, ARMOUR_OVERLAY_GROW, &mut self.armour_quads);
+                place(&mut self.armour_quads);
+                mesh.push(
+                    &self.armour_quads,
+                    false,
+                    overlay,
+                    ARMOUR_TEX_SIZE,
+                    1.0,
+                    false,
+                );
+            }
+        }
+    }
+
     /// The texture cell and arm model of the local player's skin: the
     /// downloaded skin once it is ready, the default Steve or Alex until then.
     pub fn own_skin(&mut self, world: &World, uuid: u128) -> (u16, SkinModel) {
