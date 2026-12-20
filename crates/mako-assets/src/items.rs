@@ -1646,6 +1646,41 @@ mod tests {
     }
 
     #[test]
+    fn a_skull_item_has_no_quads_but_its_kind_and_displays() {
+        let map = files(&[
+            (
+                "assets/minecraft/items/dragon_head.json",
+                r#"{"model":{"type":"minecraft:special","base":"minecraft:item/dragon_head","model":{"type":"minecraft:head","kind":"dragon"}}}"#,
+            ),
+            (
+                "assets/minecraft/items/player_head.json",
+                r#"{"model":{"type":"minecraft:special","base":"minecraft:item/template_skull","model":{"type":"minecraft:player_head"}}}"#,
+            ),
+            (
+                "assets/minecraft/models/item/dragon_head.json",
+                r#"{"parent":"item/template_skull","display":{"gui":{"translation":[-2,2,0],"rotation":[30,45,0],"scale":[0.6,0.6,0.6]}}}"#,
+            ),
+            (
+                "assets/minecraft/models/item/template_skull.json",
+                r#"{"display":{"gui":{"rotation":[30,45,0],"translation":[0,3,0],"scale":[1,1,1]},"ground":{"rotation":[0,0,0],"translation":[0,3,0],"scale":[0.5,0.5,0.5]},"fixed":{"rotation":[0,180,0],"translation":[0,4,0],"scale":[1,1,1]},"thirdperson_righthand":{"rotation":[45,45,0],"translation":[0,3,0],"scale":[0.5,0.5,0.5]}}}"#,
+            ),
+        ]);
+        let player = bake(&map, "minecraft:player_head").expect("a player head bakes");
+        assert!(player.model.quads.is_empty());
+        let special = player.special.expect("special");
+        assert_eq!(special.kind, "player_head");
+        assert_eq!(special.ground.scale, [0.5; 3]);
+        assert!((special.ground.translation[1] - 3.0 / 16.0).abs() < 1e-6);
+        assert_eq!(special.fixed.rotation, [0.0, 180.0, 0.0]);
+        assert_eq!(player.model.third_person.rotation, [45.0, 45.0, 0.0]);
+        // The dragon head's own model replaces the gui display and keeps the rest.
+        let dragon = bake(&map, "dragon_head").unwrap().special.unwrap();
+        assert_eq!(dragon.kind, "head:dragon");
+        assert_eq!(dragon.gui.scale, [0.6; 3]);
+        assert_eq!(dragon.ground.scale, [0.5; 3]);
+    }
+
+    #[test]
     fn a_generated_item_extrudes_its_texture() {
         let map = files(&[
             (

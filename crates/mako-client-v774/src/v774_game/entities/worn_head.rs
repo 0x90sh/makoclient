@@ -316,6 +316,45 @@ mod tests {
     }
 
     #[test]
+    fn special_model_kinds_name_the_skulls() {
+        assert_eq!(HeadKind::of_special("player_head"), Some(HeadKind::Player));
+        assert_eq!(HeadKind::of_special("head:piglin"), Some(HeadKind::Piglin));
+        assert_eq!(HeadKind::of_special("head:dragon"), Some(HeadKind::Dragon));
+        assert_eq!(HeadKind::of_special("head:nope"), None);
+    }
+
+    #[test]
+    fn a_skull_item_fills_the_unit_cube_of_its_model() {
+        let mut heads = WornHeads::default();
+        let mut mesh = EntityMeshV774::default();
+        heads.draw_item(
+            HeadKind::Zombie,
+            Mat4::IDENTITY,
+            0,
+            [64, 64],
+            1.0,
+            &mut mesh,
+        );
+        assert_eq!(heads.quads.len(), 6);
+        let (mut low, mut high) = (Vec3::MAX, Vec3::MIN);
+        for q in &heads.quads {
+            for c in q.corners {
+                low = low.min(c);
+                high = high.max(c);
+            }
+            // Every face looks away from the middle of the head, which sits at (0.5, 0.25, 0.5).
+            let middle = (q.corners[0] + q.corners[2]) * 0.5;
+            assert!(q.normal.dot(middle - Vec3::new(0.5, 0.25, 0.5)) > 0.0);
+        }
+        // An 8 pixel box in the middle of the block, standing on its floor.
+        assert!((low - Vec3::new(0.25, 0.0, 0.25)).length() < 1e-5, "{low}");
+        assert!(
+            (high - Vec3::new(0.75, 0.5, 0.75)).length() < 1e-5,
+            "{high}"
+        );
+    }
+
+    #[test]
     fn every_skull_has_a_model() {
         let heads = WornHeads::default();
         for kind in HeadKind::ALL {
