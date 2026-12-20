@@ -135,7 +135,7 @@
     3,
     2
    ],
-   "state": "minecraft:honey_block"
+   "state": "minecraft:stone"
   },
   {
    "from": [
@@ -148,7 +148,7 @@
     3,
     2
    ],
-   "state": "minecraft:slime_block"
+   "state": "minecraft:glass"
   },
   {
    "from": [
@@ -161,7 +161,7 @@
     3,
     2
    ],
-   "state": "minecraft:scaffolding"
+   "state": "minecraft:oak_leaves"
   },
   {
    "from": [
@@ -174,7 +174,7 @@
     3,
     2
    ],
-   "state": "minecraft:white_carpet"
+   "state": "minecraft:ice"
   },
   {
    "from": [
@@ -187,7 +187,7 @@
     3,
     2
    ],
-   "state": "minecraft:composter"
+   "state": "minecraft:oak_slab[type=bottom]"
   },
   {
    "from": [
@@ -200,7 +200,7 @@
     3,
     3
    ],
-   "state": "minecraft:flower_pot"
+   "state": "minecraft:oak_slab[type=top]"
   },
   {
    "from": [
@@ -213,7 +213,7 @@
     3,
     3
    ],
-   "state": "minecraft:lectern"
+   "state": "minecraft:oak_slab[type=double]"
   },
   {
    "from": [
@@ -226,7 +226,7 @@
     3,
     3
    ],
-   "state": "minecraft:brewing_stand"
+   "state": "minecraft:oak_stairs[half=top]"
   },
   {
    "from": [
@@ -239,7 +239,7 @@
     3,
     3
    ],
-   "state": "minecraft:campfire"
+   "state": "minecraft:oak_stairs[half=bottom]"
   },
   {
    "from": [
@@ -252,7 +252,7 @@
     3,
     3
    ],
-   "state": "minecraft:hay_block"
+   "state": "minecraft:soul_sand"
   }
  ],
  "hotbar": [
@@ -368,5 +368,5 @@
    "keys": ""
   }
  ],
- "name": "matrix_support_oak_sign_c"
+ "name": "zz_matrix_support_oak_sign_a"
 }
