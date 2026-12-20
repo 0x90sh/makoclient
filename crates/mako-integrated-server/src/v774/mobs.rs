@@ -18,8 +18,6 @@ use mako_protocol::v774::hud::clientbound::Sound;
 use mako_protocol::v774::hud::clientbound::{Animate, DamageEvent, TakeItemEntity};
 use mako_protocol::v774::metadata::clientbound::SetEntityData;
 use mako_protocol::v774::metadata::{EntityDataEntry, EntityDataValue};
-use mako_protocol::v774::metadata::{Particle, ParticleData};
-use mako_protocol::v774::play::clientbound::{Explosion, ExplosionParticle};
 use mako_protocol::v774::slot::Slot;
 use mako_world_v774::{AIR, BlockRegistry, BlockRenderClass, ItemRegistry};
 
@@ -94,6 +92,14 @@ const MAX_ORBS: usize = 256;
 const TARGET_DELAY: u32 = 22;
 /// Ticks a mob pushes against something before it asks for a path.
 const STUCK_TICKS: u32 = 6;
+/// Climbing a ladder: the player's clamp (0.15) and the upward push when walking into a wall
+/// (0.2), both proven for the player by the climb traces.
+const CLIMB_SPEED: f64 = 0.15;
+const CLIMB_UP: f64 = 0.2;
+/// Ticks a zombie takes to break a door: "approximately 10 seconds", whatever the door's type
+/// (Minecraft Wiki, Zombie, "Breaking doors"). Only on Hard, only wooden and copper doors, and
+/// only for up to 10 % of zombies (every tenth id here).
+const DOOR_BREAK_TICKS: u32 = 200;
 const PATH_COOLDOWN: u32 = 40;
 const PATH_GOAL_DRIFT: f64 = 3.0;
 const WAYPOINT_REACHED: f64 = 0.45;
@@ -325,6 +331,26 @@ impl Difficulty {
         }
     }
 
+    /// The protocol number: 0 peaceful, 1 easy, 2 normal, 3 hard.
+    pub fn index(self) -> u8 {
+        match self {
+            Self::Peaceful => 0,
+            Self::Easy => 1,
+            Self::Normal => 2,
+            Self::Hard => 3,
+        }
+    }
+
+    pub fn from_index(index: i32) -> Option<Self> {
+        match index {
+            0 => Some(Self::Peaceful),
+            1 => Some(Self::Easy),
+            2 => Some(Self::Normal),
+            3 => Some(Self::Hard),
+            _ => None,
+        }
+    }
+
     pub fn from_name(name: &str) -> Option<Self> {
         [Self::Peaceful, Self::Easy, Self::Normal, Self::Hard]
             .into_iter()
@@ -436,6 +462,33 @@ fn sound_payload(
     })
     .encode()
     .ok()
+}
+
+/// The motion packet a melee hit sends the player (recorded: `traces/1.21.11-mobs-ai3`, a zombie
+/// beside a standing player sends (0, 0.27516, -0.2184) for strength 0.4): the old motion halved
+/// plus the push, then the tick's friction (0.6 * 0.91 on the ground, 0.91 in the air) and
+/// gravity, because the real server sends the player's motion after its tick. The player is taken
+/// as standing still: sideways 0, falling at one tick of gravity on the ground.
+pub fn hit_knockback(direction: [f64; 2], strength: f64, on_ground: bool) -> [f64; 3] {
+    let rest_y = if on_ground { -0.0784 } else { 0.0 };
+    let push_y = (rest_y / 2.0 + strength).min(0.4);
+    let friction = if on_ground { 0.546 } else { 0.91 };
+    [
+        direction[0] * strength * friction,
+        (push_y - 0.08) * 0.98,
+        direction[1] * strength * friction,
+    ]
+}
+
+/// Knockback of a blast on a player: from the blast to the eyes, scaled by the impact.
+pub fn blast_knockback(eye: [f64; 3], center: [f64; 3], impact: f64) -> [f64; 3] {
+    let d = [eye[0] - center[0], eye[1] - center[1], eye[2] - center[2]];
+    let length = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt().max(1.0e-4);
+    [
+        d[0] / length * impact,
+        d[1] / length * impact,
+        d[2] / length * impact,
+    ]
 }
 
 /// Sun position: true between sunset and sunrise, when monsters spawn in the open.
@@ -717,6 +770,8 @@ pub struct Mob {
     path_goal: [f64; 2],
     stuck: u32,
     path_cooldown: u32,
+    /// Ticks a zombie has pushed on the same wooden door (Hard only).
+    door_ticks: u32,
     ambient_time: i32,
     step_distance: f64,
     rng: Rng,
@@ -728,6 +783,7 @@ const CREEPER_TRIGGER: f64 = 3.0;
 const CREEPER_CANCEL: f64 = 7.0;
 const CREEPER_POWER: f64 = 3.0;
 const MELEE_COOLDOWN: u32 = 20;
+const MELEE_STOP_DISTANCE: f64 = 1.3;
 /// Ticks between shots; the real skeleton shot at 23, 83, 143, 203 and 263.
 const SKELETON_COOLDOWN: u32 = 60;
 const SKELETON_RANGE: f64 = 15.0;
@@ -776,6 +832,7 @@ impl Mob {
             path_goal: [0.0; 2],
             stuck: 0,
             path_cooldown: 0,
+            door_ticks: 0,
             ambient_time: 0,
             step_distance: 0.0,
             rng,
@@ -1105,6 +1162,16 @@ pub struct MobOutput {
     pub blocks: Vec<([i32; 3], u32)>,
     /// (peer, experience points) taken by a player.
     pub experience: Vec<(u64, i32)>,
+    /// Creeper blasts; the server sends each player the blast packet with their own knockback.
+    pub blasts: Vec<Blast>,
+}
+
+/// One explosion, for the Explosion packet.
+#[derive(Debug, Clone, Copy)]
+pub struct Blast {
+    pub center: [f64; 3],
+    pub radius: f32,
+    pub block_count: i32,
 }
 
 /// The attacking player, as far as the damage depends on them.
@@ -1213,6 +1280,10 @@ impl Mobs {
     /// Turns natural spawning off or on (the `doMobSpawning` game rule).
     pub fn set_spawning(&mut self, on: bool) {
         self.no_spawning = !on;
+    }
+
+    pub fn difficulty(&self) -> Difficulty {
+        self.difficulty
     }
 
     pub fn set_difficulty(&mut self, difficulty: Difficulty) {
@@ -1491,7 +1562,16 @@ impl Mobs {
             return false;
         }
         let before = mob.position;
+        let pushing = intent.walk_to.is_some();
         Self::physics(mob, ctx, intent);
+        if mob.kind == MobKind::Zombie
+            && self.difficulty == Difficulty::Hard
+            && mob.id.rem_euclid(10) == 0
+        {
+            Self::break_door(mob, ctx, pushing, out);
+        } else {
+            mob.door_ticks = 0;
+        }
         if mob.on_ground {
             mob.step_distance += (mob.position[0] - before[0]).hypot(mob.position[2] - before[2]);
             if mob.step_distance >= STRIDE {
@@ -1536,6 +1616,43 @@ impl Mobs {
             cell += 1;
         }
         true
+    }
+
+    /// A zombie on Hard that keeps walking into a wooden door breaks it after a while (iron doors
+    /// hold; the Wiki lists wooden and copper doors). Both halves go. The Wiki names no drop for
+    /// a door a zombie breaks, so nothing drops (Minecraft Wiki, Zombie, "Breaking doors").
+    fn break_door(mob: &mut Mob, ctx: &mut World, pushing: bool, out: &mut MobOutput) {
+        if !pushing || !mob.blocked {
+            mob.door_ticks = 0;
+            return;
+        }
+        let radians = f64::from(mob.yaw).to_radians();
+        let x = (mob.position[0] - radians.sin() * 0.6).floor() as i32;
+        let z = (mob.position[2] + radians.cos() * 0.6).floor() as i32;
+        let y = mob.position[1].floor() as i32;
+        let is_wooden_door = |ctx: &mut World, y: i32| {
+            ctx.world.block(x, y, z).is_some_and(|state| {
+                state != AIR
+                    && ctx
+                        .blocks
+                        .short_name(state)
+                        .is_some_and(|name| name.ends_with("_door") && name != "iron_door")
+            })
+        };
+        let Some(base) = [y, y + 1].into_iter().find(|&at| is_wooden_door(ctx, at)) else {
+            mob.door_ticks = 0;
+            return;
+        };
+        mob.door_ticks += 1;
+        if mob.door_ticks < DOOR_BREAK_TICKS {
+            return;
+        }
+        mob.door_ticks = 0;
+        for at in [base - 1, base, base + 1] {
+            if is_wooden_door(ctx, at) {
+                out.blocks.push(([x, at, z], AIR));
+            }
+        }
     }
 
     /// Replaces a straight walk by the waypoints of a path once the mob is stuck against something.
@@ -1621,6 +1738,24 @@ impl Mobs {
         if walking && mob.on_ground && mob.blocked {
             mob.velocity[1] = JUMP_POWER;
             mob.on_ground = false;
+        }
+        // Ladders and vines: the same rules as the player's (clamped sideways and falling speed,
+        // pushing into the wall climbs), so a mob walking at a ladder goes up it.
+        let on_climbable = !in_water
+            && ctx
+                .world
+                .block(fx, y.floor() as i32, fz)
+                .is_some_and(|state| {
+                    state != AIR && ctx.physics.get(ctx.blocks, state).kind.is_climbable()
+                });
+        if on_climbable {
+            mob.fall_distance = 0.0;
+            mob.velocity[0] = mob.velocity[0].clamp(-CLIMB_SPEED, CLIMB_SPEED);
+            mob.velocity[2] = mob.velocity[2].clamp(-CLIMB_SPEED, CLIMB_SPEED);
+            mob.velocity[1] = mob.velocity[1].max(-CLIMB_SPEED);
+            if mob.blocked && walking {
+                mob.velocity[1] = CLIMB_UP;
+            }
         }
         if in_water && mob.rng.unit() < 0.8 {
             mob.velocity[1] += WATER_SWIM_UP;
@@ -1783,6 +1918,14 @@ impl Mobs {
                     intent.walk_to = Some(([player.position[0], player.position[2]], 1.0));
                     let (width, _) = mob.kind.size();
                     let reach = width * 2.0 + PLAYER_WIDTH;
+                    // The real zombie stops about 1.3 blocks from the player (recording
+                    // `1.21.11-mobs-ai3`: 1.26 and 1.31 at the stops) and its walk dies down.
+                    let flat = (player.position[0] - mob.position[0])
+                        .hypot(player.position[2] - mob.position[2]);
+                    if flat <= MELEE_STOP_DISTANCE {
+                        intent.walk_to = None;
+                        intent.hold = true;
+                    }
                     if distance * distance <= reach * reach
                         && dy.abs() < 1.5
                         && mob.attack_cooldown == 0
@@ -2197,43 +2340,11 @@ impl Mobs {
             }
             out.blocks.push((cell, AIR));
         }
-        // The blast packet as the real server sent it (traces/1.21.11-mobs-ai2/05_sounds_creeper):
-        // the explosion particle (22), the generic explode sound and two block particle kinds.
-        out.broadcast.extend(
-            (Explosion {
-                center: mob.position,
-                radius: power as f32,
-                block_count,
-                player_knockback: None,
-                particle: Particle {
-                    id: 22,
-                    data: ParticleData::None,
-                },
-                sound: SoundHolder::Registry(snd::GENERIC_EXPLODE),
-                block_particles: vec![
-                    ExplosionParticle {
-                        particle: Particle {
-                            id: 57,
-                            data: ParticleData::None,
-                        },
-                        scaling: 0.5,
-                        speed: 1.0,
-                        weight: 1,
-                    },
-                    ExplosionParticle {
-                        particle: Particle {
-                            id: 60,
-                            data: ParticleData::None,
-                        },
-                        scaling: 1.0,
-                        speed: 1.0,
-                        weight: 1,
-                    },
-                ],
-            })
-            .encode()
-            .ok(),
-        );
+        out.blasts.push(Blast {
+            center: mob.position,
+            radius: power as f32,
+            block_count,
+        });
         let radius = power * 2.0;
         for player in players.iter().filter(|p| p.targetable) {
             let body = [
@@ -2963,7 +3074,11 @@ mod tests {
             "states": [{"id": 20, "default": true, "properties": {"type": "bottom", "waterlogged": "false"}}]},
         "minecraft:oak_fence": {"definition": {"type": "minecraft:fence", "properties": {}},
             "properties": {"east": ["true", "false"], "north": ["true", "false"], "south": ["true", "false"], "waterlogged": ["true", "false"], "west": ["true", "false"]},
-            "states": [{"id": 30, "default": true, "properties": {"east": "true", "north": "false", "south": "false", "waterlogged": "false", "west": "true"}}]}
+            "states": [{"id": 30, "default": true, "properties": {"east": "true", "north": "false", "south": "false", "waterlogged": "false", "west": "true"}}]},
+        "minecraft:ladder": {"properties": {"facing": ["north", "south", "west", "east"], "waterlogged": ["true", "false"]},
+            "states": [{"id": 50, "default": true, "properties": {"facing": "north", "waterlogged": "false"}}]},
+        "minecraft:oak_door": {"states": [{"id": 40, "default": true}]},
+        "minecraft:iron_door": {"states": [{"id": 41, "default": true}]}
     }"#;
     const ITEMS: &[u8] = br#"{
         "minecraft:porkchop": {}, "minecraft:rotten_flesh": {}, "minecraft:bone": {},
@@ -3620,6 +3735,103 @@ mod tests {
         (track, moves, motions)
     }
 
+    /// A zombie beside a player who stands until hit, then flies and slides as the recording
+    /// shows (air friction 0.91 for the first 7 ticks, ground friction 0.546 after). Returns the
+    /// ticks of the hits, the number of move ticks with a motion packet and the number of move
+    /// ticks.
+    fn sim_knocked_player(ticks: usize) -> (Vec<i64>, usize, usize, Vec<f64>) {
+        let mut fx = Fixture::new();
+        let ground = fx.surface();
+        let mut mobs = quiet();
+        mobs.set_difficulty(Difficulty::Normal);
+        let (id, _) = mobs.spawn(MobKind::Zombie, [0.5, ground, 3.5], 180.0);
+        let mut player_z = 0.5;
+        let mut velocity = 0.0;
+        let mut air = 0u32;
+        let (mut hits, mut motions, mut moves, mut zombie) = (Vec::new(), 0, 0, Vec::new());
+        for tick in 0..ticks {
+            let players = [player([0.5, ground, player_z])];
+            let mut out = MobOutput::default();
+            fx.tick(&mut mobs, &players, 18_000, &mut out);
+            for hit in &out.hits {
+                hits.push(tick as i64);
+                let dz = player_z - hit.from[2];
+                let kb = hit_knockback([0.0, dz.signum()], hit.knockback, air == 0);
+                velocity = kb[2];
+                air = 7;
+            }
+            player_z += velocity;
+            velocity *= if air > 0 { 0.91 } else { 0.546 };
+            air = air.saturating_sub(1);
+            if velocity.abs() < 0.003 {
+                velocity = 0.0;
+            }
+            let moved = out.broadcast.iter().any(|p| {
+                matches!(
+                    mako_protocol::packet::packet_id(p),
+                    Ok(MoveEntityPos::ID | MoveEntityPosRot::ID)
+                )
+            });
+            if moved {
+                moves += 1;
+                if out
+                    .broadcast
+                    .iter()
+                    .any(|p| mako_protocol::packet::packet_id(p).ok() == Some(SetEntityMotion::ID))
+                {
+                    motions += 1;
+                }
+            }
+            zombie.push(mobs.get(id).map_or(0.0, |m| m.position[2]));
+        }
+        (hits, motions, moves, zombie)
+    }
+
+    #[test]
+    fn a_zombie_beside_a_knocked_back_player_cycles_like_the_recording() {
+        let real = trace3("01_zombie_beside_still_player.json");
+        let mut real_hits = Vec::new();
+        let (mut real_moves, mut real_motions) = (0, 0);
+        for tick in real["ticks"].as_array().unwrap() {
+            let packets = tick["packets"].as_array().cloned().unwrap_or_default();
+            let t = tick["tick"].as_i64().unwrap();
+            if packets.iter().any(|p| p["type"] == "recv_damage_event") {
+                real_hits.push(t);
+            }
+            if packets.iter().any(|p| p["type"] == "recv_move_entity") && t > 20 {
+                real_moves += 1;
+                if packets.iter().any(|p| {
+                    p["type"] == "recv_set_entity_motion"
+                        && !p["wire"].as_str().unwrap().starts_with("01")
+                }) {
+                    real_motions += 1;
+                }
+            }
+        }
+        let (hits, motions, moves, _) = sim_knocked_player(200);
+        eprintln!("hits: real {real_hits:?}\n      ours {hits:?}");
+        eprintln!(
+            "motion packets per move: real {:.2}, ours {:.2}",
+            f64::from(real_motions) / f64::from(real_moves),
+            motions as f64 / moves as f64
+        );
+        // The hits come every 20 to 25 ticks in both.
+        let gap = |h: &[i64]| (h[3] - h[0]) as f64 / 3.0;
+        assert!(
+            (gap(&real_hits) - gap(&hits)).abs() < 5.0,
+            "{real_hits:?} {hits:?}"
+        );
+        let real_share = f64::from(real_motions) / f64::from(real_moves);
+        assert!((real_share - motions as f64 / moves as f64).abs() < 0.15);
+    }
+
+    fn trace3(name: &str) -> serde_json::Value {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../mako-difftest/traces/1.21.11-mobs-ai3")
+            .join(name);
+        serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap()
+    }
+
     fn mean_gap(ticks: &[i64]) -> f64 {
         let gaps: Vec<i64> = ticks
             .windows(2)
@@ -3666,7 +3878,10 @@ mod tests {
         eprintln!(
             "zombie velocity packets per move tick: real {real_motion:.2}, ours {sim_motion:.2}"
         );
-        assert!((real_motion - sim_motion).abs() < 0.25);
+        // Against a player who never moves our zombie stops at the player and stops sending;
+        // the share is fitted with a knocked-back player in
+        // `a_zombie_beside_a_knocked_back_player_cycles_like_the_recording`.
+        assert!(real_motion > sim_motion);
         // The real zombie visibly stepped 24 ticks after its spawn packet (the client smooths moves).
         let first = sim.iter().find(|t| (t.2 - 12.5).abs() > 0.05).unwrap().0;
         eprintln!("zombie first step: real 24 ticks, ours {first}");
@@ -3861,7 +4076,7 @@ mod tests {
         let mut mobs = quiet();
         let (zombie, _) = mobs.spawn(MobKind::Zombie, [0.5, f64::from(ground), 0.5], 0.0);
         mobs.list[0].age = TARGET_DELAY;
-        let players = [player([0.5, f64::from(ground), 6.5])];
+        let players = [player([0.5, f64::from(ground), 7.0])];
         let mut out = MobOutput::default();
         let mut top = f64::MIN;
         for _ in 0..100 {
@@ -3914,6 +4129,81 @@ mod tests {
         let tick = crossed.expect("it found the way around the wall");
         eprintln!("zombie got past the wall after {tick} ticks");
         assert!(tick < 400);
+    }
+
+    /// A zombie shut in a stone ring with one door, the player outside it. Returns the tick the
+    /// door cell was cleared, if it was.
+    fn door_run(difficulty: Difficulty, door: u32) -> Option<usize> {
+        let mut fx = Fixture::new();
+        let ground = fx.surface() as i32;
+        for x in -3i32..=3 {
+            for z in -3i32..=3 {
+                if x.abs() == 3 || z.abs() == 3 {
+                    for y in 0..3 {
+                        fx.world.set_block(x, ground + y, z, 1);
+                    }
+                }
+            }
+        }
+        fx.world.set_block(0, ground, 3, door);
+        fx.world.set_block(0, ground + 1, 3, door);
+        let mut mobs = quiet();
+        mobs.set_difficulty(difficulty);
+        // Ten zombies: one in ten can break doors.
+        for _ in 0..10 {
+            mobs.spawn(MobKind::Zombie, [0.5, f64::from(ground), 0.5], 0.0);
+        }
+        let players = [player([0.5, f64::from(ground), 8.5])];
+        for tick in 0..700 {
+            let mut out = MobOutput::default();
+            fx.tick(&mut mobs, &players, 18_000, &mut out);
+            for (cell, state) in out.blocks {
+                fx.world.set_block(cell[0], cell[1], cell[2], state);
+            }
+            if fx.world.block(0, ground, 3) == Some(0) {
+                return Some(tick);
+            }
+        }
+        None
+    }
+
+    #[test]
+    fn a_zombie_breaks_a_wooden_door_only_on_hard() {
+        let tick = door_run(Difficulty::Hard, 40).expect("a Hard zombie breaks the door");
+        assert!(tick >= 200, "it takes a while: {tick}");
+        assert!(door_run(Difficulty::Normal, 40).is_none());
+        assert!(door_run(Difficulty::Hard, 41).is_none(), "iron holds");
+    }
+
+    #[test]
+    fn a_zombie_walks_up_a_ladder_to_a_player_on_a_ledge() {
+        let mut fx = Fixture::new();
+        let ground = fx.surface() as i32;
+        for x in -2..=2 {
+            for z in 3..=5 {
+                for y in 0..6 {
+                    fx.world.set_block(x, ground + y, z, 1);
+                }
+            }
+        }
+        for y in 0..6 {
+            fx.world.set_block(0, ground + y, 2, 50);
+        }
+        let mut mobs = quiet();
+        let (zombie, _) = mobs.spawn(MobKind::Zombie, [0.5, f64::from(ground), 0.5], 0.0);
+        let players = [player([0.5, f64::from(ground + 6), 4.5])];
+        let mut top = None;
+        for tick in 0..300 {
+            let mut out = MobOutput::default();
+            fx.tick(&mut mobs, &players, 18_000, &mut out);
+            if top.is_none() && mobs.get(zombie).unwrap().position[1] >= f64::from(ground + 6) - 0.1
+            {
+                top = Some(tick);
+            }
+        }
+        let tick = top.expect("it climbed the ladder");
+        eprintln!("zombie reached the ledge after {tick} ticks");
+        assert!(tick < 200);
     }
 
     fn trace2(name: &str) -> serde_json::Value {
@@ -4008,6 +4298,26 @@ mod tests {
         assert!(sim.windows(2).all(|w| (58..=62).contains(&(w[1] - w[0]))));
         assert!((sim[0] - real[0]).abs() <= 3);
         assert_eq!(sim.len(), real.len());
+    }
+
+    #[test]
+    fn a_melee_hit_pushes_the_player_as_the_zombie_recording_shows() {
+        // Recorded: zombie at z 2.09, player at 0.5 on the ground, strength 0.4.
+        let kb = hit_knockback([0.0, -1.0], 0.4, true);
+        assert!(kb[0].abs() < 1e-9);
+        assert!((kb[1] - 0.275_16).abs() < 2e-4, "{kb:?}");
+        assert!((kb[2] + 0.2184).abs() < 1e-4, "{kb:?}");
+    }
+
+    #[test]
+    fn blast_knockback_matches_the_recorded_explosion_packet() {
+        // Real run: creeper at z 3.3017, player at z 0.5 (eyes 1.62 up); the packet said
+        // (0, 0.26682, -0.46146) for the impact 1 - 2.8017 / 6.
+        let impact = 1.0 - 2.8017 / 6.0;
+        let kb = blast_knockback([0.5, 5.62, 0.5], [0.5, 4.0, 3.3017], impact);
+        assert!(kb[0].abs() < 1e-9);
+        assert!((kb[1] - 0.266_819).abs() < 2e-3, "{kb:?}");
+        assert!((kb[2] + 0.461_456).abs() < 2e-3, "{kb:?}");
     }
 
     #[test]
