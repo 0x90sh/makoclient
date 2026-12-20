@@ -4,7 +4,7 @@
   "x": 60.5,
   "y": 4.0,
   "z": 0.5,
-  "yaw": 0.0,
+  "yaw": -90.0,
   "pitch": 0.0
  },
  "blocks": [
@@ -23,14 +23,14 @@
   },
   {
    "from": [
-    60,
+    63,
     5,
-    3
+    0
    ],
    "to": [
-    60,
+    63,
     5,
-    3
+    0
    ],
    "state": "minecraft:oak_slab[type=bottom]"
   }
@@ -42,7 +42,7 @@
    "screenshot": "s0"
   },
   {
-   "ticks": 100,
+   "ticks": 30,
    "keys": "L",
    "screenshot": "s5"
   }
