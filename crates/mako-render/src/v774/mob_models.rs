@@ -1361,7 +1361,7 @@ fn triangle(p: f32, q: f32) -> f32 {
 /// A rider's thigh pitch and spread, and the arm pitch added, fitted against the real frames of
 /// `1.21.11-shots-passive2/p2_rider*`.
 const RIDING_LEG: (f32, f32) = (-1.4137, 0.3142);
-const RIDING_ARM: f32 = -0.6283;
+const RIDING_ARM: f32 = -0.343;
 
 fn animate(joints: &mut [Joint], parts: &[MobPart], pose: &MobPose) {
     let stride = pose.limb_swing * LIMB_FREQUENCY;
@@ -2621,6 +2621,21 @@ mod tests {
             on_ground: true,
             ..MobPose::default()
         }
+    }
+
+    #[test]
+    fn a_swing_lowers_held_out_zombie_arms() {
+        let model = mob_model("minecraft:drowned").unwrap();
+        let arm_x = |swing: f32| {
+            let mut joints = [Joint {
+                pivot: Vec3::ZERO,
+                angles: Vec3::ZERO,
+            }; MAX_PARTS];
+            let pose = MobPose { swing, ..pose() };
+            animate(&mut joints, model.parts, &pose);
+            joints[model.part_index("right_arm").unwrap()].angles.x
+        };
+        assert!(arm_x(0.5) > arm_x(0.0) + 0.7);
     }
 
     #[test]

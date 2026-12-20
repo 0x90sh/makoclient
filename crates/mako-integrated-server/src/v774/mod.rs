@@ -27,7 +27,7 @@ pub use save::{
     read_chunks, read_containers, read_item_entities, read_meta, read_player, write_chunks,
     write_containers, write_item_entities, write_meta, write_player,
 };
-pub use server::{LocalConnection, LocalServer};
+pub use server::{LocalConnection, LocalServer, tick_millis};
 pub use session::{Output, Phase, ServerConfig, Session, SessionError};
 pub use tcp::{DEFAULT_PORT, HostConfig, TcpHost};
 pub use terrain::{SEA_LEVEL, TerrainBlocks, TerrainWorld};
