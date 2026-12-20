@@ -33,7 +33,7 @@
   {
    "slot": 0,
    "item": "minecraft:stone",
-   "count": 16
+   "count": 15
   }
  ],
  "predict": true,
@@ -78,5 +78,5 @@
    "keys": ""
   }
  ],
- "name": "refuse_place_held"
+ "name": "zz_refuse_place_held"
 }
