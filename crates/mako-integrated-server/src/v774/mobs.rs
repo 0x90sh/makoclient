@@ -18,8 +18,6 @@ use mako_protocol::v774::hud::clientbound::Sound;
 use mako_protocol::v774::hud::clientbound::{Animate, DamageEvent, TakeItemEntity};
 use mako_protocol::v774::metadata::clientbound::SetEntityData;
 use mako_protocol::v774::metadata::{EntityDataEntry, EntityDataValue};
-use mako_protocol::v774::metadata::{Particle, ParticleData};
-use mako_protocol::v774::play::clientbound::{Explosion, ExplosionParticle};
 use mako_protocol::v774::slot::Slot;
 use mako_world_v774::{AIR, BlockRegistry, BlockRenderClass, ItemRegistry};
 
@@ -436,6 +434,17 @@ fn sound_payload(
     })
     .encode()
     .ok()
+}
+
+/// Knockback of a blast on a player: from the blast to the eyes, scaled by the impact.
+pub fn blast_knockback(eye: [f64; 3], center: [f64; 3], impact: f64) -> [f64; 3] {
+    let d = [eye[0] - center[0], eye[1] - center[1], eye[2] - center[2]];
+    let length = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt().max(1.0e-4);
+    [
+        d[0] / length * impact,
+        d[1] / length * impact,
+        d[2] / length * impact,
+    ]
 }
 
 /// Sun position: true between sunset and sunrise, when monsters spawn in the open.
@@ -1105,6 +1114,16 @@ pub struct MobOutput {
     pub blocks: Vec<([i32; 3], u32)>,
     /// (peer, experience points) taken by a player.
     pub experience: Vec<(u64, i32)>,
+    /// Creeper blasts; the server sends each player the blast packet with their own knockback.
+    pub blasts: Vec<Blast>,
+}
+
+/// One explosion, for the Explosion packet.
+#[derive(Debug, Clone, Copy)]
+pub struct Blast {
+    pub center: [f64; 3],
+    pub radius: f32,
+    pub block_count: i32,
 }
 
 /// The attacking player, as far as the damage depends on them.
@@ -2197,43 +2216,11 @@ impl Mobs {
             }
             out.blocks.push((cell, AIR));
         }
-        // The blast packet as the real server sent it (traces/1.21.11-mobs-ai2/05_sounds_creeper):
-        // the explosion particle (22), the generic explode sound and two block particle kinds.
-        out.broadcast.extend(
-            (Explosion {
-                center: mob.position,
-                radius: power as f32,
-                block_count,
-                player_knockback: None,
-                particle: Particle {
-                    id: 22,
-                    data: ParticleData::None,
-                },
-                sound: SoundHolder::Registry(snd::GENERIC_EXPLODE),
-                block_particles: vec![
-                    ExplosionParticle {
-                        particle: Particle {
-                            id: 57,
-                            data: ParticleData::None,
-                        },
-                        scaling: 0.5,
-                        speed: 1.0,
-                        weight: 1,
-                    },
-                    ExplosionParticle {
-                        particle: Particle {
-                            id: 60,
-                            data: ParticleData::None,
-                        },
-                        scaling: 1.0,
-                        speed: 1.0,
-                        weight: 1,
-                    },
-                ],
-            })
-            .encode()
-            .ok(),
-        );
+        out.blasts.push(Blast {
+            center: mob.position,
+            radius: power as f32,
+            block_count,
+        });
         let radius = power * 2.0;
         for player in players.iter().filter(|p| p.targetable) {
             let body = [
@@ -4008,6 +3995,17 @@ mod tests {
         assert!(sim.windows(2).all(|w| (58..=62).contains(&(w[1] - w[0]))));
         assert!((sim[0] - real[0]).abs() <= 3);
         assert_eq!(sim.len(), real.len());
+    }
+
+    #[test]
+    fn blast_knockback_matches_the_recorded_explosion_packet() {
+        // Real run: creeper at z 3.3017, player at z 0.5 (eyes 1.62 up); the packet said
+        // (0, 0.26682, -0.46146) for the impact 1 - 2.8017 / 6.
+        let impact = 1.0 - 2.8017 / 6.0;
+        let kb = blast_knockback([0.5, 5.62, 0.5], [0.5, 4.0, 3.3017], impact);
+        assert!(kb[0].abs() < 1e-9);
+        assert!((kb[1] - 0.266_819).abs() < 2e-3, "{kb:?}");
+        assert!((kb[2] + 0.461_456).abs() < 2e-3, "{kb:?}");
     }
 
     #[test]

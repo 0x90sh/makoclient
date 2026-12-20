@@ -599,6 +599,15 @@ impl State {
                 state,
             );
         }
+        let blast_hits: Vec<(i32, [f64; 3], f64)> = out
+            .hits
+            .iter()
+            .filter(|hit| hit.damage_type == super::mobs::DAMAGE_EXPLOSION)
+            .map(|hit| (hit.entity_id, hit.from, hit.knockback))
+            .collect();
+        for blast in &out.blasts {
+            self.send_blast(blast, &blast_hits);
+        }
         for hit in out.hits {
             let target = self
                 .peers
@@ -613,13 +622,16 @@ impl State {
             let dx = position[0] - hit.from[0];
             let dz = position[2] - hit.from[2];
             let length = (dx * dx + dz * dz).sqrt().max(1.0e-4);
-            let knockback = (hit.knockback > 0.0).then(|| {
-                [
-                    dx / length * hit.knockback,
-                    hit.knockback.min(0.4),
-                    dz / length * hit.knockback,
-                ]
-            });
+            // A blast pushes through the Explosion packet, not a motion packet.
+            let knockback = (hit.knockback > 0.0
+                && hit.damage_type != super::mobs::DAMAGE_EXPLOSION)
+                .then(|| {
+                    [
+                        dx / length * hit.knockback,
+                        hit.knockback.min(0.4),
+                        dz / length * hit.knockback,
+                    ]
+                });
             let event = DamageEvent {
                 entity_id: hit.entity_id,
                 source_type_id: hit.damage_type,
@@ -656,6 +668,59 @@ impl State {
                 for payload in reply.own {
                     let _ = peer.tx.send(payload);
                 }
+            }
+        }
+    }
+
+    /// Sends the Explosion packet to every player; one that was hit gets its knockback inside it
+    /// (the real server: the direction from the blast to the eyes, scaled by the impact).
+    fn send_blast(&mut self, blast: &super::mobs::Blast, hits: &[(i32, [f64; 3], f64)]) {
+        use mako_protocol::v774::metadata::{Particle, ParticleData};
+        use mako_protocol::v774::play::clientbound::{Explosion, ExplosionParticle};
+        let particle = |id| Particle {
+            id,
+            data: ParticleData::None,
+        };
+        for peer in self.peers.values() {
+            if peer.session.phase() != Phase::Play {
+                continue;
+            }
+            let player_knockback = hits
+                .iter()
+                .find(|(entity, _, _)| *entity == peer.session.entity_id())
+                .map(|(_, from, impact)| {
+                    let position = peer.session.position();
+                    let eye = [position[0], position[1] + 1.62, position[2]];
+                    super::mobs::blast_knockback(eye, *from, *impact)
+                });
+            // The packet as recorded (traces/1.21.11-mobs-ai2/05_sounds_creeper): the explosion
+            // particle, the generic explode sound and two block particle kinds.
+            let packet = Explosion {
+                center: blast.center,
+                radius: blast.radius,
+                block_count: blast.block_count,
+                player_knockback,
+                particle: particle(22),
+                sound: mako_protocol::v774::hud::SoundHolder::Registry(
+                    super::mob_sounds::GENERIC_EXPLODE,
+                ),
+                block_particles: vec![
+                    ExplosionParticle {
+                        particle: particle(57),
+                        scaling: 0.5,
+                        speed: 1.0,
+                        weight: 1,
+                    },
+                    ExplosionParticle {
+                        particle: particle(60),
+                        scaling: 1.0,
+                        speed: 1.0,
+                        weight: 1,
+                    },
+                ],
+            };
+            if let Ok(payload) = packet.encode() {
+                let _ = peer.tx.send(payload);
             }
         }
     }

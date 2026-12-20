@@ -1006,7 +1006,6 @@ mod tests {
         // Budget: 25 ms per chunk including packet encoding. Measured runs land
         // around 1-3 ms in the dev profile; the budget is an order-of-magnitude
         // guard so interactive play never stalls on generation.
-        let mut world = world(29);
         let budget = Duration::from_millis(25);
         let chunks = [
             (0, 0),
@@ -1018,14 +1017,22 @@ mod tests {
             (-6, 2),
             (7, 7),
         ];
-        let start = Instant::now();
-        for &(cx, cz) in &chunks {
-            world.chunk_packet(cx, cz);
+        // The median of five rounds, each over fresh chunks: one slow round on a busy machine
+        // (another build, a thermal dip) cannot fail the test, a real slowdown still does.
+        let mut rounds = Vec::new();
+        for round in 0..5 {
+            let mut world = world(29 + round);
+            let start = Instant::now();
+            for &(cx, cz) in &chunks {
+                world.chunk_packet(cx, cz);
+            }
+            rounds.push(start.elapsed() / chunks.len() as u32);
         }
-        let average = start.elapsed() / chunks.len() as u32;
+        rounds.sort();
+        let median = rounds[rounds.len() / 2];
         assert!(
-            average < budget,
-            "a chunk takes {average:?}, the budget is {budget:?}"
+            median < budget,
+            "a chunk takes {median:?} (median of {rounds:?}), the budget is {budget:?}"
         );
     }
 }
