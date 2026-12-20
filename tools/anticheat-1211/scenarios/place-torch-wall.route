@@ -19,3 +19,5 @@ chat /tp Bot 201.5 67 -100.5 -90 0
 12 rclick=4
 1 pitch=-60
 12 rclick=4
+chat /fill 201 67 -102 204 71 -98 air
+10
