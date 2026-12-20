@@ -837,6 +837,12 @@ pub struct ChatOverlay {
     look: ChatLook,
     lang: HashMap<String, String>,
     formats: Vec<ChatFormat>,
+    /// The server's enforces-secure-chat flag (Login packet): an unsigned player message then
+    /// shows the validation error instead of its text, as the real client does.
+    enforce_secure_chat: bool,
+    /// Players with a chat session (a profile key): only their signatures can be verified, so
+    /// only their messages can be deleted by signature.
+    sessions: std::collections::HashSet<u128>,
     messages: VecDeque<Message>,
     lines: VecDeque<Line>,
     action_bar: Option<ActionBar>,
@@ -858,6 +864,8 @@ impl ChatOverlay {
             look: ChatLook::default(),
             lang,
             formats: Vec::new(),
+            enforce_secure_chat: false,
+            sessions: std::collections::HashSet::new(),
             messages: VecDeque::new(),
             lines: VecDeque::new(),
             action_bar: None,
@@ -888,6 +896,19 @@ impl ChatOverlay {
 
     pub fn set_language(&mut self, lang: HashMap<String, String>) {
         self.lang = lang;
+    }
+
+    pub fn set_enforce_secure_chat(&mut self, enforce: bool) {
+        self.enforce_secure_chat = enforce;
+    }
+
+    /// A Player Info Update gave (or took) this player's chat session.
+    pub fn set_chat_session(&mut self, player: u128, has_session: bool) {
+        if has_session {
+            self.sessions.insert(player);
+        } else {
+            self.sessions.remove(&player);
+        }
     }
 
     pub fn set_chat_formats(&mut self, formats: Vec<ChatFormat>) {
@@ -967,12 +988,31 @@ impl ChatOverlay {
         {
             return;
         }
-        let content = match &chat.unsigned_content {
-            Some(component) => flatten(component, &self.lang),
-            None => flatten(&Nbt::String(chat.plain_message.clone()), &self.lang),
+        let content = if self.enforce_secure_chat && chat.signature.is_none() {
+            vec![FlatSpan {
+                events: None,
+                text: self
+                    .lang
+                    .get("chat.validation_error")
+                    .map_or("Chat validation error", String::as_str)
+                    .into(),
+                color: 0xff5555,
+                bold: false,
+                marks: MARK_ITALIC,
+            }]
+        } else {
+            match &chat.unsigned_content {
+                Some(component) => flatten(component, &self.lang),
+                None => flatten(&Nbt::String(chat.plain_message.clone()), &self.lang),
+            }
         };
         let spans = decorate(&chat.chat_type, content, &self.lang, &self.formats);
-        self.push_signed(spans, chat.signature.clone(), now);
+        let signature = if self.sessions.contains(&chat.sender) {
+            chat.signature.clone()
+        } else {
+            None
+        };
+        self.push_signed(spans, signature, now);
     }
 
     pub fn delete(&mut self, packet: &DeleteChat) {

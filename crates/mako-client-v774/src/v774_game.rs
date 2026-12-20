@@ -2202,6 +2202,8 @@ impl Game {
         }
         match event {
             PlayEvent::Joined(login) => {
+                self.chat
+                    .set_enforce_secure_chat(login.enforces_secure_chat);
                 log::info!(
                     "joined {}: entity {}, view distance {}",
                     self.target_name,
@@ -2472,7 +2474,14 @@ impl Game {
             PlayEvent::SetEquipment(p) => {
                 self.world.entities.apply_equipment(&p);
             }
-            PlayEvent::PlayerInfoUpdate(p) => self.world.players.apply_update(&p),
+            PlayEvent::PlayerInfoUpdate(p) => {
+                for entry in &p.entries {
+                    if let Some(session) = &entry.chat_session {
+                        self.chat.set_chat_session(entry.uuid, session.is_some());
+                    }
+                }
+                self.world.players.apply_update(&p)
+            }
             PlayEvent::BossEvent(p) => self.world.ui.apply_boss_event(&p),
             PlayEvent::Objective(p) => self.world.ui.scoreboard.apply_objective(&p),
             PlayEvent::DisplayObjective(p) => self.world.ui.scoreboard.apply_display(&p),
