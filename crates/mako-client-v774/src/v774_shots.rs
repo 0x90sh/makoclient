@@ -1556,13 +1556,6 @@ fn plain(json: &Value) -> String {
 }
 
 /// The part of a command line after `n` space separated words, kept whole (JSON has spaces).
-/// A command argument without its surrounding double quotes (a name with `\u{a7}` needs them).
-fn unquote(word: &str) -> &str {
-    word.strip_prefix('"')
-        .and_then(|w| w.strip_suffix('"'))
-        .unwrap_or(word)
-}
-
 fn rest(line: &str, n: usize) -> &str {
     let mut left = line;
     for _ in 0..n {
@@ -3809,7 +3802,7 @@ impl Shots {
                 let owner = if word(3).starts_with('@') {
                     self.player_name.clone()
                 } else {
-                    unquote(word(3)).to_string()
+                    word(3).to_string()
                 };
                 let look = self
                     .scores
@@ -3926,7 +3919,7 @@ impl Shots {
                 } else if word(3).is_empty() || word(3) == "@p" {
                     vec![self.player_name.clone()]
                 } else {
-                    words[3..].iter().map(|w| unquote(w).to_string()).collect()
+                    words[3..].iter().map(|w| (*w).to_string()).collect()
                 };
                 for member in &members {
                     self.team_of.insert(member.clone(), name.clone());
