@@ -3651,6 +3651,8 @@ impl Game {
                 },
             );
             self.entities.set_lighting(gfx.renderer.world().lighting());
+            self.entities
+                .set_scale_attribute(self.local.scale_attribute_id());
             self.entities.fill(&scene, gfx.renderer.entities_v774_mut());
             let game_ticks = self.shot_game_time.unwrap_or_else(|| {
                 self.game_ticks + f64::from(self.particle_clock / PARTICLE_TICK).clamp(0.0, 1.0)

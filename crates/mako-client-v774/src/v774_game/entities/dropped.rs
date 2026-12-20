@@ -196,12 +196,15 @@ impl DroppedItems {
                 continue;
             }
             // Held items first: a full ring skips what comes last.
-            for hand in [MAIN_HAND, OFF_HAND] {
+            for hand in [MAIN_HAND, OFF_HAND, super::worn_head::HEAD] {
                 if let Some(name) = entity
                     .equipment
                     .get(&hand)
                     .filter(|stack| !stack.is_empty())
                     .and_then(|stack| world.item_name(stack.item_id))
+                    .filter(|name| {
+                        hand != super::worn_head::HEAD || super::worn_head::is_item_head(name)
+                    })
                 {
                     self.ensure(name, bake);
                 }
@@ -365,6 +368,36 @@ impl DroppedItems {
         mesh.push(&self.quads, false, slot, [HELD_ATLAS; 2], brightness, false);
     }
 
+    /// Draws an item worn in the head slot of a part with the model matrix `head` (vanilla
+    /// `CustomHeadLayer`: down a quarter block, turned round, shrunk to 0.625 and flipped, then
+    /// the item's `head` display transform).
+    pub fn draw_worn(
+        &mut self,
+        name: &str,
+        head: Mat4,
+        brightness: f32,
+        mesh: &mut EntityMeshV774,
+    ) {
+        let (Some(&slot), Some(Some(sprite))) = (self.resident.get(name), self.baked.get(name))
+        else {
+            return;
+        };
+        let matrix = head
+            * Mat4::from_translation(Vec3::new(0.0, -0.25, 0.0))
+            * Mat4::from_rotation_y(std::f32::consts::PI)
+            * Mat4::from_scale(Vec3::new(0.625, -0.625, -0.625))
+            * display_matrix(&sprite.model.head);
+        self.quads.clear();
+        held_quads(
+            matrix,
+            &sprite.model,
+            HELD_ATLAS as f32,
+            Mat3::IDENTITY,
+            &mut self.quads,
+        );
+        mesh.push(&self.quads, false, slot, [HELD_ATLAS; 2], brightness, false);
+    }
+
     /// Draws an item's model with `matrix` (a thrown snowball, egg or ender
     /// pearl facing the camera). Items without a texture cell are skipped.
     pub fn draw_sprite(
@@ -471,6 +504,7 @@ mod tests {
                 frame_turned: false,
                 third_person: ItemDisplay::default(),
                 first_person: ItemDisplay::default(),
+                head: ItemDisplay::default(),
             },
             first_person_left: None,
             atlas: Image {
