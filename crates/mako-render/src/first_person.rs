@@ -233,8 +233,10 @@ pub fn bow_pull(drawn: f32) -> f32 {
 
 /// The 1.21 bow in use, as a move of the hand: six numbers (x, y, z, then the turns about x, y
 /// and z in degrees) from the pose at the start of the draw to the pose of a full draw. Fitted to
-/// the real frames of `1.21.11-shots-use` (`bowd`); the numbers below are the fit.
-const BOW_MODERN: [[f32; 6]; 2] = [[0.0; 6], [0.0; 6]];
+/// the real frames of `1.21.11-shots-use` (`bowd`, drawn 12, 16 and 24 ticks) by a search over
+/// the six numbers on renders of our client (about 650 poses); the best one still shows the
+/// arrow thicker and nearer than the real one, so this is an approximation.
+const BOW_MODERN: [[f32; 6]; 2] = [[0.0; 6], [-0.341, 0.507, 0.357, -63.018, 8.609, -24.6]];
 
 static BOW_OVERRIDE: std::sync::Mutex<Option<[[f32; 6]; 2]>> = std::sync::Mutex::new(None);
 
