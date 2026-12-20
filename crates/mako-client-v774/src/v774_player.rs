@@ -3137,6 +3137,24 @@ impl BlockPredictions {
     }
 }
 
+/// The world the client has drawn, seen by the placement rules.
+struct ClientPlacementWorld<'a>(&'a World);
+
+impl mako_integrated_server::v774::PlacementWorld for ClientPlacementWorld<'_> {
+    fn block(&mut self, x: i32, y: i32, z: i32) -> Option<mako_world_v774::BlockState> {
+        self.0.block(x, y, z)
+    }
+}
+
+/// A world of air, for the rules that only look at the click.
+struct EmptyPlacementWorld;
+
+impl mako_integrated_server::v774::PlacementWorld for EmptyPlacementWorld {
+    fn block(&mut self, _x: i32, _y: i32, _z: i32) -> Option<mako_world_v774::BlockState> {
+        Some(mako_world_v774::AIR)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use mako_physics_v774::dig::DESTROY_DELAY_TICKS;
@@ -4754,23 +4772,5 @@ mod tests {
         assert_eq!(state_at(&world), Some(STONE));
         predictions.acknowledge(&mut world, 2);
         assert_eq!(state_at(&world), Some(0));
-    }
-}
-
-/// The world the client has drawn, seen by the placement rules.
-struct ClientPlacementWorld<'a>(&'a World);
-
-impl mako_integrated_server::v774::PlacementWorld for ClientPlacementWorld<'_> {
-    fn block(&mut self, x: i32, y: i32, z: i32) -> Option<mako_world_v774::BlockState> {
-        self.0.block(x, y, z)
-    }
-}
-
-/// A world of air, for the rules that only look at the click.
-struct EmptyPlacementWorld;
-
-impl mako_integrated_server::v774::PlacementWorld for EmptyPlacementWorld {
-    fn block(&mut self, _x: i32, _y: i32, _z: i32) -> Option<mako_world_v774::BlockState> {
-        Some(mako_world_v774::AIR)
     }
 }
