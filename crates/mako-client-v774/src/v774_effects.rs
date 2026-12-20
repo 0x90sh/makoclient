@@ -478,13 +478,13 @@ impl Effects {
         self.system.rng.signed()
     }
 
-    /// One particle of registry type `id` at `pos` with no velocity of its own (a block made it).
-    pub fn spawn_id(&mut self, id: i32, pos: [f64; 3]) {
+    /// One particle of registry type `id` at `pos` with the velocity `vel` (a block made it).
+    pub fn spawn_id(&mut self, id: i32, pos: [f64; 3], vel: [f64; 3]) {
         if !self.system.allowed() {
             return;
         }
         if let Some(kind) = kind(id) {
-            self.spawn_with(kind, pos, [0.0; 3], None, &ParticleData::None, None);
+            self.spawn_with(kind, pos, vel, None, &ParticleData::None, None);
         }
     }
 
