@@ -3236,7 +3236,7 @@ impl Shots {
                 }
                 if raw_type.ends_with("item_display") {
                     if let Some(at) = line.find("item:{id:\"") {
-                        let name = line[at + 9..].split('"').next().unwrap_or("");
+                        let name = line[at + 10..].split('"').next().unwrap_or("");
                         if let Some(slot) = Self::item_slot(items, name, 1) {
                             meta.push(EntityDataEntry {
                                 index: mako_world_v774::display::META_ITEM,

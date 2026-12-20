@@ -23,7 +23,9 @@ type Lang = HashMap<String, String>;
 
 /// Blocks per text unit (a font pixel), the same as name tags.
 const TEXT_SCALE: f32 = 0.025;
-const LINE_HEIGHT: f32 = 9.0;
+/// Lines sit 10 text units apart (a glyph row is 9 and one unit is left between lines; measured
+/// on real frames of 2 and 4 line texts).
+const LINE_HEIGHT: f32 = 10.0;
 const TICK: f32 = 0.05;
 /// Blocks at view range 1.
 const BASE_RANGE: f64 = 64.0;
@@ -331,7 +333,8 @@ impl Displays {
             };
             *seen = self.frame;
             let relative = (position - origin).as_vec3();
-            let height = layout.lines.len() as f32 * LINE_HEIGHT;
+            // The box ends at the last line's glyph row, so n lines are n * 10 - 1 tall.
+            let height = layout.lines.len() as f32 * LINE_HEIGHT - 1.0;
             let m = Mat4::from_translation(relative)
                 * billboard_rotation(base.billboard, entity.yaw, entity.pitch, forward)
                 * transform_matrix(&current)
