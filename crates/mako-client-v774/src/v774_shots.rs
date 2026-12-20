@@ -2937,6 +2937,16 @@ impl Shots {
                 // The End has chunks under the player in the real client; ours has the start
                 // column only, so the player is placed there with the command's height and look.
                 if dimension == "minecraft:the_end" {
+                    // The scenario's player flies in creative; the Respawn above reset it.
+                    out.push(PlayEvent::GameEvent(play_cb::GameEvent {
+                        reason: 3,
+                        value: 1.0,
+                    }));
+                    out.push(PlayEvent::Abilities(play_cb::PlayerAbilities {
+                        flags: 0x0f,
+                        flying_speed: 0.05,
+                        walking_speed: 0.1,
+                    }));
                     let tail: Vec<f64> = line
                         .split(" run tp ")
                         .nth(1)

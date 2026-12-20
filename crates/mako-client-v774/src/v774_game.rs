@@ -3402,15 +3402,15 @@ impl Game {
             // the real End frame with the bar against the same view after the dragon died went from
             // (18.2, 13.7, 24.5) to (21, 16, 21) at the sky.
             let fogging = self.world.ui.boss_bars.iter().any(|bar| bar.flags & 4 != 0);
-            // The End's sky and fog are one colour, (21, 16, 21) on screen without a bar.
+            // The End's sky and fog are one colour, (18.2, 13.6, 24.4) on screen without a bar.
             let (biome_sky, biome_fog) = if in_end {
-                let end = Some([21.0 / 255.0, 16.0 / 255.0, 21.0 / 255.0]);
+                let end = Some([18.2 / 255.0, 13.6 / 255.0, 24.4 / 255.0]);
                 (end, end)
             } else {
                 (biome_sky, biome_fog)
             };
             let biome_fog = if fogging {
-                biome_fog.map(|c| [c[0] * 0.867, c[1] * 0.856, c[2] * 1.167])
+                biome_fog.map(|c| [c[0] * 1.15, c[1] * 1.17, c[2] * 0.86])
             } else {
                 biome_fog
             };
