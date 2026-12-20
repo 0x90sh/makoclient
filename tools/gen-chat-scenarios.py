@@ -75,6 +75,12 @@ def player(index, chat_type, sender, message, target=None, signature=None):
     return PLAYER_CHAT, body
 
 
+def roster():
+    """Player Info Update adding Alice (no profile key, so her chat is unsigned)."""
+    uuid = struct.pack(">QQ", 0x6D616B6F43686174, 1)
+    return 0x44, b"\x01" + varint(1) + uuid + string("Alice") + varint(0)
+
+
 def disguised(message, chat_type, name, target=None):
     body = nbt(message) + varint(chat_type + 1) + nbt({"text": name})
     body += b"\x01" + nbt({"text": target}) if target else b"\x00"
@@ -119,6 +125,10 @@ def pack_scenario(name, messages, steps, end, end_ticks, gap=120, first=800, enf
 def warm(name):
     return {"name": name, "stage": "play", "config": [], "script": [], "steps": [], "end": 20000, "end_ticks": 170}
 
+def with_roster(messages):
+    return [roster()] + list(messages)
+
+
 def enforce_off():
     """The same chat with the server saying it does not enforce secure chat."""
     sig = bytes((7 * i + 3) % 256 for i in range(256))
@@ -126,7 +136,7 @@ def enforce_off():
         warm("warmup"),
         pack_scenario(
             "off_types",
-            MESSAGES,
+            with_roster(MESSAGES),
             [
                 {"tick": 150, "do": "shot", "name": "off_closed"},
                 {"tick": 156, "do": "open", "screen": "chat"},
@@ -136,10 +146,21 @@ def enforce_off():
             end_ticks=185,
             enforce=False,
         ),
+        pack_scenario(
+            "on_types",
+            with_roster(MESSAGES),
+            [
+                {"tick": 150, "do": "shot", "name": "on_closed"},
+                {"tick": 156, "do": "open", "screen": "chat"},
+                {"tick": 166, "do": "shot", "name": "on_open"},
+            ],
+            end=12000,
+            end_ticks=185,
+        ),
         # The first message of a sender has index 5, not 0.
         pack_scenario(
             "off_gap",
-            [player(5, CHAT, "Alice", "index five first")],
+            with_roster([player(5, CHAT, "Alice", "index five first")]),
             [{"tick": 60, "do": "shot", "name": "off_gap"}],
             end=15000,
             end_ticks=80,
@@ -149,11 +170,11 @@ def enforce_off():
         # A message with a (made up) signature, then Delete Chat with that signature.
         pack_scenario(
             "off_delete",
-            [
+            with_roster([
                 player(0, CHAT, "Alice", "keep me"),
                 player(1, CHAT, "Alice", "delete me", signature=sig),
                 (DELETE_CHAT, varint(0) + sig),
-            ],
+            ]),
             [
                 {"tick": 40, "do": "shot", "name": "off_delete_before"},
                 {"tick": 70, "do": "shot", "name": "off_delete_after"},
@@ -166,10 +187,10 @@ def enforce_off():
         ),
         pack_scenario(
             "off_delete_unsigned",
-            [
+            with_roster([
                 player(0, CHAT, "Alice", "keep me"),
                 (DELETE_CHAT, varint(0) + sig),
-            ],
+            ]),
             [{"tick": 70, "do": "shot", "name": "off_delete_unsigned"}],
             end=15000,
             end_ticks=90,
