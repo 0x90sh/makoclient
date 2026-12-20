@@ -53,5 +53,6 @@
    "keys": "",
    "screenshot": "after"
   }
- ]
+ ],
+ "harness_tick_clock": true
 }
