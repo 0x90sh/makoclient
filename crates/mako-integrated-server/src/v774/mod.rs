@@ -18,7 +18,7 @@ mod world;
 
 pub use announce::{LAN_GROUP, LAN_PORT, LanAnnouncement};
 pub use chests::{CHEST_SLOTS, ChestStore};
-pub use mobs::{MobKind, Mobs};
+pub use mobs::{Difficulty, MobKind, Mobs, armour_piece, armour_reduction};
 pub use placement::{Placement, PlacementClick, resolve as resolve_placement};
 pub use recipes::{Crafted, RecipeBook, UnlockEvent};
 pub use registries::{BIOME_NAMES, OVERWORLD, item_blocks, overworld_dimension_type};

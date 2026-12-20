@@ -254,6 +254,84 @@ impl MobKind {
     }
 }
 
+/// The game difficulty; it scales what mobs do to a player and switches monsters off in peaceful.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Difficulty {
+    Peaceful,
+    Easy,
+    #[default]
+    Normal,
+    Hard,
+}
+
+impl Difficulty {
+    /// Damage a mob does at this difficulty, from its Normal damage (Wiki: Difficulty).
+    pub fn scale(self, normal: f32) -> f32 {
+        match self {
+            Self::Peaceful => 0.0,
+            Self::Easy => (normal / 2.0 + 1.0).min(normal),
+            Self::Normal => normal,
+            Self::Hard => normal * 1.5,
+        }
+    }
+}
+
+/// Damage left after armour (Wiki: Armor): `armour` points and `toughness`, 25 % per 5 points at
+/// most 80 %.
+pub fn armour_reduction(damage: f32, armour: f32, toughness: f32) -> f32 {
+    let reduced = (armour / 5.0).max(armour - damage / (2.0 + toughness / 4.0));
+    damage * (1.0 - reduced.clamp(0.0, 20.0) / 25.0)
+}
+
+/// Armour points and toughness of a worn piece (Wiki: Armor).
+pub fn armour_piece(name: &str) -> (f32, f32) {
+    let name = name.strip_prefix("minecraft:").unwrap_or(name);
+    if name == "turtle_helmet" {
+        return (2.0, 0.0);
+    }
+    let Some((tier, piece)) = name.split_once('_') else {
+        return (0.0, 0.0);
+    };
+    let points = match (tier, piece) {
+        ("leather", "helmet") => 1.0,
+        ("leather", "chestplate") => 3.0,
+        ("leather", "leggings") => 2.0,
+        ("leather", "boots") => 1.0,
+        ("golden", "helmet") => 2.0,
+        ("golden", "chestplate") => 5.0,
+        ("golden", "leggings") => 3.0,
+        ("golden", "boots") => 1.0,
+        ("chainmail", "helmet") => 2.0,
+        ("chainmail", "chestplate") => 5.0,
+        ("chainmail", "leggings") => 4.0,
+        ("chainmail", "boots") => 1.0,
+        ("iron", "helmet") => 2.0,
+        ("iron", "chestplate") => 6.0,
+        ("iron", "leggings") => 5.0,
+        ("iron", "boots") => 2.0,
+        ("diamond" | "netherite", "helmet") => 3.0,
+        ("diamond" | "netherite", "chestplate") => 8.0,
+        ("diamond" | "netherite", "leggings") => 6.0,
+        ("diamond" | "netherite", "boots") => 3.0,
+        _ => return (0.0, 0.0),
+    };
+    let toughness = match tier {
+        "diamond" => 2.0,
+        "netherite" => 3.0,
+        _ => 0.0,
+    };
+    (points, toughness)
+}
+
+/// Whether armour softens this kind of damage: mob blows, arrows and explosions do; falls and
+/// fire do not.
+pub fn armour_applies(damage_type: i32) -> bool {
+    matches!(
+        damage_type,
+        DAMAGE_MOB_ATTACK | DAMAGE_MOB_PROJECTILE | DAMAGE_EXPLOSION
+    )
+}
+
 /// Sun position: true between sunset and sunrise, when monsters spawn in the open.
 pub fn is_night(time_of_day: i64) -> bool {
     let t = time_of_day.rem_euclid(DAY_LENGTH);
@@ -913,6 +991,7 @@ pub struct Mobs {
     spawn_time: i64,
     /// The `doMobSpawning` rule turned off.
     no_spawning: bool,
+    difficulty: Difficulty,
 }
 
 #[derive(Debug, Clone)]
@@ -937,6 +1016,10 @@ impl Mobs {
     /// Turns natural spawning off or on (the `doMobSpawning` game rule).
     pub fn set_spawning(&mut self, on: bool) {
         self.no_spawning = !on;
+    }
+
+    pub fn set_difficulty(&mut self, difficulty: Difficulty) {
+        self.difficulty = difficulty;
     }
 
     pub fn len(&self) -> usize {
@@ -1077,6 +1160,8 @@ impl Mobs {
         if players.is_empty() {
             return;
         }
+        let first_hit = out.hits.len();
+        let peaceful = self.difficulty == Difficulty::Peaceful;
         let reach = players
             .iter()
             .map(|p| f64::from(p.radius.max(2) + 1) * 16.0)
@@ -1101,7 +1186,7 @@ impl Mobs {
             let far = near.is_none_or(|(_, distance)| distance > DESPAWN_FAR);
             let near_distance = near.map_or(f64::MAX, |(_, d)| d);
             let mut remove = false;
-            if far && !mob.is_dead() {
+            if (far || (peaceful && mob.kind.hostile())) && !mob.is_dead() {
                 remove = true;
             } else if near_distance <= reach || mob.is_dead() {
                 remove = self.step_mob(&mut mob, ctx, players, night, sunny, out);
@@ -1138,6 +1223,9 @@ impl Mobs {
         self.tick_arrows(ctx, players, out);
         self.tick_orbs(ctx, players, out);
         self.flush_loot(ctx.items, out);
+        for hit in &mut out.hits[first_hit..] {
+            hit.amount = self.difficulty.scale(hit.amount);
+        }
     }
 
     /// One tick of one mob. Returns true when the mob is gone.
@@ -2436,7 +2524,10 @@ impl Mobs {
                 .iter()
                 .filter(|m| !m.kind.hostile() && near(m))
                 .count();
-            if hostile < HOSTILE_CAP && self.list.len() < MAX_MOBS {
+            if hostile < HOSTILE_CAP
+                && self.list.len() < MAX_MOBS
+                && self.difficulty != Difficulty::Peaceful
+            {
                 for _ in 0..PACK_ATTEMPTS {
                     let angle = self.rng().unit() * std::f64::consts::TAU;
                     let distance = SPAWN_MIN_DISTANCE
@@ -3324,6 +3415,50 @@ mod tests {
         assert!((sim_a / real_a - 1.0).abs() < 0.2, "first run");
         assert!((sim_b / real_b - 1.0).abs() < 0.2, "second run");
         assert!(sim_rest < 0.03 && real_rest < 0.03, "still afterwards");
+    }
+
+    #[test]
+    fn armour_follows_the_wiki_formula() {
+        // Full iron (15 points) against 10 damage: 40 % off.
+        let iron: f32 = [
+            "iron_helmet",
+            "iron_chestplate",
+            "iron_leggings",
+            "iron_boots",
+        ]
+        .iter()
+        .map(|n| armour_piece(n).0)
+        .sum();
+        assert_eq!(iron, 15.0);
+        assert!((armour_reduction(10.0, iron, 0.0) - 6.0).abs() < 1e-5);
+        // Full diamond (20 points, toughness 8) against 4 damage: 19/25 off.
+        let diamond: (f32, f32) = ["helmet", "chestplate", "leggings", "boots"]
+            .iter()
+            .map(|p| armour_piece(&format!("minecraft:diamond_{p}")))
+            .fold((0.0, 0.0), |a, b| (a.0 + b.0, a.1 + b.1));
+        assert_eq!(diamond, (20.0, 8.0));
+        assert!((armour_reduction(4.0, diamond.0, diamond.1) - 0.96).abs() < 1e-5);
+        assert_eq!(armour_reduction(5.0, 0.0, 0.0), 5.0);
+        assert!(armour_applies(DAMAGE_MOB_ATTACK) && !armour_applies(DAMAGE_FALL));
+    }
+
+    #[test]
+    fn difficulty_scales_damage_and_peaceful_clears_monsters() {
+        assert_eq!(Difficulty::Easy.scale(3.0), 2.5);
+        assert_eq!(Difficulty::Easy.scale(1.0), 1.0);
+        assert_eq!(Difficulty::Normal.scale(3.0), 3.0);
+        assert_eq!(Difficulty::Hard.scale(3.0), 4.5);
+        let mut fx = Fixture::new();
+        let ground = fx.surface();
+        let mut mobs = quiet();
+        mobs.set_difficulty(Difficulty::Peaceful);
+        mobs.spawn(MobKind::Zombie, [4.5, ground, 0.5], 0.0);
+        let (cow, _) = mobs.spawn(MobKind::Cow, [-4.5, ground, 0.5], 0.0);
+        let players = [player([0.5, ground, 0.5])];
+        let mut out = MobOutput::default();
+        fx.tick(&mut mobs, &players, 18_000, &mut out);
+        assert_eq!(mobs.len(), 1, "the zombie is gone");
+        assert!(mobs.get(cow).is_some(), "animals stay");
     }
 
     #[test]

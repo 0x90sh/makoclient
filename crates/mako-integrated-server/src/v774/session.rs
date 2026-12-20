@@ -434,6 +434,24 @@ impl Session {
         Ok(())
     }
 
+    /// Armour points and toughness of what the player wears (menu slots 5 to 8).
+    pub fn armour(&self) -> (f32, f32) {
+        let mut total = (0.0, 0.0);
+        for slot in &self.inventory.player_slots[5..9] {
+            let Some(name) = u16::try_from(slot.item_id)
+                .ok()
+                .filter(|_| !slot.is_empty())
+                .and_then(|id| self.config.items.name(id))
+            else {
+                continue;
+            };
+            let (points, toughness) = super::mobs::armour_piece(name);
+            total.0 += points;
+            total.1 += toughness;
+        }
+        total
+    }
+
     /// Gives experience points and sends the new bar.
     pub fn add_experience(&mut self, points: i32, out: &mut Output) -> Result<(), SessionError> {
         self.xp_total = self

@@ -626,9 +626,15 @@ impl State {
                 source_position: None,
             };
             let mut reply = Output::default();
+            let amount = if super::mobs::armour_applies(hit.damage_type) {
+                let (points, toughness) = peer.session.armour();
+                super::mobs::armour_reduction(hit.amount, points, toughness)
+            } else {
+                hit.amount
+            };
             if peer
                 .session
-                .take_damage(hit.amount, Some(event), knockback, &mut reply)
+                .take_damage(amount, Some(event), knockback, &mut reply)
                 .is_err()
             {
                 continue;
