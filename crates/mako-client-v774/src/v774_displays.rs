@@ -26,6 +26,9 @@ const TEXT_SCALE: f32 = 0.025;
 /// Lines sit 10 text units apart (a glyph row is 9 and one unit is left between lines; measured
 /// on real frames of 2 and 4 line texts).
 const LINE_HEIGHT: f32 = 10.0;
+/// Real frames put the text and its box one text unit right of the name tag layout (the best
+/// shift of our frames onto the real ones was 1 to 2 screen pixels, a unit being 1.7 at 5 blocks).
+const TEXT_SHIFT: f32 = 1.0;
 const TICK: f32 = 0.05;
 /// Blocks at view range 1.
 const BASE_RANGE: f64 = 64.0;
@@ -339,7 +342,7 @@ impl Displays {
                 * billboard_rotation(base.billboard, entity.yaw, entity.pitch, forward)
                 * transform_matrix(&current)
                 * Mat4::from_scale(Vec3::splat(TEXT_SCALE))
-                * Mat4::from_translation(Vec3::new(0.0, height, 0.0));
+                * Mat4::from_translation(Vec3::new(TEXT_SHIFT, height, 0.0));
             let light = match base.brightness {
                 Some((block, sky)) => (scene.light)(sky, block),
                 None => {
