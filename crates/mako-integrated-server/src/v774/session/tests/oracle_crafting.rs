@@ -114,6 +114,21 @@ fn text_of(ids: &HashMap<String, i32>, text: &Value) -> Slot {
     }
 }
 
+/// The components with enchantment lists sorted (the real wire lists them in hash order).
+fn sorted_enchants(slot: &Slot) -> Vec<DataComponent> {
+    slot.added
+        .iter()
+        .cloned()
+        .map(|c| match c {
+            DataComponent::Enchantments(mut list) => {
+                list.sort_unstable();
+                DataComponent::Enchantments(list)
+            }
+            other => other,
+        })
+        .collect()
+}
+
 /// The real client's menu and cursor at `settle`, rebuilt from the real server's packets.
 fn real_state(ticks: &[Value], settle: i64) -> Result<(Vec<Slot>, Slot)> {
     let mut menu: Vec<Slot> = Vec::new();
@@ -250,6 +265,36 @@ fn replay(name: &str, mismatches: &mut Vec<String>) -> Result<usize> {
                     resolved: false,
                 },
             )));
+        }
+        if let Some(at) = command.find("minecraft:damage=") {
+            let digits: String = command[at + 17..]
+                .chars()
+                .take_while(char::is_ascii_digit)
+                .collect();
+            added.push(DataComponent::Damage(digits.parse().unwrap()));
+        }
+        if let Some(at) = command.find("minecraft:enchantments={") {
+            // `{'minecraft:efficiency':2,...}`; the registry order is the oracle's list.
+            let list = json("traces", "enchantments")?;
+            let names: Vec<&str> = list
+                .as_array()
+                .ok_or("enchantments")?
+                .iter()
+                .filter_map(Value::as_str)
+                .collect();
+            let body = &command[at + 24..];
+            let body = &body[..body.find('}').unwrap()];
+            let mut levels = Vec::new();
+            for part in body.split(',') {
+                let (name, level) = part.rsplit_once(':').ok_or("enchantment")?;
+                let name = name.trim_matches('\'');
+                let id = names
+                    .iter()
+                    .position(|n| *n == name)
+                    .ok_or("enchantment id")?;
+                levels.push((id as i32, level.trim_matches('\'').parse::<i32>()?));
+            }
+            added.push(DataComponent::Enchantments(levels));
         }
         if command.contains("potion_contents") {
             added.push(DataComponent::PotionContents(Box::new(PotionContents {
@@ -436,8 +481,8 @@ fn replay(name: &str, mismatches: &mut Vec<String>) -> Result<usize> {
             if mine.is_empty() || real_slot.is_empty() {
                 continue;
             }
-            let a = format!("{:?} / {:?}", mine.added, mine.removed);
-            let b = format!("{:?} / {:?}", real_slot.added, real_slot.removed);
+            let a = format!("{:?} / {:?}", sorted_enchants(mine), mine.removed);
+            let b = format!("{:?} / {:?}", sorted_enchants(real_slot), real_slot.removed);
             if a != b {
                 mismatches.push(format!(
                     "{name} group {index} slot {slot}:\n  ours {a}\n  real {b}"
@@ -446,8 +491,12 @@ fn replay(name: &str, mismatches: &mut Vec<String>) -> Result<usize> {
         }
         if !real_cursor.is_empty() && !session.inventory.cursor.is_empty() {
             let mine = &session.inventory.cursor;
-            let a = format!("{:?} / {:?}", mine.added, mine.removed);
-            let b = format!("{:?} / {:?}", real_cursor.added, real_cursor.removed);
+            let a = format!("{:?} / {:?}", sorted_enchants(mine), mine.removed);
+            let b = format!(
+                "{:?} / {:?}",
+                sorted_enchants(&real_cursor),
+                real_cursor.removed
+            );
             if a != b {
                 mismatches.push(format!(
                     "{name} group {index} cursor:\n  ours {a}\n  real {b}"
@@ -457,6 +506,15 @@ fn replay(name: &str, mismatches: &mut Vec<String>) -> Result<usize> {
         compared += 1;
     }
     Ok(compared)
+}
+
+#[test]
+fn the_curse_ids_are_those_of_the_real_registry() -> Result {
+    let list = json("traces", "enchantments")?;
+    let names = list.as_array().ok_or("enchantments")?;
+    assert_eq!(names[2], "minecraft:binding_curse");
+    assert_eq!(names[41], "minecraft:vanishing_curse");
+    Ok(())
 }
 
 #[test]
@@ -487,6 +545,8 @@ fn crafting_matches_the_real_server() {
         "c20_star_fade",
         "c21_rocket_with_star",
         "c22_star_all_features",
+        "c23_pot_sherds",
+        "c24_repair_enchanted",
         "p01_place_inventory",
         "p02_place_table",
     ] {

@@ -85,6 +85,10 @@ pub struct Specials {
     extending_maps: bool,
 }
 
+/// Registry ids of the curses (binding, vanishing) in the real client's enchantment list
+/// (oracle `enchantments.json`: 2 and 41).
+const CURSES: [i32; 2] = [2, 41];
+
 /// The item ids of a firework star recipe.
 #[derive(Debug, Clone)]
 struct StarIds {
@@ -621,14 +625,33 @@ impl Specials {
         let left = |s: &Slot| max - damage_of(s).min(max);
         let bonus = max * REPAIR_BONUS_PERCENT / 100;
         let damage = (max - (left(a) + left(b) + bonus)).max(0);
+        let mut added = Vec::new();
+        if damage > 0 {
+            added.push(DataComponent::Damage(damage));
+        }
+        // Real server (oracle c24): joining two tools in the grid drops every enchantment but
+        // the curses.
+        let mut curses: Vec<(i32, i32)> = Vec::new();
+        for stack in [a, b] {
+            for component in &stack.added {
+                let DataComponent::Enchantments(list) = component else {
+                    continue;
+                };
+                for &(id, level) in list.iter().filter(|(id, _)| CURSES.contains(id)) {
+                    match curses.iter_mut().find(|(known, _)| *known == id) {
+                        Some(entry) => entry.1 = entry.1.max(level),
+                        None => curses.push((id, level)),
+                    }
+                }
+            }
+        }
+        if !curses.is_empty() {
+            added.push(DataComponent::Enchantments(curses));
+        }
         Some(Slot {
             count: 1,
             item_id: a.item_id,
-            added: if damage > 0 {
-                vec![DataComponent::Damage(damage)]
-            } else {
-                Vec::new()
-            },
+            added,
             removed: Vec::new(),
         })
     }
