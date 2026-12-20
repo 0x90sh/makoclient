@@ -195,6 +195,71 @@
    "ticks": 1,
    "keys": "U",
    "screenshot": "f32"
+  },
+  {
+   "ticks": 1,
+   "keys": "U",
+   "screenshot": "f33"
+  },
+  {
+   "ticks": 1,
+   "keys": "U",
+   "screenshot": "f34"
+  },
+  {
+   "ticks": 1,
+   "keys": "U",
+   "screenshot": "f35"
+  },
+  {
+   "ticks": 1,
+   "keys": "U",
+   "screenshot": "f36"
+  },
+  {
+   "ticks": 1,
+   "keys": "U",
+   "screenshot": "f37"
+  },
+  {
+   "ticks": 1,
+   "keys": "U",
+   "screenshot": "f38"
+  },
+  {
+   "ticks": 1,
+   "keys": "U",
+   "screenshot": "f39"
+  },
+  {
+   "ticks": 1,
+   "keys": "U",
+   "screenshot": "f40"
+  },
+  {
+   "ticks": 1,
+   "keys": "U",
+   "screenshot": "f41"
+  },
+  {
+   "ticks": 1,
+   "keys": "U",
+   "screenshot": "f42"
+  },
+  {
+   "ticks": 1,
+   "keys": "U",
+   "screenshot": "f43"
+  },
+  {
+   "ticks": 1,
+   "keys": "U",
+   "screenshot": "f44"
+  },
+  {
+   "ticks": 1,
+   "keys": "U",
+   "screenshot": "f45"
   }
  ],
  "harness_tick_clock": true
