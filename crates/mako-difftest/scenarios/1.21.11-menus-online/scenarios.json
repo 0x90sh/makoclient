@@ -394,140 +394,10 @@
     "tick": 402,
     "do": "shot",
     "name": "roll_040_t402"
-   },
-   {
-    "tick": 502,
-    "do": "shot",
-    "name": "roll_0502"
-   },
-   {
-    "tick": 602,
-    "do": "shot",
-    "name": "roll_0602"
-   },
-   {
-    "tick": 702,
-    "do": "shot",
-    "name": "roll_0702"
-   },
-   {
-    "tick": 802,
-    "do": "shot",
-    "name": "roll_0802"
-   },
-   {
-    "tick": 902,
-    "do": "shot",
-    "name": "roll_0902"
-   },
-   {
-    "tick": 1002,
-    "do": "shot",
-    "name": "roll_1002"
-   },
-   {
-    "tick": 1102,
-    "do": "shot",
-    "name": "roll_1102"
-   },
-   {
-    "tick": 1202,
-    "do": "shot",
-    "name": "roll_1202"
-   },
-   {
-    "tick": 1302,
-    "do": "shot",
-    "name": "roll_1302"
-   },
-   {
-    "tick": 1402,
-    "do": "shot",
-    "name": "roll_1402"
-   },
-   {
-    "tick": 1502,
-    "do": "shot",
-    "name": "roll_1502"
-   },
-   {
-    "tick": 1602,
-    "do": "shot",
-    "name": "roll_1602"
-   },
-   {
-    "tick": 1702,
-    "do": "shot",
-    "name": "roll_1702"
-   },
-   {
-    "tick": 1802,
-    "do": "shot",
-    "name": "roll_1802"
-   },
-   {
-    "tick": 1902,
-    "do": "shot",
-    "name": "roll_1902"
-   },
-   {
-    "tick": 2002,
-    "do": "shot",
-    "name": "roll_2002"
-   },
-   {
-    "tick": 2102,
-    "do": "shot",
-    "name": "roll_2102"
-   },
-   {
-    "tick": 2202,
-    "do": "shot",
-    "name": "roll_2202"
-   },
-   {
-    "tick": 2302,
-    "do": "shot",
-    "name": "roll_2302"
-   },
-   {
-    "tick": 2402,
-    "do": "shot",
-    "name": "roll_2402"
-   },
-   {
-    "tick": 2502,
-    "do": "shot",
-    "name": "roll_2502"
-   },
-   {
-    "tick": 2602,
-    "do": "shot",
-    "name": "roll_2602"
-   },
-   {
-    "tick": 2702,
-    "do": "shot",
-    "name": "roll_2702"
-   },
-   {
-    "tick": 2802,
-    "do": "shot",
-    "name": "roll_2802"
-   },
-   {
-    "tick": 2902,
-    "do": "shot",
-    "name": "roll_2902"
-   },
-   {
-    "tick": 3002,
-    "do": "shot",
-    "name": "roll_3002"
    }
   ],
   "end": 200000,
-  "end_ticks": 3042
+  "end_ticks": 440
  },
  {
   "name": "warmup6",
@@ -577,5 +447,154 @@
   ],
   "end": 20000,
   "end_ticks": 260
+ },
+ {
+  "name": "warmup7",
+  "stage": "play",
+  "config": [],
+  "script": [],
+  "steps": [],
+  "end": 20000,
+  "end_ticks": 170
+ },
+ {
+  "name": "credits_deep",
+  "stage": "play",
+  "config": [],
+  "script": [],
+  "steps": [
+   {
+    "tick": 120,
+    "do": "open",
+    "screen": "pause"
+   },
+   {
+    "tick": 145,
+    "do": "press",
+    "text": "Options"
+   },
+   {
+    "tick": 175,
+    "do": "press",
+    "text": "Credits"
+   },
+   {
+    "tick": 200,
+    "do": "press",
+    "text": "Credits"
+   },
+   {
+    "tick": 210,
+    "do": "scroll_field",
+    "value": 19921.5
+   },
+   {
+    "tick": 214,
+    "do": "shot",
+    "name": "deep_19632"
+   },
+   {
+    "tick": 218,
+    "do": "scroll_field",
+    "value": 20173.5
+   },
+   {
+    "tick": 222,
+    "do": "shot",
+    "name": "deep_19884"
+   },
+   {
+    "tick": 226,
+    "do": "scroll_field",
+    "value": 20509.5
+   },
+   {
+    "tick": 230,
+    "do": "shot",
+    "name": "deep_20220"
+   },
+   {
+    "tick": 234,
+    "do": "scroll_field",
+    "value": 21565.5
+   },
+   {
+    "tick": 238,
+    "do": "shot",
+    "name": "deep_21276"
+   },
+   {
+    "tick": 242,
+    "do": "scroll_field",
+    "value": 22765.5
+   },
+   {
+    "tick": 246,
+    "do": "shot",
+    "name": "deep_22476"
+   },
+   {
+    "tick": 250,
+    "do": "scroll_field",
+    "value": 23605.5
+   },
+   {
+    "tick": 254,
+    "do": "shot",
+    "name": "deep_23316"
+   },
+   {
+    "tick": 258,
+    "do": "scroll_field",
+    "value": 40261.5
+   },
+   {
+    "tick": 262,
+    "do": "shot",
+    "name": "deep_39972"
+   },
+   {
+    "tick": 266,
+    "do": "scroll_field",
+    "value": 47965.5
+   },
+   {
+    "tick": 270,
+    "do": "shot",
+    "name": "deep_47676"
+   },
+   {
+    "tick": 274,
+    "do": "scroll_field",
+    "value": 48225.5
+   },
+   {
+    "tick": 278,
+    "do": "shot",
+    "name": "deep_47936"
+   },
+   {
+    "tick": 282,
+    "do": "scroll_field",
+    "value": 48465.5
+   },
+   {
+    "tick": 286,
+    "do": "shot",
+    "name": "deep_48176"
+   },
+   {
+    "tick": 290,
+    "do": "scroll_field",
+    "value": 48705.5
+   },
+   {
+    "tick": 294,
+    "do": "shot",
+    "name": "deep_48416"
+   }
+  ],
+  "end": 200000,
+  "end_ticks": 358
  }
 ]
