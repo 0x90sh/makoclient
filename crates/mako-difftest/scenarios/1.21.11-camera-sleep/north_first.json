@@ -69,6 +69,10 @@
   {
    "ticks": 50,
    "keys": ""
+  },
+  {
+   "ticks": 12,
+   "keys": "N"
   }
  ],
  "name": "north_first",

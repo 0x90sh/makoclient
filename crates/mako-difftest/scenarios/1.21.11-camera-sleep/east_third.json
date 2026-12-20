@@ -70,6 +70,15 @@
   {
    "ticks": 50,
    "keys": ""
+  },
+  {
+   "ticks": 12,
+   "keys": "N"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "f5": 2
   }
  ],
  "name": "east_third",
