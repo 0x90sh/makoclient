@@ -183,23 +183,16 @@ fn replay(file: &str) -> Result<Option<String>> {
                 ("body_o", r.prev_body_yaw, "body_o"),
                 ("yaw_o", r.prev_yaw, "yaw_o"),
             ];
-            let kind = names.get(&i64::from(id)).map(String::as_str).unwrap_or("");
             let first_tick = !first_seen.contains(&id);
             first_seen.insert(id);
             for (name, ours, key) in angles {
-                // Known gaps of `ride_chest_riders` (see the checklist row): an endermite and a
-                // silverfish in a chest boat get yaw 90 from the server, a goat's head sits at
-                // 165 (ours 90), and seven animals show 0 for their previous head and body on
-                // the tick they mount where we show the turned angles: none of these is explained.
-                if file.starts_with("ride_chest_riders") || file.starts_with("ride_gaps") {
-                    let unknown_turn =
-                        (matches!(kind, "minecraft:endermite" | "minecraft:silverfish")
-                            && matches!(name, "yaw" | "yaw_o" | "head" | "head_o"))
-                            || (kind == "minecraft:goat" && matches!(name, "head" | "head_o"));
-                    let first_previous = first_tick && matches!(name, "head_o" | "body_o");
-                    if unknown_turn || first_previous {
-                        continue;
-                    }
+                // The first tick a rider mounts a chest boat its previous head and body show the
+                // free look (0) on seven animals where we show the turned angles: not explained.
+                if (file.starts_with("ride_chest_riders") || file.starts_with("ride_gaps"))
+                    && first_tick && std::env::var("INTERP_FIRST").is_err()
+                    && matches!(name, "head_o" | "body_o")
+                {
+                    continue;
                 }
                 if let Some(v) = theirs.get(key) {
                     let vanilla = f32::from_bits(hex32(v)?);
