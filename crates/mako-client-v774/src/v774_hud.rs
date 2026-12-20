@@ -158,6 +158,7 @@ pub fn slot_icon(
         return SlotIcon::EMPTY;
     }
     let mut icon = banner_slot_icon(slot, lookups, resolve)
+        .or_else(|| lodestone_slot_icon(slot, lookups, resolve))
         .or_else(|| potion_slot_icon(slot, lookups, resolve))
         .unwrap_or_else(|| item_icon(slot.item_id, slot.count, lookups, items, resolve));
     icon.glint = glints(slot, lookups);
@@ -275,6 +276,38 @@ fn banner_slot_icon(
         count: slot.count,
         slot: found,
         glint: false,
+    })
+}
+
+/// A compass bound to a lodestone is asked for as `minecraft:compass|lode:<dimension>:<x>:<z>`
+/// so the icon can point at that block (the game picks the frame).
+fn lodestone_slot_icon(
+    slot: &Slot,
+    lookups: &RegistryLookups,
+    resolve: IconResolver,
+) -> Option<SlotIcon> {
+    use std::fmt::Write;
+    let name = lookups.item_name(slot.item_id)?;
+    if name != "minecraft:compass" {
+        return None;
+    }
+    let target = slot.added.iter().find_map(|c| match c {
+        DataComponent::LodestoneTracker(tracker) => tracker.target.as_ref(),
+        _ => None,
+    })?;
+    let at = target.block_pos();
+    let found = BANNER_KEY.with(|key| {
+        let mut key = key.borrow_mut();
+        key.clear();
+        key.push_str(name);
+        let _ = write!(key, "|lode:{}:{}:{}", target.dimension, at.x, at.z);
+        resolve(&key)
+    })?;
+    Some(SlotIcon {
+        rgb: color_of(name.as_bytes()),
+        count: slot.count,
+        slot: Some(found),
+        glint: true,
     })
 }
 
