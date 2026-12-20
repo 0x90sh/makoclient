@@ -717,7 +717,8 @@ impl Effects {
         }
     }
 
-    /// One white instant-effect sparkle at a flying spectral arrow, every tick.
+    /// One white effect ring at a flying spectral arrow, every tick (the real frames show a
+    /// hollow ring, which is the swirl sprite, not the instant-effect cross).
     pub fn spectral_arrow_trail(&mut self, at: [f64; 3]) {
         if !self.system.allowed() {
             return;
@@ -727,7 +728,9 @@ impl Effects {
             power: 1.0,
         };
         let rng = &mut self.system.rng;
-        if let Some(particle) = more::make(More::InstantEffect, at, [0.0; 3], &data, None, rng) {
+        if let Some(mut particle) = more::make(More::Effect, at, [0.0; 3], &data, None, rng) {
+            // The real frames show one ring at the head, not a trail: a short life (not fitted).
+            particle.max_age = particle.max_age.min(3);
             self.system.push(particle);
         }
     }
