@@ -305,7 +305,7 @@ mod tests {
             (9, EntityDataValue::Int(20)),
             (11, EntityDataValue::Vector3([1.0, 2.0, 3.0])),
             (12, EntityDataValue::Vector3([2.0, 2.0, 2.0])),
-            (13, EntityDataValue::Quaternion([0.0, 0.7071, 0.0, 0.7071])),
+            (13, EntityDataValue::Quaternion([0.0, 0.5, 0.0, 0.5])),
             (15, EntityDataValue::Byte(3)),
             (16, EntityDataValue::Int((5 << 4) | (9 << 20))),
             (17, EntityDataValue::Float(2.5)),
