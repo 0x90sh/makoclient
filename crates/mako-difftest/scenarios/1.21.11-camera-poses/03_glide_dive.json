@@ -1,0 +1,51 @@
+{
+ "name": "03_glide_dive",
+ "start": {
+  "x": 0.5,
+  "y": 100.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "elytra": true,
+ "flight": true,
+ "fall": true,
+ "settle": 2,
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    150
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 8,
+   "keys": "",
+   "f5": 1
+  },
+  {
+   "ticks": 1,
+   "keys": "J"
+  },
+  {
+   "ticks": 50,
+   "keys": "",
+   "pitch": 30.0
+  },
+  {
+   "ticks": 10,
+   "keys": ""
+  }
+ ],
+ "camera_pos": true,
+ "camera_eye": true
+}
