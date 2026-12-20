@@ -45,6 +45,19 @@
  "blocks": [
   {
    "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    60
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
     -4,
     3,
     22
