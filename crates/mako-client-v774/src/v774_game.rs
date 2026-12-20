@@ -665,6 +665,7 @@ pub struct Game {
     debug: DebugScreen,
     hand: Hand,
     effects: Effects,
+    ambient: crate::v774_ambient::Ambient,
     particles: BlockParticles,
     particle_clock: f32,
     /// The server's game time in ticks, kept running between its updates (banners wave by it).
@@ -913,6 +914,7 @@ impl Game {
             debug: DebugScreen::default(),
             hand: Hand::default(),
             effects: Effects::new(particle_seed()),
+            ambient: Default::default(),
             particles: BlockParticles::new(particle_seed()),
             particle_clock: 0.0,
             game_ticks: 0.0,
@@ -4626,6 +4628,23 @@ impl Game {
         }
     }
 
+    /// The particles blocks make by themselves (bubble columns, firefly bushes).
+    fn tick_ambient(&mut self) {
+        if !self.in_world_view() {
+            return;
+        }
+        let eye = self.local.eye();
+        self.effects.set_setting(self.effect_setting());
+        let night = crate::v774_ambient::is_night(self.day.time());
+        self.ambient.tick(
+            &self.world,
+            &self.assets.registry,
+            &mut self.effects,
+            [eye.x, eye.y, eye.z],
+            night,
+        );
+    }
+
     /// The potion swirl around every entity that has visible mob effects.
     fn tick_effect_swirls(&mut self) {
         if !self.in_world_view() {
@@ -4721,6 +4740,7 @@ impl Game {
             self.tick_signs();
             self.sprint_particle();
             self.tick_effect_swirls();
+            self.tick_ambient();
         }
         let collider =
             WorldCollider::new(&self.world, &self.assets.registry).with_table(&self.assets.physics);

@@ -465,6 +465,29 @@ impl Effects {
         }
     }
 
+    /// True with chance `p`, for the block emitters.
+    pub fn roll(&mut self, p: f64) -> bool {
+        self.system.rng.unit() < p
+    }
+
+    pub fn unit(&mut self) -> f64 {
+        self.system.rng.unit()
+    }
+
+    pub fn signed(&mut self) -> f64 {
+        self.system.rng.signed()
+    }
+
+    /// One particle of registry type `id` at `pos` with no velocity of its own (a block made it).
+    pub fn spawn_id(&mut self, id: i32, pos: [f64; 3]) {
+        if !self.system.allowed() {
+            return;
+        }
+        if let Some(kind) = kind(id) {
+            self.spawn_with(kind, pos, [0.0; 3], None, &ParticleData::None, None);
+        }
+    }
+
     /// A player splashing into water: `1 + floor(20 * width)` bubbles and as many splash drops
     /// at the surface (the block row above the feet), each within `width` of the middle on x and
     /// z. The bubbles take the player's `motion` (they fall at a fifth of its speed), the drops
