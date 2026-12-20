@@ -5292,9 +5292,12 @@ impl Game {
         self.open_pause();
         // The oracle's world is singleplayer; ours is hosted over a socket. The Server Links scenarios
         // were recorded on the fixture server (a multiplayer pause menu: Player Reporting and Disconnect).
+        // `options_online`: the Options page while joined to a server (real frame `options_online`).
+        let connected = menu == "options_online";
         self.pause
-            .set_singleplayer(!self.server_screens.has_links());
-        self.pause.open_page_for_shot(menu, &self.options);
+            .set_singleplayer(!connected && !self.server_screens.has_links());
+        self.pause
+            .open_page_for_shot(if connected { "options" } else { menu }, &self.options);
         let (width, height) = crate::v774_shots::WINDOW;
         self.cursor = (width as f32 / 2.0, height as f32 / 2.0);
     }

@@ -785,6 +785,7 @@ impl Shots {
                         *name,
                         "pause"
                             | "options"
+                            | "options_online"
                             | "chat_options"
                             | "language"
                             | "controls"
