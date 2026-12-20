@@ -1,6 +1,7 @@
 pub mod block_sounds;
 mod block_sounds_data;
 pub mod component_hash;
+pub mod display;
 pub mod entities;
 pub mod inventory;
 pub mod lectern_ui;
@@ -35,7 +36,8 @@ pub use inventory::{
 pub use menus::{MenuKind, PLAYER_STORAGE_SLOTS};
 pub use motion::{
     AVATAR_HEAD_LIMIT, EntityPose, HEAD_LIMIT, Motion, MotionEvent, MotionRules, Motions,
-    RawMotion, RiderTurn, Seat, SwingState, TICK_SECONDS, motion_rules, vehicle_seat, wrap_degrees,
+    RawMotion, RiderTurn, Seat, SwingState, TICK_SECONDS, motion_rules, motion_rules_aged,
+    motion_rules_for, vehicle_seat, wrap_degrees,
 };
 pub use registry::{
     BlockEntry, BlockRegistry, BlockRenderClass, BlockStateInfo, EntityTypeEntry,

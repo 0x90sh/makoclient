@@ -309,6 +309,7 @@ mod tests {
                 frame_turned: false,
                 third_person: ItemDisplay::default(),
                 first_person: ItemDisplay::default(),
+                head: ItemDisplay::default(),
             },
             first_person_left: None,
             atlas: Image {

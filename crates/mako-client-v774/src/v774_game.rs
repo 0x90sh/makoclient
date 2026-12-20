@@ -50,6 +50,7 @@ use crate::v774_crafting::{draw_table, table_icons, table_open, table_slot_at};
 use crate::v774_creative::Creative;
 use crate::v774_death::Death;
 use crate::v774_debug::{self, DebugScreen};
+use crate::v774_displays::{DisplayScene, Displays};
 use crate::v774_effects::{self, Effects};
 use crate::v774_hand::{Hand, HandItem, HandScene};
 use crate::v774_hud::{
@@ -129,6 +130,10 @@ const LEVEL_EVENT_SPLASH_POTION: i32 = 2002;
 const LEVEL_EVENT_INSTANT_POTION: i32 = 2007;
 /// Entity Event 35: the totem of undying pops.
 const ENTITY_EVENT_TOTEM: i8 = 35;
+const ENTITY_EVENT_OP_FIRST: i8 = 24;
+const ENTITY_EVENT_OP_LAST: i8 = 28;
+/// The permission level that lets a player use game master blocks (Wiki: Permission level).
+const OPERATOR_LEVEL: i8 = 2;
 const LEVEL_EVENT_RECORD_START: i32 = 1010;
 const LEVEL_EVENT_RECORD_STOP: i32 = 1011;
 const LABEL_FONT: &str = "assets/minecraft/textures/font/ascii.png";
@@ -316,18 +321,63 @@ fn fake_loom_result(world: &mut World, containers: &ContainerScreen) {
 fn refresh_smithing_stand(
     world: &World,
     textures: &ContainerTextures,
-    shown: &mut i32,
+    shown: &mut i64,
     renderer: &Renderer,
 ) {
-    let result = world
+    use mako_protocol::v774::slot::{DataComponent, RegistryHolder};
+    let stack = world
         .inventory
         .menu_slot(3)
-        .filter(|stack| !stack.is_empty())
-        .map_or(-1, |stack| stack.item_id);
-    if *shown == result {
+        .filter(|stack| !stack.is_empty());
+    let result = stack.map_or(-1, |stack| stack.item_id);
+    let dye = stack.and_then(|stack| {
+        stack.added.iter().find_map(|c| match c {
+            DataComponent::DyedColor(rgb) => Some(*rgb),
+            _ => None,
+        })
+    });
+    // The trim's pattern and material names: a registry id or a direct entry.
+    let trim = stack.and_then(|stack| {
+        stack.added.iter().find_map(|c| match c {
+            DataComponent::Trim(trim) => {
+                let pattern = match &trim.pattern {
+                    RegistryHolder::Registry(id) => world
+                        .registries
+                        .name("minecraft:trim_pattern", *id)?
+                        .to_string(),
+                    RegistryHolder::Direct(data) => data.asset_id.clone(),
+                };
+                let material = match &trim.material {
+                    RegistryHolder::Registry(id) => world
+                        .registries
+                        .name("minecraft:trim_material", *id)?
+                        .to_string(),
+                    RegistryHolder::Direct(data) => data.asset_base.clone(),
+                };
+                Some((
+                    pattern
+                        .strip_prefix("minecraft:")
+                        .unwrap_or(&pattern)
+                        .to_string(),
+                    material
+                        .strip_prefix("minecraft:")
+                        .unwrap_or(&material)
+                        .to_string(),
+                ))
+            }
+            _ => None,
+        })
+    });
+    let key = {
+        use std::hash::{Hash, Hasher};
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        (dye, &trim).hash(&mut hasher);
+        i64::from(result) ^ ((hasher.finish() >> 24) as i64) << 24
+    };
+    if *shown == key {
         return;
     }
-    *shown = result;
+    *shown = key;
     let Ok(dir) = MinecraftDir::locate() else {
         return;
     };
@@ -342,12 +392,60 @@ fn refresh_smithing_stand(
     let Some(wood) = load("assets/minecraft/textures/entity/armorstand/wood.png") else {
         return;
     };
-    let armour = (result >= 0)
-        .then(|| world.item_name(result))
-        .flatten()
-        .and_then(crate::v774_gui_stand::armour_of)
-        .and_then(|(piece, _, path)| load(&path).map(|texture| (piece, texture)));
-    let worn: Vec<_> = armour
+    let item_name = (result >= 0).then(|| world.item_name(result)).flatten();
+    let armour = item_name.and_then(crate::v774_gui_stand::armour_of);
+    let mut layers: Vec<(
+        mako_render::v774::mob_models::ArmourPiece,
+        mako_assets::Image,
+    )> = Vec::new();
+    if let Some((piece, kind, path)) = &armour {
+        let leather = path.ends_with("/leather.png");
+        if let Some(base) = load(path) {
+            if leather {
+                // Leather is tinted by its dye (the default brown when undyed) and has an
+                // untinted overlay layer.
+                let colour = dye.unwrap_or(crate::v774_gui_stand::LEATHER_DEFAULT);
+                layers.push((*piece, crate::v774_gui_stand::tint(&base, colour)));
+                let overlay = path.replace("/leather.png", "/leather_overlay.png");
+                if let Some(overlay) = load(&overlay) {
+                    layers.push((*piece, overlay));
+                }
+            } else {
+                layers.push((*piece, base));
+            }
+        }
+        if let Some((pattern, material)) = &trim {
+            let worn_material = path
+                .rsplit('/')
+                .next()
+                .and_then(|name| name.strip_suffix(".png"))
+                .unwrap_or("");
+            // The same material as the armour uses its darker palette.
+            let palette =
+                if worn_material == material || (worn_material == "gold" && material == "gold") {
+                    format!("{material}_darker")
+                } else {
+                    material.clone()
+                };
+            let folder = if *kind == "humanoid_leggings" {
+                "humanoid_leggings"
+            } else {
+                "humanoid"
+            };
+            let base = "assets/minecraft/textures/trims/";
+            if let (Some(grey), Some(key), Some(colours)) = (
+                load(&format!("{base}entity/{folder}/{pattern}.png")),
+                load(&format!("{base}color_palettes/trim_palette.png")),
+                load(&format!("{base}color_palettes/{palette}.png")),
+            ) {
+                layers.push((
+                    *piece,
+                    crate::v774_gui_stand::recolour(&grey, &key, &colours),
+                ));
+            }
+        }
+    }
+    let worn: Vec<_> = layers
         .iter()
         .map(|(piece, texture)| crate::v774_gui_stand::Worn {
             piece: *piece,
@@ -494,7 +592,11 @@ struct Gfx {
 }
 
 /// How fast the boss bar world darkening eases in and out, per second.
-const BOSS_DARKEN_RATE: f32 = 0.5;
+/// How fast the boss darkening rises (per second): the real wither frames reach the full effect
+/// about 14 ticks after the bar arrives (runs 50563124007, 12 frames 10 ticks apart); the way
+/// back is slower (estimated from the first frames of the next scenario of run 50532798736).
+const BOSS_DARKEN_RATE: f32 = 1.5;
+const BOSS_LIGHTEN_RATE: f32 = 0.5;
 
 pub struct Game {
     target_name: String,
@@ -563,6 +665,7 @@ pub struct Game {
     debug: DebugScreen,
     hand: Hand,
     effects: Effects,
+    ambient: crate::v774_ambient::Ambient,
     particles: BlockParticles,
     particle_clock: f32,
     /// The server's game time in ticks, kept running between its updates (banners wave by it).
@@ -584,6 +687,7 @@ pub struct Game {
     mod_hud: ModHud,
     tag_style: mako_render::LabelStyle,
     sign_text: SignTexts,
+    displays: Displays,
     banners: banners::Banners,
     /// Its own flag compositor for banner item icons (the loom refresh holds `banners`).
     icon_banners: banners::Banners,
@@ -594,7 +698,9 @@ pub struct Game {
     /// What the loom's flags in the GUI atlas show (a hash of the patterns and the result).
     loom_flags: u64,
     /// The result item the smithing table's stand picture shows (-1 for none, -2 for unset).
-    stand_shown: i32,
+    stand_shown: i64,
+    /// The permission level the server sent for the player.
+    op_level: i8,
     lids: lids::Lids,
     signs: signs::Signs,
     sign_dirty: Vec<[i32; 3]>,
@@ -640,6 +746,8 @@ pub struct Game {
     shot_sneak: bool,
     #[cfg(feature = "dev")]
     shot_forward: bool,
+    #[cfg(feature = "dev")]
+    shot_sprint: bool,
     #[cfg(feature = "dev")]
     shot_strafe: [bool; 3],
     /// True once the measured world has loaded and the clock was restarted.
@@ -715,10 +823,18 @@ impl Game {
             .unwrap_or_default();
         // The Tab List, Scoreboard, Boss Bar and Nametag mods restyle the server
         // HUD only when the player turned them on; the defaults are vanilla.
-        let mods = crate::mods::Mods::load(crate::mods::mods_path(
+        #[cfg_attr(not(feature = "dev"), allow(unused_mut))]
+        let mut mods = crate::mods::Mods::load(crate::mods::mods_path(
             player.session.as_ref().map(|session| session.uuid.as_str()),
             &player.name,
         ));
+        // The screenshot harness turns mods on by id (`MAKO_SHOT_MODS=armor_status,cps`).
+        #[cfg(feature = "dev")]
+        if let Some(ids) = std::env::var_os("MAKO_SHOT_MODS") {
+            for id in ids.to_string_lossy().split(',').filter(|id| !id.is_empty()) {
+                mods.config.set_enabled(id, true);
+            }
+        }
         let hud_colors = mods.config.hud_theme;
         let ui_style = mods.ui;
         let tag_style = mods.nametag.map(|tag| tag.style).unwrap_or_default();
@@ -806,6 +922,7 @@ impl Game {
             debug: DebugScreen::default(),
             hand: Hand::default(),
             effects: Effects::new(particle_seed()),
+            ambient: Default::default(),
             particles: BlockParticles::new(particle_seed()),
             particle_clock: 0.0,
             game_ticks: 0.0,
@@ -821,6 +938,7 @@ impl Game {
             mod_hud,
             tag_style,
             sign_text: SignTexts::default(),
+            displays: Displays::default(),
             banners: banners::Banners::default(),
             icon_banners: banners::Banners::default(),
             maps: maps::MapStore::default(),
@@ -828,6 +946,7 @@ impl Game {
             map_preview: None,
             loom_flags: u64::MAX,
             stand_shown: -2,
+            op_level: 0,
             lids: lids::Lids::default(),
             signs: signs::Signs::default(),
             sign_dirty: Vec::new(),
@@ -858,6 +977,8 @@ impl Game {
             shot_sneak: false,
             #[cfg(feature = "dev")]
             shot_forward: false,
+            #[cfg(feature = "dev")]
+            shot_sprint: false,
             #[cfg(feature = "dev")]
             shot_strafe: [false; 3],
             stats_live: false,
@@ -1516,6 +1637,7 @@ impl Game {
             if renderer.set_label_font(font) {
                 self.server_hud.tags.set_font(font);
                 self.sign_text.set_font(font);
+                self.displays.set_font(font);
             } else {
                 log::warn!("{LABEL_FONT} is not a 128x128 glyph sheet; name tags stay hidden");
             }
@@ -2362,6 +2484,17 @@ impl Game {
                     self.entities.event(p.entity_id, event);
                 }
             }
+            PlayEvent::EntityEvent(p)
+                if (ENTITY_EVENT_OP_FIRST..=ENTITY_EVENT_OP_LAST).contains(&p.status)
+                    && p.entity_id == self.local.entity_id() =>
+            {
+                // The player's permission level: 24 to 28 mean 0 to 4; levels 2 and up show the
+                // creative screen's operator tab.
+                self.op_level = p.status - ENTITY_EVENT_OP_FIRST;
+                if let Some(creative) = &mut self.creative {
+                    creative.set_operator(self.op_level >= OPERATOR_LEVEL);
+                }
+            }
             PlayEvent::EntityEvent(p) if p.status == ENTITY_EVENT_TOTEM => {
                 self.totem_effect(p.entity_id);
             }
@@ -2959,6 +3092,13 @@ impl Game {
             input.left |= self.shot_strafe[1];
             input.right |= self.shot_strafe[2];
         }
+        // A step with `R` also walks or swims the local player on foot, which a scenario
+        // needs for the swimming pose (sprint with the head under water).
+        #[cfg(feature = "dev")]
+        if self.shot_sprint && self.shot_forward {
+            input.forward = true;
+            input.sprint = true;
+        }
         self.local.gather_pushers(&self.world, &self.player.name);
         let raining = self.local.holds_riptide() && self.rain_on_player();
         self.local.set_in_rain(raining);
@@ -2980,7 +3120,13 @@ impl Game {
                     .eat_crumbs(bite.eye, bite.yaw, bite.pitch, bite.count, texture);
             }
         }
+        let setting = self.effect_setting();
+        let motion = self.local.velocity();
         for sound in self.local.drain_motion_sounds() {
+            if matches!(sound.kind, v774_motion_sounds::MotionKind::Splash { .. }) {
+                self.effects.set_setting(setting);
+                self.effects.water_entry(sound.at, 0.6, motion);
+            }
             v774_motion_sounds::play(
                 &sound,
                 &self.world,
@@ -3129,7 +3275,8 @@ impl Game {
 
     fn frame(&mut self, event_loop: &ActiveEventLoop) {
         let now = Instant::now();
-        let dt = (now - self.last_frame).as_secs_f32().min(0.1);
+        let raw_dt = (now - self.last_frame).as_secs_f32();
+        let dt = raw_dt.min(0.1);
         self.last_frame = now;
         if let Some(hook) = ACTIVITY_HOOK.get() {
             hook(if self.worlds.is_some() {
@@ -3174,7 +3321,9 @@ impl Game {
         self.hand.advance(dt);
         let first_person = self.perspective.is_first();
         let third_person = !first_person && self.in_world_view();
-        let hand_visible = self.in_world_view() && !self.hud_hidden && first_person;
+        let zoom_hides_hand = v774_hud_mods::zoom_hides_hand(&self.mod_hud.mods);
+        let hand_visible =
+            self.in_world_view() && !self.hud_hidden && first_person && !zoom_hides_hand;
         let fire_overlay = self.in_world_view() && first_person && self.local.fire_overlay();
         let eyes_in_water = self.in_world_view() && self.local.eyes_in_water();
         let water_view = eyes_in_water.then(|| {
@@ -3212,17 +3361,19 @@ impl Game {
         let button_sprites = self.button_sprites();
         self.send_book_packets();
         let own_default_uuid = self.dev_own_uuid();
+        let zoom_playing = self.playing();
         if let Some(gfx) = &mut self.gfx {
             // The sky's void darkening counts from the world floor (y 0 in
             // 1.8.9, the dimension's minimum here).
             // The `darken` flag of any boss bar (a wither) dims the world; the amount eases at
             // about half a unit a second (estimated from the real client's fade frames).
             let darkening = self.world.ui.boss_bars.iter().any(|bar| bar.flags & 1 != 0);
-            let step = dt * BOSS_DARKEN_RATE;
+            // Not clamped to 0.1 s: a slow frame must still move the fade by the time that passed.
+            let boss_dt = raw_dt.min(1.0);
             self.boss_darken = if darkening {
-                (self.boss_darken + step).min(1.0)
+                (self.boss_darken + boss_dt * BOSS_DARKEN_RATE).min(1.0)
             } else {
-                (self.boss_darken - step).max(0.0)
+                (self.boss_darken - boss_dt * BOSS_LIGHTEN_RATE).max(0.0)
             };
             let darken = self.boss_darken;
             // Sky and fog colours at full darkening, fitted on the same frames.
@@ -3231,6 +3382,15 @@ impl Game {
             };
             let biome_sky = scaled(biome_sky, [0.945, 0.93, 0.95]);
             let biome_fog = scaled(biome_fog, [0.69, 0.585, 0.57]);
+            // The fog flag (the ender dragon's bar sends music and fog, flags 6) tints the fog:
+            // the real End frame with the bar against the same view after the dragon died went from
+            // (18.2, 13.7, 24.5) to (21, 16, 21) at the sky.
+            let fogging = self.world.ui.boss_bars.iter().any(|bar| bar.flags & 4 != 0);
+            let biome_fog = if fogging {
+                biome_fog.map(|c| [c[0] * 1.15, c[1] * 1.17, c[2] * 0.86])
+            } else {
+                biome_fog
+            };
             gfx.renderer.set_boss_darken(darken);
             gfx.renderer.set_sky_state(SkyState {
                 time: self.day.time(),
@@ -3494,6 +3654,8 @@ impl Game {
                 },
             );
             self.entities.set_lighting(gfx.renderer.world().lighting());
+            self.entities
+                .set_scale_attribute(self.local.scale_attribute_id());
             self.entities.fill(&scene, gfx.renderer.entities_v774_mut());
             let game_ticks = self.shot_game_time.unwrap_or_else(|| {
                 self.game_ticks + f64::from(self.particle_clock / PARTICLE_TICK).clamp(0.0, 1.0)
@@ -3619,6 +3781,15 @@ impl Game {
                     lang: self.chat.lang(),
                 };
                 self.sign_text.fill(&signs, gfx.renderer.entities_mut());
+                let lighting = gfx.renderer.world().lighting();
+                let displays = DisplayScene {
+                    world: &self.world,
+                    camera: &self.view_cam,
+                    lang: self.chat.lang(),
+                    dt,
+                    light: &|sky, block| lighting.light(sky, block),
+                };
+                self.displays.fill(&displays, gfx.renderer.entities_mut());
             }
             let mut input = HudInput::from_player(&self.local, self.grabbed, self.freecam);
             input.attack_indicator =
@@ -3804,6 +3975,20 @@ impl Game {
             if let Some(s) = self.frame_stats.as_mut().filter(|_| self.stats_live) {
                 s.phase(1, lap.lap());
             }
+            let looked_at = target.and_then(|pos| {
+                let state = self.world.block(pos[0], pos[1], pos[2])?;
+                let name = self.assets.registry.block_name(state)?;
+                let key = format!("block.{}", name.replacen(':', ".", 1));
+                Some((name, self.chat.lang().get(&key)?.as_str()))
+            });
+            self.mod_hud.update_items(
+                &self.world.inventory,
+                &self.world.registries,
+                &self.assets.items,
+                &icons,
+                &mut resolve,
+                looked_at,
+            );
             let ui = gfx.renderer.ui_mut();
             ui.begin(width, height, scale);
             if let Some(worlds) = &self.worlds {
@@ -4054,7 +4239,9 @@ impl Game {
                 .draw(ui, cursor, self.chat.lang(), &self.assets.containers);
             self.server_screens
                 .draw(ui, cursor, self.chat.lang(), now, &self.assets.containers);
-            self.pause.draw(ui, cursor, &self.options);
+            if self.pack_screen.is_none() {
+                self.pause.draw(ui, cursor, &self.options);
+            }
             self.loading.draw(ui, self.chat.lang());
             if let Some(screen) = &self.pack_screen {
                 screen.draw(ui, cursor);
@@ -4064,7 +4251,12 @@ impl Game {
             }
             let effects = self.options.modern.get(Setting::FovEffectScale);
             let scale = 1.0 + (self.fov_scale - 1.0) * effects;
-            self.camera.fov_y = (self.options.fov * scale).to_radians();
+            let zoom = &mut self.mod_hud.mods.zoom;
+            if zoom.is_held() && !zoom_playing {
+                zoom.cancel();
+            }
+            let fov = (self.options.fov * scale).to_radians();
+            self.camera.fov_y = crate::fov::clamp_view(self.mod_hud.mods.zoom.apply_fov(fov, dt));
             if self.screenshot_pending {
                 gfx.renderer.request_screenshot();
             }
@@ -4477,6 +4669,23 @@ impl Game {
         }
     }
 
+    /// The particles blocks make by themselves (bubble columns, firefly bushes).
+    fn tick_ambient(&mut self) {
+        if !self.in_world_view() {
+            return;
+        }
+        let eye = self.local.eye();
+        self.effects.set_setting(self.effect_setting());
+        let night = crate::v774_ambient::is_night(self.day.time());
+        self.ambient.tick(
+            &self.world,
+            &self.assets.registry,
+            &mut self.effects,
+            [eye.x, eye.y, eye.z],
+            night,
+        );
+    }
+
     /// The potion swirl around every entity that has visible mob effects.
     fn tick_effect_swirls(&mut self) {
         if !self.in_world_view() {
@@ -4484,6 +4693,20 @@ impl Game {
         }
         self.effects.set_setting(self.effect_setting());
         for entity in self.world.entities.iter() {
+            if self
+                .world
+                .registries
+                .entity_type_name(entity.kind)
+                .is_some_and(|name| name.ends_with("spectral_arrow"))
+                && !matches!(
+                    entity.metadata.get(&10),
+                    Some(mako_protocol::v774::metadata::EntityDataValue::Boolean(
+                        true
+                    ))
+                )
+            {
+                self.effects.spectral_arrow_trail(entity.position);
+            }
             if entity.effects.is_empty() {
                 continue;
             }
@@ -4558,6 +4781,7 @@ impl Game {
             self.tick_signs();
             self.sprint_particle();
             self.tick_effect_swirls();
+            self.tick_ambient();
         }
         let collider =
             WorldCollider::new(&self.world, &self.assets.registry).with_table(&self.assets.physics);
@@ -4726,8 +4950,11 @@ impl Game {
     fn open_inventory_screen(&mut self) {
         self.inventory_open = true;
         self.recipe_book.screen_opened(Screen::Inventory);
-        self.creative = (self.local.game_mode() == GAME_MODE_CREATIVE)
-            .then(|| Creative::new(&self.assets.items, self.chat.lang()));
+        self.creative = (self.local.game_mode() == GAME_MODE_CREATIVE).then(|| {
+            let mut creative = Creative::new(&self.assets.items, self.chat.lang());
+            creative.set_operator(self.op_level >= OPERATOR_LEVEL);
+            creative
+        });
         self.set_grab(false);
     }
 
@@ -4816,6 +5043,10 @@ impl Game {
         if frame.forward != self.shot_forward {
             self.shot_forward = frame.forward;
             self.action(Action::Forward, frame.forward);
+        }
+        if frame.sprint != self.shot_sprint {
+            self.shot_sprint = frame.sprint;
+            self.action(Action::Sprint, frame.sprint);
         }
         self.shot_strafe = frame.strafe;
         if frame.use_key != self.shot_use {
@@ -5157,6 +5388,35 @@ impl Game {
     }
 
     /// The player is in the world: no screen, chat or menu owns the input.
+    /// The Zoom mod's key or mouse button: holding it zooms (when the server allows the mod),
+    /// releasing it always ends the zoom. Returns whether the input was the zoom key.
+    fn zoom_input(&mut self, code: Option<i32>, pressed: bool, repeat: bool) -> bool {
+        let mods = &mut self.mod_hud.mods;
+        if !mods.active(mako_mods::ZOOM) && !(mods.zoom.is_held() && !pressed) {
+            return false;
+        }
+        let held_keys = &self.held_keys;
+        let hit = v774_hud_mods::zoom_key_hit(mods, code, pressed, |held| {
+            held_keys
+                .iter()
+                .any(|key| crate::keybinds::input_code(Some(*key), None) == Some(held))
+        });
+        if !hit {
+            return false;
+        }
+        if !pressed {
+            mods.zoom.set_held(false);
+            return false;
+        }
+        if !(self.grabbed && self.playing()) {
+            return false;
+        }
+        if !repeat {
+            self.mod_hud.mods.zoom.set_held(true);
+        }
+        true
+    }
+
     fn playing(&self) -> bool {
         self.grabbed
             && !self.chat.is_open()
@@ -5266,12 +5526,25 @@ impl Game {
             self.cursor = (width as f32 / 2.0, height as f32 / 2.0);
             return;
         }
+        if menu == "packs" {
+            // The pack list over the blurred world (the pause menu stays open under it for the blur).
+            self.open_pause();
+            if let Ok(dir) = MinecraftDir::locate() {
+                self.pack_screen = Some(PackScreen::open(&dir, &self.options));
+            }
+            let (width, height) = crate::v774_shots::WINDOW;
+            self.cursor = (width as f32 / 2.0, height as f32 / 2.0);
+            return;
+        }
         self.open_pause();
         // The oracle's world is singleplayer; ours is hosted over a socket. The Server Links scenarios
         // were recorded on the fixture server (a multiplayer pause menu: Player Reporting and Disconnect).
+        // `options_online`: the Options page while joined to a server (real frame `options_online`).
+        let connected = menu == "options_online";
         self.pause
-            .set_singleplayer(!self.server_screens.has_links());
-        self.pause.open_page_for_shot(menu, &self.options);
+            .set_singleplayer(!connected && !self.server_screens.has_links());
+        self.pause
+            .open_page_for_shot(if connected { "options" } else { menu }, &self.options);
         let (width, height) = crate::v774_shots::WINDOW;
         self.cursor = (width as f32 / 2.0, height as f32 / 2.0);
     }
@@ -5659,12 +5932,28 @@ impl ApplicationHandler for Game {
                         creative.scroll(notches);
                     }
                     self.containers.scroll(notches);
-                } else if self.playing() {
+                } else if self.playing()
+                    && !self
+                        .mod_hud
+                        .mods
+                        .zoom
+                        .scroll(crate::smooth_scroll::wheel_lines(delta))
+                {
                     self.scroll_hotbar(notches);
                 }
             }
             WindowEvent::MouseInput { state, button, .. } => {
                 let pressed = state == ElementState::Pressed;
+                if !pressed
+                    && self.mod_hud.mods.zoom.is_held()
+                    && self.zoom_input(
+                        crate::keybinds::input_code(None, Some(button)),
+                        false,
+                        false,
+                    )
+                {
+                    return;
+                }
                 if self.consent.is_some() || self.pack_screen.is_some() {
                     if pressed && button == MouseButton::Left {
                         let (size, cursor) = self.gui_geometry();
@@ -5768,6 +6057,13 @@ impl ApplicationHandler for Game {
                     }
                     return;
                 }
+                if self.zoom_input(
+                    crate::keybinds::input_code(None, Some(button)),
+                    pressed,
+                    false,
+                ) {
+                    return;
+                }
                 let Some(bind) = Bind::mouse(button) else {
                     return;
                 };
@@ -5787,6 +6083,10 @@ impl ApplicationHandler for Game {
                     self.held_keys.retain(|k| *k != code);
                 } else if !self.held_keys.contains(&code) && self.held_keys.len() < 16 {
                     self.held_keys.push(code);
+                }
+                let zoom_code = crate::keybinds::input_code(Some(code), None);
+                if self.zoom_input(zoom_code, pressed, event.repeat) {
+                    return;
                 }
                 if self.consent.is_some() || self.pack_screen.is_some() {
                     if pressed && code == KeyCode::Escape {

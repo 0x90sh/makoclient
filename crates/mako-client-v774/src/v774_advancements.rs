@@ -753,7 +753,9 @@ impl Advancements {
             if let Some(icon) = d.icon {
                 draw_item(ui, x + 5.0, y + 5.0, icon);
             }
-            if Rect::new(x, y, NODE, NODE).contains(cursor) && area.contains(cursor) {
+            // The real client's pointer at 173.0 hovered a node drawn from 174 (runs 50515134089,
+            // 50516390108): its hit box starts one GUI pixel left of the frame.
+            if Rect::new(x - 1.0, y, NODE, NODE).contains(cursor) && area.contains(cursor) {
                 self.hover_node = Some(i);
             }
         }
@@ -823,15 +825,19 @@ impl Advancements {
         if hover.progress.is_some() {
             body += 2.0 * progress_w - 10.0;
         }
-        let width = (body + BODY_TO_BOX).ceil();
+        // Flipped to the left of the node with a progress text, the real box is 3 narrower, its
+        // right edge 3 farther right and its description box 1.5 taller (real frame q_e).
+        let full_width = (body + BODY_TO_BOX).ceil();
+        let flip = nx + HOVER_DX + full_width + 26.0 >= ui.size().0;
+        let flip_progress = flip && hover.progress.is_some();
+        let width = full_width - if flip_progress { 3.0 } else { 0.0 };
         let extra = (hover.title.len().max(1) - 1) as f32 * LINE_H;
         let up = (extra / 2.0).floor();
         let rows = hover.desc.len().max(1) as f32;
         // Past the right edge of the window the box opens to the left of the node.
         let mut x = nx + HOVER_DX;
-        let flip = x + width + 26.0 >= ui.size().0;
         if flip {
-            x = nx + HOVER_FLIP_DX - width;
+            x = nx + HOVER_FLIP_DX - width + if flip_progress { 3.0 } else { 0.0 };
         }
         let y = ny + HOVER_DY;
         let (title_box, desc_box) = (
@@ -844,7 +850,16 @@ impl Advancements {
         );
         let desc_y = y + DESC_DY + (extra - up);
         if let Some(src) = textures.sprite(desc_box) {
-            nine_slice(ui, src, (x, desc_y, width, rows * LINE_H + DESC_PAD));
+            nine_slice(
+                ui,
+                src,
+                (
+                    x,
+                    desc_y,
+                    width,
+                    rows * LINE_H + DESC_PAD + if flip_progress { 1.5 } else { 0.0 },
+                ),
+            );
         }
         if let Some(src) = textures.sprite(title_box) {
             nine_slice(ui, src, (x, y - up, width, NODE + extra));
@@ -865,7 +880,7 @@ impl Advancements {
         }
         if let Some(text) = &hover.progress {
             let tx = if flip {
-                nx + HOVER_FLIP_DX - 5.0 - progress_w - 26.0
+                nx + HOVER_FLIP_DX - 5.0 - progress_w - 26.0 + 3.0
             } else {
                 x + width - 5.0 - progress_w
             };

@@ -1530,6 +1530,78 @@ impl EntityMesh {
         }
     }
 
+    /// A coloured rectangle of a display entity's text plane: `m` maps text units (x right, y
+    /// down) to the render origin's space. Depth-tested unless `see_through`.
+    pub fn display_rect(
+        &mut self,
+        m: &Mat4,
+        see_through: bool,
+        [x0, y0, x1, y1]: [f32; 4],
+        color: Color,
+    ) {
+        let layer = if see_through {
+            Layer::SeeThrough
+        } else {
+            Layer::DepthOnly
+        };
+        let at = |x: f32, y: f32| m.transform_point3(Vec3::new(x, -y, 0.0));
+        self.quad(
+            layer,
+            [at(x0, y0), at(x1, y0), at(x1, y1), at(x0, y1)],
+            [[0.0; 2]; 4],
+            color,
+            [0.0, 0.0],
+        );
+    }
+
+    /// One line of a display entity's text with its top at `y` text units and its left edge at
+    /// `left`. `shadow` draws a copy a unit down and right in a quarter of the colour.
+    pub fn display_line(
+        &mut self,
+        m: &Mat4,
+        see_through: bool,
+        (left, y): (f32, f32),
+        shadow: bool,
+        (glyphs, lines): (
+            impl Iterator<Item = (u8, f32, Color, bool)> + Clone,
+            impl Iterator<Item = LabelLine> + Clone,
+        ),
+    ) {
+        let layer = if see_through {
+            Layer::SeeThrough
+        } else {
+            Layer::Label
+        };
+        let at = |x: f32, y: f32| m.transform_point3(Vec3::new(x, -y, 0.0));
+        let rect = |x0: f32, y0: f32, x1: f32, y1: f32| {
+            [
+                at(x0, y + y0),
+                at(x1, y + y0),
+                at(x1, y + y1),
+                at(x0, y + y1),
+            ]
+        };
+        if shadow {
+            let below = |x0: f32, y0: f32, x1: f32, y1: f32| rect(x0, y0 + 1.0, x1, y1 + 1.0);
+            let dark = glyphs.clone().map(|(code, x, [r, g, b, a], italic)| {
+                (
+                    code,
+                    x,
+                    [
+                        r * LABEL_SHADOW_FACTOR,
+                        g * LABEL_SHADOW_FACTOR,
+                        b * LABEL_SHADOW_FACTOR,
+                        a,
+                    ],
+                    italic,
+                )
+            });
+            self.text(layer, &below, left + 1.0, dark, 1.0);
+        }
+        self.text(layer, &rect, left, glyphs, 1.0);
+        self.lines(layer, &rect, left, lines, 1.0);
+    }
+
     /// Text lying on a surface in the world (sign text): the glyph sheet
     /// drawn on the plane through `anchor` spanned by `right` and `up`, one
     /// font pixel being `px` blocks. `lift` moves it toward the viewer. The
@@ -2664,6 +2736,7 @@ mod tests {
             frame_turned: false,
             third_person: Default::default(),
             first_person: Default::default(),
+            head: Default::default(),
         }
     }
 

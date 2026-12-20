@@ -10,7 +10,7 @@ use crate::v774_settings::{BindCategory, ModernBind, ModernOptions};
 
 const TEXT_SIZE: f32 = 8.0;
 const MARGIN: f32 = 2.0;
-const TEXT_COLOR: u32 = 0xe0e0e0;
+const TEXT_COLOR: u32 = 0xdddddd;
 const BACKGROUND: u32 = 0x505050;
 const BACKGROUND_ALPHA: f32 = 0.56;
 pub const VERSION: &str = "Minecraft 1.21.11 (Mako Client)";
@@ -424,7 +424,7 @@ impl DebugScreen {
 
 /// Horizontal and vertical reach of an axis of the crosshair gizmo, in window pixels, measured on
 /// the real client's frames (oracle run 50532798736, scenarios `10_gz_a` to `14_gz_e`).
-const AXIS_REACH: (f32, f32) = (7.0, 4.0);
+const AXIS_REACH: (f32, f32) = (7.0, 4.5);
 
 /// The three world axes as the camera sees them, drawn at the crosshair: X red, Y green, Z blue,
 /// each a 2 pixel line with a 1 pixel black outline.
@@ -449,41 +449,75 @@ fn draw_axes(ui: &mut Ui, snapshot: &Snapshot) {
     // The gizmo sits on the window's centre; its lines are 2 px thick, with a 1 px black outline
     // along their sides but not at their ends (pixel grids of the real frames).
     let (cx, cy) = (width / 2.0, height / 2.0);
-    // Drawn Z first, then Y, then X: an axis pointing at the camera hides under the others.
+    // Depth tested like the real gizmo: the axis whose tip is farther from the camera is drawn
+    // first, so it hides under the fill and the wider black outline of the nearer ones (the axes
+    // only meet at the centre, so ordering whole lines equals a per pixel depth test).
     let axes = [
-        ([0.0, 0.0, 1.0], 0x8080ff),
+        ([1.0f32, 0.0, 0.0], 0xff0000),
         ([0.0, 1.0, 0.0], 0x00ff00),
-        ([1.0, 0.0, 0.0], 0xff0000),
+        ([0.0, 0.0, 1.0], 0x8080ff),
     ];
-    for pass in [0, 1] {
-        for (axis, color) in axes {
-            let dot = |v: [f32; 3]| axis[0] * v[0] + axis[1] * v[1] + axis[2] * v[2];
-            let (dx, dy) = (dot(right) * AXIS_REACH.0, -dot(up) * AXIS_REACH.1);
-            let steps = dx.abs().max(dy.abs()).round() as i32;
-            // Outline wider across the line than along it.
-            let (ow, oh) = if dx.abs() >= dy.abs() {
-                (2.0, 4.0)
-            } else {
-                (4.0, 2.0)
-            };
-            for step in 1..steps {
-                let t = step as f32 / steps as f32;
-                let (x, y) = ((dx * t).round(), (dy * t).round());
-                let (w, h, c) = if pass == 0 {
-                    (ow, oh, 0x000000)
+    let mut lines = [(0.0f32, 0.0f32, 0.0f32, 0u32); 3];
+    for (slot, (axis, color)) in axes.into_iter().enumerate() {
+        let dot = |v: [f32; 3]| axis[0] * v[0] + axis[1] * v[1] + axis[2] * v[2];
+        lines[slot] = (
+            dot(forward),
+            dot(right) * AXIS_REACH.0,
+            -dot(up) * AXIS_REACH.1,
+            color,
+        );
+    }
+    // Far to near; stable for equal depths.
+    lines.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
+    // Axes at nearly the same depth (within 0.15 along the view direction) draw all outlines
+    // first, so one axis's outline does not cut into another's fill near the centre (real frames
+    // a to c); an axis clearly nearer than another still draws its outline over it (d and e).
+    let mut start = 0;
+    while start < lines.len() {
+        let mut end = start + 1;
+        while end < lines.len() && (lines[end - 1].0 - lines[end].0).abs() < 0.15 {
+            end += 1;
+        }
+        for pass in 0..2 {
+            for &(_, dx, dy, color) in &lines[start..end] {
+                let len = (dx * dx + dy * dy).sqrt();
+                if len < 1.0 {
+                    continue;
+                }
+                // Flat ends: the outline is wider than the line along its sides only.
+                let (width, c) = if pass == 0 {
+                    (4.0, 0x000000)
                 } else {
-                    (2.0, 2.0, color)
+                    (2.0, color)
                 };
-                ui.rect(
-                    cx + (x - w / 2.0) * px,
-                    cy + (y - h / 2.0) * px,
-                    w * px,
-                    h * px,
-                    rgb(c),
-                    0.0,
-                );
+                if dx.abs().min(dy.abs()) < 1.0 {
+                    ui.flat_line((cx, cy), (cx + dx * px, cy + dy * px), width * px, rgb(c));
+                    continue;
+                }
+                // A slanted line is drawn the way the real client rasterises it, as a chain of
+                // 2 px squares along the axis with a 4x2 or 2x4 black block behind each.
+                let steps = dx.abs().max(dy.abs()).round() as i32;
+                let (bw, bh) = if dx.abs() >= dy.abs() {
+                    (2.0, 4.0)
+                } else {
+                    (4.0, 2.0)
+                };
+                for step in 1..steps {
+                    let t = step as f32 / steps as f32;
+                    let (x, y) = ((dx * t).round(), (dy * t).round());
+                    let (w, h) = if pass == 0 { (bw, bh) } else { (2.0, 2.0) };
+                    ui.rect(
+                        cx + (x - w / 2.0) * px,
+                        cy + (y - h / 2.0) * px,
+                        w * px,
+                        h * px,
+                        rgb(c),
+                        0.0,
+                    );
+                }
             }
         }
+        start = end;
     }
 }
 

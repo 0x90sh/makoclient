@@ -2822,6 +2822,7 @@ public final class Oracle {
 		writeExtra("sound-events.json", scenario.dumpBlockSounds ? Capture.soundEvents() : null);
 		writeExtra("sounds-catalog.json", scenario.dumpSoundCatalog ? Capture.soundCatalog() : null);
 		writeExtra("particle-types.json", scenario.dumpParticleTypes ? Capture.particleTypes() : null);
+		writeExtra("data-serializer-users.json", scenario.dumpDataSerializers ? Capture.dataSerializerUsers() : null);
 		writeExtra("net-fixtures.json", scenario.netFixtures ? Capture.netFixtures() : null);
 		File file = new File(outDir, scenario.name + ".json");
 		try (Writer writer = Files.newBufferedWriter(file.toPath(), StandardCharsets.UTF_8)) {
@@ -3240,6 +3241,9 @@ public final class Oracle {
 			}
 			if (window.heldItem) {
 				menu.getSlot(0).set(player.getMainHandItem().copy());
+			}
+			if (window.heldSlot != null) {
+				menu.getSlot(window.heldSlot).set(player.getMainHandItem().copy());
 			}
 			if (!window.data.isEmpty()) {
 				applyData(menu, window.kind, window.data);
