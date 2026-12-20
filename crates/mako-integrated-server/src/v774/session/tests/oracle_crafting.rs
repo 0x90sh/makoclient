@@ -483,6 +483,10 @@ fn crafting_matches_the_real_server() {
         "c16_firework_star",
         "c17_tipped_arrow",
         "c18_shield_decoration",
+        "c19_dye_mix",
+        "c20_star_fade",
+        "c21_rocket_with_star",
+        "c22_star_all_features",
         "p01_place_inventory",
         "p02_place_table",
     ] {

@@ -73,6 +73,8 @@ pub struct Specials {
     /// Shield, then the banner item ids with the dye index of each.
     shield: Option<(i32, Pairs)>,
     star: Option<StarIds>,
+    /// The data pack has the fade recipe (a star and dyes).
+    fade: bool,
     /// The banner item ids.
     banners: Option<Arc<[i32]>>,
     /// Written book, writable book.
@@ -102,6 +104,7 @@ pub const POT: &str = "minecraft:crafting_decorated_pot";
 pub const TIPPED_ARROW: &str = "minecraft:crafting_special_tippedarrow";
 pub const SHIELD_DECORATION: &str = "minecraft:crafting_special_shielddecoration";
 pub const FIREWORK_STAR: &str = "minecraft:crafting_special_firework_star";
+pub const FIREWORK_STAR_FADE: &str = "minecraft:crafting_special_firework_star_fade";
 pub const BANNER_DUPLICATE: &str = "minecraft:crafting_special_bannerduplicate";
 pub const BOOK_CLONING: &str = "minecraft:crafting_special_bookcloning";
 pub const MAP_CLONING: &str = "minecraft:crafting_special_mapcloning";
@@ -116,6 +119,7 @@ pub fn is_special(kind: &str) -> bool {
         TIPPED_ARROW,
         SHIELD_DECORATION,
         FIREWORK_STAR,
+        FIREWORK_STAR_FADE,
         BANNER_DUPLICATE,
         BOOK_CLONING,
         MAP_CLONING,
@@ -191,7 +195,7 @@ impl Specials {
                 .collect();
             specials.shield = Some((shield, banners));
         }
-        if has(FIREWORK_STAR)
+        if (has(FIREWORK_STAR) || has(FIREWORK_STAR_FADE))
             && let (Some(star), Some(powder), Some(trail), Some(twinkle)) = (
                 id("minecraft:firework_star"),
                 id("minecraft:gunpowder"),
@@ -223,6 +227,7 @@ impl Specials {
                 trail,
                 twinkle,
             });
+            specials.fade = has(FIREWORK_STAR_FADE);
         }
         if has(BANNER_DUPLICATE) {
             let ids: Vec<i32> = DYES
@@ -277,6 +282,7 @@ impl Specials {
             .or_else(|| self.tipped_arrow(grid, width))
             .or_else(|| self.shield_decoration(&present))
             .or_else(|| self.firework_star(&present))
+            .or_else(|| self.firework_star_fade(&present))
             .or_else(|| self.banner_duplicate(&present).map(|(_, made)| made))
             .or_else(|| self.book_clone(&present).map(|(_, made)| made))
             .or_else(|| self.map_clone(&present).map(|(_, made)| made))
@@ -528,6 +534,55 @@ impl Specials {
         })
     }
 
+    /// A firework star and dyes make a copy of the star whose fade colours are the dyes in grid
+    /// order (real server, oracle scenario c20: one star, two dyes, fade list of two).
+    fn firework_star_fade(&self, present: &[&Slot]) -> Option<Slot> {
+        let ids = self.star.as_ref().filter(|_| self.fade)?;
+        let mut star = None;
+        let mut fades = Vec::new();
+        for stack in present {
+            if stack.count != 1 {
+                return None;
+            }
+            if stack.item_id == ids.star {
+                if star.replace(*stack).is_some() {
+                    return None;
+                }
+            } else if let Some((_, rgb)) = ids.dyes.iter().find(|(d, _)| *d == stack.item_id) {
+                fades.push(*rgb);
+            } else {
+                return None;
+            }
+        }
+        let star = star?;
+        if fades.is_empty() {
+            return None;
+        }
+        let mut made = Slot {
+            count: 1,
+            ..(*star).clone()
+        };
+        let mut explosion = None;
+        for component in &mut made.added {
+            if let DataComponent::FireworkExplosion(e) = component {
+                e.fade_colors = fades.clone();
+                explosion = Some(());
+            }
+        }
+        if explosion.is_none() {
+            made.added.push(DataComponent::FireworkExplosion(Box::new(
+                FireworkExplosion {
+                    shape: 0,
+                    colors: Vec::new(),
+                    fade_colors: fades,
+                    has_trail: false,
+                    has_twinkle: false,
+                },
+            )));
+        }
+        Some(made)
+    }
+
     fn pot(&self, grid: &[&Slot], width: usize) -> Option<Slot> {
         let (ingredients, pot) = self.pot.as_ref()?;
         if width != POT_GRID_WIDTH || grid.len() != POT_GRID_WIDTH * POT_GRID_WIDTH {
@@ -694,6 +749,7 @@ mod tests {
             ("minecraft:leather_helmet", 1, None),
             ("minecraft:red_dye", 64, None),
             ("minecraft:blue_dye", 64, None),
+            ("minecraft:green_dye", 64, None),
             ("minecraft:white_dye", 64, None),
             ("minecraft:paper", 64, None),
             ("minecraft:gunpowder", 64, None),
@@ -749,6 +805,7 @@ mod tests {
                 TIPPED_ARROW,
                 SHIELD_DECORATION,
                 FIREWORK_STAR,
+                FIREWORK_STAR_FADE,
             ],
             sorted(&["leather_helmet"]),
             sorted(&["brick", "heart_pottery_sherd"]),
@@ -851,6 +908,39 @@ mod tests {
             (3, stack(&items, "fire_charge", vec![])),
         ];
         assert!(craft(&s, &grid(two, 9), 3).is_none());
+    }
+
+    #[test]
+    fn dyes_added_to_a_firework_star_become_its_fade_colours() {
+        let items = items();
+        let s = specials(&items);
+        let star = stack(
+            &items,
+            "firework_star",
+            vec![DataComponent::FireworkExplosion(Box::new(
+                FireworkExplosion {
+                    shape: 0,
+                    colors: vec![0xb3312c],
+                    fade_colors: Vec::new(),
+                    has_trail: false,
+                    has_twinkle: false,
+                },
+            ))],
+        );
+        let cells = vec![
+            (0, star),
+            (1, stack(&items, "blue_dye", vec![])),
+            (2, stack(&items, "green_dye", vec![])),
+        ];
+        let made = craft(&s, &grid(cells, 9), 3).unwrap();
+        let Some(DataComponent::FireworkExplosion(e)) = made.added.first() else {
+            panic!("no explosion component");
+        };
+        assert_eq!(e.colors, vec![0xb3312c]);
+        assert_eq!(e.fade_colors, vec![0x253192, 0x3b511a]);
+        // A star alone, or with a non-dye, makes nothing new.
+        let alone = vec![(0, stack(&items, "firework_star", vec![]))];
+        assert!(craft(&s, &grid(alone, 9), 3).is_none());
     }
 
     #[test]

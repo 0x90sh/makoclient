@@ -617,6 +617,15 @@ impl Crafting {
     }
 }
 
+/// A result as the player gets it: the scale flag of the map preview is spent on taking it (the
+/// real server makes a new map then; this server holds no map data, so the id stays).
+fn taken(mut result: Slot) -> Slot {
+    result
+        .added
+        .retain(|c| !matches!(c, DataComponent::MapPostProcessing(_)));
+    result
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -933,13 +942,4 @@ mod tests {
             "unknown recipe"
         );
     }
-}
-
-/// A result as the player gets it: the scale flag of the map preview is spent on taking it (the
-/// real server makes a new map then; this server holds no map data, so the id stays).
-fn taken(mut result: Slot) -> Slot {
-    result
-        .added
-        .retain(|c| !matches!(c, DataComponent::MapPostProcessing(_)));
-    result
 }
