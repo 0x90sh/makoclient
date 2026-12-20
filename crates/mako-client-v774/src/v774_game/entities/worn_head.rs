@@ -1,0 +1,256 @@
+//! Heads worn in the head slot (Set Equipment slot 5) of a humanoid mob, player or armor stand:
+//! the six skulls and the dragon head are drawn from their block models (the player head with
+//! the skin of its profile), anything else as the item with its `head` display.
+//!
+//! The head frame of a skull model is y up with its front at plus z in 16ths of a block, with
+//! its origin at the middle of the bottom; the worn skull is the model turned into the head
+//! part's frame (a half turn about x: y down, front at minus z) and scaled by [`SKULL_SCALE`].
+
+use glam::{Mat4, Vec3};
+use mako_render::v774::block_entities::{
+    ShapeQuad, Skull, skull_of, worn_dragon_quads, worn_skull_quads,
+};
+use mako_render::v774::{EntityMeshV774, MobQuad};
+
+/// The size of a worn skull against its model (the model's head is 8 pixels, the mob's 8 too).
+pub const SKULL_SCALE: f32 = 1.1875;
+/// The jaw angle of a worn dragon head: shut, the jaw rests at the middle of its swing.
+const DRAGON_JAW: f32 = 0.2;
+
+/// The Set Equipment slot of the head.
+pub const HEAD: u8 = 5;
+
+/// Which skull an item is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HeadKind {
+    Player,
+    Zombie,
+    Creeper,
+    Skeleton,
+    WitherSkeleton,
+    Piglin,
+    Dragon,
+}
+
+impl HeadKind {
+    pub const ALL: [Self; 7] = [
+        Self::Player,
+        Self::Zombie,
+        Self::Creeper,
+        Self::Skeleton,
+        Self::WitherSkeleton,
+        Self::Piglin,
+        Self::Dragon,
+    ];
+
+    /// The skull of an item name (`minecraft:zombie_head`), `None` for anything else.
+    pub fn of_item(name: &str) -> Option<Self> {
+        let short = name.strip_prefix("minecraft:").unwrap_or(name);
+        if short.contains("wall") {
+            return None;
+        }
+        Some(match short {
+            "player_head" => Self::Player,
+            "zombie_head" => Self::Zombie,
+            "creeper_head" => Self::Creeper,
+            "skeleton_skull" => Self::Skeleton,
+            "wither_skeleton_skull" => Self::WitherSkeleton,
+            "piglin_head" => Self::Piglin,
+            "dragon_head" => Self::Dragon,
+            _ => return None,
+        })
+    }
+
+    /// The mob whose texture a skull wears (the player head wears a skin, the dragon head its
+    /// own texture).
+    pub fn mob(self) -> Option<&'static str> {
+        match self {
+            Self::Zombie => Some("minecraft:zombie"),
+            Self::Creeper => Some("minecraft:creeper"),
+            Self::Skeleton => Some("minecraft:skeleton"),
+            Self::WitherSkeleton => Some("minecraft:wither_skeleton"),
+            Self::Piglin => Some("minecraft:piglin"),
+            Self::Player | Self::Dragon => None,
+        }
+    }
+
+    fn block(self) -> &'static str {
+        match self {
+            Self::Player => "player_head",
+            Self::Zombie => "zombie_head",
+            Self::Creeper => "creeper_head",
+            Self::Skeleton => "skeleton_skull",
+            Self::WitherSkeleton => "wither_skeleton_skull",
+            Self::Piglin => "piglin_head",
+            Self::Dragon => "dragon_head",
+        }
+    }
+}
+
+/// Whether an item in the head slot is drawn as a flat or block item: not a skull and not a
+/// helmet (those wear armour textures).
+pub fn is_item_head(name: &str) -> bool {
+    HeadKind::of_item(name).is_none() && !name.ends_with("_helmet")
+}
+
+pub struct WornHeads {
+    models: [Vec<ShapeQuad>; 7],
+    quads: Vec<MobQuad>,
+}
+
+impl Default for WornHeads {
+    fn default() -> Self {
+        let models = HeadKind::ALL.map(|kind| {
+            if kind == HeadKind::Dragon {
+                return worn_dragon_quads(DRAGON_JAW);
+            }
+            skull_of(kind.block())
+                .map(|skull: Skull| worn_skull_quads(skull, kind == HeadKind::Player))
+                .unwrap_or_default()
+        });
+        Self {
+            models,
+            quads: Vec::new(),
+        }
+    }
+}
+
+impl WornHeads {
+    /// Adds the skull `kind` on a head part with the matrix `head`; `tex` is the size of its
+    /// texture cell.
+    #[allow(clippy::too_many_arguments)]
+    pub fn draw(
+        &mut self,
+        kind: HeadKind,
+        head: Mat4,
+        slot: u16,
+        tex: [u32; 2],
+        brightness: f32,
+        hurt: bool,
+        mesh: &mut EntityMeshV774,
+    ) {
+        let model = &self.models[kind as usize];
+        self.quads.clear();
+        let unit = [tex[0] as f32, tex[1] as f32];
+        let to_head = |p: [f32; 3]| {
+            head.transform_point3(
+                Vec3::new(p[0] - 8.0, -p[1], -(p[2] - 8.0)) * (SKULL_SCALE / 16.0),
+            )
+        };
+        let centre = head.transform_point3(Vec3::new(0.0, -0.25, 0.0) * SKULL_SCALE);
+        for q in model {
+            let c = q.corners.map(to_head);
+            let uv = q.uvs.map(|uv| [uv[0] / unit[0], uv[1] / unit[1]]);
+            let middle = (c[0] + c[1] + c[2] + c[3]) * 0.25;
+            let mut order = [0, 3, 2, 1];
+            let mut normal = (c[order[3]] - c[order[0]]).cross(c[order[2]] - c[order[0]]);
+            if normal.dot(middle - centre) < 0.0 {
+                order = [1, 2, 3, 0];
+                normal = (c[order[3]] - c[order[0]]).cross(c[order[2]] - c[order[0]]);
+            }
+            self.quads.push(MobQuad {
+                corners: order.map(|i| c[i]),
+                uvs: order.map(|i| uv[i]),
+                normal: normal.normalize_or_zero(),
+                part: "head",
+                overlay: false,
+                translucent: false,
+            });
+        }
+        mesh.push(&self.quads, false, slot, tex, brightness, hurt);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn skulls_are_found_by_item_name() {
+        assert_eq!(
+            HeadKind::of_item("minecraft:player_head"),
+            Some(HeadKind::Player)
+        );
+        assert_eq!(
+            HeadKind::of_item("minecraft:wither_skeleton_skull"),
+            Some(HeadKind::WitherSkeleton)
+        );
+        assert_eq!(HeadKind::of_item("minecraft:carved_pumpkin"), None);
+        assert!(is_item_head("minecraft:carved_pumpkin"));
+        assert!(!is_item_head("minecraft:iron_helmet"));
+        assert!(!is_item_head("minecraft:zombie_head"));
+    }
+
+    /// A zombie head on a head part at the origin, facing the way a zombie's front does.
+    fn drawn(kind: HeadKind) -> Vec<MobQuad> {
+        let mut heads = WornHeads::default();
+        let mut mesh = EntityMeshV774::default();
+        heads.draw(kind, Mat4::IDENTITY, 0, [64, 64], 1.0, false, &mut mesh);
+        assert_eq!(mesh.quad_count(), heads.quads.len());
+        heads.quads
+    }
+
+    #[test]
+    fn a_worn_skull_sits_on_the_neck_a_hair_wider_than_the_head() {
+        let quads = drawn(HeadKind::Zombie);
+        assert_eq!(quads.len(), 6);
+        let (mut low, mut high) = (Vec3::MAX, Vec3::MIN);
+        for q in &quads {
+            for c in q.corners {
+                low = low.min(c);
+                high = high.max(c);
+            }
+        }
+        // 8 pixels of model, 1.1875 times larger, y down in the part frame: from the neck up.
+        let side = 8.0 * SKULL_SCALE / 16.0;
+        assert!((high.x - low.x - side).abs() < 1e-4, "{low} {high}");
+        assert!((high.z - low.z - side).abs() < 1e-4);
+        assert!(high.y.abs() < 1e-4, "{low} {high}");
+        assert!((low.y + side).abs() < 1e-4, "top {}", low.y);
+        // The front (the 8 by 8 face at u 8 to 16, v 8 to 16) looks along minus z, like a mob's.
+        let front = quads
+            .iter()
+            .find(|q| {
+                q.uvs
+                    .iter()
+                    .all(|uv| (0.125..=0.25).contains(&uv[0]) && (0.125..=0.25).contains(&uv[1]))
+            })
+            .expect("a front face");
+        assert!(
+            (front.normal - Vec3::NEG_Z).length() < 1e-4,
+            "{:?}",
+            front.normal
+        );
+        // Every face looks away from the middle of the head.
+        for q in &quads {
+            let middle = (q.corners[0] + q.corners[2]) * 0.5;
+            assert!(q.normal.dot(middle - Vec3::new(0.0, -side / 2.0, 0.0)) > 0.0);
+        }
+    }
+
+    #[test]
+    fn a_worn_player_head_has_its_hat_layer_outside_the_head() {
+        let quads = drawn(HeadKind::Player);
+        assert_eq!(quads.len(), 12);
+        let width = |quads: &[MobQuad]| {
+            let xs = quads.iter().flat_map(|q| q.corners.map(|c| c.x));
+            xs.clone().fold(f32::MIN, f32::max) - xs.fold(f32::MAX, f32::min)
+        };
+        let (head, hat) = quads.split_at(6);
+        // A quarter pixel on each side, scaled: the hat layer of a skull is 0.25 pixels out.
+        let grow = 0.5 * SKULL_SCALE / 16.0;
+        assert!((width(hat) - width(head) - grow).abs() < 1e-4);
+    }
+
+    #[test]
+    fn every_skull_has_a_model() {
+        let heads = WornHeads::default();
+        for kind in HeadKind::ALL {
+            let faces = heads.models[kind as usize].len();
+            assert!(faces >= 6, "{kind:?} {faces}");
+        }
+        // The player head has its hat layer, the zombie head none.
+        assert_eq!(heads.models[HeadKind::Player as usize].len(), 12);
+        assert_eq!(heads.models[HeadKind::Zombie as usize].len(), 6);
+    }
+}

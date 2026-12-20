@@ -1,0 +1,72 @@
+{
+ "name": "leaves_mosaic",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": -3.5,
+  "yaw": 0.0,
+  "pitch": 28.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -12,
+    3,
+    -4
+   ],
+   "to": [
+    12,
+    3,
+    24
+   ],
+   "state": "minecraft:grass_block"
+  },
+  {
+   "from": [
+    -8,
+    4,
+    3
+   ],
+   "to": [
+    7,
+    5,
+    18
+   ],
+   "state": "minecraft:oak_leaves[persistent=true]"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "fillbiome -8 0 3 -5 12 6 minecraft:desert",
+    "fillbiome -8 0 7 -5 12 10 minecraft:plains",
+    "fillbiome -8 0 11 -5 12 14 minecraft:taiga",
+    "fillbiome -8 0 15 -5 12 18 minecraft:birch_forest",
+    "fillbiome -4 0 3 -1 12 6 minecraft:snowy_plains",
+    "fillbiome -4 0 7 -1 12 10 minecraft:cherry_grove",
+    "fillbiome -4 0 11 -1 12 14 minecraft:badlands",
+    "fillbiome -4 0 15 -1 12 18 minecraft:cherry_grove",
+    "fillbiome 0 0 3 3 12 6 minecraft:desert",
+    "fillbiome 0 0 7 3 12 10 minecraft:savanna",
+    "fillbiome 0 0 11 3 12 14 minecraft:snowy_plains",
+    "fillbiome 0 0 15 3 12 18 minecraft:badlands",
+    "fillbiome 4 0 3 7 12 6 minecraft:jungle",
+    "fillbiome 4 0 7 7 12 10 minecraft:snowy_plains",
+    "fillbiome 4 0 11 7 12 14 minecraft:cherry_grove",
+    "fillbiome 4 0 15 7 12 18 minecraft:taiga"
+   ]
+  }
+ ],
+ "cleanup": [
+  "fillbiome -14 0 -6 14 12 26 minecraft:plains"
+ ],
+ "steps": [
+  {
+   "ticks": 50,
+   "keys": "",
+   "screenshot": "view"
+  }
+ ],
+ "loose": true
+}

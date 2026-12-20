@@ -823,10 +823,18 @@ impl Game {
             .unwrap_or_default();
         // The Tab List, Scoreboard, Boss Bar and Nametag mods restyle the server
         // HUD only when the player turned them on; the defaults are vanilla.
-        let mods = crate::mods::Mods::load(crate::mods::mods_path(
+        #[cfg_attr(not(feature = "dev"), allow(unused_mut))]
+        let mut mods = crate::mods::Mods::load(crate::mods::mods_path(
             player.session.as_ref().map(|session| session.uuid.as_str()),
             &player.name,
         ));
+        // The screenshot harness turns mods on by id (`MAKO_SHOT_MODS=armor_status,cps`).
+        #[cfg(feature = "dev")]
+        if let Some(ids) = std::env::var_os("MAKO_SHOT_MODS") {
+            for id in ids.to_string_lossy().split(',').filter(|id| !id.is_empty()) {
+                mods.config.set_enabled(id, true);
+            }
+        }
         let hud_colors = mods.config.hud_theme;
         let ui_style = mods.ui;
         let tag_style = mods.nametag.map(|tag| tag.style).unwrap_or_default();
@@ -3313,7 +3321,9 @@ impl Game {
         self.hand.advance(dt);
         let first_person = self.perspective.is_first();
         let third_person = !first_person && self.in_world_view();
-        let hand_visible = self.in_world_view() && !self.hud_hidden && first_person;
+        let zoom_hides_hand = v774_hud_mods::zoom_hides_hand(&self.mod_hud.mods);
+        let hand_visible =
+            self.in_world_view() && !self.hud_hidden && first_person && !zoom_hides_hand;
         let fire_overlay = self.in_world_view() && first_person && self.local.fire_overlay();
         let eyes_in_water = self.in_world_view() && self.local.eyes_in_water();
         let water_view = eyes_in_water.then(|| {
@@ -3351,6 +3361,7 @@ impl Game {
         let button_sprites = self.button_sprites();
         self.send_book_packets();
         let own_default_uuid = self.dev_own_uuid();
+        let zoom_playing = self.playing();
         if let Some(gfx) = &mut self.gfx {
             // The sky's void darkening counts from the world floor (y 0 in
             // 1.8.9, the dimension's minimum here).
@@ -3643,6 +3654,8 @@ impl Game {
                 },
             );
             self.entities.set_lighting(gfx.renderer.world().lighting());
+            self.entities
+                .set_scale_attribute(self.local.scale_attribute_id());
             self.entities.fill(&scene, gfx.renderer.entities_v774_mut());
             let game_ticks = self.shot_game_time.unwrap_or_else(|| {
                 self.game_ticks + f64::from(self.particle_clock / PARTICLE_TICK).clamp(0.0, 1.0)
@@ -3962,6 +3975,20 @@ impl Game {
             if let Some(s) = self.frame_stats.as_mut().filter(|_| self.stats_live) {
                 s.phase(1, lap.lap());
             }
+            let looked_at = target.and_then(|pos| {
+                let state = self.world.block(pos[0], pos[1], pos[2])?;
+                let name = self.assets.registry.block_name(state)?;
+                let key = format!("block.{}", name.replacen(':', ".", 1));
+                Some((name, self.chat.lang().get(&key)?.as_str()))
+            });
+            self.mod_hud.update_items(
+                &self.world.inventory,
+                &self.world.registries,
+                &self.assets.items,
+                &icons,
+                &mut resolve,
+                looked_at,
+            );
             let ui = gfx.renderer.ui_mut();
             ui.begin(width, height, scale);
             if let Some(worlds) = &self.worlds {
@@ -4212,7 +4239,9 @@ impl Game {
                 .draw(ui, cursor, self.chat.lang(), &self.assets.containers);
             self.server_screens
                 .draw(ui, cursor, self.chat.lang(), now, &self.assets.containers);
-            self.pause.draw(ui, cursor, &self.options);
+            if self.pack_screen.is_none() {
+                self.pause.draw(ui, cursor, &self.options);
+            }
             self.loading.draw(ui, self.chat.lang());
             if let Some(screen) = &self.pack_screen {
                 screen.draw(ui, cursor);
@@ -4222,7 +4251,12 @@ impl Game {
             }
             let effects = self.options.modern.get(Setting::FovEffectScale);
             let scale = 1.0 + (self.fov_scale - 1.0) * effects;
-            self.camera.fov_y = (self.options.fov * scale).to_radians();
+            let zoom = &mut self.mod_hud.mods.zoom;
+            if zoom.is_held() && !zoom_playing {
+                zoom.cancel();
+            }
+            let fov = (self.options.fov * scale).to_radians();
+            self.camera.fov_y = crate::fov::clamp_view(self.mod_hud.mods.zoom.apply_fov(fov, dt));
             if self.screenshot_pending {
                 gfx.renderer.request_screenshot();
             }
@@ -5354,6 +5388,35 @@ impl Game {
     }
 
     /// The player is in the world: no screen, chat or menu owns the input.
+    /// The Zoom mod's key or mouse button: holding it zooms (when the server allows the mod),
+    /// releasing it always ends the zoom. Returns whether the input was the zoom key.
+    fn zoom_input(&mut self, code: Option<i32>, pressed: bool, repeat: bool) -> bool {
+        let mods = &mut self.mod_hud.mods;
+        if !mods.active(mako_mods::ZOOM) && !(mods.zoom.is_held() && !pressed) {
+            return false;
+        }
+        let held_keys = &self.held_keys;
+        let hit = v774_hud_mods::zoom_key_hit(mods, code, pressed, |held| {
+            held_keys
+                .iter()
+                .any(|key| crate::keybinds::input_code(Some(*key), None) == Some(held))
+        });
+        if !hit {
+            return false;
+        }
+        if !pressed {
+            mods.zoom.set_held(false);
+            return false;
+        }
+        if !(self.grabbed && self.playing()) {
+            return false;
+        }
+        if !repeat {
+            self.mod_hud.mods.zoom.set_held(true);
+        }
+        true
+    }
+
     fn playing(&self) -> bool {
         self.grabbed
             && !self.chat.is_open()
@@ -5459,6 +5522,16 @@ impl Game {
         }
         if menu == "advancements" {
             self.open_advancements();
+            let (width, height) = crate::v774_shots::WINDOW;
+            self.cursor = (width as f32 / 2.0, height as f32 / 2.0);
+            return;
+        }
+        if menu == "packs" {
+            // The pack list over the blurred world (the pause menu stays open under it for the blur).
+            self.open_pause();
+            if let Ok(dir) = MinecraftDir::locate() {
+                self.pack_screen = Some(PackScreen::open(&dir, &self.options));
+            }
             let (width, height) = crate::v774_shots::WINDOW;
             self.cursor = (width as f32 / 2.0, height as f32 / 2.0);
             return;
@@ -5859,12 +5932,28 @@ impl ApplicationHandler for Game {
                         creative.scroll(notches);
                     }
                     self.containers.scroll(notches);
-                } else if self.playing() {
+                } else if self.playing()
+                    && !self
+                        .mod_hud
+                        .mods
+                        .zoom
+                        .scroll(crate::smooth_scroll::wheel_lines(delta))
+                {
                     self.scroll_hotbar(notches);
                 }
             }
             WindowEvent::MouseInput { state, button, .. } => {
                 let pressed = state == ElementState::Pressed;
+                if !pressed
+                    && self.mod_hud.mods.zoom.is_held()
+                    && self.zoom_input(
+                        crate::keybinds::input_code(None, Some(button)),
+                        false,
+                        false,
+                    )
+                {
+                    return;
+                }
                 if self.consent.is_some() || self.pack_screen.is_some() {
                     if pressed && button == MouseButton::Left {
                         let (size, cursor) = self.gui_geometry();
@@ -5968,6 +6057,13 @@ impl ApplicationHandler for Game {
                     }
                     return;
                 }
+                if self.zoom_input(
+                    crate::keybinds::input_code(None, Some(button)),
+                    pressed,
+                    false,
+                ) {
+                    return;
+                }
                 let Some(bind) = Bind::mouse(button) else {
                     return;
                 };
@@ -5987,6 +6083,10 @@ impl ApplicationHandler for Game {
                     self.held_keys.retain(|k| *k != code);
                 } else if !self.held_keys.contains(&code) && self.held_keys.len() < 16 {
                     self.held_keys.push(code);
+                }
+                let zoom_code = crate::keybinds::input_code(Some(code), None);
+                if self.zoom_input(zoom_code, pressed, event.repeat) {
+                    return;
                 }
                 if self.consent.is_some() || self.pack_screen.is_some() {
                     if pressed && code == KeyCode::Escape {

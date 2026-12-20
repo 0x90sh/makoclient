@@ -496,8 +496,8 @@ impl ModernOptions {
         let value = value.trim();
         let parsed = match setting.kind() {
             Kind::Toggle(_) => match value {
-                "true" => Some(1.0),
-                "false" => Some(0.0),
+                "true" | "1" | "1.0" => Some(1.0),
+                "false" | "0" | "0.0" => Some(0.0),
                 _ => None,
             },
             Kind::Choice { tokens, .. } => tokens
