@@ -142,6 +142,19 @@ def main():
             first=200,
         )
     )
+    # Each message alone, so a packet the real client refuses names itself.
+    names = ["system", "chat", "say", "msg_in", "msg_out", "emote", "team_in", "team_out", "disguised", "long_system", "long_player"]
+    for name, message in zip(names, MESSAGES):
+        types.append(
+            pack_scenario(
+                "one_" + name,
+                [message],
+                [{"tick": 60, "do": "shot", "name": "one_" + name}],
+                end=15000,
+                end_ticks=80,
+                first=200,
+            )
+        )
     json.dump(types, open(os.path.join(ROOT, "1.21.11-chat-types", "scenarios.json"), "w"), indent=1)
 
     packets = [{"id": pid, "wire": data} for pid, data in map(raw, MESSAGES)]
