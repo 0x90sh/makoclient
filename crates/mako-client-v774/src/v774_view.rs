@@ -179,6 +179,9 @@ fn thin_shape(
         "chest" | "trapped_chest" | "ender_chest" => {
             px(out, at, [1.0, 0.0, 1.0], [15.0, 14.0, 15.0])
         }
+        // A bed is a 9 px high slab over its whole cell (measured: the sleeping camera in the
+        // `09_sleep` trace passes over it).
+        _ if short.ends_with("_bed") => px(out, at, [0.0, 0.0, 0.0], [16.0, 9.0, 16.0]),
         "lantern" | "soul_lantern" => {
             let lift = if flag("hanging") { 1.0 } else { 0.0 };
             px(out, at, [5.0, lift, 5.0], [11.0, 7.0 + lift, 11.0]);
