@@ -233,6 +233,8 @@ pub struct Frame {
     pub game_time: Option<f64>,
     /// The world time of the real shot, as the state file has it.
     pub real_time: Option<f64>,
+    /// The real client's clock in milliseconds at the shot, which the item glint scrolls with.
+    pub glint_millis: Option<f64>,
     /// The harness tick of this frame (20 a second from the first frame).
     pub tick: u32,
     /// Every swinging lid drawn at this openness (`mako_lid` in the shot's state file, which
@@ -461,6 +463,7 @@ pub struct Shots {
     jump_scale: Option<f32>,
     game_time: Option<f64>,
     real_time: Option<f64>,
+    glint_millis: Option<f64>,
     lid_openness: Option<f32>,
     player_name: String,
     /// Players the scenario's `server_fake_player` events added.
@@ -1145,6 +1148,7 @@ impl Shots {
             jump_scale: None,
             game_time: None,
             real_time: None,
+            glint_millis: None,
             lid_openness: None,
             player_name: String::new(),
             fakes: Vec::new(),
@@ -1375,6 +1379,7 @@ impl Shots {
         frame.jump_scale = self.jump_scale;
         frame.game_time = self.game_time;
         frame.real_time = self.real_time;
+        frame.glint_millis = self.glint_millis;
         frame.lid_openness = self.lid_openness;
         let Some(step) = self.steps.get(self.step) else {
             frame.done = true;
@@ -1929,6 +1934,7 @@ impl Shots {
             .is_some_and(mako_physics_v774::MountKind::jumps);
         // Banners wave by block height, and ours sit 64 lower than the oracle's.
         self.real_time = state["game_time"].as_f64();
+        self.glint_millis = state["nano_millis"].as_f64();
         self.game_time = state["game_time"]
             .as_f64()
             .map(|time| time - 9.0 * f64::from(Y_SHIFT));

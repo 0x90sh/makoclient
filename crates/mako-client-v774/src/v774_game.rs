@@ -167,6 +167,8 @@ pub struct Assets {
     /// The eighteen default skins (index, 64x64 image) for the tab list's faces.
     default_faces: Vec<(usize, mako_assets::Image)>,
     particle_sheet: mako_assets::Image,
+    /// The enchantment glint picture the GUI draws over enchanted items.
+    glint: Option<mako_assets::Image>,
     weather_textures: Option<(mako_assets::Image, mako_assets::Image)>,
     underwater: Option<mako_assets::Image>,
     label_font: Option<mako_assets::Image>,
@@ -681,6 +683,8 @@ pub struct Game {
     shot_hurt_seconds: f32,
     /// Game ticks since the window opened, which the fire overlay animates by.
     fire_clock: f32,
+    /// Seconds the item glint has scrolled (the oracle's pinned clock in a shot).
+    glint_seconds: f32,
     weather: Weather,
     server_hud: ServerHud,
     titles: crate::v774_titles::Titles,
@@ -927,6 +931,7 @@ impl Game {
             shot_last_tick: 0,
             shot_hurt_seconds: 0.0,
             fire_clock: 0.0,
+            glint_seconds: 0.0,
             weather: Weather::default(),
             server_hud: ServerHud::default(),
             titles: crate::v774_titles::Titles::default(),
@@ -1113,9 +1118,10 @@ pub fn load_assets_with(
     } else {
         log::warn!("missing dragon texture; dragon heads are not drawn");
     }
-    if let Some(image) = jar.glint_texture_v774() {
+    let glint = jar.glint_texture_v774();
+    if let Some(image) = &glint {
         let size = mako_render::v774::GLINT_TEX_SIZE;
-        entity_textures.push((entities::glint_slot(), [size, size], image.rgba));
+        entity_textures.push((entities::glint_slot(), [size, size], image.rgba.clone()));
     } else {
         log::warn!("missing enchantment glint texture; enchanted tridents show no glint");
     }
@@ -1180,6 +1186,7 @@ pub fn load_assets_with(
         entity_textures,
         default_faces,
         particle_sheet,
+        glint,
         weather_textures,
         underwater,
         label_font,
@@ -1575,6 +1582,11 @@ impl Game {
         renderer.set_brightness(self.options.gamma);
         self.assets.sprites.upload(renderer);
         self.assets.containers.upload(renderer);
+        if let Some(glint) = &self.assets.glint
+            && !renderer.set_glint_texture(glint)
+        {
+            log::warn!("the glint texture was rejected, enchanted items show no glint");
+        }
         if !renderer.set_particle_sheet(&self.assets.particle_sheet) {
             log::warn!("the particle sheet was rejected, effect particles are hidden");
         }
@@ -3974,8 +3986,10 @@ impl Game {
             if let Some(s) = self.frame_stats.as_mut().filter(|_| self.stats_live) {
                 s.phase(1, lap.lap());
             }
+            self.glint_seconds = (self.glint_seconds + dt) % 3600.0;
             let ui = gfx.renderer.ui_mut();
             ui.begin(width, height, scale);
+            ui.set_glint_time(self.glint_seconds);
             if let Some(worlds) = &self.worlds {
                 let cursor = (
                     self.cursor.0 / scale.max(1.0),
@@ -5027,6 +5041,9 @@ impl Game {
         // real world time plays the fire frames of that tick.
         if let Some(time) = frame.real_time {
             self.fire_clock = time as f32;
+        }
+        if let Some(millis) = frame.glint_millis {
+            self.glint_seconds = (millis / 1000.0).rem_euclid(3600.0) as f32;
         }
         self.lids.force_openness(frame.lid_openness);
         // The oracle's typed text and keys reach the open chat before the step that closes it.

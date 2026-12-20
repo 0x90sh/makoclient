@@ -1512,6 +1512,7 @@ mod tests {
             rgb: 0x808080,
             count: 1,
             slot: None,
+            glint: false,
         };
         let grid = creative.grid_icons(&mut |_| icon);
         assert_eq!(grid.len(), ROWS * COLUMNS);
