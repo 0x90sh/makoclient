@@ -3344,6 +3344,36 @@ mod tests {
     }
 
     #[test]
+    fn a_grounded_camels_dash_starts_the_fifty_four_tick_rest() {
+        let (mut local, _) = joined();
+        let mut camel = horse_mount(true);
+        camel.name = "minecraft:camel";
+        if let Some(drive) = &mut camel.drive {
+            drive.kind = MountKind::Camel;
+            drive.seat = MountKind::Camel.seat("minecraft:camel");
+        }
+        local.update_mount(Some(camel));
+        let mut out = Vec::new();
+        let held = Input {
+            jump: true,
+            ..Input::default()
+        };
+        for _ in 0..10 {
+            local.advance(TICK_SECONDS, held, &world(), &mut out);
+        }
+        assert_eq!(local.jump_bar().map(|(_, rest)| rest), Some(false));
+        // Let go: the charge goes out, the camel dashes on its next tick and rests.
+        for _ in 0..3 {
+            local.advance(TICK_SECONDS, Input::default(), &world(), &mut out);
+        }
+        assert_eq!(local.jump_bar().map(|(_, rest)| rest), Some(true));
+        for _ in 0..60 {
+            local.advance(TICK_SECONDS, Input::default(), &world(), &mut out);
+        }
+        assert_eq!(local.jump_bar().map(|(_, rest)| rest), Some(false));
+    }
+
+    #[test]
     fn letting_go_of_the_jump_key_sends_the_charge_before_the_keys() {
         let (mut local, _) = joined();
         local.update_mount(Some(horse_mount(true)));
