@@ -334,3 +334,63 @@ fn frequent_music_repeats_every_twelve_thousand_and_one_ticks() -> Result<()> {
     assert_eq!(&ours_gaps[..2], &real_gaps[..], "{ours:?}");
     Ok(())
 }
+
+/// A 26500 tick run on the default option (`scenarios/1.21.11-sound-music-long2`): the wait the
+/// real manager rolls after a track starts anywhere in 12000 to 24000 (14932, 17921 and 12374
+/// here), then keeps the lower of itself and a fresh roll every tick, so the next track comes
+/// about 12250 ticks later whatever it first rolled. Ours does the same: over many seeds its
+/// gaps sit in the same narrow band, and the real gaps are inside it.
+#[test]
+fn default_music_waits_settle_near_twelve_thousand_two_hundred_ticks() -> Result<()> {
+    let trace = read("long_default")?;
+    let starts: Vec<i64> = trace["starts"]
+        .as_array()
+        .ok_or("starts")?
+        .iter()
+        .map(|s| s[0].as_i64().ok_or("tick"))
+        .collect::<std::result::Result<_, _>>()?;
+    assert_eq!(starts.len(), 3, "{starts:?}");
+    let real: Vec<i64> = starts.windows(2).map(|w| w[1] - w[0]).collect();
+    let breaks = trace["breaks"].as_array().ok_or("breaks")?;
+    // The wait never rises except to the "playing" value when a track starts.
+    assert_eq!(breaks.len(), starts.len());
+    let waits: Vec<i64> = trace["waits"]
+        .as_array()
+        .ok_or("waits")?
+        .iter()
+        .map(|w| w[1].as_i64().ok_or("wait"))
+        .collect::<std::result::Result<_, _>>()?;
+    assert!(waits.iter().any(|w| (12_000..=24_000).contains(w)));
+    let (mut lo, mut hi) = (i64::MAX, i64::MIN);
+    for seed in 1..=30_u64 {
+        let mut state = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15);
+        let mut roll = |min: i32, max: i32| {
+            state = state
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            min + ((state >> 33) % ((max - min + 1).max(1) as u64)) as i32
+        };
+        let mut manager = TrackMusic::new();
+        manager.stopped_outside();
+        manager.set_frequency(Frequency::Default, Some(&Track::GAME), &mut roll);
+        let mut seen = Vec::new();
+        for tick in 0..60_000_i64 {
+            if manager
+                .tick(Some(&Track::GAME), 1.0, false, &mut roll)
+                .start
+                .is_some()
+            {
+                seen.push(tick);
+            }
+        }
+        for gap in seen.windows(2).map(|w| w[1] - w[0]) {
+            lo = lo.min(gap);
+            hi = hi.max(gap);
+        }
+    }
+    assert!(lo >= 12_000 && hi < 12_600, "{lo}..{hi}");
+    for gap in real {
+        assert!((lo..=hi).contains(&gap), "{gap} outside {lo}..{hi}");
+    }
+    Ok(())
+}
