@@ -744,6 +744,13 @@ impl Effects {
                 self.spawn(Kind::Plain(SMOKE), request.pos, request.vel, None);
             } else if let Some(&id) = request
                 .kind
+                .checked_sub(mako_particles::DRIP_LAND)
+                .and_then(|n| crate::v774_registry_particles::LANDS.get(usize::from(n)))
+                && let Some(kind) = more::kind(id)
+            {
+                self.spawn(Kind::More(kind), request.pos, request.vel, None);
+            } else if let Some(&id) = request
+                .kind
                 .checked_sub(mako_particles::DRIP_FALL)
                 .and_then(|n| crate::v774_registry_particles::FALLS.get(usize::from(n)))
                 && let Some(kind) = more::kind(id)

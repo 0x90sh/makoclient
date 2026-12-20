@@ -142,6 +142,8 @@ enum Law {
     Still,
     /// The dust plume: gravity and friction that shrink with the age.
     Plume,
+    /// A falling drip and the index of what it becomes when it lands (`LANDS`).
+    Fall(u8),
     /// A bubble in water (`Wet`) and the current going down.
     Wet,
     Current,
@@ -247,6 +249,10 @@ const fn still(id: i32, first: usize, frames: i32, life: Life, size: Size) -> Sp
 /// The falling drip each hanging drip becomes, by particle id (`DRIP_FALL + index`).
 pub const FALLS: [i32; 6] = [13, 10, 78, 87, 96, 94];
 
+/// What a falling drip becomes where it lands, by particle id (`DRIP_LAND + index`): the splash,
+/// the landing lava, honey and obsidian tear.
+pub const LANDS: [i32; 4] = [68, 11, 79, 88];
+
 const fn hang(id: i32, colour: [f32; 3], fall: u8, cooling: bool, life: i32, gravity: f32) -> Spec {
     Spec {
         law: Law::Hang(fall, cooling),
@@ -279,6 +285,13 @@ const fn drip(id: i32, first: usize, colour: [f32; 3], over: f64, gravity: f32) 
         colour: Colour::Fixed(colour),
         anim: Anim::None,
         ..still(id, first, 1, Life::Over(over, 0), Size::Skew(1.0, 2.0, 1.0))
+    }
+}
+
+const fn fall(id: i32, first: usize, colour: [f32; 3], over: f64, gravity: f32, land: u8) -> Spec {
+    Spec {
+        law: Law::Fall(land),
+        ..drip(id, first, colour, over, gravity)
     }
 }
 
@@ -526,15 +539,15 @@ const SPECS: &[Spec] = &[
     hang(95, WATER, 4, false, 40, 0.03),
     hang(93, [1.0; 3], 5, true, 40, 0.03),
     // the falling drips: a gravity of 0.06 a tick (1.5 of the common 0.04 scale)
-    drip(13, DRIP_FALL, WATER, 64.0, 1.5),
-    drip(96, DRIP_FALL, WATER, 64.0, 1.5),
-    drip(10, DRIP_LAND, LAVA_DRIP, 16.0, 1.5),
+    fall(13, DRIP_FALL, WATER, 64.0, 1.5, 0),
+    fall(96, DRIP_FALL, WATER, 64.0, 1.5, 0),
+    fall(10, DRIP_LAND, LAVA_DRIP, 16.0, 1.5, 1),
     drip(11, DRIP_LAND, LAVA_DRIP, 16.0, 1.5),
-    drip(94, DRIP_LAND, LAVA_DRIP, 16.0, 1.5),
-    drip(78, DRIP_LAND, HONEY, 128.0, 1.5),
+    fall(94, DRIP_LAND, LAVA_DRIP, 16.0, 1.5, 1),
+    fall(78, DRIP_LAND, HONEY, 128.0, 1.5, 2),
     drip(79, DRIP_LAND, HONEY, 128.0, 1.5),
     drip(110, DRIP_LAND, HONEY, 128.0, 1.5),
-    drip(87, DRIP_LAND, OBSIDIAN, 28.0, 1.5),
+    fall(87, DRIP_LAND, OBSIDIAN, 28.0, 1.5, 3),
     drip(88, DRIP_LAND, OBSIDIAN, 28.0, 1.5),
     drip(80, DRIP_FALL, NECTAR, 16.0, 0.175),
     Spec {
@@ -615,6 +628,9 @@ pub fn make(
         Law::Lava => Behaviour::LavaSmoke,
         Law::Still => Behaviour::Still { anim: s.anim },
         Law::Plume => Behaviour::Plume { anim: s.anim },
+        Law::Fall(land) => Behaviour::Fall {
+            land: mako_particles::DRIP_LAND + land,
+        },
         Law::Wet => Behaviour::Wet {
             friction: s.friction,
         },

@@ -156,6 +156,8 @@ def reduce_grid(trace, scenario, out):
                 for c, n in classes.items() if c != main and n >= 20
             },
             "born": [born(e["full"]) for e in mine],
+            # The tick (counted from the recording's first) each of them first showed.
+            "first": [e["first"] - t0 for e in mine],
             "tracks": tracks,
         }
 

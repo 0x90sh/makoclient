@@ -99,6 +99,11 @@ pub enum Behaviour {
         head: &'static [u8],
         cycle: &'static [u8],
     },
+    /// A falling drip (1.21.11): the common tick with 0.98 on every axis; when it touches the
+    /// ground it ends and asks for what it becomes there (`land`, a request kind, see `DRIP_LAND`).
+    Fall {
+        land: u8,
+    },
     /// A bubble in water (1.21.11, measured): the age, the gravity (negative lifts), the move, the
     /// friction; it ends where the water ends (bubble column up).
     Wet {
@@ -396,6 +401,22 @@ pub(crate) fn tick(p: &mut Particle, world: &World, boxes: &mut Vec<Aabb>, rng: 
             move_by(p, world, boxes);
             scale_velocity(p, f64::from(friction));
             ground_friction(p);
+            !dead
+        }
+        Behaviour::Fall { land } => {
+            let dead = aged_out(p);
+            p.vel[1] -= 0.04 * f64::from(p.gravity);
+            move_by(p, world, boxes);
+            scale_velocity(p, f64::from(0.98f32));
+            ground_friction(p);
+            if p.on_ground && !dead {
+                p.spawn = Some(crate::SpawnRequest {
+                    kind: land,
+                    pos: p.pos,
+                    vel: [0.0; 3],
+                });
+                return false;
+            }
             !dead
         }
         Behaviour::Wet { friction } => {

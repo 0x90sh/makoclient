@@ -1252,3 +1252,47 @@ fn fishing_sprites_follow_the_real_cycle() {
     }
     assert!(seen.iter().all(|&s| s), "{seen:?}");
 }
+
+/// A falling water drip lands on the floor, ends and makes a splash where it touched down, in
+/// the tick the real client's splash first showed (the real drip showed for 10 frames, its
+/// splashes began on the 10th frame after it, at the floor's height).
+#[test]
+fn a_falling_drip_lands_as_a_splash() {
+    let data = fixture();
+    let world = world_of("packet_more_e|falling_water");
+    for (name, id) in [("falling_water", 13), ("falling_dripstone_water", 96)] {
+        let (label, entry) = data["types"]
+            .as_object()
+            .unwrap()
+            .iter()
+            .find(|(l, _)| short(l) == format!("minecraft:{name}") || short(l) == name)
+            .unwrap();
+        let track = &entry["tracks"][0];
+        let rows = track["ticks"].as_array().unwrap();
+        let children = entry["child_born"]["SplashParticle"].as_array().unwrap();
+        let landed_at = children[0]["pos"].clone();
+        let steps = rows.len();
+        let mut rng = Rng::new(3);
+        let kind = more::kind(id).unwrap();
+        let start = [num(&rows[0][1]), num(&rows[0][2]), num(&rows[0][3])];
+        let mut p = more::make(kind, start, [0.0; 3], &ParticleData::None, None, &mut rng).unwrap();
+        p.vel = [0.0; 3];
+        let mut boxes = Vec::new();
+        let mut ticks = 0;
+        while step(&mut p, &world, &mut boxes, &mut rng) {
+            ticks += 1;
+            assert!(ticks < 200, "{label} never landed");
+        }
+        // The step that ends it is the one after the last recorded row.
+        assert_eq!(ticks + 1, steps, "{label}: landed after {ticks} ticks");
+        let req = p.spawn.take().expect("a landing request");
+        assert_eq!(req.kind, mako_particles::DRIP_LAND);
+        for axis in 0..3 {
+            assert!(
+                (req.pos[axis] - num(&landed_at[axis])).abs() < 1e-3,
+                "{label}: landed at {:?}, real {landed_at}",
+                req.pos
+            );
+        }
+    }
+}
