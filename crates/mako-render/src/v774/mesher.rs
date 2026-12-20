@@ -113,7 +113,10 @@ impl Tinter {
                 })
                 .sum::<i32>()
         };
-        (0..self.len)
+        // Slot 0 is the plain white of untinted faces: a tinted face that does not fit takes the
+        // nearest real colour, never the white that would draw a grey leaf.
+        let from = usize::from(rgb != WHITE_TINT && self.len > 1);
+        (from..self.len)
             .min_by_key(|&i| distance(self.palette[i]))
             .unwrap_or(0) as u8
     }
@@ -907,6 +910,19 @@ mod tests {
             [map.clone(), map.clone(), map],
             HashMap::new(),
         )))
+    }
+
+    #[test]
+    fn a_full_palette_never_maps_a_tint_to_white() {
+        let mut tinter = Tinter::new();
+        for i in 0..PALETTE_SIZE as u32 - 1 {
+            // Every colour is far from the pale one asked for below.
+            tinter.intern(0x10_0000 + i);
+        }
+        assert_eq!(tinter.len, PALETTE_SIZE);
+        let near_white = tinter.intern(0xF0_F0_F0);
+        assert_ne!(near_white, 0);
+        assert_eq!(tinter.intern(WHITE_TINT), 0);
     }
 
     #[test]

@@ -717,6 +717,21 @@ impl Effects {
         }
     }
 
+    /// One white instant-effect sparkle at a flying spectral arrow, every tick.
+    pub fn spectral_arrow_trail(&mut self, at: [f64; 3]) {
+        if !self.system.allowed() {
+            return;
+        }
+        let data = ParticleData::Spell {
+            color: 0x00FF_FFFF,
+            power: 1.0,
+        };
+        let rng = &mut self.system.rng;
+        if let Some(particle) = more::make(More::InstantEffect, at, [0.0; 3], &data, None, rng) {
+            self.system.push(particle);
+        }
+    }
+
     fn tick_emitters(&mut self) {
         let mut emitters = std::mem::take(&mut self.emitters);
         for emitter in &mut emitters {
