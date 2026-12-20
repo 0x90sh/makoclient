@@ -435,6 +435,8 @@ pub struct Shots {
     next_event: usize,
     step: usize,
     step_end: u32,
+    /// Frames run since the scenario started (`harness_tick_clock`: one frame is one tick).
+    frames_run: u32,
     waiting_for_shot: bool,
     /// When the scenario clock stopped for a screenshot, and the time it stood still so far: saving a
     /// frame can take seconds on a slow renderer, and the scenario's ticks must not run meanwhile.
@@ -1108,6 +1110,7 @@ impl Shots {
             next_event: 0,
             step: 0,
             step_end: 0,
+            frames_run: 0,
             waiting_for_shot: false,
             paused_since: None,
             paused: std::time::Duration::ZERO,
@@ -1270,6 +1273,17 @@ impl Shots {
             / TICK.as_millis() as u32;
         // A slow renderer can take longer than a step for one frame: the events of the next step must
         // not fire before the screenshot of this one is taken, and a step ends on its own tick.
+        // With the harness tick clock every frame is exactly one tick: no tick is skipped by a
+        // slow frame, so every recorded position update lands on its own tick.
+        let tick = if crate::v774_game::entities::SHOT_TICK_CLOCK
+            .load(std::sync::atomic::Ordering::Relaxed)
+        {
+            let own = self.frames_run;
+            self.frames_run += 1;
+            own
+        } else {
+            tick
+        };
         let tick = tick.min(self.step_end.saturating_sub(1));
         frame.tick = tick;
         while self.next_event < self.events.len() && self.events[self.next_event].tick <= tick {
