@@ -216,7 +216,7 @@ pub struct Frame {
     /// top left corner (the oracle's `ui.x` and `ui.y` there), for scenarios with `harness_recipes`.
     pub panel_clicks: Vec<(f32, f32)>,
     /// Clicks on an open container window, in GUI pixels of the whole screen.
-    pub container_clicks: Vec<(f32, f32)>,
+    pub container_clicks: Vec<(f32, f32, bool)>,
     /// Keys and typed text for the open server screen (the oracle's `ui.key` and `ui.text`).
     pub keys: Vec<(winit::keyboard::KeyCode, Option<String>)>,
     /// Where the mouse is (GUI pixels) for the frame: the oracle's mouse sits where the screen
@@ -287,6 +287,8 @@ struct Timed {
     screen: Option<Screen>,
     menu: Option<String>,
     click: Option<(f32, f32)>,
+    /// The click above is a right click.
+    click_right: bool,
     /// `ui.centered`: the mouse events' x counts from the middle of the window and y from its top, in GUI
     /// pixels (screens without a panel: advancements, books).
     centered: bool,
@@ -392,6 +394,8 @@ pub struct Shots {
     /// `harness_furnace_book_open`: the furnace book starts open, as the oracle's saved world
     /// keeps it after an earlier scenario opened it.
     furnace_book_open: bool,
+    book_click_shift: bool,
+    clicks_made: usize,
     /// The furnace recipes of the harness's fake server, to answer a place click with the real
     /// server's ghost.
     furnace_displays: Vec<(i32, mako_protocol::v774::recipe_book::RecipeDisplay)>,
@@ -781,6 +785,7 @@ impl Shots {
                 .then(|| Some((event["ui"]["x"].as_f64()?, event["ui"]["y"].as_f64()?)))
                 .flatten()
                 .map(|(x, y)| (x as f32, y as f32));
+            let click_right = event["ui"]["button"].as_i64() == Some(1);
             let hover = (event["ui"]["mouse"].as_str() == Some("move"))
                 .then(|| Some((event["ui"]["x"].as_f64()?, event["ui"]["y"].as_f64()?)))
                 .flatten()
@@ -861,6 +866,7 @@ impl Shots {
                     menu,
                     centered: event["ui"]["centered"].as_bool() == Some(true),
                     click,
+                    click_right,
                     hover,
                     key,
                     commands,
@@ -990,6 +996,8 @@ impl Shots {
             recipes: json["harness_recipes"].as_bool().unwrap_or(false),
             furnace_recipes: json["harness_furnace_recipes"].as_bool().unwrap_or(false),
             furnace_displays: Vec::new(),
+            book_click_shift: json["harness_book_click_shift"].as_bool().unwrap_or(false),
+            clicks_made: 0,
             furnace_book_open: json["harness_furnace_book_open"].as_bool().unwrap_or(false),
             window_opened: false,
             recipe_book: None,
@@ -1236,10 +1244,21 @@ impl Shots {
                 if self.window_opened {
                     // A 176x166 window, centred in the 427x240 GUI with integer halves; an open
                     // furnace book pushes it 77 to the right.
-                    let shift = if self.furnace_book_open { 77.0 } else { 0.0 };
-                    frame
-                        .container_clicks
-                        .push((125.0 + shift + click.0, 37.0 + click.1));
+                    // `harness_book_click_shift`: the first click opens the book, the later ones
+                    // count from the window the open book pushed to the right.
+                    let shift = if self.furnace_book_open
+                        || self.clicks_made > 0 && self.book_click_shift
+                    {
+                        77.0
+                    } else {
+                        0.0
+                    };
+                    self.clicks_made += 1;
+                    frame.container_clicks.push((
+                        125.0 + shift + click.0,
+                        37.0 + click.1,
+                        self.events[self.next_event - 1].click_right,
+                    ));
                 } else if centered {
                     frame.clicks.push((middle + click.0, click.1));
                 } else if self.recipes {
