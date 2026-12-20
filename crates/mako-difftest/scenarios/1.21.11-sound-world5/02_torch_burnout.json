@@ -1,0 +1,426 @@
+{
+ "wire": true,
+ "received_wire": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    60
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    2,
+    4,
+    6
+   ],
+   "to": [
+    2,
+    4,
+    6
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    2,
+    5,
+    6
+   ],
+   "to": [
+    2,
+    5,
+    6
+   ],
+   "state": "minecraft:redstone_torch"
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!player]",
+  "difficulty normal",
+  "fill -8 4 -8 8 30 60 minecraft:air"
+ ],
+ "name": "torch_burnout",
+ "events": [
+  {
+   "tick": 4,
+   "commands": [
+    "setblock 3 4 6 minecraft:redstone_block"
+   ]
+  },
+  {
+   "tick": 6,
+   "commands": [
+    "setblock 3 4 6 minecraft:air"
+   ]
+  },
+  {
+   "tick": 8,
+   "commands": [
+    "setblock 3 4 6 minecraft:redstone_block"
+   ]
+  },
+  {
+   "tick": 10,
+   "commands": [
+    "setblock 3 4 6 minecraft:air"
+   ]
+  },
+  {
+   "tick": 12,
+   "commands": [
+    "setblock 3 4 6 minecraft:redstone_block"
+   ]
+  },
+  {
+   "tick": 14,
+   "commands": [
+    "setblock 3 4 6 minecraft:air"
+   ]
+  },
+  {
+   "tick": 16,
+   "commands": [
+    "setblock 3 4 6 minecraft:redstone_block"
+   ]
+  },
+  {
+   "tick": 18,
+   "commands": [
+    "setblock 3 4 6 minecraft:air"
+   ]
+  },
+  {
+   "tick": 20,
+   "commands": [
+    "setblock 3 4 6 minecraft:redstone_block"
+   ]
+  },
+  {
+   "tick": 22,
+   "commands": [
+    "setblock 3 4 6 minecraft:air"
+   ]
+  },
+  {
+   "tick": 24,
+   "commands": [
+    "setblock 3 4 6 minecraft:redstone_block"
+   ]
+  },
+  {
+   "tick": 26,
+   "commands": [
+    "setblock 3 4 6 minecraft:air"
+   ]
+  },
+  {
+   "tick": 28,
+   "commands": [
+    "setblock 3 4 6 minecraft:redstone_block"
+   ]
+  },
+  {
+   "tick": 30,
+   "commands": [
+    "setblock 3 4 6 minecraft:air"
+   ]
+  },
+  {
+   "tick": 32,
+   "commands": [
+    "setblock 3 4 6 minecraft:redstone_block"
+   ]
+  },
+  {
+   "tick": 34,
+   "commands": [
+    "setblock 3 4 6 minecraft:air"
+   ]
+  },
+  {
+   "tick": 36,
+   "commands": [
+    "setblock 3 4 6 minecraft:redstone_block"
+   ]
+  },
+  {
+   "tick": 38,
+   "commands": [
+    "setblock 3 4 6 minecraft:air"
+   ]
+  },
+  {
+   "tick": 40,
+   "commands": [
+    "setblock 3 4 6 minecraft:redstone_block"
+   ]
+  },
+  {
+   "tick": 42,
+   "commands": [
+    "setblock 3 4 6 minecraft:air"
+   ]
+  },
+  {
+   "tick": 44,
+   "commands": [
+    "setblock 3 4 6 minecraft:redstone_block"
+   ]
+  },
+  {
+   "tick": 46,
+   "commands": [
+    "setblock 3 4 6 minecraft:air"
+   ]
+  },
+  {
+   "tick": 48,
+   "commands": [
+    "setblock 3 4 6 minecraft:redstone_block"
+   ]
+  },
+  {
+   "tick": 50,
+   "commands": [
+    "setblock 3 4 6 minecraft:air"
+   ]
+  },
+  {
+   "tick": 52,
+   "commands": [
+    "setblock 3 4 6 minecraft:redstone_block"
+   ]
+  },
+  {
+   "tick": 54,
+   "commands": [
+    "setblock 3 4 6 minecraft:air"
+   ]
+  },
+  {
+   "tick": 56,
+   "commands": [
+    "setblock 3 4 6 minecraft:redstone_block"
+   ]
+  },
+  {
+   "tick": 58,
+   "commands": [
+    "setblock 3 4 6 minecraft:air"
+   ]
+  },
+  {
+   "tick": 60,
+   "commands": [
+    "setblock 3 4 6 minecraft:redstone_block"
+   ]
+  },
+  {
+   "tick": 62,
+   "commands": [
+    "setblock 3 4 6 minecraft:air"
+   ]
+  },
+  {
+   "tick": 64,
+   "commands": [
+    "setblock 3 4 6 minecraft:redstone_block"
+   ]
+  },
+  {
+   "tick": 66,
+   "commands": [
+    "setblock 3 4 6 minecraft:air"
+   ]
+  },
+  {
+   "tick": 68,
+   "commands": [
+    "setblock 3 4 6 minecraft:redstone_block"
+   ]
+  },
+  {
+   "tick": 70,
+   "commands": [
+    "setblock 3 4 6 minecraft:air"
+   ]
+  },
+  {
+   "tick": 72,
+   "commands": [
+    "setblock 3 4 6 minecraft:redstone_block"
+   ]
+  },
+  {
+   "tick": 74,
+   "commands": [
+    "setblock 3 4 6 minecraft:air"
+   ]
+  },
+  {
+   "tick": 76,
+   "commands": [
+    "setblock 3 4 6 minecraft:redstone_block"
+   ]
+  },
+  {
+   "tick": 78,
+   "commands": [
+    "setblock 3 4 6 minecraft:air"
+   ]
+  },
+  {
+   "tick": 80,
+   "commands": [
+    "setblock 3 4 6 minecraft:redstone_block"
+   ]
+  },
+  {
+   "tick": 82,
+   "commands": [
+    "setblock 3 4 6 minecraft:air"
+   ]
+  },
+  {
+   "tick": 84,
+   "commands": [
+    "setblock 3 4 6 minecraft:redstone_block"
+   ]
+  },
+  {
+   "tick": 86,
+   "commands": [
+    "setblock 3 4 6 minecraft:air"
+   ]
+  },
+  {
+   "tick": 88,
+   "commands": [
+    "setblock 3 4 6 minecraft:redstone_block"
+   ]
+  },
+  {
+   "tick": 90,
+   "commands": [
+    "setblock 3 4 6 minecraft:air"
+   ]
+  },
+  {
+   "tick": 92,
+   "commands": [
+    "setblock 3 4 6 minecraft:redstone_block"
+   ]
+  },
+  {
+   "tick": 94,
+   "commands": [
+    "setblock 3 4 6 minecraft:air"
+   ]
+  },
+  {
+   "tick": 96,
+   "commands": [
+    "setblock 3 4 6 minecraft:redstone_block"
+   ]
+  },
+  {
+   "tick": 98,
+   "commands": [
+    "setblock 3 4 6 minecraft:air"
+   ]
+  },
+  {
+   "tick": 100,
+   "commands": [
+    "setblock 3 4 6 minecraft:redstone_block"
+   ]
+  },
+  {
+   "tick": 102,
+   "commands": [
+    "setblock 3 4 6 minecraft:air"
+   ]
+  },
+  {
+   "tick": 104,
+   "commands": [
+    "setblock 3 4 6 minecraft:redstone_block"
+   ]
+  },
+  {
+   "tick": 106,
+   "commands": [
+    "setblock 3 4 6 minecraft:air"
+   ]
+  },
+  {
+   "tick": 108,
+   "commands": [
+    "setblock 3 4 6 minecraft:redstone_block"
+   ]
+  },
+  {
+   "tick": 110,
+   "commands": [
+    "setblock 3 4 6 minecraft:air"
+   ]
+  },
+  {
+   "tick": 112,
+   "commands": [
+    "setblock 3 4 6 minecraft:redstone_block"
+   ]
+  },
+  {
+   "tick": 114,
+   "commands": [
+    "setblock 3 4 6 minecraft:air"
+   ]
+  },
+  {
+   "tick": 116,
+   "commands": [
+    "setblock 3 4 6 minecraft:redstone_block"
+   ]
+  },
+  {
+   "tick": 118,
+   "commands": [
+    "setblock 3 4 6 minecraft:air"
+   ]
+  },
+  {
+   "tick": 120,
+   "commands": [
+    "setblock 3 4 6 minecraft:redstone_block"
+   ]
+  },
+  {
+   "tick": 122,
+   "commands": [
+    "setblock 3 4 6 minecraft:air"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 160,
+   "keys": ""
+  }
+ ]
+}

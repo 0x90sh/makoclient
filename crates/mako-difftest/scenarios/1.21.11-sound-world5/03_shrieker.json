@@ -1,0 +1,91 @@
+{
+ "wire": true,
+ "received_wire": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    60
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    2,
+    3,
+    4
+   ],
+   "to": [
+    2,
+    3,
+    4
+   ],
+   "state": "minecraft:sculk_shrieker[can_summon=true]"
+  },
+  {
+   "from": [
+    -2,
+    3,
+    4
+   ],
+   "to": [
+    -2,
+    3,
+    4
+   ],
+   "state": "minecraft:sculk_sensor"
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!player]",
+  "difficulty normal",
+  "fill -8 4 -8 8 30 60 minecraft:air"
+ ],
+ "name": "shrieker",
+ "events": [
+  {
+   "tick": 1,
+   "commands": [
+    "gamemode survival @p",
+    "effect give @p minecraft:resistance 1000000 4 true",
+    "effect give @p minecraft:regeneration 1000000 4 true",
+    "difficulty hard"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 10,
+   "keys": "W"
+  },
+  {
+   "ticks": 10,
+   "keys": ""
+  },
+  {
+   "ticks": 10,
+   "keys": "W"
+  },
+  {
+   "ticks": 10,
+   "keys": "S"
+  },
+  {
+   "ticks": 80,
+   "keys": ""
+  }
+ ]
+}
