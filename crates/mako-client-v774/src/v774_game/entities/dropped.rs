@@ -330,6 +330,14 @@ impl DroppedItems {
         self.uploads.push((slot, sprite.atlas.clone()));
     }
 
+    /// The sheet pixel where the first 16 by 16 texture of a resident item starts (its atlas
+    /// puts that texture one pixel in from the cell's corner).
+    pub fn icon_origin(&self, name: &str) -> Option<(u32, u32)> {
+        let slot = *self.resident.get(name)?;
+        let (x, y) = mako_render::entities::slot_origin(slot);
+        Some((x + 1, y + 1))
+    }
+
     pub fn drain_uploads(&mut self) -> std::vec::Drain<'_, (u16, Image)> {
         self.uploads.drain(..)
     }
@@ -349,18 +357,7 @@ impl DroppedItems {
         else {
             return;
         };
-        let side = if left { -1.0 } else { 1.0 };
-        let mut display = sprite.model.third_person;
-        if left {
-            display.translation[0] = -display.translation[0];
-            display.rotation[1] = -display.rotation[1];
-            display.rotation[2] = -display.rotation[2];
-        }
-        let matrix = arm
-            * Mat4::from_rotation_x(-std::f32::consts::FRAC_PI_2)
-            * Mat4::from_rotation_y(std::f32::consts::PI)
-            * Mat4::from_translation(Vec3::new(side / 16.0, 0.125, -0.625))
-            * display_matrix(&display);
+        let matrix = held_matrix(sprite, arm, left);
         self.quads.clear();
         held_quads(
             matrix,
@@ -372,9 +369,68 @@ impl DroppedItems {
         mesh.push(&self.quads, false, slot, [HELD_ATLAS; 2], brightness, false);
     }
 
-    /// Draws an item worn in the head slot of a part with the model matrix `head` (vanilla
-    /// `CustomHeadLayer`: down a quarter block, turned round, shrunk to 0.625 and flipped, then
-    /// the item's `head` display transform).
+    /// The skull a baked item draws, if it is a skull: its kind and its sprite.
+    pub fn skull(&self, name: &str) -> Option<(super::worn_head::HeadKind, &HeldSprite)> {
+        let sprite = self.baked.get(name)?.as_ref()?;
+        let kind = super::worn_head::HeadKind::of_special(&sprite.special.as_ref()?.kind)?;
+        Some((kind, sprite))
+    }
+
+    /// Where a skull lying on the ground is, copy `copy` of a stack: the item's `ground` display
+    /// under the bobbing and the turn.
+    pub fn skull_ground(&self, name: &str, look: &ItemLook, copy: usize) -> Option<Mat4> {
+        let special = self.baked.get(name)?.as_ref()?.special.as_ref()?;
+        let n = copies(look.count);
+        let shift = *copy_offsets(n).get(copy).filter(|_| copy < n)?;
+        let phase = phase_of(look.uuid);
+        Some(
+            Mat4::from_translation(look.position + Vec3::Y * (bob(look.age, phase) + 0.25))
+                * Mat4::from_rotation_y(spin(look.age, phase))
+                * Mat4::from_translation(shift)
+                * display_matrix(&special.ground),
+        )
+    }
+
+    /// Where a skull is in an item frame whose flat item matrix is `frame`: the `fixed` display
+    /// in place of the flat default (a half turn about the vertical axis).
+    pub fn skull_framed(&self, name: &str, frame: Mat4) -> Option<Mat4> {
+        let special = self.baked.get(name)?.as_ref()?.special.as_ref()?;
+        Some(
+            frame
+                * Mat4::from_translation(Vec3::splat(0.5))
+                * Mat4::from_rotation_y(-std::f32::consts::PI)
+                * display_matrix(&special.fixed),
+        )
+    }
+
+    /// Where a skull is in a hand with arm matrix `arm`.
+    pub fn skull_held(&self, name: &str, arm: Mat4, left: bool) -> Option<Mat4> {
+        let sprite = self.baked.get(name)?.as_ref()?;
+        sprite.special.as_ref()?;
+        Some(held_matrix(sprite, arm, left))
+    }
+
+    /// Where a skull is in an item display under `pose` for the display `context`.
+    pub fn skull_displayed(&self, name: &str, context: u8, pose: Mat4) -> Option<Mat4> {
+        let sprite = self.baked.get(name)?.as_ref()?;
+        let special = sprite.special.as_ref()?;
+        let display = match context {
+            1 | 2 => &sprite.model.third_person,
+            3 | 4 => &sprite.model.first_person,
+            5 => &sprite.model.head,
+            6 => &special.gui,
+            7 => &special.ground,
+            8 => &special.fixed,
+            _ => return Some(pose * Mat4::from_translation(Vec3::splat(-0.5))),
+        };
+        Some(pose * display_matrix(display))
+    }
+
+    /// Draws an item worn in the head slot of a part with the model matrix `head`: down a
+    /// quarter block, turned round, shrunk to 0.625 and flipped, then the item model's `head`
+    /// display transform. Measured on the real client (run 50586022973, `worn_close-b`): a
+    /// carved pumpkin on a husk's head is 86 px wide and high, ours 86 by 85, where the husk's
+    /// 8-unit head is 66 px: 16 pixels times 0.625 is 10 units, good to about 1.2 % (1 px of 86).
     pub fn draw_worn(
         &mut self,
         name: &str,
@@ -458,6 +514,22 @@ impl DroppedItems {
     }
 }
 
+/// Where a held item sits against the arm matrix `arm`: out in front of the hand with the
+/// model's third person display.
+fn held_matrix(sprite: &HeldSprite, arm: Mat4, left: bool) -> Mat4 {
+    let side = if left { -1.0 } else { 1.0 };
+    let mut display = sprite.model.third_person;
+    if left {
+        display.translation[0] = -display.translation[0];
+        display.rotation[1] = -display.rotation[1];
+        display.rotation[2] = -display.rotation[2];
+    }
+    arm * Mat4::from_rotation_x(-std::f32::consts::FRAC_PI_2)
+        * Mat4::from_rotation_y(std::f32::consts::PI)
+        * Mat4::from_translation(Vec3::new(side / 16.0, 0.125, -0.625))
+        * display_matrix(&display)
+}
+
 /// The model's transform in a display `context`, from the Minecraft Wiki's model page: the hand
 /// contexts use the model's own display entries; the others the defaults of the `generated` item
 /// parent (flat items) or the `block` parent (cubes). The result takes the model's 0..1 space to
@@ -510,6 +582,7 @@ mod tests {
                 first_person: ItemDisplay::default(),
                 head: ItemDisplay::default(),
             },
+            special: None,
             first_person_left: None,
             atlas: Image {
                 width: HELD_ATLAS,
