@@ -1,0 +1,219 @@
+{
+ "name": "nether_ramp_swim_with",
+ "start": {
+  "x": 0.5,
+  "y": 100.0,
+  "z": 36.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    99,
+    -8
+   ],
+   "to": [
+    8,
+    99,
+    60
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -3,
+    100,
+    22
+   ],
+   "to": [
+    3,
+    104,
+    22
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -3,
+    100,
+    22
+   ],
+   "to": [
+    -3,
+    104,
+    42
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    3,
+    100,
+    22
+   ],
+   "to": [
+    3,
+    104,
+    42
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -3,
+    100,
+    43
+   ],
+   "to": [
+    3,
+    104,
+    43
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -2,
+    100,
+    29
+   ],
+   "to": [
+    2,
+    100,
+    29
+   ],
+   "state": "minecraft:lava[level=1]"
+  },
+  {
+   "from": [
+    -2,
+    100,
+    28
+   ],
+   "to": [
+    2,
+    100,
+    28
+   ],
+   "state": "minecraft:lava[level=2]"
+  },
+  {
+   "from": [
+    -2,
+    100,
+    27
+   ],
+   "to": [
+    2,
+    100,
+    27
+   ],
+   "state": "minecraft:lava[level=3]"
+  },
+  {
+   "from": [
+    -2,
+    100,
+    26
+   ],
+   "to": [
+    2,
+    100,
+    26
+   ],
+   "state": "minecraft:lava[level=4]"
+  },
+  {
+   "from": [
+    -2,
+    100,
+    25
+   ],
+   "to": [
+    2,
+    100,
+    25
+   ],
+   "state": "minecraft:lava[level=5]"
+  },
+  {
+   "from": [
+    -2,
+    100,
+    24
+   ],
+   "to": [
+    2,
+    100,
+    24
+   ],
+   "state": "minecraft:lava[level=6]"
+  },
+  {
+   "from": [
+    -2,
+    100,
+    23
+   ],
+   "to": [
+    2,
+    100,
+    23
+   ],
+   "state": "minecraft:lava[level=7]"
+  },
+  {
+   "from": [
+    -2,
+    100,
+    30
+   ],
+   "to": [
+    2,
+    100,
+    42
+   ],
+   "state": "minecraft:lava[level=0]"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 100,
+   "keys": "S"
+  },
+  {
+   "ticks": 60,
+   "keys": ""
+  }
+ ],
+ "effects": [
+  {
+   "effect": "minecraft:fire_resistance",
+   "amplifier": 0
+  }
+ ],
+ "fall": true,
+ "loose": true,
+ "free_start": true,
+ "settle": 2,
+ "probe": [
+  [
+   0,
+   100,
+   23
+  ],
+  [
+   0,
+   100,
+   26
+  ],
+  [
+   0,
+   100,
+   30
+  ]
+ ],
+ "dimension": "minecraft:the_nether"
+}
