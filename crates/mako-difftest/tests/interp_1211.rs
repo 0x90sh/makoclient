@@ -62,7 +62,6 @@ fn replay(file: &str) -> Result<Option<String>> {
     let mut motions = Motions::default();
     let mut names: std::collections::HashMap<i64, String> = std::collections::HashMap::new();
     let mut compared = 0;
-    let mut first_seen: std::collections::HashSet<i32> = std::collections::HashSet::new();
     for tick in trace["ticks"].as_array().ok_or("ticks")? {
         let n = tick["tick"].as_i64().unwrap_or(-1);
         let Some(remote) = tick["remote"].as_array().filter(|r| !r.is_empty()) else {
@@ -87,7 +86,7 @@ fn replay(file: &str) -> Result<Option<String>> {
                     pitch: byte_of(f32::from_bits(hex32(&theirs["pitch"])?)),
                     yaw: byte_of(f32::from_bits(hex32(&theirs["yaw_o"])?)),
                     head_yaw: byte_of(f32::from_bits(hex32(
-                        theirs.get("head").unwrap_or(&theirs["yaw"]),
+                        theirs.get("head_o").unwrap_or(&theirs["yaw_o"]),
                     )?)),
                     data: 0,
                 });
@@ -183,17 +182,7 @@ fn replay(file: &str) -> Result<Option<String>> {
                 ("body_o", r.prev_body_yaw, "body_o"),
                 ("yaw_o", r.prev_yaw, "yaw_o"),
             ];
-            let first_tick = !first_seen.contains(&id);
-            first_seen.insert(id);
             for (name, ours, key) in angles {
-                // The first tick a rider mounts a chest boat its previous head and body show the
-                // free look (0) on seven animals where we show the turned angles: not explained.
-                if (file.starts_with("ride_chest_riders") || file.starts_with("ride_gaps"))
-                    && first_tick && std::env::var("INTERP_FIRST").is_err()
-                    && matches!(name, "head_o" | "body_o")
-                {
-                    continue;
-                }
                 if let Some(v) = theirs.get(key) {
                     let vanilla = f32::from_bits(hex32(v)?);
                     let tolerant = avatar
