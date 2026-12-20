@@ -462,12 +462,7 @@ fn draw_axes(ui: &mut Ui, snapshot: &Snapshot) {
     let mut count = 0;
     for (axis, color) in axes {
         let dot = |v: [f32; 3]| axis[0] * v[0] + axis[1] * v[1] + axis[2] * v[2];
-        let up_dot = dot(up);
-        // Vertical reach grows slower than linear (4 px at pitch 45, 4.5 straight up).
-        let (dx, dy) = (
-            dot(right) * AXIS_REACH.0,
-            -up_dot.signum() * up_dot.abs().sqrt() * AXIS_REACH.1,
-        );
+        let (dx, dy) = (dot(right) * AXIS_REACH.0, -dot(up) * AXIS_REACH.1);
         let steps = dx.abs().max(dy.abs()).round() as i32;
         // Outline wider across the line than along it.
         let (ow, oh) = if dx.abs() >= dy.abs() {
