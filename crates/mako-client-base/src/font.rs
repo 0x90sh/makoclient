@@ -14,6 +14,9 @@ const CELL: u32 = 8;
 const PAGE_CELL: f32 = 16.0;
 const PAGE_INSET: f32 = 0.02;
 const PAGE_HEIGHT: f32 = 7.99;
+/// Texels kept off every edge of a sheet cell, so a quad edge that lands on a pixel centre never
+/// samples the neighbouring cell (an `o` under the `_` cell showed a bar above it).
+const CELL_INSET: f32 = 0.02;
 const NO_SHEET_GLYPH: u8 = 255;
 pub const LINE: f32 = 9.0;
 
@@ -318,10 +321,10 @@ impl BitmapFont {
                 match glyph {
                     Glyph::Sheet(code) => {
                         let src = [
-                            (GUI_FONT.x + u32::from(code % 16) * CELL) as f32,
-                            (GUI_FONT.y + u32::from(code / 16) * CELL) as f32,
-                            CELL as f32,
-                            CELL as f32,
+                            (GUI_FONT.x + u32::from(code % 16) * CELL) as f32 + CELL_INSET,
+                            (GUI_FONT.y + u32::from(code / 16) * CELL) as f32 + CELL_INSET,
+                            CELL as f32 - 2.0 * CELL_INSET,
+                            CELL as f32 - 2.0 * CELL_INSET,
                         ];
                         let size = (CELL as f32 * scale, CELL as f32 * scale);
                         draw_cell(ui, (at, y), size, src, color, shear(format.italic, scale));
@@ -448,6 +451,20 @@ mod tests {
                 rgba: vec![255; 256 * 256 * 4],
             })
         })
+    }
+
+    #[test]
+    fn sheet_glyph_uvs_stay_inside_their_cell() {
+        let font = BitmapFont::from_atlas(&atlas_with_glyph(b'o', 5));
+        let mut ui = Ui::new();
+        font.draw_flat(&mut ui, 3.5, 7.25, "o", [1.0; 4]);
+        let (gw, gh) = (GUI_ATLAS_SIZE as f32, GUI_ATLAS_HEIGHT as f32);
+        let top = (GUI_FONT.y + u32::from(b'o' / 16) * CELL) as f32 / gh;
+        let left = (GUI_FONT.x + u32::from(b'o' % 16) * CELL) as f32 / gw;
+        let a = ui.vertex_uv(0).unwrap();
+        let c = ui.vertex_uv(2).unwrap();
+        assert!(a[1] > top && c[1] < top + CELL as f32 / gh);
+        assert!(a[0] > left && c[0] < left + CELL as f32 / gw);
     }
 
     #[test]

@@ -2490,15 +2490,25 @@ impl Shots {
                     }
                 }
             }
-            ("damage", _) if self.state_dir.is_some() => {}
+            // `damage @p`: a real server also tells the client the player was hurt (camera tilt,
+            // the model's red flash and the grunt).
             ("damage", _) => {
-                let amount: f32 = word(2).parse().context("damage needs an amount")?;
-                self.health = (self.health - amount).max(0.0);
-                out.push(PlayEvent::Health(play_cb::SetHealth {
-                    health: self.health,
-                    food: self.food,
-                    saturation: 5.0,
-                }));
+                if self.state_dir.is_none() {
+                    let amount: f32 = word(2).parse().context("damage needs an amount")?;
+                    self.health = (self.health - amount).max(0.0);
+                    out.push(PlayEvent::Health(play_cb::SetHealth {
+                        health: self.health,
+                        food: self.food,
+                        saturation: 5.0,
+                    }));
+                }
+                out.push(PlayEvent::DamageEvent(Box::new(hud_cb::DamageEvent {
+                    entity_id,
+                    source_type_id: 0,
+                    source_cause_id: None,
+                    source_direct_id: None,
+                    source_position: None,
+                })));
             }
             ("fillbiome", _) => out.extend(self.fill_biome(&words)?),
             // `time set <ticks|day|noon|night|midnight>`: the clock a vanilla server sends.

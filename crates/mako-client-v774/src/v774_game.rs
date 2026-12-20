@@ -494,7 +494,11 @@ struct Gfx {
 }
 
 /// How fast the boss bar world darkening eases in and out, per second.
-const BOSS_DARKEN_RATE: f32 = 0.5;
+/// How fast the boss darkening rises (per second): the real wither frames reach the full effect
+/// about 14 ticks after the bar arrives (runs 50563124007, 12 frames 10 ticks apart); the way
+/// back is slower (estimated from the first frames of the next scenario of run 50532798736).
+const BOSS_DARKEN_RATE: f32 = 1.5;
+const BOSS_LIGHTEN_RATE: f32 = 0.5;
 
 pub struct Game {
     target_name: String,
@@ -572,6 +576,8 @@ pub struct Game {
     /// The shot harness tick last fed to the entity clock (`harness_tick_clock`).
     #[cfg(feature = "dev")]
     shot_last_tick: u32,
+    /// Harness ticks the hurt timer has still to run (`harness_tick_clock` scenarios).
+    shot_hurt_seconds: f32,
     /// Game ticks since the window opened, which the fire overlay animates by.
     fire_clock: f32,
     weather: Weather,
@@ -810,6 +816,7 @@ impl Game {
             shot_game_time: None,
             #[cfg(feature = "dev")]
             shot_last_tick: 0,
+            shot_hurt_seconds: 0.0,
             fire_clock: 0.0,
             weather: Weather::default(),
             server_hud: ServerHud::default(),
@@ -1068,6 +1075,13 @@ pub fn load_assets_with(
     })
 }
 
+/// The jar ships `font/include/unifont.json` as an empty stub: the real list of unifont providers
+/// (the fallback for symbols, CJK and the rest) is in the asset index, so font files read from
+/// there first. Without it every character outside the bitmap pages drew as a box.
+fn font_file_comes_from_assets(path: &str) -> bool {
+    path.starts_with("assets/minecraft/font/")
+}
+
 /// The game's own font, from the font JSON in the jar and the unifont files in
 /// the asset index. `None` keeps the stand-in font.
 fn load_text_font(
@@ -1082,11 +1096,17 @@ fn load_text_font(
         .ok()
         .map(|store| store.with_packs(packs.to_vec()));
     let mut read = |path: &str| -> Option<Vec<u8>> {
+        let name = path.strip_prefix("assets/");
+        let from_store = |name: Option<&str>| store.as_ref()?.read(name?).ok();
+        if font_file_comes_from_assets(path)
+            && let Some(bytes) = from_store(name)
+        {
+            return Some(bytes);
+        }
         if let Ok(bytes) = jar.read(path) {
             return Some(bytes);
         }
-        let name = path.strip_prefix("assets/")?;
-        store.as_ref()?.read(name).ok()
+        from_store(name)
     };
     let font = mako_render::McFont::load(&mut read);
     match &font {
@@ -2919,7 +2939,14 @@ impl Game {
     }
 
     fn step_player(&mut self, dt: f32) {
-        self.hurt_view.advance(dt);
+        // A scenario on the harness tick clock runs the hurt tilt in scenario ticks, as the
+        // entity animations do (the frames of a shot run fast and carry no wall time).
+        let hurt_dt = if entities::SHOT_TICK_CLOCK.load(std::sync::atomic::Ordering::Relaxed) {
+            std::mem::take(&mut self.shot_hurt_seconds)
+        } else {
+            dt
+        };
+        self.hurt_view.advance(hurt_dt);
         #[cfg_attr(not(feature = "dev"), allow(unused_mut))]
         let mut input = if self.playing() {
             self.controls.input()
@@ -3106,7 +3133,8 @@ impl Game {
 
     fn frame(&mut self, event_loop: &ActiveEventLoop) {
         let now = Instant::now();
-        let dt = (now - self.last_frame).as_secs_f32().min(0.1);
+        let raw_dt = (now - self.last_frame).as_secs_f32();
+        let dt = raw_dt.min(0.1);
         self.last_frame = now;
         if let Some(hook) = ACTIVITY_HOOK.get() {
             hook(if self.worlds.is_some() {
@@ -3195,11 +3223,12 @@ impl Game {
             // The `darken` flag of any boss bar (a wither) dims the world; the amount eases at
             // about half a unit a second (estimated from the real client's fade frames).
             let darkening = self.world.ui.boss_bars.iter().any(|bar| bar.flags & 1 != 0);
-            let step = dt * BOSS_DARKEN_RATE;
+            // Not clamped to 0.1 s: a slow frame must still move the fade by the time that passed.
+            let boss_dt = raw_dt.min(1.0);
             self.boss_darken = if darkening {
-                (self.boss_darken + step).min(1.0)
+                (self.boss_darken + boss_dt * BOSS_DARKEN_RATE).min(1.0)
             } else {
-                (self.boss_darken - step).max(0.0)
+                (self.boss_darken - boss_dt * BOSS_LIGHTEN_RATE).max(0.0)
             };
             let darken = self.boss_darken;
             // Sky and fog colours at full darkening, fitted on the same frames.
@@ -3208,6 +3237,15 @@ impl Game {
             };
             let biome_sky = scaled(biome_sky, [0.945, 0.93, 0.95]);
             let biome_fog = scaled(biome_fog, [0.69, 0.585, 0.57]);
+            // The fog flag (the ender dragon's bar sends music and fog, flags 6) tints the fog:
+            // the real End frame with the bar against the same view after the dragon died went from
+            // (18.2, 13.7, 24.5) to (21, 16, 21) at the sky.
+            let fogging = self.world.ui.boss_bars.iter().any(|bar| bar.flags & 4 != 0);
+            let biome_fog = if fogging {
+                biome_fog.map(|c| [c[0] * 1.15, c[1] * 1.17, c[2] * 0.86])
+            } else {
+                biome_fog
+            };
             gfx.renderer.set_boss_darken(darken);
             gfx.renderer.set_sky_state(SkyState {
                 time: self.day.time(),
@@ -4730,6 +4768,7 @@ impl Game {
             if frame.tick != 0 {
                 self.shot_last_tick = frame.tick;
             }
+            self.shot_hurt_seconds += behind as f32 * 0.05;
             let pending = f32::from_bits(
                 entities::SHOT_TICK_SECONDS.load(std::sync::atomic::Ordering::Relaxed),
             );
@@ -5996,4 +6035,22 @@ fn is_living(name: &str) -> bool {
                 | "painting"
                 | "shulker_bullet"
         ))
+}
+
+#[cfg(test)]
+mod font_tests {
+    use super::font_file_comes_from_assets;
+
+    #[test]
+    fn font_json_prefers_the_asset_index_over_the_jar_stub() {
+        assert!(font_file_comes_from_assets(
+            "assets/minecraft/font/include/unifont.json"
+        ));
+        assert!(font_file_comes_from_assets(
+            "assets/minecraft/font/unifont.zip"
+        ));
+        assert!(!font_file_comes_from_assets(
+            "assets/minecraft/textures/font/ascii.png"
+        ));
+    }
 }
