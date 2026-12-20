@@ -158,6 +158,11 @@ impl Ambient {
         for _ in 0..PER_TICK {
             self.scan(world, centre);
         }
+        self.emit(world, effects, eye, night);
+    }
+
+    /// Lets every listed emitter near `eye` roll once.
+    fn emit(&mut self, world: &World, effects: &mut Effects, eye: [f64; 3], night: bool) {
         let mut i = 0;
         while i < self.list.len() {
             let (at, class) = self.list[i];
@@ -290,6 +295,82 @@ mod tests {
         assert!(is_night(22999.0));
         assert!(!is_night(23000.0));
         assert!(is_night(24000.0 * 7.0 + 18000.0));
+    }
+
+    const REPORT: &[u8] = br#"{
+        "minecraft:air": {"states": [{"id": 0, "default": true}]},
+        "minecraft:bubble_column": {"states": [
+            {"id": 1, "default": true, "properties": {"drag": "true"}},
+            {"id": 2, "properties": {"drag": "false"}}]},
+        "minecraft:campfire": {"states": [
+            {"id": 3, "default": true, "properties": {"lit": "true"}},
+            {"id": 4, "properties": {"lit": "false"}}]},
+        "minecraft:torch": {"states": [{"id": 5, "default": true}]},
+        "minecraft:soul_torch": {"states": [{"id": 6, "default": true}]},
+        "minecraft:firefly_bush": {"states": [{"id": 7, "default": true}]},
+        "minecraft:nether_portal": {"states": [
+            {"id": 8, "default": true, "properties": {"axis": "x"}},
+            {"id": 9, "properties": {"axis": "z"}}]},
+        "minecraft:candle": {"states": [
+            {"id": 10, "default": true, "properties": {"lit": "true"}},
+            {"id": 11, "properties": {"lit": "false"}}]},
+        "minecraft:spore_blossom": {"states": [{"id": 12, "default": true}]}
+    }"#;
+
+    /// Particles a single block of `state` asks for per tick over `ticks` ticks, at night.
+    fn rate(state: u32, ticks: u32) -> f64 {
+        let registry = BlockRegistry::from_blocks_report(REPORT).unwrap();
+        let dimension = mako_world_v774::Dimension::OVERWORLD;
+        let mut world = World::new(dimension);
+        world.insert_column(
+            0,
+            0,
+            mako_world_v774::Column {
+                sections: vec![mako_world_v774::Section::Uniform(0); dimension.sections()],
+                biomes: Vec::new(),
+                sky_light: Vec::new(),
+                block_light: Vec::new(),
+                block_entities: Default::default(),
+            },
+        );
+        world.set_block(4, 64, 4, state);
+        let mut ambient = Ambient::default();
+        let mut effects = Effects::new(11);
+        // One full cycle of scans finds the block; after that only the rolls are timed.
+        for _ in 0..CYCLE {
+            ambient.tick(&world, &registry, &mut effects, [8.0, 64.0, 8.0], true);
+        }
+        let before = effects.block_spawns();
+        for _ in 0..ticks {
+            ambient.emit(&world, &mut effects, [8.0, 64.0, 8.0], true);
+        }
+        (effects.block_spawns() - before) as f64 / f64::from(ticks)
+    }
+
+    /// The rates the real client showed for `1.21.11-particles-blocks/30_block_emitters`
+    /// (spawns per block per tick, counted from the recorded births).
+    #[test]
+    fn our_block_rates_match_the_recorded_ones() {
+        // (state, recorded particles per tick from one block, tolerance)
+        let cases = [
+            (1, 0.035, 0.012),
+            (2, 2.0 * 0.05, 0.02),
+            (3, 0.31 + 0.008, 0.03),
+            (5, 2.0 * 0.126, 0.03),
+            (6, 2.0 * 0.08, 0.03),
+            (7, 0.053, 0.012),
+            (8, 0.152, 0.02),
+            (10, 0.048, 0.012),
+        ];
+        for (state, want, tolerance) in cases {
+            let got = rate(state, 20000);
+            assert!(
+                (got - want).abs() < tolerance,
+                "state {state}: {got} against {want}"
+            );
+        }
+        // A lit-off campfire and a bush by day are quiet.
+        assert_eq!(rate(4, 500), 0.0);
     }
 
     #[test]

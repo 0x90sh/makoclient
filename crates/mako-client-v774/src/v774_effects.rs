@@ -195,6 +195,8 @@ pub struct Effects {
     system: ParticleSystem,
     world: World,
     emitters: Vec<Emitter>,
+    /// How many particles blocks asked for through `spawn_id` (for the emitter tests).
+    block_spawns: u64,
     requests: Vec<mako_particles::SpawnRequest>,
 }
 
@@ -225,6 +227,7 @@ impl Effects {
             world: World::new(),
             emitters: Vec::new(),
             requests: Vec::with_capacity(64),
+            block_spawns: 0,
         }
     }
 
@@ -465,6 +468,10 @@ impl Effects {
         }
     }
 
+    pub fn block_spawns(&self) -> u64 {
+        self.block_spawns
+    }
+
     /// True with chance `p`, for the block emitters.
     pub fn roll(&mut self, p: f64) -> bool {
         self.system.rng.unit() < p
@@ -483,6 +490,7 @@ impl Effects {
         if !self.system.allowed() {
             return;
         }
+        self.block_spawns += 1;
         if let Some(kind) = kind(id) {
             self.spawn_with(kind, pos, vel, None, &ParticleData::None, None);
         }
