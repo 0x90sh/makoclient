@@ -97,6 +97,22 @@ pub fn clipped_distance(
     distance
 }
 
+/// Whether a point (the third-person camera) is in water: the block holds water and the point is
+/// below its surface.
+pub fn point_in_water(world: &impl CollisionWorld, at: [f64; 3]) -> bool {
+    let [x, y, z] = at.map(|v| v.floor() as i32);
+    let fluid = world.fluid_state(x, y, z);
+    if fluid.amount == 0 {
+        return false;
+    }
+    let height = if world.fluid_state(x, y + 1, z).amount == 0 {
+        f64::from(fluid.own_height())
+    } else {
+        1.0
+    };
+    at[1] < f64::from(y) + height
+}
+
 /// The view for `perspective` from the player's eye and look. First person is the eye itself.
 pub fn view_for(
     perspective: Perspective,
