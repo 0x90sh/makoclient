@@ -2,7 +2,9 @@
 //! server pushes, and the list where the player picks which packs from the `resourcepacks`
 //! folder are on, and in which order.
 
-use mako_assets::{MinecraftDir, ResourcePack};
+use std::sync::Arc;
+
+use mako_assets::{Image, MinecraftDir, ResourcePack};
 use mako_client_base::server_packs::Offer;
 use mako_render::{Ui, Weight, rgb, rgba};
 
@@ -197,18 +199,33 @@ impl Consent {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 struct Entry {
     name: String,
     description: String,
+    /// The `options.txt` id of a pack the game carries (`programmer_art`); `None` for a folder pack.
+    builtin: Option<&'static str>,
+    icon: Option<Arc<Image>>,
+    /// The icon cache key and the slot it got on the last frame.
+    key: String,
+    slot: Option<u16>,
 }
 
-impl From<&ResourcePack> for Entry {
-    fn from(pack: &ResourcePack) -> Self {
+impl Entry {
+    fn folder(pack: &ResourcePack) -> Self {
         Self {
             name: pack.name.clone(),
             description: pack.description.clone(),
+            builtin: None,
+            icon: pack.icon.clone(),
+            key: format!("pack:{}", pack.name),
+            slot: None,
         }
+    }
+
+    /// What `options.txt` names this pack by.
+    fn option_id(&self) -> &str {
+        self.builtin.unwrap_or(&self.name)
     }
 }
 
@@ -226,6 +243,12 @@ pub struct PackScreen {
     selected: Vec<Entry>,
     scroll: [usize; 2],
     started_with: Vec<String>,
+    /// What the search box holds: only packs whose name or description contains it are listed.
+    query: String,
+    default_icon: Option<Arc<Image>>,
+    default_slot: Option<u16>,
+    /// The jar's picture for a pack without a `pack.png`.
+    unknown_icon: Option<Arc<Image>>,
 }
 
 /// Entry height, list top and panel width, measured on the real frame (oracle run 50579217365,
@@ -239,57 +262,44 @@ const LIST_BOTTOM: f32 = 208.0;
 const TEXT_X: f32 = 35.0;
 const DESC_GREY: u32 = 0xaaaaaa;
 
-/// The packs the game jar carries: shown like the real list, not switchable yet (the client cannot
-/// load them), icons as flat colours (the jar's `pack.png` mean colours).
-struct Builtin {
-    name: &'static str,
-    description: &'static str,
-    icon: u32,
-}
+/// The Default row, always selected and last: the game's own files.
+const DEFAULT_NAME: &str = "Default";
+const DEFAULT_DESCRIPTION: &str = "The default look and feel of Minecraft (built-in)";
+const DEFAULT_ICON: u32 = 0x5d672e;
 
-const DEFAULT_PACK: Builtin = Builtin {
-    name: "Default",
-    description: "The default look and feel of Minecraft (built-in)",
-    icon: 0x5d672e,
-};
-const AVAILABLE_BUILTIN: [Builtin; 2] = [
-    Builtin {
-        name: "High Contrast",
-        description: "Enhances the UI contrast of Minecraft (built-in)",
-        icon: 0x3f8686,
-    },
-    Builtin {
-        name: "Programmer Art",
-        description: "The classic look of Minecraft (built-in)",
-        icon: 0x75563c,
-    },
+/// Optional packs the game carries as zips in its asset index: `options.txt` id, name, description.
+const BUILTIN_PACKS: [(&str, &str, &str); 2] = [
+    (
+        "high_contrast",
+        "High Contrast",
+        "Enhances the UI contrast of Minecraft (built-in)",
+    ),
+    (
+        "programmer_art",
+        "Programmer Art",
+        "The classic look of Minecraft (built-in)",
+    ),
 ];
+const GAME_VERSION: &str = "1.21.11";
 const USER_ICON: u32 = 0x808080;
 
-/// One row of a list as drawn: a built-in pack or a folder pack.
+/// One row of a list as drawn: a pack, or the Default row.
 struct Shown<'a> {
     name: &'a str,
     description: &'a str,
     icon: u32,
-    /// Index into `available` or `selected`; `None` for a built-in pack.
+    slot: Option<u16>,
+    /// Index into `available` or `selected`; `None` for the Default row.
     index: Option<usize>,
 }
 
 impl<'a> Shown<'a> {
-    fn builtin(pack: &'a Builtin) -> Self {
-        Self {
-            name: pack.name,
-            description: pack.description,
-            icon: pack.icon,
-            index: None,
-        }
-    }
-
-    fn folder(entry: &'a Entry, index: usize) -> Self {
+    fn entry(entry: &'a Entry, index: usize) -> Self {
         Self {
             name: &entry.name,
             description: &entry.description,
             icon: USER_ICON,
+            slot: entry.slot,
             index: Some(index),
         }
     }
@@ -316,24 +326,56 @@ fn two_lines<'a>(ui: &mut Ui, text: &'a str, width: f32) -> (&'a str, &'a str) {
 
 impl PackScreen {
     pub fn open(dir: &MinecraftDir, options: &GameOptions) -> Self {
-        let mut available: Vec<Entry> = dir
-            .resource_packs()
-            .map(|packs| packs.iter().map(Entry::from).collect())
-            .unwrap_or_default();
+        let mut available: Vec<Entry> = Vec::new();
+        let store = dir
+            .asset_index_for_version(GAME_VERSION)
+            .ok()
+            .and_then(|index| dir.asset_store(&index).ok());
+        for (id, name, description) in BUILTIN_PACKS {
+            let icon = store
+                .as_ref()
+                .and_then(|store| v774_packs::builtin_pack(store, id))
+                .and_then(|pack| pack.icon);
+            available.push(Entry {
+                name: name.to_string(),
+                description: description.to_string(),
+                builtin: Some(id),
+                icon,
+                key: format!("pack:{id}"),
+                slot: None,
+            });
+        }
+        if let Ok(packs) = dir.resource_packs() {
+            available.extend(packs.iter().map(Entry::folder));
+        }
         let mut selected = Vec::new();
         for entry in &options.resource_packs {
             if let Some(name) = v774_packs::entry_name(entry)
-                && let Some(i) = available.iter().position(|pack| pack.name == name)
+                && let Some(i) = available.iter().position(|pack| pack.option_id() == name)
             {
                 selected.push(available.remove(i));
             }
         }
-        let started_with = selected.iter().map(|entry| entry.name.clone()).collect();
+        let started_with = selected
+            .iter()
+            .map(|entry| entry.option_id().to_string())
+            .collect();
+        let read = |name: &str| {
+            dir.version(GAME_VERSION)
+                .ok()
+                .and_then(|mut jar| jar.read(name).ok())
+                .and_then(|bytes| mako_assets::decode_png(&bytes).ok())
+                .map(Arc::new)
+        };
         Self {
             available,
             selected,
             scroll: [0, 0],
             started_with,
+            query: String::new(),
+            default_icon: read("pack.png"),
+            default_slot: None,
+            unknown_icon: read("assets/minecraft/textures/misc/unknown_pack.png"),
         }
     }
 
@@ -341,7 +383,7 @@ impl PackScreen {
     pub fn entries(&self) -> Vec<String> {
         self.selected
             .iter()
-            .map(|entry| v774_packs::option_entry(&entry.name))
+            .map(|entry| v774_packs::option_entry(entry.option_id()))
             .collect()
     }
 
@@ -349,8 +391,49 @@ impl PackScreen {
     pub fn changed(&self) -> bool {
         self.selected
             .iter()
-            .map(|entry| entry.name.as_str())
+            .map(Entry::option_id)
             .ne(self.started_with.iter().map(String::as_str))
+    }
+
+    /// Gives every pack's picture a slot in the icon sheet (`resolve` uploads it on first use and
+    /// answers the slot, `None` when the picture does not fit). Called once a frame before drawing.
+    pub fn resolve_icons(&mut self, resolve: &mut dyn FnMut(&str, &Image) -> Option<u16>) {
+        let unknown = self.unknown_icon.clone();
+        for entry in self.available.iter_mut().chain(self.selected.iter_mut()) {
+            entry.slot = entry
+                .icon
+                .as_ref()
+                .or(unknown.as_ref())
+                .and_then(|image| resolve(&entry.key, image));
+        }
+        self.default_slot = self
+            .default_icon
+            .as_ref()
+            .and_then(|image| resolve("pack:vanilla", image));
+    }
+
+    /// Typing into the search box: text is added, Backspace removes the last character.
+    pub fn key(&mut self, code: winit::keyboard::KeyCode, text: Option<&str>) {
+        if code == winit::keyboard::KeyCode::Backspace {
+            self.query.pop();
+        } else if let Some(text) = text {
+            for c in text.chars().filter(|c| !c.is_control()) {
+                if self.query.chars().count() < 32 {
+                    self.query.push(c);
+                }
+            }
+        } else {
+            return;
+        }
+        self.scroll = [0, 0];
+    }
+
+    fn matches(&self, name: &str, description: &str) -> bool {
+        if self.query.is_empty() {
+            return true;
+        }
+        let query = self.query.to_lowercase();
+        name.to_lowercase().contains(&query) || description.to_lowercase().contains(&query)
     }
 
     fn column_x(size: (f32, f32), column: usize) -> f32 {
@@ -392,30 +475,40 @@ impl PackScreen {
         ]
     }
 
-    /// Rows of a list as drawn: Available holds the jar's optional packs first, Selected ends
-    /// with the Default pack.
-    fn display_len(&self, column: usize) -> usize {
+    /// The pack lists as drawn, filtered by the search box: Selected ends with the Default row.
+    fn list(&self, column: usize) -> &[Entry] {
         if column == 0 {
-            AVAILABLE_BUILTIN.len() + self.available.len()
+            &self.available
         } else {
-            self.selected.len() + 1
+            &self.selected
         }
     }
 
+    fn display_len(&self, column: usize) -> usize {
+        let packs = self
+            .list(column)
+            .iter()
+            .filter(|entry| self.matches(&entry.name, &entry.description))
+            .count();
+        packs + usize::from(column == 1 && self.matches(DEFAULT_NAME, DEFAULT_DESCRIPTION))
+    }
+
     fn shown(&self, column: usize, row: usize) -> Shown<'_> {
-        if column == 0 {
-            match AVAILABLE_BUILTIN.get(row) {
-                Some(pack) => Shown::builtin(pack),
-                None => {
-                    let index = row - AVAILABLE_BUILTIN.len();
-                    Shown::folder(&self.available[index], index)
-                }
-            }
-        } else {
-            match self.selected.get(row) {
-                Some(entry) => Shown::folder(entry, row),
-                None => Shown::builtin(&DEFAULT_PACK),
-            }
+        let found = self
+            .list(column)
+            .iter()
+            .enumerate()
+            .filter(|(_, entry)| self.matches(&entry.name, &entry.description))
+            .nth(row);
+        match found {
+            Some((index, entry)) => Shown::entry(entry, index),
+            None => Shown {
+                name: DEFAULT_NAME,
+                description: DEFAULT_DESCRIPTION,
+                icon: DEFAULT_ICON,
+                slot: self.default_slot,
+                index: None,
+            },
         }
     }
 
@@ -477,7 +570,7 @@ impl PackScreen {
     }
 
     /// The pack list as the real client draws it (oracle run 50579217365, frame `packs_screen`):
-    /// title, grey hint, a 200 wide search box (drawn only: typing does not filter yet), two
+    /// title, grey hint, a 200 wide search box (typing filters both lists), two
     /// half-dark panels with underlined headers, 36 high entries (32 px icon, name, two lines of
     /// grey description) and the footer buttons.
     pub fn draw(&self, ui: &mut Ui, cursor: (f32, f32)) {
@@ -493,7 +586,15 @@ impl PackScreen {
         let box_x = (w / 2.0 - 100.0).floor();
         ui.rect(box_x, 30.0, 200.0, 15.0, rgba(0xffffff, 1.0), 0.0);
         ui.rect(box_x + 1.0, 31.0, 198.0, 13.0, rgba(0x000000, 1.0), 0.0);
-        ui.text(box_x + 4.0, 34.0, "_", SIZE, Weight::Regular, rgb(0xe0e0e0));
+        let typed = format!("{}_", self.query);
+        ui.text(
+            box_x + 4.0,
+            34.0,
+            &typed,
+            SIZE,
+            Weight::Regular,
+            rgb(0xe0e0e0),
+        );
         let visible = Self::visible(size);
         for (column, title) in ["Available", "Selected"].into_iter().enumerate() {
             let x = Self::column_x(size, column);
@@ -528,14 +629,24 @@ impl PackScreen {
                         0.0,
                     );
                 }
-                ui.rect(
-                    rect.x + 2.0,
-                    rect.y + 1.0,
-                    32.0,
-                    32.0,
-                    rgba(item.icon, 1.0),
-                    0.0,
-                );
+                match item.slot {
+                    Some(slot) => ui.icon(
+                        rect.x + 2.0,
+                        rect.y + 1.0,
+                        32.0,
+                        32.0,
+                        slot,
+                        rgba(WHITE, 1.0),
+                    ),
+                    None => ui.rect(
+                        rect.x + 2.0,
+                        rect.y + 1.0,
+                        32.0,
+                        32.0,
+                        rgba(item.icon, 1.0),
+                        0.0,
+                    ),
+                }
                 let name = fitted(ui, item.name, COLUMN_W - TEXT_X - 6.0);
                 crate::v774_options::shadowed(ui, rect.x + TEXT_X, rect.y + 2.0, &name, WHITE);
                 let (first, rest) = two_lines(ui, item.description, COLUMN_W - TEXT_X - 6.0);
@@ -583,12 +694,32 @@ mod tests {
         let entry = |name: &&str| Entry {
             name: (*name).into(),
             description: String::new(),
+            builtin: None,
+            icon: None,
+            key: format!("pack:{name}"),
+            slot: None,
+        };
+        let builtin = |(id, name, description): &(&'static str, &str, &str)| Entry {
+            name: (*name).into(),
+            description: (*description).into(),
+            builtin: Some(*id),
+            icon: None,
+            key: format!("pack:{id}"),
+            slot: None,
         };
         PackScreen {
-            available: available.iter().map(entry).collect(),
+            available: BUILTIN_PACKS
+                .iter()
+                .map(builtin)
+                .chain(available.iter().map(entry))
+                .collect(),
             selected: selected.iter().map(entry).collect(),
             scroll: [0, 0],
             started_with: selected.iter().map(|name| (*name).to_string()).collect(),
+            query: String::new(),
+            default_icon: None,
+            default_slot: None,
+            unknown_icon: None,
         }
     }
 
@@ -617,7 +748,7 @@ mod tests {
     }
 
     #[test]
-    fn built_in_packs_are_listed_but_cannot_be_moved() {
+    fn built_in_packs_switch_and_default_stays_put() {
         let mut screen = screen(&["a.zip"], &[]);
         assert_eq!(
             screen.display_len(0),
@@ -625,14 +756,35 @@ mod tests {
             "High Contrast, Programmer Art, a.zip"
         );
         assert_eq!(screen.display_len(1), 1, "the Default pack");
-        assert_eq!(screen.shown(0, 0).name, "High Contrast");
+        assert_eq!(screen.shown(0, 1).name, "Programmer Art");
         assert_eq!(screen.shown(1, 0).name, "Default");
-        let row = PackScreen::row_rect(SIZE, 0, 0);
+        let row = PackScreen::row_rect(SIZE, 0, 1);
         screen.press((row.x + 5.0, row.y + 5.0), SIZE);
-        let row = PackScreen::row_rect(SIZE, 1, 0);
+        assert_eq!(screen.entries(), ["programmer_art"]);
+        assert!(screen.changed());
+        // The Default row is below the enabled packs and does not move.
+        assert_eq!(screen.shown(1, 1).name, "Default");
+        let row = PackScreen::row_rect(SIZE, 1, 1);
         screen.press((row.x + 5.0, row.y + 5.0), SIZE);
-        assert!(screen.entries().is_empty());
-        assert_eq!(screen.available.len(), 1);
+        assert_eq!(screen.entries(), ["programmer_art"]);
+    }
+
+    #[test]
+    fn typing_filters_both_lists() {
+        use winit::keyboard::KeyCode;
+        let mut screen = screen(&["Alpha.zip", "beta"], &[]);
+        for c in "PROG".chars() {
+            screen.key(KeyCode::KeyA, Some(&c.to_string()));
+        }
+        assert_eq!(screen.display_len(0), 1);
+        assert_eq!(screen.shown(0, 0).name, "Programmer Art");
+        assert_eq!(screen.display_len(1), 0, "Default does not match");
+        for _ in 0..4 {
+            screen.key(KeyCode::Backspace, None);
+        }
+        assert_eq!(screen.display_len(0), 4);
+        screen.key(KeyCode::KeyA, Some("def"));
+        assert_eq!(screen.display_len(1), 1, "Default matches by name");
     }
 
     #[test]

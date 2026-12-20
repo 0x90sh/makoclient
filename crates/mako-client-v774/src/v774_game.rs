@@ -3840,6 +3840,14 @@ impl Game {
             }
             self.assets.icons.begin_frame();
             let renderer = &gfx.renderer;
+            if let Some(screen) = &mut self.pack_screen {
+                let icons = &mut self.assets.icons;
+                let mut upload =
+                    |slot, image: &mako_assets::Image| renderer.set_server_icon(slot, image);
+                screen.resolve_icons(&mut |key, image| {
+                    icons.slot_with(key, &mut upload, |_| Some(image.clone()))
+                });
+            }
             let icon_cache = &mut self.assets.icons;
             let banner_cache = &mut self.icon_banners;
             let mut resolve = |name: &str| {
@@ -6183,6 +6191,13 @@ impl ApplicationHandler for Game {
                     return;
                 }
                 if self.consent.is_some() || self.pack_screen.is_some() {
+                    if pressed
+                        && self.consent.is_none()
+                        && code != KeyCode::Escape
+                        && let Some(screen) = &mut self.pack_screen
+                    {
+                        screen.key(code, event.text.as_deref());
+                    }
                     if pressed && code == KeyCode::Escape {
                         if self.consent.is_some() {
                             self.consent_answer(false);
