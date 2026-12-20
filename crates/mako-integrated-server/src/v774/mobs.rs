@@ -265,6 +265,21 @@ pub enum Difficulty {
 }
 
 impl Difficulty {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Peaceful => "peaceful",
+            Self::Easy => "easy",
+            Self::Normal => "normal",
+            Self::Hard => "hard",
+        }
+    }
+
+    pub fn from_name(name: &str) -> Option<Self> {
+        [Self::Peaceful, Self::Easy, Self::Normal, Self::Hard]
+            .into_iter()
+            .find(|d| d.name() == name)
+    }
+
     /// Damage a mob does at this difficulty, from its Normal damage (Wiki: Difficulty).
     pub fn scale(self, normal: f32) -> f32 {
         match self {

@@ -720,6 +720,9 @@ impl State {
                         .peers
                         .get(&id)
                         .is_some_and(|p| p.session.phase() == Phase::Play);
+                if let Some(difficulty) = out.difficulty.take() {
+                    self.mobs.set_difficulty(difficulty);
+                }
                 self.broadcast(&out.broadcast);
                 self.spawn_drops(std::mem::take(&mut out.drops));
                 if let Some(peer) = self.peers.get(&id) {
