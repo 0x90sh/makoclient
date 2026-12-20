@@ -487,12 +487,17 @@ impl Effects {
 
     /// One particle of registry type `id` at `pos` with the velocity `vel` (a block made it).
     pub fn spawn_id(&mut self, id: i32, pos: [f64; 3], vel: [f64; 3]) {
+        self.spawn_id_with(id, pos, vel, &ParticleData::None);
+    }
+
+    /// Like `spawn_id`, with the particle's own data (the colour of a tinted leaf).
+    pub fn spawn_id_with(&mut self, id: i32, pos: [f64; 3], vel: [f64; 3], data: &ParticleData) {
         if !self.system.allowed() {
             return;
         }
         self.block_spawns += 1;
         if let Some(kind) = kind(id) {
-            self.spawn_with(kind, pos, vel, None, &ParticleData::None, None);
+            self.spawn_with(kind, pos, vel, None, data, None);
         }
     }
 
