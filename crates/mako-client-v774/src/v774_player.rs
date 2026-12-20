@@ -2574,6 +2574,10 @@ impl LocalPlayer {
                 out.extend(self.interaction_scratch.drain(..).map(Outgoing::Interact));
             }
         }
+        // The bob reads the motion, the ground flag and the pose the tick started with, not the
+        // ones it ends with (`view_bob_1211`: the real client's amount lags the walk by one tick).
+        let [start_vx, _, start_vz] = self.player.velocity;
+        let (start_ground, start_swimming) = (self.player.on_ground, self.player.swimming);
         if self.riding.is_some() {
             self.ride_tick(input, world, moving, out);
         } else {
@@ -2582,12 +2586,11 @@ impl LocalPlayer {
         }
         let [x, _, z] = self.player.position;
         let [from_x, _, from_z] = self.previous;
-        let [vx, _, vz] = self.player.velocity;
         self.view_bob.tick(BobTick {
             moved: (x - from_x).hypot(z - from_z),
-            speed: vx.hypot(vz),
-            on_ground: self.player.on_ground,
-            swimming: self.player.swimming,
+            speed: start_vx.hypot(start_vz),
+            on_ground: start_ground,
+            swimming: start_swimming,
             dead: self.dead,
             riding: self.riding.is_some(),
         });

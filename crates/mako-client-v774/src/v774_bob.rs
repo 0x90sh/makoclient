@@ -43,7 +43,7 @@ impl ViewBob {
     pub fn tick(&mut self, tick: BobTick) {
         self.prev_walked = self.walked;
         self.prev_amount = self.amount;
-        self.walked = (f64::from(self.walked) + tick.moved * WALK_SCALE) as f32;
+        self.walked += tick.moved as f32 * 0.6f32;
         if tick.riding {
             self.amount = 0.0;
             return;
