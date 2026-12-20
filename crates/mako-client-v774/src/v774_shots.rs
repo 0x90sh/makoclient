@@ -3429,6 +3429,46 @@ impl Shots {
                     }
                 }
                 meta.extend(passive_meta(raw_type, line));
+                meta.extend(display_meta(raw_type, line));
+                if raw_type.ends_with("block_display")
+                    && let Some(at) = line.find("block_state:{Name:\"")
+                {
+                    let name = line[at + 19..].split('"').next().unwrap_or("");
+                    if let Some(state) = Self::state_id(blocks, name) {
+                        meta.push(EntityDataEntry {
+                            index: mako_world_v774::display::META_BLOCK_STATE,
+                            value: EntityDataValue::BlockState(state as i32),
+                        });
+                    }
+                }
+                if raw_type.ends_with("item_display") {
+                    if let Some(at) = line.find("item:{id:\"") {
+                        let name = line[at + 10..].split('"').next().unwrap_or("");
+                        if let Some(slot) = Self::item_slot(items, name, 1) {
+                            meta.push(EntityDataEntry {
+                                index: mako_world_v774::display::META_ITEM,
+                                value: EntityDataValue::ItemStack(Box::new(slot)),
+                            });
+                        }
+                    }
+                    let context = match nbt_text(line, "item_display:") {
+                        Some("thirdperson_lefthand") => 1,
+                        Some("thirdperson_righthand") => 2,
+                        Some("firstperson_lefthand") => 3,
+                        Some("firstperson_righthand") => 4,
+                        Some("head") => 5,
+                        Some("gui") => 6,
+                        Some("ground") => 7,
+                        Some("fixed") => 8,
+                        _ => 0,
+                    };
+                    if context != 0 {
+                        meta.push(EntityDataEntry {
+                            index: mako_world_v774::display::META_ITEM_CONTEXT,
+                            value: EntityDataValue::Byte(context),
+                        });
+                    }
+                }
                 if !meta.is_empty() {
                     out.push(PlayEvent::SetEntityData(meta_cb::SetEntityData {
                         entity_id,
@@ -4281,6 +4321,133 @@ pub const FROG_VARIANTS: [&str; 3] = ["cold", "temperate", "warm"];
 
 /// The entity data the real server sends for the variant, state and colour NBT of the passive
 /// mobs (indices of the 1.21.11 entity data, read from the real client's synced data).
+/// The synched data a summoned display entity carries (`text:'{...}'`, `billboard:"center"`,
+/// `transformation:{translation:[..],scale:[..],left_rotation:[..],right_rotation:[..]}`,
+/// `background`, `alignment`, `line_width`, `text_opacity`, `shadow:1b`, `see_through:1b`,
+/// `default_background:1b`, `brightness:{block:..,sky:..}`, `view_range`), by the wiki's indices.
+fn display_meta(raw_type: &str, line: &str) -> Vec<EntityDataEntry> {
+    use mako_world_v774::display as d;
+    let Some(kind) = d::kind_of(raw_type) else {
+        return Vec::new();
+    };
+    let entry = |index: u8, value: EntityDataValue| EntityDataEntry { index, value };
+    let list = |key: &str| -> Option<Vec<f32>> {
+        let at = line.find(key)? + key.len();
+        let inner = line[at..].strip_prefix('[')?.split(']').next()?;
+        inner
+            .split(',')
+            .map(|v| v.trim().trim_end_matches(['f', 'd']).parse().ok())
+            .collect()
+    };
+    let mut out = Vec::new();
+    // text:"plain" or text:{text:"plain",color:"red"} (SNBT, as 1.21.11 commands take it).
+    if kind == d::Kind::Text
+        && let Some(at) = line.find("text:")
+    {
+        let rest = &line[at + 5..];
+        let quoted = |s: &str| -> Option<String> {
+            let inner = s.strip_prefix('"')?;
+            let end = inner.find('"')?;
+            Some(inner[..end].replace("\\n", "\n"))
+        };
+        let value = if let Some(body) = rest.strip_prefix('{') {
+            let plain = body.strip_prefix("text:").and_then(quoted);
+            let color = body.find("color:").and_then(|c| quoted(&body[c + 6..]));
+            plain.map(|plain| {
+                let mut parts = vec![("text".to_string(), Nbt::String(plain))];
+                if let Some(color) = color {
+                    parts.push(("color".to_string(), Nbt::String(color)));
+                }
+                Nbt::Compound(parts)
+            })
+        } else {
+            quoted(rest).map(Nbt::String)
+        };
+        if let Some(value) = value {
+            out.push(entry(
+                d::META_TEXT,
+                EntityDataValue::Component(Box::new(value)),
+            ));
+        }
+    }
+    if let Some(v) = list("translation:")
+        && v.len() == 3
+    {
+        out.push(entry(
+            d::META_TRANSLATION,
+            EntityDataValue::Vector3([v[0], v[1], v[2]]),
+        ));
+    }
+    if let Some(v) = list("scale:")
+        && v.len() == 3
+    {
+        out.push(entry(
+            d::META_SCALE,
+            EntityDataValue::Vector3([v[0], v[1], v[2]]),
+        ));
+    }
+    for (key, index) in [
+        ("left_rotation:", d::META_LEFT_ROTATION),
+        ("right_rotation:", d::META_RIGHT_ROTATION),
+    ] {
+        if let Some(v) = list(key)
+            && v.len() == 4
+        {
+            out.push(entry(
+                index,
+                EntityDataValue::Quaternion([v[0], v[1], v[2], v[3]]),
+            ));
+        }
+    }
+    let billboard = match nbt_text(line, "billboard:") {
+        Some("vertical") => 1,
+        Some("horizontal") => 2,
+        Some("center") => 3,
+        _ => 0,
+    };
+    if billboard != 0 {
+        out.push(entry(d::META_BILLBOARD, EntityDataValue::Byte(billboard)));
+    }
+    if let (Some(block), Some(sky)) = (nbt_number(line, "block:"), nbt_number(line, "sky:")) {
+        out.push(entry(
+            d::META_BRIGHTNESS,
+            EntityDataValue::Int(block << 4 | sky << 20),
+        ));
+    }
+    if kind != d::Kind::Text {
+        return out;
+    }
+    if let Some(v) = nbt_number(line, "line_width:") {
+        out.push(entry(d::META_LINE_WIDTH, EntityDataValue::Int(v)));
+    }
+    // "default_background:1b" ends in the same key.
+    if let Some(v) = nbt_number(line, ",background:").or_else(|| nbt_number(line, "{background:")) {
+        out.push(entry(d::META_BACKGROUND, EntityDataValue::Int(v)));
+    }
+    if let Some(v) = nbt_number(line, "text_opacity:") {
+        out.push(entry(d::META_TEXT_OPACITY, EntityDataValue::Byte(v as i8)));
+    }
+    let mut flags = 0i8;
+    if line.contains("shadow:1b") {
+        flags |= d::TEXT_SHADOW;
+    }
+    if line.contains("see_through:1b") {
+        flags |= d::TEXT_SEE_THROUGH;
+    }
+    if line.contains("default_background:1b") {
+        flags |= d::TEXT_DEFAULT_BACKGROUND;
+    }
+    match nbt_text(line, "alignment:") {
+        Some("left") => flags |= d::TEXT_ALIGN_LEFT,
+        Some("right") => flags |= d::TEXT_ALIGN_RIGHT,
+        _ => {}
+    }
+    if flags != 0 {
+        out.push(entry(d::META_TEXT_FLAGS, EntityDataValue::Byte(flags)));
+    }
+    out
+}
+
 fn passive_meta(raw_type: &str, line: &str) -> Vec<EntityDataEntry> {
     let entry = |index: u8, value: EntityDataValue| EntityDataEntry { index, value };
     let mut out = Vec::new();

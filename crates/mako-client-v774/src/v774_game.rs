@@ -50,6 +50,7 @@ use crate::v774_crafting::{draw_table, table_icons, table_open, table_slot_at};
 use crate::v774_creative::Creative;
 use crate::v774_death::Death;
 use crate::v774_debug::{self, DebugScreen};
+use crate::v774_displays::{DisplayScene, Displays};
 use crate::v774_effects::{self, Effects};
 use crate::v774_hand::{Hand, HandItem, HandScene};
 use crate::v774_hud::{
@@ -685,6 +686,7 @@ pub struct Game {
     mod_hud: ModHud,
     tag_style: mako_render::LabelStyle,
     sign_text: SignTexts,
+    displays: Displays,
     banners: banners::Banners,
     /// Its own flag compositor for banner item icons (the loom refresh holds `banners`).
     icon_banners: banners::Banners,
@@ -926,6 +928,7 @@ impl Game {
             mod_hud,
             tag_style,
             sign_text: SignTexts::default(),
+            displays: Displays::default(),
             banners: banners::Banners::default(),
             icon_banners: banners::Banners::default(),
             maps: maps::MapStore::default(),
@@ -1624,6 +1627,7 @@ impl Game {
             if renderer.set_label_font(font) {
                 self.server_hud.tags.set_font(font);
                 self.sign_text.set_font(font);
+                self.displays.set_font(font);
             } else {
                 log::warn!("{LABEL_FONT} is not a 128x128 glyph sheet; name tags stay hidden");
             }
@@ -3749,6 +3753,15 @@ impl Game {
                     lang: self.chat.lang(),
                 };
                 self.sign_text.fill(&signs, gfx.renderer.entities_mut());
+                let lighting = gfx.renderer.world().lighting();
+                let displays = DisplayScene {
+                    world: &self.world,
+                    camera: &self.view_cam,
+                    lang: self.chat.lang(),
+                    dt,
+                    light: &|sky, block| lighting.light(sky, block),
+                };
+                self.displays.fill(&displays, gfx.renderer.entities_mut());
             }
             let mut input = HudInput::from_player(&self.local, self.grabbed, self.freecam);
             input.attack_indicator =
