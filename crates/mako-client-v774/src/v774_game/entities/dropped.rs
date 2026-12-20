@@ -93,51 +93,24 @@ pub fn copies(count: i32) -> usize {
     }
 }
 
-/// Java's `java.util.Random` (a 48 bit linear congruence), which the client seeds with the item's
-/// registry id to place the copies of a stack: the same item always shows the same pile.
-struct JavaRandom(u64);
+/// Fixed offsets of the copies of a stack, in units of the spread (the first copy sits at the
+/// middle). A neutral spread: it is not matched to the real client's copy positions.
+const COPY_UNITS: [[f32; 3]; 5] = [
+    [0.0, 0.0, 0.0],
+    [0.6, 0.3, -0.5],
+    [-0.7, -0.2, 0.4],
+    [0.2, 0.8, 0.7],
+    [-0.4, 0.5, -0.8],
+];
 
-impl JavaRandom {
-    fn new(seed: i32) -> Self {
-        Self((i64::from(seed) as u64 ^ 0x5_DEEC_E66D) & ((1 << 48) - 1))
-    }
-
-    fn next_float(&mut self) -> f32 {
-        self.0 = self.0.wrapping_mul(0x5_DEEC_E66D).wrapping_add(0xB) & ((1 << 48) - 1);
-        (self.0 >> 24) as f32 / (1 << 24) as f32
-    }
-}
-
-/// The offsets of the copies of a stack (the first copy sits at the middle), in the frame that
-/// turns with the item.
-fn copy_offsets(seed: i32, copies: usize) -> [Vec3; 5] {
+/// The offsets of the copies of a stack, in the frame that turns with the item.
+fn copy_offsets(copies: usize) -> [Vec3; 5] {
+    let spread = copy_spread();
     let mut out = [Vec3::ZERO; 5];
-    let mut random = JavaRandom::new(seed);
-    for offset in out.iter_mut().take(copies.min(5)).skip(1) {
-        let mut axis = || (random.next_float() * 2.0 - 1.0) * copy_spread();
-        let (a, b, c) = (axis(), axis(), axis());
-        *offset = match copy_order() {
-            1 => Vec3::new(a, c, b),
-            2 => Vec3::new(b, a, c),
-            3 => Vec3::new(b, c, a),
-            4 => Vec3::new(c, a, b),
-            5 => Vec3::new(c, b, a),
-            _ => Vec3::new(a, b, c),
-        };
+    for (offset, unit) in out.iter_mut().zip(COPY_UNITS).take(copies.min(5)) {
+        *offset = Vec3::from(unit) * spread;
     }
     out
-}
-
-/// Dev only: which of the drawn numbers is x, y and z (fitted against real frames).
-fn copy_order() -> u32 {
-    #[cfg(feature = "dev")]
-    if let Some(order) = std::env::var("MAKO_COPY_ORDER")
-        .ok()
-        .and_then(|v| v.parse::<u32>().ok())
-    {
-        return order;
-    }
-    0
 }
 
 fn copy_spread() -> f32 {
@@ -181,8 +154,6 @@ pub fn stack_of(entity: &Entity) -> Option<&Slot> {
 #[derive(Debug, Clone, Copy)]
 pub struct ItemLook {
     pub count: i32,
-    /// The item's registry id: seeds the copy offsets of a stack.
-    pub seed: i32,
     pub uuid: u128,
     /// Camera-relative feet position.
     pub position: Vec3,
@@ -363,7 +334,6 @@ impl DroppedItems {
     pub fn draw(&mut self, name: &str, look: &ItemLook, mesh: &mut EntityMeshV774) {
         let ItemLook {
             count,
-            seed,
             uuid,
             position,
             age,
@@ -376,7 +346,7 @@ impl DroppedItems {
         let phase = phase_of(uuid);
         self.quads.clear();
         let n = copies(count);
-        let shifts = copy_offsets(seed, n);
+        let shifts = copy_offsets(n);
         for shift in shifts.iter().take(n) {
             let matrix = model_matrix_at(position, *shift, age, phase, sprite.model.block);
             held_quads(
@@ -396,16 +366,6 @@ mod tests {
     use mako_assets::{HeldModel, HeldQuad, ItemDisplay};
 
     use super::*;
-
-    #[test]
-    fn the_copy_random_is_javas() {
-        // `new java.util.Random(0).nextFloat()` is 0.73096776.
-        let mut random = JavaRandom::new(0);
-        assert!((random.next_float() - 0.730_967_76).abs() < 1e-7);
-        let a = copy_offsets(7, 5);
-        assert_eq!(a, copy_offsets(7, 5));
-        assert_eq!(a[0], Vec3::ZERO);
-    }
 
     fn sprite(block: bool) -> HeldSprite {
         HeldSprite {
@@ -579,7 +539,6 @@ mod tests {
         let at = Vec3::new(0.0, 0.0, 5.0);
         let look = |count| ItemLook {
             count,
-            seed: 1,
             uuid: 1,
             position: at,
             age: 0.0,
