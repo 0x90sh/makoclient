@@ -1596,8 +1596,9 @@ impl EntitiesV774Client {
         // Positions below are relative to the render origin (f64 maths).
         mesh.set_origin(camera.render_origin());
         self.motions.track_rules(&world.entities, |entity| {
-            mako_world_v774::motion_rules(
+            mako_world_v774::motion_rules_for(
                 world.registries.entity_type_name(entity.kind).unwrap_or(""),
+                entity,
             )
         });
         let dt = if SHOT_TICK_CLOCK.load(std::sync::atomic::Ordering::Relaxed) {

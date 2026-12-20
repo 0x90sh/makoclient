@@ -285,6 +285,7 @@ fn player_data(game_mode: GameMode, target: &SaveTarget, session: &Session) -> P
         pitch: session.pitch(),
     });
     data.selected = i64::from(session.inventory().held_slot);
+    data.recipes = session.unlocked_recipe_names();
     for (menu, slot) in session.inventory().player_slots.iter().enumerate() {
         if slot.is_empty() {
             continue;
