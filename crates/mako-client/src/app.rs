@@ -693,7 +693,6 @@ pub fn apply_video_options(renderer: &mut Renderer, options: &GameOptions) {
         fancy: options.fancy_graphics,
         mipmap_levels: options.mipmap_levels,
         alternate_blocks: options.alternate_blocks,
-        modern_light: false,
     });
     renderer.set_cloud_settings(cloud_settings(options));
     renderer.set_entity_shadows(options.entity_shadows);
