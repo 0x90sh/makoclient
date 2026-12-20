@@ -1460,6 +1460,7 @@ impl EntitiesV774Client {
     }
 
     /// Draws a skull item (`kind`) placed by `matrix`, with the skin of `stack`'s profile.
+    #[allow(clippy::too_many_arguments)]
     fn draw_skull_item(
         &mut self,
         kind: worn_head::HeadKind,

@@ -335,6 +335,7 @@ mod tests {
             0,
             [64, 64],
             1.0,
+            false,
             &mut mesh,
         );
         assert_eq!(heads.quads.len(), 6);
