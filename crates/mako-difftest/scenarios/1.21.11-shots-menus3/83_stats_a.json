@@ -41,33 +41,6 @@
   {
    "tick": 20,
    "harness_statistics": true
-  },
-  {
-   "tick": 50,
-   "ui": {
-    "centered": true,
-    "mouse": "move",
-    "x": 0,
-    "y": 14
-   }
-  },
-  {
-   "tick": 52,
-   "ui": {
-    "centered": true,
-    "mouse": "press",
-    "x": 0,
-    "y": 14
-   }
-  },
-  {
-   "tick": 54,
-   "ui": {
-    "centered": true,
-    "mouse": "release",
-    "x": 0,
-    "y": 14
-   }
   }
  ],
  "steps": [
@@ -89,5 +62,9 @@
    "keys": "",
    "screenshot": "tab"
   }
+ ],
+ "harness_cursor": [
+  214,
+  14
  ]
 }
