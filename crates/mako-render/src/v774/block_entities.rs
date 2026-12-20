@@ -1012,6 +1012,20 @@ pub fn worn_dragon_quads(jaw: f32) -> Vec<ShapeQuad> {
             part.size[1],
             part.size[2],
         );
+        // The model's front is at minus z and ours at plus z, so the strip's top and bottom
+        // squares run the other way along the box: turned over here (the tongue patch of the
+        // jaw lies at the hinge end, as the real client shows in the open mouth).
+        for quad in boxed
+            .iter_mut()
+            .filter(|q| q.direction == UP || q.direction == DOWN)
+        {
+            let (low, high) = quad.uvs.iter().fold((f32::MAX, f32::MIN), |(l, h), uv| {
+                (l.min(uv[1]), h.max(uv[1]))
+            });
+            for uv in &mut quad.uvs {
+                uv[1] = low + high - uv[1];
+            }
+        }
         if part.jaw && jaw != 0.0 {
             let pivot = [
                 -DRAGON_JAW_PIVOT[0],
