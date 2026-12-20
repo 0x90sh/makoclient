@@ -186,7 +186,27 @@ impl Menu<'_> {
     }
 
     /// One craft was taken: every grid slot gives up one item.
-    fn consume_grid(&mut self, items: &ItemRegistry, changes: &mut Vec<usize>) {
+    fn consume_grid(
+        &mut self,
+        recipes: &RecipeBook,
+        items: &ItemRegistry,
+        changes: &mut Vec<usize>,
+    ) {
+        // A copy recipe hands the original back (banner, book, map).
+        let kept = {
+            let grid: Vec<&Slot> = self.grid().map(|slot| self.get(slot)).collect();
+            recipes
+                .special_kept(&grid, self.grid_width())
+                .map(|cell| (1 + cell, grid[cell].clone()))
+        };
+        self.consume_cells(items, changes);
+        if let Some((slot, original)) = kept {
+            *self.get_mut(slot) = original;
+            note(changes, slot);
+        }
+    }
+
+    fn consume_cells(&mut self, items: &ItemRegistry, changes: &mut Vec<usize>) {
         for slot in self.grid() {
             let held = self.get(slot);
             if held.is_empty() {
@@ -234,7 +254,7 @@ impl Menu<'_> {
             return changes;
         }
         note(&mut changes, RESULT);
-        self.consume_grid(items, &mut changes);
+        self.consume_grid(recipes, items, &mut changes);
         self.refresh_result(recipes, &mut changes);
         changes
     }
@@ -253,7 +273,7 @@ impl Menu<'_> {
             if left.count == result.count {
                 break;
             }
-            self.consume_grid(items, &mut changes);
+            self.consume_grid(recipes, items, &mut changes);
             self.refresh_result(recipes, &mut changes);
         }
         changes

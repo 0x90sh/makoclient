@@ -12,7 +12,10 @@ use serde_json::Value;
 use super::*;
 use mako_protocol::v774::recipe_book::RecipeDisplay;
 use mako_protocol::v774::recipe_book::clientbound::RecipeBookAdd as RealAdd;
-use mako_protocol::v774::slot::DataComponent;
+use mako_protocol::v774::slot::{
+    BannerPatternLayer, DataComponent, FilterableString, PotionContents, RegistryHolder,
+    WrittenBookContent,
+};
 
 type Result<T = ()> = std::result::Result<T, Box<dyn std::error::Error>>;
 
@@ -150,6 +153,11 @@ fn replay(name: &str) -> Result<usize> {
                 added: spec["damage"]
                     .as_i64()
                     .map(|d| vec![DataComponent::Damage(d as i32)])
+                    .or_else(|| {
+                        spec["map_id"]
+                            .as_i64()
+                            .map(|id| vec![DataComponent::MapId(id as i32)])
+                    })
                     .unwrap_or_default(),
                 ..Slot::empty()
             };
@@ -157,6 +165,60 @@ fn replay(name: &str) -> Result<usize> {
     };
     stacks(&scenario["inventory"], 9, &mut session);
     stacks(&scenario["hotbar"], 36, &mut session);
+    // `give` commands put the stack into the first free hotbar slot; the components the
+    // recipes look at are rebuilt from the command text.
+    for event in scenario["events"].as_array().into_iter().flatten() {
+        let Some(command) = event["command"].as_str() else {
+            continue;
+        };
+        let Some(rest) = command.strip_prefix("give @p ") else {
+            continue;
+        };
+        let (item, tail) = rest.split_once(['[', ' ']).unwrap_or((rest, ""));
+        let count = tail
+            .rsplit(' ')
+            .next()
+            .and_then(|n| n.parse::<i32>().ok())
+            .unwrap_or(1);
+        let mut added = Vec::new();
+        if command.contains("banner_patterns") {
+            added.push(DataComponent::BannerPatterns(vec![BannerPatternLayer {
+                pattern: RegistryHolder::Registry(0),
+                color: 14,
+            }]));
+        }
+        if item.ends_with("written_book") {
+            added.push(DataComponent::WrittenBookContent(Box::new(
+                WrittenBookContent {
+                    title: FilterableString {
+                        raw: "T".into(),
+                        filtered: None,
+                    },
+                    author: "A".into(),
+                    generation: 0,
+                    pages: Vec::new(),
+                    resolved: false,
+                },
+            )));
+        }
+        if command.contains("potion_contents") {
+            added.push(DataComponent::PotionContents(Box::new(PotionContents {
+                potion_id: Some(0),
+                custom_color: None,
+                custom_effects: Vec::new(),
+                custom_name: None,
+            })));
+        }
+        let at = (36..45)
+            .find(|&slot| session.inventory.player_slots[slot].is_empty())
+            .ok_or("no free hotbar slot")?;
+        session.inventory.player_slots[at] = Slot {
+            count,
+            item_id: ids[item],
+            added,
+            ..Slot::empty()
+        };
+    }
     let table = scenario["events"]
         .as_array()
         .ok_or("events")?
@@ -323,6 +385,13 @@ fn crafting_matches_the_real_server() {
         "c09_decorated_pot",
         "c10_repair_and_dye",
         "c11_firework_rocket",
+        "c12_banner_duplicate",
+        "c13_book_clone",
+        "c14_map_clone",
+        "c15_map_extend",
+        "c16_firework_star",
+        "c17_tipped_arrow",
+        "c18_shield_decoration",
         "p01_place_inventory",
         "p02_place_table",
     ] {

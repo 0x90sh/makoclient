@@ -28,6 +28,38 @@ pub struct Worn<'a> {
     pub texture: &'a Image,
 }
 
+/// The colour of undyed leather armour (Minecraft Wiki, Leather armor: #A06540).
+pub const LEATHER_DEFAULT: i32 = 0xa06540;
+
+/// `texture` with every pixel multiplied by `rgb`.
+pub fn tint(texture: &Image, rgb: i32) -> Image {
+    let [r, g, b] = [(rgb >> 16) & 0xff, (rgb >> 8) & 0xff, rgb & 0xff];
+    let mut out = texture.clone();
+    for pixel in out.rgba.chunks_exact_mut(4) {
+        pixel[0] = (u32::from(pixel[0]) * r as u32 / 255) as u8;
+        pixel[1] = (u32::from(pixel[1]) * g as u32 / 255) as u8;
+        pixel[2] = (u32::from(pixel[2]) * b as u32 / 255) as u8;
+    }
+    out
+}
+
+/// A grey trim pattern recoloured: each pixel that equals entry `i` of the key palette takes
+/// entry `i` of the material's palette (both are one row of 8 pixels).
+pub fn recolour(grey: &Image, key: &Image, colours: &Image) -> Image {
+    let width = key.width.min(colours.width) as usize;
+    let mut out = grey.clone();
+    for pixel in out.rgba.chunks_exact_mut(4) {
+        if pixel[3] == 0 {
+            continue;
+        }
+        let from = (0..width).find(|&i| key.rgba[i * 4..i * 4 + 3] == pixel[..3]);
+        if let Some(i) = from {
+            pixel[..3].copy_from_slice(&colours.rgba[i * 4..i * 4 + 3]);
+        }
+    }
+    out
+}
+
 /// The equipment texture name of an armour item (`netherite_chestplate` is the piece `Chest`
 /// of material `netherite`; the leggings use a second texture) or `None` for any other item.
 pub fn armour_of(item: &str) -> Option<(ArmourPiece, &'static str, String)> {
@@ -100,9 +132,10 @@ pub fn render_with(
         canvas.draw(quad, stand, [64.0, 64.0], &place, &tilt);
     }
     let mut armour = Vec::new();
-    for item in worn {
-        // The stand's quads were laid out by `quads_and_parts`; armour wraps the same parts.
-        if model.armour_quads(&mats, item.piece, 0.0, &mut armour) {
+    for (layer, item) in worn.iter().enumerate() {
+        // The stand's quads were laid out by `quads_and_parts`; armour wraps the same parts. Each
+        // further layer (leather overlay, trim) sits a hair above the one below.
+        if model.armour_quads(&mats, item.piece, layer as f32 * 0.002, &mut armour) {
             for quad in &armour {
                 canvas.draw(quad, item.texture, [64.0, 32.0], &place, &tilt);
             }

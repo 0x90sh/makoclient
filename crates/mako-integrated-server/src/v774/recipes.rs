@@ -684,6 +684,11 @@ impl RecipeBook {
     }
 
     /// The result of a special recipe (pot, repair, dye, rocket) for these grid stacks.
+    /// The grid cell a copy recipe gives back (index in the grid, not the menu).
+    pub fn special_kept(&self, grid: &[&Slot], width: usize) -> Option<usize> {
+        self.specials.kept(grid, width)
+    }
+
     pub fn find_special(&self, grid: &[&Slot], width: usize) -> Option<Slot> {
         self.specials.craft(grid, width)
     }
