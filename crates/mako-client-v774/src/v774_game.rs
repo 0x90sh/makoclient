@@ -493,6 +493,9 @@ struct Gfx {
     renderer: Renderer,
 }
 
+/// How fast the boss bar world darkening eases in and out, per second.
+const BOSS_DARKEN_RATE: f32 = 0.5;
+
 pub struct Game {
     target_name: String,
     net: Option<Net>,
@@ -518,6 +521,8 @@ pub struct Game {
     loading: LoadingScreen,
     /// The dimension the server last put the player in, for the loading screen's backdrop.
     dimension_name: String,
+    /// The boss bar darkening of the world, 0 to 1, easing toward the bars' `darken` flag.
+    boss_darken: f32,
     /// The processor line of the debug screen, read once.
     cpu_line: Option<String>,
     /// The current dimension type's `ultrawarm` flag (lava push), given to the player on join.
@@ -756,6 +761,7 @@ impl Game {
             pause,
             loading: LoadingScreen::default(),
             dimension_name: String::new(),
+            boss_darken: 0.0,
             cpu_line: v774_debug::read_cpu(),
             ultrawarm: false,
             hud_hidden: false,
@@ -1547,6 +1553,12 @@ impl Game {
         let logical = (self.cursor.0 / scale, self.cursor.1 / scale);
         let size = (width as f32 / scale, height as f32 / scale);
         if self.containers.is_open(&self.world.inventory) {
+            if button == 1
+                && let Some(screen) = self.containers.book_screen()
+                && self.recipe_book.press_right(logical, size, screen) == Press::Handled
+            {
+                return;
+            }
             if button == 0
                 && let Some(screen) = self.containers.book_screen()
             {
@@ -1587,6 +1599,16 @@ impl Game {
         }
         let table = table_open(&self.world.inventory);
         let layout = self.recipe_book.layout(size.0);
+        if button == 1 {
+            let screen = if table {
+                Screen::Table
+            } else {
+                Screen::Inventory
+            };
+            if self.recipe_book.press_right(logical, size, screen) == Press::Handled {
+                return;
+            }
+        }
         if button == 0 {
             let container_id = self
                 .world
@@ -1826,6 +1848,7 @@ impl Game {
             };
             match net.rx.try_recv() {
                 Ok(NetMessage::Event(event)) => {
+                    self.debug.frames.count_rx();
                     // The shot harness builds the oracle's world on the client only; our hosted
                     // server has air there and would take the dug block away at the first click.
                     #[cfg(feature = "dev")]
@@ -1903,7 +1926,11 @@ impl Game {
                     }
                     #[cfg(feature = "dev")]
                     if self.shots.is_some()
-                        && self.world.registries.entries("minecraft:banner_pattern") == 0
+                        && self
+                            .world
+                            .registries
+                            .tag("minecraft:banner_pattern", "minecraft:no_item_required")
+                            .is_none()
                     {
                         // The oracle's banner pattern registry and tags stand in for what the
                         // hosted world does not send, so the loom lists its patterns.
@@ -1919,7 +1946,9 @@ impl Game {
                                 .flatten()
                                 .filter_map(|n| n.as_str().map(str::to_string))
                                 .collect();
-                            registry.set_names("minecraft:banner_pattern", &names);
+                            if registry.entries("minecraft:banner_pattern") == 0 {
+                                registry.set_names("minecraft:banner_pattern", &names);
+                            }
                             for (tag, ids) in patterns["tags"].as_object().into_iter().flatten() {
                                 let ids: Vec<i32> = ids
                                     .as_array()
@@ -2879,6 +2908,16 @@ impl Game {
         }
     }
 
+    /// The uuid of the player without a session: the dev one, and in the shot harness the one
+    /// the oracle's player has (measured: its skin is the default "ari" in every oracle run).
+    fn dev_own_uuid(&self) -> u128 {
+        #[cfg(feature = "dev")]
+        if self.shots.is_some() {
+            return crate::v774_shots::ORACLE_OWN_UUID;
+        }
+        DEV_PLAYER_UUID
+    }
+
     fn step_player(&mut self, dt: f32) {
         self.hurt_view.advance(dt);
         #[cfg_attr(not(feature = "dev"), allow(unused_mut))]
@@ -2909,6 +2948,14 @@ impl Game {
         }
         if let Some((id, position, yaw)) = self.local.controlled_vehicle() {
             self.world.entities.place(id, position, yaw);
+        }
+        let crumbs: Vec<_> = self.local.drain_eat_crumbs().collect();
+        for bite in crumbs {
+            if let Some(texture) = self.item_particle_texture(bite.item_id) {
+                self.effects.set_setting(self.effect_setting());
+                self.effects
+                    .eat_crumbs(bite.eye, bite.yaw, bite.pitch, bite.count, texture);
+            }
         }
         for sound in self.local.drain_motion_sounds() {
             v774_motion_sounds::play(
@@ -3141,9 +3188,27 @@ impl Game {
         };
         let button_sprites = self.button_sprites();
         self.send_book_packets();
+        let own_default_uuid = self.dev_own_uuid();
         if let Some(gfx) = &mut self.gfx {
             // The sky's void darkening counts from the world floor (y 0 in
             // 1.8.9, the dimension's minimum here).
+            // The `darken` flag of any boss bar (a wither) dims the world; the amount eases at
+            // about half a unit a second (estimated from the real client's fade frames).
+            let darkening = self.world.ui.boss_bars.iter().any(|bar| bar.flags & 1 != 0);
+            let step = dt * BOSS_DARKEN_RATE;
+            self.boss_darken = if darkening {
+                (self.boss_darken + step).min(1.0)
+            } else {
+                (self.boss_darken - step).max(0.0)
+            };
+            let darken = self.boss_darken;
+            // Sky and fog colours at full darkening, fitted on the same frames.
+            let scaled = |color: Option<[f32; 3]>, factor: [f32; 3]| {
+                color.map(|c| [0, 1, 2].map(|i| c[i] * (1.0 + (factor[i] - 1.0) * darken)))
+            };
+            let biome_sky = scaled(biome_sky, [0.945, 0.93, 0.95]);
+            let biome_fog = scaled(biome_fog, [0.69, 0.585, 0.57]);
+            gfx.renderer.set_boss_darken(darken);
             gfx.renderer.set_sky_state(SkyState {
                 time: self.day.time(),
                 eye_y: (eye.y - f64::from(self.world.dimension.min_y)) as f32,
@@ -3225,7 +3290,7 @@ impl Game {
                     .session
                     .as_ref()
                     .and_then(|session| parse_uuid(&session.uuid))
-                    .unwrap_or(DEV_PLAYER_UUID);
+                    .unwrap_or(own_default_uuid);
                 let [x, y, z] = self.local.eye().to_array().map(|v| v.floor() as i32);
                 let brightness = self.world.sky_light(x, y, z).map_or(1.0, |sky| {
                     f32::from(sky.max(self.world.block_light(x, y, z).unwrap_or(0))) / 15.0
@@ -3337,19 +3402,7 @@ impl Game {
                 .session
                 .as_ref()
                 .and_then(|session| parse_uuid(&session.uuid))
-                .unwrap_or({
-                    #[cfg(feature = "dev")]
-                    {
-                        // The oracle's player wears the default skin of its offline uuid.
-                        if self.shots.is_some() {
-                            crate::v774_shots::offline_uuid(&self.player.name)
-                        } else {
-                            DEV_PLAYER_UUID
-                        }
-                    }
-                    #[cfg(not(feature = "dev"))]
-                    DEV_PLAYER_UUID
-                });
+                .unwrap_or(own_default_uuid);
             let boat_yaw = self
                 .local
                 .controlled_vehicle()
@@ -3819,6 +3872,12 @@ impl Game {
                                 mouse,
                             );
                             self.recipe_book.draw_ghost(ui, screen);
+                            self.recipe_book.draw_overlay(
+                                ui,
+                                &self.assets.containers,
+                                screen,
+                                mouse,
+                            );
                         }
                     }
                     None => {
@@ -3848,6 +3907,12 @@ impl Game {
                                 mouse,
                             );
                             self.recipe_book.draw_ghost(ui, screen);
+                            self.recipe_book.draw_overlay(
+                                ui,
+                                &self.assets.containers,
+                                screen,
+                                mouse,
+                            );
                         }
                     }
                 }
@@ -4540,8 +4605,21 @@ impl Game {
         (outline, crack)
     }
 
+    /// The oracle screenshot harness drives this game (dev builds only).
+    fn in_harness(&self) -> bool {
+        #[cfg(feature = "dev")]
+        return self.shots.is_some();
+        #[cfg(not(feature = "dev"))]
+        false
+    }
+
     fn debug_snapshot(&self, target: Option<[i32; 3]>) -> v774_debug::Snapshot {
-        let position = self.local.position();
+        #[allow(unused_mut)]
+        let mut position = self.local.position();
+        #[cfg(feature = "dev")]
+        if let Some(shots) = &self.shots {
+            position[1] += shots.debug_y_offset();
+        }
         let target = target.and_then(|[tx, ty, tz]| {
             let state = self.world.block(tx, ty, tz)?;
             Some(v774_debug::Target {
@@ -4562,6 +4640,12 @@ impl Game {
             biome_blend: self.biome_blend,
             memory: self.debug.frames.memory(),
             cpu: self.cpu_line.clone(),
+            server: (self.hosted.is_some() || self.in_harness()).then(|| {
+                (
+                    mako_integrated_server::v774::tick_millis(),
+                    self.debug.frames.packets(),
+                )
+            }),
             gui_scale: self.gfx.as_ref().map_or(2.0, |gfx| {
                 let (w, h) = gfx.renderer.size();
                 crate::hud::scale_for(w, h, self.options.gui_scale)
@@ -4641,8 +4725,11 @@ impl Game {
         );
         self.server_hud.tab_held = frame.tab;
         if entities::SHOT_TICK_CLOCK.load(std::sync::atomic::Ordering::Relaxed) {
+            // A frame that waits for its shot carries tick 0: it says nothing about the clock.
             let behind = frame.tick.saturating_sub(self.shot_last_tick);
-            self.shot_last_tick = frame.tick;
+            if frame.tick != 0 {
+                self.shot_last_tick = frame.tick;
+            }
             let pending = f32::from_bits(
                 entities::SHOT_TICK_SECONDS.load(std::sync::atomic::Ordering::Relaxed),
             );
@@ -4653,6 +4740,11 @@ impl Game {
         }
         self.shot_jump = frame.jump_scale;
         self.shot_game_time = frame.game_time;
+        // The real client's texture animations count world ticks, so a shot that carries the
+        // real world time plays the fire frames of that tick.
+        if let Some(time) = frame.real_time {
+            self.fire_clock = time as f32;
+        }
         self.lids.force_openness(frame.lid_openness);
         // The oracle's typed text and keys reach the open chat before the step that closes it.
         for (code, text) in &frame.keys {
@@ -4753,10 +4845,14 @@ impl Game {
             let (width, height) = crate::v774_shots::WINDOW;
             self.cursor = (width as f32 / 2.0, height as f32 / 2.0);
         }
-        for (x, y) in frame.container_clicks {
+        for (x, y, right) in frame.container_clicks {
             let scale = f32::from(crate::v774_shots::GUI_SCALE);
             self.cursor = (x * scale, y * scale);
-            self.inventory_click(MouseButton::Left);
+            self.inventory_click(if right {
+                MouseButton::Right
+            } else {
+                MouseButton::Left
+            });
             self.containers.release();
             let (width, height) = crate::v774_shots::WINDOW;
             self.cursor = (width as f32 / 2.0, height as f32 / 2.0);
@@ -4882,6 +4978,7 @@ impl Game {
     }
 
     fn send<P: Packet>(&self, packet: &P, what: &str) {
+        self.debug.frames.count_tx();
         if let Some(net) = &self.net
             && let Err(error) = net.sender.send(packet)
         {

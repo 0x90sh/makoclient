@@ -8,7 +8,7 @@
 
 use std::sync::Arc;
 
-use mako_protocol::v774::slot::{DataComponent, Fireworks, Slot};
+use mako_protocol::v774::slot::{DataComponent, FireworkExplosion, Fireworks, Slot};
 use mako_world_v774::ItemRegistry;
 
 /// Dye item and the color it adds to leather (Wiki: Dye).
@@ -31,6 +31,23 @@ const DYES: [(&str, i32); 16] = [
     ("black_dye", 0x1d1d21),
 ];
 
+/// The colours a dye gives a firework star (Wiki: Dye, firework colour).
+const FIREWORK_COLOURS: [i32; 16] = [
+    0xf0f0f0, 0xeb8844, 0xc354cd, 0x6689d3, 0xdecf2a, 0x41cd34, 0xd88198, 0x434343, 0xababab,
+    0x287697, 0x7b2fbe, 0x253192, 0x51301a, 0x3b511a, 0xb3312c, 0x1e1b1b,
+];
+/// The star shapes the extra ingredients pick (Wiki: Firework Star): large ball, star,
+/// creeper face and burst.
+const STAR_SHAPES: [(&str, i32); 3] = [("fire_charge", 1), ("gold_nugget", 2), ("feather", 4)];
+const STAR_HEADS: [&str; 7] = [
+    "skeleton_skull",
+    "wither_skeleton_skull",
+    "creeper_head",
+    "player_head",
+    "dragon_head",
+    "zombie_head",
+    "piglin_head",
+];
 const MAX_GUNPOWDER: i32 = 3;
 const MAX_STARS: usize = 7;
 const ROCKETS_PER_CRAFT: i32 = 3;
@@ -51,6 +68,22 @@ pub struct Specials {
     dye: Option<(Arc<[i32]>, Pairs)>,
     rocket: Option<[i32; 4]>,
     pot: Option<(Arc<[i32]>, i32)>,
+    /// Arrow, lingering potion, tipped arrow.
+    tipped: Option<[i32; 3]>,
+    /// Shield, then the banner item ids with the dye index of each.
+    shield: Option<(i32, Pairs)>,
+    star: Option<StarIds>,
+}
+
+/// The item ids of a firework star recipe.
+#[derive(Debug, Clone)]
+struct StarIds {
+    star: i32,
+    powder: i32,
+    dyes: Pairs,
+    shapes: Pairs,
+    trail: i32,
+    twinkle: i32,
 }
 
 /// The data pack types of the supported special recipes.
@@ -58,9 +91,21 @@ pub const REPAIR: &str = "minecraft:crafting_special_repairitem";
 pub const ARMOR_DYE: &str = "minecraft:crafting_special_armordye";
 pub const ROCKET: &str = "minecraft:crafting_special_firework_rocket";
 pub const POT: &str = "minecraft:crafting_decorated_pot";
+pub const TIPPED_ARROW: &str = "minecraft:crafting_special_tippedarrow";
+pub const SHIELD_DECORATION: &str = "minecraft:crafting_special_shielddecoration";
+pub const FIREWORK_STAR: &str = "minecraft:crafting_special_firework_star";
 
 pub fn is_special(kind: &str) -> bool {
-    [REPAIR, ARMOR_DYE, ROCKET, POT].contains(&kind)
+    [
+        REPAIR,
+        ARMOR_DYE,
+        ROCKET,
+        POT,
+        TIPPED_ARROW,
+        SHIELD_DECORATION,
+        FIREWORK_STAR,
+    ]
+    .contains(&kind)
 }
 
 impl Specials {
@@ -108,6 +153,61 @@ impl Specials {
         {
             specials.pot = Some((pot_items, pot));
         }
+        if has(TIPPED_ARROW)
+            && let (Some(arrow), Some(potion), Some(tipped)) = (
+                id("minecraft:arrow"),
+                id("minecraft:lingering_potion"),
+                id("minecraft:tipped_arrow"),
+            )
+        {
+            specials.tipped = Some([arrow, potion, tipped]);
+        }
+        if has(SHIELD_DECORATION)
+            && let Some(shield) = id("minecraft:shield")
+        {
+            let banners: Pairs = DYES
+                .iter()
+                .enumerate()
+                .filter_map(|(index, (name, _))| {
+                    let colour = name.strip_suffix("_dye")?;
+                    Some((id(&format!("minecraft:{colour}_banner"))?, index as i32))
+                })
+                .collect();
+            specials.shield = Some((shield, banners));
+        }
+        if has(FIREWORK_STAR)
+            && let (Some(star), Some(powder), Some(trail), Some(twinkle)) = (
+                id("minecraft:firework_star"),
+                id("minecraft:gunpowder"),
+                id("minecraft:diamond"),
+                id("minecraft:glowstone_dust"),
+            )
+        {
+            let dyes: Pairs = DYES
+                .iter()
+                .enumerate()
+                .filter_map(|(index, (name, _))| {
+                    Some((id(&format!("minecraft:{name}"))?, FIREWORK_COLOURS[index]))
+                })
+                .collect();
+            let mut shapes: Pairs = STAR_SHAPES
+                .iter()
+                .filter_map(|(name, shape)| Some((id(&format!("minecraft:{name}"))?, *shape)))
+                .collect();
+            shapes.extend(
+                STAR_HEADS
+                    .iter()
+                    .filter_map(|name| Some((id(&format!("minecraft:{name}"))?, 3))),
+            );
+            specials.star = Some(StarIds {
+                star,
+                powder,
+                dyes,
+                shapes,
+                trail,
+                twinkle,
+            });
+        }
         specials
     }
 
@@ -121,6 +221,127 @@ impl Specials {
             .or_else(|| self.repair(&present))
             .or_else(|| self.dye(&present))
             .or_else(|| self.rocket(&present))
+            .or_else(|| self.tipped_arrow(grid, width))
+            .or_else(|| self.shield_decoration(&present))
+            .or_else(|| self.firework_star(&present))
+    }
+
+    /// Eight arrows around a lingering potion give eight tipped arrows with its effects.
+    fn tipped_arrow(&self, grid: &[&Slot], width: usize) -> Option<Slot> {
+        let [arrow, potion, tipped] = self.tipped?;
+        if width != 3 || grid.len() != 9 {
+            return None;
+        }
+        let centre = grid[4];
+        if centre.item_id != potion || centre.is_empty() {
+            return None;
+        }
+        if grid
+            .iter()
+            .enumerate()
+            .any(|(cell, s)| cell != 4 && (s.is_empty() || s.item_id != arrow))
+        {
+            return None;
+        }
+        let contents = centre
+            .added
+            .iter()
+            .find(|c| matches!(c, DataComponent::PotionContents(_)))?
+            .clone();
+        Some(Slot {
+            count: 8,
+            item_id: tipped,
+            added: vec![contents],
+            removed: Vec::new(),
+        })
+    }
+
+    /// A shield without a design and a banner give the shield with the banner's patterns and
+    /// base colour.
+    fn shield_decoration(&self, present: &[&Slot]) -> Option<Slot> {
+        let (shield_id, banners) = self.shield.as_ref()?;
+        let [first, second] = present else {
+            return None;
+        };
+        let (shield, banner) = if first.item_id == *shield_id {
+            (*first, *second)
+        } else {
+            (*second, *first)
+        };
+        if shield.item_id != *shield_id || shield.count != 1 || banner.count != 1 {
+            return None;
+        }
+        let (_, colour) = banners.iter().find(|(id, _)| *id == banner.item_id)?;
+        let decorated = |c: &DataComponent| {
+            matches!(
+                c,
+                DataComponent::BannerPatterns(_) | DataComponent::BaseColor(_)
+            )
+        };
+        if shield.added.iter().any(decorated) {
+            return None;
+        }
+        let mut added = shield.added.clone();
+        if let Some(patterns) = banner
+            .added
+            .iter()
+            .find(|c| matches!(c, DataComponent::BannerPatterns(_)))
+        {
+            added.push(patterns.clone());
+        }
+        added.push(DataComponent::BaseColor(*colour));
+        Some(Slot {
+            count: 1,
+            item_id: *shield_id,
+            added,
+            removed: Vec::new(),
+        })
+    }
+
+    /// Gunpowder, at least one dye and at most one shape, trail and twinkle ingredient make a
+    /// firework star; its colours are the dyes in grid order.
+    fn firework_star(&self, present: &[&Slot]) -> Option<Slot> {
+        let ids = self.star.as_ref()?;
+        let (mut powders, mut shape, mut trail, mut twinkle) = (0, None, false, false);
+        let mut colours = Vec::new();
+        for stack in present {
+            if stack.count != 1 {
+                return None;
+            }
+            let id = stack.item_id;
+            if id == ids.powder {
+                powders += 1;
+            } else if let Some((_, rgb)) = ids.dyes.iter().find(|(d, _)| *d == id) {
+                colours.push(*rgb);
+            } else if let Some((_, kind)) = ids.shapes.iter().find(|(d, _)| *d == id) {
+                if shape.replace(*kind).is_some() {
+                    return None;
+                }
+            } else if id == ids.trail && !trail {
+                trail = true;
+            } else if id == ids.twinkle && !twinkle {
+                twinkle = true;
+            } else {
+                return None;
+            }
+        }
+        if powders != 1 || colours.is_empty() {
+            return None;
+        }
+        Some(Slot {
+            count: 1,
+            item_id: ids.star,
+            added: vec![DataComponent::FireworkExplosion(Box::new(
+                FireworkExplosion {
+                    shape: shape.unwrap_or(0),
+                    colors: colours,
+                    fade_colors: Vec::new(),
+                    has_trail: trail,
+                    has_twinkle: twinkle,
+                },
+            ))],
+            removed: Vec::new(),
+        })
     }
 
     fn pot(&self, grid: &[&Slot], width: usize) -> Option<Slot> {
@@ -297,6 +518,14 @@ mod tests {
             ("minecraft:brick", 64, None),
             ("minecraft:heart_pottery_sherd", 64, None),
             ("minecraft:decorated_pot", 64, None),
+            ("minecraft:arrow", 64, None),
+            ("minecraft:lingering_potion", 1, None),
+            ("minecraft:tipped_arrow", 64, None),
+            ("minecraft:shield", 1, Some(336)),
+            ("minecraft:red_banner", 16, None),
+            ("minecraft:fire_charge", 64, None),
+            ("minecraft:diamond", 64, None),
+            ("minecraft:glowstone_dust", 64, None),
         ];
         ItemRegistry::from_listing(names.map(|(name, max, durability)| {
             let mut components = serde_json::Map::new();
@@ -328,7 +557,15 @@ mod tests {
         };
         Specials::new(
             items,
-            &[REPAIR, ARMOR_DYE, ROCKET, POT],
+            &[
+                REPAIR,
+                ARMOR_DYE,
+                ROCKET,
+                POT,
+                TIPPED_ARROW,
+                SHIELD_DECORATION,
+                FIREWORK_STAR,
+            ],
             sorted(&["leather_helmet"]),
             sorted(&["brick", "heart_pottery_sherd"]),
         )
@@ -345,6 +582,91 @@ mod tests {
     fn craft(specials: &Specials, grid: &[Slot], width: usize) -> Option<Slot> {
         let refs: Vec<&Slot> = grid.iter().collect();
         specials.craft(&refs, width)
+    }
+
+    #[test]
+    fn eight_arrows_around_a_lingering_potion_make_eight_tipped_arrows() {
+        use mako_protocol::v774::slot::PotionContents;
+        let items = items();
+        let s = specials(&items);
+        let contents = DataComponent::PotionContents(Box::new(PotionContents {
+            potion_id: Some(5),
+            custom_color: None,
+            custom_effects: Vec::new(),
+            custom_name: None,
+        }));
+        let mut cells: Vec<(usize, Slot)> = (0..9)
+            .filter(|&c| c != 4)
+            .map(|c| (c, stack(&items, "arrow", vec![])))
+            .collect();
+        cells.push((4, stack(&items, "lingering_potion", vec![contents.clone()])));
+        let made = craft(&s, &grid(cells.clone(), 9), 3).unwrap();
+        assert_eq!((made.item_id, made.count), (id(&items, "tipped_arrow"), 8));
+        assert_eq!(made.added, vec![contents]);
+        // A missing arrow, or the potion off centre, makes nothing.
+        cells.remove(0);
+        assert!(craft(&s, &grid(cells, 9), 3).is_none());
+    }
+
+    #[test]
+    fn a_banner_decorates_a_plain_shield_once() {
+        use mako_protocol::v774::slot::{BannerPatternLayer, RegistryHolder};
+        let items = items();
+        let s = specials(&items);
+        let layers = vec![BannerPatternLayer {
+            pattern: RegistryHolder::Registry(3),
+            color: 11,
+        }];
+        let banner = stack(
+            &items,
+            "red_banner",
+            vec![DataComponent::BannerPatterns(layers.clone())],
+        );
+        let shield = stack(&items, "shield", vec![]);
+        let made = craft(&s, &grid(vec![(1, banner.clone()), (4, shield)], 9), 3).unwrap();
+        assert_eq!(made.item_id, id(&items, "shield"));
+        // Red is the 15th dye (index 14).
+        assert_eq!(
+            made.added,
+            vec![
+                DataComponent::BannerPatterns(layers),
+                DataComponent::BaseColor(14)
+            ]
+        );
+        let done = stack(&items, "shield", vec![DataComponent::BaseColor(2)]);
+        assert!(craft(&s, &grid(vec![(0, banner), (1, done)], 4), 2).is_none());
+    }
+
+    #[test]
+    fn a_firework_star_takes_gunpowder_dyes_and_one_of_each_extra() {
+        let items = items();
+        let s = specials(&items);
+        let cells = vec![
+            (0, stack(&items, "gunpowder", vec![])),
+            (1, stack(&items, "red_dye", vec![])),
+            (2, stack(&items, "blue_dye", vec![])),
+            (3, stack(&items, "fire_charge", vec![])),
+            (4, stack(&items, "diamond", vec![])),
+        ];
+        let made = craft(&s, &grid(cells, 9), 3).unwrap();
+        let Some(DataComponent::FireworkExplosion(star)) = made.added.first() else {
+            panic!("no explosion component");
+        };
+        assert_eq!(
+            (star.shape, star.has_trail, star.has_twinkle),
+            (1, true, false)
+        );
+        assert_eq!(star.colors, vec![0xb3312c, 0x253192]);
+        // No dye, or two shape items, make nothing.
+        let none = vec![(0, stack(&items, "gunpowder", vec![]))];
+        assert!(craft(&s, &grid(none, 9), 3).is_none());
+        let two = vec![
+            (0, stack(&items, "gunpowder", vec![])),
+            (1, stack(&items, "red_dye", vec![])),
+            (2, stack(&items, "fire_charge", vec![])),
+            (3, stack(&items, "fire_charge", vec![])),
+        ];
+        assert!(craft(&s, &grid(two, 9), 3).is_none());
     }
 
     #[test]

@@ -216,7 +216,7 @@ pub struct Frame {
     /// top left corner (the oracle's `ui.x` and `ui.y` there), for scenarios with `harness_recipes`.
     pub panel_clicks: Vec<(f32, f32)>,
     /// Clicks on an open container window, in GUI pixels of the whole screen.
-    pub container_clicks: Vec<(f32, f32)>,
+    pub container_clicks: Vec<(f32, f32, bool)>,
     /// Keys and typed text for the open server screen (the oracle's `ui.key` and `ui.text`).
     pub keys: Vec<(winit::keyboard::KeyCode, Option<String>)>,
     /// Where the mouse is (GUI pixels) for the frame: the oracle's mouse sits where the screen
@@ -230,6 +230,8 @@ pub struct Frame {
     /// The real client's game time at this frame, moved to our world's height (banners wave by
     /// block position), so the cloth is where the real one was.
     pub game_time: Option<f64>,
+    /// The world time of the real shot, as the state file has it.
+    pub real_time: Option<f64>,
     /// The harness tick of this frame (20 a second from the first frame).
     pub tick: u32,
     /// Every swinging lid drawn at this openness (`mako_lid` in the shot's state file, which
@@ -285,6 +287,8 @@ struct Timed {
     screen: Option<Screen>,
     menu: Option<String>,
     click: Option<(f32, f32)>,
+    /// The click above is a right click.
+    click_right: bool,
     /// `ui.centered`: the mouse events' x counts from the middle of the window and y from its top, in GUI
     /// pixels (screens without a panel: advancements, books).
     centered: bool,
@@ -397,6 +401,8 @@ pub struct Shots {
     /// `harness_furnace_book_open`: the furnace book starts open, as the oracle's saved world
     /// keeps it after an earlier scenario opened it.
     furnace_book_open: bool,
+    book_click_shift: bool,
+    clicks_made: usize,
     /// The furnace recipes of the harness's fake server, to answer a place click with the real
     /// server's ghost.
     furnace_displays: Vec<(i32, mako_protocol::v774::recipe_book::RecipeDisplay)>,
@@ -426,6 +432,10 @@ pub struct Shots {
     step: usize,
     step_end: u32,
     waiting_for_shot: bool,
+    /// When the scenario clock stopped for a screenshot, and the time it stood still so far: saving a
+    /// frame can take seconds on a slow renderer, and the scenario's ticks must not run meanwhile.
+    paused_since: Option<Instant>,
+    paused: std::time::Duration,
     health: f32,
     bars: HashMap<String, BossBar>,
     objectives: HashMap<String, (String, i32)>,
@@ -446,6 +456,7 @@ pub struct Shots {
     mount_id: Option<i32>,
     jump_scale: Option<f32>,
     game_time: Option<f64>,
+    real_time: Option<f64>,
     lid_openness: Option<f32>,
     player_name: String,
     /// Players the scenario's `server_fake_player` events added.
@@ -488,6 +499,9 @@ struct Fake {
 }
 
 /// The id a server in offline mode gives a player: the version 3 UUID of `OfflinePlayer:<name>`.
+/// The uuid whose default skin (slim ari, index 1) is the oracle player's.
+pub(crate) const ORACLE_OWN_UUID: u128 = 19;
+
 pub(crate) fn offline_uuid(name: &str) -> u128 {
     let mut digest = md5(format!("OfflinePlayer:{name}").as_bytes());
     digest[6] = digest[6] & 0x0f | 0x30;
@@ -782,6 +796,7 @@ impl Shots {
                 .then(|| Some((event["ui"]["x"].as_f64()?, event["ui"]["y"].as_f64()?)))
                 .flatten()
                 .map(|(x, y)| (x as f32, y as f32));
+            let click_right = event["ui"]["button"].as_i64() == Some(1);
             let hover = (event["ui"]["mouse"].as_str() == Some("move"))
                 .then(|| Some((event["ui"]["x"].as_f64()?, event["ui"]["y"].as_f64()?)))
                 .flatten()
@@ -877,6 +892,7 @@ impl Shots {
                     menu,
                     centered: event["ui"]["centered"].as_bool() == Some(true),
                     click,
+                    click_right,
                     hover,
                     key,
                     commands,
@@ -1006,6 +1022,8 @@ impl Shots {
             recipes: json["harness_recipes"].as_bool().unwrap_or(false),
             furnace_recipes: json["harness_furnace_recipes"].as_bool().unwrap_or(false),
             furnace_displays: Vec::new(),
+            book_click_shift: json["harness_book_click_shift"].as_bool().unwrap_or(false),
+            clicks_made: 0,
             furnace_book_open: json["harness_furnace_book_open"].as_bool().unwrap_or(false),
             window_opened: false,
             recipe_book: None,
@@ -1073,6 +1091,8 @@ impl Shots {
             step: 0,
             step_end: 0,
             waiting_for_shot: false,
+            paused_since: None,
+            paused: std::time::Duration::ZERO,
             health: 20.0,
             bars: HashMap::new(),
             objectives: HashMap::new(),
@@ -1096,6 +1116,7 @@ impl Shots {
             mount_id: None,
             jump_scale: None,
             game_time: None,
+            real_time: None,
             lid_openness: None,
             player_name: String::new(),
             fakes: Vec::new(),
@@ -1172,6 +1193,12 @@ impl Shots {
         names.into_iter().map(|(_, n)| n.clone()).collect()
     }
 
+    /// What the debug screen adds to the player's height to show the oracle's coordinates (the
+    /// harness world sits `Y_SHIFT` blocks below the oracle's).
+    pub fn debug_y_offset(&self) -> f64 {
+        -f64::from(Y_SHIFT)
+    }
+
     fn pinned_time(&self) -> Option<PlayEvent> {
         self.time_pin.map(|time_of_day| {
             PlayEvent::Time(play_cb::UpdateTime {
@@ -1201,6 +1228,11 @@ impl Shots {
             self.place_world(ctx, &mut frame.events);
             return frame;
         }
+        if self.waiting_for_shot {
+            self.paused_since.get_or_insert(now);
+        } else if let Some(since) = self.paused_since.take() {
+            self.paused += now.saturating_duration_since(since);
+        }
         if now < joined + SETTLE || self.waiting_for_shot {
             frame.events.extend(self.pinned_time());
             frame.tab = self.step < self.steps.len() && self.steps[self.step].tab;
@@ -1214,8 +1246,13 @@ impl Shots {
             self.setup_events(entity_id, (items, ctx.blocks), &mut frame.events);
             self.begin_pending = true;
         }
-        let tick =
-            (now - self.started_at.unwrap_or(now)).as_millis() as u32 / TICK.as_millis() as u32;
+        let tick = (now - self.started_at.unwrap_or(now))
+            .saturating_sub(self.paused)
+            .as_millis() as u32
+            / TICK.as_millis() as u32;
+        // A slow renderer can take longer than a step for one frame: the events of the next step must
+        // not fire before the screenshot of this one is taken, and a step ends on its own tick.
+        let tick = tick.min(self.step_end.saturating_sub(1));
         frame.tick = tick;
         while self.next_event < self.events.len() && self.events[self.next_event].tick <= tick {
             let commands = self.events[self.next_event].commands.clone();
@@ -1240,10 +1277,21 @@ impl Shots {
                 if self.window_opened {
                     // A 176x166 window, centred in the 427x240 GUI with integer halves; an open
                     // furnace book pushes it 77 to the right.
-                    let shift = if self.furnace_book_open { 77.0 } else { 0.0 };
-                    frame
-                        .container_clicks
-                        .push((125.0 + shift + click.0, 37.0 + click.1));
+                    // `harness_book_click_shift`: the first click opens the book, the later ones
+                    // count from the window the open book pushed to the right.
+                    let shift = if self.furnace_book_open
+                        || self.clicks_made > 0 && self.book_click_shift
+                    {
+                        77.0
+                    } else {
+                        0.0
+                    };
+                    self.clicks_made += 1;
+                    frame.container_clicks.push((
+                        125.0 + shift + click.0,
+                        37.0 + click.1,
+                        self.events[self.next_event - 1].click_right,
+                    ));
                 } else if centered {
                     frame.clicks.push((middle + click.0, click.1));
                 } else if self.recipes {
@@ -1298,6 +1346,7 @@ impl Shots {
         }
         frame.jump_scale = self.jump_scale;
         frame.game_time = self.game_time;
+        frame.real_time = self.real_time;
         frame.lid_openness = self.lid_openness;
         let Some(step) = self.steps.get(self.step) else {
             frame.done = true;
@@ -1850,6 +1899,7 @@ impl Shots {
             .and_then(|(name, ..)| mako_physics_v774::MountKind::of(name))
             .is_some_and(mako_physics_v774::MountKind::jumps);
         // Banners wave by block height, and ours sit 64 lower than the oracle's.
+        self.real_time = state["game_time"].as_f64();
         self.game_time = state["game_time"]
             .as_f64()
             .map(|time| time - 9.0 * f64::from(Y_SHIFT));
@@ -2138,7 +2188,9 @@ impl Shots {
                                 id: id.clone(),
                                 parent: a["parent"].as_str().map(str::to_string),
                                 display: Some(display),
-                                requirements: vec![vec!["c".to_string()]],
+                                requirements: (0..a["criteria"].as_u64().unwrap_or(1).max(1))
+                                    .map(|i| vec![format!("c{i}")])
+                                    .collect(),
                                 sends_telemetry: false,
                             }]
                         },
@@ -2146,10 +2198,12 @@ impl Shots {
                         progress: if done {
                             vec![screens_cb::AdvancementProgress {
                                 id,
-                                criteria: vec![screens_cb::CriterionProgress {
-                                    criterion: "c".to_string(),
-                                    obtained: Some(1),
-                                }],
+                                criteria: (0..a["criteria"].as_u64().unwrap_or(1).max(1))
+                                    .map(|i| screens_cb::CriterionProgress {
+                                        criterion: format!("c{i}"),
+                                        obtained: Some(1),
+                                    })
+                                    .collect(),
                             }]
                         } else {
                             vec![]
@@ -2665,7 +2719,7 @@ impl Shots {
                 out.push(PlayEvent::PlayerInfoUpdate(entity_cb::PlayerInfoUpdate {
                     actions: entity_cb::ACTION_UPDATE_GAME_MODE,
                     entries: vec![entity_cb::PlayerInfoEntry {
-                        uuid: offline_uuid(&self.player_name),
+                        uuid: ORACLE_OWN_UUID,
                         game_mode: Some(mode),
                         ..Default::default()
                     }],
@@ -2778,6 +2832,19 @@ impl Shots {
             ("team", _) => self.team(line, &words, &mut out)?,
             ("summon", _) => {
                 let raw_type = word(1);
+                // A wither shows its boss bar with the `darken` flag (the oracle's `30_boss_wither`).
+                if raw_type == "minecraft:wither" {
+                    out.push(PlayEvent::BossEvent(Box::new(hud_cb::BossEvent {
+                        uuid: 0x77_69_74_68_65_72,
+                        action: hud_cb::BossBarAction::Add {
+                            title: Nbt::String("Wither".into()),
+                            health: 1.0,
+                            color: bar_colour("purple"),
+                            dividers: 0,
+                            flags: 1,
+                        },
+                    })));
+                }
                 let mannequin = raw_type == "minecraft:mannequin";
                 let kind = self
                     .names
@@ -2841,6 +2908,7 @@ impl Shots {
                         2 => (0.0, -1.0),
                         4 => (-1.0, 0.0),
                         5 => (1.0, 0.0),
+                        0 | 1 => (0.0, 0.0),
                         _ => (0.0, 1.0),
                     };
                     let block = position.map(f64::floor);
@@ -2850,7 +2918,12 @@ impl Shots {
                     let lift = if painting_size.1 % 2 == 0 { 0.5 } else { 0.0 };
                     position = [
                         block[0] + 0.5 - fx * 0.46875 + fz * sideways,
-                        block[1] + 0.5 + lift,
+                        // Facing up the frame lies on the floor of its cell, facing down it hangs
+                        // from the ceiling of it.
+                        block[1]
+                            + 0.5
+                            + lift
+                            + [0.46875, -0.46875, 0.0, 0.0, 0.0, 0.0][direction as usize % 6],
                         block[2] + 0.5 - fz * 0.46875 - fx * sideways,
                     ];
                 }
@@ -2864,6 +2937,19 @@ impl Shots {
                     yaw = angles.next().unwrap_or(0.0);
                     pitch = angles.next().unwrap_or(0.0);
                 }
+                let motion: [f64; 3] = line.find("Motion:[").map_or([0.0; 3], |at| {
+                    let mut v = line[at + 8..]
+                        .split(']')
+                        .next()
+                        .unwrap_or("")
+                        .split(',')
+                        .filter_map(|a| a.trim().parse::<f64>().ok());
+                    [
+                        v.next().unwrap_or(0.0),
+                        v.next().unwrap_or(0.0),
+                        v.next().unwrap_or(0.0),
+                    ]
+                });
                 let angle = |degrees: f32| (degrees / 360.0 * 256.0).round() as i32 as i8;
                 let entity_id = self.next_entity_id;
                 self.next_entity_id += 1;
@@ -2877,11 +2963,20 @@ impl Shots {
                         .map(|t| t.trim().trim_matches('"').to_string())
                         .collect()
                 });
-                let uuid = if mannequin {
+                let mut uuid = if mannequin {
                     1
                 } else {
                     0x5a17_0000_0000_0000_0000_0000_0000_0000 + entity_id as u128
                 };
+                // `Tags:["phase=<radians>"]` fixes the start angle of a dropped item: the real
+                // client's is random per item, so a comparison fits one from the first frames.
+                if let Some(phase) = tags
+                    .iter()
+                    .find_map(|t| t.strip_prefix("phase=")?.parse::<f32>().ok())
+                {
+                    let units = ((phase / std::f32::consts::TAU).rem_euclid(1.0) * 65536.0) as u128;
+                    uuid |= (0xFADE << 96) | (units << 80);
+                }
                 self.summoned
                     .push((entity_id, uuid, raw_type.to_string(), tags));
                 self.summoned_at.insert(entity_id, position);
@@ -2891,7 +2986,17 @@ impl Shots {
                     uuid,
                     kind,
                     position,
-                    velocity: mako_protocol::v774::entities::LpVec3([0.0; 3]),
+                    // A shot arrow flies along its Motion: the client turns it from this.
+                    velocity: mako_protocol::v774::entities::LpVec3(
+                        if matches!(
+                            raw_type,
+                            "minecraft:arrow" | "minecraft:spectral_arrow" | "minecraft:trident"
+                        ) {
+                            motion
+                        } else {
+                            [0.0; 3]
+                        },
+                    ),
                     pitch: angle(pitch),
                     yaw: angle(yaw),
                     head_yaw: angle(yaw),
@@ -3314,6 +3419,9 @@ impl Shots {
                     }
                 }
             }
+            // `tp @e[type=minecraft:goat,x=..,distance=..2] x y z yaw pitch`: the oracle turns a mob that
+            // ignored the spawn rotation. Ours is already spawned at that yaw, so nothing to do.
+            ("tp", target) if target.contains("distance=") => {}
             // `tp @e[type=!player] ...` and `kill`: take away what `summon` made.
             ("kill", _) | ("tp", _) => {
                 self.summoned.clear();
@@ -4051,7 +4159,7 @@ impl Shots {
                 | entity_cb::ACTION_UPDATE_LATENCY,
             entries: vec![entity_cb::PlayerInfoEntry {
                 // The oracle's player is an offline one: its id, and so its default skin, come from the name.
-                uuid: offline_uuid(&self.player_name),
+                uuid: ORACLE_OWN_UUID,
                 name: Some(self.player_name.clone()),
                 game_mode: Some(0),
                 listed: Some(true),
