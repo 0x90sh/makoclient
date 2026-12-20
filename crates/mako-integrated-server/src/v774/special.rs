@@ -7,6 +7,7 @@
 //! are the Minecraft Wiki's (Dye, Anvil mechanics / Crafting, Decorated Pot, Firework Rocket).
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicI32, Ordering};
 
 use mako_protocol::v774::slot::{DataComponent, FireworkExplosion, Fireworks, Slot};
 use mako_world_v774::ItemRegistry;
@@ -81,6 +82,8 @@ pub struct Specials {
     maps: Option<[i32; 3]>,
     cloning_maps: bool,
     extending_maps: bool,
+    /// The next map id an extended map takes (above every id seen so far).
+    next_map: Arc<AtomicI32>,
 }
 
 /// The item ids of a firework star recipe.
@@ -383,7 +386,7 @@ impl Specials {
     }
 
     /// A filled map in the middle of eight paper. The real result is a new map one scale
-    /// larger; the integrated server does not hold map data, so it keeps the map id.
+    /// larger under a new id; the integrated server holds no map data, so the new map is blank.
     fn map_extend(&self, grid: &[&Slot], width: usize) -> Option<Slot> {
         if !self.extending_maps {
             return None;
@@ -396,10 +399,32 @@ impl Specials {
             .iter()
             .enumerate()
             .all(|(cell, s)| cell == 4 || (!s.is_empty() && s.item_id == paper));
-        ring.then(|| Slot {
+        if !ring {
+            return None;
+        }
+        // The real game copies the map at one scale larger under a new id.
+        let old = grid[4].added.iter().find_map(|c| match c {
+            DataComponent::MapId(id) => Some(*id),
+            _ => None,
+        });
+        let mut result = Slot {
             count: 1,
             ..grid[4].clone()
-        })
+        };
+        if let Some(old) = old {
+            let new = self
+                .next_map
+                .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |next| {
+                    Some(next.max(old.saturating_add(1)).saturating_add(1))
+                })
+                .map_or(old, |next| next.max(old.saturating_add(1)));
+            for component in &mut result.added {
+                if let DataComponent::MapId(id) = component {
+                    *id = new;
+                }
+            }
+        }
+        Some(result)
     }
 
     /// Eight arrows around a lingering potion give eight tipped arrows with its effects.
@@ -977,5 +1002,46 @@ mod tests {
         );
         assert!(craft(&s, &corner, 3).is_none());
         assert!(craft(&s, &grid(vec![], 9), 3).is_none());
+    }
+
+    #[test]
+    fn an_extended_map_takes_a_new_id_above_the_old_one() {
+        let (map, empty, paper) = (10, 11, 12);
+        let specials = Specials {
+            maps: Some([map, empty, paper]),
+            extending_maps: true,
+            ..Specials::default()
+        };
+        let centre = Slot {
+            count: 1,
+            item_id: map,
+            added: vec![DataComponent::MapId(7)],
+            removed: Vec::new(),
+        };
+        let sheet = Slot {
+            count: 1,
+            item_id: paper,
+            ..Slot::empty()
+        };
+        let cells: Vec<Slot> = (0..9)
+            .map(|cell| {
+                if cell == 4 {
+                    centre.clone()
+                } else {
+                    sheet.clone()
+                }
+            })
+            .collect();
+        let grid: Vec<&Slot> = cells.iter().collect();
+        let first = specials.craft(&grid, 3).unwrap();
+        let second = specials.craft(&grid, 3).unwrap();
+        let id = |slot: &Slot| {
+            slot.added.iter().find_map(|c| match c {
+                DataComponent::MapId(id) => Some(*id),
+                _ => None,
+            })
+        };
+        assert!(id(&first).unwrap() > 7);
+        assert!(id(&second).unwrap() > id(&first).unwrap());
     }
 }
