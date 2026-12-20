@@ -589,3 +589,26 @@ fn swing_and_hurt_fields_match_the_real_client() -> Result {
     assert_clean(&report);
     Ok(())
 }
+
+/// The real client's entity classes declare every serializer id but 29 (`OptionalGlobalPos`): the
+/// oracle created all 156 creatable entity types of the registry (the player apart: its
+/// recorded entries are in `other_player`) and listed the serializer of every static accessor
+/// along each class chain (`traces/1.21.11-entity-state-users`, run 50587093188). No entity
+/// has data of type 29, so no recording can carry it.
+#[test]
+fn no_entity_class_declares_the_global_pos_serializer() -> Result {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("traces/1.21.11-entity-state-users/serializer_users.json");
+    let users: Value = serde_json::from_str(&fs::read_to_string(path)?)?;
+    let by = users["users_by_serializer"].as_object().ok_or("users")?;
+    assert!(!by.contains_key("29"));
+    let missing: Vec<i32> = (0..39)
+        .filter(|id| !by.contains_key(&id.to_string()))
+        .collect();
+    assert_eq!(missing, vec![29]);
+    assert_eq!(
+        users["not_created"],
+        serde_json::json!(["minecraft:player"])
+    );
+    Ok(())
+}
