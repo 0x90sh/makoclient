@@ -1536,6 +1536,12 @@ impl Game {
         let logical = (self.cursor.0 / scale, self.cursor.1 / scale);
         let size = (width as f32 / scale, height as f32 / scale);
         if self.containers.is_open(&self.world.inventory) {
+            if button == 1
+                && let Some(screen) = self.containers.book_screen()
+                && self.recipe_book.press_right(logical, size, screen) == Press::Handled
+            {
+                return;
+            }
             if button == 0
                 && let Some(screen) = self.containers.book_screen()
             {
@@ -1576,6 +1582,16 @@ impl Game {
         }
         let table = table_open(&self.world.inventory);
         let layout = self.recipe_book.layout(size.0);
+        if button == 1 {
+            let screen = if table {
+                Screen::Table
+            } else {
+                Screen::Inventory
+            };
+            if self.recipe_book.press_right(logical, size, screen) == Press::Handled {
+                return;
+            }
+        }
         if button == 0 {
             let container_id = self
                 .world
@@ -1892,7 +1908,11 @@ impl Game {
                     }
                     #[cfg(feature = "dev")]
                     if self.shots.is_some()
-                        && self.world.registries.entries("minecraft:banner_pattern") == 0
+                        && self
+                            .world
+                            .registries
+                            .tag("minecraft:banner_pattern", "minecraft:no_item_required")
+                            .is_none()
                     {
                         // The oracle's banner pattern registry and tags stand in for what the
                         // hosted world does not send, so the loom lists its patterns.
@@ -1908,7 +1928,9 @@ impl Game {
                                 .flatten()
                                 .filter_map(|n| n.as_str().map(str::to_string))
                                 .collect();
-                            registry.set_names("minecraft:banner_pattern", &names);
+                            if registry.entries("minecraft:banner_pattern") == 0 {
+                                registry.set_names("minecraft:banner_pattern", &names);
+                            }
                             for (tag, ids) in patterns["tags"].as_object().into_iter().flatten() {
                                 let ids: Vec<i32> = ids
                                     .as_array()
@@ -3808,6 +3830,12 @@ impl Game {
                                 mouse,
                             );
                             self.recipe_book.draw_ghost(ui, screen);
+                            self.recipe_book.draw_overlay(
+                                ui,
+                                &self.assets.containers,
+                                screen,
+                                mouse,
+                            );
                         }
                     }
                     None => {
@@ -3837,6 +3865,12 @@ impl Game {
                                 mouse,
                             );
                             self.recipe_book.draw_ghost(ui, screen);
+                            self.recipe_book.draw_overlay(
+                                ui,
+                                &self.assets.containers,
+                                screen,
+                                mouse,
+                            );
                         }
                     }
                 }
@@ -4730,10 +4764,14 @@ impl Game {
             let (width, height) = crate::v774_shots::WINDOW;
             self.cursor = (width as f32 / 2.0, height as f32 / 2.0);
         }
-        for (x, y) in frame.container_clicks {
+        for (x, y, right) in frame.container_clicks {
             let scale = f32::from(crate::v774_shots::GUI_SCALE);
             self.cursor = (x * scale, y * scale);
-            self.inventory_click(MouseButton::Left);
+            self.inventory_click(if right {
+                MouseButton::Right
+            } else {
+                MouseButton::Left
+            });
             self.containers.release();
             let (width, height) = crate::v774_shots::WINDOW;
             self.cursor = (width as f32 / 2.0, height as f32 / 2.0);

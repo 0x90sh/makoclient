@@ -356,9 +356,18 @@ pub enum Sprite {
     LoomPatternHighlighted,
     LoomScroller,
     LoomError,
+    OverlayPlate,
+    CraftingOverlay,
+    CraftingOverlayDisabled,
+    CraftingOverlayHighlighted,
+    CraftingOverlayDisabledHighlighted,
+    FurnaceOverlay,
+    FurnaceOverlayDisabled,
+    FurnaceOverlayHighlighted,
+    FurnaceOverlayDisabledHighlighted,
 }
 
-const SPRITES: [(&str, u32, u32); 141] = [
+const SPRITES: [(&str, u32, u32); 150] = [
     ("container/furnace/lit_progress", 14, 14),
     ("container/furnace/burn_progress", 24, 16),
     ("container/blast_furnace/lit_progress", 14, 14),
@@ -536,6 +545,15 @@ const SPRITES: [(&str, u32, u32); 141] = [
     ("container/loom/pattern_highlighted", 14, 14),
     ("container/loom/scroller", 12, 15),
     ("container/loom/error", 26, 26),
+    ("recipe_book/overlay_recipe", 32, 32),
+    ("recipe_book/crafting_overlay", 24, 24),
+    ("recipe_book/crafting_overlay_disabled", 24, 24),
+    ("recipe_book/crafting_overlay_highlighted", 24, 24),
+    ("recipe_book/crafting_overlay_disabled_highlighted", 24, 24),
+    ("recipe_book/furnace_overlay", 24, 24),
+    ("recipe_book/furnace_overlay_disabled", 24, 24),
+    ("recipe_book/furnace_overlay_highlighted", 24, 24),
+    ("recipe_book/furnace_overlay_disabled_highlighted", 24, 24),
 ];
 
 const GUI_TEXTURES: &str = "assets/minecraft/textures/gui/";
