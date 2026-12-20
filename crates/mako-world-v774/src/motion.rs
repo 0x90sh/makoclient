@@ -185,6 +185,11 @@ pub struct MotionRules {
     pub animal: bool,
     /// A boat does not turn this one at all (an armor stand, a breeze).
     pub unturned: bool,
+    /// Yaw, head and body all take the boat's yaw (an endermite, a silverfish: `ride_chest_riders`).
+    pub follows_boat: bool,
+    /// How far an animal's head may sit from its body in a chest boat: 15 for a goat, a quarter
+    /// turn for the rest (`ride_chest_riders`: the goat's head stands at 165 of a body at 180).
+    pub chest_head_limit: f32,
     /// The body never turns and stays at yaw 0 (a shulker, `ride_vehicles`).
     pub body_locked: bool,
     /// The entity's own position and angles are exact each tick, not steps toward network
@@ -201,6 +206,8 @@ impl MotionRules {
         rider_drop: 0.0,
         animal: false,
         unturned: false,
+        follows_boat: false,
+        chest_head_limit: 90.0,
         body_locked: false,
         exact: false,
     };
@@ -719,6 +726,8 @@ pub fn motion_rules_aged(name: &str, baby: bool) -> MotionRules {
         rider_drop: rider_drop(name) * f64::from(scale),
         animal: is_animal(name),
         unturned: matches!(name, "minecraft:armor_stand" | "minecraft:breeze"),
+        follows_boat: matches!(name, "minecraft:endermite" | "minecraft:silverfish"),
+        chest_head_limit: if name == "minecraft:goat" { 15.0 } else { 90.0 },
         body_locked: name == "minecraft:shulker",
         exact: false,
     }
@@ -800,6 +809,8 @@ pub struct Motion {
     rider_drop: f64,
     animal: bool,
     unturned: bool,
+    follows_boat: bool,
+    chest_head_limit: f32,
     /// The quarter turn of a chest boat was applied to this rider.
     quartered: bool,
     /// Head and body angles of the last tick it was not riding.
@@ -863,6 +874,8 @@ impl Motion {
             rider_drop: 0.0,
             animal: false,
             unturned: false,
+            follows_boat: false,
+            chest_head_limit: 90.0,
             quartered: false,
             free_look: [0.0; 2],
             body_locked: false,
@@ -882,6 +895,8 @@ impl Motion {
         self.rider_drop = rules.rider_drop;
         self.animal = rules.animal;
         self.unturned = rules.unturned;
+        self.follows_boat = rules.follows_boat;
+        self.chest_head_limit = rules.chest_head_limit;
         self.body_locked = rules.body_locked;
         if rules.body_locked {
             self.body_yaw = 0.0;
@@ -927,8 +942,13 @@ impl Motion {
                         [self.prev_head_yaw, self.prev_body_yaw] = self.free_look;
                         self.quartered = true;
                     }
-                    self.head_yaw = self.yaw + 90.0;
                     self.body_yaw = vehicle.yaw + 90.0;
+                    self.head_yaw =
+                        rotate_if_necessary(self.yaw + 90.0, self.body_yaw, self.chest_head_limit);
+                } else if seat.turn == RiderTurn::BodyQuarter && self.follows_boat {
+                    self.yaw = vehicle.yaw;
+                    self.head_yaw = vehicle.yaw;
+                    self.body_yaw = vehicle.yaw;
                 } else {
                     self.body_yaw = vehicle.yaw;
                     // The rider may look at most 105 degrees away from the boat: a look further

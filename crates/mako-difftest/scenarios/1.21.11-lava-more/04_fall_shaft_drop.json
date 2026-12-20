@@ -1,0 +1,188 @@
+{
+ "name": "fall_shaft_drop",
+ "start": {
+  "x": 0.5,
+  "y": 12.0,
+  "z": 14.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    60
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -1,
+    4,
+    13
+   ],
+   "to": [
+    -1,
+    12,
+    15
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    0,
+    4,
+    13
+   ],
+   "to": [
+    0,
+    12,
+    13
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    0,
+    4,
+    15
+   ],
+   "to": [
+    0,
+    12,
+    15
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    1,
+    4,
+    13
+   ],
+   "to": [
+    3,
+    5,
+    15
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    4,
+    4,
+    13
+   ],
+   "to": [
+    4,
+    5,
+    15
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    1,
+    4,
+    12
+   ],
+   "to": [
+    3,
+    5,
+    12
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    1,
+    4,
+    16
+   ],
+   "to": [
+    3,
+    5,
+    16
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    0,
+    4,
+    14
+   ],
+   "to": [
+    0,
+    9,
+    14
+   ],
+   "state": "minecraft:lava[level=8]"
+  },
+  {
+   "from": [
+    0,
+    10,
+    14
+   ],
+   "to": [
+    0,
+    10,
+    14
+   ],
+   "state": "minecraft:lava[level=0]"
+  },
+  {
+   "from": [
+    1,
+    10,
+    13
+   ],
+   "to": [
+    1,
+    12,
+    15
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 60,
+   "keys": ""
+  }
+ ],
+ "effects": [
+  {
+   "effect": "minecraft:fire_resistance",
+   "amplifier": 0
+  }
+ ],
+ "fall": true,
+ "loose": true,
+ "free_start": true,
+ "settle": 2,
+ "probe": [
+  [
+   0,
+   4,
+   14
+  ],
+  [
+   0,
+   7,
+   14
+  ],
+  [
+   0,
+   10,
+   14
+  ]
+ ]
+}
