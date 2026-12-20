@@ -154,8 +154,18 @@ fn replay(file: &str) -> Result<Report> {
         };
         let mut ours: Vec<i32> = store.iter().map(|e| e.id).collect();
         ours.sort_unstable();
+        // The real client creates the ender dragon's eight body parts itself (the ids after the
+        // dragon's, typed as the dragon): no packet sends them, so they are not in our store.
+        let is_part = |e: &Value| {
+            e["type"].as_str() == Some("minecraft:ender_dragon")
+                && e["id"].as_i64().is_some_and(|id| {
+                    (1..=8).any(|k| ours.binary_search(&((id - k) as i32)).is_ok())
+                        && ours.binary_search(&(id as i32)).is_err()
+                })
+        };
         let mut real: Vec<i32> = theirs
             .iter()
+            .filter(|e| !is_part(e))
             .filter_map(|e| e["id"].as_i64().map(|i| i as i32))
             .collect();
         real.sort_unstable();
@@ -165,7 +175,7 @@ fn replay(file: &str) -> Result<Report> {
             ));
             continue;
         }
-        for entity in theirs {
+        for entity in theirs.iter().filter(|e| !is_part(e)) {
             compare(file, n, entity, &store, &motions, &mut report)?;
         }
     }
@@ -511,6 +521,7 @@ fn entity_data_and_typed_facts_match_the_real_client() -> Result {
             "serializers.json",
             "command_minecart.json",
             "other_player.json",
+            "more_types.json",
         ],
         2000,
     )?;
