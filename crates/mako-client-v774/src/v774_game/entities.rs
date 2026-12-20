@@ -1370,6 +1370,16 @@ impl EntitiesV774Client {
         }
     }
 
+    /// Gives `name` a texture cell now and returns where its icon starts on the sheet.
+    pub fn item_icon_origin(
+        &mut self,
+        name: &str,
+        bake: &mut dyn FnMut(&str) -> Option<HeldSprite>,
+    ) -> Option<(u32, u32)> {
+        self.dropped.ensure(name, bake);
+        self.dropped.icon_origin(name)
+    }
+
     pub fn drain_item_uploads(&mut self) -> std::vec::Drain<'_, (u16, Image)> {
         self.dropped.drain_uploads()
     }

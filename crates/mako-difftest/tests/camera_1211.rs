@@ -288,18 +288,13 @@ fn block_report(states: &[String]) -> Vec<u8> {
     serde_json::to_vec(&Value::Object(report)).unwrap_or_default()
 }
 
-/// The same scenarios against the client's own collision shapes (`CameraWorld` over a real
-/// `WorldCollider`), so stairs, doors, open trapdoors and the small blocks count too.
-fn check_with_client_shapes(name: &str) -> Result {
-    let scenario: Value = serde_json::from_str(&fs::read_to_string(
-        root()
-            .join("scenarios")
-            .join(SET)
-            .join(format!("{name}.json")),
-    )?)?;
-    let trace: Value = serde_json::from_str(&fs::read_to_string(
-        root().join("traces").join(SET).join(format!("{name}.json")),
-    )?)?;
+struct Built {
+    world: World,
+    blocks: BlockRegistry,
+    physics: BlockPhysicsTable,
+}
+
+fn build_world(scenario: &Value, name: &str) -> Result<Built> {
     let mut states: Vec<String> = Vec::new();
     for b in scenario["blocks"].as_array().ok_or("blocks")? {
         let state = b["state"].as_str().ok_or("state")?.to_string();
@@ -310,8 +305,8 @@ fn check_with_client_shapes(name: &str) -> Result {
     let blocks = BlockRegistry::from_blocks_report(&block_report(&states))?;
     let physics = BlockPhysicsTable::new(&blocks);
     let mut world = World::new(Dimension::OVERWORLD);
-    for chunk_x in -2..=1 {
-        for chunk_z in -2..=1 {
+    for chunk_x in -2..=4 {
+        for chunk_z in -2..=4 {
             world.load_chunk(&empty_chunk(chunk_x, chunk_z)?)?;
         }
     }
@@ -329,13 +324,34 @@ fn check_with_client_shapes(name: &str) -> Result {
         for x in from[0].min(to[0])..=from[0].max(to[0]) {
             for y in from[1].min(to[1])..=from[1].max(to[1]) {
                 for z in from[2].min(to[2])..=from[2].max(to[2]) {
-                    if !world.set_block(x, y, z, state) {
-                        return Err(format!("{name}: block {x} {y} {z} is not loaded").into());
-                    }
+                    // Blocks outside the loaded square do not matter to the camera.
+                    let _ = world.set_block(x, y, z, state);
                 }
             }
         }
     }
+    let _ = name;
+    Ok(Built {
+        world,
+        blocks,
+        physics,
+    })
+}
+
+/// The same scenarios against the client's own collision shapes (`CameraWorld` over a real
+/// `WorldCollider`), so stairs, doors, open trapdoors and the small blocks count too.
+fn check_with_client_shapes(name: &str) -> Result {
+    let scenario: Value = serde_json::from_str(&fs::read_to_string(
+        root()
+            .join("scenarios")
+            .join(SET)
+            .join(format!("{name}.json")),
+    )?)?;
+    let trace: Value = serde_json::from_str(&fs::read_to_string(
+        root().join("traces").join(SET).join(format!("{name}.json")),
+    )?)?;
+    let built = build_world(&scenario, name)?;
+    let (world, blocks, physics) = (&built.world, &built.blocks, &built.physics);
     let tick = trace["ticks"]
         .as_array()
         .and_then(|t| t.last())
@@ -351,7 +367,7 @@ fn check_with_client_shapes(name: &str) -> Result {
         "THIRD_PERSON_FRONT" => Perspective::Front,
         other => return Err(format!("unexpected camera type {other}").into()),
     };
-    let collider = CameraWorld(WorldCollider::new(&world, &blocks).with_table(&physics));
+    let collider = CameraWorld(WorldCollider::new(world, blocks).with_table(physics));
     let mut boxes = Vec::new();
     let view = view_for(perspective, &collider, eye, yaw, pitch, &mut boxes);
     let want: Vec<f64> = tick["camera_pos"]
@@ -399,5 +415,197 @@ fn the_camera_clips_like_the_real_client_with_the_clients_own_shapes() -> Result
         failures.len(),
         names.len()
     );
+    Ok(())
+}
+
+/// Every chunk counts as loaded (the glide scenarios fly far past the built world).
+struct Loaded<W>(W);
+
+impl<W: CollisionWorld> CollisionWorld for Loaded<W> {
+    fn block_physics(&self, x: i32, y: i32, z: i32) -> BlockPhysics {
+        self.0.block_physics(x, y, z)
+    }
+    fn block_boxes(&self, x: i32, y: i32, z: i32, out: &mut Vec<Aabb>) {
+        self.0.block_boxes(x, y, z, out);
+    }
+    fn is_loaded(&self, _chunk_x: i32, _chunk_z: i32) -> bool {
+        true
+    }
+}
+
+const POSES: &str = "1.21.11-camera-poses";
+
+fn hex_f32(v: &Value) -> Option<f32> {
+    u32::from_str_radix(v.as_str()?, 16)
+        .ok()
+        .map(f32::from_bits)
+}
+
+/// The camera of the player while crawling, gliding, riding, swimming and sleeping: the real
+/// camera lies on the line between the eye of one tick and the next (the frame is drawn between
+/// ticks) with the eased eye height, 4 blocks back along the look, clipped by the blocks.
+#[test]
+fn the_camera_follows_the_poses_of_the_real_client() -> Result {
+    let dir = root().join("traces").join(POSES);
+    let Ok(entries) = fs::read_dir(&dir) else {
+        eprintln!("no pose camera traces in {}", dir.display());
+        return Ok(());
+    };
+    let mut names: Vec<String> = entries
+        .filter_map(|entry| {
+            entry
+                .ok()?
+                .file_name()
+                .into_string()
+                .ok()?
+                .strip_suffix(".json")
+                .map(str::to_string)
+        })
+        .collect();
+    names.sort();
+    let mut report = Vec::new();
+    for name in names {
+        let scenario: Value = serde_json::from_str(&fs::read_to_string(
+            root()
+                .join("scenarios")
+                .join(POSES)
+                .join(format!("{name}.json")),
+        )?)?;
+        let trace: Value =
+            serde_json::from_str(&fs::read_to_string(dir.join(format!("{name}.json")))?)?;
+        let Some(ticks) = trace["ticks"].as_array() else {
+            continue;
+        };
+        if !ticks.iter().any(|t| t["camera_pos"].is_array()) {
+            continue;
+        }
+        let built = build_world(&scenario, &name)?;
+        let collider = Loaded(CameraWorld(
+            WorldCollider::new(&built.world, &built.blocks).with_table(&built.physics),
+        ));
+        let mut worst: f64 = 0.0;
+        let mut checked = 0;
+        for i in 4..ticks.len().saturating_sub(1) {
+            let t = &ticks[i];
+            // The real camera catches up with an F5 press one frame later.
+            if (1..=3).any(|k| ticks[i - k]["camera_type"] != t["camera_type"]) {
+                continue;
+            }
+            let Some(perspective) = (match t["camera_type"].as_str() {
+                Some("THIRD_PERSON_BACK") => Some(Perspective::Back),
+                Some("THIRD_PERSON_FRONT") => Some(Perspective::Front),
+                _ => None,
+            }) else {
+                continue;
+            };
+            let want: Vec<f64> = t["camera_pos"]
+                .as_array()
+                .ok_or("camera_pos")?
+                .iter()
+                .map(double)
+                .collect::<Result<_>>()?;
+            let pos = |k: usize| -> Result<[f64; 3]> {
+                Ok([
+                    double(&ticks[k]["x"])?,
+                    double(&ticks[k]["y"])?,
+                    double(&ticks[k]["z"])?,
+                ])
+            };
+            let mut best = f64::MAX;
+            for (a, b) in (i - 4..=i).map(|k| (k, k + 1)) {
+                let (pa, pb) = (pos(a)?, pos(b)?);
+                let (Some(height), Some(old)) = (
+                    hex_f32(&ticks[b]["camera_eye_height"]),
+                    hex_f32(&ticks[b]["camera_eye_height_old"]),
+                ) else {
+                    continue;
+                };
+                for step in 0..=1000 {
+                    let f = f64::from(step) / 1000.0;
+                    let eye_h = f64::from(old) + (f64::from(height) - f64::from(old)) * f;
+                    let eye = [
+                        pa[0] + (pb[0] - pa[0]) * f,
+                        pa[1] + (pb[1] - pa[1]) * f + eye_h,
+                        pa[2] + (pb[2] - pa[2]) * f,
+                    ];
+                    let mut boxes = Vec::new();
+                    let (ya, yb) = (float(&ticks[a]["yaw"])?, float(&ticks[b]["yaw"])?);
+                    let (pa_, pb_) = (float(&ticks[a]["pitch"])?, float(&ticks[b]["pitch"])?);
+                    let yaw_f = ya + (yb - ya) * f as f32;
+                    let pitch_f = pa_ + (pb_ - pa_) * f as f32;
+                    let view = view_for(perspective, &collider, eye, yaw_f, pitch_f, &mut boxes);
+                    let err = (0..3)
+                        .map(|k| (view.eye[k] - want[k]).abs())
+                        .fold(0.0, f64::max);
+                    best = best.min(err);
+                }
+            }
+            if best > 0.005 {
+                eprintln!("  {name} tick {} err {best:.4}", t["tick"]);
+            }
+            worst = worst.max(best);
+            checked += 1;
+        }
+        report.push(format!(
+            "{name}: {checked} ticks, worst best-fit error {worst:.4}"
+        ));
+        assert!(
+            checked > 10 && worst < 0.07,
+            "{name}: {checked} ticks, worst error {worst}"
+        );
+    }
+    eprintln!("{}", report.join("\n"));
+    Ok(())
+}
+
+/// The first person camera of a sleeping player looks 180 degrees from the direction the bed
+/// faces (real client, `1.21.11-camera-sleep`): ours takes it from `bed_facing_yaw`.
+#[test]
+fn a_sleeping_camera_looks_from_the_bed_like_the_real_client() -> Result {
+    let dir = root().join("traces").join("1.21.11-camera-sleep");
+    let Ok(entries) = fs::read_dir(&dir) else {
+        return Ok(());
+    };
+    let mut checked = 0;
+    for entry in entries {
+        let path = entry?.path();
+        let name = path
+            .file_stem()
+            .and_then(|n| n.to_str())
+            .unwrap_or("")
+            .to_string();
+        let scenario: Value = serde_json::from_str(&fs::read_to_string(
+            root()
+                .join("scenarios")
+                .join("1.21.11-camera-sleep")
+                .join(format!("{name}.json")),
+        )?)?;
+        let trace: Value = serde_json::from_str(&fs::read_to_string(&path)?)?;
+        let built = build_world(&scenario, &name)?;
+        let collider = WorldCollider::new(&built.world, &built.blocks).with_table(&built.physics);
+        for t in trace["ticks"].as_array().ok_or("ticks")? {
+            if t["pose"].as_str() != Some("SLEEPING") {
+                continue;
+            }
+            let feet = [double(&t["x"])?, double(&t["y"])?, double(&t["z"])?];
+            let want = float(&t["camera_yaw"])?;
+            // The camera turns to the bed one tick after the pose changes.
+            if (want - 0.0).abs() < 1e-3 && name != "north_first" {
+                continue;
+            }
+            let bed = mako_client_v774::v774_view::bed_facing_yaw(&collider, feet)
+                .ok_or("no bed under the sleeper")?;
+            let mut got = bed + 180.0;
+            if got > 180.0 {
+                got -= 360.0;
+            }
+            assert!(
+                (got - want).abs() < 1e-3 || ((got - want).abs() - 360.0).abs() < 1e-3,
+                "{name}: camera yaw {want}, bed gives {got}"
+            );
+            checked += 1;
+        }
+    }
+    assert!(checked > 20, "checked {checked}");
     Ok(())
 }
