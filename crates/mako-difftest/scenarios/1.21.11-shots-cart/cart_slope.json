@@ -2,11 +2,11 @@
  "name": "cart_slope",
  "harness_gamma": 0.5,
  "start": {
-  "x": 0.5,
-  "y": 4.0,
+  "x": -1.5,
+  "y": 6.0,
   "z": 0.5,
   "yaw": 0.0,
-  "pitch": 10.0
+  "pitch": 18.0
  },
  "entity_state": true,
  "cleanup": [

@@ -101,9 +101,29 @@ fn copy_offsets(seed: i32, copies: usize) -> [Vec3; 5] {
     let mut random = JavaRandom::new(seed);
     for offset in out.iter_mut().take(copies.min(5)).skip(1) {
         let mut axis = || (random.next_float() * 2.0 - 1.0) * copy_spread();
-        *offset = Vec3::new(axis(), axis(), axis());
+        let (a, b, c) = (axis(), axis(), axis());
+        *offset = match copy_order() {
+            1 => Vec3::new(a, c, b),
+            2 => Vec3::new(b, a, c),
+            3 => Vec3::new(b, c, a),
+            4 => Vec3::new(c, a, b),
+            5 => Vec3::new(c, b, a),
+            _ => Vec3::new(a, b, c),
+        };
     }
     out
+}
+
+/// Dev only: which of the drawn numbers is x, y and z (fitted against real frames).
+fn copy_order() -> u32 {
+    #[cfg(feature = "dev")]
+    if let Some(order) = std::env::var("MAKO_COPY_ORDER")
+        .ok()
+        .and_then(|v| v.parse::<u32>().ok())
+    {
+        return order;
+    }
+    0
 }
 
 fn copy_spread() -> f32 {
