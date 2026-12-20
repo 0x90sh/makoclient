@@ -20,6 +20,7 @@ use mako_protocol::v774::slot::Slot;
 use mako_world_v774::{AIR, BlockRegistry, BlockRenderClass, ItemRegistry};
 
 use super::items::{ItemDrop, Rng};
+use super::mob_path::{self as path, Shapes};
 use super::registries::{ARROW_KIND, EXPERIENCE_ORB_KIND, MOB_KIND_BASE};
 use super::save::{SavedMobV774, SavedMobsV774};
 use super::server::{MAX_QUANTIZED_DELTA, angle_byte, quantized};
@@ -86,6 +87,11 @@ const MAX_MOBS: usize = 400;
 const MAX_ORBS: usize = 256;
 /// Ticks after spawning before a hunter picks a target.
 const TARGET_DELAY: u32 = 22;
+/// Ticks a mob pushes against something before it asks for a path.
+const STUCK_TICKS: u32 = 6;
+const PATH_COOLDOWN: u32 = 40;
+const PATH_GOAL_DRIFT: f64 = 3.0;
+const WAYPOINT_REACHED: f64 = 0.45;
 const PANIC_TICKS: u32 = 42;
 const PANIC_SPEED: f64 = 1.55;
 const MAX_ARROWS: usize = 128;
@@ -623,6 +629,11 @@ pub struct Mob {
     panic_speed: f64,
     /// The last move ran into a block sideways.
     blocked: bool,
+    /// Waypoints (cell middles) still to walk, nearest first.
+    path: Vec<[f64; 2]>,
+    path_goal: [f64; 2],
+    stuck: u32,
+    path_cooldown: u32,
     rng: Rng,
 }
 
@@ -675,6 +686,10 @@ impl Mob {
             landed_fall: 0.0,
             panic_speed: 1.0,
             blocked: false,
+            path: Vec::new(),
+            path_goal: [0.0; 2],
+            stuck: 0,
+            path_cooldown: 0,
             rng,
         }
     }
@@ -1355,7 +1370,8 @@ impl Mobs {
                 value: EntityDataValue::Byte(mob.flags()),
             }]));
         }
-        let intent = self.think(mob, ctx, players, night, out);
+        let mut intent = self.think(mob, ctx, players, night, out);
+        Self::steer(mob, ctx, &mut intent);
         if mob.is_dead() {
             return false;
         }
@@ -1390,6 +1406,40 @@ impl Mobs {
             cell += 1;
         }
         true
+    }
+
+    /// Replaces a straight walk by the waypoints of a path once the mob is stuck against something.
+    fn steer(mob: &mut Mob, ctx: &mut World, intent: &mut Intent) {
+        mob.path_cooldown = mob.path_cooldown.saturating_sub(1);
+        let Some((target, fraction)) = intent.walk_to else {
+            mob.path.clear();
+            mob.stuck = 0;
+            return;
+        };
+        mob.stuck = if mob.blocked { mob.stuck + 1 } else { 0 };
+        let moved_goal = (target[0] - mob.path_goal[0]).hypot(target[1] - mob.path_goal[1]);
+        if moved_goal > PATH_GOAL_DRIFT {
+            mob.path.clear();
+        }
+        if mob.path.is_empty() && mob.stuck >= STUCK_TICKS && mob.path_cooldown == 0 {
+            let mut shapes = Shapes {
+                world: ctx.world,
+                blocks: ctx.blocks,
+                table: ctx.physics,
+            };
+            mob.path = path::find(&mut shapes, mob.position, target);
+            mob.path_goal = target;
+            mob.path_cooldown = PATH_COOLDOWN;
+        }
+        while let Some(next) = mob.path.first() {
+            let close = (next[0] - mob.position[0]).hypot(next[1] - mob.position[2]);
+            if close < WAYPOINT_REACHED {
+                mob.path.remove(0);
+            } else {
+                intent.walk_to = Some((*next, fraction));
+                break;
+            }
+        }
     }
 
     /// Moves the mob one tick in the order the real game uses: the jump and the walking push
@@ -3620,6 +3670,32 @@ mod tests {
             "the fence held: {:?}",
             mobs.get(zombie).unwrap().position
         );
+    }
+
+    #[test]
+    fn a_zombie_walks_around_a_wall_to_reach_the_player() {
+        let mut fx = Fixture::new();
+        let ground = fx.surface() as i32;
+        // A 3 high wall across the way, 13 wide.
+        for x in -6..=6 {
+            for y in 0..3 {
+                fx.world.set_block(x, ground + y, 4, 1);
+            }
+        }
+        let mut mobs = quiet();
+        let (zombie, _) = mobs.spawn(MobKind::Zombie, [0.5, f64::from(ground), 0.5], 0.0);
+        let players = [player([0.5, f64::from(ground), 8.5])];
+        let mut out = MobOutput::default();
+        let mut crossed = None;
+        for tick in 0..500 {
+            fx.tick(&mut mobs, &players, 18_000, &mut out);
+            if crossed.is_none() && mobs.get(zombie).unwrap().position[2] > 5.0 {
+                crossed = Some(tick);
+            }
+        }
+        let tick = crossed.expect("it found the way around the wall");
+        eprintln!("zombie got past the wall after {tick} ticks");
+        assert!(tick < 400);
     }
 
     #[test]

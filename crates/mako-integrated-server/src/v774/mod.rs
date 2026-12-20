@@ -3,6 +3,7 @@ mod chests;
 mod crafting;
 mod drops;
 mod items;
+mod mob_path;
 mod mobs;
 mod placement;
 mod recipes;
