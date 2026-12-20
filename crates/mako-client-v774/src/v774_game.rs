@@ -133,6 +133,8 @@ const ENTITY_EVENT_TOTEM: i8 = 35;
 const ENTITY_EVENT_OP_FIRST: i8 = 24;
 const ENTITY_EVENT_OP_LAST: i8 = 28;
 /// The permission level that lets a player use game master blocks (Wiki: Permission level).
+/// The "Operator Items Tab" option of the real client, off by default.
+const OPERATOR_ITEMS_TAB: bool = false;
 const OPERATOR_LEVEL: i8 = 2;
 const LEVEL_EVENT_RECORD_START: i32 = 1010;
 const LEVEL_EVENT_RECORD_STOP: i32 = 1011;
@@ -165,6 +167,8 @@ pub struct Assets {
     /// The eighteen default skins (index, 64x64 image) for the tab list's faces.
     default_faces: Vec<(usize, mako_assets::Image)>,
     particle_sheet: mako_assets::Image,
+    /// The enchantment glint picture the GUI draws over enchanted items.
+    glint: Option<mako_assets::Image>,
     weather_textures: Option<(mako_assets::Image, mako_assets::Image)>,
     underwater: Option<mako_assets::Image>,
     /// The darkness vignette (`textures/misc/vignette.png`).
@@ -686,6 +690,8 @@ pub struct Game {
     shot_hurt_seconds: f32,
     /// Game ticks since the window opened, which the fire overlay animates by.
     fire_clock: f32,
+    /// Seconds the item glint has scrolled (the oracle's pinned clock in a shot).
+    glint_seconds: f32,
     weather: Weather,
     server_hud: ServerHud,
     titles: crate::v774_titles::Titles,
@@ -708,6 +714,8 @@ pub struct Game {
     stand_shown: i64,
     /// The permission level the server sent for the player.
     op_level: i8,
+    /// The creative screen's tab, kept between openings (the real client keeps it too).
+    creative_memory: (Option<usize>, bool),
     lids: lids::Lids,
     signs: signs::Signs,
     sign_dirty: Vec<[i32; 3]>,
@@ -940,6 +948,7 @@ impl Game {
             shot_last_tick: 0,
             shot_hurt_seconds: 0.0,
             fire_clock: 0.0,
+            glint_seconds: 0.0,
             weather: Weather::default(),
             server_hud: ServerHud::default(),
             titles: crate::v774_titles::Titles::default(),
@@ -956,6 +965,7 @@ impl Game {
             loom_flags: u64::MAX,
             stand_shown: -2,
             op_level: 0,
+            creative_memory: (Some(0), false),
             lids: lids::Lids::default(),
             signs: signs::Signs::default(),
             sign_dirty: Vec::new(),
@@ -1134,9 +1144,10 @@ pub fn load_assets_with(
     } else {
         log::warn!("missing dragon texture; dragon heads are not drawn");
     }
-    if let Some(image) = jar.glint_texture_v774() {
+    let glint = jar.glint_texture_v774();
+    if let Some(image) = &glint {
         let size = mako_render::v774::GLINT_TEX_SIZE;
-        entity_textures.push((entities::glint_slot(), [size, size], image.rgba));
+        entity_textures.push((entities::glint_slot(), [size, size], image.rgba.clone()));
     } else {
         log::warn!("missing enchantment glint texture; enchanted tridents show no glint");
     }
@@ -1206,6 +1217,7 @@ pub fn load_assets_with(
         entity_textures,
         default_faces,
         particle_sheet,
+        glint,
         weather_textures,
         underwater,
         vignette,
@@ -1602,6 +1614,11 @@ impl Game {
         renderer.set_brightness(self.options.gamma);
         self.assets.sprites.upload(renderer);
         self.assets.containers.upload(renderer);
+        if let Some(glint) = &self.assets.glint
+            && !renderer.set_glint_texture(glint)
+        {
+            log::warn!("the glint texture was rejected, enchanted items show no glint");
+        }
         if !renderer.set_particle_sheet(&self.assets.particle_sheet) {
             log::warn!("the particle sheet was rejected, effect particles are hidden");
         }
@@ -2766,7 +2783,38 @@ impl Game {
         let quarters = self.assets.icons.quarter_colours(name)?;
         let white = self.assets.registry.default_state("white_concrete")?;
         let solid = self.particle_texture(white as BlockState)?.rect;
-        Some(ItemTexture { solid, quarters })
+        let texels = self.item_texels(name);
+        Some(ItemTexture {
+            solid,
+            quarters,
+            texels,
+        })
+    }
+
+    /// Sheet UVs of the four quarters of an item's icon, from a texture cell it is given now.
+    fn item_texels(&mut self, name: &str) -> Option<[[f32; 4]; 4]> {
+        let registry = &self.assets.registry;
+        let (x, y) = self.entities.item_icon_origin(name, &mut |name| {
+            let dir = MinecraftDir::locate().ok()?;
+            let mut jar = dir.version(VERSION_ID).ok()?;
+            if let Some(model) = name.strip_prefix("model:") {
+                jar.held_model_v774(model)
+            } else if let Some(state) = name.strip_prefix("state:") {
+                let short = registry.short_name(state.parse().ok()?)?;
+                jar.held_model_v774(&format!("block/{short}"))
+            } else {
+                jar.held_item_v774(name)
+            }
+        })?;
+        let (w, h) = (
+            mako_render::entities::SHEET_WIDTH as f32,
+            mako_render::entities::SHEET_HEIGHT as f32,
+        );
+        Some(std::array::from_fn(|q| {
+            let u = (x + (q as u32 % 2) * 8) as f32;
+            let v = (y + (q as u32 / 2) * 8) as f32;
+            [u / w, v / h, (u + 8.0) / w, (v + 8.0) / h]
+        }))
     }
 
     fn item_particle_texture(&mut self, item_id: i32) -> Option<ItemTexture> {
@@ -2783,7 +2831,12 @@ impl Game {
         let quarters = self.assets.icons.quarter_colours(&name)?;
         let white = self.assets.registry.default_state("white_concrete")?;
         let solid = self.particle_texture(white as BlockState)?.rect;
-        Some(ItemTexture { solid, quarters })
+        let texels = self.item_texels(&name);
+        Some(ItemTexture {
+            solid,
+            quarters,
+            texels,
+        })
     }
 
     /// The block piece a sprinting player kicks up this tick.
@@ -2930,7 +2983,14 @@ impl Game {
             Some("glowstone" | "sea_lantern" | "shroomlight" | "lantern") => 15,
             _ => 0,
         };
-        let mut changed = self.world.relight_sky_box(lo, hi, 16, &opaque);
+        let dims = |state: mako_world_v774::BlockState| {
+            registry
+                .short_name(state)
+                .is_some_and(|name| name == "water")
+        };
+        let mut changed = self
+            .world
+            .relight_sky_box_dimmed(lo, hi, 16, &opaque, &dims);
         changed.extend(self.world.relight_block_box(lo, hi, 16, &opaque, &emission));
         for [x, y, z] in changed {
             self.mark_section_with_neighbours(SectionPos { x, y, z });
@@ -3866,6 +3926,14 @@ impl Game {
             }
             self.assets.icons.begin_frame();
             let renderer = &gfx.renderer;
+            if let Some(screen) = &mut self.pack_screen {
+                let icons = &mut self.assets.icons;
+                let mut upload =
+                    |slot, image: &mako_assets::Image| renderer.set_server_icon(slot, image);
+                screen.resolve_icons(&mut |key, image| {
+                    icons.slot_with(key, &mut upload, |_| Some(image.clone()))
+                });
+            }
             let icon_cache = &mut self.assets.icons;
             let banner_cache = &mut self.icon_banners;
             let mut resolve = |name: &str| {
@@ -3873,7 +3941,14 @@ impl Game {
                     |slot, image: &mako_assets::Image| renderer.set_server_icon(slot, image);
                 match name.split_once('|') {
                     Some((item, layers)) => icon_cache.slot_with(name, &mut upload, |read| {
-                        banner_item_icon(banner_cache, item, layers, read)
+                        match layers.strip_prefix("tint:") {
+                            Some(hex) => crate::v774_icons::build_icon_tinted(
+                                read,
+                                item,
+                                u32::from_str_radix(hex, 16).ok(),
+                            ),
+                            None => banner_item_icon(banner_cache, item, layers, read),
+                        }
                     }),
                     None => icon_cache.slot(name, &mut upload),
                 }
@@ -3900,7 +3975,7 @@ impl Game {
                     let items = &self.assets.items;
                     let carried = slot_icon(creative.cursor(), lookups, items, &mut resolve);
                     let grid = creative
-                        .grid_icons(&mut |id| item_icon(id, 1, lookups, items, &mut resolve));
+                        .grid_icons(&mut |slot| slot_icon(slot, lookups, items, &mut resolve));
                     tab_icons = creative
                         .tab_icon_ids()
                         .into_iter()
@@ -4021,6 +4096,7 @@ impl Game {
             if let Some(s) = self.frame_stats.as_mut().filter(|_| self.stats_live) {
                 s.phase(1, lap.lap());
             }
+            self.glint_seconds = (self.glint_seconds + dt) % 3600.0;
             let looked_at = target.and_then(|pos| {
                 let state = self.world.block(pos[0], pos[1], pos[2])?;
                 let name = self.assets.registry.block_name(state)?;
@@ -4037,6 +4113,7 @@ impl Game {
             );
             let ui = gfx.renderer.ui_mut();
             ui.begin(width, height, scale);
+            ui.set_glint_time(self.glint_seconds);
             if let Some(worlds) = &self.worlds {
                 let cursor = (
                     self.cursor.0 / scale.max(1.0),
@@ -4095,6 +4172,9 @@ impl Game {
                     self.debug.draw(ui, snapshot);
                 }
             }
+            if let Some(creative) = &self.creative {
+                self.creative_memory = creative.memory();
+            }
             if self.inventory_open {
                 let mouse = (self.cursor.0 / scale, self.cursor.1 / scale);
                 match &self.creative {
@@ -4104,6 +4184,7 @@ impl Game {
                         &self.assets.containers,
                         &grid,
                         &icons[MENU_HOTBAR_FIRST..MENU_HOTBAR_END],
+                        &icons,
                         &tab_icons,
                         carried,
                     ),
@@ -4169,6 +4250,41 @@ impl Game {
                             );
                         }
                     }
+                }
+            }
+            if self.inventory_open
+                && let Some(creative) = &self.creative
+                && let Some(stack) =
+                    creative.hovered_slot((self.cursor.0 / scale, self.cursor.1 / scale), ui.size())
+                && carried.is_empty()
+            {
+                let lines = crate::v774_tooltip::lines(
+                    &stack,
+                    &self.world.registries,
+                    &self.assets.items,
+                    self.chat.lang(),
+                );
+                let mut lines = lines;
+                if !lines.is_empty() {
+                    let tabs = creative
+                        .hovered_tabs((self.cursor.0 / scale, self.cursor.1 / scale), ui.size());
+                    for (at, name) in tabs.into_iter().enumerate() {
+                        lines.insert(
+                            (1 + at).min(lines.len()),
+                            crate::v774_tooltip::TooltipLine {
+                                text: name.to_string(),
+                                color: 0x5555ff,
+                                italic: false,
+                            },
+                        );
+                    }
+                    crate::v774_chat::draw_tooltip_spaced(
+                        ui,
+                        &crate::v774_tooltip::spans(lines),
+                        (self.cursor.0 / scale, self.cursor.1 / scale),
+                        10.0,
+                        2.0,
+                    );
                 }
             }
             if self.inventory_open && self.creative.is_none() {
@@ -4998,7 +5114,22 @@ impl Game {
         self.recipe_book.screen_opened(Screen::Inventory);
         self.creative = (self.local.game_mode() == GAME_MODE_CREATIVE).then(|| {
             let mut creative = Creative::new(&self.assets.items, self.chat.lang());
-            creative.set_operator(self.op_level >= OPERATOR_LEVEL);
+            // The real client lists the operator items tab only when its option (off by default)
+            // is on, even for operators (oracle run 50577188211, player with `op`).
+            creative.set_operator(OPERATOR_ITEMS_TAB && self.op_level >= OPERATOR_LEVEL);
+            creative.resolve_variants(&self.world.registries, &|slot| {
+                crate::v774_tooltip::lines(
+                    slot,
+                    &self.world.registries,
+                    &self.assets.items,
+                    self.chat.lang(),
+                )
+                .iter()
+                .map(|line| line.text.as_str())
+                .collect::<Vec<_>>()
+                .join(" ")
+            });
+            creative.remember(self.creative_memory);
             creative
         });
         self.set_grab(false);
@@ -5041,6 +5172,9 @@ impl Game {
         // real world time plays the fire frames of that tick.
         if let Some(time) = frame.real_time {
             self.fire_clock = time as f32;
+        }
+        if let Some(millis) = frame.glint_millis {
+            self.glint_seconds = (millis / 1000.0).rem_euclid(3600.0) as f32;
         }
         self.lids.force_openness(frame.lid_openness);
         // The oracle's typed text and keys reach the open chat before the step that closes it.
@@ -5117,6 +5251,11 @@ impl Game {
             self.cursor = (x * scale, y * scale);
         }
         for (code, text) in frame.keys {
+            if self.inventory_open
+                && let Some(creative) = self.creative.as_mut().filter(|c| c.typing())
+            {
+                creative.key(code, text.as_deref());
+            }
             if self.server_screens.is_open() {
                 let out = self.server_screens.key(
                     code,
@@ -5237,7 +5376,14 @@ impl Game {
                     .and_then(|()| crate::screenshot::write_png(&path, &shot))
             });
         match saved {
-            Some(Ok(())) => log::info!("saved harness frame {}", path.display()),
+            Some(Ok(())) => log::info!(
+                "saved harness frame {} feet {:?} eye {:?} view eye {:?} pose {:?}",
+                path.display(),
+                self.local.feet(),
+                self.camera.eye().to_array(),
+                self.view_cam.eye().to_array(),
+                self.local.physics().pose
+            ),
             Some(Err(error)) => log::warn!("cannot save {}: {error:#}", path.display()),
             None => log::warn!("no frame to save for {name}"),
         }
@@ -6144,6 +6290,13 @@ impl ApplicationHandler for Game {
                     return;
                 }
                 if self.consent.is_some() || self.pack_screen.is_some() {
+                    if pressed
+                        && self.consent.is_none()
+                        && code != KeyCode::Escape
+                        && let Some(screen) = &mut self.pack_screen
+                    {
+                        screen.key(code, event.text.as_deref());
+                    }
                     if pressed && code == KeyCode::Escape {
                         if self.consent.is_some() {
                             self.consent_answer(false);
