@@ -622,6 +622,22 @@ fn interaction_string(packet: &InteractionPacket) -> Result<Option<String>> {
     })
 }
 
+/// The sequence of the first Use Item On packet of a recording: the last var int of its wire
+/// bytes (hand, position, face, three cursor floats, inside and world border flags come before).
+fn first_use_item_sequence(ticks: &[Value]) -> Result<Option<i32>> {
+    for tick in ticks {
+        for packet in tick["packets"].as_array().into_iter().flatten() {
+            if packet["type"].as_str() != Some("use_item") {
+                continue;
+            }
+            let bytes = hex_bytes(&packet["wire"])?;
+            let mut at = 24;
+            return Ok(Some(read_var_int(&bytes, &mut at)?));
+        }
+    }
+    Ok(None)
+}
+
 fn java_packets(expected: &Value) -> Result<Vec<String>> {
     let mut list = Vec::new();
     for p in expected["packets"].as_array().ok_or("packets")? {
@@ -998,6 +1014,14 @@ fn replay(path: &Path) -> Result<Vec<String>> {
     let (initial, recorded) = ticks.split_first().ok_or("empty trace")?;
     let mut fixture = Fixture::from_scenario(&scenario, &trace)?;
     let mut local = build_local_player(&fixture, &scenario, initial)?;
+    if scenario["received_wire"].as_bool().unwrap_or(false) {
+        // The real client sends some Use Item On packets while the run is being set up, after
+        // the initial snapshot (a use key still held from the scenario before): the sequence the
+        // run's own first click carries is the one to start from.
+        if let Some(first) = first_use_item_sequence(recorded)? {
+            local.replace_interactor(Interactor::with_sequence(first - 1));
+        }
+    }
     // `door_inside` intentionally starts inside a door outline. Vanilla keeps the teleported
     // standing pose for the short interaction sequence, so preserve that starting pose in
     // this artificial overlap instead of letting collision recovery turn it into crawling.

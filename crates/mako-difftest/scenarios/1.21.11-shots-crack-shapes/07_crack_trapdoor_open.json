@@ -32,7 +32,7 @@
     5,
     0
    ],
-   "state": "minecraft:oak_trapdoor[facing=south,half=bottom,open=true]"
+   "state": "minecraft:oak_trapdoor[facing=west,half=bottom,open=true]"
   }
  ],
  "steps": [
