@@ -138,6 +138,9 @@ fn parse(command: &str) -> Option<Command> {
         "raid_omen" => (111, ParticleData::None),
         "trial_omen" => (112, ParticleData::None),
         "sculk_soul" => (37, ParticleData::None),
+        "shriek" => (103, ParticleData::Shriek(0)),
+        "flash" => (42, ParticleData::Color(-1)),
+        "fishing" => (31, ParticleData::None),
         "sculk_charge_pop" => (39, ParticleData::None),
         "gust" => (24, ParticleData::None),
         "small_gust" => (25, ParticleData::None),
@@ -257,7 +260,7 @@ fn born_stats(born: &Value) -> [Vec<f64>; 6] {
     out
 }
 
-const SPAWN_KINDS: [&str; 77] = [
+const SPAWN_KINDS: [&str; 80] = [
     "dust",
     "dust_color_transition",
     "note",
@@ -329,6 +332,9 @@ const SPAWN_KINDS: [&str; 77] = [
     "landing_obsidian_tear",
     "falling_nectar",
     "falling_spore_blossom",
+    "shriek",
+    "flash",
+    "fishing",
     "dripping_water",
     "dripping_lava",
     "dripping_honey",
@@ -634,7 +640,8 @@ fn motion_matches_the_real_particles_tick_by_tick() {
                         }
                     }
                 }
-                if base != "splash" {
+                // The fishing splash picks its sprite phase at birth: see `fishing_sprites_*`.
+                if base != "splash" && base != "fishing" {
                     let cell = match p.sprite {
                         Sprite::Sheet { cell } => (cell[1] * 16 + cell[0]) as usize,
                         _ => usize::MAX,
@@ -1143,4 +1150,73 @@ fn block_state_types_match_the_real_ones() {
         }
         assert!(failures.is_empty(), "{label}: {}", failures.join("; "));
     }
+}
+
+/// The fishing splash shows 0, 0, 1, 2 over and over from a random phase: every recorded track
+/// is a rotation of that, and ours gives every rotation.
+#[test]
+fn fishing_sprites_follow_the_real_cycle() {
+    let data = fixture();
+    let (label, entry) = data["types"]
+        .as_object()
+        .unwrap()
+        .iter()
+        .find(|(l, _)| short(l).starts_with("fishing"))
+        .unwrap();
+    let cycle = [0u8, 0, 1, 2];
+    let digit = |name: &str| name.chars().last().unwrap().to_digit(10).unwrap() as u8;
+    let rotation_of = |seq: &[u8]| -> Option<usize> {
+        (0..4).find(|&r| {
+            seq.iter()
+                .enumerate()
+                .all(|(i, &d)| cycle[(i + r) % 4] == d)
+        })
+    };
+    for track in entry["tracks"].as_array().unwrap() {
+        let seq: Vec<u8> = track["ticks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|row| digit(row[7].as_str().unwrap()))
+            .collect();
+        // The first row of a track may sit one tick before the cycle starts.
+        assert!(
+            rotation_of(&seq)
+                .or_else(|| rotation_of(&seq[1..]))
+                .is_some(),
+            "{label}: {seq:?}"
+        );
+    }
+    let sheet = sheet_cells();
+    let first = sheet.iter().find(|(_, n)| n == "splash_0").unwrap().0;
+    let world = World::new();
+    let mut rng = Rng::new(9);
+    let mut boxes = Vec::new();
+    let mut seen = [false; 4];
+    for _ in 0..200 {
+        let kind = more::kind(31).unwrap();
+        let mut p = more::make(
+            kind,
+            [0.5, 70.0, 0.5],
+            [0.0; 3],
+            &ParticleData::None,
+            None,
+            &mut rng,
+        )
+        .unwrap();
+        let mut seq = Vec::new();
+        for _ in 0..8 {
+            if !step(&mut p, &world, &mut boxes, &mut rng) {
+                break;
+            }
+            if let Sprite::Sheet { cell } = p.sprite {
+                seq.push(((cell[1] * 16 + cell[0]) as usize - first) as u8);
+            }
+        }
+        if seq.len() == 8 {
+            let r = rotation_of(&seq[1..]).expect("a rotation of 0, 0, 1, 2");
+            seen[r] = true;
+        }
+    }
+    assert!(seen.iter().all(|&s| s), "{seen:?}");
 }
