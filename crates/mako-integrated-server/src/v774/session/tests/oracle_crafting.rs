@@ -7,14 +7,15 @@
 use std::fs;
 use std::path::PathBuf;
 
+use mako_protocol::v774::nbt::Nbt;
 use serde_json::Value;
 
 use super::*;
 use mako_protocol::v774::recipe_book::RecipeDisplay;
 use mako_protocol::v774::recipe_book::clientbound::RecipeBookAdd as RealAdd;
 use mako_protocol::v774::slot::{
-    BannerPatternLayer, DataComponent, FilterableString, PotionContents, RegistryHolder,
-    WrittenBookContent,
+    BannerPatternLayer, DataComponent, FilterableNbt, FilterableString, PotionContents,
+    RegistryHolder, WrittenBookContent,
 };
 
 type Result<T = ()> = std::result::Result<T, Box<dyn std::error::Error>>;
@@ -113,6 +114,51 @@ fn text_of(ids: &HashMap<String, i32>, text: &Value) -> Slot {
     }
 }
 
+/// The real client's menu and cursor at `settle`, rebuilt from the real server's packets.
+fn real_state(ticks: &[Value], settle: i64) -> Result<(Vec<Slot>, Slot)> {
+    let mut menu: Vec<Slot> = Vec::new();
+    let mut cursor = Slot::empty();
+    for tick in ticks {
+        if tick["tick"].as_i64().ok_or("tick")? > settle {
+            break;
+        }
+        for p in tick["packets"].as_array().into_iter().flatten() {
+            let Some(wire) = p["wire"].as_str() else {
+                continue;
+            };
+            let bytes = from_hex(wire);
+            let mut r = &bytes[..];
+            match p["type"].as_str().unwrap_or("") {
+                "recv_container_set_content" => {
+                    let _window = mako_protocol::codec::read_var_int(&mut r)?;
+                    let _state = mako_protocol::codec::read_var_int(&mut r)?;
+                    let count = mako_protocol::codec::read_var_int(&mut r)?;
+                    menu.clear();
+                    for _ in 0..count {
+                        menu.push(Slot::read(&mut r)?);
+                    }
+                    cursor = Slot::read(&mut r)?;
+                }
+                "recv_container_set_slot" => {
+                    let _window = mako_protocol::codec::read_var_int(&mut r)?;
+                    let _state = mako_protocol::codec::read_var_int(&mut r)?;
+                    let index = i16::from_be_bytes([r[0], r[1]]);
+                    r = &r[2..];
+                    let slot = Slot::read(&mut r)?;
+                    if let Ok(at) = usize::try_from(index)
+                        && at < menu.len()
+                    {
+                        menu[at] = slot;
+                    }
+                }
+                "recv_set_cursor_item" => cursor = Slot::read(&mut r)?,
+                _ => {}
+            }
+        }
+    }
+    Ok((menu, cursor))
+}
+
 /// What a click of the real client asked of the server.
 enum Action {
     Click { slot: i16, button: i8, mode: i32 },
@@ -120,7 +166,7 @@ enum Action {
     Close,
 }
 
-fn replay(name: &str) -> Result<usize> {
+fn replay(name: &str, mismatches: &mut Vec<String>) -> Result<usize> {
     let scenario = json("scenarios", name)?;
     let trace = json("traces", name)?;
     let items = items()?;
@@ -183,7 +229,8 @@ fn replay(name: &str) -> Result<usize> {
         let mut added = Vec::new();
         if command.contains("banner_patterns") {
             added.push(DataComponent::BannerPatterns(vec![BannerPatternLayer {
-                pattern: RegistryHolder::Registry(0),
+                // Real wire of the oracle's give (border): registry id 1.
+                pattern: RegistryHolder::Registry(1),
                 color: 14,
             }]));
         }
@@ -196,14 +243,18 @@ fn replay(name: &str) -> Result<usize> {
                     },
                     author: "A".into(),
                     generation: 0,
-                    pages: Vec::new(),
+                    pages: vec![FilterableNbt {
+                        raw: Nbt::String("hi".into()),
+                        filtered: None,
+                    }],
                     resolved: false,
                 },
             )));
         }
         if command.contains("potion_contents") {
             added.push(DataComponent::PotionContents(Box::new(PotionContents {
-                potion_id: Some(0),
+                // Real wire of the oracle's give (poison): registry id 28.
+                potion_id: Some(28),
                 custom_color: None,
                 custom_effects: Vec::new(),
                 custom_name: None,
@@ -376,6 +427,33 @@ fn replay(name: &str) -> Result<usize> {
             "{name}: group {index} (tick {}) cursor",
             groups[index].0
         );
+        // The components of what the real server put in the menu and on the cursor (the wires
+        // hold them; the listing above records item and count only). The real menu is rebuilt
+        // from the content, slot and cursor packets up to the settle tick.
+        let (real_menu, real_cursor) = real_state(tick_list, settle)?;
+        for (slot, real_slot) in real_menu.iter().enumerate() {
+            let mine = &ours[slot];
+            if mine.is_empty() || real_slot.is_empty() {
+                continue;
+            }
+            let a = format!("{:?} / {:?}", mine.added, mine.removed);
+            let b = format!("{:?} / {:?}", real_slot.added, real_slot.removed);
+            if a != b {
+                mismatches.push(format!(
+                    "{name} group {index} slot {slot}:\n  ours {a}\n  real {b}"
+                ));
+            }
+        }
+        if !real_cursor.is_empty() && !session.inventory.cursor.is_empty() {
+            let mine = &session.inventory.cursor;
+            let a = format!("{:?} / {:?}", mine.added, mine.removed);
+            let b = format!("{:?} / {:?}", real_cursor.added, real_cursor.removed);
+            if a != b {
+                mismatches.push(format!(
+                    "{name} group {index} cursor:\n  ours {a}\n  real {b}"
+                ));
+            }
+        }
         compared += 1;
     }
     Ok(compared)
@@ -385,6 +463,7 @@ fn replay(name: &str) -> Result<usize> {
 fn crafting_matches_the_real_server() {
     let mut total = 0;
     let mut failures = Vec::new();
+    let mut mismatches: Vec<String> = Vec::new();
     for name in [
         "c01_axe_and_mirror",
         "c02_shapeless_book",
@@ -407,7 +486,9 @@ fn crafting_matches_the_real_server() {
         "p01_place_inventory",
         "p02_place_table",
     ] {
-        let result = std::panic::catch_unwind(|| replay(name));
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            replay(name, &mut mismatches)
+        }));
         match result {
             Ok(Ok(n)) => {
                 println!("{name}: {n} menu states match the real client");
@@ -423,5 +504,14 @@ fn crafting_matches_the_real_server() {
         }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
+    // Known, written in the checklist row: the real server gives a taken extended map a new id
+    // (0 here, the first fresh one) and its own data; this server holds no map data and keeps
+    // the id.
+    mismatches.retain(|m| !m.starts_with("c15_map_extend") || !m.contains("cursor"));
+    assert!(
+        mismatches.is_empty(),
+        "components differ from the real server:\n{}",
+        mismatches.join("\n")
+    );
     assert!(total >= 90, "only {total} menu states compared");
 }

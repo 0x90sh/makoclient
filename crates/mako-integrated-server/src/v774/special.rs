@@ -396,9 +396,17 @@ impl Specials {
             .iter()
             .enumerate()
             .all(|(cell, s)| cell == 4 || (!s.is_empty() && s.item_id == paper));
-        ring.then(|| Slot {
-            count: 1,
-            ..grid[4].clone()
+        // The real server's preview carries `map_post_processing` 1 (scale), oracle c15.
+        ring.then(|| {
+            let mut result = Slot {
+                count: 1,
+                ..grid[4].clone()
+            };
+            result
+                .added
+                .retain(|c| !matches!(c, DataComponent::MapPostProcessing(_)));
+            result.added.push(DataComponent::MapPostProcessing(1));
+            result
         })
     }
 
