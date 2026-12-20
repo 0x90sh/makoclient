@@ -71,8 +71,10 @@ fn heard(trace: &Value) -> Result<Vec<Heard>> {
             if s["relative"].as_bool() == Some(true) {
                 continue;
             }
+            // A sound queued for later is logged when queued: it starts `queued` ticks on.
+            let queued = s["queued"].as_u64().unwrap_or(0) as usize;
             out.push(Heard {
-                tick: i,
+                tick: i + queued,
                 event: id.strip_prefix("minecraft:").unwrap_or(id).to_string(),
                 source: s["source"].as_str().ok_or("source")?.to_string(),
                 volume: hex32(&s["volume"])?,
@@ -111,7 +113,8 @@ const SOURCES: [&str; 11] = [
     "voice", "ui",
 ];
 
-const WORLD: [&str; 31] = [
+const WORLD: [&str; 32] = [
+    "vault_far",
     "shrieker",
     "trial_spawner",
     "crafter",
@@ -409,5 +412,28 @@ fn jukebox_records_play_as_in_vanilla_1_21_11() -> Result<()> {
         assert_eq!((real.volume, real.pitch), (mako_audio::RECORD_VOLUME, 1.0));
         assert!(near(real.at, centre), "{:?}", real.at);
     }
+    Ok(())
+}
+
+/// A far away event's sound is late: the vault 14 blocks from the camera queued its activation
+/// sound 7 ticks ahead, which is our formula's half tick per block.
+#[test]
+fn far_event_sounds_are_queued_as_late_as_ours() -> Result<()> {
+    let trace = read("vault_far")?;
+    let mut checked = 0;
+    for tick in trace["ticks"].as_array().ok_or("ticks")? {
+        for s in tick["sounds"].as_array().into_iter().flatten() {
+            if s["id"] == "minecraft:block.vault.activate" {
+                let camera = [0.5, 4.0 + f64::from(1.62_f32), 0.5];
+                let d2: f64 = [0.5 - camera[0], 4.5 - camera[1], 14.5 - camera[2]]
+                    .iter()
+                    .map(|d| d * d)
+                    .sum();
+                assert_eq!(s["queued"].as_u64(), Some(u64::from(delay_ticks(d2))));
+                checked += 1;
+            }
+        }
+    }
+    assert_eq!(checked, 1);
     Ok(())
 }
