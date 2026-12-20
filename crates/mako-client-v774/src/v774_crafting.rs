@@ -211,11 +211,13 @@ mod tests {
             rgb: 0x808080,
             count: 4,
             slot: None,
+            glint: false,
         };
         let cursor = SlotIcon {
             rgb: 0x909090,
             count: 1,
             slot: None,
+            glint: false,
         };
         let mut ui = Ui::new();
         ui.begin(1280, 720, 3.0);

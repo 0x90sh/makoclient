@@ -1,0 +1,168 @@
+{
+ "name": "gl01_glint",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "creative": false,
+ "inventory": [
+  {
+   "slot": 0,
+   "item": "minecraft:cobblestone",
+   "count": 32
+  },
+  {
+   "slot": 1,
+   "item": "minecraft:diamond",
+   "count": 3
+  },
+  {
+   "slot": 11,
+   "item": "minecraft:oak_planks",
+   "count": 7
+  },
+  {
+   "slot": 26,
+   "item": "minecraft:apple",
+   "count": 1
+  }
+ ],
+ "events": [
+  {
+   "tick": 3,
+   "ui": {
+    "open": "inventory"
+   }
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "gl01_0"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "gl01_1"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "gl01_2"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "screenshot": "gl01_3"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "gl01_4"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "gl01_5"
+  },
+  {
+   "ticks": 13,
+   "keys": "",
+   "screenshot": "gl01_6"
+  },
+  {
+   "ticks": 21,
+   "keys": "",
+   "screenshot": "gl01_7"
+  },
+  {
+   "ticks": 34,
+   "keys": "",
+   "screenshot": "gl01_8"
+  }
+ ],
+ "hotbar": [
+  {
+   "slot": 0,
+   "item": "minecraft:diamond_sword",
+   "count": 1
+  },
+  {
+   "slot": 1,
+   "item": "minecraft:diamond_sword",
+   "count": 1,
+   "ench": [
+    {
+     "id": "minecraft:sharpness",
+     "level": 1
+    }
+   ]
+  },
+  {
+   "slot": 2,
+   "item": "minecraft:golden_apple",
+   "count": 1
+  },
+  {
+   "slot": 3,
+   "item": "minecraft:enchanted_golden_apple",
+   "count": 1
+  },
+  {
+   "slot": 4,
+   "item": "minecraft:enchanted_book",
+   "count": 1
+  },
+  {
+   "slot": 5,
+   "item": "minecraft:diamond_chestplate",
+   "count": 1
+  },
+  {
+   "slot": 6,
+   "item": "minecraft:diamond_chestplate",
+   "count": 1,
+   "ench": [
+    {
+     "id": "minecraft:protection",
+     "level": 1
+    }
+   ]
+  },
+  {
+   "slot": 7,
+   "item": "minecraft:bow",
+   "count": 1,
+   "ench": [
+    {
+     "id": "minecraft:power",
+     "level": 1
+    }
+   ]
+  },
+  {
+   "slot": 8,
+   "item": "minecraft:stick",
+   "count": 1
+  }
+ ]
+}
