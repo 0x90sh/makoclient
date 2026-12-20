@@ -1,0 +1,61 @@
+{
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "wire": true,
+ "blocks": [
+  {
+   "from": [
+    -5,
+    3,
+    -5
+   ],
+   "to": [
+    7,
+    3,
+    8
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    0,
+    5,
+    3
+   ],
+   "to": [
+    0,
+    5,
+    3
+   ],
+   "state": "minecraft:slime_block"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 3,
+   "keys": ""
+  },
+  {
+   "ticks": 1,
+   "keys": "C"
+  },
+  {
+   "ticks": 8,
+   "keys": ""
+  }
+ ],
+ "probe": [
+  [
+   0,
+   5,
+   3
+  ]
+ ],
+ "received_wire": true,
+ "name": "accept_break_instant_ack"
+}
