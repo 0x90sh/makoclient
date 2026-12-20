@@ -767,6 +767,8 @@ pub struct Game {
     loom_flags: u64,
     /// The result item the smithing table's stand picture shows (-1 for none, -2 for unset).
     stand_shown: i64,
+    /// The world spawn the compass points at: its dimension and block.
+    spawn: Option<(String, [i32; 3])>,
     /// What the inventory's player model was last built from (0: nothing).
     preview_shown: u64,
     /// The permission level the server sent for the player.
@@ -1008,6 +1010,7 @@ impl Game {
             map_preview: None,
             loom_flags: u64::MAX,
             stand_shown: -2,
+            spawn: None,
             preview_shown: 0,
             op_level: 0,
             lids: lids::Lids::default(),
@@ -2356,7 +2359,12 @@ impl Game {
                 self.mod_hud.leave_server();
                 self.restyle();
             }
+            PlayEvent::SpawnPosition(spawn) => {
+                let at = spawn.global_pos.block_pos();
+                self.spawn = Some((spawn.global_pos.dimension.clone(), [at.x, at.y, at.z]));
+            }
             PlayEvent::Respawn(respawn) => {
+                self.dimension_name = respawn.spawn.dimension.clone();
                 log::info!(
                     "respawn: dimension {} type {} game mode {} kept {:#04x} flat {}",
                     respawn.spawn.dimension,
@@ -3882,9 +3890,39 @@ impl Game {
             let renderer = &gfx.renderer;
             let icon_cache = &mut self.assets.icons;
             let banner_cache = &mut self.icon_banners;
+            // The clock and compass frames of this moment (overworld only: elsewhere both spin
+            // at random, which is not measured, so they keep frame 0).
+            let in_overworld = self.dimension_name == "minecraft:overworld";
+            let clock_frame = in_overworld.then(|| {
+                crate::v774_dynamic_icons::clock_frame(self.day.time().rem_euclid(24000.0))
+            });
+            let [player_x, _, player_z] = self.local.position();
+            let compass_frame = self
+                .spawn
+                .as_ref()
+                .filter(|(dimension, _)| *dimension == self.dimension_name)
+                .map(|(_, at)| {
+                    crate::v774_dynamic_icons::compass_frame(
+                        (player_x, player_z),
+                        self.local.yaw(),
+                        (at[0], at[2]),
+                    )
+                });
             let mut resolve = |name: &str| {
                 let mut upload =
                     |slot, image: &mako_assets::Image| renderer.set_server_icon(slot, image);
+                let frame = match name {
+                    "minecraft:clock" => clock_frame,
+                    "minecraft:compass" => compass_frame,
+                    _ => None,
+                };
+                if let Some(texture) =
+                    frame.and_then(|frame| crate::v774_dynamic_icons::frame_texture(name, frame))
+                {
+                    return icon_cache.slot_with(&texture.clone(), &mut upload, |read| {
+                        crate::v774_icons::build_frame_icon(read, &texture)
+                    });
+                }
                 match name.split_once('|') {
                     Some((item, layers)) => icon_cache.slot_with(name, &mut upload, |read| {
                         banner_item_icon(banner_cache, item, layers, read)

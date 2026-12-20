@@ -770,6 +770,23 @@ fn pick_special(node: &Value) -> Option<(String, Vec<Value>)> {
 
 /// Builds the 64x64 icon of an item (`minecraft:apple`), or `None` when its
 /// definition or textures are missing from the jar.
+/// The flat icon of one texture of the jar (a frame of the clock or the compass).
+pub fn build_frame_icon(read: &mut Reader, texture: &str) -> Option<Image> {
+    let mut model = Model {
+        textures: HashMap::new(),
+        elements: Vec::new(),
+        generated: true,
+        gui: None,
+        front_light: false,
+    };
+    model
+        .textures
+        .insert("layer0".to_string(), texture.to_string());
+    let mut canvas = Canvas::new();
+    draw_layers(&mut canvas, read, &model, &[])?;
+    Some(canvas.into_image())
+}
+
 pub fn build_icon(read: &mut Reader, item: &str) -> Option<Image> {
     if item.contains('|') {
         // A patterned banner: `ItemIcons::slot_with` builds those from their flag.
