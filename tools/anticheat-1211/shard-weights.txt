@@ -4,6 +4,7 @@ brand 8
 break-creative 13
 break-front 16
 break-instant 13
+break-nocube 14
 break-sweep 15
 break-under 14
 break-water 16
