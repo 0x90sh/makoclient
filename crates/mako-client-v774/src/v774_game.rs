@@ -2906,6 +2906,14 @@ impl Game {
         if let Some((id, position, yaw)) = self.local.controlled_vehicle() {
             self.world.entities.place(id, position, yaw);
         }
+        let crumbs: Vec<_> = self.local.drain_eat_crumbs().collect();
+        for bite in crumbs {
+            if let Some(texture) = self.item_particle_texture(bite.item_id) {
+                self.effects.set_setting(self.effect_setting());
+                self.effects
+                    .eat_crumbs(bite.eye, bite.yaw, bite.pitch, bite.count, texture);
+            }
+        }
         for sound in self.local.drain_motion_sounds() {
             v774_motion_sounds::play(
                 &sound,

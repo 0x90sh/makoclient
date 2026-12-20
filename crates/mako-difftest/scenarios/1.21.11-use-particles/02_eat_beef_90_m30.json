@@ -1,0 +1,44 @@
+{
+ "name": "eat_beef_90_m30",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 90,
+  "pitch": -30
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    16
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "food": 6,
+ "hotbar": [
+  {
+   "slot": 0,
+   "item": "minecraft:cooked_beef",
+   "count": 4
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 20,
+   "keys": ""
+  },
+  {
+   "ticks": 40,
+   "keys": "U"
+  }
+ ],
+ "record_particles": true
+}
