@@ -572,6 +572,8 @@ pub struct Game {
     /// The shot harness tick last fed to the entity clock (`harness_tick_clock`).
     #[cfg(feature = "dev")]
     shot_last_tick: u32,
+    /// Harness ticks the hurt timer has still to run (`harness_tick_clock` scenarios).
+    shot_hurt_seconds: f32,
     /// Game ticks since the window opened, which the fire overlay animates by.
     fire_clock: f32,
     weather: Weather,
@@ -810,6 +812,7 @@ impl Game {
             shot_game_time: None,
             #[cfg(feature = "dev")]
             shot_last_tick: 0,
+            shot_hurt_seconds: 0.0,
             fire_clock: 0.0,
             weather: Weather::default(),
             server_hud: ServerHud::default(),
@@ -1068,6 +1071,13 @@ pub fn load_assets_with(
     })
 }
 
+/// The jar ships `font/include/unifont.json` as an empty stub: the real list of unifont providers
+/// (the fallback for symbols, CJK and the rest) is in the asset index, so font files read from
+/// there first. Without it every character outside the bitmap pages drew as a box.
+fn font_file_comes_from_assets(path: &str) -> bool {
+    path.starts_with("assets/minecraft/font/")
+}
+
 /// The game's own font, from the font JSON in the jar and the unifont files in
 /// the asset index. `None` keeps the stand-in font.
 fn load_text_font(
@@ -1082,11 +1092,17 @@ fn load_text_font(
         .ok()
         .map(|store| store.with_packs(packs.to_vec()));
     let mut read = |path: &str| -> Option<Vec<u8>> {
+        let name = path.strip_prefix("assets/");
+        let from_store = |name: Option<&str>| store.as_ref()?.read(name?).ok();
+        if font_file_comes_from_assets(path)
+            && let Some(bytes) = from_store(name)
+        {
+            return Some(bytes);
+        }
         if let Ok(bytes) = jar.read(path) {
             return Some(bytes);
         }
-        let name = path.strip_prefix("assets/")?;
-        store.as_ref()?.read(name).ok()
+        from_store(name)
     };
     let font = mako_render::McFont::load(&mut read);
     match &font {
@@ -1150,18 +1166,29 @@ fn general_statistics(
     let [types, custom] = names.as_slice() else {
         return Vec::new();
     };
-    packet
+    // The real screen lists every statistic of the type, zero when the server sent none.
+    let mut rows = Vec::new();
+    let mut id = 0;
+    while let Some(name) = custom.name(id) {
+        rows.push(crate::v774_pause::StatRow {
+            name: name.strip_prefix("minecraft:").unwrap_or(name).to_string(),
+            value: 0,
+        });
+        id += 1;
+    }
+    for entry in packet
         .entries
         .iter()
         .filter(|entry| types.name(entry.category_id) == Some("minecraft:custom"))
-        .filter_map(|entry| {
-            let name = custom.name(entry.statistic_id)?;
-            Some(crate::v774_pause::StatRow {
-                name: name.strip_prefix("minecraft:").unwrap_or(name).to_string(),
-                value: entry.value,
-            })
-        })
-        .collect()
+    {
+        if let Some(row) = usize::try_from(entry.statistic_id)
+            .ok()
+            .and_then(|index| rows.get_mut(index))
+        {
+            row.value = entry.value;
+        }
+    }
+    rows
 }
 
 /// The entity type names in id order from the game's registries report: a vanilla server does
@@ -1542,6 +1569,12 @@ impl Game {
         let logical = (self.cursor.0 / scale, self.cursor.1 / scale);
         let size = (width as f32 / scale, height as f32 / scale);
         if self.containers.is_open(&self.world.inventory) {
+            if button == 1
+                && let Some(screen) = self.containers.book_screen()
+                && self.recipe_book.press_right(logical, size, screen) == Press::Handled
+            {
+                return;
+            }
             if button == 0
                 && let Some(screen) = self.containers.book_screen()
             {
@@ -1582,6 +1615,16 @@ impl Game {
         }
         let table = table_open(&self.world.inventory);
         let layout = self.recipe_book.layout(size.0);
+        if button == 1 {
+            let screen = if table {
+                Screen::Table
+            } else {
+                Screen::Inventory
+            };
+            if self.recipe_book.press_right(logical, size, screen) == Press::Handled {
+                return;
+            }
+        }
         if button == 0 {
             let container_id = self
                 .world
@@ -1899,7 +1942,11 @@ impl Game {
                     }
                     #[cfg(feature = "dev")]
                     if self.shots.is_some()
-                        && self.world.registries.entries("minecraft:banner_pattern") == 0
+                        && self
+                            .world
+                            .registries
+                            .tag("minecraft:banner_pattern", "minecraft:no_item_required")
+                            .is_none()
                     {
                         // The oracle's banner pattern registry and tags stand in for what the
                         // hosted world does not send, so the loom lists its patterns.
@@ -1915,7 +1962,9 @@ impl Game {
                                 .flatten()
                                 .filter_map(|n| n.as_str().map(str::to_string))
                                 .collect();
-                            registry.set_names("minecraft:banner_pattern", &names);
+                            if registry.entries("minecraft:banner_pattern") == 0 {
+                                registry.set_names("minecraft:banner_pattern", &names);
+                            }
                             for (tag, ids) in patterns["tags"].as_object().into_iter().flatten() {
                                 let ids: Vec<i32> = ids
                                     .as_array()
@@ -2886,7 +2935,14 @@ impl Game {
     }
 
     fn step_player(&mut self, dt: f32) {
-        self.hurt_view.advance(dt);
+        // A scenario on the harness tick clock runs the hurt tilt in scenario ticks, as the
+        // entity animations do (the frames of a shot run fast and carry no wall time).
+        let hurt_dt = if entities::SHOT_TICK_CLOCK.load(std::sync::atomic::Ordering::Relaxed) {
+            std::mem::take(&mut self.shot_hurt_seconds)
+        } else {
+            dt
+        };
+        self.hurt_view.advance(hurt_dt);
         #[cfg_attr(not(feature = "dev"), allow(unused_mut))]
         let mut input = if self.playing() {
             self.controls.input()
@@ -3839,6 +3895,12 @@ impl Game {
                                 mouse,
                             );
                             self.recipe_book.draw_ghost(ui, screen);
+                            self.recipe_book.draw_overlay(
+                                ui,
+                                &self.assets.containers,
+                                screen,
+                                mouse,
+                            );
                         }
                     }
                     None => {
@@ -3868,6 +3930,12 @@ impl Game {
                                 mouse,
                             );
                             self.recipe_book.draw_ghost(ui, screen);
+                            self.recipe_book.draw_overlay(
+                                ui,
+                                &self.assets.containers,
+                                screen,
+                                mouse,
+                            );
                         }
                     }
                 }
@@ -4699,6 +4767,7 @@ impl Game {
             if frame.tick != 0 {
                 self.shot_last_tick = frame.tick;
             }
+            self.shot_hurt_seconds += behind as f32 * 0.05;
             let pending = f32::from_bits(
                 entities::SHOT_TICK_SECONDS.load(std::sync::atomic::Ordering::Relaxed),
             );
@@ -4814,10 +4883,14 @@ impl Game {
             let (width, height) = crate::v774_shots::WINDOW;
             self.cursor = (width as f32 / 2.0, height as f32 / 2.0);
         }
-        for (x, y) in frame.container_clicks {
+        for (x, y, right) in frame.container_clicks {
             let scale = f32::from(crate::v774_shots::GUI_SCALE);
             self.cursor = (x * scale, y * scale);
-            self.inventory_click(MouseButton::Left);
+            self.inventory_click(if right {
+                MouseButton::Right
+            } else {
+                MouseButton::Left
+            });
             self.containers.release();
             let (width, height) = crate::v774_shots::WINDOW;
             self.cursor = (width as f32 / 2.0, height as f32 / 2.0);
@@ -5961,4 +6034,22 @@ fn is_living(name: &str) -> bool {
                 | "painting"
                 | "shulker_bullet"
         ))
+}
+
+#[cfg(test)]
+mod font_tests {
+    use super::font_file_comes_from_assets;
+
+    #[test]
+    fn font_json_prefers_the_asset_index_over_the_jar_stub() {
+        assert!(font_file_comes_from_assets(
+            "assets/minecraft/font/include/unifont.json"
+        ));
+        assert!(font_file_comes_from_assets(
+            "assets/minecraft/font/unifont.zip"
+        ));
+        assert!(!font_file_comes_from_assets(
+            "assets/minecraft/textures/font/ascii.png"
+        ));
+    }
 }

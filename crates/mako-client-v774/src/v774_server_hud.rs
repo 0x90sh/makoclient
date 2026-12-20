@@ -299,15 +299,21 @@ pub fn named_with_team(
     out
 }
 
+/// A score owner's literal text: legacy `\u{a7}` codes in it format the text instead of showing,
+/// and `\u{a7}r` goes back to `color`.
+fn owner_spans(owner: &str, color: u32, lang: &Lang) -> Vec<FlatSpan> {
+    flatten_in(&Nbt::String(owner.to_string()), lang, color)
+}
+
 /// `owner` the way its team shows it: prefix, name and suffix, with the team
 /// colour on every part that sets no colour of its own.
 pub fn team_name(board: &Scoreboard, owner: &str, lang: &Lang) -> Vec<FlatSpan> {
     let Some(team) = board.team_of(owner) else {
-        return vec![plain(owner.to_string(), WHITE)];
+        return owner_spans(owner, WHITE, lang);
     };
     let color = team_color(team).unwrap_or(WHITE);
     let mut out = flatten_in(&team.prefix, lang, color);
-    out.push(plain(owner.to_string(), color));
+    out.extend(owner_spans(owner, color, lang));
     out.extend(flatten_in(&team.suffix, lang, color));
     out.retain(|span| !span.text.is_empty());
     out
@@ -1727,6 +1733,19 @@ mod tests {
         let alone = team_name(&board, "Alex", &lang());
         assert_eq!(plain_text(&alone), "Alex");
         assert_eq!(alone[0].color, WHITE);
+    }
+
+    #[test]
+    fn legacy_codes_in_a_score_owner_format_instead_of_showing() {
+        let mut board = Scoreboard::default();
+        let owner = "\u{a7}0\u{a7}1\u{a7}r";
+        team(&mut board, "red", 12, 0, &[owner]);
+        let spans = team_name(&board, owner, &lang());
+        assert_eq!(plain_text(&spans), "[]");
+        let alone = team_name(&board, "\u{a7}aGo\u{a7}r!", &lang());
+        assert_eq!(plain_text(&alone), "Go!");
+        assert_eq!(alone[0].color, 0x55ff55);
+        assert_eq!(alone[1].color, WHITE);
     }
 
     #[test]

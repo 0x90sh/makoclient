@@ -110,6 +110,15 @@
   "end_ticks": 260
  },
  {
+  "name": "warmup2",
+  "stage": "play",
+  "config": [],
+  "script": [],
+  "steps": [],
+  "end": 20000,
+  "end_ticks": 170
+ },
+ {
   "name": "links_copy",
   "stage": "play",
   "config": [],
