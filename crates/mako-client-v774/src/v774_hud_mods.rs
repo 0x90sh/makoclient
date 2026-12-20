@@ -306,6 +306,27 @@ pub fn sprint_state(toggled: bool, sprinting: bool, sneaking: bool) -> SprintSta
     }
 }
 
+/// Whether the Zoom mod's key (or mouse button) `code` was pressed or released, with `held`
+/// telling which other codes are down for key combinations. Same rule as the 1.8.9 client.
+pub fn zoom_key_hit(
+    mods: &Mods,
+    code: Option<i32>,
+    pressed: bool,
+    held: impl Fn(i32) -> bool,
+) -> bool {
+    let bind = mods.config.key(mako_mods::ZOOM, "key");
+    match code {
+        Some(code) if pressed => bind.pressed(code, held),
+        Some(code) => !bind.is_empty() && code == bind.trigger(),
+        None => false,
+    }
+}
+
+/// Zoom with the "Hide hand" setting on hides the first-person hand while the key is held.
+pub fn zoom_hides_hand(mods: &Mods) -> bool {
+    mods.zoom.is_held() && mods.config.flag(mako_mods::ZOOM, "hide_hand")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -405,5 +426,55 @@ mod tests {
         assert_eq!(sprint_state(false, true, false), SprintState::Sprinting);
         assert_eq!(sprint_state(false, false, true), SprintState::Sneaking);
         assert_eq!(sprint_state(false, false, false), SprintState::Idle);
+    }
+
+    fn zoom_mods() -> Mods {
+        let mut mods = Mods::new(mako_mods::ModConfig::default(), None);
+        mods.toggle(mako_mods::ZOOM);
+        mods
+    }
+
+    #[test]
+    fn zoom_hand_follows_the_hide_hand_setting_while_held() {
+        let mut mods = zoom_mods();
+        assert!(mods.active(mako_mods::ZOOM));
+        mods.zoom.set_held(true);
+        assert!(!zoom_hides_hand(&mods), "off by default");
+        mods.config.set_value(
+            mako_mods::ZOOM,
+            "hide_hand",
+            mako_mods::SettingValue::Bool(true),
+        );
+        assert!(zoom_hides_hand(&mods));
+        mods.zoom.set_held(false);
+        assert!(!zoom_hides_hand(&mods), "the hand comes back on release");
+    }
+
+    #[test]
+    fn zoom_key_is_c_by_default_and_matches_press_and_release() {
+        let mods = zoom_mods();
+        let c = mako_mods::keys::KEY_C;
+        assert!(zoom_key_hit(&mods, Some(c), true, |held| held == c));
+        assert!(zoom_key_hit(&mods, Some(c), false, |_| false));
+        assert!(!zoom_key_hit(&mods, Some(c + 1), true, |_| true));
+        assert!(!zoom_key_hit(&mods, None, true, |_| true));
+    }
+
+    #[test]
+    fn zoom_fov_eases_in_scrolls_and_back_out() {
+        let mut mods = zoom_mods();
+        mods.zoom.configure(&mods.config);
+        let fov = 70f32.to_radians();
+        assert_eq!(mods.zoom.apply_fov(fov, 0.1), fov);
+        mods.zoom.set_held(true);
+        let first = mods.zoom.apply_fov(fov, 0.02);
+        assert!(first < fov && first > fov * 0.35);
+        let settled = mods.zoom.apply_fov(fov, 1.0);
+        assert!((settled - fov * 0.35).abs() < 1e-5);
+        assert!(mods.zoom.scroll(1.0), "scrolling adjusts while held");
+        assert!(mods.zoom.apply_fov(fov, 1.0) < settled);
+        mods.zoom.set_held(false);
+        assert!(!mods.zoom.scroll(1.0), "the wheel goes back to the hotbar");
+        assert_eq!(mods.zoom.apply_fov(fov, 1.0), fov);
     }
 }
