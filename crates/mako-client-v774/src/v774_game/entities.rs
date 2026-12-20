@@ -648,7 +648,7 @@ fn sheet_texture(location: &str) -> Option<(u16, [u32; 2])> {
 
 /// The default skin whose jar texture a resource location (`minecraft:entity/player/wide/kai`,
 /// the namespace and the `.png` left off) names.
-fn default_skin_index_of(location: &str) -> Option<usize> {
+pub(crate) fn default_skin_index_of(location: &str) -> Option<usize> {
     let path = location.strip_prefix("minecraft:").unwrap_or(location);
     (0..18).find(|&index| {
         default_skin_path_static(index)
