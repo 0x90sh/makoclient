@@ -1073,11 +1073,34 @@ impl Shots {
                         std::sync::atomic::Ordering::Relaxed,
                     );
                 }
+                // Fitting only: the smithing stand's arm angles in degrees, right then left (x, y, z).
+                if let Some(angles) = json["harness_stand_arms"].as_array() {
+                    let mut set = [0.0_f32; 6];
+                    for (slot, value) in set.iter_mut().zip(angles) {
+                        *slot = value.as_f64().unwrap_or(0.0) as f32;
+                    }
+                    if let Ok(mut arms) = crate::v774_gui_stand::ARMS.lock() {
+                        *arms = Some(set);
+                    }
+                }
                 // Entity animation follows harness ticks, not the wall clock (slow frames do not
                 // push an animation phase ahead).
                 if json["harness_tick_clock"].as_bool().unwrap_or(false) {
                     crate::v774_game::entities::SHOT_TICK_CLOCK
                         .store(true, std::sync::atomic::Ordering::Relaxed);
+                }
+                // Fitting the bow pose: twelve numbers (start pose, drawn pose) from the scenario.
+                if let Some(pose) = json["harness_bow_pose"].as_array() {
+                    let numbers: Vec<f32> = pose
+                        .iter()
+                        .filter_map(|v| v.as_f64().map(|v| v as f32))
+                        .collect();
+                    if let Ok(numbers) = <[f32; 12]>::try_from(numbers) {
+                        let mut at = [[0.0; 6]; 2];
+                        at[0].copy_from_slice(&numbers[..6]);
+                        at[1].copy_from_slice(&numbers[6..]);
+                        mako_render::first_person::set_bow_pose(Some(at));
+                    }
                 }
                 // Only for layer pairing shots: pin one warden spots layer.
                 if let Some(force) = json["harness_spot_force"].as_u64() {
