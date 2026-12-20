@@ -32,6 +32,7 @@
     "gamerule spawn_mobs false",
     "gamemode survival @p",
     "kill @e[type=!minecraft:player]",
+    "effect give @p minecraft:resistance 1000 4 true",
     "summon minecraft:zombie 0.5 4 12.5 {Rotation:[180f,0f],Tags:[\"z\"],PersistenceRequired:1b,Silent:1b}"
    ]
   }
