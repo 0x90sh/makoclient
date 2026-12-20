@@ -71,6 +71,8 @@ pub struct HeldModel {
     pub frame_turned: bool,
     pub third_person: ItemDisplay,
     pub first_person: ItemDisplay,
+    /// The `head` display: how the item sits on a head (a helmet slot).
+    pub head: ItemDisplay,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -420,6 +422,7 @@ impl VersionJar {
                 frame_turned: false,
                 third_person,
                 first_person,
+                head: display("head"),
             };
             return Ok(Some((ItemModel::Flat(layers), held)));
         }
@@ -450,6 +453,7 @@ impl VersionJar {
             frame_turned: false,
             third_person,
             first_person,
+            head: display("head"),
         };
         Ok(Some((
             ItemModel::Block(quads.into_iter().map(|(q, _)| q).collect()),
@@ -1123,6 +1127,7 @@ fn bake_model_v774(
             frame_turned: false,
             third_person: display(["thirdperson_righthand", "thirdperson"]),
             first_person: display(["firstperson_righthand", "firstperson"]),
+            head: display(["head", "head"]),
         },
         atlas: Image {
             width: HELD_ATLAS,
@@ -1183,6 +1188,7 @@ fn bake_shield(
             frame_turned: false,
             third_person: ItemDisplay::from_json(display("thirdperson_righthand")),
             first_person: ItemDisplay::from_json(display("firstperson_righthand")),
+            head: ItemDisplay::default(),
         },
         atlas: Image {
             width: HELD_ATLAS,
