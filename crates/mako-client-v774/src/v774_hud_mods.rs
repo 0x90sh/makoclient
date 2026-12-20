@@ -477,6 +477,111 @@ pub fn fill_items(
         }
         None => out.block.present = false,
     }
+    let held_id = inventory
+        .player_slots
+        .get(MENU_HOTBAR + usize::from(inventory.held_slot).min(8))
+        .map(|slot| slot.item_id);
+    let held_name = held_id.and_then(|id| lookups.item_name(id));
+    set_tool(out, lookups, target.map(|(name, _)| name), held_name);
+}
+
+const TIER_NAMES: [&str; 7] = [
+    "wooden",
+    "golden",
+    "stone",
+    "copper",
+    "iron",
+    "diamond",
+    "netherite",
+];
+/// The tier a tool of each name counts as: wood and gold 0, stone and copper 1, iron 2, diamond
+/// and netherite 3.
+const TIER_LEVEL: [u8; 7] = [0, 0, 1, 1, 2, 3, 3];
+const TOOL_CLASSES: [&str; 4] = ["pickaxe", "axe", "shovel", "hoe"];
+const MINEABLE: [&str; 4] = [
+    "minecraft:mineable/pickaxe",
+    "minecraft:mineable/axe",
+    "minecraft:mineable/shovel",
+    "minecraft:mineable/hoe",
+];
+/// The cheapest tool of each tier (wooden, stone, iron, diamond) and class: its item name.
+const TOOL_ITEMS: [[&str; 4]; 4] = [
+    [
+        "minecraft:wooden_pickaxe",
+        "minecraft:wooden_axe",
+        "minecraft:wooden_shovel",
+        "minecraft:wooden_hoe",
+    ],
+    [
+        "minecraft:stone_pickaxe",
+        "minecraft:stone_axe",
+        "minecraft:stone_shovel",
+        "minecraft:stone_hoe",
+    ],
+    [
+        "minecraft:iron_pickaxe",
+        "minecraft:iron_axe",
+        "minecraft:iron_shovel",
+        "minecraft:iron_hoe",
+    ],
+    [
+        "minecraft:diamond_pickaxe",
+        "minecraft:diamond_axe",
+        "minecraft:diamond_shovel",
+        "minecraft:diamond_hoe",
+    ],
+];
+
+/// Which tool the block wants (from the server's block tags: `mineable/<class>` and
+/// `needs_stone_tool`, `needs_iron_tool`, `needs_diamond_tool`) and whether the held item is
+/// one that works.
+fn set_tool(
+    out: &mut ModernItems,
+    lookups: &RegistryLookups,
+    block: Option<&str>,
+    held: Option<&str>,
+) {
+    out.tool_required = false;
+    out.tool_works = false;
+    let class_of = |block_id: i32| {
+        MINEABLE
+            .iter()
+            .position(|tag| lookups.block_in_tag(tag, block_id))
+    };
+    let Some(id) = block.and_then(|name| lookups.block_id(name)) else {
+        out.tool_item.clear();
+        return;
+    };
+    let id = id as i32;
+    let Some(class) = class_of(id) else {
+        out.tool_item.clear();
+        return;
+    };
+    let needed = if lookups.block_in_tag("minecraft:needs_diamond_tool", id) {
+        3
+    } else if lookups.block_in_tag("minecraft:needs_iron_tool", id) {
+        2
+    } else if lookups.block_in_tag("minecraft:needs_stone_tool", id) {
+        1
+    } else {
+        0
+    };
+    out.tool_required = needed > 0 || class == 0;
+    let best = TOOL_ITEMS[needed as usize][class];
+    if out.tool_item != best {
+        out.tool_item.clear();
+        out.tool_item.push_str(best);
+        out.tool_key.clear();
+        out.tool_key.push_str("item.");
+        out.tool_key.push_str(&best.replacen(':', ".", 1));
+    }
+    if let Some(held) = held.and_then(|name| name.strip_prefix("minecraft:"))
+        && let Some((tier, tool)) = held.split_once('_')
+        && tool == TOOL_CLASSES[class]
+        && let Some(index) = TIER_NAMES.iter().position(|name| *name == tier)
+    {
+        out.tool_works = TIER_LEVEL[index] >= needed;
+    }
 }
 
 /// The sprint line of the Toggle Sprint widget.
@@ -709,6 +814,53 @@ mod tests {
         assert_eq!(lines[2].id, 12);
         assert_eq!(lines[2].ticks, ENDLESS_TICKS);
         assert!(lines.iter().all(|line| line.sprite.is_some()));
+    }
+
+    #[test]
+    fn block_info_names_the_tool_from_the_block_tags() {
+        let mut lookups = RegistryLookups::empty();
+        lookups.set_names(
+            "minecraft:block",
+            &["minecraft:dirt".into(), "minecraft:iron_ore".into()],
+        );
+        lookups.set_names(
+            "minecraft:item",
+            &[
+                "minecraft:stone_pickaxe".into(),
+                "minecraft:iron_pickaxe".into(),
+                "minecraft:wooden_shovel".into(),
+            ],
+        );
+        lookups.set_tag("minecraft:block", "minecraft:mineable/shovel", &[0]);
+        lookups.set_tag("minecraft:block", "minecraft:mineable/pickaxe", &[1]);
+        lookups.set_tag("minecraft:block", "minecraft:needs_stone_tool", &[1]);
+        let mut out = ModernItems::default();
+        set_tool(
+            &mut out,
+            &lookups,
+            Some("minecraft:iron_ore"),
+            Some("minecraft:stone_pickaxe"),
+        );
+        assert_eq!(out.tool_item, "minecraft:stone_pickaxe");
+        assert_eq!(out.tool_key, "item.minecraft.stone_pickaxe");
+        assert!(out.tool_required && out.tool_works);
+        set_tool(
+            &mut out,
+            &lookups,
+            Some("minecraft:iron_ore"),
+            Some("minecraft:wooden_shovel"),
+        );
+        assert!(out.tool_required && !out.tool_works);
+        set_tool(
+            &mut out,
+            &lookups,
+            Some("minecraft:dirt"),
+            Some("minecraft:wooden_shovel"),
+        );
+        assert_eq!(out.tool_item, "minecraft:wooden_shovel");
+        assert!(!out.tool_required && out.tool_works);
+        set_tool(&mut out, &lookups, None, None);
+        assert!(out.tool_item.is_empty());
     }
 
     #[test]

@@ -185,6 +185,15 @@ pub struct ModernItems {
     pub counted: i32,
     pub block: ModernBlock,
     pub block_name: String,
+    /// The tool the looked-at block wants, as an item name (`minecraft:stone_pickaxe`); empty
+    /// when no tool class mines it faster.
+    pub tool_item: String,
+    /// The language key of `tool_item`.
+    pub tool_key: String,
+    /// The block needs a tool of that tier to drop anything.
+    pub tool_required: bool,
+    /// The held item is that class of tool and of enough tier.
+    pub tool_works: bool,
 }
 
 impl Default for ModernItems {
@@ -197,6 +206,10 @@ impl Default for ModernItems {
             counted: 0,
             block: ModernBlock::default(),
             block_name: String::new(),
+            tool_item: String::new(),
+            tool_key: String::new(),
+            tool_required: false,
+            tool_works: false,
         }
     }
 }
@@ -849,12 +862,21 @@ fn content(id: &str, config: &ModConfig, frame: &HudFrame, p: &mut Painter) -> O
             if icon {
                 p.modern_item(0.0, 0.0, &items.block.stack);
             }
-            p.text(
-                if icon { 19.0 } else { 0.0 },
-                if icon { 4.0 } else { 0.0 },
-                &items.block_name,
-                p.ink,
-            );
+            let x = if icon { 19.0 } else { 0.0 };
+            if config.flag(id, "tool") && !items.tool_item.is_empty() {
+                let tool_y = if icon { 9.0 } else { 10.0 };
+                p.text(x, 0.0, &items.block_name, p.ink);
+                let color = match (items.tool_required, items.tool_works) {
+                    (true, true) => HARVEST_OK,
+                    (true, false) => HARVEST_NO,
+                    (false, _) => p.ink,
+                };
+                let name = frame.lang.get(&items.tool_key).unwrap_or(&items.tool_item);
+                let left = p.text(x, tool_y, "Tool:", p.label);
+                p.text(x + left + 4.0, tool_y, name, color);
+            } else {
+                p.text(x, if icon { 4.0 } else { 0.0 }, &items.block_name, p.ink);
+            }
         }
         mako_mods::BLOCK_INFO => {
             let sample_stack = ItemStack::new(1, 1, 0);
