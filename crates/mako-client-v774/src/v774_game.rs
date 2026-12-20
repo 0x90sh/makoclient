@@ -6011,10 +6011,12 @@ impl ApplicationHandler for Game {
                     self.held_keys.push(code);
                 }
                 if self.consent.is_some() || self.pack_screen.is_some() {
-                    if pressed && self.consent.is_none() && code != KeyCode::Escape {
-                        if let Some(screen) = &mut self.pack_screen {
-                            screen.key(code, event.text.as_deref());
-                        }
+                    if pressed
+                        && self.consent.is_none()
+                        && code != KeyCode::Escape
+                        && let Some(screen) = &mut self.pack_screen
+                    {
+                        screen.key(code, event.text.as_deref());
                     }
                     if pressed && code == KeyCode::Escape {
                         if self.consent.is_some() {
