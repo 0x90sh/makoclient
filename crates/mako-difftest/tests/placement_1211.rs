@@ -44,18 +44,22 @@ const FIRST_ENTITY_ID: i32 = 90_000;
 /// The refusal and acknowledgement scenarios and the replaceable and support matrices live
 /// in their own folder, recorded in separate oracle runs.
 const MORE: &str = "1.21.11-placement-more";
+/// Sneaking against containers, buckets and signs.
+const SPECIAL: &str = "1.21.11-placement-special";
 
 fn dir(kind: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join(kind).join(SET)
 }
 
 fn trace_path(name: &str) -> PathBuf {
-    let more = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("traces")
-        .join(MORE)
-        .join(format!("{name}.json"));
-    if more.exists() {
-        more
+    let extra = [MORE, SPECIAL].map(|folder| {
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("traces")
+            .join(folder)
+            .join(format!("{name}.json"))
+    });
+    if let Some(found) = extra.iter().find(|path| path.exists()) {
+        found.clone()
     } else {
         dir("traces").join(format!("{name}.json"))
     }
@@ -191,6 +195,13 @@ fn default_properties(short: &str) -> BTreeMap<String, String> {
             ("west", "false"),
         ],
         "snow" => &[("layers", "1")],
+        "oak_sign" => &[("rotation", "0"), ("waterlogged", "false")],
+        "chest" => &[
+            ("facing", "north"),
+            ("type", "single"),
+            ("waterlogged", "false"),
+        ],
+        "barrel" => &[("facing", "north"), ("open", "false")],
         "resin_clump" => &[
             ("down", "false"),
             ("east", "false"),
@@ -232,6 +243,7 @@ fn placed_block_for_item(short: &str) -> Option<&str> {
         "snow" => Some("snow"),
         "torch" => Some("torch"),
         "poppy" => Some("poppy"),
+        "oak_sign" => Some("oak_sign"),
         _ => None,
     }
 }
@@ -1667,6 +1679,9 @@ fn scenario_paths() -> Result<Vec<PathBuf>> {
         Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("scenarios")
             .join(MORE),
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("scenarios")
+            .join(SPECIAL),
     ] {
         if folder.exists() {
             for entry in fs::read_dir(folder)? {
