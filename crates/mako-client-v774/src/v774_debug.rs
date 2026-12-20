@@ -463,7 +463,7 @@ fn draw_axes(ui: &mut Ui, snapshot: &Snapshot) {
         lines[slot] = (
             dot(forward),
             dot(right) * AXIS_REACH.0,
-            -dot(up).signum() * dot(up).abs().sqrt() * AXIS_REACH.1,
+            -dot(up) * AXIS_REACH.1,
             color,
         );
     }
@@ -498,9 +498,9 @@ fn draw_axes(ui: &mut Ui, snapshot: &Snapshot) {
                 // 2 px squares along the axis with a 4x2 or 2x4 black block behind each.
                 let steps = dx.abs().max(dy.abs()).round() as i32;
                 let (bw, bh) = if dx.abs() >= dy.abs() {
-                    (3.0, 4.0)
+                    (2.0, 4.0)
                 } else {
-                    (4.0, 3.0)
+                    (4.0, 2.0)
                 };
                 for step in 1..steps {
                     let t = step as f32 / steps as f32;
