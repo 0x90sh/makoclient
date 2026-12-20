@@ -71,9 +71,9 @@ const TRACKING_TRIES: usize = 16;
 const TOTEM_TICKS: i32 = 29;
 const SWIRL_ONE_IN: u32 = 4;
 /// One tick in this many a flying spectral arrow leaves a ring (fitted from a real frame series).
-const ARROW_RING_ONE_IN: u32 = 4;
+const ARROW_RING_ONE_IN: u32 = 3;
 /// A ring's start velocity upward and its least life in ticks (first fit, from the same series).
-const ARROW_RING_RISE: [f64; 3] = [0.0, 0.04, 0.0];
+const ARROW_RING_RISE: [f64; 3] = [0.0, 0.05, 0.0];
 const ARROW_RING_LIFE: i32 = 18;
 const SPLASH_POTION_PIECES: usize = 8;
 const SPLASH_POTION_SPELLS: usize = 100;
@@ -734,7 +734,7 @@ impl Effects {
         };
         let rng = &mut self.system.rng;
         // Real frames (24 ticks, two arrows): three to six rings alive at once, each rising about
-        // 6 px a tick for 16 ticks or more: roughly one ring in four ticks, not one every tick.
+        // 6 px a tick for 16 ticks or more: roughly one ring in three ticks, not one every tick.
         if rng.below(ARROW_RING_ONE_IN) != 0 {
             return;
         }
