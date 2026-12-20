@@ -3358,6 +3358,7 @@ impl Game {
             }
             _ => (None, None),
         };
+        let in_end = self.in_world_view() && self.dimension_name == "minecraft:the_end";
         let button_sprites = self.button_sprites();
         self.send_book_packets();
         let own_default_uuid = self.dev_own_uuid();
@@ -3386,8 +3387,15 @@ impl Game {
             // the real End frame with the bar against the same view after the dragon died went from
             // (18.2, 13.7, 24.5) to (21, 16, 21) at the sky.
             let fogging = self.world.ui.boss_bars.iter().any(|bar| bar.flags & 4 != 0);
+            // The End's sky and fog are one colour, (21, 16, 21) on screen without a bar.
+            let (biome_sky, biome_fog) = if in_end {
+                let end = Some([21.0 / 255.0, 16.0 / 255.0, 21.0 / 255.0]);
+                (end, end)
+            } else {
+                (biome_sky, biome_fog)
+            };
             let biome_fog = if fogging {
-                biome_fog.map(|c| [c[0] * 1.15, c[1] * 1.17, c[2] * 0.86])
+                biome_fog.map(|c| [c[0] * 0.867, c[1] * 0.856, c[2] * 1.167])
             } else {
                 biome_fog
             };
@@ -3396,6 +3404,11 @@ impl Game {
                 time: self.day.time(),
                 eye_y: (eye.y - f64::from(self.world.dimension.min_y)) as f32,
                 flat: self.flat_world,
+                dimension: if in_end {
+                    mako_render::daylight::Dimension::End
+                } else {
+                    mako_render::daylight::Dimension::Overworld
+                },
                 medium: if eyes_in_water {
                     mako_world::Medium::Water
                 } else {

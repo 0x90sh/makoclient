@@ -477,7 +477,10 @@ impl Environment {
                 (sky, weathered_fog_color(fog, weather))
             }
             Dimension::Nether => (NETHER_FOG, NETHER_FOG),
-            Dimension::End => (END_FOG, END_FOG),
+            Dimension::End => {
+                let fog = state.biome_fog.unwrap_or(END_FOG);
+                (fog, fog)
+            }
         };
         let mut shape = FogShape::Distance;
         let mut hidden = false;

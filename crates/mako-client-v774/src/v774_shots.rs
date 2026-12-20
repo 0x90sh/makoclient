@@ -2894,7 +2894,22 @@ impl Shots {
                     .nth(1)
                     .and_then(|rest| rest.split_whitespace().next())
                     .context("execute needs a dimension after in")?;
-                self.hold_loading = true;
+                // An End has terrain under the player in the real client, so its loading screen
+                // closes; the other dimensions stay empty in the oracle and stay held.
+                self.hold_loading = dimension != "minecraft:the_end";
+                // The End's dragon shows its bar with the music and fog flags (the oracle's run).
+                if dimension == "minecraft:the_end" {
+                    out.push(PlayEvent::BossEvent(Box::new(hud_cb::BossEvent {
+                        uuid: 0x64_72_61_67_6f_6e,
+                        action: hud_cb::BossBarAction::Add {
+                            title: Nbt::String("Ender Dragon".into()),
+                            health: 1.0,
+                            color: bar_colour("pink"),
+                            dividers: 0,
+                            flags: 6,
+                        },
+                    })));
+                }
                 out.push(PlayEvent::Respawn(Box::new(play_cb::Respawn {
                     spawn: mako_protocol::v774::play::SpawnInfo {
                         dimension_type: 0,
@@ -3608,6 +3623,13 @@ impl Shots {
             ("tp", target) if target.contains("distance=") => {}
             // `tp @e[type=!player] ...` and `kill`: take away what `summon` made.
             ("kill", _) | ("tp", _) => {
+                // The dragon's bar goes with the dragon.
+                if line.contains("ender_dragon") {
+                    out.push(PlayEvent::BossEvent(Box::new(hud_cb::BossEvent {
+                        uuid: 0x64_72_61_67_6f_6e,
+                        action: hud_cb::BossBarAction::Remove,
+                    })));
+                }
                 self.summoned.clear();
                 if !self.spawned.is_empty() {
                     out.push(PlayEvent::RemoveEntities(entity_cb::RemoveEntities {
