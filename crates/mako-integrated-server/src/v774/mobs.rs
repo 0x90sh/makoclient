@@ -574,6 +574,7 @@ pub struct Mob {
     persistent: bool,
     fall_distance: f64,
     sent_position: [f64; 3],
+    sent_velocity: [f64; 3],
     sent_yaw: i8,
     sent_pitch: i8,
     sent_head: i8,
@@ -628,6 +629,7 @@ impl Mob {
             persistent: false,
             fall_distance: 0.0,
             sent_position: position,
+            sent_velocity: [0.0; 3],
             sent_yaw: angle_byte(yaw),
             sent_pitch: 0,
             sent_head: angle_byte(yaw),
@@ -718,6 +720,18 @@ impl Mob {
         let moved = before != after;
         let rotated = yaw != self.sent_yaw || pitch != self.sent_pitch;
         let mut payloads = Vec::new();
+        // The real server sends the velocity first whenever it changed since the last one it sent
+        // (traces/1.21.11-mobs-ai: on about two thirds of the move ticks of a walking mob).
+        let change: f64 = self
+            .velocity
+            .iter()
+            .zip(self.sent_velocity)
+            .map(|(a, b)| (a - b) * (a - b))
+            .sum();
+        if change > 1.0e-7 {
+            self.sent_velocity = self.velocity;
+            payloads.extend(self.motion_payload());
+        }
         let overflow = moved
             && after
                 .iter()
@@ -3239,7 +3253,7 @@ mod tests {
         at: [f64; 3],
         player_at: [f64; 3],
         ticks: usize,
-    ) -> (Vec<(i64, f64, f64)>, Vec<i64>) {
+    ) -> (Vec<(i64, f64, f64)>, Vec<i64>, usize) {
         let mut fx = Fixture::new();
         let ground = fx.surface();
         let mut mobs = quiet();
@@ -3247,6 +3261,7 @@ mod tests {
         let players = [player([player_at[0], ground, player_at[2]])];
         let mut track = Vec::new();
         let mut moves = Vec::new();
+        let mut motions = 0;
         for tick in 0..ticks {
             let mut out = MobOutput::default();
             fx.tick(&mut mobs, &players, 18_000, &mut out);
@@ -3258,12 +3273,19 @@ mod tests {
             });
             if moved {
                 moves.push(tick as i64);
+                if out
+                    .broadcast
+                    .iter()
+                    .any(|p| mako_protocol::packet::packet_id(p).ok() == Some(SetEntityMotion::ID))
+                {
+                    motions += 1;
+                }
             }
             if let Some(mob) = mobs.get(id) {
                 track.push((tick as i64, mob.position[0], mob.position[2]));
             }
         }
-        (track, moves)
+        (track, moves, motions)
     }
 
     fn mean_gap(ticks: &[i64]) -> f64 {
@@ -3282,7 +3304,8 @@ mod tests {
         // Steady approach: from 10 blocks out to 3 blocks out.
         let at = |z: f64| track.iter().find(|t| t.2 <= z).unwrap().0;
         let real_speed = (10.0 - 3.0) / (at(3.0) - at(10.0)) as f64;
-        let (sim, moves) = sim_track(MobKind::Zombie, [0.5, 0.0, 12.5], [0.5, 0.0, 0.5], 200);
+        let (sim, moves, motions) =
+            sim_track(MobKind::Zombie, [0.5, 0.0, 12.5], [0.5, 0.0, 0.5], 200);
         let sim_at = |z: f64| sim.iter().find(|t| t.2 <= z).unwrap().0;
         let sim_speed = (10.0 - 3.0) / (sim_at(3.0) - sim_at(10.0)) as f64;
         eprintln!("zombie: real {real_speed:.4} b/tick, ours {sim_speed:.4}");
@@ -3294,6 +3317,24 @@ mod tests {
         let sim_gap = mean_gap(&moves);
         eprintln!("zombie sync gap: real {real_gap:.2}, ours {sim_gap:.2}");
         assert!((real_gap - sim_gap).abs() < 0.4, "{real_gap} vs {sim_gap}");
+        // Velocity packets ride along with the moves on about 60 % of the real move ticks.
+        let real_motion = real["ticks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|t| {
+                t["packets"].as_array().is_some_and(|p| {
+                    p.iter().any(|p| p["type"] == "recv_set_entity_motion")
+                        && p.iter().any(|p| p["type"] == "recv_move_entity")
+                })
+            })
+            .count() as f64
+            / real_move_ticks(&real).len() as f64;
+        let sim_motion = motions as f64 / moves.len() as f64;
+        eprintln!(
+            "zombie velocity packets per move tick: real {real_motion:.2}, ours {sim_motion:.2}"
+        );
+        assert!((real_motion - sim_motion).abs() < 0.25);
         // The real zombie visibly stepped 24 ticks after its spawn packet (the client smooths moves).
         let first = sim.iter().find(|t| (t.2 - 12.5).abs() > 0.05).unwrap().0;
         eprintln!("zombie first step: real 24 ticks, ours {first}");
@@ -3313,7 +3354,7 @@ mod tests {
             (MobKind::Chicken, "minecraft:chicken"),
         ] {
             let real_best = best_speed(&real_track(&real, name), 20);
-            let (sim, _) = sim_track(kind, [0.5, 0.0, 6.0], [0.5, 0.0, 60.0], 1200);
+            let (sim, _, _) = sim_track(kind, [0.5, 0.0, 6.0], [0.5, 0.0, 60.0], 1200);
             let sim_best = best_speed(&sim, 20);
             eprintln!("{name}: real best {real_best:.4}, ours {sim_best:.4}");
             assert!(
