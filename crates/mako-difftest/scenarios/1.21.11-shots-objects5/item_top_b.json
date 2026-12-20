@@ -1,0 +1,83 @@
+{
+ "name": "item_top_b",
+ "harness_gamma": 0.5,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 90.0
+ },
+ "entity_state": true,
+ "cleanup": [
+  "tp @e[type=!minecraft:player] 0 -60 0"
+ ],
+ "remote_motion": true,
+ "harness_tick_clock": true,
+ "blocks": [
+  {
+   "from": [
+    -9,
+    3,
+    -6
+   ],
+   "to": [
+    9,
+    3,
+    14
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "time set noon",
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:item -1.8 4 0.5 {Item:{id:\"minecraft:oak_log\",count:33},PickupDelay:32767,Motion:[0.0,0.0,0.0]}",
+    "summon minecraft:item -0.9 4 0.5 {Item:{id:\"minecraft:oak_log\",count:48},PickupDelay:32767,Motion:[0.0,0.0,0.0]}",
+    "summon minecraft:item 0.0 4 0.5 {Item:{id:\"minecraft:oak_log\",count:49},PickupDelay:32767,Motion:[0.0,0.0,0.0]}",
+    "summon minecraft:item 0.9000000000000001 4 0.5 {Item:{id:\"minecraft:oak_log\",count:64},PickupDelay:32767,Motion:[0.0,0.0,0.0]}",
+    "summon minecraft:item 1.8 4 0.5 {Item:{id:\"minecraft:oak_log\",count:5},PickupDelay:32767,Motion:[0.0,0.0,0.0]}"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "s"
+  },
+  {
+   "ticks": 7,
+   "keys": "",
+   "screenshot": "f0"
+  },
+  {
+   "ticks": 7,
+   "keys": "",
+   "screenshot": "f1"
+  },
+  {
+   "ticks": 7,
+   "keys": "",
+   "screenshot": "f2"
+  },
+  {
+   "ticks": 7,
+   "keys": "",
+   "screenshot": "f3"
+  },
+  {
+   "ticks": 7,
+   "keys": "",
+   "screenshot": "f4"
+  },
+  {
+   "ticks": 7,
+   "keys": "",
+   "screenshot": "f5"
+  }
+ ]
+}

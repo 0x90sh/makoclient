@@ -2707,6 +2707,35 @@ impl Shots {
                     }));
                 }
             }
+            // `rawmove <n> dx dy dz [yaw pitch]`: a relative-move packet exactly as the server sent it
+            // (dx/dy/dz in 1/4096 blocks, yaw/pitch as 1/256 turns), so our own smoothing runs once
+            // like the real client's. Read from the oracle trace's `recv_move_entity` wire bytes.
+            ("rawmove", n) => {
+                let int = |i: usize| word(i).parse::<i32>().unwrap_or(0);
+                if let Some(&(id, ..)) = n.parse::<usize>().ok().and_then(|n| self.summoned.get(n))
+                {
+                    let (dx, dy, dz) = (int(2) as i16, int(3) as i16, int(4) as i16);
+                    if words.len() > 6 {
+                        out.push(PlayEvent::MoveEntityPosRot(entity_cb::MoveEntityPosRot {
+                            entity_id: id,
+                            dx,
+                            dy,
+                            dz,
+                            yaw: int(5) as i8,
+                            pitch: int(6) as i8,
+                            on_ground: false,
+                        }));
+                    } else {
+                        out.push(PlayEvent::MoveEntityPos(entity_cb::MoveEntityPos {
+                            entity_id: id,
+                            dx,
+                            dy,
+                            dz,
+                            on_ground: false,
+                        }));
+                    }
+                }
+            }
             ("swing", tag) => {
                 let animation = if word(2) == "off" { 3 } else { 0 };
                 for (id, .., tags) in &self.summoned {
