@@ -4093,7 +4093,20 @@ impl Game {
                     &self.assets.items,
                     self.chat.lang(),
                 );
+                let mut lines = lines;
                 if !lines.is_empty() {
+                    let tabs = creative
+                        .hovered_tabs((self.cursor.0 / scale, self.cursor.1 / scale), ui.size());
+                    for (at, name) in tabs.into_iter().enumerate() {
+                        lines.insert(
+                            (1 + at).min(lines.len()),
+                            crate::v774_tooltip::TooltipLine {
+                                text: name.to_string(),
+                                color: 0x5555ff,
+                                italic: false,
+                            },
+                        );
+                    }
                     crate::v774_chat::draw_tooltip_spaced(
                         ui,
                         &crate::v774_tooltip::spans(lines),
@@ -4894,7 +4907,18 @@ impl Game {
             // The real client lists the operator items tab only when its option (off by default)
             // is on, even for operators (oracle run 50577188211, player with `op`).
             creative.set_operator(OPERATOR_ITEMS_TAB && self.op_level >= OPERATOR_LEVEL);
-            creative.resolve_variants(&self.world.registries);
+            creative.resolve_variants(&self.world.registries, &|slot| {
+                crate::v774_tooltip::lines(
+                    slot,
+                    &self.world.registries,
+                    &self.assets.items,
+                    self.chat.lang(),
+                )
+                .iter()
+                .map(|line| line.text.as_str())
+                .collect::<Vec<_>>()
+                .join(" ")
+            });
             creative.remember(self.creative_memory);
             creative
         });

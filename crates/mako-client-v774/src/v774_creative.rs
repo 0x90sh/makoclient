@@ -691,9 +691,30 @@ impl Creative {
         }
     }
 
+    /// The names of the tabs that list the stack under `point`: the search tab's tooltip shows
+    /// them under the item's name (run 50577188211, frames cr15 and cr16).
+    pub fn hovered_tabs(&self, point: (f32, f32), size: (f32, f32)) -> Vec<&str> {
+        let Hit::Grid(index) = self.hit(point, size) else {
+            return Vec::new();
+        };
+        if self.tab.is_some() || self.hotbars {
+            return Vec::new();
+        }
+        let entry = self.shown[index];
+        self.tabs
+            .iter()
+            .filter(|tab| tab.items.contains(&entry))
+            .map(|tab| tab.name.as_str())
+            .collect()
+    }
+
     /// Fills in what the variants of potions, tipped arrows and enchanted books hold, with the
     /// ids of the server's registries; after this the screen leaves the tooltip to the game.
-    pub fn resolve_variants(&mut self, lookups: &RegistryLookups) {
+    pub fn resolve_variants(
+        &mut self,
+        lookups: &RegistryLookups,
+        text_of: &dyn Fn(&Slot) -> String,
+    ) {
         for entry in &mut self.entries {
             let (Some(variant), Some(kind)) = (&entry.variant, entry.kind.as_deref()) else {
                 continue;
@@ -719,6 +740,16 @@ impl Creative {
                 _ => None,
             };
             entry.components = component.into_iter().collect();
+            if !entry.components.is_empty() {
+                // The real search matches the whole tooltip text of a stack.
+                let slot = Slot {
+                    count: 1,
+                    item_id: entry.id,
+                    added: entry.components.clone(),
+                    removed: Vec::new(),
+                };
+                entry.search = text_of(&slot).to_lowercase();
+            }
         }
         self.resolved = true;
     }
@@ -808,6 +839,8 @@ impl Creative {
         }
         self.draw_tabs(ui, ox, oy, tab_icons, textures);
         if self.tab.is_none() {
+            let color = if sheet.is_some() { 0x404040 } else { 0xdddddd };
+            crate::v774_containers::label(ui, ox + 8.0, oy + 6.0, "Search Items", color, false);
             self.draw_search(ui, ox, oy, sheet.is_some());
         } else if self.hotbars {
             let color = if sheet.is_some() { 0x404040 } else { 0xdddddd };
