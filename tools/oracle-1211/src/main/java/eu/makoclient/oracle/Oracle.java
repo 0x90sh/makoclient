@@ -2740,6 +2740,23 @@ public final class Oracle {
 		return out;
 	}
 
+	/** A float field of an object by name, searched up its class chain; NaN when there is none. */
+	private static float floatField(Object o, String name) {
+		for (Class<?> c = o.getClass(); c != null; c = c.getSuperclass()) {
+			try {
+				java.lang.reflect.Field f = c.getDeclaredField(name);
+				f.setAccessible(true);
+				return f.getFloat(o);
+			} catch (NoSuchFieldException e) {
+				// try the parent
+			} catch (ReflectiveOperationException | RuntimeException e) {
+				return Float.NaN;
+			}
+		}
+		log("no float field " + name);
+		return Float.NaN;
+	}
+
 	/** The first-person hand: heights of both hands, the drawn items and the lagging view angles. */
 	private static Map<String, Object> handState(LocalPlayer p) {
 		Minecraft mc = Minecraft.getInstance();
@@ -2754,6 +2771,11 @@ public final class Oracle {
 		ItemStack off = hands.makoOffItem();
 		h.put("main_item", main.isEmpty() ? null : itemId(main.getItem()) + "*" + main.getCount());
 		h.put("off_item", off.isEmpty() ? null : itemId(off.getItem()) + "*" + off.getCount());
+		// The walk phase and the bob amount the view bobbing reads (by name, up the class chain).
+		h.put("walk_dist_o", floatBits(floatField(p, "walkDistO")));
+		h.put("walk_dist", floatBits(floatField(p, "walkDist")));
+		h.put("bob_o", floatBits(floatField(p, "oBob")));
+		h.put("bob", floatBits(floatField(p, "bob")));
 		h.put("x_bob_o", floatBits(bob.makoXBobO()));
 		h.put("x_bob", floatBits(bob.makoXBob()));
 		h.put("y_bob_o", floatBits(bob.makoYBobO()));

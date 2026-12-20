@@ -29,6 +29,17 @@ pub struct ViewBob {
 }
 
 impl ViewBob {
+    /// A bob already running: the walk phase and the amount a tick started with (for replaying a
+    /// recording that does not begin at rest).
+    pub fn started_at(walked: f32, amount: f32) -> Self {
+        Self {
+            walked,
+            prev_walked: walked,
+            amount,
+            prev_amount: amount,
+        }
+    }
+
     pub fn tick(&mut self, tick: BobTick) {
         self.prev_walked = self.walked;
         self.prev_amount = self.amount;
