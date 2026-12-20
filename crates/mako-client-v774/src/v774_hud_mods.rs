@@ -32,7 +32,7 @@ use crate::v774_player::ActiveEffect;
 use crate::widgets::Rect;
 
 /// The widgets that work from 1.21.11 data.
-pub const SUPPORTED: [&str; 19] = [
+pub const SUPPORTED: [&str; 20] = [
     mako_mods::KEYSTROKES,
     mako_mods::CPS,
     mako_mods::FPS,
@@ -52,6 +52,7 @@ pub const SUPPORTED: [&str; 19] = [
     mako_mods::ITEM_COUNTER,
     mako_mods::INVENTORY_HUD,
     mako_mods::BLOCK_INFO,
+    mako_mods::PAPER_DOLL,
 ];
 
 /// The effects the potion widget can name, in 1.8.9 id order (Minecraft
@@ -161,6 +162,9 @@ pub fn supported(id: &str) -> bool {
 }
 
 /// What the game knows this frame, in the widgets' terms.
+/// The paper doll turns this far (as mouse pixels) towards its side.
+const DOLL_TURN: f32 = 30.0;
+
 #[derive(Debug, Clone, Copy)]
 pub struct ModInput<'a> {
     pub fps: u32,
@@ -171,6 +175,8 @@ pub struct ModInput<'a> {
     pub yaw: f32,
     pub sprint: SprintState,
     pub sneak_toggled: bool,
+    /// The player is flying (the paper doll's "when active" setting).
+    pub flying: bool,
     /// Blocks per second: horizontal, vertical.
     pub speed: Option<(f32, f32)>,
     pub saturation: Option<f32>,
@@ -188,6 +194,7 @@ pub struct ModHud {
     use_held: bool,
     potions: Vec<PotionLine>,
     modern: ModernItems,
+    doll: bool,
 }
 
 fn empty_items() -> ItemIcons {
@@ -214,6 +221,7 @@ impl ModHud {
             inventory: Inventory::default(),
             lang: Translations::default(),
             layout: Vec::with_capacity(SUPPORTED.len()),
+            doll: false,
             started: now,
             attack_held: false,
             use_held: false,
@@ -329,7 +337,39 @@ impl ModHud {
         self.mods.active(mako_mods::PING)
     }
 
+    /// Where the paper doll's model stands this frame (from the last drawn layout): the feet in
+    /// logical GUI pixels, the mouse offset that turns it, and its pixels per block. `None` when
+    /// the doll is off or hidden.
+    pub fn doll_view(&self, pitch_degrees: f32) -> Option<((f32, f32), (f32, f32), f32)> {
+        if !self.mods.active(mako_mods::PAPER_DOLL) || !self.doll {
+            return None;
+        }
+        let (_, rect, scale) = self
+            .layout
+            .iter()
+            .find(|(id, ..)| *id == mako_mods::PAPER_DOLL)?;
+        let (x, y) = hud_mods::DOLL_FEET;
+        let left = self.mods.config.choice(mako_mods::PAPER_DOLL, "side") == 1;
+        let pitch = pitch_degrees.clamp(-75.0, 75.0).to_radians();
+        let side = rect.w - hud_mods::DOLL_SIZE.0 * scale;
+        Some((
+            (
+                rect.x + side / 2.0 + x * scale,
+                rect.y + side / 2.0 + y * scale,
+            ),
+            (
+                if left { DOLL_TURN } else { -DOLL_TURN },
+                (-pitch.tan() * 40.0).round(),
+            ),
+            mako_render::player_model::INVENTORY_MODEL_SCALE * scale,
+        ))
+    }
+
     pub fn draw(&mut self, ui: &mut Ui, input: &ModInput<'_>, now: Instant) {
+        let doll = self.mods.active(mako_mods::PAPER_DOLL)
+            && (self.mods.config.choice(mako_mods::PAPER_DOLL, "show") == 0
+                || input.sprint != SprintState::Idle
+                || input.flying);
         let memory = if self.mods.active(mako_mods::MEMORY) {
             self.mods.memory.bytes(now)
         } else {
@@ -370,11 +410,12 @@ impl ModHud {
             speed: input.speed,
             saturation: input.saturation,
             action_bar: None,
-            doll: false,
+            doll,
             modern: Some(&self.modern),
             sample: false,
         };
         let mods = &self.mods;
+        self.doll = doll;
         hud_mods::draw_all(
             ui,
             &mods.config,
@@ -627,7 +668,6 @@ mod tests {
     #[test]
     fn item_and_server_widgets_stay_off() {
         for id in [
-            mako_mods::PAPER_DOLL,
             mako_mods::BOSS_BAR,
             mako_mods::SCOREBOARD,
             mako_mods::ACTION_BAR,
