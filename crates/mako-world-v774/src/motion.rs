@@ -1441,7 +1441,7 @@ mod tests {
         assert_eq!(boat.y, 0.1875);
         assert_eq!(boat.z, 0.0);
         let chest = vehicle_seat("minecraft:cherry_chest_boat").unwrap();
-        assert_eq!(chest.z, 0.15);
+        assert_eq!(chest.z, f64::from(0.15f32));
         assert_eq!(
             boat.seats,
             &[
