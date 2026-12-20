@@ -509,6 +509,7 @@ impl PackScreen {
             ui.rect(x, LIST_BOTTOM, COLUMN_W, 1.0, rgba(0x000000, 0.75), 0.0);
             let width = ui.text_width(title, SIZE, Weight::SemiBold);
             let at = (x + COLUMN_W / 2.0 - width / 2.0).floor();
+            ui.text(at + 1.0, 54.0, title, SIZE, Weight::SemiBold, rgb(0x3f3f3f));
             ui.text(at, 53.0, title, SIZE, Weight::SemiBold, rgb(WHITE));
             ui.rect(at, 62.0, width, 1.0, rgba(0xffffff, 1.0), 0.0);
             ui.set_clip(Some((x, 49.0, COLUMN_W, LIST_BOTTOM - 49.0)));
@@ -536,32 +537,17 @@ impl PackScreen {
                     0.0,
                 );
                 let name = fitted(ui, item.name, COLUMN_W - TEXT_X - 6.0);
-                ui.text(
-                    rect.x + TEXT_X,
-                    rect.y + 2.0,
-                    &name,
-                    SIZE,
-                    Weight::Regular,
-                    rgb(WHITE),
-                );
+                crate::v774_options::shadowed(ui, rect.x + TEXT_X, rect.y + 2.0, &name, WHITE);
                 let (first, rest) = two_lines(ui, item.description, COLUMN_W - TEXT_X - 6.0);
-                ui.text(
-                    rect.x + TEXT_X,
-                    rect.y + 13.0,
-                    first,
-                    SIZE,
-                    Weight::Regular,
-                    rgb(DESC_GREY),
-                );
+                crate::v774_options::shadowed(ui, rect.x + TEXT_X, rect.y + 13.0, first, DESC_GREY);
                 if !rest.is_empty() {
                     let rest = fitted(ui, rest, COLUMN_W - TEXT_X - 6.0);
-                    ui.text(
+                    crate::v774_options::shadowed(
+                        ui,
                         rect.x + TEXT_X,
                         rect.y + 22.0,
                         &rest,
-                        SIZE,
-                        Weight::Regular,
-                        rgb(DESC_GREY),
+                        DESC_GREY,
                     );
                 }
                 if column == 1 && hover {
