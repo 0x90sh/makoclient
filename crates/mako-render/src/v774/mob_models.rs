@@ -1573,7 +1573,7 @@ fn attack_swing(joints: &mut [Joint], parts: &[MobPart], pose: &MobPose) {
     let swings = |i: usize| {
         matches!(
             parts[i].anim,
-            PartAnim::Arm { .. } | PartAnim::RaisedArm { .. }
+            PartAnim::Arm { .. } | PartAnim::RaisedArm { .. } | PartAnim::SkeletonArm { .. }
         )
     };
     if !swings(right) || !swings(left) {
@@ -2621,6 +2621,27 @@ mod tests {
             on_ground: true,
             ..MobPose::default()
         }
+    }
+
+    #[test]
+    fn a_skeleton_swings_its_free_arm() {
+        let model = mob_model("minecraft:skeleton").unwrap();
+        let arm_x = |swing: f32| {
+            let mut quads = Vec::new();
+            let mut mats = [Mat4::IDENTITY; MAX_PARTS];
+            let pose = MobPose {
+                swing,
+                swing_off_hand: true,
+                ..pose()
+            };
+            model.quads_and_parts(&pose, &mut quads, &mut mats);
+            quads
+                .iter()
+                .filter(|q| q.part == "left_arm")
+                .map(|q| q.corners[0].z)
+                .sum::<f32>()
+        };
+        assert!((arm_x(0.5) - arm_x(0.0)).abs() > 0.05);
     }
 
     #[test]

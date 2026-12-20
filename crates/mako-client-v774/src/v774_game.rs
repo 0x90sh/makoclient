@@ -639,6 +639,8 @@ pub struct Game {
     #[cfg(feature = "dev")]
     shot_forward: bool,
     #[cfg(feature = "dev")]
+    shot_sprint: bool,
+    #[cfg(feature = "dev")]
     shot_strafe: [bool; 3],
     /// True once the measured world has loaded and the clock was restarted.
     stats_live: bool,
@@ -855,6 +857,8 @@ impl Game {
             shot_sneak: false,
             #[cfg(feature = "dev")]
             shot_forward: false,
+            #[cfg(feature = "dev")]
+            shot_sprint: false,
             #[cfg(feature = "dev")]
             shot_strafe: [false; 3],
             stats_live: false,
@@ -4781,6 +4785,10 @@ impl Game {
         if frame.forward != self.shot_forward {
             self.shot_forward = frame.forward;
             self.action(Action::Forward, frame.forward);
+        }
+        if frame.sprint != self.shot_sprint {
+            self.shot_sprint = frame.sprint;
+            self.action(Action::Sprint, frame.sprint);
         }
         self.shot_strafe = frame.strafe;
         if frame.use_key != self.shot_use {

@@ -243,6 +243,8 @@ pub struct Frame {
     pub use_key: bool,
     pub sneak: bool,
     pub forward: bool,
+    /// Sprint (`R`).
+    pub sprint: bool,
     /// Back, left and right (`S`, `A`, `D`).
     pub strafe: [bool; 3],
     /// F5 presses at the start of this step.
@@ -255,6 +257,7 @@ struct Step {
     use_key: bool,
     sneak: bool,
     forward: bool,
+    sprint: bool,
     strafe: [bool; 3],
     f5: u32,
     tab: bool,
@@ -635,6 +638,7 @@ impl Shots {
                 use_key: step["keys"].as_str().is_some_and(|k| k.contains('U')),
                 sneak: step["keys"].as_str().is_some_and(|k| k.contains('N')),
                 forward: step["keys"].as_str().is_some_and(|k| k.contains('W')),
+                sprint: step["keys"].as_str().is_some_and(|k| k.contains('R')),
                 strafe: ['S', 'A', 'D']
                     .map(|c| step["keys"].as_str().is_some_and(|k| k.contains(c))),
                 f5: step["f5"].as_u64().unwrap_or(0) as u32,
@@ -1336,6 +1340,7 @@ impl Shots {
         frame.use_key = step.use_key;
         frame.sneak = step.sneak;
         frame.forward = step.forward;
+        frame.sprint = step.sprint;
         frame.strafe = step.strafe;
         if tick + 1 >= self.step_end {
             if let Some(shot) = step.shot.clone() {
