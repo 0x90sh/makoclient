@@ -49,6 +49,9 @@ pub const WINDOW: (u32, u32) = (854, 480);
 pub const GUI_SCALE: u8 = 2;
 pub const FOV: f32 = 70.0;
 
+/// Ends the item name of a scenario stack that lists enchantments.
+const ENCHANTED_MARK: &str = "\u{1}enchanted";
+
 const TICK: Duration = Duration::from_millis(50);
 /// Wait this long after joining so the first frames are not drawn with a half loaded world.
 const SETTLE: Duration = Duration::from_secs(3);
@@ -955,9 +958,15 @@ impl Shots {
                 .into_iter()
                 .flatten()
                 .filter_map(|s| {
+                    // An enchanted stack carries a marker the stack builder turns into enchantments.
+                    let enchanted = s["ench"].as_array().is_some_and(|e| !e.is_empty());
                     Some((
                         s["slot"].as_u64()? as usize,
-                        s["item"].as_str()?.to_string(),
+                        if enchanted {
+                            format!("{}{ENCHANTED_MARK}", s["item"].as_str()?)
+                        } else {
+                            s["item"].as_str()?.to_string()
+                        },
                         s["count"].as_i64().unwrap_or(1) as i32,
                     ))
                 })
@@ -1707,11 +1716,20 @@ impl Shots {
     }
 
     fn item_slot(items: &ItemRegistry, name: &str, count: i32) -> Option<Slot> {
+        let (name, enchanted) = match name.strip_suffix(ENCHANTED_MARK) {
+            Some(name) => (name, true),
+            None => (name, false),
+        };
         let id = items.index(name)?;
         Some(Slot {
             count,
             item_id: i32::from(id),
-            added: Vec::new(),
+            // Any enchantment shows the glint; which one it is does not change the picture.
+            added: if enchanted {
+                vec![DataComponent::Enchantments(vec![(0, 1)])]
+            } else {
+                Vec::new()
+            },
             removed: Vec::new(),
         })
     }

@@ -47,42 +47,6 @@
  ],
  "events": [
   {
-   "tick": 1,
-   "command": "give @p minecraft:diamond_sword"
-  },
-  {
-   "tick": 1,
-   "command": "give @p minecraft:diamond_sword[enchantments={sharpness:1}]"
-  },
-  {
-   "tick": 1,
-   "command": "give @p minecraft:golden_apple"
-  },
-  {
-   "tick": 1,
-   "command": "give @p minecraft:enchanted_golden_apple"
-  },
-  {
-   "tick": 1,
-   "command": "give @p minecraft:enchanted_book"
-  },
-  {
-   "tick": 1,
-   "command": "give @p minecraft:diamond_chestplate"
-  },
-  {
-   "tick": 1,
-   "command": "give @p minecraft:diamond_chestplate[enchantments={protection:1}]"
-  },
-  {
-   "tick": 1,
-   "command": "give @p minecraft:bow[enchantments={power:1}]"
-  },
-  {
-   "tick": 1,
-   "command": "give @p minecraft:stick"
-  },
-  {
    "tick": 3,
    "ui": {
     "open": "inventory"
@@ -134,6 +98,71 @@
    "ticks": 34,
    "keys": "",
    "screenshot": "gl01_8"
+  }
+ ],
+ "hotbar": [
+  {
+   "slot": 0,
+   "item": "minecraft:diamond_sword",
+   "count": 1
+  },
+  {
+   "slot": 1,
+   "item": "minecraft:diamond_sword",
+   "count": 1,
+   "ench": [
+    {
+     "id": "minecraft:sharpness",
+     "level": 1
+    }
+   ]
+  },
+  {
+   "slot": 2,
+   "item": "minecraft:golden_apple",
+   "count": 1
+  },
+  {
+   "slot": 3,
+   "item": "minecraft:enchanted_golden_apple",
+   "count": 1
+  },
+  {
+   "slot": 4,
+   "item": "minecraft:enchanted_book",
+   "count": 1
+  },
+  {
+   "slot": 5,
+   "item": "minecraft:diamond_chestplate",
+   "count": 1
+  },
+  {
+   "slot": 6,
+   "item": "minecraft:diamond_chestplate",
+   "count": 1,
+   "ench": [
+    {
+     "id": "minecraft:protection",
+     "level": 1
+    }
+   ]
+  },
+  {
+   "slot": 7,
+   "item": "minecraft:bow",
+   "count": 1,
+   "ench": [
+    {
+     "id": "minecraft:power",
+     "level": 1
+    }
+   ]
+  },
+  {
+   "slot": 8,
+   "item": "minecraft:stick",
+   "count": 1
   }
  ]
 }
