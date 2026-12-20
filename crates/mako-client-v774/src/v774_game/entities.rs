@@ -572,6 +572,36 @@ fn shadow_radius(name: &str, baby: bool, slime_size: i32) -> f32 {
     if baby { base * 0.5 } else { base }
 }
 
+/// The round ground shadow of radius `radius` under `position` (nothing for 0).
+fn push_shadow(radius: f32, position: Vec3, mesh: &mut EntityMeshV774) {
+    if radius <= 0.0 {
+        return;
+    }
+    let centre = position + Vec3::Y * 0.01;
+    let (x, z) = (Vec3::X * radius, Vec3::Z * radius);
+    let quad = mako_render::v774::MobQuad {
+        corners: [
+            centre + x + z,
+            centre - x + z,
+            centre - x - z,
+            centre + x - z,
+        ],
+        uvs: [[1.0, 0.0], [0.0, 0.0], [0.0, 1.0], [1.0, 1.0]],
+        normal: Vec3::Y,
+        part: "shadow",
+        overlay: false,
+        translucent: false,
+    };
+    mesh.push(
+        &[quad],
+        false,
+        shadow_slot(),
+        [SHADOW_SIZE, SHADOW_SIZE],
+        1.0,
+        false,
+    );
+}
+
 pub fn steve_slot() -> u16 {
     MOB_MODELS
         .iter()
@@ -1817,6 +1847,7 @@ impl EntitiesV774Client {
                     brightness,
                 };
                 self.dropped.draw(item, &look, mesh);
+                push_shadow(dropped::shadow_radius(stack.count), position, mesh);
             }
             return;
         }
@@ -2172,32 +2203,7 @@ impl EntitiesV774Client {
                 );
             }
         }
-        let radius = shadow_radius(name, baby, slime_size);
-        if radius > 0.0 {
-            let centre = position + Vec3::Y * 0.01;
-            let (x, z) = (Vec3::X * radius, Vec3::Z * radius);
-            let quad = mako_render::v774::MobQuad {
-                corners: [
-                    centre + x + z,
-                    centre - x + z,
-                    centre - x - z,
-                    centre + x - z,
-                ],
-                uvs: [[1.0, 0.0], [0.0, 0.0], [0.0, 1.0], [1.0, 1.0]],
-                normal: Vec3::Y,
-                part: "shadow",
-                overlay: false,
-                translucent: false,
-            };
-            mesh.push(
-                &[quad],
-                false,
-                shadow_slot(),
-                [SHADOW_SIZE, SHADOW_SIZE],
-                1.0,
-                false,
-            );
-        }
+        push_shadow(shadow_radius(name, baby, slime_size), position, mesh);
         if burning {
             self.push_flames(name, entity, position, camera, mesh);
         }
@@ -2714,8 +2720,8 @@ mod tests {
         client.fill(&scene(&world, &camera), &mut mesh);
         assert_eq!(
             mesh.quad_count(),
-            3,
-            "twenty items are drawn as three copies"
+            4,
+            "twenty items are drawn as three copies and a shadow"
         );
         client.prepare_items(&world, [0.0, 64.0, 0.0], 64.0, &mut sprite_for);
         assert_eq!(client.drain_item_uploads().count(), 0, "baked only once");

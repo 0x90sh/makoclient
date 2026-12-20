@@ -138,6 +138,12 @@ fn parse(command: &str) -> Option<Command> {
         "raid_omen" => (111, ParticleData::None),
         "trial_omen" => (112, ParticleData::None),
         "sculk_soul" => (37, ParticleData::None),
+        "dust_plume" => (105, ParticleData::None),
+        "cherry_leaves" => (34, ParticleData::None),
+        "pale_oak_leaves" => (35, ParticleData::None),
+        "tinted_leaves" => (36, ParticleData::Color(0x66CC4C)),
+        "bubble_column_up" => (72, ParticleData::None),
+        "current_down" => (71, ParticleData::None),
         "shriek" => (103, ParticleData::Shriek(0)),
         "flash" => (42, ParticleData::Color(-1)),
         "fishing" => (31, ParticleData::None),
@@ -260,7 +266,7 @@ fn born_stats(born: &Value) -> [Vec<f64>; 6] {
     out
 }
 
-const SPAWN_KINDS: [&str; 80] = [
+const SPAWN_KINDS: [&str; 86] = [
     "dust",
     "dust_color_transition",
     "note",
@@ -332,6 +338,12 @@ const SPAWN_KINDS: [&str; 80] = [
     "landing_obsidian_tear",
     "falling_nectar",
     "falling_spore_blossom",
+    "dust_plume",
+    "cherry_leaves",
+    "pale_oak_leaves",
+    "tinted_leaves",
+    "bubble_column_up",
+    "current_down",
     "shriek",
     "flash",
     "fishing",
@@ -344,7 +356,10 @@ const SPAWN_KINDS: [&str; 80] = [
 ];
 
 /// Types whose sprite is picked at random at birth (so the first sprite is not compared).
-const RANDOM_SPRITE: [&str; 6] = [
+const RANDOM_SPRITE: [&str; 9] = [
+    "cherry_leaves",
+    "pale_oak_leaves",
+    "tinted_leaves",
     "portal",
     "reverse_portal",
     "enchant",
@@ -393,6 +408,75 @@ fn is_ours(label: &str) -> bool {
     SPAWN_KINDS.contains(&base) || base.starts_with("item")
 }
 
+/// The turn of a falling leaf's gust, read from its recorded track: the angle step per tick (a
+/// leaf that turns) and the fixed direction (one that does not), both from the speed changes.
+fn leaf_gust(rows: &[Value]) -> (f32, f32) {
+    use std::f64::consts::PI;
+    let angle = |i: usize| {
+        let dx = num(&rows[i][4]) - num(&rows[i - 1][4]);
+        let dz = num(&rows[i][6]) - num(&rows[i - 1][6]);
+        dz.atan2(dx)
+    };
+    // The angles of the speed changes, unwrapped, from the 5th tick on (the earliest changes
+    // are too small for the recorded digits).
+    let mut turns = Vec::new();
+    let mut at = angle(5);
+    turns.push((5.0, at));
+    for i in 6..rows.len() {
+        let mut next = angle(i);
+        while next - at > PI {
+            next -= 2.0 * PI;
+        }
+        while next - at < -PI {
+            next += 2.0 * PI;
+        }
+        at = next;
+        turns.push((i as f64, at));
+    }
+    let spread = turns.last().unwrap().1 - turns[0].1;
+    if spread.abs() > 0.3 {
+        // A turning gust: the angle is `spin * age`, fitted through the origin.
+        let (num_, den) = turns
+            .iter()
+            .fold((0.0, 0.0), |(a, b), (n, u)| (a + n * u, b + n * n));
+        (((num_ / den) as f32), 0.0)
+    } else {
+        // A fixed direction: the sum of the later speed changes points along it.
+        let (mut sx, mut sz) = (0.0, 0.0);
+        for i in 10..rows.len() {
+            sx += num(&rows[i][4]) - num(&rows[i - 1][4]);
+            sz += num(&rows[i][6]) - num(&rows[i - 1][6]);
+        }
+        (0.0, sz.atan2(sx) as f32)
+    }
+}
+
+/// The recorded world: a stone floor at y 3, and for the water grid a pool above it.
+fn world_of(label: &str) -> World {
+    use mako_world::{BlockState, Column, ColumnPos};
+    let mut world = World::new();
+    for cx in -1..=2 {
+        for cz in -1..=3 {
+            world.insert_column(ColumnPos { x: cx, z: cz }, Column::empty());
+        }
+    }
+    for x in -8..=8 {
+        for z in -6..=40 {
+            world.set_block(x, 3, z, BlockState::new(1, 0));
+        }
+    }
+    if label.starts_with("packet_water") {
+        for x in -8..=8 {
+            for z in 0..=12 {
+                for y in 4..=9 {
+                    world.set_block(x, y, z, BlockState::new(9, 0));
+                }
+            }
+        }
+    }
+    world
+}
+
 #[test]
 fn born_state_matches_the_real_particles() {
     let data = fixture();
@@ -406,6 +490,7 @@ fn born_state_matches_the_real_particles() {
             continue;
         };
         println!("{label}");
+        let base = short(label).split('{').next().unwrap();
         let mut effects = Effects::new(11);
         // Packets with a speed draw gaussian velocities whose tails a sample of 100 does not reach:
         // those are compared with as many particles as were recorded.
@@ -469,6 +554,10 @@ fn born_state_matches_the_real_particles() {
                 continue;
             }
             // Two or three lifetimes only: the median flips with the sample.
+            if i == 1 && matches!(base, "cherry_leaves" | "pale_oak_leaves" | "tinted_leaves") {
+                // Two sizes by a coin toss: the median flips with the sample.
+                continue;
+            }
             if i == 0 && matches!(short(label), "electric_spark" | "small_gust") {
                 continue;
             }
@@ -479,7 +568,7 @@ fn born_state_matches_the_real_particles() {
         // The sprite of the first frame.
         let sheet = sheet_cells();
         let want = entry["born"][0]["sprite"].as_str().unwrap();
-        if !want.starts_with("splash") && !RANDOM_SPRITE.contains(&short(label)) {
+        if !want.starts_with("splash") && !RANDOM_SPRITE.contains(&base) {
             let cell = match ours[0].sprite {
                 Sprite::Sheet { cell } => (cell[1] * 16 + cell[0]) as usize,
                 _ => usize::MAX,
@@ -500,7 +589,6 @@ fn born_state_matches_the_real_particles() {
 fn motion_matches_the_real_particles_tick_by_tick() {
     let data = fixture();
     let sheet = sheet_cells();
-    let world = World::new();
     let mut failures = Vec::new();
     let mut compared = 0;
     for (label, entry) in data["types"].as_object().unwrap() {
@@ -515,6 +603,7 @@ fn motion_matches_the_real_particles_tick_by_tick() {
         let Some(kind) = more::kind(c.id) else {
             continue;
         };
+        let world = world_of(label);
         let flame = matches!(
             base,
             "soul_fire_flame" | "small_flame" | "soul" | "copper_fire_flame" | "sculk_soul"
@@ -547,6 +636,18 @@ fn motion_matches_the_real_particles_tick_by_tick() {
                 num(&row[10]) as f32,
             ];
             p.alpha = num(&row[11]) as f32;
+            if matches!(base, "cherry_leaves" | "pale_oak_leaves" | "tinted_leaves")
+                && let Behaviour::Leaf { wind, pow, .. } = p.behaviour
+            {
+                // The turn of the gust is drawn at birth: read it from the recorded track.
+                let (spin, phase) = leaf_gust(rows);
+                p.behaviour = Behaviour::Leaf {
+                    wind,
+                    pow,
+                    spin,
+                    phase,
+                };
+            }
             if RANDOM_SPRITE.contains(&base) {
                 // The recorded sprite is the one picked at birth.
                 let want = row[7].as_str().unwrap();
@@ -1219,4 +1320,48 @@ fn fishing_sprites_follow_the_real_cycle() {
         }
     }
     assert!(seen.iter().all(|&s| s), "{seen:?}");
+}
+
+/// A falling water drip lands on the floor, ends and makes a splash where it touched down, in
+/// the tick the real client's splash first showed (the real drip showed for 10 frames, its
+/// splashes began on the 10th frame after it, at the floor's height).
+#[test]
+fn a_falling_drip_lands_as_a_splash() {
+    let data = fixture();
+    let world = world_of("packet_more_e|falling_water");
+    for (name, id) in [("falling_water", 13), ("falling_dripstone_water", 96)] {
+        let (label, entry) = data["types"]
+            .as_object()
+            .unwrap()
+            .iter()
+            .find(|(l, _)| short(l) == format!("minecraft:{name}") || short(l) == name)
+            .unwrap();
+        let track = &entry["tracks"][0];
+        let rows = track["ticks"].as_array().unwrap();
+        let children = entry["child_born"]["SplashParticle"].as_array().unwrap();
+        let landed_at = children[0]["pos"].clone();
+        let steps = rows.len();
+        let mut rng = Rng::new(3);
+        let kind = more::kind(id).unwrap();
+        let start = [num(&rows[0][1]), num(&rows[0][2]), num(&rows[0][3])];
+        let mut p = more::make(kind, start, [0.0; 3], &ParticleData::None, None, &mut rng).unwrap();
+        p.vel = [0.0; 3];
+        let mut boxes = Vec::new();
+        let mut ticks = 0;
+        while step(&mut p, &world, &mut boxes, &mut rng) {
+            ticks += 1;
+            assert!(ticks < 200, "{label} never landed");
+        }
+        // The step that ends it is the one after the last recorded row.
+        assert_eq!(ticks + 1, steps, "{label}: landed after {ticks} ticks");
+        let req = p.spawn.take().expect("a landing request");
+        assert_eq!(req.kind, mako_particles::DRIP_LAND);
+        for axis in 0..3 {
+            assert!(
+                (req.pos[axis] - num(&landed_at[axis])).abs() < 1e-3,
+                "{label}: landed at {:?}, real {landed_at}",
+                req.pos
+            );
+        }
+    }
 }
