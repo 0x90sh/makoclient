@@ -5846,15 +5846,14 @@ impl ApplicationHandler for Game {
                         creative.scroll(notches);
                     }
                     self.containers.scroll(notches);
-                } else if self.playing() {
-                    if !self
+                } else if self.playing()
+                    && !self
                         .mod_hud
                         .mods
                         .zoom
                         .scroll(crate::smooth_scroll::wheel_lines(delta))
-                    {
-                        self.scroll_hotbar(notches);
-                    }
+                {
+                    self.scroll_hotbar(notches);
                 }
             }
             WindowEvent::MouseInput { state, button, .. } => {
