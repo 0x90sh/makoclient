@@ -1,0 +1,97 @@
+{
+ "name": "end_fog",
+ "start": {
+  "x": 700.5,
+  "y": 4.0,
+  "z": 700.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    696,
+    3,
+    690
+   ],
+   "to": [
+    704,
+    3,
+    800
+   ],
+   "state": "minecraft:end_stone"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 150,
+   "keys": "",
+   "screenshot": "f0"
+  },
+  {
+   "ticks": 110,
+   "keys": "",
+   "screenshot": "f1"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "f1b"
+  },
+  {
+   "ticks": 15,
+   "keys": "",
+   "screenshot": "f3"
+  },
+  {
+   "ticks": 40,
+   "keys": "",
+   "screenshot": "f4"
+  },
+  {
+   "ticks": 100,
+   "keys": "",
+   "screenshot": "f5"
+  }
+ ],
+ "events": [
+  {
+   "tick": 1,
+   "commands": [
+    "effect give @a minecraft:resistance 1000 5 true",
+    "gamemode creative"
+   ]
+  },
+  {
+   "tick": 5,
+   "commands": [
+    "execute as @a in minecraft:the_end run tp @s 700.5 80 700.5 0 0"
+   ]
+  },
+  {
+   "tick": 60,
+   "commands": [
+    "execute in minecraft:the_end run fill 696 79 690 704 79 800 minecraft:end_stone"
+   ]
+  },
+  {
+   "tick": 155,
+   "commands": [
+    "bossbar add mako:fog {\"text\":\"Fog\"}",
+    "bossbar set mako:fog color pink",
+    "bossbar set mako:fog max 100",
+    "bossbar set mako:fog value 100",
+    "bossbar set mako:fog create_world_fog true",
+    "bossbar set mako:fog players @a"
+   ]
+  },
+  {
+   "tick": 285,
+   "commands": [
+    "bossbar remove mako:fog"
+   ]
+  }
+ ],
+ "received_wire": true,
+ "wire": true
+}

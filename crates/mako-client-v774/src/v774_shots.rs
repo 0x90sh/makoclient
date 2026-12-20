@@ -2960,6 +2960,9 @@ impl Shots {
             // `execute as @a in <dimension> run tp ...`: the server sends a Respawn for the new
             // dimension. The real client's loading screen never closed in the oracle's empty
             // worlds, so the harness keeps ours open too.
+            // `execute in <dimension> run fill ...`: the oracle builds terrain in the End; ours
+            // draws the scenario's `blocks` instead.
+            ("execute", _) if line.contains(" run fill ") => {}
             ("execute", _) if line.contains(" run tp ") => {
                 let dimension = line
                     .split(" in ")
@@ -2970,7 +2973,21 @@ impl Shots {
                 // closes; the other dimensions stay empty in the oracle and stay held.
                 self.hold_loading = dimension != "minecraft:the_end";
                 // The End's dragon shows its bar with the music and fog flags (the oracle's run).
-                if dimension == "minecraft:the_end" {
+                // (only near the main island, as in the real End; far out there is no fight).
+                let near_island = line
+                    .split(" run tp ")
+                    .nth(1)
+                    .map(|rest| {
+                        let n: Vec<f64> = rest
+                            .split_whitespace()
+                            .skip(1)
+                            .filter_map(|w| w.parse().ok())
+                            .collect();
+                        n.first().is_none_or(|x| x.abs() < 300.0)
+                            && n.get(2).is_none_or(|z| z.abs() < 300.0)
+                    })
+                    .unwrap_or(true);
+                if dimension == "minecraft:the_end" && near_island {
                     out.push(PlayEvent::BossEvent(Box::new(hud_cb::BossEvent {
                         uuid: 0x64_72_61_67_6f_6e,
                         action: hud_cb::BossBarAction::Add {
