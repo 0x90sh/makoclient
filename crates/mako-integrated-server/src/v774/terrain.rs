@@ -18,6 +18,9 @@ const PATCH_GRAVEL: f64 = 0.45;
 const BEDROCK_LAYERS: i32 = 5;
 const TREE_MARGIN: i32 = 2;
 const TREE_SPACING: i32 = 5;
+/// Of 1000 dry grass columns: this many get short grass, then this many more a flower.
+const GRASS_PER_MILLE: u32 = 130;
+const FLOWER_PER_MILLE: u32 = 18;
 const ORE_DEPTH: i32 = 4;
 const FALLBACK_BEDROCK: BlockState = 85;
 const FALLBACK_DIRT: BlockState = 10;
@@ -124,6 +127,9 @@ pub struct TerrainBlocks {
     pub oak_leaves: Option<BlockState>,
     pub coal_ore: Option<BlockState>,
     pub iron_ore: Option<BlockState>,
+    pub short_grass: Option<BlockState>,
+    pub dandelion: Option<BlockState>,
+    pub poppy: Option<BlockState>,
 }
 
 impl Default for TerrainBlocks {
@@ -140,6 +146,9 @@ impl Default for TerrainBlocks {
             oak_leaves: None,
             coal_ore: None,
             iron_ore: None,
+            short_grass: None,
+            dandelion: None,
+            poppy: None,
         }
     }
 }
@@ -173,6 +182,9 @@ impl TerrainBlocks {
             oak_leaves: optional("minecraft:oak_leaves"),
             coal_ore: optional("minecraft:coal_ore"),
             iron_ore: optional("minecraft:iron_ore"),
+            short_grass: optional("minecraft:short_grass"),
+            dandelion: optional("minecraft:dandelion"),
+            poppy: optional("minecraft:poppy"),
         }
     }
 }
@@ -440,6 +452,44 @@ impl TerrainWorld {
         }
     }
 
+    /// Short grass and flowers on grass above the sea, in the open.
+    fn grow_plants(
+        &self,
+        cells: &mut [Box<[BlockState; SECTION_BLOCKS]>],
+        cx: i32,
+        cz: i32,
+        rng: &mut Rng,
+    ) {
+        let Some(grass) = self.blocks.short_grass else {
+            return;
+        };
+        for lz in 0..16 {
+            for lx in 0..16 {
+                let (x, z) = (cx * 16 + lx, cz * 16 + lz);
+                let height = self.height_at(x, z);
+                if height < SEA_LEVEL || self.cap(x, z, height) != Cap::Grass {
+                    continue;
+                }
+                let roll = rng.below(1000);
+                let plant = if roll < FLOWER_PER_MILLE {
+                    let flower = if roll.is_multiple_of(2) {
+                        self.blocks.dandelion
+                    } else {
+                        self.blocks.poppy
+                    };
+                    flower.unwrap_or(grass)
+                } else if roll < FLOWER_PER_MILLE + GRASS_PER_MILLE {
+                    grass
+                } else {
+                    continue;
+                };
+                if Self::cell(cells, self.dimension, x, height + 1, z) == Some(AIR) {
+                    Self::set_cell(cells, self.dimension, x, height + 1, z, plant);
+                }
+            }
+        }
+    }
+
     fn generate(&self, cx: i32, cz: i32) -> Vec<Section> {
         let mut cells: Vec<Box<[BlockState; SECTION_BLOCKS]>> = (0..self.dimension.sections())
             .map(|_| Box::new([AIR; SECTION_BLOCKS]))
@@ -467,6 +517,7 @@ impl TerrainWorld {
         let mut rng = Rng::at(self.seed as u64, cx, cz, 1);
         self.grow_ores(&mut cells, cx, cz, &mut rng);
         self.grow_trees(&mut cells, cx, cz, &mut rng);
+        self.grow_plants(&mut cells, cx, cz, &mut rng);
         cells
             .iter()
             .map(|cell| Section::from_states(cell))
@@ -619,7 +670,10 @@ mod tests {
         "minecraft:oak_log": {"states": [{"id": 100, "default": true, "properties": {"axis": "y"}}]},
         "minecraft:oak_leaves": {"states": [{"id": 101, "default": true, "properties": {"persistent": "false", "waterlogged": "false"}}]},
         "minecraft:coal_ore": {"states": [{"id": 110, "default": true}]},
-        "minecraft:iron_ore": {"states": [{"id": 111, "default": true}]}
+        "minecraft:iron_ore": {"states": [{"id": 111, "default": true}]},
+        "minecraft:short_grass": {"states": [{"id": 120, "default": true}]},
+        "minecraft:dandelion": {"states": [{"id": 121, "default": true}]},
+        "minecraft:poppy": {"states": [{"id": 122, "default": true}]}
     }"#;
 
     fn registry() -> BlockRegistry {
@@ -675,10 +729,11 @@ mod tests {
             let mut world = world(seed);
             let (x, y, z) = world.spawn_block();
             assert!(y > SEA_LEVEL, "seed {seed}: spawn y {y} is in the sea");
-            assert_eq!(
-                world.block(x, y, z),
-                Some(AIR),
-                "seed {seed}: feet in a block"
+            // Air, or a short plant (grass and flowers do not stop a player).
+            let feet = world.block(x, y, z).unwrap();
+            assert!(
+                feet == AIR || (120..=122).contains(&feet),
+                "seed {seed}: feet in a block ({feet})"
             );
             let ground = world.block(x, y - 1, z).unwrap();
             assert_ne!(ground, AIR, "seed {seed}: nothing to stand on");
@@ -850,6 +905,38 @@ mod tests {
             }
         }
         assert!(found > 0, "seed 13 must place ore somewhere");
+    }
+
+    #[test]
+    fn grass_and_flowers_grow_only_on_dry_grass_in_the_open() {
+        let mut world = world(11);
+        let (mut grass, mut flowers, mut columns) = (0, 0, 0);
+        for cx in -3..3 {
+            for cz in -3..3 {
+                let column = column(&mut world, cx, cz);
+                for lz in 0..16 {
+                    for lx in 0..16 {
+                        let (x, z) = (cx * 16 + lx, cz * 16 + lz);
+                        let height = world.height_at(x, z);
+                        let above = block_at(&column, x, height + 1, z);
+                        let on_grass = block_at(&column, x, height, z) == world.blocks.grass;
+                        if on_grass && height >= SEA_LEVEL {
+                            columns += 1;
+                        }
+                        match above {
+                            120 => grass += 1,
+                            121 | 122 => flowers += 1,
+                            _ => continue,
+                        }
+                        assert!(on_grass && height >= SEA_LEVEL, "plant on {x} {z}");
+                    }
+                }
+            }
+        }
+        assert!(columns > 500, "enough dry grass: {columns}");
+        let share = f64::from(grass) / f64::from(columns);
+        assert!((0.05..0.2).contains(&share), "grass share {share}");
+        assert!(flowers > 0 && flowers < grass, "flowers {flowers}");
     }
 
     #[test]

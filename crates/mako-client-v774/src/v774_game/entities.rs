@@ -96,6 +96,10 @@ const SPOT_IDLE: f32 = 0.02;
 /// The heart flashes at this age and every `HEART_PERIOD` ticks after, fading out linearly over
 /// `HEART_FADE` ticks (measured on the real client).
 const HEART_BEAT_AGE: f32 = 4.15;
+/// How far a rider's body may turn from its mount, in degrees: swept 45 to 135 in steps of 15
+/// against the real rider frames (mean region diff 7.82, 7.83, 7.84, 7.66, 7.53, 7.60, 7.73).
+const RIDER_YAW_LIMIT: f32 = 105.0;
+
 const HEART_PERIOD: f32 = 40.0;
 const HEART_FADE: f32 = 10.0;
 
@@ -1366,6 +1370,16 @@ impl EntitiesV774Client {
         }
     }
 
+    /// Gives `name` a texture cell now and returns where its icon starts on the sheet.
+    pub fn item_icon_origin(
+        &mut self,
+        name: &str,
+        bake: &mut dyn FnMut(&str) -> Option<HeldSprite>,
+    ) -> Option<(u32, u32)> {
+        self.dropped.ensure(name, bake);
+        self.dropped.icon_origin(name)
+    }
+
     pub fn drain_item_uploads(&mut self) -> std::vec::Drain<'_, (u16, Image)> {
         self.dropped.drain_uploads()
     }
@@ -1431,18 +1445,50 @@ impl EntitiesV774Client {
             }
             return;
         };
-        let (slot, tex) = match kind {
-            worn_head::HeadKind::Dragon => (dragon_slot(), [256, 256]),
-            worn_head::HeadKind::Player => (self.profile_skin_slot(entity.uuid, stack), [64, 64]),
-            other => {
-                let Some(model) = other.mob().and_then(mob_model) else {
-                    return;
-                };
-                (mob_base_slot(Self::model_index(model)), model.tex_size)
-            }
+        let Some((slot, tex)) = self.skull_cell(kind, entity.uuid, Some(stack)) else {
+            return;
         };
         self.worn_heads
             .draw(kind, matrix, slot, tex, brightness, hurt, mesh);
+    }
+
+    /// The texture cell and its size for the skull `kind`; a player head takes the skin of the
+    /// profile in `stack` (cached under `owner`).
+    fn skull_cell(
+        &mut self,
+        kind: worn_head::HeadKind,
+        owner: u128,
+        stack: Option<&Slot>,
+    ) -> Option<(u16, [u32; 2])> {
+        Some(match kind {
+            worn_head::HeadKind::Dragon => (dragon_slot(), [256, 256]),
+            worn_head::HeadKind::Player => match stack {
+                Some(stack) => (self.profile_skin_slot(owner, stack), [64, 64]),
+                None => (steve_slot(), [64, 64]),
+            },
+            other => {
+                let model = other.mob().and_then(mob_model)?;
+                (mob_base_slot(Self::model_index(model)), model.tex_size)
+            }
+        })
+    }
+
+    /// Draws a skull item (`kind`) placed by `matrix`, with the skin of `stack`'s profile.
+    #[allow(clippy::too_many_arguments)]
+    fn draw_skull_item(
+        &mut self,
+        kind: worn_head::HeadKind,
+        matrix: Mat4,
+        owner: u128,
+        stack: Option<&Slot>,
+        brightness: f32,
+        framed: bool,
+        mesh: &mut EntityMeshV774,
+    ) {
+        if let Some((slot, tex)) = self.skull_cell(kind, owner, stack) {
+            self.worn_heads
+                .draw_item(kind, matrix, slot, tex, brightness, framed, mesh);
+        }
     }
 
     /// The texture cell of a player head's profile: its skin once loaded, a default skin named
@@ -1596,8 +1642,9 @@ impl EntitiesV774Client {
         // Positions below are relative to the render origin (f64 maths).
         mesh.set_origin(camera.render_origin());
         self.motions.track_rules(&world.entities, |entity| {
-            mako_world_v774::motion_rules(
+            mako_world_v774::motion_rules_for(
                 world.registries.entity_type_name(entity.kind).unwrap_or(""),
+                entity,
             )
         });
         let dt = if SHOT_TICK_CLOCK.load(std::sync::atomic::Ordering::Relaxed) {
@@ -1731,7 +1778,21 @@ impl EntitiesV774Client {
                         } else if let Some(item) =
                             stack.and_then(|stack| world.item_name(stack.item_id))
                         {
-                            self.dropped.draw_sprite(item, matrix, brightness, mesh);
+                            if let Some((skull, _)) = self.dropped.skull(item) {
+                                if let Some(placed) = self.dropped.skull_framed(item, matrix) {
+                                    self.draw_skull_item(
+                                        skull,
+                                        placed,
+                                        entity.uuid,
+                                        stack,
+                                        brightness,
+                                        true,
+                                        mesh,
+                                    );
+                                }
+                            } else {
+                                self.dropped.draw_sprite(item, matrix, brightness, mesh);
+                            }
                         }
                     }
                     Kind::Orb => {
@@ -1769,8 +1830,13 @@ impl EntitiesV774Client {
                     mount_pose.position[1] + height - passive::rider_drop(name),
                     mount_pose.position[2] + yaw.cos() * forward,
                 ];
-                // The body of a rider follows the body of its mount; the head keeps its own look.
-                pose.body_yaw = mount_pose.body_yaw;
+                // A rider keeps its own body yaw but cannot turn further than `RIDER_YAW_LIMIT` from
+                // its mount: real 1.21.11 frames show a NoAI villager (yaw 0) on a mount facing the
+                // camera (yaw 180) seen from the side, and on a mount at 90 degrees still at yaw 0.
+                let mut turn =
+                    (pose.body_yaw - mount_pose.body_yaw + 180.0).rem_euclid(360.0) - 180.0;
+                turn = turn.clamp(-RIDER_YAW_LIMIT, RIDER_YAW_LIMIT);
+                pose.body_yaw = mount_pose.body_yaw + turn;
             }
             let absolute = DVec3::new(pose.position[0], pose.position[1], pose.position[2]);
             let position = (absolute - origin).as_vec3();
@@ -1846,8 +1912,22 @@ impl EntitiesV774Client {
                     // An item model's front is its -Z side, which a display turns to its +Z
                     // (measured: swords and apples came out mirrored without this turn).
                     let pose = pose * Mat4::from_rotation_y(std::f32::consts::PI);
-                    self.dropped
-                        .draw_display_item(name, context, pose, brightness, mesh);
+                    if let Some((skull, _)) = self.dropped.skull(name) {
+                        if let Some(matrix) = self.dropped.skull_displayed(name, context, pose) {
+                            self.draw_skull_item(
+                                skull,
+                                matrix,
+                                entity.uuid,
+                                Some(stack),
+                                brightness,
+                                context == 8,
+                                mesh,
+                            );
+                        }
+                    } else {
+                        self.dropped
+                            .draw_display_item(name, context, pose, brightness, mesh);
+                    }
                 }
             }
             display::Kind::Text => {}
@@ -1940,7 +2020,24 @@ impl EntitiesV774Client {
                     age: pose.age,
                     brightness,
                 };
-                self.dropped.draw(item, &look, mesh);
+                if let Some((kind, _)) = self.dropped.skull(item) {
+                    for copy in 0..5 {
+                        let Some(matrix) = self.dropped.skull_ground(item, &look, copy) else {
+                            break;
+                        };
+                        self.draw_skull_item(
+                            kind,
+                            matrix,
+                            entity.uuid,
+                            Some(stack),
+                            brightness,
+                            false,
+                            mesh,
+                        );
+                    }
+                } else {
+                    self.dropped.draw(item, &look, mesh);
+                }
                 push_shadow(dropped::shadow_radius(stack.count), position, mesh);
             }
             return;
@@ -2312,7 +2409,27 @@ impl EntitiesV774Client {
         for (item, arm, left) in [(hands[0], "right_arm", false), (hands[1], "left_arm", true)] {
             if let (Some(item), Some(part)) = (item, model.part_index(arm)) {
                 let matrix = self.part_mats.0[part];
-                self.dropped.draw_held(item, matrix, left, brightness, mesh);
+                if let Some((kind, _)) = self.dropped.skull(item) {
+                    if let Some(placed) = self.dropped.skull_held(item, matrix, left) {
+                        let hand = if left {
+                            dropped::OFF_HAND
+                        } else {
+                            dropped::MAIN_HAND
+                        };
+                        let stack = entity.equipment.get(&hand);
+                        self.draw_skull_item(
+                            kind,
+                            placed,
+                            entity.uuid,
+                            stack,
+                            brightness,
+                            false,
+                            mesh,
+                        );
+                    }
+                } else {
+                    self.dropped.draw_held(item, matrix, left, brightness, mesh);
+                }
             }
         }
     }
@@ -2779,6 +2896,7 @@ mod tests {
                     first_person: ItemDisplay::default(),
                     head: ItemDisplay::default(),
                 },
+                special: None,
                 first_person_left: None,
                 atlas: Image {
                     width: HELD_ATLAS,

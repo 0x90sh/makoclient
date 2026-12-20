@@ -134,5 +134,162 @@
   ],
   "end": 20000,
   "end_ticks": 260
+ },
+ {
+  "name": "warmup7",
+  "stage": "play",
+  "config": [],
+  "script": [],
+  "steps": [],
+  "end": 20000,
+  "end_ticks": 170
+ },
+ {
+  "name": "credits_attr",
+  "stage": "play",
+  "config": [],
+  "script": [],
+  "steps": [
+   {
+    "tick": 120,
+    "do": "open",
+    "screen": "pause"
+   },
+   {
+    "tick": 145,
+    "do": "press",
+    "text": "Options"
+   },
+   {
+    "tick": 175,
+    "do": "press",
+    "text": "Credits"
+   },
+   {
+    "tick": 205,
+    "do": "press",
+    "text": "Attribution"
+   },
+   {
+    "tick": 240,
+    "do": "probe",
+    "name": "attr"
+   },
+   {
+    "tick": 242,
+    "do": "shot",
+    "name": "attr_prompt"
+   }
+  ],
+  "end": 20000,
+  "end_ticks": 400
+ },
+ {
+  "name": "warmup8",
+  "stage": "play",
+  "config": [],
+  "script": [],
+  "steps": [],
+  "end": 20000,
+  "end_ticks": 170
+ },
+ {
+  "name": "credits_lic",
+  "stage": "play",
+  "config": [],
+  "script": [],
+  "steps": [
+   {
+    "tick": 120,
+    "do": "open",
+    "screen": "pause"
+   },
+   {
+    "tick": 145,
+    "do": "press",
+    "text": "Options"
+   },
+   {
+    "tick": 175,
+    "do": "press",
+    "text": "Credits"
+   },
+   {
+    "tick": 205,
+    "do": "press",
+    "text": "Licenses"
+   },
+   {
+    "tick": 240,
+    "do": "probe",
+    "name": "lic"
+   },
+   {
+    "tick": 242,
+    "do": "shot",
+    "name": "lic_prompt"
+   }
+  ],
+  "end": 20000,
+  "end_ticks": 400
+ },
+ {
+  "name": "warmup9",
+  "stage": "play",
+  "config": [],
+  "script": [],
+  "steps": [],
+  "end": 20000,
+  "end_ticks": 170
+ },
+ {
+  "name": "credits_roll",
+  "stage": "play",
+  "config": [],
+  "script": [],
+  "steps": [
+   {
+    "tick": 120,
+    "do": "open",
+    "screen": "pause"
+   },
+   {
+    "tick": 145,
+    "do": "press",
+    "text": "Options"
+   },
+   {
+    "tick": 175,
+    "do": "press",
+    "text": "Credits"
+   },
+   {
+    "tick": 205,
+    "do": "press",
+    "text": "Credits"
+   },
+   {
+    "tick": 230,
+    "do": "probe",
+    "name": "roll1"
+   },
+   {
+    "tick": 232,
+    "do": "shot",
+    "name": "roll_a"
+   },
+   {
+    "tick": 330,
+    "do": "shot",
+    "name": "roll_b"
+   },
+   {
+    "tick": 450,
+    "do": "shot",
+    "name": "roll_c"
+   }
+  ],
+  "end": 20000,
+  "end_ticks": 520
  }
 ]

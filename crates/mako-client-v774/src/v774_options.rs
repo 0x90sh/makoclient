@@ -79,6 +79,8 @@ pub enum Page {
     Font,
     Chat,
     Accessibility,
+    /// Credits & Attribution: three buttons (real frame `credits_screen`).
+    Credits,
 }
 
 impl Page {
@@ -96,6 +98,10 @@ impl Page {
             Self::Font => ("options.font.title", "Font Settings"),
             Self::Chat => ("options.chat.title", "Chat Settings"),
             Self::Accessibility => ("options.accessibility.title", "Accessibility Settings"),
+            Self::Credits => (
+                "credits_and_attribution.screen.title",
+                "Credits and Attribution",
+            ),
         }
     }
 
@@ -114,6 +120,10 @@ impl Page {
             Self::Font => ("options.font", "Font Settings..."),
             Self::Chat => ("options.chat", "Chat Settings..."),
             Self::Accessibility => ("options.accessibility", "Accessibility Settings..."),
+            Self::Credits => (
+                "options.credits_and_attribution",
+                "Credits & Attribution...",
+            ),
         }
     }
 
@@ -138,6 +148,7 @@ impl Page {
             Self::Font => FONT,
             Self::Chat => CHAT,
             Self::Accessibility => ACCESSIBILITY,
+            Self::Credits => CREDITS,
             Self::KeyBinds | Self::Language => &[],
         }
     }
@@ -183,6 +194,8 @@ pub enum Opt {
 enum Item {
     Opt(Opt),
     Link(Page),
+    /// An enabled button that does nothing yet (the text screens behind Credits & Attribution).
+    Plain(&'static str, &'static str),
     /// A button for a screen this client does not have yet.
     Off(&'static str, &'static str),
     /// Resource Packs...: asks the game to open the pack list.
@@ -222,11 +235,27 @@ const MAIN: &[Row] = &[
     pair(Item::Packs, Item::Link(Page::Accessibility)),
     pair(
         Item::Off("options.telemetry", "Telemetry Data..."),
-        Item::Off(
-            "options.credits_and_attribution",
-            "Credits & Attribution...",
-        ),
+        Item::Link(Page::Credits),
     ),
+];
+
+/// What the real client's Attribution and Licenses buttons ask to open (oracle run 50590948443).
+const ATTRIBUTION_URL: &str = "https://aka.ms/MinecraftJavaAttribution";
+const LICENSES_URL: &str = "https://aka.ms/MinecraftJavaLicenses";
+
+const CREDITS: &[Row] = &[
+    Row::Wide(Item::Plain(
+        "credits_and_attribution.button.credits",
+        "Credits",
+    )),
+    Row::Wide(Item::Plain(
+        "credits_and_attribution.button.attribution",
+        "Attribution",
+    )),
+    Row::Wide(Item::Plain(
+        "credits_and_attribution.button.licenses",
+        "Licenses",
+    )),
 ];
 
 const ONLINE: &[Row] = &[pair(
@@ -1209,6 +1238,8 @@ pub enum Outcome {
     Exit,
     /// Resource Packs... was pressed.
     Packs,
+    /// A button that asks to open this link (Attribution, Licenses).
+    OpenUrl(&'static str),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -1302,6 +1333,12 @@ pub fn draw_title(ui: &mut Ui, text: &str) {
     centred(ui, w, ((HEADER - 9.0) / 2.0).floor(), text, WHITE);
 }
 
+/// Shadowed centred menu text at `y` in `color` (screens outside this module).
+pub fn draw_text_at(ui: &mut Ui, y: f32, text: &str, color: u32) {
+    let w = ui.size().0;
+    centred(ui, w, y, text, color);
+}
+
 fn column(page: Page, row: Row, which: usize, x: f32, y: f32) -> Option<(Item, Rect)> {
     let (left_x, right_x) = if page == Page::Options {
         (x - 154.0, x + 4.0)
@@ -1317,6 +1354,9 @@ fn column(page: Page, row: Row, which: usize, x: f32, y: f32) -> Option<(Item, R
     match (row, which) {
         (Row::Pair(item, _), 0) | (Row::Left(item), 0) => left(item),
         (Row::Pair(_, item), 1) => right(item),
+        (Row::Wide(item), 0) if page == Page::Credits => {
+            Some((item, Rect::new(x - 105.0, y, 210.0, BUTTON_H)))
+        }
         (Row::Wide(item), 0) => Some((item, Rect::new(x - 155.0, y, WIDE_W, BUTTON_H))),
         _ => None,
     }
@@ -1395,7 +1435,7 @@ impl OptionsScreen {
 
     fn max_scroll(&self, height: f32) -> f32 {
         // The Options page is a fixed grid on the blurred world, it never scrolls (real frame).
-        if self.page == Page::Options {
+        if matches!(self.page, Page::Options | Page::Credits) {
             return 0.0;
         }
         let (top, bottom) = list_bounds(self.page, height);
@@ -1414,6 +1454,9 @@ impl OptionsScreen {
     fn row_y(&self, index: usize) -> f32 {
         if self.page == Page::Options {
             return MAIN_ROWS.get(index).copied().unwrap_or(0.0);
+        }
+        if self.page == Page::Credits {
+            return 63.0 + index as f32 * 28.0;
         }
         list_bounds(self.page, 0.0).0 + self.list_pad() + index as f32 * self.row_height()
             - self.scroll
@@ -1550,7 +1593,15 @@ impl OptionsScreen {
                 Outcome::None
             }
             Hit::Item(Item::Packs, _) => Outcome::Packs,
-            Hit::Item(Item::Off(..) | Item::Device | Item::Difficulty, _) => Outcome::None,
+            Hit::Item(Item::Plain(key, _), _) if key.ends_with(".attribution") => {
+                Outcome::OpenUrl(ATTRIBUTION_URL)
+            }
+            Hit::Item(Item::Plain(key, _), _) if key.ends_with(".licenses") => {
+                Outcome::OpenUrl(LICENSES_URL)
+            }
+            Hit::Item(Item::Off(..) | Item::Plain(..) | Item::Device | Item::Difficulty, _) => {
+                Outcome::None
+            }
             Hit::Item(Item::Opt(opt), rect) => {
                 if opt.slider(options).is_some() {
                     self.dragging = Some(opt);
@@ -1676,7 +1727,7 @@ impl OptionsScreen {
             ui.rect(x - 99.0, 18.0, 198.0, 13.0, rgba(0, 1.0), 0.0);
         }
         // The Options page itself is a plain grid on the blurred world: no list, no separators.
-        if self.page != Page::Options {
+        if !matches!(self.page, Page::Options | Page::Credits) {
             draw_list_chrome(ui, w, top, bottom);
         }
         if self.page == Page::Language {
@@ -1693,7 +1744,7 @@ impl OptionsScreen {
             );
             centred(ui, w, 195.0, out, LANGUAGE_NOTE);
         }
-        if self.page == Page::Options {
+        if matches!(self.page, Page::Options | Page::Credits) {
             ui.set_clip(Some((0.0, 0.0, w, h)));
         } else {
             ui.set_clip(Some((0.0, top, w, bottom - top)));
@@ -1799,6 +1850,9 @@ impl OptionsScreen {
                 }
                 Item::Off(key, fallback) => {
                     draw_button(ui, rect, tr(&self.lang, key, fallback), false, false, TEXT);
+                }
+                Item::Plain(key, fallback) => {
+                    draw_button(ui, rect, tr(&self.lang, key, fallback), true, hover, TEXT);
                 }
                 Item::Packs => {
                     let label = tr(&self.lang, "options.resourcepack", "Resource Packs...");
