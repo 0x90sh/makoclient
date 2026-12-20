@@ -61,7 +61,7 @@
  "attributes": [
   {
    "name": "mining_efficiency",
-   "uuid": "mkminingefficiency999",
+   "uuid": "mkminingefficiency75",
    "amount": 3.0,
    "operation": "add_value"
   }

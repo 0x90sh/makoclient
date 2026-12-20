@@ -50,11 +50,11 @@
  ],
  "steps": [
   {
-   "ticks": 8,
+   "ticks": 4,
    "keys": "L"
   },
   {
-   "ticks": 3,
+   "ticks": 2,
    "keys": ""
   }
  ],
@@ -74,19 +74,19 @@
  "attributes": [
   {
    "name": "block_break_speed",
-   "uuid": "mkblockbreakspeed595",
+   "uuid": "mkblockbreakspeed765",
    "amount": 1.0,
    "operation": "add_value"
   },
   {
    "name": "mining_efficiency",
-   "uuid": "mkminingefficiency732",
+   "uuid": "mkminingefficiency564",
    "amount": 2.0,
    "operation": "add_value"
   },
   {
    "name": "submerged_mining_speed",
-   "uuid": "mksubmergedminingspeed247",
+   "uuid": "mksubmergedminingspeed272",
    "amount": 0.3,
    "operation": "add_value"
   }

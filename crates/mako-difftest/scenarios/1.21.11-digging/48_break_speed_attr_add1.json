@@ -61,7 +61,7 @@
  "attributes": [
   {
    "name": "block_break_speed",
-   "uuid": "mkblockbreakspeed595",
+   "uuid": "mkblockbreakspeed765",
    "amount": 1.0,
    "operation": "add_value"
   }

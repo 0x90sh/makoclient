@@ -74,7 +74,7 @@
  "attributes": [
   {
    "name": "submerged_mining_speed",
-   "uuid": "mksubmergedminingspeed886",
+   "uuid": "mksubmergedminingspeed904",
    "amount": 0.8,
    "operation": "add_value"
   }
