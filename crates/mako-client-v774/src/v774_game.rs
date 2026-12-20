@@ -5897,8 +5897,8 @@ impl Game {
                     },
                 ));
             }
-            PauseAction::OpenUrl(url) => {
-                self.credits_link = url.contains("MinecraftJava");
+            PauseAction::OpenUrl(url) | PauseAction::OpenCreditsUrl(url) => {
+                self.credits_link = matches!(action, PauseAction::OpenCreditsUrl(_));
                 if self.server_screens.open_link_prompt(url) {
                     self.screen_opened();
                 }

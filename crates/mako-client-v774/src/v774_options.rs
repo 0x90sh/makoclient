@@ -2304,6 +2304,42 @@ mod tests {
         assert_eq!(screen(Page::KeyBinds).row_height(), BIND_ROW);
     }
 
+    /// The three buttons of Credits and Attribution: Credits opens the roll (Esc leads back here),
+    /// Attribution and Licenses ask the real client's links (measured: oracle run 50607491669).
+    #[test]
+    fn the_credits_page_buttons_open_the_roll_and_the_two_links() {
+        let mut options = GameOptions::default();
+        let press = |screen: &mut OptionsScreen, options: &mut GameOptions, which: usize| {
+            let (_, button) = column(
+                Page::Credits,
+                CREDITS[which],
+                0,
+                (SIZE.0 / 2.0).floor(),
+                screen.row_y(which),
+            )
+            .unwrap();
+            screen.press(
+                MouseButton::Left,
+                (button.x + 5.0, button.y + 5.0),
+                SIZE,
+                options,
+            )
+        };
+        let mut screen = screen(Page::Credits);
+        assert_eq!(
+            press(&mut screen, &mut options, 1),
+            Outcome::OpenUrl("https://aka.ms/MinecraftJavaAttribution")
+        );
+        assert_eq!(
+            press(&mut screen, &mut options, 2),
+            Outcome::OpenUrl("https://aka.ms/MinecraftJavaLicenses")
+        );
+        assert_eq!(press(&mut screen, &mut options, 0), Outcome::None);
+        assert!(screen.rolling());
+        assert_eq!(screen.key(KeyCode::Escape, &mut options), Outcome::Saved);
+        assert_eq!(screen.page, Page::Credits);
+    }
+
     #[test]
     fn joined_to_a_server_online_replaces_difficulty() {
         let mut screen = screen(Page::Options);

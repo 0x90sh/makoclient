@@ -67,6 +67,9 @@ pub enum PauseAction {
     Statistics,
     /// Give Feedback or Report Bugs: open this page in the browser.
     OpenUrl(&'static str),
+    /// Attribution or Licenses on the Credits and Attribution page: the same prompt, but its end
+    /// leads back to that page.
+    OpenCreditsUrl(&'static str),
     /// The Server Links button (only shown when the server sent links).
     ServerLinks,
     /// An option changed; apply it now. `save` is set when a page closed.
@@ -84,7 +87,7 @@ impl From<Outcome> for PauseAction {
             Outcome::Changed => Self::Options { save: false },
             Outcome::Saved | Outcome::Exit => Self::Options { save: true },
             Outcome::Packs => Self::Packs,
-            Outcome::OpenUrl(url) => Self::OpenUrl(url),
+            Outcome::OpenUrl(url) => Self::OpenCreditsUrl(url),
         }
     }
 }
