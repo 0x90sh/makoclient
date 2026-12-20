@@ -37,6 +37,24 @@ pub fn swings_when_thrown(name: &str) -> bool {
     )
 }
 
+/// Full buckets that pour their fluid where the crosshair points: the client swings in the tick
+/// of Use Item and the click is used up, so the other hand does not try (`water_bucket_floor`
+/// trace: Use Item On, Use Item, Swing, nothing for the off hand).
+pub fn pours_fluid(name: &str) -> bool {
+    matches!(
+        name.strip_prefix("minecraft:").unwrap_or(name),
+        "water_bucket"
+            | "lava_bucket"
+            | "powder_snow_bucket"
+            | "cod_bucket"
+            | "salmon_bucket"
+            | "pufferfish_bucket"
+            | "tropical_fish_bucket"
+            | "axolotl_bucket"
+            | "tadpole_bucket"
+    )
+}
+
 /// Component id of `minecraft:use_effects` in a slot's removed list.
 const USE_EFFECTS_ID: i32 = 5;
 

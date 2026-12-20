@@ -41,8 +41,28 @@ const SET: &str = "1.21.11-placement";
 const TRACE_HINT: &str = "record it with tools/oracle-1211 (see docs/17-minecraft-1-21-11.md)";
 const FIRST_ENTITY_ID: i32 = 90_000;
 
+/// The refusal and acknowledgement scenarios and the replaceable and support matrices live
+/// in their own folder, recorded in separate oracle runs.
+const MORE: &str = "1.21.11-placement-more";
+/// Sneaking against containers, buckets and signs.
+const SPECIAL: &str = "1.21.11-placement-special";
+
 fn dir(kind: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join(kind).join(SET)
+}
+
+fn trace_path(name: &str) -> PathBuf {
+    let extra = [MORE, SPECIAL].map(|folder| {
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("traces")
+            .join(folder)
+            .join(format!("{name}.json"))
+    });
+    if let Some(found) = extra.iter().find(|path| path.exists()) {
+        found.clone()
+    } else {
+        dir("traces").join(format!("{name}.json"))
+    }
 }
 
 fn int(v: &Value) -> Result<i32> {
@@ -175,6 +195,13 @@ fn default_properties(short: &str) -> BTreeMap<String, String> {
             ("west", "false"),
         ],
         "snow" => &[("layers", "1")],
+        "oak_sign" => &[("rotation", "0"), ("waterlogged", "false")],
+        "chest" => &[
+            ("facing", "north"),
+            ("type", "single"),
+            ("waterlogged", "false"),
+        ],
+        "barrel" => &[("facing", "north"), ("open", "false")],
         "resin_clump" => &[
             ("down", "false"),
             ("east", "false"),
@@ -216,6 +243,7 @@ fn placed_block_for_item(short: &str) -> Option<&str> {
         "snow" => Some("snow"),
         "torch" => Some("torch"),
         "poppy" => Some("poppy"),
+        "oak_sign" => Some("oak_sign"),
         _ => None,
     }
 }
@@ -606,6 +634,22 @@ fn interaction_string(packet: &InteractionPacket) -> Result<Option<String>> {
     })
 }
 
+/// The sequence of the first Use Item On packet of a recording: the last var int of its wire
+/// bytes (hand, position, face, three cursor floats, inside and world border flags come before).
+fn first_use_item_sequence(ticks: &[Value]) -> Result<Option<i32>> {
+    for tick in ticks {
+        for packet in tick["packets"].as_array().into_iter().flatten() {
+            if packet["type"].as_str() != Some("use_item") {
+                continue;
+            }
+            let bytes = hex_bytes(&packet["wire"])?;
+            let mut at = 24;
+            return Ok(Some(read_var_int(&bytes, &mut at)?));
+        }
+    }
+    Ok(None)
+}
+
 fn java_packets(expected: &Value) -> Result<Vec<String>> {
     let mut list = Vec::new();
     for p in expected["packets"].as_array().ok_or("packets")? {
@@ -782,6 +826,195 @@ fn compare_tick(
     Ok(diffs)
 }
 
+// A packet the real client received at recorded tick `t` shows in its world at tick `t + WIRE_DELAY`.
+const WIRE_DELAY: usize = 1;
+
+/// The cells a Block Update or Section Blocks Update packet sets, with the state ids it carries.
+fn decode_block_updates(name: &str, bytes: &[u8]) -> Result<Vec<([i32; 3], i32)>> {
+    let packed = i64::from_be_bytes(bytes.get(..8).ok_or("short block update")?.try_into()?);
+    let mut cursor = 8;
+    if name.ends_with(":block_update") {
+        let at = [
+            (packed >> 38) as i32,
+            (packed << 52 >> 52) as i32,
+            (packed << 26 >> 38) as i32,
+        ];
+        return Ok(vec![(at, read_var_int(bytes, &mut cursor)?)]);
+    }
+    let section = [
+        (packed >> 42) as i32,
+        (packed << 44 >> 44) as i32,
+        (packed << 22 >> 42) as i32,
+    ];
+    let count = read_var_int(bytes, &mut cursor)?;
+    let mut cells = Vec::new();
+    for _ in 0..count {
+        let mut value = 0u64;
+        for shift in (0..70).step_by(7) {
+            let byte = *bytes.get(cursor).ok_or("short section update")?;
+            cursor += 1;
+            value |= u64::from(byte & 0x7f) << shift;
+            if byte & 0x80 == 0 {
+                break;
+            }
+        }
+        let local = (value & 0xfff) as i32;
+        cells.push((
+            [
+                section[0] * 16 + (local >> 8),
+                section[1] * 16 + (local & 15),
+                section[2] * 16 + ((local >> 4) & 15),
+            ],
+            (value >> 12) as i32,
+        ));
+    }
+    Ok(cells)
+}
+
+/// What the real client received from the server about blocks, by recorded tick.
+enum ServerBlockPacket {
+    Ack(i32),
+    Update {
+        at: [i32; 3],
+        state: mako_world_v774::BlockState,
+    },
+}
+
+fn read_var_int(bytes: &[u8], at: &mut usize) -> Result<i32> {
+    let mut value = 0u32;
+    for shift in (0..35).step_by(7) {
+        let byte = *bytes.get(*at).ok_or("short var int")?;
+        *at += 1;
+        value |= u32::from(byte & 0x7f) << shift;
+        if byte & 0x80 == 0 {
+            return Ok(value as i32);
+        }
+    }
+    Err("var int too long".into())
+}
+
+/// The block packets of a recording made with `received_wire`: acknowledgements and block
+/// updates. An update's state is air by its id; any other id is the scenario's silent server
+/// state for that cell, or else the state the watched cell shows at the end of the trace.
+fn server_block_packets(
+    trace: &Value,
+    scenario: &Value,
+    registry: &BlockRegistry,
+    probes: &[BlockPos],
+) -> Result<Vec<(usize, ServerBlockPacket)>> {
+    let mut list = Vec::new();
+    // The list starts with what the setup of the scenario sent; the run's own ticks start at
+    // the client tick end numbered 0.
+    let mut running = false;
+    for packet in trace["traffic"].as_array().ok_or("traffic")? {
+        let name = packet["name"].as_str().unwrap_or("");
+        let Some(tick) = packet["tick"]
+            .as_i64()
+            .and_then(|t| usize::try_from(t).ok())
+        else {
+            continue;
+        };
+        if !running {
+            running = name.ends_with("client_tick_end") && tick == 0;
+        }
+        if !running || packet["dir"].as_str() != Some("clientbound") {
+            continue;
+        }
+        let Some(wire) = packet["wire"].as_str() else {
+            continue;
+        };
+        let bytes = hex_bytes(&Value::String(wire.to_string()))?;
+        if name.ends_with("block_changed_ack") {
+            let mut at = 0;
+            list.push((tick, ServerBlockPacket::Ack(read_var_int(&bytes, &mut at)?)));
+        } else if name.ends_with(":block_update") || name.ends_with(":section_blocks_update") {
+            for (at, id) in decode_block_updates(name, &bytes)? {
+                if !probes.iter().any(|probe| [probe.x, probe.y, probe.z] == at) {
+                    continue;
+                }
+                let silent = scenario["events"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|event| event.get("server_block"))
+                    .find(|block| {
+                        block["pos"].as_array().is_some_and(|p| {
+                            (0..3).all(|i| p[i].as_i64() == Some(i64::from(at[i])))
+                        })
+                    })
+                    .and_then(|block| block["state"].as_str());
+                let last_probe = probes
+                    .iter()
+                    .position(|probe| [probe.x, probe.y, probe.z] == at)
+                    .and_then(|index| trace["ticks"].as_array()?.last()?["probe"].get(index))
+                    .and_then(Value::as_str);
+                let state_name = if id == 0 {
+                    "minecraft:air".to_string()
+                } else if let Some(name) = silent.or(last_probe) {
+                    name.to_string()
+                } else {
+                    continue;
+                };
+                let state = registry
+                    .state_by_name(&StateSpec::parse(&state_name)?.key())
+                    .ok_or_else(|| format!("unknown server state {state_name}"))?;
+                list.push((tick, ServerBlockPacket::Update { at, state }));
+            }
+        }
+    }
+    Ok(list)
+}
+
+fn apply_server_block_packets(
+    local: &mut LocalPlayer,
+    world: &mut World,
+    packets: &[(usize, ServerBlockPacket)],
+    tick: usize,
+    delay: usize,
+) {
+    for (recorded, packet) in packets {
+        if recorded + delay != tick {
+            continue;
+        }
+        match packet {
+            ServerBlockPacket::Ack(sequence) => {
+                local.acknowledge_block_changes(world, *sequence);
+            }
+            ServerBlockPacket::Update { at, state } => {
+                if !local.hold_block_update(*at, *state) {
+                    world.set_block(at[0], at[1], at[2], *state);
+                }
+            }
+        }
+    }
+}
+
+/// The watched cells against the recording, by block name.
+fn compare_probes(
+    world: &World,
+    registry: &BlockRegistry,
+    positions: &[BlockPos],
+    expected: &Value,
+) -> Option<String> {
+    let states = expected.get("probe")?.as_array()?;
+    for (pos, state) in positions.iter().zip(states) {
+        let theirs = state.as_str()?;
+        let theirs = theirs.split('[').next().unwrap_or(theirs);
+        let ours = world
+            .block(pos.x, pos.y, pos.z)
+            .and_then(|state| registry.state_name(state))
+            .unwrap_or_else(|| "minecraft:air".to_string());
+        let ours = ours.split('[').next().unwrap_or(&ours).to_string();
+        if ours != theirs {
+            return Some(format!(
+                "probe ({}, {}, {}): ours {ours} vs vanilla {theirs}",
+                pos.x, pos.y, pos.z
+            ));
+        }
+    }
+    None
+}
+
 fn replay(path: &Path) -> Result<Vec<String>> {
     replay_checking(path, None)
 }
@@ -802,7 +1035,7 @@ fn client_state(fixture: &Fixture, pos: BlockPos) -> String {
 fn replay_checking(path: &Path, mut predictions: Option<&mut Vec<String>>) -> Result<Vec<String>> {
     let scenario: Value = serde_json::from_str(&fs::read_to_string(path)?)?;
     let name = scenario["name"].as_str().ok_or("name")?;
-    let trace_path = dir("traces").join(format!("{name}.json"));
+    let trace_path = trace_path(name);
     let trace: Value = serde_json::from_str(
         &fs::read_to_string(&trace_path)
             .map_err(|e| format!("missing trace {} ({e}); {TRACE_HINT}", trace_path.display()))?,
@@ -811,6 +1044,14 @@ fn replay_checking(path: &Path, mut predictions: Option<&mut Vec<String>>) -> Re
     let (initial, recorded) = ticks.split_first().ok_or("empty trace")?;
     let mut fixture = Fixture::from_scenario(&scenario, &trace)?;
     let mut local = build_local_player(&fixture, &scenario, initial)?;
+    if scenario["received_wire"].as_bool().unwrap_or(false) {
+        // The real client sends some Use Item On packets while the run is being set up, after
+        // the initial snapshot (a use key still held from the scenario before): the sequence the
+        // run's own first click carries is the one to start from.
+        if let Some(first) = first_use_item_sequence(recorded)? {
+            local.replace_interactor(Interactor::with_sequence(first - 1));
+        }
+    }
     // `door_inside` intentionally starts inside a door outline. Vanilla keeps the teleported
     // standing pose for the short interaction sequence, so preserve that starting pose in
     // this artificial overlap instead of letting collision recovery turn it into crawling.
@@ -839,6 +1080,22 @@ fn replay_checking(path: &Path, mut predictions: Option<&mut Vec<String>>) -> Re
     let mut use_down = false;
     let mut release_after_tick = false;
     let mut predicted = 0usize;
+    let wire_server = scenario["received_wire"].as_bool().unwrap_or(false);
+    let positions = if scenario.get("probe").is_some() {
+        probe_positions(&scenario)?
+    } else {
+        Vec::new()
+    };
+    // A bucket's fluid is in the world in the tick of the click (`"wire_delay": 0`).
+    let wire_delay = scenario["wire_delay"]
+        .as_u64()
+        .and_then(|d| usize::try_from(d).ok())
+        .unwrap_or(WIRE_DELAY);
+    let server_packets = if wire_server {
+        server_block_packets(&trace, &scenario, &fixture.blocks, &positions)?
+    } else {
+        Vec::new()
+    };
     for step in steps(&scenario)? {
         for n in 0..step.ticks {
             let want = expected
@@ -853,6 +1110,13 @@ fn replay_checking(path: &Path, mut predictions: Option<&mut Vec<String>>) -> Re
                 });
             }
             let first = n == 0;
+            apply_server_block_packets(
+                &mut local,
+                &mut fixture.world,
+                &server_packets,
+                tick,
+                wire_delay,
+            );
             if first && let Some(slot) = step.slot {
                 local.select_slot(slot, &mut out);
             }
@@ -931,7 +1195,13 @@ fn replay_checking(path: &Path, mut predictions: Option<&mut Vec<String>>) -> Re
                 previous_oracle = oracle;
             }
             let ours_packets = rust_packets(&out)?;
-            let diffs = compare_tick(&local, &ours_packets, step.input, want)?;
+            let mut diffs = compare_tick(&local, &ours_packets, step.input, want)?;
+            if wire_server
+                && let Some(diff) =
+                    compare_probes(&fixture.world, &fixture.blocks, &positions, want)
+            {
+                diffs.push(diff);
+            }
             if let Some(first) = diffs.first() {
                 return Ok(vec![format!("{name} tick {tick}: {first}")]);
             }
@@ -1340,7 +1610,7 @@ fn numbered_directional(path: &Path) -> bool {
 fn server_replay(path: &Path) -> Result<Vec<String>> {
     let scenario: Value = serde_json::from_str(&fs::read_to_string(path)?)?;
     let name = scenario["name"].as_str().ok_or("name")?;
-    let trace_path = dir("traces").join(format!("{name}.json"));
+    let trace_path = trace_path(name);
     let trace: Value = serde_json::from_str(&fs::read_to_string(&trace_path)?)?;
     let ticks = trace["ticks"].as_array().ok_or("ticks")?;
     let (initial, recorded) = ticks.split_first().ok_or("empty trace")?;
@@ -1474,9 +1744,27 @@ fn server_replay(path: &Path) -> Result<Vec<String>> {
 }
 
 fn scenario_paths() -> Result<Vec<PathBuf>> {
-    let mut paths: Vec<PathBuf> = fs::read_dir(dir("scenarios"))?
-        .map(|e| e.map(|e| e.path()))
-        .collect::<std::io::Result<_>>()?;
+    let mut paths: Vec<PathBuf> = Vec::new();
+    for folder in [
+        dir("scenarios"),
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("scenarios")
+            .join(MORE),
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("scenarios")
+            .join(SPECIAL),
+    ] {
+        if folder.exists() {
+            for entry in fs::read_dir(folder)? {
+                let path = entry?.path();
+                // The first scenario of an oracle run only waits for the join to finish.
+                if path.file_stem().is_some_and(|stem| stem == "a00_warmup") {
+                    continue;
+                }
+                paths.push(path);
+            }
+        }
+    }
     paths.retain(|p| p.extension().is_some_and(|e| e == "json"));
     paths.sort();
     Ok(paths)
@@ -1505,7 +1793,7 @@ fn scenarios_are_well_formed() -> Result {
         let name = scenario["name"].as_str().ok_or("name")?;
         let stem = path.file_stem().and_then(|s| s.to_str()).ok_or("stem")?;
         assert_eq!(unnumbered_stem(stem), name);
-        let trace_path = dir("traces").join(format!("{name}.json"));
+        let trace_path = trace_path(name);
         let trace: Value = serde_json::from_str(&fs::read_to_string(&trace_path)?)?;
         let ticks = trace["ticks"].as_array().ok_or("ticks")?;
         assert!(

@@ -2378,6 +2378,18 @@ impl LocalPlayer {
             }) {
                 out.push(Outgoing::Interact(self.interactor.swing_in(hand)));
             }
+            // A full bucket pours at the block under the crosshair: swing and done.
+            if hit.is_some()
+                && world.dig_world().is_some_and(|view| {
+                    self.dig_data
+                        .item_name(stack.item_id, &view.world.registries)
+                        .is_some_and(v774_item_use::pours_fluid)
+                })
+            {
+                out.push(Outgoing::Interact(self.interactor.swing_in(hand)));
+                self.hand_motion.used(offhand);
+                return;
+            }
             if held.action == UseAction::Rocket && self.player.fall_flying {
                 self.hand_motion.used(offhand);
                 out.push(Outgoing::Interact(self.interactor.swing_in(hand)));

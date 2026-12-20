@@ -53,10 +53,12 @@ look-around 14
 packed-ice 15
 pillar 13
 place-directional 20
+place-door-bed 14
 place-hold-blocked 12
 place-replaceable 12
 place-slab-side 15
 place-sneak-chest 11
+place-torch-wall 12
 powder-snow 20
 respawn-death 25
 ride-horse 25
