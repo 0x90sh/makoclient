@@ -3,6 +3,7 @@
  "creative": true,
  "wire": true,
  "held_state": true,
+ "predict": true,
  "start": {
   "x": 0.5,
   "y": 4.0,
@@ -325,7 +326,7 @@
  ],
  "steps": [
   {
-   "ticks": 3,
+   "ticks": 30,
    "keys": ""
   },
   {
