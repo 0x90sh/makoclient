@@ -538,7 +538,7 @@ impl PackScreen {
                 let name = fitted(ui, item.name, COLUMN_W - TEXT_X - 6.0);
                 ui.text(
                     rect.x + TEXT_X,
-                    rect.y + 1.0,
+                    rect.y + 2.0,
                     &name,
                     SIZE,
                     Weight::Regular,
@@ -547,7 +547,7 @@ impl PackScreen {
                 let (first, rest) = two_lines(ui, item.description, COLUMN_W - TEXT_X - 6.0);
                 ui.text(
                     rect.x + TEXT_X,
-                    rect.y + 12.0,
+                    rect.y + 13.0,
                     first,
                     SIZE,
                     Weight::Regular,
@@ -557,7 +557,7 @@ impl PackScreen {
                     let rest = fitted(ui, rest, COLUMN_W - TEXT_X - 6.0);
                     ui.text(
                         rect.x + TEXT_X,
-                        rect.y + 21.0,
+                        rect.y + 22.0,
                         &rest,
                         SIZE,
                         Weight::Regular,
