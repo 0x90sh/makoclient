@@ -1446,7 +1446,8 @@ impl EntitiesV774Client {
             };
             let Some(stack) = world
                 .inventory
-                .menu_slot(menu)
+                .player_slots
+                .get(menu)
                 .filter(|stack| !stack.is_empty())
             else {
                 continue;
@@ -1483,6 +1484,16 @@ impl EntitiesV774Client {
                     false,
                 );
             }
+        }
+        let held = world
+            .inventory
+            .player_slots
+            .get(36 + usize::from(world.inventory.held_slot).min(8))
+            .filter(|stack| !stack.is_empty())
+            .and_then(|stack| world.item_name(stack.item_id));
+        if let (Some(item), Some(part)) = (held, model.part_index("right_arm")) {
+            let arm = matrix * self.part_mats.0[part];
+            self.dropped.draw_held(item, arm, false, 1.0, mesh);
         }
     }
 

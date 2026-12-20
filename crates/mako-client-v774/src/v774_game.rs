@@ -362,10 +362,13 @@ fn refresh_player_preview(
         look.1 as i32,
     )
         .hash(&mut hasher);
-    for menu in 5..9 {
+    for menu in (5..9).chain(std::iter::once(
+        36 + usize::from(world.inventory.held_slot).min(8),
+    )) {
         world
             .inventory
-            .menu_slot(menu)
+            .player_slots
+            .get(menu)
             .filter(|stack| !stack.is_empty())
             .map(|stack| (stack.item_id, stack.added.len()))
             .hash(&mut hasher);
