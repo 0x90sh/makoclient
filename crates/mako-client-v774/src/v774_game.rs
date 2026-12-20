@@ -2760,7 +2760,38 @@ impl Game {
         let quarters = self.assets.icons.quarter_colours(name)?;
         let white = self.assets.registry.default_state("white_concrete")?;
         let solid = self.particle_texture(white as BlockState)?.rect;
-        Some(ItemTexture { solid, quarters })
+        let texels = self.item_texels(name);
+        Some(ItemTexture {
+            solid,
+            quarters,
+            texels,
+        })
+    }
+
+    /// Sheet UVs of the four quarters of an item's icon, from a texture cell it is given now.
+    fn item_texels(&mut self, name: &str) -> Option<[[f32; 4]; 4]> {
+        let registry = &self.assets.registry;
+        let (x, y) = self.entities.item_icon_origin(name, &mut |name| {
+            let dir = MinecraftDir::locate().ok()?;
+            let mut jar = dir.version(VERSION_ID).ok()?;
+            if let Some(model) = name.strip_prefix("model:") {
+                jar.held_model_v774(model)
+            } else if let Some(state) = name.strip_prefix("state:") {
+                let short = registry.short_name(state.parse().ok()?)?;
+                jar.held_model_v774(&format!("block/{short}"))
+            } else {
+                jar.held_item_v774(name)
+            }
+        })?;
+        let (w, h) = (
+            mako_render::entities::SHEET_WIDTH as f32,
+            mako_render::entities::SHEET_HEIGHT as f32,
+        );
+        Some(std::array::from_fn(|q| {
+            let u = (x + (q as u32 % 2) * 8) as f32;
+            let v = (y + (q as u32 / 2) * 8) as f32;
+            [u / w, v / h, (u + 8.0) / w, (v + 8.0) / h]
+        }))
     }
 
     fn item_particle_texture(&mut self, item_id: i32) -> Option<ItemTexture> {
@@ -2777,7 +2808,12 @@ impl Game {
         let quarters = self.assets.icons.quarter_colours(&name)?;
         let white = self.assets.registry.default_state("white_concrete")?;
         let solid = self.particle_texture(white as BlockState)?.rect;
-        Some(ItemTexture { solid, quarters })
+        let texels = self.item_texels(&name);
+        Some(ItemTexture {
+            solid,
+            quarters,
+            texels,
+        })
     }
 
     /// The block piece a sprinting player kicks up this tick.
@@ -2924,7 +2960,14 @@ impl Game {
             Some("glowstone" | "sea_lantern" | "shroomlight" | "lantern") => 15,
             _ => 0,
         };
-        let mut changed = self.world.relight_sky_box(lo, hi, 16, &opaque);
+        let dims = |state: mako_world_v774::BlockState| {
+            registry
+                .short_name(state)
+                .is_some_and(|name| name == "water")
+        };
+        let mut changed = self
+            .world
+            .relight_sky_box_dimmed(lo, hi, 16, &opaque, &dims);
         changed.extend(self.world.relight_block_box(lo, hi, 16, &opaque, &emission));
         for [x, y, z] in changed {
             self.mark_section_with_neighbours(SectionPos { x, y, z });
@@ -5302,7 +5345,14 @@ impl Game {
                     .and_then(|()| crate::screenshot::write_png(&path, &shot))
             });
         match saved {
-            Some(Ok(())) => log::info!("saved harness frame {}", path.display()),
+            Some(Ok(())) => log::info!(
+                "saved harness frame {} feet {:?} eye {:?} view eye {:?} pose {:?}",
+                path.display(),
+                self.local.feet(),
+                self.camera.eye().to_array(),
+                self.view_cam.eye().to_array(),
+                self.local.physics().pose
+            ),
             Some(Err(error)) => log::warn!("cannot save {}: {error:#}", path.display()),
             None => log::warn!("no frame to save for {name}"),
         }
