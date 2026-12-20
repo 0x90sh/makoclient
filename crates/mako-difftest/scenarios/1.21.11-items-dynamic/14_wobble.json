@@ -1,0 +1,370 @@
+{
+ "name": "wobble",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "hotbar": [
+  {
+   "slot": 0,
+   "item": "minecraft:clock",
+   "count": 1
+  },
+  {
+   "slot": 1,
+   "item": "minecraft:compass",
+   "count": 1
+  },
+  {
+   "slot": 2,
+   "item": "minecraft:recovery_compass",
+   "count": 1
+  }
+ ],
+ "events": [
+  {
+   "tick": 1,
+   "commands": [
+    "gamerule doDaylightCycle false",
+    "time set 0",
+    "setworldspawn 0 4 20"
+   ]
+  },
+  {
+   "tick": 121,
+   "commands": [
+    "time set 12000"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 119,
+   "keys": ""
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "pre"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 90.0,
+   "screenshot": "w00"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "w01"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "w02"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "w03"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "w04"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "w05"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "w06"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "w07"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "w08"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "w09"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "w10"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "w11"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "w12"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "w13"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "w14"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "w15"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "w16"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "w17"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "w18"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "w19"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "w20"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "w21"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "w22"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "w23"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "w24"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "w25"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "w26"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "w27"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "w28"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "w29"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "w30"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "w31"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "w32"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "w33"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "w34"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "w35"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "w36"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "w37"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "w38"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "w39"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "w40"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "w41"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "w42"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "w43"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "w44"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "w45"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "w46"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "w47"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "w48"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "w49"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "w50"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "w51"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "w52"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "w53"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "w54"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "w55"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "w56"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "w57"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "w58"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "w59"
+  }
+ ]
+}

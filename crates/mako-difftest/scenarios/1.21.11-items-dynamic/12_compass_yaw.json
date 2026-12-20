@@ -47,272 +47,152 @@
     "time set noon",
     "setworldspawn 0 4 20"
    ]
-  },
-  {
-   "tick": 2,
-   "commands": [
-    "tp @p 0.5 4 0.5 -180 0"
-   ]
-  },
-  {
-   "tick": 62,
-   "commands": [
-    "tp @p 0.5 4 0.5 -165 0"
-   ]
-  },
-  {
-   "tick": 122,
-   "commands": [
-    "tp @p 0.5 4 0.5 -150 0"
-   ]
-  },
-  {
-   "tick": 182,
-   "commands": [
-    "tp @p 0.5 4 0.5 -135 0"
-   ]
-  },
-  {
-   "tick": 242,
-   "commands": [
-    "tp @p 0.5 4 0.5 -120 0"
-   ]
-  },
-  {
-   "tick": 302,
-   "commands": [
-    "tp @p 0.5 4 0.5 -105 0"
-   ]
-  },
-  {
-   "tick": 362,
-   "commands": [
-    "tp @p 0.5 4 0.5 -90 0"
-   ]
-  },
-  {
-   "tick": 422,
-   "commands": [
-    "tp @p 0.5 4 0.5 -75 0"
-   ]
-  },
-  {
-   "tick": 482,
-   "commands": [
-    "tp @p 0.5 4 0.5 -60 0"
-   ]
-  },
-  {
-   "tick": 542,
-   "commands": [
-    "tp @p 0.5 4 0.5 -45 0"
-   ]
-  },
-  {
-   "tick": 602,
-   "commands": [
-    "tp @p 0.5 4 0.5 -30 0"
-   ]
-  },
-  {
-   "tick": 662,
-   "commands": [
-    "tp @p 0.5 4 0.5 -15 0"
-   ]
-  },
-  {
-   "tick": 722,
-   "commands": [
-    "tp @p 0.5 4 0.5 0 0"
-   ]
-  },
-  {
-   "tick": 782,
-   "commands": [
-    "tp @p 0.5 4 0.5 15 0"
-   ]
-  },
-  {
-   "tick": 842,
-   "commands": [
-    "tp @p 0.5 4 0.5 30 0"
-   ]
-  },
-  {
-   "tick": 902,
-   "commands": [
-    "tp @p 0.5 4 0.5 45 0"
-   ]
-  },
-  {
-   "tick": 962,
-   "commands": [
-    "tp @p 0.5 4 0.5 60 0"
-   ]
-  },
-  {
-   "tick": 1022,
-   "commands": [
-    "tp @p 0.5 4 0.5 75 0"
-   ]
-  },
-  {
-   "tick": 1082,
-   "commands": [
-    "tp @p 0.5 4 0.5 90 0"
-   ]
-  },
-  {
-   "tick": 1142,
-   "commands": [
-    "tp @p 0.5 4 0.5 105 0"
-   ]
-  },
-  {
-   "tick": 1202,
-   "commands": [
-    "tp @p 0.5 4 0.5 120 0"
-   ]
-  },
-  {
-   "tick": 1262,
-   "commands": [
-    "tp @p 0.5 4 0.5 135 0"
-   ]
-  },
-  {
-   "tick": 1322,
-   "commands": [
-    "tp @p 0.5 4 0.5 150 0"
-   ]
-  },
-  {
-   "tick": 1382,
-   "commands": [
-    "tp @p 0.5 4 0.5 165 0"
-   ]
   }
  ],
  "steps": [
   {
    "ticks": 60,
    "keys": "",
-   "screenshot": "y000"
-  },
-  {
-   "ticks": 60,
-   "keys": "",
-   "screenshot": "y015"
-  },
-  {
-   "ticks": 60,
-   "keys": "",
-   "screenshot": "y030"
-  },
-  {
-   "ticks": 60,
-   "keys": "",
-   "screenshot": "y045"
-  },
-  {
-   "ticks": 60,
-   "keys": "",
-   "screenshot": "y060"
-  },
-  {
-   "ticks": 60,
-   "keys": "",
-   "screenshot": "y075"
-  },
-  {
-   "ticks": 60,
-   "keys": "",
-   "screenshot": "y090"
-  },
-  {
-   "ticks": 60,
-   "keys": "",
-   "screenshot": "y105"
-  },
-  {
-   "ticks": 60,
-   "keys": "",
-   "screenshot": "y120"
-  },
-  {
-   "ticks": 60,
-   "keys": "",
-   "screenshot": "y135"
-  },
-  {
-   "ticks": 60,
-   "keys": "",
-   "screenshot": "y150"
-  },
-  {
-   "ticks": 60,
-   "keys": "",
-   "screenshot": "y165"
-  },
-  {
-   "ticks": 60,
-   "keys": "",
+   "yaw": -180.0,
    "screenshot": "y180"
   },
   {
    "ticks": 60,
    "keys": "",
+   "yaw": -165.0,
    "screenshot": "y195"
   },
   {
    "ticks": 60,
    "keys": "",
+   "yaw": -150.0,
    "screenshot": "y210"
   },
   {
    "ticks": 60,
    "keys": "",
+   "yaw": -135.0,
    "screenshot": "y225"
   },
   {
    "ticks": 60,
    "keys": "",
+   "yaw": -120.0,
    "screenshot": "y240"
   },
   {
    "ticks": 60,
    "keys": "",
+   "yaw": -105.0,
    "screenshot": "y255"
   },
   {
    "ticks": 60,
    "keys": "",
+   "yaw": -90.0,
    "screenshot": "y270"
   },
   {
    "ticks": 60,
    "keys": "",
+   "yaw": -75.0,
    "screenshot": "y285"
   },
   {
    "ticks": 60,
    "keys": "",
+   "yaw": -60.0,
    "screenshot": "y300"
   },
   {
    "ticks": 60,
    "keys": "",
+   "yaw": -45.0,
    "screenshot": "y315"
   },
   {
    "ticks": 60,
    "keys": "",
+   "yaw": -30.0,
    "screenshot": "y330"
   },
   {
    "ticks": 60,
    "keys": "",
+   "yaw": -15.0,
    "screenshot": "y345"
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "yaw": 0.0,
+   "screenshot": "y000"
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "yaw": 15.0,
+   "screenshot": "y015"
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "yaw": 30.0,
+   "screenshot": "y030"
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "yaw": 45.0,
+   "screenshot": "y045"
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "yaw": 60.0,
+   "screenshot": "y060"
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "yaw": 75.0,
+   "screenshot": "y075"
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "yaw": 90.0,
+   "screenshot": "y090"
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "yaw": 105.0,
+   "screenshot": "y105"
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "yaw": 120.0,
+   "screenshot": "y120"
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "yaw": 135.0,
+   "screenshot": "y135"
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "yaw": 150.0,
+   "screenshot": "y150"
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "yaw": 165.0,
+   "screenshot": "y165"
   }
  ]
 }
