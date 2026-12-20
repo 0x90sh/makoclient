@@ -164,15 +164,12 @@ pub struct PlayerDataV774 {
     pub selected: i64,
     #[serde(default)]
     pub inventory: Vec<SavedSlotV774>,
-<<<<<<< HEAD
     /// Total experience points.
     #[serde(default)]
     pub experience: i32,
-=======
     /// The unlocked recipes (`minecraft:stick`); `None` in worlds saved before unlocks.
     #[serde(default)]
     pub recipes: Option<Vec<String>>,
->>>>>>> origin/main
 }
 
 impl Default for PlayerDataV774 {
@@ -190,11 +187,8 @@ impl PlayerDataV774 {
             position: None,
             selected: 0,
             inventory: Vec::new(),
-<<<<<<< HEAD
             experience: 0,
-=======
             recipes: None,
->>>>>>> origin/main
         }
     }
 
