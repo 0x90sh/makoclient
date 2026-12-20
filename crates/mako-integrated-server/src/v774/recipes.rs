@@ -380,7 +380,11 @@ impl Resolver<'_> {
             },
             Shape::Cooking(ingredient) if raw.kind == RECIPE_STONECUTTING => {
                 RecipeDisplay::Stonecutter {
-                    ingredient: ingredient.1.clone(),
+                    // A composite of one, as in the real packets (cobblestone slab).
+                    ingredient: match &ingredient.1 {
+                        SlotDisplay::Composite(_) => ingredient.1.clone(),
+                        single => SlotDisplay::Composite(vec![single.clone()]),
+                    },
                     result: result_display,
                     station: self
                         .items

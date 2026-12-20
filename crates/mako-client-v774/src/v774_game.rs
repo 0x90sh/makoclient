@@ -43,7 +43,9 @@ use crate::game_options::{GameOptions, Particles, SmoothLighting};
 use crate::keybinds::{Action, Bind};
 use crate::limiter::{FrameLimiter, WindowActivity, lower_cap, vanilla_inactivity_cap};
 use crate::net_types::{Target, parse_uuid};
-use crate::v774_chat::{ChatFormat, ChatOverlay, ClickOutcome, chat_formats};
+use crate::v774_chat::{
+    ChatFormat, ChatOrder, ChatOverlay, ClickOutcome, ORDER_ERROR, chat_formats,
+};
 use crate::v774_containers::{ContainerPacket, ContainerScreen, ContainerTextures, PlayerView};
 use crate::v774_controls::Controls;
 use crate::v774_crafting::{draw_table, table_icons, table_open, table_slot_at};
@@ -1522,12 +1524,31 @@ pub fn spawn_network(
     std::thread::Builder::new()
         .name("v774-net".into())
         .spawn(move || {
+            let mut chat_order = ChatOrder::default();
             let reason = loop {
                 v774_join::apply_refresh(&mut play, signing.as_mut());
                 let event = match play.next_event(&options) {
                     Ok(event) => event,
                     Err(error) => break error.to_string(),
                 };
+                match &event {
+                    PlayEvent::PlayerChat(chat) if !chat_order.accept(chat.sender, chat.index) => {
+                        break ORDER_ERROR.to_string();
+                    }
+                    PlayEvent::PlayerInfoUpdate(update) => {
+                        for entry in &update.entries {
+                            if entry.chat_session.is_some() {
+                                chat_order.reset(entry.uuid);
+                            }
+                        }
+                    }
+                    PlayEvent::PlayerInfoRemove(remove) => {
+                        for uuid in &remove.players {
+                            chat_order.reset(*uuid);
+                        }
+                    }
+                    _ => {}
+                }
                 let dimension_type = match &event {
                     PlayEvent::Joined(login) => Some(login.spawn.dimension_type),
                     PlayEvent::Respawn(respawn) => Some(respawn.spawn.dimension_type),
@@ -2326,6 +2347,8 @@ impl Game {
         }
         match event {
             PlayEvent::Joined(login) => {
+                self.chat
+                    .set_enforce_secure_chat(login.enforces_secure_chat);
                 log::info!(
                     "joined {}: entity {}, view distance {}",
                     self.target_name,
@@ -2601,7 +2624,14 @@ impl Game {
             PlayEvent::SetEquipment(p) => {
                 self.world.entities.apply_equipment(&p);
             }
-            PlayEvent::PlayerInfoUpdate(p) => self.world.players.apply_update(&p),
+            PlayEvent::PlayerInfoUpdate(p) => {
+                for entry in &p.entries {
+                    if let Some(session) = &entry.chat_session {
+                        self.chat.set_chat_session(entry.uuid, session.is_some());
+                    }
+                }
+                self.world.players.apply_update(&p)
+            }
             PlayEvent::BossEvent(p) => self.world.ui.apply_boss_event(&p),
             PlayEvent::Objective(p) => self.world.ui.scoreboard.apply_objective(&p),
             PlayEvent::DisplayObjective(p) => self.world.ui.scoreboard.apply_display(&p),
@@ -3416,7 +3446,7 @@ impl Game {
             1.1
         } else {
             1.0
-        };
+        } * self.local.bow_fov_scale();
         let ease = 1.0 - 0.5f32.powf(dt / 0.05);
         self.fov_scale += (target - self.fov_scale) * ease;
         if self.local.is_positioned() {

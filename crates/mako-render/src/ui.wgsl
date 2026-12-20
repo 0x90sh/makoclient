@@ -79,12 +79,12 @@ fn glint_color(v: VertexOut) -> vec3<f32> {
 }
 
 /// The glint over a 1.21.11 item icon: one layer of the glint picture, 1 texel of the 128 x 128
-/// picture per GUI pixel, tilted 10 degrees and sliding down the item; the quad's colour is the
+/// picture per GUI pixel, not rotated (provisional: of 0 and -70 degrees on the 48-frame recording 0 scored a mean correlation of 0.575 against 0.528) and sliding down the item; the quad's colour is the
 /// glint strength (0.75), and the product with itself is added to the icon (measured on the
 /// oracle's hotbar: the added colour is 0.5 of the picture squared in every channel).
 fn glint_item_color(v: VertexOut) -> vec3<f32> {
     let t = screen.pad.x;
-    let p = rotate(v.local, 10.0) / 128.0 + vec2<f32>(GLINT_ITEM_DRIFT.x, GLINT_ITEM_DRIFT.y) * t;
+    let p = v.local / 128.0 + vec2<f32>(GLINT_ITEM_DRIFT.x, GLINT_ITEM_DRIFT.y) * t;
     let g = textureSampleLevel(glint, repeat_sampler, p, 0.0).rgb * v.color.rgb;
     return g * g;
 }
