@@ -160,6 +160,9 @@ pub struct PlayerDataV774 {
     pub selected: i64,
     #[serde(default)]
     pub inventory: Vec<SavedSlotV774>,
+    /// The unlocked recipes (`minecraft:stick`); `None` in worlds saved before unlocks.
+    #[serde(default)]
+    pub recipes: Option<Vec<String>>,
 }
 
 impl Default for PlayerDataV774 {
@@ -177,6 +180,7 @@ impl PlayerDataV774 {
             position: None,
             selected: 0,
             inventory: Vec::new(),
+            recipes: None,
         }
     }
 

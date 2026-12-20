@@ -49,7 +49,7 @@ use thiserror::Error;
 use super::chests::{BlockKey, CHEST_SLOTS, ChestStore, MENU_CHEST, storage_title};
 use super::crafting::{Crafting, MODE_PICKUP, MODE_QUICK_MOVE};
 use super::placement;
-use super::recipes::RecipeBook;
+use super::recipes::{RecipeBook, UnlockEvent};
 use super::registries;
 use super::save::SaveTarget;
 use super::vitals::{Vitals, VitalsChange};
@@ -225,6 +225,14 @@ pub struct Session {
     inventory: InventoryState,
     crafting: Crafting,
     book: [BookSetting; 4],
+    /// Which recipes of the book the player has unlocked (book index).
+    unlocked: Vec<bool>,
+    /// The recipe names the player data holds; `None` for a world saved before unlocks
+    /// existed (every recipe stays unlocked there).
+    saved_recipes: Option<Vec<String>>,
+    had_save: bool,
+    /// Hash of the item ids in the inventory, to notice a change.
+    inventory_signature: u64,
     chest: Option<(i32, BlockKey)>,
     last_chest_id: i32,
     vitals: Vitals,
@@ -258,6 +266,10 @@ impl Session {
             inventory: InventoryState::default(),
             crafting: Crafting::default(),
             book: [BookSetting::default(); 4],
+            unlocked: Vec::new(),
+            saved_recipes: None,
+            had_save: false,
+            inventory_signature: 0,
             chest: None,
             last_chest_id: 0,
             vitals: Vitals::new(),
@@ -341,6 +353,9 @@ impl Session {
 
     pub fn tick(&mut self, out: &mut Output) -> Result<(), SessionError> {
         self.ticks += 1;
+        if self.phase == Phase::Play {
+            self.check_recipe_unlocks(out)?;
+        }
         if self.phase != Phase::Play || self.config.game_mode != GameMode::Survival {
             return Ok(());
         }
@@ -520,6 +535,8 @@ impl Session {
         let Some(data) = save.load_player(self.uuid) else {
             return;
         };
+        self.had_save = true;
+        self.saved_recipes = data.recipes.clone();
         if let Some(position) = &data.position {
             self.position = [position.x, position.y, position.z];
             self.yaw = position.yaw;
@@ -622,15 +639,118 @@ impl Session {
         self.spawn_tail(world, out)
     }
 
-    /// Every crafting recipe is known from the start, like after
-    /// `/recipe give @s *`.
+    /// What the player knows at join: the saved list, or what the rules unlock for the items
+    /// in the inventory. Without rules (no advancement data) and in worlds saved before
+    /// unlocks existed, every recipe is known, like after `/recipe give @s *`.
+    fn start_unlocks(&mut self) {
+        let book = self.config.recipes.clone();
+        let all = !book.has_unlock_rules() || (self.had_save && self.saved_recipes.is_none());
+        self.unlocked = vec![all; book.len()];
+        if all {
+            return;
+        }
+        if let Some(names) = &self.saved_recipes {
+            for name in names {
+                if let Some(index) = book.index_of(name) {
+                    self.unlocked[index] = true;
+                }
+            }
+        } else {
+            for index in book.unlocked_by(&self.unlocked, UnlockEvent::Tick) {
+                self.unlocked[index] = true;
+            }
+        }
+        let have = self.inventory_items();
+        for index in book.unlocked_by(&self.unlocked, UnlockEvent::Inventory(&have)) {
+            self.unlocked[index] = true;
+        }
+        self.inventory_signature = self.signature();
+    }
+
+    /// The item id of every occupied slot of the player's own inventory (main, hotbar, armor,
+    /// off hand; not the crafting grid or the cursor).
+    fn inventory_items(&self) -> Vec<i32> {
+        self.inventory
+            .player_slots
+            .iter()
+            .skip(5)
+            .filter(|slot| !slot.is_empty())
+            .map(|slot| slot.item_id)
+            .collect()
+    }
+
+    fn signature(&self) -> u64 {
+        let mut hash = 0xcbf2_9ce4_8422_2325u64;
+        for slot in self.inventory.player_slots.iter().skip(5) {
+            let id = if slot.is_empty() { -1 } else { slot.item_id };
+            hash = (hash ^ (id as u32 as u64)).wrapping_mul(0x0100_0000_01b3);
+        }
+        hash
+    }
+
+    fn check_recipe_unlocks(&mut self, out: &mut Output) -> Result<(), SessionError> {
+        if self.unlocked.iter().all(|&known| known) {
+            return Ok(());
+        }
+        let signature = self.signature();
+        if signature == self.inventory_signature {
+            return Ok(());
+        }
+        self.inventory_signature = signature;
+        let have = self.inventory_items();
+        let fresh = self
+            .config
+            .recipes
+            .unlocked_by(&self.unlocked, UnlockEvent::Inventory(&have));
+        self.send_unlocked(fresh, out)
+    }
+
+    /// Unlocks recipes and tells the client (flags 3: notification and highlight, as the real
+    /// server's `recipe_book_add`).
+    fn send_unlocked(&mut self, fresh: Vec<usize>, out: &mut Output) -> Result<(), SessionError> {
+        let mut entries = Vec::new();
+        for index in fresh {
+            if let Some(known) = self.unlocked.get_mut(index)
+                && !*known
+                && let Some(entry) = self.config.recipes.entry(index, 3)
+            {
+                *known = true;
+                entries.push(entry);
+            }
+        }
+        if entries.is_empty() {
+            return Ok(());
+        }
+        out.send(&RecipeBookAdd {
+            entries,
+            replace: false,
+        })
+    }
+
+    /// The names of the unlocked recipes for the player data; `None` while everything is known.
+    pub fn unlocked_recipe_names(&self) -> Option<Vec<String>> {
+        if self.unlocked.iter().all(|&known| known) {
+            return None;
+        }
+        Some(
+            self.unlocked
+                .iter()
+                .enumerate()
+                .filter(|(_, known)| **known)
+                .filter_map(|(index, _)| self.config.recipes.name_of(index))
+                .map(str::to_string)
+                .collect(),
+        )
+    }
+
     fn send_recipe_book(&mut self, out: &mut Output) -> Result<(), SessionError> {
         if self.config.recipes.is_empty() {
             return Ok(());
         }
+        self.start_unlocks();
         out.send(&RecipeBookSettings { books: self.book })?;
         out.send(&RecipeBookAdd {
-            entries: self.config.recipes.entries(0),
+            entries: self.config.recipes.entries_of(&self.unlocked, 0),
             replace: true,
         })
     }
@@ -1058,13 +1178,15 @@ impl Session {
             click.button,
             click.mode,
         );
+        let awarded = self.crafting.take_awarded();
         if changed.is_empty() {
             return Ok(());
         }
         self.send_menu_changes(changed, out)?;
         out.send(&SetCursorItem {
             item: self.inventory.cursor.clone(),
-        })
+        })?;
+        self.send_unlocked(awarded, out)
     }
 
     fn send_menu_changes(
@@ -1090,6 +1212,14 @@ impl Session {
         out: &mut Output,
     ) -> Result<(), SessionError> {
         if self.chest.is_some() || place.container_id != self.crafting.container_id() {
+            return Ok(());
+        }
+        if !usize::try_from(place.recipe)
+            .ok()
+            .and_then(|index| self.unlocked.get(index))
+            .copied()
+            .unwrap_or(true)
+        {
             return Ok(());
         }
         let Some(outcome) = self.crafting.place_recipe(
@@ -3838,6 +3968,72 @@ mod tests {
         assert!(session.inventory().cursor.is_empty());
         assert_eq!(total(&session, log), 7);
         assert_eq!(inventory_content(&out).container_id, 0);
+    }
+
+    #[test]
+    fn recipes_unlock_with_items_and_survive_in_the_names() {
+        let items = ItemRegistry::from_items_report(CRAFT_ITEMS).unwrap();
+        let named: Vec<(String, Vec<u8>)> = ["planks", "crafting_table", "stick"]
+            .iter()
+            .zip(CRAFT_RECIPES)
+            .map(|(name, text)| (format!("minecraft:{name}"), text.as_bytes().to_vec()))
+            .collect();
+        let advancement = |recipe: &str, item: &str| {
+            format!(
+                r#"{{"criteria":{{"has":{{"trigger":"minecraft:inventory_changed","conditions":{{"items":[{{"items":"minecraft:{item}"}}]}}}},"has_the_recipe":{{"trigger":"minecraft:recipe_unlocked","conditions":{{"recipe":"minecraft:{recipe}"}}}}}},"requirements":[["has_the_recipe","has"]],"rewards":{{"recipes":["minecraft:{recipe}"]}}}}"#
+            )
+            .into_bytes()
+        };
+        let advancements = vec![
+            advancement("planks", "oak_log"),
+            advancement("crafting_table", "oak_planks"),
+            advancement("stick", "oak_planks"),
+        ];
+        let book = RecipeBook::load_with_unlocks(&items, &named, &advancements, &mut |_| None);
+        let config = ServerConfig {
+            items: Arc::new(items),
+            recipes: Arc::new(book),
+            ..Default::default()
+        };
+        let mut session = Session::new(config);
+        let mut world = world();
+        let out = join(&mut session, &mut world);
+        let add = out
+            .own
+            .iter()
+            .find(|p| packet_id(p).unwrap() == RecipeBookAdd::ID)
+            .map(|p| RecipeBookAdd::decode(p).unwrap())
+            .unwrap();
+        assert!(
+            add.entries.is_empty(),
+            "nothing unlocked by an empty inventory"
+        );
+        session.inventory.player_slots = vec![Slot::empty(); PLAYER_MENU_SLOTS];
+        let planks = item(&session, "minecraft:oak_planks");
+        let log = item(&session, "minecraft:oak_log");
+        session.inventory.player_slots[36] = stack(log, 1);
+        let mut out = Output::default();
+        session.tick(&mut out).unwrap();
+        let first = RecipeBookAdd::decode(&out.own[0]).unwrap();
+        assert_eq!(first.entries.len(), 1);
+        assert_eq!(first.entries[0].flags, 3);
+        assert_eq!(
+            session.unlocked_recipe_names().unwrap(),
+            ["minecraft:planks"]
+        );
+        session.inventory.player_slots[37] = stack(planks, 1);
+        let mut out = Output::default();
+        session.tick(&mut out).unwrap();
+        assert_eq!(RecipeBookAdd::decode(&out.own[0]).unwrap().entries.len(), 2);
+        // No change, no packet.
+        let mut out = Output::default();
+        session.tick(&mut out).unwrap();
+        assert!(out.own.is_empty());
+        assert_eq!(
+            session.unlocked_recipe_names(),
+            None,
+            "everything known is saved as none"
+        );
     }
 
     #[test]
