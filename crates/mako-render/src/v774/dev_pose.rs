@@ -4,11 +4,16 @@
 //! `<mob>@<state> <part> px py pz rx ry rz` where the state is one of `sit sleep lie hang ride any`
 //! and every value is `-` (keep), a number (replace) or `d<number>` (add to the value the model has).
 //! `#` starts a comment. Release builds have no code for this.
+//!
+//! `MAKO_POSE_INLINE` holds the same rows on one line for CI runs that cannot name a file: rows are
+//! separated by `,`, fields by `:`, and each row reads `<tag>:<mob>+<state>:<part>:px:py:pz:rx:ry:rz`
+//! (`+` in place of `@`). A row applies when its tag is `all` or the running shot scenario's file name
+//! (`MAKO_SHOT_SCENARIO`) ends with `_<tag>.json`, so one run can render several variants.
 
 use crate::player_model::Joint;
 
 /// Applies the override lines for `mob` in `state` to the joints; `names` gives the part names in joint order.
-#[cfg(debug_assertions)]
+#[cfg(any(debug_assertions, feature = "dev"))]
 pub fn apply<'a>(
     mob: &str,
     state: &str,
@@ -18,6 +23,7 @@ pub fn apply<'a>(
     use std::sync::OnceLock;
     type Value = Option<(f32, bool)>;
     type Row = (String, String, [Value; 6]);
+    static INLINE: OnceLock<Vec<(String, Row)>> = OnceLock::new();
     static ROWS: OnceLock<Vec<Row>> = OnceLock::new();
     let rows = ROWS.get_or_init(|| {
         let Ok(path) = std::env::var("MAKO_POSE_OVERRIDE") else {
@@ -41,11 +47,36 @@ pub fn apply<'a>(
             })
             .collect()
     });
-    if rows.is_empty() {
+    let inline = INLINE.get_or_init(|| {
+        let Ok(text) = std::env::var("MAKO_POSE_INLINE") else {
+            return Vec::new();
+        };
+        let scenario = std::env::var("MAKO_SHOT_SCENARIO").unwrap_or_default();
+        text.split(',')
+            .filter_map(|row| {
+                let mut it = row.split(':');
+                let tag = it.next()?;
+                if tag != "all" && !scenario.ends_with(&format!("_{tag}.json")) {
+                    return None;
+                }
+                let who = it.next()?.replace('+', "@");
+                let part = it.next()?.to_string();
+                let mut v: [Value; 6] = [None; 6];
+                for slot in &mut v {
+                    *slot = it.next().and_then(|t| match t.strip_prefix('d') {
+                        Some(rest) => rest.parse::<f32>().ok().map(|x| (x, true)),
+                        None => t.parse::<f32>().ok().map(|x| (x, false)),
+                    });
+                }
+                Some((tag.to_string(), (who, part, v)))
+            })
+            .collect()
+    });
+    if rows.is_empty() && inline.is_empty() {
         return;
     }
     let names: Vec<&str> = names.collect();
-    for (who, part, v) in rows {
+    for (who, part, v) in rows.iter().chain(inline.iter().map(|(_, row)| row)) {
         let (name, st) = who.split_once('@').unwrap_or((who, "any"));
         if name != mob || (st != "any" && st != state) {
             continue;
@@ -67,6 +98,6 @@ pub fn apply<'a>(
     }
 }
 
-#[cfg(not(debug_assertions))]
+#[cfg(not(any(debug_assertions, feature = "dev")))]
 #[inline(always)]
 pub fn apply<'a>(_: &str, _: &str, _: &mut [Joint], _: impl Iterator<Item = &'a str>) {}
