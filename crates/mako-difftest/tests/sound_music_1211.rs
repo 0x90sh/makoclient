@@ -304,3 +304,33 @@ fn first_waits_follow_the_frequency_option() -> Result<()> {
     assert_eq!(waited, 12_000);
     Ok(())
 }
+
+/// A forty thousand tick run on the frequent option (`scenarios/1.21.11-sound-music-long`, 33
+/// minutes of the real client): the track starts three times, 12001 ticks apart; the wait drops
+/// by one every tick, jumps to the "playing" value when a track starts and to 11999 the tick
+/// after. Ours does the same from the same option.
+#[test]
+fn frequent_music_repeats_every_twelve_thousand_and_one_ticks() -> Result<()> {
+    let trace = read("long_frequent")?;
+    let starts: Vec<i64> = trace["starts"]
+        .as_array()
+        .ok_or("starts")?
+        .iter()
+        .map(|s| s[0].as_i64().ok_or("tick"))
+        .collect::<std::result::Result<_, _>>()?;
+    assert_eq!(starts.len(), 3, "{starts:?}");
+    let breaks = trace["breaks"].as_array().ok_or("breaks")?;
+    // Only the start, the playing value and the first wait after it break the countdown.
+    assert_eq!(breaks.len(), 2 * starts.len());
+    for pair in breaks.chunks(2) {
+        assert_eq!(pair[0][2].as_i64(), Some(i64::from(i32::MAX)));
+        assert_eq!(pair[1][1].as_i64(), Some(i64::from(i32::MAX)));
+        assert_eq!(pair[1][2].as_i64(), Some(11_999));
+    }
+    let real_gaps: Vec<i64> = starts.windows(2).map(|w| w[1] - w[0]).collect();
+    assert_eq!(real_gaps, [12_001, 12_001]);
+    let ours = simulate(Frequency::Frequent, Some(&Track::GAME), 0, 40_000);
+    let ours_gaps: Vec<i64> = ours.windows(2).map(|w| w[1] - w[0]).collect();
+    assert_eq!(&ours_gaps[..2], &real_gaps[..], "{ours:?}");
+    Ok(())
+}
