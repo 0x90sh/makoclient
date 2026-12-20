@@ -4,6 +4,7 @@ shot harness (`harness_chat_packets`, the same bytes) so both clients show the s
 
     python3 tools/gen-chat-scenarios.py
 """
+import itertools
 import json
 import os
 import struct
@@ -63,7 +64,8 @@ def system(component):
 
 
 def player(index, chat_type, sender, message, target=None):
-    uuid = struct.pack(">QQ", 0x6D616B6F43686174, index + 1)
+    # One sender: the real client numbers a sender's messages and refuses a gap.
+    uuid = struct.pack(">QQ", 0x6D616B6F43686174, 1)
     body = varint(index) + uuid + varint(index) + b"\x00" + string(message)
     body += struct.pack(">qq", 1_700_000_000_000 + index, 0) + varint(0) + b"\x00" + varint(0)
     body += varint(chat_type + 1) + nbt({"text": sender})
@@ -81,20 +83,24 @@ LONG = (
     "This line is long enough that it has to wrap onto a second and a third row of the chat "
     "window so the wrapping width and the row spacing can be measured against the real client."
 )
-MESSAGES = [
+def messages(n=None):
+    n = n or iter(range(100))
+    return [
     system({"text": "Server message in yellow", "color": "yellow"}),
-    player(0, CHAT, "Alice", "hello everyone"),
-    player(1, SAY, "Alice", "attention please"),
-    player(2, MSG_IN, "Alice", "psst, secret", "Bob"),
-    player(3, MSG_OUT, "Alice", "psst, secret", "Bob"),
-    player(4, EMOTE, "Alice", "waves at you"),
-    player(5, TEAM_IN, "Alice", "team plan", "Red"),
-    player(6, TEAM_OUT, "Alice", "team plan", "Red"),
+    player(next(n), CHAT, "Alice", "hello everyone"),
+    player(next(n), SAY, "Alice", "attention please"),
+    player(next(n), MSG_IN, "Alice", "psst, secret", "Bob"),
+    player(next(n), MSG_OUT, "Alice", "psst, secret", "Bob"),
+    player(next(n), EMOTE, "Alice", "waves at you"),
+    player(next(n), TEAM_IN, "Alice", "team plan", "Red"),
+    player(next(n), TEAM_OUT, "Alice", "team plan", "Red"),
     disguised({"text": "hi from a disguise"}, CHAT, "Steve"),
     system({"text": LONG}),
-    player(7, CHAT, "Alice", LONG),
-]
+    player(next(n), CHAT, "Alice", LONG),
+    ]
 
+
+MESSAGES = messages()
 
 def raw(packet):
     return packet[0], packet[1].hex()
@@ -144,7 +150,7 @@ def main():
     )
     # Each message alone, so a packet the real client refuses names itself.
     names = ["system", "chat", "say", "msg_in", "msg_out", "emote", "team_in", "team_out", "disguised", "long_system", "long_player"]
-    for name, message in zip(names, MESSAGES):
+    for name, message in zip(names, messages(itertools.repeat(0))):
         types.append(
             pack_scenario(
                 "one_" + name,
