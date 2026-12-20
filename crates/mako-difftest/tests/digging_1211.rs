@@ -823,10 +823,10 @@ fn compare_tick(
 
     let active = expected["destroying"].as_bool().ok_or("destroying")?;
     let progress = local.dig_progress();
-    if active != progress.is_some() {
+    if active != local.is_destroying() {
         diffs.push(format!(
             "dig active: ours {} vs vanilla {active}",
-            progress.is_some()
+            local.is_destroying()
         ));
     }
     let delay = u8::try_from(int(&expected["destroy_delay"])?)?;
@@ -926,7 +926,10 @@ fn decode_block_updates(name: &str, bytes: &[u8]) -> Result<Vec<([i32; 3], i32)>
 /// What the real client received from the server about blocks, by recorded tick.
 enum ServerBlockPacket {
     Ack(i32),
-    Update { at: [i32; 3], state: mako_world_v774::BlockState },
+    Update {
+        at: [i32; 3],
+        state: mako_world_v774::BlockState,
+    },
 }
 
 fn read_var_int(bytes: &[u8], at: &mut usize) -> Result<i32> {
@@ -945,7 +948,12 @@ fn read_var_int(bytes: &[u8], at: &mut usize) -> Result<i32> {
 fn hex_to_bytes(text: &str) -> Result<Vec<u8>> {
     (0..text.len())
         .step_by(2)
-        .map(|i| Ok(u8::from_str_radix(text.get(i..i + 2).ok_or("odd hex")?, 16)?))
+        .map(|i| {
+            Ok(u8::from_str_radix(
+                text.get(i..i + 2).ok_or("odd hex")?,
+                16,
+            )?)
+        })
         .collect()
 }
 
@@ -965,7 +973,10 @@ fn server_block_packets(
     let mut running = false;
     for packet in trace["traffic"].as_array().ok_or("traffic")? {
         let name = packet["name"].as_str().unwrap_or("");
-        let Some(tick) = packet["tick"].as_i64().and_then(|t| usize::try_from(t).ok()) else {
+        let Some(tick) = packet["tick"]
+            .as_i64()
+            .and_then(|t| usize::try_from(t).ok())
+        else {
             continue;
         };
         if !running {
@@ -995,9 +1006,9 @@ fn server_block_packets(
                     .flatten()
                     .filter_map(|event| event.get("server_block"))
                     .find(|block| {
-                        block["pos"]
-                            .as_array()
-                            .is_some_and(|p| (0..3).all(|i| p[i].as_i64() == Some(i64::from(at[i]))))
+                        block["pos"].as_array().is_some_and(|p| {
+                            (0..3).all(|i| p[i].as_i64() == Some(i64::from(at[i])))
+                        })
                     })
                     .and_then(|block| block["state"].as_str());
                 let last_probe = probes
@@ -1097,7 +1108,13 @@ fn replay(path: &Path) -> Result<Vec<String>> {
     let sequence_base = sequence_base(&trace)?;
     let wire_server = scenario["received_wire"].as_bool().unwrap_or(false);
     let server_packets = if wire_server {
-        server_block_packets(&trace, &scenario, &world.registry, &probe_positions, sequence_base)?
+        server_block_packets(
+            &trace,
+            &scenario,
+            &world.registry,
+            &probe_positions,
+            sequence_base,
+        )?
     } else {
         Vec::new()
     };

@@ -846,7 +846,10 @@ fn decode_block_updates(name: &str, bytes: &[u8]) -> Result<Vec<([i32; 3], i32)>
 /// What the real client received from the server about blocks, by recorded tick.
 enum ServerBlockPacket {
     Ack(i32),
-    Update { at: [i32; 3], state: mako_world_v774::BlockState },
+    Update {
+        at: [i32; 3],
+        state: mako_world_v774::BlockState,
+    },
 }
 
 fn read_var_int(bytes: &[u8], at: &mut usize) -> Result<i32> {
@@ -877,7 +880,10 @@ fn server_block_packets(
     let mut running = false;
     for packet in trace["traffic"].as_array().ok_or("traffic")? {
         let name = packet["name"].as_str().unwrap_or("");
-        let Some(tick) = packet["tick"].as_i64().and_then(|t| usize::try_from(t).ok()) else {
+        let Some(tick) = packet["tick"]
+            .as_i64()
+            .and_then(|t| usize::try_from(t).ok())
+        else {
             continue;
         };
         if !running {
