@@ -717,5 +717,34 @@ fn recipes_unlock_as_on_the_real_server() -> Result {
         checked += 1;
     }
     assert_eq!(checked, 10);
+    // The stonecutter entries of the real packets (display, group, category, requirements)
+    // equal ours, field by field.
+    let mut compared = 0;
+    for tick in trace["ticks"].as_array().ok_or("ticks")? {
+        for p in tick["packets"].as_array().into_iter().flatten() {
+            if p["type"] != "recv_recipe_book_add" {
+                continue;
+            }
+            let add = RealAdd::decode(&with_id(RealAdd::ID, p["wire"].as_str().unwrap()))?;
+            for real in add
+                .entries
+                .iter()
+                .filter(|e| matches!(e.display, RecipeDisplay::Stonecutter { .. }))
+            {
+                let ours = (0..book.len())
+                    .filter_map(|i| book.entry(i, 3))
+                    .find(|e| {
+                        matches!(e.display, RecipeDisplay::Stonecutter { .. })
+                            && format!("{:?}", e.display) == format!("{:?}", real.display)
+                    })
+                    .unwrap_or_else(|| panic!("no stonecutter entry like {:?}", real.display));
+                assert_eq!(ours.category, real.category, "{:?}", real.display);
+                assert_eq!(ours.group, real.group, "{:?}", real.display);
+                assert_eq!(ours.requirements, real.requirements, "{:?}", real.display);
+                compared += 1;
+            }
+        }
+    }
+    assert!(compared >= 3, "compared {compared} stonecutter entries");
     Ok(())
 }
