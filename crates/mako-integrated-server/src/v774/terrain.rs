@@ -4,7 +4,8 @@ use std::sync::Mutex;
 use mako_protocol::v774::chunk::{ChunkData, SECTION_BLOCKS};
 use mako_world_v774::{AIR, BlockRegistry, BlockState, Dimension, Section};
 
-use super::world::{LightOpacity, encode_chunk, opacity_of};
+use super::registries::BIOME_NAMES;
+use super::world::{LightOpacity, encode_chunk_biomes, opacity_of};
 
 pub const SEA_LEVEL: i32 = 62;
 const STONE_LINE: i32 = 90;
@@ -718,9 +719,43 @@ impl TerrainWorld {
             .into_iter()
             .flatten()
             .collect();
-        encode_chunk(dimension, cx, cz, &sections, &|state| {
-            opacity_of(table, &filters, state)
-        })
+        let this = &*self;
+        encode_chunk_biomes(
+            dimension,
+            cx,
+            cz,
+            &sections,
+            &|state| opacity_of(table, &filters, state),
+            &|cell_x, cell_z| this.biome_at(cell_x * 4 + 2, cell_z * 4 + 2),
+        )
+    }
+
+    /// The biome (registry index) of a column: what the client tints the grass, the water and
+    /// the sky by. Plains by default, river for a lake, beach and ocean by the shore, stony and
+    /// frozen peaks up high.
+    pub fn biome_at(&self, x: i32, z: i32) -> u8 {
+        let name = if self.lake_at(x, z).is_some() {
+            "minecraft:river"
+        } else {
+            let height = self.base_height(x, z);
+            if height < SEA_LEVEL - 20 {
+                "minecraft:deep_ocean"
+            } else if height < SEA_LEVEL {
+                "minecraft:ocean"
+            } else if height <= BEACH_LINE {
+                "minecraft:beach"
+            } else if height >= SNOW_LINE && self.blocks.snow_block.is_some() {
+                "minecraft:frozen_peaks"
+            } else if height >= STONE_LINE {
+                "minecraft:stony_peaks"
+            } else {
+                "minecraft:plains"
+            }
+        };
+        BIOME_NAMES
+            .iter()
+            .position(|&n| n == name)
+            .map_or(0, |index| index as u8)
     }
 
     pub fn set_light_opacity(&mut self, opacity: LightOpacity) {
@@ -1131,6 +1166,46 @@ mod tests {
             }
         }
         assert!(found >= 3, "only {found} lakes in four seeds");
+    }
+
+    #[test]
+    fn each_biome_matches_the_land_it_covers() {
+        let world = world(29);
+        let name = |x, z| BIOME_NAMES[usize::from(world.biome_at(x, z))];
+        let mut seen = HashSet::new();
+        for x in (-400..400).step_by(4) {
+            for z in (-400..400).step_by(4) {
+                let height = world.base_height(x, z);
+                let biome = name(x, z);
+                if world.lake_at(x, z).is_some() {
+                    assert_eq!(biome, "minecraft:river");
+                } else if height < SEA_LEVEL {
+                    assert!(biome.ends_with("ocean"), "{biome} at height {height}");
+                } else if height > STONE_LINE {
+                    assert!(biome.ends_with("peaks"), "{biome} at height {height}");
+                }
+                seen.insert(biome);
+            }
+        }
+        assert!(seen.len() >= 3, "only {seen:?}");
+        // The chunk packet carries them: the biome bytes differ from the all-plains default.
+        // The client reads the biome back out of the packet as we meant them.
+        let mut world = world;
+        let mut client = mako_world_v774::World::new(Dimension::OVERWORLD);
+        for (cx, cz) in [(0, 0), (5, -4), (-9, 7), (12, 12)] {
+            let packet = world.chunk_packet(cx, cz);
+            client
+                .load_chunk(&packet)
+                .expect("the client decodes the chunk");
+            for lx in (0..16).step_by(4) {
+                for lz in (0..16).step_by(4) {
+                    let (x, z) = (cx * 16 + lx, cz * 16 + lz);
+                    let expected = world.biome_at(x + 2, z + 2);
+                    let got = client.biome(x, 70, z).map(|b| b as u8);
+                    assert_eq!(got, Some(expected), "biome at {x} {z}");
+                }
+            }
+        }
     }
 
     #[test]
