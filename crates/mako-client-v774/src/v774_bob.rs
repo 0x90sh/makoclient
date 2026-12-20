@@ -3,7 +3,6 @@
 
 use mako_render::first_person::Bobbing;
 
-const WALK_SCALE: f64 = 0.6;
 const BOB_LIMIT: f32 = 0.1;
 const BOB_FOLLOW: f32 = 0.4;
 
@@ -29,10 +28,31 @@ pub struct ViewBob {
 }
 
 impl ViewBob {
+    /// A bob already running: the walk phase and the amount a tick started with (for replaying a
+    /// recording that does not begin at rest).
+    pub fn started_at(walked: f32, amount: f32) -> Self {
+        Self {
+            walked,
+            prev_walked: walked,
+            amount,
+            prev_amount: amount,
+        }
+    }
+
+    /// The state after two ticks of a recording: phase and amount of the tick before and the last.
+    pub fn from_ticks(prev_walked: f32, walked: f32, prev_amount: f32, amount: f32) -> Self {
+        Self {
+            walked,
+            prev_walked,
+            amount,
+            prev_amount,
+        }
+    }
+
     pub fn tick(&mut self, tick: BobTick) {
         self.prev_walked = self.walked;
         self.prev_amount = self.amount;
-        self.walked = (f64::from(self.walked) + tick.moved * WALK_SCALE) as f32;
+        self.walked += tick.moved as f32 * 0.6f32;
         if tick.riding {
             self.amount = 0.0;
             return;

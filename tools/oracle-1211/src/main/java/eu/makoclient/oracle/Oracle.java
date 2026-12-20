@@ -341,6 +341,9 @@ public final class Oracle {
 			// Advancement, recipe and tutorial toasts would sit on top of the HUD in every frame.
 			mc.getToastManager().clear();
 		}
+		if (shots) {
+			mc.options.bobView().set(scenario != null && scenario.bobView);
+		}
 		switch (phase) {
 			case HOP:
 				if (++waited > MAX_WAIT_TICKS) {
@@ -756,6 +759,11 @@ public final class Oracle {
 		state.put("armor", p.getArmorValue());
 		state.put("frozen", p.getTicksFrozen());
 		state.put("selected", p.getInventory().getSelectedSlot());
+		// The walk phase and bob amount the hand and camera sway with (view bobbing on).
+		state.put("walk_dist_o", floatField(p, "walkDistO"));
+		state.put("walk_dist", floatField(p, "walkDist"));
+		state.put("bob_o", floatField(p, "bobO"));
+		state.put("bob", floatField(p, "bob"));
 		// The glint scrolls with this clock (System.nanoTime, the one Util.getMillis reads): taken as the shot is asked for.
 		state.put("nano_millis", System.nanoTime() / 1_000_000L);
 		if (p.getVehicle() instanceof LivingEntity vehicle) {
@@ -2769,6 +2777,62 @@ public final class Oracle {
 		return out;
 	}
 
+	/** A float field of an object by name, searched up its class chain and then in the objects it holds (one level); NaN when there is none. */
+	private static float floatField(Object o, String name) {
+		Float direct = floatFieldIn(o, name);
+		if (direct != null) {
+			return direct;
+		}
+		StringBuilder names = new StringBuilder();
+		for (Class<?> c = o.getClass(); c != null; c = c.getSuperclass()) {
+			for (java.lang.reflect.Field f : c.getDeclaredFields()) {
+				if (java.lang.reflect.Modifier.isStatic(f.getModifiers()) || f.getType().isPrimitive()
+						|| !f.getType().getName().startsWith("net.minecraft.")) {
+					continue;
+				}
+				try {
+					f.setAccessible(true);
+					Object inner = f.get(o);
+					if (inner == null) {
+						continue;
+					}
+					Float found = floatFieldIn(inner, name);
+					if (found != null) {
+						return found;
+					}
+					if (inner.getClass().getSimpleName().contains("Avatar")) {
+						for (Class<?> ic = inner.getClass(); ic != null; ic = ic.getSuperclass()) {
+							for (java.lang.reflect.Field g : ic.getDeclaredFields()) {
+								if (g.getType() == float.class) {
+									names.append(inner.getClass().getSimpleName()).append('.').append(g.getName()).append(' ');
+								}
+							}
+						}
+					}
+				} catch (ReflectiveOperationException | RuntimeException e) {
+					// skip
+				}
+			}
+		}
+		log("no float field " + name + "; avatar floats: " + names);
+		return Float.NaN;
+	}
+
+	private static Float floatFieldIn(Object o, String name) {
+		for (Class<?> c = o.getClass(); c != null; c = c.getSuperclass()) {
+			try {
+				java.lang.reflect.Field f = c.getDeclaredField(name);
+				f.setAccessible(true);
+				return f.getFloat(o);
+			} catch (NoSuchFieldException e) {
+				// try the parent
+			} catch (ReflectiveOperationException | RuntimeException e) {
+				return null;
+			}
+		}
+		return null;
+	}
+
 	/** The first-person hand: heights of both hands, the drawn items and the lagging view angles. */
 	private static Map<String, Object> handState(LocalPlayer p) {
 		Minecraft mc = Minecraft.getInstance();
@@ -2783,6 +2847,11 @@ public final class Oracle {
 		ItemStack off = hands.makoOffItem();
 		h.put("main_item", main.isEmpty() ? null : itemId(main.getItem()) + "*" + main.getCount());
 		h.put("off_item", off.isEmpty() ? null : itemId(off.getItem()) + "*" + off.getCount());
+		// The walk phase and the bob amount the view bobbing reads (by name, up the class chain).
+		h.put("walk_dist_o", floatBits(floatField(p, "walkDistO")));
+		h.put("walk_dist", floatBits(floatField(p, "walkDist")));
+		h.put("bob_o", floatBits(floatField(p, "bobO")));
+		h.put("bob", floatBits(floatField(p, "bob")));
 		h.put("x_bob_o", floatBits(bob.makoXBobO()));
 		h.put("x_bob", floatBits(bob.makoXBob()));
 		h.put("y_bob_o", floatBits(bob.makoYBobO()));

@@ -1,0 +1,71 @@
+{
+ "name": "04_water",
+ "hand": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    80
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -6,
+    4,
+    70
+   ],
+   "to": [
+    6,
+    4,
+    70
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -6,
+    4,
+    10
+   ],
+   "to": [
+    6,
+    6,
+    40
+   ],
+   "state": "minecraft:water"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 10,
+   "keys": ""
+  },
+  {
+   "ticks": 30,
+   "keys": "WR"
+  },
+  {
+   "ticks": 40,
+   "keys": "WR",
+   "pitch": 30.0
+  },
+  {
+   "ticks": 15,
+   "keys": "W"
+  }
+ ]
+}

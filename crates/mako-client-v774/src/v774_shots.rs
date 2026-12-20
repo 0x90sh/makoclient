@@ -235,6 +235,9 @@ pub struct Frame {
     pub menu: Option<String>,
     /// The real client's jump bar fill while riding (the harness presses no keys).
     pub jump_scale: Option<f32>,
+    /// The real client's walk phase and bob amount before and at the last tick (`walkDistO`,
+    /// `walkDist`, `bobO`, `bob`), for the shots that keep View Bobbing on.
+    pub bob: Option<[f32; 4]>,
     /// The camel's dash rest the real client reported for this frame (0 when it is not resting).
     pub jump_cooldown: i64,
     /// The real client's game time at this frame, moved to our world's height (banners wave by
@@ -478,6 +481,7 @@ pub struct Shots {
     mount: Option<(String, [f64; 3], bool)>,
     mount_id: Option<i32>,
     jump_scale: Option<f32>,
+    bob: Option<[f32; 4]>,
     jump_cooldown: i64,
     game_time: Option<f64>,
     real_time: Option<f64>,
@@ -1214,6 +1218,7 @@ impl Shots {
             }),
             mount_id: None,
             jump_scale: None,
+            bob: None,
             jump_cooldown: 0,
             game_time: None,
             real_time: None,
@@ -1463,6 +1468,7 @@ impl Shots {
             self.begin_step(entity_id, &mut frame.events);
         }
         frame.jump_scale = self.jump_scale;
+        frame.bob = self.bob;
         frame.jump_cooldown = self.jump_cooldown;
         frame.game_time = self.game_time;
         frame.real_time = self.real_time;
@@ -2060,6 +2066,15 @@ impl Shots {
             .as_f64()
             .map(|time| time - 9.0 * f64::from(Y_SHIFT));
         self.lid_openness = state["mako_lid"].as_f64().map(|v| v as f32);
+        self.bob = match (
+            state["walk_dist_o"].as_f64(),
+            state["walk_dist"].as_f64(),
+            state["bob_o"].as_f64(),
+            state["bob"].as_f64(),
+        ) {
+            (Some(a), Some(b), Some(c), Some(d)) => Some([a as f32, b as f32, c as f32, d as f32]),
+            _ => None,
+        };
         self.jump_scale = state["jump_scale"]
             .as_f64()
             .filter(|_| jumps)
